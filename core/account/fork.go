@@ -34,12 +34,23 @@ func (d *Device) ResolveFork(p ResolveParams) (*Output, error) {
 	if err != nil {
 		return nil, err
 	}
-	ak, err := openLatest(branch, rk, p.Envelopes)
+	ak, epoch, err := openLatest(branch, rk, p.Envelopes)
 	if err != nil {
 		return nil, err
 	}
-	oldLog, oldAK := d.log, d.ak
-	d.log, d.ak = branch, ak
+	if err := checkPersonal(branch, p.Personal, 0); err != nil {
+		return nil, err
+	}
+	// Until the server acknowledges the resolution, Discard returns to the forked state as it is now (05 §18).
+	oldLog, oldAK, oldEpoch, oldAcked, oldBase := d.log, d.ak, d.akEpoch, d.acked, d.base
+	nb := d.snap()
+	if oldBase != nil {
+		nb = new(snapshot)
+		*nb = *oldBase
+	}
+	nb.wholesale = true
+	d.base = nb
+	d.log, d.ak, d.akEpoch, d.acked = branch, ak, epoch, branch.Len()
 	b := newBuilder(branch, d.opts.now())
 	var envs []Envelope
 	if _, ok := branch.ActiveByKid(d.Kid()); !ok {
@@ -57,7 +68,7 @@ func (d *Device) ResolveFork(p ResolveParams) (*Output, error) {
 	}
 	out, err := d.rotate(b, logs.ReasonFork, p.Personal)
 	if err != nil {
-		d.log, d.ak = oldLog, oldAK
+		d.log, d.ak, d.akEpoch, d.acked, d.base = oldLog, oldAK, oldEpoch, oldAcked, oldBase
 		return nil, err
 	}
 	out.Envelopes = append(envs, out.Envelopes...)

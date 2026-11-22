@@ -23,10 +23,10 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/WayneNani/symbolon/api/gen/symbolon/v1/symbolonv1connect"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/ratelimit"
 	"github.com/WayneNani/symbolon/server/internal/store"
-	"github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1/symbolonv1connect"
 )
 
 // Config holds the dependencies of the handlers.

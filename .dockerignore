@@ -4,9 +4,12 @@
 !go.mod
 !go.sum
 !core/
+!api/
 !server/
 !scripts/build-release.sh
 **/*_test.go
 **/testdata/
 server/deploy/
-server/proto/symbolon/
+api/symbolon/
+api/tools/
+api/buf.*

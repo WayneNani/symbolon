@@ -28,8 +28,8 @@ image has no shell).
 | `internal/admin` | logic of `symbolon-admin` |
 | `internal/testdb` | fresh migrated database per test; skips without `SYMBOLON_TEST_DATABASE_URL` |
 | `migrations` | goose migrations (embedded); applied ones never change |
-| `proto` | contract (`symbolon/authz/v1`, `symbolon/v1`), buf config, generated code in `proto/gen` (committed) |
-| `tools` | separate module pinning `buf` |
+| `../api` | the contract (`symbolon/authz/v1`, `symbolon/v1`), buf config, generated code in `api/gen` (committed), `api/tools` pinning `buf`. Apache-2.0, outside `server/`, so clients (`core/client`) share it |
+| `internal/e2e` | end-to-end test: core/sync engines through `core/client` over TLS against this server and Postgres |
 | `deploy` | container image (`Containerfile`), Podman Quadlet units, hardened systemd units; operations in `docs/betrieb.md` |
 
 ## Running
@@ -63,7 +63,7 @@ podman run -d --name symbolon-pg-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWO
 export SYMBOLON_TEST_DATABASE_URL='postgres://postgres:…@127.0.0.1:55432/postgres?sslmode=disable'
 make race            # or: go test -race ./server/...
 make cover-server    # statement coverage of server/ as a whole, gate 85 %
-make generate-server # buf lint + regenerate proto/gen
+make generate-api   # buf lint + regenerate api/gen
 podman rm -f symbolon-pg-test
 ```
 
@@ -120,10 +120,11 @@ column grants for `app_rw`. Transaction identity: `app.account_id` and `app.priv
 | `auth_challenges` | sign-in challenges, 5 min, ≤ 32 open per account | none (definer functions) |
 | `log_entries` | (kind, log id, seq) PK, prev_hash, entry_hash, entry ≤ 1 MiB; continuity trigger | own account log; vault logs: read members, append admins |
 | `vaults`, `vault_members` | vault owner; server-side role (read/write/admin) | members read; creator becomes admin |
-| `vault_heads` | (vault, seq) PK, prev_hash, head_hash, head ≤ 64 KiB; continuity trigger | read members, append write/admin |
+| `vault_heads` | (vault, seq) PK, prev_hash, head_hash, head record ≤ 64 KiB (spec/04 SY-5: signed head and changed triples); continuity trigger | read members, append write/admin |
 | `item_blobs` | (vault, item, rev) PK, blob ≤ 1 MiB + 64 KiB; rev trigger | metadata for members; blob only via `fetch_item_blobs()` |
 | `envelopes` | account, id, recipient tag, log_seq, payload ≤ 320 KiB, cursor | own account metadata; payload only via fetch functions |
 | `pairing_sessions` | pairing and confirmation rendezvous, 10 min, one request, one response, poll-token hash | own account; pairing creation and response pickup via definer functions |
+| `gossip` | newest gossip record (spec/07 XC-1, opaque, ≤ 128 KiB) per (account, registered authority), replaced on upload | own account: select, insert, update |
 | `recovery_fetches` | one row per unauthenticated recovery fetch: rate limit (10 per account and hour) and the transaction that may read the material | none (definer functions) |
 | `proof_nonces` | unlogged; nonces of accepted request proofs until the proof window has passed | none (`use_nonce()`) |
 | `audit_log` | append-only: trigger rows (key columns and changed column names, never values) and one `FETCH` row per returned blob and envelope | none |
@@ -135,8 +136,8 @@ column grants for `app_rw`. Transaction identity: `app.account_id` and `app.priv
 | AuthService | CreateAccount, ResolveAccount, BeginAuthoritySignIn, FinishAuthoritySignIn, BeginWebAuthnLogin, FinishWebAuthnLogin | public |
 | | BeginWebAuthnRegistration, FinishWebAuthnRegistration, RegisterAuthority, RevokeAuthority | account.write |
 | | SignOut | authenticated |
-| AccountService | AppendAccountLogEntry, PutEnvelope | account.write |
-| | GetAccountLog, GetEnvelopes | account.read |
+| AccountService | AppendAccountLogEntry, PutEnvelope, PutGossip | account.write |
+| | GetAccountLog, GetEnvelopes, GetGossip | account.read |
 | | FetchRecoveryMaterial | public (rate limited) |
 | VaultService | CreateVault, AppendVaultLogEntry, PutHead, PutItemBlob | vault.write |
 | | GetVaultLog, GetHeads, GetItemBlobs | vault.read |
@@ -170,6 +171,8 @@ invisible to the caller).
 | PutEnvelope for the own account | sign-in | allow | deny | allow | allow | allow |
 | GetEnvelopes of the own account | sign-in | allow | allow | allow | allow | allow |
 | FetchRecoveryMaterial of the owner | allow | allow | allow | allow | allow | allow |
+| PutGossip for an own authority | sign-in | allow | deny | allow | allow | allow |
+| GetGossip of the own account | sign-in | allow | allow | allow | allow | allow |
 | CreateVault | sign-in | allow | deny | allow | allow | allow |
 | AppendVaultLogEntry to the owner's vault | sign-in | allow | deny | deny | deny | deny |
 | GetVaultLog of the owner's vault | sign-in | allow | allow | allow | allow | deny |
@@ -197,6 +200,6 @@ invisible to the caller).
   challenges, its 8 open pairings and its 10 recovery fetches per hour. Per-address limits mitigate; a per-account
   limit that cannot be exhausted by others needs a different design (proof of work, or pairing ids that only the
   device can register).
-- **Not yet built:** OpenTelemetry, server-sent events for new heads (SY-2), gossip, deletion and retention
+- **Not yet built:** OpenTelemetry, server-sent events for new heads (SY-2), deletion and retention
   (OI-5), step-up for authority changes. Container image, Quadlet and systemd sandbox, squawk and the release
   pipeline: `docs/betrieb.md`.

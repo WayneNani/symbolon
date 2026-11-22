@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Statement coverage gate for server/ as a whole (generated protobuf code and the test-database helper excluded).
+# Statement coverage gate for server/ as a whole (the test-database helper excluded; the generated API code lives in
+# api/gen, outside server/).
 # Usage: scripts/servercov.sh <min-percent>
 # Needs SYMBOLON_TEST_DATABASE_URL (superuser URL of a disposable Postgres): without it the database tests skip,
 # so the gate refuses to run instead of passing on unit tests alone.
@@ -9,7 +10,7 @@ if [ -z "${SYMBOLON_TEST_DATABASE_URL:-}" ]; then
   echo "servercov: SYMBOLON_TEST_DATABASE_URL is not set"
   exit 1
 fi
-pkgs="$(go list ./server/... | grep -v -e /proto/gen/ -e /internal/testdb)"
+pkgs="$(go list ./server/... | grep -v -e /internal/testdb)"
 profile="$(mktemp)"
 trap 'rm -f "$profile"' EXIT
 go test -p 4 -count=1 -coverpkg="$(echo $pkgs | tr ' ' ',')" -coverprofile="$profile" ./server/... >/dev/null

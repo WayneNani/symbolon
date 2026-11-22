@@ -22,10 +22,8 @@ func Create(o Options) (*Device, *Output, error) {
 		ID: authority, Kind: logs.AuthorityDevice, Bundle: logs.KeyOf(keys.Bundle()),
 		Name: encryptName(ak, account, authority, 0, o.Name), Storage: o.Storage,
 	}
-	d := &Device{
-		log: logs.NewAccountLog(account), keys: keys, authority: authority, ak: ak, identity: identity,
-		status: StatusConfirmed, joined: JoinedGenesis, opts: o, used: map[logs.ID]bool{},
-	}
+	d := newDevice(logs.NewAccountLog(account), keys, authority, ak, 0, StatusConfirmed, JoinedGenesis, o)
+	d.identity = identity
 	b := newBuilder(d.log, o.now())
 	g := b.add(logs.TypeGenesis, logs.GenesisBody{
 		Account: account, Identity: logs.KeyOf(identity.Bundle()), Authority: rec,
@@ -61,23 +59,37 @@ func keyringBlob(ak crypto.Secret, account logs.ID, akEpoch uint64, vault logs.I
 	return Blob{Kind: BlobKeyring, Ref: logs.HashOf(w), Bytes: w, Vault: vault, Epoch: epoch}
 }
 
-// OpenKeyring opens a keyring wrap of the personal (or an administered) vault under the current AK and checks the
-// TK against the vault log's tk_commit (TK-1, TK-2).
+// OpenKeyring opens a keyring wrap of the personal (or an administered) vault and checks the TK against the vault
+// log's tk_commit (TK-1, TK-2). The wrap may be under any AK epoch the device holds: the current AK and every older
+// one loaded through the ak-prev chain (LoadAKChain, AK-4), newest first. If no held AK opens it, the error of the
+// last attempt is returned (crypto.ErrAuth).
 func (d *Device) OpenKeyring(v *logs.VaultLog, epoch uint64, wrap []byte) (crypto.Secret, error) {
-	ad := keyringAD{d.log.Account(), d.log.Epoch().Epoch, v.Vault(), epoch}
-	tk, err := crypto.Unwrap(d.ak, "tk", mustCBOR(ad), wrap)
-	if err != nil {
-		return nil, err
+	var last error = ErrAK
+	for i := d.log.Epoch().Epoch + 1; i > 0; i-- {
+		ak, ok := d.heldAK(i - 1)
+		if !ok {
+			continue
+		}
+		ad := keyringAD{d.log.Account(), i - 1, v.Vault(), epoch}
+		tk, err := crypto.Unwrap(ak, "tk", mustCBOR(ad), wrap)
+		if err != nil {
+			last = err
+			continue
+		}
+		if err := v.CheckTK(epoch, tk); err != nil {
+			return nil, err
+		}
+		return tk, nil
 	}
-	if err := v.CheckTK(epoch, tk); err != nil {
-		return nil, err
-	}
-	return tk, nil
+	return nil, last
 }
 
 // LoadIdentity opens the identity wrap of the current epoch (ID-K1) and checks that it yields the identity in the
-// account log.
+// account log. It needs the current AK (ErrAKOutdated otherwise).
 func (d *Device) LoadIdentity(wrap []byte) error {
+	if !d.akCurrent() {
+		return ErrAKOutdated
+	}
 	ep := d.log.Epoch()
 	seed, err := crypto.Unwrap(d.ak, "identity", mustCBOR(identityAD{d.log.Account(), ep.Epoch, ep.Identity.Kid()}),
 		wrap)
@@ -184,7 +196,8 @@ func (d *Device) addAuthorities(recs []logs.AuthorityRecord) (*Output, error) {
 }
 
 // Rotate performs a rotation (05 §6 steps 3 and 4) without removals, for example a scheduled one or to complete a
-// pending rotation (AL-5). personal is the validated personal vault log.
+// pending rotation (AL-5). personal is the validated personal vault log, synced so that its epoch is the account's
+// personal epoch; otherwise Rotate fails with ErrPersonalVault before it signs anything.
 func (d *Device) Rotate(reason string, personal *logs.VaultLog) (*Output, error) {
 	return d.RemoveAndRotate(reason, personal)
 }
@@ -193,8 +206,14 @@ func (d *Device) Rotate(reason string, personal *logs.VaultLog) (*Output, error)
 // 2–4, AL-4, AL-6): remove-authority entries, the rotate entry signed by this device and the new identity, AK
 // envelopes for every remaining authority except this device, the ak-prev and identity wraps, the personal vault's
 // rotate and the keyring wrap of the new personal TK. Re-anchoring other logs (step 5) is the caller's.
+//
+// The personal vault log is checked first (ErrPersonalVault): it must be the account's personal vault, non-empty
+// and at the account's personal epoch (a lost personal rotate is completed with CompletePersonalRotation).
 func (d *Device) RemoveAndRotate(reason string, personal *logs.VaultLog, remove ...logs.ID) (*Output, error) {
 	if err := d.writable(); err != nil {
+		return nil, err
+	}
+	if err := checkPersonal(d.log, personal, 0); err != nil {
 		return nil, err
 	}
 	b := newBuilder(d.log, d.opts.now())
@@ -207,13 +226,7 @@ func (d *Device) RemoveAndRotate(reason string, personal *logs.VaultLog, remove 
 // rotate appends the rotate entry (signed by device and the new identity) to the builder's entries, commits them
 // and produces envelopes, wraps and the personal vault rotate.
 func (d *Device) rotate(b *builder, reason string, personal *logs.VaultLog) (*Output, error) {
-	if personal == nil {
-		return nil, ErrState
-	}
-	pv, pe := d.log.PersonalVault()
-	if personal.Vault() != pv {
-		return nil, ErrState
-	}
+	_, pe := d.log.PersonalVault()
 	l := d.log
 	account, cur := l.Account(), l.Epoch().Epoch
 	ak1, tk1, id1 := randomKey(), randomKey(), crypto.GenerateAuthorityKeys()
@@ -237,16 +250,68 @@ func (d *Device) rotate(b *builder, reason string, personal *logs.VaultLog) (*Ou
 		}
 		out.Envelopes = append(out.Envelopes, sealAK(account, d.keys, a.Bundle.B, e.Hash(), nil, logs.AKPayload{AK: ak1}))
 	}
-	vEpoch := personal.Epoch() + 1
-	head := personal.Head()
-	out.Vault = []*logs.Entry{must(logs.NewEntry(logs.Draft{
-		Log: logs.LogID{Kind: logs.KindVault, ID: pv}, Seq: head.Seq + 1, Prev: &head.Hash, Time: d.opts.now(),
-		Type: logs.TypeRotate, Body: logs.VaultRotateBody{Epoch: vEpoch, TKCommit: logs.TKCommit(pv, vEpoch, tk1),
-			Envelopes: []logs.EnvelopeRef{}},
-		Signers: []logs.Signer{{Account: account, Ref: e.Ref()}},
-	})).Sign(id1)}
-	out.Blobs = append(out.Blobs, keyringBlob(ak1, account, cur+1, pv, vEpoch, tk1))
-	d.ak, d.identity = ak1, id1
+	ve, kb := personalRotate(personal, account, e.Ref(), cur+1, ak1, tk1, id1, d.opts.now())
+	out.Vault = []*logs.Entry{ve}
+	out.Blobs = append(out.Blobs, kb)
+	d.prev[cur] = d.ak
+	d.ak, d.akEpoch, d.identity = ak1, cur+1, id1
 	out.Local = d.local()
 	return out, nil
+}
+
+// personalRotate builds the personal vault's rotate to the next epoch, signed by the identity id at the account-log
+// position ref (VL-2, VL-5), and the keyring wrap of its TK under ak of akEpoch (TK-2).
+func personalRotate(personal *logs.VaultLog, account logs.ID, ref logs.LogRef, akEpoch uint64, ak, tk crypto.Secret,
+	id *crypto.AuthorityKeys, now uint64) (*logs.Entry, Blob) {
+	pv := personal.Vault()
+	vEpoch := personal.Epoch() + 1
+	// The rotate follows the last validated entry, not Head: after an account rotation every earlier entry waits
+	// for exactly this rotate as its anchor (AN-1), so Head (the last usable position) lies before them.
+	last, _ := personal.Entry(personal.Len() - 1) // checkPersonal: the log is not empty
+	prev := last.Hash()
+	ve := must(logs.NewEntry(logs.Draft{
+		Log: logs.LogID{Kind: logs.KindVault, ID: pv}, Seq: last.Seq + 1, Prev: &prev, Time: now,
+		Type: logs.TypeRotate, Body: logs.VaultRotateBody{Epoch: vEpoch, TKCommit: logs.TKCommit(pv, vEpoch, tk),
+			Envelopes: []logs.EnvelopeRef{}},
+		Signers: []logs.Signer{{Account: account, Ref: ref}},
+	})).Sign(id)
+	return ve, keyringBlob(ak, account, akEpoch, pv, vEpoch, tk)
+}
+
+// checkPersonal checks the personal vault log before a rotation: present, the account's personal vault, non-empty
+// and lag epochs behind the account's personal epoch (0 before a rotation, 1 to complete a lost personal rotate).
+func checkPersonal(l *logs.AccountLog, personal *logs.VaultLog, lag uint64) error {
+	if personal == nil {
+		return ErrPersonalVault
+	}
+	pv, pe := l.PersonalVault()
+	if personal.Vault() != pv {
+		return ErrPersonalVault
+	}
+	if personal.Len() == 0 {
+		return ErrPersonalVault
+	}
+	if personal.Epoch()+lag != pe {
+		return ErrPersonalVault
+	}
+	return nil
+}
+
+// CompletePersonalRotation appends the personal vault's rotate that an account rotation requires (AL-6) when it is
+// missing, for example because its upload failed after the account-log rotate was acknowledged (05 §18): personal
+// must be the synced personal vault log exactly one epoch behind the account's personal epoch. It needs the
+// current AK and identity (ErrState without the identity). The new TK gets a fresh keyring wrap.
+func (d *Device) CompletePersonalRotation(personal *logs.VaultLog) (*Output, error) {
+	if err := d.writable(); err != nil {
+		return nil, err
+	}
+	if err := checkPersonal(d.log, personal, 1); err != nil {
+		return nil, err
+	}
+	if d.identity == nil {
+		return nil, ErrState
+	}
+	ve, kb := personalRotate(personal, d.log.Account(), d.log.Head(), d.akEpoch, d.ak, randomKey(), d.identity,
+		d.opts.now())
+	return &Output{Vault: []*logs.Entry{ve}, Blobs: []Blob{kb}}, nil
 }

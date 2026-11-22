@@ -230,14 +230,15 @@ func TestLoadKeyringAndOpenAK(t *testing.T) {
 	want(t, err, sync.ErrNotFound) // the genesis device holds AK_0 locally
 	x.reopen()
 
-	// After a rotation only the new epoch's wrap opens under the new AK.
+	// After a rotation both wraps open: the new one under the new AK, the old one under the AK the device keeps in
+	// its history (AK-4).
 	ok(t, x.e.SyncVaultLog(w.ctx, x.vault))
 	out, err := x.d.Rotate(logs.ReasonScheduled, x.e.VaultLog(x.vault))
 	ok(t, err)
 	ok(t, x.e.Publish(w.ctx, out))
 	n, err := x.e.LoadKeyring(w.ctx, x.d)
 	ok(t, err)
-	if n != 1 {
+	if n != 2 {
 		t.Fatalf("%d keys", n)
 	}
 	x.write(logs.NewID(), login("epoch 1"))
@@ -298,4 +299,21 @@ func FuzzDecodeHeadRecord(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestLoadKeyringNewestAKOnly: a device paired after a rotation holds only the newest AK; the keyring wrap of the
+// older epoch does not open until the device walks the ak-prev chain (account.Device.LoadAKChain, AK-4).
+func TestLoadKeyringNewestAKOnly(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("laptop")
+	ok(t, x.e.SyncVaultLog(w.ctx, x.vault))
+	out, err := x.d.Rotate(logs.ReasonScheduled, x.e.VaultLog(x.vault))
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	y := x.pair("phone")
+	n, err := y.e.LoadKeyring(w.ctx, y.d)
+	ok(t, err)
+	if n != 1 {
+		t.Fatalf("%d keys", n)
+	}
 }

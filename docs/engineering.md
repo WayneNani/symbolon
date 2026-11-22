@@ -12,12 +12,15 @@ specification in `spec/`.
 | `core/logs` | Signed hash-chained logs: entry format, validation, replay, state (account, org, group, vault) |
 | `core/items` | Item blobs, padding, vault heads, Merkle tree |
 | `core/sync` | Client-side sync state, freshness (rollback/fork detection) |
+| `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
+| `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
 | `testing/harness` | Malicious-server test harness and attack scenarios (spec/06) |
 | `internal/testvectors` | Generator for `spec/test-vectors/*.json` |
 | `server/` | API server (AGPL-3.0, see `server/LICENSE`) |
 | `cmd/symbolon` | CLI |
 
-Everything outside `server/` is Apache-2.0.
+Everything outside `server/` is Apache-2.0, including `api/`. depguard keeps `server/` out of every import outside
+it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
 
 ## Attack surface
 
@@ -37,7 +40,7 @@ Everything outside `server/` is Apache-2.0.
 1. **Spec first.** A change to a format or protocol changes `spec/` and the test vectors in the same PR.
 2. **Table-driven tests** with positive and negative cases for every exported function.
 3. **Statement coverage:** 100 % for the strict packages `core/cbor`, `core/crypto`, `core/logs`, `core/items`;
-   ≥ 95 % for the rest of `core/`; ≥ 85 % for `server/` (`make cover`).
+   ≥ 95 % for the rest of `core/`; ≥ 85 % for `server/` (`make cover`, `make cover-server`).
 4. **Condition coverage 100 %** for the strict packages, measured with gobco (`make condcov`): every atomic condition
    in every decision must be observed both true and false.
 5. **MC/DC by construction** in strict packages: every decision (`if`, `for`, `switch`) consists of a **single
@@ -63,8 +66,8 @@ Everything outside `server/` is Apache-2.0.
      JSON reports to `out/mutation/`; the nightly workflow runs it on all strict packages and uploads the reports.
      Mutants in constant declarations have no coverage block and always count as "not covered", hence 90 % and not
      100 % mutant coverage (statement coverage is gated separately). A surviving (LIVED) mutant needs a test that
-     kills it, typically a boundary case (`>` vs `>=`); an equivalent mutant is noted in the test file next to the
-     closest test.
+     kills it, typically a boundary case (`>` vs `>=`); an equivalent mutant is listed with a one-line
+     justification in `docs/mutation-equivalents.md` (code is not contorted to kill it).
    - **Differential CBOR test** against Python `cbor2` (`make cbordiff`, nightly): `tools/cbordiff` (own module, not
      shipped) builds a corpus from the committed and the nightly-generated `FuzzUnmarshal` corpus, hand-written edge
      cases, all inputs of up to two bytes and seeded random canonical, deviant and mutated encodings, and writes

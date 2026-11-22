@@ -86,6 +86,11 @@ var invariants = []struct{ name, sql string }{
 		select c.relname from pg_class c
 		 where c.relnamespace = 'app'::regnamespace and c.relkind in ('r', 'p')
 		   and has_table_privilege('app_rw', c.oid, 'DELETE,TRUNCATE')`},
+	{"runtime role updates only reviewed tables (revocation, counters, rendezvous responses, newest gossip)", `
+		select c.relname from pg_class c
+		 where c.relnamespace = 'app'::regnamespace and c.relkind in ('r', 'p')
+		   and has_any_column_privilege('app_rw', c.oid, 'UPDATE')
+		   and c.relname <> all (array['authorities', 'webauthn_credentials', 'sessions', 'pairing_sessions', 'gossip'])`},
 	{"logs, heads and blobs are append-only for the runtime role", `
 		select t from unnest(array['app.log_entries', 'app.vault_heads', 'app.item_blobs', 'app.envelopes']) t
 		 where has_any_column_privilege('app_rw', t, 'UPDATE')`},

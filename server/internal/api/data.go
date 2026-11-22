@@ -6,9 +6,9 @@ import (
 
 	"connectrpc.com/connect"
 
+	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
-	symbolonv1 "github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1"
 )
 
 type accountServer struct{ *server }
@@ -99,6 +99,34 @@ func (a accountServer) FetchRecoveryMaterial(ctx context.Context, req *connect.R
 	}
 	return connect.NewResponse(&symbolonv1.FetchRecoveryMaterialResponse{
 		AccountId: r.Account[:], Entries: logEntries(r.Entries), HasMore: r.More, Envelopes: envelopes(r.Envelopes)}), nil
+}
+
+func (a accountServer) PutGossip(ctx context.Context, req *connect.Request[symbolonv1.PutGossipRequest]) (*connect.Response[symbolonv1.PutGossipResponse], error) {
+	id, err := identity(ctx)
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	if err := a.st.PutGossip(ctx, id, store.Gossip{Authority: id16(req.Msg.GetAuthorityId()), Record: req.Msg.GetRecord()}); err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	return connect.NewResponse(&symbolonv1.PutGossipResponse{}), nil
+}
+
+func (a accountServer) GetGossip(ctx context.Context, req *connect.Request[symbolonv1.GetGossipRequest]) (*connect.Response[symbolonv1.GetGossipResponse], error) {
+	id, err := identity(ctx)
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	m := req.Msg
+	out, more, err := a.st.GetGossip(ctx, id, id16(m.GetAfterAuthorityId()), pageSize(m.GetPageSize(), 16))
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	res := &symbolonv1.GetGossipResponse{HasMore: more}
+	for _, g := range out {
+		res.Records = append(res.Records, &symbolonv1.Gossip{AuthorityId: g.Authority[:], Record: g.Record})
+	}
+	return connect.NewResponse(res), nil
 }
 
 type vaultServer struct{ *server }

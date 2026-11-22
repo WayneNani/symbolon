@@ -186,9 +186,14 @@ func TestConfirmation(t *testing.T) {
 	_, err = tr.CreateConfirmation(w.ctx, s.ID(), enc(t, rdvRequest{Msg: q, MAC: make([]byte, 32)}))
 	ok(t, err)
 	want(t, x.e.ApproveConfirmation(w.ctx, x.d, s.Code(), yes), account.ErrConfirm)
-	// The confirming device's log does not reach the unconfirmed device's head (CF-2): alarm.
+	// The confirming device is behind the unconfirmed device's head: it syncs first, so there is no false alarm
+	// (CF-2 compares with the synced log).
 	s, _ = start(u)
-	want(t, behind.e.ApproveConfirmation(w.ctx, behind.d, s.Code(), yes), sync.ErrRollback, logs.ErrRollback)
+	ok(t, behind.e.ApproveConfirmation(w.ctx, behind.d, s.Code(), yes))
+	behind.withFaults(failOn("GetLog"))
+	s, _ = start(u)
+	want(t, behind.e.ApproveConfirmation(w.ctx, behind.d, s.Code(), yes), errBoom)
+	behind.reopen()
 	x.withFaults(failOn("CompleteConfirmation"))
 	s, _ = start(u)
 	want(t, x.e.ApproveConfirmation(w.ctx, x.d, s.Code(), yes), errBoom)

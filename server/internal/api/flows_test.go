@@ -12,11 +12,11 @@ import (
 
 	"connectrpc.com/connect"
 
+	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/api"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
-	symbolonv1 "github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1"
 )
 
 func appendEntry(seq uint64, prev []byte) (*symbolonv1.LogAppend, []byte) {
@@ -629,4 +629,60 @@ func TestWebAuthn(t *testing.T) {
 		_, err = anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:], SessionKey: device.Public().Bytes()}))
 		expect(t, "login with the removed credential", err, connect.CodeNotFound)
 	})
+}
+
+// Gossip (spec/07 §7): one record per registered authority, replaced on upload, paged by authority id, visible
+// only to the own account.
+func TestGossip(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob := e.signUp("alice"), e.signUp("bob")
+	second, _ := alice.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE)
+
+	put := func(c *client, authority store.ID, record string) error {
+		_, err := c.acct.PutGossip(ctx, req(&symbolonv1.PutGossipRequest{AuthorityId: authority[:], Record: []byte(record)}))
+		return err
+	}
+	all := func(c *client, size int32) map[store.ID]string {
+		out := map[store.ID]string{}
+		var after []byte
+		for {
+			res := must(c.acct.GetGossip(ctx, req(&symbolonv1.GetGossipRequest{AfterAuthorityId: after, PageSize: size})))
+			for _, g := range res.Msg.GetRecords() {
+				out[id16(g.GetAuthorityId())] = string(g.GetRecord())
+				after = g.GetAuthorityId()
+			}
+			if !res.Msg.GetHasMore() {
+				return out
+			}
+		}
+	}
+
+	expect(t, "first record", put(alice, alice.authority, "a1"), 0)
+	expect(t, "replaced", put(alice, alice.authority, "a2"), 0)
+	expect(t, "second authority", put(alice, second, "b1"), 0)
+	expect(t, "unregistered authority", put(alice, randID(), "x"), connect.CodeInvalidArgument)
+	expect(t, "another account's authority", put(alice, bob.authority, "x"), connect.CodeInvalidArgument)
+	expect(t, "bob's own", put(bob, bob.authority, "bob"), 0)
+
+	for _, size := range []int32{0, 1} {
+		got := all(alice, size)
+		if len(got) != 2 || got[alice.authority] != "a2" || got[second] != "b1" {
+			t.Errorf("page size %d: %v", size, got)
+		}
+	}
+	if got := all(bob, 0); len(got) != 1 || got[bob.authority] != "bob" {
+		t.Errorf("bob sees %v", got)
+	}
+	_, err := alice.acct.GetGossip(ctx, req(&symbolonv1.GetGossipRequest{AfterAuthorityId: []byte{1}}))
+	expect(t, "malformed cursor", err, connect.CodeInvalidArgument)
+	_, err = alice.acct.PutGossip(ctx, req(&symbolonv1.PutGossipRequest{AuthorityId: alice.authority[:],
+		Record: make([]byte, 128<<10+1)}))
+	expect(t, "record too large", err, connect.CodeInvalidArgument)
+}
+
+func id16(b []byte) store.ID {
+	var id store.ID
+	copy(id[:], b)
+	return id
 }

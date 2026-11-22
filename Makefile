@@ -3,10 +3,10 @@ GOFLAGS_LOCAL := -p 4
 CORE_PKGS     := ./core/...
 # Strict packages (100 % statements and conditions, single-condition decisions). Only existing directories are
 # listed, so a missing package never makes `go list` fail and silently empties a gate.
-STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync)
+STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync core/machine)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
-.PHONY: test race cover condcov fuzz vet vuln check cover-server generate-server
+.PHONY: test race cover condcov fuzz vet vuln check cover-server generate-api
 
 test:
 	nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 ./...
@@ -19,10 +19,13 @@ cover:
 	@pkgs="$$(go list $(STRICT_PKGS))" && test -n "$$pkgs" && nice -n 10 scripts/stmtcov.sh 100 $$pkgs
 	@pkgs="$$(go list $(CORE_PKGS))" && test -n "$$pkgs" && nice -n 10 scripts/stmtcov.sh 95 $$pkgs
 
-# Condition coverage gate (gobco), 100 % for strict packages.
+# Condition coverage gate (gobco): 100 % for strict packages, 95 % for the other core packages listed in
+# CONDCOV95_DIRS (docs/engineering.md, testing standard 5).
+CONDCOV95_DIRS := $(wildcard core/client)
 condcov:
 	@dirs="$$(go list -f '{{.Dir}}' $(STRICT_PKGS))" && test -n "$$dirs" && \
 	  for d in $$dirs; do nice -n 10 scripts/condcov.sh 100 "./$${d#$(CURDIR)/}" || exit 1; done
+	@for d in $(CONDCOV95_DIRS); do nice -n 10 scripts/condcov.sh 95 "./$$d" || exit 1; done
 
 # Short fuzz run of every Fuzz target (30 s each, 2 workers).
 fuzz:
@@ -52,9 +55,10 @@ singlecond:
 cover-server:
 	nice -n 10 scripts/servercov.sh 85
 
-# Server: lint the proto contract and regenerate server/proto/gen (committed). buf runs from its own module.
-generate-server:
-	cd server/proto && go tool -modfile=../tools/go.mod buf lint && go tool -modfile=../tools/go.mod buf generate
+# API contract (Apache-2.0, shared by server and clients): lint the protos in api/ and regenerate api/gen
+# (committed). buf runs from its own module (api/tools).
+generate-api:
+	cd api && go tool -modfile=tools/go.mod buf lint && go tool -modfile=tools/go.mod buf generate
 
 # Mutation testing (gremlins, config .gremlins.yaml: efficacy >= 85 %, mutant coverage >= 90 %). Runs one strict
 # package after the other so only one heavy run is active; every package is run and the target fails at the end if

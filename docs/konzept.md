@@ -755,11 +755,13 @@ Flutter bringen hier nichts, nur zusätzliche Lieferkette.
 
 ### 9.4 CLI
 
-Go, eine Binärdatei. Funktionen:
-- Konto: Security-Key mit `hmac-secret` über `libfido2` (RP-ID `symbolon.tools`) oder Kopplung per eingetipptem Code.
-  Keine Übergabe an den Browser.
-- Secrets: `run`, `read`, `inject`, `edit`
-- Maschinen: `machine`
+Go, eine Binärdatei. Funktionen (Bedienung: `docs/cli.md`):
+- Konto: `init` (mit Recovery-Codes), Kopplung per eingetipptem Code (`pair`, `pair --accept`), `recover`,
+  Kopf-Bestätigung (`confirm`), `devices` (Entfernen mit Rotation), `status`. Security-Key mit `hmac-secret` über
+  `libfido2` (RP-ID `symbolon.tools`) folgt; keine Übergabe an den Browser.
+- Einträge: `item add|get|list|edit|rm`, `totp`
+- Secrets: `vault create|list`, `run`, `read`, `inject`; Ändern über `item edit --vault`
+- Maschinen: `machine init|approve|accept|status`
 - Import und Export; `ssh-agent` ab Phase 4
 
 ### 9.5 Plattformen und Passkey-PRF

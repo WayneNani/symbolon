@@ -3,7 +3,9 @@ package logs
 import (
 	"slices"
 
+	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/text"
 )
 
 // chain holds the validated entries of one log and implements the rules every log kind shares: LV-1 (log id),
@@ -57,6 +59,59 @@ func (c *chain) Contains(ref LogRef) error {
 	}
 	if c.hashes[ref.Seq] != ref.Hash {
 		return fail("FR-2", ref.Seq, ErrFork)
+	}
+	return nil
+}
+
+// admit checks the rules every log kind applies to the next entry before its type-specific rules: LV-1 (log id),
+// LV-2 (seq, prev), LV-4 (signature order) and LV-7 (text in NFC).
+func (c *chain) admit(e *Entry) error {
+	if err := c.link(e); err != nil {
+		return err
+	}
+	if err := checkSigOrder(e); err != nil {
+		return err
+	}
+	return checkText(e)
+}
+
+// checkText checks LV-7 (EN-4) with core/text: the entry type and every text string of the body, map keys
+// included, are valid UTF-8 in NFC. The body is decoded generically for this (strict CBOR, LV-3); its schema is
+// checked by the type-specific rules. Identifiers and hashes are byte strings and not affected.
+func checkText(e *Entry) error {
+	if err := text.CheckNFC(e.Type); err != nil {
+		return &RuleError{Rule: "LV-7", Seq: e.Seq, Err: ErrMalformed, Cause: err}
+	}
+	var body any
+	if err := cbor.Unmarshal(e.Body, &body); err != nil {
+		return &RuleError{Rule: "LV-3", Seq: e.Seq, Err: ErrMalformed, Cause: err}
+	}
+	if err := walkText(body); err != nil {
+		return &RuleError{Rule: "LV-7", Seq: e.Seq, Err: ErrMalformed, Cause: err}
+	}
+	return nil
+}
+
+// walkText checks every text string in a generically decoded CBOR value (nesting is bounded by the decoder).
+func walkText(v any) error {
+	switch x := v.(type) {
+	case string:
+		return text.CheckNFC(x)
+	case []any:
+		for _, el := range x {
+			if err := walkText(el); err != nil {
+				return err
+			}
+		}
+	case map[any]any:
+		for k, el := range x {
+			if err := walkText(k); err != nil {
+				return err
+			}
+			if err := walkText(el); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

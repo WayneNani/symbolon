@@ -25,7 +25,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Server limits (server/proto).
+// Server limits (api/symbolon/v1).
 const (
 	MaxEntry       = 1 << 20
 	MaxHead        = 64 << 10

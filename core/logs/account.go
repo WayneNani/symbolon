@@ -153,6 +153,7 @@ type Epoch struct {
 	Since    uint64 // seq of the genesis or rotate entry
 	Entry    Hash   // hash of that entry
 	AKCommit Hash   // ak_commit of the epoch
+	AKPrev   Hash   // ak_prev of the rotate (H of Wrap(AK_e, "ak-prev", …), AK-4); zero for epoch 0
 	Signer   ID     // device authority that signed the genesis or rotate entry
 	Reason   string // rotate reason; empty for epoch 0
 }
@@ -284,6 +285,17 @@ func (l *AccountLog) HasIdentity(k crypto.Kid) bool {
 	return false
 }
 
+// EpochOf returns the account epoch with the given number, if the validated copy has it.
+func (l *AccountLog) EpochOf(e uint64) (Epoch, bool) {
+	if e >= uint64(len(l.epochs)) {
+		return Epoch{}, false
+	}
+	return l.epochs[e], true
+}
+
+// EpochAt returns the epoch in force after entry s (the current epoch for s beyond the copy).
+func (l *AccountLog) EpochAt(s uint64) Epoch { return l.epochAt(s) }
+
 // epochAt returns the epoch in force after entry s.
 func (l *AccountLog) epochAt(s uint64) Epoch {
 	for i := len(l.epochs) - 1; i > 0; i-- {
@@ -386,10 +398,7 @@ func (l *AccountLog) appendAll(entries []*Entry) error {
 
 // Append validates the next entry (LV-1…LV-9, AL-1…AL-10) and applies it. On error the copy is unchanged.
 func (l *AccountLog) Append(e *Entry) error {
-	if err := l.link(e); err != nil {
-		return err
-	}
-	if err := checkSigOrder(e); err != nil {
+	if err := l.admit(e); err != nil {
 		return err
 	}
 	if err := checkAccountFields(e); err != nil {
@@ -751,7 +760,7 @@ func (l *AccountLog) rotate(e *Entry, h Hash) error {
 		return fail("AL-6", e.Seq, ErrMalformed)
 	}
 	l.epochs = append(l.epochs, Epoch{Epoch: b.Epoch, Identity: b.Identity.B, Since: e.Seq, Entry: h,
-		AKCommit: b.AKCommit, Signer: device.ID, Reason: b.Reason})
+		AKCommit: b.AKCommit, AKPrev: b.AKPrev, Signer: device.ID, Reason: b.Reason})
 	l.everKids[ik] = true
 	l.personalEpoch = b.PersonalEpoch
 	l.pending = false

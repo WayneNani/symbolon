@@ -24,7 +24,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/testdb"
 )
 
-const protoRoot = "../../proto/symbolon"
+const protoRoot = "../../../api/symbolon"
 
 // Methods reachable without a session. Adding one needs security review: each is rate limited per client
 // address, and each must reveal nothing that the protocol does not already make public.

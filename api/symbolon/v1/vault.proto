@@ -1,0 +1,168 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "symbolon/authz/v1/authz.proto";
+import "symbolon/v1/common.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// VaultService stores a vault's log, its chain of signed heads and the item blobs (spec/04). Sync is by cursor:
+// clients fetch log entries after their log HWM, heads after their head HWM and the blobs referenced by new head
+// triples (SY-1). The server accepts one write per head position and per item revision (SY-3); it cannot read
+// heads or blobs, so it cannot tell which blobs a head references. Each head is therefore stored as a head record
+// (SY-5) that lists the changed triples next to the signed head.
+service VaultService {
+  // CreateVault registers a vault id with the caller as owner (role admin).
+  rpc CreateVault(CreateVaultRequest) returns (CreateVaultResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // AppendVaultLogEntry appends to a vault log; only vault admins may (grants, revokes, rotations).
+  rpc AppendVaultLogEntry(AppendVaultLogEntryRequest) returns (AppendVaultLogEntryResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // GetVaultLog returns a vault log from from_seq on.
+  rpc GetVaultLog(GetVaultLogRequest) returns (GetVaultLogResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // PutHead appends the next signed head. seq 0 has no prev_hash; every later head must name the stored head_hash
+  // of seq - 1. A lost race answers ABORTED.
+  rpc PutHead(PutHeadRequest) returns (PutHeadResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // GetHeads returns heads from from_seq on.
+  rpc GetHeads(GetHeadsRequest) returns (GetHeadsResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // PutItemBlob stores one item revision. rev 0 starts an item; rev n needs rev n - 1.
+  rpc PutItemBlob(PutItemBlobRequest) returns (PutItemBlobResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // GetItemBlobs returns the requested revisions that exist; a missing one is simply absent (the client reports
+  // a selective deletion, HD-7). Every returned blob is recorded in the audit log.
+  rpc GetItemBlobs(GetItemBlobsRequest) returns (GetItemBlobsResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+}
+
+message CreateVaultRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message CreateVaultResponse {}
+
+message AppendVaultLogEntryRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  LogAppend entry = 2 [(buf.validate.field).required = true];
+}
+
+message AppendVaultLogEntryResponse {}
+
+message GetVaultLogRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  uint64 from_seq = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 256 entries, 0 means 64. A page also ends after 8 MiB of entries.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message GetVaultLogResponse {
+  repeated LogEntry entries = 1;
+  bool has_more = 2;
+}
+
+message PutHeadRequest {
+  option (buf.validate.message).cel = {
+    id: "put_head.first"
+    message: "prev_hash must be empty exactly for seq 0"
+    expression: "(this.seq == 0u) == (size(this.prev_hash) == 0)"
+  };
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  uint64 seq = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  bytes prev_hash = 3 [(buf.validate.field).cel = {
+    id: "put_head.prev_hash"
+    message: "must be empty or 32 bytes"
+    expression: "size(this) == 0 || size(this) == 32"
+  }];
+  // head_hash = H(LABEL("vault-head") || CBOR(Head)), computed by the client.
+  bytes head_hash = 4 [(buf.validate.field).bytes.len = 32];
+  // Canonical CBOR of the HeadRecord (spec/04 SY-5): {head: encoded SignedHead, changes: [[item, rev, blob_hash],
+  // ...]}, the triples that are new or changed relative to seq - 1 (all triples for seq 0). The change list is not
+  // signed; a wrong one fails the client's checks (HD-5, HD-7). A writer with more changes than fit splits them over
+  // several heads.
+  bytes head = 5 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 65536
+  }];
+}
+
+message PutHeadResponse {}
+
+message GetHeadsRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  uint64 from_seq = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 256 heads, 0 means 64.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message Head {
+  uint64 seq = 1;
+  bytes prev_hash = 2;
+  bytes head_hash = 3;
+  // The HeadRecord as stored by PutHead.
+  bytes head = 4;
+}
+
+message GetHeadsResponse {
+  repeated Head heads = 1;
+  bool has_more = 2;
+}
+
+message PutItemBlobRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes item_id = 2 [(buf.validate.field).bytes.len = 16];
+  uint64 rev = 3 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // Canonical CBOR of the Blob: padded body up to 1 MiB (IT-2) plus header, wrapped IK and signature.
+  bytes blob = 4 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 1114112
+  }];
+}
+
+message PutItemBlobResponse {}
+
+message ItemRef {
+  bytes item_id = 1 [(buf.validate.field).bytes.len = 16];
+  uint64 rev = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+}
+
+message GetItemBlobsRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  // At most 8 revisions per call (each up to about 1 MiB).
+  repeated ItemRef refs = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 8
+  }];
+}
+
+message ItemBlob {
+  bytes item_id = 1;
+  uint64 rev = 2;
+  bytes blob = 3;
+}
+
+message GetItemBlobsResponse {
+  repeated ItemBlob blobs = 1;
+}

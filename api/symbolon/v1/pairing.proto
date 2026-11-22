@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// PairingService relays device pairing (spec/05 §3) and head confirmation (spec/05 §3.1). Both directions are
+// authenticated by MACs under a key derived from the typed code; the server only stores one opaque request and one
+// opaque response per id for 10 minutes (PR-5). The id is pid or cid, derived from the code by the client. The
+// creator gets a poll token that it needs to fetch the response; fetching a completed response deletes the session.
+service PairingService {
+  // CreatePairing stores U and mac_u (opaque) from a new device that has no session yet.
+  rpc CreatePairing(CreatePairingRequest) returns (CreatePairingResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // GetPairingRequest returns U to an existing device of the same account (step 3).
+  rpc GetPairingRequest(GetPairingRequestRequest) returns (GetPairingRequestResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // CompletePairing stores the response {env, mac_c, head} (step 4). Only once.
+  rpc CompletePairing(CompletePairingRequest) returns (CompletePairingResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // TakePairingResponse returns the response to the new device once it exists and then deletes the session.
+  rpc TakePairingResponse(TakePairingResponseRequest) returns (TakePairingResponseResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // CreateConfirmation stores Q and mac_q from an unconfirmed device (§3.1 step 1).
+  rpc CreateConfirmation(CreateConfirmationRequest) returns (CreateConfirmationResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // GetConfirmationRequest returns Q to the confirming device of the same account.
+  rpc GetConfirmationRequest(GetConfirmationRequestRequest) returns (GetConfirmationRequestResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // CompleteConfirmation stores {env, mac_r}. Only once.
+  rpc CompleteConfirmation(CompleteConfirmationRequest) returns (CompleteConfirmationResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // TakeConfirmationResponse returns the response to the unconfirmed device and deletes the session.
+  rpc TakeConfirmationResponse(TakeConfirmationResponseRequest) returns (TakeConfirmationResponseResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+}
+
+message CreatePairingRequest {
+  bytes pairing_id = 1 [(buf.validate.field).bytes.len = 16];
+  // Account the new device wants to join (U.account in clear, so the server can route U).
+  bytes account_id = 2 [(buf.validate.field).bytes.len = 16];
+  // CBOR {U, mac_u}.
+  bytes request = 3 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 16384
+  }];
+}
+
+message CreatePairingResponse {
+  bytes poll_token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message GetPairingRequestRequest {
+  bytes pairing_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message GetPairingRequestResponse {
+  bytes request = 1;
+}
+
+message CompletePairingRequest {
+  bytes pairing_id = 1 [(buf.validate.field).bytes.len = 16];
+  // CBOR {env, mac_c, head}.
+  bytes response = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 393216
+  }];
+}
+
+message CompletePairingResponse {}
+
+message TakePairingResponseRequest {
+  bytes pairing_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes poll_token = 2 [(buf.validate.field).bytes.len = 32];
+}
+
+message TakePairingResponseResponse {
+  // False while the existing device has not answered yet; poll again.
+  bool ready = 1;
+  bytes response = 2;
+}
+
+message CreateConfirmationRequest {
+  bytes confirmation_id = 1 [(buf.validate.field).bytes.len = 16];
+  // CBOR {Q, mac_q}.
+  bytes request = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 16384
+  }];
+}
+
+message CreateConfirmationResponse {
+  bytes poll_token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message GetConfirmationRequestRequest {
+  bytes confirmation_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message GetConfirmationRequestResponse {
+  bytes request = 1;
+}
+
+message CompleteConfirmationRequest {
+  bytes confirmation_id = 1 [(buf.validate.field).bytes.len = 16];
+  // CBOR {env, mac_r}.
+  bytes response = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 393216
+  }];
+}
+
+message CompleteConfirmationResponse {}
+
+message TakeConfirmationResponseRequest {
+  bytes confirmation_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes poll_token = 2 [(buf.validate.field).bytes.len = 32];
+}
+
+message TakeConfirmationResponseResponse {
+  bool ready = 1;
+  bytes response = 2;
+}

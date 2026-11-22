@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/text"
 )
 
 // badBody is a body with an unknown key; every type rejects it (EN-2).
@@ -149,6 +150,23 @@ func accountCases() []accountCase {
 			e.Body = bytes.Replace(e.Body, a.keys["x"].Bundle().Ed25519PublicKey(), make([]byte, 32), 1)
 			return e.Sign(a.keys["d0"])
 		}, crypto.ErrPublicKey, "LV-3"},
+		{"LV-7_type", func(a *acct) *Entry { // "n" + U+0301 composes to U+0144: not NFC
+			return a.next("set-min-version\u0301", SetMinVersionBody{MinVersion: 2}).Sign(a.keys["d0"])
+		}, text.ErrNotNFC, "LV-7"},
+		{"LV-7_body_value", func(a *acct) *Entry {
+			return a.next(TypeSetMinVersion, map[string]any{"min_version": "e\u0301"}).Sign(a.keys["d0"])
+		}, text.ErrNotNFC, "LV-7"},
+		{"LV-7_body_key", func(a *acct) *Entry {
+			return a.next(TypeSetMinVersion, map[string]any{"e\u0301": uint64(2)}).Sign(a.keys["d0"])
+		}, text.ErrNotNFC, "LV-7"},
+		{"LV-7_body_array", func(a *acct) *Entry {
+			return a.next(TypeSetMinVersion, map[string]any{"a": []any{"ok", uint64(1), "e\u0301"}}).Sign(a.keys["d0"])
+		}, text.ErrNotNFC, "LV-7"},
+		{"LV-3_body_not_canonical", func(a *acct) *Entry { // 23 in two bytes: well-formed, not canonical
+			e := a.next(TypeSetMinVersion, SetMinVersionBody{MinVersion: 2})
+			e.Body = RawCBOR{0x18, 0x17}
+			return e.Sign(a.keys["d0"])
+		}, ErrMalformed, "LV-3"},
 		{"LV-4_no_sigs", func(a *acct) *Entry {
 			return a.next(TypeSetMinVersion, SetMinVersionBody{MinVersion: 2})
 		}, ErrUnauthorised, "LV-4"},
@@ -603,5 +621,25 @@ func TestRule_AL2_IdentityKid(t *testing.T) {
 	}
 	if a.replay().GenesisHash() != a.entries[0].Hash() {
 		t.Fatal("genesis hash")
+	}
+}
+
+func TestEpochLookup(t *testing.T) {
+	a := newAcct(t, 300)
+	a.addAuthority("d1", AuthorityDevice, "d0")
+	r := a.rotate("d0")
+	l := a.replay()
+	if _, ok := l.EpochOf(2); ok {
+		t.Fatal("epoch 2")
+	}
+	e1, ok := l.EpochOf(1)
+	if !ok || e1.AKPrev != (Hash{1}) || e1.Since != r.Seq {
+		t.Fatal("epoch 1", e1)
+	}
+	if e0, _ := l.EpochOf(0); e0.AKPrev != (Hash{}) {
+		t.Fatal("epoch 0 has no ak_prev")
+	}
+	if l.EpochAt(r.Seq-1).Epoch != 0 || l.EpochAt(r.Seq).Epoch != 1 || l.EpochAt(99).Epoch != 1 {
+		t.Fatal("EpochAt")
 	}
 }

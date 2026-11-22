@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// The wire format only transports. Every bytes field that carries a log entry, head, blob, envelope, bundle or
+// signature is opaque to the server: it checks sizes, sequence continuity and uniqueness, never content. Clients
+// validate everything (spec/03, spec/04). Identifiers (account, vault, item, authority, envelope, pairing) are 16
+// random bytes (spec/02 §2).
+
+// LogAppend is one entry a client appends to a signed log (spec/03 §1). The server stores entry_hash as given and
+// enforces only: seq 0 has no prev_hash, every later seq has prev_hash equal to the stored entry_hash of seq - 1,
+// and one entry per position.
+message LogAppend {
+  option (buf.validate.message).cel = {
+    id: "log_append.genesis"
+    message: "prev_hash must be empty exactly for seq 0"
+    expression: "(this.seq == 0u) == (size(this.prev_hash) == 0)"
+  };
+  uint64 seq = 1 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // entry_hash of seq - 1; empty for the genesis entry.
+  bytes prev_hash = 2 [(buf.validate.field).cel = {
+    id: "log_append.prev_hash"
+    message: "must be empty or 32 bytes"
+    expression: "size(this) == 0 || size(this) == 32"
+  }];
+  // entry_hash = H(LABEL("log-entry") || CBOR(EntryCore)), computed by the client.
+  bytes entry_hash = 3 [(buf.validate.field).bytes.len = 32];
+  // Canonical CBOR of the entry, at most 1 MiB (LV-1).
+  bytes entry = 4 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 1048576
+  }];
+}
+
+// LogEntry is a stored log entry as served back.
+message LogEntry {
+  uint64 seq = 1;
+  bytes prev_hash = 2;
+  bytes entry_hash = 3;
+  bytes entry = 4;
+}

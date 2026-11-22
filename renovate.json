@@ -105,7 +105,7 @@
       "description": "Separate tool modules (buf, gremlins, govulncheck, analyzers)",
       "matchFileNames": [
         "tools/**",
-        "server/tools/**"
+        "api/tools/**"
       ],
       "groupName": "go tools"
     },

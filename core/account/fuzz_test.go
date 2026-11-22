@@ -1,6 +1,7 @@
 package account
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -57,5 +58,21 @@ func FuzzPairingFinish(f *testing.F) {
 				Envelope: logs.HashOf(env)})))
 		}
 		_, _, _ = n.Finish(r, served)
+	})
+}
+
+// FuzzDecodeSaved: a saved device state either is rejected or re-encodes to exactly the input (canonical form).
+func FuzzDecodeSaved(f *testing.F) {
+	_, d := newWorld(&testing.T{})
+	f.Add(d.Saved().Encode())
+	f.Add([]byte{0xa0})
+	f.Fuzz(func(t *testing.T, b []byte) {
+		s, err := DecodeSaved(b)
+		if err != nil {
+			return
+		}
+		if !bytes.Equal(s.Encode(), b) {
+			t.Fatalf("not canonical: %x", b)
+		}
 	})
 }

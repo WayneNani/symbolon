@@ -388,10 +388,13 @@ func iconScenario(t *testing.T) {
 	itemsNoNetworkImports(t)
 }
 
-// itemsNoNetworkImports is the static part of BW06/LP03: no production code in core/ imports a network package.
+// itemsNoNetworkImports is the static part of BW06/LP03: no production code in core/ imports a network package,
+// except the transport core/client. The transport only carries opaque, already sealed objects; to keep item
+// plaintext away from any network code, core/client itself must not import core/items.
 func itemsNoNetworkImports(t *testing.T) {
 	t.Helper()
 	root := filepath.Join("..", "..", "core")
+	transport := filepath.Join(root, "client") + string(filepath.Separator)
 	fset := token.NewFileSet()
 	n := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -406,8 +409,15 @@ func itemsNoNetworkImports(t *testing.T) {
 			return err
 		}
 		n++
+		inTransport := strings.HasPrefix(path, transport)
 		for _, imp := range f.Imports {
 			p, _ := strconv.Unquote(imp.Path.Value)
+			if inTransport && p == "github.com/WayneNani/symbolon/core/items" {
+				t.Errorf("%s: the transport must not import core/items", path)
+			}
+			if inTransport {
+				continue
+			}
 			if p == "net" || strings.HasPrefix(p, "net/http") || strings.HasPrefix(p, "net/rpc") || p == "net/smtp" {
 				t.Errorf("%s imports %s", path, p)
 			}

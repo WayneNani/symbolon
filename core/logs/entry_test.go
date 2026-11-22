@@ -226,3 +226,24 @@ func keysOf(v any) string {
 	slices.Sort(ks)
 	return strings.Join(ks, ",")
 }
+
+// TestDecodeKeepsCause: a container that fails its own validation keeps the cause in the chain.
+func TestDecodeKeepsCause(t *testing.T) {
+	a := newAcct(t, 0)
+	e := a.genesisEntry(a.deviceRecord("d0"))
+	sigs := append([]SignerSig{}, e.Sigs...)
+	sigs[0].Sig = Sig{} // encodes as null, which is no signature container (SG-1)
+	_, err := Decode(e.WithSigs(sigs).Encode())
+	if !errors.Is(err, ErrMalformed) || !errors.Is(err, crypto.ErrSignature) {
+		t.Fatal(err)
+	}
+	// A body with a bundle that fails BV-1…BV-5 decodes (bodies are raw) and keeps crypto.ErrPublicKey on replay.
+	e2 := a.genesisEntry(a.deviceRecord("d0"))
+	e2.Body = bytes.Replace(e2.Body, a.keys["d0"].Bundle().Ed25519PublicKey(), make([]byte, 32), 1)
+	d, err := Decode(e2.Encode())
+	ok0(t, err)
+	_, err = ReplayAccount(a.id, []*Entry{d})
+	if !errors.Is(err, crypto.ErrPublicKey) {
+		t.Fatal(err)
+	}
+}

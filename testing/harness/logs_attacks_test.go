@@ -346,8 +346,9 @@ func TestRule_FR_AccountFork(t *testing.T) {
 	s.store(out)
 	e := s.pair(d, "phone")
 	personal := s.personal()
-	offline, err := e.AddCredential([]byte("e"), "e") // e's entry never reaches the server
+	offline, err := e.AddCredential([]byte("e"), "e") // the server acknowledges e's entry, then withholds it
 	logsOK(t, err)
+	logsOK(t, e.Acknowledge(offline.Account[0].Ref())) // (an entry never acknowledged is a lost race, 05 §18)
 	out, err = d.AddCredential([]byte("d"), "d")
 	logsOK(t, err)
 	s.store(out)

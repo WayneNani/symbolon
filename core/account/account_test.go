@@ -121,9 +121,9 @@ func TestAddCredentialAndGates(t *testing.T) {
 	_, err = d.RemoveAndRotate(logs.ReasonRemoval, w.personal(), logs.ID{9})
 	is(t, err, logs.ErrMalformed) // AL-4: unknown authority
 	_, err = d.Rotate(logs.ReasonScheduled, nil)
-	is(t, err, ErrState)
+	is(t, err, ErrPersonalVault)
 	_, err = d.Rotate(logs.ReasonScheduled, otherVault(t))
-	is(t, err, ErrState)
+	is(t, err, ErrPersonalVault)
 	// Make a pending rotation by appending remove-authority alone (as a client that crashed before rotating).
 	b := newBuilder(d.log, 0)
 	b.add(logs.TypeRemoveAuthority, logs.RemoveAuthorityBody{Authority: r}, d.keys)
@@ -649,6 +649,7 @@ func TestForkResolution(t *testing.T) {
 	resp2, outE, err := e.ApprovePairing(req2, nil)
 	ok(t, err)
 	abandoned := outE.Account[0].Ref()
+	ok(t, e.Acknowledge(abandoned)) // the server acknowledged the entry and later serves another branch: a fork
 	branchE := append(w.served(), roundTrip(t, outE.Account)...)
 	x, _, err := n2.Finish(*resp2, branchE)
 	ok(t, err)
@@ -683,6 +684,10 @@ func TestForkResolution(t *testing.T) {
 	bad.Envelopes = Envelopes{}
 	_, err = x.ResolveFork(bad)
 	is(t, err, logs.ErrEnvelope)
+	bad = p
+	bad.Personal = nil // checked before anything is signed
+	_, err = x.ResolveFork(bad)
+	is(t, err, ErrPersonalVault)
 	bad = p
 	bad.Abandon = w.entries[1].Ref() // AL-9: an entry of the kept branch
 	_, err = x.ResolveFork(bad)
@@ -748,8 +753,9 @@ func TestForkResolutionActiveDevice(t *testing.T) {
 	e, _, err := n.Finish(*resp, w.served())
 	ok(t, err)
 	personal := w.personal()
-	own, err := e.AddCredential([]byte("e"), "e") // never reaches the server
+	own, err := e.AddCredential([]byte("e"), "e") // acknowledged, then withheld: a fork
 	ok(t, err)
+	ok(t, e.Acknowledge(own.Account[0].Ref()))
 	out, err = d.AddCredential([]byte("d"), "d")
 	ok(t, err)
 	w.store(out)

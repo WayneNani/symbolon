@@ -14,9 +14,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	authzv1 "github.com/WayneNani/symbolon/api/gen/symbolon/authz/v1"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/store"
-	authzv1 "github.com/WayneNani/symbolon/server/proto/gen/symbolon/authz/v1"
 )
 
 // MaxBody bounds request bodies before they are hashed for the proof (largest RPC: an item blob of 1 MiB + 64 KiB).

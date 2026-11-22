@@ -1,0 +1,666 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// rendezvousTimeout is how long a device waits for the other device (PR-5: the code is discarded after 10 minutes).
+const rendezvousTimeout = 10 * time.Minute
+
+// cmdInit creates a new account on this device (05 §1): device authority, genesis, personal vault, a recovery-code
+// set that the user must type back (CD-1…CD-4) before anything is stored, then the account on the server.
+func cmdInit(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "init", "--server URL --handle NAME [--name DEVICE]")
+	server := fs.String("server", "", "server origin, e.g. https://vault.example.org")
+	handle := fs.String("handle", "", "account handle (lowercase, 3–64 characters)")
+	name := fs.String("name", "cli", "name of this device")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	if *server == "" || *handle == "" {
+		return usageErr("init needs --server and --handle")
+	}
+	h, err := homeDir(e)
+	if err != nil {
+		return err
+	}
+	if err := h.requireEmpty(); err != nil {
+		return err
+	}
+	invite, err := e.secret("Invite token (from the server operator): ")
+	if err != nil {
+		return err
+	}
+	ps, err := h.platformSecret()
+	if err != nil {
+		return err
+	}
+	salt, k := newKEK(ps)
+	d, out, err := account.Create(options(k, norm.NFC.String(*name), e.clock))
+	if err != nil {
+		return err
+	}
+	codes, rec, err := d.AddRecoveryCodes()
+	if err != nil {
+		return err
+	}
+	l := d.Log()
+	fmt.Fprintln(e.stdout, "Recovery codes. Write them down or print them now; they are shown only once.")
+	fmt.Fprintln(e.stdout, "Each code alone can take over the account: keep the sheet safe.")
+	for i, c := range codes {
+		fmt.Fprintf(e.stdout, "  %d. %s\n", i+1, c)
+	}
+	fmt.Fprintf(e.stdout, "Server: %s\nAccount: %s\nAccount fingerprint: %s\n", *server, *handle,
+		crypto.Fingerprint(l.GenesisKid()))
+	if err := confirmCodes(e, codes); err != nil {
+		return err
+	}
+	conn, err := e.net.CreateAccount(ctx, *server, invite, *handle, out.Account[0], d.Keys())
+	if err != nil {
+		return err
+	}
+	x, err := newDevice(e, h, conn, d, &deviceFile{V: 1, Server: *server, Handle: *handle, Account: l.Account(),
+		Name: norm.NFC.String(*name), KEKSalt: salt}, k)
+	if err != nil {
+		return err
+	}
+	// One upload for genesis, personal vault and codes: the engine fetches the account log from the device's last
+	// local entry, so the codes must not stay local while the genesis is synced on its own.
+	all := &account.Output{Account: append(out.Account, rec.Account...), Vault: out.Vault,
+		Envelopes: append(out.Envelopes, rec.Envelopes...), Blobs: append(out.Blobs, rec.Blobs...)}
+	if err := x.publish(ctx, all); err != nil {
+		return err
+	}
+	if _, err := x.eng.LoadKeyring(ctx, d); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Account created. This device: %s.\n", shortID(d.Authority()))
+	fmt.Fprintln(e.stdout, "Note: the device keys are protected by a file in the data directory (phase 1, docs/cli.md).")
+	return nil
+}
+
+// confirmCodes asks the user to type one of the recovery codes back (05 §1 step 4); three attempts.
+func confirmCodes(e *env, codes []string) error {
+	var want [][]byte
+	for _, c := range codes {
+		b, _ := crypto.ParseCode(c)
+		want = append(want, b)
+	}
+	for range 3 {
+		typed, err := e.secret("Type one of the codes to confirm that you saved them: ")
+		if err != nil {
+			return err
+		}
+		got, err := crypto.ParseCode(typed)
+		if err != nil {
+			fmt.Fprintf(e.stderr, "That is not a valid code (%s). Try again.\n", describe(err))
+			continue
+		}
+		for _, w := range want {
+			if subtle.ConstantTimeCompare(got, w) == 1 {
+				return nil
+			}
+		}
+		fmt.Fprintln(e.stderr, "That code is not one of the codes above. Try again.")
+	}
+	return cliError("recovery codes not confirmed; nothing was stored")
+}
+
+// newDevice stores the device record for a device that was just created or joined and opens its engine.
+func newDevice(e *env, h *home, conn Conn, d *account.Device, f *deviceFile, k crypto.Secret) (*device, error) {
+	sk, wrap, err := sync.NewStateKey(k, d.Authority())
+	if err != nil {
+		return nil, err
+	}
+	f.StateKey = wrap
+	f.Saved = d.Saved().Encode()
+	if err := h.create(); err != nil {
+		return nil, err
+	}
+	if err := h.saveDevice(f); err != nil {
+		return nil, err
+	}
+	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, saved: f.Saved}
+	if err := x.openEngine(sk); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// cmdPair pairs a new device (05 §3): without --accept on the new device (shows the code and waits), with
+// --accept on an existing device (the user types the code).
+func cmdPair(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "pair", "--server URL --account HANDLE [--name DEVICE] | --accept")
+	accept := fs.Bool("accept", false, "approve a new device on this (existing) device")
+	server := fs.String("server", "", "server origin (new device)")
+	handle := fs.String("account", "", "account handle (new device)")
+	name := fs.String("name", "cli", "name of the new device")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	if *accept {
+		return pairAccept(ctx, e)
+	}
+	if *server == "" || *handle == "" {
+		return usageErr("pair needs --server and --account (or --accept on the existing device)")
+	}
+	h, err := homeDir(e)
+	if err != nil {
+		return err
+	}
+	if err := h.requireEmpty(); err != nil {
+		return err
+	}
+	acct, err := e.net.Resolve(ctx, *server, *handle)
+	if err != nil {
+		return err
+	}
+	ps, err := h.platformSecret()
+	if err != nil {
+		return err
+	}
+	salt, k := newKEK(ps)
+	n, err := account.StartPairing(acct, options(k, norm.NFC.String(*name), e.clock))
+	if err != nil {
+		return err
+	}
+	conn, err := e.net.Joining(ctx, *server, acct)
+	if err != nil {
+		return err
+	}
+	poll, err := sync.StartPairing(ctx, conn, n, acct)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Pairing code: %s\n", n.Code())
+	fmt.Fprintln(e.stdout, "On a device that already belongs to the account run 'symbolon pair --accept' and type this code.")
+	fmt.Fprintln(e.stdout, "Only type codes that your own device shows: whoever has the code can pair a device (PR-6).")
+	var d *account.Device
+	var handover []byte
+	err = waitFor(ctx, e, rendezvousTimeout, func() (bool, error) {
+		var err error
+		d, handover, err = sync.FinishPairing(ctx, conn, n, acct, poll)
+		if errors.Is(err, sync.ErrNotReady) {
+			return false, nil
+		}
+		return err == nil, err
+	})
+	if err != nil {
+		return err
+	}
+	x, err := newDevice(e, h, conn, d, &deviceFile{V: 1, Server: *server, Handle: *handle, Account: acct,
+		Name: norm.NFC.String(*name), KEKSalt: salt}, k)
+	if err != nil {
+		return err
+	}
+	if err := x.refresh(ctx); err != nil {
+		return err
+	}
+	// The handover is a lower bound for every log and head (HO-1): positions the server does not serve are a
+	// rollback. It is merged after the keys are loaded, because merging validates heads.
+	if _, err := x.eng.MergeHandover(ctx, handover); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Paired. This device: %s (confirmed).\n", shortID(d.Authority()))
+	return nil
+}
+
+// pairAccept is the existing device's side (05 §3 steps 3–4).
+func pairAccept(ctx context.Context, e *env) error {
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	if err := x.writable(); err != nil {
+		return err
+	}
+	code, err := e.secret("Pairing code shown on the new device: ")
+	if err != nil {
+		return err
+	}
+	err = x.eng.ApprovePairing(ctx, x.d, code, func(r *account.PairingRequest) bool {
+		return yes(e, fmt.Sprintf("Add device %q (key storage: %s) to the account? [y/N] ", r.Name, r.Storage))
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(e.stdout, "Device added.")
+	return x.save()
+}
+
+// yes asks a yes/no question; only "y" or "yes" is yes.
+func yes(e *env, q string) bool {
+	a, err := e.line(q)
+	if err != nil {
+		return false
+	}
+	a = strings.ToLower(strings.TrimSpace(a))
+	return a == "y" || a == "yes"
+}
+
+// cmdConfirm runs the head confirmation of a device that joined without pairing (05 §3.1, 07 §4): on the
+// unconfirmed device it shows a code and waits; with --accept a confirmed device types the code; with --history the
+// user confirms the full authority history when no other device exists (CF-5).
+func cmdConfirm(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "confirm", "[--accept | --history]")
+	accept := fs.Bool("accept", false, "confirm another device of the account on this (confirmed) device")
+	history := fs.Bool("history", false, "confirm this device by recognising the complete authority history (CF-5)")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	switch {
+	case *accept:
+		return confirmAccept(ctx, x)
+	case *history:
+		return confirmHistory(ctx, x)
+	}
+	if x.d.Status() == account.StatusConfirmed {
+		fmt.Fprintln(e.stdout, "This device is already confirmed.")
+		return x.completeRecovery(ctx)
+	}
+	s, err := x.d.StartConfirmation()
+	if err != nil {
+		return err
+	}
+	poll, err := sync.StartConfirmation(ctx, x.conn, s)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Confirmation code: %s\n", s.Code())
+	fmt.Fprintln(e.stdout, "On another device of the account run 'symbolon confirm --accept' and type this code.")
+	err = waitFor(ctx, e, rendezvousTimeout, func() (bool, error) {
+		_, err := x.eng.FinishConfirmation(ctx, s, poll)
+		if errors.Is(err, sync.ErrNotReady) {
+			return false, nil
+		}
+		return err == nil, err
+	})
+	if err != nil {
+		return err
+	}
+	if err := x.save(); err != nil {
+		return err
+	}
+	fmt.Fprintln(e.stdout, "This device is confirmed.")
+	return x.completeRecovery(ctx)
+}
+
+// confirmAccept is the confirming device's side (05 §3.1 steps 2–3).
+func confirmAccept(ctx context.Context, x *device) error {
+	if err := x.writable(); err != nil {
+		return err
+	}
+	code, err := x.e.secret("Confirmation code shown on the other device: ")
+	if err != nil {
+		return err
+	}
+	err = x.eng.ApproveConfirmation(ctx, x.d, code, func(r *account.ConfirmRequest) bool {
+		return yes(x.e, fmt.Sprintf("Confirm device %q (%s), added by %q (%s %s)? [y/N] ",
+			x.authorityName(r.Device), shortID(r.Device.ID), x.authorityName(r.AddedBy), r.AddedBy.Kind,
+			shortID(r.AddedBy.ID)))
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(x.e.stdout, "Device confirmed.")
+	return nil
+}
+
+// confirmHistory confirms this device after the user recognised the complete authority history (CF-5).
+func confirmHistory(ctx context.Context, x *device) error {
+	if x.d.Status() == account.StatusConfirmed {
+		fmt.Fprintln(x.e.stdout, "This device is already confirmed.")
+		return x.completeRecovery(ctx)
+	}
+	fmt.Fprintln(x.e.stdout, "Authority history of the account as the server presents it:")
+	x.printAuthorities(true)
+	fmt.Fprintln(x.e.stdout, "Removed authorities are marked REMOVED. Confirm only if you recognise every entry and")
+	fmt.Fprintln(x.e.stdout, "still control the code or device you recovered with (residual risk, spec 05 CF-5).")
+	a, err := x.e.line("Type 'I recognise this history' to confirm: ")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(a) != "I recognise this history" {
+		return sync.ErrDeclined
+	}
+	if err := x.d.ConfirmByHistory(x.d.Log().Head()); err != nil {
+		return err
+	}
+	if err := x.eng.SetStatus(sync.StatusConfirmed); err != nil {
+		return err
+	}
+	if err := x.save(); err != nil {
+		return err
+	}
+	fmt.Fprintln(x.e.stdout, "This device is confirmed (by history).")
+	return x.completeRecovery(ctx)
+}
+
+// completeRecovery finishes a recovery after confirmation (05 §4 step 9, UC-4): remove the used recovery code,
+// rotate, and revoke the code at the server.
+func (x *device) completeRecovery(ctx context.Context) error {
+	s := x.d.Saved()
+	if s.Recovery == nil {
+		return nil
+	}
+	used := *s.Recovery
+	out, err := x.d.CompleteRecovery(x.eng.VaultLog(x.personal()))
+	if err != nil {
+		return err
+	}
+	if err := x.rotatePublish(ctx, out); err != nil {
+		return err
+	}
+	fmt.Fprintf(x.e.stdout, "Recovery completed: the used code %s was removed and the account keys rotated.\n",
+		shortID(used))
+	if n := x.activeCodes(); n < 4 {
+		fmt.Fprintf(x.e.stdout, "Only %d recovery codes remain; create a new set soon.\n", n)
+	}
+	return x.conn.RevokeAuthority(ctx, used)
+}
+
+// activeCodes counts the active recovery authorities.
+func (x *device) activeCodes() int {
+	n := 0
+	for _, a := range x.d.Log().Authorities() {
+		if a.Kind == logs.AuthorityRecovery && !a.Removed {
+			n++
+		}
+	}
+	return n
+}
+
+// cmdRecover joins this device with a recovery code (05 §4 steps 1–7). The device is unconfirmed until head
+// confirmation; the used code is removed afterwards (UC-4).
+func cmdRecover(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "recover", "--server URL --account HANDLE [--name DEVICE]")
+	server := fs.String("server", "", "server origin")
+	handle := fs.String("account", "", "account handle")
+	name := fs.String("name", "cli", "name of this device")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	if *server == "" || *handle == "" {
+		return usageErr("recover needs --server and --account")
+	}
+	h, err := homeDir(e)
+	if err != nil {
+		return err
+	}
+	if err := h.requireEmpty(); err != nil {
+		return err
+	}
+	anon, err := e.net.Anonymous(ctx, *server)
+	if err != nil {
+		return err
+	}
+	mat, err := anon.FetchRecovery(ctx, *handle)
+	if err != nil {
+		return err
+	}
+	entries, err := decodeEntries(mat.Entries)
+	if err != nil {
+		return err
+	}
+	l, err := logs.ReplayAccount(mat.Account, entries)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Account fingerprint: %s\n", crypto.Fingerprint(l.GenesisKid()))
+	if !yes(e, "Does it match the fingerprint on your recovery sheet? [y/N] ") {
+		return sync.ErrDeclined
+	}
+	code, err := e.secret("Recovery code: ")
+	if err != nil {
+		return err
+	}
+	envs := account.Envelopes{}
+	for _, env := range mat.Envelopes {
+		if env.LogSeq == nil || len(env.Recipient) != crypto.KidSize {
+			continue
+		}
+		en, ok := l.Entry(*env.LogSeq)
+		if !ok {
+			continue
+		}
+		envs[account.EnvelopeKey{Entry: en.Hash(), Recipient: crypto.Kid(env.Recipient)}] = env.Payload
+	}
+	ps, err := h.platformSecret()
+	if err != nil {
+		return err
+	}
+	salt, k := newKEK(ps)
+	d, out, err := account.Recover(mat.Account, account.RecoveryParams{Served: entries, Envelopes: envs, Code: code},
+		options(k, norm.NFC.String(*name), e.clock))
+	if err != nil {
+		return err
+	}
+	// The recovery authority signs the session in and certifies it for the new device (05 §4 step 7).
+	rid, _ := d.RecoveryAuthority()
+	conn, err := e.net.SignIn(ctx, *server, mat.Account, rid, d.RecoverySigner())
+	if err != nil {
+		return err
+	}
+	x := &device{e: e, h: h, f: &deviceFile{V: 1, Server: *server, Handle: *handle, Account: mat.Account,
+		Name: norm.NFC.String(*name), KEKSalt: salt}, kek: k, d: d, conn: conn}
+	sk, wrap, err := sync.NewStateKey(k, d.Authority())
+	if err != nil {
+		return err
+	}
+	x.f.StateKey = wrap
+	if err := h.create(); err != nil {
+		return err
+	}
+	if err := x.openEngine(sk); err != nil {
+		return err
+	}
+	if err := x.eng.Publish(ctx, out); err != nil {
+		return err
+	}
+	if err := x.save(); err != nil {
+		return err
+	}
+	if err := x.refresh(ctx); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Recovered. This device: %s, UNCONFIRMED (read-only until confirmed).\n", shortID(d.Authority()))
+	fmt.Fprintln(e.stdout, "Confirm it: run 'symbolon confirm' here and 'symbolon confirm --accept' on another device,")
+	fmt.Fprintln(e.stdout, "or 'symbolon confirm --history' if you have no other device.")
+	return nil
+}
+
+// cmdDevices lists the account's authorities or removes one (05 §6: removal always rotates).
+func cmdDevices(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "devices", "[list | rm <id>]")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	list := len(pos) == 0 || (len(pos) == 1 && pos[0] == "list")
+	if !list && (len(pos) != 2 || pos[0] != "rm") {
+		return usageErr("devices [list | rm <id>]")
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	if list {
+		x.printAuthorities(false)
+		return nil
+	}
+	if err := x.writable(); err != nil {
+		return err
+	}
+	a, err := x.findAuthority(pos[1])
+	if err != nil {
+		return err
+	}
+	if a.ID == x.d.Authority() {
+		return cliError("this device cannot remove itself; remove it from another device")
+	}
+	if !yes(e, fmt.Sprintf("Remove %s %q (%s) and rotate the account keys? [y/N] ", a.Kind, x.authorityName(a),
+		shortID(a.ID))) {
+		return sync.ErrDeclined
+	}
+	out, err := x.d.RemoveAndRotate(logs.ReasonRemoval, x.eng.VaultLog(x.personal()), a.ID)
+	if err != nil {
+		return err
+	}
+	if err := x.rotatePublish(ctx, out); err != nil {
+		return err
+	}
+	if err := x.conn.RevokeAuthority(ctx, a.ID); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Removed %s and rotated the account keys (epoch %d).\n", shortID(a.ID), x.d.AKEpoch())
+	return nil
+}
+
+// findAuthority finds an active authority by a unique id prefix.
+func (x *device) findAuthority(prefix string) (*logs.Authority, error) {
+	var found *logs.Authority
+	for _, a := range x.d.Log().Authorities() {
+		if a.Removed || !strings.HasPrefix(a.ID.String(), strings.ToLower(prefix)) {
+			continue
+		}
+		if found != nil {
+			return nil, usageErr("the id prefix %q is ambiguous", prefix)
+		}
+		found = a
+	}
+	if found == nil {
+		return nil, cliError("no active authority with id " + prefix)
+	}
+	return found, nil
+}
+
+// authorityName decrypts an authority's name with the AK of the epoch it was added under; names under older
+// epochs need the AK history, which the CLI does not expose (shown as a placeholder).
+func (x *device) authorityName(a *logs.Authority) string {
+	l := x.d.Log()
+	epoch := uint64(0)
+	for _, ep := range l.Epochs() {
+		if ep.Since <= a.Added {
+			epoch = ep.Epoch
+		}
+	}
+	if epoch != x.d.AKEpoch() {
+		return fmt.Sprintf("(name under key epoch %d)", epoch)
+	}
+	n, err := account.DecryptName(x.d.AK(), l.Account(), a, epoch)
+	if err != nil {
+		return "(name does not open)"
+	}
+	return n
+}
+
+// printAuthorities prints every authority; with history also additions and removals with their positions.
+func (x *device) printAuthorities(history bool) {
+	unseen := map[logs.ID]bool{}
+	for _, id := range x.eng.Unseen() {
+		unseen[id] = true
+	}
+	for _, a := range x.d.Log().Authorities() {
+		state := "active"
+		if a.Removed {
+			state = fmt.Sprintf("REMOVED at entry %d", a.RemovedAt)
+		}
+		line := fmt.Sprintf("%s  %-8s  %-28s  %s", shortID(a.ID), a.Kind, x.authorityName(a), state)
+		if history {
+			line += fmt.Sprintf(", added at entry %d by %s", a.Added, shortID(a.AddedBy))
+		}
+		if a.ID == x.d.Authority() {
+			line += fmt.Sprintf("  (this device, %s)", x.d.Status())
+		}
+		if a.Kind == logs.AuthorityDevice && !a.Removed && unseen[a.ID] {
+			line += "  [not seen for 7 days or never: the server may be withholding it]"
+		}
+		fmt.Fprintln(x.e.stdout, line)
+	}
+}
+
+// cmdStatus syncs and shows the state of this device: sync positions, confirmation status and notices.
+func cmdStatus(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "status", "")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	h, err := homeDir(e)
+	if err != nil {
+		return err
+	}
+	kind, err := h.kind()
+	if err != nil {
+		return err
+	}
+	if kind == "machine" {
+		return machineStatus(ctx, e, h)
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	l := x.d.Log()
+	st := x.eng.State()
+	fmt.Fprintf(e.stdout, "Server:              %s\n", x.f.Server)
+	fmt.Fprintf(e.stdout, "Account:             %s (%s)\n", x.f.Handle, l.Account())
+	fmt.Fprintf(e.stdout, "Account fingerprint: %s\n", crypto.Fingerprint(l.GenesisKid()))
+	fmt.Fprintf(e.stdout, "This device:         %s %q, joined by %s, %s\n", shortID(x.d.Authority()), x.f.Name,
+		x.d.Joined(), x.d.Status())
+	if x.d.Status() != account.StatusConfirmed {
+		fmt.Fprintln(e.stdout, "WARNING: unconfirmed device: read-only until 'symbolon confirm' (UC-2)")
+	}
+	fmt.Fprintln(e.stdout, "Key storage:         software (phase 1: platform secret in a 0600 file)")
+	fmt.Fprintf(e.stdout, "Account log:         entry %d, key epoch %d\n", st.Logs.Account.Seq, l.Epoch().Epoch)
+	fmt.Fprintf(e.stdout, "Recovery codes:      %d active\n", x.activeCodes())
+	if x.d.Saved().Recovery != nil {
+		fmt.Fprintln(e.stdout, "Recovery in progress: the used code is removed after confirmation")
+	}
+	if l.PendingRotation() {
+		fmt.Fprintln(e.stdout, "WARNING: a rotation is pending (AL-5)")
+	}
+	if x.d.Forked() {
+		fmt.Fprintln(e.stdout, "WARNING: the account log forked; writes are stopped (FR-4)")
+	}
+	for _, hs := range st.Heads {
+		fmt.Fprintf(e.stdout, "Vault %s: head %d\n", x.vaultName(hs.Vault), hs.Seq)
+	}
+	for _, n := range x.notices {
+		fmt.Fprintf(e.stdout, "Notice: account-log entry %d: %s by %s\n", n.Seq, n.Type, joinIDs(n.Signers))
+	}
+	for _, id := range x.eng.Unseen() {
+		fmt.Fprintf(e.stdout, "Notice: device %s not seen for 7 days or never (XC-4)\n", shortID(id))
+	}
+	return nil
+}
+
+func joinIDs(ids []logs.ID) string {
+	var b bytes.Buffer
+	for i, id := range ids {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(shortID(id))
+	}
+	return b.String()
+}
+
+// shortID returns the first 8 hex digits of an id.
+func shortID(id logs.ID) string { return id.String()[:8] }

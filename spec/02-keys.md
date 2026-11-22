@@ -164,9 +164,12 @@ no key material.
   epoch in force after that entry. Envelopes therefore cannot be mixed across histories.
 - AK-4: on `rotate` to epoch `e+1` the acting device stores `Wrap(AK_{e+1}, "ak-prev", {account, epoch: e}, AK_e)` and
   references its hash. Holders of `AK_{e+1}` can walk back to every older epoch (old names, old keyring wraps, old
-  identity seeds for old grants). A removed authority holds only epochs up to `e`.
+  identity seeds for old grants). A removed authority holds only epochs up to `e`. Walking back, each step takes the
+  wrap whose hash the `rotate` of epoch `e+1` references and checks `ak_commit_e` of the recovered key (AK-2).
 - AK-5: a device caches AK locally as `Wrap(KEK_dev, "ak", {account, authority, epoch}, AK_e)`. The cache never leaves
-  the device.
+  the device. `epoch` is the epoch of the cached key, which lags the log's epoch after another device rotated until
+  the device opened its envelope of that rotation (05 §6 step 7); a device writes only with the AK of the log's
+  current epoch.
 - AK-6: rotation happens on removal of any authority, on use of a recovery code, after fork resolution and on demand.
   It always rotates AK, the identity and the personal vault's TK together (03 §4).
 

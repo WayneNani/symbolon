@@ -42,8 +42,9 @@ jobs:
       - name: govulncheck
         run: make vuln
 
-  # Server integration tests against a real Postgres (RLS, triggers, access matrix) and the server coverage gate.
-  # The go job runs the same tests without a database; there they skip.
+  # Server integration tests against a real Postgres (RLS, triggers, access matrix), the end-to-end test (core/sync
+  # engines through core/client over TLS against the server, server/internal/e2e) and the server coverage gate. The
+  # go job runs the same tests without a database; there they skip.
   server-db:
     runs-on: ubuntu-24.04
     services:
@@ -69,14 +70,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Server tests against Postgres (race detector)
+      - name: Server and end-to-end tests against Postgres (race detector)
         run: go test -race -count=1 ./server/...
+      - name: End-to-end test ran (did not skip)
+        run: |
+          out="$(go test -count=1 -run '^TestEndToEnd$' -v ./server/internal/e2e)"
+          echo "$out" | grep -- '--- PASS: TestEndToEnd'
       - name: Server statement coverage gate (85 %)
         run: make cover-server
-      - name: Proto contract lint and generated code up to date
+      - name: API contract lint and generated code up to date
         run: |
-          make generate-server
-          git diff --exit-code -- server/proto/gen
+          make generate-api
+          git diff --exit-code -- api/gen
+          test -z "$(git status --porcelain -- api/gen)"
 
   lint:
     runs-on: ubuntu-24.04

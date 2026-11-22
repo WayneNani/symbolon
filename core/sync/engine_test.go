@@ -147,8 +147,9 @@ func TestSyncAccount(t *testing.T) {
 	want(t, err, logs.ErrMalformed)
 }
 
-// TestAccountFork: a device whose own entry never reached the server sees the server's entry at that seq (FR-2,
-// FR-4); after a resolve-fork it switches (FR-5) and is notified of the resolution.
+// TestAccountFork: a device whose own entry the server acknowledged and then withheld sees the server's entry at
+// that seq (FR-2, FR-4); after a resolve-fork it switches (FR-5) and is notified of the resolution. (An entry the
+// server never acknowledged is a lost race, account.ErrUnacknowledged, 05 §18.)
 func TestAccountFork(t *testing.T) {
 	w := newWorld(t)
 	x := w.create("laptop")
@@ -156,8 +157,9 @@ func TestAccountFork(t *testing.T) {
 	ok(t, err)
 	ok(t, x.e.Publish(w.ctx, out))
 	y := x.pair("phone")
-	offline, err := y.d.AddCredential([]byte("y"), "y") // never uploaded
+	offline, err := y.d.AddCredential([]byte("y"), "y") // acknowledged, then withheld
 	ok(t, err)
+	ok(t, y.d.Acknowledge(offline.Account[0].Ref()))
 	out, err = x.d.AddCredential([]byte("x"), "x")
 	ok(t, err)
 	ok(t, x.e.Publish(w.ctx, out))
@@ -328,4 +330,32 @@ func TestErrorsAreTyped(t *testing.T) {
 	if !errors.Is(sync.ErrRollback, items.ErrRollback) {
 		t.Fatal("stand-in")
 	}
+}
+
+// TestPublishAfterPublish: Create, Publish, AddRecoveryCodes, Publish (regression: the second Publish syncs a log that
+// the engine fetches from the replica's length while the new entries are still pending, 05 §18).
+func TestPublishAfterPublish(t *testing.T) {
+	w := newWorld(t)
+	d, out, err := account.Create(opts("laptop"))
+	ok(t, err)
+	x := w.device(d, w.srv.Session(d.Log().Account()), sync.JoinedGenesis)
+	ok(t, x.e.Publish(w.ctx, out))
+	if len(d.Pending()) != 0 {
+		t.Fatal("genesis pending after Publish")
+	}
+	_, out, err = d.AddRecoveryCodes()
+	ok(t, err)
+	if len(d.Pending()) != account.RecoverySetSize {
+		t.Fatal("pending before Publish")
+	}
+	ok(t, x.e.Publish(w.ctx, out))
+	if len(d.Pending()) != 0 || x.e.State().Logs.Account != d.Log().Head() {
+		t.Fatal("not acknowledged")
+	}
+	out, err = d.AddCredential([]byte("c"), "c")
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	x.reopen()
+	_, err = x.e.SyncAccount(w.ctx)
+	ok(t, err)
 }

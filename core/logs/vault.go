@@ -301,10 +301,7 @@ func (v *VaultLog) EpochAt(at LogRef) (uint64, error) {
 // An entry signed with a superseded identity is applied tentatively; its state is not used until it is anchored
 // (AN-1).
 func (v *VaultLog) Append(e *Entry) error {
-	if err := v.link(e); err != nil {
-		return err
-	}
-	if err := checkSigOrder(e); err != nil {
+	if err := v.admit(e); err != nil {
 		return err
 	}
 	if e.Proposal != nil {

@@ -5,11 +5,10 @@ import (
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
-// Rendezvous message limits (the server's limits for requests and responses, server/proto pairing.proto).
+// Rendezvous message limits (the server's limits for requests and responses, api/ pairing contract).
 const (
 	MaxRendezvousRequest  = 16 << 10
 	MaxRendezvousResponse = 384 << 10
@@ -51,22 +50,12 @@ func decodeResponse(b []byte) (*rendezvousResponse, error) {
 	return &r, nil
 }
 
-// codeID derives the rendezvous id from a typed code: HKDF(ikm = code, salt = empty, info = LABEL(label), 16)
-// (05 §3 pid with "pairing-id", §3.1 cid with "confirm-id").
-func codeID(code, label string) (ID, error) {
-	c, err := crypto.ParseCode(code)
-	if err != nil {
-		return ID{}, err
-	}
-	k := must(crypto.HKDF(c, nil, crypto.Label(label), logs.IDSize))
-	return ID(k), nil
-}
+// PairingID derives the pairing id pid from a typed pairing code (05 §3); see account.PairingID.
+func PairingID(code string) (ID, error) { return account.PairingID(code) }
 
-// PairingID derives the pairing id pid from a typed pairing code (05 §3).
-func PairingID(code string) (ID, error) { return codeID(code, "pairing-id") }
-
-// ConfirmationID derives the confirmation id cid from a typed confirmation code (05 §3.1).
-func ConfirmationID(code string) (ID, error) { return codeID(code, "confirm-id") }
+// ConfirmationID derives the confirmation id cid from a typed confirmation code (05 §3.1); see
+// account.ConfirmationID.
+func ConfirmationID(code string) (ID, error) { return account.ConfirmationID(code) }
 
 // StartPairing uploads the new device's U and mac_u under its pairing id (05 §3 step 2, PR-5: before the code is
 // shown) and returns the poll token.
@@ -152,9 +141,9 @@ func StartConfirmation(ctx context.Context, t Transport, s *account.ConfirmSessi
 	return t.CreateConfirmation(ctx, s.ID(), must(cbor.Marshal(rendezvousRequest{Msg: q, MAC: mac})))
 }
 
-// ApproveConfirmation runs the confirming device's side (05 §3.1 steps 2–3): it fetches Q for the typed code,
-// verifies it (CF-1, CF-2: a head or entry that is not in this device's log is a fork alarm, logs.ErrFork or
-// logs.ErrRollback), asks confirm and uploads {env, mac_r, head_D} with this engine's handover.
+// ApproveConfirmation runs the confirming device's side (05 §3.1 steps 2–3): it fetches Q for the typed code, syncs
+// the account log, verifies Q (CF-1, CF-2: a head or entry that is not in this device's synced log is a fork alarm,
+// logs.ErrFork or logs.ErrRollback), asks confirm and uploads {env, mac_r, head_D} with this engine's handover.
 func (e *Engine) ApproveConfirmation(ctx context.Context, d *account.Device, code string,
 	confirm func(*account.ConfirmRequest) bool) error {
 	cid, err := ConfirmationID(code)
@@ -164,6 +153,11 @@ func (e *Engine) ApproveConfirmation(ctx context.Context, d *account.Device, cod
 	t := e.cfg.Transport
 	raw, err := t.GetConfirmationRequest(ctx, cid)
 	if err != nil {
+		return err
+	}
+	// CF-2 compares Q with this device's log: bring it up to date first, so that a device that is merely behind
+	// does not raise a false rollback alarm.
+	if _, err := e.SyncAccount(ctx); err != nil {
 		return err
 	}
 	r, err := decodeRequest(raw)

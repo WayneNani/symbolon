@@ -45,7 +45,8 @@ validated strictly (LV-5, LV-6).
 - LV-6: the set of signer kids is **exactly** an authorised signer set for the type: every required signer is present
   and no signature from an unauthorised key is present (review H2). For quorum types every signer is an authorised
   admin or owner and their number is ≥ the threshold (§8).
-- LV-7: all text is NFC (EN-4).
+- LV-7: all text is NFC (EN-4): the entry's `type` and every text string of its body, map keys included, at any
+  nesting depth (checked with `core/text` before the type-specific rules; identifiers and hashes are byte strings).
 - LV-8: the type-specific rules below hold.
 - LV-9: the entry is applied to the state.
 

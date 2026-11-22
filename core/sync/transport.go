@@ -69,7 +69,7 @@ type RecoveryMaterial struct {
 }
 
 // Transport is the only way a client reaches a server (spec/harness.md). Every payload is opaque bytes; nothing a
-// Transport returns is trusted. The Connect client (server/proto) and the harness (testing/harness) implement it.
+// Transport returns is trusted. The Connect client (core/client, contract in api/) and the harness (testing/harness) implement it.
 // A Transport is bound to one authenticated session of one account; operations marked public work without one.
 // Refusals are the transport errors of this package (ErrConflict, ErrSequence, ErrNotFound, ErrForbidden,
 // ErrRateLimited, ErrTooLarge). List results are complete (implementations follow server pages).

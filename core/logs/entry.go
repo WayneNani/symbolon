@@ -140,14 +140,16 @@ func (e *Entry) Encode() []byte { return mustMarshal(e) }
 
 // Decode decodes an entry strictly (format part of LV-1): size limit before allocation, strict canonical CBOR
 // (which also enforces every identifier and hash length and rejects unknown keys), version allow-list, known log
-// kind, number of signatures, bundle and signature containers. It does not validate the entry against a log.
+// kind, number of signatures, bundle and signature containers. It does not validate the entry against a log. A
+// decoding failure keeps its cause in the error chain (for example crypto.ErrPublicKey for a bundle that fails
+// BV-1…BV-5, crypto.ErrSignature for a bad signature container).
 func Decode(b []byte) (*Entry, error) {
 	if len(b) > MaxEntrySize {
 		return nil, fail("LV-1", 0, ErrMalformed)
 	}
 	var e Entry
 	if err := cbor.Unmarshal(b, &e); err != nil {
-		return nil, fail("LV-1", 0, ErrMalformed)
+		return nil, &RuleError{Rule: "LV-1", Err: ErrMalformed, Cause: err}
 	}
 	return &e, checkFormat(&e)
 }

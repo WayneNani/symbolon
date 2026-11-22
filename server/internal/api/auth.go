@@ -10,10 +10,10 @@ import (
 
 	"connectrpc.com/connect"
 
+	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
-	symbolonv1 "github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1"
 )
 
 type authServer struct{ *server }

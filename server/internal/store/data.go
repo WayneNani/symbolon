@@ -319,3 +319,51 @@ func (s *Store) TakeRendezvousResponse(ctx context.Context, id *Identity, kind s
 	})
 	return ready, response, err
 }
+
+// Gossip is the newest gossip record of one authority of an account (spec/07 §7).
+type Gossip struct {
+	Authority ID
+	Record    []byte
+}
+
+// PutGossip stores the caller's newest gossip record for one of its registered authorities and replaces the
+// previous one. An authority that is not registered for the account is ErrInvalid (foreign key).
+func (s *Store) PutGossip(ctx context.Context, id Identity, g Gossip) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `insert into app.gossip (account_id, authority_id, record)
+		                        values (app.current_account_id(), $1, $2)
+		                        on conflict (account_id, authority_id) do update
+		                        set record = excluded.record, updated_at = now(), version = app.gossip.version + 1`,
+			uid(g.Authority), g.Record)
+		return err
+	})
+}
+
+// GetGossip returns at most limit gossip records of the caller after the given authority id (zero: from the
+// start), ordered by authority id, and whether more follow.
+func (s *Store) GetGossip(ctx context.Context, id Identity, after ID, limit int) ([]Gossip, bool, error) {
+	var out []Gossip
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select authority_id, record from app.gossip
+		                             where account_id = app.current_account_id() and ($1::uuid is null or authority_id > $1)
+		                             order by authority_id limit $2`, optUID(after), limit+1)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Gossip, error) {
+			var g Gossip
+			var a pgtype.UUID
+			err := r.Scan(&a, &g.Record)
+			g.Authority = a.Bytes
+			return g, err
+		})
+		return err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if len(out) > limit {
+		return out[:limit], true, nil
+	}
+	return out, false, nil
+}

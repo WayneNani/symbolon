@@ -179,6 +179,14 @@ A stolen code is a full authority: it can add a device and remove all others. Th
    in every vault where it has write but not admin, write an empty head (HD-8). Before each, compare with `P`; on a
    difference signed by the old identity, stop for that log and show it (`logs.ErrStaleIdentity`).
 6. Old keyring wraps stay readable through the `ak-prev` chain and are re-wrapped lazily.
+7. **Other devices** of the account see the `rotate` when they sync the account log and refuse writes until they hold
+   the new AK (`account.ErrAKOutdated`): they open the envelope of the newest entry that delivers an AK to them (AK-3:
+   the rotate's signer, naming that rotate, `ak_commit` of the new epoch; `Device.AdoptRotation`), store the new AK
+   cache (AK-5) and load the new identity from its wrap (ID-K1). A device that holds only the newest AK (paired or
+   joined after a rotation) walks the `ak-prev` chain back (AK-4, `Device.LoadAKChain`) to open older keyring
+   wraps (`Device.OpenKeyring` tries every AK epoch it holds).
+
+Uploads and failures of steps 2–4 follow §18 (pending entries, lost races, a lost personal-vault rotate).
 
 Admins of shared vaults in which the account is a member see the rotation (reason `removal`, `recovery` or `fork`)
 when they validate the member's account log; their clients SHOULD rotate those vaults, because the removed authority
@@ -375,3 +383,39 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   most 90 s for identical requests. Forging session signatures (Ed25519 only, SS-4) gives at most server-side access,
   which a malicious server has anyway.
 - Test vectors: `session-sig.json`.
+
+## 18. Local commit, acknowledgement and rebase
+
+Every account operation (§1–§7) validates its new account-log entries on top of the device's copy and keeps them
+there before the caller uploads them, so that envelopes and wraps can name the entries' hashes. Until the server
+acknowledges them they are **pending**. A failed upload must never wedge the device (implemented in
+`core/account`: `Device.Pending`, `Acknowledge`, `Sync`, `Discard`).
+
+- RB-1 (acknowledgement): an entry is acknowledged when the caller reports a successful upload (`Acknowledge`) or
+  when the server serves it back. Entries the device learned from the server (replay, pairing, recovery) are
+  acknowledged from the start.
+- RB-2 (sync with pending entries): served entries are validated against the acknowledged prefix only (FR-2 applies
+  to it unchanged: a different entry there is a fork, a shorter log a rollback). Beyond it the client compares with
+  its pending entries: equal entries become acknowledged; a served log that ends before them leaves them pending;
+  a different entry where a pending one was to go is a **lost race** (`account.ErrUnacknowledged`), not a fork, and
+  changes nothing. A served log that starts inside the pending entries counts only if its first entry equals the
+  client's own entry at that seq; an empty served log or a different first entry is reported as a lost race.
+- RB-3 (rebase): after a lost race the client discards its pending entries (`Discard`: back to the acknowledged
+  prefix and to the AK, identity and recovery marker it held before the operation), syncs, and runs the operation
+  again on top of the server state. Re-running re-derives everything that names an entry or a position: new
+  entries, AK envelopes, the personal-vault rotate. Wraps that name no entry (identity, ak-prev, keyring) of a
+  discarded rotation are orphaned on the server and harmless (they open under no AK in the log, AK-2).
+- RB-4 (retry): if the server simply lacks the pending entries (RB-2, no lost race), the client uploads exactly
+  `Pending()` again together with the envelopes and wraps of the operation's output; their entry hashes did not
+  change. A partial upload acknowledged a prefix of the batch; only the rest is uploaded.
+- RB-5 (fork resolution): a discarded `resolve-fork` returns the device to the state before its first pending entry,
+  which for a device without earlier pending entries is its forked state (FR-4); writes stay stopped until a
+  resolution is acknowledged or a served branch switches the device (FR-5).
+- RB-6 (personal vault): the personal-vault rotate of a rotation (§6 step 4) is uploaded after the account-log
+  entries. If the account-log rotate was acknowledged but the vault rotate was not, the client syncs the personal
+  vault log and appends a fresh vault rotate to the account's personal epoch (`CompletePersonalRotation`, new TK
+  and keyring wrap). A rotation refuses to start (`account.ErrPersonalVault`, before anything is signed) unless the
+  personal vault log it is given is at the account's personal epoch.
+- RB-7 (security): the server can turn a fork of entries it never acknowledged into a lost race, but it gains
+  nothing: the client keeps only entries signed by authorities of its validated log, and a server that showed the
+  discarded entries to other devices is detected by them (FR-2, 07 §7).

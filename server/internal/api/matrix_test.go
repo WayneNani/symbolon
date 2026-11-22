@@ -9,10 +9,10 @@ import (
 
 	"connectrpc.com/connect"
 
+	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
-	symbolonv1 "github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1"
 )
 
 const matrixFile = "../../README.md"
@@ -183,6 +183,18 @@ func TestAccessMatrix(t *testing.T) {
 		}},
 		"FetchRecoveryMaterial of the owner": {"symbolon.v1.AccountService.FetchRecoveryMaterial", func(ctx context.Context, p *client) error {
 			_, err := p.acct.FetchRecoveryMaterial(ctx, req(&symbolonv1.FetchRecoveryMaterialRequest{Handle: "owner"}))
+			return err
+		}},
+		"PutGossip for an own authority": {"symbolon.v1.AccountService.PutGossip", func(ctx context.Context, p *client) error {
+			authority := p.authority
+			if authority == (store.ID{}) {
+				authority = owner.authority
+			}
+			_, err := p.acct.PutGossip(ctx, req(&symbolonv1.PutGossipRequest{AuthorityId: authority[:], Record: []byte("g")}))
+			return err
+		}},
+		"GetGossip of the own account": {"symbolon.v1.AccountService.GetGossip", func(ctx context.Context, p *client) error {
+			_, err := p.acct.GetGossip(ctx, req(&symbolonv1.GetGossipRequest{}))
 			return err
 		}},
 		"CreateVault": {"symbolon.v1.VaultService.CreateVault", func(ctx context.Context, p *client) error {

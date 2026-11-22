@@ -1,0 +1,252 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"golang.org/x/term"
+)
+
+// env is everything a command touches outside its arguments, so that tests run commands in-process.
+type env struct {
+	stdin  io.Reader
+	stdout io.Writer
+	stderr io.Writer
+	getenv func(string) string
+	now    func() time.Time
+	sleep  func(ctx context.Context, d time.Duration) error
+	net    Connector
+	// hidden reads one line without echo when stdin is a terminal (codes, passwords); otherwise it reads a line.
+	hidden func(e *env, prompt string) (string, error)
+	// exec runs a child process with the given environment and the CLI's stdio and returns its exit code.
+	exec func(ctx context.Context, e *env, name string, args, environ []string) (int, error)
+	// environ is the CLI's own environment (inherited by `run` children).
+	environ func() []string
+	in      *bufio.Reader
+}
+
+func systemEnv() *env {
+	return &env{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, now: time.Now,
+		sleep: sleepCtx, net: defaultConnector(), hidden: hiddenTerminal, exec: execChild, environ: os.Environ}
+}
+
+// sleepCtx waits for d or until ctx ends.
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// reader returns the buffered stdin reader shared by all line reads of one command.
+func (e *env) reader() *bufio.Reader {
+	if e.in == nil {
+		e.in = bufio.NewReader(e.stdin)
+	}
+	return e.in
+}
+
+// line prints a prompt to stderr and reads one line from stdin (echoed).
+func (e *env) line(prompt string) (string, error) {
+	fmt.Fprint(e.stderr, prompt)
+	return readLine(e.reader())
+}
+
+// secret prints a prompt to stderr and reads one line without echo when stdin is a terminal.
+func (e *env) secret(prompt string) (string, error) { return e.hidden(e, prompt) }
+
+func readLine(r *bufio.Reader) (string, error) {
+	s, err := r.ReadString('\n')
+	if errors.Is(err, io.EOF) {
+		if s == "" {
+			return "", errInput
+		}
+		err = nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(s, "\r\n"), nil
+}
+
+// hiddenTerminal reads without echo from a terminal (golang.org/x/term) and falls back to a plain line read for
+// pipes and files (scripts, tests).
+func hiddenTerminal(e *env, prompt string) (string, error) {
+	fmt.Fprint(e.stderr, prompt)
+	f, ok := e.stdin.(*os.File)
+	if !ok || !term.IsTerminal(int(f.Fd())) {
+		return readLine(e.reader())
+	}
+	b, err := term.ReadPassword(int(f.Fd()))
+	fmt.Fprintln(e.stderr)
+	return string(b), err
+}
+
+// execChild runs a child process with exactly the given environment and the CLI's stdio.
+func execChild(ctx context.Context, e *env, name string, args, environ []string) (int, error) {
+	cmd := exec.Command(name, args...) //nolint:gosec // G204: running the user's command is the purpose of `run`
+	cmd.Env = environ
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = e.stdin, e.stdout, e.stderr
+	err := cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode(), nil
+	}
+	if err != nil {
+		return 127, err
+	}
+	return 0, nil
+}
+
+// command is one top-level command.
+type command struct {
+	run   func(ctx context.Context, e *env, args []string) error
+	brief string
+}
+
+func commands() map[string]command {
+	return map[string]command{
+		"init":    {cmdInit, "create a new account on this device"},
+		"pair":    {cmdPair, "pair this device with an existing one (--accept on the existing device)"},
+		"confirm": {cmdConfirm, "head confirmation of a device that joined by recovery (--accept, --history)"},
+		"recover": {cmdRecover, "join this device with a recovery code"},
+		"devices": {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates"},
+		"status":  {cmdStatus, "sync and show the state of this device"},
+		"item":    {cmdItem, "item add|get|list|edit|rm"},
+		"totp":    {cmdTOTP, "print the current TOTP code of an item"},
+		"vault":   {cmdVault, "vault create|list (secrets vaults)"},
+		"run":     {cmdRun, "run --env <vault> -- cmd: run a command with the vault's secrets as environment"},
+		"read":    {cmdRead, "read symbolon://<vault>/<item>[/<field>]: print one secret"},
+		"inject":  {cmdInject, "inject -i template -o file: fill symbolon:// references into a file (0600)"},
+		"machine": {cmdMachine, "machine init|approve|accept|status"},
+	}
+}
+
+// run executes one command line and returns the process exit code.
+func run(ctx context.Context, args []string, e *env) int {
+	cmds := commands()
+	if len(args) == 0 {
+		usage(e.stderr, cmds)
+		return 2
+	}
+	switch args[0] {
+	case "help", "-h", "--help":
+		usage(e.stdout, cmds)
+		return 0
+	}
+	c, ok := cmds[args[0]]
+	if !ok {
+		fmt.Fprintf(e.stderr, "symbolon: unknown command %q\n", args[0])
+		usage(e.stderr, cmds)
+		return 2
+	}
+	err := c.run(ctx, e, args[1:])
+	if err == nil {
+		return 0
+	}
+	var x exitCode
+	if errors.As(err, &x) {
+		return int(x)
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	fmt.Fprintf(e.stderr, "symbolon: %s\n", describe(err))
+	if errors.Is(err, errUsage) {
+		return 2
+	}
+	return 1
+}
+
+func usage(w io.Writer, cmds map[string]command) {
+	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
+	fmt.Fprintln(w)
+	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "item", "totp", "vault",
+		"run", "read", "inject", "machine"} {
+		fmt.Fprintf(w, "  %-8s %s\n", name, cmds[name].brief)
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Run 'symbolon <command> -h' for the flags of a command. Guide: docs/cli.md.")
+}
+
+// exitCode is the exit status of a child process run by `symbolon run`.
+type exitCode int
+
+func (x exitCode) Error() string { return fmt.Sprintf("exit status %d", int(x)) }
+
+// cliError is an error of the CLI itself.
+type cliError string
+
+func (e cliError) Error() string { return string(e) }
+
+const (
+	errUsage  cliError = "invalid usage"
+	errInput  cliError = "no input"
+	errExists cliError = "this directory already holds a Symbolon device or machine"
+	errNoHome cliError = "no Symbolon device or machine here; run 'symbolon init', 'pair', 'recover' or 'machine init'"
+)
+
+// usageErr returns an error that matches errUsage with a message.
+func usageErr(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", errUsage, fmt.Sprintf(format, a...))
+}
+
+// flags returns a flag set for a command whose errors and help go to stderr.
+func flags(e *env, name, args string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	fs.Usage = func() {
+		fmt.Fprintf(e.stderr, "usage: symbolon %s %s\n", name, args)
+		fs.PrintDefaults()
+	}
+	return fs
+}
+
+// parse parses flags that may appear before, between or after positional arguments and returns the positional
+// arguments. Everything after a "--" is positional.
+func parse(fs *flag.FlagSet, args []string) ([]string, error) {
+	head, tail, _ := splitDash(args)
+	var pos []string
+	for {
+		if err := fs.Parse(head); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil, err
+			}
+			return nil, fmt.Errorf("%w: %w", errUsage, err)
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			return append(pos, tail...), nil
+		}
+		pos = append(pos, rest[0])
+		head = rest[1:]
+	}
+}
+
+// splitDash splits args at the first "--".
+func splitDash(args []string) (head, tail []string, found bool) {
+	for i, a := range args {
+		if a == "--" {
+			return args[:i], args[i+1:], true
+		}
+	}
+	return args, nil, false
+}
+
+// multi is a repeatable string flag.
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, ",") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }

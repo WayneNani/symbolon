@@ -272,10 +272,7 @@ func allPinned(ids []ID, pinned func(ID) bool) error {
 
 // Append validates the next entry (LV-1…LV-9, SR-2…SR-4, OL-1…OL-6, QU-1…QU-3 with threshold 1) and applies it.
 func (o *OrgLog) Append(e *Entry) error {
-	if err := o.link(e); err != nil {
-		return err
-	}
-	if err := checkSigOrder(e); err != nil {
+	if err := o.admit(e); err != nil {
 		return err
 	}
 	if e.OrgRef != nil {

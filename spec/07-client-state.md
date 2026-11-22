@@ -57,6 +57,17 @@ Stored by the platform module beside the state file, never in it:
 
 `KEK_dev` requires user presence (DV-3). Passkey and recovery authorities have no stored key material (02 §3.1).
 
+- CS-11 (saved device): the device-local account state next to the client state is
+  `Saved = {v: 1, authority: id, status, joined, ?recovery: id, history: bool, used: [id], authority_wrap: bytes,
+  ak_wrap: bytes, ak_epoch: uint}` (strict canonical CBOR, at most 96 KiB, `used` = pairing ids already typed on this
+  device (PR-5), sorted, at most 4096; `recovery` = the recovery authority used to join until UC-4 completes;
+  `history` = confirmed by CF-5). A process rebuilds the device from it and the validated account log
+  (`account.Restore`): the seed must yield an active device authority of that log with the saved id, and the AK must
+  match `ak_commit` of `ak_epoch` (else `account.ErrSaved`). An AK older than the log's epoch is allowed; the device
+  then adopts the rotation before it writes (05 §6 step 7). Older AKs (AK-4) and pending entries (05 §18) are not
+  saved: the account log is persisted with acknowledged entries only, and older AKs are re-derived through `ak-prev`.
+  Implemented in `core/account` (`Saved`, `DecodeSaved`, `Restore`).
+
 ### 2.3 Head state (OI-24)
 
 ```
@@ -155,7 +166,9 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
 - XC-1: on every sync, at most once per hour, each confirmed device stores
   `CAEAD(AK_e, "state-gossip", {account, authority, epoch: e, counter}, CBOR{logs, heads, time})` with the server.
   `counter` increases per upload. The stored record is `{authority: id, epoch: uint, counter: uint, sealed: bytes}`
-  (the associated data travels in clear); `heads` are 07 head references `{vault, seq, hash}`.
+  (the associated data travels in clear); `heads` are 07 head references `{vault, seq, hash}`. The server keeps
+  the newest record per (account, registered authority) and replaces it on every upload (`PutGossip`; `GetGossip`
+  lists them by authority id); it cannot read the records.
 - XC-2: devices fetch the gossip of all active device authorities of the account, ignore counters they have already
   seen (§2 `gossip`) and compare: a higher HWM elsewhere means "fetch and validate up to it" (a refusal by the server
   is a rollback); the same position with a different hash is a fork alarm.

@@ -71,6 +71,25 @@ func deriveCode(code crypto.Secret, label string) (crypto.Secret, logs.ID) {
 	return k, logs.ID(id)
 }
 
+// PairingID derives the pairing id pid from a typed pairing code (05 §3 step 1, PR-7):
+// HKDF(ikm = code, salt = empty, info = LABEL("pairing-id"), L = 16). A code that does not parse fails with the
+// error of crypto.ParseCode (CD-1…CD-4).
+func PairingID(code string) (logs.ID, error) { return codeID(code, "pairing") }
+
+// ConfirmationID derives the confirmation id cid from a typed confirmation code (05 §3.1 step 1):
+// HKDF(ikm = code, salt = empty, info = LABEL("confirm-id"), L = 16).
+func ConfirmationID(code string) (logs.ID, error) { return codeID(code, "confirm") }
+
+// codeID parses a typed code and derives its rendezvous id.
+func codeID(code, label string) (logs.ID, error) {
+	c, err := crypto.ParseCode(code)
+	if err != nil {
+		return logs.ID{}, err
+	}
+	_, id := deriveCode(c, label)
+	return id, nil
+}
+
 // NewDevice is the new device N of a pairing (05 §3).
 type NewDevice struct {
 	account   logs.ID
@@ -102,6 +121,13 @@ func StartPairing(account logs.ID, o Options) (*NewDevice, error) {
 
 // Upload returns U and mac_u.
 func (n *NewDevice) Upload() (u, mac []byte) { return n.upload, n.mac }
+
+// Authority returns the id of the new device's authority (the id in U).
+func (n *NewDevice) Authority() logs.ID { return n.authority }
+
+// Signer returns the new device's authority keys, so that it can sign in to the server with them (05 §17 SV-2)
+// once the existing device registered the authority (PR-5), before Finish fetches the account log.
+func (n *NewDevice) Signer() *crypto.AuthorityKeys { return n.keys }
 
 // PairingID returns the rendezvous id pid.
 func (n *NewDevice) PairingID() logs.ID { return n.pid }
@@ -244,8 +270,7 @@ func (n *NewDevice) Finish(resp PairingResponse, served []*logs.Entry) (*Device,
 	if err != nil {
 		return nil, nil, wrapErr(ErrPairing, err)
 	}
-	d := &Device{log: l, keys: n.keys, authority: n.authority, ak: ak, status: StatusConfirmed, joined: JoinedPairing,
-		opts: n.opts, used: map[logs.ID]bool{}}
+	d := newDevice(l, n.keys, n.authority, ak, l.EpochAt(resp.Head.Seq).Epoch, StatusConfirmed, JoinedPairing, n.opts)
 	return d, handover, nil
 }
 

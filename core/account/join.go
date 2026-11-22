@@ -61,12 +61,11 @@ func checkDerived(l *logs.AccountLog, a *logs.Authority, keys *crypto.AuthorityK
 // join opens the newest AK envelope of an authority and adds a new, unconfirmed device signed by that authority.
 func join(l *logs.AccountLog, by *crypto.AuthorityKeys, envs Envelopes, joined Joined, o Options) (*Device, *Output,
 	error) {
-	ak, err := openLatest(l, by, envs)
+	ak, epoch, err := openLatest(l, by, envs)
 	if err != nil {
 		return nil, nil, err
 	}
-	d := &Device{log: l, keys: crypto.GenerateAuthorityKeys(), authority: logs.NewID(), ak: ak,
-		status: StatusUnconfirmed, joined: joined, opts: o, used: map[logs.ID]bool{}}
+	d := newDevice(l, crypto.GenerateAuthorityKeys(), logs.NewID(), ak, epoch, StatusUnconfirmed, joined, o)
 	out, err := d.addSelf(by)
 	if err != nil {
 		return nil, nil, err
@@ -74,14 +73,15 @@ func join(l *logs.AccountLog, by *crypto.AuthorityKeys, envs Envelopes, joined J
 	return d, out, nil
 }
 
-// openLatest opens the AK envelope of the newest entry that addressed the authority (AK-3) and checks ak_commit.
-func openLatest(l *logs.AccountLog, by *crypto.AuthorityKeys, envs Envelopes) (crypto.Secret, error) {
+// openLatest opens the AK envelope of the newest entry that addressed the authority (AK-3), checks ak_commit and
+// returns the AK with its epoch. Passkey and recovery authorities cannot rotate, so that is the current epoch.
+func openLatest(l *logs.AccountLog, by *crypto.AuthorityKeys, envs Envelopes) (crypto.Secret, uint64, error) {
 	dl, _ := l.LatestAKDelivery(by.Kid()) // passkey and recovery authorities always have one; else OpenAK fails
 	ak, _, err := l.OpenAK(by, dl.Entry.Hash, nil, envs[EnvelopeKey{Entry: dl.Entry.Hash, Recipient: by.Kid()}])
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return ak, nil
+	return ak, dl.Epoch, nil
 }
 
 // addSelf appends add-authority for the device, signed by the authority by, with the AK envelope by → device.
@@ -133,7 +133,7 @@ func Recover(account logs.ID, p RecoveryParams, o Options) (*Device, *Output, er
 	if err != nil {
 		return nil, nil, err
 	}
-	d.recovery = &a.ID
+	d.recovery, d.recKeys = &a.ID, keys
 	return d, out, nil
 }
 

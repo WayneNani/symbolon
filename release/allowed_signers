@@ -1,0 +1,12 @@
+# Offline release signing keys (spec/review-draft0.md H6b; docs/betrieb.md, "Release signieren").
+# Format: ssh-keygen(1) ALLOWED SIGNERS. Only FIDO2 keys held on hardware tokens (sk-ssh-ed25519@openssh.com),
+# generated with `ssh-keygen -t ed25519-sk -O verify-required -O application=ssh:symbolon-release`, the private part
+# never leaves the token. One line per token (primary and backup YubiKey); either signature is accepted.
+#
+# The release workflow verifies SHA256SUMS.sig against this file at the tagged commit before it publishes:
+#   ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.tools -n symbolon-release \
+#     -s SHA256SUMS.sig < SHA256SUMS
+# Changing this file needs a reviewed pull request (CODEOWNERS); until the owner adds a key, nothing can be published.
+#
+# release@symbolon.tools namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAA... primary YubiKey
+# release@symbolon.tools namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAA... backup YubiKey

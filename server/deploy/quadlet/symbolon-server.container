@@ -1,0 +1,55 @@
+# Symbolon server (docs/betrieb.md). Only on the internal network symbolon: it can reach symbolon-db and nothing
+# else (egress deny); the reverse proxy on the host reaches it at 10.89.250.2:8080. Read-only root, no capability,
+# no new privileges, own user namespace, non-root uid 65532 from the image, limits on memory, tasks and CPU.
+#
+# Image: pin the digest of a release whose SHA256SUMS signature you verified (docs/betrieb.md, "Release prüfen");
+# no AutoUpdate, an upgrade is a reviewed change of this line plus `systemctl start symbolon-migrate`.
+#
+# Secrets (podman secret create, never files in the repository):
+#   symbolon-pgpass-rw  pgpass line of the runtime role: symbolon-db:5432:symbolon:app_rw:<password>
+#   symbolon-db-ca      certificate of the internal CA that signed the database certificate
+
+[Unit]
+Description=Symbolon server
+Requires=symbolon-db.service
+After=symbolon-db.service
+
+[Container]
+Image=ghcr.io/waynenani/symbolon/symbolon-server@sha256:REPLACE_WITH_THE_VERIFIED_RELEASE_DIGEST
+ContainerName=symbolon-server
+Network=symbolon.network:ip=10.89.250.2
+# Rootless Podman instead: the bridge is not on the host, publish on loopback (rootlessport forwards it):
+# PublishPort=127.0.0.1:8080:8080
+UserNS=auto
+ReadOnly=true
+ReadOnlyTmpfs=false
+Tmpfs=/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777
+DropCapability=all
+NoNewPrivileges=true
+PidsLimit=128
+Secret=symbolon-pgpass-rw,type=mount,target=/run/secrets/pgpass,uid=65532,gid=65532,mode=0400
+Secret=symbolon-db-ca,type=mount,target=/run/secrets/db-ca.crt,mode=0444
+# pgx reads the password from PGPASSFILE; the URL itself holds no secret.
+Environment=PGPASSFILE=/run/secrets/pgpass
+Environment=SYMBOLON_DATABASE_URL=postgres://app_rw@symbolon-db:5432/symbolon?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.crt
+Environment=SYMBOLON_ORIGIN=https://vault.example.org
+# The reverse proxy on the host connects from the bridge's gateway address.
+Environment=SYMBOLON_TRUSTED_PROXIES=10.89.250.1/32
+HealthCmd=["/usr/local/bin/symbolon-server","healthcheck"]
+HealthInterval=30s
+HealthStartupInterval=2s
+HealthStartPeriod=30s
+HealthRetries=3
+HealthOnFailure=kill
+Notify=healthy
+
+[Service]
+Restart=always
+RestartSec=2s
+TimeoutStartSec=120
+MemoryMax=512M
+TasksMax=256
+CPUQuota=200%
+
+[Install]
+WantedBy=multi-user.target

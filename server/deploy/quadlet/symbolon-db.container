@@ -1,0 +1,50 @@
+# Postgres for Symbolon on the internal network only, TLS 1.3 with a certificate for the name symbolon-db from the
+# internal CA (ECDSA or RSA: SCRAM channel binding does not work with Ed25519 certificates). pg_hba.conf allows only
+# hostssl with scram-sha-256. Runs as the image's postgres user (uid 70) without any capability, read-only root.
+#
+# Secrets (podman secret create, never files in the repository; docs/betrieb.md, "Secrets"):
+#   symbolon-db-superuser   password of the postgres superuser (only for operator tasks via podman exec)
+#   symbolon-db-tls-cert    server certificate (chain), SAN DNS:symbolon-db
+#   symbolon-db-tls-key     its private key
+
+[Unit]
+Description=Symbolon PostgreSQL
+
+[Container]
+# postgres:18-alpine, multi-arch index digest (same as CI); Renovate updates it.
+Image=docker.io/library/postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+ContainerName=symbolon-db
+Network=symbolon.network:ip=10.89.250.3
+Volume=symbolon-db.volume:/var/lib/postgresql
+Volume=/etc/symbolon/pg_hba.conf:/etc/symbolon/pg_hba.conf:ro,Z
+User=70
+Group=70
+UserNS=auto
+ReadOnly=true
+ReadOnlyTmpfs=false
+Tmpfs=/var/run/postgresql:rw,nosuid,nodev,noexec,size=1m,mode=1777
+Tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
+DropCapability=all
+NoNewPrivileges=true
+ShmSize=128m
+PidsLimit=200
+Secret=symbolon-db-superuser,type=mount,target=/run/secrets/postgres-password,uid=70,gid=70,mode=0400
+Secret=symbolon-db-tls-cert,type=mount,target=/run/secrets/server.crt,uid=70,gid=70,mode=0444
+Secret=symbolon-db-tls-key,type=mount,target=/run/secrets/server.key,uid=70,gid=70,mode=0400
+Environment=POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password
+Exec=postgres -c ssl=on -c ssl_cert_file=/run/secrets/server.crt -c ssl_key_file=/run/secrets/server.key -c ssl_min_protocol_version=TLSv1.3 -c hba_file=/etc/symbolon/pg_hba.conf -c password_encryption=scram-sha-256 -c listen_addresses=*
+HealthCmd=["pg_isready","-q","-h","/var/run/postgresql"]
+HealthInterval=30s
+HealthStartupInterval=2s
+HealthStartPeriod=60s
+HealthRetries=5
+Notify=healthy
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+MemoryMax=1G
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,172 @@
+name: nightly
+
+# Long-running test infrastructure (docs/engineering.md, testing standard; spec/review-draft0.md C3, C6, C7):
+# mutation testing of the strict packages, long fuzzing of every Fuzz target and the differential CBOR test against
+# Python cbor2. Pull requests run the short versions in ci.yml.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: "Fuzz time per target (Go duration, e.g. 10m)"
+        required: false
+        default: "10m"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Mutation testing (gremlins, efficacy >= 85 %)
+        run: make mutation MUTATION_WORKERS=4
+      - name: Upload mutation reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-reports
+          path: out/mutation/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Every package of the root module that has a Fuzz target, as a JSON list for the fuzz matrix. New packages with
+  # Fuzz targets are picked up without editing this file.
+  fuzz-packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      packages: ${{ steps.list.outputs.packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: List packages with Fuzz targets
+        id: list
+        run: |
+          pkgs=$(for d in $(go list -f '{{.Dir}}' ./...); do
+                   if grep -qs '^func Fuzz' "$d"/*_test.go; then echo "./${d#"$PWD"/}"; fi
+                 done | jq -R . | jq -sc .)
+          echo "packages=$pkgs" >> "$GITHUB_OUTPUT"
+          echo "$pkgs"
+
+  fuzz:
+    needs: fuzz-packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.fuzz-packages.outputs.packages) }}
+    env:
+      PKG: ${{ matrix.package }}
+      FUZZTIME: ${{ inputs.fuzztime || '10m' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Artifact name
+        id: slug
+        run: |
+          case "$PKG" in ./*) ;; *) echo "unexpected package $PKG"; exit 1 ;; esac
+          echo "slug=$(echo "${PKG#./}" | tr '/' '-')" >> "$GITHUB_OUTPUT"
+      - name: Fuzz every target for ${{ env.FUZZTIME }}
+        run: |
+          if ! [[ "$FUZZTIME" =~ ^[0-9]+(s|m|h)$ ]]; then echo "invalid fuzztime $FUZZTIME"; exit 1; fi
+          fail=0
+          for f in $(go test -list '^Fuzz' "$PKG" | grep '^Fuzz'); do
+            echo "::group::$PKG $f"
+            go test -run='^$' -fuzz="^$f\$" -fuzztime="$FUZZTIME" "$PKG" || { echo "::error::$PKG $f failed"; fail=1; }
+            echo "::endgroup::"
+          done
+          exit "$fail"
+      # Failing inputs are written to <package>/testdata/fuzz/<Target>/; add them to the corpus as regression tests.
+      - name: Upload crashers
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashers-${{ steps.slug.outputs.slug }}
+          path: ${{ env.PKG }}/testdata/fuzz/
+          if-no-files-found: warn
+          retention-days: 30
+      # The generated corpus (Go build cache) feeds the differential CBOR test.
+      - name: Collect generated corpus
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/corpus"
+          src="$(go env GOCACHE)/fuzz"
+          if [ -d "$src" ]; then cp -r "$src/." "$RUNNER_TEMP/corpus/"; fi
+      - name: Upload generated corpus
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-corpus-${{ steps.slug.outputs.slug }}
+          path: ${{ runner.temp }}/corpus/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Differential CBOR test (spec/review-draft0.md C6): core/cbor against Python cbor2 on the committed and the freshly
+  # generated FuzzUnmarshal corpus plus generated canonical, deviant and mutated cases.
+  cbordiff:
+    needs: fuzz
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Download core/cbor fuzz corpus
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: fuzz-corpus-core-cbor
+          path: ${{ runner.temp }}/corpus
+      - name: Install cbor2 (hash-pinned)
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes --no-deps -r tools/cbordiff/requirements.txt
+      - name: Generator self-test
+        run: go test -C tools/cbordiff -count=1 ./...
+      - name: Differential test
+        run: |
+          go run -C tools/cbordiff . -out "$RUNNER_TEMP/cbordiff-report.json" \
+            -corpus "$GITHUB_WORKSPACE/core/cbor/testdata/fuzz/FuzzUnmarshal" \
+            -corpus "$RUNNER_TEMP/corpus/github.com/WayneNani/symbolon/core/cbor/FuzzUnmarshal"
+          "$RUNNER_TEMP/venv/bin/python" -I tools/cbordiff/check.py "$RUNNER_TEMP/cbordiff-report.json"
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cbordiff-report
+          path: ${{ runner.temp }}/cbordiff-report.json
+          retention-days: 14

@@ -1,0 +1,59 @@
+# Schema migrations for the bare-binary variant: `systemctl start symbolon-migrate` before starting a new server
+# version (docs/betrieb.md, "Upgrade"). Runs symbolon-admin migrate as the owner role app_owner; its credential is
+# loaded only here, never by symbolon-server.service.
+#   printf '%s\n' 'db.example.org:5432:symbolon:app_owner:<password>' | \
+#     systemd-creds encrypt --name=symbolon-pgpass-owner - /etc/credstore.encrypted/symbolon-pgpass-owner
+# Same sandbox as symbolon-server.service, without a listening socket.
+
+[Unit]
+Description=Symbolon schema migrations (symbolon-admin migrate)
+Documentation=https://github.com/WayneNani/symbolon/blob/main/docs/betrieb.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/symbolon-admin migrate
+TimeoutStartSec=600
+
+LoadCredentialEncrypted=symbolon-pgpass-owner
+LoadCredential=db-ca.crt:/etc/symbolon/db-ca.crt
+Environment=PGPASSFILE=%d/symbolon-pgpass-owner
+Environment="SYMBOLON_MIGRATE_DATABASE_URL=postgres://app_owner@db.example.org:5432/symbolon?sslmode=verify-full&sslrootcert=%d/db-ca.crt"
+
+DynamicUser=yes
+PrivateUsers=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=disconnected
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=strict
+ProtectClock=yes
+ProtectHostname=yes
+PrivateIPC=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+IPAddressAllow=192.0.2.10
+SocketBindDeny=any
+MemoryMax=256M
+TasksMax=64

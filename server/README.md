@@ -11,6 +11,8 @@ Clients validate signatures, chains, heads and envelopes and detect a server tha
 server verifies are sign-in signatures and request proofs, which decide access, never content.
 
 The server serves no HTML: the only routes are the Connect services and `GET /healthz`. No cookies, no CORS.
+`symbolon-server healthcheck` asks a running server's `/healthz` and exits 0 on 200 (container health check; the
+image has no shell).
 
 ## Layout
 
@@ -28,8 +30,11 @@ The server serves no HTML: the only routes are the Connect services and `GET /he
 | `migrations` | goose migrations (embedded); applied ones never change |
 | `proto` | contract (`symbolon/authz/v1`, `symbolon/v1`), buf config, generated code in `proto/gen` (committed) |
 | `tools` | separate module pinning `buf` |
+| `deploy` | container image (`Containerfile`), Podman Quadlet units, hardened systemd units; operations in `docs/betrieb.md` |
 
 ## Running
+
+Production deployment (Quadlet or systemd, secrets, backups, upgrades, release verification): `docs/betrieb.md`.
 
 Roles (created by the operator, never by migrations): `app_owner` owns the schema and runs migrations and
 `symbolon-admin`; `app_rw` is the runtime role, `nosuperuser nobypassrls nocreatedb nocreaterole`, owns nothing,
@@ -193,4 +198,5 @@ invisible to the caller).
   limit that cannot be exhausted by others needs a different design (proof of work, or pairing ids that only the
   device can register).
 - **Not yet built:** OpenTelemetry, server-sent events for new heads (SY-2), gossip, deletion and retention
-  (OI-5), step-up for authority changes, squawk for migrations, container image and systemd sandbox (AP 1.8).
+  (OI-5), step-up for authority changes. Container image, Quadlet and systemd sandbox, squawk and the release
+  pipeline: `docs/betrieb.md`.

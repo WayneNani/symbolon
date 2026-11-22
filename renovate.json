@@ -1,0 +1,133 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests"
+  ],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "minimumReleaseAge": null,
+    "labels": [
+      "security"
+    ]
+  },
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
+  "customManagers": [
+    {
+      "description": "Container images in Podman Quadlet units (name:tag@digest)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^server/deploy/quadlet/.+\\.container$/"
+      ],
+      "matchStrings": [
+        "Image=(?<depName>[^:@\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Go tools run by version in workflows and the Makefile (go run / go install <module>[/cmd/x]@vX)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/",
+        "/^Makefile$/"
+      ],
+      "matchStrings": [
+        "go (?:run|install) (?<depName>[^@\\s]+?)(?:/cmd/[^@\\s]+)?@(?<currentValue>v[0-9][^\\s\"']*)"
+      ],
+      "datasourceTemplate": "go"
+    },
+    {
+      "description": "zizmor run from PyPI in workflows",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "pipx run (?<depName>zizmor)==(?<currentValue>[0-9][^\\s]*)"
+      ],
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "description": "squawk binary (version and SHA-256 pinned together; a bump fails CI until the checksum is updated in the same PR)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/server-checks\\.yml$/"
+      ],
+      "matchStrings": [
+        "SQUAWK_VERSION: \"(?<currentValue>[0-9][^\"]*)\""
+      ],
+      "depNameTemplate": "sbdchd/squawk",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "description": "cosign release installed by sigstore/cosign-installer",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "cosign-release: (?<currentValue>v[0-9][^\\s]*)"
+      ],
+      "depNameTemplate": "sigstore/cosign",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "BuildKit image pinned in setup-buildx driver-opts",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "image=(?<depName>moby/buildkit):(?<currentValue>v[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "non-major",
+      "schedule": [
+        "before 6am on monday"
+      ]
+    },
+    {
+      "description": "Separate tool modules (buf, gremlins, govulncheck, analyzers)",
+      "matchFileNames": [
+        "tools/**",
+        "server/tools/**"
+      ],
+      "groupName": "go tools"
+    },
+    {
+      "description": "Go toolchain: go.mod and the builder image move together (scripts/build-release.sh takes the version from go.mod)",
+      "matchDepNames": [
+        "go",
+        "golang",
+        "docker.io/library/golang"
+      ],
+      "groupName": "go toolchain"
+    },
+    {
+      "description": "Release and supply-chain tooling is reviewed on its own",
+      "matchDepNames": [
+        "sigstore/cosign",
+        "sigstore/cosign-installer",
+        "actions/attest-build-provenance",
+        "github.com/anchore/syft",
+        "moby/buildkit"
+      ],
+      "groupName": "release tooling"
+    }
+  ]
+}

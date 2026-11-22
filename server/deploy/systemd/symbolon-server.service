@@ -1,0 +1,88 @@
+# Symbolon server as a bare binary under a hardened systemd sandbox (docs/betrieb.md, "Variante B").
+# Install: /usr/local/bin/symbolon-server (root:root 0755, from a release whose SHA256SUMS signature you verified),
+# this file as /etc/systemd/system/symbolon-server.service. Check with `systemd-analyze security symbolon-server`.
+#
+# Secrets via systemd-creds (encrypted with the host key/TPM2, never plaintext on disk or in the repository):
+#   printf '%s\n' 'db.example.org:5432:symbolon:app_rw:<password>' | \
+#     systemd-creds encrypt --name=symbolon-pgpass-rw - /etc/credstore.encrypted/symbolon-pgpass-rw
+# The internal CA certificate is public and is loaded unencrypted.
+#
+# Network: the server may talk to the reverse proxy on localhost and to Postgres, nothing else (IPAddressDeny=any).
+# Replace 192.0.2.10 with the database's address. A host name in the URL needs a resolver the filter allows (the
+# systemd-resolved stub on 127.0.0.53 counts as localhost) or an /etc/hosts entry; the TLS certificate must carry
+# that name (sslmode=verify-full).
+# Needs systemd >= 256 (PrivateTmp=disconnected); on older systemd use PrivateTmp=yes.
+
+[Unit]
+Description=Symbolon server
+Documentation=https://github.com/WayneNani/symbolon/blob/main/docs/betrieb.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/symbolon-server
+Restart=on-failure
+RestartSec=2s
+
+# Configuration (no secret in here: the password comes from PGPASSFILE, a credential)
+LoadCredentialEncrypted=symbolon-pgpass-rw
+LoadCredential=db-ca.crt:/etc/symbolon/db-ca.crt
+Environment=PGPASSFILE=%d/symbolon-pgpass-rw
+Environment="SYMBOLON_DATABASE_URL=postgres://app_rw@db.example.org:5432/symbolon?sslmode=verify-full&sslrootcert=%d/db-ca.crt"
+Environment=SYMBOLON_ORIGIN=https://vault.example.org
+Environment=SYMBOLON_LISTEN_ADDR=127.0.0.1:8080
+Environment=SYMBOLON_TRUSTED_PROXIES=127.0.0.1/32
+
+# Identity: transient unprivileged user, own user namespace, no capabilities, no privilege gain
+DynamicUser=yes
+PrivateUsers=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+UMask=0077
+
+# File system: everything read-only, private tmpfs /tmp, no home, no devices
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=disconnected
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=strict
+ProtectClock=yes
+ProtectHostname=yes
+PrivateIPC=yes
+RemoveIPC=yes
+
+# Kernel interfaces
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+# Network: IPv4/IPv6 only; egress and ingress limited to localhost and the database; bind only port 8080
+RestrictAddressFamilies=AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+IPAddressAllow=192.0.2.10
+SocketBindAllow=tcp:8080
+SocketBindDeny=any
+IPAccounting=yes
+
+# Resources
+MemoryMax=512M
+TasksMax=256
+CPUQuota=200%
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

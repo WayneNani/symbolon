@@ -1,0 +1,12 @@
+# Build context of server/deploy/Containerfile (podman and docker both read this file): only what the server
+# binaries are built from. Everything else (git history, spec, docs, clients, tests) stays out of the image build.
+*
+!go.mod
+!go.sum
+!core/
+!server/
+!scripts/build-release.sh
+**/*_test.go
+**/testdata/
+server/deploy/
+server/proto/symbolon/

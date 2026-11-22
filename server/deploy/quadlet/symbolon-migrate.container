@@ -1,0 +1,35 @@
+# Schema migrations: symbolon-admin migrate as the owner role app_owner, on demand only
+# (`systemctl start symbolon-migrate`, before starting a new server version; docs/betrieb.md, "Upgrade").
+# The owner credentials live only in this unit; the server never holds them.
+#
+# Secrets:
+#   symbolon-pgpass-owner  pgpass line of the owner role: symbolon-db:5432:symbolon:app_owner:<password>
+#   symbolon-db-ca         certificate of the internal CA
+
+[Unit]
+Description=Symbolon schema migrations (symbolon-admin migrate)
+Requires=symbolon-db.service
+After=symbolon-db.service
+
+[Container]
+# The same digest as in symbolon-server.container.
+Image=ghcr.io/waynenani/symbolon/symbolon-server@sha256:REPLACE_WITH_THE_VERIFIED_RELEASE_DIGEST
+ContainerName=symbolon-migrate
+Network=symbolon.network
+Entrypoint=/usr/local/bin/symbolon-admin
+Exec=migrate
+UserNS=auto
+ReadOnly=true
+ReadOnlyTmpfs=false
+DropCapability=all
+NoNewPrivileges=true
+PidsLimit=64
+Secret=symbolon-pgpass-owner,type=mount,target=/run/secrets/pgpass,uid=65532,gid=65532,mode=0400
+Secret=symbolon-db-ca,type=mount,target=/run/secrets/db-ca.crt,mode=0444
+Environment=PGPASSFILE=/run/secrets/pgpass
+Environment=SYMBOLON_MIGRATE_DATABASE_URL=postgres://app_owner@symbolon-db:5432/symbolon?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.crt
+
+[Service]
+Type=oneshot
+TimeoutStartSec=600
+MemoryMax=256M

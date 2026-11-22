@@ -1,6 +1,9 @@
 // Command symbolon-server serves the Symbolon Connect API. It serves no HTML: the only routes are the Connect
 // services (internal/api) and /healthz. TLS is terminated by the reverse proxy in front of it.
 //
+// "symbolon-server healthcheck" asks a running server's /healthz at SYMBOLON_LISTEN_ADDR and exits 0 when it answers
+// 200: the container image has no shell and no curl, so this is the container health check.
+//
 // Configuration (environment):
 //
 //	SYMBOLON_DATABASE_URL       runtime role app_rw, sslmode=verify-full (required)
@@ -16,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -35,6 +39,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck(context.Background(), os.Getenv, os.Stderr))
+	}
 	log := telemetry.NewLogger(os.Stderr)
 	slog.SetDefault(log)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -44,6 +51,45 @@ func main() {
 		log.Error("server stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+// healthcheck requests /healthz from the server listening at SYMBOLON_LISTEN_ADDR (an unspecified host such as
+// 0.0.0.0 is asked on 127.0.0.1) and returns the exit code: 0 for 200, 1 otherwise. No proxy, 3 s timeout.
+func healthcheck(ctx context.Context, getenv func(string) string, stderr io.Writer) int {
+	addr := getenv("SYMBOLON_LISTEN_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "healthcheck:", err)
+		return 1
+	}
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	if net.ParseIP(host).IsUnspecified() { // a nil IP (host name) is not unspecified
+		host = "127.0.0.1"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+"/healthz", nil)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "healthcheck:", err)
+		return 1
+	}
+	client := &http.Client{Transport: &http.Transport{Proxy: nil}}
+	res, err := client.Do(req)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "healthcheck:", err)
+		return 1
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		_, _ = fmt.Fprintln(stderr, "healthcheck: status", res.StatusCode)
+		return 1
+	}
+	return 0
 }
 
 type config struct {

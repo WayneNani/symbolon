@@ -1,0 +1,32 @@
+# Health check of the bare-binary variant (started by symbolon-healthcheck.timer): asks /healthz on localhost and
+# restarts symbolon-server.service when it does not answer 200. The check itself runs unprivileged and may only
+# talk to localhost; only the restart (the "+" line) runs with privileges.
+
+[Unit]
+Description=Symbolon server health check
+After=symbolon-server.service
+Requisite=symbolon-server.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/symbolon-server healthcheck
+ExecStopPost=+/bin/sh -c 'test "$SERVICE_RESULT" = success || systemctl try-restart symbolon-server.service'
+Environment=SYMBOLON_LISTEN_ADDR=127.0.0.1:8080
+DynamicUser=yes
+PrivateUsers=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+SocketBindDeny=any

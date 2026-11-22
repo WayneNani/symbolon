@@ -107,6 +107,12 @@ func TestUnmarshalTooLarge(t *testing.T) {
 	if err := Unmarshal(big, new(any)); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("got %v, want ErrTooLarge", err)
 	}
+	// Exactly MaxInput bytes is still within the limit: the input fails for another reason (trailing data),
+	// never with ErrTooLarge. Pins the boundary (mutation testing: `>` vs `>=`).
+	atLimit := make([]byte, MaxInput)
+	if err := Unmarshal(atLimit, new(any)); err == nil || errors.Is(err, ErrTooLarge) {
+		t.Fatalf("input of exactly MaxInput bytes: got %v, want a non-size decode error", err)
+	}
 }
 
 func TestUnmarshalNilTarget(t *testing.T) {

@@ -1,0 +1,350 @@
+# Release (umsetzungsplan AP 1.10, spec/review-draft0.md H6b, docs/betrieb.md "Release").
+#
+#   tag vX.Y.Z on the default branch, workflow ci green for that commit
+#   -> binaries linux/amd64 + linux/arm64 (scripts/build-release.sh) and the server image, pushed BY DIGEST ONLY
+#   -> reproducibility: the binaries built inside the image build are byte-identical to the runner's
+#   -> SBOMs (syft), SHA256SUMS, cosign keyless signature (SHA256SUMS and image), SLSA build provenance
+#   -> DRAFT release
+#   -> owner, offline: scripts/release-verify.sh <tag> rebuilds locally and compares, then signs SHA256SUMS with
+#      the hardware key (ssh-keygen -Y sign, FIDO2) and uploads SHA256SUMS.sig to the draft
+#   -> publish (environment "release", required reviewer): verifies SHA256SUMS.sig against release/allowed_signers
+#      at the tagged commit, every asset against SHA256SUMS and the cosign bundle; only then tags the image with the
+#      version and publishes the release. Without the offline signature nothing is published; after uploading it,
+#      approve the job (or re-run it if it already failed).
+#
+# Verify a published release (docs/betrieb.md "Release prüfen"):
+#   ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.tools -n symbolon-release \
+#     -s SHA256SUMS.sig < SHA256SUMS && sha256sum -c SHA256SUMS
+#   cosign verify-blob --bundle SHA256SUMS.sigstore.json --certificate-oidc-issuer \
+#     https://token.actions.githubusercontent.com --certificate-identity \
+#     https://github.com/OWNER/REPO/.github/workflows/release.yml@refs/tags/vX.Y.Z SHA256SUMS
+#   gh attestation verify symbolon-server_linux_amd64 --repo OWNER/REPO
+#   cosign verify "$(cat symbolon-server-image.txt)" --certificate-oidc-issuer ... --certificate-identity ...
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Tagged commit is reviewed and green
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # checkout
+      actions: read # look up the ci run of the tagged commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The tag ruleset (release tags only by admins) is what stops a tag on an unreviewed commit; this catches
+      # mistakes.
+      - name: Tagged commit is on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"
+      # Every gate of ci.yml ran on exactly this commit (push to the default branch) and passed.
+      - name: Workflow ci passed for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)"
+          if [ "$n" -lt 1 ]; then
+            echo "::error::no successful ci run (push) for $GITHUB_SHA; tag the head of the default branch after ci passed"
+            exit 1
+          fi
+
+  binaries:
+    name: Release binaries
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build linux/amd64 and linux/arm64 (scripts/build-release.sh)
+        run: make release-binaries
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binaries
+          path: out/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    name: Server image (pushed by digest, untagged)
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout
+      packages: write # push to GHCR
+    outputs:
+      name: ${{ steps.push.outputs.name }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+          # BuildKit pinned by digest (v0.35.0) instead of the floating buildx-stable-1 tag.
+          driver-opts: image=moby/buildkit:v0.35.0@sha256:aa632b921ef07411d2cb77292cd34213d4f7b384001d6fceef1e1f25bf9752bb
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # No tag yet: the version tag is set by the publish job after the offline signature is verified. Timestamps
+      # come from the commit (SOURCE_DATE_EPOCH, rewrite-timestamp), BuildKit's own provenance and SBOM are off
+      # (they embed build times; provenance comes from attest-build-provenance below).
+      - name: Build and push linux/amd64 + linux/arm64
+        id: push
+        env:
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="ghcr.io/${REPO,,}/symbolon-server"
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          docker buildx build -f server/deploy/Containerfile --platform linux/amd64,linux/arm64 \
+            --provenance=false --sbom=false \
+            --label "org.opencontainers.image.source=https://github.com/$REPO" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=${TAG#v}" \
+            --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
+            --output "type=image,name=$name,push-by-digest=true,name-canonical=true,push=true,rewrite-timestamp=true" \
+            --metadata-file "$RUNNER_TEMP/metadata.json" .
+          digest="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")"
+          case "$digest" in sha256:????????????????????????????????????????????????????????????????) ;; *)
+            echo "::error::no image digest in the build metadata"; exit 1 ;;
+          esac
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          mkdir -p out/image
+          printf '%s@%s\n' "$name" "$digest" > out/image/symbolon-server-image.txt
+      - name: Binaries of the image build (from the build cache) for the reproducibility check
+        run: |
+          docker buildx build -f server/deploy/Containerfile --platform linux/amd64,linux/arm64 \
+            --target binaries --output type=local,dest=out/image/bin .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: out/image/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Reproducibility, SBOMs, signatures, provenance
+    needs: [binaries, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout
+      packages: write # cosign signature and SBOM attestations, provenance in GHCR
+      id-token: write # Sigstore keyless signing and provenance
+      attestations: write # build provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: out/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: out/image
+      - name: Image binaries are byte-identical to the runner binaries
+        run: |
+          for d in out/release/linux_*; do
+            plat="${d##*/}"
+            for f in "$d"/symbolon-server "$d"/symbolon-admin; do
+              cmp "$f" "out/image/bin/$plat/${f##*/}"
+            done
+          done
+          sha256sum out/release/linux_*/* out/image/bin/linux_*/*
+      - name: Release assets
+        run: |
+          mkdir assets
+          for d in out/release/linux_*; do
+            plat="${d##*/}"
+            for f in "$d"/*; do cp "$f" "assets/${f##*/}_$plat"; done
+          done
+          cp out/image/symbolon-server-image.txt assets/
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # syft built from source at a pinned version (go command: checksum database), no third-party action.
+      - name: SBOMs (syft) for every binary and both image platforms
+        env:
+          IMAGE: ${{ needs.image.outputs.name }}@${{ needs.image.outputs.digest }}
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/anchore/syft/cmd/syft@v1.57.1
+          syft="$RUNNER_TEMP/bin/syft"
+          for f in assets/symbolon*_linux_*; do
+            case "$f" in *.txt) continue ;; esac
+            "$syft" scan "file:$f" -o "spdx-json=$f.spdx.json"
+          done
+          for arch in amd64 arm64; do
+            "$syft" scan --platform "linux/$arch" "registry:$IMAGE" \
+              -o "spdx-json=assets/symbolon-server-image_linux_$arch.spdx.json"
+          done
+      - name: SHA256SUMS
+        working-directory: assets
+        run: |
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          cat SHA256SUMS
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: v3.1.4
+      - name: cosign keyless signatures (SHA256SUMS, image) and SBOM attestations
+        env:
+          IMAGE: ${{ needs.image.outputs.name }}@${{ needs.image.outputs.digest }}
+        run: |
+          cosign sign-blob --yes --bundle assets/SHA256SUMS.sigstore.json assets/SHA256SUMS
+          cosign sign --yes "$IMAGE"
+          for arch in amd64 arm64; do
+            cosign attest --yes --type spdxjson --predicate "assets/symbolon-server-image_linux_$arch.spdx.json" "$IMAGE"
+          done
+      - name: Build provenance for every release asset
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: assets/SHA256SUMS
+      - name: Build provenance for the image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ needs.image.outputs.name }}
+          subject-digest: ${{ needs.image.outputs.digest }}
+          push-to-registry: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the draft release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: assets
+      - name: Create the draft (fails if a release for the tag exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          pre=()
+          case "$TAG" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag "${pre[@]}" \
+            --title "$TAG" --generate-notes assets/*
+
+  publish:
+    name: Publish after the offline signature
+    needs: [image, draft]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write # publish the release
+      packages: write # tag the image with the version
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/rel"
+      - name: Allowed signers are hardware-backed FIDO2 keys only
+        run: |
+          keys="$(grep -v -e '^#' -e '^[[:space:]]*$' release/allowed_signers || true)"
+          if [ -z "$keys" ]; then
+            echo "::error::release/allowed_signers lists no key yet"
+            exit 1
+          fi
+          if printf '%s\n' "$keys" | grep -v -E ' sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com '; then
+            echo "::error::release/allowed_signers contains a key that is not a FIDO2 security key"
+            exit 1
+          fi
+      - name: Offline signature of SHA256SUMS
+        working-directory: ${{ runner.temp }}/rel
+        run: |
+          if [ ! -f SHA256SUMS.sig ]; then
+            echo "::error::SHA256SUMS.sig is missing: run scripts/release-verify.sh, sign, upload the signature to the draft, then approve or re-run this job"
+            exit 1
+          fi
+          ssh-keygen -Y verify -f "$GITHUB_WORKSPACE/release/allowed_signers" -I release@symbolon.tools \
+            -n symbolon-release -s SHA256SUMS.sig < SHA256SUMS
+      - name: Every asset is listed in SHA256SUMS and matches
+        working-directory: ${{ runner.temp }}/rel
+        run: |
+          sha256sum --strict -c SHA256SUMS
+          ls -1 | grep -v -x -e SHA256SUMS -e SHA256SUMS.sig -e SHA256SUMS.sigstore.json | sort > "$RUNNER_TEMP/have"
+          awk '{sub(/^\*/, "", $2); print $2}' SHA256SUMS | sort > "$RUNNER_TEMP/listed"
+          diff -u "$RUNNER_TEMP/listed" "$RUNNER_TEMP/have"
+      - name: The signed image reference is the one this run built
+        env:
+          BUILT: ${{ needs.image.outputs.name }}@${{ needs.image.outputs.digest }}
+        run: test "$(cat "$RUNNER_TEMP/rel/symbolon-server-image.txt")" = "$BUILT"
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: v3.1.4
+      - name: cosign bundle of SHA256SUMS belongs to this workflow at this tag
+        working-directory: ${{ runner.temp }}/rel
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the image with the version (same digest)
+        env:
+          NAME: ${{ needs.image.outputs.name }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          docker buildx imagetools create --tag "$NAME:${TAG#v}" "$NAME@$DIGEST"
+          docker buildx imagetools inspect "$NAME:${TAG#v}" --format '{{json .Manifest.Digest}}' | grep -F "\"$DIGEST\""
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false

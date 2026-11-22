@@ -1,0 +1,20 @@
+# Internal network of the Symbolon server and its Postgres (docs/betrieb.md). Internal=true: no route out and no
+# masquerading; netavark drops forwarding between this bridge and every other interface. So neither container can
+# open a connection to anything but the other one (egress deny), and nothing outside the host can reach them.
+# The host keeps the gateway address on the bridge (DNS is enabled), so the reverse proxy on the host reaches the
+# server at its fixed address.
+#
+# Addresses: .1 gateway (host, reverse proxy), .2 symbolon-server, .3 symbolon-db (both fixed), .8-.15 for
+# short-lived containers (symbolon-migrate, symbolon-admin), so they never take a fixed address.
+# Rootful Podman: /etc/containers/systemd/. The subnet is an example; pick one that is free on the host.
+
+[Unit]
+Description=Symbolon internal network (server and database only)
+
+[Network]
+NetworkName=symbolon
+Internal=true
+Subnet=10.89.250.0/28
+Gateway=10.89.250.1
+IPRange=10.89.250.8/29
+IPv6=false

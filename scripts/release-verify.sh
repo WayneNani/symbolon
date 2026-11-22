@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Owner step between the release workflow and publishing (spec/review-draft0.md H6b, docs/betrieb.md):
+# downloads the draft release <tag>, checks SHA256SUMS against the assets and the cosign signature against the
+# release workflow's identity, rebuilds the binaries locally from the tagged commit and compares them byte for
+# byte. Only if everything matches it prints the command for the offline signature with the hardware key.
+#
+# Usage: scripts/release-verify.sh <tag>      (clean checkout of exactly that tag; needs gh, cosign, sha256sum)
+# Output and the downloaded assets: out/release-verify/<tag>/
+set -euo pipefail
+
+tag="${1:?usage: scripts/release-verify.sh <tag>}"
+repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "release-verify: the working tree has changes; check out $tag cleanly" >&2
+  exit 1
+fi
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$tag^{commit}")" ]; then
+  echo "release-verify: HEAD is not $tag; run: git checkout $tag" >&2
+  exit 1
+fi
+
+dir="out/release-verify/$tag"
+mkdir -p "$dir/assets"
+echo "== downloading the draft release $tag"
+gh release download "$tag" --repo "$repo" --dir "$dir/assets" --clobber
+
+cd "$dir/assets"
+echo "== SHA256SUMS covers every asset and matches"
+sha256sum --strict -c SHA256SUMS
+ls -1 | grep -v -x -e SHA256SUMS -e SHA256SUMS.sig -e SHA256SUMS.sigstore.json | sort > ../have
+awk '{sub(/^\*/, "", $2); print $2}' SHA256SUMS | sort > ../listed
+diff -u ../listed ../have
+
+echo "== cosign signature of SHA256SUMS (release workflow at $tag)"
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+cd - >/dev/null
+
+echo "== rebuilding locally (make release-binaries) and comparing"
+make release-binaries >/dev/null
+fail=0
+for bin in out/release/linux_*/*; do
+  plat="$(basename "$(dirname "$bin")")"
+  asset="$dir/assets/$(basename "$bin")_$plat"
+  if ! cmp -s "$bin" "$asset"; then
+    echo "MISMATCH: $bin differs from $(basename "$asset")" >&2
+    fail=1
+  fi
+done
+for asset in "$dir"/assets/symbolon*_linux_*; do
+  case "$asset" in *.json | *.txt) continue ;; esac
+  name="$(basename "$asset")"
+  plat="linux_${name##*_linux_}"
+  if [ ! -f "out/release/$plat/${name%_linux_*}" ]; then
+    echo "MISSING: no local build for $name" >&2
+    fail=1
+  fi
+done
+if [ "$fail" -ne 0 ]; then
+  echo "release-verify: the release binaries are NOT reproducible from $tag; do not sign" >&2
+  exit 1
+fi
+echo "release-verify: all binaries are byte-identical to the local build of $tag"
+echo "image: $(cat "$dir/assets/symbolon-server-image.txt") (its digest is covered by SHA256SUMS)"
+cat <<EOF
+
+Next (offline signature, touch and PIN on the YubiKey):
+  ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk_symbolon_release -n symbolon-release $dir/assets/SHA256SUMS
+  ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.tools -n symbolon-release \\
+    -s $dir/assets/SHA256SUMS.sig < $dir/assets/SHA256SUMS
+  gh release upload $tag $dir/assets/SHA256SUMS.sig --repo $repo
+Then approve the "publish" job of the release workflow (environment "release"), or re-run it if it already failed.
+EOF

@@ -3,7 +3,7 @@ GOFLAGS_LOCAL := -p 4
 CORE_PKGS     := ./core/...
 # Strict packages (100 % statements and conditions, single-condition decisions). Only existing directories are
 # listed, so a missing package never makes `go list` fail and silently empties a gate.
-STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text)
+STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
 .PHONY: test race cover condcov fuzz vet vuln check cover-server generate-server
@@ -55,3 +55,82 @@ cover-server:
 # Server: lint the proto contract and regenerate server/proto/gen (committed). buf runs from its own module.
 generate-server:
 	cd server/proto && go tool -modfile=../tools/go.mod buf lint && go tool -modfile=../tools/go.mod buf generate
+
+# Mutation testing (gremlins, config .gremlins.yaml: efficacy >= 85 %, mutant coverage >= 90 %). Runs one strict
+# package after the other so only one heavy run is active; every package is run and the target fails at the end if
+# any package missed a threshold. Subset: make mutation MUTATION_DIRS="core/cbor core/text". JSON reports go to
+# $(MUTATION_OUT)/<pkg>.json.
+MUTATION_DIRS    ?= $(STRICT_DIRS)
+MUTATION_WORKERS ?= 2
+MUTATION_OUT     ?= out/mutation
+
+.PHONY: mutation
+mutation:
+	@mkdir -p $(MUTATION_OUT) && fail=0 && \
+	  for d in $(MUTATION_DIRS); do \
+	    echo "== gremlins $$d"; \
+	    GOFLAGS=-count=1 nice -n 10 go tool -modfile=tools/go.mod gremlins unleash --config .gremlins.yaml \
+	      --workers $(MUTATION_WORKERS) --output "$(MUTATION_OUT)/$$(echo $$d | tr / -).json" "./$$d" || fail=1; \
+	  done; exit $$fail
+
+# Differential CBOR test against Python cbor2 (spec/review-draft0.md C6). tools/cbordiff (own module) writes core/cbor's
+# verdict per case as a JSON report; tools/cbordiff/check.py decodes every case with cbor2 and fails only if core/cbor
+# accepts what cbor2 rejects or decodes to a different value. Needs a Python with the hash-pinned requirements
+# (CBORDIFF_PYTHON, e.g. a venv: pip install --require-hashes -r tools/cbordiff/requirements.txt).
+CBORDIFF_PYTHON ?= python3
+CBORDIFF_OUT    ?= out/cbordiff
+
+.PHONY: cbordiff
+cbordiff:
+	@mkdir -p $(CBORDIFF_OUT)
+	nice -n 10 go run -C tools/cbordiff . -out "$(CURDIR)/$(CBORDIFF_OUT)/report.json" \
+	  -corpus "$(CURDIR)/core/cbor/testdata/fuzz/FuzzUnmarshal" \
+	  -corpus "$$(go env GOCACHE)/fuzz/github.com/WayneNani/symbolon/core/cbor/FuzzUnmarshal"
+	nice -n 10 $(CBORDIFF_PYTHON) -I tools/cbordiff/check.py "$(CBORDIFF_OUT)/report.json"
+
+# Release builds (scripts/build-release.sh holds the flags). The CLI joins once cmd/symbolon exists.
+RELEASE_PKGS  := server/cmd/symbolon-server server/cmd/symbolon-admin $(wildcard cmd/symbolon)
+RELEASE_ARCHS := amd64 arm64
+
+.PHONY: release-binaries verify-reproducible image lint-migrations
+
+# Release binaries for linux/amd64 and linux/arm64 in out/release/linux_<arch>/ (scripts/release-verify.sh compares
+# them with a draft release before the offline signature).
+release-binaries:
+	@for a in $(RELEASE_ARCHS); do \
+	  GOOS=linux GOARCH=$$a RELEASE_GOFLAGS=-p=4 nice -n 10 scripts/build-release.sh out/release/linux_$$a $(RELEASE_PKGS) || exit 1; \
+	done
+	@cd out/release && sha256sum linux_*/*
+
+# Builds symbolon-server twice from copies of the working tree in two different directories, the second with an
+# empty build cache, and compares the binaries byte for byte (spec/review-draft0.md H6b). Scratch space: out/.
+verify-reproducible:
+	@mkdir -p out && tmp="$$(mktemp -d "$(CURDIR)/out/reproducible.XXXXXX")" && \
+	  trap 'case "$$tmp" in "$(CURDIR)"/out/reproducible.?*) rm -rf -- "$$tmp";; esac' EXIT && \
+	  for d in a second-build-b; do \
+	    mkdir -p "$$tmp/$$d/src" && \
+	    git ls-files -z --cached --others --exclude-standard | \
+	      tar --null --ignore-failed-read -T - -cf - 2>/dev/null | tar -xf - -C "$$tmp/$$d/src" || exit 1; \
+	  done && \
+	  (cd "$$tmp/a/src" && RELEASE_GOFLAGS=-p=4 nice -n 10 scripts/build-release.sh "$$tmp/a/bin" server/cmd/symbolon-server) && \
+	  (cd "$$tmp/second-build-b/src" && GOCACHE="$$tmp/gocache" RELEASE_GOFLAGS=-p=4 nice -n 10 \
+	    scripts/build-release.sh "$$tmp/second-build-b/bin" server/cmd/symbolon-server) && \
+	  (cd "$$tmp" && sha256sum a/bin/symbolon-server second-build-b/bin/symbolon-server) && \
+	  cmp "$$tmp/a/bin/symbolon-server" "$$tmp/second-build-b/bin/symbolon-server" && \
+	  echo "verify-reproducible: symbolon-server is byte-identical"
+
+# Server container image (one build at a time, throttled). In a toolbox/distrobox: PODMAN="distrobox-host-exec podman".
+PODMAN ?= podman
+image:
+	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile -t symbolon-server:dev .
+
+# Dangerous locking and breaking changes in new migrations (squawk, version and checksum pinned in
+# .github/workflows/server-checks.yml). Only the Up part: a Down section drops on purpose. 00001 and 00002 predate
+# the linter and never change. goose wraps each file in a transaction unless it says `+goose NO TRANSACTION`.
+SQUAWK              ?= squawk
+MIGRATIONS_UNLINTED := server/migrations/00001_init.sql server/migrations/00002_session_keys.sql
+lint-migrations:
+	@for f in $(filter-out $(MIGRATIONS_UNLINTED),$(wildcard server/migrations/*.sql)); do \
+	  tx=$$(grep -q '^-- +goose NO TRANSACTION' $$f || echo --assume-in-transaction); \
+	  sed '/^-- +goose Down/,$$d' $$f | $(SQUAWK) --pg-version 18 --reporter gcc $$tx --stdin-filepath $$f || exit 1; \
+	done

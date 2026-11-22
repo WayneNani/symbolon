@@ -4,7 +4,9 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -131,5 +133,46 @@ func TestRunServes(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("server did not stop")
+	}
+}
+
+func TestHealthcheck(t *testing.T) {
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" || r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedAddr := closed.Listener.Addr().String()
+	closed.Close()
+	for _, tc := range []struct {
+		name   string
+		addr   string
+		status int
+		want   int
+	}{
+		{"healthy", "127.0.0.1:" + port, http.StatusOK, 0},
+		{"unspecified host is asked on loopback", "0.0.0.0:" + port, http.StatusOK, 0},
+		{"empty host is asked on loopback", ":" + port, http.StatusOK, 0},
+		{"unhealthy", "127.0.0.1:" + port, http.StatusServiceUnavailable, 1},
+		{"no port", "127.0.0.1", http.StatusOK, 1},
+		{"bad port", "127.0.0.1:x y", http.StatusOK, 1},
+		{"nothing listening", closedAddr, http.StatusOK, 1},
+		{"default address", "", http.StatusOK, -1},
+	} {
+		status = tc.status
+		var stderr strings.Builder
+		got := healthcheck(context.Background(), env(map[string]string{"SYMBOLON_LISTEN_ADDR": tc.addr}), &stderr)
+		if tc.want >= 0 && got != tc.want {
+			t.Errorf("%s: exit %d, want %d (%s)", tc.name, got, tc.want, stderr.String())
+		}
+		if got != 0 && stderr.Len() == 0 {
+			t.Errorf("%s: failure without a message", tc.name)
+		}
 	}
 }

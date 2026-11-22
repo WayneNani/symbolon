@@ -1,0 +1,37 @@
+# Symbolon server image: symbolon-server and symbolon-admin on distroless/static (CA certificates, tzdata,
+# /etc/passwd with uid 65532), nothing else: no shell, no package manager, no libc. Runs as 65532:65532.
+#
+# Build from the repository root (the build context is the whole module, filtered by .dockerignore):
+#   podman build -f server/deploy/Containerfile -t symbolon-server .
+#
+# Reproducible: the binaries come from scripts/build-release.sh (same flags as the release binaries; release.yml
+# checks they are byte-identical). For a reproducible image as well, build with SOURCE_DATE_EPOCH set to the commit
+# time and timestamp rewriting (podman build --source-date-epoch=... --rewrite-timestamp, or buildx
+# rewrite-timestamp=true). Base images are pinned by multi-arch index digest; Renovate updates them.
+#
+# The builder runs on the build platform and cross-compiles (no emulation); the final stage has no RUN step.
+# No "# syntax=" line on purpose: it would pull an unpinned frontend image.
+
+# golang:1.27.4-alpine3.24, multi-arch index digest
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" scripts/build-release.sh /out server/cmd/symbolon-server server/cmd/symbolon-admin
+
+# Only the binaries, for comparison with the release binaries: --target binaries --output type=local,dest=...
+FROM scratch AS binaries
+COPY --from=build /out/ /
+
+# distroless/static-debian13:nonroot, multi-arch index digest
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931
+COPY --from=build /out/symbolon-server /out/symbolon-admin /usr/local/bin/
+USER 65532:65532
+# Inside the container the server listens on all interfaces of its own network namespace; publish the port on the
+# host's loopback or an internal network only (server/deploy/quadlet).
+ENV SYMBOLON_LISTEN_ADDR=0.0.0.0:8080
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/symbolon-server"]

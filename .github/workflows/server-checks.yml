@@ -1,0 +1,129 @@
+# Server operations checks (umsetzungsplan AP 1.8): migrations (immutable once applied, squawk on new ones) and the
+# container image (builds, binaries identical to the release build, non-root without a shell, migrates and answers
+# /healthz against a throwaway Postgres). Runs only when the server, its build or this workflow changes.
+name: server-checks
+
+on:
+  pull_request:
+    paths:
+      - "server/**"
+      - "core/**"
+      - "go.mod"
+      - "go.sum"
+      - ".dockerignore"
+      - "Makefile"
+      - "scripts/build-release.sh"
+      - ".github/workflows/server-checks.yml"
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "core/**"
+      - "go.mod"
+      - "go.sum"
+      - ".dockerignore"
+      - "Makefile"
+      - "scripts/build-release.sh"
+      - ".github/workflows/server-checks.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  migrations:
+    name: Migrations (immutable, squawk)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # applied migrations are compared with the PR base
+      - name: Applied migrations are unchanged (a fix is a new migration)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          changed="$(git diff --name-only --diff-filter=MDR "origin/$BASE_REF...HEAD" -- server/migrations)"
+          if [ -n "$changed" ]; then
+            echo "::error::applied migrations changed, add a new one instead:"
+            echo "$changed"
+            exit 1
+          fi
+      # squawk from its GitHub release, version and SHA-256 pinned (a version bump must update both).
+      - name: Install squawk
+        env:
+          SQUAWK_VERSION: "2.72.0"
+          SQUAWK_SHA256: a61661808119a82515565503111099b070c869f73698f61cb1785de5d0c8b11a
+        run: |
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/squawk" \
+            "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-x64"
+          echo "${SQUAWK_SHA256}  $RUNNER_TEMP/squawk" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/squawk"
+      - name: Lint new migrations (squawk)
+        run: make lint-migrations SQUAWK="$RUNNER_TEMP/squawk"
+
+  image:
+    name: Container image (reproducible, hardened, smoke test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the image (pushed only by release.yml)
+        run: docker build -f server/deploy/Containerfile -t symbolon-server:ci .
+      - name: Image binaries are byte-identical to the release build on the runner
+        run: |
+          docker build -f server/deploy/Containerfile --target binaries --output type=local,dest=out/image-bin .
+          scripts/build-release.sh out/runner-bin server/cmd/symbolon-server server/cmd/symbolon-admin
+          sha256sum out/image-bin/* out/runner-bin/*
+          cmp out/image-bin/symbolon-server out/runner-bin/symbolon-server
+          cmp out/image-bin/symbolon-admin out/runner-bin/symbolon-admin
+      - name: Image runs as a numeric non-root user and has no shell
+        run: |
+          user="$(docker image inspect symbolon-server:ci --format '{{.Config.User}}')"
+          test "$user" = "65532:65532"
+          if docker run --rm --entrypoint /bin/sh symbolon-server:ci -c true 2>/dev/null; then
+            echo "::error::the image contains a shell"
+            exit 1
+          fi
+      - name: Smoke test against a throwaway Postgres (migrate, serve, health check)
+        run: |
+          docker network create --internal symbolon-ci
+          docker run -d --name symbolon-ci-db --network symbolon-ci -e POSTGRES_PASSWORD=postgres \
+            postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+          for _ in $(seq 1 30); do
+            if docker exec symbolon-ci-db pg_isready -q -U postgres -h 127.0.0.1; then break; fi
+            sleep 1
+          done
+          docker exec -i symbolon-ci-db psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 < server/internal/testdb/roles.sql
+          docker exec symbolon-ci-db psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 \
+            -c 'create database symbolon owner app_owner'
+          hardening=(--read-only --cap-drop=all --security-opt=no-new-privileges --network symbolon-ci -e SYMBOLON_INSECURE_DB=true)
+          docker run --rm "${hardening[@]}" --entrypoint /usr/local/bin/symbolon-admin \
+            -e SYMBOLON_MIGRATE_DATABASE_URL='postgres://app_owner:app_owner@symbolon-ci-db:5432/symbolon?sslmode=disable' \
+            symbolon-server:ci migrate
+          docker run -d --name symbolon-ci-server "${hardening[@]}" --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+            -e SYMBOLON_DATABASE_URL='postgres://app_rw:app_rw@symbolon-ci-db:5432/symbolon?sslmode=disable' \
+            -e SYMBOLON_ORIGIN=https://vault.example.org symbolon-server:ci
+          ok=false
+          for _ in $(seq 1 20); do
+            if docker exec symbolon-ci-server /usr/local/bin/symbolon-server healthcheck; then ok=true; break; fi
+            sleep 1
+          done
+          docker logs symbolon-ci-server
+          test "$ok" = true
+      - name: Remove the smoke-test containers
+        if: always()
+        run: |
+          docker rm -f symbolon-ci-server symbolon-ci-db || true
+          docker network rm symbolon-ci || true

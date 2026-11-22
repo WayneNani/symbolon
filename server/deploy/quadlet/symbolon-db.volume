@@ -1,0 +1,8 @@
+# Postgres data of Symbolon. Holds only ciphertext and opaque blobs, but the metadata (accounts, devices, vault
+# sizes, access times, audit log) is sensitive: back it up encrypted (docs/betrieb.md, "Backup").
+
+[Unit]
+Description=Symbolon database volume
+
+[Volume]
+VolumeName=symbolon-db

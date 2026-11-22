@@ -1,0 +1,392 @@
+# Betrieb des Symbolon-Servers
+
+Stand: AP 1.8 (Betrieb und Server-Härtung) und die Release-Teile von AP 1.10 (Review H6b). Bei Widersprüchen gilt
+`spec/`; die Server-Details (Schema, RPCs, Umgebungsvariablen) stehen in `server/README.md`.
+
+## Überblick
+
+- **Was läuft:** `symbolon-server` (Connect-API, kein HTML, nur `POST` auf die Dienste und `GET /healthz`) und
+  Postgres. `symbolon-admin` läuft nur bei Bedarf (`migrate`, `invite`, `status`) mit der Owner-Rolle.
+- **Vertrauensmodell:** Die Clients behandeln den Server als Gegner. Er speichert nur Chiffrat und undurchsichtige
+  Blobs. Die **Metadaten sind trotzdem sensibel:** Konten und Handles, Geräte-Autoritäten, Tresorgrößen,
+  Zeitpunkte, Sitzungen und das Audit-Log. Backups und Zugänge zur Datenbank werden deshalb wie Secrets behandelt.
+- **Henne-Ei:** Der Server bezieht seine eigenen Secrets (DB-Passwörter, TLS-Schlüssel) nie aus Symbolon, sondern
+  aus Podman-Secrets bzw. `systemd-creds`. TLS kommt von der internen CA.
+- **Härtung (konzept §10, Review M9):** kein ausgehender Verkehr außer zu Postgres, Root-Dateisystem nur lesbar,
+  keine Capabilities, keine neuen Privilegien, eigener User-Namespace, Ressourcengrenzen, Health-Check.
+
+| Datei | Zweck |
+|---|---|
+| `server/deploy/Containerfile` | Image: zwei statische Binaries auf `distroless/static` (CA-Zertifikate, keine Shell), uid 65532 |
+| `server/deploy/quadlet/` | Variante A: Podman-Quadlet-Units (Netz, Volume, Postgres, Server, Migration) und `pg_hba.conf` |
+| `server/deploy/systemd/` | Variante B: Binary unter systemd-Sandbox, Migration, Health-Check-Timer |
+| `scripts/build-release.sh` | die einzigen Build-Flags für Releases (reproduzierbar) |
+| `scripts/release-verify.sh` | Owner-Schritt vor der Offline-Signatur |
+| `release/allowed_signers` | öffentliche Offline-Signaturschlüssel (FIDO2) |
+| `.github/workflows/server-checks.yml` | squawk, unveränderliche Migrationen, Image-Build und Smoke-Test |
+| `.github/workflows/release.yml` | Release mit SBOM, Provenance, cosign und Offline-Signatur |
+
+## RP-ID `symbolon.tools`
+
+Alle Passkeys nutzen die feste RP-ID **`symbolon.tools`**, egal unter welcher Domain der eigene Server läuft
+(spec/02 §13, Review H5).
+
+- `SYMBOLON_ORIGIN` ist der **eigene** Server (`https://vault.example.org`). Er wird in jede Anmeldesignatur
+  gebunden und hat mit WebAuthn nichts zu tun.
+- `SYMBOLON_WEBAUTHN_ORIGINS` bleibt beim Standard `https://symbolon.tools`. Die eigene Domain gehört **nicht**
+  hinein: Die Assertion wird für `rpIdHash = SHA-256("symbolon.tools")` geprüft, eine andere Origin passt nie dazu.
+  `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS` nimmt die Android-Origins (`android:apk-key-hash:…`) der offiziellen Builds auf.
+- Wer selbst hostet, betreibt unter `symbolon.tools` nichts. Die Domain gehört dem Projekt, liefert nur
+  `/.well-known/apple-app-site-association` und `/.well-known/assetlinks.json` und kein HTML (DNSSEC, CAA).
+- Folge (spec/00): Wer `symbolon.tools` kontrolliert, könnte eine Seite bauen, die PRF-Werte abfragt. Darum ist
+  die Domain ein Owner-Asset mit Hardware-Key-geschütztem Registrar- und DNS-Zugang.
+
+## Variante A: Podman Quadlet (empfohlen)
+
+Für eine VM oder einen LXC mit **rootful** Podman ≥ 5.0 (`Notify=healthy`). Caddy läuft auf demselben Host.
+
+**Netz und ausgehender Verkehr.** `symbolon.network` ist `Internal=true`: kein Default-Route, kein Masquerading,
+netavark verwirft jede Weiterleitung zwischen dieser Bridge und anderen Interfaces. Server und Postgres erreichen
+nur einander. Der Host behält die Gateway-Adresse `10.89.250.1` auf der Bridge, Caddy erreicht den Server direkt
+unter `10.89.250.2:8080`; ein `PublishPort` gibt es nicht (netavark leitet auf internen Netzen keine Ports weiter).
+Kurzlebige Container (Migration, Admin) bekommen Adressen aus `10.89.250.8/29` und blockieren so nie die festen.
+Rootless Podman: Die Bridge liegt dann nicht auf dem Host; dort stattdessen
+`PublishPort=127.0.0.1:8080:8080` (im Unit-File auskommentiert, so lokal geprüft).
+
+### 1. Host vorbereiten
+
+```
+# UserNS=auto braucht einen Bereich für Podman (rootful):
+grep -q '^containers:' /etc/subuid || echo 'containers:2147483647:2147483648' >> /etc/subuid
+grep -q '^containers:' /etc/subgid || echo 'containers:2147483647:2147483648' >> /etc/subgid
+install -d -m 0755 /etc/symbolon
+install -m 0644 server/deploy/quadlet/pg_hba.conf /etc/symbolon/pg_hba.conf
+install -m 0644 server/deploy/quadlet/symbolon* /etc/containers/systemd/
+```
+
+In `symbolon-server.container` und `symbolon-migrate.container` den Digest eines geprüften Releases eintragen
+(Abschnitt „Release prüfen“) und `SYMBOLON_ORIGIN` setzen. Wenn `10.89.250.0/28` auf dem Host belegt ist: Netz,
+feste Adressen, `SYMBOLON_TRUSTED_PROXIES` und `pg_hba.conf` gemeinsam ändern.
+
+### 2. TLS für Postgres
+
+Der Server akzeptiert nur `sslmode=verify-full` (`SYMBOLON_INSECURE_DB=true` ist nur für lokale Entwicklung).
+Die interne CA stellt ein Zertifikat für den Namen **`symbolon-db`** aus (SAN `DNS:symbolon-db`). Schlüsseltyp
+**ECDSA P-256 oder RSA, nicht Ed25519:** Postgres kann für Ed25519-Zertifikate keine SCRAM-Channel-Binding-Daten
+bilden, die Anmeldung scheitert dann mit „SCRAM channel binding negotiation error“ (lokal beobachtet).
+`pg_hba.conf` erlaubt nur `hostssl` mit `scram-sha-256` aus dem internen Netz; Postgres verlangt TLS 1.3.
+
+### 3. Secrets
+
+Podman-Secrets, nie Dateien im Repository oder `EnvironmentFile` mit Klartext. Passwörter erzeugen, ohne dass sie
+in der Shell-History landen:
+
+```
+pw() { openssl rand -base64 33 | tr -d '\n'; }
+pw | podman secret create symbolon-db-superuser -
+podman secret create symbolon-db-tls-cert /pfad/symbolon-db.crt   # Kette
+podman secret create symbolon-db-tls-key  /pfad/symbolon-db.key   # danach die Datei löschen
+podman secret create symbolon-db-ca       /pfad/interne-ca.crt
+rw="$(pw)"; owner="$(pw)"
+printf 'symbolon-db:5432:symbolon:app_rw:%s\n'    "$rw"    | podman secret create symbolon-pgpass-rw -
+printf 'symbolon-db:5432:symbolon:app_owner:%s\n' "$owner" | podman secret create symbolon-pgpass-owner -
+```
+
+Der Server liest das Passwort über `PGPASSFILE` (pgx); die Datenbank-URL in den Units enthält kein Secret.
+Podmans Standard-Treiber `file` legt Secrets nur für root lesbar, aber unverschlüsselt unter
+`/var/lib/containers/storage/secrets/` ab. Wer das nicht will, nutzt den Treiber `shell` mit `systemd-creds`
+(`decrypt` liefert den Wert, verschlüsselt mit dem Host-Schlüssel bzw. TPM2).
+
+### 4. Datenbank und Rollen
+
+```
+systemctl daemon-reload
+systemctl start symbolon-db          # wartet, bis pg_isready gesund meldet
+podman exec -it symbolon-db psql -U postgres
+```
+
+```
+create role app_owner login nosuperuser nocreatedb nocreaterole nobypassrls;
+create role app_rw    login nosuperuser nocreatedb nocreaterole nobypassrls;
+alter role app_rw set statement_timeout = '5s';
+alter role app_rw set lock_timeout = '2s';
+alter role app_rw set idle_in_transaction_session_timeout = '10s';
+create database symbolon owner app_owner;
+revoke all on database symbolon from public;
+grant connect on database symbolon to app_rw;
+\password app_owner
+\password app_rw
+```
+
+Die Passwörter sind dieselben wie in den pgpass-Secrets (`$owner`, `$rw`). Die Rollen legt der Betreiber an, nie
+eine Migration; `app_rw` besitzt nichts (`server/internal/store/invariants_test.go` prüft das).
+
+### 5. Migrieren, starten, einladen
+
+```
+systemctl start symbolon-migrate     # symbolon-admin migrate als app_owner, Ausgabe im Journal
+systemctl start symbolon-server      # aktiv erst, wenn der Health-Check gesund ist
+podman run --rm -it --network symbolon --read-only --cap-drop all --security-opt no-new-privileges \
+  --secret symbolon-pgpass-owner,target=/run/secrets/pgpass,uid=65532,mode=0400 \
+  --secret symbolon-db-ca,target=/run/secrets/db-ca.crt,mode=0444 -e PGPASSFILE=/run/secrets/pgpass \
+  -e 'SYMBOLON_MIGRATE_DATABASE_URL=postgres://app_owner@symbolon-db:5432/symbolon?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.crt' \
+  --entrypoint /usr/local/bin/symbolon-admin ghcr.io/waynenani/symbolon/symbolon-server@sha256:… invite
+```
+
+`invite` gibt das Token einmal auf dem Terminal aus (24 h gültig) und deshalb nicht über eine Unit, sonst stünde
+es im Journal. `status` geht genauso.
+
+### 6. Caddy
+
+```
+vault.example.org {
+	@api method POST
+	handle @api {
+		request_body {
+			max_size 4MB
+		}
+		reverse_proxy 10.89.250.2:8080
+	}
+	handle /healthz {
+		reverse_proxy 10.89.250.2:8080
+	}
+	handle {
+		respond 404
+	}
+	header Strict-Transport-Security "max-age=63072000"
+}
+```
+
+Caddy setzt `X-Forwarded-For`; der Server traut ihm nur von `10.89.250.1` (`SYMBOLON_TRUSTED_PROXIES`), damit
+die Rate Limits je Client-Adresse greifen. Ist Symbolon öffentlich erreichbar, gehören CrowdSec und Rate Limits
+vor Caddy (konzept §13).
+
+### 7. Prüfen
+
+```
+podman ps --filter name=symbolon                              # beide (healthy)
+curl -fsS http://10.89.250.2:8080/healthz                     # ok
+podman top symbolon-server capeff user                        # none  nonroot
+# kein ausgehender Verkehr aus dem Netz-Namespace des Servers:
+podman run --rm --network container:symbolon-server --entrypoint wget \
+  docker.io/library/postgres:18-alpine -q -T 3 -O /dev/null http://1.1.1.1/   # Network unreachable
+```
+
+### Postgres auf einem anderen Host
+
+Dann geht `Internal=true` nicht. Entweder Variante B (systemd filtert per `IPAddressAllow`), oder ein normales
+Podman-Netz plus eine Firewall-Regel auf dem Host, die aus dem Container-Subnetz nur Postgres erlaubt, z. B. mit
+nftables (eigene Tabelle, Priorität vor netavark):
+
+```
+table inet symbolon_egress {
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+		ip saddr 10.89.250.2 ip daddr 192.0.2.10 tcp dport 5432 accept
+		ip saddr 10.89.250.2 ct state established,related accept
+		ip saddr 10.89.250.2 drop
+	}
+}
+```
+
+## Variante B: Binary unter systemd
+
+Für einen Host ohne Container oder mit Postgres auf einem anderen Host.
+
+```
+install -m 0755 symbolon-server_linux_amd64 /usr/local/bin/symbolon-server   # nach "Release prüfen"
+install -m 0755 symbolon-admin_linux_amd64  /usr/local/bin/symbolon-admin
+install -m 0644 server/deploy/systemd/symbolon-* /etc/systemd/system/
+install -d -m 0755 /etc/symbolon && install -m 0644 interne-ca.crt /etc/symbolon/db-ca.crt
+install -d -m 0700 /etc/credstore.encrypted
+printf 'db.example.org:5432:symbolon:app_rw:%s\n' "$rw" | \
+  systemd-creds encrypt --name=symbolon-pgpass-rw - /etc/credstore.encrypted/symbolon-pgpass-rw
+printf 'db.example.org:5432:symbolon:app_owner:%s\n' "$owner" | \
+  systemd-creds encrypt --name=symbolon-pgpass-owner - /etc/credstore.encrypted/symbolon-pgpass-owner
+```
+
+In den Units Datenbank-Host und -Adresse (`IPAddressAllow=`), `SYMBOLON_ORIGIN` anpassen, dann
+`systemctl daemon-reload && systemctl start symbolon-migrate && systemctl enable --now symbolon-server
+symbolon-healthcheck.timer`.
+
+- **Sandbox:** `DynamicUser`, `PrivateUsers` (User-Namespace), keine Capabilities, `NoNewPrivileges`,
+  `ProtectSystem=strict` (alles nur lesbar), `PrivateTmp=disconnected` (eigenes tmpfs, systemd ≥ 256),
+  Syscall-Filter, `MemoryDenyWriteExecute`, Grenzen für Speicher, Tasks und CPU.
+  `systemd-analyze security --offline=true server/deploy/systemd/symbolon-server.service` ergibt **1.0 (OK)**.
+- **Ausgehender Verkehr:** `IPAddressDeny=any` mit `IPAddressAllow=localhost` (Caddy, Resolver-Stub) und der
+  Adresse von Postgres; `SocketBindAllow=tcp:8080`. Ein Host-Name in der URL braucht einen erlaubten Resolver
+  (`127.0.0.53`) oder einen Eintrag in `/etc/hosts`; das Zertifikat muss diesen Namen tragen.
+- **Secrets:** `LoadCredentialEncrypted` (verschlüsselt mit Host-Schlüssel bzw. TPM2), `PGPASSFILE=%d/…`. Die
+  Owner-Zugangsdaten lädt nur `symbolon-migrate.service`.
+- **Health-Check:** `symbolon-healthcheck.timer` ruft alle 30 s `symbolon-server healthcheck` auf und startet den
+  Dienst neu, wenn `/healthz` nicht mit 200 antwortet.
+
+## Migrationen
+
+- Migrationen liegen eingebettet im Binary (`server/migrations`, goose). `symbolon-admin migrate` läuft als
+  `app_owner`, der Server hat nur `app_rw`. `symbolon-admin status` zeigt Schema-Version und Zählerstände.
+- **Angewendete Migrationen ändern sich nie**, eine Korrektur ist eine neue Migration (`server-checks.yml` prüft das
+  gegen die PR-Basis). Neue Migrationen prüft **squawk** (gepinnte Version und Prüfsumme, `make lint-migrations`)
+  auf gefährliche Sperren und brechende Änderungen; 00001 und 00002 sind älter als der Linter.
+- Migrationen laufen nur vorwärts. Zurück geht es nur über ein Backup (siehe unten).
+
+## Backup und Wiederherstellung
+
+Postgres enthält nur Chiffrat, aber sensible Metadaten (siehe Überblick); `pg_dumpall --globals-only` enthält
+außerdem die Passwort-Hashes der Rollen. Backups also nur verschlüsselt.
+
+- **VM:** PBS sichert die ganze VM (konsistent nur mit Snapshot-Modus und Qemu-Agent; das logische Backup unten ist
+  die verlässliche Quelle).
+- **Logisch, täglich, in Borg (Repokey, verschlüsselt):**
+
+  ```
+  borg create --content-from-command ::symbolon-{now} -- \
+    podman exec symbolon-db pg_dump -U postgres -Fc symbolon
+  borg create --content-from-command ::symbolon-globals-{now} -- \
+    podman exec symbolon-db pg_dumpall -U postgres --globals-only
+  ```
+
+  (Variante B: dasselbe mit `pg_dump` gegen den Postgres-Host.)
+- **Wiederherstellungstest, monatlich:** in einen Wegwerf-Container auf einem eigenen internen Netz zurückspielen
+  und mit dem Original vergleichen:
+
+  ```
+  podman network create --internal symbolon-restore
+  podman run -d --name symbolon-restore-db --network symbolon-restore \
+    --secret symbolon-db-superuser,target=/run/secrets/pw -e POSTGRES_PASSWORD_FILE=/run/secrets/pw \
+    docker.io/library/postgres:18-alpine@sha256:…
+  borg extract --stdout ::symbolon-globals-… | podman exec -i symbolon-restore-db psql -U postgres
+  podman exec symbolon-restore-db createdb -U postgres -O app_owner symbolon
+  borg extract --stdout ::symbolon-… | podman exec -i symbolon-restore-db pg_restore -U postgres -d symbolon
+  # symbolon-admin status gegen beide Datenbanken: gleiche Schema-Version und Zählerstände
+  podman rm -f symbolon-restore-db && podman network rm symbolon-restore
+  ```
+
+- **Echte Wiederherstellung:** Server stoppen, Volume neu anlegen, wie oben zurückspielen, danach alle Sitzungen
+  beenden (sonst lebten im Backup enthaltene, inzwischen abgemeldete Sitzungen wieder auf):
+
+  ```
+  podman exec symbolon-db psql -U postgres -d symbolon \
+    -c 'update app.sessions set revoked_at = now() where revoked_at is null'
+  ```
+
+  Ein älterer Stand sieht für die Clients wie ein Rollback aus und wird von ihnen erkannt (konzept §10, spec/07).
+  Das ist gewollt; deshalb häufig sichern und nur nach Verlust zurückspielen.
+- Zusätzlich exportieren die Nutzer ihre Tresore verschlüsselt auf Offline-Datenträger (Recovery-Kit, konzept §13);
+  das ersetzt kein Server-Backup und umgekehrt.
+
+## Upgrade
+
+1. Neues Release prüfen (Abschnitt „Release prüfen“), Digest notieren.
+2. Backup ziehen (siehe oben).
+3. Digest in `symbolon-server.container` **und** `symbolon-migrate.container` ersetzen (bzw. die Binaries in
+   Variante B), `systemctl daemon-reload`.
+4. `systemctl stop symbolon-server && systemctl start symbolon-migrate && systemctl start symbolon-server`.
+5. Prüfen: `podman ps`, `/healthz`, Journal.
+
+Kein `AutoUpdate=registry`: Ein Upgrade ist eine geprüfte Änderung. Zurück auf die alte Version geht nur, wenn keine
+Migration lief; sonst Backup zurückspielen.
+
+## Überwachung
+
+- **Erreichbarkeit:** Uptime Kuma prüft `https://vault.example.org/healthz` (200 nur, wenn auch Postgres antwortet).
+- **Zustand:** `systemctl status symbolon-server`, `podman healthcheck run symbolon-server`; mit
+  `HealthOnFailure=kill` startet systemd einen hängenden Server neu.
+- **Logs:** JSON im Journal, eine Zeile pro Anfrage mit Request-ID, ohne Tokens und Inhalte
+  (`journalctl -u symbolon-server -o cat | jq`). Auffällig: viele `429` (Rate Limits), Häufungen von
+  `Unauthenticated`/`PermissionDenied`, `5xx`. Clients bekommen generische Fehler, Details stehen mit derselben
+  Request-ID im Log.
+- **Datenbank:** Belegung des Volumes `symbolon-db`, Zählerstände aus `symbolon-admin status` als Trend.
+- **Host:** CrowdSec auf den Caddy-Logs, Falco für Container-Laufzeit (Shell in einem Image ohne Shell ist ein
+  sicheres Alarmzeichen).
+- Noch nicht gebaut: OpenTelemetry und ein Metrik-Endpunkt (server/README.md, offene Punkte).
+
+## Release
+
+### Ablauf
+
+`release.yml` startet bei einem Tag `vX.Y.Z` und nur, wenn der getaggte Commit auf dem Default-Branch liegt und
+`ci` für genau diesen Commit grün war.
+
+1. **Binaries** linux/amd64 und linux/arm64 (`make release-binaries`; der CLI kommt dazu, sobald `cmd/symbolon`
+   existiert; darwin/windows später).
+2. **Image** für beide Plattformen, nach GHCR **nur per Digest gepusht, ohne Tag**.
+3. **Reproduzierbarkeit:** Die im Image-Build entstandenen Binaries müssen byte-gleich mit denen des Runners sein
+   (zwei Builds in verschiedenen Umgebungen und Verzeichnissen).
+4. **SBOM** (syft, SPDX) je Binary und je Image-Plattform, **SHA256SUMS** über alle Assets (auch über
+   `symbolon-server-image.txt` mit dem Image-Digest), **cosign** keyless (SHA256SUMS als Bundle, Image-Signatur,
+   SBOM-Attestierungen), **SLSA-Provenance** (`actions/attest-build-provenance`) für alle Assets und das Image.
+5. **Entwurf** des Releases mit allen Assets.
+6. **Owner, offline:** `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags: lädt den Entwurf,
+   prüft SHA256SUMS und das cosign-Bundle, baut lokal nach und vergleicht byte-genau. Erst dann signieren:
+
+   ```
+   ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk_symbolon_release -n symbolon-release out/release-verify/vX.Y.Z/assets/SHA256SUMS
+   gh release upload vX.Y.Z out/release-verify/vX.Y.Z/assets/SHA256SUMS.sig
+   ```
+
+7. **Veröffentlichen:** Der Job `publish` (Environment `release`, Freigabe durch den Owner) prüft die
+   Offline-Signatur gegen `release/allowed_signers` **am getaggten Commit**, dass dort nur FIDO2-Schlüssel stehen,
+   jedes Asset gegen SHA256SUMS, dass der signierte Image-Digest der gebaute ist, und das cosign-Bundle. Erst dann
+   setzt er den Versions-Tag am Image (gleicher Digest) und veröffentlicht den Release. Ohne Signatur scheitert er;
+   nach dem Hochladen die Freigabe erteilen bzw. den Job neu starten.
+
+Die Offline-Signatur deckt über SHA256SUMS auch den Image-Digest ab. cosign bleibt die zweite, unabhängige
+Signatur (GitHub-OIDC); ein kompromittiertes GitHub-Konto allein kann keinen Release veröffentlichen, der die
+Offline-Prüfung besteht.
+
+### Einmalige Einrichtung (Owner)
+
+- **Signaturschlüssel** auf dem YubiKey, mit PIN und Berührung, plus ein zweiter Key als Reserve:
+
+  ```
+  ssh-keygen -t ed25519-sk -O resident -O verify-required -O application=ssh:symbolon-release \
+    -C release@symbolon.tools -f ~/.ssh/id_ed25519_sk_symbolon_release
+  ```
+
+  Der private Schlüssel verlässt den Key nie; die Datei ist nur ein Verweis (auf einem anderen Rechner mit
+  `ssh-keygen -K` vom Key holen). Je Key eine Zeile in `release/allowed_signers`
+  (`release@symbolon.tools namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAA…`), per PR mit Review.
+  Solange dort kein Schlüssel steht, kann nichts veröffentlicht werden.
+- **GitHub:** Environment `release` mit dem Owner als Required Reviewer und Deployment-Regel nur für Tags `v*`;
+  Tag-Ruleset (Release-Tags nur durch Admins, `scripts/github-ruleset.sh` aus dem Template); „Immutable releases“
+  einschalten (veröffentlichte Assets bleiben unverändert); das GHCR-Paket nach dem ersten Release öffentlich stellen.
+  Releases nie von Hand in der Oberfläche veröffentlichen, sondern über den Job.
+
+### Release prüfen (Betreiber)
+
+```
+gh release download vX.Y.Z --repo WayneNani/symbolon
+ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.tools -n symbolon-release \
+  -s SHA256SUMS.sig < SHA256SUMS          # allowed_signers aus dem Repo am Tag, nicht aus dem Release
+sha256sum -c SHA256SUMS
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/WayneNani/symbolon/.github/workflows/release.yml@refs/tags/vX.Y.Z \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+gh attestation verify symbolon-server_linux_amd64 --repo WayneNani/symbolon
+cat symbolon-server-image.txt             # dieser Digest kommt in die Quadlet-Units
+cosign verify "$(cat symbolon-server-image.txt)" \
+  --certificate-identity https://github.com/WayneNani/symbolon/.github/workflows/release.yml@refs/tags/vX.Y.Z \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+### Reproduzierbarkeit lokal
+
+- `make verify-reproducible` baut `symbolon-server` zweimal aus Kopien des Arbeitsbaums in verschiedenen
+  Verzeichnissen, das zweite Mal mit leerem Build-Cache, und vergleicht byte-genau.
+- `make release-binaries` baut die Release-Binaries nach `out/release/`; `scripts/build-release.sh` erzwingt die
+  Go-Version aus `go.mod` (der go-Befehl lädt sie bei Bedarf geprüft nach), `CGO_ENABLED=0`, `-trimpath`,
+  `-buildvcs=false`, `-ldflags=-s -w -buildid=`.
+- `make image` baut das Image mit Podman. Für ein auch auf Image-Ebene reproduzierbares Ergebnis
+  `--source-date-epoch=$(git log -1 --format=%ct) --rewrite-timestamp` mitgeben (der Release-Workflow tut das
+  Entsprechende mit BuildKit).
+
+## Offene Punkte
+
+- Image-Reproduzierbarkeit (gleicher Digest bei zwei Builds) ist eingerichtet, aber nicht als Gate geprüft; geprüft
+  werden die Binaries.
+- `podman`-Signaturprüfung beim Pull (`policy.json` mit `sigstoreSigned`) braucht eine feste Zertifikats-Identität
+  pro Tag; bis dahin wird vor jedem Upgrade manuell geprüft und per Digest gepinnt.
+- Release-Tags pro Komponente (`server/v…`, konzept §12.5) kommen mit dem zweiten Client; bis dahin ein Tag `vX.Y.Z`
+  für Server und CLI.
+- TUF für Auto-Updates (AP 2.10) baut auf der Offline-Signatur auf.

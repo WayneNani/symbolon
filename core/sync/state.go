@@ -1,0 +1,292 @@
+package sync
+
+import (
+	"bytes"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+)
+
+// stateVersion is the format version of ClientState (spec/README.md: top-level stored formats carry v: 1).
+const stateVersion = 1
+
+// Values of ClientState.Joined and ClientState.Status (07 §2, §4).
+const (
+	JoinedGenesis     = "genesis"
+	JoinedPairing     = "pairing"
+	JoinedPasskey     = "passkey"
+	JoinedSecurityKey = "security-key"
+	JoinedRecovery    = "recovery"
+	StatusConfirmed   = "confirmed"
+	StatusUnconfirmed = "unconfirmed"
+	PinTOFU           = "tofu"
+	PinVerified       = "verified"
+)
+
+// ClientState is the persistent client state of one holder (spec 07 §2, extended for OI-24 by the per-vault seen
+// ik_kids and per-author positions in HeadState).
+type ClientState struct {
+	V          uint64          `cbor:"v"`
+	Holder     ID              `cbor:"holder"`
+	Account    logs.AccountRef `cbor:"account"`
+	Server     string          `cbor:"server"`
+	Joined     string          `cbor:"joined"`
+	Status     string          `cbor:"status"`
+	MinVersion uint64          `cbor:"min_version"`
+	AKEpoch    uint64          `cbor:"ak_epoch"`
+	Logs       Logs            `cbor:"logs"`
+	Heads      []HeadState     `cbor:"heads"`
+	Peers      []Pin           `cbor:"peers"`
+	Orgs       []OrgPin        `cbor:"orgs"`
+	Machines   []MachinePin    `cbor:"machines"`
+	Gossip     []GossipSeen    `cbor:"gossip"`
+	Counter    uint64          `cbor:"counter"`
+}
+
+// Logs are the high-water marks of the own account log and of org and vault logs (FR-1). A zero LogRef (zero hash)
+// means "nothing validated yet".
+type Logs struct {
+	Account LogRef   `cbor:"account"`
+	Orgs    []LogHWM `cbor:"orgs"`
+	Vaults  []LogHWM `cbor:"vaults"`
+}
+
+// LogHWM is the high-water mark of one org or vault log.
+type LogHWM struct {
+	ID  ID     `cbor:"id"`
+	HWM LogRef `cbor:"hwm"`
+}
+
+// HeadRef names the last accepted head of a vault (07 §2 heads, handover and gossip).
+type HeadRef struct {
+	Vault ID     `cbor:"vault"`
+	Seq   uint64 `cbor:"seq"`
+	Hash  Hash   `cbor:"hash"`
+}
+
+// HeadState is the persisted head state of one vault: the 07 §2 head reference, the accepted head itself, its
+// triples (HD-7), every ik_kid seen in the vault (IT-5) as one byte string of sorted 16-byte ids, and the highest
+// account-log position per author (HD-6). The last two are the OI-24 extension.
+type HeadState struct {
+	Vault   ID                `cbor:"vault"`
+	Seq     uint64            `cbor:"seq"`
+	Hash    Hash              `cbor:"hash"`
+	Head    items.Head        `cbor:"head"`
+	Items   []items.Triple    `cbor:"items"`
+	IKKids  []byte            `cbor:"ik_kids"`
+	Authors []items.AuthorSeq `cbor:"authors"`
+}
+
+// Pin is a pinned account of another user (07 §2, PN-1): state "tofu" or "verified", the time it was pinned, the
+// time of verification, and the highest validated position of its account log.
+type Pin struct {
+	Account  logs.AccountRef `cbor:"account"`
+	State    string          `cbor:"state"`
+	Since    uint64          `cbor:"since"`
+	Verified *uint64         `cbor:"verified,omitempty"`
+	Seen     LogRef          `cbor:"seen"`
+}
+
+// OrgPin is a pinned organisation (07 §2).
+type OrgPin struct {
+	Org   logs.OrgRef `cbor:"org"`
+	State string      `cbor:"state"`
+	Since uint64      `cbor:"since"`
+}
+
+// MachinePin is a machine fingerprint this user compared (07 §2, MK-2).
+type MachinePin struct {
+	Machine  ID         `cbor:"machine"`
+	Kid      crypto.Kid `cbor:"kid"`
+	Verified uint64     `cbor:"verified"`
+}
+
+// GossipSeen records the newest gossip counter seen from a device authority and when (07 §7). The entry for the
+// holder itself records its own last upload.
+type GossipSeen struct {
+	Authority ID     `cbor:"authority"`
+	Counter   uint64 `cbor:"counter"`
+	Seen      uint64 `cbor:"seen"`
+}
+
+// Handover is the state a device hands to a new or confirmed device inside the pairing or confirmation envelope
+// (07 §5).
+type Handover struct {
+	Logs       Logs         `cbor:"logs"`
+	Heads      []HeadRef    `cbor:"heads"`
+	Peers      []Pin        `cbor:"peers"`
+	Orgs       []OrgPin     `cbor:"orgs"`
+	Machines   []MachinePin `cbor:"machines"`
+	MinVersion uint64       `cbor:"min_version"`
+}
+
+// Encode returns the canonical encoding of the state.
+func (s *ClientState) Encode() []byte { return must(cbor.Marshal(s)) }
+
+// DecodeState decodes a client state strictly: canonical CBOR without unknown keys, v = 1, known joined and status
+// values, every list sorted by its first field without duplicates, and every head state consistent (HeadState.Restore).
+// Failures are ErrState.
+func DecodeState(b []byte) (*ClientState, error) {
+	var s ClientState
+	if err := cbor.Unmarshal(b, &s); err != nil {
+		return nil, ErrState
+	}
+	if s.V != stateVersion {
+		return nil, ErrState
+	}
+	if !oneOf(s.Joined, JoinedGenesis, JoinedPairing, JoinedPasskey, JoinedSecurityKey, JoinedRecovery) {
+		return nil, ErrState
+	}
+	if !oneOf(s.Status, StatusConfirmed, StatusUnconfirmed) {
+		return nil, ErrState
+	}
+	if err := checkShared(&s.Logs, s.Peers, s.Orgs, s.Machines); err != nil {
+		return nil, err
+	}
+	if !ascending(s.Heads, func(h HeadState) []byte { return h.Vault[:] }) {
+		return nil, ErrState
+	}
+	if !ascending(s.Gossip, func(g GossipSeen) []byte { return g.Authority[:] }) {
+		return nil, ErrState
+	}
+	for i := range s.Heads {
+		if _, err := s.Heads[i].Restore(); err != nil {
+			return nil, err
+		}
+	}
+	return &s, nil
+}
+
+// checkShared validates the parts that ClientState and Handover share.
+func checkShared(l *Logs, peers []Pin, orgs []OrgPin, machines []MachinePin) error {
+	if !ascending(l.Orgs, hwmKey) {
+		return ErrState
+	}
+	if !ascending(l.Vaults, hwmKey) {
+		return ErrState
+	}
+	if !ascending(peers, func(p Pin) []byte { return p.Account.Account[:] }) {
+		return ErrState
+	}
+	if !ascending(orgs, func(o OrgPin) []byte { return o.Org.Org[:] }) {
+		return ErrState
+	}
+	if !ascending(machines, func(m MachinePin) []byte { return m.Machine[:] }) {
+		return ErrState
+	}
+	for _, p := range peers {
+		if !oneOf(p.State, PinTOFU, PinVerified) {
+			return ErrState
+		}
+	}
+	for _, o := range orgs {
+		if !oneOf(o.State, PinTOFU, PinVerified) {
+			return ErrState
+		}
+	}
+	return nil
+}
+
+func hwmKey(h LogHWM) []byte { return h.ID[:] }
+
+// ascending reports whether the keys of list are strictly ascending (sorted, no duplicates).
+func ascending[T any](list []T, key func(T) []byte) bool {
+	for i := 1; i < len(list); i++ {
+		if bytes.Compare(key(list[i-1]), key(list[i])) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// oneOf reports whether v is one of the allowed values.
+func oneOf(v string, allowed ...string) bool {
+	for _, a := range allowed {
+		if v == a {
+			return true
+		}
+	}
+	return false
+}
+
+// Restore checks the head state and rebuilds the vault's accepted state (items.RestoreVaultState): vault, seq and
+// hash must match the head, ik_kids must be a strictly ascending list of 16-byte ids. Failures are ErrState.
+func (h *HeadState) Restore() (*items.VaultState, error) {
+	if h.Vault != ID(h.Head.Vault) {
+		return nil, ErrState
+	}
+	if h.Seq != h.Head.Seq {
+		return nil, ErrState
+	}
+	if h.Hash != Hash(h.Head.Hash()) {
+		return nil, ErrState
+	}
+	kids, err := splitIDs(h.IKKids)
+	if err != nil {
+		return nil, err
+	}
+	st, err := items.RestoreVaultState(items.Snapshot{Head: h.Head, Triples: h.Items, IKKids: kids, Authors: h.Authors})
+	if err != nil {
+		return nil, ErrState
+	}
+	return st, nil
+}
+
+// splitIDs splits a byte string of strictly ascending 16-byte ids.
+func splitIDs(b []byte) ([]items.ID, error) {
+	if len(b)%items.IDSize != 0 {
+		return nil, ErrState
+	}
+	out := make([]items.ID, 0, len(b)/items.IDSize)
+	for i := 0; i < len(b); i += items.IDSize {
+		out = append(out, items.ID(b[i:i+items.IDSize]))
+	}
+	if !ascending(out, func(id items.ID) []byte { return id[:] }) {
+		return nil, ErrState
+	}
+	return out, nil
+}
+
+// headState builds the persisted form of an accepted vault state.
+func headState(snap items.Snapshot) HeadState {
+	kids := make([]byte, 0, len(snap.IKKids)*items.IDSize)
+	for _, k := range snap.IKKids {
+		kids = append(kids, k[:]...)
+	}
+	return HeadState{Vault: ID(snap.Head.Vault), Seq: snap.Head.Seq, Hash: Hash(snap.Head.Hash()), Head: snap.Head,
+		Items: snap.Triples, IKKids: kids, Authors: snap.Authors}
+}
+
+// Encode returns the canonical encoding of the handover.
+func (h *Handover) Encode() []byte { return must(cbor.Marshal(h)) }
+
+// DecodeHandover decodes a handover strictly (at most account.MaxHandover bytes, canonical CBOR, sorted lists,
+// known pin states). Failures are ErrMalformed.
+func DecodeHandover(b []byte) (*Handover, error) {
+	if len(b) > account.MaxHandover {
+		return nil, ErrMalformed
+	}
+	var h Handover
+	if err := cbor.Unmarshal(b, &h); err != nil {
+		return nil, ErrMalformed
+	}
+	if err := checkShared(&h.Logs, h.Peers, h.Orgs, h.Machines); err != nil {
+		return nil, ErrMalformed
+	}
+	if !ascending(h.Heads, func(r HeadRef) []byte { return r.Vault[:] }) {
+		return nil, ErrMalformed
+	}
+	return &h, nil
+}
+
+// must unwraps results that can only fail on programming errors (encoding fixed-shape structures). Untrusted input
+// never reaches such a call.
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic("sync: internal invariant violated")
+	}
+	return v
+}

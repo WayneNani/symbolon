@@ -1,0 +1,502 @@
+package sync
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+)
+
+// AccountReplica is a validated copy of an account log that the engine keeps fresh. *account.Device implements it
+// (its Sync also stops the device's writes on a fork, FR-4); LogReplica wraps a bare log (machines, verifiers).
+type AccountReplica interface {
+	Log() *logs.AccountLog
+	Sync(served []*logs.Entry) (switched bool, err error)
+}
+
+// LogReplica is an AccountReplica over a bare account log.
+type LogReplica struct{ l *logs.AccountLog }
+
+// NewLogReplica returns an empty replica of the account log of account.
+func NewLogReplica(account ID) *LogReplica { return &LogReplica{l: logs.NewAccountLog(account)} }
+
+// Log implements AccountReplica.
+func (r *LogReplica) Log() *logs.AccountLog { return r.l }
+
+// Sync implements AccountReplica.
+func (r *LogReplica) Sync(served []*logs.Entry) (bool, error) { return r.l.Sync(served) }
+
+// Config configures an Engine.
+type Config struct {
+	Transport Transport
+	Store     Store
+	StateKey  crypto.Secret  // K_state (07 §3)
+	Account   AccountReplica // the own account log
+	Holder    ID             // the device authority (or machine) id
+	Server    string         // server origin; a stored state for another origin is refused
+	Joined    string         // how the holder joined (07 §2), used for a new state
+	Status    string         // confirmation status (07 §4), used for a new state
+	Now       func() uint64  // the holder's clock in seconds (informational times, gossip intervals)
+}
+
+// Engine is the client-side sync engine of one account and holder (spec 04 §3, 07): it fetches and validates the
+// account log, vault logs, vault heads and blobs, the account logs of other signers and authors, keeps the
+// high-water marks and heads in the persistent ClientState, and detects rollbacks, forks and withheld objects.
+//
+// Every public operation works on a copy of the state and persists it only if the whole operation succeeds, so a
+// rejected server response leaves the persisted high-water marks unchanged. In-memory log copies may hold validated
+// entries beyond the persisted marks; they are lower bounds as well. An Engine is not safe for concurrent use.
+type Engine struct {
+	cfg    Config
+	st     *ClientState
+	peers  map[ID]*LogReplica
+	vaults map[ID]*vaultReplica
+	auth   *Authority
+	keys   *Keyring
+	call   *call
+}
+
+// vaultReplica is the in-memory view of one vault: its validated log, the accepted head state and the blobs of the
+// accepted triples.
+type vaultReplica struct {
+	log   *logs.VaultLog
+	state *items.VaultState
+	blobs items.BlobMap
+}
+
+// call is the context of one public operation: the working copy of the state and the peers fetched so far.
+type call struct {
+	ctx     context.Context
+	w       *ClientState
+	fetched map[ID]bool
+}
+
+// Notice is an account-log change that clients show on every device (AL-11, G9): the entry's seq and type and the
+// authorities that signed it.
+type Notice struct {
+	Seq     uint64
+	Type    string
+	Signers []ID
+}
+
+// notifyTypes are the account-log entry types of AL-11.
+var notifyTypes = map[string]bool{
+	logs.TypeAddAuthority: true, logs.TypeRemoveAuthority: true, logs.TypeRotate: true,
+	logs.TypeAddCredential: true, logs.TypeSetMinVersion: true, logs.TypeResolveFork: true,
+}
+
+// Open loads the holder's state from cfg.Store, or starts a new state if none is stored. A stored state must open
+// under cfg.StateKey, belong to cfg.Holder, cfg.Server and the replica's account (ErrState) and must not demand a
+// newer format version than this client supports (logs.ErrUnsupportedVersion, CS-1). Open does not contact the
+// server.
+func Open(cfg Config) (*Engine, error) {
+	e := &Engine{cfg: cfg, peers: map[ID]*LogReplica{}, vaults: map[ID]*vaultReplica{}, keys: NewKeyring()}
+	e.auth = NewAuthority(resolver{e})
+	raw, err := cfg.Store.Load(StateFile)
+	if errors.Is(err, ErrNotFound) {
+		e.st = e.newState()
+		return e, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	st, err := OpenState(cfg.StateKey, cfg.Holder, raw)
+	if err != nil {
+		return nil, err
+	}
+	if st.Server != cfg.Server {
+		return nil, ErrState
+	}
+	if st.Account.Account != cfg.Account.Log().Account() {
+		return nil, ErrState
+	}
+	if st.MinVersion > logs.Version {
+		return nil, logs.ErrUnsupportedVersion
+	}
+	for i := range st.Heads {
+		vs, _ := st.Heads[i].Restore() // checked by OpenState
+		e.vaults[st.Heads[i].Vault] = e.newVault(st.Heads[i].Vault, vs)
+	}
+	e.st = st
+	return e, nil
+}
+
+// newState returns the state of a holder that has not stored one yet.
+func (e *Engine) newState() *ClientState {
+	l := e.cfg.Account.Log()
+	return &ClientState{V: stateVersion, Holder: e.cfg.Holder, Account: l.Ref(), Server: e.cfg.Server,
+		Joined: e.cfg.Joined, Status: e.cfg.Status, MinVersion: logs.Version, Logs: Logs{Orgs: []LogHWM{}, Vaults: []LogHWM{}},
+		Heads: []HeadState{}, Peers: []Pin{}, Orgs: []OrgPin{}, Machines: []MachinePin{}, Gossip: []GossipSeen{}}
+}
+
+func (e *Engine) newVault(id ID, vs *items.VaultState) *vaultReplica {
+	return &vaultReplica{log: logs.NewVaultLog(id, resolver{e}), state: vs, blobs: items.BlobMap{}}
+}
+
+// vault returns the replica of a vault, creating an empty one.
+func (e *Engine) vault(id ID) *vaultReplica {
+	v, ok := e.vaults[id]
+	if !ok {
+		v = e.newVault(id, items.NewVaultState(items.ID(id)))
+		e.vaults[id] = v
+	}
+	return v
+}
+
+func (e *Engine) now() uint64 { return e.cfg.Now() }
+
+// State returns a copy of the persisted client state.
+func (e *Engine) State() *ClientState { return e.st.clone() }
+
+// Keys returns the engine's keyring (items.KeySource for the vaults it syncs).
+func (e *Engine) Keys() *Keyring { return e.keys }
+
+// Authority returns the engine's write authority (items.WriteAuthority over its validated logs).
+func (e *Engine) Authority() *Authority { return e.auth }
+
+// Reader returns an items.Reader over the engine's logs and keyring.
+func (e *Engine) Reader() *items.Reader { return &items.Reader{Authority: e.auth, Keys: e.keys} }
+
+// VaultLog returns the validated copy of a vault log (empty before the first SyncVault).
+func (e *Engine) VaultLog(vault ID) *logs.VaultLog { return e.vault(vault).log }
+
+// VaultState returns the accepted head state of a vault.
+func (e *Engine) VaultState(vault ID) *items.VaultState { return e.vault(vault).state }
+
+// Author returns the own account and its current account-log position, the author of new revisions and heads.
+func (e *Engine) Author() items.Author {
+	l := e.cfg.Account.Log()
+	return items.Author{Account: items.ID(l.Account()), Ref: toItemsRef(l.Head())}
+}
+
+// AddTK stores a vault key after checking it against the validated vault log (Keyring.Add).
+func (e *Engine) AddTK(vault ID, epoch uint64, tk crypto.Secret) error {
+	return e.keys.Add(e.vault(vault).log, epoch, tk)
+}
+
+// Open opens the accepted revision of an item from the blobs of the last sync (IT-1…IT-6). An unknown item is
+// ErrNotFound; a blob that is not held is ErrMissing.
+func (e *Engine) Open(vault, item ID) (*items.Revision, error) {
+	v := e.vault(vault)
+	t, ok := v.state.Lookup(items.ID(item))
+	if !ok {
+		return nil, ErrNotFound
+	}
+	b, ok := v.blobs[t.Blob]
+	if !ok {
+		return nil, ErrMissing
+	}
+	return e.Reader().Open(items.ID(vault), b)
+}
+
+// SetStatus records the holder's confirmation status (07 §4) and persists it.
+func (e *Engine) SetStatus(status string) error {
+	if !oneOf(status, StatusConfirmed, StatusUnconfirmed) {
+		return ErrInvalid
+	}
+	return e.run(context.Background(), func(w *ClientState) error {
+		w.Status = status
+		return nil
+	})
+}
+
+// run executes one public operation on a working copy of the state and persists the copy if fn succeeds (CS-4:
+// the write counter increases by one per write).
+func (e *Engine) run(ctx context.Context, fn func(w *ClientState) error) error {
+	w := e.st.clone()
+	e.call = &call{ctx: ctx, w: w, fetched: map[ID]bool{}}
+	defer func() { e.call = nil }()
+	if err := fn(w); err != nil {
+		return err
+	}
+	w.Counter = e.st.Counter + 1
+	b, err := SealState(e.cfg.StateKey, w)
+	if err != nil {
+		return err
+	}
+	if err := e.cfg.Store.Save(StateFile, b); err != nil {
+		return err
+	}
+	e.st = w
+	return nil
+}
+
+// clone returns a copy of the state whose lists can be modified independently.
+func (s *ClientState) clone() *ClientState {
+	c := *s
+	c.Logs.Orgs = slices.Clone(s.Logs.Orgs)
+	c.Logs.Vaults = slices.Clone(s.Logs.Vaults)
+	c.Heads = slices.Clone(s.Heads)
+	c.Peers = slices.Clone(s.Peers)
+	c.Orgs = slices.Clone(s.Orgs)
+	c.Machines = slices.Clone(s.Machines)
+	c.Gossip = slices.Clone(s.Gossip)
+	return &c
+}
+
+// Sync syncs the account log, then every known vault: the personal vault and every vault with a high-water mark
+// (SY-4 order within each vault). It returns the account-log notices.
+func (e *Engine) Sync(ctx context.Context) ([]Notice, error) {
+	var notices []Notice
+	err := e.run(ctx, func(w *ClientState) error {
+		n, err := e.syncAccount(ctx, w)
+		if err != nil {
+			return err
+		}
+		notices = n
+		pv, _ := e.cfg.Account.Log().PersonalVault()
+		ids := []ID{pv}
+		for _, h := range w.Logs.Vaults {
+			ids = append(ids, h.ID)
+		}
+		for _, id := range ids {
+			if _, err := e.syncVault(ctx, w, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return notices, err
+}
+
+// SyncAccount fetches and validates the own account log (FR-1, FR-2, FR-5) and returns the notices of new entries
+// (AL-11).
+func (e *Engine) SyncAccount(ctx context.Context) ([]Notice, error) {
+	var notices []Notice
+	err := e.run(ctx, func(w *ClientState) error {
+		n, err := e.syncAccount(ctx, w)
+		notices = n
+		return err
+	})
+	return notices, err
+}
+
+func (e *Engine) syncAccount(ctx context.Context, w *ClientState) ([]Notice, error) {
+	r := e.cfg.Account
+	old := r.Log().Entries()
+	served, err := e.fetchLog(ctx, accountLog(r.Log().Account()), from(r.Log().Len()))
+	if err != nil {
+		return nil, err
+	}
+	if err := advance(r, served, w.Logs.Account); err != nil {
+		return nil, err
+	}
+	l := r.Log()
+	w.Logs.Account = l.Head()
+	w.Account = l.Ref()
+	w.MinVersion = max(w.MinVersion, l.MinVersion())
+	return notices(l, divergence(old, l)), nil
+}
+
+// advance validates served against the replica r and the high-water mark hwm (FR-2): a log that ends below the
+// mark is a rollback, a different entry at the mark a fork. A switch to another branch by a valid resolve-fork
+// (FR-5) supersedes the mark. If r does not hold the mark's position yet (a fresh copy after a restart), served is
+// first validated in a scratch copy, so that a fork or rollback cannot poison the replica.
+func advance(r AccountReplica, served []*logs.Entry, hwm LogRef) error {
+	if short(r.Log().Len(), hwm) {
+		scratch, _ := logs.ReplayAccount(r.Log().Account(), r.Log().Entries()) // entries were validated before
+		if err := checkAccount(scratch, served, hwm); err != nil {
+			return err
+		}
+	}
+	switched, err := r.Sync(served)
+	if err != nil {
+		return classify(err)
+	}
+	if switched {
+		return nil
+	}
+	return contains(r.Log(), hwm)
+}
+
+func checkAccount(l *logs.AccountLog, served []*logs.Entry, hwm LogRef) error {
+	if _, err := l.Sync(served); err != nil {
+		return classify(err)
+	}
+	return contains(l, hwm)
+}
+
+// short reports whether a copy of n entries does not hold the position of a set high-water mark.
+func short(n uint64, hwm LogRef) bool {
+	if isZero(hwm) {
+		return false
+	}
+	return n <= hwm.Seq
+}
+
+// isZero reports whether a high-water mark is unset.
+func isZero(r LogRef) bool { return r.Hash == Hash{} }
+
+// container is a validated log copy that can check positions.
+type container interface{ Contains(LogRef) error }
+
+// contains checks that a set position is in the copy (ErrRollback beyond it, ErrFork on another hash).
+func contains(c container, ref LogRef) error {
+	if isZero(ref) {
+		return nil
+	}
+	return classify(c.Contains(ref))
+}
+
+// from returns the seq to fetch from for a copy of n entries: its last entry (so that the server's copy of it is
+// compared, FR-2), or 0.
+func from(n uint64) uint64 {
+	if n == 0 {
+		return 0
+	}
+	return n - 1
+}
+
+// divergence returns the first seq at which l no longer contains the old entries: len(old) after an extension, the
+// fork point after a branch switch (FR-5).
+func divergence(old []*logs.Entry, l *logs.AccountLog) uint64 {
+	next := uint64(0)
+	for _, o := range old {
+		if l.Contains(o.Ref()) != nil {
+			return o.Seq
+		}
+		next = o.Seq + 1
+	}
+	return next
+}
+
+// notices returns the AL-11 notices of the entries of l from seq start on.
+func notices(l *logs.AccountLog, start uint64) []Notice {
+	var out []Notice
+	for s := start; s < l.Len(); s++ {
+		en, _ := l.Entry(s)
+		if !notifyTypes[en.Type] {
+			continue
+		}
+		out = append(out, Notice{Seq: s, Type: en.Type, Signers: signers(l, en)})
+	}
+	return out
+}
+
+// signers returns the authorities whose kids signed an entry (active in the state before it).
+func signers(l *logs.AccountLog, en *logs.Entry) []ID {
+	var out []ID
+	for _, s := range en.Sigs {
+		if a, ok := l.ActiveAt(s.Kid, "", en.Seq-1); ok {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}
+
+func accountLog(id ID) logs.LogID { return logs.LogID{Kind: logs.KindAccount, ID: id} }
+
+func vaultLog(id ID) logs.LogID { return logs.LogID{Kind: logs.KindVault, ID: id} }
+
+// fetchLog fetches and decodes the entries of a log from seq on (LV-1 format checks).
+func (e *Engine) fetchLog(ctx context.Context, id logs.LogID, seq uint64) ([]*logs.Entry, error) {
+	raw, err := e.cfg.Transport.GetLog(ctx, id, seq)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*logs.Entry, 0, len(raw))
+	for _, b := range raw {
+		en, err := logs.Decode(b)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, en)
+	}
+	return out, nil
+}
+
+// resolver gives vault-log replay and the write authority access to account logs (logs.Resolver): the own replica,
+// and the logs of other accounts, fetched once per operation and checked against their pins (PN-1, PN-3).
+type resolver struct{ e *Engine }
+
+// Account implements logs.Resolver.
+func (r resolver) Account(id ID) (*logs.AccountLog, error) {
+	own := r.e.cfg.Account.Log()
+	if id == own.Account() {
+		return own, nil
+	}
+	return r.e.peer(id)
+}
+
+// Org implements logs.Resolver. Org logs are synced from phase 2 on; until then no org log is known.
+func (resolver) Org(logs.OrgRef) (*logs.OrgLog, error) { return nil, ErrNotFound }
+
+// peer returns the validated copy of another account's log. Inside an operation it is fetched (once) and advanced
+// first; outside, the copy of the last operation is used.
+func (e *Engine) peer(id ID) (*logs.AccountLog, error) {
+	c := e.call
+	if c == nil {
+		return e.known(id)
+	}
+	if c.fetched[id] {
+		return e.known(id)
+	}
+	c.fetched[id] = true
+	return e.fetchPeer(c, id)
+}
+
+func (e *Engine) known(id ID) (*logs.AccountLog, error) {
+	p, ok := e.peers[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return p.Log(), nil
+}
+
+func pinKey(p Pin) []byte { return p.Account.Account[:] }
+
+// fetchPeer fetches another account's log, validates it against the pin's seen position (rollback, fork) and genesis
+// kid (crypto.ErrKeyChanged, PN-3), and pins a new account TOFU (PN-1).
+func (e *Engine) fetchPeer(c *call, id ID) (*logs.AccountLog, error) {
+	p, ok := e.peers[id]
+	if !ok {
+		p = NewLogReplica(id)
+	}
+	served, err := e.fetchLog(c.ctx, accountLog(id), from(p.Log().Len()))
+	if err != nil {
+		return nil, err
+	}
+	pin, pinned := lookup(c.w.Peers, id[:], pinKey)
+	if err := advance(p, served, pin.Seen); err != nil {
+		return nil, err
+	}
+	l := p.Log()
+	if !pinned {
+		pin = Pin{Account: l.Ref(), State: PinTOFU, Since: e.now()}
+	}
+	if err := crypto.CheckPin(pin.Account.Genesis, l.GenesisKid()); err != nil {
+		return nil, err
+	}
+	pin.Seen = l.Head()
+	c.w.Peers = upsert(c.w.Peers, pin, pinKey)
+	e.peers[id] = p
+	return l, nil
+}
+
+// lookup finds the element with key k in a list sorted by key.
+func lookup[T any](list []T, k []byte, key func(T) []byte) (T, bool) {
+	i, found := slices.BinarySearchFunc(list, k, func(e T, k []byte) int { return bytes.Compare(key(e), k) })
+	if !found {
+		var zero T
+		return zero, false
+	}
+	return list[i], true
+}
+
+// upsert inserts or replaces v in a list sorted by key. The list must be owned by the caller.
+func upsert[T any](list []T, v T, key func(T) []byte) []T {
+	i, found := slices.BinarySearchFunc(list, key(v), func(e T, k []byte) int { return bytes.Compare(key(e), k) })
+	if found {
+		list[i] = v
+		return list
+	}
+	return slices.Insert(list, i, v)
+}
+
+// errNoHead reports a server that serves no head at the client's last accepted position.
+var errNoHead = fmt.Errorf("%w: no head at the accepted position", ErrRollback)

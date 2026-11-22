@@ -25,6 +25,14 @@ harness.Server  ──wraps──►  honest in-memory server (memserver)
 - The adversary can hold keys: a scenario can hand the harness the seeds of removed authorities, malicious members or
   its own principals, so that injected objects carry valid signatures (C1, F1, BW02).
 
+Implementation: `core/sync/transport.go` (Transport, one session of one account; list results are complete),
+`testing/harness/memserver` (honest store; deviations from `server/` are listed in its package documentation: any
+session may read account logs until the phase-2 co-member policy exists, and recovery returns the newest envelope per
+32-byte recipient tag), `testing/harness/harness.go` (Server, Sel, Mutation and the constructors below). A mutation
+has an `Edit` that rewrites the payload of selected calls (responses, or write requests before they are forwarded;
+an emptied write is dropped) or a `Route` that sends selected calls to another store view (`Rollback` reads the
+store as of an earlier write, `Fork` routes clients to a branch, for example `memserver.Server.Clone`).
+
 ## Mutations
 
 | Mutation | Effect | Primarily tests |
@@ -63,5 +71,8 @@ package documentation.
   completed phase is still skipped.
 - Model-based tests (`pgregory.net/rapid`, test-only) generate random sequences of honest operations and mutations and
   compare the client's view with a small reference state machine of the logs (03) and heads (04): accepted state must
-  equal the reference, rejected state must leave the client's HWMs unchanged.
+  equal the reference, rejected state must leave the client's HWMs unchanged. Because a consistent rollback can
+  legitimately show a reader an older (but genuine) state, "equal to the reference" means: every accepted position
+  is a position of the honest history and no mark goes backwards; after a final honest sync the reader equals the
+  writer exactly (`testing/harness/model_test.go`).
 - The harness runs in `go test -race` with no network and no sleeps; time is injected.

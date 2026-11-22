@@ -1,0 +1,663 @@
+// Package memserver is an honest in-memory Symbolon server for the malicious-server harness (spec/harness.md). It
+// stores opaque bytes and enforces the same server-side rules as server/ (server/README.md): one write per log
+// position, head position, item revision and id; sequence continuity (seq n needs seq n − 1 with the stated hash,
+// item rev n needs rev n − 1); vault roles for reads and writes; size limits; pairing and confirmation rendezvous
+// with one request and one response per id, a poll token and a 10-minute lifetime; and the rate limits as counters
+// (8 open pairings per account, 10 recovery fetches per account and hour). It never inspects content, so honest
+// flows succeed and every lie is the harness's doing.
+//
+// Deviations, documented: reading another account's log is allowed for every session (the co-member policy of
+// server/ is phase 2), org logs are refused like on server/ today, and FetchRecovery returns the newest envelope
+// per 32-byte recipient tag (server/ selects the account's registered recovery authorities).
+//
+// Every write gets a sequence number; a Session limited by AsOf reads the store as it was after that write, which
+// the harness uses for consistent rollbacks.
+package memserver
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	stdsync "sync"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// Server limits (server/proto).
+const (
+	MaxEntry       = 1 << 20
+	MaxHead        = 64 << 10
+	MaxBlob        = 1<<20 + 64<<10
+	MaxEnvelope    = 320 << 10
+	MaxRecipient   = 64
+	MaxRequest     = 16 << 10
+	MaxResponse    = 384 << 10
+	MaxGossip      = 128 << 10
+	RendezvousTTL  = 600
+	MaxOpenPairing = 8
+	RecoveryLimit  = 10
+	RecoveryWindow = 3600
+)
+
+// Vault roles (server-side copy, set by CreateVault and SetRole).
+const (
+	RoleRead  = "read"
+	RoleWrite = "write"
+	RoleAdmin = "admin"
+)
+
+type record struct {
+	w     int
+	seq   uint64
+	prev  *logs.Hash
+	hash  logs.Hash
+	bytes []byte
+}
+
+type blob struct {
+	w     int
+	bytes []byte
+}
+
+type envelope struct {
+	w int
+	e sync.Envelope
+}
+
+type vault struct {
+	roles map[logs.ID]string
+	heads []record
+	blobs map[sync.BlobRef]blob
+}
+
+type acct struct {
+	envelopes []envelope
+	gossip    []blob
+	recovery  []uint64
+}
+
+type rendezvous struct {
+	kind     string
+	account  logs.ID
+	request  []byte
+	poll     [crypto.HashSize]byte
+	response []byte
+	done     bool
+	expires  uint64
+}
+
+// Server is the honest in-memory server. It is safe for concurrent use.
+type Server struct {
+	mu      stdsync.Mutex
+	now     func() uint64
+	writes  int
+	logs    map[logs.LogID][]record
+	vaults  map[logs.ID]*vault
+	accts   map[logs.ID]*acct
+	handles map[string]logs.ID
+	rdv     map[logs.ID]*rendezvous
+}
+
+// New returns an empty server with the given clock (seconds).
+func New(now func() uint64) *Server {
+	return &Server{now: now, logs: map[logs.LogID][]record{}, vaults: map[logs.ID]*vault{}, accts: map[logs.ID]*acct{},
+		handles: map[string]logs.ID{}, rdv: map[logs.ID]*rendezvous{}}
+}
+
+// Writes returns the number of successful writes so far.
+func (s *Server) Writes() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writes
+}
+
+// SetHandle registers the handle of an account (for FetchRecovery).
+func (s *Server) SetHandle(account logs.ID, handle string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.handles[handle] = account
+}
+
+// SetRole sets an account's server-side role in a vault ("" removes it). Phase 2 adds the RPCs for this.
+func (s *Server) SetRole(v, account logs.ID, role string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vd, ok := s.vaults[v]
+	if !ok {
+		return
+	}
+	if role == "" {
+		delete(vd.roles, account)
+		return
+	}
+	vd.roles[account] = role
+}
+
+// Envelopes returns every envelope and wrap stored for an account (for assertions).
+func (s *Server) Envelopes(account logs.ID) []sync.Envelope {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []sync.Envelope
+	for _, e := range s.acct(account).envelopes {
+		out = append(out, e.e)
+	}
+	return out
+}
+
+// Session returns a transport bound to an authenticated session of account.
+func (s *Server) Session(account logs.ID) *Session { return &Session{s: s, account: account} }
+
+func (s *Server) acct(id logs.ID) *acct {
+	a, ok := s.accts[id]
+	if !ok {
+		a = &acct{}
+		s.accts[id] = a
+	}
+	return a
+}
+
+func (s *Server) write() int {
+	s.writes++
+	return s.writes
+}
+
+// Session is a sync.Transport of one account's session. A Session from AsOf reads the store as it was after a
+// given write.
+type Session struct {
+	s       *Server
+	account logs.ID
+	limit   int
+}
+
+var _ sync.Transport = (*Session)(nil)
+
+// AsOf returns a session that reads the store as it was after write w (writes still go to the current store).
+func (c *Session) AsOf(w int) *Session { return &Session{s: c.s, account: c.account, limit: w} }
+
+// Account returns the session's account.
+func (c *Session) Account() logs.ID { return c.account }
+
+func (c *Session) visible(w int) bool {
+	if c.limit == 0 {
+		return true
+	}
+	return w <= c.limit
+}
+
+func (c *Session) lock() func() {
+	c.s.mu.Lock()
+	return c.s.mu.Unlock
+}
+
+// GetLog implements sync.Transport.
+func (c *Session) GetLog(_ context.Context, id logs.LogID, from uint64) ([][]byte, error) {
+	defer c.lock()()
+	if id.Kind == logs.KindVault {
+		if err := c.member(id.ID, false); err != nil {
+			return nil, err
+		}
+	}
+	var out [][]byte
+	for _, r := range c.s.logs[id] {
+		if r.seq >= from && c.visible(r.w) {
+			out = append(out, bytes.Clone(r.bytes))
+		}
+	}
+	return out, nil
+}
+
+// member checks that the caller may read (or, with write, write heads and blobs of) a vault. A vault that does
+// not exist yet reads as empty.
+func (c *Session) member(v logs.ID, write bool) error {
+	vd, ok := c.s.vaults[v]
+	if !ok {
+		if write {
+			return sync.ErrNotFound
+		}
+		return nil
+	}
+	r, ok := vd.roles[c.account]
+	if !ok {
+		return sync.ErrForbidden
+	}
+	if write && r == RoleRead {
+		return sync.ErrForbidden
+	}
+	return nil
+}
+
+// AppendLog implements sync.Transport.
+func (c *Session) AppendLog(_ context.Context, id logs.LogID, e sync.Append) error {
+	defer c.lock()()
+	if len(e.Bytes) > MaxEntry {
+		return sync.ErrTooLarge
+	}
+	switch id.Kind {
+	case logs.KindAccount:
+		if id.ID != c.account {
+			return sync.ErrForbidden
+		}
+	case logs.KindVault:
+		vd, ok := c.s.vaults[id.ID]
+		if !ok {
+			return sync.ErrNotFound
+		}
+		if vd.roles[c.account] != RoleAdmin {
+			return sync.ErrForbidden
+		}
+	default:
+		return sync.ErrForbidden
+	}
+	list := c.s.logs[id]
+	if err := next(list, e.Seq, e.Prev); err != nil {
+		return err
+	}
+	c.s.logs[id] = append(list, record{w: c.s.write(), seq: e.Seq, prev: e.Prev, hash: e.Hash, bytes: bytes.Clone(e.Bytes)})
+	return nil
+}
+
+// next checks one write per position and continuity for the next record of a chain.
+func next(list []record, seq uint64, prev *logs.Hash) error {
+	n := uint64(len(list))
+	if seq < n {
+		return sync.ErrConflict
+	}
+	if seq > n {
+		return sync.ErrSequence
+	}
+	if (seq == 0) != (prev == nil) {
+		return sync.ErrSequence
+	}
+	if seq > 0 && *prev != list[seq-1].hash {
+		return sync.ErrSequence
+	}
+	return nil
+}
+
+// CreateVault implements sync.Transport.
+func (c *Session) CreateVault(_ context.Context, v logs.ID) error {
+	defer c.lock()()
+	if _, ok := c.s.vaults[v]; ok {
+		return sync.ErrConflict
+	}
+	c.s.vaults[v] = &vault{roles: map[logs.ID]string{c.account: RoleAdmin}, blobs: map[sync.BlobRef]blob{}}
+	c.s.write()
+	return nil
+}
+
+// GetHeads implements sync.Transport.
+func (c *Session) GetHeads(_ context.Context, v logs.ID, from uint64) ([][]byte, error) {
+	defer c.lock()()
+	if err := c.member(v, false); err != nil {
+		return nil, err
+	}
+	vd, ok := c.s.vaults[v]
+	if !ok {
+		return nil, nil
+	}
+	var out [][]byte
+	for _, r := range vd.heads {
+		if r.seq >= from && c.visible(r.w) {
+			out = append(out, bytes.Clone(r.bytes))
+		}
+	}
+	return out, nil
+}
+
+// PutHead implements sync.Transport.
+func (c *Session) PutHead(_ context.Context, v logs.ID, h sync.HeadAppend) error {
+	defer c.lock()()
+	if err := c.member(v, true); err != nil {
+		return err
+	}
+	if len(h.Record) > MaxHead {
+		return sync.ErrTooLarge
+	}
+	vd := c.s.vaults[v]
+	if err := next(vd.heads, h.Seq, h.Prev); err != nil {
+		return err
+	}
+	vd.heads = append(vd.heads, record{w: c.s.write(), seq: h.Seq, prev: h.Prev, hash: h.Hash, bytes: bytes.Clone(h.Record)})
+	return nil
+}
+
+// GetBlobs implements sync.Transport.
+func (c *Session) GetBlobs(_ context.Context, v logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
+	defer c.lock()()
+	if err := c.member(v, false); err != nil {
+		return nil, err
+	}
+	vd, ok := c.s.vaults[v]
+	if !ok {
+		return nil, nil
+	}
+	var out []sync.BlobData
+	for _, r := range refs {
+		b, ok := vd.blobs[r]
+		if ok && c.visible(b.w) {
+			out = append(out, sync.BlobData{Item: r.Item, Rev: r.Rev, Bytes: bytes.Clone(b.bytes)})
+		}
+	}
+	return out, nil
+}
+
+// PutBlob implements sync.Transport.
+func (c *Session) PutBlob(_ context.Context, v logs.ID, b sync.BlobData) error {
+	defer c.lock()()
+	if err := c.member(v, true); err != nil {
+		return err
+	}
+	if len(b.Bytes) > MaxBlob {
+		return sync.ErrTooLarge
+	}
+	vd := c.s.vaults[v]
+	ref := sync.BlobRef{Item: b.Item, Rev: b.Rev}
+	if _, ok := vd.blobs[ref]; ok {
+		return sync.ErrConflict
+	}
+	if b.Rev > 0 {
+		if _, ok := vd.blobs[sync.BlobRef{Item: b.Item, Rev: b.Rev - 1}]; !ok {
+			return sync.ErrSequence
+		}
+	}
+	vd.blobs[ref] = blob{w: c.s.write(), bytes: bytes.Clone(b.Bytes)}
+	return nil
+}
+
+// PutEnvelope implements sync.Transport.
+func (c *Session) PutEnvelope(_ context.Context, e sync.Envelope) (uint64, error) {
+	defer c.lock()()
+	if len(e.Payload) > MaxEnvelope || len(e.Recipient) > MaxRecipient {
+		return 0, sync.ErrTooLarge
+	}
+	if len(e.Payload) == 0 || len(e.Recipient) == 0 {
+		return 0, sync.ErrInvalid
+	}
+	a := c.s.acct(c.account)
+	for _, x := range a.envelopes {
+		if x.e.ID == e.ID {
+			return 0, sync.ErrConflict
+		}
+	}
+	e.Cursor = uint64(len(a.envelopes)) + 1
+	e.Recipient, e.Payload = bytes.Clone(e.Recipient), bytes.Clone(e.Payload)
+	a.envelopes = append(a.envelopes, envelope{w: c.s.write(), e: e})
+	return e.Cursor, nil
+}
+
+// GetEnvelopes implements sync.Transport.
+func (c *Session) GetEnvelopes(_ context.Context, recipient []byte, after uint64) ([]sync.Envelope, error) {
+	defer c.lock()()
+	var out []sync.Envelope
+	for _, x := range c.s.acct(c.account).envelopes {
+		if bytes.Equal(x.e.Recipient, recipient) && x.e.Cursor > after && c.visible(x.w) {
+			out = append(out, clone(x.e))
+		}
+	}
+	return out, nil
+}
+
+func clone(e sync.Envelope) sync.Envelope {
+	e.Recipient, e.Payload = bytes.Clone(e.Recipient), bytes.Clone(e.Payload)
+	return e
+}
+
+// FetchRecovery implements sync.Transport (public; 10 fetches per account and hour).
+func (c *Session) FetchRecovery(_ context.Context, handle string) (sync.RecoveryMaterial, error) {
+	defer c.lock()()
+	id, ok := c.s.handles[handle]
+	if !ok {
+		return sync.RecoveryMaterial{}, sync.ErrNotFound
+	}
+	a := c.s.acct(id)
+	now := c.s.now()
+	recent := a.recovery[:0]
+	for _, t := range a.recovery {
+		if t+RecoveryWindow > now {
+			recent = append(recent, t)
+		}
+	}
+	a.recovery = recent
+	if len(recent) >= RecoveryLimit {
+		return sync.RecoveryMaterial{}, sync.ErrRateLimited
+	}
+	a.recovery = append(a.recovery, now)
+	m := sync.RecoveryMaterial{Account: id}
+	for _, r := range c.s.logs[logs.LogID{Kind: logs.KindAccount, ID: id}] {
+		m.Entries = append(m.Entries, bytes.Clone(r.bytes))
+	}
+	newest := map[string]sync.Envelope{}
+	var order []string
+	for _, x := range a.envelopes {
+		if len(x.e.Recipient) != crypto.KidSize {
+			continue
+		}
+		k := string(x.e.Recipient)
+		if _, seen := newest[k]; !seen {
+			order = append(order, k)
+		}
+		newest[k] = x.e
+	}
+	for _, k := range order {
+		m.Envelopes = append(m.Envelopes, clone(newest[k]))
+	}
+	return m, nil
+}
+
+// Rendezvous kinds.
+const (
+	kindPairing = "pairing"
+	kindConfirm = "confirm"
+)
+
+func (c *Session) create(kind string, id, account logs.ID, request []byte) ([]byte, error) {
+	if len(request) > MaxRequest {
+		return nil, sync.ErrTooLarge
+	}
+	if _, ok := c.s.rdv[id]; ok {
+		return nil, sync.ErrConflict
+	}
+	now := c.s.now()
+	if kind == kindPairing {
+		open := 0
+		for _, r := range c.s.rdv {
+			if r.kind == kindPairing && r.account == account && r.expires > now {
+				open++
+			}
+		}
+		if open >= MaxOpenPairing {
+			return nil, sync.ErrRateLimited
+		}
+	}
+	poll := make([]byte, 32)
+	_, _ = rand.Read(poll)
+	c.s.rdv[id] = &rendezvous{kind: kind, account: account, request: bytes.Clone(request),
+		poll: crypto.Hash(crypto.Label("poll-token"), poll), expires: now + RendezvousTTL}
+	c.s.write()
+	return poll, nil
+}
+
+// open returns an open (not completed, not expired) rendezvous of the caller's account.
+func (c *Session) open(kind string, id logs.ID) (*rendezvous, error) {
+	r, ok := c.s.rdv[id]
+	if !ok || r.kind != kind || r.account != c.account || r.done || r.expires <= c.s.now() {
+		return nil, sync.ErrNotFound
+	}
+	return r, nil
+}
+
+func (c *Session) complete(kind string, id logs.ID, response []byte) error {
+	if len(response) > MaxResponse {
+		return sync.ErrTooLarge
+	}
+	r, err := c.open(kind, id)
+	if err != nil {
+		return err
+	}
+	r.response, r.done = bytes.Clone(response), true
+	c.s.write()
+	return nil
+}
+
+func (c *Session) take(kind string, id logs.ID, poll []byte) (bool, []byte, error) {
+	r, ok := c.s.rdv[id]
+	if !ok || r.kind != kind || r.expires <= c.s.now() || crypto.Hash(crypto.Label("poll-token"), poll) != r.poll {
+		return false, nil, sync.ErrNotFound
+	}
+	if !r.done {
+		return false, nil, nil
+	}
+	delete(c.s.rdv, id)
+	c.s.write()
+	return true, bytes.Clone(r.response), nil
+}
+
+// CreatePairing implements sync.Transport (public).
+func (c *Session) CreatePairing(_ context.Context, pid, account logs.ID, request []byte) ([]byte, error) {
+	defer c.lock()()
+	return c.create(kindPairing, pid, account, request)
+}
+
+// GetPairingRequest implements sync.Transport.
+func (c *Session) GetPairingRequest(_ context.Context, pid logs.ID) ([]byte, error) {
+	defer c.lock()()
+	r, err := c.open(kindPairing, pid)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.Clone(r.request), nil
+}
+
+// CompletePairing implements sync.Transport.
+func (c *Session) CompletePairing(_ context.Context, pid logs.ID, response []byte) error {
+	defer c.lock()()
+	return c.complete(kindPairing, pid, response)
+}
+
+// TakePairingResponse implements sync.Transport (public, poll token).
+func (c *Session) TakePairingResponse(_ context.Context, pid logs.ID, poll []byte) (bool, []byte, error) {
+	defer c.lock()()
+	return c.take(kindPairing, pid, poll)
+}
+
+// CreateConfirmation implements sync.Transport.
+func (c *Session) CreateConfirmation(_ context.Context, cid logs.ID, request []byte) ([]byte, error) {
+	defer c.lock()()
+	return c.create(kindConfirm, cid, c.account, request)
+}
+
+// GetConfirmationRequest implements sync.Transport.
+func (c *Session) GetConfirmationRequest(_ context.Context, cid logs.ID) ([]byte, error) {
+	defer c.lock()()
+	r, err := c.open(kindConfirm, cid)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.Clone(r.request), nil
+}
+
+// CompleteConfirmation implements sync.Transport.
+func (c *Session) CompleteConfirmation(_ context.Context, cid logs.ID, response []byte) error {
+	defer c.lock()()
+	return c.complete(kindConfirm, cid, response)
+}
+
+// TakeConfirmationResponse implements sync.Transport.
+func (c *Session) TakeConfirmationResponse(_ context.Context, cid logs.ID, poll []byte) (bool, []byte, error) {
+	defer c.lock()()
+	return c.take(kindConfirm, cid, poll)
+}
+
+// PutGossip implements sync.Transport.
+func (c *Session) PutGossip(_ context.Context, rec []byte) error {
+	defer c.lock()()
+	if len(rec) > MaxGossip {
+		return sync.ErrTooLarge
+	}
+	a := c.s.acct(c.account)
+	a.gossip = append(a.gossip, blob{w: c.s.write(), bytes: bytes.Clone(rec)})
+	return nil
+}
+
+// GetGossip implements sync.Transport.
+func (c *Session) GetGossip(_ context.Context) ([][]byte, error) {
+	defer c.lock()()
+	var out [][]byte
+	for _, g := range c.s.acct(c.account).gossip {
+		if c.visible(g.w) {
+			out = append(out, bytes.Clone(g.bytes))
+		}
+	}
+	return out, nil
+}
+
+// Blob returns a stored item revision (for mutations that move revisions).
+func (s *Server) Blob(v logs.ID, ref sync.BlobRef) ([]byte, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vd, ok := s.vaults[v]
+	if !ok {
+		return nil, false
+	}
+	b, ok := vd.blobs[ref]
+	return bytes.Clone(b.bytes), ok
+}
+
+// Log returns the stored entries of a log (for building forged branches and assertions).
+func (s *Server) Log(id logs.LogID) [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out [][]byte
+	for _, r := range s.logs[id] {
+		out = append(out, bytes.Clone(r.bytes))
+	}
+	return out
+}
+
+// Heads returns the stored head records of a vault.
+func (s *Server) Heads(v logs.ID) [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out [][]byte
+	if vd, ok := s.vaults[v]; ok {
+		for _, r := range vd.heads {
+			out = append(out, bytes.Clone(r.bytes))
+		}
+	}
+	return out
+}
+
+// Clone returns an independent copy of the store (a branch for fork scenarios) with the same clock.
+func (s *Server) Clone() *Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := New(s.now)
+	c.writes = s.writes
+	for id, list := range s.logs {
+		c.logs[id] = append([]record(nil), list...)
+	}
+	for id, v := range s.vaults {
+		nv := &vault{roles: map[logs.ID]string{}, heads: append([]record(nil), v.heads...), blobs: map[sync.BlobRef]blob{}}
+		for k, r := range v.roles {
+			nv.roles[k] = r
+		}
+		for k, b := range v.blobs {
+			nv.blobs[k] = b
+		}
+		c.vaults[id] = nv
+	}
+	for id, a := range s.accts {
+		c.accts[id] = &acct{envelopes: append([]envelope(nil), a.envelopes...), gossip: append([]blob(nil), a.gossip...),
+			recovery: append([]uint64(nil), a.recovery...)}
+	}
+	for h, id := range s.handles {
+		c.handles[h] = id
+	}
+	for id, r := range s.rdv {
+		cp := *r
+		c.rdv[id] = &cp
+	}
+	return c
+}

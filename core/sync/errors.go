@@ -1,0 +1,93 @@
+package sync
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+)
+
+// Error is the type of the sentinel errors of this package. Values are constants; compare them with errors.Is.
+type Error string
+
+// Error implements the error interface.
+func (e Error) Error() string { return string(e) }
+
+// Freshness errors (spec 03 FR-2, 04 HD-2, HD-7, 07 HO-1, XC-2).
+const (
+	// ErrRollback: a server presents state older than the client's high-water mark (a log that ends below the HWM,
+	// a head chain that goes backwards, a position named by a handover or gossip that the server does not serve).
+	ErrRollback Error = "sync: rollback"
+	// ErrFork: a server presents state that diverges from the client's validated copy at the same position.
+	ErrFork Error = "sync: fork"
+	// ErrMissing: a server withholds a blob or head that an accepted head requires (HD-7, R14).
+	ErrMissing Error = "sync: missing blob or head"
+)
+
+// Other errors.
+const (
+	// ErrState: a persisted client state does not open, decode or match this client (holder, account, server).
+	ErrState Error = "sync: invalid client state"
+	// ErrMalformed: a record received from the server (head record, gossip record, rendezvous message, handover)
+	// does not decode strictly or exceeds its size limit.
+	ErrMalformed Error = "sync: malformed record"
+	// ErrNoKey: no vault key that passed its tk_commit check is known for the vault and epoch.
+	ErrNoKey Error = "sync: no vault key"
+	// ErrNotReady: a rendezvous response is not available yet; poll again.
+	ErrNotReady Error = "sync: rendezvous response not ready"
+	// ErrDeclined: the user declined a pairing or confirmation request.
+	ErrDeclined Error = "sync: declined by the user"
+	// ErrInvalid: invalid input from the caller.
+	ErrInvalid Error = "sync: invalid input"
+)
+
+// Transport errors. Implementations of Transport return these (wrapped or not) for the server's refusals.
+const (
+	// ErrConflict: the position or id is already taken (one write per log position, head position, item revision,
+	// envelope id, pairing id; SY-3). The client refetches and rebases.
+	ErrConflict Error = "sync: position or id already taken"
+	// ErrSequence: a write does not continue its chain (gap, wrong prev hash, item revision without predecessor).
+	ErrSequence Error = "sync: does not continue the chain"
+	// ErrNotFound: the object does not exist or is not visible to the caller.
+	ErrNotFound Error = "sync: not found"
+	// ErrForbidden: the caller lacks the right for the operation.
+	ErrForbidden Error = "sync: forbidden"
+	// ErrRateLimited: a server-side rate limit refused the request.
+	ErrRateLimited Error = "sync: rate limited"
+	// ErrTooLarge: an object exceeds the server's size limit.
+	ErrTooLarge Error = "sync: object too large"
+)
+
+// standIn maps the freshness errors to the stand-ins core/items used before this package existed, so that
+// errors.Is(err, items.ErrRollback) keeps working for errors of this package.
+var standIn = map[Error]error{ErrRollback: items.ErrRollback, ErrFork: items.ErrFork, ErrMissing: items.ErrMissing}
+
+// Is reports whether e corresponds to target: ErrRollback, ErrFork and ErrMissing match items.ErrRollback,
+// items.ErrFork and items.ErrMissing.
+func (e Error) Is(target error) bool { return standIn[e] == target }
+
+// classes maps errors of the log and item layers to the errors they represent, in order: the freshness errors of
+// this package, and logs.ErrAnchorPending for the head-level stand-in items.ErrAnchorPending (AN-1).
+var classes = []struct {
+	from error
+	to   error
+}{
+	{items.ErrRollback, ErrRollback},
+	{logs.ErrRollback, ErrRollback},
+	{items.ErrFork, ErrFork},
+	{logs.ErrFork, ErrFork},
+	{items.ErrMissing, ErrMissing},
+	{items.ErrAnchorPending, logs.ErrAnchorPending},
+}
+
+// classify wraps an error of core/logs or core/items so that it also matches the error of this package (or
+// logs.ErrAnchorPending) that it represents. Other errors (and nil) are returned unchanged.
+func classify(err error) error {
+	for _, c := range classes {
+		if errors.Is(err, c.from) {
+			return fmt.Errorf("%w: %w", c.to, err)
+		}
+	}
+	return err
+}

@@ -1,0 +1,399 @@
+package sync
+
+import (
+	"context"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+)
+
+// MaxHeadRecord bounds an encoded head record before it is decoded (the server's head size limit).
+const MaxHeadRecord = 64 << 10
+
+// HeadRecord is how a signed head is stored and served (04 SY-5): the encoded SignedHead and the triples that are
+// new or changed relative to its predecessor, so that a reader knows which blobs to fetch. The change list is not
+// signed; a wrong list fails the flat hash or the blob checks (HD-5, HD-7).
+type HeadRecord struct {
+	Head    []byte         `cbor:"head"`
+	Changes []items.Triple `cbor:"changes"`
+}
+
+// Encode returns the canonical encoding of the record.
+func (r *HeadRecord) Encode() []byte { return must(cbor.Marshal(r)) }
+
+// DecodeHeadRecord decodes a head record strictly (size limit, canonical CBOR, no unknown keys). The head inside
+// is decoded by core/items when the chain is accepted. Failures are ErrMalformed.
+func DecodeHeadRecord(b []byte) (*HeadRecord, error) {
+	if len(b) > MaxHeadRecord {
+		return nil, ErrMalformed
+	}
+	var r HeadRecord
+	if err := cbor.Unmarshal(b, &r); err != nil {
+		return nil, ErrMalformed
+	}
+	return &r, nil
+}
+
+// step returns the record as a step of a head chain.
+func (r *HeadRecord) step() items.Step {
+	hs := make([]items.Hash, 0, len(r.Changes))
+	for _, t := range r.Changes {
+		hs = append(hs, t.Blob)
+	}
+	return items.Step{Head: r.Head, Changes: hs}
+}
+
+// SyncVault syncs one vault in the order of SY-4: the vault log (FR-2, FR-6, AN-1), then the heads after the last
+// accepted head (HD-2…HD-6), then the blobs of new triples and of every accepted triple not held (HD-7). It returns
+// the revisions of the accepted chain.
+func (e *Engine) SyncVault(ctx context.Context, vault ID) ([]*items.Revision, error) {
+	var revs []*items.Revision
+	err := e.run(ctx, func(w *ClientState) error {
+		r, err := e.syncVault(ctx, w, vault)
+		revs = r
+		return err
+	})
+	return revs, err
+}
+
+// SyncVaultLog syncs only the log of a vault (FR-2, FR-6, AN-1). After a restart a client syncs the vault log,
+// loads the vault's keys (LoadKeyring, AddTK, Keyring.AddEnvelope, which check tk_commit against the log) and then
+// syncs the heads with SyncVault.
+func (e *Engine) SyncVaultLog(ctx context.Context, vault ID) error {
+	return e.run(ctx, func(w *ClientState) error { return e.syncVaultLog(ctx, w, vault, e.vault(vault)) })
+}
+
+func (e *Engine) syncVault(ctx context.Context, w *ClientState, id ID) ([]*items.Revision, error) {
+	v := e.vault(id)
+	if err := e.syncVaultLog(ctx, w, id, v); err != nil {
+		return nil, err
+	}
+	return e.syncHeads(ctx, w, id, v)
+}
+
+// syncVaultLog advances the vault log against its high-water mark. A copy that does not hold the mark's position
+// (after a restart) is rebuilt as a candidate, so that a rejected response leaves the copy unchanged.
+func (e *Engine) syncVaultLog(ctx context.Context, w *ClientState, id ID, v *vaultReplica) error {
+	hwm, _ := lookup(w.Logs.Vaults, id[:], hwmKey)
+	served, err := e.fetchLog(ctx, vaultLog(id), from(v.log.Len()))
+	if err != nil {
+		return err
+	}
+	cand := v.log
+	if short(v.log.Len(), hwm.HWM) {
+		cand, _ = logs.ReplayVault(id, resolver{e}, v.log.Entries()) // entries were validated before
+	}
+	if err := cand.Sync(served); err != nil {
+		return classify(err)
+	}
+	if err := contains(cand, hwm.HWM); err != nil {
+		return err
+	}
+	v.log = cand
+	e.auth.AddVault(cand)
+	if cand.Len() == 0 {
+		return nil
+	}
+	last, _ := cand.Entry(cand.Len() - 1)
+	w.Logs.Vaults = upsert(w.Logs.Vaults, LogHWM{ID: id, HWM: last.Ref()}, hwmKey)
+	return nil
+}
+
+func headKey(h HeadState) []byte { return h.Vault[:] }
+
+// syncHeads fetches the head records from the last accepted head on and accepts the chain after it.
+func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultReplica) ([]*items.Revision, error) {
+	cur, has := v.state.Head()
+	start := uint64(0)
+	if has {
+		start = cur.Seq
+	}
+	raw, err := e.cfg.Transport.GetHeads(ctx, id, start)
+	if err != nil {
+		return nil, err
+	}
+	recs, err := decodeRecords(raw)
+	if err != nil {
+		return nil, err
+	}
+	if has {
+		recs, err = dropAccepted(recs, cur)
+		if err != nil {
+			return nil, err
+		}
+	}
+	blobs, err := e.fetchBlobs(ctx, id, v, recs)
+	if err != nil {
+		return nil, err
+	}
+	if err := v.state.CheckBlobs(blobs); err != nil {
+		return nil, classify(err)
+	}
+	steps := make([]items.Step, 0, len(recs))
+	for _, r := range recs {
+		steps = append(steps, r.step())
+	}
+	revs, err := v.state.AcceptChain(e.Reader(), steps, blobs)
+	if err != nil {
+		return nil, classify(err)
+	}
+	v.blobs = items.BlobMap{}
+	for _, t := range v.state.Triples() {
+		v.blobs[t.Blob] = blobs[t.Blob]
+	}
+	if snap, ok := v.state.Snapshot(); ok {
+		w.Heads = upsert(w.Heads, headState(snap), headKey)
+	}
+	return revs, nil
+}
+
+func decodeRecords(raw [][]byte) ([]*HeadRecord, error) {
+	out := make([]*HeadRecord, 0, len(raw))
+	for _, b := range raw {
+		r, err := DecodeHeadRecord(b)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// dropAccepted removes the client's last accepted head from the front of the served records. A server that serves
+// nothing from that position ends below the client's head (rollback). A different first record stays and is
+// classified by core/items (rollback, fork or missing).
+func dropAccepted(recs []*HeadRecord, cur items.HeadRef) ([]*HeadRecord, error) {
+	if len(recs) == 0 {
+		return nil, errNoHead
+	}
+	sh, err := items.DecodeSignedHead(recs[0].Head)
+	if err != nil {
+		return recs, nil
+	}
+	if sh.HeadHash != cur.Hash {
+		return recs, nil
+	}
+	return recs[1:], nil
+}
+
+// fetchBlobs returns the blobs of the accepted triples (held or fetched) and of the records' changes, by blob hash.
+func (e *Engine) fetchBlobs(ctx context.Context, id ID, v *vaultReplica, recs []*HeadRecord) (items.BlobMap, error) {
+	out := items.BlobMap{}
+	var refs []BlobRef
+	for _, t := range v.state.Triples() {
+		b, ok := v.blobs[t.Blob]
+		if ok {
+			out[t.Blob] = b
+			continue
+		}
+		refs = append(refs, BlobRef{Item: ID(t.Item), Rev: t.Rev})
+	}
+	for _, r := range recs {
+		for _, t := range r.Changes {
+			refs = append(refs, BlobRef{Item: ID(t.Item), Rev: t.Rev})
+		}
+	}
+	if len(refs) == 0 {
+		return out, nil
+	}
+	got, err := e.cfg.Transport.GetBlobs(ctx, id, refs)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range got {
+		out[items.Hash(crypto.Hash(b.Bytes))] = b.Bytes
+	}
+	return out, nil
+}
+
+// Position returns the usable head of a vault log and the epoch in force there: the values a writer seals new
+// revisions with (IT-4, IT-6).
+func (e *Engine) Position(vault ID) (items.LogRef, uint64) {
+	l := e.vault(vault).log
+	return toItemsRef(l.Head()), l.Epoch()
+}
+
+// NextHead builds the head that commits changes on top of the accepted head at the vault log's usable head
+// (items.VaultState.NextHead).
+func (e *Engine) NextHead(vault ID, identity *crypto.AuthorityKeys, changes []*items.Sealed) (*items.Step, error) {
+	p, _ := e.Position(vault)
+	return e.vault(vault).state.NextHead(identity, p, e.Author(), changes)
+}
+
+// WriteHead uploads the sealed revisions and the head record of step (SY-3: a lost race for the head position is
+// ErrConflict; sync, rebase and write rev + 1 again) and then syncs the vault, which accepts the own head like any
+// other.
+func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, sealed []*items.Sealed) ([]*items.Revision,
+	error) {
+	sh, err := items.DecodeSignedHead(step.Head)
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	t := e.cfg.Transport
+	changes := make([]items.Triple, 0, len(sealed))
+	for _, s := range sealed {
+		if err := t.PutBlob(ctx, vault, BlobData{Item: ID(s.Header.Item), Rev: s.Header.Rev, Bytes: s.Bytes}); err != nil {
+			return nil, err
+		}
+		changes = append(changes, s.Triple())
+	}
+	rec := HeadRecord{Head: step.Head, Changes: changes}
+	h := HeadAppend{Seq: sh.Head.Seq, Prev: (*Hash)(sh.Head.Prev), Hash: Hash(sh.HeadHash), Record: rec.Encode()}
+	if err := t.PutHead(ctx, vault, h); err != nil {
+		return nil, err
+	}
+	return e.SyncVault(ctx, vault)
+}
+
+// AppendAccount uploads account-log entries that the device already validated and committed, in order, and syncs
+// the account log.
+func (e *Engine) AppendAccount(ctx context.Context, entries []*logs.Entry) ([]Notice, error) {
+	if err := e.appendAll(ctx, entries); err != nil {
+		return nil, err
+	}
+	return e.SyncAccount(ctx)
+}
+
+// AppendVault uploads the entries of one vault log in order (a genesis registers the vault first) and syncs the
+// vault log (not its heads).
+func (e *Engine) AppendVault(ctx context.Context, vault ID, entries []*logs.Entry) error {
+	for _, en := range entries {
+		if en.Log != vaultLog(vault) {
+			return ErrInvalid
+		}
+		if en.Seq == 0 {
+			if err := e.cfg.Transport.CreateVault(ctx, vault); err != nil {
+				return err
+			}
+		}
+	}
+	if err := e.appendAll(ctx, entries); err != nil {
+		return err
+	}
+	return e.SyncVaultLog(ctx, vault)
+}
+
+func (e *Engine) appendAll(ctx context.Context, entries []*logs.Entry) error {
+	for _, en := range entries {
+		a := Append{Seq: en.Seq, Prev: en.Prev, Hash: en.Hash(), Bytes: en.Encode()}
+		if err := e.cfg.Transport.AppendLog(ctx, en.Log, a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// WrapRecipient returns the recipient tag under which a wrap of the given kind is stored ("wrap/identity",
+// "wrap/ak-prev", "wrap/keyring").
+func WrapRecipient(kind string) []byte { return []byte("wrap/" + kind) }
+
+// Publish stores everything an account operation produced (account.Output): the account-log entries (then the
+// account log is synced), the AK envelopes under the recipient's kid with the position of the entry they name, the
+// wraps under WrapRecipient, and the personal-vault entries (then the personal vault log is synced).
+func (e *Engine) Publish(ctx context.Context, out *account.Output) error {
+	if err := e.appendAll(ctx, out.Account); err != nil {
+		return err
+	}
+	if _, err := e.SyncAccount(ctx); err != nil {
+		return err
+	}
+	t := e.cfg.Transport
+	l := e.cfg.Account.Log()
+	for _, env := range out.Envelopes {
+		seq, _ := l.Find(env.Entry) // the entries were synced above
+		if _, err := t.PutEnvelope(ctx, Envelope{ID: logs.NewID(), Recipient: env.Recipient[:], LogSeq: &seq,
+			Payload: env.Bytes}); err != nil {
+			return err
+		}
+	}
+	for _, b := range out.Blobs {
+		if _, err := t.PutEnvelope(ctx, Envelope{ID: logs.NewID(), Recipient: WrapRecipient(b.Kind), Payload: b.Bytes}); err != nil {
+			return err
+		}
+	}
+	if len(out.Vault) == 0 {
+		return nil
+	}
+	return e.AppendVault(ctx, out.Vault[0].Log.ID, out.Vault)
+}
+
+// LoadKeyring syncs the personal vault log, fetches the keyring wraps of the own account and adds every TK of the
+// personal vault that opens under the device's current AK and passes tk_commit (TK-1, TK-2). It returns the number
+// of keys added. Wraps under older AK epochs need the ak-prev chain and are not opened here.
+func (e *Engine) LoadKeyring(ctx context.Context, d *account.Device) (int, error) {
+	pv, _ := d.Log().PersonalVault()
+	n := 0
+	err := e.run(ctx, func(w *ClientState) error {
+		v := e.vault(pv)
+		if err := e.syncVaultLog(ctx, w, pv, v); err != nil {
+			return err
+		}
+		envs, err := e.cfg.Transport.GetEnvelopes(ctx, WrapRecipient(account.BlobKeyring), 0)
+		if err != nil {
+			return err
+		}
+		for ep := uint64(0); ep <= v.log.Epoch(); ep++ {
+			n += e.openKeyring(d, v.log, ep, envs)
+		}
+		return nil
+	})
+	return n, err
+}
+
+// openKeyring adds the TK of one epoch from the first wrap that opens; it returns 1 if one did.
+func (e *Engine) openKeyring(d *account.Device, v *logs.VaultLog, epoch uint64, envs []Envelope) int {
+	for _, env := range envs {
+		tk, err := d.OpenKeyring(v, epoch, env.Payload)
+		if err != nil {
+			continue
+		}
+		e.keys.put(v.Vault(), epoch, tk)
+		return 1
+	}
+	return 0
+}
+
+// OpenAK fetches the AK envelopes addressed to the authority keys and opens the one of the newest entry that
+// delivers an AK to it (AK-3, LatestAKDelivery). The genesis authority before any rotation has none (ErrNotFound).
+func (e *Engine) OpenAK(ctx context.Context, keys *crypto.AuthorityKeys) (crypto.Secret, error) {
+	l := e.cfg.Account.Log()
+	d, ok := l.LatestAKDelivery(keys.Kid())
+	if !ok {
+		return nil, ErrNotFound
+	}
+	kid := keys.Kid()
+	envs, err := e.cfg.Transport.GetEnvelopes(ctx, kid[:], 0)
+	if err != nil {
+		return nil, err
+	}
+	var last error = ErrNotFound
+	for _, env := range envs {
+		ak, _, err := l.OpenAK(keys, d.Entry.Hash, nil, env.Payload)
+		if err == nil {
+			return ak, nil
+		}
+		last = err
+	}
+	return nil, last
+}
+
+// LoadIdentity fetches the identity wraps of the own account and loads the identity of the current epoch into the
+// device (ID-K1, account.Device.LoadIdentity). If no wrap opens it returns the last failure (account.ErrIdentity).
+func (e *Engine) LoadIdentity(ctx context.Context, d *account.Device) error {
+	envs, err := e.cfg.Transport.GetEnvelopes(ctx, WrapRecipient(account.BlobIdentity), 0)
+	if err != nil {
+		return err
+	}
+	var last error = account.ErrIdentity
+	for _, env := range envs {
+		err := d.LoadIdentity(env.Payload)
+		if err == nil {
+			return nil
+		}
+		last = err
+	}
+	return last
+}

@@ -1,0 +1,196 @@
+package sync
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+)
+
+func TestMustPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("must did not panic")
+		}
+	}()
+	must(0, errors.New("x"))
+}
+
+func TestErrorIs(t *testing.T) {
+	for _, c := range []struct {
+		err    Error
+		target error
+		want   bool
+	}{
+		{ErrRollback, items.ErrRollback, true},
+		{ErrFork, items.ErrFork, true},
+		{ErrMissing, items.ErrMissing, true},
+		{ErrRollback, items.ErrFork, false},
+		{ErrState, items.ErrRollback, false},
+	} {
+		if got := errors.Is(c.err, c.target); got != c.want {
+			t.Errorf("errors.Is(%v, %v) = %v", c.err, c.target, got)
+		}
+	}
+	if classify(nil) != nil {
+		t.Fatal("classify(nil)")
+	}
+	other := errors.New("other")
+	if got := classify(other); got.Error() != other.Error() {
+		t.Fatal("classify must pass other errors through")
+	}
+	for _, c := range []struct{ in, want error }{
+		{items.ErrRollback, ErrRollback}, {logs.ErrRollback, ErrRollback}, {items.ErrFork, ErrFork},
+		{logs.ErrFork, ErrFork}, {items.ErrMissing, ErrMissing}, {items.ErrAnchorPending, logs.ErrAnchorPending},
+	} {
+		got := classify(c.in)
+		if !errors.Is(got, c.want) || !errors.Is(got, c.in) {
+			t.Errorf("classify(%v) = %v", c.in, got)
+		}
+	}
+}
+
+func TestCanWrite(t *testing.T) {
+	for r, want := range map[logs.Role]bool{logs.RoleWrite: true, logs.RoleAdmin: true, logs.RoleRead: false, logs.RoleNone: false} {
+		if canWrite(r) != want {
+			t.Errorf("canWrite(%q)", r)
+		}
+	}
+}
+
+func TestFileStoreFailures(t *testing.T) {
+	dir := t.TempDir()
+	f := FileStore{Dir: dir}
+	boom := errors.New("boom")
+	defer func(w func(*os.File, []byte) error, s func(string) error) { writeFile, syncDirectory = w, s }(writeFile, syncDirectory)
+	writeFile = func(*os.File, []byte) error { return boom }
+	if err := f.Save("state", []byte("x")); !errors.Is(err, boom) {
+		t.Fatalf("write failure: %v", err)
+	}
+	writeFile = writeSync
+	syncDirectory = func(string) error { return boom }
+	if err := f.Save("state", []byte("x")); !errors.Is(err, boom) {
+		t.Fatalf("dir sync failure: %v", err)
+	}
+	syncDirectory = syncDir
+	// writeSync on a closed file and syncDir on a missing directory fail.
+	tmp, err := os.CreateTemp(dir, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = tmp.Close()
+	if writeSync(tmp, []byte("x")) == nil {
+		t.Fatal("writeSync on a closed file")
+	}
+	if syncDir(filepath.Join(dir, "missing")) == nil {
+		t.Fatal("syncDir on a missing directory")
+	}
+}
+
+func TestOpenStateCrafted(t *testing.T) {
+	key := bytes.Repeat([]byte{1}, 32)
+	holder, other := logs.ID{1}, logs.ID{2}
+	s := &ClientState{V: 1, Holder: other, Joined: JoinedGenesis, Status: StatusConfirmed, Counter: 3}
+	seal := func(adHolder ID, adCounter, fileCounter uint64, st *ClientState) []byte {
+		ad := must(cbor.Marshal(stateAD{Holder: adHolder, File: StateFile, Counter: adCounter}))
+		ct := must(crypto.CAEADSeal(key, labelState, ad, st.Encode()))
+		return must(cbor.Marshal(sealedFile{V: 1, Counter: fileCounter, Sealed: ct}))
+	}
+	// The file opens for holder but the state names another holder.
+	if _, err := OpenState(key, holder, seal(holder, 3, 3, s)); !errors.Is(err, ErrState) {
+		t.Fatalf("holder mismatch: %v", err)
+	}
+	// The state's counter differs from the file's.
+	s.Holder = holder
+	if _, err := OpenState(key, holder, seal(holder, 4, 4, s)); !errors.Is(err, ErrState) {
+		t.Fatalf("counter mismatch: %v", err)
+	}
+	if _, err := OpenState(key, holder, seal(holder, 3, 3, s)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResolverOutsideCall(t *testing.T) {
+	e := &Engine{peers: map[ID]*LogReplica{}}
+	if _, err := e.peer(logs.ID{9}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown peer outside a call: %v", err)
+	}
+	if _, err := (resolver{e}).Org(logs.OrgRef{}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestDecodeRendezvous(t *testing.T) {
+	req := must(cbor.Marshal(rendezvousRequest{Msg: []byte{1}, MAC: []byte{2}}))
+	resp := must(cbor.Marshal(rendezvousResponse{Envelope: []byte{1}, MAC: []byte{2}}))
+	if _, err := decodeRequest(req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeResponse(resp); err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range map[string]error{
+		"req-large":  second(decodeRequest(make([]byte, MaxRendezvousRequest+1))),
+		"req-cbor":   second(decodeRequest([]byte{0xff})),
+		"resp-large": second(decodeResponse(make([]byte, MaxRendezvousResponse+1))),
+		"resp-cbor":  second(decodeResponse([]byte{0xff})),
+	} {
+		if !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
+
+func TestDecodeGossipPayload(t *testing.T) {
+	good := gossipPayload{Logs: Logs{}, Heads: []HeadRef{{Vault: ID{1}}, {Vault: ID{2}}}}
+	if _, err := decodeGossipPayload(must(cbor.Marshal(good))); err != nil {
+		t.Fatal(err)
+	}
+	unsortedLogs := gossipPayload{Logs: Logs{Vaults: []LogHWM{{ID: ID{2}}, {ID: ID{1}}}}}
+	unsortedHeads := gossipPayload{Heads: []HeadRef{{Vault: ID{2}}, {Vault: ID{1}}}}
+	for name, b := range map[string][]byte{
+		"cbor":           {0xff},
+		"unsorted-logs":  must(cbor.Marshal(unsortedLogs)),
+		"unsorted-heads": must(cbor.Marshal(unsortedHeads)),
+	} {
+		if _, err := decodeGossipPayload(b); !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func FuzzDecodeRendezvous(f *testing.F) {
+	f.Add(must(cbor.Marshal(rendezvousRequest{Msg: []byte{1}, MAC: []byte{2}})))
+	f.Add(must(cbor.Marshal(rendezvousResponse{Envelope: []byte{1}, MAC: []byte{2}})))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if r, err := decodeRequest(b); err == nil {
+			if !bytes.Equal(must(cbor.Marshal(r)), b) {
+				t.Fatal("request does not re-encode")
+			}
+		}
+		if r, err := decodeResponse(b); err == nil {
+			if !bytes.Equal(must(cbor.Marshal(r)), b) {
+				t.Fatal("response does not re-encode")
+			}
+		}
+	})
+}
+
+func FuzzDecodeGossipPayload(f *testing.F) {
+	f.Add(must(cbor.Marshal(gossipPayload{Heads: []HeadRef{{Vault: ID{1}}}})))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if p, err := decodeGossipPayload(b); err == nil {
+			if !bytes.Equal(must(cbor.Marshal(p)), b) {
+				t.Fatal("payload does not re-encode")
+			}
+		}
+	})
+}

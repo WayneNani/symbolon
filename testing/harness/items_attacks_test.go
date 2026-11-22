@@ -4,9 +4,11 @@ package harness_test
 // server is modelled by what it can do to the bytes it serves: modify, swap, replay, drop, roll back. Where a row
 // needs an adversary that holds keys (a malicious writer, F1-style key leakage), the scenario says so.
 //
-// core/sync does not exist yet: items.ErrRollback, items.ErrFork and items.ErrMissing stand in for sync.ErrRollback,
-// sync.ErrFork and sync.ErrMissing. The log authority is a fake with the semantics of core/logs; its
-// errItemsUnauthorised stands in for logs.ErrUnauthorised.
+// These scenarios exercise core/items directly with a fake log authority (the semantics of core/logs; its
+// errItemsUnauthorised stands in for logs.ErrUnauthorised), so they assert the core/items stand-ins items.ErrRollback,
+// items.ErrFork and items.ErrMissing. core/sync maps them to sync.ErrRollback, sync.ErrFork and sync.ErrMissing (and
+// sync's errors match the stand-ins); the end-to-end parts through core/sync and the harness are in
+// sync_attacks_test.go (rollbackEndToEnd for R14).
 
 import (
 	"bytes"
@@ -587,6 +589,7 @@ func TestRule_R14_RollbackAndDeletion(t *testing.T) {
 	if _, err := fresh.AcceptChain(w.reader, []items.Step{s2, s3}, w.blobs); err != nil {
 		t.Fatal(err)
 	}
+	rollbackEndToEnd(t)
 }
 
 func TestRule_H1_HeadOrdering(t *testing.T) {

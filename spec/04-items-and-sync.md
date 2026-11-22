@@ -116,7 +116,10 @@ revision. An empty vault hashes `CBOR([])`.
   accepted head `h_k` (`prev` = `head_hash(h_{i−1})`, `seq` + 1 each). A head that does not extend the client's last
   accepted head is a rollback (`sync.ErrRollback`) or a fork (`sync.ErrFork`).
 - HD-3: each head's signature verifies under its author's identity at `author.ref` (SR-2, AN-1), and the author holds
-  `write` or `admin` in the vault-log state at `head.vault_log`.
+  `write` or `admin` in the vault-log state at `head.vault_log`. A head signed by an identity that a later `rotate`
+  superseded is anchored by a later head of the same account in the chain with `author.ref.seq` at or after the
+  rotation, or (OI-26) by a later vault-log entry, after `head.vault_log` and signed by another principal, after which
+  the author holds neither `write` nor `admin`; otherwise the chain is not accepted (`logs.ErrAnchorPending`).
 - HD-4: `vault_log.seq` never decreases along the chain, and every `vault_log` is in the client's validated vault log.
 - HD-5 (diff): the triples of `h_i` differ from those of `h_{i−1}` only by new items (`rev = 0`) and by revisions
   `rev + 1` of existing items; no triple disappears. Every new or changed triple refers to a blob whose header has the
@@ -135,12 +138,21 @@ revision. An empty vault hashes `CBOR([])`.
 
 - SY-1: `Sync(vault, since)` returns vault-log entries after the client's vault-log HWM, signed heads after its head
   HWM and the blobs referenced by new triples. The client fetches account logs of authors and signers as needed
-  (SR-2). Transport is Connect; payloads are opaque bytes.
+  (SR-2). Transport is Connect; payloads are opaque bytes. The client asks for log entries and head records from its
+  last validated position on (inclusive), so that a server that serves less than that is a rollback and a different
+  object at that position a fork (FR-2, HD-2); it fetches the blobs of the new triples and, after a restart, of every
+  triple of its accepted head (HD-7). Implemented in `core/sync` (`Engine.SyncVault`).
 - SY-2: server-sent events only announce "vault X has a new head". They carry no content.
 - SY-3 (conflicts): the server accepts one write per head position (`prev` must be the current head); the losing client
   re-bases on the new head and writes `rev + 1` again. Both revisions stay in history.
 - SY-4: the client processes the vault log before heads, and heads before blobs; it never shows content from a head it
   has not accepted.
+- SY-5 (head records): the server cannot read heads, so it cannot tell which blobs a head references. A head is
+  stored and served as `HeadRecord = {head: bytes, changes: [ [item, rev, blob_hash], … ]}`: `head` is the encoded
+  `SignedHead`, `changes` the triples that are new or changed relative to the predecessor (for the first head: all
+  triples). `changes` is not signed; a wrong list makes the client fetch other blobs or none, which fails HD-5 or the
+  flat hash (HD-7). Records are at most 64 KiB (the server's head size limit); a writer with more changes splits them
+  over several heads.
 
 ## 4. Attachments
 

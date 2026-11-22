@@ -24,7 +24,7 @@ ClientState = {
   min_version: uint,                                   # §2.1
   ak_epoch:    uint,                                   # newest AK epoch held in the local cache
   logs:        { account: LogRef, orgs: [ { id, hwm: LogRef } ], vaults: [ { id, hwm: LogRef } ] },
-  heads:       [ { vault: id, seq: uint, hash: hash } ],          # last accepted head per vault (HD-2)
+  heads:       [ HeadState ],                                     # last accepted head per vault (HD-2), §2.3
   peers:       [ Pin ],
   orgs:        [ { org: OrgRef, state: "tofu" | "verified", since: uint } ],
   machines:    [ { machine: id, kid: kid, verified: uint } ],      # fingerprints this user compared (MK-2)
@@ -35,7 +35,9 @@ Pin = { account: AccountRef, state: "tofu" | "verified", since: uint, ?verified:
       # seen = highest validated position of that account's log
 ```
 
-Arrays are sorted by their first field and contain each id once.
+Arrays are sorted by their first field and contain each id once. A zero `LogRef` (all-zero hash) means "nothing
+validated yet". `verified` is absent when the pin was never verified. The gossip entry whose `authority` is the
+holder itself records its own last upload (§7). Implemented in `core/sync` (`ClientState`, `DecodeState`).
 
 ### 2.1 Minimum format version
 
@@ -55,6 +57,26 @@ Stored by the platform module beside the state file, never in it:
 
 `KEK_dev` requires user presence (DV-3). Passkey and recovery authorities have no stored key material (02 §3.1).
 
+### 2.3 Head state (OI-24)
+
+```
+HeadState = { vault: id, seq: uint, hash: hash,                   # the 07 head reference (handover, gossip)
+              head: Head,                                         # the accepted head itself (04 §2)
+              items: [ [item, rev, blob_hash], … ],               # its triples, sorted by item (HD-7)
+              ik_kids: bytes,                                     # every ik_kid seen in the vault (IT-5): sorted
+                                                                  #   16-byte ids, concatenated
+              authors: [ { account: id, seq: uint } ] }           # highest author.ref.seq per account (HD-6)
+```
+
+- CS-9: a client persists, per vault, everything it needs to continue the head chain after a restart without
+  re-validating its history: the head (for HD-2, HD-4), the triples (HD-5, HD-7), the ik_kids (IT-5) and the author
+  positions (HD-6). On load it checks that `vault`, `seq` and `hash` match `head`, that `ik_kids` is a strictly
+  ascending list of ids, that the triples are unique and hash to `head.items`, and that the head author's position
+  is recorded (`items.RestoreVaultState`); a mismatch is a corrupt state (`sync.ErrState`). Blobs are not part of the
+  state; the client fetches the blobs of the restored triples again and checks them (HD-7, `sync.ErrMissing`).
+- `ik_kids` is a byte string rather than an array so that vaults with more than 65 536 revisions in their history
+  stay within the CBOR element limit (EN-6); the state document itself is bounded by 16 MiB.
+
 ## 3. Protection
 
 - CS-2: the state file and every local cache file (log entries, signed heads, item blobs, envelopes, the decrypted
@@ -64,6 +86,14 @@ Stored by the platform module beside the state file, never in it:
 - CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is
   reachable. It is wrapped under `KEK_dev` only.
 - CS-4: writes are atomic (write new file, sync, rename). `counter` increases by one per write of the state file.
+  A stored file is `{v: 1, counter: uint, sealed: bytes}` with `sealed` the CAEAD of CS-2: the counter travels in
+  clear because it is part of the associated data; the decrypted state must carry the same `counter` and `holder`
+  (`sync.SealState`, `sync.OpenState`).
+- CS-10: a client advances its persisted state only by complete operations: a sync that fails at any point (a
+  rejected entry, head, blob, gossip or handover position) leaves the persisted high-water marks, heads and pins as
+  they were. In-memory copies may hold validated entries beyond them; those are lower bounds as well. A fresh
+  in-memory copy (after a restart) first validates a served log in a scratch copy against the persisted mark, so
+  that a rollback or fork presented after a restart cannot replace the copy.
 - CS-5: a local attacker who replaces the state file by an older copy is outside the threat model (compromised
   endpoint). Platforms with a rollback-resistant counter (TPM NV index, Android rollback-resistant keys) MAY bind
   `counter` to it.
@@ -94,8 +124,10 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
 
 - HO-1: per log and per vault head the receiver takes the higher position and validates up to it; if the server does
   not serve it, that is a rollback (`ErrRollback`). The same seq with different hashes is a fork alarm (FR-2).
-- HO-2: pins are merged by account id: `verified` wins over `tofu`; the earlier `since` is kept. Two different genesis
-  kids for the same account id are not resolved automatically: the account is marked as key change (PN-3).
+- HO-2: pins are merged by account id: `verified` wins over `tofu`; the earlier `since` (and the earlier `verified`)
+  is kept; `seen` is the higher position (the same seq with different hashes is a fork alarm). Two different genesis
+  kids for the same account id are not resolved automatically: the own pin stays and the account is reported as key
+  change (PN-3).
 - HO-3: `min_version` = max of both. Machine fingerprints are merged by machine id; a conflicting kid is shown.
 - HO-4: no key material is part of the handover; AK travels in the `ak` envelope only, TKs come from the keyring and
   grants.
@@ -122,12 +154,17 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
 
 - XC-1: on every sync, at most once per hour, each confirmed device stores
   `CAEAD(AK_e, "state-gossip", {account, authority, epoch: e, counter}, CBOR{logs, heads, time})` with the server.
-  `counter` increases per upload.
+  `counter` increases per upload. The stored record is `{authority: id, epoch: uint, counter: uint, sealed: bytes}`
+  (the associated data travels in clear); `heads` are 07 head references `{vault, seq, hash}`.
 - XC-2: devices fetch the gossip of all active device authorities of the account, ignore counters they have already
   seen (§2 `gossip`) and compare: a higher HWM elsewhere means "fetch and validate up to it" (a refusal by the server
   is a rollback); the same position with a different hash is a fork alarm.
 - XC-3: gossip is a hint. It never makes a client accept state; it only triggers fetching and alarms. A removed
-  authority cannot produce gossip under `AK_{e+1}`.
+  authority cannot produce gossip under `AK_{e+1}`. Records that do not decode, that name an authority which is not
+  an active device of the account (or the holder itself), that use another AK epoch than the reader's, whose counter
+  was already seen, or that do not open are ignored. A reported head older than the reader's own is not compared:
+  the reporting device detects the divergence when it sees the reader's gossip (it cannot extend its chain to the
+  reader's head).
 - XC-4: the device list shows, per active device, when its gossip was last seen; it warns if an active device has not
   been seen for 7 days (the server may be withholding it).
 - XC-5 (phase 4): head gossip with contacts or an external witness extends the check beyond the own devices.

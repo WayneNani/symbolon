@@ -1,0 +1,169 @@
+package sync
+
+import (
+	"context"
+
+	"github.com/WayneNani/symbolon/core/logs"
+)
+
+// Handover returns this holder's handover for a new or confirmed device (07 §5): high-water marks, heads, pins,
+// org pins, machine fingerprints and the minimum format version. It carries no key material (HO-4).
+func (e *Engine) Handover() []byte {
+	s := e.st
+	h := Handover{Logs: s.Logs, Heads: headRefs(s.Heads), Peers: s.Peers, Orgs: s.Orgs, Machines: s.Machines,
+		MinVersion: s.MinVersion}
+	return h.Encode()
+}
+
+// MergeHandover merges a handover received in a pairing or confirmation envelope (07 §5):
+//
+//   - HO-1: per log and head the higher position is fetched and validated; a position the server does not serve is
+//     ErrRollback, the same position with another hash ErrFork. Org-log marks are taken over (org logs are synced
+//     from phase 2 on).
+//   - HO-2: pins are merged by account: verified wins over tofu, the earlier since is kept, the higher seen position
+//     is kept (equal seq with another hash is ErrFork). Two genesis kids for one account are not resolved: the own pin
+//     stays and the account is reported as a key change (PN-3).
+//   - HO-3: min_version is the maximum of both (logs.ErrUnsupportedVersion if it exceeds this client's version);
+//     org pins and machine fingerprints are merged by id; a conflicting genesis or kid is reported.
+//
+// It returns the ids of accounts, orgs and machines with conflicting keys. On error nothing is persisted.
+func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
+	h, err := DecodeHandover(raw)
+	if err != nil {
+		return nil, err
+	}
+	var conflicts []ID
+	err = e.run(ctx, func(w *ClientState) error {
+		w.MinVersion = max(w.MinVersion, h.MinVersion)
+		if w.MinVersion > logs.Version {
+			return logs.ErrUnsupportedVersion
+		}
+		if err := e.compare(ctx, w, h.Logs, h.Heads); err != nil {
+			return err
+		}
+		for _, o := range h.Logs.Orgs {
+			merged, err := mergeHWM(w.Logs.Orgs, o)
+			if err != nil {
+				return err
+			}
+			w.Logs.Orgs = merged
+		}
+		c, err := mergePins(w, h.Peers)
+		if err != nil {
+			return err
+		}
+		conflicts = append(c, mergeOrgs(w, h.Orgs)...)
+		conflicts = append(conflicts, mergeMachines(w, h.Machines)...)
+		return nil
+	})
+	return conflicts, err
+}
+
+// mergeHWM keeps the higher of two marks of one log; equal seqs with other hashes are a fork.
+func mergeHWM(list []LogHWM, in LogHWM) ([]LogHWM, error) {
+	own, ok := lookup(list, in.ID[:], hwmKey)
+	if !ok {
+		return upsert(list, in, hwmKey), nil
+	}
+	ref, err := higher(own.HWM, in.HWM)
+	if err != nil {
+		return nil, err
+	}
+	return upsert(list, LogHWM{ID: in.ID, HWM: ref}, hwmKey), nil
+}
+
+// higher returns the higher of two positions of one log (ErrFork for equal seqs with other hashes).
+func higher(a, b LogRef) (LogRef, error) {
+	if a.Seq > b.Seq {
+		return a, nil
+	}
+	if a.Seq < b.Seq {
+		return b, nil
+	}
+	if a.Hash != b.Hash {
+		return LogRef{}, ErrFork
+	}
+	return a, nil
+}
+
+// mergePins applies HO-2.
+func mergePins(w *ClientState, in []Pin) ([]ID, error) {
+	var conflicts []ID
+	for _, p := range in {
+		own, ok := lookup(w.Peers, pinKey(p), pinKey)
+		if !ok {
+			w.Peers = upsert(w.Peers, p, pinKey)
+			continue
+		}
+		if own.Account.Genesis != p.Account.Genesis {
+			conflicts = append(conflicts, own.Account.Account)
+			continue
+		}
+		seen, err := higher(own.Seen, p.Seen)
+		if err != nil {
+			return nil, err
+		}
+		own.Seen = seen
+		own.Since = min(own.Since, p.Since)
+		if p.State == PinVerified {
+			own.State, own.Verified = PinVerified, earliest(own.Verified, p.Verified)
+		}
+		w.Peers = upsert(w.Peers, own, pinKey)
+	}
+	return conflicts, nil
+}
+
+// earliest returns the earlier of two optional verification times.
+func earliest(a, b *uint64) *uint64 {
+	if a == nil {
+		return b
+	}
+	if b == nil {
+		return a
+	}
+	v := min(*a, *b)
+	return &v
+}
+
+func orgKey(o OrgPin) []byte { return o.Org.Org[:] }
+
+// mergeOrgs merges org pins (HO-3): verified wins, the earlier since is kept, another genesis is a conflict.
+func mergeOrgs(w *ClientState, in []OrgPin) []ID {
+	var conflicts []ID
+	for _, o := range in {
+		own, ok := lookup(w.Orgs, orgKey(o), orgKey)
+		if !ok {
+			w.Orgs = upsert(w.Orgs, o, orgKey)
+			continue
+		}
+		if own.Org.Genesis != o.Org.Genesis {
+			conflicts = append(conflicts, own.Org.Org)
+			continue
+		}
+		own.Since = min(own.Since, o.Since)
+		if o.State == PinVerified {
+			own.State = PinVerified
+		}
+		w.Orgs = upsert(w.Orgs, own, orgKey)
+	}
+	return conflicts
+}
+
+func machineKey(m MachinePin) []byte { return m.Machine[:] }
+
+// mergeMachines merges machine fingerprints by machine id (HO-3); a conflicting kid is reported and the own entry
+// kept.
+func mergeMachines(w *ClientState, in []MachinePin) []ID {
+	var conflicts []ID
+	for _, m := range in {
+		own, ok := lookup(w.Machines, machineKey(m), machineKey)
+		if !ok {
+			w.Machines = upsert(w.Machines, m, machineKey)
+			continue
+		}
+		if own.Kid != m.Kid {
+			conflicts = append(conflicts, m.Machine)
+		}
+	}
+	return conflicts
+}

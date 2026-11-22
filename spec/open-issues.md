@@ -22,9 +22,7 @@ Draft 1. Decided issues are kept at the bottom for traceability.
 | OI-18 | Emergency access: Shamir k-of-n, waiting time, veto, new account-log entry types | 05 §14 | Specify and model | phase 3 |
 | OI-19 | Cost of re-anchoring and vault rotations after an account rotation for users in many vaults; batching | 03 §7, 05 §6 | Measure in phase 2 | phase 2 |
 | OI-20 | Support of WebAuthn `largeBlob` across platforms (CF-6) | 05 §3.1 | Part of the PRF matrix | phase 1 |
-| OI-24 | Client state (07) must persist per-vault seen `ik_kid`s (IT-5) and per-author account-log positions (HD-6), not only (vault, seq, hash) | 07 | Extend the ClientState schema with `core/sync` | phase 1 |
 | OI-25 | Revisions after a tombstone: allowed (undelete) or rejected? Currently allowed | 04 §1 | Decide with the trash/retention design (OI-5) | phase 1 |
-| OI-26 | AN-1 alternative anchor ("a later entry by another principal removes A's rights") not implemented at head level | 04 HD, 03 AN | Implement in `core/sync` with log knowledge | phase 1 |
 | OI-30 | Server uses hand-written pgx queries instead of sqlc (deviation from go-rls-template, due to audited set-returning definer functions) | server | Revisit when queries grow | phase 2 |
 
 ## Decided in draft 1
@@ -43,3 +41,5 @@ Draft 1. Decided issues are kept at the bottom for traceability.
 | OI-9, OI-27 | Server sessions: a fresh **Ed25519-only session key** per session, certified once by an authority's hybrid signature (`server-signin`) or a WebAuthn assertion (challenge binds the key), signs every request (`server-request`, 60 s window, nonce); formats, labels and rules SV-1…SV-8 in 05 §17, session signatures SS-1…SS-4 in 01 §6.1, vectors `session-sig.json`; implemented in `core/crypto` (SessionKey) and `server/internal/auth`. Machines (05 §10) are to sign in the same way with their bundle | 05 §17, 01 §6.1 |
 | OI-28 | Proof nonces are stored in Postgres (`app.proof_nonces`, unlogged, expiry capped at 2 minutes, bounded cleanup per call), shared by all instances and surviving server restarts; residual window only after a database crash (SV-8) | 05 §17, server |
 | OI-29 | The server cannot verify credentials and authorities against the account log; `RegisterAuthority` is a client claim and clients flag mismatches (02 LC-1, LC-2); `RegisterAuthority`/`RevokeAuthority` added to 05 §1, §3 (PR-5) and §4 | 02 §3.5, 05 §1, §3, §4 |
+| OI-24 | Client state persists, per vault, the accepted head itself, its triples, every ik_kid seen (IT-5, one byte string of sorted 16-byte ids) and the highest account-log position per author (HD-6); restoring checks head hash, flat hash and uniqueness (`items.RestoreVaultState`). Implemented in `core/sync` (`HeadState`) | 07 §2, §2.3 |
+| OI-26 | AN-1 alternative anchor at head level: a head by a superseded identity is also anchored by a later vault-log entry, signed by another principal, after which the author holds no write right; implemented in the `core/sync` write authority (`Authority.Writer` reports the identity as not superseded) | 04 HD-3, 03 AN-1 |

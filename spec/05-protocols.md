@@ -83,6 +83,10 @@ New device N                                             Existing device E (unlo
   both directions are authenticated by `K_p`.
 - PR-6: the pairing code is shown only on N's screen and travels through the user. Whoever sees the code and controls
   the server can pair a device; the UI says so ("only type codes shown on your own device").
+- PR-7 (rendezvous encoding): the opaque request the server stores is `CBOR{msg: U, mac: mac_u}` (pairing) or
+  `CBOR{msg: Q, mac: mac_q}` (confirmation, §3.1); the response is `CBOR{env, mac: mac_c | mac_r, head}`. E derives
+  `pid` from the typed code itself (HKDF as in step 1) to fetch U. Implemented in `core/sync` (`StartPairing`,
+  `Engine.ApprovePairing`, `FinishPairing` and the confirmation counterparts).
 
 ### 3.1 Head confirmation of a device that joined without pairing (formal finding F1)
 

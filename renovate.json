@@ -119,6 +119,15 @@
       "groupName": "go toolchain"
     },
     {
+      "description": "UI (ui/: npm packages and the Node version in ui/.nvmrc): releases at least two weeks old, exact versions, reviewed on their own",
+      "matchFileNames": [
+        "ui/**"
+      ],
+      "minimumReleaseAge": "14 days",
+      "rangeStrategy": "pin",
+      "groupName": "ui dependencies"
+    },
+    {
       "description": "Release and supply-chain tooling is reviewed on its own",
       "matchDepNames": [
         "sigstore/cosign",

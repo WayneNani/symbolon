@@ -1,0 +1,137 @@
+import type { ReactNode, Ref } from 'react';
+import { useAppInfo } from '../backend/context';
+import type { ListScope, Overview, VaultSection } from '../backend/types';
+import { VaultDot } from '../components/common';
+import { Icon, type IconName } from '../components/icons';
+import { Badge, Kbd } from '../components/ui/badge';
+import { useI18n } from '../i18n';
+import { cn } from '../lib/cn';
+import { shortcutLabel } from '../lib/keys';
+import type { AsyncState } from '../lib/useAsync';
+
+const SECTIONS: readonly VaultSection[] = ['personal', 'family', 'team', 'secrets'];
+
+export type View = { kind: 'items'; scope: ListScope } | { kind: 'security' };
+
+export interface SidebarProps {
+  overview: AsyncState<Overview>;
+  view: View;
+  searchText: string;
+  searchRef: Ref<HTMLInputElement>;
+  onSearch: (text: string) => void;
+  onView: (view: View) => void;
+  onPalette: () => void;
+  onLock: () => void;
+}
+
+function sameView(a: View, b: View): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export function Sidebar({ overview, view, searchText, searchRef, onSearch, onView, onPalette, onLock }: SidebarProps) {
+  const { t, tp } = useI18n();
+  const { platform } = useAppInfo();
+  const data = overview.status === 'ok' ? overview.data : null;
+  const attention = data?.securityAttention ?? 0;
+
+  const nav = (target: View, icon: ReactNode, label: string, extra?: ReactNode) => (
+    <li>
+      <button
+        type="button"
+        aria-current={sameView(view, target) ? 'page' : undefined}
+        onClick={() => {
+          onView(target);
+        }}
+        className={cn(
+          'flex w-full items-center gap-[9px] rounded-[7px] px-2 py-1.5 text-left text-ink',
+          sameView(view, target) ? 'bg-sel font-semibold' : 'hover:bg-panel',
+        )}
+      >
+        {icon}
+        <span className="min-w-0 flex-1 truncate">{label}</span>{' '}
+        {extra}
+      </button>
+    </li>
+  );
+  const icon = (name: IconName) => <Icon name={name} className="text-muted" />;
+  const count = (n: number | undefined) =>
+    n === undefined ? undefined : <span className="text-xs text-faint">{n}</span>;
+
+  return (
+    <aside className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-r border-line bg-side px-2.5 py-3">
+      <div role="search" className="mb-2.5 flex items-center gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5 focus-within:outline-2 focus-within:outline-accent">
+        <Icon name="search" className="text-faint" />
+        <input
+          ref={searchRef}
+          type="search"
+          aria-label={t('search.label')}
+          placeholder={t('search.placeholder')}
+          value={searchText}
+          onChange={(event) => {
+            onSearch(event.target.value);
+          }}
+          className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none placeholder:text-faint"
+          spellCheck={false}
+          autoComplete="off"
+        />
+        <button type="button" aria-label={t('palette.open')} onClick={onPalette} className="flex">
+          <Kbd>{shortcutLabel('K', platform, t)}</Kbd>
+        </button>
+      </div>
+      <nav aria-label={t('nav.label')} className="flex flex-1 flex-col">
+        <ul className="m-0 list-none p-0">
+          {nav({ kind: 'items', scope: { kind: 'all' } }, icon('all'), t('nav.all'), count(data?.allCount))}
+          {nav({ kind: 'items', scope: { kind: 'favorites' } }, icon('star'), t('nav.favorites'), count(data?.favoriteCount))}
+          {nav({ kind: 'items', scope: { kind: 'recent' } }, icon('clock'), t('nav.recent'))}
+        </ul>
+        {SECTIONS.map((section) => {
+          const vaults = data?.vaults.filter((vault) => vault.section === section) ?? [];
+          if (vaults.length === 0) {
+            return null;
+          }
+          return (
+            <div key={section}>
+              <h2 id={`section-${section}`} className="mx-2 mt-3 mb-1 text-[11px] font-normal tracking-[.06em] text-faint uppercase">
+                {t(`section.${section}`)}
+              </h2>
+              <ul aria-labelledby={`section-${section}`} className="m-0 list-none p-0">
+                {vaults.map((vault) =>
+                  nav(
+                    { kind: 'items', scope: { kind: 'vault', vaultId: vault.id } },
+                    section === 'secrets' ? icon('code') : <VaultDot color={vault.color} />,
+                    vault.name,
+                    count(vault.itemCount),
+                  ),
+                )}
+              </ul>
+            </div>
+          );
+        })}
+        <ul className="m-0 mt-auto list-none border-t border-line p-0 pt-2.5">
+          {nav(
+            { kind: 'security' },
+            icon('shield'),
+            t('nav.security'),
+            attention > 0 && (
+              <Badge tone="warn">
+                <span aria-hidden="true">{attention}</span>
+                <span className="sr-only">{tp('nav.attention', attention)}</span>
+              </Badge>
+            ),
+          )}
+          <li>
+            <button
+              type="button"
+              onClick={onLock}
+              className="flex w-full items-center gap-[9px] rounded-[7px] px-2 py-1.5 text-left text-ink hover:bg-panel"
+            >
+              {icon('lock')}
+              <span className="flex-1">{t('nav.lock')}</span>{' '}
+              <Kbd>{shortcutLabel('L', platform, t)}</Kbd>
+            </button>
+          </li>
+        </ul>
+      </nav>
+    </aside>
+  );
+}

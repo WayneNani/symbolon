@@ -1,0 +1,127 @@
+@import 'tailwindcss';
+
+/* Colour tokens from docs/design/mockups.html; light and dark. No remote fonts: the system font stack. */
+:root {
+  --bg: #eef0ee;
+  --page: #f7f7f5;
+  --panel: #ffffff;
+  --side: #f2f3f1;
+  --ink: #1b1f24;
+  --muted: #5c646e;
+  --faint: #6b727b;
+  --line: #e2e4e1;
+  --accent: #2f5d50;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3efe9;
+  --warn: #8a4f00;
+  --warn-soft: #fdf1de;
+  --bad: #b42318;
+  --bad-soft: #fdebe9;
+  --ok: #1a6b43;
+  --ok-soft: #e2f4ea;
+  --sel: #e7efeb;
+  --backdrop: rgb(10 15 12 / 0.38);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0d1013;
+    --page: #14181c;
+    --panel: #1a1f24;
+    --side: #161a1f;
+    --ink: #e8eaed;
+    --muted: #a0a8b2;
+    --faint: #8d959f;
+    --line: #2a3138;
+    --accent: #7fc2a8;
+    --accent-ink: #0f1a16;
+    --accent-soft: #1d2d27;
+    --warn: #f0b357;
+    --warn-soft: #2e2414;
+    --bad: #f2867b;
+    --bad-soft: #33191a;
+    --ok: #6fd19b;
+    --ok-soft: #16291f;
+    --sel: #22302b;
+    --backdrop: rgb(0 0 0 / 0.55);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0d1013;
+  --page: #14181c;
+  --panel: #1a1f24;
+  --side: #161a1f;
+  --ink: #e8eaed;
+  --muted: #a0a8b2;
+  --faint: #8d959f;
+  --line: #2a3138;
+  --accent: #7fc2a8;
+  --accent-ink: #0f1a16;
+  --accent-soft: #1d2d27;
+  --warn: #f0b357;
+  --warn-soft: #2e2414;
+  --bad: #f2867b;
+  --bad-soft: #33191a;
+  --ok: #6fd19b;
+  --ok-soft: #16291f;
+  --sel: #22302b;
+  --backdrop: rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-bg: var(--bg);
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-side: var(--side);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-sel: var(--sel);
+  --color-backdrop: var(--backdrop);
+  /* Avatar and vault colours (white text on them has a contrast of at least 4.5:1). */
+  --color-tone-blue: #3466c2;
+  --color-tone-orange: #b5531c;
+  --color-tone-purple: #7a4fc2;
+  --color-tone-green: #2d7a3a;
+  --color-tone-yellow: #8a6a00;
+  --color-tone-teal: #21706f;
+  --color-tone-red: #b42e2e;
+  --color-tone-gray: #555b62;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--page);
+    color: var(--ink);
+    font: 14px/1.45 var(--font-sans);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}

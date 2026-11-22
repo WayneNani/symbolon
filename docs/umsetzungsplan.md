@@ -115,7 +115,7 @@ Ziel: Symbolon ersetzt deinen bisherigen Passwortmanager am Desktop. Teilen in d
 
 | AP | Inhalt | Größe | Hängt ab von |
 |---|---|---|---|
-| 2.1 | **UI-Bausteine (React):** Umsetzung der Mockups mit shadcn/ui; Hauptansicht, Befehlspalette, Eintrag, Sicherheitscenter; axe-Tests | L | 0.7 |
+| 2.1 | **UI-Bausteine (React):** Umsetzung der Mockups mit shadcn/ui; Hauptansicht, Befehlspalette, Eintrag, Sicherheitscenter; axe-Tests. **Umgesetzt** in `ui/` (siehe `ui/README.md`): Schnittstelle `VaultBackend` mit Fake, alle Bildschirme, strikte CSP, Abdeckung 100 %; offen: Bindings (2.2), Popup der Erweiterung (2.4) | L | 0.7 |
 | 2.2 | **Desktop-App (Wails)** für macOS, Windows, Linux: Entsperren mit Touch ID, Windows Hello, Polkit; Geräte-KEK in Secure Enclave bzw. TPM; schmale Bindings mit Golden-Tests | L | 1.3, 2.1 |
 | 2.3 | **Passkey-Anmeldung** über die Plattform-APIs mit RP-ID `symbolon.tools` (AuthenticationServices, webauthn.dll, libfido2) | M | 2.2, 0.6, 0.10 |
 | 2.4 | **Browser-Erweiterung** (Chrome, Edge, Firefox; Safari folgt mit der macOS-Signierung): Native-Messaging-Host mit **Zuordnungsschlüssel** zwischen Erweiterung und App, Golden-Tests der Nachrichten, Autofill, Speichern. **Kein Passkey-Anbieter** in der Erweiterung (nach 1.0, nur Linux) | XL | 2.2 |

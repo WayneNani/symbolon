@@ -98,6 +98,36 @@ jobs:
         with:
           version: v2.15.0
 
+  # Shared React UI (ui/README.md): no lifecycle scripts, lint (incl. the attack-surface rules), strict typecheck,
+  # tests with axe and the coverage gate, production build under the strict CSP.
+  ui:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ui/.nvmrc
+          package-manager-cache: false
+      - name: Install from the lockfile without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Registry signatures and known vulnerabilities
+        run: |
+          npm audit signatures
+          npm audit --audit-level=moderate
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests with coverage gate
+        run: npm run coverage
+      - name: Build
+        run: npm run build
+
   repo-hygiene:
     runs-on: ubuntu-24.04
     steps:

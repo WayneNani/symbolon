@@ -1,0 +1,112 @@
+import { Component, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { BackendProvider } from './backend/context';
+import type { LockState, VaultBackend } from './backend/types';
+import { ErrorState, LoadingState } from './components/common';
+import { ToastProvider } from './components/toast';
+import { Button } from './components/ui/button';
+import { de, I18nProvider, useI18n, type Messages } from './i18n';
+import { useAsync } from './lib/useAsync';
+import { LockScreen } from './screens/LockScreen';
+import { MainView } from './screens/MainView';
+
+export interface AppProps {
+  backend: VaultBackend;
+  messages?: Messages;
+}
+
+/** Entry point for every host (desktop app, extension, preview): pass the host's VaultBackend. */
+export function App({ backend, messages = de }: AppProps) {
+  return (
+    <I18nProvider messages={messages}>
+      <ErrorBoundary>
+        <Root backend={backend} />
+      </ErrorBoundary>
+    </I18nProvider>
+  );
+}
+
+function Root({ backend }: { backend: VaultBackend }) {
+  const { t } = useI18n();
+  const load = useCallback(() => Promise.all([backend.getAppInfo(), backend.getLockState()]), [backend]);
+  const { state, reload } = useAsync(load);
+  const [lockEvent, setLockEvent] = useState<LockState | null>(null);
+
+  // Lock changes from the backend (auto-lock, lock from the tray or another window) win over the initial state.
+  useEffect(() => backend.onLockChange(setLockEvent), [backend]);
+
+  if (state.status === 'loading') {
+    return (
+      <main className="flex h-full">
+        <LoadingState />
+      </main>
+    );
+  }
+  if (state.status === 'error') {
+    return (
+      <main className="flex h-full">
+        <ErrorState code={state.code} onRetry={reload} />
+      </main>
+    );
+  }
+  const [info, initialLock] = state.data;
+  const locked = (lockEvent ?? initialLock) === 'locked';
+  return (
+    <BackendProvider backend={backend} info={info}>
+      <ToastProvider>
+        <div className="flex h-full flex-col">
+          {info.preview && (
+            <header className="bg-warn-soft px-4 py-1 text-center text-xs text-warn">{t('app.preview')}</header>
+          )}
+          {locked ? (
+            <LockScreen
+              onUnlocked={() => {
+                setLockEvent('unlocked');
+              }}
+            />
+          ) : (
+            <MainView />
+          )}
+        </div>
+      </ToastProvider>
+    </BackendProvider>
+  );
+}
+
+interface BoundaryState {
+  failed: boolean;
+}
+
+/** Last line of defence: a render error shows a neutral message (never the error text) instead of a blank window. */
+export class ErrorBoundary extends Component<{ children: ReactNode }, BoundaryState> {
+  override state: BoundaryState = { failed: false };
+
+  static getDerivedStateFromError(): BoundaryState {
+    return { failed: true };
+  }
+
+  override render() {
+    if (this.state.failed) {
+      return (
+        <Crashed
+          onReset={() => {
+            this.setState({ failed: false });
+          }}
+        />
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function Crashed({ onReset }: { onReset: () => void }): ReactNode {
+  const { t } = useI18n();
+  return (
+    <main className="flex h-full">
+      <div role="alert" className="m-auto flex max-w-sm flex-col items-center gap-2 p-6 text-center">
+        <h1 className="m-0 text-base font-semibold">{t('app.crash.title')}</h1>
+        <p className="m-0 text-sm text-muted">{t('app.crash.body')}</p>
+        <Button onClick={onReset}>{t('app.crash.reload')}</Button>
+      </div>
+    </main>
+  );
+}

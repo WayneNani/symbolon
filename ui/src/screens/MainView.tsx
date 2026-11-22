@@ -1,0 +1,191 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAppInfo, useBackend } from '../backend/context';
+import type { ListFilter, ListScope, VaultSummary } from '../backend/types';
+import { EmptyState } from '../components/common';
+import { useI18n } from '../i18n';
+import { cn } from '../lib/cn';
+import { hasMod, shortcutLabel } from '../lib/keys';
+import { useAsync } from '../lib/useAsync';
+import { CommandPalette, type PaletteAction } from './CommandPalette';
+import { ItemDetailView } from './ItemDetail';
+import { ItemEditor, type EditorMode } from './ItemEditor';
+import { ItemList } from './ItemList';
+import { SecurityCenter } from './SecurityCenter';
+import { Sidebar, type View } from './Sidebar';
+
+const ALL_SCOPE: ListScope = { kind: 'all' };
+const ALL: View = { kind: 'items', scope: ALL_SCOPE };
+
+/** The unlocked app: sidebar, item list, item view, security center, palette and editor. */
+export function MainView() {
+  const { t } = useI18n();
+  const backend = useBackend();
+  const { platform } = useAppInfo();
+  const [view, setView] = useState<View>(ALL);
+  const [filter, setFilter] = useState<ListFilter>('all');
+  const [searchText, setSearchText] = useState('');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [palette, setPalette] = useState(false);
+  const [editor, setEditor] = useState<EditorMode | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // Stable while the view does not change (ALL_SCOPE is a constant), so it can be a hook dependency.
+  const scope: ListScope = view.kind === 'items' ? view.scope : ALL_SCOPE;
+
+  const loadOverview = useCallback(() => backend.getOverview(), [backend]);
+  const overview = useAsync(loadOverview);
+  const loadItems = useCallback(
+    () => backend.listItems({ scope, text: searchText, filter }),
+    [backend, scope, searchText, filter],
+  );
+  const items = useAsync(loadItems);
+
+  const vaults: VaultSummary[] = overview.state.status === 'ok' ? overview.state.data.vaults : [];
+  const canCreate = vaults.some((vault) => vault.writable);
+  const scopedVault = scope.kind === 'vault' ? vaults.find((vault) => vault.id === scope.vaultId) : undefined;
+  const headings: Record<ListScope['kind'], string> = {
+    all: t('nav.all'),
+    favorites: t('nav.favorites'),
+    recent: t('nav.recent'),
+    vault: scopedVault?.name ?? '',
+  };
+
+  const lock = useCallback(() => {
+    void backend.lock();
+  }, [backend]);
+  const create = useCallback(() => {
+    setEditor({ kind: 'create', vaultId: scope.kind === 'vault' ? scope.vaultId : null });
+  }, [scope]);
+
+  const refresh = () => {
+    overview.reload();
+    items.reload();
+  };
+
+  const openItem = (itemId: string) => {
+    setView((current) => (current.kind === 'items' ? current : ALL));
+    setSelected(itemId);
+  };
+
+  const runAction = (action: PaletteAction) => {
+    const actions: Record<PaletteAction, () => void> = {
+      new: create,
+      lock,
+      security: () => {
+        setView({ kind: 'security' });
+      },
+      all: () => {
+        setView(ALL);
+      },
+    };
+    actions[action]();
+  };
+
+  useEffect(() => {
+    const shortcuts: Partial<Record<string, () => void>> = {
+      k: () => {
+        setPalette((open) => !open);
+      },
+      l: lock,
+      n: create,
+      f: () => {
+        searchRef.current?.focus();
+      },
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const run = hasMod(event, platform) ? shortcuts[event.key.toLowerCase()] : undefined;
+      if (run === undefined) {
+        return;
+      }
+      event.preventDefault();
+      run();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [platform, lock, create]);
+
+  return (
+    <div className="grid min-h-0 flex-1 grid-cols-[230px_1fr]">
+      <Sidebar
+        overview={overview.state}
+        view={view}
+        searchText={searchText}
+        searchRef={searchRef}
+        onSearch={(text) => {
+          setSearchText(text);
+          setView((current) => (current.kind === 'items' ? current : ALL));
+        }}
+        onView={setView}
+        onPalette={() => {
+          setPalette(true);
+        }}
+        onLock={lock}
+      />
+      <main className={cn('grid min-h-0', view.kind === 'items' && 'grid-cols-[330px_1fr]')}>
+        {view.kind === 'security' ? (
+          <SecurityCenter onOpenItem={openItem} onChanged={overview.reload} />
+        ) : (
+          <>
+            <ItemList
+              heading={headings[scope.kind]}
+              items={items.state}
+              searchText={searchText}
+              filter={filter}
+              selectedId={selected}
+              canCreate={canCreate}
+              onFilter={setFilter}
+              onSelect={setSelected}
+              onNew={create}
+              onRetry={items.reload}
+            />
+            <section aria-label={t('detail.label')} className="flex min-h-0 flex-col bg-page">
+              {selected === null ? (
+                <EmptyState
+                  icon="search"
+                  title={t('detail.none.title')}
+                  body={t('detail.none.body', { shortcut: shortcutLabel('K', platform, t) })}
+                />
+              ) : (
+                <ItemDetailView
+                  key={`${selected}-${revision}`}
+                  itemId={selected}
+                  vaults={vaults}
+                  onEdit={(item) => {
+                    setEditor({ kind: 'edit', item });
+                  }}
+                  onChanged={refresh}
+                />
+              )}
+            </section>
+          </>
+        )}
+      </main>
+      <CommandPalette
+        open={palette}
+        vaults={vaults}
+        onOpenChange={setPalette}
+        onAction={runAction}
+        onItem={openItem}
+        onVault={(vaultId) => {
+          setView({ kind: 'items', scope: { kind: 'vault', vaultId } });
+        }}
+      />
+      <ItemEditor
+        mode={editor}
+        vaults={vaults}
+        onClose={() => {
+          setEditor(null);
+        }}
+        onSaved={(itemId) => {
+          setEditor(null);
+          openItem(itemId);
+          setRevision((n) => n + 1);
+          refresh();
+        }}
+      />
+    </div>
+  );
+}

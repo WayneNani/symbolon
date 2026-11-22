@@ -1,0 +1,69 @@
+import { render, screen, type RenderResult } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import type { ReactNode } from 'react';
+import { expect, vi } from 'vitest';
+import { App } from '../App';
+import { BackendProvider } from '../backend/context';
+import { FakeBackend, type FakeOptions } from '../backend/fake';
+import type { AppInfo } from '../backend/types';
+import { ToastProvider } from '../components/toast';
+
+/**
+ * Runs axe-core on the whole document (dialogs render in portals) and fails with a readable list of violations.
+ * color-contrast needs real layout and is checked in the browser, not in jsdom (README.md, "Accessibility").
+ */
+export async function expectAccessible(): Promise<void> {
+  const results = await axe.run(document, { rules: { 'color-contrast': { enabled: false } } });
+  const violations = results.violations.map(
+    (violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(' | ')}`,
+  );
+  expect(violations).toEqual([]);
+}
+
+/** Where a string occurs in the document: in text nodes, in any attribute, in form control values. */
+export function findInDom(value: string): { text: boolean; attribute: boolean; formValue: boolean } {
+  const elements = Array.from(document.querySelectorAll('*'));
+  return {
+    text: document.body.textContent.includes(value),
+    attribute: elements.some((element) => Array.from(element.attributes).some((attr) => attr.value.includes(value))),
+    formValue: Array.from(document.querySelectorAll('input, textarea')).some((element) =>
+      (element as HTMLInputElement).value.includes(value),
+    ),
+  };
+}
+
+export const unlockedInfo: AppInfo = { platform: 'linux', unlockMethod: 'polkit', preview: false };
+
+/** Renders the full app on an unlocked FakeBackend and waits for the main view. */
+export async function renderApp(options: FakeOptions = {}, prepare: (backend: FakeBackend) => void = () => undefined) {
+  const backend = new FakeBackend({ locked: false, info: { preview: false }, ...options });
+  prepare(backend);
+  const user = userEvent.setup();
+  const result = render(<App backend={backend} />);
+  if (options.locked !== true) {
+    await screen.findByRole('heading', { name: 'Alle Einträge' });
+  }
+  return { backend, user, ...result };
+}
+
+/** Renders a component inside the providers a screen needs. */
+export function renderWithBackend(
+  node: ReactNode,
+  backend: FakeBackend = new FakeBackend({ locked: false }),
+  info: AppInfo = unlockedInfo,
+): RenderResult & { backend: FakeBackend } {
+  const result = render(
+    <BackendProvider backend={backend} info={info}>
+      <ToastProvider>{node}</ToastProvider>
+    </BackendProvider>,
+  );
+  return { backend, ...result };
+}
+
+/** A promise that never settles (to observe loading states). */
+export function pending<T>(): Promise<T> {
+  return new Promise<T>(() => undefined);
+}
+
+export { vi };

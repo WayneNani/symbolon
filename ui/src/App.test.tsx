@@ -1,0 +1,141 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { App, ErrorBoundary } from './App';
+import { FakeBackend } from './backend/fake';
+import type { UnlockMethod } from './backend/types';
+import { de, type Messages } from './i18n';
+import { expectAccessible, pending, renderApp } from './test/helpers';
+
+describe('App', () => {
+  it('shows a loading state until app info and lock state arrive', () => {
+    const backend = new FakeBackend();
+    vi.spyOn(backend, 'getAppInfo').mockReturnValue(pending());
+    render(<App backend={backend} />);
+    expect(screen.getByRole('status').textContent).toBe('Wird geladen …');
+  });
+
+  it('shows an error with retry when the backend is unavailable', async () => {
+    const backend = new FakeBackend();
+    backend.setFailure('getLockState', 'unavailable');
+    const user = userEvent.setup();
+    render(<App backend={backend} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Der Dienst ist gerade nicht erreichbar.');
+    await expectAccessible();
+    backend.setFailure('getLockState', null);
+    await user.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+    expect(await screen.findByRole('heading', { name: 'Symbolon ist gesperrt' })).toBeTruthy();
+  });
+
+  it('marks the preview build', async () => {
+    render(<App backend={new FakeBackend()} />);
+    expect(await screen.findByText('Vorschau mit Beispieldaten – nicht für echte Geheimnisse')).toBeTruthy();
+  });
+
+  it('follows lock events from the backend and unlocks again', async () => {
+    const { backend, user } = await renderApp();
+    await act(async () => {
+      await backend.lock();
+    });
+    expect(screen.getByRole('heading', { name: 'Symbolon ist gesperrt' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Alle Einträge' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Mit Systemanmeldung entsperren' }));
+    expect(await screen.findByRole('heading', { name: 'Alle Einträge' })).toBeTruthy();
+  });
+
+  it('accepts another message catalogue', async () => {
+    const en: Messages = { ...de, 'meta.locale': 'en-GB', 'lock.title': 'Symbolon is locked' };
+    render(<App backend={new FakeBackend()} messages={en} />);
+    expect(await screen.findByRole('heading', { name: 'Symbolon is locked' })).toBeTruthy();
+  });
+});
+
+describe('LockScreen', () => {
+  it.each<[UnlockMethod, string]>([
+    ['touch-id', 'Mit Touch ID entsperren'],
+    ['windows-hello', 'Mit Windows Hello entsperren'],
+    ['polkit', 'Mit Systemanmeldung entsperren'],
+    ['security-key', 'Mit Sicherheitsschlüssel entsperren'],
+  ])('offers the platform method %s', async (unlockMethod, label) => {
+    render(<App backend={new FakeBackend({ info: { unlockMethod } })} />);
+    const button = await screen.findByRole('button', { name: label });
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('is accessible', async () => {
+    render(<App backend={new FakeBackend()} />);
+    await screen.findByRole('heading', { name: 'Symbolon ist gesperrt' });
+    await expectAccessible();
+  });
+
+  it('shows why unlocking failed and allows another attempt', async () => {
+    const backend = new FakeBackend();
+    const user = userEvent.setup();
+    render(<App backend={backend} />);
+    const button = await screen.findByRole('button', { name: 'Mit Systemanmeldung entsperren' });
+
+    backend.setFailure('unlock', 'cancelled');
+    await user.click(button);
+    expect((await screen.findByRole('alert')).textContent).toBe('Abgebrochen.');
+
+    backend.setFailure('unlock', 'unlock-failed');
+    await user.click(button);
+    expect((await screen.findByRole('alert')).textContent).toBe('Entsperren fehlgeschlagen. Bitte erneut versuchen.');
+  });
+
+  it('disables the button while unlocking', async () => {
+    const backend = new FakeBackend();
+    vi.spyOn(backend, 'unlock').mockReturnValue(pending());
+    const user = userEvent.setup();
+    render(<App backend={backend} />);
+    await user.click(await screen.findByRole('button', { name: 'Mit Systemanmeldung entsperren' }));
+    const busy = screen.getByRole('button', { name: 'Entsperren …' });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('ErrorBoundary', () => {
+  it('shows a neutral message instead of the error and can reset', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let explode = true;
+    function Bomb() {
+      if (explode) {
+        throw new Error('secret detail');
+      }
+      return <p>wieder da</p>;
+    }
+    const user = userEvent.setup();
+    render(
+      <ErrorBoundary>
+        <Bomb />
+      </ErrorBoundary>,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('Ein unerwarteter Fehler ist aufgetreten');
+    expect(alert.textContent).not.toContain('secret detail');
+    await expectAccessible();
+    explode = false;
+    await user.click(screen.getByRole('button', { name: 'Ansicht neu laden' }));
+    expect(screen.getByText('wieder da')).toBeTruthy();
+  });
+});
+
+describe('main entry', () => {
+  it('mounts the preview into #root', async () => {
+    const root = document.createElement('div');
+    root.id = 'root';
+    document.body.append(root);
+    await import('./main');
+    await waitFor(() => {
+      expect(root.textContent).toContain('Symbolon ist gesperrt');
+    });
+    root.remove();
+  });
+
+  it('does nothing without #root', async () => {
+    vi.resetModules();
+    const main = await import('./main');
+    expect(document.body.textContent).toBe('');
+    expect(typeof main.mount).toBe('function');
+  });
+});

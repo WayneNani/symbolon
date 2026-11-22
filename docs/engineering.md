@@ -18,6 +18,7 @@ specification in `spec/`.
 | `internal/testvectors` | Generator for `spec/test-vectors/*.json` |
 | `server/` | API server (AGPL-3.0, see `server/LICENSE`) |
 | `cmd/symbolon` | CLI |
+| `ui/` | Shared React UI of the desktop app and the browser extension (own npm package, see `ui/README.md`) |
 
 Everything outside `server/` is Apache-2.0, including `api/`. depguard keeps `server/` out of every import outside
 it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
@@ -102,3 +103,10 @@ longer than the `make fuzz` default locally, and do not start more than one heav
 
 Small, focused commits with German or English messages. No secrets, no real infrastructure names in examples (use
 `example.org`, `web-01`).
+
+## UI (`ui/`)
+
+The React UI has its own rules, written down in [`ui/README.md`](../ui/README.md): every runtime dependency is
+justified there, `npm ci --ignore-scripts` from the committed lockfile, versions at least two weeks old, no network,
+storage or raw-HTML APIs (enforced by ESLint), a strict CSP, concealed values only on explicit reveal, axe tests for
+every screen and a coverage gate of 100 % statements, lines and functions and ≥ 95 % branches (CI job `ui`).

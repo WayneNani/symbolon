@@ -30,7 +30,7 @@ M2 about 1 s each). The models follow spec draft 1.
 | M1 | Device pairing (05 §3, PR-1…PR-4) | `m1-pairing.pv` | done, all properties proved |
 | M2 | Signcryption and grant (A8, H4) | `m2-signcryption.pv` | done, all properties proved |
 | M3 | Log validation incl. quorum (03) | – | planned (before AP 2.5): a grant is accepted only if a sequence of authorised entries leads to it; quorum entries need t distinct admins |
-| M4 | Authorities, recovery codes, AK rotation, head confirmation (C1, 05 §3.1, 07 §4) | `m4-authorities-recovery.pv` | done; F1 fix (head confirmation) proved; L1/L2 kept as the residual full-loss limit; remark F2 |
+| M4 | Authorities, recovery codes, AK rotation, head confirmation (C1, 05 §3.1, 07 §4) | `m4-authorities-recovery.pv` | done; F1 fix (head confirmation) and F2 fix (bind over genesis entry hash) proved; L1/L2 kept as the residual full-loss limit |
 | M5 | Removal and epochs (05 §7) | – | planned (before AP 2.5): removed member does not learn TK of later epochs (G7) |
 | M6 | External share link (05 §11) | – | planned (before AP 2.7): secrecy without `K_link`; with password, link alone insufficient |
 | M7 | Request link (05 §12) | – | planned (before request links): secrecy given the fragment-pinned key; explicit non-property: sender authenticity |
@@ -104,13 +104,15 @@ authentication is non-injective by design.
 ## M4 — authorities, recovery codes, rotation, head confirmation (`m4-authorities-recovery.pv`)
 
 Account with four authorities: D1 (device, random keys), D2 (device), P (PRF passkey, A9 keys from its secret) and R
-(recovery code, A9 keys from the code bits). The genuine prefix (genesis plus the add-authority entries, collapsed into
-one entry signed by the epoch-0 identity and D1) carries the authority list, bind tags for P and R (AB-1) and
-`ak_commit_0`; AK0 reaches D2, P and R by SC from D1 naming the entry (AK-3); the identity-0 seed is stored as
+(recovery code, A9 keys from the code bits). The genesis entry (genesis kid of identity 0, genesis device D1,
+`ak_commit_0`) is signed by identity 0 and D1 (AL-1); the add-authority entries for D2, P and R are collapsed into one
+entry signed by D1 whose records carry bind tags over `{account, genesis entry hash, authority, kind}` (AB-1, 02 §3.4
+after F2). AK0 reaches D2, P and R by SC from D1 naming that entry (AK-3); the identity-0 seed is stored as
 `Wrap(AK0, …)` (ID-K1). The owner removes D2 and R and rotates: `rotate` (active {D1, P}, `ak_commit_1`, new
 identity ID1) signed by D1 **and** ID1 (03 §4.2); AK1 by SC(D1 → P) naming the rotate entry. Then D2's keys and R's
 code leak. The owner keeps signing with D1 and P. A **fresh device U** unlocks with P on whatever log the server
-presents (genuine, forked after the prefix, rolled back to the prefix, or fabricated), checks `bind` (AB-2), AK-3 and
+presents (genuine, forked after the additions, rolled back to them, or with a fabricated genesis), checks AL-2 (an
+authority kid never equals the genesis identity kid), `bind` over the presented genesis entry hash (AB-2), AK-3 and
 `ak_commit` (AK-2), appends its own `add-authority` signed by P (AL-12) and runs the head confirmation of 05 §3.1 with
 D1: code `c` typed into D1, `Q`/`mac_q` (CF-1), D1 checks `Q.entry` and `Q.head` against its validated log (CF-2),
 `SC(D1 → U, ctx {op: "confirm", account, entry})` and `mac_r`; U checks `mac_r`, that D1's head extends its copy and
@@ -121,17 +123,17 @@ that the sender is an active device at that head (CF-3). Only then does U act (U
 | R1 | secrecy of AK1 and of the epoch-1 identity key against the holder of the removed authorities' secrets and all old envelopes and wraps | true (secret) |
 | R2 | a device that has seen the rotation accepts a later entry only if an honest remaining authority (or the honest new device, with P) signed it | true |
 | R3 | that device accepts as the epoch-1 AK only the genuine AK1 | true |
-| B1 | AB-3: a fresh client accepts only a log with the genuine genesis kid | true (but see F2) |
+| B1 | AB-3 after F2: a fresh client never accepts a fabricated genesis entry (`FreshAcceptGenesis(h) ==> GenuineGenesis(h)` on the genesis entry hash), although every removed authority holds the identity-0 key | true |
 | **C1** | **F1 fix:** a fresh client that completed head confirmation acts only with the genuine current AK1 — never with a forked, rolled-back or fabricated AK | **true** |
 | **C2** | the confirmed fresh client's AK came from the entry the honest owner signed (its log is the genuine one) | **true** |
 | — | reachability: the honest confirmation completes (C1/C2 are not vacuous) | `not event(FreshActs)` false, as expected |
 | S1 | sanity: without rotation the holder of a removed authority learns the AK in use (`AK0`) | false (attack) |
 | S2 | sanity: a device whose state shows no rotation accepts entries signed by the removed authority | false (attack) |
-| L1 | **residual limit (F1)**: an *unconfirmed* fresh client holds a forked AK — the only state available in full-loss recovery (CF-5) | false (attack) |
-| L2 | **residual limit (F1)**: same with a rollback to the prefix (AK0, known to the removed authority) | false (attack) |
+| L1 | **residual limit (F1)**: an *unconfirmed* fresh client holds a forked AK — a `rotate` after the genuine additions signed by the removed device D2, which was active at that point (fork after addition); this is the only state available in full-loss recovery (CF-5) | false (attack) |
+| L2 | **residual limit (F1)**: same with a rollback to the additions (AK0, known to the removed authority) | false (attack) |
 
 Model-specific choices:
-- Bounded chain: prefix, one rotate, one later entry; seq values are constants; positions in the authority list encode
+- Bounded chain: genesis, one collapsed additions entry, one rotate, one later entry; seq values are constants; positions in the authority list encode
   the kind (first two are devices). The fresh client handles one entry after the prefix, so the fork it sees is
   signed by a removed **device** (D2). A fork by R alone needs one more entry (R adds an attacker device that signs
   the `rotate`) and is not run; the confirmation argument does not depend on who signed the fork.
@@ -146,8 +148,7 @@ Model-specific choices:
 - The code `c` goes to exactly one fresh client and one confirming device (scoping, as in M1). D1's head after
   validating U's entry is that entry, and U requires `head_D` = its own entry (bounded form of "extends its copy").
 - Not modelled: the handover content, names and the history display of CF-5, CF-6 (`largeBlob`), AL-2's separation
-  of authority and identity kids (the attacker has device keys of its own, so it does not need the violation the
-  trace happens to use), fork resolution (05 §5), recovery with the code itself as acting authority.
+  of authority and identity kids beyond the fresh client's checks on the genesis device and D2's slot, fork resolution (05 §5), recovery with the code itself as acting authority.
 
 ## Findings
 
@@ -167,21 +168,19 @@ attacker's AK (it must not act, UC-2), and in full-loss recovery with no other d
 history) is available, which the symbolic model cannot credit. Further mitigation is CF-6 (`largeBlob`) and the
 phase-4 witnesses.
 
-### F2 (M4, new, minor): the bind tag binds the genesis *kid*, and the genesis identity key is known to removed authorities
+### F2 (M4): the bind tag bound only the genesis *kid* — fixed in draft 1
 
-ProVerif's L1 trace on draft 1 does not fork the genuine log; it **fabricates a new genesis entry** with the genuine
-genesis kid: every authority ever active held `AK0`, the identity-0 seed is stored as `Wrap(AK0, …)` (ID-K1), so a
-removed authority can sign new genesis entries as identity 0. The passkey's `bind` tag (02 §3.4) covers `{account,
-genesis kid, authority, kind}`, so it verifies on the fabricated log too (B1 is true but says only "genuine genesis
-kid", not "genuine genesis entry"). AB-3 states the remaining exposure as "a consistent **old** state of the genuine
-account"; with a removed authority it is in fact an **arbitrary** history (any authority list, names, removals), which
-matters for CF-5, where the user judges exactly that history. Head confirmation (C1) is unaffected.
+Found on the first draft-1 model: ProVerif's L1 trace did not fork the real log but **fabricated a new genesis entry**
+with the genuine genesis kid. Every authority ever active held `AK0`, and the identity-0 seed is stored as
+`Wrap(AK0, …)` (ID-K1), so a removed authority can sign new genesis entries as identity 0. The bind tag then covered
+`{account, genesis kid, authority, kind}` and verified on the fabricated log, so a fresh client could be shown an
+arbitrary history (any authority list, names, removals) — which matters for CF-5, where the user judges that history.
 
-Proposed hardening: let `bind` cover the genesis **entry hash** (`{account, genesis: entry_hash(genesis), authority,
-kind}`; the genesis entry exists before any passkey or code is added), and state in AB-3/CF-5 that a removed authority
-can still fork after its own addition, so the CF-5 history is trustworthy only up to the most recent removal the user
-remembers. Fresh clients should also enforce AL-2 (authority kid ≠ identity kid); the trace uses such a violation, but
-the attack works without it.
+Fix adopted in the spec (02 §3.4, AB-2, AB-3, CF-5): `bind` covers the genesis **entry hash**, and fresh clients
+enforce AL-2. **B1 proves it:** a fresh client never accepts a fabricated genesis entry. What remains (L1, L2) are
+histories that extend the genuine genesis: a rollback, or a fork signed by an authority that was active at the fork
+point and was removed later. Head confirmation (C1, C2) closes this; full-loss recovery without another device keeps
+it as the residual limit stated in AB-3 and CF-5.
 
 ### Remarks (no flaw)
 

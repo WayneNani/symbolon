@@ -17,11 +17,12 @@
    history (CF-5).
 
    Scenario (bounded):
-     prefix g0        genesis + add-authority entries, collapsed into one entry signed by the identity
-                      ID0 and the genesis device D1: account, genesis kid kid(ID0), authorities
-                      {D1, D2 (devices), P (PRF passkey), R (recovery code)} with bind tags for P and R,
-                      ak_commit_0. AK0 reaches D2, P, R by SC from D1 naming h0 = H(g0); the identity
-                      seed of epoch 0 is stored as Wrap(AK0, ...).
+     genesis          entry (account, genesis kid kid(ID0), genesis device D1, ak_commit_0) signed by
+                      ID0 and D1 (AL-1); hgen = its entry hash.
+     additions g0     add-authority entries for D2 (device), P (PRF passkey), R (recovery code),
+                      collapsed into one entry signed by D1, with bind tags for P and R over
+                      {account, hgen, id, kind} (02 §3.4 after F2). AK0 reaches D2, P, R by SC from D1
+                      naming h0 = H(g0); the identity seed of epoch 0 is stored as Wrap(AK0, ...).
      rotation         the owner removes D2 (stolen phone) and R (exposed code) and rotates:
                       r1 = rotate(seq 1, prev h0, active {D1, P}, ak_commit_1, identity ID1), signed by
                       D1 and ID1; AK1 by SC(D1 -> P) naming h1 = H(r1); Wrap(AK1, ID1 seed) stored.
@@ -41,7 +42,8 @@
      (R2) a client that has seen the rotation accepts a later entry only if an honest remaining
           authority (or the honest new device U, with P) signed it;
      (R3) that client accepts as the epoch-1 AK only the genuine AK1;
-     (B1) AB-3: a fresh client accepts only the genuine genesis kid (bind tag);
+     (B1) AB-3 after F2: a fresh client never accepts a fabricated genesis entry (the bind tag covers
+          the genesis entry hash), although every removed authority knows the identity-0 key;
      (C1) F1 fix: a fresh client that completed head confirmation (05 §3.1) acts (UC-2) only with the
           genuine current AK1 - never with a forked or rolled-back AK;
      (C2) the confirmed fresh client's log is the genuine one: the rotate entry it is based on was
@@ -50,7 +52,9 @@
      (S2) sanity: a client whose state shows no rotation accepts entries signed by the removed R;
      (L1, L2) residual limit, expected attacks: an UNCONFIRMED fresh client - which is all a device
           can be in full-loss recovery, where only CF-5 (the user checks the history) is available -
-          holds a forked (L1) or rolled-back (L2) AK. UC-2 keeps it read-only until confirmation.
+          holds a forked (L1: a rotate after the genuine additions, signed by the removed device D2,
+          which was active at that point) or rolled-back (L2) AK. UC-2 keeps it read-only until
+          confirmation. Both now extend the genuine genesis (fork after addition).
 
    Abstractions (see README)
      - A9 derivation: skgen/dkgen(secret, id), kdf_bind(secret, id) are free constructors.
@@ -105,7 +109,7 @@ fun kdf_conf(bitstring): key.                                    (* K_c, 05 §3.
 fun kdf_cid(bitstring): bitstring.                               (* cid, 05 §3.1 *)
 
 const l_sc, l_log, l_akc, l_bind, l_creq, l_cresp, op_ak, op_confirm: bitstring.
-const t_prefix, t_rotate, t_add, seq0, seq1, seq2, ep0, ep1, kind_pk, kind_rc, handover: bitstring.
+const t_genesis, t_adds, t_rotate, t_add, seq0, seqA, seq1, seq2, ep0, ep1, kind_pk, kind_rc, handover: bitstring.
 free acct: bitstring.
 
 (* ---------- authorities and identities ---------- *)
@@ -126,10 +130,14 @@ letfun kI1() = kid(spk(skI1), epk(dkI1)).
 free AK0: bitstring [private].        (* AK of epoch 0 *)
 free AK1: bitstring [private].        (* AK' after the rotation *)
 
-letfun bindP() = mac(kdf_bind(sP, idP), (l_bind, acct, kI0(), idP, kind_pk)).
-letfun bindR() = mac(kdf_bind(sR, idR), (l_bind, acct, kI0(), idR, kind_rc)).
-letfun g0() = (l_log, acct, seq0, t_prefix, kI0(), (kD1(), kD2(), kP(), kR()), (bindP(), bindR()),
-               H((l_akc, acct, ep0, AK0))).
+(* genesis entry (AL-1): identity ID0 and genesis device D1, ak_commit_0; signed by both *)
+letfun gen0() = (l_log, acct, seq0, t_genesis, kI0(), kD1(), H((l_akc, acct, ep0, AK0))).
+letfun hgen0() = H(gen0()).
+(* bind tags cover the genesis ENTRY HASH (02 §3.4 after finding F2) *)
+letfun bindP() = mac(kdf_bind(sP, idP), (l_bind, acct, hgen0(), idP, kind_pk)).
+letfun bindR() = mac(kdf_bind(sR, idR), (l_bind, acct, hgen0(), idR, kind_rc)).
+(* the add-authority entries for D2, P, R, collapsed into one entry signed by D1 *)
+letfun g0() = (l_log, acct, seqA, hgen0(), t_adds, (kD2(), kP(), kR()), (bindP(), bindR())).
 letfun h0() = H(g0()).
 letfun r1() = (l_log, acct, seq1, h0(), t_rotate, (kD1(), kP()), H((l_akc, acct, ep1, AK1)), kI1()).
 letfun h1() = H(r1()).
@@ -163,11 +171,11 @@ letfun check_rotate(r: bitstring, hp: bitstring, devA: bitstring, devB: bitstrin
 (* ---------- events and queries ---------- *)
 event HonestSigned(bitstring).          (* an honest authority signed this entry *)
 event CurrentAK(bitstring).             (* the owner created this AK in the rotation *)
-event GenuineGenesis(bitstring).        (* the owner's genesis kid *)
+event GenuineGenesis(bitstring).        (* hash of the owner's genesis entry *)
 event ClientAccept(bitstring).          (* stateful client accepted a seq-2 entry *)
 event ClientAcceptAK(bitstring).        (* stateful client accepted the epoch-1 AK *)
 event ClientAcceptNoRot(bitstring).     (* S2 *)
-event FreshAcceptPrefix(bitstring).     (* B1: fresh client accepted a prefix with this genesis kid *)
+event FreshAcceptGenesis(bitstring).    (* B1: fresh client accepted a log with this genesis entry hash *)
 event FreshAcceptAKFork(bitstring).     (* L1: unconfirmed fresh client holds this AK (fork view) *)
 event FreshAcceptAKRollback(bitstring). (* L2: unconfirmed fresh client holds this AK (prefix view) *)
 event FreshActs(bitstring).             (* C1: confirmed fresh client starts writing with this AK *)
@@ -183,7 +191,7 @@ query attacker(AK1); attacker(skI1); attacker(AK0).
 
 (* EXPECT: event(ClientAccept( => true *)           (* R2 *)
 (* EXPECT: event(ClientAcceptAK( => true *)         (* R3 *)
-(* EXPECT: event(FreshAcceptPrefix( => true *)      (* B1 *)
+(* EXPECT: event(FreshAcceptGenesis( => true *)     (* B1: no fabricated genesis entry *)
 (* EXPECT: event(FreshActs( => true *)              (* C1 *)
 (* EXPECT: event(FreshConfirmedRotate( => true *)   (* C2 *)
 (* EXPECT: event(ClientAcceptNoRot( => false *)     (* S2 sanity *)
@@ -195,7 +203,7 @@ query e1: bitstring, k1: bitstring, g1: bitstring, k2: bitstring, e2: bitstring,
       k3: bitstring, k4: bitstring, k5: bitstring;
   event(ClientAccept(e1)) ==> event(HonestSigned(e1));
   event(ClientAcceptAK(k1)) ==> event(CurrentAK(k1));
-  event(FreshAcceptPrefix(g1)) ==> event(GenuineGenesis(g1));
+  event(FreshAcceptGenesis(g1)) ==> event(GenuineGenesis(g1));
   event(FreshActs(k2)) ==> event(CurrentAK(k2));
   event(FreshConfirmedRotate(e2)) ==> event(HonestSigned(e2));
   event(ClientAcceptNoRot(e3)) ==> event(HonestSigned(e3));
@@ -206,8 +214,9 @@ query e1: bitstring, k1: bitstring, g1: bitstring, k2: bitstring, e2: bitstring,
 (* ---------- owner (honest authorities) ---------- *)
 let Owner =
   let kd1 = kD1() in
-  event GenuineGenesis(kI0());
-  out(c, (g0(), sign(skI0, g0()), sign(skD1, g0())));             (* genesis: identity + authority *)
+  event GenuineGenesis(hgen0());
+  out(c, (gen0(), sign(skI0, gen0()), sign(skD1, gen0())));       (* genesis: identity + authority *)
+  out(c, (g0(), sign(skD1, g0())));                                 (* add-authority D2, P, R by D1 *)
   out(c, wrap(AK0, skI0));                                          (* identity seed wrap, ID-K1 *)
   (* AK0 to every other authority, by SC from the signer D1, naming the entry (AK-3) *)
   out(c, sc_seal(skD1, kd1, epk(dkD2), kD2(), (op_ak, acct, h0()), AK0));
@@ -283,17 +292,24 @@ let JoinConfirm(cc: bitstring, ak: bitstring, prevh: bitstring, seqU: bitstring,
   event FreshActs(ak).
 
 let FreshClient(cc: bitstring) =
-  (* the server presents a prefix; U derives P from its secret, finds it and checks bind (AB-2) *)
-  in(c, (g: bitstring, sgG: bitstring, sgA: bitstring, spkG: pkey, ekG: ekey, spkA: pkey, ekA: ekey));
-  let (=l_log, =acct, =seq0, =t_prefix, gk: bitstring, (a1: bitstring, a2: bitstring, a3: bitstring, a4: bitstring),
-       (bP: bitstring, bR: bitstring), akc0: bitstring) = g in
-  if a3 = kP() then
-  if bP = mac(kdf_bind(sP, idP), (l_bind, acct, gk, idP, kind_pk)) then
+  (* the server presents a genesis entry and the additions; U derives P from its secret, finds it and
+     checks bind over the genesis entry hash (AB-2) and AL-2 *)
+  in(c, (gen: bitstring, sgG: bitstring, sgA: bitstring, spkG: pkey, ekG: ekey, spkA: pkey, ekA: ekey));
+  let (=l_log, =acct, =seq0, =t_genesis, gk: bitstring, a1: bitstring, akc0: bitstring) = gen in
   if gk = kid(spkG, ekG) then
-  if verify(sgG, spkG, g) = true then                               (* genesis identity *)
+  if verify(sgG, spkG, gen) = true then                             (* genesis identity *)
   if a1 = kid(spkA, ekA) then
-  if verify(sgA, spkA, g) = true then                               (* genesis device authority *)
-  event FreshAcceptPrefix(gk);
+  if verify(sgA, spkA, gen) = true then                             (* genesis device authority *)
+  if a1 <> gk then                                                  (* AL-2 *)
+  let hgen = H(gen) in
+  in(c, (g: bitstring, sgX: bitstring));
+  let (=l_log, =acct, =seqA, =hgen, =t_adds, (a2: bitstring, a3: bitstring, a4: bitstring),
+       (bP: bitstring, bR: bitstring)) = g in
+  if verify(sgX, spkA, g) = true then                               (* signed by the active authority a1 *)
+  if a2 <> gk then                                                  (* AL-2 *)
+  if a3 = kP() then
+  if bP = mac(kdf_bind(sP, idP), (l_bind, acct, hgen, idP, kind_pk)) then   (* AB-2 *)
+  event FreshAcceptGenesis(hgen);
   let hg = H(g) in
   ( (* L1: a rotate at seq 1 follows; the AK envelope names it *)
     ( in(c, (r: bitstring, sgD: bitstring, sgI: bitstring, spkI: pkey, ekI: ekey, spkS: pkey, ekS: ekey));

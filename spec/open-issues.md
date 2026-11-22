@@ -24,6 +24,14 @@ Draft 1. Decided issues are kept at the bottom for traceability.
 | OI-20 | Support of WebAuthn `largeBlob` across platforms (CF-6) | 05 §3.1 | Part of the PRF matrix | phase 1 |
 | OI-25 | Revisions after a tombstone: allowed (undelete) or rejected? Currently allowed | 04 §1 | Decide with the trash/retention design (OI-5) | phase 1 |
 | OI-30 | Server uses hand-written pgx queries instead of sqlc (deviation from go-rls-template, due to audited set-returning definer functions) | server | Revisit when queries grow | phase 2 |
+| OI-31 | `core/sync`: `LoadKeyring` does not walk the ak-prev chain (`LoadAKChain`), and the engine never calls `AdoptRotation` after a sync that changes the AK epoch | core/sync | Integrate | phase 1 |
+| OI-32 | `core/sync`: publishing the genesis alone and later entries in a second step makes `SyncAccount` fetch from the wrong position and report a lost race; CLI works around it with one `Publish` | core/sync | Fix + regression test | phase 1 |
+| OI-33 | Pairing over the network: `FinishPairing` needs an anonymous transport for the rendezvous and the new device's own session for `GetLog` | core/sync, core/client, cmd | Split transports | phase 1 |
+| OI-34 | Machines over the network: server has no machine sign-in, per-vault machine grants or TK envelope delivery; CLI uses copy-paste lines; `core/sync` needs a machine join mode and machine pins | server, api, core/sync | Specify (05 §9/§10) and implement | phase 1 |
+| OI-35 | `core/account`: per-epoch AK accessor (names under older epochs), exported keyring-wrap builder, KEK derived per authority id (02 §7) instead of a random stored salt, removed recovery code reports `ErrBinding` instead of `ErrCode` | core/account | API additions | phase 1 |
+| OI-36 | `core/client.CreateAccount` panics on a nil genesis | core/client | Return an error | phase 1 |
+| OI-37 | CLI: AN-2 check (`ErrStaleIdentity`) before re-anchoring after a rotation is not enforced | cmd, core/logs | Implement | phase 1 |
+| OI-38 | Device KEK is a 0600 file without user presence (DV-3 not met); needs TPM / Secret Service / platform keystore integration | cmd, core/account | Decide per platform; phase 2 desktop app covers macOS/Windows | phase 1–2 |
 
 ## Decided in draft 1
 

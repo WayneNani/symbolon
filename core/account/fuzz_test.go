@@ -31,7 +31,7 @@ func FuzzReceiveConfirmation(f *testing.F) {
 	u, out, _ := UnlockWithPasskey(w.account, PasskeyUnlock{Served: w.served(), Envelopes: w.envs, Authority: pk,
 		PRF: prf(1)}, opts("u"))
 	w.store(out)
-	_, _ = d.Sync(w.served())
+	_ = d.Sync(w.served())
 	s, _ := u.StartConfirmation()
 	q, _ := s.Upload()
 	f.Add(q)

@@ -30,6 +30,7 @@ type world struct {
 	db  testdb.DB
 	cl  *client.Client
 	url string
+	srv *httptest.Server
 }
 
 func newWorld(t *testing.T) *world {
@@ -50,7 +51,7 @@ func newWorld(t *testing.T) *world {
 	pool.AddCert(srv.Certificate())
 	cl, err := client.New(client.Config{Server: srv.URL, RootCAs: pool})
 	ok(t, err)
-	return &world{t: t, ctx: ctx, db: db, cl: cl, url: srv.URL}
+	return &world{t: t, ctx: ctx, db: db, cl: cl, url: srv.URL, srv: srv}
 }
 
 // invite issues a single-use invite as symbolon-admin does.
@@ -66,7 +67,7 @@ func (w *world) invite() string {
 var kek = bytes.Repeat([]byte{0x42}, 32)
 
 func opts(name string) account.Options {
-	return account.Options{KEK: kek, Storage: logs.StorageHardware, Name: name,
+	return account.Options{Platform: kek, Storage: logs.StorageHardware, Name: name,
 		Now: func() uint64 { return uint64(time.Now().Unix()) }}
 }
 
@@ -97,7 +98,9 @@ func keys(t *testing.T, d *account.Device) *crypto.AuthorityKeys {
 		Authority logs.ID `cbor:"authority"`
 	}{d.Authority()})
 	ok(t, err)
-	seed, err := crypto.Unwrap(kek, "authority", ad, d.LocalKeys().AuthorityWrap)
+	dk, err := account.DeviceKEK(kek, d.Authority())
+	ok(t, err)
+	seed, err := crypto.Unwrap(dk, "authority", ad, d.LocalKeys().AuthorityWrap)
 	ok(t, err)
 	k, err := crypto.AuthorityKeysFromSeed(seed)
 	ok(t, err)
@@ -107,21 +110,26 @@ func keys(t *testing.T, d *account.Device) *crypto.AuthorityKeys {
 // write seals the next revision of an item in the personal vault and writes a head.
 func (x *dev) write(item logs.ID, title string) {
 	x.w.t.Helper()
-	vs := x.e.VaultState(x.vault)
+	x.writeIn(x.vault, item, &items.Plain{Type: items.TypeLogin, Title: title, URLs: []string{"https://example.org"}})
+}
+
+// writeIn seals the next revision of an item in a vault and writes a head.
+func (x *dev) writeIn(vault, item logs.ID, plain *items.Plain) {
+	x.w.t.Helper()
+	vs := x.e.VaultState(vault)
 	rev := uint64(0)
 	if t, found := vs.Lookup(items.ID(item)); found {
 		rev = t.Rev + 1
 	}
-	pos, epoch := x.e.Position(x.vault)
-	tk, err := x.e.Keys().TK(items.ID(x.vault), epoch)
+	pos, epoch := x.e.Position(vault)
+	tk, err := x.e.Keys().TK(items.ID(vault), epoch)
 	ok(x.w.t, err)
-	s, err := items.Seal(items.NewRevisionKey(items.ID(x.vault), items.ID(item), rev), tk, x.d.Identity(),
-		items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.e.Author()},
-		&items.Plain{Type: items.TypeLogin, Title: title, URLs: []string{"https://example.org"}})
+	s, err := items.Seal(items.NewRevisionKey(items.ID(vault), items.ID(item), rev), tk, x.d.Identity(),
+		items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.e.Author()}, plain)
 	ok(x.w.t, err)
-	step, err := x.e.NextHead(x.vault, x.d.Identity(), []*items.Sealed{s})
+	step, err := x.e.NextHead(vault, x.d.Identity(), []*items.Sealed{s})
 	ok(x.w.t, err)
-	_, err = x.e.WriteHead(x.w.ctx, x.vault, step, []*items.Sealed{s})
+	_, err = x.e.WriteHead(x.w.ctx, vault, step, []*items.Sealed{s})
 	ok(x.w.t, err)
 }
 
@@ -135,19 +143,6 @@ func (x *dev) read(item logs.ID) string {
 	p, err := rev.Plain()
 	ok(x.w.t, err)
 	return p.Title
-}
-
-// splitTransport serves the new device of a pairing before it has a session: the rendezvous goes through its
-// anonymous transport, the account log (PR-3) through the approving device's session. account.NewDevice does not
-// expose its authority keys before Finish, so the new device cannot sign in earlier (see the report: a key
-// accessor in core/account removes this stand-in).
-type splitTransport struct {
-	sync.Transport
-	log sync.Transport
-}
-
-func (s splitTransport) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {
-	return s.log.GetLog(ctx, id, from)
 }
 
 // recoveryAuthority derives the recovery authority a code belongs to (RC-K1), as account.Recover does.
@@ -210,10 +205,21 @@ func TestEndToEnd(t *testing.T) {
 	if _, _, err := sync.FinishPairing(ctx, anon, nd, acct, poll); !errors.Is(err, sync.ErrNotReady) {
 		t.Fatalf("FinishPairing before approval: %v", err)
 	}
+	// Before the approval the phone cannot sign in: its authority is not registered yet.
+	if _, err := w.cl.SignIn(ctx, acct, nd.Authority(), nd.Signer()); !errors.Is(err, client.ErrUnauthenticated) {
+		t.Fatalf("sign-in before the approval: %v", err)
+	}
 	ok(t, a.e.ApprovePairing(ctx, dA, nd.Code(), yes)) // registers the phone's authority (PR-5)
-	dB, handover, err := sync.FinishPairing(ctx, splitTransport{anon, sA}, nd, acct, poll)
+	// OI-33: the phone takes the response anonymously, then signs in with its own authority and fetches the
+	// account log through its own session (PR-3).
+	resp, err := sync.TakePairing(ctx, anon, nd, poll)
 	ok(t, err)
-	sB, err := w.cl.SignIn(ctx, acct, dB.Authority(), keys(t, dB))
+	if _, err := sync.TakePairing(ctx, anon, nd, poll); !errors.Is(err, sync.ErrNotFound) {
+		t.Fatalf("second take: %v", err) // the server deleted the session (PR-5)
+	}
+	sB, err := w.cl.SignIn(ctx, acct, nd.Authority(), nd.Signer())
+	ok(t, err)
+	dB, handover, err := sync.FinishPairingAs(ctx, sB, nd, acct, resp)
 	ok(t, err)
 	b := w.device(dB, sB, sync.JoinedPairing, sync.StatusConfirmed)
 	_, err = b.e.LoadKeyring(ctx, dB)

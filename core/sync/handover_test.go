@@ -111,3 +111,29 @@ func TestMergeHandover(t *testing.T) {
 	_, err = merge(sync.Handover{Peers: []sync.Pin{pinN}})
 	ok(t, err)
 }
+
+// TestPinMachine (MK-2, MA-1): a compared fingerprint is pinned and persisted; another kid for the same machine is a
+// key change and does not replace the pin; the pin travels in the handover.
+func TestPinMachine(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("laptop")
+	m := logs.NewID()
+	if _, ok := x.e.MachinePin(m); ok {
+		t.Fatal("pin before the comparison")
+	}
+	ok(t, x.e.PinMachine(m, crypto.Kid{1}))
+	ok(t, x.e.PinMachine(m, crypto.Kid{1}))
+	want(t, x.e.PinMachine(m, crypto.Kid{2}), crypto.ErrKeyChanged)
+	x.reopen()
+	p, found := x.e.MachinePin(m)
+	if !found || p.Kid != (crypto.Kid{1}) || p.Verified != w.clock {
+		t.Fatalf("pin %+v", p)
+	}
+	e, err := x.open(func(c *sync.Config) { c.Store = failingStore{Store: sync.NewMemStore(), save: errBoom} })
+	ok(t, err)
+	want(t, e.PinMachine(logs.NewID(), crypto.Kid{3}), errBoom)
+	y := x.pair("phone")
+	if _, found := y.e.MachinePin(m); !found {
+		t.Fatal("pin not handed over")
+	}
+}

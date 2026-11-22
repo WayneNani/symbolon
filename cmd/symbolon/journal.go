@@ -44,7 +44,7 @@ type journalBlob struct {
 
 // writeJournal stores the journal of an operation whose output is about to be uploaded.
 func (x *device) writeJournal(out *account.Output) error {
-	j := journalFile{V: 1, Saved: x.d.Saved().Encode(), Account: encodeAll(out.Account), Vault: encodeAll(out.Vault),
+	j := journalFile{V: 1, Saved: sealSaved(x.kek, x.f.Authority, x.d.Saved().Encode()), Account: encodeAll(out.Account), Vault: encodeAll(out.Vault),
 		Envelopes: []journalEnv{}, Blobs: []journalBlob{}}
 	for _, e := range out.Envelopes {
 		j.Envelopes = append(j.Envelopes, journalEnv{Entry: e.Entry, Recipient: e.Recipient, Bytes: e.Bytes})
@@ -104,11 +104,12 @@ func (j *journalFile) output() (*account.Output, error) {
 }
 
 // restoreWithJournal restores the device with the journal's saved state if the server holds the journalled
-// rotation, else with the regular saved state. It reports whether the journal applies.
-func restoreWithJournal(l *logs.AccountLog, saved *account.Saved, j *journalFile, o account.Options) (*account.Device,
-	bool, error) {
+// rotation, else with the regular saved state. It reports whether the journal applies. The journal's saved state is
+// sealed under KEK_dev like the device record's (07 CS-12).
+func restoreWithJournal(l *logs.AccountLog, saved *account.Saved, j *journalFile, o account.Options,
+	k crypto.Secret) (*account.Device, bool, error) {
 	if j != nil {
-		js, err := account.DecodeSaved(j.Saved)
+		js, err := openSaved(k, saved.Authority, j.Saved)
 		if err == nil {
 			if d, err := account.Restore(l, js, o); err == nil {
 				return d, true, nil

@@ -106,14 +106,16 @@ type machineSource struct {
 
 func (s *machineSource) secrets(ctx context.Context, name string) ([]machine.Secret, error) {
 	if s.t == nil {
-		t, err := s.e.net.DialMachine(ctx, s.m.State().Server, s.m.Identity())
+		st := s.m.State()
+		t, err := s.e.net.DialMachine(ctx, st.Server, st.Trust.Account.Account, s.m.Identity())
 		if errors.Is(err, machine.ErrUnreachable) {
-			t, err = unreachableTransport{err: err}, nil
+			s.t, err = unreachableTransport{err: err}, nil
+		} else if err == nil {
+			s.t = t
 		}
 		if err != nil {
 			return nil, err
 		}
-		s.t = t
 	}
 	r, err := s.m.Secrets(ctx, s.t, name)
 	if err != nil {
@@ -156,24 +158,59 @@ func (r *resolver) value(ctx context.Context, rf ref) (string, error) {
 		}
 		r.vaults[rf.vault] = list
 	}
-	for _, s := range list {
-		if s.Name != rf.item && !strings.HasPrefix(s.Item.String(), rf.item) {
-			continue
-		}
-		if rf.field == "" {
-			v, ok := s.Value()
-			if !ok {
-				return "", cliError("secret " + rf.item + " has no value")
-			}
-			return v, nil
-		}
-		f, ok := s.Field(rf.field)
-		if !ok {
-			return "", cliError("secret " + rf.item + " has no field " + rf.field)
-		}
-		return f.Value, nil
+	s, err := pick(list, rf)
+	if err != nil {
+		return "", err
 	}
-	return "", fmt.Errorf("%w: no secret %s in vault %s", sync.ErrNotFound, rf.item, rf.vault)
+	if rf.field == "" {
+		v, ok := s.Value()
+		if !ok {
+			return "", cliError("secret " + rf.item + " has no value")
+		}
+		return v, nil
+	}
+	f, ok := s.Field(rf.field)
+	if !ok {
+		return "", cliError("secret " + rf.item + " has no field " + rf.field)
+	}
+	return f.Value, nil
+}
+
+// idPrefix marks an item reference by id: symbolon://<vault>/id:<hex prefix>.
+const idPrefix = "id:"
+
+// minIDPrefix is the shortest item-id prefix a reference may use (8 hex digits, 32 bits).
+const minIDPrefix = 8
+
+// pick finds the secret a reference names: by exact name, or with the explicit syntax "id:<prefix>" by an item-id
+// prefix of at least minIDPrefix hex digits. More than one match is an error, never the first one found.
+func pick(list []machine.Secret, rf ref) (machine.Secret, error) {
+	var found []machine.Secret
+	if p, byID := strings.CutPrefix(rf.item, idPrefix); byID {
+		if len(p) < minIDPrefix {
+			return machine.Secret{}, usageErr("an item-id reference needs at least %d hex digits (id:%s)", minIDPrefix, p)
+		}
+		for _, s := range list {
+			if strings.HasPrefix(s.Item.String(), strings.ToLower(p)) {
+				found = append(found, s)
+			}
+		}
+	} else {
+		for _, s := range list {
+			if s.Name == rf.item {
+				found = append(found, s)
+			}
+		}
+	}
+	switch len(found) {
+	case 0:
+		return machine.Secret{}, fmt.Errorf("%w: no secret %s in vault %s", sync.ErrNotFound, rf.item, rf.vault)
+	case 1:
+		return found[0], nil
+	default:
+		return machine.Secret{}, cliError(fmt.Sprintf("%d secrets in vault %s match %s; use id:<prefix> to choose one",
+			len(found), rf.vault, rf.item))
+	}
 }
 
 // cmdRead prints one secret (explicitly requested output).
@@ -210,13 +247,44 @@ func cmdRead(ctx context.Context, e *env, args []string) error {
 // envName is a portable environment variable name.
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// riskyEnv are variables through which a value can run code or redirect what the child executes (loader, shell and
+// interpreter hooks, search paths). A secret with such a name is not set unless --allow-env names it.
+var riskyEnv = map[string]bool{
+	"PATH": true, "IFS": true, "BASH_ENV": true, "ENV": true, "PROMPT_COMMAND": true, "SHELLOPTS": true,
+	"BASHOPTS": true, "CDPATH": true, "HOME": true, "SHELL": true, "TMPDIR": true, "NODE_OPTIONS": true,
+	"NODE_PATH": true, "PYTHONPATH": true, "PYTHONSTARTUP": true, "PYTHONHOME": true, "PYTHONINSPECT": true,
+	"PERL5OPT": true, "PERL5LIB": true, "PERLLIB": true, "RUBYOPT": true, "RUBYLIB": true, "JAVA_TOOL_OPTIONS": true,
+	"_JAVA_OPTIONS": true, "JDK_JAVA_OPTIONS": true, "CLASSPATH": true, "GCONV_PATH": true, "LOCPATH": true,
+	"NLSPATH": true, "HOSTALIASES": true, "RESOLV_HOST_CONF": true, "MALLOC_CHECK_": true, "SSL_CERT_FILE": true,
+	"SSL_CERT_DIR": true, "EDITOR": true, "VISUAL": true, "PAGER": true, "GOFLAGS": true, "SYMBOLON_HOME": true,
+}
+
+// riskyPrefixes are prefixes of variable families with the same risk.
+var riskyPrefixes = []string{"LD_", "DYLD_", "GIT_", "BASH_FUNC_", "PYTHON", "NPM_CONFIG_", "LUA_"}
+
+// risky reports whether a variable name can change what the child runs or loads.
+func risky(name string) bool {
+	if riskyEnv[strings.ToUpper(name)] {
+		return true
+	}
+	for _, p := range riskyPrefixes {
+		if strings.HasPrefix(strings.ToUpper(name), p) {
+			return true
+		}
+	}
+	return false
+}
+
 // cmdRun runs a command with the secrets of a vault as environment variables of the child only (konzept §8.3):
 // each secret whose name is a valid variable name becomes NAME=value; the CLI's own environment is inherited and
-// overridden by the secrets.
+// overridden by the secrets (with a warning per overridden variable). Secrets named like loader, shell or
+// interpreter hooks (risky) are skipped unless --allow-env names them.
 func cmdRun(ctx context.Context, e *env, args []string) error {
 	head, tail, found := splitDash(args)
-	fs := flags(e, "run", "--env <vault> -- <command> [args]")
+	fs := flags(e, "run", "--env <vault> [--allow-env NAME]... -- <command> [args]")
 	vault := fs.String("env", "", "vault whose secrets become environment variables")
+	var allow multi
+	fs.Var(&allow, "allow-env", "set a secret even though its name is a loader, shell or interpreter hook (repeatable)")
 	pos, err := parse(fs, head)
 	if err != nil {
 		return err
@@ -232,10 +300,19 @@ func cmdRun(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	allowed := map[string]bool{}
+	for _, a := range allow {
+		allowed[a] = true
+	}
 	set := map[string]string{}
 	for _, s := range list {
 		if !envName.MatchString(s.Name) {
 			fmt.Fprintf(e.stderr, "symbolon: skipping secret %q: not a valid variable name\n", s.Name)
+			continue
+		}
+		if risky(s.Name) && !allowed[s.Name] {
+			fmt.Fprintf(e.stderr, "symbolon: skipping secret %q: it could change what the command runs or loads "+
+				"(--allow-env %s sets it anyway)\n", s.Name, s.Name)
 			continue
 		}
 		v, ok := s.Value()
@@ -248,6 +325,7 @@ func cmdRun(ctx context.Context, e *env, args []string) error {
 	for _, kv := range e.environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if _, ok := set[name]; ok {
+			fmt.Fprintf(e.stderr, "symbolon: the secret %s overrides the inherited variable of that name\n", name)
 			continue
 		}
 		environ = append(environ, kv)

@@ -31,10 +31,12 @@ type NewSession struct {
 	TTL          time.Duration
 }
 
-// Session is a valid session found by its token hash.
+// Session is a valid session found by its token hash. Machine is set for machine sessions (Account is then the
+// machine's owner account).
 type Session struct {
 	Account     ID
 	AuthorityID ID
+	Machine     ID
 	SessionKey  []byte
 	Privileges  []string
 	ExpiresAt   time.Time
@@ -205,12 +207,12 @@ func createSession(ctx context.Context, tx pgx.Tx, account ID, n NewSession) (ex
 // SessionByToken returns the valid session behind a token hash.
 func (s *Store) SessionByToken(ctx context.Context, tokenHash []byte) (Session, error) {
 	var out Session
-	var account, authority pgtype.UUID
+	var account, authority, machine pgtype.UUID
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "select * from app.session_by_token($1)", tokenHash).
-			Scan(&account, &authority, &out.SessionKey, &out.Privileges, &out.ExpiresAt)
+			Scan(&account, &authority, &machine, &out.SessionKey, &out.Privileges, &out.ExpiresAt)
 	})
-	out.Account, out.AuthorityID = account.Bytes, authority.Bytes
+	out.Account, out.AuthorityID, out.Machine = account.Bytes, authority.Bytes, machine.Bytes
 	return out, err
 }
 

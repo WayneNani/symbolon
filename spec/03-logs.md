@@ -67,9 +67,25 @@ and does not use state derived after the last valid entry.
 - FR-4 (account log fork): the client stops all writes for the account, shows both entries at the first differing
   `seq` with the names of their signing authorities, and requires a recovery code to resolve (05 §5). Resolution is the
   entry `resolve-fork` (§4.2).
-- FR-5: a client whose copy follows branch A accepts a served branch B only if B contains a valid `resolve-fork` whose
-  `abandoned` equals the client's own entry at that seq. It then discards state derived from A after the fork point
-  and replays B.
+- FR-5 (security review of phase 1): a client never switches branches on its own; a fork stays a hard stop (FR-4)
+  even when the served branch carries a `resolve-fork`. Only the user, on this device, after the client showed both
+  entries at the first differing seq `f` with their signers, can accept a served branch B (`logs.AccountLog.Resolve`,
+  `account.Device.AcceptResolution`, `sync.Engine.AcceptResolution`). The client's own branch A is its acknowledged
+  copy. B is accepted only if all of the following hold, otherwise the copy is unchanged (`logs.ErrFork`):
+  - B replays from genesis (LV, AL) and contains a `resolve-fork` whose `abandoned` is **exactly** A's entry at `f`;
+  - its signer is a recovery authority that is **active at A's head** (never removed in A) and was active after
+    `f − 1`;
+  - no entry of B from `f` up to the `resolve-fork` is signed by an authority that A lists as removed;
+  - every `remove-authority` of B from `f` on that removes an authority active at A's head is signed by an authority
+    active at A's head (05 §5 therefore has the recovery authority sign the removals).
+
+  The client then discards state derived from A after the fork point and replays B. It keeps its high-water mark
+  check (the mark must be held by its copy before the switch) and records the switch in the client state (07 §2,
+  `switches`). Every authority that A lists as removed stays **distrusted** on this device: its rotations never seal
+  an AK to it, even if B lists it as active (`account.Saved.Distrust`).
+  Without these conditions a removed authority (a stolen device, a used recovery code) and the server could make
+  up-to-date clients switch to a forged branch that re-activates the removed authority, removes the owner's devices
+  and installs an attacker identity (`TestRule_FR_ResolveForkRemovedAuthority`).
 - FR-6 (org and vault log forks): the client stops using the log and shows the fork. A resolution protocol for these
   logs is OI-16 (phase 2); until then an admin creates a new vault or org and grants again.
 
@@ -130,7 +146,8 @@ they name their entry instead (AK-3).
 - AL-8 (credentials): `add-credential` names a credential id not in use; `remove-credential` names an existing
   login-only credential. These entries do not trigger a rotation (no key material was ever bound to them).
 - AL-9 (`resolve-fork`): `abandoned.seq < seq` and `abandoned.hash` differs from this log's entry hash at
-  `abandoned.seq`; sets `pending_rotation`.
+  `abandoned.seq`; sets `pending_rotation`. AL-9 is checked on the branch that carries the entry; whether a client
+  on the abandoned branch accepts that branch is decided by FR-5 against the client's own copy.
 - AL-10 (removed authorities, review C1): after `remove-authority(X)` at seq `s`, no entry at seq `> s` may be signed by
   X (LV-5, SR-1), and the following `rotate` gives `AK_{e+1}` only to authorities active after it. M4 proves both for clients that have
   seen the rotation (R1–R3); towards fresh clients a removed authority is contained by AL-12 and 07 §4 (finding F1).

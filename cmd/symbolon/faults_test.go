@@ -128,16 +128,21 @@ func TestMoreFaults(t *testing.T) {
 	fp := statusField(st, "Account fingerprint")
 	w.sweep(func() result {
 		m := w.cli()
-		var out string
-		w.quiet(func() { out = m.must("", "machine", "init", "--server", origin, "--account", acct, "--trust", fp) })
-		req := lineWith(out, "symbolon-machine:")
-		r := a.run(lastCode(out, "Machine fingerprint")+"\n", "machine", "approve", "--vault", "prod", req)
+		var r result
+		w.onSleep = func() bool {
+			r = a.run(strings.ToLower(lastCode(m.out.String(), "Machine fingerprint"))+"\n", "machine", "approve",
+				"--vault", "prod")
+			return false
+		}
+		ir := m.run("", "machine", "init", "--server", origin, "--account", acct, "--trust", fp)
+		w.onSleep = nil
 		if r.code != 0 {
 			return r
 		}
-		var acc result
-		w.quiet(func() { acc = m.run("", "machine", "accept", lineWith(r.out, "symbolon-grant:")) })
-		if acc.code != 0 {
+		if ir.code != 0 {
+			w.t.Fatalf("init after approve: %s", ir.err)
+		}
+		if acc := m.run("", "machine", "accept", "--name", "prod"); acc.code != 0 {
 			w.t.Fatalf("accept after approve: %s", acc.err)
 		}
 		return r

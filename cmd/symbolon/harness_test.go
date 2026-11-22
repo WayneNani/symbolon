@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
@@ -33,6 +34,18 @@ type world struct {
 	execs   []execCall
 	calls   int // transport calls of account sessions so far
 	failAt  int // > 0: the failAt-th call fails with errInjected
+	// machines: requests, registered bundles and TK envelopes (05 §10), as the server keeps them
+	mreqs      map[logs.ID]*memRequest
+	mbundles   map[logs.ID]*crypto.Bundle
+	menvs      map[[2]logs.ID][]sync.Envelope
+	mgrants    map[logs.ID][]logs.ID
+	mreqTamper func([]byte) []byte // rewrites machine requests the admin lists (a lying server)
+}
+
+type memRequest struct {
+	account       logs.ID
+	request, poll []byte
+	answer        []byte
 }
 
 var errInjected = errors.New("injected transport failure")
@@ -53,7 +66,8 @@ type execCall struct {
 }
 
 func newWorld(t *testing.T) *world {
-	w := &world{t: t, clock: 1_800_000_000, handles: map[string]logs.ID{}}
+	w := &world{t: t, clock: 1_800_000_000, handles: map[string]logs.ID{}, mreqs: map[logs.ID]*memRequest{},
+		mbundles: map[logs.ID]*crypto.Bundle{}, menvs: map[[2]logs.ID][]sync.Envelope{}, mgrants: map[logs.ID][]logs.ID{}}
 	w.srv = memserver.New(func() uint64 { return uint64(w.clock) })
 	return w
 }
@@ -79,7 +93,103 @@ func (c memConn) GrantMachine(_ context.Context, vault, m logs.ID) error {
 		return err
 	}
 	c.w.srv.SetRole(vault, m, memserver.RoleRead)
+	c.w.mgrants[m] = append(c.w.mgrants[m], vault)
 	return nil
+}
+
+func (c memConn) ListMachineRequests(context.Context) ([]client.MachineRequest, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	var out []client.MachineRequest
+	for id, r := range c.w.mreqs {
+		if r.account != c.Account() || r.answer != nil {
+			continue
+		}
+		b := r.request
+		if c.w.mreqTamper != nil {
+			b = c.w.mreqTamper(b)
+		}
+		out = append(out, client.MachineRequest{Machine: id, Request: b})
+	}
+	return out, nil
+}
+
+func (c memConn) CompleteMachineRequest(_ context.Context, m logs.ID, response []byte) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	r, ok := c.w.mreqs[m]
+	if !ok {
+		return sync.ErrNotFound
+	}
+	r.answer = response
+	return nil
+}
+
+func (c memConn) RegisterMachine(_ context.Context, m logs.ID, b *crypto.Bundle) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	c.w.mbundles[m] = b
+	return nil
+}
+
+func (c memConn) ListMachines(context.Context) ([]client.RegisteredMachine, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	var out []client.RegisteredMachine
+	for id, b := range c.w.mbundles {
+		out = append(out, client.RegisteredMachine{Machine: id, Bundle: b})
+	}
+	return out, nil
+}
+
+func (c memConn) PutMachineEnvelope(_ context.Context, vault, m logs.ID, seq uint64, env []byte) (uint64, error) {
+	if err := c.w.hit(); err != nil {
+		return 0, err
+	}
+	k := [2]logs.ID{vault, m}
+	c.w.menvs[k] = append(c.w.menvs[k], sync.Envelope{ID: logs.NewID(), LogSeq: &seq, Payload: env})
+	return uint64(len(c.w.menvs[k])), nil
+}
+
+// memAnon is the anonymous transport with the machine rendezvous.
+type memAnon struct {
+	*memserver.Session
+	w *world
+}
+
+func (a memAnon) CreateMachineRequest(_ context.Context, account, m logs.ID, request []byte) ([]byte, error) {
+	poll := []byte(m.String())
+	a.w.mreqs[m] = &memRequest{account: account, request: request, poll: poll}
+	return poll, nil
+}
+
+func (a memAnon) TakeMachineResponse(_ context.Context, m logs.ID, poll []byte) (bool, []byte, error) {
+	r, ok := a.w.mreqs[m]
+	if !ok || !bytes.Equal(r.poll, poll) {
+		return false, nil, sync.ErrNotFound
+	}
+	if r.answer == nil {
+		return false, nil, nil
+	}
+	delete(a.w.mreqs, m)
+	return true, r.answer, nil
+}
+
+// memMachine is a machine session over the memserver.
+type memMachine struct {
+	*memserver.Session
+	w  *world
+	id logs.ID
+}
+
+func (m memMachine) Grants(context.Context) ([]logs.ID, error) { return m.w.mgrants[m.id], nil }
+
+func (m memMachine) MachineEnvelopes(_ context.Context, vault logs.ID) ([]sync.Envelope, error) {
+	return m.w.menvs[[2]logs.ID{vault, m.id}], nil
 }
 
 func (m memConnector) session(account logs.ID) memConn {
@@ -90,8 +200,8 @@ func (m memConnector) session(account logs.ID) memConn {
 	return memConn{Session: s, w: m.w}
 }
 
-func (m memConnector) Anonymous(context.Context, string) (sync.Transport, error) {
-	return m.w.srv.Session(logs.ID{}), nil
+func (m memConnector) Anonymous(context.Context, string) (Anon, error) {
+	return memAnon{Session: m.w.srv.Session(logs.ID{}), w: m.w}, nil
 }
 
 func (m memConnector) SignIn(_ context.Context, _ string, account, _ logs.ID, _ *crypto.AuthorityKeys) (Conn, error) {
@@ -114,18 +224,17 @@ func (m memConnector) Resolve(_ context.Context, _, handle string) (logs.ID, err
 	return id, nil
 }
 
-func (m memConnector) Joining(_ context.Context, _ string, account logs.ID) (Conn, error) {
-	return m.session(account), nil
-}
-
-func (m memConnector) DialMachine(_ context.Context, _ string, id *machine.Identity) (sync.Transport, error) {
+func (m memConnector) DialMachine(_ context.Context, _ string, _ logs.ID, id *machine.Identity) (MachineConn, error) {
 	if m.w.down {
 		return nil, fmt.Errorf("%w: connection refused", machine.ErrUnreachable)
 	}
 	if m.w.dialErr != nil {
 		return nil, m.w.dialErr
 	}
-	return m.w.srv.Session(id.ID()), nil
+	if _, registered := m.w.mbundles[id.ID()]; !registered {
+		return nil, client.ErrUnauthenticated
+	}
+	return memMachine{Session: m.w.srv.Session(id.ID()), w: m.w, id: id.ID()}, nil
 }
 
 // cli is one local installation (data directory) driven by in-process command runs.
@@ -148,8 +257,15 @@ func (c *cli) run(stdin string, args ...string) result {
 	c.w.t.Helper()
 	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
 	c.out = out
+	e := c.env(stdin, out, errb)
+	code := run(context.Background(), args, e)
+	return result{out: out.String(), err: errb.String(), code: code}
+}
+
+// env returns the environment of one command run of this installation.
+func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 	vars := map[string]string{"SYMBOLON_HOME": c.home, "PATH": "/usr/bin:/bin"}
-	e := &env{stdin: strings.NewReader(stdin), stdout: out, stderr: errb,
+	return &env{stdin: strings.NewReader(stdin), stdout: out, stderr: errb,
 		getenv: func(k string) string { return vars[k] },
 		now:    func() time.Time { return time.Unix(c.w.clock, 0) },
 		sleep: func(context.Context, time.Duration) error {
@@ -170,8 +286,6 @@ func (c *cli) run(stdin string, args ...string) result {
 		},
 		environ: func() []string { return []string{"HOME=/home/test", "PAYMENT_API_KEY=outer"} },
 	}
-	code := run(context.Background(), args, e)
-	return result{out: out.String(), err: errb.String(), code: code}
 }
 
 // must runs a command that must succeed.

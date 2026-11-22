@@ -59,6 +59,20 @@ func keyringBlob(ak crypto.Secret, account logs.ID, akEpoch uint64, vault logs.I
 	return Blob{Kind: BlobKeyring, Ref: logs.HashOf(w), Bytes: w, Vault: vault, Epoch: epoch}
 }
 
+// KeyringWrap returns the keyring wrap of a vault key the account administers (TK-2): Wrap(AK_e, "tk", {account,
+// ak_epoch: e, vault, epoch}, TK) under the AK of the log's current epoch, as a Blob of kind BlobKeyring to store
+// with the server. The TK must match tk_commit of the epoch in the caller's validated vault log v (TK-1). Only a
+// writable device creates wraps (UC-2: logs.ErrUnconfirmed, FR-4: logs.ErrFork, ErrAKOutdated).
+func (d *Device) KeyringWrap(v *logs.VaultLog, epoch uint64, tk crypto.Secret) (Blob, error) {
+	if err := d.writable(); err != nil {
+		return Blob{}, err
+	}
+	if err := v.CheckTK(epoch, tk); err != nil {
+		return Blob{}, err
+	}
+	return keyringBlob(d.ak, d.log.Account(), d.akEpoch, v.Vault(), epoch, tk), nil
+}
+
 // OpenKeyring opens a keyring wrap of the personal (or an administered) vault and checks the TK against the vault
 // log's tk_commit (TK-1, TK-2). The wrap may be under any AK epoch the device holds: the current AK and every older
 // one loaded through the ak-prev chain (LoadAKChain, AK-4), newest first. If no held AK opens it, the error of the
@@ -247,6 +261,9 @@ func (d *Device) rotate(b *builder, reason string, personal *logs.VaultLog) (*Ou
 		}
 		if a.ID == d.authority {
 			continue
+		}
+		if d.distrust[a.Kid()] {
+			continue // removed in a branch this device abandoned: never sealed an AK again
 		}
 		out.Envelopes = append(out.Envelopes, sealAK(account, d.keys, a.Bundle.B, e.Hash(), nil, logs.AKPayload{AK: ak1}))
 	}

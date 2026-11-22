@@ -31,13 +31,40 @@ type InitParams struct {
 	Trust    string        // fingerprint of the owner's genesis kid, as typed (MS-1)
 	TTL      uint64        // cache TTL in seconds (MS-3); 0 means DefaultTTL
 	Now      func() uint64
+	// Prepared is an identity created before (Prepare), for example to send its request to the admin and wait for
+	// the approval before Init; nil means a fresh identity from Platform.
+	Prepared *Prepared
 	// Dial returns a transport for the new machine identity (the machine's session).
 	Dial func(*Identity) (sync.Transport, error)
 }
 
-// Init creates a machine (MK-1): it generates the identity and the state key, fetches the owner's account log,
-// validates it from genesis and pins the full AccountRef whose genesis-kid fingerprint matches the typed trust
-// anchor (MS-1, 05 §10). Nothing is stored unless every check passes.
+// Prepared is a machine identity that is not stored yet (MK-1): the machine sends its request (Request) to the
+// owner's admin and only after the approval runs Init, which stores it.
+type Prepared struct {
+	id  *Identity
+	key crypto.Secret
+	loc *local
+}
+
+// Prepare creates a machine id, its keys and its state key, wrapped under KEK_machine (02 §7), without storing
+// anything.
+func Prepare(platform crypto.Secret) (*Prepared, error) {
+	id, sk, loc, err := newIdentity(platform)
+	if err != nil {
+		return nil, err
+	}
+	return &Prepared{id: id, key: sk, loc: loc}, nil
+}
+
+// Identity returns the prepared machine identity.
+func (p *Prepared) Identity() *Identity { return p.id }
+
+// Request returns the request the admin approves (05 §10 steps 1–2) under a local machine name.
+func (p *Prepared) Request(name string) (*Request, error) { return request(p.id, name) }
+
+// Init creates a machine (MK-1): it generates the identity and the state key (or takes a Prepared one), fetches the
+// owner's account log, validates it from genesis and pins the full AccountRef whose genesis-kid fingerprint matches
+// the typed trust anchor (MS-1, 05 §10). Nothing is stored unless every check passes.
 func Init(ctx context.Context, p InitParams) (*Machine, error) {
 	if _, err := NormalizeFingerprint(p.Trust); err != nil {
 		return nil, err
@@ -52,10 +79,14 @@ func Init(ctx context.Context, p InitParams) (*Machine, error) {
 	if err := CheckTTL(ttl); err != nil {
 		return nil, err
 	}
-	id, sk, loc, err := newIdentity(p.Platform)
-	if err != nil {
-		return nil, err
+	prep := p.Prepared
+	if prep == nil {
+		var err error
+		if prep, err = Prepare(p.Platform); err != nil {
+			return nil, err
+		}
 	}
+	id, sk, loc := prep.id, prep.key, prep.loc
 	t, err := p.Dial(id)
 	if err != nil {
 		return nil, err
@@ -159,11 +190,13 @@ func (m *Machine) Identity() *Identity { return m.id }
 func (m *Machine) State() State { return *m.st.clone() }
 
 // Request returns the request the admin approves (05 §10 step 2) under a local machine name.
-func (m *Machine) Request(name string) (*Request, error) {
+func (m *Machine) Request(name string) (*Request, error) { return request(m.id, name) }
+
+func request(id *Identity, name string) (*Request, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
-	return &Request{Machine: m.id.id, Name: name, Bundle: m.id.keys.Bundle()}, nil
+	return &Request{Machine: id.id, Name: name, Bundle: id.keys.Bundle()}, nil
 }
 
 // SetTTL changes the locally configured cache TTL (MS-3); it applies to cache entries written afterwards.
@@ -250,28 +283,74 @@ func (m *Machine) cached(vault logs.ID) (*Entry, error) {
 	return openCache(m.key, m.id.id, vault, b)
 }
 
+// open syncs the trusted owner's account log (pinned genesis kid, MS-1) and a vault log (owner = trust anchor) in
+// a sync.Engine over t (05 §10 step 3).
+func (m *Machine) open(ctx context.Context, t sync.Transport, vault logs.ID) (*sync.Engine, *logs.VaultLog, error) {
+	trust := *m.st.Trust.Account
+	rep := sync.NewLogReplica(trust.Account)
+	e, err := sync.Open(sync.Config{Transport: t, Store: m.store, StateKey: m.key, Account: rep, Holder: m.id.id,
+		Server: m.st.Server, Joined: sync.JoinedMachine, Status: sync.StatusConfirmed, Now: m.now})
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := e.SyncAccount(ctx); err != nil {
+		return nil, nil, err
+	}
+	if err := crypto.CheckPin(trust.Genesis, rep.Log().GenesisKid()); err != nil {
+		return nil, nil, ErrTrust
+	}
+	if err := e.SyncVaultLog(ctx, vault); err != nil {
+		return nil, nil, err
+	}
+	vl := e.VaultLog(vault)
+	if err := checkOwner(vl.Owner(), trust); err != nil {
+		return nil, nil, err
+	}
+	return e, vl, nil
+}
+
+// AcceptFrom accepts a vault granted to the machine under a local name (05 §10 step 4, MS-5): it syncs the owner's
+// account log and the vault log, and takes the first of the envelopes the server delivered for the machine
+// (GetMachineEnvelopes) that opens against the vault-log entry it names (VL-6: a grant or rotate for this machine
+// with the envelope's hash, signed by an admin, tk_commit). The entry position an envelope carries is not trusted.
+// Then it stores the grant (replacing one for the same vault) and fetches the vault once. Without an envelope that
+// opens the result is the last failure (ErrUnknownVault for none).
+func (m *Machine) AcceptFrom(ctx context.Context, t sync.Transport, name string, vault logs.ID,
+	envs []sync.Envelope) (*Result, error) {
+	if err := checkName(name); err != nil {
+		return nil, err
+	}
+	e, vl, err := m.open(ctx, t, vault)
+	if err != nil {
+		return nil, err
+	}
+	var last error = ErrUnknownVault
+	for _, env := range envs {
+		if env.LogSeq == nil {
+			continue
+		}
+		en, ok := vl.Entry(*env.LogSeq)
+		if !ok {
+			continue
+		}
+		if last = e.Keys().AddEnvelope(vl, m.id.keys, m.id.id, en.Hash(), env.Payload); last != nil {
+			continue
+		}
+		if err := m.Accept(&Grant{Name: name, Vault: vault, Entry: en.Hash(), Envelope: env.Payload}); err != nil {
+			return nil, err
+		}
+		return m.Secrets(ctx, t, name)
+	}
+	return nil, last
+}
+
 // fetch performs a live fetch of one vault (05 §10 step 3) through a sync.Engine over the trusted owner's account
 // log: account log (pinned genesis kid), vault log (owner = trust anchor), the grant envelope (VL-6), the head chain
 // and blobs. It checks MS-4 against the cached head, writes the cache entry and the state.
 func (m *Machine) fetch(ctx context.Context, t sync.Transport, g Grant) (*Entry, error) {
 	trust := *m.st.Trust.Account
-	rep := sync.NewLogReplica(trust.Account)
-	e, err := sync.Open(sync.Config{Transport: t, Store: m.store, StateKey: m.key, Account: rep, Holder: m.id.id,
-		Server: m.st.Server, Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: m.now})
+	e, vl, err := m.open(ctx, t, g.Vault)
 	if err != nil {
-		return nil, err
-	}
-	if _, err := e.SyncAccount(ctx); err != nil {
-		return nil, err
-	}
-	if err := crypto.CheckPin(trust.Genesis, rep.Log().GenesisKid()); err != nil {
-		return nil, ErrTrust
-	}
-	if err := e.SyncVaultLog(ctx, g.Vault); err != nil {
-		return nil, err
-	}
-	vl := e.VaultLog(g.Vault)
-	if err := checkOwner(vl.Owner(), trust); err != nil {
 		return nil, err
 	}
 	if err := e.Keys().AddEnvelope(vl, m.id.keys, m.id.id, g.Entry, g.Envelope); err != nil {

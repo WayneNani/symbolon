@@ -10,6 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -47,8 +48,8 @@ func openDevice(ctx context.Context, e *env) (*device, error) {
 	if err != nil {
 		return nil, err
 	}
-	k := kek(ps, f.KEKSalt)
-	saved, err := account.DecodeSaved(f.Saved)
+	k := kek(ps, f.Authority)
+	saved, err := openSaved(k, f.Authority, f.Saved)
 	if err != nil {
 		return nil, err
 	}
@@ -75,11 +76,11 @@ func openDevice(ctx context.Context, e *env) (*device, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, applied, err := restoreWithJournal(l, saved, j, options(k, f.Name, e.clock))
+	d, applied, err := restoreWithJournal(l, saved, j, options(ps, f.Name, e.clock), k)
 	if err != nil {
 		return nil, explainRestore(err, l, saved)
 	}
-	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, saved: f.Saved}
+	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, saved: saved.Encode()}
 	if err := x.openEngine(sk); err != nil {
 		return nil, err
 	}
@@ -189,21 +190,16 @@ func (x *device) openEngine(sk crypto.Secret) error {
 	return nil
 }
 
-// refresh syncs the account log, adopts a rotation by another device, loads identity and keys, and syncs the
-// personal vault and every secrets vault of the directory (SY-4: log, keys, heads).
+// refresh syncs the account log (the engine adopts a rotation by another device, OI-31), loads identity and keys
+// (older AK epochs through the ak-prev chain), and syncs the personal vault and every secrets vault of the
+// directory (SY-4: log, keys, heads).
 func (x *device) refresh(ctx context.Context) error {
 	n, err := x.eng.SyncAccount(ctx)
 	if err != nil {
 		return err
 	}
 	x.notices = n
-	if err := x.adopt(ctx); err != nil {
-		return err
-	}
 	if err := x.eng.LoadIdentity(ctx, x.d); err != nil {
-		return err
-	}
-	if err := x.loadAKChain(ctx); err != nil {
 		return err
 	}
 	if _, err := x.eng.LoadKeyring(ctx, x.d); err != nil {
@@ -234,50 +230,6 @@ func (x *device) refresh(ctx context.Context) error {
 	return x.save()
 }
 
-// adopt installs the AK of a rotation another device appended (05 §6, AK-3).
-func (x *device) adopt(ctx context.Context) error {
-	if x.d.AKEpoch() == x.d.Log().Epoch().Epoch {
-		return nil
-	}
-	kid := x.d.Kid()
-	raw, err := x.conn.GetEnvelopes(ctx, kid[:], 0)
-	if err != nil {
-		return err
-	}
-	envs := account.Envelopes{}
-	for _, env := range raw {
-		if env.LogSeq == nil {
-			continue
-		}
-		en, ok := x.d.Log().Entry(*env.LogSeq)
-		if !ok {
-			continue
-		}
-		envs[account.EnvelopeKey{Entry: en.Hash(), Recipient: kid}] = env.Payload
-	}
-	_, err = x.d.AdoptRotation(envs)
-	return err
-}
-
-// loadAKChain loads the older AKs through the ak-prev chain (AK-4), so that keyring wraps written under older
-// epochs (secrets vaults) still open. A missing or wrong wrap stops the walk; the AKs found so far are kept and a
-// vault whose key stays unavailable fails when it is synced.
-func (x *device) loadAKChain(ctx context.Context) error {
-	if x.d.AKEpoch() == 0 {
-		return nil
-	}
-	envs, err := x.conn.GetEnvelopes(ctx, sync.WrapRecipient(account.BlobAKPrev), 0)
-	if err != nil {
-		return err
-	}
-	wraps := make([][]byte, 0, len(envs))
-	for _, env := range envs {
-		wraps = append(wraps, env.Payload)
-	}
-	_, _ = x.d.LoadAKChain(wraps)
-	return nil
-}
-
 // gossip runs the head cross-check between own devices (07 §7): fetch and compare, then upload at most hourly.
 // Only confirmed devices take part.
 func (x *device) gossip(ctx context.Context) error {
@@ -303,7 +255,7 @@ func (x *device) save() error {
 	if bytes.Equal(b, x.saved) {
 		return nil
 	}
-	x.f.Saved = b
+	x.f.Saved = sealSaved(x.kek, x.f.Authority, b)
 	if err := x.h.saveDevice(x.f); err != nil {
 		return err
 	}
@@ -376,6 +328,9 @@ func (x *device) anchorVault(ctx context.Context, vault logs.ID) error {
 	if err != nil && !errors.Is(err, logs.ErrAnchorPending) {
 		return err
 	}
+	if err := x.checkStale(ctx, vault, entries); err != nil {
+		return err
+	}
 	if vl.Len() == 0 {
 		return logs.ErrAnchorPending
 	}
@@ -393,6 +348,65 @@ func (x *device) anchorVault(ctx context.Context, vault logs.ID) error {
 		return err
 	}
 	return x.emptyHead(ctx, vault)
+}
+
+// checkStale enforces AN-2 before a vault is re-anchored (05 §6 step 5, OI-37): it compares the served vault log
+// and head chain with the positions this device validated before the rotation (its persisted high-water marks,
+// which a sync never moves past objects that wait for an anchor). A log entry signed with one of the account's
+// superseded identities after that position, or a head by the own account that names an account-log position of
+// a superseded epoch after it, stops the re-anchoring of that vault (logs.ErrStaleIdentity): it may be a forgery
+// by the removed authority and must be shown, not anchored. A vault without a validated position is not checked.
+func (x *device) checkStale(ctx context.Context, vault logs.ID, entries []*logs.Entry) error {
+	l := x.d.Log()
+	cur := l.Epoch().Epoch
+	var superseded []crypto.Kid
+	for _, ep := range l.Epochs() {
+		if ep.Epoch < cur {
+			superseded = append(superseded, ep.Identity.Kid())
+		}
+	}
+	st := x.eng.State()
+	for _, h := range st.Logs.Vaults {
+		if h.ID != vault {
+			continue
+		}
+		if err := logs.StaleSince(entries, h.HWM.Seq, superseded...); err != nil {
+			return staleErr(vault, err)
+		}
+	}
+	for _, hs := range st.Heads {
+		if hs.Vault != vault {
+			continue
+		}
+		raw, err := x.conn.GetHeads(ctx, vault, hs.Seq+1)
+		if err != nil {
+			return err
+		}
+		for _, b := range raw {
+			rec, err := sync.DecodeHeadRecord(b)
+			if err != nil {
+				return err
+			}
+			sh, err := items.DecodeSignedHead(rec.Head)
+			if err != nil {
+				return err
+			}
+			a := sh.Head.Author
+			if logs.ID(a.Account) != l.Account() {
+				continue
+			}
+			if l.EpochAt(a.Ref.Seq).Epoch < cur {
+				return staleErr(vault, fmt.Errorf("%w: head %d", logs.ErrStaleIdentity, sh.Head.Seq))
+			}
+		}
+	}
+	return nil
+}
+
+func staleErr(vault logs.ID, err error) error {
+	return fmt.Errorf("vault %s: objects signed with the superseded identity appeared after the position validated "+
+		"before the rotation; the vault is not re-anchored (possible forgery by the removed authority, 03 AN-2): %w",
+		shortID(vault), err)
 }
 
 // emptyHead writes a head without item changes by the current identity (HD-8), which anchors the heads written

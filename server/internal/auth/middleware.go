@@ -89,7 +89,8 @@ func authenticate(r *http.Request, authz string, sessions Sessions, now time.Tim
 	if err := VerifyRequest(key, r.Header.Get(HeaderProof), r.URL.Path, hash, body, now, use); err != nil {
 		return Session{}, err
 	}
-	return Session{Account: s.Account, AuthorityID: s.AuthorityID, Privileges: s.Privileges, TokenHash: hash}, nil
+	return Session{Account: s.Account, AuthorityID: s.AuthorityID, Machine: s.Machine, Privileges: s.Privileges,
+		TokenHash: hash}, nil
 }
 
 // writeError answers in the Connect unary error format, so Connect clients see the code.

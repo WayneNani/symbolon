@@ -369,3 +369,74 @@ func TestRequestAcceptAndTTL(t *testing.T) {
 }
 
 func hexID(id logs.ID) string { return id.String() }
+
+// TestPrepareAndAcceptFrom (05 §10 steps 1, 3, 4; MS-5): a prepared identity is stored only by Init; AcceptFrom
+// takes the envelope the server delivered for the machine, checks it against the vault-log entry it names (a
+// wrong position, a missing position, an envelope that does not open are skipped), stores the grant and fetches
+// the vault once.
+func TestPrepareAndAcceptFrom(t *testing.T) {
+	w := newWorld(t)
+	w.write(logs.NewID(), apiKey("KEY", "v1"))
+	_, err := machine.Prepare(crypto.Secret{1})
+	want(t, err, machine.ErrInvalid)
+	prep, err := machine.Prepare(platform)
+	ok(t, err)
+	req, err := prep.Request("web-01")
+	ok(t, err)
+	if req.Machine != prep.Identity().ID() {
+		t.Fatal("request names another machine")
+	}
+	_, err = prep.Request("bad name")
+	want(t, err, machine.ErrInvalid)
+	st := newStore()
+	if exists, _ := machine.Exists(st); exists {
+		t.Fatal("prepared identity stored")
+	}
+	p := w.params(st)
+	p.Prepared = prep
+	m, err := machine.Init(w.ctx, p)
+	ok(t, err)
+	if m.Identity().ID() != prep.Identity().ID() {
+		t.Fatal("Init did not take the prepared identity")
+	}
+
+	g := w.grant(m, "prod", w.admin, w.e, w.vault)
+	vl := w.e.VaultLog(w.vault)
+	seq, _ := vl.Find(g.Entry)
+	wrong, past := seq-1, seq+5
+	envs := []sync.Envelope{
+		{Payload: g.Envelope},                 // no position
+		{Payload: g.Envelope, LogSeq: &past},  // no entry there
+		{Payload: g.Envelope, LogSeq: &wrong}, // the genesis: not a grant for the machine
+		{Payload: []byte{0xa0}, LogSeq: &seq}, // does not open
+		{Payload: g.Envelope, LogSeq: &seq},   // the real one
+	}
+	tr := w.session(m)
+	_, err = m.AcceptFrom(w.ctx, tr, "bad name", w.vault, envs)
+	want(t, err, machine.ErrInvalid)
+	_, err = m.AcceptFrom(w.ctx, tr, "prod", w.vault, nil)
+	want(t, err, machine.ErrUnknownVault)
+	_, err = m.AcceptFrom(w.ctx, tr, "prod", w.vault, envs[:4])
+	if err == nil {
+		t.Fatal("accepted without a valid envelope")
+	}
+	_, err = m.AcceptFrom(w.ctx, hook{Transport: tr, getLog: func(logs.LogID, uint64) ([][]byte, error) {
+		return nil, errDisk
+	}}, "prod", w.vault, envs)
+	want(t, err, errDisk)
+	r, err := m.AcceptFrom(w.ctx, tr, "prod", w.vault, envs)
+	ok(t, err)
+	if len(r.Entry.Secrets) != 1 || r.Offline {
+		t.Fatalf("result %+v", r)
+	}
+	got := m.State().Grants
+	if len(got) != 1 || got[0].Entry != g.Entry || got[0].Name != "prod" {
+		t.Fatalf("grants %+v", got)
+	}
+	// A grant name already used for another vault is refused.
+	other, _ := w.secretsVault(w.admin, w.e)
+	g2 := w.grant(m, "prod", w.admin, w.e, other)
+	seq2, _ := w.e.VaultLog(other).Find(g2.Entry)
+	_, err = m.AcceptFrom(w.ctx, tr, "prod", other, []sync.Envelope{{Payload: g2.Envelope, LogSeq: &seq2}})
+	want(t, err, machine.ErrInvalid)
+}

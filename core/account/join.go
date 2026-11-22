@@ -137,7 +137,8 @@ func Recover(account logs.ID, p RecoveryParams, o Options) (*Device, *Output, er
 	return d, out, nil
 }
 
-// findRecovery derives the code against every active recovery authority and checks the match (RC-K1, AB-2).
+// findRecovery derives the code against every recovery authority and checks the match (RC-K1, AB-2). A code of a
+// removed authority is ErrCode, like a code of no authority.
 func findRecovery(l *logs.AccountLog, code crypto.Secret) (*logs.Authority, *crypto.AuthorityKeys, error) {
 	for _, a := range l.Authorities() {
 		if a.Kind != logs.AuthorityRecovery {
@@ -146,6 +147,9 @@ func findRecovery(l *logs.AccountLog, code crypto.Secret) (*logs.Authority, *cry
 		keys := must(crypto.DeriveAuthorityKeys(code, a.ID[:]))
 		if keys.Kid() != a.Kid() {
 			continue
+		}
+		if a.Removed {
+			return nil, nil, ErrCode // a used or replaced code (RC-K4): not valid for this account any more
 		}
 		if err := checkDerived(l, a, keys, code); err != nil {
 			return nil, nil, err

@@ -118,8 +118,9 @@ func VerifySignIn(bundle *crypto.Bundle, msg, sig []byte) error {
 
 // Session is the authenticated caller of a request.
 type Session struct {
-	Account     [16]byte
-	AuthorityID [16]byte // zero when the session was created by WebAuthn
+	Account     [16]byte // for a machine session: the machine's owner account
+	AuthorityID [16]byte // zero when the session was created by WebAuthn or for a machine
+	Machine     [16]byte // the machine of a machine session (spec/05 §10 MA-3), else zero
 	Privileges  []string
 	TokenHash   []byte
 }

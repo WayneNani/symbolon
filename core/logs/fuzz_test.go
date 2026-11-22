@@ -70,7 +70,8 @@ func FuzzReplayAccount(f *testing.F) {
 				t.Fatal("accepted log has a different length")
 			}
 		}
-		_, _ = l.Sync(es)
+		_ = l.Sync(es)
+		_, _ = l.Resolve(es)
 	})
 }
 

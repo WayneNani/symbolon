@@ -201,23 +201,31 @@ func (s *Session) CreateVault(ctx context.Context, vault sync.ID) error {
 
 // GetHeads implements sync.Transport: the head records (spec/04 SY-5) from seq from on, page by page.
 func (s *Session) GetHeads(ctx context.Context, vault sync.ID, from uint64) ([][]byte, error) {
+	return s.collectHeads(from, func(seq uint64) ([]*symbolonv1.Head, bool, error) {
+		r, err := unary(ctx, s, s.svc.vault.GetHeads, &symbolonv1.GetHeadsRequest{VaultId: vault[:], FromSeq: seq,
+			PageSize: logPage})
+		return r.GetHeads(), r.GetHasMore(), err
+	})
+}
+
+// collectHeads follows the pages of a head chain from seq from on.
+func (s *Session) collectHeads(from uint64, page func(uint64) ([]*symbolonv1.Head, bool, error)) ([][]byte, error) {
 	p := s.pager()
 	var out [][]byte
 	for {
-		r, err := unary(ctx, s, s.svc.vault.GetHeads, &symbolonv1.GetHeadsRequest{VaultId: vault[:], FromSeq: from,
-			PageSize: logPage})
+		heads, hasMore, err := page(from)
 		if err != nil {
 			return nil, err
 		}
 		next := from
-		for _, h := range r.GetHeads() {
+		for _, h := range heads {
 			if err := p.add(len(h.GetHead())); err != nil {
 				return nil, err
 			}
 			out = append(out, h.GetHead())
 			next = h.GetSeq() + 1
 		}
-		again, err := more(r.GetHasMore(), len(r.GetHeads()), next > from)
+		again, err := more(hasMore, len(heads), next > from)
 		if err != nil {
 			return nil, err
 		}
@@ -240,19 +248,26 @@ func (s *Session) PutHead(ctx context.Context, vault sync.ID, h sync.HeadAppend)
 
 // GetBlobs implements sync.Transport, eight revisions per request.
 func (s *Session) GetBlobs(ctx context.Context, vault sync.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
+	return s.collectBlobs(refs, func(batch []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error) {
+		res, err := unary(ctx, s, s.svc.vault.GetItemBlobs, &symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: batch})
+		return res.GetBlobs(), err
+	})
+}
+
+// collectBlobs fetches the revisions in batches of blobBatch.
+func (s *Session) collectBlobs(refs []sync.BlobRef, fetch func([]*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error)) ([]sync.BlobData, error) {
 	p := s.pager()
 	var out []sync.BlobData
 	for start := 0; start < len(refs); start += blobBatch {
-		batch := refs[start:min(start+blobBatch, len(refs))]
-		req := &symbolonv1.GetItemBlobsRequest{VaultId: vault[:]}
-		for _, r := range batch {
-			req.Refs = append(req.Refs, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev})
+		var batch []*symbolonv1.ItemRef
+		for _, r := range refs[start:min(start+blobBatch, len(refs))] {
+			batch = append(batch, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev})
 		}
-		res, err := unary(ctx, s, s.svc.vault.GetItemBlobs, req)
+		blobs, err := fetch(batch)
 		if err != nil {
 			return nil, err
 		}
-		for _, b := range res.GetBlobs() {
+		for _, b := range blobs {
 			item, err := toID(b.GetItemId())
 			if err != nil {
 				return nil, err

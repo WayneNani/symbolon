@@ -48,9 +48,15 @@ const (
 // AllPrivileges is the privilege set of a full device session.
 var AllPrivileges = []string{AccountRead, AccountWrite, VaultRead, VaultWrite}
 
-// Identity is the RLS identity of a request.
+// MachineRead is the only privilege of a machine session (spec/05 §10 MA-3).
+const MachineRead = "machine.read"
+
+// Identity is the RLS identity of a request. A machine session (Machine set) runs without an account identity:
+// app.account_id stays empty and app.machine_id names the machine; Account is then the machine's owner account,
+// for the handlers only.
 type Identity struct {
 	Account    ID
+	Machine    ID
 	Privileges []string
 }
 
@@ -124,14 +130,17 @@ func (s *Store) tx(ctx context.Context, id *Identity, fn func(pgx.Tx) error) err
 }
 
 func setIdentity(ctx context.Context, tx pgx.Tx, id *Identity) error {
-	account, privs := "", ""
+	account, machine, privs := "", "", ""
 	if id != nil {
 		account = uuidText(id.Account)
 		privs = strings.Join(id.Privileges, ",")
 	}
+	if id != nil && id.Machine != (ID{}) {
+		account, machine = "", uuidText(id.Machine)
+	}
 	// true = transaction-local.
-	_, err := tx.Exec(ctx, "select set_config('app.account_id', $1, true), set_config('app.privileges', $2, true)",
-		account, privs)
+	_, err := tx.Exec(ctx, `select set_config('app.account_id', $1, true), set_config('app.machine_id', $2, true),
+	                               set_config('app.privileges', $3, true)`, account, machine, privs)
 	return err
 }
 

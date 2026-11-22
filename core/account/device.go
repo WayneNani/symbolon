@@ -86,16 +86,34 @@ const (
 // MaxName is the longest device or authority name in bytes (its ciphertext must fit logs.MaxNameCiphertext).
 const MaxName = logs.MaxNameCiphertext - crypto.Overhead
 
+// MinPlatformSecret is the shortest platform secret (02 §7: at least 32 bytes).
+const MinPlatformSecret = 32
+
 // Options are the device-local parameters of operations that create a device authority.
 type Options struct {
-	KEK     crypto.Secret // device KEK (02 §7), 32 bytes, from the platform module
-	Storage string        // logs.StorageHardware or logs.StorageSoftware (DV-2)
-	Name    string        // device name, already NFC-normalised by the caller (EN-4)
-	Now     func() uint64 // clock for the informational entry time; nil means 0
+	// Platform is the platform secret from which the device KEK is derived per authority id (02 §7, DeviceKEK),
+	// at least MinPlatformSecret bytes, from the platform module.
+	Platform crypto.Secret
+	Storage  string        // logs.StorageHardware or logs.StorageSoftware (DV-2)
+	Name     string        // device name, already NFC-normalised by the caller (EN-4)
+	Now      func() uint64 // clock for the informational entry time; nil means 0
 }
 
+// DeviceKEK returns KEK_dev = HKDF(ikm = platform_secret, salt = authority id, info = LABEL("device-kek"), L = 32)
+// (02 §7). The device-local wraps (DV-1, AK-5) and the client-state key wrap (07 §2.2) are under it. A platform
+// secret shorter than MinPlatformSecret is ErrOptions.
+func DeviceKEK(platform crypto.Secret, authority logs.ID) (crypto.Secret, error) {
+	if len(platform) < MinPlatformSecret {
+		return nil, ErrOptions
+	}
+	return crypto.HKDF(platform, authority[:], crypto.Label("device-kek"), crypto.KeySize)
+}
+
+// kek returns the device KEK of an authority under the options' platform secret (checked by check).
+func (o Options) kek(authority logs.ID) crypto.Secret { return must(DeviceKEK(o.Platform, authority)) }
+
 func (o Options) check() error {
-	if len(o.KEK) != crypto.KeySize {
+	if len(o.Platform) < MinPlatformSecret {
 		return ErrOptions
 	}
 	if len(o.Name) > MaxName {
@@ -189,8 +207,9 @@ type Device struct {
 	opts      Options
 	history   bool // confirmed by CF-5
 	used      map[logs.ID]bool
-	acked     uint64    // leading entries of log the server is known to hold (05 §18)
-	base      *snapshot // the device before its first unacknowledged entry; nil when nothing is pending
+	acked     uint64              // leading entries of log the server is known to hold (05 §18)
+	distrust  map[crypto.Kid]bool // authorities removed in a branch this device abandoned (AcceptResolution)
+	base      *snapshot           // the device before its first unacknowledged entry; nil when nothing is pending
 }
 
 // snapshot is the part of a device that a discarded operation restores (05 §18).
@@ -209,7 +228,7 @@ type snapshot struct {
 func newDevice(l *logs.AccountLog, keys *crypto.AuthorityKeys, authority logs.ID, ak crypto.Secret, akEpoch uint64,
 	status Status, joined Joined, o Options) *Device {
 	return &Device{log: l, keys: keys, authority: authority, ak: ak, akEpoch: akEpoch, prev: map[uint64]crypto.Secret{},
-		status: status, joined: joined, opts: o, used: map[logs.ID]bool{}, acked: l.Len()}
+		status: status, joined: joined, opts: o, used: map[logs.ID]bool{}, acked: l.Len(), distrust: map[crypto.Kid]bool{}}
 }
 
 // Log returns the device's validated copy of the account log.
@@ -263,19 +282,30 @@ func (d *Device) AK() crypto.Secret { return append(crypto.Secret{}, d.ak...) }
 // device rotated, until AdoptRotation or SetAK.
 func (d *Device) AKEpoch() uint64 { return d.akEpoch }
 
+// AKOf returns a copy of the account key of an epoch if the device holds it (the current AK or an older one loaded
+// through the ak-prev chain, LoadAKChain) and it matches ak_commit of that epoch in the validated log (AK-2). It
+// opens names and wraps written under older epochs (02 §3: authority names use the epoch of their record).
+func (d *Device) AKOf(epoch uint64) (crypto.Secret, bool) {
+	ak, ok := d.heldAK(epoch)
+	if !ok {
+		return nil, false
+	}
+	return append(crypto.Secret{}, ak...), true
+}
+
 // Identity returns the identity keys of the current epoch, or nil if they are not loaded.
 func (d *Device) Identity() *crypto.AuthorityKeys { return d.identity }
 
-// Sync validates the account log the server served (FR-1, FR-2, FR-5). A fork stops all writes (FR-4) until
-// ResolveFork; a branch switch by a valid resolve-fork is reported by switched and lifts that stop. After a switch
-// the device's AK may be outdated (AdoptRotation).
+// Sync validates the account log the server served (FR-1, FR-2). A fork stops all writes (FR-4, logs.ErrFork)
+// until the user resolves it on this device (AcceptResolution, or ResolveFork with a recovery code); Sync never
+// switches to another branch, even one that carries a resolve-fork.
 //
 // Entries this device committed but the server has not acknowledged yet (Pending) are compared separately (05
 // §18): served entries are validated against the acknowledged prefix only. Served copies of pending entries
 // acknowledge them; a served log that ends before them leaves them pending (upload them again); other entries
 // where pending ones were to go are a lost race, not a fork: Sync returns ErrUnacknowledged and changes nothing
 // but the acknowledged position, and the caller Discards and runs the operation again.
-func (d *Device) Sync(served []*logs.Entry) (switched bool, err error) {
+func (d *Device) Sync(served []*logs.Entry) error {
 	if d.base == nil {
 		return d.syncAcked(served)
 	}
@@ -283,46 +313,60 @@ func (d *Device) Sync(served []*logs.Entry) (switched bool, err error) {
 }
 
 // syncAcked syncs a log without pending entries; every entry it keeps came from the server.
-func (d *Device) syncAcked(served []*logs.Entry) (bool, error) {
-	switched, err := d.log.Sync(served)
+func (d *Device) syncAcked(served []*logs.Entry) error {
+	err := d.log.Sync(served)
 	d.acked = d.log.Len()
 	if isFork(err) {
 		d.forked = true
 	}
-	if switched {
-		d.forked = false
+	return err
+}
+
+// AcceptResolution switches the device to a served branch that resolves a fork of its account log, after the user
+// on this device compared both branches and chose the served one (FR-5, 05 §5; the conditions are those of
+// logs.AccountLog.Resolve, checked against the acknowledged copy). Pending entries are dropped together with the
+// keys of the operations that made them (05 §18). Every authority the abandoned copy lists as removed stays
+// distrusted: later rotations of this device seal no AK to it even if the accepted branch lists it as active. The
+// device's AK may be outdated afterwards (AdoptRotation). A rejected branch leaves the device unchanged (ErrFork).
+func (d *Device) AcceptResolution(served []*logs.Entry) (logs.Resolution, error) {
+	acked := must(logs.ReplayAccount(d.log.Account(), d.log.Entries()[:d.acked])) // a prefix of a validated log
+	res, err := acked.Resolve(served)
+	if err != nil {
+		return logs.Resolution{}, err
 	}
-	return switched, err
+	for _, k := range d.log.RemovedKids() {
+		d.distrust[k] = true
+	}
+	if d.base != nil {
+		d.adoptServed(acked)
+	}
+	d.log, d.acked, d.forked = acked, acked.Len(), false
+	return res, nil
 }
 
 // syncPending validates served against the acknowledged prefix and then compares it with the pending entries.
 // served may start inside the pending entries (a caller that fetches from its log's length): a first entry equal
 // to the own entry at that seq shows that the server holds the own entries before it; a different one, or an
 // empty served log, cannot be told apart from a lost race and is reported as ErrUnacknowledged.
-func (d *Device) syncPending(served []*logs.Entry) (bool, error) {
+func (d *Device) syncPending(served []*logs.Entry) error {
 	if len(served) == 0 {
-		return false, ErrUnacknowledged
+		return ErrUnacknowledged
 	}
 	if s := served[0].Seq; s > d.acked {
 		if mine, ok := d.log.Entry(s); ok {
 			if mine.Hash() != served[0].Hash() {
-				return false, ErrUnacknowledged
+				return ErrUnacknowledged
 			}
 			d.acked = s
 		}
 	}
 	acked := must(logs.ReplayAccount(d.log.Account(), d.log.Entries()[:d.acked])) // a prefix of a validated log
-	switched, err := acked.Sync(served)
+	err := acked.Sync(served)
 	if isFork(err) {
 		d.forked = true
 	}
 	if err != nil {
-		return false, err
-	}
-	if switched {
-		d.adoptServed(acked)
-		d.forked = false
-		return true, nil
+		return err
 	}
 	match := d.acked
 	for ; match < d.log.Len(); match++ {
@@ -338,12 +382,12 @@ func (d *Device) syncPending(served []*logs.Entry) (bool, error) {
 	d.acked = match
 	if match == d.log.Len() {
 		d.log, d.acked, d.base = acked, acked.Len(), nil
-		return false, nil
+		return nil
 	}
 	if match < acked.Len() {
-		return false, ErrUnacknowledged
+		return ErrUnacknowledged
 	}
-	return false, nil
+	return nil
 }
 
 // adoptServed replaces log and pending entries by a served branch and restores the keys held before the pending
@@ -422,6 +466,10 @@ func (d *Device) writable() error {
 	}
 	return nil
 }
+
+// AKCurrent reports whether the device holds the AK of the log's current epoch (AK-2 checked); false after another
+// device rotated until AdoptRotation or SetAK installs the new AK.
+func (d *Device) AKCurrent() bool { return d.akCurrent() }
 
 // akCurrent reports whether the device holds the AK of the log's current epoch.
 func (d *Device) akCurrent() bool {
@@ -675,8 +723,8 @@ func wrapKey(kek crypto.Secret, label string, ad any, key crypto.Secret) []byte 
 func (d *Device) local() *Local {
 	ep := d.akEpoch
 	return &Local{
-		AuthorityWrap: wrapKey(d.opts.KEK, "authority", authorityAD{d.authority}, d.keys.Seed()),
-		AKWrap:        wrapKey(d.opts.KEK, "ak", nameAD{d.log.Account(), d.authority, ep}, d.ak),
+		AuthorityWrap: wrapKey(d.opts.kek(d.authority), "authority", authorityAD{d.authority}, d.keys.Seed()),
+		AKWrap:        wrapKey(d.opts.kek(d.authority), "ak", nameAD{d.log.Account(), d.authority, ep}, d.ak),
 		AKEpoch:       ep,
 	}
 }

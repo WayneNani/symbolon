@@ -87,6 +87,11 @@ New device N                                             Existing device E (unlo
   `CBOR{msg: Q, mac: mac_q}` (confirmation, §3.1); the response is `CBOR{env, mac: mac_c | mac_r, head}`. E derives
   `pid` from the typed code itself (HKDF as in step 1) to fetch U. Implemented in `core/sync` (`StartPairing`,
   `Engine.ApprovePairing`, `FinishPairing` and the confirmation counterparts).
+- PR-8 (transports, OI-33): N has no session during the rendezvous. It uploads U and takes the response with an
+  anonymous transport (`CreatePairing`, `TakePairingResponse` are public, SV-7) — `sync.TakePairing` —, then signs in
+  with its own authority (registered by E before E completed the pairing, PR-5; SV-2) and fetches the account log
+  for PR-3 through that session — `sync.FinishPairingAs`. Before E's approval N's sign-in fails (the authority is not
+  registered). `sync.FinishPairing` runs both steps over one transport (in-memory servers).
 
 ### 3.1 Head confirmation of a device that joined without pairing (formal finding F1)
 
@@ -159,10 +164,13 @@ A stolen code is a full authority: it can add a device and remove all others. Th
    4–6 on the chosen branch; the authority must be active on it and at the fork point, AL-9).
 3. If the current device is not an active device authority on that branch, the recovery authority first appends
    `add-authority` for it.
-4. The client appends `resolve-fork(abandoned)` signed by the recovery authority, then `remove-authority` for every
-   authority that signed entries of the abandoned branch (pre-selected, the user confirms), then `rotate` (reason
-   `fork`), then §6 steps 4–6.
-5. Clients on the abandoned branch switch only through FR-5.
+4. The client appends `resolve-fork(abandoned)` signed by the recovery authority, with `abandoned` = the abandoned
+   branch's entry at the first differing seq, then `remove-authority` for every authority that signed entries of the
+   abandoned branch (pre-selected, the user confirms), also signed by the recovery authority, then `rotate` (reason
+   `fork`), then §6 steps 4–6. Authorities removed on the branch the device leaves stay distrusted (FR-5).
+5. Clients on the abandoned branch never switch on sync: they stop (FR-4), show both entries, and switch only when
+   their user accepts the resolution on that device and the conditions of FR-5 hold against their own copy (a
+   resolution signed by an authority removed on their branch, or carrying entries of such an authority, is refused).
 
 ## 6. Removing an authority and compromise rotation
 
@@ -177,14 +185,23 @@ A stolen code is a full authority: it can add a device and remove all others. Th
 5. **Re-anchor (AN-2):** in every vault where the account is admin, append a vault `rotate` (new epoch and envelopes;
    a rotation by the new identity is also the anchor); in every org log where it is owner or admin, append `anchor`;
    in every vault where it has write but not admin, write an empty head (HD-8). Before each, compare with `P`; on a
-   difference signed by the old identity, stop for that log and show it (`logs.ErrStaleIdentity`).
+   difference signed by the old identity, stop for that log and show it (`logs.ErrStaleIdentity`). `P` is the
+   device's persisted high-water mark per vault log and head chain: a sync never moves it past objects that wait
+   for an anchor (AN-1), so it is the position validated before the rotation also when a re-anchoring is resumed
+   after a restart (OI-37; the CLI checks vault-log entries with `logs.StaleSince` and heads by the epoch of their
+   author position).
 6. Old keyring wraps stay readable through the `ak-prev` chain and are re-wrapped lazily.
 7. **Other devices** of the account see the `rotate` when they sync the account log and refuse writes until they hold
    the new AK (`account.ErrAKOutdated`): they open the envelope of the newest entry that delivers an AK to them (AK-3:
    the rotate's signer, naming that rotate, `ak_commit` of the new epoch; `Device.AdoptRotation`), store the new AK
    cache (AK-5) and load the new identity from its wrap (ID-K1). A device that holds only the newest AK (paired or
    joined after a rotation) walks the `ak-prev` chain back (AK-4, `Device.LoadAKChain`) to open older keyring
-   wraps (`Device.OpenKeyring` tries every AK epoch it holds).
+   wraps (`Device.OpenKeyring` tries every AK epoch it holds). The sync engine does both on its own (OI-31): an
+   account sync that leaves a device without the AK of the log's current epoch fetches the device's envelopes,
+   tries each of them against the newest delivery (the server's log position of an envelope is not trusted),
+   loads the new identity and, in a full sync, the new personal keyring; `LoadKeyring` walks the `ak-prev` chain
+   before it opens keyring wraps. A withheld or altered envelope fails the sync (`logs.ErrEnvelope`) and adopts
+   nothing.
 
 Uploads and failures of steps 2–4 follow §18 (pending entries, lost races, a lost personal-vault rotate).
 
@@ -223,15 +240,62 @@ held the member's TKs. Grants and rotations always use the member's current iden
 
 ## 10. Machines
 
-1. `symbolon machine init --server <url> --trust <fingerprint>`: the machine generates seed and bundle (MK-1), stores
-   the seed under `KEK_machine`, registers its bundle with the server and prints its fingerprint. `--trust` is the
-   fingerprint (01 §11) of the vault owner's genesis kid (account) or org genesis hash. The machine fetches that log
-   and pins the full value whose first 140 bits match.
-2. A vault admin runs `symbolon machine approve <name>`: the client shows the machine's fingerprint; the admin compares
-   it with the machine's output and appends `grant` (role `read`, full machine bundle, VL-3).
-3. The machine authenticates with a server challenge signed by its bundle, validates the vault log from the pinned
-   owner, the admins' account logs referenced by `signers`, and the head chain, and decrypts locally.
-4. It keeps an encrypted cache for outages with a configurable TTL (07 §6). Removal is `revoke` + `rotate`.
+A machine is a read-only principal of vault logs (MK-3). It signs in to the server with its own bundle and reads only
+the vaults granted to it (OI-34). Nothing it receives is trusted: it validates the owner's account log from the
+pinned trust anchor, the vault log, the head chain and its TK envelope itself.
+
+```
+Machine M                                     Server                          Admin device A (owner account)
+ 1  symbolon machine init --server --account <handle|id> --trust <fp> --name web-01
+    seed, bundle B_M, machine id m (MK-1); R = CBOR{v: 1, machine: m, name, bundle: B_M}
+    CreateMachineRequest(account, m, R)  ──►  stores R for 10 min (public,
+    prints fingerprint(B_M) and waits        ≤ 8 open per account, poll token)
+                                                                   2  symbolon machine approve --vault <v> web-01
+                                                                      ListMachineRequests → R; the user types the
+                                                                      fingerprint M printed (MK-2) → match
+                                                                      RegisterMachine(m, B_M); pin {m, kid(B_M)}
+                                                                      append grant(machine m, role read, B_M, epoch,
+                                                                        envelope: H(env)) to the vault log (VL-3)
+                                                                      env = SC(identity_A → B_M, ctx {op: "tk",
+                                                                        vault, epoch, principal: m}, {first: 0, tks})
+                                                                      GrantMachine(v, m); PutMachineEnvelope(v, m,
+                                                                        seq of the grant, env)
+                                                                      CompleteMachineRequest(m, CBOR{vault: v})
+ 3  TakeMachineResponse(m, poll) ──► response (a hint only)
+    machine sign-in (§17 SV-9) → machine session
+    fetch the owner's account log, pin the AccountRef whose genesis fingerprint matches --trust (MS-1); store
+ 4  symbolon machine accept --name <local name> [--vault <id prefix>]
+    ListMachineGrants → vault ids; GetMachineEnvelopes(v) → env with log_seq; check the vault log (owner = trust
+    anchor), the grant at log_seq for m with H(env), open env (SC-1…SC-6, VL-6, tk_commit); store the grant
+ 5  every read: sign in, validate account log, vault log, heads and blobs, decrypt locally; cache (07 §6)
+```
+
+- MA-1 (fingerprint): the admin's client never registers or grants a machine bundle whose fingerprint the user did
+  not type (MK-2). It records the comparison as a machine pin in its client state (07 §2 `machines`: machine id,
+  kid, time); a later grant of the same machine to another vault uses the pin and the bundle the server lists for
+  the machine (`ListMachines`), and refuses a bundle whose kid differs from the pin (key change: a new machine).
+- MA-2 (request and response are hints): the server can drop, delay or substitute the request and the response.
+  A substituted bundle fails MA-1; a substituted response only names a vault id, which the machine checks against
+  the vault log when it accepts a grant. Vault names are local to the machine (`accept --name`); the admin's client
+  prints the vault id prefix to pass.
+- MA-3 (machine sign-in, SV-9): `BeginMachineSignIn(account, machine)` returns a challenge without revealing whether
+  the machine exists; the machine signs `Sign(B_M, "server-signin", SignIn{v: 1, server, account, authority:
+  machine id, challenge, session_key})`; the server verifies it with the bundle registered for (account, machine)
+  and creates a session bound to the session key (SV-1, SV-5, SV-6) with the single privilege `machine.read`. A
+  revoked machine (`RevokeMachine`) cannot sign in and its sessions end.
+- MA-4 (machine sessions): a machine session reads the owner's account log, and the log, heads, blobs and its own
+  TK envelopes of the vaults granted to it (`MachineService`: `GetAccountLog`, `GetVaultLog`, `GetHeads`,
+  `GetItemBlobs`, `ListMachineGrants`, `GetMachineEnvelopes`). It writes nothing and reads nothing else; the
+  database enforces this with an RLS identity of its own (`app.machine_id`, no account identity). Fetches of blobs
+  and envelopes are audited with the machine id.
+- MA-5 (grants): `GrantMachine` and `PutMachineEnvelope` need vault admin rights for the vault and a machine
+  registered for the caller's account. The vault-log grant is what the machine checks; the server-side grant is
+  access control only. Removal is `revoke` + `rotate` in the vault log (§9) and `RevokeMachine` at the server.
+- MA-6: other accounts' logs (admins of shared vaults, org logs) are not served to machines in phase 1; a machine
+  accepts only vaults owned by its trust anchor whose admins are that account.
+
+Implemented in `core/machine` (`Prepare`, `Init`, `AcceptFrom`, `Secrets`), `core/client` (`MachineSession`,
+machine RPCs), the server (`MachineService`, migration 00004) and `cmd/symbolon` (`machine init|approve|accept`).
 
 ## 11. Quorum operations (phase 3)
 
@@ -378,6 +442,8 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   window has passed (OI-28), so neither a restart nor a second instance accepts a replay.
 - SV-7 (poll tokens): pairing and confirmation rendezvous (§3, §3.1) hand the creator a random 32-byte poll token;
   the server stores `H(LABEL("poll-token") ‖ token)` and releases the response only against the token.
+- SV-9 (machine sign-in, 05 §10 MA-3): as SV-2 with `authority` = the machine id and the bundle registered with
+  `RegisterMachine`; the session's only privilege is `machine.read`.
 - SV-8 (properties): a stolen token is useless without the session key; a captured request is refused when replayed.
   Residual: the nonce store may be lost in a database crash (it is not durable), which reopens a replay window of at
   most 90 s for identical requests. Forging session signatures (Ed25519 only, SS-4) gives at most server-side access,
@@ -416,6 +482,11 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
   vault log and appends a fresh vault rotate to the account's personal epoch (`CompletePersonalRotation`, new TK
   and keyring wrap). A rotation refuses to start (`account.ErrPersonalVault`, before anything is signed) unless the
   personal vault log it is given is at the account's personal epoch.
+- RB-8 (fetch position, OI-32): a client fetches the account log from its last **acknowledged** entry, never from
+  a pending one: a server that holds only the acknowledged prefix serves nothing after a pending position, which
+  RB-2 cannot tell apart from a lost race. Only acknowledged entries become the persisted high-water mark (07
+  CS-10); a mark on a pending entry that a lost race discards would turn the next honest sync into an alarm. So an
+  operation's output may be uploaded in several steps (for example the genesis first, the recovery codes later).
 - RB-7 (security): the server can turn a fork of entries it never acknowledged into a lost race, but it gains
   nothing: the client keeps only entries signed by authorities of its validated log, and a server that showed the
   discarded entries to other devices is detected by them (FR-2, 07 §7).

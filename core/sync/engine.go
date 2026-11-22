@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -16,7 +17,7 @@ import (
 // (its Sync also stops the device's writes on a fork, FR-4); LogReplica wraps a bare log (machines, verifiers).
 type AccountReplica interface {
 	Log() *logs.AccountLog
-	Sync(served []*logs.Entry) (switched bool, err error)
+	Sync(served []*logs.Entry) error
 }
 
 // LogReplica is an AccountReplica over a bare account log.
@@ -29,7 +30,7 @@ func NewLogReplica(account ID) *LogReplica { return &LogReplica{l: logs.NewAccou
 func (r *LogReplica) Log() *logs.AccountLog { return r.l }
 
 // Sync implements AccountReplica.
-func (r *LogReplica) Sync(served []*logs.Entry) (bool, error) { return r.l.Sync(served) }
+func (r *LogReplica) Sync(served []*logs.Entry) error { return r.l.Sync(served) }
 
 // Config configures an Engine.
 type Config struct {
@@ -74,6 +75,7 @@ type call struct {
 	ctx     context.Context
 	w       *ClientState
 	fetched map[ID]bool
+	adopted bool // the account replica adopted a rotation (adopt)
 }
 
 // Notice is an account-log change that clients show on every device (AL-11, G9): the entry's seq and type and the
@@ -236,6 +238,7 @@ func (s *ClientState) clone() *ClientState {
 	c.Orgs = slices.Clone(s.Orgs)
 	c.Machines = slices.Clone(s.Machines)
 	c.Gossip = slices.Clone(s.Gossip)
+	c.Switches = slices.Clone(s.Switches)
 	return &c
 }
 
@@ -250,6 +253,9 @@ func (e *Engine) Sync(ctx context.Context) ([]Notice, error) {
 		}
 		notices = n
 		pv, _ := e.cfg.Account.Log().PersonalVault()
+		if err := e.reloadKeyring(ctx, w, pv); err != nil {
+			return err
+		}
 		ids := []ID{pv}
 		for _, h := range w.Logs.Vaults {
 			ids = append(ids, h.ID)
@@ -262,6 +268,64 @@ func (e *Engine) Sync(ctx context.Context) ([]Notice, error) {
 		return nil
 	})
 	return notices, err
+}
+
+// reloadKeyring loads the personal vault's keys again after the account replica adopted a rotation in this
+// operation: the new epoch's TK is wrapped under the new AK (TK-2).
+func (e *Engine) reloadKeyring(ctx context.Context, w *ClientState, pv ID) error {
+	if !e.call.adopted {
+		return nil
+	}
+	_, err := e.loadKeyring(ctx, w, e.cfg.Account.(*account.Device), pv)
+	return err
+}
+
+// Fork is what a client shows the user before a fork resolution is accepted (FR-4, 05 §5 step 1): the first
+// differing seq and both entries there, with the authorities that signed them.
+type Fork struct {
+	Seq           uint64
+	Own, Served   *logs.Entry
+	OwnSigners    []ID // authorities of the own copy that signed Own
+	ServedSigners []ID // authorities of the own copy that signed Served (none: unknown to this device)
+}
+
+// AcceptResolution lets the user of this device move its account log to the branch the server serves when that
+// branch resolves a fork (FR-5, 05 §5). It fetches the account log from genesis, finds the first seq at which it
+// differs from the device's acknowledged copy (ErrInvalid if it does not), asks confirm with both entries
+// (ErrDeclined on no) and switches the device (account.Device.AcceptResolution: a resolve-fork that abandons
+// exactly the own entry, signed by a recovery authority active in the own copy, no entry before it by an authority
+// removed in the own copy, removals of authorities active in the own copy signed by one; otherwise logs.ErrFork).
+// The persisted high-water mark must be held by the device's copy before the switch; the switch is recorded in
+// the client state (Switch) and the mark moves to the accepted branch. Afterwards a rotation of the accepted
+// branch is adopted like after any account sync.
+func (e *Engine) AcceptResolution(ctx context.Context, d *account.Device, confirm func(Fork) bool) error {
+	return e.run(ctx, func(w *ClientState) error {
+		served, err := e.fetchLog(ctx, accountLog(d.Log().Account()), 0)
+		if err != nil {
+			return err
+		}
+		own, _ := logs.ReplayAccount(d.Log().Account(), d.Log().Entries()[:acknowledged(d)]) // validated before
+		if err := contains(own, w.Logs.Account); err != nil {
+			return err
+		}
+		f, forked := own.ForkPoint(served)
+		if !forked {
+			return ErrInvalid
+		}
+		mine, _ := own.Entry(f)
+		if !confirm(Fork{Seq: f, Own: mine, Served: served[f], OwnSigners: signers(own, mine),
+			ServedSigners: signers(own, served[f])}) {
+			return ErrDeclined
+		}
+		res, err := d.AcceptResolution(served)
+		if err != nil {
+			return classify(err)
+		}
+		w.Switches = append(w.Switches, Switch{Abandoned: res.Abandoned, Resolve: res.Resolve, At: e.now()})
+		w.Logs.Account = LogRef{}
+		_, err = e.syncAccount(ctx, w)
+		return err
+	})
 }
 
 // SyncAccount fetches and validates the own account log (FR-1, FR-2, FR-5) and returns the notices of new entries
@@ -278,25 +342,92 @@ func (e *Engine) SyncAccount(ctx context.Context) ([]Notice, error) {
 
 func (e *Engine) syncAccount(ctx context.Context, w *ClientState) ([]Notice, error) {
 	r := e.cfg.Account
-	old := r.Log().Entries()
-	served, err := e.fetchLog(ctx, accountLog(r.Log().Account()), from(r.Log().Len()))
+	old := r.Log().Entries() // a sync only extends the copy (it never switches branches, FR-4)
+	served, err := e.fetchLog(ctx, accountLog(r.Log().Account()), from(acknowledged(r)))
 	if err != nil {
 		return nil, err
 	}
 	if err := advance(r, served, w.Logs.Account); err != nil {
 		return nil, err
 	}
+	if err := e.adopt(ctx); err != nil {
+		return nil, err
+	}
 	l := r.Log()
-	w.Logs.Account = l.Head()
+	w.Logs.Account = ackHead(r)
 	w.Account = l.Ref()
 	w.MinVersion = max(w.MinVersion, l.MinVersion())
-	return notices(l, divergence(old, l)), nil
+	return notices(l, uint64(len(old))), nil
+}
+
+// adopt installs the AK of a rotation another device appended (05 §6 step 7, OI-31) when the replica is an
+// account.Device that no longer holds the AK of the log's current epoch: it fetches the envelopes addressed to the
+// device's kid, opens the one of the newest entry that delivers an AK to it (Device.AdoptRotation: AK-2, AK-3, each
+// envelope is tried, the server's log position is not trusted) and loads the identity of the new epoch (ID-K1).
+// Errors of AdoptRotation are returned as they are: logs.ErrEnvelope for a withheld or forged envelope,
+// account.ErrState for a device the log no longer lists, account.ErrAKOutdated when the newest delivery is older
+// than the current epoch.
+func (e *Engine) adopt(ctx context.Context) error {
+	d, isDevice := e.cfg.Account.(*account.Device)
+	if !isDevice {
+		return nil
+	}
+	if d.AKCurrent() {
+		return nil
+	}
+	kid := d.Kid()
+	envs, err := e.cfg.Transport.GetEnvelopes(ctx, kid[:], 0)
+	if err != nil {
+		return err
+	}
+	dl, _ := d.Log().LatestAKDelivery(kid) // no delivery: AdoptRotation reports account.ErrState
+	key := account.EnvelopeKey{Entry: dl.Entry.Hash, Recipient: kid}
+	_, err = d.AdoptRotation(nil)
+	for _, env := range envs {
+		if _, err = d.AdoptRotation(account.Envelopes{key: env.Payload}); err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	e.call.adopted = true
+	return e.LoadIdentity(ctx, d)
+}
+
+// pendingReplica is implemented by replicas that hold entries the server has not acknowledged yet
+// (account.Device, 05 §18).
+type pendingReplica interface{ Pending() []*logs.Entry }
+
+// acknowledged returns the number of leading entries of the replica's log that the server is known to hold: the
+// whole log, minus the pending entries of a replica that has some. The account log is fetched from there (OI-32):
+// fetching from the end of a copy whose last entries are still pending would return nothing from a server that
+// holds only the acknowledged prefix, which RB-2 cannot tell apart from a lost race.
+func acknowledged(r AccountReplica) uint64 {
+	n := r.Log().Len()
+	if p, ok := r.(pendingReplica); ok {
+		n -= uint64(len(p.Pending()))
+	}
+	return n
+}
+
+// ackHead returns the position of the last acknowledged entry of the replica (zero for none). Only acknowledged
+// entries become the high-water mark: a pending entry that a lost race discards never was on the server (RB-2,
+// RB-3), so a mark on it would turn the next honest sync into a rollback or fork alarm.
+func ackHead(r AccountReplica) LogRef {
+	n := acknowledged(r)
+	if n == 0 {
+		return LogRef{}
+	}
+	en, _ := r.Log().Entry(n - 1)
+	return en.Ref()
 }
 
 // advance validates served against the replica r and the high-water mark hwm (FR-2): a log that ends below the
-// mark is a rollback, a different entry at the mark a fork. A switch to another branch by a valid resolve-fork
-// (FR-5) supersedes the mark. If r does not hold the mark's position yet (a fresh copy after a restart), served is
-// first validated in a scratch copy, so that a fork or rollback cannot poison the replica.
+// mark is a rollback, a different entry at or before the mark a fork. Replicas never switch branches here (FR-4: a
+// fork is a hard stop until the user resolves it, AcceptResolution). If r does not hold the mark's position yet
+// (a fresh copy after a restart), served is first validated in a scratch copy, so that a fork or rollback cannot
+// poison the replica.
 func advance(r AccountReplica, served []*logs.Entry, hwm LogRef) error {
 	if short(r.Log().Len(), hwm) {
 		scratch, _ := logs.ReplayAccount(r.Log().Account(), r.Log().Entries()) // entries were validated before
@@ -304,18 +435,14 @@ func advance(r AccountReplica, served []*logs.Entry, hwm LogRef) error {
 			return err
 		}
 	}
-	switched, err := r.Sync(served)
-	if err != nil {
+	if err := r.Sync(served); err != nil {
 		return classify(err)
-	}
-	if switched {
-		return nil
 	}
 	return contains(r.Log(), hwm)
 }
 
 func checkAccount(l *logs.AccountLog, served []*logs.Entry, hwm LogRef) error {
-	if _, err := l.Sync(served); err != nil {
+	if err := l.Sync(served); err != nil {
 		return classify(err)
 	}
 	return contains(l, hwm)
@@ -350,19 +477,6 @@ func from(n uint64) uint64 {
 		return 0
 	}
 	return n - 1
-}
-
-// divergence returns the first seq at which l no longer contains the old entries: len(old) after an extension, the
-// fork point after a branch switch (FR-5).
-func divergence(old []*logs.Entry, l *logs.AccountLog) uint64 {
-	next := uint64(0)
-	for _, o := range old {
-		if l.Contains(o.Ref()) != nil {
-			return o.Seq
-		}
-		next = o.Seq + 1
-	}
-	return next
 }
 
 // notices returns the AL-11 notices of the entries of l from seq start on.

@@ -48,7 +48,7 @@ func (w *world) now() uint64 { return w.clock }
 // account creates an account and its engine.
 func (w *world) account(name string) (*account.Device, *sync.Engine) {
 	w.t.Helper()
-	d, out, err := account.Create(account.Options{KEK: devKEK, Storage: logs.StorageSoftware, Name: name})
+	d, out, err := account.Create(account.Options{Platform: devKEK, Storage: logs.StorageSoftware, Name: name})
 	ok(w.t, err)
 	e, err := sync.Open(sync.Config{Transport: w.srv.Session(d.Log().Account()), Store: sync.NewMemStore(),
 		StateKey: bytes.Repeat([]byte{0x17}, 32), Account: d, Holder: d.Authority(), Server: origin,

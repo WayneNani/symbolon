@@ -104,7 +104,7 @@ func TestSyncInvalidAtFirstPending(t *testing.T) {
 	forged := out.Account[0].WithSigs(nil).Sign(crypto.GenerateAuthorityKeys())
 	served := append(w.served(), roundTrip(t, []*logs.Entry{forged})...)
 	at := d.Log().Len() - 1
-	_, err = d.Sync(served[at:])
+	err = d.Sync(served[at:])
 	is(t, err, logs.ErrUnauthorised)
 }
 
@@ -132,7 +132,7 @@ func TestAKHistoryGaps(t *testing.T) {
 		t.Fatal("tk1")
 	}
 	// e has not adopted the rotation: the log's epoch-1 AK is missing, its epoch-0 AK still opens old wraps.
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	ok(t, err)
 	_, err = e.OpenKeyring(pv, 0, wrap0)
 	ok(t, err)

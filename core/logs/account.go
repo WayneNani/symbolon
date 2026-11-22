@@ -343,47 +343,173 @@ func (l *AccountLog) ActiveAt(k crypto.Kid, kind AuthorityKind, s uint64) (*Auth
 	return nil, false
 }
 
-// Sync validates the log the server served against the copy and appends what extends it (FR-1, FR-2, FR-5). A
-// served branch that conflicts with the copy is accepted only if it contains a valid resolve-fork that abandons the
-// copy's entry at that seq; then the copy switches to the served branch and Sync reports switched = true.
-func (l *AccountLog) Sync(served []*Entry) (switched bool, err error) {
+// Sync validates the log the server served against the copy and appends what extends it (FR-1, FR-2). A served
+// branch that conflicts with the copy is a fork (ErrFork, FR-4) even if it contains a resolve-fork: a client never
+// switches branches on its own. Only the user, on this device, can accept a resolution (Resolve).
+func (l *AccountLog) Sync(served []*Entry) error {
 	fresh, fork, err := l.compare(served)
 	if err != nil {
-		return false, err
+		return err
+	}
+	if fork != noFork {
+		return fail("FR-4", uint64(fork), ErrFork) //nolint:gosec // G115: fork ≥ 0 here
+	}
+	return l.appendAll(fresh)
+}
+
+// Resolution describes an accepted fork resolution (FR-5): the copy's entry at the first differing seq that the
+// resolution abandons and the resolve-fork entry that abandons it.
+type Resolution struct {
+	Abandoned LogRef // the copy's entry at the fork point
+	Resolve   LogRef // the resolve-fork entry of the accepted branch
+}
+
+// ForkPoint returns the first seq at which a served log differs from the copy, or false if it does not conflict
+// with it (a malformed or shorter served log is reported by Sync).
+func (l *AccountLog) ForkPoint(served []*Entry) (uint64, bool) {
+	_, fork, err := l.compare(served)
+	if err != nil {
+		return 0, false
 	}
 	if fork == noFork {
-		return false, l.appendAll(fresh)
+		return 0, false
 	}
-	return l.switchBranch(served, uint64(fork)) //nolint:gosec // G115: fork ≥ 0 here
+	return uint64(fork), true //nolint:gosec // G115: fork ≥ 0 here
 }
 
-// switchBranch implements FR-5 for a fork at seq f.
-func (l *AccountLog) switchBranch(served []*Entry, f uint64) (bool, error) {
+// Resolve switches the copy to a served branch that resolves a fork (FR-5, 05 §5). It is called only after the
+// user, on this device, compared both branches and chose the served one; Sync never switches. The served branch is
+// accepted only if, with f the first seq at which it differs from the copy (the copy's own branch A, candidate B):
+//
+//   - B replays from genesis (LV, AL) and contains a resolve-fork whose abandoned position is exactly A's entry at f;
+//   - its signer is a recovery authority that is active at A's head (never removed in A) and was active after f − 1;
+//   - no entry of B from f up to the resolve-fork is signed by an authority that A lists as removed;
+//   - every remove-authority in B from f on that removes an authority active at A's head is signed by an authority
+//     active at A's head.
+//
+// Otherwise the copy is unchanged and the result is ErrFork (rule FR-5). On success the copy is B.
+func (l *AccountLog) Resolve(served []*Entry) (Resolution, error) {
+	f, forked := l.ForkPoint(served)
+	if !forked {
+		return Resolution{}, fail("FR-5", 0, ErrFork)
+	}
+	if f == 0 {
+		return Resolution{}, fail("FR-5", 0, ErrFork)
+	}
 	start := served[0].Seq
-	list := slices.Concat(l.entries[:f], served[f-start:])
-	cand, err := ReplayAccount(l.id.ID, list)
+	cand, err := ReplayAccount(l.id.ID, slices.Concat(l.entries[:f], served[f-start:]))
 	if err != nil {
-		return false, &RuleError{Rule: "FR-4", Seq: f, Err: ErrFork, Cause: err}
+		return Resolution{}, &RuleError{Rule: "FR-5", Seq: f, Err: ErrFork, Cause: err}
 	}
-	if !cand.abandons(l, f) {
-		return false, fail("FR-4", f, ErrFork)
+	own := l.entries[f].Ref()
+	rf, ok := cand.resolutionOf(own)
+	if !ok {
+		return Resolution{}, fail("FR-5", f, ErrFork)
 	}
+	if err := l.checkResolution(cand, f, rf); err != nil {
+		return Resolution{}, err
+	}
+	res := Resolution{Abandoned: own, Resolve: cand.entries[rf].Ref()}
 	*l = *cand
-	return true, nil
+	return res, nil
 }
 
-// abandons reports whether the log contains a resolve-fork whose abandoned position is an entry of other at or
-// after the fork seq f (FR-5).
-func (l *AccountLog) abandons(other *AccountLog, f uint64) bool {
-	for _, ab := range l.abandoned {
-		if ab.Seq < f {
+// resolutionOf returns the seq of the first resolve-fork whose abandoned position is exactly ab.
+func (l *AccountLog) resolutionOf(ab LogRef) (uint64, bool) {
+	for s := ab.Seq + 1; s < l.Len(); s++ {
+		e := l.entries[s]
+		if e.Type != TypeResolveFork {
 			continue
 		}
-		if other.Contains(ab) == nil {
+		var b ResolveForkBody
+		_ = cbor.Unmarshal(e.Body, &b) // validated by replay
+		if b.Abandoned == ab {
+			return s, true
+		}
+	}
+	return 0, false
+}
+
+// checkResolution checks the conditions of Resolve that compare the candidate branch cand with the own copy l for
+// a fork at f resolved by the entry at rf.
+func (l *AccountLog) checkResolution(cand *AccountLog, f, rf uint64) error {
+	signer := cand.entries[rf].Sigs[0].Kid // replay checked: exactly one signature
+	a, active := l.ActiveByKid(signer)
+	if !active {
+		return fail("FR-5", rf, ErrFork) // not active in the own branch: removed there, or unknown to it
+	}
+	if a.Kind != AuthorityRecovery {
+		return fail("FR-5", rf, ErrFork)
+	}
+	if !a.ActiveAt(f - 1) {
+		return fail("FR-5", rf, ErrFork)
+	}
+	for s := f; s < rf; s++ {
+		if l.signedByRemoved(cand.entries[s]) {
+			return fail("FR-5", s, ErrFork)
+		}
+	}
+	for s := f; s < cand.Len(); s++ {
+		if !l.removalAllowed(cand.entries[s]) {
+			return fail("FR-5", s, ErrFork)
+		}
+	}
+	return nil
+}
+
+// signedByRemoved reports whether one of the entry's signatures is by an authority that the copy lists as removed.
+func (l *AccountLog) signedByRemoved(e *Entry) bool {
+	for _, sig := range e.Sigs {
+		if l.removedKid(sig.Kid) {
 			return true
 		}
 	}
 	return false
+}
+
+// removedKid reports whether the copy lists a removed authority with kid k.
+func (l *AccountLog) removedKid(k crypto.Kid) bool {
+	for _, id := range l.order {
+		a := l.auth[id]
+		if a.Kid() != k {
+			continue
+		}
+		if a.Removed {
+			return true
+		}
+	}
+	return false
+}
+
+// removalAllowed reports whether an entry of a candidate branch may stand: anything but a remove-authority, a
+// removal of an authority that is not active in the copy, or a removal signed by an authority active in the copy.
+func (l *AccountLog) removalAllowed(e *Entry) bool {
+	if e.Type != TypeRemoveAuthority {
+		return true
+	}
+	var b RemoveAuthorityBody
+	_ = cbor.Unmarshal(e.Body, &b) // validated by replay
+	victim, ok := l.auth[b.Authority]
+	if !ok {
+		return true
+	}
+	if victim.Removed {
+		return true
+	}
+	_, active := l.ActiveByKid(e.Sigs[0].Kid) // replay checked: exactly one signature
+	return active
+}
+
+// RemovedKids returns the kids of every authority the copy lists as removed.
+func (l *AccountLog) RemovedKids() []crypto.Kid {
+	var out []crypto.Kid
+	for _, id := range l.order {
+		a := l.auth[id]
+		if a.Removed {
+			out = append(out, a.Kid())
+		}
+	}
+	return out
 }
 
 // appendAll appends entries in order and stops at the first invalid one.

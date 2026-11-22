@@ -164,7 +164,7 @@ func (s *ConfirmSession) Finish(resp ConfirmResponse, served []*logs.Entry) ([]b
 	if err := crypto.VerifyMAC(s.kc, "confirm-response", msg, resp.MAC); err != nil {
 		return nil, wrapErr(ErrConfirm, err)
 	}
-	if _, err := d.Sync(served); err != nil {
+	if err := d.Sync(served); err != nil {
 		return nil, err
 	}
 	if err := d.log.Contains(resp.Head); err != nil {

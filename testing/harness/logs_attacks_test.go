@@ -20,7 +20,7 @@ import (
 var logsKEK = bytes.Repeat([]byte{0x42}, 32)
 
 func logsOpts(name string) account.Options {
-	return account.Options{KEK: logsKEK, Storage: logs.StorageHardware, Name: name}
+	return account.Options{Platform: logsKEK, Storage: logs.StorageHardware, Name: name}
 }
 
 // logServer stores what clients upload for one account.
@@ -99,7 +99,9 @@ func stealKeys(t *testing.T, d *account.Device) *crypto.AuthorityKeys {
 		Authority logs.ID `cbor:"authority"`
 	}{d.Authority()})
 	logsOK(t, err)
-	seed, err := crypto.Unwrap(logsKEK, "authority", ad, d.LocalKeys().AuthorityWrap)
+	dk, err := account.DeviceKEK(logsKEK, d.Authority())
+	logsOK(t, err)
+	seed, err := crypto.Unwrap(dk, "authority", ad, d.LocalKeys().AuthorityWrap)
 	logsOK(t, err)
 	k, err := crypto.AuthorityKeysFromSeed(seed)
 	logsOK(t, err)
@@ -338,7 +340,8 @@ func TestRule_AB_FakeAccount(t *testing.T) {
 }
 
 // TestRule_FR_AccountFork: two clients see conflicting entries at the same seq; a resolve-fork not signed by a
-// recovery authority is rejected; a valid one makes the abandoned client switch.
+// recovery authority is rejected; a valid one lets the abandoned client switch, but only on its user's explicit
+// decision (AcceptResolution).
 func TestRule_FR_AccountFork(t *testing.T) {
 	s, d := newLogServer(t)
 	codes, out, err := d.AddRecoveryCodes()
@@ -352,7 +355,7 @@ func TestRule_FR_AccountFork(t *testing.T) {
 	out, err = d.AddCredential([]byte("d"), "d")
 	logsOK(t, err)
 	s.store(out)
-	_, err = e.Sync(s.served())
+	err = e.Sync(s.served())
 	want(t, err, logs.ErrFork)
 	_, err = e.AddCredential([]byte("x"), "x")
 	want(t, err, logs.ErrFork) // FR-4: writes stopped
@@ -365,10 +368,110 @@ func TestRule_FR_AccountFork(t *testing.T) {
 		Envelopes: s.envs, Remove: nil, Personal: personal})
 	logsOK(t, err)
 	s.store(out)
-	switched, err := e.Sync(s.served())
+	// The abandoned client never switches on its own (FR-4); its user accepts the resolution explicitly (FR-5).
+	want(t, e.Sync(s.served()), logs.ErrFork)
+	_, err = e.AcceptResolution(s.served())
 	logsOK(t, err)
-	if !switched {
-		t.Fatal("abandoned client must switch")
+	if e.Forked() {
+		t.Fatal("abandoned client still stopped after accepting the resolution")
+	}
+}
+
+// TestRule_FR_ResolveForkRemovedAuthority (security review of phase 1, FR-4, FR-5, AL-9, AL-10): a removed
+// authority and the server fork the account log before the removal and "resolve" the fork on their branch. Two
+// variants: the stolen device e (removed by d) adds a recovery authority of its own that signs the resolve-fork;
+// a used recovery code r (removed by d) adds an attacker device and signs the resolve-fork itself. Both forged
+// branches remove d and install an attacker identity. d never switches on Sync (logs.ErrFork, writes stopped), and
+// even the explicit resolution is refused (FR-5): the removed authorities stay removed.
+func TestRule_FR_ResolveForkRemovedAuthority(t *testing.T) {
+	name := make([]byte, crypto.Overhead+4)
+	for _, variant := range []string{"removed device", "used recovery code"} {
+		s, d := newLogServer(t)
+		codes, out, err := d.AddRecoveryCodes()
+		logsOK(t, err)
+		s.store(out)
+		e := s.pair(d, "phone")
+		logsOK(t, d.Sync(s.served()))
+		prefix := append([]*logs.Entry{}, s.entries...)
+		var removed logs.ID
+		var signer *crypto.AuthorityKeys // the removed authority's keys, handed to the server
+		if variant == "removed device" {
+			removed, signer = e.Authority(), stealKeys(t, e)
+		} else {
+			code, err := crypto.ParseCode(codes[0])
+			logsOK(t, err)
+			for _, a := range d.Log().Authorities() {
+				k, err := crypto.DeriveAuthorityKeys(code, a.ID[:])
+				logsOK(t, err)
+				if a.Kind == logs.AuthorityRecovery && k.Kid() == a.Kid() {
+					removed, signer = a.ID, k
+				}
+			}
+		}
+		out, err = d.RemoveAndRotate(logs.ReasonRemoval, s.personal(), removed)
+		logsOK(t, err)
+		s.store(out)
+		logsOK(t, d.Sync(s.served()))
+		removedKid := signer.Kid()
+
+		// The forged branch from the fork point on.
+		forged := append([]*logs.Entry{}, prefix...)
+		add := func(typ string, body any, keys ...*crypto.AuthorityKeys) {
+			forged = append(forged, next(t, s.account, forged, typ, body).Sign(keys...))
+		}
+		bind, set, idx := logs.Hash{1}, logs.NewID(), uint64(0)
+		mk, rk := crypto.GenerateAuthorityKeys(), crypto.GenerateAuthorityKeys()
+		resolver := signer
+		if variant == "removed device" {
+			add(logs.TypeAddAuthority, logs.AddAuthorityBody{Authority: logs.AuthorityRecord{ID: logs.NewID(),
+				Kind: logs.AuthorityRecovery, Bundle: logs.KeyOf(rk.Bundle()), Name: name, Bind: &bind, Set: &set,
+				Index: &idx}}, signer)
+			resolver = rk
+		} else {
+			add(logs.TypeAddAuthority, logs.AddAuthorityBody{Authority: logs.AuthorityRecord{ID: logs.NewID(),
+				Kind: logs.AuthorityDevice, Bundle: logs.KeyOf(mk.Bundle()), Name: name, Storage: logs.StorageSoftware}},
+				signer)
+		}
+		abandoned := s.entries[len(prefix)] // the own removal: the first differing entry
+		if variant == "removed device" {
+			// As in the review's reproduction, the resolve-fork abandons the own rotate (one after the fork point),
+			// so that the resolver added on the forged branch was active at abandoned.seq − 1 there (AL-9).
+			add(logs.TypeAddCredential, logs.AddCredentialBody{CredentialID: []byte{1}, Name: name}, resolver)
+			abandoned = s.entries[len(prefix)+1]
+		}
+		add(logs.TypeResolveFork, logs.ResolveForkBody{Abandoned: abandoned.Ref()}, resolver)
+		remover := signer
+		if variant == "used recovery code" {
+			remover = mk
+		}
+		add(logs.TypeRemoveAuthority, logs.RemoveAuthorityBody{Authority: d.Authority()}, remover)
+		idA := crypto.GenerateAuthorityKeys()
+		rotator := signer
+		if variant == "used recovery code" {
+			rotator = mk
+		}
+		add(logs.TypeRotate, logs.RotateBody{Epoch: d.Log().Epoch().Epoch, AKCommit: logs.Hash{2}, AKPrev: logs.Hash{3},
+			Identity: logs.KeyOf(idA.Bundle()), IdentityWrap: logs.Hash{4}, PersonalEpoch: 1, Reason: logs.ReasonFork},
+			rotator, idA)
+		if _, err := logs.ReplayAccount(s.account, wire(t, forged)); err != nil {
+			t.Fatalf("%s: the forged branch must be valid on its own: %v", variant, err)
+		}
+
+		head := d.Log().Head()
+		want(t, d.Sync(wire(t, forged)), logs.ErrFork)
+		_, err = d.AddCredential([]byte("x"), "x")
+		want(t, err, logs.ErrFork) // FR-4: writes stopped
+		_, err = d.AcceptResolution(wire(t, forged))
+		want(t, err, logs.ErrFork)
+		if d.Log().Head() != head {
+			t.Fatalf("%s: the device switched", variant)
+		}
+		if _, active := d.Log().ActiveByKid(removedKid); active {
+			t.Fatalf("%s: the removed authority is active again", variant)
+		}
+		if d.Log().Epoch().Identity.Kid() == idA.Kid() {
+			t.Fatalf("%s: attacker identity installed", variant)
+		}
 	}
 }
 

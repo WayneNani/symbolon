@@ -115,12 +115,12 @@ func TestActiveAtReaddedKid(t *testing.T) {
 func TestSwitchFromLaterStart(t *testing.T) {
 	a, b := forkedAccount(t, 750)
 	b.add(TypeResolveFork, ResolveForkBody{Abandoned: a.entries[3].Ref()}, "r1")
-	b.remove("d1", "d0")
+	b.remove("d1", "r1")
 	b.rotate("d0")
 	la := a.replay()
-	switched, err := la.Sync(b.entries[1:])
+	_, err := la.Resolve(b.entries[1:])
 	ok0(t, err)
-	if !switched || la.Head() != b.head() {
+	if la.Head() != b.head() {
 		t.Fatal("not switched")
 	}
 }
@@ -134,9 +134,9 @@ func TestSwitchSecondResolution(t *testing.T) {
 	b.add(TypeResolveFork, ResolveForkBody{Abandoned: a.entries[3].Ref()}, "r1")
 	b.rotate("d0")
 	la := a.replay()
-	switched, err := la.Sync(b.entries)
+	_, err := la.Resolve(b.entries)
 	ok0(t, err)
-	if !switched {
+	if la.Head() != b.head() {
 		t.Fatal("not switched")
 	}
 }

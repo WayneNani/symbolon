@@ -1,0 +1,330 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+import "symbolon/v1/common.proto";
+import "symbolon/v1/vault.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// MachineService registers machines, grants them read access to vaults and serves machine sessions (spec/05 §10,
+// MA-1…MA-6). A machine is a read-only principal of vault logs (spec/02 MK-3). Its request and the response are
+// opaque hints relayed for 10 minutes (like pairing); the admin authenticates the machine by comparing its
+// fingerprint, the machine authenticates the grant against the vault log. A machine session (privilege
+// machine.read) reads only the owner's account log and the logs, heads, blobs and own TK envelopes of the vaults
+// granted to it.
+service MachineService {
+  // CreateMachineRequest stores the request CBOR{v, machine, name, bundle} of a new machine that has no session
+  // (at most 8 open per account) and returns a poll token.
+  rpc CreateMachineRequest(CreateMachineRequestRequest) returns (CreateMachineRequestResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // ListMachineRequests returns the open machine requests of the caller's account.
+  rpc ListMachineRequests(ListMachineRequestsRequest) returns (ListMachineRequestsResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // CompleteMachineRequest stores the response to a machine request of the caller's account, once.
+  rpc CompleteMachineRequest(CompleteMachineRequestRequest) returns (CompleteMachineRequestResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // TakeMachineResponse returns the response once it exists and deletes the request (needs the poll token).
+  rpc TakeMachineResponse(TakeMachineResponseRequest) returns (TakeMachineResponseResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // RegisterMachine records a machine bundle for the caller's account after the fingerprint comparison (MA-1), so
+  // that the machine can sign in. Registering the same machine with the same bundle again succeeds.
+  rpc RegisterMachine(RegisterMachineRequest) returns (RegisterMachineResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // ListMachines returns the machines registered for the caller's account (id and bundle).
+  rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // RevokeMachine marks a machine of the caller's account revoked and ends its sessions.
+  rpc RevokeMachine(RevokeMachineRequest) returns (RevokeMachineResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // GrantMachine gives a machine of the caller's account server-side read access to a vault the caller
+  // administers (MA-5).
+  rpc GrantMachine(GrantMachineRequest) returns (GrantMachineResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // PutMachineEnvelope stores a TK envelope for a machine granted the vault (vault admins).
+  rpc PutMachineEnvelope(PutMachineEnvelopeRequest) returns (PutMachineEnvelopeResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // BeginMachineSignIn returns a challenge for a machine of an account without revealing whether it exists.
+  rpc BeginMachineSignIn(BeginMachineSignInRequest) returns (BeginMachineSignInResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // FinishMachineSignIn checks the machine's signature over the sign-in message (spec/05 §17 SV-9) and returns a
+  // session with the privilege machine.read bound to session_key.
+  rpc FinishMachineSignIn(FinishMachineSignInRequest) returns (FinishMachineSignInResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // ListMachineGrants returns the vaults granted to the calling machine.
+  rpc ListMachineGrants(ListMachineGrantsRequest) returns (ListMachineGrantsResponse) {
+    option (symbolon.authz.v1.privilege) = "machine.read";
+  }
+
+  // GetMachineEnvelopes returns the calling machine's TK envelopes of a granted vault after a cursor (audited).
+  rpc GetMachineEnvelopes(GetMachineEnvelopesRequest) returns (GetMachineEnvelopesResponse) {
+    option (symbolon.authz.v1.privilege) = "machine.read";
+  }
+
+  // GetOwnerLog returns the account log of the machine's owner account from from_seq on.
+  rpc GetOwnerLog(GetOwnerLogRequest) returns (GetOwnerLogResponse) {
+    option (symbolon.authz.v1.privilege) = "machine.read";
+  }
+
+  // GetGrantedVaultLog returns the log of a vault granted to the calling machine.
+  rpc GetGrantedVaultLog(GetGrantedVaultLogRequest) returns (GetGrantedVaultLogResponse) {
+    option (symbolon.authz.v1.privilege) = "machine.read";
+  }
+
+  // GetGrantedHeads returns the head records of a vault granted to the calling machine.
+  rpc GetGrantedHeads(GetGrantedHeadsRequest) returns (GetGrantedHeadsResponse) {
+    option (symbolon.authz.v1.privilege) = "machine.read";
+  }
+
+  // GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine (audited per blob).
+  rpc GetGrantedItemBlobs(GetGrantedItemBlobsRequest) returns (GetGrantedItemBlobsResponse) {
+    option (symbolon.authz.v1.privilege) = "machine.read";
+  }
+}
+
+message CreateMachineRequestRequest {
+  bytes account_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes machine_id = 2 [(buf.validate.field).bytes.len = 16];
+  // CBOR {v, machine, name, bundle} (opaque to the server).
+  bytes request = 3 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 8192
+  }];
+}
+
+message CreateMachineRequestResponse {
+  bytes poll_token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message ListMachineRequestsRequest {}
+
+message MachineRequest {
+  bytes machine_id = 1;
+  bytes request = 2;
+}
+
+message ListMachineRequestsResponse {
+  // At most 8 (the limit of open requests per account).
+  repeated MachineRequest requests = 1;
+}
+
+message CompleteMachineRequestRequest {
+  bytes machine_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes response = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 1024
+  }];
+}
+
+message CompleteMachineRequestResponse {}
+
+message TakeMachineResponseRequest {
+  bytes machine_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes poll_token = 2 [(buf.validate.field).bytes.len = 32];
+}
+
+message TakeMachineResponseResponse {
+  bool ready = 1;
+  bytes response = 2;
+}
+
+message RegisterMachineRequest {
+  bytes machine_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes bundle = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+}
+
+message RegisterMachineResponse {
+  bytes kid = 1;
+}
+
+message ListMachinesRequest {
+  // Machine id after which to continue; empty for the start.
+  bytes after_machine_id = 1 [(buf.validate.field).cel = {
+    id: "list_machines.after"
+    message: "must be empty or 16 bytes"
+    expression: "size(this) == 0 || size(this) == 16"
+  }];
+  // 1 to 64 machines, 0 means 16.
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 64
+  }];
+}
+
+message Machine {
+  bytes machine_id = 1;
+  bytes bundle = 2;
+  bool revoked = 3;
+}
+
+message ListMachinesResponse {
+  repeated Machine machines = 1;
+  bool has_more = 2;
+}
+
+message RevokeMachineRequest {
+  bytes machine_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message RevokeMachineResponse {}
+
+message GrantMachineRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes machine_id = 2 [(buf.validate.field).bytes.len = 16];
+}
+
+message GrantMachineResponse {}
+
+message PutMachineEnvelopeRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes machine_id = 2 [(buf.validate.field).bytes.len = 16];
+  bytes envelope_id = 3 [(buf.validate.field).bytes.len = 16];
+  // Seq of the vault-log entry the envelope belongs to (grant or rotate); a hint for the machine.
+  uint64 log_seq = 4 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  bytes payload = 5 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 327680
+  }];
+}
+
+message PutMachineEnvelopeResponse {
+  uint64 cursor = 1;
+}
+
+message BeginMachineSignInRequest {
+  bytes account_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes machine_id = 2 [(buf.validate.field).bytes.len = 16];
+}
+
+message BeginMachineSignInResponse {
+  bytes challenge_id = 1;
+  bytes challenge = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message FinishMachineSignInRequest {
+  bytes challenge_id = 1 [(buf.validate.field).bytes.len = 16];
+  // Signature by the machine bundle under label "server-signin" over the sign-in message with authority = machine id.
+  bytes signature = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+  bytes session_key = 3 [(buf.validate.field).bytes.len = 32];
+}
+
+message FinishMachineSignInResponse {
+  string session_token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message ListMachineGrantsRequest {}
+
+message ListMachineGrantsResponse {
+  // At most 256 vault ids.
+  repeated bytes vault_ids = 1;
+}
+
+message GetMachineEnvelopesRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  uint64 after_cursor = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 64 envelopes, 0 means 16.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 64
+  }];
+}
+
+message MachineEnvelope {
+  bytes envelope_id = 1;
+  uint64 log_seq = 2;
+  bytes payload = 3;
+  uint64 cursor = 4;
+}
+
+message GetMachineEnvelopesResponse {
+  repeated MachineEnvelope envelopes = 1;
+  bool has_more = 2;
+}
+
+message GetOwnerLogRequest {
+  uint64 from_seq = 1 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 256 entries, 0 means 64.
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message GetOwnerLogResponse {
+  repeated LogEntry entries = 1;
+  bool has_more = 2;
+}
+
+message GetGrantedVaultLogRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  uint64 from_seq = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message GetGrantedVaultLogResponse {
+  repeated LogEntry entries = 1;
+  bool has_more = 2;
+}
+
+message GetGrantedHeadsRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  uint64 from_seq = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message GetGrantedHeadsResponse {
+  repeated Head heads = 1;
+  bool has_more = 2;
+}
+
+message GetGrantedItemBlobsRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  repeated ItemRef refs = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 8
+  }];
+}
+
+message GetGrantedItemBlobsResponse {
+  repeated ItemBlob blobs = 1;
+}

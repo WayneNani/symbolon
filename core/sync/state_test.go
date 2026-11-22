@@ -181,7 +181,7 @@ func TestStateKey(t *testing.T) {
 		t.Fatalf("wrong holder: %v", err)
 	}
 	if _, _, err := sync.NewStateKey(kek[:3], holder); !errors.Is(err, sync.ErrInvalid) {
-		t.Fatalf("short KEK: %v", err)
+		t.Fatalf("short Platform: %v", err)
 	}
 }
 

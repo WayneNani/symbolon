@@ -29,7 +29,7 @@ image has no shell).
 | `internal/testdb` | fresh migrated database per test; skips without `SYMBOLON_TEST_DATABASE_URL` |
 | `migrations` | goose migrations (embedded); applied ones never change |
 | `../api` | the contract (`symbolon/authz/v1`, `symbolon/v1`), buf config, generated code in `api/gen` (committed), `api/tools` pinning `buf`. Apache-2.0, outside `server/`, so clients (`core/client`) share it |
-| `internal/e2e` | end-to-end test: core/sync engines through `core/client` over TLS against this server and Postgres |
+| `internal/e2e` | end-to-end tests: core/sync engines and core/machine through `core/client` over TLS against this server and Postgres (account, pairing, recovery, machines incl. cache) |
 | `deploy` | container image (`Containerfile`), Podman Quadlet units, hardened systemd units; operations in `docs/betrieb.md` |
 
 ## Running
@@ -107,7 +107,11 @@ Specified in spec/05 §17 (rules SV-1…SV-8) and spec/01 §6.1 (session signatu
 
 Schema `app`, every table with RLS `ENABLE` + `FORCE`, owner policies for `app_owner`, explicit policies and
 column grants for `app_rw`. Transaction identity: `app.account_id` and `app.privileges` (transaction-local, set by
-`internal/store`); write policies check both, so a read-only session is refused by the database as well.
+`internal/store`); write policies check both, so a read-only session is refused by the database as well. A machine
+session (spec/05 §10 MA-4) has no account identity: `app.account_id` stays empty and `app.machine_id` names the
+machine (`app.current_machine()`, `app.machine_account()`, `app.machine_vault()`); only the machine branches of the
+policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functions admit it, with privilege
+`machine.read`.
 
 | Table | Content | `app_rw` |
 |---|---|---|
@@ -123,7 +127,10 @@ column grants for `app_rw`. Transaction identity: `app.account_id` and `app.priv
 | `vault_heads` | (vault, seq) PK, prev_hash, head_hash, head record ≤ 64 KiB (spec/04 SY-5: signed head and changed triples); continuity trigger | read members, append write/admin |
 | `item_blobs` | (vault, item, rev) PK, blob ≤ 1 MiB + 64 KiB; rev trigger | metadata for members; blob only via `fetch_item_blobs()` |
 | `envelopes` | account, id, recipient tag, log_seq, payload ≤ 320 KiB, cursor | own account metadata; payload only via fetch functions |
-| `pairing_sessions` | pairing and confirmation rendezvous, 10 min, one request, one response, poll-token hash | own account; pairing creation and response pickup via definer functions |
+| `pairing_sessions` | pairing, confirmation and machine-request rendezvous, 10 min, one request, one response, poll-token hash | own account; pairing and machine-request creation and response pickup via definer functions |
+| `machines` | machine id, owner account, kid, bundle, revoked_at (spec/05 §10) | own account: select, insert, revoke |
+| `machine_grants` | (vault, machine): server-side read access of a machine | vault admins insert (own machines); the machine reads its own |
+| `machine_envelopes` | TK envelopes for machines, log_seq, payload ≤ 320 KiB, cursor | vault admins insert; payload only via `fetch_machine_envelopes()` |
 | `gossip` | newest gossip record (spec/07 XC-1, opaque, ≤ 128 KiB) per (account, registered authority), replaced on upload | own account: select, insert, update |
 | `recovery_fetches` | one row per unauthenticated recovery fetch: rate limit (10 per account and hour) and the transaction that may read the material | none (definer functions) |
 | `proof_nonces` | unlogged; nonces of accepted request proofs until the proof window has passed | none (`use_nonce()`) |
@@ -143,6 +150,11 @@ column grants for `app_rw`. Transaction identity: `app.account_id` and `app.priv
 | | GetVaultLog, GetHeads, GetItemBlobs | vault.read |
 | PairingService | CreatePairing, TakePairingResponse | public |
 | | GetPairingRequest, CompletePairing, CreateConfirmation, GetConfirmationRequest, CompleteConfirmation, TakeConfirmationResponse | account.write |
+| MachineService | CreateMachineRequest, TakeMachineResponse, BeginMachineSignIn, FinishMachineSignIn | public |
+| | ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |
+| | ListMachines | account.read |
+| | GrantMachine, PutMachineEnvelope | vault.write |
+| | ListMachineGrants, GetMachineEnvelopes, GetOwnerLog, GetGrantedVaultLog, GetGrantedHeads, GetGrantedItemBlobs | machine.read (machine sessions only) |
 
 Errors are generic (`toConnect`); details go to the log with the request id. A lost race for a position answers
 `ABORTED` (refetch and rebase, SY-3), a gap or wrong prev hash `FAILED_PRECONDITION`, a taken id `ALREADY_EXISTS`.
@@ -151,53 +163,73 @@ Errors are generic (`toConnect`); details go to the log with the request id. A l
 
 Executable specification: `internal/api/matrix_test.go` runs every row against the real stack and fails when an RPC
 has no row. Cells: `allow`, `deny` (PermissionDenied), `sign-in` (Unauthenticated), `absent` (NotFound: the row is
-invisible to the caller).
+invisible to the caller). Persona `machine` is a machine session of a machine of the owner that is granted the
+owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and the `machine.read` RPCs.
 
-| Action | anonymous | owner | readonly | reader | writer | stranger |
-|---|---|---|---|---|---|---|
-| CreateAccount with an invite | allow | allow | allow | allow | allow | allow |
-| ResolveAccount of the owner | allow | allow | allow | allow | allow | allow |
-| BeginAuthoritySignIn | allow | allow | allow | allow | allow | allow |
-| FinishAuthoritySignIn as the owner's device | allow | allow | allow | allow | allow | allow |
-| BeginWebAuthnLogin to the owner's account | allow | allow | allow | allow | allow | allow |
-| FinishWebAuthnLogin to the owner's account | allow | allow | allow | allow | allow | allow |
-| BeginWebAuthnRegistration for the own account | sign-in | allow | deny | allow | allow | allow |
-| FinishWebAuthnRegistration for the own account | sign-in | allow | deny | allow | allow | allow |
-| RegisterAuthority for the own account | sign-in | allow | deny | allow | allow | allow |
-| RevokeAuthority of an own authority | sign-in | allow | deny | allow | allow | allow |
-| SignOut | sign-in | allow | allow | allow | allow | allow |
-| AppendAccountLogEntry to the own log | sign-in | allow | deny | allow | allow | allow |
-| GetAccountLog of the own account | sign-in | allow | allow | allow | allow | allow |
-| PutEnvelope for the own account | sign-in | allow | deny | allow | allow | allow |
-| GetEnvelopes of the own account | sign-in | allow | allow | allow | allow | allow |
-| FetchRecoveryMaterial of the owner | allow | allow | allow | allow | allow | allow |
-| PutGossip for an own authority | sign-in | allow | deny | allow | allow | allow |
-| GetGossip of the own account | sign-in | allow | allow | allow | allow | allow |
-| CreateVault | sign-in | allow | deny | allow | allow | allow |
-| AppendVaultLogEntry to the owner's vault | sign-in | allow | deny | deny | deny | deny |
-| GetVaultLog of the owner's vault | sign-in | allow | allow | allow | allow | deny |
-| PutHead to the owner's vault | sign-in | allow | deny | deny | allow | deny |
-| GetHeads of the owner's vault | sign-in | allow | allow | allow | allow | deny |
-| PutItemBlob to the owner's vault | sign-in | allow | deny | deny | allow | deny |
-| GetItemBlobs of the owner's vault | sign-in | allow | allow | allow | allow | deny |
-| CreatePairing for the owner's account | allow | allow | allow | allow | allow | allow |
-| GetPairingRequest of the owner's pairing | sign-in | allow | deny | absent | absent | absent |
-| CompletePairing of the owner's pairing | sign-in | allow | deny | absent | absent | absent |
-| TakePairingResponse with the poll token | allow | allow | allow | allow | allow | allow |
-| CreateConfirmation for the own account | sign-in | allow | deny | allow | allow | allow |
-| GetConfirmationRequest of the owner's confirmation | sign-in | allow | deny | absent | absent | absent |
-| CompleteConfirmation of the owner's confirmation | sign-in | allow | deny | absent | absent | absent |
-| TakeConfirmationResponse of the owner's confirmation | sign-in | allow | deny | absent | absent | absent |
+| Action | anonymous | owner | readonly | reader | writer | stranger | machine |
+|---|---|---|---|---|---|---|---|
+| CreateAccount with an invite | allow | allow | allow | allow | allow | allow | allow |
+| ResolveAccount of the owner | allow | allow | allow | allow | allow | allow | allow |
+| BeginAuthoritySignIn | allow | allow | allow | allow | allow | allow | allow |
+| FinishAuthoritySignIn as the owner's device | allow | allow | allow | allow | allow | allow | allow |
+| BeginWebAuthnLogin to the owner's account | allow | allow | allow | allow | allow | allow | allow |
+| FinishWebAuthnLogin to the owner's account | allow | allow | allow | allow | allow | allow | allow |
+| BeginWebAuthnRegistration for the own account | sign-in | allow | deny | allow | allow | allow | deny |
+| FinishWebAuthnRegistration for the own account | sign-in | allow | deny | allow | allow | allow | deny |
+| RegisterAuthority for the own account | sign-in | allow | deny | allow | allow | allow | deny |
+| RevokeAuthority of an own authority | sign-in | allow | deny | allow | allow | allow | deny |
+| SignOut | sign-in | allow | allow | allow | allow | allow | allow |
+| AppendAccountLogEntry to the own log | sign-in | allow | deny | allow | allow | allow | deny |
+| GetAccountLog of the own account | sign-in | allow | allow | allow | allow | allow | deny |
+| PutEnvelope for the own account | sign-in | allow | deny | allow | allow | allow | deny |
+| GetEnvelopes of the own account | sign-in | allow | allow | allow | allow | allow | deny |
+| FetchRecoveryMaterial of the owner | allow | allow | allow | allow | allow | allow | allow |
+| PutGossip for an own authority | sign-in | allow | deny | allow | allow | allow | deny |
+| GetGossip of the own account | sign-in | allow | allow | allow | allow | allow | deny |
+| CreateVault | sign-in | allow | deny | allow | allow | allow | deny |
+| AppendVaultLogEntry to the owner's vault | sign-in | allow | deny | deny | deny | deny | deny |
+| GetVaultLog of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| PutHead to the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
+| GetHeads of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| PutItemBlob to the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
+| GetItemBlobs of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| CreatePairing for the owner's account | allow | allow | allow | allow | allow | allow | allow |
+| GetPairingRequest of the owner's pairing | sign-in | allow | deny | absent | absent | absent | deny |
+| CompletePairing of the owner's pairing | sign-in | allow | deny | absent | absent | absent | deny |
+| TakePairingResponse with the poll token | allow | allow | allow | allow | allow | allow | allow |
+| CreateConfirmation for the own account | sign-in | allow | deny | allow | allow | allow | deny |
+| GetConfirmationRequest of the owner's confirmation | sign-in | allow | deny | absent | absent | absent | deny |
+| CompleteConfirmation of the owner's confirmation | sign-in | allow | deny | absent | absent | absent | deny |
+| TakeConfirmationResponse of the owner's confirmation | sign-in | allow | deny | absent | absent | absent | deny |
+| CreateMachineRequest for the owner's account | allow | allow | allow | allow | allow | allow | allow |
+| ListMachineRequests of the own account | sign-in | allow | deny | allow | allow | allow | deny |
+| CompleteMachineRequest of the owner's request | sign-in | allow | deny | absent | absent | absent | deny |
+| TakeMachineResponse with the poll token | allow | allow | allow | allow | allow | allow | allow |
+| RegisterMachine for the own account | sign-in | allow | deny | allow | allow | allow | deny |
+| ListMachines of the own account | sign-in | allow | allow | allow | allow | allow | deny |
+| RevokeMachine of an owner's machine | sign-in | allow | deny | absent | absent | absent | deny |
+| GrantMachine of an owner's machine to the owner's vault | sign-in | allow | deny | deny | deny | deny | deny |
+| PutMachineEnvelope for a granted machine of the owner's vault | sign-in | allow | deny | deny | deny | deny | deny |
+| BeginMachineSignIn | allow | allow | allow | allow | allow | allow | allow |
+| FinishMachineSignIn as the owner's machine | allow | allow | allow | allow | allow | allow | allow |
+| ListMachineGrants | sign-in | deny | deny | deny | deny | deny | allow |
+| GetMachineEnvelopes of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
+| GetOwnerLog | sign-in | deny | deny | deny | deny | deny | allow |
+| GetGrantedVaultLog of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
+| GetGrantedHeads of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
+| GetGrantedItemBlobs of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
 
 ## Open points
 
 - **Authority registration is a client claim** (spec/02 LC-1, LC-2). `RegisterAuthority` stores a bundle the
   server cannot match with the account log; clients flag authorities and credentials the log does not list.
 - **Sharing (phase 2):** org logs are accepted by the schema but no policy admits them yet; vault membership
-  changes, envelopes to other accounts (grants), account-log reads by co-members and machines (spec/05 §10) need
-  RPCs and policies.
-- **Denial of service by design limits:** anyone who knows an account id can occupy its 32 open sign-in
-  challenges, its 8 open pairings and its 10 recovery fetches per hour. Per-address limits mitigate; a per-account
+  changes, envelopes to other accounts (grants) and account-log reads by co-members need RPCs and policies.
+  Machines read only their owner's account log (spec/05 §10 MA-6).
+- **Machine registration is a client claim** like authority registration: the server cannot check the fingerprint
+  comparison (MA-1); machines check their grants against the vault log.
+- **Denial of service by design limits (OI-39):** anyone who knows an account id can occupy its 32 open sign-in
+  challenges, its 8 open pairings, its 8 open machine requests and its 10 recovery fetches per hour. Per-address limits mitigate; a per-account
   limit that cannot be exhausted by others needs a different design (proof of work, or pairing ids that only the
   device can register).
 - **Not yet built:** OpenTelemetry, server-sent events for new heads (SY-2), deletion and retention

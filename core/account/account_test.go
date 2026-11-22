@@ -12,9 +12,9 @@ import (
 
 func TestOptions(t *testing.T) {
 	bad := []Options{
-		{KEK: []byte{1}, Storage: logs.StorageHardware},
-		{KEK: bytes.Repeat([]byte{1}, 32), Storage: logs.StorageHardware, Name: strings.Repeat("x", MaxName+1)},
-		{KEK: bytes.Repeat([]byte{1}, 32), Storage: "cloud"},
+		{Platform: []byte{1}, Storage: logs.StorageHardware},
+		{Platform: bytes.Repeat([]byte{1}, 32), Storage: logs.StorageHardware, Name: strings.Repeat("x", MaxName+1)},
+		{Platform: bytes.Repeat([]byte{1}, 32), Storage: "cloud"},
 	}
 	for _, o := range bad {
 		if _, _, err := Create(o); err != ErrOptions {
@@ -287,9 +287,9 @@ func TestRecover(t *testing.T) {
 	is(t, err, ErrState)
 	_, err = d.CompleteRecovery(w.personal())
 	is(t, err, ErrState)
-	// The used code is removed: using it again fails with ErrBinding (removed authority).
+	// The used code is removed: using it again fails with ErrCode like any code of no authority (OI-35).
 	_, _, err = rec(codes[0], w.served(), w.envs)
-	is(t, err, logs.ErrBinding)
+	is(t, err, ErrCode)
 	// Another code still works and gets the new AK.
 	r2, _, err := rec(codes[1], w.served(), w.envs)
 	ok(t, err)
@@ -495,7 +495,7 @@ func TestConfirmation(t *testing.T) {
 	w.store(out)
 	_, err = d.StartConfirmation()
 	is(t, err, ErrState)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	s, err := u.StartConfirmation()
 	ok(t, err)
@@ -607,7 +607,7 @@ func TestConfirmation(t *testing.T) {
 		PRF: prf(1)}, opts("phone 2"))
 	ok(t, err)
 	w.store(out)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	s2, err := u2.StartConfirmation()
 	ok(t, err)
@@ -657,14 +657,14 @@ func TestForkResolution(t *testing.T) {
 	ok(t, err)
 	w.store(out)
 	// FR-2/FR-4: e and x see a fork and stop writing.
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	is(t, err, logs.ErrFork)
 	if !e.Forked() {
 		t.Fatal("not forked")
 	}
 	_, err = e.AddCredential([]byte("y"), "y")
 	is(t, err, logs.ErrFork)
-	_, err = x.Sync(w.served())
+	err = x.Sync(w.served())
 	is(t, err, logs.ErrFork)
 	// Failures.
 	p := ResolveParams{Keep: w.served(), Abandon: abandoned, Code: codes[0], Envelopes: w.envs, Personal: personal}
@@ -707,12 +707,19 @@ func TestForkResolution(t *testing.T) {
 	if x.Forked() || x.Log().PendingRotation() {
 		t.Fatal("not resolved")
 	}
-	// d follows (its branch was kept); e on the abandoned branch switches by FR-5 but is removed.
-	_, err = d.Sync(w.served())
+	// d follows (its branch was kept); e on the abandoned branch stays stopped (FR-4) until its user accepts the
+	// resolution (FR-5); it is removed there.
+	err = d.Sync(w.served())
 	ok(t, err)
-	switched, err := e.Sync(w.served())
+	is(t, e.Sync(w.served()), logs.ErrFork)
+	_, err = e.AcceptResolution(w.served()[:3])
+	is(t, err, logs.ErrFork)
+	if !e.Forked() {
+		t.Fatal("rejected resolution lifted the stop")
+	}
+	res, err := e.AcceptResolution(w.served())
 	ok(t, err)
-	if !switched {
+	if e.Forked() || res.Abandoned != abandoned || e.Log().Head() != w.entries[len(w.entries)-1].Ref() {
 		t.Fatal("e did not switch")
 	}
 	_ = x
@@ -759,7 +766,7 @@ func TestForkResolutionActiveDevice(t *testing.T) {
 	out, err = d.AddCredential([]byte("d"), "d")
 	ok(t, err)
 	w.store(out)
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	is(t, err, logs.ErrFork)
 	out, err = e.ResolveFork(ResolveParams{Keep: w.served(), Abandon: own.Account[0].Ref(), Code: codes[5],
 		Envelopes: w.envs, Personal: personal})

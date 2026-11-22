@@ -13,6 +13,8 @@ import (
 const (
 	// MaxSaved bounds an encoded Saved before it is decoded.
 	MaxSaved = 96 << 10
+	// MaxDistrust bounds the number of distrusted authority kids in a Saved.
+	MaxDistrust = 1024
 	// MaxUsed bounds the number of used pairing ids in a Saved.
 	MaxUsed      = 4096
 	savedVersion = 1
@@ -27,24 +29,26 @@ type Saved struct {
 	Authority logs.ID
 	Status    Status
 	Joined    Joined
-	Recovery  *logs.ID  // recovery authority used to join, until CompleteRecovery (UC-4)
-	History   bool      // confirmed by CF-5
-	Used      []logs.ID // pairing ids used on this device (PR-5), sorted
-	Local     Local     // AuthorityWrap, AKWrap, AKEpoch
+	Recovery  *logs.ID     // recovery authority used to join, until CompleteRecovery (UC-4)
+	History   bool         // confirmed by CF-5
+	Used      []logs.ID    // pairing ids used on this device (PR-5), sorted
+	Distrust  []crypto.Kid // authorities removed in a branch this device abandoned (AcceptResolution), sorted
+	Local     Local        // AuthorityWrap, AKWrap, AKEpoch
 }
 
 // savedWire is the CBOR form of Saved.
 type savedWire struct {
-	V             uint64    `cbor:"v"`
-	Authority     logs.ID   `cbor:"authority"`
-	Status        Status    `cbor:"status"`
-	Joined        Joined    `cbor:"joined"`
-	Recovery      *logs.ID  `cbor:"recovery,omitempty"`
-	History       bool      `cbor:"history"`
-	Used          []logs.ID `cbor:"used"`
-	AuthorityWrap []byte    `cbor:"authority_wrap"`
-	AKWrap        []byte    `cbor:"ak_wrap"`
-	AKEpoch       uint64    `cbor:"ak_epoch"`
+	V             uint64       `cbor:"v"`
+	Authority     logs.ID      `cbor:"authority"`
+	Status        Status       `cbor:"status"`
+	Joined        Joined       `cbor:"joined"`
+	Recovery      *logs.ID     `cbor:"recovery,omitempty"`
+	History       bool         `cbor:"history"`
+	Used          []logs.ID    `cbor:"used"`
+	AuthorityWrap []byte       `cbor:"authority_wrap"`
+	AKWrap        []byte       `cbor:"ak_wrap"`
+	AKEpoch       uint64       `cbor:"ak_epoch"`
+	Distrust      []crypto.Kid `cbor:"distrust,omitempty"`
 }
 
 // Saved returns the device's saved state with fresh wraps of its seed and newest AK under the KEK of its options.
@@ -59,11 +63,18 @@ func (d *Device) Saved() *Saved {
 		r := *d.recovery
 		rec = &r
 	}
+	var distrust []crypto.Kid
+	for k := range d.distrust {
+		distrust = append(distrust, k)
+	}
+	slices.SortFunc(distrust, compareKid)
 	return &Saved{Authority: d.authority, Status: d.status, Joined: d.joined, Recovery: rec, History: d.history,
-		Used: used, Local: *d.local()}
+		Used: used, Distrust: distrust, Local: *d.local()}
 }
 
 func compareID(a, b logs.ID) int { return bytes.Compare(a[:], b[:]) }
+
+func compareKid(a, b crypto.Kid) int { return bytes.Compare(a[:], b[:]) }
 
 // Encode returns the canonical CBOR encoding of the saved state.
 func (s *Saved) Encode() []byte {
@@ -73,11 +84,12 @@ func (s *Saved) Encode() []byte {
 	}
 	return mustCBOR(savedWire{V: savedVersion, Authority: s.Authority, Status: s.Status, Joined: s.Joined,
 		Recovery: s.Recovery, History: s.History, Used: used, AuthorityWrap: s.Local.AuthorityWrap,
-		AKWrap: s.Local.AKWrap, AKEpoch: s.Local.AKEpoch})
+		AKWrap: s.Local.AKWrap, AKEpoch: s.Local.AKEpoch, Distrust: s.Distrust})
 }
 
 // DecodeSaved decodes a saved state strictly: size limit before decoding, canonical CBOR without unknown keys,
-// version 1, a known status and way of joining, at most MaxUsed pairing ids in strictly ascending order. Every
+// version 1, a known status and way of joining, at most MaxUsed pairing ids and at most MaxDistrust distrusted kids,
+// each in strictly ascending order. Every
 // failure is ErrSaved. Whether it matches an account log and a KEK is checked by Restore.
 func DecodeSaved(b []byte) (*Saved, error) {
 	if len(b) > MaxSaved {
@@ -107,8 +119,16 @@ func DecodeSaved(b []byte) (*Saved, error) {
 			return nil, ErrSaved
 		}
 	}
+	if len(w.Distrust) > MaxDistrust {
+		return nil, ErrSaved
+	}
+	for i := 1; i < len(w.Distrust); i++ {
+		if compareKid(w.Distrust[i-1], w.Distrust[i]) >= 0 {
+			return nil, ErrSaved
+		}
+	}
 	return &Saved{Authority: w.Authority, Status: w.Status, Joined: w.Joined, Recovery: w.Recovery,
-		History: w.History, Used: w.Used,
+		History: w.History, Used: w.Used, Distrust: w.Distrust,
 		Local: Local{AuthorityWrap: w.AuthorityWrap, AKWrap: w.AKWrap, AKEpoch: w.AKEpoch}}, nil
 }
 
@@ -131,7 +151,8 @@ func validJoined(j Joined) bool {
 }
 
 // Restore rebuilds a device from its saved state and its validated account log (logs.ReplayAccount over the
-// locally cached entries): it unwraps the authority seed and the AK with o.KEK (DV-1, AK-5), requires the
+// locally cached entries): it unwraps the authority seed and the AK with the device KEK of the saved authority
+// (DeviceKEK over o.Platform, DV-1, AK-5), requires the
 // authority to be an active device authority of l with the derived kid, and checks the AK against ak_commit of
 // Local.AKEpoch in l (AK-2). Every mismatch is ErrSaved (wrapping the cause). The AK may be older than l's current
 // epoch (another device rotated meanwhile): writes then fail with ErrAKOutdated until AdoptRotation or SetAK. The
@@ -147,7 +168,8 @@ func Restore(l *logs.AccountLog, s *Saved, o Options) (*Device, error) {
 	if !validJoined(s.Joined) {
 		return nil, ErrSaved
 	}
-	seed, err := crypto.Unwrap(o.KEK, "authority", mustCBOR(authorityAD{s.Authority}), s.Local.AuthorityWrap)
+	kek := o.kek(s.Authority)
+	seed, err := crypto.Unwrap(kek, "authority", mustCBOR(authorityAD{s.Authority}), s.Local.AuthorityWrap)
 	if err != nil {
 		return nil, wrapErr(ErrSaved, err)
 	}
@@ -165,7 +187,7 @@ func Restore(l *logs.AccountLog, s *Saved, o Options) (*Device, error) {
 	if a.Kind != logs.AuthorityDevice {
 		return nil, ErrSaved
 	}
-	ak, err := crypto.Unwrap(o.KEK, "ak", mustCBOR(nameAD{l.Account(), s.Authority, s.Local.AKEpoch}), s.Local.AKWrap)
+	ak, err := crypto.Unwrap(kek, "ak", mustCBOR(nameAD{l.Account(), s.Authority, s.Local.AKEpoch}), s.Local.AKWrap)
 	if err != nil {
 		return nil, wrapErr(ErrSaved, err)
 	}
@@ -180,6 +202,9 @@ func Restore(l *logs.AccountLog, s *Saved, o Options) (*Device, error) {
 	d.history = s.History
 	for _, id := range s.Used {
 		d.used[id] = true
+	}
+	for _, k := range s.Distrust {
+		d.distrust[k] = true
 	}
 	return d, nil
 }

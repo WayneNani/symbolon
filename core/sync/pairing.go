@@ -100,20 +100,41 @@ func (e *Engine) ApprovePairing(ctx context.Context, d *account.Device, code str
 		Head: resp.Head})))
 }
 
-// FinishPairing runs the new device's side (05 §3 steps 5–7): it takes the response with the poll token
-// (ErrNotReady while there is none), fetches the account log and completes the pairing (PR-2…PR-4). It returns the
-// confirmed device and the handover, which the caller merges into the new device's engine (MergeHandover).
+// FinishPairing runs the new device's side (05 §3 steps 5–7) over one transport that serves both the rendezvous
+// and the account log (TakePairing, then FinishPairingAs). Over the network the new device takes the response
+// anonymously and signs in with its own authority first (OI-33).
 func FinishPairing(ctx context.Context, t Transport, n *account.NewDevice, acct ID, poll []byte) (*account.Device,
 	[]byte, error) {
-	resp, err := take(ctx, t.TakePairingResponse, n.PairingID(), poll)
+	resp, err := TakePairing(ctx, t, n, poll)
 	if err != nil {
 		return nil, nil, err
 	}
-	served, err := fetchAll(ctx, t, acct)
+	return FinishPairingAs(ctx, t, n, acct, resp)
+}
+
+// TakePairing takes the pairing response with the poll token over the anonymous transport (05 §3 step 5, PR-5:
+// the server deletes the session once it is taken; ErrNotReady while there is none). The response is not checked
+// yet: FinishPairingAs verifies it. After a successful take the existing device has registered the new device's
+// authority, so the new device can sign in with account.NewDevice.Signer.
+func TakePairing(ctx context.Context, anon Transport, n *account.NewDevice, poll []byte) (account.PairingResponse,
+	error) {
+	resp, err := take(ctx, anon.TakePairingResponse, n.PairingID(), poll)
+	if err != nil {
+		return account.PairingResponse{}, err
+	}
+	return account.PairingResponse{Envelope: resp.Envelope, MAC: resp.MAC, Head: resp.Head}, nil
+}
+
+// FinishPairingAs completes a pairing with a taken response (05 §3 steps 5–7): it fetches the account log through
+// the new device's own session (signed in with account.NewDevice.Signer, 05 §17) and checks PR-2…PR-4. It returns
+// the confirmed device and the handover, which the caller merges into the new device's engine (MergeHandover).
+func FinishPairingAs(ctx context.Context, session Transport, n *account.NewDevice, acct ID,
+	resp account.PairingResponse) (*account.Device, []byte, error) {
+	served, err := fetchAll(ctx, session, acct)
 	if err != nil {
 		return nil, nil, err
 	}
-	return n.Finish(account.PairingResponse{Envelope: resp.Envelope, MAC: resp.MAC, Head: resp.Head}, served)
+	return n.Finish(resp, served)
 }
 
 // take fetches and decodes a rendezvous response.

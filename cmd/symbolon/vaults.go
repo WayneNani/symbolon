@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/WayneNani/symbolon/core/account"
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -142,23 +141,15 @@ func (x *device) syncSecretsVault(ctx context.Context, vault logs.ID) error {
 	return err
 }
 
-// keyringAD is the associated data of a keyring wrap (02 §11 wrap/tk).
-type keyringAD struct {
-	Account logs.ID `cbor:"account"`
-	AKEpoch uint64  `cbor:"ak_epoch"`
-	Vault   logs.ID `cbor:"vault"`
-	Epoch   uint64  `cbor:"epoch"`
-}
-
-// storeKeyring stores Wrap(AK_e, "tk", {account, ak_epoch, vault, epoch}, TK) in the account's keyring (TK-2).
+// storeKeyring stores the keyring wrap of a vault key the account administers (TK-2), built by core/account
+// (Device.KeyringWrap checks the TK against the vault log's tk_commit, OI-35).
 func (x *device) storeKeyring(ctx context.Context, vault logs.ID, epoch uint64, tk crypto.Secret) error {
-	ad, _ := cbor.Marshal(keyringAD{Account: x.d.Log().Account(), AKEpoch: x.d.AKEpoch(), Vault: vault, Epoch: epoch})
-	w, err := crypto.Wrap(x.d.AK(), "tk", ad, tk)
+	b, err := x.d.KeyringWrap(x.eng.VaultLog(vault), epoch, tk)
 	if err != nil {
 		return err
 	}
 	_, err = x.conn.PutEnvelope(ctx, sync.Envelope{ID: logs.NewID(), Recipient: sync.WrapRecipient(account.BlobKeyring),
-		Payload: w})
+		Payload: b.Bytes})
 	return err
 }
 

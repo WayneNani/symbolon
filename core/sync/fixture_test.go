@@ -20,7 +20,7 @@ const origin = "https://vault.example.org"
 var kek = bytes.Repeat([]byte{0x42}, 32)
 
 func opts(name string) account.Options {
-	return account.Options{KEK: kek, Storage: logs.StorageHardware, Name: name}
+	return account.Options{Platform: kek, Storage: logs.StorageHardware, Name: name}
 }
 
 // world is one honest server and a clock.
@@ -335,7 +335,9 @@ func stealKeys(t testing.TB, d *account.Device) *crypto.AuthorityKeys {
 		Authority logs.ID `cbor:"authority"`
 	}{d.Authority()})
 	ok(t, err)
-	seed, err := crypto.Unwrap(kek, "authority", ad, d.LocalKeys().AuthorityWrap)
+	dk, err := account.DeviceKEK(kek, d.Authority())
+	ok(t, err)
+	seed, err := crypto.Unwrap(dk, "authority", ad, d.LocalKeys().AuthorityWrap)
 	ok(t, err)
 	k, err := crypto.AuthorityKeysFromSeed(seed)
 	ok(t, err)

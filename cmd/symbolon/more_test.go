@@ -1,16 +1,22 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/core/sync"
 )
 
 func TestInitFailures(t *testing.T) {
@@ -77,33 +83,65 @@ func TestMachineFailures(t *testing.T) {
 	acct := strings.Trim(strings.Fields(statusField(st, "Account"))[1], "()")
 	fp := statusField(st, "Account fingerprint")
 	m := w.cli()
+	approveWith := func(stdin func() string, args ...string) {
+		w.onSleep = func() bool {
+			a.must(stdin(), append([]string{"machine", "approve", "--vault", "prod"}, args...)...)
+			return false
+		}
+	}
+	typed := func() string { return strings.ToLower(lastCode(m.out.String(), "Machine fingerprint")) + "\n" }
+
+	a.fail("no machine waits", "", "machine", "approve", "--vault", "prod")
+	// Approved, but the machine cannot sign in: nothing is stored.
+	approveWith(typed)
 	w.dialErr = errInjected
 	m.fail("injected", "", "machine", "init", "--server", origin, "--account", acct, "--trust", fp)
 	w.dialErr = nil
-	out := m.must("", "machine", "init", "--server", origin, "--account", acct, "--trust", fp)
-	req := ""
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "symbolon-machine:") {
-			req = l
-		}
-	}
-	a.fail("no vault named", "", "machine", "approve", "--vault", "staging", req)
-	a.fail("invalid usage", "", "machine", "approve", "--vault", "prod", req, "extra")
-	out = a.must(req+"\n"+lastCode(out, "Machine fingerprint")+"\n", "machine", "approve", "--vault", "prod", "-")
-	grant := ""
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "symbolon-grant:") {
-			grant = l
-		}
-	}
-	m.fail("invalid usage", "", "machine", "accept", "a", "b")
+	// Nobody approves: the machine gives up after 10 minutes.
+	w.onSleep = nil
+	m.fail("timed out", "", "machine", "init", "--server", origin, "--account", acct, "--trust", fp, "--name", "lonely")
+	// The server rewrites the request so that it names another machine id: the admin sees no request.
+	other, err := machine.Prepare(make(crypto.Secret, 32))
+	noErr(t, err)
+	oreq, err := other.Request("web-01")
+	noErr(t, err)
+	w.mreqTamper = func([]byte) []byte { return []byte(oreq.Encode()) }
+	a.fail("no machine lonely waits", "", "machine", "approve", "--vault", "prod", "lonely")
+	w.mreqTamper = nil
+	// Two machines wait: the admin must name one.
+	owner, err := parseID(acct)
+	noErr(t, err)
+	w.mreqs[oreq.Machine] = &memRequest{account: owner, request: []byte(oreq.Encode()), poll: []byte("p")}
+	a.fail("2 machines wait", "", "machine", "approve", "--vault", "prod")
+	a.fail("no vault named", "", "machine", "approve", "--vault", "staging", "lonely")
+	a.fail("invalid usage", "", "machine", "approve", "--vault", "prod", "lonely", "extra")
+	w.mreqs = map[logs.ID]*memRequest{} // the waiting requests expire
+
+	approveWith(typed)
+	m.must("", "machine", "init", "--server", origin, "--account", acct, "--trust", fp)
+	m.fail("invalid usage", "", "machine", "accept", "--name", "prod", "extra")
 	w.dialErr = errInjected
-	m.fail("first fetch failed", "", "machine", "accept", grant)
+	m.fail("injected", "", "machine", "accept", "--name", "prod")
 	m.fail("injected", "", "read", "symbolon://prod/x")
 	w.dialErr = nil
-	m.must("", "machine", "accept", grant)
+	m.must("", "machine", "accept", "--name", "prod")
 	m.fail("no secret", "", "read", "symbolon://prod/x")
 	m.fail("no Symbolon device", "", "item", "list")
+
+	// A second vault for the same machine: found by its pin and the registered bundle, no fingerprint typing.
+	mid := strings.Fields(statusField(m.must("", "machine", "status"), "Machine"))[0]
+	a.must("", "vault", "create", "staging")
+	a.must("", "machine", "approve", "--vault", "staging", mid[:8])
+	m.fail("0 granted vaults", "", "machine", "accept", "--name", "staging", "--vault", "ffffffff")
+	if out := m.must("", "machine", "accept", "--name", "staging"); !strings.Contains(out, "0 secrets") {
+		t.Fatalf("accept staging: %s", out)
+	}
+	a.fail("no machine ffff0000", "", "machine", "approve", "--vault", "staging", "ffff0000")
+	// The server lists another bundle for the pinned machine: a key change, refused.
+	id, err := parseID(mid)
+	noErr(t, err)
+	w.mbundles[id] = crypto.GenerateAuthorityKeys().Bundle()
+	a.fail("another key", "", "machine", "approve", "--vault", "staging", mid[:8])
 }
 
 // TestReanchor: after a rotation, secrets vaults are re-anchored by the next confirmed device that syncs them
@@ -200,3 +238,88 @@ func TestJournalFile(t *testing.T) {
 }
 
 func cborMarshal(v any) ([]byte, error) { return cbor.Marshal(v) }
+
+// TestReanchorStaleIdentity (03 AN-2, OI-37): after a rotation, an entry signed with the superseded identity appears
+// in a secrets vault after the position this device validated (as the removed authority, which knows identity 0,
+// could append it): the device does not re-anchor that vault and reports logs.ErrStaleIdentity.
+func TestReanchorStaleIdentity(t *testing.T) {
+	w := newWorld(t)
+	a := w.cli()
+	a.initAccount("alice")
+	a.must("", "vault", "create", "prod")
+	a.must("v\n", "item", "add", "--vault", "prod", "--type", "api-key", "--title", "K", "--key")
+	var code string
+	for _, l := range strings.Split(a.must("", "devices"), "\n") {
+		if strings.Contains(l, "recovery") && strings.Contains(l, "active") {
+			code = strings.Fields(l)[0]
+		}
+	}
+	a.must("y\n", "devices", "rm", code) // rotation to epoch 1, then re-anchoring (no stale objects yet)
+	ctx := context.Background()
+	x, err := openDevice(ctx, a.env("", &bytes.Buffer{}, &bytes.Buffer{}))
+	noErr(t, err)
+	vault, err := x.resolveVault("prod")
+	noErr(t, err)
+	// Identity 0, as the removed authority holds it (opened here from its wrap under AK_0).
+	l := x.d.Log()
+	ak0, held := x.d.AKOf(0)
+	if !held {
+		t.Fatal("AK_0 not held")
+	}
+	ep0, _ := l.EpochOf(0)
+	envs, err := x.conn.GetEnvelopes(ctx, sync.WrapRecipient(account.BlobIdentity), 0)
+	noErr(t, err)
+	ad, err := cbor.Marshal(struct {
+		Account  logs.ID    `cbor:"account"`
+		Epoch    uint64     `cbor:"epoch"`
+		Identity crypto.Kid `cbor:"identity"`
+	}{l.Account(), 0, ep0.Identity.Kid()})
+	noErr(t, err)
+	var id0 *crypto.AuthorityKeys
+	for _, env := range envs {
+		if seed, err := crypto.Unwrap(ak0, "identity", ad, env.Payload); err == nil {
+			id0, err = crypto.AuthorityKeysFromSeed(seed)
+			noErr(t, err)
+		}
+	}
+	if id0 == nil {
+		t.Fatal("identity 0 not found")
+	}
+	vl := x.eng.VaultLog(vault)
+	last, _ := vl.Entry(vl.Len() - 1)
+	prev := last.Hash()
+	g, _ := l.Entry(0)
+	forged, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindVault, ID: vault}, Seq: vl.Len(), Prev: &prev,
+		Type: logs.TypeAnchor, Body: logs.AnchorBody{}, Signers: []logs.Signer{{Account: l.Account(), Ref: g.Ref()}}})
+	noErr(t, err)
+	forged = forged.Sign(id0)
+	noErr(t, x.conn.AppendLog(ctx, forged.Log, sync.Append{Seq: forged.Seq, Prev: forged.Prev, Hash: forged.Hash(),
+		Bytes: forged.Encode()}))
+	// The served log is refused (a ref that goes backwards after the new anchor, SR-3); a stale object before the
+	// re-anchor, after the validated position, is refused by AN-2 itself.
+	if err := x.anchorVault(ctx, vault); !errors.Is(err, logs.ErrStaleIdentity) {
+		t.Fatalf("re-anchoring over a stale object: %v", err)
+	}
+	err = x.checkStale(ctx, vault, append(vl.Entries(), forged))
+	if !errors.Is(err, logs.ErrStaleIdentity) || !strings.Contains(err.Error(), "not re-anchored") {
+		t.Fatalf("AN-2: %v", err)
+	}
+	noErr(t, x.checkStale(ctx, vault, vl.Entries()))
+	if vl2 := x.eng.VaultLog(vault); vl2.Len() != vl.Len() {
+		t.Fatal("anchored anyway")
+	}
+	// A head by identity 0 at an epoch-0 author position after the accepted head (AN-2 for heads).
+	pos, _ := x.eng.Position(vault)
+	step, err := x.eng.VaultState(vault).NextHead(id0, pos, items.Author{Account: items.ID(l.Account()),
+		Ref: items.LogRef{Seq: g.Seq, Hash: items.Hash(g.Hash())}}, nil)
+	noErr(t, err)
+	sh, err := items.DecodeSignedHead(step.Head)
+	noErr(t, err)
+	rec := sync.HeadRecord{Head: step.Head, Changes: []items.Triple{}}
+	noErr(t, x.conn.PutHead(ctx, vault, sync.HeadAppend{Seq: sh.Head.Seq, Prev: (*logs.Hash)(sh.Head.Prev),
+		Hash: logs.Hash(sh.HeadHash), Record: rec.Encode()}))
+	err = x.checkStale(ctx, vault, vl.Entries())
+	if !errors.Is(err, logs.ErrStaleIdentity) || !strings.Contains(err.Error(), "head") {
+		t.Fatalf("AN-2 for heads: %v", err)
+	}
+}

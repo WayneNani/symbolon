@@ -23,7 +23,7 @@ func pairWith(t *testing.T, w *world, d *Device, name string) *Device {
 	w.store(out)
 	e, _, err := n.Finish(*resp, w.served())
 	ok(t, err)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	return e
 }
@@ -75,7 +75,7 @@ func TestAdoptRotation(t *testing.T) {
 	out, err := d.Rotate(logs.ReasonScheduled, w.personal())
 	ok(t, err)
 	w.store(out)
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	ok(t, err)
 	if e.AKEpoch() != 0 || e.Log().Epoch().Epoch != 1 {
 		t.Fatal("epochs")
@@ -118,13 +118,13 @@ func TestAdoptRotation(t *testing.T) {
 	out, err = e.AddCredential([]byte("c"), "c")
 	ok(t, err)
 	w.store(out)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	// A removed device has no delivery: ErrState.
 	out, err = d.RemoveAndRotate(logs.ReasonRemoval, w.personal(), e.Authority())
 	ok(t, err)
 	w.store(out)
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	ok(t, err)
 	_, err = e.AdoptRotation(w.envs)
 	is(t, err, ErrState)
@@ -138,7 +138,7 @@ func TestAdoptRotationOwnLost(t *testing.T) {
 	out, err := d.Rotate(logs.ReasonScheduled, w.personal())
 	ok(t, err)
 	w.store(out)
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	ok(t, err)
 	_, err = e.AdoptRotation(w.envs)
 	ok(t, err)
@@ -172,7 +172,7 @@ func TestSetAK(t *testing.T) {
 	if _, held := d.heldAK(0); !held {
 		t.Fatal("history")
 	}
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	ok(t, err)
 	ok(t, e.SetAK(1, d.AK())) // newer: current
 	if e.AKEpoch() != 1 || e.Identity() != nil {
@@ -299,7 +299,7 @@ func TestRebase(t *testing.T) {
 	ok(t, err)
 	w.store(out)
 	head := d.Log().Head()
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	is(t, err, ErrUnacknowledged)
 	if d.Forked() || d.Log().Head() != head {
 		t.Fatal("a lost race is no fork and changes nothing")
@@ -311,18 +311,18 @@ func TestRebase(t *testing.T) {
 		t.Fatal("discard")
 	}
 	ok(t, d.Discard()) // nothing pending
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	out, err = d.AddCredential([]byte("d"), "d") // re-derived on top of the server state
 	ok(t, err)
 	// Failed upload, nobody else wrote: the entries stay pending and are uploaded again.
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	if len(d.Pending()) != 1 {
 		t.Fatal("still pending")
 	}
 	w.store(out)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	if len(d.Pending()) != 0 || d.base != nil {
 		t.Fatal("acknowledged by sync")
@@ -331,23 +331,23 @@ func TestRebase(t *testing.T) {
 	_, out, err = d.AddRecoveryCodes()
 	ok(t, err)
 	w.entries = append(w.entries, out.Account[:3]...)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	if len(d.Pending()) != 5 {
 		t.Fatal("partial", len(d.Pending()))
 	}
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	ok(t, err)
 	out, err = e.AddCredential([]byte("e2"), "e2")
 	ok(t, err)
 	w.store(out)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	is(t, err, ErrUnacknowledged)
 	ok(t, d.Discard())
 	if d.Log().Len() != uint64(len(w.entries))-1 || len(d.Pending()) != 0 {
 		t.Fatal("discard keeps the acknowledged part")
 	}
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 }
 
@@ -402,7 +402,7 @@ func TestSyncPendingFaults(t *testing.T) {
 	ok(t, d.Acknowledge(mine.Account[0].Ref())) // the server acknowledged it …
 	_, err = d.AddCredential([]byte("d2"), "d2")
 	ok(t, err)
-	_, err = d.Sync(w.served()[:1])
+	err = d.Sync(w.served()[:1])
 	is(t, err, logs.ErrRollback)
 	if d.Forked() {
 		t.Fatal("rollback is no fork")
@@ -410,15 +410,15 @@ func TestSyncPendingFaults(t *testing.T) {
 	out, err := e.AddCredential([]byte("e"), "e") // … and serves another entry at that seq
 	ok(t, err)
 	w.store(out)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	is(t, err, logs.ErrFork)
 	if !d.Forked() {
 		t.Fatal("fork")
 	}
 }
 
-// TestRebaseBranchSwitch: a device with pending entries on an abandoned branch switches by FR-5 (pending entries
-// are dropped) and then adopts the rotation of the resolution.
+// TestRebaseBranchSwitch: a device with pending entries on an abandoned branch accepts the resolution (FR-5, pending
+// entries are dropped) and then adopts the rotation of the resolution.
 func TestRebaseBranchSwitch(t *testing.T) {
 	w, d := newWorld(t)
 	codes, out, err := d.AddRecoveryCodes()
@@ -434,9 +434,9 @@ func TestRebaseBranchSwitch(t *testing.T) {
 	out, err = d.AddCredential([]byte("d"), "d")
 	ok(t, err)
 	w.store(out)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	is(t, err, logs.ErrFork)
 	p := ResolveParams{Keep: w.served(), Abandon: own.Account[0].Ref(), Code: codes[0], Envelopes: w.envs,
 		Personal: personal}
@@ -451,13 +451,14 @@ func TestRebaseBranchSwitch(t *testing.T) {
 	out, err = d.ResolveFork(p)
 	ok(t, err)
 	w.store(out)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	_, err = e.AddCredential([]byte("e3"), "e3") // pending again on the abandoned branch
 	ok(t, err)
-	switched, err := e.Sync(w.served())
+	is(t, e.Sync(w.served()), logs.ErrFork) // never switched automatically (FR-4)
+	_, err = e.AcceptResolution(w.served())
 	ok(t, err)
-	if !switched || e.Forked() || len(e.Pending()) != 0 {
+	if e.Forked() || len(e.Pending()) != 0 {
 		t.Fatal("switch")
 	}
 	_, err = e.AdoptRotation(w.envs)
@@ -481,7 +482,7 @@ func TestResolveForkDiscard(t *testing.T) {
 	out, err = d.AddCredential([]byte("d"), "d")
 	ok(t, err)
 	w.store(out)
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	is(t, err, logs.ErrFork)
 	_, err = e.ResolveFork(ResolveParams{Keep: w.served(), Abandon: own.Account[0].Ref(), Code: codes[0],
 		Envelopes: w.envs, Personal: personal})
@@ -493,16 +494,17 @@ func TestResolveForkDiscard(t *testing.T) {
 	if !e.Forked() || e.Log().Head() != own.Account[0].Ref() || e.AKEpoch() != 0 {
 		t.Fatal("not back in the forked state")
 	}
-	// Writes stay stopped; switching by a served resolution lifts the stop (FR-5).
+	// Writes stay stopped; accepting a served resolution lifts the stop (FR-5).
 	_, err = e.AddCredential([]byte("x"), "x")
 	is(t, err, logs.ErrFork)
 	out, err = d.ResolveFork(ResolveParams{Keep: w.served(), Abandon: own.Account[0].Ref(), Code: codes[1],
 		Envelopes: w.envs, Personal: personal})
 	ok(t, err)
 	w.store(out)
-	switched, err := e.Sync(w.served())
+	is(t, e.Sync(w.served()), logs.ErrFork)
+	_, err = e.AcceptResolution(w.served())
 	ok(t, err)
-	if !switched || e.Forked() {
+	if e.Forked() {
 		t.Fatal("switch")
 	}
 }
@@ -514,7 +516,7 @@ func TestCompletePersonalRotation(t *testing.T) {
 	ok(t, err)
 	out.Vault = nil
 	w.store(out)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	// The personal vault waits for its anchor (AN-1): the rotate by the new identity is missing.
 	lagging := w.personalPending()
@@ -648,7 +650,7 @@ func TestRestoreRejects(t *testing.T) {
 	w.store(out)
 	l := d.Log()
 	acct := l.Account()
-	kek := opts("x").KEK
+	kek := opts("x").kek(d.Authority())
 	good := d.Saved()
 	mod := func(f func(*Saved)) *Saved {
 		s := *good
@@ -672,11 +674,11 @@ func TestRestoreRejects(t *testing.T) {
 		"other-account": {od.Saved(), nil},
 		"other-id": {mod(func(s *Saved) {
 			s.Authority = fake
-			s.Local.AuthorityWrap = wrapKey(kek, "authority", authorityAD{fake}, d.keys.Seed())
+			s.Local.AuthorityWrap = wrapKey(opts("x").kek(fake), "authority", authorityAD{fake}, d.keys.Seed())
 		}), nil},
 		"passkey": {mod(func(s *Saved) {
 			s.Authority = pk
-			s.Local.AuthorityWrap = wrapKey(kek, "authority", authorityAD{pk}, pkKeys.Seed())
+			s.Local.AuthorityWrap = wrapKey(opts("x").kek(pk), "authority", authorityAD{pk}, pkKeys.Seed())
 		}), nil},
 		"ak-wrap":  {mod(func(s *Saved) { s.Local.AKWrap = []byte("x") }), crypto.ErrAuth},
 		"ak-epoch": {mod(func(s *Saved) { s.Local.AKEpoch = 1 }), crypto.ErrAuth},
@@ -697,7 +699,7 @@ func TestRestoreRejects(t *testing.T) {
 		}
 	}
 	bad := opts("x")
-	bad.KEK = []byte{1}
+	bad.Platform = []byte{1}
 	_, err = Restore(l, good, bad)
 	is(t, err, ErrOptions)
 	// A removed device authority.
@@ -750,22 +752,22 @@ func TestSyncFromInsidePending(t *testing.T) {
 	base := d.Log().Len()
 	_, out, err := d.AddRecoveryCodes() // seqs base … base+7
 	ok(t, err)
-	_, err = d.Sync(nil) // nothing served: cannot tell a failed upload from a lost race
+	err = d.Sync(nil) // nothing served: cannot tell a failed upload from a lost race
 	is(t, err, ErrUnacknowledged)
 	w.entries = append(w.entries, out.Account[:3]...)
-	_, err = d.Sync(w.served()[base+1:]) // starts at the second own entry: the server holds the first
+	err = d.Sync(w.served()[base+1:]) // starts at the second own entry: the server holds the first
 	ok(t, err)
 	if len(d.Pending()) != 5 {
 		t.Fatal("pending", len(d.Pending()))
 	}
 	w.entries = append(w.entries, out.Account[3:]...)
-	_, err = d.Sync(w.served()[base+7:])
+	err = d.Sync(w.served()[base+7:])
 	ok(t, err)
 	if len(d.Pending()) != 0 {
 		t.Fatal("acknowledged")
 	}
 	// Lost race seen from inside: two own pending entries, the server holds e's entries at both seqs.
-	_, err = e.Sync(w.served())
+	err = e.Sync(w.served())
 	ok(t, err)
 	at := d.Log().Len()
 	_, err = d.AddCredential([]byte("d1"), "d1")
@@ -777,12 +779,12 @@ func TestSyncFromInsidePending(t *testing.T) {
 		ok(t, err)
 		w.store(out)
 	}
-	_, err = d.Sync(w.served()[at+1:])
+	err = d.Sync(w.served()[at+1:])
 	is(t, err, ErrUnacknowledged)
-	_, err = d.Sync(w.served()[at+2:]) // beyond the own log: a gap
+	err = d.Sync(w.served()[at+2:]) // beyond the own log: a gap
 	is(t, err, logs.ErrChain)
 	ok(t, d.Discard())
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 }
 
@@ -827,7 +829,7 @@ func TestSignInAccessors(t *testing.T) {
 	if _, ok := e.RecoveryAuthority(); ok || e.RecoverySigner() != nil {
 		t.Fatal("not a recovery device")
 	}
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	codes, out, err := d.AddRecoveryCodes()
 	ok(t, err)
@@ -855,4 +857,142 @@ func TestSignInAccessors(t *testing.T) {
 	if _, has := r.RecoveryAuthority(); has || r.RecoverySigner() != nil {
 		t.Fatal("recovery completed")
 	}
+}
+
+// TestAcceptResolutionDistrust (security review, rule 4): e removed p on a branch the server later abandons; after
+// e's user accepts the resolution, p is active on the accepted branch, but e never seals an AK to it again, also
+// after a restart (Saved.Distrust).
+func TestAcceptResolutionDistrust(t *testing.T) {
+	w, d := newWorld(t)
+	codes, out, err := d.AddRecoveryCodes()
+	ok(t, err)
+	w.store(out)
+	e := pairWith(t, w, d, "e")
+	p := pairWith(t, w, d, "p")
+	ok(t, e.Sync(w.served()))
+	personal := w.personal()
+	own, err := e.RemoveAndRotate(logs.ReasonRemoval, personal, p.Authority())
+	ok(t, err)
+	ok(t, e.Acknowledge(e.Log().Head())) // acknowledged, then the server serves another branch
+	out, err = d.AddCredential([]byte("d"), "d")
+	ok(t, err)
+	w.store(out)
+	is(t, e.Sync(w.served()), logs.ErrFork)
+	// e resolving with a code itself (keeping the server's branch) distrusts p as well; the upload fails.
+	_, err = e.ResolveFork(ResolveParams{Keep: w.served(), Abandon: own.Account[0].Ref(), Code: codes[1],
+		Envelopes: w.envs, Personal: w.personal()})
+	ok(t, err)
+	if len(e.Saved().Distrust) != 1 {
+		t.Fatal("ResolveFork did not distrust p")
+	}
+	ok(t, e.Discard())
+	out, err = d.ResolveFork(ResolveParams{Keep: w.served(), Abandon: own.Account[0].Ref(), Code: codes[0],
+		Envelopes: w.envs, Personal: w.personal()})
+	ok(t, err)
+	w.store(out)
+	_, err = e.AcceptResolution(w.served())
+	ok(t, err)
+	if _, active := e.Log().ActiveByKid(p.Kid()); !active {
+		t.Fatal("p is not active on the accepted branch")
+	}
+	_, err = e.AdoptRotation(w.envs)
+	ok(t, err)
+	saved := e.Saved()
+	if len(saved.Distrust) != 1 || saved.Distrust[0] != p.Kid() {
+		t.Fatalf("distrust %v", saved.Distrust)
+	}
+	back, err := DecodeSaved(saved.Encode())
+	ok(t, err)
+	r, err := Restore(e.Log(), back, opts("e"))
+	ok(t, err)
+	for _, dev := range []*Device{e, r} {
+		rot, err := dev.Rotate(logs.ReasonScheduled, w.personal())
+		ok(t, err)
+		for _, env := range rot.Envelopes {
+			if env.Recipient == p.Kid() {
+				t.Fatal("AK sealed to an authority removed on the abandoned branch")
+			}
+		}
+		ok(t, dev.Discard())
+	}
+}
+
+// TestOI35Accessors: the per-authority device KEK (02 §7), the per-epoch AK accessor, AKCurrent and the keyring-wrap
+// builder (TK-2), and the bounds of Saved.Distrust.
+func TestOI35Accessors(t *testing.T) {
+	_, err := DeviceKEK([]byte{1}, logs.ID{1})
+	is(t, err, ErrOptions)
+	k1, err := DeviceKEK(opts("x").Platform, logs.ID{1})
+	ok(t, err)
+	k2, _ := DeviceKEK(opts("x").Platform, logs.ID{2})
+	if bytes.Equal(k1, k2) || len(k1) != crypto.KeySize {
+		t.Fatal("KEK not per authority")
+	}
+
+	w, d := newWorld(t)
+	e := pairWith(t, w, d, "e")
+	ak0, held := d.AKOf(0)
+	if !held || !bytes.Equal(ak0, d.AK()) || !d.AKCurrent() {
+		t.Fatal("AKOf(0)")
+	}
+	if _, held := d.AKOf(1); held {
+		t.Fatal("AKOf(1) before a rotation")
+	}
+	out, err := d.Rotate(logs.ReasonScheduled, w.personal())
+	ok(t, err)
+	w.store(out)
+	if got, held := d.AKOf(0); !held || !bytes.Equal(got, ak0) {
+		t.Fatal("older AK after the own rotation")
+	}
+	ok(t, e.Sync(w.served()))
+	if e.AKCurrent() {
+		t.Fatal("AKCurrent after another device rotated")
+	}
+
+	// KeyringWrap: only writable devices, only TKs that match tk_commit.
+	v := w.personal()
+	tk := bytes.Repeat([]byte{9}, 32)
+	_, err = e.KeyringWrap(v, 0, tk)
+	is(t, err, ErrAKOutdated)
+	_, err = d.KeyringWrap(v, 0, tk)
+	is(t, err, logs.ErrTKCommit)
+	tk0, err := d.OpenKeyring(v, 0, w.kinds[BlobKeyring][0])
+	ok(t, err)
+	b, err := d.KeyringWrap(v, 0, tk0)
+	ok(t, err)
+	if b.Kind != BlobKeyring || b.Epoch != 0 || b.Vault != v.Vault() || b.Ref != logs.HashOf(b.Bytes) {
+		t.Fatalf("blob %+v", b)
+	}
+	got, err := d.OpenKeyring(v, 0, b.Bytes)
+	ok(t, err)
+	if !bytes.Equal(got, tk0) {
+		t.Fatal("wrap does not open to the TK")
+	}
+
+	// Saved.Distrust: sorted, unique, bounded.
+	s := d.Saved()
+	s.Distrust = []crypto.Kid{{1}, {2}}
+	back, err := DecodeSaved(s.Encode())
+	ok(t, err)
+	if len(back.Distrust) != 2 {
+		t.Fatal("distrust round trip")
+	}
+	s.Distrust = []crypto.Kid{{2}, {1}}
+	_, err = DecodeSaved(s.Encode())
+	is(t, err, ErrSaved)
+	s.Distrust = []crypto.Kid{{1}, {1}}
+	_, err = DecodeSaved(s.Encode())
+	is(t, err, ErrSaved)
+	s.Distrust = make([]crypto.Kid, MaxDistrust)
+	for i := range s.Distrust {
+		s.Distrust[i][0], s.Distrust[i][1] = byte(i>>8), byte(i)
+	}
+	_, err = DecodeSaved(s.Encode())
+	ok(t, err)
+	s.Distrust = make([]crypto.Kid, MaxDistrust+1)
+	for i := range s.Distrust {
+		s.Distrust[i][0], s.Distrust[i][1] = byte(i>>8), byte(i)
+	}
+	_, err = DecodeSaved(s.Encode())
+	is(t, err, ErrSaved)
 }

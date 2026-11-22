@@ -184,7 +184,7 @@ func TestCreateAccountRefused(t *testing.T) {
 	ok(t, err)
 	noAuthority := *nb
 	for name, e := range map[string]*logs.Entry{"vault log": &vault, "seq 1": &later, "type": &other, "body": &body,
-		"no authority": &noAuthority} {
+		"no authority": &noAuthority, "nil": nil} {
 		_, err := c.CreateAccount(ctx, f.invite(), "bob", e, keys)
 		is(t, name, err, sync.ErrInvalid)
 	}
@@ -458,7 +458,7 @@ func TestServerRefusals(t *testing.T) {
 		{connect.CodeInvalidArgument, sync.ErrInvalid},
 		{connect.CodeUnimplemented, client.ErrUnimplemented},
 		{connect.CodeInternal, client.ErrServer},
-		{connect.CodeUnavailable, client.ErrServer},
+		{connect.CodeUnavailable, client.ErrUnavailable},
 	}
 	for _, tc := range cases {
 		f.hook("/symbolon.v1.VaultService/CreateVault", func(connect.AnyRequest) (connect.AnyResponse, error) {

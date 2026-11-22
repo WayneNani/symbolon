@@ -272,7 +272,7 @@ func TestSecretOf(t *testing.T) {
 func TestCollectMissingBlob(t *testing.T) {
 	ctx := context.Background()
 	kek := crypto.Secret(bytes.Repeat([]byte{0x42}, 32))
-	d, out, err := account.Create(account.Options{KEK: kek, Storage: logs.StorageSoftware, Name: "a"})
+	d, out, err := account.Create(account.Options{Platform: kek, Storage: logs.StorageSoftware, Name: "a"})
 	noErr(t, err)
 	srv := memserver.New(func() uint64 { return 1 })
 	st := sync.NewMemStore()
@@ -308,7 +308,7 @@ func TestCollectMissingBlob(t *testing.T) {
 func TestTrustPinMismatch(t *testing.T) {
 	ctx := context.Background()
 	kek := crypto.Secret(bytes.Repeat([]byte{0x42}, 32))
-	d, out, err := account.Create(account.Options{KEK: kek, Storage: logs.StorageSoftware, Name: "a"})
+	d, out, err := account.Create(account.Options{Platform: kek, Storage: logs.StorageSoftware, Name: "a"})
 	noErr(t, err)
 	srv := memserver.New(func() uint64 { return 1 })
 	e, err := sync.Open(sync.Config{Transport: srv.Session(d.Log().Account()), Store: sync.NewMemStore(), StateKey: kek,

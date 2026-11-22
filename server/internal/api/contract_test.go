@@ -38,6 +38,10 @@ var publicAllowlist = map[protoreflect.FullName]string{
 	"symbolon.v1.AccountService.FetchRecoveryMaterial": "spec/05 §4 step 2, RC-K3; 10 per account and hour in the database",
 	"symbolon.v1.PairingService.CreatePairing":         "the new device has no session (spec/05 §3 step 2); 8 open per account",
 	"symbolon.v1.PairingService.TakePairingResponse":   "needs the poll token of the creator",
+	"symbolon.v1.MachineService.CreateMachineRequest":  "the machine has no session (spec/05 §10 step 1); 8 open per account",
+	"symbolon.v1.MachineService.TakeMachineResponse":   "needs the poll token of the creator",
+	"symbolon.v1.MachineService.BeginMachineSignIn":    "challenge only, no existence oracle (MA-3)",
+	"symbolon.v1.MachineService.FinishMachineSignIn":   "sign-in (SV-9)",
 }
 
 // Responses with a repeated field that is bounded without page_size, with the reason.
@@ -45,6 +49,9 @@ var boundedLists = map[protoreflect.FullName]string{
 	"symbolon.v1.VaultService.GetItemBlobs":            "at most 8 refs per request",
 	"symbolon.v1.AuthService.BeginWebAuthnLogin":       "the account's credentials",
 	"symbolon.v1.AccountService.FetchRecoveryMaterial": "entries are paged by page_size; envelopes: one per recovery authority",
+	"symbolon.v1.MachineService.ListMachineRequests":   "at most 8 open machine requests per account",
+	"symbolon.v1.MachineService.ListMachineGrants":     "at most 256 vault ids (limit in the query)",
+	"symbolon.v1.MachineService.GetGrantedItemBlobs":   "at most 8 refs per request",
 }
 
 // appMethods returns every method of every service under proto/symbolon. A proto file that is not linked into
@@ -83,7 +90,7 @@ func appMethods(t *testing.T) []protoreflect.MethodDescriptor {
 
 func TestEveryMethodDeclaresPrivilege(t *testing.T) {
 	known := map[string]bool{auth.Public: true, auth.Authenticated: true,
-		"account.read": true, "account.write": true, "vault.read": true, "vault.write": true}
+		"account.read": true, "account.write": true, "vault.read": true, "vault.write": true, "machine.read": true}
 	for _, md := range appMethods(t) {
 		switch p := auth.Privilege(md); {
 		case p == "":

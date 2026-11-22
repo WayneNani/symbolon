@@ -18,7 +18,7 @@ passt, was dieses Gerät schon gesehen hat. Dann nicht weitermachen, sondern nac
 | Datei | Inhalt |
 |---|---|
 | `platform-secret` | 32 Zufallsbytes, aus denen der Geräte- bzw. Maschinen-KEK abgeleitet wird (02 §7) |
-| `device` | Geräte-Datensatz: Server, Konto, gewrappter Zustandsschlüssel, gesicherter Gerätezustand (07 CS-11) |
+| `device` | Geräte-Datensatz: Server, Konto, Autoritäts-ID, gewrappter Zustandsschlüssel, verschlüsselter Gerätezustand (07 CS-11, CS-12) |
 | `journal` | nur während einer Rotation: neuer Gerätezustand und noch nicht hochgeladene Teile (05 §18) |
 | `sync/state` | Client-Zustand (Hochwassermarken, Köpfe, Pins), verschlüsselt (07 §3) |
 | `machine/…` | Identität, Zustand und Secrets-Cache einer Maschine (07 §6) |
@@ -29,8 +29,10 @@ Go erreicht Secure Enclave, TPM oder die Schlüsselbunde der Betriebssysteme nic
 Abhängigkeiten. Der KEK hängt deshalb an der Datei `platform-secret` (Rechte 0600) und braucht **keine
 Nutzerbestätigung** (02 DV-3 ist nicht erfüllt). Wer die Dateien des Nutzers lesen kann, kann die Geräteschlüssel
 entwrappen. Das Gerät meldet sich deshalb als `storage: software` an. Für wertvolle Secrets gilt das Gate G1
-(`docs/umsetzungsplan.md`). Abweichung: Der KEK wird mit einem zufälligen Salz aus dem Geräte-Datensatz abgeleitet,
-nicht mit der Autoritäts-ID, weil `core/account` den KEK vor der Wahl der ID braucht.
+(`docs/umsetzungsplan.md`). Der KEK wird wie in 02 §7 mit der Autoritäts-ID als Salz abgeleitet; der gesicherte
+Gerätezustand (Status, Beitrittsweg, Recovery-Markierung, misstraute Autoritäten) liegt im Geräte-Datensatz nur
+verschlüsselt unter diesem KEK vor (07 CS-12). Geräte-Datensätze älterer Pre-Alpha-Versionen (Version 1) werden
+nicht migriert: Verzeichnis löschen und das Gerät neu koppeln bzw. wiederherstellen.
 
 ## Konto und Geräte
 
@@ -120,12 +122,16 @@ symbolon run --env api-gateway-prod -- ./server
 symbolon inject -i app.env.tpl -o /run/app/app.env
 ```
 
-- **Referenzen:** `symbolon://<tresor>/<eintrag>[/<feld>]`. Ohne Feld gilt der Wert des Eintrags: das Feld mit dem
+- **Referenzen:** `symbolon://<tresor>/<eintrag>[/<feld>]`. `<eintrag>` ist der exakte Titel; eine Eintrags-ID
+  nur ausdrücklich als `id:<präfix>` mit mindestens 8 Hex-Zeichen. Passen mehrere Einträge, schlägt der Befehl fehl,
+  statt den ersten zu nehmen. Ohne Feld gilt der Wert des Eintrags: das Feld mit dem
   Label `value`, sonst das erste Feld der Art `api-key`, `password`, `api-secret`, `hidden`, `ssh-private-key`, `pin`,
   `passphrase`, sonst das erste Feld. Versionen (`…@3`) gibt es noch nicht.
 - **`run`** setzt jedes Secret, dessen Titel ein gültiger Variablenname ist, als `TITEL=wert` **nur in der Umgebung
-  des Kindprozesses**; gleichnamige geerbte Variablen werden überschrieben. Der Exit-Code des Kindes wird
-  durchgereicht.
+  des Kindprozesses**; gleichnamige geerbte Variablen werden überschrieben (mit Hinweis auf stderr). Secrets, die wie
+  Lader-, Shell- oder Interpreter-Hooks heißen (`LD_*`, `DYLD_*`, `PATH`, `BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
+  `NODE_OPTIONS`, `PYTHON*`, `PERL5OPT`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`, `GIT_*` u. a.), werden übersprungen, außer
+  `--allow-env NAME` nennt sie ausdrücklich. Der Exit-Code des Kindes wird durchgereicht.
 - **`inject`** ersetzt `{{ symbolon://… }}` im Template. Die Ausgabedatei entsteht mit Rechten 0600 als neue Datei im
   Zielverzeichnis und wird dann umbenannt; ein Symlink oder eine Nicht-Datei am Ziel wird abgelehnt. Am besten auf
   tmpfs schreiben (`/run/…`).
@@ -141,26 +147,32 @@ Environment=SYMBOLON_HOME=/var/lib/symbolon-app
 
 ## Maschinen (05 §10)
 
-Eine Maschine hat ein eigenes Verzeichnis und eine eigene Identität. Sie liest nur (Rolle `read`, MK-3).
+Eine Maschine hat ein eigenes Verzeichnis und eine eigene Identität. Sie liest nur (Rolle `read`, MK-3) und meldet
+sich mit ihrem eigenen Schlüssel beim Server an (Maschinen-Sitzung, nur Lesen der freigegebenen Tresore).
 
 ```sh
-# 1. auf der Maschine: Konto-ID und Fingerabdruck des Eigentümers stehen in `symbolon status` auf dessen Gerät
-symbolon machine init --server https://vault.example.org --account <konto-id> --trust <fingerabdruck> --name web-01 --ttl 72h
-#    gibt den Maschinen-Fingerabdruck und eine Zeile "symbolon-machine:…" aus
-# 2. auf einem Gerät des Eigentümers: Fingerabdruck der Maschine abtippen, Freigabe im Tresor-Log
-symbolon machine approve --vault api-gateway-prod 'symbolon-machine:…'
-#    gibt eine Zeile "symbolon-grant:…" aus
+# 1. auf der Maschine: Fingerabdruck des Eigentümers steht in `symbolon status` auf dessen Gerät
+symbolon machine init --server https://vault.example.org --account alice --trust <fingerabdruck> --name web-01 --ttl 72h
+#    zeigt den Maschinen-Fingerabdruck und wartet bis zu 10 Minuten auf die Freigabe
+# 2. währenddessen auf einem Gerät des Eigentümers: Fingerabdruck der Maschine abtippen
+symbolon machine approve --vault api-gateway-prod web-01
+#    gibt die Zeile für die Maschine aus, z. B. "symbolon machine accept --name api-gateway-prod --vault 1a2b3c4d"
 # 3. wieder auf der Maschine
-symbolon machine accept 'symbolon-grant:…'
+symbolon machine accept --name api-gateway-prod --vault 1a2b3c4d
 symbolon run --env api-gateway-prod -- ./server
 symbolon machine status
 ```
 
-- **Vertrauensanker:** `--trust` legt den Eigentümer fest (MS-1). Die Maschine prüft Konto-Log, Tresor-Log und
+- **Vertrauensanker:** `--trust` legt den Eigentümer fest (MS-1). Die Maschine speichert nichts, bevor der Admin sie
+  freigegeben hat und das Konto-Log des Eigentümers zum Fingerabdruck passt. Sie prüft Konto-Log, Tresor-Log und
   Kopf-Kette selbst und akzeptiert nur Tresore dieses Eigentümers.
-- **Die Austauschzeilen sind öffentlich**, aber nicht vertrauenswürdig: Die Maschine prüft die Freigabe gegen das
-  Tresor-Log, der Admin prüft die Maschine über den abgetippten Fingerabdruck. In Phase 1 gibt es dafür noch keinen
-  Weg über den Server.
+- **Fingerabdruck:** Beim ersten `approve` tippt der Admin den Fingerabdruck ab (MK-2); das Gerät merkt ihn sich
+  (Maschinen-Pin, wird beim Koppeln weitergegeben). Weitere Tresore für dieselbe Maschine: `machine approve --vault
+  <tresor> <id-präfix>` ohne erneutes Abtippen; meldet der Server einen anderen Schlüssel, bricht das Gerät ab.
+- **Der Server ist nur Bote:** Anfrage und Antwort laufen über den Server, sind aber nicht vertrauenswürdig. Die
+  Maschine prüft die Freigabe gegen das Tresor-Log, der Admin die Maschine über den Fingerabdruck. Den lokalen Namen
+  des Tresors wählt die Maschine (`accept --name`); `--vault` ist der ID-Präfix, den `approve` ausgibt (ohne
+  `--vault` nimmt `accept` den einzigen noch nicht angenommenen Tresor).
 - **Cache (07 §6):** Nach jedem erfolgreichen Abruf speichert die Maschine die entschlüsselten Secrets verschlüsselt
   unter ihrem Zustandsschlüssel. Sie fragt immer zuerst den Server. Nur wenn er **nicht erreichbar** ist und der
   Cache jünger als die TTL ist (Standard 72 h, höchstens 30 Tage, nach der Uhr der Maschine), nutzt sie den Cache und
@@ -169,11 +181,17 @@ symbolon machine status
 
 ## Grenzen in Phase 1
 
-- **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft. Mit dem echten Server
-  (`core/client`) fehlen noch: Kopplung über das Netz (`pair` braucht getrennte Transporte für Rendezvous und Sitzung
-  in `core/sync`), Maschinen-Sitzungen und Maschinen-Freigaben auf dem Server sowie das Lesen fremder Konto-Logs.
+- **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft; Kopplung und Maschinen laufen
+  auch gegen den echten Server (`core/client`, Ende-zu-Ende-Test in `server/internal/e2e`). Das Lesen fremder
+  Konto-Logs (Teilen zwischen Konten) fehlt noch.
 - **Schlüsselspeicher:** siehe oben; kein Passkey, kein Security-Key.
-- **Namen** früherer Schlüssel-Epochen zeigt `devices` nur als Platzhalter.
-- **Nach einer Rotation** verankert das rotierende Gerät die Secrets-Tresore neu; eine Neuverschlüsselung (Tresor-
-  Rotation) für entfernte Geräte gibt es noch nicht. Maschinen-Freigaben bleiben gültig.
+- **Fork des Konto-Logs:** Die CLI wechselt nie von selbst auf einen anderen Zweig, auch nicht bei einem
+  `resolve-fork` (03 FR-4, FR-5). Ein Fork ist ein harter Stopp (`SECURITY: … fork`). Weil die CLI ihr Konto-Log
+  noch nicht lokal speichert, kann sie eine Auflösung nicht gegen den eigenen Zweig prüfen (OI-40); Ausweg: das
+  Gerät neu koppeln oder wiederherstellen.
+- **Nach einer Rotation** verankert das rotierende Gerät die Secrets-Tresore neu, außer seit der letzten geprüften
+  Position sind Objekte mit der alten Identität aufgetaucht (03 AN-2): dann bleibt der Tresor unverankert und die
+  Meldung nennt ihn (mögliche Fälschung durch die entfernte Autorität). Eine Neuverschlüsselung (Tresor-Rotation)
+  für entfernte Geräte gibt es noch nicht. Maschinen-Freigaben bleiben gültig; Maschinen entziehen (`revoke` im
+  Tresor-Log, `RevokeMachine`) bietet die CLI noch nicht an.
 - Kein Import/Export, kein Verlauf, keine Zwischenablage (AP 1.5, später).

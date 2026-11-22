@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
@@ -166,4 +167,25 @@ func mergeMachines(w *ClientState, in []MachinePin) []ID {
 		}
 	}
 	return conflicts
+}
+
+// PinMachine records that the user compared the fingerprint of a machine's bundle (MK-2, 05 §10 MA-1) and persists
+// it in the client state. A pin for the same machine with another kid is not replaced (crypto.ErrKeyChanged: the
+// machine changed its key, approve it as a new machine).
+func (e *Engine) PinMachine(machine ID, kid crypto.Kid) error {
+	if p, ok := lookup(e.st.Machines, machine[:], machineKey); ok {
+		if p.Kid != kid {
+			return crypto.ErrKeyChanged
+		}
+		return nil
+	}
+	return e.run(context.Background(), func(w *ClientState) error {
+		w.Machines = upsert(w.Machines, MachinePin{Machine: machine, Kid: kid, Verified: e.now()}, machineKey)
+		return nil
+	})
+}
+
+// MachinePin returns the pin of a machine, if the user compared its fingerprint on this or a paired device.
+func (e *Engine) MachinePin(machine ID) (MachinePin, bool) {
+	return lookup(e.st.Machines, machine[:], machineKey)
 }

@@ -7,13 +7,30 @@ list when a package changes. State: 2026-11-22.
 
 | Package | Efficacy | Killed / lived |
 |---|---|---|
-| core/logs | 91.40 % | 436 / 41 (all equivalent) |
-| core/account | 99.04 % | 206 / 2 (all equivalent) |
-| core/sync | 94.17 % | 226 / 14 |
+| core/logs | 90.93 % | 451 / 45 (all equivalent) |
+| core/account | 97.78 % | 220 / 5 (before the Distrust bound tests; restore.go:122, 126 killed since) |
+| core/sync | 94.12 % | 240 / 15 |
 | core/crypto | 97.01 % | 162 / 5 |
 | core/items | 94.50 % | 206 / 12 |
+| core/machine | 95.48 % | 169 / 8 |
 
 ## Equivalent
+
+### Rotation adoption (core/sync, `adopt`, 1 mutant)
+
+- `engine.go:388` `break` → `continue` after the envelope that adopted the rotation: further calls of
+  `AdoptRotation` return `nil, nil` because the device then holds the current AK, so `err` stays nil.
+
+### Fork resolution against the own branch (core/logs, `Resolve`, 4 mutants)
+
+- `account.go:419` `ab.Seq + 1` → `ab.Seq - 1` in `resolutionOf`: entries before `abandoned.seq + 1` are the shared
+  prefix or the own entry's position, which hold no resolve-fork abandoning that entry (AL-9: `abandoned.seq < seq`).
+- `account.go:444` `f - 1` → `f + 1` (two mutants): the resolver found by kid is active at the own head and, by the
+  candidate's replay, active after `f − 1` on the shared prefix; an authority with that kid that is active after
+  `f + 1` but not after `f − 1` would have to be re-added at `f` or `f + 1`, which AL-5 forbids (removal, rotate,
+  then add).
+- `account.go:447` `s < rf` → `s <= rf`: the entry at `rf` is signed by the resolver, which is active at the own
+  head and therefore not removed there.
 
 ### State "after seq − 1" lookups (core/logs, 36 mutants)
 

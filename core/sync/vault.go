@@ -320,27 +320,59 @@ func (e *Engine) Publish(ctx context.Context, out *account.Output) error {
 	return e.AppendVault(ctx, out.Vault[0].Log.ID, out.Vault)
 }
 
-// LoadKeyring syncs the personal vault log, fetches the keyring wraps of the own account and adds every TK of the
-// personal vault that opens under the device's current AK and passes tk_commit (TK-1, TK-2). It returns the number
-// of keys added. Wraps under older AK epochs need the ak-prev chain and are not opened here.
+// LoadKeyring syncs the personal vault log, loads the device's older AKs through the ak-prev chain (AK-4,
+// Device.LoadAKChain, OI-31), fetches the keyring wraps of the own account and adds every TK of the personal vault
+// that opens under an AK epoch the device holds and passes tk_commit (TK-1, TK-2). It returns the number of keys
+// added. A missing or wrong ak-prev wrap stops the walk (the AKs found so far are kept); the epochs it would have
+// opened then stay without a key, which a later read reports as ErrNoKey.
 func (e *Engine) LoadKeyring(ctx context.Context, d *account.Device) (int, error) {
 	pv, _ := d.Log().PersonalVault()
 	n := 0
 	err := e.run(ctx, func(w *ClientState) error {
-		v := e.vault(pv)
-		if err := e.syncVaultLog(ctx, w, pv, v); err != nil {
-			return err
-		}
-		envs, err := e.cfg.Transport.GetEnvelopes(ctx, WrapRecipient(account.BlobKeyring), 0)
-		if err != nil {
-			return err
-		}
-		for ep := uint64(0); ep <= v.log.Epoch(); ep++ {
-			n += e.openKeyring(d, v.log, ep, envs)
-		}
-		return nil
+		k, err := e.loadKeyring(ctx, w, d, pv)
+		n = k
+		return err
 	})
 	return n, err
+}
+
+func (e *Engine) loadKeyring(ctx context.Context, w *ClientState, d *account.Device, pv ID) (int, error) {
+	v := e.vault(pv)
+	if err := e.syncVaultLog(ctx, w, pv, v); err != nil {
+		return 0, err
+	}
+	if err := e.LoadAKChain(ctx, d); err != nil {
+		return 0, err
+	}
+	envs, err := e.cfg.Transport.GetEnvelopes(ctx, WrapRecipient(account.BlobKeyring), 0)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for ep := uint64(0); ep <= v.log.Epoch(); ep++ {
+		n += e.openKeyring(d, v.log, ep, envs)
+	}
+	return n, nil
+}
+
+// LoadAKChain fetches the ak-prev wraps of the own account and walks the chain from the device's current AK back
+// to epoch 0 (AK-4, Device.LoadAKChain), so that keyring wraps, names and identity wraps of older epochs open. A
+// device at epoch 0 fetches nothing. A missing or wrong wrap ends the walk without an error (the AKs found so far
+// are kept); only a transport failure is returned.
+func (e *Engine) LoadAKChain(ctx context.Context, d *account.Device) error {
+	if d.AKEpoch() == 0 {
+		return nil
+	}
+	envs, err := e.cfg.Transport.GetEnvelopes(ctx, WrapRecipient(account.BlobAKPrev), 0)
+	if err != nil {
+		return err
+	}
+	wraps := make([][]byte, 0, len(envs))
+	for _, env := range envs {
+		wraps = append(wraps, env.Payload)
+	}
+	_, _ = d.LoadAKChain(wraps)
+	return nil
 }
 
 // openKeyring adds the TK of one epoch from the first wrap that opens; it returns 1 if one did.

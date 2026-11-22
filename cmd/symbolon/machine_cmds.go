@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -55,12 +56,18 @@ func parseTTL(s string) (uint64, error) {
 	return uint64(dur.Seconds()), nil
 }
 
-// machineInit creates a machine identity in this directory (MK-1) with the vault owner's fingerprint as trust anchor
-// (MS-1) and prints the machine fingerprint and the request line for the admin (MK-2).
+// approval is the admin's answer to a machine request: the vault it was granted (a hint only, MA-2).
+type approval struct {
+	Vault logs.ID `cbor:"vault"`
+}
+
+// machineInit creates a machine identity (MK-1) with the vault owner's fingerprint as trust anchor (MS-1): it
+// sends its request to the owner account, prints the machine fingerprint for the admin's comparison (MK-2), waits
+// for the approval and then signs in, pins the owner's account log and stores the machine (05 §10 steps 1, 3).
 func machineInit(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "machine init", "--server URL --account ID --trust FINGERPRINT [--name NAME] [--ttl 72h]")
+	fs := flags(e, "machine init", "--server URL --account HANDLE|ID --trust FINGERPRINT [--name NAME] [--ttl 72h]")
 	server := fs.String("server", "", "server origin")
-	acct := fs.String("account", "", "the vault owner's account id (symbolon status on the owner's device)")
+	acct := fs.String("account", "", "the vault owner's account handle or id (symbolon status on the owner's device)")
 	trust := fs.String("trust", "", "the owner's account fingerprint (28 characters, symbolon status)")
 	name := fs.String("name", "machine", "name of this machine (e.g. web-01)")
 	ttlFlag := fs.String("ttl", "72h", "cache lifetime when the server is unreachable (at most 30d)")
@@ -70,16 +77,15 @@ func machineInit(ctx context.Context, e *env, args []string) error {
 	if *server == "" || *acct == "" || *trust == "" {
 		return usageErr("machine init needs --server, --account and --trust")
 	}
-	id, err := parseID(*acct)
-	if err != nil {
-		return err
-	}
 	ttl, err := parseTTL(*ttlFlag)
 	if err != nil {
 		return err
 	}
 	if err := machine.CheckName(*name); err != nil {
 		return usageErr("invalid machine name %q", *name)
+	}
+	if _, err := machine.NormalizeFingerprint(*trust); err != nil {
+		return usageErr("invalid --trust fingerprint")
 	}
 	h, err := homeDir(e)
 	if err != nil {
@@ -88,25 +94,64 @@ func machineInit(ctx context.Context, e *env, args []string) error {
 	if err := h.requireEmpty(); err != nil {
 		return err
 	}
+	id, err := accountID(ctx, e, *server, *acct)
+	if err != nil {
+		return err
+	}
 	ps, err := h.platformSecret()
 	if err != nil {
 		return err
 	}
-	m, err := machine.Init(ctx, machine.InitParams{Store: h.machineStore(), Platform: ps, Server: *server, Account: id,
+	prep, err := machine.Prepare(ps)
+	if err != nil {
+		return err
+	}
+	req, err := prep.Request(*name)
+	if err != nil {
+		return err
+	}
+	anon, err := e.net.Anonymous(ctx, *server)
+	if err != nil {
+		return err
+	}
+	poll, err := anon.CreateMachineRequest(ctx, id, req.Machine, []byte(req.Encode()))
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Machine fingerprint: %s\n", prep.Identity().Fingerprint())
+	fmt.Fprintf(e.stdout, "On a device of the owner run 'symbolon machine approve --vault <vault> %s' and compare the\n", *name)
+	fmt.Fprintln(e.stdout, "fingerprint above. Waiting for the approval...")
+	var answer []byte
+	err = waitFor(ctx, e, rendezvousTimeout, func() (bool, error) {
+		ready, b, err := anon.TakeMachineResponse(ctx, req.Machine, poll)
+		answer = b
+		return ready, err
+	})
+	if err != nil {
+		return err
+	}
+	m, err := machine.Init(ctx, machine.InitParams{Store: h.machineStore(), Prepared: prep, Server: *server, Account: id,
 		Trust: *trust, TTL: ttl, Now: e.clock,
-		Dial: func(mi *machine.Identity) (sync.Transport, error) { return e.net.DialMachine(ctx, *server, mi) }})
+		Dial: func(mi *machine.Identity) (sync.Transport, error) { return e.net.DialMachine(ctx, *server, id, mi) }})
 	if err != nil {
 		return err
 	}
-	req, err := m.Request(*name)
-	if err != nil {
-		return err
+	fmt.Fprintf(e.stdout, "Approved. Machine %s pinned the owner's account.\n", shortID(m.Identity().ID()))
+	var hint approval
+	if cbor.Unmarshal(answer, &hint) == nil {
+		fmt.Fprintf(e.stdout, "Granted vault (as the server says): %s. Accept it with:\n", hint.Vault)
+		fmt.Fprintf(e.stdout, "  symbolon machine accept --name <local name> --vault %s\n", shortID(hint.Vault))
 	}
-	fmt.Fprintf(e.stdout, "Machine fingerprint: %s\n", m.Identity().Fingerprint())
-	fmt.Fprintln(e.stdout, "Give this request to a vault admin, who runs 'symbolon machine approve --vault <vault>' and")
-	fmt.Fprintln(e.stdout, "compares the fingerprint above:")
-	fmt.Fprintln(e.stdout, req.Encode())
 	return nil
+}
+
+// accountID returns the account id of a 32-hex-digit id or a handle (resolved by the server; the trust anchor
+// check of Init makes a wrong answer fail).
+func accountID(ctx context.Context, e *env, server, s string) (logs.ID, error) {
+	if id, err := parseID(s); err == nil {
+		return id, nil
+	}
+	return e.net.Resolve(ctx, server, s)
 }
 
 // parseID parses a 16-byte id in hex.
@@ -139,31 +184,25 @@ func unhex(c byte) (byte, bool) {
 	return 0, false
 }
 
-// machineApprove grants a machine read access to a secrets vault (05 §10 step 2): the admin compares the
-// fingerprint by typing it, the device appends the grant (role read, full machine bundle, VL-3) and prints the
-// grant line for the machine.
+// machineApprove grants a machine read access to a secrets vault (05 §10 step 2, MA-1): a machine that waits in
+// 'machine init' is found among the account's machine requests by name or id prefix, the user types the
+// fingerprint the machine printed (MK-2), the device registers and pins the machine; a machine approved before is
+// found by its pin and the bundle the server lists for it (no typing; a different kid is refused). Then the
+// device appends the grant (role read, full machine bundle, VL-3), grants server-side access, stores the TK
+// envelope for the machine and answers the request.
 func machineApprove(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "machine approve", "--vault <vault> [<request line> | -]")
+	fs := flags(e, "machine approve", "--vault <vault> [<machine name | id prefix>]")
 	vault := fs.String("vault", "", "secrets vault the machine may read")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if *vault == "" || *vault == personalArg || len(pos) > 1 {
-		return usageErr("machine approve --vault <secrets vault> [<request line> | -]")
+		return usageErr("machine approve --vault <secrets vault> [<machine name | id prefix>]")
 	}
-	line := ""
-	if len(pos) == 1 && pos[0] != "-" {
-		line = pos[0]
-	} else {
-		line, err = e.line("Machine request (symbolon-machine:…): ")
-		if err != nil {
-			return err
-		}
-	}
-	req, err := machine.DecodeRequest(line)
-	if err != nil {
-		return err
+	which := ""
+	if len(pos) == 1 {
+		which = pos[0]
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
@@ -176,9 +215,29 @@ func machineApprove(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(e.stdout, "Machine %q (%s) asks for read access to %s.\n", req.Name, shortID(req.Machine), *vault)
-	typed, err := e.line("Type the fingerprint that 'symbolon machine init' printed on the machine: ")
+	req, pending, err := x.findMachine(ctx, which)
 	if err != nil {
+		return err
+	}
+	kid := req.Bundle.Kid()
+	typed := crypto.Fingerprint(kid)
+	if pin, pinned := x.eng.MachinePin(req.Machine); !pinned {
+		fmt.Fprintf(e.stdout, "Machine %q (%s) asks for read access to %s.\n", req.Name, shortID(req.Machine), *vault)
+		typed, err = e.line("Type the fingerprint that 'symbolon machine init' printed on the machine: ")
+		if err != nil {
+			return err
+		}
+		if err := machine.MatchFingerprint(typed, kid); err != nil {
+			return err
+		}
+	} else if pin.Kid != kid {
+		return fmt.Errorf("%w: machine %s presents another key than the one compared before; approve it as a new "+
+			"machine", crypto.ErrKeyChanged, shortID(req.Machine))
+	}
+	if err := x.conn.RegisterMachine(ctx, req.Machine, req.Bundle); err != nil {
+		return err
+	}
+	if err := x.eng.PinMachine(req.Machine, kid); err != nil {
 		return err
 	}
 	vl := x.eng.VaultLog(v)
@@ -201,9 +260,64 @@ func machineApprove(ctx context.Context, e *env, args []string) error {
 	if err := x.conn.GrantMachine(ctx, v, req.Machine); err != nil {
 		return err
 	}
-	fmt.Fprintln(e.stdout, "Granted. On the machine run 'symbolon machine accept' with this line:")
-	fmt.Fprintln(e.stdout, g.Encode())
+	if _, err := x.conn.PutMachineEnvelope(ctx, v, req.Machine, entry.Seq, g.Envelope); err != nil {
+		return err
+	}
+	if pending {
+		answer, _ := cbor.Marshal(approval{Vault: v}) // fixed types always encode
+		if err := x.conn.CompleteMachineRequest(ctx, req.Machine, answer); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(e.stdout, "Granted %s (%s) to machine %s. On the machine run:\n", *vault, shortID(v), shortID(req.Machine))
+	fmt.Fprintf(e.stdout, "  symbolon machine accept --name %s --vault %s\n", *vault, shortID(v))
 	return nil
+}
+
+// findMachine returns the machine to approve: an open request whose name or id prefix matches (pending), else a
+// machine registered for the account that this user compared before (a pin) whose id prefix matches. A request
+// that names another machine id than the one it is stored under is skipped.
+func (x *device) findMachine(ctx context.Context, which string) (*machine.Request, bool, error) {
+	reqs, err := x.conn.ListMachineRequests(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	var found []*machine.Request
+	for _, r := range reqs {
+		req, err := machine.DecodeRequest(string(r.Request))
+		if err != nil || req.Machine != r.Machine {
+			continue
+		}
+		if which == "" || which == req.Name || prefixOf(req.Machine, which) {
+			found = append(found, req)
+		}
+	}
+	switch {
+	case len(found) == 1:
+		return found[0], true, nil
+	case len(found) > 1:
+		return nil, false, usageErr("%d machines wait for approval; name one (machine name or id prefix)", len(found))
+	case which == "":
+		return nil, false, cliError("no machine waits for approval; run 'symbolon machine init' on the machine")
+	}
+	registered, err := x.conn.ListMachines(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, m := range registered {
+		if m.Revoked || !prefixOf(m.Machine, which) {
+			continue
+		}
+		if _, pinned := x.eng.MachinePin(m.Machine); pinned {
+			return &machine.Request{Machine: m.Machine, Name: which, Bundle: m.Bundle}, false, nil
+		}
+	}
+	return nil, false, cliError("no machine " + which + " waits for approval or was approved on this device")
+}
+
+// prefixOf reports whether s is a prefix (at least 4 hex digits) of the id.
+func prefixOf(id logs.ID, s string) bool {
+	return len(s) >= 4 && strings.HasPrefix(id.String(), strings.ToLower(s))
 }
 
 func openMachine(e *env, h *home) (*machine.Machine, error) {
@@ -214,28 +328,19 @@ func openMachine(e *env, h *home) (*machine.Machine, error) {
 	return machine.Open(h.machineStore(), ps, e.clock)
 }
 
-// machineAccept stores a grant line on the machine and fetches the vault once (live).
+// machineAccept accepts a vault granted to this machine under a local name (05 §10 step 4): it signs in, lists the
+// granted vaults (choosing by --vault id prefix, or the only one not accepted yet), fetches its TK envelopes and
+// lets core/machine check them against the vault log before the first fetch.
 func machineAccept(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "machine accept", "[<grant line> | -]")
+	fs := flags(e, "machine accept", "--name NAME [--vault ID-PREFIX]")
+	name := fs.String("name", "", "local name of the vault (symbolon://<name>/…, symbolon run --env <name>)")
+	prefix := fs.String("vault", "", "id prefix of the granted vault (printed by 'machine approve')")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
-	if len(pos) > 1 {
-		return usageErr("machine accept [<grant line> | -]")
-	}
-	line := ""
-	if len(pos) == 1 && pos[0] != "-" {
-		line = pos[0]
-	} else {
-		line, err = e.line("Grant (symbolon-grant:…): ")
-		if err != nil {
-			return err
-		}
-	}
-	g, err := machine.DecodeGrant(line)
-	if err != nil {
-		return err
+	if *name == "" || len(pos) != 0 {
+		return usageErr("machine accept --name NAME [--vault ID-PREFIX]")
 	}
 	h, err := homeDir(e)
 	if err != nil {
@@ -245,15 +350,43 @@ func machineAccept(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := m.Accept(g); err != nil {
+	st := m.State()
+	t, err := e.net.DialMachine(ctx, st.Server, st.Trust.Account.Account, m.Identity())
+	if err != nil {
 		return err
 	}
-	src := &machineSource{e: e, m: m}
-	list, err := src.secrets(ctx, g.Name)
+	grants, err := t.Grants(ctx)
 	if err != nil {
-		return fmt.Errorf("grant stored, but the first fetch failed: %w", err)
+		return err
 	}
-	fmt.Fprintf(e.stdout, "Vault %s: %d secrets available.\n", g.Name, len(list))
+	accepted := map[logs.ID]bool{}
+	for _, g := range st.Grants {
+		accepted[g.Vault] = true
+	}
+	var candidates []logs.ID
+	for _, v := range grants {
+		if *prefix != "" && !prefixOf(v, *prefix) {
+			continue
+		}
+		if *prefix == "" && accepted[v] {
+			continue
+		}
+		candidates = append(candidates, v)
+	}
+	if len(candidates) != 1 {
+		return usageErr("%d granted vaults match; pass --vault with the id prefix that 'machine approve' printed",
+			len(candidates))
+	}
+	v := candidates[0]
+	envs, err := t.MachineEnvelopes(ctx, v)
+	if err != nil {
+		return err
+	}
+	r, err := m.AcceptFrom(ctx, t, *name, v, envs)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Vault %s (%s): %d secrets available.\n", *name, v, len(r.Entry.Secrets))
 	return nil
 }
 

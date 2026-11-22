@@ -90,6 +90,7 @@ type client struct {
 	acct    symbolonv1connect.AccountServiceClient
 	vault   symbolonv1connect.VaultServiceClient
 	pairing symbolonv1connect.PairingServiceClient
+	machine symbolonv1connect.MachineServiceClient
 
 	genesisHash []byte
 }
@@ -107,6 +108,46 @@ func (c *client) connect() {
 	c.acct = symbolonv1connect.NewAccountServiceClient(hc, c.e.srv.URL)
 	c.vault = symbolonv1connect.NewVaultServiceClient(hc, c.e.srv.URL)
 	c.pairing = symbolonv1connect.NewPairingServiceClient(hc, c.e.srv.URL)
+	c.machine = symbolonv1connect.NewMachineServiceClient(hc, c.e.srv.URL)
+}
+
+// registerMachine registers a fresh machine for the client's account and returns its id and keys.
+func (c *client) registerMachine() (store.ID, *crypto.AuthorityKeys) {
+	c.e.t.Helper()
+	id, keys := randID(), crypto.GenerateAuthorityKeys()
+	_, err := c.machine.RegisterMachine(context.Background(), connect.NewRequest(&symbolonv1.RegisterMachineRequest{
+		MachineId: id[:], Bundle: keys.Bundle().Bytes()}))
+	if err != nil {
+		c.e.t.Fatal(err)
+	}
+	return id, keys
+}
+
+// machineSignIn signs in as a machine of the client's account (spec/05 §17 SV-9) and returns a client with the
+// machine session.
+func (c *client) machineSignIn(machine store.ID, keys *crypto.AuthorityKeys) (*client, error) {
+	ctx := context.Background()
+	anon := c.e.anonymous()
+	begin, err := anon.machine.BeginMachineSignIn(ctx, connect.NewRequest(&symbolonv1.BeginMachineSignInRequest{
+		AccountId: c.account[:], MachineId: machine[:]}))
+	if err != nil {
+		return nil, err
+	}
+	session := crypto.GenerateSessionKey()
+	msg := auth.SignInMessage(origin, c.account[:], machine[:], begin.Msg.GetChallenge(), session.Public().Bytes())
+	sig, err := keys.Sign(auth.LabelSignIn, msg)
+	if err != nil {
+		return nil, err
+	}
+	res, err := anon.machine.FinishMachineSignIn(ctx, connect.NewRequest(&symbolonv1.FinishMachineSignInRequest{
+		ChallengeId: begin.Msg.GetChallengeId(), Signature: sig.Bytes(), SessionKey: session.Public().Bytes()}))
+	if err != nil {
+		return nil, err
+	}
+	n := &client{e: c.e, account: c.account, authority: machine, handle: c.handle, keys: keys, session: session,
+		token: res.Msg.GetSessionToken(), genesisHash: c.genesisHash}
+	n.connect()
+	return n, nil
 }
 
 // signer adds the session token and a fresh request proof to every request of a client with a session.

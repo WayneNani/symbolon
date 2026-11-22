@@ -148,7 +148,7 @@ func TestSyncAccount(t *testing.T) {
 }
 
 // TestAccountFork: a device whose own entry the server acknowledged and then withheld sees the server's entry at
-// that seq (FR-2, FR-4); after a resolve-fork it switches (FR-5) and is notified of the resolution. (An entry the
+// that seq (FR-2, FR-4); after a resolve-fork it stays stopped until its user accepts the resolution (FR-5). (An entry the
 // server never acknowledged is a lost race, account.ErrUnacknowledged, 05 §18.)
 func TestAccountFork(t *testing.T) {
 	w := newWorld(t)
@@ -192,15 +192,63 @@ func TestAccountFork(t *testing.T) {
 		Envelopes: envs, Personal: x.e.VaultLog(x.vault)})
 	ok(t, err)
 	ok(t, x.e.Publish(w.ctx, out))
-	notices, err := y.e.SyncAccount(w.ctx)
+	// y never switches on its own (FR-4); its mark stays.
+	_, err = y.e.SyncAccount(w.ctx)
+	want(t, err, sync.ErrFork, logs.ErrFork)
+	if y.e.State().Logs.Account != before {
+		t.Fatal("fork moved the high-water mark")
+	}
+	// The user declines, then accepts the resolution after comparing both entries (FR-5).
+	var shown sync.Fork
+	err = y.e.AcceptResolution(w.ctx, y.d, func(f sync.Fork) bool { shown = f; return false })
+	want(t, err, sync.ErrDeclined)
+	if shown.Own.Hash() != offline.Account[0].Hash() || len(shown.OwnSigners) != 1 || len(shown.ServedSigners) != 1 {
+		t.Fatalf("fork shown: %+v", shown)
+	}
+	ok(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { return true }))
+	st := y.e.State()
+	if len(st.Switches) != 1 || st.Switches[0].Abandoned != offline.Account[0].Ref() || st.Logs.Account != x.d.Log().Head() {
+		t.Fatalf("switch not recorded: %+v", st.Switches)
+	}
+	if !y.d.AKCurrent() || y.d.Forked() {
+		t.Fatal("rotation of the resolution not adopted")
+	}
+	// Nothing left to resolve.
+	want(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { return true }), sync.ErrInvalid)
+	y.reopen()
+	if len(y.e.State().Switches) != 1 {
+		t.Fatal("switch not persisted")
+	}
+}
+
+// TestAcceptResolutionRejects: a served branch that fails FR-5 is not accepted even on the user's yes, a mark the
+// copy does not hold stops before the user is asked, and transport failures are returned.
+func TestAcceptResolutionRejects(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("laptop")
+	_, out, err := x.d.AddRecoveryCodes()
 	ok(t, err)
-	types := map[string]bool{}
-	for _, n := range notices {
-		types[n.Type] = true
-	}
-	if !types[logs.TypeAddCredential] || !types[logs.TypeResolveFork] || !types[logs.TypeRotate] {
-		t.Fatalf("notices after the switch: %+v", notices)
-	}
+	ok(t, x.e.Publish(w.ctx, out))
+	y := x.pair("phone")
+	offline, err := y.d.AddCredential([]byte("y"), "y")
+	ok(t, err)
+	ok(t, y.d.Acknowledge(offline.Account[0].Ref()))
+	out, err = x.d.AddCredential([]byte("x"), "x")
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	yes := func(sync.Fork) bool { return true }
+	want(t, y.e.AcceptResolution(w.ctx, y.d, yes), sync.ErrFork, logs.ErrFork) // no resolve-fork at all
+	y.withFaults(failOn("GetLog"))
+	want(t, y.e.AcceptResolution(w.ctx, y.d, yes), errBoom)
+	// A mark beyond the copy (a state from a longer copy): rollback, before anything is shown.
+	y.reopen()
+	st := y.e.State()
+	st.Logs.Account = logs.LogRef{Seq: 40, Hash: logs.Hash{1}}
+	sealed, err := sync.SealState(y.key, st)
+	ok(t, err)
+	ok(t, y.store.Save(sync.StateFile, sealed))
+	y.reopen()
+	want(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { t.Fatal("asked"); return true }), sync.ErrRollback)
 }
 
 // TestFreshReplica: a verifier without a local copy (LogReplica) validates a served log in a scratch copy first, so
@@ -358,4 +406,47 @@ func TestPublishAfterPublish(t *testing.T) {
 	x.reopen()
 	_, err = x.e.SyncAccount(w.ctx)
 	ok(t, err)
+}
+
+// TestPublishInTwoSteps (OI-32): Create and AddRecoveryCodes commit locally, then the genesis output is published
+// alone and the codes in a second Publish. The engine fetches the account log from the acknowledged prefix, not
+// from the end of the local copy, so the first sync sees the server's genesis instead of an empty log (which RB-2
+// would report as a lost race).
+func TestPublishInTwoSteps(t *testing.T) {
+	w := newWorld(t)
+	d, out, err := account.Create(opts("laptop"))
+	ok(t, err)
+	_, rec, err := d.AddRecoveryCodes()
+	ok(t, err)
+	x := w.device(d, w.srv.Session(d.Log().Account()), sync.JoinedGenesis)
+	ok(t, x.e.Publish(w.ctx, out))
+	if n := len(d.Pending()); n != account.RecoverySetSize {
+		t.Fatalf("%d entries pending after the genesis, want the codes", n)
+	}
+	if x.e.State().Logs.Account.Seq != 0 {
+		t.Fatalf("mark %v after the genesis", x.e.State().Logs.Account)
+	}
+	ok(t, x.e.Publish(w.ctx, rec))
+	if len(d.Pending()) != 0 || x.e.State().Logs.Account != d.Log().Head() {
+		t.Fatal("codes not acknowledged")
+	}
+	n, err := x.e.LoadKeyring(w.ctx, d)
+	ok(t, err)
+	if n != 1 {
+		t.Fatalf("keyring: %d keys", n)
+	}
+}
+
+// TestEmptyAccountLog: a verifier of an account whose log the server holds nothing of keeps a zero mark.
+func TestEmptyAccountLog(t *testing.T) {
+	w := newWorld(t)
+	acct := logs.NewID()
+	e, err := sync.Open(sync.Config{Transport: w.srv.Session(acct), Store: sync.NewMemStore(), StateKey: kek,
+		Account: sync.NewLogReplica(acct), Holder: logs.NewID(), Server: origin, Now: func() uint64 { return 1 }})
+	ok(t, err)
+	_, err = e.SyncAccount(w.ctx)
+	ok(t, err)
+	if e.State().Logs.Account != (logs.LogRef{}) {
+		t.Fatal("mark without entries")
+	}
 }

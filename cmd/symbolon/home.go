@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -119,32 +120,60 @@ func (h *home) platformSecret() (crypto.Secret, error) {
 	return crypto.Secret(s), nil
 }
 
-// deviceFile is the device record. It holds no clear secret: the state key and the device keys (inside Saved) are
-// wrapped under KEK_dev.
+// deviceVersion is the format version of the device record. Version 1 (pre-alpha) derived KEK_dev from a random
+// salt and stored Saved in clear; it is not read any more (OI-35, 07 CS-12): remove the directory and pair or
+// recover the device again.
+const deviceVersion = 2
+
+// deviceFile is the device record. It holds no clear secret and no clear device state: the state key is wrapped
+// under KEK_dev and the saved device state (07 CS-11, with the device keys wrapped inside) is sealed under KEK_dev
+// (CS-12). The authority id is in clear because KEK_dev is derived from it (02 §7).
 type deviceFile struct {
-	V        uint64  `cbor:"v"`
-	Server   string  `cbor:"server"`
-	Handle   string  `cbor:"handle"`
-	Account  logs.ID `cbor:"account"`
-	Name     string  `cbor:"name"`
-	KEKSalt  []byte  `cbor:"kek_salt"`
-	StateKey []byte  `cbor:"state_key"`
-	Saved    []byte  `cbor:"saved"`
+	V         uint64  `cbor:"v"`
+	Server    string  `cbor:"server"`
+	Handle    string  `cbor:"handle"`
+	Account   logs.ID `cbor:"account"`
+	Name      string  `cbor:"name"`
+	Authority logs.ID `cbor:"authority"`
+	StateKey  []byte  `cbor:"state_key"`
+	Saved     []byte  `cbor:"saved"`
 }
 
-// kek derives KEK_dev = HKDF(platform_secret, salt, LABEL("device-kek"), 32) (02 §7). Deviation: the salt is a
-// random value stored in the device record, not the authority id, because account.Create, StartPairing and Recover
-// take the KEK before they choose the authority id.
-func kek(platform crypto.Secret, salt []byte) crypto.Secret {
-	k, _ := crypto.HKDF(platform, salt, crypto.Label("device-kek"), crypto.KeySize)
+// kek derives KEK_dev = HKDF(platform_secret, salt = authority id, LABEL("device-kek"), 32) (02 §7).
+func kek(platform crypto.Secret, authority logs.ID) crypto.Secret {
+	k, _ := account.DeviceKEK(platform, authority) // the platform secret is 32 bytes (platformSecret)
 	return k
 }
 
-// newKEK returns a fresh salt and the KEK derived with it.
-func newKEK(platform crypto.Secret) ([]byte, crypto.Secret) {
-	salt := make([]byte, 16)
-	_, _ = rand.Read(salt)
-	return salt, kek(platform, salt)
+// savedAD is the associated data of the sealed saved state (07 CS-2, CS-12).
+type savedAD struct {
+	Holder  logs.ID `cbor:"holder"`
+	File    string  `cbor:"file"`
+	Counter uint64  `cbor:"counter"`
+}
+
+// sealSaved seals an encoded account.Saved under KEK_dev (07 CS-12).
+func sealSaved(k crypto.Secret, authority logs.ID, saved []byte) []byte {
+	ad, _ := cbor.Marshal(savedAD{Holder: authority, File: fileDevice})
+	ct, _ := crypto.CAEADSeal(k, "client-state", ad, saved) // a 32-byte key never fails
+	return ct
+}
+
+// openSaved opens and decodes a sealed saved state of authority; it must name that authority.
+func openSaved(k crypto.Secret, authority logs.ID, sealed []byte) (*account.Saved, error) {
+	ad, _ := cbor.Marshal(savedAD{Holder: authority, File: fileDevice})
+	pt, err := crypto.CAEADOpen(k, "client-state", ad, sealed)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the device state does not open with this platform secret", account.ErrSaved)
+	}
+	s, err := account.DecodeSaved(pt)
+	if err != nil {
+		return nil, err
+	}
+	if s.Authority != authority {
+		return nil, account.ErrSaved
+	}
+	return s, nil
 }
 
 func (h *home) loadDevice() (*deviceFile, error) {
@@ -159,8 +188,9 @@ func (h *home) loadDevice() (*deviceFile, error) {
 	if err := cbor.Unmarshal(b, &f); err != nil {
 		return nil, cliError("the device record does not decode")
 	}
-	if f.V != 1 {
-		return nil, cliError("the device record has an unknown version")
+	if f.V != deviceVersion {
+		return nil, cliError("the device record has an unknown or outdated version (pre-alpha formats are not " +
+			"migrated); remove the directory and pair or recover this device again")
 	}
 	return &f, nil
 }
@@ -170,7 +200,7 @@ func (h *home) saveDevice(f *deviceFile) error {
 	return h.files().Save(fileDevice, b)
 }
 
-// options returns the account options of this device.
-func options(k crypto.Secret, name string, now func() uint64) account.Options {
-	return account.Options{KEK: k, Storage: logs.StorageSoftware, Name: name, Now: now}
+// options returns the account options of this device; KEK_dev is derived from the platform secret per authority.
+func options(platform crypto.Secret, name string, now func() uint64) account.Options {
+	return account.Options{Platform: platform, Storage: logs.StorageSoftware, Name: name, Now: now}
 }

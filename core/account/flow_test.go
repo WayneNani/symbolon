@@ -26,7 +26,7 @@ func TestFlowSmoke(t *testing.T) {
 	}
 	_, _, err = u.AddRecoveryCodes()
 	is(t, err, logs.ErrUnconfirmed)
-	_, err = d.Sync(w.served())
+	err = d.Sync(w.served())
 	ok(t, err)
 	s, err := u.StartConfirmation()
 	ok(t, err)
@@ -69,7 +69,7 @@ func TestFlowSmoke(t *testing.T) {
 		t.Fatal("paired not confirmed")
 	}
 	// u (removed? no, d was removed) syncs and sees rotation; d is removed.
-	_, err = u.Sync(w.served())
+	err = u.Sync(w.served())
 	ok(t, err)
 	t.Log(len(w.entries))
 }

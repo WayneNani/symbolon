@@ -91,35 +91,40 @@ func TestSecretsAndMachine(t *testing.T) {
 	acct = strings.Trim(acct, "()")
 	fp := statusField(st, "Account fingerprint")
 	m := w.cli()
-	m.fail("invalid usage", "", "machine", "init", "--server", origin, "--account", "xyz", "--trust", fp)
+	m.fail("not found", "", "machine", "init", "--server", origin, "--account", "xyz", "--trust", fp)
 	m.fail("invalid usage", "", "machine", "init", "--server", origin, "--account", acct, "--trust", fp, "--ttl", "1ms")
 	m.fail("invalid usage", "", "machine", "init", "--server", origin, "--account", acct, "--trust", fp, "--name", "a b")
+	m.fail("invalid usage", "", "machine", "init", "--server", origin, "--account", acct, "--trust", "nope")
+	// A wrong trust anchor: the admin approves, the machine refuses the owner's log and stores nothing.
+	w.onSleep = func() bool {
+		a.must(strings.ToLower(lastCode(m.out.String(), "Machine fingerprint"))+"\n", "machine", "approve",
+			"--vault", "prod", "web-00")
+		return false
+	}
 	m.fail("does not match the trust anchor", "", "machine", "init", "--server", origin, "--account", acct,
-		"--trust", "0000-0000-0000-0000-0000-0000-0000")
-	out := m.must("", "machine", "init", "--server", origin, "--account", acct, "--trust", fp, "--name", "web-01",
-		"--ttl", "1d")
-	mfp := lastCode(out, "Machine fingerprint")
-	var req string
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, machine.RequestPrefix) {
-			req = l
+		"--trust", "0000-0000-0000-0000-0000-0000-0000", "--name", "web-00")
+	// The admin types a wrong fingerprint first (refused), then approves with the right one while the machine waits.
+	w.onSleep = func() bool {
+		a.fail("invalid usage", "", "machine", "approve", "--vault", "personal")
+		a.fail("does not match the trust anchor", "0000-0000-0000-0000-0000-0000-0000\n", "machine", "approve",
+			"--vault", "prod", "web-01")
+		mfp := lastCode(m.out.String(), "Machine fingerprint")
+		out := a.must(strings.ToLower(mfp)+"\n", "machine", "approve", "--vault", "prod", "web-01")
+		if !strings.Contains(out, "machine accept --name prod --vault") {
+			t.Fatalf("approve: %s", out)
 		}
+		return false
+	}
+	out := m.must("", "machine", "init", "--server", origin, "--account", "alice", "--trust", fp, "--name", "web-01",
+		"--ttl", "1d")
+	if !strings.Contains(out, "Approved") || !strings.Contains(out, "machine accept --name") {
+		t.Fatalf("machine init: %s", out)
 	}
 	m.fail("already holds", "", "machine", "init", "--server", origin, "--account", acct, "--trust", fp)
 	m.fail("no grant", "", "read", "symbolon://prod/PAYMENT_API_KEY")
-
-	a.fail("does not match the trust anchor", "0000-0000-0000-0000-0000-0000-0000\n", "machine", "approve", "--vault", "prod", req)
-	a.fail("invalid usage", "", "machine", "approve", "--vault", "personal", req)
-	a.fail("malformed", "garbage\n", "machine", "approve", "--vault", "prod")
-	out = a.must(strings.ToLower(mfp)+"\n", "machine", "approve", "--vault", "prod", req)
-	var grant string
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, machine.GrantPrefix) {
-			grant = l
-		}
-	}
-	m.fail("malformed", "", "machine", "accept", "symbolon-grant:!!")
-	if out := m.must(grant+"\n", "machine", "accept", "-"); !strings.Contains(out, "3 secrets") {
+	m.fail("invalid usage", "", "machine", "accept")
+	m.fail("invalid usage", "", "machine", "accept", "--name", "prod", "--vault", "ffffffff")
+	if out := m.must("", "machine", "accept", "--name", "prod"); !strings.Contains(out, "3 secrets") {
 		t.Fatalf("accept: %s", out)
 	}
 	if out := a.must("", "vault", "list"); !strings.Contains(out, "machines:") {
@@ -157,4 +162,68 @@ func TestSecretsAndMachine(t *testing.T) {
 	}
 	w.down = false
 	m.must("", "read", "symbolon://prod/PAYMENT_API_KEY")
+}
+
+// TestRunAndReferenceHardening (security review, LOW): run skips secrets named like loader, shell or interpreter
+// hooks unless --allow-env names them and warns when a secret overrides an inherited variable; references match a
+// name exactly, an item id only with the explicit id: syntax and at least 8 hex digits, and fail on ambiguity.
+func TestRunAndReferenceHardening(t *testing.T) {
+	w := newWorld(t)
+	a := w.cli()
+	a.initAccount("alice")
+	a.must("", "vault", "create", "prod")
+	a.must("/evil\n", "item", "add", "--vault", "prod", "--type", "api-key", "--title", "LD_PRELOAD", "--key")
+	a.must("/x\n", "item", "add", "--vault", "prod", "--type", "api-key", "--title", "PATH", "--key")
+	a.must("h\n", "item", "add", "--vault", "prod", "--type", "api-key", "--title", "HOME_URL", "--key")
+
+	r := a.run("", "run", "--env", "prod", "--", "env")
+	c := w.execs[len(w.execs)-1]
+	for _, kv := range c.environ {
+		if strings.HasPrefix(kv, "LD_PRELOAD=") || kv == "PATH=/x" {
+			t.Fatalf("risky secret set: %s", kv)
+		}
+	}
+	if !slices.Contains(c.environ, "HOME_URL=h") || !strings.Contains(r.err, "skipping secret \"LD_PRELOAD\"") {
+		t.Fatalf("environment %v, stderr %s", c.environ, r.err)
+	}
+	a.must("", "run", "--env", "prod", "--allow-env", "PATH", "--", "env")
+	c = w.execs[len(w.execs)-1]
+	if !slices.Contains(c.environ, "PATH=/x") || slices.Contains(c.environ, "LD_PRELOAD=/evil") {
+		t.Fatalf("allowed environment %v", c.environ)
+	}
+
+	a.fail("invalid usage", "", "read", "symbolon://prod/id:ab")
+	out := a.must("", "item", "list", "--vault", "prod")
+	var id string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "HOME_URL") {
+			id = strings.Fields(line)[0]
+		}
+	}
+	if len(id) < 8 {
+		t.Fatalf("no id in %q", out)
+	}
+	if got := a.must("", "read", "symbolon://prod/id:"+id[:8]); got != "h\n" {
+		t.Fatalf("read by id: %q", got)
+	}
+	a.fail("no secret", "", "read", "symbolon://prod/"+id[:8]) // a bare prefix is a name, not an id
+}
+
+// TestPickAmbiguous: two secrets with one name (written by two devices) or one id prefix are an error, never the
+// first match.
+func TestPickAmbiguous(t *testing.T) {
+	a, b := machine.Secret{Name: "twin"}, machine.Secret{Name: "twin"}
+	a.Item[0], b.Item[0] = 0xab, 0xab
+	b.Item[15] = 1
+	if _, err := pick([]machine.Secret{a, b}, ref{vault: "prod", item: "twin"}); err == nil ||
+		!strings.Contains(err.Error(), "2 secrets") {
+		t.Fatalf("by name: %v", err)
+	}
+	if _, err := pick([]machine.Secret{a, b}, ref{vault: "prod", item: "id:AB000000"}); err == nil {
+		t.Fatal("ambiguous id prefix accepted")
+	}
+	got, err := pick([]machine.Secret{a, b}, ref{vault: "prod", item: "id:" + b.Item.String()})
+	if err != nil || got.Item != b.Item {
+		t.Fatalf("full id: %v", err)
+	}
 }

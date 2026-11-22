@@ -21,7 +21,7 @@ type world struct {
 }
 
 func opts(name string) Options {
-	return Options{KEK: bytes.Repeat([]byte{7}, 32), Storage: logs.StorageHardware, Name: name,
+	return Options{Platform: bytes.Repeat([]byte{7}, 32), Storage: logs.StorageHardware, Name: name,
 		Now: func() uint64 { return 1700000000 }}
 }
 

@@ -19,7 +19,7 @@ ClientState = {
   holder:      id,                                     # device authority id
   account:     AccountRef,                             # own account (genesis kid pinned at creation or pairing)
   server:      text,                                   # server origin
-  joined:      "genesis" | "pairing" | "passkey" | "security-key" | "recovery",
+  joined:      "genesis" | "pairing" | "passkey" | "security-key" | "recovery" | "machine",
   status:      "confirmed" | "unconfirmed",            # §4
   min_version: uint,                                   # §2.1
   ak_epoch:    uint,                                   # newest AK epoch held in the local cache
@@ -29,6 +29,8 @@ ClientState = {
   orgs:        [ { org: OrgRef, state: "tofu" | "verified", since: uint } ],
   machines:    [ { machine: id, kid: kid, verified: uint } ],      # fingerprints this user compared (MK-2)
   gossip:      [ { authority: id, counter: uint, seen: uint } ],   # §7
+  ?switches:   [ { abandoned: LogRef, resolve: LogRef, at: uint } ], # fork resolutions the user accepted (03 FR-5),
+                                                                    #   in the order they were accepted
   counter:     uint                                                 # write counter of this state file
 }
 Pin = { account: AccountRef, state: "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
@@ -59,14 +61,24 @@ Stored by the platform module beside the state file, never in it:
 
 - CS-11 (saved device): the device-local account state next to the client state is
   `Saved = {v: 1, authority: id, status, joined, ?recovery: id, history: bool, used: [id], authority_wrap: bytes,
-  ak_wrap: bytes, ak_epoch: uint}` (strict canonical CBOR, at most 96 KiB, `used` = pairing ids already typed on this
-  device (PR-5), sorted, at most 4096; `recovery` = the recovery authority used to join until UC-4 completes;
-  `history` = confirmed by CF-5). A process rebuilds the device from it and the validated account log
-  (`account.Restore`): the seed must yield an active device authority of that log with the saved id, and the AK must
-  match `ak_commit` of `ak_epoch` (else `account.ErrSaved`). An AK older than the log's epoch is allowed; the device
-  then adopts the rotation before it writes (05 §6 step 7). Older AKs (AK-4) and pending entries (05 §18) are not
-  saved: the account log is persisted with acknowledged entries only, and older AKs are re-derived through `ak-prev`.
-  Implemented in `core/account` (`Saved`, `DecodeSaved`, `Restore`).
+  ak_wrap: bytes, ak_epoch: uint, ?distrust: [kid]}`, strict canonical CBOR of at most 96 KiB, where
+  - `used` are the pairing ids already typed on this device (PR-5), sorted, at most 4096;
+  - `recovery` is the recovery authority used to join, until UC-4 completes;
+  - `history` records a confirmation by CF-5;
+  - `distrust` are the kids of authorities removed on a branch this device abandoned (FR-5), sorted, at most 1024;
+    the device never seals an AK to them.
+
+  A process rebuilds the device from it and the validated account log (`account.Restore`): the seed must yield an
+  active device authority of that log with the saved id, and the AK must match `ak_commit` of `ak_epoch` (else
+  `account.ErrSaved`). An AK older than the log's epoch is allowed; the device then adopts the rotation before it
+  writes (05 §6 step 7). Older AKs (AK-4) and pending entries (05 §18) are not saved: the account log is persisted
+  with acknowledged entries only, and older AKs are re-derived through `ak-prev`. Implemented in `core/account`
+  (`Saved`, `DecodeSaved`, `Restore`).
+- CS-12 (sealed saved device): `Saved` is stored only as `CAEAD(KEK_dev, "client-state", {holder: authority, file:
+  "device", counter: 0}, Saved)`, so that status, joining method, recovery marker, history flag and the distrusted
+  kids cannot be changed locally without `KEK_dev` (the wraps inside are under `KEK_dev` already). The authority id
+  travels in clear next to it, because `KEK_dev` is derived from it (02 §7). The CLI implements this in its device
+  record (`cmd/symbolon`).
 
 ### 2.3 Head state (OI-24)
 
@@ -152,7 +164,13 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
                  counter: uint }
 ```
 
-- MS-1: `trust` is set once by `symbolon machine init --trust` (05 §10) and never changed by the server.
+- MS-1: `trust` is set once by `symbolon machine init --trust` (05 §10) and never changed by the server. Init pins
+  the full `AccountRef` only after the admin approved the machine and the machine's first sign-in fetched the owner's
+  account log; nothing is stored before.
+- MS-5 (grants): the machine state keeps, per accepted vault, its local name, the vault id, the hash of the
+  vault-log grant entry and the TK envelope (`grants`, an extension of MachineState); the envelope comes from the
+  server (`GetMachineEnvelopes`) and is checked against the vault log when it is accepted and on every fetch. The
+  machine's engine state has `joined: "machine"`.
 - MS-2: the cache holds, per vault, the vault log, the accepted head chain, the blobs of the accepted head, the TK
   envelope(s) and the decrypted TKs, all under `K_state` (`wrap/state-key` with `KEK_machine`). Its index entry is
   `CAEAD(K_state, "secrets-cache", {machine, vault, fetched, ttl}, CBOR{head, files})`.

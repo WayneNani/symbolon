@@ -191,7 +191,8 @@ ECDH between a Secure Enclave P-256 key and a stored ephemeral public key (Apple
 user authentication (Android), unsealing a TPM object (Windows, Linux), or a random value in the OS keyring (software).
 Machines use the same derivation with `salt = machine_id` and a TPM-sealed value or `systemd-creds` secret
 (`KEK_machine`). The platform module is the only code outside `core/crypto` that touches key stores and is covered by
-platform tests (07).
+platform tests (07). The platform module hands `platform_secret` to `core/account` (`Options.Platform`), which
+derives `KEK_dev` per authority id itself (`account.DeviceKEK`) once it has chosen the id (OI-35).
 
 ## 8. Machines
 
@@ -199,6 +200,8 @@ platform tests (07).
 - MK-2: `symbolon machine init` prints the machine fingerprint (01 §11, 28 symbols). The approving admin compares it
   before the grant (05 §10). Grant bodies carry the full machine bundle (review M5).
 - MK-3: machines are principals of vault logs only; in v1 they hold role `read` only.
+- MK-4: a machine's bundle also signs its server sign-in (05 §17 SV-9). The admin registers it for the owner account
+  (`RegisterMachine`) only after the fingerprint comparison (MK-2); the server cannot check this against a log.
 
 ## 9. Vault keys `TK`, item keys `IK`, attachment keys
 

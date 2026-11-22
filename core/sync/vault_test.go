@@ -2,6 +2,7 @@ package sync_test
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -301,19 +302,166 @@ func FuzzDecodeHeadRecord(f *testing.F) {
 	})
 }
 
-// TestLoadKeyringNewestAKOnly: a device paired after a rotation holds only the newest AK; the keyring wrap of the
-// older epoch does not open until the device walks the ak-prev chain (account.Device.LoadAKChain, AK-4).
-func TestLoadKeyringNewestAKOnly(t *testing.T) {
+// envFilter is a Transport whose GetEnvelopes results pass through fn (withheld, failing or replaced envelopes).
+type envFilter struct {
+	sync.Transport
+	fn func(recipient []byte, envs []sync.Envelope) ([]sync.Envelope, error)
+}
+
+func (f envFilter) GetEnvelopes(ctx context.Context, recipient []byte, after uint64) ([]sync.Envelope, error) {
+	envs, err := f.Transport.GetEnvelopes(ctx, recipient, after)
+	if err != nil {
+		return nil, err
+	}
+	return f.fn(recipient, envs)
+}
+
+// onRecipient returns a filter function that applies fn to the envelopes of one recipient tag only.
+func onRecipient(tag []byte, fn func([]sync.Envelope) ([]sync.Envelope, error)) func([]byte, []sync.Envelope) ([]sync.Envelope, error) {
+	return func(r []byte, envs []sync.Envelope) ([]sync.Envelope, error) {
+		if !bytes.Equal(r, tag) {
+			return envs, nil
+		}
+		return fn(envs)
+	}
+}
+
+func withhold([]sync.Envelope) ([]sync.Envelope, error) { return nil, nil }
+
+func fail([]sync.Envelope) ([]sync.Envelope, error) { return nil, errBoom }
+
+// filtered reopens the device's engine over an envelope filter.
+func (x *dev) filtered(fn func([]byte, []sync.Envelope) ([]sync.Envelope, error)) {
+	x.w.t.Helper()
+	e, err := x.open(func(c *sync.Config) { c.Transport = envFilter{Transport: x.tr, fn: fn} })
+	ok(x.w.t, err)
+	x.e = e
+}
+
+// TestLoadKeyringAKChain (OI-31): a device paired after a rotation holds only the newest AK; LoadKeyring walks the
+// ak-prev chain (AK-4) and opens the keyring wrap of the older epoch, so the device reads items written before the
+// rotation. Withheld ak-prev wraps leave the older epoch without a key; a failing fetch is returned.
+func TestLoadKeyringAKChain(t *testing.T) {
 	w := newWorld(t)
 	x := w.create("laptop")
+	item := logs.NewID()
+	x.write(item, login("before"))
+	out, err := x.d.Rotate(logs.ReasonScheduled, x.e.VaultLog(x.vault))
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	x.anchor()
+	y := x.pair("phone")
+	n, err := y.e.LoadKeyring(w.ctx, y.d)
+	ok(t, err)
+	if n != 2 {
+		t.Fatalf("%d keys, want both epochs", n)
+	}
+	if got := title(t, y, item); got != "before" {
+		t.Fatalf("phone reads %q", got)
+	}
+
+	// A restarted phone holds only its saved (newest) AK again.
+	z := y
+	z.d, err = account.Restore(y.d.Log(), y.d.Saved(), opts("phone"))
+	ok(t, err)
+	z.filtered(onRecipient(sync.WrapRecipient(account.BlobAKPrev), withhold))
+	n, err = z.e.LoadKeyring(w.ctx, z.d)
+	ok(t, err)
+	if n != 1 {
+		t.Fatalf("%d keys without the ak-prev wrap", n)
+	}
+	z.filtered(onRecipient(sync.WrapRecipient(account.BlobAKPrev), fail))
+	_, err = z.e.LoadKeyring(w.ctx, z.d)
+	want(t, err, errBoom)
+	z.filtered(onRecipient(sync.WrapRecipient(account.BlobKeyring), fail))
+	_, err = z.e.LoadKeyring(w.ctx, z.d)
+	want(t, err, errBoom)
+}
+
+// anchor re-anchors the personal vault after the device rotated (AN-2): it loads the new epoch's TK and writes an
+// empty head with the new identity (HD-8).
+func (x *dev) anchor() {
+	x.w.t.Helper()
+	_, err := x.e.LoadKeyring(x.w.ctx, x.d)
+	ok(x.w.t, err)
+	st, err := x.e.NextHead(x.vault, x.d.Identity(), nil)
+	ok(x.w.t, err)
+	_, err = x.e.WriteHead(x.w.ctx, x.vault, st, nil)
+	ok(x.w.t, err)
+}
+
+// title syncs a device's personal vault and returns the title of an item.
+func title(t testing.TB, x *dev, item logs.ID) string {
+	t.Helper()
+	_, err := x.e.SyncVault(x.w.ctx, x.vault)
+	ok(t, err)
+	rev, err := x.e.Open(x.vault, item)
+	ok(t, err)
+	p, err := rev.Plain()
+	ok(t, err)
+	return p.Title
+}
+
+// TestAdoptRotation (OI-31): a device that was online while another device rotated adopts the rotation on its next
+// account sync (AK-3: the envelope of the rotate, AK-2 checked), loads the new identity, reloads the personal
+// keyring in Sync and keeps reading and writing. Withheld, forged or unfetchable envelopes and identity wraps fail
+// the sync.
+func TestAdoptRotation(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("laptop")
+	y := x.pair("phone")
+	item := logs.NewID()
+	x.write(item, login("before"))
 	ok(t, x.e.SyncVaultLog(w.ctx, x.vault))
 	out, err := x.d.Rotate(logs.ReasonScheduled, x.e.VaultLog(x.vault))
 	ok(t, err)
 	ok(t, x.e.Publish(w.ctx, out))
-	y := x.pair("phone")
-	n, err := y.e.LoadKeyring(w.ctx, y.d)
+	_, err = x.e.LoadKeyring(w.ctx, x.d)
 	ok(t, err)
-	if n != 1 {
-		t.Fatalf("%d keys", n)
+	x.write(item, login("after"))
+
+	kid := y.d.Kid()
+	// The server withholds the envelope, fails to serve it, or serves an envelope for another entry.
+	y.filtered(onRecipient(kid[:], withhold))
+	_, err = y.e.SyncAccount(w.ctx)
+	want(t, err, logs.ErrEnvelope)
+	y.filtered(onRecipient(kid[:], fail))
+	_, err = y.e.SyncAccount(w.ctx)
+	want(t, err, errBoom)
+	y.filtered(onRecipient(kid[:], func(envs []sync.Envelope) ([]sync.Envelope, error) {
+		return []sync.Envelope{{Payload: []byte{0xa0}}, envs[0]}, nil // the pairing envelope names another entry
+	}))
+	_, err = y.e.SyncAccount(w.ctx)
+	want(t, err, logs.ErrEnvelope)
+	if y.d.AKCurrent() {
+		t.Fatal("adopted without the rotate's envelope")
+	}
+	// The identity wrap of the new epoch is withheld: the AK is adopted, the identity does not load.
+	y.filtered(onRecipient(sync.WrapRecipient(account.BlobIdentity), withhold))
+	_, err = y.e.SyncAccount(w.ctx)
+	want(t, err, account.ErrIdentity)
+	// The keyring cannot be fetched after the adoption in a full Sync.
+	z := x.pair("tablet")
+	ok(t, x.e.SyncVaultLog(w.ctx, x.vault))
+	out, err = x.d.Rotate(logs.ReasonScheduled, x.e.VaultLog(x.vault))
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	x.anchor()
+	z.filtered(onRecipient(sync.WrapRecipient(account.BlobKeyring), fail))
+	_, err = z.e.Sync(w.ctx)
+	want(t, err, errBoom)
+
+	y.filtered(func(_ []byte, envs []sync.Envelope) ([]sync.Envelope, error) { return envs, nil })
+	_, err = y.e.Sync(w.ctx)
+	ok(t, err)
+	if !y.d.AKCurrent() || y.d.Identity() == nil {
+		t.Fatal("rotation not adopted")
+	}
+	if got := title(t, y, item); got != "after" {
+		t.Fatalf("phone reads %q", got)
+	}
+	y.write(item, login("phone"))
+	if got := title(t, x, item); got != "phone" {
+		t.Fatalf("laptop reads %q", got)
 	}
 }

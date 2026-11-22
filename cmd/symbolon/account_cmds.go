@@ -48,8 +48,7 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	salt, k := newKEK(ps)
-	d, out, err := account.Create(options(k, norm.NFC.String(*name), e.clock))
+	d, out, err := account.Create(options(ps, norm.NFC.String(*name), e.clock))
 	if err != nil {
 		return err
 	}
@@ -72,16 +71,16 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	x, err := newDevice(e, h, conn, d, &deviceFile{V: 1, Server: *server, Handle: *handle, Account: l.Account(),
-		Name: norm.NFC.String(*name), KEKSalt: salt}, k)
+	x, err := newDevice(e, h, conn, d, &deviceFile{V: deviceVersion, Server: *server, Handle: *handle, Account: l.Account(),
+		Name: norm.NFC.String(*name)}, kek(ps, d.Authority()))
 	if err != nil {
 		return err
 	}
-	// One upload for genesis, personal vault and codes: the engine fetches the account log from the device's last
-	// local entry, so the codes must not stay local while the genesis is synced on its own.
-	all := &account.Output{Account: append(out.Account, rec.Account...), Vault: out.Vault,
-		Envelopes: append(out.Envelopes, rec.Envelopes...), Blobs: append(out.Blobs, rec.Blobs...)}
-	if err := x.publish(ctx, all); err != nil {
+	// The genesis output first, then the codes: the codes stay pending until their own upload (05 §18).
+	if err := x.publish(ctx, out); err != nil {
+		return err
+	}
+	if err := x.publish(ctx, rec); err != nil {
 		return err
 	}
 	if _, err := x.eng.LoadKeyring(ctx, d); err != nil {
@@ -125,15 +124,16 @@ func newDevice(e *env, h *home, conn Conn, d *account.Device, f *deviceFile, k c
 	if err != nil {
 		return nil, err
 	}
-	f.StateKey = wrap
-	f.Saved = d.Saved().Encode()
+	f.V, f.Authority, f.StateKey = deviceVersion, d.Authority(), wrap
+	plain := d.Saved().Encode()
+	f.Saved = sealSaved(k, d.Authority(), plain)
 	if err := h.create(); err != nil {
 		return nil, err
 	}
 	if err := h.saveDevice(f); err != nil {
 		return nil, err
 	}
-	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, saved: f.Saved}
+	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, saved: plain}
 	if err := x.openEngine(sk); err != nil {
 		return nil, err
 	}
@@ -172,27 +172,27 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	salt, k := newKEK(ps)
-	n, err := account.StartPairing(acct, options(k, norm.NFC.String(*name), e.clock))
+	n, err := account.StartPairing(acct, options(ps, norm.NFC.String(*name), e.clock))
 	if err != nil {
 		return err
 	}
-	conn, err := e.net.Joining(ctx, *server, acct)
+	// The rendezvous is anonymous (05 §3, SV-7); the new device signs in with its own authority once the existing
+	// device registered it (PR-5) and fetches the account log through that session (OI-33).
+	anon, err := e.net.Anonymous(ctx, *server)
 	if err != nil {
 		return err
 	}
-	poll, err := sync.StartPairing(ctx, conn, n, acct)
+	poll, err := sync.StartPairing(ctx, anon, n, acct)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Pairing code: %s\n", n.Code())
 	fmt.Fprintln(e.stdout, "On a device that already belongs to the account run 'symbolon pair --accept' and type this code.")
 	fmt.Fprintln(e.stdout, "Only type codes that your own device shows: whoever has the code can pair a device (PR-6).")
-	var d *account.Device
-	var handover []byte
+	var resp account.PairingResponse
 	err = waitFor(ctx, e, rendezvousTimeout, func() (bool, error) {
 		var err error
-		d, handover, err = sync.FinishPairing(ctx, conn, n, acct, poll)
+		resp, err = sync.TakePairing(ctx, anon, n, poll)
 		if errors.Is(err, sync.ErrNotReady) {
 			return false, nil
 		}
@@ -201,8 +201,16 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	x, err := newDevice(e, h, conn, d, &deviceFile{V: 1, Server: *server, Handle: *handle, Account: acct,
-		Name: norm.NFC.String(*name), KEKSalt: salt}, k)
+	conn, err := e.net.SignIn(ctx, *server, acct, n.Authority(), n.Signer())
+	if err != nil {
+		return err
+	}
+	d, handover, err := sync.FinishPairingAs(ctx, conn, n, acct, resp)
+	if err != nil {
+		return err
+	}
+	x, err := newDevice(e, h, conn, d, &deviceFile{V: deviceVersion, Server: *server, Handle: *handle, Account: acct,
+		Name: norm.NFC.String(*name)}, kek(ps, d.Authority()))
 	if err != nil {
 		return err
 	}
@@ -446,20 +454,20 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	salt, k := newKEK(ps)
 	d, out, err := account.Recover(mat.Account, account.RecoveryParams{Served: entries, Envelopes: envs, Code: code},
-		options(k, norm.NFC.String(*name), e.clock))
+		options(ps, norm.NFC.String(*name), e.clock))
 	if err != nil {
 		return err
 	}
+	k := kek(ps, d.Authority())
 	// The recovery authority signs the session in and certifies it for the new device (05 §4 step 7).
 	rid, _ := d.RecoveryAuthority()
 	conn, err := e.net.SignIn(ctx, *server, mat.Account, rid, d.RecoverySigner())
 	if err != nil {
 		return err
 	}
-	x := &device{e: e, h: h, f: &deviceFile{V: 1, Server: *server, Handle: *handle, Account: mat.Account,
-		Name: norm.NFC.String(*name), KEKSalt: salt}, kek: k, d: d, conn: conn}
+	x := &device{e: e, h: h, f: &deviceFile{V: deviceVersion, Server: *server, Handle: *handle, Account: mat.Account,
+		Name: norm.NFC.String(*name), Authority: d.Authority()}, kek: k, d: d, conn: conn}
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	if err != nil {
 		return err
@@ -551,8 +559,9 @@ func (x *device) findAuthority(prefix string) (*logs.Authority, error) {
 	return found, nil
 }
 
-// authorityName decrypts an authority's name with the AK of the epoch it was added under; names under older
-// epochs need the AK history, which the CLI does not expose (shown as a placeholder).
+// authorityName decrypts an authority's name with the AK of the epoch it was added under (02 §3), older epochs
+// through the ak-prev chain (Device.AKOf, OI-35). An epoch whose AK the device does not hold is shown as a
+// placeholder.
 func (x *device) authorityName(a *logs.Authority) string {
 	l := x.d.Log()
 	epoch := uint64(0)
@@ -561,10 +570,11 @@ func (x *device) authorityName(a *logs.Authority) string {
 			epoch = ep.Epoch
 		}
 	}
-	if epoch != x.d.AKEpoch() {
+	ak, held := x.d.AKOf(epoch)
+	if !held {
 		return fmt.Sprintf("(name under key epoch %d)", epoch)
 	}
-	n, err := account.DecryptName(x.d.AK(), l.Account(), a, epoch)
+	n, err := account.DecryptName(ak, l.Account(), a, epoch)
 	if err != nil {
 		return "(name does not open)"
 	}

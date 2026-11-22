@@ -94,6 +94,9 @@ func NewHandler(cfg Config) http.Handler {
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewPairingServiceHandler(pairingServer{s}, opts...)
 		},
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewMachineServiceHandler(machineServer{s}, opts...)
+		},
 	} {
 		path, h := mount()
 		services[path] = h
@@ -116,7 +119,7 @@ func identity(ctx context.Context) (store.Identity, error) {
 	if !ok {
 		return store.Identity{}, errUnauthenticated
 	}
-	return store.Identity{Account: s.Account, Privileges: s.Privileges}, nil
+	return store.Identity{Account: s.Account, Machine: s.Machine, Privileges: s.Privileges}, nil
 }
 
 var (

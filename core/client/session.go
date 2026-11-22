@@ -49,6 +49,7 @@ type Session struct {
 	account   sync.ID
 	authority sync.ID
 	signer    Signer
+	machine   bool // a machine session: renew signs in as the machine (SV-9)
 	token     []byte
 	key       *crypto.SessionKey
 	expires   time.Time
@@ -111,8 +112,11 @@ func (c *Client) SignIn(ctx context.Context, account, authority sync.ID, signer 
 	return s, nil
 }
 
-// renew performs an authority sign-in with the session's signer and replaces the token and key.
+// renew performs an authority (or machine) sign-in with the session's signer and replaces the token and key.
 func (s *Session) renew(ctx context.Context) error {
+	if s.isMachine() {
+		return s.renewMachine(ctx)
+	}
 	c := s.c
 	account, authority := s.Account(), s.authorityID()
 	begin, err := unary(ctx, c.anon, c.anon.svc.auth.BeginAuthoritySignIn,
@@ -187,8 +191,12 @@ func (c *Client) CreateAccount(ctx context.Context, invite, handle string, genes
 	return s, nil
 }
 
-// genesisAuthority returns the first device authority of an account-log genesis entry.
+// genesisAuthority returns the first device authority of an account-log genesis entry (sync.ErrInvalid for a nil
+// entry or anything but an account-log genesis).
 func genesisAuthority(e *logs.Entry) (*logs.AuthorityRecord, error) {
+	if e == nil {
+		return nil, sync.ErrInvalid
+	}
 	if e.Log.Kind != logs.KindAccount {
 		return nil, sync.ErrInvalid
 	}

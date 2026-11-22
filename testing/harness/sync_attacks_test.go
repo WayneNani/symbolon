@@ -549,7 +549,8 @@ func TestRule_A12_NonNFC(t *testing.T) {
 	n.srv.Add(harness.ChangeParam(accountSel(y.d), []string{"type"}, "add-credentiaĺ"))
 	before := y.e.State()
 	_, err = y.e.SyncAccount(n.ctx)
-	wantAny(t, "entry type", err, logs.ErrMalformed, logs.ErrSignature, logs.ErrUnauthorised)
+	// The rewrite also hits the phone's own last entry, which the server serves back first: a fork (FR-4).
+	wantAny(t, "entry type", err, logs.ErrMalformed, logs.ErrSignature, logs.ErrUnauthorised, logs.ErrFork)
 	unchanged(t, "entry type", before, y.e.State())
 	n.srv.Reset()
 	item := logs.NewID()
@@ -699,4 +700,87 @@ func rollbackEndToEnd(t *testing.T) {
 		}
 		unchanged(t, name, before, y.e.State())
 	}
+}
+
+// TestSync_RotationAdoption (OI-31, 05 §6 step 7, AK-3, AK-4): a device that was online while another device
+// rotated adopts the rotation on its next sync and keeps reading and writing; a device paired after the rotation
+// reads items written before it through the ak-prev chain. A server that withholds or alters the rotate's envelope
+// for the phone gets nothing adopted (logs.ErrEnvelope), and the phone's persisted state stays as it was.
+func TestSync_RotationAdoption(t *testing.T) {
+	n := newNet(t)
+	x := n.create("laptop")
+	y := x.pair("phone")
+	old, cur := logs.NewID(), logs.NewID()
+	x.write(old, loginItem("before the rotation"))
+	x.write(cur, loginItem("v1"))
+	noErr(t, y.sync())
+	noErr(t, x.e.SyncVaultLog(n.ctx, x.vault))
+	out, err := x.d.Rotate(logs.ReasonScheduled, x.e.VaultLog(x.vault))
+	noErr(t, err)
+	noErr(t, x.e.Publish(n.ctx, out))
+	_, err = x.e.LoadKeyring(n.ctx, x.d)
+	noErr(t, err)
+	x.write(cur, loginItem("v2 after the rotation")) // also anchors the personal vault (HD-8)
+
+	kid := y.d.Kid()
+	envelopesFor := func(edit func(e *sync.Envelope) bool) harness.Mutation {
+		return harness.Mutation{Name: "rotate-envelope", Sel: harness.Sel{Clients: []string{"phone"},
+			Op: harness.OpGetEnvelopes}, Edit: func(_ harness.Call, p *harness.Payload) {
+			var keep []sync.Envelope
+			for _, e := range p.Envelopes {
+				if !bytes.Equal(e.Recipient, kid[:]) || edit(&e) {
+					keep = append(keep, e)
+				}
+			}
+			p.Envelopes = keep
+		}}
+	}
+	for name, m := range map[string]harness.Mutation{
+		"withheld": envelopesFor(func(*sync.Envelope) bool { return false }),
+		"altered": envelopesFor(func(e *sync.Envelope) bool {
+			e.Payload = bytes.Clone(e.Payload)
+			e.Payload[len(e.Payload)/2] ^= 1
+			return true
+		}),
+	} {
+		n.srv.Reset()
+		n.srv.Add(m)
+		before := y.e.State()
+		wantAny(t, name, y.sync(), logs.ErrEnvelope)
+		unchanged(t, name, before, y.e.State())
+		if y.d.AKCurrent() {
+			t.Fatalf("%s: rotation adopted", name)
+		}
+	}
+	n.srv.Reset()
+	noErr(t, y.sync())
+	if !y.d.AKCurrent() || y.d.AKEpoch() != 1 {
+		t.Fatal("phone did not adopt the rotation")
+	}
+	for item, want := range map[logs.ID]string{old: "before the rotation", cur: "v2 after the rotation"} {
+		if got := titleOf(t, y, item); got != want {
+			t.Fatalf("phone reads %q, want %q", got, want)
+		}
+	}
+	y.write(cur, loginItem("v3 by the phone"))
+	noErr(t, x.sync())
+	if got := titleOf(t, x, cur); got != "v3 by the phone" {
+		t.Fatalf("laptop reads %q", got)
+	}
+
+	z := x.pair("tablet") // holds only AK_1; LoadKeyring walked the ak-prev chain
+	if got := titleOf(t, z, old); got != "before the rotation" {
+		t.Fatalf("tablet reads %q", got)
+	}
+}
+
+// titleOf returns the title of the accepted revision of an item in a device's personal vault.
+func titleOf(t testing.TB, x *device, item logs.ID) string {
+	t.Helper()
+	noErr(t, x.sync())
+	rev, err := x.e.Open(x.vault, item)
+	noErr(t, err)
+	p, err := rev.Plain()
+	noErr(t, err)
+	return p.Title
 }

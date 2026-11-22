@@ -55,6 +55,13 @@ func TestAccessMatrix(t *testing.T) {
 	must(owner.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
 		ChallengeId: b.Msg.GetChallengeId(), AttestationJson: key.attest(b.Msg.GetOptionsJson(), nil)})))
 
+	// The machine persona: registered by the owner, granted V with an envelope, signed in as a machine.
+	mid, mkeys := owner.registerMachine()
+	must(owner.machine.GrantMachine(ctx, req(&symbolonv1.GrantMachineRequest{VaultId: vault[:], MachineId: mid[:]})))
+	must(owner.machine.PutMachineEnvelope(ctx, req(&symbolonv1.PutMachineEnvelopeRequest{VaultId: vault[:],
+		MachineId: mid[:], EnvelopeId: randBytes(16), Payload: []byte("env")})))
+	personas["machine"] = must(owner.machineSignIn(mid, mkeys))
+
 	anon := personas["anonymous"]
 	next := func(table, key string, id store.ID) (uint64, []byte) {
 		var seq int64
@@ -153,7 +160,9 @@ func TestAccessMatrix(t *testing.T) {
 			return err
 		}},
 		"SignOut": {"symbolon.v1.AuthService.SignOut", func(ctx context.Context, p *client) error {
-			if p.token != "" {
+			if p == personas["machine"] {
+				p = must(owner.machineSignIn(mid, mkeys)) // a fresh machine session
+			} else if p.token != "" {
 				s, _ := e.st.SessionByToken(ctx, auth.TokenHash(must(auth.ParseToken(p.token))))
 				p = p.withPrivileges(s.Privileges...) // a fresh session, so the persona keeps its own
 			}
@@ -271,6 +280,108 @@ func TestAccessMatrix(t *testing.T) {
 			_, err := p.pairing.TakeConfirmationResponse(ctx, req(&symbolonv1.TakeConfirmationResponseRequest{ConfirmationId: cid, PollToken: poll}))
 			return err
 		}},
+	}
+
+	newMachineRequest := func() (machine, poll []byte) {
+		if _, err := e.db.Admin.Exec(ctx, "delete from app.pairing_sessions where kind = 'machine'"); err != nil {
+			t.Fatal(err)
+		}
+		machine = randBytes(16)
+		res := must(anon.machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{
+			AccountId: owner.account[:], MachineId: machine, Request: []byte("R")})))
+		return machine, res.Msg.GetPollToken()
+	}
+	machineCalls := map[string]call{
+		"CreateMachineRequest for the owner's account": {"symbolon.v1.MachineService.CreateMachineRequest", func(ctx context.Context, p *client) error {
+			if _, err := e.db.Admin.Exec(ctx, "delete from app.pairing_sessions where kind = 'machine'"); err != nil {
+				t.Fatal(err)
+			}
+			_, err := p.machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{AccountId: owner.account[:],
+				MachineId: randBytes(16), Request: []byte("R")}))
+			return err
+		}},
+		"ListMachineRequests of the own account": {"symbolon.v1.MachineService.ListMachineRequests", func(ctx context.Context, p *client) error {
+			_, err := p.machine.ListMachineRequests(ctx, req(&symbolonv1.ListMachineRequestsRequest{}))
+			return err
+		}},
+		"CompleteMachineRequest of the owner's request": {"symbolon.v1.MachineService.CompleteMachineRequest", func(ctx context.Context, p *client) error {
+			m, _ := newMachineRequest()
+			_, err := p.machine.CompleteMachineRequest(ctx, req(&symbolonv1.CompleteMachineRequestRequest{MachineId: m, Response: []byte("A")}))
+			return err
+		}},
+		"TakeMachineResponse with the poll token": {"symbolon.v1.MachineService.TakeMachineResponse", func(ctx context.Context, p *client) error {
+			m, poll := newMachineRequest()
+			must(owner.machine.CompleteMachineRequest(ctx, req(&symbolonv1.CompleteMachineRequestRequest{MachineId: m, Response: []byte("A")})))
+			_, err := p.machine.TakeMachineResponse(ctx, req(&symbolonv1.TakeMachineResponseRequest{MachineId: m, PollToken: poll}))
+			return err
+		}},
+		"RegisterMachine for the own account": {"symbolon.v1.MachineService.RegisterMachine", func(ctx context.Context, p *client) error {
+			_, err := p.machine.RegisterMachine(ctx, req(&symbolonv1.RegisterMachineRequest{MachineId: randBytes(16),
+				Bundle: crypto.GenerateAuthorityKeys().Bundle().Bytes()}))
+			return err
+		}},
+		"ListMachines of the own account": {"symbolon.v1.MachineService.ListMachines", func(ctx context.Context, p *client) error {
+			_, err := p.machine.ListMachines(ctx, req(&symbolonv1.ListMachinesRequest{}))
+			return err
+		}},
+		"RevokeMachine of an owner's machine": {"symbolon.v1.MachineService.RevokeMachine", func(ctx context.Context, p *client) error {
+			m, _ := owner.registerMachine()
+			_, err := p.machine.RevokeMachine(ctx, req(&symbolonv1.RevokeMachineRequest{MachineId: m[:]}))
+			return err
+		}},
+		"GrantMachine of an owner's machine to the owner's vault": {"symbolon.v1.MachineService.GrantMachine", func(ctx context.Context, p *client) error {
+			m, _ := owner.registerMachine()
+			_, err := p.machine.GrantMachine(ctx, req(&symbolonv1.GrantMachineRequest{VaultId: vault[:], MachineId: m[:]}))
+			return err
+		}},
+		"PutMachineEnvelope for a granted machine of the owner's vault": {"symbolon.v1.MachineService.PutMachineEnvelope", func(ctx context.Context, p *client) error {
+			_, err := p.machine.PutMachineEnvelope(ctx, req(&symbolonv1.PutMachineEnvelopeRequest{VaultId: vault[:],
+				MachineId: mid[:], EnvelopeId: randBytes(16), Payload: []byte("env")}))
+			return err
+		}},
+		"BeginMachineSignIn": {"symbolon.v1.MachineService.BeginMachineSignIn", func(ctx context.Context, p *client) error {
+			_, err := p.machine.BeginMachineSignIn(ctx, req(&symbolonv1.BeginMachineSignInRequest{AccountId: owner.account[:], MachineId: mid[:]}))
+			return err
+		}},
+		"FinishMachineSignIn as the owner's machine": {"symbolon.v1.MachineService.FinishMachineSignIn", func(ctx context.Context, p *client) error {
+			begin, err := p.machine.BeginMachineSignIn(ctx, req(&symbolonv1.BeginMachineSignInRequest{AccountId: owner.account[:], MachineId: mid[:]}))
+			if err != nil {
+				return err
+			}
+			session := crypto.GenerateSessionKey().Public().Bytes()
+			sig := must(mkeys.Sign(auth.LabelSignIn, auth.SignInMessage(origin, owner.account[:], mid[:], begin.Msg.GetChallenge(), session)))
+			_, err = p.machine.FinishMachineSignIn(ctx, req(&symbolonv1.FinishMachineSignInRequest{ChallengeId: begin.Msg.GetChallengeId(),
+				Signature: sig.Bytes(), SessionKey: session}))
+			return err
+		}},
+		"ListMachineGrants": {"symbolon.v1.MachineService.ListMachineGrants", func(ctx context.Context, p *client) error {
+			_, err := p.machine.ListMachineGrants(ctx, req(&symbolonv1.ListMachineGrantsRequest{}))
+			return err
+		}},
+		"GetMachineEnvelopes of a granted vault": {"symbolon.v1.MachineService.GetMachineEnvelopes", func(ctx context.Context, p *client) error {
+			_, err := p.machine.GetMachineEnvelopes(ctx, req(&symbolonv1.GetMachineEnvelopesRequest{VaultId: vault[:]}))
+			return err
+		}},
+		"GetOwnerLog": {"symbolon.v1.MachineService.GetOwnerLog", func(ctx context.Context, p *client) error {
+			_, err := p.machine.GetOwnerLog(ctx, req(&symbolonv1.GetOwnerLogRequest{}))
+			return err
+		}},
+		"GetGrantedVaultLog of a granted vault": {"symbolon.v1.MachineService.GetGrantedVaultLog", func(ctx context.Context, p *client) error {
+			_, err := p.machine.GetGrantedVaultLog(ctx, req(&symbolonv1.GetGrantedVaultLogRequest{VaultId: vault[:]}))
+			return err
+		}},
+		"GetGrantedHeads of a granted vault": {"symbolon.v1.MachineService.GetGrantedHeads", func(ctx context.Context, p *client) error {
+			_, err := p.machine.GetGrantedHeads(ctx, req(&symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]}))
+			return err
+		}},
+		"GetGrantedItemBlobs of a granted vault": {"symbolon.v1.MachineService.GetGrantedItemBlobs", func(ctx context.Context, p *client) error {
+			_, err := p.machine.GetGrantedItemBlobs(ctx, req(&symbolonv1.GetGrantedItemBlobsRequest{VaultId: vault[:],
+				Refs: []*symbolonv1.ItemRef{{ItemId: item[:]}}}))
+			return err
+		}},
+	}
+	for k, v := range machineCalls {
+		calls[k] = v
 	}
 
 	columns, rows := readMatrix(t)

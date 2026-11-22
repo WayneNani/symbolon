@@ -20,6 +20,7 @@ const (
 	JoinedPasskey     = "passkey"
 	JoinedSecurityKey = "security-key"
 	JoinedRecovery    = "recovery"
+	JoinedMachine     = "machine" // the engine of a machine (05 §10, 07 MS-5)
 	StatusConfirmed   = "confirmed"
 	StatusUnconfirmed = "unconfirmed"
 	PinTOFU           = "tofu"
@@ -43,7 +44,17 @@ type ClientState struct {
 	Orgs       []OrgPin        `cbor:"orgs"`
 	Machines   []MachinePin    `cbor:"machines"`
 	Gossip     []GossipSeen    `cbor:"gossip"`
+	Switches   []Switch        `cbor:"switches,omitempty"`
 	Counter    uint64          `cbor:"counter"`
+}
+
+// Switch records a fork resolution the user accepted on this holder (FR-5, Engine.AcceptResolution): the own
+// account-log entry at the fork point that it abandoned, the resolve-fork entry of the accepted branch, and when.
+// Switches are kept in the order they were accepted.
+type Switch struct {
+	Abandoned LogRef `cbor:"abandoned"`
+	Resolve   LogRef `cbor:"resolve"`
+	At        uint64 `cbor:"at"`
 }
 
 // Logs are the high-water marks of the own account log and of org and vault logs (FR-1). A zero LogRef (zero hash)
@@ -137,7 +148,7 @@ func DecodeState(b []byte) (*ClientState, error) {
 	if s.V != stateVersion {
 		return nil, ErrState
 	}
-	if !oneOf(s.Joined, JoinedGenesis, JoinedPairing, JoinedPasskey, JoinedSecurityKey, JoinedRecovery) {
+	if !oneOf(s.Joined, JoinedGenesis, JoinedPairing, JoinedPasskey, JoinedSecurityKey, JoinedRecovery, JoinedMachine) {
 		return nil, ErrState
 	}
 	if !oneOf(s.Status, StatusConfirmed, StatusUnconfirmed) {

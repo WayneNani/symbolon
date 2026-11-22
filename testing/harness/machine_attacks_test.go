@@ -147,3 +147,69 @@ func TestRule_MS_CacheTTL(t *testing.T) {
 		t.Fatalf("machine wrote to the server: %v", w)
 	}
 }
+
+// TestSync_MachineGrantDelivery (05 §10 MA-2, VL-6): the server delivers a machine's TK envelopes (OI-34) and can
+// lie about them. An envelope of another vault, an envelope moved to another log position, a forged envelope or
+// none at all is not accepted (AcceptFrom); the real one, wherever the server claims it belongs among decoys, is.
+// A vault of another owner granted to the machine is refused by the trust anchor (MS-1).
+func TestSync_MachineGrantDelivery(t *testing.T) {
+	n := newNet(t)
+	owner := n.create("laptop")
+	prod, staging := secretsVault(t, owner), secretsVault(t, owner)
+	writeSecret(t, owner, prod, logs.NewID(), "KEY", "prod-value")
+	l := owner.d.Log()
+	m, err := machine.Init(n.ctx, machine.InitParams{Store: sync.NewMemStore(),
+		Platform: bytes.Repeat([]byte{0x25}, 32), Server: origin, Account: l.Account(),
+		Trust: crypto.Fingerprint(l.GenesisKid()), Now: func() uint64 { return n.clock },
+		Dial: func(id *machine.Identity) (sync.Transport, error) { return n.srv.Client("machine", id.ID()), nil }})
+	noErr(t, err)
+	grant := func(vault logs.ID) (uint64, []byte) {
+		req, err := m.Request("web-01")
+		noErr(t, err)
+		noErr(t, owner.e.SyncVaultLog(n.ctx, vault))
+		tk, err := owner.e.Keys().TK(items.ID(vault), 0)
+		noErr(t, err)
+		entry, g, err := machine.Approve(machine.ApproveParams{Vault: owner.e.VaultLog(vault), Name: "x",
+			Identity: owner.d.Identity(), Signer: logs.Signer{Account: l.Account(), Ref: l.Head()}, Request: req,
+			Typed: m.Identity().Fingerprint(), TKs: []crypto.Secret{tk}, Now: n.clock})
+		noErr(t, err)
+		noErr(t, owner.e.AppendVault(n.ctx, vault, []*logs.Entry{entry}))
+		n.back.SetRole(vault, m.Identity().ID(), memserver.RoleRead)
+		return entry.Seq, g.Envelope
+	}
+	pSeq, pEnv := grant(prod)
+	sSeq, sEnv := grant(staging)
+	tr := n.srv.Client("machine", m.Identity().ID())
+	forged := bytes.Clone(pEnv)
+	forged[len(forged)/2] ^= 1
+	zero := uint64(0)
+	for name, envs := range map[string][]sync.Envelope{
+		"none":          nil,
+		"other vault":   {{Payload: sEnv, LogSeq: &sSeq}},
+		"moved":         {{Payload: pEnv, LogSeq: &zero}},
+		"forged":        {{Payload: forged, LogSeq: &pSeq}},
+		"other's entry": {{Payload: sEnv, LogSeq: &pSeq}},
+	} {
+		if _, err := m.AcceptFrom(n.ctx, tr, "prod", prod, envs); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+		if len(m.State().Grants) != 0 {
+			t.Fatalf("%s: grant stored", name)
+		}
+	}
+	r, err := m.AcceptFrom(n.ctx, tr, "prod", prod, []sync.Envelope{{Payload: sEnv, LogSeq: &pSeq},
+		{Payload: forged, LogSeq: &pSeq}, {Payload: pEnv, LogSeq: &pSeq}})
+	noErr(t, err)
+	if v, _ := r.Entry.Secrets[0].Value(); v != "prod-value" {
+		t.Fatalf("machine reads %q", v)
+	}
+
+	// Another account's vault, granted to the machine: the owner is not the trust anchor.
+	other := n.create("stranger")
+	foreign := secretsVault(t, other)
+	n.back.SetRole(foreign, m.Identity().ID(), memserver.RoleRead)
+	seq := uint64(1)
+	if _, err := m.AcceptFrom(n.ctx, tr, "foreign", foreign, []sync.Envelope{{Payload: pEnv, LogSeq: &seq}}); !errors.Is(err, machine.ErrTrust) {
+		t.Fatalf("foreign vault: %v", err)
+	}
+}

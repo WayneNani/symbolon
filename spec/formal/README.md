@@ -208,3 +208,23 @@ it as the residual limit stated in AB-3 and CF-5.
 - **Human factors**: the user typing the pairing code into the wrong device, a social-engineered attacker device in
   pairing, names shown during pairing.
 - **Availability** (the server can always refuse service).
+
+## TODO: fork resolution by a removed authority (phase-1 security review)
+
+Found by review, not by a model, and fixed in the implementation (03 FR-5 as amended, `logs.AccountLog.Resolve`,
+regression tests `TestResolveForkUndoesRemoval`, `TestResolveForkRemovedDevice` in `core/logs` and
+`TestRule_FR_ResolveForkRemovedAuthority` in `testing/harness`): before the fix a client switched branches on its own
+whenever a served branch carried a `resolve-fork` that abandoned its entry. The resolve-fork was checked only on the
+**candidate** branch (signer active there at `abandoned.seq − 1`), so a removed authority (a stolen device, or a used
+recovery code) and the server could fork before the removal, re-activate the removed authority there, add a recovery
+authority of their own, resolve, remove the owner's device and install an attacker identity; up-to-date clients then
+switched silently. The fix makes a fork a hard stop until the user accepts a resolution explicitly and checks the
+candidate against the client's own branch (resolver active there, no entries by authorities removed there, removals of
+its active authorities only by its active authorities; authorities removed there stay distrusted for AK delivery).
+
+- **M3 (TODO):** extend the log-authorisation model by fork resolution: two branches, `resolve-fork`, and the
+  acceptance rule FR-5 evaluated against the client's own branch; query that an accepted branch never re-activates an
+  authority removed in the client's branch and that every accepted removal of an active authority is authorised in it.
+- **M4 (TODO):** add the attacker capability "removed authority + server present a resolving branch" to the removal
+  and rotation model and show that a client that saw the rotation does not deliver a later AK to the removed
+  authority (also not after an explicit resolution, `Saved.Distrust`). The `.pv` files are unchanged until then.

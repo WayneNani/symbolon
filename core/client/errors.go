@@ -33,8 +33,11 @@ const (
 	ErrProtocol Error = "client: malformed server response"
 	// ErrLimit: the server's responses to one operation exceed the configured size limit.
 	ErrLimit Error = "client: server response exceeds the size limit"
-	// ErrServer: the server failed (internal error, unavailable) or answered with an unexpected code.
+	// ErrServer: the server failed (internal error) or answered with an unexpected code.
 	ErrServer Error = "client: server error"
+	// ErrUnavailable: the server could not be reached or answered Unavailable (connection refused, DNS, TLS
+	// handshake timeout, a proxy without upstream). Machines may then use their cache (spec/07 MS-3).
+	ErrUnavailable Error = "client: server unavailable"
 )
 
 // codes maps the Connect codes the server answers with (server/README.md) to the errors of this package and
@@ -49,6 +52,7 @@ var codes = map[connect.Code]error{
 	connect.CodeInvalidArgument:    sync.ErrInvalid,
 	connect.CodeUnauthenticated:    ErrUnauthenticated,
 	connect.CodeUnimplemented:      ErrUnimplemented,
+	connect.CodeUnavailable:        ErrUnavailable,
 }
 
 // mapErr wraps an error of a Connect call so that it matches the corresponding sentinel. Errors without a Connect

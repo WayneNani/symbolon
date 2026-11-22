@@ -330,7 +330,7 @@ func (a authServer) RevokeAuthority(ctx context.Context, req *connect.Request[sy
 
 func (a authServer) SignOut(ctx context.Context, _ *connect.Request[symbolonv1.SignOutRequest]) (*connect.Response[symbolonv1.SignOutResponse], error) {
 	s, _ := auth.SessionFrom(ctx) // the interceptor admits only authenticated callers
-	id := store.Identity{Account: s.Account, Privileges: s.Privileges}
+	id := store.Identity{Account: s.Account, Machine: s.Machine, Privileges: s.Privileges}
 	if err := a.st.RevokeSession(ctx, id, s.TokenHash); err != nil {
 		return nil, toConnect(ctx, err)
 	}

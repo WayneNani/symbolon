@@ -50,6 +50,9 @@ func (d *Device) ResolveFork(p ResolveParams) (*Output, error) {
 	}
 	nb.wholesale = true
 	d.base = nb
+	for _, k := range oldLog.RemovedKids() {
+		d.distrust[k] = true // removed on the branch this device leaves: never sealed an AK again
+	}
 	d.log, d.ak, d.akEpoch, d.acked = branch, ak, epoch, branch.Len()
 	b := newBuilder(branch, d.opts.now())
 	var envs []Envelope
@@ -63,8 +66,10 @@ func (d *Device) ResolveFork(p ResolveParams) (*Output, error) {
 		envs = append(envs, sealAK(branch.Account(), rk, d.keys.Bundle(), e.Hash(), nil, logs.AKPayload{AK: ak}))
 	}
 	b.add(logs.TypeResolveFork, logs.ResolveForkBody{Abandoned: p.Abandon}, rk)
+	// The recovery authority signs the removals: it is active on every branch that accepts this resolution (FR-5
+	// requires removals of authorities active there to be signed by an authority active there).
 	for _, id := range p.Remove {
-		b.add(logs.TypeRemoveAuthority, logs.RemoveAuthorityBody{Authority: id}, d.keys)
+		b.add(logs.TypeRemoveAuthority, logs.RemoveAuthorityBody{Authority: id}, rk)
 	}
 	out, err := d.rotate(b, logs.ReasonFork, p.Personal)
 	if err != nil {

@@ -1,0 +1,19 @@
+// Package crypto is the only place in Symbolon that touches cryptographic primitives. It implements the binding
+// decisions A1–A11 and A14 of spec/review-draft0.md section A:
+//
+//   - labels, SHA-256, HKDF-SHA-256, len16 and the labelled HMAC-SHA-256 MAC (A1, spec 01 §2),
+//   - the context-committing AEAD CAEAD and key wrapping (A2, A3),
+//   - hybrid Ed25519 + ML-DSA-65 signatures with strict Ed25519 verification (A4, A5),
+//   - key bundles and their 32-byte identifiers (A6),
+//   - HPKE with X-Wing and signcryption (A7, A8),
+//   - deterministic and random authority keys (A9),
+//   - recovery and pairing codes (A10), safety numbers (A11) and fingerprints (A14).
+//
+// Every function that consumes untrusted bytes validates sizes before it allocates, never panics and returns one
+// of the typed errors in errors.go. Error strings never contain key material. Secret byte strings use the Secret
+// type, which refuses to be printed.
+//
+// A few calls into the standard library can only fail on programming errors (for example a fixed-size key of the
+// wrong size). Those go through must, which panics; they are never reachable from untrusted input because the
+// input has been validated before.
+package crypto

@@ -1,0 +1,225 @@
+# Umsetzungsplan Symbolon
+
+Stand 2026-11-22. **Phase 0 läuft:** Repo-Gerüst, CI und `core/cbor` sind fertig. Spezifikation Entwurf 1 liegt vor,
+die Modelle M1, M2 und M4 sind gerechnet, `core/crypto` entsteht.
+
+Detaillierung von Abschnitt 14 des Konzepts. Normativ ist `spec/`; dieser Plan folgt den Entscheidungen aus
+[spec/review-draft0.md](../spec/review-draft0.md) und dem Befund F1 der formalen Modelle. Jede Phase endet mit einem
+Zustand, den man wirklich benutzt, und mit einem **Gate**. Die nächste Phase beginnt erst, wenn das Gate erfüllt ist.
+Arbeitspakete (AP) haben eine grobe Größe: **S** (Tage), **M** (1–2 Wochen), **L** (mehrere Wochen), **XL** (mehr als
+ein Monat). Das sind Relativgrößen für einen Entwickler mit KI-Unterstützung, keine Zusagen.
+
+## Übersicht
+
+| Phase | Ziel | Ergebnis für dich | Gate |
+|---|---|---|---|
+| **0** | Spezifikation und Machbarkeit | Belastbare Spezifikation, Risiken geklärt, Repo und CI stehen | G0: M1, M2, M4 bewiesen, Testvektoren, PRF-Matrix, Spikes grün, **externes Spec-Review** |
+| **1** | Kern, Server, CLI | Persönlicher Tresor im Terminal; Homelab-Dienste holen ihre Secrets aus Symbolon | G1: Homelab nutzt es, Harness grün, Wiederherstellung getestet, **externes Core-Review** |
+| **2** | Desktop, Browser, Teilen, Familie | Täglicher Einsatz auf allen Rechnern; Teilen in der Familie, Freigabe-Links | G2: Ersetzt den bisherigen Manager am Desktop; Review der Teilen-Protokolle |
+| **3** | Mobil und Team | iOS und Android mit Autofill; Team mit Quorum, Richtlinien, Notfallzugriff, Anfrage-Links | G3: Familie und Team sind umgestiegen |
+| **4** | Broker, Transparenz, Desktop-Werkzeuge | CI ohne langlebige Secrets, Kubernetes, SSH-Agent, Agenten-Freigaben | G4: CI und Kubernetes produktiv |
+| **5** | Härtung und Version 1.0 | Vollständiges Audit, öffentliche Ankündigung | G5: Audit ohne offene kritische Befunde |
+
+```
+Phase 0 ──[Spec-Review]──► Phase 1 ──[Core-Review]──► Phase 2 ──► Phase 3 ──► Phase 4 ──► Phase 5 ──► nach 1.0
+              │                                          ▲
+              └─ Spikes gomobile und RP-ID (aus Phase 0) senken das Risiko von Phase 2 und 3 früh
+```
+
+## Was für alle Phasen gilt
+
+- **Erst Spezifikation, dann Code.** Jede Änderung am Format oder an einem Protokoll ändert zuerst `spec/`, dann die
+  Testvektoren, dann den Code, in einem PR.
+- **Gates aus go-rls-template** in der CI ab dem ersten Commit: Linter, Zugriffsmatrix, Invarianten der Datenbank,
+  `govulncheck`, gitleaks, zizmor, signierte Releases. Dazu die Abhängigkeits-Allowlist (Review A15, depguard).
+- **Teststrategie** wie unten beschrieben (Review C). Sie gilt ab dem ersten Commit.
+- **Harness „bösartiger Server“:** Jede Zeile von `spec/06` existiert ab Phase 0 als Test, übersprungen bis zur Phase,
+  die sie umsetzt. Jede neue Funktion bringt ihre Manipulationstests mit.
+- **Dogfooding im Homelab:** Jede Phase läuft zuerst bei dir. Wertvolle persönliche Secrets erst nach dem Core-Review
+  (G1). Geteilte wertvolle Secrets erst nach dem Review der Teilen-Protokolle (G2).
+- **Definition of Done für jedes AP:** Spezifikation aktuell, Tests einschließlich Negativtests, Harness-Fälle,
+  Zugriffsmatrix, Doku für Nutzer, keine offenen Lint-Ausnahmen.
+
+## Teststrategie (verbindlich, Review C)
+
+| # | Regel | Wo |
+|---|---|---|
+| 1 | Anweisungsabdeckung 100 % für `core/crypto`, `core/cbor`, `core/logs`, `core/items`; ≥ 95 % für den Rest von `core/`; ≥ 85 % für `server/` | `make cover`, CI |
+| 2 | **MC/DC durch Konstruktion** in den strengen Paketen: jede Entscheidung hat genau eine Bedingung (kein `&&`/`\|\|` in `if`, `for`, `switch`), geprüft vom Analyzer `tools/singlecond`. Dann ist Bedingungsabdeckung (gobco, 100 %) gleich MC/DC. Sonst gobco ≥ 95 % und MC/DC-Tabellen | `make condcov`, CI |
+| 3 | Mutationstests mit `gremlins` auf `core/`, nächtlich, Wirksamkeit ≥ 85 % | nächtlicher Lauf |
+| 4 | Modellbasierte Tests mit `pgregory.net/rapid` (nur Test): Logs abspielen gegen eine kleine Referenz-Zustandsmaschine | `core/logs`, Harness |
+| 5 | Wycheproof-Vektoren für Ed25519, X25519, ChaCha20-Poly1305/XChaCha; eigene Vektoren mit je einer verletzten Regel | `spec/test-vectors` |
+| 6 | Differenzieller CBOR-Test in der CI gegen Python `cbor2` (beide dekodieren, Annahme und Werte vergleichen) | CI |
+| 7 | Fuzzing für jeden Parser; kurz in der CI, lang nächtlich (später ClusterFuzzLite) | `make fuzz` |
+| 8 | Harness: jede Zeile von `spec/06` als Test ab Phase 0; Meta-Test prüft die Vollständigkeit | `testing/harness` |
+| 9 | Golden-Tests für die Schnittstellen der Clients: Wails-Bindings, `gomobile`-Exporte, Native-Messaging-Nachrichten | ab 2.2, 2.4, 3.1 |
+
+## Entwicklungsumgebung
+
+- Der Entwicklungsrechner arbeitet in einer **Distrobox**. Container laufen über das Podman des Hosts:
+  `distrobox-host-exec podman …`.
+- Postgres für Server-Tests läuft so als Container.
+- ProVerif läuft im Container aus `tools/proverif/Containerfile`. ProVerif kommt dort über opam, weil Debian und Ubuntu
+  kein Paket haben. Aufruf: `PROVERIF="distrobox-host-exec podman run --rm -v $PWD:/work:Z localhost/symbolon-proverif:latest" ./run.sh`
+  in `spec/formal`.
+- Lokale Läufe sind gedrosselt (`make`-Ziele mit `nice` und `-p 4`), siehe `docs/engineering.md`.
+
+---
+
+## Phase 0: Spezifikation und Machbarkeit
+
+| AP | Inhalt | Größe | Ergebnis |
+|---|---|---|---|
+| 0.1 | **Repo und CI:** öffentliches GitHub-Repo, Rulesets, CODEOWNERS, Renovate, signierte Commits, CI-Skelett, `SECURITY.md` mit privatem Meldeweg (Review H6c), Abhängigkeits-Allowlist mit depguard (A15). **Erledigt:** Gerüst, CI, Coverage-Gates, `core/cbor` | S | Repo online, Merge nur über PR |
+| 0.2 | **Spezifikation Entwurf 1:** alle Entscheidungen aus `review-draft0.md` eingearbeitet (Sigchain aus Autoritäten, Kopplung per Code, hybride Signaturen, flacher Hash, feste RP-ID). **Erledigt.** Danach Entwurf 2 mit den Ergebnissen aus 0.3, 0.5, 0.6, 0.10 | M | `spec/` ohne offene Punkte für Phase 1 |
+| 0.3 | **Formale Modelle für G0:** M1 Kopplung, M2 Signcryption und Freigabe, M4 Autoritäten, Wiederherstellung und Rotation. **Gerechnet;** Befund F1 (frische Geräte) ist in Entwurf 1 behoben, M4 wird auf „unbestätigte Geräte“ umgestellt | L | Alle Queries bewiesen oder Spezifikation korrigiert |
+| 0.4 | **Kern-Krypto und Testvektoren:** `core/crypto` nach `spec/01`, Generator `internal/testvectors`, Negativfälle mit je einer verletzten Regel; Werkzeuge der Teststrategie (gobco, gremlins, rapid, `tools/singlecond`, Wycheproof, CBOR-Differenztest) | M | Vektoren für jede Konstruktion aus Phase 0 |
+| 0.5 | **Interop-Spike Krypto:** HPKE mit X-Wing zwischen Go, CryptoKit und Android (OI-1); X-Wing-Schlüssel aus Komponenten (OI-15) | M | Entscheidung zu OI-1 und OI-15 |
+| 0.6 | **PRF-Matrix:** Testseite und Geräte mit RP-ID `symbolon.tools` auf macOS, Windows, Linux (YubiKey, Handy per Hybrid), iOS, Android; synchronisierte und gerätegebundene Passkeys; `largeBlob` (OI-20) | S | Tabelle 9.5 bestätigt oder korrigiert |
+| 0.7 | **Spike Clients:** Go-Kern minimal über `gomobile` in einer iOS- und einer Android-App; Wails-Fenster auf allen drei Desktops; Entscheidung Wails v2 oder v3 | M | Risiko für Phase 2 und 3 bewertet |
+| 0.8 | **Harness-Gerüst:** Mutationen, typisierte Fehler, jede Zeile von `spec/06` als übersprungener Test, Meta-Test | S | `testing/harness` mit Allowlist der Phasen |
+| 0.9 | **Markenprüfung** TMview (EU, DE, US, Klassen 9 und 42) | S | Name abgesichert oder Wechsel vor Phase 1 |
+| 0.10 | **Nativer RP-ID-Spike (Review H5):** Domain `symbolon.tools` registrieren (**du**), DNSSEC, CAA, nur `apple-app-site-association` und `assetlinks.json`; Android-App meldet sich mit Passkey und PRF für diese RP-ID an, ein selbst gehosteter Testserver prüft die Assertion. iOS, sobald ein Mac-Runner da ist (OI-13) | M | RP-ID-Modell bestätigt |
+| 0.11 | **Client-Zustand `spec/07`:** Hochwassermarken, Köpfe, Pins, Mindestversion, Bestätigungsstatus, Übergabe bei Kopplung, Cache der Maschinen. **Entwurf 1 erledigt** | S | Grundlage für 1.3 und 1.4 |
+| 0.12 | **Externes Spec-Review (Review H6a):** bezahltes Review der Spezifikation durch eine Kryptografin oder einen Kryptografen. Budget entscheidest du; empfohlen | M | Befunde eingearbeitet |
+
+**Gate G0:** M1, M2 und M4 bewiesen. Testvektoren für alle Konstruktionen aus `spec/01` vollständig. PRF-Matrix
+bestätigt. Spikes (gomobile, Wails, RP-ID auf Android) ohne K.-o.-Kriterium. Markenprüfung ohne Konflikt. Externes
+Spec-Review erledigt (wenn das Budget freigegeben ist).
+
+## Phase 1: Kern, Server, CLI
+
+Ziel: Du verwaltest persönliche Einträge im Terminal, und erste Homelab-Dienste holen ihre Secrets aus Symbolon.
+
+| AP | Inhalt | Größe | Hängt ab von |
+|---|---|---|---|
+| 1.1 | **Server-Gerüst aus go-rls-template:** OIDC raus, WebAuthn mit RP-ID `symbolon.tools` rein, Anmeldung von Autoritäten und Maschinen per signierter Challenge, an Geräte gebundene Tokens (OI-9), Proto-Verträge für Konto, Logs, Umschläge, Blobs, Sync, Kopplung und Gossip; Personas der Zugriffsmatrix, RLS-Schema | L | 0.1, 0.2 |
+| 1.2 | **Kern-Krypto fertig:** alle Vektoren, Fuzzing, Wycheproof, Abdeckung und MC/DC nach Teststrategie | M | 0.4 |
+| 1.3 | **Kern Logs und Einträge:** Konto-Log als Sigchain, persönliches Tresor-Log, Einträge (IK pro Revision), Tresor-Köpfe mit flachem Hash, Sync-Client, Rollback- und Fork-Erkennung, Client-Zustand nach `spec/07`; modellbasierte Tests mit rapid | L | 1.2, 0.11 |
+| 1.4 | **Konto-Lebenszyklus:** Anlegen, Passkey mit PRF (CLI: Security-Key über `libfido2` mit `hmac-secret`, keine Browser-Übergabe), Recovery-Codes als Autoritäten mit Ausdruck als PDF, **Kopplung per getipptem Code**, unbestätigte Geräte und Kopf-Bestätigung (Befund F1), Kopf-Abgleich zwischen eigenen Geräten, Entfernen mit Rotation, Wiederherstellung, Fork-Auflösung | L | 1.1, 1.3 |
+| 1.5 | **CLI für Einträge:** anlegen, suchen, anzeigen, kopieren (Zwischenablage mit Ablauf), TOTP, Generator, Verlauf; Import aus Bitwarden-JSON und CSV in eigenem Prozess; verschlüsselter Export | M | 1.3 |
+| 1.6 | **Secret Store:** Projekte und Umgebungen, Referenzen `symbolon://`, `run`, `read`, `inject`; Maschinen (`machine init` mit Vertrauensanker, `machine approve` mit Fingerabdruck); verschlüsselter Cache mit TTL; Podman-Secret-Treiber; systemd-Beispiel | L | 1.3, 1.4 |
+| 1.7 | **Harness:** alle Zeilen der Angriffsmatrix mit Phase 1 grün | M | 0.8, 1.3 |
+| 1.8 | **Betrieb und Server-Härtung:** Container-Image, `symbolon-admin`, Bereitstellung im Homelab (VM, Caddy, PBS, Monitoring), Backup und getestete Wiederherstellung; ausgehender Verkehr verboten (egress deny), systemd-Sandbox, Root-Dateisystem nur lesbar | M | 1.1 |
+| 1.9 | **Migrationsrahmen:** Zwangsmigration zwischen Formatversionen (R6), `set-min-version`, Sperre alter Formate im Client; Test mit einer künstlichen Version 2 | M | 1.3 |
+| 1.10 | **Release-Vertrauen (Review H6b):** reproduzierbare Builds vor dem Signieren prüfen; Release-Artefakte zusätzlich mit einem **Offline-Hardware-Schlüssel** (YubiKey, bei dir) signieren; cosign bleibt zweite Signatur | S | 0.1 |
+| 1.11 | **Externes Core-Review (Review H6a):** `core/`, Server-Protokolle, CLI-Kopplung. Budget entscheidest du; empfohlen | M | 1.2–1.4 |
+
+**Gate G1:** Mindestens ein Homelab-Dienst (z. B. das API-Gateway) läuft mit Secrets aus Symbolon. Harness für
+Phase 1 grün. Wiederherstellung mit Recovery-Code und Server-Restore aus Backup getestet. Core-Review erledigt, Befunde
+behoben. Erst danach wertvolle persönliche Secrets.
+
+## Phase 2: Desktop, Browser, Teilen, Familie
+
+Ziel: Symbolon ersetzt deinen bisherigen Passwortmanager am Desktop. Teilen in der Familie und nach außen.
+
+| AP | Inhalt | Größe | Hängt ab von |
+|---|---|---|---|
+| 2.1 | **UI-Bausteine (React):** Umsetzung der Mockups mit shadcn/ui; Hauptansicht, Befehlspalette, Eintrag, Sicherheitscenter; axe-Tests | L | 0.7 |
+| 2.2 | **Desktop-App (Wails)** für macOS, Windows, Linux: Entsperren mit Touch ID, Windows Hello, Polkit; Geräte-KEK in Secure Enclave bzw. TPM; schmale Bindings mit Golden-Tests | L | 1.3, 2.1 |
+| 2.3 | **Passkey-Anmeldung** über die Plattform-APIs mit RP-ID `symbolon.tools` (AuthenticationServices, webauthn.dll, libfido2) | M | 2.2, 0.6, 0.10 |
+| 2.4 | **Browser-Erweiterung** (Chrome, Edge, Firefox; Safari folgt mit der macOS-Signierung): Native-Messaging-Host mit **Zuordnungsschlüssel** zwischen Erweiterung und App, Golden-Tests der Nachrichten, Autofill, Speichern. **Kein Passkey-Anbieter** in der Erweiterung (nach 1.0, nur Linux) | XL | 2.2 |
+| 2.5 | **Teilen:** Sicherheitsnummern, Pins, Freigaben per Signcryption im Tresor-Log, Familie als Organisation, Gruppen als Listen im Org-Log (im Client zu direkten Freigaben expandiert), Rotation, Re-Anchoring nach Konto-Rotation, Liste „ändern“. **Braucht M3 und M5** | L | 1.3, 0.3 |
+| 2.6 | **Anhänge, Papierkorb, Verlauf** mit Vergleich | M | 1.3 |
+| 2.7 | **`symbolon-share` mit Freigabe-Links:** AES-256-GCM mit UtC und PBKDF2 in WebCrypto, Empfängerseite ohne Fremdcode (reproduzierbar, Hash veröffentlicht). Keine E-Mail-Bestätigung, kein SMTP, keine Anfrage-Links (Phase 3). **Braucht M6** | L | 1.1, 0.3 |
+| 2.8 | **Gesundheit:** HIBP mit k-Anonymität, schwache und mehrfach genutzte Passwörter, Hinweise auf Passkey- und 2FA-fähige Seiten aus lokal gespeicherten Listen. Kein Icon-Proxy (Phase 3) | M | 2.1 |
+| 2.9 | **Konto löschen und Datenexport (DSGVO), Audit pro Abruf:** Löschung im Server mit dem, was für geteilte Logs bleiben muss (OI-5); Audit jedes Abrufs im Server, Ansicht für Tresor-Admins | M | 1.1, 2.5 |
+| 2.10 | **Release-Technik:** Notarisierung (Apple), Authenticode (Windows), Flatpak, Stores der Erweiterungen, GitHub-Environments mit Freigabe; **Auto-Update mit TUF** (`go-tuf`, Offline-Root, Schwellwert, Schutz gegen Rollback) | M | 2.2, 2.4, 1.10 |
+
+**Gate G2:** Du nutzt Symbolon täglich auf allen Rechnern. Harness für Teilen, Gruppen und Links grün. Review der
+Teilen-Protokolle (Freigaben, Gruppen-Expansion, Freigabe-Links) mit erledigten Befunden. Erst danach geteilte
+wertvolle Secrets.
+
+## Phase 3: Mobil und Team
+
+Ziel: Familie und Team steigen um.
+
+| AP | Inhalt | Größe | Hängt ab von |
+|---|---|---|---|
+| 3.1 | **Mobile Schnittstelle des Kerns** über `gomobile`: stabile API mit Golden-Tests der Exporte, Speicherbudget für Autofill-Erweiterungen | M | 0.7, 1.3 |
+| 3.2 | **iOS-App** (SwiftUI) mit AutoFill Credential Provider (Passwörter, Passkeys, Codes), Secure Enclave, Face ID; Kopplung per Kamera (QR mit demselben Code) | XL | 3.1 |
+| 3.3 | **macOS Credential Provider** mit dem Swift-Code von iOS | M | 3.2 |
+| 3.4 | **Android-App** (Kotlin/Compose) mit Credential-Manager-Provider und Autofill-Dienst, StrongBox | XL | 3.1 |
+| 3.5 | **Team:** Quorum-Vorschläge (M1), Richtlinien, optionale CA, Admin-Ansichten, Ein- und Austritt | L | 2.5 |
+| 3.6 | **Notfallzugriff:** Shamir k-von-n (k ≥ 2) mit Wartezeit und Widerspruch; Spezifikation und Modell zuerst (OI-18) | M | 2.5 |
+| 3.7 | **Import und Export** über FIDO CXP/CXF, weitere Importe (1Password, KeePass KDBX) | M | 1.5 |
+| 3.8 | **Benachrichtigungen ohne Inhalt:** ntfy für Android, APNs für iOS (nur „es gibt Neues“) | S | 3.2, 3.4 |
+| 3.9 | **Anfrage-Links und E-Mail-Bestätigung:** Anfrage-Links nach Review M3 (**braucht M7**, ML-KEM im Browser OI-11); E-Mail-Bestätigung und SMTP für Freigabe-Links (OI-17) | L | 2.7 |
+| 3.10 | **Befristete Freigaben, Zugriffsanfragen, Break-Glass** | M | 3.5 |
+| 3.11 | **Icon-Proxy** als eigener, optionaler Dienst ohne Kontobezug | S | 2.8 |
+
+**Gate G3:** Familie und Team arbeiten produktiv. Autofill auf beiden Handy-Plattformen. Barrierefreiheits-Tests
+(XCUITest-Audit, Espresso `AccessibilityChecks`) grün.
+
+## Phase 4: Broker, Transparenz, Desktop-Werkzeuge
+
+| AP | Inhalt | Größe |
+|---|---|---|
+| 4.1 | **`symbolon-broker`:** OIDC für GitHub und Forgejo Actions, kurzlebige Secrets, dynamische Postgres-Nutzer, SSH-CA | XL |
+| 4.2 | **Transparenz-Log** für Identitätsschlüssel; Abgleich der Köpfe mit Kontakten oder einem Zeugen (auch für Wiederherstellung nach Totalverlust) | L |
+| 4.3 | **Desktop-Werkzeuge:** SSH-Agent mit Bestätigung, Git-Signatur, Auto-Type | M |
+| 4.4 | **Richtlinie „IdP erforderlich“** (OIDC) und Verzeichnis-Vorschläge (LLDAP, SCIM) | M |
+| 4.5 | **Kubernetes:** Provider für den External Secrets Operator | M |
+| 4.6 | **KI-Agenten:** Freigabe pro Nutzung per Push; Proxy, der Zugangsdaten erst auf dem Weg ins Netz einsetzt | M |
+
+Hybride Signaturen sind kein Arbeitspaket mehr: Sie gelten ab Version 1 (Review A4).
+
+**Gate G4:** CI-Jobs ohne langlebige Secrets; ein Kubernetes-Dienst bezieht Secrets über den Provider.
+
+## Phase 5: Härtung und 1.0
+
+| AP | Inhalt | Größe |
+|---|---|---|
+| 5.1 | Vollständiges externes Audit (Krypto, Code, Clients) und Pentest des Servers und von `symbolon-share` | L |
+| 5.2 | Prüfung der reproduzierbaren Builds durch Dritte; Signaturkette dokumentiert | M |
+| 5.3 | Doku für Nutzer und Betreiber, Bedrohungsmodell öffentlich | M |
+| 5.4 | Öffentliche Ankündigung, App-Stores | S |
+
+**Nach 1.0:** Passkey-Anbieter in der Browser-Erweiterung, nur für Linux (die Betriebssysteme haben eigene
+Anbieter-Schnittstellen, die zuerst kommen).
+
+---
+
+## Formale Modelle und Gates (Review M9)
+
+| Modell | Muss bewiesen sein vor |
+|---|---|
+| M1 Kopplung, M2 Signcryption und Freigabe, M4 Autoritäten und Rotation | G0 |
+| M3 Log-Prüfung mit Quorum, M5 Entfernen und Epochen | AP 2.5 |
+| M6 Freigabe-Link | AP 2.7 |
+| M7 Anfrage-Link | AP 3.9 |
+
+## Parallel bearbeitbar
+
+Für die Aufteilung auf mehrere Sitzungen oder Mitwirkende; innerhalb einer Phase unabhängig voneinander:
+
+| Phase | Parallele Stränge |
+|---|---|
+| 0 | 0.3 · 0.4 · 0.5 · 0.6 · 0.7 · 0.8 · 0.10 (0.2 bündelt die Ergebnisse, 0.12 danach) |
+| 1 | 1.1 + 1.8 (Server, Betrieb) · 1.2 → 1.3 (Kern) · 1.7 (Harness) · 1.10 (Release) — 1.4 bis 1.6 und 1.9 danach, 1.11 am Ende |
+| 2 | 2.1 (UI) · 2.5 (Teilen) · 2.7 (Links) · 2.8 (Gesundheit) · 2.9 (DSGVO, Audit) — 2.2 → 2.3/2.4 nacheinander |
+| 3 | 3.2 + 3.3 (Apple) · 3.4 (Android) · 3.5 + 3.6 + 3.10 (Team, Notfall) · 3.7 (Import) · 3.9 (Links) |
+
+## Risiken
+
+| Risiko | Auswirkung | Gegenmaßnahme | Wann geklärt |
+|---|---|---|---|
+| PRF nicht überall verfügbar (Windows Hello, Linux) | Komfortverlust | Kopplung per Code als Standardweg | 0.6 |
+| RP-ID `symbolon.tools` funktioniert auf einer Plattform nicht wie geplant | Passkeys nur eingeschränkt | früher Spike 0.10; Rückfall: Kopplung und Security-Keys | 0.10 |
+| Kein Mac-Runner für den iOS-Teil des Spikes | iOS-Risiko bleibt länger offen | GitHub-gehosteter macOS-Runner im öffentlichen Repo (OI-13) | 0.10 / Phase 1 |
+| `gomobile` zu schwach für Autofill-Erweiterungen (Speicher, API) | Phase 3 verzögert sich | früher Spike 0.7; Notfallplan: Kern nach Rust portieren | 0.7 |
+| Wails v3 nicht stabil | Desktop-Arbeit doppelt | v2 nehmen, später migrieren | 0.7 |
+| ML-KEM im Browser (Anfrage-Seite) ohne geprüfte Bibliothek | Anfrage-Links verzögert | Anfrage-Links erst in Phase 3; neu bewerten | 3.9 |
+| Budget für externe Reviews fehlt | Fehler bleiben länger unentdeckt | Review-Pakete klein schneiden; Spec zuerst | G0, G1 |
+| Store-Prüfungen (Apple, Google, Chrome, Mozilla) | Verzögerungen | früh einreichen, Testflight und interne Tracks | 2.10, 3.2, 3.4 |
+| Kryptografischer Designfehler | Grundsätzlich | formale Modelle, Harness, Reviews an G0 und G1, Audit in Phase 5 | laufend |
+| Ein-Personen-Projekt (Bus-Faktor) | Wartung | Spezifikation und Tests so, dass andere übernehmen können; offenes Repo | laufend |
+
+## Nächste Schritte
+
+1. AP 0.10: Domain `symbolon.tools` registrieren, DNSSEC und CAA einschalten. **Machst du.**
+2. AP 0.9: TMview-Suche (machst du selbst, 15 Minuten).
+3. AP 0.4: `core/crypto` gegen Entwurf 1 fertigstellen (Umschläge mit `entry`-Kontext, MAC-Labels, neue Wrap-AD).
+4. AP 0.3: M4 auf unbestätigte Geräte umstellen; M3 und M5 vorbereiten.
+5. AP 0.6 und 0.10: PRF-Testseite und Android-Spike mit der RP-ID.
+6. AP 0.12: Budget für das Spec-Review entscheiden und Angebot einholen.

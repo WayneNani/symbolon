@@ -1,0 +1,148 @@
+# 07 Client state
+
+Draft 1 (new, review M9). Freshness (G6), key authenticity (G4) and downgrade protection (G5) depend on state the
+client keeps between runs. This file fixes what that state is, how it is protected, how it is handed over, and what a
+client without it can and cannot detect.
+
+## 1. Scope
+
+Persistent state exists per **holder**: a device authority (apps, desktop, CLI) or a machine. It contains no secret that
+the server holds a copy of, and the server never receives it in clear. Everything in it can be rebuilt from the server
+except the freshness information (high-water marks, heads, pins); losing it weakens detection (§8), never
+confidentiality of existing data.
+
+## 2. Content
+
+```
+ClientState = {
+  v:           1,
+  holder:      id,                                     # device authority id
+  account:     AccountRef,                             # own account (genesis kid pinned at creation or pairing)
+  server:      text,                                   # server origin
+  joined:      "genesis" | "pairing" | "passkey" | "security-key" | "recovery",
+  status:      "confirmed" | "unconfirmed",            # §4
+  min_version: uint,                                   # §2.1
+  ak_epoch:    uint,                                   # newest AK epoch held in the local cache
+  logs:        { account: LogRef, orgs: [ { id, hwm: LogRef } ], vaults: [ { id, hwm: LogRef } ] },
+  heads:       [ { vault: id, seq: uint, hash: hash } ],          # last accepted head per vault (HD-2)
+  peers:       [ Pin ],
+  orgs:        [ { org: OrgRef, state: "tofu" | "verified", since: uint } ],
+  machines:    [ { machine: id, kid: kid, verified: uint } ],      # fingerprints this user compared (MK-2)
+  gossip:      [ { authority: id, counter: uint, seen: uint } ],   # §7
+  counter:     uint                                                 # write counter of this state file
+}
+Pin = { account: AccountRef, state: "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
+      # seen = highest validated position of that account's log
+```
+
+Arrays are sorted by their first field and contain each id once.
+
+### 2.1 Minimum format version
+
+- CS-1: `min_version` = max(the client's built-in minimum, `min_version` of the own account log). It never decreases.
+  Objects with a lower `v` are rejected (`ErrUnsupportedVersion`, G5, BW10–BW12). A forced migration (R6) raises the
+  built-in minimum in a client release and then `set-min-version` in the account log.
+
+### 2.2 Key material next to the state
+
+Stored by the platform module beside the state file, never in it:
+
+| Object | Protection | Rule |
+|---|---|---|
+| device authority seed | `Wrap(KEK_dev, "authority", {authority}, seed)` | DV-1 |
+| AK cache | `Wrap(KEK_dev, "ak", {account, authority, epoch}, AK_e)`, newest epoch only; older epochs via `ak-prev` | AK-5 |
+| state key | `Wrap(KEK_dev, "state-key", {holder}, K_state)`, `K_state = random(32)` | §3 |
+
+`KEK_dev` requires user presence (DV-3). Passkey and recovery authorities have no stored key material (02 §3.1).
+
+## 3. Protection
+
+- CS-2: the state file and every local cache file (log entries, signed heads, item blobs, envelopes, the decrypted
+  search index) are encrypted as `CAEAD(K_state, "client-state", {holder, file: text, counter: uint}, content)`.
+  `file` names the file ("state", "log/<kind>/<id>", "blobs/<vault>", "index"); `counter` is the state's write counter
+  at the time of writing.
+- CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is
+  reachable. It is wrapped under `KEK_dev` only.
+- CS-4: writes are atomic (write new file, sync, rename). `counter` increases by one per write of the state file.
+- CS-5: a local attacker who replaces the state file by an older copy is outside the threat model (compromised
+  endpoint). Platforms with a rollback-resistant counter (TPM NV index, Android rollback-resistant keys) MAY bind
+  `counter` to it.
+- CS-6: the decrypted index is never written in clear; search runs on the decrypted index in memory.
+
+## 4. Confirmation status (formal finding F1)
+
+- UC-1: `status = "confirmed"` for the genesis device and for devices that joined by pairing (their head is
+  authenticated by `mac_c`, PR-2). Devices that joined through a PRF passkey, a security key or a recovery code start
+  `"unconfirmed"`.
+- UC-2: an unconfirmed device MAY read and decrypt. It MUST NOT create or modify items or heads, grants, keyring or
+  other wraps, envelopes, or account-log entries other than its own `add-authority` (AL-12), and MUST NOT register
+  passkeys or create share links. Attempts fail with `logs.ErrUnconfirmed`. The UI shows "unconfirmed device".
+- UC-3: the device becomes confirmed through head confirmation by a device the user holds (05 §3.1, CF-1…CF-4) or,
+  if no other device of the account is active, through explicit user confirmation of the full authority history
+  (CF-5). The way it was confirmed is recorded (`joined` stays; a CF-5 confirmation is shown in the device list).
+- UC-4: in the recovery flow the rotation that removes the used code happens only after confirmation (05 §4 step 9).
+
+## 5. Handover (pairing and confirmation)
+
+```
+Handover = { logs: { account: LogRef, orgs: [ { id, hwm } ], vaults: [ { id, hwm } ] },
+             heads: [ { vault, seq, hash } ], peers: [ Pin ], orgs: [ … ], machines: [ … ], min_version: uint }
+```
+
+Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and of the confirmation envelope (op
+`confirm`); authenticated by the sender's signature and by `mac_c` / `mac_r`.
+
+- HO-1: per log and per vault head the receiver takes the higher position and validates up to it; if the server does
+  not serve it, that is a rollback (`ErrRollback`). The same seq with different hashes is a fork alarm (FR-2).
+- HO-2: pins are merged by account id: `verified` wins over `tofu`; the earlier `since` is kept. Two different genesis
+  kids for the same account id are not resolved automatically: the account is marked as key change (PN-3).
+- HO-3: `min_version` = max of both. Machine fingerprints are merged by machine id; a conflicting kid is shown.
+- HO-4: no key material is part of the handover; AK travels in the `ak` envelope only, TKs come from the keyring and
+  grants.
+
+## 6. Machines and the secrets cache
+
+```
+MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: AccountRef } | { org: OrgRef },
+                 min_version: uint, logs: { accounts: [ { id, hwm } ], orgs: [ … ], vaults: [ … ] },
+                 heads: [ { vault, seq, hash } ], cache: [ { vault: id, head: hash, fetched: uint, ttl: uint } ],
+                 counter: uint }
+```
+
+- MS-1: `trust` is set once by `symbolon machine init --trust` (05 §10) and never changed by the server.
+- MS-2: the cache holds, per vault, the vault log, the accepted head chain, the blobs of the accepted head, the TK
+  envelope(s) and the decrypted TKs, all under `K_state` (`wrap/state-key` with `KEK_machine`). Its index entry is
+  `CAEAD(K_state, "secrets-cache", {machine, vault, fetched, ttl}, CBOR{head, files})`.
+- MS-3: the machine always tries the server first. It uses the cache only if the server is unreachable **and**
+  `now < fetched + ttl` by its own clock; `ttl` is configured locally (default 72 h, maximum 30 days). After expiry it
+  fails closed (non-zero exit, no output).
+- MS-4: the cache never moves a HWM backwards; a server response older than the cached state is a rollback.
+
+## 7. Head cross-check between own devices (phase 1)
+
+- XC-1: on every sync, at most once per hour, each confirmed device stores
+  `CAEAD(AK_e, "state-gossip", {account, authority, epoch: e, counter}, CBOR{logs, heads, time})` with the server.
+  `counter` increases per upload.
+- XC-2: devices fetch the gossip of all active device authorities of the account, ignore counters they have already
+  seen (§2 `gossip`) and compare: a higher HWM elsewhere means "fetch and validate up to it" (a refusal by the server
+  is a rollback); the same position with a different hash is a fork alarm.
+- XC-3: gossip is a hint. It never makes a client accept state; it only triggers fetching and alarms. A removed
+  authority cannot produce gossip under `AK_{e+1}`.
+- XC-4: the device list shows, per active device, when its gossip was last seen; it warns if an active device has not
+  been seen for 7 days (the server may be withholding it).
+- XC-5 (phase 4): head gossip with contacts or an external witness extends the check beyond the own devices.
+
+## 8. Loss of state
+
+| Situation | What survives | Limit |
+|---|---|---|
+| New device by pairing | handover: HWMs, heads, pins, min version | none beyond the existing device's own knowledge |
+| New device by passkey, security key or recovery code, another device available | after confirmation: handover from that device | none beyond the confirming device's knowledge; until confirmed: read-only (UC-2) |
+| Full loss (no other device) | pins stored as items in the personal vault (PN-1); optional `largeBlob` head (CF-6); optional checkpoint item (CS-7) | a removed authority colluding with the server can present a forked or older account state; the user must recognise the authority history (CF-5); pins can be lost by rollback but not forged |
+| Existing device that missed a rotation before a removed secret leaked | its own stale HWM | same as full loss until it sees gossip or a newer head |
+
+- CS-7 (SHOULD, phase 1): after each account rotation and at most daily, a confirmed device writes an item of type
+  `state-checkpoint` with a `Handover` into the personal vault. A fresh client uses it as a lower bound for all logs
+  other than the account log and the personal vault.
+- CS-8: a client never deletes its state because the server says so; deleting local state is a user action on the
+  device (sign out, remove device).

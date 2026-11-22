@@ -1,0 +1,317 @@
+# 05 Protocols
+
+Draft 1. Message flows at the level needed for implementation and the formal models. Transport details (Connect RPCs,
+error codes) come with the server work packages. Every flow names the rules it relies on.
+
+## 1. Account creation (first device)
+
+1. The device creates its device authority (seed, bundle, `KEK_dev`, DV-1), `AK_0`, the identity seed of epoch 0, the
+   personal vault id and `TK_0` of the personal vault.
+2. It appends the account log `genesis` (AL-1), signed by the identity and the device authority.
+3. The user registers a passkey with RP ID `symbolon.tools` (02 §13). With PRF output the client derives the passkey
+   authority (PK-1…PK-4) and appends `add-authority` (kind passkey, with `bind`, AB-1) with an `ak` envelope from the
+   device. Without PRF it appends `add-credential`.
+4. The client generates a recovery-code set (8 codes, A10) and appends 8× `add-authority` (kind recovery, with `bind`)
+   with `ak` envelopes. The user prints the sheet (RC-K2) and must type one code back before continuing (CD-1…CD-4).
+5. It appends the personal vault log `genesis` (VL-1, VL-2) and stores the identity wrap and the keyring wrap of
+   `TK_0` (TK-2).
+6. The server stores everything. It authenticates later requests by WebAuthn assertions (passkeys and login-only
+   credentials) or signed challenges of authorities, followed by device-bound session tokens (OI-9).
+
+## 2. Unlock
+
+- **Same device:** the key store releases `KEK_dev` after user presence → `AK` from the local cache (AK-5). No server
+  needed.
+- **New device with a PRF passkey:** the client asks for server and account handle, fetches the account's passkey
+  authorities, performs a WebAuthn assertion with `evalByCredential` (PK-1) — this also authenticates to the server —,
+  derives the authority (PK-4), checks `bind` (AB-2), opens the `ak` envelope of the newest entry that addressed that
+  authority (AK-3) and checks `ak_commit` (AK-2). It creates its own device authority and appends `add-authority`
+  signed by the passkey authority. The device is **unconfirmed** until §3.1 completes (AL-12, 07 §4). All other
+  devices are notified (AL-11).
+- **CLI:** a FIDO2 security key with `hmac-secret` over CTAP2 (`libfido2`, salt per PK-2) works like a PRF passkey
+  (and the device is unconfirmed in the same way). Without a security key the CLI is paired (§3). There is no browser
+  hand-off.
+
+## 3. Device pairing (review C2)
+
+```
+New device N                                             Existing device E (unlocked, user present)
+ 1  user enters server and account handle; N resolves the account id via the server
+    authority id a = random(16), seed = random(160), bundle B_N
+    p   = code (A10, 01 §10)
+    K_p = HKDF(ikm = p, salt = empty, info = LABEL("pairing"),    L = 32)
+    pid = HKDF(ikm = p, salt = empty, info = LABEL("pairing-id"), L = 16)
+ 2  U = { pairing: pid, account, authority: a, bundle: B_N, storage,
+         name: CAEAD(K_p, "pairing-name", {pairing: pid}, name), created: time }
+    upload U, mac_u = MAC(K_p, "pairing-upload", U)        ──server──►
+    only then show p (typed by hand in phase 1, QR later)
+                                                          3  user types p; E derives K_p, pid; fetches U, mac_u
+                                                             PR-1 verify mac_u; U.account = own account;
+                                                             BV-1…BV-5 on B_N; decrypt name;
+                                                             show "Add device <name>?" and wait for confirmation
+                                                          4  append add-authority(record for a) at seq s;
+                                                             head = {seq: s, hash: entry_hash of that entry}
+                                                             env = SC(E → B_N, ctx {op: "ak", account, entry: head.hash,
+                                                                       pairing: pid}, {ak: AK_e, handover: Handover (07 §5)})
+                                                             mac_c = MAC(K_p, "pairing-confirm",
+                                                                 {pairing: pid, account, authority: a, bundle: kid(B_N),
+                                                                  sender: kid(E), head, envelope: H(env)})
+                                    ◄──server──             upload {env, mac_c, head}
+ 5  PR-2 verify mac_c with its own account, a and B_N and with env.sender, head and H(env) from the response
+ 6  PR-3 fetch the account log; validate from genesis up to ≥ s (LV, AL); require entry s to have hash head.hash,
+    to be add-authority for (a, B_N) and to be signed by the authority whose kid is env.sender
+ 7  PR-4 open env (SC-1…SC-6, AK-3) with E's bundle from the log; check ak_commit_e; store seed, AK, client state;
+    merge the handover (07 §5); N is confirmed (its head came authenticated from E)
+```
+
+- PR-1: E rejects U if `mac_u` fails, `U.account` is not E's account, the bundle fails validation, or the pid was already
+  used on E.
+- PR-2: N rejects the response if `mac_c` fails. The two MACs use distinct labels and both cover the account id; the
+  confirm MAC covers N's bundle, E's kid and the log head (requirements of the M1 proof). The server cannot produce
+  `mac_u` or `mac_c` without `p`, so it can neither substitute N's bundle (AK would go to the server) nor impersonate
+  E, nor give N an older or forked account head. A wrong account id from the server in step 1 makes PR-1 fail.
+- PR-3: N accepts only an account log that contains exactly the authenticated `head` with its own `add-authority`.
+  This fixes the account genesis for N (a fresh client learns the genuine account) and gives N a freshness lower
+  bound.
+- PR-4: N stores its seed under `KEK_dev` (DV-1) only after all checks passed.
+- PR-5: N uploads U before it displays `p`; the server keeps one U per pid and deletes the session after N fetched the
+  response. N discards `p` after 10 minutes; E discards a typed code after one use. There is no number comparison:
+  both directions are authenticated by `K_p`.
+- PR-6: the pairing code is shown only on N's screen and travels through the user. Whoever sees the code and controls
+  the server can pair a device; the UI says so ("only type codes shown on your own device").
+
+### 3.1 Head confirmation of a device that joined without pairing (formal finding F1)
+
+A device U that joined through a PRF passkey, a security key or a recovery code learned the account log from the
+server only. A removed authority colluding with the server can show U a forked or rolled-back log in which that
+authority is still active and hand U an attacker-chosen AK (M4 L1, L2). U therefore starts **unconfirmed** (07 §4) and
+gets its head confirmed by a device the user holds:
+
+```
+Unconfirmed device U                                     Confirming device D (active device authority, user present)
+ 1  c = code (A10); K_c = HKDF(c, empty, LABEL("confirm"), 32); cid = HKDF(c, empty, LABEL("confirm-id"), 16)
+    Q = { confirm: cid, account, authority: kid(U), entry: hash of U's add-authority, head: U's account HWM }
+    upload Q, mac_q = MAC(K_c, "confirm-request", Q); then show c
+                                                          2  user types c; D derives K_c, cid; fetches Q, mac_q
+                                                             CF-1 verify mac_q; Q.account = own account
+                                                             CF-2 Q.entry and Q.head are in D's validated log
+                                                                  (same hashes); otherwise U sees a fork or an
+                                                                  old state: D shows a fork alarm and stops
+                                                             show "Confirm device <name>, added by <authority>?"
+                                                          3  head_D = D's account HWM (≥ Q.head)
+                                                             env = SC(D → U, ctx {op: "confirm", account, entry: Q.entry},
+                                                                      {head: head_D, handover: Handover})
+                                                             mac_r = MAC(K_c, "confirm-response",
+                                                                 {confirm: cid, account, authority: kid(U),
+                                                                  sender: kid(D), head: head_D, envelope: H(env)})
+                                    ◄──server──             upload {env, mac_r}
+ 4  CF-3 verify mac_r; fetch the log up to head_D; it must extend U's own copy (FR-2); env.sender is an active device
+    authority at head_D; open env (SC-1…SC-6); merge the handover; U becomes confirmed
+```
+
+- CF-4: the confirming device is chosen by the user by typing the code; a notification alone does not confirm,
+  because in a forked view the removed authority itself may be an active device that would confirm.
+- CF-5 (full-loss recovery): if the user has no other device, U shows the complete authority history of the presented
+  log (every addition and removal with authority names, kinds and dates) and requires an explicit confirmation by the
+  user ("I recognise this history"). This residual case is a known limit (00).
+- CF-6 (optional, best effort): U MAY store the latest account head hash in the passkey's WebAuthn `largeBlob` and
+  refuse logs that do not extend it. Head gossip with contacts or an append-only witness is planned for phase 4.
+
+## 4. Recovery with a code (review C1, A10)
+
+1. The user enters server origin, account handle and a code on a fresh client; CD-1…CD-4 are checked locally.
+2. The server (rate limited, unauthenticated) returns the account id, the account log and the `ak` envelopes addressed
+   to recovery authorities.
+3. The client validates the log (LV, AL). It SHOULD show the account fingerprint and ask the user to compare it with
+   the printed sheet (RC-K2).
+4. For every active recovery authority it derives the seed from the code (RC-K1) and compares the kid (at most 16
+   derivations). No match: "code not valid for this account".
+5. AB-2: verify `bind` against the account id and genesis kid of the presented log.
+6. Open the `ak` envelope of the newest entry that addressed this authority (AK-3); check `ak_commit_e`.
+7. Authenticate to the server with a challenge signed by the recovery authority R. Create a device authority D and
+   append `add-authority(D)` signed by R (envelope `R → D` naming that entry). D is unconfirmed.
+8. Head confirmation (§3.1) by another device of the user, or CF-5 if there is none.
+9. Append `remove-authority(R)` signed by D; optionally `remove-authority` for authorities the user marks as lost;
+   `rotate` signed by D (reason `recovery`, AL-6). Then continue with §6 steps 4–6. Until step 9 completes, R stays
+   active; the UI shows "recovery in progress".
+10. Offer a new code set if fewer than 4 codes remain, and a passkey registration. All remaining devices are notified.
+
+A stolen code is a full authority: it can add a device and remove all others. This is stated in 00 (known limits).
+
+## 5. Account-log fork resolution
+
+1. A client detects a fork (FR-2) and stops writes for the account (FR-4). It shows both entries at the first
+   differing seq with signer names and times.
+2. The user picks the branch to keep and enters a recovery code. The client derives the recovery authority (§4 steps
+   4–6 on the chosen branch; the authority must be active on it and at the fork point, AL-9).
+3. If the current device is not an active device authority on that branch, the recovery authority first appends
+   `add-authority` for it.
+4. The client appends `resolve-fork(abandoned)` signed by the recovery authority, then `remove-authority` for every
+   authority that signed entries of the abandoned branch (pre-selected, the user confirms), then `rotate` (reason
+   `fork`), then §6 steps 4–6.
+5. Clients on the abandoned branch switch only through FR-5.
+
+## 6. Removing an authority and compromise rotation
+
+1. **Pre-rotation sync:** validate the account log and every org log, vault log and head chain in which the account
+   holds rights; record these positions `P` (needed for AN-2).
+2. Append one or more `remove-authority` entries (AL-4).
+3. Generate `AK_{e+1}`, the identity seed of epoch `e+1` and the next personal TK and store the `ak-prev` wrap and the
+   identity wrap. Append `rotate` (AL-6), signed by the acting device authority and the new identity, then store the
+   `ak` envelopes (naming the rotate entry) for all remaining authorities except the acting device.
+4. Append the personal vault `rotate` (empty envelopes, VL-2) signed by the new identity, and store the keyring wrap of
+   the new personal TK.
+5. **Re-anchor (AN-2):** in every vault where the account is admin, append a vault `rotate` (new epoch and envelopes;
+   a rotation by the new identity is also the anchor); in every org log where it is owner or admin, append `anchor`;
+   in every vault where it has write but not admin, write an empty head (HD-8). Before each, compare with `P`; on a
+   difference signed by the old identity, stop for that log and show it (`logs.ErrStaleIdentity`).
+6. Old keyring wraps stay readable through the `ak-prev` chain and are re-wrapped lazily.
+
+Admins of shared vaults in which the account is a member see the rotation (reason `removal`, `recovery` or `fork`)
+when they validate the member's account log; their clients SHOULD rotate those vaults, because the removed authority
+held the member's TKs. Grants and rotations always use the member's current identity.
+
+## 7. Further account operations
+
+- **Add a PRF passkey:** as §1 step 3, signed by any active authority.
+- **New recovery-code set:** append 8× `add-authority` (new `set`), then `remove-authority` for the old codes and
+  `rotate` (reason `scheduled` is acceptable because the old codes were not used; the rotation is still required by
+  AL-4).
+- **Remove a login-only credential:** `remove-credential`, no rotation (AL-8).
+- **Raise the minimum format version:** `set-min-version` after a forced migration (R6).
+
+## 8. Sharing
+
+- **To a person:** the sharer obtains the recipient's `AccountRef` from a pin, from an org log (OL-4) or by handle
+  lookup (then pinned `tofu`; the UI asks for a safety-number comparison). It validates the recipient's account log
+  from the genesis kid and takes the current identity. It appends `grant` (VL-3) with an envelope carrying all epochs.
+  The recipient validates the vault log, the signer's admin role and opens the envelope (VL-6).
+- **A single item:** the client creates a shared vault, moves the item into it (tombstone in the source vault) and
+  grants as above.
+- **To a group:** the client expands the group from the org log (OL-3) and appends one `grant` per member with `via`.
+  Pins per OL-4 are required.
+- **External people:** share links (§12).
+
+## 9. Removal from a vault and epochs
+
+1. The admin appends `revoke` (VL-4) and, in the same operation, `rotate` (VL-5) with envelopes for all remaining
+   principals.
+2. New revisions use the new epoch and fresh IKs (IK-1, IT-6). Old revisions stay readable for remaining members
+   through their copy of old TKs.
+3. The UI lists items the removed principal could read ("should be changed"). G7 covers only new data.
+
+## 10. Machines
+
+1. `symbolon machine init --server <url> --trust <fingerprint>`: the machine generates seed and bundle (MK-1), stores
+   the seed under `KEK_machine`, registers its bundle with the server and prints its fingerprint. `--trust` is the
+   fingerprint (01 §11) of the vault owner's genesis kid (account) or org genesis hash. The machine fetches that log
+   and pins the full value whose first 140 bits match.
+2. A vault admin runs `symbolon machine approve <name>`: the client shows the machine's fingerprint; the admin compares
+   it with the machine's output and appends `grant` (role `read`, full machine bundle, VL-3).
+3. The machine authenticates with a server challenge signed by its bundle, validates the vault log from the pinned
+   owner, the admins' account logs referenced by `signers`, and the head chain, and decrypts locally.
+4. It keeps an encrypted cache for outages with a configurable TTL (07 §6). Removal is `revoke` + `rotate`.
+
+## 11. Quorum operations (phase 3)
+
+A quorum type (03 §6) is created as a `Proposal` (03 §8) by one owner or admin, stored by the server outside the log,
+signed by further owners or admins in their apps and appended once the threshold is reached. Clients show the decoded
+proposal, refuse expired ones, and verify QU-1…QU-5.
+
+## 12. External share links (phase 2, review A13)
+
+Served by the optional component `symbolon-share` (static page plus three proxied endpoints).
+
+```
+Sender client (native):
+  id      = random(16)                                   # URL path
+  K_link  = random(32)                                   # URL fragment only
+  if password:
+      salt = random(16)
+      P    = PBKDF2-HMAC-SHA-256(UTF-8(NFC(password)), salt, iterations = 600000, dkLen = 32)
+      ikm  = K_link ‖ P
+  else:
+      ikm  = K_link
+  K       = HKDF(ikm, salt = id, info = LABEL("share-key"), L = 32)
+  meta    = { v: 1, id, password: bool, ?salt: bytes(16), created: uint, expires: uint, max_views: uint }
+  blob    = CAEAD-GCM.Seal(K, "share", meta, CBOR({ kind: "item" | "fields" | "text" | "files", content: map }))
+  files   = chunks as AT-1/AT-2, each CAEAD-GCM.Seal(K, "share-chunk", {id, file: uint, index, last}, data)
+  server stores: CBOR(meta), blob, chunks, owner account, expires and max_views in clear for enforcement
+URL = https://share.<instance>/s/<base64url(id)>#<base64url(K_link)>
+```
+
+Recipient page:
+
+1. `GET /s/{id}/meta` → meta bytes (not counted as a view).
+2. If `meta.password`, ask for the password.
+3. `POST /s/{id}/open` → blob and chunks; the server counts the view and deletes the share when `max_views` is reached
+   or `expires` has passed.
+4. Derive `K` with WebCrypto (PBKDF2, HKDF) and open with CAEAD-GCM using the meta bytes exactly as received as AD.
+
+- SL-1: the page uses WebCrypto only, no third-party code, a hand-written CBOR decoder limited to the meta and content
+  schemas, strict CSP, Subresource Integrity, a reproducible build whose hash is published per release.
+- SL-2: iterations, salt length and algorithms are fixed in format v1; the page never reads them from the server
+  (R5). A meta with unknown keys or another `v` is rejected.
+- SL-3 (properties): confidentiality and integrity against the server rest on `K_link` (and the password). Expiry and
+  view count are server-enforced only. A malicious server can serve a page that exfiltrates `K_link` (accepted risk,
+  limited to this share; mitigations in konzept 7.8). The server never sees `K_link`, so offline password guessing
+  requires the link.
+- SL-4: email verification and SMTP move to phase 3 and will be specified then; v1 meta has no email fields and the
+  server stores no email hashes.
+
+## 13. Request links (phase 3, review M3)
+
+```
+Requester client:
+  id        = random(16)
+  seed      = random(160); (sk, pk) = X-Wing key pair from seed[64:160]           # KEM part of A9 only
+  K_meta    = random(32)
+  meta      = { v: 1, id, purpose: text, fields: [ { name: text, kind: "text" | "secret" | "file" } ],
+                expires: uint, max_submissions: uint }
+  meta_ct   = CAEAD-GCM.Seal(K_meta, "request-meta", {id}, CBOR(meta))
+  pin       = H(LABEL("request-pin") ‖ pk ‖ H(CBOR(meta)))
+  store       Wrap(AK_e, "request-sk", {account, ak_epoch: e, request: id}, CBOR{seed, target_vault})
+  server stores: id, pk, meta_ct, expires, max_submissions (clear, for enforcement), owner account
+URL = https://share.<instance>/r/<base64url(id)>#<base64url(K_meta ‖ pin)>
+```
+
+Submitter page: `GET /r/{id}` → `pk`, `meta_ct`; decrypt with `K_meta`; check `pin` over `pk` and the decrypted meta
+bytes; build `payload = CBOR({ values: [ … ], ?files: [ … ], submitted: uint })`; send
+`HPKE(pk, info = LABEL("request") ‖ id, aad = H(meta bytes), pt = payload)` (files chunked as in §12 with a fresh key
+inside the payload).
+
+- RL-1: the page refuses on a pin mismatch; the server can neither substitute `pk` nor change purpose or fields.
+- RL-2: `target_vault` exists only in the requester's wrap; the server never learns it. `meta_sig` of draft 0 is
+  dropped.
+- RL-3 (explicit R11 exception): submissions carry no sender signature. Anyone with the link, including the server
+  (which knows `pk`), can submit. The client shows submissions as **unauthenticated** and imports them only on user
+  confirmation as a normal revision authored by the requester.
+- RL-4: after `expires` or the last submission the client deletes the wrap. ML-KEM in the browser is OI-11.
+
+## 14. Emergency access (phase 3)
+
+Shamir k-of-n (k ≥ 2) over a secret that unlocks a dedicated recovery authority, shares sent to trustees' identities by
+SC (op `shamir-share`, reserved), with a waiting time and a veto by the owner's devices. To be specified before AP 3.6
+(OI-18). Recovery delegates of draft 0 are removed (review H3).
+
+## 15. Account deletion and server audit
+
+- **Account deletion (phase 2, GDPR):** an active device authority signs a deletion request. The server deletes
+  keyring, envelopes, wraps, credentials, sessions and the personal vault. Entries the account signed in shared logs
+  remain (other members need them); the account log is kept only as far as such entries reference it (OI-5). Other
+  members' clients show "account deleted".
+- **Audit per access (phase 2):** the server records every blob and envelope fetch (principal, authority or machine,
+  object id, time) in an append-only table and serves it to vault admins. This is an honest-server property; the
+  harness does not rely on it.
+
+## 16. Formal models and gates
+
+| Model | Protocol | Must show | Gate |
+|---|---|---|---|
+| M1 | Pairing (§3) | secrecy of AK; injective agreement in both directions on (account, B_N, kid_E, head, AK); substitution of B_N or E's response detected | G0 |
+| M2 | Signcryption and grant (01 §9, §8, VL-6) | secrecy of TK; acceptance only from an authorised sender; no surreptitious forwarding; TK equivocation detected by `tk_commit` | G0 |
+| M3 | Log authorisation incl. quorum (03) | an accepted grant has a chain of authorised entries; quorum needs `threshold` distinct admins; signature-set changes do not change `entry_hash` | before AP 2.5 |
+| M4 | Authorities, recovery, removal, AK rotation (§3.1, §4–§6) | a removed authority obtains no later AK and cannot sign entries accepted by clients that saw the rotation; a used recovery code is useless after the rotation; AK secret against the server; fresh clients: finding F1, contained by head confirmation (§3.1; model update planned) | G0 |
+| M5 | Vault removal and epochs (§9) | a removed principal does not learn TKs of later epochs (G7, conditional as in HD-9) | before AP 2.5 |
+| M6 | Share link with password (§12) | content secret against the server without `K_link`; with password the link alone is insufficient | before AP 2.7 |
+| M7 | Request link (§13) | submission secret against the server given the pinned `pk`; explicit non-property: sender authenticity | before request links (phase 3) |

@@ -1,0 +1,75 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build and vet
+        run: |
+          go build ./...
+          go vet ./...
+      - name: Tests with race detector
+        run: go test -race -count=1 ./...
+      - name: Single-condition decisions in strict packages
+        run: |
+          (cd tools/singlecond && go test -count=1 ./...)
+          make singlecond
+      - name: Statement coverage gate
+        run: make cover
+      - name: Condition coverage gate (gobco)
+        run: make condcov
+      - name: Short fuzzing
+        run: make fuzz
+      - name: govulncheck
+        run: make vuln
+
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+
+  repo-hygiene:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Secrets in history (gitleaks)
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --exit-code 1 .
+      - name: Workflow lint (actionlint)
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Workflow security (zizmor)
+        run: pipx run zizmor==1.32.0 --format plain .github/workflows

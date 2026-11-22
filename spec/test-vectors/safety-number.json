@@ -1,0 +1,62 @@
+{
+  "construction": "safety-number",
+  "spec": "review-draft0 A11",
+  "notes": "kid_a and kid_b are genesis identity kids; the result must not depend on their order.",
+  "vectors": [
+    {
+      "name": "alice bob",
+      "input": {
+        "kid_a": "2527233c64f895056e6536ec08a0597778b5d702e24884a39985e76b6dbaacca",
+        "kid_b": "670a88fc6d2307022ebf31579b5e8d9c8b484aff9b077c347755d7b0d3487d3a"
+      },
+      "output": {
+        "digits": "89883 41806 98771 14095 37207 64857 87472 49336 33756 13403 69392 91255"
+      },
+      "valid": true
+    },
+    {
+      "name": "bob alice (order independence)",
+      "input": {
+        "kid_a": "670a88fc6d2307022ebf31579b5e8d9c8b484aff9b077c347755d7b0d3487d3a",
+        "kid_b": "2527233c64f895056e6536ec08a0597778b5d702e24884a39985e76b6dbaacca"
+      },
+      "output": {
+        "digits": "89883 41806 98771 14095 37207 64857 87472 49336 33756 13403 69392 91255"
+      },
+      "valid": true
+    },
+    {
+      "name": "alice carol",
+      "input": {
+        "kid_a": "2527233c64f895056e6536ec08a0597778b5d702e24884a39985e76b6dbaacca",
+        "kid_b": "0451078583d03fbbaab49fd479cacee74b9b9ef5fe2bb1c1e3e8106e2e0e8102"
+      },
+      "output": {
+        "digits": "41250 45571 46829 87844 60050 85465 20890 59046 19050 26930 95667 89684"
+      },
+      "valid": true
+    },
+    {
+      "name": "zero ones",
+      "input": {
+        "kid_a": "0000000000000000000000000000000000000000000000000000000000000000",
+        "kid_b": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "output": {
+        "digits": "26821 40942 86416 63993 15380 65242 18703 34004 82566 14809 84100 36600"
+      },
+      "valid": true
+    },
+    {
+      "name": "same kid twice",
+      "input": {
+        "kid_a": "2527233c64f895056e6536ec08a0597778b5d702e24884a39985e76b6dbaacca",
+        "kid_b": "2527233c64f895056e6536ec08a0597778b5d702e24884a39985e76b6dbaacca"
+      },
+      "output": {
+        "digits": "48498 86967 60261 29046 80622 65196 64992 84106 90479 32624 56988 47026"
+      },
+      "valid": true
+    }
+  ]
+}

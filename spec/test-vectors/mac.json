@@ -1,0 +1,63 @@
+{
+  "construction": "mac",
+  "spec": "01 §2 (draft 1)",
+  "notes": "MAC(K, label, msg) = HMAC-SHA-256(K, LABEL(\"mac\") || len16(label) || label || H(msg)); msg is canonical CBOR.",
+  "vectors": [
+    {
+      "name": "pairing upload",
+      "input": {
+        "key": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+        "label": "pairing-upload",
+        "msg": "a26770616972696e67500102030405060708090a0b0c0d0e0f106b62756e646c655f686173685820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      },
+      "output": {
+        "tag": "9acd35b3069b3e0f685445d4f79cad42bbf6157ac3c9b7067983f28681c9b8d9"
+      },
+      "valid": true
+    },
+    {
+      "name": "label confusion",
+      "input": {
+        "key": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+        "label": "pairing-confirm",
+        "msg": "a26770616972696e67500102030405060708090a0b0c0d0e0f106b62756e646c655f686173685820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "tag": "9acd35b3069b3e0f685445d4f79cad42bbf6157ac3c9b7067983f28681c9b8d9"
+      },
+      "valid": false,
+      "error": "auth"
+    },
+    {
+      "name": "wrong key",
+      "input": {
+        "key": "7172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f90",
+        "label": "pairing-upload",
+        "msg": "a26770616972696e67500102030405060708090a0b0c0d0e0f106b62756e646c655f686173685820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "tag": "9acd35b3069b3e0f685445d4f79cad42bbf6157ac3c9b7067983f28681c9b8d9"
+      },
+      "valid": false,
+      "error": "auth"
+    },
+    {
+      "name": "modified message",
+      "input": {
+        "key": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+        "label": "pairing-upload",
+        "msg": "a26770616972696e67500102030405060708090a0b0c0d0e0f106b62756e646c655f686173685820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f00",
+        "tag": "9acd35b3069b3e0f685445d4f79cad42bbf6157ac3c9b7067983f28681c9b8d9"
+      },
+      "valid": false,
+      "error": "auth"
+    },
+    {
+      "name": "truncated tag",
+      "input": {
+        "key": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+        "label": "pairing-upload",
+        "msg": "a26770616972696e67500102030405060708090a0b0c0d0e0f106b62756e646c655f686173685820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "tag": "9acd35b3069b3e0f685445d4f79cad42bbf6157ac3c9b7067983f28681c9b8"
+      },
+      "valid": false,
+      "error": "auth"
+    }
+  ]
+}

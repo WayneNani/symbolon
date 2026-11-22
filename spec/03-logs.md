@@ -1,0 +1,267 @@
+# 03 Signed logs
+
+Draft 1. Three kinds of append-only, hash-chained, signed logs carry all trust-relevant state: **account** (a sigchain
+of authorities, review C1), **org** and **vault**. Group logs of draft 0 are removed: groups are expanded on the client
+into direct grants (review D). Clients replay a log from genesis (or from a state they validated earlier, 07) and
+derive the current state. The server only stores and serves entries.
+
+## 1. Entry format
+
+```
+Entry = {
+  v:          1,
+  log:        { kind: "account" | "org" | "vault", id: id },   # account id, org id or vault id
+  seq:        uint,                                           # 0 for genesis, then strictly +1
+  prev:       hash | null,                                    # entry_hash of seq-1; null only for genesis
+  time:       uint,                                           # author's clock, informational (EN-5)
+  type:       text,
+  body:       map,                                            # schema per type, unknown keys rejected
+  ?signers:   [ { account: id, ref: LogRef } ],               # org and vault logs only (§7), sorted by account
+  ?org_ref:   LogRef,                                         # vault logs of org-owned vaults only (§5)
+  ?proposal:  { id: id, expiry: uint },                       # quorum entries only (§8)
+  sigs:       [ SignerSig ]                                   # ≥ 1, strictly ascending by kid
+}
+EntryCore  = Entry without the key "sigs"
+entry_hash = H(LABEL("log-entry") ‖ CBOR(EntryCore))           # review H2: signatures are not hashed
+sig        = Sign(signer, "log/" ‖ log.kind, EntryCore)        # quorum entries: §8
+```
+
+Because signatures are outside the hash, a third party cannot change `entry_hash` by adding, removing or re-encoding
+signatures, and two clients that saw different signature sets still agree on the chain. The signature set is still
+validated strictly (LV-5, LV-6).
+
+## 2. Generic validation (every client, every entry)
+
+- LV-1: the entry decodes strictly (EN-1…EN-6, ≤ 1 MiB); `v` is in the client's allow-list and ≥ the minimum version
+  (07); `log` equals the log being replayed.
+- LV-2: genesis has `seq = 0` and `prev = null`; every other entry has `seq` = previous `seq` + 1 and `prev` =
+  `entry_hash` of the previous entry.
+- LV-3: `type` is valid for `log.kind` and the current state (for example not while a rotation is pending, §4.3);
+  `body` matches the type's schema exactly; `signers`, `org_ref` and `proposal` are present exactly when this section
+  requires them.
+- LV-4: `sigs` is non-empty and strictly ascending by `kid` (bytewise), which excludes duplicates.
+- LV-5: every signature verifies (01 §6, both components) under the bundle that the signer-resolution rules of this log
+  kind assign to its `kid` in the state after entry `seq − 1` (§4.1, §7).
+- LV-6: the set of signer kids is **exactly** an authorised signer set for the type: every required signer is present
+  and no signature from an unauthorised key is present (review H2). For quorum types every signer is an authorised
+  admin or owner and their number is ≥ the threshold (§8).
+- LV-7: all text is NFC (EN-4).
+- LV-8: the type-specific rules below hold.
+- LV-9: the entry is applied to the state.
+
+Any failure stops processing of this log with a typed error (`logs.ErrMalformed`, `logs.ErrChain`,
+`logs.ErrUnauthorised`, `logs.ErrSignature`, `logs.ErrFork`, `logs.ErrRollback`, `logs.ErrBinding`,
+`logs.ErrAnchorPending`, `logs.ErrStaleIdentity`, `logs.ErrEnvelope`, `logs.ErrTKCommit`,
+`logs.ErrUnconfirmed`, `logs.ErrUnsupportedVersion`). The client shows an integrity warning
+and does not use state derived after the last valid entry.
+
+## 3. Freshness and forks
+
+- FR-1: clients persist per log the highest validated `LogRef` (high-water mark, HWM) and the entries themselves (07).
+- FR-2: a served log that ends below the HWM is a **rollback** (`logs.ErrRollback`): the client keeps its own state,
+  does not regress and warns. A served entry at `seq ≤ HWM.seq` whose hash differs from the client's copy is a
+  **fork** (`logs.ErrFork`).
+- FR-3: device pairing hands the HWMs to the new device (05 §3, 07 §5). Own devices cross-check heads and HWMs from
+  phase 1 (07 §7); a device that joined without pairing must have its head confirmed (07 §4).
+- FR-4 (account log fork): the client stops all writes for the account, shows both entries at the first differing
+  `seq` with the names of their signing authorities, and requires a recovery code to resolve (05 §5). Resolution is the
+  entry `resolve-fork` (§4.2).
+- FR-5: a client whose copy follows branch A accepts a served branch B only if B contains a valid `resolve-fork` whose
+  `abandoned` equals the client's own entry at that seq. It then discards state derived from A after the fork point
+  and replays B.
+- FR-6 (org and vault log forks): the client stops using the log and shows the fork. A resolution protocol for these
+  logs is OI-16 (phase 2); until then an admin creates a new vault or org and grants again.
+
+## 4. Account log
+
+### 4.1 State and signer resolution
+
+The state after each entry holds: `account`, `genesis_kid`, account epoch `e`, `ak_commit_e`, the identity bundle per
+epoch with the seq at which it became current, the **active authorities** (records by id), the ids of removed
+authorities (never re-added), login-only credentials, `min_version`, `personal_vault`, `personal_epoch` and the flag
+`pending_rotation`.
+
+- SR-1: in the account log a `kid` resolves to an active authority of the state after `seq − 1`, or, for `genesis` and
+  `rotate`, to the identity bundle in the entry's body. No other key signs account-log entries.
+
+### 4.2 Entry types
+
+| Type | Body | Authorised signers (exactly) |
+|---|---|---|
+| `genesis` | `{account: id, identity: Bundle, authority: AuthorityRecord, ak_commit: hash, personal_vault: id, min_version: uint}` | the identity in the body **and** the authority in the body |
+| `add-authority` | `{authority: AuthorityRecord}` | one active authority |
+| `remove-authority` | `{authority: id}` | one active authority other than the removed one |
+| `rotate` | `{epoch: uint, ak_commit: hash, ak_prev: hash, identity: Bundle, identity_wrap: hash, personal_epoch: uint, reason: "removal" \| "recovery" \| "fork" \| "scheduled"}` | one active **device** authority **and** the new identity in the body |
+| `set-min-version` | `{min_version: uint}` | one active authority |
+| `add-credential` | `{credential_id: bytes, name: bytes}` | one active authority |
+| `remove-credential` | `{credential_id: bytes}` | one active authority |
+| `resolve-fork` | `{abandoned: LogRef}` | one **recovery** authority that is active now and was active in the state after `abandoned.seq − 1` |
+
+Hashes in bodies are `H(bytes)` of the referenced server-stored wrap blob. AK envelopes are not referenced by entries;
+they name their entry instead (AK-3).
+
+### 4.3 Rules
+
+- AL-1 (`genesis`): `body.account = log.id`; the authority has kind `device` and no `bind`; `min_version ≥ 1`;
+  epoch is 0; `genesis_kid = kid(body.identity)`. The genesis authority holds `AK_0` locally, so there is no
+  envelope.
+- AL-2 (records): an `AuthorityRecord` satisfies AU-1 (02 §3) and BV-1…BV-5; its id is neither active nor removed; its
+  kid differs from every active authority kid and every identity kid of this log; at most 64 authorities are active;
+  a passkey's `credential_id` is unique among active passkeys and login-only credentials.
+- AL-3 (`add-authority`): the signer stores `SC(signer → new authority, ctx {op: "ak", account, entry: entry_hash of
+  this entry [, pairing]}, {ak: AK_e …})` with the server. Only the recipient can check it; it does so when opening
+  (SC-1…SC-6, AK-2, AK-3) and stops if the entry, the sender or `ak_commit_e` do not match (`logs.ErrEnvelope`).
+- AL-4 (`remove-authority`): the target is active; at least one device authority remains active; sets
+  `pending_rotation`.
+- AL-5 (pending rotation): while `pending_rotation` is set, only `remove-authority` and `rotate` are valid. Clients
+  that hold a device authority complete a pending rotation immediately (05 §6). Removed authorities still know `AK_e`
+  until the rotation is appended; the UI shows the pending state.
+- AL-6 (`rotate`): `epoch = e + 1`; the signing device stores one envelope for every authority active after this
+  entry except itself, each `SC(signer device → authority, ctx {op: "ak", account, entry: entry_hash of this entry},
+  {ak: AK_{e+1}})` (a missing envelope only denies service to that authority); `identity` is a bundle never seen in
+  this log (BV-1…BV-5);
+  `identity_wrap` references `Wrap(AK_{e+1}, "identity", {account, epoch: e+1, identity: kid}, seed)`; `ak_prev`
+  references `Wrap(AK_{e+1}, "ak-prev", {account, epoch: e}, AK_e)`; `personal_epoch` = previous personal epoch + 1.
+  Clears `pending_rotation`. The personal vault log MUST then contain a `rotate` to `personal_epoch` signed by the new
+  identity (§5); until it does, the personal vault shows "rotation pending".
+- AL-7 (`set-min-version`): strictly greater than the current value. A client whose maximum supported version is lower
+  stops with `logs.ErrUnsupportedVersion` and asks for an update (G5).
+- AL-8 (credentials): `add-credential` names a credential id not in use; `remove-credential` names an existing
+  login-only credential. These entries do not trigger a rotation (no key material was ever bound to them).
+- AL-9 (`resolve-fork`): `abandoned.seq < seq` and `abandoned.hash` differs from this log's entry hash at
+  `abandoned.seq`; sets `pending_rotation`.
+- AL-10 (removed authorities, review C1): after `remove-authority(X)` at seq `s`, no entry at seq `> s` may be signed by
+  X (LV-5, SR-1), and the following `rotate` gives `AK_{e+1}` only to authorities active after it. M4 proves both for clients that have
+  seen the rotation (R1–R3); towards fresh clients a removed authority is contained by AL-12 and 07 §4 (finding F1).
+- AL-11 (notification, G9): clients notify the user on every `add-authority`, `remove-authority`, `rotate`,
+  `add-credential`, `set-min-version` and `resolve-fork`, naming the signing authority.
+- AL-12 (unconfirmed devices, formal finding F1): a device authority that joined through a passkey or recovery
+  authority (not through pairing) appends nothing except its own `add-authority` until its head is confirmed (07 §4).
+  Other clients cannot tell confirmed from unconfirmed devices from the log; the rule binds the device's own client.
+
+## 5. Vault log
+
+State: `vault`, `owner`, `kind`, current `epoch`, `tk_commit` per epoch, principals (id → principal, role, bundle,
+grant epoch), `pending_rotation`, last `org_ref`.
+
+```
+Owner     = { account: AccountRef } | { org: OrgRef }
+Principal = { account: AccountRef } | { machine: id }          # principal id = account id or machine id
+Role      = "read" | "write" | "admin"
+```
+
+| Type | Body | Authorised signers |
+|---|---|---|
+| `genesis` | `{vault: id, owner: Owner, kind: "personal" \| "shared" \| "secrets", tk_commit: hash}` | creator's identity |
+| `grant` | `{principal: Principal, bundle: Bundle, role: Role, epoch: uint, envelope: hash, ?via: [id]}` | one vault admin |
+| `set-role` | `{principal: id, role: Role}` | one vault admin |
+| `revoke` | `{principal: id}` | one vault admin |
+| `rotate` | `{epoch: uint, tk_commit: hash, envelopes: [{principal: id, envelope: hash}]}` | one vault admin |
+| `anchor` | `{}` | one vault admin (§7) |
+
+- VL-1 (`genesis`): `body.vault = log.id`; the creator becomes principal with role `admin`. If the owner is an account,
+  the signer is that account. If the owner is an org, `org_ref` is present and the signer is an owner or admin of the
+  org at `org_ref`. `kind = personal` requires an account owner and that `vault` is the `personal_vault` of its
+  account log.
+- VL-2 (personal vaults): only `genesis`, `rotate` (with empty `envelopes`) and `anchor` are valid, all signed by the
+  owner's identity. TKs are held only in the owner's keyring (TK-2).
+- VL-3 (`grant`): the principal is not active; `epoch` is the current epoch; `role` is `read` for machines; for an
+  account principal `bundle` is an identity bundle that appears in that account's log (current or superseded, the
+  verifier fetches the log from the principal's genesis kid); for a machine `bundle` is the machine's bundle (MK-2);
+  `envelope` references `SC(signer identity → bundle, ctx {op: "tk", vault, epoch, principal: id}, {first, tks})`.
+  For org-owned vaults an account principal is a member of the org at `org_ref`. `via` lists the groups whose expansion
+  produced the grant (informational, §6).
+- VL-4 (`set-role`, `revoke`): the principal is active; at least one admin remains. `revoke` sets
+  `pending_rotation`.
+- VL-5 (`rotate`): `epoch` = current + 1; `envelopes` sorted by principal id, exactly one for every active principal
+  except the signer's own account (which keeps the new TK in its keyring); each envelope is an SC with ctx `tk` for the
+  new epoch whose payload carries only that epoch. Clears `pending_rotation`.
+- VL-6 (TK reception, review H4): a principal that opens a TK envelope checks the sender (SC-2, SC-5), that the sender
+  signed the referencing entry, and `tk_commit` of every epoch in the payload. A mismatch stops with
+  `logs.ErrTKCommit`.
+- VL-7 (`org_ref`): present exactly for org-owned vaults; non-decreasing along the log; equal to a position in the
+  client's validated copy of the org log.
+- VL-8 (epochs, G7): new item revisions MUST use the newest epoch (04 IT-6). After `revoke` the admin's client appends
+  `rotate` in the same operation; while a rotation is pending, clients show it.
+
+## 6. Org log
+
+State: `org`, owner, members (account id → `AccountRef`, role ∈ {owner, admin, member}), groups (id → members,
+managers), quorum `threshold`, policy, CA.
+
+| Type | Body | Authorised signers | Phase |
+|---|---|---|---|
+| `genesis` | `{org: id, owner: AccountRef, threshold: 1}` | the owner's identity | 2 |
+| `add-member` | `{member: AccountRef, role: "admin" \| "member", ?ca_cert: bytes}` | one owner or admin; **quorum** if `role = admin` | 2 |
+| `remove-member` | `{member: id}` | one owner or admin; **quorum** if the member is owner or admin | 2 |
+| `set-role` | `{member: id, role: "owner" \| "admin" \| "member"}` | **quorum** | 2 |
+| `set-group` | `{group: id, members: [id], managers: [id]}` | one owner or admin; or one manager of the existing group if `managers` is unchanged | 2 |
+| `delete-group` | `{group: id}` | one owner or admin | 2 |
+| `set-threshold` | `{threshold: uint}` | **quorum** | 3 |
+| `set-policy` | `{policy: map}` | **quorum** | 3 |
+| `set-ca` | `{ca: bytes \| null}` | **quorum** | 3 |
+| `anchor` | `{}` | one owner or admin (§7) | 2 |
+
+- OL-1: `genesis.org = log.id`; the owner is the only member, role `owner`. Members pin the org by `OrgRef`.
+- OL-2: at least one owner remains; `threshold` is between 1 and the number of owners and admins.
+- OL-3 (groups, review D): a group is a list of member ids, sorted and unique, all current members. Groups carry no
+  keys. Group display names are items in a vault owned by the org. Granting a vault to a group means: the granting
+  client expands the group and appends one `grant` per member (with `via`). On `set-group` the client of a vault admin
+  adds and revokes the resulting grants in every vault it administers; vault access exists only through vault-log
+  grants. There are no nested groups.
+- OL-4 (org anchoring, review M2): a client MUST NOT send key material to a principal whose membership it learned from
+  an org log unless the org's genesis owner and every signer of the entries that establish that membership
+  (`add-member`, and `set-group` for group expansion) are pinned (PN-4). A policy MAY require `verified` pins
+  (phase 3).
+- OL-5: removing a member from the org does not revoke vault grants by itself. The client of each vault admin lists and
+  revokes the grants of former members (the UI shows "former member still has access" until done).
+- OL-6 (quorum): types marked quorum use the proposal format (§8) in every phase; with `threshold = 1` (the only value
+  in phase 2) one owner or admin signs.
+
+## 7. Signer resolution and anchoring (org logs, vault logs, heads)
+
+Objects signed by account identities (org- and vault-log entries, item revisions, vault heads) name the signer's
+account-log position, so that every verifier evaluates the same identity.
+
+- SR-2: org- and vault-log entries carry `signers`: one element per signature with the signer's account id and an
+  account-log position `ref`. The verifier validates that account's log from its genesis (pinned or learned, PN-1) up
+  to at least `ref.seq`, checks `ref.hash` (else `logs.ErrFork` in that account log) and requires the identity current
+  at `ref.seq` to have the signature's `kid`. Signatures and `signers` correspond one to one.
+- SR-3: per signer account, `ref.seq` never decreases along one log or one head chain (04 HD-6).
+- SR-4: the signer's authority in the log (admin, owner, writer) is evaluated in the log's state after `seq − 1`.
+- AN-1 (staleness): if the verifier's validated copy of account A's log shows that the identity A used at `ref` was
+  superseded by a `rotate` at seq `r > ref.seq`, the object is accepted only when the same log or head chain contains a
+  later object signed by A with `ref.seq ≥ r` (an anchor), or a later entry by another principal that removes A's
+  signing rights. Until then the verifier does not use state after the object (`logs.ErrAnchorPending`).
+- AN-2 (re-anchoring): after a `rotate` in its account log, A's rotating client appends `anchor` to every org log and
+  vault log in which A holds owner or admin rights, and writes a new head (possibly without item changes) in every
+  vault in which A holds write (04 §2). Before anchoring a log, the client compares it with the position it validated
+  **before** the rotation (05 §6 step 1). If objects signed with A's superseded identity were added after that
+  position, it does not anchor that log and shows them as possible forgeries by the removed authority
+  (`logs.ErrStaleIdentity`).
+- AN-3 (residual limit): objects that a removed authority signed before the rotation started are indistinguishable
+  from legitimate ones. Verifiers that have not seen A's rotation (stale copy, withheld by the server) accept objects
+  with the old identity; this is the same freshness limit as G7 (00).
+
+## 8. Quorum (phase 3, review M1)
+
+```
+Proposal = { log: { kind, id }, type: text, body: map, base: LogRef, proposal: id, expiry: uint }
+quorum signature = Sign(identity, "quorum", { proposal: Proposal, signer: { account: id, ref: LogRef } })
+```
+
+- QU-1: a quorum entry carries `proposal: {id, expiry}`; the verifier reconstructs `Proposal` from the entry with
+  `base = {seq: seq − 1, hash: prev}` and verifies every signature over it together with that signer's `signers`
+  element.
+- QU-2: signers are distinct owners or admins in the state after `seq − 1`; their number is ≥ `threshold`.
+- QU-3: `proposal.id` is unique within the log (no replay of a proposal at another position; `base` already binds the
+  position).
+- QU-4: a client MUST show the full decoded proposal before signing and MUST refuse to sign after `expiry` (own clock).
+  Verifiers do not check `expiry` against their clock (EN-5).
+- QU-5: the server stores proposals outside the log and relays them; any signer may append the entry once the threshold
+  is reached.
+
+## 9. Open points
+
+- OI-3: checkpoint format and whether signed checkpoints speed up new devices.
+- OI-16: fork resolution for org and vault logs.

@@ -1,0 +1,300 @@
+# 01 Primitives, constructions, encoding
+
+Draft 1. Implements review decisions A1–A15 (`review-draft0.md`). Rule identifiers (`CA-1`, `SG-2`, …) are referenced
+by tests and by the attack matrix (06).
+
+## 1. Algorithm allow-list (format v1)
+
+| Purpose | Algorithm | Reference |
+|---|---|---|
+| Hash `H` | SHA-256 | FIPS 180-4 |
+| KDF | HKDF-SHA-256 | RFC 5869 |
+| MAC | HMAC-SHA-256 | RFC 2104 |
+| AEAD (native clients) | XChaCha20-Poly1305 (`golang.org/x/crypto`) inside CAEAD (§3) | draft-irtf-cfrg-xchacha |
+| AEAD (share and request pages only) | AES-256-GCM inside CAEAD-GCM (§4), WebCrypto | NIST SP 800-38D |
+| Password KDF (share-link page only) | PBKDF2-HMAC-SHA-256, 600 000 iterations, WebCrypto | RFC 8018 |
+| Signature | Ed25519 (pure) **and** ML-DSA-65, both required (§6) | RFC 8032, FIPS 204 |
+| Public-key encryption | HPKE base mode, KEM = X-Wing (ML-KEM-768 + X25519, ID `0x647a`), KDF = HKDF-SHA-256 (`0x0001`), AEAD = ChaCha20-Poly1305 (`0x0003`) (§8) | RFC 9180, draft-ietf-hpke-pq, FIPS 203 |
+| Device-local key protection | platform key store (Secure Enclave, StrongBox/Keystore, TPM, OS keyring), then HKDF | 02 §7 |
+| Randomness | OS CSPRNG (`crypto/rand`, `SecRandomCopyBytes`, `SecureRandom`, `crypto.getRandomValues`) | – |
+
+Nothing outside this table may be used for a security purpose. A new algorithm requires a new format version (G5).
+Go implementations use the standard library (`crypto/sha256`, `crypto/hkdf`, `crypto/hmac`, `crypto/ed25519`,
+`crypto/mldsa`, `crypto/mlkem`, `crypto/hpke`, `crypto/ecdh`) plus the modules approved in A15:
+`golang.org/x/crypto` (XChaCha20-Poly1305), `github.com/fxamacker/cbor/v2` (strict mode), `filippo.io/edwards25519`
+(A5 checks). Any other module in `core/` needs a PR with reasons (depguard allow-list).
+
+## 2. Notation and helpers
+
+- `‖` is byte concatenation. `H(x)` = SHA-256(x), 32 bytes.
+- `LABEL(x)` = ASCII `symbolon/v1/` ‖ ASCII `x`. Every `x` used anywhere is listed in the registry (§13).
+- `len16(x)` = length of `x` as 2-byte big-endian unsigned integer; `x` MUST be at most 65 535 bytes. Labels are at
+  most 255 bytes.
+- `u64be(n)` = `n` as 8-byte big-endian unsigned integer (used only inside hash inputs).
+- `HKDF(ikm, salt, info, L)` = HKDF-Expand(HKDF-Extract(salt, ikm), info, L) with SHA-256. An "empty" salt is the
+  zero-length string (RFC 5869 then uses 32 zero bytes).
+- `CBOR(v)` = deterministic CBOR encoding of `v` (§12). When a structure contains `CBOR(x)` as a field, it is embedded
+  as a byte string.
+- `random(n)` = `n` bytes from the CSPRNG.
+- `MAC(K, label, msg)` = HMAC-SHA-256(K, `LABEL("mac") ‖ len16(label) ‖ label ‖ H(CBOR(msg))`), 32 bytes. MACs are
+  compared in constant time.
+
+## 3. Context-committing AEAD `CAEAD` (A2)
+
+XChaCha20-Poly1305 is not key-committing (paper §4, rule R7). CAEAD applies the UtC transform (Bellare and Hoang,
+EUROCRYPT 2022) with HKDF as the committing PRF and additionally commits to the label and the associated data
+(context commitment, closes review M4).
+
+```
+CAEAD.Seal(K, label, ad, pt):                 # K: 32 B, label: registered text, ad: CBOR map, pt: bytes
+    n       = random(24)
+    adb     = CBOR(ad)
+    info    = LABEL("caead") ‖ len16(label) ‖ label ‖ H(adb)
+    C ‖ Ke  = HKDF(ikm = K, salt = n, info, L = 64)          # C = first 32 B, Ke = last 32 B
+    ct      = XChaCha20-Poly1305.Seal(key = Ke, nonce = n, aad = H(adb), pt)
+    return n ‖ C ‖ ct                                         # 24 + 32 + |pt| + 16 bytes
+
+CAEAD.Open(K, label, ad, s):
+    CA-1  |s| ≥ 72, else fail
+    CA-2  n = s[0:24], C = s[24:56], ct = s[56:]
+    CA-3  recompute C' ‖ Ke from K, n, label, ad; if not ConstantTimeEqual(C, C'): fail
+    CA-4  pt = XChaCha20-Poly1305.Open(Ke, n, H(adb), ct); on failure: fail
+    return pt
+```
+
+- CA-5: every failure returns the same error value (`crypto.ErrAuth`) and does not reveal which check failed.
+- CA-6: `K` is exactly 32 bytes. `label` names the purpose (§13), so a ciphertext for one purpose never opens under
+  another (paper mitigation KS).
+- CA-7: `ad` MUST contain every plaintext field the receiver relies on (paper mitigation AD). The AD schemas are fixed
+  per label in 02 §11 and 04.
+
+## 4. CAEAD-GCM for the browser pages (A13)
+
+Used only by `symbolon-share` pages and by native clients that create share or request links. Same derivation as
+CAEAD, WebCrypto only:
+
+```
+CAEAD-GCM.Seal(K, label, ad, pt):
+    n       = random(12)
+    info    = LABEL("caead") ‖ len16(label) ‖ label ‖ H(CBOR(ad))
+    C ‖ Ke  = HKDF(ikm = K, salt = n, info, L = 64)
+    ct      = AES-256-GCM.Seal(key = Ke, iv = n, additionalData = H(CBOR(ad)), pt)     # 16-byte tag
+    return n ‖ C ‖ ct                                         # minimum length 60
+Open: as CA-1…CA-5 with the lengths 12 / 32 / ≥ 16 (minimum 60 bytes).
+```
+
+The page receives `ad` as raw CBOR bytes from the server and hashes exactly those bytes; it never re-encodes.
+
+## 5. Key wrapping `Wrap` (A3)
+
+`Wrap(KEK, label, ad, key) = CAEAD.Seal(KEK, "wrap/" ‖ label, ad, key)`, `Unwrap` accordingly. The wrapped value is a
+32-byte key or a 160-byte seed unless stated otherwise. Every wrap label and its AD schema is listed in 02 §11. The AD
+MUST include the identifier of the wrapped key or its owner and its epoch.
+
+## 6. Signatures `Sign` (A4, A5)
+
+```
+Signature = { ed: bytes(64), ml: bytes(3309) }
+
+Sign(keys, label, msg):                        # msg: CBOR value
+    m  = LABEL("sig") ‖ len16(label) ‖ label ‖ H(CBOR(msg))
+    ed = Ed25519.Sign(keys.ed_private, m)
+    ml = ML-DSA-65.Sign(keys.ml_private, m, ctx = "symbolon/v1")       # hedged signing (FIPS 204 default)
+    return { ed, ml }
+
+Verify(bundle, label, msg, sig):
+    SG-1  sig decodes strictly; |ed| = 64, |ml| = 3309
+    SG-2  Ed25519.Verify(bundle.sig_ed, m, ed) with canonical S (S < L) and canonical R encoding (Go default,
+          cofactorless)
+    SG-3  ML-DSA-65.Verify(bundle.sig_ml, m, ml, ctx = "symbolon/v1")
+    SG-4  both verify; otherwise fail with crypto.ErrSignature
+```
+
+- SG-5: the Ed25519 public key in a bundle is checked once when the bundle is parsed (BV-2). There is no Ed25519-only
+  or ML-DSA-only mode and no later migration for signatures.
+- Where a list of signatures needs signer identification (log entries), the container is
+  `SignerSig = { kid: bytes(32), sig: Signature }`. Elsewhere the signer follows from the context (item and head
+  authors, SC sender).
+- Test vectors for ML-DSA contain fixed signatures for verification; implementations MAY sign deterministically in
+  tests.
+
+## 7. Key bundles and key identifiers (A6, A9)
+
+```
+Bundle = { sig_ed: bytes(32), sig_ml: bytes(1952), kem: bytes(1216) }       # kem = X-Wing public key: ek_ML-KEM ‖ pk_X25519
+kid    = H(LABEL("kid") ‖ CBOR(Bundle))                                     # 32 bytes, always the full hash
+```
+
+Bundle validation (on every bundle taken from the server, a log, a pairing message or a QR code):
+
+- BV-1: strict CBOR, exactly these three keys, exact lengths.
+- BV-2: `sig_ed` is the canonical encoding of a curve point (re-encoding equals the input) and the point is not of
+  small order (`[8]A ≠ identity`, checked with `filippo.io/edwards25519`) (A5).
+- BV-3: `sig_ml` is a valid ML-DSA-65 public key encoding (FIPS 204 `pkDecode`).
+- BV-4: the first 1184 bytes of `kem` pass the ML-KEM-768 encapsulation-key check (FIPS 203 §7.2); the last 32 bytes
+  are an X25519 point that is not of low order (an exchange with a cofactor-multiple scalar does not yield zero).
+- BV-5: a failing bundle is rejected with `crypto.ErrPublicKey`; nothing derived from it is used.
+
+**Key seeds (A9).** All private keys of a bundle come from a 160-byte seed:
+
+```
+seed[0:32]    Ed25519 private seed
+seed[32:64]   ML-DSA-65 seed ξ (FIPS 204 KeyGen_internal)
+seed[64:128]  ML-KEM-768 seed d ‖ z (FIPS 203 KeyGen_internal)
+seed[128:160] X25519 private key (clamped as usual by X25519)
+```
+
+- Derived authorities (PRF passkeys, recovery codes, pairing): `seed = HKDF(ikm = secret, salt = authority_id,
+  info = LABEL("authority-seed"), L = 160)`; `secret` is at least 16 bytes.
+- Random key holders (device authorities, identity epochs, machines): `seed = random(160)`. The seed is the stored
+  private material (02 §11).
+- Open issue OI-15: confirm that Go `crypto/hpke` accepts an X-Wing private key assembled from the ML-KEM and X25519
+  components (A9) rather than only the 32-byte X-Wing seed.
+
+## 8. HPKE (A7)
+
+Base mode, single shot: `enc, ctx = SetupBaseS(pk, info)`, `ct = ctx.Seal(aad, pt)` (Go: `hpke.NewSender(pk, KDF,
+AEAD, info)` then `Seal(aad, pt)`). Each context seals exactly one message. `enc` is 1120 bytes. HPKE is never used
+alone for key material between principals: every use goes through SC (§9) except inbound request-link submissions
+(05 §13, explicit R11 exception).
+
+## 9. Signcryption `SC` (A8, rule R11)
+
+Public-key encryption does not authenticate the sender (paper §6). The sender signs, then encrypts. The signed message
+names the recipient (no surreptitious forwarding); the HPKE info names the sender.
+
+```
+Envelope = { sender: bytes(32), recipient: bytes(32), ctx: bytes, enc: bytes(1120), ct: bytes }
+           # ctx = CBOR(ctx map), embedded as byte string
+
+SC.Seal(sender_keys, recipient_bundle, ctxmap, payload):           # payload: bytes
+    ctx  = CBOR(ctxmap); s = kid(sender bundle); r = kid(recipient_bundle)
+    sig  = Sign(sender_keys, "sc", { ctx, sender: s, recipient: r, payload_hash: H(payload) })
+    enc, ct = HPKE(recipient_bundle.kem,
+                   info = LABEL("sc") ‖ H(CBOR({ ctx, sender: s, recipient: r })),
+                   aad  = H(ctx),
+                   pt   = CBOR({ payload, sig }))
+    return { sender: s, recipient: r, ctx, enc, ct }
+
+SC.Open(recipient_keys, expected_sender_bundle, expected_ctxmap, envelope):
+    SC-1  envelope decodes strictly; size limits: ctx ≤ 4 KiB, payload ≤ 256 KiB
+    SC-2  recipient = kid(own bundle) and sender = kid(expected_sender_bundle), else fail
+    SC-3  ctx = CBOR(expected_ctxmap) byte for byte (the caller states what it expects)
+    SC-4  HPKE open with the same info and aad; decode pt strictly
+    SC-5  Verify(expected_sender_bundle, "sc", { ctx, sender, recipient, payload_hash: H(payload) }, sig)
+    SC-6  the caller then checks that the sender was authorised for this ctx by the relevant log (03) and that the
+          envelope is bound to that log entry: either the entry references H(envelope bytes) (op "tk") or the ctx
+          names the entry_hash and the sender signed exactly that entry (op "ak", AK-3)
+```
+
+The `ctx` maps of v1 (`op` values) are fixed in 02 §10. An unknown `op` is rejected.
+
+## 10. Codes: recovery codes and pairing codes (A10)
+
+```
+b      = random(17); b[0] &= 0x03                       # 130 random bits, top 6 bits zero
+h      = H(LABEL("code-check") ‖ b)
+chk    = (h[0] << 2) | (h[1] >> 6)                      # top 10 bits of h
+V      = int(b) · 2^10 + chk                            # 140-bit integer
+text   = Crockford Base32 of V, exactly 28 symbols, most significant first,
+         alphabet 0123456789ABCDEFGHJKMNPQRSTVWXYZ, shown as 7 groups of 4 joined by "-"
+```
+
+Parsing (CD-1…CD-4):
+
+- CD-1: upper-case the input; remove `-` and ASCII spaces; map `O→0`, `I→1`, `L→1`.
+- CD-2: exactly 28 symbols from the alphabet remain, else reject (`U` and every other character are rejected).
+- CD-3: decode to `V`; `b` = top 130 bits as 17 bytes (top 6 bits zero by construction); recompute `chk`.
+- CD-4: reject on checksum mismatch. The 17 bytes `b` are the code secret.
+
+## 11. Human-comparable values (A11, A14)
+
+- **Safety number** of two accounts with genesis identity kids `kA`, `kB` (02 §4):
+  `okm = HKDF(ikm = H(LABEL("safety-number") ‖ min(kA, kB) ‖ max(kA, kB)), salt = empty,
+  info = LABEL("safety-number-digits"), L = 60)`; min and max compare bytewise. Group `i` (0…11) is the big-endian
+  uint40 of `okm[5i : 5i+5]` mod 100 000, printed with 5 digits (leading zeros). Shown as 12 groups (3 rows of 4) and
+  as a QR code of the same digits.
+- **Fingerprint** of a 32-byte identifier `x` (machine kid, account genesis kid, org genesis hash): the first 140 bits
+  of `x` (`int(x[0:18]) >> 4`) in Crockford Base32, 28 symbols, 7 groups of 4. No checksum. This exceeds the A14
+  minimum of 128 bits and looks like a recovery code, which users already know.
+
+## 12. Encoding
+
+- EN-1: deterministic CBOR (RFC 8949 §4.2.1 core deterministic encoding) for everything that is signed, hashed, MACed
+  or used as AD. Decoders reject indefinite lengths, tags, duplicate keys, floats, non-canonical integers and lengths,
+  and any input that is not byte-identical to its own re-encoding (`core/cbor`).
+- EN-2: map keys are text strings. Schemas in this spec use the notation `{ key: type, ?optional: type }`. Optional
+  keys are absent, never `null`, unless `null` is listed. Unknown keys in any structure are rejected (no silent
+  extension).
+- EN-3: types: `bytes(n)` exactly `n` bytes; `bytes` any length within the stated limit; `uint` 0…2^64−1; `text`
+  UTF-8; `bool`; `[T]` array; `id` = `bytes(16)` random identifier; `kid` and `hash` = `bytes(32)`.
+- EN-4 (A12): every `text` value in a signed, hashed or AD structure MUST already be in Unicode NFC. Verifiers reject
+  non-NFC text; they never normalise. Writers normalise user input before encoding.
+- EN-5: `time` values are seconds since the Unix epoch, informational only; nothing depends on them for security
+  except where stated (share-link expiry is server-enforced).
+- EN-6: size limits are enforced before allocation: CBOR document ≤ 16 MiB, nesting ≤ 16, arrays ≤ 65 536 elements,
+  maps ≤ 4 096 pairs; tighter limits per structure where stated.
+- EN-7: protobuf is transport only. Signed, hashed and AD bytes are carried as opaque `bytes`.
+
+## 13. Label registry
+
+Every label is prefixed `symbolon/v1/` when used through `LABEL`. Labels used as the `label` argument of CAEAD, Wrap,
+Sign or MAC are prefixed implicitly by their construction (§3–§6). A label MUST NOT be reused for another purpose; a
+label used by two constructions below is listed with both.
+
+| Label | Construction | Used in |
+|---|---|---|
+| `caead` | HKDF info prefix | CAEAD and CAEAD-GCM (§3, §4) |
+| `sig` | signature prefix | Sign (§6) |
+| `mac` | MAC prefix | MAC (§2) |
+| `kid` | hash | key identifiers (§7) |
+| `authority-seed` | HKDF info | seeds of derived authorities (§7, 02 §3) |
+| `authority-bind` | HKDF info and MAC label | authority binding key and tag (02 §3.4) |
+| `sc` | Sign label and HPKE info prefix | signcryption (§9) |
+| `code-check` | hash | code checksum (§10) |
+| `safety-number` | hash | safety number (§11) |
+| `safety-number-digits` | HKDF info | safety number digits (§11) |
+| `prf` | WebAuthn PRF input prefix | passkey authorities (02 §3.2) |
+| `device-kek` | HKDF info | device and machine KEK (02 §7) |
+| `pairing` | HKDF info | pairing key `K_p` (05 §3) |
+| `pairing-id` | HKDF info | pairing rendezvous id (05 §3) |
+| `pairing-upload` | MAC label | new device → existing device (05 §3) |
+| `pairing-confirm` | MAC label | existing device → new device (05 §3) |
+| `pairing-name` | CAEAD | proposed device name during pairing (05 §3) |
+| `confirm` | HKDF info | head-confirmation key `K_c` (05 §3.1) |
+| `confirm-id` | HKDF info | head-confirmation rendezvous id (05 §3.1) |
+| `confirm-request` | MAC label | unconfirmed device → confirming device (05 §3.1) |
+| `confirm-response` | MAC label | confirming device → unconfirmed device (05 §3.1) |
+| `log-entry` | hash | log entry hash (03 §1) |
+| `log/account`, `log/org`, `log/vault` | Sign | log entry signatures, `log/<kind>` (03 §1) |
+| `quorum` | Sign | quorum proposals (03 §6, phase 3) |
+| `ak-commit` | hash | AK commitment (02 §5) |
+| `tk-commit` | hash | TK commitment (02 §9) |
+| `authority-name` | CAEAD | encrypted authority names (03 §4) |
+| `credential-name` | CAEAD | encrypted names of login-only passkeys (03 §4) |
+| `item` | CAEAD and Sign | item body and item signature (04 §1) |
+| `vault-head` | Sign and hash | vault head signature and head hash (04 §2) |
+| `vault-items` | hash | flat item hash of a vault head (04 §2) |
+| `attachment-chunk` | CAEAD | attachment chunks (04 §4) |
+| `wrap/ak` | Wrap | device-local AK cache (02 §11) |
+| `wrap/ak-prev` | Wrap | AK history chain (02 §5) |
+| `wrap/authority` | Wrap | device authority seed (02 §11) |
+| `wrap/identity` | Wrap | identity seed under AK (02 §4) |
+| `wrap/tk` | Wrap | TK in the owner's keyring (02 §9) |
+| `wrap/ik` | Wrap | item key under TK (04 §1) |
+| `wrap/att` | Wrap | attachment key under IK (04 §4) |
+| `wrap/state-key` | Wrap | client-state key under the device KEK (07 §3) |
+| `wrap/request-sk` | Wrap | request-link private key under AK (05 §13, phase 3) |
+| `client-state` | CAEAD | persistent client state (07 §3) |
+| `secrets-cache` | CAEAD | machine secrets cache metadata (07 §6) |
+| `state-gossip` | CAEAD | head cross-check between own devices (07 §7) |
+| `share-key` | HKDF info | share-link key (05 §12) |
+| `share` | CAEAD-GCM | share-link content (05 §12) |
+| `share-chunk` | CAEAD-GCM | share-link file chunks (05 §12) |
+| `request-meta` | CAEAD-GCM | request-link metadata (05 §13, phase 3) |
+| `request-pin` | hash | request-link fragment pin (05 §13, phase 3) |
+| `request` | HPKE info prefix | request-link submission (05 §13, phase 3) |
+
+**Retired labels of draft 0 (never reuse):** `passkey-kek`, `recovery-kek`, `recovery-code-check`, `merkle-leaf`,
+`merkle-node`, `wrap/gk`, `log/group`, `share-email`, `request-sk` (now `wrap/request-sk`), `request-pk` (now
+`request-pin`).

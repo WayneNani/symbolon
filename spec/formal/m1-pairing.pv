@@ -1,0 +1,176 @@
+(* ======================================================================
+   M1  Device pairing  (review-draft0 C2; supersedes 05 §3 of draft 0)
+   ======================================================================
+
+   Protocol (C2):
+     N (new device)                              E (existing, unlocked device)
+       authority bundle bN = {sig, kem}  (A6)
+       pairing code p (A10, 130 bit)  ==== out of band (typed / QR) ====>  p
+       K_p = KDF(p)                                                       K_p = KDF(p)
+       upload  bN, MAC(K_p, "upload" | account | bN)  --- server --->     check MAC
+                                                                          (shows N's name, appends add-authority)
+                    <--- server ---  SC(E -> N, ctx = {pair, account, kid(bN)}, payload = {AK, head})
+                                     MAC(K_p, "confirm" | account | bN | kid_E | head)
+       open SC with E's bundle (kid_E = kid(bundle_E)), check MAC, accept (kid_E, head, AK)
+
+   Adversary: the server is the Dolev-Yao attacker. It controls channel c (all uploads, envelopes,
+   stored bundles, log heads). It does NOT control the out-of-band transfer of p (00 "Adversary": the
+   user's eyes/hands between two devices on the desk are not under server control).
+
+   Properties proved
+     (P1) secrecy of AK, also when p and E's long-term keys leak AFTER pairing (phase 1);
+     (P2) N -> E authentication: E accepts a bundle only if an honest N uploaded exactly it
+          (injective);
+     (P3) E -> N authentication: N accepts (bN, kid_E, head, AK) only if an honest E sent exactly
+          this tuple to exactly this N (injective agreement on the whole transcript);
+     (S1) sanity: without E's confirmation MAC the server impersonates E (expected attack);
+     (S2) sanity: without N's upload MAC the server substitutes its own bundle and obtains AK
+          (expected attack; a separate account key AKs2 is used so that (P1) is unaffected).
+
+   Abstractions (see README):
+     - HPKE (A7) = probabilistic public-key encryption whose decryption requires the same info and
+       aad (base-mode HPKE is IND-CCA2 with info/aad bound into the key schedule / AEAD).
+     - Signatures (A4 hybrid) = one ideal EUF-CMA signature; the message is recoverable from a
+       signature (conservative). Hybrid = both must verify, so one ideal signature suffices.
+     - kid = H(bundle) (A6) = free constructor (collision resistant, one way).
+     - KDF and MAC = free constructors (PRF / unforgeable MAC); p has 130 bits so it is modelled as
+       an unguessable name (no offline guessing in the symbolic model; 130 bits justify this).
+     - Out-of-band transfer of p: scoping (one ceremony = one N, one E, one p).
+     - The account log head is a fresh public value per pairing session (the server knows every
+       head; the property is that N accepts exactly the head E sent, not an older one).
+   ====================================================================== *)
+
+free c: channel.
+(* The out-of-band transfer of p (N's screen -> user -> E) is modelled by scoping: each pairing
+   ceremony creates p and hands it to exactly one N and one E process (see Pairing below). This is
+   a perfectly private, authentic, single-use channel; using a [private] channel instead makes
+   ProVerif's Horn-clause abstraction treat p as receivable by many E sessions, which spoils the
+   injectivity proof without corresponding to anything in the real protocol. *)
+
+type skey.  type pkey.                (* signature keys *)
+type dkey.  type ekey.                (* KEM (HPKE) keys *)
+type key.                             (* symmetric keys *)
+
+(* ---------- primitives ---------- *)
+fun H(bitstring): bitstring.
+fun kid(pkey, ekey): bitstring.                       (* A6: kid = H(LABEL("kid") || CBOR(bundle)) *)
+
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring, bitstring): bitstring.   (* ek, info, aad, pt, coins *)
+reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
+
+fun kdf_pair(bitstring): key.                         (* K_p = HKDF(p, info = LABEL("pairing")) *)
+fun mac(key, bitstring): bitstring.
+
+(* labels (01 §7 / A1) *)
+const l_sc, l_upload, l_confirm, op_pair: bitstring.
+
+(* ---------- SC (A8) ---------- *)
+letfun sc_seal(skS: skey, kidS: bitstring, ekR: ekey, kidR: bitstring, ctx: bitstring, payload: bitstring) =
+  new r: bitstring;
+  let s = sign(skS, (l_sc, ctx, kidS, kidR, H(payload))) in
+  (kidS, kidR, ctx, hpke(ekR, (l_sc, H((ctx, kidS, kidR))), H(ctx), (payload, s), r)).
+
+(* Open: checks recipient = me, expected ctx, decrypts with info/aad, verifies the signature with the
+   expected sender bundle (whose kid must equal the envelope's sender field). *)
+letfun sc_open(dkR: dkey, kidR: bitstring, spkS: pkey, ekS: ekey, ctx: bitstring, env: bitstring) =
+  let (kidS: bitstring, =kidR, =ctx, ct: bitstring) = env in
+  if kidS = kid(spkS, ekS) then
+  let (payload: bitstring, s: bitstring) = hpke_open(dkR, (l_sc, H((ctx, kidS, kidR))), H(ctx), ct) in
+  if verify(s, spkS, (l_sc, ctx, kidS, kidR, H(payload))) = true then
+  payload.
+
+(* ---------- secrets and events ---------- *)
+free AK: bitstring [private].          (* the account key held by E *)
+free AKs2: bitstring [private].        (* account key of a separate account whose E skips N's MAC (S2) *)
+free account: bitstring.               (* account id: public *)
+
+event NUpload(bitstring).                                   (* N uploaded bundle bN *)
+event EAcceptN(bitstring, bitstring).                       (* E holding AK accepted bundle bN *)
+event ESend(bitstring, bitstring, bitstring, bitstring).    (* E sent (bN, kidE, head, AK) *)
+event NAccept(bitstring, bitstring, bitstring, bitstring).  (* N accepted (bN, kidE, head, AK) *)
+event NAcceptNoMac(bitstring, bitstring, bitstring, bitstring).
+
+(* (P1) *)
+(* EXPECT: (AK[]) => true *)
+query attacker(AK).
+
+(* (P2) N -> E, injective (for the main account; the S2 account's E skips the check) *)
+(* EXPECT: inj-event(EAcceptN(AK[] => true *)
+query bN_1: bitstring; inj-event(EAcceptN(AK, bN_1)) ==> inj-event(NUpload(bN_1)).
+
+(* (P3) E -> N, injective agreement on (N bundle, E kid, head, AK) *)
+(* EXPECT: inj-event(NAccept( => true *)
+query bN_2: bitstring, kE_2: bitstring, h_2: bitstring, ak_2: bitstring;
+      inj-event(NAccept(bN_2, kE_2, h_2, ak_2)) ==> inj-event(ESend(bN_2, kE_2, h_2, ak_2)).
+
+(* (S1) sanity: N that skips E's confirmation MAC accepts an attacker identity / head / AK *)
+(* EXPECT: event(NAcceptNoMac( => false *)
+query bN_3: bitstring, kE_3: bitstring, h_3: bitstring, ak_3: bitstring;
+      event(NAcceptNoMac(bN_3, kE_3, h_3, ak_3)) ==> event(ESend(bN_3, kE_3, h_3, ak_3)).
+
+(* (S2) sanity: an E that does not check N's upload MAC hands its AK to a server-chosen bundle *)
+(* EXPECT: (AKs2[]) => false *)
+query attacker(AKs2).
+
+(* ---------- roles ---------- *)
+
+(* Existing device E with long-term authority keys (skE, dkE). One pairing per session. *)
+(* checkup = false is the sanity variant S2 (E does not check N's MAC); AK is the account key E holds. *)
+let DeviceE(skE: skey, dkE: dkey, p: bitstring, checkup: bool, AK: bitstring) =   (* p: typed / scanned by the user *)
+  let kp = kdf_pair(p) in
+  in(c, (bN: bitstring, m1: bitstring));              (* N's upload, relayed by the server *)
+  let (spkN: pkey, ekN: ekey) = bN in
+  if checkup = false || m1 = mac(kp, (l_upload, account, bN)) then
+  event EAcceptN(AK, bN);
+  let kidN = kid(spkN, ekN) in
+  let kidE = kid(spk(skE), epk(dkE)) in
+  new head: bitstring;                                 (* account-log head after add-authority(N) *)
+  out(c, head);                                        (* the server stores the log: head is public *)
+  event ESend(bN, kidE, head, AK);
+  let ctx = (op_pair, account, kidN) in
+  out(c, (sc_seal(skE, kidE, ekN, kidN, ctx, (AK, head)),
+          spk(skE), epk(dkE),                          (* E's bundle, delivered by the server *)
+          mac(kp, (l_confirm, account, bN, kidE, head)))).
+
+(* New device N. checkmac = true: protocol as specified; false: sanity variant (S1). *)
+let DeviceN(p: bitstring, checkmac: bool) =
+  new skN: skey; new dkN: dkey;
+  let bN = (spk(skN), epk(dkN)) in
+  let kidN = kid(spk(skN), epk(dkN)) in
+  let kp = kdf_pair(p) in
+  (
+    event NUpload(bN);
+    out(c, (bN, mac(kp, (l_upload, account, bN))));
+    in(c, (env: bitstring, spkE: pkey, ekE: ekey, m2: bitstring));
+    let kidE = kid(spkE, ekE) in
+    let ctx = (op_pair, account, kidN) in
+    let (akr: bitstring, head: bitstring) = sc_open(dkN, kidN, spkE, ekE, ctx, env) in
+    if checkmac then
+      (if m2 = mac(kp, (l_confirm, account, bN, kidE, head)) then
+         event NAccept(bN, kidE, head, akr))
+    else
+      event NAcceptNoMac(bN, kidE, head, akr)
+  ).
+
+(* One pairing ceremony between an honest existing device E and a new device N. *)
+let Pairing(skE: skey, dkE: dkey, checkmac: bool, checkup: bool, ak: bitstring) =
+  new p: bitstring;                                    (* pairing code, A10 *)
+  DeviceN(p, checkmac) | DeviceE(skE, dkE, p, checkup, ak)
+  | (phase 1; out(c, p)).                              (* the code leaks after pairing (photo, paper) *)
+
+process
+  ( ! new skE: skey; new dkE: dkey;
+      out(c, (spk(skE), epk(dkE)));                    (* E's public bundle is in the account log *)
+      ( (! Pairing(skE, dkE, true, true, AK))
+      | (! Pairing(skE, dkE, false, true, AK))         (* sanity variant S1 *)
+      | (phase 1; out(c, (skE, dkE))) ) )              (* E's long-term keys leak later *)
+  | ( ! new skE2: skey; new dkE2: dkey;                (* separate account for sanity variant S2 *)
+      out(c, (spk(skE2), epk(dkE2)));
+      ! Pairing(skE2, dkE2, true, false, AKs2) )

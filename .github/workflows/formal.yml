@@ -1,0 +1,27 @@
+name: formal
+
+on:
+  pull_request:
+    paths: ["spec/formal/**", "tools/proverif/**", ".github/workflows/formal.yml"]
+  push:
+    branches: [main]
+    paths: ["spec/formal/**", "tools/proverif/**", ".github/workflows/formal.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  proverif:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ProVerif is not packaged in Debian or Ubuntu; it is built with opam in tools/proverif/Containerfile.
+      - name: Build ProVerif image
+        run: docker build -t symbolon-proverif tools/proverif
+      - name: Run all models
+        env:
+          PROVERIF: docker run --rm -v ${{ github.workspace }}/spec/formal:/work symbolon-proverif
+        run: spec/formal/run.sh

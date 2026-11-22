@@ -1,0 +1,84 @@
+# 00 Threat model
+
+Draft 1.
+
+## Parties
+
+- **User**: a person with an account. The account is controlled by its **authorities** (02 §3): devices
+  (hardware-protected device KEK), PRF passkeys and recovery codes. Passkeys without PRF only authenticate to the
+  server.
+- **Organisation**: family or team. Has owners, admins and members; groups are member lists without keys.
+- **Machine**: a non-human principal (server, CI job via broker, AI agent) with its own key bundle and read access to
+  secrets vaults.
+- **Server**: API server plus Postgres. Stores ciphertext and metadata, relays messages.
+- **`symbolon-share`** (optional): static recipient pages for share links (phase 2) and request links (phase 3).
+- **Broker** (optional, phase 4): a separate trust domain that holds machine keys for ephemeral workloads.
+
+## Adversary
+
+The primary adversary **fully controls the server**: storage, code, TLS endpoint and every response. It can:
+
+1. read and modify all stored data, including history,
+2. answer clients arbitrarily and differently per client (forking),
+3. withhold, reorder, replay, roll back or delete data,
+4. substitute public keys, envelopes, wraps, salts, parameters and log entries,
+5. create accounts, organisations, invitations and its own key bundles,
+6. collude with one or more **malicious members** of an organisation (who hold the keys their role grants),
+7. collude with a **removed member** or a **removed authority** (a stolen device, a used or stolen recovery code),
+   which kept every key it ever held,
+8. observe and modify network traffic (TLS is not part of the security argument),
+9. serve the recipient pages of `symbolon-share`.
+
+The adversary does **not** control: honest clients' code and platform key stores, the user's passkey authenticators,
+the WebAuthn platform, printed recovery codes, pairing and confirmation codes shown on the user's own screens, the
+out-of-band channel used for safety-number and fingerprint comparison, the release signing keys of honest client
+builds (offline hardware key plus cosign, from phase 1), and the DNS and hosting of `symbolon.tools` (02 §13).
+
+## Assets
+
+Item plaintext (including titles, URLs, notes, attachments), account key `AK`, authority and identity private keys,
+vault keys `TK`, item keys `IK`, recovery codes, membership and role state, client state (07), and the integrity of
+all of these.
+
+## Security goals
+
+| ID | Goal |
+|---|---|
+| G1 | **Confidentiality.** The adversary learns no item plaintext and no key material of honest users, except what is granted to malicious members it colludes with. |
+| G2 | **Item integrity.** An honest client accepts an item revision only if it was signed by a principal holding write rights in that vault at the vault-log position the revision references, and only through a head chain that extends the client's last accepted head (04). Fields and items cannot be swapped, truncated or moved between vaults. |
+| G3 | **Membership authenticity.** An honest client accepts a key-granting operation (AK to an authority, TK to a principal) only if it was authorised by the relevant log and the envelope names that log entry or is named by it. |
+| G4 | **Key authenticity.** Public keys used for encryption to other principals are bound to identities verified out of band (safety number, fingerprint), via a configured CA, or via trust-on-first-use with change detection. Identity changes are authenticated by the peer's account log from its pinned genesis and surfaced to the user. |
+| G5 | **No downgrade.** The adversary cannot make an honest client use a format, algorithm or key hierarchy older than the client's minimum or the account's recorded minimum. |
+| G6 | **Freshness.** A client that has seen state S detects any later presentation of a state older than S (rollback), any fork that conflicts with S, and any omission of items in a vault it has seen (selective deletion). |
+| G7 | **Revocation.** After an admin rotates a vault epoch, a removed principal cannot decrypt items created or modified after the rotation, provided the writers have seen the rotation (HD-9). After an account rotation, a removed authority obtains no later AK and cannot sign entries accepted by clients that have seen the rotation. |
+| G8 | **Recovery without escrow.** No party other than the user's own authorities (devices, PRF passkeys, recovery codes) can obtain `AK`. There are no recovery delegates and no org recovery (review H3). |
+| G9 | **Transparency of trust changes.** Every addition or removal of an authority or login-only credential, every rotation, every admin and policy change is recorded in a signed log and shown to affected users. |
+| G10 | **Metadata minimisation.** The server learns only: principal and object identifiers, memberships and roles, revisions, timestamps, padded sizes, access times. Authority and credential names are encrypted under AK. |
+
+## Known limits (stated, not solved)
+
+- **Fresh clients and removed authorities (formal finding F1).** A device that joins without pairing (PRF passkey,
+  security key, recovery code) learns the account log from the server. A removed authority colluding with the server
+  can show it a forked or rolled-back log in which that authority is still active and give it an attacker-chosen AK;
+  everything such a device would write would be readable by the attacker. Mitigation: the device stays read-only
+  ("unconfirmed") until a device the user holds confirms its head (05 §3.1, 07 §4). **Residual limit:** after a full
+  loss (no other device of the account exists), confirmation is the user's explicit acceptance of the presented
+  authority history (CF-5); a well-crafted fork that the user does not recognise as such is accepted. The same applies
+  to an existing device that missed a rotation before the removed secret leaked, until it sees gossip or a newer head.
+  Optional `largeBlob` heads (CF-6) and witnesses (phase 4) narrow this further.
+- **Forking across users:** different users can be shown different consistent histories of a shared vault. Own
+  devices cross-check from phase 1 (07 §7); across users only through gossip or a transparency log (phase 4).
+- **Stale peer views (AN-3, HD-9):** a client that has not seen a peer's identity rotation, or a writer that has not
+  seen a vault rotation, can be kept in that state by the server; G7 is conditional on having seen the rotation.
+- **Stolen recovery code:** a recovery code is a full authority. Its thief can add a device and remove all others;
+  the owner's devices are notified (G9) but cannot undo it. Codes must be stored like a house key.
+- **`symbolon.tools` operator:** whoever controls the RP ID domain could host a page that asks a user's authenticator
+  for PRF outputs. The domain serves no HTML at all, its DNS uses DNSSEC and CAA, and it is an owner-controlled asset.
+- **Compromised endpoint:** malware on an unlocked device reads what that device can decrypt; a local attacker can
+  roll back local state files (CS-5).
+- **Synced passkeys:** the platform account (iCloud, Google) that syncs a PRF-capable passkey can unlock the vault
+  (decision 2026-11-22). Mitigated by G9 and head confirmation (a new device from a synced passkey is unconfirmed).
+- **Revocation of past knowledge:** G7 covers future data only; previously decrypted secrets must be rotated.
+- **External links:** share-link expiry and view counts are server-enforced only; the recipient page is served by the
+  server and could exfiltrate the link key of that one share; request-link submissions are unauthenticated (RL-3).
+- **Availability:** the adversary can always deny service, including withholding envelopes and gossip.

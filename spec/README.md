@@ -1,0 +1,56 @@
+# Specification (draft 1)
+
+Normative specification of the Symbolon cryptographic design. Status: **draft 1 (2026-11-22), not reviewed
+externally.** It applies every decision of the internal review of draft 0 ([review-draft0.md](review-draft0.md)) and
+the findings of the formal models ([formal/README.md](formal/README.md), finding F1). Where this folder and
+`docs/konzept.md` disagree, **this folder wins**; the German concept keeps the rationale.
+
+The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 2119 / RFC 8174.
+
+| File | Content |
+|---|---|
+| [00-threat-model.md](00-threat-model.md) | Parties, adversary, assets, goals G1–G10, known limits |
+| [01-primitives.md](01-primitives.md) | Algorithms, CAEAD, hybrid signatures, bundles, HPKE, signcryption, codes, safety numbers, encoding, label registry |
+| [02-keys.md](02-keys.md) | Authorities, identity, AK, TK, IK, wraps and their AD, SC contexts, pins, RP ID |
+| [03-logs.md](03-logs.md) | Account log as sigchain of authorities, vault and org logs, freshness and forks, anchoring, quorum |
+| [04-items-and-sync.md](04-items-and-sync.md) | Item revisions, vault heads with flat hash, sync, attachments |
+| [05-protocols.md](05-protocols.md) | Account creation, unlock, pairing, head confirmation, recovery, rotation, sharing, machines, links, models and gates |
+| [06-attack-matrix.md](06-attack-matrix.md) | Every attack from Scarlata et al. (USENIX Security 2026) and every own rule → test |
+| [07-client-state.md](07-client-state.md) | Persistent client state: HWMs, heads, pins, confirmation status, handover, machine cache, cross-check |
+| [harness.md](harness.md) | Malicious-server test harness |
+| [formal/](formal/README.md) | ProVerif models M1–M7 |
+| [test-vectors/](test-vectors/README.md) | Test vector files and format |
+| [open-issues.md](open-issues.md) | Open and decided issues |
+
+## Conventions
+
+- `‖` is byte concatenation, `H(x)` is SHA-256, `LABEL("x")` is ASCII `symbolon/v1/x`, `len16` is a 2-byte big-endian
+  length, `u64be` an 8-byte big-endian integer (01 §2). Every label is in the registry (01 §13).
+- All structured data that is signed, hashed, MACed or used as AEAD associated data is encoded with **deterministic
+  CBOR** (01 §12). Text must already be NFC. Unknown keys are rejected. Protobuf is transport only and never signed.
+- Random identifiers are 16 bytes (`id`). Key identifiers (`kid`) and hashes are 32 bytes.
+- Top-level stored formats (log entries, item blobs, heads, share and request metadata, client state) carry `v: 1`.
+  Constructions of 01 are versioned through the `symbolon/v1/` label prefix. Clients have a fixed allow-list of
+  versions and algorithms; there is no negotiation (G5).
+- Rules are numbered by area (`CA-` CAEAD, `SG-` signatures, `BV-` bundles, `SC-` signcryption, `CD-` codes, `EN-`
+  encoding, `AU-`/`PK-`/`RC-K`/`AB-` authorities, `AK-`, `ID-K`, `DV-`, `MK-`, `TK-`, `IK-`, `PN-`, `LV-` generic log,
+  `FR-` freshness, `SR-` signer resolution, `AL-` account log, `VL-` vault log, `OL-` org log, `AN-` anchoring, `QU-`
+  quorum, `IT-` items, `HD-` heads, `SY-` sync, `AT-` attachments, `PR-` pairing, `CF-` confirmation, `SL-` share
+  links, `RL-` request links, `CS-`/`UC-`/`HO-`/`MS-`/`XC-` client state). Tests, vectors and the attack matrix refer
+  to these identifiers.
+- Phases refer to `docs/umsetzungsplan.md`. A rule marked with a phase is normative from that phase on; its harness
+  test exists from phase 0 and is skipped until then.
+
+## Changes from draft 0 (summary)
+
+- Account log redesigned as a sigchain of authorities (devices, PRF passkeys, recovery codes); AK delivered by SC
+  envelopes bound to log entries; compromise rotation of AK, identity and personal TK; fork handling; authority binding
+  for fresh clients; unconfirmed devices (F1).
+- Pairing by typed code with MACs in both directions (no number comparison).
+- Hybrid signatures (Ed25519 + ML-DSA-65) from v1; context-committing CAEAD; strict Ed25519; 32-byte kids; NFC rule.
+- Recovery delegates and group keys removed; groups expanded client-side; quorum and request links in phase 3.
+- Items and heads ordered against the vault log; flat hash replaces the Merkle tree; IK per revision; `tk_commit`;
+  entry hash without signatures.
+- Share links with AES-256-GCM (UtC) and PBKDF2 in WebCrypto; email verification moved to phase 3.
+- Fixed passkey RP ID `symbolon.tools`.
+- New: client state (07), anchoring after identity rotation (03 §7), head confirmation and cross-check in phase 1.

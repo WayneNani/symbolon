@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neue Namensvorschläge</title>
+<style>
+  :root{--bg:#f6f5f2;--card:#fff;--ink:#1d2129;--muted:#5f6673;--line:#e3e1dc;--accent:#2f5d50;--accent2:#c9a227;--soft:#e8efe9;--ok:#1f7a4d;--okbg:#e2f4ea;--warn:#9a5b00;--warnbg:#fdf1de}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111418;--card:#1a1e24;--ink:#e9ebee;--muted:#9aa3ae;--line:#2a3038;--accent:#7fc2a8;--accent2:#e2c15a;--soft:#1f2a26;--ok:#6fd19b;--okbg:#16291f;--warn:#f0b357;--warnbg:#2e2414}}
+  :root[data-theme="dark"]{--bg:#111418;--card:#1a1e24;--ink:#e9ebee;--muted:#9aa3ae;--line:#2a3038;--accent:#7fc2a8;--accent2:#e2c15a;--soft:#1f2a26;--ok:#6fd19b;--okbg:#16291f;--warn:#f0b357;--warnbg:#2e2414}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:32px 16px}
+  main{max-width:1040px;margin:0 auto}
+  h1{font-size:28px;margin:0 0 4px}
+  p.lead{color:var(--muted);margin:0 0 24px;max-width:760px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:12px}
+  .card.top{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  .badge{align-self:flex-start;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--accent)}
+  .logo{display:flex;align-items:center;gap:14px}
+  .logo svg{width:64px;height:64px;flex:none}
+  .word{font-size:30px;font-weight:700;letter-spacing:-.5px}
+  .cli{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);color:var(--accent);padding:3px 8px;border-radius:6px;align-self:flex-start}
+  .why{margin:0}
+  .check{font-size:13.5px;margin:0;padding:10px 12px;border-radius:10px;background:var(--bg);color:var(--muted)}
+  .check b{color:var(--ink)}
+  .ok{color:var(--ok)} .warn{color:var(--warn)}
+  .app{display:flex;gap:10px;align-items:center;margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
+  .icon{width:44px;height:44px;border-radius:11px;background:var(--accent);display:grid;place-items:center}
+  .icon svg{width:28px;height:28px}
+  .small{font-size:13px;color:var(--muted)}
+  .note{margin-top:24px;padding:16px;border-radius:12px;background:var(--soft);font-size:14px}
+  .note ul{margin:6px 0 0;padding-left:18px}
+  .out{margin-top:16px;font-size:14px;color:var(--muted)}
+  .s{fill:none;stroke:var(--accent);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+  .f{fill:var(--accent)} .g{fill:var(--accent2)}
+  .icon .s{stroke:#fff} .icon .f{fill:#fff} .icon .g{fill:#fff;opacity:.8}
+</style>
+</head>
+<body>
+<main>
+<h1>Neue Namensvorschläge</h1>
+<p class="lead">Gleiche Richtung wie Arca: kurz, lateinisch oder griechisch, international aussprechbar, mit einer Bedeutung, die zum Design passt. Zu jedem Namen steht, was die erste Prüfung ergeben hat.</p>
+
+<div class="grid">
+
+<section class="card top">
+  <span class="badge">Mein Favorit</span>
+  <div class="logo">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path class="f" d="M27 8a24 24 0 0 0 0 48l4-8-5-6 6-6-5-6 6-6-4-8z"/><path class="g" d="M37 8a24 24 0 0 1 0 48l-4-8 5-6-6-6 5-6-6-6 4-8z"/></svg>
+    <span class="word">Symbolon</span>
+  </div>
+  <span class="cli">symbolon share --group team</span>
+  <p class="why">Im alten Griechenland zerbrach man eine Tonscherbe. Jede Seite bekam eine Hälfte, und wer später die passende Hälfte vorzeigte, war als echt erkannt. Genau das ist unser Kern: Identitäten prüfen, Sicherheitsnummern vergleichen, Fälschungen erkennen. Daher kommt auch unser Wort „Symbol“.</p>
+  <p class="check"><b>Prüfung:</b> <span class="ok">kein Produkt in der Kategorie gefunden.</span> Domains .dev, .app, .io vergeben, GitHub-Organisation vergeben. CLI-Kurzform denkbar: <code>sym</code>.</p>
+  <div class="app"><div class="icon"><svg viewBox="0 0 64 64"><path class="f" d="M27 8a24 24 0 0 0 0 48l4-8-5-6 6-6-5-6 6-6-4-8z"/><path class="g" d="M37 8a24 24 0 0 1 0 48l-4-8 5-6-6-6 5-6-6-6 4-8z"/></svg></div><span class="small">App-Icon</span></div>
+</section>
+
+<section class="card">
+  <span class="badge">Beste Verfügbarkeit</span>
+  <div class="logo">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path class="s" d="M10 30h44v22H10zM10 30c0-10 8-16 22-16s22 6 22 16"/><path class="s" d="M10 36h44"/><rect class="g" x="28" y="32" width="8" height="10" rx="2"/></svg>
+    <span class="word">Cistula</span>
+  </div>
+  <span class="cli">cistula run -- ./deploy.sh</span>
+  <p class="why">Lateinisch „kleines Kästchen“, die Verkleinerung von <i>cista</i>, der Truhe, die man nur Eingeweihten öffnete. Weich, freundlich, eigenständig. Erinnert an Arca, ohne zu kollidieren.</p>
+  <p class="check"><b>Prüfung:</b> <span class="ok">kein Produkt gefunden; cistula.dev, .app und .io frei, GitHub-Name frei.</span> Nur .com vergeben. Etwas lang für die CLI.</p>
+  <div class="app"><div class="icon"><svg viewBox="0 0 64 64"><path class="s" d="M10 30h44v22H10zM10 30c0-10 8-16 22-16s22 6 22 16"/><path class="s" d="M10 36h44"/></svg></div><span class="small">App-Icon</span></div>
+</section>
+
+<section class="card">
+  <div class="logo">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="s" cx="32" cy="32" r="24"/><path class="s" d="M22 32h8m4 0h8M26 24l-4 8 4 8M38 24l4 8-4 8"/><circle class="g" cx="32" cy="32" r="3"/></svg>
+    <span class="word">Sigilla</span>
+  </div>
+  <span class="cli">sigilla read sigilla://homelab/db/PASS</span>
+  <p class="why">Lateinisch „Siegel“ (Mehrzahl). Jede Änderung ist gesiegelt: signierte Logs, signierte Einträge, Freigaben nur mit Siegel des Absenders. Klingt international und weich.</p>
+  <p class="check"><b>Prüfung:</b> <span class="ok">kein Produkt gefunden; sigilla.dev frei.</span> .app, .io, .com und GitHub-Organisation vergeben.</p>
+  <div class="app"><div class="icon"><svg viewBox="0 0 64 64"><circle class="s" cx="32" cy="32" r="24"/><path class="s" d="M22 32h8m4 0h8M26 24l-4 8 4 8M38 24l4 8-4 8"/></svg></div><span class="small">App-Icon</span></div>
+</section>
+
+<section class="card">
+  <div class="logo">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path class="s" d="M8 52h48M14 52V30l18-14 18 14v22"/><path class="s" d="M26 52V38a6 6 0 0 1 12 0v14"/><circle class="g" cx="32" cy="27" r="3"/></svg>
+    <span class="word">Cella</span>
+  </div>
+  <span class="cli">cella inject -i app.tpl -o app.env</span>
+  <p class="why">Die Cella war der innerste Raum des römischen Tempels, in dem Schatz und Heiligtum verwahrt wurden. Kurz, fünf Buchstaben, klingt hell.</p>
+  <p class="check"><b>Prüfung:</b> <span class="ok">kein Produkt in der Kategorie gefunden.</span> <span class="warn">Häufiges Wort (Bier, Medizintechnik, viele Firmen); Domains und GitHub vergeben.</span></p>
+  <div class="app"><div class="icon"><svg viewBox="0 0 64 64"><path class="s" d="M8 52h48M14 52V30l18-14 18 14v22"/><path class="s" d="M26 52V38a6 6 0 0 1 12 0v14"/></svg></div><span class="small">App-Icon</span></div>
+</section>
+
+<section class="card">
+  <div class="logo">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path class="s" d="M8 28h48v26H8zM8 28c0-10 10-16 24-16s24 6 24 16"/><path class="s" d="M8 36h48"/><circle class="g" cx="32" cy="44" r="4"/></svg>
+    <span class="word">Cista</span>
+  </div>
+  <span class="cli">cista machine approve web-01</span>
+  <p class="why">Die <i>cista mystica</i> war die Truhe der Mysterienkulte, deren Inhalt nur Eingeweihte sehen durften. Das passt zu Ende-zu-Ende-Verschlüsselung. Kurz und klar.</p>
+  <p class="check"><b>Prüfung:</b> <span class="ok">kein Passwort- oder Secrets-Produkt gefunden.</span> <span class="warn">Es gibt eine bekannte C++-Bibliothek „cista“ (Serialisierung); Domains und GitHub vergeben.</span></p>
+  <div class="app"><div class="icon"><svg viewBox="0 0 64 64"><path class="s" d="M8 28h48v26H8zM8 28c0-10 10-16 24-16s24 6 24 16"/><path class="s" d="M8 36h48"/></svg></div><span class="small">App-Icon</span></div>
+</section>
+
+<section class="card">
+  <div class="logo">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path class="s" d="M32 6 54 14v16c0 14-9.5 23-22 28C19.5 53 10 44 10 30V14Z"/><path class="s" d="M20 30c4-6 20-6 24 0-4 6-20 6-24 0z"/><circle class="g" cx="32" cy="30" r="4"/></svg>
+    <span class="word">Custos</span>
+  </div>
+  <span class="cli">custos send --expires 24h</span>
+  <p class="why">Lateinisch „Wächter“, wer etwas in Obhut nimmt. Bekannt aus „Quis custodiet ipsos custodes?“, wer bewacht die Wächter? Passt zu einem Design, das dem eigenen Server misstraut.</p>
+  <p class="check"><b>Prüfung:</b> <span class="warn">Ein altes .NET-Projekt „Custos“ zum Speichern von Secrets (2005, verwaist) und „Custodia“, ein Secrets-Dienst aus dem Fedora-Umfeld. Verwechslungsgefahr gering bis mittel;</span> Domains und GitHub vergeben.</p>
+  <div class="app"><div class="icon"><svg viewBox="0 0 64 64"><path class="s" d="M32 6 54 14v16c0 14-9.5 23-22 28C19.5 53 10 44 10 30V14Z"/><path class="s" d="M20 30c4-6 20-6 24 0-4 6-20 6-24 0z"/></svg></div><span class="small">App-Icon</span></div>
+</section>
+
+</div>
+
+<p class="out"><b>Geprüft und verworfen:</b> Arcula (zu nah an „Arca Secrets“), Clavis (ClavisPass und Clavis sind Passwortmanager), Tessera (Google-Bibliothek für Transparenz-Logs, genau unser Fachgebiet), Capsa (Netzwerk-Analyse-Software von Colasoft), Trezoro (zu nah an der Hardware-Wallet Trezor).</p>
+
+<div class="note"><b>Was die Prüfung abdeckt und was nicht:</b>
+<ul>
+<li>Abgedeckt: Websuche nach Produkten in der Kategorie Passwort- und Secrets-Manager; DNS-Abfrage für .dev, .app, .io und .com; GitHub-Namen.</li>
+<li>Nicht abgedeckt: Markenregister (DPMA, EUIPO, USPTO), App-Store-Namen, Paketnamen bei Homebrew, Flathub und winget. Das prüfe ich für den Favoriten als Nächstes gründlich.</li>
+<li>Kurze lateinische Domains sind fast immer vergeben. Bei einem Open-Source-Projekt reicht oft eine Variante wie <code>get&lt;name&gt;.dev</code> oder <code>&lt;name&gt;-vault.org</code>.</li>
+</ul></div>
+</main>
+</body>
+</html>

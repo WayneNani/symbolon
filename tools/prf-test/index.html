@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Symbolon PRF-Test</title>
+<link rel="stylesheet" href="prf-test.css">
+</head>
+<body>
+<main>
+  <h1>Symbolon: PRF-Test</h1>
+  <p>Prüft, ob dieses Gerät und dieser Browser die WebAuthn-Erweiterung <code>prf</code> unterstützen, die Symbolon zum
+  Entschlüsseln braucht. Es werden keine Daten an einen Server geschickt; der Test-Passkey ist nur für diese Seite.</p>
+  <ol>
+    <li><button id="create" type="button">1. Test-Passkey anlegen</button></li>
+    <li><button id="assert" type="button" disabled>2. Mit Passkey anmelden und PRF auswerten</button></li>
+    <li><button id="again" type="button" disabled>3. Noch einmal (muss denselben Wert liefern)</button></li>
+  </ol>
+  <pre id="out" aria-live="polite"></pre>
+  <p class="hint">Bitte das Ergebnis (Plattform, Browser, Authenticator, Zeilen „PRF bei Registrierung“, „PRF-Ausgabe“, „Stabil“) in die Tabelle in <code>docs/konzept.md</code> Abschnitt 9.5 übertragen.</p>
+</main>
+<script src="prf-test.js"></script>
+</body>
+</html>

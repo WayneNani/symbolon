@@ -1,0 +1,37 @@
+{
+  "construction": "fingerprint",
+  "spec": "review-draft0 A14; 01 §11 (draft 1)",
+  "notes": "fingerprint = Crockford Base32 of int(x[0:18]) \u003e\u003e 4 (first 140 bits), 7 groups of 4 joined by '-', no checksum.",
+  "vectors": [
+    {
+      "name": "alice kid",
+      "input": {
+        "x": "2527233c64f895056e6536ec08a0597778b5d702e24884a39985e76b6dbaacca"
+      },
+      "output": {
+        "fingerprint": "4MKJ-6F34-Z2AG-AVK5-6VP0-H82S-EXWB"
+      },
+      "valid": true
+    },
+    {
+      "name": "bob kid",
+      "input": {
+        "x": "670a88fc6d2307022ebf31579b5e8d9c8b484aff9b077c347755d7b0d3487d3a"
+      },
+      "output": {
+        "fingerprint": "CW58-HZ3D-4C3G-4BNZ-65BS-PQMD-KJ5M"
+      },
+      "valid": true
+    },
+    {
+      "name": "all ones",
+      "input": {
+        "x": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "output": {
+        "fingerprint": "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ"
+      },
+      "valid": true
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+# Open issues
+
+Draft 1. Decided issues are kept at the bottom for traceability.
+
+## Open
+
+| ID | Issue | Where | Next step | Needed by |
+|---|---|---|---|---|
+| OI-1 | Interop of HPKE with X-Wing (`0x647a`) between Go, CryptoKit and the Android stack (suite fixed by A7) | 01 §8 | Interop spike (AP 0.5, native spike AP 0.10) | G0 |
+| OI-3 | Log checkpoints for fast onboarding of new devices; relation to `state-checkpoint` items (CS-7) | 03 §3, 07 §8 | Decide after M3 | phase 2 |
+| OI-5 | Retention of history and tombstones; account deletion (what stays for shared logs) | 04 IT-7, 05 §15 | Align with GDPR requirements in the account-deletion work package | phase 2 |
+| OI-6 | Six 1Password attacks from the full paper version not yet in the attack matrix | 06 | Obtain readable full text, add rows | G0 |
+| OI-7 | PRF availability per platform with RP ID `symbolon.tools` (Windows Hello, Linux via security key, hybrid) | 02 §3.2, §13 | PRF matrix (AP 0.6) and native RP-ID spike (AP 0.10) | G0 |
+| OI-8 | UX of safety-number verification (format fixed by A11) | 01 §11 | Mockup and user test with the family | phase 2 |
+| OI-9 | Session token binding (DPoP-like) for apps, CLI and machines; challenge format for authority sign-in | 05 §1, §10 | Specify with the Connect transport | phase 1 |
+| OI-11 | ML-KEM / X-Wing in the browser for the request-link page (WebCrypto has no ML-KEM) | 05 §13 | Re-evaluate before phase 3 | phase 3 |
+| OI-12 | Register the domain `symbolon.tools`, enable DNSSEC and CAA, serve only the two association files | 02 §13 | **Owner action** | AP 0.10 |
+| OI-13 | macOS runner (or a Mac) for the iOS part of the native RP-ID spike and later Apple builds | AP 0.10 | Owner decision; GitHub-hosted macOS runner for the public repo | G0 (iOS part may slip to phase 1) |
+| OI-14 | Tooling for review C: pin `gobco`, `gremlins`, `rapid`; CI budget for nightly mutation and fuzz runs; Wycheproof import | harness.md, engineering | Set up in AP 0.4 / CI | G0 |
+| OI-15 | Go `crypto/hpke` X-Wing private key from components (A9 split: ML-KEM seed and X25519 key) vs. 32-byte X-Wing seed | 01 §7 | Check in `core/crypto`; if not possible, propose an A9 amendment | G0 |
+| OI-16 | Fork resolution for org and vault logs | 03 §3 FR-6 | Design with M3 | phase 2 |
+| OI-17 | Share-link email verification without storing email hashes; SMTP component | 05 §12 SL-4 | Specify | phase 3 |
+| OI-18 | Emergency access: Shamir k-of-n, waiting time, veto, new account-log entry types | 05 §14 | Specify and model | phase 3 |
+| OI-19 | Cost of re-anchoring and vault rotations after an account rotation for users in many vaults; batching | 03 §7, 05 §6 | Measure in phase 2 | phase 2 |
+| OI-20 | Support of WebAuthn `largeBlob` across platforms (CF-6) | 05 §3.1 | Part of the PRF matrix | phase 1 |
+| OI-21 | Item schema (`Field`, `AttachmentRef`, type-specific maps, `state-checkpoint`) | 04 §1 | Write with AP 1.3 | phase 1 |
+
+## Decided in draft 1
+
+| ID | Decision | Source |
+|---|---|---|
+| OI-2 | Group rotation cascade removed: groups are expanded client-side into direct grants; "rotation pending" is a vault-log state (VL-4, VL-5) | review D |
+| OI-4 | Items and heads are signed by the author's identity (with account-log position), not by device keys; devices are authorities and are not used towards other users | review C1, 02 ID-K3 |
+| OI-8 (format) | Safety number: 12 groups of 5 digits from genesis kids (A11) | review A11 |
+| OI-10 | Share-link password: PBKDF2-HMAC-SHA-256 with 600 000 iterations in WebCrypto; Argon2id dropped from the page | review A13 |
+| – | Hybrid HPKE suite fixed: X-Wing, HKDF-SHA-256, ChaCha20-Poly1305 (only interop remains in OI-1) | review A7 |
+| – | Fresh devices without pairing start unconfirmed (formal finding F1) | 07 §4 |

@@ -1,0 +1,241 @@
+(* ======================================================================
+   M2  Signcryption SC and vault-key grant  (review-draft0 A8, B/H4; 01 §5; 03 §4 vault log; 05 §6)
+   ======================================================================
+
+   SC.Seal (A8):
+     sig = Sign(sender, "sc", {ctx, sender: kid, recipient: kid, payload_hash: H(payload)})
+     HPKE base mode to the recipient with info = LABEL("sc") || H({ctx, sender, recipient}),
+     aad = H(ctx), pt = {payload, sig};  envelope = {sender, recipient, ctx, enc, ct}
+   Grant (03 §4, 05 §6): a vault admin sends SC(admin -> member, ctx = {grant-tk, vault, epoch, member}, TK).
+   tk_commit (H4): vault genesis / rotate carries tk_commit = H(LABEL("tk-commit") || vault || epoch || TK);
+     recipients verify the TK they open against it.
+   Receiver (01 §5, 03 §2 rule 4): opens the envelope addressed to itself, verifies the signature with the
+     bundle of the sender, checks that the sender is an admin of the vault according to the vault log,
+     and checks tk_commit.
+
+   Adversary: the server (network + all storage) plus
+     - any number of attacker-controlled principals (it can create keys);
+     - malicious members: an honest admin may grant TK to a bundle the attacker supplies (event
+       GrantToOther), which legitimately gives the attacker that TK;
+     - malicious admins: the attacker may own vaults (event CorruptVault) and send grants to honest
+       members; it then chooses tk_commit freely, but once per epoch (log is linear, see below).
+   Every honest principal acts both as admin (of its own vaults) and as member (of any vault), with
+   the same identity keys, so cross-role confusion is in scope.
+
+   Properties
+     (Q1) secrecy: a TK accepted by an honest member is unknown to the attacker unless that vault
+          epoch was also granted to an attacker bundle or the vault has a malicious admin;
+     (Q2) authentication: an honest member accepts (vault, epoch, TK) from sender A only if A is an
+          honest admin of that vault and sent exactly this TK for exactly this vault, epoch and member
+          (or the vault has a malicious admin);
+     (Q3) no surreptitious forwarding: the signed statement a member accepts was produced by the admin
+          FOR THAT member; a malicious member B that legitimately received an envelope cannot make
+          honest C accept it;
+     (Q4) tk_commit consistency: two honest members that accept a TK for the same vault and epoch
+          accept the same TK, EVEN IF the admin is malicious;
+     (S1) sanity: plain PKE without the signature (and without tk_commit) lets the server inject a TK;
+     (S2) sanity: without the tk_commit check a malicious admin gives two members different TKs for
+          the same epoch (equivocation, review H4);
+     (S3) sanity: if neither the signed message nor ctx names the recipient, a malicious member
+          forwards its envelope to C (surreptitious forwarding).
+
+   Abstractions (see README)
+     - HPKE (A7) = probabilistic PKE; decryption requires the same info and aad. Base-mode HPKE with an
+       IND-CCA2 KEM (X-Wing) binds info into the key schedule and aad into the AEAD, so this is the
+       standard symbolic abstraction. HPKE gives no sender authentication (the attacker can encrypt
+       to anyone), which is exactly what the model allows.
+     - Hybrid signature (A4) = one ideal signature (both must verify; secure if either is).
+     - kid = H(bundle) = free constructor.
+     - Vault-log validation (M3) is abstracted: the private table vaultAdmin(v, kid, bundle) holds the
+       admin of each vault as derived from a VALIDATED vault log; logEpoch(v, epoch, tk_commit) holds the
+       epoch entry. The attacker cannot write to tables, except through the CorruptVault process, which
+       models a vault whose admin it is. Each epoch name is fresh and inserted once: all honest clients
+       see the same log (no fork; fork/rollback detection is G6 and not modelled).
+     - Epochs are fresh names rather than counters.
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+type dkey.  type ekey.
+
+fun H(bitstring): bitstring.
+fun kid(pkey, ekey): bitstring.
+
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring, bitstring): bitstring.   (* ek, info, aad, pt, coins *)
+reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
+
+const l_sc, l_sc_norcpt, l_tkc, op_grant, op_grant_norcpt, op_grant_plain: bitstring.
+
+table honest(bitstring, pkey, ekey).                     (* pinned honest identities (G4, 02 §7) *)
+table vaultAdmin(bitstring, bitstring, pkey, ekey).      (* vault -> admin kid + bundle (validated log) *)
+table logEpoch(bitstring, bitstring, bitstring).         (* vault, epoch, tk_commit *)
+table vaultAdminNR(bitstring, bitstring, pkey, ekey).    (* same, vaults of sanity variant S3 *)
+table logEpochNR(bitstring, bitstring, bitstring).
+
+event Sent(bitstring, bitstring, bitstring, bitstring, bitstring).        (* admin, member, v, e, TK *)
+event SentSig(bitstring, bitstring, bitstring).                           (* member, v, sig *)
+event GrantToOther(bitstring, bitstring).                                 (* v, e *)
+event CorruptVault(bitstring).                                            (* v *)
+event RecvAccept(bitstring, bitstring, bitstring, bitstring, bitstring).  (* member, admin, v, e, TK *)
+event RecvAcceptSig(bitstring, bitstring, bitstring).                     (* member, v, sig *)
+event RecvNoSig(bitstring, bitstring, bitstring, bitstring, bitstring).   (* S1 *)
+event RecvNoCommit(bitstring, bitstring, bitstring, bitstring).           (* S2: member, v, e, TK *)
+event SentSigNR(bitstring, bitstring, bitstring).                         (* S3 *)
+event RecvAcceptSigNR(bitstring, bitstring, bitstring).                   (* S3 *)
+event CorruptVaultNR(bitstring).
+
+(* (Q1) *)
+(* EXPECT: event(RecvAccept(m1,a1,v1,e1,t1)) && attacker(t1) => true *)
+query m1: bitstring, a1: bitstring, v1: bitstring, e1: bitstring, t1: bitstring;
+      event(RecvAccept(m1, a1, v1, e1, t1)) && attacker(t1)
+      ==> event(GrantToOther(v1, e1)) || event(CorruptVault(v1)).
+
+(* (Q2) *)
+(* EXPECT: event(RecvAccept(m2,a2,v2,e2,t2)) ==> event(Sent( => true *)
+query m2: bitstring, a2: bitstring, v2: bitstring, e2: bitstring, t2: bitstring;
+      event(RecvAccept(m2, a2, v2, e2, t2)) ==> event(Sent(a2, m2, v2, e2, t2)) || event(CorruptVault(v2)).
+
+(* (Q3) *)
+(* EXPECT: event(RecvAcceptSig( => true *)
+query m3: bitstring, v3: bitstring, s3: bitstring;
+      event(RecvAcceptSig(m3, v3, s3)) ==> event(SentSig(m3, v3, s3)) || event(CorruptVault(v3)).
+
+(* (Q4) *)
+(* EXPECT: event(RecvAccept(m4,a4,v4,e4,t4)) && event(RecvAccept( => true *)
+query m4: bitstring, a4: bitstring, v4: bitstring, e4: bitstring, t4: bitstring,
+      n4: bitstring, b4: bitstring, u4: bitstring;
+      event(RecvAccept(m4, a4, v4, e4, t4)) && event(RecvAccept(n4, b4, v4, e4, u4)) ==> t4 = u4.
+
+(* (S1) *)
+(* EXPECT: event(RecvNoSig( => false *)
+query m5: bitstring, a5: bitstring, v5: bitstring, e5: bitstring, t5: bitstring;
+      event(RecvNoSig(m5, a5, v5, e5, t5)) ==> event(Sent(a5, m5, v5, e5, t5)) || event(CorruptVault(v5)).
+
+(* (S2) *)
+(* EXPECT: event(RecvNoCommit( => false *)
+query m6: bitstring, v6: bitstring, e6: bitstring, t6: bitstring, n6: bitstring, u6: bitstring;
+      event(RecvNoCommit(m6, v6, e6, t6)) && event(RecvNoCommit(n6, v6, e6, u6)) ==> t6 = u6.
+
+(* (S3) *)
+(* EXPECT: event(RecvAcceptSigNR( => false *)
+query m7: bitstring, v7: bitstring, s7: bitstring;
+      event(RecvAcceptSigNR(m7, v7, s7)) ==> event(SentSigNR(m7, v7, s7)) || event(CorruptVaultNR(v7)).
+
+(* ---------- admin role ---------- *)
+
+(* One grant of TK (vault v, epoch e) from admin (sk, kidA) to the bundle (spkR, ekR). *)
+let Grant(sk: skey, kidA: bitstring, v: bitstring, e: bitstring, TK: bitstring, spkR: pkey, ekR: ekey) =
+  let kidR = kid(spkR, ekR) in
+  let ctx = (op_grant, v, e, kidR) in
+  let s = sign(sk, (l_sc, ctx, kidA, kidR, H(TK))) in
+  new r: bitstring;
+  event Sent(kidA, kidR, v, e, TK);
+  event SentSig(kidR, v, s);
+  out(c, (kidA, kidR, ctx, hpke(ekR, (l_sc, H((ctx, kidA, kidR))), H(ctx), (TK, s), r))).
+
+let Admin(sk: skey, dk: dkey) =
+  let kidA = kid(spk(sk), epk(dk)) in
+  new v: bitstring; out(c, v);
+  insert vaultAdmin(v, kidA, spk(sk), epk(dk));             (* vault genesis, creator = admin *)
+  ! ( new e: bitstring; new TK: bitstring;                   (* genesis or rotate: new epoch *)
+      let commit = H((l_tkc, v, e, TK)) in
+      insert logEpoch(v, e, commit);
+      out(c, (v, e, commit));                                (* the log entry is public *)
+      ( (! in(c, kidR: bitstring);                           (* grant to a pinned honest member *)
+           get honest(=kidR, spkR, ekR) in
+           Grant(sk, kidA, v, e, TK, spkR, ekR))
+      | (! in(c, (spkR: pkey, ekR: ekey));                  (* grant to any bundle (malicious member) *)
+           event GrantToOther(v, e);
+           Grant(sk, kidA, v, e, TK, spkR, ekR)) ) ).
+
+(* ---------- member role ---------- *)
+
+let Recv(dk: dkey, kidM: bitstring) =
+  in(c, (v: bitstring, env: bitstring));
+  let (kidS: bitstring, =kidM, ctx: bitstring, ct: bitstring) = env in
+  let (=op_grant, =v, e: bitstring, =kidM) = ctx in
+  get vaultAdmin(=v, =kidS, spkS, ekS) in                  (* sender authorised for ctx by the log *)
+  get logEpoch(=v, =e, commit) in
+  let (tk: bitstring, s: bitstring) = hpke_open(dk, (l_sc, H((ctx, kidS, kidM))), H(ctx), ct) in
+  if verify(s, spkS, (l_sc, ctx, kidS, kidM, H(tk))) = true then
+  (  (if H((l_tkc, v, e, tk)) = commit then
+        event RecvAccept(kidM, kidS, v, e, tk);
+        event RecvAcceptSig(kidM, v, s))
+   | event RecvNoCommit(kidM, v, e, tk) ).                  (* S2: same receiver, tk_commit check skipped *)
+
+(* S1: plain PKE, no signature, no tk_commit: the HPKE info still names ctx/sender/recipient. *)
+let RecvPlain(dk: dkey, kidM: bitstring) =
+  in(c, (v: bitstring, env: bitstring));
+  let (kidS: bitstring, =kidM, ctx: bitstring, ct: bitstring) = env in
+  let (=op_grant_plain, =v, e: bitstring, =kidM) = ctx in
+  get vaultAdmin(=v, =kidS, spkS, ekS) in
+  let tk = hpke_open(dk, (l_sc, H((ctx, kidS, kidM))), H(ctx), ct) in
+  event RecvNoSig(kidM, kidS, v, e, tk).
+
+(* ---------- S3: SC variant whose signed message and ctx do not name the recipient ---------- *)
+let AdminNR(sk: skey, dk: dkey) =
+  let kidA = kid(spk(sk), epk(dk)) in
+  new v: bitstring; out(c, v);
+  insert vaultAdminNR(v, kidA, spk(sk), epk(dk));
+  ! ( new e: bitstring; new TK: bitstring;
+      let commit = H((l_tkc, v, e, TK)) in
+      insert logEpochNR(v, e, commit);
+      out(c, (v, e, commit));
+      ! in(c, (spkR: pkey, ekR: ekey));                       (* any member, possibly malicious *)
+        let kidR = kid(spkR, ekR) in
+        let ctx = (op_grant_norcpt, v, e) in
+        let s = sign(sk, (l_sc_norcpt, ctx, kidA, H(TK))) in
+        new r: bitstring;
+        event SentSigNR(kidR, v, s);
+        out(c, (kidA, kidR, ctx, hpke(ekR, (l_sc, H((ctx, kidA, kidR))), H(ctx), (TK, s), r))) ).
+
+let RecvNR(dk: dkey, kidM: bitstring) =
+  in(c, (v: bitstring, env: bitstring));
+  let (kidS: bitstring, =kidM, ctx: bitstring, ct: bitstring) = env in
+  let (=op_grant_norcpt, =v, e: bitstring) = ctx in
+  get vaultAdminNR(=v, =kidS, spkS, ekS) in
+  get logEpochNR(=v, =e, commit) in
+  let (tk: bitstring, s: bitstring) = hpke_open(dk, (l_sc, H((ctx, kidS, kidM))), H(ctx), ct) in
+  if verify(s, spkS, (l_sc_norcpt, ctx, kidS, H(tk))) = true then
+  if H((l_tkc, v, e, tk)) = commit then
+  event RecvAcceptSigNR(kidM, v, s).
+
+(* ---------- malicious admins (attacker-owned vaults) ---------- *)
+let CorruptAdmin =
+  in(c, (spkX: pkey, ekX: ekey));
+  new v: bitstring;
+  event CorruptVault(v);
+  insert vaultAdmin(v, kid(spkX, ekX), spkX, ekX);
+  out(c, v);
+  ! ( in(c, commit: bitstring);                                (* chosen by the attacker ... *)
+      new e: bitstring;                                         (* ... once per epoch: the epoch name is *)
+      insert logEpoch(v, e, commit);                            (* created after the commit, so ProVerif *)
+      out(c, e) ).                                              (* knows each epoch has one commit *)
+
+let CorruptAdminNR =
+  in(c, (spkX: pkey, ekX: ekey));
+  new v: bitstring;
+  event CorruptVaultNR(v);
+  insert vaultAdminNR(v, kid(spkX, ekX), spkX, ekX);
+  out(c, v);
+  ! ( in(c, commit: bitstring); new e: bitstring; insert logEpochNR(v, e, commit); out(c, e) ).
+
+(* ---------- honest principals ---------- *)
+let Principal =
+  new sk: skey; new dk: dkey;
+  let kidP = kid(spk(sk), epk(dk)) in
+  insert honest(kidP, spk(sk), epk(dk));
+  out(c, (spk(sk), epk(dk)));
+  ( (! Admin(sk, dk)) | (! Recv(dk, kidP)) | (! RecvPlain(dk, kidP))
+  | (! AdminNR(sk, dk)) | (! RecvNR(dk, kidP)) ).
+
+process
+  (! Principal) | (! CorruptAdmin) | (! CorruptAdminNR)

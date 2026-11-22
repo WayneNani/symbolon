@@ -1,0 +1,67 @@
+# Malicious-server harness (design, AP 0.8)
+
+Draft 1. The harness proves goals G1–G10 operationally: an honest client talks to a server that lies in controlled
+ways, and every lie must end in a specific, typed client error (never in silently accepted state).
+
+## Architecture
+
+```
+client code (core/account, core/sync, core/logs, core/items)
+        │  Transport interface (the only way clients reach a server)
+        ▼
+harness.Server  ──wraps──►  honest in-memory server (memserver)
+        │
+        └── Mutations applied to responses (and optionally to stored state)
+```
+
+- `core/sync.Transport` is a small Go interface (fetch log entries since seq, fetch heads and blobs, put entries, put
+  blobs, fetch and put envelopes, wraps, pairing and confirmation sessions, gossip). The real Connect client and the
+  harness both implement it.
+- `memserver` stores everything in memory and behaves like an honest server: it enforces the same server-side rules as
+  `server/` (one write per head position, one upload per pairing id, rate limits as counters), so honest flows succeed.
+- `harness.Server` forwards to `memserver` and applies a list of **mutations** to selected responses. Several simulated
+  clients (devices of one user, different users, machines) can share one harness server; each keeps its own client
+  state (07).
+- The adversary can hold keys: a scenario can hand the harness the seeds of removed authorities, malicious members or
+  its own principals, so that injected objects carry valid signatures (C1, F1, BW02).
+
+## Mutations
+
+| Mutation | Effect | Primarily tests |
+|---|---|---|
+| `Flip(path, bit)` | flips a bit in a returned blob, entry, head, envelope or wrap | CAEAD and signature integrity (LP05) |
+| `Swap(a, b)` | swaps two ciphertexts, items, envelopes or wraps | key separation, AD binding (BW05, LP02, DL01, BW02) |
+| `Move(item, vault)` | serves a revision under another vault, item, revision or epoch | header as AD (BW04, IT-1) |
+| `Drop(selector)` | omits an entry, item, blob, envelope or gossip upload | flat hash, log chain (R14, XC-4) |
+| `Rollback(n)` | serves the state from `n` writes ago, consistently | high-water marks, head chain (R9, HD-2) |
+| `Fork(clients, branch)` | serves diverging, individually valid histories to different clients; with adversary keys it can build a branch signed by a removed authority | FR-2, FR-4, F1, XC-2 |
+| `Inject(object)` | adds an entry, envelope, head, item or org with server-known or adversary keys | authorisation, signcryption (G3, R11, BW02, BW08, C1) |
+| `SubstituteKey(principal)` | replaces a bundle, genesis kid or `AccountRef` in responses | pinning, safety numbers (G4, LP07, DL02, BW09) |
+| `CopyAuthority(from, to)` | builds a fake account that reuses a genuine authority bundle | authority binding (AB-2) |
+| `ReSign(entry, sigs)` | adds, removes, duplicates or reorders signatures of an entry | H2 |
+| `Downgrade(version)` | rewrites format versions, removes item keys, hides `set-min-version` | allow-list, min version (G5, BW10–BW12) |
+| `Replay(old)` | re-serves an older revision, envelope or pairing response as current | DL01, C2 |
+| `ChangeParam(field)` | changes salts, epochs, sizes, KDF parameters, TTLs | AD binding, no server-supplied parameters (BW07, SL-2) |
+| `StaleIdentity(account)` | withholds a peer's `rotate` or injects objects signed by its old identity | AN-1, AN-2 |
+| `Pairing(mitm)` | replaces U, the envelope, the head or the account id in a pairing or confirmation session | C2, F1 (PR-1, PR-2, CF-1…CF-3) |
+
+## Assertions
+
+Every scenario states the expected typed error from the client API, for example `logs.ErrUnauthorised`,
+`logs.ErrFork`, `logs.ErrEnvelope`, `logs.ErrTKCommit`, `logs.ErrBinding`, `logs.ErrUnconfirmed`,
+`logs.ErrAnchorPending`, `items.ErrIntegrity`, `items.ErrEpoch`, `sync.ErrRollback`, `sync.ErrMissing`,
+`crypto.ErrAuth`, `crypto.ErrKeyChanged`, `account.ErrPairing`, `items.ErrUnknownFormat`. A scenario that ends in success
+or in a different error fails the test. Error types are part of the public API of each package and are listed in the
+package documentation.
+
+## Naming, coverage and phases
+
+- One Go test per row of `spec/06-attack-matrix.md`, named exactly as in its **Test** column
+  (`TestAttack_BW05_FieldSwap`, `TestRule_C1_RemovedAuthority`, …).
+- From phase 0 every row exists as a test (review C8). Rows whose phase has not started call `t.Skip("phase N")`; the
+  meta-test reads the matrix and fails if a row has no test, if a test name is not in the matrix, or if a test of a
+  completed phase is still skipped.
+- Model-based tests (`pgregory.net/rapid`, test-only) generate random sequences of honest operations and mutations and
+  compare the client's view with a small reference state machine of the logs (03) and heads (04): accepted state must
+  equal the reference, rejected state must leave the client's HWMs unchanged.
+- The harness runs in `go test -race` with no network and no sleeps; time is injected.

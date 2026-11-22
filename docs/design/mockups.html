@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Symbolon UI-Mockups</title>
+<style>
+:root{
+  --bg:#eef0ee;--page:#f7f7f5;--panel:#ffffff;--side:#f2f3f1;--ink:#1b1f24;--muted:#646c76;--faint:#8b929b;--line:#e2e4e1;
+  --accent:#2f5d50;--accent-ink:#fff;--accent-soft:#e3efe9;--warn:#a15c00;--warn-soft:#fdf1de;--bad:#b42318;--bad-soft:#fdebe9;--ok:#1f7a4d;--ok-soft:#e2f4ea;--sel:#e7efeb;--shadow:0 12px 40px rgba(20,30,25,.14)
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0d1013;--page:#14181c;--panel:#1a1f24;--side:#161a1f;--ink:#e8eaed;--muted:#a0a8b2;--faint:#7c848e;--line:#2a3138;
+  --accent:#7fc2a8;--accent-ink:#0f1a16;--accent-soft:#1d2d27;--warn:#f0b357;--warn-soft:#2e2414;--bad:#f2867b;--bad-soft:#33191a;--ok:#6fd19b;--ok-soft:#16291f;--sel:#22302b;--shadow:0 12px 40px rgba(0,0,0,.5)}}
+:root[data-theme="dark"]{
+  --bg:#0d1013;--page:#14181c;--panel:#1a1f24;--side:#161a1f;--ink:#e8eaed;--muted:#a0a8b2;--faint:#7c848e;--line:#2a3138;
+  --accent:#7fc2a8;--accent-ink:#0f1a16;--accent-soft:#1d2d27;--warn:#f0b357;--warn-soft:#2e2414;--bad:#f2867b;--bad-soft:#33191a;--ok:#6fd19b;--ok-soft:#16291f;--sel:#22302b;--shadow:0 12px 40px rgba(0,0,0,.5)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:28px 16px 60px}
+main{max-width:1180px;margin:0 auto}
+h1{font-size:28px;margin:0 0 6px}
+h2{font-size:20px;margin:44px 0 6px}
+.lead{color:var(--muted);margin:0 0 18px;max-width:780px}
+.principles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:18px 0 8px}
+.principles div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.principles b{display:block;margin-bottom:2px}
+.cap{color:var(--muted);margin:0 0 12px;max-width:820px}
+.scroll{overflow-x:auto;padding:4px 2px 18px}
+.win{background:var(--page);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;min-width:980px}
+.bar{height:34px;display:flex;align-items:center;gap:7px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--side)}
+.bar i{width:11px;height:11px;border-radius:50%;background:var(--line);display:block}
+.bar span{margin-left:10px;color:var(--faint);font-size:12px}
+.app{display:grid;grid-template-columns:230px 330px 1fr;height:620px}
+.side{background:var(--side);border-right:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;gap:2px;overflow:hidden}
+.search{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 10px;color:var(--faint);margin-bottom:10px}
+.kbd{font:11px ui-monospace,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;color:var(--muted);background:var(--panel)}
+.search .kbd{margin-left:auto}
+.sec{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);margin:12px 8px 4px}
+.nav{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:7px;color:var(--ink)}
+.nav.on{background:var(--sel);font-weight:600}
+.nav .n{margin-left:auto;color:var(--faint);font-size:12px}
+.dot{width:8px;height:8px;border-radius:3px;flex:none}
+.ico{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--muted)}
+.side .foot{margin-top:auto;border-top:1px solid var(--line);padding-top:10px}
+.list{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
+.lhead{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.lhead b{font-size:15px}
+.chip{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--side);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.chip.on{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 11px;font:inherit;font-weight:500;white-space:nowrap}
+.btn.p{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.btn.sm{padding:3px 8px;font-size:12px}
+.lhead .btn{margin-left:auto}
+.filters{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.row{display:flex;gap:11px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.row.on{background:var(--sel)}
+.av{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:700;color:#fff;flex:none;font-size:14px}
+.row .t{font-weight:600}
+.row .s{color:var(--muted);font-size:12.5px}
+.row .tags{margin-left:auto;display:flex;gap:4px}
+.tag{font-size:11px;padding:1px 6px;border-radius:5px;background:var(--side);color:var(--muted);border:1px solid var(--line)}
+.tag.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.tag.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.tag.bad{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+.detail{padding:22px 26px;overflow:hidden;display:flex;flex-direction:column;gap:14px;background:var(--page)}
+.dhead{display:flex;gap:14px;align-items:center}
+.dhead .av{width:48px;height:48px;font-size:20px;border-radius:12px}
+.dhead h3{margin:0;font-size:20px}
+.dhead .s{color:var(--muted)}
+.dhead .act{margin-left:auto;display:flex;gap:6px}
+.fields{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.f{display:grid;grid-template-columns:120px 1fr auto;gap:10px;align-items:center;padding:11px 14px;border-bottom:1px solid var(--line)}
+.f:last-child{border-bottom:0}
+.f .k{color:var(--muted);font-size:12.5px}
+.f .v{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px}
+.f .v.sans{font-family:inherit}
+.f .a{display:flex;gap:6px}
+.totp{display:flex;align-items:center;gap:10px}
+.ring{width:18px;height:18px;border-radius:50%;background:conic-gradient(var(--accent) 0 62%,var(--line) 62% 100%)}
+.strip{display:flex;gap:10px;flex-wrap:wrap}
+.pill{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.trust{flex-wrap:wrap;display:flex;align-items:center;gap:8px;color:var(--ok);font-size:12.5px;margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
+.trust span{color:var(--muted)}
+.overlay{position:relative}
+.dim{position:absolute;inset:0;background:rgba(10,15,12,.38);display:flex;align-items:flex-start;justify-content:center;padding-top:70px}
+.modal{width:560px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+.mhead{padding:16px 18px;border-bottom:1px solid var(--line)}
+.mhead h4{margin:0 0 2px;font-size:16px}
+.mhead p{margin:0;color:var(--muted);font-size:13px}
+.mbody{padding:14px 18px;display:flex;flex-direction:column;gap:10px}
+.mfoot{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.mfoot .l{margin-right:auto;color:var(--muted);font-size:12.5px}
+.input{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--page);color:var(--ink)}
+.person{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.person:last-child{border-bottom:0}
+.person .av{width:30px;height:30px;border-radius:50%;font-size:12px}
+.person .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+.sel{border:1px solid var(--line);border-radius:7px;padding:3px 8px;font-size:12.5px;background:var(--page)}
+.alert{display:flex;gap:10px;padding:10px 12px;border-radius:10px;font-size:13px}
+.alert.warn{background:var(--warn-soft);color:var(--warn)}
+.alert.bad{background:var(--bad-soft);color:var(--bad)}
+.alert.ok{background:var(--ok-soft);color:var(--ok)}
+.alert b{color:inherit}
+.palette .mbody{padding:6px}
+.pi{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:8px}
+.pi.on{background:var(--sel)}
+.pi .kbd{margin-left:auto}
+.pi small{color:var(--muted)}
+.cmd{font-size:16px;padding:14px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center}
+.cmd b{font-weight:500}
+.grp{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;padding:8px 12px 2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.wide{grid-column:1/-1}
+.table{width:100%;border-collapse:collapse;background:var(--panel)}
+.table th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--faint);text-align:left;font-weight:600;padding:9px 12px;border-bottom:1px solid var(--line)}
+.table td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:0 14px}
+.tabs div{padding:10px 12px;color:var(--muted);border-bottom:2px solid transparent}
+.tabs .on{color:var(--ink);border-color:var(--accent);font-weight:600}
+.content{padding:18px 22px;display:flex;flex-direction:column;gap:14px;background:var(--page);overflow:hidden}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card h5{margin:0 0 8px;font-size:14px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi .num{font-size:24px;font-weight:700}
+.kpi .lbl{color:var(--muted);font-size:12.5px}
+.ev{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);align-items:flex-start}
+.ev:last-child{border-bottom:0}
+.ev .when{margin-left:auto;color:var(--faint);font-size:12px;white-space:nowrap}
+.ev .s{color:var(--muted);font-size:12.5px}
+.app2{display:grid;grid-template-columns:230px 1fr;height:600px}
+.devices{display:flex;flex-direction:column}
+.small-row{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.small-row:last-child{border-bottom:0}
+.small-row .r{margin-left:auto}
+.mobile-row{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.phone{width:300px;height:620px;border-radius:40px;background:var(--page);border:10px solid #1c1f22;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column;flex:none}
+.status{height:30px;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:12px;font-weight:600}
+.ptitle{padding:6px 16px 10px}
+.ptitle h3{margin:0;font-size:26px}
+.psearch{margin:0 14px 10px;background:var(--side);border-radius:10px;padding:8px 12px;color:var(--faint)}
+.pchips{display:flex;gap:6px;padding:0 14px 8px;overflow:hidden}
+.plist{background:var(--panel);margin:0 12px;border-radius:12px;border:1px solid var(--line)}
+.plist .row{padding:9px 12px}
+.ptab{margin-top:auto;display:flex;justify-content:space-around;border-top:1px solid var(--line);padding:8px 0 16px;background:var(--panel);font-size:11px;color:var(--faint)}
+.ptab div{display:flex;flex-direction:column;align-items:center;gap:2px}
+.ptab .on{color:var(--accent)}
+.sheet{margin-top:auto;background:var(--panel);border-radius:18px 18px 0 0;border-top:1px solid var(--line);padding:14px 16px 26px;box-shadow:0 -8px 30px rgba(0,0,0,.12)}
+.sheet h4{margin:0 0 2px;font-size:15px}
+.sheet p{margin:0 0 10px;color:var(--muted);font-size:12.5px}
+.fake{flex:1;background:linear-gradient(180deg,var(--side),var(--page));padding:20px 18px;display:flex;flex-direction:column;gap:10px}
+.fake .inp{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--faint)}
+.popup{width:360px;max-width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;flex:none}
+.popup .top{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--line)}
+.popup .site{padding:10px 14px;color:var(--muted);font-size:12.5px;border-bottom:1px solid var(--line);display:flex;gap:6px;align-items:center}
+.notes{margin:12px 0 0;padding-left:18px;color:var(--muted);max-width:900px}
+.notes li{margin:3px 0}
+
+.opt{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.opt:last-child{border-bottom:0}
+.opt .d{color:var(--muted);font-size:12.5px}
+.tog{width:34px;height:20px;border-radius:999px;background:var(--line);position:relative;flex:none}
+.tog::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--panel)}
+.tog.on{background:var(--accent)}
+.tog.on::after{left:16px}
+.linkbox{display:flex;gap:8px;align-items:center;background:var(--page);border:1px dashed var(--line);border-radius:10px;padding:9px 12px}
+.linkbox .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.browser{width:420px;max-width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;flex:none}
+.addr{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--side);border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.addr .url{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:4px 10px;flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.recv{padding:22px 22px 26px;display:flex;flex-direction:column;gap:12px}
+.recv h4{margin:0;font-size:18px}
+.recv .s{color:var(--muted);font-size:13px}
+.steps{display:flex;gap:6px;font-size:12px;color:var(--faint)}
+.steps span{padding:2px 8px;border-radius:999px;border:1px solid var(--line)}
+.steps .on{background:var(--accent-soft);color:var(--accent);border-color:transparent;font-weight:600}
+.steps .done{color:var(--ok);border-color:transparent;background:var(--ok-soft)}
+</style>
+</head>
+<body>
+<main>
+<h1>Symbolon: UI-Mockups</h1>
+<p class="lead">Erste Skizzen für Desktop-App, Browser-Erweiterung und Handy. Ziel: einfach für die Familie, mächtig für Team und Homelab. Personen und Inhalte sind Beispiele.</p>
+
+<div class="principles">
+  <div><b>Ein Ort für alles</b>Passwörter, Passkeys, Secrets und Freigaben in derselben dreispaltigen Ansicht. Keine getrennten Programme.</div>
+  <div><b>Einfach zuerst, mächtig auf Abruf</b>Die häufigen Aktionen sind sichtbar. Alles andere erreicht man über die Befehlspalette (Strg/⌘ K) und Kontextmenüs.</div>
+  <div><b>Vertrauen sichtbar machen</b>Geprüfte Identitäten, Signaturen und neue Geräte werden angezeigt, nicht versteckt. Warnungen nur, wenn wirklich etwas zu tun ist.</div>
+  <div><b>Nur zeigen, was zur Rolle passt</b>Die Familie sieht kein Quorum, keine Richtlinien und keine Secrets. Das Team sieht sie dort, wo sie gebraucht werden.</div>
+</div>
+
+<!-- 1 Hauptansicht -->
+<h2>1. Desktop: Hauptansicht</h2>
+<p class="cap">Links die Bereiche: persönlich, Familie, Team-Gruppen, Secrets. In der Mitte die Liste mit Filtern, rechts der Eintrag. Unten im Eintrag steht, wer ihn zuletzt signiert hat und dass die Prüfung erfolgreich war.</p>
+<div class="scroll"><div class="win">
+  <div class="bar"><i></i><i></i><i></i><span>symbolon</span></div>
+  <div class="app">
+    <aside class="side">
+      <div class="search"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Suchen oder Befehl<span class="kbd">⌘K</span></div>
+      <div class="nav on"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Alle Einträge<span class="n">412</span></div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Favoriten<span class="n">18</span></div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Zuletzt benutzt</div>
+      <div class="sec">Persönlich</div>
+      <div class="nav"><span class="dot" style="background:#5b8def"></span>Privat<span class="n">236</span></div>
+      <div class="sec">Familie</div>
+      <div class="nav"><span class="dot" style="background:#e0884a"></span>Haushalt<span class="n">41</span></div>
+      <div class="nav"><span class="dot" style="background:#c06bd6"></span>Streaming<span class="n">9</span></div>
+      <div class="sec">Team · Gruppen</div>
+      <div class="nav"><span class="dot" style="background:#2f9e75"></span>Infrastruktur<span class="n">64</span></div>
+      <div class="nav"><span class="dot" style="background:#d4a72c"></span>Entwicklung<span class="n">33</span></div>
+      <div class="sec">Secrets</div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></svg>homelab<span class="n">3 Umg.</span></div>
+      <div class="foot">
+        <div class="nav"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3 20 6v6c0 5-3.4 8.4-8 9.8C7.4 20.4 4 17 4 12V6z"/></svg>Sicherheit<span class="tag warn" style="margin-left:auto">2</span></div>
+        <div class="nav"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Papierkorb</div>
+      </div>
+    </aside>
+    <section class="list">
+      <div class="lhead"><b>Alle Einträge</b><span class="chip">412</span><button class="btn p sm">+ Neu</button></div>
+      <div class="filters"><span class="chip on">Alle</span><span class="chip">Logins</span><span class="chip">Passkeys</span><span class="chip">Karten</span><span class="chip">Notizen</span><span class="chip">SSH</span></div>
+      <div class="row on"><div class="av" style="background:#609926">G</div><div><div class="t">Forgejo</div><div class="s">git.example.org · alex</div></div><div class="tags"><span class="tag ok">Passkey</span></div></div>
+      <div class="row"><div class="av" style="background:#e5762f">P</div><div><div class="t">Hypervisor</div><div class="s">hv.example.org · root@pam</div></div><div class="tags"><span class="tag">2FA</span></div></div>
+      <div class="row"><div class="av" style="background:#d93b3b">N</div><div><div class="t">Netflix</div><div class="s">Familie · Streaming</div></div><div class="tags"><span class="tag">geteilt</span></div></div>
+      <div class="row"><div class="av" style="background:#3466c2">B</div><div><div class="t">Bank</div><div class="s">online-banking.example</div></div><div class="tags"><span class="tag ok">Passkey</span><span class="tag">2FA</span></div></div>
+      <div class="row"><div class="av" style="background:#6b5bd6">S</div><div><div class="t">Shop-Konto</div><div class="s">alex@example.org</div></div><div class="tags"><span class="tag bad">Leak</span></div></div>
+      <div class="row"><div class="av" style="background:#2b8a8a">W</div><div><div class="t">WLAN Zuhause</div><div class="s">Familie · Haushalt</div></div></div>
+      <div class="row"><div class="av" style="background:#555">K</div><div><div class="t">SSH deploy-key</div><div class="s">ed25519 · Infrastruktur</div></div><div class="tags"><span class="tag">SSH</span></div></div>
+      <div class="row"><div class="av" style="background:#b8860b">V</div><div><div class="t">Versicherung</div><div class="s">Notiz · Haushalt</div></div><div class="tags"><span class="tag warn">alt</span></div></div>
+    </section>
+    <section class="detail">
+      <div class="dhead"><div class="av" style="background:#609926">G</div><div><h3>Forgejo</h3><div class="s">Team · Infrastruktur</div></div>
+        <div class="act"><button class="btn">Teilen</button><button class="btn">Bearbeiten</button><button class="btn">⋯</button></div></div>
+      <div class="fields">
+        <div class="f"><div class="k">Benutzername</div><div class="v">alex</div><div class="a"><button class="btn sm">Kopieren</button></div></div>
+        <div class="f"><div class="k">Passwort</div><div class="v">••••••••••••••••</div><div class="a"><button class="btn sm">Zeigen</button><button class="btn sm">Kopieren</button></div></div>
+        <div class="f"><div class="k">Einmalcode</div><div class="v totp">482 915 <span class="ring"></span><span style="color:var(--faint);font-size:12px">19 s</span></div><div class="a"><button class="btn sm">Kopieren</button></div></div>
+        <div class="f"><div class="k">Passkey</div><div class="v sans">gespeichert · zuletzt benutzt heute</div><div class="a"></div></div>
+        <div class="f"><div class="k">Webseite</div><div class="v sans" style="color:var(--accent)">https://git.example.org</div><div class="a"><button class="btn sm">Öffnen</button></div></div>
+      </div>
+      <div class="strip">
+        <div class="pill"><svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5M15 15c3 0 6 1.5 6 4"/></svg>Gruppe Infrastruktur · 5 Personen</div>
+        <div class="pill"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Verlauf · 4 Versionen</div>
+      </div>
+      <div class="trust"><svg class="ico" viewBox="0 0 24 24" style="color:var(--ok)"><path d="M12 3 20 6v6c0 5-3.4 8.4-8 9.8C7.4 20.4 4 17 4 12V6z"/><path d="m9 12 2 2 4-4"/></svg>Signatur geprüft <span>· zuletzt geändert von Sam (Laptop) vor 2 Tagen</span></div>
+    </section>
+  </div>
+</div></div>
+
+<!-- 2 Befehlspalette -->
+<h2>2. Befehlspalette</h2>
+<p class="cap">Für die mächtigen Dinge. Man tippt, was man will: Einträge, Aktionen, Secrets, Einstellungen. Tastenkürzel stehen daneben, damit man sie nebenbei lernt.</p>
+<div class="scroll"><div class="win overlay">
+  <div class="bar"><i></i><i></i><i></i><span>symbolon</span></div>
+  <div class="app" style="height:440px;filter:blur(1.5px)"><aside class="side"></aside><section class="list"></section><section class="detail"></section></div>
+  <div class="dim" style="top:34px"><div class="modal palette">
+    <div class="cmd"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><b>teile forgejo</b></div>
+    <div class="mbody">
+      <div class="grp">Aktionen</div>
+      <div class="pi on"><svg class="ico" viewBox="0 0 24 24"><path d="M4 12v7h16v-7M12 3v12M7 8l5-5 5 5"/></svg>„Forgejo“ teilen …<small>Gruppe oder Person</small><span class="kbd">↵</span></div>
+      <div class="pi"><svg class="ico" viewBox="0 0 24 24"><path d="M10 14 21 3M21 3h-6M21 3v6M19 14v6H4V5h6"/></svg>Freigabe-Link für „Forgejo“ erstellen<span class="kbd">⌘⇧L</span></div>
+      <div class="grp">Einträge</div>
+      <div class="pi"><div class="av" style="background:#609926;width:22px;height:22px;font-size:11px;border-radius:6px">G</div>Forgejo<small>Infrastruktur</small><span class="kbd">⌘C</span></div>
+      <div class="pi"><div class="av" style="background:#609926;width:22px;height:22px;font-size:11px;border-radius:6px">G</div>Forgejo Runner Token<small>Secret · homelab/prod</small></div>
+      <div class="grp">Mehr</div>
+      <div class="pi"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Neues Secret in homelab/prod<span class="kbd">⌘N</span></div>
+      <div class="pi"><svg class="ico" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Jetzt sperren<span class="kbd">⌘L</span></div>
+    </div>
+  </div></div>
+</div></div>
+
+<!-- 3 Teilen -->
+<h2>3. Teilen-Dialog</h2>
+<p class="cap">Gruppen stehen vorn, weil Teilen im Team über Gruppen laufen sollte. Ist eine Identität noch nicht geprüft, sagt der Dialog das deutlich und bietet den Vergleich der Sicherheitsnummer an, ohne das Teilen zu blockieren.</p>
+<div class="scroll"><div class="win overlay">
+  <div class="bar"><i></i><i></i><i></i><span>symbolon</span></div>
+  <div class="app" style="height:540px;filter:blur(1.5px)"><aside class="side"></aside><section class="list"></section><section class="detail"></section></div>
+  <div class="dim" style="top:34px;padding-top:40px"><div class="modal">
+    <div class="mhead"><h4>„Forgejo“ teilen</h4><p>Wer Zugriff bekommt, kann den Eintrag entschlüsseln. Leserechte lassen sich später nur durch Ändern des Passworts sicher zurücknehmen.</p></div>
+    <div class="mbody">
+      <div class="input">Person oder Gruppe suchen …</div>
+      <div class="person"><div class="av" style="background:#2f9e75;border-radius:8px">IN</div><div><b>Infrastruktur</b><div style="color:var(--muted);font-size:12.5px">Gruppe · 5 Personen · bereits Zugriff</div></div><div class="r"><span class="sel">Bearbeiten ▾</span></div></div>
+      <div class="person"><div class="av" style="background:#d4a72c;border-radius:8px">EN</div><div><b>Entwicklung</b><div style="color:var(--muted);font-size:12.5px">Gruppe · 7 Personen</div></div><div class="r"><span class="sel">Lesen ▾</span><span class="tag ok">neu</span></div></div>
+      <div class="person"><div class="av" style="background:#c0587e">MK</div><div><b>Mia K.</b><div style="color:var(--muted);font-size:12.5px">mia@example.org</div></div><div class="r"><span class="sel">Lesen ▾</span><span class="tag warn">nicht geprüft</span></div></div>
+      <div class="alert warn"><span>⚠</span><div><b>Mias Identität ist noch nicht bestätigt.</b> Vergleicht einmal die Sicherheitsnummer (persönlich oder per Anruf). Danach erscheint das hier nicht mehr. <u>Jetzt vergleichen</u></div></div>
+      <div style="display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px"><input type="checkbox"> Zugriff befristen bis <span class="sel">31.12.2026 ▾</span></div>
+    </div>
+    <div class="mfoot"><span class="l">Bestätigen mit Touch ID</span><button class="btn">Abbrechen</button><button class="btn p">Teilen</button></div>
+  </div></div>
+</div></div>
+
+<!-- 4 Secrets -->
+<h2>4. Secrets eines Projekts</h2>
+<p class="cap">Gleiche Ansicht, andere Inhalte. Umgebungen als Reiter, Werte verdeckt, jede Zeile mit Referenz zum Kopieren für <span class="mono">symbolon run</span>. Rechts sieht man, welche Maschinen Zugriff haben und wer zuletzt gelesen hat.</p>
+<div class="scroll"><div class="win">
+  <div class="bar"><i></i><i></i><i></i><span>symbolon · homelab</span></div>
+  <div class="app2">
+    <aside class="side">
+      <div class="search"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Suchen<span class="kbd">⌘K</span></div>
+      <div class="sec">Secrets</div>
+      <div class="nav on"><svg class="ico" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></svg>homelab</div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></svg>api-gateway</div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></svg>worker</div>
+      <div class="sec">Maschinen</div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>web-01<span class="tag ok" style="margin-left:auto">aktiv</span></div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>db-01<span class="tag ok" style="margin-left:auto">aktiv</span></div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>backup-01<span class="tag warn" style="margin-left:auto">wartet</span></div>
+    </aside>
+    <section style="display:flex;flex-direction:column;background:var(--panel)">
+      <div class="lhead"><b>homelab</b><span class="chip">Projekt</span><button class="btn sm" style="margin-left:auto">Maschine freigeben</button><button class="btn p sm">+ Secret</button></div>
+      <div class="tabs"><div>dev</div><div>stage</div><div class="on">prod</div></div>
+      <div class="content">
+        <div class="alert warn"><span>⚠</span><div><b>backup-01 bittet um Zugriff</b> auf <span class="mono">homelab/prod</span>. Fingerabdruck <span class="mono">7F3A · 91C2 · 0B6E</span> mit der Ausgabe auf der Maschine vergleichen. <u>Prüfen und freigeben</u></div></div>
+        <table class="table">
+          <tr><th>Name</th><th>Wert</th><th>Version</th><th>Zuletzt gelesen</th><th>Referenz</th></tr>
+          <tr><td class="mono">PAYMENT_API_KEY</td><td class="mono">••••••••••</td><td>v3</td><td>web-01 · vor 4 Min.</td><td><button class="btn sm">symbolon://…/PAYMENT_API_KEY</button></td></tr>
+          <tr><td class="mono">APP_MASTER_KEY</td><td class="mono">••••••••••</td><td>v1</td><td>web-01 · vor 4 Min.</td><td><button class="btn sm">Kopieren</button></td></tr>
+          <tr><td class="mono">DB_PASSWORD</td><td class="mono">••••••••••</td><td>v2</td><td>db-01 · gestern</td><td><button class="btn sm">Kopieren</button></td></tr>
+          <tr><td class="mono">BACKUP_PASSPHRASE</td><td class="mono">••••••••••</td><td>v1 <span class="tag warn">412 Tage</span></td><td>backup-01 · heute 00:45</td><td><button class="btn sm">Kopieren</button></td></tr>
+        </table>
+        <div class="card"><h5>So nutzt man es</h5><div class="mono" style="color:var(--muted)">symbolon run --env prod -- podman-compose up -d<br>symbolon inject -i app.env.tpl -o /run/app.env</div></div>
+      </div>
+    </section>
+  </div>
+</div></div>
+
+<!-- 5 Team / Gruppen -->
+<h2>5. Team: Gruppen und Bestätigungen</h2>
+<p class="cap">Admins sehen Personen und Struktur. Den Inhalt einer Gruppe sehen sie nur, wenn sie Mitglied sind oder die sichtbare Einstellung „alle Gruppen verwalten“ haben. Aktionen, die eine Signatur oder ein Quorum brauchen, sammeln sich oben.</p>
+<div class="scroll"><div class="win">
+  <div class="bar"><i></i><i></i><i></i><span>symbolon · Team</span></div>
+  <div class="app2">
+    <aside class="side">
+      <div class="sec">Team</div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5"/></svg>Personen<span class="n">14</span></div>
+      <div class="nav on"><svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5M15 15c3 0 6 1.5 6 4"/></svg>Gruppen<span class="n">5</span></div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M20 12v7H4V5h11"/></svg>Bestätigungen<span class="tag warn" style="margin-left:auto">2</span></div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg>Richtlinien</div>
+      <div class="nav"><svg class="ico" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg>Audit-Log</div>
+    </aside>
+    <section class="content">
+      <div class="card" style="border-color:var(--warn)"><h5>2 Aktionen warten auf dich</h5>
+        <div class="small-row"><span class="tag warn">Quorum 1/2</span><div><b>Rina als Admin aufnehmen</b><div style="color:var(--muted);font-size:12.5px">beantragt von Sam · braucht eine zweite Admin-Signatur</div></div><div class="r"><button class="btn sm">Ablehnen</button> <button class="btn p sm">Signieren</button></div></div>
+        <div class="small-row"><span class="tag">Rotation</span><div><b>Gruppe Entwicklung: Schlüssel erneuern</b><div style="color:var(--muted);font-size:12.5px">Tom wurde entfernt · 33 Einträge, 2 Tresore · 12 Passwörter sollten geändert werden</div></div><div class="r"><button class="btn p sm">Jetzt erneuern</button></div></div>
+      </div>
+      <table class="table" style="border:1px solid var(--line);border-radius:12px">
+        <tr><th>Gruppe</th><th>Personen</th><th>Manager</th><th>Tresore</th><th>Dein Zugriff</th></tr>
+        <tr><td><span class="dot" style="background:#2f9e75;display:inline-block"></span> <b>Infrastruktur</b></td><td>5</td><td>Sam, Alex</td><td>2</td><td><span class="tag ok">Manager</span></td></tr>
+        <tr><td><span class="dot" style="background:#d4a72c;display:inline-block"></span> <b>Entwicklung</b></td><td>7</td><td>Rina</td><td>2</td><td><span class="tag">Mitglied</span></td></tr>
+        <tr><td><span class="dot" style="background:#7a6fd6;display:inline-block"></span> <b>Buchhaltung</b></td><td>3</td><td>Ute</td><td>1</td><td><span class="tag">nur Struktur</span></td></tr>
+        <tr><td><span class="dot" style="background:#c0587e;display:inline-block"></span> <b>Support</b></td><td>4</td><td>Sam</td><td>1</td><td><span class="tag">nur Struktur</span></td></tr>
+      </table>
+      <div style="color:var(--muted);font-size:12.5px">„Nur Struktur“ heißt: Du kannst die Gruppe umbenennen oder löschen und Manager ernennen, aber nicht in die Einträge sehen.</div>
+    </section>
+  </div>
+</div></div>
+
+<!-- 6 Sicherheit -->
+<h2>6. Sicherheitscenter</h2>
+<p class="cap">Ein Ort für Geräte, Passkeys, Recovery-Codes und Warnungen. Ungewöhnliche Ereignisse wie ein neuer Passkey werden oben gemeldet, mit einer klaren Handlung.</p>
+<div class="scroll"><div class="win">
+  <div class="bar"><i></i><i></i><i></i><span>symbolon · Sicherheit</span></div>
+  <div class="content" style="height:auto">
+    <div class="alert bad"><span>●</span><div><b>Neuer Passkey hinzugefügt:</b> „iCloud-Schlüsselbund“ heute 03:12 von einem iPhone. Warst du das? <u>Ja, das war ich</u> · <u>Nein, sofort entfernen und Codes erneuern</u></div></div>
+    <div class="kpis">
+      <div class="kpi"><div class="num" style="color:var(--bad)">3</div><div class="lbl">Passwörter in Leaks</div></div>
+      <div class="kpi"><div class="num" style="color:var(--warn)">11</div><div class="lbl">mehrfach verwendet</div></div>
+      <div class="kpi"><div class="num" style="color:var(--accent)">27</div><div class="lbl">Seiten können Passkeys</div></div>
+      <div class="kpi"><div class="num">6 / 8</div><div class="lbl">Recovery-Codes übrig</div></div>
+    </div>
+    <div class="two">
+      <div class="card"><h5>Geräte und Passkeys</h5>
+        <div class="small-row">💻 <div><b>Laptop</b> · Linux<div style="color:var(--muted);font-size:12.5px">Geräteschlüssel im TPM · dieses Gerät</div></div><span class="r tag ok">aktiv</span></div>
+        <div class="small-row">📱 <div><b>iPhone</b><div style="color:var(--muted);font-size:12.5px">Secure Enclave · vor 1 Std.</div></div><span class="r tag ok">aktiv</span></div>
+        <div class="small-row">🔑 <div><b>YubiKey 5C</b><div style="color:var(--muted);font-size:12.5px">Passkey mit PRF · gerätegebunden</div></div><span class="r tag ok">aktiv</span></div>
+        <div class="small-row">☁️ <div><b>iCloud-Schlüsselbund</b><div style="color:var(--muted);font-size:12.5px">Passkey mit PRF · synchronisiert · neu</div></div><span class="r tag bad">prüfen</span></div>
+      </div>
+      <div class="card"><h5>Ereignisse</h5>
+        <div class="ev"><span class="tag bad">neu</span><div><b>Passkey hinzugefügt</b><div class="s">iCloud-Schlüsselbund</div></div><span class="when">03:12</span></div>
+        <div class="ev"><span class="tag">Team</span><div><b>Sam hat dich zu „Infrastruktur“ hinzugefügt</b><div class="s">Signatur geprüft</div></div><span class="when">gestern</span></div>
+        <div class="ev"><span class="tag">Familie</span><div><b>Mias Identität bestätigt</b><div class="s">Sicherheitsnummer verglichen</div></div><span class="when">Mo</span></div>
+        <div class="ev"><span class="tag">Gerät</span><div><b>iPhone gekoppelt</b><div class="s">per QR vom Laptop</div></div><span class="when">12.11.</span></div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<!-- 7 Erweiterung + Mobil -->
+<h2>7. Browser-Erweiterung und Handy</h2>
+<p class="cap">Die Erweiterung zeigt nur, was zur aktuellen Seite passt, und füllt mit einem Klick aus. Auf dem Handy die gleiche Struktur, verdichtet auf Liste und Suche. Das Ausfüllen erscheint als Systemblatt.</p>
+<div class="mobile-row">
+  <div class="popup">
+    <div class="top"><svg class="ico" viewBox="0 0 24 24" style="color:var(--accent)"><path d="M12 3 20 6v6c0 5-3.4 8.4-8 9.8C7.4 20.4 4 17 4 12V6z"/></svg><b>symbolon</b><span class="tag ok" style="margin-left:auto">entsperrt</span></div>
+    <div class="site">🔒 git.example.org · 2 passende Einträge</div>
+    <div class="row on"><div class="av" style="background:#609926">G</div><div><div class="t">Forgejo</div><div class="s">alex · Passkey</div></div><div class="tags"><button class="btn p sm">Mit Passkey</button></div></div>
+    <div class="row"><div class="av" style="background:#609926">G</div><div><div class="t">Forgejo (Admin)</div><div class="s">admin</div></div><div class="tags"><button class="btn sm">Ausfüllen</button></div></div>
+    <div class="row"><div style="color:var(--muted)">+ Neues Login für git.example.org speichern</div></div>
+    <div class="site" style="border-bottom:0;border-top:1px solid var(--line)">Alles andere in der Desktop-App · <span class="kbd">⌘⇧Space</span></div>
+  </div>
+  <div class="phone">
+    <div class="status"><span>9:41</span><span>●●● 100 %</span></div>
+    <div class="ptitle"><h3>Symbolon</h3></div>
+    <div class="psearch">🔍 Suchen</div>
+    <div class="pchips"><span class="chip on">Alle</span><span class="chip">Familie</span><span class="chip">Team</span><span class="chip">Favoriten</span></div>
+    <div class="plist">
+      <div class="row"><div class="av" style="background:#d93b3b">N</div><div><div class="t">Netflix</div><div class="s">Familie</div></div></div>
+      <div class="row"><div class="av" style="background:#3466c2">B</div><div><div class="t">Bank</div><div class="s">Passkey</div></div></div>
+      <div class="row"><div class="av" style="background:#2b8a8a">W</div><div><div class="t">WLAN Zuhause</div><div class="s">QR zeigen</div></div></div>
+      <div class="row"><div class="av" style="background:#609926">G</div><div><div class="t">Forgejo</div><div class="s">Team</div></div></div>
+      <div class="row" style="border-bottom:0"><div class="av" style="background:#6b5bd6">S</div><div><div class="t">Shop-Konto</div><div class="s" style="color:var(--bad)">in einem Leak</div></div></div>
+    </div>
+    <div class="ptab"><div class="on">●<span>Tresor</span></div><div>○<span>Codes</span></div><div>○<span>Teilen</span></div><div>○<span>Sicherheit</span></div></div>
+  </div>
+  <div class="phone">
+    <div class="status"><span>9:41</span><span>●●● 100 %</span></div>
+    <div class="fake">
+      <b style="font-size:18px">Bank – Anmelden</b>
+      <div class="inp">Benutzername</div>
+      <div class="inp">Passwort</div>
+    </div>
+    <div class="sheet">
+      <h4>Mit Passkey anmelden?</h4>
+      <p>online-banking.example · aus symbolon</p>
+      <div class="row" style="padding:8px 0;border-bottom:0"><div class="av" style="background:#3466c2">B</div><div><div class="t">Bank</div><div class="s">alex</div></div></div>
+      <button class="btn p" style="width:100%;justify-content:center;padding:10px">Weiter mit Face ID</button>
+    </div>
+  </div>
+</div>
+
+<!-- 8 Freigabe-Link -->
+<h2>8. Freigabe-Link für Menschen ohne Konto</h2>
+<p class="cap">Links nach außen, z. B. für den Handwerker oder die Steuerberaterin. Man wählt, welche Felder mitgehen, und schaltet die Schutzoptionen dazu. Standard: 7 Tage, ein Abruf. Rechts die Empfängerseite: zuerst die E-Mail-Bestätigung, dann das Passwort, dann der Inhalt.</p>
+<div class="mobile-row">
+  <div class="modal" style="width:520px;max-width:100%;flex:none">
+    <div class="mhead"><h4>Freigabe-Link für „WLAN Zuhause“</h4><p>Der Empfänger braucht kein Konto. Der Schlüssel steckt nur im Link und erreicht den Server nie.</p></div>
+    <div class="mbody">
+      <div style="font-size:12.5px;color:var(--muted)">Was geteilt wird</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip on">✓ Netzwerkname</span><span class="chip on">✓ Passwort</span><span class="chip">Notizen</span><span class="chip">Router-Login</span></div>
+      <div>
+        <div class="opt"><span>⏱</span><div><b>Ablauf</b><div class="d">danach automatisch gelöscht</div></div><span class="sel">in 7 Tagen ▾</span></div>
+        <div class="opt"><span>👁</span><div><b>Maximale Abrufe</b><div class="d">danach automatisch gelöscht</div></div><span class="sel">1 ▾</span></div>
+        <div class="opt"><span>🔑</span><div><b>Passwort</b><div class="d">getrennt mitteilen, z. B. am Telefon · fließt in die Verschlüsselung ein</div></div><span class="tog on"></span></div>
+        <div class="opt"><span>✉</span><div><b>E-Mail-Bestätigung</b><div class="d">nur für: handwerk@example.de</div></div><span class="tog on"></span></div>
+      </div>
+      <div class="linkbox"><span class="mono">https://share.symbolon.example/s/q7Hk2v…#mZ0r…</span><button class="btn sm">Kopieren</button><button class="btn sm">QR</button></div>
+      <div class="alert ok"><span>✓</span><div>Passwort: <span class="mono">Kiefer-Regal-47</span> · bitte nicht zusammen mit dem Link verschicken.</div></div>
+    </div>
+    <div class="mfoot"><span class="l">Abrufe siehst du später unter „Geteilt“</span><button class="btn">Abbrechen</button><button class="btn p">Link erstellen</button></div>
+  </div>
+  <div class="browser">
+    <div class="addr"><span>🔒</span><span class="url">share.symbolon.example/s/q7Hk2v…</span></div>
+    <div class="recv">
+      <div class="steps"><span class="done">✓ E-Mail</span><span class="on">Passwort</span><span>Inhalt</span></div>
+      <h4>Jemand hat etwas mit dir geteilt</h4>
+      <div class="s">Ende-zu-Ende verschlüsselt mit Symbolon. Noch 1 Abruf, gültig bis 29.11.2026.</div>
+      <div class="input">Passwort eingeben</div>
+      <button class="btn p" style="justify-content:center;padding:10px">Öffnen</button>
+      <div class="s" style="font-size:12px">Nach dem Öffnen wird der Inhalt auf dem Server gelöscht. Mit installierter Symbolon-App öffnet sich der Link direkt dort.</div>
+      <div class="fields" style="opacity:.55">
+        <div class="f"><div class="k">Netzwerk</div><div class="v">Zuhause-5G</div><div class="a"><button class="btn sm">Kopieren</button></div></div>
+        <div class="f"><div class="k">Passwort</div><div class="v">••••••••••</div><div class="a"><button class="btn sm">Kopieren</button></div></div>
+      </div>
+      <div class="s" style="font-size:12px">↑ Vorschau des nächsten Schritts</div>
+    </div>
+  </div>
+</div>
+
+<!-- 9 Anfrage-Link -->
+<h2>9. Anfrage-Link: Externe schicken dir ein Secret</h2>
+<p class="cap">Statt „schick mir das Passwort per Mail“: Du legst eine Anfrage an, der Externe füllt im Browser aus, verschlüsselt wird dort direkt für dich. Die Einreichung landet im Posteingang, als „nicht bestätigt“ markiert, bis du sie übernimmst.</p>
+<div class="mobile-row">
+  <div class="modal" style="width:440px;max-width:100%;flex:none">
+    <div class="mhead"><h4>Secret anfragen</h4><p>Wer den Link hat, kann einreichen, aber nichts lesen.</p></div>
+    <div class="mbody">
+      <div class="input" style="color:var(--ink)">Zugang zum Kundenserver</div>
+      <div style="font-size:12.5px;color:var(--muted)">Benötigte Felder</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip on">✓ Benutzername</span><span class="chip on">✓ Passwort</span><span class="chip on">✓ Notiz</span><span class="chip">Datei</span><span class="chip">+ Feld</span></div>
+      <div>
+        <div class="opt"><span>📁</span><div><b>Ablegen in</b><div class="d">nach deiner Prüfung</div></div><span class="sel">Team · Infrastruktur ▾</span></div>
+        <div class="opt"><span>⏱</span><div><b>Gültig</b><div class="d">eine Einreichung</div></div><span class="sel">7 Tage ▾</span></div>
+        <div class="opt"><span>✉</span><div><b>E-Mail-Bestätigung</b><div class="d">nur: it@kunde.example</div></div><span class="tog on"></span></div>
+      </div>
+      <div class="linkbox"><span class="mono">https://share.symbolon.example/r/Vq81…#c2Fs…</span><button class="btn sm">Kopieren</button></div>
+    </div>
+    <div class="mfoot"><button class="btn">Abbrechen</button><button class="btn p">Anfrage erstellen</button></div>
+  </div>
+  <div class="browser" style="width:380px">
+    <div class="addr"><span>🔒</span><span class="url">share.symbolon.example/r/Vq81…</span></div>
+    <div class="recv">
+      <div class="steps"><span class="done">✓ E-Mail</span><span class="on">Ausfüllen</span><span>Fertig</span></div>
+      <h4>Alex bittet um: Zugang zum Kundenserver</h4>
+      <div class="s">Deine Eingaben werden in diesem Browser verschlüsselt. Nur Alex kann sie lesen, auch der Server nicht.</div>
+      <div class="input">Benutzername</div>
+      <div class="input">Passwort</div>
+      <div class="input" style="height:58px">Notiz (optional)</div>
+      <button class="btn p" style="justify-content:center;padding:10px">Verschlüsselt senden</button>
+    </div>
+  </div>
+  <div class="card" style="width:320px;max-width:100%;flex:none">
+    <h5>Posteingang</h5>
+    <div class="small-row"><div class="av" style="background:#555;width:30px;height:30px;font-size:12px">↓</div><div><b>Zugang zum Kundenserver</b><div style="color:var(--muted);font-size:12.5px">eingereicht vor 3 Min. · E-Mail bestätigt</div></div></div>
+    <div class="alert warn" style="margin:8px 0"><span>⚠</span><div><b>Nicht bestätigt:</b> Jeder mit dem Link hätte einreichen können. Wichtige Werte kurz per Rückruf prüfen.</div></div>
+    <div style="display:flex;gap:6px;justify-content:flex-end"><button class="btn sm">Verwerfen</button><button class="btn p sm">In „Infrastruktur“ übernehmen</button></div>
+  </div>
+</div>
+
+<h2>Was die Mockups noch nicht zeigen</h2>
+<ul class="notes">
+  <li>Einrichtung: erstes Gerät, Passkey anlegen, Recovery-Codes drucken und testen, Kopplung weiterer Geräte per QR</li>
+  <li>Familien-Ansicht ohne Team-Funktionen (kein Quorum, keine Richtlinien, keine Secrets)</li>
+  <li>Notfallzugriff, Liste der eigenen Freigabe-Links mit Abrufen, Verlauf und Vergleich von Versionen, Import</li>
+  <li>Barrierefreiheit: Tastaturbedienung überall, Kontraste in hell und dunkel, Screenreader-Texte für Statussymbole</li>
+</ul>
+</main>
+</body>
+</html>

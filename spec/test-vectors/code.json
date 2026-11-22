@@ -1,0 +1,169 @@
+{
+  "construction": "code",
+  "spec": "review-draft0 A10",
+  "notes": "code = 17 bytes, top 6 bits zero; check = top 10 bits of H(LABEL(\"code-check\") || code); text = Crockford Base32 of code(130 bits) || check(10 bits), 7 groups of 4 joined by '-'. op = format or parse.",
+  "vectors": [
+    {
+      "name": "format zero",
+      "input": {
+        "code": "0000000000000000000000000000000000",
+        "op": "format"
+      },
+      "output": {
+        "text": "0000-0000-0000-0000-0000-0000-00ES"
+      },
+      "valid": true
+    },
+    {
+      "name": "format max",
+      "input": {
+        "code": "03ffffffffffffffffffffffffffffffff",
+        "op": "format"
+      },
+      "output": {
+        "text": "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZPC"
+      },
+      "valid": true
+    },
+    {
+      "name": "format pattern",
+      "input": {
+        "code": "0123456789abcdef0123456789abcdef01",
+        "op": "format"
+      },
+      "output": {
+        "text": "938N-KRKA-YDXW-0J6H-B7H6-NWVV-R1MB"
+      },
+      "valid": true
+    },
+    {
+      "name": "format pattern 2",
+      "input": {
+        "code": "02f0e1d2c3b4a5968778695a4b3c2d1e0f",
+        "op": "format"
+      },
+      "output": {
+        "text": "QGW7-9C7D-55JT-3QGT-AT9C-Y2T7-GF0Z"
+      },
+      "valid": true
+    },
+    {
+      "name": "parse formatted",
+      "input": {
+        "op": "parse",
+        "text": "938N-KRKA-YDXW-0J6H-B7H6-NWVV-R1MB"
+      },
+      "output": {
+        "code": "0123456789abcdef0123456789abcdef01"
+      },
+      "valid": true
+    },
+    {
+      "name": "parse lowercase",
+      "input": {
+        "op": "parse",
+        "text": "938n-krka-ydxw-0j6h-b7h6-nwvv-r1mb"
+      },
+      "output": {
+        "code": "0123456789abcdef0123456789abcdef01"
+      },
+      "valid": true
+    },
+    {
+      "name": "parse no separators",
+      "input": {
+        "op": "parse",
+        "text": "938NKRKAYDXW0J6HB7H6NWVVR1MB"
+      },
+      "output": {
+        "code": "0123456789abcdef0123456789abcdef01"
+      },
+      "valid": true
+    },
+    {
+      "name": "parse spaces",
+      "input": {
+        "op": "parse",
+        "text": "938N KRKA YDXW 0J6H B7H6 NWVV R1MB"
+      },
+      "output": {
+        "code": "0123456789abcdef0123456789abcdef01"
+      },
+      "valid": true
+    },
+    {
+      "name": "parse aliases O I L",
+      "input": {
+        "op": "parse",
+        "text": "938N-KRKA-YDXW-OJ6H-B7H6-NWVV-RlMB"
+      },
+      "output": {
+        "code": "0123456789abcdef0123456789abcdef01"
+      },
+      "valid": true
+    },
+    {
+      "name": "parse typo in data",
+      "input": {
+        "op": "parse",
+        "text": "938ZKRKAYDXW0J6HB7H6NWVVR1MB"
+      },
+      "valid": false,
+      "error": "code-checksum"
+    },
+    {
+      "name": "parse wrong checksum",
+      "input": {
+        "op": "parse",
+        "text": "938NKRKAYDXW0J6HB7H6NWVVR1MZ"
+      },
+      "valid": false,
+      "error": "code-checksum"
+    },
+    {
+      "name": "parse letter U",
+      "input": {
+        "op": "parse",
+        "text": "U38NKRKAYDXW0J6HB7H6NWVVR1MB"
+      },
+      "valid": false,
+      "error": "code-format"
+    },
+    {
+      "name": "parse other symbol",
+      "input": {
+        "op": "parse",
+        "text": "938NKR*AYDXW0J6HB7H6NWVVR1MB"
+      },
+      "valid": false,
+      "error": "code-format"
+    },
+    {
+      "name": "parse too short",
+      "input": {
+        "op": "parse",
+        "text": "938NKRKAYDXW0J6HB7H6NWVVR1M"
+      },
+      "valid": false,
+      "error": "code-format"
+    },
+    {
+      "name": "parse too long",
+      "input": {
+        "op": "parse",
+        "text": "938NKRKAYDXW0J6HB7H6NWVVR1MB0"
+      },
+      "valid": false,
+      "error": "code-format"
+    },
+    {
+      "name": "parse tab separator",
+      "input": {
+        "op": "parse",
+        "text": "938N\tKRKA\tYDXW\t0J6H\tB7H6\tNWVV\tR1MB"
+      },
+      "valid": false,
+      "error": "code-format"
+    }
+  ]
+}

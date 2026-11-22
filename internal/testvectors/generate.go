@@ -30,13 +30,14 @@ type File struct {
 }
 
 // Vector is one test case. All input and output values are strings: hex for bytes, plain text otherwise.
-// Negative vectors (valid = false) name the expected error class in Error.
+// Negative vectors (valid = false) name the expected error class in Error and the violated spec rule in Rule.
 type Vector struct {
 	Name   string            `json:"name"`
 	Input  map[string]string `json:"input"`
 	Output map[string]string `json:"output,omitempty"`
 	Valid  bool              `json:"valid"`
 	Error  string            `json:"error,omitempty"`
+	Rule   string            `json:"rule,omitempty"`
 }
 
 // ErrorNames maps the errors of package crypto to the error classes used in the vectors.
@@ -122,7 +123,7 @@ func mustCBOR(v any) []byte {
 }
 
 // negative turns the error of a rejected operation into a negative vector, and fails if the operation succeeded
-// or failed with an error outside package crypto.
+// or failed with an error outside package crypto. The rule identifier is looked up in rules by name ("" if absent).
 func negative(name string, in map[string]string, err error) (Vector, error) {
 	if err == nil {
 		return Vector{}, fmt.Errorf("negative case %q was accepted", name)
@@ -131,7 +132,37 @@ func negative(name string, in map[string]string, err error) (Vector, error) {
 	if !errors.As(err, &ce) {
 		return Vector{}, fmt.Errorf("negative case %q: unexpected error %w", name, err)
 	}
-	return Vector{Name: name, Input: in, Valid: false, Error: ErrorNames[ce]}, nil
+	return Vector{Name: name, Input: in, Valid: false, Error: ErrorNames[ce], Rule: rules[name]}, nil
+}
+
+// rules maps negative vector names to the spec rule they violate (01 §3 CA, §6 SG, §7 BV, §9 SC, §10 CD).
+var rules = map[string]string{
+	// caead.json
+	"wrong key": "CA-3", "wrong label": "CA-3", "modified ad: chunk index": "CA-3",
+	"modified ad: last flag (truncation attack)": "CA-3", "modified nonce": "CA-3", "modified commitment": "CA-3",
+	"modified ciphertext": "CA-4", "modified tag": "CA-4", "truncated by one byte": "CA-4", "appended byte": "CA-4",
+	"shorter than overhead": "CA-1",
+	// sign.json
+	"label confusion: account log signature as vault log signature": "SG-2",
+	"label confusion: log entry as vault head":                      "SG-2",
+	"label prefix": "SG-2", "modified message": "SG-2", "wrong signer bundle": "SG-2",
+	"ed25519 part from other signer": "SG-2", "ml-dsa part from other signer": "SG-3",
+	"ed25519 part modified": "SG-2", "ed25519 S not canonical": "SG-2", "ml-dsa part modified": "SG-3",
+	"ml-dsa part missing": "SG-1", "ed25519 part truncated": "SG-1", "unknown field in container": "SG-1",
+	// kid.json
+	"ed25519 identity (small order)": "BV-2", "ed25519 point of order 2": "BV-2",
+	"ed25519 non-canonical encoding": "BV-2", "ed25519 not on curve": "BV-2", "ed25519 key truncated": "BV-1",
+	"ml-dsa key truncated": "BV-1", "ml-kem key not reduced": "BV-4", "x25519 low-order point": "BV-4",
+	"kem key truncated": "BV-1", "unknown field": "BV-1", "non-canonical cbor (map length)": "BV-1",
+	// sc.json
+	"wrong expected sender": "SC-2", "opened by another authority": "SC-2", "ctx names another entry": "SC-3",
+	"recipient field rewritten": "SC-4", "sender field rewritten": "SC-4", "modified ctx": "SC-3",
+	"modified ctx that the caller expects": "SC-4", "modified enc": "SC-4", "modified ct": "SC-4",
+	"forwarded envelope (signature names device-n, sent to device-x)": "SC-5", "missing signature": "SC-4",
+	"signed by another key": "SC-5", "truncated envelope": "SC-1", "unknown envelope field": "SC-1",
+	// code.json
+	"parse typo in data": "CD-4", "parse wrong checksum": "CD-4", "parse letter U": "CD-2",
+	"parse other symbol": "CD-2", "parse too short": "CD-2", "parse too long": "CD-2", "parse tab separator": "CD-2",
 }
 
 // authority derives a named fixed authority (A9) from a 32-byte secret.

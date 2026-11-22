@@ -9,8 +9,9 @@ import (
 	"fmt"
 )
 
-// Authority seed layout (A9). The same 160-byte seed format backs both derived authorities (PRF passkeys,
-// recovery codes, pairing) and random authorities (devices), so a device can store its private keys as one Secret.
+// Authority seed layout (A9, spec 01 §7). The same 160-byte seed format backs derived authorities (PRF passkeys,
+// recovery codes) and random key holders (device authorities, identity epochs, machines), so a holder can store its
+// private keys as one Secret (wrap/authority, wrap/identity).
 const (
 	// AuthoritySeedSize is the size of the okm / seed from which all private keys of an authority are built.
 	AuthoritySeedSize = 160

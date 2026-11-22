@@ -239,6 +239,13 @@ func TestVectorsSafetyNumber(t *testing.T) {
 func TestVectorsMAC(t *testing.T) {
 	runVectors(t, "mac.json", func(t *testing.T, in, out map[string]string) error {
 		key, msg := unhex(t, in["key"]), unhex(t, in["msg"])
+		if code, ok := in["code"]; ok {
+			kp, err := HKDF(unhex(t, code), nil, Label("pairing"), KeySize)
+			if err != nil {
+				t.Fatal(err)
+			}
+			eqHex(t, "K_p", kp, in["key"])
+		}
 		if out == nil {
 			return VerifyMAC(key, in["label"], msg, unhex(t, in["tag"]))
 		}

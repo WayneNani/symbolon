@@ -20,7 +20,7 @@ type bundleExtra struct {
 }
 
 func genKid() (*File, error) {
-	f := &File{Construction: "kid", Spec: "review-draft0 A5, A6",
+	f := &File{Construction: "kid", Spec: "01 §7 (A5, A6), BV-1..BV-5",
 		Notes: "bundle = CBOR{sig_ed, sig_ml, kem}; kid = H(LABEL(\"kid\") || bundle). Negative vectors are bundles " +
 			"that MUST be rejected when parsed."}
 	for _, name := range []string{"alice", "bob", "carol"} {
@@ -68,7 +68,7 @@ func genKid() (*File, error) {
 }
 
 func genAuthoritySeed() (*File, error) {
-	f := &File{Construction: "authority-seed", Spec: "review-draft0 A9",
+	f := &File{Construction: "authority-seed", Spec: "01 §7 key seeds (A9)",
 		Notes: "okm = HKDF(ikm = secret, salt = authority_id, info = LABEL(\"authority-seed\"), L = 160); Ed25519 seed " +
 			"okm[0:32], ML-DSA-65 seed okm[32:64], ML-KEM-768 seed (d || z) okm[64:128], X25519 private key " +
 			"okm[128:160]; kem = ML-KEM-768 encapsulation key || X25519 public key (X-Wing)."}
@@ -78,7 +78,7 @@ func genAuthoritySeed() (*File, error) {
 	}{
 		{"prf output", seq(0x00, 32), seq(0x80, 16)},
 		{"recovery code bits", append([]byte{0x02}, seq(0x11, 16)...), seq(0x90, 16)},
-		{"empty authority id", seq(0x20, 16), []byte{}},
+		{"minimum secret length (16 bytes)", seq(0x20, 16), seq(0xb0, 16)},
 	}
 	for _, c := range cases {
 		k, err := crypto.DeriveAuthorityKeys(c.secret, c.authz)

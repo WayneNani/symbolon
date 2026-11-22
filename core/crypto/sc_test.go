@@ -5,10 +5,11 @@ import (
 	"testing"
 )
 
-type scCtx struct {
-	Op    string `cbor:"op"`
-	Vault string `cbor:"vault"`
-	Epoch uint64 `cbor:"epoch"`
+// akCtx is the ctx map of op "ak" (spec 02 §10).
+type akCtx struct {
+	Op      string `cbor:"op"`
+	Account []byte `cbor:"account"`
+	Entry   []byte `cbor:"entry"`
 }
 
 // craft builds an envelope like SCSeal but lets a test choose every field independently.
@@ -52,8 +53,8 @@ type envExtra struct {
 
 func TestSCRoundTrip(t *testing.T) {
 	a, b, _, _ := fixtures(t)
-	ctx := mustCBOR(t, scCtx{Op: "grant-tk", Vault: "v1", Epoch: 2})
-	for _, payload := range [][]byte{[]byte("tk bytes"), nil, make([]byte, MaxSCPayload)} {
+	ctx := mustCBOR(t, akCtx{Op: "ak", Account: bytes.Repeat([]byte{1}, 16), Entry: bytes.Repeat([]byte{2}, 32)})
+	for _, payload := range [][]byte{mustCBOR(t, map[string][]byte{"ak": bytes.Repeat([]byte{4}, 32)}), nil, make([]byte, MaxSCPayload)} {
 		env, err := SCSeal(a, b.Bundle(), ctx, payload)
 		if err != nil {
 			t.Fatal(err)
@@ -97,8 +98,8 @@ func TestSCSealRejects(t *testing.T) {
 
 func TestSCOpenRejects(t *testing.T) {
 	a, b, c, m := fixtures(t)
-	ctx := mustCBOR(t, scCtx{Op: "grant-tk", Vault: "v1", Epoch: 2})
-	payload := []byte("tk bytes")
+	ctx := mustCBOR(t, akCtx{Op: "ak", Account: bytes.Repeat([]byte{1}, 16), Entry: bytes.Repeat([]byte{2}, 32)})
+	payload := mustCBOR(t, map[string][]byte{"ak": bytes.Repeat([]byte{4}, 32)})
 	env, err := SCSeal(a, b.Bundle(), ctx, payload)
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +132,7 @@ func TestSCOpenRejects(t *testing.T) {
 	}
 	bigPT := base
 	bigPT.plaintext = mustCBOR(t, scPlain{Payload: big, Sig: bigSig.wire()})
-	ctx2 := mustCBOR(t, scCtx{Op: "grant-tk", Vault: "v2", Epoch: 2})
+	ctx2 := mustCBOR(t, akCtx{Op: "ak", Account: bytes.Repeat([]byte{1}, 16), Entry: bytes.Repeat([]byte{3}, 32)})
 	tests := []struct {
 		name      string
 		recipient *AuthorityKeys

@@ -42,20 +42,22 @@ func verifyBytes(bundle []byte, label string, msg, sig []byte) error {
 }
 
 func genSign() (*File, error) {
-	f := &File{Construction: "sign", Spec: "review-draft0 A4, A5",
+	f := &File{Construction: "sign", Spec: "01 §6 (A4, A5); labels 01 §13",
 		Notes: "m = LABEL(\"sig\") || len16(label) || label || H(msg); Ed25519 and ML-DSA-65 (context \"symbolon/v1\") " +
 			"both sign m. ML-DSA signing is hedged, so sig_ml is only verified, never recomputed; sig_ed is " +
 			"deterministic. seed is the 160-byte authority seed (A9 layout)."}
 	alice, bob := authority("alice"), authority("bob")
 	entry := mustCBOR(map[string]any{"log": seq(0x01, 16), "seq": uint64(1), "type": "add-authority"})
 	head := mustCBOR(map[string]any{"vault": seq(0x02, 16), "seq": uint64(9)})
+	vaultEntry := mustCBOR(map[string]any{"log": seq(0x03, 16), "seq": uint64(2), "type": "grant"})
 	pos := []struct {
 		name, label string
 		msg         []byte
 	}{
-		{"log entry", "log-entry", entry},
+		{"account log entry", "log/account", entry},
+		{"vault log entry", "log/vault", vaultEntry},
 		{"vault head", "vault-head", head},
-		{"empty message", "log-entry", []byte{}},
+		{"empty message", "item", []byte{}},
 	}
 	var sigEntry *crypto.Signature
 	for _, p := range pos {
@@ -73,7 +75,7 @@ func genSign() (*File, error) {
 			Valid:  true,
 		})
 	}
-	sigBob, err := bob.Sign("log-entry", entry)
+	sigBob, err := bob.Sign("log/account", entry)
 	if err != nil {
 		return nil, err
 	}
@@ -85,18 +87,19 @@ func genSign() (*File, error) {
 		bundle      []byte
 		msg, sig    []byte
 	}{
-		{"label confusion", "vault-head", ab, entry, good},
-		{"label prefix", "log-entr", ab, entry, good},
-		{"modified message", "log-entry", ab, append(bytes.Clone(entry), 0), good},
-		{"wrong signer bundle", "log-entry", bb, entry, good},
-		{"ed25519 part from other signer", "log-entry", ab, entry, mustCBOR(sigParts{Ed: pb.Ed, ML: pa.ML})},
-		{"ml-dsa part from other signer", "log-entry", ab, entry, mustCBOR(sigParts{Ed: pa.Ed, ML: pb.ML})},
-		{"ed25519 part modified", "log-entry", ab, entry, mustCBOR(sigParts{Ed: flip(pa.Ed, 0), ML: pa.ML})},
-		{"ed25519 S not canonical", "log-entry", ab, entry, mustCBOR(sigParts{Ed: addL(pa.Ed), ML: pa.ML})},
-		{"ml-dsa part modified", "log-entry", ab, entry, mustCBOR(sigParts{Ed: pa.Ed, ML: flip(pa.ML, 100)})},
-		{"ml-dsa part missing", "log-entry", ab, entry, mustCBOR(sigParts{Ed: pa.Ed, ML: []byte{}})},
-		{"ed25519 part truncated", "log-entry", ab, entry, mustCBOR(sigParts{Ed: pa.Ed[:63], ML: pa.ML})},
-		{"unknown field in container", "log-entry", ab, entry, mustCBOR(sigExtra{Ed: pa.Ed, ML: pa.ML, V: 1})},
+		{"label confusion: account log signature as vault log signature", "log/vault", ab, entry, good},
+		{"label confusion: log entry as vault head", "vault-head", ab, entry, good},
+		{"label prefix", "log/accoun", ab, entry, good},
+		{"modified message", "log/account", ab, append(bytes.Clone(entry), 0), good},
+		{"wrong signer bundle", "log/account", bb, entry, good},
+		{"ed25519 part from other signer", "log/account", ab, entry, mustCBOR(sigParts{Ed: pb.Ed, ML: pa.ML})},
+		{"ml-dsa part from other signer", "log/account", ab, entry, mustCBOR(sigParts{Ed: pa.Ed, ML: pb.ML})},
+		{"ed25519 part modified", "log/account", ab, entry, mustCBOR(sigParts{Ed: flip(pa.Ed, 0), ML: pa.ML})},
+		{"ed25519 S not canonical", "log/account", ab, entry, mustCBOR(sigParts{Ed: addL(pa.Ed), ML: pa.ML})},
+		{"ml-dsa part modified", "log/account", ab, entry, mustCBOR(sigParts{Ed: pa.Ed, ML: flip(pa.ML, 100)})},
+		{"ml-dsa part missing", "log/account", ab, entry, mustCBOR(sigParts{Ed: pa.Ed, ML: []byte{}})},
+		{"ed25519 part truncated", "log/account", ab, entry, mustCBOR(sigParts{Ed: pa.Ed[:63], ML: pa.ML})},
+		{"unknown field in container", "log/account", ab, entry, mustCBOR(sigExtra{Ed: pa.Ed, ML: pa.ML, V: 1})},
 	}
 	for _, n := range neg {
 		err := verifyBytes(n.bundle, n.label, n.msg, n.sig)

@@ -1,6 +1,6 @@
 {
   "construction": "fingerprint",
-  "spec": "review-draft0 A14; 01 §11 (draft 1)",
+  "spec": "01 §11 (A14)",
   "notes": "fingerprint = Crockford Base32 of int(x[0:18]) \u003e\u003e 4 (first 140 bits), 7 groups of 4 joined by '-', no checksum.",
   "vectors": [
     {

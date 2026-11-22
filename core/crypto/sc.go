@@ -47,7 +47,7 @@ type envelopeWire struct {
 }
 
 // SCSeal signcrypts payload from sender to recipient (A8). ctx is the canonical CBOR encoding of the context map
-// (for example {op: "grant-tk", vault, epoch, member}) and must not be empty; it is carried in clear, bound into the signature, the HPKE
+// (for example {op: "ak", account, entry}, spec 02 §10) and must not be empty; it is carried in clear, bound into the signature, the HPKE
 // info and the HPKE aad. The sender signs {ctx, sender, recipient, payload_hash}, which names the recipient and so
 // prevents surreptitious forwarding; the HPKE info names the sender.
 func SCSeal(sender *AuthorityKeys, recipient *Bundle, ctx, payload []byte) ([]byte, error) {

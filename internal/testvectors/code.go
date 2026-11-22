@@ -16,7 +16,7 @@ func hexMust(s string) []byte {
 }
 
 func genCode() (*File, error) {
-	f := &File{Construction: "code", Spec: "review-draft0 A10",
+	f := &File{Construction: "code", Spec: "01 §10 (A10)",
 		Notes: "code = 17 bytes, top 6 bits zero; check = top 10 bits of H(LABEL(\"code-check\") || code); text = " +
 			"Crockford Base32 of code(130 bits) || check(10 bits), 7 groups of 4 joined by '-'. op = format or parse."}
 	codes := []struct {
@@ -89,7 +89,7 @@ func replaceChar(c byte) byte {
 }
 
 func genSafetyNumber() (*File, error) {
-	f := &File{Construction: "safety-number", Spec: "review-draft0 A11",
+	f := &File{Construction: "safety-number", Spec: "01 §11 (A11)",
 		Notes: "kid_a and kid_b are genesis identity kids; the result must not depend on their order."}
 	a, b, c := authority("alice").Kid(), authority("bob").Kid(), authority("carol").Kid()
 	var zero, ones crypto.Kid

@@ -23,30 +23,46 @@ type envelopeExtra struct {
 	V         uint64 `cbor:"v"`
 }
 
+// akCtx is the ctx of op "ak" (02 §10): {op, account, entry, ?pairing}.
+func akCtx(entry, pairing []byte) []byte {
+	m := map[string]any{"op": "ak", "account": accountID, "entry": entry}
+	if pairing != nil {
+		m["pairing"] = pairing
+	}
+	return mustCBOR(m)
+}
+
 func kid(k *crypto.AuthorityKeys) []byte {
 	id := k.Kid()
 	return id[:]
 }
 
 func genSC() (*File, error) {
-	f := &File{Construction: "sc", Spec: "review-draft0 A7, A8",
+	f := &File{Construction: "sc", Spec: "01 §8, §9 (A7, A8); ctx maps and payloads 02 §10",
 		Notes: "Envelope = CBOR{sender, recipient, ctx, enc, ct}; ctx is the canonical CBOR of the context map, carried " +
 			"as a byte string. recipient_seed is the recipient's 160-byte authority seed (A9 layout); expected_sender " +
 			"is the bundle the recipient expects as sender and expected_ctx the ctx it expects (SC-3). HPKE sealing " +
 			"is randomised, so envelopes are only opened."}
-	alice, bob, carol, mallory := authority("alice"), authority("bob"), authority("carol"), authority("mallory")
-	ctx := mustCBOR(map[string]any{"op": "grant-tk", "vault": seq(0x30, 16), "epoch": uint64(2), "member": kid(bob)})
-	tk := seq(0x60, 32)
+	devE, devN, devX, mallory := authority("device-e"), authority("device-n"), authority("device-x"), authority("mallory")
+	adminID, memberID := authority("identity-admin"), authority("identity-member")
+	ak := seq(0x60, 32)
+	entry := seq(0x70, 32) // entry_hash of the add-authority entry that names device-n
+	ctx := akCtx(entry, nil)
+	tks := [][]byte{seq(0x00, 32), seq(0x20, 32), seq(0x40, 32)}
 	pos := []struct {
-		name    string
-		payload []byte
+		name              string
+		sender, recipient *crypto.AuthorityKeys
+		ctx, payload      []byte
 	}{
-		{"grant tk", tk},
-		{"empty payload", []byte{}},
+		{"ak to a new device authority (add-authority)", devE, devN, ctx, mustCBOR(map[string]any{"ak": ak})},
+		{"ak during pairing", devE, devN, akCtx(entry, seq(0x90, 16)), mustCBOR(map[string]any{"ak": ak})},
+		{"tk epochs 0..2 to a member identity (grant)", adminID, memberID,
+			mustCBOR(map[string]any{"op": "tk", "vault": vaultID, "epoch": uint64(2), "principal": accountID}),
+			mustCBOR(map[string]any{"first": uint64(0), "tks": tks})},
 	}
 	var env []byte
 	for _, p := range pos {
-		e, err := crypto.SCSeal(alice, bob.Bundle(), ctx, p.payload)
+		e, err := crypto.SCSeal(p.sender, p.recipient.Bundle(), p.ctx, p.payload)
 		if err != nil {
 			return nil, err
 		}
@@ -54,8 +70,9 @@ func genSC() (*File, error) {
 			env = e
 		}
 		f.Vectors = append(f.Vectors, Vector{
-			Name:   p.name,
-			Input:  map[string]string{"recipient_seed": h(bob.Seed()), "expected_sender": h(alice.Bundle().Bytes()), "expected_ctx": h(ctx), "envelope": h(e)},
+			Name: p.name,
+			Input: map[string]string{"recipient_seed": h(p.recipient.Seed()), "expected_sender": h(p.sender.Bundle().Bytes()),
+				"expected_ctx": h(p.ctx), "envelope": h(e)},
 			Output: map[string]string{"payload": h(p.payload)},
 			Valid:  true,
 		})
@@ -69,15 +86,16 @@ func genSC() (*File, error) {
 		m(&x)
 		return mustCBOR(x)
 	}
-	honest := forge.Fields{Sender: alice.Kid(), Recipient: bob.Kid(), EncryptTo: bob.Bundle(), Ctx: ctx, Payload: tk,
-		Signer: alice, SignedSender: alice.Kid(), SignedRecipient: bob.Kid()}
+	akPayload := mustCBOR(map[string]any{"ak": ak})
+	honest := forge.Fields{Sender: devE.Kid(), Recipient: devN.Kid(), EncryptTo: devN.Bundle(), Ctx: ctx, Payload: akPayload,
+		Signer: devE, SignedSender: devE.Kid(), SignedRecipient: devN.Kid()}
 	forwarded := honest
-	forwarded.Recipient, forwarded.EncryptTo = carol.Kid(), carol.Bundle()
+	forwarded.Recipient, forwarded.EncryptTo = devX.Kid(), devX.Bundle()
 	unsigned := honest
 	unsigned.Signer = nil
 	wrongSigner := honest
 	wrongSigner.Signer = mallory
-	ctx2 := mustCBOR(map[string]any{"op": "grant-tk", "vault": seq(0x30, 16), "epoch": uint64(3), "member": kid(bob)})
+	ctx2 := akCtx(seq(0x71, 32), nil) // names another entry
 	neg := []struct {
 		name      string
 		recipient *crypto.AuthorityKeys
@@ -85,20 +103,20 @@ func genSC() (*File, error) {
 		ctx       []byte
 		env       []byte
 	}{
-		{"wrong expected sender", bob, mallory, ctx, env},
-		{"opened by another recipient", carol, alice, ctx, env},
-		{"unexpected ctx", bob, alice, ctx2, env},
-		{"recipient field rewritten", carol, alice, ctx, mod(func(x *envelope) { x.Recipient = kid(carol) })},
-		{"sender field rewritten", bob, mallory, ctx, mod(func(x *envelope) { x.Sender = kid(mallory) })},
-		{"modified ctx", bob, alice, ctx, mod(func(x *envelope) { x.Ctx = ctx2 })},
-		{"modified ctx that the caller expects", bob, alice, ctx2, mod(func(x *envelope) { x.Ctx = ctx2 })},
-		{"modified enc", bob, alice, ctx, mod(func(x *envelope) { x.Enc = flip(x.Enc, 7) })},
-		{"modified ct", bob, alice, ctx, mod(func(x *envelope) { x.Ct = flip(x.Ct, 7) })},
-		{"forwarded envelope (signature names bob, sent to carol)", carol, alice, ctx, forge.Envelope(forwarded)},
-		{"missing signature", bob, alice, ctx, forge.Envelope(unsigned)},
-		{"signed by another key", bob, alice, ctx, forge.Envelope(wrongSigner)},
-		{"truncated envelope", bob, alice, ctx, env[:len(env)-1]},
-		{"unknown envelope field", bob, alice, ctx, mustCBOR(envelopeExtra{Sender: e.Sender, Recipient: e.Recipient, Ctx: e.Ctx, Enc: e.Enc, Ct: e.Ct, V: 1})},
+		{"wrong expected sender", devN, mallory, ctx, env},
+		{"opened by another authority", devX, devE, ctx, env},
+		{"ctx names another entry", devN, devE, ctx2, env},
+		{"recipient field rewritten", devX, devE, ctx, mod(func(x *envelope) { x.Recipient = kid(devX) })},
+		{"sender field rewritten", devN, mallory, ctx, mod(func(x *envelope) { x.Sender = kid(mallory) })},
+		{"modified ctx", devN, devE, ctx, mod(func(x *envelope) { x.Ctx = ctx2 })},
+		{"modified ctx that the caller expects", devN, devE, ctx2, mod(func(x *envelope) { x.Ctx = ctx2 })},
+		{"modified enc", devN, devE, ctx, mod(func(x *envelope) { x.Enc = flip(x.Enc, 7) })},
+		{"modified ct", devN, devE, ctx, mod(func(x *envelope) { x.Ct = flip(x.Ct, 7) })},
+		{"forwarded envelope (signature names device-n, sent to device-x)", devX, devE, ctx, forge.Envelope(forwarded)},
+		{"missing signature", devN, devE, ctx, forge.Envelope(unsigned)},
+		{"signed by another key", devN, devE, ctx, forge.Envelope(wrongSigner)},
+		{"truncated envelope", devN, devE, ctx, env[:len(env)-1]},
+		{"unknown envelope field", devN, devE, ctx, mustCBOR(envelopeExtra{Sender: e.Sender, Recipient: e.Recipient, Ctx: e.Ctx, Enc: e.Enc, Ct: e.Ct, V: 1})},
 	}
 	for _, n := range neg {
 		_, err := crypto.SCOpen(n.recipient, n.sender.Bundle(), n.ctx, n.env)

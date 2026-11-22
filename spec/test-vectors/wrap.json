@@ -1,104 +1,273 @@
 {
   "construction": "wrap",
-  "spec": "review-draft0 A3",
-  "notes": "Wrap(kek, label, ad, key) = CAEAD.Seal(kek, \"wrap/\" || label, ad, key)",
+  "spec": "01 §5 (A3); labels and AD schemas 02 §11",
+  "notes": "Wrap(kek, label, ad, key) = CAEAD.Seal(kek, \"wrap/\" || label, ad, key); label is given without the \"wrap/\" prefix; ad is the canonical CBOR of the AD map of 02 §11",
   "vectors": [
     {
-      "name": "ak under passkey kek",
+      "name": "ak cached under device kek",
       "input": {
-        "ad": "a566616b5f6b696450b0b1b2b3b4b5b6b7b8b9babbbcbdbebf676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf68616b5f65706f6368016a777261707065725f696450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6c777261707065725f6b696e6467706173736b6579",
+        "ad": "a36565706f636801676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf69617574686f7269747950b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
         "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
         "key": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
         "label": "ak",
         "nonce": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a"
       },
       "output": {
-        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a2116bb940fa5b858fdbd40b247b44d9a54927b6e4de63c90aa8ea83dbee8e55694928c07a92276f0865fb303d437428629a3e4ee6fbbb2cc4e5112bd89e6e54fa8c764e4dfc15b8e58a2374e7ae8ca17"
+        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a5191d9fa93366d23a2003989af29681f31de8415b107cf2fd962c27196fad1a19e916e159c09f29f3ba6fade47529aec46b9526bdfa4a7a35dd2d82943aeaf946fd19d3e49fbb811ba0072d2441aebdd"
       },
       "valid": true
     },
     {
-      "name": "tk",
+      "name": "device authority seed under device kek",
       "input": {
-        "ad": "a26565706f636807657661756c7450d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+        "ad": "a169617574686f7269747950b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
         "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
-        "key": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-        "label": "tk",
+        "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "label": "authority",
         "nonce": "d11f7e871ae65bfa33801f1390e4d47f8efb0458b1a9acb3"
       },
       "output": {
-        "wrapped": "d11f7e871ae65bfa33801f1390e4d47f8efb0458b1a9acb3e054961a1097b81d90ef2dd1dabc18a013203750910eca82b8b49b0190320572a23caafdbf0536083caa939f36bb5e8007030ffa7488277a336b91021ac2a4a9c37517cf3d7f80e2c76d6bb381b3e869"
+        "wrapped": "d11f7e871ae65bfa33801f1390e4d47f8efb0458b1a9acb38e006e8d55c11758247b3dadae53f086e2b2c543e427a638a13d74ea3fdf8fc1dc6b99f3e7d29bfe0dae02ae5db208ac798b4c7ec22b34dc75264360e8b53f0ff5423056f90a09cc7bb3e801517f05a27f5f3da14020110fe9a1ab8ae4d7346f198e5b1b7c5551802713b45e6ab366c39c7b31dc238984f49af24cfe2af6a31caab5b1b2c618fb42eb83b22acbd22010ec752524c661064401b6b05a6d3893fbcb2fb77f58cff240a84989c0e550aa2403ea9eea06d88e010e1fa9923f1b74874dc6b83dd4e765722a528971618b9b4f"
       },
       "valid": true
     },
     {
-      "name": "authority seed",
+      "name": "previous ak in the ak history chain",
       "input": {
-        "ad": "a169617574686f7269747950e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
-        "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
-        "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-        "label": "authority-seed",
+        "ad": "a26565706f636801676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kek": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "key": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+        "label": "ak-prev",
         "nonce": "37c9f5b63d5480147a18f2bb2feaa21a0d2bbebddd9e7c35"
       },
       "output": {
-        "wrapped": "37c9f5b63d5480147a18f2bb2feaa21a0d2bbebddd9e7c35186cda5a7478a69d974b2f33ee6a4e5f12c8ac4a26d574c56b72ef9e05983888f452e2f577892054eb454d14abc85630f6dc8d3ede7b10d66c658eef161f5663403147c76c5bc8603a23bab169ab1a223f9b9f963412e3488656e395d336d1cafae4dda52c19d726deb54ecadbc32329186b68150fa73d9732aedcc543e8544de30ae21133fdeb8e6217c7d06239408f23c8ff9e8e5cadc475e7f743e5536aaf2a3fb96b1f484fd086133508ea668e92afb84bbc4eb9328e4dd1b738cc5b57c0dd791d85202994612e452a3fa6b8c61e"
+        "wrapped": "37c9f5b63d5480147a18f2bb2feaa21a0d2bbebddd9e7c35aa8ae4a7696569284d76a09b9944a204b1116c2eda34a12340a93b13b0e3bc05286d713d7f96942837f2cfb50fd597b250da63429bef15bcc10d1f68782e93b9e6d75ef3daad01e2647e5c8258bae448"
       },
       "valid": true
     },
     {
-      "name": "wrong epoch",
+      "name": "identity seed under ak",
       "input": {
-        "ad": "a566616b5f6b696450b0b1b2b3b4b5b6b7b8b9babbbcbdbebf676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf68616b5f65706f6368026a777261707065725f696450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6c777261707065725f6b696e6467706173736b6579",
-        "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
-        "label": "ak",
-        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a2116bb940fa5b858fdbd40b247b44d9a54927b6e4de63c90aa8ea83dbee8e55694928c07a92276f0865fb303d437428629a3e4ee6fbbb2cc4e5112bd89e6e54fa8c764e4dfc15b8e58a2374e7ae8ca17"
+        "ad": "a36565706f636801676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf686964656e746974795820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "kek": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+        "key": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+        "label": "identity",
+        "nonce": "b87c95570ae77316a08d296c9e1479864dc93df4bea08e1c"
       },
-      "valid": false,
-      "error": "auth"
+      "output": {
+        "wrapped": "b87c95570ae77316a08d296c9e1479864dc93df4bea08e1c6055db1c4f76906cd3b989d2c1c1cde0a79cd84de41b270ac180e3a864121d5db9e007af8d41890dad402669e79be8ee8416fbca505e78c11b142ceb02e9dac000a45c637a99c0523f6eec359d7aa98b169c27a67eb23d3630eb29541e5eabe61819a3128a193c11aa164cf17e8ecd6846cd639376f021bf98f0c1248c33fc32477aa2d1cd90270264e8a1519ff4320cc53f5b3a46ed1b4cc00fa58c1bda26236db949a7370fca03ae4117545ddf1cb230698352eaf4ed2d407eb4b08d5d0a4b3767e7d870b8fdf7118489bb72ec3004"
+      },
+      "valid": true
     },
     {
-      "name": "wrong ak_kid",
+      "name": "tk in the keyring",
       "input": {
-        "ad": "a566616b5f6b696450b1b2b3b4b5b6b7b8b9babbbcbdbebfc0676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf68616b5f65706f6368016a777261707065725f696450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6c777261707065725f6b696e6467706173736b6579",
-        "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
-        "label": "ak",
-        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a2116bb940fa5b858fdbd40b247b44d9a54927b6e4de63c90aa8ea83dbee8e55694928c07a92276f0865fb303d437428629a3e4ee6fbbb2cc4e5112bd89e6e54fa8c764e4dfc15b8e58a2374e7ae8ca17"
-      },
-      "valid": false,
-      "error": "auth"
-    },
-    {
-      "name": "wrong label",
-      "input": {
-        "ad": "a566616b5f6b696450b0b1b2b3b4b5b6b7b8b9babbbcbdbebf676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf68616b5f65706f6368016a777261707065725f696450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6c777261707065725f6b696e6467706173736b6579",
-        "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "ad": "a46565706f636804657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf68616b5f65706f636801",
+        "kek": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+        "key": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
         "label": "tk",
-        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a2116bb940fa5b858fdbd40b247b44d9a54927b6e4de63c90aa8ea83dbee8e55694928c07a92276f0865fb303d437428629a3e4ee6fbbb2cc4e5112bd89e6e54fa8c764e4dfc15b8e58a2374e7ae8ca17"
+        "nonce": "2533f82333c3ee2f14a1da05a19bd205c8e4b0eda6e4ba56"
       },
-      "valid": false,
-      "error": "auth"
+      "output": {
+        "wrapped": "2533f82333c3ee2f14a1da05a19bd205c8e4b0eda6e4ba56aa202c4d2ef0f267540525ddb81c997a536fa72cde1a19a14a256c8fc50d46beb06b69624485a7a16c73faf9ce0f56fa86840d0621ae493163ac842a40475729f91ae7b2deb88ec7c03b65ce24fcc5d0"
+      },
+      "valid": true
     },
     {
-      "name": "wrong kek",
+      "name": "ik in the item blob",
       "input": {
-        "ad": "a566616b5f6b696450b0b1b2b3b4b5b6b7b8b9babbbcbdbebf676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf68616b5f65706f6368016a777261707065725f696450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6c777261707065725f6b696e6467706173736b6579",
+        "ad": "a56372657603646974656d50d0d1d2d3d4d5d6d7d8d9dadbdcdddedf6565706f636804657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf66696b5f6b696450f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+        "kek": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+        "key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "label": "ik",
+        "nonce": "d5d9487ed959bdabc408842c93882d4aa70a93df82ab3b2b"
+      },
+      "output": {
+        "wrapped": "d5d9487ed959bdabc408842c93882d4aa70a93df82ab3b2bdad5b1836d8ac84faea9dabc0d5dc7a1303de744efbebc1c8a2f004e682c7ac1c49ed2fafb3d874a7291b5d49b615922a4fa389b621a9fb4e97e061192aec4d7e6b00ada47e82c0ab73a5b3ccdaf2dc2"
+      },
+      "valid": true
+    },
+    {
+      "name": "attachment key under ik",
+      "input": {
+        "ad": "a46372657603646974656d50d0d1d2d3d4d5d6d7d8d9dadbdcdddedf657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6a6174746163686d656e7450e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "kek": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "key": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+        "label": "att",
+        "nonce": "e5f2caebb9d0f6b3d64b2ae46983c3bc7af7a1636cb0681c"
+      },
+      "output": {
+        "wrapped": "e5f2caebb9d0f6b3d64b2ae46983c3bc7af7a1636cb0681caf4069aa0fda32ac2a4b4a79080cb2ed19ddfe57ff390cb0ccaa1879e7e21a7ab909a980bcb5fa6f9d87f3cf60dfb031d2dc691f3607aa44227164e8017fb3bebb950b51b97877fa4c954e1ff60d5c6c"
+      },
+      "valid": true
+    },
+    {
+      "name": "wrap/ak: wrong epoch",
+      "input": {
+        "ad": "a36565706f636802676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf69617574686f7269747950b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "label": "ak",
+        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a5191d9fa93366d23a2003989af29681f31de8415b107cf2fd962c27196fad1a19e916e159c09f29f3ba6fade47529aec46b9526bdfa4a7a35dd2d82943aeaf946fd19d3e49fbb811ba0072d2441aebdd"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/authority: wrong authority",
+      "input": {
+        "ad": "a169617574686f7269747950b1b2b3b4b5b6b7b8b9babbbcbdbebfc0",
+        "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "label": "authority",
+        "wrapped": "d11f7e871ae65bfa33801f1390e4d47f8efb0458b1a9acb38e006e8d55c11758247b3dadae53f086e2b2c543e427a638a13d74ea3fdf8fc1dc6b99f3e7d29bfe0dae02ae5db208ac798b4c7ec22b34dc75264360e8b53f0ff5423056f90a09cc7bb3e801517f05a27f5f3da14020110fe9a1ab8ae4d7346f198e5b1b7c5551802713b45e6ab366c39c7b31dc238984f49af24cfe2af6a31caab5b1b2c618fb42eb83b22acbd22010ec752524c661064401b6b05a6d3893fbcb2fb77f58cff240a84989c0e550aa2403ea9eea06d88e010e1fa9923f1b74874dc6b83dd4e765722a528971618b9b4f"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/ak-prev: wrong epoch",
+      "input": {
+        "ad": "a26565706f636802676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "kek": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "label": "ak-prev",
+        "wrapped": "37c9f5b63d5480147a18f2bb2feaa21a0d2bbebddd9e7c35aa8ae4a7696569284d76a09b9944a204b1116c2eda34a12340a93b13b0e3bc05286d713d7f96942837f2cfb50fd597b250da63429bef15bcc10d1f68782e93b9e6d75ef3daad01e2647e5c8258bae448"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/identity: wrong epoch",
+      "input": {
+        "ad": "a36565706f636802676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf686964656e746974795820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "kek": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+        "label": "identity",
+        "wrapped": "b87c95570ae77316a08d296c9e1479864dc93df4bea08e1c6055db1c4f76906cd3b989d2c1c1cde0a79cd84de41b270ac180e3a864121d5db9e007af8d41890dad402669e79be8ee8416fbca505e78c11b142ceb02e9dac000a45c637a99c0523f6eec359d7aa98b169c27a67eb23d3630eb29541e5eabe61819a3128a193c11aa164cf17e8ecd6846cd639376f021bf98f0c1248c33fc32477aa2d1cd90270264e8a1519ff4320cc53f5b3a46ed1b4cc00fa58c1bda26236db949a7370fca03ae4117545ddf1cb230698352eaf4ed2d407eb4b08d5d0a4b3767e7d870b8fdf7118489bb72ec3004"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/tk: wrong ak_epoch",
+      "input": {
+        "ad": "a46565706f636804657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf68616b5f65706f636802",
+        "kek": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+        "label": "tk",
+        "wrapped": "2533f82333c3ee2f14a1da05a19bd205c8e4b0eda6e4ba56aa202c4d2ef0f267540525ddb81c997a536fa72cde1a19a14a256c8fc50d46beb06b69624485a7a16c73faf9ce0f56fa86840d0621ae493163ac842a40475729f91ae7b2deb88ec7c03b65ce24fcc5d0"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/ik: wrong ik_kid",
+      "input": {
+        "ad": "a56372657603646974656d50d0d1d2d3d4d5d6d7d8d9dadbdcdddedf6565706f636804657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf66696b5f6b696450f1f2f3f4f5f6f7f8f9fafbfcfdfeff00",
+        "kek": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+        "label": "ik",
+        "wrapped": "d5d9487ed959bdabc408842c93882d4aa70a93df82ab3b2bdad5b1836d8ac84faea9dabc0d5dc7a1303de744efbebc1c8a2f004e682c7ac1c49ed2fafb3d874a7291b5d49b615922a4fa389b621a9fb4e97e061192aec4d7e6b00ada47e82c0ab73a5b3ccdaf2dc2"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/att: wrong rev",
+      "input": {
+        "ad": "a46372657604646974656d50d0d1d2d3d4d5d6d7d8d9dadbdcdddedf657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6a6174746163686d656e7450e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "kek": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "label": "att",
+        "wrapped": "e5f2caebb9d0f6b3d64b2ae46983c3bc7af7a1636cb0681caf4069aa0fda32ac2a4b4a79080cb2ed19ddfe57ff390cb0ccaa1879e7e21a7ab909a980bcb5fa6f9d87f3cf60dfb031d2dc691f3607aa44227164e8017fb3bebb950b51b97877fa4c954e1ff60d5c6c"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/ak: other authority",
+      "input": {
+        "ad": "a36565706f636801676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf69617574686f7269747950b1b2b3b4b5b6b7b8b9babbbcbdbebfc0",
+        "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "label": "ak",
+        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a5191d9fa93366d23a2003989af29681f31de8415b107cf2fd962c27196fad1a19e916e159c09f29f3ba6fade47529aec46b9526bdfa4a7a35dd2d82943aeaf946fd19d3e49fbb811ba0072d2441aebdd"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/ak: other account",
+      "input": {
+        "ad": "a36565706f636801676163636f756e7450a1a2a3a4a5a6a7a8a9aaabacadaeafb069617574686f7269747950b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "label": "ak",
+        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a5191d9fa93366d23a2003989af29681f31de8415b107cf2fd962c27196fad1a19e916e159c09f29f3ba6fade47529aec46b9526bdfa4a7a35dd2d82943aeaf946fd19d3e49fbb811ba0072d2441aebdd"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/ak: wrong kek",
+      "input": {
+        "ad": "a36565706f636801676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf69617574686f7269747950b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
         "kek": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60",
         "label": "ak",
-        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a2116bb940fa5b858fdbd40b247b44d9a54927b6e4de63c90aa8ea83dbee8e55694928c07a92276f0865fb303d437428629a3e4ee6fbbb2cc4e5112bd89e6e54fa8c764e4dfc15b8e58a2374e7ae8ca17"
+        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a5191d9fa93366d23a2003989af29681f31de8415b107cf2fd962c27196fad1a19e916e159c09f29f3ba6fade47529aec46b9526bdfa4a7a35dd2d82943aeaf946fd19d3e49fbb811ba0072d2441aebdd"
       },
       "valid": false,
-      "error": "auth"
+      "error": "auth",
+      "rule": "CA-3"
     },
     {
-      "name": "caead ciphertext is not a wrap",
+      "name": "wrap/ak opened as wrap/ak-prev",
       "input": {
-        "ad": "a566616b5f6b696450b0b1b2b3b4b5b6b7b8b9babbbcbdbebf676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf68616b5f65706f6368016a777261707065725f696450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6c777261707065725f6b696e6467706173736b6579",
+        "ad": "a36565706f636801676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf69617574686f7269747950b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
         "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
-        "label": "ak",
-        "wrapped": "b87c95570ae77316a08d296c9e1479864dc93df4bea08e1c8d5aa487e868e0f97b2276720176ffe7279d6aab621ed60e5d6446b29d40256813c5bb05a6d28dfcc2f80aec85464f8abd70a21b78f68a694c9943cb00f05e95604ef44d3f3f03c16dea50660bc164f6"
+        "label": "ak-prev",
+        "wrapped": "1490066b778935b0bb4925e3db151c5b424ad7c63bdc307a5191d9fa93366d23a2003989af29681f31de8415b107cf2fd962c27196fad1a19e916e159c09f29f3ba6fade47529aec46b9526bdfa4a7a35dd2d82943aeaf946fd19d3e49fbb811ba0072d2441aebdd"
       },
       "valid": false,
-      "error": "auth"
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/tk: wrong vault epoch",
+      "input": {
+        "ad": "a46565706f636805657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf68616b5f65706f636801",
+        "kek": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+        "label": "tk",
+        "wrapped": "2533f82333c3ee2f14a1da05a19bd205c8e4b0eda6e4ba56aa202c4d2ef0f267540525ddb81c997a536fa72cde1a19a14a256c8fc50d46beb06b69624485a7a16c73faf9ce0f56fa86840d0621ae493163ac842a40475729f91ae7b2deb88ec7c03b65ce24fcc5d0"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "wrap/tk: under the next ak",
+      "input": {
+        "ad": "a46565706f636804657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf68616b5f65706f636801",
+        "kek": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "label": "tk",
+        "wrapped": "2533f82333c3ee2f14a1da05a19bd205c8e4b0eda6e4ba56aa202c4d2ef0f267540525ddb81c997a536fa72cde1a19a14a256c8fc50d46beb06b69624485a7a16c73faf9ce0f56fa86840d0621ae493163ac842a40475729f91ae7b2deb88ec7c03b65ce24fcc5d0"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
+    },
+    {
+      "name": "caead ciphertext with label ak is not a wrap/ak",
+      "input": {
+        "ad": "a36565706f636801676163636f756e7450a0a1a2a3a4a5a6a7a8a9aaabacadaeaf69617574686f7269747950b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "kek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "label": "ak",
+        "wrapped": "742a085217bb2c3164a8ac039631b2417106a3cb9e23c808df745527824fdcafca5f73fe0b56351b0ef003e1a96eb8bc9466228b28141bb647658a5925cf7b97560285df002349752f49b4db5c76cfa9821f94b108c55e8bd09235e611456a5d9b5bd67e0a983e78"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "CA-3"
     }
   ]
 }

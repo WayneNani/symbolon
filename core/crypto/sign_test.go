@@ -15,14 +15,14 @@ type sigExtra struct {
 func TestSignVerify(t *testing.T) {
 	a, b, _, _ := fixtures(t)
 	msg := mustCBOR(t, map[string]uint64{"seq": 1})
-	sig, err := a.Sign("log-entry", msg)
+	sig, err := a.Sign("log/account", msg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Verify(a.Bundle(), "log-entry", msg, sig); err != nil {
+	if err := Verify(a.Bundle(), "log/account", msg, sig); err != nil {
 		t.Fatal(err)
 	}
-	other, err := b.Sign("log-entry", msg)
+	other, err := b.Sign("log/account", msg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,15 +38,15 @@ func TestSignVerify(t *testing.T) {
 		sig    *Signature
 		err    error
 	}{
-		{"valid", a.Bundle(), "log-entry", msg, sig, nil},
+		{"valid", a.Bundle(), "log/account", msg, sig, nil},
 		{"label confusion", a.Bundle(), "vault-head", msg, sig, ErrSignature},
 		{"label prefix", a.Bundle(), "log-entr", msg, sig, ErrSignature},
-		{"modified message", a.Bundle(), "log-entry", append(bytes.Clone(msg), 0), sig, ErrSignature},
-		{"wrong key", b.Bundle(), "log-entry", msg, sig, ErrSignature},
-		{"ed part from other signer", a.Bundle(), "log-entry", msg, mixEd, ErrSignature},
-		{"ml part from other signer", a.Bundle(), "log-entry", msg, mixML, ErrSignature},
-		{"ed part modified", a.Bundle(), "log-entry", msg, badEd, ErrSignature},
-		{"ml part modified", a.Bundle(), "log-entry", msg, badML, ErrSignature},
+		{"modified message", a.Bundle(), "log/account", append(bytes.Clone(msg), 0), sig, ErrSignature},
+		{"wrong key", b.Bundle(), "log/account", msg, sig, ErrSignature},
+		{"ed part from other signer", a.Bundle(), "log/account", msg, mixEd, ErrSignature},
+		{"ml part from other signer", a.Bundle(), "log/account", msg, mixML, ErrSignature},
+		{"ed part modified", a.Bundle(), "log/account", msg, badEd, ErrSignature},
+		{"ml part modified", a.Bundle(), "log/account", msg, badML, ErrSignature},
 		{"empty label", a.Bundle(), "", msg, sig, ErrLabel},
 	}
 	for _, tc := range tests {

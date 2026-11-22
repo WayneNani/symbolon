@@ -7,22 +7,29 @@ import (
 	"testing"
 )
 
+// adMap has the shape of the wrap/ak and authority-name AD (spec 02 §11): {account, authority, epoch}.
 type adMap struct {
-	Vault string `cbor:"vault"`
-	Epoch uint64 `cbor:"epoch"`
+	Account   []byte `cbor:"account"`
+	Authority []byte `cbor:"authority"`
+	Epoch     uint64 `cbor:"epoch"`
 }
+
+var (
+	testAccount   = bytes.Repeat([]byte{0xa0}, 16)
+	testAuthority = bytes.Repeat([]byte{0xb0}, 16)
+)
 
 func TestCAEADRoundTrip(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, KeySize)
-	ad := mustCBOR(t, adMap{Vault: "v1", Epoch: 3})
+	ad := mustCBOR(t, adMap{Account: testAccount, Authority: testAuthority, Epoch: 3})
 	tests := []struct {
 		name  string
 		label string
 		ad    []byte
 		pt    []byte
 	}{
-		{"item", "item", ad, []byte("secret item")},
-		{"empty plaintext", "item", ad, nil},
+		{"authority-name", "authority-name", ad, []byte("secret item")},
+		{"empty plaintext", "authority-name", ad, nil},
 		{"empty ad", "attachment-chunk", nil, []byte{1, 2, 3}},
 		{"max label", strings.Repeat("l", MaxLabel), ad, []byte("x")},
 	}
@@ -62,12 +69,12 @@ func TestCAEADSealRejects(t *testing.T) {
 		pt    []byte
 		err   error
 	}{
-		{"short key", key[:31], "item", nil, ErrKeySize},
-		{"long key", append(bytes.Clone(key), 0), "item", nil, ErrKeySize},
+		{"short key", key[:31], "authority-name", nil, ErrKeySize},
+		{"long key", append(bytes.Clone(key), 0), "authority-name", nil, ErrKeySize},
 		{"empty label", key, "", nil, ErrLabel},
 		{"long label", key, strings.Repeat("l", MaxLabel+1), nil, ErrLabel},
 		{"wrap namespace", key, "wrap/ak", nil, ErrLabel},
-		{"too large", key, "item", make([]byte, MaxCAEADPlaintext+1), ErrTooLarge},
+		{"too large", key, "authority-name", make([]byte, MaxCAEADPlaintext+1), ErrTooLarge},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -80,9 +87,9 @@ func TestCAEADSealRejects(t *testing.T) {
 func TestCAEADOpenRejects(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, KeySize)
 	other := bytes.Repeat([]byte{8}, KeySize)
-	ad := mustCBOR(t, adMap{Vault: "v1", Epoch: 3})
-	adEpoch := mustCBOR(t, adMap{Vault: "v1", Epoch: 4})
-	sealed, err := CAEADSeal(key, "item", ad, []byte("secret item"))
+	ad := mustCBOR(t, adMap{Account: testAccount, Authority: testAuthority, Epoch: 3})
+	adEpoch := mustCBOR(t, adMap{Account: testAccount, Authority: testAuthority, Epoch: 4})
+	sealed, err := CAEADSeal(key, "authority-name", ad, []byte("secret item"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,22 +101,22 @@ func TestCAEADOpenRejects(t *testing.T) {
 		sealed []byte
 		err    error
 	}{
-		{"wrong key", other, "item", ad, sealed, ErrAuth},
-		{"short key", key[:16], "item", ad, sealed, ErrKeySize},
-		{"wrong label", key, "item2", ad, sealed, ErrAuth},
+		{"wrong key", other, "authority-name", ad, sealed, ErrAuth},
+		{"short key", key[:16], "authority-name", ad, sealed, ErrKeySize},
+		{"wrong label", key, "authority-name2", ad, sealed, ErrAuth},
 		{"empty label", key, "", ad, sealed, ErrLabel},
 		{"wrap namespace", key, "wrap/item", ad, sealed, ErrLabel},
-		{"modified ad", key, "item", adEpoch, sealed, ErrAuth},
-		{"missing ad", key, "item", nil, sealed, ErrAuth},
-		{"modified nonce", key, "item", ad, flip(sealed, 0), ErrAuth},
-		{"modified commitment", key, "item", ad, flip(sealed, NonceSize), ErrAuth},
-		{"modified ciphertext", key, "item", ad, flip(sealed, NonceSize+CommitmentSize), ErrAuth},
-		{"modified tag", key, "item", ad, flip(sealed, -1), ErrAuth},
-		{"truncated by one", key, "item", ad, sealed[:len(sealed)-1], ErrAuth},
-		{"appended byte", key, "item", ad, append(bytes.Clone(sealed), 0), ErrAuth},
-		{"truncated below overhead", key, "item", ad, sealed[:Overhead-1], ErrAuth},
-		{"empty", key, "item", ad, nil, ErrAuth},
-		{"too large", key, "item", ad, make([]byte, MaxCAEADPlaintext+Overhead+1), ErrAuth},
+		{"modified ad", key, "authority-name", adEpoch, sealed, ErrAuth},
+		{"missing ad", key, "authority-name", nil, sealed, ErrAuth},
+		{"modified nonce", key, "authority-name", ad, flip(sealed, 0), ErrAuth},
+		{"modified commitment", key, "authority-name", ad, flip(sealed, NonceSize), ErrAuth},
+		{"modified ciphertext", key, "authority-name", ad, flip(sealed, NonceSize+CommitmentSize), ErrAuth},
+		{"modified tag", key, "authority-name", ad, flip(sealed, -1), ErrAuth},
+		{"truncated by one", key, "authority-name", ad, sealed[:len(sealed)-1], ErrAuth},
+		{"appended byte", key, "authority-name", ad, append(bytes.Clone(sealed), 0), ErrAuth},
+		{"truncated below overhead", key, "authority-name", ad, sealed[:Overhead-1], ErrAuth},
+		{"empty", key, "authority-name", ad, nil, ErrAuth},
+		{"too large", key, "authority-name", ad, make([]byte, MaxCAEADPlaintext+Overhead+1), ErrAuth},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -128,18 +135,18 @@ func TestCAEADCommitsToKey(t *testing.T) {
 	k1 := bytes.Repeat([]byte{1}, KeySize)
 	k2 := bytes.Repeat([]byte{2}, KeySize)
 	nonce := bytes.Repeat([]byte{3}, NonceSize)
-	s1, err := caeadSealNonce(k1, "item", nil, []byte("pt"), nonce)
+	s1, err := caeadSealNonce(k1, "authority-name", nil, []byte("pt"), nonce)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s2, err := caeadSealNonce(k2, "item", nil, []byte("pt"), nonce)
+	s2, err := caeadSealNonce(k2, "authority-name", nil, []byte("pt"), nonce)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Commitment of k1, AEAD part of k2.
 	mixed := append(bytes.Clone(s1[:NonceSize+CommitmentSize]), s2[NonceSize+CommitmentSize:]...)
 	for _, k := range [][]byte{k1, k2} {
-		_, err := CAEADOpen(k, "item", nil, mixed)
+		_, err := CAEADOpen(k, "authority-name", nil, mixed)
 		wantErr(t, err, ErrAuth)
 	}
 }
@@ -147,11 +154,11 @@ func TestCAEADCommitsToKey(t *testing.T) {
 func TestCAEADSealNonceDeterministic(t *testing.T) {
 	key := bytes.Repeat([]byte{1}, KeySize)
 	nonce := bytes.Repeat([]byte{3}, NonceSize)
-	a, err := caeadSealNonce(key, "item", []byte{0xa0}, []byte("pt"), nonce)
+	a, err := caeadSealNonce(key, "authority-name", []byte{0xa0}, []byte("pt"), nonce)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := caeadSealNonce(key, "item", []byte{0xa0}, []byte("pt"), nonce)
+	b, err := caeadSealNonce(key, "authority-name", []byte{0xa0}, []byte("pt"), nonce)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +173,7 @@ func TestCAEADSealNonceDeterministic(t *testing.T) {
 func TestWrap(t *testing.T) {
 	kek := bytes.Repeat([]byte{5}, KeySize)
 	key := bytes.Repeat([]byte{6}, KeySize)
-	ad := mustCBOR(t, adMap{Vault: "v1", Epoch: 1})
+	ad := mustCBOR(t, adMap{Account: testAccount, Authority: testAuthority, Epoch: 1})
 	wrapped, err := Wrap(kek, "ak", ad, key)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +207,7 @@ func TestWrap(t *testing.T) {
 	}{
 		{"wrong kek", key, "ak", ad, wrapped, ErrAuth},
 		{"wrong label", kek, "tk", ad, wrapped, ErrAuth},
-		{"wrong epoch", kek, "ak", mustCBOR(t, adMap{Vault: "v1", Epoch: 2}), wrapped, ErrAuth},
+		{"wrong epoch", kek, "ak", mustCBOR(t, adMap{Account: testAccount, Authority: testAuthority, Epoch: 2}), wrapped, ErrAuth},
 		{"caead is not a wrap", kek, "ak", ad, sealedAsItem, ErrAuth},
 		{"empty label", kek, "", ad, wrapped, ErrLabel},
 		{"truncated", kek, "ak", ad, wrapped[:10], ErrAuth},

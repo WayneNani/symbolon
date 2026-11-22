@@ -1,6 +1,6 @@
 {
   "construction": "safety-number",
-  "spec": "review-draft0 A11",
+  "spec": "01 §11 (A11)",
   "notes": "kid_a and kid_b are genesis identity kids; the result must not depend on their order.",
   "vectors": [
     {

@@ -75,17 +75,25 @@ and does not use state derived after the last valid entry.
   - B replays from genesis (LV, AL) and contains a `resolve-fork` whose `abandoned` is **exactly** A's entry at `f`;
   - its signer is a recovery authority that is **active at A's head** (never removed in A) and was active after
     `f − 1`;
-  - no entry of B from `f` up to the `resolve-fork` is signed by an authority that A lists as removed;
+  - no entry of B from `f` to B's head is signed by an authority that A lists as removed (formal finding F3: not
+    only up to the `resolve-fork`);
   - every `remove-authority` of B from `f` on that removes an authority active at A's head is signed by an authority
-    active at A's head (05 §5 therefore has the recovery authority sign the removals).
+    active at A's head (05 §5 therefore has the recovery authority sign the removals);
+  - no authority whose kid A lists as removed is active on B in the state after the first `rotate` after the
+    `resolve-fork` or after any later entry (after B's head while B has no such `rotate` yet): the resolution carries
+    A's removals over (05 §5 step 4, formal finding F3).
 
   The client then discards state derived from A after the fork point and replays B. It keeps its high-water mark
   check (the mark must be held by its copy before the switch) and records the switch in the client state (07 §2,
-  `switches`). Every authority that A lists as removed stays **distrusted** on this device: its rotations never seal
-  an AK to it, even if B lists it as active (`account.Saved.Distrust`).
+  `switches`). Every authority that A lists as removed stays
+  **distrusted** on this device (`account.Saved.Distrust`): its rotations never seal an AK to it, a served entry
+  signed by its kid is refused (`logs.ErrUnauthorised`, also when the kid is re-added under another id, which AL-2
+  allows) and an AK delivered by an entry it signed is not adopted (`logs.ErrEnvelope`).
   Without these conditions a removed authority (a stolen device, a used recovery code) and the server could make
   up-to-date clients switch to a forged branch that re-activates the removed authority, removes the owner's devices
-  and installs an attacker identity (`TestRule_FR_ResolveForkRemovedAuthority`).
+  and installs an attacker identity (`TestRule_FR_ResolveForkRemovedAuthority`). Without the last condition the
+  server could withhold a removal from a second device and let the user keep that device's branch, on which the
+  removed authority is still active (formal finding F3, `TestRule_FR_ResolutionCarriesRemovals`).
 - FR-6 (org and vault log forks): the client stops using the log and shows the fork. A resolution protocol for these
   logs is OI-16 (phase 2); until then an admin creates a new vault or org and grants again.
 
@@ -229,7 +237,8 @@ managers), quorum `threshold`, policy, CA.
   grants. There are no nested groups.
 - OL-4 (org anchoring, review M2): a client MUST NOT send key material to a principal whose membership it learned from
   an org log unless the org's genesis owner and every signer of the entries that establish that membership
-  (`add-member`, and `set-group` for group expansion) are pinned (PN-4). A policy MAY require `verified` pins
+  (`add-member`, and `set-group` for group expansion) are pinned (PN-4) with state `tofu` or `verified` (PN-1:
+  accounts only `seen` while validating signatures do not count). A policy MAY require `verified` pins
   (phase 3).
 - OL-5: removing a member from the org does not revoke vault grants by itself. The client of each vault admin lists and
   revokes the grants of former members (the UI shows "former member still has access" until done).

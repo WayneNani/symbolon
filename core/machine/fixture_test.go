@@ -117,7 +117,10 @@ func (w *world) params(store sync.Store) machine.InitParams {
 	l := w.admin.Log()
 	return machine.InitParams{Store: store, Platform: platform, Server: origin, Account: l.Account(),
 		Trust: crypto.Fingerprint(l.GenesisKid()), Now: w.now,
-		Dial: func(id *machine.Identity) (sync.Transport, error) { return w.srv.Session(id.ID()), nil }}
+		Dial: func(id *machine.Identity) (sync.Transport, error) {
+			w.srv.RegisterMachine(id.ID(), l.Account())
+			return w.srv.Session(id.ID()), nil
+		}}
 }
 
 // approve grants the machine read access to the vault (admin side) and hands the grant to the machine.

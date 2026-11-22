@@ -84,6 +84,12 @@ func InviteHash(token string) []byte {
 	return h[:]
 }
 
+// OrgInviteHash is the stored form of an org invitation secret (spec/05 §8, label "org-invite").
+func OrgInviteHash(secret []byte) []byte {
+	h := crypto.Hash(crypto.Label("org-invite"), secret)
+	return h[:]
+}
+
 // signIn is the message every sign-in signature covers (spec/05 §17). server is the server's public origin, so a
 // signature for one server is useless at another; session_key is the Ed25519 session public key it certifies.
 type signIn struct {

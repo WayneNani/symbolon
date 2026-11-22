@@ -21,7 +21,7 @@ func (e *Engine) Handover() []byte {
 //   - HO-1: per log and head the higher position is fetched and validated; a position the server does not serve is
 //     ErrRollback, the same position with another hash ErrFork. Org-log marks are taken over (org logs are synced
 //     from phase 2 on).
-//   - HO-2: pins are merged by account: verified wins over tofu, the earlier since is kept, the higher seen position
+//   - HO-2: pins are merged by account: verified wins over tofu and tofu over seen, the earlier since is kept, the higher seen position
 //     is kept (equal seq with another hash is ErrFork). Two genesis kids for one account are not resolved: the own pin
 //     stays and the account is reported as a key change (PN-3).
 //   - HO-3: min_version is the maximum of both (logs.ErrUnsupportedVersion if it exceeds this client's version);
@@ -106,9 +106,10 @@ func mergePins(w *ClientState, in []Pin) ([]ID, error) {
 		}
 		own.Seen = seen
 		own.Since = min(own.Since, p.Since)
-		if p.State == PinVerified {
-			own.State, own.Verified = PinVerified, earliest(own.Verified, p.Verified)
+		if pinRank(p.State) > pinRank(own.State) {
+			own.State = p.State
 		}
+		own.Verified = earliest(own.Verified, p.Verified)
 		w.Peers = upsert(w.Peers, own, pinKey)
 	}
 	return conflicts, nil

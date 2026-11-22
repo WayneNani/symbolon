@@ -558,6 +558,7 @@ func TestAttack_BW08_OrgInjection(t *testing.T) {
 	want(t, o.Anchored(user.account, dir.Pinned), logs.ErrUnauthorised)
 	logsOK(t, dir.PinAccount(evil.log().Ref()))
 	logsOK(t, o.Anchored(user.account, dir.Pinned)) // only after the user pinned (verified) the owner
+	engineOrgInjection(t)
 }
 
 // TestAttack_BW09_OrgOverwrite: the server replaces the org genesis or an admin's genesis kid.
@@ -579,6 +580,7 @@ func TestAttack_BW09_OrgOverwrite(t *testing.T) {
 	// The owner's account log replaced by one with another genesis kid.
 	fake := fakeAccount(t, owner.account)
 	want(t, dir.AddAccount(fake), crypto.ErrKeyChanged)
+	engineOrgOverwrite(t)
 }
 
 // fakeAccount builds a valid account log with the given id and a fresh genesis.
@@ -623,6 +625,7 @@ func sharingKeySubstitution(t *testing.T) {
 			Role: logs.RoleRead}, Signers: signers})
 	logsOK(t, err)
 	want(t, v.Append(grant.Sign(sd.Identity())), crypto.ErrKeyChanged)
+	engineSharingKey(t)
 }
 
 // TestAttack_LP07_SharingKey: recipient identity substitution at the pinning level.
@@ -687,6 +690,7 @@ func TestRule_H4_TKCommit(t *testing.T) {
 	want(t, err, logs.ErrTKCommit)
 	_, err = v.OpenTK(d2.Identity(), m2.account, e2.Hash(), env1) // swapped envelope
 	want(t, err, logs.ErrEnvelope)
+	engineTKCommit(t)
 }
 
 // TestRule_M2_OrgAnchoring: a member added by an admin the client has not pinned receives no key material (OL-4).
@@ -720,6 +724,7 @@ func TestRule_M2_OrgAnchoring(t *testing.T) {
 	want(t, o.Anchored(member.account, dir.Pinned), logs.ErrUnauthorised)
 	logsOK(t, dir.PinAccount(admin.log().Ref()))
 	logsOK(t, o.Anchored(member.account, dir.Pinned))
+	engineOrgAnchoring(t)
 }
 
 // TestAttack_BW01_AutoEnrolment: the server injects an org policy "auto-enrol recovery": unknown entry type,
@@ -735,4 +740,92 @@ func TestAttack_BW01_AutoEnrolment(t *testing.T) {
 		Body: logs.AnchorBody{}, Signers: []logs.Signer{{Account: owner.account, Ref: owner.log().Head()}}})
 	logsOK(t, err)
 	want(t, o.Append(e.Sign(od.Identity())), logs.ErrMalformed)
+}
+
+// TestRule_FR_ResolutionCarriesRemovals (formal finding F3, 03 FR-5 v/vi, 05 §5 step 4): the laptop removes the
+// stolen phone and rotates after a harmless entry; the server withholds both from the tablet, which appends its own
+// harmless entry at the same seq. The user resolves on the tablet, keeping its branch. A resolution that does not
+// remove the stolen phone is refused by the laptop; one whose tail after the resolve-fork is signed by the stolen
+// phone is refused as well; the resolution that carries the removal over (the tablet fetched the laptop's branch)
+// is accepted, the stolen phone stays removed, and later entries it signs are refused (distrust).
+func TestRule_FR_ResolutionCarriesRemovals(t *testing.T) {
+	s, laptop := newLogServer(t)
+	codes, out, err := laptop.AddRecoveryCodes()
+	logsOK(t, err)
+	s.store(out)
+	tablet := s.pair(laptop, "tablet")
+	stolen := s.pair(laptop, "stolen")
+	logsOK(t, laptop.Sync(s.served()))
+	logsOK(t, tablet.Sync(s.served()))
+	stolenKeys := stealKeys(t, stolen)
+	prefix, prefixVault := append([]*logs.Entry{}, s.entries...), append([]*logs.Entry{}, s.vault...)
+	personal0 := s.personal()
+
+	// Branch A (laptop): a harmless entry, then the removal of the stolen phone and the rotation.
+	out, err = laptop.AddCredential([]byte("a1"), "a1")
+	logsOK(t, err)
+	s.store(out)
+	logsOK(t, laptop.Acknowledge(laptop.Log().Head()))
+	out, err = laptop.RemoveAndRotate(logs.ReasonRemoval, s.personal(), stolen.Authority())
+	logsOK(t, err)
+	s.store(out)
+	logsOK(t, laptop.Acknowledge(laptop.Log().Head()))
+	branchA := append([]*logs.Entry{}, s.entries...)
+	f := uint64(len(prefix))
+
+	// Branch B (tablet): its own harmless entry at seq f.
+	out, err = tablet.AddCredential([]byte("b1"), "b1")
+	logsOK(t, err)
+	logsOK(t, tablet.Acknowledge(tablet.Log().Head()))
+	branchB := append(append([]*logs.Entry{}, prefix...), out.Account...)
+	s.entries, s.vault = branchB, prefixVault
+	want(t, laptop.Sync(wire(t, branchB)), logs.ErrFork)
+
+	resolve := func(abandoned []*logs.Entry) []*logs.Entry {
+		t.Helper()
+		r, err := tablet.ResolveFork(account.ResolveParams{Keep: wire(t, branchB), Abandon: branchA[f].Ref(),
+			Code: codes[0], Envelopes: s.envs, Personal: personal0, Abandoned: abandoned})
+		logsOK(t, err)
+		r.AddTo(s.envs) // the envelopes of the resolution
+		logsOK(t, tablet.Discard())
+		return append(append([]*logs.Entry{}, branchB...), r.Account...)
+	}
+	// 1. Keeping the tablet's branch without the laptop's removal: refused (FR-5 vi).
+	_, err = laptop.AcceptResolution(wire(t, resolve(nil)))
+	want(t, err, logs.ErrFork)
+	// 2. A tail after the resolve-fork signed by the stolen phone: refused (FR-5 v).
+	carried := resolve(wire(t, branchA))
+	var rf int
+	for i, e := range carried {
+		if e.Type == logs.TypeResolveFork {
+			rf = i
+		}
+	}
+	tail := append(append([]*logs.Entry{}, carried[:rf+1]...),
+		next(t, s.account, carried[:rf+1], logs.TypeAddCredential, logs.AddCredentialBody{CredentialID: []byte("x"),
+			Name: make([]byte, crypto.Overhead+4)}).Sign(stolenKeys))
+	_, err = laptop.AcceptResolution(wire(t, tail))
+	want(t, err, logs.ErrFork)
+	// 3. The resolution that carries the removal over is accepted; the stolen phone stays removed.
+	r, err := tablet.ResolveFork(account.ResolveParams{Keep: wire(t, branchB), Abandon: branchA[f].Ref(),
+		Code: codes[0], Envelopes: s.envs, Personal: personal0, Abandoned: wire(t, branchA)})
+	logsOK(t, err)
+	r.AddTo(s.envs)
+	s.entries = append(append([]*logs.Entry{}, branchB...), r.Account...)
+	logsOK(t, tablet.Acknowledge(tablet.Log().Head()))
+	_, err = laptop.AcceptResolution(s.served())
+	logsOK(t, err)
+	if _, active := laptop.Log().ActiveByKid(stolenKeys.Kid()); active {
+		t.Fatal("the stolen phone is active on the accepted branch")
+	}
+	_, err = laptop.AdoptRotation(s.envs)
+	logsOK(t, err)
+	for _, env := range r.Envelopes {
+		if env.Recipient == stolenKeys.Kid() {
+			t.Fatal("the resolution sealed its AK to the stolen phone")
+		}
+	}
+	late := next(t, s.account, s.entries, logs.TypeAddCredential, logs.AddCredentialBody{CredentialID: []byte("y"),
+		Name: make([]byte, crypto.Overhead+4)}).Sign(stolenKeys)
+	want(t, laptop.Sync(wire(t, append(append([]*logs.Entry{}, s.entries...), late))), logs.ErrUnauthorised)
 }

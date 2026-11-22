@@ -39,7 +39,8 @@ type world struct {
 	mbundles   map[logs.ID]*crypto.Bundle
 	menvs      map[[2]logs.ID][]sync.Envelope
 	mgrants    map[logs.ID][]logs.ID
-	mreqTamper func([]byte) []byte // rewrites machine requests the admin lists (a lying server)
+	mreqTamper func([]byte) []byte                        // rewrites machine requests the admin lists (a lying server)
+	logTamper  func(id logs.LogID, out [][]byte) [][]byte // rewrites logs account sessions read (a lying server)
 }
 
 type memRequest struct {
@@ -404,7 +405,11 @@ func (c memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]by
 	if err := c.w.hit(); err != nil {
 		return nil, err
 	}
-	return c.Session.GetLog(ctx, id, from)
+	out, err := c.Session.GetLog(ctx, id, from)
+	if err != nil || c.w.logTamper == nil {
+		return out, err
+	}
+	return c.w.logTamper(id, out), nil
 }
 
 func (c memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {

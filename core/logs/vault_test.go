@@ -565,3 +565,39 @@ func TestReplayVaultError(t *testing.T) {
 		t.Fatal("len")
 	}
 }
+
+// TestVaultTail: Active and LastEpoch describe the state after the last entry, also while it waits for an anchor;
+// EnvelopeFor names the envelope an entry addresses to a principal.
+func TestVaultTail(t *testing.T) {
+	w := sharedVault(t)
+	bob, carol := w.accts["bob"], w.accts["carol"]
+	empty := NewVaultLog(w.log.ID, w.dir)
+	if len(empty.Active()) != 0 || empty.LastEpoch() != 0 {
+		t.Fatal("empty copy")
+	}
+	if _, ok := empty.EnvelopeFor(0, bob.id); ok {
+		t.Fatal("envelope in an empty copy")
+	}
+	w.add(TypeRevoke, RevokeBody{Principal: carol.id}, "alice")
+	w.add(TypeRotate, VaultRotateBody{Epoch: 1, TKCommit: TKCommit(w.log.ID, 1, ak(1)), Envelopes: []EnvelopeRef{
+		{Principal: bob.id, Envelope: Hash{7}}}}, "alice")
+	v := w.vault()
+	if got := v.Active(); len(got) != 2 || v.LastEpoch() != 1 {
+		t.Fatalf("tail: %d principals, epoch %d", len(got), v.LastEpoch())
+	}
+	if h, ok := v.EnvelopeFor(4, bob.id); !ok || h != (Hash{7}) {
+		t.Fatalf("rotate envelope %v %v", h, ok)
+	}
+	if _, ok := v.EnvelopeFor(4, carol.id); ok {
+		t.Fatal("revoked principal addressed")
+	}
+	if _, ok := v.EnvelopeFor(0, bob.id); ok {
+		t.Fatal("genesis addresses an envelope")
+	}
+	if _, ok := v.EnvelopeFor(5, bob.id); ok {
+		t.Fatal("beyond the copy")
+	}
+	if h, ok := v.EnvelopeFor(1, bob.id); !ok || h != (Hash{1}) {
+		t.Fatalf("grant envelope %v %v", h, ok)
+	}
+}

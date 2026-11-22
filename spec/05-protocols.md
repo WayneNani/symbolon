@@ -166,8 +166,14 @@ A stolen code is a full authority: it can add a device and remove all others. Th
    `add-authority` for it.
 4. The client appends `resolve-fork(abandoned)` signed by the recovery authority, with `abandoned` = the abandoned
    branch's entry at the first differing seq, then `remove-authority` for every authority that signed entries of the
-   abandoned branch (pre-selected, the user confirms), also signed by the recovery authority, then `rotate` (reason
-   `fork`), then §6 steps 4–6. Authorities removed on the branch the device leaves stay distrusted (FR-5).
+   abandoned branch (pre-selected, the user confirms) **and for every authority that a branch the device leaves lists
+   as removed and that is active on the kept branch** (its own copy, and the abandoned branch as served to it, which
+   the client fetches and validates; formal finding F3), all signed by the recovery authority, then `rotate` (reason
+   `fork`), then §6 steps 4–6. Clients on the abandoned branch accept only a resolution that carries their removals
+   over (FR-5). Authorities removed on the branch the device leaves stay distrusted (FR-5: no AK is sealed to them,
+   entries they sign and AKs they deliver are refused). Implemented in `account.Device.ResolveFork`
+   (`ResolveParams.Abandoned`). Residual: if the server withholds the abandoned branch's removal from the resolving
+   device too, its rotation seals to the removed authority (00, known limits; F1/G7 class).
 5. Clients on the abandoned branch never switch on sync: they stop (FR-4), show both entries, and switch only when
    their user accepts the resolution on that device and the conditions of FR-5 hold against their own copy (a
    resolution signed by an authority removed on their branch, or carrying entries of such an authority, is refused).
@@ -230,6 +236,47 @@ held the member's TKs. Grants and rotations always use the member's current iden
   Pins per OL-4 are required.
 - **External people:** share links (§12).
 
+### 8.1 Phase-2 details (AP 2.5, implemented in `core/sync`, `server`, `cmd/symbolon`)
+
+- SH-1 (server access mirror): the server cannot verify signatures. It keeps a mirror of vault and org membership
+  that the clients set from the entries they append (`SetVaultMember`, `SetOrgMember`, `SharingService`); the mirror
+  decides only who may read and write which opaque bytes. Clients trust nothing but their validated logs.
+- SH-2 (linking, consent): another account's log is readable only for co-members of a vault or org and for the
+  authors of entries and heads in the caller's vaults and orgs (a removed member's objects stay verifiable). Org
+  membership in the mirror starts only with a redeemed invitation; a vault admin may add an account to the mirror
+  only if it shares an org with the admin (or is a member of that vault already). An account therefore cannot be
+  linked to a stranger without the stranger's consent.
+- SH-3 (invitations): an org admin creates a 16-byte random secret; the server stores
+  `H(LABEL("org-invite") ‖ secret)` (at most 32 open per org, valid 7 days, redeemable once). The invitation the admin
+  hands over out of band is the text `symbolon-org:` ‖ lowercase unpadded base32(org id ‖ genesis entry hash ‖
+  secret). The invitee pins the `OrgRef` from the invitation (PN-4: a server-made org or another genesis is
+  refused), redeems the secret (it becomes a mirror member and can read the org log) and pins the owner named by the
+  genesis (`tofu`). An admin lists the accounts that redeemed (a hint), compares their safety numbers and appends
+  `add-member` (role member; admins need the quorum format, phase 3).
+- SH-4 (pins, PN-1): an account whose log a client validates only because it signed or authored something is pinned
+  as `seen` (kept for key-change detection). An explicit contact, a grant to the account and the owner of a joined
+  org become `tofu`; a compared safety number `verified`. OL-4 counts only `tofu` and `verified` pins (and the own
+  account): a membership established by an account the user never accepted gives no key material.
+- SH-5 (grant): within one operation the client loads the vault's keys (all epochs, ErrNoKey if one is missing),
+  validates the recipient's log from the pin (a different genesis kid is `crypto.ErrKeyChanged`: sharing stops until
+  the user compared the new safety number and re-pinned), builds `grant` with the recipient's current identity and the
+  envelope `SC(identity → bundle, ctx tk, {first: 0, tks})`, validates the entries on a scratch copy of the vault log,
+  then sets the mirror membership, appends the entries and stores each envelope addressed to the recipient account
+  (`PutVaultEnvelope`, with the seq of its entry as a hint). For org-owned vaults `org_ref` is the org log's head.
+- SH-6 (keys of a shared vault): a client loads every TK of a vault it can open: keyring wraps of the own account
+  (TK-2: vaults it created and epochs it rotated as admin; the keyring wrap of a new epoch is stored **before** the
+  entry that commits to it, so that no failure can lose a TK) and the envelopes addressed to the own account that a
+  `grant` or `rotate` of the validated log references by hash (an envelope served under another entry is ignored).
+  Envelopes sealed before the own account rotated open with the identity of their epoch, whose seed the client
+  reads from its identity wrap with the AK of that epoch (AK-4). An envelope that matches its reference but does not
+  open (`logs.ErrEnvelope`) or whose TK fails `tk_commit` (`logs.ErrTKCommit`, H4) stops the operation.
+- SH-7 (key change inside a vault): a vault log names the genesis kid of every principal (VL-3). While the server
+  serves another genesis for a principal, not even a `revoke` of it can be validated: the vault is unusable until the
+  key change is resolved. This is intended (PN-3: a changed genesis for the same account id is an attack or a
+  re-created account).
+- SH-8 (names): logs carry no names. Org, group and contact names are records in the personal vault of each user;
+  the name of a shared vault is a note inside that vault (members read it).
+
 ## 9. Removal from a vault and epochs
 
 1. The admin appends `revoke` (VL-4) and, in the same operation, `rotate` (VL-5) with envelopes for all remaining
@@ -237,6 +284,21 @@ held the member's TKs. Grants and rotations always use the member's current iden
 2. New revisions use the new epoch and fresh IKs (IK-1, IT-6). Old revisions stay readable for remaining members
    through their copy of old TKs.
 3. The UI lists items the removed principal could read ("should be changed"). G7 covers only new data.
+
+Phase-2 details:
+
+- RV-1: the rotation's envelopes go to every principal active after the revokes except the own account: accounts
+  at their current identity, machines at the bundle of their grant (`PutMachineEnvelope`). Before signing, the client
+  replays the served vault log, checks it against its high-water mark and applies AN-2 (no entry or head signed with
+  a superseded identity of the own account after the positions validated before; `logs.ErrStaleIdentity`). Order of
+  upload: keyring wrap of the new TK, entries, envelopes, then the mirror memberships of removed accounts are
+  dropped. The list "should be changed" is every item of the accepted head.
+- RV-2 (re-anchoring, §6 step 5): in every vault the account administers the rotating client appends a vault
+  `rotate` (the same operation without revokes; it anchors the log and moves the TK away from the removed
+  authority), then writes an empty head (HD-8); in vaults where it only writes, the empty head; in every org log where
+  it is owner or admin, `anchor` (with the same AN-2 check against the org log's high-water mark).
+- RV-3 (org removal, OL-5): `remove-member` drops the member's org mirror membership; its vault grants stay until a
+  vault admin revokes them.
 
 ## 10. Machines
 

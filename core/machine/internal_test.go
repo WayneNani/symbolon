@@ -319,7 +319,10 @@ func TestTrustPinMismatch(t *testing.T) {
 	l := d.Log()
 	m, err := Init(ctx, InitParams{Store: sync.NewMemStore(), Platform: testPlatform, Server: "o", Account: l.Account(),
 		Trust: crypto.Fingerprint(l.GenesisKid()), Now: func() uint64 { return 1 },
-		Dial: func(id *Identity) (sync.Transport, error) { return srv.Session(id.ID()), nil }})
+		Dial: func(id *Identity) (sync.Transport, error) {
+			srv.RegisterMachine(id.ID(), l.Account())
+			return srv.Session(id.ID()), nil
+		}})
 	noErr(t, err)
 	noErr(t, m.Accept(&Grant{Name: "prod", Vault: logs.NewID(), Envelope: []byte{1}}))
 	forged := *m.st.Trust.Account

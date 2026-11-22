@@ -91,6 +91,7 @@ type client struct {
 	vault   symbolonv1connect.VaultServiceClient
 	pairing symbolonv1connect.PairingServiceClient
 	machine symbolonv1connect.MachineServiceClient
+	share   symbolonv1connect.SharingServiceClient
 
 	genesisHash []byte
 }
@@ -109,6 +110,7 @@ func (c *client) connect() {
 	c.vault = symbolonv1connect.NewVaultServiceClient(hc, c.e.srv.URL)
 	c.pairing = symbolonv1connect.NewPairingServiceClient(hc, c.e.srv.URL)
 	c.machine = symbolonv1connect.NewMachineServiceClient(hc, c.e.srv.URL)
+	c.share = symbolonv1connect.NewSharingServiceClient(hc, c.e.srv.URL)
 }
 
 // registerMachine registers a fresh machine for the client's account and returns its id and keys.

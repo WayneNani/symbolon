@@ -40,6 +40,8 @@ const (
 	ErrDeclined Error = "sync: declined by the user"
 	// ErrInvalid: invalid input from the caller.
 	ErrInvalid Error = "sync: invalid input"
+	// ErrMismatch: a typed safety number does not match the genesis kids it is checked against (PN-1, PN-3).
+	ErrMismatch Error = "sync: safety number does not match"
 )
 
 // Transport errors. Implementations of Transport return these (wrapped or not) for the server's refusals.

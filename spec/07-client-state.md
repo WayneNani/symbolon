@@ -33,9 +33,14 @@ ClientState = {
                                                                     #   in the order they were accepted
   counter:     uint                                                 # write counter of this state file
 }
-Pin = { account: AccountRef, state: "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
+Pin = { account: AccountRef, state: "seen" | "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
       # seen = highest validated position of that account's log
 ```
+
+Org pins (PN-4) are `verified` for orgs the holder created and `tofu` for orgs joined with an invitation (the
+`OrgRef` came out of band, 05 §8 SH-3); org logs are used only when pinned, and their high-water marks (`logs.orgs`)
+follow FR-1 like vault logs. A served org genesis other than the pinned one is a key change (`crypto.ErrKeyChanged`),
+checked before the log is compared with the copy (likewise a served genesis kid of a pinned account, PN-3).
 
 Arrays are sorted by their first field and contain each id once. A zero `LogRef` (all-zero hash) means "nothing
 validated yet". `verified` is absent when the pin was never verified. The gossip entry whose `authority` is the
@@ -66,7 +71,8 @@ Stored by the platform module beside the state file, never in it:
   - `recovery` is the recovery authority used to join, until UC-4 completes;
   - `history` records a confirmation by CF-5;
   - `distrust` are the kids of authorities removed on a branch this device abandoned (FR-5), sorted, at most 1024;
-    the device never seals an AK to them.
+    the device never seals an AK to them, refuses served entries they sign and adopts no AK they deliver (formal
+    finding F3).
 
   A process rebuilds the device from it and the validated account log (`account.Restore`): the seed must yield an
   active device authority of that log with the saved id, and the AK must match `ak_commit` of `ak_epoch` (else
@@ -147,7 +153,7 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
 
 - HO-1: per log and per vault head the receiver takes the higher position and validates up to it; if the server does
   not serve it, that is a rollback (`ErrRollback`). The same seq with different hashes is a fork alarm (FR-2).
-- HO-2: pins are merged by account id: `verified` wins over `tofu`; the earlier `since` (and the earlier `verified`)
+- HO-2: pins are merged by account id: `verified` wins over `tofu`, `tofu` over `seen` (PN-1); the earlier `since` (and the earlier `verified`)
   is kept; `seen` is the higher position (the same seq with different hashes is a fork alarm). Two different genesis
   kids for the same account id are not resolved automatically: the own pin stays and the account is reported as key
   change (PN-3).

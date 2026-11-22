@@ -25,9 +25,9 @@ type call struct {
 
 // TestAccessMatrix runs the access matrix in server/README.md against the real stack.
 //
-// Personas: anonymous (no session); owner (full session of account A, owner and admin of vault V); readonly (a
-// session of A that holds only account.read and vault.read); reader and writer (other accounts with role read
-// and write in V); stranger (an account without any relation to A or V).
+// Personas: anonymous (no session); owner (full session of account A, owner and admin of vault V and owner of org
+// O); readonly (a session of A that holds only account.read and vault.read); reader and writer (other accounts with
+// role read and write in V, members of O); stranger (an account without any relation to A, V or O).
 func TestAccessMatrix(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -381,6 +381,9 @@ func TestAccessMatrix(t *testing.T) {
 		}},
 	}
 	for k, v := range machineCalls {
+		calls[k] = v
+	}
+	for k, v := range sharingCalls(t, e, owner, reader, writer, stranger, vault) {
 		calls[k] = v
 	}
 

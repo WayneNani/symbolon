@@ -306,10 +306,31 @@ func (d *Device) Identity() *crypto.AuthorityKeys { return d.identity }
 // where pending ones were to go are a lost race, not a fork: Sync returns ErrUnacknowledged and changes nothing
 // but the acknowledged position, and the caller Discards and runs the operation again.
 func (d *Device) Sync(served []*logs.Entry) error {
+	if err := d.checkDistrust(served); err != nil {
+		return err
+	}
 	if d.base == nil {
 		return d.syncAcked(served)
 	}
 	return d.syncPending(served)
+}
+
+// checkDistrust refuses served entries beyond the acknowledged copy that an authority this device distrusts signed
+// (removed on a branch it abandoned, FR-5): a re-added kid of such an authority is not accepted again (formal
+// finding F3, defence in depth beyond AL-2, which forbids only active kids).
+func (d *Device) checkDistrust(served []*logs.Entry) error {
+	for _, e := range served {
+		if e.Seq < d.acked {
+			continue
+		}
+		for _, s := range e.Sigs {
+			if d.distrust[s.Kid] {
+				return fmt.Errorf("%w: entry %d signed by an authority removed on an abandoned branch (FR-5)",
+					logs.ErrUnauthorised, e.Seq)
+			}
+		}
+	}
+	return nil
 }
 
 // syncAcked syncs a log without pending entries; every entry it keeps came from the server.
@@ -537,6 +558,12 @@ func (d *Device) AdoptRotation(envs Envelopes) (*Local, error) {
 	dl, ok := d.log.LatestAKDelivery(d.Kid())
 	if !ok {
 		return nil, ErrState
+	}
+	de, _ := d.log.Entry(dl.Entry.Seq) // a position of the validated log
+	for _, s := range de.Sigs {
+		if d.distrust[s.Kid] {
+			return nil, fmt.Errorf("%w: AK delivered by an authority removed on an abandoned branch (FR-5)", logs.ErrEnvelope)
+		}
 	}
 	ak, _, err := d.log.OpenAK(d.keys, dl.Entry.Hash, nil, envs[EnvelopeKey{Entry: dl.Entry.Hash, Recipient: d.Kid()}])
 	if err != nil {

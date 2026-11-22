@@ -54,7 +54,9 @@ func TestResolveForkRemovedDevice(t *testing.T) {
 	}
 }
 
-// TestResolveConditions: every condition of Resolve on its own, and the honest resolution.
+// TestResolveConditions: every condition of Resolve on its own (with the F3 cases of spec/formal/README.md: an honest
+// resolution by an active recovery authority on a branch that keeps an authority removed in the own branch, and a
+// tail after the resolve-fork signed by such an authority), and the honest resolution.
 func TestResolveConditions(t *testing.T) {
 	base := func(n int) (*acct, *acct) {
 		a := newAcct(t, n)
@@ -118,6 +120,30 @@ func TestResolveConditions(t *testing.T) {
 			b.add(TypeResolveFork, ResolveForkBody{Abandoned: a.entries[3].Ref()}, "r1")
 			return a.replay(), b.entries
 		},
+		"F3: tail signed by an authority removed in the own branch": func() (*AccountLog, []*Entry) {
+			a, b := base(1003)
+			a.remove("d1", "d0")
+			a.rotate("d0")
+			b.add(TypeResolveFork, ResolveForkBody{Abandoned: a.entries[3].Ref()}, "r1")
+			b.add(TypeAddCredential, AddCredentialBody{CredentialID: []byte{3}, Name: nameCT}, "d1")
+			return a.replay(), b.entries
+		},
+		"F3: removal in the own branch not carried over": func() (*AccountLog, []*Entry) {
+			a, b := base(1006)
+			a.remove("d1", "d0")
+			a.rotate("d0")
+			b.add(TypeResolveFork, ResolveForkBody{Abandoned: a.entries[3].Ref()}, "r1")
+			b.remove("db", "r1")
+			b.rotate("d0")
+			return a.replay(), b.entries
+		},
+		"F3: removal not carried over, no rotate yet": func() (*AccountLog, []*Entry) {
+			a, b := base(1007)
+			a.remove("d1", "d0")
+			a.rotate("d0")
+			b.add(TypeResolveFork, ResolveForkBody{Abandoned: a.entries[3].Ref()}, "r1")
+			return a.replay(), b.entries
+		},
 		"removal of an own authority by a newcomer": func() (*AccountLog, []*Entry) {
 			a, b := base(1010)
 			b.add(TypeResolveFork, ResolveForkBody{Abandoned: a.entries[3].Ref()}, "r1")
@@ -165,5 +191,30 @@ func TestResolveConditions(t *testing.T) {
 	}
 	if _, ok := l.ForkPoint(b.entries); ok {
 		t.Fatal("fork point after the switch")
+	}
+
+	// Honest, F3: the own branch's removal is carried over by the second removal after the resolve-fork, before the
+	// rotate (the check starts at the first rotate after the resolve-fork, not earlier, not at a rotate of the common
+	// prefix and not at a rotate of the candidate before the resolve-fork).
+	a = newAcct(t, 1040)
+	a.addAuthority("r1", AuthorityRecovery, "d0")
+	a.addAuthority("d1", AuthorityDevice, "d0")
+	a.rotate("d0") // a rotate in the common prefix
+	b = a.clone(20)
+	a.addAuthority("da", AuthorityDevice, "d1")
+	f := uint64(len(a.entries) - 1)
+	a.remove("d1", "d0")
+	a.rotate("d0")
+	b.addAuthority("db", AuthorityDevice, "d0")
+	b.rotate("d0") // a rotate on the candidate before the resolve-fork does not count
+	b.add(TypeResolveFork, ResolveForkBody{Abandoned: a.entries[f].Ref()}, "r1")
+	b.remove("db", "r1")
+	b.remove("d1", "r1")
+	b.rotate("d0")
+	l = a.replay()
+	_, err = l.Resolve(b.entries)
+	ok0(t, err)
+	if _, active := l.ActiveByKid(a.keys["d1"].Kid()); active {
+		t.Fatal("removed authority active after the switch")
 	}
 }

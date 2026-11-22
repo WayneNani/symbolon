@@ -396,10 +396,8 @@ func checkOwner(o logs.Owner, trust logs.AccountRef) error {
 func (m *Machine) collect(e *sync.Engine, vault logs.ID) (sync.HeadRef, []Secret, error) {
 	head := sync.HeadRef{Vault: vault}
 	out := []Secret{}
-	hs, ok := find(e.State().Heads, vault[:], func(h sync.HeadState) []byte { return h.Vault[:] })
-	if !ok {
-		return head, out, m.fresh(head)
-	}
+	// Without a head, hs is the zero HeadState: the zero head reference and no items.
+	hs, _ := find(e.State().Heads, vault[:], func(h sync.HeadState) []byte { return h.Vault[:] })
 	head.Seq, head.Hash = hs.Seq, hs.Hash
 	for _, tr := range hs.Items {
 		rev, err := e.Open(vault, logs.ID(tr.Item))
@@ -417,10 +415,8 @@ func (m *Machine) collect(e *sync.Engine, vault logs.ID) (sync.HeadRef, []Secret
 // with another hash a fork. (The engine's own high-water marks catch this as well; this check also holds when the
 // engine state was lost.)
 func (m *Machine) fresh(head sync.HeadRef) error {
-	old, ok := find(m.st.Heads, head.Vault[:], headKey)
-	if !ok {
-		return nil
-	}
+	// No earlier head (not found, or found without a hash) imposes nothing.
+	old, _ := find(m.st.Heads, head.Vault[:], headKey)
 	if old.Hash == (logs.Hash{}) {
 		return nil
 	}

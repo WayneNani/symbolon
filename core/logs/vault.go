@@ -240,6 +240,26 @@ func (v *VaultLog) TKCommit(epoch uint64) (Hash, bool) {
 // Principals returns the principals active at Head, sorted by id.
 func (v *VaultLog) Principals() []*VaultPrincipal { return v.activeAt(v.Head().Seq) }
 
+// Active returns the principals active after the last entry of the copy, also while that entry waits for an anchor
+// (AN-1): the principals a rotate must address (VL-5).
+func (v *VaultLog) Active() []*VaultPrincipal { return v.activeAt(v.Len() - 1) }
+
+// LastEpoch returns the TK epoch after the last entry of the copy, also while that entry waits for an anchor.
+func (v *VaultLog) LastEpoch() uint64 {
+	e, _ := v.epochs.at(v.Len() - 1)
+	return e
+}
+
+// EnvelopeFor returns the hash of the TK envelope that the entry at seq addresses to principal (the envelope of a
+// grant of that principal, or its element of a rotate), and false if the entry addresses none to it.
+func (v *VaultLog) EnvelopeFor(seq uint64, principal ID) (Hash, bool) {
+	if seq >= v.Len() {
+		return Hash{}, false
+	}
+	h, _, _, ok := v.envelopeRef(seq, principal)
+	return h, ok
+}
+
 // Principal returns a principal (active or not).
 func (v *VaultLog) Principal(id ID) (*VaultPrincipal, bool) {
 	p, ok := v.principals[id]

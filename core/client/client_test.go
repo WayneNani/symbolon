@@ -416,7 +416,7 @@ func TestLocalChecks(t *testing.T) {
 		{"empty entry", s.AppendLog(ctx, accountLog(a.id), sync.Append{}), sync.ErrInvalid},
 		{"entry too large", s.AppendLog(ctx, accountLog(a.id), sync.Append{Bytes: big(1 << 20)}), sync.ErrTooLarge},
 		{"other account's log", s.AppendLog(ctx, accountLog(logs.NewID()), sync.Append{Bytes: []byte{1}}), sync.ErrForbidden},
-		{"org log", s.AppendLog(ctx, logs.LogID{Kind: logs.KindOrg}, sync.Append{Bytes: []byte{1}}), client.ErrUnimplemented},
+		{"unknown log kind", s.AppendLog(ctx, logs.LogID{Kind: "group"}, sync.Append{Bytes: []byte{1}}), client.ErrUnimplemented},
 		{"head too large", s.PutHead(ctx, v, sync.HeadAppend{Record: big(64 << 10)}), sync.ErrTooLarge},
 		{"blob too large", s.PutBlob(ctx, v, sync.BlobData{Bytes: big(1<<20 + 64<<10)}), sync.ErrTooLarge},
 		{"empty recipient", second(s.PutEnvelope(ctx, sync.Envelope{Payload: []byte{1}})), sync.ErrInvalid},
@@ -427,8 +427,10 @@ func TestLocalChecks(t *testing.T) {
 		{"confirmation request too large", second(s.CreateConfirmation(ctx, v, big(16<<10))), sync.ErrTooLarge},
 		{"confirmation response too large", s.CompleteConfirmation(ctx, v, big(384<<10)), sync.ErrTooLarge},
 		{"gossip too large", s.PutGossip(ctx, big(128<<10)), sync.ErrTooLarge},
-		{"other account's log read (phase 2)", second(s.GetLog(ctx, accountLog(logs.NewID()), 0)), client.ErrUnimplemented},
-		{"org log read (phase 2)", second(s.GetLog(ctx, logs.LogID{Kind: logs.KindOrg}, 0)), client.ErrUnimplemented},
+		{"unknown log kind read", second(s.GetLog(ctx, logs.LogID{Kind: "group"}, 0)), client.ErrUnimplemented},
+		{"envelope empty", second(s.PutVaultEnvelope(ctx, v, v, 0, nil)), sync.ErrInvalid},
+		{"vault envelope too large", second(s.PutVaultEnvelope(ctx, v, v, 0, big(320<<10))), sync.ErrTooLarge},
+		{"invite secret length", s.RedeemOrgInvite(ctx, v, []byte{1}), sync.ErrInvalid},
 	}
 	for _, tc := range cases {
 		is(t, tc.name, tc.err, tc.want)
@@ -590,6 +592,18 @@ func anyResponse(m any) connect.AnyResponse {
 	case *symbolonv1.CreatePairingResponse:
 		return connect.NewResponse(r)
 	case *symbolonv1.CreateConfirmationResponse:
+		return connect.NewResponse(r)
+	case *symbolonv1.ListVaultsResponse:
+		return connect.NewResponse(r)
+	case *symbolonv1.ListOrgsResponse:
+		return connect.NewResponse(r)
+	case *symbolonv1.GetVaultEnvelopesResponse:
+		return connect.NewResponse(r)
+	case *symbolonv1.ListOrgInvitesResponse:
+		return connect.NewResponse(r)
+	case *symbolonv1.GetPeerAccountLogResponse:
+		return connect.NewResponse(r)
+	case *symbolonv1.GetOrgLogResponse:
 		return connect.NewResponse(r)
 	case *symbolonv1.GetGossipResponse:
 		return connect.NewResponse(r)

@@ -41,6 +41,17 @@ const (
 	OpTakeConfirmationResponse Op = "TakeConfirmationResponse"
 	OpPutGossip                Op = "PutGossip"
 	OpGetGossip                Op = "GetGossip"
+	OpListVaults               Op = "ListVaults"
+	OpSetVaultMember           Op = "SetVaultMember"
+	OpPutVaultEnvelope         Op = "PutVaultEnvelope"
+	OpGetVaultEnvelopes        Op = "GetVaultEnvelopes"
+	OpPutMachineEnvelope       Op = "PutMachineEnvelope"
+	OpCreateOrg                Op = "CreateOrg"
+	OpListOrgs                 Op = "ListOrgs"
+	OpSetOrgMember             Op = "SetOrgMember"
+	OpCreateOrgInvite          Op = "CreateOrgInvite"
+	OpRedeemOrgInvite          Op = "RedeemOrgInvite"
+	OpListOrgInvites           Op = "ListOrgInvites"
 )
 
 // Call is one transport call as mutations see it.
@@ -396,6 +407,77 @@ func (c *client) GetGossip(ctx context.Context) ([][]byte, error) {
 	call, t := c.begin(OpGetGossip, logs.KindAccount, c.account)
 	out, err := t.GetGossip(ctx)
 	return c.bytesOut(call, out, err)
+}
+
+func (c *client) ListVaults(ctx context.Context) ([]sync.Membership, error) {
+	_, t := c.begin(OpListVaults, logs.KindVault, logs.ID{})
+	return t.ListVaults(ctx)
+}
+
+func (c *client) SetVaultMember(ctx context.Context, v, account logs.ID, role string) error {
+	_, t := c.begin(OpSetVaultMember, logs.KindVault, v)
+	return t.SetVaultMember(ctx, v, account, role)
+}
+
+// putEnvelope edits a TK envelope before it is forwarded; an emptied payload drops the write.
+func (c *client) putEnvelope(call Call, payload []byte, put func([]byte) (uint64, error)) (uint64, error) {
+	p := &Payload{Envelopes: []sync.Envelope{{Payload: payload}}}
+	c.edit(call, p)
+	if len(p.Envelopes) == 0 {
+		return 0, nil
+	}
+	return put(p.Envelopes[0].Payload)
+}
+
+func (c *client) PutVaultEnvelope(ctx context.Context, v, account logs.ID, logSeq uint64, payload []byte) (uint64, error) {
+	call, t := c.begin(OpPutVaultEnvelope, logs.KindVault, v)
+	return c.putEnvelope(call, payload, func(b []byte) (uint64, error) { return t.PutVaultEnvelope(ctx, v, account, logSeq, b) })
+}
+
+func (c *client) GetVaultEnvelopes(ctx context.Context, v logs.ID, after uint64) ([]sync.Envelope, error) {
+	call, t := c.begin(OpGetVaultEnvelopes, logs.KindVault, v)
+	out, err := t.GetVaultEnvelopes(ctx, v, after)
+	if err != nil {
+		return nil, err
+	}
+	p := &Payload{Envelopes: out}
+	c.edit(call, p)
+	return p.Envelopes, nil
+}
+
+func (c *client) PutMachineEnvelope(ctx context.Context, v, m logs.ID, logSeq uint64, payload []byte) (uint64, error) {
+	call, t := c.begin(OpPutMachineEnvelope, logs.KindVault, v)
+	return c.putEnvelope(call, payload, func(b []byte) (uint64, error) { return t.PutMachineEnvelope(ctx, v, m, logSeq, b) })
+}
+
+func (c *client) CreateOrg(ctx context.Context, org logs.ID) error {
+	_, t := c.begin(OpCreateOrg, logs.KindOrg, org)
+	return t.CreateOrg(ctx, org)
+}
+
+func (c *client) ListOrgs(ctx context.Context) ([]sync.Membership, error) {
+	_, t := c.begin(OpListOrgs, logs.KindOrg, logs.ID{})
+	return t.ListOrgs(ctx)
+}
+
+func (c *client) SetOrgMember(ctx context.Context, org, account logs.ID, role string) error {
+	_, t := c.begin(OpSetOrgMember, logs.KindOrg, org)
+	return t.SetOrgMember(ctx, org, account, role)
+}
+
+func (c *client) CreateOrgInvite(ctx context.Context, org, invite logs.ID, tokenHash logs.Hash) error {
+	_, t := c.begin(OpCreateOrgInvite, logs.KindOrg, org)
+	return t.CreateOrgInvite(ctx, org, invite, tokenHash)
+}
+
+func (c *client) RedeemOrgInvite(ctx context.Context, org logs.ID, secret []byte) error {
+	_, t := c.begin(OpRedeemOrgInvite, logs.KindOrg, org)
+	return t.RedeemOrgInvite(ctx, org, secret)
+}
+
+func (c *client) ListOrgInvites(ctx context.Context, org logs.ID) ([]sync.OrgInvite, error) {
+	_, t := c.begin(OpListOrgInvites, logs.KindOrg, org)
+	return t.ListOrgInvites(ctx, org)
 }
 
 // ---- Mutations (spec/harness.md) ----

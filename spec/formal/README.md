@@ -31,7 +31,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M1 | Device pairing (05 §3, PR-1…PR-4) | `m1-pairing.pv` | done, all properties proved |
 | M2 | Signcryption and grant (A8, H4) | `m2-signcryption.pv` | done, all properties proved |
 | M3a | Log authorisation and quorum (03 §2, §6, §8) | `m3-log-authorisation.pv` | done, all properties proved |
-| M3b | Account-log fork resolution (03 FR-4/FR-5, 05 §5) | `m3-fork-resolution.pv` | done; **finding F3**: draft-1 FR-5 lets a resolution undo a removal made after the fork point (attacks found); proposed fix proved |
+| M3b | Account-log fork resolution (03 FR-4/FR-5, 05 §5) | `m3-fork-resolution.pv` | done; **finding F3**: draft-1 FR-5 lets a resolution undo a removal made after the fork point (attacks found); proposed fix proved and implemented (03 FR-5 (v)/(vi), distrust in validation, 05 §5 step 4; tests `TestResolveConditions`, `TestRule_FR_ResolutionCarriesRemovals`) |
 | M3c | Fork resolution under the rules before the security review (sanity) | `m3-fork-old-rules.pv` | done; both attacks of the review reproduced |
 | M4 | Authorities, recovery codes, AK rotation, head confirmation (C1, 05 §3.1, 07 §4) | `m4-authorities-recovery.pv` | done; F1 fix (head confirmation) and F2 fix (bind over genesis entry hash) proved; L1/L2 kept as the residual full-loss limit |
 | M5 | Vault removal and epochs (05 §9, G7) | `m5-epochs.pv` | done, all properties proved; frozen writer kept as the stated limit (HD-9) |

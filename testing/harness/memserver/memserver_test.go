@@ -37,9 +37,12 @@ func TestRules(t *testing.T) {
 	is(t, "wrong prev", sa.AppendLog(ctx, acct, sync.Append{Seq: 1, Prev: &h1, Hash: h1, Bytes: []byte{1}}), sync.ErrSequence)
 	is(t, "too large", sa.AppendLog(ctx, acct, sync.Append{Seq: 1, Prev: &h0, Bytes: make([]byte, memserver.MaxEntry+1)}), sync.ErrTooLarge)
 	is(t, "org log", sa.AppendLog(ctx, logs.LogID{Kind: logs.KindOrg, ID: a}, sync.Append{Bytes: []byte{1}}), sync.ErrForbidden)
-	got, err := sb.GetLog(ctx, acct, 0)
+	if _, err := sb.GetLog(ctx, acct, 0); !errors.Is(err, sync.ErrNotFound) {
+		t.Fatal("a stranger reads the account log", err)
+	}
+	got, err := sa.GetLog(ctx, acct, 0)
 	if err != nil || len(got) != 1 {
-		t.Fatal("account log not readable", err)
+		t.Fatal("own account log not readable", err)
 	}
 
 	// Vaults: roles for reads and writes.

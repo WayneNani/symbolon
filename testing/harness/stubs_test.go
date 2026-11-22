@@ -5,8 +5,6 @@ package harness_test
 
 import "testing"
 
-func TestRule_G7_RemovedMember(t *testing.T) { t.Skip("phase 2") }
-func TestRule_AN_StaleIdentity(t *testing.T) { t.Skip("phase 2") }
-func TestRule_A13_ShareLink(t *testing.T)    { t.Skip("phase 2") }
-func TestRule_M3_RequestLink(t *testing.T)   { t.Skip("phase 3") }
-func TestRule_M1_Quorum(t *testing.T)        { t.Skip("phase 3") }
+func TestRule_A13_ShareLink(t *testing.T)  { t.Skip("phase 2") }
+func TestRule_M3_RequestLink(t *testing.T) { t.Skip("phase 3") }
+func TestRule_M1_Quorum(t *testing.T)      { t.Skip("phase 3") }

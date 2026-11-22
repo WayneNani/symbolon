@@ -179,19 +179,63 @@ symbolon machine status
   sagt das auf stderr. Danach schlägt sie fehl, ohne etwas auszugeben. Antwortet der Server mit älteren Daten als im
   Cache, ist das ein Rollback und ebenfalls ein Fehler: Ein Angriff ist kein Ausfall.
 
+## Teilen: Familie und Team (05 §8, §9)
+
+Geteilt wird über eine **Organisation** (Familie, Team). Der Server zeigt einem Konto ein anderes nur, wenn beide in
+einer Organisation oder einem Tresor zusammen sind; in eine Organisation kommt man nur mit einer Einladung (SH-2).
+Namen von Organisationen, Gruppen und Kontakten sind lokal (Einträge im persönlichen Tresor); der Name eines geteilten
+Tresors steht in einem Eintrag im Tresor selbst.
+
+```sh
+# Alice
+symbolon org create familie
+symbolon org invite familie            # gibt eine Einladung symbolon-org:… aus, über einen vertrauten Weg weitergeben
+# Bob
+symbolon org join symbolon-org:… --name familie   # zeigt die Sicherheitsnummer der Eigentümerin
+# Alice: Sicherheitsnummer mit Bob vergleichen (persönlich, Anruf), dann aufnehmen
+symbolon org admit familie
+symbolon contact verify bob 12345 67890 …         # Vergleich festhalten (Pin "verified")
+symbolon vault create --shared zuhause            # oder: --org familie (Tresor gehört der Organisation)
+symbolon share zuhause --with bob --role write    # Rollen: read (Standard), write, admin
+symbolon group set familie kinder carol dave me
+symbolon share zuhause --with familie/kinder
+symbolon org members familie
+symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresorschlüssel, listet zu ändernde Einträge
+```
+
+- **`contact add <handle>`** prüft das Konto-Log des anderen ab dessen Genesis, pinnt es (`tofu`) und zeigt die
+  Sicherheitsnummer (12 Gruppen à 5 Ziffern, für beide Seiten gleich). `contact verify <name> <nummer>` vergleicht
+  und speichert `verified`; `contact list` zeigt die Pins.
+- **Schlüsselwechsel:** Zeigt der Server für einen gepinnten Kontakt eine andere Genesis, bricht jedes Teilen ab
+  (`SECURITY: a pinned account presents a different key`) und die CLI nennt die neue Sicherheitsnummer. Nur wenn der
+  Kontakt diese bestätigt: `contact verify --accept-change <name> <nummer>`. Ein Tresor, in dem das Konto Mitglied
+  ist, bleibt bis dahin unbenutzbar (SH-7).
+- **Gruppen** werden beim Teilen in einzelne Freigaben aufgelöst (`via` im Tresor-Log). Dafür müssen die Eigentümerin
+  der Organisation und alle, die die Gruppe gesetzt oder die Mitglieder aufgenommen haben, als Kontakt angenommen
+  sein (OL-4); nur „gesehene“ Konten genügen nicht.
+- **`unshare`** hängt `revoke` und `rotate` an: Neue Einträge sind für die Entfernten unlesbar (G7). Alles, was sie
+  vorher lesen konnten, listet der Befehl zum Ändern auf.
+- **`org remove`** entfernt ein Mitglied aus der Organisation, aber nicht aus Tresoren (OL-5): dafür `unshare`.
+- **Geteilte Tresore** erscheinen bei `vault list` mit „(shared with me)“ und werden bei jedem Befehl synchronisiert.
+  Ein geteilter Tresor, der die Prüfung nicht besteht, wird mit Meldung übersprungen.
+- **Nach einer Rotation des eigenen Kontos** (z. B. `devices rm`) rotiert das Gerät jeden Tresor, den das Konto
+  verwaltet (neuer Schlüssel für alle Mitglieder), schreibt einen leeren Kopf und verankert jede Organisation, deren
+  Eigentümer oder Admin es ist (03 AN-2).
+
 ## Grenzen in Phase 1
 
 - **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft; Kopplung und Maschinen laufen
-  auch gegen den echten Server (`core/client`, Ende-zu-Ende-Test in `server/internal/e2e`). Das Lesen fremder
-  Konto-Logs (Teilen zwischen Konten) fehlt noch.
+  auch gegen den echten Server (`core/client`, Ende-zu-Ende-Tests in `server/internal/e2e`, auch fürs Teilen).
+- **Teilen:** Admins einer Organisation (Quorum) und Gruppen-Manager gibt es noch nicht (OI-43); Maschinen nur in
+  Tresoren, in die allein der Eigentümer schreibt (OI-42).
 - **Schlüsselspeicher:** siehe oben; kein Passkey, kein Security-Key.
 - **Fork des Konto-Logs:** Die CLI wechselt nie von selbst auf einen anderen Zweig, auch nicht bei einem
   `resolve-fork` (03 FR-4, FR-5). Ein Fork ist ein harter Stopp (`SECURITY: … fork`). Weil die CLI ihr Konto-Log
   noch nicht lokal speichert, kann sie eine Auflösung nicht gegen den eigenen Zweig prüfen (OI-40); Ausweg: das
   Gerät neu koppeln oder wiederherstellen.
-- **Nach einer Rotation** verankert das rotierende Gerät die Secrets-Tresore neu, außer seit der letzten geprüften
-  Position sind Objekte mit der alten Identität aufgetaucht (03 AN-2): dann bleibt der Tresor unverankert und die
-  Meldung nennt ihn (mögliche Fälschung durch die entfernte Autorität). Eine Neuverschlüsselung (Tresor-Rotation)
-  für entfernte Geräte gibt es noch nicht. Maschinen-Freigaben bleiben gültig; Maschinen entziehen (`revoke` im
-  Tresor-Log, `RevokeMachine`) bietet die CLI noch nicht an.
+- **Nach einer Rotation** verankert das rotierende Gerät seine Tresore neu (Tresor-Rotation, siehe oben), außer seit
+  der letzten geprüften Position sind Objekte mit der alten Identität aufgetaucht (03 AN-2): dann bleibt der Tresor
+  unverankert und die Meldung nennt ihn (mögliche Fälschung durch die entfernte Autorität). Maschinen erhalten den
+  neuen Schlüssel ebenfalls; Maschinen entziehen (`revoke` im Tresor-Log, `RevokeMachine`) bietet die CLI noch nicht
+  an.
 - Kein Import/Export, kein Verlauf, keine Zwischenablage (AP 1.5, später).

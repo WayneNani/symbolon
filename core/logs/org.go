@@ -218,6 +218,31 @@ func (o *OrgLog) roleAt(account ID, s uint64) OrgRole {
 	return m.RoleAt(s)
 }
 
+// Members returns the members at Head, sorted by account id.
+func (o *OrgLog) Members() []*OrgMemberState {
+	s := o.Head().Seq
+	var out []*OrgMemberState
+	for _, m := range o.members {
+		if m.RoleAt(s) != OrgNone {
+			out = append(out, m)
+		}
+	}
+	slices.SortFunc(out, func(a, b *OrgMemberState) int { return compareID(a.Ref.Account, b.Ref.Account) })
+	return out
+}
+
+// Groups returns the groups at Head, sorted by id.
+func (o *OrgLog) Groups() []*Group {
+	var out []*Group
+	for id := range o.groups {
+		if g, ok := o.Group(id); ok {
+			out = append(out, g)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Group) int { return compareID(a.ID, b.ID) })
+	return out
+}
+
 // Group returns a group at Head.
 func (o *OrgLog) Group(id ID) (*Group, bool) { return o.groupAt(id, o.Head().Seq) }
 

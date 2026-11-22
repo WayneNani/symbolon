@@ -775,3 +775,44 @@ func TestForkResolutionActiveDevice(t *testing.T) {
 		t.Fatal("entries", len(out.Account))
 	}
 }
+
+// TestIdentityOf: superseded identities open from their wraps with the AK of their epoch (ID-K1, AK-4).
+func TestIdentityOf(t *testing.T) {
+	w, d := newWorld(t)
+	old := d.Identity()
+	out, err := d.Rotate(logs.ReasonScheduled, w.personal())
+	ok(t, err)
+	w.store(out)
+	wraps := w.blobsByKind(BlobIdentity)
+	if len(wraps) != 2 {
+		t.Fatalf("identity wraps %d", len(wraps))
+	}
+	id, err := d.IdentityOf(0, wraps[0])
+	ok(t, err)
+	if id.Kid() != old.Kid() {
+		t.Fatal("epoch 0 identity")
+	}
+	id, err = d.IdentityOf(1, wraps[1])
+	ok(t, err)
+	if id.Kid() != d.Identity().Kid() {
+		t.Fatal("current identity")
+	}
+	_, err = d.IdentityOf(0, wraps[1])
+	is(t, err, ErrIdentity)
+	_, err = d.IdentityOf(2, wraps[1])
+	is(t, err, ErrIdentity)
+	l := d.Log()
+	ep, _ := l.EpochOf(0)
+	ak0, _ := d.AKOf(0)
+	short := wrapKey(ak0, "identity", identityAD{l.Account(), 0, ep.Identity.Kid()}, prf(1))
+	_, err = d.IdentityOf(0, short)
+	is(t, err, ErrIdentity)
+	other := wrapKey(ak0, "identity", identityAD{l.Account(), 0, ep.Identity.Kid()}, crypto.GenerateAuthorityKeys().Seed())
+	_, err = d.IdentityOf(0, other)
+	is(t, err, ErrIdentity)
+	// A device that holds only the newest AK (paired after the rotation) has no AK of epoch 0.
+	fresh, err := Restore(l, d.Saved(), opts("laptop"))
+	ok(t, err)
+	_, err = fresh.IdentityOf(0, wraps[0])
+	is(t, err, ErrAK)
+}

@@ -37,6 +37,7 @@ type fake struct {
 	symbolonv1connect.UnimplementedVaultServiceHandler
 	symbolonv1connect.UnimplementedPairingServiceHandler
 	symbolonv1connect.UnimplementedMachineServiceHandler
+	symbolonv1connect.UnimplementedSharingServiceHandler
 
 	t      *testing.T
 	srv    *httptest.Server
@@ -92,6 +93,7 @@ func newFake(t *testing.T) *fake {
 		func() (string, http.Handler) { return symbolonv1connect.NewVaultServiceHandler(f, opts) },
 		func() (string, http.Handler) { return symbolonv1connect.NewPairingServiceHandler(f, opts) },
 		func() (string, http.Handler) { return symbolonv1connect.NewMachineServiceHandler(f, opts) },
+		func() (string, http.Handler) { return symbolonv1connect.NewSharingServiceHandler(fakeSharing{f}, opts) },
 	} {
 		path, h := mount()
 		mux.Handle(path, h)

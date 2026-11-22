@@ -23,6 +23,7 @@ const (
 	JoinedMachine     = "machine" // the engine of a machine (05 §10, 07 MS-5)
 	StatusConfirmed   = "confirmed"
 	StatusUnconfirmed = "unconfirmed"
+	PinSeen           = "seen" // learned while validating signatures; kept for key-change detection only
 	PinTOFU           = "tofu"
 	PinVerified       = "verified"
 )
@@ -91,8 +92,9 @@ type HeadState struct {
 	Authors []items.AuthorSeq `cbor:"authors"`
 }
 
-// Pin is a pinned account of another user (07 §2, PN-1): state "tofu" or "verified", the time it was pinned, the
-// time of verification, and the highest validated position of its account log.
+// Pin is a pinned account of another user (07 §2, PN-1): state "seen" (learned while validating signatures, kept
+// only to detect key changes), "tofu" (accepted by the user without comparison) or "verified" (safety number
+// compared), the time it was pinned, the time of verification, and the highest validated position of its log.
 type Pin struct {
 	Account  logs.AccountRef `cbor:"account"`
 	State    string          `cbor:"state"`
@@ -189,7 +191,7 @@ func checkShared(l *Logs, peers []Pin, orgs []OrgPin, machines []MachinePin) err
 		return ErrState
 	}
 	for _, p := range peers {
-		if !oneOf(p.State, PinTOFU, PinVerified) {
+		if !oneOf(p.State, PinSeen, PinTOFU, PinVerified) {
 			return ErrState
 		}
 	}

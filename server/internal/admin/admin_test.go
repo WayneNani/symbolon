@@ -32,7 +32,7 @@ func TestRun(t *testing.T) {
 	db := testdb.New(t)
 	e := env(map[string]string{"SYMBOLON_MIGRATE_DATABASE_URL": db.OwnerURL, "SYMBOLON_INSECURE_DB": "true"})
 	var out bytes.Buffer
-	if err := admin.Run(ctx, []string{"migrate"}, e, &out); err != nil || !strings.Contains(out.String(), "version 4") {
+	if err := admin.Run(ctx, []string{"migrate"}, e, &out); err != nil || !strings.Contains(out.String(), "version 5") {
 		t.Fatalf("migrate: %v %q", err, out.String())
 	}
 	out.Reset()

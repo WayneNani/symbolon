@@ -60,6 +60,17 @@ cover-server:
 generate-api:
 	cd api && go tool -modfile=tools/go.mod buf lint && go tool -modfile=tools/go.mod buf generate
 
+# Mutation testing with gomutant (primary tool; mutant schemata, ~7 ms per mutant). Score gate 90 % over all
+# mutants of the strict packages, flaky mutants re-checked. GOMUTANT points at the binary (default: the local
+# checkout ~/Projects/go-mutatns/bin/gomutant until it is published and pinned for CI).
+# Subset: make gomutant GOMUTANT_DIRS="core/crypto core/cbor"; PR mode: make gomutant GOMUTANT_FLAGS="-diff main".
+GOMUTANT_DIRS ?= $(STRICT_DIRS)
+GOMUTANT_MIN  ?= 90
+
+.PHONY: gomutant
+gomutant:
+	@scripts/gomutant.sh $(GOMUTANT_MIN) $(addprefix ./,$(GOMUTANT_DIRS))
+
 # Mutation testing (gremlins, config .gremlins.yaml: efficacy >= 85 %, mutant coverage >= 90 %). Runs one strict
 # package after the other so only one heavy run is active; every package is run and the target fails at the end if
 # any package missed a threshold. Subset: make mutation MUTATION_DIRS="core/cbor core/text". JSON reports go to

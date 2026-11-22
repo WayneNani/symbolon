@@ -1,0 +1,360 @@
+package memserver
+
+import (
+	"bytes"
+	"context"
+	"slices"
+
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// Sharing limits of server/ (migration 00005).
+const (
+	MaxOpenInvites = 32
+	InviteTTL      = 7 * 24 * 3600
+)
+
+// Org roles (server-side mirror).
+const (
+	OrgOwner  = "owner"
+	OrgAdmin  = "admin"
+	OrgMember = "member"
+)
+
+func orgAdmin(role string) bool { return role == OrgOwner || role == OrgAdmin }
+
+// mayRead applies the read rules of server/ to a log: the own account log; another account's log for co-members
+// and authors; vault logs for members; org logs for org members.
+func (c *Session) mayRead(id logs.LogID) error {
+	switch id.Kind {
+	case logs.KindVault:
+		return c.member(id.ID, false)
+	case logs.KindOrg:
+		o, ok := c.s.orgs[id.ID]
+		if !ok {
+			return sync.ErrForbidden
+		}
+		if _, member := o.roles[c.account]; !member {
+			return sync.ErrForbidden
+		}
+		return nil
+	default:
+		if id.ID == c.account || c.linked(id.ID) {
+			return nil
+		}
+		if owner, ok := c.s.owners[c.account]; ok && owner == id.ID {
+			return nil // a machine session reads its owner's account log (MA-6)
+		}
+		return sync.ErrNotFound
+	}
+}
+
+// RegisterMachine records a machine of an owner account: a session of the machine id may read the owner's account
+// log (server/: RegisterMachine and the machine policies of migration 00004).
+func (s *Server) RegisterMachine(machine, owner logs.ID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.owners[machine] = owner
+}
+
+// linked reports whether the caller may read another account's log: co-member of a vault or an org, or the
+// account authored log entries or heads in one of the caller's vaults or orgs.
+func (c *Session) linked(other logs.ID) bool {
+	if c.sharesOrg(other) {
+		return true
+	}
+	for vid, v := range c.s.vaults {
+		if _, member := v.roles[c.account]; !member {
+			continue
+		}
+		if _, ok := v.roles[other]; ok {
+			return true
+		}
+		if authored(c.s.logs[logs.LogID{Kind: logs.KindVault, ID: vid}], other) || authored(v.heads, other) {
+			return true
+		}
+	}
+	for oid, o := range c.s.orgs {
+		if _, member := o.roles[c.account]; member && authored(c.s.logs[logs.LogID{Kind: logs.KindOrg, ID: oid}], other) {
+			return true
+		}
+	}
+	return false
+}
+
+func authored(list []record, account logs.ID) bool {
+	return slices.ContainsFunc(list, func(r record) bool { return r.author == account })
+}
+
+func (c *Session) sharesOrg(other logs.ID) bool {
+	for _, o := range c.s.orgs {
+		_, a := o.roles[c.account]
+		_, b := o.roles[other]
+		if a && b {
+			return true
+		}
+	}
+	return false
+}
+
+func sortedMemberships[T any](m map[logs.ID]T, role func(T) (string, bool)) []sync.Membership {
+	var out []sync.Membership
+	for id, v := range m {
+		if r, ok := role(v); ok {
+			out = append(out, sync.Membership{ID: id, Role: r})
+		}
+	}
+	slices.SortFunc(out, func(a, b sync.Membership) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+	return out
+}
+
+// ListVaults implements sync.Transport.
+func (c *Session) ListVaults(context.Context) ([]sync.Membership, error) {
+	defer c.lock()()
+	return sortedMemberships(c.s.vaults, func(v *vault) (string, bool) {
+		r, ok := v.roles[c.account]
+		return r, ok
+	}), nil
+}
+
+// ListOrgs implements sync.Transport.
+func (c *Session) ListOrgs(context.Context) ([]sync.Membership, error) {
+	defer c.lock()()
+	return sortedMemberships(c.s.orgs, func(o *org) (string, bool) {
+		r, ok := o.roles[c.account]
+		return r, ok
+	}), nil
+}
+
+// admin returns a vault the caller administers.
+func (c *Session) admin(v logs.ID) (*vault, error) {
+	vd, ok := c.s.vaults[v]
+	if !ok {
+		return nil, sync.ErrForbidden
+	}
+	if vd.roles[c.account] != RoleAdmin {
+		return nil, sync.ErrForbidden
+	}
+	return vd, nil
+}
+
+// SetVaultMember implements sync.Transport: vault admins only; a new member must share an org with the caller;
+// an admin remains.
+func (c *Session) SetVaultMember(_ context.Context, v, account logs.ID, role string) error {
+	defer c.lock()()
+	vd, err := c.admin(v)
+	if err != nil {
+		return err
+	}
+	old, exists := vd.roles[account]
+	switch {
+	case role == "":
+		delete(vd.roles, account)
+	case exists || c.sharesOrg(account):
+		vd.roles[account] = role
+	default:
+		return sync.ErrForbidden
+	}
+	for _, r := range vd.roles {
+		if r == RoleAdmin {
+			c.s.write()
+			return nil
+		}
+	}
+	if exists {
+		vd.roles[account] = old
+	}
+	return sync.ErrInvalid
+}
+
+func (c *Session) putShareEnvelope(v, to logs.ID, machine bool, logSeq uint64, payload []byte) (uint64, error) {
+	if len(payload) > MaxEnvelope {
+		return 0, sync.ErrTooLarge
+	}
+	if len(payload) == 0 {
+		return 0, sync.ErrInvalid
+	}
+	vd, err := c.admin(v)
+	if err != nil {
+		return 0, err
+	}
+	if _, member := vd.roles[to]; !member {
+		return 0, sync.ErrForbidden
+	}
+	c.s.cursor++
+	seq := logSeq
+	vd.envelopes = append(vd.envelopes, shareEnvelope{w: c.s.write(), recipient: to, machine: machine,
+		e: sync.Envelope{ID: logs.NewID(), Recipient: to[:], LogSeq: &seq, Payload: bytes.Clone(payload), Cursor: c.s.cursor}})
+	return c.s.cursor, nil
+}
+
+// PutVaultEnvelope implements sync.Transport.
+func (c *Session) PutVaultEnvelope(_ context.Context, v, account logs.ID, logSeq uint64, payload []byte) (uint64, error) {
+	defer c.lock()()
+	return c.putShareEnvelope(v, account, false, logSeq, payload)
+}
+
+// PutMachineEnvelope implements sync.Transport.
+func (c *Session) PutMachineEnvelope(_ context.Context, v, m logs.ID, logSeq uint64, payload []byte) (uint64, error) {
+	defer c.lock()()
+	return c.putShareEnvelope(v, m, true, logSeq, payload)
+}
+
+// GetVaultEnvelopes implements sync.Transport: the caller's account envelopes of a vault it is a member of.
+func (c *Session) GetVaultEnvelopes(_ context.Context, v logs.ID, after uint64) ([]sync.Envelope, error) {
+	defer c.lock()()
+	vd, ok := c.s.vaults[v]
+	if !ok {
+		return nil, sync.ErrForbidden
+	}
+	if _, member := vd.roles[c.account]; !member {
+		return nil, sync.ErrForbidden
+	}
+	var out []sync.Envelope
+	for _, x := range vd.envelopes {
+		if x.recipient == c.account && !x.machine && x.e.Cursor > after && c.visible(x.w) {
+			out = append(out, clone(x.e))
+		}
+	}
+	return out, nil
+}
+
+// MachineEnvelopes returns the envelopes stored for a machine in a vault (the machine reads them through its own
+// session on server/; the harness hands them over).
+func (s *Server) MachineEnvelopes(v, m logs.ID) []sync.Envelope {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []sync.Envelope
+	if vd, ok := s.vaults[v]; ok {
+		for _, x := range vd.envelopes {
+			if x.machine && x.recipient == m {
+				out = append(out, clone(x.e))
+			}
+		}
+	}
+	return out
+}
+
+// CreateOrg implements sync.Transport.
+func (c *Session) CreateOrg(_ context.Context, id logs.ID) error {
+	defer c.lock()()
+	if _, ok := c.s.orgs[id]; ok {
+		return sync.ErrConflict
+	}
+	c.s.orgs[id] = &org{roles: map[logs.ID]string{c.account: OrgOwner}}
+	c.s.write()
+	return nil
+}
+
+// orgAsAdmin returns an org the caller owns or administers; a non-member gets ErrForbidden.
+func (c *Session) orgAsAdmin(id logs.ID) (*org, error) {
+	o, ok := c.s.orgs[id]
+	if !ok {
+		return nil, sync.ErrForbidden
+	}
+	if !orgAdmin(o.roles[c.account]) {
+		return nil, sync.ErrForbidden
+	}
+	return o, nil
+}
+
+// SetOrgMember implements sync.Transport: org admins change roles of current members; an owner remains.
+func (c *Session) SetOrgMember(_ context.Context, id, account logs.ID, role string) error {
+	defer c.lock()()
+	o, err := c.orgAsAdmin(id)
+	if err != nil {
+		return err
+	}
+	old, member := o.roles[account]
+	if !member {
+		return sync.ErrNotFound
+	}
+	if role == "" {
+		delete(o.roles, account)
+	} else {
+		o.roles[account] = role
+	}
+	for _, r := range o.roles {
+		if r == OrgOwner {
+			c.s.write()
+			return nil
+		}
+	}
+	o.roles[account] = old
+	return sync.ErrInvalid
+}
+
+// CreateOrgInvite implements sync.Transport: at most 32 open invitations per org, valid 7 days.
+func (c *Session) CreateOrgInvite(_ context.Context, id, inv logs.ID, tokenHash logs.Hash) error {
+	defer c.lock()()
+	o, err := c.orgAsAdmin(id)
+	if err != nil {
+		return err
+	}
+	now, open := c.s.now(), 0
+	for _, x := range o.invites {
+		if x.id == inv {
+			return sync.ErrConflict
+		}
+		if x.redeemed == (logs.ID{}) && x.expires > now {
+			open++
+		}
+	}
+	if open >= MaxOpenInvites {
+		return sync.ErrRateLimited
+	}
+	o.invites = append(o.invites, invite{id: inv, hash: tokenHash, expires: now + InviteTTL})
+	c.s.write()
+	return nil
+}
+
+// RedeemOrgInvite implements sync.Transport.
+func (c *Session) RedeemOrgInvite(_ context.Context, id logs.ID, secret []byte) error {
+	defer c.lock()()
+	o, ok := c.s.orgs[id]
+	if !ok {
+		return sync.ErrNotFound
+	}
+	h, now := sync.InviteHash(secret), c.s.now()
+	for i := range o.invites {
+		x := &o.invites[i]
+		if x.hash != h || x.redeemed != (logs.ID{}) || x.expires <= now {
+			continue
+		}
+		x.redeemed, x.at = c.account, now
+		if _, member := o.roles[c.account]; !member {
+			o.roles[c.account] = OrgMember
+		}
+		c.s.write()
+		return nil
+	}
+	return sync.ErrNotFound
+}
+
+// ListOrgInvites implements sync.Transport: open and recently (7 days) redeemed invitations, for org admins; other
+// members see none, non-members are refused.
+func (c *Session) ListOrgInvites(_ context.Context, id logs.ID) ([]sync.OrgInvite, error) {
+	defer c.lock()()
+	o, ok := c.s.orgs[id]
+	if !ok {
+		return nil, sync.ErrForbidden
+	}
+	role, member := o.roles[c.account]
+	if !member {
+		return nil, sync.ErrForbidden
+	}
+	if !orgAdmin(role) {
+		return nil, nil
+	}
+	now := c.s.now()
+	var out []sync.OrgInvite
+	for _, x := range o.invites {
+		open := x.redeemed == (logs.ID{}) && x.expires > now
+		recent := x.redeemed != (logs.ID{}) && x.at+InviteTTL > now
+		if open || recent {
+			out = append(out, sync.OrgInvite{ID: x.id, RedeemedBy: x.redeemed})
+		}
+	}
+	return out, nil
+}

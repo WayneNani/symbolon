@@ -67,7 +67,10 @@ func enrolMachine(t *testing.T, n *net, owner *device, vault logs.ID) *machine.M
 	m, err := machine.Init(n.ctx, machine.InitParams{Store: sync.NewMemStore(),
 		Platform: bytes.Repeat([]byte{0x24}, 32), Server: origin, Account: l.Account(),
 		Trust: crypto.Fingerprint(l.GenesisKid()), Now: func() uint64 { return n.clock },
-		Dial: func(id *machine.Identity) (sync.Transport, error) { return n.srv.Client("machine", id.ID()), nil }})
+		Dial: func(id *machine.Identity) (sync.Transport, error) {
+			n.back.RegisterMachine(id.ID(), l.Account())
+			return n.srv.Client("machine", id.ID()), nil
+		}})
 	noErr(t, err)
 	req, err := m.Request("web-01")
 	noErr(t, err)
@@ -161,7 +164,10 @@ func TestSync_MachineGrantDelivery(t *testing.T) {
 	m, err := machine.Init(n.ctx, machine.InitParams{Store: sync.NewMemStore(),
 		Platform: bytes.Repeat([]byte{0x25}, 32), Server: origin, Account: l.Account(),
 		Trust: crypto.Fingerprint(l.GenesisKid()), Now: func() uint64 { return n.clock },
-		Dial: func(id *machine.Identity) (sync.Transport, error) { return n.srv.Client("machine", id.ID()), nil }})
+		Dial: func(id *machine.Identity) (sync.Transport, error) {
+			n.back.RegisterMachine(id.ID(), l.Account())
+			return n.srv.Client("machine", id.ID()), nil
+		}})
 	noErr(t, err)
 	grant := func(vault logs.ID) (uint64, []byte) {
 		req, err := m.Request("web-01")

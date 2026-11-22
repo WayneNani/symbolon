@@ -121,6 +121,34 @@ func (d *Device) LoadIdentity(wrap []byte) error {
 	return nil
 }
 
+// IdentityOf opens the identity wrap of an epoch with the AK of that epoch, which the device must hold (the current
+// AK, or an older one loaded through the ak-prev chain, AK-4), and checks the seed against the identity of that
+// epoch in the account log (ID-K1). Superseded identities open TK envelopes that vault admins sealed before the
+// account rotated (VL-6). An unknown epoch or a wrap that does not yield the logged identity is ErrIdentity, an AK
+// the device does not hold ErrAK.
+func (d *Device) IdentityOf(epoch uint64, wrap []byte) (*crypto.AuthorityKeys, error) {
+	ep, ok := d.log.EpochOf(epoch)
+	if !ok {
+		return nil, ErrIdentity
+	}
+	ak, ok := d.heldAK(epoch)
+	if !ok {
+		return nil, ErrAK
+	}
+	seed, err := crypto.Unwrap(ak, "identity", mustCBOR(identityAD{d.log.Account(), epoch, ep.Identity.Kid()}), wrap)
+	if err != nil {
+		return nil, wrapErr(ErrIdentity, err)
+	}
+	id, err := crypto.AuthorityKeysFromSeed(seed)
+	if err != nil {
+		return nil, wrapErr(ErrIdentity, err)
+	}
+	if id.Kid() != ep.Identity.Kid() {
+		return nil, ErrIdentity
+	}
+	return id, nil
+}
+
 // AddPasskey adds a PRF passkey authority (05 §1 step 3, §7): the authority id must be the one whose PRFInput was
 // evaluated; prf is the 32-byte PRF output. The entry carries the binding tag (AB-1) and the device seals the AK
 // envelope to the passkey (AL-3).

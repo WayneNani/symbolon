@@ -97,6 +97,9 @@ func NewHandler(cfg Config) http.Handler {
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewMachineServiceHandler(machineServer{s}, opts...)
 		},
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewSharingServiceHandler(sharingServer{s}, opts...)
+		},
 	} {
 		path, h := mount()
 		services[path] = h

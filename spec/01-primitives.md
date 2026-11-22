@@ -327,6 +327,7 @@ label used by two constructions below is listed with both.
 | `webauthn-login` | hash | WebAuthn login challenge binding the session key (05 §17) |
 | `poll-token` | hash | stored form of a pairing or confirmation poll token (05 §17) |
 | `invite` | hash | account-creation challenge from an invite token (05 §17) |
+| `org-invite` | hash | stored form of an org invitation secret (05 §8 SH-3) |
 
 **Retired labels of draft 0 (never reuse):** `passkey-kek`, `recovery-kek`, `recovery-code-check`, `merkle-leaf`,
 `merkle-node`, `wrap/gk`, `log/group`, `share-email`, `request-sk` (now `wrap/request-sk`), `request-pk` (now

@@ -6,9 +6,15 @@
 // (8 open pairings per account, 10 recovery fetches per account and hour). It never inspects content, so honest
 // flows succeed and every lie is the harness's doing.
 //
-// Deviations, documented: reading another account's log is allowed for every session (the co-member policy of
-// server/ is phase 2), org logs are refused like on server/ today, and FetchRecovery returns the newest envelope
-// per 32-byte recipient tag (server/ selects the account's registered recovery authorities).
+// Sharing (phase 2) follows server/ as well: another account's log is readable only for co-members of a vault or
+// org and for authors of log entries and heads in the caller's vaults and orgs; org logs are read by org members and
+// written by org owners and admins; vault and org membership is a mirror that clients set (a new vault member must
+// share an org with the admin, org membership starts with a redeemed invitation); TK envelopes go to member accounts
+// and are read by their recipient only.
+//
+// Deviations, documented: FetchRecovery returns the newest envelope per 32-byte recipient tag (server/ selects the
+// account's registered recovery authorities); machine envelopes need only a server-side role of the machine in the
+// vault (SetRole) instead of a GrantMachine row.
 //
 // Every write gets a sequence number; a Session limited by AsOf reads the store as it was after that write, which
 // the harness uses for consistent rollbacks.
@@ -49,11 +55,12 @@ const (
 )
 
 type record struct {
-	w     int
-	seq   uint64
-	prev  *logs.Hash
-	hash  logs.Hash
-	bytes []byte
+	w      int
+	author logs.ID
+	seq    uint64
+	prev   *logs.Hash
+	hash   logs.Hash
+	bytes  []byte
 }
 
 type blob struct {
@@ -67,9 +74,31 @@ type envelope struct {
 }
 
 type vault struct {
-	roles map[logs.ID]string
-	heads []record
-	blobs map[sync.BlobRef]blob
+	roles     map[logs.ID]string
+	heads     []record
+	blobs     map[sync.BlobRef]blob
+	envelopes []shareEnvelope
+}
+
+// shareEnvelope is a TK envelope of a vault addressed to an account or a machine.
+type shareEnvelope struct {
+	w         int
+	recipient logs.ID
+	machine   bool
+	e         sync.Envelope
+}
+
+type org struct {
+	roles   map[logs.ID]string
+	invites []invite
+}
+
+type invite struct {
+	id       logs.ID
+	hash     logs.Hash
+	expires  uint64
+	redeemed logs.ID
+	at       uint64
 }
 
 type acct struct {
@@ -98,12 +127,16 @@ type Server struct {
 	accts   map[logs.ID]*acct
 	handles map[string]logs.ID
 	rdv     map[logs.ID]*rendezvous
+	orgs    map[logs.ID]*org
+	owners  map[logs.ID]logs.ID // machine id → owner account (RegisterMachine)
+	cursor  uint64
 }
 
 // New returns an empty server with the given clock (seconds).
 func New(now func() uint64) *Server {
 	return &Server{now: now, logs: map[logs.LogID][]record{}, vaults: map[logs.ID]*vault{}, accts: map[logs.ID]*acct{},
-		handles: map[string]logs.ID{}, rdv: map[logs.ID]*rendezvous{}}
+		handles: map[string]logs.ID{}, rdv: map[logs.ID]*rendezvous{}, orgs: map[logs.ID]*org{},
+		owners: map[logs.ID]logs.ID{}}
 }
 
 // Writes returns the number of successful writes so far.
@@ -194,10 +227,8 @@ func (c *Session) lock() func() {
 // GetLog implements sync.Transport.
 func (c *Session) GetLog(_ context.Context, id logs.LogID, from uint64) ([][]byte, error) {
 	defer c.lock()()
-	if id.Kind == logs.KindVault {
-		if err := c.member(id.ID, false); err != nil {
-			return nil, err
-		}
+	if err := c.mayRead(id); err != nil {
+		return nil, err
 	}
 	var out [][]byte
 	for _, r := range c.s.logs[id] {
@@ -248,13 +279,20 @@ func (c *Session) AppendLog(_ context.Context, id logs.LogID, e sync.Append) err
 			return sync.ErrForbidden
 		}
 	default:
-		return sync.ErrForbidden
+		o, ok := c.s.orgs[id.ID]
+		if !ok {
+			return sync.ErrForbidden
+		}
+		if !orgAdmin(o.roles[c.account]) {
+			return sync.ErrForbidden
+		}
 	}
 	list := c.s.logs[id]
 	if err := next(list, e.Seq, e.Prev); err != nil {
 		return err
 	}
-	c.s.logs[id] = append(list, record{w: c.s.write(), seq: e.Seq, prev: e.Prev, hash: e.Hash, bytes: bytes.Clone(e.Bytes)})
+	c.s.logs[id] = append(list, record{w: c.s.write(), author: c.account, seq: e.Seq, prev: e.Prev, hash: e.Hash,
+		bytes: bytes.Clone(e.Bytes)})
 	return nil
 }
 
@@ -319,7 +357,7 @@ func (c *Session) PutHead(_ context.Context, v logs.ID, h sync.HeadAppend) error
 	if err := next(vd.heads, h.Seq, h.Prev); err != nil {
 		return err
 	}
-	vd.heads = append(vd.heads, record{w: c.s.write(), seq: h.Seq, prev: h.Prev, hash: h.Hash, bytes: bytes.Clone(h.Record)})
+	vd.heads = append(vd.heads, record{w: c.s.write(), author: c.account, seq: h.Seq, prev: h.Prev, hash: h.Hash, bytes: bytes.Clone(h.Record)})
 	return nil
 }
 
@@ -639,7 +677,8 @@ func (s *Server) Clone() *Server {
 		c.logs[id] = append([]record(nil), list...)
 	}
 	for id, v := range s.vaults {
-		nv := &vault{roles: map[logs.ID]string{}, heads: append([]record(nil), v.heads...), blobs: map[sync.BlobRef]blob{}}
+		nv := &vault{roles: map[logs.ID]string{}, heads: append([]record(nil), v.heads...), blobs: map[sync.BlobRef]blob{},
+			envelopes: append([]shareEnvelope(nil), v.envelopes...)}
 		for k, r := range v.roles {
 			nv.roles[k] = r
 		}
@@ -658,6 +697,17 @@ func (s *Server) Clone() *Server {
 	for id, r := range s.rdv {
 		cp := *r
 		c.rdv[id] = &cp
+	}
+	for id, o := range s.orgs {
+		no := &org{roles: map[logs.ID]string{}, invites: append([]invite(nil), o.invites...)}
+		for k, r := range o.roles {
+			no.roles[k] = r
+		}
+		c.orgs[id] = no
+	}
+	c.cursor = s.cursor
+	for m, a := range s.owners {
+		c.owners[m] = a
 	}
 	return c
 }

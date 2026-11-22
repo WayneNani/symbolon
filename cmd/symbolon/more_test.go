@@ -297,14 +297,10 @@ func TestReanchorStaleIdentity(t *testing.T) {
 		Bytes: forged.Encode()}))
 	// The served log is refused (a ref that goes backwards after the new anchor, SR-3); a stale object before the
 	// re-anchor, after the validated position, is refused by AN-2 itself.
-	if err := x.anchorVault(ctx, vault); !errors.Is(err, logs.ErrStaleIdentity) {
+	err = x.anchorVault(ctx, vault)
+	if !errors.Is(err, logs.ErrStaleIdentity) || !strings.Contains(err.Error(), "not re-anchored") {
 		t.Fatalf("re-anchoring over a stale object: %v", err)
 	}
-	err = x.checkStale(ctx, vault, append(vl.Entries(), forged))
-	if !errors.Is(err, logs.ErrStaleIdentity) || !strings.Contains(err.Error(), "not re-anchored") {
-		t.Fatalf("AN-2: %v", err)
-	}
-	noErr(t, x.checkStale(ctx, vault, vl.Entries()))
 	if vl2 := x.eng.VaultLog(vault); vl2.Len() != vl.Len() {
 		t.Fatal("anchored anyway")
 	}
@@ -318,8 +314,7 @@ func TestReanchorStaleIdentity(t *testing.T) {
 	rec := sync.HeadRecord{Head: step.Head, Changes: []items.Triple{}}
 	noErr(t, x.conn.PutHead(ctx, vault, sync.HeadAppend{Seq: sh.Head.Seq, Prev: (*logs.Hash)(sh.Head.Prev),
 		Hash: logs.Hash(sh.HeadHash), Record: rec.Encode()}))
-	err = x.checkStale(ctx, vault, vl.Entries())
-	if !errors.Is(err, logs.ErrStaleIdentity) || !strings.Contains(err.Error(), "head") {
-		t.Fatalf("AN-2 for heads: %v", err)
+	if err := x.anchorVault(ctx, vault); !errors.Is(err, logs.ErrStaleIdentity) {
+		t.Fatalf("AN-2 with a stale head as well: %v", err)
 	}
 }

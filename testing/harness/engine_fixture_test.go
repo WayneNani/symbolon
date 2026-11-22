@@ -278,9 +278,10 @@ func shareVault(t testing.TB, n *net, a, b *device) *shared {
 		Principal: logs.Principal{Account: &logs.AccountRef{Account: bl.Account(), Genesis: bl.GenesisKid()}},
 		Bundle:    logs.KeyOf(b.d.Identity().Bundle()), Role: logs.RoleWrite, Envelope: logs.HashOf(env)})
 	v.entries = []*logs.Entry{g, v.grant}
-	noErr(t, a.e.AppendVault(n.ctx, v.id, v.entries))
+	noErr(t, a.e.AppendVault(n.ctx, v.id, v.entries[:1]))
+	n.back.SetRole(v.id, bl.Account(), memserver.RoleWrite) // the access mirror links a and b (05 §8)
+	noErr(t, a.e.AppendVault(n.ctx, v.id, v.entries[1:]))
 	noErr(t, a.e.AddTK(v.id, 0, v.tk))
-	n.back.SetRole(v.id, bl.Account(), memserver.RoleWrite)
 	noErr(t, b.e.SyncVaultLog(n.ctx, v.id))
 	noErr(t, b.e.Keys().AddEnvelope(b.e.VaultLog(v.id), b.d.Identity(), bl.Account(), v.grant.Hash(), env))
 	return v

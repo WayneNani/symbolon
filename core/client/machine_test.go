@@ -140,6 +140,17 @@ func TestMachine(t *testing.T) {
 		"TakeConfirmationResponse": third(m.TakeConfirmationResponse(ctx, logs.ID{}, nil)),
 		"PutGossip":                m.PutGossip(ctx, nil),
 		"GetGossip":                second(m.GetGossip(ctx)),
+		"ListVaults":               second(m.ListVaults(ctx)),
+		"SetVaultMember":           m.SetVaultMember(ctx, vault, vault, ""),
+		"PutVaultEnvelope":         second(m.PutVaultEnvelope(ctx, vault, vault, 0, nil)),
+		"GetVaultEnvelopes":        second(m.GetVaultEnvelopes(ctx, vault, 0)),
+		"PutMachineEnvelope":       second(m.PutMachineEnvelope(ctx, vault, vault, 0, nil)),
+		"CreateOrg":                m.CreateOrg(ctx, vault),
+		"ListOrgs":                 second(m.ListOrgs(ctx)),
+		"SetOrgMember":             m.SetOrgMember(ctx, vault, vault, ""),
+		"CreateOrgInvite":          m.CreateOrgInvite(ctx, vault, vault, logs.Hash{}),
+		"RedeemOrgInvite":          m.RedeemOrgInvite(ctx, vault, nil),
+		"ListOrgInvites":           second(m.ListOrgInvites(ctx, vault)),
 	} {
 		is(t, name, err, sync.ErrForbidden)
 	}

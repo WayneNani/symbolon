@@ -260,7 +260,7 @@ func TestInitFailures(t *testing.T) {
 				return hook{getLog: func(logs.LogID, uint64) ([][]byte, error) { return [][]byte{raw[0], raw[0]}, nil }}, nil
 			}
 		}, nil},
-		{"unknown account", func(p *machine.InitParams) { p.Account = logs.NewID() }, machine.ErrTrust},
+		{"unknown account", func(p *machine.InitParams) { p.Account = logs.NewID() }, sync.ErrNotFound},
 		{"other fingerprint", func(p *machine.InitParams) {
 			p.Trust = crypto.Fingerprint(crypto.Kid{1})
 		}, machine.ErrTrust},

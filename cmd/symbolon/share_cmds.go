@@ -1,0 +1,750 @@
+package main
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// Sharing (spec/05 §8, §9): contacts, orgs, groups, shared vaults. Names are local: logs carry ids only, so the
+// names of orgs, groups and contacts are records in the personal vault (like the vault directory), and the name of a
+// shared vault is a record inside the vault itself, readable by every member.
+const (
+	orgTag       = "symbolon:org"
+	groupTag     = "symbolon:group"
+	contactTag   = "symbolon:contact"
+	vaultNameTag = "symbolon:vault-name"
+	orgLabel     = "org-id"
+	groupLabel   = "group-id"
+	accountLabel = "account-id"
+)
+
+// record is a named directory record of the personal vault.
+type record struct {
+	name   string
+	fields map[string]string
+}
+
+// records returns the directory records with a tag.
+func (x *device) records(tag string) ([]record, error) {
+	es, err := x.entries(x.personal())
+	if err != nil {
+		return nil, err
+	}
+	var out []record
+	for _, en := range es {
+		if en.plain == nil || en.plain.IsTombstone() || !slices.Contains(en.plain.Tags, tag) {
+			continue
+		}
+		r := record{name: en.plain.Title, fields: map[string]string{}}
+		for _, f := range en.plain.Fields {
+			r.fields[f.Label] = f.Value
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// addRecord writes a directory record into the personal vault.
+func (x *device) addRecord(ctx context.Context, tag, name string, fields map[string]string) error {
+	p := &items.Plain{Type: items.TypeNote, Title: name, Tags: []string{tag}}
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		p.Fields = append(p.Fields, items.Field{Kind: items.KindText, Label: k, Value: fields[k]})
+	}
+	return x.writeItem(ctx, x.personal(), logs.NewID(), p)
+}
+
+// idField parses a hex id field of a record.
+func idField(r record, label string) (logs.ID, bool) {
+	b, err := hex.DecodeString(r.fields[label])
+	if err != nil || len(b) != logs.IDSize {
+		return logs.ID{}, false
+	}
+	return logs.ID(b), true
+}
+
+// resolveOrg returns the id of an org by its local name.
+func (x *device) resolveOrg(name string) (logs.ID, error) {
+	rs, err := x.records(orgTag)
+	if err != nil {
+		return logs.ID{}, err
+	}
+	for _, r := range rs {
+		if id, ok := idField(r, orgLabel); ok && r.name == name {
+			return id, nil
+		}
+	}
+	return logs.ID{}, fmt.Errorf("%w: no org named %q (symbolon org create / join)", sync.ErrNotFound, name)
+}
+
+// orgName returns the local name of an org id.
+func (x *device) orgName(id logs.ID) string {
+	rs, _ := x.records(orgTag)
+	for _, r := range rs {
+		if oid, ok := idField(r, orgLabel); ok && oid == id {
+			return r.name
+		}
+	}
+	return shortID(id)
+}
+
+// resolveAccount returns the account id of a contact name or a handle the server resolves.
+func (x *device) resolveAccount(ctx context.Context, who string) (logs.ID, error) {
+	rs, err := x.records(contactTag)
+	if err != nil {
+		return logs.ID{}, err
+	}
+	for _, r := range rs {
+		if id, ok := idField(r, accountLabel); ok && r.name == who {
+			return id, nil
+		}
+	}
+	return x.e.net.Resolve(ctx, x.f.Server, who)
+}
+
+// accountName returns the contact name of an account id, or its short id.
+func (x *device) accountName(id logs.ID) string {
+	if id == x.d.Log().Account() {
+		return "me"
+	}
+	rs, _ := x.records(contactTag)
+	for _, r := range rs {
+		if aid, ok := idField(r, accountLabel); ok && aid == id {
+			return r.name
+		}
+	}
+	return shortID(id)
+}
+
+// rememberContact records the name of an account once.
+func (x *device) rememberContact(ctx context.Context, name string, id logs.ID) error {
+	if x.accountName(id) != shortID(id) {
+		return nil
+	}
+	return x.addRecord(ctx, contactTag, name, map[string]string{accountLabel: id.String()})
+}
+
+// printSafety prints an account's pin and the safety number to compare (01 §11, PN-1).
+func (x *device) printSafety(name string, pin sync.Pin) {
+	sn := crypto.SafetyNumber(x.d.Log().GenesisKid(), pin.Account.Genesis)
+	fmt.Fprintf(x.e.stdout, "%s (%s), pin %s\n  safety number: %s\n", name, shortID(pin.Account.Account), pin.State, sn)
+}
+
+// cmdContact manages contacts: add <handle>, verify <name> <safety number>, list.
+func cmdContact(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "contact", "add <handle> | verify [--accept-change] <name> <safety number> | list")
+	accept := fs.Bool("accept-change", false, "accept a changed key after comparing the new safety number")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return usageErr("contact add <handle> | verify <name> <safety number> | list")
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	switch {
+	case pos[0] == "add" && len(pos) == 2:
+		return x.contactAdd(ctx, pos[1])
+	case pos[0] == "verify" && len(pos) >= 3:
+		return x.contactVerify(ctx, pos[1], strings.Join(pos[2:], " "), *accept)
+	case pos[0] == "list" && len(pos) == 1:
+		return x.contactList()
+	}
+	return usageErr("contact add <handle> | verify <name> <safety number> | list")
+}
+
+// contactAdd validates an account's log (the server lets only accounts that share a vault or an org read each
+// other's logs), pins it tofu (PN-1) and shows the safety number to compare.
+func (x *device) contactAdd(ctx context.Context, handle string) error {
+	id, err := x.resolveAccount(ctx, handle)
+	if err != nil {
+		return err
+	}
+	pin, err := x.eng.Contact(ctx, id)
+	if err != nil {
+		return x.keyChange(ctx, id, err)
+	}
+	if err := x.rememberContact(ctx, handle, id); err != nil {
+		return err
+	}
+	x.printSafety(handle, pin)
+	if pin.State != sync.PinVerified {
+		fmt.Fprintf(x.e.stdout, "Compare the safety number with %s (in person or by a call), then run:\n  symbolon contact "+
+			"verify %s <safety number>\n", handle, handle)
+	}
+	return nil
+}
+
+// keyChange explains crypto.ErrKeyChanged (PN-3): sharing with the account stops until the user compared the new
+// safety number and accepted it.
+func (x *device) keyChange(ctx context.Context, id logs.ID, err error) error {
+	if !errors.Is(err, crypto.ErrKeyChanged) {
+		return err
+	}
+	if sn, serr := x.eng.ServedSafetyNumber(ctx, id); serr == nil {
+		fmt.Fprintf(x.e.stderr, "The server now presents another key for %s. Its safety number would be:\n  %s\n"+
+			"Only if %s confirms this number, run: symbolon contact verify --accept-change %s <safety number>\n",
+			x.accountName(id), sn, x.accountName(id), x.accountName(id))
+	}
+	return err
+}
+
+func (x *device) contactVerify(ctx context.Context, name, typed string, accept bool) error {
+	id, err := x.resolveAccount(ctx, name)
+	if err != nil {
+		return err
+	}
+	if accept {
+		err = x.eng.AcceptKeyChange(ctx, id, typed)
+	} else {
+		err = x.eng.VerifyContact(ctx, id, typed)
+	}
+	if errors.Is(err, sync.ErrMismatch) {
+		return fmt.Errorf("%w: the safety numbers differ; do not share with %s", err, name)
+	}
+	if err != nil {
+		return err
+	}
+	if err := x.rememberContact(ctx, name, id); err != nil {
+		return err
+	}
+	fmt.Fprintf(x.e.stdout, "%s is verified.\n", name)
+	return nil
+}
+
+func (x *device) contactList() error {
+	for _, p := range x.eng.State().Peers {
+		if p.State == sync.PinSeen {
+			continue
+		}
+		x.printSafety(x.accountName(p.Account.Account), p)
+	}
+	return nil
+}
+
+// cmdOrg manages orgs (03 §6, 05 §8): create, invite, join, admit, members, remove.
+func cmdOrg(ctx context.Context, e *env, args []string) error {
+	const use = "create <name> | invite <org> | join <invitation> [--name <name>] | admit <org> | members <org> | " +
+		"remove <org> <member>"
+	fs := flags(e, "org", use)
+	name := fs.String("name", "", "local name of the joined org")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) < 2 {
+		return usageErr("org %s", use)
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	switch {
+	case pos[0] == "create" && len(pos) == 2:
+		return x.orgCreate(ctx, pos[1])
+	case pos[0] == "invite" && len(pos) == 2:
+		return x.orgInvite(ctx, pos[1])
+	case pos[0] == "join" && len(pos) == 2:
+		return x.orgJoin(ctx, pos[1], *name)
+	case pos[0] == "admit" && len(pos) == 2:
+		return x.orgAdmit(ctx, pos[1])
+	case pos[0] == "members" && len(pos) == 2:
+		return x.orgMembers(ctx, pos[1])
+	case pos[0] == "remove" && len(pos) == 3:
+		return x.orgRemove(ctx, pos[1], pos[2])
+	}
+	return usageErr("org %s", use)
+}
+
+func checkLocalName(name string) error {
+	if err := machine.CheckName(name); err != nil {
+		return usageErr("invalid name %q (1–64 characters, no spaces, '/' or '@')", name)
+	}
+	return nil
+}
+
+func (x *device) orgCreate(ctx context.Context, name string) error {
+	if err := x.writable(); err != nil {
+		return err
+	}
+	if err := checkLocalName(name); err != nil {
+		return err
+	}
+	if _, err := x.resolveOrg(name); err == nil {
+		return cliError("an org named " + name + " exists")
+	}
+	ref, err := x.eng.CreateOrg(ctx, x.d)
+	if err != nil {
+		return err
+	}
+	if err := x.addRecord(ctx, orgTag, name, map[string]string{orgLabel: ref.Org.String()}); err != nil {
+		return err
+	}
+	fmt.Fprintf(x.e.stdout, "Created org %s (%s). Invite members with: symbolon org invite %s\n", name, shortID(ref.Org), name)
+	return nil
+}
+
+func (x *device) orgInvite(ctx context.Context, name string) error {
+	org, err := x.resolveOrg(name)
+	if err != nil {
+		return err
+	}
+	inv, err := x.eng.Invite(ctx, org)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(x.e.stdout, "Hand this invitation to the new member over a channel you trust (valid 7 days, once):\n  %s\n"+
+		"They run 'symbolon org join <invitation>'; then admit them with 'symbolon org admit %s'.\n", inv, name)
+	return nil
+}
+
+func (x *device) orgJoin(ctx context.Context, token, name string) error {
+	inv, err := sync.ParseInvitation(token)
+	if err != nil {
+		return usageErr("not an invitation (symbolon-org:…)")
+	}
+	if name == "" {
+		name = "org-" + shortID(inv.Org.Org)
+	}
+	if err := checkLocalName(name); err != nil {
+		return err
+	}
+	if err := x.eng.JoinOrg(ctx, inv); err != nil {
+		return err
+	}
+	o, _ := x.eng.Org(inv.Org.Org)
+	if err := x.addRecord(ctx, orgTag, name, map[string]string{orgLabel: inv.Org.Org.String()}); err != nil {
+		return err
+	}
+	pin, _ := x.eng.Pin(o.Owner().Account)
+	fmt.Fprintf(x.e.stdout, "Joined org %s. An admin still has to admit you. The owner:\n", name)
+	x.printSafety(shortID(o.Owner().Account), pin)
+	return nil
+}
+
+// orgAdmit admits every account that redeemed an invitation, one by one, after showing its safety number.
+func (x *device) orgAdmit(ctx context.Context, name string) error {
+	if err := x.writable(); err != nil {
+		return err
+	}
+	org, err := x.resolveOrg(name)
+	if err != nil {
+		return err
+	}
+	if _, err := x.eng.SyncOrg(ctx, org); err != nil {
+		return err
+	}
+	waiting, err := x.eng.Waiting(ctx, org)
+	if err != nil {
+		return err
+	}
+	if len(waiting) == 0 {
+		fmt.Fprintln(x.e.stdout, "Nobody is waiting to be admitted.")
+		return nil
+	}
+	for _, id := range waiting {
+		pin, err := x.eng.Contact(ctx, id)
+		if errors.Is(err, sync.ErrNotFound) {
+			fmt.Fprintf(x.e.stdout, "%s redeemed an invitation but is no longer visible (removed); skipped.\n", shortID(id))
+			continue
+		}
+		if err != nil {
+			return x.keyChange(ctx, id, err)
+		}
+		x.printSafety(x.accountName(id), pin)
+		if !yes(x.e, "Admit this account (compare the safety number with the invitee first)? [y/N] ") {
+			continue
+		}
+		if err := x.eng.AddMember(ctx, x.d, org, id); err != nil {
+			return err
+		}
+		fmt.Fprintf(x.e.stdout, "Admitted %s.\n", shortID(id))
+	}
+	return nil
+}
+
+func (x *device) orgMembers(ctx context.Context, name string) error {
+	org, err := x.resolveOrg(name)
+	if err != nil {
+		return err
+	}
+	o, err := x.eng.SyncOrg(ctx, org)
+	if err != nil {
+		return err
+	}
+	for _, m := range o.Members() {
+		pin, _ := x.eng.Pin(m.Ref.Account)
+		state := pin.State
+		if m.Ref.Account == x.d.Log().Account() {
+			state = "me"
+		}
+		fmt.Fprintf(x.e.stdout, "%-24s %-7s %s\n", x.accountName(m.Ref.Account), m.RoleAt(o.Head().Seq), state)
+	}
+	gs, _ := x.records(groupTag)
+	for _, g := range o.Groups() {
+		gname := shortID(g.ID)
+		for _, r := range gs {
+			if id, ok := idField(r, groupLabel); ok && id == g.ID {
+				gname = r.name
+			}
+		}
+		var ms []string
+		for _, m := range g.Members {
+			ms = append(ms, x.accountName(m))
+		}
+		fmt.Fprintf(x.e.stdout, "group %s: %s\n", gname, strings.Join(ms, ", "))
+	}
+	if waiting, err := x.eng.Waiting(ctx, org); err == nil && len(waiting) > 0 {
+		fmt.Fprintf(x.e.stdout, "%d account(s) waiting: symbolon org admit %s\n", len(waiting), name)
+	}
+	return nil
+}
+
+func (x *device) orgRemove(ctx context.Context, name, who string) error {
+	if err := x.writable(); err != nil {
+		return err
+	}
+	org, err := x.resolveOrg(name)
+	if err != nil {
+		return err
+	}
+	id, err := x.resolveAccount(ctx, who)
+	if err != nil {
+		return err
+	}
+	if err := x.eng.RemoveMember(ctx, x.d, org, id); err != nil {
+		return err
+	}
+	fmt.Fprintf(x.e.stdout, "Removed %s from %s. Their vault access stays until each vault admin unshares (OL-5).\n", who, name)
+	return nil
+}
+
+// cmdGroup sets the members of a group of an org: group set <org> <group> <member>...
+func cmdGroup(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "group", "set <org> <group> <member>...")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) < 3 || pos[0] != "set" {
+		return usageErr("group set <org> <group> <member>...")
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	if err := x.writable(); err != nil {
+		return err
+	}
+	if err := checkLocalName(pos[2]); err != nil {
+		return err
+	}
+	org, err := x.resolveOrg(pos[1])
+	if err != nil {
+		return err
+	}
+	group, known, err := x.groupID(org, pos[2])
+	if err != nil {
+		return err
+	}
+	var members []logs.ID
+	for _, who := range pos[3:] {
+		id, err := x.member(ctx, who)
+		if err != nil {
+			return err
+		}
+		members = append(members, id)
+	}
+	if err := x.eng.SetGroup(ctx, x.d, org, group, members, nil); err != nil {
+		return err
+	}
+	if !known {
+		if err := x.addRecord(ctx, groupTag, pos[2], map[string]string{orgLabel: org.String(),
+			groupLabel: group.String()}); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(x.e.stdout, "Group %s of %s has %d member(s).\n", pos[2], pos[1], len(members))
+	return nil
+}
+
+// member resolves a member name ("me" is the own account).
+func (x *device) member(ctx context.Context, who string) (logs.ID, error) {
+	if who == "me" {
+		return x.d.Log().Account(), nil
+	}
+	return x.resolveAccount(ctx, who)
+}
+
+// groupID returns the id of a named group of an org, or a fresh one.
+func (x *device) groupID(org logs.ID, name string) (logs.ID, bool, error) {
+	rs, err := x.records(groupTag)
+	if err != nil {
+		return logs.ID{}, false, err
+	}
+	for _, r := range rs {
+		oid, ok1 := idField(r, orgLabel)
+		gid, ok2 := idField(r, groupLabel)
+		if ok1 && ok2 && oid == org && r.name == name {
+			return gid, true, nil
+		}
+	}
+	return logs.NewID(), false, nil
+}
+
+// target is what share and unshare act on: one account, or a group of an org.
+type target struct {
+	account     logs.ID
+	org, group  logs.ID
+	isGroup     bool
+	description string
+}
+
+// parseTarget reads --with: "<org>/<group>" names a group, anything else a contact or handle.
+func (x *device) parseTarget(ctx context.Context, with string) (target, error) {
+	orgName, groupName, isGroup := strings.Cut(with, "/")
+	if !isGroup {
+		id, err := x.resolveAccount(ctx, with)
+		return target{account: id, description: with}, err
+	}
+	org, err := x.resolveOrg(orgName)
+	if err != nil {
+		return target{}, err
+	}
+	group, known, err := x.groupID(org, groupName)
+	if err != nil {
+		return target{}, err
+	}
+	if !known {
+		return target{}, fmt.Errorf("%w: no group %q in %s", sync.ErrNotFound, groupName, orgName)
+	}
+	return target{org: org, group: group, isGroup: true, description: with}, nil
+}
+
+func parseRole(s string) (logs.Role, error) {
+	switch r := logs.Role(s); r {
+	case logs.RoleRead, logs.RoleWrite, logs.RoleAdmin:
+		return r, nil
+	}
+	return "", usageErr("role must be read, write or admin")
+}
+
+// cmdShare grants a vault to a contact or a group (05 §8).
+func cmdShare(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "share", "<vault> --with <contact | org/group> [--role read|write|admin]")
+	with := fs.String("with", "", "contact name or handle, or org/group")
+	roleFlag := fs.String("role", "read", "read, write or admin")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 || *with == "" {
+		return usageErr("share <vault> --with <contact | org/group> [--role read|write|admin]")
+	}
+	role, err := parseRole(*roleFlag)
+	if err != nil {
+		return err
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	if err := x.writable(); err != nil {
+		return err
+	}
+	v, err := x.shareableVault(pos[0])
+	if err != nil {
+		return err
+	}
+	tg, err := x.parseTarget(ctx, *with)
+	if err != nil {
+		return err
+	}
+	if tg.isGroup {
+		granted, err := x.eng.GrantGroup(ctx, x.d, v, tg.org, tg.group, role)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(x.e.stdout, "Shared %s with %d member(s) of %s (%s).\n", pos[0], len(granted), tg.description, role)
+		return nil
+	}
+	if err := x.eng.Grant(ctx, x.d, v, []sync.Share{{Account: tg.account, Role: role}}); err != nil {
+		return x.keyChange(ctx, tg.account, err)
+	}
+	if err := x.rememberContact(ctx, *with, tg.account); err != nil {
+		return err
+	}
+	pin, _ := x.eng.Pin(tg.account)
+	fmt.Fprintf(x.e.stdout, "Shared %s with %s (%s).\n", pos[0], *with, role)
+	if pin.State != sync.PinVerified {
+		fmt.Fprintf(x.e.stdout, "%s is not verified yet: compare safety numbers (symbolon contact add %s).\n", *with, *with)
+	}
+	return nil
+}
+
+// shareableVault resolves a vault that may be shared: not the personal vault (VL-2).
+func (x *device) shareableVault(name string) (logs.ID, error) {
+	if name == "" || name == personalArg {
+		return logs.ID{}, usageErr("the personal vault cannot be shared (VL-2); create a vault: symbolon vault create --shared <name>")
+	}
+	return x.resolveVault(name)
+}
+
+// cmdUnshare revokes a contact or the members of a group from a vault and rotates its key (05 §9), then lists the
+// items the removed members could read.
+func cmdUnshare(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "unshare", "<vault> --with <contact | org/group>")
+	with := fs.String("with", "", "contact name or handle, or org/group")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 || *with == "" {
+		return usageErr("unshare <vault> --with <contact | org/group>")
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	if err := x.writable(); err != nil {
+		return err
+	}
+	v, err := x.shareableVault(pos[0])
+	if err != nil {
+		return err
+	}
+	tg, err := x.parseTarget(ctx, *with)
+	if err != nil {
+		return err
+	}
+	principals, err := x.revokeTargets(ctx, v, tg)
+	if err != nil {
+		return err
+	}
+	changed, err := x.eng.Revoke(ctx, x.d, v, principals)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(x.e.stdout, "Removed %s from %s; the vault key was rotated. New items are out of their reach.\n",
+		tg.description, pos[0])
+	var titles []string
+	for _, id := range changed {
+		rev, err := x.eng.Open(v, logs.ID(id))
+		if err != nil {
+			continue
+		}
+		p, err := rev.Plain()
+		if err != nil || p.IsTombstone() || isDirectory(p) {
+			continue
+		}
+		titles = append(titles, p.Title)
+	}
+	if len(titles) > 0 {
+		slices.Sort(titles)
+		fmt.Fprintln(x.e.stdout, "They could read these items; change the secrets in them:")
+		for _, t := range titles {
+			fmt.Fprintf(x.e.stdout, "  %s\n", t)
+		}
+	}
+	return nil
+}
+
+// revokeTargets returns the active principals of a vault that a target names.
+func (x *device) revokeTargets(ctx context.Context, v logs.ID, tg target) ([]logs.ID, error) {
+	if _, err := x.eng.LoadVaultKeys(ctx, x.d, v); err != nil {
+		return nil, err
+	}
+	vl := x.eng.VaultLog(v)
+	active := func(id logs.ID) bool {
+		r, err := vl.RoleAt(id, vl.Head())
+		return err == nil && r != logs.RoleNone
+	}
+	ids := []logs.ID{tg.account}
+	if tg.isGroup {
+		o, err := x.eng.SyncOrg(ctx, tg.org)
+		if err != nil {
+			return nil, err
+		}
+		g, ok := o.Group(tg.group)
+		if !ok {
+			return nil, fmt.Errorf("%w: group %s", sync.ErrNotFound, tg.description)
+		}
+		ids = g.Members
+	}
+	var out []logs.ID
+	for _, id := range ids {
+		if id != x.d.Log().Account() && active(id) {
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%w: %s has no access to this vault", sync.ErrNotFound, tg.description)
+	}
+	return out, nil
+}
+
+// sharedVaults returns the vaults the server lists for the account that are neither the personal vault nor in
+// the own directory (a hint: shared vaults are used only if their validated log grants the account).
+func (x *device) sharedVaults(ctx context.Context) ([]logs.ID, error) {
+	list, err := x.conn.ListVaults(ctx)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := x.directory()
+	if err != nil {
+		return nil, err
+	}
+	var out []logs.ID
+	for _, m := range list {
+		if m.ID == x.personal() || slices.ContainsFunc(dir, func(v vaultRef) bool { return v.id == m.ID }) {
+			continue
+		}
+		out = append(out, m.ID)
+	}
+	return out, nil
+}
+
+// syncShared loads the keys of a vault shared with the account and syncs it (SY-4). A vault whose log does not
+// grant the account is skipped (server hint only).
+func (x *device) syncShared(ctx context.Context, v logs.ID) (bool, error) {
+	if _, err := x.eng.LoadVaultKeys(ctx, x.d, v); err != nil {
+		return false, err
+	}
+	vl := x.eng.VaultLog(v)
+	if r, err := vl.RoleAt(x.d.Log().Account(), vl.Head()); err != nil || r == logs.RoleNone {
+		return false, nil
+	}
+	_, err := x.eng.SyncVault(ctx, v)
+	return err == nil, err
+}
+
+// vaultTitle returns the name a shared vault carries in its name record, if any.
+func (x *device) vaultTitle(v logs.ID) (string, bool) {
+	es, err := x.entries(v)
+	if err != nil {
+		return "", false
+	}
+	for _, en := range es {
+		if en.plain != nil && !en.plain.IsTombstone() && slices.Contains(en.plain.Tags, vaultNameTag) {
+			return en.plain.Title, true
+		}
+	}
+	return "", false
+}

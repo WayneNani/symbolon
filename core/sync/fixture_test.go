@@ -253,6 +253,76 @@ func (f *faulty) GetGossip(ctx context.Context) ([][]byte, error) {
 	return f.Transport.GetGossip(ctx)
 }
 
+func (f *faulty) ListVaults(ctx context.Context) ([]sync.Membership, error) {
+	if err := f.err("ListVaults", logs.ID{}); err != nil {
+		return nil, err
+	}
+	return f.Transport.ListVaults(ctx)
+}
+
+func (f *faulty) SetVaultMember(ctx context.Context, v, account logs.ID, role string) error {
+	if err := f.err("SetVaultMember", v); err != nil {
+		return err
+	}
+	return f.Transport.SetVaultMember(ctx, v, account, role)
+}
+
+func (f *faulty) PutVaultEnvelope(ctx context.Context, v, account logs.ID, seq uint64, payload []byte) (uint64, error) {
+	if err := f.err("PutVaultEnvelope", v); err != nil {
+		return 0, err
+	}
+	return f.Transport.PutVaultEnvelope(ctx, v, account, seq, payload)
+}
+
+func (f *faulty) GetVaultEnvelopes(ctx context.Context, v logs.ID, after uint64) ([]sync.Envelope, error) {
+	if err := f.err("GetVaultEnvelopes", v); err != nil {
+		return nil, err
+	}
+	return f.Transport.GetVaultEnvelopes(ctx, v, after)
+}
+
+func (f *faulty) PutMachineEnvelope(ctx context.Context, v, m logs.ID, seq uint64, payload []byte) (uint64, error) {
+	if err := f.err("PutMachineEnvelope", v); err != nil {
+		return 0, err
+	}
+	return f.Transport.PutMachineEnvelope(ctx, v, m, seq, payload)
+}
+
+func (f *faulty) CreateOrg(ctx context.Context, org logs.ID) error {
+	if err := f.err("CreateOrg", org); err != nil {
+		return err
+	}
+	return f.Transport.CreateOrg(ctx, org)
+}
+
+func (f *faulty) SetOrgMember(ctx context.Context, org, account logs.ID, role string) error {
+	if err := f.err("SetOrgMember", org); err != nil {
+		return err
+	}
+	return f.Transport.SetOrgMember(ctx, org, account, role)
+}
+
+func (f *faulty) CreateOrgInvite(ctx context.Context, org, inv logs.ID, h logs.Hash) error {
+	if err := f.err("CreateOrgInvite", org); err != nil {
+		return err
+	}
+	return f.Transport.CreateOrgInvite(ctx, org, inv, h)
+}
+
+func (f *faulty) RedeemOrgInvite(ctx context.Context, org logs.ID, secret []byte) error {
+	if err := f.err("RedeemOrgInvite", org); err != nil {
+		return err
+	}
+	return f.Transport.RedeemOrgInvite(ctx, org, secret)
+}
+
+func (f *faulty) ListOrgInvites(ctx context.Context, org logs.ID) ([]sync.OrgInvite, error) {
+	if err := f.err("ListOrgInvites", org); err != nil {
+		return nil, err
+	}
+	return f.Transport.ListOrgInvites(ctx, org)
+}
+
 var errBoom = errors.New("boom")
 
 // failOn returns a hook that fails the named operation (for any id, or only for id if given).
@@ -397,9 +467,10 @@ func share(t testing.TB, a, b *dev) *sharedVault {
 		Principal: logs.Principal{Account: &logs.AccountRef{Account: bl.Account(), Genesis: bl.GenesisKid()}},
 		Bundle:    logs.KeyOf(b.d.Identity().Bundle()), Role: logs.RoleWrite, Epoch: 0, Envelope: logs.HashOf(env)})
 	v.entries = []*logs.Entry{g, gr}
-	ok(t, a.e.AppendVault(w.ctx, v.id, v.entries))
+	ok(t, a.e.AppendVault(w.ctx, v.id, v.entries[:1]))
+	w.srv.SetRole(v.id, bl.Account(), "write") // the server's access mirror lets a read b's account log (05 §8)
+	ok(t, a.e.AppendVault(w.ctx, v.id, v.entries[1:]))
 	ok(t, a.e.AddTK(v.id, 0, v.tk))
-	w.srv.SetRole(v.id, bl.Account(), "write")
 	_, err = b.e.SyncVault(w.ctx, v.id)
 	ok(t, err)
 	ok(t, b.e.Keys().AddEnvelope(b.e.VaultLog(v.id), b.d.Identity(), bl.Account(), gr.Hash(), env))

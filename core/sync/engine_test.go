@@ -315,7 +315,7 @@ func TestFreshReplica(t *testing.T) {
 	ok(t, err)
 }
 
-// TestPeers: the account logs of other signers and authors are fetched once per operation, pinned TOFU and
+// TestPeers: the account logs of other signers and authors are fetched once per operation, recorded as seen and
 // checked against the pin (PN-1, PN-3, FR-2 for peers).
 func TestPeers(t *testing.T) {
 	w := newWorld(t)
@@ -326,7 +326,7 @@ func TestPeers(t *testing.T) {
 	_, err := a.e.SyncVault(w.ctx, v.id)
 	ok(t, err)
 	st := a.e.State()
-	if len(st.Peers) != 1 || st.Peers[0].Account.Account != b.d.Log().Account() || st.Peers[0].State != sync.PinTOFU {
+	if len(st.Peers) != 1 || st.Peers[0].Account.Account != b.d.Log().Account() || st.Peers[0].State != sync.PinSeen {
 		t.Fatalf("peers %+v", st.Peers)
 	}
 	// Reading bob's revision outside a sync uses the peer copy of the last operation.

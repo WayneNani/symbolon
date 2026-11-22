@@ -56,6 +56,7 @@ type Engine struct {
 	cfg    Config
 	st     *ClientState
 	peers  map[ID]*LogReplica
+	orgs   map[ID]*logs.OrgLog
 	vaults map[ID]*vaultReplica
 	auth   *Authority
 	keys   *Keyring
@@ -75,7 +76,8 @@ type call struct {
 	ctx     context.Context
 	w       *ClientState
 	fetched map[ID]bool
-	adopted bool // the account replica adopted a rotation (adopt)
+	orgs    map[ID]bool // org logs synced in this operation
+	adopted bool        // the account replica adopted a rotation (adopt)
 }
 
 // Notice is an account-log change that clients show on every device (AL-11, G9): the entry's seq and type and the
@@ -97,7 +99,8 @@ var notifyTypes = map[string]bool{
 // newer format version than this client supports (logs.ErrUnsupportedVersion, CS-1). Open does not contact the
 // server.
 func Open(cfg Config) (*Engine, error) {
-	e := &Engine{cfg: cfg, peers: map[ID]*LogReplica{}, vaults: map[ID]*vaultReplica{}, keys: NewKeyring()}
+	e := &Engine{cfg: cfg, peers: map[ID]*LogReplica{}, orgs: map[ID]*logs.OrgLog{}, vaults: map[ID]*vaultReplica{},
+		keys: NewKeyring()}
 	e.auth = NewAuthority(resolver{e})
 	raw, err := cfg.Store.Load(StateFile)
 	if errors.Is(err, ErrNotFound) {
@@ -211,7 +214,7 @@ func (e *Engine) SetStatus(status string) error {
 // the write counter increases by one per write).
 func (e *Engine) run(ctx context.Context, fn func(w *ClientState) error) error {
 	w := e.st.clone()
-	e.call = &call{ctx: ctx, w: w, fetched: map[ID]bool{}}
+	e.call = &call{ctx: ctx, w: w, fetched: map[ID]bool{}, orgs: map[ID]bool{}}
 	defer func() { e.call = nil }()
 	if err := fn(w); err != nil {
 		return err
@@ -537,8 +540,8 @@ func (r resolver) Account(id ID) (*logs.AccountLog, error) {
 	return r.e.peer(id)
 }
 
-// Org implements logs.Resolver. Org logs are synced from phase 2 on; until then no org log is known.
-func (resolver) Org(logs.OrgRef) (*logs.OrgLog, error) { return nil, ErrNotFound }
+// Org implements logs.Resolver: the validated copy of a pinned org log (PN-4), synced once per operation.
+func (r resolver) Org(ref logs.OrgRef) (*logs.OrgLog, error) { return r.e.org(ref) }
 
 // peer returns the validated copy of another account's log. Inside an operation it is fetched (once) and advanced
 // first; outside, the copy of the last operation is used.
@@ -565,7 +568,8 @@ func (e *Engine) known(id ID) (*logs.AccountLog, error) {
 func pinKey(p Pin) []byte { return p.Account.Account[:] }
 
 // fetchPeer fetches another account's log, validates it against the pin's seen position (rollback, fork) and genesis
-// kid (crypto.ErrKeyChanged, PN-3), and pins a new account TOFU (PN-1).
+// kid (crypto.ErrKeyChanged, PN-3), and records a new account as seen (PN-1: the genesis is kept for key-change
+// detection; only Contact, a grant or an org invitation make it an accepted pin).
 func (e *Engine) fetchPeer(c *call, id ID) (*logs.AccountLog, error) {
 	p, ok := e.peers[id]
 	if !ok {
@@ -576,20 +580,38 @@ func (e *Engine) fetchPeer(c *call, id ID) (*logs.AccountLog, error) {
 		return nil, err
 	}
 	pin, pinned := lookup(c.w.Peers, id[:], pinKey)
+	if err := checkGenesis(id, served, pin, pinned); err != nil {
+		return nil, err
+	}
 	if err := advance(p, served, pin.Seen); err != nil {
 		return nil, err
 	}
 	l := p.Log()
 	if !pinned {
-		pin = Pin{Account: l.Ref(), State: PinTOFU, Since: e.now()}
+		pin = Pin{Account: l.Ref(), State: PinSeen, Since: e.now()}
 	}
-	if err := crypto.CheckPin(pin.Account.Genesis, l.GenesisKid()); err != nil {
-		return nil, err
-	}
+	// A pinned genesis was compared when it was served (checkGenesis); a copy only grows from it.
 	pin.Seen = l.Head()
 	c.w.Peers = upsert(c.w.Peers, pin, pinKey)
 	e.peers[id] = p
 	return l, nil
+}
+
+// checkGenesis compares a served genesis entry of a pinned account with the pin before the log is compared with the
+// copy: another genesis kid is a key change (PN-3, crypto.ErrKeyChanged), not only a fork. A genesis that does not
+// validate is left to the replay.
+func checkGenesis(id ID, served []*logs.Entry, pin Pin, pinned bool) error {
+	if !pinned {
+		return nil
+	}
+	if len(served) == 0 {
+		return nil
+	}
+	l, err := logs.ReplayAccount(id, served[:1])
+	if err != nil {
+		return nil
+	}
+	return crypto.CheckPin(pin.Account.Genesis, l.GenesisKid())
 }
 
 // lookup finds the element with key k in a list sorted by key.

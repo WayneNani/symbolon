@@ -10,7 +10,6 @@ import (
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
-	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -26,7 +25,8 @@ type device struct {
 	eng     *sync.Engine
 	conn    Conn
 	notices []sync.Notice
-	saved   []byte // the Saved encoding last written
+	saved   []byte    // the Saved encoding last written
+	shared  []logs.ID // vaults shared with the account whose logs grant it (synced by refresh)
 }
 
 // clock returns the env clock in seconds.
@@ -224,10 +224,34 @@ func (x *device) refresh(ctx context.Context) error {
 			return fmt.Errorf("vault %s: %w", v.name, err)
 		}
 	}
+	if err := x.refreshShared(ctx); err != nil {
+		return err
+	}
 	if err := x.gossip(ctx); err != nil {
 		return err
 	}
 	return x.save()
+}
+
+// refreshShared syncs the vaults shared with the account (05 §8). A vault that fails validation is reported and
+// skipped, so that one shared vault cannot stop the use of the others; its error is shown on every run.
+func (x *device) refreshShared(ctx context.Context) error {
+	ids, err := x.sharedVaults(ctx)
+	if err != nil {
+		return err
+	}
+	x.shared = nil
+	for _, v := range ids {
+		granted, err := x.syncShared(ctx, v)
+		if err != nil {
+			fmtNotice(x.e, fmt.Sprintf("shared vault %s: %s", shortID(v), describe(err)))
+			continue
+		}
+		if granted {
+			x.shared = append(x.shared, v)
+		}
+	}
+	return nil
 }
 
 // gossip runs the head cross-check between own devices (07 §7): fetch and compare, then upload at most hourly.
@@ -302,111 +326,13 @@ func waitFor(ctx context.Context, e *env, timeout time.Duration, fn func() (bool
 	}
 }
 
-// anchorVault re-anchors a secrets vault after an account rotation (03 AN-2): an anchor entry in the vault log and
-// an empty head (HD-8), both by the account's current identity, so that the log entries and heads signed with the
-// superseded identity become usable for every verifier (AN-1). Only a confirmed device writes; others report the
-// pending anchor.
+// anchorVault re-anchors a vault whose log or heads wait for an anchor of the own account (AN-1), found by a sync
+// after the account rotated. Only a writable device writes; others report the pending anchor.
 func (x *device) anchorVault(ctx context.Context, vault logs.ID) error {
 	if err := x.writable(); err != nil {
 		return fmt.Errorf("%w (another device must re-anchor it)", logs.ErrAnchorPending)
 	}
-	// The engine keeps no copy of a log that failed to sync: replay the served log here. Entries signed with the
-	// superseded identity are applied tentatively (AN-1), so the copy reaches the end of the served log.
-	raw, err := x.conn.GetLog(ctx, logs.LogID{Kind: logs.KindVault, ID: vault}, 0)
-	if err != nil {
-		return err
-	}
-	entries, err := decodeEntries(raw)
-	if err != nil {
-		return err
-	}
-	res := logs.NewDirectory()
-	if err := res.AddAccount(x.d.Log()); err != nil {
-		return err
-	}
-	vl, err := logs.ReplayVault(vault, res, entries)
-	if err != nil && !errors.Is(err, logs.ErrAnchorPending) {
-		return err
-	}
-	if err := x.checkStale(ctx, vault, entries); err != nil {
-		return err
-	}
-	if vl.Len() == 0 {
-		return logs.ErrAnchorPending
-	}
-	last, _ := vl.Entry(vl.Len() - 1)
-	prev := last.Hash()
-	en, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindVault, ID: vault}, Seq: vl.Len(), Prev: &prev,
-		Time: x.e.clock(), Type: logs.TypeAnchor, Body: logs.AnchorBody{}, Signers: []logs.Signer{x.signer()}})
-	if err != nil {
-		return err
-	}
-	if err := x.eng.AppendVault(ctx, vault, []*logs.Entry{en.Sign(x.d.Identity())}); err != nil {
-		return err
-	}
-	if err := x.syncSecretsVault(ctx, vault); err != nil && !errors.Is(err, logs.ErrAnchorPending) {
-		return err
-	}
-	return x.emptyHead(ctx, vault)
-}
-
-// checkStale enforces AN-2 before a vault is re-anchored (05 §6 step 5, OI-37): it compares the served vault log
-// and head chain with the positions this device validated before the rotation (its persisted high-water marks,
-// which a sync never moves past objects that wait for an anchor). A log entry signed with one of the account's
-// superseded identities after that position, or a head by the own account that names an account-log position of
-// a superseded epoch after it, stops the re-anchoring of that vault (logs.ErrStaleIdentity): it may be a forgery
-// by the removed authority and must be shown, not anchored. A vault without a validated position is not checked.
-func (x *device) checkStale(ctx context.Context, vault logs.ID, entries []*logs.Entry) error {
-	l := x.d.Log()
-	cur := l.Epoch().Epoch
-	var superseded []crypto.Kid
-	for _, ep := range l.Epochs() {
-		if ep.Epoch < cur {
-			superseded = append(superseded, ep.Identity.Kid())
-		}
-	}
-	st := x.eng.State()
-	for _, h := range st.Logs.Vaults {
-		if h.ID != vault {
-			continue
-		}
-		if err := logs.StaleSince(entries, h.HWM.Seq, superseded...); err != nil {
-			return staleErr(vault, err)
-		}
-	}
-	for _, hs := range st.Heads {
-		if hs.Vault != vault {
-			continue
-		}
-		raw, err := x.conn.GetHeads(ctx, vault, hs.Seq+1)
-		if err != nil {
-			return err
-		}
-		for _, b := range raw {
-			rec, err := sync.DecodeHeadRecord(b)
-			if err != nil {
-				return err
-			}
-			sh, err := items.DecodeSignedHead(rec.Head)
-			if err != nil {
-				return err
-			}
-			a := sh.Head.Author
-			if logs.ID(a.Account) != l.Account() {
-				continue
-			}
-			if l.EpochAt(a.Ref.Seq).Epoch < cur {
-				return staleErr(vault, fmt.Errorf("%w: head %d", logs.ErrStaleIdentity, sh.Head.Seq))
-			}
-		}
-	}
-	return nil
-}
-
-func staleErr(vault logs.ID, err error) error {
-	return fmt.Errorf("vault %s: objects signed with the superseded identity appeared after the position validated "+
-		"before the rotation; the vault is not re-anchored (possible forgery by the removed authority, 03 AN-2): %w",
-		shortID(vault), err)
+	return x.reanchorVault(ctx, vault)
 }
 
 // emptyHead writes a head without item changes by the current identity (HD-8), which anchors the heads written
@@ -434,9 +360,62 @@ func (x *device) reanchor(ctx context.Context) error {
 		return err
 	}
 	for _, v := range dir {
-		if err := x.anchorVault(ctx, v.id); err != nil {
+		if err := x.reanchorVault(ctx, v.id); err != nil {
 			return fmt.Errorf("vault %s: %w", v.name, err)
 		}
 	}
+	for _, v := range x.shared {
+		if err := x.reanchorVault(ctx, v); err != nil {
+			return fmt.Errorf("vault %s: %w", x.vaultName(v), err)
+		}
+	}
+	orgs, err := x.records(orgTag)
+	if err != nil {
+		return err
+	}
+	for _, r := range orgs {
+		org, ok := idField(r, orgLabel)
+		if !ok {
+			continue
+		}
+		// An org log with own entries signed by the superseded identity waits for this anchor (AN-1); a member
+		// that is no admin cannot anchor and is skipped (AnchorOrg validates the signer, SR-4).
+		err := x.eng.AnchorOrg(ctx, x.d, org)
+		if errors.Is(err, logs.ErrUnauthorised) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("org %s: %w", r.name, err)
+		}
+	}
 	return nil
+}
+
+// reanchorVault re-anchors one vault after the own rotation (03 AN-2, 05 §6 step 5): in a vault the account
+// administers a vault rotation by the new identity (new TK, envelopes to every other principal; it anchors the log),
+// then an empty head (HD-8); in a vault where the account only writes, the empty head. core/sync checks before the
+// rotation that no entry or head signed with a superseded identity appeared after the positions validated before
+// the rotation (logs.ErrStaleIdentity, OI-37): such objects may be forgeries by the removed authority.
+func (x *device) reanchorVault(ctx context.Context, vault logs.ID) error {
+	err := x.eng.RotateVault(ctx, x.d, vault)
+	if errors.Is(err, logs.ErrUnauthorised) {
+		err = nil // not an admin: the log needs no anchor from this account
+	}
+	if err != nil {
+		return staleErr(vault, err)
+	}
+	if err := x.syncSecretsVault(ctx, vault); err != nil && !errors.Is(err, logs.ErrAnchorPending) {
+		return err
+	}
+	return x.emptyHead(ctx, vault)
+}
+
+// staleErr explains logs.ErrStaleIdentity from a re-anchoring; other errors pass unchanged.
+func staleErr(vault logs.ID, err error) error {
+	if !errors.Is(err, logs.ErrStaleIdentity) {
+		return err
+	}
+	return fmt.Errorf("vault %s: objects signed with the superseded identity appeared after the position validated "+
+		"before the rotation; the vault is not re-anchored (possible forgery by the removed authority, 03 AN-2): %w",
+		shortID(vault), err)
 }

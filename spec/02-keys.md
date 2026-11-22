@@ -254,8 +254,10 @@ removed.
 
 ## 12. Pins, safety numbers, CA
 
-- PN-1: a client **pins** another account by its `AccountRef` (genesis kid). Pin state is `tofu` (first seen through the
-  server) or `verified` (safety number or QR compared, 01 §11). Pins live in client state (07) and, for durability,
+- PN-1: a client **pins** another account by its `AccountRef` (genesis kid). Pin state is `seen` (learned only while
+  validating signatures or authors; kept for key-change detection, never counts for OL-4), `tofu` (accepted by the
+  user as first seen through the server: an explicit contact, a grant, the owner of a joined org) or `verified`
+  (safety number or QR compared, 01 §11). Pins live in client state (07) and, for durability,
   as items in the personal vault.
 - PN-2: identity rotations of a pinned account are authenticated by its account log from the pinned genesis; they do
   not reset the pin. The UI notifies about them (G4) without asking for re-verification.

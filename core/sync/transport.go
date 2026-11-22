@@ -68,15 +68,30 @@ type RecoveryMaterial struct {
 	Envelopes []Envelope
 }
 
+// Membership is a vault or org in which the server lists the own account, with the server-side role. It is a hint
+// for discovery: the client trusts only its validated vault and org logs.
+type Membership struct {
+	ID   ID
+	Role string
+}
+
+// OrgInvite is an invitation to an org as the server lists it to the org's admins: its id and, once redeemed, the
+// account that redeemed it (zero while open).
+type OrgInvite struct {
+	ID         ID
+	RedeemedBy ID
+}
+
 // Transport is the only way a client reaches a server (spec/harness.md). Every payload is opaque bytes; nothing a
 // Transport returns is trusted. The Connect client (core/client, contract in api/) and the harness (testing/harness) implement it.
 // A Transport is bound to one authenticated session of one account; operations marked public work without one.
 // Refusals are the transport errors of this package (ErrConflict, ErrSequence, ErrNotFound, ErrForbidden,
 // ErrRateLimited, ErrTooLarge). List results are complete (implementations follow server pages).
 type Transport interface {
-	// GetLog returns the encoded entries of a log from seq from on (account, org or vault log).
+	// GetLog returns the encoded entries of a log from seq from on: the own account log, another account's log
+	// (co-members and authors only), an org log (members) or a vault log (members).
 	GetLog(ctx context.Context, log logs.LogID, from uint64) ([][]byte, error)
-	// AppendLog appends an entry to the own account log or to a vault log (vault admins).
+	// AppendLog appends an entry to the own account log, an org log (org admins) or a vault log (vault admins).
 	AppendLog(ctx context.Context, log logs.LogID, e Append) error
 
 	// CreateVault registers a vault id with the caller as owner.
@@ -120,4 +135,33 @@ type Transport interface {
 	PutGossip(ctx context.Context, record []byte) error
 	// GetGossip returns the gossip records of the own account.
 	GetGossip(ctx context.Context) ([][]byte, error)
+
+	// Sharing (phase 2, 05 §8, §9). Memberships are the server's access mirror, which clients maintain from the
+	// entries they append; the server cannot check them.
+
+	// ListVaults returns the vaults in which the server lists the own account.
+	ListVaults(ctx context.Context) ([]Membership, error)
+	// SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). A new
+	// member must share an org with the caller.
+	SetVaultMember(ctx context.Context, vault, account ID, role string) error
+	// PutVaultEnvelope stores a TK envelope for a member account of a vault (vault admins); logSeq is the seq of the
+	// grant or rotate it belongs to (a hint).
+	PutVaultEnvelope(ctx context.Context, vault, account ID, logSeq uint64, payload []byte) (uint64, error)
+	// GetVaultEnvelopes returns the TK envelopes addressed to the own account in a vault after a cursor.
+	GetVaultEnvelopes(ctx context.Context, vault ID, after uint64) ([]Envelope, error)
+	// PutMachineEnvelope stores a TK envelope for a machine granted the vault (vault admins).
+	PutMachineEnvelope(ctx context.Context, vault, machine ID, logSeq uint64, payload []byte) (uint64, error)
+	// CreateOrg registers an org id with the caller as owner (before the org genesis is appended).
+	CreateOrg(ctx context.Context, org ID) error
+	// ListOrgs returns the orgs in which the server lists the own account.
+	ListOrgs(ctx context.Context) ([]Membership, error)
+	// SetOrgMember changes the server-side role of a current org member ("" removes it; org admins).
+	SetOrgMember(ctx context.Context, org, account ID, role string) error
+	// CreateOrgInvite stores an invitation: the hash H(LABEL("org-invite") ‖ secret) of the secret the inviter
+	// hands to the invitee out of band (org admins).
+	CreateOrgInvite(ctx context.Context, org, invite ID, tokenHash Hash) error
+	// RedeemOrgInvite redeems an invitation with its secret; the own account becomes a server-side org member.
+	RedeemOrgInvite(ctx context.Context, org ID, secret []byte) error
+	// ListOrgInvites returns the open and recently redeemed invitations of an org (org admins).
+	ListOrgInvites(ctx context.Context, org ID) ([]OrgInvite, error)
 }

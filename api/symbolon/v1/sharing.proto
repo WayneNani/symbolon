@@ -1,0 +1,292 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+import "symbolon/v1/common.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// SharingService carries sharing between accounts (spec/05 §8, §9; phase 2): other accounts' logs for co-members,
+// org logs, the server-side access mirror of vault and org membership, TK envelopes addressed to other accounts and
+// org invitations.
+//
+// The server cannot verify signatures, so every membership it stores is a claim of a client and only an
+// access-control hint: who may read which opaque bytes. Clients enforce the real rules from the validated vault and
+// org logs (VL-3, VL-4, OL-3, OL-4) and treat everything served here as untrusted.
+//
+// Linking rule (consent): an account becomes visible to another only through a shared vault or org. Org membership
+// starts only by redeeming an invitation (the invitee's consent); a vault admin may add an account to the vault's
+// member list only if it already shares an org with the admin or is a member of that vault.
+service SharingService {
+  // GetPeerAccountLog returns another account's log from from_seq on, if the caller shares a vault or an org with
+  // that account, or that account signed log entries or heads of a vault or org the caller belongs to (an author).
+  // Otherwise the account is invisible (NotFound) and the caller cannot tell whether it exists.
+  rpc GetPeerAccountLog(GetPeerAccountLogRequest) returns (GetPeerAccountLogResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // ListVaults returns the vaults in which the server lists the caller as member, with the server-side role.
+  rpc ListVaults(ListVaultsRequest) returns (ListVaultsResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). The
+  // client derives it from the vault-log grant, set-role or revoke it appends; the server cannot check that.
+  rpc SetVaultMember(SetVaultMemberRequest) returns (SetVaultMemberResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // PutVaultEnvelope stores a TK envelope (spec/02 §10 op "tk") addressed to a member account of a vault the caller
+  // administers.
+  rpc PutVaultEnvelope(PutVaultEnvelopeRequest) returns (PutVaultEnvelopeResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // GetVaultEnvelopes returns the TK envelopes addressed to the caller in a vault after a cursor. Every returned
+  // envelope is recorded in the audit log.
+  rpc GetVaultEnvelopes(GetVaultEnvelopesRequest) returns (GetVaultEnvelopesResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // CreateOrg registers an org id with the caller as owner; the caller then appends the org genesis.
+  rpc CreateOrg(CreateOrgRequest) returns (CreateOrgResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // AppendOrgLogEntry appends to an org log; only server-side owners and admins of the org may.
+  rpc AppendOrgLogEntry(AppendOrgLogEntryRequest) returns (AppendOrgLogEntryResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // GetOrgLog returns an org log from from_seq on (members only).
+  rpc GetOrgLog(GetOrgLogRequest) returns (GetOrgLogResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // ListOrgs returns the orgs in which the server lists the caller as member, with the server-side role.
+  rpc ListOrgs(ListOrgsRequest) returns (ListOrgsResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // SetOrgMember changes the server-side role of a current member of an org the caller owns or administers (""
+  // removes it), mirroring an org-log set-role or remove-member. New members arrive only through invitations.
+  rpc SetOrgMember(SetOrgMemberRequest) returns (SetOrgMemberResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // CreateOrgInvite stores an invitation to an org the caller owns or administers: the hash of a secret the
+  // client generated and hands to the invitee out of band (at most 32 open per org, valid 7 days).
+  rpc CreateOrgInvite(CreateOrgInviteRequest) returns (CreateOrgInviteResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // RedeemOrgInvite redeems an invitation with its secret, once: the caller becomes a server-side member of the
+  // org, so that it can read the org log and the admins can read its account log and admit it (add-member).
+  rpc RedeemOrgInvite(RedeemOrgInviteRequest) returns (RedeemOrgInviteResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // ListOrgInvites returns the open and redeemed invitations of an org the caller owns or administers.
+  rpc ListOrgInvites(ListOrgInvitesRequest) returns (ListOrgInvitesResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+}
+
+message GetPeerAccountLogRequest {
+  bytes account_id = 1 [(buf.validate.field).bytes.len = 16];
+  uint64 from_seq = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 256 entries, 0 means 64. A page also ends after 8 MiB of entries.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message GetPeerAccountLogResponse {
+  repeated LogEntry entries = 1;
+  bool has_more = 2;
+}
+
+message ListVaultsRequest {
+  // Vault id of the last vault of the previous page; empty for the first page.
+  bytes after_vault_id = 1 [(buf.validate.field).cel = {
+    id: "list_vaults.after"
+    message: "must be empty or 16 bytes"
+    expression: "size(this) == 0 || size(this) == 16"
+  }];
+  // 1 to 256 vaults, 0 means 64.
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message Membership {
+  bytes id = 1;
+  string role = 2;
+}
+
+message ListVaultsResponse {
+  repeated Membership vaults = 1;
+  bool has_more = 2;
+}
+
+message SetVaultMemberRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes account_id = 2 [(buf.validate.field).bytes.len = 16];
+  // "read", "write", "admin", or "" to remove the account.
+  string role = 3 [(buf.validate.field).string = {
+    in: [
+      "",
+      "read",
+      "write",
+      "admin"
+    ]
+  }];
+}
+
+message SetVaultMemberResponse {}
+
+message PutVaultEnvelopeRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  // The member account the envelope is addressed to.
+  bytes account_id = 2 [(buf.validate.field).bytes.len = 16];
+  bytes envelope_id = 3 [(buf.validate.field).bytes.len = 16];
+  // Seq of the vault-log entry the envelope belongs to (grant or rotate); a hint, clients do not trust it.
+  uint64 log_seq = 4 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  bytes payload = 5 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 327680
+  }];
+}
+
+message PutVaultEnvelopeResponse {
+  uint64 cursor = 1;
+}
+
+message GetVaultEnvelopesRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  // cursor of the last envelope the caller holds; 0 for all.
+  uint64 after_cursor = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 64 envelopes, 0 means 16.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 64
+  }];
+}
+
+message VaultEnvelope {
+  bytes envelope_id = 1;
+  uint64 log_seq = 2;
+  bytes payload = 3;
+  uint64 cursor = 4;
+}
+
+message GetVaultEnvelopesResponse {
+  repeated VaultEnvelope envelopes = 1;
+  bool has_more = 2;
+}
+
+message CreateOrgRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message CreateOrgResponse {}
+
+message AppendOrgLogEntryRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  LogAppend entry = 2 [(buf.validate.field).required = true];
+}
+
+message AppendOrgLogEntryResponse {}
+
+message GetOrgLogRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  uint64 from_seq = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 256 entries, 0 means 64. A page also ends after 8 MiB of entries.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message GetOrgLogResponse {
+  repeated LogEntry entries = 1;
+  bool has_more = 2;
+}
+
+message ListOrgsRequest {
+  // Org id of the last org of the previous page; empty for the first page.
+  bytes after_org_id = 1 [(buf.validate.field).cel = {
+    id: "list_orgs.after"
+    message: "must be empty or 16 bytes"
+    expression: "size(this) == 0 || size(this) == 16"
+  }];
+  // 1 to 256 orgs, 0 means 64.
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message ListOrgsResponse {
+  repeated Membership orgs = 1;
+  bool has_more = 2;
+}
+
+message SetOrgMemberRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes account_id = 2 [(buf.validate.field).bytes.len = 16];
+  // "member", "admin", "owner", or "" to remove the account.
+  string role = 3 [(buf.validate.field).string = {
+    in: [
+      "",
+      "member",
+      "admin",
+      "owner"
+    ]
+  }];
+}
+
+message SetOrgMemberResponse {}
+
+message CreateOrgInviteRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes invite_id = 2 [(buf.validate.field).bytes.len = 16];
+  // H(LABEL("org-invite") || secret) of the 16-byte secret the invitee receives out of band.
+  bytes token_hash = 3 [(buf.validate.field).bytes.len = 32];
+}
+
+message CreateOrgInviteResponse {
+  google.protobuf.Timestamp expires_at = 1;
+}
+
+message RedeemOrgInviteRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes secret = 2 [(buf.validate.field).bytes.len = 16];
+}
+
+message RedeemOrgInviteResponse {}
+
+message ListOrgInvitesRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  // 1 to 32 invitations, 0 means 32 (at most 32 are open per org; redeemed ones are listed for 7 days).
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 32
+  }];
+}
+
+message OrgInvite {
+  bytes invite_id = 1;
+  google.protobuf.Timestamp expires_at = 2;
+  // The account that redeemed the invitation; empty while it is open.
+  bytes redeemed_by = 3;
+}
+
+message ListOrgInvitesResponse {
+  repeated OrgInvite invites = 1;
+}

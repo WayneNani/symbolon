@@ -34,16 +34,19 @@ var invariants = []struct{ name, sql string }{
 		   and (p.proname <> all (array[
 		          -- identity and access helpers: read tables past the policies that call them
 		          'current_account_id', 'vault_role', 'recovery_account', 'current_machine', 'machine_account',
-		          'machine_vault',
+		          'machine_vault', 'org_role', 'may_read_account',
 		          -- triggers: audit rows, owner membership, continuity checks independent of read rights
-		          'audit', 'vault_add_owner', 'check_log_chain', 'check_head_chain', 'check_item_rev',
+		          'audit', 'vault_add_owner', 'org_add_owner', 'check_log_chain', 'check_head_chain', 'check_item_rev',
 		          -- requests without an account identity: sign-in, account creation, recovery, pairing
 		          'create_account', 'resolve_account', 'create_challenge', 'take_challenge', 'signin_authority',
 		          'login_credentials', 'record_credential_use', 'create_session', 'session_by_token',
 		          'begin_recovery', 'create_pairing', 'take_rendezvous_response', 'use_nonce',
 		          'signin_machine', 'create_machine_session', 'create_machine_request',
+		          -- membership mirror changes with their own checks (vault and org admins, invitations)
+		          'set_vault_member', 'set_org_member', 'create_org_invite', 'redeem_org_invite',
 		          -- the only, audited ways to ciphertext columns
-		          'fetch_item_blobs', 'fetch_envelopes', 'fetch_recovery_envelopes', 'fetch_machine_envelopes'])
+		          'fetch_item_blobs', 'fetch_envelopes', 'fetch_recovery_envelopes', 'fetch_machine_envelopes',
+		          'fetch_vault_envelopes'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},
@@ -96,7 +99,7 @@ var invariants = []struct{ name, sql string }{
 		                               'machines'])`},
 	{"logs, heads and blobs are append-only for the runtime role", `
 		select t from unnest(array['app.log_entries', 'app.vault_heads', 'app.item_blobs', 'app.envelopes',
-		                           'app.machine_envelopes']) t
+		                           'app.machine_envelopes', 'app.vault_envelopes']) t
 		 where has_any_column_privilege('app_rw', t, 'UPDATE')`},
 	{"session tokens are only reachable by hash, and the session key is not readable", `
 		select 'sessions.' || a.attname from pg_attribute a
@@ -120,7 +123,7 @@ var invariants = []struct{ name, sql string }{
 		   and has_column_privilege('app_rw', c.oid, a.attnum, 'SELECT')`},
 	{"known ciphertext columns stay marked sensitive", `
 		select v.t || '.' || v.c from (values ('item_blobs', 'blob'), ('envelopes', 'payload'),
-		                                   ('machine_envelopes', 'payload')) v (t, c)
+		                                   ('machine_envelopes', 'payload'), ('vault_envelopes', 'payload')) v (t, c)
 		 where not exists (select 1 from pg_attribute a
 		                    where a.attrelid = ('app.' || v.t)::regclass and a.attname = v.c
 		                      and col_description(a.attrelid, a.attnum) like 'sensitive:%')`},

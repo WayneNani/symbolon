@@ -66,6 +66,11 @@ all of these.
   authority history (CF-5); a well-crafted fork that the user does not recognise as such is accepted. The same applies
   to an existing device that missed a rotation before the removed secret leaked, until it sees gossip or a newer head.
   Optional `largeBlob` heads (CF-6) and witnesses (phase 4) narrow this further.
+- **Fork resolution on a device that missed a removal (formal finding F3).** A resolution must carry the removals
+  of every abandoned branch over (03 FR-5, 05 §5 step 4). If the server withholds the abandoned branch's removal from
+  the resolving device as well, that device's rotation seals the new AK to the removed authority: it is then a device
+  that missed a rotation (the F1/G7 class above). Clients on the abandoned branch refuse such a resolution and stay
+  stopped; the user must resolve from a device on the branch that holds the removal (availability only).
 - **Forking across users:** different users can be shown different consistent histories of a shared vault. Own
   devices cross-check from phase 1 (07 §7); across users only through gossip or a transparency log (phase 4).
 - **Stale peer views (AN-3, HD-9):** a client that has not seen a peer's identity rotation, or a writer that has not

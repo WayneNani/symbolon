@@ -76,13 +76,17 @@ func hashBytes(h *sync.Hash) []byte {
 	return h[:]
 }
 
-// GetLog implements sync.Transport: the own account log and vault logs, page by page. Other accounts' logs and
-// org logs are phase 2 (ErrUnimplemented).
+// GetLog implements sync.Transport, page by page: the own account log, another account's log (co-members and
+// authors, SharingService), org logs and vault logs.
 func (s *Session) GetLog(ctx context.Context, log logs.LogID, from uint64) ([][]byte, error) {
 	switch log.Kind {
 	case logs.KindAccount:
 		if log.ID != s.Account() {
-			return nil, ErrUnimplemented
+			return s.collectLog(from, func(seq uint64) ([]*symbolonv1.LogEntry, bool, error) {
+				r, err := unary(ctx, s, s.svc.share.GetPeerAccountLog, &symbolonv1.GetPeerAccountLogRequest{
+					AccountId: log.ID[:], FromSeq: seq, PageSize: logPage})
+				return r.GetEntries(), r.GetHasMore(), err
+			})
 		}
 		return s.collectLog(from, func(seq uint64) ([]*symbolonv1.LogEntry, bool, error) {
 			r, err := unary(ctx, s, s.svc.account.GetAccountLog, &symbolonv1.GetAccountLogRequest{FromSeq: seq,
@@ -92,6 +96,12 @@ func (s *Session) GetLog(ctx context.Context, log logs.LogID, from uint64) ([][]
 	case logs.KindVault:
 		return s.collectLog(from, func(seq uint64) ([]*symbolonv1.LogEntry, bool, error) {
 			r, err := unary(ctx, s, s.svc.vault.GetVaultLog, &symbolonv1.GetVaultLogRequest{VaultId: log.ID[:],
+				FromSeq: seq, PageSize: logPage})
+			return r.GetEntries(), r.GetHasMore(), err
+		})
+	case logs.KindOrg:
+		return s.collectLog(from, func(seq uint64) ([]*symbolonv1.LogEntry, bool, error) {
+			r, err := unary(ctx, s, s.svc.share.GetOrgLog, &symbolonv1.GetOrgLogRequest{OrgId: log.ID[:],
 				FromSeq: seq, PageSize: logPage})
 			return r.GetEntries(), r.GetHasMore(), err
 		})
@@ -128,7 +138,7 @@ func (s *Session) collectLog(from uint64, page func(uint64) ([]*symbolonv1.LogEn
 	}
 }
 
-// AppendLog implements sync.Transport: the own account log or a vault log. An append that loses the race to an
+// AppendLog implements sync.Transport: the own account log, an org log or a vault log. An append that loses the race to an
 // identical entry (a repeated request, or the genesis that CreateAccount stored) succeeds. Every add-authority
 // entry appended to the account log is registered with the server, so that the new authority can sign in (spec/05
 // §1 step 6; PR-5 before the pairing response; §4 step 7).
@@ -147,6 +157,9 @@ func (s *Session) AppendLog(ctx context.Context, log logs.LogID, e sync.Append) 
 	case logs.KindVault:
 		_, err = unary(ctx, s, s.svc.vault.AppendVaultLogEntry, &symbolonv1.AppendVaultLogEntryRequest{
 			VaultId: log.ID[:], Entry: entry})
+	case logs.KindOrg:
+		_, err = unary(ctx, s, s.svc.share.AppendOrgLogEntry, &symbolonv1.AppendOrgLogEntryRequest{
+			OrgId: log.ID[:], Entry: entry})
 	default:
 		return ErrUnimplemented
 	}
@@ -156,7 +169,7 @@ func (s *Session) AppendLog(ctx context.Context, log logs.LogID, e sync.Append) 
 	if err != nil {
 		return err
 	}
-	if log.Kind == logs.KindVault {
+	if log.Kind != logs.KindAccount {
 		return nil
 	}
 	return s.register(ctx, e.Bytes)

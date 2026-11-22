@@ -383,9 +383,11 @@ func (l *AccountLog) ForkPoint(served []*Entry) (uint64, bool) {
 //
 //   - B replays from genesis (LV, AL) and contains a resolve-fork whose abandoned position is exactly A's entry at f;
 //   - its signer is a recovery authority that is active at A's head (never removed in A) and was active after f − 1;
-//   - no entry of B from f up to the resolve-fork is signed by an authority that A lists as removed;
+//   - no entry of B from f to its head is signed by an authority that A lists as removed;
 //   - every remove-authority in B from f on that removes an authority active at A's head is signed by an authority
-//     active at A's head.
+//     active at A's head;
+//   - no authority that A lists as removed is active in B at the first rotate after the resolve-fork or later (at
+//     B's head while B has no such rotate): the resolution carries A's removals over (formal finding F3).
 //
 // Otherwise the copy is unchanged and the result is ErrFork (rule FR-5). On success the copy is B.
 func (l *AccountLog) Resolve(served []*Entry) (Resolution, error) {
@@ -444,17 +446,41 @@ func (l *AccountLog) checkResolution(cand *AccountLog, f, rf uint64) error {
 	if !a.ActiveAt(f - 1) {
 		return fail("FR-5", rf, ErrFork)
 	}
-	for s := f; s < rf; s++ {
+	for s := f; s < cand.Len(); s++ {
 		if l.signedByRemoved(cand.entries[s]) {
 			return fail("FR-5", s, ErrFork)
 		}
-	}
-	for s := f; s < cand.Len(); s++ {
 		if !l.removalAllowed(cand.entries[s]) {
 			return fail("FR-5", s, ErrFork)
 		}
 	}
+	return l.removalsCarried(cand, rf)
+}
+
+// removalsCarried checks FR-5 (vi): from the first rotate after the resolve-fork at rf on (or at the candidate's
+// head if it has none yet), no authority whose kid the own copy lists as removed is active in the candidate. The
+// resolution must carry the own branch's removals over (05 §5 step 4); otherwise its rotation would seal the new AK
+// to an authority this branch removed (formal finding F3).
+func (l *AccountLog) removalsCarried(cand *AccountLog, rf uint64) error {
+	from := cand.firstRotateAfter(rf)
+	for _, k := range l.RemovedKids() {
+		for s := from; s < cand.Len(); s++ {
+			if _, active := cand.ActiveAt(k, "", s); active {
+				return fail("FR-5", s, ErrFork)
+			}
+		}
+	}
 	return nil
+}
+
+// firstRotateAfter returns the seq of the first rotate after seq s, or the seq of the last entry if there is none.
+func (l *AccountLog) firstRotateAfter(s uint64) uint64 {
+	for i := s + 1; i < l.Len(); i++ {
+		if l.entries[i].Type == TypeRotate {
+			return i
+		}
+	}
+	return l.Len() - 1
 }
 
 // signedByRemoved reports whether one of the entry's signatures is by an authority that the copy lists as removed.

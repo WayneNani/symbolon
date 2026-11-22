@@ -1,0 +1,230 @@
+package api_test
+
+import (
+	"context"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
+	"github.com/WayneNani/symbolon/server/internal/auth"
+	"github.com/WayneNani/symbolon/server/internal/store"
+)
+
+// orgOf creates an org owned by c with its genesis and returns its id.
+func orgOf(c *client) store.ID {
+	ctx := context.Background()
+	org := randID()
+	must(c.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: org[:]})))
+	g, _ := appendEntry(0, nil)
+	must(c.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g})))
+	return org
+}
+
+// join lets c redeem a fresh invitation of admin's org.
+func join(admin, c *client, org store.ID) {
+	ctx := context.Background()
+	secret := randBytes(16)
+	must(admin.share.CreateOrgInvite(ctx, req(&symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: randBytes(16),
+		TokenHash: auth.OrgInviteHash(secret)})))
+	must(c.share.RedeemOrgInvite(ctx, req(&symbolonv1.RedeemOrgInviteRequest{OrgId: org[:], Secret: secret})))
+}
+
+func vaultOf(c *client) store.ID {
+	ctx := context.Background()
+	v := randID()
+	must(c.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: v[:]})))
+	g, _ := appendEntry(0, nil)
+	must(c.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: v[:], Entry: g})))
+	return v
+}
+
+func peerLog(c *client, of store.ID) error {
+	_, err := c.share.GetPeerAccountLog(context.Background(), req(&symbolonv1.GetPeerAccountLogRequest{AccountId: of[:]}))
+	return err
+}
+
+func setMember(c *client, vault, account store.ID, role string) error {
+	_, err := c.share.SetVaultMember(context.Background(), req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:],
+		AccountId: account[:], Role: role}))
+	return err
+}
+
+// TestSharingConsent: accounts see each other only through a shared org or vault, and org membership starts only
+// with a redeemed invitation (the linking rule of SharingService).
+func TestSharingConsent(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob, carol := e.signUp("alice"), e.signUp("bob"), e.signUp("carol")
+	vault := vaultOf(alice)
+
+	expect(t, "alice reads bob before any link", peerLog(alice, bob.account), connect.CodeNotFound)
+	expect(t, "alice reads her own log", peerLog(alice, alice.account), 0)
+	expect(t, "alice adds a stranger to her vault", setMember(alice, vault, bob.account, "read"), connect.CodePermissionDenied)
+	expect(t, "unknown account", peerLog(alice, randID()), connect.CodeNotFound)
+
+	org := orgOf(alice)
+	expect(t, "bob reads the org log before joining", func() error {
+		_, err := bob.share.GetOrgLog(ctx, req(&symbolonv1.GetOrgLogRequest{OrgId: org[:]}))
+		return err
+	}(), connect.CodePermissionDenied)
+	_, err := bob.share.RedeemOrgInvite(ctx, req(&symbolonv1.RedeemOrgInviteRequest{OrgId: org[:], Secret: randBytes(16)}))
+	expect(t, "redeem with a wrong secret", err, connect.CodeNotFound)
+
+	secret := randBytes(16)
+	must(alice.share.CreateOrgInvite(ctx, req(&symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: randBytes(16),
+		TokenHash: auth.OrgInviteHash(secret)})))
+	inv := must(alice.share.ListOrgInvites(ctx, req(&symbolonv1.ListOrgInvitesRequest{OrgId: org[:]}))).Msg.GetInvites()
+	if len(inv) != 1 || len(inv[0].GetRedeemedBy()) != 0 {
+		t.Fatalf("open invitations: %v", inv)
+	}
+	must(bob.share.RedeemOrgInvite(ctx, req(&symbolonv1.RedeemOrgInviteRequest{OrgId: org[:], Secret: secret})))
+	_, err = carol.share.RedeemOrgInvite(ctx, req(&symbolonv1.RedeemOrgInviteRequest{OrgId: org[:], Secret: secret}))
+	expect(t, "redeem twice", err, connect.CodeNotFound)
+	inv = must(alice.share.ListOrgInvites(ctx, req(&symbolonv1.ListOrgInvitesRequest{OrgId: org[:]}))).Msg.GetInvites()
+	if len(inv) != 1 || store.ID(inv[0].GetRedeemedBy()) != bob.account {
+		t.Fatalf("redeemed invitation: %v", inv)
+	}
+	if got := must(bob.share.ListOrgInvites(ctx, req(&symbolonv1.ListOrgInvitesRequest{OrgId: org[:]}))).Msg.GetInvites(); len(got) != 0 {
+		t.Fatalf("a member sees the invitations: %v", got)
+	}
+
+	expect(t, "alice reads bob after he joined", peerLog(alice, bob.account), 0)
+	expect(t, "bob reads alice", peerLog(bob, alice.account), 0)
+	expect(t, "carol still reads nobody", peerLog(carol, alice.account), connect.CodeNotFound)
+	if _, err := bob.share.GetOrgLog(ctx, req(&symbolonv1.GetOrgLogRequest{OrgId: org[:]})); err != nil {
+		t.Fatal(err)
+	}
+	orgs := must(bob.share.ListOrgs(ctx, req(&symbolonv1.ListOrgsRequest{}))).Msg.GetOrgs()
+	if len(orgs) != 1 || store.ID(orgs[0].GetId()) != org || orgs[0].GetRole() != "member" {
+		t.Fatalf("bob's orgs: %v", orgs)
+	}
+
+	// Members cannot append to the org log (only server-side owners and admins).
+	g, _ := appendEntry(1, randBytes(32))
+	_, err = bob.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g}))
+	expect(t, "a member appends", err, connect.CodePermissionDenied)
+
+	// Now alice may add bob to her vault; bob then sees the vault, the vault co-membership keeps the link.
+	if err := setMember(alice, vault, bob.account, "read"); err != nil {
+		t.Fatal(err)
+	}
+	vaults := must(bob.share.ListVaults(ctx, req(&symbolonv1.ListVaultsRequest{}))).Msg.GetVaults()
+	if len(vaults) != 1 || store.ID(vaults[0].GetId()) != vault || vaults[0].GetRole() != "read" {
+		t.Fatalf("bob's vaults: %v", vaults)
+	}
+	expect(t, "a reader changes roles", setMember(bob, vault, bob.account, "admin"), connect.CodePermissionDenied)
+	expect(t, "the last admin leaves", setMember(alice, vault, alice.account, ""), connect.CodeInvalidArgument)
+	expect(t, "promote bob", setMember(alice, vault, bob.account, "admin"), 0)
+	expect(t, "alice leaves, bob stays admin", setMember(bob, vault, alice.account, ""), 0)
+	expect(t, "alice is no admin any more", setMember(alice, vault, bob.account, ""), connect.CodePermissionDenied)
+
+	// Org roles: only current members change; an owner remains.
+	set := func(c *client, account store.ID, role string) error {
+		_, err := c.share.SetOrgMember(ctx, req(&symbolonv1.SetOrgMemberRequest{OrgId: org[:], AccountId: account[:], Role: role}))
+		return err
+	}
+	expect(t, "carol is no member", set(alice, carol.account, "member"), connect.CodeNotFound)
+	expect(t, "bob is no admin", set(bob, bob.account, "owner"), connect.CodePermissionDenied)
+	expect(t, "the last owner leaves", set(alice, alice.account, ""), connect.CodeInvalidArgument)
+	expect(t, "make bob admin", set(alice, bob.account, "admin"), 0)
+	g, _ = appendEntry(1, randBytes(32))
+	_, err = bob.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g}))
+	expect(t, "an admin appends with a wrong prev", err, connect.CodeFailedPrecondition)
+	expect(t, "remove bob", set(alice, bob.account, ""), 0)
+	expect(t, "bob after removal: alice left the vault, no link remains", peerLog(alice, bob.account), connect.CodeNotFound)
+}
+
+// TestSharingEnvelopes: TK envelopes go to member accounts of a vault and are read only by their recipient.
+func TestSharingEnvelopes(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob, carol := e.signUp("alice"), e.signUp("bob"), e.signUp("carol")
+	org := orgOf(alice)
+	join(alice, bob, org)
+	join(alice, carol, org)
+	vault := vaultOf(alice)
+	put := func(to store.ID, payload string) error {
+		_, err := alice.share.PutVaultEnvelope(ctx, req(&symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: to[:],
+			EnvelopeId: randBytes(16), LogSeq: 1, Payload: []byte(payload)}))
+		return err
+	}
+	expect(t, "envelope to a non-member", put(bob.account, "x"), connect.CodePermissionDenied)
+	if err := setMember(alice, vault, bob.account, "read"); err != nil {
+		t.Fatal(err)
+	}
+	if err := setMember(alice, vault, carol.account, "write"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		if err := put(bob.account, "env-"+string(rune('a'+i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := put(carol.account, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	id := randBytes(16)
+	must(alice.share.PutVaultEnvelope(ctx, req(&symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: bob.account[:],
+		EnvelopeId: id, Payload: []byte("dup")})))
+	_, err := alice.share.PutVaultEnvelope(ctx, req(&symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: bob.account[:],
+		EnvelopeId: id, Payload: []byte("dup")}))
+	expect(t, "same envelope id", err, connect.CodeAlreadyExists)
+
+	res := must(bob.share.GetVaultEnvelopes(ctx, req(&symbolonv1.GetVaultEnvelopesRequest{VaultId: vault[:], PageSize: 8})))
+	if len(res.Msg.GetEnvelopes()) != 8 || !res.Msg.GetHasMore() || res.Msg.GetEnvelopes()[0].GetLogSeq() != 1 {
+		t.Fatalf("first page: %d %v", len(res.Msg.GetEnvelopes()), res.Msg.GetHasMore())
+	}
+	after := res.Msg.GetEnvelopes()[7].GetCursor()
+	res = must(bob.share.GetVaultEnvelopes(ctx, req(&symbolonv1.GetVaultEnvelopesRequest{VaultId: vault[:], AfterCursor: after, PageSize: 64})))
+	if len(res.Msg.GetEnvelopes()) != 13 || res.Msg.GetHasMore() {
+		t.Fatalf("second page: %d", len(res.Msg.GetEnvelopes()))
+	}
+	for _, env := range res.Msg.GetEnvelopes() {
+		if string(env.GetPayload()) == "carol" {
+			t.Fatal("bob reads carol's envelope")
+		}
+	}
+	var fetched int
+	if err := e.db.Admin.QueryRow(ctx, "select count(*) from app.audit_log where table_name = 'vault_envelopes' and op = 'FETCH'").Scan(&fetched); err != nil {
+		t.Fatal(err)
+	}
+	if fetched != 22 { // 8 + 13 returned, plus the look-ahead row of the first page (as app.fetch_envelopes)
+		t.Fatalf("audited fetches: %d", fetched)
+	}
+
+	// A removed member reads no envelopes and no log any more, but stays visible as an author.
+	if err := setMember(alice, vault, bob.account, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, err = bob.share.GetVaultEnvelopes(ctx, req(&symbolonv1.GetVaultEnvelopesRequest{VaultId: vault[:]}))
+	expect(t, "removed member reads envelopes", err, connect.CodePermissionDenied)
+
+	// Authors: carol writes a head, leaves the org and the vault keeps her visible to alice.
+	must(carol.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], HeadHash: randBytes(32), Head: []byte("h")})))
+	if _, err := e.db.Admin.Exec(ctx, "delete from app.org_members where account_id = $1", carol.account); err != nil {
+		t.Fatal(err)
+	}
+	if err := setMember(alice, vault, carol.account, ""); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "alice reads the author carol", peerLog(alice, carol.account), 0)
+	expect(t, "carol no longer reads alice", peerLog(carol, alice.account), connect.CodeNotFound)
+}
+
+// TestOrgInviteLimit: at most 32 open invitations per org.
+func TestOrgInviteLimit(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+	org := orgOf(alice)
+	for range 32 {
+		must(alice.share.CreateOrgInvite(ctx, req(&symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: randBytes(16),
+			TokenHash: randBytes(32)})))
+	}
+	_, err := alice.share.CreateOrgInvite(ctx, req(&symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: randBytes(16),
+		TokenHash: randBytes(32)}))
+	expect(t, "33rd invitation", err, connect.CodeResourceExhausted)
+	_, err = alice.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: org[:]}))
+	expect(t, "org id taken", err, connect.CodeAlreadyExists)
+}

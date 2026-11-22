@@ -886,15 +886,31 @@ func TestAcceptResolutionDistrust(t *testing.T) {
 		t.Fatal("ResolveFork did not distrust p")
 	}
 	ok(t, e.Discard())
-	out, err = d.ResolveFork(ResolveParams{Keep: w.served(), Abandon: own.Account[0].Ref(), Code: codes[0],
-		Envelopes: w.envs, Personal: w.personal()})
+	// Formal finding F3: d resolves keeping the server's branch, on which p was never removed. A resolution that
+	// does not carry e's removal of p over is refused by e (FR-5 vi).
+	keep, keepEnvs := w.served(), w.envs
+	bad, err := d.ResolveFork(ResolveParams{Keep: keep, Abandon: own.Account[0].Ref(), Code: codes[0],
+		Envelopes: keepEnvs, Personal: w.personal()})
+	ok(t, err)
+	_, err = e.AcceptResolution(slices.Concat(keep, bad.Account))
+	is(t, err, logs.ErrFork)
+	ok(t, d.Discard())
+	// With e's branch as served to it (05 §5 step 4), d removes p as well; e accepts.
+	abandoned := slices.Concat(keep[:own.Account[0].Seq], own.Account)
+	out, err = d.ResolveFork(ResolveParams{Keep: keep, Abandon: own.Account[0].Ref(), Code: codes[0],
+		Envelopes: keepEnvs, Personal: w.personal(), Abandoned: abandoned})
 	ok(t, err)
 	w.store(out)
 	_, err = e.AcceptResolution(w.served())
 	ok(t, err)
-	if _, active := e.Log().ActiveByKid(p.Kid()); !active {
-		t.Fatal("p is not active on the accepted branch")
+	if _, active := e.Log().ActiveByKid(p.Kid()); active {
+		t.Fatal("p is active on the accepted branch")
 	}
+	// An AK delivered by a distrusted authority is not adopted.
+	e.distrust[d.Kid()] = true
+	_, err = e.AdoptRotation(w.envs)
+	is(t, err, logs.ErrEnvelope)
+	delete(e.distrust, d.Kid())
 	_, err = e.AdoptRotation(w.envs)
 	ok(t, err)
 	saved := e.Saved()
@@ -915,6 +931,61 @@ func TestAcceptResolutionDistrust(t *testing.T) {
 		}
 		ok(t, dev.Discard())
 	}
+
+	// p's kid re-added under a new id by d (AL-2 allows it, p is not active): e syncs it, never seals an AK to it,
+	// and refuses entries p signs (distrust applies to validation, formal finding F3).
+	rec := logs.AuthorityRecord{ID: logs.NewID(), Kind: logs.AuthorityDevice, Bundle: logs.KeyOf(p.Keys().Bundle()),
+		Name: encryptName(d.ak, d.log.Account(), logs.ID{}, d.log.Epoch().Epoch, "p again"), Storage: logs.StorageHardware}
+	b := newBuilder(d.log, 0)
+	b.add(logs.TypeAddAuthority, logs.AddAuthorityBody{Authority: rec}, d.keys)
+	ok(t, d.commit(b.out))
+	w.entries = append(w.entries, b.out...)
+	ok(t, e.Sync(w.served()))
+	rot, err := e.Rotate(logs.ReasonScheduled, w.personal())
+	ok(t, err)
+	for _, env := range rot.Envelopes {
+		if env.Recipient == p.Kid() {
+			t.Fatal("AK sealed to a distrusted, re-added authority")
+		}
+	}
+	ok(t, e.Discard())
+	b = newBuilder(d.log, 0)
+	b.add(logs.TypeAddCredential, logs.AddCredentialBody{CredentialID: []byte("p"), Name: encryptName(d.ak,
+		d.log.Account(), logs.ID{}, 0, "x")}, p.keys)
+	ok(t, d.commit(b.out))
+	w.entries = append(w.entries, b.out...)
+	is(t, e.Sync(w.served()), logs.ErrUnauthorised)
+}
+
+// TestCarryRemovals: the removals a resolution carries over skip the resolving device, the signing recovery
+// authority, authorities not active on the kept branch and duplicates.
+func TestCarryRemovals(t *testing.T) {
+	w, d := newWorld(t)
+	codes, out, err := d.AddRecoveryCodes()
+	ok(t, err)
+	w.store(out)
+	e := pairWith(t, w, d, "e")
+	l := d.Log()
+	var rk crypto.Kid
+	for _, a := range l.Authorities() {
+		if a.Kind == logs.AuthorityRecovery {
+			rk = a.Kid()
+			break
+		}
+	}
+	ea, _ := l.ActiveByKid(e.Kid())
+	got := carryRemovals(l, []logs.ID{ea.ID}, []crypto.Kid{d.Kid(), rk, e.Kid(), {9}}, d.Kid(), rk)
+	if len(got) != 1 || got[0] != ea.ID {
+		t.Fatalf("carried %v", got)
+	}
+	got = carryRemovals(l, nil, []crypto.Kid{e.Kid()}, d.Kid(), rk)
+	if len(got) != 1 || got[0] != ea.ID {
+		t.Fatalf("carried %v", got)
+	}
+	// ResolveFork refuses an abandoned branch that does not validate.
+	_, err = d.ResolveFork(ResolveParams{Keep: w.served(), Abandon: logs.LogRef{Seq: 1}, Code: codes[0],
+		Envelopes: w.envs, Personal: w.personal(), Abandoned: w.served()[1:]})
+	is(t, err, logs.ErrChain)
 }
 
 // TestOI35Accessors: the per-authority device KEK (02 §7), the per-epoch AK accessor, AKCurrent and the keyring-wrap

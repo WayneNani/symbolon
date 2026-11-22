@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"math"
+	"math/big"
 	"testing"
 )
 
@@ -175,4 +176,34 @@ func FuzzUnmarshal(f *testing.F) {
 			t.Fatalf("accepted non-canonical input %x (re-encoded %x)", data, re)
 		}
 	})
+}
+
+// TestUnmarshalDecodeErrorWins checks that a decoder limit is enforced even when the target already holds a value
+// whose canonical encoding equals the input: the decoder rejects an array above MaxArrayElements before writing
+// the target, so only the decode error (not the canonical re-encoding check) catches it.
+func TestUnmarshalDecodeErrorWins(t *testing.T) {
+	v := make([]bool, 65537)
+	data, err := Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Unmarshal(data, &v); err == nil || errors.Is(err, ErrNotCanonical) {
+		t.Fatal("array above MaxArrayElements accepted or not reported as a decode error:", err)
+	}
+	ok := make([]bool, 65536)
+	data, err = Marshal(ok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Unmarshal(data, &ok); err != nil {
+		t.Fatal("array of MaxArrayElements", err)
+	}
+}
+
+// TestMarshalRejectsTags checks that the encoder never emits a CBOR tag: a big integer outside the CBOR integer
+// range would need tag 2 (bignum).
+func TestMarshalRejectsTags(t *testing.T) {
+	if _, err := Marshal(new(big.Int).Lsh(big.NewInt(1), 70)); err == nil {
+		t.Fatal("bignum encoded with a tag")
+	}
 }

@@ -34,14 +34,9 @@ func checkShape(data []byte, keys []string, inner string) error {
 }
 
 // isVersion1 reports whether x is a map whose key "v" holds the unsigned integer 1.
+// A non-map yields a nil map and a missing or non-integer v yields 0, so both fail the comparison.
 func isVersion1(x any) bool {
-	m, ok := x.(map[any]any)
-	if !ok {
-		return false
-	}
-	v, ok := m["v"].(uint64)
-	if !ok {
-		return false
-	}
+	m, _ := x.(map[any]any)
+	v, _ := m["v"].(uint64)
 	return v == formatVersion
 }

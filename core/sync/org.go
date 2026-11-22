@@ -1,0 +1,567 @@
+package sync
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base32"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/logs"
+)
+
+// Contacts and orgs (02 §12, 03 §6, 05 §8, 07 §2): pins of other accounts and orgs, org logs, invitations.
+
+// pinRank orders pin states: verified > tofu > seen.
+func pinRank(state string) int {
+	switch state {
+	case PinVerified:
+		return 2
+	case PinTOFU:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// accepted reports whether the user accepted a pin (tofu or verified, PN-1), as OL-4 requires of the accounts that
+// establish an org membership. Accounts merely seen while validating signatures are not accepted.
+func accepted(p Pin) bool { return pinRank(p.State) > 0 }
+
+// ownGenesis returns the genesis kid of the own account.
+func (e *Engine) ownGenesis() crypto.Kid { return e.cfg.Account.Log().GenesisKid() }
+
+// ownAccount returns the own account id.
+func (e *Engine) ownAccount() ID { return e.cfg.Account.Log().Account() }
+
+// Contact fetches and validates another account's log from its pin (PN-1, PN-3) and makes it a contact: a new or
+// merely seen account becomes "tofu", a verified pin stays verified. A served genesis kid that differs from the pin
+// is crypto.ErrKeyChanged; the own account is ErrInvalid. The server lets a client read only accounts that share a
+// vault or an org with it (05 §8).
+func (e *Engine) Contact(ctx context.Context, account ID) (Pin, error) {
+	var pin Pin
+	err := e.run(ctx, func(w *ClientState) error {
+		p, err := e.contact(w, account)
+		pin = p
+		return err
+	})
+	return pin, err
+}
+
+func (e *Engine) contact(w *ClientState, account ID) (Pin, error) {
+	if account == e.ownAccount() {
+		return Pin{}, ErrInvalid
+	}
+	if _, err := e.peer(account); err != nil {
+		return Pin{}, err
+	}
+	pin, _ := lookup(w.Peers, account[:], pinKey)
+	if !accepted(pin) {
+		pin.State = PinTOFU
+	}
+	w.Peers = upsert(w.Peers, pin, pinKey)
+	return pin, nil
+}
+
+// Pin returns the pin of another account, if any.
+func (e *Engine) Pin(account ID) (Pin, bool) { return lookup(e.st.Peers, account[:], pinKey) }
+
+// SafetyNumber returns the safety number of the own account and a pinned account (01 §11, A11); an account that
+// is not pinned is ErrNotFound.
+func (e *Engine) SafetyNumber(account ID) (string, error) {
+	p, ok := e.Pin(account)
+	if !ok {
+		return "", ErrNotFound
+	}
+	return crypto.SafetyNumber(e.ownGenesis(), p.Account.Genesis), nil
+}
+
+// matchSafety compares a typed safety number with the one of two genesis kids, ignoring whitespace (ErrMismatch).
+func matchSafety(typed string, a, b crypto.Kid) error {
+	want := strings.Join(strings.Fields(crypto.SafetyNumber(a, b)), "")
+	if strings.Join(strings.Fields(typed), "") != want {
+		return ErrMismatch
+	}
+	return nil
+}
+
+// VerifyContact marks a pinned account verified after the user compared the safety number with the contact
+// (PN-1): typed must equal SafetyNumber (whitespace ignored), otherwise ErrMismatch. An account that is not pinned
+// is ErrNotFound.
+func (e *Engine) VerifyContact(ctx context.Context, account ID, typed string) error {
+	return e.run(ctx, func(w *ClientState) error {
+		p, ok := lookup(w.Peers, account[:], pinKey)
+		if !ok {
+			return ErrNotFound
+		}
+		if err := matchSafety(typed, e.ownGenesis(), p.Account.Genesis); err != nil {
+			return err
+		}
+		now := e.now()
+		p.State, p.Verified = PinVerified, &now
+		w.Peers = upsert(w.Peers, p, pinKey)
+		return nil
+	})
+}
+
+// servedLog fetches another account's log from genesis and validates it without any pin.
+func (e *Engine) servedLog(ctx context.Context, account ID) (*logs.AccountLog, error) {
+	if account == e.ownAccount() {
+		return nil, ErrInvalid
+	}
+	served, err := e.fetchLog(ctx, accountLog(account), 0)
+	if err != nil {
+		return nil, err
+	}
+	l, err := logs.ReplayAccount(account, served)
+	if err != nil {
+		return nil, err
+	}
+	if l.Len() == 0 {
+		return nil, ErrNotFound
+	}
+	return l, nil
+}
+
+// ServedSafetyNumber validates the log the server serves for an account from its genesis, without the pin check,
+// and returns the safety number of its genesis kid. After crypto.ErrKeyChanged (PN-3) the user compares it with the
+// contact before AcceptKeyChange; sharing with the account stays blocked until then.
+func (e *Engine) ServedSafetyNumber(ctx context.Context, account ID) (string, error) {
+	l, err := e.servedLog(ctx, account)
+	if err != nil {
+		return "", err
+	}
+	return crypto.SafetyNumber(e.ownGenesis(), l.GenesisKid()), nil
+}
+
+// AcceptKeyChange re-pins an account whose served genesis kid differs from its pin (PN-3), after the user compared
+// the safety number of the served genesis kid with the contact: typed must match it (ErrMismatch). The new pin is
+// verified and the served log replaces the old copy.
+func (e *Engine) AcceptKeyChange(ctx context.Context, account ID, typed string) error {
+	return e.run(ctx, func(w *ClientState) error {
+		l, err := e.servedLog(ctx, account)
+		if err != nil {
+			return err
+		}
+		if err := matchSafety(typed, e.ownGenesis(), l.GenesisKid()); err != nil {
+			return err
+		}
+		now := e.now()
+		w.Peers = upsert(w.Peers, Pin{Account: l.Ref(), State: PinVerified, Since: now, Verified: &now, Seen: l.Head()}, pinKey)
+		e.peers[account] = &LogReplica{l: l}
+		e.call.fetched[account] = true
+		return nil
+	})
+}
+
+// ---- Orgs ----
+
+func orgLog(id ID) logs.LogID { return logs.LogID{Kind: logs.KindOrg, ID: id} }
+
+// errNoOrgLog reports a pinned org whose log the server does not serve.
+var errNoOrgLog = fmt.Errorf("%w: the server serves no log for a pinned org", ErrRollback)
+
+// Org returns the validated copy of an org log from the last operation, if any.
+func (e *Engine) Org(org ID) (*logs.OrgLog, bool) {
+	o, ok := e.orgs[org]
+	return o, ok
+}
+
+// OrgPin returns the pin of an org, if any.
+func (e *Engine) OrgPin(org ID) (OrgPin, bool) { return lookup(e.st.Orgs, org[:], orgKey) }
+
+// SyncOrg fetches and validates the log of a pinned org (FR-2 against its high-water mark, FR-6, LV, OL, SR-2).
+// Only pinned orgs are used (PN-4): an org that is not pinned is logs.ErrUnauthorised, so the server cannot add the
+// user to an org of its own making (BW08); a served genesis that differs from the pinned OrgRef is
+// crypto.ErrKeyChanged (BW09); a log the server withholds is ErrRollback.
+func (e *Engine) SyncOrg(ctx context.Context, org ID) (*logs.OrgLog, error) {
+	var out *logs.OrgLog
+	err := e.run(ctx, func(w *ClientState) error {
+		o, err := e.syncOrg(ctx, w, org)
+		out = o
+		return err
+	})
+	return out, err
+}
+
+func (e *Engine) syncOrg(ctx context.Context, w *ClientState, org ID) (*logs.OrgLog, error) {
+	pin, ok := lookup(w.Orgs, org[:], orgKey)
+	if !ok {
+		return nil, fmt.Errorf("%w: org %s is not pinned (PN-4)", logs.ErrUnauthorised, org)
+	}
+	e.call.orgs[org] = true
+	cur, ok := e.orgs[org]
+	if !ok {
+		cur = logs.NewOrgLog(org, resolver{e})
+	}
+	hwm, _ := lookup(w.Logs.Orgs, org[:], hwmKey)
+	served, err := e.fetchLog(ctx, orgLog(org), from(cur.Len()))
+	if err != nil {
+		return nil, err
+	}
+	if err := orgGenesis(served, pin.Org.Genesis); err != nil {
+		return nil, err
+	}
+	cand := cur
+	if short(cur.Len(), hwm.HWM) {
+		cand, _ = logs.ReplayOrg(org, resolver{e}, cur.Entries()) // entries were validated before
+	}
+	if err := cand.Sync(served); err != nil {
+		return nil, classify(err)
+	}
+	if err := contains(cand, hwm.HWM); err != nil {
+		return nil, err
+	}
+	if cand.Len() == 0 {
+		return nil, errNoOrgLog
+	}
+	// The genesis was compared with the pin when it was served (orgGenesis); pins never change.
+	e.orgs[org] = cand
+	last, _ := cand.Entry(cand.Len() - 1)
+	w.Logs.Orgs = upsert(w.Logs.Orgs, LogHWM{ID: org, HWM: last.Ref()}, hwmKey)
+	return cand, nil
+}
+
+// orgGenesis compares a served genesis entry with the pinned OrgRef before the log is compared with the copy:
+// another genesis is crypto.ErrKeyChanged (PN-4, BW09), not only a fork.
+func orgGenesis(served []*logs.Entry, pinned Hash) error {
+	if len(served) == 0 {
+		return nil
+	}
+	if served[0].Seq != 0 {
+		return nil
+	}
+	if served[0].Hash() != pinned {
+		return crypto.ErrKeyChanged
+	}
+	return nil
+}
+
+// org resolves an org for vault-log replay (logs.Resolver, VL-1, VL-3, VL-7): inside an operation the pinned org
+// log is synced once; the copy must have the genesis named by ref.
+func (e *Engine) org(ref logs.OrgRef) (*logs.OrgLog, error) {
+	if err := e.syncOrgOnce(ref.Org); err != nil {
+		return nil, err
+	}
+	o, ok := e.orgs[ref.Org]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if o.Ref().Genesis != ref.Genesis {
+		return nil, crypto.ErrKeyChanged
+	}
+	return o, nil
+}
+
+// syncOrgOnce syncs an org log the first time an operation needs it.
+func (e *Engine) syncOrgOnce(org ID) error {
+	c := e.call
+	if c == nil {
+		return nil
+	}
+	if c.orgs[org] {
+		return nil
+	}
+	_, err := e.syncOrg(c.ctx, c.w, org)
+	return err
+}
+
+// pinOrg pins an org by its OrgRef (PN-4); a different genesis for an already pinned org is crypto.ErrKeyChanged.
+func (e *Engine) pinOrg(w *ClientState, ref logs.OrgRef, state string) error {
+	if old, ok := lookup(w.Orgs, ref.Org[:], orgKey); ok {
+		if old.Org.Genesis != ref.Genesis {
+			return crypto.ErrKeyChanged
+		}
+		return nil
+	}
+	w.Orgs = upsert(w.Orgs, OrgPin{Org: ref, State: state, Since: e.now()}, orgKey)
+	return nil
+}
+
+// nextEntry builds the next entry of a log copy (seq, prev) of type typ, signed by identity, with the own signer
+// element at the account-log head (SR-2) and, for org-owned vaults, org_ref.
+func (e *Engine) nextEntry(c chainCopy, typ string, body any, orgRef *LogRef, identity *crypto.AuthorityKeys) *logs.Entry {
+	l := e.cfg.Account.Log()
+	d := logs.Draft{Log: c.ID(), Seq: c.Len(), Time: e.now(), Type: typ, Body: body, OrgRef: orgRef,
+		Signers: []logs.Signer{{Account: l.Account(), Ref: l.Head()}}}
+	if c.Len() > 0 {
+		last, _ := c.Entry(c.Len() - 1)
+		h := last.Hash()
+		d.Prev = &h
+	}
+	return must(logs.NewEntry(d)).Sign(identity)
+}
+
+// chainCopy is a validated log copy that new entries extend.
+type chainCopy interface {
+	ID() logs.LogID
+	Len() uint64
+	Entry(seq uint64) (*logs.Entry, bool)
+}
+
+// CreateOrg creates an org owned by the own account (OL-1, 05 §8 "family as an organisation"): the server registers
+// the id, the genesis {org, owner, threshold: 1} is signed by the device's identity, and the org is pinned verified
+// (PN-4).
+func (e *Engine) CreateOrg(ctx context.Context, d *account.Device) (logs.OrgRef, error) {
+	var ref logs.OrgRef
+	err := e.run(ctx, func(w *ClientState) error {
+		identity, err := identityOf(d)
+		if err != nil {
+			return err
+		}
+		org := logs.NewID()
+		g := e.nextEntry(logs.NewOrgLog(org, resolver{e}), logs.TypeGenesis,
+			logs.OrgGenesisBody{Org: org, Owner: e.cfg.Account.Log().Ref(), Threshold: 1}, nil, identity)
+		scratch := logs.NewOrgLog(org, resolver{e})
+		if err := scratch.Append(g); err != nil {
+			return err
+		}
+		if err := e.cfg.Transport.CreateOrg(ctx, org); err != nil {
+			return err
+		}
+		ref = scratch.Ref()
+		w.Orgs = upsert(w.Orgs, OrgPin{Org: ref, State: PinVerified, Since: e.now()}, orgKey)
+		return e.uploadOrg(ctx, w, org, g)
+	})
+	return ref, err
+}
+
+// uploadOrg appends validated entries to an org log and syncs it.
+func (e *Engine) uploadOrg(ctx context.Context, w *ClientState, org ID, entries ...*logs.Entry) error {
+	if err := e.appendAll(ctx, entries); err != nil {
+		return err
+	}
+	_, err := e.syncOrg(ctx, w, org)
+	return err
+}
+
+// orgOp appends one org-log entry of type typ signed by the device's identity on top of the synced org log, after
+// validating it on a scratch copy (LV, OL-1…OL-6), and syncs the log.
+func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.Device, typ string, body any) error {
+	identity, err := identityOf(d)
+	if err != nil {
+		return err
+	}
+	o, err := e.syncOrg(ctx, w, org)
+	if err != nil {
+		return err
+	}
+	en := e.nextEntry(o, typ, body, nil, identity)
+	scratch, _ := logs.ReplayOrg(org, resolver{e}, o.Entries()) // entries were validated before
+	if err := scratch.Append(en); err != nil {
+		return err
+	}
+	return e.uploadOrg(ctx, w, org, en)
+}
+
+// Invitation is what an org admin hands to an invitee out of band (05 §8): the OrgRef, which the invitee pins
+// (PN-4) and through whose genesis it learns the org owner, and the secret that redeems the server-side
+// membership.
+type Invitation struct {
+	Org    logs.OrgRef
+	Secret [16]byte
+}
+
+// invitationPrefix starts the text form of an invitation.
+const invitationPrefix = "symbolon-org:"
+
+var invitationEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
+
+// String returns the text form: "symbolon-org:" and the unpadded base32 of org id ‖ genesis hash ‖ secret.
+func (i Invitation) String() string {
+	b := slices.Concat(i.Org.Org[:], i.Org.Genesis[:], i.Secret[:])
+	return invitationPrefix + strings.ToLower(invitationEncoding.EncodeToString(b))
+}
+
+// ParseInvitation parses the text form of an invitation (case-insensitive, surrounding whitespace ignored).
+// Anything else is ErrInvalid.
+func ParseInvitation(s string) (Invitation, error) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(s), invitationPrefix)
+	if !ok {
+		return Invitation{}, ErrInvalid
+	}
+	b, err := invitationEncoding.DecodeString(strings.ToUpper(rest))
+	if err != nil {
+		return Invitation{}, ErrInvalid
+	}
+	if len(b) != logs.IDSize+logs.HashSize+16 {
+		return Invitation{}, ErrInvalid
+	}
+	var i Invitation
+	copy(i.Org.Org[:], b)
+	copy(i.Org.Genesis[:], b[logs.IDSize:])
+	copy(i.Secret[:], b[logs.IDSize+logs.HashSize:])
+	return i, nil
+}
+
+// InviteHash is the form in which the server stores an invitation secret: H(LABEL("org-invite") ‖ secret).
+func InviteHash(secret []byte) Hash { return crypto.Hash(crypto.Label("org-invite"), secret) }
+
+// Invite creates an invitation to a pinned org (05 §8): a fresh secret, whose hash the server stores (org owners and
+// admins only), and the pinned OrgRef. An org that is not pinned is logs.ErrUnauthorised.
+func (e *Engine) Invite(ctx context.Context, org ID) (Invitation, error) {
+	pin, ok := e.OrgPin(org)
+	if !ok {
+		return Invitation{}, logs.ErrUnauthorised
+	}
+	inv := Invitation{Org: pin.Org}
+	_, _ = rand.Read(inv.Secret[:]) // crypto/rand.Read never returns an error (Go ≥ 1.24)
+	if err := e.cfg.Transport.CreateOrgInvite(ctx, org, logs.NewID(), InviteHash(inv.Secret[:])); err != nil {
+		return Invitation{}, err
+	}
+	return inv, nil
+}
+
+// JoinOrg joins an org with an invitation: it pins the OrgRef that came out of band (PN-4; a different pin for the
+// same org is crypto.ErrKeyChanged), redeems the invitation at the server, syncs the org log and makes the owner
+// named by the pinned genesis a contact (tofu). An admin then admits the account (AddMember).
+func (e *Engine) JoinOrg(ctx context.Context, inv Invitation) error {
+	return e.run(ctx, func(w *ClientState) error {
+		if err := e.pinOrg(w, inv.Org, PinTOFU); err != nil {
+			return err
+		}
+		if err := e.cfg.Transport.RedeemOrgInvite(ctx, inv.Org.Org, inv.Secret[:]); err != nil {
+			return err
+		}
+		o, err := e.syncOrg(ctx, w, inv.Org.Org)
+		if err != nil {
+			return err
+		}
+		_, err = e.contact(w, o.Owner().Account)
+		return err
+	})
+}
+
+// Waiting returns the accounts that redeemed invitations of an org (a server hint) and are not members in the
+// validated org log, in the server's order, without duplicates. An admin compares their safety numbers before
+// AddMember. The org log must have been synced (ErrNotFound otherwise).
+func (e *Engine) Waiting(ctx context.Context, org ID) ([]ID, error) {
+	o, ok := e.orgs[org]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	invs, err := e.cfg.Transport.ListOrgInvites(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	var out []ID
+	for _, inv := range invs {
+		if inv.RedeemedBy == (ID{}) {
+			continue
+		}
+		if member(o, inv.RedeemedBy) {
+			continue
+		}
+		if slices.Contains(out, inv.RedeemedBy) {
+			continue
+		}
+		out = append(out, inv.RedeemedBy)
+	}
+	return out, nil
+}
+
+// member reports whether account is a member of the org at its head.
+func member(o *logs.OrgLog, account ID) bool {
+	m, ok := o.Member(account)
+	if !ok {
+		return false
+	}
+	return m.RoleAt(o.Head().Seq) != logs.OrgNone
+}
+
+// AddMember admits an account to an org as a member (add-member, OL-3, OL-6): the account becomes a contact (tofu,
+// PN-1) and the entry is signed by the identity of the own account, which must be an owner or admin of the org.
+func (e *Engine) AddMember(ctx context.Context, d *account.Device, org, member ID) error {
+	return e.run(ctx, func(w *ClientState) error {
+		pin, err := e.contact(w, member)
+		if err != nil {
+			return err
+		}
+		return e.orgOp(ctx, w, org, d, logs.TypeAddMember, logs.AddMemberBody{Member: pin.Account, Role: logs.OrgMember})
+	})
+}
+
+// RemoveMember removes a member from an org (remove-member, OL-2) and drops its server-side membership. Removing a
+// member does not revoke its vault grants (OL-5): vault admins revoke them.
+func (e *Engine) RemoveMember(ctx context.Context, d *account.Device, org, member ID) error {
+	return e.run(ctx, func(w *ClientState) error {
+		if err := e.orgOp(ctx, w, org, d, logs.TypeRemoveMember, logs.RemoveMemberBody{Member: member}); err != nil {
+			return err
+		}
+		return e.cfg.Transport.SetOrgMember(ctx, org, member, "")
+	})
+}
+
+// SetGroup sets the members and managers of a group of an org (set-group, OL-3). The lists are sorted here; they
+// must be current members.
+func (e *Engine) SetGroup(ctx context.Context, d *account.Device, org, group ID, members, managers []ID) error {
+	body := logs.SetGroupBody{Group: group, Members: sortedIDs(members), Managers: sortedIDs(managers)}
+	return e.run(ctx, func(w *ClientState) error { return e.orgOp(ctx, w, org, d, logs.TypeSetGroup, body) })
+}
+
+// sortedIDs returns a sorted copy without duplicates (never nil, so that the CBOR list is present).
+func sortedIDs(ids []ID) []ID {
+	out := append([]ID{}, ids...)
+	slices.SortFunc(out, compareIDs)
+	return slices.Compact(out)
+}
+
+func compareIDs(a, b ID) int { return strings.Compare(string(a[:]), string(b[:])) }
+
+// AnchorOrg appends an anchor to an org log after the own account rotated (AN-2), unless entries signed with one of
+// the account's superseded identities appeared after the position validated before the rotation (the org
+// high-water mark): those may be forgeries by the removed authority and are reported (logs.ErrStaleIdentity).
+func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error {
+	return e.run(ctx, func(w *ClientState) error {
+		identity, err := identityOf(d)
+		if err != nil {
+			return err
+		}
+		hwm, _ := lookup(w.Logs.Orgs, org[:], hwmKey)
+		served, err := e.fetchLog(ctx, orgLog(org), 0)
+		if err != nil {
+			return err
+		}
+		if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
+			return err
+		}
+		scratch, err := logs.ReplayOrg(org, resolver{e}, served)
+		if err := anchorPendingOnly(err); err != nil {
+			return err
+		}
+		if err := contains(scratch, hwm.HWM); err != nil {
+			return err
+		}
+		en := e.nextEntry(scratch, logs.TypeAnchor, logs.AnchorBody{}, nil, identity)
+		if err := scratch.Append(en); err != nil {
+			return err
+		}
+		return e.uploadOrg(ctx, w, org, en)
+	})
+}
+
+// anchorPendingOnly passes every replay error except logs.ErrAnchorPending: a log that waits for the own anchor is
+// what re-anchoring repairs.
+func anchorPendingOnly(err error) error {
+	if errors.Is(err, logs.ErrAnchorPending) {
+		return nil
+	}
+	return classify(err)
+}
+
+// superseded returns the identity kids of the own account's epochs before the current one.
+func (e *Engine) superseded() []crypto.Kid {
+	l := e.cfg.Account.Log()
+	cur := l.Epoch().Epoch
+	var out []crypto.Kid
+	for _, ep := range l.Epochs() {
+		if ep.Epoch < cur {
+			out = append(out, ep.Identity.Kid())
+		}
+	}
+	return out
+}

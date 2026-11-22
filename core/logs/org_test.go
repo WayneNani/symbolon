@@ -486,3 +486,32 @@ func TestConditionGaps(t *testing.T) {
 	ok0(t, v.CanWrite(ow.accts["alice"].id, v.Head()))
 	ok0(t, v.CanWrite(ow.accts["dave"].id, v.Head()))
 }
+
+// TestOrgMembersAndGroups: Members and Groups list the state at Head, sorted.
+func TestOrgMembersAndGroups(t *testing.T) {
+	w := sharedOrg(t)
+	if got := NewOrgLog(w.log.ID, w.dir).Members(); len(got) != 0 {
+		t.Fatal("members of an empty copy")
+	}
+	w.add(TypeSetGroup, SetGroupBody{Group: ID{0x60}, Members: []ID{}, Managers: []ID{}}, "alice")
+	w.add(TypeDeleteGroup, DeleteGroupBody{Group: ID{0x60}}, "alice")
+	w.add(TypeRemoveMember, RemoveMemberBody{Member: w.accts["dave"].id}, "alice")
+	o := w.org()
+	ms := o.Members()
+	if len(ms) != 3 {
+		t.Fatalf("members %d", len(ms))
+	}
+	for i := 1; i < len(ms); i++ {
+		if compareID(ms[i-1].Ref.Account, ms[i].Ref.Account) >= 0 {
+			t.Fatal("members not sorted")
+		}
+	}
+	gs := o.Groups()
+	if len(gs) != 1 || gs[0].ID != (ID{0x61}) || len(gs[0].Members) != 1 {
+		t.Fatalf("groups %+v", gs)
+	}
+	w.add(TypeSetGroup, SetGroupBody{Group: ID{0x59}, Members: []ID{}, Managers: []ID{}}, "alice")
+	if gs := w.org().Groups(); len(gs) != 2 || gs[0].ID != (ID{0x59}) {
+		t.Fatalf("groups sorted %+v", gs)
+	}
+}

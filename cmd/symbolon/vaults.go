@@ -2,15 +2,12 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/WayneNani/symbolon/core/account"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
@@ -38,8 +35,11 @@ type entry struct {
 	plain *items.Plain
 }
 
-// isDirectory reports whether an item is a vault-directory record.
-func isDirectory(p *items.Plain) bool { return p != nil && slices.Contains(p.Tags, dirTag) }
+// isDirectory reports whether an item is a directory or name record of the CLI (vaults, orgs, groups, contacts,
+// vault names): a tag with the prefix "symbolon:". Item lists hide them.
+func isDirectory(p *items.Plain) bool {
+	return p != nil && slices.ContainsFunc(p.Tags, func(t string) bool { return strings.HasPrefix(t, "symbolon:") })
+}
 
 // entries returns the items of a vault at the accepted head (tombstones included), sorted by id.
 func (x *device) entries(vault logs.ID) ([]entry, error) {
@@ -83,7 +83,8 @@ func (x *device) directory() ([]vaultRef, error) {
 	return out, nil
 }
 
-// resolveVault returns the id of a vault by name: "" or "personal" is the personal vault.
+// resolveVault returns the id of a vault by name: "" or "personal" is the personal vault, then the own directory,
+// then the vaults shared with the account by the name they carry, then a hex id prefix of at least 8 digits.
 func (x *device) resolveVault(name string) (logs.ID, error) {
 	if name == "" || name == personalArg {
 		return x.personal(), nil
@@ -97,7 +98,32 @@ func (x *device) resolveVault(name string) (logs.ID, error) {
 			return v.id, nil
 		}
 	}
+	var found []logs.ID
+	for _, v := range x.shared {
+		if t, ok := x.vaultTitle(v); ok && t == name {
+			found = append(found, v)
+		}
+	}
+	for _, v := range append(dirIDs(dir), x.shared...) {
+		if len(name) >= 8 && strings.HasPrefix(v.String(), name) {
+			found = append(found, v)
+		}
+	}
+	if len(found) == 1 {
+		return found[0], nil
+	}
+	if len(found) > 1 {
+		return logs.ID{}, usageErr("%q names several vaults; use the vault id", name)
+	}
 	return logs.ID{}, fmt.Errorf("%w: no vault named %q (symbolon vault list)", sync.ErrNotFound, name)
+}
+
+func dirIDs(dir []vaultRef) []logs.ID {
+	out := make([]logs.ID, 0, len(dir))
+	for _, v := range dir {
+		out = append(out, v.id)
+	}
+	return out
 }
 
 // vaultName returns the name of a vault id for display.
@@ -111,45 +137,19 @@ func (x *device) vaultName(id logs.ID) string {
 			return v.name
 		}
 	}
+	if t, ok := x.vaultTitle(id); ok {
+		return t
+	}
 	return id.String()
 }
 
 // syncSecretsVault syncs a secrets vault of the directory: its log, then its keys from the keyring (TK-2, older AK
 // epochs through the ak-prev chain), then its heads (SY-4).
 func (x *device) syncSecretsVault(ctx context.Context, vault logs.ID) error {
-	if err := x.eng.SyncVaultLog(ctx, vault); err != nil {
+	if _, err := x.eng.LoadVaultKeys(ctx, x.d, vault); err != nil {
 		return err
 	}
-	vl := x.eng.VaultLog(vault)
-	envs, err := x.conn.GetEnvelopes(ctx, sync.WrapRecipient(account.BlobKeyring), 0)
-	if err != nil {
-		return err
-	}
-	for ep := uint64(0); ep <= vl.Epoch(); ep++ {
-		for _, env := range envs {
-			tk, err := x.d.OpenKeyring(vl, ep, env.Payload)
-			if err != nil {
-				continue
-			}
-			if err := x.eng.AddTK(vault, ep, tk); err != nil {
-				return err
-			}
-			break
-		}
-	}
-	_, err = x.eng.SyncVault(ctx, vault)
-	return err
-}
-
-// storeKeyring stores the keyring wrap of a vault key the account administers (TK-2), built by core/account
-// (Device.KeyringWrap checks the TK against the vault log's tk_commit, OI-35).
-func (x *device) storeKeyring(ctx context.Context, vault logs.ID, epoch uint64, tk crypto.Secret) error {
-	b, err := x.d.KeyringWrap(x.eng.VaultLog(vault), epoch, tk)
-	if err != nil {
-		return err
-	}
-	_, err = x.conn.PutEnvelope(ctx, sync.Envelope{ID: logs.NewID(), Recipient: sync.WrapRecipient(account.BlobKeyring),
-		Payload: b.Bytes})
+	_, err := x.eng.SyncVault(ctx, vault)
 	return err
 }
 
@@ -200,15 +200,17 @@ func (x *device) tryWrite(ctx context.Context, vault, item logs.ID, p *items.Pla
 	return err
 }
 
-// cmdVault manages secrets vaults: create NAME, list.
+// cmdVault manages vaults: create [--shared] [--org O] NAME, list.
 func cmdVault(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "vault", "create <name> | list")
+	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list")
+	shared := fs.Bool("shared", false, "a vault for sharing with other accounts (kind shared) instead of a secrets vault")
+	org := fs.String("org", "", "owned by this org (implies --shared)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) == 0 {
-		return usageErr("vault create <name> | list")
+		return usageErr("vault create [--shared] [--org <org>] <name> | list")
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
@@ -218,9 +220,9 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 	case pos[0] == "list" && len(pos) == 1:
 		return x.listVaults()
 	case pos[0] == "create" && len(pos) == 2:
-		return x.createVault(ctx, pos[1])
+		return x.createVault(ctx, pos[1], *shared, *org)
 	}
-	return usageErr("vault create <name> | list")
+	return usageErr("vault create [--shared] [--org <org>] <name> | list")
 }
 
 func (x *device) listVaults() error {
@@ -230,24 +232,49 @@ func (x *device) listVaults() error {
 	}
 	fmt.Fprintf(x.e.stdout, "%-24s %s\n", personalArg, x.personal())
 	for _, v := range dir {
-		var machines []string
-		for _, p := range x.eng.VaultLog(v.id).Principals() {
-			if p.Principal.Machine != nil {
-				machines = append(machines, shortID(p.ID))
-			}
-		}
-		line := fmt.Sprintf("%-24s %s", v.name, v.id)
-		if len(machines) > 0 {
-			line += "  machines: " + strings.Join(machines, ", ")
-		}
-		fmt.Fprintln(x.e.stdout, line)
+		fmt.Fprintln(x.e.stdout, x.vaultLine(v.name, v.id))
+	}
+	for _, v := range x.shared {
+		fmt.Fprintln(x.e.stdout, x.vaultLine(x.vaultName(v), v)+"  (shared with me)")
 	}
 	return nil
 }
 
-// createVault creates a secrets vault owned by the account (VL-1, VL-2): genesis signed by the identity, TK in the
-// keyring, a directory record in the personal vault.
-func (x *device) createVault(ctx context.Context, name string) error {
+// vaultLine describes a vault: name, id, kind, owner and the other principals with their roles.
+func (x *device) vaultLine(name string, id logs.ID) string {
+	vl := x.eng.VaultLog(id)
+	line := fmt.Sprintf("%-24s %s", name, id)
+	if vl.Len() == 0 {
+		return line
+	}
+	line += "  " + string(vl.Kind())
+	if o := vl.Owner(); o.Org != nil {
+		line += ", org " + x.orgName(o.Org.Org)
+	} else if o.Account.Account != x.d.Log().Account() {
+		line += ", owner " + x.accountName(o.Account.Account)
+	}
+	var machines, members []string
+	for _, p := range vl.Principals() {
+		switch {
+		case p.Principal.Machine != nil:
+			machines = append(machines, shortID(p.ID))
+		case p.ID != x.d.Log().Account():
+			members = append(members, x.accountName(p.ID)+" ("+string(p.RoleAt(vl.Head().Seq))+")")
+		}
+	}
+	if len(members) > 0 {
+		line += "  members: " + strings.Join(members, ", ")
+	}
+	if len(machines) > 0 {
+		line += "  machines: " + strings.Join(machines, ", ")
+	}
+	return line
+}
+
+// createVault creates a vault owned by the account or an org (VL-1, VL-2; core/sync Engine.CreateVault: genesis
+// signed by the identity, TK in the keyring), a name record inside the vault (members read it) and a directory
+// record in the personal vault.
+func (x *device) createVault(ctx context.Context, name string, shared bool, orgName string) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
@@ -260,34 +287,36 @@ func (x *device) createVault(ctx context.Context, name string) error {
 	if _, err := x.resolveVault(name); err == nil {
 		return cliError("a vault named " + name + " exists")
 	}
-	v := logs.NewID()
-	tk := make(crypto.Secret, crypto.KeySize)
-	_, _ = rand.Read(tk)
-	l := x.d.Log()
-	g, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindVault, ID: v}, Type: logs.TypeGenesis,
-		Time: x.e.clock(), Signers: []logs.Signer{x.signer()},
-		Body: logs.VaultGenesisBody{Vault: v, Owner: logs.Owner{Account: &logs.AccountRef{Account: l.Account(),
-			Genesis: l.GenesisKid()}}, Kind: logs.VaultSecrets, TKCommit: logs.TKCommit(v, 0, tk)}})
+	kind := logs.VaultSecrets
+	var org *logs.ID
+	if shared {
+		kind = logs.VaultShared
+	}
+	if orgName != "" {
+		id, err := x.resolveOrg(orgName)
+		if err != nil {
+			return err
+		}
+		kind, org = logs.VaultShared, &id
+	}
+	v, err := x.eng.CreateVault(ctx, x.d, kind, org)
 	if err != nil {
 		return err
 	}
-	if err := x.eng.AppendVault(ctx, v, []*logs.Entry{g.Sign(x.d.Identity())}); err != nil {
+	if _, err := x.eng.SyncVault(ctx, v); err != nil {
 		return err
 	}
-	if err := x.eng.AddTK(v, 0, tk); err != nil {
-		return err
-	}
-	if err := x.storeKeyring(ctx, v, 0, tk); err != nil {
-		return err
+	if kind == logs.VaultShared {
+		if err := x.writeItem(ctx, v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: name,
+			Tags: []string{vaultNameTag}}); err != nil {
+			return err
+		}
 	}
 	rec := &items.Plain{Type: items.TypeNote, Title: name, Tags: []string{dirTag},
 		Fields: []items.Field{{Kind: items.KindText, Label: dirLabel, Value: v.String()}}}
 	if err := x.writeItem(ctx, x.personal(), logs.NewID(), rec); err != nil {
 		return err
 	}
-	if _, err := x.eng.SyncVault(ctx, v); err != nil {
-		return err
-	}
-	fmt.Fprintf(x.e.stdout, "Created secrets vault %s (%s).\n", name, v)
+	fmt.Fprintf(x.e.stdout, "Created %s vault %s (%s).\n", kind, name, v)
 	return nil
 }

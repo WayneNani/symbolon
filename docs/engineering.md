@@ -59,15 +59,26 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
 8. **Malicious-server harness:** every protocol feature adds its manipulation tests to `testing/harness`, referencing
    the attack matrix row (`spec/06`) or goal (G1–G10).
 9. **Mutation testing, differential and model-based tests:**
-   - **Mutation testing** with gremlins (pinned in `tools/go.mod`, configuration `.gremlins.yaml`) on the strict
-     packages (`core/cbor`, `core/crypto`, `core/text`, `core/items`, `core/logs`, `core/account`): test efficacy
-     (killed / (killed + lived)) **≥ 85 %** and mutant coverage ≥ 90 % per package. `make mutation` runs one
-     package after the other (`MUTATION_DIRS="core/cbor"` for a subset, `MUTATION_WORKERS`, default 2) and writes
-     JSON reports to `out/mutation/`; the nightly workflow runs it on all strict packages and uploads the reports.
-     Mutants in constant declarations have no coverage block and always count as "not covered", hence 90 % and not
-     100 % mutant coverage (statement coverage is gated separately). A surviving (LIVED) mutant needs a test that
-     kills it, typically a boundary case (`>` vs `>=`); an equivalent mutant is listed with a one-line
-     justification in `docs/mutation-equivalents.md` (code is not contorted to kill it).
+   - **Mutation testing** with gomutant (mutant schemata, the primary tool): `make gomutant` runs it on the strict
+     packages (`GOMUTANT_DIRS="core/crypto"` for a subset, `GOMUTANT_FLAGS="-diff main"` for the lines changed
+     since a reference; wrapper `scripts/gomutant.sh`, `-j 4`, memory budget 4G, `nice`, flaky mutants re-checked).
+     Gate: total score **≥ 90 %** over the selected packages; target **≥ 95 % per package** (run it per package).
+     gomutant groups the survivors by category: **"Umgehbare Prüfungen"** (a guard that returns early can be
+     removed or weakened without a failing test; security-relevant, e.g. size limits and rejection checks) and
+     **"Ungetestete Fehlerbehandlung"** (no test triggers an error path or checks its result) must have no
+     survivors except documented equivalents; "Weitere Überlebende" are the rest. A surviving mutant needs a test
+     that kills it: a boundary case (`>` vs `>=`), an attack input that only the targeted check can catch (for
+     example a head that commits to the forged items hash), or, for a size limit whose decoder would reject the
+     same input with the same error, an allocation test (an oversized input is rejected without allocating, an
+     input of exactly the limit reaches the decoder). A guard that turns out to be redundant code is removed. An
+     equivalent mutant is listed with file:line, id/operator and a one-line justification in
+     `docs/mutation-equivalents.md` (section "gomutant"); code is not contorted to kill it. gomutant is used from
+     the local checkout (`GOMUTANT`, default `~/Projects/go-mutatns/bin/gomutant`) until it is published and pinned.
+   - **gremlins** (pinned in `tools/go.mod`, configuration `.gremlins.yaml`) stays only until the CI is switched to
+     gomutant (after gomutant is published): `make mutation` (efficacy ≥ 85 %, mutant coverage ≥ 90 % per
+     package, one package after the other, `MUTATION_DIRS`, `MUTATION_WORKERS`, JSON reports in `out/mutation/`)
+     and the nightly workflow still run it. Mutants in constant declarations have no coverage block and always
+     count as "not covered", hence 90 % and not 100 % mutant coverage there.
    - **Differential CBOR test** against Python `cbor2` (`make cbordiff`, nightly): `tools/cbordiff` (own module, not
      shipped) builds a corpus from the committed and the nightly-generated `FuzzUnmarshal` corpus, hand-written edge
      cases, all inputs of up to two bytes and seeded random canonical, deviant and mutated encodings, and writes

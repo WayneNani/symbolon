@@ -3,8 +3,11 @@
 // (spec/harness.md), the adapters from core/logs to core/items (Authority, Keyring), and the Engine that fetches
 // and validates the account log, vault logs, heads and blobs of one account, keeps high-water marks, heads, pins and
 // gossip counters in a ClientState encrypted under the state key (CS-2), and detects rollbacks, forks and withheld
-// objects. It also cross-checks heads between the account's own devices (07 §7), merges handovers (07 §5) and runs
-// the transport side of pairing and head confirmation (05 §3, §3.1) around core/account.
+// objects. It also cross-checks heads between the account's own devices (07 §7), merges handovers (07 §5), runs
+// the transport side of pairing and head confirmation (05 §3, §3.1) around core/account, and shares vaults between
+// accounts (05 §8, §9): contacts and pins of other accounts (PN-1…PN-3), org logs with invitations (03 §6, PN-4),
+// grants with signcrypted TK envelopes (also to the expanded members of a group, OL-3, OL-4), revocation with
+// rotation, re-anchoring after an own rotation (AN-2) and the keys of shared vaults (TK-2, VL-6).
 //
 // The server is an adversary: everything a Transport returns is decoded strictly and validated by core/logs and
 // core/items before it changes any state. Every public Engine operation either succeeds as a whole and persists the
@@ -25,6 +28,7 @@
 // ErrRollback, ErrFork and ErrMissing also match items.ErrRollback, items.ErrFork and items.ErrMissing, the
 // stand-ins core/items used before this package existed. Further errors: ErrState (a stored state that does not open
 // or belongs to another holder, account or server), ErrMalformed (a record from the server that does not decode),
-// ErrNoKey, ErrNotReady, ErrDeclined, ErrInvalid, and the transport errors ErrConflict, ErrSequence, ErrNotFound,
+// ErrNoKey, ErrNotReady, ErrDeclined, ErrInvalid, ErrMismatch (a safety number that does not match), and the
+// transport errors ErrConflict, ErrSequence, ErrNotFound,
 // ErrForbidden, ErrRateLimited and ErrTooLarge that Transport implementations return for the server's refusals.
 package sync

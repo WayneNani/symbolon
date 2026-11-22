@@ -122,8 +122,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `webauthn_credentials` | credential id, public key JSON, optional authority id | own account; login via definer functions |
 | `sessions` | token hash, account, method, authority/credential, Ed25519 session key, privileges, expiry | own account: select (no key), revoke |
 | `auth_challenges` | sign-in challenges, 5 min, ≤ 32 open per account | none (definer functions) |
-| `log_entries` | (kind, log id, seq) PK, prev_hash, entry_hash, entry ≤ 1 MiB; continuity trigger | own account log; vault logs: read members, append admins |
-| `vaults`, `vault_members` | vault owner; server-side role (read/write/admin) | members read; creator becomes admin |
+| `log_entries` | (kind, log id, seq) PK, prev_hash, entry_hash, entry ≤ 1 MiB; continuity trigger | own account log; other accounts' logs for co-members of a vault or org and for authors in the caller's vaults and orgs (`may_read_account()`); vault logs: read members, append admins; org logs: read members, append owners and admins |
+| `vaults`, `vault_members` | vault owner; server-side role (read/write/admin), a mirror the clients set from their grants and revokes | members read; creator becomes admin; changes only through `set_vault_member()` (vault admins; a new member must share an org with the admin; an admin remains) |
 | `vault_heads` | (vault, seq) PK, prev_hash, head_hash, head record ≤ 64 KiB (spec/04 SY-5: signed head and changed triples); continuity trigger | read members, append write/admin |
 | `item_blobs` | (vault, item, rev) PK, blob ≤ 1 MiB + 64 KiB; rev trigger | metadata for members; blob only via `fetch_item_blobs()` |
 | `envelopes` | account, id, recipient tag, log_seq, payload ≤ 320 KiB, cursor | own account metadata; payload only via fetch functions |
@@ -131,6 +131,9 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `machines` | machine id, owner account, kid, bundle, revoked_at (spec/05 §10) | own account: select, insert, revoke |
 | `machine_grants` | (vault, machine): server-side read access of a machine | vault admins insert (own machines); the machine reads its own |
 | `machine_envelopes` | TK envelopes for machines, log_seq, payload ≤ 320 KiB, cursor | vault admins insert; payload only via `fetch_machine_envelopes()` |
+| `orgs`, `org_members` | org owner; server-side org role (owner/admin/member), a mirror the clients set (spec/05 §8 SH-1) | members read; the creator becomes owner; changes only through `set_org_member()` and `redeem_org_invite()` |
+| `org_invites` | org invitations: hash of the secret the inviter hands over out of band, 7 days, once, ≤ 32 open per org | admins read (no hash); created and redeemed through definer functions |
+| `vault_envelopes` | TK envelopes addressed to member accounts of a vault, log_seq hint, payload ≤ 320 KiB, cursor | vault admins insert for members; payload only via `fetch_vault_envelopes()` (recipient only) |
 | `gossip` | newest gossip record (spec/07 XC-1, opaque, ≤ 128 KiB) per (account, registered authority), replaced on upload | own account: select, insert, update |
 | `recovery_fetches` | one row per unauthenticated recovery fetch: rate limit (10 per account and hour) and the transaction that may read the material | none (definer functions) |
 | `proof_nonces` | unlogged; nonces of accepted request proofs until the proof window has passed | none (`use_nonce()`) |
@@ -150,6 +153,9 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | GetVaultLog, GetHeads, GetItemBlobs | vault.read |
 | PairingService | CreatePairing, TakePairingResponse | public |
 | | GetPairingRequest, CompletePairing, CreateConfirmation, GetConfirmationRequest, CompleteConfirmation, TakeConfirmationResponse | account.write |
+| SharingService | GetPeerAccountLog | account.read |
+| | ListVaults, GetVaultEnvelopes, GetOrgLog, ListOrgs, ListOrgInvites | vault.read |
+| | SetVaultMember, PutVaultEnvelope, CreateOrg, AppendOrgLogEntry, SetOrgMember, CreateOrgInvite, RedeemOrgInvite | vault.write |
 | MachineService | CreateMachineRequest, TakeMachineResponse, BeginMachineSignIn, FinishMachineSignIn | public |
 | | ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |
 | | ListMachines | account.read |
@@ -218,14 +224,29 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | GetGrantedVaultLog of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
 | GetGrantedHeads of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
 | GetGrantedItemBlobs of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
+| GetPeerAccountLog of the reader's account | sign-in | allow | allow | allow | allow | absent | deny |
+| ListVaults | sign-in | allow | allow | allow | allow | allow | deny |
+| ListOrgs | sign-in | allow | allow | allow | allow | allow | deny |
+| SetVaultMember of the reader in the owner's vault | sign-in | allow | deny | deny | deny | deny | deny |
+| PutVaultEnvelope for the reader of the owner's vault | sign-in | allow | deny | deny | deny | deny | deny |
+| GetVaultEnvelopes of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| CreateOrg | sign-in | allow | deny | allow | allow | allow | deny |
+| AppendOrgLogEntry to the owner's org | sign-in | allow | deny | deny | deny | deny | deny |
+| GetOrgLog of the owner's org | sign-in | allow | allow | allow | allow | deny | deny |
+| SetOrgMember of the reader in the owner's org | sign-in | allow | deny | deny | deny | deny | deny |
+| CreateOrgInvite for the owner's org | sign-in | allow | deny | deny | deny | deny | deny |
+| ListOrgInvites of the owner's org | sign-in | allow | allow | allow | allow | deny | deny |
+| RedeemOrgInvite of an owner's invitation | sign-in | allow | deny | allow | allow | allow | deny |
 
 ## Open points
 
 - **Authority registration is a client claim** (spec/02 LC-1, LC-2). `RegisterAuthority` stores a bundle the
   server cannot match with the account log; clients flag authorities and credentials the log does not list.
-- **Sharing (phase 2):** org logs are accepted by the schema but no policy admits them yet; vault membership
-  changes, envelopes to other accounts (grants) and account-log reads by co-members need RPCs and policies.
-  Machines read only their owner's account log (spec/05 §10 MA-6).
+- **Sharing (spec/05 §8.1, migration 00005):** vault and org membership is a mirror that clients set from the entries
+  they append; the server cannot check it against the logs and does not try. Linking needs consent: org membership
+  starts only with a redeemed invitation, and a vault admin adds only accounts that share an org with it. Every org
+  member can read every other member's account log (public keys, encrypted names; OI-44). Org RPCs use the vault
+  privileges. Machines read only their owner's account log (spec/05 §10 MA-6, OI-42).
 - **Machine registration is a client claim** like authority registration: the server cannot check the fingerprint
   comparison (MA-1); machines check their grants against the vault log.
 - **Denial of service by design limits (OI-39):** anyone who knows an account id can occupy its 32 open sign-in

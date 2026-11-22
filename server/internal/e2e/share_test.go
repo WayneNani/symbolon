@@ -1,0 +1,136 @@
+package e2e_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// newAccount creates an account with one device over the real stack.
+func (w *world) newAccount(handle string) *dev {
+	w.t.Helper()
+	d, out, err := account.Create(opts(handle))
+	ok(w.t, err)
+	s, err := w.cl.CreateAccount(w.ctx, w.invite(), handle, out.Account[0], keys(w.t, d))
+	ok(w.t, err)
+	x := w.device(d, s, sync.JoinedGenesis, sync.StatusConfirmed)
+	ok(w.t, x.e.Publish(w.ctx, out))
+	_, err = x.e.LoadKeyring(w.ctx, d)
+	ok(w.t, err)
+	return x
+}
+
+// titles loads the keys of a vault, syncs it and returns the titles of its items.
+func (x *dev) titles(vault logs.ID) ([]string, error) {
+	if _, err := x.e.LoadVaultKeys(x.w.ctx, x.d, vault); err != nil {
+		return nil, err
+	}
+	if _, err := x.e.SyncVault(x.w.ctx, vault); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, tr := range x.e.VaultState(vault).Triples() {
+		rev, err := x.e.Open(vault, logs.ID(tr.Item))
+		if err != nil {
+			return nil, err
+		}
+		p, err := rev.Plain()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p.Title)
+	}
+	return out, nil
+}
+
+func note(title string) *items.Plain { return &items.Plain{Type: items.TypeNote, Title: title} }
+
+// TestSharing (05 §8, §9) over TLS against the API server and Postgres: alice creates an org and invites bob, who
+// joins with the invitation and is admitted; alice shares a vault, bob reads and writes it; alice removes bob
+// (revoke and rotation) and writes a new item; bob can no longer read the vault, and even a server that kept
+// serving him would give him no key for the new item (G7).
+func TestSharing(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.ctx
+	alice, bob := w.newAccount("alice"), w.newAccount("bob")
+
+	ref, err := alice.e.CreateOrg(ctx, alice.d)
+	ok(t, err)
+	inv, err := alice.e.Invite(ctx, ref.Org)
+	ok(t, err)
+	parsed, err := sync.ParseInvitation(inv.String())
+	ok(t, err)
+	ok(t, bob.e.JoinOrg(ctx, parsed))
+	_, err = alice.e.SyncOrg(ctx, ref.Org)
+	ok(t, err)
+	waiting, err := alice.e.Waiting(ctx, ref.Org)
+	ok(t, err)
+	if len(waiting) != 1 || waiting[0] != bob.d.Log().Account() {
+		t.Fatalf("waiting %v", waiting)
+	}
+	sn, err := alice.e.SafetyNumber(alice.d.Log().Account())
+	if err == nil || sn != "" {
+		t.Fatal("safety number with the own account")
+	}
+	_, err = alice.e.Contact(ctx, waiting[0])
+	ok(t, err)
+	asn, err := alice.e.SafetyNumber(waiting[0])
+	ok(t, err)
+	bsn, err := bob.e.SafetyNumber(alice.d.Log().Account())
+	ok(t, err)
+	if asn != bsn {
+		t.Fatal("safety numbers differ")
+	}
+	ok(t, alice.e.VerifyContact(ctx, waiting[0], bsn))
+	ok(t, alice.e.AddMember(ctx, alice.d, ref.Org, waiting[0]))
+	o, err := bob.e.SyncOrg(ctx, ref.Org)
+	ok(t, err)
+	if len(o.Members()) != 2 {
+		t.Fatalf("members %d", len(o.Members()))
+	}
+
+	vault, err := alice.e.CreateVault(ctx, alice.d, logs.VaultShared, nil)
+	ok(t, err)
+	_, err = alice.e.SyncVault(ctx, vault)
+	ok(t, err)
+	alice.writeIn(vault, logs.NewID(), note("wifi"))
+	ok(t, alice.e.Grant(ctx, alice.d, vault, []sync.Share{{Account: bob.d.Log().Account(), Role: logs.RoleWrite}}))
+	got, err := bob.titles(vault)
+	ok(t, err)
+	if len(got) != 1 || got[0] != "wifi" {
+		t.Fatalf("bob reads %v", got)
+	}
+	bob.writeIn(vault, logs.NewID(), note("by bob"))
+	got, err = alice.titles(vault)
+	ok(t, err)
+	if len(got) != 2 {
+		t.Fatalf("alice reads %v", got)
+	}
+
+	changed, err := alice.e.Revoke(ctx, alice.d, vault, []logs.ID{bob.d.Log().Account()})
+	ok(t, err)
+	if len(changed) != 2 {
+		t.Fatalf("items to change %d", len(changed))
+	}
+	alice.writeIn(vault, logs.NewID(), note("after the rotation"))
+	got, err = alice.titles(vault)
+	ok(t, err)
+	if len(got) != 3 {
+		t.Fatalf("alice after the rotation %v", got)
+	}
+	if _, err := bob.titles(vault); !errors.Is(err, sync.ErrForbidden) {
+		t.Fatalf("removed member: %v", err)
+	}
+	// A server that keeps serving bob (the access mirror re-added by the operator) gives him no key for the new
+	// item: the rotation's envelopes did not include him.
+	_, err = w.db.Admin.Exec(ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')",
+		vault, bob.d.Log().Account())
+	ok(t, err)
+	if _, err := bob.titles(vault); !errors.Is(err, sync.ErrNoKey) {
+		t.Fatalf("removed member with a lying server: %v", err)
+	}
+}

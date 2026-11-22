@@ -1,9 +1,8 @@
 package items
 
 import (
-	"unicode/utf8"
-
 	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/text"
 )
 
 // Item types (spec 04 §1 Plain.type). Values outside this list are "unsupported items" (IT-9).
@@ -74,7 +73,8 @@ const (
 )
 
 // Plain is the item plaintext (spec 04 §1). Optional values are absent when empty: an encoded empty text or list is
-// not canonical and is rejected. Plain holds secrets and prints as crypto.Redacted.
+// not canonical and is rejected. Every text value must be valid UTF-8 in NFC (EN-4); writers normalise user input
+// before sealing. Plain holds secrets and prints as crypto.Redacted.
 type Plain struct {
 	redacted    `cbor:"-"`
 	Type        string          `cbor:"type"`
@@ -202,15 +202,15 @@ func flag(b bool, k keySet) keySet {
 	return 0
 }
 
-// textOK reports whether s is valid UTF-8 of at most max bytes.
+// textOK reports whether s is valid UTF-8 in NFC (EN-4) of at most max bytes.
 func textOK(s string, max int) bool {
 	if len(s) > max {
 		return false
 	}
-	return utf8.ValidString(s)
+	return text.CheckNFC(s) == nil
 }
 
-// nonEmptyText reports whether s is non-empty, valid UTF-8 of at most max bytes.
+// nonEmptyText reports whether s is non-empty, valid UTF-8 in NFC of at most max bytes.
 func nonEmptyText(s string, max int) bool {
 	if s == "" {
 		return false
@@ -290,7 +290,7 @@ func (p *Plain) genericOK() bool {
 	if !fieldsOK(p.Fields) {
 		return false
 	}
-	if !utf8.ValidString(p.Notes) {
+	if !textOK(p.Notes, MaxPlain) {
 		return false
 	}
 	if !p.TOTP.ok() {

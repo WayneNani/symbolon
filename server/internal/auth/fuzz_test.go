@@ -10,20 +10,20 @@ import (
 
 // FuzzVerifyRequest feeds arbitrary Symbolon-Proof headers to the verifier: it must reject without panicking.
 func FuzzVerifyRequest(f *testing.F) {
-	keys := crypto.GenerateAuthorityKeys()
+	key := crypto.GenerateSessionKey()
 	tok, _ := NewToken()
 	raw, _ := ParseToken(tok)
 	now := time.Unix(1_800_000_000, 0)
-	good, err := SignRequest(keys, "/p", raw, []byte("{}"), now)
+	good, err := SignRequest(key, "/p", raw, []byte("{}"), now)
 	if err != nil {
 		f.Fatal(err)
 	}
 	f.Add(good)
 	f.Add("")
 	f.Add("oWR0aW1lAA")
-	r := NewReplay(1 << 10)
+	n := &nonces{seen: map[string]bool{}}
 	f.Fuzz(func(t *testing.T, header string) {
-		err := VerifyRequest(keys.Bundle(), header, "/p", TokenHash(raw), []byte("{}"), now, r)
+		err := VerifyRequest(key.Public(), header, "/p", TokenHash(raw), []byte("{}"), now, n.use)
 		if err != nil && !errors.Is(err, ErrProof) {
 			t.Fatalf("unexpected error type: %v", err)
 		}

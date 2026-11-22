@@ -3,7 +3,7 @@ package auth
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"sync"
+	"errors"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -15,10 +15,10 @@ const (
 	ProofMaxAge  = 60 * time.Second
 	ProofMaxSkew = 30 * time.Second
 	nonceSize    = 16
-	maxProofText = 8192
+	maxProofText = 512
 )
 
-// requestProof is what the session bundle signs for every request.
+// requestProof is what the session key signs for every request (spec/05 §17).
 type requestProof struct {
 	V         uint   `cbor:"v"`
 	Procedure string `cbor:"procedure"`
@@ -49,25 +49,31 @@ func proofMessage(procedure string, tokenHash []byte, t uint64, nonce, body []by
 }
 
 // SignRequest returns the Symbolon-Proof header value for a request. Clients (core API client, tests) call it
-// with the keys of the session bundle.
-func SignRequest(keys *crypto.AuthorityKeys, procedure string, token []byte, body []byte, now time.Time) (string, error) {
+// with the session key of the session.
+func SignRequest(key *crypto.SessionKey, procedure string, token []byte, body []byte, now time.Time) (string, error) {
 	nonce := make([]byte, nonceSize)
 	_, _ = rand.Read(nonce) // crypto/rand.Read never fails
 	t := uint64(now.Unix()) // #nosec G115 -- clock after 1970
-	sig, err := keys.Sign(LabelRequest, proofMessage(procedure, TokenHash(token), t, nonce, body))
+	sig, err := key.Sign(LabelRequest, proofMessage(procedure, TokenHash(token), t, nonce, body))
 	if err != nil {
 		return "", err
 	}
-	h, err := cbor.Marshal(proofHeader{Time: t, Nonce: nonce, Sig: sig.Bytes()})
+	h, err := cbor.Marshal(proofHeader{Time: t, Nonce: nonce, Sig: sig})
 	if err != nil {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(h), nil
 }
 
-// VerifyRequest checks a Symbolon-Proof header against the session bundle, the procedure, the token hash and the
-// body, and records the nonce in replay. It returns ErrProof for every failure.
-func VerifyRequest(bundle *crypto.Bundle, header, procedure string, tokenHash, body []byte, now time.Time, replay *Replay) error {
+// NonceFunc records the nonce of a verified proof until it leaves the window and reports whether it was new.
+type NonceFunc func(nonce []byte, until time.Time) (bool, error)
+
+// ErrNonceStore is a failure to record a nonce (the database); the request is refused.
+var ErrNonceStore = errors.New("auth: nonce cache unavailable")
+
+// VerifyRequest checks a Symbolon-Proof header against the session key, the procedure, the token hash and the
+// body, then records the nonce with use. It returns ErrProof for every invalid, stale or replayed proof.
+func VerifyRequest(key *crypto.SessionPublicKey, header, procedure string, tokenHash, body []byte, now time.Time, use NonceFunc) error {
 	if header == "" || len(header) > maxProofText {
 		return ErrProof
 	}
@@ -83,55 +89,15 @@ func VerifyRequest(bundle *crypto.Bundle, header, procedure string, tokenHash, b
 	if h.Time > 1<<62 || t.Before(now.Add(-ProofMaxAge)) || t.After(now.Add(ProofMaxSkew)) {
 		return ErrProof
 	}
-	sig, err := crypto.ParseSignature(h.Sig)
+	if crypto.VerifySession(key, LabelRequest, proofMessage(procedure, tokenHash, h.Time, h.Nonce, body), h.Sig) != nil {
+		return ErrProof
+	}
+	fresh, err := use(h.Nonce, t.Add(ProofMaxAge+ProofMaxSkew))
 	if err != nil {
-		return ErrProof
+		return errors.Join(ErrNonceStore, err)
 	}
-	if crypto.Verify(bundle, LabelRequest, proofMessage(procedure, tokenHash, h.Time, h.Nonce, body), sig) != nil {
-		return ErrProof
-	}
-	if !replay.fresh(h.Nonce, t.Add(ProofMaxAge+ProofMaxSkew), now) {
+	if !fresh {
 		return ErrProof
 	}
 	return nil
-}
-
-// Replay remembers the nonces of accepted proofs until they leave the time window. It is per process: after a
-// restart, or across several instances, a captured proof can be replayed once within the window, and only for
-// the identical request (procedure, token and body are signed). See server/README.md.
-type Replay struct {
-	mu        sync.Mutex
-	seen      map[[nonceSize]byte]time.Time
-	max       int
-	lastSweep time.Time
-}
-
-// NewReplay returns a replay cache holding at most max nonces.
-func NewReplay(max int) *Replay {
-	return &Replay{seen: map[[nonceSize]byte]time.Time{}, max: max}
-}
-
-// fresh records the nonce and reports whether it was new. When the cache is full of unexpired nonces it refuses
-// (fail closed).
-func (r *Replay) fresh(nonce []byte, until, now time.Time) bool {
-	var k [nonceSize]byte
-	copy(k[:], nonce)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if len(r.seen) >= r.max || now.Sub(r.lastSweep) > ProofMaxAge {
-		for n, exp := range r.seen {
-			if !exp.After(now) {
-				delete(r.seen, n)
-			}
-		}
-		r.lastSweep = now
-	}
-	if exp, ok := r.seen[k]; ok && exp.After(now) {
-		return false
-	}
-	if len(r.seen) >= r.max {
-		return false
-	}
-	r.seen[k] = until
-	return true
 }

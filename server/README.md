@@ -74,37 +74,31 @@ service container. Executable specifications:
   after authorization.
 - `internal/api/matrix_test.go`: the access matrix below.
 
-## Session binding (proposal for OI-9)
+## Server sessions (spec/05 §17)
 
-All encodings are deterministic CBOR (`core/cbor`), signatures are the hybrid signatures of `core/crypto`
-(`Sign(bundle, label, msg)`), `H` is SHA-256 with labels as in spec/01.
+Specified in spec/05 §17 (rules SV-1…SV-8) and spec/01 §6.1 (session signatures, vectors `session-sig.json`).
 
-- **Sign-in message** (label `server-signin`): `{v: 1, server: origin, account: id, authority: id or empty,
-  challenge: bytes, session: kid}`. `session` is the kid of the bundle the session is bound to (normally the
-  device authority). `server` binds the signature to this server's origin.
-  - Authority sign-in: `BeginAuthoritySignIn` returns a random 32-byte challenge (5 minutes, single use). The
-    registered authority signs the message; if the session bundle is a different bundle (a recovery authority
-    signing in for a new device), that bundle signs the same message too.
-  - WebAuthn login: the WebAuthn challenge is `H(LABEL("webauthn-login") ‖ nonce ‖ session_kid)`, so the
-    assertion itself binds the session key; the session bundle additionally signs the sign-in message with
-    `authority` empty (proof of possession).
-  - Account creation: the challenge is `H(LABEL("invite") ‖ invite token)`; the first device signs.
-- **Session token**: 32 random bytes, base64url, sent as `Authorization: Symbolon <token>`; the database stores
-  only `H(LABEL("session-token") ‖ token)`. Lifetime 24 hours (capped at 7 days in the database), no refresh:
-  clients sign in again, which is cheap for device authorities. A session ends when its authority or credential is
-  revoked, the account is disabled or the client signs out.
-- **Request proof** (label `server-request`), header `Symbolon-Proof: base64url(CBOR{time, nonce(16), sig})`
-  where `sig` covers `{v: 1, procedure: URL path, token: H(token), time, nonce, body: H(LABEL("request-body") ‖
-  body as sent)}`. Accepted from 60 s in the past to 30 s in the future; nonces are remembered per process for the
-  window. A stolen token is useless without the device key; a captured proof is valid only for the identical
-  request. Residual: after a restart, or across several instances, a captured proof can be replayed once within
-  60 s (identical request only). Cost: an ML-DSA-65 signature (≈ 4.6 KiB header) and verification per request.
-- **WebAuthn**: RP ID `symbolon.tools` for every server (spec/02 §13), user handle = account id, user
-  verification required, no attestation. Responses whose `clientExtensionResults` contain PRF results are refused
-  before parsing: PRF output is the authority secret and must never reach the server; clients strip it. A sign
-  counter that goes backwards fails the login.
+- **Session key:** the client generates a fresh Ed25519 session key per session (`crypto.GenerateSessionKey`). A
+  sign-in certifies its public key; every request is then signed with it (64-byte signature, about 150 bytes of
+  header), not with the hybrid authority key.
+- **Sign-in message** (`Sign` under label `server-signin`): `{v: 1, server: origin, account, authority,
+  challenge, session_key}`.
+  - Authority sign-in: random 32-byte challenge (5 minutes, single use, no existence oracle); the registered
+    authority signs. A recovery authority certifies the session key of the new device it signs in for.
+  - WebAuthn login: the challenge is `H(LABEL("webauthn-login") ‖ nonce ‖ session_key)`, so the assertion certifies
+    the key. Responses carrying PRF results are refused before parsing.
+  - Account creation: challenge `H(LABEL("invite") ‖ invite token)`; the first device authority signs.
+- **Token:** 32 random bytes in `Authorization: Symbolon <token>`; the database stores `H(LABEL("session-token") ‖
+  token)` and the session public key. Lifetime 24 hours (at most 7 days); ends on revocation, account lock or
+  sign-out.
+- **Request proof** (`SessionSign` under `server-request`): `Symbolon-Proof: base64url(CBOR{time, nonce(16), sig})`
+  over `{v: 1, procedure, token hash, time, nonce, H(LABEL("request-body") ‖ body)}`; accepted from 60 s in the past
+  to 30 s in the future.
+- **Replay:** nonces go to `app.proof_nonces` (unlogged, expiry capped at 2 minutes, bounded cleanup in
+  `app.use_nonce`), shared by all instances, so restarts and further instances cannot be used to replay. Residual:
+  the table is emptied by a database crash (unlogged), which reopens the window once for at most 90 s.
 
-## Schema (migrations/00001_init.sql)
+## Schema (migrations/)
 
 Schema `app`, every table with RLS `ENABLE` + `FORCE`, owner policies for `app_owner`, explicit policies and
 column grants for `app_rw`. Transaction identity: `app.account_id` and `app.privileges` (transaction-local, set by
@@ -117,7 +111,7 @@ column grants for `app_rw`. Transaction identity: `app.account_id` and `app.priv
 | `invites` | hash of single-use invite tokens | none (definer function, admin) |
 | `authorities` | account, id, kind, kid, bundle, removed_at | own account: select, insert, update |
 | `webauthn_credentials` | credential id, public key JSON, optional authority id | own account; login via definer functions |
-| `sessions` | token hash, account, method, authority/credential, bundle, privileges, expiry | own account: select (no bundle), revoke |
+| `sessions` | token hash, account, method, authority/credential, Ed25519 session key, privileges, expiry | own account: select (no key), revoke |
 | `auth_challenges` | sign-in challenges, 5 min, ≤ 32 open per account | none (definer functions) |
 | `log_entries` | (kind, log id, seq) PK, prev_hash, entry_hash, entry ≤ 1 MiB; continuity trigger | own account log; vault logs: read members, append admins |
 | `vaults`, `vault_members` | vault owner; server-side role (read/write/admin) | members read; creator becomes admin |
@@ -126,6 +120,7 @@ column grants for `app_rw`. Transaction identity: `app.account_id` and `app.priv
 | `envelopes` | account, id, recipient tag, log_seq, payload ≤ 320 KiB, cursor | own account metadata; payload only via fetch functions |
 | `pairing_sessions` | pairing and confirmation rendezvous, 10 min, one request, one response, poll-token hash | own account; pairing creation and response pickup via definer functions |
 | `recovery_fetches` | one row per unauthenticated recovery fetch: rate limit (10 per account and hour) and the transaction that may read the material | none (definer functions) |
+| `proof_nonces` | unlogged; nonces of accepted request proofs until the proof window has passed | none (`use_nonce()`) |
 | `audit_log` | append-only: trigger rows (key columns and changed column names, never values) and one `FETCH` row per returned blob and envelope | none |
 
 ## RPCs
@@ -188,13 +183,8 @@ invisible to the caller).
 
 ## Open points
 
-- **OI-9:** the session-binding formats above (labels `server-signin`, `server-request`, the WebAuthn challenge
-  derivation, the hash labels `session-token`, `poll-token`, `invite`, `request-body`, `webauthn-login`) must go
-  into spec/05 and the label registry; test vectors follow from them.
-- **Authority registration is a client claim.** `RegisterAuthority` stores a bundle the server cannot match with
-  the account log (it does not parse entries). A session of the account can register any authority for its own
-  account; clients detect authorities the log does not list (spec/02 §3.5 asks the server to accept only logged
-  credentials: not implementable without parsing logs).
+- **Authority registration is a client claim** (spec/02 LC-1, LC-2). `RegisterAuthority` stores a bundle the
+  server cannot match with the account log; clients flag authorities and credentials the log does not list.
 - **Sharing (phase 2):** org logs are accepted by the schema but no policy admits them yet; vault membership
   changes, envelopes to other accounts (grants), account-log reads by co-members and machines (spec/05 §10) need
   RPCs and policies.
@@ -202,6 +192,5 @@ invisible to the caller).
   challenges, its 8 open pairings and its 10 recovery fetches per hour. Per-address limits mitigate; a per-account
   limit that cannot be exhausted by others needs a different design (proof of work, or pairing ids that only the
   device can register).
-- **Replay cache per process**; a shared one (database) would close the restart window at one write per request.
 - **Not yet built:** OpenTelemetry, server-sent events for new heads (SY-2), gossip, deletion and retention
   (OI-5), step-up for authority changes, squawk for migrations, container image and systemd sandbox (AP 1.8).

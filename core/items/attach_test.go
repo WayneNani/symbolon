@@ -168,3 +168,59 @@ func TestOpenChunkRules(t *testing.T) { // AT-1…AT-3, AT-K1
 		t.Fatalf("larger power-of-two class must be accepted: %v", err)
 	}
 }
+
+func TestCarryAttachment(t *testing.T) { // AT-4, OI-23
+	f := newFixture(t)
+	data := bytes.Repeat([]byte{3}, ChunkSize+100)
+	rev0, ref0, chunks := f.attachment(t, data)
+	k1 := NewRevisionKey(f.vault, rev0.Header.Item, 1)
+	ref1, err := k1.CarryAttachment(rev0, ref0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref1.ID != ref0.ID || bytes.Equal(ref1.Key, ref0.Key) {
+		t.Fatal("carried reference must keep the id and re-wrap the key")
+	}
+	if &ref1.Hashes[0] == &ref0.Hashes[0] {
+		t.Fatal("hash list shared with the old reference")
+	}
+	s1, err := Seal(k1, f.keys[0], f.idA, SealParams{VaultLog: f.log1, Author: f.authorA},
+		&Plain{Type: TypeFile, Title: "v1", Attachments: []AttachmentRef{*ref1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev1, err := f.reader.Open(f.vault, s1.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1, _ := rev1.Plain()
+	var got []byte
+	for i, ct := range chunks { // the same chunk ciphertexts, opened through the new revision
+		pt, err := rev1.OpenChunk(&p1.Attachments[0], uint64(i), ct)
+		if err != nil {
+			t.Fatalf("chunk %d: %v", i, err)
+		}
+		got = append(got, pt...)
+	}
+	if !bytes.Equal(got, data) {
+		t.Fatal("carried attachment differs")
+	}
+	// The old revision's wrap does not open under the new IK and vice versa.
+	if _, err := rev1.OpenChunk(ref0, 0, chunks[0]); !errorsIs(err, ErrIntegrity, crypto.ErrAuth) {
+		t.Fatalf("old wrap under new IK: %v", err)
+	}
+	// A reference of another item cannot be carried (the wrap AD names vault and item).
+	otherRev, _, _ := f.attachment(t, []byte("x"))
+	if _, err := NewRevisionKey(f.vault, rev0.Header.Item, 2).CarryAttachment(otherRev, ref0); !errorsIs(err, ErrInvalid, crypto.ErrAuth) {
+		t.Fatalf("ref of another revision: %v", err)
+	}
+	if _, err := k1.CarryAttachment(rev0, ref0); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("used key: %v", err)
+	}
+	// Chunks are bound to vault and item: the same K_att in another item's context fails.
+	c := rev0.context()
+	c.item = ID{0x77}
+	if _, err := openChunk(c, ref0, 0, chunks[0]); !errorsIs(err, ErrIntegrity, crypto.ErrAuth) {
+		t.Fatalf("chunk moved to another item: %v", err)
+	}
+}

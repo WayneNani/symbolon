@@ -66,6 +66,13 @@ func TestPlainSchema(t *testing.T) {
 		"kind-not-allowed":      {Type: TypeNote, Fields: []Field{{Kind: KindPassword, Value: "x"}}},
 		"title-too-long":        mut(func(p *Plain) { p.Title = long(MaxTitle + 1) }),
 		"title-not-utf8":        mut(func(p *Plain) { p.Title = bad }),
+		"EN-4/title-not-nfc":    mut(func(p *Plain) { p.Title = "Gru\u0308\u00dfe" }),
+		"EN-4/url-not-nfc":      mut(func(p *Plain) { p.URLs = []string{"https://xn--\u212b.example"} }),
+		"EN-4/field-not-nfc":    mut(func(p *Plain) { p.Fields[0].Value = "a\u0301\u0323" }),
+		"EN-4/notes-not-nfc":    mut(func(p *Plain) { p.Notes = "e\u0301" }),
+		"EN-4/rpid-not-nfc":     mut(func(p *Plain) { p.Passkey.RPID = "e\u0301.example" }),
+		"EN-4/tag-not-nfc":      mut(func(p *Plain) { p.Tags = []string{"\u212b"} }),
+		"EN-4/att-name-not-nfc": ref(func(r *AttachmentRef) { r.Name = "e\u0301.pdf" }),
 		"urls-too-many":         mut(func(p *Plain) { p.URLs = make([]string, MaxURLs+1) }),
 		"url-empty":             mut(func(p *Plain) { p.URLs = []string{""} }),
 		"url-too-long":          mut(func(p *Plain) { p.URLs = []string{long(MaxURL + 1)} }),
@@ -146,6 +153,7 @@ func TestParsePlain(t *testing.T) { // IT-9, EN-2
 		"EN-2/unknown":   encode(t, extra{Type: TypeLogin, Color: "red"}),
 		"EN-2/empty-opt": encode(t, emptyTitle{Type: TypeLogin}),
 		"schema":         encode(t, &Plain{Type: TypeNote, URLs: []string{"https://example.org"}}),
+		"EN-4/non-nfc":   encode(t, &Plain{Type: TypeNote, Notes: "Gru\u0308\u00dfe"}),
 	} {
 		if _, err := ParsePlain(b); !errors.Is(err, ErrUnknownFormat) {
 			t.Errorf("%s: %v", name, err)

@@ -22,20 +22,25 @@ import (
 // MaxBody bounds request bodies before they are hashed for the proof (largest RPC: an item blob of 1 MiB + 64 KiB).
 const MaxBody = 2 << 20
 
-// Lookup returns the valid session behind a token hash, or store.ErrNotFound.
-type Lookup func(ctx context.Context, tokenHash []byte) (store.Session, error)
+// Sessions is what the middleware needs from the store.
+type Sessions interface {
+	// SessionByToken returns the valid session behind a token hash, or store.ErrNotFound.
+	SessionByToken(ctx context.Context, tokenHash []byte) (store.Session, error)
+	// UseNonce records a proof nonce until the given time and reports whether it was new.
+	UseNonce(ctx context.Context, nonce []byte, until time.Time) (bool, error)
+}
 
 // Middleware authenticates requests that carry a session token. A request without one continues anonymously
 // (only public methods accept it); a request with an invalid token or proof is refused with 401 and never falls
 // back to anonymous.
-func Middleware(lookup Lookup, replay *Replay, now func() time.Time, next http.Handler) http.Handler {
+func Middleware(sessions Sessions, now func() time.Time, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authz := r.Header.Get(HeaderAuthorization)
 		if authz == "" {
 			next.ServeHTTP(w, r)
 			return
 		}
-		s, err := authenticate(r, authz, lookup, replay, now())
+		s, err := authenticate(r, authz, sessions, now())
 		switch {
 		case errors.Is(err, errBodyTooLarge):
 			writeError(w, http.StatusRequestEntityTooLarge, "resource_exhausted", "request too large")
@@ -53,7 +58,7 @@ func Middleware(lookup Lookup, replay *Replay, now func() time.Time, next http.H
 
 var errBodyTooLarge = errors.New("auth: body too large")
 
-func authenticate(r *http.Request, authz string, lookup Lookup, replay *Replay, now time.Time) (Session, error) {
+func authenticate(r *http.Request, authz string, sessions Sessions, now time.Time) (Session, error) {
 	text, ok := strings.CutPrefix(authz, authScheme)
 	if !ok {
 		return Session{}, ErrToken
@@ -72,15 +77,16 @@ func authenticate(r *http.Request, authz string, lookup Lookup, replay *Replay, 
 	r.Body = io.NopCloser(bytes.NewReader(body))
 
 	hash := TokenHash(token)
-	s, err := lookup(r.Context(), hash)
+	s, err := sessions.SessionByToken(r.Context(), hash)
 	if err != nil {
 		return Session{}, err
 	}
-	bundle, err := crypto.ParseBundle(s.Bundle)
+	key, err := crypto.ParseSessionPublicKey(s.SessionKey)
 	if err != nil {
-		return Session{}, ErrProof // stored bundles were validated at sign-in
+		return Session{}, ErrProof // stored keys were validated at sign-in
 	}
-	if err := VerifyRequest(bundle, r.Header.Get(HeaderProof), r.URL.Path, hash, body, now, replay); err != nil {
+	use := func(nonce []byte, until time.Time) (bool, error) { return sessions.UseNonce(r.Context(), nonce, until) }
+	if err := VerifyRequest(key, r.Header.Get(HeaderProof), r.URL.Path, hash, body, now, use); err != nil {
 		return Session{}, err
 	}
 	return Session{Account: s.Account, AuthorityID: s.AuthorityID, Privileges: s.Privileges, TokenHash: hash}, nil

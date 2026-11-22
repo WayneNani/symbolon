@@ -27,8 +27,48 @@ Blob   = {
 blob_hash = H(CBOR(Blob))
 ```
 
-`Field`, `AttachmentRef` and the type-specific maps are defined in the item schema (phase 1 work package); this
-section fixes only what security depends on.
+### 1.1 Item schema (OI-21, implemented in `core/items/plain.go`)
+
+```
+Plain         = { type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: TOTP,
+                  ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef] }
+Field         = { kind: text, ?label: text, value: text }
+TOTP          = { secret: bytes, ?algorithm: "SHA1" | "SHA256" | "SHA512", ?digits: 6 | 7 | 8, ?period: uint,
+                  ?issuer: text, ?account: text }                 # defaults SHA1, 6 digits, 30 s
+Passkey       = { credential_id: bytes, rp_id: text, user_handle: bytes, ?user_name: text, private_key: bytes,
+                  ?counter: uint }
+AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: uint, hashes: [hash], key: bytes }  # §4
+```
+
+- IT-10 (encoding): strict deterministic CBOR (EN-1…EN-3). Optional keys are absent when empty: an empty text, list,
+  zero number or `false` that is present is not canonical and is rejected. Every text value is valid UTF-8 in NFC
+  (EN-4, checked by `core/text`); writers normalise user input before sealing.
+- IT-11 (types): each type allows only the optional keys and field kinds below; anything else is a schema violation.
+  `common` field kinds are `text`, `hidden`, `email`, `phone`, `date`.
+
+| `type` | Allowed optional keys | Required | Field kinds |
+|---|---|---|---|
+| `login` | title, urls, fields, notes, totp, passkey, tags, attachments | – | `username`, `password`, `pin`, common |
+| `note` | title, fields, notes, tags, attachments | – | common |
+| `totp` | title, urls, notes, tags, totp | totp | – |
+| `card` | title, fields, notes, tags, attachments | – | `card-holder`, `card-number`, `card-expiry`, `card-cvv`, `pin`, common |
+| `identity` | title, fields, notes, tags, attachments | – | `given-name`, `family-name`, `address`, `company`, `username`, common |
+| `ssh-key` | title, fields, notes, tags, attachments | – | `ssh-private-key`, `ssh-public-key`, `passphrase`, common |
+| `api-key` | title, urls, fields, notes, tags, attachments | – | `api-key`, `api-secret`, `username`, common |
+| `file` | title, notes, tags, attachments | attachments | – |
+| `tombstone` | none (IT-7) | – | – |
+
+- IT-12 (limits, bytes or elements): `type` and field `kind` ≤ 255, `title` ≤ 1024, `urls` ≤ 64 of ≤ 2048 each,
+  `fields` ≤ 256 (`label` ≤ 256, `value` ≤ 64 KiB), `notes` bounded by the plaintext limit (IT-2), `tags` ≤ 64 of
+  ≤ 128, `attachments` ≤ 64 with unique ids; TOTP `secret` 1…128, `period` ≤ 300, `issuer`/`account` ≤ 256; passkey
+  `credential_id` 1…1023, `rp_id` 1…253, `user_handle` 1…64, `user_name` ≤ 256, `private_key` 1…512;
+  attachment `name`/`media_type` 1…255. URLs, list entries and `rp_id` are non-empty.
+- IT-13 (readers): a plaintext that is not canonical or violates IT-10…IT-12 is shown as an unsupported item
+  (`items.ErrUnknownFormat`); the revision itself stays valid for heads (HD-5 requires only IT-1…IT-6). A plaintext of
+  an unknown `type` that passes the generic limits is "unsupported" (IT-9): nothing but its type is exposed. Field
+  values (including URL-like ones) and `rp_id` never drive network requests (IT-8).
+- Still missing (OI-21 remainder): the pin item type (PN-1) and `state-checkpoint` (CS-7); until they are added they
+  are unsupported items.
 
 - IT-1: the whole item is one CAEAD ciphertext; fields have no separate encryption and cannot be swapped (paper BW05,
   LP02). The header is the AD, so a revision cannot be moved to another vault, item, revision or epoch (BW04, DL01).
@@ -106,18 +146,29 @@ revision. An empty vault hashes `CBOR([])`.
 
 ```
 chunk i (0-based, n chunks): CAEAD.Seal(K_att, "attachment-chunk",
-                                        {vault, item, rev, attachment, index: i, last: (i = n − 1)}, pad_att(data_i))
+                                        {vault, item, attachment, index: i, last: (i = n − 1)}, pad_att(data_i))
+AttachmentRef.key = Wrap(IK, "att", {vault, item, attachment}, K_att)       # IK of the revision carrying the ref
 ```
 
-- AT-1: chunks carry 1 MiB of data each; only the last chunk may carry less. `K_att` is fresh per attachment and
-  revision and wrapped under IK with label `wrap/att` (AT-K1).
+- AT-1 (OI-23): chunks carry 1 MiB of data each; only the last chunk may carry less. Chunks are bound to vault, item
+  and attachment id, **not** to an item revision. `K_att` is fresh per attachment (random 32 bytes, with a fresh
+  random attachment id) and is wrapped under the IK of every revision that references the attachment (AT-K1).
 - AT-2 (LOW attachments): for an attachment of `len` bytes, `n = ⌊len / 1 MiB⌋ + 1`. Chunks `0 … n−2` carry exactly
   1 MiB of data and are not padded. The last chunk carries the remaining `len mod 1 MiB` bytes (possibly zero) and is
   padded with the IT-2 format (`0x80`, then zeros) to the smallest power of two that is ≥ its data length + 1, at
   least 4 KiB and at most 1 MiB. Readers reject chunks whose padded size is not one of these classes.
 - AT-3: the `AttachmentRef` inside the item plaintext carries attachment id, name, media type, exact length, chunk
-  count and the list of chunk ciphertext hashes. The `last` flag and the hash list prevent truncation, reordering and
-  substitution of chunks.
+  count, the list of chunk ciphertext hashes (`H(chunk)`) and `key`. The `last` flag, the length, the chunk count and
+  the hash list in the authenticated plaintext prevent truncation, reordering and substitution of chunks; the AD
+  prevents moving chunks to another item or attachment.
+- AT-4 (carrying over, OI-23): a new revision that keeps an attachment copies its `AttachmentRef` unchanged except
+  `key`, which the writer re-wraps: `Unwrap(IK_old, "att", …)`, then `Wrap(IK_new, "att", …)` with the same AD. The
+  chunks are neither re-encrypted nor re-uploaded. Changed content is a new attachment with a new id and a new
+  `K_att`; an attachment id is never reused for other content.
+- AT-5 (G7): a carried-over attachment stays readable by anyone who held an IK of an earlier revision that referenced
+  it (for example a member removed before a rotation). They already had access to exactly this content; attachments
+  created after the rotation use fresh keys. A writer that must exclude former readers from a kept file re-adds it as
+  a new attachment.
 
 ## 5. Open points
 

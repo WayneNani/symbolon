@@ -82,12 +82,12 @@ func TestAccessMatrix(t *testing.T) {
 
 	calls := map[string]call{
 		"CreateAccount with an invite": {"symbolon.v1.AuthService.CreateAccount", func(ctx context.Context, p *client) error {
-			keys := crypto.GenerateAuthorityKeys()
+			keys, session := crypto.GenerateAuthorityKeys(), crypto.GenerateSessionKey().Public().Bytes()
 			account, authority, inv := randID(), randID(), e.invite()
-			sig := must(keys.Sign(auth.LabelSignIn, auth.SignInMessage(origin, account[:], authority[:], auth.InviteHash(inv), keys.Kid())))
+			sig := must(keys.Sign(auth.LabelSignIn, auth.SignInMessage(origin, account[:], authority[:], auth.InviteHash(inv), session)))
 			_, err := p.auth.CreateAccount(ctx, req(&symbolonv1.CreateAccountRequest{InviteToken: inv, AccountId: account[:],
 				Handle: "new-" + strings.ToLower(uuidString(account)[:8]), AuthorityId: authority[:], Bundle: keys.Bundle().Bytes(),
-				Signature: sig.Bytes(), Genesis: &symbolonv1.LogAppend{EntryHash: randBytes(32), Entry: []byte("g")}}))
+				Signature: sig.Bytes(), SessionKey: session, Genesis: &symbolonv1.LogAppend{EntryHash: randBytes(32), Entry: []byte("g")}}))
 			return err
 		}},
 		"ResolveAccount of the owner": {"symbolon.v1.AuthService.ResolveAccount", func(ctx context.Context, p *client) error {
@@ -103,27 +103,24 @@ func TestAccessMatrix(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			sig := must(owner.keys.Sign(auth.LabelSignIn, auth.SignInMessage(origin, owner.account[:], owner.authority[:], begin.Msg.GetChallenge(), owner.keys.Kid())))
+			session := crypto.GenerateSessionKey().Public().Bytes()
+			sig := must(owner.keys.Sign(auth.LabelSignIn, auth.SignInMessage(origin, owner.account[:], owner.authority[:], begin.Msg.GetChallenge(), session)))
 			_, err = p.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{ChallengeId: begin.Msg.GetChallengeId(),
-				SessionBundle: owner.keys.Bundle().Bytes(), AuthoritySignature: sig.Bytes()}))
+				AuthoritySignature: sig.Bytes(), SessionKey: session}))
 			return err
 		}},
 		"BeginWebAuthnLogin to the owner's account": {"symbolon.v1.AuthService.BeginWebAuthnLogin", func(ctx context.Context, p *client) error {
-			kid := owner.keys.Kid()
-			_, err := p.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: owner.account[:], SessionKid: kid[:]}))
+			_, err := p.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: owner.account[:], SessionKey: owner.session.Public().Bytes()}))
 			return err
 		}},
 		"FinishWebAuthnLogin to the owner's account": {"symbolon.v1.AuthService.FinishWebAuthnLogin", func(ctx context.Context, p *client) error {
-			device := crypto.GenerateAuthorityKeys()
-			kid := device.Kid()
-			b, err := p.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: owner.account[:], SessionKid: kid[:]}))
+			b, err := p.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: owner.account[:],
+				SessionKey: crypto.GenerateSessionKey().Public().Bytes()}))
 			if err != nil {
 				return err
 			}
-			chal := must(b64.DecodeString(challengeOf(t, b.Msg.GetOptionsJson())))
-			sig := must(device.Sign(auth.LabelSignIn, auth.SignInMessage(origin, owner.account[:], nil, chal, kid)))
 			_, err = p.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.Msg.GetChallengeId(),
-				AssertionJson: key.assert(b.Msg.GetOptionsJson(), owner.account[:], nil), SessionBundle: device.Bundle().Bytes(), SessionSignature: sig.Bytes()}))
+				AssertionJson: key.assert(b.Msg.GetOptionsJson(), owner.account[:], nil)}))
 			return err
 		}},
 		"BeginWebAuthnRegistration for the own account": {"symbolon.v1.AuthService.BeginWebAuthnRegistration", func(ctx context.Context, p *client) error {

@@ -36,7 +36,7 @@ func TestTokens(t *testing.T) {
 
 func TestSignIn(t *testing.T) {
 	keys := crypto.GenerateAuthorityKeys()
-	msg := SignInMessage("https://a.example.org", []byte{1}, nil, []byte{2}, keys.Kid())
+	msg := SignInMessage("https://a.example.org", []byte{1}, nil, []byte{2}, make([]byte, 32))
 	sig, err := keys.Sign(LabelSignIn, msg)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestSignIn(t *testing.T) {
 	if err := VerifySignIn(keys.Bundle(), msg, sig.Bytes()); err != nil {
 		t.Fatal(err)
 	}
-	other := SignInMessage("https://b.example.org", []byte{1}, nil, []byte{2}, keys.Kid())
+	other := SignInMessage("https://b.example.org", []byte{1}, nil, []byte{2}, make([]byte, 32))
 	for name, tc := range map[string]struct{ msg, sig []byte }{
 		"other server":      {other, sig.Bytes()},
 		"malformed":         {msg, []byte("x")},
@@ -63,19 +63,36 @@ func must[T any](v T, err error) T {
 	return v
 }
 
+// nonces is an in-memory NonceFunc for unit tests.
+type nonces struct {
+	seen map[string]bool
+	err  error
+}
+
+func (n *nonces) use(nonce []byte, _ time.Time) (bool, error) {
+	if n.err != nil {
+		return false, n.err
+	}
+	if n.seen[string(nonce)] {
+		return false, nil
+	}
+	n.seen[string(nonce)] = true
+	return true, nil
+}
+
 func TestVerifyRequest(t *testing.T) {
-	keys := crypto.GenerateAuthorityKeys()
+	key := crypto.GenerateSessionKey()
 	tok, _ := NewToken()
 	raw := must(ParseToken(tok))
 	now := time.Unix(1_800_000_000, 0)
 	body := []byte("{}")
-	good := must(SignRequest(keys, "/p", raw, body, now))
-	r := NewReplay(16)
-	if err := VerifyRequest(keys.Bundle(), good, "/p", TokenHash(raw), body, now, r); err != nil {
+	good := must(SignRequest(key, "/p", raw, body, now))
+	n := &nonces{seen: map[string]bool{}}
+	if err := VerifyRequest(key.Public(), good, "/p", TokenHash(raw), body, now, n.use); err != nil {
 		t.Fatal(err)
 	}
 	header := func(h proofHeader) string { return base64.RawURLEncoding.EncodeToString(must(cbor.Marshal(h))) }
-	sig := must(keys.Sign(LabelRequest, proofMessage("/p", TokenHash(raw), uint64(now.Unix()), make([]byte, 16), body))).Bytes()
+	sig := must(key.Sign(LabelRequest, proofMessage("/p", TokenHash(raw), uint64(now.Unix()), make([]byte, 16), body)))
 	for _, tc := range []struct{ name, header string }{
 		{"replay", good},
 		{"empty", ""},
@@ -85,55 +102,52 @@ func TestVerifyRequest(t *testing.T) {
 		{"short nonce", header(proofHeader{Time: uint64(now.Unix()), Nonce: []byte{1}, Sig: sig})},
 		{"future", header(proofHeader{Time: uint64(now.Add(time.Minute).Unix()), Nonce: make([]byte, 16), Sig: sig})},
 		{"huge time", header(proofHeader{Time: 1 << 63, Nonce: make([]byte, 16), Sig: sig})},
-		{"bad signature container", header(proofHeader{Time: uint64(now.Unix()), Nonce: make([]byte, 16), Sig: []byte("x")})},
+		{"bad signature", header(proofHeader{Time: uint64(now.Unix()), Nonce: make([]byte, 16), Sig: []byte("x")})},
 	} {
-		if err := VerifyRequest(keys.Bundle(), tc.header, "/p", TokenHash(raw), body, now, r); !errors.Is(err, ErrProof) {
+		if err := VerifyRequest(key.Public(), tc.header, "/p", TokenHash(raw), body, now, n.use); !errors.Is(err, ErrProof) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
 	valid := header(proofHeader{Time: uint64(now.Unix()), Nonce: make([]byte, 16), Sig: sig})
-	if err := VerifyRequest(keys.Bundle(), valid, "/p", TokenHash(raw), body, now, r); err != nil {
+	if err := VerifyRequest(key.Public(), valid, "/p", TokenHash(raw), body, now, n.use); err != nil {
 		t.Fatalf("hand-built proof: %v", err)
+	}
+	broken := &nonces{err: errors.New("database down")}
+	if err := VerifyRequest(key.Public(), good, "/p", TokenHash(raw), body, now, broken.use); !errors.Is(err, ErrNonceStore) {
+		t.Errorf("nonce store failure: %v", err)
 	}
 }
 
-func TestReplay(t *testing.T) {
-	now := time.Unix(1000, 0)
-	r := NewReplay(2)
-	n := func(b byte) []byte { return append(make([]byte, 15), b) }
-	if !r.fresh(n(1), now.Add(time.Minute), now) || !r.fresh(n(2), now.Add(time.Minute), now) {
-		t.Fatal("fresh nonces refused")
+type fakeSessions struct {
+	hash    []byte
+	session store.Session
+	err     error
+	nonces
+}
+
+func (f *fakeSessions) SessionByToken(_ context.Context, h []byte) (store.Session, error) {
+	if f.err != nil {
+		return store.Session{}, f.err
 	}
-	if r.fresh(n(1), now.Add(time.Minute), now) {
-		t.Fatal("replay accepted")
+	if string(h) != string(f.hash) {
+		return store.Session{}, store.ErrNotFound
 	}
-	if r.fresh(n(3), now.Add(time.Minute), now) {
-		t.Fatal("full cache must fail closed")
-	}
-	later := now.Add(2 * time.Minute)
-	if !r.fresh(n(3), later.Add(time.Minute), later) || !r.fresh(n(1), later.Add(time.Minute), later) {
-		t.Fatal("expired nonces not swept")
-	}
+	return f.session, nil
+}
+
+func (f *fakeSessions) UseNonce(_ context.Context, nonce []byte, until time.Time) (bool, error) {
+	return f.use(nonce, until)
 }
 
 func TestMiddleware(t *testing.T) {
-	keys := crypto.GenerateAuthorityKeys()
+	key := crypto.GenerateSessionKey()
 	tok, hash := NewToken()
 	raw := must(ParseToken(tok))
-	lookupErr := error(nil)
-	bundle := keys.Bundle().Bytes()
-	lookup := func(_ context.Context, h []byte) (store.Session, error) {
-		if lookupErr != nil {
-			return store.Session{}, lookupErr
-		}
-		if string(h) != string(hash) {
-			return store.Session{}, store.ErrNotFound
-		}
-		return store.Session{Account: [16]byte{7}, Bundle: bundle, Privileges: []string{"account.read"}}, nil
-	}
+	f := &fakeSessions{hash: hash, nonces: nonces{seen: map[string]bool{}},
+		session: store.Session{Account: [16]byte{7}, SessionKey: key.Public().Bytes(), Privileges: []string{"account.read"}}}
 	var got Session
 	var anonymous bool
-	h := Middleware(lookup, NewReplay(16), time.Now, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := Middleware(f, time.Now, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got, anonymous = SessionFrom(r.Context())
 		anonymous = !anonymous
 	}))
@@ -147,20 +161,26 @@ func TestMiddleware(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w.Code
 	}
+	proof := func() string { return must(SignRequest(key, "/p", raw, []byte("{}"), time.Now())) }
 	if do("", "") != http.StatusOK || !anonymous {
 		t.Fatal("anonymous request")
 	}
-	if do("Symbolon "+tok, must(SignRequest(keys, "/p", raw, []byte("{}"), time.Now()))) != http.StatusOK || got.Account != [16]byte{7} || !got.Has("account.read") || got.Has("vault.write") {
+	if do("Symbolon "+tok, proof()) != http.StatusOK || got.Account != [16]byte{7} || !got.Has("account.read") || got.Has("vault.write") {
 		t.Fatalf("authenticated request: %+v", got)
 	}
-	lookupErr = errors.New("database down")
-	if c := do("Symbolon "+tok, must(SignRequest(keys, "/p", raw, []byte("{}"), time.Now()))); c != http.StatusUnauthorized {
+	f.nonces.err = errors.New("database down")
+	if c := do("Symbolon "+tok, proof()); c != http.StatusUnauthorized {
+		t.Errorf("nonce store failure: %d", c)
+	}
+	f.nonces.err = nil
+	f.err = errors.New("database down")
+	if c := do("Symbolon "+tok, proof()); c != http.StatusUnauthorized {
 		t.Errorf("lookup failure: %d", c)
 	}
-	lookupErr = nil
-	bundle = []byte("corrupt")
-	if c := do("Symbolon "+tok, must(SignRequest(keys, "/p", raw, []byte("{}"), time.Now()))); c != http.StatusUnauthorized {
-		t.Errorf("corrupt stored bundle: %d", c)
+	f.err = nil
+	f.session.SessionKey = []byte("corrupt")
+	if c := do("Symbolon "+tok, proof()); c != http.StatusUnauthorized {
+		t.Errorf("corrupt stored session key: %d", c)
 	}
 
 	r := httptest.NewRequest(http.MethodPost, "/p", errReader{})

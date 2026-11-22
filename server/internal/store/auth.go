@@ -26,7 +26,7 @@ type NewSession struct {
 	Method       string // "account", "authority" or "webauthn"
 	AuthorityID  ID     // zero: none
 	CredentialID []byte // nil: none
-	Bundle       []byte
+	SessionKey   []byte // Ed25519 session public key (32 bytes)
 	Privileges   []string
 	TTL          time.Duration
 }
@@ -35,7 +35,7 @@ type NewSession struct {
 type Session struct {
 	Account     ID
 	AuthorityID ID
-	Bundle      []byte
+	SessionKey  []byte
 	Privileges  []string
 	ExpiresAt   time.Time
 }
@@ -88,7 +88,7 @@ type Challenge struct {
 	Kind        string // "authority", "webauthn-login" or "webauthn-register"
 	Account     ID
 	AuthorityID ID     // zero: none
-	SessionKid  []byte // nil: none
+	SessionKey  []byte // nil: none
 	Challenge   []byte
 	Data        []byte // go-webauthn session data
 }
@@ -97,7 +97,7 @@ type Challenge struct {
 func (s *Store) CreateChallenge(ctx context.Context, c Challenge, ttl time.Duration) (expires time.Time, err error) {
 	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "select app.create_challenge($1, $2, $3, $4, $5, $6, $7, $8)",
-			uid(c.ID), c.Kind, uid(c.Account), optUID(c.AuthorityID), c.SessionKid, c.Challenge, c.Data, ttl).Scan(&expires)
+			uid(c.ID), c.Kind, uid(c.Account), optUID(c.AuthorityID), c.SessionKey, c.Challenge, c.Data, ttl).Scan(&expires)
 	})
 	return expires, err
 }
@@ -108,7 +108,7 @@ func (s *Store) TakeChallenge(ctx context.Context, id ID, kind string) (Challeng
 	var account, authority pgtype.UUID
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "select * from app.take_challenge($1, $2)", uid(id), kind).
-			Scan(&account, &authority, &c.SessionKid, &c.Challenge, &c.Data)
+			Scan(&account, &authority, &c.SessionKey, &c.Challenge, &c.Data)
 	})
 	c.Account, c.AuthorityID = account.Bytes, authority.Bytes
 	return c, err
@@ -198,7 +198,7 @@ func (s *Store) CreateSession(ctx context.Context, account ID, n NewSession) (ex
 
 func createSession(ctx context.Context, tx pgx.Tx, account ID, n NewSession) (expires time.Time, err error) {
 	err = tx.QueryRow(ctx, "select app.create_session($1, $2, $3, $4, $5, $6, $7, $8)",
-		n.TokenHash, uid(account), n.Method, optUID(n.AuthorityID), n.CredentialID, n.Bundle, n.Privileges, n.TTL).Scan(&expires)
+		n.TokenHash, uid(account), n.Method, optUID(n.AuthorityID), n.CredentialID, n.SessionKey, n.Privileges, n.TTL).Scan(&expires)
 	return expires, err
 }
 
@@ -208,10 +208,19 @@ func (s *Store) SessionByToken(ctx context.Context, tokenHash []byte) (Session, 
 	var account, authority pgtype.UUID
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "select * from app.session_by_token($1)", tokenHash).
-			Scan(&account, &authority, &out.Bundle, &out.Privileges, &out.ExpiresAt)
+			Scan(&account, &authority, &out.SessionKey, &out.Privileges, &out.ExpiresAt)
 	})
 	out.Account, out.AuthorityID = account.Bytes, authority.Bytes
 	return out, err
+}
+
+// UseNonce records the nonce of an accepted request proof until (capped at 2 minutes by the database) and reports
+// whether it was new. The cache is shared by all server instances and survives server restarts.
+func (s *Store) UseNonce(ctx context.Context, nonce []byte, until time.Time) (fresh bool, err error) {
+	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.use_nonce($1, $2)", nonce, until).Scan(&fresh)
+	})
+	return fresh, err
 }
 
 // RevokeSession ends the session with the given token hash (sign-out).

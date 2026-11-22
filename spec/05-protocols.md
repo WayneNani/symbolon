@@ -15,8 +15,11 @@ error codes) come with the server work packages. Every flow names the rules it r
    with `ak` envelopes. The user prints the sheet (RC-K2) and must type one code back before continuing (CD-1…CD-4).
 5. It appends the personal vault log `genesis` (VL-1, VL-2) and stores the identity wrap and the keyring wrap of
    `TK_0` (TK-2).
-6. The server stores everything. It authenticates later requests by WebAuthn assertions (passkeys and login-only
-   credentials) or signed challenges of authorities, followed by device-bound session tokens (OI-9).
+6. The server stores everything. The account is created with an invite (`CreateAccount`, §17), which also registers
+   the device authority and opens the first session. After steps 3 and 4 the client registers every authority it
+   listed with `RegisterAuthority` (authority id, kind, bundle), so that it can sign in later; the server cannot check
+   this against the log (02 LC-1, LC-2). Later requests are authenticated by server sessions (§17): a WebAuthn
+   assertion or an authority's signature certifies a fresh session key, which signs every request.
 
 ## 2. Unlock
 
@@ -75,7 +78,8 @@ New device N                                             Existing device E (unlo
   bound.
 - PR-4: N stores its seed under `KEK_dev` (DV-1) only after all checks passed.
 - PR-5: N uploads U before it displays `p`; the server keeps one U per pid and deletes the session after N fetched the
-  response. N discards `p` after 10 minutes; E discards a typed code after one use. There is no number comparison:
+  response (the creator's poll token is required, §17). Before E uploads its response it registers N's authority
+  (`RegisterAuthority`), so that N can sign in with `B_N` (§17) to fetch the account log in step 6. N discards `p` after 10 minutes; E discards a typed code after one use. There is no number comparison:
   both directions are authenticated by `K_p`.
 - PR-6: the pairing code is shown only on N's screen and travels through the user. Whoever sees the code and controls
   the server can pair a device; the UI says so ("only type codes shown on your own device").
@@ -131,12 +135,14 @@ Unconfirmed device U                                     Confirming device D (ac
    derivations). No match: "code not valid for this account".
 5. AB-2: verify `bind` against the account id and genesis kid of the presented log.
 6. Open the `ak` envelope of the newest entry that addressed this authority (AK-3); check `ak_commit_e`.
-7. Authenticate to the server with a challenge signed by the recovery authority R. Create a device authority D and
-   append `add-authority(D)` signed by R (envelope `R → D` naming that entry). D is unconfirmed.
+7. Create a device authority D and a session key; authenticate to the server with a sign-in signed by the recovery
+   authority R that certifies D's session key (§17). Append `add-authority(D)` signed by R (envelope `R → D` naming
+   that entry) and register D with `RegisterAuthority`. D is unconfirmed.
 8. Head confirmation (§3.1) by another device of the user, or CF-5 if there is none.
 9. Append `remove-authority(R)` signed by D; optionally `remove-authority` for authorities the user marks as lost;
-   `rotate` signed by D (reason `recovery`, AL-6). Then continue with §6 steps 4–6. Until step 9 completes, R stays
-   active; the UI shows "recovery in progress".
+   `rotate` signed by D (reason `recovery`, AL-6), and revoke R at the server (`RevokeAuthority`, which ends R's
+   sessions). Then continue with §6 steps 4–6. Until step 9 completes, R stays active; the UI shows "recovery in
+   progress".
 10. Offer a new code set if fewer than 4 codes remain, and a passkey registration. All remaining devices are notified.
 
 A stolen code is a full authority: it can add a device and remove all others. This is stated in 00 (known limits).
@@ -318,3 +324,50 @@ SC (op `shamir-share`, reserved), with a waiting time and a veto by the owner's 
 | M5 | Vault removal and epochs (§9) | a removed principal does not learn TKs of later epochs (G7, conditional as in HD-9) | before AP 2.5 |
 | M6 | Share link with password (§12) | content secret against the server without `K_link`; with password the link alone is insufficient | before AP 2.7 |
 | M7 | Request link (§13) | submission secret against the server given the pinned `pk`; explicit non-property: sender authenticity | before request links (phase 3) |
+
+## 17. Server sessions (OI-9, OI-27, OI-28)
+
+Server authentication is access control, not part of the confidentiality argument (02 §13): it decides who may read
+and write which opaque bytes. Encodings are deterministic CBOR; `H`, `LABEL`, `Sign` and `SessionSign` are those of
+01 §2, §6 and §6.1.
+
+```
+SignIn = { v: 1, server: text,             # the server's public origin, e.g. "https://vault.example.org"
+           account: id, authority: id,      # authority: the signing authority; empty bytes for WebAuthn
+           challenge: bytes, session_key: bytes(32) }
+
+RequestProof = { v: 1, procedure: text,     # Connect procedure path, e.g. "/symbolon.v1.VaultService/PutHead"
+                 token: H(LABEL("session-token") ‖ token), time: uint, nonce: bytes(16),
+                 body: H(LABEL("request-body") ‖ body as sent) }
+header Authorization:  "Symbolon " ‖ base64url(token)
+header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "server-request", RequestProof) }))
+```
+
+- SV-1 (session key): for every session the client generates a fresh session key (01 §6.1). Its private part never
+  leaves the device and is discarded with the session.
+- SV-2 (authority sign-in): the server returns a random 32-byte `challenge` for (account, authority), valid for at
+  most 5 minutes and usable once, without revealing whether the authority exists. The authority signs
+  `Sign(authority, "server-signin", SignIn)`; the server verifies it with the bundle registered for that authority
+  (`RegisterAuthority`) and binds the session to `session_key`. A recovery or passkey authority signing in for a new
+  device certifies that device's session key (§4 step 7).
+- SV-3 (WebAuthn login): the WebAuthn challenge is `H(LABEL("webauthn-login") ‖ nonce ‖ session_key)` with a random
+  32-byte server nonce, so the assertion (RP ID `symbolon.tools`, user verification required) certifies the session
+  key. Clients remove PRF results from `clientExtensionResults` before sending; the server refuses responses that
+  carry any.
+- SV-4 (account creation): `CreateAccount` takes a single-use invite token issued by the operator. The challenge is
+  `H(LABEL("invite") ‖ token)` (token as printed, UTF-8); the first device authority signs `SignIn` with its own id
+  as `authority`.
+- SV-5 (session token): 32 random bytes; the server stores only `H(LABEL("session-token") ‖ token)`. A session lives
+  at most 7 days (default 24 hours) and ends earlier when its authority or credential is revoked, the account is
+  disabled or the client signs out. There is no refresh: clients sign in again.
+- SV-6 (request proof): the server accepts a proof whose `time` lies between 60 s in the past and 30 s in the future,
+  whose signature verifies under the session key (SS-1, SS-2) over the procedure, token hash and body of this
+  request, and whose `nonce` it has not seen. Nonces are kept in storage shared by all server instances until the
+  window has passed (OI-28), so neither a restart nor a second instance accepts a replay.
+- SV-7 (poll tokens): pairing and confirmation rendezvous (§3, §3.1) hand the creator a random 32-byte poll token;
+  the server stores `H(LABEL("poll-token") ‖ token)` and releases the response only against the token.
+- SV-8 (properties): a stolen token is useless without the session key; a captured request is refused when replayed.
+  Residual: the nonce store may be lost in a database crash (it is not durable), which reopens a replay window of at
+  most 90 s for identical requests. Forging session signatures (Ed25519 only, SS-4) gives at most server-side access,
+  which a malicious server has anyway.
+- Test vectors: `session-sig.json`.

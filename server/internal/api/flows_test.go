@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/server/internal/api"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
 	symbolonv1 "github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1"
@@ -83,13 +85,14 @@ func TestCreateAccount(t *testing.T) {
 	ctx := context.Background()
 	anon := e.anonymous()
 	keys := crypto.GenerateAuthorityKeys()
+	session := crypto.GenerateSessionKey().Public().Bytes()
 	account, authority := randID(), randID()
 	create := func(inv, handle string, signer *crypto.AuthorityKeys) error {
-		msg := auth.SignInMessage(origin, account[:], authority[:], auth.InviteHash(inv), keys.Kid())
+		msg := auth.SignInMessage(origin, account[:], authority[:], auth.InviteHash(inv), session)
 		sig := must(signer.Sign(auth.LabelSignIn, msg))
 		_, err := anon.auth.CreateAccount(ctx, req(&symbolonv1.CreateAccountRequest{InviteToken: inv, AccountId: account[:],
 			Handle: handle, AuthorityId: authority[:], Bundle: keys.Bundle().Bytes(), Signature: sig.Bytes(),
-			Genesis: &symbolonv1.LogAppend{EntryHash: randBytes(32), Entry: []byte("g")}}))
+			SessionKey: session, Genesis: &symbolonv1.LogAppend{EntryHash: randBytes(32), Entry: []byte("g")}}))
 		return err
 	}
 	unknown, _ := auth.NewToken()
@@ -126,7 +129,7 @@ func TestAuthoritySignIn(t *testing.T) {
 	alice := e.signUp("alice")
 
 	t.Run("device signs in as itself", func(t *testing.T) {
-		c, err := alice.signIn(alice.authority, alice.keys, alice.keys)
+		c, err := alice.signIn(alice.authority, alice.keys)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -134,55 +137,52 @@ func TestAuthoritySignIn(t *testing.T) {
 	})
 
 	recovery, rkeys := alice.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_RECOVERY)
-	newDevice := crypto.GenerateAuthorityKeys()
-	t.Run("recovery authority signs in for a new device", func(t *testing.T) {
-		c, err := alice.signIn(recovery, rkeys, newDevice)
+	t.Run("recovery authority certifies the session key of a new device", func(t *testing.T) {
+		c, err := alice.signIn(recovery, rkeys)
 		if err != nil {
 			t.Fatal(err)
 		}
 		must(c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{})))
 	})
-	t.Run("session signature is required for another bundle", func(t *testing.T) {
+	finish := func(server string, authority store.ID, keys *crypto.AuthorityKeys, certified, sent []byte) error {
 		anon := e.anonymous()
 		begin := must(anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{
-			AccountId: alice.account[:], AuthorityId: recovery[:]})))
-		msg := auth.SignInMessage(origin, alice.account[:], recovery[:], begin.Msg.GetChallenge(), newDevice.Kid())
-		asig := must(rkeys.Sign(auth.LabelSignIn, msg))
-		_, err := anon.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{
-			ChallengeId: begin.Msg.GetChallengeId(), SessionBundle: newDevice.Bundle().Bytes(), AuthoritySignature: asig.Bytes()}))
-		expect(t, "no session signature", err, connect.CodeUnauthenticated)
-		_, err = anon.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{
-			ChallengeId: begin.Msg.GetChallengeId(), SessionBundle: newDevice.Bundle().Bytes(), AuthoritySignature: asig.Bytes()}))
+			AccountId: alice.account[:], AuthorityId: authority[:]})))
+		msg := auth.SignInMessage(server, alice.account[:], authority[:], begin.Msg.GetChallenge(), certified)
+		sig := must(keys.Sign(auth.LabelSignIn, msg))
+		f := &symbolonv1.FinishAuthoritySignInRequest{ChallengeId: begin.Msg.GetChallengeId(), AuthoritySignature: sig.Bytes(), SessionKey: sent}
+		if _, err := anon.auth.FinishAuthoritySignIn(ctx, req(f)); err != nil {
+			return err
+		}
+		_, err := anon.auth.FinishAuthoritySignIn(ctx, req(f))
 		expect(t, "challenge reused", err, connect.CodeUnauthenticated)
+		return nil
+	}
+	t.Run("the signature must certify the session key that is sent", func(t *testing.T) {
+		a, b := crypto.GenerateSessionKey().Public().Bytes(), crypto.GenerateSessionKey().Public().Bytes()
+		expect(t, "other session key", finish(origin, recovery, rkeys, a, b), connect.CodeUnauthenticated)
+		expect(t, "certified session key", finish(origin, recovery, rkeys, a, a), 0)
+		identity := append([]byte{1}, make([]byte, 31)...)
+		expect(t, "small-order session key", finish(origin, recovery, rkeys, identity, identity), connect.CodeInvalidArgument)
 	})
 	t.Run("wrong signer, unknown authority, other server", func(t *testing.T) {
-		_, err := alice.signIn(alice.authority, crypto.GenerateAuthorityKeys(), alice.keys)
+		_, err := alice.signIn(alice.authority, crypto.GenerateAuthorityKeys())
 		expect(t, "signature by another key", err, connect.CodeUnauthenticated)
-		_, err = alice.signIn(randID(), alice.keys, alice.keys)
+		_, err = alice.signIn(randID(), alice.keys)
 		expect(t, "unknown authority", err, connect.CodeUnauthenticated)
-
-		anon := e.anonymous()
-		begin := must(anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{
-			AccountId: alice.account[:], AuthorityId: alice.authority[:]})))
-		msg := auth.SignInMessage("https://other.example.org", alice.account[:], alice.authority[:], begin.Msg.GetChallenge(), alice.keys.Kid())
-		sig := must(alice.keys.Sign(auth.LabelSignIn, msg))
-		_, err = anon.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{
-			ChallengeId: begin.Msg.GetChallengeId(), SessionBundle: alice.keys.Bundle().Bytes(), AuthoritySignature: sig.Bytes()}))
-		expect(t, "signed for another server", err, connect.CodeUnauthenticated)
-		_, err = anon.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{
-			ChallengeId: randBytes(16), SessionBundle: []byte("junk"), AuthoritySignature: sig.Bytes()}))
-		expect(t, "junk session bundle", err, connect.CodeInvalidArgument)
+		k := crypto.GenerateSessionKey().Public().Bytes()
+		expect(t, "signed for another server", finish("https://other.example.org", alice.authority, alice.keys, k, k), connect.CodeUnauthenticated)
 	})
 	t.Run("revoking an authority ends its sessions", func(t *testing.T) {
 		id, keys := alice.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE)
-		c, err := alice.signIn(id, keys, keys)
+		c, err := alice.signIn(id, keys)
 		if err != nil {
 			t.Fatal(err)
 		}
 		must(alice.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: id[:]})))
 		_, err = c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
 		expect(t, "session of a revoked authority", err, connect.CodeUnauthenticated)
-		_, err = alice.signIn(id, keys, keys)
+		_, err = alice.signIn(id, keys)
 		expect(t, "sign-in of a revoked authority", err, connect.CodeUnauthenticated)
 		_, err = alice.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: id[:]}))
 		expect(t, "revoke twice", err, connect.CodeNotFound)
@@ -199,7 +199,7 @@ func TestAuthoritySignIn(t *testing.T) {
 		expect(t, "unspecified kind", err, connect.CodeInvalidArgument)
 	})
 	t.Run("sign out", func(t *testing.T) {
-		c, err := alice.signIn(alice.authority, alice.keys, alice.keys)
+		c, err := alice.signIn(alice.authority, alice.keys)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -214,7 +214,7 @@ func TestAuthoritySignIn(t *testing.T) {
 		}
 		_, err := bob.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
 		expect(t, "session of a disabled account", err, connect.CodeUnauthenticated)
-		_, err = bob.signIn(bob.authority, bob.keys, bob.keys)
+		_, err = bob.signIn(bob.authority, bob.keys)
 		expect(t, "sign-in of a disabled account", err, connect.CodeUnauthenticated)
 	})
 }
@@ -245,7 +245,7 @@ func TestRequestProof(t *testing.T) {
 		_ = res.Body.Close()
 		return res.StatusCode
 	}
-	good := must(auth.SignRequest(alice.keys, path, token, body, time.Now()))
+	good := must(auth.SignRequest(alice.session, path, token, body, time.Now()))
 	if s := post("Symbolon "+alice.token, good, body); s != http.StatusOK {
 		t.Fatalf("valid proof: %d", s)
 	}
@@ -256,10 +256,10 @@ func TestRequestProof(t *testing.T) {
 	}{
 		{"replayed proof", "Symbolon " + alice.token, good, body, http.StatusUnauthorized},
 		{"no proof", "Symbolon " + alice.token, "", body, http.StatusUnauthorized},
-		{"other body", "Symbolon " + alice.token, must(auth.SignRequest(alice.keys, path, token, body, time.Now())), []byte(`{"pageSize":1}`), http.StatusUnauthorized},
-		{"other procedure", "Symbolon " + alice.token, must(auth.SignRequest(alice.keys, "/x/Y", token, body, time.Now())), body, http.StatusUnauthorized},
-		{"stale proof", "Symbolon " + alice.token, must(auth.SignRequest(alice.keys, path, token, body, time.Now().Add(-2*time.Minute))), body, http.StatusUnauthorized},
-		{"other key", "Symbolon " + alice.token, must(auth.SignRequest(crypto.GenerateAuthorityKeys(), path, token, body, time.Now())), body, http.StatusUnauthorized},
+		{"other body", "Symbolon " + alice.token, must(auth.SignRequest(alice.session, path, token, body, time.Now())), []byte(`{"pageSize":1}`), http.StatusUnauthorized},
+		{"other procedure", "Symbolon " + alice.token, must(auth.SignRequest(alice.session, "/x/Y", token, body, time.Now())), body, http.StatusUnauthorized},
+		{"stale proof", "Symbolon " + alice.token, must(auth.SignRequest(alice.session, path, token, body, time.Now().Add(-2*time.Minute))), body, http.StatusUnauthorized},
+		{"other key", "Symbolon " + alice.token, must(auth.SignRequest(crypto.GenerateSessionKey(), path, token, body, time.Now())), body, http.StatusUnauthorized},
 		{"bearer scheme", "Bearer " + alice.token, good, body, http.StatusUnauthorized},
 		{"malformed token", "Symbolon abc", good, body, http.StatusUnauthorized},
 		{"unknown token", "Symbolon " + strings.Repeat("A", 43), good, body, http.StatusUnauthorized},
@@ -270,6 +270,32 @@ func TestRequestProof(t *testing.T) {
 			t.Errorf("%s: status %d, want %d", tc.name, s, tc.want)
 		}
 	}
+	t.Run("a proof accepted by one instance is refused by another", func(t *testing.T) {
+		st2, err := store.Open(context.Background(), e.db.AppURL, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(st2.Close)
+		wa, err := auth.NewWebAuthn([]string{auth.DefaultOrigin}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv2 := httptest.NewServer(auth.Middleware(st2, time.Now, api.NewHandler(api.Config{Store: st2, WebAuthn: wa, Origin: origin})))
+		t.Cleanup(srv2.Close)
+		proof := must(auth.SignRequest(alice.session, path, token, body, time.Now()))
+		if s := post("Symbolon "+alice.token, proof, body); s != http.StatusOK {
+			t.Fatalf("first instance: %d", s)
+		}
+		r, _ := http.NewRequest(http.MethodPost, srv2.URL+path, bytes.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set(auth.HeaderAuthorization, "Symbolon "+alice.token)
+		r.Header.Set(auth.HeaderProof, proof)
+		res := must(http.DefaultClient.Do(r))
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("replay at the second instance: %d", res.StatusCode)
+		}
+	})
 	r, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/no.such.Service/Method", nil)
 	res := must(http.DefaultClient.Do(r))
 	_ = res.Body.Close()
@@ -539,57 +565,49 @@ func TestWebAuthn(t *testing.T) {
 		t.Fatal("credential id")
 	}
 
-	device := crypto.GenerateAuthorityKeys()
+	device := crypto.GenerateSessionKey()
 	anon := e.anonymous()
-	login := func(sessionKeys, signer *crypto.AuthorityKeys, ext map[string]any) (*connect.Response[symbolonv1.FinishWebAuthnLoginResponse], error) {
-		kid := sessionKeys.Kid()
-		b, err := anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:], SessionKid: kid[:]}))
+	login := func(session *crypto.SessionKey, ext map[string]any) (*connect.Response[symbolonv1.FinishWebAuthnLoginResponse], error) {
+		b, err := anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:], SessionKey: session.Public().Bytes()}))
 		if err != nil {
 			return nil, err
 		}
 		if c := b.Msg.GetCredentials(); len(c) != 1 || !bytes.Equal(c[0].GetAuthorityId(), authority[:]) {
 			t.Fatalf("credential refs: %v", c)
 		}
-		chal := must(b64.DecodeString(challengeOf(t, b.Msg.GetOptionsJson())))
-		msg := auth.SignInMessage(origin, alice.account[:], nil, chal, kid)
-		sig := must(signer.Sign(auth.LabelSignIn, msg))
 		return anon.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.Msg.GetChallengeId(),
-			AssertionJson: key.assert(b.Msg.GetOptionsJson(), alice.account[:], ext), SessionBundle: sessionKeys.Bundle().Bytes(),
-			SessionSignature: sig.Bytes()}))
+			AssertionJson: key.assert(b.Msg.GetOptionsJson(), alice.account[:], ext)}))
 	}
-	_, err = login(device, device, map[string]any{"prf": map[string]any{"results": map[string]any{"first": "c2VjcmV0"}}})
+	_, err = login(device, map[string]any{"prf": map[string]any{"results": map[string]any{"first": "c2VjcmV0"}}})
 	expect(t, "assertion with PRF results", err, connect.CodeInvalidArgument)
-	_, err = login(device, crypto.GenerateAuthorityKeys(), nil)
-	expect(t, "session signature by another key", err, connect.CodeUnauthenticated)
-	res, err := login(device, device, nil)
+	res, err := login(device, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &client{e: e, account: alice.account, keys: device, token: res.Msg.GetSessionToken()}
+	c := &client{e: e, account: alice.account, session: device, token: res.Msg.GetSessionToken()}
 	c.connect()
 	must(c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{})))
+	// The session is bound to the key named at begin; proofs by any other key fail.
+	wrong := &client{e: e, account: alice.account, session: crypto.GenerateSessionKey(), token: res.Msg.GetSessionToken()}
+	wrong.connect()
+	_, err = wrong.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
+	expect(t, "proof by another session key", err, connect.CodeUnauthenticated)
 
 	t.Run("cloned authenticator", func(t *testing.T) {
 		key.count = 0
-		_, err := login(device, device, nil)
+		_, err := login(device, nil)
 		expect(t, "sign counter went backwards", err, connect.CodeUnauthenticated)
 		key.count = 100
 	})
-	t.Run("session kid must match the challenge", func(t *testing.T) {
-		kid := device.Kid()
-		b := must(anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:], SessionKid: kid[:]})))
-		other := crypto.GenerateAuthorityKeys()
-		_, err := anon.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.Msg.GetChallengeId(),
-			AssertionJson: key.assert(b.Msg.GetOptionsJson(), alice.account[:], nil), SessionBundle: other.Bundle().Bytes(),
-			SessionSignature: []byte("x")}))
-		expect(t, "other session bundle", err, connect.CodeUnauthenticated)
-		_, err = anon.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.Msg.GetChallengeId(),
-			AssertionJson: []byte("{}"), SessionBundle: []byte("junk"), SessionSignature: []byte("x")}))
-		expect(t, "junk session bundle", err, connect.CodeInvalidArgument)
+	t.Run("session key must be valid", func(t *testing.T) {
+		identity := append([]byte{1}, make([]byte, 31)...)
+		_, err := anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:], SessionKey: identity}))
+		expect(t, "small-order session key", err, connect.CodeInvalidArgument)
+		_, err = anon.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: randBytes(16), AssertionJson: []byte("{}")}))
+		expect(t, "unknown challenge", err, connect.CodeUnauthenticated)
 	})
 	t.Run("account without credentials", func(t *testing.T) {
-		kid := device.Kid()
-		_, err := anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: bob.account[:], SessionKid: kid[:]}))
+		_, err := anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: bob.account[:], SessionKey: device.Public().Bytes()}))
 		expect(t, "login to an account without passkeys", err, connect.CodeNotFound)
 	})
 	t.Run("credential registered twice", func(t *testing.T) {
@@ -608,8 +626,7 @@ func TestWebAuthn(t *testing.T) {
 		must(alice.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: authority[:]})))
 		_, err := c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
 		expect(t, "session of a removed credential", err, connect.CodeUnauthenticated)
-		kid := device.Kid()
-		_, err = anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:], SessionKid: kid[:]}))
+		_, err = anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:], SessionKey: device.Public().Bytes()}))
 		expect(t, "login with the removed credential", err, connect.CodeNotFound)
 	})
 }

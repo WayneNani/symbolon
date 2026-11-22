@@ -20,6 +20,10 @@ var invariants = []struct{ name, sql string }{
 		select c.relname from pg_class c
 		 where c.relnamespace = 'app'::regnamespace and c.relkind in ('r', 'p')
 		   and not (c.relrowsecurity and c.relforcerowsecurity)`},
+	{"only the proof nonce cache is unlogged (everything else survives a crash)", `
+		select c.relname from pg_class c
+		 where c.relnamespace = 'app'::regnamespace and c.relkind in ('r', 'p') and c.relpersistence = 'u'
+		   and c.relname <> 'proof_nonces'`},
 	{"every view runs with the caller's rights", `
 		select c.relname from pg_class c
 		 where c.relnamespace = 'app'::regnamespace and c.relkind = 'v'
@@ -35,7 +39,7 @@ var invariants = []struct{ name, sql string }{
 		          -- requests without an account identity: sign-in, account creation, recovery, pairing
 		          'create_account', 'resolve_account', 'create_challenge', 'take_challenge', 'signin_authority',
 		          'login_credentials', 'record_credential_use', 'create_session', 'session_by_token',
-		          'begin_recovery', 'create_pairing', 'take_rendezvous_response',
+		          'begin_recovery', 'create_pairing', 'take_rendezvous_response', 'use_nonce',
 		          -- the only, audited ways to ciphertext columns
 		          'fetch_item_blobs', 'fetch_envelopes', 'fetch_recovery_envelopes'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
@@ -53,8 +57,8 @@ var invariants = []struct{ name, sql string }{
 		 where c.relnamespace = 'app'::regnamespace and c.relkind in ('r', 'p')
 		   -- exempt: privileges (catalog, changed only by reviewed migrations); auth_challenges (single-use,
 		   -- minutes, no state: the resulting session is audited); recovery_fetches (itself an append-only access
-		   -- record); audit_log (the log itself)
-		   and c.relname <> all (array['privileges', 'auth_challenges', 'recovery_fetches', 'audit_log'])
+		   -- record); proof_nonces (one row per request for two minutes, no state); audit_log (the log itself)
+		   and c.relname <> all (array['privileges', 'auth_challenges', 'recovery_fetches', 'proof_nonces', 'audit_log'])
 		   -- enabled row triggers calling app.audit() that together cover insert (4), delete (8), update (16)
 		   and coalesce((select bit_or(t.tgtype & 28) from pg_trigger t
 		                  where t.tgrelid = c.oid and not t.tgisinternal and t.tgenabled in ('O', 'A')
@@ -73,8 +77,9 @@ var invariants = []struct{ name, sql string }{
 		select n.nspname from pg_namespace n join pg_roles r on r.oid = n.nspowner where r.rolname = 'app_rw'
 		union all
 		select p.proname from pg_proc p join pg_roles r on r.oid = p.proowner where r.rolname = 'app_rw'`},
-	{"runtime role cannot touch the audit log, invites, challenges or recovery fetches directly", `
-		select t from unnest(array['app.audit_log', 'app.invites', 'app.auth_challenges', 'app.recovery_fetches']) t
+	{"runtime role cannot touch the audit log, invites, challenges, recovery fetches or nonces directly", `
+		select t from unnest(array['app.audit_log', 'app.invites', 'app.auth_challenges', 'app.recovery_fetches',
+		                           'app.proof_nonces']) t
 		 where has_table_privilege('app_rw', t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
 		    or has_any_column_privilege('app_rw', t, 'SELECT,INSERT,UPDATE')`},
 	{"runtime role never deletes or truncates", `
@@ -84,9 +89,9 @@ var invariants = []struct{ name, sql string }{
 	{"logs, heads and blobs are append-only for the runtime role", `
 		select t from unnest(array['app.log_entries', 'app.vault_heads', 'app.item_blobs', 'app.envelopes']) t
 		 where has_any_column_privilege('app_rw', t, 'UPDATE')`},
-	{"session tokens are only reachable by hash, and the session bundle is not readable", `
+	{"session tokens are only reachable by hash, and the session key is not readable", `
 		select 'sessions.' || a.attname from pg_attribute a
-		 where a.attrelid = 'app.sessions'::regclass and a.attname in ('bundle')
+		 where a.attrelid = 'app.sessions'::regclass and a.attname in ('session_key')
 		   and has_column_privilege('app_rw', a.attrelid, a.attnum, 'SELECT')
 		union all
 		select 'pairing_sessions.' || a.attname from pg_attribute a

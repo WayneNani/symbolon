@@ -77,14 +77,14 @@ type AuthServiceClient interface {
 	// BeginAuthoritySignIn returns a challenge for an authority (device, recovery or passkey bundle) of an account.
 	// It never reveals whether the authority exists; FinishAuthoritySignIn fails instead.
 	BeginAuthoritySignIn(context.Context, *connect.Request[v1.BeginAuthoritySignInRequest]) (*connect.Response[v1.BeginAuthoritySignInResponse], error)
-	// FinishAuthoritySignIn checks the authority's signature over the challenge and returns a session bound to
-	// session_bundle (spec/05 §3 step 6, §4 step 7).
+	// FinishAuthoritySignIn checks the authority's signature over the challenge and session_key and returns a
+	// session bound to session_key (spec/05 §3 step 6, §4 step 7, §17).
 	FinishAuthoritySignIn(context.Context, *connect.Request[v1.FinishAuthoritySignInRequest]) (*connect.Response[v1.FinishAuthoritySignInResponse], error)
 	// BeginWebAuthnLogin returns assertion options for the account's credentials (RP ID symbolon.tools) and the
 	// credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
-	// and session_kid, so the assertion itself binds the session key.
+	// and session_key, so the assertion itself certifies the session key.
 	BeginWebAuthnLogin(context.Context, *connect.Request[v1.BeginWebAuthnLoginRequest]) (*connect.Response[v1.BeginWebAuthnLoginResponse], error)
-	// FinishWebAuthnLogin verifies the assertion and returns a session bound to session_bundle.
+	// FinishWebAuthnLogin verifies the assertion and returns a session bound to the session key named at begin.
 	FinishWebAuthnLogin(context.Context, *connect.Request[v1.FinishWebAuthnLoginRequest]) (*connect.Response[v1.FinishWebAuthnLoginResponse], error)
 	// BeginWebAuthnRegistration returns creation options for a new passkey of the signed-in account.
 	BeginWebAuthnRegistration(context.Context, *connect.Request[v1.BeginWebAuthnRegistrationRequest]) (*connect.Response[v1.BeginWebAuthnRegistrationResponse], error)
@@ -259,14 +259,14 @@ type AuthServiceHandler interface {
 	// BeginAuthoritySignIn returns a challenge for an authority (device, recovery or passkey bundle) of an account.
 	// It never reveals whether the authority exists; FinishAuthoritySignIn fails instead.
 	BeginAuthoritySignIn(context.Context, *connect.Request[v1.BeginAuthoritySignInRequest]) (*connect.Response[v1.BeginAuthoritySignInResponse], error)
-	// FinishAuthoritySignIn checks the authority's signature over the challenge and returns a session bound to
-	// session_bundle (spec/05 §3 step 6, §4 step 7).
+	// FinishAuthoritySignIn checks the authority's signature over the challenge and session_key and returns a
+	// session bound to session_key (spec/05 §3 step 6, §4 step 7, §17).
 	FinishAuthoritySignIn(context.Context, *connect.Request[v1.FinishAuthoritySignInRequest]) (*connect.Response[v1.FinishAuthoritySignInResponse], error)
 	// BeginWebAuthnLogin returns assertion options for the account's credentials (RP ID symbolon.tools) and the
 	// credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
-	// and session_kid, so the assertion itself binds the session key.
+	// and session_key, so the assertion itself certifies the session key.
 	BeginWebAuthnLogin(context.Context, *connect.Request[v1.BeginWebAuthnLoginRequest]) (*connect.Response[v1.BeginWebAuthnLoginResponse], error)
-	// FinishWebAuthnLogin verifies the assertion and returns a session bound to session_bundle.
+	// FinishWebAuthnLogin verifies the assertion and returns a session bound to the session key named at begin.
 	FinishWebAuthnLogin(context.Context, *connect.Request[v1.FinishWebAuthnLoginRequest]) (*connect.Response[v1.FinishWebAuthnLoginResponse], error)
 	// BeginWebAuthnRegistration returns creation options for a new passkey of the signed-in account.
 	BeginWebAuthnRegistration(context.Context, *connect.Request[v1.BeginWebAuthnRegistrationRequest]) (*connect.Response[v1.BeginWebAuthnRegistrationResponse], error)

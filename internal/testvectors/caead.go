@@ -16,10 +16,11 @@ var (
 	ikKid       = seq(0xf0, 16)
 )
 
-// chunkAD is the AD of label "attachment-chunk" (02 §11): {vault, item, rev, attachment, index, last}.
+// chunkAD is the AD of label "attachment-chunk" (02 §11): {vault, item, attachment, index, last}. Chunks are bound
+// to the attachment id, not to an item revision (OI-23).
 func chunkAD(index uint64, last bool) []byte {
-	return mustCBOR(map[string]any{"vault": vaultID, "item": itemID, "rev": uint64(3), "attachment": attachID,
-		"index": index, "last": last})
+	return mustCBOR(map[string]any{"vault": vaultID, "item": itemID, "attachment": attachID, "index": index,
+		"last": last})
 }
 
 // authorityNameAD is the AD of label "authority-name" (02 §11): {account, authority, epoch}.
@@ -110,8 +111,8 @@ func genWrap() (*File, error) {
 	ikAD := func(epoch uint64, kid []byte) []byte {
 		return mustCBOR(map[string]any{"vault": vaultID, "item": itemID, "rev": uint64(3), "epoch": epoch, "ik_kid": kid})
 	}
-	attAD := func(rev uint64) []byte {
-		return mustCBOR(map[string]any{"vault": vaultID, "item": itemID, "rev": rev, "attachment": attachID})
+	attAD := func(item []byte) []byte {
+		return mustCBOR(map[string]any{"vault": vaultID, "item": item, "attachment": attachID})
 	}
 	identityAD := func(epoch uint64) []byte {
 		return mustCBOR(map[string]any{"account": accountID, "epoch": epoch, "identity": seq(0x20, 32)})
@@ -133,7 +134,7 @@ func genWrap() (*File, error) {
 		{"identity seed under ak", "identity", ak1, identityAD(1), seq(0x30, crypto.AuthoritySeedSize), "epoch", identityAD(2)},
 		{"tk in the keyring", "tk", ak1, wrapTKAD(1, 4), seq(0x50, 32), "ak_epoch", wrapTKAD(2, 4)},
 		{"ik in the item blob", "ik", seq(0x50, 32), ikAD(4, ikKid), seq(0x60, 32), "ik_kid", ikAD(4, seq(0xf1, 16))},
-		{"attachment key under ik", "att", seq(0x60, 32), attAD(3), seq(0x70, 32), "rev", attAD(4)},
+		{"attachment key under ik", "att", seq(0x60, 32), attAD(itemID), seq(0x70, 32), "item", attAD(seq(0xd1, 16))},
 	}
 	wrapped := map[string][]byte{}
 	var schemaNeg []Vector

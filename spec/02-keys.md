@@ -127,8 +127,16 @@ passkey or recovery record is added, so the hash is always available when the ta
 ### 3.5 Passkeys without PRF (login-only credentials)
 
 Recorded by `add-credential` (03 §4) with credential id and encrypted name, so that they are visible (G9). They give
-no key material. The server SHOULD accept WebAuthn assertions only for credentials that appear in the account log as
-authority (kind passkey) or login-only credential; clients flag credentials the server lists that the log does not.
+no key material.
+
+- LC-1 (OI-29): the server cannot check that a WebAuthn credential or an authority it stores appears in the account
+  log: it does not parse log entries, and registering a credential or an authority (`RegisterAuthority`, 05 §17) is a
+  claim by an authenticated session of the account. Server-side WebAuthn and authority sign-in are access control
+  only (§13).
+- LC-2: clients compare the credentials and authorities the server lists (the credential list of a WebAuthn login,
+  PK-1; the sign-in options) with their validated account log, flag every one the log does not list as an
+  authority of kind passkey or as a login-only credential (G9), and never use keys or credentials the log does not
+  list (PK-4, AB-2).
 
 ## 4. Identity
 
@@ -201,8 +209,9 @@ platform tests (07).
   is the epoch named in ctx. A `grant` normally carries all epochs from 0; a `rotate` carries only the new epoch.
 - IK-1: every item revision has a fresh `IK` and a fresh random `ik_kid` (draft 1 change: per revision, not per item).
   A revision written after a rotation therefore never shares a key with anything a removed member held (G7).
-- AT-K1: each attachment of a revision has a fresh `K_att`, wrapped as `Wrap(IK, "att", {vault, item, rev, attachment},
-  K_att)` (review M6).
+- AT-K1: each attachment has a fresh `K_att` (review M6), wrapped as `Wrap(IK, "att", {vault, item, attachment}, K_att)`
+  under the IK of every revision that references it; a later revision re-wraps it instead of re-encrypting the chunks
+  (04 AT-4, OI-23). The wrap is bound to its revision through that revision's fresh IK.
 
 ## 10. SC contexts (v1)
 
@@ -226,12 +235,12 @@ removed.
 | `wrap/identity` | AK_e | `{account, epoch: e, identity: kid}` | identity seed (160 B) | server |
 | `wrap/tk` | AK_e | `{account, ak_epoch: e, vault, epoch}` | TK | server (keyring) |
 | `wrap/ik` | TK_epoch | `{vault, item, rev, epoch, ik_kid}` | IK | in the item blob |
-| `wrap/att` | IK | `{vault, item, rev, attachment}` | K_att | in the item blob |
+| `wrap/att` | IK | `{vault, item, attachment}` | K_att | in the item plaintext (`AttachmentRef.key`) |
 | `wrap/request-sk` | AK_e | `{account, ak_epoch: e, request}` | `CBOR{seed: bytes(160), target_vault: id}` | server (phase 3) |
 | `authority-name` | AK_e | `{account, authority, epoch: e}` | NFC name | account log |
 | `credential-name` | AK_e | `{account, credential: H(credential_id), epoch: e}` | NFC name | account log |
 | `item` | IK | the item `Header` (04 §1) | padded item plaintext | item blob |
-| `attachment-chunk` | K_att | `{vault, item, rev, attachment, index, last: bool}` | padded chunk | blob store |
+| `attachment-chunk` | K_att | `{vault, item, attachment, index, last: bool}` | padded chunk | blob store |
 | `client-state` | `K_state` | `{holder, file: text, counter}` | client state and local caches (07 §3) | device / machine only |
 | `secrets-cache` | `K_state` | `{machine, vault, fetched, ttl}` | cache index (07 §6) | machine only |
 | `state-gossip` | AK_e | `{account, authority, epoch: e, counter}` | high-water marks and heads (07 §7) | server (phase 1) |

@@ -3,6 +3,7 @@ package items
 import (
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -20,8 +21,10 @@ const (
 	labelAtt           = "att"
 )
 
-// AttachmentRef describes one attachment inside the item plaintext (AT-3). Key is K_att wrapped under the
-// revision's IK (AT-K1); Hashes are H(chunk ciphertext) in chunk order.
+// AttachmentRef describes one attachment inside the item plaintext (AT-3). Key is K_att wrapped under the IK of the
+// revision that carries the reference (AT-K1); Hashes are H(chunk ciphertext) in chunk order. The chunks are bound
+// to the attachment id, not to a revision, so later revisions carry the reference over without re-encrypting
+// (CarryAttachment, OI-23).
 type AttachmentRef struct {
 	ID        ID     `cbor:"id"`
 	Name      string `cbor:"name"`
@@ -55,45 +58,43 @@ func (a *AttachmentRef) ok() bool {
 	return len(a.Key) == wrappedKeySize
 }
 
-// attKeyAD is the associated data of the K_att wrap (spec 02 §11, wrap/att).
+// attKeyAD is the associated data of the K_att wrap (spec 02 §11, wrap/att). It has no revision: the wrap is bound
+// to its revision through that revision's fresh IK.
 type attKeyAD struct {
-	Vault      ID     `cbor:"vault"`
-	Item       ID     `cbor:"item"`
-	Rev        uint64 `cbor:"rev"`
-	Attachment ID     `cbor:"attachment"`
+	Vault      ID `cbor:"vault"`
+	Item       ID `cbor:"item"`
+	Attachment ID `cbor:"attachment"`
 }
 
 // chunkAD is the associated data of an attachment chunk (spec 04 §4).
 type chunkAD struct {
 	Vault      ID     `cbor:"vault"`
 	Item       ID     `cbor:"item"`
-	Rev        uint64 `cbor:"rev"`
 	Attachment ID     `cbor:"attachment"`
 	Index      uint64 `cbor:"index"`
 	Last       bool   `cbor:"last"`
 }
 
-// attachmentContext is the vault, item and revision an attachment belongs to.
+// attachmentContext is the vault and item an attachment belongs to and the IK of the revision that carries it.
 type attachmentContext struct {
 	vault, item ID
-	rev         uint64
 	ik          crypto.Secret
 }
 
 func (k *RevisionKey) context() attachmentContext {
-	return attachmentContext{vault: k.vault, item: k.item, rev: k.rev, ik: k.ik}
+	return attachmentContext{vault: k.vault, item: k.item, ik: k.ik}
 }
 
 func (r *Revision) context() attachmentContext {
-	return attachmentContext{vault: r.Header.Vault, item: r.Header.Item, rev: r.Header.Rev, ik: r.ik}
+	return attachmentContext{vault: r.Header.Vault, item: r.Header.Item, ik: r.ik}
 }
 
 func (c attachmentContext) keyAD(att ID) []byte {
-	return must(cbor.Marshal(attKeyAD{Vault: c.vault, Item: c.item, Rev: c.rev, Attachment: att}))
+	return must(cbor.Marshal(attKeyAD{Vault: c.vault, Item: c.item, Attachment: att}))
 }
 
 func (c attachmentContext) chunkAD(att ID, index uint64, last bool) []byte {
-	return must(cbor.Marshal(chunkAD{Vault: c.vault, Item: c.item, Rev: c.rev, Attachment: att, Index: index, Last: last}))
+	return must(cbor.Marshal(chunkAD{Vault: c.vault, Item: c.item, Attachment: att, Index: index, Last: last}))
 }
 
 // attachmentKey unwraps K_att of ref under the revision key.
@@ -102,8 +103,8 @@ func (k *RevisionKey) attachmentKey(ref *AttachmentRef) (crypto.Secret, error) {
 	return crypto.Unwrap(c.ik, labelAtt, c.keyAD(ref.ID), ref.Key)
 }
 
-// SealAttachment encrypts an attachment of length bytes, read from r, as a new attachment of this revision with a
-// fresh K_att (AT-1, AT-2, AT-K1). It reads one chunk at a time and passes each chunk ciphertext to emit (for
+// SealAttachment encrypts an attachment of length bytes, read from r, as a new attachment with a fresh id and a
+// fresh K_att, wrapped under this revision's IK (AT-1, AT-2, AT-K1). It reads one chunk at a time and passes each chunk ciphertext to emit (for
 // example an upload) in order; an error from emit is returned unchanged. It returns the reference for the item
 // plaintext. Invalid names, lengths above MaxChunks·ChunkSize − 1, a short reader and a used key are ErrInvalid.
 func (k *RevisionKey) SealAttachment(name, mediaType string, length uint64, r io.Reader,
@@ -154,6 +155,27 @@ func sealChunk(c attachmentContext, katt crypto.Secret, ref *AttachmentRef, i ui
 		pt = padTo(pt, attachmentClass(len(pt)+1))
 	}
 	return must(crypto.CAEADSeal(katt, labelAttachment, c.chunkAD(ref.ID, i, last), pt)), nil
+}
+
+// CarryAttachment carries an attachment of an earlier revision prev over to this revision: it unwraps K_att under
+// prev's IK and wraps it under this revision's IK (AT-4, OI-23). The chunk ciphertexts, hashes and the attachment
+// id stay the same, so nothing is re-encrypted or re-uploaded. ref must come from prev's plaintext and prev must be a
+// revision of the same vault and item; otherwise the unwrap fails and the result is ErrInvalid. A used key is
+// ErrInvalid.
+func (k *RevisionKey) CarryAttachment(prev *Revision, ref *AttachmentRef) (*AttachmentRef, error) {
+	if k.used {
+		return nil, ErrInvalid
+	}
+	pc := prev.context()
+	katt, err := crypto.Unwrap(pc.ik, labelAtt, pc.keyAD(ref.ID), ref.Key)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	c := k.context()
+	out := *ref
+	out.Hashes = slices.Clone(ref.Hashes)
+	out.Key = must(crypto.Wrap(c.ik, labelAtt, c.keyAD(ref.ID), katt))
+	return &out, nil
 }
 
 // OpenChunk verifies and decrypts chunk index of the attachment ref of this revision (AT-1…AT-3). ref must come

@@ -47,7 +47,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e := &env{t: t, db: db, st: st, now: time.Now}
 	h := api.NewHandler(api.Config{Store: st, WebAuthn: wa, Origin: origin})
-	e.srv = httptest.NewServer(auth.Middleware(st.SessionByToken, auth.NewReplay(1<<16), func() time.Time { return e.now() }, h))
+	e.srv = httptest.NewServer(auth.Middleware(st, func() time.Time { return e.now() }, h))
 	t.Cleanup(e.srv.Close)
 	return e
 }
@@ -75,13 +75,15 @@ func (e *env) invite() string {
 	return token
 }
 
-// client is a device of one account: its authority keys, its session and Connect clients that sign every request.
+// client is a device of one account: its authority keys, its session (token and Ed25519 session key) and Connect
+// clients that sign every request.
 type client struct {
 	e         *env
 	account   store.ID
 	authority store.ID
 	handle    string
 	keys      *crypto.AuthorityKeys
+	session   *crypto.SessionKey
 	token     string
 
 	auth    symbolonv1connect.AuthServiceClient
@@ -122,7 +124,7 @@ func (s signer) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	proof, err := auth.SignRequest(s.c.keys, r.URL.Path, token, body, s.c.e.now())
+	proof, err := auth.SignRequest(s.c.session, r.URL.Path, token, body, s.c.e.now())
 	if err != nil {
 		return nil, err
 	}
@@ -138,17 +140,17 @@ func (s signer) RoundTrip(r *http.Request) (*http.Response, error) {
 func (e *env) signUp(handle string) *client {
 	e.t.Helper()
 	c := &client{e: e, account: randID(), authority: randID(), handle: handle, keys: crypto.GenerateAuthorityKeys(),
-		genesisHash: randBytes(32)}
+		session: crypto.GenerateSessionKey(), genesisHash: randBytes(32)}
 	c.connect()
 	inv := e.invite()
-	msg := auth.SignInMessage(origin, c.account[:], c.authority[:], auth.InviteHash(inv), c.keys.Kid())
+	msg := auth.SignInMessage(origin, c.account[:], c.authority[:], auth.InviteHash(inv), c.session.Public().Bytes())
 	sig, err := c.keys.Sign(auth.LabelSignIn, msg)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	res, err := c.auth.CreateAccount(context.Background(), connect.NewRequest(&symbolonv1.CreateAccountRequest{
 		InviteToken: inv, AccountId: c.account[:], Handle: handle, AuthorityId: c.authority[:],
-		Bundle: c.keys.Bundle().Bytes(), Signature: sig.Bytes(),
+		Bundle: c.keys.Bundle().Bytes(), Signature: sig.Bytes(), SessionKey: c.session.Public().Bytes(),
 		Genesis: &symbolonv1.LogAppend{Seq: 0, EntryHash: c.genesisHash, Entry: []byte("genesis of " + handle)},
 	}))
 	if err != nil {
@@ -158,9 +160,9 @@ func (e *env) signUp(handle string) *client {
 	return c
 }
 
-// signIn performs an authority sign-in of keys (registered as authority) with sessionKeys as session bundle and
-// returns a client with the new session.
-func (c *client) signIn(authority store.ID, keys, sessionKeys *crypto.AuthorityKeys) (*client, error) {
+// signIn performs an authority sign-in with keys (registered as authority) that certifies a fresh session key
+// and returns a client with the new session.
+func (c *client) signIn(authority store.ID, keys *crypto.AuthorityKeys) (*client, error) {
 	ctx := context.Background()
 	anon := c.e.anonymous()
 	begin, err := anon.auth.BeginAuthoritySignIn(ctx, connect.NewRequest(&symbolonv1.BeginAuthoritySignInRequest{
@@ -168,25 +170,18 @@ func (c *client) signIn(authority store.ID, keys, sessionKeys *crypto.AuthorityK
 	if err != nil {
 		return nil, err
 	}
-	msg := auth.SignInMessage(origin, c.account[:], authority[:], begin.Msg.GetChallenge(), sessionKeys.Kid())
+	session := crypto.GenerateSessionKey()
+	msg := auth.SignInMessage(origin, c.account[:], authority[:], begin.Msg.GetChallenge(), session.Public().Bytes())
 	asig, err := keys.Sign(auth.LabelSignIn, msg)
 	if err != nil {
 		return nil, err
 	}
-	req := &symbolonv1.FinishAuthoritySignInRequest{ChallengeId: begin.Msg.GetChallengeId(),
-		SessionBundle: sessionKeys.Bundle().Bytes(), AuthoritySignature: asig.Bytes()}
-	if sessionKeys != keys {
-		ssig, err := sessionKeys.Sign(auth.LabelSignIn, msg)
-		if err != nil {
-			return nil, err
-		}
-		req.SessionSignature = ssig.Bytes()
-	}
-	res, err := anon.auth.FinishAuthoritySignIn(ctx, connect.NewRequest(req))
+	res, err := anon.auth.FinishAuthoritySignIn(ctx, connect.NewRequest(&symbolonv1.FinishAuthoritySignInRequest{
+		ChallengeId: begin.Msg.GetChallengeId(), AuthoritySignature: asig.Bytes(), SessionKey: session.Public().Bytes()}))
 	if err != nil {
 		return nil, err
 	}
-	n := &client{e: c.e, account: c.account, authority: authority, handle: c.handle, keys: sessionKeys,
+	n := &client{e: c.e, account: c.account, authority: authority, handle: c.handle, keys: keys, session: session,
 		token: res.Msg.GetSessionToken(), genesisHash: c.genesisHash}
 	n.connect()
 	return n, nil
@@ -197,7 +192,7 @@ func (c *client) withPrivileges(privs ...string) *client {
 	c.e.t.Helper()
 	token, hash := auth.NewToken()
 	_, err := c.e.st.CreateSession(context.Background(), c.account, store.NewSession{TokenHash: hash, Method: "authority",
-		AuthorityID: c.authority, Bundle: c.keys.Bundle().Bytes(), Privileges: privs, TTL: time.Hour})
+		AuthorityID: c.authority, SessionKey: c.session.Public().Bytes(), Privileges: privs, TTL: time.Hour})
 	if err != nil {
 		c.e.t.Fatal(err)
 	}

@@ -90,14 +90,14 @@
     {
       "name": "attachment key under ik",
       "input": {
-        "ad": "a46372657603646974656d50d0d1d2d3d4d5d6d7d8d9dadbdcdddedf657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6a6174746163686d656e7450e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "ad": "a3646974656d50d0d1d2d3d4d5d6d7d8d9dadbdcdddedf657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6a6174746163686d656e7450e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
         "kek": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
         "key": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
         "label": "att",
         "nonce": "e5f2caebb9d0f6b3d64b2ae46983c3bc7af7a1636cb0681c"
       },
       "output": {
-        "wrapped": "e5f2caebb9d0f6b3d64b2ae46983c3bc7af7a1636cb0681caf4069aa0fda32ac2a4b4a79080cb2ed19ddfe57ff390cb0ccaa1879e7e21a7ab909a980bcb5fa6f9d87f3cf60dfb031d2dc691f3607aa44227164e8017fb3bebb950b51b97877fa4c954e1ff60d5c6c"
+        "wrapped": "e5f2caebb9d0f6b3d64b2ae46983c3bc7af7a1636cb0681c38f376a9d1a16fc21cb574d7bca47fb5d15de0982f08f73eb94d44d966cef0ed1110a996e0e74cd6ead3ed3e33c8d01742f31d198f03e6ee7fd2df6f06c40f095e70a1cab1bf1ffc32b8126095d45655"
       },
       "valid": true
     },
@@ -174,12 +174,12 @@
       "rule": "CA-3"
     },
     {
-      "name": "wrap/att: wrong rev",
+      "name": "wrap/att: wrong item",
       "input": {
-        "ad": "a46372657604646974656d50d0d1d2d3d4d5d6d7d8d9dadbdcdddedf657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6a6174746163686d656e7450e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+        "ad": "a3646974656d50d1d2d3d4d5d6d7d8d9dadbdcdddedfe0657661756c7450c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6a6174746163686d656e7450e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
         "kek": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
         "label": "att",
-        "wrapped": "e5f2caebb9d0f6b3d64b2ae46983c3bc7af7a1636cb0681caf4069aa0fda32ac2a4b4a79080cb2ed19ddfe57ff390cb0ccaa1879e7e21a7ab909a980bcb5fa6f9d87f3cf60dfb031d2dc691f3607aa44227164e8017fb3bebb950b51b97877fa4c954e1ff60d5c6c"
+        "wrapped": "e5f2caebb9d0f6b3d64b2ae46983c3bc7af7a1636cb0681c38f376a9d1a16fc21cb574d7bca47fb5d15de0982f08f73eb94d44d966cef0ed1110a996e0e74cd6ead3ed3e33c8d01742f31d198f03e6ee7fd2df6f06c40f095e70a1cab1bf1ffc32b8126095d45655"
       },
       "valid": false,
       "error": "auth",

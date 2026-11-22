@@ -46,8 +46,11 @@ func (a authServer) CreateAccount(ctx context.Context, req *connect.Request[symb
 	if err != nil {
 		return nil, invalid("invalid bundle")
 	}
+	if _, err := crypto.ParseSessionPublicKey(m.GetSessionKey()); err != nil {
+		return nil, invalid("invalid session key")
+	}
 	invite := auth.InviteHash(m.GetInviteToken())
-	msg := auth.SignInMessage(a.origin, m.GetAccountId(), m.GetAuthorityId(), invite, bundle.Kid())
+	msg := auth.SignInMessage(a.origin, m.GetAccountId(), m.GetAuthorityId(), invite, m.GetSessionKey())
 	if err := auth.VerifySignIn(bundle, msg, m.GetSignature()); err != nil {
 		return nil, toConnect(ctx, errSignIn)
 	}
@@ -58,7 +61,7 @@ func (a authServer) CreateAccount(ctx context.Context, req *connect.Request[symb
 		AuthorityID: id16(m.GetAuthorityId()), Kid: kid[:], Bundle: m.GetBundle(),
 		Genesis: store.LogAppend{Seq: 0, EntryHash: m.GetGenesis().GetEntryHash(), Entry: m.GetGenesis().GetEntry()},
 		Session: store.NewSession{TokenHash: hash, Method: "account", AuthorityID: id16(m.GetAuthorityId()),
-			Bundle: m.GetBundle(), Privileges: store.AllPrivileges, TTL: a.ttl},
+			SessionKey: m.GetSessionKey(), Privileges: store.AllPrivileges, TTL: a.ttl},
 	})
 	if err != nil {
 		return nil, toConnect(ctx, alreadyExists(err))
@@ -87,9 +90,8 @@ func (a authServer) BeginAuthoritySignIn(ctx context.Context, req *connect.Reque
 
 func (a authServer) FinishAuthoritySignIn(ctx context.Context, req *connect.Request[symbolonv1.FinishAuthoritySignInRequest]) (*connect.Response[symbolonv1.FinishAuthoritySignInResponse], error) {
 	m := req.Msg
-	session, err := crypto.ParseBundle(m.GetSessionBundle())
-	if err != nil {
-		return nil, invalid("invalid session bundle")
+	if _, err := crypto.ParseSessionPublicKey(m.GetSessionKey()); err != nil {
+		return nil, invalid("invalid session key")
 	}
 	c, err := a.st.TakeChallenge(ctx, id16(m.GetChallengeId()), "authority")
 	if err != nil {
@@ -103,19 +105,14 @@ func (a authServer) FinishAuthoritySignIn(ctx context.Context, req *connect.Requ
 	if err != nil {
 		return nil, toConnect(ctx, err) // stored bundles were validated at registration
 	}
-	msg := auth.SignInMessage(a.origin, c.Account[:], c.AuthorityID[:], c.Challenge, session.Kid())
+	// The authority's signature certifies the session key (a recovery authority certifies the new device's key).
+	msg := auth.SignInMessage(a.origin, c.Account[:], c.AuthorityID[:], c.Challenge, m.GetSessionKey())
 	if err := auth.VerifySignIn(authority, msg, m.GetAuthoritySignature()); err != nil {
 		return nil, toConnect(ctx, errSignIn)
 	}
-	// A different session bundle (a recovery authority signing in for a new device) proves possession too.
-	if session.Kid() != authority.Kid() {
-		if err := auth.VerifySignIn(session, msg, m.GetSessionSignature()); err != nil {
-			return nil, toConnect(ctx, errSignIn)
-		}
-	}
 	token, hash := auth.NewToken()
 	expires, err := a.st.CreateSession(ctx, c.Account, store.NewSession{TokenHash: hash, Method: "authority",
-		AuthorityID: c.AuthorityID, Bundle: m.GetSessionBundle(), Privileges: store.AllPrivileges, TTL: a.ttl})
+		AuthorityID: c.AuthorityID, SessionKey: m.GetSessionKey(), Privileges: store.AllPrivileges, TTL: a.ttl})
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
@@ -130,9 +127,9 @@ func signInErr(err error) error {
 	return err
 }
 
-// webauthnLoginChallenge binds the session key into the WebAuthn challenge.
-func webauthnLoginChallenge(nonce, sessionKid []byte) []byte {
-	h := crypto.Hash(crypto.Label("webauthn-login"), nonce, sessionKid)
+// webauthnLoginChallenge binds the session key into the WebAuthn challenge: the assertion certifies it.
+func webauthnLoginChallenge(nonce, sessionKey []byte) []byte {
+	h := crypto.Hash(crypto.Label("webauthn-login"), nonce, sessionKey)
 	return h[:]
 }
 
@@ -159,6 +156,9 @@ func decode(creds []store.Credential) ([][]byte, map[string]store.Credential) {
 
 func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *connect.Request[symbolonv1.BeginWebAuthnLoginRequest]) (*connect.Response[symbolonv1.BeginWebAuthnLoginResponse], error) {
 	account := id16(req.Msg.GetAccountId())
+	if _, err := crypto.ParseSessionPublicKey(req.Msg.GetSessionKey()); err != nil {
+		return nil, invalid("invalid session key")
+	}
 	creds, err := a.loginCredentials(ctx, account)
 	if err != nil {
 		return nil, toConnect(ctx, err)
@@ -168,12 +168,12 @@ func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	challenge := webauthnLoginChallenge(random(32), req.Msg.GetSessionKid())
+	challenge := webauthnLoginChallenge(random(32), req.Msg.GetSessionKey())
 	options, session, err := a.wa.BeginLogin(account[:], parsed, challenge)
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	c := store.Challenge{ID: newID(), Kind: "webauthn-login", Account: account, SessionKid: req.Msg.GetSessionKid(),
+	c := store.Challenge{ID: newID(), Kind: "webauthn-login", Account: account, SessionKey: req.Msg.GetSessionKey(),
 		Challenge: challenge, Data: session}
 	if _, err := a.st.CreateChallenge(ctx, c, challengeTTL); err != nil {
 		return nil, toConnect(ctx, err)
@@ -191,21 +191,9 @@ func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *connect.Request
 
 func (a authServer) FinishWebAuthnLogin(ctx context.Context, req *connect.Request[symbolonv1.FinishWebAuthnLoginRequest]) (*connect.Response[symbolonv1.FinishWebAuthnLoginResponse], error) {
 	m := req.Msg
-	session, err := crypto.ParseBundle(m.GetSessionBundle())
-	if err != nil {
-		return nil, invalid("invalid session bundle")
-	}
 	c, err := a.st.TakeChallenge(ctx, id16(m.GetChallengeId()), "webauthn-login")
 	if err != nil {
 		return nil, toConnect(ctx, signInErr(err))
-	}
-	kid := session.Kid()
-	if string(kid[:]) != string(c.SessionKid) {
-		return nil, toConnect(ctx, errSignIn)
-	}
-	msg := auth.SignInMessage(a.origin, c.Account[:], nil, c.Challenge, kid)
-	if err := auth.VerifySignIn(session, msg, m.GetSessionSignature()); err != nil {
-		return nil, toConnect(ctx, errSignIn)
 	}
 	creds, err := a.loginCredentials(ctx, c.Account)
 	if err != nil {
@@ -232,7 +220,7 @@ func (a authServer) FinishWebAuthnLogin(ctx context.Context, req *connect.Reques
 	token, hash := auth.NewToken()
 	expires, err := a.st.LoginSession(ctx, c.Account, store.Credential{CredentialID: stored.CredentialID, JSON: updated},
 		store.NewSession{TokenHash: hash, Method: "webauthn", CredentialID: stored.CredentialID,
-			Bundle: m.GetSessionBundle(), Privileges: store.AllPrivileges, TTL: a.ttl})
+			SessionKey: c.SessionKey, Privileges: store.AllPrivileges, TTL: a.ttl})
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}

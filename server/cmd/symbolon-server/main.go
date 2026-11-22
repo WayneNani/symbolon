@@ -147,7 +147,7 @@ func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.P
 		Store: st, WebAuthn: wa, Origin: origin,
 		Public: ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
 	})
-	authed := auth.Middleware(st.SessionByToken, auth.NewReplay(1<<20), time.Now, apiHandler)
+	authed := auth.Middleware(st, time.Now, apiHandler)
 	all := ratelimit.New(20, 200) // every request, per client address
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

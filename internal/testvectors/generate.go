@@ -75,6 +75,7 @@ func Generate(reset func(seed uint64)) (map[string][]byte, error) {
 		{"safety-number.json", genSafetyNumber},
 		{"mac.json", genMAC},
 		{"fingerprint.json", genFingerprint},
+		{"session-sig.json", genSessionSig},
 	}
 	out := make(map[string][]byte, len(gens))
 	for i, g := range gens {
@@ -163,6 +164,10 @@ var rules = map[string]string{
 	// code.json
 	"parse typo in data": "CD-4", "parse wrong checksum": "CD-4", "parse letter U": "CD-2",
 	"parse other symbol": "CD-2", "parse too short": "CD-2", "parse too long": "CD-2", "parse tab separator": "CD-2",
+	// session-sig.json
+	"session: label confusion": "SS-2", "session: modified message": "SS-2", "session: wrong key": "SS-2",
+	"session: signature modified": "SS-2", "session: S not canonical": "SS-2", "session: signature truncated": "SS-2",
+	"session: small-order public key": "SS-1",
 }
 
 // authority derives a named fixed authority (A9) from a 32-byte secret.

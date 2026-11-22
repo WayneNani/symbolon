@@ -359,7 +359,7 @@ func (d *Device) AcceptResolution(served []*logs.Entry) (logs.Resolution, error)
 		d.distrust[k] = true
 	}
 	if d.base != nil {
-		d.adoptServed(acked)
+		d.dropPending()
 	}
 	d.log, d.acked, d.forked = acked, acked.Len(), false
 	return res, nil
@@ -411,11 +411,11 @@ func (d *Device) syncPending(served []*logs.Entry) error {
 	return nil
 }
 
-// adoptServed replaces log and pending entries by a served branch and restores the keys held before the pending
-// entries (a branch switch dropped them).
-func (d *Device) adoptServed(l *logs.AccountLog) {
+// dropPending forgets the pending entries and restores the keys held before them (a branch switch dropped them);
+// the caller installs the served branch.
+func (d *Device) dropPending() {
 	s := d.base
-	d.log, d.acked, d.base = l, l.Len(), nil
+	d.base = nil
 	d.ak, d.akEpoch, d.identity, d.recovery = s.ak, s.akEpoch, s.identity, s.recovery
 }
 

@@ -49,20 +49,16 @@ func (d *Device) ResolveFork(p ResolveParams) (*Output, error) {
 	if err := checkPersonal(branch, p.Personal, 0); err != nil {
 		return nil, err
 	}
-	removed := d.log.RemovedKids()
-	if len(p.Abandoned) > 0 {
-		ab, err := logs.ReplayAccount(d.log.Account(), p.Abandoned)
-		if err != nil {
-			return nil, err
-		}
-		removed = append(removed, ab.RemovedKids()...)
+	ab, err := logs.ReplayAccount(d.log.Account(), p.Abandoned) // an empty Abandoned replays to an empty log
+	if err != nil {
+		return nil, err
 	}
+	removed := append(d.log.RemovedKids(), ab.RemovedKids()...)
 	remove := carryRemovals(branch, p.Remove, removed, d.Kid(), rk.Kid())
 	// Until the server acknowledges the resolution, Discard returns to the forked state as it is now (05 §18).
 	oldLog, oldAK, oldEpoch, oldAcked, oldBase := d.log, d.ak, d.akEpoch, d.acked, d.base
 	nb := d.snap()
 	if oldBase != nil {
-		nb = new(snapshot)
 		*nb = *oldBase
 	}
 	nb.wholesale = true

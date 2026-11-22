@@ -436,9 +436,9 @@ func TestPairedEntryChecks(t *testing.T) {
 	r.Head = w.entries[0].Ref()
 	remac(n, &r, e.Kid())
 	_, _, err := n.Finish(r, w.served()[:len(w.entries)-1]) // N's authority is not in the served log
-	is(t, err, ErrPairing)
+	bare(t, err, ErrPairing)
 	_, _, err = n.Finish(r, w.served()) // N's authority was added after the head
-	is(t, err, ErrPairing)
+	bare(t, err, ErrPairing)
 	// Head names a later entry than N's add-authority.
 	n, resp = pair()
 	out, err := e.AddCredential([]byte("c"), "c")
@@ -448,20 +448,20 @@ func TestPairedEntryChecks(t *testing.T) {
 	r.Head = w.entries[len(w.entries)-1].Ref()
 	remac(n, &r, e.Kid())
 	_, _, err = n.Finish(r, w.served())
-	is(t, err, ErrPairing)
+	bare(t, err, ErrPairing)
 	// Head names an entry that is not in the log at all.
 	r = *resp
 	r.Head = logs.LogRef{Seq: 1, Hash: logs.Hash{1}}
 	remac(n, &r, e.Kid())
 	_, _, err = n.Finish(r, w.served())
-	is(t, err, ErrPairing)
+	is(t, err, logs.ErrFork)
 	// Envelope sealed by another device than the signer of N's entry.
 	other := crypto.GenerateAuthorityKeys()
 	r = *resp
 	r.Envelope = sealAK(w.account, other, n.keys.Bundle(), r.Head.Hash, &n.pid, logs.AKPayload{AK: e.ak}).Bytes
 	remac(n, &r, other.Kid())
 	_, _, err = n.Finish(r, w.served())
-	is(t, err, ErrPairing)
+	bare(t, err, ErrPairing)
 	// Envelope from the right sender but with a wrong AK: OpenAK fails.
 	r = *resp
 	r.Envelope = sealAK(w.account, e.keys, n.keys.Bundle(), r.Head.Hash, &n.pid, logs.AKPayload{AK: prf(3)}).Bytes
@@ -480,7 +480,7 @@ func TestPairedEntryChecks(t *testing.T) {
 	w.store(out)
 	remac(n2, resp, e.Kid())
 	_, _, err = n2.Finish(*resp, w.served())
-	is(t, err, ErrPairing)
+	bare(t, err, ErrPairing)
 }
 
 func TestConfirmation(t *testing.T) {
@@ -555,7 +555,7 @@ func TestConfirmation(t *testing.T) {
 	r := *resp
 	r.Envelope = []byte{0xff}
 	_, err = s.Finish(r, w.served())
-	is(t, err, ErrConfirm)
+	bare(t, err, ErrConfirm) // rejected before the MAC check
 	r = *resp
 	r.Head.Seq = 0
 	_, err = s.Finish(r, w.served())
@@ -587,6 +587,7 @@ func TestConfirmation(t *testing.T) {
 	remac(&r, d.Kid())
 	_, err = s.Finish(r, w.served())
 	is(t, err, logs.ErrEnvelope)
+	is(t, err, crypto.ErrWrongContext)
 	r = *resp
 	r.Envelope = must(crypto.SCSeal(d.keys, u.keys.Bundle(), ctx, []byte{0xa0}))
 	remac(&r, d.Kid())

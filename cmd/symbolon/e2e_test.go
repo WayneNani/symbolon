@@ -61,14 +61,14 @@ func TestInitAndItems(t *testing.T) {
 	a.must("key-1\nsecret-1\n", "item", "add", "--type", "api-key", "--title", "github", "--key", "--secret")
 	dir := t.TempDir()
 	priv, pub := filepath.Join(dir, "id"), filepath.Join(dir, "id.pub")
-	noErr(t, os.WriteFile(priv, []byte("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n"), 0o600))
+	noErr(t, os.WriteFile(priv, []byte("-----BEGIN OPENSSH PRIVATE KEY-----\nprivate-key-marker\n-----END OPENSSH PRIVATE KEY-----\n"), 0o600))
 	noErr(t, os.WriteFile(pub, []byte("ssh-ed25519 AAAA test\n"), 0o600))
 	a.must("pp\n", "item", "add", "--type", "ssh-key", "--title", "deploy", "--private-key", priv, "--public-key", pub,
 		"--passphrase")
-	if out := a.must("", "item", "get", "deploy"); !strings.Contains(out, "ssh-ed25519") || strings.Contains(out, "abc") {
+	if out := a.must("", "item", "get", "deploy"); !strings.Contains(out, "ssh-ed25519") || strings.Contains(out, "private-key-marker") {
 		t.Fatalf("ssh-key: %s", out)
 	}
-	if out := a.must("", "item", "get", "deploy", "--reveal"); !strings.Contains(out, "abc") {
+	if out := a.must("", "item", "get", "deploy", "--reveal"); !strings.Contains(out, "private-key-marker") {
 		t.Fatalf("ssh-key revealed: %s", out)
 	}
 	a.fail("no such file", "", "item", "add", "--type", "ssh-key", "--title", "x", "--private-key", priv+"-missing")

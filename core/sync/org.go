@@ -153,7 +153,6 @@ func (e *Engine) AcceptKeyChange(ctx context.Context, account ID, typed string) 
 		now := e.now()
 		w.Peers = upsert(w.Peers, Pin{Account: l.Ref(), State: PinVerified, Since: now, Verified: &now, Seen: l.Head()}, pinKey)
 		e.peers[account] = &LogReplica{l: l}
-		e.call.fetched[account] = true
 		return nil
 	})
 }

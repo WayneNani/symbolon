@@ -18,6 +18,9 @@ are the ids gomutant prints (`#n`); they change when the production code of the 
 | core/text | 100.0 % (0 of 9) | 100.0 % | 0 |
 | core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants) | 19 |
 | core/machine | 87.4 % (111 of 896) | 97.9 % (891 mutants) | 19 |
+| core/account | 89.3 % (130 of 1217) | 99.0 % (1212 mutants) | 12 |
+| core/sync | 92.2 % (183 of 2357) | 98.9 % (2356 mutants) | 27 |
+| core/logs | 91.9 % (196 of 2435) | 97.1 % (2427 mutants) | 70 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -28,6 +31,26 @@ that defeat the later check (`TestCommittedChainAttacks`, `TestCommittedSnapshot
 Two guards turned out to be redundant code and were removed instead of being listed: the type and key checks in
 `items.isVersion1` (comma-ok with the zero value gives the same result) and the "no head" early returns in
 `machine.(*Machine).collect` and `machine.(*Machine).fresh` (the zero value of the lookup takes the same path).
+
+For core/account, core/sync and core/logs the same approach applies. Attack tests build inputs that pass every
+other check: a malicious E that registers N's bundle under another id, names a later rotate or an earlier add of
+the same kid as the pairing head (`TestPairingFinishGuards`), saved states whose wraps are consistent under a
+foreign id (`TestRestoreIdentityGuards`), fork resolutions that violate exactly one FR-5 condition
+(`TestResolveGuards`), bodies with an extra key that the strict decoder fills before it reports the key
+(`TestVaultGuards`, `TestOrgGuards`), payloads that decode but are not canonical (`TestOpenAKCauses`,
+`TestTKPayloadGuards`, `TestNonCanonicalState`), and an org grant on a device without an accepted pin of the
+owner (`TestGrantAnchoredPins`, OL-4). Where several checks report the same sentinel, the tests check the exact
+error (no wrapped cause), the cause in the chain, or the rule and seq of the `logs.RuleError`. Guards that only
+avoid a fetch are tested with a spy transport that fails the fetch a correct engine does not make
+(`core/sync/guards_test.go`); size limits by allocation (`TestLimitsBeforeDecoding`).
+
+Further redundant code was removed: in core/account the `len(p.Abandoned) > 0` guard of `ResolveFork` (replaying
+no entries gives an empty log), the `new(snapshot)` before the old base is copied over the fresh snapshot, and the
+log and acked assignment in `adoptServed` (now `dropPending`), which `AcceptResolution` makes right after; in
+core/sync the `fetched` mark at the end of `AcceptKeyChange` (nothing in that operation resolves the account
+afterwards); in core/logs the error check in `ForkPoint` (`compare` returns `noFork` with every error), the
+`!forked` check in `Resolve` (`ForkPoint` reports 0 without a fork, which the `f == 0` check rejects with the same
+FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 ### Umgehbare Prüfungen (equivalent)
 
@@ -49,6 +72,55 @@ Two guards turned out to be redundant code and were removed instead of being lis
 - items/state.go:193 #816 ROR `h.Seq == s.head.Seq` → `<=` and 196 #822 ROR `h.Seq > s.head.Seq+1` → `!=`:
   `h.Seq < s.head.Seq` returned before, and after the equality check `h.Seq >= s.head.Seq+1`.
 - machine/machine.go:429 #679 ROR `head.Seq > old.Seq` → `!=` (`fresh`): `head.Seq < old.Seq` returned before.
+- account/confirm.go:120 #59 ROR `u.Added != seq` → `<`: `ActiveAt(kid, device, seq)` returns an authority added
+  at or before seq.
+- account/device.go:404 #262 ROR `match == d.log.Len()` → `>=` and 408 #267 ROR `match < acked.Len()` → `!=`
+  (`syncPending`): match counts from `d.acked` while both logs hold the entry, so it never exceeds either length.
+- account/device.go:460 #312 ROR `d.acked > s.acked` → `>=` (`Discard`, also listed for gremlins) and #313 → `!=`:
+  for equal values both branches give a log with the same entries; `d.acked` never drops below the snapshot's
+  while a non-wholesale snapshot exists (only a fork resolution can lower it, and it marks its snapshot wholesale).
+- account/device.go:497 #335 ROR `d.akEpoch != d.log.Epoch().Epoch` → `<` (`akCurrent`): for an AK epoch beyond
+  the log's, `holds` finds no such epoch and returns false as well.
+- account/device.go:506 #340 SBR (`if !ok` in `holds`): the zero epoch's zero `ak_commit` never equals a computed
+  commit.
+- sync/authority.go:44 #10 SBR (`if !info.Superseded`): for an identity that is not superseded both paths return
+  the bundle without superseded flag and rotate position.
+- sync/gossip.go:228 #569 SBR (`reachAccount`, zero target): `contains` ignores the zero position, and the own
+  account copy of an engine is never empty, so nothing is fetched either.
+- sync/gossip.go:263 #613 ROR `cur.Seq > target.Seq` → `!=`: `cur.Seq < target.Seq` returned before.
+- sync/handover.go:81 #681 ROR `a.Seq < b.Seq` → `!=`: `a.Seq > b.Seq` returned before.
+- sync/share.go:145 #1400 SBR, #1405 ROR (own account in `GrantGroup`): the granting account is an admin principal
+  of the vault, so the role check skips it as well.
+- sync/share.go:422 #1646 ROR `Epoch < cur` → `!=` (`staleHeads`) and sync/org.go:561 #1147 ROR
+  (`superseded`): no epoch is beyond the current one.
+- sync/share.go:503 #1708 SBR (`if !ok` after `EnvelopeFor`): no envelope hashes to the zero hash, so the lookup
+  fails and the loop continues as well.
+- sync/share.go:551 #1735 ROR `i >= len(s.list)` → `==`: i grows by one from 0.
+- sync/state.go:253 #1883 ROR `len(b)%items.IDSize != 0` → `> 0`: a remainder is never negative.
+- logs/account.go:416 #172 SBR, #176 ROR (type check in `resolutionOf`) and 506 #238 SBR, #243 ROR (type check in
+  `removalAllowed`): the strict decoder rejects the bodies of other entry types for `ResolveForkBody` and
+  `RemoveAuthorityBody` (unknown keys), and the zero values decide the same way (no own entry has seq 0 after a
+  fork, the zero authority id is unknown).
+- logs/account.go:436 #183 SBR, #189 ROR, 437 #190 SBR (the resolver is a recovery authority) and 439 #184 SBR, 440
+  #193 SBR (the resolver was active after f − 1): the candidate's replay requires the resolve-fork's signer to be a
+  recovery authority active after f − 1 (AL-9), in the prefix both branches share; the own copy's active authority
+  with that kid is that same record, unless the own branch removed it, and then `signedByRemoved` rejects the
+  resolve-fork itself. Kept as stated in FR-5 (defence in depth).
+- logs/account.go:690 #410, logs/vault.go:330 #1996 ROR `len(e.Sigs) != 1` → `> 1`, logs/org.go:342 #1440 and 412
+  #1495 ROR `len(rs) != 1` → `> 1`: LV-4 rejects an entry without signatures before, and there is one signer
+  element per signature (LV-3).
+- logs/account.go:814 #539 ROR `>= MaxActiveAuthorities` → `==`: the count grows by one per add-authority and is
+  checked before each, so it never exceeds the limit.
+- logs/account.go:1077 #780 ROR (`LatestAKDelivery`, listed for gremlins as account.go:933).
+- logs/account.go:1100 #790 SBR (`if !ok` after `Find` in `deliveryFor`): the zero seq is the genesis, which is no
+  add-authority or rotate, so the switch returns false as well.
+- logs/chain.go:31 #862 ROR `n == 0` → `<= 0`: a length is never negative.
+- logs/chain.go:173 #1006 ROR `seq >= c.Len()` → `==`: seq starts at most at the length and steps by one.
+- logs/vault.go:777 #2431 SBR, #2441 ROR (`n == 0`) and 780 #2432 SBR, #2446 ROR (`p.First > epoch`): an empty
+  list or a first epoch beyond the entry's makes `epoch − First != n − 1` hold (n − 1 wraps; epoch − First wraps to
+  a value no list length reaches), which returns the same TK-3 at the same seq.
+- logs/vault.go:787 #2458 ROR `n != 1` → `> 1`: n == 0 returned before.
+- logs/vault.go:805 #2471 SBR (`if !ok` in `CheckTK`): the zero `tk_commit` never equals a computed commit.
 
 ### Ungetestete Fehlerbehandlung (equivalent)
 
@@ -61,6 +133,21 @@ Two guards turned out to be redundant code and were removed instead of being lis
 - machine/identity.go:244 #232 SBR, #237 ROR, 245 #238 SBR (`DecodeRequest`) and 287 #255 SBR, #260 ROR, 288 #261
   SBR (`DecodeGrant`): `decodeLine` returns nil bytes with every error, which the next strict decode rejects with
   the same `ErrMalformed` (`decodeLine` itself is tested directly in `TestLineGuards`).
+- sync/engine.go:390 #264 ROR `err == nil` → `false` (`adopt`, listed for gremlins as engine.go:388): after the
+  envelope that adopted the rotation, further `AdoptRotation` calls return `nil, nil`.
+- sync/gossip.go:161 #505 SBR, #521 ROR, 162 #522 SBR (`openGossip`): a failed `CAEADOpen` returns a nil
+  plaintext, which `decodeGossipPayload` rejects; the record is ignored the same way.
+- sync/org.go:387 #1009 SBR, #1017 ROR, 388 #1018 SBR (`ParseInvitation`): on an invalid character base32 returns
+  only the whole 5-byte groups before it, never 64 bytes (no multiple of 5; the 4-byte rest is written only at a
+  valid end), so the length check returns `ErrInvalid` as well.
+- logs/directory.go:29 #1083 ROR `err != nil` → `true` (`PinAccount`, equal pin): `AddAccount` and `PinAccount` keep
+  pins and stored logs consistent, so a log stored under an equal pin passes the second check as well.
+- logs/signers.go:104 #1773 ROR `err != nil` → `true` (`verifyAll`): it is only called with exactly one resolved
+  signer (vault entries, LV-6; org entries outside a quorum); quorum signatures are verified by `checkQuorum`.
+- logs/vault.go:612 #2285 ROR `err != nil` → `true` (machine role in `setRole`): machines hold only role read
+  (MK-3, checked at the grant), so a set-role that passes has nothing to change.
+- logs/vault.go:778 #2442, 781 #2447 SBR: see vault.go:777 and 780 above.
+- logs/vault.go:806 #2473 SBR: see vault.go:805 above.
 
 ### Other survivors (equivalent)
 
@@ -89,6 +176,42 @@ Two guards turned out to be redundant code and were removed instead of being lis
 - items/state.go:259 #879 ROR `>` → `>=` (`noteAuthor`): for equal positions the assignment writes the same value.
 - machine/identity.go:98 #122 and 118 #132 SBR `defer seed.Wipe()`: `AuthorityKeys.Seed` returns a copy, so wiping
   it is memory hygiene without observable effect.
+- account/device.go:393 #255 ROR `match < d.log.Len()`, sync/engine.go:488 #324 ROR (`notices`), sync/share.go:501
+  #1706 ROR, sync/state.go:257 #1889 ROR `i < bound` → `i != bound`: the loop variable starts at or below the bound
+  and steps onto it (by 1, or by 16 onto a multiple of 16).
+- account/device.go:435 #291 ROR `d.acked == d.log.Len()` → `>=` (`Acknowledge`): head is a position of the log,
+  so `head.Seq + 1` never exceeds its length.
+- account/device.go:458 #311 SBR (return after the wholesale restore in `Discard`): the code after it assigns the
+  same log and acked again (`d.acked == s.acked` then).
+- account/device.go:507 #341 SBR: see device.go:506.
+- account/device.go:533 #361 ROR `epoch < d.akEpoch` → `<=` (`SetAK`, listed for gremlins as device.go:464).
+- sync/authority.go:45 #16 SBR: see authority.go:44.
+- sync/gossip.go:229 #571 SBR: see gossip.go:228.
+- sync/handover.go:109 #707 ROR `>` → `>=` (`mergePins`): for equal ranks the assignment writes the same state.
+- sync/org.go:33 #762 ROR `pinRank(...) > 0` → `!= 0`: the rank is never negative.
+- sync/share.go:501 #1705 ROR `seq < v.Len()` → `<=`: `EnvelopeFor` beyond the copy reports no envelope.
+- sync/vault.go:143 #2117 SBR (fresh blob map in `syncHeads`): the map is refilled with the blobs of the accepted
+  triples, and only those are ever looked up; old entries only cost memory.
+- logs/account.go:300 #89, 1075 #774 ROR `i > 0` → `i >= 0` (`epochAt`, `LatestAKDelivery`, listed for gremlins)
+  and #90, #775 → `i != 0`, logs/account.go:414 #170, 442 #196, 460 #210, 471 #219, logs/chain.go:207 #1043,
+  logs/signers.go:42 #1724, logs/org.go:639 #1692: the loop variable steps by one onto the bound (down to 0, or from
+  a start at or below the length up to it).
+- logs/account.go:317 #107 ROR `next < len(epochs)` → `!=`: next is an epoch number plus one, never beyond the
+  number of epochs.
+- logs/account.go:414 #168 AOR `ab.Seq + 1` → `ab.Seq - 1` and 439 #192 AOR `f - 1` → `f + 1`: listed for gremlins
+  (account.go:419, 444).
+- logs/account.go:460 #209 ROR `s < cand.Len()` → `<=` (`removalsCarried`): the state after the length is the
+  state after the last entry.
+- logs/account.go:507 #244 SBR: see account.go:506 above.
+- logs/account.go:1101 #791 SBR: see account.go:1100 above.
+- logs/signers.go:159 #1800 ROR (`limit`, listed for gremlins).
+- logs/vault.go:245 #1929, 249 #1931 AOR `v.Len() - 1` → `+ 1` (`Active`, `LastEpoch`): a history lookup beyond
+  the last entry returns the state after the last entry.
+- logs/vault.go:380 #2028, 381 #2029 SBR (epoch and pending rotation of the genesis): a history without a value
+  returns the zero value, epoch 0 and no pending rotation.
+- "State after seq − 1" lookups, AOR `e.Seq - 1` → `e.Seq + 1` (see the gremlins section): logs/vault.go:469
+  #2145, 544 #2211, 637 #2308, 648 #2318, 652 #2325, 687 #2367; logs/org.go:423 #1505, 450 #1527, 484 #1556, 514
+  #1579, 526 #1591, 540 #1603 (`pruneGroups`), 560 #1621, 585 #1641, 613 #1674, 616 #1677, 620 #1680, 657 #1708.
 
 ## gremlins
 
@@ -98,7 +221,7 @@ Two guards turned out to be redundant code and were removed instead of being lis
 |---|---|---|
 | core/logs | 90.20 % | 460 / 50 (after AP 2.5 and the F3 fix; new survivors: `Active`/`LastEpoch` with `Len() ± 1`, the state after the last entry is the same, and `continue`/`break` swaps in `removalsCarried`) |
 | core/account | 96.68 % | 233 / 8 (after AP 2.5 and the F3 fix) |
-| core/sync | 93.76 % | 391 / 26 (after AP 2.5; new survivors are `continue` → `break` swaps in loops whose remaining iterations change nothing observable in the tests' scenarios, and `hs.Seq + 1` → `− 1` in `staleHeads`, which only re-reads accepted heads) |
+| core/sync | 93.76 % | 391 / 26 (after AP 2.5; new survivors are `continue` → `break` swaps in loops whose remaining iterations change nothing observable in the tests' scenarios; see also "Not killed" below) |
 | core/crypto | 97.01 % | 162 / 5 |
 | core/items | 94.50 % | 206 / 12 |
 | core/machine | 95.48 % | 169 / 8 |
@@ -164,9 +287,11 @@ here before, are killed since 2026-11-22 by the allocation tests (section "gomut
 - items/snapshot.go:53, state.go:268, 309, 343, 410 (`MaxItems`) and items/attach.go:122 (`MaxChunks`): killed since
   2026-11-22 (`TestCommittedChainAttacks`, `TestChangeCountLimitExact`, `TestNextHeadGuards`,
   `TestRestoreVaultStateGuards`, `TestAttachmentGuards`).
-- sync/store.go:127 (`syncDir` error check): only observable with a failing directory sync (no fault injection for
-  the file system).
-- sync/engine.go:374 (`notices`, `continue` → `break`) and 385 (`en.Seq - 1` → `+ 1`, observable for an entry
-  whose signer is removed by the next entry), sync/authority.go:60, sync/gossip.go:198, 231, 278 and the exact
-  decode limits sync/store.go:164, vault.go:30, gossip.go:52, state.go:269: killable with targeted tests; open.
+- sync/store.go:127 (`syncDir` error check): killed since 2026-11-22 (`TestFileStoreCleanup`: a missing directory
+  keeps `fs.ErrNotExist`, an fsync of `/dev/null` fails).
+- sync/engine.go:374 (`notices`, `continue` → `break`) and 385 (`en.Seq - 1` → `+ 1`), sync/authority.go:60,
+  sync/gossip.go:198, 231, 278, the exact decode limits sync/store.go:164, vault.go:30, gossip.go:52, state.go:269,
+  and `hs.Seq + 1` → `− 1` in `staleHeads` (not equivalent: it re-reads the own accepted head, which after the own
+  rotation is reported as stale): killed since 2026-11-22 (`TestAccountMarks`, `TestAlternativeAnchorOwnEntry`,
+  `TestUnseenBounds`, `TestGossipFilters`, `TestGossipNoFetch`, `TestLimitsBeforeDecoding`, `TestRotateFetches`).
 - crypto/totp.go:43, 49: killed since 2026-11-22 (`TestTOTPExactLimits`).

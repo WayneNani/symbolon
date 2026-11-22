@@ -187,7 +187,6 @@ type AccountLog struct {
 	personalVault ID
 	personalEpoch uint64
 	pending       bool
-	abandoned     []LogRef
 }
 
 // NewAccountLog returns an empty copy of the account log of the given account.
@@ -367,10 +366,7 @@ type Resolution struct {
 // ForkPoint returns the first seq at which a served log differs from the copy, or false if it does not conflict
 // with it (a malformed or shorter served log is reported by Sync).
 func (l *AccountLog) ForkPoint(served []*Entry) (uint64, bool) {
-	_, fork, err := l.compare(served)
-	if err != nil {
-		return 0, false
-	}
+	_, fork, _ := l.compare(served) // every error of compare comes with noFork
 	if fork == noFork {
 		return 0, false
 	}
@@ -391,10 +387,7 @@ func (l *AccountLog) ForkPoint(served []*Entry) (uint64, bool) {
 //
 // Otherwise the copy is unchanged and the result is ErrFork (rule FR-5). On success the copy is B.
 func (l *AccountLog) Resolve(served []*Entry) (Resolution, error) {
-	f, forked := l.ForkPoint(served)
-	if !forked {
-		return Resolution{}, fail("FR-5", 0, ErrFork)
-	}
+	f, _ := l.ForkPoint(served) // no fork: f = 0
 	if f == 0 {
 		return Resolution{}, fail("FR-5", 0, ErrFork)
 	}
@@ -1040,7 +1033,6 @@ func (l *AccountLog) resolveFork(e *Entry, h Hash) error {
 	if !signer.ActiveAt(ab.Seq - 1) {
 		return fail("LV-6", e.Seq, ErrUnauthorised)
 	}
-	l.abandoned = append(l.abandoned, ab)
 	l.pending = true
 	l.push(e, h)
 	return nil

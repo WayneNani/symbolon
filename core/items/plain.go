@@ -1,0 +1,432 @@
+package items
+
+import (
+	"unicode/utf8"
+
+	"github.com/WayneNani/symbolon/core/cbor"
+)
+
+// Item types (spec 04 §1 Plain.type). Values outside this list are "unsupported items" (IT-9).
+const (
+	TypeLogin     = "login"
+	TypeNote      = "note"
+	TypeTOTP      = "totp"
+	TypeCard      = "card"
+	TypeIdentity  = "identity"
+	TypeSSHKey    = "ssh-key"
+	TypeAPIKey    = "api-key"
+	TypeFile      = "file"
+	TypeTombstone = "tombstone"
+)
+
+// Field kinds. Every kind is display data only; no field kind ever drives a network request (IT-8).
+const (
+	KindText          = "text"
+	KindHidden        = "hidden"
+	KindEmail         = "email"
+	KindPhone         = "phone"
+	KindDate          = "date"
+	KindUsername      = "username"
+	KindPassword      = "password"
+	KindPIN           = "pin"
+	KindCardHolder    = "card-holder"
+	KindCardNumber    = "card-number"
+	KindCardExpiry    = "card-expiry"
+	KindCardCVV       = "card-cvv"
+	KindGivenName     = "given-name"
+	KindFamilyName    = "family-name"
+	KindAddress       = "address"
+	KindCompany       = "company"
+	KindSSHPrivateKey = "ssh-private-key"
+	KindSSHPublicKey  = "ssh-public-key"
+	KindPassphrase    = "passphrase"
+	KindAPIKey        = "api-key"
+	KindAPISecret     = "api-secret"
+)
+
+// TOTP algorithms.
+const (
+	TOTPSHA1   = "SHA1"
+	TOTPSHA256 = "SHA256"
+	TOTPSHA512 = "SHA512"
+)
+
+// Schema limits (bytes for text and byte strings, elements for lists).
+const (
+	MaxTitle        = 1024
+	MaxURL          = 2048
+	MaxURLs         = 64
+	MaxFields       = 256
+	MaxFieldLabel   = 256
+	MaxFieldValue   = 64 << 10
+	MaxTags         = 64
+	MaxTag          = 128
+	MaxAttachments  = 64
+	MaxName         = 255
+	MaxTOTPSecret   = 128
+	MaxTOTPPeriod   = 300
+	MaxTOTPLabel    = 256
+	MaxCredentialID = 1023
+	MaxRPID         = 253
+	MaxUserHandle   = 64
+	MaxUserName     = 256
+	MaxPasskeyKey   = 512
+)
+
+// Plain is the item plaintext (spec 04 §1). Optional values are absent when empty: an encoded empty text or list is
+// not canonical and is rejected. Plain holds secrets and prints as crypto.Redacted.
+type Plain struct {
+	redacted    `cbor:"-"`
+	Type        string          `cbor:"type"`
+	Title       string          `cbor:"title,omitempty"`
+	URLs        []string        `cbor:"urls,omitempty"`
+	Fields      []Field         `cbor:"fields,omitempty"`
+	Notes       string          `cbor:"notes,omitempty"`
+	TOTP        *TOTP           `cbor:"totp,omitempty"`
+	Passkey     *Passkey        `cbor:"passkey,omitempty"`
+	Tags        []string        `cbor:"tags,omitempty"`
+	Attachments []AttachmentRef `cbor:"attachments,omitempty"`
+}
+
+// Field is a typed item field. Its value is display data only.
+type Field struct {
+	redacted `cbor:"-"`
+	Kind     string `cbor:"kind"`
+	Label    string `cbor:"label,omitempty"`
+	Value    string `cbor:"value"`
+}
+
+// TOTP is an RFC 6238 configuration. Zero values mean the defaults SHA1, 6 digits, 30 seconds.
+type TOTP struct {
+	redacted  `cbor:"-"`
+	Secret    []byte `cbor:"secret"`
+	Algorithm string `cbor:"algorithm,omitempty"`
+	Digits    uint64 `cbor:"digits,omitempty"`
+	Period    uint64 `cbor:"period,omitempty"`
+	Issuer    string `cbor:"issuer,omitempty"`
+	Account   string `cbor:"account,omitempty"`
+}
+
+// Passkey is a stored WebAuthn credential. RPID is a relying-party identifier, not a URL; it is never used for
+// network requests (IT-8).
+type Passkey struct {
+	redacted     `cbor:"-"`
+	CredentialID []byte `cbor:"credential_id"`
+	RPID         string `cbor:"rp_id"`
+	UserHandle   []byte `cbor:"user_handle"`
+	UserName     string `cbor:"user_name,omitempty"`
+	PrivateKey   []byte `cbor:"private_key"`
+	Counter      uint64 `cbor:"counter,omitempty"`
+}
+
+// keySet is a bit set of the optional Plain keys.
+type keySet uint16
+
+const (
+	keyTitle keySet = 1 << iota
+	keyURLs
+	keyFields
+	keyNotes
+	keyTOTP
+	keyPasskey
+	keyTags
+	keyAttachments
+)
+
+// typeSpec states which optional keys and field kinds a known type allows and which keys it requires.
+type typeSpec struct {
+	allowed  keySet
+	required keySet
+	kinds    []string
+}
+
+var commonKinds = []string{KindText, KindHidden, KindEmail, KindPhone, KindDate}
+
+const docKeys = keyTitle | keyFields | keyNotes | keyTags | keyAttachments
+
+var typeSpecs = map[string]typeSpec{
+	TypeLogin: {allowed: docKeys | keyURLs | keyTOTP | keyPasskey,
+		kinds: append([]string{KindUsername, KindPassword, KindPIN}, commonKinds...)},
+	TypeNote: {allowed: docKeys, kinds: commonKinds},
+	TypeTOTP: {allowed: keyTitle | keyURLs | keyNotes | keyTags | keyTOTP, required: keyTOTP},
+	TypeCard: {allowed: docKeys,
+		kinds: append([]string{KindCardHolder, KindCardNumber, KindCardExpiry, KindCardCVV, KindPIN}, commonKinds...)},
+	TypeIdentity: {allowed: docKeys,
+		kinds: append([]string{KindGivenName, KindFamilyName, KindAddress, KindCompany, KindUsername}, commonKinds...)},
+	TypeSSHKey: {allowed: docKeys,
+		kinds: append([]string{KindSSHPrivateKey, KindSSHPublicKey, KindPassphrase}, commonKinds...)},
+	TypeAPIKey: {allowed: docKeys | keyURLs,
+		kinds: append([]string{KindAPIKey, KindAPISecret, KindUsername}, commonKinds...)},
+	TypeFile:      {allowed: keyTitle | keyNotes | keyTags | keyAttachments, required: keyAttachments},
+	TypeTombstone: {},
+}
+
+// Supported reports whether p has a known type (IT-9). Unsupported items are shown as such and never interpreted.
+func (p *Plain) Supported() bool {
+	_, ok := typeSpecs[p.Type]
+	return ok
+}
+
+// IsTombstone reports whether p marks a deleted item (IT-7).
+func (p *Plain) IsTombstone() bool { return p.Type == TypeTombstone }
+
+// NetworkURLs returns the only values of an item that a client may use for network requests (icons, matching),
+// and only after a user action or through the icon proxy (IT-8, R13, paper BW06/LP03). No other field, including
+// field values that look like URLs and the passkey RP ID, is ever returned here. Unsupported items return nil.
+func (p *Plain) NetworkURLs() []string {
+	if !p.Supported() {
+		return nil
+	}
+	return append([]string(nil), p.URLs...)
+}
+
+// present returns the set of optional keys that p carries.
+func (p *Plain) present() keySet {
+	var s keySet
+	s |= flag(p.Title != "", keyTitle)
+	s |= flag(len(p.URLs) > 0, keyURLs)
+	s |= flag(len(p.Fields) > 0, keyFields)
+	s |= flag(p.Notes != "", keyNotes)
+	s |= flag(p.TOTP != nil, keyTOTP)
+	s |= flag(p.Passkey != nil, keyPasskey)
+	s |= flag(len(p.Tags) > 0, keyTags)
+	s |= flag(len(p.Attachments) > 0, keyAttachments)
+	return s
+}
+
+// flag returns k if b, else 0.
+func flag(b bool, k keySet) keySet {
+	if b {
+		return k
+	}
+	return 0
+}
+
+// textOK reports whether s is valid UTF-8 of at most max bytes.
+func textOK(s string, max int) bool {
+	if len(s) > max {
+		return false
+	}
+	return utf8.ValidString(s)
+}
+
+// nonEmptyText reports whether s is non-empty, valid UTF-8 of at most max bytes.
+func nonEmptyText(s string, max int) bool {
+	if s == "" {
+		return false
+	}
+	return textOK(s, max)
+}
+
+// bytesOK reports whether 1 ≤ len(b) ≤ max.
+func bytesOK(b []byte, max int) bool {
+	if len(b) == 0 {
+		return false
+	}
+	return len(b) <= max
+}
+
+// textsOK reports whether list has at most maxN elements, each non-empty text of at most max bytes.
+func textsOK(list []string, maxN, max int) bool {
+	if len(list) > maxN {
+		return false
+	}
+	for _, s := range list {
+		if !nonEmptyText(s, max) {
+			return false
+		}
+	}
+	return true
+}
+
+// contains reports whether list contains s.
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// validate checks p against the item schema. Unsupported types are only checked for the generic limits.
+func (p *Plain) validate() bool {
+	if !textOK(p.Type, MaxName) {
+		return false
+	}
+	if !p.genericOK() {
+		return false
+	}
+	spec, known := typeSpecs[p.Type]
+	if !known {
+		return true
+	}
+	have := p.present()
+	if have&^spec.allowed != 0 {
+		return false
+	}
+	if have&spec.required != spec.required {
+		return false
+	}
+	for _, f := range p.Fields {
+		if !contains(spec.kinds, f.Kind) {
+			return false
+		}
+	}
+	return true
+}
+
+// genericOK checks the limits that apply to every key regardless of the type.
+func (p *Plain) genericOK() bool {
+	if p.Type == "" {
+		return false
+	}
+	if !textOK(p.Title, MaxTitle) {
+		return false
+	}
+	if !textsOK(p.URLs, MaxURLs, MaxURL) {
+		return false
+	}
+	if !fieldsOK(p.Fields) {
+		return false
+	}
+	if !utf8.ValidString(p.Notes) {
+		return false
+	}
+	if !p.TOTP.ok() {
+		return false
+	}
+	if !p.Passkey.ok() {
+		return false
+	}
+	if !textsOK(p.Tags, MaxTags, MaxTag) {
+		return false
+	}
+	return attachmentsOK(p.Attachments)
+}
+
+// fieldsOK checks the field list limits.
+func fieldsOK(fields []Field) bool {
+	if len(fields) > MaxFields {
+		return false
+	}
+	for _, f := range fields {
+		if !nonEmptyText(f.Kind, MaxName) {
+			return false
+		}
+		if !textOK(f.Label, MaxFieldLabel) {
+			return false
+		}
+		if !textOK(f.Value, MaxFieldValue) {
+			return false
+		}
+	}
+	return true
+}
+
+// attachmentsOK checks the attachment list.
+func attachmentsOK(list []AttachmentRef) bool {
+	if len(list) > MaxAttachments {
+		return false
+	}
+	seen := make(map[ID]bool, len(list))
+	for i := range list {
+		if !list[i].ok() {
+			return false
+		}
+		if seen[list[i].ID] {
+			return false
+		}
+		seen[list[i].ID] = true
+	}
+	return true
+}
+
+// ok checks a TOTP configuration; nil is valid (absent).
+func (t *TOTP) ok() bool {
+	if t == nil {
+		return true
+	}
+	if !bytesOK(t.Secret, MaxTOTPSecret) {
+		return false
+	}
+	if !totpAlgorithm(t.Algorithm) {
+		return false
+	}
+	if !totpDigits(t.Digits) {
+		return false
+	}
+	if t.Period > MaxTOTPPeriod {
+		return false
+	}
+	if !textOK(t.Issuer, MaxTOTPLabel) {
+		return false
+	}
+	return textOK(t.Account, MaxTOTPLabel)
+}
+
+// totpAlgorithm reports whether a is an allowed TOTP algorithm or empty (SHA1).
+func totpAlgorithm(a string) bool {
+	switch a {
+	case "", TOTPSHA1, TOTPSHA256, TOTPSHA512:
+		return true
+	}
+	return false
+}
+
+// totpDigits reports whether d is 6, 7, 8 or 0 (default 6).
+func totpDigits(d uint64) bool {
+	switch d {
+	case 0, 6, 7, 8:
+		return true
+	}
+	return false
+}
+
+// ok checks a passkey; nil is valid (absent).
+func (k *Passkey) ok() bool {
+	if k == nil {
+		return true
+	}
+	if !bytesOK(k.CredentialID, MaxCredentialID) {
+		return false
+	}
+	if !nonEmptyText(k.RPID, MaxRPID) {
+		return false
+	}
+	if !bytesOK(k.UserHandle, MaxUserHandle) {
+		return false
+	}
+	if !textOK(k.UserName, MaxUserName) {
+		return false
+	}
+	return bytesOK(k.PrivateKey, MaxPasskeyKey)
+}
+
+// encode validates p and returns its canonical CBOR encoding (writer side).
+func (p *Plain) encode() ([]byte, error) {
+	if !p.validate() {
+		return nil, ErrInvalid
+	}
+	return must(cbor.Marshal(p)), nil
+}
+
+// ParsePlain decodes an item plaintext strictly and checks it against the item schema. Anything that is not a
+// canonical Plain within the schema is ErrUnknownFormat. A plaintext of an unknown type that passes the generic
+// limits is returned with Supported() == false (IT-9).
+func ParsePlain(b []byte) (*Plain, error) {
+	if len(b) > MaxPlain {
+		return nil, ErrUnknownFormat
+	}
+	var p Plain
+	if err := cbor.Unmarshal(b, &p); err != nil {
+		return nil, ErrUnknownFormat
+	}
+	if !p.validate() {
+		return nil, ErrUnknownFormat
+	}
+	if !p.Supported() {
+		return &Plain{Type: p.Type}, nil
+	}
+	return &p, nil
+}

@@ -1,0 +1,276 @@
+package items
+
+import (
+	"fmt"
+
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+)
+
+// Labels (spec 01 §13).
+const (
+	labelItem = "item"
+	labelIK   = "ik"
+)
+
+// Size limits of revisions.
+const (
+	// MaxHeaderSize bounds an encoded Header before it is decoded.
+	MaxHeaderSize = 1024
+	// MaxBlobSize bounds an encoded blob before it is decoded: the padded plaintext, CAEAD overhead, header,
+	// wrapped key and signature.
+	MaxBlobSize = MaxPadded + 16<<10
+	// wrappedKeySize is the size of a wrapped 32-byte key.
+	wrappedKeySize = crypto.KeySize + crypto.Overhead
+)
+
+// Header is the associated data of a revision (spec 04 §1). It binds the ciphertext to its vault, item, revision,
+// epoch, item key and to the vault-log and account-log positions its author wrote against (IT-1, H1).
+type Header struct {
+	V        uint64 `cbor:"v"`
+	Vault    ID     `cbor:"vault"`
+	Item     ID     `cbor:"item"`
+	Rev      uint64 `cbor:"rev"`
+	Epoch    uint64 `cbor:"epoch"`
+	IKKid    ID     `cbor:"ik_kid"`
+	VaultLog LogRef `cbor:"vault_log"`
+	Author   Author `cbor:"author"`
+}
+
+var headerKeys = []string{"v", "vault", "item", "rev", "epoch", "ik_kid", "vault_log", "author"}
+
+// DecodeHeader decodes a Header strictly. A canonical map without exactly the v1 keys or with v ≠ 1 is
+// ErrUnknownFormat; anything else that is not a canonical v1 header is ErrIntegrity.
+func DecodeHeader(b []byte) (*Header, error) {
+	if len(b) > MaxHeaderSize {
+		return nil, ErrIntegrity
+	}
+	if err := checkShape(b, headerKeys, ""); err != nil {
+		return nil, err
+	}
+	var h Header
+	if err := cbor.Unmarshal(b, &h); err != nil {
+		return nil, ErrIntegrity
+	}
+	return &h, nil
+}
+
+// sigWire is the CBOR form of a hybrid signature inside blobs and heads (spec 01 §6).
+type sigWire struct {
+	Ed []byte `cbor:"ed"`
+	ML []byte `cbor:"ml"`
+}
+
+// parseSig converts a decoded signature map into a crypto.Signature (SG-1).
+func parseSig(w sigWire) (*crypto.Signature, error) {
+	s, err := crypto.ParseSignature(must(cbor.Marshal(w)))
+	if err != nil {
+		return nil, integrity(err)
+	}
+	return s, nil
+}
+
+// toSigWire converts a signature into its CBOR map form.
+func toSigWire(s *crypto.Signature) sigWire {
+	var w sigWire
+	must(0, cbor.Unmarshal(s.Bytes(), &w))
+	return w
+}
+
+// blobWire is the CBOR form of an item blob.
+type blobWire struct {
+	Header    Header  `cbor:"header"`
+	WrappedIK []byte  `cbor:"wrapped_ik"`
+	Body      []byte  `cbor:"body"`
+	Sig       sigWire `cbor:"sig"`
+}
+
+var blobKeys = []string{"header", "wrapped_ik", "body", "sig"}
+
+// ikAD is the associated data of the IK wrap (spec 02 §11, wrap/ik).
+type ikAD struct {
+	Vault ID     `cbor:"vault"`
+	Item  ID     `cbor:"item"`
+	Rev   uint64 `cbor:"rev"`
+	Epoch uint64 `cbor:"epoch"`
+	IKKid ID     `cbor:"ik_kid"`
+}
+
+// itemSigMsg is the message the author signs (spec 04 §1).
+type itemSigMsg struct {
+	Header    Header `cbor:"header"`
+	WrappedIK Hash   `cbor:"wrapped_ik"`
+	Body      Hash   `cbor:"body"`
+}
+
+// Blob is a structurally decoded item blob. Its signature, wrap and body have not been checked; use Reader.Open.
+type Blob struct {
+	Header    Header
+	Hash      Hash // blob_hash = H(CBOR(Blob))
+	wrappedIK []byte
+	body      []byte
+	sig       *crypto.Signature
+}
+
+// DecodeBlob decodes an item blob strictly (size limit, shape, canonical CBOR, signature sizes). A blob in another
+// format (other version, without an item key) is ErrUnknownFormat; a damaged v1 blob is ErrIntegrity.
+func DecodeBlob(b []byte) (*Blob, error) {
+	if len(b) > MaxBlobSize {
+		return nil, ErrIntegrity
+	}
+	if err := checkShape(b, blobKeys, "header"); err != nil {
+		return nil, err
+	}
+	var w blobWire
+	if err := cbor.Unmarshal(b, &w); err != nil {
+		return nil, ErrIntegrity
+	}
+	sig, err := parseSig(w.Sig)
+	if err != nil {
+		return nil, err
+	}
+	return &Blob{Header: w.Header, Hash: hash(b), wrappedIK: w.WrappedIK, body: w.Body, sig: sig}, nil
+}
+
+// signedMessage returns the encoded message of the item signature.
+func (b *Blob) signedMessage() []byte {
+	return must(cbor.Marshal(itemSigMsg{Header: b.Header, WrappedIK: hash(b.wrappedIK), Body: hash(b.body)}))
+}
+
+// ikAD returns the encoded wrap AD for this header.
+func (h *Header) ikAD() []byte {
+	return must(cbor.Marshal(ikAD{Vault: h.Vault, Item: h.Item, Rev: h.Rev, Epoch: h.Epoch, IKKid: h.IKKid}))
+}
+
+// Revision is an opened, verified revision. It keeps the item key for its attachments.
+type Revision struct {
+	Header Header
+	Hash   Hash
+	plain  []byte
+	ik     crypto.Secret
+}
+
+// Triple returns the head triple of the revision.
+func (r *Revision) Triple() Triple {
+	return Triple{Item: r.Header.Item, Rev: r.Header.Rev, Blob: r.Hash}
+}
+
+// Plain parses the authenticated plaintext (ParsePlain). A schema mismatch is ErrUnknownFormat; the revision itself
+// stays valid and is shown as an unsupported item (IT-9).
+func (r *Revision) Plain() (*Plain, error) { return ParsePlain(r.plain) }
+
+// Open verifies and decrypts a blob of vault (IT-1…IT-4, IT-6). It checks, in this order: format and structure,
+// the vault, the vault-log position and the author's write right and identity, the signature, the epoch at the
+// vault-log position (ErrEpoch, so ErrEpoch always concerns an authentic revision), the IK wrap, the body and the
+// padding. ik_kid uniqueness (IT-5) and the anchoring rule AN-1 are checked by VaultState, which sees all
+// revisions and heads of a vault; Open alone accepts a revision whose author identity has since been superseded.
+func (r *Reader) Open(vault ID, blob []byte) (*Revision, error) {
+	b, err := DecodeBlob(blob)
+	if err != nil {
+		return nil, err
+	}
+	h := &b.Header
+	if h.Vault != vault {
+		return nil, ErrIntegrity
+	}
+	identity, err := r.Authority.Writer(vault, h.VaultLog, h.Author)
+	if err != nil {
+		return nil, fmt.Errorf("items: author: %w", err)
+	}
+	if err := crypto.Verify(identity.Bundle, labelItem, b.signedMessage(), b.sig); err != nil {
+		return nil, integrity(err)
+	}
+	epoch, err := r.Authority.VaultEpoch(vault, h.VaultLog)
+	if err != nil {
+		return nil, fmt.Errorf("items: vault log: %w", err)
+	}
+	if h.Epoch != epoch {
+		return nil, ErrEpoch
+	}
+	tk, err := r.Keys.TK(vault, h.Epoch)
+	if err != nil {
+		return nil, fmt.Errorf("items: vault key: %w", err)
+	}
+	ik, err := crypto.Unwrap(tk, labelIK, h.ikAD(), b.wrappedIK)
+	if err != nil {
+		return nil, integrity(err)
+	}
+	padded, err := crypto.CAEADOpen(ik, labelItem, must(cbor.Marshal(h)), b.body)
+	if err != nil {
+		return nil, integrity(err)
+	}
+	plain, err := Unpad(padded)
+	if err != nil {
+		return nil, err
+	}
+	return &Revision{Header: *h, Hash: b.Hash, plain: plain, ik: ik}, nil
+}
+
+// RevisionKey is the fresh item key and ik_kid of one revision (IT-5, IK-1), bound to vault, item and revision. It
+// seals the revision's attachments and then the revision itself, exactly once.
+type RevisionKey struct {
+	vault, item ID
+	rev         uint64
+	ik          crypto.Secret
+	kid         ID
+	used        bool
+}
+
+// NewRevisionKey creates a fresh random IK and ik_kid for revision rev of item in vault.
+func NewRevisionKey(vault, item ID, rev uint64) *RevisionKey {
+	return &RevisionKey{vault: vault, item: item, rev: rev, ik: randomKey(), kid: randomID()}
+}
+
+// Kid returns the ik_kid.
+func (k *RevisionKey) Kid() ID { return k.kid }
+
+// SealParams are the header values of a new revision. Vault, item and revision come from the RevisionKey.
+type SealParams struct {
+	Epoch    uint64 // current epoch at VaultLog (IT-6, VL-8)
+	VaultLog LogRef // the vault-log position the author writes against (IT-4)
+	Author   Author // the author's account and account-log position (IT-3)
+}
+
+// Sealed is an encoded revision ready for upload.
+type Sealed struct {
+	Header Header
+	Hash   Hash
+	Bytes  []byte
+}
+
+// Triple returns the head triple of the sealed revision.
+func (s *Sealed) Triple() Triple { return Triple{Item: s.Header.Item, Rev: s.Header.Rev, Blob: s.Hash} }
+
+// Seal encrypts plain as the revision of key under tk and signs it with the author's identity. It validates the
+// plaintext against the item schema, checks that every attachment key opens under this revision's context, and
+// consumes key. Invalid input is ErrInvalid.
+func Seal(key *RevisionKey, tk crypto.Secret, identity *crypto.AuthorityKeys, p SealParams, plain *Plain) (*Sealed, error) {
+	if key.used {
+		return nil, ErrInvalid
+	}
+	enc, err := plain.encode()
+	if err != nil {
+		return nil, err
+	}
+	padded, err := Pad(enc)
+	if err != nil {
+		return nil, err
+	}
+	for i := range plain.Attachments {
+		if _, err := key.attachmentKey(&plain.Attachments[i]); err != nil {
+			return nil, ErrInvalid
+		}
+	}
+	h := Header{V: formatVersion, Vault: key.vault, Item: key.item, Rev: key.rev, Epoch: p.Epoch, IKKid: key.kid,
+		VaultLog: p.VaultLog, Author: p.Author}
+	wrapped, err := crypto.Wrap(tk, labelIK, h.ikAD(), key.ik)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	b := &Blob{Header: h, wrappedIK: wrapped,
+		body: must(crypto.CAEADSeal(key.ik, labelItem, must(cbor.Marshal(h)), padded))}
+	b.sig = must(identity.Sign(labelItem, b.signedMessage()))
+	out := must(cbor.Marshal(blobWire{Header: h, WrappedIK: b.wrappedIK, Body: b.body, Sig: toSigWire(b.sig)}))
+	key.used = true
+	return &Sealed{Header: h, Hash: hash(out), Bytes: out}, nil
+}

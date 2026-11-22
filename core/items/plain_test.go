@@ -1,0 +1,191 @@
+package items
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+)
+
+func validRef() AttachmentRef {
+	return AttachmentRef{ID: ID{1}, Name: "a.pdf", MediaType: "application/pdf", Length: 10, Chunks: 1,
+		Hashes: []Hash{{2}}, Key: make([]byte, wrappedKeySize)}
+}
+
+// fullLogin uses every optional key a login allows.
+func fullLogin() *Plain {
+	return &Plain{
+		Type: TypeLogin, Title: "Example", URLs: []string{"https://example.org"},
+		Fields: []Field{{Kind: KindUsername, Label: "user", Value: "alice"}, {Kind: KindEmail, Value: "a@example.org"}},
+		Notes:  "notes",
+		TOTP: &TOTP{Secret: []byte("12345678901234567890"), Algorithm: TOTPSHA256, Digits: 8, Period: 60,
+			Issuer: "Example", Account: "alice"},
+		Passkey: &Passkey{CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, UserName: "alice",
+			PrivateKey: []byte{3}, Counter: 4},
+		Tags:        []string{"work"},
+		Attachments: []AttachmentRef{validRef()},
+	}
+}
+
+func TestPlainSchema(t *testing.T) {
+	long := func(n int) string { return strings.Repeat("x", n) }
+	bad := string([]byte{0xff})
+	ok := []*Plain{
+		fullLogin(),
+		{Type: TypeNote, Title: "n", Notes: "text", Fields: []Field{{Kind: KindHidden, Value: ""}}},
+		{Type: TypeTOTP, TOTP: &TOTP{Secret: []byte{1}}},
+		{Type: TypeTOTP, TOTP: &TOTP{Secret: []byte{1}, Algorithm: TOTPSHA1, Digits: 6}},
+		{Type: TypeTOTP, TOTP: &TOTP{Secret: []byte{1}, Algorithm: TOTPSHA512, Digits: 7}},
+		{Type: TypeCard, Fields: []Field{{Kind: KindCardNumber, Value: "4111"}, {Kind: KindCardCVV, Value: "123"}}},
+		{Type: TypeIdentity, Fields: []Field{{Kind: KindGivenName, Value: "A"}, {Kind: KindAddress, Value: "B"}}},
+		{Type: TypeSSHKey, Fields: []Field{{Kind: KindSSHPrivateKey, Value: "-----BEGIN"}}},
+		{Type: TypeAPIKey, URLs: []string{"https://api.example.org"}, Fields: []Field{{Kind: KindAPIKey, Value: "k"}}},
+		{Type: TypeFile, Attachments: []AttachmentRef{validRef()}},
+		{Type: TypeTombstone},
+		{Type: "future-type", Title: "t"},
+	}
+	for i, p := range ok {
+		if !p.validate() {
+			t.Errorf("valid plain %d (%s) rejected", i, p.Type)
+		}
+	}
+	mut := func(fn func(*Plain)) *Plain { p := fullLogin(); fn(p); return p }
+	ref := func(fn func(*AttachmentRef)) *Plain {
+		return mut(func(p *Plain) { r := validRef(); fn(&r); p.Attachments = []AttachmentRef{r} })
+	}
+	invalid := map[string]*Plain{
+		"type-empty":            {Type: ""},
+		"type-too-long":         {Type: long(MaxName + 1)},
+		"type-not-utf8":         {Type: bad},
+		"key-not-allowed":       {Type: TypeNote, URLs: []string{"https://example.org"}},
+		"tombstone-with-title":  {Type: TypeTombstone, Title: "x"},
+		"required-missing":      {Type: TypeTOTP, Title: "x"},
+		"file-without-att":      {Type: TypeFile, Title: "x"},
+		"kind-not-allowed":      {Type: TypeNote, Fields: []Field{{Kind: KindPassword, Value: "x"}}},
+		"title-too-long":        mut(func(p *Plain) { p.Title = long(MaxTitle + 1) }),
+		"title-not-utf8":        mut(func(p *Plain) { p.Title = bad }),
+		"urls-too-many":         mut(func(p *Plain) { p.URLs = make([]string, MaxURLs+1) }),
+		"url-empty":             mut(func(p *Plain) { p.URLs = []string{""} }),
+		"url-too-long":          mut(func(p *Plain) { p.URLs = []string{long(MaxURL + 1)} }),
+		"fields-too-many":       mut(func(p *Plain) { p.Fields = make([]Field, MaxFields+1) }),
+		"field-kind-empty":      mut(func(p *Plain) { p.Fields = []Field{{Value: "x"}} }),
+		"field-label-too-long":  mut(func(p *Plain) { p.Fields[0].Label = long(MaxFieldLabel + 1) }),
+		"field-value-too-long":  mut(func(p *Plain) { p.Fields[0].Value = long(MaxFieldValue + 1) }),
+		"notes-not-utf8":        mut(func(p *Plain) { p.Notes = bad }),
+		"totp-secret-empty":     mut(func(p *Plain) { p.TOTP.Secret = nil }),
+		"totp-secret-long":      mut(func(p *Plain) { p.TOTP.Secret = make([]byte, MaxTOTPSecret+1) }),
+		"totp-algorithm":        mut(func(p *Plain) { p.TOTP.Algorithm = "MD5" }),
+		"totp-digits":           mut(func(p *Plain) { p.TOTP.Digits = 9 }),
+		"totp-period":           mut(func(p *Plain) { p.TOTP.Period = MaxTOTPPeriod + 1 }),
+		"totp-issuer":           mut(func(p *Plain) { p.TOTP.Issuer = long(MaxTOTPLabel + 1) }),
+		"totp-account":          mut(func(p *Plain) { p.TOTP.Account = long(MaxTOTPLabel + 1) }),
+		"passkey-credential":    mut(func(p *Plain) { p.Passkey.CredentialID = nil }),
+		"passkey-rpid":          mut(func(p *Plain) { p.Passkey.RPID = "" }),
+		"passkey-user-handle":   mut(func(p *Plain) { p.Passkey.UserHandle = make([]byte, MaxUserHandle+1) }),
+		"passkey-user-name":     mut(func(p *Plain) { p.Passkey.UserName = long(MaxUserName + 1) }),
+		"passkey-private-key":   mut(func(p *Plain) { p.Passkey.PrivateKey = nil }),
+		"tags-too-many":         mut(func(p *Plain) { p.Tags = make([]string, MaxTags+1) }),
+		"tag-too-long":          mut(func(p *Plain) { p.Tags = []string{long(MaxTag + 1)} }),
+		"attachments-too-many":  mut(func(p *Plain) { p.Attachments = make([]AttachmentRef, MaxAttachments+1) }),
+		"attachment-duplicate":  mut(func(p *Plain) { p.Attachments = []AttachmentRef{validRef(), validRef()} }),
+		"AT-3/name-empty":       ref(func(r *AttachmentRef) { r.Name = "" }),
+		"AT-3/media-type-empty": ref(func(r *AttachmentRef) { r.MediaType = "" }),
+		"AT-2/too-many-chunks":  ref(func(r *AttachmentRef) { r.Length = MaxChunks * ChunkSize; r.Chunks = MaxChunks + 1 }),
+		"AT-2/chunk-count":      ref(func(r *AttachmentRef) { r.Chunks = 2 }),
+		"AT-3/hash-count":       ref(func(r *AttachmentRef) { r.Hashes = nil }),
+		"AT-K1/key-size":        ref(func(r *AttachmentRef) { r.Key = r.Key[1:] }),
+	}
+	for name, p := range invalid {
+		if p.validate() {
+			t.Errorf("%s: accepted", name)
+		}
+		if _, err := p.encode(); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: encode: %v", name, err)
+		}
+	}
+}
+
+func TestParsePlain(t *testing.T) { // IT-9, EN-2
+	full := fullLogin()
+	enc, err := full.encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ParsePlain(enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Supported() || p.IsTombstone() || p.Title != "Example" || p.TOTP.Digits != 8 {
+		t.Fatal("round trip lost data")
+	}
+	future := encode(t, &Plain{Type: "future", Title: "secret title", URLs: []string{"https://evil.example"}})
+	p, err = ParsePlain(future)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Supported() || p.Title != "" || p.NetworkURLs() != nil {
+		t.Fatal("unsupported item was interpreted")
+	}
+	tomb, _ := (&Plain{Type: TypeTombstone}).encode()
+	if p, _ := ParsePlain(tomb); !p.IsTombstone() {
+		t.Fatal("tombstone not recognised")
+	}
+	type extra struct {
+		Type  string `cbor:"type"`
+		Color string `cbor:"color"`
+	}
+	type emptyTitle struct {
+		Type  string `cbor:"type"`
+		Title string `cbor:"title"`
+	}
+	for name, b := range map[string][]byte{
+		"too-large":      make([]byte, MaxPlain+1),
+		"not-cbor":       {0xff},
+		"EN-2/unknown":   encode(t, extra{Type: TypeLogin, Color: "red"}),
+		"EN-2/empty-opt": encode(t, emptyTitle{Type: TypeLogin}),
+		"schema":         encode(t, &Plain{Type: TypeNote, URLs: []string{"https://example.org"}}),
+	} {
+		if _, err := ParsePlain(b); !errors.Is(err, ErrUnknownFormat) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestNetworkURLs(t *testing.T) { // IT-8
+	p := fullLogin()
+	p.Fields = append(p.Fields, Field{Kind: KindText, Value: "https://attacker.example/x"})
+	u := p.NetworkURLs()
+	if len(u) != 1 || u[0] != "https://example.org" {
+		t.Fatalf("NetworkURLs = %v", u)
+	}
+	u[0] = "changed"
+	if p.URLs[0] != "https://example.org" {
+		t.Fatal("NetworkURLs returned the internal slice")
+	}
+}
+
+func TestRedaction(t *testing.T) {
+	p := fullLogin()
+	for _, v := range []any{p, *p, p.Fields[0], p.TOTP, p.Passkey} {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%q"} {
+			if s := fmt.Sprintf(verb, v); strings.Contains(s, "alice") || !strings.Contains(s, crypto.Redacted) {
+				t.Fatalf("%s leaked: %s", verb, s)
+			}
+		}
+	}
+	var r redacted
+	if r.String() != crypto.Redacted || r.GoString() != crypto.Redacted {
+		t.Fatal("redacted methods")
+	}
+}
+
+func TestMust(t *testing.T) {
+	defer func() {
+		if recover() != invariantPanic {
+			t.Fatal("must did not panic with the invariant value")
+		}
+	}()
+	must(0, errors.New("x"))
+}

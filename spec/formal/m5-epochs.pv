@@ -1,0 +1,155 @@
+(* ======================================================================
+   M5  Removal from a vault and epochs (spec draft 1: 00 G7; 02 TK-1..TK-3, IK-1; 03 §5 VL-4..VL-6,
+       VL-8; 04 IT-1, IT-6, HD-4, HD-9; 05 §9; 01 §9 SC)
+   ======================================================================
+
+   Setting. Shared vault V with admin A (honest), members B and C (honest writers) and R (a member
+   that is removed and colludes with the server; it keeps every key it ever held, 00 adversary 7).
+   Epoch 0: TK0 = vault key, tk_commit_0 in the genesis; A granted TK0 to B, C and R by SC(A -> X,
+   ctx {op: "tk", vault, epoch 0, principal X}, TK0) (VL-3). Then A appends revoke(R) and, in the same
+   operation, rotate(epoch 1, tk_commit_1) with envelopes SC(A -> B / C, ctx {tk, vault, epoch 1, X},
+   TK1) for the remaining principals only (VL-4, VL-5, 05 §9).
+
+   Writers
+     B   has validated the rotation: its vault-log state is epoch 1 with tk_commit_1. It accepts a TK
+         only from an envelope of the admin that names V, epoch 1 and B and matches tk_commit_1
+         (VL-6), and writes a new revision under that TK with header {vault, item, rev, epoch 1}
+         (IT-1, IT-6, VL-8: new revisions use the newest epoch).
+     S   sanity: like B, but it does not bind the epoch: it takes the epoch from the envelope's ctx
+         and checks the commit of that epoch (it holds both commits). The server replays the old
+         epoch-0 grant envelope.
+     C   frozen: the server never showed C the revoke + rotate (its validated state is epoch 0).
+         C writes a new revision under TK0: the stated limit of G7 / HD-9 (writers that have not
+         seen the rotation); readers that saw it reject that revision only if its head references
+         a position after the rotation (HD-4, IT-6), which a frozen writer does not do.
+
+   Properties
+     (E1) TK1 is secret against the removed member R and the server (R holds TK0, its own keys and
+          every envelope ever stored);
+     (E2) a new item written by B (which saw the rotation) is secret against R and the server;
+     (E3) the TK that B writes with is the admin's epoch-1 TK (agreement on vault, epoch, TK);
+     (S1) sanity: without the epoch binding the replayed epoch-0 envelope makes S write under TK0,
+          which R reads;
+     (L1) limit: C's new item, written under TK0 while the server withholds the rotation, is read by
+          R (G7 is conditional, HD-9).
+
+   Abstractions: as in M2 (SC with ideal signature and HPKE, tk_commit = H(...)), CAEAD as an ideal
+   AEAD; the vault log is the writer's validated state (B: epoch 1, C: epoch 0), as in M4 (before
+   the rotation only the honest admin signs, so it is the only rotation a writer can have
+   validated). Item keys IK (IK-1) are folded into TK: an IK wrapped under TK is as secret as TK.
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+type dkey.  type ekey.
+
+fun H(bitstring): bitstring.
+fun kid(pkey, ekey): bitstring.
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring, bitstring): bitstring.
+reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
+fun caead(bitstring, bitstring, bitstring): bitstring.          (* CAEAD(key, AD = header, plain) *)
+reduc forall k: bitstring, ad: bitstring, m: bitstring; caead_open(k, ad, caead(k, ad, m)) = m.
+
+const l_sc, l_tkc, op_tk, ep0, ep1, item1, rev0: bitstring.
+free vault: bitstring.
+
+free skA: skey [private].  free dkA: dkey [private].      (* admin identity *)
+free skB: skey [private].  free dkB: dkey [private].
+free skC: skey [private].  free dkC: dkey [private].
+free skS: skey [private].  free dkS: dkey [private].
+free skR: skey [private].  free dkR: dkey [private].      (* removed member: leaked *)
+free TK0: bitstring [private].
+free TK1: bitstring [private].
+free itemB: bitstring [private].
+free itemS: bitstring [private].
+free itemC: bitstring [private].
+
+letfun kA() = kid(spk(skA), epk(dkA)).
+letfun kB() = kid(spk(skB), epk(dkB)).
+letfun kC() = kid(spk(skC), epk(dkC)).
+letfun kS() = kid(spk(skS), epk(dkS)).
+letfun kR() = kid(spk(skR), epk(dkR)).
+letfun tkc(e: bitstring, tk: bitstring) = H((l_tkc, vault, e, tk)).          (* TK-1 *)
+
+letfun sc_seal(skX: skey, kidX: bitstring, ekR: ekey, kidR: bitstring, ctx: bitstring, payload: bitstring) =
+  new r: bitstring;
+  let s = sign(skX, (l_sc, ctx, kidX, kidR, H(payload))) in
+  (kidX, kidR, ctx, hpke(ekR, (l_sc, H((ctx, kidX, kidR))), H(ctx), (payload, s), r)).
+
+letfun sc_open(dkR: dkey, kidR: bitstring, spkX: pkey, ekX: ekey, ctx: bitstring, env: bitstring) =
+  let (kidX: bitstring, =kidR, =ctx, ct: bitstring) = env in
+  if kidX = kid(spkX, ekX) then
+  let (payload: bitstring, s: bitstring) = hpke_open(dkR, (l_sc, H((ctx, kidX, kidR))), H(ctx), ct) in
+  if verify(s, spkX, (l_sc, ctx, kidX, kidR, H(payload))) = true then
+  payload.
+
+event RotateTK(bitstring, bitstring).      (* (epoch, TK) created by the admin *)
+event BAcceptTK(bitstring, bitstring).     (* (epoch, TK) B writes with *)
+event BWrites.
+
+(* EXPECT: (TK1[]) => true *)           (* E1 *)
+(* EXPECT: (itemB[]) => true *)         (* E2 *)
+(* EXPECT: (itemS[]) => false *)        (* S1 sanity: no epoch binding *)
+(* EXPECT: (itemC[]) => false *)        (* L1 limit: frozen writer (G7 conditional, HD-9) *)
+query attacker(TK1); attacker(itemB); attacker(itemS); attacker(itemC).
+
+(* EXPECT: RESULT event(BAcceptTK( => true *)   (* E3 *)
+(* EXPECT: not event(BWrites => false *)                             (* reachability *)
+query e: bitstring, k: bitstring;
+  event(BAcceptTK(e, k)) ==> event(RotateTK(e, k));
+  event(BWrites).
+
+(* ---------- admin ---------- *)
+let Admin =
+  event RotateTK(ep0, TK0);
+  (* epoch 0: genesis commit and grants to B, C, S, R (VL-3) *)
+  out(c, (tkc(ep0, TK0),
+          sc_seal(skA, kA(), epk(dkB), kB(), (op_tk, vault, ep0, kB()), TK0),
+          sc_seal(skA, kA(), epk(dkC), kC(), (op_tk, vault, ep0, kC()), TK0),
+          sc_seal(skA, kA(), epk(dkS), kS(), (op_tk, vault, ep0, kS()), TK0),
+          sc_seal(skA, kA(), epk(dkR), kR(), (op_tk, vault, ep0, kR()), TK0)));
+  (* revoke(R) + rotate(epoch 1): envelopes for the remaining principals only (VL-5) *)
+  event RotateTK(ep1, TK1);
+  out(c, (sign(skA, (vault, ep1, tkc(ep1, TK1), (kB(), kC(), kS()))),
+          sc_seal(skA, kA(), epk(dkB), kB(), (op_tk, vault, ep1, kB()), TK1),
+          sc_seal(skA, kA(), epk(dkC), kC(), (op_tk, vault, ep1, kC()), TK1),
+          sc_seal(skA, kA(), epk(dkS), kS(), (op_tk, vault, ep1, kS()), TK1))).
+
+(* ---------- B: saw the rotation (state: epoch 1, tk_commit_1) ---------- *)
+let WriterB =
+  let tc1 = tkc(ep1, TK1) in                                        (* from its validated vault log *)
+  in(c, env: bitstring);
+  let tk = sc_open(dkB, kB(), spk(skA), epk(dkA), (op_tk, vault, ep1, kB()), env) in   (* VL-6 *)
+  if tkc(ep1, tk) = tc1 then
+  event BAcceptTK(ep1, tk);
+  event BWrites;
+  out(c, caead(tk, (vault, item1, rev0, ep1), itemB)).              (* IT-1, IT-6 *)
+
+(* ---------- S1 sanity: no epoch binding ---------- *)
+let WriterS =
+  let tc0 = tkc(ep0, TK0) in let tc1 = tkc(ep1, TK1) in            (* holds both commits *)
+  in(c, (env: bitstring, e: bitstring));
+  let tk = sc_open(dkS, kS(), spk(skA), epk(dkA), (op_tk, vault, e, kS()), env) in
+  if (e = ep0 && tkc(e, tk) = tc0) || (e = ep1 && tkc(e, tk) = tc1) then
+  out(c, caead(tk, (vault, item1, rev0, e), itemS)).
+
+(* ---------- C: frozen at epoch 0 by the server (HD-9) ---------- *)
+let WriterC =
+  let tc0 = tkc(ep0, TK0) in
+  in(c, env: bitstring);
+  let tk = sc_open(dkC, kC(), spk(skA), epk(dkA), (op_tk, vault, ep0, kC()), env) in
+  if tkc(ep0, tk) = tc0 then
+  out(c, caead(tk, (vault, item1, rev0, ep0), itemC)).
+
+process
+  out(c, ((spk(skA), epk(dkA)), (spk(skB), epk(dkB)), (spk(skC), epk(dkC)), (spk(skS), epk(dkS)),
+          (spk(skR), epk(dkR))));
+  out(c, (skR, dkR));                                               (* the removed member colludes *)
+  ( Admin | (! WriterB) | (! WriterS) | (! WriterC) )

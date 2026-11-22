@@ -1,8 +1,8 @@
 # Formal models
 
 Tool: **ProVerif** (symbolic Dolev-Yao model; automatic proofs of secrecy and authentication for an unbounded
-number of sessions). **Tamarin** remains the fallback for the parts that need unbounded mutable state (M3, M5) if
-ProVerif does not terminate.
+number of sessions). **Tamarin** remains the fallback for parts that need unbounded mutable state; M3 and M5 were
+done in ProVerif with bounded log shapes (see each model).
 
 The adversary in every model is the **server**: it controls the network channel and every stored object (bundles,
 envelopes, log entries, heads) and can create its own principals and keys (00 "Adversary" 1–8). Where the threat
@@ -20,8 +20,9 @@ PROVERIF="distrobox-host-exec podman run --rm -v $PWD:/work:Z localhost/symbolon
 comment above each query. It fails on any "cannot be proved", on any expected result not met and on any attack not
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
-vacuous) or **documented limits**. ProVerif 2.05; the three models together run in about 2.5 min (M4 ≈ 2 min, M1 and
-M2 about 1 s each). The models follow spec draft 1.
+vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
+it). ProVerif 2.05; the suite runs in about 8 min (M3b ≈ 6 min, M4 ≈ 2 min, the others about 1 s each). One
+ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
 
@@ -29,9 +30,11 @@ M2 about 1 s each). The models follow spec draft 1.
 |---|---|---|---|
 | M1 | Device pairing (05 §3, PR-1…PR-4) | `m1-pairing.pv` | done, all properties proved |
 | M2 | Signcryption and grant (A8, H4) | `m2-signcryption.pv` | done, all properties proved |
-| M3 | Log validation incl. quorum (03) | – | planned (before AP 2.5): a grant is accepted only if a sequence of authorised entries leads to it; quorum entries need t distinct admins |
+| M3a | Log authorisation and quorum (03 §2, §6, §8) | `m3-log-authorisation.pv` | done, all properties proved |
+| M3b | Account-log fork resolution (03 FR-4/FR-5, 05 §5) | `m3-fork-resolution.pv` | done; **finding F3**: draft-1 FR-5 lets a resolution undo a removal made after the fork point (attacks found); proposed fix proved |
+| M3c | Fork resolution under the rules before the security review (sanity) | `m3-fork-old-rules.pv` | done; both attacks of the review reproduced |
 | M4 | Authorities, recovery codes, AK rotation, head confirmation (C1, 05 §3.1, 07 §4) | `m4-authorities-recovery.pv` | done; F1 fix (head confirmation) and F2 fix (bind over genesis entry hash) proved; L1/L2 kept as the residual full-loss limit |
-| M5 | Removal and epochs (05 §7) | – | planned (before AP 2.5): removed member does not learn TK of later epochs (G7) |
+| M5 | Vault removal and epochs (05 §9, G7) | `m5-epochs.pv` | done, all properties proved; frozen writer kept as the stated limit (HD-9) |
 | M6 | External share link (05 §11) | – | planned (before AP 2.7): secrecy without `K_link`; with password, link alone insufficient |
 | M7 | Request link (05 §12) | – | planned (before request links): secrecy given the fragment-pinned key; explicit non-property: sender authenticity |
 
@@ -46,7 +49,8 @@ M2 about 1 s each). The models follow spec draft 1.
 | Codes with 130 random bits (A10) | fresh names | 130 bits are out of reach of offline guessing; the symbolic model has no guessing attacks (none are needed at this entropy; low-entropy secrets would need `weaksecret`). |
 | A9 deterministic authority keys from a secret | `skgen(secret, id)`, `dkgen(secret, id)` | whoever knows the secret knows the keys; nobody else does. |
 | CBOR encoding, labels | tuples with a leading constant label | assumes deterministic, injective encoding (01 §6, A12) and distinct labels per purpose (01 §7). |
-| Signed logs (03) | M2: private tables filled only by validated log entries; M4: explicit entries and signatures, bounded length | log validation itself is M3's job; see each model. |
+| Signed logs (03) | M2: private tables filled only by validated log entries; M3, M4, M5: explicit entries `(label, log, seq, prev, type, body)` chained by `H`, signatures over the entry, bounded length; a validated prefix is a constant head plus the state it implies | entry_hash excludes signatures (03 §1), so signature-set changes do not change it (by construction); see each model for the bounds. |
+| The client's validated state of a prefix (M3) | private constructor (`adm(id)`, `cert(kid, kind, status)`) whose instances are published | the facts are public, only the honest client's own validation could create them; the attacker cannot forge new ones. Replaces disjunctions over all authorities (faster saturation). |
 
 ## M1 — pairing (`m1-pairing.pv`)
 
@@ -148,7 +152,103 @@ Model-specific choices:
 - The code `c` goes to exactly one fresh client and one confirming device (scoping, as in M1). D1's head after
   validating U's entry is that entry, and U requires `head_D` = its own entry (bounded form of "extends its copy").
 - Not modelled: the handover content, names and the history display of CF-5, CF-6 (`largeBlob`), AL-2's separation
-  of authority and identity kids beyond the fresh client's checks on the genesis device and D2's slot, fork resolution (05 §5), recovery with the code itself as acting authority.
+  of authority and identity kids beyond the fresh client's checks on the genesis device and D2's slot, fork resolution (05 §5; modelled in M3b), recovery with the code itself as acting authority.
+
+## M3a — log authorisation and quorum (`m3-log-authorisation.pv`)
+
+An org log (the rule is the same for every log kind: an entry counts only if its signer set is authorised in the
+state after `seq − 1`, SR-4, LV-6). The client has validated the log up to `h0`: owners/admins O1, O2 (honest) and M
+(malicious, key given to the server), threshold `t = 2` (phase 3). The server serves `e1` (seq 1) and `e2` (seq 2).
+Types: `t_plain` (one owner/admin; stands for add-member as member, set-group, a vault grant), and the quorum types
+`t_addadmin`, `t_remove` (of an admin), `t_setthr`. Quorum entries carry `proposal: {id}`; the client reconstructs
+`Proposal = {log, type, body, base = (seq − 1, prev), id}` (QU-1), requires distinct signers that are owners/admins
+after `seq − 1`, at least `threshold` of them (QU-2), and a fresh id (QU-3). Honest admins approve any proposal the
+server shows them, but only against their own validated state `h0` (a proposal is signed for the position at which
+its signer reviewed it).
+
+| ID | Query | Result |
+|---|---|---|
+| A1 | chain: an entry at seq 2 signed by an admin that was not admin at `h0` is accepted only if an honest admin approved the quorum proposal (at base `h0`) that made it admin | true |
+| A2 | every quorum entry accepted at seq 1 — and at seq 2 after a plain or remove entry — was approved by an honest admin for exactly this log, type, body, base and id, although one admin is malicious (covers removing an honest admin) | true |
+| A2′ | at seq 2 after an entry that added an admin or lowered the threshold: the entry itself or that delegating entry was approved by an honest admin | true |
+| A3 | threshold: a seq-2 quorum entry with one signature is accepted only if an honest admin approved lowering the threshold to one at `h0` | true |
+| S1 | sanity: without distinct signers (QU-2) M alone passes a quorum entry | false (attack) |
+| S2 | sanity: without `base` in the proposal an honest approval is replayed at seq 2, after an entry its signer never saw | false (attack) |
+| — | reachability of quorum acceptance, the chain and the lowered threshold | `not event(...)` false, as expected |
+
+Model-specific choices: identities are `ident(pk)` with one ideal signature key (account-log signer resolution, SR-2,
+AN-1, is M4's subject); LV-6's "no extra signature" and QU-4/QU-5 (display, expiry, relay) are not modelled. The
+first run stated A2 for seq 2 without A2′ and ProVerif found the expected "attack": once an honest admin approved
+adding an attacker identity as admin, or lowering the threshold, the server and M pass quorum entries on their own.
+That is the intended semantics of delegation, so the property was split into A2 and A2′.
+
+## M3b — account-log fork resolution (`m3-fork-resolution.pv`)
+
+Setting (03 FR-4, FR-5 as amended after the security review of phase 1; 05 §5): a client D holds its own branch A as
+its acknowledged copy; the server forked the log at `f = 1` and serves a candidate branch B with a `resolve-fork`.
+Prefix (seq 0, all active): D, Y (devices, honest), RC (recovery code, honest), XD (device) and XR (recovery code).
+A: `a1` (seq 1, a benign entry by D), `a2` = `remove-authority(XD, XR)` + `rotate` by D (seq 2). XD (stolen device)
+and XR (used code) are compromised. B (bounded): `b1` add-authority (seq 1), `b2` resolve-fork, `b3`
+remove-authority of two authorities (folded, one signer; pending rotation, AL-5), `b4` rotate; after a switch D adopts
+the AK of `b4` (AK-3), syncs one more `add-authority` and rotates itself, sealing a fresh AK3 to every authority
+active on B except itself and its distrust set (FR-5). Honest resolution (05 §5): the user resolves on Y with RC and
+keeps Y's branch (Y never saw A's removal); RC signs the resolve-fork and the removals the user confirms
+(attacker-chosen), Y rotates with a fresh identity and AK2 sealed to every authority active on B (AL-6).
+
+Two client modes: `m_draft` is FR-5 exactly as written in draft 1 (and as implemented in `logs.AccountLog.Resolve`
+and `account.Device.AcceptResolution`); `m_fix` adds the fix proposed in F3.
+
+| ID | Query | m_draft | m_fix |
+|---|---|---|---|
+| FR1 | every accepted resolution carries a resolve-fork signed by the honest recovery authority: a removed authority with the server alone never gets a resolution accepted | true | true |
+| FR2 | the identity installed by the accepted branch is the honest resolver's | **false (F3)** | true |
+| FR3 | no authority removed in A is active on the accepted branch | **false (F3)** | true |
+| FR4 | the AK D adopts from the accepted branch is secret | **false (F3)** | true |
+| FR4h | same, when every entry of B after the fork was signed by honest authorities (no forged entry at all) | **false (F3)** | (implied by FR4) |
+| FR5 | the AK D seals after the switch (distrust applied) is secret | **false (F3)** | true |
+| — | reachability: an honest resolution is accepted and D rotates after it | — | `not event(...)` false, as expected |
+
+## M3c — the rules before the security review (`m3-fork-old-rules.pv`)
+
+Sanity model for M3b: the old client switched whenever B was valid on its own and carried a resolve-fork abandoning
+an entry of A, with AL-9 checked on B only. B has one more entry before the resolve-fork (`b1` add-authority, `b2`
+any entry, `b3` resolve-fork, `b4` removal, `b5` rotate). No honest party rotates, so any accepted rotate installs an
+attacker identity.
+
+| ID | Query | Result |
+|---|---|---|
+| S-old1 | used recovery code: XR adds an attacker device on B, resolves abandoning `a1` itself, the device removes D and rotates | false (attack found, exactly the review's trace) |
+| S-old2 | stolen device: XD adds a recovery authority of its own on B, which resolves abandoning `a2` (it is active after `a2.seq − 1` on B); XD removes D and rotates | false (attack found, exactly the review's trace) |
+
+Model-specific choices (M3b, M3c): the client's knowledge of the prefix and of A is the private constructor
+`cert(kid, kind, status in A)`; signers of B after `b1` are prefix authorities in M3b (in both modes `b1` must be
+signed by an authority active in A, so the added `k1` is Y's own passkey, which never signs); the resolver's
+envelope for `k1` is omitted (only its honest holder could open it); removals are folded into one entry; seq values
+are constants. These bounds cover both review attacks (M3c) and the attacks of F3 (M3b); longer branches (several
+resolve-forks, nested forks, re-added kids) are left to the harness (`TestResolveConditions`).
+
+## M5 — vault removal and epochs (`m5-epochs.pv`)
+
+Shared vault with admin A (honest), writers B and C (honest) and R, a member that is removed and colludes with the
+server (it keeps TK0, its keys and every stored envelope). Epoch 0: TK0, `tk_commit_0`, grants to B, C, R (VL-3).
+Then `revoke(R)` + `rotate(epoch 1, tk_commit_1)` with SC envelopes for the remaining principals only (VL-4, VL-5,
+05 §9). B has validated the rotation (state: epoch 1): it accepts a TK only from an envelope of the admin naming the
+vault, epoch 1 and B whose `tk_commit` matches (VL-6), and writes a new revision under it with header `{vault, item,
+rev, epoch}` (IT-1, IT-6, VL-8). C is frozen at epoch 0 by the server.
+
+| ID | Query | Result |
+|---|---|---|
+| E1 | TK1 is secret against R and the server (G7: a removed member does not learn the TK of later epochs) | true (secret) |
+| E2 | a new item written by B, which saw the rotation, is secret against R and the server (it never encrypts under the old epoch) | true (secret) |
+| E3 | the TK B writes with is the admin's epoch-1 TK (agreement on epoch and TK) | true |
+| S1 | sanity: a writer that does not bind the epoch (takes it from the envelope's ctx, checks that epoch's commit) is served the replayed epoch-0 grant and writes under TK0 | false (attack) |
+| L1 | **stated limit (G7 conditional, HD-9, AN-3):** C, from whom the server withholds the revoke + rotate, writes under TK0, which R reads | false (attack, expected) |
+| — | reachability: B writes | `not event(BWrites)` false, as expected |
+
+Model-specific choices: as M2 for SC and `tk_commit`; the writer's vault log is its validated state (as in M4:
+before the rotation only the honest admin signs); the item key IK (IK-1) is folded into TK (an IK wrapped under TK
+is as secret as TK). Readers' rejection of old-epoch revisions after a head that references the rotation (HD-4,
+IT-6) is a head-chain property tested in the harness (`TestRule_H1_HeadOrdering`, `TestRule_G7_RemovedMember`).
 
 ## Findings
 
@@ -182,6 +282,51 @@ histories that extend the genuine genesis: a rollback, or a fork signed by an au
 point and was removed later. Head confirmation (C1, C2) closes this; full-loss recovery without another device keeps
 it as the residual limit stated in AB-3 and CF-5.
 
+### F3 (M3b): a fork resolution can undo a removal made after the fork point — open, fix proposed
+
+Found on draft 1 (FR-5 as amended after the security review; the implementation `logs.AccountLog.Resolve` /
+`checkResolution` and `account.Device.AcceptResolution` / `Saved.Distrust` behaves the same way). FR-5 compares the
+candidate B with the client's branch A only **up to the resolve-fork** (no entry signed by an authority removed in A)
+and only for **removals of A-active authorities**; distrust only stops the client from **sealing** an AK to the
+removed kid. Nothing requires B to remove what A removed.
+
+Trace (ProVerif, FR2–FR5 in `m_draft`): the owner's device D appends a harmless entry `a1` at seq f and then removes
+the stolen phone XD and the used code XR and rotates (`a2`). The server withholds `a1`, `a2` from the owner's second
+device Y, which appends its own harmless entry `b1` at seq f (e.g. adds a passkey). The fork is a hard stop on both
+devices, so the user must resolve somewhere. On Y the two entries at f both look like the user's own; the user keeps
+Y's branch and resolves with the honest recovery code RC. 05 §5 step 4 pre-selects only the signers of the abandoned
+entries (D, which the user deselects), not the authorities **removed** on the abandoned branch, so XD and XR stay
+active on B. On D the user then accepts the resolution they just made. FR-5 holds: the resolver RC is active at A's
+head and at f − 1, `b1` is signed by Y, no A-active authority is removed. Then:
+
+1. **No forged entry needed (FR4h):** Y's `rotate` seals the new AK to every authority active on B (AL-6), including
+   XD and XR; D adopts that AK. Everything D writes afterwards is readable by the removed authorities.
+2. **Forged tail (FR2, FR4):** after RC's resolve-fork the server serves D a different tail: a `remove-authority` of a
+   non-A-active authority signed by XD, then a `rotate` signed by XD with an attacker identity and an attacker AK. FR-5
+   does not look at entries after the resolve-fork except A-active removals, so D accepts the attacker identity and AK.
+3. **After the switch (FR5):** XD is active in D's copy, signs `add-authority` of an attacker device in an ordinary
+   sync, and D's next rotation seals its AK to that device; distrust only filters XD's own kid.
+
+So the claim of FR-5 ("the removed authority stays removed") holds only if the user never keeps, on another device, a
+branch in which the removal did not happen — a choice the server can provoke by forking around an innocuous entry.
+
+**Proposed fix (proved as `m_fix`, FR1–FR5 true, honest resolution still accepted):**
+- 03 FR-5, two more conditions on B: (v) no entry of B **from f to its head** (not only up to the resolve-fork) is
+  signed by an authority whose kid A lists as removed; (vi) no authority whose kid A lists as removed is active on B
+  at the first `rotate` after the resolve-fork or later (the resolution carries A's removals over). Distrust then also
+  applies to validation: after the switch, an entry signed by a distrusted kid is refused and an AK delivered by one
+  is not adopted (defence in depth against re-added kids, AL-2 forbids only active kids).
+- 05 §5 step 4: before the `rotate`, the resolving device appends `remove-authority` for every authority removed on
+  the abandoned branch as served to it (it must fetch and validate that branch), in addition to the signers of the
+  abandoned entries.
+- Residual: if the server also withholds the abandoned branch's removal from the resolving device, that device's
+  rotation seals to the removed authority — it is then a device that missed a rotation (00 known limits, F1, G7
+  conditional). Clients on the abandoned branch refuse that resolution under (vi), so they stay stopped and the user
+  must resolve from a device on the branch that has the removal (availability only for them).
+- Regression tests to add in `core/logs` / `testing/harness`: an honest resolution by an A-active recovery authority on
+  a branch that keeps an authority removed in A is refused; a branch whose tail after the resolve-fork is signed by an
+  authority removed in A is refused; after an accepted resolution an entry signed by a distrusted kid is refused.
+
 ### Remarks (no flaw)
 
 - M2 shows that the signature in SC and `tk_commit` are both needed: S1 (no signature) allows injection, S2 (no
@@ -191,40 +336,44 @@ it as the residual limit stated in AB-3 and CF-5.
 - M2 S3 shows the value of naming the recipient in the signed message; in addition the vault log's `grant` entry
   names the principal, so log validation (M3) is a second barrier.
 - M1 S2 shows that N's upload MAC is what protects AK; E's MAC (S1) is what protects N from a fake account.
+- M3a S1/S2 show that distinct signers (QU-2) and `base` in the proposal (QU-1) are both needed; QU-3 (unique ids)
+  alone does not stop the replay of an approval that was never appended at its position.
+- M5 S1 shows that the epoch must be bound in the TK envelope's ctx **and** the writer must use only its newest
+  epoch (VL-8): otherwise the server replays the old grant and the removed member reads new items.
 
 ## Not modelled (argued or tested elsewhere)
 
 - **Commitment of CAEAD** (A2, UtC transform): argued from Bellare–Hoang; the symbolic model treats encryption as
   perfectly binding anyway.
 - **Timing**, side channels, rate limiting of recovery-wrap downloads.
-- **Rollback and fork detection** (G6) beyond what M4 states: high-water marks are modelled only as "the client stored
-  the head"; gossip (07 §7), fork resolution (05 §5) and detection by comparing heads are tested in the harness.
+- **Rollback and fork detection** (G6) beyond what M4 and M3b state: high-water marks are modelled only as "the client
+  stored the head" (M4) or "the client's copy is branch A" (M3b); gossip (07 §7), detection by comparing heads, and
+  fork resolution beyond the bounded shapes of M3b/M3c (several resolve-forks, nested forks) are tested in the
+  harness. Fork resolution for org and vault logs (FR-6, OI-16) is not designed yet.
 - **CBOR parsing** and canonicality (A12, strict decoding): assumed injective; tested by fuzzing and the differential
   CBOR test.
 - **Strict Ed25519 verification**, small-order keys (A5), ML-DSA details: implementation tests (Wycheproof).
 - **Computational soundness** of the hybrid KEM/signature combiners; low-entropy secrets (not used: all codes have 130
   bits).
-- **Full log validation** with unbounded chains, quorum and role changes: M3. **Vault epochs and removal**: M5.
+- **Unbounded log validation**: M3a checks two entries after a validated prefix (chain, quorum, threshold change);
+  longer chains, LV-6's exact signer set, QU-4/QU-5 and SR-2 signer resolution across account logs are argued from
+  the per-entry rule and tested in the harness (`TestRule_*` for 03).
 - **Human factors**: the user typing the pairing code into the wrong device, a social-engineered attacker device in
   pairing, names shown during pairing.
 - **Availability** (the server can always refuse service).
 
-## TODO: fork resolution by a removed authority (phase-1 security review)
+## Done: fork resolution by a removed authority (phase-1 security review)
 
 Found by review, not by a model, and fixed in the implementation (03 FR-5 as amended, `logs.AccountLog.Resolve`,
 regression tests `TestResolveForkUndoesRemoval`, `TestResolveForkRemovedDevice` in `core/logs` and
 `TestRule_FR_ResolveForkRemovedAuthority` in `testing/harness`): before the fix a client switched branches on its own
-whenever a served branch carried a `resolve-fork` that abandoned its entry. The resolve-fork was checked only on the
-**candidate** branch (signer active there at `abandoned.seq − 1`), so a removed authority (a stolen device, or a used
-recovery code) and the server could fork before the removal, re-activate the removed authority there, add a recovery
-authority of their own, resolve, remove the owner's device and install an attacker identity; up-to-date clients then
-switched silently. The fix makes a fork a hard stop until the user accepts a resolution explicitly and checks the
-candidate against the client's own branch (resolver active there, no entries by authorities removed there, removals of
-its active authorities only by its active authorities; authorities removed there stay distrusted for AK delivery).
+whenever a served branch carried a `resolve-fork` that abandoned its entry, checked only on the candidate branch.
 
-- **M3 (TODO):** extend the log-authorisation model by fork resolution: two branches, `resolve-fork`, and the
-  acceptance rule FR-5 evaluated against the client's own branch; query that an accepted branch never re-activates an
-  authority removed in the client's branch and that every accepted removal of an active authority is authorised in it.
-- **M4 (TODO):** add the attacker capability "removed authority + server present a resolving branch" to the removal
-  and rotation model and show that a client that saw the rotation does not deliver a later AK to the removed
-  authority (also not after an explicit resolution, `Saved.Distrust`). The `.pv` files are unchanged until then.
+- **M3 (done, formerly TODO):** M3b models two branches, `resolve-fork` and FR-5 evaluated against the client's own
+  branch; M3c reproduces both attacks of the review against the old rules. With draft-1 FR-5 a removed authority and
+  the server alone never get a resolution accepted (FR1 true), but an honest resolution on another device can keep the
+  removed authority active, which M3b found as **F3**; the proposed fix is proved (all M3b queries true in `m_fix`).
+- **M4 (done, formerly TODO):** the capability "removed authority + server present a resolving branch" and the AK
+  delivery after an explicit resolution are modelled in M3b (FR4, FR5), not in `m4-authorities-recovery.pv`, which is
+  unchanged: D never seals to the distrusted kid itself, but under draft-1 FR-5 it adopts an AK the removed authority
+  knows and seals to devices the removed authority adds after the switch (F3); with the fix neither happens.

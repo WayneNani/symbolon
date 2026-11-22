@@ -1,0 +1,180 @@
+(* ======================================================================
+   M3a  Log authorisation and quorum (spec draft 1: 03 §1, §2 LV-2/LV-5/LV-6, §6 OL-2/OL-6, §7 SR-4,
+        §8 QU-1..QU-5; 05 §11, §16 row M3)
+   ======================================================================
+
+   Setting. An org log (the rules are the same for every log kind: an entry counts only if its signer
+   set is authorised in the state after seq - 1, SR-4, LV-6). The client has validated the log up to
+   head h0 (seq 0): owners/admins O1, O2 (honest) and M (malicious: its key is given to the server);
+   quorum threshold t = 2 (phase 3). The server serves two further entries e1 (seq 1) and e2 (seq 2).
+
+   Entry types (bounded)
+     t_plain     one owner or admin (e.g. add-member as member, set-group, a vault grant)
+     t_addadmin  quorum: body = the new admin's identity         (add-member role admin, set-role)
+     t_remove    quorum: body = the removed admin's identity     (remove-member of an admin)
+     t_setthr    quorum: body = the new threshold (one or two)   (set-threshold)
+   Quorum entries (03 §8): Proposal = {log, type, body, base = (seq - 1, prev), proposal id};
+   quorum signature = Sign(identity, "quorum", {proposal, signer}). The verifier reconstructs the
+   proposal from the entry with base = (seq - 1, prev) (QU-1), requires distinct signers that are
+   owners/admins after seq - 1 and at least `threshold` of them (QU-2), and a fresh proposal id
+   (QU-3).
+
+   Honest admins approve any proposal the server shows them (QU-4: after the user saw it), but only
+   against their own validated state h0, i.e. with base (seq 0, h0). This is a snapshot of the
+   honest signers' state: a proposal is signed for the position at which its signer reviewed it.
+
+   Client variants
+     m_ok      QU-1..QU-3 as specified.
+     m_nodist  sanity: QU-2 without the distinctness of signers.
+     m_nobase  sanity: the proposal does not contain `base` (signers sign {log, type, body, id}).
+
+   Properties
+     (A1) chain: an entry at seq 2 signed by an admin that was not admin at h0 is accepted only if an
+          honest admin approved the quorum proposal that made it admin (at base h0);
+     (A2) agreement: every accepted quorum entry (seq 1 or 2) was approved by an honest admin for
+          exactly this log, type, body, base and proposal id, although one admin is malicious; this
+          covers removing an honest admin and lowering the threshold;
+     (A3) threshold: a quorum entry at seq 2 with a single signature is accepted only if an honest
+          admin approved lowering the threshold to one at h0;
+     (S1) sanity: without distinct signers M alone passes a quorum entry;
+     (S2) sanity: without base in the proposal an honest approval is replayed at another position
+          (seq 2, after an entry the approver never saw).
+   "Signature-set changes do not change entry_hash" (05 §16) holds by construction: entry_hash =
+   H(EntryCore) and EntryCore excludes the signatures (03 §1); it is not a query.
+
+   Abstractions: identities are ident(pk) with an ideal signature (account-log signer resolution
+   SR-2 is M4's subject; here an admin has one identity key). The client's validated state at h0 is
+   the private constructor adm(identity) for O1, O2, M (public certificates, unforgeable).
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+fun H(bitstring): bitstring.
+fun ident(pkey): bitstring [data].
+
+fun adm(bitstring): bitstring [private].                 (* admin at h0 *)
+reduc forall i: bitstring; unadm(adm(i)) = i.
+
+const l_log, l_prop, l_quorum: bitstring.
+const t_plain, t_addadmin, t_remove, t_setthr: bitstring.
+const seq0, seq1, seq2, one, two, nopid, noid: bitstring.
+const m_ok, m_nodist, m_nobase, yes, no: bitstring.
+free org, h0: bitstring.
+
+free skO1: skey [private].  free skO2: skey [private].  free skM: skey [private].
+
+letfun quorumtype(t: bitstring) = t = t_addadmin || t = t_remove || t = t_setthr.
+letfun prop(mode: bitstring, typ: bitstring, body: bitstring, sq: bitstring, prev: bitstring, pid: bitstring) =
+  if mode = m_nobase then (l_prop, org, typ, body, pid)
+  else (l_prop, org, typ, body, (sq, prev), pid).
+
+event HonestApprove(bitstring).                 (* full proposal incl. base *)
+event QAccept(bitstring, bitstring).            (* (mode, proposal incl. base): quorum entry accepted at seq 1 *)
+event QAccept2(bitstring, bitstring).           (* (mode, proposal): quorum entry at seq 2 after a plain or remove e1 *)
+event QAccept2Deleg(bitstring, bitstring, bitstring).
+                                                (* (mode, proposal, e1's proposal): quorum entry at seq 2 after an
+                                                   e1 that added an admin or lowered the threshold *)
+event AcceptByNew(bitstring, bitstring).        (* (mode, signer) entry at seq 2 by an admin not admin at h0 *)
+event SingleSig(bitstring, bitstring).          (* (mode, proposal) quorum entry at seq 2 with one signature *)
+
+(* EXPECT: RESULT event(QAccept(m_ok, => true *)  (* A2, seq 1 *)
+(* EXPECT: RESULT event(QAccept2(m_ok, => true *)  (* A2, seq 2 *)
+(* EXPECT: RESULT event(QAccept2Deleg(m_ok, => true *)
+                                                                                              (* A2, seq 2, delegated *)
+(* EXPECT: RESULT event(AcceptByNew(m_ok, => true *)  (* A1 *)
+(* EXPECT: RESULT event(SingleSig(m_ok, => true *)  (* A3 *)
+(* EXPECT: RESULT event(QAccept(m_nodist, => false *)   (* S1 sanity *)
+(* EXPECT: RESULT event(QAccept2(m_nobase, => false *)   (* S2 sanity *)
+(* EXPECT: not event(QAccept(m_ok, => false *)          (* reachability: quorum entries are accepted *)
+(* EXPECT: not event(AcceptByNew(m_ok, => false *)      (* reachability: the chain completes *)
+(* EXPECT: not event(SingleSig(m_ok, => false *)        (* reachability: lowered threshold *)
+query p: bitstring, p1: bitstring, i: bitstring, pid: bitstring;
+  event(QAccept(m_ok, p)) ==> event(HonestApprove(p));
+  event(QAccept2(m_ok, p)) ==> event(HonestApprove(p));
+  event(QAccept2Deleg(m_ok, p, p1)) ==> (event(HonestApprove(p)) || event(HonestApprove(p1)));
+  event(AcceptByNew(m_ok, i)) ==> event(HonestApprove((l_prop, org, t_addadmin, i, (seq0, h0), pid)));
+  event(SingleSig(m_ok, p)) ==> event(HonestApprove((l_prop, org, t_setthr, one, (seq0, h0), pid)));
+  event(QAccept(m_nodist, p)) ==> event(HonestApprove(p));
+  event(QAccept2(m_nobase, p)) ==> event(HonestApprove(p));
+  event(QAccept(m_ok, p));
+  event(AcceptByNew(m_ok, i));
+  event(SingleSig(m_ok, p)).
+
+(* honest owner/admin: approves proposals against its state h0 (both proposal formats, so that the
+   m_nobase sanity client has signatures to replay) *)
+let Admin(sk: skey) =
+  ! in(c, (typ: bitstring, body: bitstring, pid: bitstring));
+    let p = (l_prop, org, typ, body, (seq0, h0), pid) in
+    event HonestApprove(p);
+    out(c, (sign(sk, (l_quorum, p, ident(spk(sk)))),
+            sign(sk, (l_quorum, (l_prop, org, typ, body, pid), ident(spk(sk)))))).
+
+(* signer check: identity i with key pk is an owner/admin in the state described by
+   (certificate at h0 and not removed) or the newly added admin *)
+letfun isadmin(i: bitstring, ct: bitstring, added: bitstring, removed: bitstring) =
+  if i = added then true
+  else if unadm(ct) = i && i <> removed then true.
+
+let Accept2(mode: bitstring, p: bitstring, deleg: bitstring, p1: bitstring) =
+  if deleg = no then event QAccept2(mode, p) else event QAccept2Deleg(mode, p, p1).
+
+(* ---- e2 at seq 2 in the state after e1 ---- *)
+let Client2(mode: bitstring, e1: bitstring, added: bitstring, removed: bitstring, thr: bitstring, pid1: bitstring,
+            deleg: bitstring, p1: bitstring) =
+  in(c, (e2: bitstring, sa: bitstring, pka: pkey, cta: bitstring, sb: bitstring, pkb: pkey, ctb: bitstring));
+  let h1 = H(e1) in
+  let (=l_log, =org, =seq2, =h1, typ2: bitstring, body2: bitstring, pid2: bitstring) = e2 in
+  let ia = ident(pka) in
+  if isadmin(ia, cta, added, removed) then
+  ( (if typ2 = t_plain then
+     if verify(sa, pka, e2) = true then
+     if ia = added then event AcceptByNew(mode, ia))
+  | (if quorumtype(typ2) then
+     if pid2 <> pid1 then                                           (* QU-3 *)
+     let p2 = prop(mode, typ2, body2, seq1, h1, pid2) in
+     if verify(sa, pka, (l_quorum, p2, ia)) = true then
+     ( (if thr = one then
+        event SingleSig(mode, (l_prop, org, typ2, body2, (seq1, h1), pid2));
+        Accept2(mode, (l_prop, org, typ2, body2, (seq1, h1), pid2), deleg, p1))
+     | (let ib = ident(pkb) in
+        if isadmin(ib, ctb, added, removed) then
+        if mode = m_nodist || ia <> ib then
+        if verify(sb, pkb, (l_quorum, p2, ib)) = true then
+        Accept2(mode, (l_prop, org, typ2, body2, (seq1, h1), pid2), deleg, p1)) )) ).
+
+let Client(mode: bitstring) =
+  (* ---- e1 at seq 1, state h0: admins {O1, O2, M}, threshold two ---- *)
+  in(c, (e1: bitstring, sa: bitstring, pka: pkey, cta: bitstring, sb: bitstring, pkb: pkey, ctb: bitstring));
+  let (=l_log, =org, =seq1, =h0, typ1: bitstring, body1: bitstring, pid1: bitstring) = e1 in
+  let ia = ident(pka) in
+  if unadm(cta) = ia then
+  ( (* plain entry: exactly one owner/admin signature over the entry *)
+    (if typ1 = t_plain then
+     if verify(sa, pka, e1) = true then
+     Client2(mode, e1, noid, noid, two, nopid, no, nopid))
+  | (* quorum entry: two owners/admins, distinct (QU-2), over the reconstructed proposal (QU-1) *)
+    (if quorumtype(typ1) then
+     let ib = ident(pkb) in
+     if unadm(ctb) = ib then
+     if mode = m_nodist || ia <> ib then
+     let p1 = prop(mode, typ1, body1, seq0, h0, pid1) in
+     if verify(sa, pka, (l_quorum, p1, ia)) = true then
+     if verify(sb, pkb, (l_quorum, p1, ib)) = true then
+     let fp1 = (l_prop, org, typ1, body1, (seq0, h0), pid1) in
+     event QAccept(mode, fp1);
+     let added = (if typ1 = t_addadmin then body1 else noid) in
+     let removed = (if typ1 = t_remove then body1 else noid) in
+     let thr = (if typ1 = t_setthr then body1 else two) in
+     let deleg = (if typ1 = t_addadmin || typ1 = t_setthr then yes else no) in
+     Client2(mode, e1, added, removed, thr, pid1, deleg, fp1)) ).
+
+process
+  out(c, (spk(skO1), spk(skO2), spk(skM)));
+  out(c, (adm(ident(spk(skO1))), adm(ident(spk(skO2))), adm(ident(spk(skM)))));
+  out(c, skM);                                                      (* malicious admin *)
+  ( Admin(skO1) | Admin(skO2) | (! Client(m_ok)) | (! Client(m_nodist)) | (! Client(m_nobase)) )

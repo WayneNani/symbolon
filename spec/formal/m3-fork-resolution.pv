@@ -1,0 +1,277 @@
+(* ======================================================================
+   M3b  Account-log fork resolution (spec draft 1: 03 FR-4, FR-5 as amended after the security review
+        of phase 1, AL-2, AL-5, AL-6, AL-9, AL-10, SR-1; 05 §5, §6; 07 §2 `switches`, CS-11 `distrust`;
+        06 TestRule_FR_ResolveForkRemovedAuthority)
+   ======================================================================
+
+   Setting. A client D has validated its own branch A of an account log and holds it as its
+   acknowledged copy. The server forked the log at seq f = 1 and serves D a candidate branch B that
+   carries a `resolve-fork`. D switches to B only through FR-5 (the user accepts on D, the client
+   checks B against A). XD (a stolen device) and XR (a used recovery code) were removed in A after
+   the fork point; their keys are given to the server.
+
+   Authorities of the common prefix (seq 0, head hP, all active after seq 0):
+     D   device, honest (the client)          Y   device, honest (the owner's second device)
+     RC  recovery code, honest                XD  device, removed in A, keys leaked
+     XR  recovery code, removed in A, secret leaked
+   Branch A (D's copy):  a1 = entry at seq 1 by D (benign, e.g. add-credential)
+                         a2 = remove-authority(XD, XR) + rotate at seq 2 by D (folded as in M4)
+     State at A's head: active {D, Y, RC}; removed {XD, XR}. The fork point a1/b1 looks harmless.
+   Branch B (served, bounded):
+                         b1 add-authority(k1, kind1)    seq 1  signer active after seq 0
+                         b2 resolve-fork(abandoned)     seq 2  AL-9 on B
+                         b3 remove-authority(v1, v2)    seq 3  (pending rotation, AL-5; two removals
+                                                                folded into one entry, one signer)
+                         b4 rotate(identity, ak_commit) seq 4  an active device + the new identity
+     After the switch D adopts the AK of b4 (AK-3: envelope from b4's signer naming b4, ak_commit),
+     syncs one more entry b5 = add-authority(k5) by ordinary validation on B, and rotates itself:
+     a fresh AK3 sealed to every authority active on B except itself and except its distrust set
+     (FR-5: the authorities removed in A).
+
+   Honest behaviour.
+     Y signs its own add-authority of a fresh passkey at seq 1 and, on any predecessor, the
+       add-authority of a fresh honest device at seq 5.
+     Resolver (05 §5): the user resolves the fork on Y with the honest recovery code RC and keeps
+       Y's branch. Y never saw A's removal. RC signs resolve-fork(abandoned = the other branch's
+       entry at seq 1) on whatever seq-1 entry the server shows as Y's branch (conservative), and the
+       removals the user confirms (attacker-chosen, except RC and Y); then Y rotates with a fresh
+       identity IY and a fresh AK2, sealed to every prefix authority active after the removals
+       (AL-6). Envelopes for k1 are omitted: in every branch D accepts, k1 was added by an authority
+       active in A, i.e. it is Y's own passkey, which only its holder opens.
+
+   Client modes
+     m_draft  03 FR-5 as written in draft 1: abandoned = A's entry at f; the resolver is a recovery
+              authority active at A's head and after f - 1; no entry of B from f up to the
+              resolve-fork is signed by an authority removed in A; every removal of an authority
+              active at A's head is signed by an authority active at A's head; the authorities
+              removed in A are distrusted (D seals them no AK).
+     m_fix    proposed fix (finding F3): m_draft and in addition no entry of B from f on is signed by
+              an authority removed in A, and no authority removed in A is active on B at the rotate
+              that follows the resolve-fork (the resolution carries A's removals over).
+   The rules before the security review are the sanity model m3-fork-old-rules.pv.
+
+   Abstractions
+     - Signatures, SC, kid as in M4; entries are tuples (label, account, seq, prev, type, body); the
+       prefix is the public constant head hP.
+     - The client's knowledge of the prefix and of A is the private constructor cert(kid, kind,
+       A-status) for the five prefix authorities; the certificates are public (the facts are not
+       secret), the attacker cannot make others. This replaces disjunctions over all authorities.
+     - Signers of b2..b5 are prefix authorities. In both modes b1 must be signed by an authority
+       active in A, so k1 is Y's honest passkey (Y adds nothing else at seq 1), which never signs.
+     - Bounded shape of B (above); removals folded. m3-fork-old-rules.pv uses a longer shape (one
+       more entry before the resolve-fork) for the review's second attack.
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+type dkey.  type ekey.
+
+fun H(bitstring): bitstring.
+fun kid(pkey, ekey): bitstring.
+
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring, bitstring): bitstring.
+reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
+
+(* the client's validated knowledge of an authority of the prefix: kid, kind, status in A *)
+fun cert(bitstring, bitstring, bitstring): bitstring [private].
+reduc forall k: bitstring, kd: bitstring, st: bitstring; uncert(cert(k, kd, st)) = (k, kd, st).
+
+const l_sc, l_log, l_akc, op_ak: bitstring.
+const t_add, t_other, t_resolve, t_remove, t_rotate: bitstring.
+const seq1, seq2, seq3, seq4, seq5: bitstring.
+const kd, kp, kr: bitstring.                            (* kinds: device, passkey, recovery *)
+const st_act, st_rem: bitstring.                        (* active in A, removed in A *)
+const m_draft, m_fix: bitstring.
+const ba1: bitstring.
+free acct, hP: bitstring.
+
+free skD: skey [private].  free dkD: dkey [private].
+free skY: skey [private].  free dkY: dkey [private].
+free skRC: skey [private]. free dkRC: dkey [private].
+free skXD: skey [private]. free dkXD: dkey [private].
+free skXR: skey [private]. free dkXR: dkey [private].
+
+letfun kD()  = kid(spk(skD), epk(dkD)).
+letfun kY()  = kid(spk(skY), epk(dkY)).
+letfun kRC() = kid(spk(skRC), epk(dkRC)).
+letfun kXD() = kid(spk(skXD), epk(dkXD)).
+letfun kXR() = kid(spk(skXR), epk(dkXR)).
+
+letfun a1() = (l_log, acct, seq1, hP, t_other, ba1).
+letfun ha1() = H(a1()).
+
+(* ---------- SC (A8), as in M4 ---------- *)
+letfun sc_seal(skS: skey, kidS: bitstring, ekR: ekey, kidR: bitstring, ctx: bitstring, payload: bitstring) =
+  new r: bitstring;
+  let s = sign(skS, (l_sc, ctx, kidS, kidR, H(payload))) in
+  (kidS, kidR, ctx, hpke(ekR, (l_sc, H((ctx, kidS, kidR))), H(ctx), (payload, s), r)).
+
+letfun sc_open(dkR: dkey, kidR: bitstring, spkS: pkey, ekS: ekey, ctx: bitstring, env: bitstring) =
+  let (kidS: bitstring, =kidR, =ctx, ct: bitstring) = env in
+  if kidS = kid(spkS, ekS) then
+  let (payload: bitstring, s: bitstring) = hpke_open(dkR, (l_sc, H((ctx, kidS, kidR))), H(ctx), ct) in
+  if verify(s, spkS, (l_sc, ctx, kidS, kidR, H(payload))) = true then
+  payload.
+
+(* ---------- events ---------- *)
+event HonestResolve(bitstring).               (* RC signed this resolve-fork (user resolved on Y) *)
+event HonestIdentity(bitstring).              (* Y installed this identity in an honest resolution *)
+event Accept(bitstring, bitstring).           (* (mode, resolve-fork): D switched to a branch with it *)
+event Identity(bitstring, bitstring).         (* (mode, identity kid of the accepted branch) *)
+event Active(bitstring, bitstring).           (* (mode, kid removed in A that is active on the accepted B) *)
+event AdoptAK(bitstring, bitstring).          (* (mode, AK D adopted from the accepted branch's rotate) *)
+event AdoptAKHonest(bitstring, bitstring).    (* same, when every entry of B was signed by honest authorities *)
+event SealAK(bitstring, bitstring).           (* (mode, AK3 that D sealed after the switch) *)
+
+(* One query group (one saturation). *)
+(* --- proposed fix (F3): all properties hold --- *)
+(* EXPECT: RESULT event(Accept(m_fix, => true *)
+(* EXPECT: RESULT event(Identity(m_fix, => true *)
+(* EXPECT: not event(Active(m_fix, => true *)
+(* EXPECT: not (event(AdoptAK(m_fix, => true *)
+(* EXPECT: not (event(SealAK(m_fix, => true *)
+(* EXPECT: not event(AdoptAK(m_fix, => false *)       (* reachability: an honest resolution is accepted *)
+(* EXPECT: not event(SealAK(m_fix, => false *)       (* reachability: D rotates after the switch *)
+(* --- draft-1 FR-5 --- *)
+(* EXPECT: RESULT event(Accept(m_draft, => true *)
+                                  (* removed authority + server alone: no resolution is ever accepted *)
+(* EXPECT: RESULT event(Identity(m_draft, => false *)        (* F3 *)
+(* EXPECT: not event(Active(m_draft, => false *)                                    (* F3 *)
+(* EXPECT: not (event(AdoptAK(m_draft, => false *)                  (* F3 *)
+(* EXPECT: not (event(AdoptAKHonest(m_draft, => false *)            (* F3 *)
+(* EXPECT: not (event(SealAK(m_draft, => false *)                 (* F3 *)
+query r: bitstring, i: bitstring, k: bitstring, a: bitstring, a3: bitstring;
+  event(Accept(m_fix, r)) ==> event(HonestResolve(r));
+  event(Identity(m_fix, i)) ==> event(HonestIdentity(i));
+  event(Active(m_fix, k));
+  event(AdoptAK(m_fix, a)) && attacker(a);
+  event(SealAK(m_fix, a3)) && attacker(a3);
+  event(AdoptAK(m_fix, a));
+  event(SealAK(m_fix, a3));
+  event(Accept(m_draft, r)) ==> event(HonestResolve(r));
+  event(Identity(m_draft, i)) ==> event(HonestIdentity(i));
+  event(Active(m_draft, k));
+  event(AdoptAK(m_draft, a)) && attacker(a);
+  event(AdoptAKHonest(m_draft, a)) && attacker(a);
+  event(SealAK(m_draft, a3)) && attacker(a3).
+
+(* ---------- honest device Y: its own entries ---------- *)
+let Y =
+  ( (! new skPY: skey; new dkPY: dkey;                             (* its own passkey at seq 1 *)
+       let y1 = (l_log, acct, seq1, hP, t_add, (spk(skPY), epk(dkPY), kp)) in
+       out(c, (y1, sign(skY, y1))))
+  | (! in(c, p: bitstring); new skQ: skey; new dkQ: dkey;          (* a new honest device at seq 5 *)
+       let e5 = (l_log, acct, seq5, p, t_add, (spk(skQ), epk(dkQ), kd)) in
+       out(c, (e5, sign(skY, e5)))) ).
+
+(* ---------- honest resolution on Y with the recovery code RC (05 §5) ---------- *)
+let Resolver =
+  (* Y's seq-1 entry b1 as served, and the other branch's entry at seq 1 (shown to the user) *)
+  in(c, (b1: bitstring, hA: bitstring));
+  if hA <> H(b1) then
+  let rf = (l_log, acct, seq2, H(b1), t_resolve, (seq1, hA)) in
+  event HonestResolve(rf);
+  out(c, sign(skRC, rf));
+  (* the removals the user confirms (pre-selected; any authority but RC and Y) *)
+  in(c, (v1: bitstring, v2: bitstring));
+  if v1 <> kRC() && v1 <> kY() && v2 <> kRC() && v2 <> kY() then
+  let b3 = (l_log, acct, seq3, H(rf), t_remove, (v1, v2)) in
+  out(c, sign(skRC, b3));
+  new AK2: bitstring; new skIY: skey; new dkIY: dkey;
+  let kIY = kid(spk(skIY), epk(dkIY)) in
+  let b4 = (l_log, acct, seq4, H(b3), t_rotate, (kIY, H((l_akc, acct, AK2)))) in
+  event HonestIdentity(kIY);
+  out(c, (b4, sign(skY, b4), sign(skIY, b4), spk(skIY), epk(dkIY)));
+  (* AL-6: envelopes of AK2 for the authorities active after b4 except Y *)
+  let ctx = (op_ak, acct, H(b4)) in
+  ( (if v1 <> kD()  && v2 <> kD()  then out(c, sc_seal(skY, kY(), epk(dkD), kD(), ctx, AK2)))
+  | (out(c, sc_seal(skY, kY(), epk(dkRC), kRC(), ctx, AK2)))
+  | (if v1 <> kXD() && v2 <> kXD() then out(c, sc_seal(skY, kY(), epk(dkXD), kXD(), ctx, AK2)))
+  | (if v1 <> kXR() && v2 <> kXR() then out(c, sc_seal(skY, kY(), epk(dkXR), kXR(), ctx, AK2))) ).
+
+(* ---------- client D: its copy is A; it validates a served branch B under FR-5 (mode) ---------- *)
+let Client(mode: bitstring) =
+  (* b1: add-authority at seq 1, signer active after seq 0 *)
+  in(c, (b1: bitstring, sg1: bitstring, spk1: pkey, ek1: ekey, ct1: bitstring));
+  let s1 = kid(spk1, ek1) in
+  let (=s1, kd1: bitstring, st1: bitstring) = uncert(ct1) in
+  if st1 <> st_rem then                                  (* FR-5: f .. resolve-fork, nobody removed in A *)
+  if verify(sg1, spk1, b1) = true then
+  let (=l_log, =acct, =seq1, =hP, =t_add, (spkN: pkey, ekN: ekey, kindN: bitstring)) = b1 in
+  let k1 = kid(spkN, ekN) in
+  if k1 <> kD() && k1 <> kY() && k1 <> kRC() && k1 <> kXD() && k1 <> kXR() then     (* AL-2 *)
+  (* b2: resolve-fork at seq 2 *)
+  in(c, (b2: bitstring, sg2: bitstring, spk2: pkey, ek2: ekey, ct2: bitstring));
+  let s2 = kid(spk2, ek2) in
+  let (=s2, kd2: bitstring, st2: bitstring) = uncert(ct2) in
+  if verify(sg2, spk2, b2) = true then
+  let (=l_log, =acct, =seq2, =H(b1), =t_resolve, (sab: bitstring, hab: bitstring)) = b2 in
+  if kd2 = kr then                                       (* AL-9 on B: recovery authority, active *)
+  if sab = seq1 && hab = ha1() then                      (* FR-5: abandons exactly A's entry at f *)
+  if st2 = st_act then                                   (* FR-5: active at A's head and after f-1 *)
+  (* b3: remove-authority (folded: v1, v2), signer active and not removed by it *)
+  in(c, (b3: bitstring, sg3: bitstring, spk3: pkey, ek3: ekey, ct3: bitstring));
+  let s3 = kid(spk3, ek3) in
+  let (=s3, kd3: bitstring, st3: bitstring) = uncert(ct3) in
+  if verify(sg3, spk3, b3) = true then
+  let (=l_log, =acct, =seq3, =H(b2), =t_remove, (v1: bitstring, v2: bitstring)) = b3 in
+  if s3 <> v1 && s3 <> v2 then
+  if (v1 <> kD() && v1 <> kY() && v1 <> kRC() && v2 <> kD() && v2 <> kY() && v2 <> kRC())
+  || st3 = st_act then                               (* FR-5: removal of an A-active authority *)
+  if mode = m_draft
+  || (st3 <> st_rem && ((v1 = kXD() && v2 = kXR()) || (v1 = kXR() && v2 = kXD()))) then   (* fix *)
+  (* b4: rotate, an active device and the new identity *)
+  in(c, (b4: bitstring, sg4: bitstring, spk4: pkey, ek4: ekey, ct4: bitstring,
+         sgI: bitstring, spkI: pkey, ekI: ekey));
+  let s4 = kid(spk4, ek4) in
+  let (=s4, kd4: bitstring, st4: bitstring) = uncert(ct4) in
+  if kd4 = kd && s4 <> v1 && s4 <> v2 then
+  if mode = m_draft || st4 <> st_rem then                                                 (* fix *)
+  if verify(sg4, spk4, b4) = true then
+  let (=l_log, =acct, =seq4, =H(b3), =t_rotate, (kI: bitstring, akc: bitstring)) = b4 in
+  if kI = kid(spkI, ekI) then
+  if verify(sgI, spkI, b4) = true then
+  event Accept(mode, b2);
+  event Identity(mode, kI);
+  ( (if v1 <> kXD() && v2 <> kXD() then event Active(mode, kXD()))
+  | (if v1 <> kXR() && v2 <> kXR() then event Active(mode, kXR()))
+  | (* the AK of the new epoch from the rotate's signer, naming the rotate (AK-3, AK-2) *)
+    ( in(c, env: bitstring);
+      let ak = sc_open(dkD, kD(), spk4, ek4, (op_ak, acct, H(b4)), env) in
+      if H((l_akc, acct, ak)) = akc then
+      event AdoptAK(mode, ak);
+      if st3 = st_act && st4 = st_act then event AdoptAKHonest(mode, ak) )
+  | (* ordinary sync after the switch: b5 = add-authority(k5), signer active on B (and, in m_fix,
+       not distrusted); then D rotates and seals AK3 to every active authority except itself and
+       the distrusted ones (authorities removed in A) *)
+    ( in(c, (b5: bitstring, sg5: bitstring, spk5: pkey, ek5: ekey, ct5: bitstring));
+      let s5 = kid(spk5, ek5) in
+      let (=s5, kd5: bitstring, st5: bitstring) = uncert(ct5) in
+      if s5 <> v1 && s5 <> v2 then
+      if mode = m_draft || st5 <> st_rem then
+      if verify(sg5, spk5, b5) = true then
+      let (=l_log, =acct, =seq5, =H(b4), =t_add, (spk5n: pkey, ek5n: ekey, kind5: bitstring)) = b5 in
+      let k5 = kid(spk5n, ek5n) in
+      new AK3: bitstring;
+      event SealAK(mode, AK3);
+      let ctx3 = (op_ak, acct, H((b5, H((l_akc, acct, AK3))))) in
+      ( (if v1 <> kY()  && v2 <> kY()  then out(c, sc_seal(skD, kD(), epk(dkY), kY(), ctx3, AK3)))
+      | (if v1 <> kRC() && v2 <> kRC() then out(c, sc_seal(skD, kD(), epk(dkRC), kRC(), ctx3, AK3)))
+      | (if v1 <> k1    && v2 <> k1    then out(c, sc_seal(skD, kD(), ekN, k1, ctx3, AK3)))
+      | (out(c, sc_seal(skD, kD(), ek5n, k5, ctx3, AK3))) ) ) ).
+
+process
+  out(c, ((spk(skD), epk(dkD)), (spk(skY), epk(dkY)), (spk(skRC), epk(dkRC)),
+          (spk(skXD), epk(dkXD)), (spk(skXR), epk(dkXR))));
+  out(c, (cert(kD(), kd, st_act), cert(kY(), kd, st_act), cert(kRC(), kr, st_act),
+          cert(kXD(), kd, st_rem), cert(kXR(), kr, st_rem)));
+  out(c, (skXD, dkXD, skXR, dkXR));                    (* the removed authorities are compromised *)
+  ( Y | (! Resolver) | (! Client(m_draft)) | (! Client(m_fix)) )

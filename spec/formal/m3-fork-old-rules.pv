@@ -1,0 +1,128 @@
+(* ======================================================================
+   M3c  Sanity model for M3b: fork resolution under the rules BEFORE the security review of phase 1
+        (03 FR-4/FR-5 history, AL-9; 06 TestRule_FR_ResolveForkRemovedAuthority; core/logs
+        TestResolveForkUndoesRemoval, TestResolveForkRemovedDevice)
+   ======================================================================
+
+   Same setting as m3-fork-resolution.pv (prefix head hP with D, Y, RC, XD, XR active; the client's
+   branch A = a1 (seq 1, by D), a2 = remove-authority(XD, XR) + rotate (seq 2, by D); XD and XR are
+   compromised). The old client switches to a served branch B whenever B is valid on its own and
+   carries a resolve-fork that abandons an entry of A; AL-9 is checked on B only: the resolve-fork's
+   signer is a recovery authority active on B now and in B's state after abandoned.seq - 1. Nothing is
+   compared with the client's own branch.
+
+   B (bounded): b1 add-authority(k1, kind1) seq 1 | b2 any entry seq 2 | b3 resolve-fork seq 3 |
+                b4 remove-authority(v1, v2) seq 4 | b5 rotate(identity, ak_commit) seq 5.
+   Both attacks of the review fit this shape:
+     used recovery code XR:  b1 = add-authority(M, device) by XR, b2 by XR or M,
+                             b3 = resolve-fork(a1) by XR, b4 = remove(D) by M, b5 = rotate by M;
+     stolen device XD:       b1 = add-authority(RK, recovery) by XD, b2 by RK,
+                             b3 = resolve-fork(a2) by RK (RK is active after seq 1 on B),
+                             b4 = remove(D) by XD, b5 = rotate by XD.
+   No honest party ever installs an identity here, so any accepted rotate installs an attacker
+   identity: the queries are expected to be false (the attacks are found).
+   Abstractions as in m3-fork-resolution.pv.
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+type dkey.  type ekey.
+
+fun H(bitstring): bitstring.
+fun kid(pkey, ekey): bitstring.
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+fun epk(dkey): ekey.
+
+fun cert(bitstring, bitstring, bitstring): bitstring [private].
+reduc forall k: bitstring, kd: bitstring, st: bitstring; uncert(cert(k, kd, st)) = (k, kd, st).
+
+const l_log: bitstring.
+const t_add, t_other, t_remrot, t_resolve, t_remove, t_rotate: bitstring.
+const seq1, seq2, seq3, seq4, seq5: bitstring.
+const kd, kp, kr: bitstring.
+const st_act, st_rem, st_new: bitstring.
+const ba1: bitstring.
+free acct, hP: bitstring.
+
+free skD: skey [private].  free dkD: dkey [private].
+free skY: skey [private].  free dkY: dkey [private].
+free skRC: skey [private]. free dkRC: dkey [private].
+free skXD: skey [private]. free dkXD: dkey [private].
+free skXR: skey [private]. free dkXR: dkey [private].
+
+letfun kD()  = kid(spk(skD), epk(dkD)).
+letfun kY()  = kid(spk(skY), epk(dkY)).
+letfun kRC() = kid(spk(skRC), epk(dkRC)).
+letfun kXD() = kid(spk(skXD), epk(dkXD)).
+letfun kXR() = kid(spk(skXR), epk(dkXR)).
+
+letfun a1() = (l_log, acct, seq1, hP, t_other, ba1).
+letfun ha1() = H(a1()).
+free I1: bitstring.  free akc1: bitstring.
+letfun a2() = (l_log, acct, seq2, ha1(), t_remrot, (kXD(), kXR()), I1, akc1).
+letfun ha2() = H(a2()).
+
+letfun auth(s: bitstring, ct: bitstring, k1: bitstring, kind1: bitstring) =
+  if s = k1 then (kind1, st_new)
+  else let (=s, kds: bitstring, sts: bitstring) = uncert(ct) in (kds, sts).
+
+event HonestIdentity(bitstring).          (* never executed: no honest rotation on B in this model *)
+event OldByRemoved(bitstring).            (* accepted; resolver = an authority removed in A (XR) *)
+event OldByNew(bitstring).                (* accepted; resolver = an authority added on B *)
+
+(* EXPECT: RESULT event(OldByRemoved( => false *)   (* review attack: used recovery code *)
+(* EXPECT: RESULT event(OldByNew( => false *)       (* review attack: stolen device *)
+query i: bitstring;
+  event(OldByRemoved(i)) ==> event(HonestIdentity(i));
+  event(OldByNew(i)) ==> event(HonestIdentity(i)).
+
+let ClientOld =
+  in(c, (b1: bitstring, sg1: bitstring, spk1: pkey, ek1: ekey, ct1: bitstring));
+  let s1 = kid(spk1, ek1) in
+  let (=s1, kd1: bitstring, st1: bitstring) = uncert(ct1) in
+  if verify(sg1, spk1, b1) = true then
+  let (=l_log, =acct, =seq1, =hP, =t_add, (spkN: pkey, ekN: ekey, kindN: bitstring)) = b1 in
+  let k1 = kid(spkN, ekN) in
+  if k1 <> kD() && k1 <> kY() && k1 <> kRC() && k1 <> kXD() && k1 <> kXR() then     (* AL-2 *)
+  in(c, (b2: bitstring, sg2: bitstring, spk2: pkey, ek2: ekey, ct2: bitstring));
+  let s2 = kid(spk2, ek2) in
+  let (kd2: bitstring, st2: bitstring) = auth(s2, ct2, k1, kindN) in
+  if verify(sg2, spk2, b2) = true then
+  let (=l_log, =acct, =seq2, =H(b1), =t_other, body2: bitstring) = b2 in
+  in(c, (b3: bitstring, sg3: bitstring, spk3: pkey, ek3: ekey, ct3: bitstring));
+  let s3 = kid(spk3, ek3) in
+  let (kd3: bitstring, st3: bitstring) = auth(s3, ct3, k1, kindN) in
+  if verify(sg3, spk3, b3) = true then
+  let (=l_log, =acct, =seq3, =H(b2), =t_resolve, (sab: bitstring, hab: bitstring)) = b3 in
+  if kd3 = kr then                                                  (* recovery authority active on B *)
+  (* old rule: abandons an entry of A; active on B after abandoned.seq - 1 *)
+  if (sab = seq1 && hab = ha1() && st3 <> st_new) || (sab = seq2 && hab = ha2()) then
+  in(c, (b4: bitstring, sg4: bitstring, spk4: pkey, ek4: ekey, ct4: bitstring));
+  let s4 = kid(spk4, ek4) in
+  let (kd4: bitstring, st4: bitstring) = auth(s4, ct4, k1, kindN) in
+  if verify(sg4, spk4, b4) = true then
+  let (=l_log, =acct, =seq4, =H(b3), =t_remove, (v1: bitstring, v2: bitstring)) = b4 in
+  if s4 <> v1 && s4 <> v2 then
+  in(c, (b5: bitstring, sg5: bitstring, spk5: pkey, ek5: ekey, ct5: bitstring,
+         sgI: bitstring, spkI: pkey, ekI: ekey));
+  let s5 = kid(spk5, ek5) in
+  let (kd5: bitstring, st5: bitstring) = auth(s5, ct5, k1, kindN) in
+  if kd5 = kd && s5 <> v1 && s5 <> v2 then
+  if verify(sg5, spk5, b5) = true then
+  let (=l_log, =acct, =seq5, =H(b4), =t_rotate, (kI: bitstring, akc: bitstring)) = b5 in
+  if kI = kid(spkI, ekI) then
+  if verify(sgI, spkI, b5) = true then
+  ( (if st3 = st_rem then event OldByRemoved(kI))
+  | (if st3 = st_new then event OldByNew(kI)) ).
+
+process
+  out(c, ((spk(skD), epk(dkD)), (spk(skY), epk(dkY)), (spk(skRC), epk(dkRC)),
+          (spk(skXD), epk(dkXD)), (spk(skXR), epk(dkXR))));
+  out(c, (cert(kD(), kd, st_act), cert(kY(), kd, st_act), cert(kRC(), kr, st_act),
+          cert(kXD(), kd, st_rem), cert(kXR(), kr, st_rem)));
+  out(c, (skXD, dkXD, skXR, dkXR));
+  (! ClientOld)

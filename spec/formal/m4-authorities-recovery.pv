@@ -1,58 +1,83 @@
 (* ======================================================================
-   M4  Account authorities, recovery codes and AK rotation  (review-draft0 B/C1, A8, A9, H3)
+   M4  Account authorities, recovery codes, AK rotation, head confirmation
+       (spec draft 1: 02 §3.4 AB-1..3, §5 AK-2/AK-3; 03 §4 AL-1..AL-12; 05 §3.1 CF-1..CF-6, §4, §6;
+        07 §4 UC-1..UC-4; review-draft0 B/C1, A8, A9; formal finding F1)
    ======================================================================
 
-   Design (C1): the account log is a sigchain of AUTHORITIES. Each device, PRF passkey and recovery
-   code is an authority with its own key bundle (devices: random keys; passkeys and codes: keys
-   derived from the PRF output / code bits, A9). Every account-log entry is signed by an authority
-   active in the state after the previous entry. AK reaches every authority as an SC envelope (A8).
-   Removing an authority (or using a recovery code) triggers a compromise rotation: new AK', envelopes
-   only to the remaining authorities, entry `rotate` signed by an acting (remaining) authority.
+   Design: the account log is a sigchain of AUTHORITIES (devices: random keys; PRF passkeys and
+   recovery codes: keys derived from the secret, A9). Entries are signed by an authority active in the
+   state after the previous entry (SR-1); genesis also by the identity, `rotate` by an active DEVICE
+   authority and the new identity in its body (03 §4.2). AK reaches an authority as
+   SC(signer -> authority, ctx {op: "ak", account, entry}, {ak}) where entry names the add-authority or
+   rotate entry; the recipient checks that the sender signed exactly that entry and checks ak_commit
+   (AK-2, AK-3). Passkey and recovery records carry bind = MAC(K_bind(secret, id), {account, genesis
+   kid, id, kind}) (AB-1, AB-2). Removing an authority triggers a rotation (AL-4..AL-6). A device that
+   joined by passkey / security key / recovery code is UNCONFIRMED (UC-1, UC-2: reads only) until a
+   device the user holds confirms its head (05 §3.1) or, with no other device, the user confirms the
+   history (CF-5).
 
-   Scenario (bounded, 4 authorities):
-     genesis g0       authorities {D1 (device), D2 (device), P (PRF passkey), R (recovery code)};
-                      the clients know g0 (pinned account identity, A11 / 02 §7).
-     phase 0          AK0 is delivered by SC(D1 -> X) to X in {D2, P, R}; all envelopes are public
-                      (the server stores them and keeps them forever).
-                      The owner removes D2 (stolen phone) and R (used / exposed code) and rotates:
-                      r1 = entry(seq 1, prev H(g0), rotate, active = {D1, P}) signed by D1,
-                      AK1 delivered by SC(D1 -> P).
-                      A stateful client (an honest device of the owner) syncs and validates r1.
-     phase 1          the removed authorities are compromised: the attacker learns R's code secret
-                      (hence R's derived keys) and D2's keys. The owner keeps signing new entries
-                      (seq 2) with D1 and P.
+   Scenario (bounded):
+     prefix g0        genesis + add-authority entries, collapsed into one entry signed by the identity
+                      ID0 and the genesis device D1: account, genesis kid kid(ID0), authorities
+                      {D1, D2 (devices), P (PRF passkey), R (recovery code)} with bind tags for P and R,
+                      ak_commit_0. AK0 reaches D2, P, R by SC from D1 naming h0 = H(g0); the identity
+                      seed of epoch 0 is stored as Wrap(AK0, ...).
+     rotation         the owner removes D2 (stolen phone) and R (exposed code) and rotates:
+                      r1 = rotate(seq 1, prev h0, active {D1, P}, ak_commit_1, identity ID1), signed by
+                      D1 and ID1; AK1 by SC(D1 -> P) naming h1 = H(r1); Wrap(AK1, ID1 seed) stored.
+     compromise       the removed authorities are compromised: the attacker learns R's code and D2's
+                      keys (and therefore AK0 and ID0's key from the old envelopes and wraps). The owner
+                      keeps signing seq-2 entries with D1 and P. A fresh device U unlocks with P,
+                      validates whatever log the server presents, appends its own add-authority and
+                      runs the head confirmation with the confirming device D1.
+     Stateful devices (Client, Confirmer) start from the state they reached by validating r1 before the
+     compromise: head h1, active set {D1, P}, rotate signer D1, ak_commit_1 (see "Abstractions").
+     The removal entries (remove-authority, AL-4) are folded into r1, whose body lists the active set;
+     this changes nothing because before the compromise only honest authorities sign.
 
    Properties
-     (R1) secrecy of AK1 against an attacker holding the removed authorities' secrets and all old
-          envelopes;
-     (R2) a removed authority cannot produce an entry that a client which has seen the rotation
-          accepts: every accepted seq-2 entry was signed by an honest remaining authority;
-     (R3) a client which has seen the rotation accepts as the epoch-1 AK only the genuine AK1;
+     (R1) secrecy of AK1 and of the epoch-1 identity key against an attacker holding the removed
+          authorities' secrets, all old envelopes and wraps;
+     (R2) a client that has seen the rotation accepts a later entry only if an honest remaining
+          authority (or the honest new device U, with P) signed it;
+     (R3) that client accepts as the epoch-1 AK only the genuine AK1;
+     (B1) AB-3: a fresh client accepts only the genuine genesis kid (bind tag);
+     (C1) F1 fix: a fresh client that completed head confirmation (05 §3.1) acts (UC-2) only with the
+          genuine current AK1 - never with a forked or rolled-back AK;
+     (C2) the confirmed fresh client's log is the genuine one: the rotate entry it is based on was
+          signed by the honest owner;
      (S1) sanity: without rotation the removed authority's holder learns the AK in use (AK0);
-     (S2) sanity: a client whose state has no rotation accepts entries signed by the removed R.
-     (L1, L2) known limit, expected attacks: a FRESH client (new device that unlocks with the passkey
-          and has no stored head) is forked (L1: a removed authority, D2 or R, signs an alternative
-          seq-1 rotate adding an attacker authority, which delivers an attacker AK to P) or rolled
-          back (L2: the server shows only g0 and an epoch-0 AK envelope signed by a removed
-          authority). See README "Findings" F1.
+     (S2) sanity: a client whose state shows no rotation accepts entries signed by the removed R;
+     (L1, L2) residual limit, expected attacks: an UNCONFIRMED fresh client - which is all a device
+          can be in full-loss recovery, where only CF-5 (the user checks the history) is available -
+          holds a forked (L1) or rolled-back (L2) AK. UC-2 keeps it read-only until confirmation.
 
    Abstractions (see README)
-     - A9 derivation: skgen/dkgen(secret, authority_id) are free constructors; whoever knows the
-       secret knows the keys (that is the point of the leak in phase 1).
-     - HPKE = PKE with info/aad binding; hybrid signature = one ideal signature; kid = H(bundle).
-     - Log: entries are tuples (label, account, seq, prev, type, body) signed with the "log/account"
-       label; seq values are constants seq1, seq2; the rotate body lists the new active set (fixed
-       size 2). One step of the chain beyond the rotation is checked (bounded).
-     - Freshness (03 §3): the stateful client stores h1 = H(r1) and accepts only entries extending
-       it (a different seq-1 entry would be a fork and is rejected by construction).
-     - Phases: phase 0 = before the compromise, phase 1 = after; the leak happens only after the
-       owner's rotation and after the stateful client synced.
+     - A9 derivation: skgen/dkgen(secret, id), kdf_bind(secret, id) are free constructors.
+     - HPKE = PKE with info/aad binding; hybrid signature = one ideal signature; kid = H(bundle);
+       Wrap = symmetric encryption (CAEAD) as an ideal cipher.
+     - Log: entries are tuples (label, account, seq, prev, type, body), seq values are constants;
+       positions in the authority list encode the kind (first two: devices). The fresh client handles
+       one entry after the prefix (fork by a device authority, or rollback to the prefix); a fork by R
+       alone needs one more entry (R adds an attacker device that signs the rotate) and is not run.
+     - Freshness (03 §3, FR-2): a stateful client stores h1 and accepts only entries extending it.
+     - Confirmation: the code c is handed to exactly one fresh client and one confirming device by
+       scoping (as in M1); D1's HWM after validating U's add-authority is that entry (bounded), and U
+       requires head_D = its own entry (CF-3 "extends own copy", bounded). The handover content and
+       name display are not modelled.
+     - No phases: "the stateful device synced r1 before the removed secrets leaked" is modelled by
+       giving it the validated state (h1, active set) directly, and the secrets leak right away. An
+       earlier version used ProVerif phases for this; with the larger draft-1 terms the phase
+       duplication of hypotheses made saturation explode (> 10 min), while this encoding is
+       equivalent for the properties: before the leak only honest authorities sign, so the only
+       rotate a device could have validated is r1.
    ====================================================================== *)
 
 free c: channel.
 
 type skey.  type pkey.
 type dkey.  type ekey.
+type key.
 
 fun H(bitstring): bitstring.
 fun kid(pkey, ekey): bitstring.
@@ -67,29 +92,47 @@ fun hpke(ekey, bitstring, bitstring, bitstring, bitstring): bitstring.
 reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
       hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
 
+fun wrap(bitstring, skey): bitstring.                            (* Wrap(AK, "identity", seed) *)
+reduc forall k: bitstring, m: skey; unwrap(k, wrap(k, m)) = m.
+
+fun mac(key, bitstring): bitstring.
+
 (* A9: authority keys derived from a secret (PRF output, recovery code bits) and the authority id *)
 fun skgen(bitstring, bitstring): skey.
 fun dkgen(bitstring, bitstring): dkey.
+fun kdf_bind(bitstring, bitstring): key.                         (* K_bind, 02 §3.4 *)
+fun kdf_conf(bitstring): key.                                    (* K_c, 05 §3.1 *)
+fun kdf_cid(bitstring): bitstring.                               (* cid, 05 §3.1 *)
 
-const l_sc, l_log, op_ak, t_genesis, t_rotate, seq0, seq1, seq2, nullhash: bitstring.
+const l_sc, l_log, l_akc, l_bind, l_creq, l_cresp, op_ak, op_confirm: bitstring.
+const t_prefix, t_rotate, t_add, seq0, seq1, seq2, ep0, ep1, kind_pk, kind_rc, handover: bitstring.
 free acct: bitstring.
 
-(* ---------- authorities ---------- *)
+(* ---------- authorities and identities ---------- *)
 free skD1: skey [private].  free dkD1: dkey [private].          (* device 1: random keys, stays *)
 free skD2: skey [private].  free dkD2: dkey [private].          (* device 2: random keys, removed *)
-free sP: bitstring [private].  free idP: bitstring.             (* PRF passkey: secret + credential id *)
-free sR: bitstring [private].  free idR: bitstring.             (* recovery code: 130-bit secret + code id *)
+free sP: bitstring [private].  free idP: bitstring.             (* PRF passkey: secret + authority id *)
+free sR: bitstring [private].  free idR: bitstring.             (* recovery code: secret + authority id *)
+free skI0: skey [private].  free dkI0: dkey [private].          (* identity of epoch 0 *)
+free skI1: skey [private].  free dkI1: dkey [private].          (* identity of epoch 1 *)
 
 letfun kD1() = kid(spk(skD1), epk(dkD1)).
 letfun kD2() = kid(spk(skD2), epk(dkD2)).
 letfun kP()  = kid(spk(skgen(sP, idP)), epk(dkgen(sP, idP))).
 letfun kR()  = kid(spk(skgen(sR, idR)), epk(dkgen(sR, idR))).
+letfun kI0() = kid(spk(skI0), epk(dkI0)).
+letfun kI1() = kid(spk(skI1), epk(dkI1)).
 
 free AK0: bitstring [private].        (* AK of epoch 0 *)
 free AK1: bitstring [private].        (* AK' after the rotation *)
 
-letfun g0() = (l_log, acct, seq0, nullhash, t_genesis, (kD1(), kD2(), kP(), kR())).
+letfun bindP() = mac(kdf_bind(sP, idP), (l_bind, acct, kI0(), idP, kind_pk)).
+letfun bindR() = mac(kdf_bind(sR, idR), (l_bind, acct, kI0(), idR, kind_rc)).
+letfun g0() = (l_log, acct, seq0, t_prefix, kI0(), (kD1(), kD2(), kP(), kR()), (bindP(), bindR()),
+               H((l_akc, acct, ep0, AK0))).
 letfun h0() = H(g0()).
+letfun r1() = (l_log, acct, seq1, h0(), t_rotate, (kD1(), kP()), H((l_akc, acct, ep1, AK1)), kI1()).
+letfun h1() = H(r1()).
 
 (* ---------- SC (A8) ---------- *)
 letfun sc_seal(skS: skey, kidS: bitstring, ekR: ekey, kidR: bitstring, ctx: bitstring, payload: bitstring) =
@@ -104,77 +147,95 @@ letfun sc_open(dkR: dkey, kidR: bitstring, spkS: pkey, ekS: ekey, ctx: bitstring
   if verify(s, spkS, (l_sc, ctx, kidS, kidR, H(payload))) = true then
   payload.
 
+(* Validation of a rotate entry r at seq 1 after prefix hash hp, with the device authorities devA/devB
+   of the prefix (03 §4.2: one active device authority and the new identity in the body).
+   Returns (active device, active other, ak_commit, signer kid). *)
+letfun check_rotate(r: bitstring, hp: bitstring, devA: bitstring, devB: bitstring,
+                    sgD: bitstring, spkS: pkey, ekS: ekey, sgI: bitstring, spkI: pkey, ekI: ekey) =
+  let kS = kid(spkS, ekS) in
+  if kS = devA || kS = devB then
+  if verify(sgD, spkS, r) = true then
+  let (=l_log, =acct, =seq1, =hp, =t_rotate, (kDev: bitstring, kOth: bitstring), akc: bitstring, kI: bitstring) = r in
+  if kI = kid(spkI, ekI) then
+  if verify(sgI, spkI, r) = true then
+  (kDev, kOth, akc, kS).
+
 (* ---------- events and queries ---------- *)
-event HonestSigned(bitstring).          (* an honest remaining authority signed this entry *)
+event HonestSigned(bitstring).          (* an honest authority signed this entry *)
 event CurrentAK(bitstring).             (* the owner created this AK in the rotation *)
+event GenuineGenesis(bitstring).        (* the owner's genesis kid *)
 event ClientAccept(bitstring).          (* stateful client accepted a seq-2 entry *)
 event ClientAcceptAK(bitstring).        (* stateful client accepted the epoch-1 AK *)
 event ClientAcceptNoRot(bitstring).     (* S2 *)
-event FreshAcceptAKFork(bitstring).     (* L1 *)
-event FreshAcceptAKRollback(bitstring). (* L2 *)
+event FreshAcceptPrefix(bitstring).     (* B1: fresh client accepted a prefix with this genesis kid *)
+event FreshAcceptAKFork(bitstring).     (* L1: unconfirmed fresh client holds this AK (fork view) *)
+event FreshAcceptAKRollback(bitstring). (* L2: unconfirmed fresh client holds this AK (prefix view) *)
+event FreshActs(bitstring).             (* C1: confirmed fresh client starts writing with this AK *)
+event FreshConfirmedRotate(bitstring).  (* C2: the entry the confirmed fresh client's AK came from *)
 
-(* (R1) *)
-(* EXPECT: (AK1[]) => true *)
-query attacker(AK1).
+(* All secrecy queries form one group and all correspondence queries another, so that ProVerif
+   saturates the clauses once per group (separate query declarations would re-saturate each time). *)
 
-(* (R2) *)
-(* EXPECT: event(ClientAccept( => true *)
-query e: bitstring; event(ClientAccept(e)) ==> event(HonestSigned(e)).
+(* EXPECT: (AK1[]) => true *)        (* R1: AK' secret *)
+(* EXPECT: (skI1[]) => true *)       (* R1: epoch-1 identity secret *)
+(* EXPECT: (AK0[]) => false *)       (* S1 sanity: without rotation the removed holder has the AK *)
+query attacker(AK1); attacker(skI1); attacker(AK0).
 
-(* (R3) *)
-(* EXPECT: event(ClientAcceptAK( => true *)
-query k: bitstring; event(ClientAcceptAK(k)) ==> event(CurrentAK(k)).
-
-(* (S1) *)
-(* EXPECT: (AK0[]) => false *)
-query attacker(AK0).
-
-(* (S2) *)
-(* EXPECT: event(ClientAcceptNoRot( => false *)
-query e: bitstring; event(ClientAcceptNoRot(e)) ==> event(HonestSigned(e)).
-
-(* (L1) known limit *)
-(* EXPECT: event(FreshAcceptAKFork( => false *)
-query k: bitstring; event(FreshAcceptAKFork(k)) ==> event(CurrentAK(k)).
-
-(* (L2) known limit *)
-(* EXPECT: event(FreshAcceptAKRollback( => false *)
-query k: bitstring; event(FreshAcceptAKRollback(k)) ==> event(CurrentAK(k)).
+(* EXPECT: event(ClientAccept( => true *)           (* R2 *)
+(* EXPECT: event(ClientAcceptAK( => true *)         (* R3 *)
+(* EXPECT: event(FreshAcceptPrefix( => true *)      (* B1 *)
+(* EXPECT: event(FreshActs( => true *)              (* C1 *)
+(* EXPECT: event(FreshConfirmedRotate( => true *)   (* C2 *)
+(* EXPECT: event(ClientAcceptNoRot( => false *)     (* S2 sanity *)
+(* EXPECT: event(FreshAcceptAKFork( => false *)     (* L1 residual limit: unconfirmed / CF-5 only *)
+(* EXPECT: event(FreshAcceptAKRollback( => false *) (* L2 residual limit: unconfirmed / CF-5 only *)
+(* EXPECT: not event(FreshActs( => false *)         (* reachability: the honest confirmation completes,
+                                                       so C1/C2 are not vacuous *)
+query e1: bitstring, k1: bitstring, g1: bitstring, k2: bitstring, e2: bitstring, e3: bitstring,
+      k3: bitstring, k4: bitstring, k5: bitstring;
+  event(ClientAccept(e1)) ==> event(HonestSigned(e1));
+  event(ClientAcceptAK(k1)) ==> event(CurrentAK(k1));
+  event(FreshAcceptPrefix(g1)) ==> event(GenuineGenesis(g1));
+  event(FreshActs(k2)) ==> event(CurrentAK(k2));
+  event(FreshConfirmedRotate(e2)) ==> event(HonestSigned(e2));
+  event(ClientAcceptNoRot(e3)) ==> event(HonestSigned(e3));
+  event(FreshAcceptAKFork(k3)) ==> event(CurrentAK(k3));
+  event(FreshAcceptAKRollback(k4)) ==> event(CurrentAK(k4));
+  event(FreshActs(k5)).
 
 (* ---------- owner (honest authorities) ---------- *)
 let Owner =
   let kd1 = kD1() in
-  (* phase 0: AK0 to every other authority, by SC from D1 *)
-  out(c, sc_seal(skD1, kd1, epk(dkD2), kD2(), (op_ak, acct, h0(), kD2()), AK0));
-  out(c, sc_seal(skD1, kd1, epk(dkgen(sP, idP)), kP(), (op_ak, acct, h0(), kP()), AK0));
-  out(c, sc_seal(skD1, kd1, epk(dkgen(sR, idR)), kR(), (op_ak, acct, h0(), kR()), AK0));
-  (* removal of D2 and R + compromise rotation, signed by the remaining authority D1 *)
-  let r1 = (l_log, acct, seq1, h0(), t_rotate, (kd1, kP())) in
-  event HonestSigned(r1);
+  event GenuineGenesis(kI0());
+  out(c, (g0(), sign(skI0, g0()), sign(skD1, g0())));             (* genesis: identity + authority *)
+  out(c, wrap(AK0, skI0));                                          (* identity seed wrap, ID-K1 *)
+  (* AK0 to every other authority, by SC from the signer D1, naming the entry (AK-3) *)
+  out(c, sc_seal(skD1, kd1, epk(dkD2), kD2(), (op_ak, acct, h0()), AK0));
+  out(c, sc_seal(skD1, kd1, epk(dkgen(sP, idP)), kP(), (op_ak, acct, h0()), AK0));
+  out(c, sc_seal(skD1, kd1, epk(dkgen(sR, idR)), kR(), (op_ak, acct, h0()), AK0));
+  (* removal of D2 and R + compromise rotation: signed by device D1 and the new identity ID1 *)
+  event HonestSigned(r1());
   event CurrentAK(AK1);
-  out(c, (r1, sign(skD1, r1)));
-  let h1 = H(r1) in
-  out(c, sc_seal(skD1, kd1, epk(dkgen(sP, idP)), kP(), (op_ak, acct, h1, kP()), AK1));
-  (* phase 1: the removed authorities are compromised; the owner keeps working with D1 and P *)
-  phase 1;
+  out(c, (r1(), sign(skD1, r1()), sign(skI1, r1()), (spk(skI1), epk(dkI1))));
+  out(c, wrap(AK1, skI1));
+  out(c, sc_seal(skD1, kd1, epk(dkgen(sP, idP)), kP(), (op_ak, acct, h1()), AK1));
+  (* the removed authorities are compromised; the owner keeps working with D1 and P *)
   out(c, (sR, skD2, dkD2));
   ( (! in(c, (typ: bitstring, body: bitstring));
-       let e2 = (l_log, acct, seq2, h1, typ, body) in
+       let e2 = (l_log, acct, seq2, h1(), typ, body) in
        event HonestSigned(e2); out(c, sign(skD1, e2)))
   | (! in(c, (typ: bitstring, body: bitstring));
-       let e2 = (l_log, acct, seq2, h1, typ, body) in
+       let e2 = (l_log, acct, seq2, h1(), typ, body) in
        event HonestSigned(e2); out(c, sign(skgen(sP, idP), e2))) ).
 
 (* ---------- stateful client: synced the rotation before the compromise ---------- *)
-(* It is a device of the owner that can use passkey P (holds P's derived KEM key while unlocking). *)
+(* A device of the owner that can use passkey P (holds P's derived KEM key while unlocking). Its
+   state is the validated head h1 with active set {D1, P}, rotate signer D1 and ak_commit_1: it
+   validated r1 before the removed secrets leaked (see README: synchronisation by state). *)
 let Client =
-  in(c, (r: bitstring, sg: bitstring, spkS: pkey, ekS: ekey));
-  let kS = kid(spkS, ekS) in
-  if kS = kD1() || kS = kD2() || kS = kP() || kS = kR() then        (* authorised in state after g0 *)
-  if verify(sg, spkS, r) = true then
-  let (=l_log, =acct, =seq1, =h0(), =t_rotate, (kA: bitstring, kB: bitstring)) = r in
-  let h1 = H(r) in                                                  (* stored high-water mark *)
-  phase 1;
+  let h1 = h1() in
+  let kA = kD1() in let kB = kP() in let kS = kD1() in
+  let akc = H((l_akc, acct, ep1, AK1)) in
   ( (! in(c, (e: bitstring, sg2: bitstring, spk2: pkey, ek2: ekey));
        let k2 = kid(spk2, ek2) in
        if k2 = kA || k2 = kB then                                   (* authorised in state after r1 *)
@@ -182,14 +243,13 @@ let Client =
        let (=l_log, =acct, =seq2, =h1, typ: bitstring, body: bitstring) = e in
        event ClientAccept(e))
   | (! in(c, (env: bitstring, spkT: pkey, ekT: ekey));
-       let kT = kid(spkT, ekT) in
-       if kT = kA || kT = kB then                                   (* SC sender must be active *)
-       let ak = sc_open(dkgen(sP, idP), kP(), spkT, ekT, (op_ak, acct, h1, kP()), env) in
+       if kid(spkT, ekT) = kS then                                  (* sender = signer of the entry *)
+       let ak = sc_open(dkgen(sP, idP), kP(), spkT, ekT, (op_ak, acct, h1), env) in
+       if H((l_akc, acct, ep1, ak)) = akc then                      (* AK-2 *)
        event ClientAcceptAK(ak)) ).
 
 (* ---------- S2: client whose state is g0 (no rotation seen), after the compromise ---------- *)
 let ClientNoRot =
-  phase 1;
   in(c, (e: bitstring, sg: bitstring, spkS: pkey, ekS: ekey));
   let kS = kid(spkS, ekS) in
   if kS = kD1() || kS = kD2() || kS = kP() || kS = kR() then
@@ -197,29 +257,85 @@ let ClientNoRot =
   let (=l_log, =acct, =seq1, =h0(), typ: bitstring, body: bitstring) = e in
   event ClientAcceptNoRot(e).
 
-(* ---------- L1/L2: fresh client (new device unlocking with P, no stored head) ---------- *)
-let FreshClient =
-  phase 1;
-  ( (* L1: the server presents a log g0, r (seq 1) and an AK envelope for the epoch of r *)
-    ( in(c, (r: bitstring, sg: bitstring, spkS: pkey, ekS: ekey));
-      let kS = kid(spkS, ekS) in
-      if kS = kD1() || kS = kD2() || kS = kP() || kS = kR() then
-      if verify(sg, spkS, r) = true then
-      let (=l_log, =acct, =seq1, =h0(), =t_rotate, (kA: bitstring, kB: bitstring)) = r in
+(* ---------- fresh device U: joins with passkey P, then head confirmation (05 §3.1) ---------- *)
+(* U appends its own add-authority (AL-12) after prevh at seqU, runs the confirmation with code cc
+   and acts with ak only after CF-3 (UC-2). devA/devB: active device authorities at U's head;
+   src: the entry that delivered ak. *)
+let JoinConfirm(cc: bitstring, ak: bitstring, prevh: bitstring, seqU: bitstring,
+                devA: bitstring, devB: bitstring, src: bitstring) =
+  new skU: skey; new dkU: dkey;
+  let kU = kid(spk(skU), epk(dkU)) in
+  let eU = (l_log, acct, seqU, prevh, t_add, (spk(skU), epk(dkU))) in
+  event HonestSigned(eU);
+  out(c, (eU, sign(skgen(sP, idP), eU)));                           (* add-authority(U) signed by P *)
+  let hU = H(eU) in
+  let kc = kdf_conf(cc) in
+  let cid = kdf_cid(cc) in
+  let q = (cid, acct, kU, hU, hU) in                                (* Q: entry = head = U's entry *)
+  out(c, (q, mac(kc, (l_creq, q))));                                (* then U shows c *)
+  in(c, (env: bitstring, spkD: pkey, ekD: ekey, headD: bitstring, mr: bitstring));
+  let kDc = kid(spkD, ekD) in
+  if mr = mac(kc, (l_cresp, cid, acct, kU, kDc, headD, H(env))) then          (* CF-3: mac_r *)
+  if headD = hU then                                                (* log up to head_D extends U's copy *)
+  if kDc = devA || kDc = devB then                                  (* sender: active device at head_D *)
+  let (=headD, hand: bitstring) = sc_open(dkU, kU, spkD, ekD, (op_confirm, acct, hU), env) in
+  event FreshConfirmedRotate(src);
+  event FreshActs(ak).
+
+let FreshClient(cc: bitstring) =
+  (* the server presents a prefix; U derives P from its secret, finds it and checks bind (AB-2) *)
+  in(c, (g: bitstring, sgG: bitstring, sgA: bitstring, spkG: pkey, ekG: ekey, spkA: pkey, ekA: ekey));
+  let (=l_log, =acct, =seq0, =t_prefix, gk: bitstring, (a1: bitstring, a2: bitstring, a3: bitstring, a4: bitstring),
+       (bP: bitstring, bR: bitstring), akc0: bitstring) = g in
+  if a3 = kP() then
+  if bP = mac(kdf_bind(sP, idP), (l_bind, acct, gk, idP, kind_pk)) then
+  if gk = kid(spkG, ekG) then
+  if verify(sgG, spkG, g) = true then                               (* genesis identity *)
+  if a1 = kid(spkA, ekA) then
+  if verify(sgA, spkA, g) = true then                               (* genesis device authority *)
+  event FreshAcceptPrefix(gk);
+  let hg = H(g) in
+  ( (* L1: a rotate at seq 1 follows; the AK envelope names it *)
+    ( in(c, (r: bitstring, sgD: bitstring, sgI: bitstring, spkI: pkey, ekI: ekey, spkS: pkey, ekS: ekey));
+      let (kDev: bitstring, kOth: bitstring, akc: bitstring, kS: bitstring) =
+          check_rotate(r, hg, a1, a2, sgD, spkS, ekS, sgI, spkI, ekI) in
       let h1 = H(r) in
-      in(c, (env: bitstring, spkT: pkey, ekT: ekey));
-      let kT = kid(spkT, ekT) in
-      if kT = kA || kT = kB then
-      let ak = sc_open(dkgen(sP, idP), kP(), spkT, ekT, (op_ak, acct, h1, kP()), env) in
-      event FreshAcceptAKFork(ak) )
-  | (* L2: the server presents only g0 and an AK envelope for epoch 0 *)
-    ( in(c, (env: bitstring, spkT: pkey, ekT: ekey));
-      let kT = kid(spkT, ekT) in
-      if kT = kD1() || kT = kD2() || kT = kP() || kT = kR() then
-      let ak = sc_open(dkgen(sP, idP), kP(), spkT, ekT, (op_ak, acct, h0(), kP()), env) in
-      event FreshAcceptAKRollback(ak) ) ).
+      in(c, env: bitstring);
+      let ak = sc_open(dkgen(sP, idP), kP(), spkS, ekS, (op_ak, acct, h1), env) in
+      if H((l_akc, acct, ep1, ak)) = akc then
+      event FreshAcceptAKFork(ak);                                  (* unconfirmed: read-only *)
+      JoinConfirm(cc, ak, h1, seq2, kDev, kDev, r) )
+  | (* L2: the log ends with the prefix; the AK envelope from the prefix signer names the prefix *)
+    ( in(c, env: bitstring);
+      let ak = sc_open(dkgen(sP, idP), kP(), spkA, ekA, (op_ak, acct, hg), env) in
+      if H((l_akc, acct, ep0, ak)) = akc0 then
+      event FreshAcceptAKRollback(ak);                              (* unconfirmed: read-only *)
+      JoinConfirm(cc, ak, hg, seq1, a1, a2, g) ) ).
+
+(* ---------- confirming device D1 (confirmed, user present) ---------- *)
+let Confirmer(cc: bitstring) =
+  (* state: D1 validated the rotation before the compromise (head h1, active {D1, P}) *)
+  let h1 = h1() in
+  let kA = kD1() in let kB = kP() in
+  (* D1 validates U's add-authority, which extends its head *)
+  in(c, (eU: bitstring, sgU: bitstring, spkW: pkey, ekW: ekey));
+  let kW = kid(spkW, ekW) in
+  if kW = kA || kW = kB then
+  if verify(sgU, spkW, eU) = true then
+  let (=l_log, =acct, =seq2, =h1, =t_add, (spkU: pkey, ekU: ekey)) = eU in
+  let hU = H(eU) in
+  let kU = kid(spkU, ekU) in
+  (* the user types U's code c into D1 *)
+  let kc = kdf_conf(cc) in
+  let cid = kdf_cid(cc) in
+  in(c, (q: bitstring, mq: bitstring));
+  if mq = mac(kc, (l_creq, q)) then                                 (* CF-1 *)
+  let (=cid, =acct, =kU, =hU, =hU) = q in                           (* CF-2: entry and head in D1's log *)
+  let env = sc_seal(skD1, kD1(), ekU, kU, (op_confirm, acct, hU), (hU, handover)) in
+  out(c, (env, spk(skD1), epk(dkD1), hU, mac(kc, (l_cresp, cid, acct, kU, kD1(), hU, H(env))))).
 
 process
-  out(c, ((spk(skD1), epk(dkD1)), (spk(skD2), epk(dkD2)),
+  out(c, ((spk(skD1), epk(dkD1)), (spk(skD2), epk(dkD2)), (spk(skI0), epk(dkI0)),
           (spk(skgen(sP, idP)), epk(dkgen(sP, idP))), (spk(skgen(sR, idR)), epk(dkgen(sR, idR)))));
-  ( Owner | (! Client) | (! ClientNoRot) | (! FreshClient) )
+  ( Owner | (! Client) | (! ClientNoRot)
+  | (! new cc: bitstring; (FreshClient(cc) | Confirmer(cc))) )        (* one confirmation code per pair *)

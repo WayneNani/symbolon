@@ -113,7 +113,10 @@ Unconfirmed device U                                     Confirming device D (ac
   because in a forked view the removed authority itself may be an active device that would confirm.
 - CF-5 (full-loss recovery): if the user has no other device, U shows the complete authority history of the presented
   log (every addition and removal with authority names, kinds and dates) and requires an explicit confirmation by the
-  user ("I recognise this history"). This residual case is a known limit (00).
+  user ("I recognise this history"). This residual case is a known limit (00): the presented history may be a fork,
+  after its own addition, by an authority that was removed later (formal finding F2), so the display must make every
+  authority that was ever removed stand out and recommend recovery only from a device or code that the user still
+  controls.
 - CF-6 (optional, best effort): U MAY store the latest account head hash in the passkey's WebAuthn `largeBlob` and
   refuse logs that do not extend it. Head gossip with contacts or an append-only witness is planned for phase 4.
 

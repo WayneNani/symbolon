@@ -107,14 +107,22 @@ The binding tag proves that whoever knows the authority secret created the recor
 
 ```
 K_bind = HKDF(ikm = secret, salt = authority_id, info = LABEL("authority-bind"), L = 32)    # secret: prf_out or code b
-bind   = MAC(K_bind, "authority-bind", { account, genesis: genesis_kid, authority: authority_id, kind })
+bind   = MAC(K_bind, "authority-bind", { account, genesis: genesis_entry_hash, authority: authority_id, kind })
 ```
 
+`genesis_entry_hash` is the `entry_hash` (03 §1) of the account-log genesis entry, not only the genesis kid: every
+authority that was ever active held AK0 and therefore the identity-0 key, so a removed authority could fabricate a new
+genesis with the genuine kid (formal finding F2, `spec/formal/README.md`). The genesis entry exists before any
+passkey or recovery record is added, so the hash is always available when the tag is created.
+
 - AB-1: `bind` is REQUIRED in records of kind passkey and recovery and absent for devices.
-- AB-2: a client that derives an authority from a secret MUST recompute `bind` over the account id and genesis kid of
-  the presented log and stop on mismatch (`logs.ErrBinding`) before opening any envelope.
-- AB-3: the server cannot produce a valid `bind` for a different account or genesis without the secret. A fresh client
-  is still exposed to a consistent **old** state of the genuine account (rollback limit, 00).
+- AB-2: a client that derives an authority from a secret MUST recompute `bind` over the account id and the genesis
+  entry hash of the presented log and stop on mismatch (`logs.ErrBinding`) before opening any envelope. Clients
+  (including fresh ones) also enforce AL-2 (an authority kid never equals an identity kid).
+- AB-3: the server cannot produce a valid `bind` for a different account or a different genesis entry without the
+  secret. A fresh client is still exposed to histories that extend the genuine genesis: a consistent old state, or a
+  fork signed by an authority that was active at the fork point and was removed later (e.g. a stolen device). Head
+  confirmation (05 §3.1) closes this; full-loss recovery without any other device (CF-5) keeps it as a residual limit.
 
 ### 3.5 Passkeys without PRF (login-only credentials)
 

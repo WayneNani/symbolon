@@ -23,7 +23,12 @@ Draft 1. Decided issues are kept at the bottom for traceability.
 | OI-18 | Emergency access: Shamir k-of-n, waiting time, veto, new account-log entry types | 05 §14 | Specify and model | phase 3 |
 | OI-19 | Cost of re-anchoring and vault rotations after an account rotation for users in many vaults; batching | 03 §7, 05 §6 | Measure in phase 2 | phase 2 |
 | OI-20 | Support of WebAuthn `largeBlob` across platforms (CF-6) | 05 §3.1 | Part of the PRF matrix | phase 1 |
-| OI-21 | Item schema (`Field`, `AttachmentRef`, type-specific maps, `state-checkpoint`) | 04 §1 | Write with AP 1.3 | phase 1 |
+| OI-21 | Item schema (`Field`, `AttachmentRef`, type-specific maps, `state-checkpoint`) | 04 §1 | Implemented in `core/items/plain.go`; write it back into 04 §1 (pin and `state-checkpoint` types still missing) | phase 1 |
+| OI-22 | NFC check (EN-4) needs a Unicode normaliser: approve `golang.org/x/text/unicode/norm` (Go team) or restrict text | 01 EN-4 | Decision: approve x/text, add a `core/text` validator used by the decoders | phase 1 |
+| OI-23 | Attachments are bound to `rev` (AT-1), so every new item revision re-encrypts all attachments; bind chunks to the attachment id and carry the attachment key across revisions | 04 §5, 02 §11 | Spec change + vectors | phase 1 |
+| OI-24 | Client state (07) must persist per-vault seen `ik_kid`s (IT-5) and per-author account-log positions (HD-6), not only (vault, seq, hash) | 07 | Extend the ClientState schema with `core/sync` | phase 1 |
+| OI-25 | Revisions after a tombstone: allowed (undelete) or rejected? Currently allowed | 04 §1 | Decide with the trash/retention design (OI-5) | phase 1 |
+| OI-26 | AN-1 alternative anchor ("a later entry by another principal removes A's rights") not implemented at head level | 04 HD, 03 AN | Implement in `core/sync` with log knowledge | phase 1 |
 
 ## Decided in draft 1
 

@@ -1,27 +1,37 @@
 (* ======================================================================
-   M1  Device pairing  (review-draft0 C2; supersedes 05 §3 of draft 0)
+   M1  Device pairing  (spec draft 1: 05 §3, PR-1..PR-6; review-draft0 C2)
    ======================================================================
 
-   Protocol (C2):
-     N (new device)                              E (existing, unlocked device)
-       authority bundle bN = {sig, kem}  (A6)
-       pairing code p (A10, 130 bit)  ==== out of band (typed / QR) ====>  p
-       K_p = KDF(p)                                                       K_p = KDF(p)
-       upload  bN, MAC(K_p, "upload" | account | bN)  --- server --->     check MAC
-                                                                          (shows N's name, appends add-authority)
-                    <--- server ---  SC(E -> N, ctx = {pair, account, kid(bN)}, payload = {AK, head})
-                                     MAC(K_p, "confirm" | account | bN | kid_E | head)
-       open SC with E's bundle (kid_E = kid(bundle_E)), check MAC, accept (kid_E, head, AK)
+   Protocol (05 §3):
+     N (new device)                                         E (existing, unlocked device)
+       authority id a, bundle B_N (A6), pairing code p (A10)
+       K_p = HKDF(p, "pairing"), pid = HKDF(p, "pairing-id")
+       U = {pairing: pid, account, authority: a, bundle: B_N}
+       upload U, mac_u = MAC(K_p, "pairing-upload", U)   --server-->
+       then show p  ===== typed by the user (out of band) =====>  p
+                                                            PR-1: verify mac_u, U.account = own account
+                                                            append add-authority(a, B_N) at seq s;
+                                                            head = entry_hash of that entry
+                                                            env = SC(E -> B_N, ctx {op: "ak", account,
+                                                                     entry: head, pairing: pid},
+                                                                     {ak, handover})
+                                                            mac_c = MAC(K_p, "pairing-confirm",
+                                                                {pid, account, a, kid(B_N), sender: kid(E),
+                                                                 head, H(env)})
+                                    <--server--  {env, mac_c, head}
+       PR-2: verify mac_c with own pid/account/a/B_N and env.sender, head, H(env)
+       PR-3: fetch the log; the entry with hash head is add-authority(a, B_N) signed by env.sender
+       PR-4: open env with E's bundle; accept (kid(E), head, AK)
 
    Adversary: the server is the Dolev-Yao attacker. It controls channel c (all uploads, envelopes,
-   stored bundles, log heads). It does NOT control the out-of-band transfer of p (00 "Adversary": the
-   user's eyes/hands between two devices on the desk are not under server control).
+   stored bundles, log entries and heads). It does NOT control the out-of-band transfer of p (00
+   "Adversary": the user's eyes/hands between two devices on the desk are not under server control).
 
    Properties proved
      (P1) secrecy of AK, also when p and E's long-term keys leak AFTER pairing (phase 1);
      (P2) N -> E authentication: E accepts a bundle only if an honest N uploaded exactly it
           (injective);
-     (P3) E -> N authentication: N accepts (bN, kid_E, head, AK) only if an honest E sent exactly
+     (P3) E -> N authentication: N accepts (B_N, kid_E, head, AK) only if an honest E sent exactly
           this tuple to exactly this N (injective agreement on the whole transcript);
      (S1) sanity: without E's confirmation MAC the server impersonates E (expected attack);
      (S2) sanity: without N's upload MAC the server substitutes its own bundle and obtains AK
@@ -36,8 +46,13 @@
      - KDF and MAC = free constructors (PRF / unforgeable MAC); p has 130 bits so it is modelled as
        an unguessable name (no offline guessing in the symbolic model; 130 bits justify this).
      - Out-of-band transfer of p: scoping (one ceremony = one N, one E, one p).
-     - The account log head is a fresh public value per pairing session (the server knows every
-       head; the property is that N accepts exactly the head E sent, not an older one).
+     - The account log before E's add-authority is abstracted to a fresh public predecessor hash per
+       session; the add-authority entry is (label, account, prev, type, a, B_N) signed by E, so head =
+       H(entry) is a fresh public value per pairing (the server knows every head; the property is that
+       N accepts exactly the head E created, not an older one).
+     - The encrypted device name, storage hints, timestamps, the handover's content and ak_commit
+       (AK-2) are not modelled; the handover is represented by the head it carries. PR-5/PR-6
+       (single use, UI text) are not modelled.
    ====================================================================== *)
 
 free c: channel.
@@ -66,10 +81,11 @@ reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstr
       hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
 
 fun kdf_pair(bitstring): key.                         (* K_p = HKDF(p, info = LABEL("pairing")) *)
+fun kdf_pid(bitstring): bitstring.                    (* pid = HKDF(p, info = LABEL("pairing-id")) *)
 fun mac(key, bitstring): bitstring.
 
-(* labels (01 §7 / A1) *)
-const l_sc, l_upload, l_confirm, op_pair: bitstring.
+(* labels (01 §7 / A1); the two MAC labels are distinct (PR-2) *)
+const l_sc, l_log, l_upload, l_confirm, op_ak, t_add: bitstring.
 
 (* ---------- SC (A8) ---------- *)
 letfun sc_seal(skS: skey, kidS: bitstring, ekR: ekey, kidR: bitstring, ctx: bitstring, payload: bitstring) =
@@ -122,42 +138,48 @@ query attacker(AKs2).
 (* ---------- roles ---------- *)
 
 (* Existing device E with long-term authority keys (skE, dkE). One pairing per session. *)
-(* checkup = false is the sanity variant S2 (E does not check N's MAC); AK is the account key E holds. *)
-let DeviceE(skE: skey, dkE: dkey, p: bitstring, checkup: bool, AK: bitstring) =   (* p: typed / scanned by the user *)
+(* checkup = false is the sanity variant S2 (E does not check mac_u); AK is the account key E holds. *)
+let DeviceE(skE: skey, dkE: dkey, p: bitstring, checkup: bool, AK: bitstring) =   (* p: typed by the user *)
   let kp = kdf_pair(p) in
-  in(c, (bN: bitstring, m1: bitstring));              (* N's upload, relayed by the server *)
+  let pid = kdf_pid(p) in
+  in(c, (u: bitstring, mu: bitstring));               (* U and mac_u, fetched from the server by pid *)
+  let (=pid, =account, a: bitstring, bN: bitstring) = u in          (* PR-1: U.account = own account *)
   let (spkN: pkey, ekN: ekey) = bN in
-  if checkup = false || m1 = mac(kp, (l_upload, account, bN)) then
+  if checkup = false || mu = mac(kp, (l_upload, u)) then             (* PR-1: verify mac_u *)
   event EAcceptN(AK, bN);
   let kidN = kid(spkN, ekN) in
   let kidE = kid(spk(skE), epk(dkE)) in
-  new head: bitstring;                                 (* account-log head after add-authority(N) *)
-  out(c, head);                                        (* the server stores the log: head is public *)
+  new prev: bitstring; out(c, prev);                  (* hash of the previous log entry (public) *)
+  let entry = (l_log, account, prev, t_add, a, bN) in (* add-authority(a, B_N) at seq s *)
+  let sgE = sign(skE, entry) in
+  out(c, (entry, sgE));                               (* appended to the log on the server *)
+  let head = H(entry) in
   event ESend(bN, kidE, head, AK);
-  let ctx = (op_pair, account, kidN) in
-  out(c, (sc_seal(skE, kidE, ekN, kidN, ctx, (AK, head)),
-          spk(skE), epk(dkE),                          (* E's bundle, delivered by the server *)
-          mac(kp, (l_confirm, account, bN, kidE, head)))).
+  let env = sc_seal(skE, kidE, ekN, kidN, (op_ak, account, head, pid), (AK, head)) in
+  out(c, (env, spk(skE), epk(dkE), head,
+          mac(kp, (l_confirm, pid, account, a, kidN, kidE, head, H(env))))).
 
 (* New device N. checkmac = true: protocol as specified; false: sanity variant (S1). *)
 let DeviceN(p: bitstring, checkmac: bool) =
-  new skN: skey; new dkN: dkey;
+  new skN: skey; new dkN: dkey; new a: bitstring;
   let bN = (spk(skN), epk(dkN)) in
   let kidN = kid(spk(skN), epk(dkN)) in
   let kp = kdf_pair(p) in
-  (
-    event NUpload(bN);
-    out(c, (bN, mac(kp, (l_upload, account, bN))));
-    in(c, (env: bitstring, spkE: pkey, ekE: ekey, m2: bitstring));
-    let kidE = kid(spkE, ekE) in
-    let ctx = (op_pair, account, kidN) in
-    let (akr: bitstring, head: bitstring) = sc_open(dkN, kidN, spkE, ekE, ctx, env) in
-    if checkmac then
-      (if m2 = mac(kp, (l_confirm, account, bN, kidE, head)) then
-         event NAccept(bN, kidE, head, akr))
-    else
-      event NAcceptNoMac(bN, kidE, head, akr)
-  ).
+  let pid = kdf_pid(p) in
+  let u = (pid, account, a, bN) in
+  event NUpload(bN);
+  out(c, (u, mac(kp, (l_upload, u))));
+  in(c, (env: bitstring, spkE: pkey, ekE: ekey, head: bitstring, mc: bitstring));
+  let (kidE: bitstring, =kidN, ctx: bitstring, ct: bitstring) = env in
+  if checkmac = false || mc = mac(kp, (l_confirm, pid, account, a, kidN, kidE, head, H(env))) then   (* PR-2 *)
+  in(c, (entry: bitstring, sgE: bitstring));                          (* PR-3: the log from the server *)
+  if H(entry) = head then
+  let (=l_log, =account, prev: bitstring, =t_add, =a, =bN) = entry in
+  if kid(spkE, ekE) = kidE then
+  if verify(sgE, spkE, entry) = true then                             (* signed by env.sender *)
+  let (akr: bitstring, =head) = sc_open(dkN, kidN, spkE, ekE, (op_ak, account, head, pid), env) in   (* PR-4 *)
+  if checkmac then event NAccept(bN, kidE, head, akr)
+  else event NAcceptNoMac(bN, kidE, head, akr).
 
 (* One pairing ceremony between an honest existing device E and a new device N. *)
 let Pairing(skE: skey, dkE: dkey, checkmac: bool, checkup: bool, ak: bitstring) =

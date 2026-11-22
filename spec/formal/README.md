@@ -19,17 +19,18 @@ PROVERIF="distrobox-host-exec podman run --rm -v $PWD:/work:Z localhost/symbolon
 `run.sh` runs every `*.pv`, collects the `RESULT` lines and compares them with the `(* EXPECT: <substring> => true|false *)`
 comment above each query. It fails on any "cannot be proved", on any expected result not met and on any attack not
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
-removed) or **documented limits**. ProVerif 2.05; the three models together run in about 45 s (M4 ≈ 40 s, M1 and M2
-under 1 s each).
+removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
+vacuous) or **documented limits**. ProVerif 2.05; the three models together run in about 2.5 min (M4 ≈ 2 min, M1 and
+M2 about 1 s each). The models follow spec draft 1.
 
 ## Status
 
 | Model | Protocol | File | Status |
 |---|---|---|---|
-| M1 | Device pairing (review C2) | `m1-pairing.pv` | done, all properties proved |
+| M1 | Device pairing (05 §3, PR-1…PR-4) | `m1-pairing.pv` | done, all properties proved |
 | M2 | Signcryption and grant (A8, H4) | `m2-signcryption.pv` | done, all properties proved |
 | M3 | Log validation incl. quorum (03) | – | planned (before AP 2.5): a grant is accepted only if a sequence of authorised entries leads to it; quorum entries need t distinct admins |
-| M4 | Authorities, recovery codes, AK rotation (C1) | `m4-authorities-recovery.pv` | done; properties proved for clients that saw the rotation; **finding F1** for fresh clients |
+| M4 | Authorities, recovery codes, AK rotation, head confirmation (C1, 05 §3.1, 07 §4) | `m4-authorities-recovery.pv` | done; F1 fix (head confirmation) proved; L1/L2 kept as the residual full-loss limit; remark F2 |
 | M5 | Removal and epochs (05 §7) | – | planned (before AP 2.5): removed member does not learn TK of later epochs (G7) |
 | M6 | External share link (05 §11) | – | planned (before AP 2.7): secrecy without `K_link`; with password, link alone insufficient |
 | M7 | Request link (05 §12) | – | planned (before request links): secrecy given the fragment-pinned key; explicit non-property: sender authenticity |
@@ -49,29 +50,31 @@ under 1 s each).
 
 ## M1 — pairing (`m1-pairing.pv`)
 
-Protocol as in review C2: N creates its authority bundle and a pairing code `p`; `K_p = KDF(p)`; N uploads
-`bN, MAC(K_p, "upload" | account | bN)`; E checks it and replies with `SC(E → N, ctx = {pair, account, kid(bN)},
-payload = {AK, head})` and `MAC(K_p, "confirm" | account | bN | kid_E | head)`; N opens the SC with E's bundle and
-checks the MAC.
+Protocol as in 05 §3 (draft 1): N creates authority id `a`, bundle `B_N` and pairing code `p`; `K_p = KDF(p,
+"pairing")`, `pid = KDF(p, "pairing-id")`; N uploads `U = {pid, account, a, B_N}` with `mac_u = MAC(K_p,
+"pairing-upload", U)`; E checks it (PR-1), appends `add-authority(a, B_N)` with head = its entry hash, and replies
+with `env = SC(E → B_N, ctx {op: "ak", account, entry: head, pairing: pid}, {ak, handover})` and `mac_c = MAC(K_p,
+"pairing-confirm", {pid, account, a, kid(B_N), kid(E), head, H(env)})`. N checks `mac_c` (PR-2), checks that the log
+entry with hash `head` is `add-authority(a, B_N)` signed by `env.sender` (PR-3) and opens `env` (PR-4).
 
 | ID | Query | Result |
 |---|---|---|
 | P1 | `attacker(AK)`: secrecy of AK, also when `p` **and** E's long-term keys leak after the pairing (phase 1) | true (secret) |
 | P2 | `inj-event(EAcceptN(AK, bN)) ==> inj-event(NUpload(bN))`: E accepts only the bundle an honest N uploaded, once | true |
 | P3 | `inj-event(NAccept(bN, kid_E, head, AK)) ==> inj-event(ESend(bN, kid_E, head, AK))`: N accepts exactly E's identity, E's log head and E's AK, in exactly this pairing | true |
-| S1 | sanity: N without E's confirmation MAC accepts a server-chosen identity, head and AK | false (attack, as expected) |
-| S2 | sanity: E without the check of N's MAC sends AK to a server-chosen bundle (separate key `AKs2`) | false (attack, as expected) |
+| S1 | sanity: N without the check of `mac_c` accepts a server-chosen identity, head and AK (PR-3 alone does not help: the server signs its own entry) | false (attack, as expected) |
+| S2 | sanity: E without the check of `mac_u` sends AK to a server-chosen bundle (separate key `AKs2`) | false (attack, as expected) |
 
 Model-specific choices: the out-of-band transfer of `p` is modelled by **scoping** (each ceremony creates `p` and
 gives it to one N and one E process). A `[private]` channel would be equivalent in the real world but ProVerif's
 abstraction lets a private message be received many times, which makes the injectivity proof fail spuriously. The log
-head is a fresh public value per session (the server knows all heads; the property is that N gets E's current head,
-not an older one). E's direction can only agree on `bN`: N learns `kid_E` and the head after its upload, and the
-protocol has no third message.
+before E's entry is a fresh public predecessor hash per session, so the head is a fresh public value (the server knows
+all heads; the property is that N gets E's current head, not an older one). E's direction can only agree on `B_N`: N
+learns `kid_E` and the head after its upload, and the protocol has no third message. Not modelled: the encrypted
+device name, storage hints, the handover content, `ak_commit` (AK-2), PR-5/PR-6 (single use, UI).
 
-Requirements the proof relies on (should be explicit in the spec): the two MACs are domain-separated (different
-labels, here `upload`/`confirm`) and both include the account id; the confirm MAC covers `bN`, `kid_E` and `head`;
-N uses a bundle with `kid(bundle) = kid_E` to verify the SC signature.
+The requirements the proof relies on are now in the spec (PR-2): distinct MAC labels, account id in both MACs, the
+confirm MAC covers `B_N`, `kid_E` and the head (draft 1 also adds `pid`, `a` and `H(env)`, all modelled).
 
 ## M2 — signcryption and grant (`m2-signcryption.pv`)
 
@@ -98,67 +101,87 @@ names; in the malicious-admin process the epoch name is created **after** the at
 ProVerif learns that an epoch has one commit. Replays of a genuine envelope to the same member are harmless, so the
 authentication is non-injective by design.
 
-## M4 — authorities, recovery codes, rotation (`m4-authorities-recovery.pv`)
+## M4 — authorities, recovery codes, rotation, head confirmation (`m4-authorities-recovery.pv`)
 
-Account with four authorities: D1 (device, random keys), D2 (device, random keys), P (PRF passkey, A9 keys from its
-secret) and R (recovery code, A9 keys from the code bits); the genesis entry is pinned by the clients. Phase 0: `AK0`
-is delivered by SC from D1 to D2, P and R (envelopes are public and kept by the server forever); the owner removes D2
-and R and rotates (`rotate` entry at seq 1 naming the new active set {D1, P}, signed by D1; `AK1` by SC to P, with
-`ctx` bound to the rotate entry's hash); a stateful client syncs and stores the head. Phase 1: R's code and D2's keys
-leak; the owner keeps signing seq-2 entries with D1 and P.
+Account with four authorities: D1 (device, random keys), D2 (device), P (PRF passkey, A9 keys from its secret) and R
+(recovery code, A9 keys from the code bits). The genuine prefix (genesis plus the add-authority entries, collapsed into
+one entry signed by the epoch-0 identity and D1) carries the authority list, bind tags for P and R (AB-1) and
+`ak_commit_0`; AK0 reaches D2, P and R by SC from D1 naming the entry (AK-3); the identity-0 seed is stored as
+`Wrap(AK0, …)` (ID-K1). The owner removes D2 and R and rotates: `rotate` (active {D1, P}, `ak_commit_1`, new
+identity ID1) signed by D1 **and** ID1 (03 §4.2); AK1 by SC(D1 → P) naming the rotate entry. Then D2's keys and R's
+code leak. The owner keeps signing with D1 and P. A **fresh device U** unlocks with P on whatever log the server
+presents (genuine, forked after the prefix, rolled back to the prefix, or fabricated), checks `bind` (AB-2), AK-3 and
+`ak_commit` (AK-2), appends its own `add-authority` signed by P (AL-12) and runs the head confirmation of 05 §3.1 with
+D1: code `c` typed into D1, `Q`/`mac_q` (CF-1), D1 checks `Q.entry` and `Q.head` against its validated log (CF-2),
+`SC(D1 → U, ctx {op: "confirm", account, entry})` and `mac_r`; U checks `mac_r`, that D1's head extends its copy and
+that the sender is an active device at that head (CF-3). Only then does U act (UC-2).
 
 | ID | Query | Result |
 |---|---|---|
-| R1 | `attacker(AK1)`: secrecy of AK' against the holder of the removed authorities' secrets and all old envelopes | true (secret) |
-| R2 | a client that has seen the rotation accepts a later entry only if an honest remaining authority signed it (removed authorities cannot sign accepted entries) | true |
-| R3 | that client accepts as the new AK only the genuine `AK1` (the removed authorities cannot inject an AK') | true |
+| R1 | secrecy of AK1 and of the epoch-1 identity key against the holder of the removed authorities' secrets and all old envelopes and wraps | true (secret) |
+| R2 | a device that has seen the rotation accepts a later entry only if an honest remaining authority (or the honest new device, with P) signed it | true |
+| R3 | that device accepts as the epoch-1 AK only the genuine AK1 | true |
+| B1 | AB-3: a fresh client accepts only a log with the genuine genesis kid | true (but see F2) |
+| **C1** | **F1 fix:** a fresh client that completed head confirmation acts only with the genuine current AK1 — never with a forked, rolled-back or fabricated AK | **true** |
+| **C2** | the confirmed fresh client's AK came from the entry the honest owner signed (its log is the genuine one) | **true** |
+| — | reachability: the honest confirmation completes (C1/C2 are not vacuous) | `not event(FreshActs)` false, as expected |
 | S1 | sanity: without rotation the holder of a removed authority learns the AK in use (`AK0`) | false (attack) |
-| S2 | sanity: a client whose state shows no rotation accepts entries signed by the removed authority | false (attack) |
-| L1 | **known limit / finding F1**: a fresh client (no stored head) accepts an AK not created by the owner — fork | false (attack) |
-| L2 | **known limit / finding F1**: same — rollback to the genesis state | false (attack) |
+| S2 | sanity: a device whose state shows no rotation accepts entries signed by the removed authority | false (attack) |
+| L1 | **residual limit (F1)**: an *unconfirmed* fresh client holds a forked AK — the only state available in full-loss recovery (CF-5) | false (attack) |
+| L2 | **residual limit (F1)**: same with a rollback to the prefix (AK0, known to the removed authority) | false (attack) |
 
-Model-specific choices: a bounded chain (genesis, one rotate, one later entry), the rotate body lists the new active
-set (size 2), seq values are constants. The stateful client checks that the SC sender of the new AK is active after
-the rotation (03 §2 rule 4 is stricter: the sender must be a signer of the entry). The scenario uses D1 as the acting
-authority; recovery with the code itself (R signs the `rotate` that removes R) gives the same result for clients
-that saw the rotation, because R is no longer active in their state (argued, not a separate run).
+Model-specific choices:
+- Bounded chain: prefix, one rotate, one later entry; seq values are constants; positions in the authority list encode
+  the kind (first two are devices). The fresh client handles one entry after the prefix, so the fork it sees is
+  signed by a removed **device** (D2). A fork by R alone needs one more entry (R adds an attacker device that signs
+  the `rotate`) and is not run; the confirmation argument does not depend on who signed the fork.
+- The removal entries (`remove-authority`, AL-4) are folded into the `rotate` body (active set); before the
+  compromise only honest authorities sign, so this loses nothing.
+- **No phases.** "The stateful device validated r1 before the removed secrets leaked" is modelled by starting the
+  stateful device (and the confirming device D1) from that validated state (head h1, active set, rotate signer,
+  `ak_commit_1`); the secrets leak at once. With ProVerif phases the larger draft-1 terms made saturation explode
+  (every public hypothesis exists in a phase-0 and a phase-1 variant; > 10 min without result). The encodings are
+  equivalent for these properties: before the leak only honest authorities sign, so r1 is the only rotate a device
+  could have validated. Secrecy and correspondence queries are grouped so the clauses are saturated once per group.
+- The code `c` goes to exactly one fresh client and one confirming device (scoping, as in M1). D1's head after
+  validating U's entry is that entry, and U requires `head_D` = its own entry (bounded form of "extends its copy").
+- Not modelled: the handover content, names and the history display of CF-5, CF-6 (`largeBlob`), AL-2's separation
+  of authority and identity kids (the attacker has device keys of its own, so it does not need the violation the
+  trace happens to use), fork resolution (05 §5), recovery with the code itself as acting authority.
 
 ## Findings
 
-### F1 (M4, genuine gap): a removed authority plus the server can fork or roll back a *fresh* client
+### F1 (M4): a removed authority plus the server can fork or roll back a fresh client — fixed in draft 1
 
-Attack (L1, trace found by ProVerif): after D2 (a stolen phone) has been removed and AK rotated, the thief gives D2's
-keys to the server. A new device of the owner unlocks with the PRF passkey P and has no stored log head. The server
-serves a forked log: genesis (genuine) and an alternative seq-1 `rotate`, signed by D2 — which **was** active after
-genesis — that adds an attacker authority; the attacker authority sends `SC(attacker → P, AK_fake)`. The fresh client
-validates this log correctly and accepts `AK_fake`. L2 is the simpler variant: the server shows only genesis and an
-epoch-0 envelope signed by D2 with an attacker-chosen AK. The same works with a removed or used recovery code, and
-for an existing device that had not synced the rotation before the removed secret leaked.
+Found on draft 0 (L1, L2): after D2 (a stolen phone) has been removed and AK rotated, the thief gives D2's keys to the
+server. A new device that unlocks with the PRF passkey and has no stored head is shown a log in which D2 is still
+active (a forked `rotate` signed by D2, or the state before the rotation) and accepts an attacker-chosen AK (or AK0).
+Everything entered on that device would then be readable by the attacker. Paired devices are not affected (the head
+comes authenticated by `mac_c`).
 
-Consequence: the genuine `AK1` stays secret (R1) and synced devices are safe (R2, R3), but everything the user enters
-or edits on the forked device (new items, re-shares, a new passkey wrap) is under keys the attacker knows, and the
-forked log can show the user an account state of the attacker's choosing. Removal plus rotation therefore does not
-neutralise a removed authority towards fresh clients; the 00 known limits "full rollback on a fresh client" and
-"forking" understate this, because they read as consistency problems while here they become a confidentiality
-problem for new data. A paired device (M1) is not affected: pairing hands over the authenticated head.
+Draft 1 fix (05 §3.1, 07 §4 UC-1…UC-4, AL-12, AK-3, AB-1…AB-3): devices that joined without pairing start
+unconfirmed and read-only; a device the user holds confirms their head over a code-authenticated channel; AK
+envelopes name their entry. **C1 and C2 prove the fix:** a confirmed fresh client acts only with the genuine AK1, on
+the genuine log. **L1/L2 remain false by design** and state the residual limit: an unconfirmed client holds the
+attacker's AK (it must not act, UC-2), and in full-loss recovery with no other device only CF-5 (the user inspects the
+history) is available, which the symbolic model cannot credit. Further mitigation is CF-6 (`largeBlob`) and the
+phase-4 witnesses.
 
-Proposed fix (in order of value):
-1. **Fresh devices start unconfirmed.** A device that joined by passkey or recovery code (not by pairing) must not
-   create or modify items, grants or wraps until its account-log head is confirmed by another active device of the
-   account (head cross-check over SC, i.e. the Phase 2 cross-check of H1, made mandatory for this case and moved to
-   Phase 1). Until then it shows "unconfirmed device". When the user has no other device (full-loss recovery), it
-   shows the authority history (removals with dates) and requires explicit confirmation; this residual case is stated
-   as a known limit.
-2. **Bind envelopes to the log position.** AK envelopes use `ctx = {op: "ak", account, entry_hash}` of the entry that
-   created them (as in the model), so envelopes cannot be mixed across histories; the client checks that the sender
-   signed that entry (03 §2 rule 4).
-3. **Persist heads where the authenticator can.** Optionally store the latest head hash in the passkey (WebAuthn
-   `largeBlob`) and refuse logs that do not extend it; best effort only, not all platforms support it.
-4. **External witnesses (Phase 3/4).** Head gossip with the user's contacts or an append-only witness turns the fork
-   into a detectable event even for full-loss recovery.
+### F2 (M4, new, minor): the bind tag binds the genesis *kid*, and the genesis identity key is known to removed authorities
 
-The queries L1/L2 stay in the suite marked `=> false` as the precise statement of the limit; when fix 1 is specified,
-the fresh client will be modelled as "unconfirmed" and the queries changed to the confirmed client.
+ProVerif's L1 trace on draft 1 does not fork the genuine log; it **fabricates a new genesis entry** with the genuine
+genesis kid: every authority ever active held `AK0`, the identity-0 seed is stored as `Wrap(AK0, …)` (ID-K1), so a
+removed authority can sign new genesis entries as identity 0. The passkey's `bind` tag (02 §3.4) covers `{account,
+genesis kid, authority, kind}`, so it verifies on the fabricated log too (B1 is true but says only "genuine genesis
+kid", not "genuine genesis entry"). AB-3 states the remaining exposure as "a consistent **old** state of the genuine
+account"; with a removed authority it is in fact an **arbitrary** history (any authority list, names, removals), which
+matters for CF-5, where the user judges exactly that history. Head confirmation (C1) is unaffected.
+
+Proposed hardening: let `bind` cover the genesis **entry hash** (`{account, genesis: entry_hash(genesis), authority,
+kind}`; the genesis entry exists before any passkey or code is added), and state in AB-3/CF-5 that a removed authority
+can still fork after its own addition, so the CF-5 history is trustworthy only up to the most recent removal the user
+remembers. Fresh clients should also enforce AL-2 (authority kid ≠ identity kid); the trace uses such a violation, but
+the attack works without it.
 
 ### Remarks (no flaw)
 
@@ -176,7 +199,7 @@ the fresh client will be modelled as "unconfirmed" and the queries changed to th
   perfectly binding anyway.
 - **Timing**, side channels, rate limiting of recovery-wrap downloads.
 - **Rollback and fork detection** (G6) beyond what M4 states: high-water marks are modelled only as "the client stored
-  the head"; detection by comparing heads is tested in the harness.
+  the head"; gossip (07 §7), fork resolution (05 §5) and detection by comparing heads are tested in the harness.
 - **CBOR parsing** and canonicality (A12, strict decoding): assumed injective; tested by fuzzing and the differential
   CBOR test.
 - **Strict Ed25519 verification**, small-order keys (A5), ML-DSA details: implementation tests (Wycheproof).

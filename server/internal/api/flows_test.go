@@ -1,0 +1,615 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/server/internal/auth"
+	"github.com/WayneNani/symbolon/server/internal/store"
+	symbolonv1 "github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1"
+)
+
+func appendEntry(seq uint64, prev []byte) (*symbolonv1.LogAppend, []byte) {
+	h := randBytes(32)
+	return &symbolonv1.LogAppend{Seq: seq, PrevHash: prev, EntryHash: h, Entry: []byte("entry")}, h
+}
+
+func TestAccountLog(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+
+	prev := alice.genesisHash
+	for seq := uint64(1); seq <= 3; seq++ {
+		entry, h := appendEntry(seq, prev)
+		must(alice.acct.AppendAccountLogEntry(ctx, req(&symbolonv1.AppendAccountLogEntryRequest{Entry: entry})))
+		prev = h
+	}
+
+	t.Run("one write per position", func(t *testing.T) {
+		entry, _ := appendEntry(3, randBytes(32))
+		_, err := alice.acct.AppendAccountLogEntry(ctx, req(&symbolonv1.AppendAccountLogEntryRequest{Entry: entry}))
+		expect(t, "append with a stale prev", err, connect.CodeFailedPrecondition)
+		var stored []byte
+		if err := e.db.Admin.QueryRow(ctx, "select entry_hash from app.log_entries where log_id = $1 and seq = 2",
+			alice.account).Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		entry, _ = appendEntry(3, stored)
+		_, err = alice.acct.AppendAccountLogEntry(ctx, req(&symbolonv1.AppendAccountLogEntryRequest{Entry: entry}))
+		expect(t, "second write at seq 3", err, connect.CodeAborted)
+	})
+	t.Run("no gaps", func(t *testing.T) {
+		entry, _ := appendEntry(9, prev)
+		_, err := alice.acct.AppendAccountLogEntry(ctx, req(&symbolonv1.AppendAccountLogEntryRequest{Entry: entry}))
+		expect(t, "append at seq 9", err, connect.CodeFailedPrecondition)
+	})
+	t.Run("genesis shape is validated", func(t *testing.T) {
+		_, err := alice.acct.AppendAccountLogEntry(ctx, req(&symbolonv1.AppendAccountLogEntryRequest{
+			Entry: &symbolonv1.LogAppend{Seq: 0, PrevHash: randBytes(32), EntryHash: randBytes(32), Entry: []byte("x")}}))
+		expect(t, "seq 0 with prev_hash", err, connect.CodeInvalidArgument)
+		_, err = alice.acct.AppendAccountLogEntry(ctx, req(&symbolonv1.AppendAccountLogEntryRequest{}))
+		expect(t, "no entry", err, connect.CodeInvalidArgument)
+	})
+	t.Run("paging", func(t *testing.T) {
+		res := must(alice.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{FromSeq: 0, PageSize: 2})))
+		if len(res.Msg.GetEntries()) != 2 || !res.Msg.GetHasMore() || res.Msg.GetEntries()[0].GetSeq() != 0 {
+			t.Fatalf("page 1: %d entries, more %v", len(res.Msg.GetEntries()), res.Msg.GetHasMore())
+		}
+		res = must(alice.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{FromSeq: 2})))
+		if len(res.Msg.GetEntries()) != 2 || res.Msg.GetHasMore() || !bytes.Equal(res.Msg.GetEntries()[1].GetEntryHash(), prev) {
+			t.Fatalf("page 2: %v", res.Msg)
+		}
+	})
+	t.Run("another account sees only its own log", func(t *testing.T) {
+		bob := e.signUp("bob")
+		res := must(bob.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{})))
+		if len(res.Msg.GetEntries()) != 1 || !bytes.Equal(res.Msg.GetEntries()[0].GetEntryHash(), bob.genesisHash) {
+			t.Fatalf("bob sees %d entries", len(res.Msg.GetEntries()))
+		}
+	})
+}
+
+func TestCreateAccount(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	anon := e.anonymous()
+	keys := crypto.GenerateAuthorityKeys()
+	account, authority := randID(), randID()
+	create := func(inv, handle string, signer *crypto.AuthorityKeys) error {
+		msg := auth.SignInMessage(origin, account[:], authority[:], auth.InviteHash(inv), keys.Kid())
+		sig := must(signer.Sign(auth.LabelSignIn, msg))
+		_, err := anon.auth.CreateAccount(ctx, req(&symbolonv1.CreateAccountRequest{InviteToken: inv, AccountId: account[:],
+			Handle: handle, AuthorityId: authority[:], Bundle: keys.Bundle().Bytes(), Signature: sig.Bytes(),
+			Genesis: &symbolonv1.LogAppend{EntryHash: randBytes(32), Entry: []byte("g")}}))
+		return err
+	}
+	unknown, _ := auth.NewToken()
+	expect(t, "unknown invite", create(unknown, "carol", keys), connect.CodePermissionDenied)
+	inv := e.invite()
+	expect(t, "signature by another key", create(inv, "carol", crypto.GenerateAuthorityKeys()), connect.CodeUnauthenticated)
+	expect(t, "valid", create(inv, "carol", keys), 0)
+	expect(t, "invite used twice", create(inv, "carol2", keys), connect.CodePermissionDenied)
+	e.signUp("dave")
+	account = randID()
+	expect(t, "taken handle", create(e.invite(), "dave", keys), connect.CodeAlreadyExists)
+	expect(t, "invalid handle", create(e.invite(), "Dave!", keys), connect.CodeInvalidArgument)
+
+	_, err := anon.auth.CreateAccount(ctx, req(&symbolonv1.CreateAccountRequest{InviteToken: e.invite(), AccountId: account[:],
+		Handle: "erin", AuthorityId: authority[:], Bundle: []byte("not a bundle"), Signature: []byte("x"),
+		Genesis: &symbolonv1.LogAppend{EntryHash: randBytes(32), Entry: []byte("g")}}))
+	expect(t, "invalid bundle", err, connect.CodeInvalidArgument)
+	_, err = anon.auth.CreateAccount(ctx, req(&symbolonv1.CreateAccountRequest{InviteToken: e.invite(), AccountId: account[:],
+		Handle: "erin", AuthorityId: authority[:], Bundle: keys.Bundle().Bytes(), Signature: []byte("x"),
+		Genesis: &symbolonv1.LogAppend{Seq: 1, PrevHash: randBytes(32), EntryHash: randBytes(32), Entry: []byte("g")}}))
+	expect(t, "genesis not at seq 0", err, connect.CodeInvalidArgument)
+
+	res := must(anon.auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "carol"})))
+	if !bytes.Equal(res.Msg.GetAccountId(), account[:]) && len(res.Msg.GetAccountId()) != 16 {
+		t.Errorf("resolve: %x", res.Msg.GetAccountId())
+	}
+	_, err = anon.auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "nobody"}))
+	expect(t, "resolve unknown handle", err, connect.CodeNotFound)
+}
+
+func TestAuthoritySignIn(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+
+	t.Run("device signs in as itself", func(t *testing.T) {
+		c, err := alice.signIn(alice.authority, alice.keys, alice.keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		must(c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{})))
+	})
+
+	recovery, rkeys := alice.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_RECOVERY)
+	newDevice := crypto.GenerateAuthorityKeys()
+	t.Run("recovery authority signs in for a new device", func(t *testing.T) {
+		c, err := alice.signIn(recovery, rkeys, newDevice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		must(c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{})))
+	})
+	t.Run("session signature is required for another bundle", func(t *testing.T) {
+		anon := e.anonymous()
+		begin := must(anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{
+			AccountId: alice.account[:], AuthorityId: recovery[:]})))
+		msg := auth.SignInMessage(origin, alice.account[:], recovery[:], begin.Msg.GetChallenge(), newDevice.Kid())
+		asig := must(rkeys.Sign(auth.LabelSignIn, msg))
+		_, err := anon.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{
+			ChallengeId: begin.Msg.GetChallengeId(), SessionBundle: newDevice.Bundle().Bytes(), AuthoritySignature: asig.Bytes()}))
+		expect(t, "no session signature", err, connect.CodeUnauthenticated)
+		_, err = anon.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{
+			ChallengeId: begin.Msg.GetChallengeId(), SessionBundle: newDevice.Bundle().Bytes(), AuthoritySignature: asig.Bytes()}))
+		expect(t, "challenge reused", err, connect.CodeUnauthenticated)
+	})
+	t.Run("wrong signer, unknown authority, other server", func(t *testing.T) {
+		_, err := alice.signIn(alice.authority, crypto.GenerateAuthorityKeys(), alice.keys)
+		expect(t, "signature by another key", err, connect.CodeUnauthenticated)
+		_, err = alice.signIn(randID(), alice.keys, alice.keys)
+		expect(t, "unknown authority", err, connect.CodeUnauthenticated)
+
+		anon := e.anonymous()
+		begin := must(anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{
+			AccountId: alice.account[:], AuthorityId: alice.authority[:]})))
+		msg := auth.SignInMessage("https://other.example.org", alice.account[:], alice.authority[:], begin.Msg.GetChallenge(), alice.keys.Kid())
+		sig := must(alice.keys.Sign(auth.LabelSignIn, msg))
+		_, err = anon.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{
+			ChallengeId: begin.Msg.GetChallengeId(), SessionBundle: alice.keys.Bundle().Bytes(), AuthoritySignature: sig.Bytes()}))
+		expect(t, "signed for another server", err, connect.CodeUnauthenticated)
+		_, err = anon.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{
+			ChallengeId: randBytes(16), SessionBundle: []byte("junk"), AuthoritySignature: sig.Bytes()}))
+		expect(t, "junk session bundle", err, connect.CodeInvalidArgument)
+	})
+	t.Run("revoking an authority ends its sessions", func(t *testing.T) {
+		id, keys := alice.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE)
+		c, err := alice.signIn(id, keys, keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		must(alice.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: id[:]})))
+		_, err = c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
+		expect(t, "session of a revoked authority", err, connect.CodeUnauthenticated)
+		_, err = alice.signIn(id, keys, keys)
+		expect(t, "sign-in of a revoked authority", err, connect.CodeUnauthenticated)
+		_, err = alice.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: id[:]}))
+		expect(t, "revoke twice", err, connect.CodeNotFound)
+	})
+	t.Run("register authority errors", func(t *testing.T) {
+		_, err := alice.auth.RegisterAuthority(ctx, req(&symbolonv1.RegisterAuthorityRequest{
+			AuthorityId: alice.authority[:], Kind: symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE, Bundle: alice.keys.Bundle().Bytes()}))
+		expect(t, "same id and kid again", err, connect.CodeAlreadyExists)
+		_, err = alice.auth.RegisterAuthority(ctx, req(&symbolonv1.RegisterAuthorityRequest{
+			AuthorityId: randBytes(16), Kind: symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE, Bundle: []byte("junk")}))
+		expect(t, "junk bundle", err, connect.CodeInvalidArgument)
+		_, err = alice.auth.RegisterAuthority(ctx, req(&symbolonv1.RegisterAuthorityRequest{
+			AuthorityId: randBytes(16), Bundle: alice.keys.Bundle().Bytes()}))
+		expect(t, "unspecified kind", err, connect.CodeInvalidArgument)
+	})
+	t.Run("sign out", func(t *testing.T) {
+		c, err := alice.signIn(alice.authority, alice.keys, alice.keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		must(c.auth.SignOut(ctx, req(&symbolonv1.SignOutRequest{})))
+		_, err = c.auth.SignOut(ctx, req(&symbolonv1.SignOutRequest{}))
+		expect(t, "after sign-out", err, connect.CodeUnauthenticated)
+	})
+	t.Run("disabled account", func(t *testing.T) {
+		bob := e.signUp("bob")
+		if _, err := e.db.Admin.Exec(ctx, "update app.accounts set disabled_at = now() where handle = 'bob'"); err != nil {
+			t.Fatal(err)
+		}
+		_, err := bob.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
+		expect(t, "session of a disabled account", err, connect.CodeUnauthenticated)
+		_, err = bob.signIn(bob.authority, bob.keys, bob.keys)
+		expect(t, "sign-in of a disabled account", err, connect.CodeUnauthenticated)
+	})
+}
+
+func TestRequestProof(t *testing.T) {
+	e := newEnv(t)
+	alice := e.signUp("alice")
+	path := "/symbolon.v1.AccountService/GetAccountLog"
+	body := []byte("{}")
+	token := must(auth.ParseToken(alice.token))
+	post := func(authz, proof string, b []byte) int {
+		r, err := http.NewRequest(http.MethodPost, e.srv.URL+path, bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		if authz != "" {
+			r.Header.Set(auth.HeaderAuthorization, authz)
+		}
+		if proof != "" {
+			r.Header.Set(auth.HeaderProof, proof)
+		}
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, res.Body)
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	good := must(auth.SignRequest(alice.keys, path, token, body, time.Now()))
+	if s := post("Symbolon "+alice.token, good, body); s != http.StatusOK {
+		t.Fatalf("valid proof: %d", s)
+	}
+	for _, tc := range []struct {
+		name, authz, proof string
+		body               []byte
+		want               int
+	}{
+		{"replayed proof", "Symbolon " + alice.token, good, body, http.StatusUnauthorized},
+		{"no proof", "Symbolon " + alice.token, "", body, http.StatusUnauthorized},
+		{"other body", "Symbolon " + alice.token, must(auth.SignRequest(alice.keys, path, token, body, time.Now())), []byte(`{"pageSize":1}`), http.StatusUnauthorized},
+		{"other procedure", "Symbolon " + alice.token, must(auth.SignRequest(alice.keys, "/x/Y", token, body, time.Now())), body, http.StatusUnauthorized},
+		{"stale proof", "Symbolon " + alice.token, must(auth.SignRequest(alice.keys, path, token, body, time.Now().Add(-2*time.Minute))), body, http.StatusUnauthorized},
+		{"other key", "Symbolon " + alice.token, must(auth.SignRequest(crypto.GenerateAuthorityKeys(), path, token, body, time.Now())), body, http.StatusUnauthorized},
+		{"bearer scheme", "Bearer " + alice.token, good, body, http.StatusUnauthorized},
+		{"malformed token", "Symbolon abc", good, body, http.StatusUnauthorized},
+		{"unknown token", "Symbolon " + strings.Repeat("A", 43), good, body, http.StatusUnauthorized},
+		{"body too large", "Symbolon " + alice.token, good, make([]byte, auth.MaxBody+1), http.StatusRequestEntityTooLarge},
+		{"anonymous call of a session method", "", "", body, http.StatusUnauthorized},
+	} {
+		if s := post(tc.authz, tc.proof, tc.body); s != tc.want {
+			t.Errorf("%s: status %d, want %d", tc.name, s, tc.want)
+		}
+	}
+	r, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/no.such.Service/Method", nil)
+	res := must(http.DefaultClient.Do(r))
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown service: %d", res.StatusCode)
+	}
+}
+
+func TestVault(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+	vault := randID()
+	must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
+	_, err := alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]}))
+	expect(t, "create twice", err, connect.CodeAlreadyExists)
+
+	g, gh := appendEntry(0, nil)
+	must(alice.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: g})))
+	e1, _ := appendEntry(1, gh)
+	must(alice.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: e1})))
+	vl := must(alice.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]})))
+	if len(vl.Msg.GetEntries()) != 2 {
+		t.Fatalf("vault log: %d entries", len(vl.Msg.GetEntries()))
+	}
+
+	t.Run("heads chain", func(t *testing.T) {
+		h0 := randBytes(32)
+		must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 0, HeadHash: h0, Head: []byte("h0")})))
+		_, err := alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 0, HeadHash: randBytes(32), Head: []byte("h0'")}))
+		expect(t, "second head at seq 0", err, connect.CodeAborted)
+		_, err = alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 1, PrevHash: randBytes(32), HeadHash: randBytes(32), Head: []byte("h1")}))
+		expect(t, "head with a wrong prev", err, connect.CodeFailedPrecondition)
+		must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 1, PrevHash: h0, HeadHash: randBytes(32), Head: []byte("h1")})))
+		res := must(alice.vault.GetHeads(ctx, req(&symbolonv1.GetHeadsRequest{VaultId: vault[:], FromSeq: 1})))
+		if len(res.Msg.GetHeads()) != 1 || string(res.Msg.GetHeads()[0].GetHead()) != "h1" {
+			t.Fatalf("heads: %v", res.Msg)
+		}
+		res = must(alice.vault.GetHeads(ctx, req(&symbolonv1.GetHeadsRequest{VaultId: vault[:], PageSize: 1})))
+		if !res.Msg.GetHasMore() {
+			t.Error("has_more missing")
+		}
+	})
+	t.Run("item revisions and audited fetch", func(t *testing.T) {
+		item := randID()
+		put := func(rev uint64) error {
+			_, err := alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Rev: rev, Blob: []byte{byte(rev)}}))
+			return err
+		}
+		expect(t, "rev 1 before rev 0", put(1), connect.CodeFailedPrecondition)
+		expect(t, "rev 0", put(0), 0)
+		expect(t, "rev 0 again", put(0), connect.CodeAborted)
+		expect(t, "rev 1", put(1), 0)
+		res := must(alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{
+			{ItemId: item[:], Rev: 0}, {ItemId: item[:], Rev: 1}, {ItemId: item[:], Rev: 7}}})))
+		if len(res.Msg.GetBlobs()) != 2 || res.Msg.GetBlobs()[1].GetBlob()[0] != 1 {
+			t.Fatalf("blobs: %v", res.Msg)
+		}
+		var n int
+		if err := e.db.Admin.QueryRow(ctx, `select count(*) from app.audit_log where table_name = 'item_blobs' and op = 'FETCH'
+		    and actor = $1 and row_key ->> 'item_id' = $2`, alice.account, uuidString(item)).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 2 {
+			t.Errorf("audit rows per fetched blob: %d, want 2", n)
+		}
+	})
+	t.Run("strangers see nothing", func(t *testing.T) {
+		bob := e.signUp("bob")
+		_, err := bob.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))
+		expect(t, "stranger reads the vault log", err, connect.CodePermissionDenied)
+		_, err = bob.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: randBytes(16)}))
+		expect(t, "unknown vault", err, connect.CodePermissionDenied)
+	})
+}
+
+func uuidString(id store.ID) string {
+	const hex = "0123456789abcdef"
+	var b strings.Builder
+	for i, c := range id {
+		if i == 4 || i == 6 || i == 8 || i == 10 {
+			b.WriteByte('-')
+		}
+		b.WriteByte(hex[c>>4])
+		b.WriteByte(hex[c&15])
+	}
+	return b.String()
+}
+
+func TestEnvelopesAndRecovery(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+	rid, rkeys := alice.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_RECOVERY)
+	rkid := rkeys.Kid()
+	other := randBytes(32)
+	last := uint64(0)
+	put := func(recipient []byte, seq *uint64, payload string) {
+		res := must(alice.acct.PutEnvelope(ctx, req(&symbolonv1.PutEnvelopeRequest{EnvelopeId: randBytes(16),
+			Recipient: recipient, LogSeq: seq, Payload: []byte(payload)})))
+		if res.Msg.GetCursor() <= last {
+			t.Errorf("cursor %d after %d", res.Msg.GetCursor(), last)
+		}
+		last = res.Msg.GetCursor()
+	}
+	one, two := uint64(1), uint64(2)
+	put(rkid[:], &one, "old")
+	put(rkid[:], &two, "new")
+	put(other, nil, "wrap")
+
+	res := must(alice.acct.GetEnvelopes(ctx, req(&symbolonv1.GetEnvelopesRequest{Recipient: rkid[:], PageSize: 1})))
+	if len(res.Msg.GetEnvelopes()) != 1 || !res.Msg.GetHasMore() || string(res.Msg.GetEnvelopes()[0].GetPayload()) != "old" {
+		t.Fatalf("page 1: %v", res.Msg)
+	}
+	res = must(alice.acct.GetEnvelopes(ctx, req(&symbolonv1.GetEnvelopesRequest{Recipient: rkid[:],
+		AfterCursor: res.Msg.GetEnvelopes()[0].GetCursor()})))
+	if len(res.Msg.GetEnvelopes()) != 1 || res.Msg.GetHasMore() || res.Msg.GetEnvelopes()[0].GetLogSeq() != 2 {
+		t.Fatalf("page 2: %v", res.Msg)
+	}
+	id := randBytes(16)
+	must(alice.acct.PutEnvelope(ctx, req(&symbolonv1.PutEnvelopeRequest{EnvelopeId: id, Recipient: other, Payload: []byte("x")})))
+	_, err := alice.acct.PutEnvelope(ctx, req(&symbolonv1.PutEnvelopeRequest{EnvelopeId: id, Recipient: other, Payload: []byte("x")}))
+	expect(t, "same envelope id", err, connect.CodeAlreadyExists)
+
+	anon := e.anonymous()
+	rec := must(anon.acct.FetchRecoveryMaterial(ctx, req(&symbolonv1.FetchRecoveryMaterialRequest{Handle: "alice"})))
+	m := rec.Msg
+	if !bytes.Equal(m.GetAccountId(), alice.account[:]) || len(m.GetEntries()) != 1 || len(m.GetEnvelopes()) != 1 ||
+		string(m.GetEnvelopes()[0].GetPayload()) != "new" {
+		t.Fatalf("recovery material: %v", m)
+	}
+	var n int
+	if err := e.db.Admin.QueryRow(ctx, `select count(*) from app.audit_log where table_name = 'envelopes' and op = 'FETCH'
+	    and actor is null and detail ->> 'via' = 'recovery'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("recovery fetch audit rows: %d", n)
+	}
+	_, err = anon.acct.FetchRecoveryMaterial(ctx, req(&symbolonv1.FetchRecoveryMaterialRequest{Handle: "nobody"}))
+	expect(t, "unknown handle", err, connect.CodeNotFound)
+
+	// A removed recovery authority gets nothing.
+	must(alice.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: rid[:]})))
+	rec = must(anon.acct.FetchRecoveryMaterial(ctx, req(&symbolonv1.FetchRecoveryMaterialRequest{Handle: "alice"})))
+	if len(rec.Msg.GetEnvelopes()) != 0 {
+		t.Errorf("envelopes of a removed recovery authority: %d", len(rec.Msg.GetEnvelopes()))
+	}
+	// 10 fetches per account and hour: 2 done, 8 more pass, the 11th is refused.
+	for range 8 {
+		_, err := anon.acct.FetchRecoveryMaterial(ctx, req(&symbolonv1.FetchRecoveryMaterialRequest{Handle: "alice"}))
+		expect(t, "fetch within the limit", err, 0)
+	}
+	_, err = anon.acct.FetchRecoveryMaterial(ctx, req(&symbolonv1.FetchRecoveryMaterialRequest{Handle: "alice"}))
+	expect(t, "fetch over the limit", err, connect.CodeResourceExhausted)
+}
+
+func TestPairingAndConfirmation(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+	bob := e.signUp("bob")
+	anon := e.anonymous()
+
+	pid := randBytes(16)
+	created := must(anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: pid, AccountId: alice.account[:], Request: []byte("U")})))
+	poll := created.Msg.GetPollToken()
+	_, err := anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: pid, AccountId: alice.account[:], Request: []byte("U2")}))
+	expect(t, "second U for the same pid", err, connect.CodeAlreadyExists)
+	_, err = anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: randBytes(16), AccountId: randBytes(16), Request: []byte("U")}))
+	expect(t, "unknown account", err, connect.CodeNotFound)
+
+	took := must(anon.pairing.TakePairingResponse(ctx, req(&symbolonv1.TakePairingResponseRequest{PairingId: pid, PollToken: poll})))
+	if took.Msg.GetReady() {
+		t.Fatal("ready before completion")
+	}
+	_, err = bob.pairing.GetPairingRequest(ctx, req(&symbolonv1.GetPairingRequestRequest{PairingId: pid}))
+	expect(t, "other account reads U", err, connect.CodeNotFound)
+	got := must(alice.pairing.GetPairingRequest(ctx, req(&symbolonv1.GetPairingRequestRequest{PairingId: pid})))
+	if string(got.Msg.GetRequest()) != "U" {
+		t.Fatalf("request %q", got.Msg.GetRequest())
+	}
+	_, err = bob.pairing.CompletePairing(ctx, req(&symbolonv1.CompletePairingRequest{PairingId: pid, Response: []byte("evil")}))
+	expect(t, "other account completes", err, connect.CodeNotFound)
+	must(alice.pairing.CompletePairing(ctx, req(&symbolonv1.CompletePairingRequest{PairingId: pid, Response: []byte("R")})))
+	_, err = alice.pairing.CompletePairing(ctx, req(&symbolonv1.CompletePairingRequest{PairingId: pid, Response: []byte("R2")}))
+	expect(t, "complete twice", err, connect.CodeNotFound)
+	_, err = anon.pairing.TakePairingResponse(ctx, req(&symbolonv1.TakePairingResponseRequest{PairingId: pid, PollToken: randBytes(32)}))
+	expect(t, "wrong poll token", err, connect.CodeNotFound)
+	took = must(anon.pairing.TakePairingResponse(ctx, req(&symbolonv1.TakePairingResponseRequest{PairingId: pid, PollToken: poll})))
+	if !took.Msg.GetReady() || string(took.Msg.GetResponse()) != "R" {
+		t.Fatalf("take: %v", took.Msg)
+	}
+	_, err = anon.pairing.TakePairingResponse(ctx, req(&symbolonv1.TakePairingResponseRequest{PairingId: pid, PollToken: poll}))
+	expect(t, "take after delete", err, connect.CodeNotFound)
+
+	t.Run("open pairings per account are bounded", func(t *testing.T) {
+		var err error
+		for range 9 {
+			_, err = anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: randBytes(16), AccountId: bob.account[:], Request: []byte("U")}))
+		}
+		expect(t, "ninth open pairing", err, connect.CodeResourceExhausted)
+	})
+	t.Run("expired pairings are gone", func(t *testing.T) {
+		id := randBytes(16)
+		c := must(anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: id, AccountId: alice.account[:], Request: []byte("U")})))
+		if _, err := e.db.Admin.Exec(ctx, "update app.pairing_sessions set expires_at = now() - interval '1 second' where id = $1", id); err != nil {
+			t.Fatal(err)
+		}
+		_, err := alice.pairing.GetPairingRequest(ctx, req(&symbolonv1.GetPairingRequestRequest{PairingId: id}))
+		expect(t, "read an expired pairing", err, connect.CodeNotFound)
+		_, err = anon.pairing.TakePairingResponse(ctx, req(&symbolonv1.TakePairingResponseRequest{PairingId: id, PollToken: c.Msg.GetPollToken()}))
+		expect(t, "take an expired pairing", err, connect.CodeNotFound)
+	})
+
+	cid := randBytes(16)
+	cc := must(alice.pairing.CreateConfirmation(ctx, req(&symbolonv1.CreateConfirmationRequest{ConfirmationId: cid, Request: []byte("Q")})))
+	_, err = alice.pairing.CreateConfirmation(ctx, req(&symbolonv1.CreateConfirmationRequest{ConfirmationId: cid, Request: []byte("Q")}))
+	expect(t, "same confirmation id", err, connect.CodeAlreadyExists)
+	q := must(alice.pairing.GetConfirmationRequest(ctx, req(&symbolonv1.GetConfirmationRequestRequest{ConfirmationId: cid})))
+	if string(q.Msg.GetRequest()) != "Q" {
+		t.Fatalf("Q = %q", q.Msg.GetRequest())
+	}
+	tc := must(alice.pairing.TakeConfirmationResponse(ctx, req(&symbolonv1.TakeConfirmationResponseRequest{ConfirmationId: cid, PollToken: cc.Msg.GetPollToken()})))
+	if tc.Msg.GetReady() {
+		t.Fatal("ready before completion")
+	}
+	must(alice.pairing.CompleteConfirmation(ctx, req(&symbolonv1.CompleteConfirmationRequest{ConfirmationId: cid, Response: []byte("C")})))
+	_, err = bob.pairing.TakeConfirmationResponse(ctx, req(&symbolonv1.TakeConfirmationResponseRequest{ConfirmationId: cid, PollToken: cc.Msg.GetPollToken()}))
+	expect(t, "other account takes the confirmation", err, connect.CodeNotFound)
+	tc = must(alice.pairing.TakeConfirmationResponse(ctx, req(&symbolonv1.TakeConfirmationResponseRequest{ConfirmationId: cid, PollToken: cc.Msg.GetPollToken()})))
+	if !tc.Msg.GetReady() || string(tc.Msg.GetResponse()) != "C" {
+		t.Fatalf("confirmation response: %v", tc.Msg)
+	}
+	// A pairing id cannot be used as a confirmation and the other way round.
+	_, err = alice.pairing.GetConfirmationRequest(ctx, req(&symbolonv1.GetConfirmationRequestRequest{ConfirmationId: pid}))
+	expect(t, "pairing id as confirmation", err, connect.CodeNotFound)
+}
+
+func TestWebAuthn(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+	authority := randID()
+	key := newAuthenticator(t)
+
+	begin := must(alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{AuthorityId: authority[:]})))
+	_, err := alice.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
+		ChallengeId: begin.Msg.GetChallengeId(), AttestationJson: key.attest(begin.Msg.GetOptionsJson(), map[string]any{"prf": map[string]any{"enabled": true}})}))
+	expect(t, "registration with PRF output", err, connect.CodeInvalidArgument)
+
+	begin = must(alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{AuthorityId: authority[:]})))
+	bob := e.signUp("bob")
+	_, err = bob.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
+		ChallengeId: begin.Msg.GetChallengeId(), AttestationJson: key.attest(begin.Msg.GetOptionsJson(), nil)}))
+	expect(t, "another account finishes the ceremony", err, connect.CodeNotFound)
+
+	begin = must(alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{AuthorityId: authority[:]})))
+	_, err = alice.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
+		ChallengeId: begin.Msg.GetChallengeId(), AttestationJson: []byte(`{"clientExtensionResults":{}}`)}))
+	expect(t, "malformed attestation", err, connect.CodeInvalidArgument)
+
+	begin = must(alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{AuthorityId: authority[:]})))
+	fin := must(alice.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
+		ChallengeId: begin.Msg.GetChallengeId(), AttestationJson: key.attest(begin.Msg.GetOptionsJson(), nil)})))
+	if !bytes.Equal(fin.Msg.GetCredentialId(), key.credID) {
+		t.Fatal("credential id")
+	}
+
+	device := crypto.GenerateAuthorityKeys()
+	anon := e.anonymous()
+	login := func(sessionKeys, signer *crypto.AuthorityKeys, ext map[string]any) (*connect.Response[symbolonv1.FinishWebAuthnLoginResponse], error) {
+		kid := sessionKeys.Kid()
+		b, err := anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:], SessionKid: kid[:]}))
+		if err != nil {
+			return nil, err
+		}
+		if c := b.Msg.GetCredentials(); len(c) != 1 || !bytes.Equal(c[0].GetAuthorityId(), authority[:]) {
+			t.Fatalf("credential refs: %v", c)
+		}
+		chal := must(b64.DecodeString(challengeOf(t, b.Msg.GetOptionsJson())))
+		msg := auth.SignInMessage(origin, alice.account[:], nil, chal, kid)
+		sig := must(signer.Sign(auth.LabelSignIn, msg))
+		return anon.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.Msg.GetChallengeId(),
+			AssertionJson: key.assert(b.Msg.GetOptionsJson(), alice.account[:], ext), SessionBundle: sessionKeys.Bundle().Bytes(),
+			SessionSignature: sig.Bytes()}))
+	}
+	_, err = login(device, device, map[string]any{"prf": map[string]any{"results": map[string]any{"first": "c2VjcmV0"}}})
+	expect(t, "assertion with PRF results", err, connect.CodeInvalidArgument)
+	_, err = login(device, crypto.GenerateAuthorityKeys(), nil)
+	expect(t, "session signature by another key", err, connect.CodeUnauthenticated)
+	res, err := login(device, device, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &client{e: e, account: alice.account, keys: device, token: res.Msg.GetSessionToken()}
+	c.connect()
+	must(c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{})))
+
+	t.Run("cloned authenticator", func(t *testing.T) {
+		key.count = 0
+		_, err := login(device, device, nil)
+		expect(t, "sign counter went backwards", err, connect.CodeUnauthenticated)
+		key.count = 100
+	})
+	t.Run("session kid must match the challenge", func(t *testing.T) {
+		kid := device.Kid()
+		b := must(anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:], SessionKid: kid[:]})))
+		other := crypto.GenerateAuthorityKeys()
+		_, err := anon.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.Msg.GetChallengeId(),
+			AssertionJson: key.assert(b.Msg.GetOptionsJson(), alice.account[:], nil), SessionBundle: other.Bundle().Bytes(),
+			SessionSignature: []byte("x")}))
+		expect(t, "other session bundle", err, connect.CodeUnauthenticated)
+		_, err = anon.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.Msg.GetChallengeId(),
+			AssertionJson: []byte("{}"), SessionBundle: []byte("junk"), SessionSignature: []byte("x")}))
+		expect(t, "junk session bundle", err, connect.CodeInvalidArgument)
+	})
+	t.Run("account without credentials", func(t *testing.T) {
+		kid := device.Kid()
+		_, err := anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: bob.account[:], SessionKid: kid[:]}))
+		expect(t, "login to an account without passkeys", err, connect.CodeNotFound)
+	})
+	t.Run("credential registered twice", func(t *testing.T) {
+		b := must(alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{})))
+		_, err := alice.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
+			ChallengeId: b.Msg.GetChallengeId(), AttestationJson: key.attest(b.Msg.GetOptionsJson(), nil)}))
+		if code(err) != connect.CodeAlreadyExists && code(err) != connect.CodeInvalidArgument {
+			t.Errorf("re-registration: %v", err)
+		}
+	})
+	t.Run("revoking the passkey authority ends its sessions", func(t *testing.T) {
+		if _, err := e.db.Admin.Exec(ctx, `insert into app.authorities (account_id, id, kind, kid, bundle)
+		    values ($1, $2, 'passkey', $3, $4)`, alice.account, authority, randBytes(32), []byte("b")); err != nil {
+			t.Fatal(err)
+		}
+		must(alice.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: authority[:]})))
+		_, err := c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
+		expect(t, "session of a removed credential", err, connect.CodeUnauthenticated)
+		kid := device.Kid()
+		_, err = anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:], SessionKid: kid[:]}))
+		expect(t, "login with the removed credential", err, connect.CodeNotFound)
+	})
+}

@@ -1,0 +1,250 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+import "symbolon/v1/common.proto";
+
+option go_package = "github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1;symbolonv1";
+
+// AuthService creates accounts and device-bound sessions. Server authentication is an access-control layer, not
+// part of the confidentiality argument (spec/02 §13). Every session is bound to a key bundle (normally the device
+// authority's bundle): each request carries the session token and a proof signed with that bundle over the
+// procedure, the token hash, a time, a nonce and the body hash (server/README.md "Session binding").
+service AuthService {
+  // CreateAccount consumes a single-use invite (symbolon-admin invite), creates the account with its first device
+  // authority and the account-log genesis entry (spec/05 §1 steps 1-2) and returns a session bound to that device.
+  rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // ResolveAccount maps an account handle to the account id (pairing, recovery and unlock on a new device).
+  rpc ResolveAccount(ResolveAccountRequest) returns (ResolveAccountResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // BeginAuthoritySignIn returns a challenge for an authority (device, recovery or passkey bundle) of an account.
+  // It never reveals whether the authority exists; FinishAuthoritySignIn fails instead.
+  rpc BeginAuthoritySignIn(BeginAuthoritySignInRequest) returns (BeginAuthoritySignInResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // FinishAuthoritySignIn checks the authority's signature over the challenge and returns a session bound to
+  // session_bundle (spec/05 §3 step 6, §4 step 7).
+  rpc FinishAuthoritySignIn(FinishAuthoritySignInRequest) returns (FinishAuthoritySignInResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // BeginWebAuthnLogin returns assertion options for the account's credentials (RP ID symbolon.tools) and the
+  // credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
+  // and session_kid, so the assertion itself binds the session key.
+  rpc BeginWebAuthnLogin(BeginWebAuthnLoginRequest) returns (BeginWebAuthnLoginResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // FinishWebAuthnLogin verifies the assertion and returns a session bound to session_bundle.
+  rpc FinishWebAuthnLogin(FinishWebAuthnLoginRequest) returns (FinishWebAuthnLoginResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // BeginWebAuthnRegistration returns creation options for a new passkey of the signed-in account.
+  rpc BeginWebAuthnRegistration(BeginWebAuthnRegistrationRequest) returns (BeginWebAuthnRegistrationResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // FinishWebAuthnRegistration verifies the attestation and stores the credential (public key only).
+  rpc FinishWebAuthnRegistration(FinishWebAuthnRegistrationRequest) returns (FinishWebAuthnRegistrationResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // RegisterAuthority records an authority the client listed in the account log, so it can sign in. The server
+  // cannot check the log entry; clients do (spec/03 §4).
+  rpc RegisterAuthority(RegisterAuthorityRequest) returns (RegisterAuthorityResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // RevokeAuthority marks an authority removed, removes its passkey credentials and ends every session it created.
+  rpc RevokeAuthority(RevokeAuthorityRequest) returns (RevokeAuthorityResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // SignOut ends the calling session.
+  rpc SignOut(SignOutRequest) returns (SignOutResponse) {
+    option (symbolon.authz.v1.privilege) = "authenticated";
+  }
+}
+
+enum AuthorityKind {
+  AUTHORITY_KIND_UNSPECIFIED = 0;
+  AUTHORITY_KIND_DEVICE = 1;
+  AUTHORITY_KIND_PASSKEY = 2;
+  AUTHORITY_KIND_RECOVERY = 3;
+}
+
+message CreateAccountRequest {
+  // Invite token printed by symbolon-admin invite (base64url, 32 bytes).
+  string invite_token = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_-]{43}$"];
+  bytes account_id = 2 [(buf.validate.field).bytes.len = 16];
+  // Lower case, 3 to 64 characters; the CHECK constraint on app.accounts.handle is the same.
+  string handle = 3 [(buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9._-]{2,63}$"];
+  // The first device authority (spec/02 §3); it also becomes the session bundle.
+  bytes authority_id = 4 [(buf.validate.field).bytes.len = 16];
+  bytes bundle = 5 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+  // Account-log genesis entry (seq 0).
+  LogAppend genesis = 6 [(buf.validate.field).required = true];
+  // Signature by the device bundle under label "server-signin" (server/README.md).
+  bytes signature = 7 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+}
+
+message CreateAccountResponse {
+  string session_token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message ResolveAccountRequest {
+  string handle = 1 [(buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9._-]{2,63}$"];
+}
+
+message ResolveAccountResponse {
+  bytes account_id = 1;
+}
+
+message BeginAuthoritySignInRequest {
+  bytes account_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes authority_id = 2 [(buf.validate.field).bytes.len = 16];
+}
+
+message BeginAuthoritySignInResponse {
+  bytes challenge_id = 1;
+  bytes challenge = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message FinishAuthoritySignInRequest {
+  bytes challenge_id = 1 [(buf.validate.field).bytes.len = 16];
+  // Bundle the session is bound to. Equal to the authority's bundle for a device signing in as itself; the new
+  // device's bundle when a recovery or passkey authority signs in for it.
+  bytes session_bundle = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+  // Signature by the authority under label "server-signin".
+  bytes authority_signature = 3 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+  // Signature by session_bundle under the same label and message; required when session_bundle is not the
+  // authority's bundle, empty otherwise.
+  bytes session_signature = 4 [(buf.validate.field).bytes.max_len = 4096];
+}
+
+message FinishAuthoritySignInResponse {
+  string session_token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message BeginWebAuthnLoginRequest {
+  bytes account_id = 1 [(buf.validate.field).bytes.len = 16];
+  // kid of the bundle the session will be bound to.
+  bytes session_kid = 2 [(buf.validate.field).bytes.len = 32];
+}
+
+message BeginWebAuthnLoginResponse {
+  bytes challenge_id = 1;
+  // PublicKeyCredentialRequestOptions as JSON (WebAuthn level 3), RP ID symbolon.tools.
+  bytes options_json = 2;
+  repeated WebAuthnCredentialRef credentials = 3;
+}
+
+message WebAuthnCredentialRef {
+  bytes credential_id = 1;
+  // Authority id of a PRF passkey; empty for a login-only credential (spec/02 §3.5).
+  bytes authority_id = 2;
+}
+
+message FinishWebAuthnLoginRequest {
+  bytes challenge_id = 1 [(buf.validate.field).bytes.len = 16];
+  // PublicKeyCredential (assertion) as JSON. clientExtensionResults must not contain PRF results: they are the
+  // authority secret. The server rejects responses that carry any.
+  bytes assertion_json = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 65536
+  }];
+  bytes session_bundle = 3 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+  // Signature by session_bundle under label "server-signin" (proof of possession).
+  bytes session_signature = 4 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+}
+
+message FinishWebAuthnLoginResponse {
+  string session_token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+  bytes credential_id = 3;
+}
+
+message BeginWebAuthnRegistrationRequest {
+  // Authority id chosen for a PRF passkey before registration (spec/02 §3.2); empty for a login-only credential.
+  bytes authority_id = 1 [(buf.validate.field).cel = {
+    id: "registration.authority_id"
+    message: "must be empty or 16 bytes"
+    expression: "size(this) == 0 || size(this) == 16"
+  }];
+}
+
+message BeginWebAuthnRegistrationResponse {
+  bytes challenge_id = 1;
+  // PublicKeyCredentialCreationOptions as JSON.
+  bytes options_json = 2;
+}
+
+message FinishWebAuthnRegistrationRequest {
+  bytes challenge_id = 1 [(buf.validate.field).bytes.len = 16];
+  // PublicKeyCredential (attestation) as JSON, without PRF results.
+  bytes attestation_json = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 65536
+  }];
+}
+
+message FinishWebAuthnRegistrationResponse {
+  bytes credential_id = 1;
+}
+
+message RegisterAuthorityRequest {
+  bytes authority_id = 1 [(buf.validate.field).bytes.len = 16];
+  AuthorityKind kind = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  bytes bundle = 3 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+}
+
+message RegisterAuthorityResponse {
+  bytes kid = 1;
+}
+
+message RevokeAuthorityRequest {
+  bytes authority_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message RevokeAuthorityResponse {}
+
+message SignOutRequest {}
+
+message SignOutResponse {}

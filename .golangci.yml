@@ -39,6 +39,24 @@ linters:
           deny:
             - pkg: github.com/WayneNani/symbolon/core/crypto/forge
               desc: "malformed-envelope builder is for test vectors only"
+        agpl-only-in-server:
+          files: ["$all", "!**/server/**"]
+          deny:
+            - pkg: github.com/WayneNani/symbolon/server
+              desc: "server/ is AGPL-3.0; Apache-2.0 code outside it must not import it"
+            - pkg: github.com/jackc/pgx/v5
+              desc: "database drivers belong to the server"
+            - pkg: github.com/pressly/goose/v3
+              desc: "migrations belong to the server"
+            - pkg: github.com/go-webauthn/webauthn
+              desc: "server-side WebAuthn belongs to the server"
+        db-only-in-store:
+          files: ["**/server/**", "!**/server/internal/store/**", "!**/server/internal/testdb/**"]
+          deny:
+            - pkg: github.com/jackc/pgx/v5
+              desc: "database access only through server/internal/store"
+            - pkg: github.com/pressly/goose/v3
+              desc: "migrations only through server/internal/store"
         no-weak-rand:
           files: ["$all"]
           deny:

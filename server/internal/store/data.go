@@ -1,0 +1,321 @@
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// LogAppend is one entry to append to a signed log. PrevHash is nil for seq 0.
+type LogAppend struct {
+	Seq       int64
+	PrevHash  []byte
+	EntryHash []byte
+	Entry     []byte
+}
+
+// LogEntry is a stored entry.
+type LogEntry = LogAppend
+
+// pageBytes ends a page of logs or heads early so one response stays far below the send limit.
+const pageBytes = 8 << 20
+
+// AppendLog appends to the caller's account log (kind "account", log = own account) or to a vault log (kind
+// "vault", caller must be vault admin).
+func (s *Store) AppendLog(ctx context.Context, id Identity, kind string, log ID, e LogAppend) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error { return appendLog(ctx, tx, kind, log, e) })
+}
+
+func appendLog(ctx context.Context, tx pgx.Tx, kind string, log ID, e LogAppend) error {
+	_, err := tx.Exec(ctx, `insert into app.log_entries (log_kind, log_id, seq, prev_hash, entry_hash, entry, author_account)
+	                        values ($1, $2, $3, $4, $5, $6, app.current_account_id())`,
+		kind, uid(log), e.Seq, e.PrevHash, e.EntryHash, e.Entry)
+	return err
+}
+
+// GetLog returns at most limit entries of a log from seq on (fewer when they exceed 8 MiB) and whether more follow.
+func (s *Store) GetLog(ctx context.Context, id Identity, kind string, log ID, from int64, limit int) ([]LogEntry, bool, error) {
+	var out []LogEntry
+	var more bool
+	err := s.tx(ctx, &id, func(tx pgx.Tx) (err error) {
+		out, more, err = getLog(ctx, tx, kind, log, from, limit)
+		return err
+	})
+	return out, more, err
+}
+
+func getLog(ctx context.Context, tx pgx.Tx, kind string, log ID, from int64, limit int) ([]LogEntry, bool, error) {
+	rows, err := tx.Query(ctx, `select seq, prev_hash, entry_hash, entry from app.log_entries
+	                             where log_kind = $1 and log_id = $2 and seq >= $3 order by seq limit $4`,
+		kind, uid(log), from, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	entries, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (LogEntry, error) {
+		var e LogEntry
+		err := r.Scan(&e.Seq, &e.PrevHash, &e.EntryHash, &e.Entry)
+		return e, err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	n := page(len(entries), limit, func(i int) int { return len(entries[i].Entry) })
+	return entries[:n], n < len(entries), nil
+}
+
+// page returns how many of total rows (fetched with one extra) fit into a page of limit rows and pageBytes bytes;
+// always at least one row when there is one.
+func page(total, limit int, size func(int) int) int {
+	n, bytes := 0, 0
+	for n < total && n < limit {
+		bytes += size(n)
+		if n > 0 && bytes > pageBytes {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// CreateVault registers a vault with the caller as owner and admin.
+func (s *Store) CreateVault(ctx context.Context, id Identity, vault ID) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "insert into app.vaults (id, owner_account) values ($1, app.current_account_id())", uid(vault))
+		return err
+	})
+}
+
+// VaultRole returns the caller's role in a vault; ErrNotFound when the vault is missing or not visible.
+func (s *Store) VaultRole(ctx context.Context, id Identity, vault ID) (role string, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.vault_role($1) from app.vaults where id = $1", uid(vault)).Scan(&role)
+	})
+	return role, err
+}
+
+// Head is a stored vault head. PrevHash is nil for seq 0.
+type Head struct {
+	Seq      int64
+	PrevHash []byte
+	HeadHash []byte
+	Head     []byte
+}
+
+// PutHead appends the next head of a vault.
+func (s *Store) PutHead(ctx context.Context, id Identity, vault ID, h Head) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `insert into app.vault_heads (vault_id, seq, prev_hash, head_hash, head, author_account)
+		                        values ($1, $2, $3, $4, $5, app.current_account_id())`,
+			uid(vault), h.Seq, h.PrevHash, h.HeadHash, h.Head)
+		return err
+	})
+}
+
+// GetHeads returns at most limit heads from seq on and whether more follow.
+func (s *Store) GetHeads(ctx context.Context, id Identity, vault ID, from int64, limit int) ([]Head, bool, error) {
+	var out []Head
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select seq, prev_hash, head_hash, head from app.vault_heads
+		                             where vault_id = $1 and seq >= $2 order by seq limit $3`, uid(vault), from, limit+1)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Head, error) {
+			var h Head
+			err := r.Scan(&h.Seq, &h.PrevHash, &h.HeadHash, &h.Head)
+			return h, err
+		})
+		return err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	n := page(len(out), limit, func(i int) int { return len(out[i].Head) })
+	return out[:n], n < len(out), nil
+}
+
+// ItemRef names one item revision.
+type ItemRef struct {
+	Item ID
+	Rev  int64
+}
+
+// ItemBlob is one stored item revision.
+type ItemBlob struct {
+	ItemRef
+	Blob []byte
+}
+
+// PutItemBlob stores one item revision.
+func (s *Store) PutItemBlob(ctx context.Context, id Identity, vault ID, b ItemBlob) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `insert into app.item_blobs (vault_id, item_id, rev, blob, author_account)
+		                        values ($1, $2, $3, $4, app.current_account_id())`, uid(vault), uid(b.Item), b.Rev, b.Blob)
+		return err
+	})
+}
+
+// GetItemBlobs returns the requested revisions that exist, through the audited fetch function.
+func (s *Store) GetItemBlobs(ctx context.Context, id Identity, vault ID, refs []ItemRef) ([]ItemBlob, error) {
+	items := make([]pgtype.UUID, len(refs))
+	revs := make([]int64, len(refs))
+	for i, r := range refs {
+		items[i], revs[i] = uid(r.Item), r.Rev
+	}
+	var out []ItemBlob
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "select * from app.fetch_item_blobs($1, $2, $3)", uid(vault), items, revs)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (ItemBlob, error) {
+			var b ItemBlob
+			var item pgtype.UUID
+			err := r.Scan(&item, &b.Rev, &b.Blob)
+			b.Item = item.Bytes
+			return b, err
+		})
+		return err
+	})
+	return out, err
+}
+
+// Envelope is an SC envelope or wrap of an account.
+type Envelope struct {
+	ID        ID
+	Recipient []byte
+	LogSeq    *int64
+	Payload   []byte
+	Cursor    int64
+}
+
+// PutEnvelope stores an envelope of the caller's account and returns its cursor.
+func (s *Store) PutEnvelope(ctx context.Context, id Identity, e Envelope) (cursor int64, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `insert into app.envelopes (account_id, id, recipient, log_seq, payload)
+		                         values (app.current_account_id(), $1, $2, $3, $4) returning seq`,
+			uid(e.ID), e.Recipient, e.LogSeq, e.Payload).Scan(&cursor)
+	})
+	return cursor, err
+}
+
+// GetEnvelopes returns at most limit envelopes of the caller for one recipient after a cursor, through the
+// audited fetch function, and whether more follow.
+func (s *Store) GetEnvelopes(ctx context.Context, id Identity, recipient []byte, after int64, limit int) ([]Envelope, bool, error) {
+	var out []Envelope
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "select * from app.fetch_envelopes($1, $2, $3)", recipient, after, limit+1)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, scanEnvelope)
+		return err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if len(out) > limit {
+		return out[:limit], true, nil
+	}
+	return out, false, nil
+}
+
+func scanEnvelope(r pgx.CollectableRow) (Envelope, error) {
+	var e Envelope
+	var id pgtype.UUID
+	err := r.Scan(&e.Cursor, &id, &e.Recipient, &e.LogSeq, &e.Payload)
+	e.ID = id.Bytes
+	return e, err
+}
+
+// RecoveryMaterial is what an unauthenticated recovery client gets (spec/05 §4 step 2).
+type RecoveryMaterial struct {
+	Account   ID
+	Entries   []LogEntry
+	More      bool
+	Envelopes []Envelope
+}
+
+// Recovery counts one fetch against the per-account limit (10 per hour, enforced in the database) and returns the
+// account log page and the newest envelope per active recovery authority. Unknown handles are ErrNotFound.
+func (s *Store) Recovery(ctx context.Context, handle string, from int64, limit int) (RecoveryMaterial, error) {
+	var m RecoveryMaterial
+	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
+		var account pgtype.UUID
+		if err := tx.QueryRow(ctx, "select app.begin_recovery($1)", handle).Scan(&account); err != nil {
+			return err
+		}
+		if !account.Valid {
+			return ErrNotFound
+		}
+		m.Account = account.Bytes
+		var err error
+		if m.Entries, m.More, err = getLog(ctx, tx, "account", m.Account, from, limit); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "select * from app.fetch_recovery_envelopes()")
+		if err != nil {
+			return err
+		}
+		m.Envelopes, err = pgx.CollectRows(rows, scanEnvelope)
+		return err
+	})
+	return m, err
+}
+
+// Rendezvous kinds.
+const (
+	Pairing      = "pairing"
+	Confirmation = "confirm"
+)
+
+// CreatePairing stores a pairing request from a device without a session (definer function, at most 8 open per
+// account). pollHash is the hash of the poll token the creator gets.
+func (s *Store) CreatePairing(ctx context.Context, pairing, account ID, request, pollHash []byte) (expires time.Time, err error) {
+	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.create_pairing($1, $2, $3, $4)", uid(pairing), uid(account), request, pollHash).Scan(&expires)
+	})
+	return expires, err
+}
+
+// CreateConfirmation stores a head-confirmation request of the caller's account for 10 minutes.
+func (s *Store) CreateConfirmation(ctx context.Context, id Identity, confirmation ID, request, pollHash []byte) (expires time.Time, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `insert into app.pairing_sessions (id, kind, account_id, request, poll_token_hash, expires_at)
+		                         values ($1, 'confirm', app.current_account_id(), $2, $3, now() + interval '10 minutes')
+		                         returning expires_at`, uid(confirmation), request, pollHash).Scan(&expires)
+	})
+	return expires, err
+}
+
+// RendezvousRequest returns the request of an open pairing or confirmation of the caller's account.
+func (s *Store) RendezvousRequest(ctx context.Context, id Identity, kind string, rid ID) (request []byte, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select request from app.pairing_sessions where id = $1 and kind = $2 and completed_at is null",
+			uid(rid), kind).Scan(&request)
+	})
+	return request, err
+}
+
+// CompleteRendezvous stores the response of an open pairing or confirmation of the caller's account, once.
+func (s *Store) CompleteRendezvous(ctx context.Context, id Identity, kind string, rid ID, response []byte) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `update app.pairing_sessions set response = $3, completed_at = now()
+		                          where id = $1 and kind = $2 and completed_at is null`, uid(rid), kind, response)
+		if err == nil && tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
+}
+
+// TakeRendezvousResponse returns the response when it exists and deletes the session; ready is false while there
+// is none. id is nil for pairings (the new device has no session).
+func (s *Store) TakeRendezvousResponse(ctx context.Context, id *Identity, kind string, rid ID, pollHash []byte) (ready bool, response []byte, err error) {
+	err = s.tx(ctx, id, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select * from app.take_rendezvous_response($1, $2, $3)", kind, uid(rid), pollHash).Scan(&ready, &response)
+	})
+	return ready, response, err
+}

@@ -1,0 +1,202 @@
+package api_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	validatepb "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
+	"buf.build/go/protovalidate"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/WayneNani/symbolon/server/internal/api" // registers every served service
+	"github.com/WayneNani/symbolon/server/internal/auth"
+	"github.com/WayneNani/symbolon/server/internal/testdb"
+)
+
+const protoRoot = "../../proto/symbolon"
+
+// Methods reachable without a session. Adding one needs security review: each is rate limited per client
+// address, and each must reveal nothing that the protocol does not already make public.
+var publicAllowlist = map[protoreflect.FullName]string{
+	"symbolon.v1.AuthService.CreateAccount":            "needs a single-use invite",
+	"symbolon.v1.AuthService.ResolveAccount":           "handle to id, needed before any sign-in (spec/05 §2, §3, §4)",
+	"symbolon.v1.AuthService.BeginAuthoritySignIn":     "challenge only, no existence oracle",
+	"symbolon.v1.AuthService.FinishAuthoritySignIn":    "sign-in",
+	"symbolon.v1.AuthService.BeginWebAuthnLogin":       "assertion options and credential ids (PK-1)",
+	"symbolon.v1.AuthService.FinishWebAuthnLogin":      "sign-in",
+	"symbolon.v1.AccountService.FetchRecoveryMaterial": "spec/05 §4 step 2, RC-K3; 10 per account and hour in the database",
+	"symbolon.v1.PairingService.CreatePairing":         "the new device has no session (spec/05 §3 step 2); 8 open per account",
+	"symbolon.v1.PairingService.TakePairingResponse":   "needs the poll token of the creator",
+}
+
+// Responses with a repeated field that is bounded without page_size, with the reason.
+var boundedLists = map[protoreflect.FullName]string{
+	"symbolon.v1.VaultService.GetItemBlobs":            "at most 8 refs per request",
+	"symbolon.v1.AuthService.BeginWebAuthnLogin":       "the account's credentials",
+	"symbolon.v1.AccountService.FetchRecoveryMaterial": "entries are paged by page_size; envelopes: one per recovery authority",
+}
+
+// appMethods returns every method of every service under proto/symbolon. A proto file that is not linked into
+// the server fails, so none can slip past these tests.
+func appMethods(t *testing.T) []protoreflect.MethodDescriptor {
+	t.Helper()
+	var out []protoreflect.MethodDescriptor
+	err := filepath.WalkDir(protoRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".proto" {
+			return err
+		}
+		rel, err := filepath.Rel(filepath.Dir(protoRoot), path)
+		if err != nil {
+			return err
+		}
+		fd, err := protoregistry.GlobalFiles.FindFileByPath(filepath.ToSlash(rel))
+		if err != nil {
+			return fmt.Errorf("%s is not linked into the server: %w", path, err)
+		}
+		for i := range fd.Services().Len() {
+			ms := fd.Services().Get(i).Methods()
+			for j := range ms.Len() {
+				out = append(out, ms.Get(j))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) == 0 {
+		t.Fatal("no services found under proto/")
+	}
+	return out
+}
+
+func TestEveryMethodDeclaresPrivilege(t *testing.T) {
+	known := map[string]bool{auth.Public: true, auth.Authenticated: true,
+		"account.read": true, "account.write": true, "vault.read": true, "vault.write": true}
+	for _, md := range appMethods(t) {
+		switch p := auth.Privilege(md); {
+		case p == "":
+			t.Errorf("%s: missing option (symbolon.authz.v1.privilege)", md.FullName())
+		case !known[p]:
+			t.Errorf("%s: unknown privilege %q", md.FullName(), p)
+		case p == auth.Public && publicAllowlist[md.FullName()] == "":
+			t.Errorf("%s: public but not on the allowlist", md.FullName())
+		case p != auth.Public && publicAllowlist[md.FullName()] != "":
+			t.Errorf("%s: on the public allowlist but declares %q", md.FullName(), p)
+		}
+	}
+}
+
+func TestDeclaredPrivilegesExistInCatalog(t *testing.T) {
+	db := testdb.New(t)
+	for _, md := range appMethods(t) {
+		p := auth.Privilege(md)
+		if p == auth.Public || p == auth.Authenticated {
+			continue
+		}
+		var exists bool
+		if err := db.Admin.QueryRow(context.Background(),
+			"select exists (select 1 from app.privileges where code = $1)", p).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		if !exists {
+			t.Errorf("%s: privilege %q is not in app.privileges", md.FullName(), p)
+		}
+	}
+}
+
+func fieldRules(fd protoreflect.FieldDescriptor) *validatepb.FieldRules {
+	r, _ := proto.GetExtension(fd.Options(), validatepb.E_Field).(*validatepb.FieldRules)
+	return r
+}
+
+// Input rules live in proto (protovalidate) and the server enforces them for every RPC. A request field without
+// a rule fails here.
+func TestEveryRequestFieldHasRules(t *testing.T) {
+	seen := map[protoreflect.FullName]bool{}
+	var walk func(protoreflect.MessageDescriptor)
+	walk = func(md protoreflect.MessageDescriptor) {
+		if seen[md.FullName()] || strings.HasPrefix(string(md.FullName()), "google.protobuf.") {
+			return
+		}
+		seen[md.FullName()] = true
+		for i := range md.Fields().Len() {
+			fd := md.Fields().Get(i)
+			if proto.Size(fieldRules(fd)) == 0 {
+				t.Errorf("%s: no (buf.validate.field) rule", fd.FullName())
+			}
+			if fd.Message() != nil && !fd.IsMap() {
+				walk(fd.Message())
+			}
+		}
+	}
+	v, err := protovalidate.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, md := range appMethods(t) {
+		walk(md.Input())
+		// A rule that does not fit its field fails at compile time: here, not at the first request.
+		err := v.Validate(dynamicpb.NewMessage(md.Input()))
+		if ce, re := new(protovalidate.CompilationError), new(protovalidate.RuntimeError); errors.As(err, &ce) || errors.As(err, &re) {
+			t.Errorf("%s: %v", md.Input().FullName(), err)
+		}
+	}
+}
+
+// Every response that returns a list is paged with an upper bound, or bounded by construction (boundedLists).
+func TestListsAreBounded(t *testing.T) {
+	for _, md := range appMethods(t) {
+		repeated := false
+		out := md.Output().Fields()
+		for i := range out.Len() {
+			repeated = repeated || out.Get(i).IsList()
+		}
+		if !repeated {
+			continue
+		}
+		size := md.Input().Fields().ByName("page_size")
+		switch {
+		case boundedLists[md.FullName()] != "":
+		case size == nil || size.Kind() != protoreflect.Int32Kind:
+			t.Errorf("%s: returns a list but its request has no int32 page_size", md.FullName())
+		case fieldRules(size).GetInt32().GetLte() == 0:
+			t.Errorf("%s: page_size needs an upper bound", md.FullName())
+		}
+	}
+}
+
+// A caller without a session gets Unauthenticated from every non-public method, even with an invalid request:
+// validation runs after authorization, so the rules are not visible to callers who may not call the method.
+// Public methods validate.
+func TestValidationAfterAuthorization(t *testing.T) {
+	srv := httptest.NewServer(api.NewHandler(api.Config{}))
+	t.Cleanup(srv.Close)
+	for _, md := range appMethods(t) {
+		path := fmt.Sprintf("/%s/%s", md.Parent().FullName(), md.Name())
+		res, err := http.Post(srv.URL+path, "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		want := `"unauthenticated"`
+		if auth.Privilege(md) == auth.Public {
+			want = `"invalid_argument"`
+		}
+		if !strings.Contains(string(body), want) {
+			t.Errorf("%s: %d %s, want %s", path, res.StatusCode, body, want)
+		}
+	}
+}

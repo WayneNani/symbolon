@@ -1,0 +1,226 @@
+// Package store is the only way to the database (depguard). Every query runs in a transaction whose RLS identity
+// (account and session privileges) is set first, transaction-local, so a pooled connection never carries it on.
+//
+// The store treats every log entry, head, blob, envelope and pairing message as opaque bytes. The database
+// enforces sizes, one write per position, sequence continuity (triggers) and access (RLS); the store maps its
+// errors to the typed errors below.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver for goose
+	"github.com/pressly/goose/v3"
+
+	"github.com/WayneNani/symbolon/server/migrations"
+)
+
+// Typed errors. Database messages and constraint names never leave this package.
+var (
+	ErrForbidden   = errors.New("store: forbidden by row-level security")
+	ErrNotFound    = errors.New("store: no row (missing or hidden by row-level security)")
+	ErrConflict    = errors.New("store: position or id already taken")
+	ErrSequence    = errors.New("store: does not continue the chain")
+	ErrInvalid     = errors.New("store: invalid input")
+	ErrInvite      = errors.New("store: invalid invite")
+	ErrRateLimited = errors.New("store: rate limited")
+)
+
+// ID is a 16-byte identifier (account, vault, item, authority, envelope, pairing; spec/02 §2).
+type ID = [16]byte
+
+// Privileges a session can hold; they mirror app.privileges.
+const (
+	AccountRead  = "account.read"
+	AccountWrite = "account.write"
+	VaultRead    = "vault.read"
+	VaultWrite   = "vault.write"
+)
+
+// AllPrivileges is the privilege set of a full device session.
+var AllPrivileges = []string{AccountRead, AccountWrite, VaultRead, VaultWrite}
+
+// Identity is the RLS identity of a request.
+type Identity struct {
+	Account    ID
+	Privileges []string
+}
+
+// Store wraps the connection pool of the runtime role app_rw.
+type Store struct{ pool *pgxpool.Pool }
+
+// Open connects as the runtime role (app_rw). With requireTLS, a URL that does not verify the server certificate
+// and host name (sslmode=verify-full) is refused.
+func Open(ctx context.Context, url string, requireTLS bool) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	if requireTLS {
+		if err := checkTLS(cfg.ConnConfig.Config); err != nil {
+			return nil, err
+		}
+	}
+	// pgx's default grows with the CPU count; set pool_max_conns in the URL to change it.
+	if !strings.Contains(url, "pool_max_conns") {
+		cfg.MaxConns = 10
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Store{pool}, nil
+}
+
+// Close closes the pool.
+func (s *Store) Close() { s.pool.Close() }
+
+// Ping reports whether the database answers (health check).
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
+
+var errInsecureDB = errors.New("store: database connection must use sslmode=verify-full")
+
+// checkTLS accepts only connections that encrypt and verify certificate and host name, including every fallback
+// (sslmode=prefer would silently fall back to plain text).
+func checkTLS(c pgconn.Config) error {
+	if c.TLSConfig == nil || c.TLSConfig.InsecureSkipVerify {
+		return errInsecureDB
+	}
+	for _, fb := range c.Fallbacks {
+		if fb.TLSConfig == nil || fb.TLSConfig.InsecureSkipVerify {
+			return errInsecureDB
+		}
+	}
+	return nil
+}
+
+// tx runs fn in one transaction. A nil identity is an anonymous request: app.current_account_id() is null and only
+// the definer functions for sign-in, recovery and pairing are usable.
+func (s *Store) tx(ctx context.Context, id *Identity, fn func(pgx.Tx) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := setIdentity(ctx, tx, id); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return mapErr(err)
+	}
+	return mapErr(tx.Commit(ctx))
+}
+
+func setIdentity(ctx context.Context, tx pgx.Tx, id *Identity) error {
+	account, privs := "", ""
+	if id != nil {
+		account = uuidText(id.Account)
+		privs = strings.Join(id.Privileges, ",")
+	}
+	// true = transaction-local.
+	_, err := tx.Exec(ctx, "select set_config('app.account_id', $1, true), set_config('app.privileges', $2, true)",
+		account, privs)
+	return err
+}
+
+func mapErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "42501": // insufficient_privilege, incl. RLS WITH CHECK violations
+			return ErrForbidden
+		case "23505": // unique_violation: one write per position, id taken
+			return ErrConflict
+		case "23502", "23503", "23514", "22001", "22P02": // not null, foreign key, check, too long, bad text
+			return fmt.Errorf("%w: %s", ErrInvalid, pgErr.ConstraintName)
+		case "SY001":
+			return ErrSequence
+		case "SY002":
+			return ErrInvalid
+		case "SY003":
+			return ErrInvite
+		case "SY004", "SY005":
+			return ErrNotFound
+		case "SY010":
+			return ErrRateLimited
+		}
+	}
+	return err
+}
+
+func uid(b ID) pgtype.UUID { return pgtype.UUID{Bytes: b, Valid: true} }
+
+// optUID maps the zero ID to SQL null.
+func optUID(b ID) pgtype.UUID {
+	if b == (ID{}) {
+		return pgtype.UUID{}
+	}
+	return uid(b)
+}
+
+func uuidText(b ID) string {
+	v, _ := uid(b).Value() // never fails for a valid UUID
+	return v.(string)
+}
+
+// Migrate applies the embedded migrations as the owner role (app_owner). The server never gets these credentials;
+// symbolon-admin migrate runs before a deploy. With requireTLS the same sslmode=verify-full rule applies.
+func Migrate(ctx context.Context, ownerURL string, requireTLS bool) error {
+	p, closeDB, err := provider(ownerURL, requireTLS)
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+	_, err = p.Up(ctx)
+	return err
+}
+
+// MigrationVersion returns the applied schema version (0 before the first migration).
+func MigrationVersion(ctx context.Context, ownerURL string, requireTLS bool) (int64, error) {
+	p, closeDB, err := provider(ownerURL, requireTLS)
+	if err != nil {
+		return 0, err
+	}
+	defer closeDB()
+	return p.GetDBVersion(ctx)
+}
+
+func provider(ownerURL string, requireTLS bool) (*goose.Provider, func(), error) {
+	if requireTLS {
+		cfg, err := pgconn.ParseConfig(ownerURL)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := checkTLS(*cfg); err != nil {
+			return nil, nil, err
+		}
+	}
+	sqlDB, err := sql.Open("pgx", ownerURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS)
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, nil, err
+	}
+	return p, func() { _ = sqlDB.Close() }, nil
+}

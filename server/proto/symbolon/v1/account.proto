@@ -1,0 +1,131 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "symbolon/authz/v1/authz.proto";
+import "symbolon/v1/common.proto";
+
+option go_package = "github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1;symbolonv1";
+
+// AccountService stores the caller's account log (a sigchain of authorities, spec/03 §4) and the envelopes and
+// wraps addressed to its authorities (spec/02 §10), and serves recovery material to unauthenticated clients under
+// a per-account rate limit (spec/05 §4 step 2, RC-K3).
+service AccountService {
+  // AppendAccountLogEntry appends to the caller's own account log. One write per position; a lost race answers
+  // ABORTED and the client refetches and rebases.
+  rpc AppendAccountLogEntry(AppendAccountLogEntryRequest) returns (AppendAccountLogEntryResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // GetAccountLog returns the caller's account log from from_seq on, one page at a time.
+  rpc GetAccountLog(GetAccountLogRequest) returns (GetAccountLogResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // PutEnvelope stores an envelope (SC) or wrap of the caller's account under an opaque recipient tag (the
+  // recipient authority's kid for SC envelopes).
+  rpc PutEnvelope(PutEnvelopeRequest) returns (PutEnvelopeResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // GetEnvelopes returns the caller's envelopes for one recipient tag after a cursor. Every returned envelope is
+  // recorded in the audit log.
+  rpc GetEnvelopes(GetEnvelopesRequest) returns (GetEnvelopesResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // FetchRecoveryMaterial returns, without a session, the account id, the account log and the newest envelope
+  // addressed to each active recovery authority. Rate limited per account in the database (10 per hour) and per
+  // client address.
+  rpc FetchRecoveryMaterial(FetchRecoveryMaterialRequest) returns (FetchRecoveryMaterialResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+}
+
+message AppendAccountLogEntryRequest {
+  LogAppend entry = 1 [(buf.validate.field).required = true];
+}
+
+message AppendAccountLogEntryResponse {}
+
+message GetAccountLogRequest {
+  uint64 from_seq = 1 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 256 entries, 0 means 64. A page also ends after 8 MiB of entries.
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message GetAccountLogResponse {
+  repeated LogEntry entries = 1;
+  // More entries follow; ask again from the last seq + 1.
+  bool has_more = 2;
+}
+
+message PutEnvelopeRequest {
+  bytes envelope_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes recipient = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Account-log position the envelope names (AK-3); absent for wraps that name none.
+  optional uint64 log_seq = 3 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // SC envelope or wrap. SC-1 bounds ctx at 4 KiB and payload at 256 KiB; 320 KiB leaves room for the KEM
+  // ciphertext and signature.
+  bytes payload = 4 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 327680
+  }];
+}
+
+message PutEnvelopeResponse {
+  // Position in the caller's envelope sequence (cursor for GetEnvelopes).
+  uint64 cursor = 1;
+}
+
+message GetEnvelopesRequest {
+  bytes recipient = 1 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 64
+  }];
+  // cursor of the last envelope the caller holds; 0 for all.
+  uint64 after_cursor = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 64 envelopes, 0 means 16.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 64
+  }];
+}
+
+message Envelope {
+  bytes envelope_id = 1;
+  bytes recipient = 2;
+  optional uint64 log_seq = 3;
+  bytes payload = 4;
+  uint64 cursor = 5;
+}
+
+message GetEnvelopesResponse {
+  repeated Envelope envelopes = 1;
+  bool has_more = 2;
+}
+
+message FetchRecoveryMaterialRequest {
+  string handle = 1 [(buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9._-]{2,63}$"];
+  uint64 from_seq = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 256 entries, 0 means 256.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message FetchRecoveryMaterialResponse {
+  bytes account_id = 1;
+  repeated LogEntry entries = 2;
+  bool has_more = 3;
+  // Newest envelope per active recovery authority (recipient = the authority's kid).
+  repeated Envelope envelopes = 4;
+}

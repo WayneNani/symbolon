@@ -1,0 +1,164 @@
+package auth
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/server/internal/store"
+	authzv1 "github.com/WayneNani/symbolon/server/proto/gen/symbolon/authz/v1"
+)
+
+// MaxBody bounds request bodies before they are hashed for the proof (largest RPC: an item blob of 1 MiB + 64 KiB).
+const MaxBody = 2 << 20
+
+// Lookup returns the valid session behind a token hash, or store.ErrNotFound.
+type Lookup func(ctx context.Context, tokenHash []byte) (store.Session, error)
+
+// Middleware authenticates requests that carry a session token. A request without one continues anonymously
+// (only public methods accept it); a request with an invalid token or proof is refused with 401 and never falls
+// back to anonymous.
+func Middleware(lookup Lookup, replay *Replay, now func() time.Time, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authz := r.Header.Get(HeaderAuthorization)
+		if authz == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		s, err := authenticate(r, authz, lookup, replay, now())
+		switch {
+		case errors.Is(err, errBodyTooLarge):
+			writeError(w, http.StatusRequestEntityTooLarge, "resource_exhausted", "request too large")
+			return
+		case err != nil:
+			if !errors.Is(err, ErrToken) && !errors.Is(err, ErrProof) && !errors.Is(err, store.ErrNotFound) {
+				slog.ErrorContext(r.Context(), "session lookup failed", "err", err)
+			}
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "invalid session")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(WithSession(r.Context(), s)))
+	})
+}
+
+var errBodyTooLarge = errors.New("auth: body too large")
+
+func authenticate(r *http.Request, authz string, lookup Lookup, replay *Replay, now time.Time) (Session, error) {
+	text, ok := strings.CutPrefix(authz, authScheme)
+	if !ok {
+		return Session{}, ErrToken
+	}
+	token, err := ParseToken(text)
+	if err != nil {
+		return Session{}, err
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, MaxBody+1))
+	if err != nil {
+		return Session{}, ErrProof
+	}
+	if len(body) > MaxBody {
+		return Session{}, errBodyTooLarge
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+
+	hash := TokenHash(token)
+	s, err := lookup(r.Context(), hash)
+	if err != nil {
+		return Session{}, err
+	}
+	bundle, err := crypto.ParseBundle(s.Bundle)
+	if err != nil {
+		return Session{}, ErrProof // stored bundles were validated at sign-in
+	}
+	if err := VerifyRequest(bundle, r.Header.Get(HeaderProof), r.URL.Path, hash, body, now, replay); err != nil {
+		return Session{}, err
+	}
+	return Session{Account: s.Account, AuthorityID: s.AuthorityID, Privileges: s.Privileges, TokenHash: hash}, nil
+}
+
+// writeError answers in the Connect unary error format, so Connect clients see the code.
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, `{"code":"`+code+`","message":"`+msg+`"}`)
+}
+
+// Privilege kinds that are not session privileges.
+const (
+	Public        = "public"        // no session; allowlisted in internal/api/contract_test.go
+	Authenticated = "authenticated" // any valid session
+)
+
+// Privilege returns what a method declares, or "" when it declares nothing.
+func Privilege(md protoreflect.MethodDescriptor) string {
+	p, _ := proto.GetExtension(md.Options(), authzv1.E_Privilege).(string)
+	return p
+}
+
+// MethodPrivilege returns the declared privilege of a Connect spec, or "" (deny).
+func MethodPrivilege(spec connect.Spec) string {
+	md, ok := spec.Schema.(protoreflect.MethodDescriptor)
+	if !ok {
+		return ""
+	}
+	return Privilege(md)
+}
+
+type interceptor struct{}
+
+// NewInterceptor enforces the declared privilege of every method: none declared means denied.
+func NewInterceptor() connect.Interceptor { return interceptor{} }
+
+func (interceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		if err := authorize(ctx, req.Spec()); err != nil {
+			return nil, err
+		}
+		return next(ctx, req)
+	}
+}
+
+func (interceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
+		if err := authorize(ctx, conn.Spec()); err != nil {
+			return err
+		}
+		return next(ctx, conn)
+	}
+}
+
+func (interceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return next
+}
+
+func authorize(ctx context.Context, spec connect.Spec) error {
+	priv := MethodPrivilege(spec)
+	switch priv {
+	case "":
+		return denied()
+	case Public:
+		return nil
+	}
+	s, ok := SessionFrom(ctx)
+	if !ok {
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("sign in required"))
+	}
+	if priv != Authenticated && !s.Has(priv) {
+		return denied()
+	}
+	return nil
+}
+
+func denied() error {
+	return connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
+}

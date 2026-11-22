@@ -1,0 +1,352 @@
+package api_test
+
+import (
+	"bufio"
+	"context"
+	"os"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/server/internal/auth"
+	"github.com/WayneNani/symbolon/server/internal/store"
+	symbolonv1 "github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1"
+)
+
+const matrixFile = "../../README.md"
+
+// A call is one row of the matrix. method names the RPC it exercises; every RPC needs a row.
+type call struct {
+	method string
+	do     func(ctx context.Context, p *client) error
+}
+
+// TestAccessMatrix runs the access matrix in server/README.md against the real stack.
+//
+// Personas: anonymous (no session); owner (full session of account A, owner and admin of vault V); readonly (a
+// session of A that holds only account.read and vault.read); reader and writer (other accounts with role read
+// and write in V); stranger (an account without any relation to A or V).
+func TestAccessMatrix(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.signUp("owner")
+	reader, writer, stranger := e.signUp("reader"), e.signUp("writer"), e.signUp("stranger")
+	personas := map[string]*client{
+		"anonymous": e.anonymous(), "owner": owner, "readonly": owner.withPrivileges(store.AccountRead, store.VaultRead),
+		"reader": reader, "writer": writer, "stranger": stranger,
+	}
+	vault := randID()
+	must(owner.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
+	g, _ := appendEntry(0, nil)
+	must(owner.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: g})))
+	must(owner.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], HeadHash: randBytes(32), Head: []byte("h0")})))
+	item := randID()
+	must(owner.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Blob: []byte("b")})))
+	for c, role := range map[*client]string{reader: "read", writer: "write"} {
+		if _, err := e.db.Admin.Exec(ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, $3)",
+			vault, c.account, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := newAuthenticator(t)
+	b := must(owner.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{})))
+	must(owner.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
+		ChallengeId: b.Msg.GetChallengeId(), AttestationJson: key.attest(b.Msg.GetOptionsJson(), nil)})))
+
+	anon := personas["anonymous"]
+	next := func(table, key string, id store.ID) (uint64, []byte) {
+		var seq int64
+		var hash []byte
+		err := e.db.Admin.QueryRow(ctx, "select seq, "+key+" from app."+table+" where "+
+			map[string]string{"log_entries": "log_id", "vault_heads": "vault_id"}[table]+" = $1 order by seq desc limit 1", id).Scan(&seq, &hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return uint64(seq + 1), hash
+	}
+	newPairing := func() (pid, poll []byte) {
+		if _, err := e.db.Admin.Exec(ctx, "delete from app.pairing_sessions where kind = 'pairing'"); err != nil {
+			t.Fatal(err)
+		}
+		pid = randBytes(16)
+		res := must(anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: pid, AccountId: owner.account[:], Request: []byte("U")})))
+		return pid, res.Msg.GetPollToken()
+	}
+	newConfirmation := func() (cid, poll []byte) {
+		cid = randBytes(16)
+		res := must(owner.pairing.CreateConfirmation(ctx, req(&symbolonv1.CreateConfirmationRequest{ConfirmationId: cid, Request: []byte("Q")})))
+		return cid, res.Msg.GetPollToken()
+	}
+
+	calls := map[string]call{
+		"CreateAccount with an invite": {"symbolon.v1.AuthService.CreateAccount", func(ctx context.Context, p *client) error {
+			keys := crypto.GenerateAuthorityKeys()
+			account, authority, inv := randID(), randID(), e.invite()
+			sig := must(keys.Sign(auth.LabelSignIn, auth.SignInMessage(origin, account[:], authority[:], auth.InviteHash(inv), keys.Kid())))
+			_, err := p.auth.CreateAccount(ctx, req(&symbolonv1.CreateAccountRequest{InviteToken: inv, AccountId: account[:],
+				Handle: "new-" + strings.ToLower(uuidString(account)[:8]), AuthorityId: authority[:], Bundle: keys.Bundle().Bytes(),
+				Signature: sig.Bytes(), Genesis: &symbolonv1.LogAppend{EntryHash: randBytes(32), Entry: []byte("g")}}))
+			return err
+		}},
+		"ResolveAccount of the owner": {"symbolon.v1.AuthService.ResolveAccount", func(ctx context.Context, p *client) error {
+			_, err := p.auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "owner"}))
+			return err
+		}},
+		"BeginAuthoritySignIn": {"symbolon.v1.AuthService.BeginAuthoritySignIn", func(ctx context.Context, p *client) error {
+			_, err := p.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{AccountId: owner.account[:], AuthorityId: owner.authority[:]}))
+			return err
+		}},
+		"FinishAuthoritySignIn as the owner's device": {"symbolon.v1.AuthService.FinishAuthoritySignIn", func(ctx context.Context, p *client) error {
+			begin, err := p.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{AccountId: owner.account[:], AuthorityId: owner.authority[:]}))
+			if err != nil {
+				return err
+			}
+			sig := must(owner.keys.Sign(auth.LabelSignIn, auth.SignInMessage(origin, owner.account[:], owner.authority[:], begin.Msg.GetChallenge(), owner.keys.Kid())))
+			_, err = p.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{ChallengeId: begin.Msg.GetChallengeId(),
+				SessionBundle: owner.keys.Bundle().Bytes(), AuthoritySignature: sig.Bytes()}))
+			return err
+		}},
+		"BeginWebAuthnLogin to the owner's account": {"symbolon.v1.AuthService.BeginWebAuthnLogin", func(ctx context.Context, p *client) error {
+			kid := owner.keys.Kid()
+			_, err := p.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: owner.account[:], SessionKid: kid[:]}))
+			return err
+		}},
+		"FinishWebAuthnLogin to the owner's account": {"symbolon.v1.AuthService.FinishWebAuthnLogin", func(ctx context.Context, p *client) error {
+			device := crypto.GenerateAuthorityKeys()
+			kid := device.Kid()
+			b, err := p.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: owner.account[:], SessionKid: kid[:]}))
+			if err != nil {
+				return err
+			}
+			chal := must(b64.DecodeString(challengeOf(t, b.Msg.GetOptionsJson())))
+			sig := must(device.Sign(auth.LabelSignIn, auth.SignInMessage(origin, owner.account[:], nil, chal, kid)))
+			_, err = p.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.Msg.GetChallengeId(),
+				AssertionJson: key.assert(b.Msg.GetOptionsJson(), owner.account[:], nil), SessionBundle: device.Bundle().Bytes(), SessionSignature: sig.Bytes()}))
+			return err
+		}},
+		"BeginWebAuthnRegistration for the own account": {"symbolon.v1.AuthService.BeginWebAuthnRegistration", func(ctx context.Context, p *client) error {
+			_, err := p.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{}))
+			return err
+		}},
+		"FinishWebAuthnRegistration for the own account": {"symbolon.v1.AuthService.FinishWebAuthnRegistration", func(ctx context.Context, p *client) error {
+			challenge, options := randBytes(16), []byte(`{"publicKey":{"challenge":""}}`)
+			if b, err := p.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{})); err == nil {
+				challenge, options = b.Msg.GetChallengeId(), b.Msg.GetOptionsJson()
+			}
+			_, err := p.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
+				ChallengeId: challenge, AttestationJson: newAuthenticator(t).attest(options, nil)}))
+			return err
+		}},
+		"RegisterAuthority for the own account": {"symbolon.v1.AuthService.RegisterAuthority", func(ctx context.Context, p *client) error {
+			_, err := p.auth.RegisterAuthority(ctx, req(&symbolonv1.RegisterAuthorityRequest{AuthorityId: randBytes(16),
+				Kind: symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE, Bundle: crypto.GenerateAuthorityKeys().Bundle().Bytes()}))
+			return err
+		}},
+		"RevokeAuthority of an own authority": {"symbolon.v1.AuthService.RevokeAuthority", func(ctx context.Context, p *client) error {
+			id := randID()
+			if p.account != (store.ID{}) {
+				if _, err := e.db.Admin.Exec(ctx, "insert into app.authorities (account_id, id, kind, kid, bundle) values ($1, $2, 'device', $3, 'b')",
+					p.account, id, randBytes(32)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := p.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: id[:]}))
+			return err
+		}},
+		"SignOut": {"symbolon.v1.AuthService.SignOut", func(ctx context.Context, p *client) error {
+			if p.token != "" {
+				s, _ := e.st.SessionByToken(ctx, auth.TokenHash(must(auth.ParseToken(p.token))))
+				p = p.withPrivileges(s.Privileges...) // a fresh session, so the persona keeps its own
+			}
+			_, err := p.auth.SignOut(ctx, req(&symbolonv1.SignOutRequest{}))
+			return err
+		}},
+		"AppendAccountLogEntry to the own log": {"symbolon.v1.AccountService.AppendAccountLogEntry", func(ctx context.Context, p *client) error {
+			seq, prev := uint64(1), randBytes(32)
+			if p.account != (store.ID{}) {
+				seq, prev = next("log_entries", "entry_hash", p.account)
+			}
+			entry, _ := appendEntry(seq, prev)
+			_, err := p.acct.AppendAccountLogEntry(ctx, req(&symbolonv1.AppendAccountLogEntryRequest{Entry: entry}))
+			return err
+		}},
+		"GetAccountLog of the own account": {"symbolon.v1.AccountService.GetAccountLog", func(ctx context.Context, p *client) error {
+			_, err := p.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
+			return err
+		}},
+		"PutEnvelope for the own account": {"symbolon.v1.AccountService.PutEnvelope", func(ctx context.Context, p *client) error {
+			_, err := p.acct.PutEnvelope(ctx, req(&symbolonv1.PutEnvelopeRequest{EnvelopeId: randBytes(16), Recipient: []byte("r"), Payload: []byte("p")}))
+			return err
+		}},
+		"GetEnvelopes of the own account": {"symbolon.v1.AccountService.GetEnvelopes", func(ctx context.Context, p *client) error {
+			_, err := p.acct.GetEnvelopes(ctx, req(&symbolonv1.GetEnvelopesRequest{Recipient: []byte("r")}))
+			return err
+		}},
+		"FetchRecoveryMaterial of the owner": {"symbolon.v1.AccountService.FetchRecoveryMaterial", func(ctx context.Context, p *client) error {
+			_, err := p.acct.FetchRecoveryMaterial(ctx, req(&symbolonv1.FetchRecoveryMaterialRequest{Handle: "owner"}))
+			return err
+		}},
+		"CreateVault": {"symbolon.v1.VaultService.CreateVault", func(ctx context.Context, p *client) error {
+			_, err := p.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: randBytes(16)}))
+			return err
+		}},
+		"AppendVaultLogEntry to the owner's vault": {"symbolon.v1.VaultService.AppendVaultLogEntry", func(ctx context.Context, p *client) error {
+			seq, prev := next("log_entries", "entry_hash", vault)
+			entry, _ := appendEntry(seq, prev)
+			_, err := p.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: entry}))
+			return err
+		}},
+		"GetVaultLog of the owner's vault": {"symbolon.v1.VaultService.GetVaultLog", func(ctx context.Context, p *client) error {
+			_, err := p.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))
+			return err
+		}},
+		"PutHead to the owner's vault": {"symbolon.v1.VaultService.PutHead", func(ctx context.Context, p *client) error {
+			seq, prev := next("vault_heads", "head_hash", vault)
+			_, err := p.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: seq, PrevHash: prev, HeadHash: randBytes(32), Head: []byte("h")}))
+			return err
+		}},
+		"GetHeads of the owner's vault": {"symbolon.v1.VaultService.GetHeads", func(ctx context.Context, p *client) error {
+			_, err := p.vault.GetHeads(ctx, req(&symbolonv1.GetHeadsRequest{VaultId: vault[:]}))
+			return err
+		}},
+		"PutItemBlob to the owner's vault": {"symbolon.v1.VaultService.PutItemBlob", func(ctx context.Context, p *client) error {
+			_, err := p.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: randBytes(16), Blob: []byte("b")}))
+			return err
+		}},
+		"GetItemBlobs of the owner's vault": {"symbolon.v1.VaultService.GetItemBlobs", func(ctx context.Context, p *client) error {
+			_, err := p.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{{ItemId: item[:]}}}))
+			return err
+		}},
+		"CreatePairing for the owner's account": {"symbolon.v1.PairingService.CreatePairing", func(ctx context.Context, p *client) error {
+			if _, err := e.db.Admin.Exec(ctx, "delete from app.pairing_sessions where kind = 'pairing'"); err != nil {
+				t.Fatal(err)
+			}
+			_, err := p.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: randBytes(16), AccountId: owner.account[:], Request: []byte("U")}))
+			return err
+		}},
+		"GetPairingRequest of the owner's pairing": {"symbolon.v1.PairingService.GetPairingRequest", func(ctx context.Context, p *client) error {
+			pid, _ := newPairing()
+			_, err := p.pairing.GetPairingRequest(ctx, req(&symbolonv1.GetPairingRequestRequest{PairingId: pid}))
+			return err
+		}},
+		"CompletePairing of the owner's pairing": {"symbolon.v1.PairingService.CompletePairing", func(ctx context.Context, p *client) error {
+			pid, _ := newPairing()
+			_, err := p.pairing.CompletePairing(ctx, req(&symbolonv1.CompletePairingRequest{PairingId: pid, Response: []byte("R")}))
+			return err
+		}},
+		"TakePairingResponse with the poll token": {"symbolon.v1.PairingService.TakePairingResponse", func(ctx context.Context, p *client) error {
+			pid, poll := newPairing()
+			must(owner.pairing.CompletePairing(ctx, req(&symbolonv1.CompletePairingRequest{PairingId: pid, Response: []byte("R")})))
+			_, err := p.pairing.TakePairingResponse(ctx, req(&symbolonv1.TakePairingResponseRequest{PairingId: pid, PollToken: poll}))
+			return err
+		}},
+		"CreateConfirmation for the own account": {"symbolon.v1.PairingService.CreateConfirmation", func(ctx context.Context, p *client) error {
+			_, err := p.pairing.CreateConfirmation(ctx, req(&symbolonv1.CreateConfirmationRequest{ConfirmationId: randBytes(16), Request: []byte("Q")}))
+			return err
+		}},
+		"GetConfirmationRequest of the owner's confirmation": {"symbolon.v1.PairingService.GetConfirmationRequest", func(ctx context.Context, p *client) error {
+			cid, _ := newConfirmation()
+			_, err := p.pairing.GetConfirmationRequest(ctx, req(&symbolonv1.GetConfirmationRequestRequest{ConfirmationId: cid}))
+			return err
+		}},
+		"CompleteConfirmation of the owner's confirmation": {"symbolon.v1.PairingService.CompleteConfirmation", func(ctx context.Context, p *client) error {
+			cid, _ := newConfirmation()
+			_, err := p.pairing.CompleteConfirmation(ctx, req(&symbolonv1.CompleteConfirmationRequest{ConfirmationId: cid, Response: []byte("C")}))
+			return err
+		}},
+		"TakeConfirmationResponse of the owner's confirmation": {"symbolon.v1.PairingService.TakeConfirmationResponse", func(ctx context.Context, p *client) error {
+			cid, poll := newConfirmation()
+			must(owner.pairing.CompleteConfirmation(ctx, req(&symbolonv1.CompleteConfirmationRequest{ConfirmationId: cid, Response: []byte("C")})))
+			_, err := p.pairing.TakeConfirmationResponse(ctx, req(&symbolonv1.TakeConfirmationResponseRequest{ConfirmationId: cid, PollToken: poll}))
+			return err
+		}},
+	}
+
+	columns, rows := readMatrix(t)
+	covered := map[string]bool{}
+	for _, r := range rows {
+		c, found := calls[r.action]
+		if !found {
+			t.Fatalf("%s: row %q has no call in matrix_test.go", matrixFile, r.action)
+		}
+		covered[c.method] = true
+	}
+	for _, md := range appMethods(t) {
+		if !covered[string(md.FullName())] {
+			t.Errorf("%s has no row in %s", md.FullName(), matrixFile)
+		}
+	}
+	for i, persona := range columns {
+		p, ok := personas[persona]
+		if !ok {
+			t.Fatalf("%s: unknown persona %q", matrixFile, persona)
+		}
+		t.Run(persona, func(t *testing.T) {
+			for _, r := range rows {
+				expect(t, r.action, calls[r.action].do(ctx, p), parseCell(t, r.cells[i]))
+			}
+		})
+	}
+}
+
+type matrixRow struct {
+	action string
+	cells  []string
+}
+
+// readMatrix parses the table whose header starts with "| Action".
+func readMatrix(t *testing.T) (personas []string, rows []matrixRow) {
+	t.Helper()
+	f, err := os.Open(matrixFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	inTable := false
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if !strings.HasPrefix(line, "|") {
+			inTable = false
+			continue
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		switch {
+		case cells[0] == "Action":
+			personas, inTable = cells[1:], true
+		case !inTable || strings.HasPrefix(cells[0], "---"):
+		case len(cells) != len(personas)+1:
+			t.Fatalf("%s: row %q has %d cells for %d personas", matrixFile, cells[0], len(cells)-1, len(personas))
+		default:
+			rows = append(rows, matrixRow{action: cells[0], cells: cells[1:]})
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) == 0 {
+		t.Fatalf("%s: no matrix table found", matrixFile)
+	}
+	return personas, rows
+}
+
+func parseCell(t *testing.T, cell string) connect.Code {
+	t.Helper()
+	switch cell {
+	case "allow":
+		return 0
+	case "deny":
+		return connect.CodePermissionDenied
+	case "sign-in":
+		return connect.CodeUnauthenticated
+	case "absent":
+		return connect.CodeNotFound
+	}
+	t.Fatalf("%s: unknown cell %q (allow, deny, sign-in, absent)", matrixFile, cell)
+	return 0
+}

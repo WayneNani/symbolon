@@ -6,7 +6,7 @@ CORE_PKGS     := ./core/...
 STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
-.PHONY: test race cover condcov fuzz vet vuln check
+.PHONY: test race cover condcov fuzz vet vuln check cover-server generate-server
 
 test:
 	nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 ./...
@@ -46,3 +46,12 @@ singlecond:
 	@bin="$$(go env GOCACHE)/symbolon-singlecond" && \
 	  nice -n 10 go build -C tools/singlecond -o "$$bin" ./cmd/singlecond && \
 	  nice -n 10 go vet $(GOFLAGS_LOCAL) -vettool="$$bin" $(STRICT_PKGS)
+
+# Server: statement coverage of server/ as a whole (>= 85 %, docs/engineering.md) against a real Postgres. Needs
+# SYMBOLON_TEST_DATABASE_URL (superuser URL of a disposable cluster); the CI job server-db provides one.
+cover-server:
+	nice -n 10 scripts/servercov.sh 85
+
+# Server: lint the proto contract and regenerate server/proto/gen (committed). buf runs from its own module.
+generate-server:
+	cd server/proto && go tool -modfile=../tools/go.mod buf lint && go tool -modfile=../tools/go.mod buf generate

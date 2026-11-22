@@ -1,0 +1,65 @@
+package admin_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/WayneNani/symbolon/server/internal/admin"
+	"github.com/WayneNani/symbolon/server/internal/auth"
+	"github.com/WayneNani/symbolon/server/internal/testdb"
+)
+
+func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+func TestRun(t *testing.T) {
+	ctx := context.Background()
+	if err := admin.Run(ctx, nil, env(nil), &bytes.Buffer{}); !errors.Is(err, admin.ErrUsage) {
+		t.Errorf("no command: %v", err)
+	}
+	if err := admin.Run(ctx, []string{"status"}, env(nil), &bytes.Buffer{}); err == nil {
+		t.Error("missing database URL accepted")
+	}
+	insecure := env(map[string]string{"SYMBOLON_MIGRATE_DATABASE_URL": "postgres://u@127.0.0.1:1/x?sslmode=disable"})
+	for _, cmd := range []string{"migrate", "invite", "status"} {
+		if err := admin.Run(ctx, []string{cmd}, insecure, &bytes.Buffer{}); err == nil {
+			t.Errorf("%s without verify-full accepted", cmd)
+		}
+	}
+
+	db := testdb.New(t)
+	e := env(map[string]string{"SYMBOLON_MIGRATE_DATABASE_URL": db.OwnerURL, "SYMBOLON_INSECURE_DB": "true"})
+	var out bytes.Buffer
+	if err := admin.Run(ctx, []string{"migrate"}, e, &out); err != nil || !strings.Contains(out.String(), "version 1") {
+		t.Fatalf("migrate: %v %q", err, out.String())
+	}
+	out.Reset()
+	if err := admin.Run(ctx, []string{"invite"}, e, &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	token := lines[len(lines)-1]
+	var n int
+	if err := db.Admin.QueryRow(ctx, "select count(*) from app.invites where token_hash = $1 and used_at is null",
+		auth.InviteHash(token)).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("invite not stored: %v %d", err, n)
+	}
+	out.Reset()
+	if err := admin.Run(ctx, []string{"status"}, e, &out); err != nil || !strings.Contains(out.String(), "open invites:    1") {
+		t.Fatalf("status: %v %q", err, out.String())
+	}
+	if err := admin.Run(ctx, []string{"nope"}, e, &out); !errors.Is(err, admin.ErrUsage) {
+		t.Errorf("unknown command: %v", err)
+	}
+	// The owner role cannot rewrite the audit log either: RLS gives it no delete policy, the trigger backs it up.
+	var before, after int
+	if err := db.Admin.QueryRow(ctx, "select count(*) from app.audit_log").Scan(&before); err != nil || before == 0 {
+		t.Fatalf("audit rows: %v %d", err, before)
+	}
+	_, _ = db.Admin.Exec(ctx, "set role app_owner; delete from app.audit_log; reset role")
+	if err := db.Admin.QueryRow(ctx, "select count(*) from app.audit_log").Scan(&after); err != nil || after != before {
+		t.Errorf("owner changed the audit log: %d -> %d (%v)", before, after, err)
+	}
+}

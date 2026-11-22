@@ -1,0 +1,243 @@
+// Package api implements the Connect services of the Symbolon server. NewHandler is the only way to mount them,
+// so the privilege and validation interceptors cannot be left out.
+//
+// The server is untrusted by its clients and stores opaque blobs. It does no cryptographic validation of content:
+// log entries, heads, item blobs, envelopes and pairing messages are checked only for size (protovalidate and
+// database constraints), sequence continuity (seq n needs seq n - 1 with the stated hash; item rev n needs rev
+// n - 1) and uniqueness (one write per position, revision and id). Clients validate signatures, hash chains,
+// heads and envelopes themselves (spec/03, spec/04, spec/05) and detect a server that lies. The only signatures
+// the server verifies are sign-in signatures and request proofs (package auth), which decide access, never
+// content.
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"buf.build/go/protovalidate"
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/WayneNani/symbolon/server/internal/auth"
+	"github.com/WayneNani/symbolon/server/internal/ratelimit"
+	"github.com/WayneNani/symbolon/server/internal/store"
+	"github.com/WayneNani/symbolon/server/proto/gen/symbolon/v1/symbolonv1connect"
+)
+
+// Config holds the dependencies of the handlers.
+type Config struct {
+	Store    *store.Store
+	WebAuthn *auth.WebAuthn
+	// Origin is this server's public origin (for example https://vault.example.org). Clients sign it into every
+	// sign-in message, so a signature for one server is useless at another.
+	Origin string
+	// SessionTTL is the lifetime of a session (capped at 7 days by the database). Zero means 24 hours.
+	SessionTTL time.Duration
+	// Public limits the methods declared "public" per client address. Nil means no limit (tests).
+	Public *ratelimit.Limiter
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+}
+
+type server struct {
+	st     *store.Store
+	wa     *auth.WebAuthn
+	origin string
+	ttl    time.Duration
+	now    func() time.Time
+}
+
+// Limits of the transport. A request body is at most auth.MaxBody (an item blob plus framing); a response at most
+// 16 MiB (8 item blobs, or a log page of 8 MiB plus one entry).
+const (
+	readMaxBytes = auth.MaxBody
+	sendMaxBytes = 16 << 20
+)
+
+// NewHandler serves every Connect service with rate limiting (public methods), the privilege interceptor and
+// validation, in that order. Validation runs after authorization, so a caller without access never sees the
+// rules. Paths of no service answer 404.
+func NewHandler(cfg Config) http.Handler {
+	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, now: cfg.Now}
+	if s.ttl == 0 {
+		s.ttl = 24 * time.Hour
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	interceptors := []connect.Interceptor{}
+	if cfg.Public != nil {
+		interceptors = append(interceptors, ratelimit.Interceptor(cfg.Public, func(spec connect.Spec) bool {
+			return auth.MethodPrivilege(spec) == auth.Public
+		}))
+	}
+	interceptors = append(interceptors, auth.NewInterceptor(), newValidator())
+	opts := []connect.HandlerOption{
+		connect.WithInterceptors(interceptors...),
+		connect.WithReadMaxBytes(readMaxBytes),
+		connect.WithSendMaxBytes(sendMaxBytes),
+	}
+	services := map[string]http.Handler{}
+	for _, mount := range []func() (string, http.Handler){
+		func() (string, http.Handler) { return symbolonv1connect.NewAuthServiceHandler(authServer{s}, opts...) },
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewAccountServiceHandler(accountServer{s}, opts...)
+		},
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewVaultServiceHandler(vaultServer{s}, opts...)
+		},
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewPairingServiceHandler(pairingServer{s}, opts...)
+		},
+	} {
+		path, h := mount()
+		services[path] = h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Connect paths are /<package>.<Service>/<Method>.
+		if svc, _, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/"); ok {
+			if h, found := services["/"+svc+"/"]; found {
+				h.ServeHTTP(w, r)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	})
+}
+
+// identity returns the RLS identity of the authenticated caller.
+func identity(ctx context.Context) (store.Identity, error) {
+	s, ok := auth.SessionFrom(ctx)
+	if !ok {
+		return store.Identity{}, errUnauthenticated
+	}
+	return store.Identity{Account: s.Account, Privileges: s.Privileges}, nil
+}
+
+var (
+	errUnauthenticated = errors.New("no session in context")
+	errSignIn          = errors.New("sign-in failed")
+)
+
+// toConnect keeps database and verification details out of responses; they go to the log with the request id.
+func toConnect(ctx context.Context, err error) error {
+	var ce *connect.Error
+	switch {
+	case errors.As(err, &ce):
+		return ce
+	case errors.Is(err, errUnauthenticated), errors.Is(err, errSignIn):
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("sign in required"))
+	case errors.Is(err, store.ErrForbidden):
+		return connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
+	case errors.Is(err, store.ErrNotFound):
+		return connect.NewError(connect.CodeNotFound, errors.New("not found"))
+	case errors.Is(err, store.ErrConflict):
+		return connect.NewError(connect.CodeAborted, errors.New("already written; fetch the current state and retry"))
+	case errors.Is(err, store.ErrSequence):
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("does not continue the stored chain"))
+	case errors.Is(err, store.ErrInvalid):
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid input"))
+	case errors.Is(err, store.ErrInvite):
+		return connect.NewError(connect.CodePermissionDenied, errors.New("invalid invite"))
+	case errors.Is(err, store.ErrRateLimited):
+		return connect.NewError(connect.CodeResourceExhausted, errors.New("too many requests"))
+	case errors.Is(err, auth.ErrPRFOutput):
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("remove PRF results before sending"))
+	default:
+		slog.ErrorContext(ctx, "request failed", "err", err)
+		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+}
+
+func ts(t time.Time) *timestamppb.Timestamp { return timestamppb.New(t) }
+
+// id16 converts a validated 16-byte field.
+func id16(b []byte) store.ID {
+	var id store.ID
+	copy(id[:], b)
+	return id
+}
+
+// optHash maps an empty hash to SQL null.
+func optHash(b []byte) []byte {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
+}
+
+// pageSize returns the requested page size or def when it is 0.
+func pageSize(n int32, def int) int {
+	if n <= 0 {
+		return def
+	}
+	return int(n)
+}
+
+// int64Of converts a validated uint64 (protovalidate bounds it to the int64 range).
+func int64Of(v uint64) int64 {
+	if v > 1<<63-1 {
+		return 1<<63 - 1
+	}
+	return int64(v)
+}
+
+// uint64Of converts a stored non-negative int64 (database CHECK constraints keep it non-negative).
+func uint64Of(v int64) uint64 {
+	if v < 0 {
+		return 0
+	}
+	return uint64(v)
+}
+
+// validator is the protovalidate interceptor. It runs after authorization.
+type validator struct{ v protovalidate.Validator }
+
+func newValidator() connect.Interceptor {
+	v, err := protovalidate.New()
+	if err != nil {
+		panic(err) // no options: cannot fail
+	}
+	return validator{v}
+}
+
+func (v validator) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		if err := v.check(req.Any()); err != nil {
+			return nil, err
+		}
+		return next(ctx, req)
+	}
+}
+
+func (v validator) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return next // no streaming methods; a future one must validate each message itself
+}
+
+func (v validator) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return next
+}
+
+func (v validator) check(msg any) error {
+	m, ok := msg.(proto.Message)
+	if !ok {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid input"))
+	}
+	err := v.v.Validate(m)
+	if err == nil {
+		return nil
+	}
+	cerr := connect.NewError(connect.CodeInvalidArgument, errors.New("invalid input"))
+	var ve *protovalidate.ValidationError
+	if errors.As(err, &ve) {
+		if d, derr := connect.NewErrorDetail(ve.ToProto()); derr == nil {
+			cerr.AddDetail(d)
+		}
+	}
+	return cerr
+}

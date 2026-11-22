@@ -1,0 +1,106 @@
+// Package testdb gives each integration test a fresh, migrated database. Tests skip when
+// SYMBOLON_TEST_DATABASE_URL (a superuser URL of a disposable Postgres) is unset; CI sets it in the server-db job,
+// so the database tests run there and the coverage gate fails if they are skipped.
+package testdb
+
+import (
+	"context"
+	"crypto/rand"
+	_ "embed"
+	"encoding/hex"
+	"net/url"
+	"os"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/WayneNani/symbolon/server/internal/store"
+)
+
+// EnvURL names the environment variable with the superuser URL of the test cluster.
+const EnvURL = "SYMBOLON_TEST_DATABASE_URL"
+
+// rolesSQL creates the cluster roles with development passwords. Production creates them through its own
+// infrastructure with real secrets and the same settings (server/README.md).
+//
+//go:embed roles.sql
+var rolesSQL string
+
+// DB is one fresh database.
+type DB struct {
+	AppURL   string        // runtime role app_rw
+	OwnerURL string        // owner role app_owner (migrations, symbolon-admin)
+	Admin    *pgxpool.Pool // superuser, bypasses RLS: seeding and inspection only
+}
+
+// New creates and migrates a database, or skips the test when no test cluster is configured.
+func New(t testing.TB) DB {
+	t.Helper()
+	adminURL := os.Getenv(EnvURL)
+	if adminURL == "" {
+		t.Skip(EnvURL + " is not set; skipping database test")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, adminURL)
+	if err != nil {
+		t.Fatalf("test database unreachable: %v", err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+
+	// Test packages run in parallel; serialize the cluster-wide role setup.
+	mustExec(t, conn, "select pg_advisory_lock(7411)")
+	mustExec(t, conn, rolesSQL)
+	mustExec(t, conn, "select pg_advisory_unlock(7411)")
+
+	name := "symbolon_test_" + hex.EncodeToString(randomBytes(8))
+	mustExec(t, conn, "create database "+name+" owner app_owner")
+	t.Cleanup(func() {
+		c, err := pgx.Connect(context.Background(), adminURL)
+		if err == nil {
+			_, _ = c.Exec(context.Background(), "drop database "+name+" with (force)")
+			_ = c.Close(context.Background())
+		}
+	})
+
+	db := DB{
+		AppURL:   withDB(t, adminURL, name, "app_rw", "app_rw"),
+		OwnerURL: withDB(t, adminURL, name, "app_owner", "app_owner"),
+	}
+	if err := store.Migrate(ctx, db.OwnerURL, false); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	db.Admin, err = pgxpool.New(ctx, withDB(t, adminURL, name, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Admin.Close)
+	return db
+}
+
+func mustExec(t testing.TB, conn *pgx.Conn, sql string) {
+	t.Helper()
+	if _, err := conn.Exec(context.Background(), sql); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+// withDB swaps the database name and, when user is set, the credentials.
+func withDB(t testing.TB, raw, db, user, password string) string {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + db
+	if user != "" {
+		u.User = url.UserPassword(user, password)
+	}
+	return u.String()
+}
+
+func randomBytes(n int) []byte {
+	b := make([]byte, n)
+	_, _ = rand.Read(b) // crypto/rand.Read never fails
+	return b
+}

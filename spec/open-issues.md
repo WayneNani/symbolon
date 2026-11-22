@@ -29,6 +29,10 @@ Draft 1. Decided issues are kept at the bottom for traceability.
 | OI-24 | Client state (07) must persist per-vault seen `ik_kid`s (IT-5) and per-author account-log positions (HD-6), not only (vault, seq, hash) | 07 | Extend the ClientState schema with `core/sync` | phase 1 |
 | OI-25 | Revisions after a tombstone: allowed (undelete) or rejected? Currently allowed | 04 §1 | Decide with the trash/retention design (OI-5) | phase 1 |
 | OI-26 | AN-1 alternative anchor ("a later entry by another principal removes A's rights") not implemented at head level | 04 HD, 03 AN | Implement in `core/sync` with log knowledge | phase 1 |
+| OI-27 | Session binding as implemented in `server/README.md` (labels `server-signin`, `server-request`, `webauthn-login`; 60 s proofs with nonce replay cache) must be adopted into 05 and the label registry with vectors. Per-request hybrid signature costs ≈ 4.6 KiB per request: proposal — sign each request with a short-lived **Ed25519-only session key** certified once per session by the hybrid authority key (session tokens are not long-term secrets, so PQ is not needed per request) | 05 §1, OI-9 | Decide and specify | phase 1 |
+| OI-28 | Proof replay cache is per process; after a restart or with several instances a proof can be replayed once within 60 s. Move the nonce cache into Postgres (unlogged table) | server | With AP 1.8 | phase 1 |
+| OI-29 | The server cannot check that registered WebAuthn credentials and authorities appear in the account log (it does not parse logs); `RegisterAuthority` is a client claim. Clients must flag mismatches (G9); spec 02 §3.5 "SHOULD" to be reworded; `RegisterAuthority` RPC to be added to 05 §1/§4 | 02 §3.5, 05 | Spec wording | phase 1 |
+| OI-30 | Server uses hand-written pgx queries instead of sqlc (deviation from go-rls-template, due to audited set-returning definer functions) | server | Revisit when queries grow | phase 2 |
 
 ## Decided in draft 1
 

@@ -1,0 +1,259 @@
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// NewAccount is everything CreateAccount stores in one transaction (spec/05 §1 steps 1-2).
+type NewAccount struct {
+	InviteHash  []byte
+	Account     ID
+	Handle      string
+	AuthorityID ID
+	Kid         []byte
+	Bundle      []byte
+	Genesis     LogAppend
+	Session     NewSession
+}
+
+// NewSession describes a session to create; the account comes from the context of the call.
+type NewSession struct {
+	TokenHash    []byte
+	Method       string // "account", "authority" or "webauthn"
+	AuthorityID  ID     // zero: none
+	CredentialID []byte // nil: none
+	Bundle       []byte
+	Privileges   []string
+	TTL          time.Duration
+}
+
+// Session is a valid session found by its token hash.
+type Session struct {
+	Account     ID
+	AuthorityID ID
+	Bundle      []byte
+	Privileges  []string
+	ExpiresAt   time.Time
+}
+
+// CreateAccount consumes the invite, creates the account, its first device authority, the account-log genesis
+// entry and the first session. It returns the session's expiry.
+func (s *Store) CreateAccount(ctx context.Context, a NewAccount) (expires time.Time, err error) {
+	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "select app.create_account($1, $2, $3)", a.InviteHash, uid(a.Account), a.Handle); err != nil {
+			return err
+		}
+		if err := setIdentity(ctx, tx, &Identity{Account: a.Account, Privileges: AllPrivileges}); err != nil {
+			return err
+		}
+		if err := insertAuthority(ctx, tx, a.Account, a.AuthorityID, "device", a.Kid, a.Bundle); err != nil {
+			return err
+		}
+		if err := appendLog(ctx, tx, "account", a.Account, a.Genesis); err != nil {
+			return err
+		}
+		expires, err = createSession(ctx, tx, a.Account, a.Session)
+		return err
+	})
+	return expires, err
+}
+
+// ResolveAccount returns the id of an active account by handle.
+func (s *Store) ResolveAccount(ctx context.Context, handle string) (ID, error) {
+	var id pgtype.UUID
+	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.resolve_account($1)", handle).Scan(&id)
+	})
+	if err == nil && !id.Valid {
+		err = ErrNotFound
+	}
+	return id.Bytes, err
+}
+
+// AccountHandle returns the caller's handle (the WebAuthn user name).
+func (s *Store) AccountHandle(ctx context.Context, id Identity) (handle string, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select handle from app.accounts where id = app.current_account_id()").Scan(&handle)
+	})
+	return handle, err
+}
+
+// Challenge is a stored sign-in challenge.
+type Challenge struct {
+	ID          ID
+	Kind        string // "authority", "webauthn-login" or "webauthn-register"
+	Account     ID
+	AuthorityID ID     // zero: none
+	SessionKid  []byte // nil: none
+	Challenge   []byte
+	Data        []byte // go-webauthn session data
+}
+
+// CreateChallenge stores a single-use challenge for at most ttl (capped at 5 minutes by the database).
+func (s *Store) CreateChallenge(ctx context.Context, c Challenge, ttl time.Duration) (expires time.Time, err error) {
+	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.create_challenge($1, $2, $3, $4, $5, $6, $7, $8)",
+			uid(c.ID), c.Kind, uid(c.Account), optUID(c.AuthorityID), c.SessionKid, c.Challenge, c.Data, ttl).Scan(&expires)
+	})
+	return expires, err
+}
+
+// TakeChallenge removes and returns an unexpired challenge of the given kind.
+func (s *Store) TakeChallenge(ctx context.Context, id ID, kind string) (Challenge, error) {
+	c := Challenge{ID: id, Kind: kind}
+	var account, authority pgtype.UUID
+	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select * from app.take_challenge($1, $2)", uid(id), kind).
+			Scan(&account, &authority, &c.SessionKid, &c.Challenge, &c.Data)
+	})
+	c.Account, c.AuthorityID = account.Bytes, authority.Bytes
+	return c, err
+}
+
+// SigninAuthority returns kind and bundle of an active authority of an active account.
+func (s *Store) SigninAuthority(ctx context.Context, account, authority ID) (kind string, bundle []byte, err error) {
+	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select * from app.signin_authority($1, $2)", uid(account), uid(authority)).Scan(&kind, &bundle)
+	})
+	return kind, bundle, err
+}
+
+// Credential is a stored WebAuthn credential.
+type Credential struct {
+	CredentialID []byte
+	AuthorityID  ID     // zero: login-only credential
+	JSON         []byte // go-webauthn Credential
+}
+
+// LoginCredentials returns the active WebAuthn credentials of an active account (pre-authentication).
+func (s *Store) LoginCredentials(ctx context.Context, account ID) ([]Credential, error) {
+	var out []Credential
+	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "select * from app.login_credentials($1)", uid(account))
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, scanCredential)
+		return err
+	})
+	return out, err
+}
+
+// AccountCredentials returns the caller's active credentials (registration excludes them).
+func (s *Store) AccountCredentials(ctx context.Context, id Identity) ([]Credential, error) {
+	var out []Credential
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select credential_id, authority_id, credential from app.webauthn_credentials
+		                             where removed_at is null order by created_at, credential_id`)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, scanCredential)
+		return err
+	})
+	return out, err
+}
+
+func scanCredential(row pgx.CollectableRow) (Credential, error) {
+	var c Credential
+	var authority pgtype.UUID
+	err := row.Scan(&c.CredentialID, &authority, &c.JSON)
+	c.AuthorityID = authority.Bytes
+	return c, err
+}
+
+// AddCredential stores a newly registered WebAuthn credential of the caller.
+func (s *Store) AddCredential(ctx context.Context, id Identity, c Credential) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `insert into app.webauthn_credentials (credential_id, account_id, authority_id, credential)
+		                        values ($1, $2, $3, $4)`, c.CredentialID, uid(id.Account), optUID(c.AuthorityID), c.JSON)
+		return err
+	})
+}
+
+// LoginSession records a successful assertion (counters, flags) and creates a session in one transaction.
+func (s *Store) LoginSession(ctx context.Context, account ID, c Credential, n NewSession) (expires time.Time, err error) {
+	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "select app.record_credential_use($1, $2, $3)", uid(account), c.CredentialID, c.JSON); err != nil {
+			return err
+		}
+		expires, err = createSession(ctx, tx, account, n)
+		return err
+	})
+	return expires, err
+}
+
+// CreateSession creates a session after a verified authority sign-in.
+func (s *Store) CreateSession(ctx context.Context, account ID, n NewSession) (expires time.Time, err error) {
+	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
+		expires, err = createSession(ctx, tx, account, n)
+		return err
+	})
+	return expires, err
+}
+
+func createSession(ctx context.Context, tx pgx.Tx, account ID, n NewSession) (expires time.Time, err error) {
+	err = tx.QueryRow(ctx, "select app.create_session($1, $2, $3, $4, $5, $6, $7, $8)",
+		n.TokenHash, uid(account), n.Method, optUID(n.AuthorityID), n.CredentialID, n.Bundle, n.Privileges, n.TTL).Scan(&expires)
+	return expires, err
+}
+
+// SessionByToken returns the valid session behind a token hash.
+func (s *Store) SessionByToken(ctx context.Context, tokenHash []byte) (Session, error) {
+	var out Session
+	var account, authority pgtype.UUID
+	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select * from app.session_by_token($1)", tokenHash).
+			Scan(&account, &authority, &out.Bundle, &out.Privileges, &out.ExpiresAt)
+	})
+	out.Account, out.AuthorityID = account.Bytes, authority.Bytes
+	return out, err
+}
+
+// RevokeSession ends the session with the given token hash (sign-out).
+func (s *Store) RevokeSession(ctx context.Context, id Identity, tokenHash []byte) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "update app.sessions set revoked_at = now() where token_hash = $1 and revoked_at is null", tokenHash)
+		if err == nil && tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
+}
+
+// RegisterAuthority records an authority of the caller's account.
+func (s *Store) RegisterAuthority(ctx context.Context, id Identity, authority ID, kind string, kid, bundle []byte) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		return insertAuthority(ctx, tx, id.Account, authority, kind, kid, bundle)
+	})
+}
+
+func insertAuthority(ctx context.Context, tx pgx.Tx, account, authority ID, kind string, kid, bundle []byte) error {
+	_, err := tx.Exec(ctx, "insert into app.authorities (account_id, id, kind, kid, bundle) values ($1, $2, $3, $4, $5)",
+		uid(account), uid(authority), kind, kid, bundle)
+	return err
+}
+
+// RevokeAuthority marks an authority of the caller's account removed, removes the passkey credentials linked to
+// it and ends the sessions it created.
+func (s *Store) RevokeAuthority(ctx context.Context, id Identity, authority ID) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "update app.authorities set removed_at = now() where id = $1 and removed_at is null", uid(authority))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, "update app.webauthn_credentials set removed_at = now() where authority_id = $1 and removed_at is null",
+			uid(authority)); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "update app.sessions set revoked_at = now() where authority_id = $1 and revoked_at is null", uid(authority))
+		return err
+	})
+}

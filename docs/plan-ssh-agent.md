@@ -1,8 +1,8 @@
 # Umsetzungsplan SSH-Schlüssel und SSH-Agent
 
-Stand: Entwurf 1 (2026-11-23). Gehört zu den Arbeitspaketen **2.11** (Kern und CLI) und **2.12** (Desktop) in
-`docs/umsetzungsplan.md`. Die verbindlichen Regeln kommen in die Spezifikation (`spec/09-ssh-agent.md`, entsteht mit
-AP 2.11); bei Widersprüchen gilt die Spezifikation.
+Stand: Entwurf 2 (2026-11-23), Befunde des Reviews eingearbeitet (siehe unten). Gehört zu den Arbeitspaketen
+**2.11a–c** (Kern und CLI) und **2.12** (Desktop) in `docs/umsetzungsplan.md`. Die verbindlichen Regeln kommen in die
+Spezifikation (`spec/09-ssh-agent.md`, entsteht mit AP 2.11a); bei Widersprüchen gilt die Spezifikation.
 
 ## Ziel
 
@@ -16,96 +16,120 @@ mit demselben Schlüssel.
 
 - Gate G2 heißt: „Du nutzt Symbolon täglich auf allen Rechnern.“ Wer heute KeePassXC mit SSH-Agent nutzt, kann ohne
   Agent nicht umsteigen.
-- Der Eintragstyp `ssh-key` existiert bereits (spec/04). Es fehlt nur der Weg zum Agenten.
+- Der Eintragstyp `ssh-key` existiert bereits (spec/04). Es fehlt der Weg zum Agenten.
 - Die Desktop-App (2.2) bringt Entsperren, Sperren und Bestätigungsdialoge ohnehin mit. Der Agent hängt sich daran.
-- Was in Phase 4 bleibt: SSH-Zertifikate über den Broker (4.1) und Auto-Type (4.3). Beides hat mit lokalen Schlüsseln
-  nichts zu tun.
+- In Phase 4 bleiben SSH-Zertifikate über den Broker (4.1) und Auto-Type (4.3).
 
 ## Entscheidungen
 
 | # | Frage | Entscheidung | Grund |
 |---|---|---|---|
-| S1 | Eigener Agent oder Schlüssel in den System-Agenten laden (wie KeePassXC)? | **Eigener Agent.** Schlüssel verlassen den Symbolon-Prozess nie, nur Signaturen. Kein Laden in `ssh-agent`, Pageant oder den Windows-Dienst | Im System-Agenten kann jeder Prozess des Nutzers ohne Rückfrage signieren, und die Schlüssel liegen in fremdem Speicher. Mit eigenem Agenten bleiben Sperren, Bestätigung und Protokoll in unserer Hand |
-| S2 | Welche Teile des Agent-Protokolls? | Nur lesend: `REQUEST_IDENTITIES`, `SIGN_REQUEST` (Flags `rsa-sha2-256/512`), `EXTENSION` mit `session-bind@openssh.com` und `query`. Alles andere (`ADD_IDENTITY`, `REMOVE_*`, `LOCK`, Smartcard) beantwortet der Agent mit `FAILURE` | Kleinste Fläche. Schlüssel kommen nur aus dem Tresor, nie über den Socket |
-| S3 | Eigene Protokoll-Implementierung oder `x/crypto/ssh/agent`? | **Eigener, kleiner Server** im neuen strengen Paket `core/sshagent` (Rahmen, Parser, Zustandsautomat). `golang.org/x/crypto/ssh` nur für Schlüssel-Parsing und Signaturformat, gekapselt in `core/crypto` | `x/crypto/ssh/agent` bringt einen schreibenden Agenten mit, den wir nicht wollen. Der Parser ist so klein, dass er vollständig getestet, gefuzzt und mutationsgeprüft werden kann. `x/crypto` ist schon Abhängigkeit |
-| S4 | Schlüsseltypen | Erzeugen: **Ed25519** (Standard), ECDSA P-256, RSA 4096. Importieren: zusätzlich ECDSA P-384/P-521 und RSA ab 2048 Bit (mit Hinweis unter 3072). Kein DSA. FIDO-Schlüssel (`*-sk`): nicht in 2.11 (OI) | Ed25519 ist Stand der Technik; RSA nur für Altsysteme |
-| S5 | Formate | Import: OpenSSH-Format (auch passphrasegeschützt mit bcrypt-KDF), PEM (PKCS#1, PKCS#8, SEC1). PuTTY-PPK mit dem KDBX-Import (3.7). Export: OpenSSH-Format, öffentlicher Schlüssel als `authorized_keys`-Zeile | Deckt praktisch alle vorhandenen Schlüssel ab |
-| S6 | Passphrase | Der Schlüssel wird so gespeichert, wie er importiert wurde; die Passphrase steht im Feld `passphrase`. Der Agent entschlüsselt beim Laden. Neu erzeugte Schlüssel sind ohne eigene Passphrase gespeichert, der Tresor schützt sie | Export bleibt originalgetreu; doppelte Verschlüsselung bringt im Tresor nichts |
-| S7 | Wo stehen die Agent-Einstellungen? | Zwei Ebenen: (a) **im Eintrag** die Mindestregeln des Tresor-Admins (`confirm` erforderlich, Weiterleitung erlaubt, erlaubte Ziele); (b) **lokal pro Gerät** die Wahl „in den Agenten laden“ und die Lebensdauer. Lokale Einstellungen können die Regeln im Eintrag nur verschärfen | Ein geteilter Team-Schlüssel darf nicht auf jedem Gerät automatisch im Agenten landen; wer ihn lädt, entscheidet jedes Gerät selbst |
-| S8 | Standardwerte | „In den Agenten laden“: **aus** (pro Schlüssel einschalten). Bestätigung: **pro Nutzung**. Weiterleitung (`ssh -A`): **verboten**. Agent selbst: **aus**, bis ein Schlüssel ihn braucht | Konzept §1: neue Fläche nur auf Wunsch |
-| S9 | Bestätigung | Desktop: Dialog mit Schlüsselname, Fingerabdruck, Zielhost (aus `session-bind`), anfragendem Programm (soweit ermittelbar) und Art (Anmeldung oder Git-/Datei-Signatur mit Namespace). Optionen: einmal, 10 Minuten für dieses Programm und diesen Schlüssel, ablehnen; nach 30 s abgelehnt. Optional Touch ID / Windows Hello / Polkit statt Klick. CLI: über ein `SSH_ASKPASS`-Programm wie bei `ssh-agent -c`; ohne Askpass werden Schlüssel mit Bestätigungspflicht nicht angeboten | Gleiche Bedeutung wie bei OpenSSH; kein eigener Terminal-Dialog im Hintergrund |
-| S10 | Ziel-Beschränkung und Weiterleitung | Der Agent wertet `session-bind@openssh.com` aus (OpenSSH ≥ 8.9): prüft die Signatur des Host-Schlüssels über die Session-ID und erkennt weitergeleitete Verbindungen. Regel pro Schlüssel: erlaubte Host-Schlüssel bzw. `known_hosts`-Namen; ohne Bindung wird ein beschränkter Schlüssel abgelehnt | Schützt vor Missbrauch über einen kompromittierten Zwischenhost. Grenze: Ein lokaler Angreifer kann die Angaben fälschen; dagegen hilft nur die Bestätigung |
-| S11 | Socket | Linux: `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock`; macOS: `~/Library/Application Support/Symbolon/run/ssh-agent.sock`; Verzeichnis 0700, Socket 0600. Windows (2.12): Named Pipe `\\.\pipe\symbolon-ssh-agent-<SID>` mit DACL nur für den Nutzer. Jede Verbindung prüft die Peer-UID (`SO_PEERCRED`, `getpeereid`, Token-SID) | Nur der eigene Nutzer kommt an den Socket |
-| S12 | Sperren | Gesperrt: Liste der Identitäten leer, entschlüsselte Schlüssel verworfen. Sperren beim Sperren der App, nach Leerlauf, beim Ruhezustand, nach der Lebensdauer eines Schlüssels | Wie KeePassXC „beim Sperren entfernen“ |
-| S13 | Protokoll | Jede Signatur wird **lokal** protokolliert (Zeit, Schlüssel, Programm, Ziel, Art), nicht beim Server | Nachvollziehbarkeit ohne neue Metadaten beim Server |
-| S14 | Git | `symbolon ssh git-setup <eintrag>` setzt `gpg.format=ssh`, `user.signingKey` und schreibt `allowed_signers`. Signiert wird über den Agenten (`ssh-keygen -Y sign`); der Dialog zeigt den Namespace `git` | Git-Signatur ohne eigenes Protokoll |
-| S15 | Maschinen | Kein Agent für Maschinen-Sitzungen. Server und CI bekommen SSH-Zugang über Zertifikate aus dem Broker (4.1) | Langlebige Schlüssel auf Maschinen sind genau das, was der Broker vermeiden soll |
+| S1 | Eigener Agent oder Schlüssel in den System-Agenten laden (wie KeePassXC)? | **Eigener Agent.** Schlüssel verlassen den Symbolon-Prozess nie, nur Signaturen. Kein Laden in `ssh-agent`, Pageant oder den Windows-Dienst | Im System-Agenten kann jeder Prozess des Nutzers ohne Rückfrage signieren, und die Schlüssel liegen in fremdem Speicher |
+| S2 | Welche Teile des Agent-Protokolls? | Nur lesend: `REQUEST_IDENTITIES`, `SIGN_REQUEST`, `EXTENSION` mit `session-bind@openssh.com` und `query`. Alles andere (`ADD_IDENTITY`, `REMOVE_*`, `LOCK`, Smartcard) → `SSH_AGENT_FAILURE`; unbekannte Extensions → `SSH_AGENT_EXTENSION_FAILURE` (28) | Kleinste Fläche. Schlüssel kommen nur aus dem Tresor |
+| S3 | Eigene Protokoll-Implementierung oder `x/crypto/ssh/agent`? | **Eigener, kleiner Server** im strengen Paket `core/sshagent` (Rahmen, Parser, Zustandsautomat, Regeln), ohne Betriebssystem-Code. `golang.org/x/crypto/ssh` nur in `core/crypto`. depguard: `x/crypto/ssh`, `crypto/rsa`, `crypto/ecdsa` nur in `core/crypto`, `x/crypto/ssh/agent` überall verboten | Vollständig testbar, fuzzbar, mutationsgeprüft |
+| S4 | Schlüsseltypen | Erzeugen: **Ed25519** (Standard), ECDSA P-256, RSA 4096. Importieren: zusätzlich ECDSA P-384/P-521, RSA 2048–8192 Bit (Hinweis unter 3072). Kein DSA. FIDO (`*-sk`): später | Ed25519 ist Stand der Technik |
+| S5 | Formate | Import: OpenSSH-Format (auch mit bcrypt-KDF), PEM (PKCS#1, PKCS#8, SEC1), Schlüsseldatei als Anhang. PuTTY-PPK mit dem KDBX-Import (3.7). Export: OpenSSH-Format, `authorized_keys`-Zeile, `.pub`-Datei | Deckt vorhandene Schlüssel ab |
+| S6 | Passphrase und feindliche Schlüsseldaten | Gespeichert wie importiert, Passphrase im Feld `passphrase`. **Grenzen:** bcrypt-KDF höchstens 1024 Runden (OpenSSH-Standard 16), RSA höchstens 8192 Bit, Schlüsseldaten höchstens 16 KiB. Der **öffentliche Schlüssel wird immer aus dem privaten abgeleitet**; das Feld `ssh-public-key` muss dazu passen, sonst wird der Eintrag nicht geladen | Ein böswilliger Schreiber im Tresor darf den Agenten weder aufhängen noch eine andere Identität vortäuschen (Review C3) |
+| S7 | Wo stehen die Agent-Regeln? | **Strenge lokale Standards, der Eintrag kann nur verschärfen.** Im Eintrag optional: Bestätigung erzwingen, erlaubte Ziel-Host-Schlüssel bzw. CAs, erlaubte SSHSIG-Namespaces. Lockern (Weiterleitung, mehr Ziele, keine Bestätigung, SHA-1) geht nur **lokal pro Gerät**. Das Laden in den Agenten entscheidet jedes Gerät selbst | Jeder Schreiber kann Einträge signieren, und der Server kann eine neuere, strengere Revision zurückhalten. Regeln im Eintrag sind daher keine Schranke gegen Tresor-Mitglieder: Wer den Eintrag lesen kann, hat den Schlüssel (Review C2) |
+| S8 | Standardwerte | „In den Agenten laden“: **aus**. Bestätigung: **pro Nutzung**, bevorzugt mit Touch ID, Windows Hello oder Polkit. Weiterleitung: **verboten**. SSHSIG-Namespaces: **keine** (`git` nach `ssh git-setup`). Agent: **aus**, bis ein Schlüssel ihn braucht | Neue Fläche nur auf Wunsch |
+| S9 | Bestätigung | Dialog mit Schlüsselname, Fingerabdruck, Art und Ziel **aus der eigenen Auswertung der Signaturdaten (S16)**, anfragendem Programm (pidfd bzw. Audit-Token, best effort). Optionen: einmal, 10 Minuten, ablehnen; nach 30 s abgelehnt. Der Cache gilt pro **Schlüssel, Art bzw. Namespace und Ziel-Host-Schlüssel**, nie pro Programm, nie für weitergeleitete Anfragen. Immer nur ein Dialog, Warteschlange begrenzt. CLI: `SSH_ASKPASS` wie `ssh-agent -c`; ohne Askpass keine Schlüssel mit Bestätigungspflicht | Programm-Pfade wie `/usr/bin/ssh` kann jedes Schadprogramm starten, PIDs werden wiederverwendet (Review I3) |
+| S10 | Ziel-Beschränkung und Weiterleitung | Zustandsautomat wie OpenSSH (`ssh-add -h`): `session-bind` mit geprüfter Host-Signatur, Grenze für Bindungen pro Verbindung, nach einer Weiterleitungs-Bindung keine einfache Bindung mehr, Regeln von-nach pro Hop. Regeln über **Host-Schlüssel und CAs**, nicht über `known_hosts`-Namen. Ohne Bindung (OpenSSH < 8.9, PuTTY, JGit, Go-Werkzeuge) werden beschränkte Schlüssel abgelehnt und unbeschränkte nur mit Bestätigung signiert. `REQUEST_IDENTITIES` liefert nach einer Bindung nur die für dieses Ziel erlaubten Schlüssel | Schützt vor Missbrauch über einen kompromittierten Zwischenhost; vermeidet „Too many authentication failures“ |
+| S11 | Transport | Betriebssystem-Code außerhalb von `core/` (`internal/agentsock` o. ä.). **Linux:** `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock`, ohne `XDG_RUNTIME_DIR` Abbruch mit Hinweis; umask vor `bind`, verwaiste Sockets per `Lstat` und Lebendprobe; Flatpak-Pfad `$XDG_RUNTIME_DIR/app/<id>/`. **macOS:** kurzer Pfad ohne Leerzeichen (`~/.symbolon/s/agent.sock`, Längengrenze 104 Byte). Verzeichnis 0700, Socket 0600. Peer-Prüfung `SO_PEERCRED`/`getpeereid` (Abhängigkeit `x/sys/unix` wird direkt). **Windows (2.12):** Named Pipe mit `FILE_FLAG_FIRST_PIPE_INSTANCE`, DACL nur für den Nutzer, Besitzerprüfung; optional `\\.\pipe\openssh-ssh-agent`, wenn der Windows-Dienst aus ist | Nur der eigene Nutzer kommt an den Socket; niemand kann den Namen vorher besetzen |
+| S12 | Sperren | Gesperrt: entschlüsselte Schlüssel verworfen. Option „bei Bedarf entsperren“: öffentliche Schlüssel bleiben gelistet, eine Signaturanfrage löst den Entsperr-Dialog aus (sonst bricht `ssh` nach dem Leerlauf-Sperren stumm ab). Sperren bei App-Sperre, Leerlauf, Ruhezustand, Ende der Lebensdauer, **Verlust des Zugriffs** (Entzug, Rotation) | Wie KeePassXC „beim Sperren entfernen“, plus Entzug |
+| S13 | Protokoll | Jede Signatur wird **lokal** protokolliert (Zeit, Schlüssel, Art, Ziel, Programm), verschlüsselt wie der übrige Client-Zustand (CS-2), Aufbewahrung 90 Tage, nicht beim Server | Nachvollziehbarkeit ohne neue Metadaten beim Server |
+| S14 | Git | `symbolon ssh git-setup <eintrag> [--global|--repo]` zeigt die Änderungen, überschreibt bestehende Einstellungen nur nach Rückfrage, setzt `gpg.format=ssh`, `user.signingKey` (Pfad zur geschriebenen `.pub`), schreibt `allowed_signers` mit `namespaces="git"` und E-Mail, erlaubt dem Schlüssel den Namespace `git` | Git-Signatur ohne eigenes Protokoll |
+| S15 | Maschinen | Kein Agent für Maschinen-Sitzungen; Server und CI bekommen SSH-Zugang über Zertifikate aus dem Broker (4.1) | Keine langlebigen Schlüssel auf Maschinen |
+| S16 | Was wird signiert? | Der Agent **wertet die Signaturdaten streng aus**: (a) Anmeldung (`SSH_MSG_USERAUTH_REQUEST`, Methode `publickey` oder `publickey-hostbound-v00@openssh.com`): Session-ID gleich der letzten Bindung dieser Verbindung, bei `hostbound` Host-Schlüssel gleich der Bindung, Schlüssel-Blob gleich dem signierenden Schlüssel; (b) SSHSIG: Präambel, Namespace aus der Liste des Schlüssels, nie SHA-1; (c) alles andere wird abgelehnt | Ohne Auswertung wäre `session-bind` wirkungslos, und Dateisignaturen könnten als Anmeldung durchgehen oder umgekehrt (Review C1) |
+| S17 | RSA mit SHA-1 | Anfrage ohne `rsa-sha2-*`-Flag: abgelehnt, außer der Schlüssel hat lokal „Altsysteme“ eingeschaltet. Unbekannte Flag-Bits: abgelehnt | SHA-1-Signaturen sind gebrochen |
+| S18 | Kommentar der Identitäten | Jeder lokale Prozess kann die Liste ohne Bestätigung abfragen. Kommentar ist daher der Kommentar des Schlüssels oder der Fingerabdruck, nie der Titel des Eintrags | Titel wie „prod root“ verraten zu viel |
+| S19 | Geteilte Schlüssel und Entzug | Sieht das Gerät einen Entzug oder verliert es den Zugriff, verwirft der Agent die Schlüssel sofort. Bis das Gerät den Entzug sieht (der Server kann ihn zurückhalten), funktionieren geladene Schlüssel weiter: dokumentiert. Die Liste „diese Secrets rotieren“ (Konzept 7.4) nennt SSH-Schlüssel mit Fingerabdruck und Hinweis auf `authorized_keys`. Export und Anzeigen des privaten Schlüssels nur nach erneuter Bestätigung | Ein Entzug macht kopierte Schlüssel nicht ungültig; nur Rotation hilft |
+| S20 | Prozess-Härtung | `PR_SET_DUMPABLE(0)` (verhindert ptrace und Core-Dumps), `RLIMIT_CORE=0`. Unverschlüsselte Schlüssel werden pro Signatur aus dem Eintrag geparst und verworfen; nur bcrypt-geschützte Schlüssel bleiben entschlüsselt im Speicher, solange entsperrt | Go kann Speicher nicht zuverlässig überschreiben; kurze Lebensdauer ist das Beste, was geht |
 
 ## Bedrohungsmodell (Ergänzung zu Konzept §2)
 
 | Angreifer | Kann | Darf trotzdem nicht |
 |---|---|---|
-| Böswilliger Server | Einträge zurückhalten, alte Versionen ausliefern | private Schlüssel lesen (E2E); Agent-Regeln im Eintrag fälschen (Signatur des Autors, Rollback-Schutz aus spec/04) |
+| Böswilliger Server | Einträge und Entzüge zurückhalten, alte Revisionen ausliefern | private Schlüssel lesen (E2E); Regeln lockern (lokale Standards sind streng, S7) |
+| Böswilliges Tresor-Mitglied mit Schreibrecht | Schlüssel, Regeln und Schlüsseldaten im Eintrag ändern | den Agenten aufhängen oder eine fremde Identität vortäuschen (S6); Regeln über die lokalen Standards hinaus lockern (S7). Den Schlüssel selbst hat es ohnehin |
 | Anderer lokaler Nutzer | Socket-Pfad sehen | sich verbinden (Rechte 0600/0700, Peer-UID) |
-| Schadprogramm unter dem eigenen Nutzer | sich mit dem Socket verbinden, Angaben im `session-bind` fälschen | ohne Bestätigung signieren (bei Bestätigungspflicht); Schlüssel auslesen (nur Signaturen verlassen den Prozess). Grenze: unter X11 kann es Dialoge fernsteuern, unter Wayland/macOS/Windows nicht ohne Weiteres; dokumentieren |
-| Kompromittierter Zwischenhost bei `ssh -A` | weitergeleitete Anfragen stellen | signieren, solange Weiterleitung für den Schlüssel verboten ist (Standard) |
-| Böswilliger Client am Socket | beliebige Bytes senden | den Agenten zum Absturz bringen, Speicher erschöpfen oder Schlüssel hinzufügen (Größenlimit 256 KiB pro Nachricht, nur lesende Nachrichten, Fuzzing) |
-
-Grenze, die offen bleibt: Go kann Schlüsselmaterial im Speicher nicht zuverlässig überschreiben. Entschlüsselte
-Schlüssel leben nur, solange der Agent entsperrt ist; `mlock` wo verfügbar, Absturzabbilder aus (`RLIMIT_CORE=0`).
+| Schadprogramm unter dem eigenen Nutzer | sich verbinden, die Identitätsliste lesen, `session-bind` fälschen, `SSH_ASKPASS` oder die systemd-Unit der CLI ändern | ohne Bestätigung signieren, wenn die Desktop-App bestätigt (bei der CLI schützt Askpass nicht dagegen: dokumentiert); Schlüssel auslesen (nur Signaturen verlassen den Prozess, ptrace gesperrt). Grenze: Unter X11 kann es Dialoge fernsteuern |
+| Kompromittierter Zwischenhost bei `ssh -A` | weitergeleitete Anfragen stellen | signieren, solange Weiterleitung für den Schlüssel verboten ist (Standard); den Bestätigungs-Cache nutzen |
+| Böswilliger Client am Socket | beliebige Bytes senden, viele Verbindungen öffnen | Absturz, Speichererschöpfung, Schlüssel hinzufügen (256 KiB pro Nachricht, Verbindungs- und Warteschlangen-Grenze, Lese- und Leerlauf-Fristen, nur lesende Nachrichten, Fuzzing) |
 
 ## Arbeitspakete
 
-### AP 2.11 SSH-Schlüssel und Agent in Kern und CLI (L, hängt ab von 1.3)
+Abhängigkeiten: Kern und Sync (1.3), CLI mit lokalem Zustand (1.4), Eintragstypen (1.5).
 
-1. **Spezifikation** `spec/09-ssh-agent.md`: Protokoll-Teilmenge, Nachrichtenlimits, Zustandsautomat, Regeln SA-1…
-   (Bestätigung, Sperren, Ziel-Beschränkung, Weiterleitung, Peer-Prüfung), Felder der Agent-Regeln im Eintrag
-   (Ergänzung in spec/04, `ssh-key`), lokale Einstellungen (spec/07). Regeln in spec/06, Angriffsfälle in
-   `spec/harness.md`.
-2. **`core/crypto`**: Parsen, Erzeugen, Exportieren und Signieren von SSH-Schlüsseln (Kapsel um `x/crypto/ssh`),
-   Fingerabdruck SHA256, Prüfung der `session-bind`-Signatur, SSHSIG-Erkennung. Testvektoren in `spec/test-vectors`,
-   Abgleich mit `ssh-keygen`.
-3. **`core/sshagent`** (strenges Paket): Rahmen und Parser, Antworten, Regelprüfung pro Anfrage, Schnittstelle für die
-   Bestätigung (`Confirmer`) und die Schlüsselquelle (`Keyring`), Sperrzustand, lokales Protokoll. Fuzzing des Parsers,
-   rapid-Modelltest des Zustandsautomaten.
-4. **`core/items`**: Agent-Regeln im Eintrag (`ssh-key`), Validierung, Limits.
-5. **CLI**:
-   - `symbolon ssh-key generate|import|export|public|list`
-   - `symbolon ssh-agent [--timeout] [--socket]` im Vordergrund oder als systemd-User-Dienst (Unit in `docs/cli.md`),
-     Bestätigung über `SSH_ASKPASS`
-   - `symbolon ssh git-setup <eintrag>`
-6. **Tests**:
-   - Interop mit echtem OpenSSH: `ssh-add -L`, `ssh-keygen -Y sign/verify`, Anmeldung an einem unprivilegierten
-     `sshd` auf 127.0.0.1 mit eigenem Host-Schlüssel, `ssh -A` gegen eine Weiterleitungs-Sperre, `session-bind` mit
-     OpenSSH ≥ 8.9
-   - Git: `git commit -S` und `git verify-commit` mit `gpg.format=ssh`
-   - Böswillige Clients: Übergröße, abgeschnittene Rahmen, unbekannte Typen, `ADD_IDENTITY`, langsame Clients,
-     viele gleichzeitige Verbindungen
-   - Peer-Prüfung: Verbindung eines anderen Nutzers wird abgewiesen (Test im Container mit zweitem Nutzer)
-   - Gates wie für alle strengen Pakete: 100 % Anweisungen und Bedingungen, `singlecond`, gomutant ≥ 95 %; CLI ≥ 95 %
-     Bedingungen
-7. **Doku**: `docs/cli.md` (Einrichtung `SSH_AUTH_SOCK` bzw. `IdentityAgent` pro Host in `~/.ssh/config`),
-   Konzept-Tabelle §1.
+### AP 2.11a Schlüssel im Tresor (M)
 
-### AP 2.12 SSH-Agent in der Desktop-App (M, hängt ab von 2.2, 2.11)
+1. **Spezifikation** `spec/09-ssh-agent.md` (Regeln SA-…), Ergänzung `ssh-key` in spec/04 (Regel-Schlüssel im Eintrag,
+   Limits, `min_version`, Verhalten älterer Clients nach IT-13), lokale Einstellungen in spec/07, Regeln in spec/06,
+   Angriffsfälle in `spec/harness.md`.
+2. **`core/crypto`**: Parsen, Erzeugen, Exportieren, Signieren (Kapsel um `x/crypto/ssh`), Fingerabdruck SHA256,
+   Grenzen aus S6, Prüfung der `session-bind`-Signatur, Auswertung der Signaturdaten (S16). Testvektoren, Abgleich mit
+   `ssh-keygen`.
+3. **`core/items`**: Regel-Schlüssel im `ssh-key`, Validierung, Abgleich öffentlicher/privater Schlüssel.
+4. **CLI**: `symbolon ssh-key generate|import|export|public|list` (Export nur nach Bestätigung).
+5. depguard-Regeln aus S3.
 
-1. Agent läuft im Prozess der Desktop-App; die CLI erkennt eine laufende App und startet keinen zweiten Agenten.
-2. Bestätigungsdialog (UI-Baustein in `ui/`, axe-Tests), optional mit Touch ID, Windows Hello, Polkit.
-3. Eintragsansicht: Fingerabdruck, öffentlichen Schlüssel kopieren, „in den Agenten laden“, Lebensdauer; Ansicht des
-   lokalen Signatur-Protokolls; Einstellungen (Agent an/aus, Socket-Pfad, Hinweis für `~/.ssh/config`).
-4. Windows: Named Pipe mit DACL, Hinweis zum Abschalten des Windows-Dienstes `ssh-agent`, Test auf dem
-   Windows-Runner.
-5. Autostart mit der App; Sperren bei Bildschirmsperre und Ruhezustand.
+### AP 2.11b Agent in Kern und CLI (M, nach 2.11a)
+
+1. **`core/sshagent`** (strenges Paket, ohne OS-Code): Rahmen, Parser, Antworten, Zustandsautomat (Bindungen, Sperre,
+   Lebensdauer), Regelprüfung pro Anfrage, Schnittstellen `Confirmer`, `Keyring`, `Clock`, lokales Protokoll.
+   Verbindungs- und Warteschlangen-Grenzen, Fristen über die Uhr. Fuzzing, rapid-Modelltest.
+2. **Transport** (`internal/agentsock`, Linux und macOS): Socket-Verwaltung und Peer-Prüfung nach S11; Tests mit echtem
+   Socket, eigene Abdeckungsgrenze (gobco ≥ 95 %).
+3. **CLI** `symbolon ssh-agent [--timeout] [--socket]`: Vordergrund oder systemd-User-Dienst; Lebenszyklus: Entsperren
+   beim Start mit dem Geräte-KEK, Sync in festen Abständen und bei Signaturanfragen nach Ablauf, Sperren nach
+   `--timeout` und beim Beenden; Bestätigung über `SSH_ASKPASS`; Härtung nach S20.
+4. **Interop-Tests** (eigener CI-Job mit OpenSSH ≥ 8.9): `ssh-add -L`, `ssh-keygen -Y sign/verify`, Anmeldung an einem
+   unprivilegierten `sshd` auf 127.0.0.1, böswillige Clients (Übergröße, abgeschnittene Rahmen, unbekannte Typen,
+   `ADD_IDENTITY`, langsame und viele Clients), Peer-Prüfung mit zweitem Nutzer im Container.
+
+### AP 2.11c Ziel-Beschränkung und Git (S, nach 2.11b)
+
+1. `session-bind`-Zustandsautomat, Regeln pro Hop, Filtern der Identitätsliste, Verhalten ohne Bindung.
+2. `ssh -A` über zwei `sshd`-Instanzen gegen die Weiterleitungs-Sperre im Interop-Job.
+3. `symbolon ssh git-setup` (S14); `git commit -S` und `git verify-commit` mit `gpg.format=ssh` im Interop-Job.
+4. Harness: zurückgehaltene Verschärfung der Regeln, zurückgehaltener Entzug, feindlicher Schlüssel eines Schreibers.
+5. Doku `docs/cli.md`: `IdentityAgent` pro Host statt globalem `SSH_AUTH_SOCK` (FIDO- und Hardware-Schlüssel im
+   System-Agenten bleiben nutzbar), gnome-keyring/gcr, macOS `launchctl setenv` für GUI-Programme, `.pub` mit
+   `IdentitiesOnly`, Git für Windows (`core.sshCommand`, `gpg.ssh.program`).
+
+Für alle drei: strenge Pakete 100 % Anweisungen und Bedingungen, `singlecond`, gomutant ≥ 95 %; CLI ≥ 95 %
+Bedingungen; keine `sleep` in Tests (injizierbare Uhr).
+
+### AP 2.12 SSH-Agent in der Desktop-App (M, hängt ab von 2.2, 2.11b)
+
+1. Agent im Prozess der App. Läuft die App, startet die CLI keinen zweiten Agenten: Die CLI prüft, ob der Socket
+   antwortet (`query`-Extension mit Symbolon-Kennung), ohne eigenen IPC-Kanal.
+2. Bestätigungsdialog (UI-Baustein in `ui/`, axe-Tests), Standard mit Touch ID, Windows Hello oder Polkit.
+3. Eintragsansicht: Fingerabdruck, öffentlichen Schlüssel kopieren, „in den Agenten laden“, „einmal laden“,
+   Lebensdauer, „bei Bedarf entsperren“; lokales Signatur-Protokoll; Einstellungen. Socket bleibt offen, solange die
+   App läuft.
+4. Windows: Named Pipe nach S11, Hinweis zum Windows-Dienst `ssh-agent`, Test auf dem Windows-Runner. macOS-Build und
+   -Test auf dem macOS-Runner.
+5. Sperren bei Bildschirmsperre und Ruhezustand (über die Plattform-APIs der App).
 
 ### Später
 
-- FIDO-Schlüssel (`ed25519-sk`, `ecdsa-sk`) im Agenten (offener Punkt)
+- FIDO-Schlüssel (`ed25519-sk`, `ecdsa-sk`) im Agenten
+- Schlüssel und Zertifikat als eine Identität (mit dem Broker, 4.1)
 - KeeAgent-Einstellungen beim KDBX-Import übernehmen (3.7)
-- Optionaler Kompatibilitätsmodus „in den System-Agenten laden“ nur, wenn ein echter Bedarf auftaucht (S1)
-- SSH-Zertifikate kurzlebig über den Broker (4.1)
+- Optionaler Modus „in den System-Agenten laden“ nur bei echtem Bedarf (S1)
 
 ## Reihenfolge und Parallelität
 
-- 2.11 hängt nur am fertigen Kern (1.3) und kann sofort parallel zu 2.6, 2.8 und 2.9 laufen.
-- 2.12 folgt direkt auf 2.2 und läuft parallel zu 2.3 und 2.4.
-- Gate G2 bekommt den Zusatz: SSH-Agent ersetzt den Agenten von KeePassXC; Interop-Tests mit OpenSSH und Git grün.
+- 2.11a → 2.11b → 2.11c nacheinander; der ganze Strang läuft parallel zu 2.6, 2.8 und 2.9.
+- 2.12 folgt auf 2.2 und läuft parallel zu 2.3 und 2.4.
+- Gate G2 bekommt den Zusatz: SSH-Agent ersetzt den von KeePassXC; Interop-Tests mit OpenSSH und Git grün.
+
+## Review (Entwurf 1 → 2)
+
+Externes Review durch einen unabhängigen Agenten, 2026-11-23. Übernommen:
+- **Kritisch:** Auswertung der Signaturdaten (S16), Umkehr der Regel-Ebenen (S7), Grenzen für feindliche Schlüsseldaten (S6).
+- **Wichtig:** Entzug (S19), Zustandsautomat und Clients ohne Bindung (S10), Bestätigungs-Cache (S9), SHA-1 (S17),
+  Transport und Plattformen (S11), Testbarkeit (OS-Code getrennt, Uhr, eigener Interop-Job), Aufteilung in 2.11a–c,
+  Abhängigkeiten 1.4 und 1.5, depguard.
+- **Klein:** Schlüsseldateien als Anhang, „einmal laden“, „bei Bedarf entsperren“, Kommentare (S18),
+  Koexistenz mit anderen Agenten, verschlüsseltes Protokoll (S13), Speicher (S20), `git-setup`, Duplikate.

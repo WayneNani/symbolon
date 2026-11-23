@@ -125,8 +125,8 @@ Ziel: Symbolon ersetzt deinen bisherigen Passwortmanager am Desktop. Teilen in d
 | 2.8 | **Gesundheit:** HIBP mit k-Anonymität, schwache und mehrfach genutzte Passwörter, Hinweise auf Passkey- und 2FA-fähige Seiten aus lokal gespeicherten Listen. Kein Icon-Proxy (Phase 3) | M | 2.1 |
 | 2.9 | **Konto löschen und Datenexport (DSGVO), Audit pro Abruf:** Löschung im Server mit dem, was für geteilte Logs bleiben muss (OI-5); Audit jedes Abrufs im Server, Ansicht für Tresor-Admins. **Umgesetzt:** Spezifikation 05 §15 (AD-1…AD-9, EX-1…EX-4, AU-1…AU-6), `PrivacyService` mit Migration 00009 (Löschung mit frischer Signatur einer Geräte- oder Passkey-Autorität über Label `account-delete`, ohne Wartefrist, Ablehnung als einziger Admin oder Owner geteilter Tresore und Organisationen, Grabstein mit Konto-Log nur für geteilte Objekte; Abruf-Audit `app.access_log` mit Autorität, nur anhängend, Aufbewahrung per `symbolon-admin audit-retention`, stündliche Bereinigung; Export der Server-Metadaten als JSON), `symbolon-admin delete-account`, `core/client`, CLI `account export\|delete`, `vault audit` (Export verschlüsselt mit Export-Code), memserver, Harness AD9, Ende-zu-Ende-Test; offen OI-55…OI-58 | M | 1.1, 2.5 |
 | 2.10 | **Release-Technik:** Notarisierung (Apple), Authenticode (Windows), Flatpak, Stores der Erweiterungen, GitHub-Environments mit Freigabe; **Auto-Update mit TUF** (`go-tuf`, Offline-Root, Schwellwert, Schutz gegen Rollback) | M | 2.2, 2.4, 1.10 |
-| 2.11 | **SSH-Schlüssel und SSH-Agent in Kern und CLI** (`docs/plan-ssh-agent.md`): eigener, nur lesender Agent (`core/sshagent`), Schlüssel erzeugen, importieren, exportieren, Agent-Regeln im Eintrag, `symbolon ssh-agent` mit Bestätigung über `SSH_ASKPASS`, Git-Signatur (`ssh git-setup`), Interop-Tests mit OpenSSH und Git | L | 1.3 |
-| 2.12 | **SSH-Agent in der Desktop-App:** Agent im App-Prozess, Bestätigungsdialog (optional Touch ID, Windows Hello, Polkit), Eintragsansicht und Signatur-Protokoll, Named Pipe unter Windows, Sperren mit Bildschirmsperre | M | 2.2, 2.11 |
+| 2.11 | **SSH-Schlüssel und SSH-Agent in Kern und CLI** (`docs/plan-ssh-agent.md`), in drei Schritten: **a)** Schlüssel im Tresor (Erzeugen, Import, Export, Grenzen für feindliche Schlüsseldaten, Regeln im Eintrag); **b)** eigener, nur lesender Agent (`core/sshagent`) und `symbolon ssh-agent` mit Bestätigung über `SSH_ASKPASS`; **c)** Ziel-Beschränkung über `session-bind`, Git-Signatur (`ssh git-setup`); Interop-Tests mit OpenSSH und Git | L | 1.3, 1.4, 1.5 |
+| 2.12 | **SSH-Agent in der Desktop-App:** Agent im App-Prozess, Bestätigungsdialog (optional Touch ID, Windows Hello, Polkit), Eintragsansicht und Signatur-Protokoll, Named Pipe unter Windows, Sperren mit Bildschirmsperre | M | 2.2, 2.11b |
 
 **Gate G2:** Du nutzt Symbolon täglich auf allen Rechnern. Harness für Teilen, Gruppen und Links grün. Der SSH-Agent
 ersetzt den von KeePassXC (Interop-Tests mit OpenSSH und Git grün). Review der
@@ -200,7 +200,7 @@ Für die Aufteilung auf mehrere Sitzungen oder Mitwirkende; innerhalb einer Phas
 |---|---|
 | 0 | 0.3 · 0.4 · 0.5 · 0.6 · 0.7 · 0.8 · 0.10 (0.2 bündelt die Ergebnisse, 0.12 danach) |
 | 1 | 1.1 + 1.8 (Server, Betrieb) · 1.2 → 1.3 (Kern) · 1.7 (Harness) · 1.10 (Release) — 1.4 bis 1.6 und 1.9 danach, 1.11 am Ende |
-| 2 | 2.1 (UI) · 2.5 (Teilen) · 2.7 (Links) · 2.8 (Gesundheit) · 2.9 (DSGVO, Audit) · 2.11 (SSH-Agent, Kern und CLI) — 2.2 → 2.3/2.4/2.12 nacheinander |
+| 2 | 2.1 (UI) · 2.5 (Teilen) · 2.7 (Links) · 2.8 (Gesundheit) · 2.9 (DSGVO, Audit) · 2.11a → b → c (SSH-Agent, Kern und CLI) — 2.2 → 2.3/2.4/2.12 nacheinander |
 | 3 | 3.2 + 3.3 (Apple) · 3.4 (Android) · 3.5 + 3.6 + 3.10 (Team, Notfall) · 3.7 (Import) · 3.9 (Links) |
 
 ## Risiken

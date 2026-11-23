@@ -49,6 +49,7 @@ type ClientState struct {
 	Switches   []Switch        `cbor:"switches,omitempty"`
 	Outbox     []Followup      `cbor:"outbox,omitempty"`
 	AccountLog [][]byte        `cbor:"account_log,omitempty"`
+	Emergency  []EmergencySeen `cbor:"emergency,omitempty"`
 	Counter    uint64          `cbor:"counter"`
 }
 
@@ -167,6 +168,9 @@ func DecodeState(b []byte) (*ClientState, error) {
 		return nil, ErrState
 	}
 	if !ascending(s.Gossip, func(g GossipSeen) []byte { return g.Authority[:] }) {
+		return nil, ErrState
+	}
+	if !ascending(s.Emergency, emergencyKey) {
 		return nil, ErrState
 	}
 	for i := range s.Heads {

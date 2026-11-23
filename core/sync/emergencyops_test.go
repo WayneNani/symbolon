@@ -1,0 +1,553 @@
+package sync_test
+
+import (
+	"bytes"
+	"context"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/emergency"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
+)
+
+const emWait = logs.MinEmergencyWait
+
+// emFail is an EmergencyTransport whose calls fail by name.
+type emFail struct {
+	sync.EmergencyTransport
+	fail     map[string]bool
+	requests func([]sync.EmergencyRequest) []sync.EmergencyRequest
+	shares   func([]sync.EmergencyShare) []sync.EmergencyShare
+	releases func([]sync.EmergencyRelease) []sync.EmergencyRelease
+}
+
+func (f *emFail) CreateEmergencySetup(ctx context.Context, s sync.EmergencySetup) error {
+	if f.fail["setup"] {
+		return errBoom
+	}
+	return f.EmergencyTransport.CreateEmergencySetup(ctx, s)
+}
+
+func (f *emFail) CreateEmergencyRequest(ctx context.Context, id, owner, auth logs.ID, r []byte) (uint64, error) {
+	if f.fail["request"] {
+		return 0, errBoom
+	}
+	return f.EmergencyTransport.CreateEmergencyRequest(ctx, id, owner, auth, r)
+}
+
+func (f *emFail) ListEmergencyRequests(ctx context.Context) ([]sync.EmergencyRequest, error) {
+	if f.fail["requests"] {
+		return nil, errBoom
+	}
+	l, err := f.EmergencyTransport.ListEmergencyRequests(ctx)
+	if f.requests != nil {
+		l = f.requests(l)
+	}
+	return l, err
+}
+
+func (f *emFail) ListEmergencyShares(ctx context.Context) ([]sync.EmergencyShare, error) {
+	if f.fail["shares"] {
+		return nil, errBoom
+	}
+	l, err := f.EmergencyTransport.ListEmergencyShares(ctx)
+	if f.shares != nil {
+		l = f.shares(l)
+	}
+	return l, err
+}
+
+func (f *emFail) PutEmergencyRelease(ctx context.Context, id logs.ID, env []byte) error {
+	if f.fail["release"] {
+		return errBoom
+	}
+	return f.EmergencyTransport.PutEmergencyRelease(ctx, id, env)
+}
+
+func (f *emFail) ListEmergencyReleases(ctx context.Context, id logs.ID) ([]sync.EmergencyRelease, error) {
+	if f.fail["releases"] {
+		return nil, errBoom
+	}
+	l, err := f.EmergencyTransport.ListEmergencyReleases(ctx, id)
+	if f.releases != nil {
+		l = f.releases(l)
+	}
+	return l, err
+}
+
+func (x *dev) em() *memserver.Session { return x.w.srv.Session(x.d.Log().Account()) }
+
+// emWorld: an owner and trustees in one vault (they read each other's logs), verified contacts of each other.
+type emWorld struct {
+	w        *world
+	owner    *dev
+	trustees []*dev
+	auth     logs.ID
+}
+
+func newEmWorld(t *testing.T, names ...string) *emWorld {
+	t.Helper()
+	w := newWorld(t)
+	s := &emWorld{w: w, owner: w.create("owner")}
+	for _, n := range names {
+		s.trustees = append(s.trustees, w.create(n))
+	}
+	link(t, w, append([]*dev{s.owner}, s.trustees...)...)
+	for _, tr := range s.trustees {
+		verifyContact(t, s.owner, tr)
+		verifyContact(t, tr, s.owner)
+	}
+	return s
+}
+
+func link(t *testing.T, w *world, xs ...*dev) {
+	t.Helper()
+	v := logs.NewID()
+	ok(t, xs[0].tr.CreateVault(w.ctx, v))
+	for _, x := range xs[1:] {
+		w.srv.SetRole(v, acct(x), memserver.RoleRead)
+	}
+}
+
+func verifyContact(t *testing.T, x, y *dev) {
+	t.Helper()
+	_, err := x.e.Contact(x.w.ctx, acct(y))
+	ok(t, err)
+	sn, err := x.e.SafetyNumber(acct(y))
+	ok(t, err)
+	ok(t, x.e.VerifyContact(x.w.ctx, acct(y), sn))
+}
+
+func (s *emWorld) ids() []logs.ID {
+	var out []logs.ID
+	for _, tr := range s.trustees {
+		out = append(out, acct(tr))
+	}
+	return out
+}
+
+func (s *emWorld) setup(t *testing.T, k uint64) {
+	t.Helper()
+	auth, err := s.owner.e.SetupEmergency(s.w.ctx, s.owner.d, s.owner.em(), sync.EmergencyParams{Threshold: k,
+		Wait: emWait, Trustees: s.ids()})
+	ok(t, err)
+	s.auth = auth
+}
+
+func (s *emWorld) request(t *testing.T, i int) logs.ID {
+	t.Helper()
+	id, err := s.trustees[i].e.RequestEmergency(s.w.ctx, s.trustees[i].d, s.trustees[i].em(), acct(s.owner))
+	ok(t, err)
+	return id
+}
+
+// forgedLog is a genesis for account id with fresh keys (another genesis kid than the genuine one).
+func forgedLog(t *testing.T, id logs.ID) [][]byte {
+	t.Helper()
+	l, _ := forgedLogWith(t, id)
+	return l
+}
+
+// forgedLogWith is forgedLog and returns the forged identity's keys too.
+func forgedLogWith(t *testing.T, id logs.ID) ([][]byte, *crypto.AuthorityKeys) {
+	t.Helper()
+	ik, dk := crypto.GenerateAuthorityKeys(), crypto.GenerateAuthorityKeys()
+	rec := logs.AuthorityRecord{ID: logs.NewID(), Kind: logs.AuthorityDevice, Bundle: logs.KeyOf(dk.Bundle()),
+		Name: bytes.Repeat([]byte{0xab}, crypto.Overhead+8), Storage: logs.StorageHardware}
+	e, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindAccount, ID: id}, Type: logs.TypeGenesis,
+		Body: logs.GenesisBody{Account: id, Identity: logs.KeyOf(ik.Bundle()), Authority: rec, AKCommit: logs.Hash{1},
+			PersonalVault: logs.NewID(), MinVersion: 1}})
+	ok(t, err)
+	return [][]byte{e.Sign(ik, dk).Encode()}, ik
+}
+
+// forging serves a forged log for one account.
+type forging struct {
+	sync.Transport
+	account logs.ID
+	log     [][]byte
+}
+
+func (f *forging) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {
+	if id.Kind == logs.KindAccount && id.ID == f.account {
+		if from > 0 {
+			return nil, nil
+		}
+		return f.log, nil
+	}
+	return f.Transport.GetLog(ctx, id, from)
+}
+
+// countingStore fails every save after the first n.
+type countingStore struct {
+	sync.Store
+	n int
+}
+
+func (s *countingStore) Save(name string, b []byte) error {
+	if s.n == 0 {
+		return errBoom
+	}
+	s.n--
+	return s.Store.Save(name, b)
+}
+
+func TestSetupEmergency(t *testing.T) {
+	s := newEmWorld(t, "t1", "t2")
+	w, o := s.w, s.owner
+	p := sync.EmergencyParams{Threshold: 2, Wait: emWait, Trustees: s.ids()}
+	stranger := w.create("stranger")
+	bad := p
+	bad.Trustees = []logs.ID{acct(stranger), acct(s.trustees[0])}
+	_, err := o.e.SetupEmergency(w.ctx, o.d, o.em(), bad)
+	want(t, err, sync.ErrTrustee) // not pinned
+	link(t, w, o, stranger)
+	_, err = o.e.Contact(w.ctx, acct(stranger))
+	ok(t, err)
+	_, err = o.e.SetupEmergency(w.ctx, o.d, o.em(), bad)
+	want(t, err, sync.ErrTrustee) // tofu, not verified
+	sp := o.withSpy()
+	sp.getLog = func(logs.LogID, uint64) error { return errBoom }
+	_, err = o.e.SetupEmergency(w.ctx, o.d, o.em(), p)
+	want(t, err, errBoom)
+	o.reopen()
+	k1 := p
+	k1.Threshold = 1
+	_, err = o.e.SetupEmergency(w.ctx, o.d, o.em(), k1)
+	want(t, err, logs.ErrMalformed)
+	o.reopen() // the failed commit is local only
+	faulty := &faulty{Transport: o.tr, hook: failOn("AppendLog")}
+	e, err := o.open(func(c *sync.Config) { c.Transport = faulty })
+	ok(t, err)
+	_, err = e.SetupEmergency(w.ctx, o.d, o.em(), p)
+	want(t, err, errBoom)
+	o.reopen()
+	ok(t, o.d.Discard())
+	_, err = o.e.SetupEmergency(w.ctx, o.d, &emFail{EmergencyTransport: o.em(), fail: map[string]bool{"setup": true}}, p)
+	want(t, err, errBoom) // the authority exists without shares now; the owner revokes it
+	if _, active := o.d.Log().ActiveEmergency(); !active {
+		t.Fatal("no emergency authority after the failed upload")
+	}
+}
+
+func TestEmergencyFlowEngine(t *testing.T) {
+	s := newEmWorld(t, "t1", "t2", "t3")
+	w := s.w
+	t1, t2, t3 := s.trustees[0], s.trustees[1], s.trustees[2]
+	_, err := t1.e.RequestEmergency(w.ctx, t1.d, t1.em(), acct(s.owner))
+	want(t, err, emergency.ErrSetup) // no setup yet
+	s.setup(t, 2)
+
+	// requests: owner not pinned, pinned only as seen, transport failure
+	stranger := w.create("stranger")
+	_, err = stranger.e.RequestEmergency(w.ctx, stranger.d, stranger.em(), acct(s.owner))
+	want(t, err, sync.ErrTrustee)
+	link(t, w, stranger, s.owner)
+	_, err = stranger.e.PeerLog(w.ctx, acct(s.owner)) // pinned as seen
+	ok(t, err)
+	_, err = stranger.e.RequestEmergency(w.ctx, stranger.d, stranger.em(), acct(s.owner))
+	want(t, err, sync.ErrTrustee)
+	verifyContact(t, stranger, s.owner)
+	_, err = stranger.e.RequestEmergency(w.ctx, stranger.d, stranger.em(), acct(s.owner))
+	want(t, err, emergency.ErrNotTrustee)
+	_, err = t1.e.RequestEmergency(w.ctx, t1.d, &emFail{EmergencyTransport: t1.em(), fail: map[string]bool{"request": true}}, acct(s.owner))
+	want(t, err, errBoom)
+	sp := t1.withSpy()
+	sp.getLog = func(logs.LogID, uint64) error { return errBoom }
+	_, err = t1.e.RequestEmergency(w.ctx, t1.d, t1.em(), acct(s.owner))
+	want(t, err, errBoom)
+	t1.reopen()
+	id := s.request(t, 0)
+
+	// views: owner, requester, other trustee
+	for _, c := range []struct {
+		x          *dev
+		own, mine  bool
+		trusteeRec bool
+	}{{s.owner, true, false, false}, {t1, false, true, false}, {t2, false, false, true}} {
+		v, err := c.x.e.EmergencyRequests(w.ctx, c.x.em())
+		ok(t, err)
+		if len(v) != 1 || v[0].Err != nil || v[0].Own != c.own || v[0].Mine != c.mine || (v[0].Seen != 0) != c.trusteeRec {
+			t.Fatalf("view %+v", v)
+		}
+	}
+	_, err = t2.e.EmergencyRequests(w.ctx, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"requests": true}})
+	want(t, err, errBoom)
+	e, err := t3.open(func(c *sync.Config) { c.Store = &countingStore{Store: t3.store, n: 2} })
+	ok(t, err)
+	_, err = e.EmergencyRequests(w.ctx, t3.em()) // the logs are stored, the first sight is not
+	want(t, err, errBoom)
+	t3.reopen()
+	_, err = t3.e.EmergencyRequests(w.ctx, t3.em())
+	ok(t, err)
+	// a request whose bytes do not parse, one re-labelled for another authority, one whose requester log fails
+	garbled := &emFail{EmergencyTransport: t2.em(), requests: func(l []sync.EmergencyRequest) []sync.EmergencyRequest {
+		a, b, c := l[0], l[0], l[0]
+		a.Request = []byte{0xff}
+		b.Authority = logs.NewID()
+		c.Requester = acct(stranger)
+		return []sync.EmergencyRequest{a, b, c}
+	}}
+	v, err := t2.e.EmergencyRequests(w.ctx, garbled)
+	ok(t, err)
+	if len(v) != 3 || v[0].Err == nil || v[1].Err == nil || v[2].Err != nil {
+		t.Fatalf("garbled views %+v", v)
+	}
+	sp2 := t2.withSpy()
+	sp2.getLog = func(id logs.LogID, _ uint64) error {
+		if id.ID == acct(t1) {
+			return errBoom
+		}
+		return nil
+	}
+	v, err = t2.e.EmergencyRequests(w.ctx, t2.em())
+	ok(t, err)
+	want(t, v[0].Err, errBoom)
+	t2.reopen()
+
+	// approve: errors, then the release
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), logs.NewID()), sync.ErrNotFound)
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"requests": true}}, id), errBoom)
+	want(t, s.owner.e.ApproveEmergency(w.ctx, s.owner.d, s.owner.em(), id), emergency.ErrNotTrustee)
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, garbled, id), emergency.ErrRequest)
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id), emergency.ErrWaiting)
+	w.clock += emWait
+	e, err = t3.open(func(c *sync.Config) { c.Store = failingStore{Store: t3.store, save: errBoom} })
+	ok(t, err)
+	want(t, e.ApproveEmergency(w.ctx, t3.d, t3.em(), id), errBoom) // the owner's log cannot be persisted
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"shares": true}}, id), errBoom)
+	noShare := &emFail{EmergencyTransport: t2.em(), shares: func(l []sync.EmergencyShare) []sync.EmergencyShare {
+		a, b := l[0], l[0]
+		a.Owner = logs.NewID()
+		b.Authority = logs.NewID()
+		return []sync.EmergencyShare{a, b}
+	}}
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, noShare, id), sync.ErrNotFound)
+	rotate(t, t2) // so that Identities fetches the identity wraps
+	sp2 = t2.withSpy()
+	sp2.getEnvs = func([]byte) error { return errBoom }
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id), errBoom)
+	t2.reopen()
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"release": true}}, id), errBoom)
+	e, err = t3.open(func(c *sync.Config) { c.Store = &countingStore{Store: t3.store, n: 2} })
+	ok(t, err)
+	want(t, e.ApproveEmergency(w.ctx, t3.d, t3.em(), id), errBoom) // the first sight cannot be persisted
+	t3.reopen()
+	cs := &countingStore{Store: t3.store, n: 3}
+	e, err = t3.open(func(c *sync.Config) { c.Store = cs })
+	ok(t, err)
+	want(t, e.ApproveEmergency(w.ctx, t3.d, t3.em(), id), errBoom) // released, but the mark failed to persist
+	t3.reopen()
+	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id)) // share sealed to t2's superseded identity
+
+	// shares listing
+	sh, err := t2.e.EmergencyShares(w.ctx, t2.d, t2.em())
+	ok(t, err)
+	if len(sh) != 1 {
+		t.Fatalf("%d shares", len(sh))
+	}
+	_, err = t2.e.EmergencyShares(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"shares": true}})
+	want(t, err, errBoom)
+	odd := &emFail{EmergencyTransport: t2.em(), shares: func(l []sync.EmergencyShare) []sync.EmergencyShare {
+		a, b := l[0], l[0]
+		a.Owner = acct(stranger) // not a pinned owner of t2
+		b.Envelope = []byte{0xa0}
+		return []sync.EmergencyShare{a, b}
+	}}
+	sh, err = t2.e.EmergencyShares(w.ctx, t2.d, odd)
+	ok(t, err)
+	if len(sh) != 0 {
+		t.Fatal("invalid shares listed")
+	}
+
+	// combine: errors, then the secret
+	_, err = t1.e.CombineEmergency(w.ctx, t1.d, t1.em(), logs.NewID())
+	want(t, err, sync.ErrNotFound)
+	_, err = t2.e.CombineEmergency(w.ctx, t2.d, t2.em(), id)
+	want(t, err, sync.ErrNotFound) // not t2's request
+	_, err = t1.e.CombineEmergency(w.ctx, t1.d, &emFail{EmergencyTransport: t1.em(), requests: garbled.requests}, id)
+	want(t, err, emergency.ErrRequest)
+	_, err = t1.e.CombineEmergency(w.ctx, t1.d, &emFail{EmergencyTransport: t1.em(), fail: map[string]bool{"shares": true}}, id)
+	want(t, err, errBoom)
+	_, err = t1.e.CombineEmergency(w.ctx, t1.d, &emFail{EmergencyTransport: t1.em(), fail: map[string]bool{"releases": true}}, id)
+	want(t, err, errBoom)
+	rels, err := t1.em().ListEmergencyReleases(w.ctx, id)
+	ok(t, err)
+	junk := &emFail{EmergencyTransport: t1.em(), releases: func(l []sync.EmergencyRelease) []sync.EmergencyRelease {
+		r := l[0]
+		var out []sync.EmergencyRelease
+		for i := range uint64(5) { // 0, the own index, the other trustee's index, beyond n
+			if i != r.Index {
+				out = append(out, sync.EmergencyRelease{Index: i, Envelope: r.Envelope})
+			}
+		}
+		return out
+	}}
+	_, err = t1.e.CombineEmergency(w.ctx, t1.d, junk, id)
+	want(t, err, emergency.ErrShares)
+	act, err := t1.e.CombineEmergency(w.ctx, t1.d, t1.em(), id)
+	ok(t, err)
+	if act.Owner != acct(s.owner) || act.Authority != s.auth || len(act.Secret) != emergency.SecretSize {
+		t.Fatalf("activation %+v", act)
+	}
+	// a co-trustee log the server forges (another genesis kid than the record lists), or cannot serve
+	a, _ := s.owner.d.Log().ActiveEmergency()
+	var trustee *dev
+	for _, tr := range s.trustees { // the record lists trustees by account id
+		if a.Emergency.Trustees[rels[0].Index-1].Account == acct(tr) {
+			trustee = tr
+		}
+	}
+	only := &emFail{EmergencyTransport: t1.em(), releases: func(l []sync.EmergencyRelease) []sync.EmergencyRelease {
+		return []sync.EmergencyRelease{l[0]}
+	}}
+	fresh := w.device(t1.d, &forging{Transport: t1.tr, account: acct(trustee), log: forgedLog(t, acct(trustee))}, sync.JoinedGenesis)
+	verifyContact(t, fresh, s.owner)
+	_, err = fresh.e.CombineEmergency(w.ctx, t1.d, only, id)
+	want(t, err, emergency.ErrShares)
+	sp1 := t1.withSpy()
+	sp1.getLog = func(l logs.LogID, _ uint64) error {
+		if l.ID == acct(trustee) {
+			return errBoom
+		}
+		return nil
+	}
+	_, err = t1.e.CombineEmergency(w.ctx, t1.d, only, id)
+	want(t, err, emergency.ErrShares)
+}
+
+// TestEmergencyMutationGuards: inputs that only the targeted checks catch (docs/engineering.md 9). The requester is
+// the trustee at index 1, so that the two releases have an index below n and the index n.
+func TestEmergencyMutationGuards(t *testing.T) {
+	s := newEmWorld(t, "t1", "t2", "t3")
+	w := s.w
+	s.setup(t, 2)
+	a, _ := s.owner.d.Log().ActiveEmergency()
+	byIndex := map[uint64]*dev{}
+	for i, ref := range a.Emergency.Trustees {
+		for _, tr := range s.trustees {
+			if acct(tr) == ref.Account {
+				byIndex[uint64(i+1)] = tr
+			}
+		}
+	}
+	req, r2, r3 := byIndex[1], byIndex[2], byIndex[3]
+	id, err := req.e.RequestEmergency(w.ctx, req.d, req.em(), acct(s.owner))
+	ok(t, err)
+	for _, x := range []*dev{r2, r3} {
+		v, err := x.e.EmergencyRequests(w.ctx, x.em())
+		ok(t, err)
+		if v[0].Request == nil || v[0].ReleaseAt != v[0].Seen+emWait {
+			t.Fatalf("view %+v", v[0])
+		}
+	}
+	w.clock += emWait
+	for _, x := range []*dev{r2, r3} {
+		ok(t, x.e.ApproveEmergency(w.ctx, x.d, x.em(), id))
+	}
+	rels, err := req.em().ListEmergencyReleases(w.ctx, id)
+	ok(t, err)
+	pick := func(f func([]sync.EmergencyRelease) []sync.EmergencyRelease) *emFail {
+		return &emFail{EmergencyTransport: req.em(), releases: f}
+	}
+	// one release with an index below n, one with the index n: each alone completes the combination
+	for _, want := range []uint64{2, 3} {
+		only := pick(func(l []sync.EmergencyRelease) []sync.EmergencyRelease {
+			for _, r := range l {
+				if r.Index == want {
+					return []sync.EmergencyRelease{r}
+				}
+			}
+			return nil
+		})
+		act, err := req.e.CombineEmergency(w.ctx, req.d, only, id)
+		ok(t, err)
+		act.Secret.Wipe()
+	}
+	// invalid releases before a valid one are skipped, not combined: index 0, beyond n, the requester's own index,
+	// another trustee's envelope under an index, a release whose sender's log fails or is forged
+	valid := rels[1]
+	junk := pick(func([]sync.EmergencyRelease) []sync.EmergencyRelease {
+		e := rels[0].Envelope
+		return []sync.EmergencyRelease{{Index: 0, Envelope: e}, {Index: 4, Envelope: e}, {Index: 1, Envelope: e},
+			{Index: valid.Index, Envelope: e}, rels[0], valid}
+	})
+	other := byIndex[rels[0].Index]
+	fresh := w.device(req.d, &forging{Transport: req.tr, account: acct(other), log: forgedLog(t, acct(other))}, sync.JoinedGenesis)
+	verifyContact(t, fresh, s.owner)
+	act, err := fresh.e.CombineEmergency(w.ctx, req.d, junk, id)
+	ok(t, err)
+	act.Secret.Wipe()
+	sp := req.withSpy()
+	sp.getLog = func(l logs.LogID, _ uint64) error {
+		if l.ID == acct(other) {
+			return errBoom
+		}
+		return nil
+	}
+	act, err = req.e.CombineEmergency(w.ctx, req.d, pick(func([]sync.EmergencyRelease) []sync.EmergencyRelease {
+		return []sync.EmergencyRelease{rels[0], valid}
+	}), id)
+	ok(t, err)
+	act.Secret.Wipe()
+	req.reopen()
+	// the server forges the other trustee's log with its own identity and seals that trustee's genuine share (known
+	// here) to the requester under the trustee's index: refused, the record lists another genesis kid
+	flog, fkeys := forgedLogWith(t, acct(other))
+	ol, err := req.e.PeerLog(w.ctx, acct(s.owner))
+	ok(t, err)
+	oshares, err := other.em().ListEmergencyShares(w.ctx)
+	ok(t, err)
+	share, err := emergency.OpenShare([]*crypto.AuthorityKeys{other.d.Identity()}, ol, s.auth, other.d.Log().Ref(),
+		oshares[0].Envelope)
+	ok(t, err)
+	wire, err := req.em().ListEmergencyRequests(w.ctx)
+	ok(t, err)
+	parsed, err := emergency.ParseRequest(wire[0].Request)
+	ok(t, err)
+	forgedRel := emergency.SealRelease(fkeys, parsed, share, req.d.Identity().Bundle())
+	fresh2 := w.device(req.d, &forging{Transport: req.tr, account: acct(other), log: flog}, sync.JoinedGenesis)
+	verifyContact(t, fresh2, s.owner)
+	_, err = fresh2.e.CombineEmergency(w.ctx, req.d, pick(func([]sync.EmergencyRelease) []sync.EmergencyRelease {
+		return []sync.EmergencyRelease{{Index: share.Index, Envelope: forgedRel}}
+	}), id)
+	want(t, err, emergency.ErrShares)
+	// the owner's view of a request for an owner the holder has not pinned names the missing pin
+	stranger := w.create("stranger")
+	unknown := &emFail{EmergencyTransport: r2.em(), requests: func(l []sync.EmergencyRequest) []sync.EmergencyRequest {
+		l[0].Owner = acct(stranger)
+		return l
+	}}
+	v, err := r2.e.EmergencyRequests(w.ctx, unknown)
+	ok(t, err)
+	want(t, v[0].Err, sync.ErrTrustee)
+	// the requester's own request is not found among the others' and vice versa
+	want(t, req.e.ApproveEmergency(w.ctx, req.d, req.em(), id), sync.ErrNotFound)
+	_, err = r2.e.CombineEmergency(w.ctx, r2.d, r2.em(), id)
+	want(t, err, sync.ErrNotFound)
+}
+
+// TestSeeEmergencyNoAliasing: a failed save leaves the in-memory records unchanged, also when the new record is
+// inserted in front of others into a list with spare capacity.
+func TestSeeEmergencyNoAliasing(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("trustee")
+	e, err := x.open(func(c *sync.Config) { c.Store = &countingStore{Store: x.store, n: 3} })
+	ok(t, err)
+	for _, b := range []byte{0x30, 0x40, 0x50} {
+		_, err := e.SeeEmergency(w.ctx, logs.Hash{b}, logs.ID{1}, logs.ID{2})
+		ok(t, err)
+	}
+	_, err = e.SeeEmergency(w.ctx, logs.Hash{0x10}, logs.ID{1}, logs.ID{2})
+	want(t, err, errBoom)
+	for _, b := range []byte{0x30, 0x40, 0x50} {
+		if _, found := e.Emergency(logs.Hash{b}); !found {
+			t.Fatalf("record %#x lost", b)
+		}
+	}
+	if _, found := e.Emergency(logs.Hash{0x10}); found {
+		t.Fatal("unsaved record visible")
+	}
+}

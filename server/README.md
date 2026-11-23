@@ -169,6 +169,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | ShareLinkService (only with `SYMBOLON_SHARE_DIR`) | CreateShareLink, RevokeShareLink | account.write |
 | | ListShareLinks | account.read |
 | | OpenShareLink | public (own rate limit, 10 failures lock a share) |
+| EmergencyService | CreateEmergencySetup, DeleteEmergencySetup, CreateEmergencyRequest, VetoEmergencyRequest, PutEmergencyRelease | account.write |
+| | ListEmergencyShares, ListEmergencyRequests, ListEmergencyReleases | account.read |
 | PrivacyService | BeginAccountDeletion, DeleteAccount (plus a fresh authority signature, spec/05 §15.1 AD-1) | account.write |
 | | ExportAccountData | account.read |
 | | GetVaultAudit (vault admins only) | vault.read |
@@ -261,6 +263,14 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | ListShareLinks of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | RevokeShareLink of an owner's share link | sign-in | allow | deny | absent | absent | absent | deny |
 | OpenShareLink of an owner's share link with its access secret | allow | allow | allow | allow | allow | allow | allow |
+| CreateEmergencySetup for an own emergency authority | sign-in | allow | deny | allow | allow | allow | deny |
+| DeleteEmergencySetup of an own setup | sign-in | allow | deny | allow | allow | allow | deny |
+| ListEmergencyShares | sign-in | allow | allow | allow | allow | allow | deny |
+| CreateEmergencyRequest for the owner's setup | sign-in | absent | deny | allow | allow | absent | deny |
+| ListEmergencyRequests | sign-in | allow | allow | allow | allow | allow | deny |
+| VetoEmergencyRequest of a request against the owner's setup | sign-in | allow | deny | absent | absent | absent | deny |
+| PutEmergencyRelease for the reader's request after the waiting period | sign-in | absent | deny | absent | allow | absent | deny |
+| ListEmergencyReleases of the reader's request | sign-in | absent | absent | allow | absent | absent | deny |
 | BeginAccountDeletion for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | DeleteAccount with an unknown challenge | sign-in | deny | deny | deny | deny | deny | deny |
 | ExportAccountData of the own account | sign-in | allow | allow | allow | allow | allow | deny |

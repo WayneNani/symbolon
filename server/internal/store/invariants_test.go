@@ -62,7 +62,12 @@ var invariants = []struct{ name, sql string }{
 		          -- attachments and purge (spec/04 §4.1, TR-5): uploads and commits with ownership, order and quota
 		          -- checks, the audited chunk read, the bounded cleanup of open uploads, the item purge
 		          'put_attachment_chunk', 'commit_attachment', 'fetch_attachment_chunk', 'purge_attachments',
-		          'purge_item'])
+		          'purge_item',
+		          -- emergency access (spec/12 §8): setups, requests, vetoes and releases with their own checks, the
+		          -- gate and link helpers the sign-in, recovery and log policies call, the deletion trigger
+		          'emergency_open', 'emergency_linked', 'create_emergency_setup', 'delete_emergency_setup',
+		          'list_emergency_shares', 'create_emergency_request', 'list_emergency_requests',
+		          'veto_emergency_request', 'put_emergency_release', 'list_emergency_releases', 'emergency_forget'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},

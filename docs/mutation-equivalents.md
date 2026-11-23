@@ -188,6 +188,8 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 ### Other survivors (equivalent)
 
+- sync/emergencyops.go `SetupEmergency` #197 SBR `defer secret.Wipe()` (AP 3.6): wiping the local copy of the
+  emergency secret has no observable effect in a test; it is kept as hygiene (12 EA-7).
 - crypto/shamir.go `SplitSecret` #624 AOR `k-1` → `k + 1` (AP 3.6): `split` reads only `k − 1` coefficient bytes
   per secret byte, so extra random bytes are never used.
 - logs/account.go `validEmergency` #655 ROR `i < len(p.Trustees)` → `i != len(p.Trustees)` (AP 3.6): the loop

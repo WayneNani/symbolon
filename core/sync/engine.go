@@ -239,6 +239,7 @@ func (s *ClientState) clone() *ClientState {
 	c.Gossip = slices.Clone(s.Gossip)
 	c.Switches = slices.Clone(s.Switches)
 	c.Outbox = slices.Clone(s.Outbox)
+	c.Emergency = slices.Clone(s.Emergency)
 	return &c
 }
 

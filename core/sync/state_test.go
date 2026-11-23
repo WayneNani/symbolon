@@ -67,6 +67,9 @@ func TestDecodeState(t *testing.T) {
 			s.Heads[0].IKKids = append(append([]byte{}, k[16:]...), k[:16]...)
 		},
 		"items": func(s *sync.ClientState) { s.Heads[0].Items = s.Heads[0].Items[1:] },
+		"emergency-unsorted": func(s *sync.ClientState) {
+			s.Emergency = []sync.EmergencySeen{{Request: logs.Hash{2}}, {Request: logs.Hash{1}}}
+		},
 	}
 	for name, fn := range cases {
 		s, err := sync.DecodeState(good.Encode())

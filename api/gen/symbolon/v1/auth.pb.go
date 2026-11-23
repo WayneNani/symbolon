@@ -31,6 +31,8 @@ const (
 	AuthorityKind_AUTHORITY_KIND_DEVICE      AuthorityKind = 1
 	AuthorityKind_AUTHORITY_KIND_PASSKEY     AuthorityKind = 2
 	AuthorityKind_AUTHORITY_KIND_RECOVERY    AuthorityKind = 3
+	// Emergency authority of k-of-n trustees (spec/12, phase 3).
+	AuthorityKind_AUTHORITY_KIND_EMERGENCY AuthorityKind = 4
 )
 
 // Enum value maps for AuthorityKind.
@@ -40,12 +42,14 @@ var (
 		1: "AUTHORITY_KIND_DEVICE",
 		2: "AUTHORITY_KIND_PASSKEY",
 		3: "AUTHORITY_KIND_RECOVERY",
+		4: "AUTHORITY_KIND_EMERGENCY",
 	}
 	AuthorityKind_value = map[string]int32{
 		"AUTHORITY_KIND_UNSPECIFIED": 0,
 		"AUTHORITY_KIND_DEVICE":      1,
 		"AUTHORITY_KIND_PASSKEY":     2,
 		"AUTHORITY_KIND_RECOVERY":    3,
+		"AUTHORITY_KIND_EMERGENCY":   4,
 	}
 )
 
@@ -1370,12 +1374,13 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\fauthority_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\vauthorityId\"\x19\n" +
 	"\x17RevokeAuthorityResponse\"\x10\n" +
 	"\x0eSignOutRequest\"\x11\n" +
-	"\x0fSignOutResponse*\x83\x01\n" +
+	"\x0fSignOutResponse*\xa1\x01\n" +
 	"\rAuthorityKind\x12\x1e\n" +
 	"\x1aAUTHORITY_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15AUTHORITY_KIND_DEVICE\x10\x01\x12\x1a\n" +
 	"\x16AUTHORITY_KIND_PASSKEY\x10\x02\x12\x1b\n" +
-	"\x17AUTHORITY_KIND_RECOVERY\x10\x032\x9a\n" +
+	"\x17AUTHORITY_KIND_RECOVERY\x10\x03\x12\x1c\n" +
+	"\x18AUTHORITY_KIND_EMERGENCY\x10\x042\x9a\n" +
 	"\n" +
 	"\vAuthService\x12b\n" +
 	"\rCreateAccount\x12!.symbolon.v1.CreateAccountRequest\x1a\".symbolon.v1.CreateAccountResponse\"\n" +

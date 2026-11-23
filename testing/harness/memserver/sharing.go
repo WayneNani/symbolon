@@ -54,7 +54,7 @@ func (c *Session) mayRead(id logs.LogID) (uint64, error) {
 		}
 		return noLimit, nil
 	default:
-		if id.ID == c.account || c.linked(id.ID) {
+		if id.ID == c.account || c.linked(id.ID) || c.emergencyLinked(id.ID) {
 			return noLimit, nil
 		}
 		if owner, ok := c.s.owners[c.account]; ok && owner == id.ID {

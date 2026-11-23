@@ -1,0 +1,177 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// EmergencyService carries emergency access (spec/12-emergency-access.md, AP 3.6): the owner's setup with one share
+// envelope per trustee, activation requests, the owner's veto and the trustees' release envelopes to the requester.
+// Every share and release is a signcrypted envelope; the server never sees the emergency secret or a share. Requests
+// are opaque signed bytes the server does not parse.
+//
+// Server-side rules are defence in depth for an honest server (EA-27): releases only from a listed trustee other
+// than the requester, only after created_at + wait and without veto; the emergency authority signs in and fetches its
+// recovery envelope only while one of its requests passed the waiting period without veto. Clients enforce the
+// waiting period on their own clocks (EA-14, EA-15) and trust none of this.
+service EmergencyService {
+  // CreateEmergencySetup stores the caller's setup for one of its emergency authorities (EA-7).
+  rpc CreateEmergencySetup(CreateEmergencySetupRequest) returns (CreateEmergencySetupResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // DeleteEmergencySetup deletes a setup of the caller with its shares, requests and releases (EA-23).
+  rpc DeleteEmergencySetup(DeleteEmergencySetupRequest) returns (DeleteEmergencySetupResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // ListEmergencyShares returns the share envelopes addressed to the caller as a trustee.
+  rpc ListEmergencyShares(ListEmergencySharesRequest) returns (ListEmergencySharesResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // CreateEmergencyRequest stores an activation request of the caller, a trustee of the setup (EA-11).
+  rpc CreateEmergencyRequest(CreateEmergencyRequestRequest) returns (CreateEmergencyRequestResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // ListEmergencyRequests returns the requests against the caller's setups (as owner, EA-22) and against setups the
+  // caller holds a share of (as trustee, EA-20).
+  rpc ListEmergencyRequests(ListEmergencyRequestsRequest) returns (ListEmergencyRequestsResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // VetoEmergencyRequest marks a request against one of the caller's setups as vetoed and deletes its releases
+  // (EA-21; the veto that counts is the removal of the emergency authority in the account log).
+  rpc VetoEmergencyRequest(VetoEmergencyRequestRequest) returns (VetoEmergencyRequestResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // PutEmergencyRelease stores the caller's release envelope for a request (EA-19).
+  rpc PutEmergencyRelease(PutEmergencyReleaseRequest) returns (PutEmergencyReleaseResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // ListEmergencyReleases returns the releases of one of the caller's own requests (EA-24).
+  rpc ListEmergencyReleases(ListEmergencyReleasesRequest) returns (ListEmergencyReleasesResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+}
+
+message EmergencyShareUpload {
+  bytes trustee_account = 1 [(buf.validate.field).bytes.len = 16];
+  uint32 index = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 16
+  }];
+  bytes envelope = 3 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 16384
+  }];
+}
+
+message CreateEmergencySetupRequest {
+  bytes authority_id = 1 [(buf.validate.field).bytes.len = 16];
+  uint32 threshold = 2 [(buf.validate.field).uint32 = {
+    gte: 2
+    lte: 16
+  }];
+  // 3 to 90 days.
+  uint64 wait_seconds = 3 [(buf.validate.field).uint64 = {
+    gte: 259200
+    lte: 7776000
+  }];
+  repeated EmergencyShareUpload shares = 4 [(buf.validate.field).repeated = {
+    min_items: 2
+    max_items: 16
+  }];
+}
+
+message CreateEmergencySetupResponse {}
+
+message DeleteEmergencySetupRequest {
+  bytes authority_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message DeleteEmergencySetupResponse {}
+
+message ListEmergencySharesRequest {}
+
+message EmergencyShare {
+  bytes owner_account = 1;
+  bytes authority_id = 2;
+  uint32 index = 3;
+  bytes envelope = 4;
+  uint32 threshold = 5;
+  uint64 wait_seconds = 6;
+}
+
+message ListEmergencySharesResponse {
+  repeated EmergencyShare shares = 1;
+}
+
+message CreateEmergencyRequestRequest {
+  bytes request_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes owner_account = 2 [(buf.validate.field).bytes.len = 16];
+  bytes authority_id = 3 [(buf.validate.field).bytes.len = 16];
+  // RequestWire (spec/12 §4), opaque to the server.
+  bytes request = 4 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+}
+
+message CreateEmergencyRequestResponse {
+  google.protobuf.Timestamp created_at = 1;
+}
+
+message ListEmergencyRequestsRequest {}
+
+message EmergencyRequest {
+  bytes request_id = 1;
+  bytes owner_account = 2;
+  bytes authority_id = 3;
+  bytes requester_account = 4;
+  bytes request = 5;
+  // Server time of the request (a server claim; clients count the waiting period from their own first sight).
+  google.protobuf.Timestamp created_at = 6;
+  bool vetoed = 7;
+  uint64 wait_seconds = 8;
+}
+
+message ListEmergencyRequestsResponse {
+  repeated EmergencyRequest requests = 1;
+}
+
+message VetoEmergencyRequestRequest {
+  bytes request_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message VetoEmergencyRequestResponse {}
+
+message PutEmergencyReleaseRequest {
+  bytes request_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes envelope = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 16384
+  }];
+}
+
+message PutEmergencyReleaseResponse {}
+
+message ListEmergencyReleasesRequest {
+  bytes request_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message EmergencyRelease {
+  bytes trustee_account = 1;
+  uint32 index = 2;
+  bytes envelope = 3;
+}
+
+message ListEmergencyReleasesResponse {
+  repeated EmergencyRelease releases = 1;
+}

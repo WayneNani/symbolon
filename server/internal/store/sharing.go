@@ -210,10 +210,12 @@ func (s *Store) GetPeerLog(ctx context.Context, id Identity, account ID, from in
 	var out PeerLog
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
 		// No row (ErrNotFound): the caller may not read the log at all.
-		if err := tx.QueryRow(ctx, `select not coalesce(app.current_account_id() = $1 or app.may_read_account($1), false)
+		// An emergency link (owner, trustee, co-trustee of a setup, 12 EA-28) reads the whole log.
+		if err := tx.QueryRow(ctx, `select not coalesce(app.current_account_id() = $1 or app.may_read_account($1)
+		                                                or app.emergency_linked($1), false)
 		                              where app.may('account.read')
 		                                and (app.current_account_id() = $1 or app.may_read_account($1)
-		                                     or app.former_peer_upto($1) is not null)`,
+		                                     or app.emergency_linked($1) or app.former_peer_upto($1) is not null)`,
 			uid(account)).Scan(&out.Prefix); err != nil {
 			return err
 		}

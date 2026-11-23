@@ -47,13 +47,16 @@ var publicAllowlist = map[protoreflect.FullName]string{
 
 // Responses with a repeated field that is bounded without page_size, with the reason.
 var boundedLists = map[protoreflect.FullName]string{
-	"symbolon.v1.VaultService.GetItemBlobs":            "at most 8 refs per request",
-	"symbolon.v1.AuthService.BeginWebAuthnLogin":       "the account's credentials",
-	"symbolon.v1.AccountService.FetchRecoveryMaterial": "entries are paged by page_size; envelopes: one per recovery authority",
-	"symbolon.v1.MachineService.ListMachineRequests":   "at most 8 open machine requests per account",
-	"symbolon.v1.MachineService.ListMachineGrants":     "at most 256 vault ids (limit in the query)",
-	"symbolon.v1.MachineService.GetGrantedItemBlobs":   "at most 8 refs per request",
-	"symbolon.v1.PrivacyService.BeginAccountDeletion":  "at most 64 blockers (limit in the query)",
+	"symbolon.v1.VaultService.GetItemBlobs":              "at most 8 refs per request",
+	"symbolon.v1.AuthService.BeginWebAuthnLogin":         "the account's credentials",
+	"symbolon.v1.AccountService.FetchRecoveryMaterial":   "entries are paged by page_size; envelopes: one per recovery authority",
+	"symbolon.v1.MachineService.ListMachineRequests":     "at most 8 open machine requests per account",
+	"symbolon.v1.MachineService.ListMachineGrants":       "at most 256 vault ids (limit in the query)",
+	"symbolon.v1.MachineService.GetGrantedItemBlobs":     "at most 8 refs per request",
+	"symbolon.v1.PrivacyService.BeginAccountDeletion":    "at most 64 blockers (limit in the query)",
+	"symbolon.v1.EmergencyService.ListEmergencyShares":   "at most 256 shares (limit in the query)",
+	"symbolon.v1.EmergencyService.ListEmergencyRequests": "at most 256 requests (limit in the query)",
+	"symbolon.v1.EmergencyService.ListEmergencyReleases": "at most 16 releases: one per trustee and request",
 }
 
 // appMethods returns every method of every service under proto/symbolon. A proto file that is not linked into

@@ -103,6 +103,9 @@ func newFake(t *testing.T) *fake {
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewAttachmentServiceHandler(fakeAttachments{f}, opts)
 		},
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewEmergencyServiceHandler(fakeEmergency{f}, opts)
+		},
 	} {
 		path, h := mount()
 		mux.Handle(path, h)

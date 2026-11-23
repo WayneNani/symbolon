@@ -295,9 +295,10 @@ func (a authServer) FinishWebAuthnRegistration(ctx context.Context, req *connect
 }
 
 var authorityKinds = map[symbolonv1.AuthorityKind]string{
-	symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE:   "device",
-	symbolonv1.AuthorityKind_AUTHORITY_KIND_PASSKEY:  "passkey",
-	symbolonv1.AuthorityKind_AUTHORITY_KIND_RECOVERY: "recovery",
+	symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE:    "device",
+	symbolonv1.AuthorityKind_AUTHORITY_KIND_PASSKEY:   "passkey",
+	symbolonv1.AuthorityKind_AUTHORITY_KIND_RECOVERY:  "recovery",
+	symbolonv1.AuthorityKind_AUTHORITY_KIND_EMERGENCY: "emergency",
 }
 
 func (a authServer) RegisterAuthority(ctx context.Context, req *connect.Request[symbolonv1.RegisterAuthorityRequest]) (*connect.Response[symbolonv1.RegisterAuthorityResponse], error) {

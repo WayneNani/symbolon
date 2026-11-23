@@ -140,6 +140,7 @@ func (c *Session) DeleteAccount(_ context.Context, handle string) ([]Blocker, er
 		return nil, sync.ErrForbidden
 	}
 	me := c.account
+	c.s.forgetEmergency(me)
 	delete(c.s.handles, handle)
 	delete(c.s.accts, me)
 	for id, l := range c.s.links {

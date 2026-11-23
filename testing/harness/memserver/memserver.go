@@ -6,6 +6,8 @@
 // (8 open pairings per account, 10 recovery fetches per account and hour). It never inspects content, so honest
 // flows succeed and every lie is the harness's doing.
 //
+// Emergency access (spec/12 §8) follows server/ except for the sign-in gate (emergency.go).
+//
 // Share links (spec/08 §5) follow server/: strict meta, expiry, view limit, deletion with the last view, lock after
 // 10 wrong access secrets, revocation by the owner (sharelink.go).
 //
@@ -146,6 +148,9 @@ type Server struct {
 	past    map[logs.ID]map[logs.ID]bool   // account → every vault and org it was ever a member of
 	former  map[logs.ID]map[logs.ID]uint64 // reader → former co-member → readable prefix of its log (former.go)
 	quota   Quota
+	// emergency access (emergency.go)
+	emSetups   map[[32]byte]*emSetup
+	emRequests map[logs.ID]*emRequest
 }
 
 // New returns an empty server with the given clock (seconds).
@@ -154,7 +159,8 @@ func New(now func() uint64) *Server {
 		handles: map[string]logs.ID{}, rdv: map[logs.ID]*rendezvous{}, orgs: map[logs.ID]*org{},
 		owners: map[logs.ID]logs.ID{}, links: map[logs.ID]*shareLink{}, deleted: map[logs.ID]bool{},
 		past: map[logs.ID]map[logs.ID]bool{}, former: map[logs.ID]map[logs.ID]uint64{},
-		quota: Quota{Vault: DefaultVaultQuota, Account: DefaultAccountQuota}}
+		quota:    Quota{Vault: DefaultVaultQuota, Account: DefaultAccountQuota},
+		emSetups: map[[32]byte]*emSetup{}, emRequests: map[logs.ID]*emRequest{}}
 }
 
 // Writes returns the number of successful writes so far.

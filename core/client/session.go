@@ -215,9 +215,10 @@ func genesisAuthority(e *logs.Entry) (*logs.AuthorityRecord, error) {
 
 // kinds maps authority kinds of the account log to the server's.
 var kinds = map[logs.AuthorityKind]symbolonv1.AuthorityKind{
-	logs.AuthorityDevice:   symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE,
-	logs.AuthorityPasskey:  symbolonv1.AuthorityKind_AUTHORITY_KIND_PASSKEY,
-	logs.AuthorityRecovery: symbolonv1.AuthorityKind_AUTHORITY_KIND_RECOVERY,
+	logs.AuthorityDevice:    symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE,
+	logs.AuthorityPasskey:   symbolonv1.AuthorityKind_AUTHORITY_KIND_PASSKEY,
+	logs.AuthorityRecovery:  symbolonv1.AuthorityKind_AUTHORITY_KIND_RECOVERY,
+	logs.AuthorityEmergency: symbolonv1.AuthorityKind_AUTHORITY_KIND_EMERGENCY,
 }
 
 // RegisterAuthority records an authority the account log lists, so that it can sign in (spec/05 §1 step 6, PR-5,

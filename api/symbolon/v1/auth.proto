@@ -82,6 +82,8 @@ enum AuthorityKind {
   AUTHORITY_KIND_DEVICE = 1;
   AUTHORITY_KIND_PASSKEY = 2;
   AUTHORITY_KIND_RECOVERY = 3;
+  // Emergency authority of k-of-n trustees (spec/12, phase 3).
+  AUTHORITY_KIND_EMERGENCY = 4;
 }
 
 message CreateAccountRequest {

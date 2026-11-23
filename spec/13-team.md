@@ -3,7 +3,8 @@
 Draft 1. A team is an org (03 §6) with more than one owner or admin, a quorum threshold above 1 and a policy. This
 file specifies what AP 3.5 adds on top of the org log of phase 2: the proposal relay for thresholds above 1 (§2,
 review M1, model M3a), signed org policies (§3), the admin views (§4), offboarding (§5), the interaction with
-emergency access (§6) and, as a specification only, the optional external CA (§7). Rules carry the prefixes `QR-`
+emergency access (§6), as a specification only, the optional external CA (§7), and a pointer to temporary grants, access requests
+and break-glass (§8, spec/15). Rules carry the prefixes `QR-`
 (relay), `PO-` (policies), `AV-` (admin views), `OB-` (offboarding), `TE-` (team and emergency access) and `OC-` (org
 CA). Entry formats are in 03 §6 and §8.
 
@@ -216,3 +217,9 @@ Everything an admin view shows comes from validated logs, except where marked as
 - OC-2: until the format and the trust decision (a CA instead of pins, or in addition) are fixed together with the
   broker of phase 4 (SSH and PKI certificates use the same CA handling), `set-ca` and `ca_cert` are rejected with
   `logs.ErrNotSupported`: an org that tried to rely on a CA fails closed on every client (OI-110).
+
+## 8. Temporary grants, access requests, break-glass
+
+Grants with an expiry, signed access requests and break-glass (pre-authorised emergency grants released by a vault
+admin's client after a waiting period unless vetoed) are specified in [15-temporary-access.md](15-temporary-access.md)
+(TG-, AR-, BG- rules, model M11). They are team features: requests and break-glass apply to org-owned vaults only.

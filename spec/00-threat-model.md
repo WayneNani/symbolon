@@ -95,4 +95,8 @@ all of these.
   from the owner) from trustees who never saw it gets an honest trustee's release once the trustee approves. The
   defences are the trustee's out-of-band check before approving (EA-17), the threshold, and the rotation of the
   veto, which bounds the loss to data up to the veto. `k` colluding trustees can always combine their shares.
+- **Temporary grants and break-glass (15 TG-7, BG-10; model M11 L1):** expiry binds honest clients; an expired
+  grantee keeps the keys it held until a vault admin's client revokes and rotates, and a malicious one keeps what it
+  read (G7). A break-glass release needs one vault admin's client to run; a veto the server withholds from that
+  client is detected only afterwards as a fork of the vault log, when the responder may already have read the vault.
 - **Availability:** the adversary can always deny service, including withholding envelopes and gossip.

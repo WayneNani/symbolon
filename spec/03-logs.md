@@ -180,7 +180,8 @@ they name their entry instead (AK-3).
 ## 5. Vault log
 
 State: `vault`, `owner`, `kind`, current `epoch`, `tk_commit` per epoch, principals (id → principal, role, bundle,
-grant epoch), `pending_rotation`, last `org_ref`.
+grant epoch, `until`), `pending_rotation`, last `org_ref`, the request hashes named by grants and the active
+break-glass setups (15 §3).
 
 ```
 Owner     = { account: AccountRef } | { org: OrgRef }
@@ -191,11 +192,13 @@ Role      = "read" | "write" | "admin"
 | Type | Body | Authorised signers |
 |---|---|---|
 | `genesis` | `{vault: id, owner: Owner, kind: "personal" \| "shared" \| "secrets", tk_commit: hash}` | creator's identity |
-| `grant` | `{principal: Principal, bundle: Bundle, role: Role, epoch: uint, envelope: hash, ?via: [id]}` | one vault admin |
+| `grant` | `{principal: Principal, bundle: Bundle, role: Role, epoch: uint, envelope: hash, ?via: [id], ?until: uint, ?request: hash}` | one vault admin |
 | `set-role` | `{principal: id, role: Role}` | one vault admin |
 | `revoke` | `{principal: id}` | one vault admin |
 | `rotate` | `{epoch: uint, tk_commit: hash, envelopes: [{principal: id, envelope: hash}]}` | one vault admin |
 | `anchor` | `{}` | one vault admin (§7) |
+| `breakglass` | `{responder: AccountRef, role: "read" \| "write", wait: uint, duration: uint}` (15 §3) | one vault admin |
+| `end-breakglass` | `{responder: id}` (15 §3) | one vault admin |
 
 - VL-1 (`genesis`): `body.vault = log.id`; the creator becomes principal with role `admin`. If the owner is an account,
   the signer is that account. If the owner is an org, `org_ref` is present and the signer is an owner or admin of the
@@ -236,6 +239,12 @@ Role      = "read" | "write" | "admin"
   client's validated copy of the org log.
 - VL-8 (epochs, G7): new item revisions MUST use the newest epoch (04 IT-6). After `revoke` the admin's client appends
   `rotate` in the same operation; while a rotation is pending, clients show it.
+- VL-9 (phase 3, spec/15): `until` and `request` of a grant follow 15 TG-1, TG-2 and AR-7 (an account principal with
+  role `read` or `write`, `time < until ≤ time + 365 days`, no `set-role` to `admin` while `until` is set, `request`
+  unique in the log). `breakglass` and `end-breakglass` follow 15 BG-1 and BG-2 (org-owned vaults only; the state
+  holds the active setups by responder, at most 16; a grant to a responder ends its setup). Verifiers never compare
+  `until` with a clock (EN-5); what expiry changes is client behaviour (15 TG-5, TG-6). A client that predates these
+  keys and types rejects the entry (LV-3), which fails closed (15 TG-3).
 
 ## 6. Org log
 

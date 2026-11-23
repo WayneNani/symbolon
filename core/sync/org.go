@@ -284,15 +284,36 @@ func (e *Engine) pinOrg(w *ClientState, ref logs.OrgRef, state string) error {
 // nextEntry builds the next entry of a log copy (seq, prev) of type typ, signed by identity, with the own signer
 // element at the account-log head (SR-2) and, for org-owned vaults, org_ref.
 func (e *Engine) nextEntry(c chainCopy, typ string, body any, orgRef *LogRef, identity *crypto.AuthorityKeys) *logs.Entry {
+	d, _ := e.draft(c, typ, body, orgRef)
+	return must(logs.NewEntry(d)).Sign(identity)
+}
+
+// ProposalTTL is the expiry of the quorum proposals this client creates, in seconds after creation (QU-4).
+const ProposalTTL = 7 * 24 * 3600
+
+// nextQuorum builds the next entry of an org-log copy in the quorum format (OL-6, QU-1): a fresh proposal id, the
+// expiry ProposalTTL from now, and the quorum signature of identity over the proposal and the own signer element.
+// With threshold 1 (phase 2) one owner or admin completes the quorum alone; the client shows the decoded change
+// before it signs (QU-4).
+func (e *Engine) nextQuorum(c chainCopy, typ string, body any, identity *crypto.AuthorityKeys) *logs.Entry {
+	d, s := e.draft(c, typ, body, nil)
+	d.Proposal = &logs.ProposalRef{ID: logs.NewID(), Expiry: e.now() + ProposalTTL}
+	return logs.SignQuorum(must(logs.NewEntry(d)), identity, s)
+}
+
+// draft returns the draft of the next entry of a log copy with the own signer element at the account-log head
+// (SR-2), and that element.
+func (e *Engine) draft(c chainCopy, typ string, body any, orgRef *LogRef) (logs.Draft, logs.Signer) {
 	l := e.cfg.Account.Log()
+	s := logs.Signer{Account: l.Account(), Ref: l.Head()}
 	d := logs.Draft{Log: c.ID(), Seq: c.Len(), Time: e.now(), Type: typ, Body: body, OrgRef: orgRef,
-		Signers: []logs.Signer{{Account: l.Account(), Ref: l.Head()}}}
+		Signers: []logs.Signer{s}}
 	if c.Len() > 0 {
 		last, _ := c.Entry(c.Len() - 1)
 		h := last.Hash()
 		d.Prev = &h
 	}
-	return must(logs.NewEntry(d)).Sign(identity)
+	return d, s
 }
 
 // chainCopy is a validated log copy that new entries extend.
@@ -338,9 +359,58 @@ func (e *Engine) uploadOrg(ctx context.Context, w *ClientState, org ID, entries 
 	return err
 }
 
-// orgOp appends one org-log entry of type typ signed by the device's identity on top of the synced org log, after
-// validating it on a scratch copy (LV, OL-1…OL-6), and syncs the log.
-func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.Device, typ string, body any) error {
+// MirrorManager is the server-side org role of a member that manages a group (OL-3, SH-1): it may append to the
+// org log (a set-group with unchanged managers) but not change the mirror.
+const MirrorManager = "manager"
+
+// mirrorRole returns the server-side role that the access mirror should hold for an account after the usable head
+// of an org log (SH-1): its org role, "manager" for a member that manages a group, "" for a non-member.
+func mirrorRole(o *logs.OrgLog, account ID) string {
+	r, _ := o.RoleAt(account, o.Head()) // the head is usable
+	if r != logs.OrgMember {
+		return string(r)
+	}
+	for _, g := range o.Groups() {
+		if slices.Contains(g.Managers, account) {
+			return MirrorManager
+		}
+	}
+	return string(r)
+}
+
+// orgChange is one org-log entry to append: type, body, whether it uses the quorum format (OL-6), and the accounts
+// whose server-side role it may change.
+type orgChange struct {
+	typ      string
+	body     any
+	quorum   bool
+	accounts []ID
+}
+
+// orgEntry builds the next entry of an org-log copy for a change, in the quorum format if it needs one.
+func (e *Engine) orgEntry(o *logs.OrgLog, c orgChange, identity *crypto.AuthorityKeys) *logs.Entry {
+	if c.quorum {
+		return e.nextQuorum(o, c.typ, c.body, identity)
+	}
+	return e.nextEntry(o, c.typ, c.body, nil, identity)
+}
+
+// adminRole reports whether an org role is owner or admin (the roles whose changes need a quorum, OL-6).
+func adminRole(r logs.OrgRole) bool {
+	switch r {
+	case logs.OrgOwner, logs.OrgAdmin:
+		return true
+	default:
+		return false
+	}
+}
+
+// orgOp appends one org-log entry signed by the device's identity on top of the synced org log, after validating it
+// on a scratch copy (LV, OL-1…OL-6, QU-1…QU-3), and syncs the log. change builds the entry from the synced copy. The
+// mirror roles of change.accounts that differ after the entry are follow-ups (SH-1, SH-9): staged before the
+// upload, performed after it.
+func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.Device,
+	change func(o *logs.OrgLog) orgChange) error {
 	identity, err := identityOf(d)
 	if err != nil {
 		return err
@@ -349,12 +419,29 @@ func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.D
 	if err != nil {
 		return err
 	}
-	en := e.nextEntry(o, typ, body, nil, identity)
+	c := change(o)
+	en := e.orgEntry(o, c, identity)
 	scratch, _ := logs.ReplayOrg(org, resolver{e}, o.Entries()) // entries were validated before
 	if err := scratch.Append(en); err != nil {
 		return err
 	}
-	return e.uploadOrg(ctx, w, org, en)
+	var fs []Followup
+	for _, a := range c.accounts {
+		if r := mirrorRole(scratch, a); r != mirrorRole(o, a) {
+			fs = append(fs, Followup{Log: orgLog(org), Entry: en.Ref(), Kind: FollowOrgMember, Target: a, Role: r})
+		}
+	}
+	if err := e.stage(fs); err != nil {
+		return err
+	}
+	if err := e.appendAll(ctx, []*logs.Entry{en}); err != nil {
+		return err
+	}
+	if err := e.complete(ctx, fs); err != nil {
+		return err
+	}
+	_, err = e.syncOrg(ctx, w, org)
+	return err
 }
 
 // Invitation is what an org admin hands to an invitee out of band (05 §8): the OrgRef, which the invitee pins
@@ -472,34 +559,62 @@ func member(o *logs.OrgLog, account ID) bool {
 	return m.RoleAt(o.Head().Seq) != logs.OrgNone
 }
 
-// AddMember admits an account to an org as a member (add-member, OL-3, OL-6): the account becomes a contact (tofu,
-// PN-1) and the entry is signed by the identity of the own account, which must be an owner or admin of the org.
+// AddMember admits an account to an org as a member (add-member, OL-3): the account becomes a contact (tofu, PN-1)
+// and the entry is signed by the identity of the own account, which must be an owner or admin of the org. The
+// account's server-side role moves from "invited" to "member" (SH-2, a follow-up).
 func (e *Engine) AddMember(ctx context.Context, d *account.Device, org, member ID) error {
 	return e.run(ctx, func(w *ClientState) error {
 		pin, err := e.contact(w, member)
 		if err != nil {
 			return err
 		}
-		return e.orgOp(ctx, w, org, d, logs.TypeAddMember, logs.AddMemberBody{Member: pin.Account, Role: logs.OrgMember})
+		return e.orgOp(ctx, w, org, d, func(*logs.OrgLog) orgChange {
+			return orgChange{typ: logs.TypeAddMember, body: logs.AddMemberBody{Member: pin.Account, Role: logs.OrgMember},
+				accounts: []ID{member}}
+		})
 	})
 }
 
-// RemoveMember removes a member from an org (remove-member, OL-2) and drops its server-side membership. Removing a
-// member does not revoke its vault grants (OL-5): vault admins revoke them.
+// RemoveMember removes a member from an org (remove-member, OL-2; in the quorum format if the member is an owner or
+// admin, OL-6) and drops its server-side membership (a follow-up). Removing a member does not revoke its vault
+// grants (OL-5): vault admins revoke them.
 func (e *Engine) RemoveMember(ctx context.Context, d *account.Device, org, member ID) error {
 	return e.run(ctx, func(w *ClientState) error {
-		if err := e.orgOp(ctx, w, org, d, logs.TypeRemoveMember, logs.RemoveMemberBody{Member: member}); err != nil {
-			return err
-		}
-		return e.cfg.Transport.SetOrgMember(ctx, org, member, "")
+		return e.orgOp(ctx, w, org, d, func(o *logs.OrgLog) orgChange {
+			r, _ := o.RoleAt(member, o.Head()) // the head is usable
+			return orgChange{typ: logs.TypeRemoveMember, body: logs.RemoveMemberBody{Member: member},
+				quorum: adminRole(r), accounts: []ID{member}}
+		})
+	})
+}
+
+// SetOrgRole changes the org role of a member (set-role, OL-2, always in the quorum format, OL-6): owner, admin or
+// member. The member's server-side role follows (a follow-up): owners and admins may append to the org log and
+// change the mirror.
+func (e *Engine) SetOrgRole(ctx context.Context, d *account.Device, org, member ID, role logs.OrgRole) error {
+	return e.run(ctx, func(w *ClientState) error {
+		return e.orgOp(ctx, w, org, d, func(*logs.OrgLog) orgChange {
+			return orgChange{typ: logs.TypeSetRole, body: logs.OrgSetRoleBody{Member: member, Role: role}, quorum: true,
+				accounts: []ID{member}}
+		})
 	})
 }
 
 // SetGroup sets the members and managers of a group of an org (set-group, OL-3). The lists are sorted here; they
-// must be current members.
+// must be current members. An owner or admin may set any group; a manager of an existing group may change its
+// members if managers is unchanged. Members that become or stop being managers get their server-side role
+// "manager" or "member" (follow-ups; managers may append to the org log).
 func (e *Engine) SetGroup(ctx context.Context, d *account.Device, org, group ID, members, managers []ID) error {
 	body := logs.SetGroupBody{Group: group, Members: sortedIDs(members), Managers: sortedIDs(managers)}
-	return e.run(ctx, func(w *ClientState) error { return e.orgOp(ctx, w, org, d, logs.TypeSetGroup, body) })
+	return e.run(ctx, func(w *ClientState) error {
+		return e.orgOp(ctx, w, org, d, func(o *logs.OrgLog) orgChange {
+			affected := body.Managers
+			if g, ok := o.Group(group); ok {
+				affected = sortedIDs(append(slices.Clone(g.Managers), body.Managers...))
+			}
+			return orgChange{typ: logs.TypeSetGroup, body: body, accounts: affected}
+		})
+	})
 }
 
 // sortedIDs returns a sorted copy without duplicates (never nil, so that the CBOR list is present).

@@ -243,7 +243,10 @@ managers), quorum `threshold`, policy, CA.
 - OL-5: removing a member from the org does not revoke vault grants by itself. The client of each vault admin lists and
   revokes the grants of former members (the UI shows "former member still has access" until done).
 - OL-6 (quorum): types marked quorum use the proposal format (§8) in every phase; with `threshold = 1` (the only value
-  in phase 2) one owner or admin signs.
+  in phase 2) one owner or admin signs. Clients create such entries themselves (a fresh proposal id, expiry seven
+  days after creation, the decoded change shown before signing, QU-4) and append them at once; the proposal relay of
+  QU-5 is needed only for thresholds above 1 (phase 3, `set-threshold`). Implemented in `core/sync`
+  (`SetOrgRole`, `RemoveMember` of an owner or admin) and the CLI (`org role`, `org remove`).
 
 ## 7. Signer resolution and anchoring (org logs, vault logs, heads)
 
@@ -256,6 +259,18 @@ account-log position, so that every verifier evaluates the same identity.
   at `ref.seq` to have the signature's `kid`. Signatures and `signers` correspond one to one.
 - SR-3: per signer account, `ref.seq` never decreases along one log or one head chain (04 HD-6).
 - SR-4: the signer's authority in the log (admin, owner, writer) is evaluated in the log's state after `seq − 1`.
+- SR-5 (signer binding, security review of AP 2.5): the account log that resolves a signer (SR-2) or a head's author
+  must have the genesis kid of the `AccountRef` under which the log admitted that account: in an org log the
+  genesis owner or the member's `add-member` (for every signer of a non-genesis entry, quorum entries included); in
+  a vault log the principal's `grant`, or the creator in the genesis (for every admin signer and every writer of an
+  item or head); the creator of an org-owned vault and an account granted in it must have the genesis kid of their
+  org membership at `org_ref`. Otherwise `logs.ErrUnauthorised`. The admitting entry is anchored in the pinned
+  genesis (owner `AccountRef`, `OrgRef`), so every signer's identity chains back to a pin. Without SR-5 a server
+  could serve a forged account log for an org admin that the verifier has not validated before and sign org entries
+  (members, groups, org-owned vault geneses) in that admin's name; OL-4 still kept key material from such members,
+  because the forged admin was only `seen` (`TestRule_SR5_SignerBinding`). For vault logs SR-5 held implicitly
+  (VL-3 checks the grantee's genesis kid when the grant is replayed, and clients keep one copy per account) and is
+  now explicit.
 - AN-1 (staleness): if the verifier's validated copy of account A's log shows that the identity A used at `ref` was
   superseded by a `rotate` at seq `r > ref.seq`, the object is accepted only when the same log or head chain contains a
   later object signed by A with `ref.seq ≥ r` (an anchor), or a later entry by another principal that removes A's

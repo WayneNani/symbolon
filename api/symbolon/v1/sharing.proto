@@ -240,13 +240,16 @@ message ListOrgsResponse {
 message SetOrgMemberRequest {
   bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
   bytes account_id = 2 [(buf.validate.field).bytes.len = 16];
-  // "member", "admin", "owner", or "" to remove the account.
+  // "member", "manager" (a member that manages a group and may append to the org log), "admin", "owner",
+  // "invited" (redeemed an invitation, not admitted), or "" to remove the account.
   string role = 3 [(buf.validate.field).string = {
     in: [
       "",
       "member",
+      "manager",
       "admin",
-      "owner"
+      "owner",
+      "invited"
     ]
   }];
 }

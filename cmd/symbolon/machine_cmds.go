@@ -241,6 +241,9 @@ func machineApprove(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	vl := x.eng.VaultLog(v)
+	if p, ok := vl.Principal(req.Machine); ok && p.RoleAt(vl.Head().Seq) != logs.RoleNone {
+		return cliError("machine " + shortID(req.Machine) + " already reads " + *vault)
+	}
 	var tks []crypto.Secret
 	for ep := uint64(0); ep <= vl.Epoch(); ep++ {
 		tk, err := x.eng.Keys().TK(items.ID(v), ep)

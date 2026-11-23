@@ -1087,7 +1087,8 @@ type SetOrgMemberRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	OrgId     []byte                 `protobuf:"bytes,1,opt,name=org_id,json=orgId,proto3" json:"org_id,omitempty"`
 	AccountId []byte                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	// "member", "admin", "owner", or "" to remove the account.
+	// "member", "manager" (a member that manages a group and may append to the org log), "admin", "owner",
+	// "invited" (redeemed an invitation, not admitted), or "" to remove the account.
 	Role          string `protobuf:"bytes,3,opt,name=role,proto3" json:"role,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1613,12 +1614,12 @@ const file_symbolon_v1_sharing_proto_rawDesc = "" +
 	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"Z\n" +
 	"\x10ListOrgsResponse\x12+\n" +
 	"\x04orgs\x18\x01 \x03(\v2\x17.symbolon.v1.MembershipR\x04orgs\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\x90\x01\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\xa2\x01\n" +
 	"\x13SetOrgMemberRequest\x12\x1e\n" +
 	"\x06org_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x05orgId\x12&\n" +
 	"\n" +
-	"account_id\x18\x02 \x01(\fB\a\xbaH\x04z\x02h\x10R\taccountId\x121\n" +
-	"\x04role\x18\x03 \x01(\tB\x1d\xbaH\x1ar\x18R\x00R\x06memberR\x05adminR\x05ownerR\x04role\"\x16\n" +
+	"account_id\x18\x02 \x01(\fB\a\xbaH\x04z\x02h\x10R\taccountId\x12C\n" +
+	"\x04role\x18\x03 \x01(\tB/\xbaH,r*R\x00R\x06memberR\amanagerR\x05adminR\x05ownerR\ainvitedR\x04role\"\x16\n" +
 	"\x14SetOrgMemberResponse\"\x86\x01\n" +
 	"\x16CreateOrgInviteRequest\x12\x1e\n" +
 	"\x06org_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x05orgId\x12$\n" +

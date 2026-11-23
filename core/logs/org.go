@@ -415,6 +415,9 @@ func (o *OrgLog) checkSigners(e *Entry, rs []resolved, op orgOp) error {
 	if !o.mayManage(e, rs[0].Account, op.manager) {
 		return fail("SR-4", e.Seq, ErrUnauthorised)
 	}
+	if err := o.boundAll(e, rs); err != nil {
+		return err
+	}
 	return verifyAll(e, rs)
 }
 
@@ -427,6 +430,17 @@ func (o *OrgLog) mayManage(e *Entry, account ID, g *Group) bool {
 		return false
 	}
 	return slices.Contains(g.Managers, account)
+}
+
+// boundAll checks SR-5 for the signers of a non-genesis entry: each is a member (the role checks before ensure it)
+// whose account log has the genesis kid of its membership (add-member, or the genesis owner).
+func (o *OrgLog) boundAll(e *Entry, rs []resolved) error {
+	for _, r := range rs {
+		if err := bound("SR-5", e.Seq, o.members[r.Account].Ref, r.acct); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (o *OrgLog) isAdmin(account ID, s uint64) bool {
@@ -450,6 +464,9 @@ func (o *OrgLog) checkQuorum(e *Entry, rs []resolved) error {
 		if !o.isAdmin(r.Account, e.Seq-1) {
 			return fail("QU-2", e.Seq, ErrUnauthorised)
 		}
+	}
+	if err := o.boundAll(e, rs); err != nil {
+		return err
 	}
 	for _, r := range rs {
 		if err := verifyLabel(e, QuorumLabel, QuorumMessage(e, r.Signer), r.sig, r.info.Bundle); err != nil {

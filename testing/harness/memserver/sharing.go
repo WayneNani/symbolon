@@ -15,17 +15,29 @@ const (
 	InviteTTL      = 7 * 24 * 3600
 )
 
-// Org roles (server-side mirror).
+// Org roles (server-side mirror, migrations 00005 and 00006): "invited" is an account that redeemed an invitation
+// and was not admitted yet (SH-2, OI-44); "manager" is a member that manages a group (OL-3, OI-43).
 const (
-	OrgOwner  = "owner"
-	OrgAdmin  = "admin"
-	OrgMember = "member"
+	OrgOwner   = "owner"
+	OrgAdmin   = "admin"
+	OrgManager = "manager"
+	OrgMember  = "member"
+	OrgInvited = "invited"
 )
 
 func orgAdmin(role string) bool { return role == OrgOwner || role == OrgAdmin }
 
+// orgWriter reports whether a role may append to the org log: owners, admins and group managers.
+func orgWriter(role string) bool { return orgAdmin(role) || role == OrgManager }
+
+// admitted reports whether a role is a member admitted in the org log (not merely invited).
+func admitted(role string) bool { return role != OrgInvited }
+
+// orgRoles are the roles SetOrgMember may set.
+var orgRoles = map[string]bool{OrgOwner: true, OrgAdmin: true, OrgManager: true, OrgMember: true, OrgInvited: true}
+
 // mayRead applies the read rules of server/ to a log: the own account log; another account's log for co-members
-// and authors; vault logs for members; org logs for org members.
+// and authors; vault logs for members; org logs for org members (an invited account reads only the genesis, GetLog).
 func (c *Session) mayRead(id logs.LogID) error {
 	switch id.Kind {
 	case logs.KindVault:
@@ -58,11 +70,25 @@ func (s *Server) RegisterMachine(machine, owner logs.ID) {
 	s.owners[machine] = owner
 }
 
-// linked reports whether the caller may read another account's log: co-member of a vault or an org, or the
-// account authored log entries or heads in one of the caller's vaults or orgs.
+// invitedIn reports whether the caller is only invited to the org of a log (it then reads only the genesis).
+func (c *Session) invitedIn(id logs.LogID) bool {
+	if id.Kind != logs.KindOrg {
+		return false
+	}
+	return c.s.orgs[id.ID].roles[c.account] == OrgInvited
+}
+
+// linked reports whether the caller may read another account's log: co-member of a vault or both admitted to an
+// org, an owner or admin of an org to which the other account is invited, or the account authored log entries or
+// heads in one of the caller's vaults or orgs (only the genesis of an org the caller is invited to).
 func (c *Session) linked(other logs.ID) bool {
 	if c.sharesOrg(other) {
 		return true
+	}
+	for _, o := range c.s.orgs {
+		if orgAdmin(o.roles[c.account]) && o.roles[other] == OrgInvited {
+			return true
+		}
 	}
 	for vid, v := range c.s.vaults {
 		if _, member := v.roles[c.account]; !member {
@@ -76,7 +102,15 @@ func (c *Session) linked(other logs.ID) bool {
 		}
 	}
 	for oid, o := range c.s.orgs {
-		if _, member := o.roles[c.account]; member && authored(c.s.logs[logs.LogID{Kind: logs.KindOrg, ID: oid}], other) {
+		role, member := o.roles[c.account]
+		if !member {
+			continue
+		}
+		list := c.s.logs[logs.LogID{Kind: logs.KindOrg, ID: oid}]
+		if !admitted(role) {
+			list = list[:min(len(list), 1)]
+		}
+		if authored(list, other) {
 			return true
 		}
 	}
@@ -87,11 +121,12 @@ func authored(list []record, account logs.ID) bool {
 	return slices.ContainsFunc(list, func(r record) bool { return r.author == account })
 }
 
+// sharesOrg reports whether the caller and other are both admitted members of some org (SH-2).
 func (c *Session) sharesOrg(other logs.ID) bool {
 	for _, o := range c.s.orgs {
-		_, a := o.roles[c.account]
-		_, b := o.roles[other]
-		if a && b {
+		a, inA := o.roles[c.account]
+		b, inB := o.roles[other]
+		if inA && inB && admitted(a) && admitted(b) {
 			return true
 		}
 	}
@@ -266,6 +301,9 @@ func (c *Session) SetOrgMember(_ context.Context, id, account logs.ID, role stri
 	if err != nil {
 		return err
 	}
+	if role != "" && !orgRoles[role] {
+		return sync.ErrInvalid
+	}
 	old, member := o.roles[account]
 	if !member {
 		return sync.ErrNotFound
@@ -324,7 +362,7 @@ func (c *Session) RedeemOrgInvite(_ context.Context, id logs.ID, secret []byte) 
 		}
 		x.redeemed, x.at = c.account, now
 		if _, member := o.roles[c.account]; !member {
-			o.roles[c.account] = OrgMember
+			o.roles[c.account] = OrgInvited
 		}
 		c.s.write()
 		return nil

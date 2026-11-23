@@ -220,11 +220,7 @@ func (e *Engine) run(ctx context.Context, fn func(w *ClientState) error) error {
 		return err
 	}
 	w.Counter = e.st.Counter + 1
-	b, err := SealState(e.cfg.StateKey, w)
-	if err != nil {
-		return err
-	}
-	if err := e.cfg.Store.Save(StateFile, b); err != nil {
+	if err := e.save(w); err != nil {
 		return err
 	}
 	e.st = w
@@ -242,6 +238,7 @@ func (s *ClientState) clone() *ClientState {
 	c.Machines = slices.Clone(s.Machines)
 	c.Gossip = slices.Clone(s.Gossip)
 	c.Switches = slices.Clone(s.Switches)
+	c.Outbox = slices.Clone(s.Outbox)
 	return &c
 }
 

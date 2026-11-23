@@ -231,7 +231,11 @@ func (c *Session) GetLog(_ context.Context, id logs.LogID, from uint64) ([][]byt
 		return nil, err
 	}
 	var out [][]byte
+	genesisOnly := c.invitedIn(id)
 	for _, r := range c.s.logs[id] {
+		if genesisOnly && r.seq > 0 {
+			break
+		}
 		if r.seq >= from && c.visible(r.w) {
 			out = append(out, bytes.Clone(r.bytes))
 		}
@@ -283,7 +287,7 @@ func (c *Session) AppendLog(_ context.Context, id logs.LogID, e sync.Append) err
 		if !ok {
 			return sync.ErrForbidden
 		}
-		if !orgAdmin(o.roles[c.account]) {
+		if !orgWriter(o.roles[c.account]) {
 			return sync.ErrForbidden
 		}
 	}

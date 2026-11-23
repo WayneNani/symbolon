@@ -40,6 +40,9 @@ const (
 	ErrDeclined Error = "sync: declined by the user"
 	// ErrInvalid: invalid input from the caller.
 	ErrInvalid Error = "sync: invalid input"
+	// ErrMachines: the vault is granted to a machine, and machines read only vaults of their owner account alone
+	// (05 MA-6): revoke the machine before sharing the vault with another account.
+	ErrMachines Error = "sync: the vault is granted to a machine, which reads only vaults of one account (MA-6)"
 	// ErrMismatch: a typed safety number does not match the genesis kids it is checked against (PN-1, PN-3).
 	ErrMismatch Error = "sync: safety number does not match"
 )

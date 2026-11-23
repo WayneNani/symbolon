@@ -97,6 +97,16 @@ func (ss *signerSet) commit(rs []resolved) {
 	}
 }
 
+// bound checks SR-5: the account log that resolved a signer or author has the genesis kid of the AccountRef under
+// which the referencing log admitted the account (org member, vault principal). Without it a server could serve a
+// forged log for an admitted account that the verifier has not validated before and sign in its name.
+func bound(rule string, seq uint64, admitted AccountRef, acct *AccountLog) error {
+	if err := crypto.CheckPin(admitted.Genesis, acct.GenesisKid()); err != nil {
+		return &RuleError{Rule: rule, Seq: seq, Err: ErrUnauthorised, Cause: err}
+	}
+	return nil
+}
+
 // verifyAll verifies the signatures of resolved signers over CBOR(EntryCore) (LV-5).
 func verifyAll(e *Entry, rs []resolved) error {
 	core := e.Core()

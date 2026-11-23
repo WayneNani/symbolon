@@ -54,7 +54,8 @@ func (a *Access) VaultEpoch(vault ID, p LogRef) (uint64, error) {
 
 // Writer checks that author.Account holds write or admin in the state of vault's log at p (IT-3, HD-3) and returns
 // the author's identity at author.Ref (SR-2). Superseded reports whether a later rotate exists in the author's
-// account log; the caller applies AN-1 along its head chain.
+// account log; the caller applies AN-1 along its head chain. The author's account log must have the genesis kid of
+// its grant (SR-5).
 func (a *Access) Writer(vault ID, p LogRef, author Signer) (IdentityInfo, error) {
 	v, err := a.vault(vault)
 	if err != nil {
@@ -65,6 +66,9 @@ func (a *Access) Writer(vault ID, p LogRef, author Signer) (IdentityInfo, error)
 	}
 	acct, err := a.res.Account(author.Account)
 	if err != nil {
+		return IdentityInfo{}, err
+	}
+	if err := v.bound(p.Seq, author.Account, acct); err != nil {
 		return IdentityInfo{}, err
 	}
 	return acct.IdentityAt(author.Ref)

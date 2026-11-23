@@ -270,3 +270,136 @@ func TestSharingFaults(t *testing.T) {
 		t.Fatalf("org after the anchor: %s", out)
 	}
 }
+
+// TestOrgRolesCommands (05 SH-10, OI-43): an admin made with org role, who admits a member; a group manager who
+// changes the members of its group by the id prefix 'org members' shows; removing an admin.
+func TestOrgRolesCommands(t *testing.T) {
+	w := newWorld(t)
+	a, b, c, d := w.cli(), w.cli(), w.cli(), w.cli()
+	a.initAccount("alice")
+	b.initAccount("bob")
+	c.initAccount("carol")
+	d.initAccount("dave")
+	a.must("", "org", "create", "family")
+	for _, x := range []*cli{b, c} {
+		x.must("", "org", "join", invitationRE.FindString(a.must("", "org", "invite", "family")), "--name", "family")
+		a.must("y\n", "org", "admit", "family")
+	}
+	a.fail("role must be", "", "org", "role", "family", "bob", "boss")
+	a.fail("cancelled", "n\n", "org", "role", "family", "bob", "admin")
+	a.fail("no org named", "", "org", "role", "nope", "bob", "admin")
+	a.fail("not found", "", "org", "role", "family", "nobody", "admin")
+	if out := a.must("y\n", "org", "role", "family", "bob", "admin"); !strings.Contains(out, "bob is now admin") {
+		t.Fatalf("role: %s", out)
+	}
+	// The admin bob invites and admits dave.
+	d.must("", "org", "join", invitationRE.FindString(b.must("", "org", "invite", "family")))
+	if out := b.must("y\n", "org", "admit", "family"); !strings.Contains(out, "Admitted") {
+		t.Fatalf("bob admits: %s", out)
+	}
+	// carol manages kids and adds dave by the group's id prefix; the managers stay.
+	a.must("", "group", "set", "family", "kids", "carol", "--managers", "carol")
+	out := c.must("", "org", "members", "family")
+	m := regexp.MustCompile(`group ([0-9a-f]{8}): me`).FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("carol's view: %s", out)
+	}
+	if out := c.must("", "group", "set", "family", m[1], "carol", "dave"); !strings.Contains(out, "2 member(s)") {
+		t.Fatalf("manager sets: %s", out)
+	}
+	c.fail("unauthorised", "", "group", "set", "family", m[1], "carol", "--managers", "carol,dave")
+	if out := a.must("", "org", "members", "family"); !regexp.MustCompile(`group kids: \S+, \S+\n`).MatchString(out) ||
+		!strings.Contains(out, "admin") {
+		t.Fatalf("members: %s", out)
+	}
+	a.must("y\n", "org", "role", "family", "carol", "admin")
+	a.must("", "org", "remove", "family", "carol") // an admin: quorum format
+	if out := a.must("", "org", "members", "family"); strings.Contains(out, shortID(w.handles["carol"])) {
+		t.Fatalf("carol still a member: %s", out)
+	}
+}
+
+// TestShareResume (05 SH-9, OI-45): a share whose envelope upload failed is completed by the next command.
+func TestShareResume(t *testing.T) {
+	w := newWorld(t)
+	a, b := w.cli(), w.cli()
+	a.initAccount("alice")
+	b.initAccount("bob")
+	a.must("", "org", "create", "family")
+	b.must("", "org", "join", invitationRE.FindString(a.must("", "org", "invite", "family")))
+	a.must("y\n", "org", "admit", "family")
+	a.must("", "vault", "create", "--shared", "home")
+	a.must("pw\n", "item", "add", "--vault", "home", "--type", "login", "--title", "wifi", "--password")
+	w.envFail = true
+	a.fail("injected", "", "share", "home", "--with", "bob")
+	r := a.run("", "vault", "list")
+	if !strings.Contains(r.err, "pending sharing steps remain") {
+		t.Fatalf("no notice: %q", r.err)
+	}
+	w.envFail = false
+	r = a.run("", "vault", "list")
+	if !strings.Contains(r.err, "completed 1 pending sharing step") {
+		t.Fatalf("no resume: %q", r.err)
+	}
+	if out := b.must("", "item", "list", "--vault", "home"); !strings.Contains(out, "wifi") {
+		t.Fatalf("bob after the resume: %s", out)
+	}
+}
+
+// TestOrgAnchorResume: a failure while the rotation of 'devices rm' re-anchors the org leaves the org log waiting for
+// the anchor (AN-1); the next command completes the re-anchoring, and the org is usable again.
+func TestOrgAnchorResume(t *testing.T) {
+	w := newWorld(t)
+	a := w.cli()
+	a.initAccount("alice")
+	a.must("", "org", "create", "family")
+	var id string
+	for _, l := range strings.Split(a.must("", "devices"), "\n") {
+		if strings.Contains(l, "recovery") && strings.Contains(l, "active") {
+			id = strings.Fields(l)[0]
+		}
+	}
+	w.appendFail = logs.KindOrg
+	a.fail("injected", "y\n", "devices", "rm", id)
+	w.appendFail = ""
+	// A server that serves garbage when the client looks for its own missing anchor: nothing is anchored.
+	orgReads := 0
+	w.logTamper = func(id logs.LogID, out [][]byte) [][]byte {
+		if id.Kind != logs.KindOrg {
+			return out
+		}
+		orgReads++
+		if orgReads == 2 {
+			return [][]byte{{0xff}}
+		}
+		return out
+	}
+	a.fail("anchor pending", "", "org", "members", "family")
+	w.logTamper = nil
+	if out := a.must("", "org", "members", "family"); !strings.Contains(out, "owner") {
+		t.Fatalf("members: %s", out)
+	}
+	a.must("", "org", "invite", "family")
+}
+
+// TestOrgAnchorResumeFaults sweeps the resumed re-anchoring of an org with a failure at every transport call.
+func TestOrgAnchorResumeFaults(t *testing.T) {
+	w := newWorld(t)
+	w.sweep(func() result {
+		a := w.cli()
+		w.quiet(func() {
+			a.initAccount(fmt.Sprintf("a%d", len(w.handles)))
+			a.must("", "org", "create", "family")
+			var id string
+			for _, l := range strings.Split(a.must("", "devices"), "\n") {
+				if strings.Contains(l, "recovery") && strings.Contains(l, "active") {
+					id = strings.Fields(l)[0]
+				}
+			}
+			w.appendFail = logs.KindOrg
+			a.run("y\n", "devices", "rm", id)
+			w.appendFail = ""
+		})
+		return a.run("", "org", "members", "family")
+	})
+}

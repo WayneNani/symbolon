@@ -48,6 +48,12 @@ func TestSharing(t *testing.T) {
 	}
 	got, err := b.s.GetLog(ctx, olog, 0)
 	ok(t, err)
+	if len(got) != 1 {
+		t.Fatalf("an invited account reads %d org entries, want the genesis (SH-2)", len(got))
+	}
+	ok(t, a.s.SetOrgMember(ctx, org, b.id, "member")) // admitted (add-member)
+	got, err = b.s.GetLog(ctx, olog, 0)
+	ok(t, err)
 	if len(got) != 3 {
 		t.Fatalf("org log %d entries", len(got))
 	}

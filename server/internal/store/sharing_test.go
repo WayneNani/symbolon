@@ -35,9 +35,12 @@ func TestSharing(t *testing.T) {
 	is(t, "redeem without vault.write", w.st.RedeemOrgInvite(w.ctx, bob.with(store.VaultRead), org, secret), store.ErrForbidden)
 	is(t, "redeem", w.st.RedeemOrgInvite(w.ctx, bob.full, org, secret), nil)
 	is(t, "redeem twice", w.st.RedeemOrgInvite(w.ctx, carol.full, org, secret), store.ErrNotFound)
-	if role, err := w.st.OrgRole(w.ctx, bob.full, org); err != nil || role != "member" {
+	if role, err := w.st.OrgRole(w.ctx, bob.full, org); err != nil || role != "invited" { // not admitted yet (SH-2)
 		t.Errorf("bob's role after redeeming: %q %v", role, err)
 	}
+	_, err = w.st.CreateOrgInvite(w.ctx, bob.full, org, rid(), rnd(32))
+	is(t, "invited account invites", err, store.ErrForbidden)
+	is(t, "admit bob", w.st.SetOrgMember(w.ctx, alice.full, org, bob.id, "member"), nil)
 	_, err = w.st.CreateOrgInvite(w.ctx, bob.full, org, rid(), rnd(32))
 	is(t, "plain member invites", err, store.ErrForbidden)
 	invites, err := w.st.ListOrgInvites(w.ctx, alice.full, org, 9)

@@ -31,8 +31,13 @@ ClientState = {
   gossip:      [ { authority: id, counter: uint, seen: uint } ],   # §7
   ?switches:   [ { abandoned: LogRef, resolve: LogRef, at: uint } ], # fork resolutions the user accepted (03 FR-5),
                                                                     #   in the order they were accepted
+  ?outbox:     [ Followup ],                                        # pending follow-ups (05 SH-9), in order
   counter:     uint                                                 # write counter of this state file
 }
+Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope" | "machine-envelope" |
+             "vault-member" | "org-member", target: id, role: text, ?payload: bytes }
+      # envelope kinds: payload = the SC envelope the entry references by hash, role = ""; mirror kinds: no payload,
+      # role = the server-side role ("" removes)
 Pin = { account: AccountRef, state: "seen" | "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
       # seen = highest validated position of that account's log
 ```
@@ -42,7 +47,8 @@ Org pins (PN-4) are `verified` for orgs the holder created and `tofu` for orgs j
 follow FR-1 like vault logs. A served org genesis other than the pinned one is a key change (`crypto.ErrKeyChanged`),
 checked before the log is compared with the copy (likewise a served genesis kid of a pinned account, PN-3).
 
-Arrays are sorted by their first field and contain each id once. A zero `LogRef` (all-zero hash) means "nothing
+Arrays are sorted by their first field and contain each id once (except `switches` and `outbox`, which keep their
+order). A follow-up's kind fixes its log kind (`org-member` follows org-log entries, the others vault-log entries). A zero `LogRef` (all-zero hash) means "nothing
 validated yet". `verified` is absent when the pin was never verified. The gossip entry whose `authority` is the
 holder itself records its own last upload (§7). Implemented in `core/sync` (`ClientState`, `DecodeState`).
 
@@ -122,7 +128,9 @@ HeadState = { vault: id, seq: uint, hash: hash,                   # the 07 head 
   rejected entry, head, blob, gossip or handover position) leaves the persisted high-water marks, heads and pins as
   they were. In-memory copies may hold validated entries beyond them; those are lower bounds as well. A fresh
   in-memory copy (after a restart) first validates a served log in a scratch copy against the persisted mark, so
-  that a rollback or fork presented after a restart cannot replace the copy.
+  that a rollback or fork presented after a restart cannot replace the copy. The one exception are follow-ups (05
+  SH-9): an operation adds them to the persisted state before it uploads the entries they follow (one extra write),
+  so that they survive a failure of the rest of the operation.
 - CS-5: a local attacker who replaces the state file by an older copy is outside the threat model (compromised
   endpoint). Platforms with a rollback-resistant counter (TPM NV index, Android rollback-resistant keys) MAY bind
   `counter` to it.
@@ -153,6 +161,13 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
 
 - HO-1: per log and per vault head the receiver takes the higher position and validates up to it; if the server does
   not serve it, that is a rollback (`ErrRollback`). The same seq with different hashes is a fork alarm (FR-2).
+  Accepting a head opens its blobs, so before it validates the heads of a vault the receiver loads the vault's keys
+  (keyring wraps and the envelopes the vault log references, 05 SH-6) unless every epoch of the synced log already
+  has one (OI-41: a device paired after the account joined or created shared or secrets vaults). A vault log that
+  the server refuses to serve to the account (forbidden or not found: the account was removed from the vault, 05 §9)
+  is not compared: the receiver cannot read the vault, so there is no state to roll back; the handed-over position
+  becomes its high-water mark if higher (a floor for a later sync, FR-1; the same seq with another hash is a fork),
+  and the vault's head is not compared.
 - HO-2: pins are merged by account id: `verified` wins over `tofu`, `tofu` over `seen` (PN-1); the earlier `since` (and the earlier `verified`)
   is kept; `seen` is the higher position (the same seq with different hashes is a fork alarm). Two different genesis
   kids for the same account id are not resolved automatically: the own pin stays and the account is reported as key
@@ -194,8 +209,9 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   the newest record per (account, registered authority) and replaces it on every upload (`PutGossip`; `GetGossip`
   lists them by authority id); it cannot read the records.
 - XC-2: devices fetch the gossip of all active device authorities of the account, ignore counters they have already
-  seen (§2 `gossip`) and compare: a higher HWM elsewhere means "fetch and validate up to it" (a refusal by the server
-  is a rollback); the same position with a different hash is a fork alarm.
+  seen (§2 `gossip`) and compare: a higher HWM elsewhere means "fetch and validate up to it" (a log the server serves
+  shorter is a rollback); the same position with a different hash is a fork alarm. Keys and vaults the server
+  refuses to serve to the account are handled as in HO-1.
 - XC-3: gossip is a hint. It never makes a client accept state; it only triggers fetching and alarms. A removed
   authority cannot produce gossip under `AK_{e+1}`. Records that do not decode, that name an authority which is not
   an active device of the account (or the holder itself), that use another AK epoch than the reader's, whose counter

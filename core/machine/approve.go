@@ -18,7 +18,24 @@ type ApproveParams struct {
 	Now      uint64
 }
 
-// Approve checks the typed fingerprint against the machine's bundle (MK-2) and builds the vault-log grant (VL-3:
+// ownerOnly enforces 05 MA-6 on the admin side: the vault is owned by an account that is its only account
+// principal, ever (ErrShared otherwise). A machine reads only its owner's account log, so it could not validate the
+// grants, entries and heads of other accounts.
+func ownerOnly(v *logs.VaultLog) error {
+	owner := v.Owner().Account
+	if owner == nil {
+		return ErrShared
+	}
+	for _, a := range v.Accounts() {
+		if a != owner.Account {
+			return ErrShared
+		}
+	}
+	return nil
+}
+
+// Approve checks the typed fingerprint against the machine's bundle (MK-2) and that the vault belongs to one account
+// alone (MA-6, ErrShared), and builds the vault-log grant (VL-3:
 // role read, the full machine bundle, the current epoch) signed by the admin's identity, with the TK envelope
 // SC(identity → machine bundle, ctx {op: "tk", vault, epoch, principal: machine}, {first: 0, tks}) it references.
 // It returns the entry (to append to the vault log) and the grant line content for the machine. The entry is
@@ -33,6 +50,9 @@ func Approve(p ApproveParams) (*logs.Entry, *Grant, error) {
 	n := p.Vault.Len()
 	if n == 0 {
 		return nil, nil, ErrInvalid
+	}
+	if err := ownerOnly(p.Vault); err != nil {
+		return nil, nil, err
 	}
 	epoch := p.Vault.Epoch()
 	if uint64(len(p.TKs)) != epoch+1 {

@@ -240,19 +240,33 @@ held the member's TKs. Grants and rotations always use the member's current iden
 
 - SH-1 (server access mirror): the server cannot verify signatures. It keeps a mirror of vault and org membership
   that the clients set from the entries they append (`SetVaultMember`, `SetOrgMember`, `SharingService`); the mirror
-  decides only who may read and write which opaque bytes. Clients trust nothing but their validated logs.
-- SH-2 (linking, consent): another account's log is readable only for co-members of a vault or org and for the
-  authors of entries and heads in the caller's vaults and orgs (a removed member's objects stay verifiable). Org
-  membership in the mirror starts only with a redeemed invitation; a vault admin may add an account to the mirror
-  only if it shares an org with the admin (or is a member of that vault already). An account therefore cannot be
-  linked to a stranger without the stranger's consent.
+  decides only who may read and write which opaque bytes. Clients trust nothing but their validated logs. Org roles
+  in the mirror (migration 00006): `owner` and `admin` (append to the org log, change the mirror, create
+  invitations), `manager` (a member that manages a group in the org log: may append, OI-43), `member`, and
+  `invited` (redeemed an invitation, not admitted yet). The client that appends an org entry sets the mirror role
+  that the validated log implies for every account whose role the entry changes (`add-member` → `member`,
+  `set-role` → the new role, `set-group` → `manager` or `member` for managers added or dropped, `remove-member` →
+  removed); these are follow-ups (SH-9). A manager may append any bytes (the server cannot tell a `set-group` from
+  other types); a wrong entry stops the org log for everyone (FR-6), the same trust admins already have.
+- SH-2 (linking, consent): another account's log is readable only for co-members of a vault, for accounts both
+  admitted to an org (mirror role other than `invited`), for the owners and admins of an org to which the account is
+  invited (they compare its safety number before they admit it), and for the authors of entries and heads in the
+  caller's vaults and orgs (a removed member's objects stay verifiable). Org membership in the mirror starts only
+  with a redeemed invitation; a vault admin may add an account to the mirror only if both are admitted members of a
+  common org (or the account is a member of that vault already). An account therefore cannot be linked to a
+  stranger without the stranger's consent. An invited account reads only the org log's genesis and the owner's
+  account log (the genesis author); it is not linked to the admitted members and cannot be added to a vault, so a
+  leaked or redeemed-but-refused invitation reveals neither the member list nor the members' account logs (OI-44).
+  Between admitted members the reads stay: any admitted member may share a vault with any other, and sharing needs
+  the recipient's account log (SH-5), so narrowing them would not hide the logs but only cost round trips.
 - SH-3 (invitations): an org admin creates a 16-byte random secret; the server stores
   `H(LABEL("org-invite") ‖ secret)` (at most 32 open per org, valid 7 days, redeemable once). The invitation the admin
   hands over out of band is the text `symbolon-org:` ‖ lowercase unpadded base32(org id ‖ genesis entry hash ‖
   secret). The invitee pins the `OrgRef` from the invitation (PN-4: a server-made org or another genesis is
   refused), redeems the secret (it becomes a mirror member and can read the org log) and pins the owner named by the
-  genesis (`tofu`). An admin lists the accounts that redeemed (a hint), compares their safety numbers and appends
-  `add-member` (role member; admins need the quorum format, phase 3).
+  genesis (`tofu`); its mirror role is `invited` (SH-2). An admin lists the accounts that redeemed (a hint), compares
+  their safety numbers and appends `add-member` (role member), then moves the mirror role to `member` (a follow-up,
+  SH-9). Admins are made with `set-role` in the quorum format (OL-6, SH-10).
 - SH-4 (pins, PN-1): an account whose log a client validates only because it signed or authored something is pinned
   as `seen` (kept for key-change detection). An explicit contact, a grant to the account and the owner of a joined
   org become `tofu`; a compared safety number `verified`. OL-4 counts only `tofu` and `verified` pins (and the own
@@ -276,6 +290,26 @@ held the member's TKs. Grants and rotations always use the member's current iden
   re-created account).
 - SH-8 (names): logs carry no names. Org, group and contact names are records in the personal vault of each user;
   the name of a shared vault is a note inside that vault (members read it).
+- SH-9 (follow-ups, OI-45): the server-side effects that must follow an appended org- or vault-log entry but are
+  not part of it (the TK envelopes a `grant` or `rotate` references, the mirror changes of the accounts an entry adds,
+  removes or promotes) are follow-ups. The client persists them in its state (07 §2 `outbox`) before it uploads the
+  entries, performs them in order after the upload and removes each one done. An envelope is kept as sealed: the
+  entry references its hash, and HPKE is randomised, so a re-sealed envelope would not match. `Resume` completes
+  the follow-ups an interrupted operation left: for each, the log it follows is synced and validated, and the
+  validated copy alone decides: the entry is in the copy → perform it; another entry holds its position → the entry
+  never landed (a lost race or a failed upload), drop it; the copy ends before the position → keep it. A log that
+  fails to sync or a follow-up the server refuses keeps its follow-ups (in order) while the others complete.
+  Repeating a follow-up is harmless (recipients find envelopes by the hash in the entry; mirror changes are
+  idempotent). A grant whose envelope upload failed therefore no longer needs a revoke and a new grant, and a
+  rotation whose envelopes failed no longer needs a second rotation. The vault-mirror membership of a new grantee
+  is set before its entry (it lets the grantee read the vault and its envelope); it is not a follow-up. The CLI
+  resumes on every run. Implemented in `core/sync` (`Engine.Resume`, `Followup`).
+- SH-10 (org roles, OI-43): an owner or admin makes a member admin or owner, or demotes it, with `set-role`, and
+  removes an owner or admin with `remove-member`, both in the quorum format at threshold 1 (OL-6, `Engine.SetOrgRole`,
+  `Engine.RemoveMember`); it names group managers in `set-group`, and a manager changes the members of its group
+  with managers unchanged (`Engine.SetGroup`, OL-3). CLI: `org role <org> <member> owner|admin|member`,
+  `group set <org> <group> <member>… [--managers <member>,…]` (without `--managers` an existing group keeps its
+  managers).
 
 ## 9. Removal from a vault and epochs
 
@@ -292,11 +326,19 @@ Phase-2 details:
   replays the served vault log, checks it against its high-water mark and applies AN-2 (no entry or head signed with
   a superseded identity of the own account after the positions validated before; `logs.ErrStaleIdentity`). Order of
   upload: keyring wrap of the new TK, entries, envelopes, then the mirror memberships of removed accounts are
-  dropped. The list "should be changed" is every item of the accepted head.
+  dropped (the last two as follow-ups, SH-9). The list "should be changed" is every item of the accepted head.
 - RV-2 (re-anchoring, §6 step 5): in every vault the account administers the rotating client appends a vault
   `rotate` (the same operation without revokes; it anchors the log and moves the TK away from the removed
   authority), then writes an empty head (HD-8); in vaults where it only writes, the empty head; in every org log where
   it is owner or admin, `anchor` (with the same AN-2 check against the org log's high-water mark).
+- RV-2a (resumed re-anchoring): a re-anchoring that a failure interrupted is completed by later runs: secrets
+  vaults whose log waits for an anchor are re-anchored when they are synced, and org logs that hold an entry signed
+  by a superseded identity of the own account with no entry by the current identity after it get their `anchor`
+  (CLI `refresh`; `AnchorOrg` repeats the AN-2 check). Logs that wait for another account's anchor are left alone.
+- RV-4 (no invalid upload): every vault-log entry a client uploads is first validated on a scratch copy of the
+  served log that holds the high-water mark (`Engine.AppendVault`, and the grant, revoke and rotate operations); an
+  entry the rules reject (for example a second grant of an active principal, VL-3) never reaches the server, where
+  it would stop the log for every member (FR-6).
 - RV-3 (org removal, OL-5): `remove-member` drops the member's org mirror membership; its vault grants stay until a
   vault admin revokes them.
 
@@ -353,8 +395,16 @@ Machine M                                     Server                          Ad
 - MA-5 (grants): `GrantMachine` and `PutMachineEnvelope` need vault admin rights for the vault and a machine
   registered for the caller's account. The vault-log grant is what the machine checks; the server-side grant is
   access control only. Removal is `revoke` + `rotate` in the vault log (§9) and `RevokeMachine` at the server.
-- MA-6: other accounts' logs (admins of shared vaults, org logs) are not served to machines in phase 1; a machine
-  accepts only vaults owned by its trust anchor whose admins are that account.
+- MA-6 (decided, OI-42): a machine reads only its owner's account log, never other accounts' or org logs, so it uses
+  only vaults owned by its trust anchor in which no other account is or ever was a principal: a verifier of a vault
+  log needs the account log of every principal (VL-3 checks each grantee's genesis kid) and of every signer and
+  writer (SR-2, SR-5). The admin's client enforces it on both sides: it grants a machine only a vault owned by its own
+  account whose only account principal ever was that account (`machine.Approve`, `machine.ErrShared`), and it
+  refuses to grant an account a vault that an active machine reads (`sync.ErrMachines`; revoke the machine first).
+  A machine never accepts a vault of another owner (`machine.ErrTrust`), and one whose log names another account
+  fails its validation (that account's log is not served to it). Reads of co-members' logs by machine sessions were
+  rejected: a machine credential is a long-lived secret on a server, more exposed than a device, and would reveal
+  the account logs of other people; a machine that needs a shared secret gets a secrets vault of its own owner.
 
 Implemented in `core/machine` (`Prepare`, `Init`, `AcceptFrom`, `Secrets`), `core/client` (`MachineSession`,
 machine RPCs), the server (`MachineService`, migration 00004) and `cmd/symbolon` (`machine init|approve|accept`).

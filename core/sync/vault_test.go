@@ -193,13 +193,49 @@ func TestAppendAndPublish(t *testing.T) {
 	ok(t, x.e.SyncVaultLog(w.ctx, x.vault))
 	g, _ := x.e.VaultLog(x.vault).Entry(0)
 	want(t, x.e.AppendVault(w.ctx, logs.NewID(), []*logs.Entry{g}), sync.ErrInvalid)
-	want(t, x.e.AppendVault(w.ctx, x.vault, []*logs.Entry{g}), sync.ErrConflict)
+	// Entries are validated before anything is uploaded: the genesis again (the copy holds the mark beyond it), a
+	// grant in a personal vault (VL-2); the server's log stays as it was.
+	want(t, x.e.AppendVault(w.ctx, x.vault, []*logs.Entry{g}), sync.ErrRollback)
+	ref := x.d.Log().Ref()
+	grant := vaultEntry(t, x.vault, g, x, logs.TypeGrant, logs.GrantBody{Principal: logs.Principal{Account: &ref},
+		Bundle: logs.KeyOf(x.d.Log().Epoch().Identity), Role: logs.RoleRead, Envelope: logs.Hash{1}})
+	want(t, x.e.AppendVault(w.ctx, x.vault, []*logs.Entry{grant}), logs.ErrMalformed)
+	anchor1 := vaultEntry(t, x.vault, g, x, logs.TypeAnchor, logs.AnchorBody{})
+	grant2 := vaultEntry(t, x.vault, anchor1, x, logs.TypeGrant, logs.GrantBody{Principal: logs.Principal{Account: &ref},
+		Bundle: logs.KeyOf(x.d.Log().Epoch().Identity), Role: logs.RoleRead, Envelope: logs.Hash{1}})
+	want(t, x.e.AppendVault(w.ctx, x.vault, []*logs.Entry{anchor1, grant2}), logs.ErrMalformed) // every entry
+	if n := len(w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: x.vault})); n != 1 {
+		t.Fatalf("an invalid entry reached the server: %d entries", n)
+	}
+	nv := logs.NewID()
+	ng := vaultEntry(t, nv, nil, x, logs.TypeGenesis, logs.VaultGenesisBody{Vault: nv,
+		Owner: logs.Owner{Account: &ref}, Kind: logs.VaultShared, TKCommit: logs.Hash{1}})
 	x.withFaults(failOn("CreateVault"))
-	want(t, x.e.AppendVault(w.ctx, x.vault, []*logs.Entry{g}), errBoom)
+	want(t, x.e.AppendVault(w.ctx, nv, []*logs.Entry{ng}), errBoom)
 	anchor := vaultEntry(t, x.vault, g, x, logs.TypeAnchor, logs.AnchorBody{})
+	x.withFaults(failOn("GetLog", x.vault))
+	want(t, x.e.AppendVault(w.ctx, x.vault, []*logs.Entry{anchor}), errBoom)
 	x.withFaults(failOn("AppendLog"))
 	want(t, x.e.AppendVault(w.ctx, x.vault, []*logs.Entry{anchor}), errBoom)
 	x.reopen()
+	ok(t, x.e.AppendVault(w.ctx, x.vault, nil))
+	// A served log that does not validate stops the upload (only the first fetch is forged, so an engine that
+	// ignored it would upload and sync without an error).
+	forged := 0
+	bad, err := x.open(func(c *sync.Config) {
+		c.Transport = &rewriter{Transport: x.tr, log: func(_ logs.LogID, out [][]byte) [][]byte {
+			forged++
+			if forged == 1 {
+				return append(out, out[0])
+			}
+			return out
+		}}
+	})
+	ok(t, err)
+	want(t, bad.AppendVault(w.ctx, x.vault, []*logs.Entry{anchor}), logs.ErrChain)
+	if n := len(w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: x.vault})); n != 1 {
+		t.Fatalf("uploaded after a forged log: %d entries", n)
+	}
 
 	// Publish: envelopes and wraps fail to store; the account log cannot be synced.
 	pk, err := x.d.AddPasskey(bytes.Repeat([]byte{1}, 32), logs.NewID(), []byte("cred"), true, "key")

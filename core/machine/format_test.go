@@ -3,6 +3,7 @@ package machine_test
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -243,4 +244,54 @@ func TestApprove(t *testing.T) {
 		t.Fatal("grant does not name its entry")
 	}
 	m.Identity().Keys() // accessor
+}
+
+// TestApproveShared (05 MA-6, OI-42): a machine is granted only vaults owned by one account that was their only
+// account principal; a vault with another account's grant or owned by an org is ErrShared.
+func TestApproveShared(t *testing.T) {
+	w := newWorld(t)
+	m := w.initMachine(newStore())
+	req, err := m.Request("web-01")
+	ok(t, err)
+	ok(t, w.e.SyncVaultLog(w.ctx, w.vault))
+	bob, _ := w.account("bob")
+	dir := logs.NewDirectory()
+	ok(t, dir.AddAccount(w.admin.Log()))
+	ok(t, dir.AddAccount(bob.Log()))
+	l := w.admin.Log()
+	signer := logs.Signer{Account: l.Account(), Ref: l.Head()}
+	entries := w.e.VaultLog(w.vault).Entries()
+	last := entries[len(entries)-1]
+	prev := last.Hash()
+	bobRef := bob.Log().Ref()
+	grant, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: last.Seq + 1, Prev: &prev, Type: logs.TypeGrant,
+		Signers: []logs.Signer{signer}, Body: logs.GrantBody{Principal: logs.Principal{Account: &bobRef},
+			Bundle: logs.KeyOf(bob.Log().Epoch().Identity), Role: logs.RoleRead, Envelope: logs.Hash{1}}})
+	ok(t, err)
+	shared, err := logs.ReplayVault(w.vault, dir, append(entries, grant.Sign(w.admin.Identity())))
+	ok(t, err)
+
+	org := logs.NewID()
+	og, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindOrg, ID: org}, Type: logs.TypeGenesis,
+		Signers: []logs.Signer{signer}, Body: logs.OrgGenesisBody{Org: org, Owner: l.Ref(), Threshold: 1}})
+	ok(t, err)
+	o, err := logs.ReplayOrg(org, dir, []*logs.Entry{og.Sign(w.admin.Identity())})
+	ok(t, err)
+	ok(t, dir.AddOrg(o))
+	ov := logs.NewID()
+	ref, head := o.Ref(), o.Head()
+	vg, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindVault, ID: ov}, Type: logs.TypeGenesis,
+		Signers: []logs.Signer{signer}, OrgRef: &head, Body: logs.VaultGenesisBody{Vault: ov, Owner: logs.Owner{Org: &ref},
+			Kind: logs.VaultSecrets, TKCommit: logs.TKCommit(ov, 0, w.tk)}})
+	ok(t, err)
+	orgOwned, err := logs.ReplayVault(ov, dir, []*logs.Entry{vg.Sign(w.admin.Identity())})
+	ok(t, err)
+
+	for name, v := range map[string]*logs.VaultLog{"shared": shared, "org-owned": orgOwned} {
+		_, _, err := machine.Approve(machine.ApproveParams{Vault: v, Name: "prod", Identity: w.admin.Identity(),
+			Signer: signer, Request: req, Typed: m.Identity().Fingerprint(), TKs: []crypto.Secret{w.tk}})
+		if !errors.Is(err, machine.ErrShared) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }

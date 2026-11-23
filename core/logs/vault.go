@@ -260,6 +260,20 @@ func (v *VaultLog) EnvelopeFor(seq uint64, principal ID) (Hash, bool) {
 	return h, ok
 }
 
+// Accounts returns the ids of every account that is or was a principal of the vault (the creator included), sorted.
+// A verifier of the vault log needs each of their account logs (VL-3, SR-2), so a machine, which reads only its
+// owner's account log, can use a vault only if this is the owner alone (05 MA-6).
+func (v *VaultLog) Accounts() []ID {
+	var out []ID
+	for id, p := range v.principals {
+		if p.Principal.Account != nil {
+			out = append(out, id)
+		}
+	}
+	slices.SortFunc(out, compareID)
+	return out
+}
+
 // Principal returns a principal (active or not).
 func (v *VaultLog) Principal(id ID) (*VaultPrincipal, bool) {
 	p, ok := v.principals[id]
@@ -433,10 +447,16 @@ func (v *VaultLog) checkOrgOwner(e *Entry, b *VaultGenesisBody, s resolved) erro
 	}
 	switch o.roleAt(s.Account, e.OrgRef.Seq) {
 	case OrgOwner, OrgAdmin:
-		return nil
+		return bound("SR-5", e.Seq, o.members[s.Account].Ref, s.acct)
 	default:
 		return fail("VL-1", e.Seq, ErrUnauthorised)
 	}
+}
+
+// bound checks SR-5 for an account that holds a role in the vault (an admin signer or a writer): its account log
+// has the genesis kid of its grant, or of the creator in the genesis. Only accounts hold write or admin (MK-3).
+func (v *VaultLog) bound(seq uint64, account ID, acct *AccountLog) error {
+	return bound("SR-5", seq, *v.principals[account].Principal.Account, acct)
 }
 
 // checkOrgRef checks VL-7: org_ref present, non-decreasing, a position of the validated org log.
@@ -469,6 +489,9 @@ func (v *VaultLog) applyNext(e *Entry, s resolved) error {
 	prev := e.Seq - 1
 	if v.roleAt(s.Account, prev) != RoleAdmin {
 		return fail("SR-4", e.Seq, ErrUnauthorised)
+	}
+	if err := v.bound(e.Seq, s.Account, s.acct); err != nil {
+		return err
 	}
 	switch e.Type {
 	case TypeGrant:
@@ -584,7 +607,7 @@ func (v *VaultLog) checkGrantee(e *Entry, b *GrantBody, o *OrgLog) error {
 	if o.roleAt(ref.Account, e.OrgRef.Seq) == OrgNone {
 		return fail("VL-3", e.Seq, ErrUnauthorised)
 	}
-	return nil
+	return bound("VL-3", e.Seq, o.members[ref.Account].Ref, acct)
 }
 
 // checkMachineRole enforces MK-3: machines hold role read only.

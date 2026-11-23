@@ -9,7 +9,9 @@ the CI is switched.
 ## gomutant
 
 `make gomutant GOMUTANT_DIRS="core/<pkg>"` (or `gomutant -j 4 -mem-budget 4G -recheck ./core/<pkg>`). Mutant ids
-are the ids gomutant prints (`#n`); they change when the production code of the package changes. State: 2026-11-22.
+are the ids gomutant prints (`#n`); they change when the production code of the package changes. State: 2026-11-22; core/logs, core/sync and
+core/machine re-run on 2026-11-23 after AP 2.5 was completed (SR-5, follow-ups, org roles, OI-41, OI-42), ids of
+those packages as of that run.
 
 | Package | Before | After | Survivors after (all equivalent) |
 |---|---|---|---|
@@ -17,10 +19,10 @@ are the ids gomutant prints (`#n`); they change when the production code of the 
 | core/cbor | 87.8 % (5 of 41) | 95.1 % | 2 |
 | core/text | 100.0 % (0 of 9) | 100.0 % | 0 |
 | core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants) | 19 |
-| core/machine | 87.4 % (111 of 896) | 97.9 % (891 mutants) | 19 |
+| core/machine | 87.4 % (111 of 896) | 97.9 % (909 mutants, 2026-11-23) | 19 |
 | core/account | 89.3 % (130 of 1217) | 99.0 % (1212 mutants) | 12 |
-| core/sync | 92.2 % (183 of 2357) | 98.9 % (2356 mutants) | 27 |
-| core/logs | 91.9 % (196 of 2435) | 97.1 % (2427 mutants) | 70 |
+| core/sync | 92.2 % (183 of 2357) | 98.8 % (2618 mutants, 2026-11-23) | 31 |
+| core/logs | 91.9 % (196 of 2435) | 97.2 % (2474 mutants, 2026-11-23) | 70 (+1 flaky) |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -150,6 +152,12 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - logs/vault.go:806 #2473 SBR: see vault.go:805 above.
 
 ### Other survivors (equivalent)
+
+- sync/engine.go:241 #162 SBR (`c.Outbox = slices.Clone(s.Outbox)` in `clone`, AP 2.5): no code changes an outbox
+  element in place: `stage` appends to the clone of the persisted state, which then replaces it, and `without`
+  builds a new slice (`append(list[:i:i], …)`), so a shared backing array is never observed.
+- sync/vault.go:119 #2331 SBR (`return false` after `errors.As` in `refused`): without it the zero `refusal` has a
+  nil error, which matches neither `ErrForbidden` nor `ErrNotFound`; the result is the same `false`.
 
 - crypto/code.go:72 #183 and crypto/fingerprint.go:14 #283 ROR `j%codeGroup == 0` → `<= 0`: `j` is
   non-negative, so the remainder is never negative.

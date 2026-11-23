@@ -29,7 +29,7 @@ const (
 )
 
 // ClientState is the persistent client state of one holder (spec 07 §2, extended for OI-24 by the per-vault seen
-// ik_kids and per-author positions in HeadState).
+// ik_kids and per-author positions in HeadState, and for OI-45 by the follow-ups of interrupted operations).
 type ClientState struct {
 	V          uint64          `cbor:"v"`
 	Holder     ID              `cbor:"holder"`
@@ -46,6 +46,7 @@ type ClientState struct {
 	Machines   []MachinePin    `cbor:"machines"`
 	Gossip     []GossipSeen    `cbor:"gossip"`
 	Switches   []Switch        `cbor:"switches,omitempty"`
+	Outbox     []Followup      `cbor:"outbox,omitempty"`
 	Counter    uint64          `cbor:"counter"`
 }
 
@@ -169,6 +170,9 @@ func DecodeState(b []byte) (*ClientState, error) {
 		if _, err := s.Heads[i].Restore(); err != nil {
 			return nil, err
 		}
+	}
+	if err := checkOutbox(s.Outbox); err != nil {
+		return nil, err
 	}
 	return &s, nil
 }

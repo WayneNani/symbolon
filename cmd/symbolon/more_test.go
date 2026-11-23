@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -58,6 +59,7 @@ func TestUnconfirmedRefusals(t *testing.T) {
 	r.fail("unconfirmed", "", "vault", "create", "prod")
 	req := (&machine.Request{Machine: logs.NewID(), Name: "m", Bundle: crypto.GenerateAuthorityKeys().Bundle()}).Encode()
 	r.fail("unconfirmed", "", "machine", "approve", "--vault", "prod", req)
+	r.fail("unconfirmed", "", "org", "invite", "family")
 	// Wrong codes on the confirming side.
 	a.fail("checksum", "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA\n", "confirm", "--accept")
 	a.fail("checksum", "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA\n", "pair", "--accept")
@@ -316,5 +318,34 @@ func TestReanchorStaleIdentity(t *testing.T) {
 		Hash: logs.Hash(sh.HeadHash), Record: rec.Encode()}))
 	if err := x.anchorVault(ctx, vault); !errors.Is(err, logs.ErrStaleIdentity) {
 		t.Fatalf("AN-2 with a stale head as well: %v", err)
+	}
+}
+
+// TestMachineApproveTwice: approving a machine again for a vault it already reads is refused before anything is
+// uploaded (a second grant of an active principal breaks VL-3 for every member), and the vault stays usable.
+func TestMachineApproveTwice(t *testing.T) {
+	w := newWorld(t)
+	a := w.cli()
+	a.initAccount("alice")
+	a.must("", "vault", "create", "prod")
+	st := a.must("", "status")
+	acct := strings.Trim(strings.Fields(statusField(st, "Account"))[1], "()")
+	fp := statusField(st, "Account fingerprint")
+	m := w.cli()
+	var approved string
+	w.onSleep = func() bool {
+		approved = a.must(strings.ToLower(lastCode(m.out.String(), "Machine fingerprint"))+"\n", "machine", "approve",
+			"--vault", "prod")
+		return false
+	}
+	m.must("", "machine", "init", "--server", origin, "--account", acct, "--trust", fp)
+	id := regexp.MustCompile(`to machine ([0-9a-f]{8})`).FindStringSubmatch(approved)
+	if id == nil {
+		t.Fatalf("approve: %s", approved)
+	}
+	a.fail("already reads", "", "machine", "approve", "--vault", "prod", id[1])
+	a.must("", "status")
+	if out := a.must("", "vault", "list"); !strings.Contains(out, "prod") {
+		t.Fatalf("vaults: %s", out)
 	}
 }

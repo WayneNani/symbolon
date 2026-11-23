@@ -208,6 +208,7 @@ func (x *device) refresh(ctx context.Context) error {
 	if err := x.completeRotation(ctx); err != nil {
 		return err
 	}
+	x.resumeSharing(ctx)
 	if _, err := x.eng.SyncVault(ctx, x.personal()); err != nil {
 		return err
 	}
@@ -227,10 +228,94 @@ func (x *device) refresh(ctx context.Context) error {
 	if err := x.refreshShared(ctx); err != nil {
 		return err
 	}
+	x.resumeOrgAnchors(ctx)
 	if err := x.gossip(ctx); err != nil {
 		return err
 	}
 	return x.save()
+}
+
+// resumeSharing completes the follow-ups of interrupted sharing operations (TK envelopes, mirror changes; 05 SH-9) on a
+// device that may write. A follow-up that fails is kept for the next run and reported, not fatal.
+func (x *device) resumeSharing(ctx context.Context) {
+	if x.writable() != nil {
+		return
+	}
+	if len(x.eng.Outbox()) == 0 {
+		return
+	}
+	n, err := x.eng.Resume(ctx)
+	if n > 0 {
+		fmtNotice(x.e, fmt.Sprintf("completed %d pending sharing step(s) of an interrupted operation", n))
+	}
+	if err != nil {
+		fmtNotice(x.e, "pending sharing steps remain: "+describe(err))
+	}
+}
+
+// resumeOrgAnchors completes an interrupted re-anchoring of org logs after this account rotated (03 AN-2, 05 §6
+// step 5): an org log that waits for an anchor (AN-1) because it holds an entry signed by a superseded identity of
+// the own account and none signed by the current one after it gets the anchor (AnchorOrg, which also refuses objects
+// of the superseded identity after the position validated before, ErrStaleIdentity). Logs that wait for another
+// account's anchor are left alone, a member that is no admin cannot anchor, and failures are reported, not fatal.
+func (x *device) resumeOrgAnchors(ctx context.Context) {
+	if x.writable() != nil {
+		return
+	}
+	orgs, err := x.records(orgTag)
+	if err != nil {
+		return
+	}
+	for _, r := range orgs {
+		org, ok := idField(r, orgLabel)
+		if !ok {
+			continue
+		}
+		if _, err := x.eng.SyncOrg(ctx, org); !errors.Is(err, logs.ErrAnchorPending) {
+			continue
+		}
+		if !x.ownAnchorPending(ctx, logs.LogID{Kind: logs.KindOrg, ID: org}) {
+			continue
+		}
+		err := x.eng.AnchorOrg(ctx, x.d, org)
+		if err != nil && !errors.Is(err, logs.ErrUnauthorised) {
+			fmtNotice(x.e, fmt.Sprintf("org %s: re-anchoring failed: %s", r.name, describe(err)))
+		}
+	}
+}
+
+// ownAnchorPending reports whether a served log has an entry signed by a superseded identity of the own account
+// with no entry signed by the current identity after it (the own anchor is missing). It only selects logs to
+// re-anchor; AnchorOrg validates everything.
+func (x *device) ownAnchorPending(ctx context.Context, id logs.LogID) bool {
+	raw, err := x.conn.GetLog(ctx, id, 0)
+	if err != nil {
+		return false
+	}
+	entries, err := decodeEntries(raw)
+	if err != nil {
+		return false
+	}
+	l := x.d.Log()
+	cur := l.Epoch()
+	old := map[crypto.Kid]bool{}
+	for _, ep := range l.Epochs() {
+		if ep.Epoch < cur.Epoch {
+			old[ep.Identity.Kid()] = true
+		}
+	}
+	pending := false
+	for _, en := range entries {
+		for _, s := range en.Sigs {
+			if old[s.Kid] {
+				pending = true
+			}
+			if s.Kid == cur.Identity.Kid() {
+				pending = false
+			}
+		}
+	}
+	return pending
 }
 
 // refreshShared syncs the vaults shared with the account (05 §8). A vault that fails validation is reported and

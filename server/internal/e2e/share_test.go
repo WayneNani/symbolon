@@ -1,10 +1,14 @@
 package e2e_test
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -133,4 +137,105 @@ func TestSharing(t *testing.T) {
 	if _, err := bob.titles(vault); !errors.Is(err, sync.ErrNoKey) {
 		t.Fatalf("removed member with a lying server: %v", err)
 	}
+}
+
+// join lets x join the org of admin with an invitation; admin admits it after the safety-number comparison.
+func (w *world) join(admin, x *dev, org logs.ID) {
+	w.t.Helper()
+	inv, err := admin.e.Invite(w.ctx, org)
+	ok(w.t, err)
+	ok(w.t, x.e.JoinOrg(w.ctx, inv))
+	_, err = admin.e.SyncOrg(w.ctx, org)
+	ok(w.t, err)
+	ok(w.t, admin.e.AddMember(w.ctx, admin.d, org, x.d.Log().Account()))
+}
+
+// TestOrgRolesAndFollowups over TLS and Postgres (03 OL-6, 05 SH-1, SH-2, SH-9, SH-10; OI-43…OI-45): an invited
+// account reads only the org genesis and no member's log; an admin made with set-role (quorum format) admits a
+// member; a group manager appends set-group; a grant whose envelope upload failed is completed by Resume.
+func TestOrgRolesAndFollowups(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.ctx
+	alice, bob, carol, dave := w.newAccount("alice"), w.newAccount("bob"), w.newAccount("carol"), w.newAccount("dave")
+	ref, err := alice.e.CreateOrg(ctx, alice.d)
+	ok(t, err)
+	org := ref.Org
+	w.join(alice, bob, org)
+
+	// carol redeems but is not admitted yet: genesis only, and bob's log stays hidden from her.
+	inv, err := alice.e.Invite(ctx, org)
+	ok(t, err)
+	ok(t, carol.e.JoinOrg(ctx, inv))
+	if o, _ := carol.e.Org(org); o.Len() != 1 {
+		t.Fatalf("an invited account reads %d org entries", o.Len())
+	}
+	if _, err := carol.s.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: bob.d.Log().Account()}, 0); !errors.Is(err, sync.ErrNotFound) {
+		t.Fatalf("an invited account reads a member's log: %v", err)
+	}
+
+	// bob becomes an admin (quorum format) and admits carol.
+	ok(t, alice.e.SetOrgRole(ctx, alice.d, org, bob.d.Log().Account(), logs.OrgAdmin))
+	_, err = bob.e.SyncOrg(ctx, org)
+	ok(t, err)
+	ok(t, bob.e.AddMember(ctx, bob.d, org, carol.d.Log().Account()))
+	o, err := carol.e.SyncOrg(ctx, org)
+	ok(t, err)
+	if len(o.Members()) != 3 {
+		t.Fatalf("members %d", len(o.Members()))
+	}
+	w.join(alice, dave, org)
+
+	// carol manages a group and changes its members.
+	g := logs.NewID()
+	c, d := carol.d.Log().Account(), dave.d.Log().Account()
+	ok(t, alice.e.SetGroup(ctx, alice.d, org, g, []logs.ID{c}, []logs.ID{c}))
+	ok(t, carol.e.SetGroup(ctx, carol.d, org, g, []logs.ID{c, d}, []logs.ID{c}))
+	o, err = alice.e.SyncOrg(ctx, org)
+	ok(t, err)
+	if grp, ok := o.Group(g); !ok || len(grp.Members) != 2 {
+		t.Fatalf("group %+v", grp)
+	}
+
+	// A grant whose envelope upload fails is completed by Resume.
+	vault, err := alice.e.CreateVault(ctx, alice.d, logs.VaultShared, nil)
+	ok(t, err)
+	_, err = alice.e.SyncVault(ctx, vault)
+	ok(t, err)
+	alice.writeIn(vault, logs.NewID(), note("wifi"))
+	ft := &envFail{Session: alice.s}
+	fe, err := sync.Open(sync.Config{Transport: ft, Store: sync.NewMemStore(), StateKey: bytes.Repeat([]byte{0x17}, 32),
+		Account: alice.d, Holder: alice.d.Authority(), Server: w.url, Joined: sync.JoinedGenesis,
+		Status: sync.StatusConfirmed, Now: func() uint64 { return uint64(time.Now().Unix()) }})
+	ok(t, err)
+	ft.fail = true
+	if err := fe.Grant(ctx, alice.d, vault, []sync.Share{{Account: d, Role: logs.RoleRead}}); err == nil {
+		t.Fatal("grant did not fail")
+	}
+	if _, err := dave.titles(vault); !errors.Is(err, sync.ErrNoKey) {
+		t.Fatalf("dave without envelope: %v", err)
+	}
+	ft.fail = false
+	n, err := fe.Resume(ctx)
+	ok(t, err)
+	if n != 1 {
+		t.Fatalf("resumed %d", n)
+	}
+	got, err := dave.titles(vault)
+	ok(t, err)
+	if len(got) != 1 {
+		t.Fatalf("dave reads %v", got)
+	}
+}
+
+// envFail is a session whose TK envelope uploads fail while fail is set.
+type envFail struct {
+	*client.Session
+	fail bool
+}
+
+func (f *envFail) PutVaultEnvelope(ctx context.Context, v, account logs.ID, seq uint64, payload []byte) (uint64, error) {
+	if f.fail {
+		return 0, errors.New("upload failed")
+	}
+	return f.Session.PutVaultEnvelope(ctx, v, account, seq, payload)
 }

@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -80,7 +81,7 @@ func (e *Engine) syncVaultLog(ctx context.Context, w *ClientState, id ID, v *vau
 	hwm, _ := lookup(w.Logs.Vaults, id[:], hwmKey)
 	served, err := e.fetchLog(ctx, vaultLog(id), from(v.log.Len()))
 	if err != nil {
-		return err
+		return refusal{err}
 	}
 	cand := v.log
 	if short(v.log.Len(), hwm.HWM) {
@@ -100,6 +101,27 @@ func (e *Engine) syncVaultLog(ctx context.Context, w *ClientState, id ID, v *vau
 	last, _ := cand.Entry(cand.Len() - 1)
 	w.Logs.Vaults = upsert(w.Logs.Vaults, LogHWM{ID: id, HWM: last.Ref()}, hwmKey)
 	return nil
+}
+
+// refusal marks an error of fetching a vault log itself (not of the logs its replay resolves), so that a handover or
+// gossip comparison can tell a vault the server no longer serves to the account from a failed validation.
+type refusal struct{ err error }
+
+func (r refusal) Error() string { return r.err.Error() }
+
+func (r refusal) Unwrap() error { return r.err }
+
+// refused reports whether err is the server's refusal to serve a vault log to the account (ErrForbidden or
+// ErrNotFound when fetching the log itself): the account is no longer a member (05 §9) or never was.
+func refused(err error) bool {
+	var r refusal
+	if !errors.As(err, &r) {
+		return false
+	}
+	if errors.Is(r.err, ErrForbidden) {
+		return true
+	}
+	return errors.Is(r.err, ErrNotFound)
 }
 
 func headKey(h HeadState) []byte { return h.Vault[:] }
@@ -258,12 +280,20 @@ func (e *Engine) AppendAccount(ctx context.Context, entries []*logs.Entry) ([]No
 }
 
 // AppendVault uploads the entries of one vault log in order (a genesis registers the vault first) and syncs the
-// vault log (not its heads).
+// vault log (not its heads). Before anything is uploaded the entries are validated on a scratch copy of the served
+// log (LV, VL-1…VL-7, SR-2…SR-5), which must hold the high-water mark: an entry that the vault-log rules reject is
+// never uploaded, so no caller can make the log unusable for every member (FR-6). A log that waits for an anchor
+// (AN-1) is validated up to it; the entries may be that anchor.
 func (e *Engine) AppendVault(ctx context.Context, vault ID, entries []*logs.Entry) error {
 	for _, en := range entries {
 		if en.Log != vaultLog(vault) {
 			return ErrInvalid
 		}
+	}
+	if err := e.run(ctx, func(w *ClientState) error { return e.checkVault(ctx, w, vault, entries) }); err != nil {
+		return err
+	}
+	for _, en := range entries {
 		if en.Seq == 0 {
 			if err := e.cfg.Transport.CreateVault(ctx, vault); err != nil {
 				return err
@@ -274,6 +304,35 @@ func (e *Engine) AppendVault(ctx context.Context, vault ID, entries []*logs.Entr
 		return err
 	}
 	return e.SyncVaultLog(ctx, vault)
+}
+
+// checkVault validates entries on top of a scratch copy of the served vault log (see AppendVault). A batch that
+// starts with a genesis is validated on an empty copy.
+func (e *Engine) checkVault(ctx context.Context, w *ClientState, vault ID, entries []*logs.Entry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	var served []*logs.Entry
+	if entries[0].Seq > 0 {
+		var err error
+		if served, err = e.fetchLog(ctx, vaultLog(vault), 0); err != nil {
+			return err
+		}
+	}
+	scratch, err := logs.ReplayVault(vault, resolver{e}, served)
+	if err := anchorPendingOnly(err); err != nil {
+		return err
+	}
+	hwm, _ := lookup(w.Logs.Vaults, vault[:], hwmKey)
+	if err := contains(scratch, hwm.HWM); err != nil {
+		return err
+	}
+	for _, en := range entries {
+		if err := scratch.Append(en); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (e *Engine) appendAll(ctx context.Context, entries []*logs.Entry) error {

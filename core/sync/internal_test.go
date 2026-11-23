@@ -194,3 +194,56 @@ func FuzzDecodeGossipPayload(f *testing.F) {
 		}
 	})
 }
+
+// TestFollowupSame: follow-ups are equal only if every field is; without removes only the first equal one.
+func TestFollowupSame(t *testing.T) {
+	base := Followup{Log: logs.LogID{Kind: logs.KindVault, ID: ID{1}}, Entry: LogRef{Seq: 1, Hash: Hash{1}},
+		Kind: FollowEnvelope, Target: ID{2}, Payload: []byte{3}}
+	if !same(base, base) {
+		t.Fatal("equal follow-ups differ")
+	}
+	muts := map[string]func(f *Followup){
+		"log":     func(f *Followup) { f.Log.ID = ID{9} },
+		"entry":   func(f *Followup) { f.Entry.Seq = 9 },
+		"kind":    func(f *Followup) { f.Kind = FollowMachineEnvelope },
+		"target":  func(f *Followup) { f.Target = ID{9} },
+		"role":    func(f *Followup) { f.Role = "read" },
+		"payload": func(f *Followup) { f.Payload = []byte{9} },
+	}
+	for name, m := range muts {
+		o := base
+		m(&o)
+		if same(base, o) {
+			t.Errorf("%s: different follow-ups are equal", name)
+		}
+		list := []Followup{o, base, base}
+		if got := without(list, base); len(got) != 2 || !same(got[0], o) {
+			t.Errorf("%s: without %+v", name, got)
+		}
+		if got := without([]Followup{o}, base); len(got) != 1 {
+			t.Errorf("%s: without removed a different follow-up", name)
+		}
+	}
+}
+
+// TestRefusal: a refusal reads like the transport error it wraps; only refusals of the log fetch itself count.
+func TestRefusal(t *testing.T) {
+	r := refusal{ErrForbidden}
+	if r.Error() != ErrForbidden.Error() || !errors.Is(r, ErrForbidden) {
+		t.Fatal("refusal")
+	}
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{refusal{ErrForbidden}, true},
+		{refusal{ErrNotFound}, true},
+		{refusal{ErrRateLimited}, false},
+		{ErrForbidden, false},
+		{nil, false},
+	} {
+		if refused(c.err) != c.want {
+			t.Errorf("refused(%v) = %v", c.err, !c.want)
+		}
+	}
+}

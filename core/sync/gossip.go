@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 
+	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
@@ -236,19 +237,44 @@ func (e *Engine) reachAccount(ctx context.Context, w *ClientState, target LogRef
 	return contains(e.cfg.Account.Log(), target)
 }
 
+// reachVaultLog brings a vault log up to a reported position. A vault log the server refuses to serve to the account
+// (refused: it is no longer a member, 05 §9) is not compared: the account cannot read the vault, so there is no
+// state to roll back; the reported position becomes the high-water mark if it is higher (a floor for a later sync,
+// FR-1; equal seqs with other hashes are ErrFork).
 func (e *Engine) reachVaultLog(ctx context.Context, w *ClientState, target LogHWM) error {
 	v := e.vault(target.ID)
 	if target.HWM.Seq >= v.log.Len() {
-		if err := e.syncVaultLog(ctx, w, target.ID, v); err != nil {
+		err := e.syncVaultLog(ctx, w, target.ID, v)
+		if refused(err) {
+			return floor(w, target)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return contains(v.log, target.HWM)
 }
 
+// floor keeps the higher of the own and a reported vault-log position as the high-water mark (FR-1).
+func floor(w *ClientState, target LogHWM) error {
+	merged, err := mergeHWM(w.Logs.Vaults, target)
+	if err != nil {
+		return err
+	}
+	w.Logs.Vaults = merged
+	return nil
+}
+
 func (e *Engine) reachHead(ctx context.Context, w *ClientState, target HeadRef) error {
 	v := e.vault(target.Vault)
 	if behind(v.state, target.Seq) {
+		err := e.keysFor(ctx, w, target.Vault)
+		if refused(err) {
+			return nil // the vault cannot be read: no head to compare (see reachVaultLog)
+		}
+		if err != nil {
+			return err
+		}
 		if _, err := e.syncVault(ctx, w, target.Vault); err != nil {
 			return err
 		}
@@ -267,6 +293,29 @@ func (e *Engine) reachHead(ctx context.Context, w *ClientState, target HeadRef) 
 		return ErrFork
 	}
 	return nil
+}
+
+// keysFor loads the keys of a vault whose heads a handover or gossip comparison must accept (OI-41, HO-1, XC-2):
+// heads are accepted only with their blobs opened (HD-7, IT-1…IT-6), so a device paired after the account joined or
+// created vaults other than the personal one needs their TKs first (keyring wraps and envelopes, LoadVaultKeys). A
+// replica that is not an account.Device (a machine or verifier) has no keys to load; an empty log has none, and a
+// vault whose every epoch of the synced log has a key is not loaded again.
+func (e *Engine) keysFor(ctx context.Context, w *ClientState, vault ID) error {
+	d, isDevice := e.cfg.Account.(*account.Device)
+	if !isDevice {
+		return nil
+	}
+	v := e.vault(vault)
+	if err := e.syncVaultLog(ctx, w, vault, v); err != nil {
+		return err
+	}
+	if v.log.Len() == 0 {
+		return nil // no log, no keys: the head chain is then compared with nothing (ErrRollback)
+	}
+	if uint64(e.keys.count(vault)) > v.log.Epoch() {
+		return nil
+	}
+	return e.loadVaultKeys(ctx, w, d, vault)
 }
 
 // behind reports whether a vault state has no head or one older than seq.

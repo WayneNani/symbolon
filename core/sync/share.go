@@ -97,14 +97,6 @@ type Share struct {
 	Via     []ID
 }
 
-// delivery is a TK envelope to upload after its entry: to an account (PutVaultEnvelope) or a machine.
-type delivery struct {
-	principal ID
-	machine   bool
-	entry     *logs.Entry
-	env       []byte
-}
-
 // Grant grants a vault to accounts (05 §8, VL-3), in one operation: each account becomes a contact (tofu if it was
 // not pinned, PN-1; a key change is crypto.ErrKeyChanged and blocks the grant until AcceptKeyChange), and gets a
 // grant with role, its current identity bundle and an envelope SC(own identity → that bundle, ctx tk, {first: 0,
@@ -195,6 +187,9 @@ func (e *Engine) grant(ctx context.Context, w *ClientState, d *account.Device, v
 	if err := e.loadVaultKeys(ctx, w, d, vault); err != nil {
 		return err
 	}
+	if err := noMachines(v.log); err != nil {
+		return err
+	}
 	o, orgRef, err := e.vaultOrg(v.log)
 	if err != nil {
 		return err
@@ -206,7 +201,7 @@ func (e *Engine) grant(ctx context.Context, w *ClientState, d *account.Device, v
 	}
 	scratch, _ := logs.ReplayVault(vault, resolver{e}, v.log.Entries()) // entries were validated before
 	var entries []*logs.Entry
-	var out []delivery
+	var fs []Followup
 	for _, s := range shares {
 		if err := anchored(o, s.Account, e.pinnedBy(w)); err != nil {
 			return err
@@ -225,20 +220,41 @@ func (e *Engine) grant(ctx context.Context, w *ClientState, d *account.Device, v
 			return err
 		}
 		entries = append(entries, en)
-		out = append(out, delivery{principal: s.Account, entry: en, env: env})
+		fs = append(fs, Followup{Log: vaultLog(vault), Entry: en.Ref(), Kind: FollowEnvelope, Target: s.Account,
+			Payload: env})
 	}
 	for _, s := range shares {
 		if err := e.cfg.Transport.SetVaultMember(ctx, vault, s.Account, string(s.Role)); err != nil {
 			return err
 		}
 	}
+	return e.upload(ctx, w, vault, entries, fs)
+}
+
+// upload stages the follow-ups of vault-log entries (SH-9), appends the entries, performs the follow-ups and syncs
+// the vault log.
+func (e *Engine) upload(ctx context.Context, w *ClientState, vault ID, entries []*logs.Entry, fs []Followup) error {
+	if err := e.stage(fs); err != nil {
+		return err
+	}
 	if err := e.appendAll(ctx, entries); err != nil {
 		return err
 	}
-	if err := e.deliver(ctx, vault, out); err != nil {
+	if err := e.complete(ctx, fs); err != nil {
 		return err
 	}
-	return e.syncVaultLog(ctx, w, vault, v)
+	return e.syncVaultLog(ctx, w, vault, e.vault(vault))
+}
+
+// noMachines refuses to grant accounts a vault that an active machine reads (05 MA-6, ErrMachines): the machine
+// reads only its owner's account log and could not validate the vault any more.
+func noMachines(v *logs.VaultLog) error {
+	for _, p := range v.Principals() {
+		if p.Principal.Machine != nil {
+			return ErrMachines
+		}
+	}
+	return nil
 }
 
 // replayedOrgRef returns org_ref for new entries of an org-owned vault whose log was replayed in this operation
@@ -271,23 +287,6 @@ func (e *Engine) allTKs(vault ID, epoch uint64) ([][]byte, error) {
 		out = append(out, tk)
 	}
 	return out, nil
-}
-
-// deliver uploads TK envelopes with the seq of their entry.
-func (e *Engine) deliver(ctx context.Context, vault ID, out []delivery) error {
-	t := e.cfg.Transport
-	for _, x := range out {
-		var err error
-		if x.machine {
-			_, err = t.PutMachineEnvelope(ctx, vault, x.principal, x.entry.Seq, x.env)
-		} else {
-			_, err = t.PutVaultEnvelope(ctx, vault, x.principal, x.entry.Seq, x.env)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Revoke removes principals (accounts or machines) from a vault (05 §9): one revoke per principal and, in the same
@@ -348,7 +347,7 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 	}
 	orgRef := e.replayedOrgRef(scratch)
 	var entries []*logs.Entry
-	var removed []ID
+	var removed []Followup
 	for _, p := range principals {
 		en := e.nextEntry(scratch, logs.TypeRevoke, logs.RevokeBody{Principal: p}, orgRef, identity)
 		if err := scratch.Append(en); err != nil {
@@ -356,40 +355,33 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 		}
 		entries = append(entries, en)
 		if pr, _ := scratch.Principal(p); pr.Principal.Account != nil {
-			removed = append(removed, p)
+			removed = append(removed, Followup{Log: vaultLog(vault), Entry: en.Ref(), Kind: FollowVaultMember, Target: p})
 		}
 	}
 	tk, epoch := newTK(), scratch.LastEpoch()+1
-	refs, out := e.rotateEnvelopes(scratch, identity, vault, epoch, tk)
+	refs, fs := e.rotateEnvelopes(scratch, identity, vault, epoch, tk)
 	rot := e.nextEntry(scratch, logs.TypeRotate, logs.VaultRotateBody{Epoch: epoch, TKCommit: logs.TKCommit(vault, epoch, tk),
 		Envelopes: refs}, orgRef, identity)
 	if err := scratch.Append(rot); err != nil {
 		return err
 	}
-	for i := range out {
-		out[i].entry = rot
+	for i := range fs {
+		fs[i].Entry = rot.Ref()
 	}
 	wrap, err := d.KeyringWrap(scratch, epoch, tk)
 	if err != nil {
 		return err
 	}
-	// The keyring wrap first (see CreateVault), then the entries, then the envelopes.
+	// The keyring wrap first (see CreateVault), then the entries, then the envelopes, then the mirror memberships of
+	// removed accounts are dropped (RV-1).
 	if err := e.putKeyring(ctx, wrap); err != nil {
 		return err
 	}
-	if err := e.appendAll(ctx, append(entries, rot)); err != nil {
+	if err := e.upload(ctx, w, vault, append(entries, rot), append(fs, removed...)); err != nil {
 		return err
-	}
-	if err := e.deliver(ctx, vault, out); err != nil {
-		return err
-	}
-	for _, p := range removed {
-		if err := e.cfg.Transport.SetVaultMember(ctx, vault, p, ""); err != nil {
-			return err
-		}
 	}
 	e.keys.put(vault, epoch, tk)
-	return e.syncVaultLog(ctx, w, vault, e.vault(vault))
+	return nil
 }
 
 // staleHeads applies AN-2 to the head chain: a head after the persisted head mark whose author is the own account
@@ -429,9 +421,9 @@ func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) error
 // rotateEnvelopes seals the new TK to every principal active after the last entry of scratch except the own
 // account (VL-5, sorted by principal id): accounts at their current identity, machines at their grant's bundle.
 func (e *Engine) rotateEnvelopes(scratch *logs.VaultLog, identity *crypto.AuthorityKeys, vault ID, epoch uint64,
-	tk crypto.Secret) ([]logs.EnvelopeRef, []delivery) {
+	tk crypto.Secret) ([]logs.EnvelopeRef, []Followup) {
 	refs := []logs.EnvelopeRef{}
-	var out []delivery
+	var out []Followup
 	payload := must(cbor.Marshal(logs.TKPayload{First: epoch, TKs: [][]byte{tk}}))
 	for _, p := range scratch.Active() {
 		if p.ID == e.ownAccount() {
@@ -444,7 +436,11 @@ func (e *Engine) rotateEnvelopes(scratch *logs.VaultLog, identity *crypto.Author
 		}
 		env := must(crypto.SCSeal(identity, bundle, logs.TKContextBytes(vault, epoch, p.ID), payload))
 		refs = append(refs, logs.EnvelopeRef{Principal: p.ID, Envelope: logs.HashOf(env)})
-		out = append(out, delivery{principal: p.ID, machine: p.Principal.Machine != nil, env: env})
+		kind := FollowEnvelope
+		if p.Principal.Machine != nil {
+			kind = FollowMachineEnvelope
+		}
+		out = append(out, Followup{Log: vaultLog(vault), Kind: kind, Target: p.ID, Payload: env})
 	}
 	return refs, out
 }

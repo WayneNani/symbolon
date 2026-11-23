@@ -13,21 +13,34 @@ import (
 
 // orgOf creates an org owned by c with its genesis and returns its id.
 func orgOf(c *client) store.ID {
-	ctx := context.Background()
-	org := randID()
-	must(c.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: org[:]})))
-	g, _ := appendEntry(0, nil)
-	must(c.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g})))
+	org, _ := orgWithGenesis(c)
 	return org
 }
 
-// join lets c redeem a fresh invitation of admin's org.
-func join(admin, c *client, org store.ID) {
+// orgWithGenesis creates an org owned by c with its genesis and returns its id and the genesis entry hash.
+func orgWithGenesis(c *client) (store.ID, []byte) {
+	ctx := context.Background()
+	org := randID()
+	must(c.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: org[:]})))
+	g, h := appendEntry(0, nil)
+	must(c.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g})))
+	return org, h
+}
+
+// invite lets c redeem a fresh invitation of admin's org; c is then invited, not admitted (SH-2).
+func invite(admin, c *client, org store.ID) {
 	ctx := context.Background()
 	secret := randBytes(16)
 	must(admin.share.CreateOrgInvite(ctx, req(&symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: randBytes(16),
 		TokenHash: auth.OrgInviteHash(secret)})))
 	must(c.share.RedeemOrgInvite(ctx, req(&symbolonv1.RedeemOrgInviteRequest{OrgId: org[:], Secret: secret})))
+}
+
+// join lets c redeem a fresh invitation of admin's org and admin admit it (role member, as after add-member).
+func join(admin, c *client, org store.ID) {
+	invite(admin, c, org)
+	must(admin.share.SetOrgMember(context.Background(), req(&symbolonv1.SetOrgMemberRequest{OrgId: org[:],
+		AccountId: c.account[:], Role: "member"})))
 }
 
 func vaultOf(c *client) store.ID {
@@ -63,7 +76,16 @@ func TestSharingConsent(t *testing.T) {
 	expect(t, "alice adds a stranger to her vault", setMember(alice, vault, bob.account, "read"), connect.CodePermissionDenied)
 	expect(t, "unknown account", peerLog(alice, randID()), connect.CodeNotFound)
 
-	org := orgOf(alice)
+	org, genesis := orgWithGenesis(alice)
+	next, _ := appendEntry(1, genesis)
+	must(alice.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: next})))
+	orgLog := func(c *client) (int, error) {
+		res, err := c.share.GetOrgLog(ctx, req(&symbolonv1.GetOrgLogRequest{OrgId: org[:]}))
+		if err != nil {
+			return 0, err
+		}
+		return len(res.Msg.GetEntries()), nil
+	}
 	expect(t, "bob reads the org log before joining", func() error {
 		_, err := bob.share.GetOrgLog(ctx, req(&symbolonv1.GetOrgLogRequest{OrgId: org[:]}))
 		return err
@@ -89,15 +111,32 @@ func TestSharingConsent(t *testing.T) {
 		t.Fatalf("a member sees the invitations: %v", got)
 	}
 
+	// Invited, not admitted (SH-2, OI-44): bob reads the genesis of the org log and its author, the owner; the owner
+	// reads bob (to compare his safety number); bob is linked to no admitted member and cannot be added to a vault.
+	dave := e.signUp("dave")
+	join(alice, dave, org)
+	orgs := must(bob.share.ListOrgs(ctx, req(&symbolonv1.ListOrgsRequest{}))).Msg.GetOrgs()
+	if len(orgs) != 1 || store.ID(orgs[0].GetId()) != org || orgs[0].GetRole() != "invited" {
+		t.Fatalf("bob's orgs: %v", orgs)
+	}
+	if n, err := orgLog(bob); err != nil || n != 1 {
+		t.Fatalf("an invited account reads %d org entries (%v), want the genesis only", n, err)
+	}
+	expect(t, "alice reads the invited bob", peerLog(alice, bob.account), 0)
+	expect(t, "invited bob reads the owner (genesis author)", peerLog(bob, alice.account), 0)
+	expect(t, "invited bob reads the member dave", peerLog(bob, dave.account), connect.CodeNotFound)
+	expect(t, "member dave reads the invited bob", peerLog(dave, bob.account), connect.CodeNotFound)
+	expect(t, "alice adds the invited bob to her vault", setMember(alice, vault, bob.account, "read"), connect.CodePermissionDenied)
+	expect(t, "carol still reads nobody", peerLog(carol, alice.account), connect.CodeNotFound)
+
+	// Admitted (role member, after add-member): the whole org log and the other members.
+	must(alice.share.SetOrgMember(ctx, req(&symbolonv1.SetOrgMemberRequest{OrgId: org[:], AccountId: bob.account[:],
+		Role: "member"})))
 	expect(t, "alice reads bob after he joined", peerLog(alice, bob.account), 0)
 	expect(t, "bob reads alice", peerLog(bob, alice.account), 0)
-	expect(t, "carol still reads nobody", peerLog(carol, alice.account), connect.CodeNotFound)
-	if _, err := bob.share.GetOrgLog(ctx, req(&symbolonv1.GetOrgLogRequest{OrgId: org[:]})); err != nil {
-		t.Fatal(err)
-	}
-	orgs := must(bob.share.ListOrgs(ctx, req(&symbolonv1.ListOrgsRequest{}))).Msg.GetOrgs()
-	if len(orgs) != 1 || store.ID(orgs[0].GetId()) != org || orgs[0].GetRole() != "member" {
-		t.Fatalf("bob's orgs: %v", orgs)
+	expect(t, "bob reads dave", peerLog(bob, dave.account), 0)
+	if n, err := orgLog(bob); err != nil || n != 2 {
+		t.Fatalf("a member reads %d org entries (%v)", n, err)
 	}
 
 	// Members cannot append to the org log (only server-side owners and admins).
@@ -127,8 +166,15 @@ func TestSharingConsent(t *testing.T) {
 	expect(t, "carol is no member", set(alice, carol.account, "member"), connect.CodeNotFound)
 	expect(t, "bob is no admin", set(bob, bob.account, "owner"), connect.CodePermissionDenied)
 	expect(t, "the last owner leaves", set(alice, alice.account, ""), connect.CodeInvalidArgument)
+	expect(t, "an unknown role", set(alice, bob.account, "boss"), connect.CodeInvalidArgument)
+	// A group manager appends to the org log (OL-3, OI-43) but does not change the mirror.
+	expect(t, "make bob a manager", set(alice, bob.account, "manager"), 0)
+	g, _ = appendEntry(2, randBytes(32))
+	_, err = bob.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g}))
+	expect(t, "a manager appends with a wrong prev", err, connect.CodeFailedPrecondition)
+	expect(t, "a manager changes the mirror", set(bob, dave.account, "admin"), connect.CodePermissionDenied)
 	expect(t, "make bob admin", set(alice, bob.account, "admin"), 0)
-	g, _ = appendEntry(1, randBytes(32))
+	g, _ = appendEntry(2, randBytes(32))
 	_, err = bob.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g}))
 	expect(t, "an admin appends with a wrong prev", err, connect.CodeFailedPrecondition)
 	expect(t, "remove bob", set(alice, bob.account, ""), 0)

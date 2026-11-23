@@ -246,7 +246,7 @@ func (x *device) contactList() error {
 // cmdOrg manages orgs (03 §6, 05 §8): create, invite, join, admit, members, remove.
 func cmdOrg(ctx context.Context, e *env, args []string) error {
 	const use = "create <name> | invite <org> | join <invitation> [--name <name>] | admit <org> | members <org> | " +
-		"remove <org> <member>"
+		"remove <org> <member> | role <org> <member> owner|admin|member"
 	fs := flags(e, "org", use)
 	name := fs.String("name", "", "local name of the joined org")
 	pos, err := parse(fs, args)
@@ -273,8 +273,41 @@ func cmdOrg(ctx context.Context, e *env, args []string) error {
 		return x.orgMembers(ctx, pos[1])
 	case pos[0] == "remove" && len(pos) == 3:
 		return x.orgRemove(ctx, pos[1], pos[2])
+	case pos[0] == "role" && len(pos) == 4:
+		return x.orgRole(ctx, pos[1], pos[2], pos[3])
 	}
 	return usageErr("org %s", use)
+}
+
+// orgRole changes the org role of a member (set-role in the quorum format, OL-6, 05 SH-10) after the user confirmed
+// the decoded change (QU-4).
+func (x *device) orgRole(ctx context.Context, name, who, role string) error {
+	r := logs.OrgRole(role)
+	switch r {
+	case logs.OrgOwner, logs.OrgAdmin, logs.OrgMember:
+	default:
+		return usageErr("role must be owner, admin or member")
+	}
+	if err := x.writable(); err != nil {
+		return err
+	}
+	org, err := x.resolveOrg(name)
+	if err != nil {
+		return err
+	}
+	id, err := x.member(ctx, who)
+	if err != nil {
+		return err
+	}
+	if !yes(x.e, fmt.Sprintf("Set the role of %s in %s to %s (org quorum, threshold 1)? [y/N] ", x.accountName(id), name,
+		role)) {
+		return sync.ErrDeclined
+	}
+	if err := x.eng.SetOrgRole(ctx, x.d, org, id, r); err != nil {
+		return err
+	}
+	fmt.Fprintf(x.e.stdout, "%s is now %s of %s.\n", who, role, name)
+	return nil
 }
 
 func checkLocalName(name string) error {
@@ -306,6 +339,9 @@ func (x *device) orgCreate(ctx context.Context, name string) error {
 }
 
 func (x *device) orgInvite(ctx context.Context, name string) error {
+	if err := x.writable(); err != nil {
+		return err
+	}
 	org, err := x.resolveOrg(name)
 	if err != nil {
 		return err
@@ -440,15 +476,19 @@ func (x *device) orgRemove(ctx context.Context, name, who string) error {
 	return nil
 }
 
-// cmdGroup sets the members of a group of an org: group set <org> <group> <member>...
+// cmdGroup sets the members (and managers) of a group of an org: group set <org> <group> <member>... [--managers
+// <member>,...]. Without --managers an existing group keeps its managers, so that a manager can change the members
+// (OL-3); a new group has none.
 func cmdGroup(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "group", "set <org> <group> <member>...")
+	const use = "set <org> <group> <member>... [--managers <member>,...]"
+	fs := flags(e, "group", use)
+	mgrs := fs.String("managers", "", "comma-separated members who may change the group's members (owners and admins only)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) < 3 || pos[0] != "set" {
-		return usageErr("group set <org> <group> <member>...")
+		return usageErr("group %s", use)
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
@@ -464,19 +504,22 @@ func cmdGroup(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if _, err := x.eng.SyncOrg(ctx, org); err != nil {
+		return err
+	}
 	group, known, err := x.groupID(org, pos[2])
 	if err != nil {
 		return err
 	}
-	var members []logs.ID
-	for _, who := range pos[3:] {
-		id, err := x.member(ctx, who)
-		if err != nil {
-			return err
-		}
-		members = append(members, id)
+	members, err := x.members(ctx, pos[3:])
+	if err != nil {
+		return err
 	}
-	if err := x.eng.SetGroup(ctx, x.d, org, group, members, nil); err != nil {
+	managers, err := x.managers(ctx, org, group, *mgrs)
+	if err != nil {
+		return err
+	}
+	if err := x.eng.SetGroup(ctx, x.d, org, group, members, managers); err != nil {
 		return err
 	}
 	if !known {
@@ -489,6 +532,38 @@ func cmdGroup(ctx context.Context, e *env, args []string) error {
 	return nil
 }
 
+// members resolves member names.
+func (x *device) members(ctx context.Context, names []string) ([]logs.ID, error) {
+	out := []logs.ID{}
+	for _, who := range names {
+		if who == "" {
+			continue
+		}
+		id, err := x.member(ctx, who)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+// managers returns the managers of a group: the comma-separated names given, or those of the group in the synced
+// org log if none are given (none for a new group).
+func (x *device) managers(ctx context.Context, org, group logs.ID, given string) ([]logs.ID, error) {
+	if given != "" {
+		return x.members(ctx, strings.Split(given, ","))
+	}
+	o, err := x.eng.SyncOrg(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	if g, ok := o.Group(group); ok {
+		return g.Managers, nil
+	}
+	return []logs.ID{}, nil
+}
+
 // member resolves a member name ("me" is the own account).
 func (x *device) member(ctx context.Context, who string) (logs.ID, error) {
 	if who == "me" {
@@ -497,7 +572,8 @@ func (x *device) member(ctx context.Context, who string) (logs.ID, error) {
 	return x.resolveAccount(ctx, who)
 }
 
-// groupID returns the id of a named group of an org, or a fresh one.
+// groupID returns the id of a group of an org by its local name, or by an id prefix of a group of the org log as
+// synced last ('org members' shows groups without a local name so), or a fresh id.
 func (x *device) groupID(org logs.ID, name string) (logs.ID, bool, error) {
 	rs, err := x.records(groupTag)
 	if err != nil {
@@ -508,6 +584,13 @@ func (x *device) groupID(org logs.ID, name string) (logs.ID, bool, error) {
 		gid, ok2 := idField(r, groupLabel)
 		if ok1 && ok2 && oid == org && r.name == name {
 			return gid, true, nil
+		}
+	}
+	if o, ok := x.eng.Org(org); ok {
+		for _, g := range o.Groups() {
+			if prefixOf(g.ID, name) {
+				return g.ID, true, nil // a group without a local name, by the id prefix 'org members' shows
+			}
 		}
 	}
 	return logs.NewID(), false, nil

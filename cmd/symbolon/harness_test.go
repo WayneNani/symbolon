@@ -47,6 +47,8 @@ type world struct {
 	mgrants    map[logs.ID][]logs.ID
 	mreqTamper func([]byte) []byte                        // rewrites machine requests the admin lists (a lying server)
 	logTamper  func(id logs.LogID, out [][]byte) [][]byte // rewrites logs account sessions read (a lying server)
+	envFail    bool                                       // TK envelope uploads to member accounts fail
+	appendFail logs.Kind                                  // appends to logs of this kind fail ("" none)
 }
 
 type memRequest struct {
@@ -514,9 +516,22 @@ func (c memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]by
 	return c.w.logTamper(id, out), nil
 }
 
+func (c memConn) PutVaultEnvelope(ctx context.Context, v, account logs.ID, seq uint64, payload []byte) (uint64, error) {
+	if err := c.w.hit(); err != nil {
+		return 0, err
+	}
+	if c.w.envFail {
+		return 0, errInjected
+	}
+	return c.Session.PutVaultEnvelope(ctx, v, account, seq, payload)
+}
+
 func (c memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {
 	if err := c.w.hit(); err != nil {
 		return err
+	}
+	if id.Kind == c.w.appendFail {
+		return errInjected
 	}
 	return c.Session.AppendLog(ctx, id, e)
 }

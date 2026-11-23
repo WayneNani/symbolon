@@ -70,7 +70,7 @@ func (v *VaultLog) checkTemporary(e *Entry, b *GrantBody) error {
 	if b.Until <= e.Time {
 		return fail("TG-1", e.Seq, ErrMalformed)
 	}
-	if b.Until-e.Time > MaxGrantLifetime {
+	if b.Until > e.Time+MaxGrantLifetime { // a time near 2^64 wraps the bound and is refused
 		return fail("TG-1", e.Seq, ErrMalformed)
 	}
 	return nil

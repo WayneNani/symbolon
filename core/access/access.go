@@ -180,7 +180,7 @@ func check(r *Request) error {
 	if r.Expiry <= r.Time {
 		return ErrRequest
 	}
-	if r.Expiry-r.Time > RequestLifetime {
+	if r.Expiry > r.Time+RequestLifetime { // a time near 2^64 wraps the bound and is refused
 		return ErrRequest
 	}
 	return checkUntil(r)
@@ -197,7 +197,7 @@ func checkUntil(r *Request) error {
 	if r.Until <= r.Time {
 		return ErrRequest
 	}
-	if r.Until-r.Time > logs.MaxGrantLifetime {
+	if r.Until > r.Time+logs.MaxGrantLifetime { // a time near 2^64 wraps the bound and is refused
 		return ErrRequest
 	}
 	return nil
@@ -273,17 +273,14 @@ func Status(v *logs.VaultLog, r *Request, now uint64) string {
 	if r.Mode != ModeBreakGlass {
 		return StatusOpen
 	}
-	bg, ok := v.BreakGlass(r.Requester.Account)
-	if !ok {
-		return StatusNoSetup
-	}
+	bg, _ := v.BreakGlass(r.Requester.Account) // without a setup the role is empty, never a request's role (AR-1)
 	if bg.Role != r.Role {
 		return StatusNoSetup
 	}
 	return StatusOpen
 }
 
-// statusErr maps a status other than open to its error.
+// statusErr maps a status other than open to its error (open has none).
 var statusErr = map[string]error{
 	StatusGranted: ErrGranted,
 	StatusMember:  ErrPrincipal,
@@ -294,11 +291,7 @@ var statusErr = map[string]error{
 // Open returns nil for an open request and the error of its status otherwise (AR-4: only an open request is
 // approved).
 func Open(v *logs.VaultLog, r *Request, now uint64) error {
-	s := Status(v, r, now)
-	if s == StatusOpen {
-		return nil
-	}
-	return statusErr[s]
+	return statusErr[Status(v, r, now)]
 }
 
 // ReleaseTime returns the time on the releasing client's own clock from which it may release a break-glass request
@@ -308,10 +301,7 @@ func ReleaseTime(v *logs.VaultLog, r *Request, setup, seen uint64) (uint64, erro
 	if r.Mode != ModeBreakGlass {
 		return 0, ErrRequest
 	}
-	bg, ok := v.BreakGlass(r.Requester.Account)
-	if !ok {
-		return 0, ErrVetoed
-	}
+	bg, _ := v.BreakGlass(r.Requester.Account) // without a setup Seq is 0, never the seq of a setup entry
 	if bg.Seq != setup {
 		return 0, ErrVetoed
 	}

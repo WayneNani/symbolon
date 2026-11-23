@@ -102,6 +102,10 @@ func TestParseRequestMalformed(t *testing.T) {
 		"trailing":      append(bytes.Clone(w), 0),
 		"too_large":     make([]byte, MaxRequestSize+1),
 		"unknown_field": mustCBOR(map[string]any{"request": mustCBOR(r), "sig": []byte{1}, "x": 1}),
+		// Well-formed but not canonical: decoded values are discarded (keys out of order, a non-minimal integer).
+		"outer_order": append(append(append(append([]byte{0xa2}, mustCBOR("request")...), mustCBOR(badSig.Request)...),
+			mustCBOR("sig")...), mustCBOR(w0(t, w).Sig)...),
+		"inner_integer": mustCBOR(wire{Request: nonMinimalV(t, badSig.Request), Sig: w0(t, w).Sig}),
 	}
 	for name, b := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -182,6 +186,13 @@ func TestVerify(t *testing.T) {
 		_, err := Verify(resign(t, &x, s.bob.d.Identity()), v, o, s.bob.log(t))
 		is(t, err, ErrNotMember)
 	})
+	t.Run("requester_claims_other_member", func(t *testing.T) {
+		// eve signs at her own position but names bob as the requester; checked against eve's log.
+		x := *r
+		x.Ref = s.ev.d.Log().Head()
+		_, err := Verify(resign(t, &x, s.ev.d.Identity()), v, o, s.ev.log(t))
+		is(t, err, ErrRequest)
+	})
 	t.Run("requester_log_mismatch", func(t *testing.T) {
 		_, err := Verify(w, v, o, s.carol.log(t))
 		is(t, err, ErrRequest)
@@ -231,9 +242,14 @@ func TestStatus(t *testing.T) {
 	want(v, r, t0, StatusOpen, nil)
 	want(v, r, r.Expiry-1, StatusOpen, nil)
 	want(v, r, r.Expiry, StatusExpired, ErrExpired)
+	want(v, r, r.Expiry+1, StatusExpired, ErrExpired)
 	want(v, bg, t0, StatusNoSetup, ErrVetoed)
 	s.setup(s.carol, logs.RoleWrite, 0)
 	want(s.vaultLog(), bg, t0, StatusNoSetup, ErrVetoed) // role differs
+	bgw, _ := s.request(t, s.bob, ModeBreakGlass, logs.RoleWrite, 0)
+	s.setup(s.bob, logs.RoleRead, 0)
+	want(s.vaultLog(), bgw, t0, StatusNoSetup, ErrVetoed) // role differs the other way
+	s.addVault(logs.TypeEndBreakGlass, logs.EndBreakGlassBody{Responder: s.bob.id()})
 	s.addVault(logs.TypeEndBreakGlass, logs.EndBreakGlassBody{Responder: s.carol.id()})
 	s.setup(s.carol, logs.RoleRead, 0)
 	want(s.vaultLog(), bg, t0, StatusOpen, nil)
@@ -259,6 +275,7 @@ func TestMayRelease(t *testing.T) {
 	}
 	is(t, MayRelease(v, bg, setup.Seq, seen, seen+wait-1), ErrWaiting)
 	ok(t, MayRelease(v, bg, setup.Seq, seen, seen+wait))
+	ok(t, MayRelease(v, bg, setup.Seq, seen, seen+wait+1))
 	is(t, MayRelease(v, bg, setup.Seq, seen, bg.Expiry), ErrExpired)
 	is(t, MayRelease(v, plain, setup.Seq, seen, seen+wait), ErrRequest)
 	is(t, MayRelease(v, bg, setup.Seq+1, seen, seen+wait), ErrVetoed)
@@ -284,6 +301,9 @@ func TestExpired(t *testing.T) {
 	got := Expired(v, t0+100)
 	if len(got) != 1 || got[0] != s.bob.id() {
 		t.Fatal("expired", got)
+	}
+	if got := Expired(v, t0+101); len(got) != 1 {
+		t.Fatal("expired later", got)
 	}
 	if until, exp := GrantExpired(v, s.bob.id(), t0+99); exp || until != t0+100 {
 		t.Fatal("bob before until", until, exp)
@@ -313,4 +333,23 @@ func TestInvariants(t *testing.T) {
 		}
 	}()
 	must(0, ErrRequest)
+}
+
+// w0 decodes a wire.
+func w0(t *testing.T, b []byte) wire {
+	t.Helper()
+	var w wire
+	ok(t, cbor.Unmarshal(b, &w))
+	return w
+}
+
+// nonMinimalV re-encodes the "v": 1 of an encoded request with a non-minimal integer (0x18 0x01).
+func nonMinimalV(t *testing.T, enc []byte) []byte {
+	t.Helper()
+	i := bytes.Index(enc, []byte{0x61, 'v', 0x01})
+	if i < 0 {
+		t.Fatal("no v")
+	}
+	out := append(bytes.Clone(enc[:i]), 0x61, 'v', 0x18, 0x01)
+	return append(out, enc[i+3:]...)
 }

@@ -217,7 +217,7 @@ func (e *Engine) run(ctx context.Context, fn func(w *ClientState) error) error {
 	e.call = &call{ctx: ctx, w: w, fetched: map[ID]bool{}, orgs: map[ID]bool{}}
 	defer func() { e.call = nil }()
 	if err := fn(w); err != nil {
-		return err
+		return surface(err)
 	}
 	w.Counter = e.st.Counter + 1
 	if err := e.save(w); err != nil {
@@ -513,6 +513,11 @@ func (e *Engine) fetchLog(ctx context.Context, id logs.LogID, seq uint64) ([]*lo
 	if err != nil {
 		return nil, err
 	}
+	return decodeEntries(raw)
+}
+
+// decodeEntries decodes served log entries (LV-1 format checks).
+func decodeEntries(raw [][]byte) ([]*logs.Entry, error) {
 	out := make([]*logs.Entry, 0, len(raw))
 	for _, b := range raw {
 		en, err := logs.Decode(b)
@@ -572,7 +577,11 @@ func (e *Engine) fetchPeer(c *call, id ID) (*logs.AccountLog, error) {
 	if !ok {
 		p = NewLogReplica(id)
 	}
-	served, err := e.fetchLog(c.ctx, accountLog(id), from(p.Log().Len()))
+	raw, err := e.cfg.Transport.GetLog(c.ctx, accountLog(id), from(p.Log().Len()))
+	if err != nil {
+		return nil, &peerLogError{account: id, err: err}
+	}
+	served, err := decodeEntries(raw)
 	if err != nil {
 		return nil, err
 	}

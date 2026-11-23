@@ -1,0 +1,24 @@
+package mobile
+
+import (
+	"testing"
+
+	"github.com/WayneNani/symbolon/internal/vaultapp"
+)
+
+// TestCodes pins the codes and states of the surface to those of internal/vaultapp, which produces them.
+func TestCodes(t *testing.T) {
+	pairs := [][2]string{
+		{CodeLocked, string(vaultapp.CodeLocked)}, {CodeNotFound, string(vaultapp.CodeNotFound)},
+		{CodeIntegrity, string(vaultapp.CodeIntegrity)}, {CodeInvalid, string(vaultapp.CodeInvalid)},
+		{CodeUnavailable, string(vaultapp.CodeUnavailable)}, {CodeCancelled, string(vaultapp.CodeCancelled)},
+		{CodeUnlockFailed, string(vaultapp.CodeUnlockFailed)}, {CodeWithheld, string(vaultapp.CodeWithheld)},
+		{CodeQuota, string(vaultapp.CodeQuota)}, {CodeUnknown, string(vaultapp.CodeUnknown)},
+		{StateLocked, vaultapp.Locked}, {StateUnlocked, vaultapp.Unlocked},
+	}
+	for _, p := range pairs {
+		if p[0] != p[1] {
+			t.Fatalf("%q is %q in vaultapp", p[0], p[1])
+		}
+	}
+}

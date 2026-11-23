@@ -15,6 +15,7 @@ specification in `spec/`.
 | `core/sharelink` | External share links (spec/08): link format, key schedule, meta and content, Create/Opener (strict package) |
 | `core/health` | Password health (spec/10): strength estimate, reuse via keyed hashes, Pwned Passwords range parser and encrypted cache, TOTP/passkey site list (strict package, no I/O; the range request is an injected fetcher) |
 | `core/sshagent` | Read-only SSH agent (spec/09): protocol, session bindings, rules per request, lock, lifetime, confirmation cache (strict package, no operating-system code) |
+| `core/autofill` | Matching of item URLs against the app or web page of an autofill request (spec/04 §1.2 AF-1…AF-7): exact host, port and scheme rules, `androidapp://` ids (strict package, no I/O) |
 | `internal/agentsock` | Agent transport (spec/09 SA-10, SA-21): socket path and permissions, stale sockets, peer UID check, process hardening; system calls in `internal/agentsock/sysdep`, one file per platform (gobco ≥ 95 % for `internal/agentsock`) |
 | `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
@@ -22,7 +23,8 @@ specification in `spec/`.
 | `internal/testvectors` | Generator for `spec/test-vectors/*.json` |
 | `server/` | API server (AGPL-3.0, see `server/LICENSE`) |
 | `cmd/symbolon` | CLI |
-| `internal/vaultapp` | Logic of the desktop app without Wails or cgo: device record, pairing, unlock and lock, sync, the narrow bindings (`Bindings`, golden-tested), clipboard clearing (`docs/desktop.md`) |
+| `internal/vaultapp` | Logic of the desktop and mobile apps without Wails, gomobile or cgo: device record, pairing, unlock and lock, sync, the narrow bindings (`Bindings`, golden-tested), the two-step autofill surface (`Autofill`), clipboard clearing (`docs/desktop.md`) |
+| `mobile/` | gomobile surface of the core for the mobile apps (AP 3.1, `docs/android.md`): a thin layer over `internal/vaultapp` with bindable types only, golden test of the exports (`mobile/testdata/api.golden`), gobco ≥ 95 %; bound to an `.aar` by `make android-aar` from the module `android/gobind` |
 | `internal/keystore` | Key stores of the platform secret (spec/07 §2.4): Secret Service logic over a small interface, explicit file fallback |
 | `desktop/` | Desktop app (own Go module, cgo, Wails v2): shell, D-Bus adapters (Secret Service, logind), CSP headers; built by `make desktop` in a container, checked by `make desktop-check` |
 | `ui/` | Shared React UI of the desktop app and the browser extension (own npm package, see `ui/README.md`) |
@@ -61,8 +63,8 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
    ≥ 95 % per package, and every decision with two or more conditions has a test table marked
    `// MC/DC: <function>: <decision>` whose rows show, for each condition, a pair that differs only in that condition
    and flips the outcome (security-relevant decisions are better split into single conditions, as in the strict
-   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/keystore` and `internal/vaultapp`
-   ≥ 95 %) and `make condcov-server` (every
+   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/keystore`, `internal/vaultapp` and
+   `mobile` ≥ 95 %) and `make condcov-server` (every
    `server/` package except `internal/e2e` and `internal/testdb`, ≥ 95 %, against a real Postgres: it refuses to run
    without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). A condition no test can reach is removed by simplifying
    the code, not by contorting a test; a failure that cannot happen with the inputs the code prepared itself (a

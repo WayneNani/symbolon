@@ -52,8 +52,12 @@ type Config struct {
 	IdleTimeout time.Duration
 	// ClipboardTimeout clears copied values after this long; 0 means DefaultClipboardTimeout.
 	ClipboardTimeout time.Duration
-	// Platform is "linux", "mac" or "windows".
+	// Platform is "linux", "mac", "windows" or "android".
 	Platform string
+	// Storage is the key storage the device registers (DV-2): logs.StorageHardware when the key store keeps the
+	// platform secret behind a hardware key with user authentication (Android Keystore, 07 §2.5), else ""
+	// (logs.StorageSoftware).
+	Storage string
 }
 
 // App is the desktop app's backend: one device, its lock state and the narrow operations of the bindings. All
@@ -90,6 +94,9 @@ func New(cfg Config) *App {
 	}
 	if cfg.OnLock == nil {
 		cfg.OnLock = func(string) {}
+	}
+	if cfg.Storage == "" {
+		cfg.Storage = logs.StorageSoftware
 	}
 	return &App{cfg: cfg, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout}}
 }
@@ -244,9 +251,10 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	return a.newSession(rec, k, sk, d, conn)
 }
 
-// options are the account options of this device (07 KS-4: storage "software").
+// options are the account options of this device (07 KS-4: storage "software" unless the key store is hardware,
+// 07 §2.5).
 func (a *App) options(ps crypto.Secret, name string) account.Options {
-	return account.Options{Platform: ps, Storage: logs.StorageSoftware, Name: name, Now: a.now}
+	return account.Options{Platform: ps, Storage: a.cfg.Storage, Name: name, Now: a.now}
 }
 
 // newSession opens the engine of a restored or just paired device.

@@ -116,6 +116,38 @@ SSHRules      = { ?confirm: true, ?hosts: [ { key: bytes, ?ca: true } ], ?namesp
   server cannot swap an older revision for another validly signed revision with the same number (for example the
   loser of a race, SY-3), reorder revisions or present a revision of another item as history (§6).
 
+### 1.2 Matching for autofill (AP 3.1, implemented in `core/autofill`)
+
+Autofill offers a login only to the app or web page it belongs to. The matching is local, runs on the decrypted
+index only (CS-6) and uses only `urls` (IT-8); no request leaves the device. Matching is exact, never fuzzy: a
+credential that is offered to the wrong origin is a phishing loss, a credential that is not offered costs a tap.
+
+- AF-1 (targets): a request names exactly one target. A **web target** is an origin `scheme://host[:port]` with
+  scheme `https` or `http`, without user info, path, query or fragment; the host is an ASCII host name (labels of
+  `a-z 0-9 -`, 1…63 bytes, at most 253 bytes in all, compared lowercase without a trailing dot) or an IPv4 address.
+  An **app target** is a platform application id (Android package name) of 1…255 bytes of `A-Z a-z 0-9 _ .`
+  without empty segments. Anything else is rejected (`autofill.ErrTarget`).
+- AF-2 (who vouches for a web target): the platform layer passes a web target only when the requesting app is a
+  browser the app trusts to report the page's origin (Android: a fixed list of browser packages, `docs/android.md`).
+  For every other app it passes the app target; a web domain that an ordinary app reports for its own views is
+  ignored (it could claim any domain).
+- AF-3 (web match): an item URL with scheme `https` or `http` matches a web target if its host equals the target's
+  host and its port equals the target's port, both after AF-1 normalisation and with the scheme's default port
+  (443, 80) written as absent. Scheme: a target `https` matches item URLs `https` and `http`; a target `http`
+  matches only `http` (a credential saved for `https` is never offered to a cleartext page). An item URL without
+  `://` is read as `https://` followed by the URL. Subdomains do not match (a list of public suffixes would be
+  needed to do that safely); the user adds every host as a URL of its own.
+- AF-4 (app match): an item URL `androidapp://<id>` (scheme compared case-insensitively, one trailing `/` ignored)
+  matches the app target `<id>` exactly, case-sensitively. Web and app targets never match each other's URLs; there is
+  no mapping between package names and domains.
+- AF-5 (what matches): only live (not trashed), supported items of type `login` match; recognised URLs that do not
+  parse never match.
+- AF-6 (two steps): the lookup returns, per matching item, only its id, title and user name (the first `username`
+  field). The secret (the first `password` field) is released only for one item the user picked, and only after the
+  match of AF-3/AF-4 is checked again for the same target; an item that does not match is `not-found`.
+- AF-7 (unlocked only): both steps need an unlocked app; a locked app answers `locked` and the platform layer asks
+  the user to unlock first.
+
 ## 2. Vault head
 
 ```

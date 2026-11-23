@@ -1,0 +1,72 @@
+# gomobile surface of package mobile (go test -run API -update ./mobile)
+const CodeCancelled = "cancelled"
+const CodeIntegrity = "integrity"
+const CodeInvalid = "invalid"
+const CodeLocked = "locked"
+const CodeNotFound = "not-found"
+const CodeQuota = "quota"
+const CodeUnavailable = "unavailable"
+const CodeUnknown = "unknown"
+const CodeUnlockFailed = "unlock-failed"
+const CodeWithheld = "withheld"
+const KeyStoreCancelled = "keystore-cancelled"
+const KeyStoreNotFound = "keystore-not-found"
+const KeyStoreUnavailable = "keystore-unavailable"
+const StateLocked = "locked"
+const StateUnlocked = "unlocked"
+func (*App).AutofillCandidates(string, string) (*CandidateList, error)
+func (*App).AutofillLogin(string, string, string) (*Login, error)
+func (*App).AwaitPairing() (error)
+func (*App).CancelPairing() (error)
+func (*App).CopyField(string, string) (int, error)
+func (*App).CopyTotpCode(string) (int, error)
+func (*App).Item(string) (*Item, error)
+func (*App).ListItems(string, string, string, string) (*ItemList, error)
+func (*App).Lock() ()
+func (*App).LockState() (string)
+func (*App).OpenURL(string, int) (error)
+func (*App).Overview() (*Overview, error)
+func (*App).RevealField(string, string) (string, error)
+func (*App).SetFavorite(string, bool) (error)
+func (*App).Setup() (*Setup, error)
+func (*App).StartPairing(string, string, string) (string, error)
+func (*App).SyncNow() (*SyncStatus, error)
+func (*App).SyncStatus() (*SyncStatus, error)
+func (*App).TotpCode(string) (*TotpCode, error)
+func (*App).Unlock() (error)
+func (*CandidateList).Get(int) (*Candidate)
+func (*CandidateList).Len() (int)
+func (*FieldList).Get(int) (*Field)
+func (*FieldList).Len() (int)
+func (*ItemList).Get(int) (*ItemSummary)
+func (*ItemList).Len() (int)
+func (*StringList).Get(int) (string)
+func (*StringList).Len() (int)
+func (*VaultList).Get(int) (*Vault)
+func (*VaultList).Len() (int)
+func Open(string, KeyStore, Clipboard, URLOpener, LockListener) (*App, error)
+interface Clipboard.GetText() (string, error)
+interface Clipboard.SetSensitiveText(string) (error)
+interface KeyStore.Create(string) ([]byte, error)
+interface KeyStore.Delete(string) (error)
+interface KeyStore.Hardware() (bool)
+interface KeyStore.Kind() (string)
+interface KeyStore.Load(string) ([]byte, error)
+interface LockListener.LockChanged(string) ()
+interface URLOpener.OpenURL(string) (error)
+type App struct {}
+type Candidate struct {ItemID string; Title string; Username string}
+type CandidateList struct {}
+type Field struct {ID string; Kind string; Label string; Concealed bool; Value string}
+type FieldList struct {}
+type Item struct {ID string; VaultID string; Type string; Title string; URLs *StringList; Fields *FieldList; Notes string; Tags *StringList; HasTotp bool; TotpIssuer string; TotpAccount string; PasskeyRPID string; Favorite bool; Versions int64; ModifiedBy string}
+type ItemList struct {}
+type ItemSummary struct {ID string; VaultID string; Type string; Title string; Subtitle string; Badges *StringList; Favorite bool; CopyFieldID string}
+type Login struct {Username string; Password string}
+type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList}
+type Setup struct {Kind string; KeyStore string; Code string}
+type StringList struct {}
+type SyncStatus struct {State string; LastSync string; Problem string; Device string; FailedVaults int; MaintenancePending bool}
+type TotpCode struct {Code string; Period int64; ValidUntil int64}
+type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool}
+type VaultList struct {}

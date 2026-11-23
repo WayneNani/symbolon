@@ -1,0 +1,337 @@
+package mobile
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"path/filepath"
+	stdsync "sync"
+	"testing"
+	"time"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/vaultapp"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
+)
+
+// The test world: one memserver, a manual clock and the account's existing device ("laptop", a genesis device as
+// the CLI creates it). No network: every transport is the in-process memserver. internal/vaultapp tests the logic
+// with fault injection; these tests check the translation of the surface.
+
+const (
+	origin = "https://vault.example.org"
+	handle = "alice"
+)
+
+type world struct {
+	t      testing.TB
+	ctx    context.Context
+	clock  *fakeClock
+	srv    *memserver.Server
+	laptop *device
+}
+
+type device struct {
+	w   *world
+	d   *account.Device
+	eng *sync.Engine
+}
+
+func newWorld(t testing.TB) *world {
+	t.Helper()
+	w := &world{t: t, ctx: context.Background(), clock: &fakeClock{now: time.Unix(1_800_000_000, 0)}}
+	w.srv = memserver.New(w.now)
+	d, out, err := account.Create(account.Options{Platform: bytes.Repeat([]byte{7}, 32),
+		Storage: logs.StorageSoftware, Name: "laptop", Now: w.now})
+	must(t, err)
+	_, codes, err := d.AddRecoveryCodes()
+	must(t, err)
+	eng, err := sync.Open(sync.Config{Transport: w.srv.Session(d.Log().Account()), Store: sync.NewMemStore(),
+		StateKey: bytes.Repeat([]byte{0x17}, 32), Account: d, Holder: d.Authority(), Server: origin,
+		Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: w.now})
+	must(t, err)
+	must(t, eng.Publish(w.ctx, out))
+	must(t, eng.Publish(w.ctx, codes))
+	_, err = eng.LoadKeyring(w.ctx, d)
+	must(t, err)
+	w.srv.SetHandle(d.Log().Account(), handle)
+	w.laptop = &device{w: w, d: d, eng: eng}
+	return w
+}
+
+func (w *world) now() uint64 { return uint64(w.clock.Now().Unix()) } //nolint:gosec // test clock after 1970
+
+func (o *device) personal() logs.ID {
+	pv, _ := o.d.Log().PersonalVault()
+	return pv
+}
+
+// put writes new items into the personal vault in one head.
+func (o *device) put(ps ...*items.Plain) {
+	t, ctx, v := o.w.t, o.w.ctx, o.personal()
+	t.Helper()
+	_, err := o.eng.SyncVault(ctx, v)
+	must(t, err)
+	pos, epoch := o.eng.Position(v)
+	tk, err := o.eng.Keys().TK(items.ID(v), epoch)
+	must(t, err)
+	sealed := make([]*items.Sealed, 0, len(ps))
+	for _, p := range ps {
+		k := o.eng.VaultState(v).NextRevisionKey(items.ID(logs.NewID()))
+		s, err := items.Seal(k, tk, o.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos,
+			Author: o.eng.Author()}, p)
+		must(t, err)
+		sealed = append(sealed, s)
+	}
+	step, err := o.eng.NextHead(v, o.d.Identity(), sealed)
+	must(t, err)
+	_, err = o.eng.WriteHead(ctx, v, step, sealed)
+	must(t, err)
+}
+
+func (o *device) approve(code string) error {
+	if _, err := o.eng.SyncAccount(o.w.ctx); err != nil {
+		return err
+	}
+	return o.eng.ApprovePairing(o.w.ctx, o.d, code, func(*account.PairingRequest) bool { return true })
+}
+
+// memNet is the connector over the memserver; down makes every call fail as unreachable.
+type memNet struct {
+	w    *world
+	down bool
+}
+
+var errDown = errors.New("server down")
+
+func (n *memNet) Anonymous(context.Context, string) (sync.Transport, error) {
+	return n.w.srv.Session(logs.ID{}), nil
+}
+
+func (n *memNet) SignIn(_ context.Context, _ string, acct, _ logs.ID, _ *crypto.AuthorityKeys) (vaultapp.Conn, error) {
+	if n.down {
+		return nil, errDown
+	}
+	return n.w.srv.Session(acct), nil
+}
+
+func (n *memNet) Resolve(context.Context, string, string) (logs.ID, error) {
+	return n.w.laptop.d.Log().Account(), nil
+}
+
+// fakeClock fires timers when the test advances it; Sleep advances it and runs onSleep once.
+type fakeClock struct {
+	mu      stdsync.Mutex
+	now     time.Time
+	timers  []*fakeTimer
+	onSleep func()
+}
+
+type fakeTimer struct {
+	c    *fakeClock
+	at   time.Time
+	f    func()
+	done bool
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) AfterFunc(d time.Duration, f func()) vaultapp.Timer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &fakeTimer{c: c, at: c.now.Add(d), f: f}
+	c.timers = append(c.timers, t)
+	return t
+}
+
+func (t *fakeTimer) Stop() bool {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	pending := !t.done
+	t.done = true
+	return pending
+}
+
+func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
+	c.mu.Lock()
+	hook := c.onSleep
+	c.onSleep = nil
+	c.mu.Unlock()
+	c.advance(d)
+	if hook != nil {
+		hook()
+	}
+	return ctx.Err()
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	var due []*fakeTimer
+	for _, t := range c.timers {
+		if !t.done && !t.at.After(c.now) {
+			t.done = true
+			due = append(due, t)
+		}
+	}
+	c.mu.Unlock()
+	for _, t := range due {
+		t.f()
+	}
+}
+
+// fakeKeys is the app's KeyStore: secrets in memory, errors on demand.
+type fakeKeys struct {
+	mu        stdsync.Mutex
+	hardware  bool
+	secrets   map[string][]byte
+	loadErr   error
+	createErr error
+	deleteErr error
+	short     bool
+	loads     int
+}
+
+func newKeys() *fakeKeys { return &fakeKeys{secrets: map[string][]byte{}} }
+
+func (k *fakeKeys) Kind() string   { return "android-keystore" }
+func (k *fakeKeys) Hardware() bool { return k.hardware }
+
+func (k *fakeKeys) Create(id string) ([]byte, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.createErr != nil {
+		return nil, k.createErr
+	}
+	s := bytes.Repeat([]byte{byte(len(k.secrets) + 1)}, 32)
+	k.secrets[id] = s
+	return bytes.Clone(s), nil
+}
+
+func (k *fakeKeys) Load(id string) ([]byte, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.loads++
+	if k.loadErr != nil {
+		return nil, k.loadErr
+	}
+	s, ok := k.secrets[id]
+	if !ok {
+		return nil, errors.New(KeyStoreNotFound)
+	}
+	if k.short {
+		return bytes.Clone(s[:16]), nil
+	}
+	return bytes.Clone(s), nil
+}
+
+func (k *fakeKeys) Delete(id string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	delete(k.secrets, id)
+	return k.deleteErr
+}
+
+type fakeClip struct {
+	mu   stdsync.Mutex
+	text string
+}
+
+func (c *fakeClip) SetSensitiveText(s string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.text = s
+	return nil
+}
+
+func (c *fakeClip) GetText() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.text, nil
+}
+
+func (c *fakeClip) get() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.text
+}
+
+type fakeOpener struct{ opened []string }
+
+func (o *fakeOpener) OpenURL(u string) error {
+	o.opened = append(o.opened, u)
+	return nil
+}
+
+type fakeListener struct {
+	mu     stdsync.Mutex
+	states []string
+}
+
+func (l *fakeListener) LockChanged(s string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.states = append(l.states, s)
+}
+
+// phone is the mobile app under test with its fakes.
+type phone struct {
+	w    *world
+	dir  string
+	app  *App
+	keys *fakeKeys
+	clip *fakeClip
+	urls *fakeOpener
+	lock *fakeListener
+	net  *memNet
+}
+
+func (w *world) phone() *phone {
+	p := &phone{w: w, dir: filepath.Join(w.t.TempDir(), "files", "symbolon"), keys: newKeys(), clip: &fakeClip{},
+		urls: &fakeOpener{}, lock: &fakeListener{}, net: &memNet{w: w}}
+	app, err := open(p.dir, p.keys, p.clip, p.urls, p.lock, p.net, w.clock)
+	must(w.t, err)
+	p.app = app
+	return p
+}
+
+// pair pairs the phone with the laptop: start, the laptop approves while the phone waits, await.
+func (p *phone) pair() {
+	p.w.t.Helper()
+	code, err := p.app.StartPairing(origin, handle, "Pixel")
+	must(p.w.t, err)
+	p.w.clock.mu.Lock()
+	p.w.clock.onSleep = func() { must(p.w.t, p.w.laptop.approve(code)) }
+	p.w.clock.mu.Unlock()
+	must(p.w.t, p.app.AwaitPairing())
+}
+
+func must(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantCode(t testing.TB, err error, code string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("want %s, got no error", code)
+	}
+	if err.Error() != code {
+		t.Fatalf("want %s, got %v", code, err)
+	}
+}
+
+func login(title, url, user, password string) *items.Plain {
+	return &items.Plain{Type: items.TypeLogin, Title: title, URLs: []string{url}, Fields: []items.Field{
+		{Kind: items.KindUsername, Value: user}, {Kind: items.KindPassword, Value: password}}}
+}

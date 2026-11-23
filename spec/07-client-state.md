@@ -169,6 +169,29 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
   file `favorites` of the data directory holds `CAEAD(K_state, "client-state", {holder, file: "favorites",
   counter: 0}, CBOR [item id, …])` (CS-2), the ids sorted, at most 4096.
 
+### 2.5 Platform secret of the Android app (AP 3.4)
+
+The Android app is a device authority of its own like the desktop app (§2.4): its data directory lies in the
+app's private storage and is excluded from backups and device transfer; `KEK_dev`, the wraps of §2.2 and the sealed
+saved device are derived and stored as there. Its key store implements the `KeyStore` interface of the gomobile
+surface (`mobile/`), which `internal/vaultapp` uses as a `keystore.Store` (kind `"android-keystore"`).
+
+- KA-1 (key): an HMAC-SHA-256 key in the Android Keystore under the alias `symbolon-platform-<store id>`, generated in
+  StrongBox when the device has one (else in the TEE), never exportable, with user authentication for **every** use
+  (`setUserAuthenticationParameters(0, BIOMETRIC_STRONG | DEVICE_CREDENTIAL)`) and only while the device is
+  unlocked (`setUnlockedDeviceRequired`).
+- KA-2 (secret): `platform_secret = HMAC-SHA-256(key, "symbolon/android/platform-secret/v1" ‖ store id)` (32
+  bytes), computed after a `BiometricPrompt` whose `CryptoObject` carries the `Mac` (02 §7: "an HMAC with a
+  StrongBox key bound to user authentication"). Nothing else is stored: the key is the only state, and the secret
+  exists in memory only while the app is unlocked (KS-5). Creating the device runs the prompt once as well.
+- KA-3 (storage): the device registers `storage = "hardware"` (DV-2) when the key lives in secure hardware
+  (StrongBox or TEE, `KeyInfo`), else `"software"` (an emulator without a hardware key store).
+- KA-4 (lock): KS-5 applies; the app locks after 5 minutes without a call, when the screen turns off and on the
+  user's request. A cancelled prompt is `cancelled` and retried only on a new user action.
+- KA-5 (limits): the device PIN or password is an accepted authenticator, so whoever knows it can unlock; for that
+  reason the key is not invalidated when a fingerprint is enrolled (it would only lock the owner out). A rooted or
+  otherwise compromised device stays outside the threat model (00).
+
 ## 3. Protection
 
 - CS-2: the state file and every local cache file (log entries, signed heads, item blobs, envelopes, the decrypted

@@ -146,6 +146,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `past_members` | every vault and org an account has ever been a member of (triggers on the mirror, backfilled from the audit trail): their logs can name it, so its account log stays when it is deleted and their members keep reading it (spec/05 §15.1 AD-5) | none |
 | `former_peers` | (reader, account) pairs that stopped sharing any vault and any org (triggers on the mirror): the reader keeps reading the account's log up to `upto`, its length at that moment (spec/05 SH-2a, OI-59); appends to an account log and the recording are serialised by advisory locks; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
 | `former_vault_members` | (vault, account) pairs whose mirror membership ended while other members remained (trigger on `vault_members`): every current member of the vault reads the account's log up to `upto`, its length at that moment (spec/05 SH-2b, OI-80); recorded under the same locks as `former_peers`; deleted with the vault; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
+| `access_requests` | access and break-glass requests (spec/15 §4, migration 00015): vault, id, requester, opaque signed wire ≤ 16 KiB, server time, expiry (capped at 8 days, kept one day after); ≤ 8 live per requester, ≤ 32 per vault; only an account sharing an org with an admin of the vault stores one; go with the vault and the requester's deletion | the vault's admins and the requester select live rows; stored and deleted through `put_access_request()`, `delete_access_request()` |
 
 ## RPCs
 
@@ -168,6 +169,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | SetVaultMember, PutVaultEnvelope, CreateOrg, AppendOrgLogEntry, SetOrgMember, CreateOrgInvite, RedeemOrgInvite | vault.write |
 | OrgRelayService (org owners and admins, spec/13 §2) | PutOrgProposal, PutOrgApproval, DeleteOrgProposal | vault.write |
 | | ListOrgProposals | vault.read |
+| AccessService (spec/15 §4: accounts sharing an org with an admin of the vault store, its admins list) | PutAccessRequest, DeleteAccessRequest | vault.write |
+| | ListAccessRequests, ListOwnAccessRequests | vault.read |
 | ShareLinkService (only with `SYMBOLON_SHARE_DIR`) | CreateShareLink, RevokeShareLink | account.write |
 | | ListShareLinks | account.read |
 | | OpenShareLink | public (own rate limit, 10 failures lock a share) |
@@ -265,6 +268,10 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | PutOrgApproval of the owner's proposal | sign-in | allow | deny | deny | deny | deny | deny |
 | ListOrgProposals of the owner's org | sign-in | allow | allow | deny | deny | deny | deny |
 | DeleteOrgProposal of an owner's proposal | sign-in | allow | deny | deny | deny | deny | deny |
+| PutAccessRequest for the owner's vault | sign-in | allow | deny | allow | allow | deny | deny |
+| ListAccessRequests of the owner's vault | sign-in | allow | allow | deny | deny | deny | deny |
+| ListOwnAccessRequests | sign-in | allow | allow | allow | allow | allow | deny |
+| DeleteAccessRequest of a reader's request | sign-in | allow | deny | allow | absent | absent | deny |
 | CreateShareLink for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | ListShareLinks of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | RevokeShareLink of an owner's share link | sign-in | allow | deny | absent | absent | absent | deny |

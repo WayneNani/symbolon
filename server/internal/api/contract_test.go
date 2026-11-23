@@ -58,6 +58,8 @@ var boundedLists = map[protoreflect.FullName]string{
 	"symbolon.v1.EmergencyService.ListEmergencyRequests": "at most 256 requests (limit in the query)",
 	"symbolon.v1.EmergencyService.ListEmergencyReleases": "at most 16 releases: one per trustee and request",
 	"symbolon.v1.OrgRelayService.ListOrgProposals":       "at most 32 live proposals per org, one approval per member",
+	"symbolon.v1.AccessService.ListAccessRequests":       "at most 32 live requests per vault",
+	"symbolon.v1.AccessService.ListOwnAccessRequests":    "at most 8 live requests per requester",
 }
 
 // appMethods returns every method of every service under proto/symbolon. A proto file that is not linked into

@@ -147,6 +147,7 @@ type services struct {
 	attach  symbolonv1connect.AttachmentServiceClient
 	emerg   symbolonv1connect.EmergencyServiceClient
 	relay   symbolonv1connect.OrgRelayServiceClient
+	access  symbolonv1connect.AccessServiceClient
 }
 
 // newSession returns a session without credentials whose Connect clients sign requests once it has some.
@@ -175,6 +176,7 @@ func (c *Client) newSession() *Session {
 		attach:  symbolonv1connect.NewAttachmentServiceClient(hc, c.origin, opts...),
 		emerg:   symbolonv1connect.NewEmergencyServiceClient(hc, c.origin, opts...),
 		relay:   symbolonv1connect.NewOrgRelayServiceClient(hc, c.origin, opts...),
+		access:  symbolonv1connect.NewAccessServiceClient(hc, c.origin, opts...),
 	}
 	return s
 }

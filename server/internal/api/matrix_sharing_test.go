@@ -50,7 +50,31 @@ func sharingCalls(t *testing.T, e *env, owner, reader, writer, stranger *client,
 		return id
 	}
 	held := proposal()
+	accessReq := func(c *client) []byte {
+		id := randBytes(16)
+		must(c.access.PutAccessRequest(ctx, req(&symbolonv1.PutAccessRequestRequest{VaultId: vault[:], RequestId: id,
+			Request: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})))
+		return id
+	}
 	return map[string]call{
+		"PutAccessRequest for the owner's vault": {"symbolon.v1.AccessService.PutAccessRequest", func(ctx context.Context, p *client) error {
+			_, err := p.access.PutAccessRequest(ctx, req(&symbolonv1.PutAccessRequestRequest{VaultId: vault[:], RequestId: randBytes(16),
+				Request: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}))
+			return err
+		}},
+		"ListAccessRequests of the owner's vault": {"symbolon.v1.AccessService.ListAccessRequests", func(ctx context.Context, p *client) error {
+			_, err := p.access.ListAccessRequests(ctx, req(&symbolonv1.ListAccessRequestsRequest{VaultId: vault[:]}))
+			return err
+		}},
+		"ListOwnAccessRequests": {"symbolon.v1.AccessService.ListOwnAccessRequests", func(ctx context.Context, p *client) error {
+			_, err := p.access.ListOwnAccessRequests(ctx, req(&symbolonv1.ListOwnAccessRequestsRequest{}))
+			return err
+		}},
+		"DeleteAccessRequest of a reader's request": {"symbolon.v1.AccessService.DeleteAccessRequest", func(ctx context.Context, p *client) error {
+			_, err := p.access.DeleteAccessRequest(ctx, req(&symbolonv1.DeleteAccessRequestRequest{VaultId: vault[:],
+				RequestId: accessReq(reader)}))
+			return err
+		}},
 		"PutOrgProposal for the owner's org": {"symbolon.v1.OrgRelayService.PutOrgProposal", func(ctx context.Context, p *client) error {
 			_, err := p.relay.PutOrgProposal(ctx, req(&symbolonv1.PutOrgProposalRequest{OrgId: org[:], ProposalId: randBytes(16),
 				Payload: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}))

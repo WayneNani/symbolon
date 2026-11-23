@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// AccessService relays access requests and break-glass requests to the admins of an org-owned vault (spec/15 §2,
+// §3, §4, AP 3.10). A request is opaque bytes signed by the requester; the vault's admins check it against their
+// validated logs (AR-3) and approve it with an ordinary grant in the vault log. The server verifies nothing.
+//
+// Server-side rules (AR-8): only an account that shares an org with an admin of the vault (server-side mirror)
+// stores a request for it; at most 8 live requests per requester and 32 per vault, 16 KiB each; a request lives
+// until it is deleted or one day after the requester's expiry (capped at 8 days from storing). The vault's mirror
+// admins list and delete; the requester lists and deletes its own.
+service AccessService {
+  // PutAccessRequest stores a request of the caller for a vault under its id (the request's nonce).
+  rpc PutAccessRequest(PutAccessRequestRequest) returns (PutAccessRequestResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // ListAccessRequests returns the live requests of a vault the caller administers, oldest first.
+  rpc ListAccessRequests(ListAccessRequestsRequest) returns (ListAccessRequestsResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // ListOwnAccessRequests returns the caller's own live requests, oldest first.
+  rpc ListOwnAccessRequests(ListOwnAccessRequestsRequest) returns (ListOwnAccessRequestsResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // DeleteAccessRequest deletes a request (approved, denied, or withdrawn by its requester).
+  rpc DeleteAccessRequest(DeleteAccessRequestRequest) returns (DeleteAccessRequestResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+}
+
+message PutAccessRequestRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes request_id = 2 [(buf.validate.field).bytes.len = 16];
+  // Deterministic CBOR of the request wire (spec/15 §2), at most 16 KiB.
+  bytes request = 3 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 16384
+  }];
+  google.protobuf.Timestamp expires_at = 4 [(buf.validate.field).required = true];
+}
+
+message PutAccessRequestResponse {}
+
+message ListAccessRequestsRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message AccessRequest {
+  bytes request_id = 1;
+  bytes vault_id = 2;
+  // The account that stored the request (a hint; the request names its requester).
+  bytes requester_id = 3;
+  bytes request = 4;
+  // The server's time of storing (a server claim).
+  google.protobuf.Timestamp created_at = 5;
+}
+
+message ListAccessRequestsResponse {
+  repeated AccessRequest requests = 1;
+}
+
+message ListOwnAccessRequestsRequest {}
+
+message ListOwnAccessRequestsResponse {
+  repeated AccessRequest requests = 1;
+}
+
+message DeleteAccessRequestRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes request_id = 2 [(buf.validate.field).bytes.len = 16];
+}
+
+message DeleteAccessRequestResponse {}

@@ -152,3 +152,92 @@ func TestDeleteFormerMember(t *testing.T) {
 		t.Fatal("clone lost the deletion")
 	}
 }
+
+// TestFormerCoMembers mirrors migration 00012 (spec/05 SH-2a): the cut-off is the other account's log length when
+// the last shared vault or admitted org membership ended, in both directions; it only grows; invitations never
+// count; a deleted account's cut-offs go (AD-5 alone).
+func TestFormerCoMembers(t *testing.T) {
+	ctx := context.Background()
+	s := memserver.New(func() uint64 { return 1000 })
+	a, b, c := logs.ID{1}, logs.ID{2}, logs.ID{3}
+	s.SetHandle(b, "bob")
+	sa, sb, sc := s.Session(a), s.Session(b), s.Session(c)
+	heads := map[logs.ID]*logs.Hash{}
+	next := byte(0)
+	grow := func(sess *memserver.Session, id logs.ID, n int) {
+		l := logs.LogID{Kind: logs.KindAccount, ID: id}
+		have, err := sess.GetLog(ctx, l, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range n {
+			next++
+			h := logs.Hash{next}
+			is(t, "append", sess.AppendLog(ctx, l, sync.Append{Seq: uint64(len(have) + i), Prev: heads[id], Hash: h,
+				Bytes: []byte{1}}), nil)
+			heads[id] = &h
+		}
+	}
+	reads := func(what string, sess *memserver.Session, of logs.ID, want int) {
+		t.Helper()
+		got, err := sess.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: of}, 0)
+		if want < 0 {
+			is(t, what, err, sync.ErrNotFound)
+			return
+		}
+		if err != nil || len(got) != want {
+			t.Fatalf("%s: %d entries, %v; want %d", what, len(got), err, want)
+		}
+	}
+	grow(sa, a, 1)
+	grow(sb, b, 2)
+	v, org := logs.ID{8}, logs.ID{7}
+	is(t, "vault", sa.CreateVault(ctx, v), nil)
+	is(t, "org", sa.CreateOrg(ctx, org), nil)
+	s.SetRole(v, b, memserver.RoleRead)
+	reads("co-member", sa, b, 2)
+
+	// Bob leaves the vault; they share no org (bob is in none): both keep a prefix.
+	s.SetRole(v, b, "")
+	grow(sb, b, 1)
+	reads("former co-member", sa, b, 2)
+	reads("bob reads alice", sb, a, 1)
+	reads("carol never shared", sc, b, -1)
+
+	// Sharing again through the org, then the admitted membership ends by becoming an invitation: the cut-off grows.
+	is(t, "bob in the vault again", sa.SetVaultMember(ctx, v, b, memserver.RoleRead), sync.ErrForbidden) // no org
+	inviteAndRedeem(t, sa, sb, org)
+	is(t, "admit bob", sa.SetOrgMember(ctx, org, b, memserver.OrgMember), nil)
+	reads("shares again", sa, b, 3)
+	grow(sb, b, 1)
+	is(t, "an unknown role leaves bob in place", sa.SetOrgMember(ctx, org, b, "boss"), sync.ErrInvalid)
+	is(t, "bob invited again", sa.SetOrgMember(ctx, org, b, memserver.OrgInvited), nil)
+	grow(sb, b, 1)
+	is(t, "the invited bob leaves", sa.SetOrgMember(ctx, org, b, ""), nil)
+	reads("former co-member again", sa, b, 4)
+
+	// A vault membership through SetVaultMember: carol joins the org, the vault, and leaves both.
+	inviteAndRedeem(t, sa, sc, org)
+	is(t, "admit carol", sa.SetOrgMember(ctx, org, c, memserver.OrgMember), nil)
+	is(t, "carol in the vault", sa.SetVaultMember(ctx, v, c, memserver.RoleRead), nil)
+	is(t, "carol leaves the org", sa.SetOrgMember(ctx, org, c, ""), nil)
+	reads("carol still shares the vault", sa, c, 0)
+	is(t, "the last admin cannot leave", sa.SetVaultMember(ctx, v, a, ""), sync.ErrInvalid)
+	is(t, "carol leaves the vault", sa.SetVaultMember(ctx, v, c, ""), nil)
+	reads("carol, a former co-member", sa, c, 0)
+
+	// Bob deletes his account: AD-5 alone (alice is in the org and the vault bob was in: all of his log).
+	if _, err := sb.DeleteAccount(ctx, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	reads("deleted bob", sa, b, 5)
+	reads("alice for the deleted bob", sb, a, -1)
+}
+
+// inviteAndRedeem lets the session joiner redeem a fresh invitation of the org that admin administers.
+func inviteAndRedeem(t *testing.T, admin, joiner *memserver.Session, org logs.ID) {
+	t.Helper()
+	secret := []byte{byte(len(org)), 1, 2, 3}
+	is(t, "invite", admin.CreateOrgInvite(context.Background(), org, logs.NewID(), sync.InviteHash(secret)), nil)
+	is(t, "redeem", joiner.RedeemOrgInvite(context.Background(), org, secret), nil)
+}

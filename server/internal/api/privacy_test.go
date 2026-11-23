@@ -280,7 +280,11 @@ func TestDeleteFormerMember(t *testing.T) {
 	if len(log.Msg.GetEntries()) != 1 {
 		t.Fatalf("alice reads dave's log: %v", log.Msg)
 	}
-	// A live account that left the vault stays unreadable for its former co-members (consent, SH-2).
+	if log.Msg.GetTruncated() {
+		t.Fatal("dave's log (AD-5) marked as a prefix")
+	}
+	// A live account that left the vault stays readable for its former co-members only up to the moment it left
+	// (SH-2a, OI-59); what it writes later does not reach them.
 	erin := e.signUp("erin")
 	for _, stmt := range []string{"insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')",
 		"delete from app.vault_members where vault_id = $1 and account_id = $2"} {
@@ -288,6 +292,16 @@ func TestDeleteFormerMember(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := alice.share.GetPeerAccountLog(ctx, req(&symbolonv1.GetPeerAccountLogRequest{AccountId: erin.account[:]}))
-	expect(t, "a live former member", err, connect.CodeNotFound)
+	erin.grow(t, 2)
+	if n, truncated := peerPrefix(t, alice, erin.account); n != 1 || !truncated {
+		t.Fatalf("alice reads %d entries of erin's log (truncated %v), want the prefix of 1", n, truncated)
+	}
+	// Erin deletes her account: AD-5 alone decides (alice is a member of the vault that named her: all of it).
+	must(erin.privacy.DeleteAccount(ctx, req(erin.deletion(erin.beginDeletion(t), erin.authority, erin.keys, "erin"))))
+	if got := e.count("select count(*) from app.former_peers where reader_account = $1 or account_id = $1", erin.account); got != 0 {
+		t.Fatalf("cut-offs of the deleted erin: %d", got)
+	}
+	if n, truncated := peerPrefix(t, alice, erin.account); n != 3 || truncated {
+		t.Fatalf("alice reads %d entries of the deleted erin's log (truncated %v), want all 3", n, truncated)
+	}
 }

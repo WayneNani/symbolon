@@ -181,6 +181,7 @@ func (c *Session) DeleteAccount(_ context.Context, handle string) ([]Blocker, er
 	if !c.pastRetained(me) && !c.authoredRetained(me) {
 		delete(c.s.logs, logs.LogID{Kind: logs.KindAccount, ID: me})
 	}
+	c.s.forget(me)
 	c.s.deleted[me] = true
 	c.s.write()
 	return nil, nil

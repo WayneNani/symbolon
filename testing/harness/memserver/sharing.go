@@ -36,29 +36,34 @@ func admitted(role string) bool { return role != OrgInvited }
 // orgRoles are the roles SetOrgMember may set.
 var orgRoles = map[string]bool{OrgOwner: true, OrgAdmin: true, OrgManager: true, OrgMember: true, OrgInvited: true}
 
-// mayRead applies the read rules of server/ to a log: the own account log; another account's log for co-members
-// and authors; vault logs for members; org logs for org members (an invited account reads only the genesis, GetLog).
-func (c *Session) mayRead(id logs.LogID) error {
+// mayRead applies the read rules of server/ to a log and returns the number of leading entries the caller may
+// read: the own account log; another account's log for co-members and authors, and its prefix for former
+// co-members (SH-2a); vault logs for members; org logs for org members (an invited account reads only the genesis,
+// GetLog).
+func (c *Session) mayRead(id logs.LogID) (uint64, error) {
 	switch id.Kind {
 	case logs.KindVault:
-		return c.member(id.ID, false)
+		return noLimit, c.member(id.ID, false)
 	case logs.KindOrg:
 		o, ok := c.s.orgs[id.ID]
 		if !ok {
-			return sync.ErrForbidden
+			return 0, sync.ErrForbidden
 		}
 		if _, member := o.roles[c.account]; !member {
-			return sync.ErrForbidden
+			return 0, sync.ErrForbidden
 		}
-		return nil
+		return noLimit, nil
 	default:
 		if id.ID == c.account || c.linked(id.ID) {
-			return nil
+			return noLimit, nil
 		}
 		if owner, ok := c.s.owners[c.account]; ok && owner == id.ID {
-			return nil // a machine session reads its owner's account log (MA-6)
+			return noLimit, nil // a machine session reads its owner's account log (MA-6)
 		}
-		return sync.ErrNotFound
+		if n, ok := c.formerLimit(id.ID); ok {
+			return n, nil
+		}
+		return 0, sync.ErrNotFound
 	}
 }
 
@@ -197,6 +202,9 @@ func (c *Session) SetVaultMember(_ context.Context, v, account logs.ID, role str
 	}
 	for _, r := range vd.roles {
 		if r == RoleAdmin {
+			if exists && role == "" {
+				c.s.left(account, vd.roles, false) // the membership ended (SH-2a)
+			}
 			c.s.write()
 			return nil
 		}
@@ -321,6 +329,9 @@ func (c *Session) SetOrgMember(_ context.Context, id, account logs.ID, role stri
 	}
 	for _, r := range o.roles {
 		if r == OrgOwner {
+			if admitted(old) && (role == "" || role == OrgInvited) {
+				c.s.left(account, o.roles, true) // the admitted membership ended (SH-2a)
+			}
 			c.s.write()
 			return nil
 		}

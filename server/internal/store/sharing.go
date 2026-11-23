@@ -195,6 +195,34 @@ func (s *Store) ListOrgInvites(ctx context.Context, id Identity, org ID, limit i
 	return out, err
 }
 
+// PeerLog is a page of another account's log (GetPeerLog).
+type PeerLog struct {
+	Entries []LogEntry
+	More    bool // more entries follow (within what the caller may read)
+	Prefix  bool // the caller is a former co-member and reads only a prefix (spec/05 SH-2a)
+}
+
+// GetPeerLog returns at most limit entries of another account's log from seq on, for a caller that may read it in
+// full (a co-member, an author, AD-5) or as a former co-member, whose rows end at the recorded cut-off (Prefix,
+// migration 00012). An account the caller may not read at all is ErrNotFound, like an unknown one.
+func (s *Store) GetPeerLog(ctx context.Context, id Identity, account ID, from int64, limit int) (PeerLog, error) {
+	var out PeerLog
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
+		// No row (ErrNotFound): the caller may not read the log at all.
+		if err := tx.QueryRow(ctx, `select not coalesce(app.current_account_id() = $1 or app.may_read_account($1), false)
+		                              where app.may('account.read')
+		                                and (app.current_account_id() = $1 or app.may_read_account($1)
+		                                     or app.former_peer_upto($1) is not null)`,
+			uid(account)).Scan(&out.Prefix); err != nil {
+			return err
+		}
+		var err error
+		out.Entries, out.More, err = getLog(ctx, tx, KindAccount, account, from, limit)
+		return err
+	})
+	return out, err
+}
+
 // MayReadAccount reports whether the caller may read another account's log: a co-member of a vault or org, or an
 // author of entries or heads in one of the caller's vaults or orgs (and the own account).
 func (s *Store) MayReadAccount(ctx context.Context, id Identity, account ID) (ok bool, err error) {

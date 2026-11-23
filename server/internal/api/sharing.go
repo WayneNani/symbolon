@@ -21,19 +21,13 @@ func (s sharingServer) GetPeerAccountLog(ctx context.Context, req *connect.Reque
 		return nil, toConnect(ctx, err)
 	}
 	m := req.Msg
-	peer := id16(m.GetAccountId())
-	visible, err := s.st.MayReadAccount(ctx, id, peer)
+	// An account the caller may not read is NotFound, indistinguishable from an unknown account.
+	l, err := s.st.GetPeerLog(ctx, id, id16(m.GetAccountId()), int64Of(m.GetFromSeq()), pageSize(m.GetPageSize(), 64))
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	if !visible {
-		return nil, toConnect(ctx, store.ErrNotFound) // indistinguishable from an unknown account
-	}
-	entries, more, err := s.st.GetLog(ctx, id, store.KindAccount, peer, int64Of(m.GetFromSeq()), pageSize(m.GetPageSize(), 64))
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.GetPeerAccountLogResponse{Entries: logEntries(entries), HasMore: more}), nil
+	return connect.NewResponse(&symbolonv1.GetPeerAccountLogResponse{Entries: logEntries(l.Entries), HasMore: l.More,
+		Truncated: l.Prefix}), nil
 }
 
 func memberships(in []store.Membership) []*symbolonv1.Membership {

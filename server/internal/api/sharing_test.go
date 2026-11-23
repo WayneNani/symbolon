@@ -57,6 +57,28 @@ func peerLog(c *client, of store.ID) error {
 	return err
 }
 
+// peerPrefix returns how many entries of another account's log c reads and whether the server marks them as the
+// prefix of a former co-member (SH-2a).
+func peerPrefix(t *testing.T, c *client, of store.ID) (int, bool) {
+	t.Helper()
+	res := must(c.share.GetPeerAccountLog(context.Background(), req(&symbolonv1.GetPeerAccountLogRequest{AccountId: of[:]})))
+	return len(res.Msg.GetEntries()), res.Msg.GetTruncated()
+}
+
+// grow appends n entries to the client's own account log after the genesis and earlier grow calls.
+func (c *client) grow(t *testing.T, n int) {
+	t.Helper()
+	ctx := context.Background()
+	res := must(c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{})))
+	entries := res.Msg.GetEntries()
+	prev, seq := entries[len(entries)-1].GetEntryHash(), uint64(len(entries))
+	for range n {
+		entry, h := appendEntry(seq, prev)
+		must(c.acct.AppendAccountLogEntry(ctx, req(&symbolonv1.AppendAccountLogEntryRequest{Entry: entry})))
+		prev, seq = h, seq+1
+	}
+}
+
 func setMember(c *client, vault, account store.ID, role string) error {
 	_, err := c.share.SetVaultMember(context.Background(), req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:],
 		AccountId: account[:], Role: role}))
@@ -177,8 +199,22 @@ func TestSharingConsent(t *testing.T) {
 	g, _ = appendEntry(2, randBytes(32))
 	_, err = bob.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g}))
 	expect(t, "an admin appends with a wrong prev", err, connect.CodeFailedPrecondition)
+	bob.grow(t, 1)
 	expect(t, "remove bob", set(alice, bob.account, ""), 0)
-	expect(t, "bob after removal: alice left the vault, no link remains", peerLog(alice, bob.account), connect.CodeNotFound)
+	// Alice left the vault and bob the org: no link remains. They keep reading each other's log up to this moment
+	// (former co-members, SH-2a), and nothing written later.
+	bob.grow(t, 2)
+	if n, truncated := peerPrefix(t, alice, bob.account); n != 2 || !truncated {
+		t.Fatalf("alice reads %d entries of bob's log (truncated %v), want the prefix of 2", n, truncated)
+	}
+	alice.grow(t, 1)
+	if n, truncated := peerPrefix(t, bob, alice.account); n != 2 || truncated {
+		t.Fatalf("bob reads %d entries of alice's log (truncated %v), want all: she authored his vault's log", n, truncated)
+	}
+	if n, truncated := peerPrefix(t, dave, bob.account); n != 2 || !truncated {
+		t.Fatalf("dave (shared only the org with bob) reads %d entries (truncated %v), want the prefix of 2", n, truncated)
+	}
+	expect(t, "carol never shared anything with bob", peerLog(carol, bob.account), connect.CodeNotFound)
 }
 
 // TestSharingEnvelopes: TK envelopes go to member accounts of a vault and are read only by their recipient.
@@ -254,8 +290,13 @@ func TestSharingEnvelopes(t *testing.T) {
 	if err := setMember(alice, vault, carol.account, ""); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, "alice reads the author carol", peerLog(alice, carol.account), 0)
-	expect(t, "carol no longer reads alice", peerLog(carol, alice.account), connect.CodeNotFound)
+	if n, truncated := peerPrefix(t, alice, carol.account); n != 1 || truncated {
+		t.Fatalf("alice reads the author carol: %d entries (truncated %v), want all", n, truncated)
+	}
+	alice.grow(t, 1)
+	if n, truncated := peerPrefix(t, carol, alice.account); n != 1 || !truncated {
+		t.Fatalf("carol reads %d entries of alice's log (truncated %v), want the prefix of 1 (SH-2a)", n, truncated)
+	}
 }
 
 // TestOrgInviteLimit: at most 32 open invitations per org.

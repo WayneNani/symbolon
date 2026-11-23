@@ -142,7 +142,8 @@ type Server struct {
 	// account deletion and audit per fetch (privacy.go)
 	access  []AccessRecord
 	deleted map[logs.ID]bool
-	past    map[logs.ID]map[logs.ID]bool // account → every vault and org it was ever a member of
+	past    map[logs.ID]map[logs.ID]bool   // account → every vault and org it was ever a member of
+	former  map[logs.ID]map[logs.ID]uint64 // reader → former co-member → readable prefix of its log (former.go)
 	quota   Quota
 }
 
@@ -151,7 +152,7 @@ func New(now func() uint64) *Server {
 	return &Server{now: now, logs: map[logs.LogID][]record{}, vaults: map[logs.ID]*vault{}, accts: map[logs.ID]*acct{},
 		handles: map[string]logs.ID{}, rdv: map[logs.ID]*rendezvous{}, orgs: map[logs.ID]*org{},
 		owners: map[logs.ID]logs.ID{}, links: map[logs.ID]*shareLink{}, deleted: map[logs.ID]bool{},
-		past:  map[logs.ID]map[logs.ID]bool{},
+		past: map[logs.ID]map[logs.ID]bool{}, former: map[logs.ID]map[logs.ID]uint64{},
 		quota: Quota{Vault: DefaultVaultQuota, Account: DefaultAccountQuota}}
 }
 
@@ -179,6 +180,7 @@ func (s *Server) SetRole(v, account logs.ID, role string) {
 	}
 	if role == "" {
 		delete(vd.roles, account)
+		s.left(account, vd.roles, false)
 		return
 	}
 	vd.roles[account] = role
@@ -244,13 +246,17 @@ func (c *Session) lock() func() {
 // GetLog implements sync.Transport.
 func (c *Session) GetLog(_ context.Context, id logs.LogID, from uint64) ([][]byte, error) {
 	defer c.lock()()
-	if err := c.mayRead(id); err != nil {
+	limit, err := c.mayRead(id)
+	if err != nil {
 		return nil, err
 	}
 	var out [][]byte
 	genesisOnly := c.invitedIn(id)
 	for _, r := range c.s.logs[id] {
 		if genesisOnly && r.seq > 0 {
+			break
+		}
+		if r.seq >= limit {
 			break
 		}
 		if r.seq >= from && c.visible(r.w) {
@@ -773,6 +779,9 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 	}
 	for id, p := range s.past {
 		c.past[id] = maps.Clone(p)
+	}
+	for id, f := range s.former {
+		c.former[id] = maps.Clone(f)
 	}
 	c.quota = s.quota
 	return c

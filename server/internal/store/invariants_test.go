@@ -57,6 +57,8 @@ var invariants = []struct{ name, sql string }{
 		          'erase_account', 'delete_own_account',
 		          -- triggers: the history of memberships (whose account logs a vault or org log can name)
 		          'remember_vault_member', 'remember_org_member',
+		          -- former co-members (spec/05 SH-2a): the log policy's view of the recorded cut-offs
+		          'former_peer_upto',
 		          -- attachments and purge (spec/04 §4.1, TR-5): uploads and commits with ownership, order and quota
 		          -- checks, the audited chunk read, the bounded cleanup of open uploads, the item purge
 		          'put_attachment_chunk', 'commit_attachment', 'fetch_attachment_chunk', 'purge_attachments',
@@ -109,9 +111,10 @@ var invariants = []struct{ name, sql string }{
 		select n.nspname from pg_namespace n join pg_roles r on r.oid = n.nspowner where r.rolname = 'app_rw'
 		union all
 		select p.proname from pg_proc p join pg_roles r on r.oid = p.proowner where r.rolname = 'app_rw'`},
-	{"runtime role cannot touch the audit and access logs, retention, membership history, invites, challenges, recovery fetches or nonces directly", `
+	{"runtime role cannot touch the audit and access logs, retention, membership history, former co-members, invites, challenges, recovery fetches or nonces directly", `
 		select t from unnest(array['app.audit_log', 'app.invites', 'app.auth_challenges', 'app.recovery_fetches',
-		                           'app.proof_nonces', 'app.access_log', 'app.retention', 'app.past_members']) t
+		                           'app.proof_nonces', 'app.access_log', 'app.retention', 'app.past_members',
+		                           'app.former_peers']) t
 		 where has_table_privilege('app_rw', t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
 		    or has_any_column_privilege('app_rw', t, 'SELECT,INSERT,UPDATE')`},
 	{"runtime role never deletes or truncates", `

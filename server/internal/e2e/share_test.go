@@ -239,3 +239,55 @@ func (f *envFail) PutVaultEnvelope(ctx context.Context, v, account logs.ID, seq 
 	}
 	return f.Session.PutVaultEnvelope(ctx, v, account, seq, payload)
 }
+
+// TestFormerMemberEndToEnd (05 SH-2a, 03 VL-3a, OI-59) over TLS and Postgres: alice shares a vault with bob,
+// revokes him and removes him from the org, so the two share nothing any more; bob rotates afterwards. A fresh
+// device of alice still validates the vault, whose log names bob in its grant: the server serves her the prefix of
+// bob's account log up to the moment they stopped sharing, and nothing bob wrote later. A stranger reads nothing.
+func TestFormerMemberEndToEnd(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.ctx
+	alice, bob, carol := w.newAccount("alice"), w.newAccount("bob"), w.newAccount("carol")
+	ref, err := alice.e.CreateOrg(ctx, alice.d)
+	ok(t, err)
+	w.join(alice, bob, ref.Org)
+	vault, err := alice.e.CreateVault(ctx, alice.d, logs.VaultShared, nil)
+	ok(t, err)
+	_, err = alice.e.SyncVault(ctx, vault)
+	ok(t, err)
+	alice.writeIn(vault, logs.NewID(), note("wifi"))
+	ok(t, alice.e.Grant(ctx, alice.d, vault, []sync.Share{{Account: bob.d.Log().Account(), Role: logs.RoleRead}}))
+	if got, err := bob.titles(vault); err != nil || len(got) != 1 {
+		t.Fatalf("bob reads %v %v", got, err)
+	}
+	_, err = alice.e.Revoke(ctx, alice.d, vault, []logs.ID{bob.d.Log().Account()})
+	ok(t, err)
+	ok(t, alice.e.RemoveMember(ctx, alice.d, ref.Org, bob.d.Log().Account()))
+	cut := bob.d.Log().Len()
+
+	// Bob rotates after the sharing ended: alice does not learn it.
+	ok(t, bob.e.SyncVaultLog(ctx, bob.vault))
+	out, err := bob.d.Rotate(logs.ReasonScheduled, bob.e.VaultLog(bob.vault))
+	ok(t, err)
+	ok(t, bob.e.Publish(ctx, out))
+	if bob.d.Log().Len() <= cut {
+		t.Fatal("bob's log did not grow")
+	}
+	bobLog := logs.LogID{Kind: logs.KindAccount, ID: bob.d.Log().Account()}
+	if l, err := alice.s.GetLog(ctx, bobLog, 0); err != nil || uint64(len(l)) != cut {
+		t.Fatalf("alice reads %d entries of bob's log (%v), want the prefix of %d", len(l), err, cut)
+	}
+	if _, err := carol.s.GetLog(ctx, bobLog, 0); !errors.Is(err, sync.ErrNotFound) {
+		t.Fatalf("a stranger reads bob's log: %v", err)
+	}
+
+	fresh := w.device(alice.d, alice.s, sync.JoinedGenesis, sync.StatusConfirmed)
+	_, err = fresh.e.LoadKeyring(ctx, alice.d)
+	ok(t, err)
+	if got, err := fresh.titles(vault); err != nil || len(got) != 1 || got[0] != "wifi" {
+		t.Fatalf("a fresh device of alice after bob left: %v %v", got, err)
+	}
+	if pin, found := fresh.e.Pin(bob.d.Log().Account()); !found || pin.Seen.Seq != cut-1 {
+		t.Fatalf("the fresh device's copy of bob's log: %+v %v, want it to end at %d", pin, found, cut-1)
+	}
+}

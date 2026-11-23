@@ -23,7 +23,9 @@ option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv
 service SharingService {
   // GetPeerAccountLog returns another account's log from from_seq on, if the caller shares a vault or an org with
   // that account, or that account signed log entries or heads of a vault or org the caller belongs to (an author).
-  // Otherwise the account is invisible (NotFound) and the caller cannot tell whether it exists.
+  // A former co-member (the two stopped sharing any vault and any org) reads only the prefix that existed when they
+  // stopped sharing (truncated, spec/05 SH-2a). Otherwise the account is invisible (NotFound) and the caller cannot
+  // tell whether it exists.
   rpc GetPeerAccountLog(GetPeerAccountLogRequest) returns (GetPeerAccountLogResponse) {
     option (symbolon.authz.v1.privilege) = "account.read";
   }
@@ -107,7 +109,12 @@ message GetPeerAccountLogRequest {
 
 message GetPeerAccountLogResponse {
   repeated LogEntry entries = 1;
+  // More entries follow within what the caller may read (for a truncated log: before the cut-off).
   bool has_more = 2;
+  // The caller is a former co-member and reads only the prefix up to the moment the two accounts stopped sharing
+  // (spec/05 SH-2a). It says nothing about whether the account's log continued. A server assertion: clients
+  // validate what they receive as always (spec/03 VL-3a) and do not rely on this flag.
+  bool truncated = 3;
 }
 
 message ListVaultsRequest {

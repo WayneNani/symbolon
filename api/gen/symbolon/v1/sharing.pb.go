@@ -86,9 +86,14 @@ func (x *GetPeerAccountLogRequest) GetPageSize() int32 {
 }
 
 type GetPeerAccountLogResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entries       []*LogEntry            `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
-	HasMore       bool                   `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Entries []*LogEntry            `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	// More entries follow within what the caller may read (for a truncated log: before the cut-off).
+	HasMore bool `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	// The caller is a former co-member and reads only the prefix up to the moment the two accounts stopped sharing
+	// (spec/05 SH-2a). It says nothing about whether the account's log continued. A server assertion: clients
+	// validate what they receive as always (spec/03 VL-3a) and do not rely on this flag.
+	Truncated     bool `protobuf:"varint,3,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -133,6 +138,13 @@ func (x *GetPeerAccountLogResponse) GetEntries() []*LogEntry {
 func (x *GetPeerAccountLogResponse) GetHasMore() bool {
 	if x != nil {
 		return x.HasMore
+	}
+	return false
+}
+
+func (x *GetPeerAccountLogResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
 	}
 	return false
 }
@@ -1543,10 +1555,11 @@ const file_symbolon_v1_sharing_proto_rawDesc = "" +
 	"\bfrom_seq\x18\x02 \x01(\x04B\x0f\xbaH\f2\n" +
 	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fR\afromSeq\x12'\n" +
 	"\tpage_size\x18\x03 \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"g\n" +
+	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"\x85\x01\n" +
 	"\x19GetPeerAccountLogResponse\x12/\n" +
 	"\aentries\x18\x01 \x03(\v2\x15.symbolon.v1.LogEntryR\aentries\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\xbd\x01\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\x12\x1c\n" +
+	"\ttruncated\x18\x03 \x01(\bR\ttruncated\"\xbd\x01\n" +
 	"\x11ListVaultsRequest\x12\x7f\n" +
 	"\x0eafter_vault_id\x18\x01 \x01(\fBY\xbaHV\xba\x01S\n" +
 	"\x11list_vaults.after\x12\x19must be empty or 16 bytes\x1a#size(this) == 0 || size(this) == 16R\fafterVaultId\x12'\n" +

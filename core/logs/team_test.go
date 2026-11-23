@@ -478,6 +478,7 @@ func TestTeamBodyDecodeErrors(t *testing.T) {
 
 func TestPolicyCheckShareLink(t *testing.T) {
 	p := DefaultPolicy()
+	ok0(t, p.CheckShareLink(false, 60, 1)) // below both caps
 	ok0(t, p.CheckShareLink(false, 30*daySeconds, 100))
 	wantRule(t, p.CheckShareLink(false, 30*daySeconds+1, 1), ErrPolicy, "PO-6")
 	wantRule(t, p.CheckShareLink(false, 60, 101), ErrPolicy, "PO-6")

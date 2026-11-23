@@ -412,6 +412,42 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   verwaltet (neuer Schlüssel für alle Mitglieder), schreibt einen leeren Kopf und verankert jede Organisation, deren
   Eigentümer oder Admin es ist (03 AN-2).
 
+### Team: Quorum, Richtlinien, Verwaltung, Austritt (spec/13)
+
+Ein Team ist eine Organisation mit mehreren Ownern und Admins und einem **Schwellwert** über 1. Dann brauchen
+Änderungen an Ownern und Admins, am Schwellwert und an der Richtlinie die Zustimmung von so vielen Ownern und Admins
+(03 §8). Der Server leitet Vorschläge und Zustimmungen nur weiter; jede Zustimmung prüft der Client selbst.
+
+```sh
+symbolon org role team bob admin                    # bei Schwellwert 1 sofort, sonst ein Vorschlag
+symbolon org propose team threshold 2               # Schwellwert (1 bis Zahl der Owner und Admins)
+symbolon org propose team policy export=false share_links=password share_link_max_days=7
+symbolon org proposals team                         # Status, Zustimmungen, nicht prüfbare Zustimmungen
+symbolon org approve team 1a2b3c4d                  # zeigt die Änderung, fragt, stimmt zu; hängt bei Quorum an
+symbolon org withdraw team 1a2b3c4d [--cancel]      # löschen; --cancel macht Zustimmungen im Log wirkungslos
+symbolon org policy team                            # Quorum und Richtlinie
+symbolon org members team                           # Rollen, Pins, Geräte (Hardware/Software), Passkeys, Codes
+symbolon org invitations team                       # offene und eingelöste Einladungen (Hinweis des Servers)
+symbolon org access team                            # wer welche Org-Tresore liest, die dieses Gerät prüfen kann
+symbolon org reconcile team                         # admin_access: Owner und Admins in eigene Org-Tresore aufnehmen
+symbolon org offboard team dave                     # Austritt: entfernen, entziehen, rotieren, Rotationsliste
+```
+
+- **Richtlinie** (13 §3): `share_links` (`allow`, `password`, `forbid`), `share_link_max_days` (1–30),
+  `share_link_max_views` (1–100), `min_client`, `device_storage` (`any`, `hardware`), `ssh_confirm`, `breach_check`,
+  `export`, `admin_access` (jeweils `true`/`false`). Sie gilt für Tresore, die der Organisation gehören, und wird von
+  ehrlichen Clients durchgesetzt: `share-link create`, `account export`, `health` und der SSH-Agent halten sie ein.
+  Gegen ein bösartiges Mitglied schützt sie nicht (es hat den Tresorschlüssel).
+- **Unbekannte Richtlinie:** Kennt diese Version einen Schlüssel der Richtlinie nicht oder verlangt `min_client` eine
+  neuere, bleiben die Tresore der Organisation gesperrt (Meldung bei jedem Befehl), bis Symbolon aktualisiert ist; der
+  Rest funktioniert weiter.
+- **`admin_access=true`** ist die sichtbare Einstellung „Admins sehen alle Tresore“: `vault list` zeigt sie bei jedem
+  Org-Tresor, neue Org-Tresore nehmen Owner und Admins gleich auf, `org reconcile` holt es in bestehenden nach.
+- **`org offboard`** entfernt das Mitglied aus der Organisation (bei Admins als Vorschlag), entzieht es aus jedem
+  Org-Tresor, den dieses Konto verwaltet, rotiert den Schlüssel und listet die zu ändernden Einträge (SSH-Schlüssel
+  mit `authorized_keys`-Zeile). Die Liste liegt verschlüsselt im persönlichen Tresor; ein zweiter Aufruf (auch auf
+  einem anderen Gerät) macht weiter und zeigt sie wieder. Tresore anderer Admins nennt der Befehl mit deren Namen.
+
 ## Freigabe-Links für Menschen ohne Konto (spec/08)
 
 Ein Freigabe-Link gibt eine **Kopie** eines Eintrags, ausgewählter Felder oder eines Textes an jemanden ohne

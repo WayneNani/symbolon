@@ -11,7 +11,7 @@ the CI is switched.
 `make gomutant GOMUTANT_DIRS="core/<pkg>"` (or `gomutant -j 4 -mem-budget 4G -recheck ./core/<pkg>`). Mutant ids
 are the ids gomutant prints (`#n`); they change when the production code of the package changes. State: 2026-11-22; core/logs, core/sync and
 core/machine re-run on 2026-11-23 after AP 2.5 was completed (SR-5, follow-ups, org roles, OI-41, OI-42), ids of
-those packages as of that run.
+those packages as of that run; core/logs, core/sync and core/health re-run after AP 3.5 (team).
 
 | Package | Before | After | Survivors after (all equivalent) |
 |---|---|---|---|
@@ -21,10 +21,10 @@ those packages as of that run.
 | core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants) | 19 |
 | core/machine | 87.4 % (111 of 896) | 97.9 % (909 mutants, 2026-11-23) | 19 |
 | core/account | 89.3 % (130 of 1217) | 99.0 % (1212 mutants) | 12 |
-| core/sync | 92.2 % (183 of 2357) | 98.8 % (2731 mutants, 2026-11-23, after OI-40) | 33 |
-| core/logs | 91.9 % (196 of 2435) | 97.2 % (2474 mutants, 2026-11-23) | 70 (+1 flaky) |
+| core/sync | 92.2 % (183 of 2357) | 98.9 % (3021 mutants, 2026-11-23, after AP 3.5) | 32 |
+| core/logs | 91.9 % (196 of 2435) | 97.3 % (2766 mutants, 2026-11-23, after AP 3.5) | 76 |
 | core/sharelink (2026-11-23) | 94.6 % (16 of 297, with core/text) | 98.2 % (283 mutants) | 5 |
-| core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (636 mutants, 3 timeouts counted as killed) | 7 |
+| core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (637 mutants after AP 3.5, 3 timeouts counted as killed) | 7 |
 | core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.4 % (2536 mutants) | 40 (28 guards and error paths, 12 others; +3 flaky) |
 | core/emergency (AP 3.6) | 90.7 % (23 of 248) | 97.2 % | 6 |
 
@@ -185,6 +185,17 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - crypto/ssh.go:167 #715 SBR, #718 ROR, 168 #719 SBR and 179 #708 SBR, #728 ROR, 180 #729 SBR (`parseOpenSSHKey`,
   2.11a): `x/crypto/ssh` returns a nil key with every parse error, and `checkPrivate(nil)` rejects it with the same
   `ErrSSHKey` (the passphrase case keeps its own `ErrSSHPassphrase` branch before).
+
+### Team (AP 3.5, ids of 2026-11-23)
+
+- logs/team.go:244 #2028 ROR `o.adminCount(e.Seq-1) > o.thresholdAt(e.Seq-1)` → `!=` (`adminsRemain`): OL-2 keeps the
+  number of owners and admins at or above the threshold after every entry (set-threshold, removals and demotions
+  check it), so the count is never below the threshold.
+- logs/team.go:216 #2002, 238 #2024, 244 #2030, #2031 and logs/org.go:491 #1559 AOR `e.Seq-1` → `e.Seq + 1`: state
+  "after seq − 1" lookups (see the gremlins section "State after seq − 1"): nothing is recorded at `e.Seq` before
+  the entry is applied.
+- sync/org.go:424 #1172 ROR `o.Threshold() > 1` → `!= 1` (`orgOp`): a validated org has a threshold of at least 1
+  (genesis 1, OL-2), so the threshold is never 0.
 
 ### Other survivors (equivalent)
 

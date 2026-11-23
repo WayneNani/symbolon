@@ -23,6 +23,17 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Passkeys auf Android | Credential-Manager-Anbieter zunächst nur für Passwörter; Passkeys erst, wenn der Kern Assertions signieren kann (OI-86) | Ohne Spezifikation und Primitive im Kern kein Passkey-Code in der App | 9.3 |
 | Build | Container aus `tools/android/Containerfile` (SDK, NDK, Go, gomobile, JDK festgenagelt), Quellen eingehängt, Caches in benannten Volumes; CI nutzt dasselbe Image. Kein Emulator (OI-87) | Gleiche Umgebung lokal und in der CI; Emulator-Tests brauchen KVM | 12.4 |
 
+## 2026-11-23 (AP 3.5 Team)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Quorum-Relay | Vorschläge und Zustimmungen liegen beim Server außerhalb des Org-Logs (`OrgRelayService`, nur Owner und Admins, höchstens 32 offen je Org); der Client prüft jede Zustimmung gegen sein validiertes Log; wer das Quorum vollmacht, hängt an. `time` ist Teil des signierten Vorschlags | Der Server kann nichts fälschen, umordnen oder wiederholen (`base`, Vorschlags-ID, Signaturen über den ganzen Vorschlag, M3a); ohne `time` könnte er Varianten eines Eintrags erzeugen | 7.6 |
+| Abbruch eines Vorschlags | Zurückziehen löscht beim Server; „im Log abbrechen“ hängt einen `anchor` an, danach passen gesammelte Zustimmungen nie mehr | Der Server kann Zustimmungen behalten und einen vollständigen Vorschlag später einspielen, solange das Log steht | 7.6 |
+| Richtlinien | Ein signierter `set-policy` mit festem Schlüsselsatz (Freigabe-Links, Mindestversion, Hardware-Geräteschlüssel, SSH-Bestätigung, Leak-Prüfung, Export, `admin_access`); unbekannte Schlüssel sperren die Org-Tresore, außer sie stehen in `optional`; ein Schlüssel ändert nie sein Schema | Fail-closed für alte Clients; nur ehrliche Clients setzen durch, der Server kann Signaturen nicht prüfen | 7.6, 7.8 |
+| Admins und Gruppeninhalt | `admin_access` ist die „sichtbare, bewusste Einstellung“: per Quorum gesetzt, allen Mitgliedern gezeigt, die Clients der Tresor-Admins nehmen Owner und Admins als Tresor-Admins auf | Verwalten heißt Schlüssel haben; ohne die Einstellung sieht ein Org-Admin keinen fremden Tresor | 7.6 |
+| Austritt | `org offboard` als ein Ablauf aus Entfernen, Entziehen, Rotieren und Rotationsliste; Fortschritt aus den Logs, die Liste verschlüsselt im persönlichen Tresor | Wiederaufnehmbar ohne Serverzustand, auch auf einem anderen Gerät | 7.6 |
+| Optionale CA | Nur spezifiziert (13 §6); `set-ca` und `ca_cert` bleiben „nicht unterstützt“ bis zum Broker (Phase 4) | Format und Vertrauensentscheidung gehören zu den SSH- und PKI-Zertifikaten | 7.6 |
+
 ## 2026-11-23 (AP 2.2 Desktop-App, Linux zuerst)
 
 | Thema | Entscheidung | Begründung | Konzept |

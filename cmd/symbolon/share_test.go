@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -163,7 +165,7 @@ func TestSharingKeyChange(t *testing.T) {
 	a.initAccount("alice")
 	b.initAccount("bob")
 	a.must("", "org", "create", "family")
-	b.must("", "org", "join", invitationRE.FindString(a.must("", "org", "invite", "family")))
+	b.must("", "org", "join", "--name", "family", invitationRE.FindString(a.must("", "org", "invite", "family")))
 	a.must("y\n", "org", "admit", "family")
 	a.must("", "contact", "add", "bob")
 	a.must("", "vault", "create", "--shared", "home")
@@ -203,7 +205,7 @@ func TestSharingFaults(t *testing.T) {
 	a.initAccount("alice")
 	b.initAccount("bob")
 	a.must("", "org", "create", "family")
-	b.must("", "org", "join", invitationRE.FindString(a.must("", "org", "invite", "family")))
+	b.must("", "org", "join", "--name", "family", invitationRE.FindString(a.must("", "org", "invite", "family")))
 	a.must("y\n", "org", "admit", "family")
 	a.must("", "vault", "create", "--org", "family", "fam")
 	a.must("pw\n", "item", "add", "--vault", "fam", "--type", "login", "--title", "wifi", "--password")
@@ -344,7 +346,7 @@ func TestShareResume(t *testing.T) {
 	a.initAccount("alice")
 	b.initAccount("bob")
 	a.must("", "org", "create", "family")
-	b.must("", "org", "join", invitationRE.FindString(a.must("", "org", "invite", "family")))
+	b.must("", "org", "join", "--name", "family", invitationRE.FindString(a.must("", "org", "invite", "family")))
 	a.must("y\n", "org", "admit", "family")
 	a.must("", "vault", "create", "--shared", "home")
 	a.must("pw\n", "item", "add", "--vault", "home", "--type", "login", "--title", "wifi", "--password")
@@ -422,4 +424,165 @@ func TestOrgAnchorResumeFaults(t *testing.T) {
 		})
 		return a.run("", "org", "members", "family")
 	})
+}
+
+// TestRecoverReanchorsOrg (OI-83, 03 AN-2, 05 §4 step 9): a device that joins with a recovery code on an account that
+// owns an org with entries after its genesis pins the org from its record (PN-4), reads the org-owned vault, syncs
+// the org log before the recovery rotation and anchors it after the rotation, with CF-5 and with head confirmation.
+// An org the account was removed from does not stop the recovery.
+func TestRecoverReanchorsOrg(t *testing.T) {
+	t.Parallel()
+	for _, history := range []bool{true, false} {
+		w := newWorld(t)
+		a, b, d := w.cli(), w.cli(), w.cli()
+		codes := a.initAccount("alice")
+		b.initAccount("bob")
+		d.initAccount("dave")
+		a.must("", "org", "create", "family")
+		b.must("", "org", "join", "--name", "family", invitationRE.FindString(a.must("", "org", "invite", "family")))
+		a.must("y\n", "org", "admit", "family")
+		a.must("", "vault", "create", "--org", "family", "fam")
+		a.must("v1\n", "item", "add", "--vault", "fam", "--type", "api-key", "--title", "K", "--key")
+		// dave's org, which alice joins and is removed from: its record stays in her directory
+		d.must("", "org", "create", "club")
+		a.must("", "org", "join", "--name", "club", invitationRE.FindString(d.must("", "org", "invite", "club")))
+		d.must("y\n", "org", "admit", "club")
+		d.must("y\n", "org", "remove", "club", "alice")
+
+		r := w.cli()
+		r.must("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
+		if out := r.must("", "read", "symbolon://fam/K"); out != "v1\n" {
+			t.Fatalf("org-owned vault on the recovered device: %q", out)
+		}
+		var out string
+		if history {
+			out = r.must("I recognise this history\n", "confirm", "--history")
+		} else {
+			w.onSleep = func() bool {
+				a.must(lastCode(r.out.String(), "Confirmation code")+"\ny\n", "confirm", "--accept")
+				return false
+			}
+			out = r.must("", "confirm")
+		}
+		if !strings.Contains(out, "Recovery completed") {
+			t.Fatalf("confirm: %s", out)
+		}
+		if out := b.must("", "org", "members", "family"); !strings.Contains(out, "owner") {
+			t.Fatalf("bob after the recovery: %s", out)
+		}
+		r.must("", "org", "invite", "family")
+		if out := r.must("", "read", "symbolon://fam/K"); out != "v1\n" {
+			t.Fatalf("after the rotation: %q", out)
+		}
+	}
+}
+
+// TestRecoverReanchorResume (OI-83, RV-2a): the pre-rotation sync of the org log fails, and the recovery stops
+// before the rotation; run again it completes. The anchor's upload after the rotation fails; the next command
+// completes the re-anchoring.
+func TestRecoverReanchorResume(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a, b := w.cli(), w.cli()
+	codes := a.initAccount("alice")
+	b.initAccount("bob")
+	a.must("", "org", "create", "family")
+	b.must("", "org", "join", "--name", "family", invitationRE.FindString(a.must("", "org", "invite", "family")))
+	a.must("y\n", "org", "admit", "family")
+
+	r := w.cli()
+	r.must("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
+	w.logTamper = func(id logs.LogID, out [][]byte) [][]byte {
+		if id.Kind == logs.KindOrg {
+			return [][]byte{{0xff}}
+		}
+		return out
+	}
+	r.fail("org family", "I recognise this history\n", "confirm", "--history")
+	w.logTamper = nil
+	if out := r.must("", "status"); statusField(out, "Recovery codes") != "8 active" {
+		t.Fatalf("rotated after a failed pre-rotation sync: %s", out)
+	}
+	w.appendFail = logs.KindOrg
+	r.fail("injected", "", "confirm", "--history")
+	w.appendFail = ""
+	// The resumed re-anchoring (RV-2a): a garbled read where it looks for its own missing anchor leaves the log
+	// waiting; the next command anchors it.
+	orgReads := 0
+	w.logTamper = func(id logs.LogID, out [][]byte) [][]byte {
+		if id.Kind != logs.KindOrg {
+			return out
+		}
+		orgReads++
+		if orgReads == 2 {
+			return [][]byte{{0xff}}
+		}
+		return out
+	}
+	r.fail("anchor pending", "", "org", "members", "family")
+	w.logTamper = nil
+	if out := r.must("", "org", "members", "family"); !strings.Contains(out, "owner") {
+		t.Fatalf("members: %s", out)
+	}
+	if out := r.must("", "status"); statusField(out, "Recovery codes") != "7 active" {
+		t.Fatalf("not rotated: %s", out)
+	}
+	if out := b.must("", "org", "members", "family"); !strings.Contains(out, "owner") {
+		t.Fatalf("bob after the resume: %s", out)
+	}
+}
+
+// TestRecoverOrgEdges (OI-83): org records the recovery passes over: a record without an org id, records whose
+// genesis is missing (written before records carried it: not pinned), garbled or short, an org whose log the server
+// does not serve, and another account's org whose log waits for that account's anchor (AN-1).
+func TestRecoverOrgEdges(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a, d := w.cli(), w.cli()
+	codes := a.initAccount("alice")
+	d.initAccount("dave")
+	d.must("", "org", "create", "club")
+	a.must("", "org", "join", "--name", "club", invitationRE.FindString(d.must("", "org", "invite", "club")))
+	d.must("y\n", "org", "admit", "club")
+	a.must("", "item", "add", "--type", "note", "--title", "no-id", "--tag", orgTag)
+	ctx := context.Background()
+	x, err := openDevice(ctx, a.env("", &bytes.Buffer{}, &bytes.Buffer{}))
+	noErr(t, err)
+	legacy, err := x.eng.CreateOrg(ctx, x.d)
+	noErr(t, err)
+	for name, genesis := range map[string]string{"legacy": "", "garbled": "zz", "short": "abcd"} {
+		f := map[string]string{orgLabel: legacy.Org.String()}
+		if genesis != "" {
+			f[genesisLabel] = genesis
+		}
+		noErr(t, x.addRecord(ctx, orgTag, name, f))
+	}
+	gone, err := x.eng.CreateOrg(ctx, x.d)
+	noErr(t, err)
+	noErr(t, x.addRecord(ctx, orgTag, "gone", orgFields(gone)))
+	// dave's rotation stops before his anchor: club waits for it
+	var rc string
+	for _, l := range strings.Split(d.must("", "devices"), "\n") {
+		if strings.Contains(l, "recovery") && strings.Contains(l, "active") {
+			rc = strings.Fields(l)[0]
+		}
+	}
+	w.appendFail = logs.KindOrg
+	d.fail("injected", "y\n", "devices", "rm", rc)
+	w.appendFail = ""
+	w.hidden = []logs.ID{gone.Org}
+
+	r := w.cli()
+	r.must("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
+	if out := r.must("I recognise this history\n", "confirm", "--history"); !strings.Contains(out, "Recovery completed") {
+		t.Fatalf("confirm: %s", out)
+	}
+	y, err := openDevice(ctx, r.env("", &bytes.Buffer{}, &bytes.Buffer{}))
+	noErr(t, err)
+	if _, pinned := y.eng.OrgPin(legacy.Org); pinned {
+		t.Fatal("an org pinned from a record without its genesis")
+	}
+	if p, pinned := y.eng.OrgPin(gone.Org); !pinned || p.Org != gone {
+		t.Fatalf("pin %+v %v", p, pinned)
+	}
 }

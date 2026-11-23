@@ -261,6 +261,9 @@ func (x *device) refresh(ctx context.Context) error {
 	if _, err := x.eng.SyncVault(ctx, x.personal()); err != nil {
 		return err
 	}
+	if err := x.pinOrgs(ctx); err != nil {
+		return err
+	}
 	dir, err := x.directory()
 	if err != nil {
 		return err
@@ -283,6 +286,62 @@ func (x *device) refresh(ctx context.Context) error {
 	}
 	x.emergencyNotice(ctx)
 	return x.save()
+}
+
+// pinOrgs pins the orgs of the directory that this holder has no pin for, from their records (PN-4, 07 §2): a device
+// that joined without a handover (recovery code with CF-5, emergency secret) holds no org pins, and org-owned vaults
+// and the re-anchoring after the recovery rotation need them (OI-83). An org pinned already keeps its pin. Devices
+// that created the account or joined by pairing hold their pins already and do not read the records again.
+func (x *device) pinOrgs(ctx context.Context) error {
+	if x.d.Joined() != account.JoinedRecovery {
+		return nil
+	}
+	orgs, err := x.records(orgTag)
+	if err != nil {
+		return err
+	}
+	for _, r := range orgs {
+		ref, ok := orgRef(r)
+		if !ok {
+			continue
+		}
+		if _, pinned := x.eng.OrgPin(ref.Org); pinned {
+			continue
+		}
+		if err := x.eng.PinOrg(ctx, ref); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// syncOrgs is the pre-rotation sync of the org logs before the recovery rotation (05 §4 step 9, §6 step 1): the
+// position it validates is the one the re-anchoring compares with (03 AN-2, OI-83). A log the server no longer
+// serves to the account (removed from the org), a log of an org that is not pinned and a log that waits for an
+// anchor are left alone; any other failure stops before the rotation, which a later run completes.
+func (x *device) syncOrgs(ctx context.Context) error {
+	orgs, err := x.records(orgTag)
+	if err != nil {
+		return err
+	}
+	for _, r := range orgs {
+		org, ok := idField(r, orgLabel)
+		if !ok {
+			continue
+		}
+		_, err := x.eng.SyncOrg(ctx, org)
+		if err == nil || errors.Is(err, logs.ErrAnchorPending) || errors.Is(err, logs.ErrUnauthorised) ||
+			orgRefused(err) {
+			continue
+		}
+		return fmt.Errorf("org %s: %w", r.name, err)
+	}
+	return nil
+}
+
+// orgRefused reports whether the server refused an org log to the account: it is no longer a member (RV-3).
+func orgRefused(err error) bool {
+	return errors.Is(err, sync.ErrForbidden) || errors.Is(err, sync.ErrNotFound)
 }
 
 // resumeSharing completes the follow-ups of interrupted sharing operations (TK envelopes, mirror changes; 05 SH-9) on a
@@ -507,9 +566,10 @@ func (x *device) reanchor(ctx context.Context) error {
 			continue
 		}
 		// An org log with own entries signed by the superseded identity waits for this anchor (AN-1); a member
-		// that is no admin cannot anchor and is skipped (AnchorOrg validates the signer, SR-4).
+		// that is no admin cannot anchor and is skipped (AnchorOrg validates the signer, SR-4), as is an org that
+		// the server no longer serves to the account (removed from it, RV-3).
 		err := x.eng.AnchorOrg(ctx, x.d, org)
-		if errors.Is(err, logs.ErrUnauthorised) {
+		if errors.Is(err, logs.ErrUnauthorised) || orgRefused(err) {
 			continue
 		}
 		if err != nil {

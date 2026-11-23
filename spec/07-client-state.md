@@ -48,9 +48,13 @@ Pin = { account: AccountRef, state: "seen" | "tofu" | "verified", since: uint, ?
 ```
 
 Org pins (PN-4) are `verified` for orgs the holder created and `tofu` for orgs joined with an invitation (the
-`OrgRef` came out of band, 05 §8 SH-3); org logs are used only when pinned, and their high-water marks (`logs.orgs`)
-follow FR-1 like vault logs. A served org genesis other than the pinned one is a key change (`crypto.ErrKeyChanged`),
-checked before the log is compared with the copy (likewise a served genesis kid of a pinned account, PN-3).
+`OrgRef` came out of band, 05 §8 SH-3). For durability the account records every org it creates or joins with its
+`OrgRef` in the personal vault (CLI: a directory record with the org id and the genesis hash); a holder without a
+pin for a recorded org (one that joined without a handover: recovery with CF-5, the emergency secret) pins it from
+that record as `tofu` (`Engine.PinOrg`, OI-83), and a pin it holds already wins over the record. Org logs are used
+only when pinned, and their high-water marks (`logs.orgs`) follow FR-1 like vault logs. A served org genesis other
+than the pinned one is a key change (`crypto.ErrKeyChanged`), checked before the log is compared with the copy
+(likewise a served genesis kid of a pinned account, PN-3).
 
 Arrays are sorted by their first field and contain each id once (except `switches` and `outbox`, which keep their
 order; `emergency` is sorted by `request`). A follow-up's kind fixes its log kind (`org-member` follows org-log entries, the others vault-log entries). A zero `LogRef` (all-zero hash) means "nothing

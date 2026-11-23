@@ -44,9 +44,9 @@ func family(t *testing.T, w *world, handles ...string) []*cli {
 // device of the owner's account (12 EA-11…EA-25).
 func TestEmergencyCommands(t *testing.T) {
 	w := newWorld(t)
-	// dave owns the org: alice only a member, so her new device has no org log to re-anchor (see OI-83)
-	cs := family(t, w, "dave", "alice", "bob", "carol")
-	d, a, b, c := cs[0], cs[1], cs[2], cs[3]
+	// alice owns the org: her heir's device re-anchors its log after the recovery rotation (OI-83)
+	cs := family(t, w, "alice", "dave", "bob", "carol")
+	a, d, b, c := cs[0], cs[1], cs[2], cs[3]
 
 	a.fail("invalid usage", "", "emergency")
 	a.fail("invalid usage", "", "emergency", "frob")
@@ -60,9 +60,9 @@ func TestEmergencyCommands(t *testing.T) {
 	// an unverified trustee: eve is only a tofu contact
 	e := w.cli()
 	e.initAccount("eve")
-	inv := invitationRE.FindString(d.must("", "org", "invite", "family"))
+	inv := invitationRE.FindString(a.must("", "org", "invite", "family"))
 	e.must("", "org", "join", inv)
-	d.must("y\n", "org", "admit", "family")
+	a.must("y\n", "org", "admit", "family")
 	a.must("", "contact", "add", "eve")
 	a.fail("verify every trustee", "y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "eve")
 	a.fail("declined", "n\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol")
@@ -129,8 +129,11 @@ func TestEmergencyCommands(t *testing.T) {
 	}
 	heir := &cli{w: w, home: into}
 	out = heir.must("I recognise this history\n", "confirm", "--history")
-	if !strings.Contains(out, "emergency") {
-		t.Logf("history: %s", out)
+	if !strings.Contains(out, "emergency") || !strings.Contains(out, "Recovery completed") {
+		t.Fatalf("history: %s", out)
+	}
+	if out := heir.must("", "org", "members", "family"); !strings.Contains(out, "owner") {
+		t.Fatalf("heir org: %s", out)
 	}
 	if out := heir.must("", "devices"); !strings.Contains(out, "heir") {
 		t.Fatalf("heir devices: %s", out)
@@ -181,12 +184,12 @@ func TestEmergencyVeto(t *testing.T) {
 }
 
 // emergencyBase is a world with alice's setup (trustees bob and carol, 3 days) and bob's request, the waiting
-// period passed for carol. dave owns the org.
+// period passed for carol. alice owns the org.
 func emergencyBase(t *testing.T) (w *world, a, b, c *cli, id string) {
 	t.Helper()
 	w = newWorld(t)
-	cs := family(t, w, "dave", "alice", "bob", "carol")
-	a, b, c = cs[1], cs[2], cs[3]
+	cs := family(t, w, "alice", "dave", "bob", "carol")
+	a, b, c = cs[0], cs[2], cs[3]
 	a.must("y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "3d")
 	id = requestRE.FindStringSubmatch(b.must("y\n", "emergency", "request", "alice"))[1]
 	c.must("", "emergency", "status") // first sight
@@ -212,10 +215,10 @@ func TestEmergencyFaults(t *testing.T) {
 		})
 	}
 	fresh := newWorld(t)
-	cs := family(t, fresh, "dave", "alice", "bob", "carol")
+	cs := family(t, fresh, "alice", "dave", "bob", "carol")
 	for _, f := range []fault{faultCall, faultSave} {
 		freshSweep(t, f, fresh, func(w *world) result {
-			return w.of(cs[1]).run("y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "3d")
+			return w.of(cs[0]).run("y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "3d")
 		})
 	}
 }

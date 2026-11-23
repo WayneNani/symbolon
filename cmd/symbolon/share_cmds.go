@@ -24,6 +24,7 @@ const (
 	contactTag   = "symbolon:contact"
 	vaultNameTag = "symbolon:vault-name"
 	orgLabel     = "org-id"
+	genesisLabel = "org-genesis" // the org's genesis hash: the record keeps the org pin (02 PN-4, 07 §2)
 	groupLabel   = "group-id"
 	accountLabel = "account-id"
 )
@@ -79,6 +80,25 @@ func idField(r record, label string) (logs.ID, bool) {
 		return logs.ID{}, false
 	}
 	return logs.ID(b), true
+}
+
+// orgFields are the fields of an org record: the id and the genesis hash, so that a device that joins without a
+// handover can pin the org from the personal vault (PN-4, 07 §2; OI-83).
+func orgFields(ref logs.OrgRef) map[string]string {
+	return map[string]string{orgLabel: ref.Org.String(), genesisLabel: ref.Genesis.String()}
+}
+
+// orgRef returns the OrgRef an org record names; records written before they carried the genesis have none.
+func orgRef(r record) (logs.OrgRef, bool) {
+	org, ok := idField(r, orgLabel)
+	if !ok {
+		return logs.OrgRef{}, false
+	}
+	b, err := hex.DecodeString(r.fields[genesisLabel])
+	if err != nil || len(b) != logs.HashSize {
+		return logs.OrgRef{}, false
+	}
+	return logs.OrgRef{Org: org, Genesis: logs.Hash(b)}, true
 }
 
 // resolveOrg returns the id of an org by its local name.
@@ -331,7 +351,7 @@ func (x *device) orgCreate(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := x.addRecord(ctx, orgTag, name, map[string]string{orgLabel: ref.Org.String()}); err != nil {
+	if err := x.addRecord(ctx, orgTag, name, orgFields(ref)); err != nil {
 		return err
 	}
 	fmt.Fprintf(x.e.stdout, "Created org %s (%s). Invite members with: symbolon org invite %s\n", name, shortID(ref.Org), name)
@@ -370,7 +390,7 @@ func (x *device) orgJoin(ctx context.Context, token, name string) error {
 		return err
 	}
 	o, _ := x.eng.Org(inv.Org.Org)
-	if err := x.addRecord(ctx, orgTag, name, map[string]string{orgLabel: inv.Org.Org.String()}); err != nil {
+	if err := x.addRecord(ctx, orgTag, name, orgFields(inv.Org)); err != nil {
 		return err
 	}
 	pin, _ := x.eng.Pin(o.Owner().Account)

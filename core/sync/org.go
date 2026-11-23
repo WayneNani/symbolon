@@ -269,6 +269,14 @@ func (e *Engine) syncOrgOnce(org ID) error {
 	return err
 }
 
+// PinOrg pins an org by an OrgRef that the own account recorded in its personal vault (07 §2: org pins are kept
+// there for durability), on a holder that joined without a handover (recovery code with CF-5, emergency secret, 12)
+// and therefore holds no org pins. The pin is "tofu"; an org pinned already keeps its pin, and another genesis for
+// it is crypto.ErrKeyChanged. Nothing is fetched: SyncOrg validates the served log against the pin (PN-4).
+func (e *Engine) PinOrg(ctx context.Context, ref logs.OrgRef) error {
+	return e.run(ctx, func(w *ClientState) error { return e.pinOrg(w, ref, PinTOFU) })
+}
+
 // pinOrg pins an org by its OrgRef (PN-4); a different genesis for an already pinned org is crypto.ErrKeyChanged.
 func (e *Engine) pinOrg(w *ClientState, ref logs.OrgRef, state string) error {
 	if old, ok := lookup(w.Orgs, ref.Org[:], orgKey); ok {

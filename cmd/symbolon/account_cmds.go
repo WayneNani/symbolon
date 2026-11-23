@@ -360,14 +360,17 @@ func confirmHistory(ctx context.Context, x *device) error {
 	return x.completeRecovery(ctx)
 }
 
-// completeRecovery finishes a recovery after confirmation (05 §4 step 9, UC-4): remove the used recovery code,
-// rotate, and revoke the code at the server.
+// completeRecovery finishes a recovery after confirmation (05 §4 step 9, UC-4): sync the org logs (the positions the
+// re-anchoring compares with, AN-2), remove the used recovery code, rotate, and revoke the code at the server.
 func (x *device) completeRecovery(ctx context.Context) error {
 	s := x.d.Saved()
 	if s.Recovery == nil {
 		return nil
 	}
 	used := *s.Recovery
+	if err := x.syncOrgs(ctx); err != nil {
+		return err
+	}
 	out, err := x.d.CompleteRecovery(x.eng.VaultLog(x.personal()))
 	if err != nil {
 		return err

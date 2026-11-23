@@ -148,7 +148,13 @@ Unconfirmed device U                                     Confirming device D (ac
    authority R that certifies D's session key (§17). Append `add-authority(D)` signed by R (envelope `R → D` naming
    that entry) and register D with `RegisterAuthority`. D is unconfirmed.
 8. Head confirmation (§3.1) by another device of the user, or CF-5 if there is none.
-9. Append `remove-authority(R)` signed by D; optionally `remove-authority` for authorities the user marks as lost;
+9. **Pre-rotation sync (§6 step 1, OI-83):** D validates every org log in which the account holds rights; their
+   positions are `P` for the re-anchoring (03 AN-2). A device that joined without a handover (CF-5, or the
+   emergency secret, 12 EA-25) holds no org pins: it pins the orgs its account recorded in the personal vault
+   (07 §2, PN-4) before it syncs any vault, so that it can also read org-owned vaults. An org log the server no
+   longer serves to the account (removed from the org, RV-3) or that waits for an anchor (AN-1) is left alone;
+   any other failure stops before the rotation, and a later run completes the recovery. Then append
+   `remove-authority(R)` signed by D; optionally `remove-authority` for authorities the user marks as lost;
    `rotate` signed by D (reason `recovery`, AL-6), and revoke R at the server (`RevokeAuthority`, which ends R's
    sessions). Then continue with §6 steps 4–6. Until step 9 completes, R stays active; the UI shows "recovery in
    progress".
@@ -392,6 +398,9 @@ Phase-2 details:
   vaults whose log waits for an anchor are re-anchored when they are synced, and org logs that hold an entry signed
   by a superseded identity of the own account with no entry by the current identity after it get their `anchor`
   (CLI `refresh`; `AnchorOrg` repeats the AN-2 check). Logs that wait for another account's anchor are left alone.
+  This needs the org pinned; a device that joined with a recovery code or the emergency secret pins it from the
+  account's record before the rotation (§4 step 9, OI-83). An org log the server no longer serves to the account
+  (RV-3) is skipped, also by the re-anchoring right after a rotation.
 - RV-4 (no invalid upload): every vault-log entry a client uploads is first validated on a scratch copy of the
   served log that holds the high-water mark (`Engine.AppendVault`, and the grant, revoke and rotate operations); an
   entry the rules reject (for example a second grant of an active principal, VL-3) never reaches the server, where

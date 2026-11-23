@@ -38,6 +38,13 @@ type Conn interface {
 	ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error)
 	// RevokeShareLink ends a share link of the account at the server.
 	RevokeShareLink(ctx context.Context, id logs.ID) error
+	// DeleteAccount deletes the account with a request signed by the session's authority (05 §15.1); blockers come
+	// back with client.ErrBlocked.
+	DeleteAccount(ctx context.Context, handle string) ([]client.DeletionBlocker, error)
+	// ExportServerData returns the account's server-side metadata as JSON (05 §15.2 EX-1).
+	ExportServerData(ctx context.Context) ([]byte, error)
+	// VaultAudit returns the newest access records of a vault for its admins (05 §15.3 AU-4).
+	VaultAudit(ctx context.Context, vault logs.ID, limit int) ([]client.AuditRecord, error)
 }
 
 // Anon is the transport without a session (public operations) plus the machine rendezvous.

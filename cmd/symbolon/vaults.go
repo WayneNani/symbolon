@@ -210,17 +210,18 @@ func (x *device) tryWrite(ctx context.Context, vault, item logs.ID, p *items.Pla
 	return err
 }
 
-// cmdVault manages vaults: create [--shared] [--org O] NAME, list.
+// cmdVault manages vaults: create [--shared] [--org O] NAME, list, audit NAME (privacy_cmds.go).
 func cmdVault(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list")
+	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list | audit <vault> [--limit N]")
 	shared := fs.Bool("shared", false, "a vault for sharing with other accounts (kind shared) instead of a secrets vault")
 	org := fs.String("org", "", "owned by this org (implies --shared)")
+	limit := fs.Int("limit", 50, "audit: the number of newest access records to show")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) == 0 {
-		return usageErr("vault create [--shared] [--org <org>] <name> | list")
+		return usageErr("vault create [--shared] [--org <org>] <name> | list | audit <vault>")
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
@@ -231,8 +232,10 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 		return x.listVaults()
 	case pos[0] == "create" && len(pos) == 2:
 		return x.createVault(ctx, pos[1], *shared, *org)
+	case pos[0] == "audit" && len(pos) == 2:
+		return x.vaultAudit(ctx, pos[1], *limit)
 	}
-	return usageErr("vault create [--shared] [--org <org>] <name> | list")
+	return usageErr("vault create [--shared] [--org <org>] <name> | list | audit <vault>")
 }
 
 func (x *device) listVaults() error {

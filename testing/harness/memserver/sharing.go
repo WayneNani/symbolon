@@ -85,6 +85,9 @@ func (c *Session) linked(other logs.ID) bool {
 	if c.sharesOrg(other) {
 		return true
 	}
+	if c.tombstoned(other) {
+		return true
+	}
 	for _, o := range c.s.orgs {
 		if orgAdmin(o.roles[c.account]) && o.roles[other] == OrgInvited {
 			return true
@@ -188,6 +191,7 @@ func (c *Session) SetVaultMember(_ context.Context, v, account logs.ID, role str
 		delete(vd.roles, account)
 	case exists || c.sharesOrg(account):
 		vd.roles[account] = role
+		c.s.remember(account, v)
 	default:
 		return sync.ErrForbidden
 	}
@@ -250,6 +254,7 @@ func (c *Session) GetVaultEnvelopes(_ context.Context, v logs.ID, after uint64) 
 	for _, x := range vd.envelopes {
 		if x.recipient == c.account && !x.machine && x.e.Cursor > after && c.visible(x.w) {
 			out = append(out, clone(x.e))
+			c.record(v, "vault-envelope", x.e.ID, 0)
 		}
 	}
 	return out, nil
@@ -278,6 +283,7 @@ func (c *Session) CreateOrg(_ context.Context, id logs.ID) error {
 		return sync.ErrConflict
 	}
 	c.s.orgs[id] = &org{roles: map[logs.ID]string{c.account: OrgOwner}}
+	c.s.remember(c.account, id)
 	c.s.write()
 	return nil
 }
@@ -363,6 +369,7 @@ func (c *Session) RedeemOrgInvite(_ context.Context, id logs.ID, secret []byte) 
 		x.redeemed, x.at = c.account, now
 		if _, member := o.roles[c.account]; !member {
 			o.roles[c.account] = OrgInvited
+			c.s.remember(c.account, id)
 		}
 		c.s.write()
 		return nil

@@ -60,6 +60,7 @@ type world struct {
 	// reads of vault items (env.entries) so far, the one to fail (> 0) or to return outside the schema (> 0)
 	reads, readFailAt, readAlienAt int
 	hookReads                      bool          // reads of vault items go through w.entries
+	onDelete                       func()        // called when the server deletes an account (account delete)
 	clis                           []*cli        // the installations of this world (fork copies them)
 	copies                         map[*cli]*cli // fork: the copy of each cli of the original world
 }
@@ -302,6 +303,9 @@ func (m memConnector) Anonymous(context.Context, string) (Anon, error) {
 func (m memConnector) SignIn(_ context.Context, _ string, account, _ logs.ID, _ *crypto.AuthorityKeys) (Conn, error) {
 	if err := m.w.hit(); err != nil {
 		return nil, err
+	}
+	if m.w.srv.Deleted(account) {
+		return nil, client.ErrUnauthenticated // the server refuses every sign-in of a deleted account
 	}
 	return m.session(account), nil
 }

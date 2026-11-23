@@ -473,15 +473,129 @@ Shamir k-of-n (k ≥ 2) over a secret that unlocks a dedicated recovery authorit
 SC (op `shamir-share`, reserved), with a waiting time and a veto by the owner's devices. To be specified before AP 3.6
 (OI-18). Recovery delegates of draft 0 are removed (review H3).
 
-## 15. Account deletion and server audit
+## 15. Account deletion, data export and server audit (phase 2, AP 2.9, GDPR)
 
-- **Account deletion (phase 2, GDPR):** an active device authority signs a deletion request. The server deletes
-  keyring, envelopes, wraps, credentials, sessions and the personal vault. Entries the account signed in shared logs
-  remain (other members need them); the account log is kept only as far as such entries reference it (OI-5). Other
-  members' clients show "account deleted".
-- **Audit per access (phase 2):** the server records every blob and envelope fetch (principal, authority or machine,
-  object id, time) in an append-only table and serves it to vault admins. This is an honest-server property; the
-  harness does not rely on it.
+Everything in this section is enforced by the server only. A malicious server can keep data it was asked to delete,
+withhold or forge exports and audit records, and delete an account nobody asked it to delete (availability). None of
+it gives the server key material or lets it forge content: clients never treat a server's "deleted", an export or an
+audit record as a reason to accept anything (AD-9, AU-6).
+
+### 15.1 Account deletion
+
+```
+DeleteAccount = { v: 1, server: text,            # the server's public origin (as in SignIn, §17)
+                  account: id, authority: id,     # the signing authority
+                  challenge: bytes(32),           # from BeginAccountDeletion, single use, at most 5 minutes
+                  handle: text }                  # the account's handle, typed by the user
+signature = Sign(authority, "account-delete", DeleteAccount)
+```
+
+- AD-1 (fresh confirmation, not just a session): on an authenticated session with `account.write` the client calls
+  `BeginAccountDeletion` naming one of the account's active **device or passkey** authorities. The server answers
+  with the blockers (AD-4) and, only if there are none, a random 32-byte challenge bound to (account, authority),
+  usable once within 5 minutes. The user types the account handle; the client compares it with its own record and
+  signs `DeleteAccount` with that authority. `DeleteAccount` (same session) verifies the signature with the bundle
+  registered for the authority (`RegisterAuthority`, SV-2) over the stored handle and the server's own origin, and
+  deletes in one transaction. A stolen session (token and session key) therefore cannot delete the account; the
+  authority's key must sign this request. Recovery authorities are refused: a code holder can already take the
+  account over (00), and someone who lost every device recovers first and then deletes.
+- AD-2 (irreversible, no grace period): deletion is immediate and final. A grace period would add a pending state
+  that the server keeps or drops at will, a cancel path and a scheduler, and would protect only against a mistake
+  that AD-1 already guards against (typed handle, fresh signature of a device the user holds). Backups of the server
+  keep the deleted data until their own retention ends (operator documentation).
+- AD-3 (deleted): the handle (replaced by a random placeholder `deleted.<hex>`, so it is no longer stored and a later
+  account may take it, with a new id and genesis that existing pins never match, PN-3), authorities, WebAuthn credentials, sessions (all end), open challenges and rendezvous, recovery
+  fetch counters, gossip records, the envelopes and wraps of the account (AK envelopes, identity, keyring, AK chain),
+  its machines with their grants, envelopes and sessions, its share links with their ciphertext, the open org
+  invitations it created and the invitations it redeemed, its vault and org memberships, the TK envelopes addressed
+  to it, every vault of which it is the only member (logs, heads, item revisions, envelopes, attachments) and every
+  org of which it is the only admitted member (log, invitations, invited accounts), and its access records (AU) of
+  everything deleted with it.
+- AD-4 (handover first): the server refuses (`FAILED_PRECONDITION`, blockers listed) while the account is the only
+  admin of a vault with other members or the only owner of an org with other admitted members. The user hands the
+  vault or org over first (`share --role admin`, `org role … owner`) or removes the others. Leaving them without an
+  admin would freeze the vault log or org log for everyone (no one could grant, revoke or rotate). The check runs
+  under the same locks as the membership mirror (SH-1).
+- AD-5 (retained): a tombstone of the account (its id and the time of deletion, no handle), so that foreign keys of
+  retained objects stay valid; in every retained vault and org the log entries, heads and item revisions it authored
+  and the TK envelopes it sent (remaining members validate and open their data with them); its account log if a
+  retained log can name the account or a retained object is its own, because verifiers need it to check the
+  signatures and bindings of those objects (SR-2, SR-5) and every grant and add-member that names it (VL-3 resolves
+  the grantee's log even after a revoke); otherwise the account log is deleted too. The server cannot parse logs, so
+  it keeps a history of memberships (every vault and org the account was ever a member of, `app.past_members`) and
+  keeps the account log while one of those vaults or orgs exists. The members of those vaults and orgs keep read
+  access to the deleted account's log (SH-2 is extended by this history for deleted accounts only). Access records of its fetches in retained vaults stay until the retention ends (AU-4):
+  they are the vault's accountability record and name only the (now handle-less) account id. The operator's audit
+  trail (row keys, never values) is append-only and keeps its rows (follow-up OI-56).
+- AD-6 (remaining members): a deleted account stays a principal of retained vault logs until an admin revokes it and
+  rotates (§9); the account's devices delete their keys (the CLI removes its data directory after the deletion), so
+  envelopes sealed to its last identity are not opened by an honest client. Showing "account deleted" next to a
+  principal needs a status call that is not part of AP 2.9 (OI-55); until then admins see it in `vault audit` and by
+  the account log that no longer grows.
+- AD-7 (operator deletion): `symbolon-admin delete-account <handle>` applies AD-3…AD-5 with the same database
+  function, without a user signature (the operator acts on a request received out of band, or against abuse). Without
+  `--yes` it only prints the blockers and what would be deleted; blockers refuse it as well.
+- AD-8 (local data): before deleting, the CLI offers the client export (§15.2); after the server confirmed the
+  deletion it removes its data directory (device keys, client state). Other devices of the account fail to sign in
+  from then on and keep their local state until their user removes it.
+- AD-9 (malicious server): the request is bound to the origin, account, authority and a single-use challenge, so it
+  cannot be replayed at another server or later. A server that ignores the deletion keeps what it always had
+  (ciphertext and metadata). A server that pretends an account is deleted, or deletes it unasked, can only withhold
+  its account log: validation of objects it signed then fails closed (`logs.ErrUnauthorised` with the transport
+  failure reported as `sync.ErrPeerLog`), never accepts a substitute (SR-5, PN-3).
+
+### 15.2 Data export
+
+- EX-1 (server metadata, GDPR Art. 15 and 20): `ExportAccountData` (`account.read`) returns one JSON document
+  `{format: "symbolon-server-export", version: 1, generated_at, account, authorities, credentials, sessions,
+  machines, vault_memberships, org_memberships, org_invites, share_links, gossip, authored, access, audit}`: the
+  account (id, handle, creation time), its authorities (id, kind, kid, times; no bundle), WebAuthn credentials (id,
+  authority, times), sessions (method, authority or machine, times; never a token hash or key), machines (id, kid,
+  times), memberships (vault or org id, role, time), invitations it created (org, times, whether redeemed; not by
+  whom), share links (8-hex log reference, times, views, state), gossip slots (authority, time), counts of what it
+  authored (log entries per kind, heads, item revisions, envelopes), its newest 10 000 access records (AU-1: its own
+  fetches and the fetches of its envelopes, including recovery fetches) and its newest 10 000 events of the
+  operator's audit trail (time, table, operation), each with a `truncated` flag. No ciphertext, no secret, no
+  identifier of another account that the account cannot already see. The export is a server claim; the client
+  embeds it as received after checking that it is JSON of at most 16 MiB.
+- EX-2 (client export): `symbolon account export` writes everything the device can decrypt: per vault (personal,
+  shared, secrets) its id, kind, name (if the client knows one) and the current revision of every item that is not
+  a tombstone as JSON (`Plain` of 04 §1.1 with byte strings in unpadded base64url; attachment references without
+  their key, attachment content follows with AP 2.6), plus the server export (EX-1). Format:
+  `{format: "symbolon-export", version: 1, created, server, account: {id, handle, fingerprint}, vaults: [...],
+  server_data: <EX-1 document>}`. Version 1 readers reject other versions and unknown top-level keys.
+- EX-3 (encrypted by default): the file is `ExportFile = {v: 1, kind: "symbolon-export", created: uint, sealed}`
+  (CBOR) with `K = HKDF(ikm = code, salt = empty, info = LABEL("export-key"), L = 32)` and
+  `sealed = CAEAD.Seal(K, "export", {v: 1, created}, json)`. `code` is a fresh export code in the format of 01 §10
+  (130 random bits), shown once and never stored. A random code instead of a passphrase needs no password hashing:
+  its entropy makes offline guessing hopeless, while a user-chosen passphrase would need a memory-hard KDF that the
+  approved primitives do not include. `symbolon account export --open FILE` asks for the code and writes the JSON.
+- EX-4 (plaintext only on request): `--plaintext` writes the JSON directly, only after the user typed `plaintext`
+  at a warning that the file contains every secret in clear; files are created with mode 0600 and never
+  overwritten.
+
+### 15.3 Audit per fetch
+
+- AU-1 (recording): every fetch of an item revision, attachment chunk, account envelope (including recovery
+  fetches), vault TK envelope and machine TK envelope through the audited fetch functions writes one access record:
+  time, the fetching account (empty for recovery and machine fetches), the session's authority or the machine, the
+  vault (if any), the kind of object, its id and revision or chunk index, and the account the record belongs to (the
+  fetcher, the owner of the fetched envelope or the machine's owner). Never ciphertext, IP addresses or client
+  details. Fetches answered from a client's local cache are not seen (konzept 8.5).
+- AU-2 (storage): records live in an append-only table: updates and truncation are refused even for the owner role;
+  a record is deleted only after the retention (AU-3) or with the account it belongs to for objects deleted with it
+  (AD-3). Every audited fetch row of the operator's audit trail is diverted into this table by a trigger, so later
+  fetch functions are covered without change.
+- AU-3 (retention): 90 days by default; the operator sets 1 to 3650 days (`symbolon-admin audit-retention`). The
+  runtime role cannot change it. The server deletes expired records every hour in bounded batches.
+- AU-4 (visibility): the admins of a vault (server mirror role `admin`, which follows a vault-log grant with role
+  admin that every member can see: the visible setting of konzept 7.6) read the records of their vault with
+  `GetVaultAudit` (newest first, paged). Org admins who are not admins of the vault see nothing; members see their own
+  records through EX-1. Records of removed or deleted members stay visible until the retention ends.
+- AU-5 (no chaining): records are not hash-chained. The server is their only writer and there is no external anchor,
+  so it could recompute any chain; retention purges would break it.
+- AU-6 (malicious server): audit records are server assertions. A malicious server can omit, invent or alter them;
+  clients do not verify them and the harness relies on none of them.
 
 ## 16. Formal models and gates
 

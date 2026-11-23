@@ -56,6 +56,9 @@ Grundlage: [spec/review-draft0.md](../spec/review-draft0.md) und Befund F1 der f
 | Admins und Gruppen | Admins verwalten Personen und Struktur; den Inhalt aller Gruppen nur mit sichtbarer, bewusster Einstellung | Verwalten heißt Schlüssel haben | 7.6 |
 | Leitprinzip | kleine Angriffsfläche bei vollem Funktionsumfang | Funktionen im Client, optional, isoliert | 1.1 |
 | Sprache der Spezifikation | Englisch (Konzept und Entscheidungen bleiben Deutsch) | Externe Krypto-Reviews | – |
+| Konto löschen (AP 2.9) | sofort und endgültig, ohne Wartefrist; nur mit frischer Signatur einer Geräte- oder Passkey-Autorität und eingetipptem Handle; abgelehnt, solange das Konto einziger Admin eines geteilten Tresors oder einziger Owner einer Organisation mit Mitgliedern ist (vorher übergeben) | Eine Wartefrist bräuchte einen Schwebezustand, den der Server ohnehin nach Belieben hält, und schützt nur vor einem Versehen, das die Bestätigung schon abfängt; ohne Admin wären Tresor- und Org-Log für alle eingefroren | 11, spec 05 §15.1 |
+| Datenexport (AP 2.9) | verschlüsselt mit einem zufälligen Export-Code (130 Bit, wie die Recovery-Codes), Klartext nur nach ausdrücklicher Bestätigung; kein selbst gewähltes Passwort | Ein Passwort bräuchte eine speicherharte Schlüsselableitung außerhalb der zugelassenen Primitive; der Code macht Offline-Raten aussichtslos | 11, spec 05 §15.2 |
+| Audit pro Abruf (AP 2.9) | eigene, nur anhängende Tabelle mit Aufbewahrungsfrist des Betreibers (Standard 90 Tage), sichtbar für die Admins des Tresors; **nicht** verkettet (Abweichung von 8.5) | Der Server ist einziger Schreiber ohne externen Anker und könnte jede Kette neu berechnen; die Bereinigung nach Frist würde sie brechen. Admin eines Tresors zu sein steht im Tresor-Log und ist für alle sichtbar | 8.5, 7.6, spec 05 §15.3 |
 
 ## Offen
 

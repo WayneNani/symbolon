@@ -28,7 +28,9 @@ harness.Server  ──wraps──►  honest in-memory server (memserver)
 Implementation: `core/sync/transport.go` (Transport, one session of one account; list results are complete),
 `testing/harness/memserver` (honest store with the sharing rules of `server/`: account logs only for co-members and
 authors, org logs for members, membership mirror and TK envelopes; deviations are listed in its package
-documentation: recovery returns the newest envelope per 32-byte recipient tag, machine envelopes need only a role), `testing/harness/harness.go` (Server, Sel, Mutation and the constructors below). A mutation
+documentation: recovery returns the newest envelope per 32-byte recipient tag, machine envelopes need only a role,
+access records carry no authority and are never purged; account deletion follows 05 §15.1 with the membership
+history), `testing/harness/harness.go` (Server, Sel, Mutation and the constructors below). A mutation
 has an `Edit` that rewrites the payload of selected calls (responses, or write requests before they are forwarded;
 an emptied write is dropped) or a `Route` that sends selected calls to another store view (`Rollback` reads the
 store as of an earlier write, `Fork` routes clients to a branch, for example `memserver.Server.Clone`).

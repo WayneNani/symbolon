@@ -8,3 +8,9 @@ paths = [
   '''core/crypto/testdata/wycheproof/.*\.json''',
   '''spec/test-vectors/.*\.json''',
 ]
+
+[[allowlists]]
+description = "Test-only SSH keys generated with ssh-keygen for the parser tests (core/crypto, spec/09); never used anywhere"
+paths = [
+  '''core/crypto/testdata/ssh/.*''',
+]

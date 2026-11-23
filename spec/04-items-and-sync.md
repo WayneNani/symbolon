@@ -34,7 +34,7 @@ blob_hash = H(CBOR(Blob))
 
 ```
 Plain         = { type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: TOTP,
-                  ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef],
+                  ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef], ?ssh: SSHRules,
                   ?trashed: uint,                                 # Unix seconds when moved to the trash (§5)
                   ?pw_changed: uint }                             # Unix seconds of the last password change (IT-14)
 Field         = { kind: text, ?label: text, value: text }
@@ -43,6 +43,7 @@ TOTP          = { secret: bytes, ?algorithm: "SHA1" | "SHA256" | "SHA512", ?digi
 Passkey       = { credential_id: bytes, rp_id: text, user_handle: bytes, ?user_name: text, private_key: bytes,
                   ?counter: uint }
 AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: uint, hashes: [hash], key: bytes }  # §4
+SSHRules      = { ?confirm: true, ?hosts: [ { key: bytes, ?ca: true } ], ?namespaces: [text] }  # 09 SA-6, never empty
 ```
 
 - IT-10 (encoding): strict deterministic CBOR (EN-1…EN-3). Optional keys are absent when empty: an empty text, list,
@@ -58,7 +59,7 @@ AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: ui
 | `totp` | title, urls, notes, tags, totp, trashed | totp | – |
 | `card` | title, fields, notes, tags, attachments, trashed | – | `card-holder`, `card-number`, `card-expiry`, `card-cvv`, `pin`, common |
 | `identity` | title, fields, notes, tags, attachments, trashed | – | `given-name`, `family-name`, `address`, `company`, `username`, common |
-| `ssh-key` | title, fields, notes, tags, attachments, trashed | – | `ssh-private-key`, `ssh-public-key`, `passphrase`, common |
+| `ssh-key` | title, fields, notes, tags, attachments, trashed, ssh | – | `ssh-private-key`, `ssh-public-key`, `passphrase`, common |
 | `api-key` | title, urls, fields, notes, tags, attachments, trashed | – | `api-key`, `api-secret`, `username`, common |
 | `file` | title, notes, tags, attachments, trashed | attachments | – |
 | `tombstone` | none (IT-7) | – | – |
@@ -67,7 +68,11 @@ AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: ui
   `fields` ≤ 256 (`label` ≤ 256, `value` ≤ 64 KiB), `notes` bounded by the plaintext limit (IT-2), `tags` ≤ 64 of
   ≤ 128, `attachments` ≤ 64 with unique ids; TOTP `secret` 1…128, `period` ≤ 300, `issuer`/`account` ≤ 256; passkey
   `credential_id` 1…1023, `rp_id` 1…253, `user_handle` 1…64, `user_name` ≤ 256, `private_key` 1…512;
-  attachment `name`/`media_type` 1…255. URLs, list entries and `rp_id` are non-empty.
+  attachment `name`/`media_type` 1…255. URLs, list entries and `rp_id` are non-empty. `ssh` (09 SA-6): at least one
+  rule; `hosts` ≤ 64, each `key` an SSH public key of a 09 SA-2 type; `namespaces` ≤ 16, each 1…64 bytes of
+  `a-z A-Z 0-9 @ . _ -`. Key data, passphrase and public key field of an ssh-key item are checked only when the key
+  is used (09 SA-3, SA-5), not by the schema. A client older than the `ssh` key shows such an item as unsupported
+  (IT-13), so it never uses a key without its rules (09 SA-6a).
 - IT-13 (readers): a plaintext that is not canonical or violates IT-10…IT-12 is shown as an unsupported item
   (`items.ErrUnknownFormat`); the revision itself stays valid for heads (HD-5 requires only IT-1…IT-6). A plaintext of
   an unknown `type` that passes the generic limits is "unsupported" (IT-9): nothing but its type is exposed. Field

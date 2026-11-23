@@ -153,6 +153,7 @@ func commands() map[string]command {
 		"share-link": {cmdShareLink, "share-link create|list|revoke: links for people outside the instance"},
 		"account":    {cmdAccount, "account export|delete: export everything, delete the account (GDPR)"},
 		"health":     {cmdHealth, "health [--no-network] [--json]: weak, reused, exposed and old passwords; hibp on|off"},
+		"ssh-key":    {cmdSSHKey, sshKeyUsage + ": SSH keys in the vault (docs/cli.md)"},
 	}
 }
 
@@ -196,7 +197,7 @@ func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
 	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "item", "trash", "totp",
-		"vault", "run", "read", "inject", "machine", "share-link", "account", "health"} {
+		"vault", "run", "read", "inject", "machine", "share-link", "account", "health", "ssh-key"} {
 		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)
 	}
 	fmt.Fprintln(w)

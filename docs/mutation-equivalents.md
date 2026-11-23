@@ -139,6 +139,8 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - health/estimate.go:178 #190 ROR `len(s) != 4` → `> 4` (`year`): a digit string shorter than 4 is below 1900 (with
   leading zeros as well); the leading-zero case `01999` that needs the check is longer than 4.
 
+- items/sshkey.go:121 #994 ROR `nPub == 0` → `<= 0` (`Plain.SSHKey`): a field count is never negative.
+
 ### Ungetestete Fehlerbehandlung (equivalent)
 
 - items/shape.go:16 #838 SBR (return after the map assertion): see shape.go:15 above.
@@ -171,6 +173,10 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
   same `ErrMeta`.
 - health/cache.go:103 #18 SBR, #31 ROR, 104 #32 SBR (`openHealth`): as for machine/cache.go above, a failed CAEAD
   yields a nil plaintext, which the strict decoder rejects, so the file is discarded the same way.
+
+- crypto/ssh.go:167 #714 SBR, #717 ROR, 168 #718 SBR and 179 #707 SBR, #727 ROR, 180 #728 SBR (`parseOpenSSHKey`,
+  2.11a): `x/crypto/ssh` returns a nil key with every parse error, and `checkPrivate(nil)` rejects it with the same
+  `ErrSSHKey` (the passphrase case keeps its own `ErrSSHPassphrase` branch before).
 
 ### Other survivors (equivalent)
 
@@ -244,6 +250,8 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - "State after seq − 1" lookups, AOR `e.Seq - 1` → `e.Seq + 1` (see the gremlins section): logs/vault.go:469
   #2145, 544 #2211, 637 #2308, 648 #2318, 652 #2325, 687 #2367; logs/org.go:423 #1505, 450 #1527, 484 #1556, 514
   #1579, 526 #1591, 540 #1603 (`pruneGroups`), 560 #1621, 585 #1641, 613 #1674, 616 #1677, 620 #1680, 657 #1708.
+
+- items/sshkey.go:139 #1008 ROR `n == 0` → `n <= 0` (`fieldOf`): a counter that starts at 0 and only increases.
 
 ## gremlins
 

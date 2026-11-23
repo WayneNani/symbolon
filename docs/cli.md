@@ -367,6 +367,27 @@ symbolon share-link revoke 3fa2c1d4                        # mindestens 8 Hex-Zi
   käme aber nicht an den Inhalt. Er liefert allerdings auch die Empfängerseite aus; wer misstrauisch ist, vergleicht
   sie mit `share/SHA256SUMS` des Releases.
 
+## SSH-Schlüssel (spec/09)
+
+SSH-Schlüssel sind Einträge vom Typ `ssh-key`. Der private Schlüssel bleibt Ende-zu-Ende verschlüsselt im Tresor.
+
+```sh
+symbolon ssh-key generate --title laptop --comment alice@example.org   # Ed25519; --type ecdsa|rsa
+symbolon ssh-key import ~/.ssh/id_ed25519 --title alt                  # Kommentar aus id_ed25519.pub
+symbolon ssh-key list                                                  # Typ, Titel, Fingerabdruck
+symbolon ssh-key public laptop --out ~/.ssh/laptop.pub                 # authorized_keys-Zeile
+symbolon ssh-key export laptop --out ~/.ssh/laptop                     # nur nach Rückfrage (oder --yes)
+```
+
+- `import` speichert den Schlüssel, wie er ist (OpenSSH-Format, auch mit Passphrase, oder unverschlüsseltes PEM).
+  Alt-PEM mit Passphrase (`Proc-Type: 4,ENCRYPTED`) wird abgelehnt: vorher mit `ssh-keygen -p -f <datei>` ins
+  OpenSSH-Format bringen. RSA unter 3072 Bit gibt eine Warnung, DSA und FIDO-Schlüssel (`*-sk`) gehen nicht.
+- Der öffentliche Schlüssel wird immer aus dem privaten abgeleitet. Passt das Feld `ssh-public-key` nicht dazu
+  (oder überschreitet der Schlüssel die Grenzen: 16 KiB, bcrypt höchstens 1024 Runden, RSA höchstens 8192 Bit),
+  zeigt `list` den Eintrag als „not usable“; ein Agent lädt ihn nicht.
+- `export` schreibt das OpenSSH-Format, mit der Passphrase des Eintrags, falls es eine gibt. Eine Kopie lässt sich
+  nicht zurückholen: Wer einen geteilten Schlüssel entzieht, muss ihn rotieren (`authorized_keys` anpassen).
+
 ## Grenzen in Phase 1
 
 - **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft; Kopplung und Maschinen laufen

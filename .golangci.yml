@@ -40,6 +40,23 @@ linters:
               desc: "AES only via core/crypto (CAEAD-GCM)"
             - pkg: crypto/sha1
               desc: "SHA-1 only via core/crypto (PwnedDigest for the breach lookup, spec/10 HE-15)"
+            - pkg: golang.org/x/crypto/ssh
+              desc: "SSH keys, signatures and session binding only via core/crypto (spec/09, S3)"
+        # RSA and ECDSA exist only for SSH keys (spec/09, S3). Server tests build WebAuthn (P-256) attestations.
+        rsa-ecdsa-only-in-core-crypto:
+          files: ["$all", "!**/core/crypto/**", "!**/server/**/*_test.go"]
+          deny:
+            - pkg: crypto/rsa
+              desc: "RSA (SSH keys) only via core/crypto (spec/09, S3)"
+            - pkg: crypto/ecdsa
+              desc: "ECDSA (SSH keys) only via core/crypto (spec/09, S3)"
+        # Symbolon has its own read-only agent (core/sshagent, spec/09 S1-S3); the x/crypto agent (which can add keys,
+        # lock with a password and forward) is not used anywhere, core/crypto included.
+        no-ssh-agent-library:
+          files: ["$all"]
+          deny:
+            - pkg: golang.org/x/crypto/ssh/agent
+              desc: "use core/sshagent (spec/09, S3)"
         forge-only-for-vectors:
           files: ["$all", "!**/internal/testvectors/**", "!**/core/crypto/**"]
           deny:

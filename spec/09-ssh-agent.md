@@ -1,0 +1,181 @@
+# 09 SSH keys and SSH agent (phase 2, AP 2.11a–c, 2.12)
+
+Draft 1. SSH keys are ssh-key items (04 §1.1) like any other item: end-to-end encrypted, synced, shareable. A
+read-only SSH agent of Symbolon offers them to `ssh`, `scp`, `rsync`, Git and everything else that speaks
+`SSH_AUTH_SOCK`; only signatures leave the Symbolon process. The rationale and the decisions S1–S20 are in
+`docs/plan-ssh-agent.md` (German); where the two disagree, this file wins. Rules carry the prefix `SA-`.
+
+Implementation: `core/crypto/ssh.go` (keys, limits, signatures, session binding, sign-data classification),
+`core/items/sshkey.go` (rules in the item, key of an item), `core/sshagent` (protocol, state machine, policy;
+no operating-system code), `internal/agentsock` (sockets, peer check, process hardening), `cmd/symbolon`
+(`ssh-key`, `ssh-agent`, `ssh git-setup`).
+
+## 1. Threat model (addition to 00)
+
+| Adversary | Can | Cannot |
+|---|---|---|
+| Malicious server | withhold items, newer revisions and revocations; serve older revisions | read private keys (E2E); loosen the rules (the local defaults are strict, SA-6) |
+| Vault member with write access | change key data, rules and public key field of an ssh-key item | stall the agent or make it present one identity and sign with another (SA-3, SA-5); loosen the rules beyond the local settings (SA-6). It has the key anyway |
+| Other local user | see the socket path | connect (directory 0700, socket 0600, peer UID check, SA-10) |
+| Malware running as the user | connect, list identities, forge `session-bind`, change `SSH_ASKPASS` or the CLI's systemd unit | sign without confirmation where the desktop app confirms (with the CLI, askpass does not protect against it: documented); read keys (only signatures leave the process; ptrace disabled, SA-21). Limit: under X11 it can drive dialogs |
+| Compromised intermediate host (`ssh -A`) | send forwarded requests | sign while forwarding is not allowed for the key (default); use the confirmation cache (SA-18) |
+| Hostile client on the socket | send any bytes, open many connections | crash the agent, exhaust memory, add keys (SA-9, SA-11) |
+
+## 2. Keys in the vault (AP 2.11a)
+
+- SA-1 (own agent): keys are never loaded into another agent (`ssh-agent`, Pageant, the Windows service). The agent
+  signs inside the Symbolon process; private keys and decrypted key material never leave it.
+- SA-2 (key types): generated keys are Ed25519 (default), ECDSA P-256 or RSA 4096. Imported keys may also be ECDSA
+  P-384 and P-521 and RSA of 2048 to 8192 bits (the CLI warns below 3072). DSA, FIDO keys (`*-sk`) and certificates
+  as identities are not supported.
+- SA-3 (hostile key data): a writer of the vault controls every byte of an ssh-key item. Before a key is used:
+  the key text is at most 16 KiB (checked before decoding); the bcrypt KDF of a protected OpenSSH key has at most
+  1024 rounds (checked before decryption; OpenSSH uses 16); the public key embedded in the clear header of an OpenSSH
+  key is of an allowed type and size (checked before decryption, so an oversized RSA key costs no bcrypt run); RSA
+  has 2048 to 8192 bits; ECDSA uses P-256, P-384 or P-521. The public key is always derived from the private key; an
+  Ed25519 key is rebuilt from its seed and rejected if the stored public half differs. Violations are
+  `crypto.ErrSSHKeyLimit` (limits) or `crypto.ErrSSHKey` (format, type, inconsistency).
+- SA-4 (formats): import accepts the OpenSSH format (unencrypted, or bcrypt with the ciphers of `x/crypto/ssh`) and
+  unencrypted PEM (PKCS#1, PKCS#8, SEC1). **Legacy encrypted PEM** (`Proc-Type`/`DEK-Info`, MD5-based KDF) is
+  refused (decision beyond the plan: smaller parser surface; `ssh-keygen -p -f key` converts such a key to the
+  OpenSSH format). The key text is stored as imported in the `ssh-private-key` field, the passphrase (if any) in the
+  `passphrase` field, the authorized_keys line in `ssh-public-key`. PuTTY PPK comes with the KDBX import (3.7).
+  Export writes the OpenSSH format (with the item's passphrase, if any), the authorized_keys line or a `.pub` file.
+- SA-5 (identity): an ssh-key item in the trash (04 TR-1) is never loaded. An ssh-key item is loadable only with
+  exactly one `ssh-private-key` field and at most one
+  `passphrase` and `ssh-public-key` field (`items.ErrSSHItem`). If an `ssh-public-key` field exists it must be an
+  authorized_keys line (no options) of exactly the derived key, otherwise the key is not loaded
+  (`items.ErrSSHPublicKey`). Its comment is the key comment (SA-16).
+- SA-6 (rules in the item can only tighten, S7): an ssh-key item may carry `ssh: SSHRules` (04 §1.1):
+
+  ```
+  SSHRules    = { ?confirm: true, ?hosts: [SSHHostRule], ?namespaces: [text] }   # at least one key present
+  SSHHostRule = { key: bytes, ?ca: true }   # SSH wire encoding of an allowed public key (SA-2 types)
+  ```
+
+  Limits: at most 64 hosts and 16 namespaces; a namespace is 1–64 bytes of `a-z A-Z 0-9 @ . _ -`. The effective
+  policy of a loaded key is: confirmation if the device or the item asks for it; forwarding and RSA with SHA-1 only
+  from the device settings (the item cannot enable them); SSHSIG namespaces = device list ∩ item list (if the item
+  has one); destinations = device list ∩ item list where both have one, else the one that exists, else
+  unrestricted. Every writer can sign items and the server can withhold a newer, stricter revision, so rules in the
+  item are no barrier against vault members (whoever can read the item has the key, plan C2); they protect the
+  members from their own mistakes and travel with a shared key.
+- SA-6a (older clients, `min_version` of the item): `ssh` is an optional key of `ssh-key` only. A client older than
+  this rule rejects the whole plaintext (IT-11 unknown key) and shows the item as unsupported (IT-13); it can neither
+  load the key without its rules nor show it. A rule key added later (or an explicit default such as
+  `confirm: false`, or an empty map) has the same effect on this version. This fail-closed behaviour is the per-item
+  minimum version: no `min_version` field is needed and the account's `set-min-version` is not raised.
+- SA-17 (export and revocation, S19): the CLI exports a private key only after a confirmation (or `--yes`). A device
+  that sees a revocation or loses access to a vault drops the keys of that vault from the agent at the next sync
+  (SA-19). Until the device sees the revocation (the server can withhold it, HD-9) loaded keys keep working. A
+  revocation never invalidates copies: the rotation list of konzept 7.4 names SSH keys with fingerprint and a hint
+  to update `authorized_keys`.
+
+## 3. Local settings (07, per device)
+
+- SA-7: whether a key is loaded into the agent is a decision of each device; nothing in the vault loads a key. The
+  device keeps one record per loaded key in the encrypted file `ssh-agent` (CS-2: `CAEAD(K_state, "client-state",
+  {holder, file: "ssh-agent", counter}, content)`):
+
+  ```
+  AgentSettings = { v: 1, keys: [ KeySetting ], counter: uint }
+  KeySetting    = { vault: id, item: id, fingerprint: text,   # SHA256 fingerprint the user enabled
+                    ?no_confirm: true, ?forwarding: true, ?sha1: true,
+                    ?namespaces: [text], ?hosts: [SSHHostRule] }
+  ```
+
+  A setting applies only while the item's key has the recorded fingerprint (decision beyond the plan: a writer who
+  replaces the key in a loaded item does not get the new key loaded on other devices; the user enables it again).
+- SA-8 (defaults, S8): not loaded; confirmation per use; forwarding forbidden; no SSHSIG namespace (`ssh git-setup`
+  adds `git`); destinations unrestricted; no SHA-1. The agent runs only when started.
+- SA-20 (local log, S13): every sign request that reaches a key is recorded locally (time, fingerprint, kind,
+  namespace or destination fingerprint, program, result) in the encrypted file `ssh-log` (CS-2, file "ssh-log"),
+  never sent to the server; entries older than 90 days are removed at the next write.
+
+## 4. Agent protocol (AP 2.11b)
+
+- SA-9 (subset, S2; draft-ietf-sshm-ssh-agent): a message is `uint32 length ‖ byte type ‖ body` with
+  1 ≤ length ≤ 256 KiB, checked before the body is allocated. Handled: `SSH_AGENTC_REQUEST_IDENTITIES` (11),
+  `SSH_AGENTC_SIGN_REQUEST` (13: string key blob, string data, uint32 flags) and `SSH_AGENTC_EXTENSION` (27) with
+  `session-bind@openssh.com` and `query`. Every other type (add, remove, lock, smartcard, …) gets
+  `SSH_AGENT_FAILURE` (5); an unknown extension gets `SSH_AGENT_EXTENSION_FAILURE` (28). A message whose body does
+  not parse exactly (trailing bytes included) gets `SSH_AGENT_FAILURE`. `query` answers `SSH_AGENT_SUCCESS` with
+  the extension names `query`, `session-bind@openssh.com` and `symbolon@symbolon.tools` (the marker by which the
+  CLI recognises a running Symbolon agent, 2.12).
+- SA-11 (resources): at most 64 concurrent connections (more are closed at once); a connection waits at most 10
+  minutes for the next message (idle) and at most 10 seconds for the rest of a started message and for writing an
+  answer; deadlines come from the injected clock. At most one confirmation dialog runs at a time and at most 8
+  requests wait for one; more are refused.
+- SA-12 (session binding, S10): `session-bind@openssh.com` carries string host key, string session identifier,
+  string signature, bool is_forwarding. The host key is a key of an SA-2 type or a host certificate (type host, at
+  least one principal, valid at the current time, key and CA of SA-2 types, CA signature not `ssh-rsa`); the session
+  identifier has 1–64 bytes; the signature over it verifies with the host key with an algorithm other than `ssh-rsa`
+  (SHA-1). The state machine follows OpenSSH: at most 16 bindings per connection; a binding with is_forwarding =
+  false (authentication) ends the binding phase, every later binding fails; a binding with an identifier already
+  recorded succeeds only if host key and flag are the same (no new record), otherwise it fails.
+- SA-13 (destinations per hop): a key is permitted on a connection if, for every binding, (a) a forwarding binding
+  requires forwarding to be allowed for the key, and (b) a restricted key's destinations contain the binding's host
+  key (`SSHHostRule` without `ca`) or the CA of its host certificate (with `ca`). Principals are not matched (the
+  agent does not know the host name). Rules are over host keys and CAs, never `known_hosts` names. After a binding,
+  `REQUEST_IDENTITIES` lists only the permitted keys; without a binding it lists every loaded key.
+- SA-14 (what is signed, S16): the agent evaluates the data strictly (`crypto.ClassifySSHSignData`):
+  - (a) a userauth request: session identifier (1–64 bytes), `SSH_MSG_USERAUTH_REQUEST` (50), user (≤ 256 bytes),
+    service `ssh-connection`, method `publickey` or `publickey-hostbound-v00@openssh.com`, flag 1, algorithm, key
+    blob, for hostbound the server host key, nothing after it. On a bound connection the session identifier equals
+    that of the last binding, the last binding is not a forwarding binding, for hostbound the host key equals the
+    last binding's host key, and in every case the key blob equals the signing key. Without a binding (OpenSSH <
+    8.9, PuTTY, JGit, Go tools) a restricted key is refused and an unrestricted key needs a confirmation.
+  - (b) an SSHSIG blob: magic `SSHSIG`, namespace (charset of SA-6), empty reserved field, hash `sha256` or `sha512`
+    with a digest of the right length (never SHA-1), nothing after it. The namespace must be in the key's effective
+    namespaces. On a connection with a forwarding binding, forwarding must be allowed for the key.
+  - (c) anything else is refused.
+- SA-15 (RSA and SHA-1, S17): flags 2 (`rsa-sha2-256`) and 4 (`rsa-sha2-512`, used if 2 is not set) select the RSA
+  algorithm; flags 0 means `ssh-rsa` with SHA-1 and is refused unless the device allows SHA-1 for the key. Any other
+  flag bit is refused. For other key types the flags must not contain unknown bits; 2 and 4 are ignored.
+- SA-16 (comments, S18): any local process can list identities without confirmation. The comment of an identity is
+  the key comment (from the `ssh-public-key` field) if it is printable ASCII of at most 128 bytes, else the SHA256
+  fingerprint; never the item title.
+- SA-18 (confirmation, S9): a sign request needs a confirmation if the effective policy asks for one or SA-14 (a)
+  requires it. The dialog shows key comment and fingerprint, the kind (login with user and destination fingerprint,
+  or signature with namespace), whether the request is forwarded or unbound, and the requesting program (best
+  effort). Answers: once, for 10 minutes, deny; no answer within 30 seconds is a denial. The 10-minute cache is keyed
+  by key fingerprint, kind or namespace and destination host key, never by program, and is never used or filled for
+  forwarded requests. With the CLI the confirmation runs `SSH_ASKPASS` with `SSH_ASKPASS_PROMPT=confirm` (as
+  `ssh-agent -c`; exit status 0 is "once"); without askpass keys that need a confirmation are not loaded.
+- SA-19 (lock and lifetime, S12): locked, the agent lists no identities and refuses every sign request; decrypted
+  keys are dropped. The agent locks when its lifetime ends (`--timeout`), when it stops, when the app locks (2.12)
+  and when the device loses access to a vault (the keys of that vault, SA-17). The CLI agent syncs at a fixed
+  interval and before a sign request once the interval has passed; the key set after a sync replaces the old one, and
+  a sync that fails with a security error (rollback, fork, revocation) locks the agent. A sync that fails because the
+  server is unreachable keeps the keys. "Unlock on demand" is part of 2.12.
+- SA-21 (process hardening, S20): the agent process sets `PR_SET_DUMPABLE` to 0 (Linux: no ptrace by the same user,
+  no core dump) and `RLIMIT_CORE` to 0. Unencrypted keys are parsed from the item for each signature and dropped;
+  only bcrypt-protected keys stay decrypted in memory while unlocked. Go cannot reliably erase memory; short
+  lifetimes are the best available.
+
+## 5. Transport (AP 2.11b, 2.12)
+
+- SA-10 (sockets, S11): Linux: `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock`; without `XDG_RUNTIME_DIR` the agent stops
+  with a hint (no fallback to `/tmp`). Inside Flatpak (`FLATPAK_ID` set): `$XDG_RUNTIME_DIR/app/$FLATPAK_ID/
+  symbolon/ssh-agent.sock`. macOS: `~/.symbolon/s/agent.sock` (no spaces; at most 104 bytes). The directory is
+  created with mode 0700 and must be a directory owned by the user with mode 0700 (not a symlink); the socket is
+  created under umask 0177 and has mode 0600. An existing path is replaced only if it is a socket that no process
+  answers (`Lstat`, then a connection attempt); a live socket stops the start. Every accepted connection is checked
+  with `SO_PEERCRED` (Linux) or `getpeereid` (macOS): a peer with another UID is closed without an answer.
+  Windows (2.12): named pipe with `FILE_FLAG_FIRST_PIPE_INSTANCE`, DACL for the user only, owner check.
+
+## 6. Git (AP 2.11c)
+
+- SA-22 (`symbolon ssh git-setup <item> [--global|--repo]`, S14): shows the changes and asks before overwriting an
+  existing different value; sets `gpg.format=ssh`, `user.signingKey` (path of a `.pub` file it writes),
+  `gpg.ssh.allowedSignersFile` (a file with the line `<user.email> namespaces="git" <key>`), and adds `git` to the
+  key's local namespaces (loading the key on this device if needed). `git commit -S` and `git verify-commit` then
+  work with the agent.
+
+## 7. Tests
+
+Harness rows (06): `TestRule_SA3_HostileWriterKey` (SA-3, SA-5), `TestRule_SA6_WithheldRules` (SA-6: the server
+withholds a stricter revision; the local defaults still apply), `TestRule_SA17_WithheldRevocation` (SA-17, SA-19).
+The agent package has a fuzz target for the message parser and a rapid model test of bindings, lock and lifetime;
+`core/crypto` fuzzes key parsing, sign-data classification and session binding. Interop tests with OpenSSH and Git
+run in their own CI job (`scripts/interop-ssh.sh`).

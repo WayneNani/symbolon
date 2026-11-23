@@ -91,7 +91,8 @@ type Plain struct {
 	Trashed uint64 `cbor:"trashed,omitempty"`
 	// PwChanged is the writer's clock in Unix seconds when a password field value of a login item last changed
 	// (IT-14); 0 (absent) when unknown. Informational: used only for the health check's "old" hint (spec 10 HE-26).
-	PwChanged uint64 `cbor:"pw_changed,omitempty"`
+	PwChanged uint64    `cbor:"pw_changed,omitempty"`
+	SSH       *SSHRules `cbor:"ssh,omitempty"` // agent rules of an ssh-key item (spec/09 SA-6), sshkey.go
 }
 
 // Field is a typed item field. Its value is display data only.
@@ -139,6 +140,7 @@ const (
 	keyAttachments
 	keyTrashed
 	keyPwChanged
+	keySSH
 )
 
 // typeSpec states which optional keys and field kinds a known type allows and which keys it requires.
@@ -161,7 +163,7 @@ var typeSpecs = map[string]typeSpec{
 		kinds: append([]string{KindCardHolder, KindCardNumber, KindCardExpiry, KindCardCVV, KindPIN}, commonKinds...)},
 	TypeIdentity: {allowed: docKeys,
 		kinds: append([]string{KindGivenName, KindFamilyName, KindAddress, KindCompany, KindUsername}, commonKinds...)},
-	TypeSSHKey: {allowed: docKeys,
+	TypeSSHKey: {allowed: docKeys | keySSH,
 		kinds: append([]string{KindSSHPrivateKey, KindSSHPublicKey, KindPassphrase}, commonKinds...)},
 	TypeAPIKey: {allowed: docKeys | keyURLs,
 		kinds: append([]string{KindAPIKey, KindAPISecret, KindUsername}, commonKinds...)},
@@ -201,6 +203,7 @@ func (p *Plain) present() keySet {
 	s |= flag(len(p.Attachments) > 0, keyAttachments)
 	s |= flag(p.Trashed != 0, keyTrashed)
 	s |= flag(p.PwChanged != 0, keyPwChanged)
+	s |= flag(p.SSH != nil, keySSH)
 	return s
 }
 
@@ -310,6 +313,9 @@ func (p *Plain) genericOK() bool {
 		return false
 	}
 	if !textsOK(p.Tags, MaxTags, MaxTag) {
+		return false
+	}
+	if !p.SSH.ok() {
 		return false
 	}
 	return attachmentsOK(p.Attachments)

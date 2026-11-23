@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// OrgRelayService relays quorum proposals of an org outside its log (spec/03 QU-5, spec/13 §2, AP 3.5): the proposer
+// stores a proposal, further owners and admins store their approvals, and the client that sees the threshold reached
+// appends the entry to the org log. Only the org's owners and admins (server-side mirror roles) use it.
+//
+// The server verifies nothing: proposals and approvals are opaque bytes that clients decode strictly and check against
+// their validated org log (QR-4). A forged, replayed or re-based approval does not count, so the relay can only drop,
+// withhold or delay (QR-8, QR-9).
+service OrgRelayService {
+  // PutOrgProposal stores a relay proposal under its id (at most 32 live proposals per org). expires_at is the
+  // proposer's expiry, capped at 30 days from now; the server keeps the proposal until one day after it.
+  rpc PutOrgProposal(PutOrgProposalRequest) returns (PutOrgProposalResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // PutOrgApproval stores the caller's approval of a stored proposal, replacing an earlier approval of the caller.
+  rpc PutOrgApproval(PutOrgApprovalRequest) returns (PutOrgApprovalResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // ListOrgProposals returns the live proposals of an org, oldest first, each with its approvals.
+  rpc ListOrgProposals(ListOrgProposalsRequest) returns (ListOrgProposalsResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // DeleteOrgProposal removes a proposal and its approvals (withdrawn, or appended to the log).
+  rpc DeleteOrgProposal(DeleteOrgProposalRequest) returns (DeleteOrgProposalResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+}
+
+message PutOrgProposalRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes proposal_id = 2 [(buf.validate.field).bytes.len = 16];
+  // Deterministic CBOR of RelayProposal (spec/13 §2), at most 1 MiB like a log entry.
+  bytes payload = 3 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 1048576
+  }];
+  google.protobuf.Timestamp expires_at = 4 [(buf.validate.field).required = true];
+}
+
+message PutOrgProposalResponse {}
+
+message PutOrgApprovalRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes proposal_id = 2 [(buf.validate.field).bytes.len = 16];
+  // Deterministic CBOR of Approval (spec/13 §2), at most 16 KiB.
+  bytes payload = 3 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 16384
+  }];
+}
+
+message PutOrgApprovalResponse {}
+
+message ListOrgProposalsRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message OrgApproval {
+  // The account that stored the approval (a hint; the approval names its signer).
+  bytes account_id = 1;
+  bytes payload = 2;
+}
+
+message OrgProposal {
+  bytes proposal_id = 1;
+  bytes payload = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  repeated OrgApproval approvals = 4;
+}
+
+message ListOrgProposalsResponse {
+  repeated OrgProposal proposals = 1;
+}
+
+message DeleteOrgProposalRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes proposal_id = 2 [(buf.validate.field).bytes.len = 16];
+}
+
+message DeleteOrgProposalResponse {}

@@ -83,8 +83,8 @@ Approval      = { v: 1, signer: { account: id, ref: LogRef }, kid: kid, sig: Sig
 - QR-9 (residual limits): the server can withhold or drop proposals and approvals (denial of service, like
   withholding entries); hold back a fully approved proposal and serve it as the next entry later, also after
   `expiry`, as long as nobody appended at `base` in the meantime (verifiers do not compare `expiry` with their
-  clock, EN-5; QR-7 cancels such a proposal, and clients show every quorum entry with its approvers and flag one
-  whose `expiry` lies before their own clock when they first see it, `Notice` "late quorum entry"); and, with more
+  clock, EN-5, and an entry carries no landing time, so a late landing looks like a timely one; QR-7 cancels such a
+  proposal); and, with more
   than `threshold` approvals, assemble entries that differ only in the subset of genuine approvals they carry. Such
   variants have different entry hashes, so clients that see different ones detect a fork (FR-6); no change other
   than the approved one can be made. `time` is part of the proposal (03 §8) so that the server cannot vary it.

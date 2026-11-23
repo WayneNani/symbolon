@@ -121,6 +121,11 @@ func (x *device) healthInputs() ([]health.Input, error) {
 	}
 	var in []health.Input
 	for _, v := range ids {
+		p, err := x.eng.HeldPolicy(v)
+		if err != nil {
+			continue // a vault this device may not use (13 PO-4…PO-6) is not analysed
+		}
+		noBreach := p != nil && !p.BreachCheck // 13 PO-2 breach_check
 		es, err := x.entries(v)
 		if err != nil {
 			return nil, err
@@ -129,7 +134,8 @@ func (x *device) healthInputs() ([]health.Input, error) {
 			if isDirectory(en.plain) {
 				continue
 			}
-			in = append(in, health.Input{Vault: items.ID(v), Item: items.ID(en.id), Plain: en.plain})
+			in = append(in, health.Input{Vault: items.ID(v), Item: items.ID(en.id), Plain: en.plain,
+				NoBreachCheck: noBreach})
 		}
 	}
 	return in, nil

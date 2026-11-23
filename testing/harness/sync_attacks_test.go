@@ -143,7 +143,7 @@ func kdfScenario(t *testing.T) {
 		"[][]uint8": true, "string": true, "bool": true, "error": true, "sync.Append": true, "sync.HeadAppend": true,
 		"[]sync.BlobRef": true, "[]sync.BlobData": true, "sync.BlobData": true, "sync.Envelope": true,
 		"[]sync.Envelope": true, "sync.RecoveryMaterial": true, "logs.Hash": true, "[]sync.Membership": true,
-		"[]sync.OrgInvite": true}
+		"[]sync.OrgInvite": true, "[]sync.RelayedProposal": true}
 	tr := reflect.TypeFor[sync.Transport]()
 	for i := range tr.NumMethod() {
 		m := tr.Method(i).Type

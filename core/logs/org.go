@@ -65,7 +65,8 @@ type DeleteGroupBody struct {
 	Group ID `cbor:"group"`
 }
 
-// Proposal is the structure quorum signatures cover (03 §8).
+// Proposal is the structure quorum signatures cover (03 §8). Time is the entry's time, chosen by the proposer, so
+// that a relayed entry cannot be varied by the server (QU-1, 13 QR-9).
 type Proposal struct {
 	Log      LogID   `cbor:"log"`
 	Type     string  `cbor:"type"`
@@ -73,6 +74,7 @@ type Proposal struct {
 	Base     LogRef  `cbor:"base"`
 	Proposal ID      `cbor:"proposal"`
 	Expiry   uint64  `cbor:"expiry"`
+	Time     uint64  `cbor:"time"`
 }
 
 type quorumSigned struct {
@@ -83,17 +85,29 @@ type quorumSigned struct {
 // QuorumLabel is the signature label of quorum signatures.
 const QuorumLabel = "quorum"
 
-// QuorumMessage returns CBOR({proposal, signer}) for a quorum entry and one signer element (QU-1). The entry's seq,
-// prev and proposal fields must be set.
-func QuorumMessage(e *Entry, s Signer) []byte {
-	p := Proposal{Log: e.Log, Type: e.Type, Body: e.Body, Base: LogRef{Seq: e.Seq - 1}}
+// ProposalOf reconstructs the proposal of a quorum entry (QU-1): base = {seq − 1, prev}, the entry's time, and the
+// id and expiry of its proposal field (zero if absent).
+func ProposalOf(e *Entry) Proposal {
+	p := Proposal{Log: e.Log, Type: e.Type, Body: e.Body, Base: LogRef{Seq: e.Seq - 1}, Time: e.Time}
 	if e.Prev != nil {
 		p.Base.Hash = *e.Prev
 	}
 	if e.Proposal != nil {
 		p.Proposal, p.Expiry = e.Proposal.ID, e.Proposal.Expiry
 	}
-	return mustMarshal(quorumSigned{Proposal: p, Signer: s})
+	return p
+}
+
+// Message returns CBOR({proposal, signer}), the message of the quorum signature of signer element s (QU-1).
+func (p *Proposal) Message(s Signer) []byte {
+	return mustMarshal(quorumSigned{Proposal: *p, Signer: s})
+}
+
+// QuorumMessage returns CBOR({proposal, signer}) for a quorum entry and one signer element (QU-1). The entry's seq,
+// prev and proposal fields must be set.
+func QuorumMessage(e *Entry, s Signer) []byte {
+	p := ProposalOf(e)
+	return p.Message(s)
 }
 
 // SignQuorum returns a copy of a quorum entry with the quorum signature of keys for signer element s added.
@@ -128,12 +142,14 @@ type Group struct {
 // OrgLog is a client's validated copy of an org log (03 §6).
 type OrgLog struct {
 	chain
-	signers   signerSet
-	anchors   anchors
-	owner     AccountRef
-	members   map[ID]*OrgMemberState
-	groups    map[ID]*history[*Group]
-	proposals map[ID]bool
+	signers    signerSet
+	anchors    anchors
+	owner      AccountRef
+	members    map[ID]*OrgMemberState
+	groups     map[ID]*history[*Group]
+	proposals  map[ID]bool
+	thresholds history[uint64]
+	policies   history[*Policy]
 }
 
 // NewOrgLog returns an empty copy of the org log of org.
@@ -295,7 +311,7 @@ func allPinned(ids []ID, pinned func(ID) bool) error {
 	return nil
 }
 
-// Append validates the next entry (LV-1…LV-9, SR-2…SR-4, OL-1…OL-6, QU-1…QU-3 with threshold 1) and applies it.
+// Append validates the next entry (LV-1…LV-9, SR-2…SR-5, OL-1…OL-7, QU-1…QU-3) and applies it.
 func (o *OrgLog) Append(e *Entry) error {
 	if err := o.admit(e); err != nil {
 		return err
@@ -352,6 +368,8 @@ func (o *OrgLog) genesis(e *Entry, rs []resolved) error {
 		return err
 	}
 	o.owner = b.Owner
+	o.thresholds.set(0, 1)
+	o.policies.set(0, DefaultPolicy())
 	m := &OrgMemberState{Ref: b.Owner, AddedBy: []ID{b.Owner.Account}}
 	m.roles.set(0, OrgOwner)
 	o.members[b.Owner.Account] = m
@@ -394,8 +412,12 @@ func (o *OrgLog) decodeOp(e *Entry) (orgOp, error) {
 	case TypeAnchor:
 		err := decodeBody(e, "LV-3", &AnchorBody{})
 		return orgOp{apply: func([]resolved) {}}, err
-	case TypeSetThreshold, TypeSetPolicy, TypeSetCA:
-		return orgOp{}, fail("QU-1", e.Seq, ErrNotSupported)
+	case TypeSetThreshold:
+		return o.setThreshold(e)
+	case TypeSetPolicy:
+		return o.setPolicy(e)
+	case TypeSetCA:
+		return orgOp{}, fail("OC-2", e.Seq, ErrNotSupported)
 	default:
 		return orgOp{}, fail("LV-3", e.Seq, ErrMalformed)
 	}
@@ -452,7 +474,8 @@ func (o *OrgLog) isAdmin(account ID, s uint64) bool {
 	}
 }
 
-// checkQuorum checks a quorum entry (QU-1…QU-3); the threshold is 1 in v1 (set-threshold is phase 3).
+// checkQuorum checks a quorum entry (QU-1…QU-3): a proposal field, a fresh proposal id, signers that are distinct
+// owners or admins after seq − 1 (distinct accounts: LV-3 in resolve) and at least the threshold in that state.
 func (o *OrgLog) checkQuorum(e *Entry, rs []resolved) error {
 	if e.Proposal == nil {
 		return fail("QU-1", e.Seq, ErrMalformed)
@@ -464,6 +487,9 @@ func (o *OrgLog) checkQuorum(e *Entry, rs []resolved) error {
 		if !o.isAdmin(r.Account, e.Seq-1) {
 			return fail("QU-2", e.Seq, ErrUnauthorised)
 		}
+	}
+	if uint64(len(rs)) < o.thresholdAt(e.Seq-1) {
+		return fail("QU-2", e.Seq, ErrUnauthorised)
 	}
 	if err := o.boundAll(e, rs); err != nil {
 		return err
@@ -535,6 +561,9 @@ func (o *OrgLog) removeMember(e *Entry) (orgOp, error) {
 	if err := o.ownerRemains(e, b.Member, OrgNone); err != nil {
 		return orgOp{}, err
 	}
+	if err := o.adminsRemain(e, b.Member, OrgNone); err != nil {
+		return orgOp{}, err
+	}
 	apply := func(rs []resolved) {
 		o.members[b.Member].roles.set(e.Seq, OrgNone)
 		o.pruneGroups(e.Seq, b.Member)
@@ -603,6 +632,9 @@ func (o *OrgLog) setRole(e *Entry) (orgOp, error) {
 		return orgOp{}, fail("OL-3", e.Seq, ErrMalformed)
 	}
 	if err := o.ownerRemains(e, b.Member, b.Role); err != nil {
+		return orgOp{}, err
+	}
+	if err := o.adminsRemain(e, b.Member, b.Role); err != nil {
 		return orgOp{}, err
 	}
 	apply := func(rs []resolved) {

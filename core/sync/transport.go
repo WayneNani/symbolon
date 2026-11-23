@@ -168,4 +168,29 @@ type Transport interface {
 	RedeemOrgInvite(ctx context.Context, org ID, secret []byte) error
 	// ListOrgInvites returns the open and recently redeemed invitations of an org (org admins).
 	ListOrgInvites(ctx context.Context, org ID) ([]OrgInvite, error)
+
+	// Proposal relay (QU-5, 13 QR-2): proposals and approvals outside the org log, for the org's owners and admins.
+
+	// PutOrgProposal stores an encoded relay proposal under its id; expires is the proposer's expiry (a hint for
+	// the server's clean-up).
+	PutOrgProposal(ctx context.Context, org, proposal ID, payload []byte, expires uint64) error
+	// PutOrgApproval stores the caller's approval of a stored proposal (replacing an earlier one of the caller).
+	PutOrgApproval(ctx context.Context, org, proposal ID, payload []byte) error
+	// ListOrgProposals returns the stored proposals of an org with their approvals.
+	ListOrgProposals(ctx context.Context, org ID) ([]RelayedProposal, error)
+	// DeleteOrgProposal removes a stored proposal and its approvals.
+	DeleteOrgProposal(ctx context.Context, org, proposal ID) error
+}
+
+// RelayedProposal is a proposal as the relay lists it (13 QR-2): nothing in it is trusted (QR-4).
+type RelayedProposal struct {
+	ID        ID
+	Payload   []byte
+	Approvals []RelayedApproval
+}
+
+// RelayedApproval is an approval as the relay lists it: the account that uploaded it (a hint) and its encoding.
+type RelayedApproval struct {
+	Account ID
+	Payload []byte
 }

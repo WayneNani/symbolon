@@ -266,9 +266,13 @@ func (x *device) contactList() error {
 // cmdOrg manages orgs (03 §6, 05 §8): create, invite, join, admit, members, remove.
 func cmdOrg(ctx context.Context, e *env, args []string) error {
 	const use = "create <name> | invite <org> | join <invitation> [--name <name>] | admit <org> | members <org> | " +
-		"remove <org> <member> | role <org> <member> owner|admin|member"
+		"remove <org> <member> | role <org> <member> owner|admin|member | propose <org> threshold <n> | " +
+		"propose <org> policy <key>=<value>... | proposals <org> | approve <org> <proposal> | " +
+		"withdraw <org> <proposal> [--cancel] | policy <org> | invitations <org> | access <org> | reconcile <org> | " +
+		"offboard <org> <member>"
 	fs := flags(e, "org", use)
 	name := fs.String("name", "", "local name of the joined org")
+	cancel := fs.Bool("cancel", false, "withdraw: also cancel the proposal in the org log (13 QR-7)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -296,7 +300,7 @@ func cmdOrg(ctx context.Context, e *env, args []string) error {
 	case pos[0] == "role" && len(pos) == 4:
 		return x.orgRole(ctx, pos[1], pos[2], pos[3])
 	}
-	return usageErr("org %s", use)
+	return x.orgTeam(ctx, pos, *cancel, use)
 }
 
 // orgRole changes the org role of a member (set-role in the quorum format, OL-6, 05 SH-10) after the user confirmed
@@ -319,14 +323,15 @@ func (x *device) orgRole(ctx context.Context, name, who, role string) error {
 	if err != nil {
 		return err
 	}
-	if !yes(x.e, fmt.Sprintf("Set the role of %s in %s to %s (org quorum, threshold 1)? [y/N] ", x.accountName(id), name,
+	if !yes(x.e, fmt.Sprintf("Set the role of %s in %s to %s (org quorum change)? [y/N] ", x.accountName(id), name,
 		role)) {
 		return sync.ErrDeclined
 	}
-	if err := x.eng.SetOrgRole(ctx, x.d, org, id, r); err != nil {
+	q, err := x.eng.SetOrgRole(ctx, x.d, org, id, r)
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(x.e.stdout, "%s is now %s of %s.\n", who, role, name)
+	x.reportQuorum(name, q, fmt.Sprintf("%s is now %s of %s.", who, role, name))
 	return nil
 }
 
@@ -455,7 +460,8 @@ func (x *device) orgMembers(ctx context.Context, name string) error {
 		if m.Ref.Account == x.d.Log().Account() {
 			state = "me"
 		}
-		fmt.Fprintf(x.e.stdout, "%-24s %-7s %s\n", x.accountName(m.Ref.Account), m.RoleAt(o.Head().Seq), state)
+		fmt.Fprintf(x.e.stdout, "%-24s %-7s %-8s %s\n", x.accountName(m.Ref.Account), m.RoleAt(o.Head().Seq), state,
+			x.deviceSummary(ctx, m.Ref.Account))
 	}
 	gs, _ := x.records(groupTag)
 	for _, g := range o.Groups() {
@@ -489,10 +495,12 @@ func (x *device) orgRemove(ctx context.Context, name, who string) error {
 	if err != nil {
 		return err
 	}
-	if err := x.eng.RemoveMember(ctx, x.d, org, id); err != nil {
+	q, err := x.eng.RemoveMember(ctx, x.d, org, id)
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(x.e.stdout, "Removed %s from %s. Their vault access stays until each vault admin unshares (OL-5).\n", who, name)
+	x.reportQuorum(name, q, fmt.Sprintf("Removed %s from %s. Their vault access stays until each vault admin unshares "+
+		"(OL-5; symbolon org offboard does both).", who, name))
 	return nil
 }
 

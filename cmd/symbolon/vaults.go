@@ -281,7 +281,7 @@ func (x *device) vaultLine(name string, id logs.ID) string {
 	}
 	line += "  " + string(vl.Kind())
 	if o := vl.Owner(); o.Org != nil {
-		line += ", org " + x.orgName(o.Org.Org)
+		line += ", org " + x.orgName(o.Org.Org) + x.policyNote(id)
 	} else if o.Account.Account != x.d.Log().Account() {
 		line += ", owner " + x.accountName(o.Account.Account)
 	}
@@ -350,5 +350,15 @@ func (x *device) createVault(ctx context.Context, name string, shared bool, orgN
 		return err
 	}
 	fmt.Fprintf(x.e.stdout, "Created %s vault %s (%s).\n", kind, name, v)
+	if org == nil {
+		return nil
+	}
+	granted, err := x.eng.GrantAdmins(ctx, x.d, v) // 13 PO-7: admin_access
+	if err != nil {
+		return err
+	}
+	for _, a := range granted {
+		fmt.Fprintf(x.e.stdout, "Granted %s admin (the org's policy sets admin_access).\n", x.accountName(a))
+	}
 	return nil
 }

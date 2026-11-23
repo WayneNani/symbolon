@@ -159,15 +159,15 @@ func TestOrgRules(t *testing.T) {
 		{"LV-3_unknown_type", func(w *world) *Entry {
 			return w.draft(TypeGrant, AnchorBody{}, "alice")
 		}, ErrMalformed, "LV-3"},
-		{"QU-1_threshold_phase3", func(w *world) *Entry {
-			return w.draft(TypeSetThreshold, AnchorBody{}, "alice")
-		}, ErrNotSupported, "QU-1"},
-		{"QU-1_policy_phase3", func(w *world) *Entry {
-			return w.draft(TypeSetPolicy, AnchorBody{}, "alice")
-		}, ErrNotSupported, "QU-1"},
-		{"QU-1_ca_phase3", func(w *world) *Entry {
+		{"LV-3_threshold_body", func(w *world) *Entry {
+			return w.quorum(TypeSetThreshold, badBody, 8, "alice")
+		}, ErrMalformed, "LV-3"},
+		{"LV-3_policy_body", func(w *world) *Entry {
+			return w.quorum(TypeSetPolicy, badBody, 8, "alice")
+		}, ErrMalformed, "LV-3"},
+		{"OC-2_ca_phase4", func(w *world) *Entry {
 			return w.draft(TypeSetCA, AnchorBody{}, "alice")
-		}, ErrNotSupported, "QU-1"},
+		}, ErrNotSupported, "OC-2"},
 		{"LV-3_anchor_body", func(w *world) *Entry {
 			return w.draft(TypeAnchor, badBody, "alice")
 		}, ErrMalformed, "LV-3"},

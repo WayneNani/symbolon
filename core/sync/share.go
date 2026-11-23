@@ -54,6 +54,9 @@ func (e *Engine) CreateVault(ctx context.Context, d *account.Device, kind logs.V
 			if err != nil {
 				return err
 			}
+			if err := e.policyAllows(o.Policy()); err != nil {
+				return err // 13 PO-4…PO-6
+			}
 			ref, head := o.Ref(), o.Head()
 			body.Owner.Org, orgRef = &ref, &head
 		}
@@ -104,14 +107,17 @@ type Share struct {
 // membership is set first (it lets the recipient read the vault and its envelope), then the entries are appended and
 // the envelopes delivered. The vault's keys are loaded first (LoadVaultKeys); a missing TK of any epoch is ErrNoKey.
 func (e *Engine) Grant(ctx context.Context, d *account.Device, vault ID, shares []Share) error {
-	return e.run(ctx, func(w *ClientState) error {
-		for _, s := range shares {
-			if _, err := e.contact(w, s.Account); err != nil {
-				return err
-			}
+	return e.run(ctx, func(w *ClientState) error { return e.grantContacts(ctx, w, d, vault, shares) })
+}
+
+// grantContacts makes every account of shares a contact (tofu unless pinned already, PN-1) and grants (see Grant).
+func (e *Engine) grantContacts(ctx context.Context, w *ClientState, d *account.Device, vault ID, shares []Share) error {
+	for _, s := range shares {
+		if _, err := e.contact(w, s.Account); err != nil {
+			return err
 		}
-		return e.grant(ctx, w, d, vault, shares)
-	})
+	}
+	return e.grant(ctx, w, d, vault, shares)
 }
 
 // GrantGroup grants a vault to every member of a group of a pinned org who is not a principal yet (05 §8 "to a
@@ -161,17 +167,15 @@ func (e *Engine) pinnedBy(w *ClientState) func(ID) bool {
 }
 
 // vaultOrg returns the org log of an org-owned vault and org_ref for new entries (its usable head, VL-7), or nil.
-func (e *Engine) vaultOrg(v *logs.VaultLog) (*logs.OrgLog, *LogRef, error) {
+// The org log was synced in this operation when the vault's keys were loaded (loadVaultKeys checks the org's policy).
+func (e *Engine) vaultOrg(v *logs.VaultLog) (*logs.OrgLog, *LogRef) {
 	ref := v.Owner().Org
 	if ref == nil {
-		return nil, nil, nil
+		return nil, nil
 	}
-	o, err := e.org(*ref)
-	if err != nil {
-		return nil, nil, err
-	}
+	o, _ := e.org(*ref) // synced by vaultPolicy in loadVaultKeys
 	head := o.Head()
-	return o, &head, nil
+	return o, &head
 }
 
 // grant appends the grants of shares (see Grant).
@@ -190,10 +194,7 @@ func (e *Engine) grant(ctx context.Context, w *ClientState, d *account.Device, v
 	if err := noMachines(v.log); err != nil {
 		return err
 	}
-	o, orgRef, err := e.vaultOrg(v.log)
-	if err != nil {
-		return err
-	}
+	o, orgRef := e.vaultOrg(v.log)
 	epoch := v.log.Epoch()
 	tks, err := e.allTKs(vault, epoch)
 	if err != nil {
@@ -468,6 +469,9 @@ func (e *Engine) loadVaultKeys(ctx context.Context, w *ClientState, d *account.D
 	v := e.vault(vault)
 	if err := e.syncVaultLog(ctx, w, vault, v); err != nil {
 		return err
+	}
+	if _, err := e.vaultPolicy(v.log); err != nil {
+		return err // 13 PO-4…PO-6: the org's policy excludes this client or device
 	}
 	if err := e.LoadAKChain(ctx, d); err != nil {
 		return err

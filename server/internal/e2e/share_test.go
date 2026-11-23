@@ -174,7 +174,7 @@ func TestOrgRolesAndFollowups(t *testing.T) {
 	}
 
 	// bob becomes an admin (quorum format) and admits carol.
-	ok(t, alice.e.SetOrgRole(ctx, alice.d, org, bob.d.Log().Account(), logs.OrgAdmin))
+	ok(t, qerr(alice.e.SetOrgRole(ctx, alice.d, org, bob.d.Log().Account(), logs.OrgAdmin)))
 	_, err = bob.e.SyncOrg(ctx, org)
 	ok(t, err)
 	ok(t, bob.e.AddMember(ctx, bob.d, org, carol.d.Log().Account()))
@@ -262,7 +262,7 @@ func TestFormerMemberEndToEnd(t *testing.T) {
 	}
 	_, err = alice.e.Revoke(ctx, alice.d, vault, []logs.ID{bob.d.Log().Account()})
 	ok(t, err)
-	ok(t, alice.e.RemoveMember(ctx, alice.d, ref.Org, bob.d.Log().Account()))
+	ok(t, qerr(alice.e.RemoveMember(ctx, alice.d, ref.Org, bob.d.Log().Account())))
 	cut := bob.d.Log().Len()
 
 	// Bob rotates after the sharing ended: alice does not learn it.
@@ -328,7 +328,7 @@ func TestVaultHistoryEndToEnd(t *testing.T) {
 	ok(t, err)
 	vaultCut := bob.d.Log().Len()
 	rotateAccount(t, bob) // still in the org with alice
-	ok(t, alice.e.RemoveMember(ctx, alice.d, ref.Org, bob.d.Log().Account()))
+	ok(t, qerr(alice.e.RemoveMember(ctx, alice.d, ref.Org, bob.d.Log().Account())))
 	sharingCut := bob.d.Log().Len()
 	rotateAccount(t, bob) // nobody learns this one
 	if sharingCut <= vaultCut || bob.d.Log().Len() <= sharingCut {

@@ -323,7 +323,7 @@ func TestOrgLifecycle(t *testing.T) {
 	if len(g.Members) != 2 || len(g.Managers) != 0 {
 		t.Fatalf("group %+v", g)
 	}
-	ok(t, a.e.RemoveMember(w.ctx, a.d, f.org.Org, acct(c)))
+	ok(t, qerr(a.e.RemoveMember(w.ctx, a.d, f.org.Org, acct(c))))
 	waiting, err = a.e.Waiting(w.ctx, f.org.Org) // a removed member redeemed earlier: waiting again
 	ok(t, err)
 	if len(waiting) != 1 || waiting[0] != acct(c) {
@@ -402,9 +402,9 @@ func TestOrgFailures(t *testing.T) {
 	want(t, a.e.SetGroup(w.ctx, a.d, org, logs.NewID(), nil, nil), errBoom)
 	want(t, a.e.AddMember(w.ctx, a.d, org, acct(other)), sync.ErrNotFound)
 	a.withFaults(failOn("SetOrgMember"))
-	want(t, a.e.RemoveMember(w.ctx, a.d, org, acct(b)), errBoom)
+	want(t, qerr(a.e.RemoveMember(w.ctx, a.d, org, acct(b))), errBoom)
 	a.reopen()
-	want(t, a.e.RemoveMember(w.ctx, a.d, org, acct(other)), logs.ErrMalformed)
+	want(t, qerr(a.e.RemoveMember(w.ctx, a.d, org, acct(other))), logs.ErrMalformed)
 	_ = b
 }
 

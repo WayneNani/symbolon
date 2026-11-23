@@ -36,6 +36,9 @@ type Input struct {
 	Vault items.ID
 	Item  items.ID
 	Plain *items.Plain
+	// NoBreachCheck leaves the item's passwords out of the breach check: no range query is made for them (an org
+	// policy, spec 13 PO-2 breach_check). The other checks still run.
+	NoBreachCheck bool
 }
 
 // Options configure a check.
@@ -322,6 +325,9 @@ func pwned(ctx context.Context, subs []*subject, opt Options) (map[string]uint64
 	known := map[string]uint64{}
 	byPrefix := map[string][]string{}
 	for _, s := range subs {
+		if s.in.NoBreachCheck {
+			continue
+		}
 		for _, pw := range s.passwords {
 			d := crypto.PwnedDigest([]byte(pw))
 			if c, ok := cached(opt.Cache, d, opt.Now); ok {

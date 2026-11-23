@@ -66,6 +66,9 @@ func (e *Engine) syncVault(ctx context.Context, w *ClientState, id ID) ([]*items
 	if err := e.syncVaultLog(ctx, w, id, v); err != nil {
 		return nil, err
 	}
+	if _, err := e.vaultPolicy(v.log); err != nil {
+		return nil, err // 13 PO-4…PO-6: the org's policy excludes this client or device
+	}
 	return e.syncHeads(ctx, w, id, v)
 }
 

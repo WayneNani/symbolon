@@ -73,7 +73,7 @@ func TestRule_SH2a_FormerMemberPrefix(t *testing.T) {
 	mustRead(t, bob, vault, 1)
 	_, err := alice.e.Revoke(n.ctx, alice.d, vault, []logs.ID{acctOf(bob)})
 	noErr(t, err)
-	noErr(t, alice.e.RemoveMember(n.ctx, alice.d, f.org.Org, acctOf(bob)))
+	noErr(t, qerr(alice.e.RemoveMember(n.ctx, alice.d, f.org.Org, acctOf(bob))))
 	cut := bob.d.Log().Len()
 	rotateAccount(t, bob) // after the sharing ended
 	fresh := func(name string) *device {
@@ -139,7 +139,7 @@ func TestRule_SH2b_VaultHistoryPrefix(t *testing.T) {
 	_, err := alice.e.Revoke(n.ctx, alice.d, vault, []logs.ID{acctOf(bob)})
 	noErr(t, err)
 	cut := bob.d.Log().Len() // the vault membership ended with the revoke's mirror follow-up
-	noErr(t, alice.e.RemoveMember(n.ctx, alice.d, f.org.Org, acctOf(bob)))
+	noErr(t, qerr(alice.e.RemoveMember(n.ctx, alice.d, f.org.Org, acctOf(bob))))
 	rotateAccount(t, bob) // after he left
 	bobLog := logs.LogID{Kind: logs.KindAccount, ID: acctOf(bob)}
 

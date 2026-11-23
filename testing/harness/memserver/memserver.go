@@ -100,8 +100,9 @@ type shareEnvelope struct {
 }
 
 type org struct {
-	roles   map[logs.ID]string
-	invites []invite
+	roles     map[logs.ID]string
+	invites   []invite
+	proposals []*relayed // relay.go
 }
 
 type invite struct {

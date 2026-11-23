@@ -32,9 +32,9 @@ func TestOrgRoles(t *testing.T) {
 		t.Fatalf("admitted bob: %q", r)
 	}
 	// A member cannot append: the server refuses, and the own copy refuses before anything is sent.
-	want(t, bob.e.SetOrgRole(w.ctx, bob.d, org, acct(carol), logs.OrgAdmin), logs.ErrUnauthorised)
+	want(t, qerr(bob.e.SetOrgRole(w.ctx, bob.d, org, acct(carol), logs.OrgAdmin)), logs.ErrUnauthorised)
 
-	ok(t, a.e.SetOrgRole(w.ctx, a.d, org, acct(bob), logs.OrgAdmin))
+	ok(t, qerr(a.e.SetOrgRole(w.ctx, a.d, org, acct(bob), logs.OrgAdmin)))
 	if r := f.mirrorRole(t, bob); r != "admin" {
 		t.Fatalf("admin bob: %q", r)
 	}
@@ -74,16 +74,16 @@ func TestOrgRoles(t *testing.T) {
 	}
 
 	// Removing an admin needs the quorum format; dave becomes an owner.
-	ok(t, a.e.RemoveMember(w.ctx, a.d, org, acct(bob)))
+	ok(t, qerr(a.e.RemoveMember(w.ctx, a.d, org, acct(bob))))
 	if r := f.mirrorRole(t, bob); r != "" {
 		t.Fatalf("removed bob: %q", r)
 	}
-	ok(t, a.e.SetOrgRole(w.ctx, a.d, org, acct(dave), logs.OrgOwner))
+	ok(t, qerr(a.e.SetOrgRole(w.ctx, a.d, org, acct(dave), logs.OrgOwner)))
 	if r := f.mirrorRole(t, dave); r != "owner" {
 		t.Fatalf("owner dave: %q", r)
 	}
-	ok(t, a.e.RemoveMember(w.ctx, a.d, org, acct(carol)))
-	ok(t, a.e.RemoveMember(w.ctx, a.d, org, acct(dave))) // an owner: quorum format
+	ok(t, qerr(a.e.RemoveMember(w.ctx, a.d, org, acct(carol))))
+	ok(t, qerr(a.e.RemoveMember(w.ctx, a.d, org, acct(dave)))) // an owner: quorum format
 	o, err = a.e.SyncOrg(w.ctx, org)
 	ok(t, err)
 	if len(o.Members()) != 1 {
@@ -127,7 +127,7 @@ func TestOrgOpStageFails(t *testing.T) {
 	bob := f.join(t, "bob")
 	e, err := a.open(func(c *sync.Config) { c.Store = &onceStore{Store: a.store} })
 	ok(t, err)
-	want(t, e.SetOrgRole(w.ctx, a.d, f.org.Org, acct(bob), logs.OrgAdmin), errBoom)
+	want(t, qerr(e.SetOrgRole(w.ctx, a.d, f.org.Org, acct(bob), logs.OrgAdmin)), errBoom)
 	if n := len(w.srv.Log(logs.LogID{Kind: logs.KindOrg, ID: f.org.Org})); n != 2 {
 		t.Fatalf("org log has %d entries", n)
 	}
@@ -142,7 +142,7 @@ func TestOrgOpStageFails(t *testing.T) {
 		}
 		return nil
 	})
-	want(t, a.e.SetOrgRole(w.ctx, a.d, f.org.Org, acct(bob), logs.OrgAdmin), errBoom)
+	want(t, qerr(a.e.SetOrgRole(w.ctx, a.d, f.org.Org, acct(bob), logs.OrgAdmin)), errBoom)
 	if n := len(w.srv.Log(logs.LogID{Kind: logs.KindOrg, ID: f.org.Org})); n != 3 {
 		t.Fatalf("org log has %d entries", n)
 	}

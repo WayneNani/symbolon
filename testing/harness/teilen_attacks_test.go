@@ -41,7 +41,7 @@ func TestRule_SR5_SignerBinding(t *testing.T) {
 	f := newFamily(t)
 	n, alice := f.n, f.alice
 	bob := f.join(t, "bob", alice, alice)
-	noErr(t, alice.e.SetOrgRole(n.ctx, alice.d, f.org.Org, acctOf(bob), logs.OrgAdmin))
+	noErr(t, qerr(alice.e.SetOrgRole(n.ctx, alice.d, f.org.Org, acctOf(bob), logs.OrgAdmin)))
 	carol := f.join(t, "carol", alice, alice)
 	mallory := n.create("mallory")
 	o, err := carol.e.SyncOrg(n.ctx, f.org.Org)

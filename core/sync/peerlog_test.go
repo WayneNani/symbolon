@@ -77,7 +77,7 @@ func former(t *testing.T, f *fam, v logs.ID) (*dev, uint64) {
 	b.mustRead(t, v, 1)
 	_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(b)})
 	ok(t, err)
-	ok(t, a.e.RemoveMember(w.ctx, a.d, f.org.Org, acct(b)))
+	ok(t, qerr(a.e.RemoveMember(w.ctx, a.d, f.org.Org, acct(b))))
 	return b, b.d.Log().Len()
 }
 

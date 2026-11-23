@@ -151,6 +151,10 @@ func TestMachine(t *testing.T) {
 		"CreateOrgInvite":          m.CreateOrgInvite(ctx, vault, vault, logs.Hash{}),
 		"RedeemOrgInvite":          m.RedeemOrgInvite(ctx, vault, nil),
 		"ListOrgInvites":           second(m.ListOrgInvites(ctx, vault)),
+		"PutOrgProposal":           m.PutOrgProposal(ctx, vault, vault, nil, 0),
+		"PutOrgApproval":           m.PutOrgApproval(ctx, vault, vault, nil),
+		"ListOrgProposals":         second(m.ListOrgProposals(ctx, vault)),
+		"DeleteOrgProposal":        m.DeleteOrgProposal(ctx, vault, vault),
 	} {
 		is(t, name, err, sync.ErrForbidden)
 	}

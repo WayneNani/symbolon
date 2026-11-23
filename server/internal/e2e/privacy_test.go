@@ -54,7 +54,7 @@ func TestPrivacyEndToEnd(t *testing.T) {
 	ok(t, alice.e.Grant(ctx, alice.d, vault, []sync.Share{{Account: carol.d.Log().Account(), Role: logs.RoleRead}}))
 	_, err = alice.e.Revoke(ctx, alice.d, vault, []logs.ID{carol.d.Log().Account()})
 	ok(t, err)
-	ok(t, alice.e.RemoveMember(ctx, alice.d, ref.Org, carol.d.Log().Account()))
+	ok(t, qerr(alice.e.RemoveMember(ctx, alice.d, ref.Org, carol.d.Log().Account())))
 	_, err = carol.s.DeleteAccount(ctx, "carol")
 	ok(t, err)
 	fresh := w.device(bob.d, bob.s, sync.JoinedGenesis, sync.StatusConfirmed)
@@ -88,7 +88,7 @@ func TestPrivacyEndToEnd(t *testing.T) {
 	if _, err := alice.s.DeleteAccount(ctx, "bob"); !errors.Is(err, client.ErrBlocked) {
 		t.Fatalf("blocked deletion with another handle: %v", err)
 	}
-	ok(t, alice.e.SetOrgRole(ctx, alice.d, ref.Org, bob.d.Log().Account(), logs.OrgOwner))
+	ok(t, qerr(alice.e.SetOrgRole(ctx, alice.d, ref.Org, bob.d.Log().Account(), logs.OrgOwner)))
 	if _, err := alice.s.DeleteAccount(ctx, "bob"); !errors.Is(err, sync.ErrForbidden) {
 		t.Fatalf("deletion with another handle: %v", err)
 	}

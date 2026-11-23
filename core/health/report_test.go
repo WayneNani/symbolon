@@ -373,3 +373,19 @@ func TestReuseProperty(t *testing.T) {
 		}
 	})
 }
+
+// TestCheckNoBreachCheck (spec 13 PO-2 breach_check): an item excluded by its org's policy causes no range query and
+// is not reported as exposed; its weakness and reuse are still found.
+func TestCheckNoBreachCheck(t *testing.T) {
+	org := login(1, "org", "password")
+	org.NoBreachCheck = true
+	fr := &fakeRange{counts: map[string]uint64{"password": 9}}
+	r := Check(context.Background(), []Input{org, login(2, "own", strong)}, Options{Now: now, Fetcher: fr})
+	if slices.Contains(fr.asked, prefixOf("password")) {
+		t.Fatal("range query for an excluded password")
+	}
+	f := findings(r)["org"]
+	if f.Exposed != 0 || !f.Weak || r.Leak != LeakChecked {
+		t.Fatalf("%+v %v", f, r.Leak)
+	}
+}

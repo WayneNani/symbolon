@@ -108,6 +108,7 @@ func shareLinkCreate(ctx context.Context, e *env, args []string) error {
 	}
 	var c sharelink.Content
 	var x *device
+	var vaultID logs.ID
 	if *text {
 		if c, err = textContent(e, *title); err != nil {
 			return err
@@ -117,8 +118,11 @@ func shareLinkCreate(ctx context.Context, e *env, args []string) error {
 		}
 	} else {
 		var p *items.Plain
-		if x, _, _, p, err = openItem(ctx, e, *vault, pos); err != nil {
+		if x, vaultID, _, p, err = openItem(ctx, e, *vault, pos); err != nil {
 			return err
+		}
+		if err := x.shareLinkPolicy(vaultID, pw != "", lifetime, *views); err != nil {
+			return err // 13 PO-6
 		}
 		if c, err = itemContent(p, *title, only); err != nil {
 			return err

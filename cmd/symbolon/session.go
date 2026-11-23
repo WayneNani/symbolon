@@ -273,6 +273,10 @@ func (x *device) refresh(ctx context.Context) error {
 		if errors.Is(err, logs.ErrAnchorPending) {
 			err = x.anchorVault(ctx, v.id)
 		}
+		if policyRefused(err) {
+			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // 13 PO-4…PO-6: not used, not fatal
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("vault %s: %w", v.name, err)
 		}

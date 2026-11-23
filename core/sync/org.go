@@ -413,28 +413,41 @@ func adminRole(r logs.OrgRole) bool {
 	}
 }
 
-// orgOp appends one org-log entry signed by the device's identity on top of the synced org log, after validating it
-// on a scratch copy (LV, OL-1…OL-6, QU-1…QU-3), and syncs the log. change builds the entry from the synced copy. The
-// mirror roles of change.accounts that differ after the entry are follow-ups (SH-1, SH-9): staged before the
-// upload, performed after it.
+// orgOp makes one org-log change signed by the device's identity on top of the synced org log. A quorum change
+// above threshold 1 becomes a relay proposal with the own approval (13 QR-3); every other change is appended at once
+// after validating it on a scratch copy (LV, OL-1…OL-7, QU-1…QU-3, appendOrg). change builds the change from the
+// synced copy.
 func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.Device,
-	change func(o *logs.OrgLog) orgChange) error {
+	change func(o *logs.OrgLog) orgChange) (QuorumOutcome, error) {
 	identity, err := identityOf(d)
 	if err != nil {
-		return err
+		return QuorumOutcome{}, err
 	}
 	o, err := e.syncOrg(ctx, w, org)
 	if err != nil {
-		return err
+		return QuorumOutcome{}, err
 	}
 	c := change(o)
+	if c.quorum {
+		if o.Threshold() > 1 {
+			return e.propose(ctx, o, c, identity)
+		}
+	}
 	en := e.orgEntry(o, c, identity)
+	return QuorumOutcome{Appended: true, Approvals: 1, Threshold: o.Threshold()}, e.appendOrg(ctx, w, o, en, c.accounts)
+}
+
+// appendOrg appends a new entry of an org log after validating it on a scratch copy, and syncs the log. The mirror
+// roles of accounts that differ after the entry are follow-ups (SH-1, SH-9): staged before the upload, performed
+// after it.
+func (e *Engine) appendOrg(ctx context.Context, w *ClientState, o *logs.OrgLog, en *logs.Entry, accounts []ID) error {
+	org := o.ID().ID
 	scratch, _ := logs.ReplayOrg(org, resolver{e}, o.Entries()) // entries were validated before
 	if err := scratch.Append(en); err != nil {
 		return err
 	}
 	var fs []Followup
-	for _, a := range c.accounts {
+	for _, a := range accounts {
 		if r := mirrorRole(scratch, a); r != mirrorRole(o, a) {
 			fs = append(fs, Followup{Log: orgLog(org), Entry: en.Ref(), Kind: FollowOrgMember, Target: a, Role: r})
 		}
@@ -448,7 +461,7 @@ func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.D
 	if err := e.complete(ctx, fs); err != nil {
 		return err
 	}
-	_, err = e.syncOrg(ctx, w, org)
+	_, err := e.syncOrg(ctx, w, org)
 	return err
 }
 
@@ -576,36 +589,46 @@ func (e *Engine) AddMember(ctx context.Context, d *account.Device, org, member I
 		if err != nil {
 			return err
 		}
-		return e.orgOp(ctx, w, org, d, func(*logs.OrgLog) orgChange {
+		_, err = e.orgOp(ctx, w, org, d, func(*logs.OrgLog) orgChange {
 			return orgChange{typ: logs.TypeAddMember, body: logs.AddMemberBody{Member: pin.Account, Role: logs.OrgMember},
 				accounts: []ID{member}}
 		})
+		return err
 	})
 }
 
 // RemoveMember removes a member from an org (remove-member, OL-2; in the quorum format if the member is an owner or
-// admin, OL-6) and drops its server-side membership (a follow-up). Removing a member does not revoke its vault
-// grants (OL-5): vault admins revoke them.
-func (e *Engine) RemoveMember(ctx context.Context, d *account.Device, org, member ID) error {
-	return e.run(ctx, func(w *ClientState) error {
-		return e.orgOp(ctx, w, org, d, func(o *logs.OrgLog) orgChange {
-			r, _ := o.RoleAt(member, o.Head()) // the head is usable
-			return orgChange{typ: logs.TypeRemoveMember, body: logs.RemoveMemberBody{Member: member},
-				quorum: adminRole(r), accounts: []ID{member}}
-		})
+// admin, OL-6) and drops its server-side membership (a follow-up). Above threshold 1 the removal of an owner or admin
+// becomes a relay proposal (13 QR-3; the outcome names it). Removing a member does not revoke its vault grants
+// (OL-5): vault admins revoke them.
+func (e *Engine) RemoveMember(ctx context.Context, d *account.Device, org, member ID) (QuorumOutcome, error) {
+	return e.orgChange(ctx, d, org, func(o *logs.OrgLog) orgChange {
+		r, _ := o.RoleAt(member, o.Head()) // the head is usable
+		return orgChange{typ: logs.TypeRemoveMember, body: logs.RemoveMemberBody{Member: member},
+			quorum: adminRole(r), accounts: []ID{member}}
 	})
 }
 
 // SetOrgRole changes the org role of a member (set-role, OL-2, always in the quorum format, OL-6): owner, admin or
 // member. The member's server-side role follows (a follow-up): owners and admins may append to the org log and
-// change the mirror.
-func (e *Engine) SetOrgRole(ctx context.Context, d *account.Device, org, member ID, role logs.OrgRole) error {
-	return e.run(ctx, func(w *ClientState) error {
-		return e.orgOp(ctx, w, org, d, func(*logs.OrgLog) orgChange {
-			return orgChange{typ: logs.TypeSetRole, body: logs.OrgSetRoleBody{Member: member, Role: role}, quorum: true,
-				accounts: []ID{member}}
-		})
+// change the mirror. Above threshold 1 the change becomes a relay proposal (13 QR-3).
+func (e *Engine) SetOrgRole(ctx context.Context, d *account.Device, org, member ID, role logs.OrgRole) (QuorumOutcome, error) {
+	return e.orgChange(ctx, d, org, func(*logs.OrgLog) orgChange {
+		return orgChange{typ: logs.TypeSetRole, body: logs.OrgSetRoleBody{Member: member, Role: role}, quorum: true,
+			accounts: []ID{member}}
 	})
+}
+
+// orgChange runs orgOp as one operation.
+func (e *Engine) orgChange(ctx context.Context, d *account.Device, org ID,
+	change func(o *logs.OrgLog) orgChange) (QuorumOutcome, error) {
+	var out QuorumOutcome
+	err := e.run(ctx, func(w *ClientState) error {
+		q, err := e.orgOp(ctx, w, org, d, change)
+		out = q
+		return err
+	})
+	return out, err
 }
 
 // SetGroup sets the members and managers of a group of an org (set-group, OL-3). The lists are sorted here; they
@@ -614,15 +637,14 @@ func (e *Engine) SetOrgRole(ctx context.Context, d *account.Device, org, member 
 // "manager" or "member" (follow-ups; managers may append to the org log).
 func (e *Engine) SetGroup(ctx context.Context, d *account.Device, org, group ID, members, managers []ID) error {
 	body := logs.SetGroupBody{Group: group, Members: sortedIDs(members), Managers: sortedIDs(managers)}
-	return e.run(ctx, func(w *ClientState) error {
-		return e.orgOp(ctx, w, org, d, func(o *logs.OrgLog) orgChange {
-			affected := body.Managers
-			if g, ok := o.Group(group); ok {
-				affected = sortedIDs(append(slices.Clone(g.Managers), body.Managers...))
-			}
-			return orgChange{typ: logs.TypeSetGroup, body: body, accounts: affected}
-		})
+	_, err := e.orgChange(ctx, d, org, func(o *logs.OrgLog) orgChange {
+		affected := body.Managers
+		if g, ok := o.Group(group); ok {
+			affected = sortedIDs(append(slices.Clone(g.Managers), body.Managers...))
+		}
+		return orgChange{typ: logs.TypeSetGroup, body: body, accounts: affected}
 	})
+	return err
 }
 
 // sortedIDs returns a sorted copy without duplicates (never nil, so that the CBOR list is present).

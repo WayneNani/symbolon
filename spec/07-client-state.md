@@ -116,7 +116,8 @@ HeadState = { vault: id, seq: uint, hash: hash,                   # the 07 head 
 
 - CS-2: the state file and every local cache file (log entries, signed heads, item blobs, envelopes, the decrypted
   search index) are encrypted as `CAEAD(K_state, "client-state", {holder, file: text, counter: uint}, content)`.
-  `file` names the file ("state", "log/<kind>/<id>", "blobs/<vault>", "index"); `counter` is the state's write counter
+  `file` names the file ("state", "log/<kind>/<id>", "blobs/<vault>", "index", "health" for the
+  health-check cache of 10 HE-22, written with counter 0); `counter` is the state's write counter
   at the time of writing.
 - CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is
   reachable. It is wrapped under `KEK_dev` only.

@@ -38,6 +38,8 @@ linters:
               desc: "password KDF only via core/crypto (share links, spec/08 §3)"
             - pkg: crypto/aes
               desc: "AES only via core/crypto (CAEAD-GCM)"
+            - pkg: crypto/sha1
+              desc: "SHA-1 only via core/crypto (PwnedDigest for the breach lookup, spec/10 HE-15)"
         forge-only-for-vectors:
           files: ["$all", "!**/internal/testvectors/**", "!**/core/crypto/**"]
           deny:

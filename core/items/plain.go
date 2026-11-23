@@ -89,6 +89,9 @@ type Plain struct {
 	// Trashed is the writer's clock in Unix seconds when the item was moved to the trash (TR-1); 0 (absent) for a
 	// live item.
 	Trashed uint64 `cbor:"trashed,omitempty"`
+	// PwChanged is the writer's clock in Unix seconds when a password field value of a login item last changed
+	// (IT-14); 0 (absent) when unknown. Informational: used only for the health check's "old" hint (spec 10 HE-26).
+	PwChanged uint64 `cbor:"pw_changed,omitempty"`
 }
 
 // Field is a typed item field. Its value is display data only.
@@ -135,6 +138,7 @@ const (
 	keyTags
 	keyAttachments
 	keyTrashed
+	keyPwChanged
 )
 
 // typeSpec states which optional keys and field kinds a known type allows and which keys it requires.
@@ -149,7 +153,7 @@ var commonKinds = []string{KindText, KindHidden, KindEmail, KindPhone, KindDate}
 const docKeys = keyTitle | keyFields | keyNotes | keyTags | keyAttachments | keyTrashed
 
 var typeSpecs = map[string]typeSpec{
-	TypeLogin: {allowed: docKeys | keyURLs | keyTOTP | keyPasskey,
+	TypeLogin: {allowed: docKeys | keyURLs | keyTOTP | keyPasskey | keyPwChanged,
 		kinds: append([]string{KindUsername, KindPassword, KindPIN}, commonKinds...)},
 	TypeNote: {allowed: docKeys, kinds: commonKinds},
 	TypeTOTP: {allowed: keyTitle | keyURLs | keyNotes | keyTags | keyTOTP | keyTrashed, required: keyTOTP},
@@ -196,6 +200,7 @@ func (p *Plain) present() keySet {
 	s |= flag(len(p.Tags) > 0, keyTags)
 	s |= flag(len(p.Attachments) > 0, keyAttachments)
 	s |= flag(p.Trashed != 0, keyTrashed)
+	s |= flag(p.PwChanged != 0, keyPwChanged)
 	return s
 }
 

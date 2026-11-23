@@ -334,6 +334,8 @@ label used by two constructions below is listed with both.
 | `account-delete` | Sign | account-deletion request (05 §15.1 AD-1) |
 | `export-key` | HKDF info | key of an encrypted client export from its export code (05 §15.2 EX-3) |
 | `export` | CAEAD | encrypted client export (05 §15.2 EX-3) |
+| `health-reuse` | MAC label | per-run keyed hash for reuse detection (10 HE-13) |
+| `health-pwned` | MAC label | cache key of a breach-check result under `K_state` (10 HE-22) |
 
 **Retired labels of draft 0 (never reuse):** `passkey-kek`, `recovery-kek`, `recovery-code-check`, `merkle-leaf`,
 `merkle-node`, `wrap/gk`, `log/group`, `share-email`, `request-sk` (now `wrap/request-sk`), `request-pk` (now

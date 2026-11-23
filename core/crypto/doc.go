@@ -8,7 +8,8 @@
 //   - HPKE with X-Wing and signcryption (A7, A8),
 //   - deterministic and random authority keys (A9),
 //   - recovery and pairing codes (A10), safety numbers (A11) and fingerprints (A14),
-//   - CAEAD-GCM and PBKDF2-HMAC-SHA-256 for share links (A13, spec 01 §4, spec 08 §3).
+//   - CAEAD-GCM and PBKDF2-HMAC-SHA-256 for share links (A13, spec 01 §4, spec 08 §3),
+//   - SHA-1 only as the index of the k-anonymous breach lookup (PwnedDigest, spec 10 HE-15).
 //
 // Every function that consumes untrusted bytes validates sizes before it allocates, never panics and returns one
 // of the typed errors in errors.go. Error strings never contain key material. Secret byte strings use the Secret

@@ -2,7 +2,8 @@
 
 Draft 1. Implements review H1 (ordering against the vault log), LOW "Merkle" (flat hash), LOW "attachments" and the
 per-revision item key. AP 2.6 adds the revision chain (`prev`, HI-1), attachment transfer and quota (§4, AT-6…AT-13),
-the trash (§5, TR-1…TR-8) and the verifiable history with client-side diff (§6, HI-2…HI-8).
+the trash (§5, TR-1…TR-8) and the verifiable history with client-side diff (§6, HI-2…HI-8). AP 2.8 adds the
+password change time `pw_changed` of login items (IT-14, used by the health check, spec/10).
 
 ## 1. Item revision
 
@@ -19,7 +20,7 @@ Header = {
   author:    { account: id, ref: LogRef }   # author's account-log position (H1, author_account_seq)
 }
 Plain  = CBOR({ type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: map,
-                ?passkey: map, ?tags: [text], ?attachments: [AttachmentRef], ?trashed: uint })
+                ?passkey: map, ?tags: [text], ?attachments: [AttachmentRef], ?trashed: uint, ?pw_changed: uint })
 Blob   = {
   header:     Header,
   wrapped_ik: bytes,                        # Wrap(TK_epoch, "ik", {vault, item, rev, epoch, ik_kid}, IK)
@@ -34,7 +35,8 @@ blob_hash = H(CBOR(Blob))
 ```
 Plain         = { type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: TOTP,
                   ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef],
-                  ?trashed: uint }                                # Unix seconds when moved to the trash (§5)
+                  ?trashed: uint,                                 # Unix seconds when moved to the trash (§5)
+                  ?pw_changed: uint }                             # Unix seconds of the last password change (IT-14)
 Field         = { kind: text, ?label: text, value: text }
 TOTP          = { secret: bytes, ?algorithm: "SHA1" | "SHA256" | "SHA512", ?digits: 6 | 7 | 8, ?period: uint,
                   ?issuer: text, ?account: text }                 # defaults SHA1, 6 digits, 30 s
@@ -51,7 +53,7 @@ AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: ui
 
 | `type` | Allowed optional keys | Required | Field kinds |
 |---|---|---|---|
-| `login` | title, urls, fields, notes, totp, passkey, tags, attachments, trashed | – | `username`, `password`, `pin`, common |
+| `login` | title, urls, fields, notes, totp, passkey, tags, attachments, trashed, pw_changed | – | `username`, `password`, `pin`, common |
 | `note` | title, fields, notes, tags, attachments, trashed | – | common |
 | `totp` | title, urls, notes, tags, totp, trashed | totp | – |
 | `card` | title, fields, notes, tags, attachments, trashed | – | `card-holder`, `card-number`, `card-expiry`, `card-cvv`, `pin`, common |
@@ -70,6 +72,13 @@ AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: ui
   (`items.ErrUnknownFormat`); the revision itself stays valid for heads (HD-5 requires only IT-1…IT-6). A plaintext of
   an unknown `type` that passes the generic limits is "unsupported" (IT-9): nothing but its type is exposed. Field
   values (including URL-like ones) and `rp_id` never drive network requests (IT-8).
+- IT-14 (password change time, AP 2.8): `pw_changed` is the writer's clock in Unix seconds (≥ 1) when the value of a
+  `password` field of the item last changed: a writer sets it to its clock when it creates an item with a password
+  field or changes the value of one (including adding or removing one), and carries the previous value over
+  otherwise (moving to the trash, restoring, editing other fields). Like `trashed` it is informational: readers use
+  it only for the "old password" hint of the health check (10 HE-26) and never for validation (EN-5). It is inside
+  the ciphertext, so the server does not learn when passwords change (G10). Items without it have an unknown age.
+  `Diff` (HI-6) does not list it: it changes only together with a password field, which the diff shows.
 - Still missing (OI-21 remainder): the pin item type (PN-1) and `state-checkpoint` (CS-7); until they are added they
   are unsupported items.
 

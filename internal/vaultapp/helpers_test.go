@@ -1,0 +1,456 @@
+package vaultapp
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	stdsync "sync"
+	"testing"
+	"time"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/keystore"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
+)
+
+const (
+	origin = "https://vault.example.org"
+	handle = "alice"
+)
+
+var errInjected = errors.New("injected failure")
+
+// world is one memserver, a fake clock and the account's existing device ("phone", a genesis device as the CLI
+// creates it). No network: every transport is the in-process memserver.
+type world struct {
+	t     *testing.T
+	ctx   context.Context
+	clock *fakeClock
+	srv   *memserver.Server
+	phone *other
+	net   *memNet
+}
+
+// other is a device of the account outside the app (the CLI or a phone).
+type other struct {
+	w   *world
+	d   *account.Device
+	eng *sync.Engine
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{t: t, ctx: context.Background(), clock: newFakeClock()}
+	w.srv = memserver.New(func() uint64 { return uint64(w.clock.Now().Unix()) }) //nolint:gosec // test clock after 1970
+	w.net = &memNet{w: w, handles: map[string]logs.ID{}}
+	d, out, err := account.Create(account.Options{Platform: bytes.Repeat([]byte{7}, 32),
+		Storage: logs.StorageSoftware, Name: "phone", Now: w.now})
+	must(t, err)
+	_, codes, err := d.AddRecoveryCodes()
+	must(t, err)
+	w.phone = &other{w: w, d: d}
+	w.phone.open()
+	must(t, w.phone.eng.Publish(w.ctx, out))
+	must(t, w.phone.eng.Publish(w.ctx, codes))
+	_, err = w.phone.eng.LoadKeyring(w.ctx, d)
+	must(t, err)
+	w.net.handles[handle] = d.Log().Account()
+	w.srv.SetHandle(d.Log().Account(), handle)
+	return w
+}
+
+func (w *world) now() uint64 { return uint64(w.clock.Now().Unix()) } //nolint:gosec // test clock after 1970
+
+func (o *other) open() {
+	e, err := sync.Open(sync.Config{Transport: o.w.srv.Session(o.d.Log().Account()), Store: sync.NewMemStore(),
+		StateKey: bytes.Repeat([]byte{0x17}, 32), Account: o.d, Holder: o.d.Authority(), Server: origin,
+		Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: o.w.now})
+	must(o.w.t, err)
+	o.eng = e
+}
+
+func (o *other) personal() logs.ID {
+	pv, _ := o.d.Log().PersonalVault()
+	return pv
+}
+
+// put writes an item revision into a vault of the account, as the other device.
+func (o *other) put(vault, item logs.ID, p *items.Plain) {
+	o.w.t.Helper()
+	ctx := o.w.ctx
+	_, err := o.eng.SyncVault(ctx, vault)
+	must(o.w.t, err)
+	k := o.eng.VaultState(vault).NextRevisionKey(items.ID(item))
+	if k.Rev() > 0 {
+		cur, err := o.eng.Open(vault, item)
+		must(o.w.t, err)
+		cp, err := cur.Plain()
+		must(o.w.t, err)
+		if len(cp.Attachments) > 0 {
+			p.Attachments, err = k.CarryAttachments(cur, cp.Attachments)
+			must(o.w.t, err)
+		}
+	}
+	pos, epoch := o.eng.Position(vault)
+	tk, err := o.eng.Keys().TK(items.ID(vault), epoch)
+	must(o.w.t, err)
+	s, err := items.Seal(k, tk, o.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: o.eng.Author()}, p)
+	must(o.w.t, err)
+	step, err := o.eng.NextHead(vault, o.d.Identity(), []*items.Sealed{s})
+	must(o.w.t, err)
+	_, err = o.eng.WriteHead(ctx, vault, step, []*items.Sealed{s})
+	must(o.w.t, err)
+}
+
+// approve approves the pairing code on the other device (05 §3 steps 3–4).
+func (o *other) approve(code string) error {
+	_, err := o.eng.SyncAccount(o.w.ctx)
+	if err != nil {
+		return err
+	}
+	return o.eng.ApprovePairing(o.w.ctx, o.d, code, func(*account.PairingRequest) bool { return true })
+}
+
+// memNet is the Connector over the memserver; its fields inject failures.
+type memNet struct {
+	w                              *world
+	handles                        map[string]logs.ID
+	resolveErr, anonErr, signInErr error
+	failAt, calls                  int // > 0: the failAt-th transport call of account sessions fails
+	hide                           []logs.ID
+	listErr                        error
+}
+
+func (n *memNet) Anonymous(context.Context, string) (sync.Transport, error) {
+	if n.anonErr != nil {
+		return nil, n.anonErr
+	}
+	return n.w.srv.Session(logs.ID{}), nil
+}
+
+func (n *memNet) SignIn(_ context.Context, _ string, acct, _ logs.ID, _ *crypto.AuthorityKeys) (Conn, error) {
+	if n.signInErr != nil {
+		return nil, n.signInErr
+	}
+	return &memConn{Session: n.w.srv.Session(acct), n: n}, nil
+}
+
+func (n *memNet) Resolve(_ context.Context, _, h string) (logs.ID, error) {
+	if n.resolveErr != nil {
+		return logs.ID{}, n.resolveErr
+	}
+	id, ok := n.handles[h]
+	if !ok {
+		return logs.ID{}, sync.ErrNotFound
+	}
+	return id, nil
+}
+
+// memConn counts transport calls so that a test can fail the n-th one.
+type memConn struct {
+	*memserver.Session
+	n *memNet
+}
+
+func (c *memConn) hit() error {
+	c.n.calls++
+	if c.n.failAt > 0 && c.n.calls == c.n.failAt {
+		return errInjected
+	}
+	return nil
+}
+
+func (c *memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.GetLog(ctx, id, from)
+}
+
+func (c *memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.GetHeads(ctx, v, from)
+}
+
+func (c *memConn) GetBlobs(ctx context.Context, v logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	if slices.Contains(c.n.hide, v) {
+		return nil, nil // the server withholds the blobs of this vault
+	}
+	return c.Session.GetBlobs(ctx, v, refs)
+}
+
+func (c *memConn) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.PutHead(ctx, v, h)
+}
+
+func (c *memConn) ListVaults(ctx context.Context) ([]sync.Membership, error) {
+	if c.n.listErr != nil {
+		return nil, c.n.listErr
+	}
+	return c.Session.ListVaults(ctx)
+}
+
+func (c *memConn) PurgeItem(ctx context.Context, v, item logs.ID, rev uint64) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.PurgeItem(ctx, v, item, rev)
+}
+
+func (c *memConn) GetChunk(ctx context.Context, v, att logs.ID, index uint64) ([]byte, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.GetChunk(ctx, v, att, index)
+}
+
+// fakeClock is a manual clock: timers fire when the test advances it; Sleep advances it and runs onSleep (the
+// other device acting while the app waits).
+type fakeClock struct {
+	mu      stdsync.Mutex
+	now     time.Time
+	timers  []*fakeTimer
+	onSleep func()
+	sleeps  int
+}
+
+type fakeTimer struct {
+	c       *fakeClock
+	at      time.Time
+	f       func()
+	stopped bool
+	fired   bool
+}
+
+func newFakeClock() *fakeClock { return &fakeClock{now: time.Unix(1_800_000_000, 0)} }
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) AfterFunc(d time.Duration, f func()) Timer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &fakeTimer{c: c, at: c.now.Add(d), f: f}
+	c.timers = append(c.timers, t)
+	return t
+}
+
+func (t *fakeTimer) Stop() bool {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	pending := !t.stopped && !t.fired
+	t.stopped = true
+	return pending
+}
+
+func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.sleeps++
+	hook := c.onSleep
+	c.mu.Unlock()
+	c.advance(d)
+	if hook != nil {
+		hook()
+	}
+	return ctx.Err()
+}
+
+// advance moves the clock and fires the due timers in order, outside the clock's lock.
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	var due []*fakeTimer
+	for _, t := range c.timers {
+		if !t.stopped && !t.fired && !t.at.After(c.now) {
+			t.fired = true
+			due = append(due, t)
+		}
+	}
+	c.mu.Unlock()
+	for _, t := range due {
+		t.f()
+	}
+}
+
+// fakeClipboard is the system clipboard.
+type fakeClipboard struct {
+	mu      stdsync.Mutex
+	text    string
+	setErr  error
+	getErr  error
+	history []string
+}
+
+func (c *fakeClipboard) SetText(s string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.setErr != nil {
+		return c.setErr
+	}
+	c.text = s
+	c.history = append(c.history, s)
+	return nil
+}
+
+func (c *fakeClipboard) GetText() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.text, c.getErr
+}
+
+func (c *fakeClipboard) get() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.text
+}
+
+// fakeDesktop records opened URLs and answers file dialogs.
+type fakeDesktop struct {
+	opened   []string
+	openErr  error
+	openPath string
+	savePath string
+	dlgErr   error
+}
+
+func (d *fakeDesktop) OpenURL(u string) error {
+	d.opened = append(d.opened, u)
+	return d.openErr
+}
+
+func (d *fakeDesktop) OpenFile(string) (string, error)         { return d.openPath, d.dlgErr }
+func (d *fakeDesktop) SaveFile(string, string) (string, error) { return d.savePath, d.dlgErr }
+
+// memStore is a key store in memory that records prompts (Load) and can refuse them.
+type memStore struct {
+	secrets   map[string]crypto.Secret
+	loads     int
+	cancel    bool
+	createErr error
+}
+
+func newMemStore() *memStore { return &memStore{secrets: map[string]crypto.Secret{}} }
+
+func (m *memStore) Kind() string { return keystore.KindSecretService }
+
+func (m *memStore) Create(_ context.Context, id string) (crypto.Secret, error) {
+	if m.createErr != nil {
+		return nil, m.createErr
+	}
+	s := crypto.Secret(bytes.Repeat([]byte{byte(len(m.secrets) + 1)}, 32))
+	m.secrets[id] = append(crypto.Secret(nil), s...)
+	return s, nil
+}
+
+func (m *memStore) Load(_ context.Context, id string) (crypto.Secret, error) {
+	m.loads++
+	if m.cancel {
+		return nil, keystore.ErrCancelled
+	}
+	s, ok := m.secrets[id]
+	if !ok {
+		return nil, keystore.ErrNotFound
+	}
+	return append(crypto.Secret(nil), s...), nil
+}
+
+func (m *memStore) Delete(_ context.Context, id string) error {
+	delete(m.secrets, id)
+	return nil
+}
+
+// desk is the desktop app under test with its fakes.
+type desk struct {
+	w     *world
+	dir   string
+	app   *App
+	b     *Bindings
+	store *memStore
+	clip  *fakeClipboard
+	dt    *fakeDesktop
+	locks []string
+	mu    stdsync.Mutex
+}
+
+func (w *world) desk() *desk {
+	x := &desk{w: w, dir: filepath.Join(w.t.TempDir(), "symbolon-desktop"), store: newMemStore(),
+		clip: &fakeClipboard{}, dt: &fakeDesktop{}}
+	x.app = New(Config{Dir: x.dir, Store: x.store, Net: w.net, Clock: w.clock, Clipboard: x.clip, Desktop: x.dt,
+		Dialogs: x.dt, Platform: "linux", OnLock: func(s string) {
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			x.locks = append(x.locks, s)
+		}})
+	x.b = NewBindings(x.app)
+	return x
+}
+
+func (x *desk) lockEvents() []string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return slices.Clone(x.locks)
+}
+
+// pair pairs the app with the phone: start, the phone approves while the app waits, await.
+func (x *desk) pair() {
+	x.w.t.Helper()
+	code, err := x.b.StartPairing(PairingRequest{Server: origin, Handle: handle, DeviceName: "laptop"})
+	must(x.w.t, err)
+	x.w.clock.onSleep = func() {
+		x.w.clock.onSleep = nil
+		must(x.w.t, x.w.phone.approve(code.Code))
+	}
+	must(x.w.t, x.b.AwaitPairing())
+}
+
+// paired returns a world with an item in the personal vault and a paired, unlocked app.
+func paired(t *testing.T) (*world, *desk) {
+	w := newWorld(t)
+	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeLogin, Title: "Mail",
+		URLs: []string{"https://mail.example.org/login"}, Fields: []items.Field{
+			{Kind: items.KindUsername, Value: "alice@example.org"},
+			{Kind: items.KindPassword, Value: "correct horse battery staple 42!"}}})
+	x := w.desk()
+	x.pair()
+	return w, x
+}
+
+func must(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantCode(t testing.TB, err error, c Code) {
+	t.Helper()
+	if !errors.Is(err, c) {
+		t.Fatalf("want %s, got %v", c, err)
+	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}

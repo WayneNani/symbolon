@@ -1,0 +1,425 @@
+package vaultapp
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/health"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// Records the CLI keeps in vaults (cmd/symbolon vaults.go, share_cmds.go): items tagged "symbolon:…" are
+// directory records, never shown as items. The desktop app reads the directory of secrets vaults and the names of
+// shared vaults; it writes neither (OI-73).
+const (
+	recordPrefix = "symbolon:"
+	dirTag       = "symbolon:vault"
+	dirLabel     = "vault-id"
+	vaultNameTag = "symbolon:vault-name"
+	maxFavorites = 4096
+)
+
+// key names an item: vault and item id.
+type key struct{ vault, item logs.ID }
+
+// entry is an item at the accepted head: its revision and plaintext (nil for an unsupported plaintext, IT-9).
+type entry struct {
+	key
+	rev   *items.Revision
+	plain *items.Plain
+}
+
+// vaultInfo is a vault the device reads.
+type vaultInfo struct {
+	id       logs.ID
+	name     string
+	section  string
+	shared   bool
+	members  int
+	writable bool
+}
+
+// session is an unlocked device: keys, engine, connection and the decrypted index (kept in memory only, CS-6).
+type session struct {
+	app       *App
+	rec       *record
+	ps, kek   crypto.Secret
+	sk        crypto.Secret
+	d         *account.Device
+	eng       *sync.Engine
+	conn      Conn
+	vaults    []*vaultInfo
+	entries   map[key]*entry
+	favorites map[key]bool
+	recent    []key
+	report    *health.Report
+	findings  map[key]*health.Finding
+}
+
+// wipe drops the key material that this package holds itself (07 KS-5); the rest becomes unreachable with the
+// session.
+func (s *session) wipe() {
+	s.ps.Wipe()
+	s.kek.Wipe()
+	s.sk.Wipe()
+	s.entries, s.report, s.findings = nil, nil, nil
+}
+
+func (s *session) personal() logs.ID {
+	pv, _ := s.d.Log().PersonalVault()
+	return pv
+}
+
+// refresh syncs the account log, identity and keyring, the personal vault, the secrets vaults of the directory and
+// the vaults shared with the account, publishes gossip and rebuilds the index. A secrets or shared vault that
+// fails is reported in failed and left out; a failure of the account log or the personal vault fails the sync.
+// Account maintenance (pending rotations, re-anchoring, sharing follow-ups) is left to the CLI (OI-73).
+func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
+	if _, err := s.eng.SyncAccount(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.eng.LoadIdentity(ctx, s.d); err != nil {
+		return nil, err
+	}
+	if _, err := s.eng.LoadKeyring(ctx, s.d); err != nil {
+		return nil, err
+	}
+	if _, err := s.eng.SyncVault(ctx, s.personal()); err != nil {
+		return nil, err
+	}
+	vaults := []*vaultInfo{s.info(s.personal(), "Persönlich", "personal")}
+	personal, err := s.read(s.personal())
+	if err != nil {
+		return nil, err
+	}
+	dir := directory(personal)
+	for _, v := range dir {
+		if err := s.syncVault(ctx, v.id); err != nil {
+			failed = append(failed, v.id)
+			continue
+		}
+		vaults = append(vaults, s.info(v.id, v.name, "secrets"))
+	}
+	shared, err := s.conn.ListVaults(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range shared {
+		if known(vaults, m.ID) || slices.Contains(failed, m.ID) {
+			continue
+		}
+		ok, err := s.syncShared(ctx, m.ID)
+		if err != nil {
+			failed = append(failed, m.ID)
+			continue
+		}
+		if ok {
+			vaults = append(vaults, s.sharedInfo(m.ID))
+		}
+	}
+	if err := s.gossip(ctx); err != nil {
+		return failed, err
+	}
+	if err := s.rebuild(vaults); err != nil {
+		return failed, err
+	}
+	return failed, s.save()
+}
+
+func known(vs []*vaultInfo, id logs.ID) bool {
+	return slices.ContainsFunc(vs, func(v *vaultInfo) bool { return v.id == id })
+}
+
+// syncVault loads the keys of a vault from the keyring (TK-2) and syncs it (SY-4).
+func (s *session) syncVault(ctx context.Context, v logs.ID) error {
+	if _, err := s.eng.LoadVaultKeys(ctx, s.d, v); err != nil {
+		return err
+	}
+	_, err := s.eng.SyncVault(ctx, v)
+	return err
+}
+
+// syncShared syncs a vault the server lists for the account; a vault whose log does not grant the account is
+// skipped (the server's list is a hint only).
+func (s *session) syncShared(ctx context.Context, v logs.ID) (bool, error) {
+	if _, err := s.eng.LoadVaultKeys(ctx, s.d, v); err != nil {
+		return false, err
+	}
+	vl := s.eng.VaultLog(v)
+	r, err := vl.RoleAt(s.d.Log().Account(), vl.Head())
+	if err != nil {
+		return false, nil
+	}
+	if r == logs.RoleNone {
+		return false, nil
+	}
+	_, err = s.eng.SyncVault(ctx, v)
+	return err == nil, err
+}
+
+// gossip runs the head cross-check between own devices (07 §7); only confirmed devices take part.
+func (s *session) gossip(ctx context.Context) error {
+	if s.d.Status() != account.StatusConfirmed {
+		return nil
+	}
+	if err := s.eng.CheckGossip(ctx, s.d.AK(), s.d.AKEpoch()); err != nil {
+		return err
+	}
+	_, err := s.eng.PublishGossip(ctx, s.d.AK(), s.d.AKEpoch())
+	return err
+}
+
+// save writes the device record with the current saved device state (fresh wraps every time).
+func (s *session) save() error {
+	s.rec.Saved = sealSaved(s.kek, s.rec.Authority, s.d.Saved().Encode())
+	return s.app.saveRecord(s.rec)
+}
+
+// info describes a vault of the account itself.
+func (s *session) info(v logs.ID, name, section string) *vaultInfo {
+	return &vaultInfo{id: v, name: name, section: section, writable: s.canWrite(v)}
+}
+
+// sharedInfo describes a vault shared with the account: its name record, owner kind and members.
+func (s *session) sharedInfo(v logs.ID) *vaultInfo {
+	vl := s.eng.VaultLog(v)
+	section := "family"
+	if vl.Owner().Org != nil {
+		section = "team"
+	}
+	members := 0
+	for _, p := range vl.Active() {
+		if p.Principal.Machine == nil {
+			members++
+		}
+	}
+	name := v.String()[:8]
+	es, _ := s.read(v) // the vault was just synced; an unreadable item only loses the name
+	for _, e := range es {
+		if hasTag(e.plain, vaultNameTag) {
+			name = e.plain.Title
+		}
+	}
+	return &vaultInfo{id: v, name: name, section: section, shared: true, members: members, writable: s.canWrite(v)}
+}
+
+// canWrite reports whether this device may write items of a vault: confirmed (UC-2), not forked (FR-4) and a
+// writer of the vault log.
+func (s *session) canWrite(v logs.ID) bool {
+	if s.writable() != nil {
+		return false
+	}
+	return s.eng.VaultLog(v).CanWrite(s.d.Log().Account(), s.eng.VaultLog(v).Head()) == nil
+}
+
+// writable refuses writes on an unconfirmed device (UC-2) or after a fork (FR-4).
+func (s *session) writable() error {
+	if s.d.Status() != account.StatusConfirmed {
+		return logs.ErrUnconfirmed
+	}
+	if s.d.Forked() {
+		return logs.ErrFork
+	}
+	return nil
+}
+
+// read opens every accepted item of a vault (tombstones left out). A plaintext outside the schema is kept as an
+// unsupported item.
+func (s *session) read(v logs.ID) ([]*entry, error) {
+	var out []*entry
+	for _, t := range s.eng.VaultState(v).Triples() {
+		rev, err := s.eng.Open(v, logs.ID(t.Item))
+		if err != nil {
+			return nil, err
+		}
+		if rev.IsTombstone() {
+			continue
+		}
+		p, err := rev.Plain()
+		if err != nil {
+			p = nil
+		}
+		out = append(out, &entry{key: key{vault: v, item: logs.ID(t.Item)}, rev: rev, plain: p})
+	}
+	return out, nil
+}
+
+// rebuild replaces the index with the items of vaults and recomputes the health findings without network.
+func (s *session) rebuild(vaults []*vaultInfo) error {
+	idx := map[key]*entry{}
+	for _, v := range vaults {
+		es, err := s.read(v.id)
+		if err != nil {
+			return err
+		}
+		for _, e := range es {
+			if isRecord(e.plain) {
+				continue
+			}
+			idx[e.key] = e
+		}
+	}
+	s.vaults, s.entries = vaults, idx
+	s.checkHealth(context.Background())
+	return nil
+}
+
+// isRecord reports whether an item is a directory record of the CLI.
+func isRecord(p *items.Plain) bool {
+	if p == nil {
+		return false
+	}
+	return slices.ContainsFunc(p.Tags, func(t string) bool { return strings.HasPrefix(t, recordPrefix) })
+}
+
+func hasTag(p *items.Plain, tag string) bool {
+	if p == nil {
+		return false
+	}
+	return slices.Contains(p.Tags, tag)
+}
+
+type dirRef struct {
+	name string
+	id   logs.ID
+}
+
+// directory returns the secrets vaults recorded in the personal vault.
+func directory(personal []*entry) []dirRef {
+	var out []dirRef
+	for _, e := range personal {
+		if !hasTag(e.plain, dirTag) {
+			continue
+		}
+		for _, f := range e.plain.Fields {
+			if f.Label != dirLabel {
+				continue
+			}
+			b, err := hex.DecodeString(f.Value)
+			if err != nil {
+				continue
+			}
+			if len(b) != logs.IDSize {
+				continue
+			}
+			out = append(out, dirRef{name: e.plain.Title, id: logs.ID(b)})
+		}
+	}
+	return out
+}
+
+// vault returns the vault info of an id.
+func (s *session) vault(id logs.ID) (*vaultInfo, bool) {
+	for _, v := range s.vaults {
+		if v.id == id {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
+// favoritesAD is the associated data of the favourites file (07 KS-8, CS-2).
+func (s *session) favoritesAD() []byte {
+	ad, _ := cbor.Marshal(struct {
+		Holder  logs.ID `cbor:"holder"`
+		File    string  `cbor:"file"`
+		Counter uint64  `cbor:"counter"`
+	}{s.rec.Authority, fileFavorites, 0})
+	return ad
+}
+
+// loadFavorites reads the favourites; a missing file is an empty set.
+func (s *session) loadFavorites() error {
+	raw, err := s.app.files().Load(fileFavorites)
+	if errors.Is(err, sync.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	pt, err := crypto.CAEADOpen(s.sk, "client-state", s.favoritesAD(), raw)
+	if err != nil {
+		return sync.ErrState
+	}
+	var list [][2]logs.ID
+	if err := cbor.Unmarshal(pt, &list); err != nil {
+		return sync.ErrState
+	}
+	if len(list) > maxFavorites {
+		return sync.ErrState
+	}
+	for _, k := range list {
+		s.favorites[key{vault: k[0], item: k[1]}] = true
+	}
+	return nil
+}
+
+// saveFavorites writes the favourites, sorted.
+func (s *session) saveFavorites() error {
+	list := make([][2]logs.ID, 0, len(s.favorites))
+	for k := range s.favorites {
+		list = append(list, [2]logs.ID{k.vault, k.item})
+	}
+	slices.SortFunc(list, func(a, b [2]logs.ID) int {
+		if c := slices.Compare(a[0][:], b[0][:]); c != 0 {
+			return c
+		}
+		return slices.Compare(a[1][:], b[1][:])
+	})
+	b, _ := cbor.Marshal(list) // fixed types always encode
+	ct, _ := crypto.CAEADSeal(s.sk, "client-state", s.favoritesAD(), b)
+	return s.app.files().Save(fileFavorites, ct)
+}
+
+// checkHealth computes the health findings of the index without network (spec/10; the breach check is not part
+// of the desktop app yet, OI-75) for the badges and the security report.
+func (s *session) checkHealth(ctx context.Context) {
+	in := make([]health.Input, 0, len(s.entries))
+	for _, e := range s.sorted() {
+		if e.plain == nil {
+			continue
+		}
+		in = append(in, health.Input{Vault: items.ID(e.vault), Item: items.ID(e.item), Plain: e.plain})
+	}
+	opt := health.Options{Now: s.app.now()}
+	opt.Sites, _ = health.Embedded() // a list that fails its pin gives no hints (HE-31)
+	s.report = health.Check(ctx, in, opt)
+	s.findings = map[key]*health.Finding{}
+	for i := range s.report.Findings {
+		f := &s.report.Findings[i]
+		s.findings[key{vault: logs.ID(f.Vault), item: logs.ID(f.Item)}] = f
+	}
+}
+
+// sorted returns the index sorted by title (case-insensitive), then vault and item id.
+func (s *session) sorted() []*entry {
+	out := make([]*entry, 0, len(s.entries))
+	for _, e := range s.entries {
+		out = append(out, e)
+	}
+	slices.SortFunc(out, func(a, b *entry) int {
+		if c := strings.Compare(strings.ToLower(title(a)), strings.ToLower(title(b))); c != 0 {
+			return c
+		}
+		if c := slices.Compare(a.vault[:], b.vault[:]); c != 0 {
+			return c
+		}
+		return slices.Compare(a.item[:], b.item[:])
+	})
+	return out
+}
+
+func title(e *entry) string {
+	if e.plain == nil {
+		return ""
+	}
+	return e.plain.Title
+}

@@ -1,0 +1,365 @@
+package vaultapp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	stdsync "sync"
+	"time"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/keystore"
+)
+
+// Lock states of the contract.
+const (
+	Locked   = "locked"
+	Unlocked = "unlocked"
+)
+
+// Defaults of Config.
+const (
+	DefaultIdleTimeout      = 5 * time.Minute
+	DefaultClipboardTimeout = 30 * time.Second
+	// pairingTimeout bounds the wait for the other device (as the CLI's rendezvous timeout).
+	pairingTimeout = 10 * time.Minute
+	pollInterval   = 2 * time.Second
+)
+
+// Config configures an App.
+type Config struct {
+	// Dir is the data directory of the app (07 §2.4).
+	Dir string
+	// Store keeps the platform secret; nil means no usable key store (setup is refused, KS-6).
+	Store keystore.Store
+	// Net reaches the server.
+	Net Connector
+	// Clock is the time source; nil means SystemClock.
+	Clock Clock
+	// Clipboard is the system clipboard.
+	Clipboard Clipboard
+	// Desktop opens URLs (and file dialogs, attachments.go).
+	Desktop Desktop
+	// Dialogs shows the native file dialogs for attachments.
+	Dialogs Dialogs
+	// OnLock is called after every change of the lock state, including the idle lock. It must not call back into
+	// the App synchronously.
+	OnLock func(state string)
+	// IdleTimeout locks the app after this long without a call from the UI; 0 means DefaultIdleTimeout.
+	IdleTimeout time.Duration
+	// ClipboardTimeout clears copied values after this long; 0 means DefaultClipboardTimeout.
+	ClipboardTimeout time.Duration
+	// Platform is "linux", "mac" or "windows".
+	Platform string
+}
+
+// App is the desktop app's backend: one device, its lock state and the narrow operations of the bindings. All
+// operations are serialised by one mutex; the pairing wait runs outside it.
+type App struct {
+	cfg  Config
+	clip *clipper
+
+	mu      stdsync.Mutex
+	s       *session // nil while locked
+	pairing *pairing
+	idle    Timer
+	idleGen uint64
+	status  syncState
+}
+
+// syncState is what getSyncStatus reports between syncs.
+type syncState struct {
+	last    time.Time
+	problem error
+	failed  []logs.ID
+}
+
+// New returns an App over cfg.
+func New(cfg Config) *App {
+	if cfg.Clock == nil {
+		cfg.Clock = SystemClock{}
+	}
+	if cfg.IdleTimeout == 0 {
+		cfg.IdleTimeout = DefaultIdleTimeout
+	}
+	if cfg.ClipboardTimeout == 0 {
+		cfg.ClipboardTimeout = DefaultClipboardTimeout
+	}
+	if cfg.OnLock == nil {
+		cfg.OnLock = func(string) {}
+	}
+	return &App{cfg: cfg, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout}}
+}
+
+func (a *App) now() uint64 { return uint64(a.cfg.Clock.Now().Unix()) } //nolint:gosec // G115: the clock is after 1970
+
+// LockState reports the lock state.
+func (a *App) LockState() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.s == nil {
+		return Locked
+	}
+	return Unlocked
+}
+
+// Lock drops every key and decrypted value and clears a copied value (07 KS-5). It is what the idle timer, the
+// screen lock and suspend (desktop/, logind) and the user's "lock" call.
+func (a *App) Lock() {
+	a.mu.Lock()
+	changed := a.lockLocked()
+	a.mu.Unlock()
+	if changed {
+		a.cfg.OnLock(Locked)
+	}
+}
+
+// lockLocked locks with a.mu held and reports whether the state changed.
+func (a *App) lockLocked() bool {
+	a.stopIdle()
+	a.clip.clear()
+	if a.s == nil {
+		return false
+	}
+	a.s.wipe()
+	a.s = nil
+	return true
+}
+
+// touch records a call from the UI: it restarts the idle timer while unlocked.
+func (a *App) touch() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.s == nil {
+		return
+	}
+	a.startIdle()
+}
+
+func (a *App) startIdle() {
+	a.stopIdle()
+	a.idleGen++
+	gen := a.idleGen
+	a.idle = a.cfg.Clock.AfterFunc(a.cfg.IdleTimeout, func() { a.idleLock(gen) })
+}
+
+func (a *App) stopIdle() {
+	if a.idle != nil {
+		a.idle.Stop()
+		a.idle = nil
+	}
+}
+
+// idleLock locks unless the UI was used after the timer of gen was started.
+func (a *App) idleLock(gen uint64) {
+	a.mu.Lock()
+	if gen != a.idleGen {
+		a.mu.Unlock()
+		return
+	}
+	changed := a.lockLocked()
+	a.mu.Unlock()
+	if changed {
+		a.cfg.OnLock(Locked)
+	}
+}
+
+// Unlock reads the platform secret from the key store (the store's own prompt is the user presence, KS-2), signs
+// in, checks the account log against the persisted high-water mark, restores the device and syncs.
+func (a *App) Unlock(ctx context.Context) error {
+	a.mu.Lock()
+	if a.s != nil {
+		a.mu.Unlock()
+		return nil
+	}
+	err := a.unlockLocked(ctx)
+	a.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	a.cfg.OnLock(Unlocked)
+	return nil
+}
+
+func (a *App) unlockLocked(ctx context.Context) error {
+	rec, err := a.loadRecord()
+	if err != nil {
+		return err
+	}
+	if a.cfg.Store == nil {
+		return keystore.ErrUnavailable
+	}
+	if a.cfg.Store.Kind() != rec.KeyStore {
+		return fmt.Errorf("%w: the device uses the key store %q", keystore.ErrUnavailable, rec.KeyStore)
+	}
+	ps, err := a.cfg.Store.Load(ctx, rec.StoreID)
+	if err != nil {
+		return err
+	}
+	s, err := a.open(ctx, rec, ps)
+	if err != nil {
+		ps.Wipe()
+		return err
+	}
+	a.s = s
+	a.startIdle()
+	a.syncLocked(ctx)
+	return nil
+}
+
+// open restores the device of rec with the platform secret ps and opens its engine (no sync yet).
+func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session, error) {
+	k, err := account.DeviceKEK(ps, rec.Authority)
+	if err != nil {
+		return nil, err
+	}
+	saved, err := openSaved(k, rec.Authority, rec.Saved)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := authorityKeys(k, saved)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := a.cfg.Net.SignIn(ctx, rec.Server, rec.Account, rec.Authority, keys)
+	if err != nil {
+		return nil, err
+	}
+	l, err := fetchAccountLog(ctx, conn, rec.Account)
+	if err != nil {
+		return nil, err
+	}
+	sk, err := sync.OpenStateKey(k, rec.Authority, rec.StateKey)
+	if err != nil {
+		return nil, fmt.Errorf("%w: state key", account.ErrSaved)
+	}
+	if err := a.checkMark(sk, rec.Authority, l); err != nil {
+		return nil, err
+	}
+	d, err := account.Restore(l, saved, a.options(ps, rec.Name))
+	if err != nil {
+		return nil, err
+	}
+	return a.newSession(rec, k, sk, d, conn)
+}
+
+// options are the account options of this device (07 KS-4: storage "software").
+func (a *App) options(ps crypto.Secret, name string) account.Options {
+	return account.Options{Platform: ps, Storage: logs.StorageSoftware, Name: name, Now: a.now}
+}
+
+// newSession opens the engine of a restored or just paired device.
+func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn) (*session, error) {
+	saved := d.Saved()
+	eng, err := sync.Open(sync.Config{Transport: conn, Store: a.syncStore(), StateKey: sk, Account: d,
+		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
+		Now: a.now})
+	if err != nil {
+		return nil, err
+	}
+	s := &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, favorites: map[key]bool{}}
+	if err := s.loadFavorites(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// syncLocked syncs and records the outcome for getSyncStatus. A failed sync keeps the app unlocked with the state
+// validated so far (CS-10); the UI shows the problem.
+func (a *App) syncLocked(ctx context.Context) {
+	failed, err := a.s.refresh(ctx)
+	a.status.failed = failed
+	a.status.problem = err
+	if err == nil {
+		a.status.last = a.cfg.Clock.Now()
+	}
+}
+
+// Sync syncs now.
+func (a *App) Sync(ctx context.Context) (SyncStatus, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.s == nil {
+		return SyncStatus{}, CodeLocked
+	}
+	a.syncLocked(ctx)
+	return a.syncStatusLocked(), nil
+}
+
+// SyncStatus reports the last sync.
+func (a *App) SyncStatus() (SyncStatus, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.s == nil {
+		return SyncStatus{}, CodeLocked
+	}
+	return a.syncStatusLocked(), nil
+}
+
+func (a *App) syncStatusLocked() SyncStatus {
+	st := SyncStatus{State: "ok", Device: string(a.s.d.Status()), FailedVaults: []string{},
+		MaintenancePending: a.s.d.Log().PendingRotation()}
+	if !a.status.last.IsZero() {
+		st.LastSync = ptr(iso(a.status.last))
+	}
+	for _, v := range a.status.failed {
+		st.FailedVaults = append(st.FailedVaults, v.String())
+	}
+	if a.status.problem != nil {
+		code := codeOf(a.status.problem)
+		st.Problem = ptr(string(code))
+		st.State = "error"
+		if code == CodeUnavailable {
+			st.State = "offline"
+		}
+	}
+	return st
+}
+
+// Setup reports whether this installation holds a device.
+func (a *App) Setup() (Setup, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var ks *string
+	if a.cfg.Store != nil {
+		ks = ptr(a.cfg.Store.Kind())
+	}
+	if a.pairing != nil {
+		return Setup{Kind: "pairing", KeyStore: ks, Code: ptr(a.pairing.code)}, nil
+	}
+	rec, err := a.loadRecord()
+	if errors.Is(err, errNoDevice) {
+		return Setup{Kind: "new", KeyStore: ks}, nil
+	}
+	if err != nil {
+		return Setup{}, err
+	}
+	return Setup{Kind: "ready", KeyStore: ptr(rec.KeyStore)}, nil
+}
+
+// session returns the unlocked session or CodeLocked; a.mu must be held.
+func (a *App) session() (*session, error) {
+	if a.s == nil {
+		return nil, CodeLocked
+	}
+	return a.s, nil
+}
+
+// with runs fn on the unlocked session under the mutex.
+func with[T any](a *App, fn func(s *session) (T, error)) (T, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s, err := a.session()
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return fn(s)
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func iso(t time.Time) string { return t.UTC().Format(time.RFC3339) }

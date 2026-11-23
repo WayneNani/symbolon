@@ -1,0 +1,77 @@
+package vaultapp
+
+import (
+	"context"
+	"errors"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/client"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/keystore"
+)
+
+// Code is an error code of the binding surface (BackendErrorCode in ui/src/backend/types.ts). It is the only
+// thing about an error that leaves Go: the message of an error of the core is never passed to the webview (it is
+// not shown anyway, and it must not carry anything a compromised webview could use).
+type Code string
+
+// The codes of the contract.
+const (
+	CodeLocked       Code = "locked"
+	CodeNotFound     Code = "not-found"
+	CodeIntegrity    Code = "integrity"
+	CodeInvalid      Code = "invalid"
+	CodeUnavailable  Code = "unavailable"
+	CodeCancelled    Code = "cancelled"
+	CodeUnlockFailed Code = "unlock-failed"
+	CodeWithheld     Code = "withheld"
+	CodeQuota        Code = "quota"
+	CodeUnknown      Code = "unknown"
+)
+
+func (c Code) Error() string { return string(c) }
+
+// codeOf maps an error to its code. The order matters: specific causes before general ones.
+func codeOf(err error) Code {
+	var c Code
+	if errors.As(err, &c) {
+		return c
+	}
+	for _, m := range codeMap {
+		if errors.Is(err, m.err) {
+			return m.code
+		}
+	}
+	return CodeUnknown
+}
+
+var codeMap = []struct {
+	err  error
+	code Code
+}{
+	{errNoDevice, CodeNotFound},
+	{keystore.ErrCancelled, CodeCancelled},
+	{context.Canceled, CodeCancelled},
+	{keystore.ErrUnavailable, CodeUnavailable},
+	{keystore.ErrNotFound, CodeUnlockFailed},
+	{keystore.ErrCorrupt, CodeUnlockFailed},
+	{account.ErrSaved, CodeUnlockFailed},
+	{client.ErrUnavailable, CodeUnavailable},
+	{client.ErrUnauthenticated, CodeUnlockFailed},
+	{sync.ErrRateLimited, CodeQuota},
+	{sync.ErrForbidden, CodeInvalid},
+	{sync.ErrMissing, CodeWithheld},
+	{sync.ErrNotFound, CodeNotFound},
+	{sync.ErrRollback, CodeIntegrity},
+	{sync.ErrFork, CodeIntegrity},
+	{logs.ErrFork, CodeIntegrity},
+	{logs.ErrRollback, CodeIntegrity},
+	{items.ErrIntegrity, CodeIntegrity},
+	{items.ErrMissing, CodeWithheld},
+	{logs.ErrUnconfirmed, CodeInvalid},
+	{logs.ErrUnauthorised, CodeInvalid},
+	{items.ErrInvalid, CodeInvalid},
+	{account.ErrPairing, CodeInvalid},
+}

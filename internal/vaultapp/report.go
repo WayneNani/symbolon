@@ -1,0 +1,113 @@
+package vaultapp
+
+import (
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/health"
+	"github.com/WayneNani/symbolon/core/logs"
+)
+
+// securityReport is the security report of spec/10 without the breach check (it lives in the CLI so far: status
+// "skipped", OI-75), plus the account's devices and recovery codes from the validated account log.
+func (s *session) securityReport() SecurityReport {
+	r := s.report
+	rep := SecurityReport{
+		Exposed:        r.Count(func(f *health.Finding) bool { return f.Exposed > 0 }),
+		Reused:         r.Count(func(f *health.Finding) bool { return f.Reused > 0 }),
+		Weak:           r.Count(func(f *health.Finding) bool { return f.Weak }),
+		Old:            r.Count(func(f *health.Finding) bool { return f.Old }),
+		TotpCapable:    r.Count(func(f *health.Finding) bool { return f.TOTP }),
+		PasskeyCapable: r.Count(func(f *health.Finding) bool { return f.Passkey }),
+		BreachCheck:    BreachCheck{Status: "skipped", Checked: r.Checked, Total: r.Passwords},
+		Alerts:         []SecurityAlert{},
+		Findings:       []SecurityFinding{},
+		Devices:        []DeviceView{},
+		Events:         []SecurityEvent{},
+	}
+	for _, f := range r.Findings {
+		k := key{vault: logs.ID(f.Vault), item: logs.ID(f.Item)}
+		for _, c := range categories(&f) {
+			rep.Findings = append(rep.Findings, SecurityFinding{ItemID: itemID(k), VaultID: k.vault.String(),
+				Title: f.Title, Category: c.name, Detail: c.detail})
+		}
+	}
+	for _, a := range s.d.Log().Authorities() {
+		if a.Removed {
+			continue
+		}
+		if a.Kind == logs.AuthorityRecovery {
+			rep.RecoveryCodes.Remaining++
+			continue
+		}
+		rep.Devices = append(rep.Devices, s.deviceView(a))
+	}
+	rep.RecoveryCodes.Total = account.RecoverySetSize
+	return rep
+}
+
+type category struct {
+	name   string
+	detail uint64
+}
+
+// categories lists the categories of a finding with their numbers (SecurityFinding.detail).
+func categories(f *health.Finding) []category {
+	var out []category
+	if f.Exposed > 0 {
+		out = append(out, category{"exposed", f.Exposed})
+	}
+	if f.Reused > 0 {
+		out = append(out, category{"reused", uint64(f.Reused)}) //nolint:gosec // G115: a count is not negative
+	}
+	if f.Weak {
+		out = append(out, category{"weak", uint64(max(f.Bits, 0))}) //nolint:gosec // G115: clamped
+	}
+	if f.Old {
+		out = append(out, category{"old", f.AgeDays})
+	}
+	if f.TOTP {
+		out = append(out, category{"totp-available", 0})
+	}
+	if f.Passkey {
+		out = append(out, category{"passkey-available", 0})
+	}
+	return out
+}
+
+// deviceView describes an active device or passkey authority.
+func (s *session) deviceView(a *logs.Authority) DeviceView {
+	v := DeviceView{ID: a.ID.String(), Name: s.authorityName(a), Kind: "desktop", KeyStorage: "software",
+		Current: a.ID == s.d.Authority(), Status: "active"}
+	if a.Kind == logs.AuthorityPasskey {
+		v.Kind, v.KeyStorage = "security-key", "prf-device-bound"
+		if a.Synced != nil {
+			if *a.Synced {
+				v.Kind, v.KeyStorage = "synced-passkey", "prf-synced"
+			}
+		}
+		return v
+	}
+	if a.Storage == logs.StorageHardware {
+		v.KeyStorage = "tpm"
+	}
+	return v
+}
+
+// authorityName decrypts the name of an own authority under the AK epoch it was added in.
+func (s *session) authorityName(au *logs.Authority) string {
+	l := s.d.Log()
+	epoch := uint64(0)
+	for _, ep := range l.Epochs() {
+		if ep.Since <= au.Added {
+			epoch = ep.Epoch
+		}
+	}
+	ak, held := s.d.AKOf(epoch)
+	if !held {
+		return au.ID.String()[:8]
+	}
+	n, err := account.DecryptName(ak, l.Account(), au, epoch)
+	if err != nil {
+		return au.ID.String()[:8]
+	}
+	return n
+}

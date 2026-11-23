@@ -628,7 +628,7 @@ func TestCommentAndPrompt(t *testing.T) {
 	if p := sig.Prompt(); p != "Allow the SSH key k (f) to sign data in the namespace \"git\"?\nThe request was forwarded from another host." {
 		t.Fatalf("signature prompt %q", p)
 	}
-	if c := clean(strings.Repeat("x", 200)); len(c) != MaxComment {
+	if c := Clean(strings.Repeat("x", 200)); len(c) != MaxComment {
 		t.Fatalf("clean length %d", len(c))
 	}
 }

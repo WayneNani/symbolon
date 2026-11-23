@@ -2,7 +2,7 @@
 
 package main
 
-// Interop tests of the SSH agent with real OpenSSH and Git (spec/09 §7). Not part of `make test`: build tag
+// Interop tests of the SSH agent with real OpenSSH and Git (spec/09 §8). Not part of `make test`: build tag
 // "interop", run by scripts/interop-ssh.sh (as root: sshd, and the peer check with a second user). The agent runs
 // in this process against the in-memory server of the other CLI tests.
 

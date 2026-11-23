@@ -267,7 +267,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 - items/sshkey.go:139 #1011 ROR `n == 0` → `n <= 0` (`fieldOf`): a counter that starts at 0 and only increases.
 
-- sshagent/agent.go:432 #185 ROR `fwd == 1` → `fwd >= 1` (`(*Agent).bind`, 2.11b): values above 1 are refused
+- sshagent/agent.go:490 #210 ROR `fwd == 1` → `fwd >= 1` (`(*Agent).bind`, 2.11b; line and id after 2.12): values above 1 are refused
   before (`fwd > 1`), so only 0 and 1 reach the comparison.
 
 ### core/crypto, import primitives (AP 3.7)

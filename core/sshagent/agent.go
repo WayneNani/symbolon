@@ -67,6 +67,9 @@ type Key struct {
 	Comment string
 	Policy  Policy
 	Signer  Signer
+	// OnDemand keeps the key listed while the agent is suspended (Suspend); a sign request for it then asks the
+	// Unlocker (S12 "unlock on demand").
+	OnDemand bool
 }
 
 // Decision is the answer of a confirmation dialog.
@@ -84,6 +87,13 @@ const (
 // Confirmer shows a confirmation dialog. It returns Deny when the user does not answer in time.
 type Confirmer interface {
 	Confirm(ctx context.Context, r Request) Decision
+}
+
+// Unlocker unlocks a suspended agent on demand (S12, SA-19): Unlock runs the unlock flow of the host (the desktop
+// app's unlock dialog) and loads the keys with Load before it returns. It reports whether the agent may be unlocked
+// now. It counts as a dialog: one at a time together with the confirmations, at most MaxWaiting requests wait.
+type Unlocker interface {
+	Unlock(ctx context.Context) bool
 }
 
 // Request is what a confirmation dialog shows (SA-18).
@@ -125,6 +135,8 @@ type Config struct {
 	Lifetime time.Duration
 	// Refresh runs before every sign request (for example a sync that may Load or Lock); nil skips it.
 	Refresh func(ctx context.Context)
+	// Unlocker unlocks a suspended agent on demand; nil makes Suspend the same as Lock.
+	Unlocker Unlocker
 }
 
 // loaded is a key with its fingerprint and type.
@@ -146,6 +158,7 @@ type Agent struct {
 	cfg     Config
 	mu      sync.Mutex
 	keys    []*loaded
+	standby []*loaded // public parts of the OnDemand keys while suspended (no signer)
 	locked  bool
 	lockAt  time.Time
 	conns   int
@@ -176,7 +189,7 @@ func (a *Agent) Load(keys []Key) int {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.keys, a.locked, a.lockAt = out, false, time.Time{}
+	a.keys, a.standby, a.locked, a.lockAt = out, nil, false, time.Time{}
 	if a.cfg.Lifetime > 0 {
 		a.lockAt = a.cfg.Now().Add(a.cfg.Lifetime)
 	}
@@ -196,8 +209,31 @@ func (a *Agent) Lock() {
 }
 
 func (a *Agent) lock() {
-	a.keys, a.locked, a.lockAt = nil, true, time.Time{}
+	a.keys, a.standby, a.locked, a.lockAt = nil, nil, true, time.Time{}
 	clear(a.cache)
+}
+
+// Suspend locks the agent like Lock but keeps the public key, comment and policy of the keys loaded with OnDemand:
+// they stay listed, and a sign request for one of them asks the Unlocker (S12). Signers and cached confirmations
+// are dropped. Without an Unlocker it is Lock; an agent that is already locked stays as it is.
+func (a *Agent) Suspend() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.expire()
+	if a.locked {
+		return
+	}
+	var keep []*loaded
+	for _, k := range a.keys {
+		if !k.OnDemand {
+			continue
+		}
+		keep = append(keep, &loaded{Key: Key{Blob: k.Blob, Comment: k.Comment, Policy: k.Policy}, fp: k.fp, typ: k.typ})
+	}
+	a.lock()
+	if a.cfg.Unlocker != nil {
+		a.standby = keep
+	}
 }
 
 // Locked reports whether the agent is locked (the lifetime counts).
@@ -217,6 +253,28 @@ func (a *Agent) expire() {
 		return
 	}
 	a.lock()
+}
+
+// listed returns the keys a client sees: the loaded keys, or the kept OnDemand keys while suspended (one of the two
+// lists is always empty).
+func (a *Agent) listed() []*loaded {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.expire()
+	return slices.Concat(a.keys, a.standby)
+}
+
+// idle returns the kept OnDemand key of a blob while suspended, nil if there is none.
+func (a *Agent) idle(blob []byte) *loaded {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.expire()
+	for _, k := range a.standby {
+		if bytes.Equal(k.Blob, blob) {
+			return k
+		}
+	}
+	return nil
 }
 
 // snapshot returns the loaded keys (none when locked).
@@ -348,7 +406,7 @@ func (a *Agent) identities(s *session, body []byte) []byte {
 	}
 	var list []byte
 	n := uint32(0)
-	for _, k := range a.snapshot() {
+	for _, k := range a.listed() {
 		if !s.permitted(k) {
 			continue
 		}
@@ -467,10 +525,25 @@ func (a *Agent) signRequest(ctx context.Context, s *session, body []byte) []byte
 	}
 	k := a.find(blob)
 	if k == nil {
-		return failure
+		return a.wake(ctx, s, blob, data, flags)
 	}
-	ev := Event{Time: a.cfg.Now(), Fingerprint: k.fp, Forwarded: s.forwarded(), Program: s.peer.Program}
+	return a.signLogged(ctx, s, k, data, flags)
+}
+
+// signLogged signs with a loaded key and logs the request.
+func (a *Agent) signLogged(ctx context.Context, s *session, k *loaded, data []byte, flags uint32) []byte {
+	ev := a.event(s, k)
 	sig, reason := a.sign(ctx, s, k, data, flags, &ev)
+	return a.finish(ev, sig, reason)
+}
+
+// event starts the log event of a request for k.
+func (a *Agent) event(s *session, k *loaded) Event {
+	return Event{Time: a.cfg.Now(), Fingerprint: k.fp, Forwarded: s.forwarded(), Program: s.peer.Program}
+}
+
+// finish logs a request and answers it: the signature, or SSH_AGENT_FAILURE for a refusal.
+func (a *Agent) finish(ev Event, sig []byte, reason string) []byte {
 	ev.Allowed = reason == ""
 	ev.Reason = reason
 	if a.cfg.Log != nil {
@@ -480,6 +553,47 @@ func (a *Agent) signRequest(ctx context.Context, s *session, body []byte) []byte
 		return failure
 	}
 	return frame(msgSignResponse, appendString(nil, sig))
+}
+
+// wake answers a sign request for a key that is only listed while the agent is suspended (S12). The request is
+// checked against the kept policy first, so a request that would be refused anyway shows no unlock dialog; then the
+// Unlocker unlocks and the request is evaluated again with the loaded key.
+func (a *Agent) wake(ctx context.Context, s *session, blob, data []byte, flags uint32) []byte {
+	k := a.idle(blob)
+	if k == nil {
+		return failure
+	}
+	ev := a.event(s, k)
+	if _, _, _, reason := s.precheck(k, data, flags, &ev); reason != "" {
+		return a.finish(ev, nil, reason)
+	}
+	if !a.unlocked(ctx) {
+		return a.finish(ev, nil, "not unlocked")
+	}
+	k = a.find(blob)
+	if k == nil {
+		return a.finish(ev, nil, "locked")
+	}
+	return a.signLogged(ctx, s, k, data, flags)
+}
+
+// unlocked asks the Unlocker, as a dialog (one at a time, at most MaxWaiting waiting). A request that waited while
+// another one unlocked the agent does not ask again.
+func (a *Agent) unlocked(ctx context.Context) bool {
+	if !a.queue() {
+		return false
+	}
+	defer a.dequeue()
+	select {
+	case a.dialog <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
+	defer func() { <-a.dialog }()
+	if !a.Locked() {
+		return true
+	}
+	return a.cfg.Unlocker.Unlock(ctx)
 }
 
 // find returns the loaded key of a blob, nil if there is none (or the agent is locked).
@@ -494,19 +608,7 @@ func (a *Agent) find(blob []byte) *loaded {
 
 // sign applies SA-13…SA-15 and SA-18 to a request and signs; it returns the signature or the reason of a refusal.
 func (a *Agent) sign(ctx context.Context, s *session, k *loaded, data []byte, flags uint32, ev *Event) ([]byte, string) {
-	alg, ok := algorithm(k.typ, flags, k.Policy.SHA1)
-	if !ok {
-		return nil, "algorithm"
-	}
-	d, err := crypto.ClassifySSHSignData(data)
-	if err != nil {
-		return nil, "sign data"
-	}
-	ev.Kind, ev.User, ev.Namespace, ev.Destination = d.Kind, d.User, d.Namespace, s.destination()
-	if !s.permitted(k) {
-		return nil, "destination"
-	}
-	confirm, reason := s.check(k, d)
+	alg, d, confirm, reason := s.precheck(k, data, flags, ev)
 	if reason != "" {
 		return nil, reason
 	}
@@ -523,6 +625,25 @@ func (a *Agent) sign(ctx context.Context, s *session, k *loaded, data []byte, fl
 		return nil, "signer"
 	}
 	return sig, ""
+}
+
+// precheck applies SA-13…SA-15 to a request: it returns the algorithm, the signed data and whether a confirmation
+// is needed (SA-18), or the reason of a refusal. It fills the kind, user, namespace and destination of ev.
+func (s *session) precheck(k *loaded, data []byte, flags uint32, ev *Event) (string, crypto.SSHSignData, bool, string) {
+	alg, ok := algorithm(k.typ, flags, k.Policy.SHA1)
+	if !ok {
+		return "", crypto.SSHSignData{}, false, "algorithm"
+	}
+	d, err := crypto.ClassifySSHSignData(data)
+	if err != nil {
+		return "", d, false, "sign data"
+	}
+	ev.Kind, ev.User, ev.Namespace, ev.Destination = d.Kind, d.User, d.Namespace, s.destination()
+	if !s.permitted(k) {
+		return "", d, false, "destination"
+	}
+	confirm, reason := s.check(k, d)
+	return alg, d, confirm, reason
 }
 
 // destination returns the fingerprint of the last binding's host key ("" without a binding).
@@ -642,11 +763,11 @@ func (a *Agent) remember(ck cacheKey, fwd bool) {
 // non-printable characters replaced and truncated.
 func (r Request) Prompt() string {
 	var b strings.Builder
-	b.WriteString("Allow the SSH key " + clean(r.Comment) + " (" + r.Fingerprint + ")")
+	b.WriteString("Allow the SSH key " + Clean(r.Comment) + " (" + r.Fingerprint + ")")
 	if r.Kind == crypto.SSHSignSSHSIG {
 		b.WriteString(" to sign data in the namespace \"" + r.Namespace + "\"")
 	} else {
-		b.WriteString(" to log in as \"" + clean(r.User) + "\"")
+		b.WriteString(" to log in as \"" + Clean(r.User) + "\"")
 		if r.Destination != "" {
 			b.WriteString(" to the host " + r.Destination)
 		}
@@ -659,13 +780,14 @@ func (r Request) Prompt() string {
 		b.WriteString("\nThe request was forwarded from another host.")
 	}
 	if r.Program != "" {
-		b.WriteString("\nRequested by: " + clean(r.Program))
+		b.WriteString("\nRequested by: " + Clean(r.Program))
 	}
 	return b.String()
 }
 
-// clean replaces non-printable bytes and truncates to 128 bytes.
-func clean(s string) string {
+// Clean prepares a value of the client (user, program) for a dialog: non-printable bytes are replaced and the text
+// is truncated to 128 bytes.
+func Clean(s string) string {
 	b := []byte(s)
 	b = b[:min(len(b), MaxComment)]
 	for i := range b {

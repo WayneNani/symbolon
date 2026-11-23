@@ -209,7 +209,7 @@ func (x *device) allowNamespace(vault, item logs.ID, k *items.SSHItemKey, ns str
 	if err != nil {
 		return err
 	}
-	i := s.setting(vault, item)
+	i := s.Index(vault, item)
 	if i < 0 {
 		s.Keys = append(s.Keys, keySetting{Vault: vault, Item: item})
 		i = len(s.Keys) - 1

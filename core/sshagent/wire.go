@@ -89,3 +89,26 @@ func frame(typ byte, body []byte) []byte {
 	b = append(b, typ)
 	return append(b, body...)
 }
+
+// QueryRequest returns the request of the query extension. A client sends it to recognise a Symbolon agent at a
+// socket (2.12: the CLI does not start a second agent next to the desktop app's).
+func QueryRequest() []byte { return frame(msgExtension, appendString(nil, []byte(extQuery))) }
+
+// IsSymbolon reports whether msg, one answer without its length (type and body), is a successful query answer that
+// names ExtSymbolon. Any malformed answer is false.
+func IsSymbolon(msg []byte) bool {
+	r := newReader(msg)
+	if r.byte1() != msgSuccess {
+		return false
+	}
+	found := false
+	for len(r.b) > 0 {
+		if string(r.str()) == ExtSymbolon {
+			found = true
+		}
+	}
+	if !r.ok {
+		return false
+	}
+	return found
+}

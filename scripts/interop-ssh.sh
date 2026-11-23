@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Interop tests of the SSH agent with real OpenSSH (>= 8.9) and Git (spec/09 §7, cmd/symbolon/interop_test.go,
+# Interop tests of the SSH agent with real OpenSSH (>= 8.9) and Git (spec/09 §8, cmd/symbolon/interop_test.go,
 # build tag "interop"). The agent runs in the test process against the in-memory server; ssh, sshd, ssh-add,
 # ssh-keygen and git are the real programs. The tests run as root (sshd and the peer check with a second user).
 #

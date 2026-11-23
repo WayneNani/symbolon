@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/crypto"
-	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sshagent"
+	"github.com/WayneNani/symbolon/internal/sshlocal"
 )
 
 // readyWriter is a writer that reports its first write (the agent prints SSH_AUTH_SOCK once it listens).
@@ -342,11 +342,13 @@ func TestSSHAgentTimeoutAndErrors(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.err, "keys are dropped") {
 		t.Fatalf("timeout: %d %q", r.code, r.err)
 	}
-	// A second agent on a live socket stops.
+	// A second agent on the socket of a running Symbolon agent (the desktop app's) does not start but prints the
+	// socket (plan 2.12).
 	ra := startAgent(t, a, nil)
 	r = a.run("", "ssh-agent", "--socket", ra.path, "--sync", "0")
-	if r.code == 0 || !strings.Contains(r.err, "already listening") {
-		t.Fatalf("second agent: %d %q", r.code, r.err)
+	if r.code != 0 || !strings.Contains(r.err, "already serves this socket") ||
+		!strings.Contains(r.out, "SSH_AUTH_SOCK="+shellQuote(ra.path)) {
+		t.Fatalf("second agent: %d %q %q", r.code, r.out, r.err)
 	}
 	ra.stop()
 	a.fail("XDG_RUNTIME_DIR is not set", "", "ssh-agent")
@@ -416,7 +418,7 @@ func TestSSHAgentKeySet(t *testing.T) {
 	// The encrypted key stays parsed; the plain one is parsed per signature.
 	enc := 0
 	for _, kk := range keys {
-		if kk.Signer.(itemSigner).key != nil {
+		if sshlocal.Parsed(kk) {
 			enc++
 		}
 		if _, err := kk.Signer.Sign([]byte("x"), crypto.SSHTypeEd25519); err != nil {
@@ -435,10 +437,6 @@ func TestSSHAgentKeySet(t *testing.T) {
 	noErr(t, err)
 	if j := strings.Join(notes, "\n"); !strings.Contains(j, "the item is gone") || !strings.Contains(j, "no access to its vault") {
 		t.Fatalf("notes %q", j)
-	}
-	// A signer whose item no longer parses fails.
-	if _, err := (itemSigner{plain: &items.Plain{Type: items.TypeLogin}}).Sign(nil, ""); err == nil {
-		t.Fatal("signer of a login")
 	}
 }
 
@@ -507,7 +505,7 @@ func TestSSHAgentSync(t *testing.T) {
 	}
 	w.readFailAt = 0
 	// The log file of another device does not open.
-	noErr(t, x.h.files().Save(fileSSHLog, []byte{0xa0}))
+	noErr(t, x.h.files().Save(sshlocal.FileLog, []byte{0xa0}))
 	r.log(sshagent.Event{})
 	if !strings.Contains(errb.String(), "log: ") {
 		t.Fatal("log failure not reported")
@@ -556,54 +554,12 @@ func TestSSHLocalFiles(t *testing.T) {
 	a := w.cli()
 	a.initAccount("alice")
 	a.must("", "ssh-key", "generate", "--title", "k")
+	// The sealing of the files is tested in internal/sshlocal; here the commands on top of them.
 	x := openTestDevice(t, a)
-	// A stored settings file whose counter differs from its content, or that was tampered with.
-	s := &agentSettings{V: sshFileV, Counter: 5}
-	noErr(t, x.saveSSHFile(fileSSHAgent, 6, s))
-	if _, err := x.settings(); err == nil {
-		t.Fatal("counter mismatch accepted")
-	}
-	noErr(t, x.saveSSHFile(fileSSHLog, 6, &agentLog{V: sshFileV, Counter: 5}))
-	if err := x.record(nil); err == nil {
-		t.Fatal("log counter mismatch accepted")
-	}
-	b, err := x.h.files().Load(fileSSHAgent)
-	noErr(t, err)
-	b[len(b)-1] ^= 1
-	noErr(t, x.h.files().Save(fileSSHAgent, b))
-	if _, err := x.settings(); err == nil {
-		t.Fatal("tampered file accepted")
-	}
-	noErr(t, x.h.files().Save(fileSSHAgent, make([]byte, maxSSHFile+1)))
-	if _, err := x.settings(); err == nil {
-		t.Fatal("oversized file accepted")
-	}
-	// A file sealed for another name does not open under this one.
-	noErr(t, x.saveSSHFile(fileSSHLog, 1, &agentSettings{V: sshFileV, Counter: 1}))
-	b, _ = x.h.files().Load(fileSSHLog)
-	noErr(t, x.h.files().Save(fileSSHAgent, b))
-	if _, err := x.settings(); err == nil {
-		t.Fatal("file of another name accepted")
-	}
-	// The sealed content must decode.
-	noErr(t, x.saveSSHFile(fileSSHAgent, 1, "text"))
-	if _, err := x.settings(); err == nil {
-		t.Fatal("content of another shape accepted")
-	}
-	noErr(t, x.saveSSHFile(fileSSHAgent, 1, &agentSettings{V: sshFileV, Counter: 1}))
-	// Old log entries are dropped at the next write.
-	noErr(t, x.h.files().Save(fileSSHLog, nil))
-	noErr(t, x.saveSSHFile(fileSSHLog, 1, &agentLog{V: sshFileV, Counter: 1, Entries: []logEntry{
-		{Time: uint64(x.e.now().Add(-91 * 24 * time.Hour).Unix()), Fingerprint: "old"},
-		{Time: uint64(x.e.now().Add(-89 * 24 * time.Hour).Unix()), Fingerprint: "recent"}}}))
-	noErr(t, x.record([]sshagent.Event{{Time: x.e.now(), Fingerprint: "new", Kind: crypto.SSHSignUserauth, User: "git"}}))
-	l := &agentLog{}
-	_, err = x.loadSSHFile(fileSSHLog, l)
-	noErr(t, err)
-	if len(l.Entries) != 2 || l.Entries[0].Fingerprint != "recent" || l.Entries[1].Fingerprint != "new" {
-		t.Fatalf("log %+v", l.Entries)
-	}
-	if out := a.must("", "ssh-key", "log"); !strings.Contains(out, "login as git to -") || !strings.Contains(out, "refused ()") {
+	noErr(t, x.record([]sshagent.Event{{Time: x.e.now(), Fingerprint: "new", Kind: crypto.SSHSignUserauth, User: "git"},
+		{Time: x.e.now(), Fingerprint: "sig", Kind: crypto.SSHSignSSHSIG, Namespace: "git", Allowed: true}}))
+	if out := a.must("", "ssh-key", "log"); !strings.Contains(out, "login as git to -") || !strings.Contains(out, "refused ()") ||
+		!strings.Contains(out, "signature, namespace git") {
 		t.Fatalf("log output %q", out)
 	}
 	// Storage failures.
@@ -648,6 +604,22 @@ func TestSSHAgentStartFaults(t *testing.T) {
 		t.Fatalf("identities %v", ids)
 	}
 	ra.stop()
+	// Another agent on the socket (no Symbolon marker) stops the start.
+	fdir, err := os.MkdirTemp("", "sf")
+	noErr(t, err)
+	defer func() { _ = os.RemoveAll(fdir) }()
+	foreign := filepath.Join(fdir, "f.sock")
+	fl, err := net.Listen("unix", foreign)
+	noErr(t, err)
+	defer func() { _ = fl.Close() }()
+	go func() {
+		c, err := fl.Accept()
+		if err == nil {
+			_, _ = c.Write([]byte{0, 0, 0, 1, 5}) // SSH_AGENT_FAILURE: no query extension
+			_ = c.Close()
+		}
+	}()
+	a.fail("already listening", "", "ssh-agent", "--socket", foreign, "--sync", "0")
 
 	// A tampered settings file stops load, unload and the agent.
 	noErr(t, os.WriteFile(filepath.Join(a.home, fileSSHAgent), []byte{0xa0}, 0o600))

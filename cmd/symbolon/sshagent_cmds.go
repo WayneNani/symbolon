@@ -16,8 +16,8 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sshagent"
-	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/agentsock"
+	"github.com/WayneNani/symbolon/internal/sshlocal"
 )
 
 // The SSH agent of the CLI (spec/09, AP 2.11b): symbolon ssh-key load|unload|log and symbolon ssh-agent.
@@ -63,7 +63,7 @@ func sshKeyLoad(ctx context.Context, e *env, args []string) error {
 	if err := x.putSetting(ks); err != nil {
 		return err
 	}
-	pol := sshagent.Effective(ks.local(), k.Rules)
+	pol := sshagent.Effective(ks.Local(), k.Rules)
 	fmt.Fprintf(e.stdout, "%q (%s) is loaded into the agent of this device: %s.\n", p.Title, ks.Fingerprint, describePolicy(pol))
 	return nil
 }
@@ -74,11 +74,7 @@ func (x *device) putSetting(ks keySetting) error {
 	if err != nil {
 		return err
 	}
-	if i := s.setting(ks.Vault, ks.Item); i >= 0 {
-		s.Keys[i] = ks
-	} else {
-		s.Keys = append(s.Keys, ks)
-	}
+	s.Put(ks)
 	return x.saveSettings(s)
 }
 
@@ -141,11 +137,9 @@ func sshKeyUnload(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	i := s.setting(vault, id)
-	if i < 0 {
+	if !s.Remove(vault, id) {
 		return cliError(fmt.Sprintf("%q is not loaded on this device", p.Title))
 	}
-	s.Keys = slices.Delete(s.Keys, i, i+1)
 	if err := x.saveSettings(s); err != nil {
 		return err
 	}
@@ -163,8 +157,8 @@ func sshKeyLog(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	l := &agentLog{}
-	if _, err := x.loadSSHFile(fileSSHLog, l); err != nil {
+	l, err := x.sshFiles().Log()
+	if err != nil {
 		return err
 	}
 	for _, en := range l.Entries {
@@ -219,6 +213,12 @@ func cmdSSHAgent(ctx context.Context, e *env, args []string) error {
 			return err
 		}
 	}
+	// The desktop app (or another symbolon ssh-agent) already serves the socket: no second agent (plan 2.12).
+	if symbolon, _ := agentsock.Probe(path); symbolon {
+		fmtNotice(e, "ssh-agent: a Symbolon agent (the desktop app?) already serves this socket; not starting another")
+		fmt.Fprintf(e.stdout, "SSH_AUTH_SOCK=%s; export SSH_AUTH_SOCK;\n", shellQuote(path))
+		return nil
+	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
 		return err
@@ -251,14 +251,8 @@ func cmdSSHAgent(ctx context.Context, e *env, args []string) error {
 // shellQuote quotes a path for sh.
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// listener is the part of agentsock.Listener the loop uses.
-type listener interface {
-	Accept() (*net.UnixConn, sshagent.Peer, error)
-	Close() error
-}
-
 // serve accepts connections until ctx ends or the lifetime is over, then locks the agent and closes everything.
-func (r *agentRun) serve(ctx context.Context, l listener, lifetime time.Duration) error {
+func (r *agentRun) serve(ctx context.Context, l agentsock.Accepter, lifetime time.Duration) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg stdsync.WaitGroup
@@ -271,33 +265,9 @@ func (r *agentRun) serve(ctx context.Context, l listener, lifetime time.Duration
 	if r.interval > 0 {
 		wg.Go(func() { r.periodic(ctx) })
 	}
-	conns := map[*net.UnixConn]bool{}
-	var cmu stdsync.Mutex
-	wg.Go(func() {
-		<-ctx.Done()
-		_ = l.Close()
-		cmu.Lock()
-		defer cmu.Unlock()
-		for c := range conns {
-			_ = c.Close()
-		}
+	agentsock.Serve(ctx, l, func(ctx context.Context, c *net.UnixConn, peer sshagent.Peer) {
+		_ = r.ag.Serve(ctx, c, peer)
 	})
-	for {
-		c, peer, err := l.Accept()
-		if err != nil {
-			break
-		}
-		cmu.Lock()
-		conns[c] = true
-		cmu.Unlock()
-		wg.Go(func() {
-			_ = r.ag.Serve(ctx, c, peer)
-			cmu.Lock()
-			delete(conns, c)
-			cmu.Unlock()
-			_ = c.Close()
-		})
-	}
 	cancel()
 	r.ag.Lock()
 	wg.Wait()
@@ -327,11 +297,6 @@ func (r *agentRun) refresh(ctx context.Context) {
 	r.sync(ctx)
 }
 
-// lockOn are the sync failures that lock the agent (SA-19): an attack or a revocation. Others (the server is
-// unreachable) keep the keys.
-var lockOn = []error{sync.ErrRollback, sync.ErrFork, sync.ErrMissing, sync.ErrForbidden, crypto.ErrKeyChanged,
-	logs.ErrUnconfirmed}
-
 // sync refreshes the device and reloads the keys; callers hold mu.
 func (r *agentRun) sync(ctx context.Context) {
 	r.last = r.e.now()
@@ -342,7 +307,7 @@ func (r *agentRun) sync(ctx context.Context) {
 	if err == nil {
 		return
 	}
-	if slices.ContainsFunc(lockOn, func(t error) bool { return errors.Is(err, t) }) {
+	if sshlocal.LocksAgent(err) {
 		r.ag.Lock()
 		fmtNotice(r.e, "ssh-agent: locked: "+describe(err))
 		return
@@ -457,40 +422,14 @@ func (x *device) settingKey(vaults []logs.ID, ks keySetting, askpass bool) (ssha
 	if p == nil {
 		return sshagent.Key{}, "the item is not supported by this version; not loaded", nil
 	}
-	k, err := p.SSHKey()
-	if err != nil {
+	k, err := sshlocal.Key(p, ks, askpass)
+	switch {
+	case errors.Is(err, sshlocal.ErrChanged):
+		return sshagent.Key{}, "the key in the item changed; not loaded until 'symbolon ssh-key load' again", nil
+	case errors.Is(err, sshlocal.ErrNoConfirm):
+		return sshagent.Key{}, "needs a confirmation and SSH_ASKPASS is not set; not loaded", nil
+	case err != nil:
 		return sshagent.Key{}, "not loaded: " + err.Error(), nil
 	}
-	if k.Key.Fingerprint() != ks.Fingerprint {
-		return sshagent.Key{}, "the key in the item changed; not loaded until 'symbolon ssh-key load' again", nil
-	}
-	pol := sshagent.Effective(ks.local(), k.Rules)
-	if pol.Confirm {
-		if !askpass {
-			return sshagent.Key{}, "needs a confirmation and SSH_ASKPASS is not set; not loaded", nil
-		}
-	}
-	sig := itemSigner{plain: p}
-	if k.Key.Encrypted() {
-		sig.key = k.Key
-	}
-	return sshagent.Key{Blob: k.Key.PublicBlob(), Comment: k.Comment, Policy: pol, Signer: sig}, "", nil
-}
-
-// itemSigner signs with the key of an item. An unencrypted key is parsed for each signature and dropped; only a
-// passphrase-protected key stays parsed while the agent holds it (SA-21).
-type itemSigner struct {
-	plain *items.Plain
-	key   *crypto.SSHKey
-}
-
-func (s itemSigner) Sign(data []byte, alg string) ([]byte, error) {
-	if s.key != nil {
-		return s.key.Sign(data, alg)
-	}
-	k, err := s.plain.SSHKey()
-	if err != nil {
-		return nil, err
-	}
-	return k.Key.Sign(data, alg)
+	return k, "", nil
 }

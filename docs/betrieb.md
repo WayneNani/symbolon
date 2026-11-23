@@ -157,6 +157,13 @@ vault.example.org {
 }
 ```
 
+**Anhänge (spec/04 §4.1).** Die verschlüsselten Stücke liegen in Postgres (`app.attachment_chunks`, Migration
+00008) und sind damit im normalen Datenbank-Backup. Jede Datei zählt gegen eine Quote je Tresor und je hochladendem
+Konto: `SYMBOLON_ATTACHMENT_VAULT_QUOTA` (Standard 2 GiB) und `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA` (Standard 8 GiB),
+in Bytes; `0` oder leer bedeutet Standard. Nicht abgeschlossene Uploads löscht der Server nach 24 Stunden.
+Stücke einer entfernten Datei bleiben bis zum endgültigen Löschen des Eintrags (OI-60). Die Datenbank wächst also
+mit den Quoten; die Plattengröße der Datenbank-VM danach bemessen.
+
 **Freigabe-Links (optional, spec/08 §7).** Standardmäßig aus. Zum Einschalten die Empfängerseite bauen und prüfen
 (`make share-page`, die Hashes müssen `share/SHA256SUMS` des Releases entsprechen), die drei Dateien aus `share/dist`
 (`index.html`, `share.js`, `share.css`) in ein nur lesbares Verzeichnis legen, es in den Container einhängen und

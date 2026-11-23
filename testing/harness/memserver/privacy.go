@@ -37,7 +37,7 @@ type AccessRecord struct {
 	Machine logs.ID // zero for an account
 	Owner   logs.ID // the account the record belongs to
 	Vault   logs.ID // zero for account envelopes
-	Kind    string  // "item", "account-envelope", "vault-envelope", "machine-envelope"
+	Kind    string  // "item", "attachment-chunk", "account-envelope", "vault-envelope", "machine-envelope"
 	Object  logs.ID
 	Number  uint64
 }

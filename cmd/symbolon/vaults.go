@@ -170,14 +170,25 @@ func (x *device) signer() logs.Signer {
 }
 
 // writeItem seals a new revision of item in vault and writes a head (SY-3: after a lost race the vault is synced
-// and the revision written once more).
+// and the revision written once more). Attachments of p are carried over from the accepted revision (AT-4).
 func (x *device) writeItem(ctx context.Context, vault, item logs.ID, p *items.Plain) error {
+	return x.writeItemWith(ctx, vault, item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		return carryAttachments(k, cur, p)
+	})
+}
+
+// buildFunc returns the plaintext of the next revision, sealed under k on top of the accepted revision cur (nil for
+// a new item). It is called again after a lost race.
+type buildFunc func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error)
+
+// writeItemWith is writeItem for a plaintext that depends on the revision key (new attachments, AT-1).
+func (x *device) writeItemWith(ctx context.Context, vault, item logs.ID, build buildFunc) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
 	var err error
 	for range 2 {
-		if err = x.tryWrite(ctx, vault, item, p); !errors.Is(err, sync.ErrConflict) {
+		if err = x.tryWrite(ctx, vault, item, build); !errors.Is(err, sync.ErrConflict) {
 			return err
 		}
 		if _, err := x.eng.SyncVault(ctx, vault); err != nil {
@@ -187,18 +198,26 @@ func (x *device) writeItem(ctx context.Context, vault, item logs.ID, p *items.Pl
 	return err
 }
 
-func (x *device) tryWrite(ctx context.Context, vault, item logs.ID, p *items.Plain) error {
-	rev := uint64(0)
-	if t, found := x.eng.VaultState(vault).Lookup(items.ID(item)); found {
-		rev = t.Rev + 1
+func (x *device) tryWrite(ctx context.Context, vault, item logs.ID, build buildFunc) error {
+	k := x.eng.VaultState(vault).NextRevisionKey(items.ID(item))
+	var cur *items.Revision
+	if k.Rev() > 0 {
+		r, err := x.eng.Open(vault, item)
+		if err != nil {
+			return err
+		}
+		cur = r
+	}
+	p, err := build(k, cur)
+	if err != nil {
+		return err
 	}
 	pos, epoch := x.eng.Position(vault)
 	tk, err := x.eng.Keys().TK(items.ID(vault), epoch)
 	if err != nil {
 		return err
 	}
-	s, err := items.Seal(items.NewRevisionKey(items.ID(vault), items.ID(item), rev), tk, x.d.Identity(),
-		items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.eng.Author()}, p)
+	s, err := items.Seal(k, tk, x.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.eng.Author()}, p)
 	if err != nil {
 		return err
 	}

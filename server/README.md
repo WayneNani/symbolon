@@ -138,6 +138,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `recovery_fetches` | one row per unauthenticated recovery fetch: rate limit (10 per account and hour) and the transaction that may read the material | none (definer functions) |
 | `proof_nonces` | unlogged; nonces of accepted request proofs until the proof window has passed | none (`use_nonce()`) |
 | `share_links` | external share links (spec/08): meta, ciphertext ≤ 64 KiB + 60, verifier hash, expiry, view limit, view times, failed attempts, revocation; ciphertext deleted with the last view, on revocation, lock or expiry | owner: select without meta, ciphertext and verifier; create, revoke and the anonymous open only through definer functions (`create_share_link()`, `revoke_share_link()`, `open_share_link()`, `purge_share_links()`) |
+| `attachments` | per (vault, attachment): uploader, item hint, chunk count, bytes, created, committed (spec/04 AT-7) | none; only through definer functions (`put_attachment_chunk()`, `commit_attachment()`, `purge_item()`, `purge_attachments()`) |
+| `attachment_chunks` | chunk ciphertexts of `2^k + 72` bytes (12 ≤ k ≤ 20), one per index; deleted with their attachment; no row trigger (each upload updates the audited attachment row) | none; read only through `fetch_attachment_chunk()` (audited per chunk) |
 | `audit_log` | append-only: trigger rows (key columns and changed column names, never values); `FETCH` rows of the fetch functions are diverted into `access_log` | none |
 | `access_log` | one record per fetched item revision, attachment chunk and envelope (spec/05 §15.3 AU-1): time, account, authority or machine, vault, object; append-only except after the retention (`retention`) and for an erased account | none (`vault_audit()` for vault admins, `export_account()`, `purge_access_log()`) |
 | `retention` | one row: retention of the access log in days (default 90, `symbolon-admin audit-retention`) | none |
@@ -153,8 +155,10 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | AccountService | AppendAccountLogEntry, PutEnvelope, PutGossip | account.write |
 | | GetAccountLog, GetEnvelopes, GetGossip | account.read |
 | | FetchRecoveryMaterial | public (rate limited) |
-| VaultService | CreateVault, AppendVaultLogEntry, PutHead, PutItemBlob | vault.write |
+| VaultService | CreateVault, AppendVaultLogEntry, PutHead, PutItemBlob, PurgeItem | vault.write |
 | | GetVaultLog, GetHeads, GetItemBlobs | vault.read |
+| AttachmentService | PutAttachmentChunk, CommitAttachment | vault.write |
+| | GetAttachmentChunk | vault.read |
 | PairingService | CreatePairing, TakePairingResponse | public |
 | | GetPairingRequest, CompletePairing, CreateConfirmation, GetConfirmationRequest, CompleteConfirmation, TakeConfirmationResponse | account.write |
 | SharingService | GetPeerAccountLog | account.read |
@@ -209,6 +213,10 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | GetHeads of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
 | PutItemBlob to the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
 | GetItemBlobs of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| PurgeItem of an item of the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
+| PutAttachmentChunk of a new attachment in the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
+| CommitAttachment of the owner's upload | sign-in | allow | deny | deny | absent | deny | deny |
+| GetAttachmentChunk of a committed attachment of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
 | CreatePairing for the owner's account | allow | allow | allow | allow | allow | allow | allow |
 | GetPairingRequest of the owner's pairing | sign-in | allow | deny | absent | absent | absent | deny |
 | CompletePairing of the owner's pairing | sign-in | allow | deny | absent | absent | absent | deny |

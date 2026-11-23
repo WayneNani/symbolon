@@ -583,6 +583,8 @@ func anyResponse(m any) connect.AnyResponse {
 		return connect.NewResponse(r)
 	case *symbolonv1.GetItemBlobsResponse:
 		return connect.NewResponse(r)
+	case *symbolonv1.GetAttachmentChunkResponse:
+		return connect.NewResponse(r)
 	case *symbolonv1.GetEnvelopesResponse:
 		return connect.NewResponse(r)
 	case *symbolonv1.FetchRecoveryMaterialResponse:

@@ -161,6 +161,9 @@ func TestSecrets(t *testing.T) {
 	if _, found := machine.FromPlain(id, &items.Plain{Type: items.TypeTombstone}); found {
 		t.Fatal("tombstone")
 	}
+	if _, found := machine.FromPlain(id, &items.Plain{Type: items.TypeAPIKey, Title: "T", Trashed: 1}); found {
+		t.Fatal("item in the trash")
+	}
 	raw, err := cbor.Marshal(map[string]string{"type": "x-future"})
 	ok(t, err)
 	unsupported, err := items.ParsePlain(raw)

@@ -12,10 +12,10 @@ import (
 func (f *fixture) attachment(t testing.TB, data []byte) (*Revision, *AttachmentRef, [][]byte) {
 	t.Helper()
 	item := randomID()
-	k := NewRevisionKey(f.vault, item, 0)
+	k := NewRevisionKey(f.vault, item, 0, nil)
 	var chunks [][]byte
 	ref, err := k.SealAttachment("file.bin", "application/octet-stream", uint64(len(data)), bytes.NewReader(data),
-		func(i uint64, ct []byte) error {
+		func(_ ID, i uint64, ct []byte) error {
 			if i != uint64(len(chunks)) {
 				t.Fatalf("chunk %d out of order", i)
 			}
@@ -69,21 +69,21 @@ func TestAttachmentRoundTrip(t *testing.T) { // AT-1, AT-2
 
 func TestSealAttachmentErrors(t *testing.T) {
 	f := newFixture(t)
-	nop := func(uint64, []byte) error { return nil }
-	k := NewRevisionKey(f.vault, ID{1}, 0)
+	nop := func(ID, uint64, []byte) error { return nil }
+	k := NewRevisionKey(f.vault, ID{1}, 0, nil)
 	errEmit := errors.New("upload failed")
 	for name, tc := range map[string]struct {
 		name, media string
 		length      uint64
 		data        []byte
-		emit        func(uint64, []byte) error
+		emit        func(ID, uint64, []byte) error
 		want        error
 	}{
 		"name-empty":    {"", "text/plain", 1, []byte{1}, nop, ErrInvalid},
 		"media-empty":   {"a", "", 1, []byte{1}, nop, ErrInvalid},
 		"AT-2/too-long": {"a", "text/plain", MaxChunks * ChunkSize, nil, nop, ErrInvalid},
 		"short-reader":  {"a", "text/plain", 10, []byte{1}, nop, ErrInvalid},
-		"emit-error":    {"a", "text/plain", 1, []byte{1}, func(uint64, []byte) error { return errEmit }, errEmit},
+		"emit-error":    {"a", "text/plain", 1, []byte{1}, func(ID, uint64, []byte) error { return errEmit }, errEmit},
 	} {
 		if _, err := k.SealAttachment(tc.name, tc.media, tc.length, bytes.NewReader(tc.data), tc.emit); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v", name, err)
@@ -173,7 +173,7 @@ func TestCarryAttachment(t *testing.T) { // AT-4, OI-23
 	f := newFixture(t)
 	data := bytes.Repeat([]byte{3}, ChunkSize+100)
 	rev0, ref0, chunks := f.attachment(t, data)
-	k1 := NewRevisionKey(f.vault, rev0.Header.Item, 1)
+	k1 := NewRevisionKey(f.vault, rev0.Header.Item, 1, &rev0.Hash)
 	ref1, err := k1.CarryAttachment(rev0, ref0)
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func TestCarryAttachment(t *testing.T) { // AT-4, OI-23
 	}
 	// A reference of another item cannot be carried (the wrap AD names vault and item).
 	otherRev, _, _ := f.attachment(t, []byte("x"))
-	if _, err := NewRevisionKey(f.vault, rev0.Header.Item, 2).CarryAttachment(otherRev, ref0); !errorsIs(err, ErrInvalid, crypto.ErrAuth) {
+	if _, err := NewRevisionKey(f.vault, rev0.Header.Item, 2, &rev0.Hash).CarryAttachment(otherRev, ref0); !errorsIs(err, ErrInvalid, crypto.ErrAuth) {
 		t.Fatalf("ref of another revision: %v", err)
 	}
 	if _, err := k1.CarryAttachment(rev0, ref0); !errors.Is(err, ErrInvalid) {

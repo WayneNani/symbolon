@@ -52,6 +52,8 @@ const (
 	// VaultServiceGetItemBlobsProcedure is the fully-qualified name of the VaultService's GetItemBlobs
 	// RPC.
 	VaultServiceGetItemBlobsProcedure = "/symbolon.v1.VaultService/GetItemBlobs"
+	// VaultServicePurgeItemProcedure is the fully-qualified name of the VaultService's PurgeItem RPC.
+	VaultServicePurgeItemProcedure = "/symbolon.v1.VaultService/PurgeItem"
 )
 
 // VaultServiceClient is a client for the symbolon.v1.VaultService service.
@@ -72,6 +74,10 @@ type VaultServiceClient interface {
 	// GetItemBlobs returns the requested revisions that exist; a missing one is simply absent (the client reports
 	// a selective deletion, HD-7). Every returned blob is recorded in the audit log.
 	GetItemBlobs(context.Context, *connect.Request[v1.GetItemBlobsRequest]) (*connect.Response[v1.GetItemBlobsResponse], error)
+	// PurgeItem drops the revisions of an item below `rev` and the attachments uploaded for it (spec/04 TR-5), after
+	// the client wrote the tombstone `rev` through a head. `rev` must be the item's newest stored revision and at
+	// least 1. The server cannot check that it is a tombstone.
+	PurgeItem(context.Context, *connect.Request[v1.PurgeItemRequest]) (*connect.Response[v1.PurgeItemResponse], error)
 }
 
 // NewVaultServiceClient constructs a client for the symbolon.v1.VaultService service. By default,
@@ -127,6 +133,12 @@ func NewVaultServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(vaultServiceMethods.ByName("GetItemBlobs")),
 			connect.WithClientOptions(opts...),
 		),
+		purgeItem: connect.NewClient[v1.PurgeItemRequest, v1.PurgeItemResponse](
+			httpClient,
+			baseURL+VaultServicePurgeItemProcedure,
+			connect.WithSchema(vaultServiceMethods.ByName("PurgeItem")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -139,6 +151,7 @@ type vaultServiceClient struct {
 	getHeads            *connect.Client[v1.GetHeadsRequest, v1.GetHeadsResponse]
 	putItemBlob         *connect.Client[v1.PutItemBlobRequest, v1.PutItemBlobResponse]
 	getItemBlobs        *connect.Client[v1.GetItemBlobsRequest, v1.GetItemBlobsResponse]
+	purgeItem           *connect.Client[v1.PurgeItemRequest, v1.PurgeItemResponse]
 }
 
 // CreateVault calls symbolon.v1.VaultService.CreateVault.
@@ -176,6 +189,11 @@ func (c *vaultServiceClient) GetItemBlobs(ctx context.Context, req *connect.Requ
 	return c.getItemBlobs.CallUnary(ctx, req)
 }
 
+// PurgeItem calls symbolon.v1.VaultService.PurgeItem.
+func (c *vaultServiceClient) PurgeItem(ctx context.Context, req *connect.Request[v1.PurgeItemRequest]) (*connect.Response[v1.PurgeItemResponse], error) {
+	return c.purgeItem.CallUnary(ctx, req)
+}
+
 // VaultServiceHandler is an implementation of the symbolon.v1.VaultService service.
 type VaultServiceHandler interface {
 	// CreateVault registers a vault id with the caller as owner (role admin).
@@ -194,6 +212,10 @@ type VaultServiceHandler interface {
 	// GetItemBlobs returns the requested revisions that exist; a missing one is simply absent (the client reports
 	// a selective deletion, HD-7). Every returned blob is recorded in the audit log.
 	GetItemBlobs(context.Context, *connect.Request[v1.GetItemBlobsRequest]) (*connect.Response[v1.GetItemBlobsResponse], error)
+	// PurgeItem drops the revisions of an item below `rev` and the attachments uploaded for it (spec/04 TR-5), after
+	// the client wrote the tombstone `rev` through a head. `rev` must be the item's newest stored revision and at
+	// least 1. The server cannot check that it is a tombstone.
+	PurgeItem(context.Context, *connect.Request[v1.PurgeItemRequest]) (*connect.Response[v1.PurgeItemResponse], error)
 }
 
 // NewVaultServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -245,6 +267,12 @@ func NewVaultServiceHandler(svc VaultServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(vaultServiceMethods.ByName("GetItemBlobs")),
 		connect.WithHandlerOptions(opts...),
 	)
+	vaultServicePurgeItemHandler := connect.NewUnaryHandler(
+		VaultServicePurgeItemProcedure,
+		svc.PurgeItem,
+		connect.WithSchema(vaultServiceMethods.ByName("PurgeItem")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/symbolon.v1.VaultService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case VaultServiceCreateVaultProcedure:
@@ -261,6 +289,8 @@ func NewVaultServiceHandler(svc VaultServiceHandler, opts ...connect.HandlerOpti
 			vaultServicePutItemBlobHandler.ServeHTTP(w, r)
 		case VaultServiceGetItemBlobsProcedure:
 			vaultServiceGetItemBlobsHandler.ServeHTTP(w, r)
+		case VaultServicePurgeItemProcedure:
+			vaultServicePurgeItemHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -296,4 +326,8 @@ func (UnimplementedVaultServiceHandler) PutItemBlob(context.Context, *connect.Re
 
 func (UnimplementedVaultServiceHandler) GetItemBlobs(context.Context, *connect.Request[v1.GetItemBlobsRequest]) (*connect.Response[v1.GetItemBlobsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.VaultService.GetItemBlobs is not implemented"))
+}
+
+func (UnimplementedVaultServiceHandler) PurgeItem(context.Context, *connect.Request[v1.PurgeItemRequest]) (*connect.Response[v1.PurgeItemResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.VaultService.PurgeItem is not implemented"))
 }

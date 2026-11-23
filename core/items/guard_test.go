@@ -29,10 +29,10 @@ func (c *chainFixture) headOver(t testing.TB, id *crypto.AuthorityKeys, log LogR
 	}
 	h := c.successor()
 	h.VaultLog, h.Author, h.Items = log, author, ItemsHash(slices.Collect(maps.Values(m)))
-	hashes := make([]Hash, 0, len(changes))
+	hashes := make([]Triple, 0, len(changes))
 	for _, s := range changes {
 		c.blobs[s.Hash] = s.Bytes
-		hashes = append(hashes, s.Hash)
+		hashes = append(hashes, s.Triple())
 	}
 	return Step{Head: signHead(t, id, h), Changes: hashes}
 }
@@ -47,10 +47,10 @@ func (c *chainFixture) snapshotHead(t testing.TB, id *crypto.AuthorityKeys, log 
 		m[s.Header.Item] = s.Triple()
 	}
 	h := Head{V: 1, Vault: c.vault, VaultLog: log, Author: author, Items: ItemsHash(slices.Collect(maps.Values(m)))}
-	hashes := make([]Hash, 0, len(changes))
+	hashes := make([]Triple, 0, len(changes))
 	for _, s := range changes {
 		c.blobs[s.Hash] = s.Bytes
-		hashes = append(hashes, s.Hash)
+		hashes = append(hashes, s.Triple())
 	}
 	return Step{Head: signHead(t, id, h), Changes: hashes}
 }
@@ -58,7 +58,7 @@ func (c *chainFixture) snapshotHead(t testing.TB, id *crypto.AuthorityKeys, log 
 // sharedIK seals two new items (0x20, 0x21) by A at log1 that reuse one ik_kid (IT-5).
 func (c *chainFixture) sharedIK(t testing.TB) (*Sealed, *Sealed) {
 	t.Helper()
-	k := NewRevisionKey(c.vault, ID{0x20}, 0)
+	k := NewRevisionKey(c.vault, ID{0x20}, 0, nil)
 	p := SealParams{VaultLog: c.log1, Author: c.authorA}
 	s1, err := Seal(k, c.keys[0], c.idA, p, login("a"))
 	if err != nil {
@@ -158,12 +158,12 @@ func TestBlobHashCheckedBeforeOpen(t *testing.T) {
 func TestChangeCountLimitExact(t *testing.T) {
 	c := newChain(t)
 	st := c.next(t, c.idA, c.log1, c.authorA)
-	st.Changes = make([]Hash, MaxItems)
+	st.Changes = make([]Triple, MaxItems)
 	if _, err := c.state.AcceptChain(c.reader, []Step{st}, c.blobs); !errors.Is(err, ErrMissing) {
 		t.Fatal("AcceptChain with MaxItems changes", err)
 	}
 	snap := c.genesisStep(t)
-	snap.Changes = make([]Hash, MaxItems)
+	snap.Changes = make([]Triple, MaxItems)
 	if _, err := NewVaultState(c.vault).AcceptSnapshot(c.reader, snap, c.blobs); !errors.Is(err, ErrMissing) {
 		t.Fatal("AcceptSnapshot with MaxItems changes", err)
 	}
@@ -403,7 +403,7 @@ func TestErrorMessage(t *testing.T) {
 func TestIKWrapAD(t *testing.T) {
 	f := newFixture(t)
 	item := randomID()
-	k := NewRevisionKey(f.vault, item, 0)
+	k := NewRevisionKey(f.vault, item, 0, nil)
 	h := Header{V: 1, Vault: f.vault, Item: item, IKKid: k.kid, VaultLog: f.log1, Author: f.authorA}
 	padded, err := Pad(must(cbor.Marshal(login("x"))))
 	if err != nil {
@@ -472,8 +472,8 @@ func (r *failingReader) Read([]byte) (int, error) {
 // malformed chunks (a writer that knows K_att).
 func TestAttachmentGuards(t *testing.T) {
 	f := newFixture(t)
-	k := NewRevisionKey(f.vault, randomID(), 0)
-	emit := func(uint64, []byte) error { return nil }
+	k := NewRevisionKey(f.vault, randomID(), 0, nil)
+	emit := func(ID, uint64, []byte) error { return nil }
 	r := &failingReader{}
 	if _, err := k.SealAttachment("a", "b", MaxChunks*ChunkSize, r, emit); !errors.Is(err, ErrInvalid) || r.reads != 0 {
 		t.Fatalf("more than MaxChunks chunks: %v after %d reads", err, r.reads)

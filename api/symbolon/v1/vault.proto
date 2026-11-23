@@ -50,6 +50,13 @@ service VaultService {
   rpc GetItemBlobs(GetItemBlobsRequest) returns (GetItemBlobsResponse) {
     option (symbolon.authz.v1.privilege) = "vault.read";
   }
+
+  // PurgeItem drops the revisions of an item below `rev` and the attachments uploaded for it (spec/04 TR-5), after
+  // the client wrote the tombstone `rev` through a head. `rev` must be the item's newest stored revision and at
+  // least 1. The server cannot check that it is a tombstone.
+  rpc PurgeItem(PurgeItemRequest) returns (PurgeItemResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
 }
 
 message CreateVaultRequest {
@@ -166,3 +173,14 @@ message ItemBlob {
 message GetItemBlobsResponse {
   repeated ItemBlob blobs = 1;
 }
+
+message PurgeItemRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes item_id = 2 [(buf.validate.field).bytes.len = 16];
+  uint64 rev = 3 [(buf.validate.field).uint64 = {
+    gte: 1
+    lte: 9223372036854775807
+  }];
+}
+
+message PurgeItemResponse {}

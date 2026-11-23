@@ -42,14 +42,10 @@ func writeSecret(t *testing.T, x *device, vault, item logs.ID, name, value strin
 	t.Helper()
 	_, err := x.e.SyncVault(x.n.ctx, vault)
 	noErr(t, err)
-	rev := uint64(0)
-	if tr, found := x.e.VaultState(vault).Lookup(items.ID(item)); found {
-		rev = tr.Rev + 1
-	}
 	pos, epoch := x.e.Position(vault)
 	tk, err := x.e.Keys().TK(items.ID(vault), epoch)
 	noErr(t, err)
-	s, err := items.Seal(items.NewRevisionKey(items.ID(vault), items.ID(item), rev), tk, x.d.Identity(),
+	s, err := items.Seal(x.e.VaultState(vault).NextRevisionKey(items.ID(item)), tk, x.d.Identity(),
 		items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.e.Author()},
 		&items.Plain{Type: items.TypeAPIKey, Title: name, Fields: []items.Field{{Kind: items.KindAPIKey, Value: value}}})
 	noErr(t, err)

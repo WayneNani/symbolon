@@ -15,11 +15,13 @@ type HeadRef struct {
 	Hash Hash
 }
 
-// Step is one head of a chain as served by the server: the signed head and the blob hashes of the triples that are
-// new or changed relative to its predecessor. For a snapshot (AcceptSnapshot) Changes lists every triple.
+// Step is one head of a chain as served by the server: the signed head and the triples that are new or changed
+// relative to its predecessor (SY-5). For a snapshot (AcceptSnapshot) Changes lists every triple. The triples are
+// untrusted hints: a present blob must carry the triple's item and revision, and the flat hash of the signed head
+// authenticates the triple of a purged revision (HD-5a).
 type Step struct {
 	Head    []byte
-	Changes []Hash
+	Changes []Triple
 }
 
 // BlobSource returns blob bytes by blob hash. Results are untrusted; every blob is re-hashed.
@@ -99,17 +101,39 @@ func (s *VaultState) nextRev(item ID) uint64 {
 	return t.Rev + 1
 }
 
+// NextRevisionKey returns a fresh key for the next revision of item on top of the accepted head: revision 0
+// without predecessor for a new item, else rev + 1 with prev = the blob hash of the accepted revision (HI-1).
+func (s *VaultState) NextRevisionKey(item ID) *RevisionKey {
+	t, ok := s.triples[item]
+	if !ok {
+		return NewRevisionKey(s.vault, item, 0, nil)
+	}
+	return NewRevisionKey(s.vault, item, t.Rev+1, &t.Blob)
+}
+
+// prevOK reports whether a revision header continues the accepted triple of its item (HI-1): a new item has no
+// triple and, after the rev check, rev 0 and prev null (DecodeBlob); an existing item needs prev = its blob hash.
+func (s *VaultState) prevOK(hd *Header) bool {
+	t, ok := s.triples[hd.Item]
+	if !ok {
+		return true
+	}
+	return *hd.Prev == t.Blob
+}
+
 // AcceptChain accepts a chain of heads that extends the last accepted head (HD-2…HD-7). Without an accepted head
 // the chain must start at the vault's first head (seq 0). A head signed by a superseded identity must be anchored by
 // a later head of the same account in the same chain whose account-log position is at or after the rotation (AN-1),
-// else ErrAnchorPending. It returns every revision of the chain's changes, opened and verified. On error the state
-// is unchanged.
+// else ErrAnchorPending. The blob of a change may be missing only for an item that the chain changes again later and
+// whose last revision in the chain is a tombstone (HD-5a, a purged item). It returns every revision of the chain's
+// changes that was opened and verified. On error the state is unchanged.
 func (s *VaultState) AcceptChain(r *Reader, steps []Step, blobs BlobSource) ([]*Revision, error) {
 	w := s.clone()
 	var out []*Revision
 	pending := map[ID]uint64{}
+	purged := s.purgedItems(r, steps, blobs)
 	for i := range steps {
-		revs, err := w.step(r, &steps[i], blobs, pending)
+		revs, err := w.step(r, &steps[i], blobs, pending, purged)
 		if err != nil {
 			return nil, err
 		}
@@ -122,8 +146,40 @@ func (s *VaultState) AcceptChain(r *Reader, steps []Step, blobs BlobSource) ([]*
 	return out, nil
 }
 
+// purgedItems returns, for every item that has a change without a blob in the chain, its last triple in the chain
+// if that triple's blob opens as a tombstone (HD-5a). Other items are absent, so their missing blobs stay
+// ErrMissing.
+func (s *VaultState) purgedItems(r *Reader, steps []Step, blobs BlobSource) map[ID]Triple {
+	last := map[ID]Triple{}
+	missing := map[ID]bool{}
+	for i := range steps {
+		for _, t := range steps[i].Changes {
+			last[t.Item] = t
+			if _, ok := blobs.Blob(t.Blob); !ok {
+				missing[t.Item] = true
+			}
+		}
+	}
+	out := map[ID]Triple{}
+	for item := range missing {
+		if s.isTombstone(r, last[item], blobs) {
+			out[item] = last[item]
+		}
+	}
+	return out
+}
+
+// isTombstone reports whether the blob of t is present, has t's hash and opens as a tombstone.
+func (s *VaultState) isTombstone(r *Reader, t Triple, blobs BlobSource) bool {
+	rev, err := s.fetch(r, t.Blob, blobs)
+	if err != nil {
+		return false
+	}
+	return rev.IsTombstone()
+}
+
 // step verifies one head against the working state and applies it.
-func (s *VaultState) step(r *Reader, st *Step, blobs BlobSource, pending map[ID]uint64) ([]*Revision, error) {
+func (s *VaultState) step(r *Reader, st *Step, blobs BlobSource, pending map[ID]uint64, purged map[ID]Triple) ([]*Revision, error) {
 	sh, err := s.decodeHead(st.Head)
 	if err != nil {
 		return nil, err
@@ -140,7 +196,7 @@ func (s *VaultState) step(r *Reader, st *Step, blobs BlobSource, pending map[ID]
 		return nil, err
 	}
 	anchor(pending, h.Author, identity)
-	revs, err := s.applyChanges(r, h, st.Changes, blobs)
+	revs, err := s.applyChanges(r, h, st.Changes, blobs, purged)
 	if err != nil {
 		return nil, err
 	}
@@ -261,24 +317,37 @@ func (s *VaultState) noteAuthor(a Author) {
 	}
 }
 
-// applyChanges enforces HD-5 for the changes of head h: each blob opens (IT-1…IT-6), was written with the head's
-// vault-log position and author, is a new item at rev 0 or the next revision of an existing item, and each item
-// changes at most once.
-func (s *VaultState) applyChanges(r *Reader, h *Head, changes []Hash, blobs BlobSource) ([]*Revision, error) {
+// applyChanges enforces HD-5 for the changes of head h: each blob opens (IT-1…IT-6), carries its triple's item and
+// revision, was written with the head's vault-log position and author, is a new item at rev 0 or the next revision
+// of an existing item whose prev is the accepted blob hash (HI-1), and each item changes at most once. A change of
+// a purged item without a blob is applied from its triple alone (HD-5a).
+func (s *VaultState) applyChanges(r *Reader, h *Head, changes []Triple, blobs BlobSource, purged map[ID]Triple) ([]*Revision, error) {
 	if len(changes) > MaxItems {
 		return nil, ErrIntegrity
 	}
 	changed := make(map[ID]bool, len(changes))
 	revs := make([]*Revision, 0, len(changes))
 	for _, c := range changes {
-		rev, err := s.fetch(r, c, blobs)
+		if _, ok := blobs.Blob(c.Blob); !ok {
+			if err := s.applyPurged(c, changed, purged); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		rev, err := s.fetch(r, c.Blob, blobs)
 		if err != nil {
 			return nil, err
+		}
+		if rev.Triple() != c {
+			return nil, ErrIntegrity
 		}
 		if err := checkChange(&rev.Header, h, changed); err != nil {
 			return nil, err
 		}
 		if rev.Header.Rev != s.nextRev(rev.Header.Item) {
+			return nil, ErrIntegrity
+		}
+		if !s.prevOK(&rev.Header) {
 			return nil, ErrIntegrity
 		}
 		if err := s.record(rev); err != nil {
@@ -287,6 +356,25 @@ func (s *VaultState) applyChanges(r *Reader, h *Head, changes []Hash, blobs Blob
 		revs = append(revs, rev)
 	}
 	return revs, nil
+}
+
+// applyPurged applies a change whose blob is missing (HD-5a): allowed only below the item's last revision in the
+// chain when that one is a tombstone, else ErrMissing. The triple must be the item's next revision; the flat hash
+// of the head authenticates it (finish).
+func (s *VaultState) applyPurged(c Triple, changed map[ID]bool, purged map[ID]Triple) error {
+	last := purged[c.Item] // absent: rev 0, which no change is below
+	if c.Rev >= last.Rev {
+		return ErrMissing
+	}
+	if changed[c.Item] {
+		return ErrIntegrity
+	}
+	changed[c.Item] = true
+	if c.Rev != s.nextRev(c.Item) {
+		return ErrIntegrity
+	}
+	s.triples[c.Item] = c
+	return nil
 }
 
 // checkChange checks that a changed revision belongs to head h and that its item has not changed yet in h.
@@ -345,9 +433,12 @@ func (s *VaultState) AcceptSnapshot(r *Reader, st Step, blobs BlobSource) ([]*Re
 	}
 	revs := make([]*Revision, 0, len(st.Changes))
 	for _, c := range st.Changes {
-		rev, err := w.fetch(r, c, blobs)
+		rev, err := w.fetch(r, c.Blob, blobs)
 		if err != nil {
 			return nil, err
+		}
+		if rev.Triple() != c {
+			return nil, ErrIntegrity
 		}
 		if err := w.checkSnapshotBlob(&rev.Header, &sh.Head); err != nil {
 			return nil, err
@@ -377,8 +468,23 @@ func (s *VaultState) checkSnapshotBlob(hd *Header, h *Head) error {
 
 // CheckBlobs verifies HD-7 against a local blob store: every triple of the accepted head has a blob (else
 // ErrMissing) whose hash matches (else ErrIntegrity).
-func (s *VaultState) CheckBlobs(blobs BlobSource) error {
+func (s *VaultState) CheckBlobs(blobs BlobSource) error { return s.CheckUnchanged(blobs, nil) }
+
+// CheckUnchanged is CheckBlobs for the triples whose items steps do not change. A triple that the chain changes is
+// verified through the chain instead (AcceptChain fetches and opens every change, or applies a purged one by
+// HD-5a), so a revision the server dropped after a purge (TR-5) does not stop a client that accepted the older head
+// and holds no blobs after a restart. A forged change in steps fails AcceptChain.
+func (s *VaultState) CheckUnchanged(blobs BlobSource, steps []Step) error {
+	changed := map[ID]bool{}
+	for i := range steps {
+		for _, t := range steps[i].Changes {
+			changed[t.Item] = true
+		}
+	}
 	for _, t := range s.Triples() {
+		if changed[t.Item] {
+			continue
+		}
 		b, ok := blobs.Blob(t.Blob)
 		if !ok {
 			return ErrMissing
@@ -392,20 +498,20 @@ func (s *VaultState) CheckBlobs(blobs BlobSource) error {
 
 // NextHead builds the signed head that commits changes on top of the accepted head (writer side). Every change
 // must belong to this vault, carry vaultLog and author (HD-5), and be rev 0 of a new item or the next revision of
-// an existing one; vaultLog must not be older than the accepted head's (HD-4). The state is not modified: upload
+// an existing one with prev = the accepted blob hash (HI-1); vaultLog must not be older than the accepted head's (HD-4). The state is not modified: upload
 // the blobs and the head, then pass the returned step to AcceptChain.
 func (s *VaultState) NextHead(identity *crypto.AuthorityKeys, vaultLog LogRef, author Author, changes []*Sealed) (*Step, error) {
 	if vaultLog.Seq < s.logSeq() {
 		return nil, ErrInvalid
 	}
 	w := s.clone()
-	hashes := make([]Hash, 0, len(changes))
+	triples := make([]Triple, 0, len(changes))
 	changed := make(map[ID]bool, len(changes))
 	for _, c := range changes {
 		if err := w.addOwn(c, vaultLog, author, changed); err != nil {
 			return nil, err
 		}
-		hashes = append(hashes, c.Hash)
+		triples = append(triples, c.Triple())
 	}
 	if len(w.triples) > MaxItems {
 		return nil, ErrInvalid
@@ -417,7 +523,7 @@ func (s *VaultState) NextHead(identity *crypto.AuthorityKeys, vaultLog LogRef, a
 		head.Prev = &prev
 	}
 	sig := must(identity.Sign(labelHead, must(cbor.Marshal(head))))
-	return &Step{Head: must(cbor.Marshal(signedHeadWire{Head: head, Sig: toSigWire(sig)})), Changes: hashes}, nil
+	return &Step{Head: must(cbor.Marshal(signedHeadWire{Head: head, Sig: toSigWire(sig)})), Changes: triples}, nil
 }
 
 // addOwn applies one of the writer's own sealed revisions to the working state.
@@ -437,6 +543,9 @@ func (s *VaultState) addOwn(c *Sealed, vaultLog LogRef, author Author, changed m
 		return ErrInvalid
 	}
 	if hd.Rev != s.nextRev(hd.Item) {
+		return ErrInvalid
+	}
+	if !s.prevOK(hd) {
 		return ErrInvalid
 	}
 	s.triples[hd.Item] = c.Triple()

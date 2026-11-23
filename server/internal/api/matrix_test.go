@@ -392,6 +392,9 @@ func TestAccessMatrix(t *testing.T) {
 	for k, v := range privacyCalls(owner, vault) {
 		calls[k] = v
 	}
+	for k, v := range attachmentCalls(t, owner, vault, item) {
+		calls[k] = v
+	}
 
 	columns, rows := readMatrix(t)
 	covered := map[string]bool{}

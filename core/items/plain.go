@@ -86,6 +86,9 @@ type Plain struct {
 	Passkey     *Passkey        `cbor:"passkey,omitempty"`
 	Tags        []string        `cbor:"tags,omitempty"`
 	Attachments []AttachmentRef `cbor:"attachments,omitempty"`
+	// Trashed is the writer's clock in Unix seconds when the item was moved to the trash (TR-1); 0 (absent) for a
+	// live item.
+	Trashed uint64 `cbor:"trashed,omitempty"`
 }
 
 // Field is a typed item field. Its value is display data only.
@@ -131,6 +134,7 @@ const (
 	keyPasskey
 	keyTags
 	keyAttachments
+	keyTrashed
 )
 
 // typeSpec states which optional keys and field kinds a known type allows and which keys it requires.
@@ -142,13 +146,13 @@ type typeSpec struct {
 
 var commonKinds = []string{KindText, KindHidden, KindEmail, KindPhone, KindDate}
 
-const docKeys = keyTitle | keyFields | keyNotes | keyTags | keyAttachments
+const docKeys = keyTitle | keyFields | keyNotes | keyTags | keyAttachments | keyTrashed
 
 var typeSpecs = map[string]typeSpec{
 	TypeLogin: {allowed: docKeys | keyURLs | keyTOTP | keyPasskey,
 		kinds: append([]string{KindUsername, KindPassword, KindPIN}, commonKinds...)},
 	TypeNote: {allowed: docKeys, kinds: commonKinds},
-	TypeTOTP: {allowed: keyTitle | keyURLs | keyNotes | keyTags | keyTOTP, required: keyTOTP},
+	TypeTOTP: {allowed: keyTitle | keyURLs | keyNotes | keyTags | keyTOTP | keyTrashed, required: keyTOTP},
 	TypeCard: {allowed: docKeys,
 		kinds: append([]string{KindCardHolder, KindCardNumber, KindCardExpiry, KindCardCVV, KindPIN}, commonKinds...)},
 	TypeIdentity: {allowed: docKeys,
@@ -157,7 +161,7 @@ var typeSpecs = map[string]typeSpec{
 		kinds: append([]string{KindSSHPrivateKey, KindSSHPublicKey, KindPassphrase}, commonKinds...)},
 	TypeAPIKey: {allowed: docKeys | keyURLs,
 		kinds: append([]string{KindAPIKey, KindAPISecret, KindUsername}, commonKinds...)},
-	TypeFile:      {allowed: keyTitle | keyNotes | keyTags | keyAttachments, required: keyAttachments},
+	TypeFile:      {allowed: keyTitle | keyNotes | keyTags | keyAttachments | keyTrashed, required: keyAttachments},
 	TypeTombstone: {},
 }
 
@@ -191,6 +195,7 @@ func (p *Plain) present() keySet {
 	s |= flag(p.Passkey != nil, keyPasskey)
 	s |= flag(len(p.Tags) > 0, keyTags)
 	s |= flag(len(p.Attachments) > 0, keyAttachments)
+	s |= flag(p.Trashed != 0, keyTrashed)
 	return s
 }
 

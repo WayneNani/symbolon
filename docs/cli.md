@@ -137,12 +137,63 @@ symbolon item get mail                         # Secrets maskiert
 symbolon item get mail --reveal
 symbolon item get mail --field password --reveal
 symbolon item edit mail --generate 32 --totp   # neue Revision, TOTP-Secret (Base32) verdeckt eingeben
-symbolon item rm mail
+symbolon item rm mail                          # in den Papierkorb (30 Tage)
 symbolon totp mail
 ```
 
 Einträge werden über den Titel oder einen ID-Präfix (mindestens 4 Hex-Zeichen) gefunden. Ohne `--vault` gilt der
-persönliche Tresor. Jede Änderung ist eine neue Revision mit frischem Schlüssel; `rm` schreibt einen Grabstein.
+persönliche Tresor. Jede Änderung ist eine neue Revision mit frischem Schlüssel, die über `prev` an die vorige
+gebunden ist (spec/04 HI-1).
+
+### Anhänge (spec/04 §4)
+
+```sh
+symbolon item attach mail scan.pdf                     # verschlüsselt in Stücken à 1 MiB, Typ aus der Endung
+symbolon item attach mail ausweis.jpg --name Ausweis --media-type image/jpeg
+symbolon item attachments mail                         # ID-Präfix, Name, Typ, Größe
+symbolon item download mail scan.pdf --out ~/scan.pdf  # jedes Stück geprüft; ohne --out unter dem Namen im
+                                                       # aktuellen Verzeichnis, nie über eine vorhandene Datei
+symbolon item detach mail scan.pdf                     # neue Revision ohne den Anhang
+```
+
+Ein Anhang ist höchstens 256 MiB groß (die CLI prüft vor dem Verschlüsseln); der Server hat zusätzlich eine Quote je
+Tresor und Konto (Standard 2 GiB bzw. 8 GiB, `SYMBOLON_ATTACHMENT_*_QUOTA`). Der Server sieht weder Namen noch Typ
+noch genaue Größe, nur aufgefüllte Stückgrößen. `download` schreibt in eine temporäre Datei daneben und benennt sie
+erst um, wenn alle Stücke angekommen und geprüft sind; ein abgeschnittener, umsortierter oder fremder Anhang wird
+abgelehnt (`missing`, `integrity`). Namen stammen von Mitschreibern und sind nicht vertrauenswürdig: ohne `--out`
+wird nur ein einfacher Dateiname ohne Pfad und ohne führenden Punkt akzeptiert. Beim Bearbeiten werden Anhänge
+mitgenommen (neu gewickelter Schlüssel, nichts wird neu hochgeladen); `detach` lässt die Stücke für ältere
+Revisionen liegen, bis der Eintrag endgültig gelöscht wird.
+
+### Papierkorb (spec/04 §5)
+
+```sh
+symbolon item rm mail                 # Revision mit Löschzeitpunkt, Inhalt bleibt für die Wiederherstellung
+symbolon trash list                   # gelöschte Einträge, wann sie endgültig gelöscht werden
+symbolon trash restore mail
+symbolon trash purge mail             # endgültig: Grabstein, der Server löscht ältere Revisionen und Anhänge
+symbolon trash purge                  # alle Einträge, die seit 30 Tagen im Papierkorb liegen
+symbolon item rm mail --purge --yes   # sofort endgültig (früheres Verhalten von item rm)
+```
+
+Der Papierkorb-Zustand steht im verschlüsselten Eintrag; der Server kennt ihn nicht und kann einen Eintrag weder
+heimlich wiederherstellen noch verstecken. Die Frist von 30 Tagen setzen die Clients der Schreiber durch; was ein
+bösartiger Server aufbewahrt, kann niemand löschen. In geteilten Tresoren brauchen Löschen, Wiederherstellen und
+endgültiges Löschen Schreibrecht.
+
+### Verlauf und Vergleich (spec/04 §6)
+
+```sh
+symbolon item history mail              # die letzten 10 Revisionen: Autor, Tresor-Log-Position, was sich änderte
+symbolon item history mail --depth 50
+symbolon item diff mail                 # letzte Änderung; Secrets maskiert
+symbolon item diff mail --from 2 --to 5 --reveal
+```
+
+Der Verlauf wird über die Kette der Revisionen geprüft: der Server kann ältere Revisionen nicht vertauschen,
+umsortieren oder durch eine andere gültig signierte Revision ersetzen. Hält er welche zurück, zeigt `history` die
+geprüften und endet mit „the server withholds older revisions“. Der Vergleich läuft nur lokal; Werte geheimer Felder,
+Notizen, TOTP und Passkey erscheinen nur mit `--reveal` (TOTP und Passkey nie als Wert).
 
 ## Secrets für Dienste
 
@@ -299,4 +350,5 @@ symbolon share-link revoke 3fa2c1d4                        # mindestens 8 Hex-Zi
   unverankert und die Meldung nennt ihn (mögliche Fälschung durch die entfernte Autorität). Maschinen erhalten den
   neuen Schlüssel ebenfalls; Maschinen entziehen (`revoke` im Tresor-Log, `RevokeMachine`) bietet die CLI noch nicht
   an.
-- Kein Import, kein Verlauf, keine Zwischenablage (AP 1.5, später). Export siehe oben (AP 2.9).
+- Kein Import, keine Zwischenablage (AP 1.5, später). Export siehe oben (AP 2.9). Eine ältere Version
+  wiederherstellen (04 HI-8) und Anhänge aus älteren Revisionen laden kann die CLI noch nicht (OI-61).

@@ -25,22 +25,25 @@ const (
 )
 
 // Header is the associated data of a revision (spec 04 §1). It binds the ciphertext to its vault, item, revision,
-// epoch, item key and to the vault-log and account-log positions its author wrote against (IT-1, H1).
+// predecessor, epoch, item key and to the vault-log and account-log positions its author wrote against (IT-1, H1,
+// HI-1). Prev is nil exactly for rev 0, otherwise the blob hash of revision rev − 1.
 type Header struct {
 	V        uint64 `cbor:"v"`
 	Vault    ID     `cbor:"vault"`
 	Item     ID     `cbor:"item"`
 	Rev      uint64 `cbor:"rev"`
+	Prev     *Hash  `cbor:"prev"`
 	Epoch    uint64 `cbor:"epoch"`
 	IKKid    ID     `cbor:"ik_kid"`
 	VaultLog LogRef `cbor:"vault_log"`
 	Author   Author `cbor:"author"`
 }
 
-var headerKeys = []string{"v", "vault", "item", "rev", "epoch", "ik_kid", "vault_log", "author"}
+var headerKeys = []string{"v", "vault", "item", "rev", "prev", "epoch", "ik_kid", "vault_log", "author"}
 
 // DecodeHeader decodes a Header strictly. A canonical map without exactly the v1 keys or with v ≠ 1 is
-// ErrUnknownFormat; anything else that is not a canonical v1 header is ErrIntegrity.
+// ErrUnknownFormat; anything else that is not a canonical v1 header, or whose prev is not null exactly for rev 0
+// (HI-1), is ErrIntegrity.
 func DecodeHeader(b []byte) (*Header, error) {
 	if len(b) > MaxHeaderSize {
 		return nil, ErrIntegrity
@@ -52,8 +55,14 @@ func DecodeHeader(b []byte) (*Header, error) {
 	if err := cbor.Unmarshal(b, &h); err != nil {
 		return nil, ErrIntegrity
 	}
+	if !h.chained() {
+		return nil, ErrIntegrity
+	}
 	return &h, nil
 }
+
+// chained reports whether prev is null exactly for rev 0 (HI-1).
+func (h *Header) chained() bool { return (h.Rev == 0) == (h.Prev == nil) }
 
 // sigWire is the CBOR form of a hybrid signature inside blobs and heads (spec 01 §6).
 type sigWire struct {
@@ -112,8 +121,9 @@ type Blob struct {
 	sig       *crypto.Signature
 }
 
-// DecodeBlob decodes an item blob strictly (size limit, shape, canonical CBOR, signature sizes). A blob in another
-// format (other version, without an item key) is ErrUnknownFormat; a damaged v1 blob is ErrIntegrity.
+// DecodeBlob decodes an item blob strictly (size limit, shape, canonical CBOR, HI-1 shape of prev, signature
+// sizes). A blob in another format (other version, without an item key) is ErrUnknownFormat; a damaged v1 blob is
+// ErrIntegrity.
 func DecodeBlob(b []byte) (*Blob, error) {
 	if len(b) > MaxBlobSize {
 		return nil, ErrIntegrity
@@ -123,6 +133,9 @@ func DecodeBlob(b []byte) (*Blob, error) {
 	}
 	var w blobWire
 	if err := cbor.Unmarshal(b, &w); err != nil {
+		return nil, ErrIntegrity
+	}
+	if !w.Header.chained() {
 		return nil, ErrIntegrity
 	}
 	sig, err := parseSig(w.Sig)
@@ -153,6 +166,15 @@ type Revision struct {
 // Triple returns the head triple of the revision.
 func (r *Revision) Triple() Triple {
 	return Triple{Item: r.Header.Item, Rev: r.Header.Rev, Blob: r.Hash}
+}
+
+// IsTombstone reports whether the revision is a tombstone (IT-7); a plaintext outside the item schema is not.
+func (r *Revision) IsTombstone() bool {
+	p, err := r.Plain()
+	if err != nil {
+		return false
+	}
+	return p.IsTombstone()
 }
 
 // Plain parses the authenticated plaintext (ParsePlain). A schema mismatch is ErrUnknownFormat; the revision itself
@@ -206,20 +228,34 @@ func (r *Reader) Open(vault ID, blob []byte) (*Revision, error) {
 	return &Revision{Header: *h, Hash: b.Hash, plain: plain, ik: ik}, nil
 }
 
-// RevisionKey is the fresh item key and ik_kid of one revision (IT-5, IK-1), bound to vault, item and revision. It
-// seals the revision's attachments and then the revision itself, exactly once.
+// RevisionKey is the fresh item key and ik_kid of one revision (IT-5, IK-1), bound to vault, item, revision and
+// predecessor (HI-1). It seals the revision's attachments and then the revision itself, exactly once.
 type RevisionKey struct {
 	vault, item ID
 	rev         uint64
+	prev        *Hash
 	ik          crypto.Secret
 	kid         ID
 	used        bool
 }
 
-// NewRevisionKey creates a fresh random IK and ik_kid for revision rev of item in vault.
-func NewRevisionKey(vault, item ID, rev uint64) *RevisionKey {
-	return &RevisionKey{vault: vault, item: item, rev: rev, ik: randomKey(), kid: randomID()}
+// NewRevisionKey creates a fresh random IK and ik_kid for revision rev of item in vault. prev is the blob hash of
+// revision rev − 1 and nil for rev 0 (HI-1); Seal rejects any other combination. Writers usually take both from
+// their accepted head with VaultState.NextRevisionKey.
+func NewRevisionKey(vault, item ID, rev uint64, prev *Hash) *RevisionKey {
+	var p *Hash
+	if prev != nil {
+		c := *prev
+		p = &c
+	}
+	return &RevisionKey{vault: vault, item: item, rev: rev, prev: p, ik: randomKey(), kid: randomID()}
 }
+
+// Rev returns the revision number the key seals.
+func (k *RevisionKey) Rev() uint64 { return k.rev }
+
+// Item returns the item the key seals a revision of.
+func (k *RevisionKey) Item() ID { return k.item }
 
 // Kid returns the ik_kid.
 func (k *RevisionKey) Kid() ID { return k.kid }
@@ -242,10 +278,15 @@ type Sealed struct {
 func (s *Sealed) Triple() Triple { return Triple{Item: s.Header.Item, Rev: s.Header.Rev, Blob: s.Hash} }
 
 // Seal encrypts plain as the revision of key under tk and signs it with the author's identity. It validates the
-// plaintext against the item schema, checks that every attachment key opens under this revision's context, and
-// consumes key. Invalid input is ErrInvalid.
+// plaintext against the item schema, checks that every attachment key opens under this revision's context and that
+// the key's predecessor is null exactly for rev 0 (HI-1), and consumes key. Invalid input is ErrInvalid.
 func Seal(key *RevisionKey, tk crypto.Secret, identity *crypto.AuthorityKeys, p SealParams, plain *Plain) (*Sealed, error) {
 	if key.used {
+		return nil, ErrInvalid
+	}
+	h := Header{V: formatVersion, Vault: key.vault, Item: key.item, Rev: key.rev, Prev: key.prev, Epoch: p.Epoch,
+		IKKid: key.kid, VaultLog: p.VaultLog, Author: p.Author}
+	if !h.chained() {
 		return nil, ErrInvalid
 	}
 	enc, err := plain.encode()
@@ -261,8 +302,6 @@ func Seal(key *RevisionKey, tk crypto.Secret, identity *crypto.AuthorityKeys, p 
 			return nil, ErrInvalid
 		}
 	}
-	h := Header{V: formatVersion, Vault: key.vault, Item: key.item, Rev: key.rev, Epoch: p.Epoch, IKKid: key.kid,
-		VaultLog: p.VaultLog, Author: p.Author}
 	wrapped, err := crypto.Wrap(tk, labelIK, h.ikAD(), key.ik)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)

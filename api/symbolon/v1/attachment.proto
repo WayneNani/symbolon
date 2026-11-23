@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// AttachmentService stores the encrypted chunks of item attachments (spec/04 §4.1, AT-6…AT-9). A chunk is one CAEAD
+// ciphertext bound to vault, item, attachment, index and last flag; the server cannot read it and checks only sizes,
+// order, ownership and quota. Every chunk ciphertext is 2^k + 72 bytes (12 <= k <= 20), so the server learns only
+// padded totals. Clients verify every chunk against the hash list in the authenticated item plaintext (AT-3, AT-10).
+service AttachmentService {
+  // PutAttachmentChunk stores chunk `index` of an attachment of the vault (writers). Index 0 creates the attachment
+  // for the caller; index n needs index n - 1; one write per index; only the uploader adds chunks, only before the
+  // commit. A chunk that would exceed the vault or account quota is ResourceExhausted (AT-8).
+  rpc PutAttachmentChunk(PutAttachmentChunkRequest) returns (PutAttachmentChunkResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // CommitAttachment ends the upload: exactly the indexes 0 … chunks - 1 exist and all but the last are full
+  // chunks. Committing again with the same count succeeds. Uncommitted attachments are deleted after 24 hours.
+  rpc CommitAttachment(CommitAttachmentRequest) returns (CommitAttachmentResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // GetAttachmentChunk returns chunk `index` of a committed attachment of the vault (readers). Every returned chunk
+  // is recorded in the audit log. A missing chunk is NotFound (the client reports it as withheld, AT-10).
+  rpc GetAttachmentChunk(GetAttachmentChunkRequest) returns (GetAttachmentChunkResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+}
+
+message PutAttachmentChunkRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  // The item the attachment belongs to: a hint for the purge (TR-5) that the server cannot check.
+  bytes item_id = 2 [(buf.validate.field).bytes.len = 16];
+  bytes attachment_id = 3 [(buf.validate.field).bytes.len = 16];
+  uint32 index = 4 [(buf.validate.field).uint32.lte = 4095];
+  // CAEAD ciphertext of the padded chunk: 4 KiB + 72 to 1 MiB + 72 bytes.
+  bytes chunk = 5 [(buf.validate.field).bytes = {
+    min_len: 4168
+    max_len: 1048648
+  }];
+}
+
+message PutAttachmentChunkResponse {}
+
+message CommitAttachmentRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes attachment_id = 2 [(buf.validate.field).bytes.len = 16];
+  uint32 chunks = 3 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 4096
+  }];
+}
+
+message CommitAttachmentResponse {}
+
+message GetAttachmentChunkRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes attachment_id = 2 [(buf.validate.field).bytes.len = 16];
+  uint32 index = 3 [(buf.validate.field).uint32.lte = 4095];
+}
+
+message GetAttachmentChunkResponse {
+  bytes chunk = 1;
+}

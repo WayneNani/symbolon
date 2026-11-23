@@ -55,10 +55,13 @@ func (f *itemFlags) register(fs *flag.FlagSet) {
 	fs.IntVar(&f.generate, "generate", 0, "generate a random password of this length instead of asking")
 }
 
-// cmdItem dispatches item add|get|list|edit|rm.
+// itemUsage lists the item subcommands.
+const itemUsage = "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff"
+
+// cmdItem dispatches the item subcommands.
 func cmdItem(ctx context.Context, e *env, args []string) error {
 	if len(args) == 0 {
-		return usageErr("item add|get|list|edit|rm")
+		return usageErr(itemUsage)
 	}
 	switch args[0] {
 	case "add":
@@ -71,8 +74,20 @@ func cmdItem(ctx context.Context, e *env, args []string) error {
 		return itemEdit(ctx, e, args[1:])
 	case "rm":
 		return itemRm(ctx, e, args[1:])
+	case "attach":
+		return itemAttach(ctx, e, args[1:])
+	case "detach":
+		return itemDetach(ctx, e, args[1:])
+	case "attachments":
+		return itemAttachments(ctx, e, args[1:])
+	case "download":
+		return itemDownload(ctx, e, args[1:])
+	case "history":
+		return itemHistory(ctx, e, args[1:])
+	case "diff":
+		return itemDiff(ctx, e, args[1:])
 	}
-	return usageErr("item add|get|list|edit|rm")
+	return usageErr(itemUsage)
 }
 
 func itemAdd(ctx context.Context, e *env, args []string) error {
@@ -245,7 +260,7 @@ func (x *device) findItem(vault logs.ID, name string) (logs.ID, *items.Plain, er
 	}
 	var hits []entry
 	for _, en := range es {
-		if en.plain == nil || en.plain.IsTombstone() || isDirectory(en.plain) {
+		if !listed(en.plain) {
 			continue
 		}
 		if en.plain.Title == name {
@@ -254,7 +269,7 @@ func (x *device) findItem(vault logs.ID, name string) (logs.ID, *items.Plain, er
 	}
 	if len(hits) == 0 && len(name) >= 4 {
 		for _, en := range es {
-			if en.plain == nil || en.plain.IsTombstone() || isDirectory(en.plain) {
+			if !listed(en.plain) {
 				continue
 			}
 			if strings.HasPrefix(en.id.String(), strings.ToLower(name)) {
@@ -407,7 +422,7 @@ func itemList(ctx context.Context, e *env, args []string) error {
 		switch {
 		case en.plain == nil:
 			fmt.Fprintf(e.stdout, "%s  %-10s  (unsupported item)\n", shortID(en.id), "?")
-		case en.plain.IsTombstone(), isDirectory(en.plain):
+		case en.plain.IsTombstone(), isDirectory(en.plain), en.plain.InTrash():
 		case !en.plain.Supported():
 			fmt.Fprintf(e.stdout, "%s  %-10s  (unsupported item)\n", shortID(en.id), en.plain.Type)
 		default:
@@ -440,8 +455,9 @@ func itemEdit(ctx context.Context, e *env, args []string) error {
 }
 
 func itemRm(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "item rm", "<item> [--vault V] [--yes]")
+	fs := flags(e, "item rm", "<item> [--vault V] [--purge] [--yes]")
 	vault := fs.String("vault", "", "vault name (default: the personal vault)")
+	purge := fs.Bool("purge", false, "delete for good instead of moving to the trash (cannot be undone)")
 	ok := fs.Bool("yes", false, "do not ask")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -451,14 +467,10 @@ func itemRm(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !*ok && !yes(e, fmt.Sprintf("Delete %q? [y/N] ", p.Title)) {
-		return cliError("not deleted")
+	if *purge {
+		return x.purgeItem(ctx, v, id, p.Title, *ok)
 	}
-	if err := x.writeItem(ctx, v, id, &items.Plain{Type: items.TypeTombstone}); err != nil {
-		return err
-	}
-	fmt.Fprintf(e.stdout, "Deleted %q (%s).\n", p.Title, shortID(id))
-	return nil
+	return x.trashItem(ctx, v, id, p)
 }
 
 // cmdTOTP prints the current TOTP code of an item (RFC 6238).

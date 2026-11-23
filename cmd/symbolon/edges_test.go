@@ -296,7 +296,7 @@ func TestGroupEdges(t *testing.T) {
 	a.must("pw\n", "item", "add", "--vault", "x", "--type", "login", "--title", "gone", "--password")
 	a.must("pw\n", "item", "add", "--vault", "x", "--type", "login", "--title", "kept", "--password")
 	a.must("", "share", "x", "--with", "bob")
-	a.must("", "item", "rm", "gone", "--vault", "x", "--yes")
+	a.must("", "item", "rm", "gone", "--vault", "x", "--purge", "--yes")
 	out := a.must("", "unshare", "x", "--with", "bob")
 	if !strings.Contains(out, "  kept") || strings.Contains(out, "gone") {
 		t.Fatalf("items to change: %s", out)

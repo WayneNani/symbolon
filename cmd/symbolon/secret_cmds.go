@@ -88,7 +88,7 @@ func (s deviceSource) secrets(_ context.Context, name string) ([]machine.Secret,
 	}
 	var out []machine.Secret
 	for _, en := range es {
-		if en.plain == nil || isDirectory(en.plain) {
+		if !listed(en.plain) {
 			continue
 		}
 		if sec, ok := machine.FromPlain(en.id, en.plain); ok {

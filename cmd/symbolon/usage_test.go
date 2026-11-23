@@ -71,8 +71,8 @@ func TestUsageTable(t *testing.T) {
 	}
 	// A yes/no question takes only "y" or "yes"; no answer at all is no.
 	a.must("pw\n", "item", "add", "--title", "gone", "--password")
-	if r := a.run("", "item", "rm", "gone"); r.code == 0 {
+	if r := a.run("", "item", "rm", "gone", "--purge"); r.code == 0 {
 		t.Error("item rm without an answer removed the item")
 	}
-	a.must("YES\n", "item", "rm", "gone")
+	a.must("YES\n", "item", "rm", "gone", "--purge")
 }

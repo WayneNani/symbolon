@@ -104,11 +104,12 @@ func (k *RevisionKey) attachmentKey(ref *AttachmentRef) (crypto.Secret, error) {
 }
 
 // SealAttachment encrypts an attachment of length bytes, read from r, as a new attachment with a fresh id and a
-// fresh K_att, wrapped under this revision's IK (AT-1, AT-2, AT-K1). It reads one chunk at a time and passes each chunk ciphertext to emit (for
-// example an upload) in order; an error from emit is returned unchanged. It returns the reference for the item
-// plaintext. Invalid names, lengths above MaxChunks·ChunkSize − 1, a short reader and a used key are ErrInvalid.
+// fresh K_att, wrapped under this revision's IK (AT-1, AT-2, AT-K1). It reads one chunk at a time and passes the
+// attachment id and each chunk ciphertext to emit (for example an upload, AT-6) in order; an error from emit is
+// returned unchanged. It returns the reference for the item plaintext. Invalid names, lengths above
+// MaxChunks·ChunkSize − 1, a short reader and a used key are ErrInvalid.
 func (k *RevisionKey) SealAttachment(name, mediaType string, length uint64, r io.Reader,
-	emit func(index uint64, chunk []byte) error) (*AttachmentRef, error) {
+	emit func(att ID, index uint64, chunk []byte) error) (*AttachmentRef, error) {
 	if k.used {
 		return nil, ErrInvalid
 	}
@@ -133,7 +134,7 @@ func (k *RevisionKey) SealAttachment(name, mediaType string, length uint64, r io
 			return nil, err
 		}
 		ref.Hashes = append(ref.Hashes, hash(ct))
-		if err := emit(i, ct); err != nil {
+		if err := emit(ref.ID, i, ct); err != nil {
 			return nil, err
 		}
 	}
@@ -232,4 +233,40 @@ func checkLastChunk(pt []byte, want uint64) ([]byte, error) {
 		return nil, ErrIntegrity
 	}
 	return data, nil
+}
+
+// CarryAttachments carries every attachment in refs from the earlier revision prev over to this revision
+// (CarryAttachment, AT-4). Any failure is ErrInvalid; nothing is returned then.
+func (k *RevisionKey) CarryAttachments(prev *Revision, refs []AttachmentRef) ([]AttachmentRef, error) {
+	out := make([]AttachmentRef, 0, len(refs))
+	for i := range refs {
+		c, err := k.CarryAttachment(prev, &refs[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *c)
+	}
+	return out, nil
+}
+
+// OpenAttachment verifies and decrypts the chunks of the attachment ref of this revision in order and writes their
+// data to w (AT-10). fetch returns the ciphertext of chunk index; its errors (for example a chunk the server does not
+// serve) and those of w are returned unchanged, chunk failures as by OpenChunk. Every byte written to w is
+// authentic, but only a nil result means the whole file arrived: callers write to a temporary file and keep it only
+// then, so that a truncated download never yields a shorter file.
+func (r *Revision) OpenAttachment(ref *AttachmentRef, fetch func(index uint64) ([]byte, error), w io.Writer) error {
+	for i := range uint64(len(ref.Hashes)) {
+		ct, err := fetch(i)
+		if err != nil {
+			return err
+		}
+		data, err := r.OpenChunk(ref, i, ct)
+		if err != nil {
+			return err
+		}
+		if _, err := w.Write(data); err != nil {
+			return err
+		}
+	}
+	return nil
 }

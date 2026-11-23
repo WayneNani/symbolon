@@ -917,6 +917,102 @@ func (x *GetItemBlobsResponse) GetBlobs() []*ItemBlob {
 	return nil
 }
 
+type PurgeItemRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	VaultId       []byte                 `protobuf:"bytes,1,opt,name=vault_id,json=vaultId,proto3" json:"vault_id,omitempty"`
+	ItemId        []byte                 `protobuf:"bytes,2,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Rev           uint64                 `protobuf:"varint,3,opt,name=rev,proto3" json:"rev,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PurgeItemRequest) Reset() {
+	*x = PurgeItemRequest{}
+	mi := &file_symbolon_v1_vault_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PurgeItemRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PurgeItemRequest) ProtoMessage() {}
+
+func (x *PurgeItemRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_vault_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PurgeItemRequest.ProtoReflect.Descriptor instead.
+func (*PurgeItemRequest) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *PurgeItemRequest) GetVaultId() []byte {
+	if x != nil {
+		return x.VaultId
+	}
+	return nil
+}
+
+func (x *PurgeItemRequest) GetItemId() []byte {
+	if x != nil {
+		return x.ItemId
+	}
+	return nil
+}
+
+func (x *PurgeItemRequest) GetRev() uint64 {
+	if x != nil {
+		return x.Rev
+	}
+	return 0
+}
+
+type PurgeItemResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PurgeItemResponse) Reset() {
+	*x = PurgeItemResponse{}
+	mi := &file_symbolon_v1_vault_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PurgeItemResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PurgeItemResponse) ProtoMessage() {}
+
+func (x *PurgeItemResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_vault_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PurgeItemResponse.ProtoReflect.Descriptor instead.
+func (*PurgeItemResponse) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{18}
+}
+
 var File_symbolon_v1_vault_proto protoreflect.FileDescriptor
 
 const file_symbolon_v1_vault_proto_rawDesc = "" +
@@ -982,7 +1078,12 @@ const file_symbolon_v1_vault_proto_rawDesc = "" +
 	"\x03rev\x18\x02 \x01(\x04R\x03rev\x12\x12\n" +
 	"\x04blob\x18\x03 \x01(\fR\x04blob\"C\n" +
 	"\x14GetItemBlobsResponse\x12+\n" +
-	"\x05blobs\x18\x01 \x03(\v2\x15.symbolon.v1.ItemBlobR\x05blobs2\xc6\x05\n" +
+	"\x05blobs\x18\x01 \x03(\v2\x15.symbolon.v1.ItemBlobR\x05blobs\"}\n" +
+	"\x10PurgeItemRequest\x12\"\n" +
+	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x12 \n" +
+	"\aitem_id\x18\x02 \x01(\fB\a\xbaH\x04z\x02h\x10R\x06itemId\x12#\n" +
+	"\x03rev\x18\x03 \x01(\x04B\x11\xbaH\x0e2\f\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7f(\x01R\x03rev\"\x13\n" +
+	"\x11PurgeItemResponse2\xa3\x06\n" +
 	"\fVaultService\x12a\n" +
 	"\vCreateVault\x12\x1f.symbolon.v1.CreateVaultRequest\x1a .symbolon.v1.CreateVaultResponse\"\x0f\x8a\xb5\x18\vvault.write\x12y\n" +
 	"\x13AppendVaultLogEntry\x12'.symbolon.v1.AppendVaultLogEntryRequest\x1a(.symbolon.v1.AppendVaultLogEntryResponse\"\x0f\x8a\xb5\x18\vvault.write\x12`\n" +
@@ -993,7 +1094,8 @@ const file_symbolon_v1_vault_proto_rawDesc = "" +
 	"vault.read\x12a\n" +
 	"\vPutItemBlob\x12\x1f.symbolon.v1.PutItemBlobRequest\x1a .symbolon.v1.PutItemBlobResponse\"\x0f\x8a\xb5\x18\vvault.write\x12c\n" +
 	"\fGetItemBlobs\x12 .symbolon.v1.GetItemBlobsRequest\x1a!.symbolon.v1.GetItemBlobsResponse\"\x0e\x8a\xb5\x18\n" +
-	"vault.readB>Z<github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1b\x06proto3"
+	"vault.read\x12[\n" +
+	"\tPurgeItem\x12\x1d.symbolon.v1.PurgeItemRequest\x1a\x1e.symbolon.v1.PurgeItemResponse\"\x0f\x8a\xb5\x18\vvault.writeB>Z<github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1b\x06proto3"
 
 var (
 	file_symbolon_v1_vault_proto_rawDescOnce sync.Once
@@ -1007,7 +1109,7 @@ func file_symbolon_v1_vault_proto_rawDescGZIP() []byte {
 	return file_symbolon_v1_vault_proto_rawDescData
 }
 
-var file_symbolon_v1_vault_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_symbolon_v1_vault_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_symbolon_v1_vault_proto_goTypes = []any{
 	(*CreateVaultRequest)(nil),          // 0: symbolon.v1.CreateVaultRequest
 	(*CreateVaultResponse)(nil),         // 1: symbolon.v1.CreateVaultResponse
@@ -1026,12 +1128,14 @@ var file_symbolon_v1_vault_proto_goTypes = []any{
 	(*GetItemBlobsRequest)(nil),         // 14: symbolon.v1.GetItemBlobsRequest
 	(*ItemBlob)(nil),                    // 15: symbolon.v1.ItemBlob
 	(*GetItemBlobsResponse)(nil),        // 16: symbolon.v1.GetItemBlobsResponse
-	(*LogAppend)(nil),                   // 17: symbolon.v1.LogAppend
-	(*LogEntry)(nil),                    // 18: symbolon.v1.LogEntry
+	(*PurgeItemRequest)(nil),            // 17: symbolon.v1.PurgeItemRequest
+	(*PurgeItemResponse)(nil),           // 18: symbolon.v1.PurgeItemResponse
+	(*LogAppend)(nil),                   // 19: symbolon.v1.LogAppend
+	(*LogEntry)(nil),                    // 20: symbolon.v1.LogEntry
 }
 var file_symbolon_v1_vault_proto_depIdxs = []int32{
-	17, // 0: symbolon.v1.AppendVaultLogEntryRequest.entry:type_name -> symbolon.v1.LogAppend
-	18, // 1: symbolon.v1.GetVaultLogResponse.entries:type_name -> symbolon.v1.LogEntry
+	19, // 0: symbolon.v1.AppendVaultLogEntryRequest.entry:type_name -> symbolon.v1.LogAppend
+	20, // 1: symbolon.v1.GetVaultLogResponse.entries:type_name -> symbolon.v1.LogEntry
 	9,  // 2: symbolon.v1.GetHeadsResponse.heads:type_name -> symbolon.v1.Head
 	13, // 3: symbolon.v1.GetItemBlobsRequest.refs:type_name -> symbolon.v1.ItemRef
 	15, // 4: symbolon.v1.GetItemBlobsResponse.blobs:type_name -> symbolon.v1.ItemBlob
@@ -1042,15 +1146,17 @@ var file_symbolon_v1_vault_proto_depIdxs = []int32{
 	8,  // 9: symbolon.v1.VaultService.GetHeads:input_type -> symbolon.v1.GetHeadsRequest
 	11, // 10: symbolon.v1.VaultService.PutItemBlob:input_type -> symbolon.v1.PutItemBlobRequest
 	14, // 11: symbolon.v1.VaultService.GetItemBlobs:input_type -> symbolon.v1.GetItemBlobsRequest
-	1,  // 12: symbolon.v1.VaultService.CreateVault:output_type -> symbolon.v1.CreateVaultResponse
-	3,  // 13: symbolon.v1.VaultService.AppendVaultLogEntry:output_type -> symbolon.v1.AppendVaultLogEntryResponse
-	5,  // 14: symbolon.v1.VaultService.GetVaultLog:output_type -> symbolon.v1.GetVaultLogResponse
-	7,  // 15: symbolon.v1.VaultService.PutHead:output_type -> symbolon.v1.PutHeadResponse
-	10, // 16: symbolon.v1.VaultService.GetHeads:output_type -> symbolon.v1.GetHeadsResponse
-	12, // 17: symbolon.v1.VaultService.PutItemBlob:output_type -> symbolon.v1.PutItemBlobResponse
-	16, // 18: symbolon.v1.VaultService.GetItemBlobs:output_type -> symbolon.v1.GetItemBlobsResponse
-	12, // [12:19] is the sub-list for method output_type
-	5,  // [5:12] is the sub-list for method input_type
+	17, // 12: symbolon.v1.VaultService.PurgeItem:input_type -> symbolon.v1.PurgeItemRequest
+	1,  // 13: symbolon.v1.VaultService.CreateVault:output_type -> symbolon.v1.CreateVaultResponse
+	3,  // 14: symbolon.v1.VaultService.AppendVaultLogEntry:output_type -> symbolon.v1.AppendVaultLogEntryResponse
+	5,  // 15: symbolon.v1.VaultService.GetVaultLog:output_type -> symbolon.v1.GetVaultLogResponse
+	7,  // 16: symbolon.v1.VaultService.PutHead:output_type -> symbolon.v1.PutHeadResponse
+	10, // 17: symbolon.v1.VaultService.GetHeads:output_type -> symbolon.v1.GetHeadsResponse
+	12, // 18: symbolon.v1.VaultService.PutItemBlob:output_type -> symbolon.v1.PutItemBlobResponse
+	16, // 19: symbolon.v1.VaultService.GetItemBlobs:output_type -> symbolon.v1.GetItemBlobsResponse
+	18, // 20: symbolon.v1.VaultService.PurgeItem:output_type -> symbolon.v1.PurgeItemResponse
+	13, // [13:21] is the sub-list for method output_type
+	5,  // [5:13] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
 	5,  // [5:5] is the sub-list for extension extendee
 	0,  // [0:5] is the sub-list for field type_name
@@ -1068,7 +1174,7 @@ func file_symbolon_v1_vault_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_vault_proto_rawDesc), len(file_symbolon_v1_vault_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -44,6 +44,8 @@ type Config struct {
 	ShareLinks bool
 	// ShareOpen additionally limits OpenShareLink per client address (SL-15). Nil means no extra limit (tests).
 	ShareOpen *ratelimit.Limiter
+	// Attachments is the attachment quota per vault and per account (spec/04 AT-8). Zero values mean the defaults.
+	Attachments store.Quota
 }
 
 type server struct {
@@ -51,6 +53,7 @@ type server struct {
 	wa     *auth.WebAuthn
 	origin string
 	ttl    time.Duration
+	quota  store.Quota
 }
 
 // Limits of the transport. A request body is at most auth.MaxBody (an item blob plus framing); a response at most
@@ -64,9 +67,15 @@ const (
 // validation, in that order. Validation runs after authorization, so a caller without access never sees the
 // rules. Paths of no service answer 404.
 func NewHandler(cfg Config) http.Handler {
-	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL}
+	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments}
 	if s.ttl == 0 {
 		s.ttl = 24 * time.Hour
+	}
+	if s.quota.Vault == 0 {
+		s.quota.Vault = store.DefaultVaultQuota
+	}
+	if s.quota.Account == 0 {
+		s.quota.Account = store.DefaultAccountQuota
 	}
 	interceptors := []connect.Interceptor{}
 	if cfg.Public != nil {
@@ -104,6 +113,9 @@ func NewHandler(cfg Config) http.Handler {
 		},
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewPrivacyServiceHandler(privacyServer{s}, opts...)
+		},
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewAttachmentServiceHandler(attachmentServer{vaultServer{s}}, opts...)
 		},
 	}
 	if cfg.ShareLinks {

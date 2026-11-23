@@ -1,0 +1,223 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// History and diff (spec/04 §6, docs/cli.md): the previous revisions of an item, verified through the revision
+// chain (HI-2), and a client-side comparison of two of them with secrets masked unless --reveal (HI-6, HI-7).
+
+// maxHistoryDepth bounds --depth (HI-3).
+const maxHistoryDepth = 100
+
+// findAny finds a live item or an item in the trash.
+func (x *device) findAny(vault logs.ID, name string) (logs.ID, error) {
+	id, _, err := x.findItem(vault, name)
+	if err == nil {
+		return id, nil
+	}
+	en, terr := x.findTrashed(vault, name)
+	if terr != nil {
+		return logs.ID{}, err
+	}
+	return en.id, nil
+}
+
+// itemRevisions opens the device and returns the accepted revision of an item and up to depth previous revisions;
+// withheld is true when the server did not serve all of them (HI-4).
+func itemRevisions(ctx context.Context, e *env, vaultName, name string, depth int) (*device, []*items.Revision, bool, error) {
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	vault, err := x.resolveVault(vaultName)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	id, err := x.findAny(vault, name)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	cur, hist, err := x.eng.History(ctx, vault, id, depth)
+	if err != nil {
+		if !errors.Is(err, sync.ErrMissing) {
+			return nil, nil, false, err
+		}
+	}
+	return x, append([]*items.Revision{cur}, hist...), err != nil, nil
+}
+
+func itemHistory(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "item history", "<item> [--vault V] [--depth N]")
+	vault := fs.String("vault", "", "vault name (default: the personal vault)")
+	depth := fs.Int("depth", items.HistoryDepth, "previous revisions to show (1 to 100)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageErr("name exactly one item (title or id)")
+	}
+	if *depth < 1 {
+		return usageErr("--depth takes a number between 1 and %d", maxHistoryDepth)
+	}
+	if *depth > maxHistoryDepth {
+		return usageErr("--depth takes a number between 1 and %d", maxHistoryDepth)
+	}
+	x, revs, withheld, err := itemRevisions(ctx, e, *vault, pos[0], *depth)
+	if err != nil {
+		return err
+	}
+	for i, r := range revs {
+		line := fmt.Sprintf("rev %-4d by %-16s vault log %-4d", r.Header.Rev,
+			x.accountName(logs.ID(r.Header.Author.Account)), r.Header.VaultLog.Seq)
+		if i+1 < len(revs) {
+			line += "  " + changeSummary(revs[i+1], r)
+		}
+		if i == 0 {
+			line += "  (current)"
+		}
+		fmt.Fprintln(e.stdout, strings.TrimRight(line, " "))
+	}
+	if withheld {
+		return cliError("the server withholds older revisions of this item (spec 04 HI-4)")
+	}
+	return nil
+}
+
+// changeSummary names what changed from older to newer, without values.
+func changeSummary(older, newer *items.Revision) string {
+	a, aerr := older.Plain()
+	b, berr := newer.Plain()
+	if err := errors.Join(aerr, berr); err != nil {
+		return "(unsupported item)"
+	}
+	cs := items.Diff(a, b)
+	if t := trashChange(a, b); t != "" {
+		return t
+	}
+	if len(cs) == 0 {
+		return "no changes"
+	}
+	paths := make([]string, 0, len(cs))
+	for _, c := range cs {
+		if !contains(paths, c.Path) {
+			paths = append(paths, c.Path)
+		}
+	}
+	return "changed " + strings.Join(paths, ", ")
+}
+
+// trashChange describes a move into or out of the trash from a to b, or "".
+func trashChange(a, b *items.Plain) string {
+	if a.InTrash() == b.InTrash() {
+		return ""
+	}
+	if b.InTrash() {
+		return "moved to the trash"
+	}
+	return "restored from the trash"
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func itemDiff(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "item diff", "<item> [--vault V] [--from REV] [--to REV] [--reveal]")
+	vault := fs.String("vault", "", "vault name (default: the personal vault)")
+	from := fs.Int("from", -1, "older revision (default: the one before --to)")
+	to := fs.Int("to", -1, "newer revision (default: the current one)")
+	reveal := fs.Bool("reveal", false, "show the values of secret fields")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageErr("name exactly one item (title or id)")
+	}
+	_, revs, _, err := itemRevisions(ctx, e, *vault, pos[0], maxHistoryDepth)
+	if err != nil {
+		return err
+	}
+	cur := int(revs[0].Header.Rev) //nolint:gosec // G115: revision numbers of a verified chain are small
+	if *to < 0 {
+		*to = cur
+	}
+	if *from < 0 {
+		*from = *to - 1
+	}
+	a, err := revisionPlain(revs, *from)
+	if err != nil {
+		return err
+	}
+	b, err := revisionPlain(revs, *to)
+	if err != nil {
+		return err
+	}
+	printDiff(e.stdout, *from, *to, items.Diff(a, b), *reveal)
+	return nil
+}
+
+// revisionPlain returns the plaintext of revision rev among the verified revisions.
+func revisionPlain(revs []*items.Revision, rev int) (*items.Plain, error) {
+	for _, r := range revs {
+		if int(r.Header.Rev) == rev { //nolint:gosec // G115: see itemDiff
+			return r.Plain()
+		}
+	}
+	return nil, cliError(fmt.Sprintf("revision %d is not available (verified: %d to %d)", rev,
+		revs[len(revs)-1].Header.Rev, revs[0].Header.Rev))
+}
+
+// printDiff prints the changes from revision from to revision to; secret values are masked unless reveal (HI-7).
+func printDiff(w io.Writer, from, to int, cs []items.Change, reveal bool) {
+	fmt.Fprintf(w, "Changes from revision %d to %d:\n", from, to)
+	if len(cs) == 0 {
+		fmt.Fprintln(w, "  no differences")
+		return
+	}
+	marks := map[string]string{items.Added: "+", items.Removed: "-", items.Changed: "~"}
+	for _, c := range cs {
+		old, cur := shown(c.Old, c.Secret, reveal), shown(c.New, c.Secret, reveal)
+		switch c.Kind {
+		case items.Added:
+			fmt.Fprintf(w, "  %s %s: %s\n", marks[c.Kind], c.Path, cur)
+		case items.Removed:
+			fmt.Fprintf(w, "  %s %s: %s\n", marks[c.Kind], c.Path, old)
+		default:
+			fmt.Fprintf(w, "  %s %s: %s -> %s\n", marks[c.Kind], c.Path, old, cur)
+		}
+	}
+	if !reveal {
+		fmt.Fprintln(w, "(secret values hidden; add --reveal to show them)")
+	}
+}
+
+// shown returns a value for display: secret values are masked unless reveal, a value that is never displayed (TOTP,
+// passkey) is "(secret)".
+func shown(v string, secret, reveal bool) string {
+	if !secret {
+		return v
+	}
+	if v == "" {
+		return "(secret)"
+	}
+	if reveal {
+		return v
+	}
+	return masked
+}

@@ -85,14 +85,10 @@ func (w *world) writeIn(d *account.Device, e *sync.Engine, vault, item logs.ID, 
 	w.t.Helper()
 	_, err := e.SyncVault(w.ctx, vault)
 	ok(w.t, err)
-	rev := uint64(0)
-	if tr, found := e.VaultState(vault).Lookup(items.ID(item)); found {
-		rev = tr.Rev + 1
-	}
 	pos, epoch := e.Position(vault)
 	tk, err := e.Keys().TK(items.ID(vault), epoch)
 	ok(w.t, err)
-	s, err := items.Seal(items.NewRevisionKey(items.ID(vault), items.ID(item), rev), tk, d.Identity(),
+	s, err := items.Seal(e.VaultState(vault).NextRevisionKey(items.ID(item)), tk, d.Identity(),
 		items.SealParams{Epoch: epoch, VaultLog: pos, Author: e.Author()}, p)
 	ok(w.t, err)
 	st, err := e.NextHead(vault, d.Identity(), []*items.Sealed{s})

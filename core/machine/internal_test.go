@@ -288,7 +288,7 @@ func TestCollectMissingBlob(t *testing.T) {
 	pos, epoch := e.Position(pv)
 	tk, err := e.Keys().TK(items.ID(pv), epoch)
 	noErr(t, err)
-	s, err := items.Seal(items.NewRevisionKey(items.ID(pv), items.ID(logs.NewID()), 0), tk, d.Identity(),
+	s, err := items.Seal(items.NewRevisionKey(items.ID(pv), items.ID(logs.NewID()), 0, nil), tk, d.Identity(),
 		items.SealParams{Epoch: epoch, VaultLog: pos, Author: e.Author()},
 		&items.Plain{Type: items.TypeNote, Title: "n"})
 	noErr(t, err)

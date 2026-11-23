@@ -13,7 +13,7 @@ import (
 // sealPadded builds a blob around an arbitrary padded plaintext (a writer that ignores IT-2).
 func (f *fixture) sealPadded(t testing.TB, item ID, padded []byte) []byte {
 	t.Helper()
-	k := NewRevisionKey(f.vault, item, 0)
+	k := NewRevisionKey(f.vault, item, 0, nil)
 	h := Header{V: 1, Vault: f.vault, Item: item, IKKid: k.kid, VaultLog: f.log1, Author: f.authorA}
 	wrapped, err := crypto.Wrap(f.keys[0], labelIK, h.ikAD(), k.ik)
 	if err != nil {
@@ -60,22 +60,22 @@ func TestSealOpen(t *testing.T) { // IT-1
 func TestSealErrors(t *testing.T) {
 	f := newFixture(t)
 	params := SealParams{VaultLog: f.log1, Author: f.authorA}
-	k := NewRevisionKey(f.vault, ID{1}, 0)
+	k := NewRevisionKey(f.vault, ID{1}, 0, nil)
 	if _, err := Seal(k, f.keys[0], f.idA, params, login("a")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Seal(k, f.keys[0], f.idA, params, login("a")); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("IT-5/key-reuse: %v", err)
 	}
-	k = NewRevisionKey(f.vault, ID{1}, 0)
+	k = NewRevisionKey(f.vault, ID{1}, 0, nil)
 	if _, err := Seal(k, f.keys[0], f.idA, params, &Plain{Type: ""}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("schema: %v", err)
 	}
 	if _, err := Seal(k, f.keys[0], f.idA, params, &Plain{Type: TypeNote, Notes: strings.Repeat("x", MaxPlain)}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("IT-2/too-large: %v", err)
 	}
-	other := NewRevisionKey(f.vault, ID{1}, 0)
-	ref, err := other.SealAttachment("a.txt", "text/plain", 3, bytes.NewReader([]byte("abc")), func(uint64, []byte) error { return nil })
+	other := NewRevisionKey(f.vault, ID{1}, 0, nil)
+	ref, err := other.SealAttachment("a.txt", "text/plain", 3, bytes.NewReader([]byte("abc")), func(ID, uint64, []byte) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestDecodeHeader(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	m := map[string]any{"v": uint64(1), "vault": s.Header.Vault[:], "item": s.Header.Item[:], "rev": uint64(0),
-		"epoch": uint64(0), "ik_kid": s.Header.IKKid[:], "vault_log": s.Header.VaultLog, "author": s.Header.Author}
+		"prev": (*Hash)(nil), "epoch": uint64(0), "ik_kid": s.Header.IKKid[:], "vault_log": s.Header.VaultLog, "author": s.Header.Author}
 	with := func(k string, v any) []byte {
 		c := map[string]any{}
 		for a, b := range m {
@@ -189,7 +189,7 @@ func TestOpenRules(t *testing.T) {
 	good := f.seal(t, item, 0, login("a"))
 	other := f.seal(t, randomID(), 0, login("b"))
 	ow := decodeWire(t, other.Bytes)
-	noKey, err := Seal(NewRevisionKey(f.vault, item, 0), randomKey(), f.idA, SealParams{Epoch: 2, VaultLog: ref(4, 4), Author: f.authorA}, login("a"))
+	noKey, err := Seal(NewRevisionKey(f.vault, item, 0, nil), randomKey(), f.idA, SealParams{Epoch: 2, VaultLog: ref(4, 4), Author: f.authorA}, login("a"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,23 +201,25 @@ func TestOpenRules(t *testing.T) {
 		blob  []byte
 		want  []error
 	}{
-		"decode":               {f.vault, []byte{0xff}, []error{ErrIntegrity}},
-		"BW04/other-vault":     {randomID(), good.Bytes, []error{ErrIntegrity}},
-		"IT-4/unknown-log":     {f.vault, f.sealAs(t, item, 0, login("a"), f.idA, f.authorA, ref(1, 9), 0).Bytes, []error{errFakeLog}},
-		"IT-6/old-epoch":       {f.vault, f.sealAs(t, item, 0, login("a"), f.idA, f.authorA, f.log3, 0).Bytes, []error{ErrEpoch}},
-		"IT-6/future-epoch":    {f.vault, f.sealAs(t, item, 0, login("a"), f.idA, f.authorA, f.log1, 1).Bytes, []error{ErrEpoch}},
-		"IT-3/no-write":        {f.vault, f.sealAs(t, item, 0, login("a"), f.idB, f.authorB, f.log3, 1).Bytes, []error{errFakeNoWrite}},
-		"IT-3/wrong-identity":  {f.vault, f.sealAs(t, item, 0, login("a"), f.idB, f.authorA, f.log1, 0).Bytes, []error{ErrIntegrity, crypto.ErrSignature}},
-		"BW04/rev-changed":     {f.vault, mutateBlob(t, good.Bytes, func(w *blobWire) { w.Header.Rev = 1 }), []error{ErrIntegrity, crypto.ErrSignature}},
-		"BW04/item-changed":    {f.vault, mutateBlob(t, good.Bytes, func(w *blobWire) { w.Header.Item = ID{9} }), []error{ErrIntegrity, crypto.ErrSignature}},
-		"LP05/body-bit":        {f.vault, mutateBlob(t, good.Bytes, func(w *blobWire) { w.Body[100] ^= 1 }), []error{ErrIntegrity, crypto.ErrSignature}},
-		"TK-missing":           {f.vault, noKey.Bytes, []error{errFakeNoKey}},
-		"BW05/swapped-ik":      {f.vault, resigned(func(w *blobWire) { w.WrappedIK = ow.WrappedIK }), []error{ErrIntegrity, crypto.ErrAuth}},
-		"BW05/swapped-body":    {f.vault, resigned(func(w *blobWire) { w.Body = ow.Body }), []error{ErrIntegrity, crypto.ErrAuth}},
-		"IT-1/header-ik-kid":   {f.vault, resigned(func(w *blobWire) { w.Header.IKKid = ID{7} }), []error{ErrIntegrity, crypto.ErrAuth}},
-		"IT-1/header-log-hash": {f.vault, resigned(func(w *blobWire) { w.Header.Author.Ref.Seq++ }), []error{ErrIntegrity, crypto.ErrAuth}},
-		"IT-2/bad-padding":     {f.vault, f.sealPadded(t, item, make([]byte, 256)), []error{ErrIntegrity}},
-		"IT-2/no-class":        {f.vault, f.sealPadded(t, item, append([]byte{0x80}, make([]byte, 99)...)), []error{ErrIntegrity}},
+		"decode":                {f.vault, []byte{0xff}, []error{ErrIntegrity}},
+		"BW04/other-vault":      {randomID(), good.Bytes, []error{ErrIntegrity}},
+		"IT-4/unknown-log":      {f.vault, f.sealAs(t, item, 0, login("a"), f.idA, f.authorA, ref(1, 9), 0).Bytes, []error{errFakeLog}},
+		"IT-6/old-epoch":        {f.vault, f.sealAs(t, item, 0, login("a"), f.idA, f.authorA, f.log3, 0).Bytes, []error{ErrEpoch}},
+		"IT-6/future-epoch":     {f.vault, f.sealAs(t, item, 0, login("a"), f.idA, f.authorA, f.log1, 1).Bytes, []error{ErrEpoch}},
+		"IT-3/no-write":         {f.vault, f.sealAs(t, item, 0, login("a"), f.idB, f.authorB, f.log3, 1).Bytes, []error{errFakeNoWrite}},
+		"IT-3/wrong-identity":   {f.vault, f.sealAs(t, item, 0, login("a"), f.idB, f.authorA, f.log1, 0).Bytes, []error{ErrIntegrity, crypto.ErrSignature}},
+		"BW04/rev-changed":      {f.vault, mutateBlob(t, good.Bytes, func(w *blobWire) { w.Header.Rev, w.Header.Prev = 1, &Hash{1} }), []error{ErrIntegrity, crypto.ErrSignature}},
+		"HI-1/rev-without-prev": {f.vault, mutateBlob(t, good.Bytes, func(w *blobWire) { w.Header.Rev = 1 }), []error{ErrIntegrity}},
+		"HI-1/prev-at-rev0":     {f.vault, mutateBlob(t, good.Bytes, func(w *blobWire) { w.Header.Prev = &Hash{1} }), []error{ErrIntegrity}},
+		"BW04/item-changed":     {f.vault, mutateBlob(t, good.Bytes, func(w *blobWire) { w.Header.Item = ID{9} }), []error{ErrIntegrity, crypto.ErrSignature}},
+		"LP05/body-bit":         {f.vault, mutateBlob(t, good.Bytes, func(w *blobWire) { w.Body[100] ^= 1 }), []error{ErrIntegrity, crypto.ErrSignature}},
+		"TK-missing":            {f.vault, noKey.Bytes, []error{errFakeNoKey}},
+		"BW05/swapped-ik":       {f.vault, resigned(func(w *blobWire) { w.WrappedIK = ow.WrappedIK }), []error{ErrIntegrity, crypto.ErrAuth}},
+		"BW05/swapped-body":     {f.vault, resigned(func(w *blobWire) { w.Body = ow.Body }), []error{ErrIntegrity, crypto.ErrAuth}},
+		"IT-1/header-ik-kid":    {f.vault, resigned(func(w *blobWire) { w.Header.IKKid = ID{7} }), []error{ErrIntegrity, crypto.ErrAuth}},
+		"IT-1/header-log-hash":  {f.vault, resigned(func(w *blobWire) { w.Header.Author.Ref.Seq++ }), []error{ErrIntegrity, crypto.ErrAuth}},
+		"IT-2/bad-padding":      {f.vault, f.sealPadded(t, item, make([]byte, 256)), []error{ErrIntegrity}},
+		"IT-2/no-class":         {f.vault, f.sealPadded(t, item, append([]byte{0x80}, make([]byte, 99)...)), []error{ErrIntegrity}},
 	} {
 		_, err := f.reader.Open(tc.vault, tc.blob)
 		if !errorsIs(err, tc.want...) {

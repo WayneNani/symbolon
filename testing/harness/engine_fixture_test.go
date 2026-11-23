@@ -122,14 +122,10 @@ func (x *device) tryWrite(item logs.ID, plain *items.Plain) error {
 
 func (x *device) seal(item logs.ID, plain *items.Plain) *items.Sealed {
 	x.n.t.Helper()
-	rev := uint64(0)
-	if t, found := x.e.VaultState(x.vault).Lookup(items.ID(item)); found {
-		rev = t.Rev + 1
-	}
 	pos, epoch := x.e.Position(x.vault)
 	tk, err := x.e.Keys().TK(items.ID(x.vault), epoch)
 	noErr(x.n.t, err)
-	s, err := items.Seal(items.NewRevisionKey(items.ID(x.vault), items.ID(item), rev), tk, x.d.Identity(),
+	s, err := items.Seal(x.e.VaultState(x.vault).NextRevisionKey(items.ID(item)), tk, x.d.Identity(),
 		items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.e.Author()}, plain)
 	noErr(x.n.t, err)
 	return s

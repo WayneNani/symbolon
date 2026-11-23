@@ -39,13 +39,7 @@ func DecodeHeadRecord(b []byte) (*HeadRecord, error) {
 }
 
 // step returns the record as a step of a head chain.
-func (r *HeadRecord) step() items.Step {
-	hs := make([]items.Hash, 0, len(r.Changes))
-	for _, t := range r.Changes {
-		hs = append(hs, t.Blob)
-	}
-	return items.Step{Head: r.Head, Changes: hs}
-}
+func (r *HeadRecord) step() items.Step { return items.Step{Head: r.Head, Changes: r.Changes} }
 
 // SyncVault syncs one vault in the order of SY-4: the vault log (FR-2, FR-6, AN-1), then the heads after the last
 // accepted head (HD-2…HD-6), then the blobs of new triples and of every accepted triple not held (HD-7). It returns
@@ -151,12 +145,12 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 	if err != nil {
 		return nil, err
 	}
-	if err := v.state.CheckBlobs(blobs); err != nil {
-		return nil, classify(err)
-	}
 	steps := make([]items.Step, 0, len(recs))
 	for _, r := range recs {
 		steps = append(steps, r.step())
+	}
+	if err := v.state.CheckUnchanged(blobs, steps); err != nil {
+		return nil, classify(err)
 	}
 	revs, err := v.state.AcceptChain(e.Reader(), steps, blobs)
 	if err != nil {

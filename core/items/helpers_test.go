@@ -84,6 +84,9 @@ type fixture struct {
 	reader           *Reader
 	log1, log2, log3 LogRef
 	authorA, authorB Author
+	// sealed records the blob hash of the first revision sealed per item and number; sealAs links revision rev to
+	// the one recorded for rev − 1 (HI-1).
+	sealed map[ID]map[uint64]Hash
 }
 
 func ref(seq uint64, b byte) LogRef { return LogRef{Seq: seq, Hash: Hash{b}} }
@@ -92,7 +95,7 @@ func newFixture(t testing.TB) *fixture {
 	t.Helper()
 	a, b := identities()
 	f := &fixture{vault: randomID(), idA: a, idB: b, acctA: ID{0xa}, acctB: ID{0xb},
-		log1: ref(1, 1), log2: ref(2, 2), log3: ref(3, 3)}
+		log1: ref(1, 1), log2: ref(2, 2), log3: ref(3, 3), sealed: map[ID]map[uint64]Hash{}}
 	f.auth = &fakeAuth{
 		positions: map[LogRef]uint64{f.log1: 0, f.log2: 0, f.log3: 1},
 		grants: map[ID]grant{
@@ -121,11 +124,31 @@ func (f *fixture) seal(t testing.TB, item ID, rev uint64, p *Plain) *Sealed {
 func (f *fixture) sealAs(t testing.TB, item ID, rev uint64, p *Plain, id *crypto.AuthorityKeys, author Author,
 	log LogRef, epoch uint64) *Sealed {
 	t.Helper()
-	s, err := Seal(NewRevisionKey(f.vault, item, rev), f.keys[epoch], id, SealParams{Epoch: epoch, VaultLog: log, Author: author}, p)
+	s, err := Seal(NewRevisionKey(f.vault, item, rev, f.prev(item, rev)), f.keys[epoch], id,
+		SealParams{Epoch: epoch, VaultLog: log, Author: author}, p)
 	if err != nil {
 		t.Fatalf("seal: %v", err)
 	}
+	if f.sealed[item] == nil {
+		f.sealed[item] = map[uint64]Hash{}
+	}
+	if _, ok := f.sealed[item][rev]; !ok {
+		f.sealed[item][rev] = s.Hash
+	}
 	return s
+}
+
+// prev returns the recorded blob hash of revision rev − 1 of item: nil for rev 0, an unrelated hash when no
+// revision rev − 1 was sealed (tests of skipped revisions).
+func (f *fixture) prev(item ID, rev uint64) *Hash {
+	if rev == 0 {
+		return nil
+	}
+	h, ok := f.sealed[item][rev-1]
+	if !ok {
+		h = Hash{0xee}
+	}
+	return &h
 }
 
 // decodeWire decodes a blob into its wire form.

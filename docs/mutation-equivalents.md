@@ -60,20 +60,22 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - crypto/caead.go:111 #140 and crypto/caeadgcm.go:60 #188 ROR `ConstantTimeCompare(...) != 1` → `< 1`, crypto/code.go:122 #327 ROR
   `ConstantTimeEq(...) != 1` → `< 1`, crypto/ed25519.go:20 #356 ROR `Equal(...) == 1` → `>= 1`: these functions
   return only 0 or 1.
-- items/attach.go:188 #97 SBR, #106 ROR (→ `false`), and the return at 189 #107 SBR (`MaxChunkCiphertext` in
+- items/attach.go:189 #97 SBR, #106 ROR (→ `false`), and the return at 190 #107 SBR (`MaxChunkCiphertext` in
   `OpenChunk`): an oversized chunk fails the hash comparison with `ErrIntegrity` (or, if committed by a forged ref,
   the size-class checks of the CAEAD plaintext with `ErrIntegrity`); the limit only skips hashing, which does not
   allocate and is not otherwise observable.
-- items/pad.go:44 #231 ROR `n <= padStep` → `<`: for `n == padStep`, `smallClass(padStep)` and
+- items/pad.go:44 #407 ROR `n <= padStep` → `<`: for `n == padStep`, `smallClass(padStep)` and
   `padStep % padStep == 0` are both true.
-- items/plain.go:268 #371 ROR `have&required != required` → `<`: `have&required` is a subset of `required`, so it
+- items/plain.go:273 #550 ROR `have&required != required` → `<`: `have&required` is a subset of `required`, so it
   is never greater.
-- items/shape.go:15 #623 SBR (`if !ok` after the map assertion) and 18 #635 ROR `len(top) != len(keys)` → `>`: a
+- items/shape.go:15 #829 SBR (`if !ok` after the map assertion) and 18 #841 ROR `len(top) != len(keys)` → `>`: a
   non-map yields a nil map, whose length differs from the non-empty key list (and with an empty list `isVersion1`
   of the nil map is false); a map with fewer keys misses one of `keys` in the loop below. Both give
   `ErrUnknownFormat`.
-- items/state.go:193 #816 ROR `h.Seq == s.head.Seq` → `<=` and 196 #822 ROR `h.Seq > s.head.Seq+1` → `!=`:
+- items/state.go:249 #1045 ROR `h.Seq == s.head.Seq` → `<=` and 252 #1051 ROR `h.Seq > s.head.Seq+1` → `!=`:
   `h.Seq < s.head.Seq` returned before, and after the equality check `h.Seq >= s.head.Seq+1`.
+- items/trash.go:18 #1356 ROR `p.Trashed > now` → `>=` (`TrashExpired`): for `p.Trashed == now` both versions go on to
+  `now - p.Trashed = 0 >= TrashRetention`, which is false.
 - machine/machine.go:429 #679 ROR `head.Seq > old.Seq` → `!=` (`fresh`): `head.Seq < old.Seq` returned before.
 - account/confirm.go:120 #59 ROR `u.Added != seq` → `<`: `ActiveAt(kid, device, seq)` returns an authority added
   at or before seq.
@@ -133,7 +135,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 ### Ungetestete Fehlerbehandlung (equivalent)
 
-- items/shape.go:16 #632 SBR (return after the map assertion): see shape.go:15 above.
+- items/shape.go:16 #838 SBR (return after the map assertion): see shape.go:15 above.
 - machine/cache.go:107 #67 SBR, #92 ROR, 108 #93 SBR (`openCache`) and machine/state.go:225 #858 SBR, #876 ROR,
   226 #877 SBR (`openState`): on a CAEAD failure `crypto.CAEADOpen` returns a nil plaintext, which the next strict
   decode rejects with the same `ErrState`.
@@ -167,13 +169,13 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - sync/engine.go:241 #162 SBR (`c.Outbox = slices.Clone(s.Outbox)` in `clone`, AP 2.5): no code changes an outbox
   element in place: `stage` appends to the clone of the persisted state, which then replaces it, and `without`
   builds a new slice (`append(list[:i:i], …)`), so a shared backing array is never observed.
-- sync/vault.go:119 #2331 SBR (`return false` after `errors.As` in `refused`): without it the zero `refusal` has a
+- sync/vault.go:113 #2380 SBR (`return false` after `errors.As` in `refused`): without it the zero `refusal` has a
   nil error, which matches neither `ErrForbidden` nor `ErrNotFound`; the result is the same `false`.
 
 - crypto/code.go:72 #267 and crypto/fingerprint.go:14 #367 ROR `j%codeGroup == 0` → `<= 0`: `j` is
   non-negative, so the remainder is never negative.
 - crypto/code.go:73 #273 and crypto/fingerprint.go:15 #373 ROR `j > 0` → `j != 0`: `j` is non-negative.
-- crypto/code.go:78 #278, crypto/fingerprint.go:20 #378, items/attach.go:130 #52, machine/identity.go:180 #201 ROR
+- crypto/code.go:78 #278, crypto/fingerprint.go:20 #378, items/attach.go:131 #52, machine/identity.go:180 #201 ROR
   `i < bound` → `i != bound`: the loop variable starts below the bound and steps onto it exactly (by 1, or by 4 from
   0 to 28).
 - crypto/safety.go:22 #474 ROR `> 0` → `>= 0`: for `a == b` swapping the two identical kids changes nothing.
@@ -182,17 +184,17 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
   explicitness).
 - cbor/cbor.go:36 #5 SBR `eo.IndefLength = fx.IndefLengthForbidden`: `fx.CoreDetEncOptions()` already sets it, and
   `Marshal` never emits indefinite lengths (kept so that an fxamacker upgrade cannot relax it silently).
-- items/attach.go:145 #71 ROR `i == ref.Chunks-1` → `>=` (`sealChunk`) and 203 #123 ROR
+- items/attach.go:146 #71 ROR `i == ref.Chunks-1` → `>=` (`sealChunk`) and 204 #123 ROR
   `index == len(ref.Hashes)-1` → `>=` (`openChunk`): the index is always below the chunk count (`OpenChunk` checks
   it first).
-- items/pad.go:31 #212 ROR `c < padStep` → `<=`: the extra iteration `c = padStep` returns `padStep` for
-  `n <= padStep`, which the rounding after the loop also returns. #213 ROR → `!=`: `c` steps 256, 1 KiB, 4 KiB onto
+- items/pad.go:31 #388 ROR `c < padStep` → `<=`: the extra iteration `c = padStep` returns `padStep` for
+  `n <= padStep`, which the rounding after the loop also returns. #389 ROR → `!=`: `c` steps 256, 1 KiB, 4 KiB onto
   `padStep` exactly.
-- items/pad.go:47 #235 ROR `n%padStep == 0` → `<= 0`: `n` is positive.
-- items/plain.go:188 #296 SBR, #307 ROR (the `keyFields` flag in `present`): the types that do not allow fields
+- items/pad.go:47 #411 ROR `n%padStep == 0` → `<= 0`: `n` is positive.
+- items/plain.go:192 #472 SBR, #484 ROR (the `keyFields` flag in `present`): the types that do not allow fields
   (TOTP, file, tombstone) have no field kinds, so the kinds check rejects every field anyway; no type requires
   fields.
-- items/state.go:259 #879 ROR `>` → `>=` (`noteAuthor`): for equal positions the assignment writes the same value.
+- items/state.go:315 #1108 ROR `>` → `>=` (`noteAuthor`): for equal positions the assignment writes the same value.
 - machine/identity.go:98 #122 and 118 #132 SBR `defer seed.Wipe()`: `AuthorityKeys.Seed` returns a copy, so wiping
   it is memory hygiene without observable effect.
 - account/device.go:393 #255 ROR `match < d.log.Len()`, sync/engine.go:488 #324 ROR (`notices`), sync/share.go:501
@@ -209,7 +211,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - sync/handover.go:109 #707 ROR `>` → `>=` (`mergePins`): for equal ranks the assignment writes the same state.
 - sync/org.go:33 #762 ROR `pinRank(...) > 0` → `!= 0`: the rank is never negative.
 - sync/share.go:501 #1705 ROR `seq < v.Len()` → `<=`: `EnvelopeFor` beyond the copy reports no envelope.
-- sync/vault.go:143 #2117 SBR (fresh blob map in `syncHeads`): the map is refilled with the blobs of the accepted
+- sync/vault.go:159 #2393 SBR (fresh blob map in `syncHeads`): the map is refilled with the blobs of the accepted
   triples, and only those are ever looked up; old entries only cost memory.
 - logs/account.go:300 #89, 1075 #774 ROR `i > 0` → `i >= 0` (`epochAt`, `LatestAKDelivery`, listed for gremlins)
   and #90, #775 → `i != 0`, logs/account.go:414 #170, 442 #196, 460 #210, 471 #219, logs/chain.go:207 #1043,

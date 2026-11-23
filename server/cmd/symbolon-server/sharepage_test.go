@@ -78,7 +78,7 @@ func TestSharePageRoutes(t *testing.T) {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	const origin = "https://vault.example.org"
-	h := routes(st, nil, origin, nil, p, log)
+	h := routes(st, nil, origin, nil, p, store.Quota{}, log)
 	do := func(method, path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(method, path, strings.NewReader("{}"))
@@ -118,7 +118,7 @@ func TestSharePageRoutes(t *testing.T) {
 	if w := do(http.MethodPost, "/symbolon.v1.ShareLinkService/OpenShareLink"); w.Code != http.StatusBadRequest {
 		t.Errorf("OpenShareLink with a page: %d", w.Code)
 	}
-	off := routes(st, nil, origin, nil, nil, log)
+	off := routes(st, nil, origin, nil, nil, store.Quota{}, log)
 	for _, path := range []string{"/share/", "/symbolon.v1.ShareLinkService/OpenShareLink"} {
 		w := httptest.NewRecorder()
 		off.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}")))

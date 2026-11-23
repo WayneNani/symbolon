@@ -17,6 +17,8 @@
 //	SYMBOLON_INSECURE_DB        "true" allows a database URL without verify-full (local development only)
 //	SYMBOLON_SHARE_DIR          directory with the built recipient page (index.html, share.js, share.css); enables
 //	                            share links (ShareLinkService, /share/). Unset: share links are off
+//	SYMBOLON_ATTACHMENT_VAULT_QUOTA    attachment bytes per vault (spec/04 AT-8), default 2 GiB
+//	SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA  attachment bytes per uploading account, default 8 GiB
 package main
 
 import (
@@ -32,6 +34,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -112,6 +115,7 @@ type config struct {
 	proxies    string
 	insecureDB bool
 	shareDir   string
+	quota      store.Quota
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -138,7 +142,29 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if len(c.origins) == 0 {
 		c.origins = []string{auth.DefaultOrigin}
 	}
+	if c.quota.Vault, err = quota(getenv, "SYMBOLON_ATTACHMENT_VAULT_QUOTA", store.DefaultVaultQuota); err != nil {
+		return c, err
+	}
+	if c.quota.Account, err = quota(getenv, "SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA", store.DefaultAccountQuota); err != nil {
+		return c, err
+	}
 	return c, nil
+}
+
+// quota reads a byte quota: unset is def, anything but a non-negative integer is an error.
+func quota(getenv func(string) string, name string, def int64) (int64, error) {
+	v := getenv(name)
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be a number of bytes", name)
+	}
+	if n < 0 {
+		return 0, fmt.Errorf("%s must be a number of bytes", name)
+	}
+	return n, nil
 }
 
 func list(s string) []string {
@@ -186,7 +212,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 		go purgeShareLinks(ctx, st.PurgeShareLinks, purge.C, log)
 	}
 
-	handler := routes(st, wa, cfg.origin, proxies, page, log)
+	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, log)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -215,9 +241,10 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 
 // routes is the only place that mounts handlers: the Connect API, the health check and, with a page, the share-link
 // recipient page; nothing else.
-func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.Prefix, page *sharePage, log *slog.Logger) http.Handler {
+func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.Prefix, page *sharePage,
+	quota store.Quota, log *slog.Logger) http.Handler {
 	apiHandler := api.NewHandler(api.Config{
-		Store: st, WebAuthn: wa, Origin: origin,
+		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota,
 		Public:     ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
 		ShareLinks: page != nil,
 		ShareOpen:  ratelimit.New(1.0/6, 10), // per client address: 10 at once, then one per 6 s (SL-15)

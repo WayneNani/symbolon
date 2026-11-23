@@ -9,13 +9,16 @@
 // Share links (spec/08 §5) follow server/: strict meta, expiry, view limit, deletion with the last view, lock after
 // 10 wrong access secrets, revocation by the owner (sharelink.go).
 //
+// Attachments and purge (spec/04 §4.1, TR-5) follow server/ too (attach.go): padded chunk sizes, order, uploader,
+// commit, vault and account quota, purge of the older revisions and the item's attachments.
+//
 // Sharing (phase 2) follows server/ as well: another account's log is readable only for co-members of a vault or
 // org and for authors of log entries and heads in the caller's vaults and orgs; org logs are read by org members and
 // written by org owners and admins; vault and org membership is a mirror that clients set (a new vault member must
 // share an org with the admin, org membership starts with a redeemed invitation); TK envelopes go to member accounts
 // and are read by their recipient only.
 //
-// Deviations, documented: FetchRecovery returns the newest envelope per 32-byte recipient tag (server/ selects the
+// Deviations, documented: uncommitted attachment uploads are never deleted (server/: after 24 hours); FetchRecovery returns the newest envelope per 32-byte recipient tag (server/ selects the
 // account's registered recovery authorities); machine envelopes need only a server-side role of the machine in the
 // vault (SetRole) instead of a GrantMachine row.
 //
@@ -78,10 +81,11 @@ type envelope struct {
 }
 
 type vault struct {
-	roles     map[logs.ID]string
-	heads     []record
-	blobs     map[sync.BlobRef]blob
-	envelopes []shareEnvelope
+	roles       map[logs.ID]string
+	heads       []record
+	blobs       map[sync.BlobRef]blob
+	envelopes   []shareEnvelope
+	attachments map[logs.ID]*attachment
 }
 
 // shareEnvelope is a TK envelope of a vault addressed to an account or a machine.
@@ -139,6 +143,7 @@ type Server struct {
 	access  []AccessRecord
 	deleted map[logs.ID]bool
 	past    map[logs.ID]map[logs.ID]bool // account → every vault and org it was ever a member of
+	quota   Quota
 }
 
 // New returns an empty server with the given clock (seconds).
@@ -146,7 +151,8 @@ func New(now func() uint64) *Server {
 	return &Server{now: now, logs: map[logs.LogID][]record{}, vaults: map[logs.ID]*vault{}, accts: map[logs.ID]*acct{},
 		handles: map[string]logs.ID{}, rdv: map[logs.ID]*rendezvous{}, orgs: map[logs.ID]*org{},
 		owners: map[logs.ID]logs.ID{}, links: map[logs.ID]*shareLink{}, deleted: map[logs.ID]bool{},
-		past: map[logs.ID]map[logs.ID]bool{}}
+		past:  map[logs.ID]map[logs.ID]bool{},
+		quota: Quota{Vault: DefaultVaultQuota, Account: DefaultAccountQuota}}
 }
 
 // Writes returns the number of successful writes so far.
@@ -707,6 +713,14 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 		for k, b := range v.blobs {
 			nv.blobs[k] = b
 		}
+		if v.attachments != nil {
+			nv.attachments = map[logs.ID]*attachment{}
+		}
+		for k, a := range v.attachments {
+			cp := *a
+			cp.chunks = append([][]byte(nil), a.chunks...) // chunks themselves are never changed
+			nv.attachments[k] = &cp
+		}
 		c.vaults[id] = nv
 	}
 	for id, a := range s.accts {
@@ -743,5 +757,6 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 	for id, p := range s.past {
 		c.past[id] = maps.Clone(p)
 	}
+	c.quota = s.quota
 	return c
 }

@@ -92,6 +92,7 @@ type itemsWorld struct {
 	reader           *items.Reader
 	state            *items.VaultState
 	blobs            items.BlobMap
+	sealed           map[items.ID]map[uint64]items.Hash // first blob hash per item and revision (HI-1 links)
 }
 
 func itemsID(b byte) items.ID { return items.ID{b} }
@@ -105,7 +106,7 @@ func newItemsWorld(t testing.TB) *itemsWorld {
 		itemsIDB = crypto.GenerateAuthorityKeys()
 	})
 	w := &itemsWorld{vault: itemsRandomID(), a: itemsIDA, b: itemsIDB, log1: itemsRef(1), log2: itemsRef(2),
-		log3: itemsRef(3), blobs: items.BlobMap{}}
+		log3: itemsRef(3), blobs: items.BlobMap{}, sealed: map[items.ID]map[uint64]items.Hash{}}
 	w.authorA = items.Author{Account: itemsID(0xa), Ref: itemsRef(10)}
 	w.authorB = items.Author{Account: itemsID(0xb), Ref: itemsRef(20)}
 	w.auth = &itemsAuthority{
@@ -146,13 +147,32 @@ func (w *itemsWorld) seal(t testing.TB, item items.ID, rev uint64, p *items.Plai
 func (w *itemsWorld) sealAs(t testing.TB, id *crypto.AuthorityKeys, author items.Author, log items.LogRef,
 	epoch uint64, item items.ID, rev uint64, p *items.Plain) *items.Sealed {
 	t.Helper()
-	s, err := items.Seal(items.NewRevisionKey(w.vault, item, rev), w.keys[epoch], id,
+	s, err := items.Seal(items.NewRevisionKey(w.vault, item, rev, w.prev(item, rev)), w.keys[epoch], id,
 		items.SealParams{Epoch: epoch, VaultLog: log, Author: author}, p)
 	if err != nil {
 		t.Fatalf("seal: %v", err)
 	}
 	w.blobs[s.Hash] = s.Bytes
+	if w.sealed[item] == nil {
+		w.sealed[item] = map[uint64]items.Hash{}
+	}
+	if _, ok := w.sealed[item][rev]; !ok {
+		w.sealed[item][rev] = s.Hash
+	}
 	return s
+}
+
+// prev links revision rev to the first revision rev − 1 sealed for item (HI-1); an unrelated hash when there is
+// none (attacks that skip a revision).
+func (w *itemsWorld) prev(item items.ID, rev uint64) *items.Hash {
+	if rev == 0 {
+		return nil
+	}
+	h, ok := w.sealed[item][rev-1]
+	if !ok {
+		h = items.Hash{0xee}
+	}
+	return &h
 }
 
 // commit builds the next head over the client state and accepts it, as the writer's own client would.
@@ -294,7 +314,8 @@ func TestAttack_LP06_ItemMetadata(t *testing.T) {
 	s := w.seal(t, itemsRandomID(), 0, itemsLogin("mail", "https://mail.example.org"))
 	for name, fn := range map[string]func(*items.Header){
 		"item":   func(h *items.Header) { h.Item = itemsRandomID() },
-		"rev":    func(h *items.Header) { h.Rev = 1 },
+		"rev":    func(h *items.Header) { h.Rev, h.Prev = 1, &items.Hash{1} },
+		"prev":   func(h *items.Header) { h.Item, h.Rev, h.Prev = itemsRandomID(), 1, &items.Hash{2} },
 		"ik_kid": func(h *items.Header) { h.IKKid = itemsRandomID() },
 		"author": func(h *items.Header) { h.Author.Ref = itemsRef(12) },
 		"log":    func(h *items.Header) { h.VaultLog = w.log2 },
@@ -457,9 +478,9 @@ func TestAttack_LP05_Malleable(t *testing.T) {
 			errItemsNotInLog, errItemsUnauthorised)
 	}
 	// Attachment chunks are CAEAD too; a flipped chunk fails the hash list.
-	k := items.NewRevisionKey(w.vault, itemsRandomID(), 0)
+	k := items.NewRevisionKey(w.vault, itemsRandomID(), 0, nil)
 	var chunk []byte
-	ref, err := k.SealAttachment("f", "text/plain", 3, bytes.NewReader([]byte("abc")), func(_ uint64, c []byte) error {
+	ref, err := k.SealAttachment("f", "text/plain", 3, bytes.NewReader([]byte("abc")), func(_ items.ID, _ uint64, c []byte) error {
 		chunk = c
 		return nil
 	})
@@ -503,9 +524,9 @@ func TestAttack_DL01_Replay(t *testing.T) {
 	// Old blob bytes served under the new blob hash.
 	try("old-bytes-for-new-hash", []items.Step{*st}, items.BlobMap{r1.Hash: r0.Bytes}, items.ErrIntegrity)
 	// Old revision listed as the change of the new head (rev does not advance).
-	try("old-rev-as-change", []items.Step{{Head: st.Head, Changes: []items.Hash{r0.Hash}}}, w.blobs, items.ErrIntegrity)
+	try("old-rev-as-change", []items.Step{{Head: st.Head, Changes: []items.Triple{r0.Triple()}}}, w.blobs, items.ErrIntegrity)
 	// Duplicated change.
-	try("duplicate", []items.Step{{Head: st.Head, Changes: []items.Hash{r1.Hash, r1.Hash}}}, w.blobs, items.ErrIntegrity)
+	try("duplicate", []items.Step{{Head: st.Head, Changes: []items.Triple{r1.Triple(), r1.Triple()}}}, w.blobs, items.ErrIntegrity)
 	// Dropped change (blob withheld).
 	try("dropped-blob", []items.Step{*st}, items.BlobMap{}, items.ErrMissing)
 	// The accepted head re-served as new.
@@ -547,7 +568,7 @@ func TestAttack_BW10_NoItemKey(t *testing.T) {
 	t2 := items.Triple{Item: h2.Item, Rev: 0, Blob: items.Hash(crypto.Hash(b2))}
 	w.blobs[t1.Blob], w.blobs[t2.Blob] = b1, b2
 	head := items.Head{V: 1, Vault: w.vault, VaultLog: w.log1, Author: w.authorA, Items: items.ItemsHash([]items.Triple{t1, t2})}
-	_, err = w.state.AcceptChain(w.reader, []items.Step{{Head: itemsSignHead(t, w.a, head), Changes: []items.Hash{t1.Blob, t2.Blob}}}, w.blobs)
+	_, err = w.state.AcceptChain(w.reader, []items.Step{{Head: itemsSignHead(t, w.a, head), Changes: []items.Triple{t1, t2}}}, w.blobs)
 	itemsWant(t, "ik_kid-reuse", err, items.ErrIntegrity)
 }
 
@@ -579,11 +600,11 @@ func TestRule_R14_RollbackAndDeletion(t *testing.T) {
 
 	// Selective deletion: a fresh client gets the head but item b's blob is withheld.
 	fresh := items.NewVaultState(w.vault)
-	snap := items.Step{Head: s1.Head, Changes: []items.Hash{ra.Hash, rb.Hash}}
+	snap := items.Step{Head: s1.Head, Changes: []items.Triple{ra.Triple(), rb.Triple()}}
 	_, err = fresh.AcceptSnapshot(w.reader, snap, items.BlobMap{ra.Hash: ra.Bytes})
 	itemsWant(t, "withheld-blob", err, items.ErrMissing)
 	// Omitting item b from the snapshot listing breaks the flat hash.
-	_, err = fresh.AcceptSnapshot(w.reader, items.Step{Head: s1.Head, Changes: []items.Hash{ra.Hash}}, w.blobs)
+	_, err = fresh.AcceptSnapshot(w.reader, items.Step{Head: s1.Head, Changes: []items.Triple{ra.Triple()}}, w.blobs)
 	itemsWant(t, "omitted-item", err, items.ErrIntegrity)
 	if _, err := fresh.AcceptSnapshot(w.reader, snap, w.blobs); err != nil {
 		t.Fatal(err)

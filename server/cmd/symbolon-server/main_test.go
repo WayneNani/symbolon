@@ -137,7 +137,7 @@ func TestHealthzWithoutDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.Close()
-	h := routes(st, nil, "https://vault.example.org", nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := routes(st, nil, "https://vault.example.org", nil, nil, store.Quota{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if w.Code != http.StatusServiceUnavailable {
@@ -254,6 +254,40 @@ func TestHealthcheck(t *testing.T) {
 		}
 		if got != 0 && stderr.Len() == 0 {
 			t.Errorf("%s: failure without a message", tc.name)
+		}
+	}
+}
+
+// TestAttachmentQuotaConfig: unset quotas are the defaults; anything but a non-negative byte count is refused (AT-8).
+func TestAttachmentQuotaConfig(t *testing.T) {
+	base := map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org"}
+	c, err := loadConfig(env(base))
+	if err != nil || c.quota != (store.Quota{Vault: store.DefaultVaultQuota, Account: store.DefaultAccountQuota}) {
+		t.Fatalf("defaults: %+v %v", c.quota, err)
+	}
+	for _, tc := range []struct {
+		vault, account string
+		ok             bool
+		want           store.Quota
+	}{
+		{"1000", "2000", true, store.Quota{Vault: 1000, Account: 2000}},
+		{"0", "", true, store.Quota{Vault: 0, Account: store.DefaultAccountQuota}},
+		{"x", "", false, store.Quota{}},
+		{"-1", "", false, store.Quota{}},
+		{"", "nope", false, store.Quota{}},
+		{"", "-5", false, store.Quota{}},
+	} {
+		m := map[string]string{"SYMBOLON_ATTACHMENT_VAULT_QUOTA": tc.vault, "SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA": tc.account}
+		for k, v := range base {
+			m[k] = v
+		}
+		c, err := loadConfig(env(m))
+		if (err == nil) != tc.ok {
+			t.Errorf("%q/%q: %v", tc.vault, tc.account, err)
+			continue
+		}
+		if tc.ok && c.quota != tc.want {
+			t.Errorf("%q/%q: %+v", tc.vault, tc.account, c.quota)
 		}
 	}
 }

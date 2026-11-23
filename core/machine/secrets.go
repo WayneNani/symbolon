@@ -36,13 +36,16 @@ func (Secret) String() string { return crypto.Redacted }
 // GoString returns crypto.Redacted.
 func (Secret) GoString() string { return crypto.Redacted }
 
-// FromPlain converts a supported, non-deleted item plaintext into a Secret; ok is false for tombstones and
-// unsupported items, which a machine never interprets (IT-7, IT-9).
+// FromPlain converts a supported, non-deleted item plaintext into a Secret; ok is false for tombstones, items in
+// the trash (04 TR-1) and unsupported items, which a machine never interprets (IT-7, IT-9).
 func FromPlain(item logs.ID, p *items.Plain) (Secret, bool) {
 	if !p.Supported() {
 		return Secret{}, false
 	}
 	if p.IsTombstone() {
+		return Secret{}, false
+	}
+	if p.InTrash() {
 		return Secret{}, false
 	}
 	fs := make([]Field, 0, len(p.Fields))

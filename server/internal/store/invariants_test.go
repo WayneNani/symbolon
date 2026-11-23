@@ -56,7 +56,11 @@ var invariants = []struct{ name, sql string }{
 		          'divert_fetch', 'purge_access_log', 'vault_audit', 'export_account', 'my_deletion_blockers',
 		          'erase_account', 'delete_own_account',
 		          -- triggers: the history of memberships (whose account logs a vault or org log can name)
-		          'remember_vault_member', 'remember_org_member'])
+		          'remember_vault_member', 'remember_org_member',
+		          -- attachments and purge (spec/04 §4.1, TR-5): uploads and commits with ownership, order and quota
+		          -- checks, the audited chunk read, the bounded cleanup of open uploads, the item purge
+		          'put_attachment_chunk', 'commit_attachment', 'fetch_attachment_chunk', 'purge_attachments',
+		          'purge_item'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},
@@ -73,9 +77,11 @@ var invariants = []struct{ name, sql string }{
 		   -- exempt: privileges (catalog, changed only by reviewed migrations); auth_challenges (single-use,
 		   -- minutes, no state: the resulting session is audited); recovery_fetches (itself an append-only access
 		   -- record); proof_nonces (one row per request for two minutes, no state); audit_log (the log itself);
-		   -- access_log (itself the append-only record of every fetch)
+		   -- access_log (itself the append-only record of every fetch); attachment_chunks (each upload updates its
+		   -- audited attachment row, deletion only with the audited attachment, reads audited by
+		   -- fetch_attachment_chunk; a row trigger would jsonb-encode 1 MiB per chunk)
 		   and c.relname <> all (array['privileges', 'auth_challenges', 'recovery_fetches', 'proof_nonces', 'audit_log',
-		                               'access_log'])
+		                               'access_log', 'attachment_chunks'])
 		   -- enabled row triggers calling app.audit() that together cover insert (4), delete (8), update (16)
 		   and coalesce((select bit_or(t.tgtype & 28) from pg_trigger t
 		                  where t.tgrelid = c.oid and not t.tgisinternal and t.tgenabled in ('O', 'A')
@@ -145,7 +151,8 @@ var invariants = []struct{ name, sql string }{
 	{"known ciphertext columns stay marked sensitive", `
 		select v.t || '.' || v.c from (values ('item_blobs', 'blob'), ('envelopes', 'payload'),
 		                                   ('machine_envelopes', 'payload'), ('vault_envelopes', 'payload'),
-		                                   ('share_links', 'blob'), ('share_links', 'verifier')) v (t, c)
+		                                   ('share_links', 'blob'), ('share_links', 'verifier'),
+		                                   ('attachment_chunks', 'chunk')) v (t, c)
 		 where not exists (select 1 from pg_attribute a
 		                    where a.attrelid = ('app.' || v.t)::regclass and a.attname = v.c
 		                      and col_description(a.attrelid, a.attnum) like 'sensitive:%')`},

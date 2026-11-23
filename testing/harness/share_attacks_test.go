@@ -162,7 +162,7 @@ func TestRule_G7_RemovedMember(t *testing.T) {
 	tk0, err := carol.e.Keys().TK(items.ID(vault), 0)
 	noErr(t, err)
 	pos, _ := carol.e.Position(vault)
-	s, err := items.Seal(items.NewRevisionKey(items.ID(vault), items.ID(logs.NewID()), 0), tk0, carol.d.Identity(),
+	s, err := items.Seal(items.NewRevisionKey(items.ID(vault), items.ID(logs.NewID()), 0, nil), tk0, carol.d.Identity(),
 		items.SealParams{Epoch: 0, VaultLog: pos, Author: carol.e.Author()}, &items.Plain{Type: items.TypeNote, Title: "old"})
 	noErr(t, err)
 	step, err := carol.e.NextHead(vault, carol.d.Identity(), []*items.Sealed{s})

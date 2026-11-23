@@ -95,8 +95,8 @@ func TestInitAndItems(t *testing.T) {
 	id := strings.Fields(a.must("", "item", "list"))[0]
 	a.must("", "item", "get", id)
 	a.fail("no item", "", "item", "get", "missing")
-	a.fail("not deleted", "n\n", "item", "rm", "diary")
-	a.must("y\n", "item", "rm", "diary")
+	a.fail("not deleted", "n\n", "item", "rm", "diary", "--purge")
+	a.must("y\n", "item", "rm", "diary", "--purge")
 	if out := a.must("", "item", "list"); strings.Contains(out, "diary") {
 		t.Fatalf("deleted item listed: %s", out)
 	}

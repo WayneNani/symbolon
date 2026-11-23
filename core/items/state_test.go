@@ -245,24 +245,24 @@ func TestChainRules(t *testing.T) { // HD-2…HD-7, IT-5
 		}, []error{ErrIntegrity, crypto.ErrSignature}},
 		"HD-5/too-many-changes": {func(t *testing.T, c *chainFixture) []Step {
 			st := c.next(t, c.idA, c.log1, c.authorA)
-			st.Changes = make([]Hash, MaxItems+1)
+			st.Changes = make([]Triple, MaxItems+1)
 			return []Step{st}
 		}, []error{ErrIntegrity}},
 		"HD-7/missing-blob": {func(t *testing.T, c *chainFixture) []Step {
 			st := edit(t, c, c.seal(t, c.item, 1, login("v1")))
-			delete(c.blobs, st[0].Changes[0])
+			delete(c.blobs, st[0].Changes[0].Blob)
 			return st
 		}, []error{ErrMissing}},
 		"HD-7/substituted-blob": {func(t *testing.T, c *chainFixture) []Step {
 			st := edit(t, c, c.seal(t, c.item, 1, login("v1")))
-			c.blobs[st[0].Changes[0]] = c.g.Bytes
+			c.blobs[st[0].Changes[0].Blob] = c.g.Bytes
 			return st
 		}, []error{ErrIntegrity}},
 		"HD-5/blob-fails-IT": {func(t *testing.T, c *chainFixture) []Step {
 			s := c.seal(t, c.item, 1, login("v1"))
 			st := edit(t, c, s)
 			bad := mutateBlob(t, s.Bytes, func(w *blobWire) { w.Body[80] ^= 1 })
-			st[0].Changes[0] = hash(bad)
+			st[0].Changes[0].Blob = hash(bad)
 			c.blobs[hash(bad)] = bad
 			return st
 		}, []error{ErrIntegrity, crypto.ErrSignature}},
@@ -270,36 +270,36 @@ func TestChainRules(t *testing.T) { // HD-2…HD-7, IT-5
 			s := c.sealAs(t, c.item, 1, login("v1"), c.idA, c.authorA, c.log2, 0)
 			c.blobs[s.Hash] = s.Bytes
 			st := c.next(t, c.idA, c.log1, c.authorA)
-			st.Changes = []Hash{s.Hash}
+			st.Changes = []Triple{s.Triple()}
 			return []Step{st}
 		}, []error{ErrIntegrity}},
 		"HD-5/blob-other-author": {func(t *testing.T, c *chainFixture) []Step {
 			s := c.sealAs(t, c.item, 1, login("v1"), c.idB, c.authorB, c.log1, 0)
 			c.blobs[s.Hash] = s.Bytes
 			st := c.next(t, c.idA, c.log1, c.authorA)
-			st.Changes = []Hash{s.Hash}
+			st.Changes = []Triple{s.Triple()}
 			return []Step{st}
 		}, []error{ErrIntegrity}},
 		"HD-5/item-twice": {func(t *testing.T, c *chainFixture) []Step {
 			s := c.seal(t, c.item, 1, login("v1"))
 			st := edit(t, c, s)
-			st[0].Changes = append(st[0].Changes, s.Hash)
+			st[0].Changes = append(st[0].Changes, s.Triple())
 			return st
 		}, []error{ErrIntegrity}},
 		"HD-5/replayed-old-rev": {func(t *testing.T, c *chainFixture) []Step {
 			st := c.next(t, c.idA, c.log1, c.authorA)
-			st.Changes = []Hash{c.g.Hash}
+			st.Changes = []Triple{c.g.Triple()}
 			return []Step{st}
 		}, []error{ErrIntegrity}},
 		"HD-5/skipped-rev": {func(t *testing.T, c *chainFixture) []Step {
 			s := c.seal(t, c.item, 2, login("v2"))
 			c.blobs[s.Hash] = s.Bytes
 			st := c.next(t, c.idA, c.log1, c.authorA)
-			st.Changes = []Hash{s.Hash}
+			st.Changes = []Triple{s.Triple()}
 			return []Step{st}
 		}, []error{ErrIntegrity}},
 		"IT-5/ik-kid-reuse": {func(t *testing.T, c *chainFixture) []Step {
-			k := NewRevisionKey(c.vault, ID{0x20}, 0)
+			k := NewRevisionKey(c.vault, ID{0x20}, 0, nil)
 			p := SealParams{VaultLog: c.log1, Author: c.authorA}
 			s1, _ := Seal(k, c.keys[0], c.idA, p, login("a"))
 			k.used, k.item = false, ID{0x21}
@@ -363,7 +363,7 @@ func TestSnapshot(t *testing.T) { // fresh client, HD-7
 	n0 := c.sealAs(t, ID{0x05}, 0, &Plain{Type: TypeNote, Notes: "n"}, c.idB, c.authorB, c.log2, 0)
 	s1 := c.next(t, c.idB, c.log2, c.authorB, r1, n0)
 	c.accept(t, s1)
-	snap := Step{Head: s1.Head, Changes: []Hash{n0.Hash, r1.Hash}}
+	snap := Step{Head: s1.Head, Changes: []Triple{n0.Triple(), r1.Triple()}}
 
 	fresh := NewVaultState(c.vault)
 	revs, err := fresh.AcceptSnapshot(c.reader, snap, c.blobs)
@@ -395,11 +395,11 @@ func TestSnapshot(t *testing.T) { // fresh client, HD-7
 	}{
 		"decode":            {Step{Head: []byte{0xff}}, []error{ErrIntegrity}},
 		"HD-3/signature":    {Step{Head: signHead(t, c.idA, decodeHeadWire(t, s1.Head).Head)}, []error{ErrIntegrity, crypto.ErrSignature}},
-		"too-many":          {Step{Head: s1.Head, Changes: make([]Hash, MaxItems+1)}, []error{ErrIntegrity}},
-		"HD-7/missing":      {Step{Head: s1.Head, Changes: []Hash{{9}}}, []error{ErrMissing}},
-		"HD-4/blob-newer":   {Step{Head: gStep.Head, Changes: []Hash{newer.Hash}}, []error{ErrIntegrity}},
-		"duplicate-item":    {Step{Head: s1.Head, Changes: []Hash{r1b.Hash, r1.Hash}}, []error{ErrIntegrity}},
-		"HD-7/dropped-item": {Step{Head: s1.Head, Changes: []Hash{r1.Hash}}, []error{ErrIntegrity}},
+		"too-many":          {Step{Head: s1.Head, Changes: make([]Triple, MaxItems+1)}, []error{ErrIntegrity}},
+		"HD-7/missing":      {Step{Head: s1.Head, Changes: []Triple{{Blob: Hash{9}}}}, []error{ErrMissing}},
+		"HD-4/blob-newer":   {Step{Head: gStep.Head, Changes: []Triple{newer.Triple()}}, []error{ErrIntegrity}},
+		"duplicate-item":    {Step{Head: s1.Head, Changes: []Triple{r1b.Triple(), r1.Triple()}}, []error{ErrIntegrity}},
+		"HD-7/dropped-item": {Step{Head: s1.Head, Changes: []Triple{r1.Triple()}}, []error{ErrIntegrity}},
 	} {
 		s := NewVaultState(c.vault)
 		if _, err := s.AcceptSnapshot(c.reader, tc.step, c.blobs); !errorsIs(err, tc.want...) {
@@ -409,13 +409,13 @@ func TestSnapshot(t *testing.T) { // fresh client, HD-7
 			t.Errorf("%s: state changed", name)
 		}
 	}
-	k := NewRevisionKey(c.vault, ID{0x40}, 0)
+	k := NewRevisionKey(c.vault, ID{0x40}, 0, nil)
 	p := SealParams{VaultLog: c.log1, Author: c.authorA}
 	a, _ := Seal(k, c.keys[0], c.idA, p, login("a"))
 	k.used, k.item = false, ID{0x41}
 	b, _ := Seal(k, c.keys[0], c.idA, p, login("b"))
 	c.blobs[a.Hash], c.blobs[b.Hash] = a.Bytes, b.Bytes
-	if _, err := NewVaultState(c.vault).AcceptSnapshot(c.reader, Step{Head: s1.Head, Changes: []Hash{a.Hash, b.Hash}}, c.blobs); !errors.Is(err, ErrIntegrity) {
+	if _, err := NewVaultState(c.vault).AcceptSnapshot(c.reader, Step{Head: s1.Head, Changes: []Triple{a.Triple(), b.Triple()}}, c.blobs); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("IT-5 in snapshot: %v", err)
 	}
 }
@@ -510,7 +510,7 @@ func TestAnchoring(t *testing.T) { // AN-1 along the head chain
 		s1 := headBy(t, c, nil, c.authorB, c.idB)
 		c.accept(t, s1)
 		staleB(c)
-		snap := Step{Head: s1.Head, Changes: []Hash{c.g.Hash}}
+		snap := Step{Head: s1.Head, Changes: []Triple{c.g.Triple()}}
 		if _, err := NewVaultState(c.vault).AcceptSnapshot(c.reader, snap, c.blobs); !errors.Is(err, ErrAnchorPending) {
 			t.Fatalf("snapshot: %v", err)
 		}

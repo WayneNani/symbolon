@@ -113,14 +113,10 @@ func (x *dev) tryWrite(vault, item logs.ID, plain *items.Plain) ([]*items.Revisi
 func (x *dev) seal(vault, item logs.ID, plain *items.Plain) *items.Sealed {
 	x.w.t.Helper()
 	vs := x.e.VaultState(vault)
-	rev := uint64(0)
-	if t, found := vs.Lookup(items.ID(item)); found {
-		rev = t.Rev + 1
-	}
 	pos, epoch := x.e.Position(vault)
 	tk, err := x.e.Keys().TK(items.ID(vault), epoch)
 	ok(x.w.t, err)
-	s, err := items.Seal(items.NewRevisionKey(items.ID(vault), items.ID(item), rev), tk, x.d.Identity(),
+	s, err := items.Seal(vs.NextRevisionKey(items.ID(item)), tk, x.d.Identity(),
 		items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.e.Author()}, plain)
 	ok(x.w.t, err)
 	return s

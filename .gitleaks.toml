@@ -24,3 +24,9 @@ regexes = [
   '''passkey id=00112233445566778899aabbccddeeff rp="example.org"''',
   '''encKeyValidation_DO_NOT_EDIT` before `data` is decrypted''',
 ]
+
+[[allowlists]]
+description = "Browser extension (spec/14, OI-131): the public RSA key that pins the development id of the unpacked Chromium extension (a public key, no secret)"
+paths = [
+  '''extension/manifest\.browsers\.json''',
+]

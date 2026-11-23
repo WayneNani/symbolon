@@ -98,6 +98,8 @@ type Share struct {
 	Account ID
 	Role    logs.Role
 	Via     []ID
+	Until   uint64 // temporary grant: the time from which it is expired (15 TG-1); 0 for a permanent grant
+	Request *Hash  // the access request the grant answers (15 AR-4), or nil
 }
 
 // Grant grants a vault to accounts (05 §8, VL-3), in one operation: each account becomes a contact (tofu if it was
@@ -183,14 +185,19 @@ func (e *Engine) grant(ctx context.Context, w *ClientState, d *account.Device, v
 	if len(shares) == 0 {
 		return nil
 	}
-	identity, err := identityOf(d)
-	if err != nil {
+	if _, err := identityOf(d); err != nil {
 		return err
 	}
-	v := e.vault(vault)
 	if err := e.loadVaultKeys(ctx, w, d, vault); err != nil {
 		return err
 	}
+	return e.grantLoaded(ctx, w, d, vault, shares)
+}
+
+// grantLoaded appends the grants of shares to a vault whose log and keys were loaded in this operation.
+func (e *Engine) grantLoaded(ctx context.Context, w *ClientState, d *account.Device, vault ID, shares []Share) error {
+	identity, _ := identityOf(d) // checked by the caller
+	v := e.vault(vault)
 	if err := noMachines(v.log); err != nil {
 		return err
 	}
@@ -216,7 +223,8 @@ func (e *Engine) grant(ctx context.Context, w *ClientState, d *account.Device, v
 			must(cbor.Marshal(logs.TKPayload{First: 0, TKs: tks}))))
 		ref := peer.Ref()
 		en := e.nextEntry(scratch, logs.TypeGrant, logs.GrantBody{Principal: logs.Principal{Account: &ref},
-			Bundle: logs.KeyOf(bundle), Role: s.Role, Epoch: epoch, Envelope: logs.HashOf(env), Via: s.Via}, orgRef, identity)
+			Bundle: logs.KeyOf(bundle), Role: s.Role, Epoch: epoch, Envelope: logs.HashOf(env), Via: s.Via, Until: s.Until,
+			Request: s.Request}, orgRef, identity)
 		if err := scratch.Append(en); err != nil {
 			return err
 		}
@@ -472,6 +480,9 @@ func (e *Engine) loadVaultKeys(ctx context.Context, w *ClientState, d *account.D
 	}
 	if _, err := e.vaultPolicy(v.log); err != nil {
 		return err // 13 PO-4…PO-6: the org's policy excludes this client or device
+	}
+	if err := e.grantAllows(vault, v.log); err != nil {
+		return err // 15 TG-5: the own temporary grant has expired
 	}
 	if err := e.LoadAKChain(ctx, d); err != nil {
 		return err

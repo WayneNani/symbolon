@@ -31,28 +31,30 @@ const (
 // ClientState is the persistent client state of one holder (spec 07 §2, extended for OI-24 by the per-vault seen
 // ik_kids and per-author positions in HeadState, for OI-45 by the follow-ups of interrupted operations, and for
 // OI-40 by the copy of the own account log's acknowledged entries, AccountLog, 07 CS-13, and for OI-140 by the
-// removed authorities still to revoke at the server, Revocations, 05 RV-5).
+// removed authorities still to revoke at the server, Revocations, 05 RV-5, and for AP 3.10 by the first sights of
+// break-glass requests, BreakGlass, 15 BG-4).
 type ClientState struct {
-	V           uint64          `cbor:"v"`
-	Holder      ID              `cbor:"holder"`
-	Account     logs.AccountRef `cbor:"account"`
-	Server      string          `cbor:"server"`
-	Joined      string          `cbor:"joined"`
-	Status      string          `cbor:"status"`
-	MinVersion  uint64          `cbor:"min_version"`
-	AKEpoch     uint64          `cbor:"ak_epoch"`
-	Logs        Logs            `cbor:"logs"`
-	Heads       []HeadState     `cbor:"heads"`
-	Peers       []Pin           `cbor:"peers"`
-	Orgs        []OrgPin        `cbor:"orgs"`
-	Machines    []MachinePin    `cbor:"machines"`
-	Gossip      []GossipSeen    `cbor:"gossip"`
-	Switches    []Switch        `cbor:"switches,omitempty"`
-	Outbox      []Followup      `cbor:"outbox,omitempty"`
-	Revocations []ID            `cbor:"revocations,omitempty"`
-	AccountLog  [][]byte        `cbor:"account_log,omitempty"`
-	Emergency   []EmergencySeen `cbor:"emergency,omitempty"`
-	Counter     uint64          `cbor:"counter"`
+	V           uint64           `cbor:"v"`
+	Holder      ID               `cbor:"holder"`
+	Account     logs.AccountRef  `cbor:"account"`
+	Server      string           `cbor:"server"`
+	Joined      string           `cbor:"joined"`
+	Status      string           `cbor:"status"`
+	MinVersion  uint64           `cbor:"min_version"`
+	AKEpoch     uint64           `cbor:"ak_epoch"`
+	Logs        Logs             `cbor:"logs"`
+	Heads       []HeadState      `cbor:"heads"`
+	Peers       []Pin            `cbor:"peers"`
+	Orgs        []OrgPin         `cbor:"orgs"`
+	Machines    []MachinePin     `cbor:"machines"`
+	Gossip      []GossipSeen     `cbor:"gossip"`
+	Switches    []Switch         `cbor:"switches,omitempty"`
+	Outbox      []Followup       `cbor:"outbox,omitempty"`
+	Revocations []ID             `cbor:"revocations,omitempty"`
+	AccountLog  [][]byte         `cbor:"account_log,omitempty"`
+	Emergency   []EmergencySeen  `cbor:"emergency,omitempty"`
+	BreakGlass  []BreakGlassSeen `cbor:"breakglass,omitempty"`
+	Counter     uint64           `cbor:"counter"`
 }
 
 // Switch records a fork resolution the user accepted on this holder (FR-5, Engine.AcceptResolution): the own
@@ -173,6 +175,9 @@ func DecodeState(b []byte) (*ClientState, error) {
 		return nil, ErrState
 	}
 	if !ascending(s.Emergency, emergencyKey) {
+		return nil, ErrState
+	}
+	if !ascending(s.BreakGlass, breakGlassKey) {
 		return nil, ErrState
 	}
 	if !ascending(s.Revocations, idKey) {

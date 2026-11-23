@@ -6,7 +6,8 @@
 // (8 open pairings per account, 10 recovery fetches per account and hour). It never inspects content, so honest
 // flows succeed and every lie is the harness's doing.
 //
-// Emergency access (spec/12 §8) follows server/ except for the sign-in gate (emergency.go).
+// Emergency access (spec/12 §8) follows server/ except for the sign-in gate (emergency.go). Access requests (spec/15
+// §4) follow server/ (access.go).
 //
 // Share links (spec/08 §5) follow server/: strict meta, expiry, view limit, deletion with the last view, lock after
 // 10 wrong access secrets, revocation by the owner (sharelink.go).
@@ -152,6 +153,8 @@ type Server struct {
 	// emergency access (emergency.go)
 	emSetups   map[[32]byte]*emSetup
 	emRequests map[logs.ID]*emRequest
+	// access requests (access.go)
+	requests []*accessReq
 }
 
 // New returns an empty server with the given clock (seconds).

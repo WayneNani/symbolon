@@ -69,6 +69,9 @@ func (e *Engine) syncVault(ctx context.Context, w *ClientState, id ID) ([]*items
 	if _, err := e.vaultPolicy(v.log); err != nil {
 		return nil, err // 13 PO-4…PO-6: the org's policy excludes this client or device
 	}
+	if err := e.grantAllows(id, v.log); err != nil {
+		return nil, err // 15 TG-5: the own temporary grant has expired
+	}
 	return e.syncHeads(ctx, w, id, v)
 }
 

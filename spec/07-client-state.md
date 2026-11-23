@@ -39,7 +39,7 @@ ClientState = {
   ?emergency:  [ { request: hash, owner: id, authority: id, seen: uint, released: bool } ],
                                                                     # emergency requests this holder validated as
                                                                     #   trustee: first sight on its own clock (12 EA-14)
-  ?breakglass: [ { request: hash, vault: id, responder: id, setup: uint, seen: uint } ],
+  ?breakglass: [ { request: hash, vault: id, responder: id, setup: uint, seen: uint, expiry: uint } ],
                                                                     # break-glass requests this holder validated as a
                                                                     #   vault admin: first sight on its own clock and
                                                                     #   the seq of the setup in force (15 BG-4)

@@ -70,6 +70,9 @@ func TestDecodeState(t *testing.T) {
 		"emergency-unsorted": func(s *sync.ClientState) {
 			s.Emergency = []sync.EmergencySeen{{Request: logs.Hash{2}}, {Request: logs.Hash{1}}}
 		},
+		"breakglass-unsorted": func(s *sync.ClientState) {
+			s.BreakGlass = []sync.BreakGlassSeen{{Request: logs.Hash{2}}, {Request: logs.Hash{1}}}
+		},
 	}
 	for name, fn := range cases {
 		s, err := sync.DecodeState(good.Encode())

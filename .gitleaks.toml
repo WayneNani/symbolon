@@ -14,3 +14,13 @@ description = "Test-only SSH keys generated with ssh-keygen for the parser tests
 paths = [
   '''core/crypto/testdata/ssh/.*''',
 ]
+
+[[allowlists]]
+description = "Import (spec/11): prose and test goldens with the word key next to a hex or identifier (no secrets)"
+regexTarget = "line"
+regexes = [
+  '''keyLen > MaxArgon2Key''',
+  '''bitwardenKey derives the file key''',
+  '''passkey id=00112233445566778899aabbccddeeff rp="example.org"''',
+  '''encKeyValidation_DO_NOT_EDIT` before `data` is decrypted''',
+]

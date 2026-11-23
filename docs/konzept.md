@@ -91,7 +91,7 @@ laufen:
 | Leak-Prüfung (HIBP) | Netzwerk | k-Anonymität, aus dem Client | an |
 | Freigabe-Links nach außen (Phase 2), Anfrage-Links und E-Mail-Bestätigung (Phase 3) | öffentlicher Endpunkt, Empfänger-Webseite vom Server, SMTP | eigener Dienst `symbolon-share` mit statischer Seite, Schlüssel nur im Fragment, optional Passwort, Rate Limit (7.8) | nicht installiert; wenn installiert: Familie an, Team per Richtlinie |
 | Notfallzugriff (Phase 3) | Missbrauch durch Vertrauenspersonen | Shamir k-von-n (k ≥ 2), Wartezeit, Widerspruch | aus |
-| SSH-Agent (Phase 4) | lokaler Socket | Bestätigung pro Nutzung | aus |
+| SSH-Agent (Phase 2) | lokaler Socket | eigener, nur lesender Agent; Peer-UID-Prüfung, Bestätigung pro Nutzung, Weiterleitung gesperrt (`docs/plan-ssh-agent.md`) | aus, pro Schlüssel einschalten |
 | Broker | Dienst mit Schlüsseln | eigenes Programm, eigene VM | nicht installiert |
 | IdP-Richtlinie | weiterer Vertrauensanker | nur Zugang, nie Schlüssel | aus |
 
@@ -638,8 +638,8 @@ sofort widerrufen. Ein Passwort ist hier nicht nötig, denn wer einreicht, kann 
 | Shell, Skripte | `symbolon run --env prod -- cmd` (Umgebungsvariablen), `symbolon read <ref>`, `symbolon inject -i tpl -o datei` (Rechte 0600, tmpfs) |
 | systemd | `ExecStartPre=symbolon inject … -o /run/credentials/…` bzw. `LoadCredential=`. Lokal zwischengespeichert ist das Chiffrat, verschlüsselt mit dem Maschinenschlüssel, damit Dienste auch ohne Server starten |
 | Podman | `shell`-Secret-Treiber von Podman ruft `symbolon read` auf. Das passt direkt zu den Quadlets im Homelab |
-| SSH (Phase 4) | `symbolon ssh-agent` (Schlüssel im Tresor, Bestätigung pro Nutzung), SSH-Zertifikate über den Broker |
-| Git (Phase 4) | Commit-Signatur mit SSH-Schlüssel aus dem Agenten |
+| SSH (Phase 2, Zertifikate Phase 4) | `symbolon ssh-agent` (Schlüssel im Tresor, Bestätigung pro Nutzung); SSH-Zertifikate über den Broker in Phase 4 |
+| Git (Phase 2) | Commit-Signatur mit SSH-Schlüssel aus dem Agenten (`symbolon ssh git-setup`) |
 | Kubernetes | Provider für den External Secrets Operator (Webhook) oder eigener Controller |
 | CI (Forgejo Actions im Homelab, GitHub Actions) | siehe 8.4 |
 
@@ -718,7 +718,7 @@ Prüfung von Rollen und Signaturen. Die Oberflächen sind dünn und sehen nur fe
 **Desktop (macOS, Windows, Linux): Wails.** Go-Kern nativ, Oberfläche im Webview des Systems, eine Codebasis. Die
 Desktop-App ist auf dem Desktop der zentrale Client:
 - Schlüssel im TPM bzw. in der Secure Enclave, Entsperren mit Windows Hello, Touch ID oder Polkit/PIN
-- Brücke für die Erweiterung (später auch für den SSH-Agenten, Phase 4)
+- Brücke für die Erweiterung; SSH-Agent mit Bestätigungsdialog (Phase 2)
 - Geräte-Kopplung, Admin-Bestätigungen; Auto-Type in Desktop-Programmen ab Phase 4
 
 **Worauf die Desktop-App läuft:**
@@ -745,7 +745,7 @@ Desktop-App ist auf dem Desktop der zentrale Client:
 - Erweiterung und App verbinden sich einmal per Bestätigung in der App und vereinbaren dabei einen
   **Zuordnungsschlüssel**. Jede Nachricht ist damit authentisiert. Eine fremde Erweiterung oder ein fremder Prozess
   kommt so nicht an Einträge.
-- Den SSH-Agenten (Phase 4) stellt die App über einen eigenen Socket bereit.
+- Den SSH-Agenten (Phase 2) stellt die App über einen eigenen Socket bzw. eine Named Pipe bereit.
 
 **Bekannte Schwächen:**
 - Unter Linux kommt WebKitGTK von der Distribution; seine Sicherheitsupdates hängen an ihr.
@@ -770,7 +770,7 @@ Go, eine Binärdatei. Funktionen (Bedienung: `docs/cli.md`):
 - Einträge: `item add|get|list|edit|rm`, `totp`
 - Secrets: `vault create|list`, `run`, `read`, `inject`; Ändern über `item edit --vault`
 - Maschinen: `machine init|approve|accept|status`
-- Import und Export; `ssh-agent` ab Phase 4
+- Import und Export; `ssh-key`, `ssh-agent` und `ssh git-setup` ab Phase 2
 
 ### 9.5 Plattformen und Passkey-PRF
 
@@ -887,7 +887,7 @@ Umsetzungsplan.
 | CLI mit `run`, `read`, `inject`; Maschinenidentitäten mit Freigabe durch einen Menschen | 1 |
 | systemd, Podman-Secret-Treiber, Cache für den Ausfall des Servers | 1 |
 | ✚ Lokale Entwicklung: Ersatz für `.env`-Dateien (`symbolon run` in einem Projektordner mit `.symbolon.toml`) | 1 |
-| SSH-Agent, Git-Signatur | 4 |
+| SSH-Agent, Git-Signatur | 2 |
 | Audit pro Abruf, Ablaufdatum, Rotations-Erinnerung | 2 |
 | ✚ Secret-Scanning: Klartext-Secrets in Repos und Konfigurationen finden (z. B. über gitleaks) und in Tresore überführen | 3 |
 | Kubernetes (Provider für External Secrets) | 4 |
@@ -1111,9 +1111,9 @@ Detailliert mit Arbeitspaketen, Abhängigkeiten, Gates und Risiken: [umsetzungsp
 |---|---|---|
 | 0 | Bedrohungsmodell, Spezifikation (Entwurf 1), Testvektoren, formale Modelle M1, M2, M4, Client-Zustand. PRF-Matrix auf allen fünf Plattformen, nativer Spike mit der RP-ID `symbolon.tools`, Spikes für `gomobile` und Wails. Externes Spec-Review | Modelle bewiesen, Matrix in 9.5 bestätigt, Spikes ohne K.-o.-Kriterium |
 | 1 | Server, Go-Kern, CLI. Konto als Sigchain mit PRF-Passkey bzw. Security-Key und Recovery-Codes, Kopplung per getipptem Code, unbestätigte Geräte und Kopf-Abgleich, persönlicher Tresor, Secret Store (`run`, `read`, `inject`, Maschinen), Migrationsrahmen, Server-Härtung, Offline-Release-Schlüssel. Externes Core-Review | Ein Homelab-Dienst bezieht seine Secrets aus `symbolon`; die Tests mit bösartigem Server sind grün |
-| 2 | **Desktop-App (Wails) für macOS, Windows und Linux** und Browser-Erweiterungen über Native Messaging (ohne Passkey-Anbieter). Teilen mit Tresor-Log und Sicherheitsnummern, Gruppen im Client aufgelöst, Familien-Organisation, Anhänge, Freigabe-Links, Konto löschen, Audit pro Abruf, TUF | Du nutzt es täglich auf allen Rechnern statt des bisherigen Managers |
+| 2 | **Desktop-App (Wails) für macOS, Windows und Linux** und Browser-Erweiterungen über Native Messaging (ohne Passkey-Anbieter). Teilen mit Tresor-Log und Sicherheitsnummern, Gruppen im Client aufgelöst, Familien-Organisation, Anhänge, Freigabe-Links, Konto löschen, Audit pro Abruf, SSH-Agent und Git-Signatur, TUF | Du nutzt es täglich auf allen Rechnern statt des bisherigen Managers |
 | 3 | iOS- und Android-Apps, Credential Provider für macOS, CXP-Import. Team mit Quorum, Richtlinien und CA; Notfallzugriff mit Shamir; Anfrage-Links, E-Mail-Bestätigung, befristete Freigaben, Zugriffsanfragen, Break-Glass, Icon-Proxy | **Familie und Team können umsteigen**, weil die Handys versorgt sind |
-| 4 | Broker (OIDC, dynamische Secrets, SSH-CA), Transparenz-Log und Abgleich der Köpfe, SSH-Agent, Git-Signatur, Auto-Type, Verzeichnis-Anbindung | CI-Jobs ohne langlebige Secrets |
+| 4 | Broker (OIDC, dynamische Secrets, SSH-CA), Transparenz-Log und Abgleich der Köpfe, Auto-Type, Verzeichnis-Anbindung | CI-Jobs ohne langlebige Secrets |
 | 5 | Audit, reproduzierbare Builds durch Dritte, Version 1.0; danach Passkey-Anbieter in der Erweiterung (Linux) | Audit ohne offene kritische Befunde |
 
 ## 15. Entscheidungen und offene Fragen

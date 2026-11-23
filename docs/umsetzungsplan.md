@@ -15,9 +15,9 @@ ein Monat). Das sind Relativgrößen für einen Entwickler mit KI-Unterstützung
 |---|---|---|---|
 | **0** | Spezifikation und Machbarkeit | Belastbare Spezifikation, Risiken geklärt, Repo und CI stehen | G0: M1, M2, M4 bewiesen, Testvektoren, PRF-Matrix, Spikes grün, **externes Spec-Review** |
 | **1** | Kern, Server, CLI | Persönlicher Tresor im Terminal; Homelab-Dienste holen ihre Secrets aus Symbolon | G1: Homelab nutzt es, Harness grün, Wiederherstellung getestet, **externes Core-Review** |
-| **2** | Desktop, Browser, Teilen, Familie | Täglicher Einsatz auf allen Rechnern; Teilen in der Familie, Freigabe-Links | G2: Ersetzt den bisherigen Manager am Desktop; Review der Teilen-Protokolle |
+| **2** | Desktop, Browser, Teilen, Familie | Täglicher Einsatz auf allen Rechnern; Teilen in der Familie, Freigabe-Links, SSH-Agent und Git-Signatur | G2: Ersetzt den bisherigen Manager am Desktop; Review der Teilen-Protokolle |
 | **3** | Mobil und Team | iOS und Android mit Autofill; Team mit Quorum, Richtlinien, Notfallzugriff, Anfrage-Links | G3: Familie und Team sind umgestiegen |
-| **4** | Broker, Transparenz, Desktop-Werkzeuge | CI ohne langlebige Secrets, Kubernetes, SSH-Agent, Agenten-Freigaben | G4: CI und Kubernetes produktiv |
+| **4** | Broker, Transparenz, Desktop-Werkzeuge | CI ohne langlebige Secrets, Kubernetes, SSH-Zertifikate, Agenten-Freigaben | G4: CI und Kubernetes produktiv |
 | **5** | Härtung und Version 1.0 | Vollständiges Audit, öffentliche Ankündigung | G5: Audit ohne offene kritische Befunde |
 
 ```
@@ -125,8 +125,11 @@ Ziel: Symbolon ersetzt deinen bisherigen Passwortmanager am Desktop. Teilen in d
 | 2.8 | **Gesundheit:** HIBP mit k-Anonymität, schwache und mehrfach genutzte Passwörter, Hinweise auf Passkey- und 2FA-fähige Seiten aus lokal gespeicherten Listen. Kein Icon-Proxy (Phase 3) | M | 2.1 |
 | 2.9 | **Konto löschen und Datenexport (DSGVO), Audit pro Abruf:** Löschung im Server mit dem, was für geteilte Logs bleiben muss (OI-5); Audit jedes Abrufs im Server, Ansicht für Tresor-Admins | M | 1.1, 2.5 |
 | 2.10 | **Release-Technik:** Notarisierung (Apple), Authenticode (Windows), Flatpak, Stores der Erweiterungen, GitHub-Environments mit Freigabe; **Auto-Update mit TUF** (`go-tuf`, Offline-Root, Schwellwert, Schutz gegen Rollback) | M | 2.2, 2.4, 1.10 |
+| 2.11 | **SSH-Schlüssel und SSH-Agent in Kern und CLI** (`docs/plan-ssh-agent.md`): eigener, nur lesender Agent (`core/sshagent`), Schlüssel erzeugen, importieren, exportieren, Agent-Regeln im Eintrag, `symbolon ssh-agent` mit Bestätigung über `SSH_ASKPASS`, Git-Signatur (`ssh git-setup`), Interop-Tests mit OpenSSH und Git | L | 1.3 |
+| 2.12 | **SSH-Agent in der Desktop-App:** Agent im App-Prozess, Bestätigungsdialog (optional Touch ID, Windows Hello, Polkit), Eintragsansicht und Signatur-Protokoll, Named Pipe unter Windows, Sperren mit Bildschirmsperre | M | 2.2, 2.11 |
 
-**Gate G2:** Du nutzt Symbolon täglich auf allen Rechnern. Harness für Teilen, Gruppen und Links grün. Review der
+**Gate G2:** Du nutzt Symbolon täglich auf allen Rechnern. Harness für Teilen, Gruppen und Links grün. Der SSH-Agent
+ersetzt den von KeePassXC (Interop-Tests mit OpenSSH und Git grün). Review der
 Teilen-Protokolle (Freigaben, Gruppen-Expansion, Freigabe-Links) mit erledigten Befunden. Erst danach geteilte
 wertvolle Secrets.
 
@@ -157,7 +160,7 @@ Ziel: Familie und Team steigen um.
 |---|---|---|
 | 4.1 | **`symbolon-broker`:** OIDC für GitHub und Forgejo Actions, kurzlebige Secrets, dynamische Postgres-Nutzer, SSH-CA | XL |
 | 4.2 | **Transparenz-Log** für Identitätsschlüssel; Abgleich der Köpfe mit Kontakten oder einem Zeugen (auch für Wiederherstellung nach Totalverlust) | L |
-| 4.3 | **Desktop-Werkzeuge:** SSH-Agent mit Bestätigung, Git-Signatur, Auto-Type | M |
+| 4.3 | **Desktop-Werkzeuge:** Auto-Type (SSH-Agent und Git-Signatur sind nach Phase 2 vorgezogen: 2.11, 2.12) | M |
 | 4.4 | **Richtlinie „IdP erforderlich“** (OIDC) und Verzeichnis-Vorschläge (LLDAP, SCIM) | M |
 | 4.5 | **Kubernetes:** Provider für den External Secrets Operator | M |
 | 4.6 | **KI-Agenten:** Freigabe pro Nutzung per Push; Proxy, der Zugangsdaten erst auf dem Weg ins Netz einsetzt | M |
@@ -197,7 +200,7 @@ Für die Aufteilung auf mehrere Sitzungen oder Mitwirkende; innerhalb einer Phas
 |---|---|
 | 0 | 0.3 · 0.4 · 0.5 · 0.6 · 0.7 · 0.8 · 0.10 (0.2 bündelt die Ergebnisse, 0.12 danach) |
 | 1 | 1.1 + 1.8 (Server, Betrieb) · 1.2 → 1.3 (Kern) · 1.7 (Harness) · 1.10 (Release) — 1.4 bis 1.6 und 1.9 danach, 1.11 am Ende |
-| 2 | 2.1 (UI) · 2.5 (Teilen) · 2.7 (Links) · 2.8 (Gesundheit) · 2.9 (DSGVO, Audit) — 2.2 → 2.3/2.4 nacheinander |
+| 2 | 2.1 (UI) · 2.5 (Teilen) · 2.7 (Links) · 2.8 (Gesundheit) · 2.9 (DSGVO, Audit) · 2.11 (SSH-Agent, Kern und CLI) — 2.2 → 2.3/2.4/2.12 nacheinander |
 | 3 | 3.2 + 3.3 (Apple) · 3.4 (Android) · 3.5 + 3.6 + 3.10 (Team, Notfall) · 3.7 (Import) · 3.9 (Links) |
 
 ## Risiken

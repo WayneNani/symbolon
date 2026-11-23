@@ -112,12 +112,51 @@ HeadState = { vault: id, seq: uint, hash: hash,                   # the 07 head 
 - `ik_kids` is a byte string rather than an array so that vaults with more than 65 536 revisions in their history
   stay within the CBOR element limit (EN-6); the state document itself is bounded by 16 MiB.
 
+### 2.4 Platform secret of the desktop app (OI-38, Linux)
+
+The desktop app is a device authority of its own with its own data directory; it never shares a data directory with
+the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (`internal/keystore`, interface
+`Store`); `KEK_dev`, the wraps of §2.2 and the sealed saved device (CS-12) are derived and stored as in the CLI.
+
+- KS-1 (Secret Service): on Linux the default key store is the Secret Service (`org.freedesktop.secrets` on the
+  session bus). The secret is an item with the attributes `{application: "tools.symbolon.desktop", store: <store
+  id>}` (`store id` = 16 random bytes in hex, chosen at setup and kept in clear in the device record) in a
+  **dedicated collection** labelled `Symbolon`, never in the default (login) collection. The app creates the
+  collection at setup; the keyring daemon asks the user for its password in its own prompt.
+- KS-2 (presence): the collection is kept locked. To read the secret the app calls `Unlock` on the collection (the
+  daemon shows its own prompt, outside the app's process: this is the user presence of DV-3), reads the item and
+  calls `Lock` on the collection right after, also when the read failed. A dismissed prompt is `cancelled`; the
+  app retries only on a new user action.
+- KS-3 (transport): the session uses the `plain` algorithm. The session bus is a channel of the same user; the
+  optional DH session encryption of the Secret Service API protects nothing against that user and would need
+  primitives outside `core/crypto`.
+- KS-4 (storage): the device registers `storage = "software"` (DV-2): the secret is protected by the keyring
+  password and the daemon's lock, not by hardware.
+- KS-5 (lock): the app drops the platform secret right after deriving `KEK_dev`, and drops `KEK_dev`, the device
+  keys, AK, the TKs, `K_state` and every decrypted item when it locks: after an idle time without a call from the
+  UI (default 5 minutes), when the session is locked or the system prepares to sleep (logind `Lock`,
+  `LockedHint`, `PrepareForSleep`), or on the user's request. Unlocking repeats KS-2. Values copied to the
+  clipboard are cleared after 30 s or at the lock, but only while the clipboard still holds them.
+- KS-6 (fallback): a 0600 file next to the device record, as in the CLI, only if the user explicitly selects it
+  (`SYMBOLON_KEY_STORE=file`). The app never falls back on its own: without a Secret Service and without that
+  setting it refuses setup. Such a device registers `"software"` as well, and the app shows that the key is in a
+  file.
+- KS-7 (limits): a process of the same user can call `Unlock` as well (the user sees the prompt and can refuse it),
+  can read the item in the short time the collection is open and can read the app's memory while it is unlocked:
+  a compromised endpoint stays outside the threat model (00). If the user lets the daemon unlock the collection at
+  login or gives it an empty password, the presence check is gone; `docs/desktop.md` says so. Other platforms
+  (macOS Keychain with a Secure Enclave key, Windows with a TPM key and Windows Hello) and a TPM2 store on Linux
+  implement the same interface later (OI-71, OI-72).
+- KS-8 (local preferences): favourites are a device-local preference, not part of the item (no format change): a
+  file `favorites` of the data directory holds `CAEAD(K_state, "client-state", {holder, file: "favorites",
+  counter: 0}, CBOR [item id, …])` (CS-2), the ids sorted, at most 4096.
+
 ## 3. Protection
 
 - CS-2: the state file and every local cache file (log entries, signed heads, item blobs, envelopes, the decrypted
   search index) are encrypted as `CAEAD(K_state, "client-state", {holder, file: text, counter: uint}, content)`.
   `file` names the file ("state", "log/<kind>/<id>", "blobs/<vault>", "index", "health" for the
-  health-check cache of 10 HE-22, written with counter 0); `counter` is the state's write counter
+  health-check cache of 10 HE-22, "favorites" for the desktop app's favourites of KS-8, both written with counter 0); `counter` is the state's write counter
   at the time of writing.
 - CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is
   reachable. It is wrapped under `KEK_dev` only.

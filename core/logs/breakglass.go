@@ -93,7 +93,7 @@ func (v *VaultLog) granted(seq uint64, principal ID, request *Hash) {
 	if request != nil {
 		v.requests[*request] = seq
 	}
-	if bg := v.setupAt(principal, seq-1); bg != nil {
+	if bg := v.openSetup(principal); bg != nil {
 		bg.End = seq
 	}
 }
@@ -124,15 +124,14 @@ func (v *VaultLog) breakGlass(e *Entry, o *OrgLog) error {
 	if err := orgMember(e, "BG-1", o, b.Responder, acct); err != nil {
 		return err
 	}
-	cur := e.Seq - 1
 	id := b.Responder.Account
-	if v.roleAt(id, cur) != RoleNone {
+	if v.roleAt(id, e.Seq-1) != RoleNone {
 		return fail("BG-1", e.Seq, ErrMalformed)
 	}
-	if v.setupAt(id, cur) != nil {
+	if v.openSetup(id) != nil {
 		return fail("BG-1", e.Seq, ErrMalformed)
 	}
-	if len(v.setupsAt(cur)) >= MaxBreakGlassSetups {
+	if v.openSetups() >= MaxBreakGlassSetups {
 		return fail("BG-1", e.Seq, ErrMalformed)
 	}
 	v.setups = append(v.setups, &BreakGlass{BreakGlassBody: b, Seq: e.Seq})
@@ -164,12 +163,36 @@ func (v *VaultLog) endBreakGlass(e *Entry) error {
 	if err := decodeBody(e, "LV-3", &b); err != nil {
 		return err
 	}
-	bg := v.setupAt(b.Responder, e.Seq-1)
+	bg := v.openSetup(b.Responder)
 	if bg == nil {
 		return fail("BG-2", e.Seq, ErrMalformed)
 	}
 	bg.End = e.Seq
 	return nil
+}
+
+// openSetup returns the setup of a responder that no entry of the copy ended (active after the last entry), or nil.
+func (v *VaultLog) openSetup(responder ID) *BreakGlass {
+	for _, bg := range v.setups {
+		if bg.Responder.Account != responder {
+			continue
+		}
+		if bg.End == 0 {
+			return bg
+		}
+	}
+	return nil
+}
+
+// openSetups returns the number of setups that no entry of the copy ended.
+func (v *VaultLog) openSetups() int {
+	n := 0
+	for _, bg := range v.setups {
+		if bg.End == 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // setupAt returns the setup of a responder active after entry s, or nil.

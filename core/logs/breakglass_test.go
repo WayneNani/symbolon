@@ -69,6 +69,7 @@ func TestTemporaryGrantRules(t *testing.T) {
 		valid bool
 	}{
 		{"until_at_time", func(_ *world, b *GrantBody) { b.Until = tm }, tm, ErrMalformed, "TG-1", false},
+		{"until_before_time", func(_ *world, b *GrantBody) { b.Until = tm - 1 }, tm, ErrMalformed, "TG-1", false},
 		{"until_after_time", func(_ *world, b *GrantBody) { b.Until = tm + 1 }, tm, nil, "", true},
 		{"until_max", func(_ *world, b *GrantBody) { b.Until = tm + MaxGrantLifetime }, tm, nil, "", true},
 		{"until_beyond_max", func(_ *world, b *GrantBody) { b.Until = tm + MaxGrantLifetime + 1 }, tm, ErrMalformed, "TG-1", false},

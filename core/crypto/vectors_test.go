@@ -329,10 +329,3 @@ func TestVectorsShamir(t *testing.T) {
 		return nil
 	})
 }
-
-func itoa(i int) string {
-	if i < 10 {
-		return string(rune('0' + i))
-	}
-	return string(rune('0'+i/10)) + string(rune('0'+i%10))
-}

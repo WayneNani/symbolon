@@ -53,6 +53,10 @@ store as of an earlier write, `Fork` routes clients to a branch, for example `me
 | `StaleIdentity(account)` | withholds a peer's `rotate` or injects objects signed by its old identity | AN-1, AN-2 |
 | `Pairing(mitm)` | replaces U, the envelope, the head or the account id in a pairing or confirmation session | C2, F1 (PR-1, PR-2, CF-1…CF-3) |
 
+Share links (08) are not part of `sync.Transport`: `harness.Server.ShareLinks(client, account)` gives a client the
+create, revoke and open calls (`OpCreateShareLink`, `OpRevokeShareLink`, `OpOpenShareLink`); the open response is
+`Payload.Bytes = [meta, blob]`, so every mutation above applies to it (`TestRule_A13_ShareLink`).
+
 ## Assertions
 
 Every scenario states the expected typed error from the client API, for example `logs.ErrUnauthorised`,

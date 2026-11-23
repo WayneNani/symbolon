@@ -17,6 +17,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
 | [05-protocols.md](05-protocols.md) | Account creation, unlock, pairing, head confirmation, recovery, rotation, sharing, machines, links, models and gates |
 | [06-attack-matrix.md](06-attack-matrix.md) | Every attack from Scarlata et al. (USENIX Security 2026) and every own rule → test |
 | [07-client-state.md](07-client-state.md) | Persistent client state: HWMs, heads, pins, confirmation status, handover, machine cache, cross-check |
+| [08-share-links.md](08-share-links.md) | External share links (phase 2): link format, key schedule with password binding, meta and content, server enforcement, recipient page, model M6 |
 | [harness.md](harness.md) | Malicious-server test harness |
 | [formal/](formal/README.md) | ProVerif models M1–M7 |
 | [test-vectors/](test-vectors/README.md) | Test vector files and format |

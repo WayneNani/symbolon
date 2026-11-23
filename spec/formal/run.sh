@@ -2,12 +2,23 @@
 # Runs every ProVerif model in spec/formal and fails if any query is not proven.
 # Each model states its expected results in comments of the form:  (* EXPECT: <query-substring> => true|false *)
 # Queries marked "=> false" are intentional sanity checks (e.g. that an attack is found without a mitigation).
+# Usage: ./run.sh [model.pv ...]   (no arguments: every *.pv in this directory)
 set -euo pipefail
 cd "$(dirname "$0")"
 # Command used to run ProVerif; locally e.g. PROVERIF="distrobox-host-exec podman run --rm -v $PWD:/work:Z localhost/symbolon-proverif:latest"
 PROVERIF="${PROVERIF:-proverif}"
 shopt -s nullglob
-models=(*.pv)
+# Models every full run must find (a deleted or renamed model fails the suite instead of silently passing).
+required=(m1-pairing.pv m2-signcryption.pv m3-fork-old-rules.pv m3-fork-resolution.pv m3-log-authorisation.pv
+  m4-authorities-recovery.pv m5-epochs.pv m6-share-link.pv)
+if [ "$#" -gt 0 ]; then
+  models=("$@")
+else
+  models=(*.pv)
+  for r in "${required[@]}"; do
+    [ -f "$r" ] || { echo "FAIL: required model $r is missing"; exit 1; }
+  done
+fi
 if [ "${#models[@]}" -eq 0 ]; then echo "no models"; exit 0; fi
 fail=0
 for m in "${models[@]}"; do

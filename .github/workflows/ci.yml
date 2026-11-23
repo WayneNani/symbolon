@@ -151,6 +151,67 @@ jobs:
       - name: Build
         run: npm run build
 
+  # Desktop app (AP 2.2, docs/desktop.md), Linux: the desktop module (own go.mod, cgo with GTK 3 and WebKitGTK 4.1)
+  # with the UI bundle embedded; D-Bus adapter tests against a private dbus-daemon; headless smoke start under Xvfb.
+  # The release build is the container build (make desktop, tools/desktop/Containerfile).
+  desktop-linux:
+    runs-on: ubuntu-24.04
+    env:
+      SYMBOLON_REQUIRE_DBUS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: desktop/go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ui/.nvmrc
+          package-manager-cache: false
+      - name: GTK, WebKitGTK and the test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev dbus-daemon dbus-x11 xvfb x11-utils
+      - name: UI bundle of the desktop entry
+        working-directory: ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build:desktop
+          rm -rf ../desktop/frontend/dist/assets
+          cp -r dist-desktop/assets ../desktop/frontend/dist/
+          cp dist-desktop/desktop.html ../desktop/frontend/dist/index.html
+      - name: Vet and test the desktop module
+        run: make desktop-check
+      - name: Condition coverage of the desktop module (gobco, 95 %)
+        run: make desktop-condcov
+      - name: Build
+        working-directory: desktop
+        run: go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -tags desktop,production,webkit2_41 -o symbolon-desktop .
+      - name: Headless smoke start
+        run: tools/desktop/smoke.sh desktop/symbolon-desktop
+
+  # macOS and Windows desktop builds are not set up yet (OI-71: key stores, signing, a Mac runner). Until then this
+  # job only checks that the platform-independent client packages of the app compile for both systems.
+  desktop-cross:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Cross-compile the app logic for darwin and windows
+        run: |
+          for os in darwin windows; do
+            for arch in amd64 arm64; do
+              GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build ./internal/vaultapp/... ./internal/keystore/... ./core/...
+            done
+          done
+
   # Recipient page of share links (spec/08 §7): no lifecycle scripts, lint (attack-surface rules), strict typecheck,
   # tests with axe, the Go/WebCrypto vector cross-check and the coverage gate, then the reproducible build compared
   # with the published hashes in share/SHA256SUMS.

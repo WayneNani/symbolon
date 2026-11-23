@@ -12,7 +12,12 @@ import (
 
 // TestCSPMatchesUI compares the header policy with the policy the UI build puts into its <meta> tag.
 func TestCSPMatchesUI(t *testing.T) {
-	src, err := os.ReadFile("../../../ui/vite.config.ts")
+	// Relative to the package; gobco runs the test in a copy of the module, there SYMBOLON_REPO names the checkout.
+	path := "../../../ui/vite.config.ts"
+	if repo := os.Getenv("SYMBOLON_REPO"); repo != "" {
+		path = repo + "/ui/vite.config.ts"
+	}
+	src, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}

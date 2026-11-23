@@ -132,10 +132,11 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
   primitives outside `core/crypto`.
 - KS-4 (storage): the device registers `storage = "software"` (DV-2): the secret is protected by the keyring
   password and the daemon's lock, not by hardware.
-- KS-5 (lock): the app drops the platform secret right after deriving `KEK_dev`, and drops `KEK_dev`, the device
-  keys, AK, the TKs, `K_state` and every decrypted item when it locks: after an idle time without a call from the
-  UI (default 5 minutes), when the session is locked or the system prepares to sleep (logind `Lock`,
-  `LockedHint`, `PrepareForSleep`), or on the user's request. Unlocking repeats KS-2. Values copied to the
+- KS-5 (lock): the platform secret, `KEK_dev`, the device keys, AK, the TKs, `K_state` and every decrypted item
+  exist in memory only while the app is unlocked; it drops them (and overwrites the buffers it owns) when it locks:
+  after an idle time without a call from the UI (default 5 minutes), when the session is locked or the system
+  prepares to sleep (logind `Lock`, `LockedHint`, `PrepareForSleep`), or on the user's request. Unlocking repeats
+  KS-2. Values copied to the
   clipboard are cleared after 30 s or at the lock, but only while the clipboard still holds them.
 - KS-6 (fallback): a 0600 file next to the device record, as in the CLI, only if the user explicitly selects it
   (`SYMBOLON_KEY_STORE=file`). The app never falls back on its own: without a Secret Service and without that
@@ -156,7 +157,8 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
 - CS-2: the state file and every local cache file (log entries, signed heads, item blobs, envelopes, the decrypted
   search index) are encrypted as `CAEAD(K_state, "client-state", {holder, file: text, counter: uint}, content)`.
   `file` names the file ("state", "log/<kind>/<id>", "blobs/<vault>", "index", "health" for the
-  health-check cache of 10 HE-22, "favorites" for the desktop app's favourites of KS-8, both written with counter 0); `counter` is the state's write counter
+  health-check cache of 10 HE-22, "favorites" for the desktop app's favourites of KS-8, both written with
+  counter 0); `counter` is the state's write counter
   at the time of writing.
 - CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is
   reachable. It is wrapped under `KEK_dev` only.

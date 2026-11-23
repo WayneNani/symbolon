@@ -1,0 +1,59 @@
+# Reproducible build of the Symbolon desktop app for Linux amd64 (AP 2.2, docs/desktop.md): debian 13 with the
+# GTK 3 and WebKitGTK 4.1 headers, Go and Node pinned by version and SHA-256. The build runs the desktop module's
+# tests (D-Bus adapters against a private dbus-daemon), builds the UI bundle with npm ci from the lockfile (no
+# install scripts), embeds it and starts the binary headless under Xvfb (smoke test).
+#
+#   make desktop        (PODMAN="distrobox-host-exec podman" inside a distrobox)
+#
+# The context is the repository root, filtered by tools/desktop/desktop.dockerignore (podman build --ignorefile).
+# The binary is linked against the distribution's GTK and WebKitGTK (dynamic); its Go part is built with
+# -trimpath, without VCS stamping and with an empty build id, so it does not depend on the build directory.
+
+# debian:13 (trixie), multi-arch index digest
+FROM docker.io/library/debian:13@sha256:0d01188e8dd0ac63bf155900fad49279131a876a1ea7fac917c62e87ccb2732d AS build
+
+ARG GO_VERSION=1.27.4
+ARG GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+ARG NODE_VERSION=24.22.2
+ARG NODE_SHA256=48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates curl xz-utils gcc libc6-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
+      dbus-daemon dbus-x11 xvfb x11-utils \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSLo /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" \
+ && echo "${GO_SHA256}  /tmp/go.tgz" | sha256sum -c - \
+ && tar -C /usr/local -xzf /tmp/go.tgz && rm /tmp/go.tgz \
+ && curl -fsSLo /tmp/node.txz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+ && echo "${NODE_SHA256}  /tmp/node.txz" | sha256sum -c - \
+ && mkdir /usr/local/node && tar -C /usr/local/node --strip-components=1 -xJf /tmp/node.txz && rm /tmp/node.txz
+
+ENV PATH=/usr/local/go/bin:/usr/local/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    GOTOOLCHAIN=local GOFLAGS=-p=4 CGO_ENABLED=1 SYMBOLON_REQUIRE_DBUS=1
+WORKDIR /src
+
+# Dependencies first (cached layers): Go modules of both modules, npm packages from the lockfile.
+COPY go.mod go.sum ./
+COPY desktop/go.mod desktop/go.sum desktop/
+RUN cd desktop && go mod download
+COPY ui/package.json ui/package-lock.json ui/.npmrc ui/
+RUN cd ui && npm ci --ignore-scripts
+
+COPY . .
+RUN cd ui && npm run build:desktop \
+ && rm -rf ../desktop/frontend/dist/assets ../desktop/frontend/dist/index.html \
+ && cp -r dist-desktop/assets ../desktop/frontend/dist/ \
+ && cp dist-desktop/desktop.html ../desktop/frontend/dist/index.html
+RUN cd desktop \
+ && go vet -tags desktop,production,webkit2_41 ./... \
+ && go test -count=1 ./... \
+ && go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -tags desktop,production,webkit2_41 \
+      -o /out/symbolon-desktop . \
+ && sha256sum /out/symbolon-desktop
+RUN tools/desktop/smoke.sh /out/symbolon-desktop
+
+# Only the binary: podman build --target binaries --output type=local,dest=out/desktop
+FROM scratch AS binaries
+COPY --from=build /out/ /

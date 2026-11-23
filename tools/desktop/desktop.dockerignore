@@ -1,0 +1,18 @@
+# Build context of tools/desktop/Containerfile: the Go modules the app is built from, the UI and the smoke test.
+*
+!go.mod
+!go.sum
+!core/
+!api/
+!internal/
+!desktop/
+!ui/
+!tools/desktop/smoke.sh
+ui/node_modules/
+ui/dist/
+ui/dist-desktop/
+ui/coverage/
+desktop/frontend/dist/assets/
+desktop/frontend/dist/index.html
+desktop/symbolon-desktop
+**/testdata/fuzz/

@@ -22,6 +22,9 @@ specification in `spec/`.
 | `internal/testvectors` | Generator for `spec/test-vectors/*.json` |
 | `server/` | API server (AGPL-3.0, see `server/LICENSE`) |
 | `cmd/symbolon` | CLI |
+| `internal/vaultapp` | Logic of the desktop app without Wails or cgo: device record, pairing, unlock and lock, sync, the narrow bindings (`Bindings`, golden-tested), clipboard clearing (`docs/desktop.md`) |
+| `internal/keystore` | Key stores of the platform secret (spec/07 §2.4): Secret Service logic over a small interface, explicit file fallback |
+| `desktop/` | Desktop app (own Go module, cgo, Wails v2): shell, D-Bus adapters (Secret Service, logind), CSP headers; built by `make desktop` in a container, checked by `make desktop-check` |
 | `ui/` | Shared React UI of the desktop app and the browser extension (own npm package, see `ui/README.md`) |
 | `share/` | Recipient page of share links (own npm package, development dependencies only, no runtime dependency; rules and reproducible build in spec/08 §6, §7, `make share-page`, `make share-verify`; same supply-chain rules as `ui/`) |
 
@@ -58,7 +61,8 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
    ≥ 95 % per package, and every decision with two or more conditions has a test table marked
    `// MC/DC: <function>: <decision>` whose rows show, for each condition, a pair that differs only in that condition
    and flips the outcome (security-relevant decisions are better split into single conditions, as in the strict
-   packages). Gates: `make condcov` (`core/client` and `cmd/symbolon` ≥ 95 %) and `make condcov-server` (every
+   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/keystore` and `internal/vaultapp`
+   ≥ 95 %) and `make condcov-server` (every
    `server/` package except `internal/e2e` and `internal/testdb`, ≥ 95 %, against a real Postgres: it refuses to run
    without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). A condition no test can reach is removed by simplifying
    the code, not by contorting a test; a failure that cannot happen with the inputs the code prepared itself (a

@@ -1,0 +1,141 @@
+# Desktop-App (`symbolon-desktop`)
+
+Stand: AP 2.2, Linux zuerst. Bei Widersprüchen gilt `spec/` (vor allem spec/07 §2.4). Entscheidungen und Begründungen:
+[entscheidungen.md](entscheidungen.md) (2026-11-23, AP 2.2).
+
+Die Desktop-App ist der Go-Kern mit der gemeinsamen React-Oberfläche aus `ui/` in der Webview des Systems
+(WebKitGTK unter Linux), verbunden über **Wails v2.17.1**. Sie ist ein **eigenes Gerät** des Kontos mit eigenem
+Datenverzeichnis und eigenem Geräteschlüssel; sie wird per Kopplungscode mit einem vorhandenen Gerät (zum Beispiel der
+CLI) verbunden.
+
+## Aufbau
+
+| Pfad | Inhalt |
+|---|---|
+| `internal/vaultapp` | Logik der App ohne Wails und ohne cgo: Gerätedatensatz, Kopplung, Entsperren und Sperren (Leerlauf mit injizierbarer Uhr), Sync, die schmalen Bindings (`Bindings`, eine Methode pro Methode von `VaultBackend`), Zwischenablage mit Ablauf, Fehlercodes. Getestet mit dem Memserver, ohne Netz |
+| `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch |
+| `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` (`navigation_linux.go`, cgo) |
+| `desktop/internal/dbusapi` | D-Bus: Secret Service (`keystore.SecretAPI`) und logind (Bildschirmsperre, Ruhezustand) |
+| `desktop/internal/shell` | Header des Asset-Servers (CSP mit `frame-ancestors 'none'`), Prüfung des eingebetteten UI-Bündels |
+| `ui/desktop.html`, `ui/src/entries/desktop.tsx`, `ui/src/backend/wails.ts` | Einstieg der App und `WailsBackend` (ruft `window.go.vaultapp.Bindings.<Methode>`) |
+
+Warum ein eigenes Modul: Wails braucht cgo und die GTK/WebKitGTK-Header. Im Hauptmodul bleiben `go build ./...`,
+`go vet ./...`, `govulncheck` und alle Gates ohne diese Header grün, und Wails mit seinen Abhängigkeiten steht nicht
+im `go.mod` von CLI und Server. Das Modul `desktop/` bindet das Hauptmodul per `replace ../` ein.
+
+## Bauen
+
+Reproduzierbar im Container (debian 13 mit `libgtk-3-dev` und `libwebkit2gtk-4.1-dev`, Go 1.27.4 und Node 24.22.2
+mit SHA-256 festgenagelt):
+
+```sh
+make desktop                                    # auf einem Rechner mit Podman
+make desktop PODMAN="distrobox-host-exec podman" # aus einer Distrobox
+# Ergebnis: out/desktop/symbolon-desktop (Linux amd64)
+```
+
+Der Container-Build installiert die UI mit `npm ci --ignore-scripts`, baut den Einstieg der App
+(`npm run build:desktop`, nach `ui/dist-desktop`), kopiert ihn nach `desktop/frontend/dist` (`index.html`, `assets/`),
+führt die Tests des Moduls `desktop/` aus (die D-Bus-Tests gegen einen privaten `dbus-daemon`), baut mit
+`-trimpath -buildvcs=false -ldflags "-s -w -buildid="` und den Tags `desktop,production,webkit2_41` und startet die
+App zum Schluss unter Xvfb (`tools/desktop/smoke.sh`: das Programm läuft und hat sein Fenster „Symbolon“).
+GTK und WebKitGTK sind dynamisch gelinkt und kommen von der Distribution (bekannte Schwäche, konzept 9.3).
+
+Ohne Container (GTK-Header, `dbus-daemon`, Xvfb installiert):
+
+```sh
+(cd ui && npm ci --ignore-scripts && npm run build:desktop)
+rm -rf desktop/frontend/dist/assets && cp -r ui/dist-desktop/assets desktop/frontend/dist/ \
+  && cp ui/dist-desktop/desktop.html desktop/frontend/dist/index.html
+make desktop-check                               # go vet und go test im Modul desktop/
+(cd desktop && go build -tags desktop,production,webkit2_41 -o symbolon-desktop .)
+tools/desktop/smoke.sh desktop/symbolon-desktop
+```
+
+Ein Binary ohne UI-Bündel (nur der Platzhalter `desktop/frontend/dist/.gitkeep`) startet nicht, sondern meldet
+„built without the UI“. Das `wails`-CLI wird nicht gebraucht: Die Bindings legt die Wails-Runtime zur Laufzeit an.
+
+Tests der Logik laufen mit den normalen Gates des Hauptmoduls (`make test`, `make race`, `make condcov` mit
+`internal/keystore` und `internal/vaultapp` bei ≥ 95 %). Die Golden-Datei der Binding-Oberfläche liegt in
+`internal/vaultapp/testdata/bindings.golden`; die Methodenliste, die das UI liest, in
+`ui/src/backend/desktop-methods.json`. Eine Änderung der Oberfläche: `go test ./internal/vaultapp -run Golden -update`
+und beide Dateien im selben Commit prüfen.
+
+## Starten
+
+```sh
+out/desktop/symbolon-desktop
+```
+
+| Variable | Wirkung |
+|---|---|
+| `SYMBOLON_DESKTOP_HOME` | Datenverzeichnis; sonst `$XDG_DATA_HOME/symbolon-desktop`, sonst `~/.local/share/symbolon-desktop`. Nie das Verzeichnis der CLI |
+| `SYMBOLON_KEY_STORE=file` | Geräteschlüssel in einer Datei statt im Secret Service (KS-6): keine Bestätigung beim Entsperren. Nur für Systeme ohne Secret Service, bewusst gewählt |
+
+### Einrichten (Kopplung)
+
+1. Konto anlegen geht vorerst nur in der CLI (`symbolon init`, docs/cli.md); ebenso Wiederherstellen.
+2. In der App Server, Konto und Gerätename eingeben, „Kopplung starten“. Beim ersten Mal legt der Schlüsselbund-Dienst
+   die Sammlung „Symbolon“ an und fragt nach ihrem **Passwort** (das ist die Rechner-PIN aus konzept 9.5).
+3. Die App zeigt den Kopplungscode (130 Bit). Auf einem Gerät des Kontos `symbolon pair --accept` ausführen und den
+   Code eintippen. Nur Codes eintippen, die das eigene Gerät anzeigt.
+4. Die App übernimmt die Übergabe (Hochwassermarken, Köpfe, Pins; spec/07 §5) und ist entsperrt.
+
+### Entsperren und Sperren
+
+- **Entsperren**: Die App bittet den Secret Service, die Sammlung zu entsperren; der Schlüsselbund-Dienst zeigt dazu
+  seinen **eigenen** Dialog (nicht die App). Danach liest die App das Plattform-Secret und sperrt die Sammlung sofort
+  wieder. Entsperren braucht derzeit den Server (OI-74).
+- **Sperren**: nach 5 Minuten ohne Bedienung, bei Bildschirmsperre und vor dem Ruhezustand (logind über den
+  System-Bus), mit Strg+L oder beim Beenden. Die App verwirft dann Schlüssel und alle entschlüsselten Einträge und leert
+  die Zwischenablage, falls sie noch einen kopierten Wert enthält.
+- **Wichtig:** Im Dialog des Schlüsselbunds **nicht** „automatisch entsperren, wenn ich angemeldet bin“ wählen und der
+  Sammlung kein leeres Passwort geben. Sonst gibt es keine Anwesenheitsprüfung mehr (KS-7).
+
+## Sicherheitsmodell
+
+- **Ein gebundenes Objekt**, `vaultapp.Bindings`, mit genau den Methoden des UI-Vertrags (Golden-Test). Keine Methode
+  gibt alle Secrets heraus: Werte verborgener Felder verlassen Go nur über `RevealField` (ein Feld) oder die
+  Zwischenablage; Listen und Details enthalten keine verborgenen Werte; TOTP-Seeds und Passkey-Schlüssel nie. Feld-Ids
+  enthalten die Revision, die das UI gesehen hat: Ein Wert einer neueren Revision kommt nie unter einer alten Id
+  heraus, und eine Änderung auf Basis einer veralteten Ansicht wird abgelehnt.
+- **Fehler** verlassen Go nur als fester Code (`locked`, `not-found`, …), nie als Text des Kerns.
+- **Webview**: nur das eingebettete Bündel; CSP als Header (mit `frame-ancestors 'none'`) und als `<meta>`
+  (`connect-src 'none'`, Trusted Types ohne Policy); Navigation weg von `wails://wails/` und neue Fenster werden per
+  `decide-policy` verworfen; Drag-and-drop in die Webview aus; Kontextmenü und DevTools im Release aus (Tag
+  `production`); nur GET und HEAD am Asset-Server. URLs öffnet Go nach Prüfung des Schemas (http, https) im
+  System-Browser.
+- **Schlüssel**: KEK_dev = HKDF(Plattform-Secret, Autoritäts-Id) wie in der CLI; Gerätedatensatz mit versiegeltem
+  gespeichertem Gerät (CS-12), Client-Zustand und Favoriten unter K_state (CS-2, KS-8). Als Speicherart steht
+  `"software"` im Konto-Log (DV-2).
+- **Was die App nicht schützt** (KS-7): Schadcode desselben Nutzers kann den Entsperr-Dialog auslösen (der Nutzer sieht
+  ihn), das Secret in den Millisekunden lesen, in denen die Sammlung offen ist, oder den Speicher der entsperrten App
+  lesen. Das ist ein kompromittiertes Endgerät (spec/00).
+- **Kein Wartungsschreiben**: Die App führt keine Konto-Rotation, kein Re-Anchoring und keine offenen Teilen-Schritte
+  aus; das bleibt Sache der CLI (OI-73). Der Sync-Status zeigt, wenn das Konto einen solchen Schritt braucht.
+
+## Manuelle Prüfung vor einem Release
+
+Automatisch geprüft sind Logik (Memserver), D-Bus-Adapter (privater Bus) und der Start unter Xvfb. Von Hand auf einem
+Linux-Desktop mit GNOME-Schlüsselbund:
+
+1. Neues Datenverzeichnis, App starten: Einrichtungsbildschirm; Sammlung „Symbolon“ wird beim Koppeln angelegt
+   (Passwort-Dialog des Schlüsselbunds).
+2. Kopplung mit `symbolon pair --accept`; Einträge erscheinen; Sync-Status „Synchronisiert …“.
+3. Passwort kopieren, nach 30 s ist die Zwischenablage leer; zwischendurch etwas anderes kopieren: bleibt erhalten.
+4. Bildschirm sperren (`loginctl lock-session`): App ist gesperrt. Entsperren fragt den Schlüsselbund; Abbrechen
+   lässt die App gesperrt.
+5. `seahorse`: Sammlung „Symbolon“ ist nach dem Entsperren der App wieder gesperrt.
+6. Ein Eintrag mit einem Link: „Öffnen“ startet den System-Browser; ein Link im Inhalt (Notiz) navigiert die Webview
+   nicht.
+7. Zweiter Start: es entsteht kein zweiter Prozess auf demselben Datenverzeichnis (Single-Instance-Sperre von Wails).
+
+## Offene Punkte
+
+OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-73 (gemeinsame
+Geräteschicht mit der CLI, Wartung), OI-74 (Entsperren ohne Server), OI-75 (fehlende Bildschirme: Konto anlegen,
+Wiederherstellung, Geräte entfernen, Teilen, Einstellungen, Leak-Prüfung, Warnungen), OI-76 (Verteilung: Flatpak,
+Paket, Auto-Update mit TUF in AP 2.10), OI-77 (eingefrorene Einträge nach verlorenem Wettlauf). Passkey-Anmeldung
+(AP 2.3), Brücke zur Browser-Erweiterung (AP 2.4) und der SSH-Agent in der App (AP 2.12) bauen auf dieser App auf:
+Der Agent läuft im App-Prozess und bekommt seine Schlüssel aus `internal/vaultapp` erst nach dem Entsperren; beim
+Sperren werden sie mit allen anderen verworfen.

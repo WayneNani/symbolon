@@ -4,7 +4,9 @@
 set -euo pipefail
 min="$1"; shift
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$(cd "$root" && go tool -modfile=tools/go.mod gobco -test=-count=1 "$@" 2>&1)" || { echo "$out"; exit 1; }
+# CONDCOV_DIR runs gobco in another module of the repository (desktop/); the packages are relative to it.
+dir="${CONDCOV_DIR:-$root}"
+out="$(cd "$dir" && go tool -modfile="$root/tools/go.mod" gobco -test=-count=1 "$@" 2>&1)" || { echo "$out"; exit 1; }
 echo "$out" | grep -E "^(Condition|Branch) coverage" || true
 line="$(echo "$out" | grep -E "^Condition coverage: [0-9]+/[0-9]+" | tail -1 || true)"
 if [ -z "$line" ]; then echo "$out"; echo "condcov: no coverage line found"; exit 1; fi

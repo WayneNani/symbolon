@@ -25,6 +25,9 @@ func privateBus(t *testing.T) string {
 	t.Helper()
 	bin, err := exec.LookPath("dbus-daemon")
 	if err != nil {
+		if os.Getenv("SYMBOLON_REQUIRE_DBUS") != "" {
+			t.Fatal("dbus-daemon not installed (SYMBOLON_REQUIRE_DBUS is set)")
+		}
 		t.Skip("dbus-daemon not installed")
 	}
 	// A minimal configuration: no service directories, so nothing of the machine can be activated.
@@ -75,6 +78,21 @@ type fakeSecrets struct {
 	prompts int
 	n       int
 	calls   []string
+	// fail makes the named method answer with a D-Bus error; promptAll makes Lock, CreateItem and Delete ask through
+	// a prompt as well; directCreate creates collections without a prompt; badTypes answers properties with values
+	// of the wrong type.
+	fail         map[string]bool
+	promptAll    bool
+	directCreate bool
+	badTypes     bool
+}
+
+var errFailed = dbus.NewError("org.freedesktop.Secret.Error.Failed", nil)
+
+// failed records a call and reports whether it must fail; f.mu is held.
+func (f *fakeSecrets) failed(name string) bool {
+	f.record(name)
+	return f.fail[name]
 }
 
 type fakeColl struct {
@@ -100,6 +118,9 @@ func (s fakeService) OpenSession(alg string, _ dbus.Variant) (dbus.Variant, dbus
 	s.f.mu.Lock()
 	defer s.f.mu.Unlock()
 	s.f.record("OpenSession:" + alg)
+	if s.f.fail["OpenSession"] {
+		return dbus.Variant{}, "", errFailed
+	}
 	if alg != "plain" {
 		return dbus.Variant{}, "", dbus.NewError("org.freedesktop.DBus.Error.NotSupported", nil)
 	}
@@ -116,9 +137,11 @@ func (fakeSession) Close() *dbus.Error { return nil }
 func (s fakeService) CreateCollection(props map[string]dbus.Variant, _ string) (dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
 	s.f.mu.Lock()
 	defer s.f.mu.Unlock()
-	s.f.record("CreateCollection")
+	if s.f.failed("CreateCollection") {
+		return "", "", errFailed
+	}
 	label, _ := props[propLabel].Value().(string)
-	return "/", s.f.newPrompt(func() dbus.Variant {
+	create := func() dbus.Variant {
 		s.f.n++
 		c := &fakeColl{f: s.f, path: dbus.ObjectPath(fmt.Sprintf("/org/freedesktop/secrets/collection/c%d", s.f.n)),
 			label: label, items: map[dbus.ObjectPath]*fakeItem{}}
@@ -127,13 +150,20 @@ func (s fakeService) CreateCollection(props map[string]dbus.Variant, _ string) (
 		must(nil, s.f.conn.Export(c, c.path, ifCollection))
 		must(nil, s.f.conn.Export(collProps{c}, c.path, ifProperties))
 		return dbus.MakeVariant(c.path)
-	}), nil
+	}
+	if s.f.directCreate {
+		v := create()
+		return v.Value().(dbus.ObjectPath), "/", nil
+	}
+	return "/", s.f.newPrompt(create), nil
 }
 
 func (s fakeService) Unlock(objs []dbus.ObjectPath) ([]dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
 	s.f.mu.Lock()
 	defer s.f.mu.Unlock()
-	s.f.record("Unlock")
+	if s.f.failed("Unlock") {
+		return nil, "", errFailed
+	}
 	c := s.f.cols[objs[0]]
 	if !c.locked {
 		return objs, "/", nil
@@ -147,8 +177,14 @@ func (s fakeService) Unlock(objs []dbus.ObjectPath) ([]dbus.ObjectPath, dbus.Obj
 func (s fakeService) Lock(objs []dbus.ObjectPath) ([]dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
 	s.f.mu.Lock()
 	defer s.f.mu.Unlock()
-	s.f.record("Lock")
-	s.f.cols[objs[0]].locked = true
+	if s.f.failed("Lock") {
+		return nil, "", errFailed
+	}
+	c := s.f.cols[objs[0]]
+	if s.f.promptAll {
+		return nil, s.f.newPrompt(func() dbus.Variant { c.locked = true; return dbus.MakeVariant(objs) }), nil
+	}
+	c.locked = true
 	return objs, "/", nil
 }
 
@@ -157,12 +193,20 @@ type serviceProps struct{ f *fakeSecrets }
 func (p serviceProps) Get(iface, name string) (dbus.Variant, *dbus.Error) {
 	p.f.mu.Lock()
 	defer p.f.mu.Unlock()
+	if p.f.badTypes {
+		return dbus.MakeVariant("not a list"), nil
+	}
 	return dbus.MakeVariant(append([]dbus.ObjectPath{}, p.f.order...)), nil
 }
 
 type collProps struct{ c *fakeColl }
 
 func (p collProps) Get(iface, name string) (dbus.Variant, *dbus.Error) {
+	p.c.f.mu.Lock()
+	defer p.c.f.mu.Unlock()
+	if p.c.f.failed("Label") {
+		return dbus.Variant{}, errFailed
+	}
 	return dbus.MakeVariant(p.c.label), nil
 }
 
@@ -171,6 +215,9 @@ var errLocked = dbus.NewError("org.freedesktop.Secret.Error.IsLocked", nil)
 func (c *fakeColl) SearchItems(attrs map[string]string) ([]dbus.ObjectPath, *dbus.Error) {
 	c.f.mu.Lock()
 	defer c.f.mu.Unlock()
+	if c.f.failed("SearchItems") {
+		return nil, errFailed
+	}
 	out := []dbus.ObjectPath{}
 	for p, it := range c.items {
 		match := true
@@ -187,7 +234,9 @@ func (c *fakeColl) SearchItems(attrs map[string]string) ([]dbus.ObjectPath, *dbu
 func (c *fakeColl) CreateItem(props map[string]dbus.Variant, sec secret, replace bool) (dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
 	c.f.mu.Lock()
 	defer c.f.mu.Unlock()
-	c.f.record("CreateItem")
+	if c.f.failed("CreateItem") {
+		return "", "", errFailed
+	}
 	if c.locked {
 		return "", "", errLocked
 	}
@@ -203,13 +252,18 @@ func (c *fakeColl) CreateItem(props map[string]dbus.Variant, sec secret, replace
 	it := &fakeItem{c: c, path: dbus.ObjectPath(fmt.Sprintf("%s/i%d", c.path, c.f.n)), attrs: attrs, secret: sec.Value}
 	c.items[it.path] = it
 	must(nil, c.f.conn.Export(it, it.path, ifItem))
+	if c.f.promptAll {
+		return "/", c.f.newPrompt(func() dbus.Variant { return dbus.MakeVariant(it.path) }), nil
+	}
 	return it.path, "/", nil
 }
 
 func (it *fakeItem) GetSecret(session dbus.ObjectPath) (secret, *dbus.Error) {
 	it.c.f.mu.Lock()
 	defer it.c.f.mu.Unlock()
-	it.c.f.record("GetSecret")
+	if it.c.f.failed("GetSecret") {
+		return secret{}, errFailed
+	}
 	if it.c.locked {
 		return secret{}, errLocked
 	}
@@ -219,8 +273,14 @@ func (it *fakeItem) GetSecret(session dbus.ObjectPath) (secret, *dbus.Error) {
 func (it *fakeItem) Delete() (dbus.ObjectPath, *dbus.Error) {
 	it.c.f.mu.Lock()
 	defer it.c.f.mu.Unlock()
+	if it.c.f.failed("Delete") {
+		return "", errFailed
+	}
 	if it.c.locked {
 		return "", errLocked
+	}
+	if it.c.f.promptAll {
+		return it.c.f.newPrompt(func() dbus.Variant { delete(it.c.items, it.path); return dbus.MakeVariant("") }), nil
 	}
 	delete(it.c.items, it.path)
 	return "/", nil
@@ -241,6 +301,12 @@ type fakePrompt struct {
 }
 
 func (p fakePrompt) Prompt(string) *dbus.Error {
+	p.f.mu.Lock()
+	fail := p.f.failed("Prompt")
+	p.f.mu.Unlock()
+	if fail {
+		return errFailed
+	}
 	go func() {
 		p.f.mu.Lock()
 		p.f.prompts++
@@ -271,7 +337,7 @@ func must(t *testing.T, err error) {
 func startSecrets(t *testing.T, addr string) *fakeSecrets {
 	t.Helper()
 	conn := connect(t, addr)
-	f := &fakeSecrets{conn: conn, cols: map[dbus.ObjectPath]*fakeColl{}}
+	f := &fakeSecrets{conn: conn, cols: map[dbus.ObjectPath]*fakeColl{}, fail: map[string]bool{}}
 	must(t, conn.Export(fakeService{f}, secretsPath, ifService))
 	must(t, conn.Export(serviceProps{f}, secretsPath, ifProperties))
 	reply, err := conn.RequestName(secretsName, dbus.NameFlagDoNotQueue)
@@ -289,8 +355,9 @@ const testID = "0123456789abcdef0123456789abcdef"
 func TestSecretServiceOverDBus(t *testing.T) {
 	addr := privateBus(t)
 	f := startSecrets(t, addr)
-	client := SecretService{Conn: connect(t, addr)}
-	must(t, client.available())
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+	client, err := NewSecretService()
+	must(t, err)
 	store := keystore.SecretService{API: client}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -342,15 +409,82 @@ func TestSecretServiceOverDBus(t *testing.T) {
 
 func TestSecretServiceUnavailable(t *testing.T) {
 	addr := privateBus(t)
-	client := SecretService{Conn: connect(t, addr)}
-	if err := client.available(); !errors.Is(err, keystore.ErrUnavailable) {
-		t.Fatalf("available without a service: %v", err)
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+	if _, err := NewSecretService(); !errors.Is(err, keystore.ErrUnavailable) {
+		t.Fatalf("without a service: %v", err)
 	}
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bus")
+	if _, err := NewSecretService(); !errors.Is(err, keystore.ErrUnavailable) {
+		t.Fatalf("without a bus: %v", err)
+	}
+	client := SecretService{Conn: connect(t, addr)}
 	if _, err := client.Collections(context.Background()); !errors.Is(err, keystore.ErrUnavailable) {
 		t.Fatalf("collections: %v", err)
 	}
-	if _, err := client.CreateCollection(context.Background(), "x"); !errors.Is(err, keystore.ErrUnavailable) {
-		t.Fatalf("create: %v", err)
+	if _, err := client.CreateCollection(context.Background(), "x"); err == nil {
+		t.Fatal("create without a service")
+	}
+}
+
+// TestSecretServiceFaults fails each method of the service once and checks that the key store reports an error
+// and leaves the collection locked; prompts for every step and collections without a prompt work as well.
+func TestSecretServiceFaults(t *testing.T) {
+	addr := privateBus(t)
+	f := startSecrets(t, addr)
+	client := SecretService{Conn: connect(t, addr)}
+	store := keystore.SecretService{API: client}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	set := func(fn func()) { f.mu.Lock(); defer f.mu.Unlock(); fn() }
+	set(func() { f.promptAll, f.directCreate = true, true })
+	_, err := store.Create(ctx, testID)
+	must(t, err)
+	_, err = store.Load(ctx, testID)
+	must(t, err)
+	must(t, store.Delete(ctx, testID))
+	set(func() { f.promptAll = false })
+	_, err = store.Create(ctx, testID)
+	must(t, err)
+	for _, m := range []string{"Unlock", "Lock", "SearchItems", "CreateItem", "GetSecret", "Delete", "OpenSession", "Prompt", "Label"} {
+		set(func() { f.fail[m] = true; f.promptAll = m == "Prompt" })
+		_, cerr := store.Create(ctx, testID)
+		_, lerr := store.Load(ctx, testID)
+		derr := store.Delete(ctx, testID)
+		set(func() { f.fail[m] = false; f.promptAll = false })
+		if cerr == nil && lerr == nil && derr == nil {
+			t.Fatalf("%s: no operation failed", m)
+		}
+		if _, err := store.Create(ctx, testID); err != nil {
+			t.Fatalf("%s: store broken afterwards: %v", m, err)
+		}
+	}
+	set(func() { f.fail["CreateCollection"] = true; f.order = nil })
+	if _, err := store.Create(ctx, testID); err == nil {
+		t.Fatal("create collection did not fail")
+	}
+	set(func() { f.fail["CreateCollection"] = false; f.badTypes = true })
+	if _, err := client.Collections(ctx); err == nil {
+		t.Fatal("a Collections property of the wrong type was accepted")
+	}
+}
+
+func TestCompleted(t *testing.T) {
+	p := dbus.ObjectPath("/p")
+	for _, c := range []struct {
+		sig  dbus.Signal
+		done bool
+		err  error
+	}{
+		{dbus.Signal{Path: "/other", Name: ifPrompt + ".Completed", Body: []any{false, dbus.MakeVariant("")}}, false, nil},
+		{dbus.Signal{Path: p, Name: "x.Other", Body: []any{false, dbus.MakeVariant("")}}, false, nil},
+		{dbus.Signal{Path: p, Name: ifPrompt + ".Completed", Body: []any{false}}, false, nil},
+		{dbus.Signal{Path: p, Name: ifPrompt + ".Completed", Body: []any{true, dbus.MakeVariant("")}}, true, keystore.ErrCancelled},
+		{dbus.Signal{Path: p, Name: ifPrompt + ".Completed", Body: []any{false, dbus.MakeVariant("r")}}, true, nil},
+	} {
+		done, _, err := completed(&c.sig, p)
+		if done != c.done || !errors.Is(err, c.err) {
+			t.Fatalf("%+v: %v %v", c.sig, done, err)
+		}
 	}
 }
 
@@ -358,20 +492,24 @@ func TestSecretServiceUnavailable(t *testing.T) {
 type fakeLogind struct{}
 
 func (fakeLogind) GetSession(id string) (dbus.ObjectPath, *dbus.Error) {
+	if id != "c1" {
+		return "", dbus.NewError("org.freedesktop.login1.NoSuchSession", nil)
+	}
 	return dbus.ObjectPath("/org/freedesktop/login1/session/" + id), nil
 }
 
-type sessionProps struct{}
+// sessionProps answers the session id: "c1", or another value.
+type sessionProps struct{ id any }
 
-func (sessionProps) Get(iface, name string) (dbus.Variant, *dbus.Error) {
-	return dbus.MakeVariant("c1"), nil
+func (p sessionProps) Get(iface, name string) (dbus.Variant, *dbus.Error) {
+	return dbus.MakeVariant(p.id), nil
 }
 
 func TestWatchLock(t *testing.T) {
 	addr := privateBus(t)
 	srv := connect(t, addr)
 	must(t, srv.Export(fakeLogind{}, logindPath, ifManager))
-	must(t, srv.Export(sessionProps{}, autoSession, ifProperties))
+	must(t, srv.Export(sessionProps{id: "c1"}, autoSession, ifProperties))
 	_, err := srv.RequestName(logindName, dbus.NameFlagDoNotQueue)
 	must(t, err)
 	client := connect(t, addr)
@@ -415,6 +553,8 @@ func TestClassifySignal(t *testing.T) {
 		lock bool
 	}{
 		{dbus.Signal{Name: "x.Other", Path: own}, false},
+		{dbus.Signal{Name: ifLoginSess + ".Lock", Path: "/s/other"}, false},
+		{dbus.Signal{Name: ifProperties + ".PropertiesChanged", Path: own, Body: []any{ifLoginSess, map[string]dbus.Variant{"Active": dbus.MakeVariant(true)}}}, false},
 		{dbus.Signal{Name: ifManager + ".PrepareForSleep", Path: "/wrong", Body: []any{true}}, false},
 		{dbus.Signal{Name: ifManager + ".PrepareForSleep", Path: logindPath}, false},
 		{dbus.Signal{Name: ifProperties + ".PropertiesChanged", Path: "/wrong"}, false},
@@ -431,5 +571,18 @@ func TestWatchLockWithoutLogind(t *testing.T) {
 	addr := privateBus(t)
 	if err := WatchLock(context.Background(), connect(t, addr), func(Reason) {}); err == nil {
 		t.Fatal("watch without logind")
+	}
+	// A session id of the wrong type, a session logind does not know.
+	for _, id := range []any{uint32(7), "c9"} {
+		srv := connect(t, addr)
+		must(t, srv.Export(fakeLogind{}, logindPath, ifManager))
+		must(t, srv.Export(sessionProps{id: id}, autoSession, ifProperties))
+		_, err := srv.RequestName(logindName, dbus.NameFlagDoNotQueue)
+		must(t, err)
+		if err := WatchLock(context.Background(), connect(t, addr), func(Reason) {}); err == nil {
+			t.Fatalf("session id %v accepted", id)
+		}
+		_, err = srv.ReleaseName(logindName)
+		must(t, err)
 	}
 }

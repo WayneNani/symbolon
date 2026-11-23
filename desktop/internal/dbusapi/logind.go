@@ -53,10 +53,7 @@ func WatchLock(ctx context.Context, conn *dbus.Conn, onLock func(Reason)) error 
 			select {
 			case <-ctx.Done():
 				return
-			case sig, ok := <-ch:
-				if !ok {
-					return
-				}
+			case sig := <-ch:
 				if r, lock := classifySignal(sig, session); lock {
 					onLock(r)
 				}

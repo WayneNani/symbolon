@@ -5,7 +5,6 @@ package dbusapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/godbus/dbus/v5"
@@ -44,54 +43,30 @@ type SecretService struct {
 
 var _ keystore.SecretAPI = SecretService{}
 
-// NewSecretService connects to the session bus. A missing bus or a bus without a Secret Service is
-// keystore.ErrUnavailable.
+// NewSecretService connects to the session bus. A missing bus or a bus without a Secret Service (none running and
+// none activatable) is keystore.ErrUnavailable.
 func NewSecretService() (SecretService, error) {
 	c, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return SecretService{}, fmt.Errorf("%w: %w", keystore.ErrUnavailable, err)
 	}
 	s := SecretService{Conn: c}
-	if err := s.available(); err != nil {
+	if _, err := s.Collections(context.Background()); err != nil {
 		_ = c.Close()
 		return SecretService{}, err
 	}
 	return s, nil
 }
 
-// available reports keystore.ErrUnavailable unless a Secret Service is on the bus or activatable.
-func (s SecretService) available() error {
-	var names []string
-	if err := s.Conn.BusObject().Call("org.freedesktop.DBus.ListActivatableNames", 0).Store(&names); err != nil {
-		return fmt.Errorf("%w: %w", keystore.ErrUnavailable, err)
-	}
-	var owned []string
-	if err := s.Conn.BusObject().Call("org.freedesktop.DBus.ListNames", 0).Store(&owned); err != nil {
-		return fmt.Errorf("%w: %w", keystore.ErrUnavailable, err)
-	}
-	for _, n := range append(names, owned...) {
-		if n == secretsName {
-			return nil
-		}
-	}
-	return keystore.ErrUnavailable
-}
-
 func (s SecretService) obj(p dbus.ObjectPath) dbus.BusObject { return s.Conn.Object(secretsName, p) }
 
-// call runs a method and maps a missing service to keystore.ErrUnavailable.
+// call runs a method. Errors of the service keep their D-Bus name in the message, never a secret.
 func (s SecretService) call(ctx context.Context, p dbus.ObjectPath, method string, out []any, args ...any) error {
-	err := s.obj(p).CallWithContext(ctx, method, 0, args...).Store(out...)
-	var de dbus.Error
-	if errors.As(err, &de) {
-		if de.Name == "org.freedesktop.DBus.Error.ServiceUnknown" {
-			return fmt.Errorf("%w: %s", keystore.ErrUnavailable, de.Name)
-		}
-	}
-	return err
+	return s.obj(p).CallWithContext(ctx, method, 0, args...).Store(out...)
 }
 
-// Collections lists the collections with their labels.
+// Collections lists the collections with their labels. A service that cannot be reached is
+// keystore.ErrUnavailable.
 func (s SecretService) Collections(context.Context) ([]keystore.Collection, error) {
 	v, err := s.obj(secretsPath).GetProperty(propCollections)
 	if err != nil {
@@ -120,18 +95,15 @@ func (s SecretService) CreateCollection(ctx context.Context, label string) (stri
 	if err := s.call(ctx, secretsPath, ifService+".CreateCollection", []any{&col, &prompt}, props, ""); err != nil {
 		return "", err
 	}
-	if prompt == noPrompt {
-		return string(col), nil
-	}
 	result, err := s.prompt(ctx, prompt)
 	if err != nil {
 		return "", err
 	}
-	p, ok := result.Value().(dbus.ObjectPath)
-	if !ok {
-		return "", fmt.Errorf("dbusapi: unexpected prompt result %s", result.Signature())
+	// Without a prompt the collection path is the reply; after a prompt it is the prompt's result.
+	if p, ok := result.Value().(dbus.ObjectPath); ok {
+		col = p
 	}
-	return string(p), nil
+	return string(col), nil
 }
 
 // Unlock unlocks a collection, through the daemon's prompt if it is locked.
@@ -141,9 +113,6 @@ func (s SecretService) Unlock(ctx context.Context, collection string) error {
 	err := s.call(ctx, secretsPath, ifService+".Unlock", []any{&unlocked, &prompt}, []dbus.ObjectPath{dbus.ObjectPath(collection)})
 	if err != nil {
 		return err
-	}
-	if prompt == noPrompt {
-		return nil
 	}
 	_, err = s.prompt(ctx, prompt)
 	return err
@@ -157,15 +126,16 @@ func (s SecretService) Lock(ctx context.Context, collection string) error {
 	if err != nil {
 		return err
 	}
-	if prompt == noPrompt {
-		return nil
-	}
 	_, err = s.prompt(ctx, prompt)
 	return err
 }
 
-// prompt runs a prompt object and waits for its Completed signal. A dismissed prompt is keystore.ErrCancelled.
+// prompt runs a prompt object and waits for its Completed signal; "/" means no prompt is needed. A dismissed prompt
+// is keystore.ErrCancelled.
 func (s SecretService) prompt(ctx context.Context, p dbus.ObjectPath) (dbus.Variant, error) {
+	if p == noPrompt {
+		return dbus.Variant{}, nil
+	}
 	ch := make(chan *dbus.Signal, 4)
 	s.Conn.Signal(ch)
 	defer s.Conn.RemoveSignal(ch)
@@ -183,17 +153,29 @@ func (s SecretService) prompt(ctx context.Context, p dbus.ObjectPath) (dbus.Vari
 			_ = s.obj(p).CallWithContext(context.WithoutCancel(ctx), ifPrompt+".Dismiss", 0).Err
 			return dbus.Variant{}, ctx.Err()
 		case sig := <-ch:
-			if sig.Path != p || sig.Name != ifPrompt+".Completed" || len(sig.Body) != 2 {
-				continue
+			if done, result, err := completed(sig, p); done {
+				return result, err
 			}
-			dismissed, _ := sig.Body[0].(bool)
-			if dismissed {
-				return dbus.Variant{}, keystore.ErrCancelled
-			}
-			result, _ := sig.Body[1].(dbus.Variant)
-			return result, nil
 		}
 	}
+}
+
+// completed reports whether sig is the Completed signal of prompt p, with its result.
+func completed(sig *dbus.Signal, p dbus.ObjectPath) (bool, dbus.Variant, error) {
+	if sig.Path != p {
+		return false, dbus.Variant{}, nil
+	}
+	if sig.Name != ifPrompt+".Completed" {
+		return false, dbus.Variant{}, nil
+	}
+	if len(sig.Body) != 2 {
+		return false, dbus.Variant{}, nil
+	}
+	if dismissed, _ := sig.Body[0].(bool); dismissed {
+		return true, dbus.Variant{}, keystore.ErrCancelled
+	}
+	result, _ := sig.Body[1].(dbus.Variant)
+	return true, result, nil
 }
 
 // session opens a session with the "plain" algorithm (07 KS-3) and returns it with its closer.
@@ -232,9 +214,6 @@ func (s SecretService) CreateItem(ctx context.Context, collection, label string,
 	if err := s.call(ctx, dbus.ObjectPath(collection), ifCollection+".CreateItem", []any{&item, &prompt}, props, sec, true); err != nil {
 		return err
 	}
-	if prompt == noPrompt {
-		return nil
-	}
 	_, err = s.prompt(ctx, prompt)
 	return err
 }
@@ -258,9 +237,6 @@ func (s SecretService) DeleteItem(ctx context.Context, item string) error {
 	var prompt dbus.ObjectPath
 	if err := s.call(ctx, dbus.ObjectPath(item), ifItem+".Delete", []any{&prompt}); err != nil {
 		return err
-	}
-	if prompt == noPrompt {
-		return nil
 	}
 	_, err := s.prompt(ctx, prompt)
 	return err

@@ -175,3 +175,32 @@ share-verify:
 	  git ls-files -z --cached --others --exclude-standard -- share spec/test-vectors | \
 	    tar --null --ignore-failed-read -T - -cf - 2>/dev/null | tar -xf - -C "$$tmp" && \
 	  cd "$$tmp/share" && $(SHARE_NPM) ci --ignore-scripts >/dev/null && nice -n 10 ./build.sh --check
+
+# Desktop app (AP 2.2, docs/desktop.md), Linux amd64: reproducible container build (tools/desktop/Containerfile:
+# debian 13 with GTK 3 and WebKitGTK 4.1, Go and Node pinned) that runs the desktop module's tests, builds the UI
+# bundle, embeds it and starts the binary headless (smoke test). The binary lands in $(DESKTOP_OUT).
+# desktop-check vets and tests the desktop module directly (needs the GTK/WebKitGTK headers and dbus-daemon).
+DESKTOP_OUT  ?= out/desktop
+DESKTOP_TAGS := desktop,production,webkit2_41
+
+.PHONY: desktop desktop-check desktop-condcov
+desktop:
+	nice -n 10 $(PODMAN) build --jobs 1 --ignorefile tools/desktop/desktop.dockerignore -f tools/desktop/Containerfile \
+	  --target binaries --output type=local,dest=$(DESKTOP_OUT) .
+	@sha256sum $(DESKTOP_OUT)/symbolon-desktop
+
+desktop-check:
+	cd desktop && nice -n 10 go vet -tags $(DESKTOP_TAGS) ./... && nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 ./...
+
+# Condition coverage (gobco, >= 95 %) of the desktop module's packages without GTK (the D-Bus adapters and the shell
+# headers). gobco copies the module into a temporary directory, so the relative replace of desktop/go.mod is
+# rewritten to an absolute one in a modfile under out/condcov-desktop.
+DESKTOP_CONDCOV_DIRS := internal/dbusapi internal/shell
+desktop-condcov:
+	@mkdir -p out/condcov-desktop && \
+	  sed 's#=> \.\./$$#=> $(CURDIR)#' desktop/go.mod > out/condcov-desktop/go.mod && \
+	  cp desktop/go.sum out/condcov-desktop/go.sum && \
+	  for d in $(DESKTOP_CONDCOV_DIRS); do \
+	    CONDCOV_DIR=$(CURDIR)/desktop GOFLAGS=-modfile=$(CURDIR)/out/condcov-desktop/go.mod SYMBOLON_REPO=$(CURDIR) \
+	      nice -n 10 scripts/condcov.sh 95 "./$$d" || exit 1; \
+	  done

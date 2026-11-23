@@ -161,3 +161,20 @@ lint-migrations:
 	  tx=$$(grep -q '^-- +goose NO TRANSACTION' $$f || echo --assume-in-transaction); \
 	  sed '/^-- +goose Down/,$$d' $$f | $(SQUAWK) --pg-version 18 --reporter gcc $$tx --stdin-filepath $$f || exit 1; \
 	done
+
+# Recipient page of share links (spec/08 §7, SL-1): reproducible build into share/dist (index.html, share.js,
+# share.css with SRI) and the SHA-256 of the three files. share-verify builds in a fresh copy of the working tree
+# (out/share.XXXXXX, left for inspection; out/ is ignored) with the locked tools and compares with the published
+# hashes in share/SHA256SUMS (part of every release's notes; update it in the same commit as a change of the page).
+# The server serves the three files from SYMBOLON_SHARE_DIR.
+SHARE_NPM ?= npm
+
+.PHONY: share-page share-verify
+share-page:
+	cd share && $(SHARE_NPM) ci --ignore-scripts && nice -n 10 ./build.sh
+
+share-verify:
+	@mkdir -p out && tmp="$$(mktemp -d "$(CURDIR)/out/share.XXXXXX")" && \
+	  git ls-files -z --cached --others --exclude-standard -- share spec/test-vectors | \
+	    tar --null --ignore-failed-read -T - -cf - 2>/dev/null | tar -xf - -C "$$tmp" && \
+	  cd "$$tmp/share" && $(SHARE_NPM) ci --ignore-scripts >/dev/null && nice -n 10 ./build.sh --check

@@ -130,6 +130,37 @@ jobs:
       - name: Build
         run: npm run build
 
+  # Recipient page of share links (spec/08 §7): no lifecycle scripts, lint (attack-surface rules), strict typecheck,
+  # tests with axe, the Go/WebCrypto vector cross-check and the coverage gate, then the reproducible build compared
+  # with the published hashes in share/SHA256SUMS.
+  share:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: share
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: share/.nvmrc
+          package-manager-cache: false
+      - name: Install from the lockfile without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Registry signatures and known vulnerabilities
+        run: |
+          npm audit signatures
+          npm audit --audit-level=moderate
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests with coverage gate
+        run: npm run coverage
+      - name: Reproducible build matches the published hashes
+        run: ./build.sh --check
+
   repo-hygiene:
     runs-on: ubuntu-24.04
     steps:

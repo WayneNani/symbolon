@@ -128,6 +128,15 @@
       "groupName": "ui dependencies"
     },
     {
+      "description": "Share-link recipient page (share/: development npm packages and share/.nvmrc): releases at least two weeks old, exact versions; a change of the built page also changes share/SHA256SUMS",
+      "matchFileNames": [
+        "share/**"
+      ],
+      "minimumReleaseAge": "14 days",
+      "rangeStrategy": "pin",
+      "groupName": "share page dependencies"
+    },
+    {
       "description": "Release and supply-chain tooling is reviewed on its own",
       "matchDepNames": [
         "sigstore/cosign",

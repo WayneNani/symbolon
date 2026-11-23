@@ -502,6 +502,15 @@ Alles in diesem Abschnitt kommt mit dem Team in Phase 3 (Review D).
 - **Zugriff anfragen:** Ein Nutzer fragt an, ein Admin genehmigt per Signatur.
 - **Break-Glass für sensible Secrets:** Zugriff sofort, aber alle Admins werden benachrichtigt und der Zugriff steht im
   Audit.
+- **Stand (AP 3.10, umgesetzt):** Normativ ist [spec/15-temporary-access.md](../spec/15-temporary-access.md), Modell
+  M11 ist gerechnet. Abweichungen: Der Server löscht bei Ablauf nichts (er wird nicht gebraucht und nicht geglaubt);
+  das Ablaufdatum steht signiert in der Freigabe, der Client des Empfängers hört nach seiner eigenen Uhr auf, und der
+  Client eines Tresor-Admins entzieht und rotiert beim nächsten Lauf (OI-150 für eine Server-Sperre als zusätzliche
+  Schicht). Break-Glass ist eine Einrichtung im Tresor-Log; freigegeben wird nach einer Wartezeit (0 s bis 3 Tage, 0 =
+  „sofort“) ab der ersten Sicht durch den Client eines Tresor-Admins, solange kein Admin widerspricht, und zwar als
+  befristete Freigabe, die jeder im Tresor-Log sieht. Ohne laufenden Admin-Client gibt es keine Freigabe: Ein Teil
+  des Schlüssels beim Server oder bei der Einsatzperson ließe Server und Einsatzperson gemeinsam unbemerkt an den
+  Tresor.
 - **Notfallzugriff:** Shamir k-von-n mit k ≥ 2 Vertrauenspersonen. Die Anteile gehen per Signcryption an deren
   geprüfte Identitäten. Zusammengesetzt werden sie erst nach einer Wartezeit; in dieser Zeit kann der Inhaber
   widersprechen. Eine einzelne Vertrauensperson reicht nie. **Stand (AP 3.6, umgesetzt):** Normativ ist

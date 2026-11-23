@@ -56,7 +56,9 @@ Ein Binary ohne UI-Bündel (nur der Platzhalter `desktop/frontend/dist/.gitkeep`
 „built without the UI“. Das `wails`-CLI wird nicht gebraucht: Die Bindings legt die Wails-Runtime zur Laufzeit an.
 
 Tests der Logik laufen mit den normalen Gates des Hauptmoduls (`make test`, `make race`, `make condcov` mit
-`internal/keystore` und `internal/vaultapp` bei ≥ 95 %). Die Golden-Datei der Binding-Oberfläche liegt in
+`internal/keystore` und `internal/vaultapp` bei ≥ 95 %). Die Pakete des Moduls `desktop/` ohne GTK prüft
+`make desktop-condcov` (gobco ≥ 95 % für `internal/dbusapi` und `internal/shell`); `make desktop-check` führt
+`go vet` und die Tests des Moduls aus (mit GTK-Headern und `dbus-daemon`). Die Golden-Datei der Binding-Oberfläche liegt in
 `internal/vaultapp/testdata/bindings.golden`; die Methodenliste, die das UI liest, in
 `ui/src/backend/desktop-methods.json`. Eine Änderung der Oberfläche: `go test ./internal/vaultapp -run Golden -update`
 und beide Dateien im selben Commit prüfen.

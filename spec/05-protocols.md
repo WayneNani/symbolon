@@ -259,6 +259,28 @@ held the member's TKs. Grants and rotations always use the member's current iden
   leaked or redeemed-but-refused invitation reveals neither the member list nor the members' account logs (OI-44).
   Between admitted members the reads stay: any admitted member may share a vault with any other, and sharing needs
   the recipient's account log (SH-5), so narrowing them would not hide the logs but only cost round trips.
+- SH-2a (former co-members, OI-59): two accounts *share* while both are mirror members of one vault (any role) or both
+  admitted members of one org (role other than `invited`). When they stop sharing (the last such membership of either
+  ends: a vault membership is removed, an admitted org membership is removed or turned into `invited`), each keeps
+  reading the other's account log, but only its **prefix up to the cut-off**: the entries whose seq is below the number
+  of entries the log had at that moment. Nothing written later (devices, rotations, recovery changes) reaches a former
+  co-member; no new information flows, and the consent was given when they shared. The vault and org logs of their
+  common vaults and orgs keep naming the other account (a `grant` or `add-member`, VL-3 resolves the grantee's log even
+  after a revoke), so without the prefix a fresh device of a remaining member could not validate them (fail closed).
+  Exact moment (race-free): the server records the cut-off in the transaction that removes the membership, after it has
+  serialised (a) every other end-of-sharing check (one lock), so that of two concurrent removals that end the sharing
+  only together the later one sees the earlier and records it, and (b) the appends to both account logs (a lock per
+  account log), so that an append in flight is either counted or waits until the sharing has ended and no entry a
+  co-member could read while they shared lies beyond the cut-off. A cut-off only grows: accounts that share again read
+  each other's whole log under SH-2 (normal rules), and when they stop again the cut-off moves to the new length. Where
+  SH-2 gives the whole log for another reason (an author in one of the caller's vaults or orgs, an account invited to an
+  org the caller administers), that wins. A deleted account is governed by AD-5 alone (its cut-offs are dropped).
+  Memberships that ended before the server recorded cut-offs (migration 00012) have none. `GetPeerAccountLog` marks a
+  prefix as `truncated`; the flag does not say whether the account's log continued, and clients validate what they
+  receive without relying on it (03 VL-3a). A malicious server can serve more than the prefix (a privacy breach of data
+  it holds anyway; the client validates it as usual) or less (fail closed). An account that never shared with a former
+  member (it joined a vault after the grantee had left it) reads no prefix and cannot validate such a vault log on a
+  fresh device (OI-80).
 - SH-3 (invitations): an org admin creates a 16-byte random secret; the server stores
   `H(LABEL("org-invite") ‖ secret)` (at most 32 open per org, valid 7 days, redeemable once). The invitation the admin
   hands over out of band is the text `symbolon-org:` ‖ lowercase unpadded base32(org id ‖ genesis entry hash ‖
@@ -528,7 +550,8 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   the grantee's log even after a revoke); otherwise the account log is deleted too. The server cannot parse logs, so
   it keeps a history of memberships (every vault and org the account was ever a member of, `app.past_members`) and
   keeps the account log while one of those vaults or orgs exists. The members of those vaults and orgs keep read
-  access to the deleted account's log (SH-2 is extended by this history for deleted accounts only). Access records of its fetches in retained vaults stay until the retention ends (AU-4):
+  access to the deleted account's log (SH-2 is extended by this history for deleted accounts; live former
+  co-members read a prefix, SH-2a). Access records of its fetches in retained vaults stay until the retention ends (AU-4):
   they are the vault's accountability record and name only the (now handle-less) account id. The operator's audit
   trail (row keys, never values) is append-only and keeps its rows (follow-up OI-56).
 - AD-6 (remaining members): a deleted account stays a principal of retained vault logs until an admin revokes it and

@@ -57,3 +57,67 @@ func TestRule_AD9_DeletedSigner(t *testing.T) {
 	n.srv.Reset()
 	noErr(t, bob.e.SyncVaultLog(n.ctx, v.id))
 }
+
+// TestRule_SH2a_FormerMemberPrefix (05 SH-2a, 03 VL-3a, OI-59): alice shares a vault with bob, revokes him and
+// removes him from the org; they share nothing any more and bob rotates afterwards. The honest server serves alice
+// the prefix of bob's log up to the end of the sharing: bob's later rotation stays invisible and a fresh device of
+// alice validates the vault. A server that serves the whole log breaches bob's privacy (the server holds the log
+// anyway) but gains nothing: the client validates it as usual. A prefix that ends before the identity alice granted
+// fails closed (VL-3 on a fresh device, a rollback on a device that holds the high-water mark), state unchanged.
+func TestRule_SH2a_FormerMemberPrefix(t *testing.T) {
+	f := newFamily(t)
+	n, alice := f.n, f.alice
+	bob := f.join(t, "bob", alice, alice)
+	rotateAccount(t, bob) // the identity alice grants first appears at seq 1 of bob's log
+	vault := shareWith(t, alice, logs.RoleRead, bob)
+	mustRead(t, bob, vault, 1)
+	_, err := alice.e.Revoke(n.ctx, alice.d, vault, []logs.ID{acctOf(bob)})
+	noErr(t, err)
+	noErr(t, alice.e.RemoveMember(n.ctx, alice.d, f.org.Org, acctOf(bob)))
+	cut := bob.d.Log().Len()
+	rotateAccount(t, bob) // after the sharing ended
+	fresh := func(name string) *device {
+		x := n.attach(name, alice.d)
+		_, err := x.e.LoadKeyring(n.ctx, alice.d)
+		noErr(t, err)
+		return x
+	}
+	seen := func(x *device) uint64 {
+		pin, found := x.e.Pin(acctOf(bob))
+		if !found {
+			t.Fatalf("%s holds no copy of bob's log", x.name)
+		}
+		return pin.Seen.Seq + 1
+	}
+	bobLog := harness.Sel{Op: harness.OpGetLog, Kind: logs.KindAccount, ID: acctOf(bob)}
+
+	honest := fresh("alice-honest")
+	mustRead(t, honest, vault, 1)
+	if got := seen(honest); got != cut {
+		t.Fatalf("honest server: alice's copy of bob's log has %d entries, want the prefix of %d", got, cut)
+	}
+
+	long := bobLog
+	long.Clients = []string{"alice-long"}
+	n.srv.Add(harness.Mutation{Name: "whole log of a former co-member", Sel: long,
+		Route: func(harness.Call, logs.ID) sync.Transport { return n.back.Session(acctOf(bob)) }})
+	whole := fresh("alice-long")
+	mustRead(t, whole, vault, 1)
+	if got := seen(whole); got != bob.d.Log().Len() {
+		t.Fatalf("longer log: alice's copy has %d entries, want all %d", got, bob.d.Log().Len())
+	}
+
+	short := bobLog
+	short.Clients = []string{"alice-short", "alice-honest"}
+	n.srv.Add(harness.Drop(short, func(i int, _ []byte) bool { return i >= 1 })) // only bob's genesis
+	z := fresh("alice-short")
+	before := z.e.State()
+	_, err = readVault(z, vault)
+	wantAny(t, "prefix before the granted identity", err, logs.ErrMalformed)
+	unchanged(t, "prefix before the granted identity", before, z.e.State())
+	honest.reopen() // its copy of bob's log comes from the server again; the high-water mark stays
+	before = honest.e.State()
+	_, err = readVault(honest, vault)
+	wantAny(t, "prefix below the high-water mark", err, sync.ErrRollback)
+	unchanged(t, "prefix below the high-water mark", before, honest.e.State())
+}

@@ -590,3 +590,18 @@ func TestTeamAccountLog(t *testing.T) {
 	_, err = a.e.AccountLog(w.ctx, acct(tm.carol))
 	want(t, err, errBoom)
 }
+
+// TestHandoverOrgVault: a device paired into an account that owns an org vault merges the handover (the org pins
+// before the vault logs that need them, PN-4, VL-7) and reads the vault.
+func TestHandoverOrgVault(t *testing.T) {
+	f := newFam(t)
+	w, a, org := f.w, f.a, f.org.Org
+	v, err := a.e.CreateVault(w.ctx, a.d, logs.VaultShared, &org)
+	ok(t, err)
+	a.writeIn(v, logs.NewID(), login("ops"))
+	y := a.pair("phone")
+	if _, ok := y.e.OrgPin(org); !ok {
+		t.Fatal("org pin not handed over")
+	}
+	y.mustRead(t, v, 1)
+}

@@ -261,7 +261,10 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
   is kept; `seen` is the higher position (the same seq with different hashes is a fork alarm). Two different genesis
   kids for the same account id are not resolved automatically: the own pin stays and the account is reported as key
   change (PN-3).
-- HO-3: `min_version` = max of both. Machine fingerprints are merged by machine id; a conflicting kid is shown.
+- HO-3: `min_version` = max of both. Machine fingerprints are merged by machine id; a conflicting kid is shown. Org
+  pins are merged **before** the handed-over logs are reached (HO-1): the log of an org-owned vault validates only
+  against the pin of its org (PN-4, VL-7), so a device paired into an account that owns an org vault would otherwise
+  fail the pairing (found with AP 3.5, `TestHandoverOrgVault`).
 - HO-4: no key material is part of the handover; AK travels in the `ak` envelope only, TKs come from the keyring and
   grants.
 

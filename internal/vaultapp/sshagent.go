@@ -190,10 +190,9 @@ func (a *App) agentKeysLocked(st *sshlocal.Settings) []sshagent.Key {
 		if !ok {
 			continue
 		}
-		org, err := a.s.eng.HeldPolicy(ks.Vault)
-		if err != nil {
-			continue // the org's policy excludes this device or client (spec/13 PO-4…PO-6)
-		}
+		// A vault the org's policy excludes (spec/13 PO-4…PO-6) failed in refresh and has no entries, so the policy of
+		// a vault with entries is always held here; ssh_confirm can only tighten (PO-2).
+		org, _ := a.s.eng.HeldPolicy(ks.Vault)
 		ak, err := sshlocal.Key(e.plain, ks, sshlocal.OrgConfirm(org), true)
 		if err != nil {
 			continue

@@ -39,6 +39,8 @@ func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
 		if w.MinVersion > logs.Version {
 			return logs.ErrUnsupportedVersion
 		}
+		// Org pins first: the vault logs of org-owned vaults validate only against them (PN-4, VL-7).
+		conflicts = mergeOrgs(w, h.Orgs)
 		if err := e.compare(ctx, w, h.Logs, h.Heads); err != nil {
 			return err
 		}
@@ -53,7 +55,7 @@ func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
 		if err != nil {
 			return err
 		}
-		conflicts = append(c, mergeOrgs(w, h.Orgs)...)
+		conflicts = append(conflicts, c...)
 		conflicts = append(conflicts, mergeMachines(w, h.Machines)...)
 		return nil
 	})

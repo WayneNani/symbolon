@@ -133,8 +133,8 @@ set-policy body = { policy: { * text => any }, optional: [ text ] }    # optiona
 - PO-6 (where clients enforce): share links are refused at creation (`share-link create` from an item of an org vault
   without a password when `password` is required, at all when `forbid`, and lifetime and views are capped: a request
   above the cap is refused, not shortened). `device_storage` and PO-4/PO-5 are checked whenever the client loads the
-  keys of an org vault (`sync.Engine.LoadVaultKeys`, `SyncVault`). The SSH agent loads keys of org vaults with
-  confirmation forced when `ssh_confirm`. The breach check leaves out org vaults when `breach_check` is false. Export
+  keys of an org vault (`sync.Engine.LoadVaultKeys`, `SyncVault`). The SSH agents (the CLI's and the desktop app's,
+  `internal/sshlocal.Key`) load keys of org vaults with confirmation forced when `ssh_confirm`. The breach check leaves out org vaults when `breach_check` is false. Export
   leaves out org vaults when `export` is false. `admin_access` see PO-7.
 - PO-7 (admin access, the "visible setting" of konzept 7.6): admins of an org manage people and groups but read no
   vault in which they are not principals (05 AU-4). With `admin_access = true` the org decides, by quorum and visibly

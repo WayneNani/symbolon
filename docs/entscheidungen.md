@@ -2,6 +2,15 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-11-23 (AP 2.8 Gesundheit)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Stärkeschätzung | Eigener kleiner Schätzer (Minimum über Zerlegungen: Brute Force pro Zeichenklasse, Wiederholung, Folge, Tastaturreihe, Jahr, eigene Wortliste mit l33t), schwach unter 50 Bit; kein zxcvbn-Port | Prüfbar (rund 250 Zeilen, 100 % Bedingungen, Mutationstests), keine Abhängigkeit und keine fremden Wörterbücher; Wörterbuch-Passwörter fängt die Leak-Prüfung. Passphrasen aus häufigen Wörtern werden überschätzt (spec/10 HE-12) | 11 |
+| Alter von Passwörtern | Neues optionales `pw_changed` im Login-Eintrag (Uhr des Schreibers, im Chiffrat), statt Zeitstempel am Server | Revisionen tragen keine Zeit; eine Server-Zeit wäre eine Behauptung des Servers und Metadaten. Einträge von vor AP 2.8 haben kein Alter | 11, spec 04 IT-14 |
+| Leak-Prüfung | Nur `api.pwnedpasswords.com` (Allow-List im Dialer, keine Weiterleitung, kein Proxy, keine Cookies), `Add-Padding: true`, Antwort strikt geparst, Ergebnisse 7 Tage verschlüsselt unter K_state, Schalter pro Gerät; eine ungültige Antwort macht die Prüfung „unvollständig“, nie „sicher“ | Kleine Angriffsfläche, der Betreiber sieht nur Präfixe und IP | 1.1 |
+| Seitenlisten (2FA, Passkeys) | Eingebettet und per SHA-256 festgenagelt; vorerst eine kleine handgeschriebene Beispielliste. Daten aus 2fa.directory und passkeys.directory erst nach Lizenzprüfung über einen Generator (OI-63) | Lizenz und Größe der Verzeichnisse sind noch nicht geprüft; keine Downloads zur Laufzeit | 11 |
+
 ## 2026-11-23 (AP 2.7 Freigabe-Links)
 
 | Thema | Entscheidung | Begründung | Konzept |

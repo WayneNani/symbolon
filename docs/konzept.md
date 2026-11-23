@@ -88,7 +88,7 @@ laufen:
 | Autofill | Erweiterung und Webseiten-DOM | Erweiterung ohne Schlüssel, nur angefragte Einträge (9.2). Passkey-Anbieter in der Erweiterung erst nach 1.0 | an |
 | Import | Parser für fremde Formate | isolierter Prozess, Fuzzing | an, auf Klick |
 | Icons (Phase 3) | Netzwerk, Datenschutz | Proxy ohne Kontobezug, nur URL-Feld (R13) | Familie an, Team wählbar |
-| Leak-Prüfung (HIBP) | Netzwerk | k-Anonymität, aus dem Client | an |
+| Leak-Prüfung (HIBP) | Netzwerk | k-Anonymität, aus dem Client; nur `api.pwnedpasswords.com`, Padding, verschlüsselter Cache, pro Gerät abschaltbar (spec/10, umgesetzt in AP 2.8) | an |
 | Freigabe-Links nach außen (Phase 2), Anfrage-Links und E-Mail-Bestätigung (Phase 3) | öffentlicher Endpunkt, Empfänger-Webseite vom Server, SMTP | eigener Dienst `symbolon-share` mit statischer Seite, Schlüssel nur im Fragment, optional Passwort, Rate Limit (7.8) | nicht installiert; wenn installiert: Familie an, Team per Richtlinie |
 | Notfallzugriff (Phase 3) | Missbrauch durch Vertrauenspersonen | Shamir k-von-n (k ≥ 2), Wartezeit, Widerspruch | aus |
 | SSH-Agent (Phase 2) | lokaler Socket | eigener, nur lesender Agent; Peer-UID-Prüfung, Bestätigung pro Nutzung, Weiterleitung gesperrt (`docs/plan-ssh-agent.md`) | aus, pro Schlüssel einschalten |
@@ -844,8 +844,8 @@ Umsetzungsplan.
 | Browser-Erweiterung: Autofill, Speichern beim Anmelden | 2 |
 | Passkey-Anbieter in der Browser-Erweiterung (nur Linux; sonst die Anbieter der Betriebssysteme) | nach 1.0 |
 | Anhänge | 2 |
-| Passwort-Gesundheit (schwach, mehrfach, alt); Leak-Prüfung über HIBP mit k-Anonymität | 2 |
-| ✚ Hinweise „Diese Seite kann Passkeys oder 2FA“, aus öffentlichen Verzeichnissen und lokal abgeglichen | 2 |
+| Passwort-Gesundheit (schwach, mehrfach, alt); Leak-Prüfung über HIBP mit k-Anonymität (umgesetzt, spec/10) | 2 |
+| ✚ Hinweise „Diese Seite kann Passkeys oder 2FA“, aus öffentlichen Verzeichnissen und lokal abgeglichen (Mechanismus umgesetzt; vollständige Listen offen, OI-63) | 2 |
 | ✚ E-Mail-Aliase bei der Registrierung erzeugen (Anbindung an Alias-Dienste) | 3 |
 | iOS- und Android-App mit Autofill und Passkey-Anbieter | 3 |
 | ✚ Autofill in Desktop-Programmen (Auto-Type wie bei KeePassXC), über die Desktop-App | 4 |

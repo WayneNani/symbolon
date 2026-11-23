@@ -481,6 +481,125 @@ export interface VaultBackend {
 
   /** The SSH agent of the desktop app (ssh-types.ts). Optional: hosts without it show no SSH screens. */
   readonly ssh?: SshAgentBackend | undefined;
+  /**
+   * Administration of the orgs the account owns or administers (spec/13 §4, AV-7). Optional: a host without it (the
+   * extension, the desktop app until OI-111) shows no admin screen.
+   */
+  readonly admin?: AdminBackend | undefined;
+}
+
+/** Org roles (spec 03 §6). */
+export type OrgRole = 'owner' | 'admin' | 'member';
+
+/** An org the account belongs to, with its own role. */
+export interface OrgSummary {
+  id: string;
+  name: string;
+  myRole: OrgRole;
+}
+
+/** The keys of an org policy (spec 13 PO-2). */
+export interface PolicySettings {
+  shareLinks: 'allow' | 'password' | 'forbid';
+  shareLinkMaxDays: number;
+  shareLinkMaxViews: number;
+  minClient: number;
+  deviceStorage: 'any' | 'hardware';
+  sshConfirm: boolean;
+  breachCheck: boolean;
+  export: boolean;
+  /** The "visible setting" of konzept 7.6: the org's owners and admins hold every org vault (PO-7). */
+  adminAccess: boolean;
+}
+
+/** The policy and quorum of an org as the client validated them (AV-4). */
+export interface OrgPolicyView {
+  threshold: number;
+  /** Number of owners and admins. */
+  admins: number;
+  settings: PolicySettings;
+  /** False when the policy has keys this client does not know or needs a newer client (PO-4, PO-5). */
+  supported: boolean;
+  unknownKeys: string[];
+}
+
+/** A member with role and, from its validated account log, its authorities (AV-1). */
+export interface OrgMemberView {
+  accountId: string;
+  name: string;
+  role: OrgRole;
+  /** Pin state of the account (spec 02 PN-1); "me" for the own account. */
+  pin: 'verified' | 'tofu' | 'seen' | 'me';
+  hardwareDevices: number;
+  softwareDevices: number;
+  passkeys: number;
+  recoveryCodes: number;
+}
+
+/** An invitation as the server lists it (a hint, AV-2). */
+export interface InvitationView {
+  id: string;
+  state: 'open' | 'waiting' | 'admitted';
+  /** The account that redeemed it, null while open. */
+  account: string | null;
+}
+
+/** The change a quorum proposal makes, decoded by the backend (QU-4). Names are display data. */
+export type ProposalChange =
+  | { kind: 'set-role'; member: string; role: OrgRole }
+  | { kind: 'remove-member'; member: string }
+  | { kind: 'add-member'; member: string; role: OrgRole }
+  | { kind: 'set-threshold'; threshold: number }
+  | { kind: 'set-policy'; settings: PolicySettings }
+  | { kind: 'other'; type: string };
+
+/** A relayed proposal as the client checked it against its validated org log (QR-4, AV-3). */
+export interface ProposalView {
+  id: string;
+  status: 'open' | 'stale' | 'expired' | 'invalid';
+  /** null when the proposal does not decode. */
+  change: ProposalChange | null;
+  approvers: string[];
+  threshold: number;
+  /** Approvals that did not verify (forged, replayed or re-based by the server) and are ignored. */
+  forged: number;
+  expiresAt: string | null;
+  approvedByMe: boolean;
+}
+
+/** Who holds which org vault, for the vaults this client can validate (AV-5). */
+export interface VaultAccessView {
+  vaultId: string;
+  vaultName: string;
+  principals: { name: string; role: 'read' | 'write' | 'admin'; orgMember: boolean }[];
+}
+
+export interface OrgAdminView {
+  org: OrgSummary;
+  policy: OrgPolicyView;
+  members: OrgMemberView[];
+  invitations: InvitationView[];
+  proposals: ProposalView[];
+  access: VaultAccessView[];
+}
+
+/** Result of an approval: appended once the threshold was reached (QR-6). */
+export interface ApprovalResult {
+  appended: boolean;
+  approvals: number;
+  threshold: number;
+}
+
+/**
+ * Org administration (spec/13 §4). Everything comes from validated logs except invitations (a server hint). Approving
+ * shows the decoded change first (the UI confirms); the backend signs, and appends when the quorum is complete.
+ */
+export interface AdminBackend {
+  listOrgs(): Promise<OrgSummary[]>;
+  getOrgAdmin(orgId: string): Promise<OrgAdminView>;
+  approveProposal(orgId: string, proposalId: string): Promise<ApprovalResult>;
+  /** Deletes a proposal from the relay; with cancel also appends an anchor so that it can never land (QR-7). */
+  withdrawProposal(orgId: string, proposalId: string, cancel: boolean): Promise<void>;
 }
 
 export type BackendErrorCode =

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppInfo, useBackend } from '../backend/context';
-import type { ListFilter, ListScope, VaultSummary } from '../backend/types';
+import type { AdminBackend, ListFilter, ListScope, VaultSummary } from '../backend/types';
 import { EmptyState } from '../components/common';
 import { useI18n } from '../i18n';
 import { cn } from '../lib/cn';
 import { hasMod, shortcutLabel } from '../lib/keys';
 import { useAsync } from '../lib/useAsync';
+import { AdminView } from './AdminView';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { ItemDetailView } from './ItemDetail';
 import { ItemEditor, type EditorMode } from './ItemEditor';
@@ -131,6 +132,7 @@ export function MainView() {
       />
       <main className={cn('grid min-h-0', view.kind === 'items' && 'grid-cols-[330px_1fr]')}>
         {view.kind === 'security' && <SecurityCenter onOpenItem={openItem} onChanged={overview.reload} />}
+        {view.kind === 'admin' && <AdminView admin={backend.admin as AdminBackend} />}
         {view.kind === 'trash' && <TrashView vaults={vaults} onChanged={refresh} />}
         {view.kind === 'ssh' && <SshAgentSection />}
         {view.kind === 'items' && (

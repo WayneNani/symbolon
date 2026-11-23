@@ -25,6 +25,7 @@ decrypts anything. Everything it shows comes through one typed interface, `Vault
 | `src/screens/SetupScreen.tsx`, `src/screens/SyncStatus.tsx` | Setup of a new installation by pairing (code from the backend) and the sync state in the sidebar |
 | `src/backend/ssh-types.ts`, `fake-ssh.ts`, `wails-ssh.ts`, `src/i18n/de-ssh.ts` | The SSH agent of the desktop app (AP 2.12, spec/09 §7): `SshAgentBackend` as the optional `VaultBackend.ssh`, its fake and its Wails implementation, the German texts |
 | `src/screens/SshConfirmDialog.tsx`, `SshKeyPanel.tsx`, `SshAgentView.tsx` | The agent's confirmation dialog (shown over the unlocked app), the SSH section of an ssh-key item (fingerprint, copy public key, load always/once, lifetime, unlock on demand) and the "SSH-Agent" view (switch, socket and `~/.ssh/config` hint, signature log) |
+| `src/screens/AdminView.tsx`, `src/backend/fake-admin.ts` | Org administration (spec/13 §4, AP 3.5): quorum and policy, proposals with approve and withdraw, members with devices, invitations, access matrix; `FakeAdmin` with sample orgs |
 
 ## Commands
 
@@ -53,6 +54,11 @@ attachments (`addAttachment`, `saveAttachment`, `removeAttachment`), the trash (
 spec 04 §4–§6). AP 2.8 fills the security report with the password health of spec/10: per item the categories
 `exposed`, `reused`, `weak` (problems) and `old`, `totp-available`, `passkey-available` (hints) with a number, the
 totals and the state of the breach check; the security center lists them by category with links to the items.
+AP 3.5 adds the optional `admin: AdminBackend` (spec/13 §4): the orgs the account
+administers, their validated quorum, policy, members with device counts, invitations (a server hint), relayed
+proposals as the backend checked them (forged approvals are counted, not shown as approvals) and the access matrix;
+approving and withdrawing are the only actions, and the UI shows the decoded change in a confirmation dialog first.
+A host without it (the extension; the desktop app until OI-111) shows no admin screen.
 There is no "export everything" and no call that returns all secrets. Rules every implementation must
 keep (also in the file header):
 

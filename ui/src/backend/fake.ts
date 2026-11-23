@@ -1,4 +1,5 @@
 import { FakeSsh } from './fake-ssh';
+import { FakeAdmin, sampleOrgs } from './fake-admin';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
 import { sampleData, type FakeData, type FakeItem } from './sample';
@@ -48,6 +49,8 @@ export interface FakeOptions {
   sync?: Partial<SyncStatus>;
   /** The SSH agent (SshAgentBackend); false leaves it out like a host without it. Default true. */
   ssh?: boolean;
+  /** Org administration (AdminBackend); false leaves it out like a host without it. Default true. */
+  admin?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -76,6 +79,8 @@ export class FakeBackend implements VaultBackend {
   cancelDialogs = false;
   /** The SSH agent with no key loaded (spec/09), unless the options leave it out. */
   readonly ssh: FakeSsh | undefined;
+  /** Org administration with sample orgs (spec/13 §4), unless the options leave it out. */
+  readonly admin: FakeAdmin | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -109,6 +114,7 @@ export class FakeBackend implements VaultBackend {
             now: this.now,
             clipboardSeconds: this.clipboardSeconds,
           });
+    this.admin = options.admin === false ? undefined : new FakeAdmin(sampleOrgs(this.now()), () => this.state === 'locked');
     this.sync = {
       state: 'ok',
       lastSync: new Date(this.now() - 120_000).toISOString(),

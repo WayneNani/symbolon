@@ -19,7 +19,8 @@ specification in `spec/`.
 | `core/autofill` | Matching of item URLs against the app or web page of an autofill request (spec/04 §1.2 AF-1…AF-7): exact host, port and scheme rules, `androidapp://` ids (strict package, no I/O) |
 | `core/importer` | Import and export of foreign formats (spec/11): KDBX, 1pux, Bitwarden, CSV, CXF, PuTTY parsers with limits before allocation, the worker stream and its validation (strict package, no I/O; runs only in the import worker) |
 | `internal/sandbox` | Confinement of the import worker (spec/11 IE-2, IE-3): namespaces, empty root, capabilities, no-new-privs, Landlock, rlimits; system calls per platform file |
-| `internal/agentsock` | Agent transport (spec/09 SA-10, SA-21): socket path and permissions, stale sockets, peer UID check, process hardening; system calls in `internal/agentsock/sysdep`, one file per platform (gobco ≥ 95 % for `internal/agentsock`) |
+| `internal/agentsock` | Agent transport (spec/09 SA-10, SA-21): socket path and permissions, stale sockets, peer UID check, process hardening, accept loop, probe for a running Symbolon agent; system calls in `internal/agentsock/sysdep`, one file per platform (gobco ≥ 95 % for `internal/agentsock`) |
+| `internal/sshlocal` | Device-local files of the SSH agent (spec/09 SA-7, SA-20, spec/07 CS-11) and the key of a setting, shared by the CLI and the desktop app (gobco ≥ 95 %) |
 | `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
 | `testing/harness` | Malicious-server test harness and attack scenarios (spec/06) |
@@ -68,8 +69,8 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
    ≥ 95 % per package, and every decision with two or more conditions has a test table marked
    `// MC/DC: <function>: <decision>` whose rows show, for each condition, a pair that differs only in that condition
    and flips the outcome (security-relevant decisions are better split into single conditions, as in the strict
-   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/keystore`, `internal/vaultapp` and
-   `mobile` ≥ 95 %) and `make condcov-server` (every
+   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/keystore`,
+   `internal/sshlocal`, `internal/vaultapp` and `mobile` ≥ 95 %) and `make condcov-server` (every
    `server/` package except `internal/e2e` and `internal/testdb`, ≥ 95 %, against a real Postgres: it refuses to run
    without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). A condition no test can reach is removed by simplifying
    the code, not by contorting a test; a failure that cannot happen with the inputs the code prepared itself (a

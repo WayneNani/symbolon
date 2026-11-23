@@ -513,10 +513,14 @@ symbolon ssh-key log                                 # lokales Signatur-Protokol
 ```
 
 - Socket: `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock` (Verzeichnis 0700, Socket 0600, nur der eigene Nutzer, geprüft
-  per `SO_PEERCRED`); unter macOS `~/.symbolon/s/agent.sock`.
+  per `SO_PEERCRED`); unter macOS `~/.symbolon/s/agent.sock`. Bedient schon ein Symbolon-Agent den Socket (die
+  Desktop-App, `docs/desktop.md`), startet `symbolon ssh-agent` keinen zweiten, sondern gibt nur `SSH_AUTH_SOCK` aus
+  (Kennung `symbolon@symbolon.tools` in der Antwort auf `query`, spec/09 SA-24). Die Schlüssel-Einstellungen der CLI
+  gelten nur für die CLI; die App hat eigene.
 - Bestätigung: über `SSH_ASKPASS` wie bei `ssh-agent -c` (30 s, dann abgelehnt). Ohne `SSH_ASKPASS` lädt der Agent
   nur Schlüssel mit `--no-confirm`. Achtung: Bei der CLI schützt die Askpass-Abfrage nicht gegen Schadprogramme
-  unter dem eigenen Nutzer (die können `SSH_ASKPASS` selbst setzen); das leistet erst die Desktop-App (2.12).
+  unter dem eigenen Nutzer (die können `SSH_ASKPASS` selbst setzen); die Desktop-App fragt in ihrem eigenen Dialog
+  (unter X11 mit derselben Grenze, spec/09 SA-23).
 - Clients ohne `session-bind` (OpenSSH vor 8.9, PuTTY, JGit, Go-Werkzeuge): Anmeldungen brauchen immer eine
   Bestätigung, Schlüssel mit `--host`/`--ca` werden für sie nie benutzt.
 - Signaturen nur für Anmeldungen und SSHSIG (`ssh-keygen -Y sign`, Git) in erlaubten Namespaces; RSA nie mit SHA-1

@@ -329,4 +329,5 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   each stored as `{v: 1, counter, sealed}` with its own write counter (CS-4) that the decrypted content repeats.
   They are never uploaded and are not part of a handover: which keys a device loads is that device's decision.
   A file that does not open (other holder, other name, other counter, tampered) stops the agent; a missing file is
-  an empty one.
+  an empty one. The desktop app is a device of its own (§2.4): it keeps both files in its data directory under its
+  own K_state and never reads the CLI's (09 SA-23); setting up a new device there removes leftover files.

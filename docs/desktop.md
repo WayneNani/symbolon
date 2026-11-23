@@ -1,6 +1,6 @@
 # Desktop-App (`symbolon-desktop`)
 
-Stand: AP 2.2, Linux zuerst. Bei Widersprüchen gilt `spec/` (vor allem spec/07 §2.4). Entscheidungen und Begründungen:
+Stand: AP 2.2 und 2.12 (SSH-Agent), Linux zuerst. Bei Widersprüchen gilt `spec/` (vor allem spec/07 §2.4). Entscheidungen und Begründungen:
 [entscheidungen.md](entscheidungen.md) (2026-11-23, AP 2.2).
 
 Die Desktop-App ist der Go-Kern mit der gemeinsamen React-Oberfläche aus `ui/` in der Webview des Systems
@@ -12,7 +12,8 @@ CLI) verbunden.
 
 | Pfad | Inhalt |
 |---|---|
-| `internal/vaultapp` | Logik der App ohne Wails und ohne cgo: Gerätedatensatz, Kopplung, Entsperren und Sperren (Leerlauf mit injizierbarer Uhr), Sync, die schmalen Bindings (`Bindings`, eine Methode pro Methode von `VaultBackend`), Zwischenablage mit Ablauf, Fehlercodes. Getestet mit dem Memserver, ohne Netz |
+| `internal/vaultapp` | Logik der App ohne Wails und ohne cgo: Gerätedatensatz, Kopplung, Entsperren und Sperren (Leerlauf mit injizierbarer Uhr), Sync, die schmalen Bindings (`Bindings`, eine Methode pro Methode von `VaultBackend`), Zwischenablage mit Ablauf, Fehlercodes, SSH-Agent im App-Prozess (`sshagent.go`). Getestet mit dem Memserver, ohne Netz |
+| `internal/sshlocal`, `internal/agentsock`, `core/sshagent` | Mit der CLI geteilt: Einstellungen und Protokoll des Agenten (verschlüsselt unter K_state), Socket, Peer-Prüfung, Annahme-Schleife, Protokoll und Regeln (spec/09) |
 | `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch |
 | `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` und IPC-Filter (`guard_linux.c`, `guard_linux.go`, cgo) |
 | `desktop/internal/dbusapi` | D-Bus: Secret Service (`keystore.SecretAPI`) und logind (Bildschirmsperre, Ruhezustand) |
@@ -94,6 +95,41 @@ out/desktop/symbolon-desktop
 - **Wichtig:** Im Dialog des Schlüsselbunds **nicht** „automatisch entsperren, wenn ich angemeldet bin“ wählen und der
   Sammlung kein leeres Passwort geben. Sonst gibt es keine Anwesenheitsprüfung mehr (KS-7).
 
+## SSH-Agent (AP 2.12)
+
+Die App bringt einen eigenen SSH-Agenten mit (spec/09 §7, SA-23). Er läuft im Prozess der App; Schlüssel verlassen ihn
+nie, nur Signaturen.
+
+- **Einschalten:** In einem SSH-Schlüssel-Eintrag unter „SSH-Agent“ wählen: „Bei jedem Entsperren laden“ oder „Einmal
+  laden (bis zum Sperren)“, dazu optional eine Lebensdauer und „Bei Bedarf entsperren“. Diese Einstellungen gelten nur
+  für dieses Gerät (die App ist ein eigenes Gerät, sie liest nie die Einstellungen der CLI). In der Seitenleiste unter
+  „SSH-Agent“: Agent an/aus, Socket, Hinweis für `~/.ssh/config` und das Signatur-Protokoll (90 Tage, nur lokal).
+- **Socket:** `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock`, derselbe Pfad wie bei `symbolon ssh-agent`. Er wird beim
+  ersten Entsperren geöffnet, bei dem ein Schlüssel geladen wird, und bleibt offen, solange die App läuft (auch
+  gesperrt). Läuft schon ein Agent der CLI, meldet die App „belegt“ und übernimmt beim nächsten Synchronisieren.
+  Läuft die App, startet `symbolon ssh-agent` keinen zweiten Agenten, sondern gibt nur den Socket aus (SA-24).
+- **Nutzung:** pro Host in `~/.ssh/config`
+
+  ```
+  Host example.org
+    IdentityAgent /run/user/1000/symbolon/ssh-agent.sock
+  ```
+
+  oder `export SSH_AUTH_SOCK=…` für eine Shell.
+- **Bestätigung:** Jede Signatur fragt in einem Dialog der App: Eintrag, Kommentar und Fingerabdruck des Schlüssels,
+  Anmeldung (Benutzer, Host-Schlüssel des Ziels) oder Signatur (Namensraum), Warnungen bei ungebundener oder
+  weitergeleiteter Anfrage, anfragendes Programm. „Ablehnen“ hat den Fokus; „Einmal erlauben“ und „10 Minuten
+  erlauben“ werden erst nach einer Sekunde aktiv; nach 30 s ohne Antwort ist abgelehnt. Das Fenster kommt dazu nach
+  vorn.
+- **Sperren:** Jede Sperre der App (Strg+L, Leerlauf, Bildschirmsperre, Ruhezustand über logind) verwirft die
+  Schlüssel des Agenten. Schlüssel mit „Bei Bedarf entsperren“ bleiben gelistet; eine Signaturanfrage löst dann die
+  Entsperrung über den Schlüsselbund aus (dessen eigener Dialog), danach folgt die Bestätigung.
+- **Grenzen:** Gegen andere Nutzer schützen Socket-Rechte und Peer-Prüfung, gegen Inhalte der Webview die CSP und der
+  IPC-Filter. Unter **X11** kann ein Programm desselben Nutzers den Dialog lesen und fernsteuern; dort schützt die
+  Bestätigung nicht gegen Schadcode des Nutzers (Wayland trennt die Fenster). Bestätigung mit Polkit, Touch ID oder
+  Windows Hello: OI-122. Windows (Named Pipe) und macOS: OI-120, OI-121. Git-Signatur und Ziel-Regeln lassen sich in
+  der App noch nicht einstellen (OI-123); dafür `symbolon ssh-agent`.
+
 ## Sicherheitsmodell
 
 - **Ein gebundenes Objekt**, `vaultapp.Bindings`, mit genau den Methoden des UI-Vertrags (Golden-Test). Keine Methode
@@ -116,9 +152,12 @@ out/desktop/symbolon-desktop
 - **IPC-Filter** (OI-78): Die Wails-Runtime nimmt aus der Webview neben Aufrufen des gebundenen Objekts auch eigene
   Nachrichten an (beliebige URL im System-Browser öffnen, Beenden, Fenster, Zwischenablage). Eingeschleustes Skript
   könnte darüber aufgedeckte Werte am CSP vorbei nach außen geben. Die Hülle blockiert deshalb den Handler von Wails
-  und reicht nur `runtime:ready`, Log- und Event-Nachrichten und Aufrufe von `vaultapp.Bindings` weiter
+  und reicht nur `runtime:ready`, Log- und Event-Nachrichten und Aufrufe der exportierten Methoden von
+  `vaultapp.Bindings` weiter (Liste per Reflexion aus dem Typ, dieselbe Oberfläche wie der Golden-Test)
   (`desktop/guard_linux.c`, `shell.AllowMessage`); Blockiertes steht ohne Inhalt in stderr. Offen: eine Ratenbegrenzung
   für Aufdecken und Kopieren, falls doch Skript eingeschleust wird.
+- **Prozess:** nicht dumpbar und ohne Core-Dateien (`PR_SET_DUMPABLE` 0, `RLIMIT_CORE` 0, spec/09 SA-21) ab dem
+  Start; das schützt den entsperrten Tresor und die Schlüssel des Agenten vor `ptrace` durch denselben Nutzer.
 - **Kein Wartungsschreiben**: Die App führt keine Konto-Rotation, kein Re-Anchoring und keine offenen Teilen-Schritte
   aus; das bleibt Sache der CLI (OI-73). Der Sync-Status zeigt, wenn das Konto einen solchen Schritt braucht.
 
@@ -137,6 +176,11 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 6. Ein Eintrag mit einem Link: „Öffnen“ startet den System-Browser; ein Link im Inhalt (Notiz) navigiert die Webview
    nicht.
 7. Zweiter Start: es entsteht kein zweiter Prozess auf demselben Datenverzeichnis (Single-Instance-Sperre von Wails).
+8. SSH-Agent: In einem SSH-Schlüssel „Bei jedem Entsperren laden“ wählen; `SSH_AUTH_SOCK=… ssh-add -L` zeigt den
+   Schlüssel; `ssh -T git@…` öffnet den Bestätigungsdialog (Fenster kommt nach vorn, „Ablehnen“ hat den Fokus,
+   „Einmal erlauben“ erst nach einer Sekunde aktiv; nach 30 s abgelehnt). `loginctl lock-session`: `ssh-add -L` ist
+   leer; mit „Bei Bedarf entsperren“ bleibt der Schlüssel gelistet und `ssh` löst den Schlüsselbund-Dialog aus.
+   `symbolon ssh-agent` meldet bei laufender App, dass schon ein Agent den Socket bedient.
 
 ## Offene Punkte
 
@@ -145,6 +189,6 @@ Geräteschicht mit der CLI, Wartung), OI-74 (Entsperren ohne Server), OI-75 (feh
 Wiederherstellung, Geräte entfernen, Teilen, Einstellungen, Leak-Prüfung, Warnungen), OI-76 (Verteilung: Flatpak,
 Paket, Auto-Update mit TUF in AP 2.10), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung
-(AP 2.3), Brücke zur Browser-Erweiterung (AP 2.4) und der SSH-Agent in der App (AP 2.12) bauen auf dieser App auf:
-Der Agent läuft im App-Prozess und bekommt seine Schlüssel aus `internal/vaultapp` erst nach dem Entsperren; beim
-Sperren werden sie mit allen anderen verworfen.
+(AP 2.3) und Brücke zur Browser-Erweiterung (AP 2.4) bauen auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
+OI-121 (macOS), OI-122 (Bestätigung mit Plattform-Anwesenheit), OI-123 (Namensräume, Ziele in der App), OI-124
+(End-to-End-Test im Container).

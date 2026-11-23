@@ -101,6 +101,17 @@ Bedingungen; keine `sleep` in Tests (injizierbare Uhr).
 
 ### AP 2.12 SSH-Agent in der Desktop-App (M, hängt ab von 2.2, 2.11b)
 
+**Umgesetzt (Linux):** spec/09 §7 (SA-23…SA-25), `core/sshagent` (Suspend und Unlocker für „bei Bedarf entsperren“,
+`QueryRequest`/`IsSymbolon`), `internal/sshlocal` (Dateien und Schlüssel einer Einstellung, mit der CLI geteilt),
+`internal/agentsock` (Annahme-Schleife `Serve`, `Probe`), `internal/vaultapp/sshagent.go` und acht Bindings,
+Bestätigungsdialog, Schlüssel-Abschnitt der Eintragsansicht und Ansicht „SSH-Agent“ in `ui/`; die CLI startet neben
+der App keinen zweiten Agenten. Entscheidungen über den Plan hinaus: Die App ist ein eigenes Gerät mit eigenen
+Einstellungen; in der App wird immer bestätigt (kein „ohne Bestätigung“); Dialog ohne Polkit (Grenze X11, OI-122);
+„einmal laden“ gilt bis zum Sperren; die Lebensdauer zählt ab dem ersten Laden je Entsperren; öffentliche Schlüssel
+für „bei Bedarf entsperren“ nur im Speicher (nach einem Neustart erscheint der Agent mit dem ersten Entsperren);
+der ganze App-Prozess ist nicht dumpbar. Offen: Windows (OI-120), macOS (OI-121), Namensräume und Ziele in der App
+(OI-123), End-to-End-Test mit Server im Container (OI-124).
+
 1. Agent im Prozess der App. Läuft die App, startet die CLI keinen zweiten Agenten: Die CLI prüft, ob der Socket
    antwortet (`query`-Extension mit Symbolon-Kennung), ohne eigenen IPC-Kanal.
 2. Bestätigungsdialog (UI-Baustein in `ui/`, axe-Tests), Standard mit Touch ID, Windows Hello oder Polkit.

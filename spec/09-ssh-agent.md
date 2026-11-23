@@ -7,8 +7,9 @@ read-only SSH agent of Symbolon offers them to `ssh`, `scp`, `rsync`, Git and ev
 
 Implementation: `core/crypto/ssh.go` (keys, limits, signatures, session binding, sign-data classification),
 `core/items/sshkey.go` (rules in the item, key of an item), `core/sshagent` (protocol, state machine, policy;
-no operating-system code), `internal/agentsock` (sockets, peer check, process hardening), `cmd/symbolon`
-(`ssh-key`, `ssh-agent`, `ssh git-setup`).
+no operating-system code), `internal/agentsock` (sockets, peer check, process hardening, accept loop, probe),
+`internal/sshlocal` (the device-local files and the key of a setting, shared by CLI and app), `cmd/symbolon`
+(`ssh-key`, `ssh-agent`, `ssh git-setup`), `internal/vaultapp/sshagent.go` and `ui/` (the desktop app, §8).
 
 ## 1. Threat model (addition to 00)
 
@@ -85,11 +86,15 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   {holder, file: "ssh-agent", counter}, content)`):
 
   ```
-  AgentSettings = { v: 1, keys: [ KeySetting ], counter: uint }
+  AgentSettings = { v: 1, keys: [ KeySetting ], ?disabled: true, counter: uint }
   KeySetting    = { vault: id, item: id, fingerprint: text,   # SHA256 fingerprint the user enabled
                     ?no_confirm: true, ?forwarding: true, ?sha1: true,
-                    ?namespaces: [text], ?hosts: [SSHHostRule] }
+                    ?namespaces: [text], ?hosts: [SSHHostRule],
+                    ?lifetime: uint, ?on_demand: true }       # desktop app only (SA-23)
   ```
+
+  `disabled` (the app's switch for its agent), `lifetime` (seconds) and `on_demand` are written by the desktop app
+  only; the CLI ignores them (each device reads only its own file).
 
   A setting applies only while the item's key has the recorded fingerprint (decision beyond the plan: a writer who
   replaces the key in a loaded item does not get the new key loaded on other devices; the user enables it again).
@@ -154,7 +159,12 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   and when the device loses access to a vault (the keys of that vault, SA-17). The CLI agent syncs at a fixed
   interval and before a sign request once the interval has passed; the key set after a sync replaces the old one, and
   a sync that fails with a security error (rollback, fork, revocation) locks the agent. A sync that fails because the
-  server is unreachable keeps the keys. "Unlock on demand" is part of 2.12.
+  server is unreachable keeps the keys. "Unlock on demand" (2.12): a host with an unlock flow may *suspend*
+  instead of lock: decrypted keys, signers and cached confirmations are dropped as above, but the public key,
+  comment and effective policy of the keys loaded with `on_demand` stay listed. A sign request for such a key is
+  first checked against the kept policy (SA-13…SA-15; a request that would be refused shows no dialog), then the
+  host's unlock runs as a dialog (one at a time with the confirmations, SA-11), and the request is evaluated again
+  with the keys loaded by the unlock. Without an unlock flow (the CLI) suspending is locking.
 - SA-21 (process hardening, S20): the agent process sets `PR_SET_DUMPABLE` to 0 (Linux: no ptrace by the same user,
   no core dump) and `RLIMIT_CORE` to 0. Unencrypted keys are parsed from the item for each signature and dropped;
   only bcrypt-protected keys stay decrypted in memory while unlocked. Go cannot reliably erase memory; short
@@ -181,10 +191,44 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   key's local namespaces (loading the key on this device if needed). `git commit -S` and `git verify-commit` then
   work with the agent.
 
-## 7. Tests
+## 7. The agent in the desktop app (AP 2.12)
+
+- SA-23 (desktop app): the app is a device of its own (07 §2.4): its key settings and log are the files of SA-7 and
+  SA-20 in its data directory under its K_state, never the CLI's. The agent runs in the app process and serves the
+  socket of SA-10 (the same path as the CLI's agent). It opens the socket at the first unlock at which the agent
+  is switched on and a key loads, and keeps it open while the app runs (S12), also while locked; switching the
+  agent off closes it, quitting the app closes and removes it. A socket that another agent holds is reported as
+  busy and taken over at a later load. Keys are loaded at every unlock and sync and after every write of an item;
+  a key loads per device setting `always` (recorded, SA-7) or `once` (until the app locks, not recorded), with an
+  optional lifetime (counted from the first load in an unlock, not restarted by syncs) and, for `always`, unlock on
+  demand (SA-19). Every lock of the app (user, idle timer, screen lock and suspend through logind) suspends the
+  agent; a sync that fails as in SA-19 or a settings file that does not open (CS-11) locks it. Requests made while
+  the app is locked are logged at the next unlock (at most 256). Confirmation (SA-18) is the app's own dialog:
+  confirmations are always required in the app (no `no_confirm` setting), the dialog shows the item title, key
+  comment and fingerprint, kind, user or namespace, destination fingerprint, the unbound and forwarded warnings and
+  the program (best effort); "Ablehnen" has the focus, the allow buttons are enabled one second after the dialog
+  appears, Escape and closing deny, "10 minutes" is not offered for forwarded requests, no answer within 30
+  seconds (the app's clock) denies, and a lock denies. The window is raised when a dialog opens or an unlock on
+  demand waits. Fetching the open dialog is not user activity (a client of the socket cannot keep the app from its
+  idle lock). The app process is not dumpable (SA-21) from its start. **Limits:** the dialog is protected against
+  other users and against content of the webview by the strict CSP and the IPC filter of the shell (only methods of
+  the bound object pass), not against a program of the same user under X11, which can read and drive any window;
+  user presence through polkit, Touch ID or Windows Hello is OI-122. The unlock on demand runs the key store's own
+  prompt, which any process of the user can trigger as well (07 KS-7).
+- SA-24 (one agent per socket): `symbolon ssh-agent` sends the `query` extension to an existing socket first; if
+  the answer names `symbolon@symbolon.tools` (SA-9), it prints the socket and exits without starting a second agent.
+  Another agent at the path stops the start (SA-10).
+- SA-25 (platforms): Linux as above. macOS uses the path of SA-10 (OI-121). Windows has no transport yet: the app
+  runs no agent there (named pipe, OI-120).
+
+## 8. Tests
 
 Harness rows (06): `TestRule_SA3_HostileWriterKey` (SA-3, SA-5), `TestRule_SA6_WithheldRules` (SA-6: the server
 withholds a stricter revision; the local defaults still apply), `TestRule_SA17_WithheldRevocation` (SA-17, SA-19).
-The agent package has a fuzz target for the message parser and a rapid model test of bindings, lock and lifetime;
+The agent package has a fuzz target for the message parser and a rapid model test of bindings, lock and lifetime,
+and tests of suspending and unlocking on demand;
 `core/crypto` fuzzes key parsing, sign-data classification and session binding. Interop tests with OpenSSH and Git
-run in their own CI job (`scripts/interop-ssh.sh`).
+run in their own CI job (`scripts/interop-ssh.sh`). The desktop app's agent is tested in `internal/vaultapp`
+(in-memory server, real socket, fake clock: dialog, timeout, lock triggers, lifetime, unlock on demand, busy socket,
+item changes) including `ssh-add -L` against the app's socket where OpenSSH is installed; the dialog, the item view
+and the agent view have UI tests with axe (`ui/src/screens/Ssh*.test.tsx`).

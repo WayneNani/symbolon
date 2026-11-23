@@ -29,7 +29,6 @@ const (
 	ppkEncNone   = "none"
 	ppkEncAES    = "aes256-cbc"
 	ppkMACKeyV2  = "putty-private-key-file-mac-key"
-	ppkMaxLines  = 1024
 	ppkV3KeySize = 80 // cipher key 32, IV 16, MAC key 32
 )
 
@@ -126,11 +125,10 @@ func (f *PPKFile) Open(passphrase []byte) (*SSHKey, error) {
 	if EqualMAC(f.macOf(macKey, private), f.mac) != nil {
 		return nil, f.macError()
 	}
-	raw, err := ppkPrivate(f.algorithm, f.public, private, f.Encrypted())
-	if err != nil {
+	if err := ppkAlgorithm(f.algorithm, f.public); err != nil {
 		return nil, err
 	}
-	return newSSHKey(raw, false)
+	return newSSHKey(ppkPrivate(f.algorithm, f.public, private, f.Encrypted()), false) // nil: ErrSSHKey
 }
 
 // macError is the error of a MAC mismatch: a wrong passphrase for an encrypted file, a damaged file otherwise.
@@ -184,13 +182,19 @@ func ppkMACData(alg, enc, comment string, public, private []byte) []byte {
 	return b
 }
 
-// ppkPrivate builds the private key from the public and private blobs. An encrypted private blob may carry up to
-// 15 bytes of padding.
-func ppkPrivate(alg string, public, private []byte, padded bool) (any, error) {
-	pub := newSSHReader(public)
-	if string(pub.str()) != alg {
-		return nil, ErrPPK
+// ppkAlgorithm checks that the public blob names the algorithm of the header line.
+func ppkAlgorithm(alg string, public []byte) error {
+	if string(newSSHReader(public).str()) != alg {
+		return ErrPPK
 	}
+	return nil
+}
+
+// ppkPrivate builds the private key from the public and private blobs (nil if they do not form a key of an allowed
+// type). An encrypted private blob may carry up to 15 bytes of padding.
+func ppkPrivate(alg string, public, private []byte, padded bool) any {
+	pub := newSSHReader(public)
+	_ = pub.str() // the algorithm, checked by ppkAlgorithm
 	priv := newSSHReader(private)
 	var raw any
 	switch alg {
@@ -200,19 +204,14 @@ func ppkPrivate(alg string, public, private []byte, padded bool) (any, error) {
 		raw = ppkECDSA(alg, pub, priv)
 	case SSHTypeRSA:
 		raw = ppkRSA(pub, priv)
-	default:
-		return nil, ErrSSHKey
 	}
 	if !pub.done() {
-		return nil, ErrSSHKey
+		return nil
 	}
 	if !ppkRestOK(priv, padded) {
-		return nil, ErrSSHKey
+		return nil
 	}
-	if raw == nil {
-		return nil, ErrSSHKey
-	}
-	return raw, nil
+	return raw
 }
 
 // ppkRestOK accepts an exactly consumed private blob, or fewer than 16 bytes of padding of an encrypted one.
@@ -226,16 +225,9 @@ func ppkRestOK(r *sshReader, padded bool) bool {
 	return len(r.b) == 0
 }
 
-// ppkMPInt reads a non-negative SSH mpint (RFC 4251 §5).
-func ppkMPInt(r *sshReader) *big.Int {
-	b := r.str()
-	if len(b) > 0 {
-		if b[0]&0x80 != 0 {
-			r.fail() // negative
-		}
-	}
-	return new(big.Int).SetBytes(b)
-}
+// ppkMPInt reads an SSH mpint (RFC 4251 §5) as its magnitude: a negative number becomes another positive one,
+// which no longer matches the public key and is refused there.
+func ppkMPInt(r *sshReader) *big.Int { return new(big.Int).SetBytes(r.str()) }
 
 func ppkEd25519(pub, priv *sshReader) any {
 	pk := pub.str()
@@ -281,17 +273,14 @@ func ppkRSA(pub, priv *sshReader) any {
 	q := ppkMPInt(priv)
 	_ = ppkMPInt(priv) // iqmp, recomputed by Precompute
 	if !e.IsInt64() {
-		return nil
-	}
-	if n.BitLen() > MaxSSHRSABits {
-		return nil
+		return nil // a value whose low bits would pass as a small exponent
 	}
 	k := &rsa.PrivateKey{PublicKey: rsa.PublicKey{N: n, E: int(e.Int64())}, D: d, Primes: []*big.Int{p, q}}
 	if k.Validate() != nil {
 		return nil
 	}
-	k.Precompute()
-	return k
+	k.Precompute() // MarshalOpenSSH needs the CRT values
+	return k       // the modulus size is checked by newSSHKey (SA-3)
 }
 
 // ppkLines reads the lines of a PPK file; a missing or malformed line marks it as failed.
@@ -305,13 +294,9 @@ type ppkHeader struct{ name, value string }
 
 func (r *ppkLines) header() ppkHeader {
 	if r.pos >= len(r.lines) {
-		r.bad = true
-		return ppkHeader{}
+		return ppkHeader{} // an empty name matches no field
 	}
-	name, value, ok := strings.Cut(r.lines[r.pos], ": ")
-	if !ok {
-		r.bad = true
-	}
+	name, value, _ := strings.Cut(r.lines[r.pos], ": ") // without ": " the name is the whole line: no field
 	r.pos++
 	return ppkHeader{name, value}
 }
@@ -324,11 +309,9 @@ func (r *ppkLines) field(name string) string {
 	return h.value
 }
 
+// number reads a decimal field; anything else is 0, which no blob and no Argon2 parameter accepts.
 func (r *ppkLines) number(name string) uint32 {
-	n, err := strconv.ParseUint(r.field(name), 10, 32)
-	if err != nil {
-		r.bad = true
-	}
+	n, _ := strconv.ParseUint(r.field(name), 10, 32)
 	return uint32(n)
 }
 
@@ -342,10 +325,6 @@ func (r *ppkLines) hexField(name string) []byte {
 
 func (r *ppkLines) blob(name string) []byte {
 	n := int(r.number(name))
-	if n > ppkMaxLines {
-		r.bad = true
-		return nil
-	}
 	if r.pos+n > len(r.lines) {
 		r.bad = true
 		return nil
@@ -366,8 +345,7 @@ func (r *ppkLines) kdf(encryption string) *Argon2Params {
 	}
 	p := &Argon2Params{}
 	switch r.field("Key-Derivation") {
-	case "Argon2d":
-		p.Variant = Argon2d
+	case "Argon2d": // the zero value
 	case "Argon2i":
 		p.Variant = Argon2i
 	case "Argon2id":

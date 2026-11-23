@@ -178,11 +178,7 @@ var keyNames = map[string]keySet{"title": keyTitle, "urls": keyURLs, "fields": k
 // AllowsKey reports whether items of a known type may carry the optional key (IT-11); importers use it to place
 // values (spec/11 IE-10).
 func AllowsKey(typ, key string) bool {
-	k, ok := keyNames[key]
-	if !ok {
-		return false
-	}
-	return typeSpecs[typ].allowed&k != 0
+	return typeSpecs[typ].allowed&keyNames[key] != 0 // an unknown key or type is 0
 }
 
 // AllowsKind reports whether items of a known type may carry fields of a kind (IT-11).

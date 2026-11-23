@@ -164,10 +164,7 @@ func CheckPasskeyKey(der []byte) error {
 	if len(der) > MaxPasskeyKey {
 		return ErrPasskeyKey
 	}
-	k, err := x509.ParsePKCS8PrivateKey(der)
-	if err != nil {
-		return ErrPasskeyKey
-	}
+	k, _ := x509.ParsePKCS8PrivateKey(der) // nil on failure: the default case
 	switch p := k.(type) {
 	case *ecdsa.PrivateKey:
 		if checkCurve(p.Curve) != nil {
@@ -185,10 +182,7 @@ func ParseSSHPKCS8(der []byte) (*SSHKey, error) {
 	if len(der) > MaxSSHKeyData {
 		return nil, ErrSSHKeyLimit
 	}
-	k, err := x509.ParsePKCS8PrivateKey(der)
-	if err != nil {
-		return nil, ErrSSHKey
-	}
+	k, _ := x509.ParsePKCS8PrivateKey(der) // nil on failure, which newSSHKey refuses
 	return newSSHKey(k, false)
 }
 

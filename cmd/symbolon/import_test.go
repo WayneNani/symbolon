@@ -218,7 +218,7 @@ func TestWorkerResourceLimits(t *testing.T) {
 	if !errors.Is(err, errWorker) {
 		t.Fatalf("cpu: %v", err)
 	}
-	if !isRace { // the race detector runs without an address-space limit
+	if !isRace { // the race detector runs without a memory limit
 		req.CPU, req.Memory = 60, 256<<20
 		h2 := strings.Replace(h, "Argon2-Memory: 65536", "Argon2-Memory: 1048576", 1)
 		h2 = strings.Replace(h2, "Argon2-Passes: 1000", "Argon2-Passes: 1", 1)

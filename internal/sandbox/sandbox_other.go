@@ -13,5 +13,5 @@ func Start(newCmd NewCmd) (*exec.Cmd, bool, error) {
 	return cmd, false, nil
 }
 
-// Apply confines nothing on this platform; the level reports reduced isolation (OI-94).
+// Apply confines nothing on this platform; the level reports reduced isolation (OI-104).
 func Apply(Limits, bool) (Level, error) { return Level{}, nil }

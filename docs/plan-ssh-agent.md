@@ -116,7 +116,7 @@ Bedingungen; keine `sleep` in Tests (injizierbare Uhr).
 - FIDO-Schlüssel (`ed25519-sk`, `ecdsa-sk`) im Agenten
 - Schlüssel und Zertifikat als eine Identität (mit dem Broker, 4.1)
 - ~~KeeAgent-Einstellungen beim KDBX-Import übernehmen (3.7)~~ umgesetzt (spec/11 IE-14): Bestätigung wird Regel im
-  Eintrag, Laden und Lebensdauer werden Hinweise, Zielbeschränkungen offen (OI-95)
+  Eintrag, Laden und Lebensdauer werden Hinweise, Zielbeschränkungen offen (OI-105)
 - Optionaler Modus „in den System-Agenten laden“ nur bei echtem Bedarf (S1)
 
 ## Reihenfolge und Parallelität

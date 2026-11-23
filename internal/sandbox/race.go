@@ -2,5 +2,5 @@
 
 package sandbox
 
-// raceEnabled: the race detector reserves terabytes of address space, so RLIMIT_AS is not set in race builds.
+// raceEnabled: the race detector maps large writable shadow memory, so RLIMIT_DATA is not set in race builds.
 const raceEnabled = true

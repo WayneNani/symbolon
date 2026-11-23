@@ -225,8 +225,9 @@ func landlockRuleset(abi int) (int, bool) {
 	return -1, false
 }
 
-// setLimits sets the resource limits (IE-6): CPU time, address space (not under the race detector, which reserves
-// terabytes of address space), no files written, no core dumps, few descriptors.
+// setLimits sets the resource limits (IE-6): CPU time, private writable memory (RLIMIT_DATA, not under the race
+// detector, whose shadow memory is large), no files written, no core dumps, few descriptors. RLIMIT_AS is not used:
+// the Go runtime reserves address space it never uses, and how much depends on the number of threads.
 func setLimits(l Limits) error {
 	set := []struct {
 		res       int
@@ -234,7 +235,7 @@ func setLimits(l Limits) error {
 		on        bool
 	}{
 		{unix.RLIMIT_CPU, l.CPUSeconds, l.CPUSeconds + 1, true},
-		{unix.RLIMIT_AS, l.Memory, l.Memory, l.Memory > 0 && !raceEnabled},
+		{unix.RLIMIT_DATA, l.Memory, l.Memory, l.Memory > 0 && !raceEnabled},
 		{unix.RLIMIT_FSIZE, 0, 0, true},
 		{unix.RLIMIT_CORE, 0, 0, true},
 		{unix.RLIMIT_NOFILE, l.Files, l.Files, true},

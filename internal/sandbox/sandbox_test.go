@@ -117,7 +117,7 @@ func runProbe(t *testing.T, mode string, allowNS bool) (probeResult, error) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ul.Close() }()
-	var out strings.Builder
+	var out, errOut strings.Builder
 	newCmd := func(ns bool) *exec.Cmd {
 		c := exec.Command(os.Args[0], "-test.run=^$")
 		flag := "0"
@@ -127,6 +127,7 @@ func runProbe(t *testing.T, mode string, allowNS bool) (probeResult, error) {
 		c.Env = []string{"SANDBOX_PROBE=" + mode, EnvNamespaces + "=" + flag, "SANDBOX_FILE=" + file,
 			"SANDBOX_TCP=" + ln.Addr().String(), "SANDBOX_UNIX=" + filepath.Join(dir, "s")}
 		c.Stdout = &out
+		c.Stderr = &errOut
 		return c
 	}
 	var cmd *exec.Cmd
@@ -140,6 +141,9 @@ func runProbe(t *testing.T, mode string, allowNS bool) (probeResult, error) {
 		t.Fatal(err)
 	}
 	err = cmd.Wait()
+	if err != nil {
+		t.Logf("probe %s: %v; stderr: %.2000s", mode, err, errOut.String())
+	}
 	var res probeResult
 	if err == nil {
 		if jerr := json.Unmarshal([]byte(out.String()), &res); jerr != nil {
@@ -181,7 +185,7 @@ func TestWorkerLimits(t *testing.T) {
 	for _, mode := range []string{"cpu", "mem"} {
 		if mode == "mem" {
 			if raceEnabled {
-				continue // no address-space limit under the race detector
+				continue // no memory limit under the race detector
 			}
 		}
 		_, err := runProbe(t, mode, true)

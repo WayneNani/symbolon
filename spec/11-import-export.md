@@ -30,7 +30,7 @@ code, never configuration and never a reason to make a network request (04 IT-8)
 | 1Password `.1pux` | `1pux` | yes | unencrypted export (zip with `export.data`, files under `files/`) |
 | Bitwarden JSON | `bitwarden` | yes | unencrypted, and password-protected (PBKDF2-SHA-256 or Argon2id, AES-256-CBC with HMAC-SHA-256). Account-restricted encrypted exports cannot be opened outside Bitwarden (IE-15) |
 | CSV | `csv` | yes | header row required; columns mapped by name (IE-12) or by `--map` |
-| FIDO CXF 1.0 | `cxf` | yes | the JSON document of the Credential Exchange Format, Proposed Standard 2025-08-14 with errata 2026-03-09 (`version: {major: 1, minor: 0}`); not the protocol CXP (still a working draft, OI-90) |
+| FIDO CXF 1.0 | `cxf` | yes | the JSON document of the Credential Exchange Format, Proposed Standard 2025-08-14 with errata 2026-03-09 (`version: {major: 1, minor: 0}`); not the protocol CXP (still a working draft, OI-100) |
 | PuTTY PPK 2 and 3 | `ppk` | yes | one ssh-key item; also inside KDBX attachments (KeeAgent) |
 | Symbolon CXF | `export --format cxf` | write | IE-20 |
 | Symbolon CSV | `export --format csv` | write | IE-21 |
@@ -68,7 +68,7 @@ worker runs; the parser checks the format again.
   the host's filesystem (empty root, no `/proc`, no device nodes, no sockets by path) and cannot reach abstract Unix
   sockets of the host (they are per network namespace). Landlock is the second layer and the only filesystem and TCP
   barrier where unprivileged user namespaces are disabled (Debian/Ubuntu sysctls, AppArmor's userns restriction,
-  hardened kernels, some containers). Without both (old kernels, non-Linux systems: OI-94) the worker runs with
+  hardened kernels, some containers). Without both (old kernels, non-Linux systems: OI-104) the worker runs with
   resource limits and a minimal environment only; the CLI prints "reduced (…)" as the isolation level. A seccomp
   filter is not used: Go's runtime needs a broad system-call set, a list would be brittle across Go versions, and
   the namespaces and Landlock already remove the resources that matter. Tested by starting a probe under the
@@ -94,8 +94,9 @@ worker runs; the parser checks the format again.
 
 - IE-6 (process limits, set by the worker on itself from the request; the parent also kills it after a wall-clock
   timeout of twice the CPU limit): CPU time 120 s (soft; hard one second more), 600 s after a confirmed expensive KDF;
-  address space 2 GiB plus the confirmed KDF memory (not set under the race detector, which reserves terabytes of
-  address space); file size 0 (no file can be written); no core dumps; at most 64 open descriptors. A worker
+  private writable memory 2 GiB plus the confirmed KDF memory (`RLIMIT_DATA`; `RLIMIT_AS` is not used because the
+  Go runtime reserves address space it never uses, depending on its threads; not set under the race detector, whose
+  shadow memory is large); file size 0 (no file can be written); no core dumps; at most 64 open descriptors. A worker
   stopped by a limit is reported as "failed or hit a resource limit"; nothing is written. Tested with an injected
   CPU limit of one second and a memory limit of 256 MiB against Argon2 costs above them (`TestWorkerResourceLimits`,
   `internal/sandbox` `TestWorkerLimits`).
@@ -226,14 +227,14 @@ worker runs; the parser checks the format again.
 
 ## 7. Open points
 
-- OI-90: CXP (the transfer protocol) is a working draft; CXF files are read and written directly. When CXP is
+- OI-100: CXP (the transfer protocol) is a working draft; CXF files are read and written directly. When CXP is
   stable: export and import through the platform credential exchange (iOS, Android), files included.
-- OI-91: CXF is "Copyright FIDO Alliance, all rights reserved" with an IPR policy for members; implementing the
+- OI-101: CXF is "Copyright FIDO Alliance, all rights reserved" with an IPR policy for members; implementing the
   published format is common practice (Apple, Google, Bitwarden, 1Password), but the licence position for an open
   source implementation is not written down by FIDO. Check before 1.0.
-- OI-92: importer for the own `symbolon-export` (05 EX-2, OI-57) and for attachments in exports.
-- OI-93: import dialog in the desktop app (UI contract `importFile`/`importPreview` in `ui/src/backend/types.ts`);
+- OI-102: importer for the own `symbolon-export` (05 EX-2, OI-57) and for attachments in exports.
+- OI-103: import dialog in the desktop app (UI contract `importFile`/`importPreview` in `ui/src/backend/types.ts`);
   the CLI is the only front end so far.
-- OI-94: Windows and macOS worker isolation (AppContainer / `sandbox_init` or a restricted token); until then the
+- OI-104: Windows and macOS worker isolation (AppContainer / `sandbox_init` or a restricted token); until then the
   worker runs with "reduced isolation" there.
-- OI-95: KeeAgent destination constraints and key files outside the database are reported, not imported.
+- OI-105: KeeAgent destination constraints and key files outside the database are reported, not imported.

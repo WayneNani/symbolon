@@ -2,7 +2,7 @@
 // and IPC namespaces where the kernel allows that (Start), and the worker confines itself before it reads the
 // first byte of the file (Apply): an empty read-only root, no capabilities, no-new-privs, Landlock without any
 // allowed path or port, not dumpable, and resource limits. The system calls are in sandbox_linux.go; other
-// platforms get the resource limits only and report "reduced" isolation (OI-94).
+// platforms get the resource limits only and report "reduced" isolation (OI-104).
 package sandbox
 
 import (
@@ -18,7 +18,8 @@ const EnvNamespaces = "SYMBOLON_IMPORT_NS"
 type Limits struct {
 	// CPUSeconds is the CPU time (RLIMIT_CPU); the hard limit is one second more.
 	CPUSeconds uint64
-	// Memory is the address space in bytes (RLIMIT_AS); 0 leaves it unlimited.
+	// Memory bounds the private writable memory in bytes (RLIMIT_DATA: heap, anonymous mappings, thread stacks; not
+	// the address space the Go runtime reserves without using it); 0 leaves it unlimited.
 	Memory uint64
 	// Files is the number of open descriptors (RLIMIT_NOFILE).
 	Files uint64

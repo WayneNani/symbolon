@@ -40,6 +40,10 @@ type Config struct {
 	SessionTTL time.Duration
 	// Public limits the methods declared "public" per client address. Nil means no limit (tests).
 	Public *ratelimit.Limiter
+	// ShareLinks mounts ShareLinkService (spec/08). The server enables it only when it serves the recipient page.
+	ShareLinks bool
+	// ShareOpen additionally limits OpenShareLink per client address (SL-15). Nil means no extra limit (tests).
+	ShareOpen *ratelimit.Limiter
 }
 
 type server struct {
@@ -70,14 +74,18 @@ func NewHandler(cfg Config) http.Handler {
 			return auth.MethodPrivilege(spec) == auth.Public
 		}))
 	}
+	if cfg.ShareOpen != nil {
+		interceptors = append(interceptors, ratelimit.Interceptor(cfg.ShareOpen, func(spec connect.Spec) bool {
+			return spec.Procedure == OpenShareLinkProcedure
+		}))
+	}
 	interceptors = append(interceptors, auth.NewInterceptor(), newValidator())
 	opts := []connect.HandlerOption{
 		connect.WithInterceptors(interceptors...),
 		connect.WithReadMaxBytes(readMaxBytes),
 		connect.WithSendMaxBytes(sendMaxBytes),
 	}
-	services := map[string]http.Handler{}
-	for _, mount := range []func() (string, http.Handler){
+	mounts := []func() (string, http.Handler){
 		func() (string, http.Handler) { return symbolonv1connect.NewAuthServiceHandler(authServer{s}, opts...) },
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewAccountServiceHandler(accountServer{s}, opts...)
@@ -94,7 +102,14 @@ func NewHandler(cfg Config) http.Handler {
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewSharingServiceHandler(sharingServer{s}, opts...)
 		},
-	} {
+	}
+	if cfg.ShareLinks {
+		mounts = append(mounts, func() (string, http.Handler) {
+			return symbolonv1connect.NewShareLinkServiceHandler(shareLinkServer{s}, opts...)
+		})
+	}
+	services := map[string]http.Handler{}
+	for _, mount := range mounts {
 		path, h := mount()
 		services[path] = h
 	}

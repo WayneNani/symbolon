@@ -1,0 +1,119 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// ShareLinkService stores external share links (spec/08-share-links.md, AP 2.7) and serves them to recipients
+// without an account. The server holds the meta (the AD of the ciphertext), the ciphertext and the verifier
+// V = H(LABEL("share-access") ‖ A); it never sees the link key, the content key, A before an open, or the password.
+// Expiry, view limit and revocation are enforced here only (SL-3). The service is mounted only when the server
+// serves the recipient page (SYMBOLON_SHARE_DIR).
+service ShareLinkService {
+  // CreateShareLink stores a share of the caller's account (SL-10). The server parses meta strictly and enforces
+  // the expiry and view limit stated in it.
+  rpc CreateShareLink(CreateShareLinkRequest) returns (CreateShareLinkResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // ListShareLinks returns the caller's shares with their state and views, never meta, ciphertext or verifier.
+  rpc ListShareLinks(ListShareLinksRequest) returns (ListShareLinksResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // RevokeShareLink ends a share of the caller now: ciphertext and verifier are deleted (SL-14).
+  rpc RevokeShareLink(RevokeShareLinkRequest) returns (RevokeShareLinkResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // OpenShareLink is the recipient's fetch (SL-11, SL-12): with the right access secret it counts one view and
+  // returns meta and ciphertext, deleting the ciphertext with the last view. A wrong access secret counts a failed
+  // attempt (PermissionDenied); a share that is gone, used up, revoked, locked or expired is NotFound.
+  rpc OpenShareLink(OpenShareLinkRequest) returns (OpenShareLinkResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+}
+
+message CreateShareLinkRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+  // Deterministic CBOR of the meta (spec/08 §4).
+  bytes meta = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 256
+  }];
+  // CAEAD-GCM ciphertext: 60 bytes of overhead plus at most 64 KiB of content.
+  bytes blob = 3 [(buf.validate.field).bytes = {
+    min_len: 60
+    max_len: 65596
+  }];
+  // V = H(LABEL("share-access") ‖ A).
+  bytes verifier = 4 [(buf.validate.field).bytes.len = 32];
+}
+
+message CreateShareLinkResponse {}
+
+message ListShareLinksRequest {
+  // Id of the last share of the previous page; empty for the first page.
+  bytes after_id = 1 [(buf.validate.field).cel = {
+    id: "list_share_links.after"
+    message: "must be empty or 16 bytes"
+    expression: "size(this) == 0 || size(this) == 16"
+  }];
+  // 1 to 256 shares, 0 means 64.
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+// State of a share as the server enforces it.
+enum ShareLinkState {
+  SHARE_LINK_STATE_UNSPECIFIED = 0;
+  // Can be opened.
+  SHARE_LINK_STATE_ACTIVE = 1;
+  // The last allowed view happened.
+  SHARE_LINK_STATE_CONSUMED = 2;
+  // The expiry passed.
+  SHARE_LINK_STATE_EXPIRED = 3;
+  // The owner revoked it.
+  SHARE_LINK_STATE_REVOKED = 4;
+  // Too many wrong access secrets (wrong passwords).
+  SHARE_LINK_STATE_LOCKED = 5;
+}
+
+message ShareLink {
+  bytes id = 1;
+  google.protobuf.Timestamp created_at = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  uint32 max_views = 4;
+  // Time of each view, oldest first (no client addresses are stored).
+  repeated google.protobuf.Timestamp viewed_at = 5;
+  uint32 failed_attempts = 6;
+  ShareLinkState state = 7;
+}
+
+message ListShareLinksResponse {
+  repeated ShareLink links = 1;
+  bool has_more = 2;
+}
+
+message RevokeShareLinkRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message RevokeShareLinkResponse {}
+
+message OpenShareLinkRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+  // The access secret A (spec/08 §3).
+  bytes access = 2 [(buf.validate.field).bytes.len = 32];
+}
+
+message OpenShareLinkResponse {
+  bytes meta = 1;
+  bytes blob = 2;
+}

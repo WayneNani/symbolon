@@ -607,6 +607,8 @@ func anyResponse(m any) connect.AnyResponse {
 		return connect.NewResponse(r)
 	case *symbolonv1.GetGossipResponse:
 		return connect.NewResponse(r)
+	case *symbolonv1.ListShareLinksResponse:
+		return connect.NewResponse(r)
 	}
 	panic("anyResponse: unknown type")
 }

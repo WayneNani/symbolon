@@ -42,6 +42,7 @@ var publicAllowlist = map[protoreflect.FullName]string{
 	"symbolon.v1.MachineService.TakeMachineResponse":   "needs the poll token of the creator",
 	"symbolon.v1.MachineService.BeginMachineSignIn":    "challenge only, no existence oracle (MA-3)",
 	"symbolon.v1.MachineService.FinishMachineSignIn":   "sign-in (SV-9)",
+	"symbolon.v1.ShareLinkService.OpenShareLink":       "the recipient has no account (spec/08 §5 SL-11); needs the access secret derived from the link (and password), 10 failures lock the share, own rate limit (SL-15)",
 }
 
 // Responses with a repeated field that is bounded without page_size, with the reason.
@@ -188,7 +189,7 @@ func TestListsAreBounded(t *testing.T) {
 // validation runs after authorization, so the rules are not visible to callers who may not call the method.
 // Public methods validate.
 func TestValidationAfterAuthorization(t *testing.T) {
-	srv := httptest.NewServer(api.NewHandler(api.Config{}))
+	srv := httptest.NewServer(api.NewHandler(api.Config{ShareLinks: true}))
 	t.Cleanup(srv.Close)
 	for _, md := range appMethods(t) {
 		path := fmt.Sprintf("/%s/%s", md.Parent().FullName(), md.Name())

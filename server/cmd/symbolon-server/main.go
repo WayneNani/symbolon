@@ -1,5 +1,6 @@
-// Command symbolon-server serves the Symbolon Connect API. It serves no HTML: the only routes are the Connect
-// services (internal/api) and /healthz. TLS is terminated by the reverse proxy in front of it.
+// Command symbolon-server serves the Symbolon Connect API. The only routes are the Connect services (internal/api),
+// /healthz and, only with SYMBOLON_SHARE_DIR, the static recipient page of share links under /share/ (spec/08 §7);
+// otherwise it serves no HTML. TLS is terminated by the reverse proxy in front of it.
 //
 // "symbolon-server healthcheck" asks a running server's /healthz at SYMBOLON_LISTEN_ADDR and exits 0 when it answers
 // 200: the container image has no shell and no curl, so this is the container health check.
@@ -13,6 +14,8 @@
 //	SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS  native-app origins (android:apk-key-hash:...), comma separated
 //	SYMBOLON_TRUSTED_PROXIES    CIDRs whose X-Forwarded-For is honoured, comma separated
 //	SYMBOLON_INSECURE_DB        "true" allows a database URL without verify-full (local development only)
+//	SYMBOLON_SHARE_DIR          directory with the built recipient page (index.html, share.js, share.css); enables
+//	                            share links (ShareLinkService, /share/). Unset: share links are off
 package main
 
 import (
@@ -107,6 +110,7 @@ type config struct {
 	opaque     []string
 	proxies    string
 	insecureDB bool
+	shareDir   string
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -118,6 +122,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		opaque:     list(getenv("SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS")),
 		proxies:    getenv("SYMBOLON_TRUSTED_PROXIES"),
 		insecureDB: getenv("SYMBOLON_INSECURE_DB") == "true",
+		shareDir:   getenv("SYMBOLON_SHARE_DIR"),
 	}
 	if c.dbURL == "" {
 		return c, errors.New("SYMBOLON_DATABASE_URL is required")
@@ -159,13 +164,25 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 	if err != nil {
 		return fmt.Errorf("webauthn: %w", err)
 	}
+	var page *sharePage
+	if cfg.shareDir != "" {
+		if page, err = loadSharePage(cfg.shareDir); err != nil {
+			return err
+		}
+		log.InfoContext(ctx, "share links enabled", "page_sha256", strings.Join(page.sums, ", "))
+	}
 	st, err := store.Open(ctx, cfg.dbURL, !cfg.insecureDB)
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
 	defer st.Close()
+	if page != nil {
+		purge := time.NewTicker(5 * time.Minute)
+		defer purge.Stop()
+		go purgeShareLinks(ctx, st.PurgeShareLinks, purge.C, log)
+	}
 
-	handler := routes(st, wa, cfg.origin, proxies, log)
+	handler := routes(st, wa, cfg.origin, proxies, page, log)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -192,11 +209,14 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 	return srv.Shutdown(shutdown)
 }
 
-// routes is the only place that mounts handlers: the Connect API and the health check, nothing else.
-func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.Prefix, log *slog.Logger) http.Handler {
+// routes is the only place that mounts handlers: the Connect API, the health check and, with a page, the share-link
+// recipient page; nothing else.
+func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.Prefix, page *sharePage, log *slog.Logger) http.Handler {
 	apiHandler := api.NewHandler(api.Config{
 		Store: st, WebAuthn: wa, Origin: origin,
-		Public: ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
+		Public:     ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
+		ShareLinks: page != nil,
+		ShareOpen:  ratelimit.New(1.0/6, 10), // per client address: 10 at once, then one per 6 s (SL-15)
 	})
 	authed := auth.Middleware(st, time.Now, apiHandler)
 	all := ratelimit.New(20, 200) // every request, per client address
@@ -208,13 +228,25 @@ func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.P
 		}
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.Handle("POST /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !all.Allow(ratelimit.ClientIPFrom(r.Context())) {
-			w.Header().Set("Retry-After", "1")
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
-			return
+	limit := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !all.Allow(ratelimit.ClientIPFrom(r.Context())) {
+				w.Header().Set("Retry-After", "1")
+				http.Error(w, "too many requests", http.StatusTooManyRequests)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	mux.Handle("POST /", limit(authed))
+	if page != nil {
+		for _, f := range sharePageFiles {
+			pattern := "GET " + f.path
+			if f.path == "/share/" {
+				pattern += "{$}"
+			}
+			mux.Handle(pattern, limit(page.handler(f.path, origin)))
 		}
-		authed.ServeHTTP(w, r)
-	}))
+	}
 	return telemetry.Middleware(log, ratelimit.Middleware(proxies, mux))
 }

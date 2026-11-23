@@ -4,13 +4,35 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/server/internal/admin"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/testdb"
+	"github.com/WayneNani/symbolon/server/migrations"
 )
+
+// latestMigration returns the highest migration number of the embedded files (numbers may have gaps).
+func latestMigration(t *testing.T) int {
+	t.Helper()
+	files, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := 0
+	for _, f := range files {
+		n, err := strconv.Atoi(strings.SplitN(f, "_", 2)[0])
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		latest = max(latest, n)
+	}
+	return latest
+}
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
@@ -32,7 +54,7 @@ func TestRun(t *testing.T) {
 	db := testdb.New(t)
 	e := env(map[string]string{"SYMBOLON_MIGRATE_DATABASE_URL": db.OwnerURL, "SYMBOLON_INSECURE_DB": "true"})
 	var out bytes.Buffer
-	if err := admin.Run(ctx, []string{"migrate"}, e, &out); err != nil || !strings.Contains(out.String(), "version 6") {
+	if err := admin.Run(ctx, []string{"migrate"}, e, &out); err != nil || !strings.Contains(out.String(), fmt.Sprintf("version %d\n", latestMigration(t))) {
 		t.Fatalf("migrate: %v %q", err, out.String())
 	}
 	out.Reset()

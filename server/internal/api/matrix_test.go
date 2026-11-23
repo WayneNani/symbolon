@@ -386,6 +386,9 @@ func TestAccessMatrix(t *testing.T) {
 	for k, v := range sharingCalls(t, e, owner, reader, writer, stranger, vault) {
 		calls[k] = v
 	}
+	for k, v := range shareLinkCalls(t, owner) {
+		calls[k] = v
+	}
 
 	columns, rows := readMatrix(t)
 	covered := map[string]bool{}

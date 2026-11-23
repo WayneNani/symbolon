@@ -46,7 +46,10 @@ var invariants = []struct{ name, sql string }{
 		          'set_vault_member', 'set_org_member', 'create_org_invite', 'redeem_org_invite',
 		          -- the only, audited ways to ciphertext columns
 		          'fetch_item_blobs', 'fetch_envelopes', 'fetch_recovery_envelopes', 'fetch_machine_envelopes',
-		          'fetch_vault_envelopes'])
+		          'fetch_vault_envelopes',
+		          -- share links (spec/08): create and revoke with their own checks, the recipient's anonymous open
+		          -- (the only way to the ciphertext, audited) and the bounded purge
+		          'create_share_link', 'revoke_share_link', 'open_share_link', 'purge_share_links'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},
@@ -123,7 +126,8 @@ var invariants = []struct{ name, sql string }{
 		   and has_column_privilege('app_rw', c.oid, a.attnum, 'SELECT')`},
 	{"known ciphertext columns stay marked sensitive", `
 		select v.t || '.' || v.c from (values ('item_blobs', 'blob'), ('envelopes', 'payload'),
-		                                   ('machine_envelopes', 'payload'), ('vault_envelopes', 'payload')) v (t, c)
+		                                   ('machine_envelopes', 'payload'), ('vault_envelopes', 'payload'),
+		                                   ('share_links', 'blob'), ('share_links', 'verifier')) v (t, c)
 		 where not exists (select 1 from pg_attribute a
 		                    where a.attrelid = ('app.' || v.t)::regclass and a.attname = v.c
 		                      and col_description(a.attrelid, a.attnum) like 'sensitive:%')`},

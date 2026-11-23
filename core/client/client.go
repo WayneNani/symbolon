@@ -142,6 +142,7 @@ type services struct {
 	pairing symbolonv1connect.PairingServiceClient
 	machine symbolonv1connect.MachineServiceClient
 	share   symbolonv1connect.SharingServiceClient
+	links   symbolonv1connect.ShareLinkServiceClient
 }
 
 // newSession returns a session without credentials whose Connect clients sign requests once it has some.
@@ -165,6 +166,7 @@ func (c *Client) newSession() *Session {
 		pairing: symbolonv1connect.NewPairingServiceClient(hc, c.origin, opts...),
 		machine: symbolonv1connect.NewMachineServiceClient(hc, c.origin, opts...),
 		share:   symbolonv1connect.NewSharingServiceClient(hc, c.origin, opts...),
+		links:   symbolonv1connect.NewShareLinkServiceClient(hc, c.origin, opts...),
 	}
 	return s
 }

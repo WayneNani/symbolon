@@ -204,7 +204,7 @@ type PeerLog struct {
 
 // GetPeerLog returns at most limit entries of another account's log from seq on, for a caller that may read it in
 // full (a co-member, an author, AD-5) or as a former co-member, whose rows end at the recorded cut-off (Prefix,
-// migration 00012). An account the caller may not read at all is ErrNotFound, like an unknown one.
+// migration 00011). An account the caller may not read at all is ErrNotFound, like an unknown one.
 func (s *Store) GetPeerLog(ctx context.Context, id Identity, account ID, from int64, limit int) (PeerLog, error) {
 	var out PeerLog
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {

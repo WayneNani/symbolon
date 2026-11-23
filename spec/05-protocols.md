@@ -275,7 +275,7 @@ held the member's TKs. Grants and rotations always use the member's current iden
   each other's whole log under SH-2 (normal rules), and when they stop again the cut-off moves to the new length. Where
   SH-2 gives the whole log for another reason (an author in one of the caller's vaults or orgs, an account invited to an
   org the caller administers), that wins. A deleted account is governed by AD-5 alone (its cut-offs are dropped).
-  Memberships that ended before the server recorded cut-offs (migration 00012) have none. `GetPeerAccountLog` marks a
+  Memberships that ended before the server recorded cut-offs (migration 00011) have none. `GetPeerAccountLog` marks a
   prefix as `truncated`; the flag does not say whether the account's log continued, and clients validate what they
   receive without relying on it (03 VL-3a). A malicious server can serve more than the prefix (a privacy breach of data
   it holds anyway; the client validates it as usual) or less (fail closed). An account that never shared with a former

@@ -153,7 +153,7 @@ func TestDeleteFormerMember(t *testing.T) {
 	}
 }
 
-// TestFormerCoMembers mirrors migration 00012 (spec/05 SH-2a): the cut-off is the other account's log length when
+// TestFormerCoMembers mirrors migration 00011 (spec/05 SH-2a): the cut-off is the other account's log length when
 // the last shared vault or admitted org membership ended, in both directions; it only grows; invitations never
 // count; a deleted account's cut-offs go (AD-5 alone).
 func TestFormerCoMembers(t *testing.T) {

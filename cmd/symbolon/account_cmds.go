@@ -48,6 +48,11 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	// The whole data directory before the account exists at the server: a directory that cannot be created must
+	// not leave a server account without a device.
+	if err := h.create(); err != nil {
+		return err
+	}
 	d, out, err := account.Create(options(ps, norm.NFC.String(*name), e.clock))
 	if err != nil {
 		return err

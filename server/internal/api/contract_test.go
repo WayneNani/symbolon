@@ -53,6 +53,7 @@ var boundedLists = map[protoreflect.FullName]string{
 	"symbolon.v1.MachineService.ListMachineRequests":   "at most 8 open machine requests per account",
 	"symbolon.v1.MachineService.ListMachineGrants":     "at most 256 vault ids (limit in the query)",
 	"symbolon.v1.MachineService.GetGrantedItemBlobs":   "at most 8 refs per request",
+	"symbolon.v1.PrivacyService.BeginAccountDeletion":  "at most 64 blockers (limit in the query)",
 }
 
 // appMethods returns every method of every service under proto/symbolon. A proto file that is not linked into

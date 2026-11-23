@@ -146,6 +146,7 @@ func commands() map[string]command {
 		"inject":     {cmdInject, "inject -i template -o file: fill symbolon:// references into a file (0600)"},
 		"machine":    {cmdMachine, "machine init|approve|accept|status"},
 		"share-link": {cmdShareLink, "share-link create|list|revoke: links for people outside the instance"},
+		"account":    {cmdAccount, "account export|delete: export everything, delete the account (GDPR)"},
 	}
 }
 
@@ -189,7 +190,7 @@ func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
 	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "item", "totp", "vault",
-		"run", "read", "inject", "machine", "share-link"} {
+		"run", "read", "inject", "machine", "share-link", "account"} {
 		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)
 	}
 	fmt.Fprintln(w)

@@ -19,6 +19,8 @@ var hints = []struct {
 	{sync.ErrRollback, "SECURITY: the server presented an older state than this device already saw (rollback)"},
 	{sync.ErrFork, "SECURITY: the server presented a state that diverges from what this device saw (fork)"},
 	{sync.ErrMissing, "the server withholds data that the accepted state requires"},
+	{sync.ErrPeerLog, "the server does not deliver the account log of another account (deleted, or withheld); " +
+		"nothing it signed was accepted"},
 	{crypto.ErrKeyChanged, "SECURITY: a pinned account presents a different key"},
 	{logs.ErrUnconfirmed, "this device is unconfirmed"},
 	{machine.ErrExpired, "the server is unreachable and the cached secrets have expired (fail closed)"},

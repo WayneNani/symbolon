@@ -1,6 +1,7 @@
 // Command symbolon-server serves the Symbolon Connect API. The only routes are the Connect services (internal/api),
 // /healthz and, only with SYMBOLON_SHARE_DIR, the static recipient page of share links under /share/ (spec/08 §7);
-// otherwise it serves no HTML. TLS is terminated by the reverse proxy in front of it.
+// otherwise it serves no HTML. TLS is terminated by the reverse proxy in front of it. Every hour it deletes access
+// records past their retention (spec/05 §15.3 AU-3).
 //
 // "symbolon-server healthcheck" asks a running server's /healthz at SYMBOLON_LISTEN_ADDR and exits 0 when it answers
 // 200: the container image has no shell and no curl, so this is the container health check.
@@ -176,6 +177,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 		return fmt.Errorf("database: %w", err)
 	}
 	defer st.Close()
+	auditPurge := time.NewTicker(accessLogPurgeInterval)
+	defer auditPurge.Stop()
+	go purgeAccessLog(ctx, st.PurgeAccessLog, auditPurge.C, log)
 	if page != nil {
 		purge := time.NewTicker(5 * time.Minute)
 		defer purge.Stop()

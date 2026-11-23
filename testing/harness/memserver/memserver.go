@@ -27,6 +27,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"maps"
 	stdsync "sync"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -134,13 +135,18 @@ type Server struct {
 	owners  map[logs.ID]logs.ID // machine id → owner account (RegisterMachine)
 	links   map[logs.ID]*shareLink
 	cursor  uint64
+	// account deletion and audit per fetch (privacy.go)
+	access  []AccessRecord
+	deleted map[logs.ID]bool
+	past    map[logs.ID]map[logs.ID]bool // account → every vault and org it was ever a member of
 }
 
 // New returns an empty server with the given clock (seconds).
 func New(now func() uint64) *Server {
 	return &Server{now: now, logs: map[logs.LogID][]record{}, vaults: map[logs.ID]*vault{}, accts: map[logs.ID]*acct{},
 		handles: map[string]logs.ID{}, rdv: map[logs.ID]*rendezvous{}, orgs: map[logs.ID]*org{},
-		owners: map[logs.ID]logs.ID{}, links: map[logs.ID]*shareLink{}}
+		owners: map[logs.ID]logs.ID{}, links: map[logs.ID]*shareLink{}, deleted: map[logs.ID]bool{},
+		past: map[logs.ID]map[logs.ID]bool{}}
 }
 
 // Writes returns the number of successful writes so far.
@@ -170,6 +176,7 @@ func (s *Server) SetRole(v, account logs.ID, role string) {
 		return
 	}
 	vd.roles[account] = role
+	s.remember(account, v)
 }
 
 // Envelopes returns every envelope and wrap stored for an account (for assertions).
@@ -329,6 +336,7 @@ func (c *Session) CreateVault(_ context.Context, v logs.ID) error {
 		return sync.ErrConflict
 	}
 	c.s.vaults[v] = &vault{roles: map[logs.ID]string{c.account: RoleAdmin}, blobs: map[sync.BlobRef]blob{}}
+	c.s.remember(c.account, v)
 	c.s.write()
 	return nil
 }
@@ -384,6 +392,7 @@ func (c *Session) GetBlobs(_ context.Context, v logs.ID, refs []sync.BlobRef) ([
 		b, ok := vd.blobs[r]
 		if ok && c.visible(b.w) {
 			out = append(out, sync.BlobData{Item: r.Item, Rev: r.Rev, Bytes: bytes.Clone(b.bytes)})
+			c.record(v, "item", r.Item, r.Rev)
 		}
 	}
 	return out, nil
@@ -440,6 +449,7 @@ func (c *Session) GetEnvelopes(_ context.Context, recipient []byte, after uint64
 	for _, x := range c.s.acct(c.account).envelopes {
 		if bytes.Equal(x.e.Recipient, recipient) && x.e.Cursor > after && c.visible(x.w) {
 			out = append(out, clone(x.e))
+			c.record(logs.ID{}, "account-envelope", x.e.ID, 0)
 		}
 	}
 	return out, nil
@@ -725,6 +735,13 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 	}
 	for m, a := range s.owners {
 		c.owners[m] = a
+	}
+	c.access = append([]AccessRecord(nil), s.access...)
+	for id, d := range s.deleted {
+		c.deleted[id] = d
+	}
+	for id, p := range s.past {
+		c.past[id] = maps.Clone(p)
 	}
 	return c
 }

@@ -1,0 +1,129 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// PrivacyService deletes accounts, exports an account's server-side metadata and serves the access records of a
+// vault to its admins (spec/05 §15, AP 2.9). Everything here is enforced and asserted by the server only: clients
+// never treat a deletion, an export or an audit record as a reason to accept anything (AD-9, AU-6).
+service PrivacyService {
+  // BeginAccountDeletion lists what blocks the deletion of the caller's account (AD-4) and, if nothing does,
+  // returns a single-use challenge for a deletion request signed by one of the account's active device or passkey
+  // authorities (AD-1).
+  rpc BeginAccountDeletion(BeginAccountDeletionRequest) returns (BeginAccountDeletionResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // DeleteAccount checks the authority's signature over the deletion request (label "account-delete") and deletes
+  // the caller's account irreversibly (AD-2, AD-3, AD-5). Blockers that appeared since the challenge answer
+  // FAILED_PRECONDITION.
+  rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // ExportAccountData returns the caller's server-side metadata as one JSON document (EX-1, GDPR Art. 15 and 20).
+  rpc ExportAccountData(ExportAccountDataRequest) returns (ExportAccountDataResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // GetVaultAudit returns the access records of a vault, newest first, to the vault's admins (AU-4).
+  rpc GetVaultAudit(GetVaultAuditRequest) returns (GetVaultAuditResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+}
+
+message BeginAccountDeletionRequest {
+  // The device or passkey authority that will sign the deletion request.
+  bytes authority_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+enum DeletionBlockerKind {
+  DELETION_BLOCKER_KIND_UNSPECIFIED = 0;
+  // The account is the only admin of a vault with other members.
+  DELETION_BLOCKER_KIND_VAULT = 1;
+  // The account is the only owner of an org with other admitted members.
+  DELETION_BLOCKER_KIND_ORG = 2;
+}
+
+message DeletionBlocker {
+  DeletionBlockerKind kind = 1;
+  // The vault or org id.
+  bytes id = 2;
+  // Number of other members.
+  uint32 members = 3;
+}
+
+message BeginAccountDeletionResponse {
+  // Non-empty: the account cannot be deleted now and the challenge fields are empty.
+  repeated DeletionBlocker blockers = 1;
+  bytes challenge_id = 2;
+  bytes challenge = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message DeleteAccountRequest {
+  bytes challenge_id = 1 [(buf.validate.field).bytes.len = 16];
+  // Signature by the authority named at begin under label "account-delete" over the deletion request (AD-1).
+  bytes signature = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4096
+  }];
+}
+
+message DeleteAccountResponse {}
+
+message ExportAccountDataRequest {}
+
+message ExportAccountDataResponse {
+  // UTF-8 JSON, format "symbolon-server-export" version 1 (EX-1).
+  bytes document = 1;
+}
+
+message GetVaultAuditRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  // Cursor of the oldest record of the previous page; 0 for the newest records.
+  uint64 before_cursor = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // 1 to 256 records, 0 means 64.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+enum AuditObjectKind {
+  AUDIT_OBJECT_KIND_UNSPECIFIED = 0;
+  // An item revision (object_id = item id, number = revision).
+  AUDIT_OBJECT_KIND_ITEM = 1;
+  // A TK envelope addressed to a member account (object_id = envelope id).
+  AUDIT_OBJECT_KIND_VAULT_ENVELOPE = 2;
+  // A TK envelope addressed to a machine (object_id = envelope id).
+  AUDIT_OBJECT_KIND_MACHINE_ENVELOPE = 3;
+  // An attachment chunk (object_id = attachment id, number = chunk index).
+  AUDIT_OBJECT_KIND_ATTACHMENT_CHUNK = 4;
+}
+
+message AuditRecord {
+  uint64 cursor = 1;
+  google.protobuf.Timestamp at = 2;
+  // The fetching account; empty for a machine.
+  bytes account_id = 3;
+  // The authority of the fetching session; empty for a machine or a WebAuthn session.
+  bytes authority_id = 4;
+  // The fetching machine; empty for an account.
+  bytes machine_id = 5;
+  AuditObjectKind kind = 6;
+  bytes object_id = 7;
+  // Revision or chunk index, if the kind has one.
+  optional uint64 number = 8;
+}
+
+message GetVaultAuditResponse {
+  repeated AuditRecord records = 1;
+  // Older records follow; ask again before the last cursor.
+  bool has_more = 2;
+}

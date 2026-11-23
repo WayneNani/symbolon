@@ -232,7 +232,7 @@ func TestSharingEnvelopes(t *testing.T) {
 		}
 	}
 	var fetched int
-	if err := e.db.Admin.QueryRow(ctx, "select count(*) from app.audit_log where table_name = 'vault_envelopes' and op = 'FETCH'").Scan(&fetched); err != nil {
+	if err := e.db.Admin.QueryRow(ctx, "select count(*) from app.access_log where kind = 'vault-envelope'").Scan(&fetched); err != nil {
 		t.Fatal(err)
 	}
 	if fetched != 22 { // 8 + 13 returned, plus the look-ahead row of the first page (as app.fetch_envelopes)

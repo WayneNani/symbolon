@@ -143,6 +143,7 @@ type services struct {
 	machine symbolonv1connect.MachineServiceClient
 	share   symbolonv1connect.SharingServiceClient
 	links   symbolonv1connect.ShareLinkServiceClient
+	privacy symbolonv1connect.PrivacyServiceClient
 }
 
 // newSession returns a session without credentials whose Connect clients sign requests once it has some.
@@ -167,6 +168,7 @@ func (c *Client) newSession() *Session {
 		machine: symbolonv1connect.NewMachineServiceClient(hc, c.origin, opts...),
 		share:   symbolonv1connect.NewSharingServiceClient(hc, c.origin, opts...),
 		links:   symbolonv1connect.NewShareLinkServiceClient(hc, c.origin, opts...),
+		privacy: symbolonv1connect.NewPrivacyServiceClient(hc, c.origin, opts...),
 	}
 	return s
 }

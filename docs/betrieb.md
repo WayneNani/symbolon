@@ -243,6 +243,7 @@ symbolon-healthcheck.timer`.
 
 - Migrationen liegen eingebettet im Binary (`server/migrations`, goose). `symbolon-admin migrate` läuft als
   `app_owner`, der Server hat nur `app_rw`. `symbolon-admin status` zeigt Schema-Version und Zählerstände.
+  Weitere Befehle: `delete-account` und `audit-retention` (Abschnitt „Konten löschen und Aufbewahrung des Audits“).
 - **Angewendete Migrationen ändern sich nie**, eine Korrektur ist eine neue Migration (`server-checks.yml` prüft das
   gegen die PR-Basis). Neue Migrationen prüft **squawk** (gepinnte Version und Prüfsumme, `make lint-migrations`)
   auf gefährliche Sperren und brechende Änderungen; 00001 und 00002 sind älter als der Linter.
@@ -292,6 +293,42 @@ außerdem die Passwort-Hashes der Rollen. Backups also nur verschlüsselt.
   Das ist gewollt; deshalb häufig sichern und nur nach Verlust zurückspielen.
 - Zusätzlich exportieren die Nutzer ihre Tresore verschlüsselt auf Offline-Datenträger (Recovery-Kit, konzept §13);
   das ersetzt kein Server-Backup und umgekehrt.
+
+## Konten löschen und Aufbewahrung des Audits (spec 05 §15)
+
+- **Löschung durch das Konto selbst:** `symbolon account delete` (signierte Anfrage eines Geräts, AD-1). Der
+  Betreiber muss nichts tun.
+- **Löschung durch den Betreiber** (schriftliche Anfrage nach DSGVO Art. 17, Missbrauch): erst ansehen, dann löschen.
+
+  ```
+  symbolon-admin delete-account alice          # zeigt Blockaden und was gelöscht würde, löscht nichts
+  symbolon-admin delete-account alice --yes    # löscht endgültig
+  ```
+
+  Es gelten dieselben Regeln wie bei der Löschung durch das Konto (dieselbe Datenbankfunktion): Ist das Konto
+  einziger Admin eines Tresors mit weiteren Mitgliedern oder einziger Owner einer Organisation mit weiteren
+  Mitgliedern, lehnt der Befehl ab; die Nutzer übergeben vorher. Gelöscht werden Handle (ersetzt durch
+  `deleted.<zufall>`, der Name ist danach wieder frei), Autoritäten, Passkeys, Sitzungen, Umschläge, Maschinen,
+  Freigabe-Links, Mitgliedschaften und alle Tresore und Organisationen, deren einziges Mitglied das Konto ist.
+  Erhalten bleiben ein Grabstein (Konto-ID, Löschzeitpunkt) und in geteilten Tresoren und Organisationen, was das
+  Konto geschrieben hat, samt seinem Konto-Log, solange ein Tresor oder eine Organisation existiert, in der es je
+  Mitglied war (deren Logs nennen es), damit die anderen Mitglieder ihre Daten weiter prüfen können.
+  Keine Wartefrist: Die Löschung ist sofort endgültig. Im `audit_log` steht die Löschung (Zeilenschlüssel, nie
+  Werte); dieses Protokoll bleibt nur anhängend (OI-56).
+- **Backups:** Gelöschte Daten bleiben in Borg- und PBS-Sicherungen, bis diese nach ihrer eigenen Frist auslaufen.
+  Wer nach einer Löschung ein Backup zurückspielt, löscht das Konto danach erneut (`delete-account … --yes`) und
+  dokumentiert das. Die Fristen der Backups gehören in die Datenschutzinformation der Instanz.
+- **Audit pro Abruf (AU-1…AU-3):** Jeder Abruf eines Eintrags, Anhangs oder Umschlags landet in `app.access_log`
+  (Zeit, Konto, Autorität bzw. Maschine, Tresor, Objekt; keine IP-Adressen, keine Inhalte). Tresor-Admins sehen die
+  Einträge ihres Tresors (`symbolon vault audit`), jedes Konto seine eigenen im Export. Aufbewahrung:
+
+  ```
+  symbolon-admin audit-retention         # zeigt die Frist (Standard 90 Tage)
+  symbolon-admin audit-retention 30      # 1 bis 3650 Tage
+  ```
+
+  Der Server löscht abgelaufene Einträge stündlich in Stapeln von 10 000; die Laufzeitrolle kann die Frist nicht
+  ändern und sonst nichts löschen. Die Einträge sind Aussagen des Servers, kein Beweis gegenüber Nutzern (AU-6).
 
 ## Upgrade
 

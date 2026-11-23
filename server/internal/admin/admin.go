@@ -1,6 +1,7 @@
-// Package admin implements symbolon-admin: migrate, invite and status. It connects as the owner role app_owner,
-// whose credentials the server never holds. Admins can create invites and see counts; there is nothing to read in
-// a vault (konzept §10: admins can lock and delete, not read).
+// Package admin implements symbolon-admin: migrate, invite, status, delete-account and audit-retention. It connects
+// as the owner role app_owner, whose credentials the server never holds. Admins can create invites, see counts,
+// delete accounts and set the retention of the access log; there is nothing to read in a vault (konzept §10: admins
+// can lock and delete, not read).
 package admin
 
 import (
@@ -8,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/WayneNani/symbolon/server/internal/auth"
@@ -18,9 +21,12 @@ import (
 const Usage = `usage: symbolon-admin <command>
 
 commands:
-  migrate   apply the schema migrations (as app_owner)
-  invite    create a single-use account invite, valid for 24 hours; prints the token once
-  status    print the schema version and object counts
+  migrate                         apply the schema migrations (as app_owner)
+  invite                          create a single-use account invite, valid for 24 hours; prints the token once
+  status                          print the schema version and object counts
+  delete-account <handle> [--yes] show what deleting the account removes; with --yes delete it irreversibly
+                                  (spec/05 §15.1 AD-7)
+  audit-retention [<days>]        print or set the retention of the access log (1 to 3650 days, AU-3)
 
 environment:
   SYMBOLON_MIGRATE_DATABASE_URL  owner role app_owner, sslmode=verify-full (required)
@@ -35,7 +41,7 @@ const InviteTTL = 24 * time.Hour
 
 // Run executes one command and writes its output to out.
 func Run(ctx context.Context, args []string, getenv func(string) string, out io.Writer) error {
-	if len(args) != 1 {
+	if len(args) == 0 {
 		return ErrUsage
 	}
 	url := getenv("SYMBOLON_MIGRATE_DATABASE_URL")
@@ -43,45 +49,135 @@ func Run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return errors.New("SYMBOLON_MIGRATE_DATABASE_URL is required")
 	}
 	requireTLS := getenv("SYMBOLON_INSECURE_DB") != "true"
-	switch args[0] {
-	case "migrate":
-		v, err := store.Migrate(ctx, url, requireTLS)
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(out, "schema at version %d\n", v)
-		return err
-	case "invite":
-		a, err := store.OpenAdmin(ctx, url, requireTLS)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = a.Close(ctx) }()
-		token, _ := auth.NewToken()
-		expires, err := a.CreateInvite(ctx, auth.InviteHash(token), InviteTTL)
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(out, "invite token (shown once, valid until %s):\n%s\n", expires.UTC().Format(time.RFC3339), token)
-		return err
-	case "status":
-		a, err := store.OpenAdmin(ctx, url, requireTLS)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = a.Close(ctx) }()
-		v, err := store.MigrationVersion(ctx, url, requireTLS)
-		if err != nil {
-			return err
-		}
-		st, err := a.Status(ctx)
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(out, "schema version:  %d\naccounts:        %d\nactive sessions: %d\nopen invites:    %d\nvaults:          %d\nlog entries:     %d\nitem blobs:      %d\n",
-			v, st.Accounts, st.ActiveSessions, st.OpenInvites, st.Vaults, st.LogEntries, st.ItemBlobs)
-		return err
-	default:
+	cmd, ok := commands[args[0]]
+	if !ok {
 		return ErrUsage
 	}
+	if !slices.Contains(cmd.args, len(args)-1) {
+		return ErrUsage
+	}
+	if cmd.migrate != nil {
+		return cmd.migrate(ctx, url, requireTLS, out)
+	}
+	a, err := store.OpenAdmin(ctx, url, requireTLS)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = a.Close(ctx) }()
+	return cmd.run(ctx, a, args[1:], url, requireTLS, out)
+}
+
+// command is one symbolon-admin command: args lists the numbers of arguments it takes; migrate runs without an
+// owner connection, run with one.
+type command struct {
+	args    []int
+	migrate func(ctx context.Context, url string, requireTLS bool, out io.Writer) error
+	run     func(ctx context.Context, a *store.Admin, args []string, url string, requireTLS bool, out io.Writer) error
+}
+
+var commands = map[string]command{
+	"migrate":         {args: []int{0}, migrate: migrate},
+	"invite":          {args: []int{0}, run: invite},
+	"status":          {args: []int{0}, run: status},
+	"delete-account":  {args: []int{1, 2}, run: deleteAccount},
+	"audit-retention": {args: []int{0, 1}, run: auditRetention},
+}
+
+func migrate(ctx context.Context, url string, requireTLS bool, out io.Writer) error {
+	v, err := store.Migrate(ctx, url, requireTLS)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "schema at version %d\n", v)
+	return err
+}
+
+func invite(ctx context.Context, a *store.Admin, _ []string, _ string, _ bool, out io.Writer) error {
+	token, _ := auth.NewToken()
+	expires, err := a.CreateInvite(ctx, auth.InviteHash(token), InviteTTL)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "invite token (shown once, valid until %s):\n%s\n", expires.UTC().Format(time.RFC3339), token)
+	return err
+}
+
+func status(ctx context.Context, a *store.Admin, _ []string, url string, requireTLS bool, out io.Writer) error {
+	v, err := store.MigrationVersion(ctx, url, requireTLS)
+	if err != nil {
+		return err
+	}
+	st, err := a.Status(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "schema version:  %d\naccounts:        %d\nactive sessions: %d\nopen invites:    %d\nvaults:          %d\nlog entries:     %d\nitem blobs:      %d\n",
+		v, st.Accounts, st.ActiveSessions, st.OpenInvites, st.Vaults, st.LogEntries, st.ItemBlobs)
+	return err
+}
+
+// ErrBlocked is an account that is the only admin or owner of a shared vault or org (AD-4).
+var ErrBlocked = errors.New("the account is the only admin of a shared vault or the only owner of an org with " +
+	"other members; its user hands them over first")
+
+// deleteAccount prints the preview of an account deletion and, with --yes, deletes the account (AD-7).
+func deleteAccount(ctx context.Context, a *store.Admin, args []string, _ string, _ bool, out io.Writer) error {
+	yes := false
+	if len(args) == 2 {
+		if args[1] != "--yes" {
+			return ErrUsage
+		}
+		yes = true
+	}
+	p, err := a.PreviewDeletion(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	for _, b := range p.Blockers {
+		if _, err := fmt.Fprintf(out, "blocked: only admin or owner of %s %s (%d other members)\n", b.Kind,
+			uuidText(b.ID), b.Members); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintf(out, "account %s: %d vaults and %d orgs are deleted with it, it leaves %d vaults and %d orgs; "+
+		"%d machines and %d active sessions end\n", uuidText(p.Account), p.VaultsGone, p.OrgsGone, p.VaultsKept, p.OrgsKept,
+		p.Machines, p.ActiveTokens); err != nil {
+		return err
+	}
+	if len(p.Blockers) > 0 {
+		return ErrBlocked
+	}
+	if !yes {
+		_, err := fmt.Fprintln(out, "nothing deleted; repeat with --yes to delete the account irreversibly")
+		return err
+	}
+	if err := a.DeleteAccount(ctx, args[0]); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, "account deleted")
+	return err
+}
+
+// auditRetention prints or sets the retention of the access log (AU-3).
+func auditRetention(ctx context.Context, a *store.Admin, args []string, _ string, _ bool, out io.Writer) error {
+	if len(args) == 1 {
+		days, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil {
+			return ErrUsage
+		}
+		if err := a.SetAccessLogRetention(ctx, days); err != nil {
+			return err
+		}
+	}
+	days, err := a.AccessLogRetention(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "access log retention: %d days\n", days)
+	return err
+}
+
+// uuidText formats a 16-byte id in the canonical UUID form.
+func uuidText(b store.ID) string {
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }

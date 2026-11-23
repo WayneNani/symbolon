@@ -3,6 +3,7 @@ package sync
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -45,7 +46,38 @@ const (
 	ErrMachines Error = "sync: the vault is granted to a machine, which reads only vaults of one account (MA-6)"
 	// ErrMismatch: a typed safety number does not match the genesis kids it is checked against (PN-1, PN-3).
 	ErrMismatch Error = "sync: safety number does not match"
+	// ErrPeerLog: the account log of another account (a signer, author or recipient) could not be fetched. The
+	// operation that needed it is refused (fail closed); a replay that needed the log reports it as an unauthorised
+	// signer (SR-2) as well, with this error and the transport's in front.
+	ErrPeerLog Error = "sync: the account log of another account could not be fetched"
 )
+
+// peerLogError is a transport failure while fetching another account's log. It matches ErrPeerLog and the
+// transport's error.
+type peerLogError struct {
+	account ID
+	err     error
+}
+
+func (e *peerLogError) Error() string {
+	return fmt.Sprintf("%s (account %x): %s", ErrPeerLog, e.account[:4], e.err)
+}
+
+func (e *peerLogError) Unwrap() []error { return []error{ErrPeerLog, e.err} }
+
+// surface names a failed fetch of another account's log in front of the error of the operation that needed it:
+// a log replay wraps the failure of its resolver into "unauthorised signer (SR-2)" and prints only that. The error
+// still matches everything it matched before (the operation stays refused).
+func surface(err error) error {
+	var pe *peerLogError
+	if !errors.As(err, &pe) {
+		return err
+	}
+	if strings.Contains(err.Error(), pe.Error()) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", pe, err)
+}
 
 // Transport errors. Implementations of Transport return these (wrapped or not) for the server's refusals.
 const (

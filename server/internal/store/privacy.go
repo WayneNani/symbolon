@@ -1,0 +1,174 @@
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// Account deletion, export and audit per fetch (spec/05 §15, migration 00009).
+
+// Blocker is a vault or org that keeps an account from being deleted (AD-4): the account is its only admin or
+// owner and Members other members remain.
+type Blocker struct {
+	Kind    string // "vault" or "org"
+	ID      ID
+	Members int64
+}
+
+func scanBlocker(row pgx.CollectableRow) (Blocker, error) {
+	var b Blocker
+	var id pgtype.UUID
+	err := row.Scan(&b.Kind, &id, &b.Members)
+	b.ID = id.Bytes
+	return b, err
+}
+
+// DeletionBlockers returns what blocks the deletion of the caller's account.
+func (s *Store) DeletionBlockers(ctx context.Context, id Identity) ([]Blocker, error) {
+	var out []Blocker
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, "select * from app.my_deletion_blockers()")
+		var err error
+		out, err = pgx.CollectRows(rows, scanBlocker)
+		return err
+	})
+	return out, err
+}
+
+// DeleteAccount erases the caller's account (AD-3, AD-5). The caller has verified the authority's signature over
+// the deletion request (AD-1). ErrBlocked while blockers exist.
+func (s *Store) DeleteAccount(ctx context.Context, id Identity) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "select app.delete_own_account()")
+		return err
+	})
+}
+
+// ExportAccount returns the caller's server-side metadata as JSON (EX-1).
+func (s *Store) ExportAccount(ctx context.Context, id Identity) (doc []byte, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.export_account()::text").Scan(&doc)
+	})
+	return doc, err
+}
+
+// AccessRecord is one record of the access log (AU-1).
+type AccessRecord struct {
+	Cursor    int64
+	At        time.Time
+	Account   ID // zero for a machine
+	Authority ID // zero for a machine or a WebAuthn session
+	Machine   ID // zero for an account
+	Kind      string
+	Object    ID
+	Number    *int64 // revision or chunk index
+}
+
+// VaultAudit returns at most limit access records of a vault, newest first, with cursors below before (0: the
+// newest), and whether older ones follow. Only the vault's admins may read them (ErrForbidden).
+func (s *Store) VaultAudit(ctx context.Context, id Identity, vault ID, before int64, limit int) ([]AccessRecord, bool, error) {
+	var out []AccessRecord
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, "select * from app.vault_audit($1, $2, $3)", uid(vault), before, limit)
+		var err error
+		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (AccessRecord, error) {
+			var r AccessRecord
+			var account, authority, machine, object pgtype.UUID
+			err := row.Scan(&r.Cursor, &r.At, &account, &authority, &machine, &r.Kind, &object, &r.Number)
+			r.Account, r.Authority, r.Machine, r.Object = account.Bytes, authority.Bytes, machine.Bytes, object.Bytes
+			return r, err
+		})
+		return err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if len(out) > limit {
+		return out[:limit], true, nil
+	}
+	return out, false, nil
+}
+
+// PurgeAccessLog deletes one bounded batch of access records older than the retention (AU-3) and returns how many.
+func (s *Store) PurgeAccessLog(ctx context.Context) (n int, err error) {
+	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.purge_access_log()").Scan(&n)
+	})
+	return n, err
+}
+
+// DeletionPreview is what symbolon-admin shows before it deletes an account (AD-7).
+type DeletionPreview struct {
+	Account      ID
+	Blockers     []Blocker
+	VaultsGone   int64 // vaults of which the account is the only member
+	VaultsKept   int64 // vaults it leaves
+	OrgsGone     int64 // orgs of which it is the only admitted member
+	OrgsKept     int64 // orgs it leaves
+	Machines     int64
+	ActiveTokens int64 // sessions that end now
+}
+
+// accountByHandle returns the id of a not yet deleted account.
+func (a *Admin) accountByHandle(ctx context.Context, handle string) (ID, error) {
+	var id pgtype.UUID
+	err := a.conn.QueryRow(ctx, "select id from app.accounts where handle = $1 and deleted_at is null", handle).Scan(&id)
+	return id.Bytes, mapErr(err)
+}
+
+// PreviewDeletion reports the blockers and what the deletion of an account would remove (ErrNotFound for an
+// unknown or deleted handle).
+func (a *Admin) PreviewDeletion(ctx context.Context, handle string) (DeletionPreview, error) {
+	p := DeletionPreview{}
+	id, err := a.accountByHandle(ctx, handle)
+	if err != nil {
+		return p, err
+	}
+	p.Account = id
+	// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+	rows, _ := a.conn.Query(ctx, "select * from app.deletion_blockers($1)", uid(id))
+	if p.Blockers, err = pgx.CollectRows(rows, scanBlocker); err != nil {
+		return p, mapErr(err)
+	}
+	err = a.conn.QueryRow(ctx, `select
+	    (select count(*) from app.vault_members m where m.account_id = $1 and not exists (
+	       select 1 from app.vault_members o where o.vault_id = m.vault_id and o.account_id <> $1)),
+	    (select count(*) from app.vault_members m where m.account_id = $1 and exists (
+	       select 1 from app.vault_members o where o.vault_id = m.vault_id and o.account_id <> $1)),
+	    (select count(*) from app.org_members m where m.account_id = $1 and not exists (
+	       select 1 from app.org_members o where o.org_id = m.org_id and o.account_id <> $1 and o.role <> 'invited')),
+	    (select count(*) from app.org_members m where m.account_id = $1 and exists (
+	       select 1 from app.org_members o where o.org_id = m.org_id and o.account_id <> $1 and o.role <> 'invited')),
+	    (select count(*) from app.machines where account_id = $1),
+	    (select count(*) from app.sessions where account_id = $1 and revoked_at is null and expires_at > now())`,
+		uid(id)).Scan(&p.VaultsGone, &p.VaultsKept, &p.OrgsGone, &p.OrgsKept, &p.Machines, &p.ActiveTokens)
+	return p, mapErr(err)
+}
+
+// DeleteAccount erases an account by handle with the rules of app.erase_account (AD-7): ErrNotFound for an unknown
+// or deleted handle, ErrBlocked while blockers exist.
+func (a *Admin) DeleteAccount(ctx context.Context, handle string) error {
+	id, err := a.accountByHandle(ctx, handle)
+	if err != nil {
+		return err
+	}
+	_, err = a.conn.Exec(ctx, "select app.erase_account($1)", uid(id))
+	return mapErr(err)
+}
+
+// AccessLogRetention returns the retention of the access log in days (AU-3).
+func (a *Admin) AccessLogRetention(ctx context.Context) (days int64, err error) {
+	err = a.conn.QueryRow(ctx, "select access_log_days from app.retention").Scan(&days)
+	return days, mapErr(err)
+}
+
+// SetAccessLogRetention sets the retention of the access log (1 to 3650 days, ErrInvalid otherwise).
+func (a *Admin) SetAccessLogRetention(ctx context.Context, days int64) error {
+	_, err := a.conn.Exec(ctx, "update app.retention set access_log_days = $1", days)
+	return mapErr(err)
+}

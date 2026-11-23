@@ -19,7 +19,7 @@ image has no shell).
 | Path | Content |
 |---|---|
 | `cmd/symbolon-server` | the server; routes are mounted only here (`routes`) |
-| `cmd/symbolon-admin` | `migrate`, `invite` (single-use account invite), `status` (counts only) |
+| `cmd/symbolon-admin` | `migrate`, `invite` (single-use account invite), `status` (counts only), `delete-account` (spec/05 §15.1 AD-7), `audit-retention` (AU-3) |
 | `internal/api` | Connect handlers; `NewHandler` is the only way to mount them (rate limit → privilege → validation) |
 | `internal/auth` | sessions, request proofs, sign-in messages, WebAuthn (RP ID `symbolon.tools`), privilege interceptor |
 | `internal/store` | the only database access (depguard); RLS identity per transaction; typed errors |
@@ -116,7 +116,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | Table | Content | `app_rw` |
 |---|---|---|
 | `privileges` | catalog: `account.read`, `account.write`, `vault.read`, `vault.write` | select |
-| `accounts` | id, handle (unique, `^[a-z0-9][a-z0-9._-]{2,63}$`), disabled_at | own row; created only by `create_account()` |
+| `accounts` | id, handle (unique, `^[a-z0-9][a-z0-9._-]{2,63}$`), disabled_at, deleted_at (tombstone: handle replaced by `deleted.<random>`) | own row; created only by `create_account()`, erased only by `erase_account()` (`delete_own_account()` after a signed request, `symbolon-admin delete-account`) |
 | `invites` | hash of single-use invite tokens | none (definer function, admin) |
 | `authorities` | account, id, kind, kid, bundle, removed_at | own account: select, insert, update |
 | `webauthn_credentials` | credential id, public key JSON, optional authority id | own account; login via definer functions |
@@ -138,7 +138,10 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `recovery_fetches` | one row per unauthenticated recovery fetch: rate limit (10 per account and hour) and the transaction that may read the material | none (definer functions) |
 | `proof_nonces` | unlogged; nonces of accepted request proofs until the proof window has passed | none (`use_nonce()`) |
 | `share_links` | external share links (spec/08): meta, ciphertext ≤ 64 KiB + 60, verifier hash, expiry, view limit, view times, failed attempts, revocation; ciphertext deleted with the last view, on revocation, lock or expiry | owner: select without meta, ciphertext and verifier; create, revoke and the anonymous open only through definer functions (`create_share_link()`, `revoke_share_link()`, `open_share_link()`, `purge_share_links()`) |
-| `audit_log` | append-only: trigger rows (key columns and changed column names, never values) and one `FETCH` row per returned blob and envelope | none |
+| `audit_log` | append-only: trigger rows (key columns and changed column names, never values); `FETCH` rows of the fetch functions are diverted into `access_log` | none |
+| `access_log` | one record per fetched item revision, attachment chunk and envelope (spec/05 §15.3 AU-1): time, account, authority or machine, vault, object; append-only except after the retention (`retention`) and for an erased account | none (`vault_audit()` for vault admins, `export_account()`, `purge_access_log()`) |
+| `retention` | one row: retention of the access log in days (default 90, `symbolon-admin audit-retention`) | none |
+| `past_members` | every vault and org an account has ever been a member of (triggers on the mirror, backfilled from the audit trail): their logs can name it, so its account log stays when it is deleted and their members keep reading it (spec/05 §15.1 AD-5) | none |
 
 ## RPCs
 
@@ -160,6 +163,9 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | ShareLinkService (only with `SYMBOLON_SHARE_DIR`) | CreateShareLink, RevokeShareLink | account.write |
 | | ListShareLinks | account.read |
 | | OpenShareLink | public (own rate limit, 10 failures lock a share) |
+| PrivacyService | BeginAccountDeletion, DeleteAccount (plus a fresh authority signature, spec/05 §15.1 AD-1) | account.write |
+| | ExportAccountData | account.read |
+| | GetVaultAudit (vault admins only) | vault.read |
 | MachineService | CreateMachineRequest, TakeMachineResponse, BeginMachineSignIn, FinishMachineSignIn | public |
 | | ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |
 | | ListMachines | account.read |
@@ -245,6 +251,10 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | ListShareLinks of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | RevokeShareLink of an owner's share link | sign-in | allow | deny | absent | absent | absent | deny |
 | OpenShareLink of an owner's share link with its access secret | allow | allow | allow | allow | allow | allow | allow |
+| BeginAccountDeletion for the own account | sign-in | allow | deny | allow | allow | allow | deny |
+| DeleteAccount with an unknown challenge | sign-in | deny | deny | deny | deny | deny | deny |
+| ExportAccountData of the own account | sign-in | allow | allow | allow | allow | allow | deny |
+| GetVaultAudit of the owner's vault | sign-in | allow | allow | deny | deny | deny | deny |
 
 ## Open points
 

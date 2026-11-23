@@ -361,7 +361,8 @@ func confirmHistory(ctx context.Context, x *device) error {
 }
 
 // completeRecovery finishes a recovery after confirmation (05 §4 step 9, UC-4): sync the org logs (the positions the
-// re-anchoring compares with, AN-2), remove the used recovery code, rotate, and revoke the code at the server.
+// re-anchoring compares with, AN-2), remove the used recovery code, rotate, revoke the code at the server (RV-5) and
+// re-anchor. A revocation that fails is retried by every later run, also when the recovery state is gone.
 func (x *device) completeRecovery(ctx context.Context) error {
 	s := x.d.Saved()
 	if s.Recovery == nil {
@@ -375,7 +376,7 @@ func (x *device) completeRecovery(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := x.rotatePublish(ctx, out); err != nil {
+	if err := x.rotatePublish(ctx, out, used); err != nil {
 		return err
 	}
 	fmt.Fprintf(x.e.stdout, "Recovery completed: the used code %s was removed and the account keys rotated.\n",
@@ -383,7 +384,7 @@ func (x *device) completeRecovery(ctx context.Context) error {
 	if n := x.activeCodes(); n < 4 {
 		fmt.Fprintf(x.e.stdout, "Only %d recovery codes remain; create a new set soon.\n", n)
 	}
-	return x.conn.RevokeAuthority(ctx, used)
+	return nil
 }
 
 // activeCodes counts the active recovery authorities.
@@ -560,10 +561,7 @@ func cmdDevices(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := x.rotatePublish(ctx, out); err != nil {
-		return err
-	}
-	if err := x.conn.RevokeAuthority(ctx, a.ID); err != nil {
+	if err := x.rotatePublish(ctx, out, a.ID); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Removed %s and rotated the account keys (epoch %d).\n", shortID(a.ID), x.d.AKEpoch())

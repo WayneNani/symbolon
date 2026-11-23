@@ -126,6 +126,9 @@ server's `created_at` and the request's `time` never shorten it.
   forged by the server). The owner's clients also notify `add-authority` entries signed by the emergency authority
   (AL-11: "emergency access was used").
 - EA-23 (revocation, change): revoking emergency access is the same removal plus rotation and `DeleteEmergencySetup`.
+  After the rotation is uploaded the client revokes the emergency authority at the server (05 RV-5, resumed by later
+  runs), then vetoes and deletes the setup, and only then re-anchors (05 §6 step 5), so that a failing
+  re-anchoring skips none of these server-side steps.
   Changing trustees, threshold or waiting period is a revocation followed by a new setup (new `S`, new id). A trustee
   whose safety number changed (PN-3) or whose account was deleted keeps an unusable or orphaned share; the owner's
   client shows the setup as degraded when fewer than `k` trustees are pinned and live.

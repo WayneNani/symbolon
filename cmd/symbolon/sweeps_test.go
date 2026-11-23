@@ -99,6 +99,9 @@ func TestDeviceRemovalFaults(t *testing.T) {
 				if out := bob.must("", "item", "get", "K", "--vault", "prod", "--field", "api-key", "--reveal"); out != "v\n" {
 					w.t.Errorf("bob reads %q after the failure %q", out, r.err)
 				}
+				if u := unrevoked(w, bob); len(u) != 0 { // RV-5: removed in the log means revoked at the server
+					w.t.Errorf("not revoked at the server after the failure %q: %q", r.err, u)
+				}
 			})
 			return r
 		})

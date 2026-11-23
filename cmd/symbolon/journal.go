@@ -190,8 +190,22 @@ func (x *device) completeRotation(ctx context.Context) error {
 
 func fmtNotice(e *env, msg string) { _, _ = e.stderr.Write([]byte("symbolon: " + msg + "\n")) }
 
-// rotatePublish uploads the output of a rotation with a journal and re-anchors (AN-2).
-func (x *device) rotatePublish(ctx context.Context, out *account.Output) error {
+// rotatePublish uploads the output of a rotation and revokes the authorities it removes (rotateUpload), then
+// re-anchors (AN-2).
+func (x *device) rotatePublish(ctx context.Context, out *account.Output, removed ...logs.ID) error {
+	if err := x.rotateUpload(ctx, out, removed...); err != nil {
+		return err
+	}
+	return x.reanchor(ctx)
+}
+
+// rotateUpload uploads the output of a rotation with a journal and revokes the removed authorities at the server
+// right after the upload, before any re-anchoring (05 RV-5): they are staged in the client state before the upload,
+// so that every later run retries a revocation that this one does not complete (resumeRevocations).
+func (x *device) rotateUpload(ctx context.Context, out *account.Output, removed ...logs.ID) error {
+	if err := x.eng.StageRevocations(removed); err != nil {
+		return err
+	}
 	if err := x.writeJournal(out); err != nil {
 		return err
 	}
@@ -201,5 +215,6 @@ func (x *device) rotatePublish(ctx context.Context, out *account.Output) error {
 	if err := x.clearJournal(); err != nil {
 		return err
 	}
-	return x.reanchor(ctx)
+	_, err := x.eng.RevokeRemoved(ctx, x.conn)
+	return err
 }

@@ -248,6 +248,7 @@ func (x *device) refresh(ctx context.Context) error {
 		return err
 	}
 	x.notices = n
+	x.resumeRevocations(ctx)
 	if err := x.eng.LoadIdentity(ctx, x.d); err != nil {
 		return err
 	}
@@ -363,6 +364,22 @@ func (x *device) resumeSharing(ctx context.Context) {
 	}
 	if err != nil {
 		fmtNotice(x.e, "pending sharing steps remain: "+describe(err))
+	}
+}
+
+// resumeRevocations performs the server-side revocations of removed authorities that an earlier run left pending
+// (05 RV-5), decided by the account log just synced. A revocation that fails is kept for the next run and reported,
+// not fatal.
+func (x *device) resumeRevocations(ctx context.Context) {
+	if len(x.eng.Revocations()) == 0 {
+		return
+	}
+	n, err := x.eng.RevokeRemoved(ctx, x.conn)
+	if n > 0 {
+		fmtNotice(x.e, fmt.Sprintf("revoked %d removed authority(ies) at the server (sessions ended)", n))
+	}
+	if err != nil {
+		fmtNotice(x.e, "server-side revocation pending: "+describe(err))
 	}
 }
 

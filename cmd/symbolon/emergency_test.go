@@ -204,7 +204,13 @@ func TestEmergencyFaults(t *testing.T) {
 	for _, f := range []fault{faultCall, faultSave} {
 		freshSweep(t, f, base, func(w *world) result { return w.of(a).run("", "emergency", "status") })
 		freshSweep(t, f, base, func(w *world) result { return w.of(c).run("y\n", "emergency", "approve", id) })
-		freshSweep(t, f, base, func(w *world) result { return w.of(a).run("y\n", "emergency", "veto", id) })
+		freshSweep(t, f, base, func(w *world) result {
+			r := w.of(a).run("y\n", "emergency", "veto", id)
+			if u := unrevoked(w, w.of(a)); r.code != 0 && len(u) != 0 { // RV-5
+				w.t.Errorf("not revoked at the server after the failure %q: %q", r.err, u)
+			}
+			return r
+		})
 		freshSweep(t, f, base, func(w *world) result { return w.of(b).run("y\n", "emergency", "request", "alice") })
 	}
 	approved := base.fork(t)

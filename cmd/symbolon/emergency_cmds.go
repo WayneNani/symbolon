@@ -237,7 +237,8 @@ func (x *device) findView(ctx context.Context, prefix string) (sync.EmergencyReq
 }
 
 // emergencyRevoke removes the active emergency authority and rotates (12 EA-21, EA-23): a secret combined later
-// derives a removed authority and opens no AK of the new epoch. vetoed is the request that caused it, if any.
+// derives a removed authority and opens no AK of the new epoch. vetoed is the request that caused it, if any. The
+// server-side steps (revocation, veto, deletion of the setup) come before the re-anchoring (05 RV-5).
 func (x *device) emergencyRevoke(ctx context.Context, vetoed *logs.ID) error {
 	if err := x.writable(); err != nil {
 		return err
@@ -253,7 +254,7 @@ func (x *device) emergencyRevoke(ctx context.Context, vetoed *logs.ID) error {
 	if err != nil {
 		return err
 	}
-	if err := x.rotatePublish(ctx, out); err != nil {
+	if err := x.rotateUpload(ctx, out, a.ID); err != nil {
 		return err
 	}
 	if vetoed != nil {
@@ -264,7 +265,7 @@ func (x *device) emergencyRevoke(ctx context.Context, vetoed *logs.ID) error {
 	if err := ignoreNotFound(x.conn.DeleteEmergencySetup(ctx, a.ID)); err != nil {
 		return err
 	}
-	if err := x.conn.RevokeAuthority(ctx, a.ID); err != nil {
+	if err := x.reanchor(ctx); err != nil {
 		return err
 	}
 	fmt.Fprintf(x.e.stdout, "Emergency access removed and account keys rotated (epoch %d). Set it up again with "+

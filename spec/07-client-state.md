@@ -32,6 +32,8 @@ ClientState = {
   ?switches:   [ { abandoned: LogRef, resolve: LogRef, at: uint } ], # fork resolutions the user accepted (03 FR-5),
                                                                     #   in the order they were accepted
   ?outbox:     [ Followup ],                                        # pending follow-ups (05 SH-9), in order
+  ?revocations: [ id ],                                             # removed authorities still to revoke at the
+                                                                    #   server (05 RV-5), sorted
   ?account_log: [ bytes ],                                          # the own account log's acknowledged entries
                                                                     #   from genesis, encoded (CS-13)
   ?emergency:  [ { request: hash, owner: id, authority: id, seen: uint, released: bool } ],

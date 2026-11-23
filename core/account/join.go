@@ -160,17 +160,32 @@ func findRecovery(l *logs.AccountLog, code crypto.Secret) (*logs.Authority, *cry
 }
 
 // CompleteRecovery finishes a recovery after head confirmation (05 §4 step 9, UC-4): it removes the used recovery
-// authority and the authorities marked as lost and rotates (reason "recovery").
+// authority and the authorities marked as lost and rotates (reason "recovery"). If the log shows the used authority
+// removed already (an interrupted completion whose remove-authority entry reached the server, 05 §18), it is not
+// removed twice (AL-4); the rotation still follows.
 func (d *Device) CompleteRecovery(personal *logs.VaultLog, lost ...logs.ID) (*Output, error) {
 	if d.recovery == nil {
 		return nil, ErrState
 	}
-	out, err := d.RemoveAndRotate(logs.ReasonRecovery, personal, append([]logs.ID{*d.recovery}, lost...)...)
+	remove := append([]logs.ID{*d.recovery}, lost...)
+	if removedIn(d.log, *d.recovery) {
+		remove = lost
+	}
+	out, err := d.RemoveAndRotate(logs.ReasonRecovery, personal, remove...)
 	if err != nil {
 		return nil, err
 	}
 	d.recovery = nil
 	return out, nil
+}
+
+// removedIn reports whether the log knows the authority and shows it removed.
+func removedIn(l *logs.AccountLog, id logs.ID) bool {
+	a, ok := l.Authority(id)
+	if !ok {
+		return false
+	}
+	return a.Removed
 }
 
 // ConfirmByHistory confirms the device after the user explicitly recognised the complete authority history of the

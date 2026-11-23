@@ -156,7 +156,7 @@ Unconfirmed device U                                     Confirming device D (ac
    any other failure stops before the rotation, and a later run completes the recovery. Then append
    `remove-authority(R)` signed by D; optionally `remove-authority` for authorities the user marks as lost;
    `rotate` signed by D (reason `recovery`, AL-6), and revoke R at the server (`RevokeAuthority`, which ends R's
-   sessions). Then continue with §6 steps 4–6. Until step 9 completes, R stays active; the UI shows "recovery in
+   sessions) right after the rotation is uploaded, before the re-anchoring (RV-5). Then continue with §6 steps 4–6. Until step 9 completes, R stays active; the UI shows "recovery in
    progress".
 10. Offer a new code set if fewer than 4 codes remain, and a passkey registration. All remaining devices are notified.
 
@@ -193,7 +193,8 @@ A stolen code is a full authority: it can add a device and remove all others. Th
    identity wrap. Append `rotate` (AL-6), signed by the acting device authority and the new identity, then store the
    `ak` envelopes (naming the rotate entry) for all remaining authorities except the acting device.
 4. Append the personal vault `rotate` (empty envelopes, VL-2) signed by the new identity, and store the keyring wrap of
-   the new personal TK.
+   the new personal TK. Then revoke every removed authority at the server (`RevokeAuthority`: it ends the
+   authority's sessions and removes its passkey credentials), before step 5 (RV-5).
 5. **Re-anchor (AN-2):** in every vault where the account is admin, append a vault `rotate` (new epoch and envelopes;
    a rotation by the new identity is also the anchor); in every org log where it is owner or admin, append `anchor`;
    in every vault where it has write but not admin, write an empty head (HD-8). Before each, compare with `P`; on a
@@ -407,6 +408,18 @@ Phase-2 details:
   it would stop the log for every member (FR-6).
 - RV-3 (org removal, OL-5): `remove-member` drops the member's org mirror membership; its vault grants stay until a
   vault admin revokes them.
+- RV-5 (server-side revocation of removed authorities, OI-140): clients refuse a removed authority by the account log
+  alone (AL-4, AL-10); its server sessions and passkey credentials end only with `RevokeAuthority` (05 §4 step 9,
+  §6 step 4, 12 EA-21, EA-23), which only the server enforces: a server that ignores it gains nothing against
+  clients (06 C1), an honest one must not miss it. The removing client therefore stages the authorities to revoke in
+  its client state (07 §2 `revocations`, one state write) before it uploads the removal, revokes them right after
+  the rotation is uploaded, before the re-anchoring (§6 step 5) and the other server-side steps of the operation
+  (12: veto, deletion of the setup), so that a failing re-anchoring (for example `logs.ErrStaleIdentity`, a
+  transport failure) cannot skip the revocation, and every later run retries what is pending (CLI `refresh`). The
+  validated account log alone decides: an authority it shows removed is revoked; one it shows active or does not
+  know (the removal never landed) is dropped without a request. A server answer "not found" (revoked already, an
+  earlier reply was lost) completes the revocation; another refusal keeps it pending and is reported, it does not
+  stop other commands.
 
 ## 10. Machines
 

@@ -89,7 +89,11 @@ symbolon status             # Synchronisation, Bestätigungsstatus, Hinweise
 
 `devices rm` entfernt die Autorität, rotiert Kontoschlüssel, Identität und den Schlüssel des persönlichen Tresors
 und verankert danach alle Secrets-Tresore neu (03 AN-2). Bricht das Hochladen ab, setzt der nächste Aufruf die Rotation
-aus dem `journal` fort. `status` warnt vor unbestätigten Geräten, einer offenen Rotation, einem Fork und Geräten, die
+aus dem `journal` fort. Gleich nach dem Hochladen der Rotation, noch vor der Neu-Verankerung, sperrt das Gerät die
+entfernte Autorität auch beim Server (Sitzungen und Passkeys, spec 05 RV-5); das gilt ebenso für den benutzten
+Recovery-Code nach `confirm` und die Notfall-Autorität nach `emergency veto`/`revoke`. Scheitert die Sperre, bleibt sie
+im Client-Zustand vorgemerkt, und jeder weitere Befehl versucht sie erneut (Hinweis `server-side revocation
+pending`), bis der Server sie bestätigt. `status` warnt vor unbestätigten Geräten, einer offenen Rotation, einem Fork und Geräten, die
 seit 7 Tagen nicht gesehen wurden (der Server könnte sie zurückhalten, 07 XC-4).
 
 ### Fork des Konto-Logs (03 FR-4, FR-5)

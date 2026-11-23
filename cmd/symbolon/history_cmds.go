@@ -239,3 +239,94 @@ func shown(v string, secret, reveal bool) string {
 	}
 	return masked
 }
+
+// olderRevision opens the device and returns the verified revision rev of an item (live or in the trash) and the
+// accepted one: rev must lie in the window of maxHistoryDepth previous revisions, and the chain from the accepted
+// revision down to it is verified (HI-2). A server that withholds a revision on the way is reported (HI-4).
+func olderRevision(ctx context.Context, e *env, vaultName, name string, rev int) (*device, *items.Revision,
+	*items.Revision, error) {
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	vault, err := x.resolveVault(vaultName)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	id, err := x.findAny(vault, name)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	t, _ := x.eng.VaultState(vault).Lookup(items.ID(id)) // findAny found the accepted triple
+	depth := int(t.Rev) - rev                            //nolint:gosec // G115: revision numbers of a verified chain are small
+	if depth < 1 {
+		return nil, nil, nil, usageErr("--rev takes an earlier revision than the current one (%d)", t.Rev)
+	}
+	if depth > maxHistoryDepth {
+		return nil, nil, nil, usageErr("--rev takes one of the last %d revisions (%d to %d)", maxHistoryDepth,
+			int(t.Rev)-maxHistoryDepth, t.Rev-1) //nolint:gosec // G115: see above
+	}
+	cur, hist, err := x.eng.History(ctx, vault, id, depth)
+	if errors.Is(err, sync.ErrMissing) {
+		return nil, nil, nil, fmt.Errorf("the server withholds revision %d or a later one of this item (spec 04 HI-4): %w",
+			rev, err)
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return x, cur, hist[len(hist)-1], nil // depth <= cur's rev: exactly depth revisions, the last is rev (HI-1)
+}
+
+// itemRestore writes an earlier revision's content as a new revision (HI-8): the next revision number, signed by
+// this device's identity, chained to the accepted revision through prev (HI-1); the history stays as it is. The
+// restored content is live (a restore out of the trash as well), its attachments are carried over from the
+// earlier revision (AT-4: chunks stay until the item is purged, AT-11), and pw_changed follows IT-14 against the
+// accepted revision.
+func itemRestore(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "item restore", "<item> --rev N [--vault V]")
+	vault := fs.String("vault", "", "vault name (default: the personal vault)")
+	rev := fs.Int("rev", -1, "the earlier revision to restore (see item history)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageErr("name exactly one item (title or id)")
+	}
+	if *rev < 0 {
+		return usageErr("item restore needs --rev N (see item history)")
+	}
+	x, acc, old, err := olderRevision(ctx, e, *vault, pos[0], *rev)
+	if err != nil {
+		return err
+	}
+	p, err := old.Plain()
+	if err != nil {
+		return err
+	}
+	if !p.Supported() {
+		return cliError(fmt.Sprintf("revision %d is of a type this client does not support (%s)", *rev, p.Type))
+	}
+	now := e.clock()
+	v, id := logs.ID(acc.Header.Vault), logs.ID(acc.Header.Item)
+	err = x.writeItemWith(ctx, v, id, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		cp, err := currentPlain(cur)
+		if err != nil {
+			return nil, err
+		}
+		carried, err := k.CarryAttachments(old, p.Attachments)
+		if err != nil {
+			return nil, err
+		}
+		q := *p
+		q.Attachments, q.Trashed, q.PwChanged = carried, 0, cp.PwChanged
+		stampPassword(passwords(cp), &q, now)
+		return &q, nil
+	})
+	if err != nil {
+		return err
+	}
+	t, _ := x.eng.VaultState(v).Lookup(items.ID(id)) // just written
+	fmt.Fprintf(e.stdout, "Restored revision %d of %q as revision %d.\n", *rev, p.Title, t.Rev)
+	return nil
+}

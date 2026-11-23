@@ -303,8 +303,9 @@ func downloadName(name string) (string, error) {
 }
 
 func itemDownload(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "item download", "<item> <attachment> [--vault V] [--out FILE] [--force]")
+	fs := flags(e, "item download", "<item> <attachment> [--vault V] [--rev N] [--out FILE] [--force]")
 	vault := fs.String("vault", "", "vault name (default: the personal vault)")
+	rev := fs.Int("rev", -1, "download the attachment of this earlier revision (see item history)")
 	out := fs.String("out", "", "file to write (default: the attachment's name in the current directory)")
 	force := fs.Bool("force", false, "replace an existing file")
 	pos, err := parse(fs, args)
@@ -314,7 +315,11 @@ func itemDownload(ctx context.Context, e *env, args []string) error {
 	if len(pos) != 2 {
 		return usageErr("item download <item> <attachment>")
 	}
-	x, v, id, p, err := openItem(ctx, e, *vault, pos[:1])
+	x, r, err := downloadRevision(ctx, e, *vault, pos[0], *rev)
+	if err != nil {
+		return err
+	}
+	p, err := r.Plain()
 	if err != nil {
 		return err
 	}
@@ -331,15 +336,27 @@ func itemDownload(ctx context.Context, e *env, args []string) error {
 	if err := mayWrite(path, *force); err != nil {
 		return err
 	}
-	rev, err := x.eng.Open(v, id)
-	if err != nil {
-		return err
-	}
-	if err := x.download(ctx, v, rev, &ref, path); err != nil {
+	if err := x.download(ctx, logs.ID(r.Header.Vault), r, &ref, path); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Saved %s (%d bytes, every chunk verified).\n", path, ref.Length)
 	return nil
+}
+
+// downloadRevision returns the revision whose attachments item download reads: the accepted revision of a live
+// item, or with --rev (rev >= 0) the verified earlier revision rev of a live item or one in the trash (HI-2). The
+// attachment is then opened with that revision's IK (AT-10), so a member needs the TK of its epoch (HI-5).
+func downloadRevision(ctx context.Context, e *env, vault, name string, rev int) (*device, *items.Revision, error) {
+	if rev >= 0 {
+		x, _, r, err := olderRevision(ctx, e, vault, name, rev)
+		return x, r, err
+	}
+	x, v, id, _, err := openItem(ctx, e, vault, []string{name})
+	if err != nil {
+		return nil, nil, err
+	}
+	r, err := x.eng.Open(v, id)
+	return x, r, err
 }
 
 // download writes the verified attachment to a temporary file next to path and renames it only when every chunk

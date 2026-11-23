@@ -191,12 +191,23 @@ symbolon item history mail              # die letzten 10 Revisionen: Autor, Tres
 symbolon item history mail --depth 50
 symbolon item diff mail                 # letzte Änderung; Secrets maskiert
 symbolon item diff mail --from 2 --to 5 --reveal
+symbolon item restore mail --rev 3      # Inhalt von Revision 3 als neue Revision (HI-8)
+symbolon item download mail scan.pdf --rev 3 --out ~/scan-alt.pdf   # Anhang einer älteren Revision
 ```
 
 Der Verlauf wird über die Kette der Revisionen geprüft: der Server kann ältere Revisionen nicht vertauschen,
 umsortieren oder durch eine andere gültig signierte Revision ersetzen. Hält er welche zurück, zeigt `history` die
 geprüften und endet mit „the server withholds older revisions“. Der Vergleich läuft nur lokal; Werte geheimer Felder,
 Notizen, TOTP und Passkey erscheinen nur mit `--reveal` (TOTP und Passkey nie als Wert).
+
+`restore --rev N` schreibt den Inhalt der Revision N als nächste Revision, signiert von diesem Gerät und über `prev`
+an die aktuelle gekettet; der Verlauf bleibt, wie er ist. Revision N muss zu den letzten 100 gehören und wird vorher
+über die Kette geprüft; hält der Server sie zurück oder liefert er eine andere, bricht der Befehl ab, ohne zu
+schreiben. Anhänge der Revision N kommen mit (neu gewickelter Schlüssel), ein Eintrag im Papierkorb ist danach wieder
+aktiv, und `pw_changed` gilt wie beim Bearbeiten: Ändert sich das Passwort gegenüber der aktuellen Revision, ist es
+jetzt. Typen, die diese Version nicht kennt, werden nicht wiederhergestellt. `download --rev N` liest einen Anhang
+aus einer geprüften älteren Revision (auch eines Eintrags im Papierkorb); dafür braucht das Gerät den
+Tresorschlüssel der Epoche jener Revision.
 
 ## Gesundheit: schwache, mehrfach genutzte, geleakte und alte Passwörter (spec/10)
 

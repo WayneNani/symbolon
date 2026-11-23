@@ -52,6 +52,7 @@ type world struct {
 	mgrants    map[logs.ID][]logs.ID
 	mreqTamper func([]byte) []byte                        // rewrites machine requests the admin lists (a lying server)
 	logTamper  func(id logs.LogID, out [][]byte) [][]byte // rewrites logs account sessions read (a lying server)
+	blobTamper func(out []sync.BlobData) []sync.BlobData  // rewrites item revisions account sessions read (a lying server)
 	envFail    bool                                       // TK envelope uploads to member accounts fail
 	appendFail logs.Kind                                  // appends to logs of this kind fail ("" none)
 	listExtra  []sync.Membership                          // vaults the server lists in addition (a lying server)
@@ -841,7 +842,11 @@ func (c memConn) GetBlobs(ctx context.Context, v logs.ID, refs []sync.BlobRef) (
 	if err := c.w.hit(); err != nil {
 		return nil, err
 	}
-	return c.Session.GetBlobs(ctx, v, refs)
+	out, err := c.Session.GetBlobs(ctx, v, refs)
+	if err == nil && c.w.blobTamper != nil {
+		out = c.w.blobTamper(out)
+	}
+	return out, err
 }
 
 func (c memConn) PutBlob(ctx context.Context, v logs.ID, b sync.BlobData) error {

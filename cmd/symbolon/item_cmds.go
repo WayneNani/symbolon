@@ -56,7 +56,7 @@ func (f *itemFlags) register(fs *flag.FlagSet) {
 }
 
 // itemUsage lists the item subcommands.
-const itemUsage = "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff"
+const itemUsage = "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff|restore"
 
 // cmdItem dispatches the item subcommands.
 func cmdItem(ctx context.Context, e *env, args []string) error {
@@ -86,6 +86,8 @@ func cmdItem(ctx context.Context, e *env, args []string) error {
 		return itemHistory(ctx, e, args[1:])
 	case "diff":
 		return itemDiff(ctx, e, args[1:])
+	case "restore":
+		return itemRestore(ctx, e, args[1:])
 	}
 	return usageErr(itemUsage)
 }

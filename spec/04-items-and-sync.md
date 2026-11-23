@@ -311,7 +311,18 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 - HI-7 (masking): front ends show the values of secret changes only after an explicit reveal (CLI `--reveal`, UI
   reveal button with timeout); otherwise they show only that the value changed. Diffs never leave the client.
 - HI-8 (restore from history): restoring an older version is a new revision `rev + 1` with the older plaintext
-  (attachments carried over with AT-4 if their chunks still exist); history is never rewritten.
+  (attachments carried over with AT-4 if their chunks still exist); history is never rewritten. The restored
+  revision is signed by the restoring writer (IT-3 at the current vault-log position) and chained to the accepted
+  revision through `prev` (HI-1), like any edit. The older revision must have been verified through the chain
+  (HI-2) inside the window of HI-3 (CLI: the last 100); a withheld or substituted revision stops the restore before
+  anything is written (HI-4). The attachment keys are unwrapped with the older revision's IK and re-wrapped under
+  the new one (AT-4 from that revision, not from the accepted one); their chunks exist while the item lives (AT-11,
+  TR-5), so they are carried over without a check. The restored plaintext is live (`trashed` removed, a restore out
+  of the trash as well), `pw_changed` follows IT-14 against the accepted revision (a restored password that differs
+  from the current one counts as a change now). A revision of an unsupported type (IT-9) is not restored.
+- HI-9 (older attachments): an attachment of an older revision is downloaded through that verified revision: its
+  `AttachmentRef` and IK (AT-10), so the reader needs the TK of that revision's epoch (HI-5). CLI: `item download
+  --rev N`.
 
 ## 7. Threats against a malicious server (AP 2.6)
 
@@ -334,5 +345,6 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 
 - OI-5: account deletion (GDPR, work package 2.9); retention of history and tombstones is decided in §5 and §6.
 - OI-60: deleting chunks of attachments that only pruned history references; history pruning beyond `N`.
-- OI-61: restoring an older version (HI-8) and downloading attachments of older revisions in the clients.
+- OI-61: restoring an older version (HI-8) and downloading attachments of older revisions (HI-9) in the desktop
+  bindings and the UI (the CLI has `item restore --rev`, `item download --rev`).
 - OI-62: `PurgeItem` is unchecked by the server (T8); no automatic retry after a failed purge.

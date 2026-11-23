@@ -379,6 +379,8 @@ func TestAnhaengeFaults(t *testing.T) {
 		"rm":       {"item", "rm", "Doc"},
 		"restore":  {"trash", "restore", "Bin"},
 		"purge":    {"trash", "purge", "Bin", "--yes"},
+		"revision": {"item", "restore", "Doc", "--rev", "1"},
+		"old-file": {"item", "download", "Doc", "a.bin", "--rev", "1", "--out", filepath.Join(out, "y"), "--force"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			freshSweepFrom(t, faultCall, base, skip, func(w *world) result { return w.of(a).run("", args...) })
@@ -395,6 +397,7 @@ func TestAnhaengeReadFaults(t *testing.T) {
 	a.initAccount("alice")
 	a.must("pw\n", "item", "add", "--title", "Doc", "--password")
 	a.must("", "item", "attach", "Doc", tempFile(t, "a.bin", []byte("abc")))
+	a.must("", "item", "edit", "Doc", "--username", "u")
 	a.must("pw\n", "item", "add", "--title", "Bin", "--password")
 	a.must("", "item", "rm", "Bin")
 	out := t.TempDir()
@@ -408,6 +411,8 @@ func TestAnhaengeReadFaults(t *testing.T) {
 			"restore":  {"trash", "restore", "Bin"},
 			"purge":    {"trash", "purge", "Bin", "--yes"},
 			"expired":  {"trash", "purge"},
+			"revision": {"item", "restore", "Doc", "--rev", "0"},
+			"old-file": {"item", "download", "Doc", "a.bin", "--rev", "1", "--out", filepath.Join(out, "y"), "--force"},
 		} {
 			t.Run(fmt.Sprint(f, name), func(t *testing.T) {
 				freshSweep(t, f, base, func(w *world) result { return w.of(a).run("", args...) })

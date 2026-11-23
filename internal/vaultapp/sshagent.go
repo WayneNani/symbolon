@@ -190,7 +190,11 @@ func (a *App) agentKeysLocked(st *sshlocal.Settings) []sshagent.Key {
 		if !ok {
 			continue
 		}
-		ak, err := sshlocal.Key(e.plain, ks, true)
+		org, err := a.s.eng.HeldPolicy(ks.Vault)
+		if err != nil {
+			continue // the org's policy excludes this device or client (spec/13 PO-4…PO-6)
+		}
+		ak, err := sshlocal.Key(e.plain, ks, sshlocal.OrgConfirm(org), true)
 		if err != nil {
 			continue
 		}

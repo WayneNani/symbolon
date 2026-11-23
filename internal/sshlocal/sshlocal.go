@@ -227,11 +227,21 @@ var (
 	ErrNoConfirm = errors.New("the key needs a confirmation and this agent cannot ask")
 )
 
+// OrgConfirm reports whether the policy of the org that owns a key's vault forces a confirmation per use (spec/13
+// PO-2 ssh_confirm; nil: an account-owned vault).
+func OrgConfirm(p *logs.Policy) bool {
+	if p == nil {
+		return false
+	}
+	return p.SSHConfirm
+}
+
 // Key returns the agent key of a setting from the item's plaintext (SA-5, SA-6, SA-7): a loadable ssh-key (not in
-// the trash) with the fingerprint the user enabled, the effective policy of device and item, and a signer. canAsk
-// reports whether the agent can show a confirmation; without, a key that needs one is ErrNoConfirm. The key is
-// listed while suspended if the setting asks for it (OnDemand).
-func Key(p *items.Plain, ks KeySetting, canAsk bool) (sshagent.Key, error) {
+// the trash) with the fingerprint the user enabled, the effective policy of device and item, and a signer.
+// orgConfirm forces a confirmation per use (the org's policy, 13 PO-2: it can only tighten, S7). canAsk reports
+// whether the agent can show a confirmation; without, a key that needs one is ErrNoConfirm. The key is listed while
+// suspended if the setting asks for it (OnDemand).
+func Key(p *items.Plain, ks KeySetting, orgConfirm, canAsk bool) (sshagent.Key, error) {
 	k, err := p.SSHKey()
 	if err != nil {
 		return sshagent.Key{}, err
@@ -240,6 +250,9 @@ func Key(p *items.Plain, ks KeySetting, canAsk bool) (sshagent.Key, error) {
 		return sshagent.Key{}, ErrChanged
 	}
 	pol := sshagent.Effective(ks.Local(), k.Rules)
+	if orgConfirm {
+		pol.Confirm = true
+	}
 	if pol.Confirm {
 		if !canAsk {
 			return sshagent.Key{}, ErrNoConfirm

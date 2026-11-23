@@ -176,7 +176,7 @@ func sshItem(t *testing.T, passphrase string, rules *items.SSHRules) (*items.Pla
 func TestKey(t *testing.T) {
 	p, k := sshItem(t, "", nil)
 	ks := KeySetting{Fingerprint: k.Fingerprint(), NoConfirm: true, OnDemand: true, Namespaces: []string{"git"}}
-	got, err := Key(p, ks, false)
+	got, err := Key(p, ks, false, false)
 	noErr(t, err)
 	if !bytes.Equal(got.Blob, k.PublicBlob()) || got.Comment != "me@example.org" || got.Policy.Confirm || !got.OnDemand ||
 		len(got.Policy.Namespaces) != 1 || Parsed(got) {
@@ -188,26 +188,36 @@ func TestKey(t *testing.T) {
 		t.Fatal("no signature")
 	}
 	// A key that needs a confirmation loads only where the agent can ask; the item can force one.
-	if _, err := Key(p, KeySetting{Fingerprint: k.Fingerprint()}, false); !errors.Is(err, ErrNoConfirm) {
+	if _, err := Key(p, KeySetting{Fingerprint: k.Fingerprint()}, false, false); !errors.Is(err, ErrNoConfirm) {
 		t.Fatalf("confirmation: %v", err)
 	}
-	if got, err := Key(p, KeySetting{Fingerprint: k.Fingerprint()}, true); err != nil || !got.Policy.Confirm {
+	if got, err := Key(p, KeySetting{Fingerprint: k.Fingerprint()}, false, true); err != nil || !got.Policy.Confirm {
 		t.Fatalf("confirmation with a dialog: %v", err)
 	}
+	// The org's policy forces one (13 PO-2 ssh_confirm): never against it, only tighter.
+	if _, err := Key(p, ks, true, false); !errors.Is(err, ErrNoConfirm) {
+		t.Fatalf("org confirmation: %v", err)
+	}
+	if got, err := Key(p, ks, true, true); err != nil || !got.Policy.Confirm {
+		t.Fatalf("org confirmation with a dialog: %v", err)
+	}
+	if OrgConfirm(nil) || OrgConfirm(&logs.Policy{}) || !OrgConfirm(&logs.Policy{SSHConfirm: true}) {
+		t.Fatal("OrgConfirm")
+	}
 	forced, fk := sshItem(t, "", &items.SSHRules{Confirm: true})
-	if _, err := Key(forced, KeySetting{Fingerprint: fk.Fingerprint(), NoConfirm: true}, false); !errors.Is(err, ErrNoConfirm) {
+	if _, err := Key(forced, KeySetting{Fingerprint: fk.Fingerprint(), NoConfirm: true}, false, false); !errors.Is(err, ErrNoConfirm) {
 		t.Fatalf("forced confirmation: %v", err)
 	}
 	// Another key in the item, an item that is no ssh-key, a trashed item.
-	if _, err := Key(p, KeySetting{Fingerprint: "SHA256:other", NoConfirm: true}, true); !errors.Is(err, ErrChanged) {
+	if _, err := Key(p, KeySetting{Fingerprint: "SHA256:other", NoConfirm: true}, false, true); !errors.Is(err, ErrChanged) {
 		t.Fatalf("changed: %v", err)
 	}
-	if _, err := Key(&items.Plain{Type: items.TypeLogin}, ks, true); !errors.Is(err, items.ErrSSHItem) {
+	if _, err := Key(&items.Plain{Type: items.TypeLogin}, ks, false, true); !errors.Is(err, items.ErrSSHItem) {
 		t.Fatalf("login: %v", err)
 	}
 	// A passphrase-protected key stays parsed; a signer whose item no longer parses fails.
 	pp, pk := sshItem(t, "pw", nil)
-	enc, err := Key(pp, KeySetting{Fingerprint: pk.Fingerprint(), NoConfirm: true}, false)
+	enc, err := Key(pp, KeySetting{Fingerprint: pk.Fingerprint(), NoConfirm: true}, false, false)
 	noErr(t, err)
 	if !Parsed(enc) {
 		t.Fatal("protected key not kept parsed")

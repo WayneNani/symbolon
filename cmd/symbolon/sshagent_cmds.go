@@ -410,6 +410,10 @@ func (x *device) settingKey(vaults []logs.ID, ks keySetting, askpass bool) (ssha
 	if !slices.Contains(vaults, ks.Vault) {
 		return sshagent.Key{}, "no access to its vault (revoked?); not loaded", nil
 	}
+	org, err := x.eng.HeldPolicy(ks.Vault)
+	if err != nil {
+		return sshagent.Key{}, "not loaded: " + describe(err), nil // 13 PO-4…PO-6
+	}
 	es, err := x.entries(ks.Vault)
 	if err != nil {
 		return sshagent.Key{}, "", err
@@ -422,7 +426,7 @@ func (x *device) settingKey(vaults []logs.ID, ks keySetting, askpass bool) (ssha
 	if p == nil {
 		return sshagent.Key{}, "the item is not supported by this version; not loaded", nil
 	}
-	k, err := sshlocal.Key(p, ks, askpass)
+	k, err := sshlocal.Key(p, ks, sshlocal.OrgConfirm(org), askpass)
 	switch {
 	case errors.Is(err, sshlocal.ErrChanged):
 		return sshagent.Key{}, "the key in the item changed; not loaded until 'symbolon ssh-key load' again", nil

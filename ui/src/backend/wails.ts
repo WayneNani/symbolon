@@ -1,4 +1,5 @@
 import methods from './desktop-methods.json';
+import { WailsBrowser } from './wails-browser';
 import { WailsSsh } from './wails-ssh';
 import {
   BackendError,
@@ -67,6 +68,8 @@ export function codeOf(error: unknown): BackendErrorCode {
 export class WailsBackend implements VaultBackend {
   /** The SSH agent of the app (AP 2.12). */
   readonly ssh: WailsSsh;
+  /** The browser extension's channel (AP 2.4). */
+  readonly browser: WailsBrowser;
 
   constructor(
     private readonly bound: Bound,
@@ -77,6 +80,7 @@ export class WailsBackend implements VaultBackend {
       throw new Error(`desktop bindings missing: ${missing.join(', ')}`);
     }
     this.ssh = new WailsSsh((method, ...args) => this.call(method, ...args), events);
+    this.browser = new WailsBrowser((method, ...args) => this.call(method, ...args), events);
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

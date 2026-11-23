@@ -56,6 +56,7 @@ func run() int {
 	app := vaultapp.New(vaultapp.Config{Dir: dir, Store: keyStore(dir), Net: vaultapp.NewClientConnector(nil),
 		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: "linux",
 		AgentSocket: agentSocket(), OnSSH: rt.emitSSH})
+	serveBrowser(app, rt)
 	err = wails.Run(&options.App{
 		Title:     "Symbolon",
 		Width:     1100,
@@ -113,6 +114,18 @@ func agentSocket() string {
 		return ""
 	}
 	return p
+}
+
+// serveBrowser opens the socket of the browser extension (spec/14 BX-4): $XDG_RUNTIME_DIR/symbolon/browser.sock.
+// Without XDG_RUNTIME_DIR, or with the socket held by another app, the extension cannot reach this app.
+func serveBrowser(app *vaultapp.App, rt *runtimeShell) {
+	p, err := agentsock.BrowserPath(os.Getenv, goruntime.GOOS)
+	if err == nil {
+		err = app.ServeBrowser(p, rt.emitBrowser)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "symbolon-desktop: no browser extension channel:", err)
+	}
 }
 
 // keyStore returns the key store (07 KS-1, KS-6): the Secret Service, or the file only with the explicit setting

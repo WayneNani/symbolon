@@ -1,3 +1,4 @@
+import { FakeBrowser } from './fake-browser';
 import { FakeSsh } from './fake-ssh';
 import { FakeAdmin, sampleOrgs } from './fake-admin';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
@@ -51,6 +52,8 @@ export interface FakeOptions {
   ssh?: boolean;
   /** Org administration (AdminBackend); false leaves it out like a host without it. Default true. */
   admin?: boolean;
+  /** The browser extension's channel (BrowserBackend); false leaves it out. Default true. */
+  browser?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -81,6 +84,8 @@ export class FakeBackend implements VaultBackend {
   readonly ssh: FakeSsh | undefined;
   /** Org administration with sample orgs (spec/13 §4), unless the options leave it out. */
   readonly admin: FakeAdmin | undefined;
+  /** The browser extension's channel, unless the options leave it out. */
+  readonly browser: FakeBrowser | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -115,6 +120,7 @@ export class FakeBackend implements VaultBackend {
             clipboardSeconds: this.clipboardSeconds,
           });
     this.admin = options.admin === false ? undefined : new FakeAdmin(sampleOrgs(this.now()), () => this.state === 'locked');
+    this.browser = options.browser === false ? undefined : new FakeBrowser(this.now);
     this.sync = {
       state: 'ok',
       lastSync: new Date(this.now() - 120_000).toISOString(),

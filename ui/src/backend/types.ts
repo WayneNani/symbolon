@@ -24,6 +24,7 @@
  *   server origin, the account handle and a device name, and shows the pairing code the backend returns.
  */
 
+import type { BrowserBackend } from './browser-types';
 import type { SshAgentBackend } from './ssh-types';
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
@@ -481,6 +482,8 @@ export interface VaultBackend {
 
   /** The SSH agent of the desktop app (ssh-types.ts). Optional: hosts without it show no SSH screens. */
   readonly ssh?: SshAgentBackend | undefined;
+  /** The browser extension's channel of the desktop app (browser-types.ts). Optional like `ssh`. */
+  readonly browser?: BrowserBackend | undefined;
   /**
    * Administration of the orgs the account owns or administers (spec/13 §4, AV-7). Optional: a host without it (the
    * extension, the desktop app until OI-111) shows no admin screen.

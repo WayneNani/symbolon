@@ -12,6 +12,8 @@ import { ItemDetailView } from './ItemDetail';
 import { ItemEditor, type EditorMode } from './ItemEditor';
 import { ItemList } from './ItemList';
 import { SecurityCenter } from './SecurityCenter';
+import { BrowserExtensionsSection } from './BrowserExtensionsView';
+import { BrowserPairMount } from './BrowserPairDialog';
 import { SshAgentSection } from './SshAgentView';
 import { SshConfirmMount } from './SshConfirmDialog';
 import { Sidebar, type View } from './Sidebar';
@@ -135,6 +137,7 @@ export function MainView() {
         {view.kind === 'admin' && <AdminView admin={backend.admin as AdminBackend} />}
         {view.kind === 'trash' && <TrashView vaults={vaults} onChanged={refresh} />}
         {view.kind === 'ssh' && <SshAgentSection />}
+        {view.kind === 'browser' && <BrowserExtensionsSection />}
         {view.kind === 'items' && (
           <>
             <ItemList
@@ -186,6 +189,7 @@ export function MainView() {
         }}
       />
       <SshConfirmMount />
+      <BrowserPairMount />
       <ItemEditor
         mode={editor}
         vaults={vaults}

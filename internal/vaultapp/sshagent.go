@@ -294,6 +294,7 @@ func (a *App) agentLockLocked() {
 // Shutdown locks the app and stops its agent: the socket is closed and removed, and every connection ends.
 func (a *App) Shutdown() {
 	a.Lock()
+	a.stopBrowser()
 	a.mu.Lock()
 	h := a.agent
 	if h == nil {

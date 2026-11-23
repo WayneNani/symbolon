@@ -1,3 +1,4 @@
+import { deBrowser } from './de-browser';
 import { deSsh } from './de-ssh';
 
 /**
@@ -7,6 +8,7 @@ import { deSsh } from './de-ssh';
 export const de = {
   'meta.locale': 'de-DE',
   ...deSsh,
+  ...deBrowser,
 
   'app.preview': 'Vorschau mit Beispieldaten – nicht für echte Geheimnisse',
   'app.loading': 'Wird geladen …',

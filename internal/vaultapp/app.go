@@ -78,7 +78,8 @@ type App struct {
 	idle    Timer
 	idleGen uint64
 	status  syncState
-	agent   *agentHost // nil without AgentSocket
+	agent   *agentHost   // nil without AgentSocket
+	browser *browserHost // nil until ServeBrowser
 }
 
 // syncState is what getSyncStatus reports between syncs.
@@ -144,6 +145,7 @@ func (a *App) lockLocked() bool {
 		return false
 	}
 	a.agentLockLocked()
+	a.browserLockLocked()
 	a.s.wipe()
 	a.s = nil
 	return true

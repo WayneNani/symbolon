@@ -1,0 +1,107 @@
+import type { BrowserBackend, BrowserExtension, BrowserPairingAnswer, BrowserPairingRequest } from './browser-types';
+import { BackendError } from './types';
+
+/** The codes of the fake's pairing (examples, no cryptography). */
+export const FAKE_EXTENSION_CODE = '48213907';
+export const FAKE_APP_CODE = '615204';
+
+/** In-memory BrowserBackend for tests and the preview: one dialog at a time and a list of pairings. */
+export class FakeBrowser implements BrowserBackend {
+  private dialog: BrowserPairingRequest | null = null;
+  private extensions: BrowserExtension[] = [];
+  private readonly listeners = new Set<() => void>();
+  private sequence = 0;
+  /** Test hook: the next listExtensions rejects with this code. */
+  failList: 'integrity' | null = null;
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** Test hook: an extension asks to pair (as after its reveal). */
+  request(caller = 'symbolon@symbolon.tools', browser = 'firefox', program = '/usr/lib/firefox/firefox'): string {
+    this.sequence++;
+    this.dialog = {
+      id: String(this.sequence),
+      browser,
+      caller,
+      program,
+      triesLeft: 3,
+      expiresAt: new Date(this.now() + 120_000).toISOString(),
+    };
+    this.emit();
+    return this.dialog.id;
+  }
+
+  /** Test hook: the backend ends the dialog (timeout, lock). */
+  expire(): void {
+    this.dialog = null;
+    this.emit();
+  }
+
+  /** Test hook: a paired extension. */
+  addExtension(extension: BrowserExtension): void {
+    this.extensions.push(extension);
+  }
+
+  getPairing(): Promise<BrowserPairingRequest | null> {
+    return Promise.resolve(this.dialog === null ? null : { ...this.dialog });
+  }
+
+  answerPairing(id: string, code: string): Promise<BrowserPairingAnswer> {
+    const d = this.dialog;
+    if (d?.id !== id) {
+      return Promise.reject(new BackendError('not-found'));
+    }
+    if (code.replace(/\s/g, '') !== FAKE_EXTENSION_CODE) {
+      d.triesLeft--;
+      if (d.triesLeft === 0) {
+        this.dialog = null;
+        this.emit();
+      }
+      return Promise.resolve({ paired: false, code: '', triesLeft: d.triesLeft });
+    }
+    this.dialog = null;
+    this.extensions.push({ id: `p${String(this.sequence)}`, browser: d.browser, caller: d.caller, created: new Date(this.now()).toISOString() });
+    this.emit();
+    return Promise.resolve({ paired: true, code: FAKE_APP_CODE, triesLeft: d.triesLeft });
+  }
+
+  denyPairing(id: string): Promise<void> {
+    if (this.dialog?.id !== id) {
+      return Promise.reject(new BackendError('not-found'));
+    }
+    this.dialog = null;
+    this.emit();
+    return Promise.resolve();
+  }
+
+  listExtensions(): Promise<BrowserExtension[]> {
+    if (this.failList !== null) {
+      const code = this.failList;
+      this.failList = null;
+      return Promise.reject(new BackendError(code));
+    }
+    return Promise.resolve(this.extensions.map((e) => ({ ...e })));
+  }
+
+  removeExtension(id: string): Promise<void> {
+    const before = this.extensions.length;
+    this.extensions = this.extensions.filter((e) => e.id !== id);
+    if (this.extensions.length === before) {
+      return Promise.reject(new BackendError('not-found'));
+    }
+    return Promise.resolve();
+  }
+
+  onPairing(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+}

@@ -1,5 +1,6 @@
 # methods
 AddAttachment(string) (*AttachmentView, error)
+AnswerBrowserPairing(string, string) (BrowserPairingAnswer, error)
 AnswerSshConfirmation(string, string) (error)
 AwaitPairing() (error)
 CancelPairing() (error)
@@ -7,8 +8,10 @@ CopyField(string, string) (CopyResult, error)
 CopySshPublicKey(string) (CopyResult, error)
 CopyTotpCode(string) (CopyResult, error)
 CreateItem(string, ItemDraft) (string, error)
+DenyBrowserPairing(string) (error)
 GeneratePassword() (string, error)
 GetAppInfo() (AppInfo, error)
+GetBrowserPairing() (*BrowserPairingRequest, error)
 GetDiff(string, uint64, uint64) ([]DiffEntry, error)
 GetHistory(string) (ItemHistory, error)
 GetItem(string) (ItemDetail, error)
@@ -22,6 +25,7 @@ GetSshKey(string) (SSHKeyInfo, error)
 GetSshLog() ([]SSHLogEntry, error)
 GetSyncStatus() (SyncStatus, error)
 GetTotpCode(string) (TotpCode, error)
+ListBrowserExtensions() ([]BrowserExtension, error)
 ListItems(ListQuery) ([]ItemSummary, error)
 ListTrash() ([]TrashedItem, error)
 Lock() (error)
@@ -29,6 +33,7 @@ MoveToTrash(string) (error)
 OpenUrl(string, int) (error)
 PurgeItem(string) (error)
 RemoveAttachment(string, string) (error)
+RemoveBrowserExtension(string) (error)
 ResolveAlert(string, string) (error)
 RestoreItem(string) (error)
 RevealDiffValue(string, uint64, uint64, string) (DiffValues, error)
@@ -46,6 +51,9 @@ UpdateItem(string, ItemDraft) (error)
 AppInfo {platform: string, unlockMethod: string, preview: bool}
 AttachmentView {id: string, name: string, mediaType: string, size: number}
 BreachCheck {status: string, checked: number, total: number}
+BrowserExtension {id: string, browser: string, caller: string, created: string}
+BrowserPairingAnswer {paired: bool, code: string, triesLeft: number}
+BrowserPairingRequest {id: string, browser: string, caller: string, program: string, triesLeft: number, expiresAt: string}
 CopyResult {clearsAfterSeconds: number}
 DeviceView {id: string, name: string, kind: string, keyStorage: string, current: bool, lastSeen: *string, status: string}
 DiffEntry {id: string, path: string, fieldKind: *string, label: *string, kind: string, secret: bool, old: *string, new: *string}

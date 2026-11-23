@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import methods from './desktop-methods.json';
+import type { BrowserBackend } from './browser-types';
 import type { SshAgentBackend } from './ssh-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
+import { BROWSER_EVENT } from './wails-browser';
 import { SSH_EVENT } from './wails-ssh';
 
 /** A fake of the Wails globals: every bound method records its call and resolves with its name. */
@@ -70,9 +72,44 @@ const sshCases: [keyof SshAgentBackend, string, unknown[]][] = [
   ['answerConfirmation', 'AnswerSshConfirmation', ['1', 'deny']],
 ];
 
+/** The BrowserBackend methods (AP 2.4) and the arguments each one passes through. */
+const browserCases: [keyof BrowserBackend, string, unknown[]][] = [
+  ['getPairing', 'GetBrowserPairing', []],
+  ['answerPairing', 'AnswerBrowserPairing', ['1', '12345678']],
+  ['denyPairing', 'DenyBrowserPairing', ['1']],
+  ['listExtensions', 'ListBrowserExtensions', []],
+  ['removeExtension', 'RemoveBrowserExtension', ['ab']],
+];
+
 describe('WailsBackend', () => {
   it('covers exactly the Go binding surface', () => {
-    expect([...cases.map((c) => c[1]), ...sshCases.map((c) => c[1])].sort()).toEqual([...DESKTOP_METHODS].sort());
+    expect([...cases.map((c) => c[1]), ...sshCases.map((c) => c[1]), ...browserCases.map((c) => c[1])].sort()).toEqual(
+      [...DESKTOP_METHODS].sort(),
+    );
+  });
+
+  it.each(browserCases)('browser.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const browser = new WailsBackend(bound, noEvents).browser as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(browser[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it('follows browser pairing events', () => {
+    const { bound } = fakeBound();
+    let handler: (...data: unknown[]) => void = () => undefined;
+    const off = vi.fn();
+    const events: EventsOn = (name, cb) => {
+      expect(name).toBe(BROWSER_EVENT);
+      handler = cb;
+      return off;
+    };
+    const listener = vi.fn();
+    const unsubscribe = new WailsBackend(bound, events).browser.onPairing(listener);
+    handler('x');
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    expect(off).toHaveBeenCalled();
   });
 
   it.each(sshCases)('ssh.%s calls %s with its arguments', async (method, goName, args) => {

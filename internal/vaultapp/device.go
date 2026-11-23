@@ -71,7 +71,8 @@ func (a *App) createDirs() error {
 func (a *App) resetDirs() error {
 	return errors.Join(os.RemoveAll(filepath.Join(a.cfg.Dir, dirSync)),
 		os.RemoveAll(filepath.Join(a.cfg.Dir, fileFavorites)), os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileSettings)),
-		os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileLog)), a.createDirs())
+		os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileLog)), os.RemoveAll(filepath.Join(a.cfg.Dir, filePairings)),
+		a.createDirs())
 }
 
 func (a *App) loadRecord() (*record, error) {

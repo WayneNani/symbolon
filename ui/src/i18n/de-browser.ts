@@ -1,0 +1,34 @@
+/** German texts of the browser extension screens of the desktop app (AP 2.4), part of the reference catalogue de.ts. */
+export const deBrowser = {
+  'nav.browser': 'Browser-Erweiterung',
+
+  'browser.pair.title': 'Browser-Erweiterung koppeln?',
+  'browser.pair.body':
+    'Eine Browser-Erweiterung möchte auf passende Anmeldungen zugreifen. Koppele nur, wenn du das gerade in der Erweiterung gestartet hast.',
+  'browser.pair.browser': 'Browser',
+  'browser.pair.extension': 'Erweiterung',
+  'browser.pair.program': 'Programm',
+  'browser.pair.unknownProgram': 'unbekannt',
+  'browser.pair.code': 'Code aus der Erweiterung',
+  'browser.pair.code.hint': 'Die Erweiterung zeigt einen achtstelligen Code. Tippe ihn hier ein.',
+  'browser.pair.wrong.one': 'Der Code stimmt nicht. Noch {count} Versuch.',
+  'browser.pair.wrong.other': 'Der Code stimmt nicht. Noch {count} Versuche.',
+  'browser.pair.remaining': 'Wird in {seconds} s abgelehnt',
+  'browser.pair.deny': 'Ablehnen',
+  'browser.pair.confirm': 'Koppeln',
+  'browser.pair.done.title': 'Fast fertig',
+  'browser.pair.done.body': 'Gib diesen Code in der Erweiterung ein, um die Kopplung dort abzuschließen:',
+  'browser.pair.done.close': 'Fertig',
+  'browser.kind.chromium': 'Chrome, Edge oder Chromium',
+  'browser.kind.firefox': 'Firefox',
+
+  'browser.list.title': 'Browser-Erweiterung',
+  'browser.list.hint':
+    'Gekoppelte Erweiterungen sehen nur Titel und Benutzernamen der Anmeldungen, die zur aktuellen Seite passen. Ein Passwort geben sie erst nach deiner Auswahl heraus.',
+  'browser.list.empty': 'Keine Erweiterung gekoppelt. Starte die Kopplung im Menü der Erweiterung.',
+  'browser.list.created': 'Gekoppelt am {date}',
+  'browser.list.remove': 'Entfernen',
+  'browser.list.remove.title': 'Kopplung entfernen?',
+  'browser.list.remove.body': 'Die Erweiterung verliert sofort den Zugriff. Für eine neue Nutzung muss sie neu gekoppelt werden.',
+  'browser.list.removed': 'Kopplung entfernt',
+} as const;

@@ -10,8 +10,9 @@ import (
 // Events the UI's WailsBackend listens to: lock changes (onLockChange) and the SSH agent (onSshRequest: a
 // confirmation dialog opened or closed, or a sign request waits for the unlock).
 const (
-	lockEvent = "symbolon:lock"
-	sshEvent  = "symbolon:ssh"
+	lockEvent    = "symbolon:lock"
+	sshEvent     = "symbolon:ssh"
+	browserEvent = "symbolon:browser"
 )
 
 // runtimeShell implements the platform interfaces of vaultapp with the Wails runtime. The runtime needs the
@@ -70,4 +71,18 @@ func (r *runtimeShell) emitSSH(attention bool) {
 		runtime.WindowShow(ctx)
 	}
 	runtime.EventsEmit(ctx, sshEvent)
+}
+
+// emitBrowser tells the UI that a browser extension's pairing dialog opened or closed (spec/14 BX-11); the window
+// comes to the front so that the user sees where to type the code.
+func (r *runtimeShell) emitBrowser(attention bool) {
+	ctx := r.context()
+	if ctx == nil {
+		return
+	}
+	if attention {
+		runtime.WindowUnminimise(ctx)
+		runtime.WindowShow(ctx)
+	}
+	runtime.EventsEmit(ctx, browserEvent)
 }

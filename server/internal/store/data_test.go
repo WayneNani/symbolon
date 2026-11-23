@@ -155,11 +155,11 @@ func TestVaultData(t *testing.T) {
 			t.Errorf("GetItemBlobs %s: %d blobs, %v", name, len(blobs), err)
 		}
 	}
-	before := w.count("select count(*) from app.audit_log where op = 'FETCH' and table_name = 'item_blobs'")
+	before := w.count("select count(*) from app.access_log where kind = 'item'")
 	if _, err := w.st.GetItemBlobs(w.ctx, alice.full, vault, refs[:1]); err != nil {
 		t.Fatal(err)
 	}
-	if after := w.count("select count(*) from app.audit_log where op = 'FETCH' and table_name = 'item_blobs'"); after != before+1 {
+	if after := w.count("select count(*) from app.access_log where kind = 'item'"); after != before+1 {
 		t.Errorf("blob fetch not audited: %d -> %d", before, after)
 	}
 }

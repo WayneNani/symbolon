@@ -355,8 +355,8 @@ func TestVault(t *testing.T) {
 			t.Fatalf("blobs: %v", res.Msg)
 		}
 		var n int
-		if err := e.db.Admin.QueryRow(ctx, `select count(*) from app.audit_log where table_name = 'item_blobs' and op = 'FETCH'
-		    and actor = $1 and row_key ->> 'item_id' = $2`, alice.account, uuidString(item)).Scan(&n); err != nil {
+		if err := e.db.Admin.QueryRow(ctx, `select count(*) from app.access_log where kind = 'item'
+		    and account_id = $1 and object_id = $2 and authority_id is not null`, alice.account, uuidString(item)).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		if n != 2 {
@@ -428,8 +428,8 @@ func TestEnvelopesAndRecovery(t *testing.T) {
 		t.Fatalf("recovery material: %v", m)
 	}
 	var n int
-	if err := e.db.Admin.QueryRow(ctx, `select count(*) from app.audit_log where table_name = 'envelopes' and op = 'FETCH'
-	    and actor is null and detail ->> 'via' = 'recovery'`).Scan(&n); err != nil {
+	if err := e.db.Admin.QueryRow(ctx, `select count(*) from app.access_log where kind = 'account-envelope'
+	    and account_id is null and owner_account is not null and via = 'recovery'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {

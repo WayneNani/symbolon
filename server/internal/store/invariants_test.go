@@ -49,7 +49,14 @@ var invariants = []struct{ name, sql string }{
 		          'fetch_vault_envelopes',
 		          -- share links (spec/08): create and revoke with their own checks, the recipient's anonymous open
 		          -- (the only way to the ciphertext, audited) and the bounded purge
-		          'create_share_link', 'revoke_share_link', 'open_share_link', 'purge_share_links'])
+		          'create_share_link', 'revoke_share_link', 'open_share_link', 'purge_share_links',
+		          -- account deletion, export and audit per fetch (spec/05 §15): the diversion of fetch rows into
+		          -- the access log, its bounded purge, the vault admins' view, the caller's export, the deletion
+		          -- blockers and the erasure (the runtime role reaches it only for its own account)
+		          'divert_fetch', 'purge_access_log', 'vault_audit', 'export_account', 'my_deletion_blockers',
+		          'erase_account', 'delete_own_account',
+		          -- triggers: the history of memberships (whose account logs a vault or org log can name)
+		          'remember_vault_member', 'remember_org_member'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},
@@ -65,8 +72,10 @@ var invariants = []struct{ name, sql string }{
 		 where c.relnamespace = 'app'::regnamespace and c.relkind in ('r', 'p')
 		   -- exempt: privileges (catalog, changed only by reviewed migrations); auth_challenges (single-use,
 		   -- minutes, no state: the resulting session is audited); recovery_fetches (itself an append-only access
-		   -- record); proof_nonces (one row per request for two minutes, no state); audit_log (the log itself)
-		   and c.relname <> all (array['privileges', 'auth_challenges', 'recovery_fetches', 'proof_nonces', 'audit_log'])
+		   -- record); proof_nonces (one row per request for two minutes, no state); audit_log (the log itself);
+		   -- access_log (itself the append-only record of every fetch)
+		   and c.relname <> all (array['privileges', 'auth_challenges', 'recovery_fetches', 'proof_nonces', 'audit_log',
+		                               'access_log'])
 		   -- enabled row triggers calling app.audit() that together cover insert (4), delete (8), update (16)
 		   and coalesce((select bit_or(t.tgtype & 28) from pg_trigger t
 		                  where t.tgrelid = c.oid and not t.tgisinternal and t.tgenabled in ('O', 'A')
@@ -76,6 +85,15 @@ var invariants = []struct{ name, sql string }{
 		 where not exists (select 1 from pg_trigger t
 		                    where t.tgrelid = 'app.audit_log'::regclass and t.tgenabled in ('O', 'A')
 		                      and t.tgfoid = 'app.deny_change'::regproc and (t.tgtype & v.bit) <> 0)`},
+	{"access log rejects update, delete and truncate except through its guard", `
+		select op from (values ('update', 16), ('delete', 8), ('truncate', 32)) v (op, bit)
+		 where not exists (select 1 from pg_trigger t
+		                    where t.tgrelid = 'app.access_log'::regclass and t.tgenabled in ('O', 'A')
+		                      and t.tgfoid = 'app.guard_access_log'::regproc and (t.tgtype & v.bit) <> 0)`},
+	{"fetch rows of the audit log are diverted into the access log", `
+		select 'divert_fetch' where not exists (select 1 from pg_trigger t
+		                    where t.tgrelid = 'app.audit_log'::regclass and t.tgenabled in ('O', 'A')
+		                      and t.tgfoid = 'app.divert_fetch'::regproc and (t.tgtype & 2) <> 0 and (t.tgtype & 4) <> 0)`},
 	{"runtime role is not privileged", `
 		select rolname from pg_roles
 		 where rolname = 'app_rw' and (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb)`},
@@ -85,9 +103,9 @@ var invariants = []struct{ name, sql string }{
 		select n.nspname from pg_namespace n join pg_roles r on r.oid = n.nspowner where r.rolname = 'app_rw'
 		union all
 		select p.proname from pg_proc p join pg_roles r on r.oid = p.proowner where r.rolname = 'app_rw'`},
-	{"runtime role cannot touch the audit log, invites, challenges, recovery fetches or nonces directly", `
+	{"runtime role cannot touch the audit and access logs, retention, membership history, invites, challenges, recovery fetches or nonces directly", `
 		select t from unnest(array['app.audit_log', 'app.invites', 'app.auth_challenges', 'app.recovery_fetches',
-		                           'app.proof_nonces']) t
+		                           'app.proof_nonces', 'app.access_log', 'app.retention', 'app.past_members']) t
 		 where has_table_privilege('app_rw', t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
 		    or has_any_column_privilege('app_rw', t, 'SELECT,INSERT,UPDATE')`},
 	{"runtime role never deletes or truncates", `
@@ -170,5 +188,18 @@ func TestDatabaseInvariants(t *testing.T) {
 		if _, err := db.Admin.Exec(ctx, stmt); err == nil {
 			t.Errorf("%s succeeded on the append-only audit log", stmt)
 		}
+	}
+	// The access log as well, except for records past the retention.
+	if _, err := db.Admin.Exec(ctx, `insert into app.access_log (at, kind) values (now() - interval '91 days', 'old'),
+	                                   (now(), 'new')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{"update app.access_log set kind = 'x'", "delete from app.access_log", "truncate app.access_log"} {
+		if _, err := db.Admin.Exec(ctx, stmt); err == nil {
+			t.Errorf("%s succeeded on the append-only access log", stmt)
+		}
+	}
+	if _, err := db.Admin.Exec(ctx, "delete from app.access_log where kind = 'old'"); err != nil {
+		t.Errorf("record past the retention: %v", err)
 	}
 }

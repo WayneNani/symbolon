@@ -33,6 +33,9 @@ var (
 	ErrInvalid     = errors.New("store: invalid input")
 	ErrInvite      = errors.New("store: invalid invite")
 	ErrRateLimited = errors.New("store: rate limited")
+	// ErrBlocked: the account is the only admin of a shared vault or the only owner of an org with other members
+	// (spec/05 §15.1 AD-4).
+	ErrBlocked = errors.New("store: the account is the only admin or owner of a shared vault or org")
 )
 
 // ID is a 16-byte identifier (account, vault, item, authority, envelope, pairing; spec/02 §2).
@@ -54,9 +57,11 @@ const MachineRead = "machine.read"
 
 // Identity is the RLS identity of a request. A machine session (Machine set) runs without an account identity:
 // app.account_id stays empty and app.machine_id names the machine; Account is then the machine's owner account,
-// for the handlers only.
+// for the handlers only. Authority is the authority that created the session (zero for WebAuthn and machine
+// sessions); it goes into the access records only (app.authority_id, spec/05 §15.3 AU-1).
 type Identity struct {
 	Account    ID
+	Authority  ID
 	Machine    ID
 	Privileges []string
 }
@@ -143,17 +148,21 @@ func (s *Store) tx(ctx context.Context, id *Identity, fn func(pgx.Tx) error) err
 }
 
 func setIdentity(ctx context.Context, tx pgx.Tx, id *Identity) error {
-	account, machine, privs := "", "", ""
+	account, machine, authority, privs := "", "", "", ""
 	if id != nil {
 		account = uuidText(id.Account)
 		privs = strings.Join(id.Privileges, ",")
+		if id.Authority != (ID{}) {
+			authority = uuidText(id.Authority)
+		}
 		if id.Machine != (ID{}) {
 			account, machine = "", uuidText(id.Machine)
 		}
 	}
 	// true = transaction-local.
 	_, err := tx.Exec(ctx, `select set_config('app.account_id', $1, true), set_config('app.machine_id', $2, true),
-	                               set_config('app.privileges', $3, true)`, account, machine, privs)
+	                               set_config('app.privileges', $3, true), set_config('app.authority_id', $4, true)`,
+		account, machine, privs, authority)
 	return err
 }
 
@@ -193,6 +202,8 @@ func mapErr(err error) error {
 			return ErrInvite
 		case "SY004", "SY005":
 			return ErrNotFound
+		case "SY006":
+			return ErrBlocked
 		case "SY010":
 			return ErrRateLimited
 		}

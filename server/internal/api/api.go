@@ -102,6 +102,9 @@ func NewHandler(cfg Config) http.Handler {
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewSharingServiceHandler(sharingServer{s}, opts...)
 		},
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewPrivacyServiceHandler(privacyServer{s}, opts...)
+		},
 	}
 	if cfg.ShareLinks {
 		mounts = append(mounts, func() (string, http.Handler) {
@@ -131,7 +134,7 @@ func identity(ctx context.Context) (store.Identity, error) {
 	if !ok {
 		return store.Identity{}, errUnauthenticated
 	}
-	return store.Identity{Account: s.Account, Machine: s.Machine, Privileges: s.Privileges}, nil
+	return store.Identity{Account: s.Account, Authority: s.AuthorityID, Machine: s.Machine, Privileges: s.Privileges}, nil
 }
 
 var (

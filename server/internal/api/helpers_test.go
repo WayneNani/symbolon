@@ -103,6 +103,7 @@ type client struct {
 	machine symbolonv1connect.MachineServiceClient
 	share   symbolonv1connect.SharingServiceClient
 	links   symbolonv1connect.ShareLinkServiceClient
+	privacy symbolonv1connect.PrivacyServiceClient
 
 	genesisHash []byte
 }
@@ -123,6 +124,7 @@ func (c *client) connect() {
 	c.machine = symbolonv1connect.NewMachineServiceClient(hc, c.e.srv.URL)
 	c.share = symbolonv1connect.NewSharingServiceClient(hc, c.e.srv.URL)
 	c.links = symbolonv1connect.NewShareLinkServiceClient(hc, c.e.srv.URL)
+	c.privacy = symbolonv1connect.NewPrivacyServiceClient(hc, c.e.srv.URL)
 }
 
 // registerMachine registers a fresh machine for the client's account and returns its id and keys.

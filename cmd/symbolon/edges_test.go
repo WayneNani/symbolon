@@ -56,7 +56,8 @@ func TestLongDeviceName(t *testing.T) {
 }
 
 // TestBlockedDataDirectory: the data directory cannot be created (a file where the sync directory belongs). init
-// and recover fail with the file system's error and store no device record.
+// and recover fail with the file system's error and store no device record; init fails before the account exists
+// at the server, so the handle stays free.
 func TestBlockedDataDirectory(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -81,13 +82,18 @@ func TestBlockedDataDirectory(t *testing.T) {
 		t.Fatalf("init: %+v", r)
 	}
 	noDevice(b)
-	// The platform secret exists: the tree is created only after the account exists at the server.
+	// The platform secret exists: the tree is created before the account exists at the server.
 	c := w.cli()
 	block(c, true)
 	if r := c.tryInit("carol"); r.code != 1 || !strings.Contains(r.err, "not a directory") {
 		t.Fatalf("init with a platform secret: %+v", r)
 	}
 	noDevice(c)
+	if _, taken := w.handles["carol"]; taken {
+		t.Fatal("init created the account at the server although the data directory is blocked")
+	}
+	noErr(t, os.Remove(filepath.Join(c.home, dirSync)))
+	c.initAccount("carol")
 	r := w.cli()
 	block(r, true)
 	r.fail("not a directory", "y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")

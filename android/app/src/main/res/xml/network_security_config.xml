@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For the Java network stack: no cleartext, only the system's certificate authorities (no user-installed CAs).
+     The core connects with Go's own TLS stack (core/client: TLS only), which reads only the system CA directory;
+     the app itself opens no connection from Java (docs/android.md). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

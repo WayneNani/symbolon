@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Lint (docs/android.md): every warning is an error (app/build.gradle.kts); the security checks are
+     raised to fatal here so that they also stop a release build. -->
+<lint>
+    <issue id="SetJavaScriptEnabled" severity="fatal" />
+    <issue id="AllowBackup" severity="fatal" />
+    <issue id="DataExtractionRules" severity="fatal" />
+    <issue id="InsecureBaseConfiguration" severity="fatal" />
+    <issue id="AcceptsUserCertificates" severity="fatal" />
+    <issue id="UnsafeIntentLaunch" severity="fatal" />
+    <issue id="UnsafeImplicitIntentLaunch" severity="fatal" />
+    <issue id="UnspecifiedImmutableFlag" severity="fatal" />
+    <issue id="MutableImplicitPendingIntent" severity="fatal" />
+    <issue id="ExportedService" severity="fatal" />
+    <issue id="ExportedContentProvider" severity="fatal" />
+    <issue id="ExportedReceiver" severity="fatal" />
+    <issue id="HardcodedDebugMode" severity="fatal" />
+    <issue id="WorldReadableFiles" severity="fatal" />
+    <issue id="WorldWriteableFiles" severity="fatal" />
+    <issue id="TrustAllX509TrustManager" severity="fatal" />
+    <issue id="BadHostnameVerifier" severity="fatal" />
+    <issue id="SSLCertificateSocketFactoryGetInsecure" severity="fatal" />
+    <issue id="UnsafeDynamicallyLoadedCode" severity="fatal" />
+    <issue id="SecureRandom" severity="fatal" />
+    <issue id="GetInstance" severity="fatal" />
+    <issue id="PackageManagerGetSignatures" severity="fatal" />
+    <issue id="WrongConstant" severity="fatal" />
+</lint>

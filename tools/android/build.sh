@@ -2,7 +2,8 @@
 # Steps of the Android build inside the image of tools/android/Containerfile (docs/android.md). Run through make:
 #   make android-aar    the core as an Android library (gomobile bind) -> android/app/libs/symbolon-core.aar
 #   make android-app    debug and release APK, unit tests, Android Lint -> android/app/build/outputs
-#   make android-verify regenerate gradle/verification-metadata.xml (after a dependency change; review the diff)
+#   make android-verify regenerate gradle/verification-metadata.xml and app/gradle.lockfile (after a dependency
+#                       change; review the diff)
 # Gradle runs without a daemon, with two workers and 2 GiB heap (android/gradle.properties).
 set -euo pipefail
 cd /src
@@ -52,7 +53,7 @@ app() {
 verify() {
   check_wrapper
   cd /src/android
-  nice -n 10 ./gradlew "${GRADLE_ARGS[@]}" --write-verification-metadata sha256 \
+  nice -n 10 ./gradlew "${GRADLE_ARGS[@]}" --write-verification-metadata sha256 --write-locks \
     testDebugUnitTest lintDebug assembleDebug assembleRelease
 }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Symbolon</string>
+    <string name="unlock_title">Symbolon entsperren</string>
+    <string name="unlock_subtitle">Bestätige, dass du es bist</string>
+    <string name="autofill_no_match">Keine passenden Einträge</string>
+</resources>

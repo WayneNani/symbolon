@@ -146,6 +146,15 @@
         "moby/buildkit"
       ],
       "groupName": "release tooling"
+    },
+    {
+      "description": "Android app (android/: Gradle plugins and libraries, the Gradle wrapper, the gobind module): releases at least two weeks old, reviewed on their own; a bump runs make android-verify for gradle/verification-metadata.xml and keeps tools/android/Containerfile in step (docs/android.md)",
+      "matchFileNames": [
+        "android/**",
+        "tools/android/**"
+      ],
+      "minimumReleaseAge": "14 days",
+      "groupName": "android dependencies"
     }
   ]
 }

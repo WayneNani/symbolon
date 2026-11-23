@@ -261,7 +261,7 @@ func TestTransport(t *testing.T) {
 	var refs []sync.BlobRef
 	for rev := range uint64(10) {
 		ok(t, s.PutBlob(ctx, vault, sync.BlobData{Item: item, Rev: rev, Bytes: []byte{byte(rev)}}))
-		refs = append(refs, sync.BlobRef{Item: item, Rev: rev})
+		refs = append(refs, sync.BlobRef{Item: item, Rev: rev, Hash: crypto.Hash([]byte{byte(rev)})})
 	}
 	is(t, "revision gap", s.PutBlob(ctx, vault, sync.BlobData{Item: item, Rev: 12, Bytes: []byte{1}}), sync.ErrSequence)
 	refs = append(refs, sync.BlobRef{Item: logs.NewID(), Rev: 0})

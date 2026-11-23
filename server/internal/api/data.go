@@ -238,7 +238,7 @@ func (v vaultServer) GetItemBlobs(ctx context.Context, req *connect.Request[symb
 	}
 	refs := make([]store.ItemRef, len(m.GetRefs()))
 	for i, r := range m.GetRefs() {
-		refs[i] = store.ItemRef{Item: id16(r.GetItemId()), Rev: int64Of(r.GetRev())}
+		refs[i] = store.ItemRef{Item: id16(r.GetItemId()), Rev: int64Of(r.GetRev()), Hash: r.GetBlobHash()}
 	}
 	blobs, err := v.st.GetItemBlobs(ctx, id, vault, refs)
 	if err != nil {

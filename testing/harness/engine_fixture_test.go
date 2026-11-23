@@ -180,10 +180,14 @@ func wantAny(t testing.TB, name string, err error, targets ...error) {
 }
 
 // rewriteBlobs serves every blob of the vault rewritten by fn and rewrites the change lists of the head records to
-// the new blob hashes, so that a reader fetches and opens the rewritten bytes (the head itself stays as signed).
+// the new blob hashes, so that a reader fetches and opens the rewritten bytes (the head itself stays as signed). The
+// honest backend stores blobs by content (04 SY-6) and finds nothing under a rewritten hash, so the blob mutation
+// also serves every rewritten blob of a change list (a malicious server answers what it likes).
 func rewriteBlobs(n *net, vault logs.ID, rewrite func(item logs.ID, rev uint64, b []byte) []byte) []harness.Mutation {
 	var mu stdsync.Mutex
 	memo := map[string][]byte{}
+	// the rewritten blobs, served for the rewritten change lists
+	var served []sync.BlobData
 	fn := func(item logs.ID, rev uint64, b []byte) []byte { // re-signing is randomised: rewrite each blob once
 		mu.Lock()
 		defer mu.Unlock()
@@ -193,6 +197,7 @@ func rewriteBlobs(n *net, vault logs.ID, rewrite func(item logs.ID, rev uint64, 
 		}
 		out := rewrite(item, rev, b)
 		memo[k] = out
+		served = append(served, sync.BlobData{Item: item, Rev: rev, Bytes: out})
 		return out
 	}
 	return []harness.Mutation{
@@ -203,7 +208,7 @@ func rewriteBlobs(n *net, vault logs.ID, rewrite func(item logs.ID, rev uint64, 
 					continue
 				}
 				for j, c := range rec.Changes {
-					b, ok := n.back.Blob(vault, sync.BlobRef{Item: logs.ID(c.Item), Rev: c.Rev})
+					b, ok := n.back.Blob(vault, sync.BlobRef{Item: logs.ID(c.Item), Rev: c.Rev, Hash: logs.Hash(c.Blob)})
 					if !ok {
 						continue
 					}
@@ -216,6 +221,9 @@ func rewriteBlobs(n *net, vault logs.ID, rewrite func(item logs.ID, rev uint64, 
 			for i := range p.Blobs {
 				p.Blobs[i].Bytes = fn(p.Blobs[i].Item, p.Blobs[i].Rev, p.Blobs[i].Bytes)
 			}
+			mu.Lock()
+			defer mu.Unlock()
+			p.Blobs = append(p.Blobs, served...)
 		}},
 	}
 }

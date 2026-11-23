@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
@@ -29,7 +30,7 @@ func TestDeleteAccount(t *testing.T) {
 	is(t, "account genesis", sa.AppendLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: a}, sync.Append{Seq: 0, Hash: h0, Bytes: []byte{1}}), nil)
 	s.SetRole(shared, b, memserver.RoleRead)
 	is(t, "org", sa.CreateOrg(ctx, org), nil)
-	if _, err := sb.GetBlobs(ctx, shared, []sync.BlobRef{{Item: shared}}); err != nil {
+	if _, err := sb.GetBlobs(ctx, shared, []sync.BlobRef{{Item: shared, Hash: sync.Hash(crypto.Hash([]byte{1}))}}); err != nil {
 		t.Fatal(err)
 	}
 

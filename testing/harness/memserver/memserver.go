@@ -414,17 +414,30 @@ func (c *Session) PutBlob(_ context.Context, v logs.ID, b sync.BlobData) error {
 		return sync.ErrTooLarge
 	}
 	vd := c.s.vaults[v]
-	ref := sync.BlobRef{Item: b.Item, Rev: b.Rev}
+	// Blobs are stored by content (04 SY-6): the hash is the server's own, race losers do not block a revision.
+	ref := sync.BlobRef{Item: b.Item, Rev: b.Rev, Hash: crypto.Hash(b.Bytes)}
 	if _, ok := vd.blobs[ref]; ok {
 		return sync.ErrConflict
 	}
 	if b.Rev > 0 {
-		if _, ok := vd.blobs[sync.BlobRef{Item: b.Item, Rev: b.Rev - 1}]; !ok {
+		if _, ok := vd.candidate(b.Item, b.Rev-1); !ok {
 			return sync.ErrSequence
 		}
 	}
 	vd.blobs[ref] = blob{w: c.s.write(), bytes: bytes.Clone(b.Bytes)}
 	return nil
+}
+
+// candidate returns the oldest stored blob of an item revision, whatever its hash.
+func (vd *vault) candidate(item logs.ID, rev uint64) (blob, bool) {
+	var out blob
+	found := false
+	for ref, b := range vd.blobs {
+		if ref.Item == item && ref.Rev == rev && (!found || b.w < out.w) {
+			out, found = b, true
+		}
+	}
+	return out, found
 }
 
 // PutEnvelope implements sync.Transport.
@@ -655,7 +668,8 @@ func (c *Session) GetGossip(_ context.Context) ([][]byte, error) {
 	return out, nil
 }
 
-// Blob returns a stored item revision (for mutations that move revisions).
+// Blob returns a stored item revision (for mutations that move revisions): the one with ref.Hash, or the oldest
+// of the revision number when ref.Hash is zero.
 func (s *Server) Blob(v logs.ID, ref sync.BlobRef) ([]byte, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -664,6 +678,9 @@ func (s *Server) Blob(v logs.ID, ref sync.BlobRef) ([]byte, bool) {
 		return nil, false
 	}
 	b, ok := vd.blobs[ref]
+	if ref.Hash == (sync.Hash{}) {
+		b, ok = vd.candidate(ref.Item, ref.Rev)
+	}
 	return bytes.Clone(b.bytes), ok
 }
 

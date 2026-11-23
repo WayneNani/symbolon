@@ -234,7 +234,7 @@ func TestAccessMatrix(t *testing.T) {
 			return err
 		}},
 		"GetItemBlobs of the owner's vault": {"symbolon.v1.VaultService.GetItemBlobs", func(ctx context.Context, p *client) error {
-			_, err := p.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{{ItemId: item[:]}}}))
+			_, err := p.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{{ItemId: item[:], BlobHash: blobHash("b")}}}))
 			return err
 		}},
 		"CreatePairing for the owner's account": {"symbolon.v1.PairingService.CreatePairing", func(ctx context.Context, p *client) error {
@@ -376,7 +376,7 @@ func TestAccessMatrix(t *testing.T) {
 		}},
 		"GetGrantedItemBlobs of a granted vault": {"symbolon.v1.MachineService.GetGrantedItemBlobs", func(ctx context.Context, p *client) error {
 			_, err := p.machine.GetGrantedItemBlobs(ctx, req(&symbolonv1.GetGrantedItemBlobsRequest{VaultId: vault[:],
-				Refs: []*symbolonv1.ItemRef{{ItemId: item[:]}}}))
+				Refs: []*symbolonv1.ItemRef{{ItemId: item[:], BlobHash: blobHash("b")}}}))
 			return err
 		}},
 	}

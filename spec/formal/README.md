@@ -310,6 +310,11 @@ secret as IK). Mixing chunks of different attachments needs no separate sanity c
 current revision authentic (HD-2…HD-7, tested in the harness), purge (TR-5, an honest-server property) and HD-5a
 (flat-hash authentication of a purged triple, argued in 04 and tested in `core/items`).
 
+OI-77 (content-addressed blob storage, 04 SY-6) changed no message and no check of the protocol: the attacker server
+of this model already stores every race loser next to the revision 1 that W chained and serves R whichever it
+likes, which is what an honest server now does too (it keys blobs by `(item, rev, H(blob))` and readers name the hash).
+The model was re-run unchanged after the change (all results as above).
+
 ## Findings
 
 ### F1 (M4): a removed authority plus the server can fork or roll back a fresh client — fixed in draft 1

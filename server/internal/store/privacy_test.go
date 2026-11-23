@@ -87,7 +87,7 @@ func TestExportAndAudit(t *testing.T) {
 	bobID := bob.full
 	bobID.Authority = bob.authority
 	for range 3 {
-		if _, err := w.st.GetItemBlobs(w.ctx, bobID, v, []store.ItemRef{{Item: v, Rev: 0}}); err != nil {
+		if _, err := w.st.GetItemBlobs(w.ctx, bobID, v, []store.ItemRef{{Item: v, Rev: 0, Hash: sha256Of("b")}}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -121,12 +121,12 @@ type blobDropper struct {
 	drop  *sync.BlobRef
 	fail  bool
 	calls int            // GetBlobs calls
-	refs  []sync.BlobRef // refs of the last call
+	refs  []sync.BlobRef // refs of every call since the last reset
 }
 
 func (b *blobDropper) GetBlobs(ctx context.Context, v logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
 	b.calls++
-	b.refs = refs
+	b.refs = append(b.refs, refs...)
 	if b.fail {
 		return nil, sync.ErrForbidden
 	}
@@ -153,15 +153,18 @@ func TestHistory(t *testing.T) { // HI-2…HI-4
 	for _, title := range []string{"v0", "v1", "v2", "v3"} {
 		alice.write(item, login(title))
 	}
+	drop.refs = nil
 	cur, hist, err := alice.e.History(w.ctx, alice.vault, item, 2)
 	ok(t, err)
 	if cur.Header.Rev != 3 || len(hist) != 2 || hist[0].Header.Rev != 2 || hist[1].Header.Rev != 1 {
 		t.Fatalf("history: %d", len(hist))
 	}
-	// Exactly the revisions of the window are requested.
-	if len(drop.refs) != 2 || drop.refs[0].Rev != 2 || drop.refs[1].Rev != 1 {
+	// Exactly the revisions of the window are requested, each by the prev hash of the revision after it (SY-6).
+	if len(drop.refs) != 2 || drop.refs[0].Rev != 2 || drop.refs[1].Rev != 1 ||
+		drop.refs[0].Hash != logs.Hash(*cur.Header.Prev) || drop.refs[1].Hash != logs.Hash(*hist[0].Header.Prev) {
 		t.Fatalf("requested %v", drop.refs)
 	}
+	drop.refs = nil
 	if _, hist, err = alice.e.History(w.ctx, alice.vault, item, 10); err != nil || len(hist) != 3 || len(drop.refs) != 3 {
 		t.Fatalf("whole history: %d, %v, %d refs", len(hist), err, len(drop.refs))
 	}

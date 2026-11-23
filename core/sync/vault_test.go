@@ -3,6 +3,7 @@ package sync_test
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -500,4 +501,75 @@ func TestAdoptRotation(t *testing.T) {
 	if got := title(t, x, item); got != "phone" {
 		t.Fatalf("laptop reads %q", got)
 	}
+}
+
+// TestRaceLoserKeepsItemWritable is the regression test of OI-77: a writer loses the head race (SY-3) after its
+// blob of (item, rev) was stored. The loser stays at the server as a candidate that no head references; every later
+// write of the item, by the loser or by another writer, still succeeds (SY-6), and history and a restarted reader
+// follow the accepted revisions only.
+func TestRaceLoserKeepsItemWritable(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("laptop")
+	y := x.pair("phone")
+	item := logs.NewID()
+	x.write(item, login("v0"))
+	_, err := y.e.SyncVault(w.ctx, y.vault)
+	ok(t, err)
+
+	// y seals revision 1 of the item on the current head; x moves the head first (another item).
+	sy := y.seal(y.vault, item, login("loser"))
+	sty, err := y.e.NextHead(y.vault, y.d.Identity(), []*items.Sealed{sy})
+	ok(t, err)
+	x.write(logs.NewID(), login("other"))
+	_, err = y.e.WriteHead(w.ctx, y.vault, sty, []*items.Sealed{sy})
+	want(t, err, sync.ErrConflict)
+	if _, stored := w.srv.Blob(y.vault, sync.BlobRef{Item: item, Rev: 1, Hash: logs.Hash(sy.Triple().Blob)}); !stored {
+		t.Fatal("the loser's blob is not stored")
+	}
+
+	// The loser rebases and writes revision 1 again; then the other writer writes revision 2.
+	_, err = y.e.SyncVault(w.ctx, y.vault)
+	ok(t, err)
+	y.write(item, login("v1"))
+	_, err = x.e.SyncVault(w.ctx, x.vault)
+	ok(t, err)
+	x.write(item, login("v2"))
+
+	// A second loser at the same position as an accepted revision: x loses against y on revision 3.
+	_, err = y.e.SyncVault(w.ctx, y.vault)
+	ok(t, err)
+	sx := x.seal(x.vault, item, login("loser 2"))
+	stx, err := x.e.NextHead(x.vault, x.d.Identity(), []*items.Sealed{sx})
+	ok(t, err)
+	y.write(item, login("v3"))
+	_, err = x.e.WriteHead(w.ctx, x.vault, stx, []*items.Sealed{sx})
+	want(t, err, sync.ErrConflict)
+	_, err = x.e.SyncVault(w.ctx, x.vault)
+	ok(t, err)
+	x.write(item, login("v4"))
+
+	// A restarted reader fetches every accepted triple by its hash; the history follows prev, not the losers.
+	z := w.device(y.d, w.srv.Session(y.d.Log().Account()), sync.JoinedPairing)
+	z.store = sync.NewMemStore()
+	z.reopen()
+	_, err = z.e.LoadKeyring(w.ctx, z.d)
+	ok(t, err)
+	_, err = z.e.SyncVault(w.ctx, z.vault)
+	ok(t, err)
+	cur, hist, err := z.e.History(w.ctx, z.vault, item, 10)
+	ok(t, err)
+	titles := []string{revTitle(t, cur)}
+	for _, r := range hist {
+		titles = append(titles, revTitle(t, r))
+	}
+	if got := strings.Join(titles, ","); got != "v4,v3,v2,v1,v0" {
+		t.Fatalf("history %s", got)
+	}
+}
+
+func revTitle(t *testing.T, r *items.Revision) string {
+	t.Helper()
+	p, err := r.Plain()
+	ok(t, err)
+	return p.Title
 }

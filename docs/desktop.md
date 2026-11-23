@@ -143,7 +143,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-73 (gemeinsame
 Geräteschicht mit der CLI, Wartung), OI-74 (Entsperren ohne Server), OI-75 (fehlende Bildschirme: Konto anlegen,
 Wiederherstellung, Geräte entfernen, Teilen, Einstellungen, Leak-Prüfung, Warnungen), OI-76 (Verteilung: Flatpak,
-Paket, Auto-Update mit TUF in AP 2.10), OI-77 (eingefrorene Einträge nach verlorenem Wettlauf), OI-78 (Filter für die
+Paket, Auto-Update mit TUF in AP 2.10), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung
 (AP 2.3), Brücke zur Browser-Erweiterung (AP 2.4) und der SSH-Agent in der App (AP 2.12) bauen auf dieser App auf:
 Der Agent läuft im App-Prozess und bekommt seine Schlüssel aus `internal/vaultapp` erst nach dem Entsperren; beim

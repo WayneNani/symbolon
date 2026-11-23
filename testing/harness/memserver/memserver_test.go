@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
@@ -64,10 +65,25 @@ func TestRules(t *testing.T) {
 	item := logs.ID{7}
 	is(t, "rev without predecessor", sb.PutBlob(ctx, v, sync.BlobData{Item: item, Rev: 1, Bytes: []byte{1}}), sync.ErrSequence)
 	is(t, "rev 0", sb.PutBlob(ctx, v, sync.BlobData{Item: item, Bytes: []byte{1}}), nil)
-	is(t, "rev taken", sb.PutBlob(ctx, v, sync.BlobData{Item: item, Bytes: []byte{2}}), sync.ErrConflict)
-	blobs, err := sb.GetBlobs(ctx, v, []sync.BlobRef{{Item: item}, {Item: item, Rev: 5}})
-	if err != nil || len(blobs) != 1 {
+	// Blobs are stored by content (04 SY-6): other bytes at the same revision are a second candidate, the same
+	// bytes again a conflict; a revision needs any candidate of its predecessor.
+	is(t, "same bytes", sb.PutBlob(ctx, v, sync.BlobData{Item: item, Bytes: []byte{1}}), sync.ErrConflict)
+	is(t, "race loser", sa.PutBlob(ctx, v, sync.BlobData{Item: item, Bytes: []byte{2}}), nil)
+	is(t, "rev 1", sb.PutBlob(ctx, v, sync.BlobData{Item: item, Rev: 1, Bytes: []byte{3}}), nil)
+	h := func(b byte) sync.Hash { return sync.Hash(crypto.Hash([]byte{b})) }
+	blobs, err := sb.GetBlobs(ctx, v, []sync.BlobRef{{Item: item, Hash: h(2)}, {Item: item, Rev: 5, Hash: h(1)},
+		{Item: item, Hash: h(3)}, {Item: item}})
+	if err != nil || len(blobs) != 1 || blobs[0].Bytes[0] != 2 {
 		t.Fatal("blobs", blobs, err)
+	}
+	if b, ok := s.Blob(v, sync.BlobRef{Item: item}); !ok || b[0] != 1 {
+		t.Fatal("oldest candidate", b, ok)
+	}
+	if b, ok := s.Blob(v, sync.BlobRef{Item: item, Hash: h(2)}); !ok || b[0] != 2 {
+		t.Fatal("candidate by hash", b, ok)
+	}
+	if _, ok := s.Blob(v, sync.BlobRef{Item: item, Rev: 1, Hash: h(1)}); ok {
+		t.Fatal("candidate under another hash")
 	}
 	s.SetRole(v, b, "")
 	_, err = sb.GetHeads(ctx, v, 0)

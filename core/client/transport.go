@@ -274,7 +274,7 @@ func (s *Session) collectBlobs(refs []sync.BlobRef, fetch func([]*symbolonv1.Ite
 	for start := 0; start < len(refs); start += blobBatch {
 		var batch []*symbolonv1.ItemRef
 		for _, r := range refs[start:min(start+blobBatch, len(refs))] {
-			batch = append(batch, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev})
+			batch = append(batch, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev, BlobHash: r.Hash[:]})
 		}
 		blobs, err := fetch(batch)
 		if err != nil {

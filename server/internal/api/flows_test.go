@@ -349,11 +349,18 @@ func TestVault(t *testing.T) {
 		expect(t, "rev 0", put(0), 0)
 		expect(t, "rev 0 again", put(0), connect.CodeAborted)
 		expect(t, "rev 1", put(1), 0)
+		// A race loser at rev 1 (spec/04 SY-6): other bytes are stored next to the revision, never instead of it.
+		_, err := alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Rev: 1, Blob: []byte{9}}))
+		expect(t, "loser", err, 0)
 		res := must(alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{
-			{ItemId: item[:], Rev: 0}, {ItemId: item[:], Rev: 1}, {ItemId: item[:], Rev: 7}}})))
+			{ItemId: item[:], Rev: 0, BlobHash: blobHash("\x00")}, {ItemId: item[:], Rev: 1, BlobHash: blobHash("\x01")},
+			{ItemId: item[:], Rev: 7, BlobHash: blobHash("\x01")}}})))
 		if len(res.Msg.GetBlobs()) != 2 || res.Msg.GetBlobs()[1].GetBlob()[0] != 1 {
 			t.Fatalf("blobs: %v", res.Msg)
 		}
+		_, err = alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{
+			{ItemId: item[:], Rev: 1}}}))
+		expect(t, "ref without hash", err, connect.CodeInvalidArgument)
 		var n int
 		if err := e.db.Admin.QueryRow(ctx, `select count(*) from app.access_log where kind = 'item'
 		    and account_id = $1 and object_id = $2 and authority_id is not null`, alice.account, uuidString(item)).Scan(&n); err != nil {

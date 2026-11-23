@@ -106,7 +106,7 @@ func TestMachine(t *testing.T) {
 	ok(t, err)
 	heads, err := m.GetHeads(ctx, vault, 0)
 	ok(t, err)
-	blobs, err := m.GetBlobs(ctx, vault, []sync.BlobRef{{Item: item}})
+	blobs, err := m.GetBlobs(ctx, vault, []sync.BlobRef{{Item: item, Hash: crypto.Hash([]byte("blob"))}})
 	ok(t, err)
 	if len(own) != 1 || len(vlog) != 3 || len(heads) != 3 || len(blobs) != 1 {
 		t.Fatalf("reads %d %d %d %d", len(own), len(vlog), len(heads), len(blobs))

@@ -10,9 +10,10 @@ option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv
 
 // VaultService stores a vault's log, its chain of signed heads and the item blobs (spec/04). Sync is by cursor:
 // clients fetch log entries after their log HWM, heads after their head HWM and the blobs referenced by new head
-// triples (SY-1). The server accepts one write per head position and per item revision (SY-3); it cannot read
+// triples (SY-1). The server accepts one write per head position (SY-3) and stores item blobs by content: under
+// (item, rev, blob_hash) with blob_hash = SHA-256(blob) computed by the server, never replaced (SY-6). It cannot read
 // heads or blobs, so it cannot tell which blobs a head references. Each head is therefore stored as a head record
-// (SY-5) that lists the changed triples next to the signed head.
+// (SY-5) that lists the changed triples next to the signed head, and clients fetch blobs by those triples.
 service VaultService {
   // CreateVault registers a vault id with the caller as owner (role admin).
   rpc CreateVault(CreateVaultRequest) returns (CreateVaultResponse) {
@@ -40,13 +41,16 @@ service VaultService {
     option (symbolon.authz.v1.privilege) = "vault.read";
   }
 
-  // PutItemBlob stores one item revision. rev 0 starts an item; rev n needs rev n - 1.
+  // PutItemBlob stores one item revision under (item, rev, SHA-256(blob)). rev 0 starts an item; rev n needs a blob at
+  // rev n - 1. Other blobs at the same (item, rev) (race losers, SY-3) do not block it; the same bytes again answer
+  // ALREADY_EXISTS.
   rpc PutItemBlob(PutItemBlobRequest) returns (PutItemBlobResponse) {
     option (symbolon.authz.v1.privilege) = "vault.write";
   }
 
-  // GetItemBlobs returns the requested revisions that exist; a missing one is simply absent (the client reports
-  // a selective deletion, HD-7). Every returned blob is recorded in the audit log.
+  // GetItemBlobs returns the requested revisions that exist, each matched by item, rev and blob hash; a missing one
+  // is simply absent (the client reports a selective deletion, HD-7). Every returned blob is recorded in the audit
+  // log.
   rpc GetItemBlobs(GetItemBlobsRequest) returns (GetItemBlobsResponse) {
     option (symbolon.authz.v1.privilege) = "vault.read";
   }
@@ -153,6 +157,8 @@ message PutItemBlobResponse {}
 message ItemRef {
   bytes item_id = 1 [(buf.validate.field).bytes.len = 16];
   uint64 rev = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // SHA-256 of the blob: from a head triple (SY-1, HD-7) or from prev of an accepted revision (HI-2), spec/04 SY-6.
+  bytes blob_hash = 3 [(buf.validate.field).bytes.len = 32];
 }
 
 message GetItemBlobsRequest {

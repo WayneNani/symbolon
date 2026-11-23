@@ -709,9 +709,11 @@ func (*PutItemBlobResponse) Descriptor() ([]byte, []int) {
 }
 
 type ItemRef struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ItemId        []byte                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
-	Rev           uint64                 `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ItemId []byte                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Rev    uint64                 `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
+	// SHA-256 of the blob: from a head triple (SY-1, HD-7) or from prev of an accepted revision (HI-2), spec/04 SY-6.
+	BlobHash      []byte `protobuf:"bytes,3,opt,name=blob_hash,json=blobHash,proto3" json:"blob_hash,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -758,6 +760,13 @@ func (x *ItemRef) GetRev() uint64 {
 		return x.Rev
 	}
 	return 0
+}
+
+func (x *ItemRef) GetBlobHash() []byte {
+	if x != nil {
+		return x.BlobHash
+	}
+	return nil
 }
 
 type GetItemBlobsRequest struct {
@@ -1064,11 +1073,12 @@ const file_symbolon_v1_vault_proto_rawDesc = "" +
 	"\x03rev\x18\x03 \x01(\x04B\x0f\xbaH\f2\n" +
 	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fR\x03rev\x12\x1f\n" +
 	"\x04blob\x18\x04 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80DR\x04blob\"\x15\n" +
-	"\x13PutItemBlobResponse\"N\n" +
+	"\x13PutItemBlobResponse\"t\n" +
 	"\aItemRef\x12 \n" +
 	"\aitem_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x06itemId\x12!\n" +
 	"\x03rev\x18\x02 \x01(\x04B\x0f\xbaH\f2\n" +
-	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fR\x03rev\"o\n" +
+	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fR\x03rev\x12$\n" +
+	"\tblob_hash\x18\x03 \x01(\fB\a\xbaH\x04z\x02h R\bblobHash\"o\n" +
 	"\x13GetItemBlobsRequest\x12\"\n" +
 	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x124\n" +
 	"\x04refs\x18\x02 \x03(\v2\x14.symbolon.v1.ItemRefB\n" +

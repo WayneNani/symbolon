@@ -70,13 +70,13 @@ func TestAccountDeletion(t *testing.T) {
 		g, _ := appendEntry(0, nil)
 		must(alice.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: v[:], Entry: g})))
 		must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: v[:], ItemId: v[:], Blob: []byte("b")})))
-		must(alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: v[:], Refs: []*symbolonv1.ItemRef{{ItemId: v[:]}}})))
+		must(alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: v[:], Refs: []*symbolonv1.ItemRef{{ItemId: v[:], BlobHash: blobHash("b")}}})))
 	}
 	if _, err := e.db.Admin.Exec(ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')",
 		shared, bob.account); err != nil {
 		t.Fatal(err)
 	}
-	must(bob.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: shared[:], Refs: []*symbolonv1.ItemRef{{ItemId: shared[:]}}})))
+	must(bob.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: shared[:], Refs: []*symbolonv1.ItemRef{{ItemId: shared[:], BlobHash: blobHash("b")}}})))
 
 	// Alice is the only admin of a vault bob reads: blocked, no challenge.
 	b := alice.beginDeletion(t)
@@ -236,7 +236,7 @@ func TestVaultAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 3 {
-		must(bob.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{{ItemId: item[:]}}})))
+		must(bob.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{{ItemId: item[:], BlobHash: blobHash("b")}}})))
 	}
 	page := must(alice.privacy.GetVaultAudit(ctx, req(&symbolonv1.GetVaultAuditRequest{VaultId: vault[:], PageSize: 2}))).Msg
 	if len(page.GetRecords()) != 2 || !page.GetHasMore() {

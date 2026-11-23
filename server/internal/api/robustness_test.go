@@ -369,7 +369,7 @@ func TestStorageFailures(t *testing.T) {
 		})},
 		{"item blobs", "item_blobs", "app_owner", rpc(func() (any, error) {
 			return alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:],
-				Refs: []*symbolonv1.ItemRef{{ItemId: item}}}))
+				Refs: []*symbolonv1.ItemRef{{ItemId: item, BlobHash: blobHash("b")}}}))
 		})},
 		// Machines.
 		{"machine requests", "pairing_sessions", "app_rw", rpc(func() (any, error) {
@@ -398,7 +398,7 @@ func TestStorageFailures(t *testing.T) {
 		})},
 		{"granted item blobs", "item_blobs", "app_owner", rpc(func() (any, error) {
 			return m.machine.GetGrantedItemBlobs(ctx, req(&symbolonv1.GetGrantedItemBlobsRequest{VaultId: vault[:],
-				Refs: []*symbolonv1.ItemRef{{ItemId: item}}}))
+				Refs: []*symbolonv1.ItemRef{{ItemId: item, BlobHash: blobHash("b")}}}))
 		})},
 		// Sharing.
 		{"peer visibility", "vault_members", "app_owner", rpc(func() (any, error) {

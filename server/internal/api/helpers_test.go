@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"net/http"
@@ -297,3 +298,9 @@ func must[T any](v T, err error) T {
 }
 
 func req[T any](m *T) *connect.Request[T] { return connect.NewRequest(m) }
+
+// blobHash is the hash an item ref names (spec/04 SY-6).
+func blobHash(blob string) []byte {
+	h := sha256.Sum256([]byte(blob))
+	return h[:]
+}

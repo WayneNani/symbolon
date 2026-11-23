@@ -136,7 +136,7 @@ func TestVaultAudit(t *testing.T) {
 	ok(t, a.s.PutBlob(ctx, v, sync.BlobData{Item: item, Bytes: []byte{1}}))
 	f.mem.SetRole(v, b.id, memserver.RoleRead)
 	for range 5 {
-		ok(t, second(b.s.GetBlobs(ctx, v, []sync.BlobRef{{Item: item}})))
+		ok(t, second(b.s.GetBlobs(ctx, v, []sync.BlobRef{{Item: item, Hash: crypto.Hash([]byte{1})}})))
 	}
 	recs, err := a.s.VaultAudit(ctx, v, 4)
 	ok(t, err)

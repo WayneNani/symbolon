@@ -36,10 +36,12 @@ type HeadAppend struct {
 	Record []byte
 }
 
-// BlobRef names an item revision.
+// BlobRef names a stored item revision by its triple (04 SY-6): the server stores blobs by content, so several
+// blobs (race losers, SY-3) may share item and revision number; Hash selects one.
 type BlobRef struct {
 	Item ID
 	Rev  uint64
+	Hash Hash
 }
 
 // BlobData is a stored item revision.
@@ -100,9 +102,11 @@ type Transport interface {
 	GetHeads(ctx context.Context, vault ID, from uint64) ([][]byte, error)
 	// PutHead appends the next head record of a vault (writers).
 	PutHead(ctx context.Context, vault ID, h HeadAppend) error
-	// GetBlobs returns the requested item revisions that exist; a missing one is absent.
+	// GetBlobs returns the requested item revisions that exist, matched by item, revision and blob hash; a missing
+	// one is absent.
 	GetBlobs(ctx context.Context, vault ID, refs []BlobRef) ([]BlobData, error)
-	// PutBlob stores an item revision (writers): rev 0 starts an item, rev n needs rev n − 1.
+	// PutBlob stores an item revision (writers) under its content hash: rev 0 starts an item, rev n needs a blob at
+	// rev n − 1; the same bytes again are ErrConflict (04 SY-6).
 	PutBlob(ctx context.Context, vault ID, b BlobData) error
 
 	// PutEnvelope stores an envelope or wrap of the own account and returns its cursor.

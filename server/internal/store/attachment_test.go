@@ -73,12 +73,20 @@ func TestAttachments(t *testing.T) {
 		is(t, "blob", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: rev},
 			Blob: []byte{byte(rev)}}), nil)
 	}
+	// Race losers (spec/04 SY-6) below the tombstone's revision go with the purge, those at its revision stay.
+	for rev := range int64(2) {
+		is(t, "loser", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: rev},
+			Blob: []byte{byte(rev + 10)}}), nil)
+	}
 	is(t, "purge without write", w.st.PurgeItem(w.ctx, bob.full, vault, item, 1), store.ErrForbidden)
 	is(t, "purge unknown item", w.st.PurgeItem(w.ctx, alice.full, vault, rid(), 1), store.ErrNotFound)
 	is(t, "purge rev 0", w.st.PurgeItem(w.ctx, alice.full, vault, item, 0), store.ErrSequence)
 	is(t, "purge older", w.st.PurgeItem(w.ctx, alice.full, vault, item, 0), store.ErrSequence)
 	is(t, "purge", w.st.PurgeItem(w.ctx, alice.full, vault, item, 1), nil)
-	if n := w.count("select count(*) from app.item_blobs where item_id = $1", item); n != 1 {
+	if n := w.count("select count(*) from app.item_blobs where item_id = $1 and rev = 1", item); n != 2 {
+		t.Fatalf("revisions after purge: %d", n)
+	}
+	if n := w.count("select count(*) from app.item_blobs where item_id = $1", item); n != 2 {
 		t.Fatalf("revisions after purge: %d", n)
 	}
 	if n := w.count("select count(*) from app.attachments where item_id = $1", item); n != 0 {

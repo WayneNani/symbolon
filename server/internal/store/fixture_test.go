@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"testing"
 	"time"
@@ -35,6 +36,12 @@ func rnd(n int) []byte {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return b
+}
+
+// sha256Of is the blob hash of a blob (spec/04 SY-6).
+func sha256Of(blob string) []byte {
+	h := sha256.Sum256([]byte(blob))
+	return h[:]
 }
 
 func rid() store.ID {

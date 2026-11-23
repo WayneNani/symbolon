@@ -363,7 +363,7 @@ func (f *fake) GetGrantedItemBlobs(ctx context.Context, req *connect.Request[sym
 	}
 	var refs []sync.BlobRef
 	for _, r := range req.Msg.GetRefs() {
-		refs = append(refs, sync.BlobRef{Item: id(r.GetItemId()), Rev: r.GetRev()})
+		refs = append(refs, sync.BlobRef{Item: id(r.GetItemId()), Rev: r.GetRev(), Hash: sync.Hash(r.GetBlobHash())})
 	}
 	got, err := f.mem.Session(s.account).GetBlobs(ctx, id(req.Msg.GetVaultId()), refs)
 	if err != nil {

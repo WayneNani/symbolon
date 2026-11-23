@@ -3,7 +3,8 @@
 Draft 1. Implements review H1 (ordering against the vault log), LOW "Merkle" (flat hash), LOW "attachments" and the
 per-revision item key. AP 2.6 adds the revision chain (`prev`, HI-1), attachment transfer and quota (§4, AT-6…AT-13),
 the trash (§5, TR-1…TR-8) and the verifiable history with client-side diff (§6, HI-2…HI-8). AP 2.8 adds the
-password change time `pw_changed` of login items (IT-14, used by the health check, spec/10).
+password change time `pw_changed` of login items (IT-14, used by the health check, spec/10). OI-77 (AP 2.2 follow-up)
+stores item blobs by content (SY-6), so that a writer that loses the head race leaves no blocking revision behind.
 
 ## 1. Item revision
 
@@ -176,10 +177,13 @@ revision. An empty vault hashes `CBOR([])`.
   (SR-2). Transport is Connect; payloads are opaque bytes. The client asks for log entries and head records from its
   last validated position on (inclusive), so that a server that serves less than that is a rollback and a different
   object at that position a fork (FR-2, HD-2); it fetches the blobs of the new triples and, after a restart, of every
-  triple of its accepted head (HD-7). Implemented in `core/sync` (`Engine.SyncVault`).
+  triple of its accepted head (HD-7), each by its triple `(item, rev, blob_hash)` (SY-6). Implemented in `core/sync`
+  (`Engine.SyncVault`).
 - SY-2: server-sent events only announce "vault X has a new head". They carry no content.
 - SY-3 (conflicts): the server accepts one write per head position (`prev` must be the current head); the losing client
-  re-bases on the new head and writes `rev + 1` again. Both revisions stay in history.
+  re-bases on the new head and writes `rev + 1` again. Both revisions stay in history. The loser uploaded its blob
+  before its head (blob first, so that no accepted head names a missing blob), so the blob stays at the server as a
+  revision no head references; SY-6 keeps it from blocking the item.
 - SY-4: the client processes the vault log before heads, and heads before blobs; it never shows content from a head it
   has not accepted.
 - SY-5 (head records): the server cannot read heads, so it cannot tell which blobs a head references. A head is
@@ -188,6 +192,27 @@ revision. An empty vault hashes `CBOR([])`.
   triples). `changes` is not signed; a wrong list makes the client fetch other blobs or none, which fails HD-5 or the
   flat hash (HD-7). Records are at most 64 KiB (the server's head size limit); a writer with more changes splits them
   over several heads.
+- SY-6 (blob addressing, OI-77): the server stores an item blob under `(vault, item, rev, blob_hash)`, where
+  `blob_hash = H(blob)` is computed by the server from the uploaded bytes (SHA-256, the `blob_hash` of §1); it never
+  trusts a hash a client names. It accepts one write per `(item, rev, blob_hash)` (the same bytes again are
+  `ErrConflict`), requires a stored blob at `(item, rev − 1)` for `rev > 0` (any of them) and never changes or
+  replaces a stored blob. Several blobs may therefore share `(item, rev)`: the revision a head references and race
+  losers (SY-3) or blobs of writers that never wrote their head. Readers fetch only by the full triple: the hash comes
+  from a triple of an accepted or offered head (SY-1, HD-5, HD-7) or from `prev` of an accepted revision (HI-2), so a
+  blob no head references is never fetched by an honest client. Unreferenced blobs stay until the item is purged
+  (TR-5 deletes every blob of the item below the tombstone's revision); collecting them earlier is OI-79.
+- SY-7 (alternatives rejected, OI-77): the server cannot tell a referenced blob from a race loser (heads are
+  opaque, the change list of SY-5 is unsigned, and the server parses no content, konzept "dummer Server"). A rule
+  that lets any writer replace an "unreferenced" blob at `(item, rev)` would let a malicious co-writer replace the
+  blob an accepted head names, or one an honest writer is about to name (between its `PutBlob` and its `PutHead`):
+  readers would see a missing revision and the server would hold two histories under one address. Letting only the
+  uploader replace its own blob does not help when the uploader never comes back (an abandoned upload blocks every
+  other writer). Chaining onto the served orphan is impossible (HD-5 binds a new blob to the author and vault-log
+  position of its head), and one call for blob and head changes the API more than this. Content addressing has no
+  race window: nothing is overwritten, the address is the content, and occupying an address needs exactly those
+  bytes. HI-1 is unchanged: the loser is a validly signed revision with the same `rev` and `prev` that no accepted
+  revision names as `prev` (§7 T6). The client protocol (headers, heads, signatures, HD-*, HI-*) is unchanged; only
+  the server's storage key and the fetch request (which now names the hash) changed.
 
 ## 4. Attachments
 
@@ -230,6 +255,11 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   below the request-body limit, an interrupted upload resumes at the next index, and the server needs no stream
   state. The writer uploads every chunk and commits **before** it uploads the revision that carries the
   `AttachmentRef` (AT-4: a carried-over attachment is not uploaded again).
+- AT-6a (lost race, OI-77): an upload never blocks a later write the way an item blob did before SY-6: the
+  attachment id is fresh per upload (AT-1) and an attachment belongs to no revision number. A writer that loses
+  the head race after committing uploads the file again under a new id (CLI `item attach`); the earlier upload,
+  which no revision references, stays committed until the item is purged and counts against the quota (AT-8,
+  OI-79).
 - AT-7 (server checks, honest-server properties): a chunk ciphertext has the length `2^k + 72` for `12 ≤ k ≤ 20`
   (the padded classes of AT-2 plus the CAEAD overhead; full chunks are `2^20 + 72`), so the server learns at most
   the padded total `(n − 1) · 1 MiB + class(last)`, never names, media types or exact lengths. Index `i > 0` needs
@@ -290,7 +320,8 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 ## 6. History and diff (AP 2.6)
 
 - HI-2 (history): the history of an item is the chain of revisions reached from its accepted revision through
-  `prev` (HI-1). A client fetches the previous revisions by `(item, rev)` with `GetItemBlobs` and accepts revision
+  `prev` (HI-1). A client fetches the previous revisions one at a time by `(item, rev − 1, prev)` with
+  `GetItemBlobs` (SY-6: the server may hold race losers under the same number) and accepts revision
   `r − 1` only if `H(blob) = prev` of revision `r`, the blob opens (IT-1…IT-6 at its own vault-log position, so the
   author's write right and the epoch are those of its time), it names the same vault and item and `rev − 1`, and its
   `vault_log.seq` is not above that of revision `r` (HD-4 along the item). Implemented in `items.Reader.History`.
@@ -340,6 +371,8 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 | T10 | Keeps purged data | — (00 "Adversary" 1; backups and copies) | stated limit; purge is an honest-server property |
 | T11 | Learns names, types or exact sizes of files | names and lengths only in the ciphertext; padded chunk sizes (AT-2, AT-7) | — (learns padded totals and timing, G10) |
 | T12 | Serves a forged diff | diffs are computed client-side from verified revisions (HI-6) | — |
+| T13 | Serves another blob than the one requested by `(item, rev, blob_hash)`: a race loser, an older revision, a blob of another item | hash of the triple or of `prev` (HD-5, HD-7, HI-2) | `items.ErrIntegrity` / `sync.ErrMissing` |
+| T14 | A malicious co-writer stores extra blobs under an item's revision numbers (garbage, or validly signed revisions that no head references) to freeze the item, to make readers take them or to rewrite its history | SY-6 (content addressing: a stored blob is never replaced, honest readers fetch by hash), HD-5, HI-1 | — (nothing is accepted; extra storage only, OI-79) |
 
 ## 8. Open points
 
@@ -348,3 +381,5 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 - OI-61: restoring an older version (HI-8) and downloading attachments of older revisions (HI-9) in the desktop
   bindings and the UI (the CLI has `item restore --rev`, `item download --rev`).
 - OI-62: `PurgeItem` is unchecked by the server (T8); no automatic retry after a failed purge.
+- OI-79: unreferenced item blobs (SY-6) and committed attachments that no revision references (a lost race after
+  the upload, AT-6) stay until the item is purged.

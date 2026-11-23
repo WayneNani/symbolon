@@ -172,7 +172,8 @@ func TestPurgeItem(t *testing.T) {
 	expect(t, "purge again", purge(alice, vault, item, 2), 0)
 
 	res := must(alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{
-		{ItemId: item[:], Rev: 0}, {ItemId: item[:], Rev: 1}, {ItemId: item[:], Rev: 2}, {ItemId: other[:], Rev: 0}}})))
+		{ItemId: item[:], Rev: 0, BlobHash: blobHash("\x00")}, {ItemId: item[:], Rev: 1, BlobHash: blobHash("\x01")},
+		{ItemId: item[:], Rev: 2, BlobHash: blobHash("\x02")}, {ItemId: other[:], Rev: 0, BlobHash: blobHash("o")}}})))
 	if len(res.Msg.GetBlobs()) != 2 || res.Msg.GetBlobs()[0].GetRev()+res.Msg.GetBlobs()[1].GetRev() != 2 {
 		t.Fatalf("after purge: %d blobs", len(res.Msg.GetBlobs()))
 	}

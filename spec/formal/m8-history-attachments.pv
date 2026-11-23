@@ -16,7 +16,8 @@
          body = CAEAD(TK, hdr, content)
          blob = (hdr, body, sign(skW, (l_item, hdr, H(body))))
      Several revision-1 sessions model the race of SY-3: the server holds validly signed revisions 1
-     that lost (same number, same prev, other content). R has accepted a revision 2 (any blob signed by
+     that lost (same number, same prev, other content). Since OI-77 an honest server stores them too,
+     keyed by content (04 SY-6); the attacker here serves R any of them, so the model covers that. R has accepted a revision 2 (any blob signed by
      W that opens) and asks the server for revision 1. It accepts the served blob b only if
      H(b) = prev of its revision 2 (HI-2), the signature verifies, the header names vault, item and
      rev 1, and the body opens.

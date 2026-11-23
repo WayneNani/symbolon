@@ -703,3 +703,9 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
 - RB-7 (security): the server can turn a fork of entries it never acknowledged into a lost race, but it gains
   nothing: the client keeps only entries signed by authorities of its validated log, and a server that showed the
   discarded entries to other devices is detected by them (FR-2, 07 §7).
+- RB-9 (item writes, 04 SY-3, SY-6, OI-77): item revisions are not pending state. A writer uploads its blobs, then
+  its head; a lost race for the head position (`ErrConflict` from `PutHead`) leaves the blobs at the server as
+  revisions no head references. The client syncs, seals the revision again on top of the new head (new `prev`, new
+  IK, so a new `blob_hash`) and writes it; the server stores it next to the loser (content addressing). A writer
+  never deletes or reuses the loser, and no other writer can be blocked by it. `ErrConflict` from `PutBlob` means
+  the same bytes are already stored (a repeated upload).

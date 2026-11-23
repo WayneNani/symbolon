@@ -59,9 +59,11 @@ func DownloadAttachment(ctx context.Context, t AttachmentTransport, vault ID, re
 }
 
 // History returns the accepted revision of an item and up to depth previous revisions, newest first, verified
-// through the revision chain (04 HI-2…HI-5, items.Reader.History). It fetches the revisions by number from the
-// server. A previous revision the server withholds is ErrMissing, returned together with the revisions verified up
-// to there; a tombstone has no history (TR-5). An unknown item is ErrNotFound.
+// through the revision chain (04 HI-2…HI-5, items.Reader.History). It fetches each previous revision by its triple
+// (item, rev − 1, prev) (04 SY-6: the server may hold race losers under the same number), one at a time because
+// only the verified revision names the hash of the next. A previous revision the server withholds is ErrMissing,
+// returned together with the revisions verified up to there; a tombstone has no history (TR-5). An unknown item is
+// ErrNotFound.
 func (e *Engine) History(ctx context.Context, vault, item ID, depth int) (*items.Revision, []*items.Revision, error) {
 	cur, err := e.Open(vault, item)
 	if err != nil {
@@ -70,30 +72,35 @@ func (e *Engine) History(ctx context.Context, vault, item ID, depth int) (*items
 	if cur.IsTombstone() {
 		return cur, nil, nil
 	}
-	refs := historyRefs(item, cur.Header.Rev, depth)
-	if len(refs) == 0 {
-		return cur, nil, nil
+	var hist []*items.Revision
+	for next := cur; len(hist) < depth; next = hist[len(hist)-1] {
+		if next.Header.Prev == nil {
+			break
+		}
+		prev, err := e.previous(ctx, vault, next)
+		if err != nil {
+			return cur, hist, err
+		}
+		hist = append(hist, prev)
 	}
-	got, err := e.cfg.Transport.GetBlobs(ctx, vault, refs)
+	return cur, hist, nil
+}
+
+// previous fetches and verifies the revision before next (HI-2).
+func (e *Engine) previous(ctx context.Context, vault ID, next *items.Revision) (*items.Revision, error) {
+	h := next.Header
+	ref := BlobRef{Item: ID(h.Item), Rev: h.Rev - 1, Hash: Hash(*h.Prev)}
+	got, err := e.cfg.Transport.GetBlobs(ctx, vault, []BlobRef{ref})
 	if err != nil {
-		return cur, nil, err
+		return nil, err
 	}
 	blobs := items.BlobMap{}
 	for _, b := range got {
 		blobs[items.Hash(crypto.Hash(b.Bytes))] = b.Bytes
 	}
-	hist, err := e.Reader().History(cur, depth, blobs)
-	return cur, hist, classify(err)
-}
-
-// historyRefs names revisions rev − 1 down to max(0, rev − depth) of item.
-func historyRefs(item ID, rev uint64, depth int) []BlobRef {
-	var out []BlobRef
-	for r := rev; r > 0; r-- {
-		if len(out) >= depth {
-			break
-		}
-		out = append(out, BlobRef{Item: item, Rev: r - 1})
+	revs, err := e.Reader().History(next, 1, blobs)
+	if err != nil {
+		return nil, classify(err)
 	}
-	return out
+	return revs[0], nil
 }

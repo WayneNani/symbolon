@@ -20,8 +20,8 @@ type buildFunc func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, er
 
 // write seals a new revision of an item and writes a head; after a lost race (SY-3) the vault is synced and the
 // revision built and written once more. The index is rebuilt afterwards. next returns the item to write in each
-// attempt: a new item takes a fresh id per attempt, because the blob of a lost attempt stays at the server and
-// occupies (item, rev) (OI-77).
+// attempt: a new item takes a fresh id per attempt. The blob of a lost attempt stays at the server unreferenced; it
+// no longer blocks the revision (spec/04 SY-6, OI-77), the fresh id only keeps the lost attempt apart.
 func (s *session) write(ctx context.Context, vault logs.ID, next func() logs.ID, build buildFunc) error {
 	v, ok := s.vault(vault)
 	if !ok {
@@ -31,7 +31,7 @@ func (s *session) write(ctx context.Context, vault logs.ID, next func() logs.ID,
 		return errNotWritable
 	}
 	// Sync first (keys included: another device may have rotated the vault): a revision sealed on a stale head
-	// loses the race after its blob is stored (OI-77).
+	// loses the race after its blob is stored and leaves an unreferenced blob at the server (spec/04 SY-3, OI-79).
 	if err := s.syncVault(ctx, vault); err != nil {
 		return err
 	}

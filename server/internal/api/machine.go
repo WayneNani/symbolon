@@ -285,7 +285,7 @@ func (m machineServer) GetGrantedItemBlobs(ctx context.Context, req *connect.Req
 	}
 	refs := make([]store.ItemRef, len(r.GetRefs()))
 	for i, x := range r.GetRefs() {
-		refs[i] = store.ItemRef{Item: id16(x.GetItemId()), Rev: int64Of(x.GetRev())}
+		refs[i] = store.ItemRef{Item: id16(x.GetItemId()), Rev: int64Of(x.GetRev()), Hash: x.GetBlobHash()}
 	}
 	blobs, err := m.st.GetItemBlobs(ctx, id, vault, refs)
 	if err != nil {

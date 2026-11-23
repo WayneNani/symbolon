@@ -195,6 +195,12 @@ func dropAccepted(recs []*HeadRecord, cur items.HeadRef) ([]*HeadRecord, error) 
 	return recs[1:], nil
 }
 
+// blobRef names the blob of a triple (04 SY-6: by content, so that race losers at the same revision number are
+// never fetched).
+func blobRef(t items.Triple) BlobRef {
+	return BlobRef{Item: ID(t.Item), Rev: t.Rev, Hash: Hash(t.Blob)}
+}
+
 // fetchBlobs returns the blobs of the accepted triples (held or fetched) and of the records' changes, by blob hash.
 func (e *Engine) fetchBlobs(ctx context.Context, id ID, v *vaultReplica, recs []*HeadRecord) (items.BlobMap, error) {
 	out := items.BlobMap{}
@@ -205,11 +211,11 @@ func (e *Engine) fetchBlobs(ctx context.Context, id ID, v *vaultReplica, recs []
 			out[t.Blob] = b
 			continue
 		}
-		refs = append(refs, BlobRef{Item: ID(t.Item), Rev: t.Rev})
+		refs = append(refs, blobRef(t))
 	}
 	for _, r := range recs {
 		for _, t := range r.Changes {
-			refs = append(refs, BlobRef{Item: ID(t.Item), Rev: t.Rev})
+			refs = append(refs, blobRef(t))
 		}
 	}
 	if len(refs) == 0 {
@@ -241,7 +247,7 @@ func (e *Engine) NextHead(vault ID, identity *crypto.AuthorityKeys, changes []*i
 
 // WriteHead uploads the sealed revisions and the head record of step (SY-3: a lost race for the head position is
 // ErrConflict; sync, rebase and write rev + 1 again) and then syncs the vault, which accepts the own head like any
-// other.
+// other. The blobs of a lost race stay at the server unreferenced and block nothing (04 SY-6, 05 RB-9).
 func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, sealed []*items.Sealed) ([]*items.Revision,
 	error) {
 	sh, err := items.DecodeSignedHead(step.Head)

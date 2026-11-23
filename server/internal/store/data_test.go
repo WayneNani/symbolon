@@ -142,13 +142,27 @@ func TestVaultData(t *testing.T) {
 	item := rid()
 	is(t, "put blob", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 0}, Blob: []byte("b0")}), nil)
 	is(t, "put blob rev 1", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 1}, Blob: []byte("b1")}), nil)
-	is(t, "blob revision taken", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 1}, Blob: []byte("x")}), store.ErrConflict)
+	// Blobs are stored by content (spec/04 SY-6, OI-77): the same bytes again are a conflict, other bytes at the
+	// same revision (a race loser) are stored next to them, a revision needs any blob of its predecessor.
+	is(t, "same bytes again", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 1}, Blob: []byte("b1")}), store.ErrConflict)
+	is(t, "race loser", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 1}, Blob: []byte("x")}), nil)
+	is(t, "rev 2 after the loser", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 2}, Blob: []byte("b2")}), nil)
+	is(t, "rev without predecessor", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 4}, Blob: []byte("b4")}), store.ErrSequence)
 	is(t, "bob puts a blob", w.st.PutItemBlob(w.ctx, bob.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: rid(), Rev: 0}, Blob: []byte("x")}), store.ErrForbidden)
 	is(t, "empty blob", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: rid(), Rev: 0}}), store.ErrInvalid)
-	refs := []store.ItemRef{{Item: item, Rev: 1}, {Item: item, Rev: 7}, {Item: rid(), Rev: 0}}
+	h := sha256Of
+	refs := []store.ItemRef{{Item: item, Rev: 1, Hash: h("b1")}, {Item: item, Rev: 7, Hash: h("b1")},
+		{Item: rid(), Rev: 0, Hash: h("b0")}, {Item: item, Rev: 2, Hash: h("b1")}, {Item: item, Rev: 1, Hash: nil}}
 	blobs, err := w.st.GetItemBlobs(w.ctx, alice.full, vault, refs)
 	if err != nil || len(blobs) != 1 || blobs[0].Item != item || blobs[0].Rev != 1 || string(blobs[0].Blob) != "b1" {
 		t.Errorf("GetItemBlobs: %+v %v", blobs, err)
+	}
+	blobs, err = w.st.GetItemBlobs(w.ctx, alice.full, vault, []store.ItemRef{{Item: item, Rev: 1, Hash: h("x")}})
+	if err != nil || len(blobs) != 1 || string(blobs[0].Blob) != "x" {
+		t.Errorf("GetItemBlobs of the loser: %+v %v", blobs, err)
+	}
+	if _, err := w.db.Admin.Exec(w.ctx, "update app.item_blobs set blob_hash = $1 where item_id = $2", h("y"), item); err == nil {
+		t.Error("the blob hash is writable")
 	}
 	for name, id := range map[string]store.Identity{"bob": bob.full, "without vault.read": alice.with(store.VaultWrite)} {
 		if blobs, err := w.st.GetItemBlobs(w.ctx, id, vault, refs); err != nil || len(blobs) != 0 {

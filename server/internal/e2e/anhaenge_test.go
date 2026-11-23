@@ -146,3 +146,72 @@ func TestPurgeFollowedByFreshDevice(t *testing.T) {
 		t.Fatal("other item lost")
 	}
 }
+
+// TestRaceLoserEndToEnd is OI-77 against Postgres: a writer loses the head race after its blob of (item, rev) was
+// stored. The loser stays at the server as a candidate no head references (SY-6); the item stays writable for the
+// loser and the winner, a fresh device fetches the accepted revisions by hash and the history skips the loser.
+func TestRaceLoserEndToEnd(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.ctx
+	alice := w.newAccount("alice")
+	other := w.device(alice.d, alice.s, sync.JoinedGenesis, sync.StatusConfirmed)
+	_, err := other.e.LoadKeyring(ctx, alice.d)
+	ok(t, err)
+	item := logs.NewID()
+	alice.write(item, "v0")
+	_, err = other.e.SyncVault(ctx, other.vault)
+	ok(t, err)
+
+	// other seals revision 1 on the current head; alice moves the head first.
+	vs := other.e.VaultState(other.vault)
+	pos, epoch := other.e.Position(other.vault)
+	tk, err := other.e.Keys().TK(items.ID(other.vault), epoch)
+	ok(t, err)
+	loser, err := items.Seal(vs.NextRevisionKey(items.ID(item)), tk, alice.d.Identity(),
+		items.SealParams{Epoch: epoch, VaultLog: pos, Author: other.e.Author()},
+		&items.Plain{Type: items.TypeLogin, Title: "loser"})
+	ok(t, err)
+	step, err := other.e.NextHead(other.vault, alice.d.Identity(), []*items.Sealed{loser})
+	ok(t, err)
+	alice.write(logs.NewID(), "moves the head")
+	if _, err := other.e.WriteHead(ctx, other.vault, step, []*items.Sealed{loser}); !errors.Is(err, sync.ErrConflict) {
+		t.Fatalf("lost race: %v", err)
+	}
+
+	// Both writers keep writing the item.
+	_, err = other.e.SyncVault(ctx, other.vault)
+	ok(t, err)
+	other.write(item, "v1")
+	if alice.read(item) != "v1" {
+		t.Fatal("alice does not see v1")
+	}
+	alice.write(item, "v2")
+	if other.read(item) != "v2" {
+		t.Fatal("other does not see v2")
+	}
+
+	// The loser is stored and served by its hash; a fresh device and the history see only accepted revisions.
+	got, err := alice.s.GetBlobs(ctx, alice.vault, []sync.BlobRef{{Item: item, Rev: 1, Hash: logs.Hash(loser.Triple().Blob)}})
+	ok(t, err)
+	if len(got) != 1 || !bytes.Equal(got[0].Bytes, loser.Bytes) {
+		t.Fatalf("loser not served by hash: %d blobs", len(got))
+	}
+	fresh := w.device(alice.d, alice.s, sync.JoinedGenesis, sync.StatusConfirmed)
+	_, err = fresh.e.LoadKeyring(ctx, alice.d)
+	ok(t, err)
+	if fresh.read(item) != "v2" {
+		t.Fatal("fresh device does not see v2")
+	}
+	_, hist, err := fresh.e.History(ctx, fresh.vault, item, 10)
+	ok(t, err)
+	if len(hist) != 2 {
+		t.Fatalf("history: %d revisions", len(hist))
+	}
+	for i, want := range []string{"v1", "v0"} {
+		p, err := hist[i].Plain()
+		ok(t, err)
+		if p.Title != want {
+			t.Fatalf("history %d: %q", i, p.Title)
+		}
+	}
+}

@@ -68,8 +68,40 @@ func TestHandlersWithoutSession(t *testing.T) {
 	s := &server{}
 	ctx := context.Background()
 	acct, vault, pair, mach, share, au := accountServer{s}, vaultServer{s}, pairingServer{s}, machineServer{s}, sharingServer{s}, authServer{s}
-	links := shareLinkServer{s}
+	links, em := shareLinkServer{s}, emergencyServer{s}
 	for name, call := range map[string]func() error{
+		"CreateEmergencySetup": func() error {
+			_, err := em.CreateEmergencySetup(ctx, rq(&v1.CreateEmergencySetupRequest{}))
+			return err
+		},
+		"DeleteEmergencySetup": func() error {
+			_, err := em.DeleteEmergencySetup(ctx, rq(&v1.DeleteEmergencySetupRequest{}))
+			return err
+		},
+		"ListEmergencyShares": func() error {
+			_, err := em.ListEmergencyShares(ctx, rq(&v1.ListEmergencySharesRequest{}))
+			return err
+		},
+		"CreateEmergencyRequest": func() error {
+			_, err := em.CreateEmergencyRequest(ctx, rq(&v1.CreateEmergencyRequestRequest{}))
+			return err
+		},
+		"ListEmergencyRequests": func() error {
+			_, err := em.ListEmergencyRequests(ctx, rq(&v1.ListEmergencyRequestsRequest{}))
+			return err
+		},
+		"VetoEmergencyRequest": func() error {
+			_, err := em.VetoEmergencyRequest(ctx, rq(&v1.VetoEmergencyRequestRequest{}))
+			return err
+		},
+		"PutEmergencyRelease": func() error {
+			_, err := em.PutEmergencyRelease(ctx, rq(&v1.PutEmergencyReleaseRequest{}))
+			return err
+		},
+		"ListEmergencyReleases": func() error {
+			_, err := em.ListEmergencyReleases(ctx, rq(&v1.ListEmergencyReleasesRequest{}))
+			return err
+		},
 		"AppendAccountLogEntry": func() error {
 			_, err := acct.AppendAccountLogEntry(ctx, rq(&v1.AppendAccountLogEntryRequest{}))
 			return err

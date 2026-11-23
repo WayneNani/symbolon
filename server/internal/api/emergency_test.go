@@ -258,3 +258,63 @@ func signinKind(e *env, account, authority store.ID) ([]byte, string, error) {
 	kind, bundle, err := e.st.SigninAuthority(context.Background(), account, authority)
 	return bundle, kind, err
 }
+
+// TestEmergencyStorageFailures: a failing table makes every EmergencyService call fail with Internal.
+func TestEmergencyStorageFailures(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, a, b := e.signUp("owner"), e.signUp("trustee-a"), e.signUp("trustee-b")
+	auth := e.adminSetup(owner.account, a, b)
+	rid := e.adminRequest(owner.account, auth, a.account, 2*week)
+	if _, err := b.emerg.PutEmergencyRelease(ctx, req(&symbolonv1.PutEmergencyReleaseRequest{RequestId: rid[:], Envelope: []byte("r")})); err != nil {
+		t.Fatal(err)
+	}
+	fresh := e.registerEmergency(owner.account)
+	cases := []struct {
+		name, table string
+		do          func() error
+	}{
+		{"setup", "emergency_setups", func() error {
+			_, err := owner.emerg.CreateEmergencySetup(ctx, req(setupReq(fresh, a, b)))
+			return err
+		}},
+		{"delete", "emergency_setups", func() error {
+			_, err := owner.emerg.DeleteEmergencySetup(ctx, req(&symbolonv1.DeleteEmergencySetupRequest{AuthorityId: auth[:]}))
+			return err
+		}},
+		{"shares", "emergency_shares", func() error {
+			_, err := a.emerg.ListEmergencyShares(ctx, req(&symbolonv1.ListEmergencySharesRequest{}))
+			return err
+		}},
+		{"request", "emergency_requests", func() error {
+			id := randID()
+			_, err := a.emerg.CreateEmergencyRequest(ctx, req(&symbolonv1.CreateEmergencyRequestRequest{RequestId: id[:],
+				OwnerAccount: owner.account[:], AuthorityId: auth[:], Request: []byte("q")}))
+			return err
+		}},
+		{"requests", "emergency_requests", func() error {
+			_, err := a.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{}))
+			return err
+		}},
+		{"veto", "emergency_requests", func() error {
+			_, err := owner.emerg.VetoEmergencyRequest(ctx, req(&symbolonv1.VetoEmergencyRequestRequest{RequestId: rid[:]}))
+			return err
+		}},
+		{"release", "emergency_releases", func() error {
+			r2 := e.adminRequest(owner.account, auth, a.account, 2*week)
+			_, err := b.emerg.PutEmergencyRelease(ctx, req(&symbolonv1.PutEmergencyReleaseRequest{RequestId: r2[:], Envelope: []byte("r")}))
+			return err
+		}},
+		{"releases", "emergency_releases", func() error {
+			_, err := a.emerg.ListEmergencyReleases(ctx, req(&symbolonv1.ListEmergencyReleasesRequest{RequestId: rid[:]}))
+			return err
+		}},
+	}
+	for _, c := range cases {
+		restore := e.sabotage(c.table, "app_owner")
+		if got := code(c.do()); got != connect.CodeInternal {
+			t.Errorf("%s: %v, want internal", c.name, got)
+		}
+		restore()
+	}
+}

@@ -1,4 +1,5 @@
 import methods from './desktop-methods.json';
+import { WailsSsh } from './wails-ssh';
 import {
   BackendError,
   type AlertDecision,
@@ -64,6 +65,9 @@ export function codeOf(error: unknown): BackendErrorCode {
  * name on vaultapp.Bindings. The Go side keeps the contract (no concealed values in lists, copy and URLs in Go).
  */
 export class WailsBackend implements VaultBackend {
+  /** The SSH agent of the app (AP 2.12). */
+  readonly ssh: WailsSsh;
+
   constructor(
     private readonly bound: Bound,
     private readonly events: EventsOn,
@@ -72,6 +76,7 @@ export class WailsBackend implements VaultBackend {
     if (missing.length > 0) {
       throw new Error(`desktop bindings missing: ${missing.join(', ')}`);
     }
+    this.ssh = new WailsSsh((method, ...args) => this.call(method, ...args), events);
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

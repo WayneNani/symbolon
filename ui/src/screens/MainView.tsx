@@ -11,6 +11,8 @@ import { ItemDetailView } from './ItemDetail';
 import { ItemEditor, type EditorMode } from './ItemEditor';
 import { ItemList } from './ItemList';
 import { SecurityCenter } from './SecurityCenter';
+import { SshAgentSection } from './SshAgentView';
+import { SshConfirmMount } from './SshConfirmDialog';
 import { Sidebar, type View } from './Sidebar';
 import { SyncStatusLine } from './SyncStatus';
 import { TrashView } from './TrashView';
@@ -130,6 +132,7 @@ export function MainView() {
       <main className={cn('grid min-h-0', view.kind === 'items' && 'grid-cols-[330px_1fr]')}>
         {view.kind === 'security' && <SecurityCenter onOpenItem={openItem} onChanged={overview.reload} />}
         {view.kind === 'trash' && <TrashView vaults={vaults} onChanged={refresh} />}
+        {view.kind === 'ssh' && <SshAgentSection />}
         {view.kind === 'items' && (
           <>
             <ItemList
@@ -180,6 +183,7 @@ export function MainView() {
           setView({ kind: 'items', scope: { kind: 'vault', vaultId } });
         }}
       />
+      <SshConfirmMount />
       <ItemEditor
         mode={editor}
         vaults={vaults}

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/wailsapp/wails/v2"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/WayneNani/symbolon/desktop/internal/dbusapi"
 	"github.com/WayneNani/symbolon/desktop/internal/shell"
+	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
@@ -46,9 +48,14 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "symbolon-desktop:", err)
 		return 1
 	}
+	// Not dumpable and no core files (spec/09 SA-21): the app holds the vault and the agent's keys while unlocked.
+	if err := agentsock.Harden(); err != nil {
+		fmt.Fprintln(os.Stderr, "symbolon-desktop: process hardening failed:", err)
+	}
 	rt := &runtimeShell{}
 	app := vaultapp.New(vaultapp.Config{Dir: dir, Store: keyStore(dir), Net: vaultapp.NewClientConnector(nil),
-		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: "linux"})
+		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: "linux",
+		AgentSocket: agentSocket(), OnSSH: rt.emitSSH})
 	err = wails.Run(&options.App{
 		Title:     "Symbolon",
 		Width:     1100,
@@ -72,7 +79,7 @@ func run() int {
 			watchLock(ctx, app)
 		},
 		OnDomReady: func(context.Context) { installGuard() },
-		OnShutdown: func(context.Context) { app.Lock() },
+		OnShutdown: func(context.Context) { app.Shutdown() },
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "symbolon-desktop:", err)
@@ -95,6 +102,17 @@ func dataDir() (string, error) {
 		return "", err
 	}
 	return filepath.Join(h, ".local", "share", "symbolon-desktop"), nil
+}
+
+// agentSocket is the socket of the SSH agent (spec/09 SA-10): $XDG_RUNTIME_DIR/symbolon/ssh-agent.sock, the same
+// path as the CLI's agent (only one of them serves it, plan 2.12). Without XDG_RUNTIME_DIR the app runs no agent.
+func agentSocket() string {
+	p, err := agentsock.Path(os.Getenv, goruntime.GOOS)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "symbolon-desktop: no SSH agent:", err)
+		return ""
+	}
+	return p
 }
 
 // keyStore returns the key store (07 KS-1, KS-6): the Secret Service, or the file only with the explicit setting

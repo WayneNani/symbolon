@@ -298,3 +298,89 @@ type SecurityReport struct {
 	Devices        []DeviceView      `json:"devices"`
 	Events         []SecurityEvent   `json:"events"`
 }
+
+// SSHAgentStatus is getSshAgent: the app's SSH agent (spec/09, AP 2.12).
+type SSHAgentStatus struct {
+	// Available is false where the app runs no agent (no socket path, other platforms).
+	Available bool `json:"available"`
+	// Enabled is the user's switch; keys set to load stay set while it is off.
+	Enabled bool `json:"enabled"`
+	// Running reports an open socket.
+	Running bool `json:"running"`
+	// Socket is the path for SSH_AUTH_SOCK and IdentityAgent, null where the app runs no agent.
+	Socket *string `json:"socket"`
+	// Problem is "busy" (another agent serves the socket), "unavailable" (the socket could not be created) or
+	// "integrity" (the settings do not open, or a sync failed with an attack or revocation), else null.
+	Problem *string `json:"problem"`
+	// LoadedKeys is the number of keys in the agent.
+	LoadedKeys int `json:"loadedKeys"`
+}
+
+// SSHKeyInfo is getSshKey: the public side of an ssh-key item and how this device loads it.
+type SSHKeyInfo struct {
+	// KeyType is the SSH key type (ssh-ed25519, ecdsa-sha2-nistp256, ssh-rsa); empty when Problem is "invalid".
+	KeyType     string `json:"keyType"`
+	Fingerprint string `json:"fingerprint"`
+	// PublicKey is the authorized_keys line.
+	PublicKey string `json:"publicKey"`
+	Comment   string `json:"comment"`
+	// Problem is "invalid" (the item holds no loadable key), "key-changed" (the key differs from the one enabled on
+	// this device; it is not loaded until enabled again) or null.
+	Problem *string `json:"problem"`
+	// Available is false where the app runs no agent.
+	Available bool `json:"available"`
+	// Load is "off", "always" or "once" (until the app locks).
+	Load string `json:"load"`
+	// LifetimeMinutes drops the key this long after it was loaded; 0 keeps it until the app locks.
+	LifetimeMinutes int `json:"lifetimeMinutes"`
+	// OnDemand keeps the key listed while the app is locked; a signature request unlocks the app.
+	OnDemand bool `json:"onDemand"`
+	// Loaded reports whether the key is in the agent now.
+	Loaded bool `json:"loaded"`
+	// Confirm reports whether every signature asks first (always in the app; the item can require it too).
+	Confirm bool `json:"confirm"`
+}
+
+// SSHKeySettings is the input of setSshKey.
+type SSHKeySettings struct {
+	Load            string `json:"load"`
+	LifetimeMinutes int    `json:"lifetimeMinutes"`
+	OnDemand        bool   `json:"onDemand"`
+}
+
+// SSHLogEntry is one entry of getSshLog (SA-20).
+type SSHLogEntry struct {
+	At          string `json:"at"`
+	Fingerprint string `json:"fingerprint"`
+	// Title is the title of the item of a loaded key, null for other keys.
+	Title *string `json:"title"`
+	// Kind is "login", "signature" or "unknown" (the data was not recognised).
+	Kind        string `json:"kind"`
+	User        string `json:"user"`
+	Namespace   string `json:"namespace"`
+	Destination string `json:"destination"`
+	Forwarded   bool   `json:"forwarded"`
+	Program     string `json:"program"`
+	Allowed     bool   `json:"allowed"`
+	Reason      string `json:"reason"`
+}
+
+// SSHConfirmation is the open confirmation dialog of getSshConfirmation (SA-18). Kind, destination and namespace
+// come from the agent's own parse of the signed data (S16); the program is best effort and display only.
+type SSHConfirmation struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Comment     string `json:"comment"`
+	Fingerprint string `json:"fingerprint"`
+	// Kind is "login" or "signature".
+	Kind      string `json:"kind"`
+	User      string `json:"user"`
+	Namespace string `json:"namespace"`
+	// Destination is the fingerprint of the destination host key, empty without a session binding.
+	Destination string `json:"destination"`
+	Forwarded   bool   `json:"forwarded"`
+	Unbound     bool   `json:"unbound"`
+	Program     string `json:"program"`
+	// ExpiresAt is the ISO 8601 time at which the dialog counts as denied.
+	ExpiresAt string `json:"expiresAt"`
+}

@@ -191,7 +191,13 @@ func (b *Bindings) UpdateItem(itemID string, draft ItemDraft) error {
 }
 
 func (b *Bindings) write(fn func(ctx context.Context, s *session) error) error {
-	_, err := on(b, func(ctx context.Context, s *session) (struct{}, error) { return struct{}{}, fn(ctx, s) })
+	_, err := on(b, func(ctx context.Context, s *session) (struct{}, error) {
+		if err := fn(ctx, s); err != nil {
+			return struct{}{}, err
+		}
+		b.app.agentReloadLocked() // a changed, trashed or purged item changes the keys of the agent
+		return struct{}{}, nil
+	})
 	return err
 }
 
@@ -277,4 +283,56 @@ func (b *Bindings) ResolveAlert(alertID, decision string) error {
 		_, err := with(b.app, func(*session) (struct{}, error) { return struct{}{}, CodeNotFound })
 		return err
 	})
+}
+
+// GetSshAgent reports the app's SSH agent: on or off, socket, problem (spec/09, AP 2.12).
+func (b *Bindings) GetSshAgent() (SSHAgentStatus, error) {
+	return run(b, func(context.Context) (SSHAgentStatus, error) { return b.app.agentStatus() })
+}
+
+// SetSshAgentEnabled switches the app's SSH agent on or off.
+func (b *Bindings) SetSshAgentEnabled(enabled bool) error {
+	return do(b, func(context.Context) error { return b.app.setAgentEnabled(enabled) })
+}
+
+// GetSshKey returns the public side of an ssh-key item and how this device loads it.
+func (b *Bindings) GetSshKey(itemID string) (SSHKeyInfo, error) {
+	return run(b, func(context.Context) (SSHKeyInfo, error) { return b.app.sshKeyInfo(itemID) })
+}
+
+// SetSshKey sets how this device loads the key of an item (device-local, SA-7).
+func (b *Bindings) SetSshKey(itemID string, settings SSHKeySettings) error {
+	return do(b, func(context.Context) error { return b.app.setSSHKey(itemID, settings) })
+}
+
+// CopySshPublicKey copies the authorized_keys line of an ssh-key item.
+func (b *Bindings) CopySshPublicKey(itemID string) (CopyResult, error) {
+	return run(b, func(context.Context) (CopyResult, error) {
+		line, err := b.app.sshPublicKey(itemID)
+		if err != nil {
+			return CopyResult{}, err
+		}
+		return b.copy(line)
+	})
+}
+
+// GetSshLog returns the local signature log, newest first (SA-20).
+func (b *Bindings) GetSshLog() ([]SSHLogEntry, error) {
+	return run(b, func(context.Context) ([]SSHLogEntry, error) { return b.app.sshLog() })
+}
+
+// GetSshConfirmation returns the open confirmation dialog of the agent, null if there is none. It is the only
+// method that does not count as user activity: the UI calls it on every event of the agent, and a client of the
+// socket must not keep the app from locking by sending requests.
+func (b *Bindings) GetSshConfirmation() (*SSHConfirmation, error) {
+	c, err := b.app.sshConfirmation()
+	if err != nil {
+		return nil, codeOf(err)
+	}
+	return c, nil
+}
+
+// AnswerSshConfirmation answers the open dialog: "once", "ten-minutes" or "deny".
+func (b *Bindings) AnswerSshConfirmation(id, decision string) error {
+	return do(b, func(context.Context) error { return b.app.answerSSH(id, decision) })
 }

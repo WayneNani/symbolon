@@ -1,8 +1,10 @@
 # methods
 AddAttachment(string) (*AttachmentView, error)
+AnswerSshConfirmation(string, string) (error)
 AwaitPairing() (error)
 CancelPairing() (error)
 CopyField(string, string) (CopyResult, error)
+CopySshPublicKey(string) (CopyResult, error)
 CopyTotpCode(string) (CopyResult, error)
 CreateItem(string, ItemDraft) (string, error)
 GeneratePassword() (string, error)
@@ -14,6 +16,10 @@ GetLockState() (string, error)
 GetOverview() (Overview, error)
 GetSecurityReport() (SecurityReport, error)
 GetSetup() (Setup, error)
+GetSshAgent() (SSHAgentStatus, error)
+GetSshConfirmation() (*SSHConfirmation, error)
+GetSshKey(string) (SSHKeyInfo, error)
+GetSshLog() ([]SSHLogEntry, error)
 GetSyncStatus() (SyncStatus, error)
 GetTotpCode(string) (TotpCode, error)
 ListItems(ListQuery) ([]ItemSummary, error)
@@ -29,6 +35,8 @@ RevealDiffValue(string, uint64, uint64, string) (DiffValues, error)
 RevealField(string, string) (string, error)
 SaveAttachment(string, string) (bool, error)
 SetFavorite(string, bool) (error)
+SetSshAgentEnabled(bool) (error)
+SetSshKey(string, SSHKeySettings) (error)
 StartPairing(PairingRequest) (PairingCode, error)
 SyncNow() (SyncStatus, error)
 Unlock() (error)
@@ -56,6 +64,11 @@ PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
 RecoveryCodes {remaining: number, total: number}
+SSHAgentStatus {available: bool, enabled: bool, running: bool, socket: *string, problem: *string, loadedKeys: number}
+SSHConfirmation {id: string, title: string, comment: string, fingerprint: string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, unbound: bool, program: string, expiresAt: string}
+SSHKeyInfo {keyType: string, fingerprint: string, publicKey: string, comment: string, problem: *string, available: bool, load: string, lifetimeMinutes: number, onDemand: bool, loaded: bool, confirm: bool}
+SSHKeySettings {load: string, lifetimeMinutes: number, onDemand: bool}
+SSHLogEntry {at: string, fingerprint: string, title: *string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, program: string, allowed: bool, reason: string}
 SecurityAlert {id: string, kind: string, name: string, at: string}
 SecurityEvent {id: string, kind: string, subject: string, at: string, isNew: bool}
 SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}

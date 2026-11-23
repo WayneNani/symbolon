@@ -24,6 +24,8 @@
  *   server origin, the account handle and a device name, and shows the pairing code the backend returns.
  */
 
+import type { SshAgentBackend } from './ssh-types';
+
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
 export const ITEM_TYPES = ['login', 'note', 'totp', 'card', 'identity', 'ssh-key', 'api-key', 'file'] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
@@ -476,6 +478,9 @@ export interface VaultBackend {
 
   getSecurityReport(): Promise<SecurityReport>;
   resolveAlert(alertId: string, decision: AlertDecision): Promise<void>;
+
+  /** The SSH agent of the desktop app (ssh-types.ts). Optional: hosts without it show no SSH screens. */
+  readonly ssh?: SshAgentBackend | undefined;
 }
 
 export type BackendErrorCode =

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import methods from './desktop-methods.json';
+import type { SshAgentBackend } from './ssh-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
+import { SSH_EVENT } from './wails-ssh';
 
 /** A fake of the Wails globals: every bound method records its call and resolves with its name. */
 function fakeBound(): { bound: Bound; calls: [string, unknown[]][] } {
@@ -56,9 +58,46 @@ const cases: [keyof VaultBackend, string, unknown[]][] = [
   ['resolveAlert', 'ResolveAlert', ['a', 'confirm']],
 ];
 
+/** The SshAgentBackend methods (AP 2.12) and the arguments each one passes through. */
+const sshCases: [keyof SshAgentBackend, string, unknown[]][] = [
+  ['getAgent', 'GetSshAgent', []],
+  ['setAgentEnabled', 'SetSshAgentEnabled', [false]],
+  ['getKey', 'GetSshKey', ['i']],
+  ['setKey', 'SetSshKey', ['i', { load: 'always', lifetimeMinutes: 60, onDemand: true }]],
+  ['copyPublicKey', 'CopySshPublicKey', ['i']],
+  ['getLog', 'GetSshLog', []],
+  ['getConfirmation', 'GetSshConfirmation', []],
+  ['answerConfirmation', 'AnswerSshConfirmation', ['1', 'deny']],
+];
+
 describe('WailsBackend', () => {
   it('covers exactly the Go binding surface', () => {
-    expect([...cases.map((c) => c[1])].sort()).toEqual([...DESKTOP_METHODS].sort());
+    expect([...cases.map((c) => c[1]), ...sshCases.map((c) => c[1])].sort()).toEqual([...DESKTOP_METHODS].sort());
+  });
+
+  it.each(sshCases)('ssh.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const ssh = new WailsBackend(bound, noEvents).ssh as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(ssh[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it('follows SSH events', () => {
+    const { bound } = fakeBound();
+    let handler: (...data: unknown[]) => void = () => undefined;
+    const off = vi.fn();
+    const events: EventsOn = (name, cb) => {
+      expect(name).toBe(SSH_EVENT);
+      handler = cb;
+      return off;
+    };
+    const listener = vi.fn();
+    const unsubscribe = new WailsBackend(bound, events).ssh.onRequest(listener);
+    handler();
+    handler('anything');
+    expect(listener).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    expect(off).toHaveBeenCalled();
   });
 
   it.each(cases)('%s calls %s with its arguments', async (method, goName, args) => {

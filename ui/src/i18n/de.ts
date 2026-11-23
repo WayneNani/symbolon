@@ -1,9 +1,12 @@
+import { deSsh } from './de-ssh';
+
 /**
  * German message catalogue (the reference catalogue). Placeholders are written {name}. Keys ending in ".one" and
  * ".other" are plural forms chosen by Intl.PluralRules. Another language is a second object of type Messages.
  */
 export const de = {
   'meta.locale': 'de-DE',
+  ...deSsh,
 
   'app.preview': 'Vorschau mit Beispieldaten – nicht für echte Geheimnisse',
   'app.loading': 'Wird geladen …',

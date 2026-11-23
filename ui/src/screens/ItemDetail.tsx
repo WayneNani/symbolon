@@ -21,6 +21,7 @@ import { useAsync } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
 import { useReveal } from '../lib/useReveal';
 import { HistoryDialog } from './HistoryDialog';
+import { SshKeySection } from './SshKeyPanel';
 
 export interface ItemDetailProps {
   itemId: string;
@@ -118,6 +119,7 @@ function Detail({
       {supported ? (
         <>
           <Fields item={item} />
+          {item.type === 'ssh-key' && <SshKeySection itemId={item.id} />}
           <Attachments item={item} editable={editable} onReload={onReload} />
         </>
       ) : (

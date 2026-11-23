@@ -16,6 +16,14 @@ func TestAllowMessage(t *testing.T) {
 		{`C{"name":":wails:ClipboardGetText","name":"vaultapp.Bindings.GetItem"}`, true},  // decoded as the bound call
 		{`C{"NAME":"vaultapp.Bindings.Lock"}`, true},                                      // case-insensitive like Wails
 		{`C{"name":"vaultapp.Bindings."}`, false},
+		// The SSH agent's calls (AP 2.12) pass; names that are no exported method of the bindings do not.
+		{`C{"name":"vaultapp.Bindings.GetSshConfirmation","args":[],"callbackID":"2"}`, true},
+		{`C{"name":"vaultapp.Bindings.AnswerSshConfirmation","args":["1","once"],"callbackID":"3"}`, true},
+		{`C{"name":"vaultapp.Bindings.SetSshKey","args":["v:i",{"load":"always"}],"callbackID":"4"}`, true},
+		{`C{"name":"vaultapp.Bindings.GetSshAgent"}`, true},
+		{`C{"name":"vaultapp.Bindings.Shutdown"}`, false},
+		{`C{"name":"vaultapp.Bindings.copy"}`, false},
+		{`C{"name":"vaultapp.Bindings.getSshKey"}`, false},
 		{`C{"name":"vaultapp.Bindings.a.b"}`, false},
 		{`C{"name":"vaultapp.Bindings.x:y"}`, false},
 		{`C{"name":"main.App.Quit"}`, false},

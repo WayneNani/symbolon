@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/sshlocal"
 )
 
 // Local data of the desktop app (07 §2.4). One directory, mode 0700, files 0600 (sync.FileStore):
@@ -22,6 +23,8 @@ import (
 //	            saved device (07 CS-11, CS-12)
 //	favorites   the favourites, sealed under K_state (07 KS-8)
 //	sync/state  the client state of core/sync under K_state (07 §3)
+//	ssh-agent   the SSH agent's key settings of this device, sealed under K_state (07 CS-11, 09 SA-7)
+//	ssh-log     the local signature log, sealed under K_state (07 CS-11, 09 SA-20)
 //
 // The platform secret is not in the directory: the key store keeps it (internal/keystore).
 const (
@@ -67,7 +70,8 @@ func (a *App) createDirs() error {
 // pairing left behind (there is no device record yet, so nothing of value is lost).
 func (a *App) resetDirs() error {
 	return errors.Join(os.RemoveAll(filepath.Join(a.cfg.Dir, dirSync)),
-		os.RemoveAll(filepath.Join(a.cfg.Dir, fileFavorites)), a.createDirs())
+		os.RemoveAll(filepath.Join(a.cfg.Dir, fileFavorites)), os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileSettings)),
+		os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileLog)), a.createDirs())
 }
 
 func (a *App) loadRecord() (*record, error) {

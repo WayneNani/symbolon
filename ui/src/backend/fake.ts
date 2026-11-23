@@ -1,3 +1,4 @@
+import { FakeSsh } from './fake-ssh';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
 import { sampleData, type FakeData, type FakeItem } from './sample';
@@ -45,6 +46,8 @@ export interface FakeOptions {
   keyStore?: KeyStoreKind | null;
   /** Sync status reported before the first syncNow. */
   sync?: Partial<SyncStatus>;
+  /** The SSH agent (SshAgentBackend); false leaves it out like a host without it. Default true. */
+  ssh?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -71,6 +74,8 @@ export class FakeBackend implements VaultBackend {
   readonly saved: { itemId: string; attachmentId: string }[] = [];
   /** Test hook: the next file dialogs are cancelled by the "user" (addAttachment null, saveAttachment false). */
   cancelDialogs = false;
+  /** The SSH agent with no key loaded (spec/09), unless the options leave it out. */
+  readonly ssh: FakeSsh | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -94,6 +99,16 @@ export class FakeBackend implements VaultBackend {
     this.clipboardSeconds = options.clipboardSeconds ?? 30;
     this.setupKind = options.setup ?? 'ready';
     this.keyStore = options.keyStore === undefined ? 'secret-service' : options.keyStore;
+    this.ssh =
+      options.ssh === false
+        ? undefined
+        : new FakeSsh({
+            locked: () => this.state === 'locked',
+            item: (itemId) => this.live().find((item) => item.detail.id === itemId)?.detail,
+            onLockChange: (listener) => this.onLockChange(listener),
+            now: this.now,
+            clipboardSeconds: this.clipboardSeconds,
+          });
     this.sync = {
       state: 'ok',
       lastSync: new Date(this.now() - 120_000).toISOString(),

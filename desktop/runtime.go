@@ -7,8 +7,12 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-// lockEvent is the event the UI's WailsBackend listens to (onLockChange).
-const lockEvent = "symbolon:lock"
+// Events the UI's WailsBackend listens to: lock changes (onLockChange) and the SSH agent (onSshRequest: a
+// confirmation dialog opened or closed, or a sign request waits for the unlock).
+const (
+	lockEvent = "symbolon:lock"
+	sshEvent  = "symbolon:ssh"
+)
 
 // runtimeShell implements the platform interfaces of vaultapp with the Wails runtime. The runtime needs the
 // context Wails passes to OnStartup; bindings are only called after it.
@@ -52,4 +56,18 @@ func (r *runtimeShell) emitLock(state string) {
 	if ctx := r.context(); ctx != nil {
 		runtime.EventsEmit(ctx, lockEvent, state)
 	}
+}
+
+// emitSSH tells the UI that the SSH agent's dialog changed. When the agent needs the user the window comes to the
+// front, so that the confirmation dialog (or the lock screen during an unlock on demand) is seen before it runs out.
+func (r *runtimeShell) emitSSH(attention bool) {
+	ctx := r.context()
+	if ctx == nil {
+		return
+	}
+	if attention {
+		runtime.WindowUnminimise(ctx)
+		runtime.WindowShow(ctx)
+	}
+	runtime.EventsEmit(ctx, sshEvent)
 }

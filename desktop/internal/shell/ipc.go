@@ -2,7 +2,10 @@ package shell
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
+
+	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
 // BoundPrefix is the call name prefix of the bound object (Wails v2 names calls "<package>.<type>.<method>").
@@ -16,7 +19,8 @@ const BoundPrefix = "vaultapp.Bindings."
 //   - "runtime:ready", sent once by the runtime at start;
 //   - log ("L…") and event ("E…") messages: the app registers no Go event listeners;
 //   - calls ("C" + JSON) whose name, decoded exactly as Wails decodes it (encoding/json, the last duplicate key
-//     wins), is a method of the bound object.
+//     wins), is a method of the bound object (the exported methods of vaultapp.Bindings, which Wails binds: the
+//     surface pinned by its golden test, including the SSH agent's calls of AP 2.12).
 func AllowMessage(msg string) bool {
 	switch {
 	case msg == "runtime:ready":
@@ -43,8 +47,18 @@ func boundCall(payload string) bool {
 	if !ok {
 		return false
 	}
-	return method != "" && !strings.ContainsAny(method, ".:")
+	return boundMethods[method]
 }
+
+// boundMethods are the names Wails binds for vaultapp.Bindings: its exported methods.
+var boundMethods = func() map[string]bool {
+	t := reflect.TypeFor[*vaultapp.Bindings]()
+	m := map[string]bool{}
+	for i := range t.NumMethod() {
+		m[t.Method(i).Name] = true
+	}
+	return m
+}()
 
 // Kind names the kind of an IPC message for a log line without its content: the first byte, or "" for none.
 func Kind(msg string) string {

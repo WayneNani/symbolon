@@ -54,6 +54,12 @@ type Config struct {
 	ClipboardTimeout time.Duration
 	// Platform is "linux", "mac", "windows" or "android".
 	Platform string
+	// AgentSocket is the socket path of the SSH agent (spec/09 SA-10, AP 2.12); "" means the app runs no agent.
+	AgentSocket string
+	// OnSSH is called when the state of the SSH agent's dialog changes: attention is true when the agent needs the
+	// user (a confirmation dialog opened, a sign request waits for the unlock) and false when a dialog closed. It
+	// must not call back into the App synchronously.
+	OnSSH func(attention bool)
 	// Storage is the key storage the device registers (DV-2): logs.StorageHardware when the key store keeps the
 	// platform secret behind a hardware key with user authentication (Android Keystore, 07 §2.5), else ""
 	// (logs.StorageSoftware).
@@ -72,6 +78,7 @@ type App struct {
 	idle    Timer
 	idleGen uint64
 	status  syncState
+	agent   *agentHost // nil without AgentSocket
 }
 
 // syncState is what getSyncStatus reports between syncs.
@@ -95,10 +102,15 @@ func New(cfg Config) *App {
 	if cfg.OnLock == nil {
 		cfg.OnLock = func(string) {}
 	}
+	if cfg.OnSSH == nil {
+		cfg.OnSSH = func(bool) {}
+	}
 	if cfg.Storage == "" {
 		cfg.Storage = logs.StorageSoftware
 	}
-	return &App{cfg: cfg, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout}}
+	a := &App{cfg: cfg, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout}}
+	a.agent = newAgentHost(a)
+	return a
 }
 
 func (a *App) now() uint64 { return uint64(a.cfg.Clock.Now().Unix()) } //nolint:gosec // G115: the clock is after 1970
@@ -131,6 +143,7 @@ func (a *App) lockLocked() bool {
 	if a.s == nil {
 		return false
 	}
+	a.agentLockLocked()
 	a.s.wipe()
 	a.s = nil
 	return true
@@ -282,6 +295,7 @@ func (a *App) syncLocked(ctx context.Context) {
 	if err == nil {
 		a.status.last = a.cfg.Clock.Now()
 	}
+	a.agentSyncedLocked(err)
 }
 
 // Sync syncs now.

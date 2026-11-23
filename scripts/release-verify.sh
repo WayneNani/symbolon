@@ -38,8 +38,8 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 cd - >/dev/null
 
-echo "== rebuilding locally (make release-binaries) and comparing"
-make release-binaries >/dev/null
+echo "== rebuilding locally (make release-binaries, version ${tag#v}) and comparing"
+SYMBOLON_VERSION="${tag#v}" make release-binaries >/dev/null
 fail=0
 for bin in out/release/linux_*/*; do
   plat="$(basename "$(dirname "$bin")")"
@@ -72,4 +72,9 @@ Next (offline signature, touch and PIN on the YubiKey):
     -s $dir/assets/SHA256SUMS.sig < $dir/assets/SHA256SUMS
   gh release upload $tag $dir/assets/SHA256SUMS.sig --repo $repo
 Then approve the "publish" job of the release workflow (environment "release"), or re-run it if it already failed.
+
+After the release is published, add it to the update repository (docs/release.md, "Update-Metadaten"):
+  go run ./cmd/symbolon-tuf release -dir release/tuf -tag $tag -assets $dir/assets -expires 90d
+  go run ./cmd/symbolon-tuf sign -dir release/tuf -key ~/.ssh/id_ed25519_sk_symbolon_tuf_targets release/tuf/<n>.targets.json
+and open a pull request with release/tuf/<n>.targets.json; the workflow tuf publishes it after the merge.
 EOF

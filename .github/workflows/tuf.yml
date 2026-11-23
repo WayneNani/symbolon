@@ -1,0 +1,88 @@
+# TUF update repository (spec/16 §4, docs/release.md "Update-Metadaten"): builds the site from the offline-signed
+# files in release/tuf/ (roots, targets), signs a new snapshot and timestamp with the online key (environment
+# tuf-online, secret TUF_ONLINE_KEY), checks the site with the client workflow (shipped root = 1.root.json) and
+# deploys it to GitHub Pages (custom domain updates.symbolon.tools). Daily, because the timestamp expires after one
+# day, and on every change of release/tuf/ on the default branch.
+#
+# The online key can only re-sign what the offline targets role signed: a compromised CI cannot ship a version
+# (spec/16 UP-0). Before the root ceremony (no release/tuf/1.root.json) the job does nothing.
+name: tuf
+
+on:
+  push:
+    branches: [main]
+    paths: ["release/tuf/**"]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: tuf
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Sign snapshot and timestamp, verify the site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: tuf-online
+    permissions:
+      contents: read # checkout
+    outputs:
+      ready: ${{ steps.ready.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Is there a root yet?
+        id: ready
+        run: |
+          if [ -f release/tuf/1.root.json ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::release/tuf/1.root.json does not exist yet (root ceremony, docs/release.md); nothing to publish"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Sign snapshot and timestamp (ssh-keygen -Y sign), verify the site
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          TUF_ONLINE_KEY: ${{ secrets.TUF_ONLINE_KEY }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/tuf-online"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$TUF_ONLINE_KEY" > "$key"
+          mkdir -p site/metadata
+          go run ./cmd/symbolon-tuf publish -dir release/tuf -out site/metadata -key "$key"
+          go run ./cmd/symbolon-tuf verify -site site/metadata -root release/tuf/1.root.json \
+            -release-signers release/allowed_signers
+          printf 'updates.symbolon.tools\n' > site/CNAME
+          touch site/.nojekyll
+          chmod -R a+rX site
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          path: site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: publish
+    if: needs.publish.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      pages: write # deploy
+      id-token: write # Pages deployment token
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

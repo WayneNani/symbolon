@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Symbolon: two halves of a token that fit together (the symbolon of antiquity). -->
+  <rect x="8" y="8" width="112" height="112" rx="24" fill="#1f3a5f"/>
+  <path d="M40 34h28l-8 14 10 10-10 10 8 14 -8 12H40z" fill="#f2c14e"/>
+  <path d="M88 34H68l-8 14 10 10-10 10 8 14 -8 12h28z" fill="#e8eef5"/>
+</svg>

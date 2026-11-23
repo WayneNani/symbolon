@@ -78,7 +78,9 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Build linux/amd64 and linux/arm64 (scripts/build-release.sh)
-        run: make release-binaries
+        env:
+          TAG: ${{ github.ref_name }}
+        run: SYMBOLON_VERSION="${TAG#v}" make release-binaries
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries

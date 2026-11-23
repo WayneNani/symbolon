@@ -437,6 +437,40 @@ symbolon share-link revoke 3fa2c1d4                        # mindestens 8 Hex-Zi
   käme aber nicht an den Inhalt. Er liefert allerdings auch die Empfängerseite aus; wer misstrauisch ist, vergleicht
   sie mit `share/SHA256SUMS` des Releases.
 
+## Notfallzugriff: k von n Vertrauenspersonen (spec/12)
+
+Vertrauenspersonen sind andere Konten, deren Sicherheitsnummer du verglichen hast (`contact verify`). Gemeinsam
+(mindestens `k ≥ 2`) können sie nach einer Wartezeit dein Konto übernehmen, wenn du nicht widersprichst.
+
+```sh
+# Inhaberin Alice
+symbolon emergency setup --trustee bob --trustee carol --trustee dave --threshold 2 --wait 14d
+symbolon emergency status                 # eigene Einrichtung, offene Anfragen, gehaltene Anteile
+symbolon emergency veto 3fa2c1d4          # Widerspruch: entfernt den Notfallzugriff und rotiert die Schlüssel
+symbolon emergency revoke                 # Notfallzugriff beenden (auch zum Ändern: danach neu einrichten)
+
+# Vertrauensperson Bob
+symbolon emergency request alice          # Alice wird benachrichtigt und kann widersprechen
+symbolon emergency combine 3fa2c1d4 --into ~/alice-symbolon   # nach den Freigaben: neues Gerät für Alices Konto
+SYMBOLON_HOME=~/alice-symbolon symbolon confirm --history
+
+# Vertrauensperson Carol
+symbolon emergency approve 3fa2c1d4       # erst nach der Wartezeit auf diesem Gerät, nach Rückfrage
+```
+
+- Die Wartezeit (3 bis 90 Tage, Standard 14) zählt **jedes Gerät einer Vertrauensperson selbst** ab dem Moment, in
+  dem es die Anfrage zum ersten Mal gesehen hat (jeder Lauf mit Sync zeigt offene Anfragen). Zeitangaben des
+  Servers zählen nicht.
+- Vor dem Freigeben fragt die CLI, ob du die Inhaberin persönlich oder telefonisch erreicht hast. Ist sie wohlauf,
+  gib nicht frei und sag ihr Bescheid.
+- Alice sieht jede offene Anfrage bei jedem Lauf als Warnung. Ihr Widerspruch entfernt die Notfall-Autorität und
+  rotiert die Kontoschlüssel: Anteile, die die Vertrauenspersonen halten, sind danach wertlos.
+- `combine` setzt die Anteile nur auf Bobs Gerät zusammen und legt in einem leeren Verzeichnis ein **unbestätigtes**
+  Gerät für Alices Konto an (wie `recover`). Alices Geräte melden das bei jedem Lauf.
+- **Ehrlich:** Ein bösartiger Server kann einen Widerspruch vor Vertrauenspersonen zurückhalten, die ihn noch nicht
+  gesehen haben. Deshalb die Rückfrage vor dem Freigeben; `k` Vertrauenspersonen, die zusammenarbeiten, können immer
+  übernehmen (spec/12 §9).
+
 ## SSH-Schlüssel (spec/09)
 
 SSH-Schlüssel sind Einträge vom Typ `ssh-key`. Der private Schlüssel bleibt Ende-zu-Ende verschlüsselt im Tresor.

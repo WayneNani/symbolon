@@ -1,0 +1,262 @@
+package main
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+var requestRE = regexp.MustCompile(`request ([0-9a-f]{8})`)
+
+// family creates accounts in one org whose members verified each other's safety numbers.
+func family(t *testing.T, w *world, handles ...string) []*cli {
+	t.Helper()
+	cs := make([]*cli, len(handles))
+	for i, h := range handles {
+		cs[i] = w.cli()
+		cs[i].initAccount(h)
+	}
+	cs[0].must("", "org", "create", "family")
+	for _, c := range cs[1:] {
+		inv := invitationRE.FindString(cs[0].must("", "org", "invite", "family"))
+		c.must("", "org", "join", inv)
+		cs[0].must("y\n", "org", "admit", "family")
+	}
+	for i, a := range cs {
+		for j, b := range cs {
+			if i == j {
+				continue
+			}
+			sn := safetyRE.FindStringSubmatch(a.must("", "contact", "add", handles[j]))
+			a.must("", "contact", "verify", handles[j], sn[1])
+			_ = b
+		}
+	}
+	return cs
+}
+
+// TestEmergencyCommands: setup with verified trustees, a request, the owner's warning, approval only after the
+// waiting period on the trustee's clock and after the out-of-band question, combination into a new unconfirmed
+// device of the owner's account (12 EA-11…EA-25).
+func TestEmergencyCommands(t *testing.T) {
+	w := newWorld(t)
+	// dave owns the org: alice only a member, so her new device has no org log to re-anchor (see OI-83)
+	cs := family(t, w, "dave", "alice", "bob", "carol")
+	d, a, b, c := cs[0], cs[1], cs[2], cs[3]
+
+	a.fail("invalid usage", "", "emergency")
+	a.fail("invalid usage", "", "emergency", "frob")
+	a.fail("invalid usage", "", "emergency", "status", "extra")
+	a.fail("key escrow", "", "emergency", "setup", "--trustee", "bob", "--threshold", "1")
+	a.fail("at least --threshold", "", "emergency", "setup", "--trustee", "bob")
+	for _, wait := range []string{"2d", "91d", "x", "", "99999999999"} {
+		a.fail("--wait", "", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", wait)
+	}
+	a.fail("not found", "", "emergency", "setup", "--trustee", "bob", "--trustee", "nobody")
+	// an unverified trustee: eve is only a tofu contact
+	e := w.cli()
+	e.initAccount("eve")
+	inv := invitationRE.FindString(d.must("", "org", "invite", "family"))
+	e.must("", "org", "join", inv)
+	d.must("y\n", "org", "admit", "family")
+	a.must("", "contact", "add", "eve")
+	a.fail("verify every trustee", "y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "eve")
+	a.fail("declined", "n\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol")
+	out := a.must("y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "3d")
+	if !strings.Contains(out, "2 of 2 trustees") || !strings.Contains(out, "set up") {
+		t.Fatalf("setup: %s", out)
+	}
+	a.fail("already set up", "", "emergency", "setup", "--trustee", "bob", "--trustee", "carol")
+	if out := a.must("", "emergency", "status"); !strings.Contains(out, "Your emergency access: 2 of ") ||
+		!strings.Contains(out, "bob") || !strings.Contains(out, "carol") || !strings.Contains(out, "waiting period 3 days") {
+		t.Fatalf("owner status: %s", out)
+	}
+	if out := b.must("", "emergency", "status"); !strings.Contains(out, "You are a trustee of alice") ||
+		!strings.Contains(out, "You have not set up") {
+		t.Fatalf("trustee status: %s", out)
+	}
+	if out := d.must("", "emergency", "status"); strings.Contains(out, "trustee") {
+		t.Fatalf("non-trustee status: %s", out)
+	}
+
+	// requests: dave is no trustee; bob requests
+	d.fail("not a trustee", "y\n", "emergency", "request", "alice")
+	b.fail("declined", "n\n", "emergency", "request", "alice")
+	out = b.must("y\n", "emergency", "request", "alice")
+	id := requestRE.FindStringSubmatch(out)
+	if id == nil {
+		t.Fatalf("request: %s", out)
+	}
+	r := a.run("", "emergency", "status")
+	if !strings.Contains(r.out, "OPEN against YOUR account") || !strings.Contains(r.err, "WARNING") {
+		t.Fatalf("owner warning: %+v", r)
+	}
+	if out := b.must("", "emergency", "status"); !strings.Contains(out, "yours; combine") {
+		t.Fatalf("requester status: %s", out)
+	}
+	if r := c.run("", "item", "list"); !strings.Contains(r.err, "you may approve from") {
+		t.Fatalf("trustee notice: %+v", r)
+	}
+	c.fail("no single emergency request", "", "emergency", "approve", "ffffffff")
+	c.fail("not against your account", "", "emergency", "veto", id[1])
+	c.fail("waiting period", "", "emergency", "approve", id[1])
+	b.fail("shares do not reconstruct", "", "emergency", "combine", id[1], "--into", t.TempDir())
+	w.clock += 3*day - 5
+	c.fail("waiting period", "", "emergency", "approve", id[1])
+	w.clock += 5
+	c.fail("declined", "n\n", "emergency", "approve", id[1])
+	out = c.must("y\n", "emergency", "approve", id[1])
+	if !strings.Contains(out, "reach alice in person or by phone") || !strings.Contains(out, "released") {
+		t.Fatalf("approve: %s", out)
+	}
+	if out := c.must("", "emergency", "status"); !strings.Contains(out, "you released your share") {
+		t.Fatalf("released status: %s", out)
+	}
+
+	// combine into a new directory
+	b.fail("invalid usage", "", "emergency", "combine", id[1])
+	b.fail("needs --into", "", "emergency", "combine", id[1], "--name", "x")
+	b.fail("already", "", "emergency", "combine", id[1], "--into", b.home)
+	b.fail("names another account", "", "emergency", "combine", id[1], "--into", t.TempDir(), "--handle", "carol")
+	into := t.TempDir()
+	out = b.must("", "emergency", "combine", id[1], "--into", into, "--name", "heir")
+	if !strings.Contains(out, "Emergency access to alice activated") || !strings.Contains(out, "UNCONFIRMED") {
+		t.Fatalf("combine: %s", out)
+	}
+	heir := &cli{w: w, home: into}
+	out = heir.must("I recognise this history\n", "confirm", "--history")
+	if !strings.Contains(out, "emergency") {
+		t.Logf("history: %s", out)
+	}
+	if out := heir.must("", "devices"); !strings.Contains(out, "heir") {
+		t.Fatalf("heir devices: %s", out)
+	}
+	if r := a.run("", "devices"); !strings.Contains(r.out, "emergency") || !strings.Contains(r.err, "emergency access to your account was used") {
+		t.Fatalf("owner devices: %+v", r)
+	}
+}
+
+// TestEmergencyVeto: the owner vetoes a request: the emergency authority is removed and the keys rotate; the
+// trustees cannot approve or combine any more, and the owner can set it up again.
+func TestEmergencyVeto(t *testing.T) {
+	w := newWorld(t)
+	cs := family(t, w, "alice", "bob", "carol")
+	a, b, c := cs[0], cs[1], cs[2]
+	a.fail("no emergency access", "y\n", "emergency", "revoke")
+	a.must("y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "3d")
+	id := requestRE.FindStringSubmatch(b.must("y\n", "emergency", "request", "alice"))[1]
+	a.fail("declined", "n\n", "emergency", "veto", id)
+	out := a.must("y\n", "emergency", "veto", id)
+	if !strings.Contains(out, "Emergency access removed and account keys rotated") {
+		t.Fatalf("veto: %s", out)
+	}
+	if out := a.must("", "emergency", "status"); !strings.Contains(out, "You have not set up") {
+		t.Fatalf("status after veto: %s", out)
+	}
+	w.clock += 4 * day
+	c.fail("no single emergency request", "y\n", "emergency", "approve", id) // the server dropped the setup
+	b.fail("", "", "emergency", "combine", id, "--into", t.TempDir())
+	if out := b.must("", "emergency", "status"); strings.Contains(out, "You are a trustee of alice") {
+		t.Fatalf("trustee status after veto: %s", out)
+	}
+	a.must("y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "90d")
+	sh, err := w.srv.Session(w.handles["bob"]).ListEmergencyShares(context.Background())
+	if err != nil || len(sh) != 1 {
+		t.Fatalf("shares %v %v", sh, err)
+	}
+	// the server lost the setup: revoking still removes the authority
+	if err := w.srv.Session(w.handles["alice"]).DeleteEmergencySetup(context.Background(), sh[0].Authority); err != nil {
+		t.Fatal(err)
+	}
+	a.must("y\n", "emergency", "revoke")
+	l := a.must("", "devices")
+	if strings.Count(l, "REMOVED") < 2 {
+		t.Fatalf("devices: %s", l)
+	}
+	_ = logs.MinEmergencyWait
+}
+
+// emergencyBase is a world with alice's setup (trustees bob and carol, 3 days) and bob's request, the waiting
+// period passed for carol. dave owns the org.
+func emergencyBase(t *testing.T) (w *world, a, b, c *cli, id string) {
+	t.Helper()
+	w = newWorld(t)
+	cs := family(t, w, "dave", "alice", "bob", "carol")
+	a, b, c = cs[1], cs[2], cs[3]
+	a.must("y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "3d")
+	id = requestRE.FindStringSubmatch(b.must("y\n", "emergency", "request", "alice"))[1]
+	c.must("", "emergency", "status") // first sight
+	w.clock += 3 * day
+	return w, a, b, c, id
+}
+
+// TestEmergencyFaults: every transport call and every store write of the emergency commands fails once; each
+// failure is reported, and the operation succeeds when run again (fresh sweeps, docs/engineering.md 5).
+func TestEmergencyFaults(t *testing.T) {
+	base, a, b, c, id := emergencyBase(t)
+	for _, f := range []fault{faultCall, faultSave} {
+		freshSweep(t, f, base, func(w *world) result { return w.of(a).run("", "emergency", "status") })
+		freshSweep(t, f, base, func(w *world) result { return w.of(c).run("y\n", "emergency", "approve", id) })
+		freshSweep(t, f, base, func(w *world) result { return w.of(a).run("y\n", "emergency", "veto", id) })
+		freshSweep(t, f, base, func(w *world) result { return w.of(b).run("y\n", "emergency", "request", "alice") })
+	}
+	approved := base.fork(t)
+	approved.of(c).must("y\n", "emergency", "approve", id)
+	for _, f := range []fault{faultCall, faultSave} {
+		freshSweep(t, f, approved, func(w *world) result {
+			return w.of(b).run("", "emergency", "combine", id, "--into", t.TempDir())
+		})
+	}
+	fresh := newWorld(t)
+	cs := family(t, fresh, "dave", "alice", "bob", "carol")
+	for _, f := range []fault{faultCall, faultSave} {
+		freshSweep(t, f, fresh, func(w *world) result {
+			return w.of(cs[1]).run("y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "3d")
+		})
+	}
+}
+
+// TestEmergencyEdges: argument errors, an unconfirmed device, a server-side veto, a failing or lying recovery
+// fetch during the combination.
+func TestEmergencyEdges(t *testing.T) {
+	w, a, b, c, id := emergencyBase(t)
+	a.fail("flag provided but not defined", "", "emergency", "setup", "--bogus")
+	a.fail("flag provided but not defined", "", "emergency", "status", "--bogus")
+	b.fail("flag provided but not defined", "", "emergency", "combine", "--bogus")
+	b.fail("invalid usage", "", "emergency", "combine", "--into", t.TempDir())
+	b.fail("not found", "y\n", "emergency", "request", "nobody")
+	c.must("y\n", "emergency", "approve", id)
+
+	w.anonErr = errInjected
+	b.fail("injected", "", "emergency", "combine", id, "--into", t.TempDir())
+	w.anonErr = nil
+	w.recoveryTamper = func(m *sync.RecoveryMaterial) { m.Entries = append(m.Entries, []byte{0xff}) }
+	b.fail("", "", "emergency", "combine", id, "--into", t.TempDir())
+	w.recoveryTamper = func(m *sync.RecoveryMaterial) { m.Entries = m.Entries[1:] }
+	b.fail("", "", "emergency", "combine", id, "--into", t.TempDir())
+	w.recoveryTamper = nil
+
+	into := t.TempDir()
+	b.must("", "emergency", "combine", id, "--into", into)
+	heir := &cli{w: w, home: into}
+	heir.fail("unconfirmed", "y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol")
+	heir.fail("unconfirmed", "y\n", "emergency", "revoke")
+
+	// a veto the server records without the owner's removal (shown, and not warned about)
+	alice := w.handles["alice"]
+	rs, err := w.srv.Session(alice).ListEmergencyRequests(context.Background())
+	if err != nil || len(rs) != 1 {
+		t.Fatalf("requests: %v %v", rs, err)
+	}
+	if err := w.srv.Session(alice).VetoEmergencyRequest(context.Background(), rs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	r := c.run("", "emergency", "status")
+	if !strings.Contains(r.out, ": vetoed") || strings.Contains(r.err, "approve") {
+		t.Fatalf("vetoed status: %+v", r)
+	}
+}

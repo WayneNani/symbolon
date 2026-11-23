@@ -2,6 +2,15 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-11-23 (AP 3.6 Notfallzugriff)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Was das Geheimnis freischaltet | Eine **Notfall-Autorität** im Konto-Log (Art `emergency`), höchstens eine aktive; sie darf nur `add-authority` eines Geräts signieren (AL-14). Eingeschränkter Lesezugriff auf ausgewählte Tresore als spätere Option (OI-81) | Beide Fälle (Nachlass, Zugang für jemanden ohne Gerät und Codes) brauchen den persönlichen Tresor, der keine Freigaben kennt (VL-2); ein zweiter Schlüsselbaum müsste von jeder Rotation gepflegt werden. Jede Nutzung über das Lesen hinaus hinterlässt einen gemeldeten Eintrag | 7.7, spec 12 §1 |
+| Wartezeit | Jedes Gerät einer Vertrauensperson zählt sie **selbst** ab der eigenen ersten Sicht (im Client-Zustand); 3 bis 90 Tage, Standard 14; der Server prüft sie zusätzlich | Server-Zeit und Zeit in der Anfrage wären Behauptungen; ein Server kann nur verzögern, nicht verkürzen (M9 S3) | 7.7, spec 12 §5 |
+| Widerspruch | Entfernen der Notfall-Autorität plus Rotation, mit jeder Autorität möglich; ein Server-Vermerk zusätzlich | Wirkt kryptografisch für die Zukunft (M9 F1) und ist im Konto-Log signiert; einen zurückgehaltenen Widerspruch fängt die verpflichtende Rückfrage auf einem anderen Weg ab (dokumentierte Grenze L1) | 7.7, spec 12 §6 |
+| Zusammensetzen | Nur im Client der anfragenden Vertrauensperson, danach wie Wiederherstellung mit Code in ein neues, leeres Verzeichnis (unbestätigtes Gerät) | Kein Anteil im Klartext beim Server; vorhandene Wiederherstellungswege statt neuer | 7.7, spec 12 §7 |
+
 ## 2026-11-23 (AP 3.1 mobile Schnittstelle, AP 3.4 Android-App)
 
 | Thema | Entscheidung | Begründung | Konzept |

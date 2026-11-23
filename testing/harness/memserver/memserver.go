@@ -793,5 +793,15 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 		c.former[id] = maps.Clone(f)
 	}
 	c.quota = s.quota
+	for k, st := range s.emSetups {
+		cp := *st
+		cp.shares = append([]sync.EmergencyShareUpload(nil), st.shares...)
+		c.emSetups[k] = &cp
+	}
+	for id, r := range s.emRequests {
+		cp := *r
+		cp.releases = append([]sync.EmergencyRelease(nil), r.releases...)
+		c.emRequests[id] = &cp
+	}
 	return c
 }

@@ -438,6 +438,22 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	envs := recoveryEnvelopes(l, mat)
+	err = joinInto(ctx, e, h, joinTarget{server: *server, handle: *handle, name: *name, account: mat.Account},
+		func(o account.Options) (*account.Device, *account.Output, error) {
+			return account.Recover(mat.Account, account.RecoveryParams{Served: entries, Envelopes: envs, Code: code}, o)
+		})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(e.stdout, "Confirm it: run 'symbolon confirm' here and 'symbolon confirm --accept' on another device,")
+	fmt.Fprintln(e.stdout, "or 'symbolon confirm --history' if you have no other device.")
+	return nil
+}
+
+// recoveryEnvelopes keys the served AK envelopes by the entry they name and their recipient (AK-3); envelopes
+// without a log position, with a recipient that is no kid or naming an entry beyond the log are left out.
+func recoveryEnvelopes(l *logs.AccountLog, mat sync.RecoveryMaterial) account.Envelopes {
 	envs := account.Envelopes{}
 	for _, env := range mat.Envelopes {
 		if env.LogSeq == nil {
@@ -452,24 +468,36 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 		}
 		envs[account.EnvelopeKey{Entry: en.Hash(), Recipient: crypto.Kid(env.Recipient)}] = env.Payload
 	}
+	return envs
+}
+
+// joinTarget names the account a new device joins and the device record it gets.
+type joinTarget struct {
+	server, handle, name string
+	account              logs.ID
+}
+
+// joinInto creates a device in the empty data directory h with join (a recovery code, 05 §4, or the emergency
+// secret, 12 EA-25): the joining authority signs the session in and certifies it for the new device (05 §4 step
+// 7), the add-authority entry and its envelope are published and the device is saved, unconfirmed.
+func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
+	join func(account.Options) (*account.Device, *account.Output, error)) error {
 	ps, err := h.platformSecret()
 	if err != nil {
 		return err
 	}
-	d, out, err := account.Recover(mat.Account, account.RecoveryParams{Served: entries, Envelopes: envs, Code: code},
-		options(ps, norm.NFC.String(*name), e.clock))
+	d, out, err := join(options(ps, norm.NFC.String(t.name), e.clock))
 	if err != nil {
 		return err
 	}
 	k := kek(ps, d.Authority())
-	// The recovery authority signs the session in and certifies it for the new device (05 §4 step 7).
 	rid, _ := d.RecoveryAuthority()
-	conn, err := e.net.SignIn(ctx, *server, mat.Account, rid, d.RecoverySigner())
+	conn, err := e.net.SignIn(ctx, t.server, t.account, rid, d.RecoverySigner())
 	if err != nil {
 		return err
 	}
-	x := &device{e: e, h: h, f: &deviceFile{V: deviceVersion, Server: *server, Handle: *handle, Account: mat.Account,
-		Name: norm.NFC.String(*name), Authority: d.Authority()}, kek: k, d: d, conn: conn}
+	x := &device{e: e, h: h, f: &deviceFile{V: deviceVersion, Server: t.server, Handle: t.handle, Account: t.account,
+		Name: norm.NFC.String(t.name), Authority: d.Authority()}, kek: k, d: d, conn: conn}
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes (kek)
 	x.f.StateKey = wrap
@@ -489,8 +517,6 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Recovered. This device: %s, UNCONFIRMED (read-only until confirmed).\n", shortID(d.Authority()))
-	fmt.Fprintln(e.stdout, "Confirm it: run 'symbolon confirm' here and 'symbolon confirm --accept' on another device,")
-	fmt.Fprintln(e.stdout, "or 'symbolon confirm --history' if you have no other device.")
 	return nil
 }
 

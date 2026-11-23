@@ -14,6 +14,7 @@ specification in `spec/`.
 | `core/sync` | Client-side sync state, freshness (rollback/fork detection) |
 | `core/sharelink` | External share links (spec/08): link format, key schedule, meta and content, Create/Opener (strict package) |
 | `core/health` | Password health (spec/10): strength estimate, reuse via keyed hashes, Pwned Passwords range parser and encrypted cache, TOTP/passkey site list (strict package, no I/O; the range request is an injected fetcher) |
+| `core/emergency` | Emergency access (spec/12): share envelopes, activation requests, the trustee's release decision with the waiting period on its own clock and the veto, release envelopes, combination (strict package, no I/O) |
 | `core/sshagent` | Read-only SSH agent (spec/09): protocol, session bindings, rules per request, lock, lifetime, confirmation cache (strict package, no operating-system code) |
 | `core/autofill` | Matching of item URLs against the app or web page of an autofill request (spec/04 §1.2 AF-1…AF-7): exact host, port and scheme rules, `androidapp://` ids (strict package, no I/O) |
 | `core/importer` | Import and export of foreign formats (spec/11): KDBX, 1pux, Bitwarden, CSV, CXF, PuTTY parsers with limits before allocation, the worker stream and its validation (strict package, no I/O; runs only in the import worker) |

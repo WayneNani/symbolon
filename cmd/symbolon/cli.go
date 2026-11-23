@@ -153,6 +153,7 @@ func commands() map[string]command {
 		"machine":    {cmdMachine, "machine init|approve|accept|status"},
 		"share-link": {cmdShareLink, "share-link create|list|revoke: links for people outside the instance"},
 		"account":    {cmdAccount, "account export|delete: export everything, delete the account (GDPR)"},
+		"emergency":  {cmdEmergency, "emergency setup|status|revoke|veto|request|approve|combine: k-of-n emergency access"},
 		"health":     {cmdHealth, "health [--no-network] [--json]: weak, reused, exposed and old passwords; hibp on|off"},
 		"ssh-key":    {cmdSSHKey, sshKeyUsage + ": SSH keys in the vault (docs/cli.md)"},
 		"ssh":        {cmdSSH, "ssh git-setup <item> [--repo]: sign Git commits with a vault key through the agent"},

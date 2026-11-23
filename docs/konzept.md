@@ -504,8 +504,12 @@ Alles in diesem Abschnitt kommt mit dem Team in Phase 3 (Review D).
   Audit.
 - **Notfallzugriff:** Shamir k-von-n mit k ≥ 2 Vertrauenspersonen. Die Anteile gehen per Signcryption an deren
   geprüfte Identitäten. Zusammengesetzt werden sie erst nach einer Wartezeit; in dieser Zeit kann der Inhaber
-  widersprechen. Eine einzelne Vertrauensperson reicht nie. Die genaue Spezifikation und ein Modell kommen vor dem
-  Arbeitspaket.
+  widersprechen. Eine einzelne Vertrauensperson reicht nie. **Stand (AP 3.6, umgesetzt):** Normativ ist
+  [spec/12-emergency-access.md](../spec/12-emergency-access.md), Modell M9 ist gerechnet. Das geteilte Geheimnis ist
+  eine eigene Notfall-Autorität im Konto-Log, die nur ein Gerät hinzufügen darf; die Wartezeit zählt jedes Gerät
+  einer Vertrauensperson selbst ab der eigenen ersten Sicht; der Widerspruch entfernt die Autorität und rotiert die
+  Schlüssel. Einen Widerspruch, den der Server zurückhält, kann kein Protokoll erzwingen: Deshalb fragt die CLI vor
+  jeder Freigabe nach einer Rückfrage beim Inhaber auf einem anderen Weg.
 
 ### 7.8 Freigabe-Links für Menschen ohne Konto
 

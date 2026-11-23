@@ -281,6 +281,7 @@ func (x *device) refresh(ctx context.Context) error {
 	if err := x.gossip(ctx); err != nil {
 		return err
 	}
+	x.emergencyNotice(ctx)
 	return x.save()
 }
 

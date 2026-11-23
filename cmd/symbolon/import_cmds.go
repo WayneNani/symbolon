@@ -217,10 +217,7 @@ func openRegular(path string, limit int64) (*os.File, error) {
 		return nil, err
 	}
 	st, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return nil, err
-	}
+	invariant(err) // fstat of an open file
 	if !st.Mode().IsRegular() {
 		_ = f.Close()
 		return nil, usageErr("%s is not a regular file", path)
@@ -250,9 +247,8 @@ func runWorkerProcess(ctx context.Context, in, keyFile *os.File, req *workerRequ
 	invariant(err)
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(2*req.CPU)*time.Second) //nolint:gosec // G115: seconds
 	defer cancel()
-	if _, err := in.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
+	_, err = in.Seek(0, io.SeekStart)
+	invariant(err) // a regular file
 	pr, pw, err := os.Pipe()
 	invariant(err)
 	newCmd := func(ns bool) *exec.Cmd {

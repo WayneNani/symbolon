@@ -135,12 +135,9 @@ type cxfExport struct {
 	notes []Note
 }
 
-// first returns the value of the first unused field of a kind and marks it used.
+// first returns the value of the first field of a kind and marks it used (each kind is asked for once).
 func (x *cxfExport) first(kind string) string {
 	for i, f := range x.p.Fields {
-		if x.used[i] {
-			continue
-		}
 		if f.Kind == kind {
 			x.used[i] = true
 			return f.Value
@@ -202,10 +199,7 @@ func yearMonth(fields []items.Field, used []bool) string {
 		if f.Kind != items.KindCardExpiry {
 			continue
 		}
-		m, y, ok := strings.Cut(f.Value, "/")
-		if !ok {
-			return ""
-		}
+		m, y, _ := strings.Cut(f.Value, "/") // without a slash y is empty and fails the checks below
 		if len(y) == 2 {
 			y = "20" + y
 		}

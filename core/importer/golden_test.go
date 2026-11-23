@@ -253,6 +253,24 @@ skip "Gone" in the trash, recycle bin or deleted partial=false
           "title": "V",
           "items": [
             {
+              "item": "Bw"
+            },
+            {
+              "item": "CA"
+            },
+            {
+              "item": "CQ"
+            },
+            {
+              "item": "Cg"
+            },
+            {
+              "item": "Cw"
+            },
+            {
+              "item": "DA"
+            },
+            {
               "item": "AQ"
             },
             {
@@ -274,6 +292,116 @@ skip "Gone" in the trash, recycle bin or deleted partial=false
         }
       ],
       "items": [
+        {
+          "id": "Bw",
+          "title": "Full card",
+          "credentials": [
+            {
+              "number": {
+                "fieldType": "concealed-string",
+                "value": "4111"
+              },
+              "pin": {
+                "fieldType": "concealed-string",
+                "value": "0000"
+              },
+              "type": "credit-card",
+              "verificationNumber": {
+                "fieldType": "concealed-string",
+                "value": "123"
+              }
+            }
+          ]
+        },
+        {
+          "id": "CA",
+          "title": "Key",
+          "credentials": [
+            {
+              "keyComment": "laptop",
+              "keyType": "ssh-ed25519",
+              "privateKey": "<key>",
+              "type": "ssh-key"
+            }
+          ]
+        },
+        {
+          "id": "CQ",
+          "title": "Key without comment",
+          "credentials": [
+            {
+              "keyType": "ssh-ed25519",
+              "privateKey": "<key>",
+              "type": "ssh-key"
+            }
+          ]
+        },
+        {
+          "id": "Cg",
+          "title": "Full API",
+          "scope": {
+            "urls": [
+              "https://api.example"
+            ],
+            "androidApps": []
+          },
+          "credentials": [
+            {
+              "key": {
+                "fieldType": "concealed-string",
+                "value": "k"
+              },
+              "type": "api-key",
+              "url": {
+                "fieldType": "string",
+                "value": "https://api.example"
+              },
+              "username": {
+                "fieldType": "string",
+                "value": "u"
+              }
+            }
+          ]
+        },
+        {
+          "id": "Cw",
+          "title": "Full identity",
+          "credentials": [
+            {
+              "given": {
+                "fieldType": "string",
+                "value": "G"
+              },
+              "surname": {
+                "fieldType": "string",
+                "value": "F"
+              },
+              "type": "person-name"
+            },
+            {
+              "streetAddress": {
+                "fieldType": "string",
+                "value": "Street 1"
+              },
+              "type": "address"
+            }
+          ]
+        },
+        {
+          "id": "DA",
+          "title": "Passkey",
+          "credentials": [
+            {
+              "credentialId": "AQ",
+              "key": "<key>",
+              "rpId": "example.org",
+              "type": "passkey",
+              "userDisplayName": "u",
+              "userHandle": "Ag",
+              "username": "u"
+            }
+          ]
+        },
         {
           "id": "AQ",
           "title": "L",
@@ -417,6 +545,19 @@ skip "Gone" in the trash, recycle bin or deleted partial=false
 `
 
 	goldenExportCSV = `vault,type,title,username,password,url,totp,notes,tags
+V,card,Full card,,,,,"card-number: 4111
+card-cvv: 123
+pin: 0000",
+V,ssh-key,Key,,,,,"ssh-private-key: <private key>
+
+passphrase: unused
+ssh-public-key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMKt3wp8buUuG0VQpgGxWdf5wHMgY+VPraYO/Qhl1kJz laptop",
+V,ssh-key,Key without comment,,,,,"ssh-private-key: <private key>",
+V,api-key,Full API,u,,https://api.example,,api-key: k,
+V,identity,Full identity,,,,,"given-name: G
+family-name: F
+address: Street 1",
+V,login,Passkey,,,,,,
 V,login,L,u,p,"https://a.example
 https://b.example",otpauth://totp/I:A?issuer=I&secret=AEBA,"n
 

@@ -3,6 +3,7 @@ package importer
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -129,12 +130,27 @@ func TestYearMonth(t *testing.T) {
 	}
 }
 
-// goldenVaults are export inputs without random key material.
-func goldenVaults() []ExportVault {
+// goldenVaults are export inputs with fixed key material (core/crypto test keys).
+func goldenVaults(t *testing.T) []ExportVault {
 	f := func(kind, label, value string) items.Field {
 		return items.Field{Kind: kind, Label: label, Value: value}
 	}
+	ssh := sshFixtureKey(t)
+	pk := passkeyFixture(t)
 	return []ExportVault{{ID: []byte{1}, Name: "V", Items: []ExportItem{
+		{ID: []byte{7}, Plain: &items.Plain{Type: items.TypeCard, Title: "Full card", Fields: []items.Field{
+			f(items.KindCardNumber, "", "4111"), f(items.KindCardCVV, "", "123"), f(items.KindPIN, "", "0000")}}},
+		{ID: []byte{8}, Plain: &items.Plain{Type: items.TypeSSHKey, Title: "Key", Fields: []items.Field{
+			f(items.KindSSHPrivateKey, "", ssh.MarshalOpenSSH("", nil)), f(items.KindPassphrase, "", "unused"),
+			f(items.KindSSHPublicKey, "", ssh.AuthorizedKey("laptop"))}}},
+		{ID: []byte{9}, Plain: &items.Plain{Type: items.TypeSSHKey, Title: "Key without comment", Fields: []items.Field{
+			f(items.KindSSHPrivateKey, "", ssh.MarshalOpenSSH("", nil))}}},
+		{ID: []byte{10}, Plain: &items.Plain{Type: items.TypeAPIKey, Title: "Full API", URLs: []string{"https://api.example"},
+			Fields: []items.Field{f(items.KindAPIKey, "", "k"), f(items.KindUsername, "", "u")}}},
+		{ID: []byte{11}, Plain: &items.Plain{Type: items.TypeIdentity, Title: "Full identity", Fields: []items.Field{
+			f(items.KindGivenName, "", "G"), f(items.KindFamilyName, "", "F"), f(items.KindAddress, "", "Street 1")}}},
+		{ID: []byte{12}, Plain: &items.Plain{Type: items.TypeLogin, Title: "Passkey", Passkey: &items.Passkey{CredentialID: []byte{1},
+			RPID: "example.org", UserHandle: []byte{2}, UserName: "u", PrivateKey: pk}}},
 		{ID: []byte{1}, Plain: &items.Plain{Type: items.TypeLogin, Title: "L", URLs: []string{"https://a.example", "https://b.example"},
 			Tags: []string{"t"}, Notes: "n", Fields: []items.Field{f(items.KindPassword, "", "p"), f(items.KindUsername, "", "u"),
 				f(items.KindUsername, "", "u2"), f(items.KindDate, "Born", "2000-01-01")},
@@ -150,14 +166,26 @@ func goldenVaults() []ExportVault {
 }
 
 func TestExportGolden(t *testing.T) {
-	doc, notes := ExportCXF(ExportAccount{ID: []byte{9}, Handle: "h"}, goldenVaults(), 7)
-	golden(t, "export-cxf", string(doc)+"\n", goldenExportCXF)
+	doc, notes := ExportCXF(ExportAccount{ID: []byte{9}, Handle: "h"}, goldenVaults(t), 7)
+	golden(t, "export-cxf", redactKeys(string(doc))+"\n", goldenExportCXF)
 	if len(notes) != 0 {
 		t.Fatalf("%+v", notes)
 	}
-	csv, notes := ExportCSV(goldenVaults())
-	golden(t, "export-csv", string(csv), goldenExportCSV)
-	if len(notes) != 3 {
+	csv, notes := ExportCSV(goldenVaults(t))
+	golden(t, "export-csv", redactKeys(string(csv)), goldenExportCSV)
+	if len(notes) != 8 {
 		t.Fatalf("%+v", notes)
 	}
+}
+
+var (
+	pemKeyRE  = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`)
+	jsonKeyRE = regexp.MustCompile(`"(privateKey|key)": "[^"]*"`)
+)
+
+// redactKeys replaces private key material in an export by placeholders (keys are checked by the round-trip
+// tests; the goldens stay free of key material).
+func redactKeys(s string) string {
+	s = pemKeyRE.ReplaceAllString(s, "<private key>")
+	return jsonKeyRE.ReplaceAllString(s, `"$1": "<key>"`)
 }

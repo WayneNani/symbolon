@@ -69,11 +69,21 @@ func cmdImportWorker(_ context.Context, e *env, args []string) error {
 	}
 	ns := e.getenv(sandbox.EnvNamespaces) == "1"
 	apply := func(l sandbox.Limits) (string, error) {
-		lv, err := sandbox.Apply(l, ns)
+		lv, err := workerApply(l, ns)
 		return lv.String(), err
 	}
-	return runWorker(e.stdin, os.NewFile(workerFD, "import"), os.NewFile(keyFileFD, "key-file"), e.stdout, apply)
+	in, kf := workerFiles()
+	return runWorker(e.stdin, in, kf, e.stdout, apply)
 }
+
+// workerApply and workerFiles are the sandbox and the inherited descriptors of the worker; tests replace them to
+// run the worker command inside the test process.
+var (
+	workerApply = sandbox.Apply
+	workerFiles = func() (in, keyFile *os.File) {
+		return os.NewFile(workerFD, "import"), os.NewFile(keyFileFD, "key-file")
+	}
+)
 
 // errWorkerRequest reports a request the worker cannot read.
 const errWorkerRequest cliError = "invalid import worker request"

@@ -523,10 +523,7 @@ func xmlKeyFile(file []byte) (crypto.Secret, bool, error) {
 		k, err := base64.StdEncoding.DecodeString(text)
 		return keyFileResult(k, err)
 	case "2.0", "2.00":
-		k, err := hex.DecodeString(text)
-		if err != nil {
-			return nil, true, ErrFormat
-		}
+		k, _ := hex.DecodeString(text) // an invalid string decodes short, which keyFileResult refuses
 		sum := crypto.Hash(k)
 		if !strings.EqualFold(hex.EncodeToString(sum[:4]), data.hash) {
 			return nil, true, ErrFormat

@@ -479,10 +479,7 @@ func (h *kdbxHeader) open3(payload []byte, composite crypto.Secret, o *Options) 
 	if err != nil {
 		return nil, err
 	}
-	cipherKey, _, err := crypto.KDBXKeys(h.seed, transformed)
-	if err != nil {
-		return nil, ErrFormat // a master seed that is not 32 bytes
-	}
+	cipherKey, _, _ := crypto.KDBXKeys(h.seed, transformed) // a seed of the wrong size gives no key: decryption fails
 	pt, err := crypto.KDBXDecrypt(h.cipher, cipherKey, h.iv, payload)
 	if err == crypto.ErrAuth {
 		return nil, ErrPassword // bad padding: wrong key

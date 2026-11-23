@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -306,4 +307,65 @@ func TestDupKey(t *testing.T) {
 	if quoteArg("it's") != `'it'\''s'` {
 		t.Fatal("quote")
 	}
+}
+
+// TestImportWorkerCommand runs the worker command in this process with a fake sandbox and injected descriptors.
+func TestImportWorkerCommand(t *testing.T) { // not parallel: replaces package variables
+	in, err := os.Open(tempFile(t, "in.csv", []byte("title\nx\n")))
+	noErr(t, err)
+	defer func() { _ = in.Close() }()
+	oldApply, oldFiles := workerApply, workerFiles
+	defer func() { workerApply, workerFiles = oldApply, oldFiles }()
+	var gotNS bool
+	workerApply = func(_ sandbox.Limits, ns bool) (sandbox.Level, error) { gotNS = ns; return sandbox.Level{}, nil }
+	workerFiles = func() (*os.File, *os.File) { return in, nil }
+	req, _ := cbor.Marshal(workerRequest{V: 1, Format: importer.FormatCSV, CPU: 1, Files: 8})
+	var out, errb bytes.Buffer
+	e := &env{stdin: bytes.NewReader(req), stdout: &out, stderr: &errb,
+		getenv: func(k string) string { return map[string]string{envWorker: "1", sandbox.EnvNamespaces: "1"}[k] }}
+	noErr(t, cmdImportWorker(context.Background(), e, nil))
+	sr, err := importer.ReadStream(&out, importer.DefaultStreamLimits)
+	noErr(t, err)
+	if len(sr.Result.Items) != 1 || !gotNS || !strings.HasPrefix(sr.Isolation, "reduced") {
+		t.Fatalf("%+v %v", sr, gotNS)
+	}
+	if err := cmdImportWorker(context.Background(), e, []string{"x"}); !errors.Is(err, errUsage) {
+		t.Fatal(err)
+	}
+	failing := errors.New("read")
+	if err := runWorker(iotestErr{failing}, nil, nil, &out, nil); !errors.Is(err, failing) {
+		t.Fatal(err)
+	}
+}
+
+type iotestErr struct{ err error }
+
+func (r iotestErr) Read([]byte) (int, error) { return 0, r.err }
+
+// TestImportExportFaults: every transport, storage and read failure during an import or export ends with a message
+// (fresh sweeps, docs/engineering.md).
+func TestImportExportFaults(t *testing.T) {
+	t.Parallel()
+	base := newWorld(t)
+	a := base.cli()
+	a.initAccount("alice")
+	a.must("", "item", "add", "--type", "note", "--title", "existing")
+	csv := tempFile(t, "in.csv", []byte(importCSV))
+	pux := tempFile(t, "in.1pux", onePUX(t))
+	dir := t.TempDir()
+	n := 0
+	for _, f := range []fault{faultCall, faultSave, faultLoad, faultRead} {
+		freshSweep(t, f, base, func(w *world) result { return w.of(a).run("", "import", csv) })
+		freshSweep(t, f, base, func(w *world) result { return w.of(a).run("", "import", pux) })
+		freshSweep(t, f, base, func(w *world) result {
+			n++
+			return w.of(a).run("plaintext\n", "export", "--format", "csv", "--out", filepath.Join(dir, fmt.Sprintf("o%d", n)))
+		})
+	}
+	// an item outside the schema is not exported
+	base.readAlienAt = 0
+	freshSweep(t, faultAlien, base, func(w *world) result {
+		n++
+		return w.of(a).run("plaintext\n", "export", "--format", "cxf", "--out", filepath.Join(dir, fmt.Sprintf("a%d", n)))
+	})
 }

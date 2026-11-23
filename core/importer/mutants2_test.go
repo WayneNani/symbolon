@@ -193,7 +193,7 @@ func TestXMLKeyFileErrors(t *testing.T) {
 		t.Fatal("root A")
 	}
 	cases := map[string]error{
-		`<KeyFile><Meta><Version>2.0</Version></Meta><Key><Data Hash="00">zz</Data></Key></KeyFile>`:  ErrFormat,
+		`<KeyFile><Meta><Version>2.0</Version></Meta><Key><Data Hash="00">zz</Data></Key></KeyFile>`:   ErrFormat,
 		`<KeyFile><Meta><Version>2.0</Version></Meta><Key><Data Hash="00">0000</Data></Key></KeyFile>`: ErrFormat,
 		`<KeyFile><Meta><Version>3.0</Version></Meta></KeyFile>`:                                       ErrUnsupported,
 		`<KeyFile><Meta><Version>1.0</Version></Meta><Key><Data>!</Data></Key></KeyFile>`:              ErrFormat,

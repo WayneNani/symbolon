@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// External share links (spec/08 §5, migration 00010). The store never sees the link key or the password; it keeps
+// External share links (spec/08 §5, migration 00007). The store never sees the link key or the password; it keeps
 // meta, ciphertext and verifier, and app.open_share_link counts views and deletes the ciphertext with the last one.
 
 // Share-link states as ListShareLinks reports them.

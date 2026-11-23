@@ -1,0 +1,243 @@
+//go:build linux
+
+package sandbox
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"runtime"
+	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+)
+
+// Start starts the worker in new user, network, mount and IPC namespaces (its own uid and gid mapped to 0 inside,
+// so that it may mount and chroot there before it drops every capability). If the kernel refuses unprivileged
+// namespaces, it starts the worker without them. It reports whether the namespaces were used.
+func Start(newCmd NewCmd) (*exec.Cmd, bool, error) {
+	cmd := newCmd(true)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWNS | syscall.CLONE_NEWIPC,
+		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+		GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
+		Pdeathsig:   syscall.SIGKILL,
+	}
+	err := cmd.Start()
+	if err == nil {
+		return cmd, true, nil
+	}
+	if !namespaceRefused(err) {
+		return nil, false, err
+	}
+	cmd = newCmd(false)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	if err := cmd.Start(); err != nil {
+		return nil, false, err
+	}
+	return cmd, false, nil
+}
+
+// namespaceRefused reports the errors of a kernel without unprivileged user namespaces (sysctls, seccomp policies
+// of containers, exhausted namespace counts).
+func namespaceRefused(err error) bool {
+	for _, e := range []error{syscall.EPERM, syscall.EINVAL, syscall.ENOSPC, syscall.EACCES, syscall.ENOSYS} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// Apply confines the calling process. It must run before the worker reads its input. The steps the worker can
+// always perform (no-new-privs, not dumpable, resource limits) are mandatory; the others are best effort and
+// reported in the level. The calling goroutine stays locked to its thread, so that per-thread restrictions cover the
+// parsing when they cannot be applied to every thread (a binary built with cgo).
+func Apply(l Limits, namespaces bool) (Level, error) {
+	runtime.LockOSThread()
+	lv := Level{Namespaces: namespaces}
+	if namespaces {
+		lv.EmptyRoot = emptyRoot() == nil
+		lv.NoCaps = dropCapabilities() == nil
+	}
+	all, err := everyThread(unix.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0)
+	if err != nil {
+		return lv, err
+	}
+	lv.NoNewPrivs, lv.AllThreads = true, all
+	lv.Landlock, lv.AllThreads = landlock(all)
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		return lv, err
+	}
+	if err := setLimits(l); err != nil {
+		return lv, err
+	}
+	lv.Limits = true
+	return lv, nil
+}
+
+// everyThread runs a system call on every thread of the process; with cgo, where that is not possible, only on the
+// calling (locked) thread. It reports whether every thread was covered.
+func everyThread(trap, a1, a2, a3 uintptr) (bool, error) {
+	_, _, e := syscall.AllThreadsSyscall(trap, a1, a2, a3)
+	if e == 0 {
+		return true, nil
+	}
+	if e != syscall.ENOTSUP {
+		return false, e
+	}
+	_, _, e = syscall.RawSyscall(trap, a1, a2, a3)
+	if e != 0 {
+		return false, e
+	}
+	return false, nil
+}
+
+// emptyRoot replaces the root of the worker's mount namespace by an empty, read-only tmpfs mounted over /tmp (or /
+// itself where /tmp does not exist), so that no file of the host can be named.
+func emptyRoot() error {
+	if err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""); err != nil {
+		return err
+	}
+	dir := "/tmp"
+	if _, err := os.Stat(dir); err != nil {
+		dir = "/"
+	}
+	flags := uintptr(unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC | unix.MS_RDONLY)
+	if err := unix.Mount("tmpfs", dir, "tmpfs", flags, "size=4k,nr_inodes=2,mode=0555"); err != nil {
+		return err
+	}
+	if err := unix.Chdir(dir); err != nil {
+		return err
+	}
+	if err := unix.Chroot("."); err != nil {
+		return err
+	}
+	return unix.Chdir("/")
+}
+
+// dropCapabilities empties the bounding set and the effective, permitted and inheritable sets (of every thread
+// where possible) and locks root's special treatment off, so that no capability of the user namespace remains.
+func dropCapabilities() error {
+	for c := uintptr(0); c <= 63; c++ {
+		_ = unix.Prctl(unix.PR_CAPBSET_DROP, c, 0, 0, 0) // capabilities above the kernel's last one fail: ignored
+	}
+	// SECBIT_NOROOT, _LOCKED, SECBIT_NO_SETUID_FIXUP, _LOCKED, SECBIT_KEEP_CAPS_LOCKED (linux/securebits.h)
+	bits := uintptr(1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<5)
+	if err := unix.Prctl(unix.PR_SET_SECUREBITS, bits, 0, 0, 0); err != nil {
+		return err
+	}
+	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var data [2]unix.CapUserData
+	_, err := everyThread(unix.SYS_CAPSET, uintptr(unsafe.Pointer(&hdr)), uintptr(unsafe.Pointer(&data[0])), 0) //nolint:gosec // G103: capset takes pointers
+	return err
+}
+
+// Landlock rights (include/uapi/linux/landlock.h) by ABI version.
+const (
+	llFSv1    = 0x1fff // execute … make_sym
+	llRefer   = unix.LANDLOCK_ACCESS_FS_REFER
+	llTrunc   = unix.LANDLOCK_ACCESS_FS_TRUNCATE
+	llIoctl   = unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
+	llUnix    = unix.LANDLOCK_ACCESS_FS_RESOLVE_UNIX
+	llTCP     = unix.LANDLOCK_ACCESS_NET_BIND_TCP | unix.LANDLOCK_ACCESS_NET_CONNECT_TCP
+	llUDP     = unix.LANDLOCK_ACCESS_NET_BIND_UDP | unix.LANDLOCK_ACCESS_NET_CONNECT_SEND_UDP
+	llScope   = unix.LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | unix.LANDLOCK_SCOPE_SIGNAL
+	llVersion = unix.LANDLOCK_CREATE_RULESET_VERSION
+	llTSync   = unix.LANDLOCK_RESTRICT_SELF_TSYNC
+)
+
+// rulesetAttr is struct landlock_ruleset_attr up to ABI 6 (the kernel takes its size as the version).
+type rulesetAttr struct {
+	fs, net, scoped uint64
+}
+
+// landlockAttr returns the ruleset attribute for an ABI version (every right the version knows, nothing allowed)
+// and its size; extra adds the rights of newer kernels (pathname Unix sockets, UDP), which older ones refuse.
+func landlockAttr(abi int, extra bool) (rulesetAttr, uintptr) {
+	attr := rulesetAttr{fs: llFSv1}
+	size := unsafe.Sizeof(attr.fs)
+	if abi >= 2 {
+		attr.fs |= llRefer
+	}
+	if abi >= 3 {
+		attr.fs |= llTrunc
+	}
+	if abi >= 4 {
+		attr.net = llTCP
+		size = unsafe.Sizeof(attr.fs) + unsafe.Sizeof(attr.net)
+	}
+	if abi >= 5 {
+		attr.fs |= llIoctl
+	}
+	if abi >= 6 {
+		attr.scoped = llScope
+		size = unsafe.Sizeof(attr)
+	}
+	if extra {
+		attr.fs |= llUnix
+		attr.net |= llUDP
+	}
+	return attr, size
+}
+
+// landlock restricts the process (or the calling thread) with a ruleset that allows nothing. It returns the ABI
+// version in force (0 if Landlock is unavailable) and whether every thread is covered.
+func landlock(all bool) (int, bool) {
+	v, _, e := syscall.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, llVersion)
+	if e != 0 {
+		return 0, all
+	}
+	abi := int(v) //nolint:gosec // G115: a small version number
+	fd, ok := landlockRuleset(abi)
+	if !ok {
+		return 0, all
+	}
+	defer func() { _ = unix.Close(fd) }()
+	if _, _, e := syscall.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, uintptr(fd), llTSync, 0); e == 0 {
+		return abi, true // every thread, with the kernel's thread synchronisation
+	}
+	covered, err := everyThread(unix.SYS_LANDLOCK_RESTRICT_SELF, uintptr(fd), 0, 0)
+	if err != nil {
+		return 0, all
+	}
+	return abi, covered
+}
+
+// landlockRuleset creates the ruleset, first with the rights of newer kernels, then without them.
+func landlockRuleset(abi int) (int, bool) {
+	for _, extra := range []bool{true, false} {
+		attr, size := landlockAttr(abi, extra)
+		fd, _, e := syscall.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), size, 0) //nolint:gosec // G103: the ruleset attribute
+		if e == 0 {
+			return int(fd), true //nolint:gosec // G115: a descriptor
+		}
+	}
+	return -1, false
+}
+
+// setLimits sets the resource limits (IE-6): CPU time, address space (not under the race detector, which reserves
+// terabytes of address space), no files written, no core dumps, few descriptors.
+func setLimits(l Limits) error {
+	set := []struct {
+		res       int
+		cur, hard uint64
+		on        bool
+	}{
+		{unix.RLIMIT_CPU, l.CPUSeconds, l.CPUSeconds + 1, true},
+		{unix.RLIMIT_AS, l.Memory, l.Memory, l.Memory > 0 && !raceEnabled},
+		{unix.RLIMIT_FSIZE, 0, 0, true},
+		{unix.RLIMIT_CORE, 0, 0, true},
+		{unix.RLIMIT_NOFILE, l.Files, l.Files, true},
+	}
+	for _, s := range set {
+		if !s.on {
+			continue
+		}
+		if err := unix.Setrlimit(s.res, &unix.Rlimit{Cur: s.cur, Max: s.hard}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

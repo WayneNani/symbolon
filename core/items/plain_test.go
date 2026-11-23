@@ -197,3 +197,24 @@ func TestMust(t *testing.T) {
 	}()
 	must(0, errors.New("x"))
 }
+
+func TestAllowsKeyAndKind(t *testing.T) {
+	cases := []struct {
+		typ, key string
+		want     bool
+	}{
+		{TypeLogin, "totp", true}, {TypeLogin, "ssh", false}, {TypeSSHKey, "ssh", true}, {TypeNote, "urls", false},
+		{TypeAPIKey, "urls", true}, {TypeLogin, "trashed", false}, {"unknown", "title", false},
+	}
+	for _, c := range cases {
+		if got := AllowsKey(c.typ, c.key); got != c.want {
+			t.Errorf("AllowsKey(%s, %s) = %v", c.typ, c.key, got)
+		}
+	}
+	if !AllowsKind(TypeLogin, KindPassword) || AllowsKind(TypeNote, KindPassword) || AllowsKind("unknown", KindText) {
+		t.Fatal("AllowsKind")
+	}
+	if !AllowsKind(TypeCard, KindText) {
+		t.Fatal("common kinds")
+	}
+}

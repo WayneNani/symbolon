@@ -101,7 +101,8 @@ func TestAttack_LP01_AdminReset(t *testing.T) {
 
 // kdfScenario is BW07/LP04/DL04: no server-supplied KDF parameter is read anywhere. Statically, no package in core/
 // imports a password KDF except the share-link password helper (crypto.PBKDF2, spec/08 §3), whose only caller is
-// core/sharelink with the format constant sharelink.Iterations, and no Transport method carries anything but opaque
+// core/sharelink with the format constant sharelink.Iterations, and the KDFs of imported files (spec/11 IE-7), whose
+// only callers are in core/importer, and no Transport method carries anything but opaque
 // bytes, ids, positions and cursors. Dynamically, a parameter the server rewrites in a served object (the epoch in
 // an item header) is rejected. The share-meta part of the rows (a meta with a KDF parameter is rejected) is in
 // TestRule_A13_ShareLink.
@@ -109,13 +110,24 @@ func kdfScenario(t *testing.T) {
 	forbidden := []string{"crypto/pbkdf2", "golang.org/x/crypto/argon2", "golang.org/x/crypto/scrypt",
 		"golang.org/x/crypto/bcrypt", "golang.org/x/crypto/pbkdf2"}
 	pbkdf2Helper := filepath.Join("..", "..", "core", "crypto", "caeadgcm.go")
+	// The KDFs of imported files (spec/11 IE-7) take their parameters from a file the user imports, never from the
+	// server; their only callers are in core/importer (checked below).
+	importKDF := filepath.Join("..", "..", "core", "crypto", "legacy.go")
 	coreImports(t, func(path, imp string) {
 		for _, f := range forbidden {
-			if imp == f && (imp != "crypto/pbkdf2" || path != pbkdf2Helper) {
+			if imp == f && (imp != "crypto/pbkdf2" || (path != pbkdf2Helper && path != importKDF)) {
 				t.Errorf("%s imports %s", path, imp)
 			}
 		}
 	})
+	importer := filepath.Join("..", "..", "core", "importer") + string(filepath.Separator)
+	for _, call := range []string{"crypto.PBKDF2SHA256(", "crypto.Argon2(", "crypto.KDBXAESKDF(", "f.Open(passphrase)"} {
+		coreCalls(t, call, func(path, line string) {
+			if !strings.HasPrefix(path, importer) {
+				t.Errorf("%s derives a key from file parameters outside core/importer: %s", path, line)
+			}
+		})
+	}
 	calls := 0
 	coreCalls(t, "crypto.PBKDF2(", func(path, line string) {
 		calls++

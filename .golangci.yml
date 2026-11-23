@@ -42,6 +42,14 @@ linters:
               desc: "SHA-1 only via core/crypto (PwnedDigest for the breach lookup, spec/10 HE-15)"
             - pkg: golang.org/x/crypto/ssh
               desc: "SSH keys, signatures and session binding only via core/crypto (spec/09, S3)"
+            - pkg: golang.org/x/crypto/argon2
+              desc: "Argon2 only via core/crypto (imports, spec/11 IE-7)"
+            - pkg: golang.org/x/crypto/blake2b
+              desc: "BLAKE2b only via core/crypto (Argon2)"
+            - pkg: golang.org/x/crypto/chacha20
+              desc: "stream ciphers only via core/crypto (KDBX, spec/11 IE-17)"
+            - pkg: golang.org/x/crypto/salsa20
+              desc: "stream ciphers only via core/crypto (KDBX 3.1 inner stream)"
         # RSA and ECDSA exist only for SSH keys (spec/09, S3) in production code; tests build WebAuthn attestations
         # and TLS certificates with them.
         rsa-ecdsa-only-in-core-crypto:
@@ -53,10 +61,10 @@ linters:
               desc: "ECDSA (SSH keys) only via core/crypto (spec/09, S3)"
         # System calls of the SSH agent transport live in one small package per platform file (spec/09 SA-10).
         sys-only-in-agentsock:
-          files: ["$all", "!**/internal/agentsock/sysdep/**"]
+          files: ["$all", "!**/internal/agentsock/sysdep/**", "!**/internal/sandbox/**"]
           deny:
             - pkg: golang.org/x/sys/unix
-              desc: "system calls of the agent only in internal/agentsock/sysdep"
+              desc: "system calls only in internal/agentsock/sysdep (agent) and internal/sandbox (import worker)"
         # Symbolon has its own read-only agent (core/sshagent, spec/09 S1-S3); the x/crypto agent (which can add keys,
         # lock with a password and forward) is not used anywhere, core/crypto included.
         no-ssh-agent-library:

@@ -171,6 +171,23 @@ var typeSpecs = map[string]typeSpec{
 	TypeTombstone: {},
 }
 
+// keyNames are the names of the optional keys AllowsKey accepts.
+var keyNames = map[string]keySet{"title": keyTitle, "urls": keyURLs, "fields": keyFields, "notes": keyNotes,
+	"totp": keyTOTP, "passkey": keyPasskey, "tags": keyTags, "attachments": keyAttachments, "ssh": keySSH}
+
+// AllowsKey reports whether items of a known type may carry the optional key (IT-11); importers use it to place
+// values (spec/11 IE-10).
+func AllowsKey(typ, key string) bool {
+	k, ok := keyNames[key]
+	if !ok {
+		return false
+	}
+	return typeSpecs[typ].allowed&k != 0
+}
+
+// AllowsKind reports whether items of a known type may carry fields of a kind (IT-11).
+func AllowsKind(typ, kind string) bool { return contains(typeSpecs[typ].kinds, kind) }
+
 // Supported reports whether p has a known type (IT-9). Unsupported items are shown as such and never interpreted.
 func (p *Plain) Supported() bool {
 	_, ok := typeSpecs[p.Type]

@@ -157,6 +157,11 @@ func commands() map[string]command {
 		"ssh-key":    {cmdSSHKey, sshKeyUsage + ": SSH keys in the vault (docs/cli.md)"},
 		"ssh":        {cmdSSH, "ssh git-setup <item> [--repo]: sign Git commits with a vault key through the agent"},
 		"ssh-agent":  {cmdSSHAgent, "ssh-agent [--socket P] [--timeout D]: the read-only SSH agent (foreground)"},
+		"import":     {cmdImport, "import <file>: KeePass, 1Password, Bitwarden, CSV, CXF, PuTTY (sandboxed parser)"},
+		"export":     {cmdExport, "export --format cxf|csv --out FILE: plaintext export for other managers"},
+
+		// not listed: the sandboxed parser that 'import' starts (spec/11 IE-1)
+		"import-worker": {cmdImportWorker, "internal: the sandboxed parser of 'import'"},
 	}
 }
 
@@ -200,7 +205,8 @@ func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
 	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "fork", "item", "trash", "totp",
-		"vault", "run", "read", "inject", "machine", "share-link", "account", "health", "ssh-key", "ssh-agent", "ssh"} {
+		"vault", "run", "read", "inject", "machine", "share-link", "account", "health", "ssh-key", "ssh-agent", "ssh",
+		"import", "export"} {
 		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)
 	}
 	fmt.Fprintln(w)

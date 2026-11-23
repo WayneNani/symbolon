@@ -69,7 +69,7 @@ func TestInitAndItems(t *testing.T) {
 	if out := a.must("", "item", "get", "deploy"); !strings.Contains(out, "ssh-ed25519") || strings.Contains(out, "private-key-marker") {
 		t.Fatalf("ssh-key: %s", out)
 	}
-	if out := a.must("", "item", "get", "deploy", "--reveal"); !strings.Contains(out, "private-key-marker") {
+	if out := a.must("y\n", "item", "get", "deploy", "--reveal"); !strings.Contains(out, "private-key-marker") {
 		t.Fatalf("ssh-key revealed: %s", out)
 	}
 	a.fail("no such file", "", "item", "add", "--type", "ssh-key", "--title", "x", "--private-key", priv+"-missing")

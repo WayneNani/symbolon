@@ -68,7 +68,7 @@ func parseLifetime(s string) (uint64, error) {
 
 func shareLinkCreate(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "share-link create", "(<item> [--vault V] [--field NAME]... | --text) [--title T] [--expires 7d] "+
-		"[--views 1] [--password]")
+		"[--views 1] [--password] [--"+allowPrivateKeyFlag+"]")
 	vault := fs.String("vault", "", "vault of the item (default: the personal vault)")
 	var only multi
 	fs.Var(&only, "field", "share only this field of the item (repeatable; 'totp' shares the TOTP secret)")
@@ -77,6 +77,7 @@ func shareLinkCreate(ctx context.Context, e *env, args []string) error {
 	expires := fs.String("expires", defaultShareLifetime, "lifetime: 1m to 30d (e.g. 2h, 7d)")
 	views := fs.Uint64("views", defaultShareViews, "how often the link may be opened (1 to 100)")
 	password := fs.Bool("password", false, "ask for a password the recipient needs as well (send it on another channel)")
+	allowKey := fs.Bool(allowPrivateKeyFlag, false, allowPrivateKeyUsage)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -120,6 +121,9 @@ func shareLinkCreate(ctx context.Context, e *env, args []string) error {
 			return err
 		}
 		if c, err = itemContent(p, *title, only); err != nil {
+			return err
+		}
+		if err := revealKey(e, *allowKey, p, linkValues(c)...); err != nil {
 			return err
 		}
 	}
@@ -314,4 +318,13 @@ func shareLinkRevoke(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintf(e.stdout, "Revoked share link %s. (A server that keeps copies cannot be stopped by this; the link "+
 		"key never left your device.)\n", shortID(found[0]))
 	return nil
+}
+
+// linkValues returns the values of the fields of a share link.
+func linkValues(c sharelink.Content) []string {
+	out := make([]string, 0, len(c.Fields))
+	for _, f := range c.Fields {
+		out = append(out, f.Value)
+	}
+	return out
 }

@@ -169,7 +169,7 @@ func TestSSHKeyImport(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.err, "RSA key of 2048 bits") {
 		t.Fatalf("rsa: %d %q", r.code, r.err)
 	}
-	if !strings.Contains(a.must("", "item", "get", "old-rsa", "--field", "ssh-private-key", "--reveal"), "BEGIN RSA PRIVATE KEY") {
+	if !strings.Contains(a.must("", "item", "get", "old-rsa", "--field", "ssh-private-key", "--reveal", "--allow-private-key"), "BEGIN RSA PRIVATE KEY") {
 		t.Fatal("PEM key not stored as imported")
 	}
 	r = a.run("", "ssh-key", "import", filepath.Join(sshFixtures, "rsa3072-pkcs8.pem"), "--title", "rsa3072")
@@ -260,4 +260,93 @@ func mustKey(t *testing.T) *crypto.SSHKey {
 	k, err := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
 	noErr(t, err)
 	return k
+}
+
+// TestPrivateKeyRevealConfirmation (S19, SA-17): every path that prints or hands out an SSH private key other than
+// ssh-key export asks first (item get --reveal, item get --field, item diff --reveal, read, inject, run,
+// share-link create); without an answer or with "n" the key is not handed out, --allow-private-key skips the
+// question. Paths that do not reach the private key do not ask.
+func TestPrivateKeyRevealConfirmation(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.cli()
+	a.initAccount("alice")
+	a.must("", "ssh-key", "generate", "--title", "laptop")
+	a.must("pw\n", "item", "add", "--title", "mail", "--password")
+	const marker = "BEGIN OPENSSH PRIVATE KEY"
+	const refused = "SSH private key not handed out"
+
+	// item get: the whole item, a selected field.
+	for _, stdin := range []string{"", "n\n", "no\n"} {
+		r := a.fail(refused, stdin, "item", "get", "laptop", "--reveal")
+		if strings.Contains(r.out, marker) {
+			t.Fatalf("refused reveal printed the key: %q", r.out)
+		}
+	}
+	r := a.run("y\n", "item", "get", "laptop", "--reveal")
+	if r.code != 0 || !strings.Contains(r.out, marker) || !strings.Contains(r.err, "contains an SSH private key") {
+		t.Fatalf("confirmed reveal: %+v", r)
+	}
+	if out := a.must("", "item", "get", "laptop", "--reveal", "--allow-private-key"); !strings.Contains(out, marker) {
+		t.Fatalf("--allow-private-key: %q", out)
+	}
+	if out := a.must("", "item", "get", "laptop"); strings.Contains(out, marker) {
+		t.Fatalf("masked item shows the key: %q", out)
+	}
+	a.fail(refused, "", "item", "get", "laptop", "--field", "ssh-private-key", "--reveal")
+	if out := a.must("", "item", "get", "laptop", "--field", "ssh-private-key", "--reveal", "--allow-private-key"); !strings.HasPrefix(out, "-----"+marker) {
+		t.Fatalf("--field with --allow-private-key: %q", out)
+	}
+	if r := a.run("", "item", "get", "laptop", "--field", "ssh-public-key"); r.code != 0 || strings.Contains(r.err, "SSH private key") {
+		t.Fatalf("the public key asked: %+v", r)
+	}
+	if r := a.run("", "item", "get", "mail", "--reveal"); r.code != 0 || strings.Contains(r.err, "SSH private key") {
+		t.Fatalf("an item without a key asked: %+v", r)
+	}
+
+	// item diff: only when a shown change is the private key.
+	other := writeKey(t, mustKey(t).MarshalOpenSSH("", nil), "")
+	a.must("", "item", "edit", "laptop", "--private-key", other)
+	a.fail(refused, "", "item", "diff", "laptop", "--reveal")
+	if out := a.must("", "item", "diff", "laptop", "--reveal", "--allow-private-key"); !strings.Contains(out, marker) {
+		t.Fatalf("diff with --allow-private-key: %q", out)
+	}
+	if out := a.must("", "item", "diff", "laptop"); strings.Contains(out, marker) {
+		t.Fatalf("masked diff shows the key: %q", out)
+	}
+	a.must("", "item", "edit", "laptop", "--title", "laptop2")
+	if r := a.run("", "item", "diff", "laptop2", "--reveal"); r.code != 0 || strings.Contains(r.err, "SSH private key") {
+		t.Fatalf("a diff without the key asked: %+v", r)
+	}
+
+	// read, inject, run: the value of an ssh-key item is its private key.
+	a.fail(refused, "", "read", "symbolon://personal/laptop2")
+	a.fail(refused, "", "read", "symbolon://personal/laptop2/ssh-private-key")
+	if out := a.must("y\n", "read", "symbolon://personal/laptop2"); !strings.Contains(out, marker) {
+		t.Fatalf("confirmed read: %q", out)
+	}
+	if out := a.must("", "read", "--allow-private-key", "symbolon://personal/laptop2"); !strings.Contains(out, marker) {
+		t.Fatalf("read with --allow-private-key: %q", out)
+	}
+	if out := a.must("", "read", "symbolon://personal/laptop2/ssh-public-key"); !strings.HasPrefix(out, "ssh-ed25519 ") {
+		t.Fatalf("read of the public key: %q", out)
+	}
+	tpl := filepath.Join(t.TempDir(), "t")
+	noErr(t, writeFile(tpl, "{{ symbolon://personal/laptop2 }}\n{{ symbolon://personal/laptop2/ssh-private-key }}"))
+	a.fail(refused, "", "inject", "-i", tpl, "-o", "-")
+	if out := a.must("y\n", "inject", "-i", tpl, "-o", "-"); strings.Count(out, marker) != 2 {
+		t.Fatalf("one confirmation covers inject: %q", out)
+	}
+	a.fail(refused, "", "run", "--env", "personal", "--", "true")
+	n := len(w.execs)
+	a.must("", "run", "--env", "personal", "--allow-private-key", "--", "true")
+	if len(w.execs) != n+1 {
+		t.Fatal("run with --allow-private-key did not run")
+	}
+
+	// share-link create: the whole item or the key field; the public key alone does not ask.
+	a.fail(refused, "", "share-link", "create", "laptop2")
+	a.fail(refused, "n\n", "share-link", "create", "laptop2", "--field", "ssh-private-key")
+	a.must("", "share-link", "create", "laptop2", "--field", "ssh-public-key")
+	a.must("", "share-link", "create", "laptop2", "--allow-private-key")
 }

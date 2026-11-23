@@ -65,7 +65,13 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   load the key without its rules nor show it. A rule key added later (or an explicit default such as
   `confirm: false`, or an empty map) has the same effect on this version. This fail-closed behaviour is the per-item
   minimum version: no `min_version` field is needed and the account's `set-min-version` is not raised.
-- SA-17 (export and revocation, S19): the CLI exports a private key only after a confirmation (or `--yes`). A device
+- SA-17 (export and revocation, S19): the CLI exports a private key only after a confirmation (or `--yes`). Every
+  other path that prints or hands out the value of an `ssh-private-key` field asks the same way first: `item get
+  --reveal` (the whole item or `--field`), `item diff --reveal` when a shown change is the key, `read`, `inject` and
+  `run` when a resolved value is the key (one confirmation per command), `share-link create` when the link carries
+  the key. The check compares values, not field names, so a label or the `value` selection of `read` cannot route
+  around it. Without a terminal the question has no answer and the key is not handed out; scripts that need the key
+  itself pass `--allow-private-key`, documented as dangerous (the agent never needs it). A device
   that sees a revocation or loses access to a vault drops the keys of that vault from the agent at the next sync
   (SA-19). Until the device sees the revocation (the server can withhold it, HD-9) loaded keys keep working. A
   revocation never invalidates copies: the rotation list of konzept 7.4 names SSH keys with fingerprint and a hint

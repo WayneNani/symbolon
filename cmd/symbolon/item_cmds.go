@@ -309,9 +309,10 @@ func openItem(ctx context.Context, e *env, vaultName string, pos []string) (*dev
 }
 
 func itemGet(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "item get", "<item> [--vault V] [--reveal] [--field NAME]")
+	fs := flags(e, "item get", "<item> [--vault V] [--reveal [--"+allowPrivateKeyFlag+"]] [--field NAME]")
 	vault := fs.String("vault", "", "vault name (default: the personal vault)")
-	reveal := fs.Bool("reveal", false, "show secret values")
+	reveal := fs.Bool("reveal", false, "show secret values (an SSH private key only after a confirmation)")
+	allowKey := fs.Bool(allowPrivateKeyFlag, false, allowPrivateKeyUsage)
 	field := fs.String("field", "", "print only this field's value (label, kind, 'username', 'url', 'notes'); needs --reveal for secrets")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -329,11 +330,36 @@ func itemGet(ctx context.Context, e *env, args []string) error {
 		if secret && !*reveal {
 			return usageErr("field %q is secret; add --reveal to print it", *field)
 		}
+		if err := revealKey(e, *allowKey, p, v); err != nil {
+			return err
+		}
 		fmt.Fprintln(e.stdout, v)
 		return nil
 	}
+	if *reveal {
+		if err := revealKey(e, *allowKey, p, fieldValues(p)...); err != nil {
+			return err
+		}
+	}
 	printItem(e.stdout, id, p, *reveal)
 	return nil
+}
+
+// revealKey asks before one of values, which are about to be printed, is an SSH private key of p (S19).
+func revealKey(e *env, allowed bool, p *items.Plain, values ...string) error {
+	if !privateKeyAmong(p.Fields, values...) {
+		return nil
+	}
+	return confirmPrivateKey(e, allowed, fmt.Sprintf("%q", p.Title))
+}
+
+// fieldValues returns the values of all fields of p.
+func fieldValues(p *items.Plain) []string {
+	out := make([]string, 0, len(p.Fields))
+	for _, f := range p.Fields {
+		out = append(out, f.Value)
+	}
+	return out
 }
 
 // fieldValue returns a named value of an item and whether it is secret.

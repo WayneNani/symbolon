@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/WayneNani/symbolon/core/items"
@@ -137,11 +138,12 @@ func contains(list []string, s string) bool {
 }
 
 func itemDiff(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "item diff", "<item> [--vault V] [--from REV] [--to REV] [--reveal]")
+	fs := flags(e, "item diff", "<item> [--vault V] [--from REV] [--to REV] [--reveal [--"+allowPrivateKeyFlag+"]]")
 	vault := fs.String("vault", "", "vault name (default: the personal vault)")
 	from := fs.Int("from", -1, "older revision (default: the one before --to)")
 	to := fs.Int("to", -1, "newer revision (default: the current one)")
-	reveal := fs.Bool("reveal", false, "show the values of secret fields")
+	reveal := fs.Bool("reveal", false, "show the values of secret fields (an SSH private key only after a confirmation)")
+	allowKey := fs.Bool(allowPrivateKeyFlag, false, allowPrivateKeyUsage)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -168,8 +170,24 @@ func itemDiff(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	printDiff(e.stdout, *from, *to, items.Diff(a, b), *reveal)
+	cs := items.Diff(a, b)
+	if *reveal {
+		if err := revealKey(e, *allowKey, &items.Plain{Title: b.Title, Fields: slices.Concat(a.Fields, b.Fields)},
+			changedValues(cs)...); err != nil {
+			return err
+		}
+	}
+	printDiff(e.stdout, *from, *to, cs, *reveal)
 	return nil
+}
+
+// changedValues returns the old and new values of the changes.
+func changedValues(cs []items.Change) []string {
+	out := make([]string, 0, 2*len(cs))
+	for _, c := range cs {
+		out = append(out, c.Old, c.New)
+	}
+	return out
 }
 
 // revisionPlain returns the plaintext of revision rev among the verified revisions.

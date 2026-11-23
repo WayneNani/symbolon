@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -394,4 +395,42 @@ func confirmExport(e *env, ok bool, title string) error {
 		return nil
 	}
 	return cliError("not exported")
+}
+
+// allowPrivateKeyFlag is the flag with which a script lets an SSH private key leave the vault without a question.
+const allowPrivateKeyFlag = "allow-private-key"
+
+// allowPrivateKeyUsage documents the flag as dangerous (docs/cli.md).
+const allowPrivateKeyUsage = "DANGEROUS: print or hand out an SSH private key without asking (only for scripts " +
+	"that need the key itself; the agent never needs it)"
+
+// confirmPrivateKey asks before an SSH private key leaves the vault on another path than ssh-key export (S19,
+// SA-17): item get --reveal, item diff --reveal, read, inject, run and share-link create. allowed is
+// --allow-private-key. Without a terminal the question has no answer and the key is not handed out.
+func confirmPrivateKey(e *env, allowed bool, what string) error {
+	if allowed {
+		return nil
+	}
+	if yes(e, fmt.Sprintf("%s contains an SSH private key. Whoever has a copy can use the key, and removing it "+
+		"from the vault does not take it back. Hand it out? [y/N] ", what)) {
+		return nil
+	}
+	return cliError("SSH private key not handed out (confirm at the prompt; scripts: --" + allowPrivateKeyFlag + ")")
+}
+
+// privateKeyAmong reports whether one of values is the value of an ssh-private-key field (S19): a value is checked,
+// not a field name, so a label, a kind or a "value" label that selects the key counts as well.
+func privateKeyAmong(fields []items.Field, values ...string) bool {
+	for _, f := range fields {
+		if f.Kind != items.KindSSHPrivateKey {
+			continue
+		}
+		if f.Value == "" {
+			continue
+		}
+		if slices.Contains(values, f.Value) {
+			return true
+		}
+	}
+	return false
 }

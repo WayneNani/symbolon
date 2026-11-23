@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -142,10 +143,29 @@ func (u unreachableTransport) GetLog(context.Context, logs.LogID, uint64) ([][]b
 	return nil, u.err
 }
 
-// resolver resolves references against a source, loading each vault once.
+// resolver resolves references against a source, loading each vault once. An SSH private key is resolved only
+// after a confirmation or with --allow-private-key (allowKey, S19); one confirmation covers the whole command.
 type resolver struct {
-	src    source
-	vaults map[string][]machine.Secret
+	e        *env
+	src      source
+	vaults   map[string][]machine.Secret
+	allowKey bool
+}
+
+// checkKey asks before v, the value of secret s about to be handed out, is an SSH private key (S19).
+func (r *resolver) checkKey(s machine.Secret, v string) error {
+	fields := make([]items.Field, 0, len(s.Fields))
+	for _, f := range s.Fields {
+		fields = append(fields, items.Field{Kind: f.Kind, Value: f.Value})
+	}
+	if !privateKeyAmong(fields, v) {
+		return nil
+	}
+	if err := confirmPrivateKey(r.e, r.allowKey, "The secret "+s.Name); err != nil {
+		return err
+	}
+	r.allowKey = true
+	return nil
 }
 
 func (r *resolver) value(ctx context.Context, rf ref) (string, error) {
@@ -162,18 +182,20 @@ func (r *resolver) value(ctx context.Context, rf ref) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if rf.field == "" {
-		v, ok := s.Value()
-		if !ok {
-			return "", cliError("secret " + rf.item + " has no value")
-		}
-		return v, nil
+	v, ok := s.Value()
+	missing := "secret " + rf.item + " has no value"
+	if rf.field != "" {
+		var f machine.Field
+		f, ok = s.Field(rf.field)
+		v, missing = f.Value, "secret "+rf.item+" has no field "+rf.field
 	}
-	f, ok := s.Field(rf.field)
 	if !ok {
-		return "", cliError("secret " + rf.item + " has no field " + rf.field)
+		return "", cliError(missing)
 	}
-	return f.Value, nil
+	if err := r.checkKey(s, v); err != nil {
+		return "", err
+	}
+	return v, nil
 }
 
 // idPrefix marks an item reference by id: symbolon://<vault>/id:<hex prefix>.
@@ -215,8 +237,9 @@ func pick(list []machine.Secret, rf ref) (machine.Secret, error) {
 
 // cmdRead prints one secret (explicitly requested output).
 func cmdRead(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "read", "[-n] symbolon://<vault>/<item>[/<field>]")
+	fs := flags(e, "read", "[-n] [--"+allowPrivateKeyFlag+"] symbolon://<vault>/<item>[/<field>]")
 	noNewline := fs.Bool("n", false, "do not print a trailing newline (e.g. for the Podman shell secret driver)")
+	allowKey := fs.Bool(allowPrivateKeyFlag, false, allowPrivateKeyUsage)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -232,7 +255,7 @@ func cmdRead(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	v, err := (&resolver{src: src, vaults: map[string][]machine.Secret{}}).value(ctx, rf)
+	v, err := (&resolver{e: e, src: src, vaults: map[string][]machine.Secret{}, allowKey: *allowKey}).value(ctx, rf)
 	if err != nil {
 		return err
 	}
@@ -281,8 +304,9 @@ func risky(name string) bool {
 // interpreter hooks (risky) are skipped unless --allow-env names them.
 func cmdRun(ctx context.Context, e *env, args []string) error {
 	head, tail, found := splitDash(args)
-	fs := flags(e, "run", "--env <vault> [--allow-env NAME]... -- <command> [args]")
+	fs := flags(e, "run", "--env <vault> [--allow-env NAME]... [--"+allowPrivateKeyFlag+"] -- <command> [args]")
 	vault := fs.String("env", "", "vault whose secrets become environment variables")
+	allowKey := fs.Bool(allowPrivateKeyFlag, false, allowPrivateKeyUsage)
 	var allow multi
 	fs.Var(&allow, "allow-env", "set a secret even though its name is a loader, shell or interpreter hook (repeatable)")
 	pos, err := parse(fs, head)
@@ -304,6 +328,7 @@ func cmdRun(ctx context.Context, e *env, args []string) error {
 	for _, a := range allow {
 		allowed[a] = true
 	}
+	r := &resolver{e: e, allowKey: *allowKey}
 	set := map[string]string{}
 	for _, s := range list {
 		if !envName.MatchString(s.Name) {
@@ -318,6 +343,9 @@ func cmdRun(ctx context.Context, e *env, args []string) error {
 		v, ok := s.Value()
 		if !ok {
 			continue
+		}
+		if err := r.checkKey(s, v); err != nil {
+			return err
 		}
 		set[s.Name] = v
 	}
@@ -349,9 +377,10 @@ var placeholder = regexp.MustCompile(`\{\{\s*(symbolon://[^\s}]+)\s*\}\}`)
 // cmdInject fills the references of a template into a file with mode 0600 (konzept §8.3). The output is written to
 // a temporary file in the target directory and renamed over the target; a symlink at the target is refused.
 func cmdInject(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "inject", "-i <template|-> -o <file|->")
+	fs := flags(e, "inject", "-i <template|-> -o <file|-> [--"+allowPrivateKeyFlag+"]")
 	in := fs.String("i", "", "template file ('-' for stdin)")
 	out := fs.String("o", "", "output file, written with mode 0600 ('-' for stdout)")
+	allowKey := fs.Bool(allowPrivateKeyFlag, false, allowPrivateKeyUsage)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -372,7 +401,7 @@ func cmdInject(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	r := &resolver{src: src, vaults: map[string][]machine.Secret{}}
+	r := &resolver{e: e, src: src, vaults: map[string][]machine.Secret{}, allowKey: *allowKey}
 	var failed error
 	result := placeholder.ReplaceAllStringFunc(string(tpl), func(m string) string {
 		if failed != nil {

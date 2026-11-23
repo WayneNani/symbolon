@@ -12,6 +12,8 @@ weitermachen, sondern nachsehen.
   Eingabe abgefragt (`golang.org/x/term`, nur wenn stdin ein Terminal ist; aus Pipes wird zeilenweise gelesen).
   Flags wie `--password` oder `--key` schalten nur die Abfrage ein.
 - **Secrets auf stdout nur auf ausdrücklichen Wunsch:** `item get --reveal`, `read`, `totp`, `inject -o -`.
+  Ein privater SSH-Schlüssel verlässt den Tresor nur nach einer zusätzlichen Rückfrage (spec/09 SA-17), siehe
+  [SSH-Schlüssel](#ssh-schlüssel-spec09).
   Eine Zwischenablage gibt es in Phase 1 nicht.
 - **Lokale Daten** liegen in `$SYMBOLON_HOME`, sonst `$XDG_DATA_HOME/symbolon`, sonst `~/.local/share/symbolon`
   (Verzeichnis 0700, Dateien 0600). Ein Verzeichnis gehört genau einem Gerät oder einer Maschine.
@@ -387,6 +389,13 @@ symbolon ssh-key export laptop --out ~/.ssh/laptop                     # nur nac
   zeigt `list` den Eintrag als „not usable“; ein Agent lädt ihn nicht.
 - `export` schreibt das OpenSSH-Format, mit der Passphrase des Eintrags, falls es eine gibt. Eine Kopie lässt sich
   nicht zurückholen: Wer einen geteilten Schlüssel entzieht, muss ihn rotieren (`authorized_keys` anpassen).
+- Jeder andere Weg, auf dem der private Schlüssel ausgegeben oder weitergegeben würde, fragt ebenso nach (SA-17):
+  `item get --reveal` (auch mit `--field`), `item diff --reveal` (wenn sich der Schlüssel geändert hat), `read`,
+  `inject` und `run` (wenn ein aufgelöster Wert der Schlüssel ist; eine Rückfrage pro Aufruf) und
+  `share-link create`. Ohne Terminal gibt es keine Antwort, der Schlüssel wird dann nicht ausgegeben.
+  **`--allow-private-key` ist gefährlich:** Es überspringt die Rückfrage und ist nur für Skripte gedacht, die den
+  Schlüssel selbst brauchen. Jede Kopie (Terminal-Verlauf, Logs, Umgebung eines Prozesses, Datei) bleibt gültig,
+  bis der Schlüssel rotiert ist; für `ssh` und `git` genügt der Agent, der den Schlüssel nie herausgibt.
 
 ### SSH-Agent
 

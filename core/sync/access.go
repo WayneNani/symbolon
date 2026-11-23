@@ -160,11 +160,12 @@ func (e *Engine) accessViews(ctx context.Context, w *ClientState, at AccessTrans
 		return nil, err
 	}
 	now := e.now()
+	// Pruning first also gives the operation a fresh list of first sights before seeBreakGlass inserts.
+	w.BreakGlass = e.pruneBreakGlass(w.BreakGlass, v.log, now)
 	out := make([]AccessRequestView, 0, len(list))
 	for _, rec := range list {
 		out = append(out, e.accessView(w, v.log, rec, now))
 	}
-	w.BreakGlass = e.pruneBreakGlass(w.BreakGlass, v.log, now)
 	return out, nil
 }
 
@@ -208,6 +209,9 @@ func (e *Engine) verifyAccess(v *logs.VaultLog, rec AccessRecord) (*access.Reque
 	if r.Nonce != rec.ID {
 		return nil, access.ErrRequest // listed under another id
 	}
+	if err := access.Member(o, r.Requester); err != nil {
+		return nil, err // before the requester's log is fetched: a non-member's log is not readable anyway
+	}
 	rl, err := e.logOf(r.Requester.Account)
 	if err != nil {
 		return nil, err
@@ -237,8 +241,9 @@ func (e *Engine) seeBreakGlass(w *ClientState, v *logs.VaultLog, r *access.Reque
 	return rec
 }
 
-// pruneBreakGlass drops the first sights of the vault of v that are done: the request expired by the own clock, a
-// grant names it, or the setup recorded at first sight is no longer the responder's active setup (BG-4).
+// pruneBreakGlass drops the first sights of the vault of v that are done: the request expired by the own clock, or
+// the setup recorded at first sight is no longer the responder's active setup (BG-4: ended by a veto or by a grant
+// to the responder, BG-2, which covers a granted request).
 func (e *Engine) pruneBreakGlass(list []BreakGlassSeen, v *logs.VaultLog, now uint64) []BreakGlassSeen {
 	out := make([]BreakGlassSeen, 0, len(list))
 	for _, rec := range list {
@@ -256,9 +261,6 @@ func doneBreakGlass(rec BreakGlassSeen, v *logs.VaultLog, now uint64) bool {
 		return false
 	}
 	if now >= rec.Expiry {
-		return true
-	}
-	if _, ok := v.GrantedRequest(rec.Request); ok {
 		return true
 	}
 	bg, _ := v.BreakGlass(rec.Responder) // without a setup Seq is 0, never a recorded setup

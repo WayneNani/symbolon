@@ -222,7 +222,7 @@ func Verify(b []byte, v *logs.VaultLog, o *logs.OrgLog, requester *logs.AccountL
 	if o.ID().ID != org.Org {
 		return nil, ErrRequest
 	}
-	if err := member(o, r.Requester); err != nil {
+	if err := Member(o, r.Requester); err != nil {
 		return nil, err
 	}
 	if requester.Ref() != r.Requester {
@@ -241,8 +241,9 @@ func Verify(b []byte, v *logs.VaultLog, o *logs.OrgLog, requester *logs.AccountL
 	return r, nil
 }
 
-// member checks that ref is a current member of the org with the AccountRef of its membership.
-func member(o *logs.OrgLog, ref logs.AccountRef) error {
+// Member checks that ref is a current member of the org with the AccountRef of its membership (AR-3, SR-5); a
+// client checks it before it fetches the requester's account log.
+func Member(o *logs.OrgLog, ref logs.AccountRef) error {
 	m, ok := o.Member(ref.Account)
 	if !ok {
 		return ErrNotMember

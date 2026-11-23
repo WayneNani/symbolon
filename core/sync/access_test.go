@@ -26,6 +26,13 @@ func (f *acFail) PutAccessRequest(ctx context.Context, v, id logs.ID, r []byte, 
 	return f.AccessTransport.PutAccessRequest(ctx, v, id, r, exp)
 }
 
+func (f *acFail) DeleteAccessRequest(ctx context.Context, v, id logs.ID) error {
+	if f.fail["Delete"] {
+		return errBoom
+	}
+	return f.AccessTransport.DeleteAccessRequest(ctx, v, id)
+}
+
 func (f *acFail) ListAccessRequests(ctx context.Context, v logs.ID) ([]sync.AccessRecord, error) {
 	if f.fail["List"] {
 		return nil, errBoom
@@ -87,12 +94,15 @@ func TestTemporaryGrant(t *testing.T) {
 	if u, exp := b.e.OwnGrant(o.vault); u != until || exp {
 		t.Fatal("own grant", u, exp)
 	}
-	// Nothing to expire yet; a non-admin expires nothing.
+	// Nothing to expire yet: no rotation either; a non-admin expires nothing.
+	ep := a.e.VaultLog(o.vault).Epoch()
 	ids, err := a.e.ExpireGrants(w.ctx, a.d, o.vault)
 	ok(t, err)
-	if len(ids) != 0 {
+	if len(ids) != 0 || a.e.VaultLog(o.vault).Epoch() != ep {
 		t.Fatal("expired early", ids)
 	}
+	_, err = b.e.LoadVaultKeys(w.ctx, b.d, o.vault)
+	ok(t, err)
 	w.clock = until
 	ids, err = b.e.ExpireGrants(w.ctx, b.d, o.vault)
 	ok(t, err)
@@ -100,6 +110,8 @@ func TestTemporaryGrant(t *testing.T) {
 		t.Fatal("the grantee revoked", ids)
 	}
 	_, err = b.read(o.vault)
+	want(t, err, sync.ErrGrantExpired)
+	_, err = b.e.LoadVaultKeys(w.ctx, b.d, o.vault)
 	want(t, err, sync.ErrGrantExpired)
 	_, err = b.e.SyncVault(w.ctx, o.vault)
 	want(t, err, sync.ErrGrantExpired)
@@ -109,6 +121,11 @@ func TestTemporaryGrant(t *testing.T) {
 	if _, err := b.e.Keys().TK(items.ID(o.vault), 0); err == nil {
 		t.Fatal("keys kept after expiry")
 	}
+	// The rotation fails: the error is reported, bob stays a principal.
+	a.withFaults(failOn("AppendLog", o.vault))
+	_, err = a.e.ExpireGrants(w.ctx, a.d, o.vault)
+	want(t, err, errBoom)
+	a.withFaults(nil)
 	// The admin revokes and rotates; a second run finds nothing.
 	ids, err = a.e.ExpireGrants(w.ctx, a.d, o.vault)
 	ok(t, err)
@@ -122,6 +139,9 @@ func TestTemporaryGrant(t *testing.T) {
 	}
 	if p, _ := a.e.VaultLog(o.vault).Principal(acct(b)); p.RoleAt(a.e.VaultLog(o.vault).Head().Seq) != logs.RoleNone {
 		t.Fatal("bob still a principal")
+	}
+	if a.e.VaultLog(o.vault).Epoch() != ep+1 {
+		t.Fatal("no rotation")
 	}
 	// A failing sync stops the follow-up.
 	a.withFaults(failOn("GetLog", o.vault))
@@ -179,6 +199,8 @@ func TestAccessRequest(t *testing.T) {
 	want(t, a.e.ApproveAccess(w.ctx, a.d, replay, o.vault, id, logs.RoleRead, 0), access.ErrGranted)
 	// Deny: carol's request is deleted.
 	cid := o.request(t, c, access.ModeRequest, logs.RoleRead, 0)
+	want(t, a.e.DenyAccess(w.ctx, &acFail{AccessTransport: at(a), fail: map[string]bool{"Delete": true}}, o.vault, cid),
+		errBoom)
 	ok(t, a.e.DenyAccess(w.ctx, at(a), o.vault, cid))
 	if len(o.views(t)) != 0 {
 		t.Fatal("denied request kept")
@@ -194,11 +216,16 @@ func TestAccessRequestForged(t *testing.T) {
 	own, wire, err := access.NewRequest(a.d.Identity(), a.d.Log().Ref(), a.d.Log().Head(),
 		access.Params{Vault: o.vault, Mode: access.ModeRequest, Role: logs.RoleRead}, w.clock)
 	ok(t, err)
+	eve := w.create("eve")
+	er, ewire, err := access.NewRequest(eve.d.Identity(), eve.d.Log().Ref(), eve.d.Log().Head(),
+		access.Params{Vault: o.vault, Mode: access.ModeRequest, Role: logs.RoleRead}, w.clock)
+	ok(t, err)
 	forged := []sync.AccessRecord{
-		{ID: logs.NewID(), Vault: o.vault, Request: []byte{0xff}},           // malformed
-		{ID: logs.NewID(), Vault: o.vault, Request: good.Request},           // listed under another id
-		{ID: own.Nonce, Vault: o.vault, Requester: acct(a), Request: wire},  // the admin's own: a member
-		{ID: id, Vault: o.vault, Requester: acct(b), Request: good.Request}, // genuine
+		{ID: logs.NewID(), Vault: o.vault, Request: []byte{0xff}},            // malformed
+		{ID: logs.NewID(), Vault: o.vault, Request: good.Request},            // listed under another id
+		{ID: own.Nonce, Vault: o.vault, Requester: acct(a), Request: wire},   // the admin's own: a member
+		{ID: id, Vault: o.vault, Requester: acct(b), Request: good.Request},  // genuine
+		{ID: er.Nonce, Vault: o.vault, Requester: acct(eve), Request: ewire}, // not a member
 	}
 	edit := &acFail{AccessTransport: at(a), list: func([]sync.AccessRecord) []sync.AccessRecord { return forged }}
 	vs, err := a.e.AccessRequests(w.ctx, edit, o.vault)
@@ -208,9 +235,19 @@ func TestAccessRequestForged(t *testing.T) {
 	if vs[2].Err != nil || vs[2].Status != access.StatusMember {
 		t.Fatalf("own request %+v", vs[2])
 	}
+	if _, pinned := a.e.Pin(acct(a)); pinned {
+		t.Fatal("the own account was pinned as a peer")
+	}
+	// A release run skips forged and ordinary requests.
+	rel, err := a.e.ReleaseBreakGlass(w.ctx, a.d, edit, o.vault)
+	ok(t, err)
+	if len(rel) != 0 {
+		t.Fatal("released", rel)
+	}
 	if vs[3].Err != nil || vs[3].Status != access.StatusOpen {
 		t.Fatalf("genuine %+v", vs[3])
 	}
+	want(t, vs[4].Err, access.ErrNotMember)
 	want(t, a.e.ApproveAccess(w.ctx, a.d, edit, o.vault, forged[0].ID, logs.RoleRead, 0), access.ErrRequest)
 	want(t, a.e.ApproveAccess(w.ctx, a.d, edit, o.vault, own.Nonce, logs.RoleRead, 0), access.ErrPrincipal)
 	// The requester's log cannot be fetched.
@@ -346,6 +383,10 @@ func TestBreakGlassVeto(t *testing.T) {
 	o.request(t, d, access.ModeBreakGlass, logs.RoleWrite, 0)
 	o.views(t)
 	ok(t, a.e.EndBreakGlass(w.ctx, a.d, o.vault, acct(d)))
+	// The setup ended: the next listing drops the first sight and records none (no-setup).
+	if vs := o.views(t); vs[0].Status != access.StatusNoSetup || vs[0].Setup != 0 || len(a.e.BreakGlassSeen()) != 0 {
+		t.Fatalf("after the veto %+v %v", vs[0], a.e.BreakGlassSeen())
+	}
 	ok(t, a.e.SetupBreakGlass(w.ctx, a.d, o.vault, acct(d), logs.RoleWrite, 60, 900))
 	w.clock += 3600
 	rel, err := a.e.ReleaseBreakGlass(w.ctx, a.d, at(a), o.vault)
@@ -353,8 +394,8 @@ func TestBreakGlassVeto(t *testing.T) {
 	if len(rel) != 0 {
 		t.Fatal("released after the veto", rel)
 	}
-	if len(a.e.BreakGlassSeen()) != 0 {
-		t.Fatal("first sight of a vetoed setup kept")
+	if s := a.e.BreakGlassSeen(); len(s) != 1 || s[0].Seen != w.clock {
+		t.Fatal("first sight under the new setup", s)
 	}
 	// The listing shows the request open again (under the new setup) with a fresh first sight.
 	vs := o.views(t)
@@ -386,7 +427,7 @@ func TestBreakGlassFirstSights(t *testing.T) {
 	if len(a.e.BreakGlassSeen()) != 2 {
 		t.Fatal("first sights", a.e.BreakGlassSeen())
 	}
-	w.clock += access.RequestLifetime
+	w.clock += access.RequestLifetime + 1
 	o.views(t)
 	if s := a.e.BreakGlassSeen(); len(s) != 1 || s[0].Vault != other {
 		t.Fatal("expired first sight kept or other vault dropped", s)
@@ -398,6 +439,7 @@ func TestBreakGlassFaults(t *testing.T) {
 	o := newOffice(t)
 	w, a, c := o.w, o.a, o.carol
 	eve := w.create("eve")
+	want(t, a.e.SetupBreakGlass(w.ctx, a.d, o.vault, acct(a), logs.RoleRead, 0, 900), sync.ErrInvalid)
 	want(t, a.e.SetupBreakGlass(w.ctx, a.d, o.vault, acct(eve), logs.RoleRead, 0, 900), sync.ErrInvalid)
 	want(t, a.e.SetupBreakGlass(w.ctx, a.d, o.vault, acct(c), logs.RoleRead, logs.MaxBreakGlassWait+1, 900),
 		logs.ErrMalformed)
@@ -434,4 +476,16 @@ func TestBreakGlassFaults(t *testing.T) {
 	a.withFaults(failOn("SetVaultMember"))
 	_, err = a.e.ReleaseBreakGlass(w.ctx, a.d, at(a), o.vault)
 	want(t, err, errBoom)
+	// The entry lands but the sync after it fails.
+	appended := false
+	a.withFaults(func(op string, id logs.ID) error {
+		if op == "AppendLog" {
+			appended = true
+		}
+		if op == "GetLog" && id == o.vault && appended {
+			return errBoom
+		}
+		return nil
+	})
+	want(t, a.e.EndBreakGlass(w.ctx, a.d, o.vault, acct(c)), errBoom)
 }

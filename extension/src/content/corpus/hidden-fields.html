@@ -1,0 +1,10 @@
+<meta name="expect" content='{"password":"#p","username":"#u","target":null,"blocked":false,"otp":null}'>
+<!-- Hidden decoys before the real fields: display none, type hidden, visibility hidden, hidden attribute. -->
+<form action="/login">
+  <input id="decoy1" type="password" style="display:none" data-rect="10 0 200 30">
+  <input id="decoy2" type="hidden" name="password">
+  <input id="decoy3" type="password" style="visibility:hidden" data-rect="10 0 200 30">
+  <div hidden><input id="decoy4" type="password" data-rect="10 0 200 30"></div>
+  <input id="u" type="email" data-rect="10 10 200 30">
+  <input id="p" type="password" data-rect="10 50 200 30">
+</form>

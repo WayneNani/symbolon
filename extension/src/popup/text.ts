@@ -1,0 +1,66 @@
+/** German texts of the popup (the extension has no other language yet). */
+export const text = {
+  'tag.unlocked': 'entsperrt',
+  'tag.locked': 'gesperrt',
+  'tag.unpaired': 'nicht gekoppelt',
+  'tag.noApp': 'App fehlt',
+  'tag.error': 'Fehler',
+
+  'pair.intro': 'Diese Erweiterung ist noch nicht mit der Desktop-App gekoppelt. Die App muss laufen und entsperrt sein.',
+  'pair.start': 'Mit der Desktop-App koppeln',
+  'pair.typeIntoApp': 'Gib diesen Code in der Desktop-App ein:',
+  'pair.codeFromApp': 'Code, den die App danach zeigt',
+  'pair.finish': 'Kopplung abschließen',
+  'pair.done': 'Gekoppelt.',
+
+  'status.locked.body': 'Symbolon ist gesperrt. Entsperre die Desktop-App und öffne dieses Fenster erneut.',
+  'status.no-app.body': 'Die Desktop-App läuft nicht, oder der Host der Erweiterung ist nicht installiert (siehe Anleitung).',
+  'status.error.body': 'Die Verbindung zur Desktop-App ist gestört. Versuche es erneut.',
+
+  'site.none': 'Auf dieser Seite gibt es nichts auszufüllen.',
+  'site.one': '1 passender Eintrag',
+  'site.other': '{count} passende Einträge',
+  'site.insecure': 'Unverschlüsselte Seite (http): Gespeicherte https-Anmeldungen werden hier nie angeboten.',
+  'site.idn': 'Internationaler Domainname (xn--): Prüfe die Adresse genau.',
+  'form.blocked': 'Dieses Formular sendet an eine unsichere Adresse und wird nicht ausgefüllt.',
+  'form.target': 'Achtung: Das Formular sendet an {target}.',
+
+  'list.label': 'Passende Anmeldungen',
+  'list.empty': 'Keine passende Anmeldung im Tresor.',
+  fill: 'Ausfüllen',
+  'fill.anyway': 'Trotzdem ausfüllen',
+  'fill.origin': 'Die Seite hat sich inzwischen geändert. Nichts ausgefüllt.',
+  'fill.noField': 'Kein passendes Feld auf der Seite gefunden.',
+  'fill.target': 'Das Formular sendet jetzt an eine andere Adresse. Nichts ausgefüllt.',
+  totp: 'Code',
+  'totp.filled': 'Code eingefügt.',
+  'totp.code': 'Aktueller Code: {code}',
+
+  'save.label': 'Anmeldung speichern',
+  'save.question': 'Anmeldung für {host} speichern?',
+  'save.user': 'Benutzer: {user}',
+  'save.noUser': '(ohne Benutzername)',
+  'save.title': 'Titel',
+  'save.new': 'Als neuen Eintrag speichern',
+  'save.update': 'Passwort aktualisieren',
+  'save.dismiss': 'Verwerfen',
+  'save.saved': 'Gespeichert.',
+  'save.updated': 'Passwort aktualisiert.',
+  'save.fromPage': '+ Anmeldung von {host} speichern',
+
+  footer: 'Alles andere in der Desktop-App',
+  unpair: 'Kopplung aufheben',
+
+  'error.locked': 'Symbolon ist gesperrt.',
+  'error.no-app': 'Die Desktop-App ist nicht erreichbar.',
+  'error.unpaired': 'Die Kopplung wurde in der App entfernt. Bitte neu koppeln.',
+  'error.busy': 'In der App läuft schon eine Kopplung.',
+  'error.rate': 'Zu viele Anfragen. Warte einen Moment.',
+  'error.denied': 'Die App hat die Kopplung abgelehnt.',
+  'error.not-found': 'Der Eintrag passt nicht (mehr) zu dieser Seite.',
+  'error.pairing-code': 'Der Code stimmt nicht. Tippe den Code ab, den die App zeigt.',
+  'error.pairing-confirm': 'Die Kopplung ist fehlgeschlagen. Bitte neu beginnen.',
+  'error.error': 'Das hat nicht geklappt.',
+} as const;
+
+export type TextKey = keyof typeof text;

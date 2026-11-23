@@ -1,0 +1,24 @@
+{
+  "chromium": {
+    "background": {
+      "service_worker": "background.js",
+      "type": "module"
+    },
+    "minimum_chrome_version": "133",
+    "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAue2Y3AMMB6iIv/5J/SfQo5a/ojN630Fm9Zivp1jSG9XdZKeg6Q6rdPN+EDMh3nm6njz0zbGuur4d2UbflE/3wVnJqKvRCUZhT6oDXOvQQOFN/0B+qrUdPiHR3xhu1Yx1gHNdzajc1BR6an9CJj981XigEwGwNHl4mI3xaX6xOI3xpOqRzpxNZr2t6ro3sM2gZJqDuzShAt5yBiHAO945XCkzw38S5oQnYIN7/dkGGiz9ACy7paD8RES/a79nY/HPiguKCRBdTSkF2htGSD3zVwZgjxqWi7TV+7KbXdWgBremM+ClgSnw4xQbL1a8F31zRZVt3SNhFpTz+qZqpuAXCQIDAQAB"
+  },
+  "firefox": {
+    "background": {
+      "scripts": [
+        "background.js"
+      ],
+      "type": "module"
+    },
+    "browser_specific_settings": {
+      "gecko": {
+        "id": "symbolon@symbolon.tools",
+        "strict_min_version": "130.0"
+      }
+    }
+  }
+}

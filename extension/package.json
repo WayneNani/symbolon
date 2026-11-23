@@ -1,0 +1,33 @@
+{
+  "name": "@symbolon/extension",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Browser-Erweiterung von Symbolon (MV3, Chrome, Edge, Firefox): dünne Oberfläche über die Desktop-App, ohne Laufzeitabhängigkeiten",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p . && node scripts/build.mjs",
+    "zip": "node scripts/build.mjs --zip",
+    "lint": "eslint --max-warnings 0 .",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@vitest/coverage-v8": "5.1.0",
+    "axe-core": "4.14.0",
+    "eslint": "10.14.0",
+    "jsdom": "31.0.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1",
+    "vite": "8.3.6",
+    "vitest": "5.1.0"
+  },
+  "overrides": {
+    "minimatch": "11.0.5"
+  }
+}

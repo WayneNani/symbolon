@@ -1,0 +1,7 @@
+<meta name="expect" content='{"password":null,"username":null,"target":null,"blocked":false,"otp":null}'>
+<!-- A transparent overlay covers the password field (click-jacking): it is not fillable. -->
+<form action="/login">
+  <input id="u" type="text" data-rect="10 10 200 30">
+  <input id="p" type="password" data-rect="10 50 200 30">
+</form>
+<div id="cover" data-rect="0 45 400 40" data-z="10"></div>

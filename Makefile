@@ -113,7 +113,7 @@ cbordiff:
 	nice -n 10 $(CBORDIFF_PYTHON) -I tools/cbordiff/check.py "$(CBORDIFF_OUT)/report.json"
 
 # Release builds (scripts/build-release.sh holds the flags). The CLI joins once cmd/symbolon exists.
-RELEASE_PKGS  := server/cmd/symbolon-server server/cmd/symbolon-admin $(wildcard cmd/symbolon)
+RELEASE_PKGS  := server/cmd/symbolon-server server/cmd/symbolon-admin $(wildcard cmd/symbolon) $(wildcard cmd/symbolon-nm)
 RELEASE_ARCHS := amd64 arm64
 
 .PHONY: release-binaries verify-reproducible image lint-migrations
@@ -175,6 +175,16 @@ share-verify:
 	  git ls-files -z --cached --others --exclude-standard -- share spec/test-vectors | \
 	    tar --null --ignore-failed-read -T - -cf - 2>/dev/null | tar -xf - -C "$$tmp" && \
 	  cd "$$tmp/share" && $(SHARE_NPM) ci --ignore-scripts >/dev/null && nice -n 10 ./build.sh --check
+
+# Browser extension (spec/14, docs/extension.md): lint, typecheck, tests with the coverage gate and the packages
+# dist/symbolon-{chromium,firefox}.zip. The native-messaging host is cmd/symbolon-nm (a release binary);
+# scripts/install-native-host.sh writes the user-level manifests.
+EXTENSION_NPM ?= npm
+
+.PHONY: extension
+extension:
+	cd extension && $(EXTENSION_NPM) ci --ignore-scripts && nice -n 10 $(EXTENSION_NPM) run lint && \
+	  $(EXTENSION_NPM) run typecheck && nice -n 10 $(EXTENSION_NPM) run coverage && nice -n 10 $(EXTENSION_NPM) run zip
 
 # Desktop app (AP 2.2, docs/desktop.md), Linux amd64: reproducible container build (tools/desktop/Containerfile:
 # debian 13 with GTK 3 and WebKitGTK 4.1, Go and Node pinned) that runs the desktop module's tests, builds the UI

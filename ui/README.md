@@ -44,7 +44,10 @@ one item, reveal one field, copy one field, TOTP code, open a URL, favourite, ge
 an item, overview of vaults, security report and alert decisions, lock state, unlock and lock. AP 2.6 adds
 attachments (`addAttachment`, `saveAttachment`, `removeAttachment`), the trash (`listTrash`, `moveToTrash`,
 `restoreItem`, `purgeItem`, `Overview.trashCount`) and history with diff (`getHistory`, `getDiff`, `revealDiffValue`;
-spec 04 §4–§6). There is no "export everything" and no call that returns all secrets. Rules every implementation must
+spec 04 §4–§6). AP 2.8 fills the security report with the password health of spec/10: per item the categories
+`exposed`, `reused`, `weak` (problems) and `old`, `totp-available`, `passkey-available` (hints) with a number, the
+totals and the state of the breach check; the security center lists them by category with links to the items.
+There is no "export everything" and no call that returns all secrets. Rules every implementation must
 keep (also in the file header):
 
 - Lists and item details carry **no concealed values** (`FieldView.value === null`); a value leaves the backend only
@@ -65,6 +68,8 @@ keep (also in the file header):
 - Rejections are `BackendError`s with a code. The UI shows a catalogue text per code, never `error.message`.
 - `onLockChange` reports every lock change, including auto-lock; the UI then unmounts everything that held values.
 - Item types the client does not know arrive as `type: null` (IT-9) and are shown as "nicht unterstützt".
+- The security report is computed by the backend on the client (spec/10); it names items and numbers, never a
+  password, a hash or a hash prefix, and the breach check is the backend's only network contact for it.
 
 ## Dependencies
 

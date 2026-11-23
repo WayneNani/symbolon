@@ -253,15 +253,23 @@ describe('FakeBackend', () => {
     await expect(fake.updateItem(id, draft({ type: 'totp' }))).resolves.toBeUndefined();
   });
 
-  it('computes the security report from item badges', async () => {
+  it('computes the security report from the health of the live items', async () => {
     const report = await backend().getSecurityReport();
-    expect(report).toMatchObject({ exposed: 1, reused: 1, weak: 2, passkeyCapable: 27 });
-    expect(report.findings.map((f) => `${f.itemId}:${f.problem}`)).toEqual([
-      'shop:exposed',
-      'shop:weak',
-      'mail:reused',
-      'mail:weak',
+    expect(report).toMatchObject({ exposed: 2, reused: 2, weak: 2, old: 1, totpCapable: 1, passkeyCapable: 1 });
+    expect(report.breachCheck).toMatchObject({ status: 'checked', checked: 6 });
+    expect(report.breachCheck.total).toBeGreaterThan(0);
+    expect(report.findings.map((f) => `${f.itemId}:${f.category}:${String(f.detail)}`)).toEqual([
+      'netflix:passkey-available:0',
+      'bank:old:412',
+      'shop:exposed:41220',
+      'shop:reused:2',
+      'shop:weak:19',
+      'shop:totp-available:0',
+      'mail:exposed:41220',
+      'mail:reused:2',
+      'mail:weak:19',
     ]);
+    expect(report.findings.find((f) => f.itemId === 'bank')?.vaultId).toBe('private');
   });
 
   it('resolves alerts by confirming or rejecting', async () => {

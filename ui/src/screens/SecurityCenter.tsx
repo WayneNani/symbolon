@@ -5,8 +5,11 @@ import {
   type AlertDecision,
   type DeviceKind,
   type SecurityAlert,
-  type SecurityReport,
+  type SecurityCategory,
+  type SecurityFinding,
+  type SecurityHint,
   type SecurityProblem,
+  type SecurityReport,
 } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { Icon, type IconName } from '../components/icons';
@@ -25,7 +28,17 @@ const deviceIcon: Record<DeviceKind, IconName> = {
   'synced-passkey': 'key',
 };
 
-const problemTone: Record<SecurityProblem, Tone> = { exposed: 'bad', reused: 'warn', weak: 'warn' };
+const categoryTone: Record<SecurityCategory, Tone> = {
+  exposed: 'bad',
+  reused: 'warn',
+  weak: 'warn',
+  old: 'neutral',
+  'totp-available': 'accent',
+  'passkey-available': 'accent',
+};
+
+const PROBLEMS: readonly SecurityProblem[] = ['exposed', 'reused', 'weak'];
+const HINTS: readonly SecurityHint[] = ['old', 'totp-available', 'passkey-available'];
 
 export interface SecurityCenterProps {
   onOpenItem: (itemId: string) => void;
@@ -33,7 +46,10 @@ export interface SecurityCenterProps {
   onChanged: () => void;
 }
 
-/** Devices, passkeys, recovery codes and warnings. All numbers come from the backend (AP 2.8 computes them). */
+/**
+ * Devices, passkeys, recovery codes, warnings and the password health of spec/10 (problems and hints with links to
+ * the items). All numbers come from the backend, which computes them on the client; the UI computes nothing.
+ */
 export function SecurityCenter({ onOpenItem, onChanged }: SecurityCenterProps) {
   const { t } = useI18n();
   const backend = useBackend();
@@ -68,39 +84,35 @@ function Report({ report, onOpenItem, onResolved }: { report: SecurityReport; on
       {report.alerts.map((alert) => (
         <AlertBanner key={alert.id} alert={alert} onResolved={onResolved} />
       ))}
-      <ul className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3 p-0">
+      <ul aria-label={t('security.kpis')} className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3 p-0">
         <Kpi value={report.exposed} label={t('security.kpi.exposed')} tone="text-bad" />
         <Kpi value={report.reused} label={t('security.kpi.reused')} tone="text-warn" />
         <Kpi value={report.weak} label={t('security.kpi.weak')} tone="text-warn" />
+        <Kpi value={report.old} label={t('security.kpi.old')} tone="text-ink" />
         <Kpi value={report.passkeyCapable} label={t('security.kpi.passkeys')} tone="text-accent" />
+        <Kpi value={report.totpCapable} label={t('security.kpi.totp')} tone="text-accent" />
         <Kpi
           value={t('security.kpi.recoveryValue', report.recoveryCodes)}
           label={t('security.kpi.recovery')}
           tone="text-ink"
         />
       </ul>
+      <p className={cn('m-0 text-[13px]', report.breachCheck.status === 'incomplete' ? 'text-bad' : 'text-muted')}>
+        {t(`security.breach.${report.breachCheck.status}`, {
+          checked: report.breachCheck.checked,
+          total: report.breachCheck.total,
+        })}
+      </p>
       <Card title={t('security.findings')}>
-        {report.findings.length === 0 ? (
-          <p className="m-0 text-sm text-muted">{t('security.findings.empty')}</p>
-        ) : (
-          <ul className="m-0 list-none p-0">
-            {report.findings.map((finding) => (
-              <SmallRow key={`${finding.itemId}-${finding.problem}`}>
-                <Badge tone={problemTone[finding.problem]}>{t(`security.problem.${finding.problem}`)}</Badge>
-                <b className="min-w-0 flex-1 truncate">{finding.title}</b>
-                <Button
-                  size="sm"
-                  aria-label={t('security.findingOpen', { title: finding.title })}
-                  onClick={() => {
-                    onOpenItem(finding.itemId);
-                  }}
-                >
-                  {t('detail.open')}
-                </Button>
-              </SmallRow>
-            ))}
-          </ul>
-        )}
+        <FindingGroups
+          categories={PROBLEMS}
+          findings={report.findings}
+          empty={t('security.findings.empty')}
+          onOpenItem={onOpenItem}
+        />
+      </Card>
+      <Card title={t('security.hints')}>
+        <FindingGroups categories={HINTS} findings={report.findings} empty={t('security.hints.empty')} onOpenItem={onOpenItem} />
       </Card>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-[22px]">
         <Card title={t('security.devices')}>
@@ -142,6 +154,69 @@ function Report({ report, onOpenItem, onResolved }: { report: SecurityReport; on
         </Card>
       </div>
     </>
+  );
+}
+
+/** The findings of some categories, one titled list per category that has any, each item with a link. */
+function FindingGroups({
+  categories,
+  findings,
+  empty,
+  onOpenItem,
+}: {
+  categories: readonly SecurityCategory[];
+  findings: SecurityFinding[];
+  empty: string;
+  onOpenItem: (id: string) => void;
+}) {
+  const { t } = useI18n();
+  const groups = categories
+    .map((category) => ({ category, list: findings.filter((f) => f.category === category) }))
+    .filter((group) => group.list.length > 0);
+  if (groups.length === 0) {
+    return <p className="m-0 text-sm text-muted">{empty}</p>;
+  }
+  return (
+    <>
+      {groups.map(({ category, list }) => (
+        <section key={category} aria-labelledby={`security-${category}`} className="mb-2 last:mb-0">
+          <h4 id={`security-${category}`} className="m-0 mt-1 text-[13px] font-semibold text-muted">
+            {t(`security.category.${category}`)} · {list.length}
+          </h4>
+          <ul className="m-0 list-none p-0">
+            {list.map((finding) => (
+              <FindingRow key={`${finding.itemId}-${category}`} finding={finding} onOpenItem={onOpenItem} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  );
+}
+
+function FindingRow({ finding, onOpenItem }: { finding: SecurityFinding; onOpenItem: (id: string) => void }) {
+  const { t, tp } = useI18n();
+  const detail =
+    finding.category === 'totp-available' || finding.category === 'passkey-available'
+      ? t(`security.detail.${finding.category}`)
+      : tp(`security.detail.${finding.category}`, finding.detail);
+  return (
+    <SmallRow>
+      <Badge tone={categoryTone[finding.category]}>{t(`security.problem.${finding.category}`)}</Badge>
+      <div className="min-w-0 flex-1">
+        <b className="block truncate">{finding.title}</b>
+        <div className="text-[12.5px] text-muted">{detail}</div>
+      </div>
+      <Button
+        size="sm"
+        aria-label={t('security.findingOpen', { title: finding.title })}
+        onClick={() => {
+          onOpenItem(finding.itemId);
+        }}
+      >
+        {t('detail.open')}
+      </Button>
+    </SmallRow>
   );
 }
 

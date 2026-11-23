@@ -18,6 +18,8 @@
  * - Trashed items appear only in `listTrash`; lists, search, the palette and `getItem` never return them.
  * - Errors are `BackendError`s with a code; their message is never shown and must not contain secrets.
  * - All strings are display data. The UI renders them as text, never as HTML, CSS or URLs to load.
+ * - The security report is computed by the backend on the client (spec/10): it names items and numbers, never a
+ *   password, a hash or a hash prefix. The UI never computes health itself and never talks to the network.
  */
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
@@ -281,12 +283,33 @@ export interface ItemDraft {
   totpSecret: string | undefined;
 }
 
+/** Problems of a password (spec/10 §3–§5): they count towards the exit code of `symbolon health` as well. */
 export type SecurityProblem = 'exposed' | 'reused' | 'weak';
+/** Hints that are no problem (spec/10 §6, §7). */
+export type SecurityHint = 'old' | 'totp-available' | 'passkey-available';
+export type SecurityCategory = SecurityProblem | SecurityHint;
 
 export interface SecurityFinding {
   itemId: string;
+  vaultId: string;
   title: string;
-  problem: SecurityProblem;
+  category: SecurityCategory;
+  /**
+   * exposed: times seen in breaches; reused: items sharing the password (this one included); weak: estimated bits;
+   * old: days since the last password change; 0 for the hints totp-available and passkey-available.
+   */
+  detail: number;
+}
+
+/** State of the breach check (Have I Been Pwned, k-anonymity; spec/10 HE-23…HE-25). */
+export type BreachCheckStatus = 'checked' | 'incomplete' | 'skipped' | 'off';
+
+export interface BreachCheck {
+  status: BreachCheckStatus;
+  /** Passwords whose breach state is known. */
+  checked: number;
+  /** Passwords analysed. */
+  total: number;
 }
 
 export type AlertKind = 'new-passkey' | 'new-device';
@@ -327,7 +350,12 @@ export interface SecurityReport {
   exposed: number;
   reused: number;
   weak: number;
+  old: number;
+  /** Items whose site offers TOTP and that have none (spec/10 HE-28). */
+  totpCapable: number;
+  /** Items whose site offers passkeys and that have none (spec/10 HE-28). */
   passkeyCapable: number;
+  breachCheck: BreachCheck;
   recoveryCodes: { remaining: number; total: number };
   alerts: SecurityAlert[];
   findings: SecurityFinding[];

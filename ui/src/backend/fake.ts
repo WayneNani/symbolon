@@ -17,6 +17,7 @@ import {
   type ListQuery,
   type LockState,
   type Overview,
+  type SecurityCategory,
   type SecurityFinding,
   type SecurityReport,
   type TotpCode,
@@ -212,6 +213,7 @@ export class FakeBackend implements VaultBackend {
         trashedAt: null,
         history: [],
         withheld: 0,
+        health: {},
         detail: {
           id,
           vaultId,
@@ -373,19 +375,29 @@ export class FakeBackend implements VaultBackend {
   getSecurityReport(): Promise<SecurityReport> {
     return this.call('getSecurityReport', true, () => {
       const findings: SecurityFinding[] = [];
+      let total = 0;
       for (const item of this.live()) {
-        for (const problem of ['exposed', 'reused', 'weak'] as const) {
-          if (item.badges.includes(problem)) {
-            findings.push({ itemId: item.detail.id, title: item.detail.title, problem });
-          }
-        }
+        total += item.detail.fields.filter((field) => field.kind === 'password').length;
+        const h = item.health;
+        const add = (category: SecurityCategory, detail: number) => {
+          findings.push({ itemId: item.detail.id, vaultId: item.detail.vaultId, title: item.detail.title, category, detail });
+        };
+        if (h.exposed !== undefined) add('exposed', h.exposed);
+        if (h.reused !== undefined) add('reused', h.reused);
+        if (h.weakBits !== undefined) add('weak', h.weakBits);
+        if (h.oldDays !== undefined) add('old', h.oldDays);
+        if (h.totpAvailable === true) add('totp-available', 0);
+        if (h.passkeyAvailable === true) add('passkey-available', 0);
       }
-      const count = (problem: string) => findings.filter((f) => f.problem === problem).length;
+      const count = (category: SecurityCategory) => findings.filter((f) => f.category === category).length;
       return structuredClone({
         exposed: count('exposed'),
         reused: count('reused'),
         weak: count('weak'),
-        passkeyCapable: this.data.security.passkeyCapable,
+        old: count('old'),
+        totpCapable: count('totp-available'),
+        passkeyCapable: count('passkey-available'),
+        breachCheck: { ...this.data.security.breachCheck, total },
         recoveryCodes: this.data.security.recoveryCodes,
         alerts: this.data.security.alerts,
         findings,

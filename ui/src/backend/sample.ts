@@ -1,4 +1,5 @@
 import type {
+  BreachCheckStatus,
   FieldKind,
   FieldView,
   ItemBadge,
@@ -29,10 +30,25 @@ export interface FakeItem {
   history: FakeVersion[];
   /** The "server" withholds this many of the oldest versions (spec 04 HI-4). */
   withheld: number;
+  /** What the health check (spec/10) reports for the item. */
+  health: FakeHealth;
+}
+
+/** Health findings of a fake item; absent values mean nothing to report. */
+export interface FakeHealth {
+  exposed?: number;
+  reused?: number;
+  /** Estimated bits of a weak password. */
+  weakBits?: number;
+  /** Days since the last password change of an old password. */
+  oldDays?: number;
+  totpAvailable?: boolean;
+  passkeyAvailable?: boolean;
 }
 
 export interface FakeSecurity {
-  passkeyCapable: number;
+  /** State of the breach check and the passwords checked; the total is the number of password fields. */
+  breachCheck: { status: BreachCheckStatus; checked: number };
   recoveryCodes: { remaining: number; total: number };
   alerts: SecurityAlert[];
   devices: DeviceView[];
@@ -82,6 +98,7 @@ interface Spec extends Content {
   /** Moved to the trash this many days ago (by `by`), as a version of its own. */
   trashedDaysAgo?: number;
   withheld?: number;
+  health?: FakeHealth;
 }
 
 const DAY = 86_400_000;
@@ -120,6 +137,7 @@ export function fakeItem(spec: Spec, now: number): FakeItem {
     trashedAt,
     history,
     withheld: spec.withheld ?? 0,
+    health: spec.health ?? {},
     detail: {
       id: spec.id,
       vaultId: spec.vaultId,
@@ -252,6 +270,7 @@ export function sampleData(now: number): FakeData {
       ],
       urls: ['https://www.netflix.com'],
       badges: ['shared'],
+      health: { passkeyAvailable: true },
       sharing: { kind: 'vault', members: 4 },
     },
     {
@@ -268,7 +287,8 @@ export function sampleData(now: number): FakeData {
       urls: ['https://online-banking.example'],
       totp: 'MFRGGZDFMZTWQ2LK',
       passkey: 'online-banking.example',
-      badges: ['passkey', '2fa'],
+      badges: ['passkey', '2fa', 'old'],
+      health: { oldDays: 412 },
       favorite: true,
       lastUsed: now - 3 * DAY,
     },
@@ -283,7 +303,8 @@ export function sampleData(now: number): FakeData {
         ['password', 'sommer2019'],
       ],
       urls: ['https://shop.example'],
-      badges: ['exposed', 'weak'],
+      badges: ['exposed', 'reused', 'weak'],
+      health: { exposed: 41_220, reused: 2, weakBits: 19, totpAvailable: true },
     },
     {
       id: 'mail',
@@ -296,7 +317,8 @@ export function sampleData(now: number): FakeData {
         ['password', 'sommer2019'],
       ],
       urls: ['https://mail.example.org'],
-      badges: ['reused', 'weak'],
+      badges: ['exposed', 'reused', 'weak'],
+      health: { exposed: 41_220, reused: 2, weakBits: 19 },
     },
     {
       id: 'wifi',
@@ -424,7 +446,7 @@ export function sampleData(now: number): FakeData {
     ],
     items: specs.map((spec) => fakeItem(spec, now)),
     security: {
-      passkeyCapable: 27,
+      breachCheck: { status: 'checked', checked: 6 },
       recoveryCodes: { remaining: 6, total: 8 },
       alerts: [{ id: 'alert-1', kind: 'new-passkey', name: 'iCloud-Schlüsselbund', at: new Date(now - 3_600_000).toISOString() }],
       devices: [

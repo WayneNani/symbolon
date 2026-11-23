@@ -159,6 +159,8 @@ type exportItem struct {
 	Passkey     *exportPasskey     `json:"passkey,omitempty"`
 	Tags        []string           `json:"tags,omitempty"`
 	Attachments []exportAttachment `json:"attachments,omitempty"`
+	// Trashed is the Unix time the item was moved to the trash (spec/04 TR-1); absent for live items.
+	Trashed uint64 `json:"trashed,omitempty"`
 }
 
 type exportField struct {
@@ -375,7 +377,7 @@ func exportOf(en entry) exportItem {
 	if p == nil {
 		return it
 	}
-	it.Type, it.Title, it.URLs, it.Notes, it.Tags = p.Type, p.Title, p.URLs, p.Notes, p.Tags
+	it.Type, it.Title, it.URLs, it.Notes, it.Tags, it.Trashed = p.Type, p.Title, p.URLs, p.Notes, p.Tags, p.Trashed
 	for _, f := range p.Fields {
 		it.Fields = append(it.Fields, exportField{Kind: f.Kind, Label: f.Label, Value: f.Value})
 	}

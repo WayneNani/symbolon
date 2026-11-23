@@ -85,3 +85,21 @@ func TestAttachments(t *testing.T) {
 		t.Fatalf("attachments after purge: %d", n)
 	}
 }
+
+// TestDeleteAccountAttachments: deleting an account deletes the attachments of the vaults only it was a member of
+// (spec/05 AD-3), chunks included.
+func TestDeleteAccountAttachments(t *testing.T) {
+	w := newWorld(t)
+	alice := w.signUp("alice")
+	vault, item, att := rid(), rid(), rid()
+	is(t, "vault", w.st.CreateVault(w.ctx, alice.full, vault), nil)
+	is(t, "chunk", w.st.PutAttachmentChunk(w.ctx, alice.full, vault, item, att, 0, rnd(smallChunk), bigQuota), nil)
+	is(t, "commit", w.st.CommitAttachment(w.ctx, alice.full, vault, att, 1), nil)
+	is(t, "delete", w.st.DeleteAccount(w.ctx, alice.full), nil)
+	if n := w.count("select count(*) from app.attachments where vault_id = $1", vault); n != 0 {
+		t.Fatalf("attachments left: %d", n)
+	}
+	if n := w.count("select count(*) from app.attachment_chunks where vault_id = $1", vault); n != 0 {
+		t.Fatalf("chunks left: %d", n)
+	}
+}

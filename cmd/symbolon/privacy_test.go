@@ -30,9 +30,10 @@ type exportJSON struct {
 		Name  string `json:"name"`
 		Kind  string `json:"kind"`
 		Items []struct {
-			Type   string `json:"type"`
-			Title  string `json:"title"`
-			Fields []struct {
+			Type    string `json:"type"`
+			Title   string `json:"title"`
+			Trashed uint64 `json:"trashed"`
+			Fields  []struct {
 				Value string `json:"value"`
 			} `json:"fields"`
 		} `json:"items"`
@@ -60,7 +61,9 @@ func TestAccountExport(t *testing.T) {
 	a.initAccount("alice")
 	a.must("hunter2\n", "item", "add", "--type", "login", "--title", "mail", "--password")
 	a.must("old\n", "item", "add", "--type", "login", "--title", "gone", "--password")
-	a.must("", "item", "rm", "gone", "--yes")
+	a.must("", "item", "rm", "gone", "--purge", "--yes")
+	a.must("pw\n", "item", "add", "--type", "login", "--title", "binned", "--password")
+	a.must("", "item", "rm", "binned")
 	a.must("", "vault", "create", "infra")
 	dir := t.TempDir()
 	sealed, plain, opened := filepath.Join(dir, "export.sym"), filepath.Join(dir, "plain.json"), filepath.Join(dir, "open.json")
@@ -112,12 +115,15 @@ func TestAccountExport(t *testing.T) {
 	for _, v := range doc.Vaults {
 		for _, it := range v.Items {
 			titles[it.Title] = true
+			if (it.Title == "binned") != (it.Trashed != 0) {
+				t.Fatalf("trash marker of %s: %d", it.Title, it.Trashed)
+			}
 			if it.Title == "mail" && (len(it.Fields) == 0 || it.Fields[0].Value != "hunter2") {
 				t.Fatalf("mail item %+v", it)
 			}
 		}
 	}
-	if !titles["mail"] || titles["gone"] || len(doc.Vaults) != 2 {
+	if !titles["mail"] || !titles["binned"] || titles["gone"] || len(doc.Vaults) != 2 {
 		t.Fatalf("items %v, %d vaults", titles, len(doc.Vaults))
 	}
 

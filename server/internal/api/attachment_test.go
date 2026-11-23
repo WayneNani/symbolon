@@ -127,7 +127,8 @@ func TestAttachmentFlow(t *testing.T) {
 
 	// Every fetch is audited.
 	var n int
-	if err := e.db.Admin.QueryRow(ctx, "select count(*) from app.audit_log where table_name = 'attachment_chunks' and op = 'FETCH'").Scan(&n); err != nil || n != 2 {
+	if err := e.db.Admin.QueryRow(ctx, "select count(*) from app.access_log where kind = 'attachment-chunk' and vault_id = $1",
+		vault).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("fetch audit rows: %d, %v", n, err)
 	}
 }

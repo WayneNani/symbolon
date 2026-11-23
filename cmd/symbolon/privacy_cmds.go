@@ -161,6 +161,8 @@ type exportItem struct {
 	Attachments []exportAttachment `json:"attachments,omitempty"`
 	// Trashed is the Unix time the item was moved to the trash (spec/04 TR-1); absent for live items.
 	Trashed uint64 `json:"trashed,omitempty"`
+	// PwChanged is the Unix time of the last password change of a login item (spec/04 IT-14); absent when unknown.
+	PwChanged uint64 `json:"pw_changed,omitempty"`
 }
 
 type exportField struct {
@@ -377,7 +379,8 @@ func exportOf(en entry) exportItem {
 	if p == nil {
 		return it
 	}
-	it.Type, it.Title, it.URLs, it.Notes, it.Tags, it.Trashed = p.Type, p.Title, p.URLs, p.Notes, p.Tags, p.Trashed
+	it.Type, it.Title, it.URLs, it.Notes, it.Tags, it.Trashed, it.PwChanged = p.Type, p.Title, p.URLs, p.Notes, p.Tags,
+		p.Trashed, p.PwChanged
 	for _, f := range p.Fields {
 		it.Fields = append(it.Fields, exportField{Kind: f.Kind, Label: f.Label, Value: f.Value})
 	}

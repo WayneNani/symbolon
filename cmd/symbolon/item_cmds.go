@@ -119,6 +119,7 @@ func itemAdd(ctx context.Context, e *env, args []string) error {
 	if _, _, err := x.findItem(vault, p.Title); err == nil {
 		return cliError("an item titled " + p.Title + " exists; use 'item edit'")
 	}
+	stampPassword(nil, p, e.clock())
 	id := logs.NewID()
 	if err := x.writeItem(ctx, vault, id, p); err != nil {
 		return err
@@ -444,9 +445,11 @@ func itemEdit(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	old := passwords(p)
 	if err := f.apply(e, p); err != nil {
 		return err
 	}
+	stampPassword(old, p, e.clock())
 	if err := x.writeItem(ctx, vault, id, p); err != nil {
 		return err
 	}
@@ -501,4 +504,27 @@ func cmdTOTP(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintln(e.stdout, code)
 	fmt.Fprintf(e.stderr, "valid for %d more seconds\n", period-now%period)
 	return nil
+}
+
+// passwords returns the values of the password fields of p, in order.
+func passwords(p *items.Plain) []string {
+	var out []string
+	for _, f := range p.Fields {
+		if f.Kind == items.KindPassword {
+			out = append(out, f.Value)
+		}
+	}
+	return out
+}
+
+// stampPassword sets pw_changed of a login item to now when its password fields differ from old (spec/04 IT-14);
+// otherwise the value carried over from the previous revision stays.
+func stampPassword(old []string, p *items.Plain, now uint64) {
+	if p.Type != items.TypeLogin {
+		return
+	}
+	if slices.Equal(old, passwords(p)) {
+		return
+	}
+	p.PwChanged = now
 }

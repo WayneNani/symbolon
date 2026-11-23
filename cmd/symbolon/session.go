@@ -23,6 +23,7 @@ type device struct {
 	d       *account.Device
 	eng     *sync.Engine
 	conn    Conn
+	sk      crypto.Secret // K_state (07 §2.2), for local files beside the client state (health check, 10 HE-22)
 	notices []sync.Notice
 	shared  []logs.ID // vaults shared with the account whose logs grant it (synced by refresh)
 }
@@ -78,7 +79,7 @@ func openDevice(ctx context.Context, e *env) (*device, error) {
 	if err != nil {
 		return nil, explainRestore(err, l, saved)
 	}
-	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn}
+	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, sk: sk}
 	if err := x.openEngine(sk); err != nil {
 		return nil, err
 	}

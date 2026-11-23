@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
@@ -39,12 +40,15 @@ type env struct {
 	// read or to return plaintexts outside the schema (IT-13, items of a newer client): the test server cannot
 	// produce either for a vault the command has just synced.
 	entries func(read func() ([]entry, error)) ([]entry, error)
-	in      *bufio.Reader
+	// pwned is the client of the breach check (spec/10 §5); tests use a fake range service.
+	pwned health.Fetcher
+	in    *bufio.Reader
 }
 
 func systemEnv() *env {
 	return &env{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, now: time.Now,
-		sleep: sleepCtx, net: defaultConnector(), hidden: hiddenTerminal, exec: execChild, environ: os.Environ}
+		sleep: sleepCtx, net: defaultConnector(), hidden: hiddenTerminal, exec: execChild, environ: os.Environ,
+		pwned: newPwnedClient(nil, nil)}
 }
 
 // sleepCtx waits for d or until ctx ends.
@@ -148,6 +152,7 @@ func commands() map[string]command {
 		"machine":    {cmdMachine, "machine init|approve|accept|status"},
 		"share-link": {cmdShareLink, "share-link create|list|revoke: links for people outside the instance"},
 		"account":    {cmdAccount, "account export|delete: export everything, delete the account (GDPR)"},
+		"health":     {cmdHealth, "health [--no-network] [--json]: weak, reused, exposed and old passwords; hibp on|off"},
 	}
 }
 
@@ -191,7 +196,7 @@ func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
 	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "item", "trash", "totp",
-		"vault", "run", "read", "inject", "machine", "share-link", "account"} {
+		"vault", "run", "read", "inject", "machine", "share-link", "account", "health"} {
 		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)
 	}
 	fmt.Fprintln(w)

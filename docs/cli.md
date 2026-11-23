@@ -1,6 +1,6 @@
 # Symbolon im Terminal (`symbolon`)
 
-Stand: Phase 1 (AP 1.4–1.6), Teilen (AP 2.5), Freigabe-Links (AP 2.7), Datenexport, Konto löschen und Audit (AP 2.9). Bei Widersprüchen gilt `spec/`. Der Client
+Stand: Phase 1 (AP 1.4–1.6), Teilen (AP 2.5), Freigabe-Links (AP 2.7), Gesundheit (AP 2.8), Datenexport, Konto löschen und Audit (AP 2.9). Bei Widersprüchen gilt `spec/`. Der Client
 behandelt den Server als Gegner: Alles, was der Server liefert, wird in `core/` geprüft, bevor es Zustand ändert
 (Rollback, Fork, fremde Schlüssel, zurückgehaltene Daten). Meldungen, die mit `SECURITY:` beginnen, bedeuten genau
 das: Der Server hat etwas vorgelegt, das nicht zu dem passt, was dieses Gerät schon gesehen hat. Dann nicht
@@ -22,6 +22,7 @@ weitermachen, sondern nachsehen.
 | `device` | Geräte-Datensatz: Server, Konto, Autoritäts-ID, gewrappter Zustandsschlüssel, verschlüsselter Gerätezustand (07 CS-11, CS-12) |
 | `journal` | nur während einer Rotation: neuer Gerätezustand und noch nicht hochgeladene Teile (05 §18) |
 | `sync/state` | Client-Zustand (Hochwassermarken, Köpfe, Pins), verschlüsselt (07 §3) |
+| `sync/health` | Cache der Leak-Prüfung (nur MAC-Schlüssel, Treffer-Zahl, Zeit) und der Schalter `hibp off`, verschlüsselt unter dem Zustandsschlüssel (spec/10 HE-22) |
 | `machine/…` | Identität, Zustand und Secrets-Cache einer Maschine (07 §6) |
 
 ### Grenze in Phase 1: kein Hardware-Schlüsselspeicher
@@ -194,6 +195,38 @@ Der Verlauf wird über die Kette der Revisionen geprüft: der Server kann älter
 umsortieren oder durch eine andere gültig signierte Revision ersetzen. Hält er welche zurück, zeigt `history` die
 geprüften und endet mit „the server withholds older revisions“. Der Vergleich läuft nur lokal; Werte geheimer Felder,
 Notizen, TOTP und Passkey erscheinen nur mit `--reveal` (TOTP und Passkey nie als Wert).
+
+## Gesundheit: schwache, mehrfach genutzte, geleakte und alte Passwörter (spec/10)
+
+```sh
+symbolon health                 # alle Tresore, die dieses Gerät liest; Exit 3 bei Problemen
+symbolon health --no-network    # ohne Leak-Prüfung
+symbolon health --json          # maschinenlesbar (keine Passwörter, keine Hashes)
+symbolon health hibp off        # Leak-Prüfung auf diesem Gerät dauerhaft aus (on, status)
+```
+
+Geprüft werden die Felder vom Typ `password` aller lebenden Einträge im persönlichen Tresor, in den eigenen
+Secrets-Tresoren und in den geteilten Tresoren; der Papierkorb zählt nicht. Alles läuft lokal, der Symbolon-Server
+erfährt nichts davon.
+
+| Ausgabe | Bedeutung |
+|---|---|
+| `EXPOSED` | Das Passwort steht so oft in bekannten Leaks (Have I Been Pwned). Ändern. |
+| `REUSED` | Dasselbe Passwort steht in mehreren Einträgen, auch über Tresore hinweg (`Reused password n:` nennt die Gruppe). Verglichen wird über MACs mit einem Schlüssel pro Lauf. |
+| `WEAK` | Geschätzt unter 50 Bit (kleiner Schätzer mit Mustern und eigener Wortliste, spec/10 §3; Passphrasen aus häufigen Wörtern werden überschätzt) |
+| `OLD` | Seit mindestens 365 Tagen unverändert (`pw_changed`, das `item add`/`item edit` setzen; ältere Einträge haben kein Alter). Nur ein Hinweis. |
+| `TOTP`, `PASSKEY` | Die Seite der URL bietet TOTP bzw. Passkeys, der Eintrag hat keine (lokale Liste, noch eine kleine Auswahl, OI-63). Nur ein Hinweis. |
+
+Exit-Codes: 0 ohne Probleme, 3 mit Problemen (`EXPOSED`, `REUSED`, `WEAK`), 4 ohne Probleme, aber mit
+unvollständiger Leak-Prüfung, 1 Fehler, 2 falscher Aufruf.
+
+**Leak-Prüfung (k-Anonymität):** Pro Passwort geht nur der Anfang des SHA-1-Hashes (5 Hex-Ziffern) an
+`api.pwnedpasswords.com`, mit `Add-Padding: true`, ohne Cookies, ohne Anmeldung, mit dem User-Agent `symbolon`. Die
+CLI verbindet sich zu keinem anderen Host (Allow-List im Dialer, keine Weiterleitungen, kein Proxy: OI-64) und prüft
+TLS mit den System-Wurzeln. Ergebnisse bleiben 7 Tage im verschlüsselten Cache. Der Betreiber von HIBP sieht die
+Präfixe und die IP-Adresse; ein Mitleser im Netz nur, dass abgefragt wird. Eine ungültige, leere oder zu große
+Antwort (höchstens 1 MiB) bricht die Prüfung ab: dann meldet die CLI „incomplete“, und ungeprüfte Passwörter gelten
+nicht als sicher.
 
 ## Secrets für Dienste
 

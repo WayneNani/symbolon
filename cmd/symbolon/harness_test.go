@@ -61,6 +61,7 @@ type world struct {
 	reads, readFailAt, readAlienAt int
 	hookReads                      bool          // reads of vault items go through w.entries
 	onDelete                       func()        // called when the server deletes an account (account delete)
+	pwned                          *fakePwned    // the range service of the breach check (spec/10 §5)
 	clis                           []*cli        // the installations of this world (fork copies them)
 	copies                         map[*cli]*cli // fork: the copy of each cli of the original world
 }
@@ -90,7 +91,8 @@ type execCall struct {
 
 func newWorld(t *testing.T) *world {
 	w := &world{t: t, clock: 1_800_000_000, handles: map[string]logs.ID{}, mreqs: map[logs.ID]*memRequest{},
-		mbundles: map[logs.ID]*crypto.Bundle{}, menvs: map[[2]logs.ID][]sync.Envelope{}, mgrants: map[logs.ID][]logs.ID{}}
+		mbundles: map[logs.ID]*crypto.Bundle{}, menvs: map[[2]logs.ID][]sync.Envelope{}, mgrants: map[logs.ID][]logs.ID{},
+		pwned: newFakePwned()}
 	w.srv = memserver.New(func() uint64 { return uint64(w.clock) })
 	return w
 }
@@ -405,6 +407,7 @@ func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 		environ: func() []string { return []string{"HOME=/home/test", "PAYMENT_API_KEY=outer"} },
 		store:   c.w.store,
 		entries: c.w.readHook(),
+		pwned:   c.w.pwned,
 	}
 }
 
@@ -584,7 +587,7 @@ func (w *world) fork(t *testing.T) *world {
 		down: w.down, dialErr: w.dialErr, anonErr: w.anonErr, sleepErr: w.sleepErr, recoveryTamper: w.recoveryTamper,
 		asOf: w.asOf, revoked: slices.Clone(w.revoked), mreqTamper: w.mreqTamper, logTamper: w.logTamper,
 		envFail: w.envFail, appendFail: w.appendFail, listExtra: slices.Clone(w.listExtra), mrevoked: slices.Clone(w.mrevoked), hidden: slices.Clone(w.hidden),
-		copies: map[*cli]*cli{}}
+		copies: map[*cli]*cli{}, pwned: w.pwned.clone()}
 	c.srv = w.srv.CloneWithClock(func() uint64 { return uint64(c.clock) })
 	for id, r := range w.mreqs {
 		cp := *r

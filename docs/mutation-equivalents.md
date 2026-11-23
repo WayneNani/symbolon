@@ -25,7 +25,7 @@ those packages as of that run.
 | core/logs | 91.9 % (196 of 2435) | 97.2 % (2474 mutants, 2026-11-23) | 70 (+1 flaky) |
 | core/sharelink (2026-11-23) | 94.6 % (16 of 297, with core/text) | 98.2 % (283 mutants) | 5 |
 | core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (636 mutants, 3 timeouts counted as killed) | 7 |
-| core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.5 % (2516 mutants) | 38 (25 guards and error paths, 13 others; +1 flaky) |
+| core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.4 % (2536 mutants) | 40 (28 guards and error paths, 12 others; +3 flaky) |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -295,25 +295,30 @@ zero record that every caller refuses; the header-hash, stream-start and block-h
 `crypto.EqualMAC`; invalid hex and base64 decode short and fail the length check). The remaining survivors of the
 categories "Umgehbare Prüfungen" and "Ungetestete Fehlerbehandlung" are equivalent:
 
-- kdbx.go:158 #1200, 165 #1207 (`read`, `return ErrFormat` → `nil` for a truncated header and a repeated field):
+- kdbx.go:158 #1220, 165 #1227 (`read`, `return ErrFormat` → `nil` for a truncated header and a repeated field):
   `h.raw` stays nil, so the header hash comparison in `open4` (KDBX 4) or the stream start bytes (KDBX 3.1) fail.
-- kdbx.go:174 #1221, 184 #1228 (`common`, a cipher id or compression flag of the wrong size → `nil`): the early
+- kdbx.go:174 #1241, 184 #1248 (`common`, a cipher id or compression flag of the wrong size → `nil`): the early
   return leaves the cipher zero (unknown cipher) or the master seed unset (`KDBXKeys` refuses it), both `ErrFormat`.
-- kdbx.go:243 #1257, #1283, 244 #1284 and 247 #1258, #1287, 248 #1288 (`open4`, the errors of the HMAC block
+- kdbx.go:243 #1277, #1303, 244 #1304 and 247 #1278, #1307, 248 #1308 (`open4`, the errors of the HMAC block
   stream and of the decryption): a failed step returns a nil payload, which the inner header reader refuses with the
-  same `ErrFormat`; kdbx.go:273 #1305 (`hmacBlocks`, forged block → `nil, nil`) likewise.
-- kdbx.go:298 #1326 (`gunzip`, a corrupt deflate stream → `nil, nil`): the nil payload fails the inner header (KDBX
+  same `ErrFormat`; kdbx.go:273 #1325 (`hmacBlocks`, forged block → `nil, nil`) likewise.
+- kdbx.go:298 #1346 (`gunzip`, a corrupt deflate stream → `nil, nil`): the nil payload fails the inner header (KDBX
   4) or the XML reader (KDBX 3.1) with `ErrFormat`; the limit (`ErrTooLarge`) is tested separately.
-- kdbx.go:444 #1442, 445 #1444 (`inner4`, `rd.bad`): a truncated field yields a nil value; the loop then reads the
+- kdbx.go:444 #1462, 445 #1464 (`inner4`, `rd.bad`): a truncated field yields a nil value; the loop then reads the
   zero id as the end of the header and the empty document fails the XML reader with `ErrFormat`.
-- kdbx.go:501 #1469, #1508, 502 #1509 (`open3`, error of the hashed block stream), 534 #1525, 535 #1530, #1531, 538
-  #1536, 545 #1543 (`hashedBlocks`: truncation, wrong index, wrong hash → removed or `nil, nil`): every failure
+- kdbx.go:501 #1489, #1528, 502 #1529 (`open3`, error of the hashed block stream), 534 #1545, 535 #1550, #1551, 538
+  #1556, 545 #1563 (`hashedBlocks`: truncation, wrong index, wrong hash → removed or `nil, nil`): every failure
   ends with a nil or truncated body, which the XML reader refuses with `ErrFormat` (a stream that ends early
   never reaches a complete document).
-- stream.go:188 #2300 (`next`, the frame read error ignored): a short read happens only at the end of the stream,
+- stream.go:188 #2320 (`next`, the frame read error ignored): a short read happens only at the end of the stream,
   so the following record read yields the zero record and the stream fails with `ErrStream`.
-- stream.go:191 #2302 ROR `s.r.N == 0` → `<= 0` and 205 #2313 ROR `n != 0` → `n > 0`: `io.LimitedReader.N` and a
+- stream.go:191 #2322 ROR `s.r.N == 0` → `<= 0` and 205 #2333 ROR `n != 0` → `n > 0`: `io.LimitedReader.N` and a
   read count are never negative.
+- importer.go:208 #1103 ROR `r.count() < MaxItems` → `!=` (`room`) and kdbxxml.go:486 #1892 ROR
+  `len(b.atts) >= MaxAttachments` → `==` (`addAttachment`): the counts grow by one, so they reach the limit before
+  they could pass it.
+- common.go:133 #387 ROR `b.notesLen > MaxPlain` → `>=` (`note`): notes of exactly `MaxPlain` bytes (counted with
+  their separators) already make the plaintext larger than `MaxPlain`, so the item is skipped either way.
 
 Other survivors (equivalent or without observable effect): export.go:173 #885, 260 #967, #968 (`len(c) > 1` with a
 type key always present), 243 #951, 257 #965 (an empty value adds an editable field that the importer drops),

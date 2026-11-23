@@ -85,7 +85,11 @@ and does not use state derived after the last valid entry.
 
   The client then discards state derived from A after the fork point and replays B. It keeps its high-water mark
   check (the mark must be held by its copy before the switch) and records the switch in the client state (07 §2,
-  `switches`). Every authority that A lists as removed stays
+  `switches`). A is the copy the client persists with its high-water mark (07 CS-13), so the comparison also holds
+  after a restart (CLI `symbolon fork`, OI-40). The served branch is validated from genesis before its entry at `f`
+  and its signers are shown, so that the server cannot present an entry with made-up signers (`sync.Engine.
+  AcceptResolution`). Limit: only the account log is switched; org and vault logs that A's rotations re-anchored
+  (05 §6 step 5) keep their marks on A's entries and fork against the server's logs (FR-6, OI-16, OI-65). Every authority that A lists as removed stays
   **distrusted** on this device (`account.Saved.Distrust`): its rotations never seal an AK to it, a served entry
   signed by its kid is refused (`logs.ErrUnauthorised`, also when the kid is re-added under another id, which AL-2
   allows) and an AK delivered by an entry it signed is not adopted (`logs.ErrEnvelope`).

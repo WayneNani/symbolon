@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
@@ -245,5 +246,56 @@ func TestRefusal(t *testing.T) {
 		if refused(c.err) != c.want {
 			t.Errorf("refused(%v) = %v", c.err, !c.want)
 		}
+	}
+}
+
+// TestAccountCopyLimit: the copy is kept up to exactly copyLimit bytes; beyond it the state carries none, and a
+// stored copy beyond it does not decode (07 CS-13).
+func TestAccountCopyLimit(t *testing.T) {
+	defer func(n int) { copyLimit = n }(copyLimit)
+	r := NewLogReplica(logs.ID{1})
+	if got := accountCopy(r); len(got) != 0 {
+		t.Fatalf("empty log: %d entries", len(got))
+	}
+	_, out, err := account.Create(account.Options{Platform: bytes.Repeat([]byte{1}, 32), Storage: logs.StorageHardware,
+		Name: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := logs.ReplayAccount(out.Account[0].Log.ID, out.Account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = &LogReplica{l: l}
+	size := 0
+	for _, e := range out.Account {
+		size += len(e.Encode())
+	}
+	copyLimit = size
+	if got := accountCopy(r); len(got) != len(out.Account) {
+		t.Fatalf("exactly the limit: %d of %d entries", len(got), len(out.Account))
+	}
+	if _, err := DecodeState((&ClientState{V: stateVersion, Joined: JoinedGenesis, Status: StatusConfirmed,
+		AccountLog: accountCopy(r)}).Encode()); err != nil {
+		t.Fatalf("a copy of exactly the limit: %v", err)
+	}
+	copyLimit = size - 1
+	if got := accountCopy(r); got != nil {
+		t.Fatalf("beyond the limit: %d entries", len(got))
+	}
+	copyLimit = size
+	big := (&ClientState{V: stateVersion, Joined: JoinedGenesis, Status: StatusConfirmed, AccountLog: accountCopy(r)}).Encode()
+	copyLimit = size - 1
+	if _, err := DecodeState(big); !errors.Is(err, ErrState) {
+		t.Fatalf("a stored copy beyond the limit: %v", err)
+	}
+	entries := [][]byte{make([]byte, 10), make([]byte, 6)}
+	copyLimit = 16
+	if !copySize(entries) {
+		t.Fatal("exactly the limit refused")
+	}
+	copyLimit = 15
+	if copySize(entries) {
+		t.Fatal("beyond the limit accepted")
 	}
 }

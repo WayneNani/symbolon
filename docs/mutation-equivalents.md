@@ -21,7 +21,7 @@ those packages as of that run.
 | core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants) | 19 |
 | core/machine | 87.4 % (111 of 896) | 97.9 % (909 mutants, 2026-11-23) | 19 |
 | core/account | 89.3 % (130 of 1217) | 99.0 % (1212 mutants) | 12 |
-| core/sync | 92.2 % (183 of 2357) | 98.8 % (2618 mutants, 2026-11-23) | 31 |
+| core/sync | 92.2 % (183 of 2357) | 98.8 % (2731 mutants, 2026-11-23, after OI-40) | 33 |
 | core/logs | 91.9 % (196 of 2435) | 97.2 % (2474 mutants, 2026-11-23) | 70 (+1 flaky) |
 | core/sharelink (2026-11-23) | 94.6 % (16 of 297, with core/text) | 98.2 % (283 mutants) | 5 |
 | core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (636 mutants, 3 timeouts counted as killed) | 7 |

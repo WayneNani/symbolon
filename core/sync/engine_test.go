@@ -237,7 +237,12 @@ func TestAcceptResolutionRejects(t *testing.T) {
 	ok(t, err)
 	ok(t, x.e.Publish(w.ctx, out))
 	yes := func(sync.Fork) bool { return true }
-	want(t, y.e.AcceptResolution(w.ctx, y.d, yes), sync.ErrFork, logs.ErrFork) // no resolve-fork at all
+	err = y.e.AcceptResolution(w.ctx, y.d, yes) // no resolve-fork at all
+	want(t, err, sync.ErrFork, logs.ErrFork)
+	// The device refused it (FR-5), not a later sync of the unchanged copy (FR-2).
+	if re := (*logs.RuleError)(nil); !errors.As(err, &re) || re.Rule != "FR-5" {
+		t.Fatalf("refusal: %v", err)
+	}
 	y.withFaults(failOn("GetLog"))
 	want(t, y.e.AcceptResolution(w.ctx, y.d, yes), errBoom)
 	// A mark beyond the copy (a state from a longer copy): rollback, before anything is shown.

@@ -33,8 +33,22 @@ func (e *env) clock() uint64 { return uint64(e.now().Unix()) }
 
 // openDevice opens the device of this directory: it signs in, fetches and validates the account log, checks it
 // against the persisted high-water mark (FR-2, CS-10: a log that does not contain it is a rollback or fork, before
-// anything is restored), restores the device (account.Restore), opens the engine and refreshes every vault.
+// anything is restored), restores the device (account.Restore), opens the engine and refreshes every vault. A fork
+// stops the command (FR-4); 'symbolon fork' compares the branches (openOwn).
 func openDevice(ctx context.Context, e *env) (*device, error) {
+	return openSession(ctx, e, false)
+}
+
+// openOwn opens the device for 'symbolon fork' (03 FR-5, OI-40): on the copy of its own branch that the client
+// state keeps (07 CS-13), so that a served branch can be compared with it after a restart. It neither uploads nor
+// refreshes; the caller syncs the account log. A state without a copy (written by an older version) falls back to
+// the served log, on which a fork stops as in openDevice.
+func openOwn(ctx context.Context, e *env) (*device, error) {
+	return openSession(ctx, e, true)
+}
+
+// openSession opens the device on the served log, or with own on the copy of its branch (openOwn).
+func openSession(ctx context.Context, e *env, own bool) (*device, error) {
 	h, err := homeDir(e)
 	if err != nil {
 		return nil, err
@@ -60,15 +74,16 @@ func openDevice(ctx context.Context, e *env) (*device, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, err := fetchAccountLog(ctx, conn, f.Account)
-	if err != nil {
-		return nil, err
-	}
 	sk, err := sync.OpenStateKey(k, saved.Authority, f.StateKey)
 	if err != nil {
 		return nil, fmt.Errorf("%w: state key", account.ErrSaved)
 	}
-	if err := checkMark(h, sk, saved.Authority, l); err != nil {
+	st, err := loadState(h, sk, saved.Authority)
+	if err != nil {
+		return nil, err
+	}
+	l, onCopy, err := accountLogOf(ctx, conn, f.Account, st, own)
+	if err != nil {
 		return nil, err
 	}
 	j, err := loadJournal(h)
@@ -83,6 +98,9 @@ func openDevice(ctx context.Context, e *env) (*device, error) {
 	if err := x.openEngine(sk); err != nil {
 		return nil, err
 	}
+	if onCopy { // a journal stays until the device runs on the served log again
+		return x, x.eng.LoadAKChain(ctx, d) // names of authorities added under older epochs (printFork)
+	}
 	if err := x.settleJournal(ctx, j, applied); err != nil {
 		return nil, err
 	}
@@ -93,6 +111,37 @@ func openDevice(ctx context.Context, e *env) (*device, error) {
 		return x, x.reanchor(ctx)
 	}
 	return x, nil
+}
+
+// accountLogOf returns the account log to restore the device from: with own and a copy in the state, the copy of
+// the device's own branch (07 CS-13, validated by AccountCopy), reported by onCopy; otherwise the served log, which
+// must hold the persisted high-water mark (FR-2: a log that does not is a rollback or fork, checked before anything
+// is restored).
+func accountLogOf(ctx context.Context, conn Conn, acct logs.ID, st *sync.ClientState, own bool) (*logs.AccountLog,
+	bool, error) {
+	if own {
+		l, err := st.AccountCopy()
+		if err != nil {
+			return nil, false, err
+		}
+		if l != nil {
+			return l, true, nil
+		}
+	}
+	l, err := fetchAccountLog(ctx, conn, acct)
+	if err != nil {
+		return nil, false, err
+	}
+	err = checkMark(st, l)
+	if !errors.Is(err, sync.ErrFork) {
+		return l, false, err
+	}
+	if own {
+		return nil, false, fmt.Errorf("%w; this device keeps no copy of its own branch yet (its state was written by "+
+			"an older version), so it cannot compare the branches: resolve the fork with a recovery code on a device "+
+			"whose branch the server serves", err)
+	}
+	return nil, false, fmt.Errorf("%w; writes are stopped (FR-4): 'symbolon fork' compares both branches", err)
 }
 
 // authorityKeys unwraps the device authority seed (DV-1) for the server sign-in.
@@ -133,19 +182,20 @@ func decodeEntries(raw [][]byte) ([]*logs.Entry, error) {
 	return out, nil
 }
 
-// checkMark compares a freshly validated account log with the high-water mark of the persisted client state.
-func checkMark(h *home, sk crypto.Secret, holder logs.ID, l *logs.AccountLog) error {
+// loadState returns the persisted client state, or an empty one for a device that has not stored a state yet.
+func loadState(h *home, sk crypto.Secret, holder logs.ID) (*sync.ClientState, error) {
 	raw, err := h.syncStore().Load(sync.StateFile)
 	if errors.Is(err, sync.ErrNotFound) {
-		return nil
+		return &sync.ClientState{}, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	st, err := sync.OpenState(sk, holder, raw)
-	if err != nil {
-		return err
-	}
+	return sync.OpenState(sk, holder, raw)
+}
+
+// checkMark compares a freshly validated account log with the high-water mark of the persisted client state.
+func checkMark(st *sync.ClientState, l *logs.AccountLog) error {
 	if st.Logs.Account.Hash == (logs.Hash{}) {
 		return nil
 	}

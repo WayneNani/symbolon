@@ -286,12 +286,13 @@ type Fork struct {
 	Seq           uint64
 	Own, Served   *logs.Entry
 	OwnSigners    []ID // authorities of the own copy that signed Own
-	ServedSigners []ID // authorities of the own copy that signed Served (none: unknown to this device)
+	ServedSigners []ID // authorities of the own copy that signed Served (the served branch replayed before)
 }
 
 // AcceptResolution lets the user of this device move its account log to the branch the server serves when that
 // branch resolves a fork (FR-5, 05 §5). It fetches the account log from genesis, finds the first seq at which it
-// differs from the device's acknowledged copy (ErrInvalid if it does not), asks confirm with both entries
+// differs from the device's acknowledged copy (ErrInvalid if it does not), validates the served branch from
+// genesis (LV, AL; its replay error otherwise, before the user is asked), asks confirm with both entries
 // (ErrDeclined on no) and switches the device (account.Device.AcceptResolution: a resolve-fork that abandons
 // exactly the own entry, signed by a recovery authority active in the own copy, no entry before it by an authority
 // removed in the own copy, removals of authorities active in the own copy signed by one; otherwise logs.ErrFork).
@@ -311,6 +312,11 @@ func (e *Engine) AcceptResolution(ctx context.Context, d *account.Device, confir
 		f, forked := own.ForkPoint(served)
 		if !forked {
 			return ErrInvalid
+		}
+		// The user decides on what is shown (FR-4): the served branch must replay before its entry and signers are
+		// shown, so that a server cannot present an entry with signers it made up.
+		if _, err := logs.ReplayAccount(d.Log().Account(), served); err != nil {
+			return classify(err)
 		}
 		mine, _ := own.Entry(f)
 		if !confirm(Fork{Seq: f, Own: mine, Served: served[f], OwnSigners: signers(own, mine),
@@ -355,6 +361,7 @@ func (e *Engine) syncAccount(ctx context.Context, w *ClientState) ([]Notice, err
 	}
 	l := r.Log()
 	w.Logs.Account = ackHead(r)
+	w.AccountLog = accountCopy(r) // together with the mark (07 CS-13)
 	w.Account = l.Ref()
 	w.MinVersion = max(w.MinVersion, l.MinVersion())
 	return notices(l, uint64(len(old))), nil

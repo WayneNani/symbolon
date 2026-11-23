@@ -600,7 +600,11 @@ func TestAcceptResolutionMark(t *testing.T) {
 	bad := accountEntry(t, acct, head, logs.TypeAddCredential, logs.AddCredentialBody{CredentialID: []byte("z"),
 		Name: bytes.Repeat([]byte{1}, 100)}, crypto.GenerateAuthorityKeys())
 	ok(t, x.tr.AppendLog(w.ctx, bad.Log, sync.Append{Seq: bad.Seq, Prev: bad.Prev, Hash: bad.Hash(), Bytes: bad.Encode()}))
-	want(t, y.e.AcceptResolution(w.ctx, y.d, yes), logs.ErrUnauthorised)
+	asked := false
+	want(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { asked = true; return true }), logs.ErrUnauthorised)
+	if asked {
+		t.Fatal("the user was shown a served branch that does not validate (FR-4)")
+	}
 }
 
 // orgLogLen returns the number of entries the server stores for an org log.

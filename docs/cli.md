@@ -23,7 +23,7 @@ weitermachen, sondern nachsehen.
 | `platform-secret` | 32 Zufallsbytes, aus denen der Geräte- bzw. Maschinen-KEK abgeleitet wird (02 §7) |
 | `device` | Geräte-Datensatz: Server, Konto, Autoritäts-ID, gewrappter Zustandsschlüssel, verschlüsselter Gerätezustand (07 CS-11, CS-12) |
 | `journal` | nur während einer Rotation: neuer Gerätezustand und noch nicht hochgeladene Teile (05 §18) |
-| `sync/state` | Client-Zustand (Hochwassermarken, Köpfe, Pins), verschlüsselt (07 §3) |
+| `sync/state` | Client-Zustand (Hochwassermarken, Köpfe, Pins, Kopie des eigenen Konto-Logs), verschlüsselt (07 §3, CS-13) |
 | `sync/health` | Cache der Leak-Prüfung (nur MAC-Schlüssel, Treffer-Zahl, Zeit) und der Schalter `hibp off`, verschlüsselt unter dem Zustandsschlüssel (spec/10 HE-22) |
 | `machine/…` | Identität, Zustand und Secrets-Cache einer Maschine (07 §6) |
 
@@ -91,6 +91,24 @@ symbolon status             # Synchronisation, Bestätigungsstatus, Hinweise
 und verankert danach alle Secrets-Tresore neu (03 AN-2). Bricht das Hochladen ab, setzt der nächste Aufruf die Rotation
 aus dem `journal` fort. `status` warnt vor unbestätigten Geräten, einer offenen Rotation, einem Fork und Geräten, die
 seit 7 Tagen nicht gesehen wurden (der Server könnte sie zurückhalten, 07 XC-4).
+
+### Fork des Konto-Logs (03 FR-4, FR-5)
+
+```sh
+symbolon fork               # beide Einträge an der ersten abweichenden Stelle mit ihren Unterzeichnern
+symbolon fork accept        # auf den Zweig des Servers wechseln, nur nach Rückfrage und Prüfung (FR-5)
+```
+
+Zeigt der Server ein Konto-Log, das von dem abweicht, was dieses Gerät schon bestätigt hat, stoppt jeder Befehl
+(`SECURITY: … fork`, Schreiben gesperrt). Der Client-Zustand enthält dafür eine Kopie des eigenen Zweigs (07 CS-13).
+`fork` stellt das Gerät aus dieser Kopie her, prüft den Zweig des Servers vollständig und zeigt dann beide Einträge
+mit den Geräten oder Recovery-Codes, die sie signiert haben. Die CLI wechselt nie von selbst. `fork accept` fragt
+nach (ohne Terminal: kein Wechsel) und wechselt nur, wenn der Zweig des Servers den Fork nach FR-5 auflöst: ein
+`resolve-fork`, der genau den eigenen Eintrag aufgibt, signiert von einem Recovery-Code, der auf dem eigenen Zweig
+aktiv ist, und der jede Entfernung des eigenen Zweigs übernimmt. Autoritäten, die der verlassene Zweig entfernt hat,
+bleiben auf diesem Gerät gesperrt (vor dem Wechsel gespeichert). Ohne Kopie (Zustand einer älteren Version, bis zum
+ersten Lauf dieser Version) lässt sich ein Fork auf diesem Gerät nicht vergleichen. Hat der verlassene Zweig rotiert,
+bleiben die dabei neu verankerten Tresor- und Org-Logs gegabelt (03 FR-6, OI-65).
 
 ## Datenexport, Konto löschen, Audit (spec 05 §15)
 
@@ -481,14 +499,12 @@ Git für Windows (mit 2.12): `git config --global core.sshCommand "C:/Windows/Sy
 - **Teilen:** Admins einer Organisation (Quorum) und Gruppen-Manager gibt es noch nicht (OI-43); Maschinen nur in
   Tresoren, in die allein der Eigentümer schreibt (OI-42).
 - **Schlüsselspeicher:** siehe oben; kein Passkey, kein Security-Key.
-- **Fork des Konto-Logs:** Die CLI wechselt nie von selbst auf einen anderen Zweig, auch nicht bei einem
-  `resolve-fork` (03 FR-4, FR-5). Ein Fork ist ein harter Stopp (`SECURITY: … fork`). Weil die CLI ihr Konto-Log
-  noch nicht lokal speichert, kann sie eine Auflösung nicht gegen den eigenen Zweig prüfen (OI-40); Ausweg: das
-  Gerät neu koppeln oder wiederherstellen.
+- **Fork des Konto-Logs:** siehe [Fork des Konto-Logs](#fork-des-konto-logs-03-fr-4-fr-5). Eine Auflösung mit
+  einem Recovery-Code schreiben (05 §5) kann die CLI noch nicht (OI-66); nach einem Wechsel bleiben Tresor- und
+  Org-Logs, die der verlassene Zweig neu verankert hat, gegabelt (OI-65).
 - **Nach einer Rotation** verankert das rotierende Gerät seine Tresore neu (Tresor-Rotation, siehe oben), außer seit
   der letzten geprüften Position sind Objekte mit der alten Identität aufgetaucht (03 AN-2): dann bleibt der Tresor
   unverankert und die Meldung nennt ihn (mögliche Fälschung durch die entfernte Autorität). Maschinen erhalten den
   neuen Schlüssel ebenfalls; Maschinen entziehen (`revoke` im Tresor-Log, `RevokeMachine`) bietet die CLI noch nicht
   an.
-- Kein Import, keine Zwischenablage (AP 1.5, später). Export siehe oben (AP 2.9). Eine ältere Version
-  wiederherstellen (04 HI-8) und Anhänge aus älteren Revisionen laden kann die CLI noch nicht (OI-61).
+- Kein Import, keine Zwischenablage (AP 1.5, später). Export siehe oben (AP 2.9).

@@ -137,6 +137,7 @@ func commands() map[string]command {
 		"recover":    {cmdRecover, "join this device with a recovery code"},
 		"devices":    {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates"},
 		"status":     {cmdStatus, "sync and show the state of this device"},
+		"fork":       {cmdFork, "fork [show | accept]: compare a forked account log with this device's branch (FR-5)"},
 		"item":       {cmdItem, "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff"},
 		"trash":      {cmdTrash, "trash list|restore|purge: items moved to the trash (kept 30 days)"},
 		"totp":       {cmdTOTP, "print the current TOTP code of an item"},
@@ -198,7 +199,7 @@ func run(ctx context.Context, args []string, e *env) int {
 func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
-	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "item", "trash", "totp",
+	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "fork", "item", "trash", "totp",
 		"vault", "run", "read", "inject", "machine", "share-link", "account", "health", "ssh-key", "ssh-agent", "ssh"} {
 		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)
 	}

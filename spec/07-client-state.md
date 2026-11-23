@@ -32,6 +32,8 @@ ClientState = {
   ?switches:   [ { abandoned: LogRef, resolve: LogRef, at: uint } ], # fork resolutions the user accepted (03 FR-5),
                                                                     #   in the order they were accepted
   ?outbox:     [ Followup ],                                        # pending follow-ups (05 SH-9), in order
+  ?account_log: [ bytes ],                                          # the own account log's acknowledged entries
+                                                                    #   from genesis, encoded (CS-13)
   counter:     uint                                                 # write counter of this state file
 }
 Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope" | "machine-envelope" |
@@ -86,6 +88,21 @@ Stored by the platform module beside the state file, never in it:
   writes (05 §6 step 7). Older AKs (AK-4) and pending entries (05 §18) are not saved: the account log is persisted
   with acknowledged entries only, and older AKs are re-derived through `ak-prev`. Implemented in `core/account`
   (`Saved`, `DecodeSaved`, `Restore`).
+- CS-13 (copy of the own branch, OI-40): the state carries the acknowledged entries of the own account log from
+  genesis (`account_log`, encoded entries), written together with `logs.account` in the same state write, so that
+  copy and mark never disagree (a crash cannot leave one without the other, also across a branch switch). The copy
+  ends exactly at `logs.account`; it is set wherever the mark is (`core/sync` `accountCopy`). It is bounded by
+  `MaxAccountCopy` (8 MiB of encoded entries, checked on decode); an acknowledged log beyond the bound is not copied
+  (the field is absent, the state stays below its 16 MiB bound), and a fork then is a hard stop without the
+  comparison below. A client restores the copy only through `ClientState.AccountCopy`: the entries decode, replay
+  from genesis for the state's account (LV, AL) and end at the mark, else `ErrState`. After a restart the copy is the
+  client's own branch A of 03 FR-5: the CLI's `symbolon fork` restores the device from it (not from the served
+  log), compares the served branch with it and accepts a resolution only through `Engine.AcceptResolution`. Other
+  commands keep restoring from the served log after checking the mark (FR-2) and stop on a fork (FR-4). Migration:
+  a state written before the copy existed has no `account_log`; the next account sync writes it. Until then a fork
+  cannot be compared on that device. The copy is not part of the handover (§5): a paired device starts its own copy
+  with its first sync. 03 FR-1 asks for "the entries themselves": for the own account log this is the copy; org and
+  vault logs keep high-water marks only (FR-6, OI-16).
 - CS-12 (sealed saved device): `Saved` is stored only as `CAEAD(KEK_dev, "client-state", {holder: authority, file:
   "device", counter: 0}, Saved)`, so that status, joining method, recovery marker, history flag and the distrusted
   kids cannot be changed locally without `KEK_dev` (the wraps inside are under `KEK_dev` already). The authority id
@@ -159,7 +176,7 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
   `file` names the file ("state", "log/<kind>/<id>", "blobs/<vault>", "index", "health" for the
   health-check cache of 10 HE-22, "favorites" for the desktop app's favourites of KS-8, both written with
   counter 0); `counter` is the state's write counter
-  at the time of writing.
+  at the time of writing. The own account log is not a separate file: its copy is part of the state (CS-13).
 - CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is
   reachable. It is wrapped under `KEK_dev` only.
 - CS-4: writes are atomic (write new file, sync, rename). `counter` increases by one per write of the state file.

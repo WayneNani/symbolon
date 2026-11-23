@@ -29,7 +29,8 @@ const (
 )
 
 // ClientState is the persistent client state of one holder (spec 07 §2, extended for OI-24 by the per-vault seen
-// ik_kids and per-author positions in HeadState, and for OI-45 by the follow-ups of interrupted operations).
+// ik_kids and per-author positions in HeadState, for OI-45 by the follow-ups of interrupted operations, and for
+// OI-40 by the copy of the own account log's acknowledged entries, AccountLog, 07 CS-13).
 type ClientState struct {
 	V          uint64          `cbor:"v"`
 	Holder     ID              `cbor:"holder"`
@@ -47,6 +48,7 @@ type ClientState struct {
 	Gossip     []GossipSeen    `cbor:"gossip"`
 	Switches   []Switch        `cbor:"switches,omitempty"`
 	Outbox     []Followup      `cbor:"outbox,omitempty"`
+	AccountLog [][]byte        `cbor:"account_log,omitempty"`
 	Counter    uint64          `cbor:"counter"`
 }
 
@@ -141,8 +143,9 @@ type Handover struct {
 func (s *ClientState) Encode() []byte { return must(cbor.Marshal(s)) }
 
 // DecodeState decodes a client state strictly: canonical CBOR without unknown keys, v = 1, known joined and status
-// values, every list sorted by its first field without duplicates, and every head state consistent (HeadState.Restore).
-// Failures are ErrState.
+// values, every list sorted by its first field without duplicates, every head state consistent (HeadState.Restore)
+// and an account-log copy of at most MaxAccountCopy bytes (its entries are checked by AccountCopy). Failures are
+// ErrState.
 func DecodeState(b []byte) (*ClientState, error) {
 	var s ClientState
 	if err := cbor.Unmarshal(b, &s); err != nil {
@@ -173,6 +176,9 @@ func DecodeState(b []byte) (*ClientState, error) {
 	}
 	if err := checkOutbox(s.Outbox); err != nil {
 		return nil, err
+	}
+	if !copySize(s.AccountLog) {
+		return nil, ErrState
 	}
 	return &s, nil
 }

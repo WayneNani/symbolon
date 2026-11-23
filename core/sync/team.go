@@ -52,6 +52,16 @@ type ProposalView struct {
 	valid     []*logs.Approval
 }
 
+// quorumIdentity returns the identity of a device that may propose or approve a quorum change: a confirmed device
+// only (AL-12, UC-2). An emergency-activated device is unconfirmed until the owner's device or the history check
+// confirms it (12 EA-25), so emergency access alone never adds an approval (13 QR-5).
+func quorumIdentity(d *account.Device) (*crypto.AuthorityKeys, error) {
+	if d.Status() != account.StatusConfirmed {
+		return nil, logs.ErrUnconfirmed
+	}
+	return identityOf(d)
+}
+
 // ownSigner returns the own signer element at the account-log head (SR-2).
 func (e *Engine) ownSigner() logs.Signer {
 	l := e.cfg.Account.Log()
@@ -188,7 +198,7 @@ func checkedApproval(o *logs.OrgLog, p *logs.Proposal, ra RelayedApproval) (*log
 func (e *Engine) Approve(ctx context.Context, d *account.Device, org, proposal ID) (QuorumOutcome, error) {
 	var out QuorumOutcome
 	err := e.run(ctx, func(w *ClientState) error {
-		identity, err := identityOf(d)
+		identity, err := quorumIdentity(d)
 		if err != nil {
 			return err
 		}

@@ -2,9 +2,10 @@
 
 Draft 1. A team is an org (03 §6) with more than one owner or admin, a quorum threshold above 1 and a policy. This
 file specifies what AP 3.5 adds on top of the org log of phase 2: the proposal relay for thresholds above 1 (§2,
-review M1, model M3a), signed org policies (§3), the admin views (§4), offboarding (§5) and, as a specification only,
-the optional external CA (§6). Rules carry the prefixes `QR-` (relay), `PO-` (policies), `AV-` (admin views), `OB-`
-(offboarding) and `OC-` (org CA). Entry formats are in 03 §6 and §8.
+review M1, model M3a), signed org policies (§3), the admin views (§4), offboarding (§5), the interaction with
+emergency access (§6) and, as a specification only, the optional external CA (§7). Rules carry the prefixes `QR-`
+(relay), `PO-` (policies), `AV-` (admin views), `OB-` (offboarding), `TE-` (team and emergency access) and `OC-` (org
+CA). Entry formats are in 03 §6 and §8.
 
 Adversaries: the **server** (00, adversary 1–8) for everything; for the quorum additionally up to `threshold − 1`
 malicious owners or admins working with the server; for policies additionally malicious **members**, against which a
@@ -61,6 +62,10 @@ Approval      = { v: 1, signer: { account: id, ref: LogRef }, kid: kid, sig: Sig
   valid approvers so far and the threshold (QU-4). The approval is signed with the own identity at the own
   account-log head. A client never signs a proposal whose base is not its usable head: an approval is a statement
   about the state its signer reviewed (M3a: honest admins approve only against their own validated state).
+- QR-5a (confirmed devices only): only a confirmed device (03 AL-12, 07 UC-2) proposes or approves; an unconfirmed
+  device, among them a device added by emergency access (12 EA-25), gets `logs.ErrUnconfirmed` (`core/sync`
+  `quorumIdentity`). A signature by a device that does not hold the account's confidence never counts towards a
+  threshold.
 - QR-6 (appending): once an open proposal has valid approvals from at least `threshold` distinct owners or admins,
   any of them assembles the entry: `seq = base.seq + 1`, `prev = base.hash`, `time`, `type`, `body` from the
   proposal, `proposal: {id, expiry}`, `signers` the approvers' signer elements sorted by account, `sigs` their
@@ -188,7 +193,21 @@ Everything an admin view shows comes from validated logs, except where marked as
   outside the org's reach; the offboarding names those in which the operator is admin as a hint. What the member
   decrypted before is not recoverable (G7: only rotated secrets help).
 
-## 6. Optional external CA (specified, not implemented)
+## 6. Emergency access and the team (spec/12)
+
+- TE-1 (decision): a device that emergency access added to a member's account (12 EA-25) is a device of that account
+  like any other. The org's policy binds it unchanged: `device_storage = "hardware"` excludes it unless it registered
+  with storage class `hardware` (the CLI registers `software`, so the CLI never uses the vaults of such an org),
+  `min_client`, share links, export, the SSH agent and the breach check apply as for every device (PO-6). There is no
+  exception for emergency devices: a policy that admitted them would be a way around the policy for anyone who holds
+  `k` shares. An org that must keep a vault available when a member is gone does so by its own means (a second admin
+  of the vault, `admin_access`), not through the member's emergency access.
+- TE-2: until it is confirmed the emergency device is read-only and cannot propose or approve (QR-5a). Once confirmed,
+  it acts as the member's account: its approvals count as that member's. Other members see the activation only in the
+  member's account log (an `add-authority` signed by an emergency authority, 03 AL-14); if the org does not want a
+  trustee to act for an owner or admin, it demotes or removes the account by quorum (OL-6).
+
+## 7. Optional external CA (specified, not implemented)
 
 - OC-1: an org MAY name a CA with `set-ca {ca: bytes | null}` (quorum); members' memberships then carry a certificate
   `ca_cert` in `add-member` that binds (org id, account id, genesis kid) under the CA's key, issued by the

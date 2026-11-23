@@ -383,6 +383,11 @@ func TestTeamQuorumFailures(t *testing.T) {
 	if len(vs) != 2 || vs[0].Status != sync.ProposalStale || vs[1].Status != sync.ProposalStale {
 		t.Fatalf("left behind: %+v", vs)
 	}
+	// An unconfirmed device (joined by passkey, or activated by emergency access) neither approves nor proposes.
+	u := unlock(t, a)
+	ok(t, u.e.LoadIdentity(w.ctx, u.d))
+	want(t, qerr(a.e.Approve(w.ctx, u.d, org, q.Proposal)), logs.ErrUnconfirmed)
+	want(t, qerr(a.e.SetThreshold(w.ctx, u.d, org, 1)), logs.ErrUnconfirmed)
 	noID, err := account.Restore(a.d.Log(), a.d.Saved(), opts("alice"))
 	ok(t, err)
 	want(t, qerr(a.e.Approve(w.ctx, noID, org, q.Proposal)), sync.ErrNoKey)

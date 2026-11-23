@@ -437,7 +437,10 @@ symbolon org offboard team dave                     # Austritt: entfernen, entzi
   `share_link_max_views` (1–100), `min_client`, `device_storage` (`any`, `hardware`), `ssh_confirm`, `breach_check`,
   `export`, `admin_access` (jeweils `true`/`false`). Sie gilt für Tresore, die der Organisation gehören, und wird von
   ehrlichen Clients durchgesetzt: `share-link create`, `account export`, `health` und der SSH-Agent halten sie ein.
-  Gegen ein bösartiges Mitglied schützt sie nicht (es hat den Tresorschlüssel).
+  Gegen ein bösartiges Mitglied schützt sie nicht (es hat den Tresorschlüssel). Die CLI registriert ihre Geräte mit
+  Speicherklasse `software`: Mit `device_storage=hardware` benutzt sie die Tresore der Organisation nicht.
+- **Notfallzugriff** (spec/12): Ein per Notfallzugriff hinzugefügtes Gerät unterliegt der Richtlinie wie jedes andere
+  Gerät des Kontos und kann nicht vorschlagen oder zustimmen, solange es unbestätigt ist (13 TE-1, TE-2, QR-5a).
 - **Unbekannte Richtlinie:** Kennt diese Version einen Schlüssel der Richtlinie nicht oder verlangt `min_client` eine
   neuere, bleiben die Tresore der Organisation gesperrt (Meldung bei jedem Befehl), bis Symbolon aktualisiert ist; der
   Rest funktioniert weiter.

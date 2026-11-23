@@ -252,7 +252,7 @@ managers), quorum `threshold`, policy (OL-7), CA (phase 4).
 | `delete-group` | `{group: id}` | one owner or admin | 2 |
 | `set-threshold` | `{threshold: uint}` | **quorum** | 3 |
 | `set-policy` | `{policy: {* text => any}, optional: [text]}` (13 §3) | **quorum** | 3 |
-| `set-ca` | `{ca: bytes \| null}` | **quorum** | 4 (13 §6; rejected with `ErrNotSupported` until then) |
+| `set-ca` | `{ca: bytes \| null}` | **quorum** | 4 (13 §7; rejected with `ErrNotSupported` until then) |
 | `anchor` | `{}` | one owner or admin (§7) | 2 |
 
 - OL-1: `genesis.org = log.id`; the owner is the only member, role `owner`. Members pin the org by `OrgRef`.

@@ -430,6 +430,9 @@ func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.D
 	c := change(o)
 	if c.quorum {
 		if o.Threshold() > 1 {
+			if _, err := quorumIdentity(d); err != nil {
+				return QuorumOutcome{}, err
+			}
 			return e.propose(ctx, o, c, identity)
 		}
 	}

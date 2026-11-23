@@ -32,7 +32,8 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Richtlinien | Ein signierter `set-policy` mit festem Schlüsselsatz (Freigabe-Links, Mindestversion, Hardware-Geräteschlüssel, SSH-Bestätigung, Leak-Prüfung, Export, `admin_access`); unbekannte Schlüssel sperren die Org-Tresore, außer sie stehen in `optional`; ein Schlüssel ändert nie sein Schema | Fail-closed für alte Clients; nur ehrliche Clients setzen durch, der Server kann Signaturen nicht prüfen | 7.6, 7.8 |
 | Admins und Gruppeninhalt | `admin_access` ist die „sichtbare, bewusste Einstellung“: per Quorum gesetzt, allen Mitgliedern gezeigt, die Clients der Tresor-Admins nehmen Owner und Admins als Tresor-Admins auf | Verwalten heißt Schlüssel haben; ohne die Einstellung sieht ein Org-Admin keinen fremden Tresor | 7.6 |
 | Austritt | `org offboard` als ein Ablauf aus Entfernen, Entziehen, Rotieren und Rotationsliste; Fortschritt aus den Logs, die Liste verschlüsselt im persönlichen Tresor | Wiederaufnehmbar ohne Serverzustand, auch auf einem anderen Gerät | 7.6 |
-| Optionale CA | Nur spezifiziert (13 §6); `set-ca` und `ca_cert` bleiben „nicht unterstützt“ bis zum Broker (Phase 4) | Format und Vertrauensentscheidung gehören zu den SSH- und PKI-Zertifikaten | 7.6 |
+| Notfallzugriff und Team | Ein per Notfallzugriff hinzugefügtes Gerät gilt als Gerät des Kontos: keine Ausnahme von der Org-Richtlinie (z. B. `device_storage=hardware`); vorschlagen und zustimmen erst nach Bestätigung (13 TE-1, TE-2, QR-5a) | Eine Ausnahme wäre ein Weg um die Richtlinie für alle, die `k` Anteile haben; eine unbestätigte Signatur zählt nie für ein Quorum | 7.6, 7.7 |
+| Optionale CA | Nur spezifiziert (13 §7); `set-ca` und `ca_cert` bleiben „nicht unterstützt“ bis zum Broker (Phase 4) | Format und Vertrauensentscheidung gehören zu den SSH- und PKI-Zertifikaten | 7.6 |
 
 ## 2026-11-23 (AP 2.2 Desktop-App, Linux zuerst)
 

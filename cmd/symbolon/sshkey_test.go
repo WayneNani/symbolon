@@ -261,13 +261,3 @@ func mustKey(t *testing.T) *crypto.SSHKey {
 	noErr(t, err)
 	return k
 }
-
-func TestSSHCommentOK(t *testing.T) {
-	t.Parallel()
-	for c, want := range map[string]bool{"": true, "a b~": true, strings.Repeat("c", 128): true,
-		strings.Repeat("c", 129): false, "\x1f": false, "\x7f": false, "ü": false} {
-		if sshCommentOK(c) != want {
-			t.Errorf("%q: %v", c, !want)
-		}
-	}
-}

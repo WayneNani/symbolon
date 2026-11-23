@@ -13,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sshagent"
 )
 
 // SSH keys in the vault (spec/09, AP 2.11a): symbolon ssh-key generate|import|export|public|list.
@@ -150,29 +151,10 @@ func pubFileComment(path string, k *crypto.SSHKey) string {
 
 // commentOK accepts a key comment the agent will show (SA-16): printable ASCII of at most 128 bytes.
 func commentOK(c string) error {
-	if !sshCommentOK(c) {
-		return usageErr("the comment must be printable ASCII of at most %d characters", maxSSHComment)
+	if !sshagent.CommentOK(c) {
+		return usageErr("the comment must be printable ASCII of at most %d characters", sshagent.MaxComment)
 	}
 	return nil
-}
-
-// maxSSHComment bounds a key comment (SA-16).
-const maxSSHComment = 128
-
-// sshCommentOK reports whether c is printable ASCII of at most 128 bytes.
-func sshCommentOK(c string) bool {
-	if len(c) > maxSSHComment {
-		return false
-	}
-	for i := range len(c) {
-		if c[i] < 0x20 {
-			return false
-		}
-		if c[i] > 0x7e {
-			return false
-		}
-	}
-	return true
 }
 
 // askPassphrase asks twice for a new passphrase when on is set.

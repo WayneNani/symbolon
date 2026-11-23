@@ -415,6 +415,42 @@ symbolon ssh-key log                                 # lokales Signatur-Protokol
   der Agent. `--timeout` sperrt und beendet ihn. Ein Schlüssel, den jemand im Eintrag austauscht, wird erst nach
   erneutem `ssh-key load` geladen.
 
+### SSH-Agent einbinden
+
+Besser **pro Host** als global: So bleiben FIDO- und Hardware-Schlüssel im System-Agenten nutzbar, und nur die
+Hosts, die einen Tresor-Schlüssel brauchen, fragen Symbolon.
+
+```
+# ~/.ssh/config
+Host web-01.example.org
+    IdentityAgent ${XDG_RUNTIME_DIR}/symbolon/ssh-agent.sock
+    IdentityFile ~/.ssh/laptop.pub      # symbolon ssh-key public laptop --out ~/.ssh/laptop.pub
+    IdentitiesOnly yes                  # nur dieser Schlüssel: kein "Too many authentication failures"
+```
+
+- **Global** (`export SSH_AUTH_SOCK=…` aus der Ausgabe von `symbolon ssh-agent`, oder ein systemd-User-Dienst mit
+  `ExecStart=symbolon ssh-agent`): dann den gnome-keyring- bzw. gcr-Agenten abschalten
+  (`systemctl --user disable --now gcr-ssh-agent.socket`), sonst überschreibt die Sitzung `SSH_AUTH_SOCK`.
+- **macOS:** GUI-Programme (z. B. Git-Clients) sehen die Variable erst nach
+  `launchctl setenv SSH_AUTH_SOCK ~/.symbolon/s/agent.sock`.
+- **Weiterleitung** (`ssh -A`) nur für Schlüssel mit `--allow-forwarding`; sonst sieht der Zielhost keine
+  Schlüssel. Lieber `ProxyJump` statt Weiterleitung.
+
+### Git-Commits signieren (spec/09 SA-22)
+
+```sh
+git config --global user.email alice@example.org
+symbolon ssh git-setup laptop            # --repo: nur das Repository im aktuellen Verzeichnis
+git commit -S -m "…"                     # signiert über den Agenten (Namespace "git")
+git verify-commit HEAD
+```
+
+`git-setup` zeigt die Änderungen und fragt, bevor es bestehende andere Werte überschreibt: `gpg.format=ssh`,
+`user.signingKey` (eine `.pub`-Datei unter `~/.config/symbolon/ssh/`), `gpg.ssh.allowedSignersFile` (mit
+`namespaces="git"`), und erlaubt dem Schlüssel auf diesem Gerät den Namespace `git` (lädt ihn, falls nötig).
+Git für Windows (mit 2.12): `git config --global core.sshCommand "C:/Windows/System32/OpenSSH/ssh.exe"` und
+`gpg.ssh.program` auf das `ssh-keygen.exe` von Windows-OpenSSH setzen, damit beide den Agenten finden.
+
 ## Grenzen in Phase 1
 
 - **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft; Kopplung und Maschinen laufen

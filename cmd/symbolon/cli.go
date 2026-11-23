@@ -154,6 +154,7 @@ func commands() map[string]command {
 		"account":    {cmdAccount, "account export|delete: export everything, delete the account (GDPR)"},
 		"health":     {cmdHealth, "health [--no-network] [--json]: weak, reused, exposed and old passwords; hibp on|off"},
 		"ssh-key":    {cmdSSHKey, sshKeyUsage + ": SSH keys in the vault (docs/cli.md)"},
+		"ssh":        {cmdSSH, "ssh git-setup <item> [--repo]: sign Git commits with a vault key through the agent"},
 		"ssh-agent":  {cmdSSHAgent, "ssh-agent [--socket P] [--timeout D]: the read-only SSH agent (foreground)"},
 	}
 }
@@ -198,7 +199,7 @@ func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
 	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "item", "trash", "totp",
-		"vault", "run", "read", "inject", "machine", "share-link", "account", "health", "ssh-key", "ssh-agent"} {
+		"vault", "run", "read", "inject", "machine", "share-link", "account", "health", "ssh-key", "ssh-agent", "ssh"} {
 		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)
 	}
 	fmt.Fprintln(w)

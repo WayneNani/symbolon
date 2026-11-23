@@ -293,3 +293,85 @@ func TestInteropPeerOtherUser(t *testing.T) {
 		t.Fatalf("no notice: %q", ia.errb.String())
 	}
 }
+
+// TestInteropForwarding: `ssh -A` to web-01 and from there to db-01 (two sshd instances). A key without
+// --allow-forwarding is not offered on the forwarded connection (SA-13); with it the second hop logs in.
+func TestInteropForwarding(t *testing.T) {
+	ia := newInteropAgent(t, "--no-confirm")
+	user := os.Getenv("USER")
+	if user == "" {
+		user = "root"
+	}
+	web := startSSHD(t, ia.dir, "web-01", ia.line+"\n")
+	db := startSSHD(t, ia.dir, "db-01", ia.line+"\n")
+	kh2 := ia.write(t, "known_hosts_db", fmt.Sprintf("[127.0.0.1]:%d %s\n", db.port, db.hostPub))
+	inner := fmt.Sprintf("ssh -F /dev/null -o UserKnownHostsFile=%s -o StrictHostKeyChecking=yes -o BatchMode=yes "+
+		"-p %d %s@127.0.0.1 echo hop2", kh2, db.port, user)
+	out, errs, code := ia.ssh(t, web, "-A", user+"@127.0.0.1", inner)
+	if code == 0 || strings.Contains(out, "hop2") {
+		t.Fatalf("forwarded use of a key without forwarding: %d %q %q", code, out, errs)
+	}
+	ia.stop()
+	ia.a.must("", "ssh-key", "load", "laptop", "--no-confirm", "--allow-forwarding")
+	ia.runningAgent = startAgent(t, ia.a, nil)
+	out, errs, code = ia.ssh(t, web, "-A", user+"@127.0.0.1", inner)
+	if code != 0 || strings.TrimSpace(out) != "hop2" {
+		t.Fatalf("allowed forwarding: %d %q %q", code, out, errs)
+	}
+	ia.stop()
+}
+
+// runReal runs a CLI command of the agent's account with the real exec (git) and HOME in the scratch directory.
+func (ia *interopAgent) runReal(t *testing.T, args ...string) string {
+	t.Helper()
+	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
+	e := ia.a.env("", out, errb)
+	base := e.getenv
+	e.getenv = func(k string) string {
+		switch k {
+		case "HOME":
+			return ia.dir
+		case "XDG_CONFIG_HOME":
+			return filepath.Join(ia.dir, ".config")
+		}
+		return base(k)
+	}
+	e.exec = execChild
+	e.environ = func() []string { return []string{"HOME=" + ia.dir, "PATH=/usr/bin:/bin"} }
+	if code := run(t.Context(), args, e); code != 0 {
+		t.Fatalf("symbolon %v: %d %s", args, code, errb.String())
+	}
+	return out.String()
+}
+
+// TestInteropGitSign: ssh git-setup, then git commit -S and git verify-commit with gpg.format=ssh (SA-22).
+func TestInteropGitSign(t *testing.T) {
+	ia := newInteropAgent(t, "--no-confirm")
+	ia.stop()
+	git := func(args ...string) (string, string, int) { return ia.run(t, "", "git", args...) }
+	if _, errs, code := git("config", "--global", "user.email", "interop@example.org"); code != 0 {
+		t.Fatal(errs)
+	}
+	_, _, _ = git("config", "--global", "user.name", "Interop")
+	out := ia.runReal(t, "ssh", "git-setup", "laptop")
+	if !strings.Contains(out, "gpg.format = ssh") {
+		t.Fatalf("git-setup: %q", out)
+	}
+	ia.runningAgent = startAgent(t, ia.a, nil)
+	repo := filepath.Join(ia.dir, "repo")
+	if _, errs, code := git("init", "-q", repo); code != 0 {
+		t.Fatal(errs)
+	}
+	if _, errs, code := git("-C", repo, "commit", "-q", "--allow-empty", "-S", "-m", "signed by the agent"); code != 0 {
+		t.Fatalf("commit -S: %s", errs)
+	}
+	out, errs, code := git("-C", repo, "verify-commit", "-v", "HEAD")
+	if code != 0 || !strings.Contains(out+errs, `Good "git" signature for interop@example.org`) {
+		t.Fatalf("verify-commit: %d %q %q", code, out, errs)
+	}
+	ia.stop()
+	// Without the agent, git cannot sign.
+	if _, _, code := git("-C", repo, "commit", "-q", "--allow-empty", "-S", "-m", "no agent"); code == 0 {
+		t.Fatal("signed without the agent")
+	}
+}

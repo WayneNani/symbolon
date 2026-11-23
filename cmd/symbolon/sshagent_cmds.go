@@ -227,7 +227,9 @@ func cmdSSHAgent(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	r := &agentRun{e: e, x: x, interval: *interval, askpass: e.getenv("SSH_ASKPASS"), last: e.now()}
-	cfg := sshagent.Config{Now: e.now, Log: r.log, Lifetime: *timeout, Refresh: r.refresh}
+	// The lifetime is the process's: serve locks and stops at --timeout (the agent's own lifetime would restart
+	// with every reload after a sync).
+	cfg := sshagent.Config{Now: e.now, Log: r.log, Refresh: r.refresh}
 	if r.askpass != "" {
 		cfg.Confirmer = r
 	}

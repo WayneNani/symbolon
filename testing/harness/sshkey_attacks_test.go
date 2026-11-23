@@ -17,6 +17,10 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sshagent"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
 // writePlain writes one item into vault as x.
@@ -172,4 +176,91 @@ func TestRule_SA3_HostileWriterKey(t *testing.T) {
 	if k.Key.Fingerprint() != good.Fingerprint() || k.Comment != "bob@example.org" {
 		t.Fatalf("good key: %s %q", k.Key.Fingerprint(), k.Comment)
 	}
+}
+
+// TestRule_SA6_WithheldRules (SA-6, S7): alice tightens the rules of a shared ssh-key item (confirmation, one
+// destination); the server withholds the new revision from bob. bob's client then uses the older revision: the
+// policy never exceeds bob's own device settings (with the strict defaults: confirmation, no forwarding, no
+// namespace), but a laxer device setting is not tightened until bob sees the revision (documented limit). Once
+// bob has seen it, the server cannot serve the older revision again (rollback).
+func TestRule_SA6_WithheldRules(t *testing.T) {
+	f := newFamily(t)
+	n, alice := f.n, f.alice
+	bob := f.join(t, "bob", alice, alice)
+	vault := shareWith(t, alice, logs.RoleRead, bob)
+	key, err := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
+	noErr(t, err)
+	host, err := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
+	noErr(t, err)
+	item := logs.NewID()
+	plain := sshItem("deploy", items.Field{Kind: items.KindSSHPrivateKey, Value: key.MarshalOpenSSH("", nil)})
+	writePlain(t, alice, vault, item, plain)
+	if _, ok := sshItemsOf(t, bob, vault)["deploy"]; !ok {
+		t.Fatal("bob does not see the key")
+	}
+	seen := n.back.Writes()
+	strict := *plain
+	strict.SSH = &items.SSHRules{Confirm: true, Hosts: []items.SSHHostRule{{Key: host.PublicBlob()}}}
+	writePlain(t, alice, vault, item, &strict)
+
+	policies := func() (sshagent.Policy, sshagent.Policy) {
+		k, err := sshItemsOf(t, bob, vault)["deploy"].SSHKey()
+		noErr(t, err)
+		lax := sshagent.Local{NoConfirm: true, Forwarding: true, Namespaces: []string{"git"}}
+		return sshagent.Effective(sshagent.Local{}, k.Rules), sshagent.Effective(lax, k.Rules)
+	}
+	n.srv.Add(harness.Rollback(harness.Sel{Clients: []string{"bob"}}, n.back, n.back.Writes()-seen))
+	def, lax := policies()
+	if !def.Confirm || def.Forwarding || def.SHA1 || len(def.Namespaces) != 0 || def.Restricted {
+		t.Fatalf("withheld revision, strict defaults: %+v", def)
+	}
+	if lax.Confirm || lax.Restricted {
+		t.Fatalf("withheld revision, lax device: %+v (the tightening cannot apply before bob sees it)", lax)
+	}
+	n.srv.Reset()
+	def, lax = policies()
+	if !def.Confirm || !def.Restricted || !lax.Confirm || !lax.Restricted || !lax.Forwarding {
+		t.Fatalf("delivered revision: %+v %+v", def, lax)
+	}
+	n.srv.Add(harness.Rollback(harness.Sel{Clients: []string{"bob"}, Op: harness.OpGetHeads}, n.back, n.back.Writes()-seen))
+	_, err = bob.e.SyncVault(n.ctx, vault)
+	wantAny(t, "older revision after the stricter one", err, sync.ErrRollback, items.ErrRollback)
+}
+
+// TestRule_SA17_WithheldRevocation (SA-17, SA-19, HD-9): alice revokes bob from a vault with an ssh-key item.
+// While the server withholds the revocation, bob's key keeps working (documented limit: only rotating the key
+// helps). Once bob's client sees it, his validated vault log gives him no role and the CLI drops the key; an honest
+// server refuses him (sync.ErrForbidden), which locks the CLI agent.
+func TestRule_SA17_WithheldRevocation(t *testing.T) {
+	f := newFamily(t)
+	n, alice := f.n, f.alice
+	bob := f.join(t, "bob", alice, alice)
+	vault := shareWith(t, alice, logs.RoleRead, bob)
+	key, err := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
+	noErr(t, err)
+	writePlain(t, alice, vault, logs.NewID(), sshItem("deploy", items.Field{Kind: items.KindSSHPrivateKey,
+		Value: key.MarshalOpenSSH("", nil)}))
+	if _, ok := sshItemsOf(t, bob, vault)["deploy"]; !ok {
+		t.Fatal("bob does not see the key")
+	}
+	seen := n.back.Writes()
+	_, err = alice.e.Revoke(n.ctx, alice.d, vault, []logs.ID{acctOf(bob)})
+	noErr(t, err)
+	n.back.SetRole(vault, acctOf(bob), memserver.RoleRead) // the server keeps serving bob
+	n.srv.Add(harness.Rollback(harness.Sel{Clients: []string{"bob"}}, n.back, n.back.Writes()-seen))
+	k, err := sshItemsOf(t, bob, vault)["deploy"].SSHKey()
+	noErr(t, err)
+	if k.Key.Fingerprint() != key.Fingerprint() {
+		t.Fatal("withheld revocation: other key")
+	}
+	// Delivered: the validated vault log shows that bob holds no role; the CLI drops the key at that sync (and an
+	// honest server refuses him: sync.ErrForbidden, which locks the CLI agent).
+	n.srv.Reset()
+	noErr(t, bob.e.SyncVaultLog(n.ctx, vault))
+	vl := bob.e.VaultLog(vault)
+	if r, err := vl.RoleAt(acctOf(bob), vl.Head()); err == nil && r != logs.RoleNone {
+		t.Fatalf("bob still holds %v after the revocation", r)
+	}
+	n.back.SetRole(vault, acctOf(bob), "") // removed from the access mirror
+	wantAny(t, "honest server", bob.e.SyncVaultLog(n.ctx, vault), sync.ErrForbidden)
 }

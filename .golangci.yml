@@ -42,9 +42,10 @@ linters:
               desc: "SHA-1 only via core/crypto (PwnedDigest for the breach lookup, spec/10 HE-15)"
             - pkg: golang.org/x/crypto/ssh
               desc: "SSH keys, signatures and session binding only via core/crypto (spec/09, S3)"
-        # RSA and ECDSA exist only for SSH keys (spec/09, S3). Server tests build WebAuthn (P-256) attestations.
+        # RSA and ECDSA exist only for SSH keys (spec/09, S3) in production code; tests build WebAuthn attestations
+        # and TLS certificates with them.
         rsa-ecdsa-only-in-core-crypto:
-          files: ["$all", "!**/core/crypto/**", "!**/server/**/*_test.go"]
+          files: ["$all", "!**/core/crypto/**", "!$test"]
           deny:
             - pkg: crypto/rsa
               desc: "RSA (SSH keys) only via core/crypto (spec/09, S3)"

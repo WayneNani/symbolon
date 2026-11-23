@@ -2,6 +2,18 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-11-23 (AP 3.1 mobile Schnittstelle, AP 3.4 Android-App)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Schnittstelle des Kerns | Paket `mobile/` als dünne gomobile-Schicht über `internal/vaultapp` (dieselbe Logik wie die Desktop-App, kein zweiter Kern); nur übersetzbare Typen, Listen mit `len`/`get`, Fehler als fester Code; Golden-Test der Exporte aus dem Quelltext mit Prüfung der Übersetzbarkeit. `golang.org/x/mobile` nur im eigenen Modul `android/gobind` | Eine Logik für alle Apps; gobind lässt nicht übersetzbare Exporte stillschweigend weg; x/mobile bleibt aus dem `go.mod` von CLI und Server | 9.1, 9.3 |
+| Autofill-Abgleich | Exakt (spec/04 AF-1…AF-7, strenges Paket `core/autofill`): gleicher Host und Port, `https`-Seiten bekommen `https`- und `http`-Einträge, keine Subdomains, Apps nur über `androidapp://<paket>`; Web-Domains nur von einer festen Browser-Liste; zwei Schritte (erst Titel und Benutzername, das Passwort nur für den gewählten Eintrag nach erneuter Prüfung) | Ein falsch angebotenes Passwort ist ein Phishing-Verlust, ein fehlendes kostet einen Tipp; ohne Public-Suffix-Liste sind Subdomains nicht sicher | 9.3 |
+| Geräte-KEK unter Android | HMAC-Schlüssel im Android Keystore (StrongBox, sonst TEE) mit Authentisierung bei **jeder** Verwendung (Biometrie oder Geräte-PIN) über den `BiometricPrompt` des Systems; `platform_secret` = HMAC über Label und Store-Id, nichts sonst gespeichert; `storage = "hardware"`. Keine Invalidierung bei neuem Fingerabdruck | spec/02 §7 nennt genau diese Konstruktion; die PIN ist ohnehin zugelassen, eine Invalidierung würde nur den Besitzer aussperren | 5.2, 9.5 |
+| minSdk und targetSdk | minSdk 30 (Android 11), targetSdk und compileSdk 37 | Ab 30: `BiometricPrompt` mit Geräte-PIN und CryptoObject, Keystore-Authentisierung pro Verwendung; Credential Manager ab 34 zusätzlich | 9.5 |
+| Abhängigkeiten der App | Nur `activity-compose`, Compose (`ui`, `foundation`, `material3`) und `androidx.credentials` 1.3.0 (spätere Versionen ziehen `androidx.biometric`, AppCompat und Fragment herein); kein AppCompat, kein `androidx.biometric`, keine WebView, keine Analyse- oder Crash-Dienste; Gradle-Verifikation aller Artefakte mit SHA-256 und Locking | Kleinste Angriffsfläche (Leitprinzip); `BiometricPrompt` des Systems reicht ab API 30 | 12.4 |
+| Passkeys auf Android | Credential-Manager-Anbieter zunächst nur für Passwörter; Passkeys erst, wenn der Kern Assertions signieren kann (OI-86) | Ohne Spezifikation und Primitive im Kern kein Passkey-Code in der App | 9.3 |
+| Build | Container aus `tools/android/Containerfile` (SDK, NDK, Go, gomobile, JDK festgenagelt), Quellen eingehängt, Caches in benannten Volumes; CI nutzt dasselbe Image. Kein Emulator (OI-87) | Gleiche Umgebung lokal und in der CI; Emulator-Tests brauchen KVM | 12.4 |
+
 ## 2026-11-23 (AP 2.2 Desktop-App, Linux zuerst)
 
 | Thema | Entscheidung | Begründung | Konzept |

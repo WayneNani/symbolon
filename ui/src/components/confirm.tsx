@@ -1,0 +1,43 @@
+import { useI18n } from '../i18n';
+import { Button } from './ui/button';
+import { Dialog, DialogClose, DialogContent } from './ui/dialog';
+
+/** A question before a destructive action and what to run when the user confirms. */
+export interface ConfirmRequest {
+  title: string;
+  body: string;
+  /** Label of the confirming button. */
+  confirm: string;
+  onConfirm: () => void;
+}
+
+export interface ConfirmDialogProps {
+  /** null closes the dialog. */
+  request: ConfirmRequest | null;
+  onCancel: () => void;
+}
+
+/**
+ * Asks before a destructive action (removing an attachment, purging an item). The question is the dialog title, the
+ * consequences its description. "Abbrechen" comes first and gets the initial focus (Radix focuses the first button),
+ * so Enter never confirms by accident.
+ */
+export function ConfirmDialog({ request, onCancel }: ConfirmDialogProps) {
+  const { t } = useI18n();
+  return (
+    <Dialog open={request !== null} onOpenChange={onCancel}>
+      {request !== null && (
+        <DialogContent title={request.title} description={request.body} className="w-[min(440px,calc(100vw-32px))]">
+          <div className="flex justify-end gap-2 px-[18px] py-3">
+            <DialogClose asChild>
+              <Button>{t('confirm.cancel')}</Button>
+            </DialogClose>
+            <Button variant="danger" onClick={request.onConfirm}>
+              {request.confirm}
+            </Button>
+          </div>
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}

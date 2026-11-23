@@ -8,8 +8,8 @@ export const REVEAL_TIMEOUT_MS = 30_000;
  * when the window loses focus or becomes hidden, and when the component unmounts (lock, other item). Hiding drops
  * the reference; JavaScript strings cannot be wiped, so the backend keeps reveals short-lived and on demand.
  */
-export function useReveal(timeoutMs: number = REVEAL_TIMEOUT_MS) {
-  const [values, setValues] = useState<ReadonlyMap<string, string>>(() => new Map());
+export function useReveal<T = string>(timeoutMs: number = REVEAL_TIMEOUT_MS) {
+  const [values, setValues] = useState<ReadonlyMap<string, T>>(() => new Map());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const hide = useCallback((id: string) => {
@@ -31,7 +31,7 @@ export function useReveal(timeoutMs: number = REVEAL_TIMEOUT_MS) {
   }, []);
 
   const show = useCallback(
-    (id: string, value: string) => {
+    (id: string, value: T) => {
       clearTimeout(timers.current.get(id));
       timers.current.set(
         id,

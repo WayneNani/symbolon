@@ -53,6 +53,16 @@ describe('i18n', () => {
     expect(ago(400 * 86_400)).toBe('letztes Jahr');
   });
 
+  it('formats dates and file sizes', () => {
+    expect(i18n.date('2026-11-20T12:00:00Z')).toBe('20.11.2026');
+    expect(i18n.size(0)).toBe('0 Byte');
+    expect(i18n.size(999)).toBe('999 Byte');
+    expect(i18n.size(2048)).toBe('2 kB');
+    expect(i18n.size(482_133)).toBe('482,1 kB');
+    expect(i18n.size(1_843_200)).toBe('1,8 MB');
+    expect(i18n.size(3_200_000_000)).toBe('3,2\u00a0GB');
+  });
+
   it('provides another catalogue through the provider', () => {
     const en: Messages = { ...de, 'meta.locale': 'en-GB', 'nav.all': 'All items' };
     function Probe() {

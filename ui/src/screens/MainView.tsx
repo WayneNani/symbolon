@@ -12,11 +12,12 @@ import { ItemEditor, type EditorMode } from './ItemEditor';
 import { ItemList } from './ItemList';
 import { SecurityCenter } from './SecurityCenter';
 import { Sidebar, type View } from './Sidebar';
+import { TrashView } from './TrashView';
 
 const ALL_SCOPE: ListScope = { kind: 'all' };
 const ALL: View = { kind: 'items', scope: ALL_SCOPE };
 
-/** The unlocked app: sidebar, item list, item view, security center, palette and editor. */
+/** The unlocked app: sidebar, item list, item view, trash, security center, palette and editor. */
 export function MainView() {
   const { t } = useI18n();
   const backend = useBackend();
@@ -125,9 +126,9 @@ export function MainView() {
         onLock={lock}
       />
       <main className={cn('grid min-h-0', view.kind === 'items' && 'grid-cols-[330px_1fr]')}>
-        {view.kind === 'security' ? (
-          <SecurityCenter onOpenItem={openItem} onChanged={overview.reload} />
-        ) : (
+        {view.kind === 'security' && <SecurityCenter onOpenItem={openItem} onChanged={overview.reload} />}
+        {view.kind === 'trash' && <TrashView vaults={vaults} onChanged={refresh} />}
+        {view.kind === 'items' && (
           <>
             <ItemList
               heading={headings[scope.kind]}
@@ -157,6 +158,10 @@ export function MainView() {
                     setEditor({ kind: 'edit', item });
                   }}
                   onChanged={refresh}
+                  onTrashed={() => {
+                    setSelected(null);
+                    refresh();
+                  }}
                 />
               )}
             </section>

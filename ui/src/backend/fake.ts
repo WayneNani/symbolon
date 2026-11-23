@@ -1,13 +1,17 @@
+import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
 import { sampleData, type FakeData, type FakeItem } from './sample';
 import {
   BackendError,
   type AlertDecision,
   type AppInfo,
+  type AttachmentView,
   type BackendErrorCode,
   type CopyResult,
+  type DiffEntry,
   type FieldView,
   type ItemDetail,
+  type ItemHistory,
   type ItemDraft,
   type ItemSummary,
   type ListQuery,
@@ -16,7 +20,9 @@ import {
   type SecurityFinding,
   type SecurityReport,
   type TotpCode,
+  type TrashedItem,
   type VaultBackend,
+  type VersionChange,
 } from './types';
 
 export interface FakeOptions {
@@ -31,6 +37,8 @@ export interface FakeOptions {
 type Method = keyof VaultBackend;
 
 const TOTP_PERIOD = 30;
+/** Trashed items are purged 30 days after the move (spec 04 TR-3). */
+const RETENTION_MS = 30 * 86_400_000;
 const words = ['Kiefer', 'Regal', 'Fluss', 'Anker', 'Wolke', 'Laterne', 'Kompass', 'Moos'];
 
 /**
@@ -43,6 +51,10 @@ export class FakeBackend implements VaultBackend {
   readonly copied: { itemId: string; fieldId: string }[] = [];
   /** Every openUrl request. */
   readonly opened: { itemId: string; urlIndex: number }[] = [];
+  /** Every attachment written to disk by saveAttachment. */
+  readonly saved: { itemId: string; attachmentId: string }[] = [];
+  /** Test hook: the next file dialogs are cancelled by the "user" (addAttachment null, saveAttachment false). */
+  cancelDialogs = false;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -52,6 +64,7 @@ export class FakeBackend implements VaultBackend {
   private readonly listeners = new Set<(state: LockState) => void>();
   private readonly failures = new Map<Method, BackendErrorCode>();
   private counter = 0;
+  private attachmentCounter = 0;
 
   constructor(options: FakeOptions = {}) {
     this.now = options.now ?? Date.now;
@@ -98,21 +111,25 @@ export class FakeBackend implements VaultBackend {
   }
 
   getOverview(): Promise<Overview> {
-    return this.call('getOverview', true, () => ({
-      vaults: this.data.vaults.map((vault) => ({
-        ...vault,
-        itemCount: this.data.items.filter((item) => item.detail.vaultId === vault.id).length,
-      })),
-      allCount: this.data.items.length,
-      favoriteCount: this.data.items.filter((item) => item.detail.favorite).length,
-      securityAttention: this.data.security.alerts.length,
-    }));
+    return this.call('getOverview', true, () => {
+      const live = this.live();
+      return {
+        vaults: this.data.vaults.map((vault) => ({
+          ...vault,
+          itemCount: live.filter((item) => item.detail.vaultId === vault.id).length,
+        })),
+        allCount: live.length,
+        favoriteCount: live.filter((item) => item.detail.favorite).length,
+        securityAttention: this.data.security.alerts.length,
+        trashCount: this.data.items.length - live.length,
+      };
+    });
   }
 
   listItems(query: ListQuery): Promise<ItemSummary[]> {
     return this.call('listItems', true, () => {
       const text = query.text.trim().toLocaleLowerCase('de');
-      const items = this.data.items.filter((item) => inScope(item, query) && matchesFilter(item, query) && matches(item, text));
+      const items = this.live().filter((item) => inScope(item, query) && matchesFilter(item, query) && matches(item, text));
       const sorted =
         query.scope.kind === 'recent'
           ? items.sort((a, b) => b.lastUsed - a.lastUsed)
@@ -192,6 +209,9 @@ export class FakeBackend implements VaultBackend {
         secrets: {},
         totpSecret: null,
         lastUsed: 0,
+        trashedAt: null,
+        history: [],
+        withheld: 0,
         detail: {
           id,
           vaultId,
@@ -211,6 +231,7 @@ export class FakeBackend implements VaultBackend {
         },
       };
       this.apply(item, draft);
+      this.record(item, 'created');
       this.data.items.push(item);
       return id;
     });
@@ -221,13 +242,138 @@ export class FakeBackend implements VaultBackend {
       const item = this.find(itemId);
       validate(draft, item.totpSecret !== null);
       this.apply(item, draft);
+      this.record(item, 'changed');
+    });
+  }
+
+  addAttachment(itemId: string): Promise<AttachmentView | null> {
+    return this.call('addAttachment', true, () => {
+      const item = this.writable(itemId);
+      if (item.detail.type === null || item.detail.type === 'totp') {
+        throw new BackendError('invalid', 'item type has no attachments');
+      }
+      if (this.cancelDialogs) {
+        return null;
+      }
+      this.attachmentCounter += 1;
+      const n = this.attachmentCounter;
+      const attachment: AttachmentView = {
+        id: `${itemId}-att${n}`,
+        name: `dokument-${n}.pdf`,
+        mediaType: 'application/pdf',
+        size: n * 150_000,
+      };
+      item.detail.attachments = [...item.detail.attachments, attachment];
+      this.record(item, 'changed');
+      return { ...attachment };
+    });
+  }
+
+  saveAttachment(itemId: string, attachmentId: string): Promise<boolean> {
+    return this.call('saveAttachment', true, () => {
+      this.attachment(this.find(itemId), attachmentId);
+      if (this.cancelDialogs) {
+        return false;
+      }
+      this.saved.push({ itemId, attachmentId });
+      return true;
+    });
+  }
+
+  removeAttachment(itemId: string, attachmentId: string): Promise<void> {
+    return this.call('removeAttachment', true, () => {
+      const item = this.writable(itemId);
+      const attachment = this.attachment(item, attachmentId);
+      item.detail.attachments = item.detail.attachments.filter((a) => a !== attachment);
+      this.record(item, 'changed');
+    });
+  }
+
+  listTrash(): Promise<TrashedItem[]> {
+    return this.call('listTrash', true, () =>
+      this.data.items
+        .flatMap(({ detail, trashedAt }) => (trashedAt === null ? [] : [{ detail, trashedAt }]))
+        .sort((a, b) => b.trashedAt - a.trashedAt)
+        .map(({ detail, trashedAt }) => ({
+          id: detail.id,
+          vaultId: detail.vaultId,
+          type: detail.type,
+          title: detail.title,
+          trashedAt: new Date(trashedAt).toISOString(),
+          purgeAt: new Date(trashedAt + RETENTION_MS).toISOString(),
+          writable: this.vaultWritable(detail.vaultId),
+        })),
+    );
+  }
+
+  moveToTrash(itemId: string): Promise<void> {
+    return this.call('moveToTrash', true, () => {
+      const item = this.writable(itemId);
+      item.trashedAt = this.now();
+      this.record(item, 'trashed');
+    });
+  }
+
+  restoreItem(itemId: string): Promise<void> {
+    return this.call('restoreItem', true, () => {
+      const item = this.trashed(itemId);
+      item.trashedAt = null;
+      this.record(item, 'restored');
+    });
+  }
+
+  purgeItem(itemId: string): Promise<void> {
+    return this.call('purgeItem', true, () => {
+      const item = this.trashed(itemId);
+      this.data.items = this.data.items.filter((i) => i !== item);
+    });
+  }
+
+  getHistory(itemId: string): Promise<ItemHistory> {
+    return this.call('getHistory', true, () => {
+      const item = this.find(itemId);
+      let previous: Snapshot | null = null;
+      const versions = item.history.map((version) => {
+        const paths = previous === null ? [] : changedPaths(previous, version.snapshot);
+        previous = version.snapshot;
+        return { rev: version.rev, by: version.by, change: version.change, changedPaths: paths, current: false };
+      });
+      const served = versions.slice(item.withheld).reverse();
+      return {
+        versions: served.map((version, index) => ({ ...version, current: index === 0 })),
+        withheld: item.withheld > 0,
+      };
+    });
+  }
+
+  getDiff(itemId: string, fromRev: number, toRev: number): Promise<DiffEntry[]> {
+    return this.call('getDiff', true, () =>
+      this.diff(itemId, fromRev, toRev).map((entry) => (entry.secret ? { ...entry, old: null, new: null } : entry)),
+    );
+  }
+
+  revealDiffValue(
+    itemId: string,
+    fromRev: number,
+    toRev: number,
+    entryId: string,
+  ): Promise<{ old: string | null; new: string | null }> {
+    return this.call('revealDiffValue', true, () => {
+      const entry = this.diff(itemId, fromRev, toRev).find((e) => e.id === entryId);
+      if (entry === undefined) {
+        throw new BackendError('not-found');
+      }
+      if (HIDDEN_PATHS.has(entry.path)) {
+        throw new BackendError('invalid', 'never revealed');
+      }
+      return { old: entry.old, new: entry.new };
     });
   }
 
   getSecurityReport(): Promise<SecurityReport> {
     return this.call('getSecurityReport', true, () => {
       const findings: SecurityFinding[] = [];
-      for (const item of this.data.items) {
+      for (const item of this.live()) {
         for (const problem of ['exposed', 'reused', 'weak'] as const) {
           if (item.badges.includes(problem)) {
             findings.push({ itemId: item.detail.id, title: item.detail.title, problem });
@@ -293,12 +439,93 @@ export class FakeBackend implements VaultBackend {
     }
   }
 
+  private live(): FakeItem[] {
+    return this.data.items.filter((item) => item.trashedAt === null);
+  }
+
+  /** A live item; trashed items are "not-found" for everything but the trash calls. */
   private find(itemId: string): FakeItem {
-    const item = this.data.items.find((i) => i.detail.id === itemId);
+    const item = this.live().find((i) => i.detail.id === itemId);
     if (item === undefined) {
       throw new BackendError('not-found');
     }
     return item;
+  }
+
+  private trashed(itemId: string): FakeItem {
+    const item = this.data.items.find((i) => i.detail.id === itemId && i.trashedAt !== null);
+    if (item === undefined) {
+      throw new BackendError('not-found');
+    }
+    return this.checkWritable(item);
+  }
+
+  /** A live item in a writable vault; writes elsewhere are "invalid" (spec 04 TR-6, IT-3). */
+  private writable(itemId: string): FakeItem {
+    return this.checkWritable(this.find(itemId));
+  }
+
+  private checkWritable(item: FakeItem): FakeItem {
+    if (!this.vaultWritable(item.detail.vaultId)) {
+      throw new BackendError('invalid', 'vault not writable');
+    }
+    return item;
+  }
+
+  private vaultWritable(vaultId: string): boolean {
+    return this.data.vaults.find((v) => v.id === vaultId)?.writable === true;
+  }
+
+  private attachment(item: FakeItem, attachmentId: string): AttachmentView {
+    const attachment = item.detail.attachments.find((a) => a.id === attachmentId);
+    if (attachment === undefined) {
+      throw new BackendError('not-found');
+    }
+    return attachment;
+  }
+
+  /** Appends a version with a snapshot of the item's current plaintext. */
+  private record(item: FakeItem, change: VersionChange): void {
+    const detail = item.detail;
+    const snapshot: Snapshot = {
+      type: detail.type,
+      title: detail.title,
+      urls: [...detail.urls],
+      fields: detail.fields.map((field) => ({
+        kind: field.kind,
+        label: field.label,
+        value: field.value ?? item.secrets[field.id] ?? '',
+      })),
+      notes: detail.notes,
+      tags: [...detail.tags],
+      totp: item.totpSecret,
+      passkey: detail.passkey?.rpId ?? null,
+      attachments: detail.attachments.map((a) => ({ ...a })),
+      trashed: item.trashedAt !== null,
+    };
+    item.history.push({ rev: item.history.length + 1, by: 'Alex', change, snapshot });
+    item.detail = {
+      ...detail,
+      versions: item.history.length,
+      lastModified: { by: 'Alex', device: 'Laptop', at: new Date(this.now()).toISOString() },
+    };
+  }
+
+  /** The full diff between two versions of a live item, secret values included (never returned as is). */
+  private diff(itemId: string, fromRev: number, toRev: number): FullDiffEntry[] {
+    const item = this.find(itemId);
+    return diffSnapshots(this.version(item, fromRev), this.version(item, toRev));
+  }
+
+  private version(item: FakeItem, rev: number): Snapshot {
+    const version = item.history.find((v) => v.rev === rev);
+    if (version === undefined) {
+      throw new BackendError('not-found');
+    }
+    if (rev <= item.withheld) {
+      throw new BackendError('withheld');
+    }
+    return version.snapshot;
   }
 
   private secret(itemId: string, fieldId: string): string {
@@ -346,8 +573,6 @@ export class FakeBackend implements VaultBackend {
       notes: draft.notes === '' ? null : draft.notes,
       tags: draft.tags,
       totp: item.totpSecret === null ? null : { issuer: draft.title.trim(), account: null },
-      versions: item.detail.versions + 1,
-      lastModified: { by: 'Alex', device: 'Laptop', at: new Date(this.now()).toISOString() },
     };
   }
 }

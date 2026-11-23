@@ -16,13 +16,21 @@ async function renderDetail(itemId: string, options: { data?: FakeData; prepare?
   const vaults: VaultSummary[] = (await new FakeBackend({ locked: false }).getOverview()).vaults;
   const onEdit = vi.fn();
   const onChanged = vi.fn();
+  const onTrashed = vi.fn();
   const result = renderWithBackend(
     <main>
-      <ItemDetailView key={itemId} itemId={itemId} vaults={vaults} onEdit={onEdit} onChanged={onChanged} />
+      <ItemDetailView
+        key={itemId}
+        itemId={itemId}
+        vaults={vaults}
+        onEdit={onEdit}
+        onChanged={onChanged}
+        onTrashed={onTrashed}
+      />
     </main>,
     backend,
   );
-  return { ...result, onEdit, onChanged };
+  return { ...result, onEdit, onChanged, onTrashed };
 }
 
 const toast = () => screen.getAllByRole('status').at(-1)?.textContent;
@@ -227,10 +235,160 @@ describe('ItemDetail', () => {
     expect(screen.getByText('Nur für dich')).toBeTruthy();
   });
 
-  it('lists attachments', async () => {
-    await renderDetail('backup-key');
+  it('lists attachments with media type and size', async () => {
+    const { unmount } = await renderDetail('backup-key');
     expect(await screen.findByText('backup-01.key')).toBeTruthy();
-    expect(screen.getByText('· 2 KB')).toBeTruthy();
+    expect(screen.getByText('application/octet-stream · 2 kB')).toBeTruthy();
+    unmount();
+    await renderDetail('insurance');
+    const section = await screen.findByRole('region', { name: 'Anhänge' });
+    expect(within(section).getByText('application/pdf · 482,1 kB')).toBeTruthy();
+    expect(within(section).getByText('image/jpeg · 1,8 MB')).toBeTruthy();
+    await expectAccessible();
+  });
+
+  it('adds an attachment through the backend file picker', async () => {
+    const user = userEvent.setup();
+    const { backend } = await renderDetail('forgejo');
+    const section = await screen.findByRole('region', { name: 'Anhänge' });
+    expect(within(section).getByText('Noch keine Anhänge.')).toBeTruthy();
+    await user.click(within(section).getByRole('button', { name: 'Anhang hinzufügen' }));
+    expect(await within(section).findByText('dokument-1.pdf')).toBeTruthy();
+    expect(within(section).getByText('application/pdf · 150 kB')).toBeTruthy();
+    expect(toast()).toBe('„dokument-1.pdf“ hinzugefügt');
+    expect(screen.getByRole('button', { name: 'Verlauf · 5 Versionen' })).toBeTruthy();
+
+    backend.cancelDialogs = true;
+    await user.click(within(section).getByRole('button', { name: 'Anhang hinzufügen' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(within(section).queryByText('dokument-2.pdf')).toBeNull();
+
+    backend.cancelDialogs = false;
+    backend.setFailure('addAttachment', 'quota');
+    await user.click(within(section).getByRole('button', { name: 'Anhang hinzufügen' }));
+    await waitFor(() => {
+      expect(toast()).toBe('Der Speicherplatz für Anhänge auf dem Server ist aufgebraucht.');
+    });
+  });
+
+  it('saves an attachment, and says why when it was not saved', async () => {
+    const user = userEvent.setup();
+    const { backend } = await renderDetail('insurance');
+    const save = await screen.findByRole('button', { name: '„police-hausrat.pdf“ speichern' });
+    await user.click(save);
+    await waitFor(() => {
+      expect(toast()).toBe('„police-hausrat.pdf“ gespeichert');
+    });
+    expect(backend.saved).toEqual([{ itemId: 'insurance', attachmentId: 'insurance-police-hausrat.pdf' }]);
+
+    backend.setFailure('saveAttachment', 'withheld');
+    await user.click(save);
+    await waitFor(() => {
+      expect(toast()).toBe(
+        '„police-hausrat.pdf“ wurde nicht gespeichert. Der Server hat Daten zurückgehalten, die vorhanden sein müssten. Es wurde nichts übernommen.',
+      );
+    });
+    backend.setFailure('saveAttachment', 'integrity');
+    await user.click(save);
+    await waitFor(() => {
+      expect(toast()).toContain('„police-hausrat.pdf“ wurde nicht gespeichert. Die Prüfung ist fehlgeschlagen.');
+    });
+  });
+
+  it('does nothing when the save dialog is cancelled', async () => {
+    const user = userEvent.setup();
+    const { backend } = await renderDetail('insurance', {
+      prepare: (b) => {
+        b.cancelDialogs = true;
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: '„police-hausrat.pdf“ speichern' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(toast()).toBe('');
+    expect(backend.saved).toEqual([]);
+  });
+
+  it('removes an attachment only after confirmation', async () => {
+    const user = userEvent.setup();
+    const { backend } = await renderDetail('insurance');
+    await user.click(await screen.findByRole('button', { name: '„police-hausrat.pdf“ entfernen' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Anhang „police-hausrat.pdf“ entfernen?' });
+    expect(within(dialog).getByText(/Frühere Versionen im Verlauf enthalten ihn weiterhin/)).toBeTruthy();
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    await expectAccessible();
+    await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByText('police-hausrat.pdf')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: '„police-hausrat.pdf“ entfernen' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Entfernen' }));
+    await waitFor(() => {
+      expect(screen.queryByText('police-hausrat.pdf')).toBeNull();
+    });
+    expect(toast()).toBe('„police-hausrat.pdf“ entfernt');
+    expect((await backend.getItem('insurance')).attachments).toHaveLength(1);
+
+    backend.setFailure('removeAttachment', 'unavailable');
+    await user.click(screen.getByRole('button', { name: '„schadensfoto.jpg“ entfernen' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Entfernen' }));
+    await waitFor(() => {
+      expect(toast()).toBe('Der Dienst ist gerade nicht erreichbar.');
+    });
+    expect(screen.getByText('schadensfoto.jpg')).toBeTruthy();
+  });
+
+  it('offers only saving in read-only vaults and no attachments for TOTP items', async () => {
+    const data = sampleData(Date.now());
+    const netflix = data.items.find((item) => item.detail.id === 'netflix');
+    const hypervisor = data.items.find((item) => item.detail.id === 'hypervisor');
+    const mail = data.items.find((item) => item.detail.id === 'mail');
+    if (netflix && hypervisor && mail) {
+      netflix.detail.attachments = [{ id: 'n1', name: 'abo.pdf', mediaType: 'application/pdf', size: 10 }];
+      hypervisor.detail.type = 'totp';
+      mail.detail.type = 'totp';
+      mail.detail.attachments = [{ id: 'm1', name: 'alt.txt', mediaType: 'text/plain', size: 10 }];
+    }
+    const first = await renderDetail('netflix', { data });
+    const section = await screen.findByRole('region', { name: 'Anhänge' });
+    expect(within(section).getByText('10 Byte', { exact: false })).toBeTruthy();
+    expect(within(section).getByRole('button', { name: '„abo.pdf“ speichern' })).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: /entfernen/ })).toBeNull();
+    expect(within(section).queryByRole('button', { name: 'Anhang hinzufügen' })).toBeNull();
+    first.unmount();
+
+    const second = await renderDetail('hypervisor', { data });
+    await screen.findByRole('heading', { name: 'Hypervisor' });
+    expect(screen.queryByRole('region', { name: 'Anhänge' })).toBeNull();
+    second.unmount();
+
+    await renderDetail('mail', { data });
+    const mailSection = await screen.findByRole('region', { name: 'Anhänge' });
+    expect(within(mailSection).getByRole('button', { name: '„alt.txt“ entfernen' })).toBeTruthy();
+    expect(within(mailSection).queryByRole('button', { name: 'Anhang hinzufügen' })).toBeNull();
+  });
+
+  it('moves an item to the trash in writable vaults', async () => {
+    const user = userEvent.setup();
+    const { backend, onTrashed } = await renderDetail('bank');
+    backend.setFailure('moveToTrash', 'unavailable');
+    await user.click(await screen.findByRole('button', { name: 'In den Papierkorb' }));
+    await waitFor(() => {
+      expect(toast()).toBe('Der Dienst ist gerade nicht erreichbar.');
+    });
+    expect(onTrashed).not.toHaveBeenCalled();
+    backend.setFailure('moveToTrash', null);
+    await user.click(screen.getByRole('button', { name: 'In den Papierkorb' }));
+    await waitFor(() => {
+      expect(onTrashed).toHaveBeenCalled();
+    });
+    expect(toast()).toBe('„Bank“ in den Papierkorb verschoben');
+    expect((await backend.listTrash())[0]?.id).toBe('bank');
   });
 
   it('describes shared items', async () => {
@@ -250,6 +408,10 @@ describe('ItemDetail', () => {
     const { onEdit } = await renderDetail('future');
     expect(await screen.findByRole('heading', { name: 'Eintragstyp nicht unterstützt' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Bearbeiten' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'In den Papierkorb' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Verlauf/ })).toBeNull();
+    expect(screen.getByText('Verlauf · 1 Version')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Anhänge' })).toBeNull();
     expect(onEdit).not.toHaveBeenCalled();
     await expectAccessible();
   });
@@ -263,6 +425,8 @@ describe('ItemDetail', () => {
     await renderDetail('netflix');
     await screen.findByRole('heading', { name: 'Netflix' });
     expect(screen.queryByRole('button', { name: 'Bearbeiten' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'In den Papierkorb' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Anhänge' })).toBeNull();
   });
 
   it('toggles the favourite and reports failures', async () => {

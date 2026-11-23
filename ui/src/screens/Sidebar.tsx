@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import { Fragment, type ReactNode, type Ref } from 'react';
 import { useAppInfo } from '../backend/context';
 import type { ListScope, Overview, VaultSection } from '../backend/types';
 import { VaultDot } from '../components/common';
@@ -11,7 +11,7 @@ import type { AsyncState } from '../lib/useAsync';
 
 const SECTIONS: readonly VaultSection[] = ['personal', 'family', 'team', 'secrets'];
 
-export type View = { kind: 'items'; scope: ListScope } | { kind: 'security' };
+export type View = { kind: 'items'; scope: ListScope } | { kind: 'trash' } | { kind: 'security' };
 
 export interface SidebarProps {
   overview: AsyncState<Overview>;
@@ -95,19 +95,22 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
                 {t(`section.${section}`)}
               </h2>
               <ul aria-labelledby={`section-${section}`} className="m-0 list-none p-0">
-                {vaults.map((vault) =>
-                  nav(
-                    { kind: 'items', scope: { kind: 'vault', vaultId: vault.id } },
-                    section === 'secrets' ? icon('code') : <VaultDot color={vault.color} />,
-                    vault.name,
-                    count(vault.itemCount),
-                  ),
-                )}
+                {vaults.map((vault) => (
+                  <Fragment key={vault.id}>
+                    {nav(
+                      { kind: 'items', scope: { kind: 'vault', vaultId: vault.id } },
+                      section === 'secrets' ? icon('code') : <VaultDot color={vault.color} />,
+                      vault.name,
+                      count(vault.itemCount),
+                    )}
+                  </Fragment>
+                ))}
               </ul>
             </div>
           );
         })}
         <ul className="m-0 mt-auto list-none border-t border-line p-0 pt-2.5">
+          {nav({ kind: 'trash' }, icon('trash'), t('nav.trash'), count(data?.trashCount))}
           {nav(
             { kind: 'security' },
             icon('shield'),

@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useBackend } from '../backend/context';
-import { errorCode, type FieldView, type ItemDetail, type SharingState, type TotpCode, type VaultSummary } from '../backend/types';
+import {
+  errorCode,
+  type AttachmentView,
+  type FieldView,
+  type ItemDetail,
+  type SharingState,
+  type TotpCode,
+  type VaultSummary,
+} from '../backend/types';
 import { Avatar, EmptyState, ErrorState, LoadingState } from '../components/common';
+import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
 import { Icon } from '../components/icons';
-import { useToast } from '../components/toast';
+import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { useI18n, type I18n } from '../i18n';
@@ -11,12 +20,15 @@ import { cn } from '../lib/cn';
 import { useAsync } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
 import { useReveal } from '../lib/useReveal';
+import { HistoryDialog } from './HistoryDialog';
 
 export interface ItemDetailProps {
   itemId: string;
   vaults: VaultSummary[];
   onEdit: (item: ItemDetail) => void;
   onChanged: () => void;
+  /** Called after the item was moved to the trash (the item view closes). */
+  onTrashed: () => void;
 }
 
 /** Loads and shows one item. Mount it with key={itemId}: switching items drops every revealed value. */
@@ -33,31 +45,31 @@ export function ItemDetailView({ itemId, ...props }: ItemDetailProps) {
   return <Detail item={state.data} onReload={reload} {...props} />;
 }
 
-/** Shows a backend error as a toast; error messages never contain values. */
-function useFailure(): (error: unknown) => void {
-  const notify = useToast();
-  const { t } = useI18n();
-  return useCallback(
-    (error: unknown) => {
-      notify(t(`error.${errorCode(error)}`));
-    },
-    [notify, t],
-  );
-}
-
 function Detail({
   item,
   vaults,
   onEdit,
   onChanged,
+  onTrashed,
   onReload,
 }: Omit<ItemDetailProps, 'itemId'> & { item: ItemDetail; onReload: () => void }) {
   const { t, tp, relative } = useI18n();
   const backend = useBackend();
+  const notify = useToast();
   const fail = useFailure();
   const now = useNow();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const supported = item.type !== null;
   const vault = vaults.find((candidate) => candidate.id === item.vaultId);
+  // Items of unknown types are never written: the client could not keep what it does not understand (IT-9).
+  const editable = supported && vault?.writable === true;
+
+  const moveToTrash = () => {
+    backend.moveToTrash(item.id).then(() => {
+      notify(t('detail.trashed', { title: item.title }));
+      onTrashed();
+    }, fail);
+  };
 
   const toggleFavorite = () => {
     backend.setFavorite(item.id, !item.favorite).then(() => {
@@ -85,29 +97,51 @@ function Detail({
           >
             <Icon name="star" className={cn(item.favorite && 'fill-current text-warn')} />
           </Button>
-          {supported && vault?.writable === true && (
-            <Button
-              onClick={() => {
-                onEdit(item);
-              }}
-            >
-              <Icon name="edit" />
-              {t('detail.edit')}
-            </Button>
+          {editable && (
+            <>
+              <Button
+                onClick={() => {
+                  onEdit(item);
+                }}
+              >
+                <Icon name="edit" />
+                {t('detail.edit')}
+              </Button>
+              <Button size="icon" aria-label={t('detail.trash')} onClick={moveToTrash}>
+                <Icon name="trash" />
+              </Button>
+            </>
           )}
         </div>
       </header>
 
       {supported ? (
-        <Fields item={item} />
+        <>
+          <Fields item={item} />
+          <Attachments item={item} editable={editable} onReload={onReload} />
+        </>
       ) : (
         <EmptyState icon="alert" title={t('detail.unsupported.title')} body={t('detail.unsupported.body')} />
       )}
 
       <div className="flex flex-wrap gap-2.5">
         <Pill icon="users">{sharingText(item.sharing, t, tp)}</Pill>
-        <Pill icon="history">{tp('detail.versions', item.versions)}</Pill>
+        {supported ? (
+          <button
+            type="button"
+            className="flex items-center gap-2 rounded-[10px] border border-line bg-panel px-3 py-2 hover:bg-side"
+            onClick={() => {
+              setHistoryOpen(true);
+            }}
+          >
+            <Icon name="history" className="text-muted" />
+            {tp('detail.versions', item.versions)}
+          </button>
+        ) : (
+          <Pill icon="history">{tp('detail.versions', item.versions)}</Pill>
+        )}
       </div>
+      {supported && <HistoryDialog item={item} open={historyOpen} onOpenChange={setHistoryOpen} />}
 
       <footer className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-2.5 text-[12.5px] text-ok">
         <Icon name="shieldCheck" />
@@ -203,21 +237,117 @@ function Fields({ item }: { item: ItemDetail }) {
             </dd>
           </Row>
         )}
-        {item.attachments.length > 0 && (
-          <Row label={t('detail.attachments')}>
-            <dd className="col-span-2 m-0">
-              <ul className="m-0 list-none p-0">
-                {item.attachments.map((file) => (
-                  <li key={file.id}>
-                    {file.name} <span className="text-muted">· {Math.ceil(file.size / 1024)} KB</span>
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </Row>
-        )}
       </dl>
     </>
+  );
+}
+
+function Attachments({ item, editable, onReload }: { item: ItemDetail; editable: boolean; onReload: () => void }) {
+  const { t, size } = useI18n();
+  const backend = useBackend();
+  const notify = useToast();
+  const fail = useFailure();
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  // TOTP items carry only the TOTP configuration (spec 04 §1.1); every other known type can have files.
+  const canAdd = editable && item.type !== 'totp';
+  if (item.attachments.length === 0 && !canAdd) {
+    return null;
+  }
+
+  const add = () => {
+    backend.addAttachment(item.id).then((file) => {
+      if (file !== null) {
+        notify(t('attachment.added', { name: file.name }));
+        onReload();
+      }
+    }, fail);
+  };
+
+  const save = (file: AttachmentView) => {
+    backend.saveAttachment(item.id, file.id).then(
+      (saved) => {
+        if (saved) {
+          notify(t('attachment.saved', { name: file.name }));
+        }
+      },
+      (error: unknown) => {
+        notify(t('attachment.saveFailed', { name: file.name, reason: t(`error.${errorCode(error)}`) }));
+      },
+    );
+  };
+
+  const remove = (file: AttachmentView) => {
+    setConfirm({
+      title: t('attachment.confirmTitle', { name: file.name }),
+      body: t('attachment.confirmBody'),
+      confirm: t('attachment.remove'),
+      onConfirm: () => {
+        setConfirm(null);
+        backend.removeAttachment(item.id, file.id).then(() => {
+          notify(t('attachment.removed', { name: file.name }));
+          onReload();
+        }, fail);
+      },
+    });
+  };
+
+  return (
+    <section aria-labelledby="attachments-heading" className="rounded-xl border border-line bg-panel px-3.5 py-3">
+      <div className="mb-1 flex items-center gap-2">
+        <h3 id="attachments-heading" className="m-0 text-[12.5px] font-normal text-muted">
+          {t('attachment.title')}
+        </h3>
+        {canAdd && (
+          <Button size="sm" className="ml-auto" onClick={add}>
+            <Icon name="plus" className="size-3" />
+            {t('attachment.add')}
+          </Button>
+        )}
+      </div>
+      {item.attachments.length === 0 ? (
+        <p className="m-0 text-sm text-muted">{t('attachment.empty')}</p>
+      ) : (
+        <ul className="m-0 list-none p-0">
+          {item.attachments.map((file) => (
+            <li key={file.id} className="flex items-center gap-2.5 border-b border-line py-2 last:border-b-0">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{file.name}</span>{' '}
+                <span className="block text-[12.5px] text-muted">
+                  {t('attachment.meta', { mediaType: file.mediaType, size: size(file.size) })}
+                </span>
+              </span>
+              <Button
+                size="sm"
+                aria-label={t('attachment.saveLabel', { name: file.name })}
+                onClick={() => {
+                  save(file);
+                }}
+              >
+                {t('attachment.save')}
+              </Button>
+              {editable && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  aria-label={t('attachment.removeLabel', { name: file.name })}
+                  onClick={() => {
+                    remove(file);
+                  }}
+                >
+                  {t('attachment.remove')}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ConfirmDialog
+        request={confirm}
+        onCancel={() => {
+          setConfirm(null);
+        }}
+      />
+    </section>
   );
 }
 
@@ -241,7 +371,7 @@ function FieldRow({
   itemId: string;
   field: FieldView;
   revealed: string | undefined;
-  reveal: ReturnType<typeof useReveal>;
+  reveal: ReturnType<typeof useReveal<string>>;
 }) {
   const { t } = useI18n();
   const backend = useBackend();

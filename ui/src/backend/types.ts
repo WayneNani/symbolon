@@ -11,6 +11,11 @@
  * - Copying goes through `copyField`/`copyTotpCode`; the backend writes the clipboard and clears it after
  *   `clearsAfterSeconds`.
  * - URLs are only opened by `openUrl` (the backend validates the scheme and opens the system browser).
+ * - History diffs carry no secret values either: a secret DiffEntry has `old` and `new` null; its values leave the
+ *   backend only through `revealDiffValue`, on an explicit user action. TOTP and passkey values never leave it.
+ * - File contents never pass through the UI: `addAttachment` and `saveAttachment` show the operating system's file
+ *   dialogs, encrypt or verify in the backend and read or write the file there.
+ * - Trashed items appear only in `listTrash`; lists, search, the palette and `getItem` never return them.
  * - Errors are `BackendError`s with a code; their message is never shown and must not contain secrets.
  * - All strings are display data. The UI renders them as text, never as HTML, CSS or URLs to load.
  */
@@ -80,6 +85,8 @@ export interface Overview {
   favoriteCount: number;
   /** Number of open security alerts (badge on "Sicherheit"). */
   securityAttention: number;
+  /** Number of items in the trash (sidebar entry "Papierkorb"). */
+  trashCount: number;
 }
 
 export type ItemBadge = 'passkey' | '2fa' | 'shared' | 'exposed' | 'reused' | 'weak' | 'old';
@@ -138,7 +145,11 @@ export interface PasskeyView {
 
 export interface AttachmentView {
   id: string;
+  /** File name from the authenticated AttachmentRef (spec 04 AT-3); display data only, never a path. */
   name: string;
+  /** Media type from the AttachmentRef, e.g. "application/pdf"; display data only. */
+  mediaType: string;
+  /** Exact length in bytes. */
   size: number;
 }
 
@@ -171,8 +182,71 @@ export interface ItemDetail {
   attachments: AttachmentView[];
   favorite: boolean;
   sharing: SharingState;
+  /** Number of versions in the item's history (spec 04 HI-2). */
   versions: number;
   lastModified: Modification;
+}
+
+/** An item in the trash (spec 04 TR-1). Its content stays readable for restore but is not shown. */
+export interface TrashedItem {
+  id: string;
+  vaultId: string;
+  type: ItemType | null;
+  title: string;
+  /** ISO 8601 timestamp of the move to the trash. */
+  trashedAt: string;
+  /** ISO 8601 timestamp after which clients purge the item: trashedAt + 30 days (TR-3). */
+  purgeAt: string;
+  /** False in read-only vaults: restoring and purging are writes (TR-6). */
+  writable: boolean;
+}
+
+/** What a version did to the item. */
+export type VersionChange = 'created' | 'changed' | 'trashed' | 'restored';
+
+/** Paths of an item that a diff names (spec 04 HI-6). */
+export type DiffPath = 'type' | 'title' | 'url' | 'field' | 'notes' | 'totp' | 'passkey' | 'tag' | 'attachment' | 'trashed';
+
+export type DiffKind = 'added' | 'removed' | 'changed';
+
+/** One verified version of an item. */
+export interface VersionSummary {
+  rev: number;
+  /** Display name of the author (from the verified account log). */
+  by: string;
+  change: VersionChange;
+  /** Paths changed against the previous version, each once; empty for "created". */
+  changedPaths: DiffPath[];
+  /** True for the current version. */
+  current: boolean;
+}
+
+export interface ItemHistory {
+  /** Newest first, the current version first. */
+  versions: VersionSummary[];
+  /** The server withheld older versions inside the verification window (spec 04 HI-4): the UI shows a warning. */
+  withheld: boolean;
+}
+
+/** One change between two versions, computed in the backend from two verified plaintexts (HI-6, never by a server). */
+export interface DiffEntry {
+  /** Stable for the same pair of versions; used for `revealDiffValue`. */
+  id: string;
+  path: DiffPath;
+  /** Kind of the field for path "field", otherwise null. */
+  fieldKind: FieldKind | null;
+  /** User-defined field label; null means the default label of the kind (or no label for other paths). */
+  label: string | null;
+  kind: DiffKind;
+  /** Concealed field kinds, notes, TOTP and passkey are secret (HI-6). */
+  secret: boolean;
+  /**
+   * Value before (null for "added"). Always null for secret entries (like concealed fields), for TOTP and passkey
+   * entries and for "trashed" (added: moved to the trash, removed: restored).
+   */
+  old: string | null;
+  /** Value after (null for "removed"); null in the same cases as `old`. */
+  new: string | null;
 }
 
 export interface TotpCode {
@@ -286,6 +360,40 @@ export interface VaultBackend {
   createItem(vaultId: string, draft: ItemDraft): Promise<string>;
   updateItem(itemId: string, draft: ItemDraft): Promise<void>;
 
+  /**
+   * Shows the operating system's file picker, then encrypts and uploads the file in chunks (spec 04 §4.1) and
+   * writes a new revision with it. No file bytes pass through the UI. Resolves null when the user cancelled.
+   * Rejects with "quota" when the server's attachment quota is exhausted.
+   */
+  addAttachment(itemId: string): Promise<AttachmentView | null>;
+  /**
+   * Shows the operating system's save dialog, downloads and verifies every chunk and writes the file only when all
+   * chunks verified (AT-10). Resolves false when the user cancelled. Rejects with "withheld" when the server does not
+   * serve a chunk and with "integrity" when a chunk fails verification; no partial file is left behind.
+   */
+  saveAttachment(itemId: string, attachmentId: string): Promise<boolean>;
+  /** Writes a new revision without the attachment; earlier versions keep it until the item is purged (AT-11). */
+  removeAttachment(itemId: string, attachmentId: string): Promise<void>;
+
+  /** Items in the trash, most recently trashed first. */
+  listTrash(): Promise<TrashedItem[]>;
+  /** Moves a live item to the trash (TR-1). */
+  moveToTrash(itemId: string): Promise<void>;
+  /** Restores a trashed item (TR-2). */
+  restoreItem(itemId: string): Promise<void>;
+  /** Purges a trashed item for good (TR-4). Final; the UI asks for confirmation first. */
+  purgeItem(itemId: string): Promise<void>;
+
+  /** The verified history of a live item (HI-2, HI-3). */
+  getHistory(itemId: string): Promise<ItemHistory>;
+  /** Changes from version `fromRev` to version `toRev`, without secret values. Rejects "withheld" for withheld versions. */
+  getDiff(itemId: string, fromRev: number, toRev: number): Promise<DiffEntry[]>;
+  /**
+   * The values of one secret diff entry, on an explicit user action only (HI-7). Rejects with "invalid" for TOTP and
+   * passkey entries, whose values are never shown.
+   */
+  revealDiffValue(itemId: string, fromRev: number, toRev: number, entryId: string): Promise<{ old: string | null; new: string | null }>;
+
   getSecurityReport(): Promise<SecurityReport>;
   resolveAlert(alertId: string, decision: AlertDecision): Promise<void>;
 }
@@ -298,6 +406,10 @@ export type BackendErrorCode =
   | 'unavailable'
   | 'cancelled'
   | 'unlock-failed'
+  /** The server did not serve data it must have (an attachment chunk, a previous version; spec 04 T1). */
+  | 'withheld'
+  /** The server's attachment quota is exhausted (AT-8). */
+  | 'quota'
   | 'unknown';
 
 /** The only error type a VaultBackend rejects with. The message is for developers and never shown. */

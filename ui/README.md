@@ -12,9 +12,10 @@ decrypts anything. Everything it shows comes through one typed interface, `Vault
 |---|---|
 | `src/backend/types.ts` | `VaultBackend` contract and data types (items, vaults, sharing state, security report), `BackendError` |
 | `src/backend/schema.ts` | Item types and field kinds of `core/items` for the editor; which kinds are concealed |
-| `src/backend/fake.ts`, `sample.ts` | In-memory `FakeBackend` with sample data, for tests and the dev preview (no crypto, never real data) |
+| `src/backend/fake.ts`, `sample.ts`, `fake-history.ts` | In-memory `FakeBackend` with sample data, versions and the diff of two versions, for tests and the dev preview (no crypto, never real data) |
 | `src/App.tsx` | Entry point for every host: `<App backend={…} messages={…} />`, lock handling, error boundary |
-| `src/screens/` | Lock screen, main view (sidebar, item list, search), item view, item editor, command palette, security center |
+| `src/screens/` | Lock screen, main view (sidebar, item list, search), item view with attachments, history dialog with diff, trash, item editor, command palette, security center |
+| `src/components/` | Shared pieces (avatar, empty/error/loading states, toast, confirmation dialog, inline SVG icons) |
 | `src/components/ui/` | shadcn/ui-derived primitives (button, input, badge, dialog), adapted; see "Dependencies" |
 | `src/i18n/` | Message catalogue (`de.ts`, the reference) and a small typed translator; English is a second `Messages` object |
 | `src/lib/` | Small hooks: `useAsync`, `useReveal` (secret reveal with timeout), shortcuts, `cn` |
@@ -40,11 +41,24 @@ CI runs the same steps in the job `ui` of `.github/workflows/ci.yml`, plus `npm 
 
 `VaultBackend` is deliberately narrow, in the spirit of "schmale Bindings" (konzept 9.3): list and search items, get
 one item, reveal one field, copy one field, TOTP code, open a URL, favourite, generate a password, create and update
-an item, overview of vaults, security report and alert decisions, lock state, unlock and lock. There is no "export
-everything" and no call that returns all secrets. Rules every implementation must keep (also in the file header):
+an item, overview of vaults, security report and alert decisions, lock state, unlock and lock. AP 2.6 adds
+attachments (`addAttachment`, `saveAttachment`, `removeAttachment`), the trash (`listTrash`, `moveToTrash`,
+`restoreItem`, `purgeItem`, `Overview.trashCount`) and history with diff (`getHistory`, `getDiff`, `revealDiffValue`;
+spec 04 §4–§6). There is no "export everything" and no call that returns all secrets. Rules every implementation must
+keep (also in the file header):
 
 - Lists and item details carry **no concealed values** (`FieldView.value === null`); a value leaves the backend only
   through `revealField` after a user action.
+- Diff results carry **no secret values** either: a `DiffEntry` with `secret: true` (concealed field kinds, notes,
+  TOTP, passkey; HI-6) has `old` and `new` null, its values leave the backend only through `revealDiffValue` after a
+  user action, and TOTP and passkey values never (`revealDiffValue` rejects with `invalid`). The backend computes the
+  diff from two verified versions; a server never supplies one (T12). `ItemHistory.withheld` reports versions the
+  server withheld (HI-4).
+- File contents never pass through the UI: `addAttachment` and `saveAttachment` show the operating system's file
+  dialogs and encrypt, upload, download and verify in the backend (no partial file on `withheld` or `integrity`,
+  AT-10). Cancelling resolves `null`/`false`, not an error.
+- Trashed items appear only in `listTrash`; lists, search, the palette and `getItem` (`not-found`) never return them.
+  Purging is final: the UI asks in a confirmation dialog first.
 - Copying goes through `copyField`/`copyTotpCode`; the backend writes the clipboard and clears it after
   `clearsAfterSeconds` (konzept 12.3: 30 s).
 - URLs open only through `openUrl`; the backend checks the scheme and opens the system browser (IT-8).
@@ -59,7 +73,7 @@ Runtime (shipped in the bundle):
 | Package | Why |
 |---|---|
 | `react`, `react-dom` | The UI framework chosen in konzept 9.2 for desktop app and extension. Pulls in `scheduler`. |
-| `@radix-ui/react-dialog` | The only Radix primitive we need: accessible modal dialogs (focus trap, Escape, outside click, `aria-modal`, hiding the background from screen readers) for the command palette and the editor. Writing this correctly by hand is error-prone. It brings 15 small `@radix-ui/*` helpers, `aria-hidden` and `tslib`. It also depends on `react-remove-scroll` (+ `react-style-singleton`, `use-sidecar`, `use-callback-ref`, `get-nonce`, `detect-node-es`), which is installed but **not bundled**: we do not use `Dialog.Overlay`, the only component that renders it (see CSP). |
+| `@radix-ui/react-dialog` | The only Radix primitive we need: accessible modal dialogs (focus trap, Escape, outside click, `aria-modal`, hiding the background from screen readers) for the command palette, the editor, the history and confirmations. Writing this correctly by hand is error-prone. It brings 15 small `@radix-ui/*` helpers, `aria-hidden` and `tslib`. It also depends on `react-remove-scroll` (+ `react-style-singleton`, `use-sidecar`, `use-callback-ref`, `get-nonce`, `detect-node-es`), which is installed but **not bundled**: we do not use `Dialog.Overlay`, the only component that renders it (see CSP). |
 
 Deliberately **not** used, although shadcn/ui or the template suggest them: `class-variance-authority`, `clsx`,
 `tailwind-merge` (replaced by variant maps and the 3-line `cn`), `lucide-react` (inline SVG paths from the mockups),
@@ -139,10 +153,15 @@ require-trusted-types-for 'script'; trusted-types 'none'
   the input's `value` property. Existing concealed values are never loaded into the editor: an empty field keeps
   the stored value.
 - Copy only through the backend; the toast says when the clipboard will be cleared, never what was copied.
+- History diffs (`HistoryDialog.tsx`) show secret changes as a fixed mask with a "Zeigen" button per entry; the
+  revealed old and new values are text nodes held by `useReveal` (same timeout, blur and lock rules, and dropped when
+  another version is chosen). TOTP and passkey changes only say "geändert (geheim)" and have no button.
 - The TOTP **code** (valid for one period) is visible as in the approved mockup; the TOTP **seed** never reaches the
   UI. Notes are shown like in the mockup; put secrets into concealed fields.
-- Tests (`ItemDetail.test.tsx`, `ItemEditor.test.tsx`) check that a secret is in no text node, attribute or form
-  value before reveal, only in a text node after it, and gone after timeout, blur and lock.
+- Tests (`ItemDetail.test.tsx`, `ItemEditor.test.tsx`, `HistoryDialog.test.tsx`) check that a secret is in no text
+  node, attribute or form value before reveal, only in a text node after it, and gone after timeout, blur and lock.
+- Destructive actions ask first (`components/confirm.tsx`, focus starts on "Abbrechen"): removing an attachment and
+  purging an item. Moving to the trash does not ask: it can be undone for 30 days.
 
 ## Accessibility and keyboard
 
@@ -171,7 +190,13 @@ condition independently:
 
 | Decision | Tests |
 |---|---|
-| `ItemDetail`: edit button `supported && vault.writable` | "offers editing only in writable vaults" (true/true, writable false), "shows unsupported item types" (supported false) |
+| `ItemDetail`: edit, trash and attachment removal `supported && vault.writable` | "offers editing only in writable vaults" (true/true, writable false), "shows unsupported item types" (supported false) |
+| `ItemDetail`: add attachments `editable && type !== 'totp'` | "adds an attachment …" (true/true), "offers only saving in read-only vaults and no attachments for TOTP items" (editable false; TOTP) |
+| `ItemDetail`: no attachment section `attachments.length === 0 && !canAdd` | same test (read-only without files, TOTP without files: hidden; TOTP with files: shown), "adds an attachment …" (empty, can add) |
+| `HistoryDialog`: TOTP/passkey `path === 'totp' \|\| path === 'passkey'` | "shows the diff to the current version with secret values masked" (totp, passkey, other paths) |
+| `HistoryDialog`: mask `secret && !shown`, reveal button `secret && !hidden` | "… masked" (secret hidden), "reveals a secret change …" (shown), URL rows (not secret), TOTP rows (hidden) |
+| `HistoryDialog`: arrow `old !== null && new !== null` | "shows changes of the type, unlabelled fields and the trash marker" (changed, added, removed) |
+| `HistoryDialog`: translated type `path === 'type' && isItemType(value)` | same test (known type, unknown type, other paths) |
 | `ItemDetail`: TOTP `code === null \|\| now >= validUntil` | "shows the TOTP code with a countdown and refreshes it" (null, valid, expired) |
 | `ItemEditor`: keep a concealed value `value === '' && existing` | "edits an item … keeps them unless replaced" (empty/existing, typed/existing), "creates in the chosen vault" (empty/new) |
 | `ItemEditor`: TOTP missing `required && secret === undefined`, then `&& !stored` | "requires a TOTP secret" (missing, given), "accepts a TOTP item with a stored secret", "creates a login" (optional) |
@@ -190,9 +215,12 @@ Purely presentational `cond && 'class'` expressions are single conditions.
   A second entry (e.g. `src/entries/desktop.tsx`) renders `<App backend={wailsBackend} />`; `main.tsx` stays the
   preview. Decide Wails v2 vs v3: v3's runtime talks to the asset server with `fetch`, which needs
   `connect-src 'self'` in the CSP above.
-- **Not in the interface yet:** sharing dialog and safety numbers (AP 2.5), trash, history with diff and attachments
-  (AP 2.6), share links (AP 2.7), device management and pairing beyond the security report, settings (auto-lock
+- **Not in the interface yet:** sharing dialog and safety numbers (AP 2.5), restoring an older version from the
+  history (HI-8; the dialog only compares), share links (AP 2.7), device management and pairing beyond the security report, settings (auto-lock
   time, clipboard time), import/export, the secret-store project view (mockup 4) and team admin (mockup 5).
+- **AP 2.6 in the bindings:** `addAttachment`/`saveAttachment` open the native file dialogs in Go (no file bytes
+  over the bridge); errors `sync.ErrMissing` → `withheld`, `items.ErrIntegrity` → `integrity`, `ResourceExhausted`
+  → `quota`. The desktop app purges expired trash on sync (TR-3); `listTrash` only lists.
 - **Security report:** the numbers come from the backend; AP 2.8 computes them (HIBP k-anonymity, weak/reused).
 - **Extension (2.4):** the popup (mockup 7) is a new screen built from the same components on a much smaller backend
   surface (only the items for the current site); the native-messaging bridge implements that subset. The manifest

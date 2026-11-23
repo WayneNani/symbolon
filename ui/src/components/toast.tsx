@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { errorCode } from '../backend/types';
+import { useI18n } from '../i18n';
 
 const TOAST_MS = 4000;
 
@@ -38,4 +40,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export function useToast(): (message: string) => void {
   return useContext(ToastContext);
+}
+
+/** Shows a backend error as a toast with the catalogue text of its code; error messages are never shown. */
+export function useFailure(): (error: unknown) => void {
+  const notify = useToast();
+  const { t } = useI18n();
+  return useCallback(
+    (error: unknown) => {
+      notify(t(`error.${errorCode(error)}`));
+    },
+    [notify, t],
+  );
 }

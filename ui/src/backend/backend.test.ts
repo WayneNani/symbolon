@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FakeBackend } from './fake';
+import { diffSnapshots, type Snapshot } from './fake-history';
 import { fakeItem, sampleData } from './sample';
 import { ITEM_SCHEMAS, isConcealedKind, isMultilineKind } from './schema';
 import { BackendError, FIELD_KINDS, ITEM_TYPES, errorCode, type ItemDraft, type ListQuery } from './types';
@@ -79,6 +80,14 @@ describe('sample data', () => {
     }
   });
 
+  it('keeps a version per change, the trashed ones last', () => {
+    for (const item of sampleData(NOW).items) {
+      expect(item.history.map((v) => v.rev)).toEqual(item.history.map((_, index) => index + 1));
+      expect(item.detail.versions).toBe(item.history.length);
+      expect(item.history.at(-1)?.change).toMatch(item.trashedAt === null ? /^(created|changed)$/ : /^trashed$/);
+    }
+  });
+
   it('builds minimal items with defaults', () => {
     const item = fakeItem({ id: 'x', vaultId: 'v', type: 'note', title: 'X', subtitle: '' }, NOW);
     expect(item.detail).toMatchObject({ fields: [], urls: [], notes: null, totp: null, passkey: null, versions: 1 });
@@ -113,11 +122,13 @@ describe('FakeBackend', () => {
     await expect(fake.getOverview()).resolves.toMatchObject({ allCount: 14 });
   });
 
-  it('counts vaults, favourites and alerts in the overview', async () => {
+  it('counts vaults, favourites, alerts and the trash in the overview', async () => {
     const overview = await backend().getOverview();
     expect(overview.vaults.find((v) => v.id === 'private')?.itemCount).toBe(5);
     expect(overview.favoriteCount).toBe(2);
     expect(overview.securityAttention).toBe(1);
+    expect(overview.trashCount).toBe(2);
+    expect(overview.allCount).toBe(14);
   });
 
   it('lists by scope, filter and text, never with concealed values', async () => {
@@ -266,5 +277,286 @@ describe('FakeBackend', () => {
     expect(afterReject.devices.map((d) => d.id)).not.toContain('icloud');
     expect(afterReject.events[0]).toMatchObject({ kind: 'device-removed', subject: 'iCloud-Schlüsselbund', isNew: true });
     await expect(rejected.resolveAlert('alert-1', 'confirm')).rejects.toMatchObject({ code: 'not-found' });
+  });
+});
+
+const snapshot = (partial: Partial<Snapshot> = {}): Snapshot => ({
+  type: 'login',
+  title: 'A',
+  urls: [],
+  fields: [],
+  notes: null,
+  tags: [],
+  totp: null,
+  passkey: null,
+  attachments: [],
+  trashed: false,
+  ...partial,
+});
+
+const file = (id: string, name: string) => ({ id, name, mediaType: 'text/plain', size: 1 });
+
+describe('fake diff', () => {
+  it('reports nothing for equal snapshots', () => {
+    expect(diffSnapshots(snapshot(), snapshot())).toEqual([]);
+  });
+
+  it('names path, kind and secrecy of every change in a fixed order', () => {
+    const a = snapshot({
+      type: null,
+      urls: ['https://a.example', 'https://keep.example'],
+      fields: [
+        { kind: 'password', label: null, value: 'old-1' },
+        { kind: 'text', label: 'Raum', value: 'A' },
+        { kind: 'text', label: 'Raum', value: 'B' },
+        { kind: 'pin', label: null, value: '1' },
+      ],
+      notes: 'alt',
+      tags: ['x'],
+      totp: 'AAA',
+      passkey: null,
+      attachments: [file('f1', 'a.txt'), file('f2', 'b.txt')],
+      trashed: true,
+    });
+    const b = snapshot({
+      type: 'note',
+      title: 'B',
+      urls: ['https://keep.example', 'https://b.example'],
+      fields: [
+        { kind: 'password', label: null, value: 'new-1' },
+        { kind: 'text', label: 'Raum', value: 'A' },
+        { kind: 'text', label: 'Raum', value: 'C' },
+        { kind: 'email', label: null, value: 'e@example.org' },
+      ],
+      notes: null,
+      tags: ['y'],
+      totp: 'BBB',
+      passkey: 'example.org',
+      attachments: [file('f1', 'a2.txt'), file('f3', 'c.txt')],
+    });
+    const entries = diffSnapshots(a, b).map((e) => [e.path, e.kind, e.secret, e.fieldKind, e.label, e.old, e.new]);
+    expect(entries).toEqual([
+      ['type', 'added', false, null, null, null, 'note'],
+      ['title', 'changed', false, null, null, 'A', 'B'],
+      ['url', 'removed', false, null, null, 'https://a.example', null],
+      ['url', 'added', false, null, null, null, 'https://b.example'],
+      ['field', 'changed', true, 'password', null, 'old-1', 'new-1'],
+      ['field', 'changed', false, 'text', 'Raum', 'B', 'C'],
+      ['field', 'added', false, 'email', null, null, 'e@example.org'],
+      ['field', 'removed', true, 'pin', null, '1', null],
+      ['notes', 'removed', true, null, null, 'alt', null],
+      ['totp', 'changed', true, null, null, null, null],
+      ['passkey', 'added', true, null, null, null, null],
+      ['tag', 'removed', false, null, null, 'x', null],
+      ['tag', 'added', false, null, null, null, 'y'],
+      ['attachment', 'changed', false, null, null, 'a.txt', 'a2.txt'],
+      ['attachment', 'removed', false, null, null, 'b.txt', null],
+      ['attachment', 'added', false, null, null, null, 'c.txt'],
+      ['trashed', 'removed', false, null, null, null, null],
+    ]);
+    expect(diffSnapshots(snapshot({ totp: 'A', passkey: 'x' }), snapshot()).map((e) => `${e.path}:${e.kind}`)).toEqual([
+      'totp:removed',
+      'passkey:removed',
+    ]);
+    expect(diffSnapshots(snapshot(), snapshot({ trashed: true })).map((e) => `${e.path}:${e.kind}`)).toEqual(['trashed:added']);
+    expect(new Set(diffSnapshots(a, b).map((e) => e.id)).size).toBe(17);
+  });
+});
+
+describe('FakeBackend trash', () => {
+  it('lists trashed items, newest first, with the purge date and write access', async () => {
+    const trash = await backend().listTrash();
+    expect(trash).toEqual([
+      {
+        id: 'old-router',
+        vaultId: 'private',
+        type: 'login',
+        title: 'Alter Router',
+        trashedAt: '2026-11-17T12:00:00.000Z',
+        purgeAt: '2026-12-17T12:00:00.000Z',
+        writable: true,
+      },
+      expect.objectContaining({ id: 'old-streaming', trashedAt: '2026-11-08T12:00:00.000Z', writable: false }),
+    ]);
+    expect(JSON.stringify(trash)).not.toContain('Regal-Kiefer-Wolke-09');
+  });
+
+  it('hides trashed items everywhere else', async () => {
+    const fake = backend();
+    const titles = (await fake.listItems(query({ text: 'alter' }))).map((item) => item.title);
+    expect(titles).toEqual([]);
+    await expect(fake.getItem('old-router')).rejects.toMatchObject({ code: 'not-found' });
+    await expect(fake.revealField('old-router', 'old-router-f1')).rejects.toMatchObject({ code: 'not-found' });
+    await expect(fake.getHistory('old-router')).rejects.toMatchObject({ code: 'not-found' });
+  });
+
+  it('moves to the trash, restores and purges with versions', async () => {
+    const fake = backend();
+    await fake.moveToTrash('bank');
+    await expect(fake.getItem('bank')).rejects.toMatchObject({ code: 'not-found' });
+    expect((await fake.getOverview()).trashCount).toBe(3);
+    expect((await fake.listTrash())[0]).toMatchObject({ id: 'bank', trashedAt: '2026-11-20T12:00:00.000Z' });
+    await fake.restoreItem('bank');
+    const history = await fake.getHistory('bank');
+    expect(history.versions.map((v) => `${v.rev}:${v.change}:${v.changedPaths.join(',')}:${v.current}`)).toEqual([
+      '3:restored:trashed:true',
+      '2:trashed:trashed:false',
+      '1:created::false',
+    ]);
+    expect((await fake.getItem('bank')).versions).toBe(3);
+    await fake.purgeItem('old-router');
+    expect((await fake.listTrash()).map((item) => item.id)).toEqual(['old-streaming']);
+    await expect(fake.restoreItem('old-router')).rejects.toMatchObject({ code: 'not-found' });
+  });
+
+  it('refuses trash writes in read-only vaults and for unknown items', async () => {
+    const fake = backend();
+    await expect(fake.moveToTrash('netflix')).rejects.toMatchObject({ code: 'invalid' });
+    await expect(fake.moveToTrash('missing')).rejects.toMatchObject({ code: 'not-found' });
+    await expect(fake.restoreItem('old-streaming')).rejects.toMatchObject({ code: 'invalid' });
+    await expect(fake.purgeItem('old-streaming')).rejects.toMatchObject({ code: 'invalid' });
+    await expect(fake.purgeItem('bank')).rejects.toMatchObject({ code: 'not-found' });
+  });
+});
+
+describe('FakeBackend history', () => {
+  it('lists versions newest first with authors and changed paths', async () => {
+    const history = await backend().getHistory('forgejo');
+    expect(history.withheld).toBe(false);
+    expect(history.versions).toEqual([
+      { rev: 4, by: 'Sam', change: 'changed', changedPaths: ['field'], current: true },
+      { rev: 3, by: 'Sam', change: 'changed', changedPaths: ['field', 'passkey', 'tag'], current: false },
+      { rev: 2, by: 'Alex', change: 'changed', changedPaths: ['url', 'notes', 'totp', 'tag'], current: false },
+      { rev: 1, by: 'Alex', change: 'created', changedPaths: [], current: false },
+    ]);
+  });
+
+  it('diffs two versions without secret values and reveals them on request', async () => {
+    const fake = backend();
+    const diff = await fake.getDiff('forgejo', 1, 4);
+    expect(diff.map((e) => `${e.path}:${e.kind}`)).toEqual([
+      'url:removed',
+      'url:added',
+      'field:changed',
+      'notes:removed',
+      'totp:added',
+      'passkey:added',
+    ]);
+    for (const entry of diff.filter((e) => e.secret)) {
+      expect([entry.old, entry.new]).toEqual([null, null]);
+    }
+    const text = JSON.stringify(diff);
+    expect(text).not.toContain('Moos-Laterne-Regal-12');
+    expect(text).not.toContain('Tanne-Fluss-Kompass-81');
+    expect(text).not.toContain('Admin-Bereich');
+    const password = diff.find((e) => e.path === 'field');
+    expect(await fake.revealDiffValue('forgejo', 1, 4, password?.id ?? '')).toEqual({
+      old: 'Moos-Laterne-Regal-12', // gitleaks:allow (example data)
+      new: 'Tanne-Fluss-Kompass-81', // gitleaks:allow (example data)
+    });
+    const url = diff.find((e) => e.path === 'url');
+    expect(await fake.revealDiffValue('forgejo', 1, 4, url?.id ?? '')).toEqual({ old: 'http://git.example.org', new: null });
+    for (const path of ['totp', 'passkey']) {
+      const entry = diff.find((e) => e.path === path);
+      await expect(fake.revealDiffValue('forgejo', 1, 4, entry?.id ?? '')).rejects.toMatchObject({ code: 'invalid' });
+    }
+    await expect(fake.revealDiffValue('forgejo', 1, 4, 'nope')).rejects.toMatchObject({ code: 'not-found' });
+    await expect(fake.getDiff('forgejo', 1, 9)).rejects.toMatchObject({ code: 'not-found' });
+  });
+
+  it('reports withheld versions', async () => {
+    const fake = backend();
+    const history = await fake.getHistory('hypervisor');
+    expect(history.withheld).toBe(true);
+    expect(history.versions.map((v) => v.rev)).toEqual([3, 2]);
+    expect(history.versions[1]?.changedPaths).toEqual(['title', 'url']);
+    await expect(fake.getDiff('hypervisor', 1, 3)).rejects.toMatchObject({ code: 'withheld' });
+    expect((await fake.getDiff('hypervisor', 2, 3)).map((e) => `${e.path}:${e.kind}`)).toEqual(['url:removed', 'url:added']);
+  });
+
+  it('records edits as versions and diffs concealed fields', async () => {
+    const fake = backend();
+    const before = await fake.getItem('wifi');
+    await fake.updateItem('wifi', {
+      type: 'note',
+      title: 'WLAN',
+      urls: [],
+      notes: '',
+      tags: [],
+      totpSecret: undefined,
+      fields: before.fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label, value: f.value ?? 'Neu-1' })),
+    });
+    const diff = await fake.getDiff('wifi', 1, 2);
+    expect(diff.map((e) => `${e.path}:${e.kind}:${String(e.secret)}:${String(e.label)}`)).toEqual([
+      'title:changed:false:null',
+      'field:changed:true:Passwort',
+    ]);
+    expect(await fake.revealDiffValue('wifi', 1, 2, diff[1]?.id ?? '')).toEqual({ old: 'Kiefer-Regal-47', new: 'Neu-1' });
+    expect((await fake.getHistory('wifi')).versions[0]).toMatchObject({ rev: 2, by: 'Alex', change: 'changed' });
+  });
+
+  it('snapshots a concealed field without a stored value as empty', async () => {
+    const data = sampleData(NOW);
+    const wifi = data.items.find((item) => item.detail.id === 'wifi');
+    delete wifi?.secrets['wifi-f1'];
+    const fake = new FakeBackend({ locked: false, now: () => NOW, data });
+    await fake.moveToTrash('wifi');
+    await fake.restoreItem('wifi');
+    const field = (await fake.getDiff('wifi', 1, 3)).find((e) => e.path === 'field');
+    expect(await fake.revealDiffValue('wifi', 1, 3, field?.id ?? '')).toEqual({ old: 'Kiefer-Regal-47', new: '' });
+  });
+});
+
+describe('FakeBackend attachments', () => {
+  it('adds deterministic attachments as new versions', async () => {
+    const fake = backend();
+    const added = await fake.addAttachment('forgejo');
+    expect(added).toEqual({ id: 'forgejo-att1', name: 'dokument-1.pdf', mediaType: 'application/pdf', size: 150_000 });
+    expect((await fake.addAttachment('forgejo'))?.name).toBe('dokument-2.pdf');
+    const item = await fake.getItem('forgejo');
+    expect(item.attachments.map((a) => a.name)).toEqual(['dokument-1.pdf', 'dokument-2.pdf']);
+    expect(item.versions).toBe(6);
+    expect((await fake.getDiff('forgejo', 4, 6)).map((e) => `${e.path}:${e.kind}:${String(e.new)}`)).toEqual([
+      'attachment:added:dokument-1.pdf',
+      'attachment:added:dokument-2.pdf',
+    ]);
+  });
+
+  it('returns null and false when the user cancels the file dialogs', async () => {
+    const fake = backend();
+    fake.cancelDialogs = true;
+    expect(await fake.addAttachment('forgejo')).toBeNull();
+    expect(await fake.saveAttachment('insurance', 'insurance-police-hausrat.pdf')).toBe(false);
+    expect(fake.saved).toEqual([]);
+    expect((await fake.getItem('forgejo')).versions).toBe(4);
+  });
+
+  it('saves and removes attachments', async () => {
+    const fake = backend();
+    expect(await fake.saveAttachment('insurance', 'insurance-police-hausrat.pdf')).toBe(true);
+    expect(fake.saved).toEqual([{ itemId: 'insurance', attachmentId: 'insurance-police-hausrat.pdf' }]);
+    await expect(fake.saveAttachment('insurance', 'nope')).rejects.toMatchObject({ code: 'not-found' });
+    fake.setFailure('saveAttachment', 'withheld');
+    await expect(fake.saveAttachment('insurance', 'insurance-police-hausrat.pdf')).rejects.toMatchObject({ code: 'withheld' });
+    await fake.removeAttachment('insurance', 'insurance-police-hausrat.pdf');
+    const item = await fake.getItem('insurance');
+    expect(item.attachments.map((a) => a.name)).toEqual(['schadensfoto.jpg']);
+    expect(item.versions).toBe(2);
+    expect((await fake.getDiff('insurance', 1, 2)).map((e) => `${e.path}:${e.kind}:${String(e.old)}`)).toEqual([
+      'attachment:removed:police-hausrat.pdf',
+    ]);
+    await expect(fake.removeAttachment('insurance', 'nope')).rejects.toMatchObject({ code: 'not-found' });
+  });
+
+  it('refuses attachments for read-only vaults, TOTP items and unknown types', async () => {
+    const fake = backend();
+    await expect(fake.addAttachment('netflix')).rejects.toMatchObject({ code: 'invalid' });
+    await expect(fake.removeAttachment('netflix', 'x')).rejects.toMatchObject({ code: 'invalid' });
+    await expect(fake.addAttachment('future')).rejects.toMatchObject({ code: 'invalid' });
+    const id = await fake.createItem('private', draft({ type: 'totp', totpSecret: 'ABC' }));
+    await expect(fake.addAttachment(id)).rejects.toMatchObject({ code: 'invalid' });
+    expect((await fake.getHistory(id)).versions).toEqual([
+      { rev: 1, by: 'Alex', change: 'created', changedPaths: [], current: true },
+    ]);
   });
 });

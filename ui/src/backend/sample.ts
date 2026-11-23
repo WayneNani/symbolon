@@ -10,6 +10,7 @@ import type {
   SharingState,
   VaultSummary,
 } from './types';
+import type { FakeVersion, Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
 
 /** An item as the fake stores it: the detail without concealed values plus the concealed values separately. */
@@ -22,6 +23,12 @@ export interface FakeItem {
   totpSecret: string | null;
   /** Milliseconds since the epoch; 0 = never used. */
   lastUsed: number;
+  /** Milliseconds since the epoch of the move to the trash; null for live items. */
+  trashedAt: number | null;
+  /** Every version, oldest first, with the whole plaintext (secret values stay inside the fake). */
+  history: FakeVersion[];
+  /** The "server" withholds this many of the oldest versions (spec 04 HI-4). */
+  withheld: number;
 }
 
 export interface FakeSecurity {
@@ -38,30 +45,48 @@ export interface FakeData {
   security: FakeSecurity;
 }
 
-interface Spec {
+/** [name, media type, size in bytes]; the attachment id is derived from the item id and the name. */
+type AttachmentSpec = [string, string, number];
+
+/** The content of a version; null removes notes, TOTP or passkey in an earlier version. */
+interface Content {
+  title?: string;
+  fields?: [FieldKind, string, string?][];
+  urls?: string[];
+  notes?: string | null;
+  tags?: string[];
+  totp?: string | null;
+  passkey?: string | null;
+  attachments?: AttachmentSpec[];
+}
+
+/** An earlier version: who wrote it and how it differed from the current content. */
+interface Earlier {
+  by: string;
+  content: Content;
+}
+
+interface Spec extends Content {
   id: string;
   vaultId: string;
   type: ItemType | null;
   title: string;
   subtitle: string;
-  fields?: [FieldKind, string, string?][];
-  urls?: string[];
-  notes?: string;
-  tags?: string[];
   badges?: ItemBadge[];
-  totp?: string;
-  passkey?: string;
   favorite?: boolean;
   sharing?: SharingState;
-  versions?: number;
   lastUsed?: number;
   by?: string;
-  attachments?: string[];
+  /** Earlier versions, oldest first; the spec itself is the newest content. */
+  earlier?: Earlier[];
+  /** Moved to the trash this many days ago (by `by`), as a version of its own. */
+  trashedDaysAgo?: number;
+  withheld?: number;
 }
 
 const DAY = 86_400_000;
 
-/** Builds a FakeItem; concealed values are split off into `secrets`. */
+/** Builds a FakeItem with its history; concealed values are split off into `secrets`. */
 export function fakeItem(spec: Spec, now: number): FakeItem {
   const secrets: Record<string, string> = {};
   const fields: FieldView[] = (spec.fields ?? []).map(([kind, value, label], index) => {
@@ -72,12 +97,29 @@ export function fakeItem(spec: Spec, now: number): FakeItem {
     }
     return { id, kind, label: label ?? null, concealed, value: concealed ? null : value };
   });
+  const by = spec.by ?? 'Alex';
+  const contents: Earlier[] = [...(spec.earlier ?? []), { by, content: {} }];
+  const history: FakeVersion[] = contents.map((version, index) => ({
+    rev: index + 1,
+    by: version.by,
+    change: index === 0 ? 'created' : 'changed',
+    snapshot: snapshotOf(spec, version.content),
+  }));
+  const trashedAt = spec.trashedDaysAgo === undefined ? null : now - spec.trashedDaysAgo * DAY;
+  if (trashedAt !== null) {
+    history.push({ rev: history.length + 1, by, change: 'trashed', snapshot: { ...snapshotOf(spec, {}), trashed: true } });
+  }
+  const totp = spec.totp ?? null;
+  const passkey = spec.passkey ?? null;
   return {
     subtitle: spec.subtitle,
     badges: spec.badges ?? [],
     secrets,
-    totpSecret: spec.totp ?? null,
+    totpSecret: totp,
     lastUsed: spec.lastUsed ?? 0,
+    trashedAt,
+    history,
+    withheld: spec.withheld ?? 0,
     detail: {
       id: spec.id,
       vaultId: spec.vaultId,
@@ -87,17 +129,36 @@ export function fakeItem(spec: Spec, now: number): FakeItem {
       fields,
       notes: spec.notes ?? null,
       tags: spec.tags ?? [],
-      totp: spec.totp === undefined ? null : { issuer: spec.title, account: null },
+      totp: totp === null ? null : { issuer: spec.title, account: null },
       passkey:
-        spec.passkey === undefined
-          ? null
-          : { rpId: spec.passkey, userName: null, lastUsed: new Date(now - DAY / 4).toISOString() },
-      attachments: (spec.attachments ?? []).map((name, index) => ({ id: `${spec.id}-a${index}`, name, size: 2048 })),
+        passkey === null ? null : { rpId: passkey, userName: null, lastUsed: new Date(now - DAY / 4).toISOString() },
+      attachments: attachments(spec.id, spec.attachments),
       favorite: spec.favorite ?? false,
       sharing: spec.sharing ?? { kind: 'private' },
-      versions: spec.versions ?? 1,
-      lastModified: { by: spec.by ?? 'Alex', device: 'Laptop', at: new Date(now - 2 * DAY).toISOString() },
+      versions: history.length,
+      lastModified: { by, device: 'Laptop', at: new Date(trashedAt ?? now - 2 * DAY).toISOString() },
     },
+  };
+}
+
+function attachments(itemId: string, specs: AttachmentSpec[] = []) {
+  return specs.map(([name, mediaType, size]) => ({ id: `${itemId}-${name}`, name, mediaType, size }));
+}
+
+/** The snapshot of the spec's content with the differences of an earlier version applied. */
+function snapshotOf(spec: Spec, content: Content): Snapshot {
+  const merged: Content = { ...spec, ...content };
+  return {
+    type: spec.type,
+    title: content.title ?? spec.title,
+    urls: merged.urls ?? [],
+    fields: (merged.fields ?? []).map(([kind, value, label]) => ({ kind, label: label ?? null, value })),
+    notes: merged.notes ?? null,
+    tags: merged.tags ?? [],
+    totp: merged.totp ?? null,
+    passkey: merged.passkey ?? null,
+    attachments: attachments(spec.id, merged.attachments),
+    trashed: false,
   };
 }
 
@@ -120,9 +181,43 @@ export function sampleData(now: number): FakeData {
       badges: ['passkey', '2fa'],
       favorite: true,
       sharing: { kind: 'group', name: 'Infrastruktur', members: 5 },
-      versions: 4,
       lastUsed: now - 600_000,
       by: 'Sam',
+      earlier: [
+        {
+          by: 'Alex',
+          content: {
+            fields: [
+              ['username', 'alex'],
+              ['password', 'Moos-Laterne-Regal-12'], // gitleaks:allow (example data)
+            ],
+            urls: ['http://git.example.org'],
+            totp: null,
+            passkey: null,
+            notes: 'Zugang für den Admin-Bereich',
+          },
+        },
+        {
+          by: 'Alex',
+          content: {
+            fields: [
+              ['username', 'alex'],
+              ['password', 'Moos-Laterne-Regal-12'], // gitleaks:allow (example data)
+            ],
+            passkey: null,
+            tags: ['git'],
+          },
+        },
+        {
+          by: 'Sam',
+          content: {
+            fields: [
+              ['username', 'alex'],
+              ['password', 'Fluss-Anker-Wolke-55'], // gitleaks:allow (example data)
+            ],
+          },
+        },
+      ],
     },
     {
       id: 'hypervisor',
@@ -139,6 +234,11 @@ export function sampleData(now: number): FakeData {
       badges: ['2fa'],
       sharing: { kind: 'group', name: 'Infrastruktur', members: 5 },
       lastUsed: now - DAY,
+      earlier: [
+        { by: 'Sam', content: { title: 'Proxmox' } },
+        { by: 'Sam', content: { urls: ['https://hv.example.org'] } },
+      ],
+      withheld: 1,
     },
     {
       id: 'netflix',
@@ -231,6 +331,10 @@ export function sampleData(now: number): FakeData {
       notes: 'Hausrat und Haftpflicht\nVertragsnummer siehe Ordner im Arbeitszimmer.',
       badges: ['old'],
       tags: ['Verträge'],
+      attachments: [
+        ['police-hausrat.pdf', 'application/pdf', 482_133],
+        ['schadensfoto.jpg', 'image/jpeg', 1_843_200],
+      ],
     },
     {
       id: 'card',
@@ -273,7 +377,7 @@ export function sampleData(now: number): FakeData {
       type: 'file',
       title: 'Backup-Schlüssel',
       subtitle: 'Datei · homelab',
-      attachments: ['backup-01.key'],
+      attachments: [['backup-01.key', 'application/octet-stream', 2048]],
     },
     {
       id: 'future',
@@ -281,6 +385,32 @@ export function sampleData(now: number): FakeData {
       type: null,
       title: 'Neuer Eintragstyp',
       subtitle: 'von einer neueren Version angelegt',
+    },
+    {
+      id: 'old-router',
+      vaultId: 'private',
+      type: 'login',
+      title: 'Alter Router',
+      subtitle: 'router.example · admin',
+      fields: [
+        ['username', 'admin'],
+        ['password', 'Regal-Kiefer-Wolke-09'], // gitleaks:allow (example data)
+      ],
+      urls: ['http://router.example'],
+      trashedDaysAgo: 3,
+    },
+    {
+      id: 'old-streaming',
+      vaultId: 'streaming',
+      type: 'login',
+      title: 'Alter Streamingdienst',
+      subtitle: 'Familie · Streaming',
+      fields: [
+        ['email', 'familie@example.org'],
+        ['password', 'Kino-Sessel-Abend-31'], // gitleaks:allow (example data)
+      ],
+      by: 'Mia',
+      trashedDaysAgo: 12,
     },
   ];
   return {

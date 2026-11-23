@@ -19,6 +19,10 @@ export interface I18n {
   tp: (key: PluralKey, count: number, params?: Params) => string;
   /** Relative time like "vor 2 Stunden" for an ISO timestamp, relative to `now` (ms). */
   relative: (iso: string, now: number) => string;
+  /** Calendar date like "23.11.2026" for an ISO timestamp. */
+  date: (iso: string) => string;
+  /** File size like "482,1 kB" (decimal units). */
+  size: (bytes: number) => string;
 }
 
 /** Replaces {name} placeholders; unknown placeholders stay visible so they are noticed. */
@@ -28,6 +32,12 @@ export function format(template: string, params: Params = {}): string {
     return value === undefined ? match : String(value);
   });
 }
+
+const sizeUnits: [string, number][] = [
+  ['gigabyte', 1e9],
+  ['megabyte', 1e6],
+  ['kilobyte', 1e3],
+];
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 365 * 86_400],
@@ -42,6 +52,7 @@ export function createI18n(messages: Messages): I18n {
   const locale = messages['meta.locale'];
   const plural = new Intl.PluralRules(locale);
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
   const t = (key: MessageKey, params?: Params) => format(messages[key], params);
   return {
     locale,
@@ -58,6 +69,15 @@ export function createI18n(messages: Messages): I18n {
         }
       }
       return rtf.format(0, 'second');
+    },
+    date: (iso) => dates.format(Date.parse(iso)),
+    size: (bytes) => {
+      for (const [unit, factor] of sizeUnits) {
+        if (bytes >= factor) {
+          return new Intl.NumberFormat(locale, { style: 'unit', unit, maximumFractionDigits: 1 }).format(bytes / factor);
+        }
+      }
+      return new Intl.NumberFormat(locale, { style: 'unit', unit: 'byte' }).format(bytes);
     },
   };
 }

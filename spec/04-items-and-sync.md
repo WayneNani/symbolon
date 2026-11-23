@@ -1,7 +1,8 @@
 # 04 Items, vault heads, sync
 
 Draft 1. Implements review H1 (ordering against the vault log), LOW "Merkle" (flat hash), LOW "attachments" and the
-per-revision item key.
+per-revision item key. AP 2.6 adds the revision chain (`prev`, HI-1), attachment transfer and quota (§4, AT-6…AT-13),
+the trash (§5, TR-1…TR-8) and the verifiable history with client-side diff (§6, HI-2…HI-8).
 
 ## 1. Item revision
 
@@ -11,13 +12,14 @@ Header = {
   vault:     id,
   item:      id,
   rev:       uint,                          # 0 for a new item, then +1 per revision
+  prev:      hash | null,                   # blob_hash of revision rev − 1; null exactly for rev 0 (HI-1)
   epoch:     uint,                          # TK epoch that wraps IK
   ik_kid:    id,                            # fresh per revision
   vault_log: LogRef,                        # vault-log position the author wrote against (H1)
   author:    { account: id, ref: LogRef }   # author's account-log position (H1, author_account_seq)
 }
 Plain  = CBOR({ type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: map,
-                ?passkey: map, ?tags: [text], ?attachments: [AttachmentRef] })
+                ?passkey: map, ?tags: [text], ?attachments: [AttachmentRef], ?trashed: uint })
 Blob   = {
   header:     Header,
   wrapped_ik: bytes,                        # Wrap(TK_epoch, "ik", {vault, item, rev, epoch, ik_kid}, IK)
@@ -31,7 +33,8 @@ blob_hash = H(CBOR(Blob))
 
 ```
 Plain         = { type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: TOTP,
-                  ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef] }
+                  ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef],
+                  ?trashed: uint }                                # Unix seconds when moved to the trash (§5)
 Field         = { kind: text, ?label: text, value: text }
 TOTP          = { secret: bytes, ?algorithm: "SHA1" | "SHA256" | "SHA512", ?digits: 6 | 7 | 8, ?period: uint,
                   ?issuer: text, ?account: text }                 # defaults SHA1, 6 digits, 30 s
@@ -48,14 +51,14 @@ AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: ui
 
 | `type` | Allowed optional keys | Required | Field kinds |
 |---|---|---|---|
-| `login` | title, urls, fields, notes, totp, passkey, tags, attachments | – | `username`, `password`, `pin`, common |
-| `note` | title, fields, notes, tags, attachments | – | common |
-| `totp` | title, urls, notes, tags, totp | totp | – |
-| `card` | title, fields, notes, tags, attachments | – | `card-holder`, `card-number`, `card-expiry`, `card-cvv`, `pin`, common |
-| `identity` | title, fields, notes, tags, attachments | – | `given-name`, `family-name`, `address`, `company`, `username`, common |
-| `ssh-key` | title, fields, notes, tags, attachments | – | `ssh-private-key`, `ssh-public-key`, `passphrase`, common |
-| `api-key` | title, urls, fields, notes, tags, attachments | – | `api-key`, `api-secret`, `username`, common |
-| `file` | title, notes, tags, attachments | attachments | – |
+| `login` | title, urls, fields, notes, totp, passkey, tags, attachments, trashed | – | `username`, `password`, `pin`, common |
+| `note` | title, fields, notes, tags, attachments, trashed | – | common |
+| `totp` | title, urls, notes, tags, totp, trashed | totp | – |
+| `card` | title, fields, notes, tags, attachments, trashed | – | `card-holder`, `card-number`, `card-expiry`, `card-cvv`, `pin`, common |
+| `identity` | title, fields, notes, tags, attachments, trashed | – | `given-name`, `family-name`, `address`, `company`, `username`, common |
+| `ssh-key` | title, fields, notes, tags, attachments, trashed | – | `ssh-private-key`, `ssh-public-key`, `passphrase`, common |
+| `api-key` | title, urls, fields, notes, tags, attachments, trashed | – | `api-key`, `api-secret`, `username`, common |
+| `file` | title, notes, tags, attachments, trashed | attachments | – |
 | `tombstone` | none (IT-7) | – | – |
 
 - IT-12 (limits, bytes or elements): `type` and field `kind` ≤ 255, `title` ≤ 1024, `urls` ≤ 64 of ≤ 2048 each,
@@ -84,12 +87,19 @@ AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: ui
 - IT-6 (epoch): `epoch` equals the current epoch of the vault-log state at `vault_log` (a pending rotation does not
   change it). Readers reject any other value (`items.ErrEpoch`). Together with HD-4 this means a revision under an old
   epoch cannot appear after a head that references the rotation.
-- IT-7 (tombstone): deletion is a revision with `Plain.type = "tombstone"` and no other keys. Hard deletion lets the
-  server drop **older** revisions after the retention period; the tombstone revision stays and stays in every head
-  (LOW Merkle).
+- IT-7 (tombstone): final deletion (purge, TR-4) is a revision with `Plain.type = "tombstone"` and no other keys.
+  After it the server drops the **older** revisions and the item's attachments (TR-5); the tombstone revision stays
+  and stays in every head (LOW Merkle). A revision after a tombstone is valid at the format level (OI-25: decided as
+  "allowed, never written": clients do not write one, a restore goes through the trash, §5).
 - IT-8 (R13): only `urls` is ever used for network requests (icons, matching), only after a user action or through
   the icon proxy (phase 3); no other field triggers a request.
 - IT-9: unknown `Plain.type` values are shown as "unsupported item" and never interpreted.
+- HI-1 (revision chain, AP 2.6): `prev` is null exactly for `rev = 0` and otherwise the `blob_hash` of revision
+  `rev − 1` of the same item. Writers take it from the triple of their accepted head (`VaultState.NextRevisionKey`);
+  a header with `prev` null for `rev > 0` or set for `rev = 0` is `items.ErrIntegrity` (readers) or
+  `items.ErrInvalid` (writers). The header is AD and signed, so every revision commits to its whole history: the
+  server cannot swap an older revision for another validly signed revision with the same number (for example the
+  loser of a race, SY-3), reorder revisions or present a revision of another item as history (§6).
 
 ## 2. Vault head
 
@@ -123,10 +133,21 @@ revision. An empty vault hashes `CBOR([])`.
 - HD-4: `vault_log.seq` never decreases along the chain, and every `vault_log` is in the client's validated vault log.
 - HD-5 (diff): the triples of `h_i` differ from those of `h_{i−1}` only by new items (`rev = 0`) and by revisions
   `rev + 1` of existing items; no triple disappears. Every new or changed triple refers to a blob whose header has the
-  same `vault`, `item`, `rev`, `vault_log` and `author` as `h_i`, and that blob passes IT-1…IT-6.
+  same `vault`, `item`, `rev`, `vault_log` and `author` as `h_i`, whose `prev` is the blob hash of the item's
+  triple in `h_{i−1}` (HI-1; null for a new item), and that blob passes IT-1…IT-6.
+- HD-5a (purged items, AP 2.6): when a client accepts several heads at once, the blob of a change may be missing
+  only if the same chain later changes the same item again and the item's last revision in the chain is a tombstone
+  that opens (IT-7, TR-5: the server dropped the older revisions of a purged item). The missing revision's triple
+  comes from the head record (SY-5) and is authenticated by the flat hash of its signed head (HD-7); `rev + 1`
+  (HD-5) and HI-1 of the following revision are still checked against it. Its own header checks (author, vault-log
+  position, IT-1…IT-6, IT-5) are skipped: the revision was superseded and purged and is never shown. Any other
+  missing blob is `sync.ErrMissing`.
 - HD-6: per author account, `author.ref.seq` never decreases along the chain (SR-3).
 - HD-7 (completeness, R14): the client holds a blob for every triple of the accepted head and recomputes `items`.
-  A missing blob is a selective deletion (`sync.ErrMissing`); a mismatch is `sync.ErrIntegrity`.
+  A missing blob is a selective deletion (`sync.ErrMissing`); a mismatch is `sync.ErrIntegrity`. Before it accepts
+  further heads, a client that holds no blobs (after a restart) re-checks only the triples the new chain does not
+  change; a changed triple is verified through the chain (HD-5, HD-5a), so a revision dropped by a purge (TR-5)
+  does not stop it (`items.VaultState.CheckUnchanged`).
 - HD-8 (empty heads): a head with the same triples as its predecessor is valid. It is used to move the vault-log
   position forward and for re-anchoring after an identity rotation (AN-2).
 - HD-9 (G7, conditional): a writer that has not yet seen a `revoke` + `rotate` writes under the old epoch; HD-4 and
@@ -182,6 +203,122 @@ AttachmentRef.key = Wrap(IK, "att", {vault, item, attachment}, K_att)       # IK
   created after the rotation use fresh keys. A writer that must exclude former readers from a kept file re-adds it as
   a new attachment.
 
-## 5. Open points
+### 4.1 Transfer and storage (AP 2.6)
 
-- OI-5: retention period for history and tombstones; account deletion (GDPR, work package in phase 2).
+```
+PutAttachmentChunk(vault, item, attachment, index, chunk)     # writers; index 0 creates the attachment
+CommitAttachment(vault, attachment, chunks)                   # its uploader; afterwards it is immutable
+GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committed attachments only; audited
+```
+
+- AT-6 (chunk RPCs): attachments travel as one unary request per chunk (Connect, request proofs as for every other
+  call, 05 §17). There is no streaming RPC: a chunk is the unit the client authenticates (AT-3), each request stays
+  below the request-body limit, an interrupted upload resumes at the next index, and the server needs no stream
+  state. The writer uploads every chunk and commits **before** it uploads the revision that carries the
+  `AttachmentRef` (AT-4: a carried-over attachment is not uploaded again).
+- AT-7 (server checks, honest-server properties): a chunk ciphertext has the length `2^k + 72` for `12 ≤ k ≤ 20`
+  (the padded classes of AT-2 plus the CAEAD overhead; full chunks are `2^20 + 72`), so the server learns at most
+  the padded total `(n − 1) · 1 MiB + class(last)`, never names, media types or exact lengths. Index `i > 0` needs
+  index `i − 1`; one write per index; at most `MaxChunks` (4096) chunks; only the uploader adds chunks, only while
+  the attachment is not committed. `CommitAttachment(n)` requires exactly the indexes `0 … n − 1`, all but the last
+  of full size. Uncommitted attachments are deleted 24 hours after their creation. The item id is a hint for TR-5;
+  the server cannot check it.
+- AT-8 (quota): every stored chunk counts against a **vault quota** (all attachments of the vault) and an
+  **account quota** (all chunks the account uploaded, in every vault), uncommitted chunks included. A chunk that
+  would exceed either is refused (`ResourceExhausted`, `sync.ErrRateLimited`). The defaults are 2 GiB per vault and
+  8 GiB per account (server configuration `SYMBOLON_ATTACHMENT_VAULT_QUOTA`, `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA`, in
+  bytes). Clients additionally refuse attachments above their own limit before encrypting (CLI: 256 MiB by default).
+- AT-9 (storage choice): chunks are stored in Postgres (`bytea`, migration 00008) rather than a blob directory: the
+  same RLS + FORCE, role checks and audit trigger as item blobs, no file paths built from request data (no traversal,
+  no symlink races, no file-descriptor exhaustion), deletion in the same transaction as the purge (TR-5), one backup
+  path (the existing Postgres backup) and no second store to secure and monitor. The cost (database size, about
+  1 MiB per row) is bounded by AT-8. An S3-compatible store (konzept 6.4) stays an option for larger instances.
+- AT-10 (reader, R14 for files): a reader downloads chunk `i` only through the `AttachmentRef` of a revision it
+  accepted and opens it with `Revision.OpenChunk` (hash from the authenticated ref, size limit before allocation,
+  CAEAD with index and last flag, padding of the last chunk). A missing chunk is `sync.ErrMissing`, any other
+  failure `items.ErrIntegrity`. Plaintext is written to a temporary file that becomes the requested file only after
+  all `n` chunks verified (`Revision.OpenAttachment`); a truncated download never yields a shorter file.
+- AT-11 (removal): a revision without the ref detaches an attachment. Its chunks stay (earlier revisions in the
+  history still reference them, §6) until the item is purged (TR-5). Deleting chunks of attachments that only
+  pruned history references is not implemented yet (OI-60).
+- AT-12 (shared vaults, G7): a removed member loses server access to the chunks with its role (the audited fetch
+  checks the role). Cryptographically AT-5 applies: carried-over attachments keep `K_att`.
+- AT-13 (machines): machine sessions have no attachment RPCs (the secrets store reads fields only).
+
+## 5. Trash (AP 2.6)
+
+- TR-1 (move to trash): a revision `rev + 1` with the same plaintext plus `trashed` = the writer's clock in Unix
+  seconds (≥ 1), attachments carried over (AT-4). The trash state is inside the ciphertext: the server cannot tell
+  a trashed item from a live one (G10). Items in the trash are hidden from lists, search and autofill and shown only
+  in the trash view; their content stays readable for restore.
+- TR-2 (restore): a revision `rev + 1` without `trashed`, otherwise unchanged.
+- TR-3 (retention): an item may be purged by its writers at any time and **should** be purged by any writer's
+  client once `now ≥ trashed + 30 days` (the CLI does so in `trash purge` without arguments; the desktop app on sync).
+  Retention is a client rule: the server sees no trash state and a malicious server can keep anything forever
+  anyway (00 "Adversary" 1). A `trashed` in the future counts from the present (no early purge), so a writer with a
+  wrong clock cannot make others purge early beyond what it could do itself.
+- TR-4 (purge): the purging client writes a tombstone revision (IT-7) through a head, then calls
+  `PurgeItem(vault, item, rev)` with the tombstone's revision number.
+- TR-5 (server purge): `PurgeItem` requires `write` or `admin` in the vault and that `rev ≥ 1` is the item's newest
+  stored revision. It deletes every revision of the item below `rev` and every attachment the uploads named the item
+  for, with their chunks, in one transaction (audit rows for each deleted revision and attachment). The tombstone
+  stays. The server cannot check that `rev` is a tombstone; a malicious writer could purge the history of a live
+  item (see §7 T8).
+- TR-6 (shared vaults): moving to the trash, restoring and purging are writes (IT-3): members with `read` cannot do
+  them, a member removed from the vault cannot either (server role and IT-3 at the current vault-log position).
+  Items a removed member trashed stay in the trash until a remaining writer restores or purges them. Purging
+  removes server copies only: a removed member keeps what it decrypted before (00 "Revocation of past knowledge").
+- TR-7: `item rm` moves to the trash (TR-1); `trash purge <item>` and `item rm --purge` purge (TR-4). The previous
+  behaviour (tombstone right away) is `item rm --purge`.
+- TR-8 (readers): a tombstone is shown in no list; a revision with `trashed` only in the trash view. A reader that
+  accepts heads after a purge copes with the dropped revisions through HD-5a.
+
+## 6. History and diff (AP 2.6)
+
+- HI-2 (history): the history of an item is the chain of revisions reached from its accepted revision through
+  `prev` (HI-1). A client fetches the previous revisions by `(item, rev)` with `GetItemBlobs` and accepts revision
+  `r − 1` only if `H(blob) = prev` of revision `r`, the blob opens (IT-1…IT-6 at its own vault-log position, so the
+  author's write right and the epoch are those of its time), it names the same vault and item and `rev − 1`, and its
+  `vault_log.seq` is not above that of revision `r` (HD-4 along the item). Implemented in `items.Reader.History`.
+- HI-3 (depth): clients show and verify the newest `N = 10` previous revisions by default (`item history --depth`
+  1…100). An honest server keeps every revision of an item until it is purged (TR-5), so it serves the whole
+  window.
+- HI-4 (withholding): a previous revision inside the window that the server does not serve is reported as withheld
+  (`sync.ErrMissing`, the versions verified up to there are still shown). A blob with the wrong hash, another item,
+  revision or vault, a failed signature or an author without write right at its position is `items.ErrIntegrity`
+  or the authority's error; the history stops there. History is not shown for a tombstone (TR-5 dropped it).
+- HI-5 (keys): a revision under an older epoch needs the TK of that epoch; a member that only holds later epochs sees
+  it as unavailable (`sync.ErrNoKey`), not as withheld.
+- HI-6 (diff): `items.Diff(a, b)` compares two plaintexts client-side: title, type, URLs, fields (matched by kind and
+  label, in order), notes, TOTP, passkey, tags, attachments (by id) and the trash marker. Every change names the
+  path, the kind (added, removed, changed) and whether it is secret. Secret are: field kinds `hidden`, `password`,
+  `pin`, `card-number`, `card-cvv`, `ssh-private-key`, `passphrase`, `api-key`, `api-secret` (`items.SecretKind`),
+  notes, the TOTP configuration and the passkey.
+- HI-7 (masking): front ends show the values of secret changes only after an explicit reveal (CLI `--reveal`, UI
+  reveal button with timeout); otherwise they show only that the value changed. Diffs never leave the client.
+- HI-8 (restore from history): restoring an older version is a new revision `rev + 1` with the older plaintext
+  (attachments carried over with AT-4 if their chunks still exist); history is never rewritten.
+
+## 7. Threats against a malicious server (AP 2.6)
+
+| # | Server attack | Detected or prevented by | Client reaction |
+|---|---|---|---|
+| T1 | Withholds chunks, a whole attachment or a previous revision | AT-10, HI-4 | `sync.ErrMissing`; download fails, no partial file; history "withheld" |
+| T2 | Rolls back an attachment (serves chunks of an older attachment of the item) | AT-3 (hash list in the authenticated ref), AT-4 (new content → new id) | `items.ErrIntegrity` |
+| T3 | Reorders chunks | per-chunk hash and index in the AD (AT-3) | `items.ErrIntegrity` |
+| T4 | Truncates (drops the last chunks, or serves chunk `n − 2` as the last) | chunk count and length in the ref, `last` flag in the AD (AT-2, AT-3) | `items.ErrIntegrity` / `sync.ErrMissing` |
+| T5 | Mixes chunks of different attachments, items or vaults | hash list; AD binds vault, item, attachment (AT-1) | `items.ErrIntegrity` |
+| T6 | Swaps a previous revision for another validly signed revision with the same number (race loser, other item) or reorders the history | HI-1, HI-2 | `items.ErrIntegrity` |
+| T7 | Rolls the item back to a previous revision as current | head chain (HD-2, HD-5, HD-7) | `sync.ErrRollback` / `items.ErrIntegrity` |
+| T8 | Drops the history of a live item (also a malicious writer through `PurgeItem`) | HI-4 (inside the window) | "withheld"; availability only, the current revision is unaffected |
+| T9 | Hides the trash state or restores a trashed item | `trashed` is in the authenticated plaintext; restore needs a signed revision | — (cannot) |
+| T10 | Keeps purged data | — (00 "Adversary" 1; backups and copies) | stated limit; purge is an honest-server property |
+| T11 | Learns names, types or exact sizes of files | names and lengths only in the ciphertext; padded chunk sizes (AT-2, AT-7) | — (learns padded totals and timing, G10) |
+| T12 | Serves a forged diff | diffs are computed client-side from verified revisions (HI-6) | — |
+
+## 8. Open points
+
+- OI-5: account deletion (GDPR, work package 2.9); retention of history and tombstones is decided in §5 and §6.
+- OI-60: deleting chunks of attachments that only pruned history references; history pruning beyond `N`.
+- OI-61: restoring an older version (HI-8) and downloading attachments of older revisions in the clients.
+- OI-62: `PurgeItem` is unchecked by the server (T8); no automatic retry after a failed purge.

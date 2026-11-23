@@ -608,6 +608,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
 | M5 | Vault removal and epochs (§9) | a removed principal does not learn TKs of later epochs (G7, conditional as in HD-9) | before AP 2.5 |
 | M6 | Share link with password (§12, 08) | content secret against the server without `K_link`; with password the link alone is insufficient; recipient accepts only the sender's meta and content; no offline password guessing for the server alone or for a link holder facing an honest server (done, 08 §10) | before AP 2.7 |
 | M7 | Request link (§13) | submission secret against the server given the pinned `pk`; explicit non-property: sender authenticity | before request links (phase 3) |
+| M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, §4) | a reader accepts as history only the revisions the writer chained from its accepted revision (no swap, no reordering); attachment chunks cannot be reordered, truncated or mixed (done, `spec/formal/README.md`) | AP 2.6 |
 
 ## 17. Server sessions (OI-9, OI-27, OI-28)
 

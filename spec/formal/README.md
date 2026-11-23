@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 8 min (M6 under 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 8 min (M6 and M8 under 1 s each) (M3b ≈ 6 min, M4 ≈ 2 min, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -37,6 +37,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M5 | Vault removal and epochs (05 §9, G7) | `m5-epochs.pv` | done, all properties proved; frozen writer kept as the stated limit (HD-9) |
 | M6 | External share link (08, 05 §12) | `m6-share-link.pv` | done, all properties proved; offline guessing with link **and** ciphertext kept as the stated limit (W3); sanity attacks S1–S3 found as expected |
 | M7 | Request link (05 §12) | – | planned (before request links): secrecy given the fragment-pinned key; explicit non-property: sender authenticity |
+| M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, AT-1…AT-3, AP 2.6) | `m8-history-attachments.pv` | done, all properties proved; sanity attacks S1–S3 found as expected |
 
 ## Common abstractions and why they are adequate
 
@@ -278,6 +279,36 @@ guessing against the honest server is bounded by the lock after 10 failures (SL-
 which the symbolic model does not count. Expiry, view limits and revocation are server-enforced only (SL-3) and are
 deliberately not properties. Not modelled: the page itself (a malicious server can serve a page that exfiltrates
 `K_link`, the accepted risk of 08 §1), content padding, the CBOR encodings (injective, as in every model).
+
+## M8 — verifiable history and attachment chunks (`m8-history-attachments.pv`)
+
+Protocol as in 04 HI-1, HI-2 and §4 (AP 2.6). The honest writer W signs every revision `(hdr, CAEAD(TK, hdr,
+content), sign(skW, (hdr, H(body))))` with `hdr = (vault, item, rev, prev)`, `prev` = hash of the previous blob.
+W writes revision 0 and then, in unboundedly many sessions, a revision 1 on top of it and a revision 2 on top of
+that revision 1: the server therefore holds validly signed revisions 1 that lost a race (SY-3). The reader R has
+accepted a revision 2 and verifies the revision 1 the server serves (HI-2). Attachments: W writes two-chunk and
+one-chunk files with a fresh id and `K_att`, chunk AD `(vault, item, att, index, last)` and the reference
+`(att, n, H(ct_0), …, K_att)` inside a signed revision; R takes the reference from a verified revision and the
+chunks from the server (AT-10).
+
+| ID | Query | Result |
+|---|---|---|
+| H1 | `Hist(hc, r, m) ==> Links(hc, hp) && Sealed(hp, r, m)`: R accepts as revision 1 behind its revision with hash `hc` only the revision W linked from exactly that revision (no swap with a race loser, no reordering) | true |
+| H2 | `attacker(hsecret)`: the history content is secret against the server | true (secret) |
+| A1 | `RFile2(att, x0, x1) ==> WFile2(att, x0, x1)`: R accepts a two-chunk file only as W wrote it (no reordering, substitution or mixing) | true |
+| A2 | `RFile1(att, x) ==> WFile1(att, x)`: no truncation of a two-chunk file to a one-chunk file | true |
+| S1 | sanity: without the `prev` check R accepts a race loser as history | false (attack, as expected) |
+| S2 | sanity: chunk count from the server and no `last` flag in the AD: the first chunk passes as a complete file (truncation) | false (attack, as expected) |
+| S3 | sanity: no hash list and neither index nor `last` in the AD: the chunks pass in another order | false (attack, as expected) |
+| R1 | reachability of both acceptances | reachable |
+
+Model-specific choices: write rights at vault-log positions (IT-3, M3, M5) are folded into "signed by W"; IK is
+folded into TK as in M5; `K_att` travels inside the revision instead of `Wrap(IK, "att", …)` (an IK-wrapped key is as
+secret as IK). Mixing chunks of different attachments needs no separate sanity check: every attachment has a fresh
+`K_att` (AT-1), so foreign chunks do not open. Not modelled: withholding (availability: the reader reports
+`ErrMissing`, 04 HI-4, AT-10), the padding classes and sizes (AT-2, implementation tests), the head chain that makes R's
+current revision authentic (HD-2…HD-7, tested in the harness), purge (TR-5, an honest-server property) and HD-5a
+(flat-hash authentication of a purged triple, argued in 04 and tested in `core/items`).
 
 ## Findings
 

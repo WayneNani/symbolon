@@ -1,0 +1,218 @@
+(* ======================================================================
+   M8  Verifiable history and attachment chunks (spec draft 1 + AP 2.6: 04 HI-1, HI-2, AT-1..AT-3,
+       AT-10; 04 §7 T2..T6)
+   ======================================================================
+
+   Setting. One vault with vault key TK (secret; held by the honest writer W and the honest reader
+   R) and one item. The server is the attacker: it stores and serves every blob and chunk and answers
+   R with anything it likes. W is the only principal that signs (its identity key skW); write rights
+   at vault-log positions are the subject of M3/M5 and folded into "signed by W" here. Item keys IK
+   (IK-1) are folded into TK, as in M5.
+
+   History (HI-1, HI-2)
+     W writes revision 0 of the item, then, in unboundedly many sessions, a revision 1 on top of it
+     and a revision 2 on top of that revision 1. Every revision is
+         hdr  = (vault, item, rev, prev)          prev = H(blob of rev - 1), null for rev 0
+         body = CAEAD(TK, hdr, content)
+         blob = (hdr, body, sign(skW, (l_item, hdr, H(body))))
+     Several revision-1 sessions model the race of SY-3: the server holds validly signed revisions 1
+     that lost (same number, same prev, other content). R has accepted a revision 2 (any blob signed by
+     W that opens) and asks the server for revision 1. It accepts the served blob b only if
+     H(b) = prev of its revision 2 (HI-2), the signature verifies, the header names vault, item and
+     rev 1, and the body opens.
+
+   Attachments (AT-1..AT-3)
+     W creates attachments with a fresh id and a fresh key K_att. A two-chunk file (x0, x1) has the
+     chunks  ct_i = CAEAD(K_att, (vault, item, att, i, last_i), x_i)  with last_0 = false,
+     last_1 = true, and the reference ref = (att, n, H(ct_0), H(ct_1), K_att) travels inside a signed
+     item revision (AT-3). W also writes one-chunk files (x) with ref = (att, one, H(ct_0), K_att) and
+     ct_0 = CAEAD(K_att, (vault, item, att, i0, tt), x). R takes the reference from a revision it
+     verified, then takes chunks from the server and checks hash and AD (AT-10).
+
+   Properties
+     (H1) history: R accepts content m as revision 1 behind its revision 2 with hash hc only if W wrote
+          exactly that revision 1 (content m) and W's revision with hash hc names it as prev;
+     (H2) the history content is secret against the server;
+     (A1) R accepts a two-chunk file (x0, x1) only if W wrote exactly that file (no reordering,
+          substitution or mixing with chunks of other attachments, items or vaults);
+     (A2) R accepts a one-chunk file x only if W wrote exactly that one-chunk file (no truncation of a
+          two-chunk file to its first chunk);
+     (S1) sanity: without the prev check R accepts a race loser as history;
+     (S2) sanity: a reader that takes the chunk count from the server and authenticates chunks only by
+          the AD without the last flag accepts a truncated file;
+     (S3) sanity: a reader without the hash list and without index and last flag in the AD accepts the
+          chunks of a file in another order (reordering). Mixing chunks of different attachments is
+          already prevented by the fresh K_att (AT-1) and needs no separate sanity check.
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+
+fun H(bitstring): bitstring.
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+fun caead(bitstring, bitstring, bitstring): bitstring.          (* CAEAD(key, AD, plain) *)
+reduc forall k: bitstring, ad: bitstring, m: bitstring; caead_open(k, ad, caead(k, ad, m)) = m.
+
+const l_item, rev0, rev1, rev2, null, i0, i1, two, one, tt, ff, kfile, kref: bitstring.
+free vault, item: bitstring.
+
+free skW: skey [private].
+free TK: bitstring [private].
+
+(* secrecy targets: contents of revision 1 *)
+free hsecret: bitstring [private].
+
+letfun seal(r: bitstring, p: bitstring, m: bitstring) =
+  let hdr = (vault, item, r, p) in
+  let body = caead(TK, hdr, m) in
+  (hdr, body, sign(skW, (l_item, hdr, H(body)))).
+
+(* opens a revision blob of the item with number r; returns (prev, content) *)
+letfun open_rev(b: bitstring, r: bitstring) =
+  let (hdr: bitstring, body: bitstring, s: bitstring) = b in
+  let (=vault, =item, =r, p: bitstring) = hdr in
+  if verify(s, spk(skW), (l_item, hdr, H(body))) = true then
+  let m = caead_open(TK, hdr, body) in
+  (p, m).
+
+event Sealed(bitstring, bitstring, bitstring).      (* (blob hash, rev, content) *)
+event Links(bitstring, bitstring).                  (* (blob hash, prev hash) *)
+event Hist(bitstring, bitstring, bitstring).        (* R: (hash of its revision 2, rev, content) *)
+event HistS1(bitstring, bitstring, bitstring).
+event HistReached.
+
+event WFile2(bitstring, bitstring, bitstring).      (* (att, x0, x1) *)
+event WFile1(bitstring, bitstring).                 (* (att, x) *)
+event RFile2(bitstring, bitstring, bitstring).
+event RFile1(bitstring, bitstring).
+event RFileS2(bitstring, bitstring).
+event RFileS3(bitstring, bitstring, bitstring).
+event FileReached.
+
+(* EXPECT: RESULT event(Hist( => true *)                (* H1 *)
+(* EXPECT: RESULT event(HistS1( => false *)             (* S1 sanity: no prev check *)
+(* EXPECT: RESULT event(RFile2( => true *)              (* A1 *)
+(* EXPECT: RESULT event(RFile1( => true *)              (* A2 *)
+(* EXPECT: RESULT event(RFileS2( => false *)            (* S2 sanity: no last flag, count from server *)
+(* EXPECT: RESULT event(RFileS3( => false *)            (* S3 sanity: no hash list, no index or last flag *)
+(* EXPECT: not event(HistReached => false *)            (* reachability *)
+(* EXPECT: not event(FileReached => false *)            (* reachability *)
+query hc: bitstring, hp: bitstring, r: bitstring, m: bitstring, a: bitstring, x0: bitstring, x1: bitstring;
+  event(Hist(hc, r, m)) ==> (event(Links(hc, hp)) && event(Sealed(hp, r, m)));
+  event(HistS1(hc, r, m)) ==> (event(Links(hc, hp)) && event(Sealed(hp, r, m)));
+  event(RFile2(a, x0, x1)) ==> event(WFile2(a, x0, x1));
+  event(RFile1(a, x0)) ==> event(WFile1(a, x0));
+  event(RFileS2(a, x0)) ==> event(WFile1(a, x0));
+  event(RFileS3(a, x0, x1)) ==> event(WFile2(a, x0, x1));
+  event(HistReached);
+  event(FileReached).
+
+(* EXPECT: (hsecret[]) => true *)                       (* H2 *)
+query attacker(hsecret).
+
+(* ---------- W: revision chain with races ---------- *)
+let Writer =
+  new m0: bitstring;
+  let b0 = seal(rev0, null, m0) in
+  event Sealed(H(b0), rev0, m0);
+  out(c, b0);
+  ! (
+    new m1: bitstring;
+    let b1 = seal(rev1, H(b0), (m1, hsecret)) in
+    event Sealed(H(b1), rev1, (m1, hsecret));
+    event Links(H(b1), H(b0));
+    out(c, b1);
+    new m2: bitstring;
+    let b2 = seal(rev2, H(b1), m2) in
+    event Sealed(H(b2), rev2, m2);
+    event Links(H(b2), H(b1));
+    out(c, b2)
+  ).
+
+(* ---------- R: verifies revision 1 behind its revision 2 (HI-2) ---------- *)
+let ReaderHistory =
+  in(c, cur: bitstring);
+  let (p: bitstring, mc: bitstring) = open_rev(cur, rev2) in
+  in(c, b: bitstring);
+  if H(b) = p then
+  let (p1: bitstring, m: bitstring) = open_rev(b, rev1) in
+  event HistReached;
+  event Hist(H(cur), rev1, m).
+
+(* S1: no prev check: any revision 1 of the item that W signed *)
+let ReaderHistoryS1 =
+  in(c, cur: bitstring);
+  let (p: bitstring, mc: bitstring) = open_rev(cur, rev2) in
+  in(c, b: bitstring);
+  let (p1: bitstring, m: bitstring) = open_rev(b, rev1) in
+  event HistS1(H(cur), rev1, m).
+
+(* ---------- W: attachments inside signed revisions ---------- *)
+let WriterFiles =
+  ! (
+    new att: bitstring; new katt: bitstring; new x0: bitstring; new x1: bitstring;
+    let ct0 = caead(katt, (vault, item, att, i0, ff), x0) in
+    let ct1 = caead(katt, (vault, item, att, i1, tt), x1) in
+    event WFile2(att, x0, x1);
+    out(c, (ct0, ct1, seal(kfile, null, (kref, att, two, H(ct0), H(ct1), katt))))
+  ) | (
+    ! new att: bitstring; new katt: bitstring; new x: bitstring;
+    let ct = caead(katt, (vault, item, att, i0, tt), x) in
+    event WFile1(att, x);
+    out(c, (ct, seal(kfile, null, (kref, att, one, H(ct), katt))))
+  ) | (
+    (* S2/S3 writers: same files under the weakened chunk formats of the sanity readers *)
+    ! new att: bitstring; new katt: bitstring; new x0: bitstring; new x1: bitstring;
+    event WFile2(att, x0, x1);
+    out(c, (caead(katt, (vault, item, att, i0), x0), caead(katt, (vault, item, att, i1), x1),
+            seal(kfile, null, (kref, att, katt))))
+  ) | (
+    ! new att: bitstring; new katt: bitstring; new x0: bitstring; new x1: bitstring;
+    event WFile2(att, x0, x1);
+    out(c, (caead(katt, (vault, item, att), x0), caead(katt, (vault, item, att), x1),
+            seal(kfile, null, (kref, att, katt, two))))
+  ).
+
+(* R: two-chunk file, ref from a verified revision, chunks from the server (AT-10) *)
+let ReaderFile2 =
+  in(c, (rb: bitstring, ct0: bitstring, ct1: bitstring));
+  let (p: bitstring, (=kref, att: bitstring, =two, h0: bitstring, h1: bitstring, katt: bitstring)) =
+    open_rev(rb, kfile) in
+  if H(ct0) = h0 then
+  if H(ct1) = h1 then
+  let x0 = caead_open(katt, (vault, item, att, i0, ff), ct0) in
+  let x1 = caead_open(katt, (vault, item, att, i1, tt), ct1) in
+  event FileReached;
+  event RFile2(att, x0, x1).
+
+(* R: one-chunk file *)
+let ReaderFile1 =
+  in(c, (rb: bitstring, ct: bitstring));
+  let (p: bitstring, (=kref, att: bitstring, =one, h0: bitstring, katt: bitstring)) = open_rev(rb, kfile) in
+  if H(ct) = h0 then
+  let x = caead_open(katt, (vault, item, att, i0, tt), ct) in
+  event RFile1(att, x).
+
+(* S2: the server says how many chunks there are; chunks authenticated by AD without the last flag *)
+let ReaderFileS2 =
+  in(c, (rb: bitstring, ct: bitstring));
+  let (p: bitstring, (=kref, att: bitstring, katt: bitstring)) = open_rev(rb, kfile) in
+  let x = caead_open(katt, (vault, item, att, i0), ct) in
+  event RFileS2(att, x).
+
+(* S3: no hash list, neither index nor last flag in the AD: the server picks the order *)
+let ReaderFileS3 =
+  in(c, (rb: bitstring, ct0: bitstring, ct1: bitstring));
+  let (p: bitstring, (=kref, att: bitstring, katt: bitstring, =two)) = open_rev(rb, kfile) in
+  let x0 = caead_open(katt, (vault, item, att), ct0) in
+  let x1 = caead_open(katt, (vault, item, att), ct1) in
+  event RFileS3(att, x0, x1).
+
+process
+  out(c, spk(skW));
+  ( Writer | (! ReaderHistory) | (! ReaderHistoryS1)
+  | WriterFiles | (! ReaderFile2) | (! ReaderFile1) | (! ReaderFileS2) | (! ReaderFileS3) )

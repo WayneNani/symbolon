@@ -509,6 +509,14 @@ Alles in diesem Abschnitt kommt mit dem Team in Phase 3 (Review D).
 
 ### 7.8 Freigabe-Links für Menschen ohne Konto
 
+**Stand (AP 2.7, umgesetzt):** Normativ ist [spec/08-share-links.md](../spec/08-share-links.md), Modell M6 ist
+gerechnet. Abweichungen von diesem Abschnitt: Der ganze Link-Teil einschließlich der ID steht im Fragment
+(`https://<instanz>/share/#…`), damit die ID in keinem Zugriffsprotokoll steht. Der Server gibt das Chiffrat nur
+gegen einen aus Link und Passwort abgeleiteten Wert heraus und sperrt eine Freigabe nach 10 Fehlversuchen; wer nur
+den Link hat, kann das Passwort also nur online und begrenzt raten. Die Empfängerseite liefert vorerst der
+API-Server selbst unter `/share/`, aber nur, wenn `SYMBOLON_SHARE_DIR` gesetzt ist (sonst kein HTML, Dienst aus).
+Dateien und das Öffnen in der App folgen später (OI-50, OI-51).
+
 Für alle, die kein Symbolon-Konto haben: Handwerker, Steuerberaterin, Kunden. Ein Link öffnet genau einen Inhalt, ohne
 Konto und ohne App.
 

@@ -100,19 +100,33 @@ func TestAttack_LP01_AdminReset(t *testing.T) {
 }
 
 // kdfScenario is BW07/LP04/DL04: no server-supplied KDF parameter is read anywhere. Statically, no package in core/
-// imports a password KDF, and no Transport method carries anything but opaque bytes, ids, positions and cursors.
-// Dynamically, a parameter the server rewrites in a served object (the epoch in an item header) is rejected. The
-// share-meta part of the rows belongs to share links (TestRule_A13_ShareLink, phase 2).
+// imports a password KDF except the share-link password helper (crypto.PBKDF2, spec/08 §3), whose only caller is
+// core/sharelink with the format constant sharelink.Iterations, and no Transport method carries anything but opaque
+// bytes, ids, positions and cursors. Dynamically, a parameter the server rewrites in a served object (the epoch in
+// an item header) is rejected. The share-meta part of the rows (a meta with a KDF parameter is rejected) is in
+// TestRule_A13_ShareLink.
 func kdfScenario(t *testing.T) {
 	forbidden := []string{"crypto/pbkdf2", "golang.org/x/crypto/argon2", "golang.org/x/crypto/scrypt",
 		"golang.org/x/crypto/bcrypt", "golang.org/x/crypto/pbkdf2"}
+	pbkdf2Helper := filepath.Join("..", "..", "core", "crypto", "caeadgcm.go")
 	coreImports(t, func(path, imp string) {
 		for _, f := range forbidden {
-			if imp == f {
+			if imp == f && (imp != "crypto/pbkdf2" || path != pbkdf2Helper) {
 				t.Errorf("%s imports %s", path, imp)
 			}
 		}
 	})
+	calls := 0
+	coreCalls(t, "crypto.PBKDF2(", func(path, line string) {
+		calls++
+		if !strings.HasPrefix(path, filepath.Join("..", "..", "core", "sharelink")+string(filepath.Separator)) ||
+			!strings.Contains(line, ", Iterations, ") {
+			t.Errorf("%s calls crypto.PBKDF2 with parameters that are not the share-link format constants: %s", path, line)
+		}
+	})
+	if calls != 1 {
+		t.Errorf("crypto.PBKDF2 has %d callers in core, want exactly core/sharelink", calls)
+	}
 	allowed := map[string]bool{"context.Context": true, "logs.LogID": true, "logs.ID": true, "uint64": true, "[]uint8": true,
 		"[][]uint8": true, "string": true, "bool": true, "error": true, "sync.Append": true, "sync.HeadAppend": true,
 		"[]sync.BlobRef": true, "[]sync.BlobData": true, "sync.BlobData": true, "sync.Envelope": true,
@@ -164,6 +178,30 @@ func coreImports(t *testing.T, fn func(path, imp string)) {
 		for _, imp := range f.Imports {
 			p, _ := strconv.Unquote(imp.Path.Value)
 			fn(path, p)
+		}
+		return nil
+	})
+	noErr(t, err)
+}
+
+// coreCalls calls fn for every line of a non-test Go file in core/ outside core/crypto that contains call.
+func coreCalls(t *testing.T, call string, fn func(path, line string)) {
+	t.Helper()
+	err := filepath.WalkDir(filepath.Join("..", "..", "core"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, call) {
+				fn(path, line)
+			}
 		}
 		return nil
 	})

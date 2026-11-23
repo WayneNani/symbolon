@@ -2,6 +2,15 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-11-23 (AP 2.7 Freigabe-Links)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Link-Format | ID **und** Schlüssel im Fragment: `https://<instanz>/share/#base64url(modus ‖ id ‖ K_link)` | Die ID steht in keinem Zugriffsprotokoll und keinem Referer; wer Logs liest, kann keine Fehlversuche verbrauchen | 7.8 |
+| Passwort | `K ‖ A = HKDF(K_link ‖ PBKDF2(Passwort, id), …)`; der Server speichert nur `H(A)` und gibt das Chiffrat nur gegen `A` heraus, sperrt nach 10 Fehlversuchen | Der Server allein kann nicht offline raten, wer nur den Link hat, nur online und begrenzt (M6 W1, W2); offline nur mit Link **und** Chiffrat (W3) | 7.8 |
+| Empfängerseite | Vom API-Server unter `/share/`, nur wenn `SYMBOLON_SHARE_DIR` gesetzt ist; sonst kein HTML und kein Dienst | Ein Prozess weniger im Homelab; abschaltbar wie geplant; ein eigener Dienst auf eigener Subdomain bleibt per Reverse Proxy möglich | 7.8, 9.2 |
+| Inhalt v1 | Titel und Felder (Eintrag, ausgewählte Felder, Text), Länge auf 256 Byte gepolstert; Dateien später (OI-50) | Kleine Angriffsfläche in der Seite | 7.8 |
+
 ## 2026-11-22 (Review von Entwurf 0)
 
 Grundlage: [spec/review-draft0.md](../spec/review-draft0.md) und Befund F1 der formalen Modelle. Normativ ist `spec/`.

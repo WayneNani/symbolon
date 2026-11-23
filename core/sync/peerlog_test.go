@@ -173,6 +173,64 @@ func TestFormerMemberPrefix(t *testing.T) {
 	want(t, err, logs.ErrMalformed)
 }
 
+// TestVaultHistoryLaterJoiner (05 SH-2b, 03 VL-3a, OI-80): carol joins the org and the vault only after bob was
+// revoked and left the org, so she never shared anything with him. The server serves her the prefix of bob's log
+// up to the end of his vault membership; her device validates the vault log, whose grant and revoke name bob, with
+// the client unchanged. Withheld (the rule before OI-80) the vault does not validate; a prefix that ends before the
+// granted identity fails closed; a longer log validates as usual.
+func TestVaultHistoryLaterJoiner(t *testing.T) {
+	f := newFam(t)
+	w, a := f.w, f.a
+	v := a.sharedVault(t)
+	b, cut := former(t, f, v)
+	rotate(t, b) // after he left: carol does not learn it
+	c := f.join(t, "carol")
+	a.grant(t, v, logs.RoleRead, c)
+	bobLog := logs.LogID{Kind: logs.KindAccount, ID: acct(b)}
+	served, err := c.tr.GetLog(w.ctx, bobLog, 0)
+	ok(t, err)
+	if uint64(len(served)) != cut || b.d.Log().Len() <= cut {
+		t.Fatalf("carol reads %d of %d entries of bob's log, want the prefix of %d", len(served), b.d.Log().Len(), cut)
+	}
+	c.mustRead(t, v, 1)
+	if pin, found := c.e.Pin(acct(b)); !found || pin.Seen.Seq != cut-1 {
+		t.Fatalf("pin of bob %+v %v, want seen at %d", pin, found, cut-1)
+	}
+
+	withheld := freshDevice(t, c, goneLog{Transport: c.tr, gone: acct(b)})
+	_, err = withheld.read(v)
+	want(t, err, sync.ErrPeerLog, logs.ErrUnauthorised, sync.ErrNotFound)
+
+	short := func(id logs.LogID, out [][]byte) [][]byte {
+		if id == bobLog {
+			return out[:min(len(out), 1)]
+		}
+		return out
+	}
+	z := freshDevice(t, c, c.tr)
+	z.withRewriter(&rewriter{log: short})
+	_, err = z.read(v)
+	want(t, err, logs.ErrMalformed)
+	c.withRewriter(&rewriter{log: short})
+	_, err = c.read(v)
+	want(t, err, sync.ErrRollback)
+
+	long := func(id logs.LogID, out [][]byte) [][]byte {
+		if id != bobLog {
+			return out
+		}
+		all, err := w.srv.Session(acct(b)).GetLog(w.ctx, id, 0)
+		ok(t, err)
+		return all
+	}
+	l := freshDevice(t, c, c.tr)
+	l.withRewriter(&rewriter{log: long})
+	l.mustRead(t, v, 1)
+	if pin, _ := l.e.Pin(acct(b)); pin.Seen.Seq != b.d.Log().Len()-1 {
+		t.Fatalf("pin of bob after the longer log %+v", pin)
+	}
+}
+
 // goneLog answers every fetch of one account's log with sync.ErrNotFound (an account the caller may not read).
 type goneLog struct {
 	sync.Transport

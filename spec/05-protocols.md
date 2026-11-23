@@ -279,8 +279,39 @@ held the member's TKs. Grants and rotations always use the member's current iden
   prefix as `truncated`; the flag does not say whether the account's log continued, and clients validate what they
   receive without relying on it (03 VL-3a). A malicious server can serve more than the prefix (a privacy breach of data
   it holds anyway; the client validates it as usual) or less (fail closed). An account that never shared with a former
-  member (it joined a vault after the grantee had left it) reads no prefix and cannot validate such a vault log on a
-  fresh device (OI-80).
+  member (it joined a vault after the grantee had left it) reads the prefix of SH-2b instead.
+- SH-2b (vault history, OI-80): when an account's mirror membership of a vault ends (any role) while other members
+  remain, the server records the **vault cut-off** of (vault, account): the number of entries of the account's log at
+  that moment. Every current mirror member of that vault (any role, also one that joined later and never shared with
+  the account) reads the account's log up to its vault cut-off. The vault log names the account anyway (its `grant`
+  and `revoke`; VL-3 resolves the granted bundle, which the account's log held before the membership ended, so it lies
+  below the cut-off), and the account consented to the vault's members, present and future, by being one of them;
+  who joins later is decided by the vault's admins under SH-2's consent between them and the joiner. Exact moment
+  (race-free, as SH-2a): the server records the vault cut-off in the transaction that removes the membership, after it
+  has taken SH-2a's end-of-sharing lock and then the lock of the account's log (the same locks, in the same order), so
+  an append in flight is either counted or waits until the membership has ended, and no entry a member of the vault
+  could read while the account was a member lies beyond the cut-off. A vault cut-off only grows: an account that
+  becomes a member again is read in full under SH-2, and when it leaves again the cut-off moves to the new length. A
+  reader that leaves the vault loses that vault's cut-offs (it keeps any SH-2a prefix of its own); the cut-offs go
+  with the vault. Org logs need no such rule: `add-member` carries the member's `AccountRef` and is validated without
+  the member's log, and a member that signed org entries stays readable as an author (SH-2).
+  **Readable prefix.** For a caller C and another account A that SH-2 does not let C read in full (no co-member, no
+  author, no invited account of an org C administers, not deleted under AD-5), C reads the entries of A's log whose seq
+  is below U = the maximum of C's SH-2a cut-off for A and A's SH-2b cut-offs in every vault of which C is currently a
+  mirror member; without any of them A is invisible to C (`NotFound`, like an unknown account). Each cut-off is a
+  length of the same log, so the prefixes are nested and the maximum is their union. `GetPeerAccountLog` marks such a
+  prefix as `truncated`; full reads under SH-2 or AD-5 win and are not marked. Deleted accounts: AD-5 alone decides
+  (the vault cut-offs of a deleted account are dropped with its SH-2a cut-offs); its readers are the members of every
+  vault and org the account was ever a member of, a superset of SH-2b's readers, so the rules agree on who reads and
+  AD-5 lifts the limit (as for SH-2a). Memberships that ended before migration 00012 have no vault cut-off and are not
+  backfilled: the server kept no log lengths at removal, and the timestamps it kept (`created_at` of log entries, the
+  audit trail) are transaction start times that do not order an append against a concurrent removal, so a derived
+  cut-off could include an entry written after the end or omit one a member read before it. A later member of such a
+  vault cannot validate its log on a fresh device (fail closed, as before OI-80) until the vault log is compacted
+  (OI-3). A malicious server can serve more than the prefix (a privacy breach of data it holds anyway, validated as
+  usual, 03 VL-3a), less (fail closed: `logs.ErrMalformed` under VL-3 on a fresh device, `sync.ErrRollback` below the
+  high-water mark) or put an account into a vault's mirror to make it a reader (it can serve the log to anyone
+  anyway); none of it gives it a security effect.
 - SH-3 (invitations): an org admin creates a 16-byte random secret; the server stores
   `H(LABEL("org-invite") ‖ secret)` (at most 32 open per org, valid 7 days, redeemable once). The invitation the admin
   hands over out of band is the text `symbolon-org:` ‖ lowercase unpadded base32(org id ‖ genesis entry hash ‖
@@ -551,7 +582,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   it keeps a history of memberships (every vault and org the account was ever a member of, `app.past_members`) and
   keeps the account log while one of those vaults or orgs exists. The members of those vaults and orgs keep read
   access to the deleted account's log (SH-2 is extended by this history for deleted accounts; live former
-  co-members read a prefix, SH-2a). Access records of its fetches in retained vaults stay until the retention ends (AU-4):
+  co-members and the members of their former vaults read a prefix, SH-2a, SH-2b). Access records of its fetches in retained vaults stay until the retention ends (AU-4):
   they are the vault's accountability record and name only the (now handle-less) account id. The operator's audit
   trail (row keys, never values) is append-only and keeps its rows (follow-up OI-56).
 - AD-6 (remaining members): a deleted account stays a principal of retained vault logs until an admin revokes it and

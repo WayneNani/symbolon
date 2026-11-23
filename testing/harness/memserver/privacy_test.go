@@ -241,3 +241,93 @@ func inviteAndRedeem(t *testing.T, admin, joiner *memserver.Session, org logs.ID
 	is(t, "invite", admin.CreateOrgInvite(context.Background(), org, logs.NewID(), sync.InviteHash(secret)), nil)
 	is(t, "redeem", joiner.RedeemOrgInvite(context.Background(), org, secret), nil)
 }
+
+// TestVaultHistory mirrors migration 00012 (spec/05 SH-2b, OI-80): the members of a vault, also those that join
+// later, read a former member's log up to its length when the membership ended; the cut-off only grows; strangers
+// and members of other vaults read nothing; the readable prefix is the larger of SH-2a's and SH-2b's; a reader
+// that leaves the vault loses it; a deleted account is governed by AD-5 alone.
+func TestVaultHistory(t *testing.T) {
+	ctx := context.Background()
+	s := memserver.New(func() uint64 { return 1000 })
+	a, b, c, d, e, f := logs.ID{1}, logs.ID{2}, logs.ID{3}, logs.ID{4}, logs.ID{5}, logs.ID{6}
+	s.SetHandle(b, "bob")
+	sa, sb, sc, sd, se, sf := s.Session(a), s.Session(b), s.Session(c), s.Session(d), s.Session(e), s.Session(f)
+	heads := map[logs.ID]*logs.Hash{}
+	next := byte(0)
+	grow := func(id logs.ID, n int) {
+		sess := s.Session(id)
+		l := logs.LogID{Kind: logs.KindAccount, ID: id}
+		have, err := sess.GetLog(ctx, l, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range n {
+			next++
+			h := logs.Hash{next}
+			is(t, "append", sess.AppendLog(ctx, l, sync.Append{Seq: uint64(len(have) + i), Prev: heads[id], Hash: h,
+				Bytes: []byte{1}}), nil)
+			heads[id] = &h
+		}
+	}
+	reads := func(what string, sess *memserver.Session, want int) {
+		t.Helper()
+		got, err := sess.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: b}, 0)
+		if want < 0 {
+			is(t, what, err, sync.ErrNotFound)
+			return
+		}
+		if err != nil || len(got) != want {
+			t.Fatalf("%s: %d entries, %v; want %d", what, len(got), err, want)
+		}
+	}
+	v, w, org := logs.ID{8}, logs.ID{9}, logs.ID{7}
+	is(t, "vault", sa.CreateVault(ctx, v), nil)
+	is(t, "other vault", sa.CreateVault(ctx, w), nil)
+	is(t, "org", sa.CreateOrg(ctx, org), nil)
+	s.SetRole(w, e, memserver.RoleRead)
+	s.SetRole(v, b, memserver.RoleRead)
+	grow(b, 2)
+	s.SetRole(v, b, "")
+	s.SetRole(v, b, "") // not a member: nothing changes
+	grow(b, 1)
+
+	// Carol joins after bob left: she reads his log up to the end of his membership.
+	s.SetRole(v, c, memserver.RoleRead)
+	reads("later joiner", sc, 2)
+	reads("former co-member (SH-2a)", sa, 2)
+	reads("stranger", sd, -1)
+	reads("member of another vault", se, -1)
+
+	// Bob becomes a member again (the whole log) and leaves again: the cut-off moves forward.
+	s.SetRole(v, b, memserver.RoleWrite)
+	reads("bob a member again", sc, 3)
+	grow(b, 1)
+	is(t, "bob leaves through the mirror", sa.SetVaultMember(ctx, v, b, ""), nil)
+	grow(b, 1)
+	reads("cut-off moved", sc, 4)
+	clone := s.CloneWithClock(func() uint64 { return 1000 })
+
+	// Carol and bob share the org, then bob leaves it: SH-2a's cut-off is larger and wins.
+	inviteAndRedeem(t, sa, sb, org)
+	is(t, "admit bob", sa.SetOrgMember(ctx, org, b, memserver.OrgMember), nil)
+	inviteAndRedeem(t, sa, sc, org)
+	is(t, "admit carol", sa.SetOrgMember(ctx, org, c, memserver.OrgMember), nil)
+	grow(b, 1)
+	is(t, "bob leaves the org", sa.SetOrgMember(ctx, org, b, ""), nil)
+	grow(b, 1)
+	reads("the larger cut-off", sc, 6)
+
+	// Frank joins the vault and leaves it: the vault's history goes with his membership.
+	s.SetRole(v, f, memserver.RoleRead)
+	reads("frank, a member", sf, 4)
+	s.SetRole(v, f, "")
+	reads("frank left the vault", sf, -1)
+	reads("the clone keeps the vault cut-off", clone.Session(c), 4)
+
+	// Bob deletes his account: AD-5 alone (carol is a member of a vault bob was in: all of his log).
+	if _, err := sb.DeleteAccount(ctx, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	reads("deleted bob", sc, 7)
+	reads("deleted bob, member of another vault", se, -1)
+}

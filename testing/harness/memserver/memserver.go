@@ -86,6 +86,7 @@ type vault struct {
 	blobs       map[sync.BlobRef]blob
 	envelopes   []shareEnvelope
 	attachments map[logs.ID]*attachment
+	former      map[logs.ID]uint64 // former member → readable prefix of its account log for the members (former.go)
 }
 
 // shareEnvelope is a TK envelope of a vault addressed to an account or a machine.
@@ -179,8 +180,10 @@ func (s *Server) SetRole(v, account logs.ID, role string) {
 		return
 	}
 	if role == "" {
-		delete(vd.roles, account)
-		s.left(account, vd.roles, false)
+		if _, member := vd.roles[account]; member {
+			delete(vd.roles, account)
+			s.leftVault(vd, account)
+		}
 		return
 	}
 	vd.roles[account] = role
@@ -729,7 +732,7 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 	}
 	for id, v := range s.vaults {
 		nv := &vault{roles: map[logs.ID]string{}, heads: append([]record(nil), v.heads...), blobs: map[sync.BlobRef]blob{},
-			envelopes: append([]shareEnvelope(nil), v.envelopes...)}
+			envelopes: append([]shareEnvelope(nil), v.envelopes...), former: maps.Clone(v.former)}
 		for k, r := range v.roles {
 			nv.roles[k] = r
 		}

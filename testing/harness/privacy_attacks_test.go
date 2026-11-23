@@ -121,3 +121,91 @@ func TestRule_SH2a_FormerMemberPrefix(t *testing.T) {
 	wantAny(t, "prefix below the high-water mark", err, sync.ErrRollback)
 	unchanged(t, "prefix below the high-water mark", before, honest.e.State())
 }
+
+// TestRule_SH2b_VaultHistoryPrefix (05 SH-2b, 03 VL-3a, OI-80): alice shares a vault with bob, revokes him and
+// removes him from the org; bob rotates afterwards. Carol joins the org and the vault only then: she never shared
+// anything with bob. The honest server serves her the prefix of bob's log up to the end of his vault membership, so
+// her device validates the vault log, whose grant and revoke name bob, and his later rotation stays invisible. A
+// stranger and a member of another of alice's vaults read nothing of bob's log. A server that serves the whole log
+// breaches bob's privacy (it holds the log anyway) but gains nothing; a prefix that ends before the granted identity
+// fails closed (VL-3 on a fresh device, a rollback on carol's device that holds the high-water mark), state unchanged.
+func TestRule_SH2b_VaultHistoryPrefix(t *testing.T) {
+	f := newFamily(t)
+	n, alice := f.n, f.alice
+	bob := f.join(t, "bob", alice, alice)
+	rotateAccount(t, bob) // the identity alice grants first appears at seq 1 of bob's log
+	vault := shareWith(t, alice, logs.RoleRead, bob)
+	mustRead(t, bob, vault, 1)
+	_, err := alice.e.Revoke(n.ctx, alice.d, vault, []logs.ID{acctOf(bob)})
+	noErr(t, err)
+	cut := bob.d.Log().Len() // the vault membership ended with the revoke's mirror follow-up
+	noErr(t, alice.e.RemoveMember(n.ctx, alice.d, f.org.Org, acctOf(bob)))
+	rotateAccount(t, bob) // after he left
+	bobLog := logs.LogID{Kind: logs.KindAccount, ID: acctOf(bob)}
+
+	carol := joinAfter(t, f, "carol")
+	noErr(t, alice.e.Grant(n.ctx, alice.d, vault, []sync.Share{{Account: acctOf(carol), Role: logs.RoleRead}}))
+	mustRead(t, carol, vault, 1)
+	seen := func(x *device) uint64 {
+		pin, found := x.e.Pin(acctOf(bob))
+		if !found {
+			t.Fatalf("%s holds no copy of bob's log", x.name)
+		}
+		return pin.Seen.Seq + 1
+	}
+	if got := seen(carol); got != cut {
+		t.Fatalf("honest server: carol's copy of bob's log has %d entries, want the prefix of %d", got, cut)
+	}
+
+	// The server rule: only the members of the vault bob left read the prefix.
+	dave := n.create("dave")
+	erin := joinAfter(t, f, "erin")
+	mustRead(t, erin, shareWith(t, alice, logs.RoleRead, erin), 1)
+	for _, x := range []*device{dave, erin} {
+		_, err := n.back.Session(acctOf(x)).GetLog(n.ctx, bobLog, 0)
+		wantAny(t, x.name+" reads bob's log", err, sync.ErrNotFound)
+	}
+
+	fresh := func(name string) *device {
+		x := n.attach(name, carol.d)
+		_, err := x.e.LoadKeyring(n.ctx, carol.d)
+		noErr(t, err)
+		return x
+	}
+	long := harness.Sel{Clients: []string{"carol-long"}, Op: harness.OpGetLog, Kind: logs.KindAccount, ID: acctOf(bob)}
+	n.srv.Add(harness.Mutation{Name: "whole log of a former member", Sel: long,
+		Route: func(harness.Call, logs.ID) sync.Transport { return n.back.Session(acctOf(bob)) }})
+	whole := fresh("carol-long")
+	mustRead(t, whole, vault, 1)
+	if got := seen(whole); got != bob.d.Log().Len() {
+		t.Fatalf("longer log: carol's copy has %d entries, want all %d", got, bob.d.Log().Len())
+	}
+
+	short := harness.Sel{Clients: []string{"carol-short", "carol"}, Op: harness.OpGetLog, Kind: logs.KindAccount,
+		ID: acctOf(bob)}
+	n.srv.Add(harness.Drop(short, func(i int, _ []byte) bool { return i >= 1 })) // only bob's genesis
+	z := fresh("carol-short")
+	before := z.e.State()
+	_, err = readVault(z, vault)
+	wantAny(t, "prefix before the granted identity", err, logs.ErrMalformed)
+	unchanged(t, "prefix before the granted identity", before, z.e.State())
+	carol.reopen() // its copy of bob's log comes from the server again; the high-water mark stays
+	before = carol.e.State()
+	_, err = readVault(carol, vault)
+	wantAny(t, "prefix below the high-water mark", err, sync.ErrRollback)
+	unchanged(t, "prefix below the high-water mark", before, carol.e.State())
+}
+
+// joinAfter creates an account that joins alice's org and is admitted by her while a removed member's redeemed
+// invitation is still listed (family.join expects only the newcomer to wait).
+func joinAfter(t *testing.T, f *family, name string) *device {
+	t.Helper()
+	x := f.n.create(name)
+	inv, err := f.alice.e.Invite(f.n.ctx, f.org.Org)
+	noErr(t, err)
+	noErr(t, x.e.JoinOrg(f.n.ctx, inv))
+	_, err = f.alice.e.SyncOrg(f.n.ctx, f.org.Org)
+	noErr(t, err)
+	noErr(t, f.alice.e.AddMember(f.n.ctx, f.alice.d, f.org.Org, acctOf(x)))
+	return x
+}

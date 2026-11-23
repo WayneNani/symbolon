@@ -206,10 +206,11 @@ Role      = "read" | "write" | "admin"
   (SR-5) and the `ref` of each signature it made (SR-2). It validates whatever the server serves from the pin and its
   copy, exactly as any account log (PN-1, PN-3; FR-2: a log that ends below the verifier's high-water mark is
   `sync.ErrRollback`, another entry at or before it a fork), and never takes the end of a served log for the end of that
-  account's log. A former co-member is served only a prefix (05 SH-2a); for a principal that was revoked before the
-  sharing ended, the prefix holds every position the vault log references, so the log of a revoked grantee need not be
-  current (the same holds for a removed member of an org log). An account that signed entries or heads of the vault or
-  org stays readable in full (05 SH-2: authors), so the copy that AN-1 checks for staleness is never cut short by SH-2a.
+  account's log. A former co-member, and a member of a vault the principal has left, is served only a prefix (05 SH-2a,
+  SH-2b); for a principal that was revoked before the sharing or its vault membership ended, the prefix holds every
+  position the vault log references, so the log of a revoked grantee need not be current (the same holds for a removed
+  member of an org log). An account that signed entries or heads of the vault or org stays readable in full (05 SH-2:
+  authors), so the copy that AN-1 checks for staleness is never cut short by SH-2a or SH-2b.
   A prefix that is too short fails closed: the granted bundle is not in it (`logs.ErrMalformed`, VL-3) or it ends below
   the high-water mark (`sync.ErrRollback`); more than the prefix is validated as usual (privacy, not security). Nothing
   changes for active principals: the client acts towards them (05 SH-5 grant, RV-1 envelopes) with the current identity

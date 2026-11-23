@@ -38,8 +38,8 @@ var orgRoles = map[string]bool{OrgOwner: true, OrgAdmin: true, OrgManager: true,
 
 // mayRead applies the read rules of server/ to a log and returns the number of leading entries the caller may
 // read: the own account log; another account's log for co-members and authors, and its prefix for former
-// co-members (SH-2a); vault logs for members; org logs for org members (an invited account reads only the genesis,
-// GetLog).
+// co-members (SH-2a) and for the members of a vault it has left (SH-2b); vault logs for members; org logs for org
+// members (an invited account reads only the genesis, GetLog).
 func (c *Session) mayRead(id logs.LogID) (uint64, error) {
 	switch id.Kind {
 	case logs.KindVault:
@@ -203,7 +203,7 @@ func (c *Session) SetVaultMember(_ context.Context, v, account logs.ID, role str
 	for _, r := range vd.roles {
 		if r == RoleAdmin {
 			if exists && role == "" {
-				c.s.left(account, vd.roles, false) // the membership ended (SH-2a)
+				c.s.leftVault(vd, account) // the membership ended (SH-2a, SH-2b)
 			}
 			c.s.write()
 			return nil

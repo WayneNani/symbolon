@@ -1,0 +1,225 @@
+{
+  "construction": "shamir",
+  "spec": "12 §3 (EA-9, EA-10)",
+  "notes": "GF(2^8) with x^8+x^4+x^3+x+1; byte j of the secret is the constant term of a polynomial whose coefficient of x^i is coeffs[j*(k-1)+i-1]; share x (1…n) holds every polynomial at x. op = split (the shares for the given coefficients) or combine (shares named by index list 'use' give the secret).",
+  "vectors": [
+    {
+      "name": "split 2 of 3, 32 bytes",
+      "input": {
+        "coeffs": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+        "k": "2",
+        "n": "3",
+        "op": "split",
+        "secret": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"
+      },
+      "output": {
+        "share_1": "212321272123212f212321272123215f616361676163616f616361676163617f",
+        "share_2": "7275747b7e7978676a6d6c636661609fa2a5a4abaea9a8b7babdbcb3b6b1b08f",
+        "share_3": "4347474f4b4f4f5f5357575f5b5f5fdfe3e7e7efebefeffff3f7f7fffbffffdf"
+      },
+      "valid": true
+    },
+    {
+      "name": "combine 2 of 3, 32 bytes from 2,3",
+      "input": {
+        "op": "combine",
+        "share_2": "7275747b7e7978676a6d6c636661609fa2a5a4abaea9a8b7babdbcb3b6b1b08f",
+        "share_3": "4347474f4b4f4f5f5357575f5b5f5fdfe3e7e7efebefeffff3f7f7fffbffffdf",
+        "use": "2,3"
+      },
+      "output": {
+        "secret": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"
+      },
+      "valid": true
+    },
+    {
+      "name": "combine 2 of 3, 32 bytes from 1,2",
+      "input": {
+        "op": "combine",
+        "share_1": "212321272123212f212321272123215f616361676163616f616361676163617f",
+        "share_2": "7275747b7e7978676a6d6c636661609fa2a5a4abaea9a8b7babdbcb3b6b1b08f",
+        "use": "1,2"
+      },
+      "output": {
+        "secret": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"
+      },
+      "valid": true
+    },
+    {
+      "name": "split 3 of 5, 32 bytes",
+      "input": {
+        "coeffs": "38393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374757677",
+        "k": "3",
+        "n": "5",
+        "op": "split",
+        "secret": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+      },
+      "output": {
+        "share_1": "a1a0a3a2a5a4a7a6a9a8abaaadacafaeb1b0b3b2b5b4b7b6b9b8bbbabdbcbfbe",
+        "share_2": "34392e233b36212c070a1d10535e49447f726568ebe6f1fcd7dacdc0838e9994",
+        "share_3": "35382f223a37202d060b1c11525f48457e736469eae7f0fdd6dbccc1828f9895",
+        "share_4": "fdd4af86c3ea91b86f463d1490b9c2eb2c057e57654c371ec9e09bb2361f644d",
+        "share_5": "fcd5ae87c2eb90b96e473c1591b8c3ea2d047f56644d361fc8e19ab3371e654c"
+      },
+      "valid": true
+    },
+    {
+      "name": "combine 3 of 5, 32 bytes from 3,4,5",
+      "input": {
+        "op": "combine",
+        "share_3": "35382f223a37202d060b1c11525f48457e736469eae7f0fdd6dbccc1828f9895",
+        "share_4": "fdd4af86c3ea91b86f463d1490b9c2eb2c057e57654c371ec9e09bb2361f644d",
+        "share_5": "fcd5ae87c2eb90b96e473c1591b8c3ea2d047f56644d361fc8e19ab3371e654c",
+        "use": "3,4,5"
+      },
+      "output": {
+        "secret": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+      },
+      "valid": true
+    },
+    {
+      "name": "combine 3 of 5, 32 bytes from 1,2,3",
+      "input": {
+        "op": "combine",
+        "share_1": "a1a0a3a2a5a4a7a6a9a8abaaadacafaeb1b0b3b2b5b4b7b6b9b8bbbabdbcbfbe",
+        "share_2": "34392e233b36212c070a1d10535e49447f726568ebe6f1fcd7dacdc0838e9994",
+        "share_3": "35382f223a37202d060b1c11525f48457e736469eae7f0fdd6dbccc1828f9895",
+        "use": "1,2,3"
+      },
+      "output": {
+        "secret": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+      },
+      "valid": true
+    },
+    {
+      "name": "split 2 of 2, 1 byte",
+      "input": {
+        "coeffs": "3f",
+        "k": "2",
+        "n": "2",
+        "op": "split",
+        "secret": "ff"
+      },
+      "output": {
+        "share_1": "c0",
+        "share_2": "81"
+      },
+      "valid": true
+    },
+    {
+      "name": "combine 2 of 2, 1 byte from 1,2",
+      "input": {
+        "op": "combine",
+        "share_1": "c0",
+        "share_2": "81",
+        "use": "1,2"
+      },
+      "output": {
+        "secret": "ff"
+      },
+      "valid": true
+    },
+    {
+      "name": "split 16 of 16, 32 bytes",
+      "input": {
+        "coeffs": "464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425",
+        "k": "16",
+        "n": "16",
+        "op": "split",
+        "secret": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      },
+      "output": {
+        "share_1": "555571719595a9a9c5c5e1e1050529295555717195958989a5a5c1c1e5e50909",
+        "share_10": "93db60f8f841887729ccd4d80cca10b310559ba84b7be616ea39751eceba03ed",
+        "share_11": "fd0c6dbb4de1b50ab1b0b6084256182c0638f6a4a88d211dcb76ee6abfdfe89a",
+        "share_12": "08367784a220e5332880f868969fd9eb18bd12955230f5b8a7f8c8786adf18db",
+        "share_13": "18951e0f73fdf94d4fdbd14a47929ec72174644283ede9e6c05c9465bbdec473",
+        "share_14": "c762597138ae575b266a86d1c5a68de3510f1c42c8f095de03961419e38064df",
+        "share_15": "96258899726c6d12d4ccf354d464f9a342cb88dbe65603d3d6f07871d847e2b7",
+        "share_16": "3708eb8318b247ee6ddbed10d68fea9e2c25c7e8772ddd477016850008452260",
+        "share_2": "2aa2cff1003af0008f7d36c305b56b4949515a208547573ddc767c3fdc207311",
+        "share_3": "05a42b641eb699e7a5755b54dff785fb6d1bc4cb2070e841fafe0785a5ad126c",
+        "share_4": "bbf58704c4b8afaf28600e3e4ad5167fa49e290d7582c1152fe84308fab63bd2",
+        "share_5": "2de10b4cc4ee9a71a0893405575151b4bfccae13f253666c1f275def0b685ebb",
+        "share_6": "412974efd8799987e10a5a5858b390997acd31b2590b2f355e5278bf9479d91f",
+        "share_7": "f3185ae5170990d048fcfd6a7315cc541aaeb91f709d17a473b898864a0d273f",
+        "share_8": "4f8dfbb1c62b0aa95a5d4d319094bd2195c6a76ab6292cb06ab48e413119560a",
+        "share_9": "0cf602d00ac7a6c6946d26d46ec01fa3b0f592f2b30cc036ed736629943b124d"
+      },
+      "valid": true
+    },
+    {
+      "name": "combine 16 of 16, 32 bytes from 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16",
+      "input": {
+        "op": "combine",
+        "share_1": "555571719595a9a9c5c5e1e1050529295555717195958989a5a5c1c1e5e50909",
+        "share_10": "93db60f8f841887729ccd4d80cca10b310559ba84b7be616ea39751eceba03ed",
+        "share_11": "fd0c6dbb4de1b50ab1b0b6084256182c0638f6a4a88d211dcb76ee6abfdfe89a",
+        "share_12": "08367784a220e5332880f868969fd9eb18bd12955230f5b8a7f8c8786adf18db",
+        "share_13": "18951e0f73fdf94d4fdbd14a47929ec72174644283ede9e6c05c9465bbdec473",
+        "share_14": "c762597138ae575b266a86d1c5a68de3510f1c42c8f095de03961419e38064df",
+        "share_15": "96258899726c6d12d4ccf354d464f9a342cb88dbe65603d3d6f07871d847e2b7",
+        "share_16": "3708eb8318b247ee6ddbed10d68fea9e2c25c7e8772ddd477016850008452260",
+        "share_2": "2aa2cff1003af0008f7d36c305b56b4949515a208547573ddc767c3fdc207311",
+        "share_3": "05a42b641eb699e7a5755b54dff785fb6d1bc4cb2070e841fafe0785a5ad126c",
+        "share_4": "bbf58704c4b8afaf28600e3e4ad5167fa49e290d7582c1152fe84308fab63bd2",
+        "share_5": "2de10b4cc4ee9a71a0893405575151b4bfccae13f253666c1f275def0b685ebb",
+        "share_6": "412974efd8799987e10a5a5858b390997acd31b2590b2f355e5278bf9479d91f",
+        "share_7": "f3185ae5170990d048fcfd6a7315cc541aaeb91f709d17a473b898864a0d273f",
+        "share_8": "4f8dfbb1c62b0aa95a5d4d319094bd2195c6a76ab6292cb06ab48e413119560a",
+        "share_9": "0cf602d00ac7a6c6946d26d46ec01fa3b0f592f2b30cc036ed736629943b124d",
+        "use": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16"
+      },
+      "output": {
+        "secret": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      },
+      "valid": true
+    },
+    {
+      "name": "combine one share",
+      "input": {
+        "op": "combine",
+        "share_1": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "use": "1"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EA-10"
+    },
+    {
+      "name": "combine duplicate index",
+      "input": {
+        "op": "combine",
+        "share_1": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "use": "1,1"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EA-10"
+    },
+    {
+      "name": "combine index zero",
+      "input": {
+        "op": "combine",
+        "share_0": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "share_1": "02030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021",
+        "use": "0,1"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EA-10"
+    },
+    {
+      "name": "combine unequal lengths",
+      "input": {
+        "op": "combine",
+        "share_1": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "share_2": "02030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "use": "1,2"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EA-10"
+    }
+  ]
+}

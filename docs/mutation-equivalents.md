@@ -26,6 +26,7 @@ those packages as of that run.
 | core/sharelink (2026-11-23) | 94.6 % (16 of 297, with core/text) | 98.2 % (283 mutants) | 5 |
 | core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (636 mutants, 3 timeouts counted as killed) | 7 |
 | core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.4 % (2536 mutants) | 40 (28 guards and error paths, 12 others; +3 flaky) |
+| core/emergency (AP 3.6) | 90.7 % (23 of 248) | 97.2 % | 6 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -59,6 +60,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 ### Umgehbare Prüfungen (equivalent)
 
+- crypto/shamir.go `checkShares` #701 ROR `size == 0` → `size <= 0` (AP 3.6): a length is never negative.
 - crypto/caead.go:111 #140 and crypto/caeadgcm.go:60 #188 ROR `ConstantTimeCompare(...) != 1` → `< 1`, crypto/code.go:122 #327 ROR
   `ConstantTimeEq(...) != 1` → `< 1`, crypto/ed25519.go:20 #356 ROR `Equal(...) == 1` → `>= 1`: these functions
   return only 0 or 1.
@@ -144,6 +146,11 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 ### Ungetestete Fehlerbehandlung (equivalent)
 
+- emergency/request.go:57 #118 ROR, 58 #119 SBR and 61 #122 ROR, 62 #123 SBR (`ParseRequest`, AP 3.6): core/cbor
+  leaves the target zero on every decode error (trailing bytes included), so a failed outer decode leaves a nil
+  inner request, which the inner decode rejects, and a failed inner decode leaves `v = 0`, which the version check
+  rejects, both with the same `ErrRequest`; emergency/emergency.go:208 #87 ROR, 209 #88 SBR (`decodeShare`): a
+  failed decode leaves an empty share, which the size check rejects with the same `ErrEnvelope`.
 - items/shape.go:16 #838 SBR (return after the map assertion): see shape.go:15 above.
 - machine/cache.go:107 #67 SBR, #92 ROR, 108 #93 SBR (`openCache`) and machine/state.go:225 #858 SBR, #876 ROR,
   226 #877 SBR (`openState`): on a CAEAD failure `crypto.CAEADOpen` returns a nil plaintext, which the next strict
@@ -181,6 +188,10 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 ### Other survivors (equivalent)
 
+- crypto/shamir.go `SplitSecret` #624 AOR `k-1` → `k + 1` (AP 3.6): `split` reads only `k − 1` coefficient bytes
+  per secret byte, so extra random bytes are never used.
+- logs/account.go `validEmergency` #655 ROR `i < len(p.Trustees)` → `i != len(p.Trustees)` (AP 3.6): the loop
+  starts at 1 and runs only for lists of at least two trustees (a shorter list fails the threshold check before).
 - health/report.go:255 #434 SBR (`rand.Read` of the per-run reuse key) and 256 #435 SBR (`defer key.Wipe()`): the
   grouping depends only on equality of the tags, not on the key; wiping is hygiene without an observable effect.
 

@@ -38,6 +38,13 @@ const (
 	MaxNameCiphertext = 1024
 	// MaxRecoveryIndex is the largest position of a code in a recovery-code set (02 §3, RC-K1).
 	MaxRecoveryIndex = 7
+	// MinEmergencyThreshold is the smallest number of trustees that can activate emergency access (AL-13, 12 EA-2).
+	MinEmergencyThreshold = 2
+	// MaxTrustees is the largest number of trustees of an emergency authority (AL-13).
+	MaxTrustees = 16
+	// MinEmergencyWait and MaxEmergencyWait bound the waiting period in seconds (3 and 90 days, AL-13).
+	MinEmergencyWait = 3 * 24 * 3600
+	MaxEmergencyWait = 90 * 24 * 3600
 )
 
 // AuthorityKind is the kind of an authority (02 §3).
@@ -48,7 +55,27 @@ const (
 	AuthorityDevice   AuthorityKind = "device"
 	AuthorityPasskey  AuthorityKind = "passkey"
 	AuthorityRecovery AuthorityKind = "recovery"
+	// AuthorityEmergency is the authority of the Shamir-split emergency secret (phase 3, spec 12).
+	AuthorityEmergency AuthorityKind = "emergency"
 )
+
+// EmergencyParams are the parameters of an emergency authority (12 §2): the threshold k, the waiting period in
+// seconds and the trustees, strictly ascending by account id. Trustee i holds the share with index i + 1.
+type EmergencyParams struct {
+	Threshold uint64       `cbor:"threshold"`
+	Wait      uint64       `cbor:"wait"`
+	Trustees  []AccountRef `cbor:"trustees"`
+}
+
+// Index returns the share index (1…n) of a trustee, or false if the account is not a trustee with that genesis.
+func (p *EmergencyParams) Index(t AccountRef) (uint64, bool) {
+	for i, x := range p.Trustees {
+		if x == t {
+			return uint64(i) + 1, true //nolint:gosec // G115: i < MaxTrustees
+		}
+	}
+	return 0, false
+}
 
 // Device storage classes (DV-2).
 const (
@@ -58,16 +85,17 @@ const (
 
 // AuthorityRecord is the record of an authority in the account log (02 §3).
 type AuthorityRecord struct {
-	ID           ID            `cbor:"id"`
-	Kind         AuthorityKind `cbor:"kind"`
-	Bundle       Key           `cbor:"bundle"`
-	Name         []byte        `cbor:"name"`
-	Bind         *Hash         `cbor:"bind,omitempty"`
-	CredentialID []byte        `cbor:"credential_id,omitempty"`
-	Synced       *bool         `cbor:"synced,omitempty"`
-	Storage      string        `cbor:"storage,omitempty"`
-	Set          *ID           `cbor:"set,omitempty"`
-	Index        *uint64       `cbor:"index,omitempty"`
+	ID           ID               `cbor:"id"`
+	Kind         AuthorityKind    `cbor:"kind"`
+	Bundle       Key              `cbor:"bundle"`
+	Name         []byte           `cbor:"name"`
+	Bind         *Hash            `cbor:"bind,omitempty"`
+	CredentialID []byte           `cbor:"credential_id,omitempty"`
+	Synced       *bool            `cbor:"synced,omitempty"`
+	Storage      string           `cbor:"storage,omitempty"`
+	Set          *ID              `cbor:"set,omitempty"`
+	Index        *uint64          `cbor:"index,omitempty"`
+	Emergency    *EmergencyParams `cbor:"emergency,omitempty"`
 }
 
 // GenesisBody is the body of the account-log genesis.
@@ -684,9 +712,22 @@ func checkMinVersion(e *Entry, rule string, v, current uint64) error {
 	return nil
 }
 
-// oneSigner checks that exactly one active authority signed (LV-6, SR-1) and its signature verifies (LV-5). It
-// returns the signer.
+// oneSigner checks that exactly one active authority other than an emergency authority signed (LV-6, SR-1, AL-14)
+// and its signature verifies (LV-5). It returns the signer.
 func (l *AccountLog) oneSigner(e *Entry) (*Authority, error) {
+	a, err := l.anySigner(e)
+	if err != nil {
+		return nil, err
+	}
+	if a.Kind == AuthorityEmergency {
+		return nil, fail("AL-14", e.Seq, ErrUnauthorised)
+	}
+	return a, nil
+}
+
+// anySigner checks that exactly one active authority signed (LV-6, SR-1) and its signature verifies (LV-5). It
+// returns the signer.
+func (l *AccountLog) anySigner(e *Entry) (*Authority, error) {
 	if len(e.Sigs) != 1 {
 		return nil, fail("LV-6", e.Seq, ErrUnauthorised)
 	}
@@ -717,13 +758,16 @@ func recordShape(r *AuthorityRecord) bool {
 	switch r.Kind {
 	case AuthorityDevice:
 		return all(r.Bind == nil, len(r.CredentialID) == 0, r.Synced == nil, validStorage(r.Storage), r.Set == nil,
-			r.Index == nil)
+			r.Index == nil, r.Emergency == nil)
 	case AuthorityPasskey:
 		return all(r.Bind != nil, credentialSize(r.CredentialID), r.Synced != nil, r.Storage == "", r.Set == nil,
-			r.Index == nil)
+			r.Index == nil, r.Emergency == nil)
 	case AuthorityRecovery:
 		return all(r.Bind != nil, len(r.CredentialID) == 0, r.Synced == nil, r.Storage == "", r.Set != nil,
-			recoveryIndex(r.Index))
+			recoveryIndex(r.Index), r.Emergency == nil)
+	case AuthorityEmergency:
+		return all(r.Bind != nil, len(r.CredentialID) == 0, r.Synced == nil, r.Storage == "", r.Set == nil,
+			r.Index == nil, r.Emergency != nil)
 	default:
 		return false
 	}
@@ -784,11 +828,14 @@ func (l *AccountLog) addAuthority(e *Entry, h Hash) error {
 	if err := decodeBody(e, "LV-3", &b); err != nil {
 		return err
 	}
-	signer, err := l.oneSigner(e)
+	signer, err := l.anySigner(e)
 	if err != nil {
 		return err
 	}
 	if err := checkRecord(e, &b.Authority); err != nil {
+		return err
+	}
+	if err := checkAdder(e, signer, &b.Authority); err != nil {
 		return err
 	}
 	if err := l.checkNewAuthority(e, &b.Authority); err != nil {
@@ -799,7 +846,19 @@ func (l *AccountLog) addAuthority(e *Entry, h Hash) error {
 	return nil
 }
 
-// checkNewAuthority checks AL-2 against the state.
+// checkAdder enforces AL-13 and AL-14 for the signer of add-authority: an emergency authority adds only devices
+// (the activation entry) and never another emergency authority.
+func checkAdder(e *Entry, signer *Authority, r *AuthorityRecord) error {
+	if signer.Kind != AuthorityEmergency {
+		return nil
+	}
+	if r.Kind != AuthorityDevice {
+		return fail("AL-14", e.Seq, ErrUnauthorised)
+	}
+	return nil
+}
+
+// checkNewAuthority checks AL-2 (and AL-13 for emergency authorities) against the state.
 func (l *AccountLog) checkNewAuthority(e *Entry, r *AuthorityRecord) error {
 	if _, ok := l.auth[r.ID]; ok {
 		return fail("AL-2", e.Seq, ErrMalformed)
@@ -814,6 +873,9 @@ func (l *AccountLog) checkNewAuthority(e *Entry, r *AuthorityRecord) error {
 	if len(l.activeKid) >= MaxActiveAuthorities {
 		return fail("AL-2", e.Seq, ErrMalformed)
 	}
+	if r.Kind == AuthorityEmergency {
+		return l.checkEmergency(e, r.Emergency)
+	}
 	if r.Kind != AuthorityPasskey {
 		return nil
 	}
@@ -821,6 +883,63 @@ func (l *AccountLog) checkNewAuthority(e *Entry, r *AuthorityRecord) error {
 		return fail("AL-2", e.Seq, ErrMalformed)
 	}
 	return nil
+}
+
+// checkEmergency checks AL-13: the parameters and that no other emergency authority is active.
+func (l *AccountLog) checkEmergency(e *Entry, p *EmergencyParams) error {
+	if _, ok := l.ActiveEmergency(); ok {
+		return fail("AL-13", e.Seq, ErrMalformed)
+	}
+	if !validEmergency(p, l.id.ID) {
+		return fail("AL-13", e.Seq, ErrMalformed)
+	}
+	return nil
+}
+
+// validEmergency reports whether emergency parameters satisfy AL-13 for the account own.
+func validEmergency(p *EmergencyParams, own ID) bool {
+	n := uint64(len(p.Trustees))
+	if p.Threshold < MinEmergencyThreshold {
+		return false
+	}
+	if p.Threshold > n {
+		return false
+	}
+	if n > MaxTrustees {
+		return false
+	}
+	if p.Wait < MinEmergencyWait {
+		return false
+	}
+	if p.Wait > MaxEmergencyWait {
+		return false
+	}
+	for _, t := range p.Trustees {
+		if t.Account == own {
+			return false
+		}
+	}
+	for i := 1; i < len(p.Trustees); i++ {
+		if !idLess(p.Trustees[i-1].Account, p.Trustees[i].Account) {
+			return false
+		}
+	}
+	return true
+}
+
+// ActiveEmergency returns the active emergency authority, if there is one (AL-13: at most one).
+func (l *AccountLog) ActiveEmergency() (*Authority, bool) {
+	for _, id := range l.order {
+		a := l.auth[id]
+		if a.Kind != AuthorityEmergency {
+			continue
+		}
+		if a.Removed {
+			continue
+		}
+		return a, true
+	}
+	return nil, false
 }
 
 // credentialInUse reports whether a credential id belongs to an active passkey or a login-only credential.

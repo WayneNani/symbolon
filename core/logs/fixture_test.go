@@ -144,6 +144,8 @@ func (a *acct) newAuthority(name string, kind AuthorityKind) AuthorityRecord {
 	case AuthorityRecovery:
 		set, idx := id(9), uint64(0)
 		r.Bind, r.Set, r.Index = &tag, &set, &idx
+	case AuthorityEmergency:
+		r.Bind, r.Emergency = &tag, emergencyParams(2, 3)
 	}
 	return r
 }
@@ -228,4 +230,18 @@ func (a *acct) clone(skip int) *acct {
 		b.ids[k] = v
 	}
 	return &b
+}
+
+// trusteeRef returns the AccountRef of test trustee n (ids ascending in n).
+func trusteeRef(n int) AccountRef {
+	return AccountRef{Account: idOf(8, n), Genesis: key(900 + n).Kid()}
+}
+
+// emergencyParams returns valid parameters with threshold k and n trustees (AL-13).
+func emergencyParams(k uint64, n int) *EmergencyParams {
+	p := &EmergencyParams{Threshold: k, Wait: MinEmergencyWait}
+	for i := range n {
+		p.Trustees = append(p.Trustees, trusteeRef(i+1))
+	}
+	return p
 }

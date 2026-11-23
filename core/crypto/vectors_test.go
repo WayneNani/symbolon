@@ -291,3 +291,48 @@ func TestVectorsCAEADGCM(t *testing.T) {
 		return nil
 	})
 }
+
+func TestVectorsShamir(t *testing.T) {
+	runVectors(t, "shamir.json", func(t *testing.T, in, out map[string]string) error {
+		if in["op"] == "split" {
+			secret := unhex(t, in["secret"])
+			var k, n int
+			for i := range 17 {
+				if in["k"] == itoa(i) {
+					k = i
+				}
+				if in["n"] == itoa(i) {
+					n = i
+				}
+			}
+			shares := split(secret, k, n, unhex(t, in["coeffs"]))
+			for i, s := range shares {
+				eqHex(t, "share", s.Y, out["share_"+itoa(i+1)])
+			}
+			return nil
+		}
+		var parts []Share
+		for _, u := range bytes.Split([]byte(in["use"]), []byte(",")) {
+			x := 0
+			for i := range 17 {
+				if string(u) == itoa(i) {
+					x = i
+				}
+			}
+			parts = append(parts, Share{X: byte(x), Y: unhex(t, in["share_"+string(u)])})
+		}
+		secret, err := CombineShares(parts)
+		if err != nil {
+			return err
+		}
+		eqHex(t, "secret", secret, out["secret"])
+		return nil
+	})
+}
+
+func itoa(i int) string {
+	if i < 10 {
+		return string(rune('0' + i))
+	}
+	return string(rune('0'+i/10)) + string(rune('0'+i%10))
+}

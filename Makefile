@@ -3,7 +3,7 @@ GOFLAGS_LOCAL := -p 4
 CORE_PKGS     := ./core/...
 # Strict packages (100 % statements and conditions, single-condition decisions). Only existing directories are
 # listed, so a missing package never makes `go list` fail and silently empties a gate.
-STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer)
+STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
 .PHONY: test race cover condcov fuzz vet vuln check cover-server generate-api

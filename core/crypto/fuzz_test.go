@@ -145,3 +145,35 @@ func FuzzParseCode(f *testing.F) {
 		}
 	})
 }
+
+// FuzzCombineShares: arbitrary share sets never panic; a valid 2-of-2 split always round-trips.
+func FuzzCombineShares(f *testing.F) {
+	f.Add([]byte{1, 2, 0xaa, 0xbb}, uint8(2))
+	f.Add([]byte{0, 0, 0}, uint8(1))
+	f.Add([]byte{}, uint8(0))
+	f.Fuzz(func(t *testing.T, data []byte, parts uint8) {
+		n := int(parts)%5 + 1
+		size := len(data) / n
+		shares := make([]Share, n)
+		for i := range shares {
+			chunk := data[i*size : (i+1)*size]
+			if len(chunk) == 0 {
+				shares[i] = Share{X: byte(i)}
+				continue
+			}
+			shares[i] = Share{X: chunk[0], Y: chunk[1:]}
+		}
+		_, _ = CombineShares(shares)
+		if len(data) == 0 || len(data) > MaxShamirSecret {
+			return
+		}
+		sh, err := SplitSecret(data, 2, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := CombineShares(sh)
+		if err != nil || !bytes.Equal(got, data) {
+			t.Fatal("2-of-2 round trip failed")
+		}
+	})
+}

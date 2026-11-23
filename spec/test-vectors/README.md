@@ -30,6 +30,7 @@ breaks exactly one rule and names it.
 | `head.json` | Flat hash and head chain (04 §2) | missing triple, reordered triples, removed triple, backwards `vault_log` | 1 |
 | `attachment.json` | Chunking and padding classes (04 §4) | dropped last chunk, wrong padding class, reordered chunks | 2 |
 | `share-link.json` | Share link with and without password (08 §2-§4), checked by `core/sharelink` and by the page | replayed meta and blob, changed expiry and view limit, stripped password flag, KDF parameter in the meta, changed or truncated blob, wrong or missing password, malformed fragments, unknown content key, non-zero pad | 2 |
+| `shamir.json` | Shamir split and combine over GF(2⁸) (12 §3), generated with independent table arithmetic | one share, duplicate index, index zero, unequal lengths | 3 |
 | `request-link.json` | Request link (05 §13) | pin mismatch | 3 |
 
 Format:

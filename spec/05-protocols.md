@@ -475,11 +475,13 @@ Machine M                                     Server                          Ad
 Implemented in `core/machine` (`Prepare`, `Init`, `AcceptFrom`, `Secrets`), `core/client` (`MachineSession`,
 machine RPCs), the server (`MachineService`, migration 00004) and `cmd/symbolon` (`machine init|approve|accept`).
 
-## 11. Quorum operations (phase 3)
+## 11. Quorum operations, policies and offboarding (phase 3, AP 3.5)
 
-A quorum type (03 §6) is created as a `Proposal` (03 §8) by one owner or admin, stored by the server outside the log,
-signed by further owners or admins in their apps and appended once the threshold is reached. Clients show the decoded
-proposal, refuse expired ones, and verify QU-1…QU-5.
+A quorum type (03 §6) is created as a `Proposal` (03 §8) by one owner or admin; at threshold 1 it is appended at once,
+above 1 the server stores it outside the log, further owners or admins sign it in their apps and one of them appends
+it once the threshold is reached. Clients show the decoded proposal, refuse expired ones, and verify QU-1…QU-5. The
+relay (QR-1…QR-9), org policies (PO-1…PO-9), admin views (AV-1…AV-7) and offboarding (OB-1…OB-3) are specified in
+[13-team.md](13-team.md).
 
 ## 12. External share links (phase 2, review A13)
 
@@ -673,7 +675,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
 |---|---|---|---|
 | M1 | Pairing (§3) | secrecy of AK; injective agreement in both directions on (account, B_N, kid_E, head, AK); substitution of B_N or E's response detected | G0 |
 | M2 | Signcryption and grant (01 §9, §8, VL-6) | secrecy of TK; acceptance only from an authorised sender; no surreptitious forwarding; TK equivocation detected by `tk_commit` | G0 |
-| M3 | Log authorisation incl. quorum (03) | an accepted grant has a chain of authorised entries; quorum needs `threshold` distinct admins; signature-set changes do not change `entry_hash` | before AP 2.5 |
+| M3 | Log authorisation incl. quorum (03, 13 §2) | an accepted grant has a chain of authorised entries; quorum needs `threshold` distinct admins; agreement on the whole proposal incl. `time`; `set-policy` only by quorum; signature-set changes do not change `entry_hash` | before AP 2.5; extended for AP 3.5 |
 | M4 | Authorities, recovery, removal, AK rotation (§3.1, §4–§6) | a removed authority obtains no later AK and cannot sign entries accepted by clients that saw the rotation; a used recovery code is useless after the rotation; AK secret against the server; fresh clients: finding F1, contained by head confirmation (§3.1; model update planned) | G0 |
 | M5 | Vault removal and epochs (§9) | a removed principal does not learn TKs of later epochs (G7, conditional as in HD-9) | before AP 2.5 |
 | M6 | Share link with password (§12, 08) | content secret against the server without `K_link`; with password the link alone is insufficient; recipient accepts only the sender's meta and content; no offline password guessing for the server alone or for a link holder facing an honest server (done, 08 §10) | before AP 2.7 |

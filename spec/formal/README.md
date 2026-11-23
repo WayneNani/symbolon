@@ -30,7 +30,7 @@ ProVerif process at a time. The models follow spec draft 1.
 |---|---|---|---|
 | M1 | Device pairing (05 §3, PR-1…PR-4) | `m1-pairing.pv` | done, all properties proved |
 | M2 | Signcryption and grant (A8, H4) | `m2-signcryption.pv` | done, all properties proved |
-| M3a | Log authorisation and quorum (03 §2, §6, §8) | `m3-log-authorisation.pv` | done, all properties proved |
+| M3a | Log authorisation and quorum (03 §2, §6, §8; 13 §2, §3) | `m3-log-authorisation.pv` | done, all properties proved; extended for AP 3.5 (time in the proposal, `set-policy`, relay through the attacker) |
 | M3b | Account-log fork resolution (03 FR-4/FR-5, 05 §5) | `m3-fork-resolution.pv` | done; **finding F3**: draft-1 FR-5 lets a resolution undo a removal made after the fork point (attacks found); proposed fix proved and implemented (03 FR-5 (v)/(vi), distrust in validation, 05 §5 step 4; tests `TestResolveConditions`, `TestRule_FR_ResolutionCarriesRemovals`) |
 | M3c | Fork resolution under the rules before the security review (sanity) | `m3-fork-old-rules.pv` | done; both attacks of the review reproduced |
 | M4 | Authorities, recovery codes, AK rotation, head confirmation (C1, 05 §3.1, 07 §4) | `m4-authorities-recovery.pv` | done; F1 fix (head confirmation) and F2 fix (bind over genesis entry hash) proved; L1/L2 kept as the residual full-loss limit |
@@ -162,11 +162,14 @@ An org log (the rule is the same for every log kind: an entry counts only if its
 state after `seq − 1`, SR-4, LV-6). The client has validated the log up to `h0`: owners/admins O1, O2 (honest) and M
 (malicious, key given to the server), threshold `t = 2` (phase 3). The server serves `e1` (seq 1) and `e2` (seq 2).
 Types: `t_plain` (one owner/admin; stands for add-member as member, set-group, a vault grant), and the quorum types
-`t_addadmin`, `t_remove` (of an admin), `t_setthr`. Quorum entries carry `proposal: {id}`; the client reconstructs
-`Proposal = {log, type, body, base = (seq − 1, prev), id}` (QU-1), requires distinct signers that are owners/admins
+`t_addadmin`, `t_remove` (of an admin), `t_setthr` and `t_setpol` (set-policy, AP 3.5). Quorum entries carry
+`proposal: {id}` and `time`; the client reconstructs `Proposal = {log, type, body, base = (seq − 1, prev), id, time}`
+(QU-1), requires distinct signers that are owners/admins
 after `seq − 1`, at least `threshold` of them (QU-2), and a fresh id (QU-3). Honest admins approve any proposal the
 server shows them, but only against their own validated state `h0` (a proposal is signed for the position at which
-its signer reviewed it).
+its signer reviewed it, 13 QR-5). The proposal relay of QU-5 (13 §2) is the attacker's channel: proposals reach the
+admins and approvals reach the client only through the server, which can forge, replay, reorder, withhold them and
+assemble entries from the approvals it holds.
 
 | ID | Query | Result |
 |---|---|---|
@@ -174,12 +177,15 @@ its signer reviewed it).
 | A2 | every quorum entry accepted at seq 1 — and at seq 2 after a plain or remove entry — was approved by an honest admin for exactly this log, type, body, base and id, although one admin is malicious (covers removing an honest admin) | true |
 | A2′ | at seq 2 after an entry that added an admin or lowered the threshold: the entry itself or that delegating entry was approved by an honest admin | true |
 | A3 | threshold: a seq-2 quorum entry with one signature is accepted only if an honest admin approved lowering the threshold to one at `h0` | true |
+| A4 | policy: a `set-policy` accepted at seq 1 was approved by an honest admin for exactly this policy at `h0` (no downgrade by M and the server alone) | true |
 | S1 | sanity: without distinct signers (QU-2) M alone passes a quorum entry | false (attack) |
 | S2 | sanity: without `base` in the proposal an honest approval is replayed at seq 2, after an entry its signer never saw | false (attack) |
-| — | reachability of quorum acceptance, the chain and the lowered threshold | `not event(...)` false, as expected |
+| S3 | sanity: without `time` in the proposal the server varies the time of an approved entry (13 QR-9) | false (attack) |
+| S4 | sanity: with `set-policy` as a plain entry, M alone downgrades the policy | false (attack) |
+| — | reachability of quorum acceptance, the chain, the lowered threshold and a policy | `not event(...)` false, as expected |
 
 Model-specific choices: identities are `ident(pk)` with one ideal signature key (account-log signer resolution, SR-2,
-AN-1, is M4's subject); LV-6's "no extra signature" and QU-4/QU-5 (display, expiry, relay) are not modelled. The
+AN-1, is M4's subject); LV-6's "no extra signature", QU-4 (display, expiry) and the late landing of 13 QR-9 are not modelled; the relay is the attacker's channel. All of A1–A4 hold with the proposal fields the client checks before it signs (QR-5). The
 first run stated A2 for seq 2 without A2′ and ProVerif found the expected "attack": once an honest admin approved
 adding an attacker identity as admin, or lowering the threshold, the server and M pass quorum entries on their own.
 That is the intended semantics of delegation, so the property was split into A2 and A2′.

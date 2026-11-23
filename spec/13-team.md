@@ -1,0 +1,199 @@
+# 13 Team: quorum, policies, admin views, offboarding (phase 3, AP 3.5)
+
+Draft 1. A team is an org (03 §6) with more than one owner or admin, a quorum threshold above 1 and a policy. This
+file specifies what AP 3.5 adds on top of the org log of phase 2: the proposal relay for thresholds above 1 (§2,
+review M1, model M3a), signed org policies (§3), the admin views (§4), offboarding (§5) and, as a specification only,
+the optional external CA (§6). Rules carry the prefixes `QR-` (relay), `PO-` (policies), `AV-` (admin views), `OB-`
+(offboarding) and `OC-` (org CA). Entry formats are in 03 §6 and §8.
+
+Adversaries: the **server** (00, adversary 1–8) for everything; for the quorum additionally up to `threshold − 1`
+malicious owners or admins working with the server; for policies additionally malicious **members**, against which a
+policy is no protection (PO-8).
+
+## 1. What needs a quorum
+
+The entry types of 03 §6 marked **quorum** use the proposal format (03 §8) and need `threshold` distinct owners or
+admins in the state after `seq − 1` (QU-2): `add-member` with role `admin`, `remove-member` of an owner or admin,
+`set-role` (every role change), `set-threshold`, `set-policy` and (phase 4) `set-ca`. Everything else (admitting a
+member, groups, removing a member, `anchor`) needs one owner or admin, as in phase 2: these operations manage people
+and structure, while the quorum protects who may manage, the threshold itself and the rules every client enforces
+(konzept 7.6).
+
+- QR-1 (threshold, OL-2): `1 ≤ threshold ≤` the number of owners and admins, after every entry. An entry that would
+  break it (a `set-threshold` above that number, the removal or demotion of an owner or admin that leaves fewer than
+  `threshold`) is invalid (`logs.ErrMalformed`, OL-2): lower the threshold first. A team should keep more owners and
+  admins than the threshold; with exactly `threshold` of them, one lost admin blocks every quorum change for good.
+
+## 2. Proposal relay (QU-5)
+
+At threshold 1 a client appends a quorum entry at once (OL-6). Above 1 the proposer's client creates a proposal, the
+server stores it outside the log, the other owners and admins approve it in their apps and the client that sees the
+threshold reached appends the entry.
+
+```
+Proposal      = { log, type, body, base: LogRef, proposal: id, expiry: uint, time: uint }   # 03 §8
+RelayProposal = { v: 1, proposal: Proposal }
+Approval      = { v: 1, signer: { account: id, ref: LogRef }, kid: kid, sig: Signature }
+                sig = Sign(identity at signer.ref, "quorum", { proposal: Proposal, signer })     # 03 QU-1
+```
+
+- QR-2 (relay at the server): the server stores, per org, at most 32 open relay proposals (`RelayProposal`, at most
+  1 MiB) under their proposal id and, per proposal and approving account, one approval (at most 16 KiB; a new upload
+  by the same account replaces it). Only the org's owners and admins (mirror roles, 05 SH-1) store, list, approve and
+  delete. The server keeps a proposal until it is deleted or one day after the expiry the proposer named; it verifies
+  nothing. `DeleteOrgProposal` removes a proposal with its approvals (any owner or admin). RPCs:
+  `PutOrgProposal`, `PutOrgApproval`, `ListOrgProposals`, `DeleteOrgProposal` (migration 00014).
+- QR-3 (proposing): the proposer's client syncs the org log and builds the proposal at its usable head
+  (`base` = that head), with a fresh random id, `time` = its clock, `expiry` = `time` + 7 days, the type and body of
+  the change; it checks the change against its validated state as if it were appended (every rule of 03 §2 and §6
+  except the number of signatures: `OrgLog.CheckProposal`), shows it decoded (QU-4), then stores the relay proposal
+  and its own approval. At threshold 1 it appends the entry instead (no relay).
+- QR-4 (reading the relay): a client treats everything the server lists as untrusted. A relay proposal is decoded
+  strictly; its `log` must be the org, its type a quorum type, and the proposal id unused in the validated log
+  (QU-3). Its status against the validated copy is **open** (base is the usable head, expiry after the own clock and
+  the change valid as in QR-3), **stale** (the log moved past `base`: the proposal can never land), **expired** (own
+  clock at or after `expiry`) or **invalid** (any other failure). Each approval is checked on its own
+  (`OrgLog.CheckApproval`): it decodes strictly, its signer is an owner or admin in the state at `base`, its `ref`
+  resolves in the signer's validated account log to an identity with `kid` (SR-2, SR-5) and `sig` verifies over the
+  reconstructed proposal and the signer element. An approval that fails is ignored and reported as **forged**; two
+  approvals of one account count once. The number of valid approvers is shown against the threshold at `base`.
+- QR-5 (approving): only an open proposal is approved, after the client showed it decoded with the proposer, the
+  valid approvers so far and the threshold (QU-4). The approval is signed with the own identity at the own
+  account-log head. A client never signs a proposal whose base is not its usable head: an approval is a statement
+  about the state its signer reviewed (M3a: honest admins approve only against their own validated state).
+- QR-6 (appending): once an open proposal has valid approvals from at least `threshold` distinct owners or admins,
+  any of them assembles the entry: `seq = base.seq + 1`, `prev = base.hash`, `time`, `type`, `body` from the
+  proposal, `proposal: {id, expiry}`, `signers` the approvers' signer elements sorted by account, `sigs` their
+  signatures sorted by kid. It validates the entry on a scratch copy of the log (all of 03 §2, §6, §8), appends it,
+  performs the follow-ups of the change (mirror roles, 05 SH-9) and deletes the relay proposal. It appends only
+  before `expiry` by its own clock. Approving is idempotent: the CLI appends when its approval completes the
+  threshold, and `approve` on a proposal that already reached it appends without signing again.
+- QR-7 (cancelling): `withdraw` deletes the relay proposal, which a malicious server may ignore. Because approvals
+  are signatures the server may keep, a proposal that reached the threshold but must not take effect is cancelled
+  in the log: any owner or admin appends an entry (an `anchor` is enough), after which `base` is no longer the head
+  and the approvals are useless (QU-1). The CLI offers this as `org withdraw --cancel`.
+- QR-8 (what the server cannot do): forge an approval (hybrid signatures, SR-2); count an approval for another
+  proposal, another org, another type or body, another time or expiry (the signature covers the whole proposal);
+  replay a proposal at another position or reorder two proposals (`base` binds the predecessor: two proposals at the
+  same base exclude each other, and a proposal at an older base is stale); replay an applied proposal (QU-3, unique
+  id); let a single admin or fewer than `threshold` admins pass a quorum entry (QU-2, distinct accounts that are
+  owners or admins after `seq − 1`); weaken a policy without a quorum (`set-policy` is a quorum type). Model M3a
+  proves agreement on the full proposal including `time`, the threshold and the chain of delegations (A1–A4) with one
+  malicious admin; sanity attacks show that distinct signers, `base` and the quorum on `set-policy` are each needed.
+- QR-9 (residual limits): the server can withhold or drop proposals and approvals (denial of service, like
+  withholding entries); hold back a fully approved proposal and serve it as the next entry later, also after
+  `expiry`, as long as nobody appended at `base` in the meantime (verifiers do not compare `expiry` with their
+  clock, EN-5; QR-7 cancels such a proposal, and clients show every quorum entry with its approvers and flag one
+  whose `expiry` lies before their own clock when they first see it, `Notice` "late quorum entry"); and, with more
+  than `threshold` approvals, assemble entries that differ only in the subset of genuine approvals they carry. Such
+  variants have different entry hashes, so clients that see different ones detect a fork (FR-6); no change other
+  than the approved one can be made. `time` is part of the proposal (03 §8) so that the server cannot vary it.
+
+## 3. Policies
+
+A policy is the body of the last `set-policy` (03 §6); before the first one the policy is empty and every key has its
+default. Policies are signed by a quorum, shown to every member and **enforced by honest clients**.
+
+```
+set-policy body = { policy: { * text => any }, optional: [ text ] }    # optional sorted, unique, keys of policy
+```
+
+- PO-1 (replacement): a `set-policy` replaces the whole policy; a key that is absent has its default.
+- PO-2 (keys of v1):
+
+  | Key | Value | Default | Meaning (for **org-owned vaults** only: vaults whose genesis names the org, 03 VL-1) |
+  |---|---|---|---|
+  | `share_links` | `"allow"` \| `"password"` \| `"forbid"` | `"allow"` | share links (08) from items of org vaults: allowed, only with a link password, or not at all (OI-53) |
+  | `share_link_max_days` | uint 1…30 | 30 | longest lifetime of such a link in days |
+  | `share_link_max_views` | uint 1…100 | 100 | most views of such a link |
+  | `min_client` | uint ≥ 1 | 1 | lowest client policy level (PO-5) that may use the org's vaults |
+  | `device_storage` | `"any"` \| `"hardware"` | `"any"` | `hardware`: only devices whose own authority record has storage class `hardware` (02 DV-2) use the org's vaults |
+  | `ssh_confirm` | bool | false | SSH keys of org vaults always need a confirmation per use in the agent (09 SA-6; the org can only tighten, S7) |
+  | `breach_check` | bool | true | false: passwords of org vaults never take part in the breach check (10 §5: no range query for them) |
+  | `export` | bool | true | false: org vaults are left out of every export (`account export`, 05 §15.2), and the client says so |
+  | `admin_access` | bool | false | true: the org's owners and admins hold role `admin` in every org vault (PO-7) |
+
+- PO-3 (strict values): the value of a known key must decode strictly to its schema and range, otherwise the entry
+  is invalid (`logs.ErrMalformed`, LV-8). The schema of a key never changes; a later version that needs another
+  value adds a new key.
+- PO-4 (unknown keys fail closed): a key the client does not know is ignored only if it is listed in `optional`.
+  Any other unknown key makes the policy **unsupported**: the client keeps validating the org log and shows members
+  and the policy, but refuses every use of the org's vaults (loading their keys, reading, writing, sharing, share
+  links, export, the SSH agent) with `logs.ErrUnsupportedPolicy` and asks for an update. Writers list in `optional`
+  only keys whose absence weakens nothing (display hints); every key of PO-2 is security relevant and never listed.
+- PO-5 (client level): `min_client` is compared with the client's policy level, an integer that grows whenever a
+  client release learns a policy key or changes how it enforces one (`logs.PolicyLevel`, 1 in this version). A higher
+  value has the effect of PO-4. It lets an org lock out clients that would enforce a newer key incorrectly although
+  they understand its name.
+- PO-6 (where clients enforce): share links are refused at creation (`share-link create` from an item of an org vault
+  without a password when `password` is required, at all when `forbid`, and lifetime and views are capped: a request
+  above the cap is refused, not shortened). `device_storage` and PO-4/PO-5 are checked whenever the client loads the
+  keys of an org vault (`sync.Engine.LoadVaultKeys`, `SyncVault`). The SSH agent loads keys of org vaults with
+  confirmation forced when `ssh_confirm`. The breach check leaves out org vaults when `breach_check` is false. Export
+  leaves out org vaults when `export` is false. `admin_access` see PO-7.
+- PO-7 (admin access, the "visible setting" of konzept 7.6): admins of an org manage people and groups but read no
+  vault in which they are not principals (05 AU-4). With `admin_access = true` the org decides, by quorum and visibly
+  for every member, that its owners and admins may read and manage every org vault: the client of a vault admin
+  grants every owner and admin of the org that is not a principal yet role `admin` in each org vault it administers
+  (when it creates the vault and whenever `org reconcile` or offboarding runs), and every client shows the setting
+  next to the vault ("the org's admins can read this vault"). Setting it back to false grants nothing new and revokes
+  nothing; vault admins revoke as usual (05 §9).
+- PO-8 (limits): policies bind honest clients only. A malicious member (or its modified client) holds the vault's
+  TK and can do anything a policy forbids with what it reads (export, share by other means, use a software device).
+  The storage class is the registering client's claim (DV-2). A malicious server cannot forge or weaken a policy
+  (quorum, QR-8) and cannot apply an old policy to a client that has validated a newer one (FR-2), but it can withhold
+  the newest `set-policy` from a client that has not seen it yet (the freshness limit of G7, AN-3). The server does
+  not enforce policies; it cannot read them reliably (it cannot verify signatures).
+- PO-9 (notification): clients show every `set-policy`, `set-threshold` and role change with its approvers (G9), and
+  the current policy in `org policy` and the admin view.
+
+## 4. Admin views
+
+Everything an admin view shows comes from validated logs, except where marked as a server hint or assertion.
+
+- AV-1 (members): every member with role, group memberships and managed groups, its pin state (PN-1) and, from its
+  validated account log, the number of active device authorities by storage class, passkeys and recovery codes.
+- AV-2 (invitations): open and recently redeemed invitations (server hint, 05 SH-3) and the accounts waiting for
+  admission.
+- AV-3 (proposals): the relay proposals with status, change, approvers and threshold (QR-4).
+- AV-4 (policy): the current policy with defaults, the position of the last `set-policy`, `threshold` and whether
+  the policy is supported (PO-4, PO-5).
+- AV-5 (access matrix): for every org vault whose log the viewer can validate (the server lets only vault members
+  read a vault log), the principals with their role, whether they are current org members (OL-5 "former member still
+  has access") and the groups they came through (`via`). Org vaults the viewer cannot read are listed by id as "not
+  visible" from the server's list of vaults (a hint) only if the viewer is a member; nothing else is claimed about
+  them. With `admin_access = true` an owner or admin sees all of them once the grants exist.
+- AV-6 (audit): the access records of a vault for its admins (05 §15.3, a server assertion, AU-6).
+- AV-7 (UI contract): the desktop contract has an optional `AdminBackend` (`ui/src/backend/types.ts`) with these
+  views and the actions approve and withdraw; the UI shows the admin screen only when the backend provides it. The
+  desktop bindings follow (OI-111).
+
+## 5. Offboarding
+
+`org offboard <org> <member>` is one guided operation (konzept 7.6: "Beim Austritt fallen die Team-Tresore weg").
+
+- OB-1 (steps): (1) remove the member from the org: `remove-member` (quorum if the member is owner or admin; above
+  threshold 1 this creates a relay proposal and the operation waits for it, QR-3); its groups drop it (pruning in the
+  log); (2) for every org vault in which the member is still a principal and the own account is a vault admin:
+  `revoke` and `rotate` (05 §9) with the list of items it could read; org vaults the own account does not
+  administer are listed with their admins, who finish them; (3) the rotation list: every item of those vaults with
+  SSH keys named by type, fingerprint and `authorized_keys` line (05 §9 step 3, 09 SA-17). The member's own account,
+  devices and personal vault are not touched (no admin power over them, konzept 7.6).
+- OB-2 (resumable): progress is derived from the validated logs, never from the server's word: a member who is no
+  longer in the org log and no longer a principal of an org vault the client administers is done there. The rotation
+  list of the vaults already revoked is kept in an encrypted record in the personal vault of the operator (tag
+  `symbolon:offboarding`), so that a later run, also on another device, shows it again. Running the command again
+  continues where it stopped (waiting for approvals, a vault whose revoke failed) and finally prints the full list.
+- OB-3 (limits): vaults that are not org-owned (an account's own shared vault that it granted to the member) are
+  outside the org's reach; the offboarding names those in which the operator is admin as a hint. What the member
+  decrypted before is not recoverable (G7: only rotated secrets help).
+
+## 6. Optional external CA (specified, not implemented)
+
+- OC-1: an org MAY name a CA with `set-ca {ca: bytes | null}` (quorum); members' memberships then carry a certificate
+  `ca_cert` in `add-member` that binds (org id, account id, genesis kid) under the CA's key, issued by the
+  organisation's own offline CA (konzept 7.6). Clients would accept a membership for key material (OL-4) when the
+  certificate verifies, in addition to or instead of `tofu` pins.
+- OC-2: until the format and the trust decision (a CA instead of pins, or in addition) are fixed together with the
+  broker of phase 4 (SSH and PKI certificates use the same CA handling), `set-ca` and `ca_cert` are rejected with
+  `logs.ErrNotSupported`: an org that tried to rely on a CA fails closed on every client (OI-110).

@@ -240,7 +240,7 @@ Role      = "read" | "write" | "admin"
 ## 6. Org log
 
 State: `org`, owner, members (account id → `AccountRef`, role ∈ {owner, admin, member}), groups (id → members,
-managers), quorum `threshold`, policy, CA.
+managers), quorum `threshold`, policy (OL-7), CA (phase 4).
 
 | Type | Body | Authorised signers | Phase |
 |---|---|---|---|
@@ -251,12 +251,14 @@ managers), quorum `threshold`, policy, CA.
 | `set-group` | `{group: id, members: [id], managers: [id]}` | one owner or admin; or one manager of the existing group if `managers` is unchanged | 2 |
 | `delete-group` | `{group: id}` | one owner or admin | 2 |
 | `set-threshold` | `{threshold: uint}` | **quorum** | 3 |
-| `set-policy` | `{policy: map}` | **quorum** | 3 |
-| `set-ca` | `{ca: bytes \| null}` | **quorum** | 3 |
+| `set-policy` | `{policy: {* text => any}, optional: [text]}` (13 §3) | **quorum** | 3 |
+| `set-ca` | `{ca: bytes \| null}` | **quorum** | 4 (13 §6; rejected with `ErrNotSupported` until then) |
 | `anchor` | `{}` | one owner or admin (§7) | 2 |
 
 - OL-1: `genesis.org = log.id`; the owner is the only member, role `owner`. Members pin the org by `OrgRef`.
-- OL-2: at least one owner remains; `threshold` is between 1 and the number of owners and admins.
+- OL-2: at least one owner remains; `threshold` is between 1 and the number of owners and admins after every entry
+  (13 QR-1): `set-threshold` sets it within that range, and a `remove-member` or `set-role` that would leave fewer
+  owners and admins than `threshold` is invalid. The genesis has `threshold: 1`.
 - OL-3 (groups, review D): a group is a list of member ids, sorted and unique, all current members. Groups carry no
   keys. Group display names are items in a vault owned by the org. Granting a vault to a group means: the granting
   client expands the group and appends one `grant` per member (with `via`). On `set-group` the client of a vault admin
@@ -269,11 +271,17 @@ managers), quorum `threshold`, policy, CA.
   (phase 3).
 - OL-5: removing a member from the org does not revoke vault grants by itself. The client of each vault admin lists and
   revokes the grants of former members (the UI shows "former member still has access" until done).
-- OL-6 (quorum): types marked quorum use the proposal format (§8) in every phase; with `threshold = 1` (the only value
-  in phase 2) one owner or admin signs. Clients create such entries themselves (a fresh proposal id, expiry seven
-  days after creation, the decoded change shown before signing, QU-4) and append them at once; the proposal relay of
-  QU-5 is needed only for thresholds above 1 (phase 3, `set-threshold`). Implemented in `core/sync`
-  (`SetOrgRole`, `RemoveMember` of an owner or admin) and the CLI (`org role`, `org remove`).
+- OL-6 (quorum): types marked quorum use the proposal format (§8) in every phase and need `threshold` distinct
+  owners or admins in the state after `seq − 1` (QU-2). Clients create such entries with a fresh proposal id, `time`
+  their clock and expiry seven days later, and show the decoded change before signing (QU-4). With `threshold = 1`
+  one owner or admin appends the entry at once; above 1 the proposal goes through the relay of QU-5 (13 §2).
+  Implemented in `core/logs` (`OrgLog.CheckProposal`, `CheckApproval`, `Proposal.Entry`), `core/sync` (`SetOrgRole`,
+  `RemoveMember`, `SetThreshold`, `SetPolicy`, `Proposals`, `Approve`, `Withdraw`) and the CLI (`org role`, `org
+  remove`, `org propose`, `org proposals`, `org approve`, `org withdraw`).
+- OL-7 (policy, 13 §3): the state holds the policy of the last `set-policy` (empty before the first): known keys
+  decoded strictly (13 PO-2, PO-3), and whether it is supported (PO-4: no unknown key outside `optional`; PO-5:
+  `min_client` ≤ `logs.PolicyLevel`). An unsupported policy does not stop the log; it stops every use of the org's
+  vaults (`logs.ErrUnsupportedPolicy`).
 
 ## 7. Signer resolution and anchoring (org logs, vault logs, heads)
 
@@ -318,20 +326,22 @@ account-log position, so that every verifier evaluates the same identity.
 ## 8. Quorum (phase 3, review M1)
 
 ```
-Proposal = { log: { kind, id }, type: text, body: map, base: LogRef, proposal: id, expiry: uint }
+Proposal = { log: { kind, id }, type: text, body: map, base: LogRef, proposal: id, expiry: uint, time: uint }
 quorum signature = Sign(identity, "quorum", { proposal: Proposal, signer: { account: id, ref: LogRef } })
 ```
 
 - QU-1: a quorum entry carries `proposal: {id, expiry}`; the verifier reconstructs `Proposal` from the entry with
-  `base = {seq: seq − 1, hash: prev}` and verifies every signature over it together with that signer's `signers`
-  element.
-- QU-2: signers are distinct owners or admins in the state after `seq − 1`; their number is ≥ `threshold`.
+  `base = {seq: seq − 1, hash: prev}` and the entry's `time`, and verifies every signature over it together with that
+  signer's `signers` element. `time` is in the proposal so that a relayed entry cannot be varied by the server (13
+  QR-9).
+- QU-2: signers are distinct owners or admins in the state after `seq − 1`; their number is ≥ `threshold` in that
+  state (`logs.ErrUnauthorised` otherwise).
 - QU-3: `proposal.id` is unique within the log (no replay of a proposal at another position; `base` already binds the
   position).
-- QU-4: a client MUST show the full decoded proposal before signing and MUST refuse to sign after `expiry` (own clock).
-  Verifiers do not check `expiry` against their clock (EN-5).
-- QU-5: the server stores proposals outside the log and relays them; any signer may append the entry once the threshold
-  is reached.
+- QU-4: a client MUST show the full decoded proposal before signing and MUST refuse to sign or append after `expiry`
+  (own clock). Verifiers do not check `expiry` against their clock (EN-5).
+- QU-5: the server stores proposals and approvals outside the log and relays them (13 §2: `RelayProposal`,
+  `Approval`, QR-2…QR-9); any signer may append the entry once the threshold is reached.
 
 ## 9. Open points
 

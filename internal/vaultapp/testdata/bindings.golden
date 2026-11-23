@@ -1,0 +1,70 @@
+# methods
+AddAttachment(string) (*AttachmentView, error)
+AwaitPairing() (error)
+CancelPairing() (error)
+CopyField(string, string) (CopyResult, error)
+CopyTotpCode(string) (CopyResult, error)
+CreateItem(string, ItemDraft) (string, error)
+GeneratePassword() (string, error)
+GetAppInfo() (AppInfo, error)
+GetDiff(string, uint64, uint64) ([]DiffEntry, error)
+GetHistory(string) (ItemHistory, error)
+GetItem(string) (ItemDetail, error)
+GetLockState() (string, error)
+GetOverview() (Overview, error)
+GetSecurityReport() (SecurityReport, error)
+GetSetup() (Setup, error)
+GetSyncStatus() (SyncStatus, error)
+GetTotpCode(string) (TotpCode, error)
+ListItems(ListQuery) ([]ItemSummary, error)
+ListTrash() ([]TrashedItem, error)
+Lock() (error)
+MoveToTrash(string) (error)
+OpenUrl(string, int) (error)
+PurgeItem(string) (error)
+RemoveAttachment(string, string) (error)
+ResolveAlert(string, string) (error)
+RestoreItem(string) (error)
+RevealDiffValue(string, uint64, uint64, string) (DiffValues, error)
+RevealField(string, string) (string, error)
+SaveAttachment(string, string) (bool, error)
+SetFavorite(string, bool) (error)
+StartPairing(PairingRequest) (PairingCode, error)
+SyncNow() (SyncStatus, error)
+Unlock() (error)
+UpdateItem(string, ItemDraft) (error)
+
+# shapes (JSON field: type; * = null allowed)
+AppInfo {platform: string, unlockMethod: string, preview: bool}
+AttachmentView {id: string, name: string, mediaType: string, size: number}
+BreachCheck {status: string, checked: number, total: number}
+CopyResult {clearsAfterSeconds: number}
+DeviceView {id: string, name: string, kind: string, keyStorage: string, current: bool, lastSeen: *string, status: string}
+DiffEntry {id: string, path: string, fieldKind: *string, label: *string, kind: string, secret: bool, old: *string, new: *string}
+DiffValues {old: *string, new: *string}
+DraftField {id: *string, kind: string, label: *string, value: *string}
+FieldView {id: string, kind: string, label: *string, concealed: bool, value: *string}
+ItemDetail {id: string, vaultId: string, type: *string, title: string, urls: []string, fields: []FieldView, notes: *string, tags: []string, totp: *TotpView, passkey: *PasskeyView, attachments: []AttachmentView, favorite: bool, sharing: SharingState, versions: number, lastModified: Modification}
+ItemDraft {type: string, title: string, urls: []string, fields: []DraftField, notes: string, tags: []string, totpSecret: *string}
+ItemHistory {versions: []VersionSummary, withheld: bool}
+ItemSummary {id: string, vaultId: string, type: *string, title: string, subtitle: string, badges: []string, favorite: bool, copyFieldId: *string}
+ListQuery {scope: ListScope, text: string, filter: string}
+ListScope {kind: string, vaultId,omitempty: string}
+Modification {by: string, device: string, at: *string}
+Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number}
+PairingCode {code: string}
+PairingRequest {server: string, handle: string, deviceName: string}
+PasskeyView {rpId: string, userName: *string, lastUsed: *string}
+RecoveryCodes {remaining: number, total: number}
+SecurityAlert {id: string, kind: string, name: string, at: string}
+SecurityEvent {id: string, kind: string, subject: string, at: string, isNew: bool}
+SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}
+SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, alerts: []SecurityAlert, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
+Setup {kind: string, keyStore: *string, code: *string}
+SharingState {kind: string, members,omitempty: *number}
+SyncStatus {state: string, lastSync: *string, problem: *string, device: string, failedVaults: []string, maintenancePending: bool}
+TotpCode {code: string, period: number, validUntil: number}
+TotpView {issuer: *string, account: *string}
+TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}
+VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool}
+VersionSummary {rev: number, by: string, change: string, changedPaths: []string, current: bool}

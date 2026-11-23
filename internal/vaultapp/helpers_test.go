@@ -50,21 +50,30 @@ func newWorld(t *testing.T) *world {
 	w := &world{t: t, ctx: context.Background(), clock: newFakeClock()}
 	w.srv = memserver.New(func() uint64 { return uint64(w.clock.Now().Unix()) }) //nolint:gosec // test clock after 1970
 	w.net = &memNet{w: w, handles: map[string]logs.ID{}}
-	d, out, err := account.Create(account.Options{Platform: bytes.Repeat([]byte{7}, 32),
-		Storage: logs.StorageSoftware, Name: "phone", Now: w.now})
-	must(t, err)
-	_, codes, err := d.AddRecoveryCodes()
-	must(t, err)
-	w.phone = &other{w: w, d: d}
-	w.phone.open()
-	must(t, w.phone.eng.Publish(w.ctx, out))
-	must(t, w.phone.eng.Publish(w.ctx, codes))
-	_, err = w.phone.eng.LoadKeyring(w.ctx, d)
-	must(t, err)
-	w.net.handles[handle] = d.Log().Account()
-	w.srv.SetHandle(d.Log().Account(), handle)
+	w.phone = w.account(handle, "phone")
 	return w
 }
+
+// account creates an account with recovery codes on its first device, as the CLI's init does.
+func (w *world) account(h, device string) *other {
+	w.t.Helper()
+	d, out, err := account.Create(account.Options{Platform: bytes.Repeat([]byte{7}, 32),
+		Storage: logs.StorageSoftware, Name: device, Now: w.now})
+	must(w.t, err)
+	_, codes, err := d.AddRecoveryCodes()
+	must(w.t, err)
+	o := &other{w: w, d: d}
+	o.open()
+	must(w.t, o.eng.Publish(w.ctx, out))
+	must(w.t, o.eng.Publish(w.ctx, codes))
+	_, err = o.eng.LoadKeyring(w.ctx, d)
+	must(w.t, err)
+	w.net.handles[h] = d.Log().Account()
+	w.srv.SetHandle(d.Log().Account(), h)
+	return o
+}
+
+func (o *other) acct() logs.ID { return o.d.Log().Account() }
 
 func (w *world) now() uint64 { return uint64(w.clock.Now().Unix()) } //nolint:gosec // test clock after 1970
 
@@ -126,20 +135,55 @@ type memNet struct {
 	failAt, calls                  int // > 0: the failAt-th transport call of account sessions fails
 	hide                           []logs.ID
 	listErr                        error
+	onPutHead                      func() // runs before a head is stored (a concurrent writer)
+	asOf                           int    // > 0: sessions read the server as it was after this write (a rollback)
+	down                           error  // every counted call fails with it (server unreachable)
+	// logTamper rewrites the logs sessions read (a lying server); onGossip runs before gossip is read and may fail
+	// it; notReady makes the rendezvous answer "not ready" forever.
+	logTamper func([][]byte) [][]byte
+	onGossip  func() error
+	notReady  bool
 }
 
 func (n *memNet) Anonymous(context.Context, string) (sync.Transport, error) {
 	if n.anonErr != nil {
 		return nil, n.anonErr
 	}
-	return n.w.srv.Session(logs.ID{}), nil
+	return &memAnon{Session: n.w.srv.Session(logs.ID{}), n: n}, nil
+}
+
+// memAnon is the anonymous rendezvous transport; its calls count like those of sessions.
+type memAnon struct {
+	*memserver.Session
+	n *memNet
+}
+
+func (a *memAnon) CreatePairing(ctx context.Context, pid, acct logs.ID, req []byte) ([]byte, error) {
+	if err := (&memConn{n: a.n}).hit(); err != nil {
+		return nil, err
+	}
+	return a.Session.CreatePairing(ctx, pid, acct, req)
+}
+
+func (a *memAnon) TakePairingResponse(ctx context.Context, pid logs.ID, poll []byte) (bool, []byte, error) {
+	if err := (&memConn{n: a.n}).hit(); err != nil {
+		return false, nil, err
+	}
+	if a.n.notReady {
+		return false, nil, nil
+	}
+	return a.Session.TakePairingResponse(ctx, pid, poll)
 }
 
 func (n *memNet) SignIn(_ context.Context, _ string, acct, _ logs.ID, _ *crypto.AuthorityKeys) (Conn, error) {
 	if n.signInErr != nil {
 		return nil, n.signInErr
 	}
-	return &memConn{Session: n.w.srv.Session(acct), n: n}, nil
+	sess := n.w.srv.Session(acct)
+	if n.asOf > 0 {
+		sess = sess.AsOf(n.asOf)
+	}
+	return &memConn{Session: sess, n: n}, nil
 }
 
 func (n *memNet) Resolve(_ context.Context, _, h string) (logs.ID, error) {
@@ -160,6 +204,9 @@ type memConn struct {
 }
 
 func (c *memConn) hit() error {
+	if c.n.down != nil {
+		return c.n.down
+	}
 	c.n.calls++
 	if c.n.failAt > 0 && c.n.calls == c.n.failAt {
 		return errInjected
@@ -171,7 +218,11 @@ func (c *memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]b
 	if err := c.hit(); err != nil {
 		return nil, err
 	}
-	return c.Session.GetLog(ctx, id, from)
+	raw, err := c.Session.GetLog(ctx, id, from)
+	if c.n.logTamper != nil {
+		raw = c.n.logTamper(raw)
+	}
+	return raw, err
 }
 
 func (c *memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
@@ -195,10 +246,77 @@ func (c *memConn) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) err
 	if err := c.hit(); err != nil {
 		return err
 	}
+	if c.n.onPutHead != nil {
+		c.n.onPutHead()
+	}
 	return c.Session.PutHead(ctx, v, h)
 }
 
+func (c *memConn) PutBlob(ctx context.Context, v logs.ID, b sync.BlobData) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.PutBlob(ctx, v, b)
+}
+
+func (c *memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.AppendLog(ctx, id, e)
+}
+
+func (c *memConn) GetEnvelopes(ctx context.Context, r []byte, after uint64) ([]sync.Envelope, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.GetEnvelopes(ctx, r, after)
+}
+
+func (c *memConn) GetVaultEnvelopes(ctx context.Context, v logs.ID, after uint64) ([]sync.Envelope, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.GetVaultEnvelopes(ctx, v, after)
+}
+
+func (c *memConn) GetGossip(ctx context.Context) ([][]byte, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	if c.n.onGossip != nil {
+		if err := c.n.onGossip(); err != nil {
+			return nil, err
+		}
+	}
+	return c.Session.GetGossip(ctx)
+}
+
+func (c *memConn) PutGossip(ctx context.Context, r []byte) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.PutGossip(ctx, r)
+}
+
+func (c *memConn) PutChunk(ctx context.Context, v, item, att logs.ID, i uint64, chunk []byte) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.PutChunk(ctx, v, item, att, i, chunk)
+}
+
+func (c *memConn) CommitAttachment(ctx context.Context, v, att logs.ID, n uint64) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.CommitAttachment(ctx, v, att, n)
+}
+
 func (c *memConn) ListVaults(ctx context.Context) ([]sync.Membership, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
 	if c.n.listErr != nil {
 		return nil, c.n.listErr
 	}

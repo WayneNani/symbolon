@@ -199,6 +199,9 @@ func (a *App) unlockLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if len(ps) != keystore.SecretSize {
+		return keystore.ErrCorrupt
+	}
 	s, err := a.open(ctx, rec, ps)
 	if err != nil {
 		ps.Wipe()
@@ -213,17 +216,12 @@ func (a *App) unlockLocked(ctx context.Context) error {
 // open restores the device of rec with the platform secret ps and opens its engine (no sync yet).
 func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session, error) {
 	k, err := account.DeviceKEK(ps, rec.Authority)
-	if err != nil {
-		return nil, err
-	}
+	invariant(err) // the key store returns 32 bytes (unlockLocked)
 	saved, err := openSaved(k, rec.Authority, rec.Saved)
 	if err != nil {
 		return nil, err
 	}
-	keys, err := authorityKeys(k, saved)
-	if err != nil {
-		return nil, err
-	}
+	keys := authorityKeys(k, saved)
 	conn, err := a.cfg.Net.SignIn(ctx, rec.Server, rec.Account, rec.Authority, keys)
 	if err != nil {
 		return nil, err
@@ -361,5 +359,14 @@ func with[T any](a *App, fn func(s *session) (T, error)) (T, error) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// invariant panics if an operation failed that cannot fail with the inputs the app prepared itself (a 32-byte key,
+// a seed that opened under the key it was sealed with). Such a failure is a bug, not a user error or an attack
+// (docs/engineering.md, testing standard 5).
+func invariant(err error) {
+	if err != nil {
+		panic(fmt.Sprintf("vaultapp: internal error: %v", err))
+	}
+}
 
 func iso(t time.Time) string { return t.UTC().Format(time.RFC3339) }

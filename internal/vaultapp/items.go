@@ -97,19 +97,14 @@ func (s *session) anyItem(id string) (*entry, error) {
 	if !ok {
 		return nil, CodeNotFound
 	}
-	if e.plain == nil {
+	if !e.plain.Supported() {
 		return nil, CodeNotFound // unsupported items are listed but have no values to read (IT-9)
 	}
 	return e, nil
 }
 
-// inTrash reports whether an entry is in the trash (an unsupported plaintext never is).
-func inTrash(e *entry) bool {
-	if e.plain == nil {
-		return false
-	}
-	return e.plain.InTrash()
-}
+// inTrash reports whether an entry is in the trash.
+func inTrash(e *entry) bool { return e.plain.InTrash() }
 
 func (s *session) touchRecent(k key) {
 	s.recent = slices.DeleteFunc(s.recent, func(r key) bool { return r == k })
@@ -202,18 +197,15 @@ func filterMatches(p *items.Plain, filter string) bool {
 	case "all", "":
 		return true
 	case "passkey":
-		return p != nil && p.Passkey != nil
+		return p.Passkey != nil
 	}
-	return p != nil && p.Type == filter
+	return p.Type == filter
 }
 
 // textMatches searches title, subtitle, URLs and tags (the server never sees queries).
 func textMatches(p *items.Plain, subtitle, text string) bool {
 	if text == "" {
 		return true
-	}
-	if p == nil {
-		return false
 	}
 	hay := append([]string{p.Title, subtitle}, p.URLs...)
 	hay = append(hay, p.Tags...)
@@ -222,9 +214,6 @@ func textMatches(p *items.Plain, subtitle, text string) bool {
 
 // typeOf returns the type for the UI: nil for an unsupported plaintext (IT-9).
 func typeOf(p *items.Plain) *string {
-	if p == nil {
-		return nil
-	}
 	if !p.Supported() {
 		return nil
 	}
@@ -234,7 +223,7 @@ func typeOf(p *items.Plain) *string {
 func (s *session) summary(e *entry) ItemSummary {
 	sum := ItemSummary{ID: itemID(e.key), VaultID: e.vault.String(), Type: typeOf(e.plain), Title: title(e),
 		Badges: []string{}, Favorite: s.favorites[e.key]}
-	if e.plain == nil {
+	if !e.plain.Supported() {
 		return sum
 	}
 	sum.Subtitle = subtitle(e.plain)
@@ -271,7 +260,7 @@ func (s *session) badges(e *entry) []string {
 	if e.plain.TOTP != nil {
 		b = append(b, "2fa")
 	}
-	if v, ok := s.vault(e.vault); ok && v.shared {
+	if s.vaultOf(e).shared {
 		b = append(b, "shared")
 	}
 	f, ok := s.findings[e.key]
@@ -324,7 +313,7 @@ func (s *session) detail(e *entry) ItemDetail {
 		d.Attachments = append(d.Attachments, AttachmentView{ID: logs.ID(a.ID).String(), Name: a.Name,
 			MediaType: a.MediaType, Size: a.Length})
 	}
-	if v, ok := s.vault(e.vault); ok && v.shared {
+	if v := s.vaultOf(e); v.shared {
 		d.Sharing = SharingState{Kind: "vault", Members: ptr(v.members)}
 	}
 	return d
@@ -384,9 +373,7 @@ func (s *session) totp(id string, now time.Time) (TotpCode, error) {
 	}
 	unix := uint64(now.Unix()) //nolint:gosec // G115: the clock is after 1970
 	code, err := crypto.TOTP(crypto.Secret(t.Secret), alg, digits, period, unix)
-	if err != nil {
-		return TotpCode{}, err
-	}
+	invariant(err) // the item schema admits only valid configurations (04 §1)
 	s.touchRecent(e.key)
 	until := (unix/period + 1) * period * 1000
 	return TotpCode{Code: code, Period: period, ValidUntil: int64(until)}, nil //nolint:gosec // G115: milliseconds of a 64-bit time fit

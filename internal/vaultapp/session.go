@@ -30,7 +30,8 @@ const (
 // key names an item: vault and item id.
 type key struct{ vault, item logs.ID }
 
-// entry is an item at the accepted head: its revision and plaintext (nil for an unsupported plaintext, IT-9).
+// entry is an item at the accepted head: its revision and plaintext. A plaintext outside the schema of this client
+// (IT-9, IT-13) is kept as an empty plaintext of type "": it is listed as unsupported and never interpreted.
 type entry struct {
 	key
 	rev   *items.Revision
@@ -96,11 +97,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		return nil, err
 	}
 	vaults := []*vaultInfo{s.info(s.personal(), "Persönlich", "personal")}
-	personal, err := s.read(s.personal())
-	if err != nil {
-		return nil, err
-	}
-	dir := directory(personal)
+	dir := directory(s.read(s.personal()))
 	for _, v := range dir {
 		if err := s.syncVault(ctx, v.id); err != nil {
 			failed = append(failed, v.id)
@@ -113,8 +110,11 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		return nil, err
 	}
 	for _, m := range shared {
-		if known(vaults, m.ID) || slices.Contains(failed, m.ID) {
+		if known(vaults, m.ID) {
 			continue
+		}
+		if slices.Contains(failed, m.ID) {
+			continue // a secrets vault of the directory that failed above
 		}
 		ok, err := s.syncShared(ctx, m.ID)
 		if err != nil {
@@ -128,9 +128,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	if err := s.gossip(ctx); err != nil {
 		return failed, err
 	}
-	if err := s.rebuild(vaults); err != nil {
-		return failed, err
-	}
+	s.rebuild(vaults)
 	return failed, s.save()
 }
 
@@ -202,8 +200,7 @@ func (s *session) sharedInfo(v logs.ID) *vaultInfo {
 		}
 	}
 	name := v.String()[:8]
-	es, _ := s.read(v) // the vault was just synced; an unreadable item only loses the name
-	for _, e := range es {
+	for _, e := range s.read(v) {
 		if hasTag(e.plain, vaultNameTag) {
 			name = e.plain.Title
 		}
@@ -231,36 +228,31 @@ func (s *session) writable() error {
 	return nil
 }
 
-// read opens every accepted item of a vault (tombstones left out). A plaintext outside the schema is kept as an
-// unsupported item.
-func (s *session) read(v logs.ID) ([]*entry, error) {
+// read opens every accepted item of a vault (tombstones left out). It is called only for vaults synced in this
+// session, whose accepted blobs the engine holds and verified (HD-7), so opening them cannot fail. A plaintext
+// outside the schema is kept as an unsupported item.
+func (s *session) read(v logs.ID) []*entry {
 	var out []*entry
 	for _, t := range s.eng.VaultState(v).Triples() {
 		rev, err := s.eng.Open(v, logs.ID(t.Item))
-		if err != nil {
-			return nil, err
-		}
+		invariant(err)
 		if rev.IsTombstone() {
 			continue
 		}
 		p, err := rev.Plain()
 		if err != nil {
-			p = nil
+			p = &items.Plain{}
 		}
 		out = append(out, &entry{key: key{vault: v, item: logs.ID(t.Item)}, rev: rev, plain: p})
 	}
-	return out, nil
+	return out
 }
 
 // rebuild replaces the index with the items of vaults and recomputes the health findings without network.
-func (s *session) rebuild(vaults []*vaultInfo) error {
+func (s *session) rebuild(vaults []*vaultInfo) {
 	idx := map[key]*entry{}
 	for _, v := range vaults {
-		es, err := s.read(v.id)
-		if err != nil {
-			return err
-		}
-		for _, e := range es {
+		for _, e := range s.read(v.id) {
 			if isRecord(e.plain) {
 				continue
 			}
@@ -269,23 +261,14 @@ func (s *session) rebuild(vaults []*vaultInfo) error {
 	}
 	s.vaults, s.entries = vaults, idx
 	s.checkHealth(context.Background())
-	return nil
 }
 
 // isRecord reports whether an item is a directory record of the CLI.
 func isRecord(p *items.Plain) bool {
-	if p == nil {
-		return false
-	}
 	return slices.ContainsFunc(p.Tags, func(t string) bool { return strings.HasPrefix(t, recordPrefix) })
 }
 
-func hasTag(p *items.Plain, tag string) bool {
-	if p == nil {
-		return false
-	}
-	return slices.Contains(p.Tags, tag)
-}
+func hasTag(p *items.Plain, tag string) bool { return slices.Contains(p.Tags, tag) }
 
 type dirRef struct {
 	name string
@@ -314,6 +297,15 @@ func directory(personal []*entry) []dirRef {
 		}
 	}
 	return out
+}
+
+// vaultOf returns the vault of an indexed entry; rebuild indexes only items of known vaults.
+func (s *session) vaultOf(e *entry) *vaultInfo {
+	v, ok := s.vault(e.vault)
+	if !ok {
+		panic("vaultapp: internal error: an indexed item of an unknown vault")
+	}
+	return v
 }
 
 // vault returns the vault info of an id.
@@ -384,9 +376,6 @@ func (s *session) saveFavorites() error {
 func (s *session) checkHealth(ctx context.Context) {
 	in := make([]health.Input, 0, len(s.entries))
 	for _, e := range s.sorted() {
-		if e.plain == nil {
-			continue
-		}
 		in = append(in, health.Input{Vault: items.ID(e.vault), Item: items.ID(e.item), Plain: e.plain})
 	}
 	opt := health.Options{Now: s.app.now()}
@@ -417,9 +406,4 @@ func (s *session) sorted() []*entry {
 	return out
 }
 
-func title(e *entry) string {
-	if e.plain == nil {
-		return ""
-	}
-	return e.plain.Title
-}
+func title(e *entry) string { return e.plain.Title }

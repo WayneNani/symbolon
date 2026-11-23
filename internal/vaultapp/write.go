@@ -18,9 +18,11 @@ import (
 // sealed under k. It is called again after a lost race (SY-3).
 type buildFunc func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error)
 
-// write seals a new revision of an item and writes a head; after a lost race the vault is synced and the revision
-// built and written once more. The index is rebuilt afterwards.
-func (s *session) write(ctx context.Context, vault, item logs.ID, build buildFunc) error {
+// write seals a new revision of an item and writes a head; after a lost race (SY-3) the vault is synced and the
+// revision built and written once more. The index is rebuilt afterwards. next returns the item to write in each
+// attempt: a new item takes a fresh id per attempt, because the blob of a lost attempt stays at the server and
+// occupies (item, rev) (OI-77).
+func (s *session) write(ctx context.Context, vault logs.ID, next func() logs.ID, build buildFunc) error {
 	v, ok := s.vault(vault)
 	if !ok {
 		return CodeNotFound
@@ -28,30 +30,37 @@ func (s *session) write(ctx context.Context, vault, item logs.ID, build buildFun
 	if !v.writable {
 		return errNotWritable
 	}
+	// Sync first (keys included: another device may have rotated the vault): a revision sealed on a stale head
+	// loses the race after its blob is stored (OI-77).
+	if err := s.syncVault(ctx, vault); err != nil {
+		return err
+	}
 	var err error
 	for range 2 {
-		err = s.tryWrite(ctx, vault, item, build)
+		err = s.tryWrite(ctx, vault, next(), build)
 		if !errors.Is(err, sync.ErrConflict) {
 			break
 		}
-		if _, serr := s.eng.SyncVault(ctx, vault); serr != nil {
+		if serr := s.syncVault(ctx, vault); serr != nil {
 			return serr
 		}
 	}
 	if err != nil {
 		return err
 	}
-	return s.rebuild(s.vaults)
+	s.rebuild(s.vaults)
+	return nil
 }
+
+// same returns the next function of an existing item.
+func same(item logs.ID) func() logs.ID { return func() logs.ID { return item } }
 
 func (s *session) tryWrite(ctx context.Context, vault, item logs.ID, build buildFunc) error {
 	k := s.eng.VaultState(vault).NextRevisionKey(items.ID(item))
 	var cur *items.Revision
 	if k.Rev() > 0 {
 		r, err := s.eng.Open(vault, item)
-		if err != nil {
-			return err
-		}
+		invariant(err) // the accepted revision of a synced vault
 		cur = r
 	}
 	p, err := build(k, cur)
@@ -61,7 +70,7 @@ func (s *session) tryWrite(ctx context.Context, vault, item logs.ID, build build
 	pos, epoch := s.eng.Position(vault)
 	tk, err := s.eng.Keys().TK(items.ID(vault), epoch)
 	if err != nil {
-		return err
+		return err // a server that withholds the TK envelope of a new epoch (sync.ErrNoKey)
 	}
 	sealed, err := items.Seal(k, tk, s.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos,
 		Author: s.eng.Author()}, p)
@@ -79,39 +88,32 @@ func (s *session) tryWrite(ctx context.Context, vault, item logs.ID, build build
 // errChanged: the item changed between the UI's view and the write (the UI reloads).
 var errChanged error = CodeNotFound
 
-// current returns the plaintext of the accepted revision cur, which must exist and be supported.
-func current(cur *items.Revision) (*items.Plain, error) {
+// nextOf returns a copy of the plaintext of the accepted revision cur for the next revision: its attachments,
+// except drop, are carried over under k (AT-4). cur is nil only for a new item, which callers never pass here; an
+// item another device turned into one this client does not support is not overwritten.
+func nextOf(k *items.RevisionKey, cur *items.Revision, drop items.ID) (*items.Plain, error) {
 	if cur == nil {
 		return nil, errChanged
 	}
-	p, err := cur.Plain()
+	cp, err := cur.Plain()
 	if err != nil {
 		return nil, CodeInvalid
 	}
-	return p, nil
-}
-
-// withAttachments returns q carrying the attachments of the accepted revision cur under k (AT-4), except those in
-// drop.
-func withAttachments(k *items.RevisionKey, cur *items.Revision, q *items.Plain, drop items.ID) (*items.Plain, error) {
-	cp, err := current(cur)
-	if err != nil {
-		return nil, err
-	}
+	q := *cp
 	keep := slices.DeleteFunc(slices.Clone(cp.Attachments), func(a items.AttachmentRef) bool { return a.ID == drop })
+	q.Attachments = nil
 	if len(keep) == 0 {
-		q.Attachments = nil
-		return q, nil
+		return &q, nil
 	}
 	carried, err := k.CarryAttachments(cur, keep)
 	if err != nil {
 		return nil, err
 	}
 	q.Attachments = carried
-	return q, nil
+	return &q, nil
 }
 
-// noAttachment is an attachment id no attachment has (withAttachments keeps all).
+// noAttachment is an attachment id no attachment has (nextOf keeps all).
 var noAttachment items.ID
 
 // create writes a new item from a draft.
@@ -120,13 +122,14 @@ func (s *session) create(ctx context.Context, vaultID string, d ItemDraft) (stri
 	if !ok {
 		return "", CodeNotFound
 	}
-	p, err := plainFromDraft(d, nil)
+	p, err := plainFromDraft(d, nil, 0)
 	if err != nil {
 		return "", err
 	}
 	stampPassword(nil, p, s.app.now())
-	item := logs.NewID()
-	err = s.write(ctx, vault, item, func(_ *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	var item logs.ID
+	next := func() logs.ID { item = logs.NewID(); return item }
+	err = s.write(ctx, vault, next, func(_ *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if cur != nil {
 			return nil, errChanged
 		}
@@ -146,31 +149,37 @@ func (s *session) update(ctx context.Context, id string, d ItemDraft) error {
 		return err
 	}
 	seen := e.rev.Header.Rev
-	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	return s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if cur == nil {
 			return nil, errChanged
 		}
 		if cur.Header.Rev != seen {
 			return nil, errChanged // another device changed the item: the draft refers to fields the UI saw
 		}
-		old, err := current(cur)
+		old, err := nextOf(k, cur, noAttachment)
 		if err != nil {
 			return nil, err
 		}
-		p, err := plainFromDraft(d, old)
+		p, err := plainFromDraft(d, old, seen)
 		if err != nil {
 			return nil, err
 		}
-		p.PwChanged = old.PwChanged
+		p.PwChanged, p.Attachments = old.PwChanged, old.Attachments
 		stampPassword(passwords(old), p, s.app.now())
-		return withAttachments(k, cur, p, noAttachment)
+		return p, nil
 	})
 }
 
 // plainFromDraft builds a plaintext from a draft; old is the current plaintext of an update (nil for a new item).
 // Text is normalised to NFC (EN-4); the schema is checked when sealing (items.ErrInvalid).
-func plainFromDraft(d ItemDraft, old *items.Plain) (*items.Plain, error) {
+func plainFromDraft(d ItemDraft, old *items.Plain, rev uint64) (*items.Plain, error) {
 	p := &items.Plain{Type: d.Type, Title: norm.NFC.String(strings.TrimSpace(d.Title)), Notes: norm.NFC.String(d.Notes)}
+	if !p.Supported() {
+		return nil, CodeInvalid // the UI writes only the known types (IT-9)
+	}
+	if p.IsTombstone() {
+		return nil, CodeInvalid // deleting goes through the trash (TR-4)
+	}
 	for _, u := range d.URLs {
 		if u = strings.TrimSpace(u); u != "" {
 			p.URLs = append(p.URLs, norm.NFC.String(u))
@@ -186,7 +195,7 @@ func plainFromDraft(d ItemDraft, old *items.Plain) (*items.Plain, error) {
 		}
 	}
 	for _, f := range d.Fields {
-		field, keep, err := draftField(f, old)
+		field, keep, err := draftField(f, old, rev)
 		if err != nil {
 			return nil, err
 		}
@@ -206,8 +215,9 @@ func plainFromDraft(d ItemDraft, old *items.Plain) (*items.Plain, error) {
 }
 
 // draftField returns the field of a draft field; keep is false for an empty field. A field without a value
-// keeps the stored value of the existing field it names.
-func draftField(f DraftField, old *items.Plain) (items.Field, bool, error) {
+// keeps the stored value of the existing field it names, which must be a field of revision rev (the one the UI
+// showed).
+func draftField(f DraftField, old *items.Plain, rev uint64) (items.Field, bool, error) {
 	out := items.Field{Kind: f.Kind}
 	if f.Label != nil {
 		out.Label = norm.NFC.String(strings.TrimSpace(*f.Label))
@@ -222,27 +232,15 @@ func draftField(f DraftField, old *items.Plain) (items.Field, bool, error) {
 	if old == nil {
 		return items.Field{}, false, CodeInvalid
 	}
-	_, idx, found := strings.Cut(*f.ID, ".")
-	if !found {
-		return items.Field{}, false, CodeInvalid
-	}
-	i, err := parseFieldIndex(idx, len(old.Fields))
+	i, err := parseFieldID(*f.ID, rev, len(old.Fields))
 	if err != nil {
-		return items.Field{}, false, err
+		return items.Field{}, false, CodeInvalid
 	}
 	if old.Fields[i].Kind != f.Kind {
 		return items.Field{}, false, CodeInvalid
 	}
 	out.Value = old.Fields[i].Value
 	return out, true, nil
-}
-
-func parseFieldIndex(s string, n int) (int, error) {
-	i, err := parseFieldID("0."+s, 0, n)
-	if err != nil {
-		return 0, CodeInvalid
-	}
-	return i, nil
 }
 
 // draftTOTP returns the TOTP configuration: nil secret keeps the stored one, "" removes it, else base32.
@@ -262,9 +260,11 @@ func draftTOTP(secret *string, old *items.Plain) (*items.TOTP, error) {
 		return nil, CodeInvalid
 	}
 	t := &items.TOTP{Secret: b}
-	if old != nil && old.TOTP != nil {
-		t.Algorithm, t.Digits, t.Period = old.TOTP.Algorithm, old.TOTP.Digits, old.TOTP.Period
-		t.Issuer, t.Account = old.TOTP.Issuer, old.TOTP.Account
+	if old == nil {
+		return t, nil
+	}
+	if o := old.TOTP; o != nil {
+		t.Algorithm, t.Digits, t.Period, t.Issuer, t.Account = o.Algorithm, o.Digits, o.Period, o.Issuer, o.Account
 	}
 	return t, nil
 }
@@ -301,17 +301,16 @@ func (s *session) setTrashed(ctx context.Context, id string, trash bool) error {
 		return CodeNotFound
 	}
 	now := max(s.app.now(), 1)
-	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
-		cp, err := current(cur)
+	return s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		q, err := nextOf(k, cur, noAttachment)
 		if err != nil {
 			return nil, err
 		}
-		q := *cp
 		q.Trashed = 0
 		if trash {
 			q.Trashed = now
 		}
-		return withAttachments(k, cur, &q, noAttachment)
+		return q, nil
 	})
 }
 
@@ -324,7 +323,7 @@ func (s *session) purge(ctx context.Context, id string) error {
 	if !e.plain.InTrash() {
 		return CodeNotFound // only items in the trash are purged
 	}
-	err = s.write(ctx, e.vault, e.item, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+	err = s.write(ctx, e.vault, same(e.item), func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
 		return &items.Plain{Type: items.TypeTombstone}, nil
 	})
 	if err != nil {

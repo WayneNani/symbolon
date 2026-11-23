@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"strings"
 
 	"github.com/WayneNani/symbolon/core/crypto"
 )
@@ -81,12 +82,7 @@ func checkID(id string) error {
 	return nil
 }
 
-func isHexDigit(c rune) bool {
-	if c >= '0' && c <= '9' {
-		return true
-	}
-	return c >= 'a' && c <= 'f'
-}
+func isHexDigit(c rune) bool { return strings.ContainsRune("0123456789abcdef", c) }
 
 // newSecret returns SecretSize random bytes.
 func newSecret() crypto.Secret {

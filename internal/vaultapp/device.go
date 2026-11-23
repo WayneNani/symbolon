@@ -63,6 +63,13 @@ func (a *App) createDirs() error {
 	return nil
 }
 
+// resetDirs creates the data directory tree of a new device and removes the client state and favourites a failed
+// pairing left behind (there is no device record yet, so nothing of value is lost).
+func (a *App) resetDirs() error {
+	return errors.Join(os.RemoveAll(filepath.Join(a.cfg.Dir, dirSync)),
+		os.RemoveAll(filepath.Join(a.cfg.Dir, fileFavorites)), a.createDirs())
+}
+
 func (a *App) loadRecord() (*record, error) {
 	b, err := a.files().Load(fileDevice)
 	if errors.Is(err, sync.ErrNotFound) {
@@ -115,17 +122,18 @@ func openSaved(k crypto.Secret, authority logs.ID, sealed []byte) (*account.Save
 	return s, nil
 }
 
-// authorityKeys unwraps the device authority seed (DV-1) for the server sign-in.
-func authorityKeys(k crypto.Secret, s *account.Saved) (*crypto.AuthorityKeys, error) {
+// authorityKeys unwraps the device authority seed (DV-1) for the server sign-in. The wrap is part of the saved
+// device that just opened under the same KEK (CS-12), so it opens too.
+func authorityKeys(k crypto.Secret, s *account.Saved) *crypto.AuthorityKeys {
 	ad, _ := cbor.Marshal(struct {
 		Authority logs.ID `cbor:"authority"`
 	}{s.Authority})
 	seed, err := crypto.Unwrap(k, "authority", ad, s.Local.AuthorityWrap)
-	if err != nil {
-		return nil, fmt.Errorf("%w: the device keys do not open", account.ErrSaved)
-	}
+	invariant(err)
 	defer seed.Wipe()
-	return crypto.AuthorityKeysFromSeed(seed)
+	keys, err := crypto.AuthorityKeysFromSeed(seed)
+	invariant(err)
+	return keys
 }
 
 // Conn is a server session of the device: sync and attachments.

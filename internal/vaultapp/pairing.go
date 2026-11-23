@@ -131,9 +131,7 @@ func (a *App) StartPairing(ctx context.Context, req PairingRequest) (PairingCode
 func (a *App) startRendezvous(ctx context.Context, server string, acct logs.ID, name string,
 	ps crypto.Secret) (*pairing, error) {
 	n, err := account.StartPairing(acct, a.options(ps, name))
-	if err != nil {
-		return nil, err
-	}
+	invariant(err) // a 32-byte secret and a checked name of at most 64 characters
 	anon, err := a.cfg.Net.Anonymous(ctx, server)
 	if err != nil {
 		return nil, err
@@ -211,17 +209,14 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 		return err
 	}
 	k, err := account.DeviceKEK(p.ps, d.Authority())
-	if err != nil {
-		return err
-	}
+	invariant(err) // a 32-byte platform secret (keystore.SecretSize)
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
-	if err != nil {
-		return err
-	}
+	invariant(err) // KEK_dev is 32 bytes
 	rec := &record{V: recordVersion, Server: p.server, Handle: p.handle, Account: p.acct, Name: p.name,
 		Authority: d.Authority(), KeyStore: a.cfg.Store.Kind(), StoreID: p.storeID, StateKey: wrap,
 		Saved: sealSaved(k, d.Authority(), d.Saved().Encode())}
-	if err := a.createDirs(); err != nil {
+	// A pairing that failed after its first sync left a client state of another holder behind.
+	if err := a.resetDirs(); err != nil {
 		return err
 	}
 	s, err := a.newSession(rec, k, sk, d, conn)
@@ -235,11 +230,17 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 	if _, err := s.eng.MergeHandover(ctx, handover); err != nil {
 		return err
 	}
+	// Once more with the handover's pins: vaults of orgs only validate against the org pins it brought (PN-4).
+	failed, err := s.refresh(ctx)
+	if err != nil {
+		return err
+	}
+	a.status.failed = failed
 	if err := a.saveRecord(rec); err != nil {
 		return err
 	}
 	a.s = s
-	a.status = syncState{last: a.cfg.Clock.Now()}
+	a.status.last, a.status.problem = a.cfg.Clock.Now(), nil
 	a.startIdle()
 	return nil
 }
@@ -249,9 +250,7 @@ func (a *App) dropPairing(ctx context.Context, p *pairing) {
 	p.cancel()
 	p.ps.Wipe()
 	_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), p.storeID)
-	if a.pairing == p {
-		a.pairing = nil
-	}
+	a.pairing = nil // the only pairing: StartPairing refuses a second one
 }
 
 // CancelPairing stops a pairing: a running AwaitPairing returns CodeCancelled; a pairing that nobody waits for is

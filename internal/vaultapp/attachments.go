@@ -3,6 +3,7 @@ package vaultapp
 import (
 	"context"
 	"errors"
+	"io"
 	"mime"
 	"os"
 	"path/filepath"
@@ -70,19 +71,14 @@ func (s *session) addAttachment(ctx context.Context, id string, dialogs Dialogs)
 		mt = "application/octet-stream"
 	}
 	var added items.AttachmentRef
-	err = s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
-		cp, err := current(cur)
+	err = s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		q, err := nextOf(k, cur, noAttachment)
 		if err != nil {
 			return nil, err
 		}
-		q, err := withAttachments(k, cur, ptr(*cp), noAttachment)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := f.Seek(0, 0); err != nil {
-			return nil, err
-		}
-		ref, err := sync.UploadAttachment(ctx, s.conn, e.vault, k, name, norm.NFC.String(mt), uint64(st.Size()), f) //nolint:gosec // G115: a file size is not negative
+		// Every attempt reads the file from the start (a lost race uploads again under the new revision key).
+		r := io.NewSectionReader(f, 0, st.Size())
+		ref, err := sync.UploadAttachment(ctx, s.conn, e.vault, k, name, norm.NFC.String(mt), uint64(st.Size()), r) //nolint:gosec // G115: a file size is not negative
 		if err != nil {
 			return nil, err
 		}
@@ -142,23 +138,14 @@ func (s *session) saveAttachment(ctx context.Context, id, attID string, dialogs 
 	return true, os.Rename(tmp.Name(), path)
 }
 
-// removeAttachment writes a revision without the attachment; earlier revisions keep it (AT-11). A file item keeps
-// at least one attachment (04 §1).
+// removeAttachment writes a revision without the attachment; earlier revisions keep it (AT-11). The last attachment
+// of a file item cannot be removed: the item schema requires one (04 §1, items.ErrInvalid when sealing).
 func (s *session) removeAttachment(ctx context.Context, id, attID string) error {
 	e, ref, err := s.attachment(id, attID)
 	if err != nil {
 		return err
 	}
-	if e.plain.Type == items.TypeFile {
-		if len(e.plain.Attachments) == 1 {
-			return CodeInvalid
-		}
-	}
-	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
-		cp, err := current(cur)
-		if err != nil {
-			return nil, err
-		}
-		return withAttachments(k, cur, ptr(*cp), ref.ID)
+	return s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		return nextOf(k, cur, ref.ID)
 	})
 }

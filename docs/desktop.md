@@ -14,9 +14,9 @@ CLI) verbunden.
 |---|---|
 | `internal/vaultapp` | Logik der App ohne Wails und ohne cgo: Gerätedatensatz, Kopplung, Entsperren und Sperren (Leerlauf mit injizierbarer Uhr), Sync, die schmalen Bindings (`Bindings`, eine Methode pro Methode von `VaultBackend`), Zwischenablage mit Ablauf, Fehlercodes. Getestet mit dem Memserver, ohne Netz |
 | `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch |
-| `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` (`navigation_linux.go`, cgo) |
+| `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` und IPC-Filter (`guard_linux.c`, `guard_linux.go`, cgo) |
 | `desktop/internal/dbusapi` | D-Bus: Secret Service (`keystore.SecretAPI`) und logind (Bildschirmsperre, Ruhezustand) |
-| `desktop/internal/shell` | Header des Asset-Servers (CSP mit `frame-ancestors 'none'`), Prüfung des eingebetteten UI-Bündels |
+| `desktop/internal/shell` | Header des Asset-Servers (CSP mit `frame-ancestors 'none'`), Prüfung des eingebetteten UI-Bündels, Regel des IPC-Filters (`AllowMessage`) |
 | `ui/desktop.html`, `ui/src/entries/desktop.tsx`, `ui/src/backend/wails.ts` | Einstieg der App und `WailsBackend` (ruft `window.go.vaultapp.Bindings.<Methode>`) |
 
 Warum ein eigenes Modul: Wails braucht cgo und die GTK/WebKitGTK-Header. Im Hauptmodul bleiben `go build ./...`,
@@ -111,6 +111,12 @@ out/desktop/symbolon-desktop
 - **Was die App nicht schützt** (KS-7): Schadcode desselben Nutzers kann den Entsperr-Dialog auslösen (der Nutzer sieht
   ihn), das Secret in den Millisekunden lesen, in denen die Sammlung offen ist, oder den Speicher der entsperrten App
   lesen. Das ist ein kompromittiertes Endgerät (spec/00).
+- **IPC-Filter** (OI-78): Die Wails-Runtime nimmt aus der Webview neben Aufrufen des gebundenen Objekts auch eigene
+  Nachrichten an (beliebige URL im System-Browser öffnen, Beenden, Fenster, Zwischenablage). Eingeschleustes Skript
+  könnte darüber aufgedeckte Werte am CSP vorbei nach außen geben. Die Hülle blockiert deshalb den Handler von Wails
+  und reicht nur `runtime:ready`, Log- und Event-Nachrichten und Aufrufe von `vaultapp.Bindings` weiter
+  (`desktop/guard_linux.c`, `shell.AllowMessage`); Blockiertes steht ohne Inhalt in stderr. Offen: eine Ratenbegrenzung
+  für Aufdecken und Kopieren, falls doch Skript eingeschleust wird.
 - **Kein Wartungsschreiben**: Die App führt keine Konto-Rotation, kein Re-Anchoring und keine offenen Teilen-Schritte
   aus; das bleibt Sache der CLI (OI-73). Der Sync-Status zeigt, wenn das Konto einen solchen Schritt braucht.
 
@@ -135,7 +141,8 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-73 (gemeinsame
 Geräteschicht mit der CLI, Wartung), OI-74 (Entsperren ohne Server), OI-75 (fehlende Bildschirme: Konto anlegen,
 Wiederherstellung, Geräte entfernen, Teilen, Einstellungen, Leak-Prüfung, Warnungen), OI-76 (Verteilung: Flatpak,
-Paket, Auto-Update mit TUF in AP 2.10), OI-77 (eingefrorene Einträge nach verlorenem Wettlauf). Passkey-Anmeldung
+Paket, Auto-Update mit TUF in AP 2.10), OI-77 (eingefrorene Einträge nach verlorenem Wettlauf), OI-78 (Filter für die
+Nachrichten der Wails-Runtime). Passkey-Anmeldung
 (AP 2.3), Brücke zur Browser-Erweiterung (AP 2.4) und der SSH-Agent in der App (AP 2.12) bauen auf dieser App auf:
 Der Agent läuft im App-Prozess und bekommt seine Schlüssel aus `internal/vaultapp` erst nach dem Entsperren; beim
 Sperren werden sie mit allen anderen verworfen.

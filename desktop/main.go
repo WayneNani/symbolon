@@ -68,9 +68,10 @@ func run() int {
 		Linux:                    &linux.Options{ProgramName: "symbolon-desktop"},
 		OnStartup: func(ctx context.Context) {
 			rt.start(ctx)
+			installGuard()
 			watchLock(ctx, app)
 		},
-		OnDomReady: func(context.Context) { blockNavigation() },
+		OnDomReady: func(context.Context) { installGuard() },
 		OnShutdown: func(context.Context) { app.Lock() },
 	})
 	if err != nil {

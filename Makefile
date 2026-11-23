@@ -192,6 +192,29 @@ desktop:
 desktop-check:
 	cd desktop && nice -n 10 go vet -tags $(DESKTOP_TAGS) ./... && nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 ./...
 
+# Android app (AP 3.1, AP 3.4, docs/android.md): the build environment is the image of tools/android/Containerfile
+# (debian 13, OpenJDK 21, Go, gomobile, Android SDK and NDK pinned); the sources are mounted, the Gradle and Go
+# caches live in the named volumes symbolon-android-gradle and symbolon-android-go. android-aar binds the core
+# (package mobile) into android/app/libs/symbolon-core.aar; android-app runs the Kotlin unit tests and Android Lint
+# and builds the debug and the (unsigned, R8) release APK; android-verify rewrites the Gradle dependency
+# verification metadata after a dependency change.
+ANDROID_IMAGE ?= localhost/symbolon-android:1
+ANDROID_RUN    = nice -n 10 $(PODMAN) run --rm --security-opt label=disable -v $(CURDIR):/src \
+                 -v symbolon-android-gradle:/cache/gradle -v symbolon-android-go:/cache/go $(ANDROID_IMAGE)
+
+.PHONY: android-image android-aar android-app android-verify
+android-image:
+	nice -n 10 $(PODMAN) build --jobs 1 -f tools/android/Containerfile -t $(ANDROID_IMAGE) tools/android
+
+android-aar:
+	$(ANDROID_RUN) tools/android/build.sh aar
+
+android-app:
+	$(ANDROID_RUN) tools/android/build.sh app
+
+android-verify:
+	$(ANDROID_RUN) tools/android/build.sh verify
+
 # Condition coverage (gobco, >= 95 %) of the desktop module's packages without GTK (the D-Bus adapters and the shell
 # headers). gobco copies the module into a temporary directory, so the relative replace of desktop/go.mod is
 # rewritten to an absolute one in a modfile under out/condcov-desktop.

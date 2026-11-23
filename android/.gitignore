@@ -1,0 +1,12 @@
+# Build outputs and local files: never committed (docs/android.md).
+.gradle/
+build/
+local.properties
+.kotlin/
+*.aar
+*.apk
+*.aab
+app/libs/
+captures/
+.idea/
+*.iml

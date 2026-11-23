@@ -1,0 +1,57 @@
+# Build environment of the Android app (AP 3.1, AP 3.4, docs/android.md): debian 13 with OpenJDK 21, Go, gomobile,
+# the Android command-line tools and the SDK packages below, every download pinned by version and checksum. The
+# image holds tools only; the sources are mounted when it runs (tools/android/build.sh, make android-aar and
+# make android-app), and the Gradle and Go caches live in named volumes so that downloads happen once.
+#
+#   make android-image   (PODMAN="distrobox-host-exec podman" inside a distrobox)
+
+# debian:13 (trixie), multi-arch index digest (as tools/desktop/Containerfile)
+FROM docker.io/library/debian:13@sha256:0d01188e8dd0ac63bf155900fad49279131a876a1ea7fac917c62e87ccb2732d
+
+ARG GO_VERSION=1.27.4
+ARG GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+# golang.org/x/mobile: the same version as android/gobind/go.mod (build.sh checks it); go install verifies it
+# against the checksum database.
+ARG GOMOBILE_VERSION=v0.0.0-20261011034528-197770444867
+# Android command-line tools 23.0 (repository2-3.xml: SHA-1 e025545c62a8e64c7559119566a569fb1dec5f60)
+ARG CMDLINE_TOOLS_BUILD=16111833
+ARG CMDLINE_TOOLS_SHA256=0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8
+# SDK packages, exact versions; sdkmanager checks each archive against the SHA-1 of the repository manifest.
+ARG SDK_PLATFORM="platforms;android-37.0"
+ARG SDK_BUILD_TOOLS="build-tools;37.0.0"
+ARG SDK_NDK="ndk;29.0.14206865"
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates curl unzip openjdk-21-jdk-headless strip-nondeterminism \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSLo /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" \
+ && echo "${GO_SHA256}  /tmp/go.tgz" | sha256sum -c - \
+ && tar -C /usr/local -xzf /tmp/go.tgz && rm /tmp/go.tgz
+
+ENV ANDROID_HOME=/opt/android-sdk \
+    GOPATH=/opt/go \
+    GOTOOLCHAIN=local \
+    PATH=/opt/go/bin:/usr/local/go/bin:/opt/android-sdk/cmdline-tools/latest/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+RUN curl -fsSLo /tmp/tools.zip \
+      "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_BUILD}_latest.zip" \
+ && echo "${CMDLINE_TOOLS_SHA256}  /tmp/tools.zip" | sha256sum -c - \
+ && mkdir -p "$ANDROID_HOME/cmdline-tools" && unzip -q /tmp/tools.zip -d /tmp/tools \
+ && mv /tmp/tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest" && rm -rf /tmp/tools /tmp/tools.zip
+
+# The SDK licences must be accepted to download the packages (approved for this project, docs/android.md).
+RUN yes | sdkmanager --licenses > /dev/null \
+ && sdkmanager --install "$SDK_PLATFORM" "$SDK_BUILD_TOOLS" "$SDK_NDK" > /dev/null \
+ && sdkmanager --list_installed
+
+ENV ANDROID_NDK_HOME=/opt/android-sdk/ndk/29.0.14206865
+
+RUN go install "golang.org/x/mobile/cmd/gomobile@${GOMOBILE_VERSION}" "golang.org/x/mobile/cmd/gobind@${GOMOBILE_VERSION}" \
+ && go clean -cache -modcache
+
+# Caches in named volumes (build.sh); the module cache of the image build is gone.
+ENV GOMODCACHE=/cache/go/mod GOCACHE=/cache/go/build GRADLE_USER_HOME=/cache/gradle GOFLAGS=-mod=readonly \
+    SYMBOLON_GOMOBILE_VERSION=${GOMOBILE_VERSION}
+WORKDIR /src

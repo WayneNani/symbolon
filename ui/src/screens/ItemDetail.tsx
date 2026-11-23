@@ -148,11 +148,13 @@ function Detail({
         {t('detail.verified')}
         <span className="text-muted">
           ·{' '}
-          {t('detail.modified', {
-            by: item.lastModified.by,
-            device: item.lastModified.device,
-            when: relative(item.lastModified.at, now),
-          })}
+          {item.lastModified.at === null
+            ? t('detail.modifiedBy', { by: item.lastModified.by })
+            : t('detail.modified', {
+                by: item.lastModified.by,
+                device: item.lastModified.device,
+                when: relative(item.lastModified.at, now),
+              })}
         </span>
       </footer>
     </article>

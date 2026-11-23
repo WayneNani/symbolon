@@ -20,6 +20,8 @@
  * - All strings are display data. The UI renders them as text, never as HTML, CSS or URLs to load.
  * - The security report is computed by the backend on the client (spec/10): it names items and numbers, never a
  *   password, a hash or a hash prefix. The UI never computes health itself and never talks to the network.
+ * - Setup (pairing this installation as a new device) and sync run in the backend too: the UI only passes the
+ *   server origin, the account handle and a device name, and shows the pairing code the backend returns.
  */
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
@@ -63,6 +65,47 @@ export interface AppInfo {
 }
 
 export type LockState = 'locked' | 'unlocked';
+
+/** Whether this installation holds a device: "new" (none yet), "pairing" (waiting for the other device), "ready". */
+export type SetupKind = 'new' | 'pairing' | 'ready';
+/** Where the backend keeps the key of this device (spec 07 §2.4). */
+export type KeyStoreKind = 'secret-service' | 'file';
+
+export interface SetupState {
+  kind: SetupKind;
+  /** The key store of the device (or of a new one); null when there is none and setup is impossible. */
+  keyStore: KeyStoreKind | null;
+  /** The pairing code while kind is "pairing", else null. */
+  code: string | null;
+}
+
+export interface PairingRequest {
+  /** Server origin, e.g. https://vault.example.org. */
+  server: string;
+  /** Account handle. */
+  handle: string;
+  /** Name of this device as the other devices show it. */
+  deviceName: string;
+}
+
+export interface PairingCode {
+  /** The code the user types on a device of the account (spec 05 §3; 130 bits). Display data only. */
+  code: string;
+}
+
+export interface SyncStatus {
+  /** "offline": the server could not be reached; "error": a sync was refused (see problem). */
+  state: 'ok' | 'offline' | 'error';
+  /** ISO 8601 time of the last complete sync, null before the first. */
+  lastSync: string | null;
+  problem: BackendErrorCode | null;
+  /** An unconfirmed device reads only (spec 07 UC-2). */
+  device: 'confirmed' | 'unconfirmed';
+  /** Vaults that could not be synced; the others are usable. */
+  failedVaults: string[];
+  /** The account needs a step another device (the CLI) has to do. */
+  maintenancePending: boolean;
+}
 
 /** Where a vault appears in the sidebar. */
 export type VaultSection = 'personal' | 'family' | 'team' | 'secrets';
@@ -165,8 +208,8 @@ export interface Modification {
   /** Display name of the author (from the verified account log). */
   by: string;
   device: string;
-  /** ISO 8601 timestamp. */
-  at: string;
+  /** ISO 8601 timestamp, or null where the format carries no time (revisions of the Go core, spec 04 §1). */
+  at: string | null;
 }
 
 /** A verified, decrypted item without concealed values. */
@@ -367,6 +410,15 @@ export type AlertDecision = 'confirm' | 'reject';
 
 export interface VaultBackend {
   getAppInfo(): Promise<AppInfo>;
+  /** Whether this installation holds a device. Hosts without setup (the extension) report "ready". */
+  getSetup(): Promise<SetupState>;
+  /** Starts pairing this installation as a new device and returns the code to type on another device. */
+  startPairing(request: PairingRequest): Promise<PairingCode>;
+  /** Waits until the other device accepted; then the backend is unlocked. Rejects "cancelled" after cancelPairing. */
+  awaitPairing(): Promise<void>;
+  cancelPairing(): Promise<void>;
+  getSyncStatus(): Promise<SyncStatus>;
+  syncNow(): Promise<SyncStatus>;
   getLockState(): Promise<LockState>;
   /** Unlocks with the platform method (biometrics, security key). Rejects with "cancelled" or "unlock-failed". */
   unlock(): Promise<void>;

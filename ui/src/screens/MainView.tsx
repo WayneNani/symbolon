@@ -12,6 +12,7 @@ import { ItemEditor, type EditorMode } from './ItemEditor';
 import { ItemList } from './ItemList';
 import { SecurityCenter } from './SecurityCenter';
 import { Sidebar, type View } from './Sidebar';
+import { SyncStatusLine } from './SyncStatus';
 import { TrashView } from './TrashView';
 
 const ALL_SCOPE: ListScope = { kind: 'all' };
@@ -124,6 +125,7 @@ export function MainView() {
           setPalette(true);
         }}
         onLock={lock}
+        footer={<SyncStatusLine onSynced={refresh} />}
       />
       <main className={cn('grid min-h-0', view.kind === 'items' && 'grid-cols-[330px_1fr]')}>
         {view.kind === 'security' && <SecurityCenter onOpenItem={openItem} onChanged={overview.reload} />}

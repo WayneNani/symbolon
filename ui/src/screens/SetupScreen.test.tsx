@@ -1,0 +1,152 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import { FAKE_PAIRING_CODE, FakeBackend } from '../backend/fake';
+import { BackendError } from '../backend/types';
+import { expectAccessible, renderApp } from '../test/helpers';
+
+async function fillAndStart(user: ReturnType<typeof userEvent.setup>, server = 'https://vault.example.org') {
+  await user.type(await screen.findByLabelText('Server'), server);
+  await user.type(screen.getByLabelText('Konto'), 'alice');
+  await user.clear(screen.getByLabelText('Name dieses Geräts'));
+  await user.type(screen.getByLabelText('Name dieses Geräts'), 'Laptop');
+  await user.click(screen.getByRole('button', { name: 'Kopplung starten' }));
+}
+
+describe('SetupScreen', () => {
+  it('pairs a new installation and opens the vault', async () => {
+    const backend = new FakeBackend({ setup: 'new', info: { preview: false } });
+    const start = vi.spyOn(backend, 'startPairing');
+    const user = userEvent.setup();
+    render(<App backend={backend} />);
+    expect(await screen.findByRole('heading', { name: 'Dieses Gerät einrichten' })).toBeTruthy();
+    expect(screen.getByText(/symbolon init/)).toBeTruthy();
+    await expectAccessible();
+    await fillAndStart(user);
+    expect(start).toHaveBeenCalledWith({ server: 'https://vault.example.org', handle: 'alice', deviceName: 'Laptop' });
+    expect(await screen.findByRole('heading', { name: 'Kopplungscode' })).toBeTruthy();
+    expect(screen.getByText(FAKE_PAIRING_CODE)).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Warte auf das andere Gerät …');
+    await expectAccessible();
+    await waitFor(() => {
+      expect(() => {
+        backend.approvePairing();
+      }).not.toThrow();
+    });
+    expect(await screen.findByRole('heading', { name: 'Alle Einträge' })).toBeTruthy();
+  });
+
+  it('shows refusals and lets the user cancel a pairing', async () => {
+    const backend = new FakeBackend({ setup: 'new', info: { preview: false } });
+    const user = userEvent.setup();
+    render(<App backend={backend} />);
+    await fillAndStart(user, 'http://insecure.example.org');
+    expect((await screen.findByRole('alert')).textContent).toBe('Die Eingaben sind unvollständig oder ungültig.');
+    await user.clear(screen.getByLabelText('Server'));
+    await fillAndStart(user);
+    await user.click(await screen.findByRole('button', { name: 'Abbrechen' }));
+    expect(await screen.findByRole('button', { name: 'Kopplung starten' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows a failed wait', async () => {
+    const backend = new FakeBackend({ setup: 'new', info: { preview: false } });
+    vi.spyOn(backend, 'awaitPairing').mockRejectedValue(new BackendError('unavailable'));
+    const user = userEvent.setup();
+    render(<App backend={backend} />);
+    await fillAndStart(user);
+    expect((await screen.findByRole('alert')).textContent).toBe('Der Dienst ist gerade nicht erreichbar.');
+  });
+
+  it('continues a pairing that was started before (the code comes from the backend)', async () => {
+    const backend = new FakeBackend({ setup: 'pairing', info: { preview: false } });
+    render(<App backend={backend} />);
+    expect(await screen.findByText(FAKE_PAIRING_CODE)).toBeTruthy();
+    await waitFor(() => {
+      expect(() => {
+        backend.approvePairing();
+      }).not.toThrow();
+    });
+    expect(await screen.findByRole('heading', { name: 'Alle Einträge' })).toBeTruthy();
+  });
+
+  it('ignores the outcome of a wait after the screen is gone', async () => {
+    const backend = new FakeBackend({ setup: 'pairing', info: { preview: false } });
+    let reject: (error: unknown) => void = () => undefined;
+    vi.spyOn(backend, 'awaitPairing').mockReturnValue(
+      new Promise((_, r) => {
+        reject = r;
+      }),
+    );
+    const { unmount } = render(<App backend={backend} />);
+    await screen.findByText(FAKE_PAIRING_CODE);
+    unmount();
+    await act(async () => {
+      reject(new BackendError('cancelled'));
+      await Promise.resolve();
+    });
+    expect(document.body.textContent).toBe('');
+  });
+
+  it('refuses setup without a key store and warns about a file key', async () => {
+    render(<App backend={new FakeBackend({ setup: 'new', keyStore: null })} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Kein Schlüsselspeicher gefunden');
+    expect(screen.queryByRole('button', { name: 'Kopplung starten' })).toBeNull();
+    await expectAccessible();
+  });
+
+  it('warns when the device key is kept in a file', async () => {
+    render(<App backend={new FakeBackend({ setup: 'new', keyStore: 'file' })} />);
+    expect(await screen.findByText(/SYMBOLON_KEY_STORE=file/)).toBeTruthy();
+  });
+});
+
+describe('SyncStatusLine', () => {
+  const sidebar = () => within(screen.getByRole('navigation', { name: 'Tresore und Bereiche' }));
+
+  it('shows the last sync and syncs on request', async () => {
+    const { backend, user } = await renderApp({ now: () => Date.parse('2026-11-23T12:00:00Z') });
+    const sync = vi.spyOn(backend, 'syncNow');
+    expect((await sidebar().findByRole('status')).textContent).toContain('Synchronisiert');
+    await user.click(sidebar().getByRole('button', { name: 'Jetzt synchronisieren' }));
+    expect(sync).toHaveBeenCalled();
+    await expectAccessible();
+  });
+
+  it('shows offline, unconfirmed, failed vaults and pending maintenance', async () => {
+    await renderApp({
+      sync: { state: 'offline', lastSync: null, device: 'unconfirmed', failedVaults: ['a', 'b'], maintenancePending: true },
+    });
+    const status = await sidebar().findByRole('status');
+    expect(status.textContent).toContain('Offline: Server nicht erreichbar');
+    expect(status.textContent).toContain('Unbestätigtes Gerät: nur Lesen');
+    expect(status.textContent).toContain('2 Tresore konnten nicht synchronisiert werden');
+    expect(status.textContent).toContain('symbolon status');
+  });
+
+  it('shows "never" before the first sync and keeps working when a sync fails', async () => {
+    const { backend, user } = await renderApp({ sync: { lastSync: null } });
+    const status = await sidebar().findByRole('status');
+    expect(status.textContent).toContain('Noch nicht synchronisiert');
+    backend.setFailure('syncNow', 'unavailable');
+    await user.click(sidebar().getByRole('button', { name: 'Jetzt synchronisieren' }));
+    await waitFor(() => {
+      expect(sidebar().getByRole('button', { name: 'Jetzt synchronisieren' })).toBeTruthy();
+    });
+  });
+
+  it('shows nothing when the status cannot be read', async () => {
+    await renderApp({}, (backend) => {
+      backend.setFailure('getSyncStatus', 'unavailable');
+    });
+    expect(sidebar().queryByRole('status')).toBeNull();
+  });
+
+  it('shows a running sync', async () => {
+    const { backend, user } = await renderApp();
+    vi.spyOn(backend, 'syncNow').mockReturnValue(new Promise(() => undefined));
+    await user.click(await sidebar().findByRole('button', { name: 'Jetzt synchronisieren' }));
+    expect(sidebar().getByRole('button', { name: 'Synchronisiere …' })).toBeTruthy();
+  });
+});

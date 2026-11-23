@@ -139,3 +139,36 @@ describe('main entry', () => {
     expect(typeof main.mount).toBe('function');
   });
 });
+
+describe('desktop entry', () => {
+  it('mounts the app on the Wails bindings into #root', async () => {
+    vi.resetModules();
+    const fake = new FakeBackend({ locked: true, info: { preview: false } });
+    const methods = (await import('./backend/desktop-methods.json')).default;
+    const bound: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+    for (const name of methods) {
+      const method = (name.charAt(0).toLowerCase() + name.slice(1)) as keyof FakeBackend;
+      bound[name] = (...args: unknown[]) => (fake[method] as (...a: unknown[]) => Promise<unknown>).apply(fake, args);
+    }
+    const root = document.createElement('div');
+    root.id = 'root';
+    document.body.append(root);
+    Object.assign(window, {
+      go: { vaultapp: { Bindings: bound } },
+      runtime: { EventsOn: () => () => undefined },
+    });
+    await import('./entries/desktop');
+    await waitFor(() => {
+      expect(root.textContent).toContain('Symbolon ist gesperrt');
+    });
+    root.remove();
+    Reflect.deleteProperty(window, 'go');
+    Reflect.deleteProperty(window, 'runtime');
+  });
+
+  it('does nothing without #root', async () => {
+    vi.resetModules();
+    const entry = await import('./entries/desktop');
+    expect(typeof entry.mountDesktop).toBe('function');
+  });
+});

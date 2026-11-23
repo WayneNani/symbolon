@@ -14,9 +14,15 @@ import {
   type ItemHistory,
   type ItemDraft,
   type ItemSummary,
+  type KeyStoreKind,
   type ListQuery,
   type LockState,
   type Overview,
+  type PairingCode,
+  type PairingRequest,
+  type SetupKind,
+  type SetupState,
+  type SyncStatus,
   type SecurityCategory,
   type SecurityFinding,
   type SecurityReport,
@@ -33,7 +39,16 @@ export interface FakeOptions {
   now?: () => number;
   data?: FakeData;
   clipboardSeconds?: number;
+  /** Setup state of the installation (default "ready"). */
+  setup?: SetupKind;
+  /** Key store; null means none (setup refused). Default "secret-service". */
+  keyStore?: KeyStoreKind | null;
+  /** Sync status reported before the first syncNow. */
+  sync?: Partial<SyncStatus>;
 }
+
+/** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
+export const FAKE_PAIRING_CODE = 'KX4P-7RTM-W2QA-9HCD-3VEB-L6';
 
 type Method = keyof VaultBackend;
 
@@ -66,6 +81,10 @@ export class FakeBackend implements VaultBackend {
   private readonly failures = new Map<Method, BackendErrorCode>();
   private counter = 0;
   private attachmentCounter = 0;
+  private setupKind: SetupKind;
+  private readonly keyStore: KeyStoreKind | null;
+  private sync: SyncStatus;
+  private pairingWait: { resolve: () => void; reject: (error: BackendError) => void } | null = null;
 
   constructor(options: FakeOptions = {}) {
     this.now = options.now ?? Date.now;
@@ -73,6 +92,83 @@ export class FakeBackend implements VaultBackend {
     this.info = { platform: 'linux', unlockMethod: 'polkit', preview: true, ...options.info };
     this.data = options.data ?? sampleData(this.now());
     this.clipboardSeconds = options.clipboardSeconds ?? 30;
+    this.setupKind = options.setup ?? 'ready';
+    this.keyStore = options.keyStore === undefined ? 'secret-service' : options.keyStore;
+    this.sync = {
+      state: 'ok',
+      lastSync: new Date(this.now() - 120_000).toISOString(),
+      problem: null,
+      device: 'confirmed',
+      failedVaults: [],
+      maintenancePending: false,
+      ...options.sync,
+    };
+  }
+
+  /** Test hook: the other device accepts the pairing; a running awaitPairing resolves. */
+  approvePairing(): void {
+    const wait = this.pairingWait;
+    if (wait === null) {
+      throw new Error('no pairing waits');
+    }
+    this.pairingWait = null;
+    this.setupKind = 'ready';
+    this.setState('unlocked');
+    wait.resolve();
+  }
+
+  getSetup(): Promise<SetupState> {
+    return this.call('getSetup', false, () => ({
+      kind: this.setupKind,
+      keyStore: this.keyStore,
+      code: this.setupKind === 'pairing' ? FAKE_PAIRING_CODE : null,
+    }));
+  }
+
+  startPairing(request: PairingRequest): Promise<PairingCode> {
+    return this.call('startPairing', false, () => {
+      if (this.keyStore === null) {
+        throw new BackendError('unavailable');
+      }
+      const complete = request.handle.trim() !== '' && request.deviceName.trim() !== '';
+      if (!complete || !request.server.startsWith('https://') || this.setupKind !== 'new') {
+        throw new BackendError('invalid');
+      }
+      this.setupKind = 'pairing';
+      return { code: FAKE_PAIRING_CODE };
+    });
+  }
+
+  awaitPairing(): Promise<void> {
+    return this.call('awaitPairing', false, () => {
+      if (this.setupKind !== 'pairing' || this.pairingWait !== null) {
+        throw new BackendError('invalid');
+      }
+      return new Promise<void>((resolve, reject) => {
+        this.pairingWait = { resolve, reject };
+      });
+    });
+  }
+
+  cancelPairing(): Promise<void> {
+    return this.call('cancelPairing', false, () => {
+      if (this.setupKind === 'pairing') {
+        this.setupKind = 'new';
+      }
+      this.pairingWait?.reject(new BackendError('cancelled'));
+      this.pairingWait = null;
+    });
+  }
+
+  getSyncStatus(): Promise<SyncStatus> {
+    return this.call('getSyncStatus', true, () => ({ ...this.sync }));
+  }
+
+  syncNow(): Promise<SyncStatus> {
+    return this.call('syncNow', true, () => {
+      this.sync = { ...this.sync, state: 'ok', problem: null, lastSync: new Date(this.now()).toISOString() };
+      return { ...this.sync };
+    });
   }
 
   /** Makes every later call of `method` reject with `code` (null clears it). */
@@ -431,7 +527,7 @@ export class FakeBackend implements VaultBackend {
   }
 
   /** Runs `run` like an asynchronous backend call; a BackendError thrown inside becomes the rejection. */
-  private call<T>(method: Method, needsUnlock: boolean, run: () => T): Promise<T> {
+  private call<T>(method: Method, needsUnlock: boolean, run: () => T | Promise<T>): Promise<T> {
     return new Promise<T>((resolve) => {
       const failure = this.failures.get(method);
       if (failure !== undefined) {

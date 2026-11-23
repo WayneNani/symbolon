@@ -473,3 +473,16 @@ describe('ItemDetail', () => {
     expect(await screen.findByRole('heading', { name: 'Forgejo' })).toBeTruthy();
   });
 });
+
+describe('ItemDetail without a modification time', () => {
+  it('names the author only', async () => {
+    const data = sampleData(Date.now());
+    const first = data.items[0];
+    if (first === undefined) {
+      throw new Error('sample data empty');
+    }
+    first.detail.lastModified = { by: 'alice', device: '', at: null };
+    await renderDetail(first.detail.id, { data });
+    expect(await screen.findByText(/zuletzt geändert von alice$/)).toBeTruthy();
+  });
+});

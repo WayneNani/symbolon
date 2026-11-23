@@ -1,0 +1,126 @@
+// Command symbolon-desktop is the Symbolon desktop app (AP 2.2): the Go core with the shared React UI (ui/) in the
+// system webview through Wails v2. The webview gets exactly one bound object, vaultapp.Bindings, and loads only the
+// embedded UI bundle. Build: make desktop (docs/desktop.md).
+package main
+
+import (
+	"context"
+	"embed"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/godbus/dbus/v5"
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/logger"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
+
+	"github.com/WayneNani/symbolon/desktop/internal/dbusapi"
+	"github.com/WayneNani/symbolon/desktop/internal/shell"
+	"github.com/WayneNani/symbolon/internal/keystore"
+	"github.com/WayneNani/symbolon/internal/vaultapp"
+)
+
+// assets is the UI bundle, copied from ui/dist-desktop by make desktop (frontend/dist holds only a placeholder in
+// the repository).
+//
+//go:embed all:frontend/dist
+var assets embed.FS
+
+func main() { os.Exit(run()) }
+
+func run() int {
+	dist, err := fs.Sub(assets, "frontend/dist")
+	if err == nil {
+		err = shell.CheckBundle(dist)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "symbolon-desktop:", err)
+		return 1
+	}
+	dir, err := dataDir()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "symbolon-desktop:", err)
+		return 1
+	}
+	rt := &runtimeShell{}
+	app := vaultapp.New(vaultapp.Config{Dir: dir, Store: keyStore(dir), Net: vaultapp.NewClientConnector(nil),
+		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: "linux"})
+	err = wails.Run(&options.App{
+		Title:     "Symbolon",
+		Width:     1100,
+		Height:    720,
+		MinWidth:  720,
+		MinHeight: 480,
+		AssetServer: &assetserver.Options{
+			Assets:     dist,
+			Middleware: shell.Headers,
+		},
+		Bind:                     []any{vaultapp.NewBindings(app)},
+		EnableDefaultContextMenu: false,
+		DragAndDrop:              &options.DragAndDrop{DisableWebViewDrop: true},
+		SingleInstanceLock:       &options.SingleInstanceLock{UniqueId: "tools.symbolon.desktop"},
+		LogLevel:                 logger.ERROR,
+		LogLevelProduction:       logger.ERROR,
+		Linux:                    &linux.Options{ProgramName: "symbolon-desktop"},
+		OnStartup: func(ctx context.Context) {
+			rt.start(ctx)
+			watchLock(ctx, app)
+		},
+		OnDomReady: func(context.Context) { blockNavigation() },
+		OnShutdown: func(context.Context) { app.Lock() },
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "symbolon-desktop:", err)
+		return 1
+	}
+	return 0
+}
+
+// dataDir is $SYMBOLON_DESKTOP_HOME, else $XDG_DATA_HOME/symbolon-desktop, else ~/.local/share/symbolon-desktop
+// (never the CLI's directory: the app is a device of its own, spec/07 §2.4).
+func dataDir() (string, error) {
+	if d := os.Getenv("SYMBOLON_DESKTOP_HOME"); d != "" {
+		return d, nil
+	}
+	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+		return filepath.Join(d, "symbolon-desktop"), nil
+	}
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(h, ".local", "share", "symbolon-desktop"), nil
+}
+
+// keyStore returns the key store (07 KS-1, KS-6): the Secret Service, or the file only with the explicit setting
+// SYMBOLON_KEY_STORE=file. Without a Secret Service there is none and setup is refused.
+func keyStore(dir string) keystore.Store {
+	if os.Getenv("SYMBOLON_KEY_STORE") == keystore.KindFile {
+		return keystore.File{Dir: dir}
+	}
+	api, err := dbusapi.NewSecretService()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "symbolon-desktop: no Secret Service on the session bus; setup is refused "+
+			"(SYMBOLON_KEY_STORE=file stores the key in a file without user presence)")
+		return nil
+	}
+	return keystore.SecretService{API: api}
+}
+
+// watchLock locks the app on screen lock and before suspend (logind, 07 KS-5). Without a system bus or logind the
+// idle timer remains.
+func watchLock(ctx context.Context, app *vaultapp.App) {
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "symbolon-desktop: no system bus; locking on idle only")
+		return
+	}
+	if err := dbusapi.WatchLock(ctx, conn, func(dbusapi.Reason) { app.Lock() }); err != nil {
+		_ = conn.Close()
+		fmt.Fprintln(os.Stderr, "symbolon-desktop: no logind session; locking on idle only")
+	}
+}

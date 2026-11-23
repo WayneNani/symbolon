@@ -568,3 +568,42 @@ describe('FakeBackend attachments', () => {
     ]);
   });
 });
+
+describe('FakeBackend setup and sync', () => {
+  it('pairs only a new installation with complete input', async () => {
+    const fake = new FakeBackend({ setup: 'new', now: () => NOW });
+    expect(await fake.getSetup()).toEqual({ kind: 'new', keyStore: 'secret-service', code: null });
+    for (const request of [
+      { server: 'http://x', handle: 'a', deviceName: 'd' },
+      { server: 'https://x', handle: ' ', deviceName: 'd' },
+      { server: 'https://x', handle: 'a', deviceName: '' },
+    ]) {
+      await expect(fake.startPairing(request)).rejects.toMatchObject({ code: 'invalid' });
+    }
+    await expect(fake.awaitPairing()).rejects.toMatchObject({ code: 'invalid' });
+    expect(() => {
+      fake.approvePairing();
+    }).toThrow('no pairing waits');
+    const { code } = await fake.startPairing({ server: 'https://x', handle: 'a', deviceName: 'd' });
+    expect((await fake.getSetup()).code).toBe(code);
+    await expect(fake.startPairing({ server: 'https://x', handle: 'a', deviceName: 'd' })).rejects.toMatchObject({
+      code: 'invalid',
+    });
+    const wait = fake.awaitPairing();
+    await expect(fake.awaitPairing()).rejects.toMatchObject({ code: 'invalid' });
+    await fake.cancelPairing();
+    await expect(wait).rejects.toMatchObject({ code: 'cancelled' });
+    expect((await fake.getSetup()).kind).toBe('new');
+    await fake.cancelPairing(); // nothing to cancel
+    await expect(new FakeBackend({ setup: 'new', keyStore: null }).startPairing({ server: 'https://x', handle: 'a', deviceName: 'd' })).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('reports and refreshes the sync status while unlocked', async () => {
+    const fake = backend(true);
+    await expect(fake.getSyncStatus()).rejects.toMatchObject({ code: 'locked' });
+    await fake.unlock();
+    expect((await fake.getSyncStatus()).state).toBe('ok');
+    const status = await fake.syncNow();
+    expect(status.lastSync).toBe(new Date(NOW).toISOString());
+  });
+});

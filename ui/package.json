@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -p . && vite build",
+    "build:desktop": "tsc -p . && vite build --mode desktop",
     "preview": "vite preview",
     "lint": "eslint --max-warnings 0 .",
     "typecheck": "tsc -p .",

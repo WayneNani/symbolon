@@ -43,16 +43,20 @@ function cspMeta(): Plugin {
   };
 }
 
-export default defineConfig({
+// `vite build --mode desktop` builds the desktop app's entry (desktop.html, src/entries/desktop.tsx) into
+// dist-desktop; make desktop embeds it into the Go binary as index.html.
+export default defineConfig(({ mode }) => ({
   plugins: [tailwindcss(), cspMeta()],
   build: {
     target: 'es2023',
+    outDir: mode === 'desktop' ? 'dist-desktop' : 'dist',
     // No inline assets (data: URIs) and no injected module-preload polyfill: everything is a file from 'self'.
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     cssCodeSplit: false,
     sourcemap: false,
     rolldownOptions: {
+      input: mode === 'desktop' ? 'desktop.html' : 'index.html',
       onLog(level, log, handler) {
         // Radix ships "use client" directives for server components; irrelevant in a client-only bundle.
         if (log.code === 'MODULE_LEVEL_DIRECTIVE') {
@@ -86,4 +90,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

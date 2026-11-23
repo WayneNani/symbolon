@@ -8,6 +8,7 @@ import { de, I18nProvider, useI18n, type Messages } from './i18n';
 import { useAsync } from './lib/useAsync';
 import { LockScreen } from './screens/LockScreen';
 import { MainView } from './screens/MainView';
+import { SetupScreen } from './screens/SetupScreen';
 
 export interface AppProps {
   backend: VaultBackend;
@@ -27,7 +28,10 @@ export function App({ backend, messages = de }: AppProps) {
 
 function Root({ backend }: { backend: VaultBackend }) {
   const { t } = useI18n();
-  const load = useCallback(() => Promise.all([backend.getAppInfo(), backend.getLockState()]), [backend]);
+  const load = useCallback(
+    () => Promise.all([backend.getAppInfo(), backend.getLockState(), backend.getSetup()]),
+    [backend],
+  );
   const { state, reload } = useAsync(load);
   const [lockEvent, setLockEvent] = useState<LockState | null>(null);
 
@@ -48,8 +52,17 @@ function Root({ backend }: { backend: VaultBackend }) {
       </main>
     );
   }
-  const [info, initialLock] = state.data;
+  const [info, initialLock, setup] = state.data;
   const locked = (lockEvent ?? initialLock) === 'locked';
+  if (setup.kind !== 'ready') {
+    return (
+      <BackendProvider backend={backend} info={info}>
+        <div className="flex h-full flex-col">
+          <SetupScreen initial={setup} onPaired={reload} />
+        </div>
+      </BackendProvider>
+    );
+  }
   return (
     <BackendProvider backend={backend} info={info}>
       <ToastProvider>

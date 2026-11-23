@@ -22,13 +22,15 @@ export interface SidebarProps {
   onView: (view: View) => void;
   onPalette: () => void;
   onLock: () => void;
+  /** Shown below the navigation (the sync state). */
+  footer?: ReactNode;
 }
 
 function sameView(a: View, b: View): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-export function Sidebar({ overview, view, searchText, searchRef, onSearch, onView, onPalette, onLock }: SidebarProps) {
+export function Sidebar({ overview, view, searchText, searchRef, onSearch, onView, onPalette, onLock, footer }: SidebarProps) {
   const { t, tp } = useI18n();
   const { platform } = useAppInfo();
   const data = overview.status === 'ok' ? overview.data : null;
@@ -134,6 +136,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
             </button>
           </li>
         </ul>
+        {footer}
       </nav>
     </aside>
   );

@@ -10,3 +10,8 @@
 __pycache__/
 *.pyc
 /cmd/symbolon/symbolon
+
+# desktop app: the UI bundle copied in by make desktop (only the placeholder is tracked) and the binary
+/desktop/frontend/dist/*
+!/desktop/frontend/dist/.gitkeep
+/desktop/symbolon-desktop

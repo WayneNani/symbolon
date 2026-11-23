@@ -48,7 +48,7 @@ const forbiddenProperties = [
 ];
 
 export default tseslint.config(
-  { ignores: ['dist', 'coverage', 'node_modules'] },
+  { ignores: ['dist', 'dist-desktop', 'coverage', 'node_modules'] },
   // No `eslint-disable` comments: an exception to these rules needs a change of this file in review.
   { linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'error' } },
   js.configs.recommended,

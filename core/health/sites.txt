@@ -1,0 +1,12 @@
+# symbolon-sites 1
+# Sites that offer TOTP and/or passkeys (spec/10, section 7). Format: "<domain> <flags>", flags passkey, totp or
+# passkey,totp; domains strictly ascending. Changing this file needs a new SHA-256 pin in sites.go (HE-31).
+# Source: hand-written sample of well-known sites (no third-party data); the generator for the full lists of
+# 2fa.directory and passkeys.directory is open (OI-63).
+amazon.com passkey,totp
+dropbox.com totp
+github.com passkey,totp
+gitlab.com totp
+google.com passkey,totp
+microsoft.com passkey,totp
+paypal.com passkey,totp

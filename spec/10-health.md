@@ -105,7 +105,7 @@ dictionaries. It returns an estimate in bits (log2 of the guesses an attacker wh
   Every line is `S:C` where `S` is exactly 35 upper-case hex digits and `C` is 1…10 decimal digits without a sign
   (leading zeros allowed, as padding lines are `…:0`). Anything else — an empty line, lower-case hex, spaces, a
   second colon, a longer count, a byte outside ASCII — makes the whole response invalid (`health.ErrRange`).
-- HE-20 (consistency): at most `MaxRangeEntries` = 32 768 lines; no suffix twice; at least one line (the service
+- HE-20 (consistency): at most `MaxRangeEntries` = 16 384 lines; no suffix twice; at least one line (the service
   always returns hundreds of entries per prefix, with padding more). An empty or invalid response is an error,
   never "not exposed".
 - HE-21 (meaning): the count of `x` is `C` of its line, or 0 if no line has it. A count of 0 (a padding line) means

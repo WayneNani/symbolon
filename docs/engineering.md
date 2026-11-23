@@ -13,6 +13,7 @@ specification in `spec/`.
 | `core/items` | Item blobs, padding, vault heads, Merkle tree |
 | `core/sync` | Client-side sync state, freshness (rollback/fork detection) |
 | `core/sharelink` | External share links (spec/08): link format, key schedule, meta and content, Create/Opener (strict package) |
+| `core/health` | Password health (spec/10): strength estimate, reuse via keyed hashes, Pwned Passwords range parser and encrypted cache, TOTP/passkey site list (strict package, no I/O; the range request is an injected fetcher) |
 | `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
 | `testing/harness` | Malicious-server test harness and attack scenarios (spec/06) |

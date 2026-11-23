@@ -24,6 +24,7 @@ those packages as of that run.
 | core/sync | 92.2 % (183 of 2357) | 98.8 % (2618 mutants, 2026-11-23) | 31 |
 | core/logs | 91.9 % (196 of 2435) | 97.2 % (2474 mutants, 2026-11-23) | 70 (+1 flaky) |
 | core/sharelink (2026-11-23) | 94.6 % (16 of 297, with core/text) | 98.2 % (283 mutants) | 5 |
+| core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (636 mutants, 3 timeouts counted as killed) | 7 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -132,6 +133,11 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
   `ErrMeta`.
 - sharelink/sharelink.go:242 #142 ROR `(…)%PadBlock == 0` → `<= 0`: the dividend is positive, so the remainder is
   never negative.
+- health/estimate.go:156 #167 ROR `classOf(last) != c` → `>` (`sequence`): the classes of a sequence (lower, upper,
+  digit) are bordered by symbols on both sides, and the symbol class is the highest of them, so a run that leaves its
+  class always ends in a higher class.
+- health/estimate.go:178 #190 ROR `len(s) != 4` → `> 4` (`year`): a digit string shorter than 4 is below 1900 (with
+  leading zeros as well); the leading-zero case `01999` that needs the check is longer than 4.
 
 ### Ungetestete Fehlerbehandlung (equivalent)
 
@@ -163,8 +169,13 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - sharelink/sharelink.go:392 #248 SBR, #255 ROR, 393 #256 SBR (`Opener.Open` after `ParseMeta`): `ParseMeta`
   returns the zero `Meta` with every error; its nil id never equals the link's id, so the next check rejects with the
   same `ErrMeta`.
+- health/cache.go:103 #18 SBR, #31 ROR, 104 #32 SBR (`openHealth`): as for machine/cache.go above, a failed CAEAD
+  yields a nil plaintext, which the strict decoder rejects, so the file is discarded the same way.
 
 ### Other survivors (equivalent)
+
+- health/report.go:255 #434 SBR (`rand.Read` of the per-run reuse key) and 256 #435 SBR (`defer key.Wipe()`): the
+  grouping depends only on equality of the tags, not on the key; wiping is hygiene without an observable effect.
 
 - sync/engine.go:241 #162 SBR (`c.Outbox = slices.Clone(s.Outbox)` in `clone`, AP 2.5): no code changes an outbox
   element in place: `stage` appends to the clone of the persisted state, which then replaces it, and `without`

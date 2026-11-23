@@ -14,6 +14,9 @@ const (
 	TypeSetRole = "set-role"
 	TypeRevoke  = "revoke"
 	TypeAnchor  = "anchor"
+	// TypeBreakGlass and TypeEndBreakGlass set up and end a break-glass setup (15 §3, BG-1, BG-2).
+	TypeBreakGlass    = "breakglass"
+	TypeEndBreakGlass = "end-breakglass"
 )
 
 // Role is a vault role (03 §5).
@@ -83,6 +86,10 @@ type GrantBody struct {
 	Epoch     uint64    `cbor:"epoch"`
 	Envelope  Hash      `cbor:"envelope"`
 	Via       []ID      `cbor:"via,omitempty"`
+	// Until is the Unix time from which the grant is expired (15 TG-1); 0 (absent) for a permanent grant.
+	Until uint64 `cbor:"until,omitempty"`
+	// Request is the request_hash of the access request the grant answers (15 AR-4, AR-7), or nil.
+	Request *Hash `cbor:"request,omitempty"`
 }
 
 // VaultSetRoleBody is the body of a vault-log set-role.
@@ -136,6 +143,7 @@ type VaultPrincipal struct {
 	ID        ID
 	Principal Principal
 	Bundle    *crypto.Bundle // bundle of the latest grant
+	Until     uint64         // until of the latest grant (15 TG-1), 0 for a permanent grant
 	roles     history[Role]
 }
 
@@ -157,6 +165,8 @@ type VaultLog struct {
 	principals map[ID]*VaultPrincipal
 	senders    []*crypto.Bundle // identity bundle of each entry's signer
 	orgRef     LogRef
+	requests   map[Hash]uint64 // request_hash → seq of the grant that names it (15 AR-7)
+	setups     []*BreakGlass   // every break-glass setup of the log, in log order (15 §3)
 }
 
 // NewVaultLog returns an empty copy of the vault log of vault, resolving signers and owners through res.
@@ -165,6 +175,7 @@ func NewVaultLog(vault ID, res Resolver) *VaultLog {
 		chain:      newChain(LogID{Kind: KindVault, ID: vault}),
 		signers:    newSignerSet(res),
 		principals: map[ID]*VaultPrincipal{},
+		requests:   map[Hash]uint64{},
 	}
 }
 
@@ -502,6 +513,10 @@ func (v *VaultLog) applyNext(e *Entry, s resolved) error {
 		return v.revoke(e, s)
 	case TypeRotate:
 		return v.rotate(e, s)
+	case TypeBreakGlass:
+		return v.breakGlass(e, o)
+	case TypeEndBreakGlass:
+		return v.endBreakGlass(e)
 	default: // TypeAnchor, checked by checkTypeAllowed
 		return decodeBody(e, "LV-3", &AnchorBody{})
 	}
@@ -530,6 +545,8 @@ func (v *VaultLog) checkTypeAllowed(e *Entry) error {
 		return nil
 	case TypeGrant, TypeSetRole, TypeRevoke:
 		return v.notPersonal(e)
+	case TypeBreakGlass, TypeEndBreakGlass:
+		return v.orgOwned(e)
 	default:
 		return fail("LV-3", e.Seq, ErrMalformed)
 	}
@@ -574,6 +591,9 @@ func (v *VaultLog) grant(e *Entry, o *OrgLog) error {
 	if err := v.checkGrantee(e, &b, o); err != nil {
 		return err
 	}
+	if err := v.checkTemporary(e, &b); err != nil {
+		return err
+	}
 	p, ok := v.principals[id]
 	if !ok {
 		p = &VaultPrincipal{ID: id}
@@ -581,7 +601,9 @@ func (v *VaultLog) grant(e *Entry, o *OrgLog) error {
 	}
 	p.Principal = b.Principal
 	p.Bundle = b.Bundle.B
+	p.Until = b.Until
 	p.roles.set(e.Seq, b.Role)
+	v.granted(e.Seq, id, b.Request)
 	return nil
 }
 
@@ -591,12 +613,9 @@ func (v *VaultLog) checkGrantee(e *Entry, b *GrantBody, o *OrgLog) error {
 		return checkMachineRole(e, b.Role)
 	}
 	ref := *b.Principal.Account
-	acct, err := v.signers.res.Account(ref.Account)
+	acct, err := v.resolveRef(e, "VL-3", ref)
 	if err != nil {
-		return &RuleError{Rule: "VL-3", Seq: e.Seq, Err: ErrUnauthorised, Cause: err}
-	}
-	if err := crypto.CheckPin(ref.Genesis, acct.GenesisKid()); err != nil {
-		return &RuleError{Rule: "VL-3", Seq: e.Seq, Err: ErrUnauthorised, Cause: err}
+		return err
 	}
 	if !acct.HasIdentity(b.Bundle.B.Kid()) {
 		return fail("VL-3", e.Seq, ErrMalformed)
@@ -604,10 +623,28 @@ func (v *VaultLog) checkGrantee(e *Entry, b *GrantBody, o *OrgLog) error {
 	if o == nil {
 		return nil
 	}
-	if o.roleAt(ref.Account, e.OrgRef.Seq) == OrgNone {
-		return fail("VL-3", e.Seq, ErrUnauthorised)
+	return orgMember(e, "VL-3", o, ref, acct)
+}
+
+// resolveRef resolves the account log of an AccountRef named by an entry and checks its genesis kid (PN-3).
+func (v *VaultLog) resolveRef(e *Entry, rule string, ref AccountRef) (*AccountLog, error) {
+	acct, err := v.signers.res.Account(ref.Account)
+	if err != nil {
+		return nil, &RuleError{Rule: rule, Seq: e.Seq, Err: ErrUnauthorised, Cause: err}
 	}
-	return bound("VL-3", e.Seq, o.members[ref.Account].Ref, acct)
+	if err := crypto.CheckPin(ref.Genesis, acct.GenesisKid()); err != nil {
+		return nil, &RuleError{Rule: rule, Seq: e.Seq, Err: ErrUnauthorised, Cause: err}
+	}
+	return acct, nil
+}
+
+// orgMember checks that an account is a member of the org at org_ref whose account log has the genesis kid of its
+// membership (SR-5).
+func orgMember(e *Entry, rule string, o *OrgLog, ref AccountRef, acct *AccountLog) error {
+	if o.roleAt(ref.Account, e.OrgRef.Seq) == OrgNone {
+		return fail(rule, e.Seq, ErrUnauthorised)
+	}
+	return bound(rule, e.Seq, o.members[ref.Account].Ref, acct)
 }
 
 // checkMachineRole enforces MK-3: machines hold role read only.
@@ -635,6 +672,9 @@ func (v *VaultLog) setRole(e *Entry, s resolved) error {
 		if err := checkMachineRole(e, b.Role); err != nil {
 			return err
 		}
+	}
+	if err := checkTemporaryRole(e, p.Until, b.Role); err != nil {
+		return err
 	}
 	if err := v.adminRemains(e, b.Principal, b.Role); err != nil {
 		return err

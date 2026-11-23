@@ -807,5 +807,9 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 		cp.releases = append([]sync.EmergencyRelease(nil), r.releases...)
 		c.emRequests[id] = &cp
 	}
+	for _, r := range s.requests {
+		cp := *r
+		c.requests = append(c.requests, &cp) // the stored bytes are never changed
+	}
 	return c
 }

@@ -286,6 +286,7 @@ func (x *device) refresh(ctx context.Context) error {
 		return err
 	}
 	x.resumeOrgAnchors(ctx)
+	x.accessFollowups(ctx)
 	if err := x.gossip(ctx); err != nil {
 		return err
 	}

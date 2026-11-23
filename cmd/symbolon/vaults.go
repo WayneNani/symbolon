@@ -231,6 +231,11 @@ func (x *device) tryWrite(ctx context.Context, vault, item logs.ID, build buildF
 
 // cmdVault manages vaults: create [--shared] [--org O] NAME, list, audit NAME (privacy_cmds.go).
 func cmdVault(ctx context.Context, e *env, args []string) error {
+	if len(args) > 0 {
+		if ok, err := vaultAccess(ctx, e, args); ok {
+			return err
+		}
+	}
 	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list | audit <vault> [--limit N]")
 	shared := fs.Bool("shared", false, "a vault for sharing with other accounts (kind shared) instead of a secrets vault")
 	org := fs.String("org", "", "owned by this org (implies --shared)")
@@ -267,7 +272,8 @@ func (x *device) listVaults() error {
 		fmt.Fprintln(x.e.stdout, x.vaultLine(v.name, v.id))
 	}
 	for _, v := range x.shared {
-		fmt.Fprintln(x.e.stdout, x.vaultLine(x.vaultName(v), v)+"  (shared with me)")
+		until, _ := x.eng.OwnGrant(v)
+		fmt.Fprintln(x.e.stdout, x.vaultLine(x.vaultName(v), v)+"  (shared with me"+untilNote(until)+")")
 	}
 	return nil
 }
@@ -291,7 +297,7 @@ func (x *device) vaultLine(name string, id logs.ID) string {
 		case p.Principal.Machine != nil:
 			machines = append(machines, shortID(p.ID))
 		case p.ID != x.d.Log().Account():
-			members = append(members, x.accountName(p.ID)+" ("+string(p.RoleAt(vl.Head().Seq))+")")
+			members = append(members, x.accountName(p.ID)+" ("+string(p.RoleAt(vl.Head().Seq))+untilNote(p.Until)+")")
 		}
 	}
 	if len(members) > 0 {
@@ -299,6 +305,9 @@ func (x *device) vaultLine(name string, id logs.ID) string {
 	}
 	if len(machines) > 0 {
 		line += "  machines: " + strings.Join(machines, ", ")
+	}
+	for _, bg := range vl.BreakGlasses() {
+		line += "  break-glass: " + x.accountName(bg.Responder.Account) + " (" + string(bg.Role) + ")"
 	}
 	return line
 }

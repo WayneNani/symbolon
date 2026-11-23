@@ -47,18 +47,21 @@ type world struct {
 	// storage operations of the data directories so far, and the one to fail (> 0); see storeSweep
 	saves, saveFailAt, loads, loadFailAt int
 	// machines: requests, registered bundles and TK envelopes (05 §10), as the server keeps them
-	mreqs      map[logs.ID]*memRequest
-	mbundles   map[logs.ID]*crypto.Bundle
-	menvs      map[[2]logs.ID][]sync.Envelope
-	mgrants    map[logs.ID][]logs.ID
-	mreqTamper func([]byte) []byte                        // rewrites machine requests the admin lists (a lying server)
-	logTamper  func(id logs.LogID, out [][]byte) [][]byte // rewrites logs account sessions read (a lying server)
-	blobTamper func(out []sync.BlobData) []sync.BlobData  // rewrites item revisions account sessions read (a lying server)
-	envFail    bool                                       // TK envelope uploads to member accounts fail
-	appendFail logs.Kind                                  // appends to logs of this kind fail ("" none)
-	listExtra  []sync.Membership                          // vaults the server lists in addition (a lying server)
-	mrevoked   []logs.ID                                  // machines the server lists as revoked
-	hidden     []logs.ID                                  // logs the server does not serve to account sessions
+	mreqs        map[logs.ID]*memRequest
+	mbundles     map[logs.ID]*crypto.Bundle
+	menvs        map[[2]logs.ID][]sync.Envelope
+	mgrants      map[logs.ID][]logs.ID
+	mreqTamper   func([]byte) []byte                           // rewrites machine requests the admin lists (a lying server)
+	logTamper    func(id logs.LogID, out [][]byte) [][]byte    // rewrites logs account sessions read (a lying server)
+	blobTamper   func(out []sync.BlobData) []sync.BlobData     // rewrites item revisions account sessions read (a lying server)
+	envFail      bool                                          // TK envelope uploads to member accounts fail
+	appendFail   logs.Kind                                     // appends to logs of this kind fail ("" none)
+	listExtra    []sync.Membership                             // vaults the server lists in addition (a lying server)
+	accessTamper func([]sync.AccessRecord) []sync.AccessRecord // rewrites the own requests the server lists
+	// rewrites the requests of a vault the server lists to its admins
+	vaultAccessTamper func([]sync.AccessRecord) []sync.AccessRecord
+	mrevoked          []logs.ID // machines the server lists as revoked
+	hidden            []logs.ID // logs the server does not serve to account sessions
 	// reads of vault items (env.entries) so far, the one to fail (> 0) or to return outside the schema (> 0)
 	reads, readFailAt, readAlienAt int
 	hookReads                      bool          // reads of vault items go through w.entries
@@ -999,6 +1002,42 @@ func (c memConn) RedeemOrgInvite(ctx context.Context, id logs.ID, secret []byte)
 		return err
 	}
 	return c.Session.RedeemOrgInvite(ctx, id, secret)
+}
+
+func (c memConn) PutAccessRequest(ctx context.Context, v, id logs.ID, r []byte, exp uint64) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.PutAccessRequest(ctx, v, id, r, exp)
+}
+
+func (c memConn) ListAccessRequests(ctx context.Context, v logs.ID) ([]sync.AccessRecord, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	list, err := c.Session.ListAccessRequests(ctx, v)
+	if c.w.vaultAccessTamper != nil {
+		list = c.w.vaultAccessTamper(list)
+	}
+	return list, err
+}
+
+func (c memConn) ListOwnAccessRequests(ctx context.Context) ([]sync.AccessRecord, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	list, err := c.Session.ListOwnAccessRequests(ctx)
+	if c.w.accessTamper != nil {
+		list = c.w.accessTamper(list)
+	}
+	return list, err
+}
+
+func (c memConn) DeleteAccessRequest(ctx context.Context, v, id logs.ID) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.DeleteAccessRequest(ctx, v, id)
 }
 
 func (c memConn) ListOrgInvites(ctx context.Context, id logs.ID) ([]sync.OrgInvite, error) {

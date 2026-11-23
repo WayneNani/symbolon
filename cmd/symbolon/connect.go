@@ -19,6 +19,8 @@ type Conn interface {
 	sync.Transport
 	// EmergencyService (spec/12 §8): setups, requests, vetoes and releases.
 	sync.EmergencyTransport
+	// AccessService (spec/15 §4): access and break-glass requests.
+	sync.AccessTransport
 	// Attachment chunks and the item purge (spec/04 §4.1, TR-5).
 	sync.AttachmentTransport
 	// RevokeAuthority revokes an authority at the server and ends its sessions (05 §4 step 9, §6).

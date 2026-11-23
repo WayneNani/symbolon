@@ -663,19 +663,36 @@ func parseRole(s string) (logs.Role, error) {
 
 // cmdShare grants a vault to a contact or a group (05 §8).
 func cmdShare(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "share", "<vault> --with <contact | org/group> [--role read|write|admin]")
+	return shareCmd(ctx, e, "share", args)
+}
+
+// shareCmd grants a vault to a contact or a group (05 §8), to a contact optionally until a time (15 TG-1); it is
+// 'share' and 'vault grant'.
+func shareCmd(ctx context.Context, e *env, name string, args []string) error {
+	use := name + " <vault> --with <contact | org/group> [--role read|write|admin] [--until D]"
+	fs := flags(e, name, "<vault> --with <contact | org/group> [--role read|write|admin] [--until D]")
 	with := fs.String("with", "", "contact name or handle, or org/group")
 	roleFlag := fs.String("role", "read", "read, write or admin")
+	untilFlag := fs.String("until", "", "a temporary grant until this time or for this long (8h, 3d; a contact only)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 || *with == "" {
-		return usageErr("share <vault> --with <contact | org/group> [--role read|write|admin]")
+		return usageErr("%s", use)
 	}
 	role, err := parseRole(*roleFlag)
 	if err != nil {
 		return err
+	}
+	until := uint64(0)
+	if *untilFlag != "" {
+		if role == logs.RoleAdmin {
+			return usageErr("a temporary grant is read or write, never admin (spec/15 TG-1)")
+		}
+		if until, err = parseUntil(*untilFlag, e.clock()); err != nil {
+			return err
+		}
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
@@ -693,6 +710,9 @@ func cmdShare(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	if tg.isGroup {
+		if until != 0 {
+			return usageErr("--until grants to one contact, not to a group")
+		}
 		granted, err := x.eng.GrantGroup(ctx, x.d, v, tg.org, tg.group, role)
 		if err != nil {
 			return err
@@ -700,14 +720,14 @@ func cmdShare(ctx context.Context, e *env, args []string) error {
 		fmt.Fprintf(x.e.stdout, "Shared %s with %d member(s) of %s (%s).\n", pos[0], len(granted), tg.description, role)
 		return nil
 	}
-	if err := x.eng.Grant(ctx, x.d, v, []sync.Share{{Account: tg.account, Role: role}}); err != nil {
+	if err := x.eng.Grant(ctx, x.d, v, []sync.Share{{Account: tg.account, Role: role, Until: until}}); err != nil {
 		return x.keyChange(ctx, tg.account, err)
 	}
 	if err := x.rememberContact(ctx, *with, tg.account); err != nil {
 		return err
 	}
 	pin, _ := x.eng.Pin(tg.account)
-	fmt.Fprintf(x.e.stdout, "Shared %s with %s (%s).\n", pos[0], *with, role)
+	fmt.Fprintf(x.e.stdout, "Shared %s with %s (%s%s).\n", pos[0], *with, role, untilNote(until))
 	if pin.State != sync.PinVerified {
 		fmt.Fprintf(x.e.stdout, "%s is not verified yet: compare safety numbers (symbolon contact add %s).\n", *with, *with)
 	}

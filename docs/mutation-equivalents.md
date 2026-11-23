@@ -199,6 +199,19 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - sync/org.go:424 #1172 ROR `o.Threshold() > 1` → `!= 1` (`orgOp`): a validated org has a threshold of at least 1
   (genesis 1, OL-2), so the threshold is never 0.
 
+### Temporary grants, access requests, break-glass (AP 3.10, ids of 2026-11-24)
+
+`make gomutant GOMUTANT_DIRS=<pkg> GOMUTANT_FLAGS="-diff main"`: core/access 100.0 %, core/logs 99.1 % (2 survivors),
+core/sync 99.7 % (1 survivor).
+
+- logs/breakglass.go:134 #1087 ROR `v.openSetups() >= MaxBreakGlassSetups` → `==` (`breakGlass`): the count never
+  exceeds the limit, because the check refuses at the limit; both forms refuse exactly the 17th setup (tested).
+- logs/breakglass.go:128 #1079 AOR `e.Seq-1` → `e.Seq + 1` (`breakGlass`, the role of the responder): a "state after
+  seq − 1" lookup like the others of this section; at append time the state after the last entry is the same.
+- sync/engine.go:243 #848 SBR (`c.BreakGlass = slices.Clone(s.BreakGlass)` in `clone`): every operation that changes
+  the first sights replaces the list with a fresh slice first (`accessViews` prunes before `seeBreakGlass` inserts),
+  so the working copy never shares a backing array with the persisted state.
+
 ### Other survivors (equivalent)
 
 - sync/emergencyops.go `SetupEmergency` #197 SBR `defer secret.Wipe()` (AP 3.6): wiping the local copy of the

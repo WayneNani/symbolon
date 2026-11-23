@@ -455,6 +455,42 @@ symbolon org offboard team dave                     # Austritt: entfernen, entzi
   mit `authorized_keys`-Zeile). Die Liste liegt verschlüsselt im persönlichen Tresor; ein zweiter Aufruf (auch auf
   einem anderen Gerät) macht weiter und zeigt sie wieder. Tresore anderer Admins nennt der Befehl mit deren Namen.
 
+### Befristete Freigaben, Zugriffsanfragen, Break-Glass (spec/15)
+
+```sh
+symbolon share ops --with bob --until 8h            # befristet: read oder write, höchstens 365 Tage
+symbolon vault grant ops --with bob --until 2027-01-15T10:00:00Z   # dasselbe wie share
+
+# Mitglied Dave (die Tresor-ID nennt ihm ein Admin oder ein Kollege)
+symbolon vault request 0c8bbe4c30345815c6bc88dbf2162d8c --role write --until 3d --reason "Migration"
+symbolon vault requests                             # eigene offene Anfragen (Angabe des Servers)
+
+# Admin Alice
+symbolon vault requests ops                         # Anfragen mit Prüfergebnis
+symbolon vault approve ops 3fa2c1d4 [--role read] [--until 1d | --permanent]
+symbolon vault deny ops 3fa2c1d4
+
+# Break-Glass: Dave darf im Notfall ohne Admin an den Tresor
+symbolon breakglass setup ops --responder dave --wait 1h --duration 4h [--role write]
+symbolon breakglass request 0c8bbe4c30345815c6bc88dbf2162d8c --reason "Ausfall DB"   # Dave
+symbolon breakglass status [ops]                    # Einrichtungen, Anfragen, Erstsichtung, frühestes Freigeben
+symbolon breakglass veto ops dave                   # Widerspruch: beendet die Einrichtung, entzieht schon Freigegebenes
+```
+
+- **Ablauf** steht signiert in der Freigabe. Der Client des Empfängers hört ab dem Zeitpunkt nach **seiner eigenen
+  Uhr** auf, den Tresor zu benutzen; der Client eines Tresor-Admins entzieht die Freigabe beim nächsten Lauf nach
+  Ablauf und rotiert den Tresorschlüssel. **Ehrlich:** Bis dahin hält ein bösartiger Empfänger die bisherigen
+  Schlüssel, und was er gelesen hat, behält er (Einträge ändern, wenn nötig). Ältere Clients, die das Ablaufdatum
+  nicht kennen, lehnen den Tresor ab, statt die Freigabe für dauerhaft zu halten (15 TG-3): Team-Clients aktualisieren.
+- **Anfragen** unterschreibt das anfragende Mitglied; der Admin-Client prüft sie gegen Org- und Konto-Log. Die
+  Zustimmung ist eine normale Freigabe, die die Anfrage nennt; dieselbe Anfrage gibt nie eine zweite Freigabe. Nur für
+  Tresore einer Organisation; höchstens 8 offene Anfragen je Konto, Gültigkeit 7 Tage.
+- **Break-Glass:** Jeder Lauf eines Tresor-Admins zeigt offene Break-Glass-Anfragen und gibt sie frei, sobald die
+  Wartezeit (0 s bis 3 Tage) **ab der ersten Sicht dieses Geräts** um ist und kein Admin widersprochen hat; die
+  Freigabe ist befristet (`--duration`, 15 Minuten bis 7 Tage) und beendet die Einrichtung. `vault approve` gibt sofort
+  frei (der schnelle Weg). **Ehrlich:** Freigegeben wird nur, wenn der Client eines Admins läuft; einen Widerspruch,
+  den der Server vor diesem Client versteckt, erkennt der widersprechende Admin erst danach als Fork des Tresor-Logs.
+
 ## Freigabe-Links für Menschen ohne Konto (spec/08)
 
 Ein Freigabe-Link gibt eine **Kopie** eines Eintrags, ausgewählter Felder oder eines Textes an jemanden ohne

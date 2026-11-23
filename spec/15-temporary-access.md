@@ -43,7 +43,7 @@ grant body = { principal, bundle, role, epoch, envelope, ?via: [id], ?until: uin
   time.
 - TG-6 (admin follow-up): a vault admin's client that syncs a vault it administers revokes every principal whose
   `until` is at or before its own clock, and rotates, in one operation (`revoke` + `rotate`, 05 §9, VL-4, VL-5), and
-  lists the items the grantee could read (05 §9 step 3). It runs on every CLI run and in `vault expire`. It is
+  lists the items the grantee could read (05 §9 step 3). It runs on every CLI run of a vault admin. It is
   resumable without any persisted state: the validated vault log alone decides (a principal that is still active
   with an expired `until` is revoked by the next run; a lost race against another admin's revoke is ErrConflict and
   the next run finds nothing to do).
@@ -191,4 +191,4 @@ vault-log types (03 §5):
 request format, verification, statuses, the release decision; no I/O), `core/sync` (temporary grants, the grantee's
 check, expiry follow-up, requests, approvals, break-glass setup, veto, first sight and release; client state
 `breakglass`), `core/client` and server (`AccessService`, migration 00015), CLI `share --until`, `vault grant`,
-`vault expire|request|requests|approve|deny`, `breakglass setup|request|status|veto` (docs/cli.md).
+`vault request|requests|approve|deny`, `breakglass setup|request|status|veto` (docs/cli.md).

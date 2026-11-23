@@ -291,3 +291,77 @@ func TestFormerMemberEndToEnd(t *testing.T) {
 		t.Fatalf("the fresh device's copy of bob's log: %+v %v, want it to end at %d", pin, found, cut-1)
 	}
 }
+
+// rotateAccount rotates x's account (05 §6) and publishes the new identity.
+func rotateAccount(t *testing.T, x *dev) {
+	t.Helper()
+	ok(t, x.e.SyncVaultLog(x.w.ctx, x.vault))
+	out, err := x.d.Rotate(logs.ReasonScheduled, x.e.VaultLog(x.vault))
+	ok(t, err)
+	ok(t, x.e.Publish(x.w.ctx, out))
+}
+
+// TestVaultHistoryEndToEnd (05 SH-2b, 03 VL-3a, OI-80) over TLS and Postgres: alice shares a vault with bob and
+// revokes him (his vault membership ends), bob rotates, alice removes him from the org (the sharing ends) and bob
+// rotates again. Carol joins the org and the vault only then. Her device validates the vault, whose log names bob
+// in its grant and revoke: the server serves her the prefix of bob's log up to the end of his vault membership, and
+// alice, his former co-member, the longer prefix up to the end of the sharing. A stranger and a member of another
+// vault of alice read nothing of bob's log.
+func TestVaultHistoryEndToEnd(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.ctx
+	alice, bob, carol, dave, erin := w.newAccount("alice"), w.newAccount("bob"), w.newAccount("carol"),
+		w.newAccount("dave"), w.newAccount("erin")
+	ref, err := alice.e.CreateOrg(ctx, alice.d)
+	ok(t, err)
+	w.join(alice, bob, ref.Org)
+	vault, err := alice.e.CreateVault(ctx, alice.d, logs.VaultShared, nil)
+	ok(t, err)
+	_, err = alice.e.SyncVault(ctx, vault)
+	ok(t, err)
+	alice.writeIn(vault, logs.NewID(), note("wifi"))
+	ok(t, alice.e.Grant(ctx, alice.d, vault, []sync.Share{{Account: bob.d.Log().Account(), Role: logs.RoleRead}}))
+	if got, err := bob.titles(vault); err != nil || len(got) != 1 {
+		t.Fatalf("bob reads %v %v", got, err)
+	}
+	_, err = alice.e.Revoke(ctx, alice.d, vault, []logs.ID{bob.d.Log().Account()})
+	ok(t, err)
+	vaultCut := bob.d.Log().Len()
+	rotateAccount(t, bob) // still in the org with alice
+	ok(t, alice.e.RemoveMember(ctx, alice.d, ref.Org, bob.d.Log().Account()))
+	sharingCut := bob.d.Log().Len()
+	rotateAccount(t, bob) // nobody learns this one
+	if sharingCut <= vaultCut || bob.d.Log().Len() <= sharingCut {
+		t.Fatalf("bob's log did not grow: %d, %d, %d", vaultCut, sharingCut, bob.d.Log().Len())
+	}
+
+	// Carol joins after bob left and never shared anything with him.
+	w.join(alice, carol, ref.Org)
+	ok(t, alice.e.Grant(ctx, alice.d, vault, []sync.Share{{Account: carol.d.Log().Account(), Role: logs.RoleRead}}))
+	if got, err := carol.titles(vault); err != nil || len(got) != 1 || got[0] != "wifi" {
+		t.Fatalf("carol, who joined after bob left: %v %v", got, err)
+	}
+	if pin, found := carol.e.Pin(bob.d.Log().Account()); !found || pin.Seen.Seq != vaultCut-1 {
+		t.Fatalf("carol's copy of bob's log: %+v %v, want it to end at %d", pin, found, vaultCut-1)
+	}
+
+	bobLog := logs.LogID{Kind: logs.KindAccount, ID: bob.d.Log().Account()}
+	for _, c := range []struct {
+		name string
+		x    *dev
+		want uint64
+	}{{"carol (vault history)", carol, vaultCut}, {"alice (the larger cut-off of a former co-member)", alice, sharingCut}} {
+		if l, err := c.x.s.GetLog(ctx, bobLog, 0); err != nil || uint64(len(l)) != c.want {
+			t.Fatalf("%s reads %d entries of bob's log (%v), want %d", c.name, len(l), err, c.want)
+		}
+	}
+	w.join(alice, erin, ref.Org)
+	other, err := alice.e.CreateVault(ctx, alice.d, logs.VaultShared, nil)
+	ok(t, err)
+	ok(t, alice.e.Grant(ctx, alice.d, other, []sync.Share{{Account: erin.d.Log().Account(), Role: logs.RoleRead}}))
+	for _, x := range []*dev{dave, erin} {
+		if _, err := x.s.GetLog(ctx, bobLog, 0); !errors.Is(err, sync.ErrNotFound) {
+			t.Fatalf("%s reads bob's log: %v", x.d.Log().Account(), err)
+		}
+	}
+}

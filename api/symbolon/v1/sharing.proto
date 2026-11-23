@@ -24,8 +24,9 @@ service SharingService {
   // GetPeerAccountLog returns another account's log from from_seq on, if the caller shares a vault or an org with
   // that account, or that account signed log entries or heads of a vault or org the caller belongs to (an author).
   // A former co-member (the two stopped sharing any vault and any org) reads only the prefix that existed when they
-  // stopped sharing (truncated, spec/05 SH-2a). Otherwise the account is invisible (NotFound) and the caller cannot
-  // tell whether it exists.
+  // stopped sharing (truncated, spec/05 SH-2a); a member of a vault the account has left reads the prefix that
+  // existed when its membership of that vault ended (SH-2b); where both apply, the longer one. Otherwise the account
+  // is invisible (NotFound) and the caller cannot tell whether it exists.
   rpc GetPeerAccountLog(GetPeerAccountLogRequest) returns (GetPeerAccountLogResponse) {
     option (symbolon.authz.v1.privilege) = "account.read";
   }
@@ -111,9 +112,10 @@ message GetPeerAccountLogResponse {
   repeated LogEntry entries = 1;
   // More entries follow within what the caller may read (for a truncated log: before the cut-off).
   bool has_more = 2;
-  // The caller is a former co-member and reads only the prefix up to the moment the two accounts stopped sharing
-  // (spec/05 SH-2a). It says nothing about whether the account's log continued. A server assertion: clients
-  // validate what they receive as always (spec/03 VL-3a) and do not rely on this flag.
+  // The caller reads only a prefix: as a former co-member up to the moment the two accounts stopped sharing (spec/05
+  // SH-2a), or as a member of a vault the account has left up to the end of that membership (SH-2b). It says nothing
+  // about whether the account's log continued. A server assertion: clients validate what they receive as always
+  // (spec/03 VL-3a) and do not rely on this flag.
   bool truncated = 3;
 }
 

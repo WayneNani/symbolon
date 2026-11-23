@@ -78,8 +78,9 @@ type SharingServiceClient interface {
 	// GetPeerAccountLog returns another account's log from from_seq on, if the caller shares a vault or an org with
 	// that account, or that account signed log entries or heads of a vault or org the caller belongs to (an author).
 	// A former co-member (the two stopped sharing any vault and any org) reads only the prefix that existed when they
-	// stopped sharing (truncated, spec/05 SH-2a). Otherwise the account is invisible (NotFound) and the caller cannot
-	// tell whether it exists.
+	// stopped sharing (truncated, spec/05 SH-2a); a member of a vault the account has left reads the prefix that
+	// existed when its membership of that vault ended (SH-2b); where both apply, the longer one. Otherwise the account
+	// is invisible (NotFound) and the caller cannot tell whether it exists.
 	GetPeerAccountLog(context.Context, *connect.Request[v1.GetPeerAccountLogRequest]) (*connect.Response[v1.GetPeerAccountLogResponse], error)
 	// ListVaults returns the vaults in which the server lists the caller as member, with the server-side role.
 	ListVaults(context.Context, *connect.Request[v1.ListVaultsRequest]) (*connect.Response[v1.ListVaultsResponse], error)
@@ -292,8 +293,9 @@ type SharingServiceHandler interface {
 	// GetPeerAccountLog returns another account's log from from_seq on, if the caller shares a vault or an org with
 	// that account, or that account signed log entries or heads of a vault or org the caller belongs to (an author).
 	// A former co-member (the two stopped sharing any vault and any org) reads only the prefix that existed when they
-	// stopped sharing (truncated, spec/05 SH-2a). Otherwise the account is invisible (NotFound) and the caller cannot
-	// tell whether it exists.
+	// stopped sharing (truncated, spec/05 SH-2a); a member of a vault the account has left reads the prefix that
+	// existed when its membership of that vault ended (SH-2b); where both apply, the longer one. Otherwise the account
+	// is invisible (NotFound) and the caller cannot tell whether it exists.
 	GetPeerAccountLog(context.Context, *connect.Request[v1.GetPeerAccountLogRequest]) (*connect.Response[v1.GetPeerAccountLogResponse], error)
 	// ListVaults returns the vaults in which the server lists the caller as member, with the server-side role.
 	ListVaults(context.Context, *connect.Request[v1.ListVaultsRequest]) (*connect.Response[v1.ListVaultsResponse], error)

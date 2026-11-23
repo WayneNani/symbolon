@@ -58,7 +58,7 @@ func peerLog(c *client, of store.ID) error {
 }
 
 // peerPrefix returns how many entries of another account's log c reads and whether the server marks them as the
-// prefix of a former co-member (SH-2a).
+// prefix (a former co-member or a member of a vault the account left, SH-2a, SH-2b).
 func peerPrefix(t *testing.T, c *client, of store.ID) (int, bool) {
 	t.Helper()
 	res := must(c.share.GetPeerAccountLog(context.Background(), req(&symbolonv1.GetPeerAccountLogRequest{AccountId: of[:]})))

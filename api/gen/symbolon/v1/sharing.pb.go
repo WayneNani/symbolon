@@ -90,9 +90,10 @@ type GetPeerAccountLogResponse struct {
 	Entries []*LogEntry            `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
 	// More entries follow within what the caller may read (for a truncated log: before the cut-off).
 	HasMore bool `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
-	// The caller is a former co-member and reads only the prefix up to the moment the two accounts stopped sharing
-	// (spec/05 SH-2a). It says nothing about whether the account's log continued. A server assertion: clients
-	// validate what they receive as always (spec/03 VL-3a) and do not rely on this flag.
+	// The caller reads only a prefix: as a former co-member up to the moment the two accounts stopped sharing (spec/05
+	// SH-2a), or as a member of a vault the account has left up to the end of that membership (SH-2b). It says nothing
+	// about whether the account's log continued. A server assertion: clients validate what they receive as always
+	// (spec/03 VL-3a) and do not rely on this flag.
 	Truncated     bool `protobuf:"varint,3,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

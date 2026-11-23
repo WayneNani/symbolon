@@ -211,6 +211,9 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
   overlay). The password field is the first fillable `input[type=password]` with `autocomplete=current-password`,
   else the first fillable one; the user-name field is the fillable `autocomplete=username` field of the same form,
   else the nearest fillable text, email or tel input before the password field in the same form (or document).
+  Without a password field only an explicit user-name field (`autocomplete=username` or `email`) is filled (the first
+  step of a two-step sign-in). A one-time code goes into the fillable `autocomplete=one-time-code` field, else a
+  fillable text field named like a code, else the focused text field.
 - BX-22 (form target): the content script resolves the `action` of the password field's form and the `formaction`
   of its submit buttons. A `javascript:` target is never filled. A target of another origin than the page is shown in
   the popup ("sendet an …") and filled only after the user confirms exactly that origin; an http target of an https
@@ -263,7 +266,7 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
 Harness rows (06): `TestRule_BX_ServerOutOfPath` (BX-1: the browser packages import no transport), and
 `TestRule_BX_LocalPeer` (BX-11, BX-14, BX-15: a local peer without the key, with a forged commitment, a replayed or
 reordered request, a request of another session). `core/browserext` has golden files of every outer and inner
-message (`testdata/messages.golden`, also parsed by the extension's tests) and fuzz targets for both parsers;
+message (`testdata/messages.golden`, also parsed by the extension's tests) and fuzz targets for the parsers;
 `core/crypto` has vectors (`spec/test-vectors/browser-ext.json`, checked by Go and by the extension's WebCrypto
 code). The host has tests of framing and limits and a fuzz target; the app side is tested with the in-memory server
 over a real socket. Form detection is tested on a corpus of pages (`extension/src/content/corpus`). Model M10

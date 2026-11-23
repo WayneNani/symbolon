@@ -269,6 +269,48 @@ jobs:
       - name: Reproducible build matches the published hashes
         run: ./build.sh --check
 
+  extension:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: extension/.nvmrc
+          package-manager-cache: false
+      - name: Install from the lockfile without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Registry signatures and known vulnerabilities
+        run: |
+          npm audit signatures
+          npm audit --audit-level=moderate
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests with coverage gate
+        run: npm run coverage
+      - name: Build and package for Chromium and Firefox
+        run: npm run zip
+      - name: Manifests request only the permissions of spec/14 BX-29
+        run: |
+          for b in chromium firefox; do
+            perms="$(jq -c '[.permissions[]] | sort' "dist/$b/manifest.json")"
+            test "$perms" = '["activeTab","nativeMessaging","scripting","storage"]'
+            test "$(jq -c '.host_permissions // [] | length' "dist/$b/manifest.json")" = 0
+            test "$(jq -c 'has("externally_connectable")' "dist/$b/manifest.json")" = false
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extension
+          path: extension/dist/symbolon-*.zip
+          if-no-files-found: error
+          retention-days: 7
+
   repo-hygiene:
     runs-on: ubuntu-24.04
     steps:

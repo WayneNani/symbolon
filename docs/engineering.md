@@ -17,10 +17,12 @@ specification in `spec/`.
 | `core/emergency` | Emergency access (spec/12): share envelopes, activation requests, the trustee's release decision with the waiting period on its own clock and the veto, release envelopes, combination (strict package, no I/O) |
 | `core/sshagent` | Read-only SSH agent (spec/09): protocol, session bindings, rules per request, lock, lifetime, confirmation cache (strict package, no operating-system code) |
 | `core/autofill` | Matching of item URLs against the app or web page of an autofill request (spec/04 §1.2 AF-1…AF-7): exact host, port and scheme rules, `androidapp://` ids (strict package, no I/O) |
+| `core/browserext` | Protocol of the browser extension's channel (spec/14): outer and inner messages (strict JSON), callers, sessions with counters, pairing of both sides, rate limits (strict package, no I/O; golden file shared with `extension/`) |
 | `core/importer` | Import and export of foreign formats (spec/11): KDBX, 1pux, Bitwarden, CSV, CXF, PuTTY parsers with limits before allocation, the worker stream and its validation (strict package, no I/O; runs only in the import worker) |
 | `internal/sandbox` | Confinement of the import worker (spec/11 IE-2, IE-3): namespaces, empty root, capabilities, no-new-privs, Landlock, rlimits; system calls per platform file |
 | `internal/agentsock` | Agent transport (spec/09 SA-10, SA-21): socket path and permissions, stale sockets, peer UID check, process hardening, accept loop, probe for a running Symbolon agent; system calls in `internal/agentsock/sysdep`, one file per platform (gobco ≥ 95 % for `internal/agentsock`) |
 | `internal/sshlocal` | Device-local files of the SSH agent (spec/09 SA-7, SA-20, spec/07 CS-11) and the key of a setting, shared by the CLI and the desktop app (gobco ≥ 95 %) |
+| `internal/nmhost` | Native-messaging host of the extension (`cmd/symbolon-nm`, spec/14 §2): framing with limits, schema check of both directions, relay to the app's socket (gobco ≥ 95 %) |
 | `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
 | `testing/harness` | Malicious-server test harness and attack scenarios (spec/06) |
@@ -32,6 +34,7 @@ specification in `spec/`.
 | `internal/keystore` | Key stores of the platform secret (spec/07 §2.4): Secret Service logic over a small interface, explicit file fallback |
 | `desktop/` | Desktop app (own Go module, cgo, Wails v2): shell, D-Bus adapters (Secret Service, logind), CSP headers; built by `make desktop` in a container, checked by `make desktop-check` |
 | `ui/` | Shared React UI of the desktop app and the browser extension (own npm package, see `ui/README.md`) |
+| `extension/` | Browser extension (MV3, own npm package, no runtime dependency; `docs/extension.md`, `make extension`; same supply-chain rules as `ui/`) |
 | `share/` | Recipient page of share links (own npm package, development dependencies only, no runtime dependency; rules and reproducible build in spec/08 §6, §7, `make share-page`, `make share-verify`; same supply-chain rules as `ui/`) |
 
 Everything outside `server/` is Apache-2.0, including `api/`. depguard keeps `server/` out of every import outside

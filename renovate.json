@@ -137,6 +137,15 @@
       "groupName": "share page dependencies"
     },
     {
+      "description": "Browser extension (extension/: development npm packages and extension/.nvmrc, no runtime dependency): releases at least two weeks old, exact versions",
+      "matchFileNames": [
+        "extension/**"
+      ],
+      "minimumReleaseAge": "14 days",
+      "rangeStrategy": "pin",
+      "groupName": "extension dependencies"
+    },
+    {
       "description": "Release and supply-chain tooling is reviewed on its own",
       "matchDepNames": [
         "sigstore/cosign",

@@ -24,6 +24,7 @@ decrypts anything. Everything it shows comes through one typed interface, `Vault
 | `desktop.html`, `src/entries/desktop.tsx` | Entry of the desktop app, built with `npm run build:desktop` into `dist-desktop/` (`docs/desktop.md`) |
 | `src/screens/SetupScreen.tsx`, `src/screens/SyncStatus.tsx` | Setup of a new installation by pairing (code from the backend) and the sync state in the sidebar |
 | `src/backend/ssh-types.ts`, `fake-ssh.ts`, `wails-ssh.ts`, `src/i18n/de-ssh.ts` | The SSH agent of the desktop app (AP 2.12, spec/09 §7): `SshAgentBackend` as the optional `VaultBackend.ssh`, its fake and its Wails implementation, the German texts |
+| `src/backend/browser-types.ts`, `fake-browser.ts`, `wails-browser.ts`, `src/i18n/de-browser.ts`, `src/screens/BrowserPairDialog.tsx`, `BrowserExtensionsView.tsx` | The browser extension's channel of the desktop app (AP 2.4, spec/14): optional `VaultBackend.browser`; the pairing dialog asks for the code the extension shows (never shows it), arms "Koppeln" after a second and eight digits, then shows the code for the extension; the view lists and removes pairings |
 | `src/screens/SshConfirmDialog.tsx`, `SshKeyPanel.tsx`, `SshAgentView.tsx` | The agent's confirmation dialog (shown over the unlocked app), the SSH section of an ssh-key item (fingerprint, copy public key, load always/once, lifetime, unlock on demand) and the "SSH-Agent" view (switch, socket and `~/.ssh/config` hint, signature log) |
 | `src/screens/AdminView.tsx`, `src/backend/fake-admin.ts` | Org administration (spec/13 §4, AP 3.5): quorum and policy, proposals with approve and withdraw, members with devices, invitations, access matrix; `FakeAdmin` with sample orgs |
 
@@ -255,9 +256,9 @@ Purely presentational `cond && 'class'` expressions are single conditions.
   over the bridge); errors `sync.ErrMissing` → `withheld`, `items.ErrIntegrity` → `integrity`, `ResourceExhausted`
   → `quota`. The desktop app purges expired trash on sync (TR-3); `listTrash` only lists.
 - **Security report:** the numbers come from the backend; AP 2.8 computes them (HIBP k-anonymity, weak/reused).
-- **Extension (2.4):** the popup (mockup 7) is a new screen built from the same components on a much smaller backend
-  surface (only the items for the current site); the native-messaging bridge implements that subset. The manifest
-  CSP repeats the policy above; `-webkit-text-security` for masked multi-line fields needs a check in Firefox.
+- **Extension (2.4), done differently:** the extension's popup is not built from these components but is plain DOM
+  in its own package `extension/` (no runtime dependency, about a dozen elements; `docs/extension.md`). This UI only
+  has the app's side: the pairing dialog and the list of paired extensions (`VaultBackend.browser`, below).
 - **Unlock:** `unlock()` triggers the platform method; the lock screen only shows its label. Unlock with a security
   key PIN or a fallback flow needs UI once 2.2 defines it.
 - **English catalogue:** add `src/i18n/en.ts` of type `Messages` and pass it to `<App messages={en} />`.

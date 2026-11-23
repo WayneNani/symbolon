@@ -130,6 +130,13 @@ nie, nur Signaturen.
   Windows Hello: OI-122. Windows (Named Pipe) und macOS: OI-120, OI-121. Git-Signatur und Ziel-Regeln lassen sich in
   der App noch nicht einstellen (OI-123); dafür `symbolon ssh-agent`.
 
+## Browser-Erweiterung (AP 2.4)
+
+Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon/browser.sock` für die Browser-Erweiterung (spec/14,
+`docs/extension.md`). Kopplungen bestätigst du im Dialog der App mit dem Code aus der Erweiterung; die Seitenleiste
+„Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie. Jede Sperre der App beendet alle
+Verbindungen der Erweiterungen.
+
 ## Sicherheitsmodell
 
 - **Ein gebundenes Objekt**, `vaultapp.Bindings`, mit genau den Methoden des UI-Vertrags (Golden-Test). Keine Methode

@@ -72,3 +72,6 @@ func (l Level) String() string {
 
 // NewCmd builds the worker command; ns says whether it will run in new namespaces. Start may call it twice.
 type NewCmd func(ns bool) *exec.Cmd
+
+// RaceEnabled reports a race-detector build, in which no memory limit is set (tests that expect one skip it).
+const RaceEnabled = raceEnabled

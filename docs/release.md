@@ -92,7 +92,8 @@ Von Hand in den Einstellungen des Repos:
 ## Einen Release schneiden
 
 1. Tag `vX.Y.Z` auf dem Kopf des Default-Branches, nachdem `ci` grün ist. `release.yml` baut (mit
-   `SYMBOLON_VERSION=X.Y.Z`, nur der CLI bekommt die Version eingebaut), prüft die Reproduzierbarkeit, erstellt SBOMs,
+   `SYMBOLON_VERSION=X.Y.Z`, nur CLI und `symbolon-nm` bekommen die Version eingebaut) Binaries und die Pakete der
+   Browser-Erweiterung, prüft die Reproduzierbarkeit, erstellt SBOMs,
    cosign-Signaturen, Provenance und den Entwurf.
 2. Offline: `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags (baut mit derselben Version nach
    und vergleicht byte-genau), dann `SHA256SUMS` mit dem Release-Schlüssel signieren und hochladen (die Befehle gibt
@@ -143,6 +144,14 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
   installiert, die neue Version läuft nach einem Neustart. Kein Check in Flatpak, in einem Entwicklungs-Build oder
   mit `SYMBOLON_UPDATE_CHECK=off`. Fehlschläge, die auf einen Angriff oder einen eingefrorenen Mirror deuten, zeigt
   sie an. Die Release-Pipeline baut das Desktop-Binary noch nicht (OI-160); bis dahin hat es die Version `dev`.
+- **Native-Messaging-Host `symbolon-nm`** (Browser-Erweiterung, spec/14): liegt er neben `symbolon` bzw. der
+  Desktop-App oder (für die App) in `~/.local/bin`, wird er gleich danach mit denselben Prüfungen ersetzt (eigener
+  Selbsttest `symbolon-nm --version`, `.previous`, Rückfall). Die Manifeste der Browser zeigen weiter auf denselben
+  Pfad. Scheitert nur der Host, bleibt er auf seiner Version und die Meldung sagt es.
+- **Browser-Erweiterung:** Updates kommen aus den Stores (OI-131, OI-168). Jeder Release enthält
+  `symbolon-chromium.zip` und `symbolon-firefox.zip` (feste Dateizeiten); `scripts/release-verify.sh` baut sie mit
+  der Node-Version aus `extension/.nvmrc` nach und vergleicht sie, und `SHA256SUMS` mit der Offline-Signatur deckt
+  sie ab. Hochgeladen wird genau dieses Paket.
 - **Entwicklungs-Builds** (Version `dev`) werden nie aktualisiert; `update check` zeigt trotzdem die neueste Version.
 - Bis zur Root-Zeremonie ist `internal/update/trust/root.json` leer; dann meldet `update` „no trusted update
   root“. Binaries vor dem ersten Release mit Root müssen einmal von Hand ersetzt werden.

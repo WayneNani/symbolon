@@ -31,11 +31,22 @@ func checkUpdates(ctx context.Context, dir string) {
 	}
 	cfg := update.Config{MetadataURL: os.Getenv("SYMBOLON_UPDATE_URL"), TargetsURL: os.Getenv("SYMBOLON_UPDATE_TARGETS_URL"),
 		StateDir: filepath.Join(dir, "update"), Asset: "symbolon-desktop_" + goruntime.GOOS + "_" + goruntime.GOARCH,
-		Program: "symbolon-desktop", Current: version.Version}
+		Program: "symbolon-desktop", Current: version.Version, Companions: nmHosts()}
 	err := update.Offer(ctx, cfg, updateEvery, executable, dialogs{ctx})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "symbolon-desktop: update check:", err)
 	}
+}
+
+// nmHosts are the places of the browser extension's native-messaging host (spec/14) that are updated with the
+// app: next to the app and where scripts/install-native-host.sh looks first (~/.local/bin).
+func nmHosts() []update.Companion {
+	asset := "symbolon-nm_" + goruntime.GOOS + "_" + goruntime.GOARCH
+	out := []update.Companion{{Asset: asset, Program: "symbolon-nm", Path: "symbolon-nm"}}
+	if h, err := os.UserHomeDir(); err == nil {
+		out = append(out, update.Companion{Asset: asset, Program: "symbolon-nm", Path: filepath.Join(h, ".local", "bin", "symbolon-nm")})
+	}
+	return out
 }
 
 func executable() (string, error) {

@@ -67,6 +67,15 @@ type Config struct {
 	Getenv func(string) string
 	// SelfTest runs "<path> --version" and returns its output (default: exec with a 20 s timeout).
 	SelfTest func(ctx context.Context, path string) (string, error)
+	// Companions are programs of the same release installed with this one (the native-messaging host
+	// symbolon-nm, spec/14): each that exists at its path is updated after the program, with the same checks.
+	Companions []Companion
+}
+
+// Companion is another program of the release: its asset, its name (for the self-test) and where it is installed
+// (a relative path is relative to the directory of the updated program).
+type Companion struct {
+	Asset, Program, Path string
 }
 
 // Updater checks and applies updates.
@@ -193,19 +202,57 @@ func (u *Updater) Apply(ctx context.Context, st *Status, exe string) error {
 	if err := st.repo.VerifyRelease(rel, sums, sig); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(exe), "."+filepath.Base(exe)+".update-*")
+	if err := u.replace(ctx, rel.Asset, exe, u.cfg.Program, rel.Version.String()); err != nil {
+		return err
+	}
+	done := map[string]bool{exe: true}
+	for _, c := range u.cfg.Companions {
+		if !filepath.IsAbs(c.Path) {
+			c.Path = filepath.Join(filepath.Dir(exe), c.Path)
+		}
+		if done[c.Path] {
+			continue
+		}
+		done[c.Path] = true
+		if err := u.companion(ctx, st, rel, sums, sig, c); err != nil {
+			return fmt.Errorf("update: %s %s is installed, but %s was not updated: %w", u.cfg.Program, rel.Version, c.Path, err)
+		}
+	}
+	return nil
+}
+
+// companion updates a companion program that is installed and part of the release.
+func (u *Updater) companion(ctx context.Context, st *Status, rel tuf.Release, sums, sig []byte, c Companion) error {
+	if _, err := os.Stat(c.Path); err != nil {
+		return nil
+	}
+	t, ok := st.repo.Target("v" + rel.Version.String() + "/" + c.Asset)
+	if !ok {
+		return nil
+	}
+	crel := rel
+	crel.Asset = t
+	if err := st.repo.VerifyRelease(crel, sums, sig); err != nil {
+		return err
+	}
+	return u.replace(ctx, t, c.Path, c.Program, rel.Version.String())
+}
+
+// replace downloads a target next to path and installs it there (UP-11, UP-13).
+func (u *Updater) replace(ctx context.Context, t tuf.Target, path, program, version string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".update-*")
 	if err != nil {
-		return fmt.Errorf("update: cannot write next to %s (install it where you can write, or use your package manager): %w", exe, err)
+		return fmt.Errorf("update: cannot write next to %s (install it where you can write, or use your package manager): %w", path, err)
 	}
 	defer os.Remove(tmp.Name()) //nolint:errcheck // gone after a successful rename
-	err = u.download(ctx, rel.Asset, tmp)
+	err = u.download(ctx, t, tmp)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return err
 	}
-	return u.install(ctx, exe, tmp.Name(), rel.Version.String())
+	return u.install(ctx, path, tmp.Name(), program, version)
 }
 
 // fetchTarget downloads a small release file into memory and checks it against its target.
@@ -235,7 +282,7 @@ func (u *Updater) download(ctx context.Context, t tuf.Target, w io.Writer) error
 }
 
 // install replaces exe with the verified file tmp (UP-13).
-func (u *Updater) install(ctx context.Context, exe, tmp, version string) error {
+func (u *Updater) install(ctx context.Context, exe, tmp, program, version string) error {
 	info, err := os.Stat(exe)
 	if err != nil {
 		return err
@@ -243,7 +290,7 @@ func (u *Updater) install(ctx context.Context, exe, tmp, version string) error {
 	if err := os.Chmod(tmp, info.Mode().Perm()|0o100); err != nil {
 		return err
 	}
-	if err := u.selfTest(ctx, tmp, version); err != nil {
+	if err := u.selfTest(ctx, tmp, program, version); err != nil {
 		return err
 	}
 	prev := exe + ".previous"
@@ -256,7 +303,7 @@ func (u *Updater) install(ctx context.Context, exe, tmp, version string) error {
 	if err := os.Rename(tmp, exe); err != nil {
 		return err
 	}
-	if err := u.selfTest(ctx, exe, version); err != nil {
+	if err := u.selfTest(ctx, exe, program, version); err != nil {
 		if rerr := os.Rename(prev, exe); rerr != nil {
 			return fmt.Errorf("%w; restoring %s from %s failed: %w", err, exe, prev, rerr)
 		}
@@ -273,12 +320,12 @@ func removeIfExists(path string) error {
 	return err
 }
 
-func (u *Updater) selfTest(ctx context.Context, path, version string) error {
+func (u *Updater) selfTest(ctx context.Context, path, program, version string) error {
 	out, err := u.cfg.SelfTest(ctx, path)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrSelfTest, err)
 	}
-	if strings.TrimSpace(out) != u.cfg.Program+" "+version {
+	if strings.TrimSpace(out) != program+" "+version {
 		return fmt.Errorf("%w: it reports %q", ErrSelfTest, strings.TrimSpace(out))
 	}
 	return nil

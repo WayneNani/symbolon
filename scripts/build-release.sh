@@ -24,7 +24,8 @@ if [ -z "$toolchain" ]; then
 fi
 
 # SYMBOLON_VERSION (the release tag without "v"; release.yml and scripts/release-verify.sh set it) is embedded
-# into the client binary only (internal/version, read by `symbolon version` and the updater, spec/16). The server
+# into the client binaries only (symbolon, symbolon-nm; internal/version, read by --version and the updater,
+# spec/16). The server
 # binaries never get it, so they stay byte-identical to the ones of the image build, which does not set it.
 version="${SYMBOLON_VERSION:-}"
 case "$version" in
@@ -39,8 +40,12 @@ export GOTOOLCHAIN="$toolchain" CGO_ENABLED=0 GOFLAGS="-mod=readonly${RELEASE_GO
 mkdir -p "$out"
 for pkg in "$@"; do
   ldflags='-s -w -buildid='
-  if [ "$pkg" = cmd/symbolon ] && [ -n "$version" ]; then
-    ldflags="$ldflags -X github.com/WayneNani/symbolon/internal/version.Version=$version"
+  if [ -n "$version" ]; then
+    case "$pkg" in
+      cmd/symbolon | cmd/symbolon-nm)
+        ldflags="$ldflags -X github.com/WayneNani/symbolon/internal/version.Version=$version"
+        ;;
+    esac
   fi
   go build -trimpath -buildvcs=false -ldflags="$ldflags" -o "$out/$(basename "$pkg")" "./$pkg"
 done

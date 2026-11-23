@@ -27,8 +27,8 @@ those packages as of that run; core/logs, core/sync and core/health re-run after
 | core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (637 mutants after AP 3.5, 3 timeouts counted as killed) | 7 |
 | core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.4 % (2536 mutants) | 40 (28 guards and error paths, 12 others; +3 flaky) |
 | core/emergency (AP 3.6) | 90.7 % (23 of 248) | 97.2 % | 6 |
-| core/tuf (AP 2.10, 2026-11-24) | 86.3 % (120 of 879) | 99.3 % (677 mutants) | 5 (+1 flaky) |
-| core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 99.4 % (170 mutants, one memory-killed) | 0 |
+| core/tuf (AP 2.10, 2026-11-24) | 86.3 % (120 of 879) | 99.1 % (677 mutants) | 6 (#372 flaky in one run) |
+| core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 100.0 % (170 mutants, one memory-killed) | 0 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder

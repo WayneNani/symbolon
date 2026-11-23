@@ -137,7 +137,11 @@ refresh and nothing derived from it is used.
 - UP-13 (installation): the verified binary is written next to the running one (same directory, so the rename is
   atomic), gets the old mode, and MUST pass a self-test (`<binary> --version` prints `<program> <version>`) before it
   replaces anything. The old binary is kept as `<binary>.previous` (hard link), the new one is renamed over the old
-  one, and the self-test runs again; if it fails, `<binary>.previous` is renamed back. A binary the user cannot write
+  one, and the self-test runs again; if it fails, `<binary>.previous` is renamed back. Companion programs of the
+  same release (the native-messaging host `symbolon-nm`, spec/14) that are installed next to the program, or for the
+  desktop app in `~/.local/bin`, are replaced the same way right after it, after the same checks (their asset must be
+  listed in the signed `SHA256SUMS` with its target's hash); a failure leaves the companion at its version and is
+  reported. A binary the user cannot write
   (a package manager's, `/usr/bin`) is not touched: the user is told to update through the package manager.
 - UP-14 (consent): `symbolon update check` only reports. `symbolon update apply` asks `[y/N]` (anything but `y` is
   no; `--yes` for scripts). The desktop app checks at most once a day, 30 s after the start (`SYMBOLON_UPDATE_CHECK=off`
@@ -151,10 +155,11 @@ refresh and nothing derived from it is used.
 |---|---|---|---|
 | CLI, Linux amd64/arm64 | GitHub release asset `symbolon_linux_<arch>`, `symbolon update` | §5, §6 | implemented |
 | Desktop, Linux (binary) | asset `symbolon-desktop_linux_amd64`, dialog | §5, §6 | client implemented; the release pipeline does not build the desktop binary yet (OI-160) |
+| Native-messaging host `symbolon-nm`, Linux | asset `symbolon-nm_linux_<arch>`, replaced with the CLI or the desktop app (companion, UP-13) | §5, §6 | implemented; manifests stay as `scripts/install-native-host.sh` wrote them (the path does not change) |
 | Desktop, Linux (Flatpak) | own Flatpak repository or bundle, later Flathub | Flatpak (OSTree GPG signature of the repository) | manifest `packaging/flatpak/`; no in-app update in the sandbox (`FLATPAK_ID` set: check and apply skipped); OI-161 |
 | Desktop, macOS / Windows | notarised DMG / Authenticode-signed MSI with the same TUF client | §5, §6 + platform signature | OI-166, OI-167 (accounts and certificates) |
 | Android | F-Droid or an own F-Droid repository first (reproducible APK), Play later | the store / the APK signature key | OI-90 |
-| Browser extensions | the stores (Chrome Web Store, AMO, Edge) | the stores | OI-168 |
+| Browser extensions | the stores (Chrome Web Store, AMO, Edge) install and update them; the release carries `symbolon-{chromium,firefox}.zip`, rebuilt and compared by the owner and covered by `SHA256SUMS`, so the uploaded package can be checked against the signed release | the stores (and anyone comparing the store package with the release asset) | packages in the release: implemented; store submission OI-131, OI-168 |
 | Server | container image by digest, `docs/betrieb.md` "Upgrade" | operator (cosign, offline signature) | unchanged; no auto-update of servers |
 
 ## 8. Key rotation and compromise

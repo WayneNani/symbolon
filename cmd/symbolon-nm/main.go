@@ -13,9 +13,15 @@ import (
 
 	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/nmhost"
+	"github.com/WayneNani/symbolon/internal/version"
 )
 
 func main() {
+	// The self-test of the updater (spec/16 UP-13); a browser never starts the host with this single argument.
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		os.Stdout.WriteString("symbolon-nm " + version.Version + "\n") //nolint:errcheck // nothing to do on failure
+		return
+	}
 	_ = agentsock.Harden() // not dumpable (09 SA-21): the host relays ciphertext only, but costs nothing
 	path, err := agentsock.BrowserPath(os.Getenv, runtime.GOOS)
 	h := nmhost.Host{Args: os.Args[1:], Browser: browserProgram(), In: os.Stdin, Out: os.Stdout,

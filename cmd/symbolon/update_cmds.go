@@ -76,7 +76,10 @@ func updateConfig(e *env) (update.Config, error) {
 	}
 	return update.Config{MetadataURL: e.getenv("SYMBOLON_UPDATE_URL"), TargetsURL: e.getenv("SYMBOLON_UPDATE_TARGETS_URL"),
 		StateDir: filepath.Join(state, "symbolon", "update"), Asset: "symbolon_" + runtime.GOOS + "_" + runtime.GOARCH,
-		Program: "symbolon", Current: version.Version, Getenv: e.getenv, Now: e.now}, nil
+		Program: "symbolon", Current: version.Version, Getenv: e.getenv, Now: e.now,
+		// The native-messaging host of the browser extension, if it is installed next to the CLI (spec/14).
+		Companions: []update.Companion{{Asset: "symbolon-nm_" + runtime.GOOS + "_" + runtime.GOARCH,
+			Program: "symbolon-nm", Path: "symbolon-nm"}}}, nil
 }
 
 func updateCheck(ctx context.Context, e *env) (*update.Updater, *update.Status, error) {
@@ -125,8 +128,8 @@ func updateApply(ctx context.Context, e *env, yes bool) error {
 		return err
 	}
 	if !yes {
-		answer, err := e.line(fmt.Sprintf("Install symbolon %s over %s (the current binary is kept as %s.previous)? [y/N] ",
-			st.Latest, exe, exe))
+		answer, err := e.line(fmt.Sprintf("Install symbolon %s over %s (and symbolon-nm next to it, if installed; the "+
+			"current binaries are kept as .previous)? [y/N] ", st.Latest, exe))
 		if errors.Is(err, errInput) {
 			answer, err = "", nil
 		}

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Owner step between the release workflow and publishing (spec/review-draft0.md H6b, docs/betrieb.md):
 # downloads the draft release <tag>, checks SHA256SUMS against the assets and the cosign signature against the
-# release workflow's identity, rebuilds the binaries locally from the tagged commit and compares them byte for
-# byte. Only if everything matches it prints the command for the offline signature with the hardware key.
+# release workflow's identity, rebuilds the binaries and the browser extension packages locally from the tagged
+# commit and compares them byte for byte (needs node of extension/.nvmrc for the packages). Only if everything matches it prints the command for the offline signature with the hardware key.
 #
 # Usage: scripts/release-verify.sh <tag>      (clean checkout of exactly that tag; needs gh, cosign, sha256sum)
 # Output and the downloaded assets: out/release-verify/<tag>/
@@ -58,11 +58,23 @@ for asset in "$dir"/assets/symbolon*_linux_*; do
     fail=1
   fi
 done
+echo "== rebuilding the browser extension packages (npm ci --ignore-scripts, npm run zip) and comparing"
+want_node="v$(cat extension/.nvmrc)"
+if [ "$(node --version)" != "$want_node" ]; then
+  echo "warning: node $(node --version), the release uses $want_node (extension/.nvmrc)" >&2
+fi
+(cd extension && npm ci --ignore-scripts >/dev/null && npm run zip >/dev/null)
+for z in symbolon-chromium.zip symbolon-firefox.zip; do
+  if ! cmp -s "extension/dist/$z" "$dir/assets/$z"; then
+    echo "MISMATCH: extension/dist/$z differs from the release asset" >&2
+    fail=1
+  fi
+done
 if [ "$fail" -ne 0 ]; then
   echo "release-verify: the release binaries are NOT reproducible from $tag; do not sign" >&2
   exit 1
 fi
-echo "release-verify: all binaries are byte-identical to the local build of $tag"
+echo "release-verify: all binaries and extension packages are byte-identical to the local build of $tag"
 echo "image: $(cat "$dir/assets/symbolon-server-image.txt") (its digest is covered by SHA256SUMS)"
 cat <<EOF
 

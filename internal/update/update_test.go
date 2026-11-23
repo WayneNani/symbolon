@@ -20,7 +20,10 @@ import (
 
 var t0 = time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 
-const asset = "symbolon_linux_amd64"
+const (
+	asset   = "symbolon_linux_amd64"
+	nmAsset = "symbolon-nm_linux_amd64"
+)
 
 // fixture is a repository with releases 1.0.0 and 1.1.0, a TLS mirror and an installed 1.0.0.
 type fixture struct {
@@ -40,7 +43,8 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{repo: tuftest.New(t, t0), hits: map[string]int{}}
 	f.repo.AddRelease("1.0.0", map[string][]byte{asset: binary("1.0.0")})
-	f.repo.AddRelease("1.1.0", map[string][]byte{asset: binary("1.1.0"), "symbolon_linux_arm64": binary("1.1.0")})
+	f.repo.AddRelease("1.1.0", map[string][]byte{asset: binary("1.1.0"), "symbolon_linux_arm64": binary("1.1.0"),
+		nmAsset: []byte("symbolon-nm 1.1.0\n")})
 	f.repo.Publish()
 	f.srv = httptest.NewTLSServer(f.repo.Handler(f.hits))
 	t.Cleanup(f.srv.Close)
@@ -463,5 +467,56 @@ func TestExecVersion(t *testing.T) {
 	}
 	if out != "symbolon 1--version\n" {
 		t.Fatalf("%q", out)
+	}
+}
+
+func TestCompanions(t *testing.T) {
+	f := newFixture(t)
+	nm := filepath.Join(filepath.Dir(f.exe), "symbolon-nm")
+	other := filepath.Join(t.TempDir(), "symbolon-nm")
+	for _, p := range []string{nm, other} {
+		if err := os.WriteFile(p, []byte("symbolon-nm 1.0.0\n"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.cfg.Companions = []Companion{
+		{Asset: nmAsset, Program: "symbolon-nm", Path: "symbolon-nm"},
+		{Asset: nmAsset, Program: "symbolon-nm", Path: nm},                                          // the same again
+		{Asset: nmAsset, Program: "symbolon-nm", Path: other},                                       // elsewhere
+		{Asset: nmAsset, Program: "symbolon-nm", Path: filepath.Join(t.TempDir(), "missing")},       // not installed
+		{Asset: "symbolon-other_linux_amd64", Program: "symbolon-other", Path: f.exe + ".previous"}, // not released
+		{Asset: asset, Program: "symbolon", Path: "symbolon"},                                       // the program itself
+	}
+	u, st := f.check(t)
+	if err := u.Apply(context.Background(), st, f.exe); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{nm, other} {
+		if got := content(t, p); got != "symbolon-nm 1.1.0\n" {
+			t.Fatalf("%s: %q", p, got)
+		}
+		if got := content(t, p+".previous"); got != "symbolon-nm 1.0.0\n" {
+			t.Fatalf("%s.previous: %q", p, got)
+		}
+	}
+	if content(t, f.exe) != string(binary("1.1.0")) {
+		t.Fatal("program not updated")
+	}
+
+	// A companion that fails its self-test: the program is updated, the companion keeps its version, the error
+	// says so.
+	f = newFixture(t)
+	nm = filepath.Join(filepath.Dir(f.exe), "symbolon-nm")
+	if err := os.WriteFile(nm, []byte("symbolon-nm 1.0.0\n"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	f.cfg.Companions = []Companion{{Asset: nmAsset, Program: "symbolon-nm-wrong", Path: "symbolon-nm"}}
+	u, st = f.check(t)
+	err := u.Apply(context.Background(), st, f.exe)
+	if !errors.Is(err, ErrSelfTest) || !strings.Contains(err.Error(), "was not updated") {
+		t.Fatal(err)
+	}
+	if content(t, f.exe) != string(binary("1.1.0")) || content(t, nm) != "symbolon-nm 1.0.0\n" {
+		t.Fatal("wrong state after a failed companion")
 	}
 }

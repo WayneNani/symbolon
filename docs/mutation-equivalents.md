@@ -253,6 +253,9 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 - items/sshkey.go:139 #1008 ROR `n == 0` → `n <= 0` (`fieldOf`): a counter that starts at 0 and only increases.
 
+- sshagent/agent.go:432 #185 ROR `fwd == 1` → `fwd >= 1` (`(*Agent).bind`, 2.11b): values above 1 are refused
+  before (`fwd > 1`), so only 0 and 1 reach the comparison.
+
 ## gremlins
 
 `make mutation` (gremlins, `.gremlins.yaml`), until the CI is switched to gomutant. State: 2026-11-22.

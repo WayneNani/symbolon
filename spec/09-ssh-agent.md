@@ -159,7 +159,9 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   with a hint (no fallback to `/tmp`). Inside Flatpak (`FLATPAK_ID` set): `$XDG_RUNTIME_DIR/app/$FLATPAK_ID/
   symbolon/ssh-agent.sock`. macOS: `~/.symbolon/s/agent.sock` (no spaces; at most 104 bytes). The directory is
   created with mode 0700 and must be a directory owned by the user with mode 0700 (not a symlink); the socket is
-  created under umask 0177 and has mode 0600. An existing path is replaced only if it is a socket that no process
+  created inside that directory and then set to mode 0600 (decision beyond the plan: no `umask` around `bind`,
+  because the umask is process-wide and would change the mode of files other goroutines create at the same time;
+  the 0700 directory keeps other users out until the `chmod`). An existing path is replaced only if it is a socket that no process
   answers (`Lstat`, then a connection attempt); a live socket stops the start. Every accepted connection is checked
   with `SO_PEERCRED` (Linux) or `getpeereid` (macOS): a peer with another UID is closed without an answer.
   Windows (2.12): named pipe with `FILE_FLAG_FIRST_PIPE_INSTANCE`, DACL for the user only, owner check.

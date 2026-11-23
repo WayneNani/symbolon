@@ -237,3 +237,12 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   other than the account log and the personal vault.
 - CS-8: a client never deletes its state because the server says so; deleting local state is a user action on the
   device (sign out, remove device).
+
+## 9. SSH agent files (09, phase 2)
+
+- CS-11: a device that runs an SSH agent keeps two more files beside the state, both encrypted as in CS-2 with
+  `file` = `"ssh-agent"` (the device's key settings, 09 SA-7) and `"ssh-log"` (the local signature log, 09 SA-20),
+  each stored as `{v: 1, counter, sealed}` with its own write counter (CS-4) that the decrypted content repeats.
+  They are never uploaded and are not part of a handover: which keys a device loads is that device's decision.
+  A file that does not open (other holder, other name, other counter, tampered) stops the agent; a missing file is
+  an empty one.

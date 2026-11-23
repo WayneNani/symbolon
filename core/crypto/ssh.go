@@ -505,11 +505,13 @@ const (
 // SSHSignData is the evaluated content of a sign request.
 type SSHSignData struct {
 	Kind SSHSignKind
-	// Userauth: session identifier, user, the public key algorithm and blob, and the host key (hostbound only).
+	// Userauth: session identifier, user, the public key algorithm and blob, whether the method is
+	// publickey-hostbound-v00@openssh.com and then the server host key.
 	SessionID []byte
 	User      string
 	KeyAlg    string
 	KeyBlob   []byte
+	Hostbound bool
 	HostKey   []byte
 	// SSHSIG: the namespace.
 	Namespace string
@@ -593,7 +595,7 @@ func classifyUserauth(b []byte) (SSHSignData, error) {
 	d.KeyAlg = string(r.str())
 	d.KeyBlob = r.str()
 	if method == sshMethodHostPK {
-		d.HostKey = r.str()
+		d.Hostbound, d.HostKey = true, r.str()
 	}
 	if !r.done() {
 		return SSHSignData{}, ErrSSHSignData

@@ -17,7 +17,7 @@ import (
 
 // SSH keys in the vault (spec/09, AP 2.11a): symbolon ssh-key generate|import|export|public|list.
 
-const sshKeyUsage = "ssh-key generate|import|export|public|list"
+const sshKeyUsage = "ssh-key generate|import|export|public|list|load|unload|log"
 
 // rsaWarnBits is the RSA size below which import warns (SA-2).
 const rsaWarnBits = 3072
@@ -29,7 +29,7 @@ func cmdSSHKey(ctx context.Context, e *env, args []string) error {
 	}
 	sub := map[string]func(context.Context, *env, []string) error{
 		"generate": sshKeyGenerate, "import": sshKeyImport, "export": sshKeyExport, "public": sshKeyPublic,
-		"list": sshKeyList,
+		"list": sshKeyList, "load": sshKeyLoad, "unload": sshKeyUnload, "log": sshKeyLog,
 	}
 	if f, ok := sub[args[0]]; ok {
 		return f(ctx, e, args[1:])

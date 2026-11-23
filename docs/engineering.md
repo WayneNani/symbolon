@@ -14,6 +14,8 @@ specification in `spec/`.
 | `core/sync` | Client-side sync state, freshness (rollback/fork detection) |
 | `core/sharelink` | External share links (spec/08): link format, key schedule, meta and content, Create/Opener (strict package) |
 | `core/health` | Password health (spec/10): strength estimate, reuse via keyed hashes, Pwned Passwords range parser and encrypted cache, TOTP/passkey site list (strict package, no I/O; the range request is an injected fetcher) |
+| `core/sshagent` | Read-only SSH agent (spec/09): protocol, session bindings, rules per request, lock, lifetime, confirmation cache (strict package, no operating-system code) |
+| `internal/agentsock` | Agent transport (spec/09 SA-10, SA-21): socket path and permissions, stale sockets, peer UID check, process hardening; system calls in `internal/agentsock/sysdep`, one file per platform (gobco ≥ 95 % for `internal/agentsock`) |
 | `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
 | `testing/harness` | Malicious-server test harness and attack scenarios (spec/06) |
@@ -30,7 +32,10 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
 
 - **Standard library first.** A new third-party dependency needs a written reason in the PR and must be small,
   maintained and widely used. Approved list: `spec/review-draft0.md` A15 (`golang.org/x/crypto`, `github.com/fxamacker/cbor/v2`,
-  `filippo.io/edwards25519`; test-only `pgregory.net/rapid`).
+  `filippo.io/edwards25519`; test-only `pgregory.net/rapid`). `golang.org/x/sys` (already indirect) is a direct
+  dependency of `internal/agentsock/sysdep` only, for `SO_PEERCRED`/`getpeereid`, `PR_SET_DUMPABLE` and
+  `RLIMIT_CORE` of the SSH agent (spec/09 SA-10, SA-21); `golang.org/x/crypto/ssh` is used only in `core/crypto`
+  and `golang.org/x/crypto/ssh/agent` nowhere (depguard).
 - Crypto primitives are imported **only** in `core/crypto` (enforced by depguard). No `math/rand`.
 - No reflection-based magic, no code generation at runtime, no `unsafe`, no cgo in `core/`.
 - Parsers of untrusted input (CBOR, logs, blobs, imports) must reject unknown fields, enforce size limits before

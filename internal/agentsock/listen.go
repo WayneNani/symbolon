@@ -1,0 +1,137 @@
+package agentsock
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"path/filepath"
+
+	"github.com/WayneNani/symbolon/core/sshagent"
+	"github.com/WayneNani/symbolon/internal/agentsock/sysdep"
+)
+
+// Listener accepts connections of the own user only.
+type Listener struct {
+	ln  *net.UnixListener
+	uid int
+	// Rejected is called for every connection of another user before it is closed (nil: ignored).
+	Rejected func(sshagent.Peer)
+}
+
+// Listen creates the socket at path (SA-10) on Linux and macOS (elsewhere the peer check fails, 2.12): the directory is created with mode 0700 and must be a directory of
+// this user with mode 0700 (not a symlink); an existing path is replaced only if it is a socket nobody answers;
+// the socket gets mode 0600. The process umask is not changed (it is process-wide and would affect every other
+// goroutine); until the chmod, the 0700 directory keeps other users out.
+func Listen(path string) (*Listener, error) {
+	return listen(path, os.Getuid())
+}
+
+func listen(path string, uid int) (*Listener, error) {
+	if err := privateDir(filepath.Dir(path), uid); err != nil {
+		return nil, err
+	}
+	if err := removeStale(path); err != nil {
+		return nil, err
+	}
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return nil, err
+	}
+	ln.SetUnlinkOnClose(true)
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
+	return &Listener{ln: ln, uid: uid}, nil
+}
+
+// privateDir creates dir (mode 0700) if needed and checks that it is a directory of uid with mode 0700.
+func privateDir(dir string, uid int) error {
+	_ = os.MkdirAll(dir, 0o700) // a failure shows in the Lstat below
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("%w: %s is not a directory", ErrUnsafe, dir)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		return fmt.Errorf("%w: %s has mode %o, want 0700", ErrUnsafe, dir, fi.Mode().Perm())
+	}
+	return ownedBy(fi, uid, dir)
+}
+
+// ownedBy checks the owner of a file.
+func ownedBy(fi fs.FileInfo, uid int, name string) error {
+	if sysdep.Owner(fi) != uid {
+		return fmt.Errorf("%w: %s belongs to another user", ErrUnsafe, name)
+	}
+	return nil
+}
+
+// removeStale removes a socket at path that no process answers; a live socket is ErrRunning, anything else at the
+// path is ErrUnsafe.
+func removeStale(path string) error {
+	fi, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if fi.Mode().Type() != fs.ModeSocket {
+		return fmt.Errorf("%w: %s exists and is not a socket", ErrUnsafe, path)
+	}
+	c, err := net.Dial("unix", path)
+	if err == nil {
+		_ = c.Close()
+		return ErrRunning
+	}
+	return os.Remove(path)
+}
+
+// Accept returns the next connection of the own user and its peer. Connections of other users are closed without
+// an answer (SO_PEERCRED, getpeereid).
+func (l *Listener) Accept() (*net.UnixConn, sshagent.Peer, error) {
+	for {
+		c, err := l.ln.AcceptUnix()
+		if err != nil {
+			return nil, sshagent.Peer{}, err
+		}
+		p, err := peerOf(c)
+		if err == nil {
+			if p.UID == l.uid {
+				return c, p, nil
+			}
+			l.reject(p)
+		}
+		_ = c.Close()
+	}
+}
+
+func (l *Listener) reject(p sshagent.Peer) {
+	if l.Rejected != nil {
+		l.Rejected(p)
+	}
+}
+
+// Close closes the listener and removes the socket.
+func (l *Listener) Close() error { return l.ln.Close() }
+
+// peerOf returns the credentials of the peer of a connection.
+func peerOf(c *net.UnixConn) (sshagent.Peer, error) {
+	raw, _ := c.SyscallConn() // fails only for a nil connection; Control reports a closed one
+	var p sshagent.Peer
+	var perr error
+	if err := raw.Control(func(fd uintptr) {
+		p.UID, p.PID, p.Program, perr = sysdep.PeerCred(int(fd))
+	}); err != nil {
+		return sshagent.Peer{}, err
+	}
+	return p, perr
+}
+
+// Harden hardens the agent process (SA-21): not dumpable and RLIMIT_CORE 0 on Linux, RLIMIT_CORE 0 on macOS.
+func Harden() error { return sysdep.Harden() }

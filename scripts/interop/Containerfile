@@ -1,0 +1,8 @@
+# Interop tests of the SSH agent (spec/09 §7) with Debian's OpenSSH and Git. Test-only image, built by
+# scripts/interop-ssh.sh --container; nothing of it is shipped.
+FROM docker.io/library/debian:13
+RUN export DEBIAN_FRONTEND=noninteractive \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends openssh-server openssh-client git \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /run/sshd

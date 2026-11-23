@@ -388,6 +388,33 @@ symbolon ssh-key export laptop --out ~/.ssh/laptop                     # nur nac
 - `export` schreibt das OpenSSH-Format, mit der Passphrase des Eintrags, falls es eine gibt. Eine Kopie lässt sich
   nicht zurückholen: Wer einen geteilten Schlüssel entzieht, muss ihn rotieren (`authorized_keys` anpassen).
 
+### SSH-Agent
+
+Symbolon hat einen eigenen, nur lesenden Agenten: Schlüssel verlassen den Prozess nie, nur Signaturen. Welche
+Schlüssel er anbietet, entscheidet jedes Gerät selbst (`ssh-key load`); der Tresor lädt nichts.
+
+```sh
+symbolon ssh-key load laptop                         # Standard: Bestätigung pro Nutzung, keine Weiterleitung
+symbolon ssh-key load laptop --no-confirm --namespace git --host /etc/ssh/ssh_host_ed25519_key.pub
+symbolon ssh-key unload laptop
+SSH_ASKPASS=/usr/bin/ssh-askpass symbolon ssh-agent --timeout 8h   # Vordergrund; gibt SSH_AUTH_SOCK aus
+symbolon ssh-key log                                 # lokales Signatur-Protokoll (90 Tage, nur auf dem Gerät)
+```
+
+- Socket: `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock` (Verzeichnis 0700, Socket 0600, nur der eigene Nutzer, geprüft
+  per `SO_PEERCRED`); unter macOS `~/.symbolon/s/agent.sock`.
+- Bestätigung: über `SSH_ASKPASS` wie bei `ssh-agent -c` (30 s, dann abgelehnt). Ohne `SSH_ASKPASS` lädt der Agent
+  nur Schlüssel mit `--no-confirm`. Achtung: Bei der CLI schützt die Askpass-Abfrage nicht gegen Schadprogramme
+  unter dem eigenen Nutzer (die können `SSH_ASKPASS` selbst setzen); das leistet erst die Desktop-App (2.12).
+- Clients ohne `session-bind` (OpenSSH vor 8.9, PuTTY, JGit, Go-Werkzeuge): Anmeldungen brauchen immer eine
+  Bestätigung, Schlüssel mit `--host`/`--ca` werden für sie nie benutzt.
+- Signaturen nur für Anmeldungen und SSHSIG (`ssh-keygen -Y sign`, Git) in erlaubten Namespaces; RSA nie mit SHA-1
+  (außer `--allow-sha1`).
+- Der Agent synchronisiert alle 5 Minuten (`--sync`) und vor einer Signatur, wenn das Intervall abgelaufen ist.
+  Verliert das Gerät den Zugriff auf einen Tresor, sind dessen Schlüssel danach weg; bei Rollback oder Fork sperrt
+  der Agent. `--timeout` sperrt und beendet ihn. Ein Schlüssel, den jemand im Eintrag austauscht, wird erst nach
+  erneutem `ssh-key load` geladen.
+
 ## Grenzen in Phase 1
 
 - **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft; Kopplung und Maschinen laufen

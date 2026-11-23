@@ -586,12 +586,12 @@ func TestClassifySSHSignData(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d.Kind != SSHSignUserauth || d.User != "git" || d.KeyAlg != SSHTypeEd25519 || string(d.KeyBlob) != "key" ||
-		d.HostKey != nil || len(d.SessionID) != 32 {
+		d.HostKey != nil || d.Hostbound || len(d.SessionID) != 32 {
 		t.Fatalf("%+v", d)
 	}
 	hb := goodUserauth()
 	hb.method, hb.withHost, hb.host = sshMethodHostPK, true, []byte("host")
-	if d, err := ClassifySSHSignData(hb.bytes()); err != nil || string(d.HostKey) != "host" {
+	if d, err := ClassifySSHSignData(hb.bytes()); err != nil || string(d.HostKey) != "host" || !d.Hostbound {
 		t.Fatalf("hostbound: %+v %v", d, err)
 	}
 	for _, alg := range []struct {

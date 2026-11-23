@@ -24,8 +24,9 @@ func writeKey(t *testing.T, text, pub string) string {
 	return path
 }
 
-// lineOf returns the line of out that starts with prefix.
-func lineOf(t *testing.T, out, prefix string) string {
+// keyLine returns the authorized_keys line in the output of generate or import.
+func keyLine(t *testing.T, out string) string {
+	const prefix = "ssh-ed25519 "
 	t.Helper()
 	for _, l := range strings.Split(out, "\n") {
 		if strings.HasPrefix(l, prefix) {
@@ -43,7 +44,7 @@ func TestSSHKeyGenerateExport(t *testing.T) {
 	a.initAccount("alice")
 
 	out := a.must("", "ssh-key", "generate", "--title", "laptop", "--comment", "alice@example.org")
-	line := lineOf(t, out, "ssh-ed25519 ")
+	line := keyLine(t, out)
 	if !strings.HasSuffix(line, " alice@example.org") || !strings.Contains(out, "SHA256:") {
 		t.Fatalf("generate: %q", out)
 	}
@@ -139,7 +140,7 @@ func TestSSHKeyImport(t *testing.T) {
 		b := mustKey(t)
 		p := writeKey(t, b.MarshalOpenSSH("", nil), pub(b))
 		out := a.must("", "ssh-key", "import", p, "--title", "k"+string(rune('a'+i)))
-		if lineOf(t, out, "ssh-ed25519 ") != b.AuthorizedKey("") {
+		if keyLine(t, out) != b.AuthorizedKey("") {
 			t.Fatalf("pub %d: %q", i, out)
 		}
 	}
@@ -148,7 +149,7 @@ func TestSSHKeyImport(t *testing.T) {
 	noErr(t, err)
 	out = a.must("", "ssh-key", "import", writeKey(t, c.MarshalOpenSSH("", nil), c.AuthorizedKey("pub")), "--title", "c",
 		"--comment", "given")
-	if lineOf(t, out, "ssh-ed25519 ") != c.AuthorizedKey("given") {
+	if keyLine(t, out) != c.AuthorizedKey("given") {
 		t.Fatalf("comment: %q", out)
 	}
 

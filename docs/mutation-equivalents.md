@@ -15,7 +15,7 @@ those packages as of that run.
 
 | Package | Before | After | Survivors after (all equivalent) |
 |---|---|---|---|
-| core/crypto | 95.8 % (27 of 639) | 98.3 % (723 mutants since CAEAD-GCM and PBKDF2, ids of 2026-11-23) | 12 |
+| core/crypto | 95.8 % (27 of 639) | 98.3 % (723 mutants since CAEAD-GCM and PBKDF2, ids of 2026-11-23); 97.7 % after AP 3.7 (2117 mutants) | 12; 49 after AP 3.7 |
 | core/cbor | 87.8 % (5 of 41) | 95.1 % | 2 |
 | core/text | 100.0 % (0 of 9) | 100.0 % | 0 |
 | core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants) | 19 |
@@ -256,6 +256,34 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 - sshagent/agent.go:432 #185 ROR `fwd == 1` → `fwd >= 1` (`(*Agent).bind`, 2.11b): values above 1 are refused
   before (`fwd > 1`), so only 0 and 1 reach the comparison.
+
+### core/crypto, import primitives (AP 3.7)
+
+`make gomutant GOMUTANT_DIRS=core/crypto` after AP 3.7: 97.7 % (2117 mutants, 49 survivors, of them 31 in the new files
+`argon2.go`, `kdbx.go`, `legacy.go`, `ppk.go`). PPK files are checked against an independent writer in the test
+(`ppk_known_test.go`), so that the key derivation, the MAC input and the line format of `ppk.go` are not tested
+against themselves. Guards and error paths that survive are equivalent:
+
+- kdbx.go:75 #790 ROR `rounds > MaxAESKDFRounds` → `>=`: a test at exactly the limit would run 2·10⁹ AES block
+  operations; the limit above it is tested.
+- kdbx.go:133 #821 ROR `ConstantTimeCompare(...) != 1` → `< 1` (`EqualMAC`): it returns only 0 or 1.
+- legacy.go:71 #923 ROR `len(data)%aesBlock != 0` → `> 0` and 83 #939 ROR `n == 0` → `n <= 0`: a remainder and a
+  byte are never negative.
+- legacy.go:164 #1033, #1035, #1037 and 165 #1038 (the size bound of `CheckPasskeyKey`): a PKCS#8 key above 512
+  bytes that parses is an RSA key or another refused type, so the type switch refuses it with the same
+  `ErrPasskeyKey`; the bound only spares parsing a large input.
+- ppk.go:144 #1167 and 400 #1326 ROR `version == 2` → `<= 2`, `version == 3` → `>= 3`: only versions 2 and 3 get
+  past `ParsePPK`.
+- ppk.go:219 #1206 SBR (`ppkRestOK`, a truncated private blob): the components read as zero values, which never
+  match the public key (Ed25519 seed, ECDSA scalar, RSA `Validate`), so the key is refused with `ErrSSHKey`.
+- ppk.go:296 #1254 ROR `r.pos >= len(r.lines)` → `==`: the position grows by one line at a time.
+- ppk.go:328 #1273 ROR `r.pos+n > len(r.lines)` → `>=`: a blob that ends at the last line leaves no line for the
+  following field, which then fails.
+
+The other survivors are loop bounds that cannot be passed (`index < segments`, `i < argonBlockLength`,
+`i < len(pt)` → `!=`), `n < blake2b.Size` → `<=` (BLAKE2b-512 and a 64-byte BLAKE2b are the same function),
+`i+0` → `i-0`, wiping the AES-KDF state, the salsa buffer growing earlier, and the random padding and line
+wrapping of the test writer `MarshalPPK`.
 
 ### core/importer (AP 3.7)
 

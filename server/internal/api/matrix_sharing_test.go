@@ -3,6 +3,9 @@ package api_test
 import (
 	"context"
 	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/server/internal/auth"
@@ -40,7 +43,32 @@ func sharingCalls(t *testing.T, e *env, owner, reader, writer, stranger *client,
 		}
 		return uint64(seq + 1), hash
 	}
+	proposal := func() []byte {
+		id := randBytes(16)
+		must(owner.relay.PutOrgProposal(ctx, req(&symbolonv1.PutOrgProposalRequest{OrgId: org[:], ProposalId: id,
+			Payload: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})))
+		return id
+	}
+	held := proposal()
 	return map[string]call{
+		"PutOrgProposal for the owner's org": {"symbolon.v1.OrgRelayService.PutOrgProposal", func(ctx context.Context, p *client) error {
+			_, err := p.relay.PutOrgProposal(ctx, req(&symbolonv1.PutOrgProposalRequest{OrgId: org[:], ProposalId: randBytes(16),
+				Payload: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}))
+			return err
+		}},
+		"PutOrgApproval of the owner's proposal": {"symbolon.v1.OrgRelayService.PutOrgApproval", func(ctx context.Context, p *client) error {
+			_, err := p.relay.PutOrgApproval(ctx, req(&symbolonv1.PutOrgApprovalRequest{OrgId: org[:], ProposalId: held,
+				Payload: []byte{2}}))
+			return err
+		}},
+		"ListOrgProposals of the owner's org": {"symbolon.v1.OrgRelayService.ListOrgProposals", func(ctx context.Context, p *client) error {
+			_, err := p.relay.ListOrgProposals(ctx, req(&symbolonv1.ListOrgProposalsRequest{OrgId: org[:]}))
+			return err
+		}},
+		"DeleteOrgProposal of an owner's proposal": {"symbolon.v1.OrgRelayService.DeleteOrgProposal", func(ctx context.Context, p *client) error {
+			_, err := p.relay.DeleteOrgProposal(ctx, req(&symbolonv1.DeleteOrgProposalRequest{OrgId: org[:], ProposalId: proposal()}))
+			return err
+		}},
 		"GetPeerAccountLog of the reader's account": {"symbolon.v1.SharingService.GetPeerAccountLog", func(ctx context.Context, p *client) error {
 			_, err := p.share.GetPeerAccountLog(ctx, req(&symbolonv1.GetPeerAccountLogRequest{AccountId: reader.account[:]}))
 			return err

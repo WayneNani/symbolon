@@ -67,7 +67,11 @@ var invariants = []struct{ name, sql string }{
 		          -- gate and link helpers the sign-in, recovery and log policies call, the deletion trigger
 		          'emergency_open', 'emergency_linked', 'create_emergency_setup', 'delete_emergency_setup',
 		          'list_emergency_shares', 'create_emergency_request', 'list_emergency_requests',
-		          'veto_emergency_request', 'put_emergency_release', 'list_emergency_releases', 'emergency_forget'])
+		          'veto_emergency_request', 'put_emergency_release', 'list_emergency_releases', 'emergency_forget',
+		          -- org proposal relay (spec/13 §2): writes with their own admin checks and limits, the bounded purge,
+		          -- the clean-up when a member leaves
+		          'put_org_proposal', 'put_org_approval', 'delete_org_proposal', 'purge_org_proposals',
+		          'org_member_left_relay'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},

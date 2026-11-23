@@ -120,6 +120,9 @@ func NewHandler(cfg Config) http.Handler {
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewEmergencyServiceHandler(emergencyServer{s}, opts...)
 		},
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewOrgRelayServiceHandler(orgRelayServer{s}, opts...)
+		},
 	}
 	if cfg.ShareLinks {
 		mounts = append(mounts, func() (string, http.Handler) {

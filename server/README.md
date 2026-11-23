@@ -166,6 +166,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | SharingService | GetPeerAccountLog | account.read |
 | | ListVaults, GetVaultEnvelopes, GetOrgLog, ListOrgs, ListOrgInvites | vault.read |
 | | SetVaultMember, PutVaultEnvelope, CreateOrg, AppendOrgLogEntry, SetOrgMember, CreateOrgInvite, RedeemOrgInvite | vault.write |
+| OrgRelayService (org owners and admins, spec/13 §2) | PutOrgProposal, PutOrgApproval, DeleteOrgProposal | vault.write |
+| | ListOrgProposals | vault.read |
 | ShareLinkService (only with `SYMBOLON_SHARE_DIR`) | CreateShareLink, RevokeShareLink | account.write |
 | | ListShareLinks | account.read |
 | | OpenShareLink | public (own rate limit, 10 failures lock a share) |
@@ -259,6 +261,10 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | CreateOrgInvite for the owner's org | sign-in | allow | deny | deny | deny | deny | deny |
 | ListOrgInvites of the owner's org | sign-in | allow | allow | allow | allow | deny | deny |
 | RedeemOrgInvite of an owner's invitation | sign-in | allow | deny | allow | allow | allow | deny |
+| PutOrgProposal for the owner's org | sign-in | allow | deny | deny | deny | deny | deny |
+| PutOrgApproval of the owner's proposal | sign-in | allow | deny | deny | deny | deny | deny |
+| ListOrgProposals of the owner's org | sign-in | allow | allow | deny | deny | deny | deny |
+| DeleteOrgProposal of an owner's proposal | sign-in | allow | deny | deny | deny | deny | deny |
 | CreateShareLink for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | ListShareLinks of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | RevokeShareLink of an owner's share link | sign-in | allow | deny | absent | absent | absent | deny |

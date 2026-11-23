@@ -107,6 +107,7 @@ type client struct {
 	privacy symbolonv1connect.PrivacyServiceClient
 	attach  symbolonv1connect.AttachmentServiceClient
 	emerg   symbolonv1connect.EmergencyServiceClient
+	relay   symbolonv1connect.OrgRelayServiceClient
 
 	genesisHash []byte
 }
@@ -130,6 +131,7 @@ func (c *client) connect() {
 	c.privacy = symbolonv1connect.NewPrivacyServiceClient(hc, c.e.srv.URL)
 	c.attach = symbolonv1connect.NewAttachmentServiceClient(hc, c.e.srv.URL)
 	c.emerg = symbolonv1connect.NewEmergencyServiceClient(hc, c.e.srv.URL)
+	c.relay = symbolonv1connect.NewOrgRelayServiceClient(hc, c.e.srv.URL)
 }
 
 // registerMachine registers a fresh machine for the client's account and returns its id and keys.

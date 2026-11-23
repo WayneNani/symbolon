@@ -49,8 +49,8 @@ func TestBuilder(t *testing.T) {
 	f := newBuilder(items.TypeFile)
 	f.field(items.KindText, "URL", "x")
 	f.field(items.KindPassword, "", "y")
-	if f.p.Notes != "URL: x\n\npassword: y" || len(f.p.Fields) != 0 {
-		t.Fatalf("file notes %q", f.p.Notes)
+	if f.notesText() != "URL: x\n\npassword: y" || len(f.p.Fields) != 0 {
+		t.Fatalf("file notes %q", f.notesText())
 	}
 	// fallback titles
 	for in, want := range map[string]string{"https://h.example/x": "h.example", "%%": "Imported item", "relative": "Imported item"} {
@@ -83,7 +83,7 @@ func TestEmpty(t *testing.T) {
 		func(b *builder) { b.p.TOTP = &items.TOTP{} },
 		func(b *builder) { b.p.Passkey = &items.Passkey{} },
 		func(b *builder) { b.atts = []Attachment{{}} },
-		func(b *builder) { b.p.Notes = "n" },
+		func(b *builder) { b.notes = []string{"n"} },
 	}
 	for i, c := range cases {
 		b := newBuilder(items.TypeLogin)

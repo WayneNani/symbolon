@@ -25,7 +25,7 @@ func TestBuilderBoundaries(t *testing.T) {
 	if b.p.Fields[0].Label != "L" || len(b.p.Tags) != 2 || b.p.Tags[0] != exact || b.p.Tags[1] != strings.Repeat("y", items.MaxTag) {
 		t.Fatalf("tags %d", len(b.p.Tags))
 	}
-	if b.p.Notes != "n" || len(b.p.Fields) != 1 {
+	if b.notesText() != "n" || len(b.p.Fields) != 1 {
 		t.Fatal("note or empty otp")
 	}
 	r := &Result{}

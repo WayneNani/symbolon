@@ -119,7 +119,9 @@ worker runs; the parser checks the format again.
   decoding. 1pux: ≤ 10 000 zip entries, `export.data` ≤ 64 MiB, every file ≤ 256 MiB by its declared size and read
   through archive/zip, which stops at the declared size and checks it and the CRC; ≤ 512 MiB uncompressed data over
   the archive (a zip bomb stops there); only the methods store and deflate; entry names with `..`, absolute paths or
-  backslashes are refused. CSV: ≤ 64 columns, RFC 4180 quoting, every row as wide as the header. Every import: ≤
+  backslashes are refused. CSV: ≤ 64 columns, RFC 4180 quoting, every row as wide as the header. Within one item the parser stops adding URLs, tags,
+  fields and notes once they exceed their item limit (the item is skipped), so that a file with millions of values
+  in one item costs linear time. Every import: ≤
   100 000 records (items, skips, hints), ≤ 384 MiB of attachment data (attachments beyond are skipped and reported).
 - IE-9 (validation): every item is encoded and parsed back as a reader would (`items.ParsePlain`: canonical, within
   the schema and limits of 04 IT-10…IT-12, text valid UTF-8 in NFC, EN-4) and must be of a known type, without

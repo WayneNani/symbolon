@@ -119,9 +119,17 @@ func FuzzBitwarden(f *testing.F) {
 }
 
 func FuzzCXF(f *testing.F) {
-	pk, _ := crypto.GenerateSSHKey(crypto.SSHKindECDSA)
-	ssh, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
-	f.Add(cxfDoc(&testing.T{}, pk.PKCS8(), ssh.PKCS8()))
+	// small seeds: the fuzzer minimises every new input, which takes long for a large one
+	for _, s := range []string{
+		`{"version":{"major":1},"accounts":[{"items":[{"title":"t","scope":{"urls":["https://e.example"]},"credentials":[` +
+			`{"type":"basic-auth","username":{"fieldType":"string","value":"u"}},` +
+			`{"type":"totp","secret":"JBSWY3DP","period":30,"digits":6,"algorithm":"sha1"}]}]}]}`,
+		`{"version":{"major":1},"accounts":[{"collections":[{"title":"c","items":[{"item":"aQ"}]}],"items":[{"id":"aQ",` +
+			`"title":"n","credentials":[{"type":"note","content":{"fieldType":"string","value":"x"}},` +
+			`{"type":"custom-fields","fields":[{"fieldType":"concealed-string","value":"s"}]}]}]}]}`,
+	} {
+		f.Add([]byte(s))
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		r, err := Parse(FormatCXF, data, fuzzOpts(nil))
 		checkResult(t, r, err)

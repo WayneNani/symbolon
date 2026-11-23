@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -168,5 +169,48 @@ func TestStreamDropGuards(t *testing.T) {
 		if _, err := ReadStream(bytes.NewReader(b), lim); !errors.Is(err, ErrStream) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// TestHostileVolume: a file with very many URLs, tags, fields or notes in one item is handled in linear time and the
+// item is skipped (the builder stops adding once a list is over its limit).
+func TestHostileVolume(t *testing.T) {
+	const n = 200_000
+	urls := make([]string, n)
+	tags := make([]string, n)
+	creds := make([]any, 0, 2*n)
+	for i := range n {
+		urls[i] = "https://h" + strings.Repeat("x", i%7) + itoaT(i%100) + ".example/" + string(rune('a'+i%26))
+		tags[i] = "t" + itoaT(i%100) + string(rune('a'+i%26)) + strings.Repeat("y", i%5)
+	}
+	for range n {
+		creds = append(creds, map[string]any{"type": "note", "content": map[string]any{"fieldType": "string", "value": "n"}},
+			map[string]any{"type": "custom-fields", "fields": []any{map[string]any{"fieldType": "string", "value": "v"}}})
+	}
+	doc, _ := json.Marshal(map[string]any{"version": map[string]any{"major": 1}, "accounts": []any{map[string]any{
+		"items": []any{map[string]any{"title": "Huge", "scope": map[string]any{"urls": urls}, "tags": tags, "credentials": creds}}}}})
+	start := time.Now()
+	r := mustParse(t, FormatCXF, doc, opts(""))
+	if time.Since(start) > 20*time.Second {
+		t.Fatalf("took %v", time.Since(start))
+	}
+	if len(r.Items) != 0 || !hasNote(r.Skips, "Huge", SkipLimits) {
+		t.Fatalf("%d items, %+v", len(r.Items), r.Skips)
+	}
+	b := newBuilder(items.TypeLogin)
+	for i := range items.MaxFields + 5 {
+		b.field(items.KindText, "", "v"+itoaT(i%100))
+	}
+	for i := range items.MaxURLs + 5 {
+		b.url("https://u" + itoaT(i) + ".example")
+	}
+	for i := range items.MaxTags + 5 {
+		b.tag("tag" + itoaT(i%100) + string(rune('a'+i%26)))
+	}
+	b.note(strings.Repeat("n", items.MaxPlain+1))
+	b.note("more")
+	if len(b.p.Fields) != items.MaxFields+1 || len(b.p.URLs) != items.MaxURLs+1 || len(b.p.Tags) != items.MaxTags+1 ||
+		len(b.notes) != 1 {
+		t.Fatalf("%d %d %d %d", len(b.p.Fields), len(b.p.URLs), len(b.p.Tags), len(b.notes))
 	}
 }

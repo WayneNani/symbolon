@@ -36,6 +36,10 @@ var urlTypes = []string{items.TypeLogin, items.TypeTOTP, items.TypeAPIKey}
 type builder struct {
 	p    items.Plain
 	atts []Attachment
+	// notes are the paragraphs of the notes and their total length; finish joins them (appending to a string
+	// one by one would be quadratic for a hostile file with many notes)
+	notes    []string
+	notesLen int
 }
 
 func newBuilder(typ string) *builder { return &builder{p: items.Plain{Type: typ}} }
@@ -57,6 +61,9 @@ func (b *builder) field(kind, label, value string) {
 	if !items.AllowsKind(b.p.Type, kind) {
 		label = labelOr(label, kind)
 		kind = fallbackKind(kind)
+	}
+	if len(b.p.Fields) > items.MaxFields {
+		return // already too many: the item is skipped, and a hostile file stays linear
 	}
 	b.p.Fields = append(b.p.Fields, items.Field{Kind: kind, Label: label, Value: value})
 }
@@ -87,6 +94,9 @@ func (b *builder) url(s string) {
 		b.field(items.KindText, labelURL, s)
 		return
 	}
+	if len(b.p.URLs) > items.MaxURLs {
+		return // already too many: the item is skipped, and the duplicate check stays linear
+	}
 	if slices.Contains(b.p.URLs, s) {
 		return
 	}
@@ -105,6 +115,9 @@ func (b *builder) tag(s string) {
 	if len(s) > items.MaxTag {
 		return
 	}
+	if len(b.p.Tags) > items.MaxTags {
+		return // already too many (see url)
+	}
 	if slices.Contains(b.p.Tags, s) {
 		return
 	}
@@ -117,10 +130,11 @@ func (b *builder) note(s string) {
 	if s == "" {
 		return
 	}
-	if b.p.Notes != "" {
-		b.p.Notes += "\n\n"
+	if b.notesLen > items.MaxPlain {
+		return // already too long: the item is skipped
 	}
-	b.p.Notes += s
+	b.notes = append(b.notes, s)
+	b.notesLen += len(s) + 2
 }
 
 // otp sets the TOTP configuration from an otpauth URI or a base32 secret (IE-11). Login and totp items carry it;
@@ -155,6 +169,7 @@ func (b *builder) totp(t *items.TOTP, label, value string) {
 // finish returns the item, or the reason it cannot be imported: no content, or a value beyond the item limits
 // (checked by encoding it and parsing it back as the writer's parent will, IE-9).
 func (b *builder) finish(r *Result) {
+	b.p.Notes = b.notesText()
 	if b.empty() {
 		r.skip(b.p.Title, SkipEmpty)
 		return
@@ -174,6 +189,9 @@ func (b *builder) finish(r *Result) {
 		r.Items = append(r.Items, Item{Plain: &b.p, Attachments: b.atts})
 	}
 }
+
+// notesText returns the notes paragraphs separated by blank lines.
+func (b *builder) notesText() string { return strings.Join(b.notes, "\n\n") }
 
 // empty reports whether the item carries nothing worth importing.
 func (b *builder) empty() bool {
@@ -195,7 +213,7 @@ func (b *builder) empty() bool {
 	if len(b.atts) > 0 {
 		return false
 	}
-	return b.p.Notes == ""
+	return len(b.notes) == 0
 }
 
 // fallbackTitle is the first URL's host or "Imported item".

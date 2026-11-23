@@ -124,7 +124,7 @@ blob    = CAEAD-GCM.Seal(K, "share", meta, CBOR(content))           # 01 §4: n(
 ## 5. Server (SL-10 … SL-16)
 
 Connect service `symbolon.v1.ShareLinkService` (api/symbolon/v1/sharelink.proto), table `app.share_links` with RLS
-and FORCE (migration 00010).
+and FORCE (migration 00007).
 
 | RPC | Privilege | Effect |
 |---|---|---|

@@ -62,3 +62,30 @@ func FuzzCheckNFC(f *testing.F) {
 		}
 	})
 }
+
+func TestNFC(t *testing.T) { // EN-4, writers
+	for name, tc := range map[string]struct {
+		in, want string
+		ok       bool
+	}{
+		"empty":       {"", "", true},
+		"ascii":       {"pass word ", "pass word ", true},
+		"decomposed":  {"Grüße", "Grüße", true},
+		"precomposed": {"Grüße", "Grüße", true},
+		"invalid":     {string([]byte{0xff}), "", false},
+	} {
+		got, err := NFC(tc.in)
+		if tc.ok != (err == nil) {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+		if err != nil && !errors.Is(err, ErrNotNFC) {
+			t.Fatalf("%s: wrong error %v", name, err)
+		}
+		if got != tc.want {
+			t.Fatalf("%s: NFC = %q, want %q", name, got, tc.want)
+		}
+		if err == nil && CheckNFC(got) != nil {
+			t.Fatalf("%s: result not NFC", name)
+		}
+	}
+}

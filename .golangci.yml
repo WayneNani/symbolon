@@ -34,6 +34,10 @@ linters:
               desc: "signatures only via core/crypto"
             - pkg: crypto/hkdf
               desc: "key derivation only via core/crypto"
+            - pkg: crypto/pbkdf2
+              desc: "password KDF only via core/crypto (share links, spec/08 §3)"
+            - pkg: crypto/aes
+              desc: "AES only via core/crypto (CAEAD-GCM)"
         forge-only-for-vectors:
           files: ["$all", "!**/internal/testvectors/**", "!**/core/crypto/**"]
           deny:

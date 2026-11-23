@@ -268,3 +268,26 @@ func TestVectorsFingerprint(t *testing.T) {
 		return nil
 	})
 }
+
+func TestVectorsCAEADGCM(t *testing.T) {
+	runVectors(t, "caead-gcm.json", func(t *testing.T, in, out map[string]string) error {
+		key, ad := unhex(t, in["key"]), unhex(t, in["ad"])
+		if out == nil {
+			_, err := CAEADGCMOpen(key, in["label"], ad, unhex(t, in["sealed"]))
+			return err
+		}
+		sealed, err := caeadGCMSealNonce(key, in["label"], ad, unhex(t, in["pt"]), unhex(t, in["nonce"]))
+		if err != nil {
+			return err
+		}
+		eqHex(t, "sealed", sealed, out["sealed"])
+		eqHex(t, "commitment", sealed[GCMNonceSize:GCMNonceSize+CommitmentSize], out["commitment"])
+		eqHex(t, "ct", sealed[GCMNonceSize+CommitmentSize:], out["ct"])
+		pt, err := CAEADGCMOpen(key, in["label"], ad, sealed)
+		if err != nil {
+			return err
+		}
+		eqHex(t, "pt", pt, in["pt"])
+		return nil
+	})
+}

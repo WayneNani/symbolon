@@ -28,6 +28,26 @@ func FuzzCAEADOpen(f *testing.F) {
 	})
 }
 
+func FuzzCAEADGCMOpen(f *testing.F) {
+	ad := []byte{0xa1, 0x61, 0x76, 0x01}
+	sealed, err := CAEADGCMSeal(fuzzKey, "share", ad, []byte("plaintext"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(sealed, ad)
+	f.Add(sealed[:GCMOverhead], []byte{})
+	f.Add([]byte{}, []byte{})
+	f.Fuzz(func(t *testing.T, in, ad []byte) {
+		pt, err := CAEADGCMOpen(fuzzKey, "share", ad, in)
+		if err != nil {
+			return
+		}
+		if len(pt) != len(in)-GCMOverhead {
+			t.Fatalf("plaintext length %d for input %d", len(pt), len(in))
+		}
+	})
+}
+
 func FuzzUnwrap(f *testing.F) {
 	w, err := Wrap(fuzzKey, "ak", []byte{0xa0}, fuzzKey)
 	if err != nil {

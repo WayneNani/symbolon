@@ -110,7 +110,7 @@ set-policy body = { policy: { * text => any }, optional: [ text ] }    # optiona
   | `device_storage` | `"any"` \| `"hardware"` | `"any"` | `hardware`: only devices whose own authority record has storage class `hardware` (02 DV-2) use the org's vaults |
   | `ssh_confirm` | bool | false | SSH keys of org vaults always need a confirmation per use in the agent (09 SA-6; the org can only tighten, S7) |
   | `breach_check` | bool | true | false: passwords of org vaults never take part in the breach check (10 §5: no range query for them) |
-  | `export` | bool | true | false: org vaults are left out of every export (`account export`, 05 §15.2), and the client says so |
+  | `export` | bool | true | false: org vaults are left out of every export (`account export`, 05 §15.2; `export --format cxf\|csv`, 11 IE-20), and the client says so |
   | `admin_access` | bool | false | true: the org's owners and admins hold role `admin` in every org vault (PO-7) |
 
 - PO-3 (strict values): the value of a known key must decode strictly to its schema and range, otherwise the entry

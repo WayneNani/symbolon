@@ -96,6 +96,10 @@ func (x *device) exportVaults(name string) ([]importer.ExportVault, error) {
 	}
 	var out []importer.ExportVault
 	for _, v := range ids {
+		if why := x.exportBlocked(v); why != "" {
+			fmtNotice(x.e, fmt.Sprintf("vault %s is left out of the export: %s (13 PO-6)", x.vaultName(v), why))
+			continue
+		}
 		es, err := x.entries(v)
 		if err != nil {
 			return nil, err

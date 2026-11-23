@@ -243,6 +243,8 @@ func TestTeamPolicyEnforcement(t *testing.T) {
 	a.must("pw\npw\n", "share-link", "create", "db", "--vault", "ops", "--password", "--expires", "1d", "--views", "2")
 	r := a.run("plaintext\n", "account", "export", "--plaintext", "--out", a.home+"/export.json")
 	hasAll(t, "export", r.err, "vault ops is left out of the export")
+	r = a.run("plaintext\n", "export", "--format", "csv", "--out", a.home+"/export.csv")
+	hasAll(t, "csv export", r.err, "vault ops is left out of the export")
 	w.pwned.counts["password"] = 5
 	r = a.run("", "health")
 	if strings.Contains(r.out, "exposed") {

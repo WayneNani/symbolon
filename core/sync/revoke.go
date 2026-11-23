@@ -75,7 +75,7 @@ func (e *Engine) revokeOne(ctx context.Context, t RevocationTransport, authority
 	if errors.Is(err, ErrNotFound) {
 		return true, nil
 	}
-	return err == nil, err
+	return true, err // on an error the caller keeps the revocation
 }
 
 func idKey(id ID) []byte { return id[:] }

@@ -76,6 +76,33 @@ func TestRevokeRemoved(t *testing.T) {
 	}
 }
 
+// TestRevokeRemovedSaveFails: a failing state write fails staging, and a revocation whose progress cannot be
+// written stays staged, in memory too (it is repeated; the server answers "not found" to a repeated one).
+func TestRevokeRemovedSaveFails(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("laptop")
+	y := x.pair("phone")
+	fs := &failingStore{Store: x.store}
+	cfg := x.config()
+	cfg.Store = fs
+	e, err := sync.Open(cfg)
+	ok(t, err)
+	x.e = e
+	ok(t, e.StageRevocations([]logs.ID{y.holder}))
+	ok(t, e.SyncVaultLog(w.ctx, x.vault))
+	out, err := x.d.RemoveAndRotate(logs.ReasonRemoval, e.VaultLog(x.vault), y.holder)
+	ok(t, err)
+	ok(t, e.Publish(w.ctx, out))
+	fs.save = errBoom
+	want(t, e.StageRevocations([]logs.ID{logs.NewID()}), errBoom)
+	_, err = e.RevokeRemoved(w.ctx, &revoker{})
+	want(t, err, errBoom)
+	fs.save = nil
+	if !slices.Equal(e.Revocations(), []logs.ID{y.holder}) {
+		t.Fatalf("pending after the failed write: %v", e.Revocations())
+	}
+}
+
 // TestDecodeStateRevocations: the staged revocations of a state are sorted ids without duplicates (07 §2).
 func TestDecodeStateRevocations(t *testing.T) {
 	s, err := sync.DecodeState(sampleState(t).Encode())

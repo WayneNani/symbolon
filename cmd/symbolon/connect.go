@@ -32,6 +32,12 @@ type Conn interface {
 	GrantMachine(ctx context.Context, vault, machine logs.ID) error
 	// PutMachineEnvelope stores the machine's TK envelope of a vault-log entry.
 	PutMachineEnvelope(ctx context.Context, vault, machine logs.ID, logSeq uint64, envelope []byte) (uint64, error)
+	// CreateShareLink stores a share link of the account (spec/08 §5).
+	CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier []byte) error
+	// ListShareLinks returns the account's share links as the server reports them.
+	ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error)
+	// RevokeShareLink ends a share link of the account at the server.
+	RevokeShareLink(ctx context.Context, id logs.ID) error
 }
 
 // Anon is the transport without a session (public operations) plus the machine rendezvous.

@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 8 min (M3b ≈ 6 min, M4 ≈ 2 min, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 8 min (M6 under 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -35,7 +35,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M3c | Fork resolution under the rules before the security review (sanity) | `m3-fork-old-rules.pv` | done; both attacks of the review reproduced |
 | M4 | Authorities, recovery codes, AK rotation, head confirmation (C1, 05 §3.1, 07 §4) | `m4-authorities-recovery.pv` | done; F1 fix (head confirmation) and F2 fix (bind over genesis entry hash) proved; L1/L2 kept as the residual full-loss limit |
 | M5 | Vault removal and epochs (05 §9, G7) | `m5-epochs.pv` | done, all properties proved; frozen writer kept as the stated limit (HD-9) |
-| M6 | External share link (05 §11) | – | planned (before AP 2.7): secrecy without `K_link`; with password, link alone insufficient |
+| M6 | External share link (08, 05 §12) | `m6-share-link.pv` | done, all properties proved; offline guessing with link **and** ciphertext kept as the stated limit (W3); sanity attacks S1–S3 found as expected |
 | M7 | Request link (05 §12) | – | planned (before request links): secrecy given the fragment-pinned key; explicit non-property: sender authenticity |
 
 ## Common abstractions and why they are adequate
@@ -249,6 +249,35 @@ Model-specific choices: as M2 for SC and `tk_commit`; the writer's vault log is 
 before the rotation only the honest admin signs); the item key IK (IK-1) is folded into TK (an IK wrapped under TK
 is as secret as TK). Readers' rejection of old-epoch revisions after a head that references the rotation (HD-4,
 IT-6) is a head-chain property tested in the harness (`TestRule_H1_HeadOrdering`, `TestRule_G7_RemovedMember`).
+
+## M6 — external share link (`m6-share-link.pv`)
+
+Protocol as in 08 §2–§5: the sender derives `K ‖ A = HKDF(K_link [‖ PBKDF2(pw, id)], id, "share-key" ‖ mode)`,
+uploads `(id, meta, CAEAD-GCM(K, "share", meta, content), V = H("share-access" ‖ A))` to the server and gives the
+link `(mode, id, K_link)` to the recipient over a private channel (the URL fragment, out of band) and the password over
+another. The recipient sends `(id, A)` to the server, receives `(meta, blob)` from it, checks `meta.id` and the mode
+and opens with the meta as AD. The server is the attacker: it gets every upload and every `A`, and answers the
+recipient with anything it likes.
+
+| ID | Query | Result |
+|---|---|---|
+| C1 | `attacker(Cplain)`: content of a link without password secret against server and network | true |
+| C2 | `attacker(Cpwleak)`: content secret when the password leaks (only `K_link` protects it) | true |
+| C3 | `attacker(Clink)`: content of a password link secret when the **link** leaks (the password is a strong name here) | true |
+| A1 | `Accepted(id, meta, x) ==> Created(id, meta, x)`: the recipient accepts only the sender's meta and content for exactly that id (integrity, authenticity, no replay of another link) | true |
+| W1 | `weaksecret pwW1`: the server alone (meta, blob, `V`, every `A`) cannot test password guesses offline | true |
+| W2 | `weaksecret pwW2`: a link holder facing the **honest** server (which answers only to the right `A`; the recipient's request runs over TLS) cannot test guesses offline | true |
+| W3 | `weaksecret pwW3`: link holder **and** ciphertext/`V` can test guesses offline | false (documented limit: one PBKDF2 run of 600 000 iterations per guess) |
+| S1 | sanity: a "password" link whose key ignores the password falls to the link alone | false (attack, as expected) |
+| S2 | sanity: a verifier over the password alone (`V = H(P)`) lets the server test guesses offline | false (attack, as expected) |
+| S3 | sanity: without the meta as AD the server changes expiry or view limit undetected | false (attack, as expected) |
+| R1 | reachability of acceptance (plain and leaked-link scenarios, honest server of W2) | reachable |
+
+Model-specific choices: weak secrets are checked for **offline** guessing only (ProVerif's `weaksecret`); online
+guessing against the honest server is bounded by the lock after 10 failures (SL-12) and the rate limit (SL-15),
+which the symbolic model does not count. Expiry, view limits and revocation are server-enforced only (SL-3) and are
+deliberately not properties. Not modelled: the page itself (a malicious server can serve a page that exfiltrates
+`K_link`, the accepted risk of 08 §1), content padding, the CBOR encodings (injective, as in every model).
 
 ## Findings
 

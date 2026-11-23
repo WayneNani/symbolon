@@ -6,6 +6,9 @@
 // (8 open pairings per account, 10 recovery fetches per account and hour). It never inspects content, so honest
 // flows succeed and every lie is the harness's doing.
 //
+// Share links (spec/08 §5) follow server/: strict meta, expiry, view limit, deletion with the last view, lock after
+// 10 wrong access secrets, revocation by the owner (sharelink.go).
+//
 // Sharing (phase 2) follows server/ as well: another account's log is readable only for co-members of a vault or
 // org and for authors of log entries and heads in the caller's vaults and orgs; org logs are read by org members and
 // written by org owners and admins; vault and org membership is a mirror that clients set (a new vault member must
@@ -129,6 +132,7 @@ type Server struct {
 	rdv     map[logs.ID]*rendezvous
 	orgs    map[logs.ID]*org
 	owners  map[logs.ID]logs.ID // machine id → owner account (RegisterMachine)
+	links   map[logs.ID]*shareLink
 	cursor  uint64
 }
 
@@ -136,7 +140,7 @@ type Server struct {
 func New(now func() uint64) *Server {
 	return &Server{now: now, logs: map[logs.LogID][]record{}, vaults: map[logs.ID]*vault{}, accts: map[logs.ID]*acct{},
 		handles: map[string]logs.ID{}, rdv: map[logs.ID]*rendezvous{}, orgs: map[logs.ID]*org{},
-		owners: map[logs.ID]logs.ID{}}
+		owners: map[logs.ID]logs.ID{}, links: map[logs.ID]*shareLink{}}
 }
 
 // Writes returns the number of successful writes so far.
@@ -714,6 +718,11 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 		c.orgs[id] = no
 	}
 	c.cursor = s.cursor
+	for id, l := range s.links {
+		cp := *l
+		cp.views = append([]uint64(nil), l.views...)
+		c.links[id] = &cp
+	}
 	for m, a := range s.owners {
 		c.owners[m] = a
 	}

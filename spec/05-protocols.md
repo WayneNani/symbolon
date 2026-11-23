@@ -417,44 +417,26 @@ proposal, refuse expired ones, and verify QU-1…QU-5.
 
 ## 12. External share links (phase 2, review A13)
 
-Served by the optional component `symbolon-share` (static page plus three proxied endpoints).
+Specified in full in [08-share-links.md](08-share-links.md) (rules SL-1…SL-19, formal model M6). Summary:
 
 ```
-Sender client (native):
-  id      = random(16)                                   # URL path
-  K_link  = random(32)                                   # URL fragment only
-  if password:
-      salt = random(16)
-      P    = PBKDF2-HMAC-SHA-256(UTF-8(NFC(password)), salt, iterations = 600000, dkLen = 32)
-      ikm  = K_link ‖ P
-  else:
-      ikm  = K_link
-  K       = HKDF(ikm, salt = id, info = LABEL("share-key"), L = 32)
-  meta    = { v: 1, id, password: bool, ?salt: bytes(16), created: uint, expires: uint, max_views: uint }
-  blob    = CAEAD-GCM.Seal(K, "share", meta, CBOR({ kind: "item" | "fields" | "text" | "files", content: map }))
-  files   = chunks as AT-1/AT-2, each CAEAD-GCM.Seal(K, "share-chunk", {id, file: uint, index, last}, data)
-  server stores: CBOR(meta), blob, chunks, owner account, expires and max_views in clear for enforcement
-URL = https://share.<instance>/s/<base64url(id)>#<base64url(K_link)>
+id = random(16), K_link = random(32), mode = 0x01 | 0x02 (password)
+URL = <origin>/share/#base64url(mode ‖ id ‖ K_link)              # the whole link secret, id included, in the fragment
+P   = PBKDF2-HMAC-SHA-256(NFC(password), LABEL("share-password") ‖ id, 600 000, 32)     # only with a password
+K ‖ A = HKDF(K_link [‖ P], salt = id, info = LABEL("share-key") ‖ mode, 64)
+meta  = { v: 1, id, password, created, expires, max_views }
+blob  = CAEAD-GCM.Seal(K, "share", meta, CBOR(content))
+server stores: meta, blob, V = H(LABEL("share-access") ‖ A), expiry and view limit taken from the parsed meta
+recipient: OpenShareLink(id, A) → (meta, blob); checks meta against the link, opens with meta as AD
 ```
 
-Recipient page:
-
-1. `GET /s/{id}/meta` → meta bytes (not counted as a view).
-2. If `meta.password`, ask for the password.
-3. `POST /s/{id}/open` → blob and chunks; the server counts the view and deletes the share when `max_views` is reached
-   or `expires` has passed.
-4. Derive `K` with WebCrypto (PBKDF2, HKDF) and open with CAEAD-GCM using the meta bytes exactly as received as AD.
-
-- SL-1: the page uses WebCrypto only, no third-party code, a hand-written CBOR decoder limited to the meta and content
-  schemas, strict CSP, Subresource Integrity, a reproducible build whose hash is published per release.
-- SL-2: iterations, salt length and algorithms are fixed in format v1; the page never reads them from the server
-  (R5). A meta with unknown keys or another `v` is rejected.
-- SL-3 (properties): confidentiality and integrity against the server rest on `K_link` (and the password). Expiry and
-  view count are server-enforced only. A malicious server can serve a page that exfiltrates `K_link` (accepted risk,
-  limited to this share; mitigations in konzept 7.8). The server never sees `K_link`, so offline password guessing
-  requires the link.
-- SL-4: email verification and SMTP move to phase 3 and will be specified then; v1 meta has no email fields and the
-  server stores no email hashes.
+- SL-1…SL-4 keep their meaning: page without third-party code (SL-1), parameters fixed by the format (SL-2),
+  confidentiality and integrity rest on `K_link` and the password while expiry, view count and revocation are
+  server-enforced only (SL-3), email verification in phase 3 (SL-4).
+- Draft-1 changes: the id moved into the fragment; the server releases the ciphertext only against `A` and locks a
+  share after 10 wrong values (online instead of offline password guessing for link holders); files are not part
+  of v1 (`share-chunk` reserved, OI-50); the page is served by the API server under `/share/` when
+  `SYMBOLON_SHARE_DIR` is set (08 §7).
 
 ## 13. Request links (phase 3, review M3)
 
@@ -510,7 +492,7 @@ SC (op `shamir-share`, reserved), with a waiting time and a veto by the owner's 
 | M3 | Log authorisation incl. quorum (03) | an accepted grant has a chain of authorised entries; quorum needs `threshold` distinct admins; signature-set changes do not change `entry_hash` | before AP 2.5 |
 | M4 | Authorities, recovery, removal, AK rotation (§3.1, §4–§6) | a removed authority obtains no later AK and cannot sign entries accepted by clients that saw the rotation; a used recovery code is useless after the rotation; AK secret against the server; fresh clients: finding F1, contained by head confirmation (§3.1; model update planned) | G0 |
 | M5 | Vault removal and epochs (§9) | a removed principal does not learn TKs of later epochs (G7, conditional as in HD-9) | before AP 2.5 |
-| M6 | Share link with password (§12) | content secret against the server without `K_link`; with password the link alone is insufficient | before AP 2.7 |
+| M6 | Share link with password (§12, 08) | content secret against the server without `K_link`; with password the link alone is insufficient; recipient accepts only the sender's meta and content; no offline password guessing for the server alone or for a link holder facing an honest server (done, 08 §10) | before AP 2.7 |
 | M7 | Request link (§13) | submission secret against the server given the pinned `pk`; explicit non-property: sender authenticity | before request links (phase 3) |
 
 ## 17. Server sessions (OI-9, OI-27, OI-28)

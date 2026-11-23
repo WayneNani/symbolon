@@ -157,6 +157,24 @@ vault.example.org {
 }
 ```
 
+**Freigabe-Links (optional, spec/08 §7).** Standardmäßig aus. Zum Einschalten die Empfängerseite bauen und prüfen
+(`make share-page`, die Hashes müssen `share/SHA256SUMS` des Releases entsprechen), die drei Dateien aus `share/dist`
+(`index.html`, `share.js`, `share.css`) in ein nur lesbares Verzeichnis legen, es in den Container einhängen und
+`SYMBOLON_SHARE_DIR` darauf setzen. Der Server protokolliert beim Start die SHA-256 der Dateien, mountet dann
+`ShareLinkService` und liefert die Seite unter `/share/` mit strikter CSP, `Referrer-Policy: no-referrer` und
+`Cache-Control: no-store` aus. In Caddy kommt dafür vor `handle { respond 404 }`:
+
+```
+	handle /share/* {
+		reverse_proxy 10.89.250.2:8080
+	}
+```
+
+Caddy darf für `/share/` keine eigenen Header setzen, die die CSP lockern, und sollte keine Request-Bodys
+protokollieren (die Share-ID steckt im Body von `OpenShareLink`, nie in der URL). Abgelaufene Freigaben löscht der
+Server selbst (alle 5 Minuten und bei jeder Anfrage an den Dienst). Das Container-Image enthält die Seite noch nicht
+(OI-52).
+
 Caddy setzt `X-Forwarded-For`; der Server traut ihm nur von `10.89.250.1` (`SYMBOLON_TRUSTED_PROXIES`), damit
 die Rate Limits je Client-Adresse greifen. Ist Symbolon öffentlich erreichbar, gehören CrowdSec und Rate Limits
 vor Caddy (konzept §13).

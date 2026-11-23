@@ -1,9 +1,10 @@
 # Symbolon im Terminal (`symbolon`)
 
-Stand: Phase 1 (AP 1.4–1.6). Bei Widersprüchen gilt `spec/`. Der Client behandelt den Server als Gegner: Alles, was
-der Server liefert, wird in `core/` geprüft, bevor es Zustand ändert (Rollback, Fork, fremde Schlüssel, zurückgehaltene
-Daten). Meldungen, die mit `SECURITY:` beginnen, bedeuten genau das: Der Server hat etwas vorgelegt, das nicht zu dem
-passt, was dieses Gerät schon gesehen hat. Dann nicht weitermachen, sondern nachsehen.
+Stand: Phase 1 (AP 1.4–1.6), Teilen (AP 2.5), Freigabe-Links (AP 2.7). Bei Widersprüchen gilt `spec/`. Der Client
+behandelt den Server als Gegner: Alles, was der Server liefert, wird in `core/` geprüft, bevor es Zustand ändert
+(Rollback, Fork, fremde Schlüssel, zurückgehaltene Daten). Meldungen, die mit `SECURITY:` beginnen, bedeuten genau
+das: Der Server hat etwas vorgelegt, das nicht zu dem passt, was dieses Gerät schon gesehen hat. Dann nicht
+weitermachen, sondern nachsehen.
 
 ## Grundregeln
 
@@ -221,6 +222,31 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
 - **Nach einer Rotation des eigenen Kontos** (z. B. `devices rm`) rotiert das Gerät jeden Tresor, den das Konto
   verwaltet (neuer Schlüssel für alle Mitglieder), schreibt einen leeren Kopf und verankert jede Organisation, deren
   Eigentümer oder Admin es ist (03 AN-2).
+
+## Freigabe-Links für Menschen ohne Konto (spec/08)
+
+Ein Freigabe-Link gibt eine **Kopie** eines Eintrags, ausgewählter Felder oder eines Textes an jemanden ohne
+Symbolon-Konto. Der Empfänger braucht nur einen Browser; der Server muss die Empfängerseite ausliefern
+(`SYMBOLON_SHARE_DIR`, `docs/betrieb.md`).
+
+```sh
+symbolon share-link create Router                         # alle Felder des Eintrags, 7 Tage, 1 Abruf
+symbolon share-link create Router --field password --views 3 --expires 2d
+symbolon share-link create Router --field totp             # das TOTP-Secret nur auf ausdrücklichen Wunsch
+echo "PIN 1234" | symbolon share-link create --text --title "Tresor" --password
+symbolon share-link list                                   # Zustand, Abrufe (mit Zeit), Fehlversuche, Ablauf
+symbolon share-link revoke 3fa2c1d4                        # mindestens 8 Hex-Ziffern der ID aus list
+```
+
+- `create` gibt den Link **einmal** auf stdout aus. Link-Schlüssel und Passwort werden nirgends gespeichert; wer den
+  Link verliert, legt einen neuen an. Das Passwort (`--password`, verdeckte Abfrage, zweimal) auf einem anderen Weg
+  weitergeben (Anruf, SMS); unter 10 Zeichen warnt die CLI.
+- `--expires` 1m bis 30d (Standard 7d), `--views` 1 bis 100 (Standard 1). Verborgene Felder (Passwörter, Schlüssel,
+  Notizen) zeigt die Seite erst nach „Anzeigen“.
+- Nur bestätigte Geräte legen Links an (07 §4).
+- **Ehrlich:** Ablauf, Abrufzahl und Widerruf setzt der Server durch. Ein bösartiger Server könnte sie ignorieren,
+  käme aber nicht an den Inhalt. Er liefert allerdings auch die Empfängerseite aus; wer misstrauisch ist, vergleicht
+  sie mit `share/SHA256SUMS` des Releases.
 
 ## Grenzen in Phase 1
 

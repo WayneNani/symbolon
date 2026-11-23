@@ -52,6 +52,10 @@ const (
 	OpCreateOrgInvite          Op = "CreateOrgInvite"
 	OpRedeemOrgInvite          Op = "RedeemOrgInvite"
 	OpListOrgInvites           Op = "ListOrgInvites"
+	// Share links (spec/08): not part of sync.Transport; see Server.ShareLinks.
+	OpCreateShareLink Op = "CreateShareLink"
+	OpRevokeShareLink Op = "RevokeShareLink"
+	OpOpenShareLink   Op = "OpenShareLink"
 )
 
 // Call is one transport call as mutations see it.
@@ -711,6 +715,62 @@ func Pairing(sel Sel, fn func([]byte) []byte) Mutation {
 			p.Bytes[i] = fn(p.Bytes[i])
 		}
 	}}
+}
+
+// ShareLinks are the share-link calls of a named client (spec/08 §5): Create and Revoke act for account (an empty
+// write payload drops the call, so the client sees success, as with every write); Open is the recipient's fetch,
+// whose response Payload.Bytes is [meta, blob]. A response edited to fewer than two objects is withheld content.
+type ShareLinks struct{ c *client }
+
+// shareLinkStore is what memserver sessions (and routed branches) offer for share links.
+type shareLinkStore interface {
+	CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier []byte) error
+	RevokeShareLink(ctx context.Context, id logs.ID) error
+	OpenShareLink(ctx context.Context, id logs.ID, access []byte) (meta, blob []byte, err error)
+}
+
+// ShareLinks returns the share-link calls of a named client with a session of account (zero for a recipient).
+func (s *Server) ShareLinks(name string, account logs.ID) *ShareLinks {
+	return &ShareLinks{c: &client{s: s, name: name, account: account}}
+}
+
+func (l *ShareLinks) store(op Op, id logs.ID) (Call, shareLinkStore) {
+	call, t := l.c.begin(op, "", id)
+	return call, t.(shareLinkStore)
+}
+
+// Create stores a share (meta, ciphertext and verifier pass through the edits as [meta, blob, verifier]).
+func (l *ShareLinks) Create(ctx context.Context, id logs.ID, meta, blob, verifier []byte) error {
+	call, t := l.store(OpCreateShareLink, id)
+	p := &Payload{Bytes: [][]byte{meta, blob, verifier}}
+	l.c.edit(call, p)
+	if len(p.Bytes) != 3 {
+		return nil
+	}
+	return t.CreateShareLink(ctx, id, p.Bytes[0], p.Bytes[1], p.Bytes[2])
+}
+
+// Revoke ends a share; a mutation that empties the payload makes the server ignore the revocation.
+func (l *ShareLinks) Revoke(ctx context.Context, id logs.ID) error {
+	call, t := l.store(OpRevokeShareLink, id)
+	if _, ok := l.c.one(call, id[:]); !ok {
+		return nil
+	}
+	return t.RevokeShareLink(ctx, id)
+}
+
+// Open is the recipient's fetch through the mutations.
+func (l *ShareLinks) Open(ctx context.Context, id logs.ID, access []byte) (meta, blob []byte, err error) {
+	call, t := l.store(OpOpenShareLink, id)
+	m, b, err := t.OpenShareLink(ctx, id, access)
+	if err != nil {
+		return nil, nil, err
+	}
+	out, _ := l.c.bytesOut(call, [][]byte{m, b}, nil)
+	if len(out) < 2 {
+		return nil, nil, nil
+	}
+	return out[0], out[1], nil
 }
 
 // rewrite decodes b as CBOR, applies fn to every map (with its depth; along path only, if a path is given) and

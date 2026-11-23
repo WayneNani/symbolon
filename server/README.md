@@ -137,6 +137,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `gossip` | newest gossip record (spec/07 XC-1, opaque, ≤ 128 KiB) per (account, registered authority), replaced on upload | own account: select, insert, update |
 | `recovery_fetches` | one row per unauthenticated recovery fetch: rate limit (10 per account and hour) and the transaction that may read the material | none (definer functions) |
 | `proof_nonces` | unlogged; nonces of accepted request proofs until the proof window has passed | none (`use_nonce()`) |
+| `share_links` | external share links (spec/08): meta, ciphertext ≤ 64 KiB + 60, verifier hash, expiry, view limit, view times, failed attempts, revocation; ciphertext deleted with the last view, on revocation, lock or expiry | owner: select without meta, ciphertext and verifier; create, revoke and the anonymous open only through definer functions (`create_share_link()`, `revoke_share_link()`, `open_share_link()`, `purge_share_links()`) |
 | `audit_log` | append-only: trigger rows (key columns and changed column names, never values) and one `FETCH` row per returned blob and envelope | none |
 
 ## RPCs
@@ -156,6 +157,9 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | SharingService | GetPeerAccountLog | account.read |
 | | ListVaults, GetVaultEnvelopes, GetOrgLog, ListOrgs, ListOrgInvites | vault.read |
 | | SetVaultMember, PutVaultEnvelope, CreateOrg, AppendOrgLogEntry, SetOrgMember, CreateOrgInvite, RedeemOrgInvite | vault.write |
+| ShareLinkService (only with `SYMBOLON_SHARE_DIR`) | CreateShareLink, RevokeShareLink | account.write |
+| | ListShareLinks | account.read |
+| | OpenShareLink | public (own rate limit, 10 failures lock a share) |
 | MachineService | CreateMachineRequest, TakeMachineResponse, BeginMachineSignIn, FinishMachineSignIn | public |
 | | ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |
 | | ListMachines | account.read |
@@ -237,6 +241,10 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | CreateOrgInvite for the owner's org | sign-in | allow | deny | deny | deny | deny | deny |
 | ListOrgInvites of the owner's org | sign-in | allow | allow | allow | allow | deny | deny |
 | RedeemOrgInvite of an owner's invitation | sign-in | allow | deny | allow | allow | allow | deny |
+| CreateShareLink for the own account | sign-in | allow | deny | allow | allow | allow | deny |
+| ListShareLinks of the own account | sign-in | allow | allow | allow | allow | allow | deny |
+| RevokeShareLink of an owner's share link | sign-in | allow | deny | absent | absent | absent | deny |
+| OpenShareLink of an owner's share link with its access secret | allow | allow | allow | allow | allow | allow | allow |
 
 ## Open points
 

@@ -15,7 +15,7 @@ those packages as of that run.
 
 | Package | Before | After | Survivors after (all equivalent) |
 |---|---|---|---|
-| core/crypto | 95.8 % (27 of 639) | 98.3 % | 11 |
+| core/crypto | 95.8 % (27 of 639) | 98.3 % (723 mutants since CAEAD-GCM and PBKDF2, ids of 2026-11-23) | 12 |
 | core/cbor | 87.8 % (5 of 41) | 95.1 % | 2 |
 | core/text | 100.0 % (0 of 9) | 100.0 % | 0 |
 | core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants) | 19 |
@@ -23,6 +23,7 @@ those packages as of that run.
 | core/account | 89.3 % (130 of 1217) | 99.0 % (1212 mutants) | 12 |
 | core/sync | 92.2 % (183 of 2357) | 98.8 % (2618 mutants, 2026-11-23) | 31 |
 | core/logs | 91.9 % (196 of 2435) | 97.2 % (2474 mutants, 2026-11-23) | 70 (+1 flaky) |
+| core/sharelink (2026-11-23) | 94.6 % (16 of 297, with core/text) | 98.2 % (283 mutants) | 5 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -56,8 +57,8 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 ### Umgehbare Prüfungen (equivalent)
 
-- crypto/caead.go:111 #140 ROR `ConstantTimeCompare(...) != 1` → `< 1`, crypto/code.go:122 #243 ROR
-  `ConstantTimeEq(...) != 1` → `< 1`, crypto/ed25519.go:20 #272 ROR `Equal(...) == 1` → `>= 1`: these functions
+- crypto/caead.go:111 #140 and crypto/caeadgcm.go:60 #188 ROR `ConstantTimeCompare(...) != 1` → `< 1`, crypto/code.go:122 #327 ROR
+  `ConstantTimeEq(...) != 1` → `< 1`, crypto/ed25519.go:20 #356 ROR `Equal(...) == 1` → `>= 1`: these functions
   return only 0 or 1.
 - items/attach.go:188 #97 SBR, #106 ROR (→ `false`), and the return at 189 #107 SBR (`MaxChunkCiphertext` in
   `OpenChunk`): an oversized chunk fails the hash comparison with `ErrIntegrity` (or, if committed by a forged ref,
@@ -124,6 +125,12 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - logs/vault.go:787 #2458 ROR `n != 1` → `> 1`: n == 0 returned before.
 - logs/vault.go:805 #2471 SBR (`if !ok` in `CheckTK`): the zero `tk_commit` never equals a computed commit.
 
+- sharelink/sharelink.go:163 #73 ROR `m.Expires <= m.Created` → `==`: for `Expires < Created` the unsigned
+  difference in the next check wraps around and exceeds `MaxLifetime`, so the meta is rejected with the same
+  `ErrMeta`.
+- sharelink/sharelink.go:242 #142 ROR `(…)%PadBlock == 0` → `<= 0`: the dividend is positive, so the remainder is
+  never negative.
+
 ### Ungetestete Fehlerbehandlung (equivalent)
 
 - items/shape.go:16 #632 SBR (return after the map assertion): see shape.go:15 above.
@@ -151,6 +158,10 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - logs/vault.go:778 #2442, 781 #2447 SBR: see vault.go:777 and 780 above.
 - logs/vault.go:806 #2473 SBR: see vault.go:805 above.
 
+- sharelink/sharelink.go:392 #248 SBR, #255 ROR, 393 #256 SBR (`Opener.Open` after `ParseMeta`): `ParseMeta`
+  returns the zero `Meta` with every error; its nil id never equals the link's id, so the next check rejects with the
+  same `ErrMeta`.
+
 ### Other survivors (equivalent)
 
 - sync/engine.go:241 #162 SBR (`c.Outbox = slices.Clone(s.Outbox)` in `clone`, AP 2.5): no code changes an outbox
@@ -159,14 +170,14 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - sync/vault.go:119 #2331 SBR (`return false` after `errors.As` in `refused`): without it the zero `refusal` has a
   nil error, which matches neither `ErrForbidden` nor `ErrNotFound`; the result is the same `false`.
 
-- crypto/code.go:72 #183 and crypto/fingerprint.go:14 #283 ROR `j%codeGroup == 0` → `<= 0`: `j` is
+- crypto/code.go:72 #267 and crypto/fingerprint.go:14 #367 ROR `j%codeGroup == 0` → `<= 0`: `j` is
   non-negative, so the remainder is never negative.
-- crypto/code.go:73 #189 and crypto/fingerprint.go:15 #289 ROR `j > 0` → `j != 0`: `j` is non-negative.
-- crypto/code.go:78 #194, crypto/fingerprint.go:20 #294, items/attach.go:130 #52, machine/identity.go:180 #201 ROR
+- crypto/code.go:73 #273 and crypto/fingerprint.go:15 #373 ROR `j > 0` → `j != 0`: `j` is non-negative.
+- crypto/code.go:78 #278, crypto/fingerprint.go:20 #378, items/attach.go:130 #52, machine/identity.go:180 #201 ROR
   `i < bound` → `i != bound`: the loop variable starts below the bound and steps onto it exactly (by 1, or by 4 from
   0 to 28).
-- crypto/safety.go:22 #390 ROR `> 0` → `>= 0`: for `a == b` swapping the two identical kids changes nothing.
-- crypto/totp.go:64 #627 ROR `len(s) < digits` → `!=`: `code % 10^digits` has at most `digits` decimal digits.
+- crypto/safety.go:22 #474 ROR `> 0` → `>= 0`: for `a == b` swapping the two identical kids changes nothing.
+- crypto/totp.go:64 #711 ROR `len(s) < digits` → `!=`: `code % 10^digits` has at most `digits` decimal digits.
 - cbor/cbor.go:33 #2 SBR `eo.Time = fx.TimeUnix`: `TimeUnix` is the zero value of `fx.TimeMode` (kept for
   explicitness).
 - cbor/cbor.go:36 #5 SBR `eo.IndefLength = fx.IndefLengthForbidden`: `fx.CoreDetEncOptions()` already sets it, and

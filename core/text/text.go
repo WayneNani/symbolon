@@ -2,7 +2,7 @@
 // every such value must be valid UTF-8 and already in Unicode NFC. Verifiers reject other text and never
 // normalise it; writers normalise user input before encoding.
 //
-// Errors: CheckNFC returns ErrNotNFC.
+// Errors: CheckNFC and NFC return ErrNotNFC.
 package text
 
 import (
@@ -29,4 +29,13 @@ func CheckNFC(s string) error {
 		return ErrNotNFC
 	}
 	return nil
+}
+
+// NFC returns s normalised to Unicode NFC, for writers that encode user input (EN-4: writers normalise, verifiers
+// reject). Invalid UTF-8 is rejected with ErrNotNFC instead of being repaired.
+func NFC(s string) (string, error) {
+	if !utf8.ValidString(s) {
+		return "", ErrNotNFC
+	}
+	return norm.NFC.String(s), nil
 }

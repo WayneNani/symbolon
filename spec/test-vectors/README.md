@@ -9,7 +9,7 @@ breaks exactly one rule and names it.
 | File | Covers | Negative cases (one rule each) | Phase |
 |---|---|---|---|
 | `caead.json` | CAEAD seal/open (01 §3) | wrong key with same tag, wrong label, modified AD, modified commitment, truncated input (CA-1) | 0 |
-| `caead-gcm.json` | CAEAD-GCM (01 §4), shared by Go and the page | as `caead.json` | 0 |
+| `caead-gcm.json` | CAEAD-GCM (01 §4), shared by Go and the page | as `caead.json` | 2 |
 | `wrap.json` | Wrap for every label of 02 §11 | wrong AD field per schema, wrong epoch, label confusion | 0 |
 | `sign.json` | Hybrid Sign/Verify with labels (01 §6) | label confusion, Ed25519 part invalid, ML-DSA part invalid, non-canonical S | 0 |
 | `kid.json` | Bundle encoding, kid and bundle validation (01 §7) | small-order Ed25519 key, non-canonical encoding, truncated keys, invalid ML-KEM key, low-order X25519 key | 0 |
@@ -29,7 +29,7 @@ breaks exactly one rule and names it.
 | `item.json` | Item blob, padding, signature (04 §1) | swapped vault, rev, epoch; bad padding; unauthorised author | 1 |
 | `head.json` | Flat hash and head chain (04 §2) | missing triple, reordered triples, removed triple, backwards `vault_log` | 1 |
 | `attachment.json` | Chunking and padding classes (04 §4) | dropped last chunk, wrong padding class, reordered chunks | 2 |
-| `share-link.json` | Share link with and without password (05 §12) | changed meta, changed salt | 2 |
+| `share-link.json` | Share link with and without password (08 §2-§4), checked by `core/sharelink` and by the page | replayed meta and blob, changed expiry and view limit, stripped password flag, KDF parameter in the meta, changed or truncated blob, wrong or missing password, malformed fragments, unknown content key, non-zero pad | 2 |
 | `request-link.json` | Request link (05 §13) | pin mismatch | 3 |
 
 Format:

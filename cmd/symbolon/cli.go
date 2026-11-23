@@ -127,24 +127,25 @@ type command struct {
 
 func commands() map[string]command {
 	return map[string]command{
-		"init":    {cmdInit, "create a new account on this device"},
-		"pair":    {cmdPair, "pair this device with an existing one (--accept on the existing device)"},
-		"confirm": {cmdConfirm, "head confirmation of a device that joined by recovery (--accept, --history)"},
-		"recover": {cmdRecover, "join this device with a recovery code"},
-		"devices": {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates"},
-		"status":  {cmdStatus, "sync and show the state of this device"},
-		"item":    {cmdItem, "item add|get|list|edit|rm"},
-		"totp":    {cmdTOTP, "print the current TOTP code of an item"},
-		"vault":   {cmdVault, "vault create [--shared] [--org O] <name> | list"},
-		"contact": {cmdContact, "contact add <handle> | verify <name> <safety number> | list"},
-		"org":     {cmdOrg, "org create|invite|join|admit|members|remove (families and teams)"},
-		"group":   {cmdGroup, "group set <org> <group> <member>...: the members of a group of an org"},
-		"share":   {cmdShare, "share <vault> --with <contact | org/group> [--role read|write|admin]"},
-		"unshare": {cmdUnshare, "unshare <vault> --with <contact | org/group>: remove and rotate the vault key"},
-		"run":     {cmdRun, "run --env <vault> -- cmd: run a command with the vault's secrets as environment"},
-		"read":    {cmdRead, "read symbolon://<vault>/<item>[/<field>]: print one secret"},
-		"inject":  {cmdInject, "inject -i template -o file: fill symbolon:// references into a file (0600)"},
-		"machine": {cmdMachine, "machine init|approve|accept|status"},
+		"init":       {cmdInit, "create a new account on this device"},
+		"pair":       {cmdPair, "pair this device with an existing one (--accept on the existing device)"},
+		"confirm":    {cmdConfirm, "head confirmation of a device that joined by recovery (--accept, --history)"},
+		"recover":    {cmdRecover, "join this device with a recovery code"},
+		"devices":    {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates"},
+		"status":     {cmdStatus, "sync and show the state of this device"},
+		"item":       {cmdItem, "item add|get|list|edit|rm"},
+		"totp":       {cmdTOTP, "print the current TOTP code of an item"},
+		"vault":      {cmdVault, "vault create [--shared] [--org O] <name> | list"},
+		"contact":    {cmdContact, "contact add <handle> | verify <name> <safety number> | list"},
+		"org":        {cmdOrg, "org create|invite|join|admit|members|remove (families and teams)"},
+		"group":      {cmdGroup, "group set <org> <group> <member>...: the members of a group of an org"},
+		"share":      {cmdShare, "share <vault> --with <contact | org/group> [--role read|write|admin]"},
+		"unshare":    {cmdUnshare, "unshare <vault> --with <contact | org/group>: remove and rotate the vault key"},
+		"run":        {cmdRun, "run --env <vault> -- cmd: run a command with the vault's secrets as environment"},
+		"read":       {cmdRead, "read symbolon://<vault>/<item>[/<field>]: print one secret"},
+		"inject":     {cmdInject, "inject -i template -o file: fill symbolon:// references into a file (0600)"},
+		"machine":    {cmdMachine, "machine init|approve|accept|status"},
+		"share-link": {cmdShareLink, "share-link create|list|revoke: links for people outside the instance"},
 	}
 }
 
@@ -188,8 +189,8 @@ func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
 	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "item", "totp", "vault",
-		"run", "read", "inject", "machine"} {
-		fmt.Fprintf(w, "  %-8s %s\n", name, cmds[name].brief)
+		"run", "read", "inject", "machine", "share-link"} {
+		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'symbolon <command> -h' for the flags of a command. Guide: docs/cli.md.")

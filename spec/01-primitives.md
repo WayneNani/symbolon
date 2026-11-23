@@ -12,7 +12,7 @@ by tests and by the attack matrix (06).
 | MAC | HMAC-SHA-256 | RFC 2104 |
 | AEAD (native clients) | XChaCha20-Poly1305 (`golang.org/x/crypto`) inside CAEAD (§3) | draft-irtf-cfrg-xchacha |
 | AEAD (share and request pages only) | AES-256-GCM inside CAEAD-GCM (§4), WebCrypto | NIST SP 800-38D |
-| Password KDF (share-link page only) | PBKDF2-HMAC-SHA-256, 600 000 iterations, WebCrypto | RFC 8018 |
+| Password KDF (share links only) | PBKDF2-HMAC-SHA-256, 600 000 iterations, WebCrypto on the page, Go `crypto/pbkdf2` in `core/crypto` (08 §3) | RFC 8018 |
 | Signature | Ed25519 (pure) **and** ML-DSA-65, both required (§6) | RFC 8032, FIPS 204 |
 | Public-key encryption | HPKE base mode, KEM = X-Wing (ML-KEM-768 + X25519, ID `0x647a`), KDF = HKDF-SHA-256 (`0x0001`), AEAD = ChaCha20-Poly1305 (`0x0003`) (§8) | RFC 9180, draft-ietf-hpke-pq, FIPS 203 |
 | Device-local key protection | platform key store (Secure Enclave, StrongBox/Keystore, TPM, OS keyring), then HKDF | 02 §7 |
@@ -70,8 +70,9 @@ CAEAD.Open(K, label, ad, s):
 
 ## 4. CAEAD-GCM for the browser pages (A13)
 
-Used only by `symbolon-share` pages and by native clients that create share or request links. Same derivation as
-CAEAD, WebCrypto only:
+Used only by `symbolon-share` pages and by native clients that create share or request links (Go:
+`crypto.CAEADGCMSeal`/`CAEADGCMOpen`; vectors `caead-gcm.json`, also checked by the page). Same derivation as CAEAD,
+WebCrypto only on the page:
 
 ```
 CAEAD-GCM.Seal(K, label, ad, pt):
@@ -313,9 +314,11 @@ label used by two constructions below is listed with both.
 | `client-state` | CAEAD | persistent client state (07 §3) |
 | `secrets-cache` | CAEAD | machine secrets cache metadata (07 §6) |
 | `state-gossip` | CAEAD | head cross-check between own devices (07 §7) |
-| `share-key` | HKDF info | share-link key (05 §12) |
-| `share` | CAEAD-GCM | share-link content (05 §12) |
-| `share-chunk` | CAEAD-GCM | share-link file chunks (05 §12) |
+| `share-key` | HKDF info prefix | share-link content key and access secret (08 §3) |
+| `share-password` | PBKDF2 salt prefix | share-link password key (08 §3) |
+| `share-access` | hash | share-link verifier stored by the server (08 §3, SL-11) |
+| `share` | CAEAD-GCM | share-link content (08 §4) |
+| `share-chunk` | CAEAD-GCM | share-link file chunks (reserved, OI-50) |
 | `request-meta` | CAEAD-GCM | request-link metadata (05 §13, phase 3) |
 | `request-pin` | hash | request-link fragment pin (05 §13, phase 3) |
 | `request` | HPKE info prefix | request-link submission (05 §13, phase 3) |

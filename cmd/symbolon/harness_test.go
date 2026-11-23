@@ -177,6 +177,38 @@ func (c memConn) PutMachineEnvelope(_ context.Context, vault, m logs.ID, seq uin
 	return uint64(len(c.w.menvs[k])), nil
 }
 
+func (c memConn) CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier []byte) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.CreateShareLink(ctx, id, meta, blob, verifier)
+}
+
+func (c memConn) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	list, err := c.Session.ListShareLinks(ctx)
+	var out []client.ShareLinkInfo
+	for _, l := range list {
+		var views []time.Time
+		for _, v := range l.Views {
+			views = append(views, time.Unix(int64(v), 0))
+		}
+		out = append(out, client.ShareLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0),
+			Expires: time.Unix(int64(l.Expires), 0), MaxViews: uint32(l.MaxViews), Views: views, Failed: uint32(l.Failed),
+			State: l.State})
+	}
+	return out, err
+}
+
+func (c memConn) RevokeShareLink(ctx context.Context, id logs.ID) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.RevokeShareLink(ctx, id)
+}
+
 // memAnon is the anonymous transport with the machine rendezvous.
 type memAnon struct {
 	*memserver.Session

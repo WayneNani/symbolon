@@ -68,6 +68,7 @@ func TestHandlersWithoutSession(t *testing.T) {
 	s := &server{}
 	ctx := context.Background()
 	acct, vault, pair, mach, share, au := accountServer{s}, vaultServer{s}, pairingServer{s}, machineServer{s}, sharingServer{s}, authServer{s}
+	links := shareLinkServer{s}
 	for name, call := range map[string]func() error{
 		"AppendAccountLogEntry": func() error {
 			_, err := acct.AppendAccountLogEntry(ctx, rq(&v1.AppendAccountLogEntryRequest{}))
@@ -151,6 +152,9 @@ func TestHandlersWithoutSession(t *testing.T) {
 		},
 		"RegisterAuthority": func() error { _, err := au.RegisterAuthority(ctx, rq(&v1.RegisterAuthorityRequest{})); return err },
 		"RevokeAuthority":   func() error { _, err := au.RevokeAuthority(ctx, rq(&v1.RevokeAuthorityRequest{})); return err },
+		"CreateShareLink":   func() error { _, err := links.CreateShareLink(ctx, rq(&v1.CreateShareLinkRequest{})); return err },
+		"ListShareLinks":    func() error { _, err := links.ListShareLinks(ctx, rq(&v1.ListShareLinksRequest{})); return err },
+		"RevokeShareLink":   func() error { _, err := links.RevokeShareLink(ctx, rq(&v1.RevokeShareLinkRequest{})); return err },
 	} {
 		if got := connect.CodeOf(call()); got != connect.CodeUnauthenticated {
 			t.Errorf("%s: code %v, want unauthenticated", name, got)

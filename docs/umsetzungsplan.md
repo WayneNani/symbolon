@@ -121,7 +121,7 @@ Ziel: Symbolon ersetzt deinen bisherigen Passwortmanager am Desktop. Teilen in d
 | 2.4 | **Browser-Erweiterung** (Chrome, Edge, Firefox; Safari folgt mit der macOS-Signierung): Native-Messaging-Host mit **Zuordnungsschlüssel** zwischen Erweiterung und App, Golden-Tests der Nachrichten, Autofill, Speichern. **Kein Passkey-Anbieter** in der Erweiterung (nach 1.0, nur Linux) | XL | 2.2 |
 | 2.5 | **Teilen:** Sicherheitsnummern, Pins, Freigaben per Signcryption im Tresor-Log, Familie als Organisation, Gruppen als Listen im Org-Log (im Client zu direkten Freigaben expandiert), Rotation, Re-Anchoring nach Konto-Rotation, Liste „ändern“. **Braucht M3 und M5.** **Umgesetzt (Kern, Server, CLI):** Spiegel der Mitgliedschaft im Server mit Einladungen, Kontakte und Sicherheitsnummern, Org-Logs, Freigaben, Gruppen, Entzug mit Rotation, Re-Anchoring, Harness G7/AN, Ende-zu-Ende-Test; Abschluss: Org-Rollen mit Quorum-Format (Schwelle 1) und Gruppen-Verwalter, Datenschutz vor der Aufnahme (Rolle `invited`), Nacharbeiten unterbrochener Freigaben (Outbox, `Resume`), Übergabe mit geteilten Tresoren, Maschinen nur in Tresoren ihres Besitzers, Signer-Bindung SR-5 (Befund); offen OI-40 (Fork-Auflösung in der CLI) | L | 1.3, 0.3 |
 | 2.6 | **Anhänge, Papierkorb, Verlauf** mit Vergleich | M | 1.3 |
-| 2.7 | **`symbolon-share` mit Freigabe-Links:** AES-256-GCM mit UtC und PBKDF2 in WebCrypto, Empfängerseite ohne Fremdcode (reproduzierbar, Hash veröffentlicht). Keine E-Mail-Bestätigung, kein SMTP, keine Anfrage-Links (Phase 3). **Braucht M6** | L | 1.1, 0.3 |
+| 2.7 | **`symbolon-share` mit Freigabe-Links:** AES-256-GCM mit UtC und PBKDF2 in WebCrypto, Empfängerseite ohne Fremdcode (reproduzierbar, Hash veröffentlicht). Keine E-Mail-Bestätigung, kein SMTP, keine Anfrage-Links (Phase 3). **Braucht M6.** **Umgesetzt:** Spezifikation `spec/08`, Modell M6 gerechnet (alle Eigenschaften bewiesen), `core/crypto` (CAEAD-GCM, PBKDF2), `core/sharelink`, Testvektoren für Go und Seite, `ShareLinkService` mit Migration 00010 (RLS, atomare Abrufzählung, Sperre nach 10 Fehlversuchen, Widerruf, Bereinigung), Empfängerseite `share/` (strikte CSP, Trusted Types, SRI, reproduzierbar, `share/SHA256SUMS`), CLI `share-link create\|list\|revoke`, Harness A13, Ende-zu-Ende-Test; offen OI-50…OI-53 | L | 1.1, 0.3 |
 | 2.8 | **Gesundheit:** HIBP mit k-Anonymität, schwache und mehrfach genutzte Passwörter, Hinweise auf Passkey- und 2FA-fähige Seiten aus lokal gespeicherten Listen. Kein Icon-Proxy (Phase 3) | M | 2.1 |
 | 2.9 | **Konto löschen und Datenexport (DSGVO), Audit pro Abruf:** Löschung im Server mit dem, was für geteilte Logs bleiben muss (OI-5); Audit jedes Abrufs im Server, Ansicht für Tresor-Admins | M | 1.1, 2.5 |
 | 2.10 | **Release-Technik:** Notarisierung (Apple), Authenticode (Windows), Flatpak, Stores der Erweiterungen, GitHub-Environments mit Freigabe; **Auto-Update mit TUF** (`go-tuf`, Offline-Root, Schwellwert, Schutz gegen Rollback) | M | 2.2, 2.4, 1.10 |
@@ -186,7 +186,7 @@ Anbieter-Schnittstellen, die zuerst kommen).
 |---|---|
 | M1 Kopplung, M2 Signcryption und Freigabe, M4 Autoritäten und Rotation | G0 |
 | M3 Log-Prüfung mit Quorum, M5 Entfernen und Epochen | AP 2.5 |
-| M6 Freigabe-Link | AP 2.7 |
+| M6 Freigabe-Link (gerechnet, alle Eigenschaften bewiesen) | AP 2.7 |
 | M7 Anfrage-Link | AP 3.9 |
 
 ## Parallel bearbeitbar

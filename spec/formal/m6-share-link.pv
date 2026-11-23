@@ -1,0 +1,227 @@
+(* ======================================================================
+   M6  External share link  (spec draft 1: 08 §2-§6, SL-5..SL-12; review-draft0 A13)
+   ======================================================================
+
+   Protocol (08 §2-§5):
+     Sender (native client)                                 Recipient (browser page)
+       id = random(16), K_link = random(32), mode
+       if password: P = PBKDF2(pw, LABEL("share-password") || id); ikm = K_link || P
+       else:        ikm = K_link
+       K || A = HKDF(ikm, salt = id, info = LABEL("share-key") || mode, 64)
+       V = H(LABEL("share-access") || A)
+       meta = {v, id, password, created, expires, max_views}
+       blob = CAEAD-GCM(K, "share", ad = meta, content)
+       upload (id, meta, blob, V)  --server-->
+       link = (mode, id, K_link) ===== URL fragment, out of band =====>  link
+       password                  ===== second channel ===============>  pw
+                                                            derive K, A
+                                    <--server--  OpenShareLink(id, A)
+                                    --server-->  (meta, blob)       (honest server: only if H(A) = V)
+                                                            SL-8: meta.id = id, meta.password = mode,
+                                                                  CAEAD-GCM.Open(K, "share", meta, blob)
+                                                            accept (id, meta, content)
+
+   Adversary: the server is the Dolev-Yao attacker. It receives every upload (id, meta, blob, V) and every open
+   request (id, A), controls what recipients get back (it may withhold, replay, swap or forge meta and blob) and
+   can create its own shares. It does NOT see the link (URL fragment, delivered out of band) nor the password
+   (second channel), except in the scenarios that leak one of them on purpose.
+
+   Scenarios (each with its own secret content, so the queries do not interfere):
+     S_plain   share without password                                         content Cplain
+     S_pwleak  share with password; the password leaks to the attacker        content Cpwleak
+     S_link    share with password; the LINK leaks (chat history, preview)    content Clink
+     S_nobind  sanity: "password" share whose key ignores the password and
+               whose link leaks                                               content Cnobind
+     W1        server alone vs. a weak password: no link, sees meta, blob, V and every A
+     W2        link holder vs. a weak password, HONEST server (answers only to the right A; the
+               recipient's request runs over TLS, modelled as a private channel)
+     W3        link holder AND ciphertext (malicious server holding the link) vs. a weak password
+     WS2       sanity: verifier V = H(P) without K_link (the design 08 §3 rejects), no link
+
+   Properties
+     (C1) Cplain secret; (C2) Cpwleak secret; (C3) Clink secret          => true
+     (A1) Accepted(id, meta, content) ==> Created(id, meta, content)    => true (integrity, authenticity,
+          no replay of another link's meta or content: the id is part of both events)
+     (W1) weaksecret pwW1 => true   (W2) weaksecret pwW2 => true
+     (W3) weaksecret pwW3 => false  (documented limit: offline guessing at PBKDF2 cost)
+     (S1) Cnobind secret             => false (sanity: the password must enter the key)
+     (S2) weaksecret pwS2            => false (sanity: a password-only verifier allows offline guessing)
+     (S3) without meta as AD, the server changes expiry or view limit undetected  => false (sanity for A1)
+     (R1) the honest recipient accepts (reachability), also through the honest server of W2
+
+   Abstractions (see README):
+     - CAEAD-GCM (01 §4, UtC with HKDF over AES-256-GCM) = ideal context-committing AEAD: opens only under the
+       same key, label and AD (the commitment C makes AES-GCM key- and context-committing).
+     - HKDF, PBKDF2, H = free constructors (PRF / one-way); K and A are two independent HKDF outputs (two
+       constructors over the same input), so A and V reveal nothing about K.
+     - ikm = K_link || P is a constructor without destructor: the attacker cannot split it.
+     - Weak secrets: ProVerif's weaksecret checks OFFLINE guessing (after the run the attacker gets either the
+       password or a fresh value and must not be able to tell). Online guessing against the honest server is
+       bounded by SL-12 (10 attempts per share) and SL-15 (rate limit), which the symbolic model does not count.
+     - The link and the password are delivered over private channels, one per share (scoping); a link may be
+       opened many times (replicated output), as several views are allowed.
+     - Expiry, view count and revocation are server-enforced only (SL-3) and are not properties of the model;
+       the malicious server ignores them by construction.
+   ====================================================================== *)
+
+free c: channel.
+type key.
+
+(* ---------- primitives ---------- *)
+fun H(bitstring): bitstring.
+fun pbkdf(bitstring, bitstring): bitstring.                 (* P = PBKDF2(pw, LABEL("share-password") || id) *)
+fun ikm1(bitstring): bitstring.                             (* ikm = K_link *)
+fun ikm2(bitstring, bitstring): bitstring.                  (* ikm = K_link || P (no destructor) *)
+fun hkdf_k(bitstring, bitstring, bitstring): key.           (* K = HKDF(ikm, id, LABEL("share-key") || mode)[0:32] *)
+fun hkdf_a(bitstring, bitstring, bitstring): bitstring.     (* A = ...[32:64] *)
+
+fun caead(key, bitstring, bitstring, bitstring, bitstring): bitstring.     (* key, label, ad, pt, nonce *)
+reduc forall k: key, l: bitstring, ad: bitstring, pt: bitstring, n: bitstring;
+      caead_open(k, l, ad, caead(k, l, ad, pt, n)) = pt.
+
+const l_share, l_access, l_meta: bitstring.
+const m_plain, m_pw: bitstring.                              (* mode 0x01 / 0x02 *)
+const nopw: bitstring.
+
+(* ---------- key schedule (08 §3) ---------- *)
+letfun ikm_of(mode: bitstring, kl: bitstring, id: bitstring, pw: bitstring) =
+  if mode = m_pw then ikm2(kl, pbkdf(pw, id)) else ikm1(kl).
+
+(* ---------- secrets and events ---------- *)
+free Cplain, Cpwleak, Clink, Cnobind: bitstring [private].
+
+event Created(bitstring, bitstring, bitstring).             (* id, meta, content *)
+event Accepted(bitstring, bitstring, bitstring).            (* id, meta, content *)
+event Reached(bitstring).                                    (* content accepted by an honest recipient *)
+event ReachedW2.                                             (* W2: the honest server served the recipient *)
+event CreatedNoAD(bitstring, bitstring, bitstring).
+event AcceptedNoAD(bitstring, bitstring, bitstring).
+
+(* (C1) (C2) (C3) *)
+(* EXPECT: attacker(Cplain[]) => true *)
+query attacker(Cplain).
+(* EXPECT: attacker(Cpwleak[]) => true *)
+query attacker(Cpwleak).
+(* EXPECT: attacker(Clink[]) => true *)
+query attacker(Clink).
+
+(* (A1) integrity and authenticity for the recipient; with the id in both events this also excludes replaying
+   another link's meta or content *)
+(* EXPECT: ==> event(Created( => true *)
+query id: bitstring, meta: bitstring, x: bitstring; event(Accepted(id, meta, x)) ==> event(Created(id, meta, x)).
+
+(* (S1) sanity: a password share whose key ignores the password falls to the link alone *)
+(* EXPECT: attacker(Cnobind[]) => false *)
+query attacker(Cnobind).
+
+(* (S3) sanity: sealing without meta as AD lets the server serve a changed meta *)
+(* EXPECT: ==> event(CreatedNoAD( => false *)
+query id: bitstring, meta: bitstring, x: bitstring; event(AcceptedNoAD(id, meta, x)) ==> event(CreatedNoAD(id, meta, x)).
+
+(* (R1) reachability: honest recipients accept each scenario's content *)
+(* EXPECT: not event(Reached(Cplain[])) => false *)
+query event(Reached(Cplain)).
+(* EXPECT: not event(Reached(Clink[])) => false *)
+query event(Reached(Clink)).
+(* EXPECT: not event(ReachedW2) => false *)
+query event(ReachedW2).
+
+(* ---------- weak passwords (W1, W2, W3, S2) ---------- *)
+free pwW1, pwW2, pwW3, pwS2: bitstring [private].
+(* EXPECT: Weak secret pwW1 => true *)
+weaksecret pwW1.
+(* EXPECT: Weak secret pwW2 => true *)
+weaksecret pwW2.
+(* EXPECT: Weak secret pwW3 => false *)
+weaksecret pwW3.
+(* EXPECT: Weak secret pwS2 => false *)
+weaksecret pwS2.
+
+(* ---------- roles ---------- *)
+
+(* Sender: creates one share, uploads it to the server (the attacker) and hands the link to the recipients of
+   this share over lc. leak = true also publishes the link (S_link). *)
+let Sender(content: bitstring, mode: bitstring, pw: bitstring, lc: channel, leak: bool) =
+  new id: bitstring; new kl: bitstring; new created: bitstring; new expires: bitstring; new maxv: bitstring;
+  let ikm = ikm_of(mode, kl, id, pw) in
+  let k = hkdf_k(ikm, id, mode) in
+  let a = hkdf_a(ikm, id, mode) in
+  let meta = (l_meta, id, mode, created, expires, maxv) in
+  new n: bitstring;
+  event Created(id, meta, content);
+  out(c, (id, meta, caead(k, l_share, meta, content, n), H((l_access, a))));
+  ((!out(lc, (mode, id, kl))) | (if leak then out(c, (mode, id, kl)))).
+
+(* Recipient (page): SL-5 link, SL-7 key schedule, OpenShareLink(id, A) to the server, SL-8 checks. *)
+let Recipient(pw: bitstring, lc: channel) =
+  in(lc, (mode: bitstring, id: bitstring, kl: bitstring));
+  let ikm = ikm_of(mode, kl, id, pw) in
+  let k = hkdf_k(ikm, id, mode) in
+  out(c, (id, hkdf_a(ikm, id, mode)));
+  in(c, (meta: bitstring, blob: bitstring));
+  let (=l_meta, =id, =mode, created: bitstring, expires: bitstring, maxv: bitstring) = meta in
+  let content = caead_open(k, l_share, meta, blob) in
+  event Accepted(id, meta, content);
+  event Reached(content).
+
+(* Sanity sender (S1): claims password mode but derives the key from the link only, and the link leaks. *)
+let SenderNoBind(content: bitstring, pw: bitstring) =
+  new id: bitstring; new kl: bitstring; new n: bitstring;
+  let meta = (l_meta, id, m_pw) in
+  out(c, (id, meta, caead(hkdf_k(ikm1(kl), id, m_pw), l_share, meta, content, n)));
+  out(c, (m_pw, id, kl)).
+
+(* Sanity (S3): blob sealed without the meta as AD; the recipient accepts whatever meta the server sends. *)
+let ShareNoAD =
+  new lc: channel; new id: bitstring; new kl: bitstring; new e: bitstring; new n: bitstring; new content: bitstring;
+  let k = hkdf_k(ikm1(kl), id, m_plain) in
+  let meta = (l_meta, id, m_plain, e) in
+  event CreatedNoAD(id, meta, content);
+  out(c, (id, meta, caead(k, l_share, nopw, content, n)));
+  ( (!out(lc, (id, kl)))
+  | (!in(lc, (=id, kl2: bitstring)); in(c, (meta2: bitstring, blob: bitstring));
+     let (=l_meta, =id, =m_plain, e2: bitstring) = meta2 in
+     let x = caead_open(hkdf_k(ikm1(kl2), id, m_plain), l_share, nopw, blob) in
+     event AcceptedNoAD(id, meta2, x))).
+
+(* W1: the server (attacker) gets everything of a password share and the recipient's A, but never the link. *)
+let ShareW1 =
+  new lc: channel;
+  new content: bitstring;
+  (Sender(content, m_pw, pwW1, lc, false) | !Recipient(pwW1, lc)).
+
+(* W2: the link leaks; the server is honest: it keeps blob and V and answers an open request only for the right
+   A. The honest recipient talks to it over TLS (private channel tls). *)
+let ShareW2 =
+  new id: bitstring; new kl: bitstring; new content: bitstring; new n: bitstring;
+  let ikm = ikm2(kl, pbkdf(pwW2, id)) in
+  let k = hkdf_k(ikm, id, m_pw) in
+  let v = H((l_access, hkdf_a(ikm, id, m_pw))) in
+  let meta = (l_meta, id, m_pw) in
+  let blob = caead(k, l_share, meta, content, n) in
+  out(c, (m_pw, id, kl));
+  ( (!in(c, (=id, a: bitstring)); if H((l_access, a)) = v then out(c, (meta, blob)))
+  | (!new tls: channel;
+       ( (in(tls, (=id, a: bitstring)); if H((l_access, a)) = v then out(tls, (meta, blob)))
+       | (out(tls, (id, hkdf_a(ikm, id, m_pw))); in(tls, (=meta, b: bitstring));
+          let x = caead_open(k, l_share, meta, b) in event ReachedW2)))).
+
+(* W3: the link leaks and the attacker also holds the ciphertext and V (malicious server with the link). *)
+let ShareW3 =
+  new id: bitstring; new kl: bitstring; new content: bitstring; new n: bitstring;
+  let ikm = ikm2(kl, pbkdf(pwW3, id)) in
+  let meta = (l_meta, id, m_pw) in
+  out(c, (m_pw, id, kl));
+  out(c, (meta, caead(hkdf_k(ikm, id, m_pw), l_share, meta, content, n), H((l_access, hkdf_a(ikm, id, m_pw))))).
+
+(* S2: a verifier over the password alone (V = H(P)), no link: the design 08 §3 rejects. *)
+let ShareS2 =
+  new id: bitstring;
+  out(c, (id, H((l_access, pbkdf(pwS2, id))))).
+
+process
+    (!new lc: channel; (Sender(Cplain, m_plain, nopw, lc, false) | !Recipient(nopw, lc)))
+  | (!new lc: channel; new pw: bitstring; out(c, pw); (Sender(Cpwleak, m_pw, pw, lc, false) | !Recipient(pw, lc)))
+  | (!new lc: channel; new pw: bitstring; (Sender(Clink, m_pw, pw, lc, true) | !Recipient(pw, lc)))
+  | (!new pw: bitstring; SenderNoBind(Cnobind, pw))
+  | (!ShareW1) | (!ShareW2) | (!ShareW3) | (!ShareS2) | (!ShareNoAD)

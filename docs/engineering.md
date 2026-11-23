@@ -12,6 +12,7 @@ specification in `spec/`.
 | `core/logs` | Signed hash-chained logs: entry format, validation, replay, state (account, org, group, vault) |
 | `core/items` | Item blobs, padding, vault heads, Merkle tree |
 | `core/sync` | Client-side sync state, freshness (rollback/fork detection) |
+| `core/sharelink` | External share links (spec/08): link format, key schedule, meta and content, Create/Opener (strict package) |
 | `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
 | `testing/harness` | Malicious-server test harness and attack scenarios (spec/06) |
@@ -19,6 +20,7 @@ specification in `spec/`.
 | `server/` | API server (AGPL-3.0, see `server/LICENSE`) |
 | `cmd/symbolon` | CLI |
 | `ui/` | Shared React UI of the desktop app and the browser extension (own npm package, see `ui/README.md`) |
+| `share/` | Recipient page of share links (own npm package, development dependencies only, no runtime dependency; rules and reproducible build in spec/08 §6, §7, `make share-page`, `make share-verify`; same supply-chain rules as `ui/`) |
 
 Everything outside `server/` is Apache-2.0, including `api/`. depguard keeps `server/` out of every import outside
 it, and restricts `api/` and Connect to `core/client`, `server/` and commands.

@@ -761,7 +761,10 @@ func (x *device) revokeTargets(ctx context.Context, v logs.ID, tg target) ([]log
 	vl := x.eng.VaultLog(v)
 	active := func(id logs.ID) bool {
 		r, err := vl.RoleAt(id, vl.Head())
-		return err == nil && r != logs.RoleNone
+		if err != nil {
+			return false
+		}
+		return r != logs.RoleNone
 	}
 	ids := []logs.ID{tg.account}
 	if tg.isGroup {
@@ -815,10 +818,14 @@ func (x *device) syncShared(ctx context.Context, v logs.ID) (bool, error) {
 		return false, err
 	}
 	vl := x.eng.VaultLog(v)
-	if r, err := vl.RoleAt(x.d.Log().Account(), vl.Head()); err != nil || r == logs.RoleNone {
+	r, err := vl.RoleAt(x.d.Log().Account(), vl.Head())
+	if err != nil {
 		return false, nil
 	}
-	_, err := x.eng.SyncVault(ctx, v)
+	if r == logs.RoleNone {
+		return false, nil
+	}
+	_, err = x.eng.SyncVault(ctx, v)
 	return err == nil, err
 }
 

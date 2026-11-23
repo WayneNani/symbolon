@@ -9,3 +9,4 @@
 /symbolon-admin
 __pycache__/
 *.pyc
+/cmd/symbolon/symbolon

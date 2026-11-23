@@ -35,7 +35,11 @@ type env struct {
 	// store opens a directory of the data directory as a store; nil means sync.FileStore. Tests wrap it to inject
 	// storage failures.
 	store func(dir string) sync.Store
-	in    *bufio.Reader
+	// entries wraps every read of a vault's items (device.entries); nil reads them directly. Tests wrap it to fail a
+	// read or to return plaintexts outside the schema (IT-13, items of a newer client): the test server cannot
+	// produce either for a vault the command has just synced.
+	entries func(read func() ([]entry, error)) ([]entry, error)
+	in      *bufio.Reader
 }
 
 func systemEnv() *env {
@@ -207,6 +211,15 @@ const (
 	errExists cliError = "this directory already holds a Symbolon device or machine"
 	errNoHome cliError = "no Symbolon device or machine here; run 'symbolon init', 'pair', 'recover' or 'machine init'"
 )
+
+// invariant panics if an operation failed that cannot fail with the inputs the CLI prepared itself (a 32-byte key,
+// a name checked before, a freshly created device). Such a failure is a bug, not a user error or an attack, and is
+// not handled like one.
+func invariant(err error) {
+	if err != nil {
+		panic(fmt.Sprintf("symbolon: internal error: %v", err))
+	}
+}
 
 // usageErr returns an error that matches errUsage with a message.
 func usageErr(format string, a ...any) error {

@@ -672,10 +672,14 @@ func (s *Server) Heads(v logs.ID) [][]byte {
 }
 
 // Clone returns an independent copy of the store (a branch for fork scenarios) with the same clock.
-func (s *Server) Clone() *Server {
+func (s *Server) Clone() *Server { return s.CloneWithClock(s.now) }
+
+// CloneWithClock is Clone with another clock: a copy that runs on its own time (a test world copied before each
+// of several independent runs).
+func (s *Server) CloneWithClock(now func() uint64) *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c := New(s.now)
+	c := New(now)
 	c.writes = s.writes
 	for id, list := range s.logs {
 		c.logs[id] = append([]record(nil), list...)

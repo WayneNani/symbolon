@@ -103,13 +103,9 @@ func machineInit(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	prep, err := machine.Prepare(ps)
-	if err != nil {
-		return err
-	}
+	invariant(err) // the platform secret is 32 bytes (platformSecret)
 	req, err := prep.Request(*name)
-	if err != nil {
-		return err
-	}
+	invariant(err) // the name passed machine.CheckName above
 	anon, err := e.net.Anonymous(ctx, *server)
 	if err != nil {
 		return err
@@ -288,7 +284,10 @@ func (x *device) findMachine(ctx context.Context, which string) (*machine.Reques
 	var found []*machine.Request
 	for _, r := range reqs {
 		req, err := machine.DecodeRequest(string(r.Request))
-		if err != nil || req.Machine != r.Machine {
+		if err != nil {
+			continue
+		}
+		if req.Machine != r.Machine { // the server filed the request under another machine id
 			continue
 		}
 		if which == "" || which == req.Name || prefixOf(req.Machine, which) {
@@ -308,7 +307,10 @@ func (x *device) findMachine(ctx context.Context, which string) (*machine.Reques
 		return nil, false, err
 	}
 	for _, m := range registered {
-		if m.Revoked || !prefixOf(m.Machine, which) {
+		if m.Revoked { // never approved again (05 §10)
+			continue
+		}
+		if !prefixOf(m.Machine, which) {
 			continue
 		}
 		if _, pinned := x.eng.MachinePin(m.Machine); pinned {

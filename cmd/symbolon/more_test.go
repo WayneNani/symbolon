@@ -21,6 +21,7 @@ import (
 )
 
 func TestInitFailures(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.fail("no input", "", "init", "--server", origin, "--handle", "alice")
@@ -48,6 +49,7 @@ func TestInitFailures(t *testing.T) {
 }
 
 func TestUnconfirmedRefusals(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	codes := a.initAccount("alice")
@@ -77,6 +79,7 @@ func TestUnconfirmedRefusals(t *testing.T) {
 }
 
 func TestMachineFailures(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -149,6 +152,7 @@ func TestMachineFailures(t *testing.T) {
 // TestReanchor: after a rotation, secrets vaults are re-anchored by the next confirmed device that syncs them
 // (03 AN-2); an unconfirmed device cannot and says so.
 func TestReanchor(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a, b := w.cli(), w.cli()
 	codes := a.initAccount("alice")
@@ -186,6 +190,7 @@ func TestReanchor(t *testing.T) {
 
 // TestNoHomeAndBadFlags runs every command without a usable home and with an unknown flag.
 func TestNoHomeAndBadFlags(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	cmds := [][]string{{"init", "--server", origin, "--handle", "x"}, {"pair", "--server", origin, "--account", "x"},
 		{"pair", "--accept"}, {"confirm"}, {"recover", "--server", origin, "--account", "x"}, {"devices"},
@@ -193,7 +198,9 @@ func TestNoHomeAndBadFlags(t *testing.T) {
 		{"item", "rm", "x"}, {"totp", "x"}, {"vault", "list"}, {"run", "--env", "p", "--", "x"},
 		{"read", "symbolon://p/x"}, {"inject", "-i", "-", "-o", "-"}, {"machine", "status"},
 		{"machine", "accept", "symbolon-grant:x"}, {"machine", "approve", "--vault", "p", "x"},
-		{"machine", "init", "--server", origin, "--account", strings.Repeat("0", 32), "--trust", "x"}}
+		{"machine", "init", "--server", origin, "--account", strings.Repeat("0", 32), "--trust", "x"},
+		{"vault", "create", "v"}, {"contact", "list"}, {"org", "members", "o"}, {"group", "set", "o", "g", "me"},
+		{"share", "v", "--with", "b"}, {"unshare", "v", "--with", "b"}}
 	for _, c := range cmds {
 		e := &env{stdin: strings.NewReader("x\n"), stdout: &strings.Builder{}, stderr: &strings.Builder{},
 			getenv: func(string) string { return "" }, net: memConnector{w},
@@ -214,12 +221,14 @@ func TestNoHomeAndBadFlags(t *testing.T) {
 
 // TestInitFaults sweeps account creation.
 func TestInitFaults(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	n := 0
 	w.sweep(func() result { n++; return w.cli().tryInit(fmt.Sprintf("user%d", n)) })
 }
 
 func TestJournalFile(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -245,6 +254,7 @@ func cborMarshal(v any) ([]byte, error) { return cbor.Marshal(v) }
 // in a secrets vault after the position this device validated (as the removed authority, which knows identity 0,
 // could append it): the device does not re-anchor that vault and reports logs.ErrStaleIdentity.
 func TestReanchorStaleIdentity(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -324,6 +334,7 @@ func TestReanchorStaleIdentity(t *testing.T) {
 // TestMachineApproveTwice: approving a machine again for a vault it already reads is refused before anything is
 // uploaded (a second grant of an active principal breaks VL-3 for every member), and the vault stays usable.
 func TestMachineApproveTwice(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")

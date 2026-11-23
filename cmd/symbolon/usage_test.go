@@ -9,6 +9,7 @@ import (
 // is read or written. The rows without an account fail at flag parsing or at the required arguments; the rows
 // with an account fail at the sub-command and its arguments.
 func TestUsageTable(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	for _, help := range [][]string{{"help"}, {"-h"}, {"--help"}} {
 		r := w.cli().run("", help...)

@@ -67,14 +67,18 @@ func encodeAll(es []*logs.Entry) [][]byte {
 	return out
 }
 
-// loadJournal returns the stored journal, or nil.
+// loadJournal returns the stored journal, or nil. A journal that cannot be read is an error, not "no journal":
+// running without it could restore the state from before an interrupted rotation.
 func loadJournal(h *home) (*journalFile, error) {
 	raw, err := h.files().Load(fileJournal)
-	if errors.Is(err, sync.ErrNotFound) || len(raw) == 0 {
+	if errors.Is(err, sync.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) == 0 {
+		return nil, nil
 	}
 	var j journalFile
 	if err := cbor.Unmarshal(raw, &j); err != nil {
@@ -120,22 +124,16 @@ func restoreWithJournal(l *logs.AccountLog, saved *account.Saved, j *journalFile
 	return d, false, err
 }
 
-// resume uploads what a journalled operation did not upload yet: every account entry the log lacks (only after
-// the rotation, so none in practice), the envelopes and wraps, and the personal-vault entries the server does not
-// hold; then it re-anchors.
+// resume uploads what a journalled operation did not upload yet: the envelopes and wraps, and the personal-vault
+// entries the server does not hold; then it re-anchors. The account entries are all on the server: the journal
+// applies only if the account log holds the journalled rotate entry (restoreWithJournal), and the entries before it
+// are chained into it.
 func (x *device) resume(ctx context.Context, j *journalFile) error {
 	out, err := j.output()
 	if err != nil {
 		return err
 	}
-	l := x.d.Log()
-	var missing []*logs.Entry
-	for _, e := range out.Account {
-		if _, ok := l.Find(e.Hash()); !ok {
-			missing = append(missing, e)
-		}
-	}
-	out.Account = missing
+	out.Account = nil
 	pv := x.personal()
 	// Without the journalled personal-vault rotate the log ends with entries of the superseded identity (anchor
 	// pending, AN-1); then none of the journalled vault entries is on the server yet.

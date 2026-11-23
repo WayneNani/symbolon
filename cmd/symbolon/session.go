@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -25,7 +24,6 @@ type device struct {
 	eng     *sync.Engine
 	conn    Conn
 	notices []sync.Notice
-	saved   []byte    // the Saved encoding last written
 	shared  []logs.ID // vaults shared with the account whose logs grant it (synced by refresh)
 }
 
@@ -80,7 +78,7 @@ func openDevice(ctx context.Context, e *env) (*device, error) {
 	if err != nil {
 		return nil, explainRestore(err, l, saved)
 	}
-	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, saved: saved.Encode()}
+	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn}
 	if err := x.openEngine(sk); err != nil {
 		return nil, err
 	}
@@ -358,18 +356,11 @@ func (x *device) personal() logs.ID {
 	return pv
 }
 
-// save writes the device record if the saved device state changed.
+// save writes the device record with the current saved device state. It always writes: Saved carries fresh wraps
+// of the device keys (random nonces), so two encodings never compare equal.
 func (x *device) save() error {
-	b := x.d.Saved().Encode()
-	if bytes.Equal(b, x.saved) {
-		return nil
-	}
-	x.f.Saved = sealSaved(x.kek, x.f.Authority, b)
-	if err := x.h.saveDevice(x.f); err != nil {
-		return err
-	}
-	x.saved = b
-	return nil
+	x.f.Saved = sealSaved(x.kek, x.f.Authority, x.d.Saved().Encode())
+	return x.h.saveDevice(x.f)
 }
 
 // writable refuses writes on an unconfirmed device (UC-2) or after a fork (FR-4).

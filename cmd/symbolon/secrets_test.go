@@ -11,6 +11,7 @@ import (
 )
 
 func TestSecretsAndMachine(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -168,6 +169,7 @@ func TestSecretsAndMachine(t *testing.T) {
 // hooks unless --allow-env names them and warns when a secret overrides an inherited variable; references match a
 // name exactly, an item id only with the explicit id: syntax and at least 8 hex digits, and fail on ambiguity.
 func TestRunAndReferenceHardening(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -212,6 +214,7 @@ func TestRunAndReferenceHardening(t *testing.T) {
 // TestPickAmbiguous: two secrets with one name (written by two devices) or one id prefix are an error, never the
 // first match.
 func TestPickAmbiguous(t *testing.T) {
+	t.Parallel()
 	a, b := machine.Secret{Name: "twin"}, machine.Secret{Name: "twin"}
 	a.Item[0], b.Item[0] = 0xab, 0xab
 	b.Item[15] = 1

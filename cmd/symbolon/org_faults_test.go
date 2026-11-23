@@ -19,6 +19,7 @@ func recoveryID(c *cli) string {
 // TestOrgFaults sweeps the org commands the other sweeps leave out: invite, contact add, org vaults, and both
 // sides of joining and admitting.
 func TestOrgFaults(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a, b := w.cli(), w.cli()
 	a.initAccount("alice")

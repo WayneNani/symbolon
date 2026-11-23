@@ -12,6 +12,7 @@ import (
 // TestTransportFaults fails every transport call of the main commands once (fault sweep): every failure ends in an
 // error message, and the commands work again afterwards.
 func TestTransportFaults(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -38,6 +39,7 @@ func TestTransportFaults(t *testing.T) {
 
 // TestJoinFaults sweeps the joining flows (pairing, recovery, confirmation) on both sides.
 func TestJoinFaults(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	codes := a.initAccount("alice")
@@ -89,6 +91,7 @@ func TestJoinFaults(t *testing.T) {
 
 // TestMoreFaults sweeps the remaining device commands.
 func TestMoreFaults(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	codes := a.initAccount("alice")
@@ -146,12 +149,9 @@ func TestMoreFaults(t *testing.T) {
 			return r
 		}
 		if ir.code != 0 {
-			w.t.Fatalf("init after approve: %s", ir.err)
+			return ir // init failed before it waited (the approval never ran) or while it waited
 		}
-		if acc := m.run("", "machine", "accept", "--name", "prod"); acc.code != 0 {
-			w.t.Fatalf("accept after approve: %s", acc.err)
-		}
-		return r
+		return m.run("", "machine", "accept", "--name", "prod")
 	})
 }
 

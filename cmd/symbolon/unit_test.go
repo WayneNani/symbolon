@@ -26,6 +26,7 @@ import (
 )
 
 func TestSystemEnv(t *testing.T) {
+	t.Parallel()
 	e := systemEnv()
 	if e.stdin == nil || e.net == nil || e.exec == nil || e.hidden == nil || e.environ == nil {
 		t.Fatal("system env incomplete")
@@ -39,6 +40,7 @@ func TestSystemEnv(t *testing.T) {
 }
 
 func TestReadInput(t *testing.T) {
+	t.Parallel()
 	if s, err := readLine(bufio.NewReader(strings.NewReader("last"))); err != nil || s != "last" {
 		t.Fatalf("line without newline: %q %v", s, err)
 	}
@@ -64,6 +66,7 @@ func TestReadInput(t *testing.T) {
 }
 
 func TestExecChild(t *testing.T) {
+	t.Parallel()
 	e := &env{stdin: strings.NewReader(""), stdout: &strings.Builder{}, stderr: &strings.Builder{}}
 	code, err := execChild(context.Background(), e, "sh", []string{"-c", "exit 3"}, nil)
 	if err != nil || code != 3 {
@@ -82,6 +85,7 @@ func TestExecChild(t *testing.T) {
 }
 
 func TestHomeDir(t *testing.T) {
+	t.Parallel()
 	get := func(m map[string]string) *env { return &env{getenv: func(k string) string { return m[k] }} }
 	cases := []struct {
 		vars map[string]string
@@ -109,6 +113,7 @@ func TestHomeDir(t *testing.T) {
 }
 
 func TestLocalFiles(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -145,6 +150,7 @@ func TestLocalFiles(t *testing.T) {
 }
 
 func TestParsers(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]uint64{"72h": 72 * 3600, "30d": 30 * 24 * 3600, "90m": 5400} {
 		got, err := parseTTL(in)
 		if err != nil || got != want {
@@ -191,6 +197,7 @@ func TestParsers(t *testing.T) {
 }
 
 func TestClientConnector(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := defaultConnector()
 	if _, err := c.Anonymous(ctx, "https://vault.example.org"); err != nil {
@@ -234,6 +241,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 // reached) as machine.ErrUnreachable, at sign-in and on every read of an established machine session, so that the
 // machine may use its cache (MS-3); other failures are not marked.
 func TestDialMachineUnreachable(t *testing.T) {
+	t.Parallel()
 	signedIn := false
 	proto := func(m protoMessage) *http.Response {
 		b, err := protoMarshal(m)
@@ -284,6 +292,7 @@ func protoMarshal(m proto.Message) ([]byte, error) { return proto.Marshal(m) }
 // TestSealedSaved (07 CS-12): the saved device state opens only under the device KEK of its authority, must decode
 // and must name that authority.
 func TestSealedSaved(t *testing.T) {
+	t.Parallel()
 	ps := make(crypto.Secret, 32)
 	d, _, err := account.Create(options(ps, "x", nil))
 	noErr(t, err)

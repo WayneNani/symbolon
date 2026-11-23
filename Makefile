@@ -20,15 +20,12 @@ cover:
 	@pkgs="$$(go list $(CORE_PKGS))" && test -n "$$pkgs" && nice -n 10 scripts/stmtcov.sh 95 $$pkgs
 
 # Condition coverage gate (gobco): 100 % for strict packages, 95 % for the packages listed in CONDCOV95_DIRS
-# (docs/engineering.md, testing standard 5). CONDCOV90_DIRS holds packages that have not reached 95 % yet; their
-# gate is a ratchet (raise it, never lower it). The server packages need a database: make condcov-server.
-CONDCOV95_DIRS := $(wildcard core/client)
-CONDCOV90_DIRS := $(wildcard cmd/symbolon)
+# (docs/engineering.md, testing standard 5). The server packages need a database: make condcov-server.
+CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon)
 condcov:
 	@dirs="$$(go list -f '{{.Dir}}' $(STRICT_PKGS))" && test -n "$$dirs" && \
 	  for d in $$dirs; do nice -n 10 scripts/condcov.sh 100 "./$${d#$(CURDIR)/}" || exit 1; done
 	@for d in $(CONDCOV95_DIRS); do nice -n 10 scripts/condcov.sh 95 "./$$d" || exit 1; done
-	@for d in $(CONDCOV90_DIRS); do nice -n 10 scripts/condcov.sh 90 "./$$d" || exit 1; done
 
 # Server condition coverage (gobco, >= 95 % per package) against a real Postgres: every package of server/ except
 # the end-to-end test (tests only) and the test-database helper. Like cover-server it needs

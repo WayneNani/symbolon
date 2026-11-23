@@ -18,6 +18,7 @@ var (
 // TestSharingCommands: an org with an invitation, admission after the safety-number comparison, contacts, groups,
 // a shared vault read and written by a member, unshare with rotation and the list of items to change.
 func TestSharingCommands(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a, b, c := w.cli(), w.cli(), w.cli()
 	a.initAccount("alice")
@@ -156,6 +157,7 @@ func TestSharingCommands(t *testing.T) {
 // TestSharingKeyChange: the server substitutes a contact's account log; sharing stops with a key-change warning
 // that shows the new safety number, until the user accepts it after a comparison.
 func TestSharingKeyChange(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a, b := w.cli(), w.cli()
 	a.initAccount("alice")
@@ -195,9 +197,10 @@ func TestSharingKeyChange(t *testing.T) {
 // TestSharingFaults sweeps the sharing commands with a failure at every transport call, and runs the re-anchoring
 // of shared vaults and orgs after an account rotation (devices rm).
 func TestSharingFaults(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a, b := w.cli(), w.cli()
-	codes := a.initAccount("alice")
+	a.initAccount("alice")
 	b.initAccount("bob")
 	a.must("", "org", "create", "family")
 	b.must("", "org", "join", invitationRE.FindString(a.must("", "org", "invite", "family")))
@@ -213,51 +216,64 @@ func TestSharingFaults(t *testing.T) {
 	}
 	sn := safetyRE.FindStringSubmatch(a.must("", "contact", "add", "bob"))[1]
 	a.must("", "vault", "create", "--shared", "x")
-	w.sweep(func() result { return a.run("", "contact", "verify", "bob", sn) })
-	w.sweep(func() result { return a.run("", "org", "members", "family") })
-	w.sweep(func() result { return a.run("", "group", "set", "family", "g", "bob", "me") })
-	w.sweep(func() result {
-		w.quiet(func() { a.run("", "unshare", "x", "--with", "bob") })
-		return a.run("", "share", "x", "--with", "bob")
-	})
-	w.sweep(func() result {
-		w.quiet(func() { a.run("", "share", "x", "--with", "family/g") })
-		return a.run("", "unshare", "x", "--with", "family/g")
-	})
-	n := 0
-	w.sweep(func() result { n++; return a.run("", "org", "create", fmt.Sprintf("o%d", n)) })
-	w.sweep(func() result { return a.run("", "contact", "list") })
-	w.sweep(func() result {
+	// Every sweep starts from this state (freshSweep); the calls of opening alice's device are swept by
+	// TestTransportFaults.
+	skip := openCost(t, faultCall, w, a)
+	alice := func(stdin string, args ...string) func(w *world) result {
+		return func(w *world) result { return w.of(a).run(stdin, args...) }
+	}
+	newMember := func(w *world, handle string) *cli {
 		c := w.cli()
-		var inv string
-		w.quiet(func() {
-			c.initAccount(fmt.Sprintf("c%d", len(w.handles)))
-			inv = invitationRE.FindString(a.must("", "org", "invite", "family"))
-		})
-		r := c.run("", "org", "join", inv)
-		w.quiet(func() { a.run("y\n", "org", "admit", "family") })
-		return r
+		c.initAccount(handle)
+		c.must("", "org", "join", invitationRE.FindString(w.of(a).must("", "org", "invite", "family")))
+		w.of(a).must("y\n", "org", "admit", "family")
+		return c
+	}
+	sweeps := []struct {
+		name string
+		skip int
+		run  func(w *world) result
+	}{
+		{"contact-verify", skip, alice("", "contact", "verify", "bob", sn)},
+		{"org-members", skip, alice("", "org", "members", "family")},
+		{"group-set", skip, alice("", "group", "set", "family", "g", "bob", "me")},
+		{"share", skip, alice("", "share", "x", "--with", "bob")},
+		{"unshare-group", skip, func(w *world) result {
+			w.quiet(func() {
+				w.of(a).must("", "group", "set", "family", "g", "bob", "me")
+				w.of(a).must("", "share", "x", "--with", "family/g")
+			})
+			return w.of(a).run("", "unshare", "x", "--with", "family/g")
+		}},
+		{"org-create", skip, alice("", "org", "create", "o1")},
+		{"contact-list", skip, alice("", "contact", "list")},
+		{"org-join", 0, func(w *world) result {
+			c := w.cli()
+			var inv string
+			w.quiet(func() {
+				c.initAccount("carol")
+				inv = invitationRE.FindString(w.of(a).must("", "org", "invite", "family"))
+			})
+			r := c.run("", "org", "join", inv)
+			w.quiet(func() { w.of(a).run("y\n", "org", "admit", "family") })
+			return r
+		}},
+		{"org-remove", skip, func(w *world) result {
+			w.quiet(func() { newMember(w, "dave") })
+			return w.of(a).run("", "org", "remove", "family", "dave")
+		}},
+	}
+	t.Run("sweeps", func(t *testing.T) {
+		for _, sw := range sweeps {
+			t.Run(sw.name, func(t *testing.T) {
+				t.Parallel()
+				freshSweepFrom(t, faultCall, w, sw.skip, sw.run)
+			})
+		}
 	})
 	// Re-anchoring: removing a recovery code rotates the account; the org vault shared with bob is rotated (new TK
 	// for bob), the org gets an anchor, and bob keeps reading and writing.
-	_ = codes
-	w.sweep(func() result {
-		h := fmt.Sprintf("r%d", len(w.handles))
-		w.quiet(func() {
-			c := w.cli()
-			c.initAccount(h)
-			c.must("", "org", "join", invitationRE.FindString(a.must("", "org", "invite", "family")))
-			a.must("y\n", "org", "admit", "family")
-		})
-		return a.run("", "org", "remove", "family", h)
-	})
-	var id string
-	for _, l := range strings.Split(a.must("", "devices"), "\n") {
-		if strings.Contains(l, "recovery") && strings.Contains(l, "active") {
-			id = strings.Fields(l)[0]
-		}
-	}
-	a.must("y\n", "devices", "rm", id)
+	a.must("y\n", "devices", "rm", recoveryID(a))
 	a.must("new\n", "item", "add", "--vault", "fam", "--type", "login", "--title", "after", "--password")
 	if out := b.must("", "item", "list", "--vault", "fam"); !strings.Contains(out, "after") {
 		t.Fatalf("bob after alice's rotation: %s", out)
@@ -274,6 +290,7 @@ func TestSharingFaults(t *testing.T) {
 // TestOrgRolesCommands (05 SH-10, OI-43): an admin made with org role, who admits a member; a group manager who
 // changes the members of its group by the id prefix 'org members' shows; removing an admin.
 func TestOrgRolesCommands(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a, b, c, d := w.cli(), w.cli(), w.cli(), w.cli()
 	a.initAccount("alice")
@@ -321,6 +338,7 @@ func TestOrgRolesCommands(t *testing.T) {
 
 // TestShareResume (05 SH-9, OI-45): a share whose envelope upload failed is completed by the next command.
 func TestShareResume(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a, b := w.cli(), w.cli()
 	a.initAccount("alice")
@@ -349,6 +367,7 @@ func TestShareResume(t *testing.T) {
 // TestOrgAnchorResume: a failure while the rotation of 'devices rm' re-anchors the org leaves the org log waiting for
 // the anchor (AN-1); the next command completes the re-anchoring, and the org is usable again.
 func TestOrgAnchorResume(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -384,6 +403,7 @@ func TestOrgAnchorResume(t *testing.T) {
 
 // TestOrgAnchorResumeFaults sweeps the resumed re-anchoring of an org with a failure at every transport call.
 func TestOrgAnchorResumeFaults(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.sweep(func() result {
 		a := w.cli()

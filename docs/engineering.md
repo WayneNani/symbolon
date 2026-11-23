@@ -50,11 +50,16 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
    ≥ 95 % per package, and every decision with two or more conditions has a test table marked
    `// MC/DC: <function>: <decision>` whose rows show, for each condition, a pair that differs only in that condition
    and flips the outcome (security-relevant decisions are better split into single conditions, as in the strict
-   packages). Gates: `make condcov` (`core/client` ≥ 95 %; `cmd/symbolon` ≥ 90 % as a ratchet until it reaches
-   95 %) and `make condcov-server` (every `server/` package except `internal/e2e` and `internal/testdb`, ≥ 95 %,
-   against a real Postgres: it refuses to run without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). A condition
-   no test can reach is removed by simplifying the code, not by contorting a test. Failures are injected, not
-   mocked away: restrictive policies that raise (`internal/api`), failing transports and stores (`cmd/symbolon`).
+   packages). Gates: `make condcov` (`core/client` and `cmd/symbolon` ≥ 95 %) and `make condcov-server` (every
+   `server/` package except `internal/e2e` and `internal/testdb`, ≥ 95 %, against a real Postgres: it refuses to run
+   without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). A condition no test can reach is removed by simplifying
+   the code, not by contorting a test; a failure that cannot happen with the inputs the code prepared itself (a
+   32-byte key, a name checked before) is an invariant (`invariant` in `cmd/symbolon`: a panic, not an error path).
+   Failures are injected, not mocked away: restrictive policies that raise (`internal/api`), failing transports,
+   stores and item reads (`cmd/symbolon`: `env.store`, `env.entries`). Fault sweeps that leave state behind run
+   drift-free: every faulty run starts in its own copy of the test world (`freshSweep`), so that the n-th operation
+   is always the same one. Coverage must not depend on random data: a test whose outcome depends on the order of
+   random ids fixes the ids.
 6. **Fuzzing:** every parser and every function that consumes bytes from the network or disk has a `Fuzz*` target
    with a seed corpus (`make fuzz` runs 30 s each, also in CI). The nightly workflow (`.github/workflows/nightly.yml`)
    fuzzes every target for 10 minutes (one matrix job per package; packages with `Fuzz*` targets are discovered

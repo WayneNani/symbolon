@@ -16,6 +16,7 @@ import (
 )
 
 func TestParseIDCharacters(t *testing.T) {
+	t.Parallel()
 	valid := strings.Repeat("0a", 15) + "AF"
 	if _, err := parseID(valid); err != nil {
 		t.Fatalf("%s: %v", valid, err)
@@ -48,6 +49,7 @@ type failingReader struct{}
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
 
 func TestReadLineAndHidden(t *testing.T) {
+	t.Parallel()
 	if _, err := readLine(bufio.NewReader(failingReader{})); err == nil || errors.Is(err, errInput) {
 		t.Errorf("a failing reader: %v", err)
 	}
@@ -68,18 +70,30 @@ func TestReadLineAndHidden(t *testing.T) {
 // fields) straight through the device.
 func writeRaw(t *testing.T, c *cli, vault string, p *items.Plain) {
 	t.Helper()
+	writeRawAt(t, c, vault, logs.NewID(), p)
+}
+
+// writeRawAt is writeRaw with a chosen item id. Items are listed sorted by id, so a low id puts an item before every
+// item with a random id (lookups that stop at the first match see it first).
+func writeRawAt(t *testing.T, c *cli, vault string, id logs.ID, p *items.Plain) {
+	t.Helper()
 	ctx := context.Background()
 	x, err := openDevice(ctx, c.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)
 	v, err := x.resolveVault(vault)
 	noErr(t, err)
-	noErr(t, x.writeItem(ctx, v, logs.NewID(), p))
+	noErr(t, x.writeItem(ctx, v, id, p))
 	noErr(t, x.save())
 }
+
+// lowID returns an item id that sorts before every random id (n > 0; a random id starts with 15 zero bytes with
+// probability 2^-120).
+func lowID(n byte) logs.ID { return logs.ID{15: n} }
 
 // TestItemDetails covers the item commands' handling of what other clients may store: unsupported types, labelled
 // fields, a TOTP period, items without notes or value, ambiguous titles; and the input checks of item add.
 func TestItemDetails(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -129,6 +143,7 @@ func TestItemDetails(t *testing.T) {
 // TestSecretDetails covers run, read and inject at their edges: missing vaults and values, failing children,
 // broken references in a template and unwritable outputs.
 func TestSecretDetails(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -160,6 +175,7 @@ func TestSecretDetails(t *testing.T) {
 // TestMachineDetails: a waiting machine is approved by its id prefix; an approval without a typed fingerprint
 // stops; the machine accepts a grant by the vault's id prefix.
 func TestMachineDetails(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -195,8 +211,12 @@ func TestMachineDetails(t *testing.T) {
 }
 
 // TestMalformedDirectoryRecords: directory records written by another (or an older) client that miss their id,
-// carry a malformed one or are tombstones are ignored; the commands keep working with the valid records.
+// carry a malformed one or are tombstones are ignored; the commands keep working with the valid records. The
+// malformed records get the lowest item ids, so that the lookups which stop at the first match (resolveOrg, orgName,
+// resolveAccount, accountName, groupID) always meet them before the valid record of the same name: with random ids
+// they did so only in some runs, and the condition coverage of the package changed from run to run.
 func TestMalformedDirectoryRecords(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a, b := w.cli(), w.cli()
 	a.initAccount("alice")
@@ -209,7 +229,7 @@ func TestMalformedDirectoryRecords(t *testing.T) {
 	a.must("", "contact", "add", "bob")
 	a.must("pw\n", "item", "add", "--title", "gone", "--password")
 	a.must("y\n", "item", "rm", "gone") // a tombstone in the personal vault
-	for _, tc := range []struct{ tag, label, value string }{
+	for i, tc := range []struct{ tag, label, value string }{
 		{orgTag, orgLabel, "zz"}, {orgTag, orgLabel, "abcd"}, {orgTag, "other", ""},
 		{contactTag, accountLabel, "zz"}, {contactTag, "other", ""},
 		{groupTag, "other", ""}, {groupTag, orgLabel, strings.Repeat("ab", 16)},
@@ -219,7 +239,7 @@ func TestMalformedDirectoryRecords(t *testing.T) {
 		if tc.value != "" {
 			p.Fields = []items.Field{{Kind: items.KindText, Label: tc.label, Value: tc.value}}
 		}
-		writeRaw(t, a, "", p)
+		writeRawAt(t, a, "", lowID(byte(i+1)), p)
 	}
 	if out := a.must("", "vault", "list"); !strings.Contains(out, "org family") {
 		t.Errorf("vault list: %q", out)
@@ -237,6 +257,7 @@ func TestMalformedDirectoryRecords(t *testing.T) {
 
 // TestUnconfirmedWrites: a device that joined by recovery and is not confirmed yet refuses every write (UC-2).
 func TestUnconfirmedWrites(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	codes := a.initAccount("alice")
@@ -258,6 +279,7 @@ func TestUnconfirmedWrites(t *testing.T) {
 // few recovery codes remain, an approval answer without the vault hint, a machine reading several vaults in one
 // template, and groups of the same name in two orgs.
 func TestMoreDetails(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a, b := w.cli(), w.cli()
 	codes := a.initAccount("alice")
@@ -339,6 +361,7 @@ func TestMoreDetails(t *testing.T) {
 // malformed recipient or for an unknown entry) is filtered or refused; an unreachable server and an interrupted
 // wait stop the joining device without storing anything.
 func TestJoiningEdges(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	codes := a.initAccount("alice")
@@ -377,6 +400,7 @@ func TestJoiningEdges(t *testing.T) {
 // TestConfirmByHistory: a recovered device confirms itself after the user typed the exact phrase; anything else,
 // or no answer, declines. Storage failures during the confirmation leave the device unconfirmed but usable.
 func TestConfirmByHistory(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	codes := a.initAccount("alice")
@@ -421,6 +445,7 @@ func TestConfirmByHistory(t *testing.T) {
 // TestAcceptWithoutCode: the accepting side of pairing and confirmation stops without a typed code; a removed
 // device is listed as removed.
 func TestAcceptWithoutCode(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")

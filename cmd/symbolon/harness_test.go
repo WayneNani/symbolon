@@ -5,7 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +54,14 @@ type world struct {
 	logTamper  func(id logs.LogID, out [][]byte) [][]byte // rewrites logs account sessions read (a lying server)
 	envFail    bool                                       // TK envelope uploads to member accounts fail
 	appendFail logs.Kind                                  // appends to logs of this kind fail ("" none)
+	listExtra  []sync.Membership                          // vaults the server lists in addition (a lying server)
+	mrevoked   []logs.ID                                  // machines the server lists as revoked
+	hidden     []logs.ID                                  // logs the server does not serve to account sessions
+	// reads of vault items (env.entries) so far, the one to fail (> 0) or to return outside the schema (> 0)
+	reads, readFailAt, readAlienAt int
+	hookReads                      bool          // reads of vault items go through w.entries
+	clis                           []*cli        // the installations of this world (fork copies them)
+	copies                         map[*cli]*cli // fork: the copy of each cli of the original world
 }
 
 type memRequest struct {
@@ -150,7 +163,7 @@ func (c memConn) ListMachines(context.Context) ([]client.RegisteredMachine, erro
 	}
 	var out []client.RegisteredMachine
 	for id, b := range c.w.mbundles {
-		out = append(out, client.RegisteredMachine{Machine: id, Bundle: b})
+		out = append(out, client.RegisteredMachine{Machine: id, Bundle: b, Revoked: slices.Contains(c.w.mrevoked, id)})
 	}
 	return out, nil
 }
@@ -171,6 +184,9 @@ type memAnon struct {
 }
 
 func (a memAnon) CreateMachineRequest(_ context.Context, account, m logs.ID, request []byte) ([]byte, error) {
+	if err := a.w.hit(); err != nil {
+		return nil, err
+	}
 	poll := []byte(m.String())
 	a.w.mreqs[m] = &memRequest{account: account, request: request, poll: poll}
 	return poll, nil
@@ -222,9 +238,17 @@ type memMachine struct {
 	id logs.ID
 }
 
-func (m memMachine) Grants(context.Context) ([]logs.ID, error) { return m.w.mgrants[m.id], nil }
+func (m memMachine) Grants(context.Context) ([]logs.ID, error) {
+	if err := m.w.hit(); err != nil {
+		return nil, err
+	}
+	return m.w.mgrants[m.id], nil
+}
 
 func (m memMachine) MachineEnvelopes(_ context.Context, vault logs.ID) ([]sync.Envelope, error) {
+	if err := m.w.hit(); err != nil {
+		return nil, err
+	}
 	return m.w.menvs[[2]logs.ID{vault, m.id}], nil
 }
 
@@ -292,7 +316,11 @@ type cli struct {
 	out  *bytes.Buffer // stdout of the running command (readable from hooks)
 }
 
-func (w *world) cli() *cli { return &cli{w: w, home: w.t.TempDir()} }
+func (w *world) cli() *cli {
+	c := &cli{w: w, home: w.t.TempDir()}
+	w.clis = append(w.clis, c)
+	return c
+}
 
 // result is the outcome of one command run.
 type result struct {
@@ -340,7 +368,34 @@ func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 		},
 		environ: func() []string { return []string{"HOME=/home/test", "PAYMENT_API_KEY=outer"} },
 		store:   c.w.store,
+		entries: c.w.readHook(),
 	}
+}
+
+// readHook returns the env.entries hook of the world: nil (items are read directly) unless a sweep breaks reads.
+func (w *world) readHook() func(read func() ([]entry, error)) ([]entry, error) {
+	if !w.hookReads {
+		return nil
+	}
+	return w.entries
+}
+
+var errRead = errors.New("injected read failure")
+
+// entries is the env.entries hook: it counts the reads of vault items, fails the readFailAt-th one and returns the
+// readAlienAt-th one with every plaintext outside the schema (nil, as for an item a newer client wrote, IT-13).
+func (w *world) entries(read func() ([]entry, error)) ([]entry, error) {
+	w.reads++
+	if w.reads == w.readFailAt {
+		return nil, errRead
+	}
+	es, err := read()
+	if err == nil && w.reads == w.readAlienAt {
+		for i := range es {
+			es[i].plain = nil
+		}
+	}
+	return es, err
 }
 
 var errDisk = errors.New("injected storage failure")
@@ -369,28 +424,207 @@ func (f faultStore) Load(name string) ([]byte, error) {
 	return f.FileStore.Load(name)
 }
 
+// fault selects what a sweep breaks.
+type fault int
+
+const (
+	faultCall  fault = iota // a transport call of an account, anonymous or machine session
+	faultSave               // a save of the data directory
+	faultLoad               // a load of the data directory
+	faultRead               // a read of a vault's items (env.entries)
+	faultAlien              // a read of a vault's items that returns every plaintext outside the schema
+)
+
+// counter returns the operation counter and the index of the operation to break for a fault.
+func (w *world) counter(f fault) (count, at *int) {
+	switch f {
+	case faultSave:
+		return &w.saves, &w.saveFailAt
+	case faultLoad:
+		return &w.loads, &w.loadFailAt
+	case faultRead:
+		return &w.reads, &w.readFailAt
+	case faultAlien:
+		return &w.reads, &w.readAlienAt
+	}
+	return &w.calls, &w.failAt
+}
+
 // storeSweep is the storage counterpart of sweep: it runs fn once to count the saves (loads with load set) of the
 // data directories, then once per operation with that one failing. Every run must end with success or an error
 // message, never a panic.
 func (w *world) storeSweep(load bool, fn func() result) {
 	w.t.Helper()
-	count, failAt := &w.saves, &w.saveFailAt
+	f := faultSave
 	if load {
-		count, failAt = &w.loads, &w.loadFailAt
+		f = faultLoad
 	}
-	*count, *failAt = 0, 0
+	w.faultSweep(f, fn)
+}
+
+// faultSweep runs fn once to count its operations of a fault's kind, then once per operation with that one broken.
+// Every run must end with success or an error message, never a panic.
+func (w *world) faultSweep(f fault, fn func() result) {
+	w.t.Helper()
+	count, at := w.counter(f)
+	*count, *at = 0, 0
 	if r := fn(); r.code != 0 {
-		w.t.Fatalf("store sweep: the reference run failed: %s", r.err)
+		w.t.Fatalf("sweep: the reference run failed: %s", r.err)
 	}
 	total := *count
 	for n := 1; n <= total; n++ {
-		*count, *failAt = 0, n
+		*count, *at = 0, n
 		r := fn()
 		if r.code != 0 && r.err == "" {
-			w.t.Fatalf("store sweep, operation %d: failed without a message", n)
+			w.t.Fatalf("sweep, operation %d: failed without a message", n)
 		}
 	}
-	*count, *failAt = 0, 0
+	*count, *at = 0, 0
+}
+
+// freshSweep is the drift-free sweep. The reference run and every faulty run start in their own copy of the world
+// base (fork), so that the n-th operation is always the same operation of the command under test: in a shared
+// world a failed run can leave state behind (an orphaned vault, a used code) that changes the operations of the
+// next run, so that the late operations of the command are never broken. The faulty runs are parallel subtests. run
+// gets the copy (w.of maps the clis of base to their copies); after a failed command it may check, inside w.quiet,
+// what the failure left behind.
+func freshSweep(t *testing.T, f fault, base *world, run func(w *world) result) {
+	t.Helper()
+	freshSweepFrom(t, f, base, 0, run)
+}
+
+// freshSweepFrom is freshSweep for the operations after the first skip ones (the opening of the device, which
+// openCost counts and the sweeps of 'status' cover).
+func freshSweepFrom(t *testing.T, f fault, base *world, skip int, run func(w *world) result) {
+	t.Helper()
+	ref := base.fork(t)
+	ref.hookReads = f == faultRead || f == faultAlien
+	count, _ := ref.counter(f)
+	if r := run(ref); r.code != 0 {
+		t.Fatalf("fresh sweep: the reference run failed: %s", r.err)
+	}
+	total := *count
+	t.Run("faults", func(t *testing.T) {
+		for n := skip + 1; n <= total; n++ {
+			w := base.fork(t)
+			w.hookReads = ref.hookReads
+			t.Run(fmt.Sprint(n), func(t *testing.T) {
+				t.Parallel()
+				w.t = t
+				count, at := w.counter(f)
+				*at = n
+				r := run(w)
+				*at = 0
+				if r.code != 0 && r.err == "" {
+					t.Fatalf("operation %d: failed without a message", n)
+				}
+				if f == faultCall && r.code != 0 && *count < n {
+					t.Errorf("call %d: the run failed after %d calls, before the injected failure: %s", n, *count, r.err)
+				}
+			})
+		}
+	})
+}
+
+// openCost returns the operations of a fault's kind that opening the device of c takes in a copy of base: those of
+// 'devices', which only opens the device and prints the authorities of the account log.
+func openCost(t *testing.T, f fault, base *world, c *cli) int {
+	t.Helper()
+	w := base.fork(t)
+	w.hookReads = f == faultRead || f == faultAlien
+	count, _ := w.counter(f)
+	w.of(c).must("", "devices")
+	return *count
+}
+
+// fork returns an independent copy of the world: the server (on the copy's own clock), the machine requests,
+// registrations, envelopes and grants the world keeps, and the data directory of every cli, copied into a new
+// temporary directory (w.of maps a cli of the original to its copy). Counters start at zero; hooks that call back
+// into a world (onSleep) are not copied.
+func (w *world) fork(t *testing.T) *world {
+	t.Helper()
+	c := &world{t: t, clock: w.clock, handles: maps.Clone(w.handles), mreqs: map[logs.ID]*memRequest{},
+		mbundles: maps.Clone(w.mbundles), menvs: map[[2]logs.ID][]sync.Envelope{}, mgrants: map[logs.ID][]logs.ID{},
+		down: w.down, dialErr: w.dialErr, anonErr: w.anonErr, sleepErr: w.sleepErr, recoveryTamper: w.recoveryTamper,
+		asOf: w.asOf, revoked: slices.Clone(w.revoked), mreqTamper: w.mreqTamper, logTamper: w.logTamper,
+		envFail: w.envFail, appendFail: w.appendFail, listExtra: slices.Clone(w.listExtra), mrevoked: slices.Clone(w.mrevoked), hidden: slices.Clone(w.hidden),
+		copies: map[*cli]*cli{}}
+	c.srv = w.srv.CloneWithClock(func() uint64 { return uint64(c.clock) })
+	for id, r := range w.mreqs {
+		cp := *r
+		c.mreqs[id] = &cp
+	}
+	for k, v := range w.menvs {
+		c.menvs[k] = slices.Clone(v)
+	}
+	for k, v := range w.mgrants {
+		c.mgrants[k] = slices.Clone(v)
+	}
+	for _, cl := range w.clis {
+		n := &cli{w: c, home: t.TempDir()}
+		copyTree(t, cl.home, n.home)
+		c.clis = append(c.clis, n)
+		c.copies[cl] = n
+	}
+	for orig, cp := range w.copies { // a copy of a copy: the clis of the first original map to the new copies too
+		c.copies[orig] = c.copies[cp]
+	}
+	return c
+}
+
+// stateAfter returns a copy of base in the state that run leaves when it fails at the first transport call after
+// the first skip ones for which state reports true. state runs in a separate copy (checking may change the state).
+func stateAfter(t *testing.T, base *world, skip int, run func(w *world) result, state func(w *world) bool) *world {
+	t.Helper()
+	for n := skip + 1; ; n++ {
+		probe := base.fork(t)
+		probe.failAt = n
+		r := run(probe)
+		if probe.calls < n {
+			t.Fatal("stateAfter: no failure leaves the state")
+		}
+		probe.failAt = 0
+		if r.code != 0 && state(probe) {
+			w := base.fork(t)
+			w.failAt = n
+			run(w)
+			w.failAt, w.calls = 0, 0
+			return w
+		}
+	}
+}
+
+// of returns the copy of a cli of the world this world was forked from (the cli itself if it is not a copy).
+func (w *world) of(c *cli) *cli {
+	if n, ok := w.copies[c]; ok {
+		return n
+	}
+	return c
+}
+
+// copyTree copies the files and directories below src into dst (an existing directory), keeping their modes.
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		target := filepath.Join(dst, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm())
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, info.Mode().Perm())
+	})
+	noErr(t, err)
 }
 
 // must runs a command that must succeed.
@@ -442,7 +676,10 @@ func (c *cli) runInit(handle string) string {
 	return r.out
 }
 
-func (c *cli) tryInit(handle string) result {
+func (c *cli) tryInit(handle string) result { return c.tryInitNamed(handle, "laptop") }
+
+// tryInitNamed runs `symbolon init` with a device name.
+func (c *cli) tryInitNamed(handle, name string) result {
 	// Recovery codes are random; type back a malformed one first, then read the real one from the output
 	// through a stdin reader that is filled lazily.
 	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
@@ -451,8 +688,9 @@ func (c *cli) tryInit(handle string) result {
 	vars := map[string]string{"SYMBOLON_HOME": c.home}
 	e := &env{stdin: in, stdout: out, stderr: errb, getenv: func(k string) string { return vars[k] },
 		now: func() time.Time { return time.Unix(c.w.clock, 0) }, net: memConnector{c.w},
-		hidden: func(e *env, prompt string) (string, error) { return readLine(e.reader()) }, store: c.w.store}
-	code := run(context.Background(), []string{"init", "--server", origin, "--handle", handle, "--name", "laptop"}, e)
+		hidden: func(e *env, prompt string) (string, error) { return readLine(e.reader()) }, store: c.w.store,
+		entries: c.w.readHook()}
+	code := run(context.Background(), []string{"init", "--server", origin, "--handle", handle, "--name", name}, e)
 	return result{out: out.String(), err: errb.String(), code: code}
 }
 
@@ -508,6 +746,9 @@ func lastCode(out, label string) string {
 func (c memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {
 	if err := c.w.hit(); err != nil {
 		return nil, err
+	}
+	if slices.Contains(c.w.hidden, id.ID) {
+		return nil, sync.ErrNotFound
 	}
 	out, err := c.Session.GetLog(ctx, id, from)
 	if err != nil || c.w.logTamper == nil {
@@ -655,6 +896,70 @@ func (c memConn) GetGossip(ctx context.Context) ([][]byte, error) {
 	return c.Session.GetGossip(ctx)
 }
 
+func (c memConn) ListVaults(ctx context.Context) ([]sync.Membership, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	out, err := c.Session.ListVaults(ctx)
+	return append(out, c.w.listExtra...), err
+}
+
+func (c memConn) ListOrgs(ctx context.Context) ([]sync.Membership, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.ListOrgs(ctx)
+}
+
+func (c memConn) SetVaultMember(ctx context.Context, v, account logs.ID, role string) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.SetVaultMember(ctx, v, account, role)
+}
+
+func (c memConn) GetVaultEnvelopes(ctx context.Context, v logs.ID, after uint64) ([]sync.Envelope, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.GetVaultEnvelopes(ctx, v, after)
+}
+
+func (c memConn) CreateOrg(ctx context.Context, id logs.ID) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.CreateOrg(ctx, id)
+}
+
+func (c memConn) SetOrgMember(ctx context.Context, id, account logs.ID, role string) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.SetOrgMember(ctx, id, account, role)
+}
+
+func (c memConn) CreateOrgInvite(ctx context.Context, id, inv logs.ID, tokenHash logs.Hash) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.CreateOrgInvite(ctx, id, inv, tokenHash)
+}
+
+func (c memConn) RedeemOrgInvite(ctx context.Context, id logs.ID, secret []byte) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.RedeemOrgInvite(ctx, id, secret)
+}
+
+func (c memConn) ListOrgInvites(ctx context.Context, id logs.ID) ([]sync.OrgInvite, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.ListOrgInvites(ctx, id)
+}
+
 // sweep runs fn once to count its transport calls, then once per call with that call failing. Every run must end
 // with success or an error message, never a panic; the state may drift between runs like after real outages.
 func (w *world) sweep(fn func() result) {
@@ -681,7 +986,9 @@ func (w *world) sweep(fn func() result) {
 // quiet runs setup steps without fault injection and without counting their calls.
 func (w *world) quiet(fn func()) {
 	calls, failAt, saves, saveFailAt, loads, loadFailAt := w.calls, w.failAt, w.saves, w.saveFailAt, w.loads, w.loadFailAt
-	w.failAt, w.saveFailAt, w.loadFailAt = 0, 0, 0
+	reads, readFailAt, readAlienAt := w.reads, w.readFailAt, w.readAlienAt
+	w.failAt, w.saveFailAt, w.loadFailAt, w.readFailAt, w.readAlienAt = 0, 0, 0, 0, 0
 	fn()
 	w.calls, w.failAt, w.saves, w.saveFailAt, w.loads, w.loadFailAt = calls, failAt, saves, saveFailAt, loads, loadFailAt
+	w.reads, w.readFailAt, w.readAlienAt = reads, readFailAt, readAlienAt
 }

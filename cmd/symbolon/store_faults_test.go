@@ -4,14 +4,13 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/WayneNani/symbolon/core/logs"
 )
 
 // TestStoreFaults fails every save, then every load, of the local data directory during the main device
 // commands, one at a time: each run ends with an error message (or succeeds when the failed write was not needed),
 // never with a panic, and the device works again afterwards.
 func TestStoreFaults(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	n := 0
 	for _, load := range []bool{false, true} {
@@ -38,11 +37,22 @@ func TestStoreFaults(t *testing.T) {
 	a.must("", "status")
 }
 
-// TestMoreStoreFaults sweeps the storage of the joining, sharing and machine commands.
+// TestMoreStoreFaults sweeps the storage of the joining, sharing and machine commands: failing saves and failing
+// loads in two worlds that run in parallel.
 func TestMoreStoreFaults(t *testing.T) {
-	w := newWorld(t)
-	a, b := w.cli(), w.cli()
-	codes := a.initAccount("alice")
+	t.Parallel()
+	for _, load := range []bool{false, true} {
+		t.Run(fmt.Sprintf("load=%v", load), func(t *testing.T) {
+			t.Parallel()
+			moreStoreFaults(t, load)
+		})
+	}
+}
+
+func moreStoreFaults(t *testing.T, load bool) {
+	base := newWorld(t)
+	a, b := base.cli(), base.cli()
+	a.initAccount("alice")
 	b.initAccount("bob")
 	a.must("", "vault", "create", "prod")
 	a.must("v\n", "item", "add", "--vault", "prod", "--type", "api-key", "--title", "K", "--key")
@@ -53,52 +63,55 @@ func TestMoreStoreFaults(t *testing.T) {
 	st := a.must("", "status")
 	acct := strings.Trim(strings.Fields(statusField(st, "Account"))[1], "()")
 	fp := statusField(st, "Account fingerprint")
-	n := 0
-	for _, load := range []bool{false, true} {
-		sweep := func(fn func() result) { t.Helper(); w.storeSweep(load, fn) }
-		sweep(func() result { n++; return a.run("", "org", "create", fmt.Sprintf("o%d", n)) })
-		sweep(func() result { return a.run("", "contact", "add", "bob") })
-		sweep(func() result { n++; return a.run("", "group", "set", "family", fmt.Sprintf("g%d", n), "bob") })
-		sweep(func() result {
-			w.quiet(func() { a.run("", "unshare", "x", "--with", "bob") })
-			return a.run("", "share", "x", "--with", "bob")
-		})
-		sweep(func() result {
-			w.quiet(func() { a.run("", "share", "x", "--with", "bob") })
-			return a.run("", "unshare", "x", "--with", "bob")
-		})
-		sweep(func() result { n++; return a.run("", "item", "edit", "K", "--vault", "prod", "--tag", fmt.Sprint(n)) })
-		sweep(func() result {
-			n++
-			title := fmt.Sprintf("rm%d", n)
-			w.quiet(func() { a.must("pw\n", "item", "add", "--title", title, "--password") })
-			return a.run("y\n", "item", "rm", title)
-		})
-		sweep(func() result {
+	rid := recoveryID(a)
+	f := faultSave
+	if load {
+		f = faultLoad
+	}
+	// Every sweep starts from base (freshSweep); the operations of opening alice's device are swept by TestStoreFaults.
+	skip := openCost(t, f, base, a)
+	sweeps := []struct {
+		name string
+		skip int
+		run  func(w *world) result
+	}{
+		{"org-create", skip, func(w *world) result { return w.of(a).run("", "org", "create", "o1") }},
+		{"contact-add", skip, func(w *world) result { return w.of(a).run("", "contact", "add", "bob") }},
+		{"group-set", skip, func(w *world) result { return w.of(a).run("", "group", "set", "family", "g1", "bob") }},
+		{"share", skip, func(w *world) result { return w.of(a).run("", "share", "x", "--with", "bob") }},
+		{"unshare", skip, func(w *world) result {
+			w.quiet(func() { w.of(a).must("", "share", "x", "--with", "bob") })
+			return w.of(a).run("", "unshare", "x", "--with", "bob")
+		}},
+		{"item-edit", skip, func(w *world) result { return w.of(a).run("", "item", "edit", "K", "--vault", "prod", "--tag", "t") }},
+		{"item-rm", skip, func(w *world) result {
+			w.quiet(func() { w.of(a).must("pw\n", "item", "add", "--title", "rm1", "--password") })
+			return w.of(a).run("y\n", "item", "rm", "rm1")
+		}},
+		{"org-join", 0, func(w *world) result {
 			c := w.cli()
 			var inv string
 			w.quiet(func() {
-				c.initAccount(fmt.Sprintf("j%d", len(w.handles)))
-				inv = invitationRE.FindString(a.must("", "org", "invite", "family"))
+				c.initAccount("joiner")
+				inv = invitationRE.FindString(w.of(a).must("", "org", "invite", "family"))
 			})
 			return c.run("", "org", "join", inv)
-		})
-		sweep(func() result {
+		}},
+		{"pair", 0, func(w *world) result {
 			c := w.cli()
 			w.onSleep = func() bool {
-				w.quiet(func() { a.run(lastCode(c.out.String(), "Pairing code")+"\ny\n", "pair", "--accept") })
+				w.quiet(func() { w.of(a).run(lastCode(c.out.String(), "Pairing code")+"\ny\n", "pair", "--accept") })
 				return false
 			}
 			return c.run("", "pair", "--server", origin, "--account", "alice")
-		})
-		sweep(func() result {
-			w.mreqs = map[logs.ID]*memRequest{}
+		}},
+		{"machine", 0, func(w *world) result {
 			m := w.cli()
 			var r result
 			w.onSleep = func() bool {
 				w.quiet(func() {
-					r = a.run(strings.ToLower(lastCode(m.out.String(), "Machine fingerprint"))+"\n", "machine", "approve",
-						"--vault", "prod")
+					r = w.of(a).run(strings.ToLower(lastCode(m.out.String(), "Machine fingerprint"))+"\n", "machine",
+						"approve", "--vault", "prod")
 				})
 				return false
 			}
@@ -114,20 +127,16 @@ func TestMoreStoreFaults(t *testing.T) {
 				return rd
 			}
 			return m.run("", "machine", "status")
-		})
-		w.clock += 3600
+		}},
+		{"devices-rm", skip, func(w *world) result { return w.of(a).run("y\n", "devices", "rm", rid) }},
 	}
-	// devices rm last: an interrupted rotation leaves the org without its anchor (reported separately).
-	for _, load := range []bool{false, true} {
-		w.storeSweep(load, func() result {
-			var id string
-			w.quiet(func() { id = recoveryID(a) })
-			if id == "" {
-				return result{}
-			}
-			return a.run("y\n", "devices", "rm", id)
-		})
-	}
-	_ = codes
+	t.Run("sweeps", func(t *testing.T) {
+		for _, sw := range sweeps {
+			t.Run(sw.name, func(t *testing.T) {
+				t.Parallel()
+				freshSweepFrom(t, f, base, sw.skip, sw.run)
+			})
+		}
+	})
 	a.must("", "status")
 }

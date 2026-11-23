@@ -23,6 +23,7 @@ func rewriteDevice(t *testing.T, c *cli, change func(h *home, f *deviceFile)) {
 // TestCorruptLocalState: every unreadable or inconsistent local file stops the command with a message; nothing
 // is sent to the server with keys or state that do not open.
 func TestCorruptLocalState(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -94,6 +95,7 @@ func TestCorruptLocalState(t *testing.T) {
 
 // TestServerLogGarbage: an account log entry that does not decode stops the device before anything is restored.
 func TestServerLogGarbage(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -113,6 +115,7 @@ func TestServerLogGarbage(t *testing.T) {
 // TestAccountLogRollback: a server that serves an account log without the entries this device already validated
 // is a rollback (FR-2), detected from the persisted mark before the device is restored.
 func TestAccountLogRollback(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")

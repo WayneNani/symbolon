@@ -231,10 +231,7 @@ func generatePassword(n int) (string, error) {
 	var b strings.Builder
 	max := big.NewInt(int64(len(passwordAlphabet)))
 	for range n {
-		i, err := rand.Int(rand.Reader, max)
-		if err != nil {
-			return "", err
-		}
+		i, _ := rand.Int(rand.Reader, max) // crypto/rand never fails (Go >= 1.24) and max > 0
 		b.WriteByte(passwordAlphabet[i.Int64()])
 	}
 	return b.String(), nil

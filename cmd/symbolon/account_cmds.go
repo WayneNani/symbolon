@@ -53,9 +53,7 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	codes, rec, err := d.AddRecoveryCodes()
-	if err != nil {
-		return err
-	}
+	invariant(err) // a new account's only device is confirmed and has no pending rotation
 	l := d.Log()
 	fmt.Fprintln(e.stdout, "Recovery codes. Write them down or print them now; they are shown only once.")
 	fmt.Fprintln(e.stdout, "Each code alone can take over the account: keep the sheet safe.")
@@ -121,19 +119,16 @@ func confirmCodes(e *env, codes []string) error {
 // newDevice stores the device record for a device that was just created or joined and opens its engine.
 func newDevice(e *env, h *home, conn Conn, d *account.Device, f *deviceFile, k crypto.Secret) (*device, error) {
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
-	if err != nil {
-		return nil, err
-	}
+	invariant(err) // KEK_dev is 32 bytes (kek)
 	f.V, f.Authority, f.StateKey = deviceVersion, d.Authority(), wrap
-	plain := d.Saved().Encode()
-	f.Saved = sealSaved(k, d.Authority(), plain)
+	f.Saved = sealSaved(k, d.Authority(), d.Saved().Encode())
 	if err := h.create(); err != nil {
 		return nil, err
 	}
 	if err := h.saveDevice(f); err != nil {
 		return nil, err
 	}
-	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, saved: plain}
+	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn}
 	if err := x.openEngine(sk); err != nil {
 		return nil, err
 	}
@@ -255,8 +250,11 @@ func yes(e *env, q string) bool {
 	if err != nil {
 		return false
 	}
-	a = strings.ToLower(strings.TrimSpace(a))
-	return a == "y" || a == "yes"
+	switch strings.ToLower(strings.TrimSpace(a)) {
+	case "y", "yes":
+		return true
+	}
+	return false
 }
 
 // cmdConfirm runs the head confirmation of a device that joined without pairing (05 §3.1, 07 §4): on the
@@ -284,9 +282,7 @@ func cmdConfirm(ctx context.Context, e *env, args []string) error {
 		return x.completeRecovery(ctx)
 	}
 	s, err := x.d.StartConfirmation()
-	if err != nil {
-		return err
-	}
+	invariant(err) // the device is unconfirmed (checked above)
 	poll, err := sync.StartConfirmation(ctx, x.conn, s)
 	if err != nil {
 		return err
@@ -348,9 +344,7 @@ func confirmHistory(ctx context.Context, x *device) error {
 	if strings.TrimSpace(a) != "I recognise this history" {
 		return sync.ErrDeclined
 	}
-	if err := x.d.ConfirmByHistory(x.d.Log().Head()); err != nil {
-		return err
-	}
+	invariant(x.d.ConfirmByHistory(x.d.Log().Head())) // the head shown is the log's head
 	if err := x.eng.SetStatus(sync.StatusConfirmed); err != nil {
 		return err
 	}
@@ -441,7 +435,10 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 	}
 	envs := account.Envelopes{}
 	for _, env := range mat.Envelopes {
-		if env.LogSeq == nil || len(env.Recipient) != crypto.KidSize {
+		if env.LogSeq == nil {
+			continue
+		}
+		if len(env.Recipient) != crypto.KidSize {
 			continue
 		}
 		en, ok := l.Entry(*env.LogSeq)
@@ -469,9 +466,7 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 	x := &device{e: e, h: h, f: &deviceFile{V: deviceVersion, Server: *server, Handle: *handle, Account: mat.Account,
 		Name: norm.NFC.String(*name), Authority: d.Authority()}, kek: k, d: d, conn: conn}
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
-	if err != nil {
-		return err
-	}
+	invariant(err) // KEK_dev is 32 bytes (kek)
 	x.f.StateKey = wrap
 	if err := h.create(); err != nil {
 		return err
@@ -545,7 +540,10 @@ func cmdDevices(ctx context.Context, e *env, args []string) error {
 func (x *device) findAuthority(prefix string) (*logs.Authority, error) {
 	var found *logs.Authority
 	for _, a := range x.d.Log().Authorities() {
-		if a.Removed || !strings.HasPrefix(a.ID.String(), strings.ToLower(prefix)) {
+		if a.Removed { // a removed authority is never a target
+			continue
+		}
+		if !strings.HasPrefix(a.ID.String(), strings.ToLower(prefix)) {
 			continue
 		}
 		if found != nil {
@@ -643,11 +641,10 @@ func cmdStatus(ctx context.Context, e *env, args []string) error {
 	if x.d.Saved().Recovery != nil {
 		fmt.Fprintln(e.stdout, "Recovery in progress: the used code is removed after confirmation")
 	}
+	// A forked account log never gets here: openDevice fails with the fork (sync.ErrFork, FR-4) and the device state
+	// does not persist it.
 	if l.PendingRotation() {
 		fmt.Fprintln(e.stdout, "WARNING: a rotation is pending (AL-5)")
-	}
-	if x.d.Forked() {
-		fmt.Fprintln(e.stdout, "WARNING: the account log forked; writes are stopped (FR-4)")
 	}
 	for _, hs := range st.Heads {
 		fmt.Fprintf(e.stdout, "Vault %s: head %d\n", x.vaultName(hs.Vault), hs.Seq)

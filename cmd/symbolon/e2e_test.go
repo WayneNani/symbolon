@@ -13,6 +13,7 @@ import (
 )
 
 func TestInitAndItems(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
@@ -117,6 +118,7 @@ func TestInitAndItems(t *testing.T) {
 }
 
 func TestUsageAndErrors(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	if r := a.run(""); r.code != 2 {
@@ -158,6 +160,7 @@ func TestUsageAndErrors(t *testing.T) {
 }
 
 func TestPairFlow(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a, b := w.cli(), w.cli()
 	a.initAccount("alice")
@@ -211,6 +214,7 @@ func TestPairFlow(t *testing.T) {
 }
 
 func TestRecoverAndConfirm(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	codes := a.initAccount("alice")
@@ -273,6 +277,7 @@ func TestRecoverAndConfirm(t *testing.T) {
 }
 
 func TestRollbackDetected(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")

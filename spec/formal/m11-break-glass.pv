@@ -1,0 +1,224 @@
+(* ======================================================================
+   M11  Break-glass: pre-authorised grant, waiting period on the releasing admin's clock, veto
+        (spec draft 1: 15 BG-1..BG-10, AR-2, AR-3, AR-7; 03 §5 breakglass, end-breakglass; konzept 7.7)
+   ======================================================================
+
+   Protocol (15 §3):
+     Vault admin A (honest identity) designates responders in the vault log:
+       setup(R) = breakglass {responder: R's identity, role, wait, duration}   signed by A   (BG-1)
+     Responder R files a break-glass request (AR-2, BG-3):
+       q = {vault, requester: R's identity, mode: breakglass, nonce}           signed by R
+     Releasing admin client C (honest vault admin, BG-4, BG-5):
+       accepts a setup only if a vault admin signed it; accepts q only if its requester is the setup's
+       responder and R's signature verifies; records its OWN first sight of q (event Seen) and counts the
+       waiting period on its OWN clock (phase 0 = waiting period). If the vault log it validates shows
+       end-breakglass for this setup, signed by a vault admin (the veto, BG-2), it stops. After the
+       waiting period (phase 1) it re-syncs the vault log, checks again and only then releases:
+         grant(R, until, request: H(q)) with SC(C -> R identity, ctx {op: "tk", vault, request: H(q)}, TK)
+     Second vault admin V (honest) vetoes: end-breakglass(setup) signed by V.
+
+   Adversary: the server (Dolev-Yao) PLUS a malicious responder M that an admin designated (its keys are
+   public). The attacker controls every message, can withhold, delay, replay and forge, and tells nobody
+   the time: only an honest client's clock ends the waiting period (phase 1).
+
+   Properties
+     (B1) the releasing client releases to the honest responder only for a request the responder made  => true
+     (B2) every release follows a setup that a vault admin made for that responder                      => true
+     (B3) attacker(TK) ==> a release to the malicious responder (the server alone learns nothing;
+          a release to an honest responder stays secret)                                               => true
+     (W1) no early release: the attacker does not know TK during the waiting period (phase 0), also
+          with a designated malicious responder and full control of the server                        => true
+     (V1) within one release decision, a veto the client saw (during or at the end of the waiting
+          period) and a release exclude each other                                                     => true
+     (V2) a veto the client accepts was made by a vault admin                                           => true
+     (L1) documented limit: the server withholds the veto from the releasing client; a release after
+          an admin vetoed is reachable                                                                 => false
+     (S1) sanity: a client without waiting period releases during phase 0                              => false
+     (S2) sanity: a client that accepts an unsigned setup releases to a responder the server named      => false
+     (R1) reachability: the honest responder gets a release                                            => reachable
+
+   Abstractions (see README)
+     - The vault log is folded into the signed setup and end-breakglass entries (M3a and M5 cover log
+       validation, signer rules and epochs). The responder's bundle is taken from the setup; in the protocol
+       the client takes it from the responder's validated account log under OL-4 (M2).
+     - The waiting period is ProVerif phase 0, its end phase 1. Several periods, the persisted first sight
+       across restarts and the high-water mark that keeps a veto the client once saw (FR-2) are not
+       modelled; V1 is stated per release decision.
+     - Uniqueness of the request in the log (AR-7, no second release for a replayed request) is a log rule
+       tested in core/logs and the harness, not modelled.
+     - Hybrid signature = one ideal signature; SC as in M2 (signature over ctx, sender, recipient and
+       H(payload) inside HPKE).
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+type dkey.  type ekey.
+
+fun H(bitstring): bitstring.
+
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+fun vok(bitstring, pkey, bitstring): bool
+  reduc forall sk: skey, m: bitstring; vok(sign(sk, m), spk(sk), m) = true
+  otherwise forall s: bitstring, p: pkey, m: bitstring; vok(s, p, m) = false.
+
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring): bitstring.
+reduc forall dk: dkey, info: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, hpke(epk(dk), info, pt, r)) = pt.
+
+const l_sc, l_log, l_req, op_tk, t_bg, t_end, mode_bg: bitstring.
+free vault, vaultNW, vaultU: bitstring.                  (* main scenario, sanity S1, sanity S2 *)
+const once, many: bitstring.
+
+letfun sc(sks: skey, ekr: ekey, ctx: bitstring, pl: bitstring, r: bitstring) =
+  hpke(ekr, (l_sc, ctx, spk(sks), ekr), (pl, sign(sks, (l_sc, ctx, spk(sks), ekr, H(pl)))), r).
+
+(* ---------- principals ---------- *)
+free skA: skey [private].                                 (* vault admin who designates responders *)
+free skV: skey [private].                                 (* second vault admin who vetoes *)
+free skC: skey [private].                                 (* releasing admin client *)
+free skRH: skey [private].  free dkRH: dkey [private].    (* honest responder *)
+free skM: skey.             free dkM: dkey.               (* malicious responder: keys public *)
+
+free TK, TKnw, TKu: bitstring [private].                  (* vault keys: main, S1, S2 *)
+
+letfun setup(v: bitstring, pkR: pkey, ekR: ekey) = (l_log, v, t_bg, pkR, ekR).
+letfun ending(v: bitstring, s: bitstring) = (l_log, v, t_end, H(s)).
+
+(* a vault admin's signature (the signer rules of the vault log): A designates, V vetoes *)
+letfun setupSig(m: bitstring, sg: bitstring) = vok(sg, spk(skA), m).
+letfun vetoSig(m: bitstring, sg: bitstring) = vok(sg, spk(skV), m).
+
+(* ---------- events ---------- *)
+event SetupMade(pkey).                                    (* an admin designated this responder *)
+event Requested(bitstring).                               (* honest responder: H(request) *)
+event Seen(pkey, bitstring).                              (* releasing client: responder, H(request) *)
+event Release(pkey, bitstring).                           (* releasing client: responder, H(request) *)
+event SessionRelease(bitstring, bitstring, bitstring, bitstring). (* instance tag, setup, vault-log states during and at the end *)
+event VetoSeen0(bitstring, bitstring, bitstring).
+event VetoSeen1(bitstring, bitstring, bitstring, bitstring).
+event Veto(bitstring).                                    (* H(setup) an admin ended *)
+event VetoAccepted(bitstring).
+event ReleaseNW(pkey).                                    (* S1 *)
+event ReleaseU(pkey).                                     (* S2 *)
+
+(* (B1) *)
+(* EXPECT: ==> event(Requested( => true *)
+query h: bitstring; event(Release(spk(skRH), h)) ==> event(Requested(h)).
+(* (B2) *)
+(* EXPECT: ==> event(SetupMade( => true *)
+query p: pkey, h: bitstring; event(Release(p, h)) ==> event(SetupMade(p)).
+(* (B3) *)
+(* EXPECT: attacker_p1(TK[]) ==> event(Release(spk(skM[]), => true *)
+query h: bitstring; attacker(TK) ==> event(Release(spk(skM), h)).
+(* (W1) no early release *)
+(* EXPECT: not attacker(TK[]) => true *)
+query attacker(TK) phase 0.
+(* (V1) *)
+(* EXPECT: not (event(VetoSeen0(once, => true *)
+query s: bitstring, v: bitstring, w: bitstring; event(VetoSeen0(once, s, v)) && event(SessionRelease(once, s, v, w)) ==> false.
+(* EXPECT: not (event(VetoSeen1(once, => true *)
+query s: bitstring, v: bitstring, w: bitstring; event(VetoSeen1(once, s, v, w)) && event(SessionRelease(once, s, v, w)) ==> false.
+(* (V2) *)
+(* EXPECT: ==> event(Veto( => true *)
+query s: bitstring; event(VetoAccepted(s)) ==> event(Veto(s)).
+(* (L1) documented limit *)
+(* EXPECT: not (event(Veto( => false *)
+query s: bitstring, p: pkey, h: bitstring; event(Veto(s)) && event(Release(p, h)) ==> false.
+(* (S1) (S2) sanity *)
+(* EXPECT: not attacker(TKnw[]) => false *)
+query attacker(TKnw) phase 0.
+(* EXPECT: not attacker_p1(TKu[]) => false *)
+query attacker(TKu).
+(* (R1) reachability *)
+(* EXPECT: not event(Release(spk(skRH[]), => false *)
+query h: bitstring; event(Release(spk(skRH), h)).
+
+(* ---------- roles ---------- *)
+
+(* Admin A designates the honest and the malicious responder (BG-1). *)
+let Designate(pkR: pkey, ekR: ekey) =
+  let s = setup(vault, pkR, ekR) in
+  event SetupMade(pkR);
+  out(c, (s, sign(skA, s))).
+
+(* Admin V vetoes a setup it learnt of (end-breakglass, BG-2). *)
+let Vetoer() =
+  in(c, s: bitstring);
+  let (=l_log, =vault, =t_bg, pkR: pkey, ekR: ekey) = s in
+  event Veto(H(s));
+  out(c, (ending(vault, s), sign(skV, ending(vault, s)))).
+
+(* Honest responder (AR-2, BG-3). *)
+let Responder() =
+  new n: bitstring;
+  let q = (l_req, vault, mode_bg, spk(skRH), n) in
+  event Requested(H(q));
+  out(c, (q, sign(skRH, q))).
+
+(* Releasing admin client (BG-4, BG-5). *)
+let Releaser(tag: bitstring) =
+  in(c, (s: bitstring, ss: bitstring));
+  let (=l_log, =vault, =t_bg, pkR: pkey, ekR: ekey) = s in
+  if setupSig(s, ss) then
+  in(c, (q: bitstring, sq: bitstring));
+  let (=l_req, =vault, =mode_bg, =pkR, n: bitstring) = q in
+  if verify(sq, pkR, q) then
+  event Seen(pkR, H(q));
+  (* waiting period (phase 0): what the client validates of the vault log meanwhile *)
+  in(c, (v: bitstring, sv: bitstring));
+  if v = ending(vault, s) && vetoSig(v, sv) then (event VetoAccepted(H(s)); event VetoSeen0(tag, s, (v, sv)))
+  else (
+    phase 1;
+    (* end of the waiting period on the client's own clock: re-sync the vault log, then release *)
+    in(c, (w: bitstring, sw: bitstring));
+    if w = ending(vault, s) && vetoSig(w, sw) then (event VetoAccepted(H(s)); event VetoSeen1(tag, s, (v, sv), (w, sw)))
+    else (
+      new r: bitstring;
+      event SessionRelease(tag, s, (v, sv), (w, sw));
+      event Release(pkR, H(q));
+      out(c, sc(skC, ekR, (op_tk, vault, H(q)), TK, r)))).
+
+(* Honest responder opens its release (the envelope of the grant). *)
+let Receiver() =
+  in(c, env: bitstring);
+  in(c, h: bitstring);
+  let ctx = (op_tk, vault, h) in
+  let (tk: bitstring, sg: bitstring) = hpke_open(dkRH, (l_sc, ctx, spk(skC), epk(dkRH)), env) in
+  if verify(sg, spk(skC), (l_sc, ctx, spk(skC), epk(dkRH), H(tk))) then 0.
+
+(* Sanity S1: a client without waiting period releases at once (to a designated responder). *)
+let ReleaserNoWait() =
+  in(c, (s: bitstring, ss: bitstring));
+  let (=l_log, =vaultNW, =t_bg, pkR: pkey, ekR: ekey) = s in
+  if setupSig(s, ss) then
+  in(c, (q: bitstring, sq: bitstring));
+  let (=l_req, =vaultNW, =mode_bg, =pkR, n: bitstring) = q in
+  if verify(sq, pkR, q) then
+  new r: bitstring;
+  event ReleaseNW(pkR);
+  out(c, sc(skC, ekR, (op_tk, vaultNW, H(q)), TKnw, r)).
+
+(* Sanity S2: a client that does not check who signed the setup. *)
+let ReleaserUnsigned() =
+  in(c, (s: bitstring, ss: bitstring));
+  let (=l_log, =vaultU, =t_bg, pkR: pkey, ekR: ekey) = s in
+  in(c, (q: bitstring, sq: bitstring));
+  let (=l_req, =vaultU, =mode_bg, =pkR, n: bitstring) = q in
+  if verify(sq, pkR, q) then
+  phase 1;
+  new r: bitstring;
+  event ReleaseU(pkR);
+  out(c, sc(skC, ekR, (op_tk, vaultU, H(q)), TKu, r)).
+
+process
+  out(c, (spk(skA), spk(skV), spk(skC), spk(skRH), epk(dkRH)));
+  Designate(spk(skRH), epk(dkRH)) | Designate(spk(skM), epk(dkM))
+  | (let s = setup(vaultNW, spk(skM), epk(dkM)) in out(c, (s, sign(skA, s))))
+  | !Vetoer() | !Responder() | !Receiver()
+  | Releaser(once) | !Releaser(many)
+  | !ReleaserNoWait() | !ReleaserUnsigned()

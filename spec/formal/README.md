@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6 and M8 under 1 s each, M10 under 10 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6 and M8 under 1 s each, M10 under 10 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -40,6 +40,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, AT-1…AT-3, AP 2.6) | `m8-history-attachments.pv` | done, all properties proved; sanity attacks S1–S3 found as expected |
 | M9 | Emergency access: Shamir k-of-n, waiting period, veto (12, AP 3.6) | `m9-emergency-access.pv` | done, all properties proved; withheld veto kept as the stated limit (L1, L2); sanity attacks S1–S4 found as expected |
 | M10 | Browser extension: pairing with typed codes, encrypted sessions with counters (14 BX-10…BX-15, AP 2.4) | `m10-browser-pairing.pv` | done, all properties proved; **finding F4** while modelling: with one code (extension → app) the extension pairs with a squatter of the host or socket (S5); fixed by the second code `code_a` (BX-12); sanity attacks S1–S5 found as expected |
+| M11 | Break-glass: pre-authorised grant, waiting period on the releasing admin's clock, veto (15 §3, AP 3.10) | `m11-break-glass.pv` | done, all properties proved (request and setup authenticity, no early release, veto per decision); withheld veto kept as the stated limit (L1); sanity attacks S1, S2 found as expected |
 
 ## Common abstractions and why they are adequate
 
@@ -365,6 +366,32 @@ identities do not rotate; the owner's log is folded into the signed add-authorit
 M4); several waiting periods, the server-side gates (EA-27, honest-server defence in depth) and the CF-5 confirmation
 of the activated device are not modelled. F1 holds by construction once no envelope carries `AK2` to the removed
 authority; S4 is its sanity check. The run takes about 2.5 min.
+
+## M11 — break-glass (`m11-break-glass.pv`)
+
+Protocol as in 15 §3 (M10 is the browser extension). Vault admin A designates two responders in the
+vault log (`breakglass`, signed): an honest one and a malicious one whose keys are public. A responder signs a
+break-glass request. The releasing admin client C accepts a setup only if A signed it and a request only if its
+requester is the setup's responder and the signature verifies, records its first sight, validates the vault log
+during the waiting period (phase 0) and again at its end (phase 1), and only without an `end-breakglass` of that
+setup signed by admin V does it release: a grant whose TK envelope is an SC from C to the responder's bundle, bound to
+the request hash. The attacker is the server plus the designated malicious responder.
+
+| ID | Query | Result |
+|---|---|---|
+| B1 | `Release(RH, h) ==> Requested(h)`: a release to the honest responder only for a request it made | true |
+| B2 | `Release(p, h) ==> SetupMade(p)`: every release follows a setup an admin made for that responder | true |
+| B3 | `attacker(TK) ==> Release(M, h)`: the server learns the vault key only through a release to the malicious responder | true |
+| W1 | `attacker(TK) phase 0`: no early release, also with a designated malicious responder and full control of the server | true (not derivable) |
+| V1 | within one release decision, an `end-breakglass` the client validated during the waiting period or at its end excludes the release (two queries) | true |
+| V2 | `VetoAccepted(s) ==> Veto(s)`: a veto the client accepts was made by a vault admin | true |
+| L1 | documented limit: the server withholds the veto from the releasing client, which releases after an admin vetoed | false (attack, as expected; 15 BG-10, 00) |
+| S1 | sanity: a client without waiting period releases during phase 0 | false (attack, as expected) |
+| S2 | sanity: a client that does not check who signed the setup releases to a responder the server names | false (attack, as expected) |
+| R1 | reachability of a release to the honest responder | reachable |
+
+Not modelled: uniqueness of the request in the log (AR-7, tested in `core/logs` and the harness), several waiting
+periods and the persisted first sight, the high-water mark that keeps a veto once seen (FR-2).
 
 ## Findings
 

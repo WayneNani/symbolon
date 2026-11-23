@@ -16,6 +16,8 @@ specification in `spec/`.
 | `core/health` | Password health (spec/10): strength estimate, reuse via keyed hashes, Pwned Passwords range parser and encrypted cache, TOTP/passkey site list (strict package, no I/O; the range request is an injected fetcher) |
 | `core/sshagent` | Read-only SSH agent (spec/09): protocol, session bindings, rules per request, lock, lifetime, confirmation cache (strict package, no operating-system code) |
 | `core/autofill` | Matching of item URLs against the app or web page of an autofill request (spec/04 §1.2 AF-1…AF-7): exact host, port and scheme rules, `androidapp://` ids (strict package, no I/O) |
+| `core/importer` | Import and export of foreign formats (spec/11): KDBX, 1pux, Bitwarden, CSV, CXF, PuTTY parsers with limits before allocation, the worker stream and its validation (strict package, no I/O; runs only in the import worker) |
+| `internal/sandbox` | Confinement of the import worker (spec/11 IE-2, IE-3): namespaces, empty root, capabilities, no-new-privs, Landlock, rlimits; system calls per platform file |
 | `internal/agentsock` | Agent transport (spec/09 SA-10, SA-21): socket path and permissions, stale sockets, peer UID check, process hardening; system calls in `internal/agentsock/sysdep`, one file per platform (gobco ≥ 95 % for `internal/agentsock`) |
 | `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
@@ -38,8 +40,9 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
 - **Standard library first.** A new third-party dependency needs a written reason in the PR and must be small,
   maintained and widely used. Approved list: `spec/review-draft0.md` A15 (`golang.org/x/crypto`, `github.com/fxamacker/cbor/v2`,
   `filippo.io/edwards25519`; test-only `pgregory.net/rapid`). `golang.org/x/sys` (already indirect) is a direct
-  dependency of `internal/agentsock/sysdep` only, for `SO_PEERCRED`/`getpeereid`, `PR_SET_DUMPABLE` and
-  `RLIMIT_CORE` of the SSH agent (spec/09 SA-10, SA-21); `golang.org/x/crypto/ssh` is used only in `core/crypto`
+  dependency of `internal/agentsock/sysdep` (`SO_PEERCRED`/`getpeereid`, `PR_SET_DUMPABLE` and
+  `RLIMIT_CORE` of the SSH agent, spec/09 SA-10, SA-21) and `internal/sandbox` (namespaces, Landlock, capabilities
+  and rlimits of the import worker, spec/11 IE-2) only; `golang.org/x/crypto/ssh` is used only in `core/crypto`
   and `golang.org/x/crypto/ssh/agent` nowhere (depguard).
 - Crypto primitives are imported **only** in `core/crypto` (enforced by depguard). No `math/rand`.
 - No reflection-based magic, no code generation at runtime, no `unsafe`, no cgo in `core/`.
@@ -53,7 +56,8 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
 
 1. **Spec first.** A change to a format or protocol changes `spec/` and the test vectors in the same PR.
 2. **Table-driven tests** with positive and negative cases for every exported function.
-3. **Statement coverage:** 100 % for the strict packages `core/cbor`, `core/crypto`, `core/logs`, `core/items`;
+3. **Statement coverage:** 100 % for the strict packages `core/cbor`, `core/crypto`, `core/logs`, `core/items` (and the others in
+   `STRICT_DIRS` of the Makefile, e.g. `core/importer`);
    ≥ 95 % for the rest of `core/`; ≥ 85 % for `server/` (`make cover`, `make cover-server`).
 4. **Condition coverage 100 %** for the strict packages, measured with gobco (`make condcov`): every atomic condition
    in every decision must be observed both true and false.

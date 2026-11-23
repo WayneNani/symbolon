@@ -74,6 +74,7 @@ func TestCXF(t *testing.T) {
 	pk, _ := crypto.GenerateSSHKey(crypto.SSHKindECDSA)
 	ssh, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
 	r := mustParse(t, FormatAuto, cxfDoc(t, pk.PKCS8(), ssh.PKCS8()), opts(""))
+	golden(t, "cxf", dump(r), goldenCXF)
 	l := byTitle(t, r, "Login").Plain
 	if l.Type != items.TypeLogin || field(l, items.KindPassword) != "p" || l.TOTP == nil || l.TOTP.Algorithm != items.TOTPSHA256 {
 		t.Fatalf("%+v", l)
@@ -189,6 +190,7 @@ func TestOnePUX(t *testing.T) {
 		zfile{name: "files/d2__scan.png", data: []byte("png"), method: 8},
 		zfile{name: "files/d3__big.bin", data: make([]byte, 10)})
 	r := mustParse(t, FormatAuto, z, opts(""))
+	golden(t, "1pux", dump(r), golden1PUX)
 	l := byTitle(t, r, "Login")
 	p := l.Plain
 	if field(p, items.KindUsername) != "u" || field(p, items.KindPassword) != "p" || field(p, items.KindHidden, "pin") != "pin" {

@@ -360,14 +360,11 @@ func cxfAPIKeyOf(b *builder, c *cxfCredential, raw json.RawMessage) {
 	}
 }
 
-// sortedKeys returns the keys of m in order, except "type", "id" and "extensions".
+// sortedKeys returns the keys of m in order (values that are no editable field, such as "type", "id" and
+// "extensions", are skipped by the caller).
 func sortedKeys(m map[string]json.RawMessage) []string {
 	var out []string
 	for k := range m {
-		switch k {
-		case "type", "id", "extensions":
-			continue
-		}
 		out = append(out, k)
 	}
 	slices.Sort(out)

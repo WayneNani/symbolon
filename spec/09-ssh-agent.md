@@ -39,7 +39,8 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   unencrypted PEM (PKCS#1, PKCS#8, SEC1). **Legacy encrypted PEM** (`Proc-Type`/`DEK-Info`, MD5-based KDF) is
   refused (decision beyond the plan: smaller parser surface; `ssh-keygen -p -f key` converts such a key to the
   OpenSSH format). The key text is stored as imported in the `ssh-private-key` field, the passphrase (if any) in the
-  `passphrase` field, the authorized_keys line in `ssh-public-key`. PuTTY PPK comes with the KDBX import (3.7).
+  `passphrase` field, the authorized_keys line in `ssh-public-key`. PuTTY PPK files (versions 2 and 3) and KeeAgent keys of KeePass
+  databases are imported by `symbolon import` and converted to the OpenSSH format (11 IE-14).
   Export writes the OpenSSH format (with the item's passphrase, if any), the authorized_keys line or a `.pub` file.
 - SA-5 (identity): an ssh-key item in the trash (04 TR-1) is never loaded. An ssh-key item is loadable only with
   exactly one `ssh-private-key` field and at most one

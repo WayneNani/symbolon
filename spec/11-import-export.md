@@ -35,77 +35,99 @@ code, never configuration and never a reason to make a network request (04 IT-8)
 | Symbolon CXF | `export --format cxf` | write | IE-20 |
 | Symbolon CSV | `export --format csv` | write | IE-21 |
 
-Formats are detected by content before the extension (`auto`): KDBX by its signature, PPK by its first line, zip
-(`PK\x03\x04`) as 1pux, JSON by its top-level keys (`accounts` and `version` → CXF, `items` or `encrypted` →
-Bitwarden), anything else as CSV. Detection reads at most the first 4 KiB in the parent and decides only which
-parser the worker runs; the worker checks the format again.
+Formats are detected by content (`auto`): KDBX by its signature, PPK by its first line, zip (`PK\x03\x04`) as
+1pux, a JSON object with the key `"exporterRpId"` in its first 4 KiB as CXF, any other JSON object as Bitwarden,
+anything else as CSV. Detection reads at most the first 4 KiB in the parent and decides only which parser the
+worker runs; the parser checks the format again.
 
 ## 3. Worker process
 
-- IE-1 (separate process): the parent (`symbolon import`) never parses the file. It opens the file read-only and
-  starts `symbolon import-worker` (the same binary, `/proc/self/exe` where available) with an environment of exactly
-  one variable (`SYMBOLON_IMPORT_WORKER=1`), the file as descriptor 3, an optional key file as descriptor 4, the
-  request (IE-5) on stdin, the item stream on stdout and stderr cut to 4 KiB. No other descriptor is inherited
-  (close-on-exec). The worker exits after one file.
-- IE-2 (hardening before the first byte of the file is read; Linux): the parent starts the worker in a new user,
-  network, mount and IPC namespace (`CLONE_NEWUSER|CLONE_NEWNET|CLONE_NEWNS|CLONE_NEWIPC`, mapping only the user's
-  own uid and gid). The worker then, in this order: mounts a private, empty, read-only tmpfs and `chroot`s into it,
-  sets `PR_SET_NO_NEW_PRIVS`, drops every capability of its user namespace, restricts itself with Landlock (every
-  filesystem access right the kernel's ABI knows, no rule, so no path can be opened; from ABI 4 also TCP bind and
-  connect; from ABI 6 abstract Unix sockets and signals), sets `PR_SET_DUMPABLE` to 0 and the resource limits of
-  IE-6. Any step that the kernel refuses is reported in the stream's first record (`isolation`) and shown to the
-  user; the steps the worker can perform itself (no-new-privs, dumpable, rlimits) are mandatory and their failure
-  stops the worker.
-- IE-3 (what isolation means): with namespaces the worker has no network interface but a down loopback (no route
-  to anything), cannot see the host's filesystem (empty root, no `/proc`, no device nodes) and cannot reach
-  abstract Unix sockets of the host (they are per network namespace). Landlock is the second layer and the only
-  filesystem barrier where unprivileged user namespaces are disabled (Debian/Ubuntu sysctls, hardened kernels,
-  some containers). Without both (old kernels, non-Linux systems) the worker runs with rlimits, no-new-privs and a
-  minimal environment only; the CLI says so before the import ("reduced isolation") and the rest of this section
-  still holds. A seccomp filter is not used: Go's runtime needs a broad system-call set, a list would be brittle
-  across Go versions, and the namespaces and Landlock already remove the resources that matter.
+- IE-1 (separate process): the parent (`symbolon import`) never parses the file. It opens the file read-only (a
+  regular file of at most 128 MiB), reads at most its first 4 KiB to detect the format (IE-2 table) and starts
+  `symbolon import-worker` (the same binary, `os.Executable`) with an environment of exactly two variables
+  (`SYMBOLON_IMPORT_WORKER=1`, `SYMBOLON_IMPORT_NS=0|1`), the file as descriptor 3, an optional key file as
+  descriptor 4, the request (IE-5) on stdin and the item stream on stdout. Its stderr is discarded (it could echo
+  parts of the file). No other descriptor is inherited (close-on-exec), the worker dies with the parent
+  (`PR_SET_PDEATHSIG`) and it parses exactly one file. The command refuses to run without the environment marker.
+- IE-2 (hardening before the first byte of the file is read; Linux, `internal/sandbox`): the parent starts the
+  worker in new user, network, mount and IPC namespaces (`CLONE_NEWUSER|CLONE_NEWNET|CLONE_NEWNS|CLONE_NEWIPC`; the
+  user's own uid and gid are mapped to 0 inside, so that the worker may mount and `chroot` there). If the kernel
+  refuses unprivileged user namespaces, the parent starts it without them. The worker then, in this order: makes its
+  mounts private, mounts an empty read-only tmpfs (`size=4k,nr_inodes=2`) over `/tmp` and `chroot`s into it;
+  empties its capability bounding set, sets the securebits `NOROOT`, `NO_SETUID_FIXUP` (locked) and
+  `KEEP_CAPS_LOCKED` and drops every capability; sets `PR_SET_NO_NEW_PRIVS`; restricts itself with Landlock
+  (every filesystem right the kernel's ABI knows and no rule, so no path can be opened; from ABI 4 TCP bind and
+  connect; from ABI 6 abstract Unix sockets and signals; on newer kernels also pathname Unix sockets and UDP);
+  sets `PR_SET_DUMPABLE` to 0 and the resource limits of IE-6. Per-thread settings (no-new-privs, capabilities,
+  Landlock) are applied to every thread (`LANDLOCK_RESTRICT_SELF_TSYNC`, else `AllThreadsSyscall`); where neither is
+  possible (a binary built with cgo) they apply to the parsing thread, to which the parsing goroutine stays locked,
+  and the level says so. The namespace, root and capability steps are best effort and reported in the stream's first
+  record (`isolation`), which the CLI prints ("Parser isolation: …"); no-new-privs, not-dumpable and the resource
+  limits are mandatory: if one fails, the worker stops.
+- IE-3 (what isolation means): with namespaces the worker has no network interface but a down loopback, cannot see
+  the host's filesystem (empty root, no `/proc`, no device nodes, no sockets by path) and cannot reach abstract Unix
+  sockets of the host (they are per network namespace). Landlock is the second layer and the only filesystem and TCP
+  barrier where unprivileged user namespaces are disabled (Debian/Ubuntu sysctls, AppArmor's userns restriction,
+  hardened kernels, some containers). Without both (old kernels, non-Linux systems: OI-94) the worker runs with
+  resource limits and a minimal environment only; the CLI prints "reduced (…)" as the isolation level. A seccomp
+  filter is not used: Go's runtime needs a broad system-call set, a list would be brittle across Go versions, and
+  the namespaces and Landlock already remove the resources that matter. Tested by starting a probe under the
+  sandbox that tries to open and create files next to the data directory and to connect to a TCP and a Unix socket
+  of the parent (`internal/sandbox` `TestWorkerIsolation`, with and without namespaces).
 - IE-4 (no keys in the worker): the parent does not open the device, decrypt the client state or connect to the
-  server before the worker has finished (except to resolve `--vault` and to find duplicates, after the stream is
-  complete). The worker gets the import password (if any) and nothing else secret.
-- IE-5 (request and stream): the request is strict CBOR `{v: 1, format, ?password, ?map, limits}`. The stream is a
-  sequence of frames `len32be ‖ CBOR(record)`, every frame at most 2 MiB, every record strict CBOR (01 §12, unknown
-  keys rejected). Records: `isolation` (first), `item` (an item plaintext candidate, IE-8, with its attachment data
-  in the frames before it), `attachment` (≤ 1 MiB of data of the next item's attachment `n`), `skip` (title and
-  reason code), `hint` (KeeAgent, IE-14), `need` (a password, or confirmation of a KDF above the default limits,
-  IE-7), `error` (a typed code), `end` (counts). The parent enforces: total stream ≤ `limits.stream` (default 512
-  MiB), ≤ 100 000 items, attachment data per item ≤ 64 attachments and per attachment ≤ 256 MiB (AT-8 client
-  limit), records in the allowed order, exactly one `end` or `error` and nothing after it, exit status 0. A
-  violation discards the whole import (nothing is written).
+  server before the worker has finished; then it opens the device to resolve `--vault`, find duplicates and write.
+  The worker gets the import password (if any) and nothing else secret.
+- IE-5 (request and stream): the request is strict CBOR `{v: 1, format, ?password, ?use_password, ?key_file, ?map,
+  kdf, cpu, memory, files}` (at most 1 MiB). The stream is a sequence of frames `len32be ‖ CBOR(record)`, every frame
+  at most 2 MiB, every record strict CBOR (01 §12, unknown keys rejected). Records: `isolation` (first), `item` (the
+  plaintext candidate, IE-9, with the names, media types and sizes of its attachments; a file item is encoded as a
+  note with `file: true`, because its required attachment references are created by the writer), `data` (at most
+  1 MiB of attachment data, following the item in order until every declared size is reached), `skip` (title,
+  reason, whether only a part was skipped), `hint` (KeeAgent, IE-14), `need` (the cost of a KDF above the confirmed
+  limits, IE-7), `error` (a typed code, including "password needed"), `end` (the number of items). The parent
+  enforces: total stream ≤ 512 MiB, ≤ 100 000 records of items, skips and hints, ≤ 64 attachments per item, each
+  ≤ 256 MiB, ≤ 384 MiB of attachment data in all, records in the allowed order, exactly one `end`, `need` or
+  `error` and nothing after it, an `end` count that matches, exit status 0. A violation, a crash or a worker killed
+  by a limit discards the whole import (nothing is written).
 
 ## 4. Limits
 
 - IE-6 (process limits, set by the worker on itself from the request; the parent also kills it after a wall-clock
-  timeout of twice the CPU limit): CPU time 120 s (600 s after a confirmed expensive KDF), address space 1 GiB plus
-  the confirmed KDF memory, file size 0 (no file can be written), no core dumps, at most 64 open descriptors. A
-  worker killed by a limit is reported as "stopped by a resource limit"; nothing is written.
-- IE-7 (key derivation parameters from the file): the worker checks KDF parameters before deriving. Defaults that
-  run without asking: Argon2 memory ≤ 256 MiB, iterations ≤ 64, parallelism ≤ 16; AES-KDF ≤ 60 000 000 rounds;
-  PBKDF2 ≤ 2 000 000 iterations. Above that the worker answers `need` with the parameters (no secret) and the CLI
-  asks the user ("This file asks for 1 GiB of memory and 40 iterations; continue?", `--yes` answers yes); the parent
-  then runs a new worker with the confirmed values. Hard limits that no confirmation raises: Argon2 memory ≤ 2 GiB,
-  iterations ≤ 1024, parallelism ≤ 64, salt 8…1024 bytes; AES-KDF ≤ 1 000 000 000 rounds; PBKDF2 ≤ 10 000 000;
-  PPK Argon2 the same. Argon2 version must be 0x13 (and 0x10 for KDBX only, as KeePass allows it).
-- IE-8 (input and structure limits, worker): input file ≤ 256 MiB (checked with `fstat`, read through a limited
-  reader); key file ≤ 16 MiB; KDBX: header ≤ 1 MiB, header fields and variant-dictionary entries ≤ 256 each,
-  decompressed XML ≤ 256 MiB (gzip read through a limited reader: a gzip bomb ends at the limit with an error),
-  XML nesting ≤ 64, groups nested ≤ 32, attachments in the binary pool ≤ 10 000; Go's XML decoder expands no
-  entities (no DTD processing: an entity reference other than the five predefined ones is an error, so "billion
-  laughs" and external entities do not apply). JSON (Bitwarden, CXF, 1pux): nesting ≤ 64, checked by a scanner
-  before decoding. 1pux: ≤ 10 000 zip entries, `export.data` ≤ 64 MiB, every file read through a limited reader at
-  its declared size and at most 256 MiB, total uncompressed data read ≤ 512 MiB (a zip bomb stops there);
-  compression method store or deflate only; entry names with `..`, absolute paths or backslashes are refused. CSV:
-  ≤ 100 000 rows, ≤ 64 columns, quoted fields per RFC 4180.
-- IE-9 (parent validation): every `item` record is decoded into an item plaintext and checked against the item
-  schema and limits (04 IT-10…IT-12: `items.Plain.Check`) before anything is written; text is normalised to NFC by
-  the worker and must be NFC on arrival (EN-4). An ssh-key item must load (09 SA-3, SA-5, within the SA-3 limits)
-  and a passkey's private key must be a PKCS#8 P-256, P-384, P-521 or Ed25519 key. Attachment records are checked
-  against the item (count, names, declared lengths). An invalid item is skipped with a reason; it never stops the
-  import of the others. The worker only proposes; the parent decides.
+  timeout of twice the CPU limit): CPU time 120 s (soft; hard one second more), 600 s after a confirmed expensive KDF;
+  address space 2 GiB plus the confirmed KDF memory (not set under the race detector, which reserves terabytes of
+  address space); file size 0 (no file can be written); no core dumps; at most 64 open descriptors. A worker
+  stopped by a limit is reported as "failed or hit a resource limit"; nothing is written. Tested with an injected
+  CPU limit of one second and a memory limit of 256 MiB against Argon2 costs above them (`TestWorkerResourceLimits`,
+  `internal/sandbox` `TestWorkerLimits`).
+- IE-7 (key derivation parameters from the file): the worker checks KDF parameters against the hard limits, then
+  against the confirmed limits, before deriving. Defaults that run without asking: Argon2 memory ≤ 256 MiB,
+  iterations ≤ 64, parallelism ≤ 16; AES-KDF ≤ 60 000 000 rounds; PBKDF2 ≤ 2 000 000 iterations. Above that the
+  worker answers `need` with the cost (no secret) and the CLI asks the user ("expensive key derivation (argon2id with
+  100 iterations, 1024 MiB of memory and 4 lanes) … Continue? [y/N]", `--yes` answers yes); the parent then runs a
+  new worker with exactly that cost allowed and the larger CPU and memory limits. Hard limits that no confirmation
+  raises (`core/crypto`): Argon2 memory ≤ 2 GiB, iterations ≤ 1024, parallelism ≤ 64, salt 8…1024 bytes, secret and
+  associated data ≤ 1024 bytes, version 0x13 only; AES-KDF ≤ 1 000 000 000 rounds; PBKDF2 ≤ 10 000 000 iterations.
+  The same limits apply to PuTTY files and to the Argon2id of Bitwarden. These derivations read parameters only from
+  a file the user chose to import, never from the server (06 BW07, static check in `TestAttack_BW07_KDFParams`).
+- IE-8 (input and structure limits, worker): input file ≤ 128 MiB (checked with `fstat` by the parent and by a
+  limited read in the worker); key file ≤ 16 MiB. KDBX: header fields ≤ 1 MiB each and unique (so at most 256),
+  variant-dictionary entries ≤ 256, decompressed payload ≤ 128 MiB (gzip read through a limited reader: a gzip bomb
+  ends at the limit with an error), XML elements ≤ 4 000 000 and nesting ≤ 64, groups nested ≤ 32, binaries in the
+  pool ≤ 10 000; Go's XML decoder expands no entities and the reader refuses any DTD (`<!DOCTYPE …>`), so "billion
+  laughs" and external entities do not apply. JSON (Bitwarden, CXF, 1pux): nesting ≤ 64, checked by a scanner before
+  decoding. 1pux: ≤ 10 000 zip entries, `export.data` ≤ 64 MiB, every file ≤ 256 MiB by its declared size and read
+  through archive/zip, which stops at the declared size and checks it and the CRC; ≤ 512 MiB uncompressed data over
+  the archive (a zip bomb stops there); only the methods store and deflate; entry names with `..`, absolute paths or
+  backslashes are refused. CSV: ≤ 64 columns, RFC 4180 quoting, every row as wide as the header. Every import: ≤
+  100 000 records (items, skips, hints), ≤ 384 MiB of attachment data (attachments beyond are skipped and reported).
+- IE-9 (validation): every item is encoded and parsed back as a reader would (`items.ParsePlain`: canonical, within
+  the schema and limits of 04 IT-10…IT-12, text valid UTF-8 in NFC, EN-4) and must be of a known type, without
+  attachment references, trash marker or password time (the writer sets `pw_changed`, IT-14), with attachments that
+  its type allows and whose names and media types are 1…255 bytes of NFC text; an ssh-key item must load (09 SA-3,
+  SA-5, within the SA-3 limits) and a passkey's private key must be a PKCS#8 P-256, P-384, P-521 or Ed25519 key. The
+  worker applies these checks to skip what the parent would refuse; the parent applies them again to every record
+  (`importer.Validate`), because it does not trust the worker. An invalid item is skipped with a reason; it never
+  stops the import of the others. The worker only proposes; the parent decides.
 
 ## 5. Mapping
 
@@ -115,7 +137,10 @@ parser the worker runs; the worker checks the format again.
   and vault names become one tag each (`/`-joined path, at most 128 bytes, else the last component, else none);
   source tags are kept. Items in a source's trash, recycle bin or archive and entry histories are not imported
   (skipped with the reason; the history of a KDBX entry is read only to keep the inner stream in step). A value
-  that exceeds an item limit makes the item a skip, never a silently truncated item.
+  that exceeds an item limit makes the item a skip, never a silently truncated item. Kinds a type does not allow
+  become `hidden` (secret kinds) or `text` fields labelled with the kind; types without fields (file, totp) get
+  `label: value` lines in their notes, types without URLs a text field `URL`. An item without a title takes the
+  host of its first URL, else "Imported item"; an item without any content is skipped.
 - IE-11 (TOTP): `otpauth://totp/` URIs (secret base32, `algorithm` SHA1/SHA256/SHA512, `digits` 6…8, `period`
   1…300, `issuer`, label), bare base32 secrets, KeePass 2.47+ `TimeOtp-*` fields (secret as UTF-8, hex, base32 or
   base64), KeeTrayTOTP and KeePassXC legacy `TOTP Seed`/`TOTP Settings`. `otpauth://hotp/` and Steam codes are
@@ -123,9 +148,12 @@ parser the worker runs; the worker checks the format again.
 - IE-12 (CSV): column names are matched case-insensitively against fixed synonym lists (title: `title`, `name`;
   username: `username`, `user name`, `login`, `login_username`, `user`, `email`; password: `password`,
   `login_password`; url: `url`, `uri`, `website`, `login_uri`, `web site`; notes: `notes`, `note`, `extra`,
-  `comments`; totp: `totp`, `otp`, `otpauth`, `login_totp`, `one-time password`; tags: `tags`, `folder`, `group`,
-  `grouping`; type: `type`). `--map title=Name,url=Site` overrides. Other non-empty columns become text fields
-  labelled with the column name. A row without title, username, password and URL is skipped.
+  `comments`; totp: `totp`, `otp`, `otpauth`, `login_totp`, `one-time password`; tags: `tags` (split at `,`, `;` and
+  newlines); folder: `folder`, `group`, `grouping`, `vault` (one tag); type: `type` (`note`, `securenote`, `secure
+  note` make a note, anything else a login)), username also `email`, `e-mail`. `--map title=Name,url=Site`
+  overrides. Bookkeeping columns of known exporters (`guid`, `id`, times, `favorite`, `reprompt`, `fields`, …) are
+  ignored; other non-empty columns become text fields labelled with the column name. Several URLs in one cell are
+  separated by newlines.
 - IE-13 (passkeys): a passkey (CXF `passkey`, Bitwarden `fido2Credentials`, the Symbolon CXF export) is imported
   only with its private key (PKCS#8, IE-9), its credential id, its user handle and its RP id unchanged (the RP id is
   never derived from a URL). A passkey without private key material (1Password, which does not export it, or a
@@ -140,7 +168,8 @@ parser the worker runs; the worker checks the format again.
   confirm constraint" becomes the item rule `confirm` (09 SA-6, rules only tighten). "Add at database open" and a
   lifetime constraint are device settings (09 SA-7) and are never taken from a file: they become hints in the
   summary (`symbolon ssh-key load <title>`). Keys in files outside the database (KeeAgent location "file") and
-  destination constraints are reported, not imported. A key that does not load (SA-3) skips the item.
+  destination constraints are reported, not imported. A key that does not open or load (wrong passphrase, SA-3)
+  leaves the entry a login with the key file as an attachment and is reported.
 - IE-15 (Bitwarden): `encrypted: false` exports and password-protected exports (`passwordProtected: true`: the
   password is checked against `encKeyValidation_DO_NOT_EDIT` before `data` is decrypted; key = PBKDF2-SHA-256 or
   Argon2id over the password and salt (Argon2id salt = SHA-256 of the salt), stretched with HKDF-Expand to an
@@ -148,14 +177,18 @@ parser the worker runs; the worker checks the format again.
   exports (encrypted with the account key) are refused with a message. Folders and collections become tags; item
   types login, secure note, card, identity and SSH key are mapped; `deletedDate` items are skipped.
 - IE-16 (1Password): `export.data` of a `.1pux`: every account and vault, items in state `active` (archived and
-  deleted ones are skipped); categories login, password, secure note, credit card, identity, API credential, SSH
-  key, document (file), software licence, server, database, wireless router, email account and the others as notes
-  with their fields; section fields mapped by value type (`concealed` → hidden, `totp` → TOTP, `sshKey` → key text,
-  `email`, `phone`, `url` → URL of logins, `date` → date); document and file attachments from `files/`.
+  deleted ones are skipped); categories login and password → login, credit card → card, secure note → note,
+  identity → identity, document → file, API credential → api-key, SSH key → ssh-key, every other category (software
+  licence, server, database, wireless router, …) → note with its fields; section fields mapped by value type
+  (`concealed` → hidden (api-key of an API credential), `creditCardNumber` → card number, `totp` → TOTP, `sshKey` →
+  key text, `email`, `phone`, `url` → URL, `date` and `monthYear` → date or text, `address` → address lines, `passkey`
+  → reported (no private key, IE-13)); document and file-field attachments from `files/<documentId>__<name>`.
 - IE-17 (KDBX): entries of every group except the recycle bin (`Meta/RecycleBinUUID`) and its subgroups; `Title`,
   `UserName`, `Password`, `URL`, `Notes`; other strings as fields (protected → hidden); tags; attachments from the
   binary pool (KDBX 4 inner header, KDBX 3.1 `Meta/Binaries`, gzip-compressed ones decompressed within IE-8);
-  `otp` and the fields of IE-11 become the TOTP configuration; KeeAgent per IE-14. Twofish and unknown ciphers or
+  `otp` and the fields of IE-11 become the TOTP configuration; KeePassXC passkeys (`KPEX_PASSKEY_*` fields with a
+  PKCS#8 PEM key) the passkey (IE-13); KeeAgent per IE-14. An entry with credentials is a login, else a note.
+  Twofish and unknown ciphers or
   KDFs are refused. The header HMAC (KDBX 4) or the stream start bytes (KDBX 3.1) are checked first: a wrong password
   or key file is reported as such before any further parsing; every HMAC block (KDBX 4) or block hash (KDBX 3.1) is
   checked before its content is used.
@@ -180,9 +213,10 @@ parser the worker runs; the worker checks the format again.
   `exporterRpId` `symbolon.tools`, one account (id = account id, username = handle), one collection per vault, every
   live item (not in the trash, no tombstones, no directory records) with credentials: login → `basic-auth`
   (+ `totp`, `passkey` with the stored PKCS#8 key, counter 0 only), note → `note`, card → `credit-card`, identity →
-  `person-name`/`address`/`custom-fields`, ssh-key → `ssh-key` (PKCS#8; an encrypted key is decrypted with the item's
-  passphrase, a key that does not load is reported and left out), api-key → `api-key`, remaining fields →
-  `custom-fields`. Attachments are not part of a CXF file (they travel with CXP) and are listed as omitted.
+  `person-name` (given, surname) and `address` (streetAddress), ssh-key → `ssh-key` (PKCS#8; an encrypted key is
+  decrypted with the item's passphrase, the comment comes from the public key field, a key that does not load is
+  reported and left out), api-key → `api-key`, totp → `totp`, notes → `note`, remaining fields → one
+  `custom-fields` credential (secret kinds as `concealed-string`). Attachments are not part of a CXF file (they travel with CXP) and are listed as omitted.
 - IE-21 (CSV export): columns `vault,type,title,username,password,url,totp,notes,tags` (totp as `otpauth://` URI,
   several URLs and tags joined with a newline); items of other types put their fields into notes as `label: value`
   lines. Lossy by design (stated in the warning).
@@ -202,3 +236,4 @@ parser the worker runs; the worker checks the format again.
   the CLI is the only front end so far.
 - OI-94: Windows and macOS worker isolation (AppContainer / `sandbox_init` or a restricted token); until then the
   worker runs with "reduced isolation" there.
+- OI-95: KeeAgent destination constraints and key files outside the database are reported, not imported.

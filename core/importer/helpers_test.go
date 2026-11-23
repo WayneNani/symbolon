@@ -4,8 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -177,6 +179,8 @@ type kdbxSpec struct {
 	// edit changes a stage of the file: "header" (outer header fields before the end field), "vdict", "inner",
 	// "plain" (decrypted payload), "file"
 	edit func(stage string, b []byte) []byte
+	// edit2 is a second hook, applied after edit
+	edit2 func(stage string, b []byte) []byte
 }
 
 func defaultSpec() *kdbxSpec {
@@ -186,10 +190,13 @@ func defaultSpec() *kdbxSpec {
 }
 
 func (s *kdbxSpec) apply(stage string, b []byte) []byte {
-	if s.edit == nil {
-		return b
+	if s.edit != nil {
+		b = s.edit(stage, b)
 	}
-	return s.edit(stage, b)
+	if s.edit2 != nil {
+		b = s.edit2(stage, b)
+	}
+	return b
 }
 
 var protectedRE = regexp.MustCompile(`§([^§]*)§`)
@@ -249,11 +256,50 @@ func gz(t testing.TB, b []byte) []byte {
 	return buf.Bytes()
 }
 
+// composite computes the composite key independently of the code under test (KeePass's definition).
 func (s *kdbxSpec) composite(t testing.TB) crypto.Secret {
-	o := &Options{Password: []byte(s.password), UsePassword: s.usePassword, KeyFile: s.keyFile}
-	k, err := compositeKey(o)
-	noErr(t, err)
-	return k
+	h := sha256.New()
+	if s.usePassword {
+		pw := sha256.Sum256([]byte(s.password))
+		h.Write(pw[:])
+	}
+	if s.keyFile != nil {
+		h.Write(testKeyFileKey(s.keyFile))
+	}
+	return crypto.Secret(h.Sum(nil))
+}
+
+var keyDataRE = regexp.MustCompile(`(?s)<Data[^>]*>(.*?)</Data>`)
+
+// testKeyFileKey is KeePass's key-file rule, written independently: XML key files (1.0 base64, 2.0 hex), 32 raw
+// bytes, 64 hex digits, else SHA-256 of the file. A broken XML key file is hashed like any file.
+func testKeyFileKey(kf []byte) []byte {
+	if m := keyDataRE.FindSubmatch(kf); m != nil {
+		if bytes.Contains(kf, []byte("<KeyFile>")) {
+			data := strings.Join(strings.Fields(string(m[1])), "")
+			if bytes.Contains(kf, []byte("<Version>2")) {
+				k, err := hex.DecodeString(data)
+				if err == nil {
+					return k
+				}
+			}
+			if k, err := base64.StdEncoding.DecodeString(data); err == nil {
+				if len(k) == 32 {
+					return k
+				}
+			}
+		}
+	}
+	if len(kf) == 32 {
+		return kf
+	}
+	if len(kf) == 64 {
+		if k, err := hex.DecodeString(string(kf)); err == nil {
+			return k
+		}
+	}
+	sum := sha256.Sum256(kf)
+	return sum[:]
 }
 
 // write builds the file.

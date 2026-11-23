@@ -128,3 +128,36 @@ func TestYearMonth(t *testing.T) {
 		t.Fatal("other kind")
 	}
 }
+
+// goldenVaults are export inputs without random key material.
+func goldenVaults() []ExportVault {
+	f := func(kind, label, value string) items.Field {
+		return items.Field{Kind: kind, Label: label, Value: value}
+	}
+	return []ExportVault{{ID: []byte{1}, Name: "V", Items: []ExportItem{
+		{ID: []byte{1}, Plain: &items.Plain{Type: items.TypeLogin, Title: "L", URLs: []string{"https://a.example", "https://b.example"},
+			Tags: []string{"t"}, Notes: "n", Fields: []items.Field{f(items.KindPassword, "", "p"), f(items.KindUsername, "", "u"),
+				f(items.KindUsername, "", "u2"), f(items.KindDate, "Born", "2000-01-01")},
+			TOTP: &items.TOTP{Secret: []byte{1, 2}, Issuer: "I", Account: "A"}}},
+		{ID: []byte{2}, Plain: &items.Plain{Type: items.TypeLogin, Title: "Only user", Fields: []items.Field{f(items.KindUsername, "", "u")},
+			TOTP: &items.TOTP{Secret: []byte{3}, Algorithm: items.TOTPSHA512, Digits: 8, Period: 60}}},
+		{ID: []byte{3}, Plain: &items.Plain{Type: items.TypeLogin, Title: "Empty login"}},
+		{ID: []byte{4}, Plain: &items.Plain{Type: items.TypeCard, Title: "C", Fields: []items.Field{f(items.KindCardHolder, "", "H"),
+			f(items.KindCardExpiry, "", "12/2031"), f(items.KindText, "Note", "x")}}},
+		{ID: []byte{5}, Plain: &items.Plain{Type: items.TypeIdentity, Title: "Only surname", Fields: []items.Field{f(items.KindFamilyName, "", "S")}}},
+		{ID: []byte{6}, Plain: &items.Plain{Type: items.TypeAPIKey, Title: "K", Fields: []items.Field{f(items.KindUsername, "", "u")}}},
+	}}}
+}
+
+func TestExportGolden(t *testing.T) {
+	doc, notes := ExportCXF(ExportAccount{ID: []byte{9}, Handle: "h"}, goldenVaults(), 7)
+	golden(t, "export-cxf", string(doc)+"\n", goldenExportCXF)
+	if len(notes) != 0 {
+		t.Fatalf("%+v", notes)
+	}
+	csv, notes := ExportCSV(goldenVaults())
+	golden(t, "export-csv", string(csv), goldenExportCSV)
+	if len(notes) != 3 {
+		t.Fatalf("%+v", notes)
+	}
+}

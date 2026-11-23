@@ -93,6 +93,7 @@ func richFixture(t *testing.T) *kdbxFixture {
 func TestKDBX4Mapping(t *testing.T) {
 	fx := richFixture(t)
 	r := mustParse(t, FormatAuto, fx.spec.write(t), opts("pw"))
+	golden(t, "kdbx4", dump(r), goldenKDBX4)
 	gh := byTitle(t, r, "GitHub").Plain
 	if gh.Type != items.TypeLogin || field(gh, items.KindUsername) != "alice" || field(gh, items.KindPassword) != "s3cret" {
 		t.Fatalf("login fields: %+v", gh.Fields)
@@ -196,6 +197,7 @@ func TestKDBX3Binaries(t *testing.T) {
 		bins: [][2]string{{"a.bin", "0"}, {"b.bin", "1"}}}}})
 	r := mustParse(t, FormatKDBX, s.write(t), opts("pw"))
 	b := byTitle(t, r, "B")
+	golden(t, "kdbx3", dump(r), goldenKDBX3)
 	if len(b.Attachments) != 2 || string(b.Attachments[0].Data) != "zipped" || string(b.Attachments[1].Data) != "plain" {
 		t.Fatal("kdbx3 binaries")
 	}

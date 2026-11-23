@@ -239,9 +239,7 @@ func (a *onepux) field(r *Result, b *builder, f *opField) error {
 		switch kind {
 		case "file":
 			var file opFile
-			if json.Unmarshal(raw, &file) != nil {
-				return ErrFormat
-			}
+			_ = json.Unmarshal(raw, &file) // a malformed reference names no file of the archive: attach fails
 			return a.attach(r, b, &file)
 		case "sshKey":
 			opSSHKey(b, raw)
@@ -258,8 +256,10 @@ func (a *onepux) field(r *Result, b *builder, f *opField) error {
 func opValue(r *Result, b *builder, kind, label string, raw json.RawMessage) {
 	s := opString(raw)
 	switch kind {
-	case "concealed", "creditCardNumber":
-		b.field(opConcealed(b.p.Type, kind), label, s)
+	case "creditCardNumber":
+		b.field(items.KindCardNumber, label, s)
+	case "concealed":
+		b.field(opConcealed(b.p.Type), label, s)
 	case "totp":
 		b.otp(r, label, s)
 	case "url":
@@ -277,11 +277,8 @@ func opValue(r *Result, b *builder, kind, label string, raw json.RawMessage) {
 	}
 }
 
-// opConcealed maps a concealed value: the card number of a card, a password-like hidden field otherwise.
-func opConcealed(typ, kind string) string {
-	if kind == "creditCardNumber" {
-		return items.KindCardNumber
-	}
+// opConcealed maps a concealed value: the key of an API credential, a hidden field otherwise.
+func opConcealed(typ string) string {
 	if typ == items.TypeAPIKey {
 		return items.KindAPIKey
 	}

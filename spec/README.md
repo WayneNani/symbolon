@@ -20,6 +20,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
 | [08-share-links.md](08-share-links.md) | External share links (phase 2): link format, key schedule with password binding, meta and content, server enforcement, recipient page, model M6 |
 | [09-ssh-agent.md](09-ssh-agent.md) | SSH keys in the vault and the read-only SSH agent (phase 2): limits for hostile key data, rules in the item, protocol subset, session binding, sign-data evaluation, sockets |
 | [10-health.md](10-health.md) | Password health (phase 2): weak, reused, exposed (HIBP with k-anonymity), old passwords, TOTP and passkey hints |
+| [11-import-export.md](11-import-export.md) | Import and export (phase 3): KDBX, 1pux, Bitwarden, CSV, CXF, PuTTY; sandboxed parser process, limits for hostile files, plaintext exports |
 | [harness.md](harness.md) | Malicious-server test harness |
 | [formal/](formal/README.md) | ProVerif models M1–M7 |
 | [test-vectors/](test-vectors/README.md) | Test vector files and format |
@@ -39,7 +40,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
   encoding, `AU-`/`PK-`/`RC-K`/`AB-` authorities, `AK-`, `ID-K`, `DV-`, `MK-`, `TK-`, `IK-`, `PN-`, `LV-` generic log,
   `FR-` freshness, `SR-` signer resolution, `AL-` account log, `VL-` vault log, `OL-` org log, `AN-` anchoring, `QU-`
   quorum, `IT-` items, `HD-` heads, `SY-` sync, `AT-` attachments, `PR-` pairing, `CF-` confirmation, `SL-` share
-  links, `RL-` request links, `HE-` health, `SA-` SSH agent, `CS-`/`UC-`/`HO-`/`MS-`/`XC-` client state). Tests, vectors and the attack matrix refer
+  links, `RL-` request links, `HE-` health, `SA-` SSH agent, `IE-` import and export, `CS-`/`UC-`/`HO-`/`MS-`/`XC-` client state). Tests, vectors and the attack matrix refer
   to these identifiers.
 - Phases refer to `docs/umsetzungsplan.md`. A rule marked with a phase is normative from that phase on; its harness
   test exists from phase 0 and is skipped until then.

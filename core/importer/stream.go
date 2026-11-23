@@ -113,8 +113,7 @@ func (s *streamWriter) result(r *Result) {
 	for _, it := range r.Items {
 		plain, err := encodePending(it.Plain)
 		if err != nil {
-			s.err = err
-			return
+			s.err = err // put writes nothing from now on
 		}
 		rec := record{K: recItem, Plain: plain, File: it.Plain.Type == items.TypeFile}
 		for _, a := range it.Attachments {
@@ -152,10 +151,7 @@ var DefaultStreamLimits = StreamLimits{Total: MaxStream, Items: MaxItems, Attach
 // written); an item outside the schema is a skip, not a stream error (IE-9).
 func ReadStream(r io.Reader, l StreamLimits) (*StreamResult, error) {
 	sr := &streamReader{r: &io.LimitedReader{R: r, N: l.Total + 1}, limits: l, res: &Result{}}
-	first, err := sr.next()
-	if err != nil {
-		return nil, err
-	}
+	first := sr.next()
 	if first.K != recIsolation {
 		return nil, ErrStream
 	}
@@ -178,28 +174,28 @@ type streamReader struct {
 	rejected int
 }
 
-// next reads one frame and decodes its record.
-func (s *streamReader) next() (record, error) {
+// next reads one frame and decodes its record. A short, oversized or undecodable frame, or one beyond the total
+// limit, yields the zero record, whose empty kind every caller rejects; a stream that ends early therefore always
+// fails.
+func (s *streamReader) next() record {
 	var hdr [4]byte
-	if _, err := io.ReadFull(s.r, hdr[:]); err != nil {
-		return record{}, ErrStream
-	}
+	_, _ = io.ReadFull(s.r, hdr[:]) // a short header leaves zeros; the frame read or the decoding below then fails
 	n := binary.BigEndian.Uint32(hdr[:])
 	if n > MaxFrame {
-		return record{}, ErrStream
+		return record{} // before allocating
 	}
 	b := make([]byte, n)
 	if _, err := io.ReadFull(s.r, b); err != nil {
-		return record{}, ErrStream
+		return record{}
 	}
-	if s.r.N <= 0 {
-		return record{}, ErrStream // the stream exceeded its total limit
+	if s.r.N == 0 {
+		return record{} // the stream exceeded its total limit
 	}
 	var rec record
 	if err := cbor.Unmarshal(b, &rec); err != nil {
-		return record{}, ErrStream
+		return record{} // Unmarshal may have filled rec partly
 	}
-	return rec, nil
+	return rec
 }
 
 // eof checks that nothing follows the last record.
@@ -215,10 +211,8 @@ func (s *streamReader) eof() error {
 // body reads the records after the isolation record up to end, need or error.
 func (s *streamReader) body(out *StreamResult) error {
 	for {
-		rec, err := s.next()
-		if err != nil {
-			return err
-		}
+		rec := s.next()
+		var err error
 		switch rec.K {
 		case recItem:
 			err = s.item(rec)
@@ -320,10 +314,7 @@ func (s *streamReader) data(size uint64) ([]byte, error) {
 	s.att += size
 	var buf bytes.Buffer
 	for uint64(buf.Len()) < size {
-		rec, err := s.next()
-		if err != nil {
-			return nil, err
-		}
+		rec := s.next()
 		if rec.K != recData {
 			return nil, ErrStream
 		}

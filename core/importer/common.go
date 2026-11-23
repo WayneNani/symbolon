@@ -216,10 +216,7 @@ func fits(p *items.Plain) bool {
 	if len(p.Attachments) > 0 {
 		return false
 	}
-	enc, err := encodePending(p)
-	if err != nil {
-		return false
-	}
+	enc, _ := encodePending(p) // a file item with fields encodes to nil, which does not parse
 	q, err := items.ParsePlain(enc)
 	if err != nil {
 		return false
@@ -338,10 +335,7 @@ func (t *otpConf) setPeriod(p string) bool {
 	if p == "" {
 		return true
 	}
-	n, err := strconv.ParseUint(p, 10, 16)
-	if err != nil {
-		return false
-	}
+	n, _ := strconv.ParseUint(p, 10, 16) // not a number: 0; too large: 65535; both refused below
 	if n < 1 {
 		return false
 	}

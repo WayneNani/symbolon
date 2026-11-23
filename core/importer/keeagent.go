@@ -35,11 +35,7 @@ type keeAgentXML struct {
 // keeAgent returns the builder of an ssh-key item for an entry with KeeAgent settings whose key is an attachment
 // of the entry, or nil (the entry is then mapped as usual; hints say why).
 func (w *kdbxWalk) keeAgent(en *kdbxEntry, title string) *builder {
-	raw := en.detach(keeAgentSettings)
-	if raw == nil {
-		return nil
-	}
-	s, ok := parseKeeAgent(raw)
+	s, ok := parseKeeAgent(en.detach(keeAgentSettings)) // no settings: nil, which does not parse
 	if !ok {
 		return nil
 	}
@@ -61,9 +57,7 @@ func (w *kdbxWalk) keeAgent(en *kdbxEntry, title string) *builder {
 		en.bins = append(en.bins, Attachment{Name: clean(s.Location.AttachmentName), Data: key}) // kept as a file
 		return nil
 	}
-	en.take("Password")
-	b.field(items.KindText, "UserName", en.take("UserName"))
-	b.url(en.take("URL"))
+	en.take("Password") // the key's passphrase; user name and URL become text fields with the other strings
 	if s.Confirm {
 		b.p.SSH = &items.SSHRules{Confirm: true}
 	}

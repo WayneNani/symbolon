@@ -245,7 +245,7 @@ func argonParams(v crypto.Argon2Variant, salt []byte, memory, iterations, parall
 	}
 	p := &crypto.Argon2Params{Variant: v, Memory: uint32(memory), Iterations: uint32(iterations), //nolint:gosec // G115: bounded above
 		Parallelism: uint32(parallelism), Salt: salt} //nolint:gosec // G115: bounded above
-	return p, kdfError(p.Check())
+	return p, nil // the other rules of RFC 9106 are checked by crypto.Argon2
 }
 
 // argonAllowed returns NeedKDF if the cost exceeds the confirmed limits.

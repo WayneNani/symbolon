@@ -128,11 +128,19 @@ func dropCapabilities() error {
 	if err := unix.Prctl(unix.PR_SET_SECUREBITS, bits, 0, 0, 0); err != nil {
 		return err
 	}
-	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
-	var data [2]unix.CapUserData
-	_, err := everyThread(unix.SYS_CAPSET, uintptr(unsafe.Pointer(&hdr)), uintptr(unsafe.Pointer(&data[0])), 0) //nolint:gosec // G103: capset takes pointers
+	capHeader.Version = unix.LINUX_CAPABILITY_VERSION_3
+	hdr := uintptr(unsafe.Pointer(&capHeader))   //nolint:gosec // G103: capset takes pointers (package variables never move)
+	data := uintptr(unsafe.Pointer(&capData[0])) //nolint:gosec // G103: as above
+	_, err := everyThread(unix.SYS_CAPSET, hdr, data, 0)
 	return err
 }
+
+// capHeader and capData are the arguments of capset: package variables, so that the addresses passed as integers
+// stay valid while every thread runs the call.
+var (
+	capHeader unix.CapUserHeader
+	capData   [2]unix.CapUserData
+)
 
 // Landlock rights (include/uapi/linux/landlock.h) by ABI version.
 const (

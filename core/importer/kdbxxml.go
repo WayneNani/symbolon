@@ -2,7 +2,6 @@ package importer
 
 import (
 	"bytes"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
@@ -87,9 +86,6 @@ func (d *kdbxDoc) start(xmlData []byte, streamID uint32, streamKey []byte) (*kdb
 // parseXML reads an XML document into a tree. No DTD is accepted and Go's decoder expands no entities except the
 // five predefined ones (IE-8); nesting and the number of elements are bounded.
 func parseXML(b []byte, stream *crypto.KeyStream, maxNodes int) (*xnode, error) {
-	if !validUTF8(b) {
-		return nil, ErrFormat
-	}
 	dec := xml.NewDecoder(bytes.NewReader(b))
 	top := &xnode{}
 	stack := []*xnode{top}
@@ -190,11 +186,8 @@ func (d *kdbxDoc) meta3(meta *xnode) error {
 		return nil
 	}
 	if h := strings.TrimSpace(meta.child("HeaderHash").str()); h != "" {
-		got, err := base64.StdEncoding.DecodeString(h)
-		if err != nil {
-			return ErrFormat
-		}
-		if subtle.ConstantTimeCompare(got, d.headerHash[:]) != 1 {
+		got, _ := base64.StdEncoding.DecodeString(h) // invalid base64 fails the comparison
+		if crypto.EqualMAC(got, d.headerHash[:]) != nil {
 			return ErrFormat
 		}
 	}
@@ -329,10 +322,7 @@ func (w *kdbxWalk) entry(e *xnode, path string, trashed bool) {
 	w.otp(b, en)
 	w.passkey(b, en)
 	for _, k := range en.order {
-		v, ok := en.strs[k]
-		if !ok {
-			continue
-		}
+		v := en.strs[k] // taken values are gone: empty values are not added
 		kind := items.KindText
 		if en.protected[k] {
 			kind = items.KindHidden
@@ -368,31 +358,25 @@ func kdbxType(en *kdbxEntry) string {
 // otp reads the TOTP configuration of an entry: KeePassXC's otp URI, KeePass 2.47+ TimeOtp-* fields, or the
 // KeeTrayTOTP fields (IE-11).
 func (w *kdbxWalk) otp(b *builder, en *kdbxEntry) {
-	if v := en.take("otp"); v != "" {
-		b.otp(w.r, "otp", v)
-	}
-	if seed := en.take("TOTP Seed"); seed != "" {
-		w.keeTray(b, seed, en.take("TOTP Settings"))
-	}
+	b.otp(w.r, "otp", en.take("otp")) // an empty value adds nothing
+	w.keeTray(b, en.take("TOTP Seed"), en.take("TOTP Settings"))
 	w.timeOtp(b, en)
 }
 
 // keeTray maps "TOTP Seed" and "TOTP Settings" ("period;digits", optionally a third part; "S" digits is Steam).
 func (w *kdbxWalk) keeTray(b *builder, seed, settings string) {
 	t := totpSecret(seed)
-	parts := strings.Split(settings, ";")
-	for len(parts) < 2 {
-		parts = append(parts, "")
-	}
+	period, digits, _ := strings.Cut(settings, ";")
+	digits, _, _ = strings.Cut(digits, ";")
 	if t == nil {
-		b.otp(w.r, "TOTP Seed", seed) // reported as unsupported
+		b.otp(w.r, "TOTP Seed", seed) // empty: nothing; else reported as unsupported
 		return
 	}
-	if !t.setPeriod(strings.TrimSpace(parts[0])) {
+	if !t.setPeriod(strings.TrimSpace(period)) {
 		b.otp(w.r, "TOTP Seed", seed+"?")
 		return
 	}
-	if !t.setDigits(strings.TrimSpace(parts[1])) {
+	if !t.setDigits(strings.TrimSpace(digits)) {
 		b.otp(w.r, "TOTP Seed", seed+"?")
 		return
 	}
@@ -428,22 +412,17 @@ func (w *kdbxWalk) timeOtp(b *builder, en *kdbxEntry) {
 	b.totp(&t.TOTP, label, hex.EncodeToString(secret))
 }
 
-// timeOtpSecret returns the decoded secret and the name of the field it came from ("" if there is none).
+// timeOtpSecret returns the decoded secret (nil if it does not decode) and the name of the field it came from (""
+// if there is none); the first field of TimeOtp-Secret, -Hex, -Base32, -Base64 wins.
 func timeOtpSecret(en *kdbxEntry) ([]byte, string) {
 	decoders := []struct {
 		key    string
-		decode func(string) ([]byte, error)
+		decode func(string) []byte
 	}{
-		{"TimeOtp-Secret", func(s string) ([]byte, error) { return []byte(s), nil }},
-		{"TimeOtp-Secret-Hex", func(s string) ([]byte, error) { return hex.DecodeString(strings.ReplaceAll(s, " ", "")) }},
-		{"TimeOtp-Secret-Base32", func(s string) ([]byte, error) {
-			t := totpSecret(s)
-			if t == nil {
-				return nil, ErrFormat
-			}
-			return t.Secret, nil
-		}},
-		{"TimeOtp-Secret-Base64", func(s string) ([]byte, error) { return base64.StdEncoding.DecodeString(s) }},
+		{"TimeOtp-Secret", func(s string) []byte { return []byte(s) }},
+		{"TimeOtp-Secret-Hex", func(s string) []byte { return orNil(hex.DecodeString(strings.ReplaceAll(s, " ", ""))) }},
+		{"TimeOtp-Secret-Base32", func(s string) []byte { return totpSecretBytes(s) }},
+		{"TimeOtp-Secret-Base64", func(s string) []byte { return orNil(base64.StdEncoding.DecodeString(s)) }},
 	}
 	var secret []byte
 	label := ""
@@ -455,13 +434,26 @@ func timeOtpSecret(en *kdbxEntry) ([]byte, string) {
 		if label != "" {
 			continue // the first one wins
 		}
-		s, err := d.decode(strings.TrimSpace(v))
-		if err != nil {
-			s = nil
-		}
-		secret, label = s, d.key
+		secret, label = d.decode(strings.TrimSpace(v)), d.key
 	}
 	return secret, label
+}
+
+// orNil returns b, or nil if err is set (decoders return partial results with an error).
+func orNil(b []byte, err error) []byte {
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// totpSecretBytes decodes a base32 TOTP secret (nil if it is none).
+func totpSecretBytes(s string) []byte {
+	t := totpSecret(s)
+	if t == nil {
+		return nil
+	}
+	return t.Secret
 }
 
 // passkey reads a passkey stored by KeePassXC (KPEX_PASSKEY_* fields) with its private key (IE-13).

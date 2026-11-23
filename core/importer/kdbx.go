@@ -3,7 +3,6 @@ package importer
 import (
 	"bytes"
 	"compress/gzip"
-	"crypto/subtle"
 	"encoding/binary"
 	"encoding/hex"
 	"io"
@@ -86,7 +85,7 @@ func (r *kdbxReader) i32() int {
 
 // kdbxHeader is the outer header of KDBX 3.1 and 4.
 type kdbxHeader struct {
-	major      uint16
+	wide       bool // KDBX 4: 32-bit field sizes, HMAC block stream, inner header
 	raw        []byte
 	fields     map[byte][]byte
 	cipher     [16]byte
@@ -99,9 +98,6 @@ func parseKDBX(data []byte, o *Options, r *Result) error {
 	if !bytes.HasPrefix(data, kdbxSignature) {
 		return ErrFormat
 	}
-	if len(data) < 12 {
-		return ErrFormat
-	}
 	if !o.UsePassword {
 		if o.KeyFile == nil {
 			return ErrNeedPassword
@@ -109,13 +105,18 @@ func parseKDBX(data []byte, o *Options, r *Result) error {
 	}
 	rd := &kdbxReader{b: data, pos: 8}
 	minor := rd.u16()
-	h := &kdbxHeader{major: rd.u16(), fields: map[byte][]byte{}}
-	switch h.major {
+	major := rd.u16()
+	if rd.bad {
+		return ErrFormat
+	}
+	h := &kdbxHeader{fields: map[byte][]byte{}}
+	switch major {
 	case 3:
 		if minor < 1 {
 			return ErrUnsupported
 		}
 	case 4:
+		h.wide = true
 	default:
 		return ErrUnsupported
 	}
@@ -127,7 +128,7 @@ func parseKDBX(data []byte, o *Options, r *Result) error {
 		return err
 	}
 	var doc *kdbxDoc
-	if h.major == 4 {
+	if h.wide {
 		doc, err = h.open4(rd, composite, o)
 	} else {
 		doc, err = h.open3(rd.b[rd.pos:], composite, o)
@@ -144,7 +145,7 @@ func (h *kdbxHeader) read(rd *kdbxReader) error {
 	for {
 		id := rd.u8()
 		var n int
-		if h.major == 4 {
+		if h.wide {
 			n = rd.i32()
 		} else {
 			n = int(rd.u16())
@@ -189,10 +190,7 @@ func (h *kdbxHeader) common() error {
 	default:
 		return ErrUnsupported
 	}
-	h.seed = h.fields[kdbxMasterSeed]
-	if len(h.seed) != crypto.KeySize {
-		return ErrFormat
-	}
+	h.seed = h.fields[kdbxMasterSeed] // its size is checked by crypto.KDBXKeys
 	h.iv = h.fields[kdbxIV]
 	return nil
 }
@@ -222,7 +220,7 @@ func (h *kdbxHeader) open4(rd *kdbxReader, composite crypto.Secret, o *Options) 
 		return nil, ErrFormat
 	}
 	want := crypto.Hash(h.raw)
-	if subtle.ConstantTimeCompare(sum, want[:]) != 1 {
+	if crypto.EqualMAC(sum, want[:]) != nil {
 		return nil, ErrFormat
 	}
 	for id := range h.fields {
@@ -234,7 +232,10 @@ func (h *kdbxHeader) open4(rd *kdbxReader, composite crypto.Secret, o *Options) 
 	if err != nil {
 		return nil, err
 	}
-	cipherKey, hmacBase, _ := crypto.KDBXKeys(h.seed, transformed) // the seed length was checked
+	cipherKey, hmacBase, err := crypto.KDBXKeys(h.seed, transformed)
+	if err != nil {
+		return nil, ErrFormat // a master seed that is not 32 bytes
+	}
 	if crypto.EqualMAC(crypto.KDBXHeaderMAC(hmacBase, h.raw), mac) != nil {
 		return nil, ErrPassword
 	}
@@ -267,10 +268,7 @@ func hmacBlocks(rd *kdbxReader, hmacBase crypto.Secret) ([]byte, error) {
 	var out bytes.Buffer
 	for index := uint64(0); ; index++ {
 		mac := rd.take(32)
-		data := rd.take(rd.i32())
-		if rd.bad {
-			return nil, ErrFormat
-		}
+		data := rd.take(rd.i32()) // a truncated block leaves mac or data short: its MAC check fails
 		if crypto.EqualMAC(crypto.KDBXBlockMAC(hmacBase, index, data), mac) != nil {
 			return nil, ErrFormat
 		}
@@ -356,13 +354,10 @@ func argonKDBX(v crypto.Argon2Variant, vd *vdict, composite crypto.Secret, o *Op
 		return nil, err
 	}
 	p.Secret, p.AD = vd.bytes("K"), vd.bytes("A")
-	if err := kdfError(p.Check()); err != nil {
-		return nil, err
-	}
 	if err := argonAllowed(p, o); err != nil {
 		return nil, err
 	}
-	k, err := crypto.Argon2(*p, composite, crypto.KeySize)
+	k, err := crypto.Argon2(*p, composite, crypto.KeySize) // checks the secret and data sizes too
 	return k, kdfError(err)
 }
 
@@ -392,10 +387,7 @@ func variantDict(b []byte) (*vdict, error) {
 			return vd, vd.end(rd)
 		}
 		name := string(rd.take(rd.i32()))
-		value := rd.take(rd.i32())
-		if rd.bad {
-			return nil, ErrFormat
-		}
+		value := rd.take(rd.i32()) // a short entry fails the reader, which end reports
 		if _, dup := vd.types[name]; dup {
 			return nil, ErrFormat
 		}
@@ -412,28 +404,32 @@ func (vd *vdict) end(rd *kdbxReader) error {
 	return nil
 }
 
-// typed returns a value of the given type and size (nil if absent or of another type).
-func (vd *vdict) typed(name string, t byte, size int) []byte {
+// typed returns a value of the given type (nil if absent or of another type).
+func (vd *vdict) typed(name string, t byte) []byte {
 	if vd.types[name] != t {
 		return nil
 	}
-	v := vd.values[name]
-	if size >= 0 {
-		if len(v) != size {
-			return nil
-		}
-	}
-	return v
+	return vd.values[name]
 }
 
-func (vd *vdict) bytes(name string) []byte { return vd.typed(name, vdBytes, -1) }
+func (vd *vdict) bytes(name string) []byte { return vd.typed(name, vdBytes) }
 
+// u32 returns a UInt32 value (0 if absent, of another type or not 4 bytes long).
 func (vd *vdict) u32(name string) uint32 {
-	return binary.LittleEndian.Uint32(append(vd.typed(name, vdUInt32, 4), 0, 0, 0, 0))
+	v := vd.typed(name, vdUInt32)
+	if len(v) != 4 {
+		return 0
+	}
+	return binary.LittleEndian.Uint32(v)
 }
 
+// u64 returns a UInt64 value (0 if absent, of another type or not 8 bytes long).
 func (vd *vdict) u64(name string) uint64 {
-	return binary.LittleEndian.Uint64(append(vd.typed(name, vdUInt64, 8), 0, 0, 0, 0, 0, 0, 0, 0))
+	v := vd.typed(name, vdUInt64)
+	if len(v) != 8 {
+		return 0
+	}
+	return binary.LittleEndian.Uint64(v)
 }
 
 // inner4 reads the inner header of a KDBX 4 payload: the inner random stream and the binary pool.
@@ -483,7 +479,10 @@ func (h *kdbxHeader) open3(payload []byte, composite crypto.Secret, o *Options) 
 	if err != nil {
 		return nil, err
 	}
-	cipherKey, _, _ := crypto.KDBXKeys(h.seed, transformed) // the seed length was checked
+	cipherKey, _, err := crypto.KDBXKeys(h.seed, transformed)
+	if err != nil {
+		return nil, ErrFormat // a master seed that is not 32 bytes
+	}
 	pt, err := crypto.KDBXDecrypt(h.cipher, cipherKey, h.iv, payload)
 	if err == crypto.ErrAuth {
 		return nil, ErrPassword // bad padding: wrong key
@@ -498,7 +497,7 @@ func (h *kdbxHeader) open3(payload []byte, composite crypto.Secret, o *Options) 
 	if len(pt) < 32 {
 		return nil, ErrPassword
 	}
-	if subtle.ConstantTimeCompare(pt[:32], start) != 1 {
+	if crypto.EqualMAC(pt[:32], start) != nil {
 		return nil, ErrPassword
 	}
 	body, err := hashedBlocks(pt[32:])
@@ -545,7 +544,7 @@ func hashedBlocks(b []byte) ([]byte, error) {
 			return out.Bytes(), nil
 		}
 		want := crypto.Hash(data)
-		if subtle.ConstantTimeCompare(sum, want[:]) != 1 {
+		if crypto.EqualMAC(sum, want[:]) != nil {
 			return nil, ErrFormat
 		}
 		out.Write(data)

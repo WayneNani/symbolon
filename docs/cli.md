@@ -145,6 +145,42 @@ symbolon vault audit home [--limit 50]                     # Abrufe eines Tresor
   sichtbar. Die Einträge sind Aussagen des Servers: Ein bösartiger Server kann sie weglassen oder erfinden, und
   Abrufe aus dem lokalen Cache eines Clients sieht er nicht.
 
+## Import und Export für andere Passwortmanager (spec/11)
+
+```sh
+symbolon import keepass.kdbx --dry-run                 # zeigt, was importiert würde; schreibt nichts
+symbolon import keepass.kdbx --key-file db.key         # fragt nach dem KeePass-Passwort (leer: nur Schlüsseldatei)
+symbolon import 1password.1pux --vault familie
+symbolon import bitwarden.json                         # passwortgeschützte Exporte: fragt nach dem Datei-Passwort
+symbolon import export.csv --map title=Name,url=Site   # Spalten selbst zuordnen
+symbolon import keys.cxf                               # FIDO Credential Exchange Format 1.0
+symbolon import id_deploy.ppk                          # PuTTY-Schlüssel → ssh-key-Eintrag (OpenSSH-Format)
+symbolon export --format cxf --out alles.cxf           # Klartext, nur nach Eintippen von "plaintext"
+symbolon export --format csv --out logins.csv --vault personal
+```
+
+- **Formate:** KeePass KDBX 4.x und 3.1 (AES, ChaCha20, Argon2d/id, AES-KDF, Schlüsseldateien, Anhänge, TOTP,
+  KeeAgent, Passkeys von KeePassXC), 1Password `.1pux`, Bitwarden JSON (auch passwortgeschützt), CSV, FIDO CXF 1.0,
+  PuTTY PPK 2/3. Das Format wird am Inhalt erkannt (`--format` erzwingt eines).
+- **Isolierter Parser (IE-1…IE-3):** Die Datei liest nie `symbolon import` selbst, sondern ein kurzlebiger
+  Kindprozess `symbolon import-worker` ohne Netz, ohne Sicht auf das Dateisystem (eigene Namespaces mit leerem
+  Wurzelverzeichnis, Landlock), ohne Capabilities, mit no-new-privs und Grenzen für CPU-Zeit, Speicher und Dateien.
+  Er bekommt die Datei als Dateideskriptor und liefert nur einen geprüften Strom von Einträgen. Die Zusammenfassung
+  nennt die erreichte Isolation („Parser isolation: …“); ohne Namespaces und Landlock steht dort „reduced“.
+- **Teure Schlüsselableitung (IE-7):** Verlangt eine Datei mehr als 256 MiB Speicher oder 64 Iterationen
+  (Argon2), 60 Mio. AES-KDF-Runden oder 2 Mio. PBKDF2-Iterationen, fragt die CLI nach (`--yes` bestätigt). Harte
+  Grenzen (2 GiB, 1024 Iterationen) hebt keine Bestätigung auf.
+- **Zusammenfassung (IE-19):** Anzahl je Typ, übersprungene Einträge mit Titel und Grund (Papierkorb, Archiv,
+  Grenzen, Passkey ohne privaten Schlüssel, …), Duplikate (gleicher Titel, Benutzername und erste URL wie ein
+  vorhandener Eintrag; `--allow-duplicates` importiert sie trotzdem) und Hinweise. Werte zeigt sie nie.
+- **KeeAgent (IE-14):** Einträge mit KeeAgent-Einstellungen und Schlüssel als Anhang werden ssh-key-Einträge;
+  „Bestätigung beim Hinzufügen“ wird zur Regel `confirm` im Eintrag. „Beim Öffnen der Datenbank laden“ und die
+  Lebensdauer sind Entscheidungen jedes Geräts: Die Zusammenfassung schlägt `symbolon ssh-key load <Titel>` vor.
+- **Export (IE-20…IE-22):** CXF (für Manager, die CXF lesen) und CSV (verlustbehaftet: weitere Felder landen in den
+  Notizen). Beide sind Klartext; geschrieben wird nur nach Eintippen von `plaintext`, mit Modus 0600 und nie über
+  eine vorhandene Datei. Anhänge enthält keines der Formate (CXF überträgt Dateien nur über CXP). Für Sicherungen
+  bleibt `symbolon account export` (verschlüsselt) das Mittel der Wahl.
+
 ## Einträge
 
 ```sh

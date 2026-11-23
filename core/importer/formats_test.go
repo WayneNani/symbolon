@@ -42,6 +42,7 @@ func TestCSV(t *testing.T) {
 		",,,,,,,,,,\n" +
 		"Bad OTP,bob,pw,,,notbase32!,,,,,\n"
 	r := mustParse(t, FormatAuto, []byte(data), opts(""))
+	golden(t, "csv", dump(r), goldenCSV)
 	gh := byTitle(t, r, "GitHub").Plain
 	if field(gh, items.KindUsername) != "alice" || field(gh, items.KindPassword) != "pw1" || len(gh.URLs) != 2 {
 		t.Fatalf("%+v", gh)
@@ -131,6 +132,7 @@ func TestBitwarden(t *testing.T) {
 	pk, _ := crypto.GenerateSSHKey(crypto.SSHKindECDSA)
 	doc := bitwardenDoc(t, pk.PKCS8())
 	r := mustParse(t, FormatAuto, doc, opts(""))
+	golden(t, "bitwarden", dump(r), goldenBitwarden)
 	l := byTitle(t, r, "Login").Plain
 	if field(l, items.KindUsername) != "u" || field(l, items.KindHidden, "Hidden") != "h" || l.TOTP == nil {
 		t.Fatalf("%+v", l)

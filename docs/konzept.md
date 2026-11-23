@@ -86,7 +86,7 @@ laufen:
 | Funktion | Angriffsfläche | Wo und wie | Standard |
 |---|---|---|---|
 | Autofill | Erweiterung und Webseiten-DOM | Erweiterung ohne Schlüssel, nur angefragte Einträge (9.2). Passkey-Anbieter in der Erweiterung erst nach 1.0 | an |
-| Import | Parser für fremde Formate | isolierter Prozess, Fuzzing | an, auf Klick |
+| Import | Parser für fremde Formate | isolierter Prozess (Namespaces, leeres Root, Landlock, rlimits, kein Schlüssel), Fuzzing; umgesetzt in AP 3.7 (spec/11) | an, auf Klick |
 | Icons (Phase 3) | Netzwerk, Datenschutz | Proxy ohne Kontobezug, nur URL-Feld (R13) | Familie an, Team wählbar |
 | Leak-Prüfung (HIBP) | Netzwerk | k-Anonymität, aus dem Client; nur `api.pwnedpasswords.com`, Padding, verschlüsselter Cache, pro Gerät abschaltbar (spec/10, umgesetzt in AP 2.8) | an |
 | Freigabe-Links nach außen (Phase 2), Anfrage-Links und E-Mail-Bestätigung (Phase 3) | öffentlicher Endpunkt, Empfänger-Webseite vom Server, SMTP | eigener Dienst `symbolon-share` mit statischer Seite, Schlüssel nur im Fragment, optional Passwort, Rate Limit (7.8) | nicht installiert; wenn installiert: Familie an, Team per Richtlinie |

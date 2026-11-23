@@ -383,18 +383,15 @@ func TestBreakGlassVeto(t *testing.T) {
 	o.request(t, d, access.ModeBreakGlass, logs.RoleWrite, 0)
 	o.views(t)
 	ok(t, a.e.EndBreakGlass(w.ctx, a.d, o.vault, acct(d)))
-	// The setup ended: the next listing drops the first sight and records none (no-setup).
-	if vs := o.views(t); vs[0].Status != access.StatusNoSetup || vs[0].Setup != 0 || len(a.e.BreakGlassSeen()) != 0 {
-		t.Fatalf("after the veto %+v %v", vs[0], a.e.BreakGlassSeen())
-	}
 	ok(t, a.e.SetupBreakGlass(w.ctx, a.d, o.vault, acct(d), logs.RoleWrite, 60, 900))
+	newer, _ := a.e.VaultLog(o.vault).BreakGlass(acct(d))
 	w.clock += 3600
 	rel, err := a.e.ReleaseBreakGlass(w.ctx, a.d, at(a), o.vault)
 	ok(t, err)
 	if len(rel) != 0 {
 		t.Fatal("released after the veto", rel)
 	}
-	if s := a.e.BreakGlassSeen(); len(s) != 1 || s[0].Seen != w.clock {
+	if s := a.e.BreakGlassSeen(); len(s) != 1 || s[0].Seen != w.clock || s[0].Setup != newer.Seq {
 		t.Fatal("first sight under the new setup", s)
 	}
 	// The listing shows the request open again (under the new setup) with a fresh first sight.
@@ -402,10 +399,10 @@ func TestBreakGlassVeto(t *testing.T) {
 	if vs[0].Seen != w.clock {
 		t.Fatalf("new first sight %+v", vs[0])
 	}
-	// No setup at all: no-setup.
+	// No setup at all: the listing drops the first sight and records none (no-setup).
 	ok(t, a.e.EndBreakGlass(w.ctx, a.d, o.vault, acct(d)))
-	if vs := o.views(t); vs[0].Status != access.StatusNoSetup {
-		t.Fatalf("no setup %+v", vs[0])
+	if vs := o.views(t); vs[0].Status != access.StatusNoSetup || vs[0].Setup != 0 || len(a.e.BreakGlassSeen()) != 0 {
+		t.Fatalf("no setup %+v %v", vs[0], a.e.BreakGlassSeen())
 	}
 	want(t, a.e.EndBreakGlass(w.ctx, a.d, o.vault, acct(d)), logs.ErrMalformed)
 }
@@ -427,10 +424,16 @@ func TestBreakGlassFirstSights(t *testing.T) {
 	if len(a.e.BreakGlassSeen()) != 2 {
 		t.Fatal("first sights", a.e.BreakGlassSeen())
 	}
-	w.clock += access.RequestLifetime + 1
+	w.clock += access.RequestLifetime // exactly the expiry
 	o.views(t)
 	if s := a.e.BreakGlassSeen(); len(s) != 1 || s[0].Vault != other {
 		t.Fatal("expired first sight kept or other vault dropped", s)
+	}
+	w.clock++
+	_, err = a.e.AccessRequests(w.ctx, at(a), other)
+	ok(t, err)
+	if s := a.e.BreakGlassSeen(); len(s) != 0 {
+		t.Fatal("expired first sight kept", s)
 	}
 }
 

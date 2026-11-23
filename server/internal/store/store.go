@@ -8,6 +8,7 @@ package store
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -101,13 +102,25 @@ var errInsecureDB = errors.New("store: database connection must use sslmode=veri
 // checkTLS accepts only connections that encrypt and verify certificate and host name, including every fallback
 // (sslmode=prefer would silently fall back to plain text).
 func checkTLS(c pgconn.Config) error {
-	if c.TLSConfig == nil || c.TLSConfig.InsecureSkipVerify {
-		return errInsecureDB
+	if err := checkTLSConfig(c.TLSConfig); err != nil {
+		return err
 	}
 	for _, fb := range c.Fallbacks {
-		if fb.TLSConfig == nil || fb.TLSConfig.InsecureSkipVerify {
-			return errInsecureDB
+		if err := checkTLSConfig(fb.TLSConfig); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// checkTLSConfig accepts a TLS configuration that verifies the server (single-condition decisions, so condition
+// coverage of this security check implies MC/DC).
+func checkTLSConfig(c *tls.Config) error {
+	if c == nil {
+		return errInsecureDB
+	}
+	if c.InsecureSkipVerify {
+		return errInsecureDB
 	}
 	return nil
 }
@@ -134,14 +147,26 @@ func setIdentity(ctx context.Context, tx pgx.Tx, id *Identity) error {
 	if id != nil {
 		account = uuidText(id.Account)
 		privs = strings.Join(id.Privileges, ",")
-	}
-	if id != nil && id.Machine != (ID{}) {
-		account, machine = "", uuidText(id.Machine)
+		if id.Machine != (ID{}) {
+			account, machine = "", uuidText(id.Machine)
+		}
 	}
 	// true = transaction-local.
 	_, err := tx.Exec(ctx, `select set_config('app.account_id', $1, true), set_config('app.machine_id', $2, true),
 	                               set_config('app.privileges', $3, true)`, account, machine, privs)
 	return err
+}
+
+// affected maps an update that changed no row (missing, already done or hidden by row-level security) to
+// ErrNotFound.
+func affected(tag pgconn.CommandTag, err error) error {
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func mapErr(err error) error {
@@ -191,15 +216,18 @@ func uuidText(b ID) string {
 }
 
 // Migrate applies the embedded migrations as the owner role (app_owner). The server never gets these credentials;
-// symbolon-admin migrate runs before a deploy. With requireTLS the same sslmode=verify-full rule applies.
-func Migrate(ctx context.Context, ownerURL string, requireTLS bool) error {
+// symbolon-admin migrate runs before a deploy. With requireTLS the same sslmode=verify-full rule applies. It returns
+// the schema version reached.
+func Migrate(ctx context.Context, ownerURL string, requireTLS bool) (int64, error) {
 	p, closeDB, err := provider(ownerURL, requireTLS)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer closeDB()
-	_, err = p.Up(ctx)
-	return err
+	if _, err := p.Up(ctx); err != nil {
+		return 0, err
+	}
+	return p.GetDBVersion(ctx)
 }
 
 // MigrationVersion returns the applied schema version (0 before the first migration).

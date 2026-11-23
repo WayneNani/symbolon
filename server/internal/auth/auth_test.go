@@ -56,13 +56,6 @@ func TestSignIn(t *testing.T) {
 	}
 }
 
-func must[T any](v T, err error) T {
-	if err != nil {
-		panic(err)
-	}
-	return v
-}
-
 // nonces is an in-memory NonceFunc for unit tests.
 type nonces struct {
 	seen map[string]bool
@@ -86,7 +79,7 @@ func TestVerifyRequest(t *testing.T) {
 	raw := must(ParseToken(tok))
 	now := time.Unix(1_800_000_000, 0)
 	body := []byte("{}")
-	good := must(SignRequest(key, "/p", raw, body, now))
+	good := SignRequest(key, "/p", raw, body, now)
 	n := &nonces{seen: map[string]bool{}}
 	if err := VerifyRequest(key.Public(), good, "/p", TokenHash(raw), body, now, n.use); err != nil {
 		t.Fatal(err)
@@ -100,6 +93,7 @@ func TestVerifyRequest(t *testing.T) {
 		{"not base64", "!!"},
 		{"not cbor", base64.RawURLEncoding.EncodeToString([]byte{0xff})},
 		{"short nonce", header(proofHeader{Time: uint64(now.Unix()), Nonce: []byte{1}, Sig: sig})},
+		{"stale", header(proofHeader{Time: uint64(now.Add(-ProofMaxAge - time.Second).Unix()), Nonce: make([]byte, 16), Sig: sig})},
 		{"future", header(proofHeader{Time: uint64(now.Add(time.Minute).Unix()), Nonce: make([]byte, 16), Sig: sig})},
 		{"huge time", header(proofHeader{Time: 1 << 63, Nonce: make([]byte, 16), Sig: sig})},
 		{"bad signature", header(proofHeader{Time: uint64(now.Unix()), Nonce: make([]byte, 16), Sig: []byte("x")})},
@@ -161,7 +155,7 @@ func TestMiddleware(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w.Code
 	}
-	proof := func() string { return must(SignRequest(key, "/p", raw, []byte("{}"), time.Now())) }
+	proof := func() string { return SignRequest(key, "/p", raw, []byte("{}"), time.Now()) }
 	if do("", "") != http.StatusOK || !anonymous {
 		t.Fatal("anonymous request")
 	}
@@ -217,9 +211,12 @@ func TestInterceptor(t *testing.T) {
 	}
 }
 
-type fakeConn struct{ connect.StreamingHandlerConn }
+type fakeConn struct {
+	connect.StreamingHandlerConn
+	spec connect.Spec
+}
 
-func (fakeConn) Spec() connect.Spec { return connect.Spec{} }
+func (c fakeConn) Spec() connect.Spec { return c.spec }
 
 func TestRejectPRF(t *testing.T) {
 	for _, tc := range []struct {

@@ -22,18 +22,24 @@ const origin = "https://vault.example.org"
 
 // world is one in-process memserver, a clock and the hooks the commands call while they wait.
 type world struct {
-	t       *testing.T
-	clock   int64
-	srv     *memserver.Server
-	handles map[string]logs.ID
-	down    bool        // machine sessions are unreachable
-	dialErr error       // machine sessions fail with this error
-	asOf    int         // > 0: account sessions read the store as it was after this write (rollback)
-	onSleep func() bool // called by sleep; returns false to stop calling it
-	revoked []logs.ID
-	execs   []execCall
-	calls   int // transport calls of account sessions so far
-	failAt  int // > 0: the failAt-th call fails with errInjected
+	t        *testing.T
+	clock    int64
+	srv      *memserver.Server
+	handles  map[string]logs.ID
+	down     bool  // machine sessions are unreachable
+	dialErr  error // machine sessions fail with this error
+	anonErr  error // anonymous sessions fail with this error
+	sleepErr error // waiting fails with this error (an interrupted wait)
+	// recoveryTamper rewrites the recovery material the server hands out (a lying server)
+	recoveryTamper func(*sync.RecoveryMaterial)
+	asOf           int         // > 0: account sessions read the store as it was after this write (rollback)
+	onSleep        func() bool // called by sleep; returns false to stop calling it
+	revoked        []logs.ID
+	execs          []execCall
+	calls          int // transport calls of account sessions so far
+	failAt         int // > 0: the failAt-th call fails with errInjected
+	// storage operations of the data directories so far, and the one to fail (> 0); see storeSweep
+	saves, saveFailAt, loads, loadFailAt int
 	// machines: requests, registered bundles and TK envelopes (05 §10), as the server keeps them
 	mreqs      map[logs.ID]*memRequest
 	mbundles   map[logs.ID]*crypto.Bundle
@@ -180,6 +186,33 @@ func (a memAnon) TakeMachineResponse(_ context.Context, m logs.ID, poll []byte) 
 	return true, r.answer, nil
 }
 
+// Anonymous transport calls of joining devices count as transport calls (fault sweeps); recoveryTamper rewrites
+// the recovery material (a lying server).
+func (a memAnon) FetchRecovery(ctx context.Context, handle string) (sync.RecoveryMaterial, error) {
+	if err := a.w.hit(); err != nil {
+		return sync.RecoveryMaterial{}, err
+	}
+	m, err := a.Session.FetchRecovery(ctx, handle)
+	if err == nil && a.w.recoveryTamper != nil {
+		a.w.recoveryTamper(&m)
+	}
+	return m, err
+}
+
+func (a memAnon) CreatePairing(ctx context.Context, pid, account logs.ID, req []byte) ([]byte, error) {
+	if err := a.w.hit(); err != nil {
+		return nil, err
+	}
+	return a.Session.CreatePairing(ctx, pid, account, req)
+}
+
+func (a memAnon) TakePairingResponse(ctx context.Context, pid logs.ID, poll []byte) (bool, []byte, error) {
+	if err := a.w.hit(); err != nil {
+		return false, nil, err
+	}
+	return a.Session.TakePairingResponse(ctx, pid, poll)
+}
+
 // memMachine is a machine session over the memserver.
 type memMachine struct {
 	*memserver.Session
@@ -202,15 +235,24 @@ func (m memConnector) session(account logs.ID) memConn {
 }
 
 func (m memConnector) Anonymous(context.Context, string) (Anon, error) {
+	if m.w.anonErr != nil {
+		return nil, m.w.anonErr
+	}
 	return memAnon{Session: m.w.srv.Session(logs.ID{}), w: m.w}, nil
 }
 
 func (m memConnector) SignIn(_ context.Context, _ string, account, _ logs.ID, _ *crypto.AuthorityKeys) (Conn, error) {
+	if err := m.w.hit(); err != nil {
+		return nil, err
+	}
 	return m.session(account), nil
 }
 
 func (m memConnector) CreateAccount(_ context.Context, _, _, handle string, genesis *logs.Entry,
 	_ *crypto.AuthorityKeys) (Conn, error) {
+	if err := m.w.hit(); err != nil {
+		return nil, err
+	}
 	acct := genesis.Log.ID
 	m.w.handles[handle] = acct
 	m.w.srv.SetHandle(acct, handle)
@@ -218,6 +260,9 @@ func (m memConnector) CreateAccount(_ context.Context, _, _, handle string, gene
 }
 
 func (m memConnector) Resolve(_ context.Context, _, handle string) (logs.ID, error) {
+	if err := m.w.hit(); err != nil {
+		return logs.ID{}, err
+	}
 	id, ok := m.w.handles[handle]
 	if !ok {
 		return logs.ID{}, sync.ErrNotFound
@@ -270,6 +315,9 @@ func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 		getenv: func(k string) string { return vars[k] },
 		now:    func() time.Time { return time.Unix(c.w.clock, 0) },
 		sleep: func(context.Context, time.Duration) error {
+			if c.w.sleepErr != nil {
+				return c.w.sleepErr // the wait was interrupted (Ctrl-C)
+			}
 			c.w.clock += 2
 			if c.w.onSleep != nil && !c.w.onSleep() {
 				c.w.onSleep = nil
@@ -283,10 +331,64 @@ func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 			if name == "fail" {
 				return 3, nil
 			}
+			if name == "missing" {
+				return 127, errors.New("exec: \"missing\": executable file not found")
+			}
 			return 0, nil
 		},
 		environ: func() []string { return []string{"HOME=/home/test", "PAYMENT_API_KEY=outer"} },
+		store:   c.w.store,
 	}
+}
+
+var errDisk = errors.New("injected storage failure")
+
+// faultStore is a FileStore whose saves and loads fail when the world says so.
+type faultStore struct {
+	sync.FileStore
+	w *world
+}
+
+func (w *world) store(dir string) sync.Store { return faultStore{sync.FileStore{Dir: dir}, w} }
+
+func (f faultStore) Save(name string, data []byte) error {
+	f.w.saves++
+	if f.w.saveFailAt > 0 && f.w.saves == f.w.saveFailAt {
+		return errDisk
+	}
+	return f.FileStore.Save(name, data)
+}
+
+func (f faultStore) Load(name string) ([]byte, error) {
+	f.w.loads++
+	if f.w.loadFailAt > 0 && f.w.loads == f.w.loadFailAt {
+		return nil, errDisk
+	}
+	return f.FileStore.Load(name)
+}
+
+// storeSweep is the storage counterpart of sweep: it runs fn once to count the saves (loads with load set) of the
+// data directories, then once per operation with that one failing. Every run must end with success or an error
+// message, never a panic.
+func (w *world) storeSweep(load bool, fn func() result) {
+	w.t.Helper()
+	count, failAt := &w.saves, &w.saveFailAt
+	if load {
+		count, failAt = &w.loads, &w.loadFailAt
+	}
+	*count, *failAt = 0, 0
+	if r := fn(); r.code != 0 {
+		w.t.Fatalf("store sweep: the reference run failed: %s", r.err)
+	}
+	total := *count
+	for n := 1; n <= total; n++ {
+		*count, *failAt = 0, n
+		r := fn()
+		if r.code != 0 && r.err == "" {
+			w.t.Fatalf("store sweep, operation %d: failed without a message", n)
+		}
+	}
+	*count, *failAt = 0, 0
 }
 
 // must runs a command that must succeed.
@@ -347,7 +449,7 @@ func (c *cli) tryInit(handle string) result {
 	vars := map[string]string{"SYMBOLON_HOME": c.home}
 	e := &env{stdin: in, stdout: out, stderr: errb, getenv: func(k string) string { return vars[k] },
 		now: func() time.Time { return time.Unix(c.w.clock, 0) }, net: memConnector{c.w},
-		hidden: func(e *env, prompt string) (string, error) { return readLine(e.reader()) }}
+		hidden: func(e *env, prompt string) (string, error) { return readLine(e.reader()) }, store: c.w.store}
 	code := run(context.Background(), []string{"init", "--server", origin, "--handle", handle, "--name", "laptop"}, e)
 	return result{out: out.String(), err: errb.String(), code: code}
 }
@@ -554,14 +656,17 @@ func (w *world) sweep(fn func() result) {
 		if r.code != 0 && r.err == "" {
 			w.t.Fatalf("sweep, call %d: failed without a message", n)
 		}
+		if r.code != 0 && w.calls < n { // a failure before the injected one: state left by an earlier run
+			w.t.Errorf("sweep, call %d: the run failed after %d calls, before the injected failure: %s", n, w.calls, r.err)
+		}
 	}
 	w.calls, w.failAt = 0, 0
 }
 
 // quiet runs setup steps without fault injection and without counting their calls.
 func (w *world) quiet(fn func()) {
-	calls, failAt := w.calls, w.failAt
-	w.failAt = 0
+	calls, failAt, saves, saveFailAt, loads, loadFailAt := w.calls, w.failAt, w.saves, w.saveFailAt, w.loads, w.loadFailAt
+	w.failAt, w.saveFailAt, w.loadFailAt = 0, 0, 0
 	fn()
-	w.calls, w.failAt = calls, failAt
+	w.calls, w.failAt, w.saves, w.saveFailAt, w.loads, w.loadFailAt = calls, failAt, saves, saveFailAt, loads, loadFailAt
 }

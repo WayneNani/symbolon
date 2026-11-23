@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/term"
+
+	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // env is everything a command touches outside its arguments, so that tests run commands in-process.
@@ -30,7 +32,10 @@ type env struct {
 	exec func(ctx context.Context, e *env, name string, args, environ []string) (int, error)
 	// environ is the CLI's own environment (inherited by `run` children).
 	environ func() []string
-	in      *bufio.Reader
+	// store opens a directory of the data directory as a store; nil means sync.FileStore. Tests wrap it to inject
+	// storage failures.
+	store func(dir string) sync.Store
+	in    *bufio.Reader
 }
 
 func systemEnv() *env {

@@ -40,8 +40,6 @@ type Config struct {
 	SessionTTL time.Duration
 	// Public limits the methods declared "public" per client address. Nil means no limit (tests).
 	Public *ratelimit.Limiter
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
 }
 
 type server struct {
@@ -49,7 +47,6 @@ type server struct {
 	wa     *auth.WebAuthn
 	origin string
 	ttl    time.Duration
-	now    func() time.Time
 }
 
 // Limits of the transport. A request body is at most auth.MaxBody (an item blob plus framing); a response at most
@@ -63,12 +60,9 @@ const (
 // validation, in that order. Validation runs after authorization, so a caller without access never sees the
 // rules. Paths of no service answer 404.
 func NewHandler(cfg Config) http.Handler {
-	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, now: cfg.Now}
+	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL}
 	if s.ttl == 0 {
 		s.ttl = 24 * time.Hour
-	}
-	if s.now == nil {
-		s.now = time.Now
 	}
 	interceptors := []connect.Interceptor{}
 	if cfg.Public != nil {
@@ -204,13 +198,7 @@ func uint64Of(v int64) uint64 {
 // validator is the protovalidate interceptor. It runs after authorization.
 type validator struct{ v protovalidate.Validator }
 
-func newValidator() connect.Interceptor {
-	v, err := protovalidate.New()
-	if err != nil {
-		panic(err) // no options: cannot fail
-	}
-	return validator{v}
-}
+func newValidator() connect.Interceptor { return validator{protovalidate.GlobalValidator} }
 
 func (v validator) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {

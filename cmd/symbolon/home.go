@@ -33,28 +33,37 @@ const (
 )
 
 // home is the local data directory.
-type home struct{ dir string }
+type home struct {
+	dir   string
+	store func(dir string) sync.Store // nil: sync.FileStore
+}
 
 // homeDir returns $SYMBOLON_HOME, else $XDG_DATA_HOME/symbolon, else ~/.local/share/symbolon.
 func homeDir(e *env) (*home, error) {
 	if d := e.getenv("SYMBOLON_HOME"); d != "" {
-		return &home{dir: d}, nil
+		return &home{dir: d, store: e.store}, nil
 	}
 	if d := e.getenv("XDG_DATA_HOME"); d != "" {
-		return &home{dir: filepath.Join(d, "symbolon")}, nil
+		return &home{dir: filepath.Join(d, "symbolon"), store: e.store}, nil
 	}
 	h := e.getenv("HOME")
 	if h == "" {
 		return nil, cliError("neither SYMBOLON_HOME, XDG_DATA_HOME nor HOME is set")
 	}
-	return &home{dir: filepath.Join(h, ".local", "share", "symbolon")}, nil
+	return &home{dir: filepath.Join(h, ".local", "share", "symbolon"), store: e.store}, nil
 }
 
-func (h *home) files() sync.FileStore { return sync.FileStore{Dir: h.dir} }
-func (h *home) syncStore() sync.Store { return sync.FileStore{Dir: filepath.Join(h.dir, dirSync)} }
-func (h *home) machineStore() sync.Store {
-	return sync.FileStore{Dir: filepath.Join(h.dir, dirMachine)}
+// open returns the store of a directory of the data directory.
+func (h *home) open(dir string) sync.Store {
+	if h.store != nil {
+		return h.store(dir)
+	}
+	return sync.FileStore{Dir: dir}
 }
+
+func (h *home) files() sync.Store        { return h.open(h.dir) }
+func (h *home) syncStore() sync.Store    { return h.open(filepath.Join(h.dir, dirSync)) }
+func (h *home) machineStore() sync.Store { return h.open(filepath.Join(h.dir, dirMachine)) }
 
 // create makes the directory tree with mode 0700.
 func (h *home) create() error {

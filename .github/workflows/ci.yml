@@ -35,7 +35,7 @@ jobs:
           make singlecond
       - name: Statement coverage gate
         run: make cover
-      - name: Condition coverage gate (gobco)
+      - name: Condition coverage gate (gobco; core and cmd/symbolon)
         run: make condcov
       - name: Short fuzzing
         run: make fuzz
@@ -43,8 +43,8 @@ jobs:
         run: make vuln
 
   # Server integration tests against a real Postgres (RLS, triggers, access matrix), the end-to-end test (core/sync
-  # engines through core/client over TLS against the server, server/internal/e2e) and the server coverage gate. The
-  # go job runs the same tests without a database; there they skip.
+  # engines through core/client over TLS against the server, server/internal/e2e) and the server coverage gates
+  # (statements, conditions). The go job runs the same tests without a database; there they skip.
   server-db:
     runs-on: ubuntu-24.04
     services:
@@ -78,6 +78,8 @@ jobs:
           echo "$out" | grep -- '--- PASS: TestEndToEnd'
       - name: Server statement coverage gate (85 %)
         run: make cover-server
+      - name: Server condition coverage gate (gobco, 95 % per package)
+        run: make condcov-server
       - name: API contract lint and generated code up to date
         run: |
           make generate-api

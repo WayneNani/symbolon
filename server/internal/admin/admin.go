@@ -45,10 +45,7 @@ func Run(ctx context.Context, args []string, getenv func(string) string, out io.
 	requireTLS := getenv("SYMBOLON_INSECURE_DB") != "true"
 	switch args[0] {
 	case "migrate":
-		if err := store.Migrate(ctx, url, requireTLS); err != nil {
-			return err
-		}
-		v, err := store.MigrationVersion(ctx, url, requireTLS)
+		v, err := store.Migrate(ctx, url, requireTLS)
 		if err != nil {
 			return err
 		}
@@ -68,15 +65,15 @@ func Run(ctx context.Context, args []string, getenv func(string) string, out io.
 		_, err = fmt.Fprintf(out, "invite token (shown once, valid until %s):\n%s\n", expires.UTC().Format(time.RFC3339), token)
 		return err
 	case "status":
-		v, err := store.MigrationVersion(ctx, url, requireTLS)
-		if err != nil {
-			return err
-		}
 		a, err := store.OpenAdmin(ctx, url, requireTLS)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = a.Close(ctx) }()
+		v, err := store.MigrationVersion(ctx, url, requireTLS)
+		if err != nil {
+			return err
+		}
 		st, err := a.Status(ctx)
 		if err != nil {
 			return err

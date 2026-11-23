@@ -27,6 +27,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -39,18 +40,24 @@ import (
 )
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
-		os.Exit(healthcheck(context.Background(), os.Getenv, os.Stderr))
+	os.Exit(realMain(context.Background(), os.Args[1:], os.Getenv, os.Stderr, func(string) {}))
+}
+
+// realMain runs the command with its arguments (without the program name) and returns the exit code. ready
+// receives the bound address once the server listens.
+func realMain(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer, ready func(string)) int {
+	if slices.Equal(args, []string{"healthcheck"}) {
+		return healthcheck(ctx, getenv, stderr)
 	}
-	log := telemetry.NewLogger(os.Stderr)
+	log := telemetry.NewLogger(stderr)
 	slog.SetDefault(log)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Getenv, log, nil)
-	stop()
-	if err != nil {
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, getenv, log, ready); err != nil {
 		log.Error("server stopped", "err", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 // healthcheck requests /healthz from the server listening at SYMBOLON_LISTEN_ADDR (an unspecified host such as
@@ -138,7 +145,7 @@ func list(s string) []string {
 	return out
 }
 
-// run serves until ctx ends. ready, when set, receives the bound address (tests listen on port 0).
+// run serves until ctx ends. ready receives the bound address (tests listen on port 0).
 func run(ctx context.Context, getenv func(string) string, log *slog.Logger, ready func(string)) error {
 	cfg, err := loadConfig(getenv)
 	if err != nil {
@@ -171,9 +178,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 	if err != nil {
 		return err
 	}
-	if ready != nil {
-		ready(ln.Addr().String())
-	}
+	ready(ln.Addr().String())
 	log.InfoContext(ctx, "listening", "addr", ln.Addr().String())
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()

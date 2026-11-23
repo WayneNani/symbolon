@@ -46,7 +46,7 @@ func Middleware(sessions Sessions, now func() time.Time, next http.Handler) http
 			writeError(w, http.StatusRequestEntityTooLarge, "resource_exhausted", "request too large")
 			return
 		case err != nil:
-			if !errors.Is(err, ErrToken) && !errors.Is(err, ErrProof) && !errors.Is(err, store.ErrNotFound) {
+			if unexpected(err) {
 				slog.ErrorContext(r.Context(), "session lookup failed", "err", err)
 			}
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "invalid session")
@@ -57,6 +57,17 @@ func Middleware(sessions Sessions, now func() time.Time, next http.Handler) http
 }
 
 var errBodyTooLarge = errors.New("auth: body too large")
+
+// unexpected reports whether an authentication failure is an operational error worth logging rather than a
+// rejected token, proof or session.
+func unexpected(err error) bool {
+	for _, expected := range []error{ErrToken, ErrProof, store.ErrNotFound} {
+		if errors.Is(err, expected) {
+			return false
+		}
+	}
+	return true
+}
 
 func authenticate(r *http.Request, authz string, sessions Sessions, now time.Time) (Session, error) {
 	text, ok := strings.CutPrefix(authz, authScheme)
@@ -160,7 +171,10 @@ func authorize(ctx context.Context, spec connect.Spec) error {
 	if !ok {
 		return connect.NewError(connect.CodeUnauthenticated, errors.New("sign in required"))
 	}
-	if priv != Authenticated && !s.Has(priv) {
+	if priv == Authenticated {
+		return nil
+	}
+	if !s.Has(priv) {
 		return denied()
 	}
 	return nil

@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	v1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
@@ -60,48 +61,101 @@ func TestValidatorWrappers(t *testing.T) {
 	}
 }
 
+// TestHandlersWithoutSession: the interceptor admits no anonymous caller to these methods; every handler still
+// refuses on its own (defense in depth: a handler mounted without the interceptor leaks nothing). The server has
+// no store, so a handler that reached the database would panic.
 func TestHandlersWithoutSession(t *testing.T) {
-	// The interceptor admits no anonymous caller to these; the handlers still refuse on their own.
 	s := &server{}
 	ctx := context.Background()
-	if _, err := (accountServer{s}).GetAccountLog(ctx, nil); err == nil {
-		t.Error("GetAccountLog")
-	}
-	if _, err := (accountServer{s}).GetEnvelopes(ctx, nil); err == nil {
-		t.Error("GetEnvelopes")
-	}
-	if _, err := (accountServer{s}).AppendAccountLogEntry(ctx, nil); err == nil {
-		t.Error("AppendAccountLogEntry")
-	}
-	if _, err := (accountServer{s}).PutEnvelope(ctx, nil); err == nil {
-		t.Error("PutEnvelope")
-	}
-	if _, err := (vaultServer{s}).CreateVault(ctx, nil); err == nil {
-		t.Error("CreateVault")
-	}
-	if _, err := (pairingServer{s}).request(ctx, store.Pairing, nil); err == nil {
-		t.Error("request")
-	}
-	if err := (pairingServer{s}).complete(ctx, store.Pairing, nil, nil); err == nil {
-		t.Error("complete")
-	}
-	if _, err := (pairingServer{s}).CreateConfirmation(ctx, nil); err == nil {
-		t.Error("CreateConfirmation")
-	}
-	if _, err := (pairingServer{s}).TakeConfirmationResponse(ctx, nil); err == nil {
-		t.Error("TakeConfirmationResponse")
-	}
-	a := authServer{s}
-	if _, err := a.BeginWebAuthnRegistration(ctx, nil); err == nil {
-		t.Error("BeginWebAuthnRegistration")
-	}
-	if _, err := a.FinishWebAuthnRegistration(ctx, nil); err == nil {
-		t.Error("FinishWebAuthnRegistration")
-	}
-	if _, err := a.RegisterAuthority(ctx, nil); err == nil {
-		t.Error("RegisterAuthority")
-	}
-	if _, err := a.RevokeAuthority(ctx, nil); err == nil {
-		t.Error("RevokeAuthority")
+	acct, vault, pair, mach, share, au := accountServer{s}, vaultServer{s}, pairingServer{s}, machineServer{s}, sharingServer{s}, authServer{s}
+	for name, call := range map[string]func() error{
+		"AppendAccountLogEntry": func() error {
+			_, err := acct.AppendAccountLogEntry(ctx, rq(&v1.AppendAccountLogEntryRequest{}))
+			return err
+		},
+		"GetAccountLog": func() error { _, err := acct.GetAccountLog(ctx, rq(&v1.GetAccountLogRequest{})); return err },
+		"PutEnvelope":   func() error { _, err := acct.PutEnvelope(ctx, rq(&v1.PutEnvelopeRequest{})); return err },
+		"GetEnvelopes":  func() error { _, err := acct.GetEnvelopes(ctx, rq(&v1.GetEnvelopesRequest{})); return err },
+		"PutGossip":     func() error { _, err := acct.PutGossip(ctx, rq(&v1.PutGossipRequest{})); return err },
+		"GetGossip":     func() error { _, err := acct.GetGossip(ctx, rq(&v1.GetGossipRequest{})); return err },
+		"CreateVault":   func() error { _, err := vault.CreateVault(ctx, rq(&v1.CreateVaultRequest{})); return err },
+		"AppendVaultLogEntry": func() error {
+			_, err := vault.AppendVaultLogEntry(ctx, rq(&v1.AppendVaultLogEntryRequest{}))
+			return err
+		},
+		"GetVaultLog":        func() error { _, err := vault.GetVaultLog(ctx, rq(&v1.GetVaultLogRequest{})); return err },
+		"PutHead":            func() error { _, err := vault.PutHead(ctx, rq(&v1.PutHeadRequest{})); return err },
+		"GetHeads":           func() error { _, err := vault.GetHeads(ctx, rq(&v1.GetHeadsRequest{})); return err },
+		"PutItemBlob":        func() error { _, err := vault.PutItemBlob(ctx, rq(&v1.PutItemBlobRequest{})); return err },
+		"GetItemBlobs":       func() error { _, err := vault.GetItemBlobs(ctx, rq(&v1.GetItemBlobsRequest{})); return err },
+		"GetPairingRequest":  func() error { _, err := pair.GetPairingRequest(ctx, rq(&v1.GetPairingRequestRequest{})); return err },
+		"CompletePairing":    func() error { _, err := pair.CompletePairing(ctx, rq(&v1.CompletePairingRequest{})); return err },
+		"CreateConfirmation": func() error { _, err := pair.CreateConfirmation(ctx, rq(&v1.CreateConfirmationRequest{})); return err },
+		"GetConfirmationRequest": func() error {
+			_, err := pair.GetConfirmationRequest(ctx, rq(&v1.GetConfirmationRequestRequest{}))
+			return err
+		},
+		"CompleteConfirmation": func() error {
+			_, err := pair.CompleteConfirmation(ctx, rq(&v1.CompleteConfirmationRequest{}))
+			return err
+		},
+		"TakeConfirmationResponse": func() error {
+			_, err := pair.TakeConfirmationResponse(ctx, rq(&v1.TakeConfirmationResponseRequest{}))
+			return err
+		},
+		"ListMachineRequests": func() error {
+			_, err := mach.ListMachineRequests(ctx, rq(&v1.ListMachineRequestsRequest{}))
+			return err
+		},
+		"CompleteMachineRequest": func() error {
+			_, err := mach.CompleteMachineRequest(ctx, rq(&v1.CompleteMachineRequestRequest{}))
+			return err
+		},
+		"RegisterMachine":    func() error { _, err := mach.RegisterMachine(ctx, rq(&v1.RegisterMachineRequest{})); return err },
+		"ListMachines":       func() error { _, err := mach.ListMachines(ctx, rq(&v1.ListMachinesRequest{})); return err },
+		"RevokeMachine":      func() error { _, err := mach.RevokeMachine(ctx, rq(&v1.RevokeMachineRequest{})); return err },
+		"GrantMachine":       func() error { _, err := mach.GrantMachine(ctx, rq(&v1.GrantMachineRequest{})); return err },
+		"PutMachineEnvelope": func() error { _, err := mach.PutMachineEnvelope(ctx, rq(&v1.PutMachineEnvelopeRequest{})); return err },
+		"ListMachineGrants":  func() error { _, err := mach.ListMachineGrants(ctx, rq(&v1.ListMachineGrantsRequest{})); return err },
+		"GetMachineEnvelopes": func() error {
+			_, err := mach.GetMachineEnvelopes(ctx, rq(&v1.GetMachineEnvelopesRequest{}))
+			return err
+		},
+		"GetOwnerLog":        func() error { _, err := mach.GetOwnerLog(ctx, rq(&v1.GetOwnerLogRequest{})); return err },
+		"GetGrantedVaultLog": func() error { _, err := mach.GetGrantedVaultLog(ctx, rq(&v1.GetGrantedVaultLogRequest{})); return err },
+		"GetGrantedHeads":    func() error { _, err := mach.GetGrantedHeads(ctx, rq(&v1.GetGrantedHeadsRequest{})); return err },
+		"GetGrantedItemBlobs": func() error {
+			_, err := mach.GetGrantedItemBlobs(ctx, rq(&v1.GetGrantedItemBlobsRequest{}))
+			return err
+		},
+		"GetPeerAccountLog": func() error { _, err := share.GetPeerAccountLog(ctx, rq(&v1.GetPeerAccountLogRequest{})); return err },
+		"ListVaults":        func() error { _, err := share.ListVaults(ctx, rq(&v1.ListVaultsRequest{})); return err },
+		"ListOrgs":          func() error { _, err := share.ListOrgs(ctx, rq(&v1.ListOrgsRequest{})); return err },
+		"SetVaultMember":    func() error { _, err := share.SetVaultMember(ctx, rq(&v1.SetVaultMemberRequest{})); return err },
+		"PutVaultEnvelope":  func() error { _, err := share.PutVaultEnvelope(ctx, rq(&v1.PutVaultEnvelopeRequest{})); return err },
+		"GetVaultEnvelopes": func() error { _, err := share.GetVaultEnvelopes(ctx, rq(&v1.GetVaultEnvelopesRequest{})); return err },
+		"CreateOrg":         func() error { _, err := share.CreateOrg(ctx, rq(&v1.CreateOrgRequest{})); return err },
+		"AppendOrgLogEntry": func() error { _, err := share.AppendOrgLogEntry(ctx, rq(&v1.AppendOrgLogEntryRequest{})); return err },
+		"GetOrgLog":         func() error { _, err := share.GetOrgLog(ctx, rq(&v1.GetOrgLogRequest{})); return err },
+		"SetOrgMember":      func() error { _, err := share.SetOrgMember(ctx, rq(&v1.SetOrgMemberRequest{})); return err },
+		"CreateOrgInvite":   func() error { _, err := share.CreateOrgInvite(ctx, rq(&v1.CreateOrgInviteRequest{})); return err },
+		"RedeemOrgInvite":   func() error { _, err := share.RedeemOrgInvite(ctx, rq(&v1.RedeemOrgInviteRequest{})); return err },
+		"ListOrgInvites":    func() error { _, err := share.ListOrgInvites(ctx, rq(&v1.ListOrgInvitesRequest{})); return err },
+		"BeginWebAuthnRegistration": func() error {
+			_, err := au.BeginWebAuthnRegistration(ctx, rq(&v1.BeginWebAuthnRegistrationRequest{}))
+			return err
+		},
+		"FinishWebAuthnRegistration": func() error {
+			_, err := au.FinishWebAuthnRegistration(ctx, rq(&v1.FinishWebAuthnRegistrationRequest{}))
+			return err
+		},
+		"RegisterAuthority": func() error { _, err := au.RegisterAuthority(ctx, rq(&v1.RegisterAuthorityRequest{})); return err },
+		"RevokeAuthority":   func() error { _, err := au.RevokeAuthority(ctx, rq(&v1.RevokeAuthorityRequest{})); return err },
+	} {
+		if got := connect.CodeOf(call()); got != connect.CodeUnauthenticated {
+			t.Errorf("%s: code %v, want unauthenticated", name, got)
+		}
 	}
 }
+
+func rq[T any](m *T) *connect.Request[T] { return connect.NewRequest(m) }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WayneNani/symbolon/server/internal/store"
 	"github.com/WayneNani/symbolon/server/internal/testdb"
 )
 
@@ -39,6 +40,34 @@ func TestLoadConfig(t *testing.T) {
 	if got := list(" a, ,b "); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Errorf("list: %q", got)
 	}
+	c, err := loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org",
+		"SYMBOLON_WEBAUTHN_ORIGINS": "https://symbolon.tools, https://app.example.org", "SYMBOLON_LISTEN_ADDR": "0.0.0.0:9"}))
+	if err != nil || len(c.origins) != 2 || c.listen != "0.0.0.0:9" {
+		t.Errorf("configured origins and address: %+v %v", c, err)
+	}
+}
+
+// TestOriginRules: the origin is signed into every sign-in message, so only a bare https origin is accepted.
+//
+// MC/DC: loadConfig: err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != ""
+// Each row after the first makes exactly one condition true (the ones before it false) and flips the outcome.
+func TestOriginRules(t *testing.T) {
+	for _, tc := range []struct {
+		origin string
+		ok     bool
+	}{
+		{"https://vault.example.org", true},
+		{"https://vault.example.org:%zz", false}, // err != nil
+		{"http://vault.example.org", false},      // scheme
+		{"https://", false},                      // host
+		{"https://vault.example.org/x", false},   // path
+		{"https://vault.example.org?x=1", false}, // query
+	} {
+		_, err := loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": tc.origin}))
+		if (err == nil) != tc.ok {
+			t.Errorf("%q: %v", tc.origin, err)
+		}
+	}
 }
 
 func TestRunErrors(t *testing.T) {
@@ -58,9 +87,61 @@ func TestRunErrors(t *testing.T) {
 		"webauthn origin": with("SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS", "nope"),
 		"insecure db":     base,
 	} {
-		if err := run(context.Background(), env(e), log, nil); err == nil {
+		if err := run(context.Background(), env(e), log, func(string) {}); err == nil {
 			t.Errorf("%s: run succeeded", name)
 		}
+	}
+}
+
+// TestRealMain: the healthcheck argument runs only the health check; any failure of the server is exit code 1
+// with the reason in the log; a server stopped by its context exits 0.
+func TestRealMain(t *testing.T) {
+	defer slog.SetDefault(slog.Default())
+	ctx := context.Background()
+	closed := httptest.NewServer(http.NotFoundHandler())
+	addr := closed.Listener.Addr().String()
+	closed.Close()
+	var stderr strings.Builder
+	none := func(string) {}
+	if code := realMain(ctx, []string{"healthcheck"}, env(map[string]string{"SYMBOLON_LISTEN_ADDR": addr}), &stderr, none); code != 1 ||
+		!strings.Contains(stderr.String(), "healthcheck") {
+		t.Errorf("healthcheck of nothing: %d %q", code, stderr.String())
+	}
+	stderr.Reset()
+	if code := realMain(ctx, []string{"healthcheck", "extra"}, env(nil), &stderr, none); code != 1 || !strings.Contains(stderr.String(), "server stopped") {
+		t.Errorf("unknown arguments run the server: %d %q", code, stderr.String())
+	}
+
+	db := testdb.New(t)
+	stopped, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stderr.Reset()
+	e := env(map[string]string{"SYMBOLON_DATABASE_URL": db.AppURL, "SYMBOLON_ORIGIN": "https://vault.example.org",
+		"SYMBOLON_INSECURE_DB": "true", "SYMBOLON_LISTEN_ADDR": "127.0.0.1:0"})
+	if code := realMain(stopped, nil, e, &stderr, func(string) { cancel() }); code != 0 {
+		t.Errorf("stopped server: exit %d (%s)", code, stderr.String())
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	bad := env(map[string]string{"SYMBOLON_DATABASE_URL": db.AppURL, "SYMBOLON_ORIGIN": "https://vault.example.org",
+		"SYMBOLON_INSECURE_DB": "true", "SYMBOLON_LISTEN_ADDR": "127.0.0.1:99999"})
+	if err := run(ctx, bad, log, none); err == nil {
+		t.Error("run on an invalid listen address succeeded")
+	}
+}
+
+// TestHealthzWithoutDatabase: /healthz reports a database that does not answer.
+func TestHealthzWithoutDatabase(t *testing.T) {
+	db := testdb.New(t)
+	st, err := store.Open(context.Background(), db.AppURL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	h := routes(st, nil, "https://vault.example.org", nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("healthz with a closed database: %d", w.Code)
 	}
 }
 

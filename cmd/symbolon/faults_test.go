@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/WayneNani/symbolon/core/logs"
 )
 
 // TestTransportFaults fails every transport call of the main commands once (fault sweep): every failure ends in an
@@ -63,6 +65,7 @@ func TestJoinFaults(t *testing.T) {
 	i := 0
 	w.sweep(func() result {
 		i++
+		w.clock += 3600 // the server allows 10 recovery fetches per hour; each run is a new hour
 		return w.cli().run("y\n"+codes[i%8]+"\n", "recover", "--server", origin, "--account", "alice")
 	})
 	// Confirmation, both sides. A completed confirmation removes its code, so every run takes the next one.
@@ -127,6 +130,9 @@ func TestMoreFaults(t *testing.T) {
 	acct := strings.Trim(strings.Fields(statusField(st, "Account"))[1], "()")
 	fp := statusField(st, "Account fingerprint")
 	w.sweep(func() result {
+		// The request of an earlier, failed run has expired; without this every later approve would see several
+		// waiting machines and stop before the call under test.
+		w.mreqs = map[logs.ID]*memRequest{}
 		m := w.cli()
 		var r result
 		w.onSleep = func() bool {

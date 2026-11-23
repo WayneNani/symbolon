@@ -35,6 +35,24 @@ func TestAllow(t *testing.T) {
 	}
 }
 
+// TestSweepKeepsActiveBuckets: the sweep forgets only keys idle for more than ten minutes. An exhausted bucket
+// that was used recently survives it, so waiting for a sweep does not reset a limit.
+func TestSweepKeepsActiveBuckets(t *testing.T) {
+	now := time.Unix(1000, 0)
+	l := New(0.001, 1) // one token per 1000 s
+	l.now = func() time.Time { return now }
+	if !l.Allow("a") || l.Allow("a") {
+		t.Fatal("burst of one")
+	}
+	now = now.Add(2 * time.Minute) // a sweep is due, "a" was idle for two minutes only
+	if l.Allow("a") {
+		t.Error("sweep reset an active, exhausted bucket")
+	}
+	if l.lastSweep != now {
+		t.Error("no sweep ran")
+	}
+}
+
 func TestClientIP(t *testing.T) {
 	trusted, err := ParsePrefixes("10.0.0.0/8, 192.0.2.1")
 	if err != nil {

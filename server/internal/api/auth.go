@@ -266,11 +266,11 @@ func (a authServer) FinishWebAuthnRegistration(ctx context.Context, req *connect
 		return nil, toConnect(ctx, err)
 	}
 	c, err := a.st.TakeChallenge(ctx, id16(req.Msg.GetChallengeId()), "webauthn-register")
-	if err == nil && c.Account != id.Account {
-		err = store.ErrNotFound // another account's ceremony: indistinguishable from a missing one
-	}
 	if err != nil {
 		return nil, toConnect(ctx, err)
+	}
+	if c.Account != id.Account {
+		return nil, toConnect(ctx, store.ErrNotFound) // another account's ceremony: indistinguishable from a missing one
 	}
 	handle, err := a.st.AccountHandle(ctx, id)
 	if err != nil {

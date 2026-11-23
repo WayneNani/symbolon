@@ -47,12 +47,10 @@ func (s *Store) GetLog(ctx context.Context, id Identity, kind string, log ID, fr
 }
 
 func getLog(ctx context.Context, tx pgx.Tx, kind string, log ID, from int64, limit int) ([]LogEntry, bool, error) {
-	rows, err := tx.Query(ctx, `select seq, prev_hash, entry_hash, entry from app.log_entries
+	// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+	rows, _ := tx.Query(ctx, `select seq, prev_hash, entry_hash, entry from app.log_entries
 	                             where log_kind = $1 and log_id = $2 and seq >= $3 order by seq limit $4`,
 		kind, uid(log), from, limit+1)
-	if err != nil {
-		return nil, false, err
-	}
 	entries, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (LogEntry, error) {
 		var e LogEntry
 		err := r.Scan(&e.Seq, &e.PrevHash, &e.EntryHash, &e.Entry)
@@ -117,11 +115,10 @@ func (s *Store) PutHead(ctx context.Context, id Identity, vault ID, h Head) erro
 func (s *Store) GetHeads(ctx context.Context, id Identity, vault ID, from int64, limit int) ([]Head, bool, error) {
 	var out []Head
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select seq, prev_hash, head_hash, head from app.vault_heads
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, `select seq, prev_hash, head_hash, head from app.vault_heads
 		                             where vault_id = $1 and seq >= $2 order by seq limit $3`, uid(vault), from, limit+1)
-		if err != nil {
-			return err
-		}
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Head, error) {
 			var h Head
 			err := r.Scan(&h.Seq, &h.PrevHash, &h.HeadHash, &h.Head)
@@ -166,10 +163,9 @@ func (s *Store) GetItemBlobs(ctx context.Context, id Identity, vault ID, refs []
 	}
 	var out []ItemBlob
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "select * from app.fetch_item_blobs($1, $2, $3)", uid(vault), items, revs)
-		if err != nil {
-			return err
-		}
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, "select * from app.fetch_item_blobs($1, $2, $3)", uid(vault), items, revs)
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (ItemBlob, error) {
 			var b ItemBlob
 			var item pgtype.UUID
@@ -206,10 +202,9 @@ func (s *Store) PutEnvelope(ctx context.Context, id Identity, e Envelope) (curso
 func (s *Store) GetEnvelopes(ctx context.Context, id Identity, recipient []byte, after int64, limit int) ([]Envelope, bool, error) {
 	var out []Envelope
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "select * from app.fetch_envelopes($1, $2, $3)", recipient, after, limit+1)
-		if err != nil {
-			return err
-		}
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, "select * from app.fetch_envelopes($1, $2, $3)", recipient, after, limit+1)
+		var err error
 		out, err = pgx.CollectRows(rows, scanEnvelope)
 		return err
 	})
@@ -243,22 +238,18 @@ type RecoveryMaterial struct {
 func (s *Store) Recovery(ctx context.Context, handle string, from int64, limit int) (RecoveryMaterial, error) {
 	var m RecoveryMaterial
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
+		// An unknown handle yields null, filtered to no row: pgx.ErrNoRows, mapped to ErrNotFound.
 		var account pgtype.UUID
-		if err := tx.QueryRow(ctx, "select app.begin_recovery($1)", handle).Scan(&account); err != nil {
+		if err := tx.QueryRow(ctx, "select a from app.begin_recovery($1) a where a is not null", handle).Scan(&account); err != nil {
 			return err
-		}
-		if !account.Valid {
-			return ErrNotFound
 		}
 		m.Account = account.Bytes
 		var err error
 		if m.Entries, m.More, err = getLog(ctx, tx, "account", m.Account, from, limit); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, "select * from app.fetch_recovery_envelopes()")
-		if err != nil {
-			return err
-		}
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, "select * from app.fetch_recovery_envelopes()")
 		m.Envelopes, err = pgx.CollectRows(rows, scanEnvelope)
 		return err
 	})
@@ -302,12 +293,8 @@ func (s *Store) RendezvousRequest(ctx context.Context, id Identity, kind string,
 // CompleteRendezvous stores the response of an open pairing or confirmation of the caller's account, once.
 func (s *Store) CompleteRendezvous(ctx context.Context, id Identity, kind string, rid ID, response []byte) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `update app.pairing_sessions set response = $3, completed_at = now()
-		                          where id = $1 and kind = $2 and completed_at is null`, uid(rid), kind, response)
-		if err == nil && tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
-		return err
+		return affected(tx.Exec(ctx, `update app.pairing_sessions set response = $3, completed_at = now()
+		                               where id = $1 and kind = $2 and completed_at is null`, uid(rid), kind, response))
 	})
 }
 
@@ -344,12 +331,11 @@ func (s *Store) PutGossip(ctx context.Context, id Identity, g Gossip) error {
 func (s *Store) GetGossip(ctx context.Context, id Identity, after ID, limit int) ([]Gossip, bool, error) {
 	var out []Gossip
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select authority_id, record from app.gossip
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, `select authority_id, record from app.gossip
 		                             where account_id = app.current_account_id() and ($1::uuid is null or authority_id > $1)
 		                             order by authority_id limit $2`, optUID(after), limit+1)
-		if err != nil {
-			return err
-		}
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Gossip, error) {
 			var g Gossip
 			var a pgtype.UUID

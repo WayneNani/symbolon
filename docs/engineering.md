@@ -46,9 +46,14 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
 5. **MC/DC by construction** in strict packages: every decision (`if`, `for`, `switch`) consists of a **single
    condition**; no `&&` or `||` inside a decision (split into sequential checks). With single-condition decisions,
    100 % condition coverage is MC/DC. Enforced by the analyzer in `tools/singlecond`. Outside strict packages: gobco
-   ≥ 95 %, and every decision with two or more conditions has a test table marked
+   ≥ 95 % per package, and every decision with two or more conditions has a test table marked
    `// MC/DC: <function>: <decision>` whose rows show, for each condition, a pair that differs only in that condition
-   and flips the outcome.
+   and flips the outcome (security-relevant decisions are better split into single conditions, as in the strict
+   packages). Gates: `make condcov` (`core/client` ≥ 95 %; `cmd/symbolon` ≥ 90 % as a ratchet until it reaches
+   95 %) and `make condcov-server` (every `server/` package except `internal/e2e` and `internal/testdb`, ≥ 95 %,
+   against a real Postgres: it refuses to run without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). A condition
+   no test can reach is removed by simplifying the code, not by contorting a test. Failures are injected, not
+   mocked away: restrictive policies that raise (`internal/api`), failing transports and stores (`cmd/symbolon`).
 6. **Fuzzing:** every parser and every function that consumes bytes from the network or disk has a `Fuzz*` target
    with a seed corpus (`make fuzz` runs 30 s each, also in CI). The nightly workflow (`.github/workflows/nightly.yml`)
    fuzzes every target for 10 minutes (one matrix job per package; packages with `Fuzz*` targets are discovered

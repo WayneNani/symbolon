@@ -35,6 +35,12 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, nil)
+}
+
+// newEnvWith is newEnv with a changed handler configuration.
+func newEnvWith(t *testing.T, configure func(*api.Config)) *env {
+	t.Helper()
 	db := testdb.New(t)
 	st, err := store.Open(context.Background(), db.AppURL, false)
 	if err != nil {
@@ -46,7 +52,11 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e := &env{t: t, db: db, st: st, now: time.Now}
-	h := api.NewHandler(api.Config{Store: st, WebAuthn: wa, Origin: origin})
+	cfg := api.Config{Store: st, WebAuthn: wa, Origin: origin}
+	if configure != nil {
+		configure(&cfg)
+	}
+	h := api.NewHandler(cfg)
 	e.srv = httptest.NewServer(auth.Middleware(st, func() time.Time { return e.now() }, h))
 	t.Cleanup(e.srv.Close)
 	return e
@@ -167,10 +177,7 @@ func (s signer) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	proof, err := auth.SignRequest(s.c.session, r.URL.Path, token, body, s.c.e.now())
-	if err != nil {
-		return nil, err
-	}
+	proof := auth.SignRequest(s.c.session, r.URL.Path, token, body, s.c.e.now())
 	r2 := r.Clone(r.Context())
 	r2.Body = io.NopCloser(bytes.NewReader(body))
 	r2.ContentLength = int64(len(body))

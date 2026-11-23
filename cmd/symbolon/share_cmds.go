@@ -42,7 +42,7 @@ func (x *device) records(tag string) ([]record, error) {
 	}
 	var out []record
 	for _, en := range es {
-		if en.plain == nil || en.plain.IsTombstone() || !slices.Contains(en.plain.Tags, tag) {
+		if !hasTag(en.plain, tag) {
 			continue
 		}
 		r := record{name: en.plain.Title, fields: map[string]string{}}
@@ -53,6 +53,10 @@ func (x *device) records(tag string) ([]record, error) {
 	}
 	return out, nil
 }
+
+// hasTag reports whether an item carries a tag. A tombstone carries no tags (items rejects them), so it never
+// matches; an item outside the schema (nil) neither.
+func hasTag(p *items.Plain, tag string) bool { return p != nil && slices.Contains(p.Tags, tag) }
 
 // addRecord writes a directory record into the personal vault.
 func (x *device) addRecord(ctx context.Context, tag, name string, fields map[string]string) error {
@@ -742,7 +746,7 @@ func (x *device) vaultTitle(v logs.ID) (string, bool) {
 		return "", false
 	}
 	for _, en := range es {
-		if en.plain != nil && !en.plain.IsTombstone() && slices.Contains(en.plain.Tags, vaultNameTag) {
+		if hasTag(en.plain, vaultNameTag) {
 			return en.plain.Title, true
 		}
 	}

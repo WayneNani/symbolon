@@ -41,28 +41,17 @@ func bodyHash(body []byte) []byte {
 }
 
 func proofMessage(procedure string, tokenHash []byte, t uint64, nonce, body []byte) []byte {
-	m, err := cbor.Marshal(requestProof{V: 1, Procedure: procedure, Token: tokenHash, Time: t, Nonce: nonce, Body: bodyHash(body)})
-	if err != nil {
-		panic(err) // fixed schema: cannot fail
-	}
-	return m
+	return must(cbor.Marshal(requestProof{V: 1, Procedure: procedure, Token: tokenHash, Time: t, Nonce: nonce, Body: bodyHash(body)}))
 }
 
 // SignRequest returns the Symbolon-Proof header value for a request. Clients (core API client, tests) call it
-// with the session key of the session.
-func SignRequest(key *crypto.SessionKey, procedure string, token []byte, body []byte, now time.Time) (string, error) {
+// with the session key of the session. It cannot fail: the label is a constant and the header has a fixed schema.
+func SignRequest(key *crypto.SessionKey, procedure string, token []byte, body []byte, now time.Time) string {
 	nonce := make([]byte, nonceSize)
 	_, _ = rand.Read(nonce) // crypto/rand.Read never fails
 	t := uint64(now.Unix()) // #nosec G115 -- clock after 1970
-	sig, err := key.Sign(LabelRequest, proofMessage(procedure, TokenHash(token), t, nonce, body))
-	if err != nil {
-		return "", err
-	}
-	h, err := cbor.Marshal(proofHeader{Time: t, Nonce: nonce, Sig: sig})
-	if err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(h), nil
+	sig := must(key.Sign(LabelRequest, proofMessage(procedure, TokenHash(token), t, nonce, body)))
+	return base64.RawURLEncoding.EncodeToString(must(cbor.Marshal(proofHeader{Time: t, Nonce: nonce, Sig: sig})))
 }
 
 // NonceFunc records the nonce of a verified proof until it leaves the window and reports whether it was new.
@@ -74,7 +63,11 @@ var ErrNonceStore = errors.New("auth: nonce cache unavailable")
 // VerifyRequest checks a Symbolon-Proof header against the session key, the procedure, the token hash and the
 // body, then records the nonce with use. It returns ErrProof for every invalid, stale or replayed proof.
 func VerifyRequest(key *crypto.SessionPublicKey, header, procedure string, tokenHash, body []byte, now time.Time, use NonceFunc) error {
-	if header == "" || len(header) > maxProofText {
+	// Single-condition decisions (docs/engineering.md, testing standard 5): condition coverage implies MC/DC.
+	if header == "" {
+		return ErrProof
+	}
+	if len(header) > maxProofText {
 		return ErrProof
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(header)
@@ -82,11 +75,20 @@ func VerifyRequest(key *crypto.SessionPublicKey, header, procedure string, token
 		return ErrProof
 	}
 	var h proofHeader
-	if cbor.Unmarshal(raw, &h) != nil || len(h.Nonce) != nonceSize {
+	if cbor.Unmarshal(raw, &h) != nil {
 		return ErrProof
 	}
-	t := time.Unix(int64(h.Time), 0) // #nosec G115 -- out-of-range values fail the window check below
-	if h.Time > 1<<62 || t.Before(now.Add(-ProofMaxAge)) || t.After(now.Add(ProofMaxSkew)) {
+	if len(h.Nonce) != nonceSize {
+		return ErrProof
+	}
+	if h.Time > 1<<62 {
+		return ErrProof
+	}
+	t := time.Unix(int64(h.Time), 0) // #nosec G115 -- h.Time <= 2^62 fits
+	if t.Before(now.Add(-ProofMaxAge)) {
+		return ErrProof
+	}
+	if t.After(now.Add(ProofMaxSkew)) {
 		return ErrProof
 	}
 	if crypto.VerifySession(key, LabelRequest, proofMessage(procedure, tokenHash, h.Time, h.Nonce, body), h.Sig) != nil {

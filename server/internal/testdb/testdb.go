@@ -37,7 +37,42 @@ type DB struct {
 // New creates and migrates a database, or skips the test when no test cluster is configured.
 func New(t testing.TB) DB {
 	t.Helper()
-	adminURL := os.Getenv(EnvURL)
+	adminURL, name := create(t, "app_owner")
+	ctx := context.Background()
+	db := DB{
+		AppURL:   withDB(t, adminURL, name, "app_rw", "app_rw"),
+		OwnerURL: withDB(t, adminURL, name, "app_owner", "app_owner"),
+	}
+	if _, err := store.Migrate(ctx, db.OwnerURL, false); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	var err error
+	db.Admin, err = pgxpool.New(ctx, withDB(t, adminURL, name, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Admin.Close)
+	return db
+}
+
+// Empty creates a database without migrations and returns the URL of the owner role app_owner for it, or skips
+// the test when no test cluster is configured. With appOwned false the database belongs to the superuser, so
+// app_owner can connect but not create anything in it.
+func Empty(t testing.TB, appOwned bool) string {
+	t.Helper()
+	owner := "" // the connecting superuser
+	if appOwned {
+		owner = "app_owner"
+	}
+	adminURL, name := create(t, owner)
+	return withDB(t, adminURL, name, "app_owner", "app_owner")
+}
+
+// create sets up the cluster roles and an empty database owned by owner (empty: the superuser), dropped when the
+// test ends.
+func create(t testing.TB, owner string) (adminURL, name string) {
+	t.Helper()
+	adminURL = os.Getenv(EnvURL)
 	if adminURL == "" {
 		t.Skip(EnvURL + " is not set; skipping database test")
 	}
@@ -53,8 +88,12 @@ func New(t testing.TB) DB {
 	mustExec(t, conn, rolesSQL)
 	mustExec(t, conn, "select pg_advisory_unlock(7411)")
 
-	name := "symbolon_test_" + hex.EncodeToString(randomBytes(8))
-	mustExec(t, conn, "create database "+name+" owner app_owner")
+	name = "symbolon_test_" + hex.EncodeToString(randomBytes(8))
+	stmt := "create database " + name
+	if owner != "" {
+		stmt += " owner " + owner
+	}
+	mustExec(t, conn, stmt)
 	t.Cleanup(func() {
 		c, err := pgx.Connect(context.Background(), adminURL)
 		if err == nil {
@@ -62,20 +101,7 @@ func New(t testing.TB) DB {
 			_ = c.Close(context.Background())
 		}
 	})
-
-	db := DB{
-		AppURL:   withDB(t, adminURL, name, "app_rw", "app_rw"),
-		OwnerURL: withDB(t, adminURL, name, "app_owner", "app_owner"),
-	}
-	if err := store.Migrate(ctx, db.OwnerURL, false); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	db.Admin, err = pgxpool.New(ctx, withDB(t, adminURL, name, "", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Admin.Close)
-	return db
+	return adminURL, name
 }
 
 func mustExec(t testing.TB, conn *pgx.Conn, sql string) {

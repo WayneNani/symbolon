@@ -23,11 +23,11 @@ func (s sharingServer) GetPeerAccountLog(ctx context.Context, req *connect.Reque
 	m := req.Msg
 	peer := id16(m.GetAccountId())
 	visible, err := s.st.MayReadAccount(ctx, id, peer)
-	if err == nil && !visible {
-		err = store.ErrNotFound
-	}
 	if err != nil {
 		return nil, toConnect(ctx, err)
+	}
+	if !visible {
+		return nil, toConnect(ctx, store.ErrNotFound) // indistinguishable from an unknown account
 	}
 	entries, more, err := s.st.GetLog(ctx, id, store.KindAccount, peer, int64Of(m.GetFromSeq()), pageSize(m.GetPageSize(), 64))
 	if err != nil {

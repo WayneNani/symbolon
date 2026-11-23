@@ -14,10 +14,7 @@ func FuzzVerifyRequest(f *testing.F) {
 	tok, _ := NewToken()
 	raw, _ := ParseToken(tok)
 	now := time.Unix(1_800_000_000, 0)
-	good, err := SignRequest(key, "/p", raw, []byte("{}"), now)
-	if err != nil {
-		f.Fatal(err)
-	}
+	good := SignRequest(key, "/p", raw, []byte("{}"), now)
 	f.Add(good)
 	f.Add("")
 	f.Add("oWR0aW1lAA")

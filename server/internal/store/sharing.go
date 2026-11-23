@@ -29,10 +29,9 @@ type Membership struct {
 func (s *Store) listMemberships(ctx context.Context, id Identity, query string, after ID, limit int) ([]Membership, bool, error) {
 	var out []Membership
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, query, optUID(after), limit+1)
-		if err != nil {
-			return err
-		}
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, query, optUID(after), limit+1)
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Membership, error) {
 			var m Membership
 			var u pgtype.UUID
@@ -100,10 +99,9 @@ func (s *Store) PutVaultEnvelope(ctx context.Context, id Identity, vault, accoun
 func (s *Store) GetVaultEnvelopes(ctx context.Context, id Identity, vault ID, after int64, limit int) ([]VaultEnvelope, bool, error) {
 	var out []VaultEnvelope
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "select * from app.fetch_vault_envelopes($1, $2, $3)", uid(vault), after, limit+1)
-		if err != nil {
-			return err
-		}
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, "select * from app.fetch_vault_envelopes($1, $2, $3)", uid(vault), after, limit+1)
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (VaultEnvelope, error) {
 			var e VaultEnvelope
 			var u pgtype.UUID
@@ -178,14 +176,13 @@ type OrgInvite struct {
 func (s *Store) ListOrgInvites(ctx context.Context, id Identity, org ID, limit int) ([]OrgInvite, error) {
 	var out []OrgInvite
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select id, expires_at, redeemed_by from app.org_invites
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, `select id, expires_at, redeemed_by from app.org_invites
 		                             where org_id = $1 and app.may('vault.read')
 		                               and ((redeemed_at is null and expires_at > now())
 		                                    or redeemed_at > now() - interval '7 days')
 		                             order by created_at, id limit $2`, uid(org), limit)
-		if err != nil {
-			return err
-		}
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (OrgInvite, error) {
 			var v OrgInvite
 			var iid, by pgtype.UUID

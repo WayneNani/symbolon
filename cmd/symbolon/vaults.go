@@ -66,7 +66,7 @@ func (x *device) directory() ([]vaultRef, error) {
 	}
 	var out []vaultRef
 	for _, en := range es {
-		if !isDirectory(en.plain) || en.plain.IsTombstone() {
+		if !isDirectory(en.plain) { // a tombstone carries no tags (items rejects it), so it is no directory record
 			continue
 		}
 		for _, f := range en.plain.Fields {

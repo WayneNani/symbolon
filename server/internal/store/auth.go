@@ -66,13 +66,11 @@ func (s *Store) CreateAccount(ctx context.Context, a NewAccount) (expires time.T
 
 // ResolveAccount returns the id of an active account by handle.
 func (s *Store) ResolveAccount(ctx context.Context, handle string) (ID, error) {
+	// An unknown handle yields null, filtered to no row: pgx.ErrNoRows, mapped to ErrNotFound.
 	var id pgtype.UUID
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.resolve_account($1)", handle).Scan(&id)
+		return tx.QueryRow(ctx, "select a from app.resolve_account($1) a where a is not null", handle).Scan(&id)
 	})
-	if err == nil && !id.Valid {
-		err = ErrNotFound
-	}
 	return id.Bytes, err
 }
 
@@ -135,10 +133,9 @@ type Credential struct {
 func (s *Store) LoginCredentials(ctx context.Context, account ID) ([]Credential, error) {
 	var out []Credential
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "select * from app.login_credentials($1)", uid(account))
-		if err != nil {
-			return err
-		}
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, "select * from app.login_credentials($1)", uid(account))
+		var err error
 		out, err = pgx.CollectRows(rows, scanCredential)
 		return err
 	})
@@ -149,11 +146,10 @@ func (s *Store) LoginCredentials(ctx context.Context, account ID) ([]Credential,
 func (s *Store) AccountCredentials(ctx context.Context, id Identity) ([]Credential, error) {
 	var out []Credential
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select credential_id, authority_id, credential from app.webauthn_credentials
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, `select credential_id, authority_id, credential from app.webauthn_credentials
 		                             where removed_at is null order by created_at, credential_id`)
-		if err != nil {
-			return err
-		}
+		var err error
 		out, err = pgx.CollectRows(rows, scanCredential)
 		return err
 	})
@@ -228,11 +224,7 @@ func (s *Store) UseNonce(ctx context.Context, nonce []byte, until time.Time) (fr
 // RevokeSession ends the session with the given token hash (sign-out).
 func (s *Store) RevokeSession(ctx context.Context, id Identity, tokenHash []byte) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "update app.sessions set revoked_at = now() where token_hash = $1 and revoked_at is null", tokenHash)
-		if err == nil && tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
-		return err
+		return affected(tx.Exec(ctx, "update app.sessions set revoked_at = now() where token_hash = $1 and revoked_at is null", tokenHash))
 	})
 }
 
@@ -253,18 +245,15 @@ func insertAuthority(ctx context.Context, tx pgx.Tx, account, authority ID, kind
 // it and ends the sessions it created.
 func (s *Store) RevokeAuthority(ctx context.Context, id Identity, authority ID) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "update app.authorities set removed_at = now() where id = $1 and removed_at is null", uid(authority))
-		if err != nil {
+		if err := affected(tx.Exec(ctx, "update app.authorities set removed_at = now() where id = $1 and removed_at is null",
+			uid(authority))); err != nil {
 			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
 		}
 		if _, err := tx.Exec(ctx, "update app.webauthn_credentials set removed_at = now() where authority_id = $1 and removed_at is null",
 			uid(authority)); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "update app.sessions set revoked_at = now() where authority_id = $1 and revoked_at is null", uid(authority))
+		_, err := tx.Exec(ctx, "update app.sessions set revoked_at = now() where authority_id = $1 and revoked_at is null", uid(authority))
 		return err
 	})
 }

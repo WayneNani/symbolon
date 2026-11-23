@@ -34,11 +34,10 @@ type Rendezvous struct {
 func (s *Store) ListMachineRequests(ctx context.Context, id Identity) ([]Rendezvous, error) {
 	var out []Rendezvous
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select id, request from app.pairing_sessions
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, `select id, request from app.pairing_sessions
 		                             where kind = 'machine' and completed_at is null order by created_at, id limit 8`)
-		if err != nil {
-			return err
-		}
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Rendezvous, error) {
 			var v Rendezvous
 			var rid pgtype.UUID
@@ -87,11 +86,10 @@ type Machine struct {
 func (s *Store) ListMachines(ctx context.Context, id Identity, after ID, limit int) ([]Machine, bool, error) {
 	var out []Machine
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select id, bundle, revoked_at is not null from app.machines
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, `select id, bundle, revoked_at is not null from app.machines
 		                             where ($1::uuid is null or id > $1) order by id limit $2`, optUID(after), limit+1)
-		if err != nil {
-			return err
-		}
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Machine, error) {
 			var m Machine
 			var mid pgtype.UUID
@@ -113,11 +111,7 @@ func (s *Store) ListMachines(ctx context.Context, id Identity, after ID, limit i
 // RevokeMachine marks a machine of the caller's account revoked; its sessions end (session_by_token).
 func (s *Store) RevokeMachine(ctx context.Context, id Identity, machine ID) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "update app.machines set revoked_at = now() where id = $1 and revoked_at is null", uid(machine))
-		if err == nil && tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
-		return err
+		return affected(tx.Exec(ctx, "update app.machines set revoked_at = now() where id = $1 and revoked_at is null", uid(machine)))
 	})
 }
 
@@ -151,12 +145,10 @@ func (s *Store) PutMachineEnvelope(ctx context.Context, id Identity, vault, mach
 
 // SigninMachine returns the bundle of a registered, not revoked machine of an active account.
 func (s *Store) SigninMachine(ctx context.Context, account, machine ID) (bundle []byte, err error) {
+	// An unknown, revoked or foreign machine yields null, filtered to no row: pgx.ErrNoRows, mapped to ErrNotFound.
 	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.signin_machine($1, $2)", uid(account), uid(machine)).Scan(&bundle)
+		return tx.QueryRow(ctx, "select b from app.signin_machine($1, $2) b where b is not null", uid(account), uid(machine)).Scan(&bundle)
 	})
-	if err == nil && bundle == nil {
-		err = ErrNotFound
-	}
 	return bundle, err
 }
 
@@ -182,12 +174,11 @@ func (s *Store) MachineVault(ctx context.Context, id Identity, vault ID) (grante
 func (s *Store) ListMachineGrants(ctx context.Context, id Identity) ([]ID, error) {
 	var out []ID
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select g.vault_id from app.machine_grants g
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, `select g.vault_id from app.machine_grants g
 		                             where g.machine_id = app.current_machine() and app.machine_vault(g.vault_id)
 		                             order by g.vault_id limit 256`)
-		if err != nil {
-			return err
-		}
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (ID, error) {
 			var v pgtype.UUID
 			err := r.Scan(&v)
@@ -203,10 +194,9 @@ func (s *Store) ListMachineGrants(ctx context.Context, id Identity) ([]ID, error
 func (s *Store) GetMachineEnvelopes(ctx context.Context, id Identity, vault ID, after int64, limit int) ([]MachineEnvelope, bool, error) {
 	var out []MachineEnvelope
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "select * from app.fetch_machine_envelopes($1, $2, $3)", uid(vault), after, limit+1)
-		if err != nil {
-			return err
-		}
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, "select * from app.fetch_machine_envelopes($1, $2, $3)", uid(vault), after, limit+1)
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (MachineEnvelope, error) {
 			var e MachineEnvelope
 			var eid pgtype.UUID

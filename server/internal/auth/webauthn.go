@@ -159,7 +159,10 @@ func rejectPRF(response []byte) error {
 		return ErrWebAuthn
 	}
 	for k, v := range r.Ext {
-		if k == "prf" || bytes.Contains(v, []byte(`"results"`)) {
+		if k == "prf" {
+			return ErrPRFOutput
+		}
+		if bytes.Contains(v, []byte(`"results"`)) {
 			return ErrPRFOutput
 		}
 	}

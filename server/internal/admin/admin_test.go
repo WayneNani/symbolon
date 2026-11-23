@@ -63,3 +63,35 @@ func TestRun(t *testing.T) {
 		t.Errorf("owner changed the audit log: %d -> %d (%v)", before, after, err)
 	}
 }
+
+// TestRunDatabaseFailures: every command reports a database that cannot serve it instead of printing partial
+// output. An unmigrated database has no schema (invite and status fail on the missing tables); in a database the
+// owner role does not own, it cannot even create the migration table.
+func TestRunDatabaseFailures(t *testing.T) {
+	ctx := context.Background()
+	unmigrated := env(map[string]string{"SYMBOLON_MIGRATE_DATABASE_URL": testdb.Empty(t, true), "SYMBOLON_INSECURE_DB": "true"})
+	foreign := env(map[string]string{"SYMBOLON_MIGRATE_DATABASE_URL": testdb.Empty(t, false), "SYMBOLON_INSECURE_DB": "true"})
+	unreachable := env(map[string]string{"SYMBOLON_MIGRATE_DATABASE_URL": "postgres://app_owner@127.0.0.1:1/x?sslmode=disable&connect_timeout=1",
+		"SYMBOLON_INSECURE_DB": "true"})
+	for _, tc := range []struct {
+		name string
+		cmd  string
+		env  func(string) string
+	}{
+		{"invite, unmigrated", "invite", unmigrated},
+		{"status, unmigrated", "status", unmigrated},
+		{"status, foreign database", "status", foreign},
+		{"migrate, foreign database", "migrate", foreign},
+		{"migrate, unreachable", "migrate", unreachable},
+		{"invite, unreachable", "invite", unreachable},
+		{"status, unreachable", "status", unreachable},
+	} {
+		var out bytes.Buffer
+		if err := admin.Run(ctx, []string{tc.cmd}, tc.env, &out); err == nil {
+			t.Errorf("%s: succeeded: %q", tc.name, out.String())
+		}
+		if out.Len() != 0 {
+			t.Errorf("%s: partial output %q", tc.name, out.String())
+		}
+	}
+}

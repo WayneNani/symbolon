@@ -66,7 +66,10 @@ func TokenHash(token []byte) []byte {
 // ParseToken decodes a base64url session token.
 func ParseToken(s string) ([]byte, error) {
 	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(b) != TokenSize {
+	if err != nil {
+		return nil, ErrToken
+	}
+	if len(b) != TokenSize {
 		return nil, ErrToken
 	}
 	return b, nil
@@ -103,11 +106,17 @@ type signIn struct {
 
 // SignInMessage returns the canonical CBOR of the sign-in message.
 func SignInMessage(server string, account, authority, challenge, sessionKey []byte) []byte {
-	m, err := cbor.Marshal(signIn{V: 1, Server: server, Account: account, Authority: authority, Challenge: challenge, SessionKey: sessionKey})
+	// Fixed schema of byte strings and text: encoding cannot fail.
+	return must(cbor.Marshal(signIn{V: 1, Server: server, Account: account, Authority: authority, Challenge: challenge, SessionKey: sessionKey}))
+}
+
+// must returns v and panics on err. Only for calls that cannot fail with the arguments given (fixed CBOR schemas,
+// constant signature labels); a panic means an internal invariant was broken.
+func must[T any](v T, err error) T {
 	if err != nil {
-		panic(err) // fixed schema of byte strings and text: cannot fail
+		panic("auth: internal invariant violated: " + err.Error())
 	}
-	return m
+	return v
 }
 
 // VerifySignIn checks a sign-in signature by bundle over msg.

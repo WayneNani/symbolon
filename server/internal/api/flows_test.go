@@ -245,7 +245,7 @@ func TestRequestProof(t *testing.T) {
 		_ = res.Body.Close()
 		return res.StatusCode
 	}
-	good := must(auth.SignRequest(alice.session, path, token, body, time.Now()))
+	good := auth.SignRequest(alice.session, path, token, body, time.Now())
 	if s := post("Symbolon "+alice.token, good, body); s != http.StatusOK {
 		t.Fatalf("valid proof: %d", s)
 	}
@@ -256,10 +256,10 @@ func TestRequestProof(t *testing.T) {
 	}{
 		{"replayed proof", "Symbolon " + alice.token, good, body, http.StatusUnauthorized},
 		{"no proof", "Symbolon " + alice.token, "", body, http.StatusUnauthorized},
-		{"other body", "Symbolon " + alice.token, must(auth.SignRequest(alice.session, path, token, body, time.Now())), []byte(`{"pageSize":1}`), http.StatusUnauthorized},
-		{"other procedure", "Symbolon " + alice.token, must(auth.SignRequest(alice.session, "/x/Y", token, body, time.Now())), body, http.StatusUnauthorized},
-		{"stale proof", "Symbolon " + alice.token, must(auth.SignRequest(alice.session, path, token, body, time.Now().Add(-2*time.Minute))), body, http.StatusUnauthorized},
-		{"other key", "Symbolon " + alice.token, must(auth.SignRequest(crypto.GenerateSessionKey(), path, token, body, time.Now())), body, http.StatusUnauthorized},
+		{"other body", "Symbolon " + alice.token, auth.SignRequest(alice.session, path, token, body, time.Now()), []byte(`{"pageSize":1}`), http.StatusUnauthorized},
+		{"other procedure", "Symbolon " + alice.token, auth.SignRequest(alice.session, "/x/Y", token, body, time.Now()), body, http.StatusUnauthorized},
+		{"stale proof", "Symbolon " + alice.token, auth.SignRequest(alice.session, path, token, body, time.Now().Add(-2*time.Minute)), body, http.StatusUnauthorized},
+		{"other key", "Symbolon " + alice.token, auth.SignRequest(crypto.GenerateSessionKey(), path, token, body, time.Now()), body, http.StatusUnauthorized},
 		{"bearer scheme", "Bearer " + alice.token, good, body, http.StatusUnauthorized},
 		{"malformed token", "Symbolon abc", good, body, http.StatusUnauthorized},
 		{"unknown token", "Symbolon " + strings.Repeat("A", 43), good, body, http.StatusUnauthorized},
@@ -282,7 +282,7 @@ func TestRequestProof(t *testing.T) {
 		}
 		srv2 := httptest.NewServer(auth.Middleware(st2, time.Now, api.NewHandler(api.Config{Store: st2, WebAuthn: wa, Origin: origin})))
 		t.Cleanup(srv2.Close)
-		proof := must(auth.SignRequest(alice.session, path, token, body, time.Now()))
+		proof := auth.SignRequest(alice.session, path, token, body, time.Now())
 		if s := post("Symbolon "+alice.token, proof, body); s != http.StatusOK {
 			t.Fatalf("first instance: %d", s)
 		}

@@ -94,7 +94,7 @@ the user can tell E that the real app accepted this transcript (model M10, sanit
   (else `busy`). After a valid reveal it shows a dialog with the browser kind and the caller and asks for the code
   the extension shows; it never shows `code_e` itself (an unsolicited pairing cannot be confirmed by a click). The
   code typed is compared in constant time; after three wrong codes, a denial, 2 minutes without an answer or a lock
-  the pairing is denied. After the right code the dialog shows `code_a` with the hint to type it into the
+  the pairing is denied; so is it when the extension closes its port or sends anything while the dialog is open (the slot of BX-5 is free at once). After the right code the dialog shows `code_a` with the hint to type it into the
   extension. A commitment that does not open is a denial without a dialog. At most 3 denied pairings per
   10 minutes; after that every `pair-commit` gets `rate` until the oldest denial is 10 minutes old.
 - BX-12 (completion): after the right code A stores the pairing (BX-13) and sends `pair-done`. E shows `code_e`

@@ -27,7 +27,28 @@ type bdesk struct {
 	*desk
 	sock      string
 	attention chan bool
+	untracked chan struct{}
 	mailID    string
+}
+
+// conns returns the number of connections the app counts.
+func (b *bdesk) conns() int {
+	b.app.mu.Lock()
+	defer b.app.mu.Unlock()
+	return len(b.app.browser.conns)
+}
+
+// waitConns waits until the app counts at most n connections (the server notices a closed client
+// asynchronously; every connection that leaves the count signals untracked).
+func (b *bdesk) waitConns(n int) {
+	b.w.t.Helper()
+	for b.conns() > n {
+		select {
+		case <-b.untracked:
+		case <-time.After(10 * time.Second):
+			b.w.t.Fatalf("still %d connections, want %d", b.conns(), n)
+		}
+	}
 }
 
 func browserDesk(t *testing.T) *bdesk {
@@ -44,8 +65,16 @@ func browserDesk(t *testing.T) *bdesk {
 	must(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	b := &bdesk{desk: x, sock: filepath.Join(dir, "s", "browser.sock"), attention: make(chan bool, 64),
-		mailID: itemID(key{vault: pv, item: mail})}
+		untracked: make(chan struct{}, 256), mailID: itemID(key{vault: pv, item: mail})}
 	must(t, x.app.ServeBrowser(b.sock, func(on bool) { b.attention <- on }))
+	x.app.mu.Lock()
+	x.app.browser.untracked = func() {
+		select {
+		case b.untracked <- struct{}{}:
+		default:
+		}
+	}
+	x.app.mu.Unlock()
 	must(t, x.app.ServeBrowser(b.sock, nil)) // a second call keeps the first channel
 	return b
 }
@@ -449,18 +478,66 @@ func TestBrowserLimits(t *testing.T) {
 	}
 	e.wantError(browserext.CodeDenied)
 	<-b.attention
-	// At most 16 connections; the 17th is closed at once.
+	// At most 16 connections; the 17th is closed at once. Start from none: close the session and wait until the
+	// app has let go of every earlier connection (it notices a closed client asynchronously).
+	_ = s.c.Close()
+	_ = e.c.Close()
+	b.waitConns(0)
+	// Each connection is served (a hello answered) before the next opens, so all of them are counted.
 	var conns []*ext
-	for range maxBrowserConns {
-		conns = append(conns, b.connect(extCaller))
-	}
 	_, hello := browserext.NewClientSession(id, key, extCaller)
-	conns[0].send(hello) // the first ones are served
-	if m := conns[0].recv(); m == nil || m.T != browserext.THelloOK {
-		t.Fatalf("first connection: %+v", m)
+	for range maxBrowserConns {
+		c := b.connect(extCaller)
+		c.send(hello)
+		if m := c.recv(); m == nil || m.T != browserext.THelloOK {
+			t.Fatalf("connection %d: %+v", len(conns), m)
+		}
+		conns = append(conns, c)
 	}
-	extra := b.connect(extCaller)
-	extra.wantClosed()
+	if n := b.conns(); n != maxBrowserConns {
+		t.Fatalf("%d connections counted", n)
+	}
+	// The 17th: the app closes it without reading, so the attach may or may not get through.
+	c, err := net.Dial("unix", b.sock)
+	must(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+	_ = nmhost.WriteFrame(c, binary.BigEndian, browserext.Outer{T: browserext.TAttach, Caller: extCaller}.Marshal())
+	(&ext{t: t, c: c}).wantClosed()
+	// A closed connection frees its slot.
+	_ = conns[1].c.Close()
+	b.waitConns(maxBrowserConns - 1)
+	again := b.connect(extCaller)
+	again.send(hello)
+	if m := again.recv(); m == nil || m.T != browserext.THelloOK {
+		t.Fatalf("connection after a slot was freed: %+v", m)
+	}
+}
+
+func TestBrowserPairingExtensionLeaves(t *testing.T) {
+	b := browserDesk(t)
+	// The extension closes its port while the dialog is open: the dialog ends at once and the slot is free.
+	e := b.connect(extCaller)
+	b.startPairing(e, extCaller)
+	_ = e.c.Close()
+	if <-b.attention {
+		t.Fatal("dialog not closed")
+	}
+	b.waitConns(0)
+	if d, _ := b.b.GetBrowserPairing(); d != nil {
+		t.Fatalf("dialog still open: %+v", d)
+	}
+	// It sends something while the dialog is open: denied as well.
+	e = b.connect(extCaller)
+	b.startPairing(e, extCaller)
+	e.send(browserext.Outer{T: browserext.THello, ID: browserext.NewID(), Nonce: bytes.Repeat([]byte{1}, 32)})
+	e.wantError(browserext.CodeDenied)
+	<-b.attention
+	// An answer still pairs after the watcher was stopped, and the connection goes on with a session.
+	id, key := b.pairExt(extCaller)
+	s := b.session(id, key, extCaller)
+	if code := s.call(browserext.Request{Op: browserext.OpStatus}, nil); code != "" {
+		t.Fatal(code)
+	}
 }
 
 func TestBrowserBadPeers(t *testing.T) {

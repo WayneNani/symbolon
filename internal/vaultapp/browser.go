@@ -43,6 +43,8 @@ const (
 // browserHost is the extension channel of an App. It is guarded by App.mu.
 type browserHost struct {
 	attention func(bool)
+	// untracked is called after a connection left the count (tests wait on it; nil in the app).
+	untracked func()
 	ln        *agentsock.Listener
 	cancel    context.CancelFunc
 	done      chan struct{}
@@ -203,8 +205,12 @@ func (a *App) browserTrack(c net.Conn) bool {
 
 func (a *App) browserUntrack(c net.Conn) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	delete(a.browser.conns, c)
+	hook := a.browser.untracked
+	a.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 }
 
 // browserPair runs one pairing on the connection (BX-10…BX-12) and reports whether the connection continues.
@@ -233,11 +239,7 @@ func (a *App) browserPair(ctx context.Context, bc bconn, attach, commit browsere
 		return false
 	}
 	a.showDialog(d, pend)
-	var ok bool
-	select {
-	case ok = <-d.answer:
-	case <-ctx.Done():
-	}
+	ok := a.awaitDialog(ctx, bc, d)
 	a.closeDialog(d, !ok)
 	if !ok {
 		_ = bc.write(browserext.ErrorMessage(browserext.CodeDenied))
@@ -246,6 +248,29 @@ func (a *App) browserPair(ctx context.Context, bc bconn, attach, commit browsere
 	done, _ := pend.Done(d.pairID) // a 16-byte id
 	_ = bc.write(done)             // a broken connection shows in the next read
 	return true
+}
+
+// awaitDialog waits for the user's answer. An extension that goes away (closes its port) or sends anything while the
+// dialog is open denies it at once: it neither keeps the dialog on screen nor holds a connection slot until the
+// dialog times out (BX-5, BX-11).
+func (a *App) awaitDialog(ctx context.Context, bc bconn, d *pairDialog) bool {
+	_ = bc.c.SetReadDeadline(time.Time{}) // the dialog's own timer ends the wait
+	left := make(chan struct{})
+	go func() {
+		var b [1]byte
+		_, _ = bc.c.Read(b[:]) // returns on data, a closed port or the deadline set below
+		close(left)
+	}()
+	ok := false
+	select {
+	case ok = <-d.answer:
+	case <-ctx.Done():
+	case <-left:
+		return false
+	}
+	_ = bc.c.SetReadDeadline(time.Now()) // stops the watcher
+	<-left
+	return ok
 }
 
 // openDialog reserves the pairing dialog (BX-11): only while unlocked, one at a time, not after three denials.

@@ -1,0 +1,138 @@
+{
+  "construction": "browser-ext",
+  "spec": "14 BX-10, BX-14; MAC 01 §2; CAEAD-GCM 01 §4",
+  "notes": "op pair: commit = H(LABEL(\"ext-pair-commit\") || e_pk || n_e); th = H(LABEL(\"ext-pair\") || len16(caller) || caller || commit || a_pk || n_a || e_pk || n_e); s = HKDF(th, salt empty, LABEL(\"ext-pair-sas\"), 16); code_e = u64be(s[0:8]) mod 10^8 (8 digits), code_a = u64be(s[8:16]) mod 10^6 (6 digits); key = HKDF(X25519(e, a_pk), th, LABEL(\"ext-pair-key\"), 32); confirm = MAC(key, \"ext-pair-confirm\", id || th). op session: k_e2a || k_a2e = HKDF(key, n_e || n_a, LABEL(\"ext-session\") || id || len16(caller) || caller, 64); request = CAEAD-GCM(k_e2a, \"ext-request\", id || u64be(c), request_pt), response = CAEAD-GCM(k_a2e, \"ext-response\", id || u64be(c), response_pt). Scalars are raw X25519 private keys (clamped by X25519).",
+  "vectors": [
+    {
+      "name": "pair chromium",
+      "input": {
+        "a": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+        "caller": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
+        "e": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "id": "909192939495969798999a9b9c9d9e9f",
+        "n_a": "6162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+        "n_e": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60",
+        "op": "pair"
+      },
+      "output": {
+        "a_pk": "5869aff450549732cbaaed5e5df9b30a6da31cb0e5742bad5ad4a1a768f1a67b",
+        "code_a": "942104",
+        "code_e": "55858026",
+        "commit": "a4c61a38ea1d7c55422cfbf6923ac9490319525784e09c0ae3aee54f2a23f108",
+        "confirm": "7862d6e2d4a73742661f47378b4ec9b7770041eebcde897f3688b30969739764",
+        "e_pk": "07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c",
+        "key": "ceff08c236b2298f417d57bcd35233f7529f233555b3a9b216b287a619df518a",
+        "shared": "a84dc7c3c8f058b1b2dc4cd1e9b5dc0a7987f88b6a9564cde3391fc421159e77",
+        "th": "993464fbdc62d64821a35c4520ef79ee2449dcb1640aa7cdfd60cae2bdb8e3e4"
+      },
+      "valid": true
+    },
+    {
+      "name": "pair firefox",
+      "input": {
+        "a": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+        "caller": "symbolon@symbolon.tools",
+        "e": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "id": "909192939495969798999a9b9c9d9e9f",
+        "n_a": "6162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+        "n_e": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60",
+        "op": "pair"
+      },
+      "output": {
+        "a_pk": "5869aff450549732cbaaed5e5df9b30a6da31cb0e5742bad5ad4a1a768f1a67b",
+        "code_a": "984161",
+        "code_e": "64668813",
+        "commit": "a4c61a38ea1d7c55422cfbf6923ac9490319525784e09c0ae3aee54f2a23f108",
+        "confirm": "d8a6a90f459b52715e0e76f1ae0999d81dc338ee8dd15e50b5256e745e3dad0e",
+        "e_pk": "07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c",
+        "key": "48e3d23740957fb1006fb55e9d85a8ee70f3c0fc33bde32ad0af05a54b460bdd",
+        "shared": "a84dc7c3c8f058b1b2dc4cd1e9b5dc0a7987f88b6a9564cde3391fc421159e77",
+        "th": "d5ba3ad44245b1a13fb05322db3de8c7bf0e47cb9942e2fd1cade4d2fc70001a"
+      },
+      "valid": true
+    },
+    {
+      "name": "session",
+      "input": {
+        "c": "1",
+        "caller": "symbolon@symbolon.tools",
+        "id": "909192939495969798999a9b9c9d9e9f",
+        "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "n_a": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+        "n_e": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+        "op": "session",
+        "request_pt": "7b226f70223a2263616e64696461746573222c226f726967696e223a2268747470733a2f2f6578616d706c652e6f7267227d",
+        "response_pt": "7b226f6b223a7b226974656d73223a5b5d7d7d"
+      },
+      "output": {
+        "k_a2e": "b650df00240152099e17b192f90dd8fce54ddb9f2e92c40dcc629bddf15eccc7",
+        "k_e2a": "09e4df25d57992cf92302984d44e3e58bbf0b042d8ddb02e4878a137b825791b",
+        "request": "25bb3299d10d226ca83cc05e11f299bd2f344a92d611434c43b6273af44f0fd2db5abdc93869259766ceeeaea77fb12934a2e668fa56b3c80d913af75e3c78bbb6cd565f838f2a5123c6643c8eeef987d5c9f3250c0c8e61ae8d773462977243dd49f13d716c43f87d5a1baab890",
+        "response": "8f47f37abcc77dc4ef8ff9ba6163767c26d1899c97bcd26045ae41f8bf7d4779873f5b542b7ec13c3d7f6f70f03e1ba847aa4b106ee47440de36039de2b1e49570e18e27158be1163652dd322e5181"
+      },
+      "valid": true
+    },
+    {
+      "name": "pair: small-order app key",
+      "input": {
+        "a_pk": "0000000000000000000000000000000000000000000000000000000000000000",
+        "e": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "op": "shared"
+      },
+      "valid": false,
+      "error": "public-key"
+    },
+    {
+      "name": "session: request under another counter",
+      "input": {
+        "box": "25bb3299d10d226ca83cc05e11f299bd2f344a92d611434c43b6273af44f0fd2db5abdc93869259766ceeeaea77fb12934a2e668fa56b3c80d913af75e3c78bbb6cd565f838f2a5123c6643c8eeef987d5c9f3250c0c8e61ae8d773462977243dd49f13d716c43f87d5a1baab890",
+        "c": "2",
+        "dir": "request",
+        "id": "909192939495969798999a9b9c9d9e9f",
+        "key": "09e4df25d57992cf92302984d44e3e58bbf0b042d8ddb02e4878a137b825791b",
+        "op": "open"
+      },
+      "valid": false,
+      "error": "auth"
+    },
+    {
+      "name": "session: request opened as a response",
+      "input": {
+        "box": "25bb3299d10d226ca83cc05e11f299bd2f344a92d611434c43b6273af44f0fd2db5abdc93869259766ceeeaea77fb12934a2e668fa56b3c80d913af75e3c78bbb6cd565f838f2a5123c6643c8eeef987d5c9f3250c0c8e61ae8d773462977243dd49f13d716c43f87d5a1baab890",
+        "c": "1",
+        "dir": "response",
+        "id": "909192939495969798999a9b9c9d9e9f",
+        "key": "09e4df25d57992cf92302984d44e3e58bbf0b042d8ddb02e4878a137b825791b",
+        "op": "open"
+      },
+      "valid": false,
+      "error": "auth"
+    },
+    {
+      "name": "session: request of another pairing id",
+      "input": {
+        "box": "25bb3299d10d226ca83cc05e11f299bd2f344a92d611434c43b6273af44f0fd2db5abdc93869259766ceeeaea77fb12934a2e668fa56b3c80d913af75e3c78bbb6cd565f838f2a5123c6643c8eeef987d5c9f3250c0c8e61ae8d773462977243dd49f13d716c43f87d5a1baab890",
+        "c": "1",
+        "dir": "request",
+        "id": "9192939495969798999a9b9c9d9e9fa0",
+        "key": "09e4df25d57992cf92302984d44e3e58bbf0b042d8ddb02e4878a137b825791b",
+        "op": "open"
+      },
+      "valid": false,
+      "error": "auth"
+    },
+    {
+      "name": "session: modified request",
+      "input": {
+        "box": "25bb3299d10d226ca83cc05e11f299bd2f344a92d711434c43b6273af44f0fd2db5abdc93869259766ceeeaea77fb12934a2e668fa56b3c80d913af75e3c78bbb6cd565f838f2a5123c6643c8eeef987d5c9f3250c0c8e61ae8d773462977243dd49f13d716c43f87d5a1baab890",
+        "c": "1",
+        "dir": "request",
+        "id": "909192939495969798999a9b9c9d9e9f",
+        "key": "09e4df25d57992cf92302984d44e3e58bbf0b042d8ddb02e4878a137b825791b",
+        "op": "open"
+      },
+      "valid": false,
+      "error": "auth"
+    }
+  ]
+}

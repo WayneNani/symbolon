@@ -41,3 +41,18 @@ func TestPath(t *testing.T) {
 		t.Fatal("path of exactly the limit")
 	}
 }
+
+func TestBrowserPath(t *testing.T) {
+	env := func(k string) string {
+		return map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000", "HOME": "/Users/alice"}[k]
+	}
+	if p, err := BrowserPath(env, "linux"); err != nil || p != "/run/user/1000/symbolon/browser.sock" {
+		t.Errorf("linux %q %v", p, err)
+	}
+	if p, err := BrowserPath(env, "darwin"); err != nil || p != "/Users/alice/.symbolon/s/browser.sock" {
+		t.Errorf("darwin %q %v", p, err)
+	}
+	if _, err := BrowserPath(env, "windows"); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("windows %v", err)
+	}
+}

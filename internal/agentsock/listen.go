@@ -54,6 +54,11 @@ func privateDir(dir string, uid int) error {
 	if err != nil {
 		return err
 	}
+	return privateInfo(fi, uid, dir)
+}
+
+// privateInfo checks that fi (of dir, from Lstat) is a directory of uid with mode 0700.
+func privateInfo(fi fs.FileInfo, uid int, dir string) error {
 	if !fi.IsDir() {
 		return fmt.Errorf("%w: %s is not a directory", ErrUnsafe, dir)
 	}

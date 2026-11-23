@@ -79,6 +79,7 @@ func Generate(reset func(seed uint64)) (map[string][]byte, error) {
 		{"caead-gcm.json", genCAEADGCM},
 		{"share-link.json", genShareLink},
 		{"shamir.json", genShamir},
+		{"browser-ext.json", genBrowserExt},
 	}
 	out := make(map[string][]byte, len(gens))
 	for i, g := range gens {

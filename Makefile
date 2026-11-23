@@ -3,7 +3,7 @@ GOFLAGS_LOCAL := -p 4
 CORE_PKGS     := ./core/...
 # Strict packages (100 % statements and conditions, single-condition decisions). Only existing directories are
 # listed, so a missing package never makes `go list` fail and silently empties a gate.
-STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency)
+STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
 .PHONY: test race cover condcov fuzz vet vuln check cover-server generate-api
@@ -21,7 +21,7 @@ cover:
 
 # Condition coverage gate (gobco): 100 % for strict packages, 95 % for the packages listed in CONDCOV95_DIRS
 # (docs/engineering.md, testing standard 5). The server packages need a database: make condcov-server.
-CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/agentsock internal/keystore internal/sshlocal internal/vaultapp mobile)
+CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/agentsock internal/nmhost internal/keystore internal/sshlocal internal/vaultapp mobile)
 condcov:
 	@dirs="$$(go list -f '{{.Dir}}' $(STRICT_PKGS))" && test -n "$$dirs" && \
 	  for d in $$dirs; do nice -n 10 scripts/condcov.sh 100 "./$${d#$(CURDIR)/}" || exit 1; done

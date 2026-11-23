@@ -1,0 +1,44 @@
+package agentsock
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+
+	"github.com/WayneNani/symbolon/core/sshagent"
+)
+
+// ErrPeer reports a socket whose server runs as another user.
+var ErrPeer = fmt.Errorf("%w: the socket is served by another user", ErrUnsafe)
+
+// Dial connects to a socket of the own user (spec/14 BX-4, BX-31): the directory of path must be a directory of this
+// user with mode 0700 (not a symlink, never created here), and the process serving the socket must run as this
+// user (SO_PEERCRED, getpeereid).
+func Dial(path string) (*net.UnixConn, error) {
+	return dial(path, os.Getuid(), peerOf)
+}
+
+func dial(path string, uid int, peerOf func(*net.UnixConn) (sshagent.Peer, error)) (*net.UnixConn, error) {
+	fi, err := os.Lstat(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	if err := privateInfo(fi, uid, filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	c, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return nil, err
+	}
+	p, err := peerOf(c)
+	if err != nil {
+		_ = c.Close()
+		return nil, err
+	}
+	if p.UID != uid {
+		_ = c.Close()
+		return nil, ErrPeer
+	}
+	return c, nil
+}

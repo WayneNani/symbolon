@@ -329,3 +329,58 @@ func TestVectorsShamir(t *testing.T) {
 		return nil
 	})
 }
+
+func TestVectorsBrowserExt(t *testing.T) {
+	runVectors(t, "browser-ext.json", func(t *testing.T, in, out map[string]string) error {
+		switch in["op"] {
+		case "pair":
+			e, _ := ExtKeyFromSeed(unhex(t, in["e"]))
+			a, _ := ExtKeyFromSeed(unhex(t, in["a"]))
+			eqHex(t, "e_pk", e.Public(), out["e_pk"])
+			eqHex(t, "a_pk", a.Public(), out["a_pk"])
+			commit, _ := ExtCommit(e.Public(), unhex(t, in["n_e"]))
+			eqHex(t, "commit", commit, out["commit"])
+			th, _ := ExtTranscript(in["caller"], commit, a.Public(), unhex(t, in["n_a"]), e.Public(), unhex(t, in["n_e"]))
+			eqHex(t, "th", th, out["th"])
+			ce, ca, _ := ExtCodes(th)
+			if ce != out["code_e"] || ca != out["code_a"] {
+				t.Fatalf("codes %s %s", ce, ca)
+			}
+			shared, _ := a.Shared(e.Public())
+			eqHex(t, "shared", shared, out["shared"])
+			key, _ := ExtPairKey(shared, th)
+			eqHex(t, "key", key, out["key"])
+			return VerifyExtPairConfirm(key, unhex(t, in["id"]), th, unhex(t, out["confirm"]))
+		case "shared":
+			e, _ := ExtKeyFromSeed(unhex(t, in["e"]))
+			_, err := e.Shared(unhex(t, in["a_pk"]))
+			return err
+		case "session":
+			id := unhex(t, in["id"])
+			e2a, a2e, _ := ExtSessionKeys(unhex(t, in["key"]), id, in["caller"], unhex(t, in["n_e"]), unhex(t, in["n_a"]))
+			eqHex(t, "k_e2a", e2a, out["k_e2a"])
+			eqHex(t, "k_a2e", a2e, out["k_a2e"])
+			req, err := ExtOpen(e2a, ExtRequest, id, 1, unhex(t, out["request"]))
+			if err != nil {
+				return err
+			}
+			eqHex(t, "request", req, in["request_pt"])
+			res, err := ExtOpen(a2e, ExtResponse, id, 1, unhex(t, out["response"]))
+			if err != nil {
+				return err
+			}
+			eqHex(t, "response", res, in["response_pt"])
+			return nil
+		}
+		dir := ExtRequest
+		if in["dir"] == "response" {
+			dir = ExtResponse
+		}
+		var c uint64
+		for _, d := range in["c"] {
+			c = c*10 + uint64(d-'0')
+		}
+		_, err := ExtOpen(unhex(t, in["key"]), dir, unhex(t, in["id"]), c, unhex(t, in["box"]))
+		return err
+	})
+}

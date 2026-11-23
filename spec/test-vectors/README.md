@@ -31,6 +31,7 @@ breaks exactly one rule and names it.
 | `attachment.json` | Chunking and padding classes (04 §4) | dropped last chunk, wrong padding class, reordered chunks | 2 |
 | `share-link.json` | Share link with and without password (08 §2-§4), checked by `core/sharelink` and by the page | replayed meta and blob, changed expiry and view limit, stripped password flag, KDF parameter in the meta, changed or truncated blob, wrong or missing password, malformed fragments, unknown content key, non-zero pad | 2 |
 | `shamir.json` | Shamir split and combine over GF(2⁸) (12 §3), generated with independent table arithmetic | one share, duplicate index, index zero, unequal lengths | 3 |
+| `browser-ext.json` | Pairing (commitment, transcript, the two codes, X25519, pairing key, confirmation MAC) and session (keys, request and answer boxes) of the browser extension (14 BX-10, BX-14); checked by `core/crypto` and the extension (`extension/src/protocol/vectors.test.ts`) | small-order app key, box under another counter, direction or pairing id, modified box | 2 |
 | `request-link.json` | Request link (05 §13) | pin mismatch | 3 |
 
 Format:

@@ -1,6 +1,6 @@
 # Symbolon im Terminal (`symbolon`)
 
-Stand: Phase 1 (AP 1.4–1.6), Teilen (AP 2.5), Freigabe-Links (AP 2.7). Bei Widersprüchen gilt `spec/`. Der Client
+Stand: Phase 1 (AP 1.4–1.6), Teilen (AP 2.5), Freigabe-Links (AP 2.7), Datenexport, Konto löschen und Audit (AP 2.9). Bei Widersprüchen gilt `spec/`. Der Client
 behandelt den Server als Gegner: Alles, was der Server liefert, wird in `core/` geprüft, bevor es Zustand ändert
 (Rollback, Fork, fremde Schlüssel, zurückgehaltene Daten). Meldungen, die mit `SECURITY:` beginnen, bedeuten genau
 das: Der Server hat etwas vorgelegt, das nicht zu dem passt, was dieses Gerät schon gesehen hat. Dann nicht
@@ -88,6 +88,41 @@ symbolon status             # Synchronisation, Bestätigungsstatus, Hinweise
 und verankert danach alle Secrets-Tresore neu (03 AN-2). Bricht das Hochladen ab, setzt der nächste Aufruf die Rotation
 aus dem `journal` fort. `status` warnt vor unbestätigten Geräten, einer offenen Rotation, einem Fork und Geräten, die
 seit 7 Tagen nicht gesehen wurden (der Server könnte sie zurückhalten, 07 XC-4).
+
+## Datenexport, Konto löschen, Audit (spec 05 §15)
+
+```sh
+symbolon account export --out alice.sym                    # verschlüsselt (Standard), zeigt den Export-Code einmal
+symbolon account export --open alice.sym --out alice.json  # fragt nach dem Export-Code, schreibt JSON
+symbolon account export --plaintext --out alice.json       # unverschlüsselt, nur nach Eintippen von "plaintext"
+symbolon account delete                                    # fragt nach dem Handle, löscht das Konto endgültig
+symbolon vault audit home [--limit 50]                     # Abrufe eines Tresors, nur für dessen Admins
+```
+
+- **Export (EX-2…EX-4):** alles, was dieses Gerät entschlüsseln kann: jeder Tresor (persönlich, Secrets, geteilt)
+  mit der aktuellen Revision jedes Eintrags (ohne gelöschte), dazu die Metadaten, die der Server über das Konto
+  hält (`server_data`, EX-1: Autoritäten, Sitzungen, Maschinen, Mitgliedschaften, Freigabe-Links, die eigenen
+  Abrufe). Format `symbolon-export` Version 1 als JSON; TOTP-Secrets in Base32, Passkey-Schlüssel in Base64url,
+  Anhänge nur mit Name, Typ und Länge (Inhalte folgen mit AP 2.6). Verschlüsselt wird mit einem frischen
+  **Export-Code** (Format wie die Recovery-Codes, 130 Bit), der nur einmal angezeigt und nirgends gespeichert
+  wird; ohne ihn ist die Datei nicht zu öffnen. Ein selbst gewähltes Passwort gibt es bewusst nicht: Dafür bräuchte
+  es eine speicherharte Schlüsselableitung, die die zugelassenen Primitive nicht enthalten. Dateien werden mit 0600
+  angelegt und nie überschrieben. `server_data` ist eine Aussage des Servers und nicht prüfbar.
+- **Löschen (AD-1…AD-8):** nur auf einem bestätigten Gerät. Die CLI zeigt, was passiert, und verlangt den Handle.
+  Das Gerät signiert die Löschanfrage mit seiner Autorität über eine frische Server-Challenge; eine gestohlene
+  Sitzung allein reicht nicht. Die Löschung ist sofort und endgültig, ohne Wartefrist. Solange das Konto einziger
+  Admin eines Tresors mit weiteren Mitgliedern oder einziger Owner einer Organisation mit weiteren Mitgliedern ist,
+  lehnt der Server ab und die CLI nennt die Tresore und Organisationen: vorher übergeben (`share … --role admin`,
+  `org role … owner`) oder die anderen entfernen. Geteilte Tresore behalten, was das Konto geschrieben hat, und sein
+  Konto-Log, damit die anderen Mitglieder ihre Daten weiter prüfen können; alles andere löscht der Server. Danach
+  entfernt die CLI ihr Datenverzeichnis. Andere Geräte des Kontos können sich nicht mehr anmelden; ihre lokalen
+  Daten löscht man selbst. Vorher exportieren.
+- **Audit (AU-1…AU-6):** Der Server zeichnet jeden Abruf eines Eintrags, Anhangs und Umschlags auf (Zeit, Konto,
+  Gerät bzw. Maschine, Objekt), ohne Inhalt und ohne IP-Adressen, und löscht die Einträge nach der Aufbewahrungsfrist
+  des Betreibers (Standard 90 Tage). `vault audit` zeigt sie den Admins des Tresors, die neuesten zuerst, mit dem
+  Titel des Eintrags, wenn das Gerät ihn kennt. Wer Admin ist, steht im Tresor-Log und ist für alle Mitglieder
+  sichtbar. Die Einträge sind Aussagen des Servers: Ein bösartiger Server kann sie weglassen oder erfinden, und
+  Abrufe aus dem lokalen Cache eines Clients sieht er nicht.
 
 ## Einträge
 
@@ -264,4 +299,4 @@ symbolon share-link revoke 3fa2c1d4                        # mindestens 8 Hex-Zi
   unverankert und die Meldung nennt ihn (mögliche Fälschung durch die entfernte Autorität). Maschinen erhalten den
   neuen Schlüssel ebenfalls; Maschinen entziehen (`revoke` im Tresor-Log, `RevokeMachine`) bietet die CLI noch nicht
   an.
-- Kein Import/Export, kein Verlauf, keine Zwischenablage (AP 1.5, später).
+- Kein Import, kein Verlauf, keine Zwischenablage (AP 1.5, später). Export siehe oben (AP 2.9).

@@ -109,7 +109,7 @@ func TestAttachmentFlow(t *testing.T) {
 	expect(t, "commit again with another count", commit(alice, vault, att, 3), connect.CodeAborted)
 	expect(t, "chunk after commit", putChunk(alice, vault, item, att, 2, smallChunk), connect.CodeInvalidArgument)
 	for i, size := range []int{fullChunk, smallChunk} {
-		got, err := getChunk(bob, vault, att, uint32(i)) //nolint:gosec // G115: 0 or 1
+		got, err := getChunk(bob, vault, att, uint32(i))
 		if err != nil || len(got) != size {
 			t.Fatalf("chunk %d: %d bytes, %v", i, len(got), err)
 		}

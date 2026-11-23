@@ -129,7 +129,7 @@ func itemAttach(ctx context.Context, e *env, args []string) error {
 	if len(pos) != 2 {
 		return usageErr("item attach <item> <file>")
 	}
-	f, err := os.Open(pos[1])
+	f, err := os.Open(pos[1]) //nolint:gosec // G703: the file the user names to attach
 	if err != nil {
 		return err
 	}
@@ -182,7 +182,8 @@ func itemAttach(ctx context.Context, e *env, args []string) error {
 			return nil, err
 		}
 		q := *cp
-		q.Attachments = append(carried, *ref)
+		carried = append(carried, *ref)
+		q.Attachments = carried
 		return &q, nil
 	})
 	if err != nil {

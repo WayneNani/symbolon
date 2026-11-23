@@ -27,7 +27,7 @@ func (s *Session) PutChunk(ctx context.Context, vault, item, att sync.ID, index 
 		return sync.ErrInvalid
 	}
 	_, err := unary(ctx, s, s.svc.attach.PutAttachmentChunk, &symbolonv1.PutAttachmentChunkRequest{VaultId: vault[:],
-		ItemId: item[:], AttachmentId: att[:], Index: uint32(index), Chunk: chunk}) //nolint:gosec // G115: below 4096
+		ItemId: item[:], AttachmentId: att[:], Index: uint32(index), Chunk: chunk})
 	return err
 }
 
@@ -37,7 +37,7 @@ func (s *Session) CommitAttachment(ctx context.Context, vault, att sync.ID, chun
 		return sync.ErrInvalid
 	}
 	_, err := unary(ctx, s, s.svc.attach.CommitAttachment, &symbolonv1.CommitAttachmentRequest{VaultId: vault[:],
-		AttachmentId: att[:], Chunks: uint32(chunks)}) //nolint:gosec // G115: at most 4096
+		AttachmentId: att[:], Chunks: uint32(chunks)})
 	return err
 }
 
@@ -47,7 +47,7 @@ func (s *Session) GetChunk(ctx context.Context, vault, att sync.ID, index uint64
 		return nil, sync.ErrInvalid
 	}
 	res, err := unary(ctx, s, s.svc.attach.GetAttachmentChunk, &symbolonv1.GetAttachmentChunkRequest{VaultId: vault[:],
-		AttachmentId: att[:], Index: uint32(index)}) //nolint:gosec // G115: below 4096
+		AttachmentId: att[:], Index: uint32(index)})
 	if err != nil {
 		return nil, err
 	}

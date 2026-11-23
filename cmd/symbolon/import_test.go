@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -352,20 +351,16 @@ func TestImportExportFaults(t *testing.T) {
 	a.must("", "item", "add", "--type", "note", "--title", "existing")
 	csv := tempFile(t, "in.csv", []byte(importCSV))
 	pux := tempFile(t, "in.1pux", onePUX(t))
-	dir := t.TempDir()
-	n := 0
 	for _, f := range []fault{faultCall, faultSave, faultLoad, faultRead} {
 		freshSweep(t, f, base, func(w *world) result { return w.of(a).run("", "import", csv) })
 		freshSweep(t, f, base, func(w *world) result { return w.of(a).run("", "import", pux) })
 		freshSweep(t, f, base, func(w *world) result {
-			n++
-			return w.of(a).run("plaintext\n", "export", "--format", "csv", "--out", filepath.Join(dir, fmt.Sprintf("o%d", n)))
+			return w.of(a).run("plaintext\n", "export", "--format", "csv", "--out", filepath.Join(w.t.TempDir(), "o"))
 		})
 	}
 	// an item outside the schema is not exported
 	base.readAlienAt = 0
 	freshSweep(t, faultAlien, base, func(w *world) result {
-		n++
-		return w.of(a).run("plaintext\n", "export", "--format", "cxf", "--out", filepath.Join(dir, fmt.Sprintf("a%d", n)))
+		return w.of(a).run("plaintext\n", "export", "--format", "cxf", "--out", filepath.Join(w.t.TempDir(), "a"))
 	})
 }

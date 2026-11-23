@@ -74,8 +74,8 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   itself pass `--allow-private-key`, documented as dangerous (the agent never needs it). A device
   that sees a revocation or loses access to a vault drops the keys of that vault from the agent at the next sync
   (SA-19). Until the device sees the revocation (the server can withhold it, HD-9) loaded keys keep working. A
-  revocation never invalidates copies: the rotation list of konzept 7.4 names SSH keys with fingerprint and a hint
-  to update `authorized_keys`.
+  revocation never invalidates copies: the rotation list of konzept 7.4 (`unshare`, 05 §9 step 3) names SSH keys
+  with type, fingerprint and the authorized_keys line to remove, with the hint to replace the key.
 
 ## 3. Local settings (07, per device)
 

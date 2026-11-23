@@ -419,13 +419,11 @@ func confirmPrivateKey(e *env, allowed bool, what string) error {
 }
 
 // privateKeyAmong reports whether one of values is the value of an ssh-private-key field (S19): a value is checked,
-// not a field name, so a label, a kind or a "value" label that selects the key counts as well.
+// not a field name, so a label, a kind or a "value" label that selects the key counts as well. Field values are
+// never empty (items refuses them), so an empty value in values matches nothing.
 func privateKeyAmong(fields []items.Field, values ...string) bool {
 	for _, f := range fields {
 		if f.Kind != items.KindSSHPrivateKey {
-			continue
-		}
-		if f.Value == "" {
 			continue
 		}
 		if slices.Contains(values, f.Value) {

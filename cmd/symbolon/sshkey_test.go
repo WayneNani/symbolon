@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 )
 
 // sshFixtures is the directory of the test-only keys of core/crypto (generated with ssh-keygen).
@@ -349,4 +350,50 @@ func TestPrivateKeyRevealConfirmation(t *testing.T) {
 	a.fail(refused, "n\n", "share-link", "create", "laptop2", "--field", "ssh-private-key")
 	a.must("", "share-link", "create", "laptop2", "--field", "ssh-public-key")
 	a.must("", "share-link", "create", "laptop2", "--allow-private-key")
+}
+
+// TestUnshareRotationListSSHKeys (konzept 7.4, spec/09 SA-17): after a revocation the list of items to change names
+// every SSH key with type, fingerprint and the authorized_keys line to remove: derived from the private key (also
+// for an item in the trash), taken from the public key field (marked as not checked) when the passphrase is not
+// stored, and a placeholder for an item without a readable key. Other items stay a plain title.
+func TestUnshareRotationListSSHKeys(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a, b := w.cli(), w.cli()
+	a.initAccount("alice")
+	b.initAccount("bob")
+	a.must("", "org", "create", "fam")
+	joinOrg(a, b, "fam")
+	a.must("", "contact", "add", "bob")
+	a.must("", "vault", "create", "--shared", "ops")
+	out := a.must("", "ssh-key", "generate", "--vault", "ops", "--title", "deploy", "--comment", "ci@example.org")
+	line := keyLine(t, out)
+	a.must("", "ssh-key", "generate", "--vault", "ops", "--title", "old")
+	oldLine := keyLine(t, a.must("", "ssh-key", "public", "old", "--vault", "ops"))
+	a.must("y\n", "item", "rm", "old", "--vault", "ops")
+	locked := mustKey(t)
+	writeRaw(t, a, "ops", &items.Plain{Type: items.TypeSSHKey, Title: "locked", Fields: []items.Field{
+		{Kind: items.KindSSHPrivateKey, Value: locked.MarshalOpenSSH("", []byte("pp"))},
+		{Kind: items.KindSSHPublicKey, Value: locked.AuthorizedKey("locked@example.org")}}})
+	writeRaw(t, a, "ops", &items.Plain{Type: items.TypeSSHKey, Title: "broken", Fields: []items.Field{
+		{Kind: items.KindSSHPrivateKey, Value: "garbage"}}})
+	a.must("pw\n", "item", "add", "--vault", "ops", "--title", "mail", "--password")
+	a.must("", "share", "ops", "--with", "bob")
+
+	out = a.must("", "unshare", "ops", "--with", "bob")
+	k, err := crypto.ParseSSHPrivateKey([]byte(a.must("", "ssh-key", "export", "deploy", "--vault", "ops", "--yes")), nil)
+	noErr(t, err)
+	for _, want := range []string{
+		"  deploy: SSH key ssh-ed25519 " + k.Fingerprint() + "; replace it",
+		"authorized_keys on every host and account that accepts it:\n      " + line + "\n",
+		"  old: SSH key ssh-ed25519 SHA256:", "      " + oldLine + "\n",
+		"  locked: SSH key ssh-ed25519 " + locked.Fingerprint() + " (from the public key field, not checked",
+		"      " + locked.AuthorizedKey("locked@example.org") + "\n",
+		"  broken: SSH key (unreadable) (fingerprint unknown)", "(no public key; look for the key on your hosts)",
+		"  mail\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("rotation list lacks %q:\n%s", want, out)
+		}
+	}
 }

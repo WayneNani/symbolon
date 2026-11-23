@@ -336,7 +336,10 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   der Organisation und alle, die die Gruppe gesetzt oder die Mitglieder aufgenommen haben, als Kontakt angenommen
   sein (OL-4); nur „gesehene“ Konten genügen nicht.
 - **`unshare`** hängt `revoke` und `rotate` an: Neue Einträge sind für die Entfernten unlesbar (G7). Alles, was sie
-  vorher lesen konnten, listet der Befehl zum Ändern auf.
+  vorher lesen konnten, listet der Befehl zum Ändern auf. SSH-Schlüssel stehen dort mit Typ, Fingerabdruck und der
+  `authorized_keys`-Zeile, die auf jedem Host zu entfernen ist (ein Entzug macht eine Kopie des Schlüssels nicht
+  ungültig, nur ein neuer Schlüssel hilft). Ist die Passphrase nicht im Eintrag gespeichert, kommt die Zeile aus dem
+  Feld `ssh-public-key` und ist als ungeprüft markiert.
 - **`org remove`** entfernt ein Mitglied aus der Organisation, aber nicht aus Tresoren (OL-5): dafür `unshare`.
 - **Geteilte Tresore** erscheinen bei `vault list` mit „(shared with me)“ und werden bei jedem Befehl synchronisiert.
   Ein geteilter Tresor, der die Prüfung nicht besteht, wird mit Meldung übersprungen.

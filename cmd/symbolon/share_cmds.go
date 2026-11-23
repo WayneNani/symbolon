@@ -731,7 +731,7 @@ func cmdUnshare(ctx context.Context, e *env, args []string) error {
 	}
 	fmt.Fprintf(x.e.stdout, "Removed %s from %s; the vault key was rotated. New items are out of their reach.\n",
 		tg.description, pos[0])
-	var titles []string
+	var lines []string
 	for _, id := range changed {
 		rev, err := x.eng.Open(v, logs.ID(id))
 		if err != nil {
@@ -741,16 +741,48 @@ func cmdUnshare(ctx context.Context, e *env, args []string) error {
 		if err != nil || p.IsTombstone() || isDirectory(p) {
 			continue
 		}
-		titles = append(titles, p.Title)
+		lines = append(lines, rotationLine(p))
 	}
-	if len(titles) > 0 {
-		slices.Sort(titles)
+	if len(lines) > 0 {
+		slices.Sort(lines)
 		fmt.Fprintln(x.e.stdout, "They could read these items; change the secrets in them:")
-		for _, t := range titles {
-			fmt.Fprintf(x.e.stdout, "  %s\n", t)
+		for _, l := range lines {
+			fmt.Fprintf(x.e.stdout, "  %s\n", l)
 		}
 	}
 	return nil
+}
+
+// rotationLine is the entry of an item in the rotation list after a revocation (konzept 7.4). An SSH key is named
+// with its type and fingerprint and the authorized_keys line to remove (spec/09 SA-17): a revocation does not
+// invalidate a copy of the key, only a new key and removing the old one from every authorized_keys does.
+func rotationLine(p *items.Plain) string {
+	if p.Type != items.TypeSSHKey {
+		return p.Title
+	}
+	key, fp, line := sshIdentity(p)
+	return fmt.Sprintf("%s: SSH key %s %s; replace it (symbolon ssh-key generate) and remove this line from "+
+		"authorized_keys on every host and account that accepts it:\n      %s", p.Title, key, fp, line)
+}
+
+// sshIdentity returns key type, fingerprint and authorized_keys line of an ssh-key item. The key is derived from
+// the private key (SA-5) also for an item in the trash; for a key whose passphrase is not stored it comes from the
+// public key field, which is then marked as not checked. An item without a readable key yields placeholders.
+func sshIdentity(p *items.Plain) (string, string, string) {
+	q := *p
+	q.Trashed = 0
+	if k, err := q.SSHKey(); err == nil {
+		return k.Key.Type(), k.Key.Fingerprint(), k.Key.AuthorizedKey(k.Comment)
+	}
+	pub := fieldValueOf(p, items.KindSSHPublicKey)
+	blob, _, err := crypto.ParseSSHAuthorizedKey(pub)
+	if err != nil {
+		return "(unreadable)", "(fingerprint unknown)", "(no public key; look for the key on your hosts)"
+	}
+	fp, err := crypto.SSHFingerprint(blob)
+	invariant(err) // ParseSSHAuthorizedKey accepted the same blob
+	typ, _, _ := strings.Cut(pub, " ")
+	return typ, fp + " (from the public key field, not checked against the private key)", pub
 }
 
 // revokeTargets returns the active principals of a vault that a target names.

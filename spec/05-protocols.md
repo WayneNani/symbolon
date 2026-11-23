@@ -317,7 +317,11 @@ held the member's TKs. Grants and rotations always use the member's current iden
    principals.
 2. New revisions use the new epoch and fresh IKs (IK-1, IT-6). Old revisions stay readable for remaining members
    through their copy of old TKs.
-3. The UI lists items the removed principal could read ("should be changed"). G7 covers only new data.
+3. The UI lists items the removed principal could read ("should be changed"). G7 covers only new data. An SSH key
+   (09 SA-17) is listed with key type, SHA256 fingerprint and its authorized_keys line, with the hint to replace the
+   key and remove that line on every host that accepts it: the line is derived from the private key (also for an
+   item in the trash); when the passphrase is not stored it is taken from the public key field and marked as not
+   checked.
 
 Phase-2 details:
 

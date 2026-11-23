@@ -1,0 +1,341 @@
+(* ======================================================================
+   M9  Emergency access: Shamir k-of-n with waiting period and veto
+       (spec draft 1: 12 EA-1..EA-30; 02 §3 kind "emergency", §10 ops "shamir-share", "shamir-release";
+        03 §4 AL-13, AL-14; konzept 5.3, 7.7; OI-18)
+   ======================================================================
+
+   Protocol (12 §2-§5), k = 2 of n = 3 trustees T1, T2, T3:
+     Owner device D (active device authority), owner identity IO
+       S = random(32); em = random id; emergency authority keys = A9(S, em)
+       e  = add-authority({id: em, kind: "emergency", bundle: B_em, emergency: {threshold 2, wait,
+                           trustees: [T1, T2, T3]}})  signed by D                       (AL-13)
+       SC(D -> B_em, ctx {op: "ak", account, entry: H(e)}, {ak: AK})                      (AL-3)
+       for i: SC(IO -> T_i identity, ctx {op: "shamir-share", account, authority: em, entry: H(e),
+                                          index: x_i}, {share: Shamir(S)_i})          (EA-8)
+     Requester R (a trustee)
+       q = {account, authority: em, entry: H(e), requester: R's identity, nonce}  signed by R  (EA-12)
+     Approving trustee T (honest client, EA-15..EA-19)
+       opens its share (sender = IO at the entry, ctx exact); checks q: requester is a listed trustee
+       other than T, signature, names exactly this authority and entry; records its OWN first sight of q
+       (event Seen) and counts the waiting period on its OWN clock (phase 0 = waiting period). If the
+       owner's account log it validates shows the removal of em (the veto, EA-21), it stops. After the
+       waiting period (phase 1) it re-syncs the owner's log, checks again and only then releases:
+       SC(T -> R identity, ctx {op: "shamir-release", account, authority: em, request: H(q), index: x_T},
+          {share})
+     Requester R combines its own share and one release (EA-23): S' = combine; requires
+       kid(A9(S', em)) = the recorded kid; opens the AK envelope; signs the activation entry
+       add-authority(new device) with the emergency authority (AL-14).
+     Owner veto (EA-21): remove-authority(em) signed by D, then rotate: AK2 goes only to the authorities
+       active after the removal (here: D itself, kept locally, AL-6).
+
+   Adversary: the server (Dolev-Yao) PLUS the malicious trustee T3 (k - 1 = 1 trustees): T3's identity keys
+   are public, so the attacker opens T3's share and can request and release as T3. T1 and T2 are honest.
+   The attacker controls every message: it can withhold, delay, replay and forge, and it tells nobody the
+   time (the waiting period is a phase that only honest clocks end).
+
+   Properties
+     (E1) attacker(S)  ==> an honest trustee released its share to the malicious trustee      => true
+          (server + k-1 trustees learn nothing; a release to an honest requester stays secret)
+     (E2) attacker(AK) ==> same                                                                => true
+     (A1) the owner's honest device accepts an activation entry signed by the emergency authority only
+          if an honest trustee combined, or an honest trustee released to the malicious one   => true
+          (no activation without k trustees; authenticity of the activation entry)
+     (A2) an honest requester combines only for its own request                                => true
+     (Q1) an honest trustee accepts a request in T2's name only if T2 made it                  => true
+     (V1) within one approval, a veto the trustee saw (in or at the end of the waiting period)
+          and a release exclude each other                                                     => true
+     (V2) a veto the trustee accepts was signed by the owner                                    => true
+     (F1) the AK after the veto's rotation stays secret although S itself may leak            => true
+     (L1) documented limit: the server withholds the owner's veto from the trustees; a release
+          after the owner vetoed is reachable                                                  => false
+     (L2) consequence of L1 and of the k-1 malicious trustees' legitimate role: attacker(S)    => false
+     (S1) sanity k = 1: one share opens S                                                      => false
+     (S2) sanity server-held share: the owner seals one share to a key the server holds        => false
+     (S3) sanity no waiting period: release right after the request; a veto arrives too late  => false
+     (S4) sanity: the veto's rotation also seals AK2 to the removed emergency authority        => false
+     (R1) reachability: honest release, combination and accepted activation                   => reachable
+
+   Abstractions (see README)
+     - Shamir over GF(256) with k = 2: share(S, x) has no destructor of its own; combine succeeds exactly
+       for two shares of the same S with different indices (6 rules). One share alone reveals nothing (the
+       information-theoretic property of Shamir; tested with vectors and exhaustive checks in core/crypto).
+     - A9 derivation skgen/dkgen(S, em); HPKE with info binding; hybrid signature = one ideal signature;
+       SC as in M2/M4 (signature over ctx, sender, recipient and H(payload) inside HPKE).
+     - Trustee AccountRefs are represented by the trustees' identity public keys (pinned, verified,
+       EA-5); rotations of trustee identities are not modelled.
+     - The waiting period is ProVerif phase 0, its end phase 1: an honest client's own clock. The
+       attacker cannot end it early (no message does); S3 shows what a client that does not wait loses.
+       Several waiting periods and the trustee's persisted first sight across restarts are not modelled
+       (one bounded period); the high-water mark that keeps a veto the trustee once saw (FR-2) is not
+       modelled either, so V1 is stated per approval (session).
+     - The account log of the owner is folded into the signed add-authority and remove-authority
+       entries (M4 covers log validation); the rotation after the veto is the fresh AK2 that no envelope
+       carries to em.
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+type dkey.  type ekey.
+
+fun H(bitstring): bitstring.
+
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+(* total check used where a failed check must take the else branch *)
+fun vok(bitstring, pkey, bitstring): bool
+  reduc forall sk: skey, m: bitstring; vok(sign(sk, m), spk(sk), m) = true
+  otherwise forall s: bitstring, p: pkey, m: bitstring; vok(s, p, m) = false.
+
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring): bitstring.                 (* recipient, info, pt, coins *)
+reduc forall dk: dkey, info: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, hpke(epk(dk), info, pt, r)) = pt.
+
+(* A9: authority keys derived from the emergency secret and the authority id *)
+fun skgen(bitstring, bitstring): skey.
+fun dkgen(bitstring, bitstring): dkey.
+
+(* Shamir k = 2 over GF(256), indices x1, x2, x3 *)
+const x1, x2, x3: bitstring.
+fun share(bitstring, bitstring): bitstring.
+reduc forall s: bitstring; combine(share(s, x1), share(s, x2)) = s;
+      forall s: bitstring; combine(share(s, x2), share(s, x1)) = s;
+      forall s: bitstring; combine(share(s, x1), share(s, x3)) = s;
+      forall s: bitstring; combine(share(s, x3), share(s, x1)) = s;
+      forall s: bitstring; combine(share(s, x2), share(s, x3)) = s;
+      forall s: bitstring; combine(share(s, x3), share(s, x2)) = s.
+(* sanity S1: a "1-of-n" split, every share is S itself *)
+fun share1(bitstring, bitstring): bitstring.
+reduc forall s: bitstring, x: bitstring; open1(share1(s, x)) = s.
+
+const l_sc, l_log, l_req, op_ak, op_share, op_release: bitstring.
+const t_add_em, t_add_dev, t_remove, k2, wait: bitstring.
+free acct: bitstring.
+free em, emK1, emSrv: bitstring.                     (* authority ids: main scenario and sanity setups *)
+const t1n, t2n: bitstring.                                (* names of the honest trustees in events *)
+const once, many: bitstring.                              (* V1: the single approval instance vs. the others *)
+
+(* ---------- signcryption (01 §9) ---------- *)
+letfun sc(sks: skey, ekr: ekey, ctx: bitstring, pl: bitstring, r: bitstring) =
+  hpke(ekr, (l_sc, ctx, spk(sks), ekr), (pl, sign(sks, (l_sc, ctx, spk(sks), ekr, H(pl)))), r).
+
+(* ---------- principals ---------- *)
+free skD: skey [private].                                 (* owner's device authority *)
+free skIO: skey [private].                                (* owner's identity *)
+free skT1: skey [private].  free dkT1: dkey [private].    (* honest trustee 1 identity *)
+free skT2: skey [private].  free dkT2: dkey [private].    (* honest trustee 2 identity *)
+free skT3: skey.            free dkT3: dkey.              (* malicious trustee 3: keys public *)
+free dkSrv: dkey.                                         (* a key the server holds (sanity S2) *)
+free dkNone: dkey [private].                              (* no listed trustee: matches no requester key *)
+
+letfun trustees() = ((spk(skT1), epk(dkT1)), (spk(skT2), epk(dkT2)), (spk(skT3), epk(dkT3))).
+
+free S, Sk1, Ssrv: bitstring [private].               (* emergency secrets *)
+free AK, AK2, AK2b: bitstring [private].             (* account keys *)
+
+(* the emergency add-authority entry (AL-13): record with the derived bundle and the parameters *)
+letfun addEm(s: bitstring, id: bitstring) =
+  (l_log, acct, t_add_em, id, spk(skgen(s, id)), epk(dkgen(s, id)), trustees(), k2, wait).
+letfun removal(id: bitstring) = (l_log, acct, t_remove, id).
+
+(* ---------- events ---------- *)
+event Requested(bitstring, bitstring).                    (* honest requester name, H(request) *)
+event Seen(bitstring, pkey, bitstring).                   (* trustee, requester identity, H(request) *)
+event Release(bitstring, pkey).                           (* trustee, requester identity *)
+event SessionRelease(bitstring, bitstring, bitstring).    (* instance tag, log state seen during and at the end of the waiting period *)
+event VetoSeen0(bitstring, bitstring).                    (* instance tag, log state with the veto, during the period *)
+event VetoSeen1(bitstring, bitstring, bitstring).         (* instance tag, log states, the veto at the end *)
+event VetoAccepted(bitstring).                            (* authority id whose removal a trustee accepted *)
+event Veto(bitstring).                                    (* owner removed the emergency authority *)
+event Combined(bitstring, bitstring).                     (* honest requester, H(request) *)
+event AcceptActivation(pkey).                             (* owner device accepted add-authority(new device) *)
+event ReleaseNW(bitstring, bitstring).                    (* S3 *)
+event VetoSeenNW(bitstring, bitstring).                   (* S3 *)
+
+(* (E1) (E2) *)
+(* EXPECT: attacker_p1(S[]) ==> event(Release(t1n,spk(skT3[]))) || event(Release(t2n,spk(skT3[]))) => true *)
+query attacker(S) ==> event(Release(t1n, spk(skT3))) || event(Release(t2n, spk(skT3))).
+(* EXPECT: attacker_p1(AK[]) ==> event(Release(t1n,spk(skT3[]))) || event(Release(t2n,spk(skT3[]))) => true *)
+query attacker(AK) ==> event(Release(t1n, spk(skT3))) || event(Release(t2n, spk(skT3))).
+
+(* (A1) no activation without k trustees *)
+(* EXPECT: event(AcceptActivation(d)) ==> event(Combined( => true *)
+query d: pkey, t: bitstring, r: bitstring;
+  event(AcceptActivation(d)) ==> event(Combined(t, r)) || event(Release(t1n, spk(skT3))) || event(Release(t2n, spk(skT3))).
+(* (A2) *)
+(* EXPECT: ==> event(Requested(t, => true *)
+query t: bitstring, r: bitstring; event(Combined(t, r)) ==> event(Requested(t, r)).
+
+(* (Q1) request authenticity: no forged request in an honest trustee's name *)
+(* EXPECT: event(Seen(t1n,spk(skT2[]), => true *)
+query r: bitstring; event(Seen(t1n, spk(skT2), r)) ==> event(Requested(t2n, r)).
+
+(* (V1) a veto the trustee saw and a release exclude each other (per approval) *)
+(* EXPECT: not (event(VetoSeen0(once, => true *)
+query v: bitstring, w: bitstring; event(VetoSeen0(once, v)) && event(SessionRelease(once, v, w)) ==> false.
+(* EXPECT: not (event(VetoSeen1(once, => true *)
+query v: bitstring, w: bitstring; event(VetoSeen1(once, v, w)) && event(SessionRelease(once, v, w)) ==> false.
+(* (V2) veto authenticity *)
+(* EXPECT: ==> event(Veto( => true *)
+query e: bitstring; event(VetoAccepted(e)) ==> event(Veto(e)).
+
+(* (F1) the veto bounds the damage: AK2 after the rotation is secret, although S can leak (L2) *)
+(* EXPECT: not attacker_p1(AK2[]) => true *)
+query attacker(AK2).
+
+(* (L1) documented limit: a withheld veto *)
+(* EXPECT: not (event(Veto( => false *)
+query e: bitstring, t: bitstring, p: pkey; event(Veto(e)) && event(Release(t, p)) ==> false.
+(* (L2) *)
+(* EXPECT: not attacker_p1(S[]) => false *)
+query attacker(S).
+
+(* (S1) (S2) (S3) (S4) sanity *)
+(* EXPECT: not attacker_p1(Sk1[]) => false *)
+query attacker(Sk1).
+(* EXPECT: not attacker_p1(Ssrv[]) => false *)
+query attacker(Ssrv).
+(* EXPECT: not (event(VetoSeenNW( => false *)
+query t: bitstring, s: bitstring; event(VetoSeenNW(t, s)) && event(ReleaseNW(t, s)) ==> false.
+(* EXPECT: not attacker_p1(AK2b[]) => false *)
+query attacker(AK2b).
+
+(* (R1) reachability *)
+(* EXPECT: not event(Release(t2n,spk(skT1[]))) => false *)
+query event(Release(t2n, spk(skT1))).
+(* EXPECT: not event(Combined(t1n, => false *)
+query r: bitstring; event(Combined(t1n, r)).
+(* EXPECT: not event(AcceptActivation( => false *)
+query d: pkey; event(AcceptActivation(d)).
+
+(* ---------- roles ---------- *)
+
+(* Owner setup (EA-6..EA-9): entry, AK envelope to the emergency authority, one share envelope per trustee. *)
+let Owner() =
+  let e = addEm(S, em) in
+  new r0: bitstring; new r1: bitstring; new r2: bitstring; new r3: bitstring;
+  out(c, (e, sign(skD, e)));
+  out(c, sc(skD, epk(dkgen(S, em)), (op_ak, acct, H(e)), AK, r0));
+  out(c, sc(skIO, epk(dkT1), (op_share, acct, em, H(e), x1), share(S, x1), r1));
+  out(c, sc(skIO, epk(dkT2), (op_share, acct, em, H(e), x2), share(S, x2), r2));
+  out(c, sc(skIO, epk(dkT3), (op_share, acct, em, H(e), x3), share(S, x3), r3)).
+
+(* Owner veto (EA-21): on a request it learns of (server notification or out of band), it removes the
+   emergency authority and rotates; AK2 goes to no removed authority. *)
+let OwnerVeto() =
+  in(c, (q: bitstring, sq: bitstring));
+  let (=l_req, =acct, =em, he: bitstring, pkR: pkey, ekR: ekey, n: bitstring) = q in
+  event Veto(em);
+  out(c, (removal(em), sign(skD, removal(em)))).
+
+(* Sanity S4: a rotation that also seals the new AK to the removed emergency authority *)
+let OwnerBadRotation() =
+  new r: bitstring;
+  out(c, sc(skD, epk(dkgen(S, em)), (op_ak, acct, H(removal(em))), AK2b, r)).
+
+(* An honest trustee opens its share (EA-10): sender is the owner's identity, exact ctx. *)
+letfun openShare(dkT: dkey, x: bitstring, env: bitstring) =
+  let ctx = (op_share, acct, em, H(addEm(S, em)), x) in
+  let (sh: bitstring, sg: bitstring) = hpke_open(dkT, (l_sc, ctx, spk(skIO), epk(dkT)), env) in
+  let ok = verify(sg, spk(skIO), (l_sc, ctx, spk(skIO), epk(dkT), H(sh))) in sh.
+
+(* listed trustee identity (EA-13): the requester's bundle must be one of the record's trustees *)
+letfun listedEk(pkR: pkey) =
+  if pkR = spk(skT1) then epk(dkT1) else if pkR = spk(skT2) then epk(dkT2)
+  else if pkR = spk(skT3) then epk(dkT3) else epk(dkNone).
+
+(* Approving trustee (EA-15..EA-20). *)
+let Approver(tn: bitstring, skT: skey, dkT: dkey, x: bitstring, tag: bitstring) =
+  in(c, env: bitstring);
+  let sh = openShare(dkT, x, env) in
+  in(c, (q: bitstring, sq: bitstring));
+  let (=l_req, =acct, =em, =H(addEm(S, em)), pkR: pkey, ekR: ekey, n: bitstring) = q in
+  if pkR <> spk(skT) then
+  if ekR = listedEk(pkR) then
+  if verify(sq, pkR, q) then
+  event Seen(tn, pkR, H(q));
+  (* waiting period (phase 0): what the client validates of the owner's log meanwhile *)
+  in(c, (v: bitstring, sv: bitstring));
+  if v = removal(em) && vok(sv, spk(skD), v) then (event VetoAccepted(em); event VetoSeen0(tag, (v, sv)))
+  else (
+    phase 1;
+    (* end of the waiting period on the trustee's own clock: re-sync the owner's log, then release *)
+    in(c, (w: bitstring, sw: bitstring));
+    if w = removal(em) && vok(sw, spk(skD), w) then (event VetoAccepted(em); event VetoSeen1(tag, (v, sv), (w, sw)))
+    else (
+      new r: bitstring;
+      event SessionRelease(tag, (v, sv), (w, sw));
+      event Release(tn, pkR);
+      out(c, sc(skT, ekR, (op_release, acct, em, H(q), x), sh, r)))).
+
+(* Sanity S3: a trustee client without a waiting period releases at once; the owner's veto arrives later. *)
+let ApproverNoWait(tn: bitstring, skT: skey, dkT: dkey, x: bitstring) =
+  in(c, env: bitstring);
+  let sh = openShare(dkT, x, env) in
+  in(c, (q: bitstring, sq: bitstring));
+  let (=l_req, =acct, =em, =H(addEm(S, em)), pkR: pkey, ekR: ekey, n: bitstring) = q in
+  if pkR <> spk(skT) then
+  if ekR = listedEk(pkR) then
+  if verify(sq, pkR, q) then
+  new sid: bitstring;
+  event ReleaseNW(tn, sid);
+  in(c, (v: bitstring, sv: bitstring));
+  if v = removal(em) && vok(sv, spk(skD), v) then event VetoSeenNW(tn, sid).
+
+(* Honest requester (EA-12, EA-22..EA-25): requests, then combines its own share with one release, checks
+   the derived kid, opens the AK envelope and signs the activation entry with the emergency authority. *)
+let Requester(tn: bitstring, skT: skey, dkT: dkey, x: bitstring) =
+  in(c, env: bitstring);
+  let sh = openShare(dkT, x, env) in
+  new n: bitstring;
+  let q = (l_req, acct, em, H(addEm(S, em)), spk(skT), epk(dkT), n) in
+  event Requested(tn, H(q));
+  out(c, (q, sign(skT, q)));
+  phase 1;
+  in(c, (rel: bitstring, pkS: pkey, xo: bitstring));
+  if pkS <> spk(skT) then
+  if listedEk(pkS) <> epk(dkNone) then
+  let ctx = (op_release, acct, em, H(q), xo) in
+  let (osh: bitstring, sg: bitstring) = hpke_open(dkT, (l_sc, ctx, pkS, epk(dkT)), rel) in
+  if verify(sg, pkS, (l_sc, ctx, pkS, epk(dkT), H(osh))) then
+  let s2 = combine(sh, osh) in
+  if spk(skgen(s2, em)) = spk(skgen(S, em)) then
+  event Combined(tn, H(q));
+  in(c, akenv: bitstring);
+  let actx = (op_ak, acct, H(addEm(S, em))) in
+  let (ak: bitstring, sa: bitstring) = hpke_open(dkgen(s2, em), (l_sc, actx, spk(skD), epk(dkgen(s2, em))), akenv) in
+  if verify(sa, spk(skD), (l_sc, actx, spk(skD), epk(dkgen(s2, em)), H(ak))) then
+  new skN: skey;
+  let act = (l_log, acct, t_add_dev, spk(skN)) in
+  out(c, (act, sign(skgen(s2, em), act))).
+
+(* Another device of the owner validates the activation entry: add-authority(device) signed by the
+   emergency authority recorded in its validated log (AL-14). *)
+let OwnerDevice() =
+  in(c, (act: bitstring, sa: bitstring));
+  let (=l_log, =acct, =t_add_dev, dpk: pkey) = act in
+  if verify(sa, spk(skgen(S, em)), act) then
+  event AcceptActivation(dpk).
+
+(* Sanity S1 and S2: setups the spec forbids (k = 1; a share sealed to a key the server holds). *)
+let OwnerK1() =
+  new r1: bitstring; new r2: bitstring;
+  out(c, sc(skIO, epk(dkT1), (op_share, acct, emK1, x1), share1(Sk1, x1), r1));
+  out(c, sc(skIO, epk(dkT3), (op_share, acct, emK1, x3), share1(Sk1, x3), r2)).
+let OwnerServerShare() =
+  new r1: bitstring; new r2: bitstring; new r3: bitstring;
+  out(c, sc(skIO, epk(dkT1), (op_share, acct, emSrv, x1), share(Ssrv, x1), r1));
+  out(c, sc(skIO, epk(dkSrv), (op_share, acct, emSrv, x2), share(Ssrv, x2), r2));
+  out(c, sc(skIO, epk(dkT3), (op_share, acct, emSrv, x3), share(Ssrv, x3), r3)).
+
+process
+  out(c, (spk(skD), spk(skIO)));
+  Owner() | !OwnerVeto() | OwnerBadRotation() | (phase 1; !OwnerDevice())
+  | Approver(t1n, skT1, dkT1, x1, once)
+  | !Approver(t1n, skT1, dkT1, x1, many) | !Approver(t2n, skT2, dkT2, x2, many)
+  | !ApproverNoWait(t1n, skT1, dkT1, x1)
+  | !Requester(t1n, skT1, dkT1, x1) | !Requester(t2n, skT2, dkT2, x2)
+  | OwnerK1() | OwnerServerShare()

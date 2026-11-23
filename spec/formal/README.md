@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 8 min (M6 and M8 under 1 s each) (M3b ≈ 6 min, M4 ≈ 2 min, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6 and M8 under 1 s each) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -38,6 +38,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M6 | External share link (08, 05 §12) | `m6-share-link.pv` | done, all properties proved; offline guessing with link **and** ciphertext kept as the stated limit (W3); sanity attacks S1–S3 found as expected |
 | M7 | Request link (05 §12) | – | planned (before request links): secrecy given the fragment-pinned key; explicit non-property: sender authenticity |
 | M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, AT-1…AT-3, AP 2.6) | `m8-history-attachments.pv` | done, all properties proved; sanity attacks S1–S3 found as expected |
+| M9 | Emergency access: Shamir k-of-n, waiting period, veto (12, AP 3.6) | `m9-emergency-access.pv` | done, all properties proved; withheld veto kept as the stated limit (L1, L2); sanity attacks S1–S4 found as expected |
 
 ## Common abstractions and why they are adequate
 
@@ -314,6 +315,49 @@ OI-77 (content-addressed blob storage, 04 SY-6) changed no message and no check 
 of this model already stores every race loser next to the revision 1 that W chained and serves R whichever it
 likes, which is what an honest server now does too (it keys blobs by `(item, rev, H(blob))` and readers name the hash).
 The model was re-run unchanged after the change (all results as above).
+
+## M9 — emergency access (`m9-emergency-access.pv`)
+
+Protocol as in 12 §2–§7 with `k = 2` of `n = 3` trustees. The owner's device D appends the emergency authority (record
+with the derived bundle, `k`, the waiting period and the trustees' identity keys standing for their `AccountRef`s),
+seals AK to it and one Shamir share per trustee by SC from the owner's identity. A requester signs a request; an
+approving trustee opens its share, checks the request (listed trustee, not itself, signature, exact authority and
+entry), records its first sight, and validates the owner's log during the waiting period and again at its end; only
+without a removal of the emergency authority does it release its share by SC to the requester. The requester
+combines its own share with one release, checks the derived kid, opens the AK envelope and signs the activation
+entry `add-authority(new device)` with the emergency authority, which another owner device validates. The veto is
+the owner's `remove-authority` of the emergency authority followed by a rotation whose AK (`AK2`) goes to no removed
+authority. The attacker is the server **and** trustee T3 (`k − 1` trustees: T3's identity keys are public).
+
+| ID | Query | Result |
+|---|---|---|
+| E1 | `attacker(S) ==> Release(T1, T3) ∨ Release(T2, T3)`: the server and `k − 1` trustees learn the emergency secret only if an honest trustee released its share to the malicious one (a release to an honest requester stays secret) | true |
+| E2 | the same for the AK sealed to the emergency authority | true |
+| A1 | `AcceptActivation ==> Combined(t, r) ∨ Release(T1, T3) ∨ Release(T2, T3)`: an owner device accepts an activation entry only if an honest trustee combined or released (no activation without `k` trustees; authenticity of the activation entry) | true |
+| A2 | `Combined(t, r) ==> Requested(t, r)`: an honest requester combines only for its own request | true |
+| Q1 | `Seen(T1, T2, r) ==> Requested(T2, r)`: no request in an honest trustee's name | true |
+| V1 | within one approval, a removal the trustee validated during the waiting period or at its end excludes the release (two queries, per log state seen) | true |
+| V2 | `VetoAccepted(e) ==> Veto(e)`: a veto the trustee accepts was signed by the owner | true |
+| F1 | `attacker(AK2)`: the AK after the veto's rotation stays secret although `S` can leak (L2) | true |
+| L1 | documented limit: the server withholds the veto from a trustee, which releases after the owner vetoed | false (attack, as expected; 12 E3, 00) |
+| L2 | `attacker(S)`: reachable through L1 and through an honest release to the malicious trustee (the legitimate `k`-trustee case) | false (as expected) |
+| S1 | sanity `k = 1`: every share is `S` | false (attack, as expected) |
+| S2 | sanity: the owner seals one share to a key the server holds | false (attack, as expected) |
+| S3 | sanity: a trustee client without a waiting period releases at once; the owner's veto arrives too late | false (attack, as expected) |
+| S4 | sanity: the veto's rotation also seals the new AK to the removed emergency authority | false (attack, as expected) |
+| R1 | reachability of an honest release, a combination and an accepted activation | reachable |
+
+Model-specific choices: Shamir with `k = 2` is a constructor `share(S, x)` without a destructor and a `combine` that
+succeeds for two shares of the same secret with different indices (one share reveals nothing, the information-
+theoretic property tested in `core/crypto`). The waiting period is ProVerif phase 0 and its end phase 1: no message of
+the attacker ends it, which is what counting on the trustee's own clock from its own first sight achieves (EA-14,
+EA-15); S3 shows that without it a veto comes too late. ProVerif conflates replicated sessions that received the same
+messages, so V1 is stated for one non-replicated approver instance and carries the log states it saw; the high-water
+mark that keeps a once-seen veto across sessions (FR-2) is the freshness abstraction of M4, not modelled again. Trustee
+identities do not rotate; the owner's log is folded into the signed add-authority and removal (log validation: M3a,
+M4); several waiting periods, the server-side gates (EA-27, honest-server defence in depth) and the CF-5 confirmation
+of the activated device are not modelled. F1 holds by construction once no envelope carries `AK2` to the removed
+authority; S4 is its sanity check. The run takes about 2.5 min.
 
 ## Findings
 

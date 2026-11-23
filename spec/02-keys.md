@@ -1,12 +1,12 @@
 # 02 Keys
 
-Draft 1. The account is a **sigchain of authorities** (review C1): every device, every PRF passkey and every recovery
-code is an authority with its own key bundle. There is no single long-lived key that controls the account.
+Draft 1. The account is a **sigchain of authorities** (review C1): every device, every PRF passkey, every recovery
+code and the emergency secret of k-of-n trustees (phase 3, 12) is an authority with its own key bundle. There is no single long-lived key that controls the account.
 
 ## 1. Hierarchy
 
 ```
-authority (device | PRF passkey | recovery code)      each: Bundle (01 §7), listed in the account log (03 §4)
+authority (device | PRF passkey | recovery code | emergency)  each: Bundle (01 §7), listed in the account log (03 §4)
    │  SC envelope, ctx op "ak" (§10)
    ▼
 AK_e  account key, 32 B random, epoch e = account epoch
@@ -42,14 +42,15 @@ Identifiers are never derived from secret keys.
 ```
 AuthorityRecord = {
   id:      id,
-  kind:    "device" | "passkey" | "recovery",
+  kind:    "device" | "passkey" | "recovery" | "emergency",
   bundle:  Bundle,
   name:    bytes,                       # CAEAD(AK_e, "authority-name", {account, authority: id, epoch: e}, NFC UTF-8 name)
-  ?bind:   bytes(32),                   # §3.4; REQUIRED for passkey and recovery, absent for device
+  ?bind:   bytes(32),                   # §3.4; REQUIRED for passkey, recovery and emergency, absent for device
   ?credential_id: bytes,                # passkey only, 1…1023 bytes (WebAuthn credential id)
   ?synced: bool,                        # passkey only: WebAuthn backup-eligible flag at registration
   ?storage: "hardware" | "software",    # device only (§6)
-  ?set:    id, ?index: uint             # recovery only: code set and position 0…7
+  ?set:    id, ?index: uint,            # recovery only: code set and position 0…7
+  ?emergency: { threshold: uint, wait: uint, trustees: [AccountRef] }   # emergency only (12 §2, EA-2)
 }
 ```
 
@@ -63,6 +64,7 @@ the AK history chain (§5). Exactly the optional keys of the record's kind are p
 | device | `random(160)` | `Wrap(KEK_dev, "authority", …)` on the device only (§6, §11) | yes |
 | passkey | A9 from the PRF output (§3.2) | nowhere; re-derived at each use | no |
 | recovery | A9 from the 17-byte code secret (§3.3) | nowhere; on paper | no |
+| emergency | A9 from the 32-byte emergency secret `S` (12 EA-3) | nowhere; `S` exists only as Shamir shares held by trustees | no |
 
 A `rotate` entry needs a signer that keeps `AK'` in local state, so it MUST be signed by a device authority (03 §4).
 
@@ -115,7 +117,7 @@ authority that was ever active held AK0 and therefore the identity-0 key, so a r
 genesis with the genuine kid (formal finding F2, `spec/formal/README.md`). The genesis entry exists before any
 passkey or recovery record is added, so the hash is always available when the tag is created.
 
-- AB-1: `bind` is REQUIRED in records of kind passkey and recovery and absent for devices.
+- AB-1: `bind` is REQUIRED in records of kind passkey, recovery and emergency and absent for devices.
 - AB-2: a client that derives an authority from a secret MUST recompute `bind` over the account id and the genesis
   entry hash of the presented log and stop on mismatch (`logs.ErrBinding`) before opening any envelope. Clients
   (including fresh ones) also enforce AL-2 (an authority kid never equals an identity kid).
@@ -227,8 +229,10 @@ derives `KEK_dev` per authority id itself (`account.DeviceKEK`) once it has chos
 | `confirm` | `{op, account, entry: hash}` (`entry` = the unconfirmed device's `add-authority`) | an active device authority chosen by the user | the unconfirmed device authority | `{head: LogRef, handover: Handover}` | head confirmation (05 §3.1, 07 §4) |
 | `tk` | `{op, vault, epoch, principal: id}` | identity of a vault admin | identity of the account, or the machine bundle | `{first, tks}` (§9) | `grant`, `rotate` (03 §5) |
 
-Reserved for phase 3: `shamir-share` (emergency access). Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are
-removed.
+| `shamir-share` | `{op, account, authority: id, entry: hash, index: uint}` (`entry` = the emergency authority's add-authority) | the owner's identity at `entry` | the trustee's identity listed at position `index − 1` | `{share: bytes(32)}` | 12 EA-6, EA-8 |
+| `shamir-release` | `{op, account, authority: id, request: hash, index: uint}` (`request` = `request_hash`, 12 §4) | a listed trustee's identity | the requester's identity at the request's `ref` | `{share: bytes(32)}` | 12 EA-19, EA-24 |
+
+Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
 
 ## 11. Wrap and CAEAD associated data
 

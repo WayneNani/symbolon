@@ -34,6 +34,9 @@ ClientState = {
   ?outbox:     [ Followup ],                                        # pending follow-ups (05 SH-9), in order
   ?account_log: [ bytes ],                                          # the own account log's acknowledged entries
                                                                     #   from genesis, encoded (CS-13)
+  ?emergency:  [ { request: hash, owner: id, authority: id, seen: uint, released: bool } ],
+                                                                    # emergency requests this holder validated as
+                                                                    #   trustee: first sight on its own clock (12 EA-14)
   counter:     uint                                                 # write counter of this state file
 }
 Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope" | "machine-envelope" |
@@ -50,7 +53,7 @@ follow FR-1 like vault logs. A served org genesis other than the pinned one is a
 checked before the log is compared with the copy (likewise a served genesis kid of a pinned account, PN-3).
 
 Arrays are sorted by their first field and contain each id once (except `switches` and `outbox`, which keep their
-order). A follow-up's kind fixes its log kind (`org-member` follows org-log entries, the others vault-log entries). A zero `LogRef` (all-zero hash) means "nothing
+order; `emergency` is sorted by `request`). A follow-up's kind fixes its log kind (`org-member` follows org-log entries, the others vault-log entries). A zero `LogRef` (all-zero hash) means "nothing
 validated yet". `verified` is absent when the pin was never verified. The gossip entry whose `authority` is the
 holder itself records its own last upload (§7). Implemented in `core/sync` (`ClientState`, `DecodeState`).
 

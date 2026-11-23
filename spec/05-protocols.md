@@ -526,9 +526,12 @@ inside the payload).
 
 ## 14. Emergency access (phase 3)
 
-Shamir k-of-n (k ≥ 2) over a secret that unlocks a dedicated recovery authority, shares sent to trustees' identities by
-SC (op `shamir-share`, reserved), with a waiting time and a veto by the owner's devices. To be specified before AP 3.6
-(OI-18). Recovery delegates of draft 0 are removed (review H3).
+Specified in [12-emergency-access.md](12-emergency-access.md) (AP 3.6, OI-18 decided, model M9): Shamir k-of-n
+(k ≥ 2) over the secret of an emergency authority in the owner's account log, shares by SC to verified trustees
+(`shamir-share`), activation requests signed by a trustee, a waiting period counted by each trustee's own clock,
+releases by SC to the requester (`shamir-release`), combination only in the requester's client, the owner's veto as
+removal plus rotation, activation as recovery (§4) with the emergency authority. Server: `EmergencyService`
+(12 §8), migration 00013. Recovery delegates of draft 0 are removed (review H3).
 
 ## 15. Account deletion, data export and server audit (phase 2, AP 2.9, GDPR)
 
@@ -667,6 +670,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
 | M6 | Share link with password (§12, 08) | content secret against the server without `K_link`; with password the link alone is insufficient; recipient accepts only the sender's meta and content; no offline password guessing for the server alone or for a link holder facing an honest server (done, 08 §10) | before AP 2.7 |
 | M7 | Request link (§13) | submission secret against the server given the pinned `pk`; explicit non-property: sender authenticity | before request links (phase 3) |
 | M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, §4) | a reader accepts as history only the revisions the writer chained from its accepted revision (no swap, no reordering); attachment chunks cannot be reordered, truncated or mixed (done, `spec/formal/README.md`) | AP 2.6 |
+| M9 | Emergency access (§14, 12) | the emergency secret and AK stay secret against the server and `k − 1` trustees; no activation without `k` trustees; requests and the veto are authentic; a veto a trustee saw stops its release; the waiting period cannot be shortened by the server; sanity: `k = 1`, a server-held share and a client without waiting period are attacked; documented limit: a withheld veto (done, `spec/formal/README.md`) | AP 3.6 |
 
 ## 17. Server sessions (OI-9, OI-27, OI-28)
 

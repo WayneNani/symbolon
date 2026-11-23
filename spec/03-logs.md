@@ -118,12 +118,12 @@ authorities (never re-added), login-only credentials, `min_version`, `personal_v
 | Type | Body | Authorised signers (exactly) |
 |---|---|---|
 | `genesis` | `{account: id, identity: Bundle, authority: AuthorityRecord, ak_commit: hash, personal_vault: id, min_version: uint}` | the identity in the body **and** the authority in the body |
-| `add-authority` | `{authority: AuthorityRecord}` | one active authority |
-| `remove-authority` | `{authority: id}` | one active authority other than the removed one |
+| `add-authority` | `{authority: AuthorityRecord}` | one active authority; an emergency authority only for a device record (AL-14) |
+| `remove-authority` | `{authority: id}` | one active authority other than the removed one, not an emergency authority |
 | `rotate` | `{epoch: uint, ak_commit: hash, ak_prev: hash, identity: Bundle, identity_wrap: hash, personal_epoch: uint, reason: "removal" \| "recovery" \| "fork" \| "scheduled"}` | one active **device** authority **and** the new identity in the body |
-| `set-min-version` | `{min_version: uint}` | one active authority |
-| `add-credential` | `{credential_id: bytes, name: bytes}` | one active authority |
-| `remove-credential` | `{credential_id: bytes}` | one active authority |
+| `set-min-version` | `{min_version: uint}` | one active authority, not an emergency authority |
+| `add-credential` | `{credential_id: bytes, name: bytes}` | one active authority, not an emergency authority |
+| `remove-credential` | `{credential_id: bytes}` | one active authority, not an emergency authority |
 | `resolve-fork` | `{abandoned: LogRef}` | one **recovery** authority that is active now and was active in the state after `abandoned.seq − 1` |
 
 Hashes in bodies are `H(bytes)` of the referenced server-stored wrap blob. AK envelopes are not referenced by entries;
@@ -164,7 +164,15 @@ they name their entry instead (AK-3).
   X (LV-5, SR-1), and the following `rotate` gives `AK_{e+1}` only to authorities active after it. M4 proves both for clients that have
   seen the rotation (R1–R3); towards fresh clients a removed authority is contained by AL-12 and 07 §4 (finding F1).
 - AL-11 (notification, G9): clients notify the user on every `add-authority`, `remove-authority`, `rotate`,
-  `add-credential`, `set-min-version` and `resolve-fork`, naming the signing authority.
+  `add-credential`, `set-min-version` and `resolve-fork`, naming the signing authority; an `add-authority` signed by
+  an emergency authority is shown as "emergency access was used by your trustees" (12 EA-22).
+- AL-13 (emergency authorities, phase 3, 12 §2): a record of kind `emergency` carries `emergency` (and only `bind`
+  besides the common keys, AU-1) with `2 ≤ threshold ≤ len(trustees) ≤ 16`, `trustees` strictly ascending by account
+  id and never the log's own account, `wait` between 259 200 and 7 776 000 seconds; at most one emergency authority
+  is active; it is not added by an emergency authority.
+- AL-14 (emergency signer, phase 3): an emergency authority signs only `add-authority` of a record of kind `device`
+  (the activation entry, 12 EA-25). Any other entry it signs, or an addition of another kind, is
+  `logs.ErrUnauthorised`.
 - AL-12 (unconfirmed devices, formal finding F1): a device authority that joined through a passkey or recovery
   authority (not through pairing) appends nothing except its own `add-authority` until its head is confirmed (07 §4).
   Other clients cannot tell confirmed from unconfirmed devices from the log; the rule binds the device's own client.

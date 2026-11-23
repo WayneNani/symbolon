@@ -90,4 +90,9 @@ all of these.
   asserted by the server only (05 §15 AD-9, AU-6). A malicious server keeps what it was asked to delete, forges
   exports and audit records, or deletes an account unasked; it gains no key material and no client accepts anything
   because of them (a withheld signer log fails closed).
+- **Emergency access (12 §9 E3, E9; model M9 L1):** the waiting period is enforced by the trustees' own clocks, but
+  a veto travels through the server like every message: a server that withholds the owner's veto (or the request
+  from the owner) from trustees who never saw it gets an honest trustee's release once the trustee approves. The
+  defences are the trustee's out-of-band check before approving (EA-17), the threshold, and the rotation of the
+  veto, which bounds the loss to data up to the veto. `k` colluding trustees can always combine their shares.
 - **Availability:** the adversary can always deny service, including withholding envelopes and gossip.

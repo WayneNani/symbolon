@@ -21,8 +21,9 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
 | [09-ssh-agent.md](09-ssh-agent.md) | SSH keys in the vault and the read-only SSH agent (phase 2): limits for hostile key data, rules in the item, protocol subset, session binding, sign-data evaluation, sockets |
 | [10-health.md](10-health.md) | Password health (phase 2): weak, reused, exposed (HIBP with k-anonymity), old passwords, TOTP and passkey hints |
 | [11-import-export.md](11-import-export.md) | Import and export (phase 3): KDBX, 1pux, Bitwarden, CSV, CXF, PuTTY; sandboxed parser process, limits for hostile files, plaintext exports |
+| [12-emergency-access.md](12-emergency-access.md) | Emergency access (phase 3): Shamir k-of-n over an emergency authority, requests, waiting period on the trustees' clocks, veto by removal, combination in the requester's client, model M9 |
 | [harness.md](harness.md) | Malicious-server test harness |
-| [formal/](formal/README.md) | ProVerif models M1–M7 |
+| [formal/](formal/README.md) | ProVerif models M1–M9 |
 | [test-vectors/](test-vectors/README.md) | Test vector files and format |
 | [open-issues.md](open-issues.md) | Open and decided issues |
 
@@ -38,7 +39,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
   versions and algorithms; there is no negotiation (G5).
 - Rules are numbered by area (`CA-` CAEAD, `SG-` signatures, `BV-` bundles, `SC-` signcryption, `CD-` codes, `EN-`
   encoding, `AU-`/`PK-`/`RC-K`/`AB-` authorities, `AK-`, `ID-K`, `DV-`, `MK-`, `TK-`, `IK-`, `PN-`, `LV-` generic log,
-  `FR-` freshness, `SR-` signer resolution, `AL-` account log, `VL-` vault log, `OL-` org log, `AN-` anchoring, `QU-`
+  `FR-` freshness, `EA-` emergency access, `SR-` signer resolution, `AL-` account log, `VL-` vault log, `OL-` org log, `AN-` anchoring, `QU-`
   quorum, `IT-` items, `HD-` heads, `SY-` sync, `AT-` attachments, `PR-` pairing, `CF-` confirmation, `SL-` share
   links, `RL-` request links, `HE-` health, `SA-` SSH agent, `IE-` import and export, `CS-`/`UC-`/`HO-`/`MS-`/`XC-` client state). Tests, vectors and the attack matrix refer
   to these identifiers.

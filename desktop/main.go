@@ -24,6 +24,7 @@ import (
 	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/internal/vaultapp"
+	"github.com/WayneNani/symbolon/internal/version"
 )
 
 // assets is the UI bundle, copied from ui/dist-desktop by make desktop (frontend/dist holds only a placeholder in
@@ -35,6 +36,11 @@ var assets embed.FS
 func main() { os.Exit(run()) }
 
 func run() int {
+	// The self-test of the updater (spec/16 UP-13) runs "<binary> --version" before GTK starts.
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("symbolon-desktop " + version.Version)
+		return 0
+	}
 	dist, err := fs.Sub(assets, "frontend/dist")
 	if err == nil {
 		err = shell.CheckBundle(dist)
@@ -78,6 +84,7 @@ func run() int {
 			rt.start(ctx)
 			installGuard()
 			watchLock(ctx, app)
+			go checkUpdates(ctx, dir)
 		},
 		OnDomReady: func(context.Context) { installGuard() },
 		OnShutdown: func(context.Context) { app.Shutdown() },

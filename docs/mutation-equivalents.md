@@ -27,6 +27,8 @@ those packages as of that run; core/logs, core/sync and core/health re-run after
 | core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (637 mutants after AP 3.5, 3 timeouts counted as killed) | 7 |
 | core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.4 % (2536 mutants) | 40 (28 guards and error paths, 12 others; +3 flaky) |
 | core/emergency (AP 3.6) | 90.7 % (23 of 248) | 97.2 % | 6 |
+| core/tuf (AP 2.10, 2026-11-24) | 86.3 % (120 of 879) | 99.3 % (677 mutants) | 5 (+1 flaky) |
+| core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 99.4 % (170 mutants, one memory-killed) | 0 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -308,6 +310,34 @@ The other survivors are loop bounds that cannot be passed (`index < segments`, `
 `i < len(pt)` → `!=`), `n < blake2b.Size` → `<=` (BLAKE2b-512 and a 64-byte BLAKE2b are the same function),
 `i+0` → `i-0`, wiping the AES-KDF state, the salsa buffer growing earlier, and the random padding and line
 wrapping of the test writer `MarshalPPK`.
+
+### core/tuf (AP 2.10)
+
+The first run left 120 survivors. Redundant guards were removed (the length check before the hash check of a
+referenced file, the "role present" check before the role validation that refuses the zero role, the separate
+checks of the base64/hex/armor decoders' errors where a short decode fails later anyway, the format check that
+`ssh.PublicKey.Verify` repeats; the canonical encoder joins parts instead of testing for the first element), the
+signed data of an SSHSIG is now built from the blob's own fields (as OpenSSH does), so each field check is the one
+that refuses a forged field (`forgeSSHSIG` in `core/crypto/sshsig_test.go`), `roleKey` uses `slices.Contains`,
+`Latest` iterates in sorted order, and the tests add the
+missing boundaries (sizes exactly at the limit, mismatches in both directions, a root replayed under the next
+version, a snapshot rollback with the stored targets lost). Remaining, all equivalent:
+
+- client.go:177 #142 (`updateTimestamp`, `ts.Version == old.Version` → `<=`): the case `<` returned `ErrRollback`
+  one line before.
+- metadata.go:311 #372 (`validateRoot`, `len(m.Roles) > 5` → `!= 5`, flaky by map order): fewer roles always miss
+  one, which is the zero role and refused by `validateRole`.
+- metadata.go:320 #382 (`validateRoot`, release `Threshold > 1` → `!= 1`): threshold 0 was refused by
+  `validateRole`.
+- metadata.go:352 #419 (`validateMeta`, `len(m.Meta) > 1` → `!= 1`): an empty meta map yields the zero entry, refused
+  by its version.
+- metadata.go:386 #462 (`checkFileInfo`, `len(hashes) != 1` → `> 1`): without hashes `sha256Of` sees `""` and
+  refuses its length.
+- release.go:41 #544 (`versionPart`, `len(p) > 1` → `!= 1`): for `len(p) == 0` `HasPrefix(p, "0")` is false and
+  `ParseUint("")` fails.
+
+SSHSIG moved to `core/crypto/sshsig.go` (depguard: `x/crypto/ssh` only in core/crypto); its tests forge every field
+with a valid signature over it and emulate FIDO2 signatures (flags, counter).
 
 ### core/importer (AP 3.7)
 

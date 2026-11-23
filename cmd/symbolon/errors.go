@@ -8,6 +8,8 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tuf"
+	"github.com/WayneNani/symbolon/internal/update"
 )
 
 // hints explain the errors that mean an attack or a decision for the user. They are checked in order; the
@@ -31,6 +33,13 @@ var hints = []struct {
 	{account.ErrCode, "the recovery code is not valid for this account"},
 	{sync.ErrDeclined, "cancelled"},
 	{account.ErrUnacknowledged, "another device changed the account at the same time; run the command again"},
+	{tuf.ErrRollback, "SECURITY: the update mirror serves metadata older than this installation already trusts"},
+	{tuf.ErrExpired, "the update metadata has expired: the mirror is stale or withholds updates (freeze), or the clock is wrong"},
+	{tuf.ErrSignature, "SECURITY: update metadata without the required signatures"},
+	{tuf.ErrMismatch, "SECURITY: the update mirror serves files that do not match the signed metadata"},
+	{tuf.ErrTarget, "SECURITY: a downloaded release file does not match the signed metadata"},
+	{tuf.ErrRelease, "SECURITY: the release signature (SHA256SUMS.sig) does not verify"},
+	{update.ErrNotConfigured, "updates work in release builds that carry the trusted root (docs/release.md)"},
 }
 
 // describe returns the message for an error: a hint for known errors, followed by the error itself.

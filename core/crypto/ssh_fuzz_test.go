@@ -77,3 +77,21 @@ func FuzzVerifySSHSessionBind(f *testing.F) {
 		}
 	})
 }
+
+// FuzzSSHSIG: armors and signatures from the network never panic the decoder or the verifier.
+func FuzzSSHSIG(f *testing.F) {
+	k, err := GenerateSSHKey(SSHKindEd25519)
+	if err != nil {
+		f.Fatal(err)
+	}
+	sig := must(k.SignSSHSIG("symbolon-tuf", []byte("m")))
+	f.Add(ArmorSSHSIG(sig), sig)
+	f.Fuzz(func(t *testing.T, armored, blob []byte) {
+		if b, err := DecodeSSHSIGArmor(armored); err == nil {
+			if _, err := SSHSIGPublicKey(b); err != nil {
+				t.Fatal("decoded armor without a key")
+			}
+		}
+		_ = VerifySSHSIG(k.PublicBlob(), "symbolon-tuf", []byte("m"), blob)
+	})
+}

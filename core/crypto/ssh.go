@@ -18,9 +18,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// SSH keys (spec/09-ssh-agent.md). This file is the only place that uses golang.org/x/crypto/ssh (depguard): parsing
-// and generating private keys, the limits for hostile key data (SA-3), signing, the verification of session-bind
-// signatures (SA-12) and the classification of sign requests (SA-14).
+// SSH keys (spec/09-ssh-agent.md). This file and sshsig.go (SSHSIG of the updates, spec/16) are the only places that
+// use golang.org/x/crypto/ssh (depguard): parsing and generating private keys, the limits for hostile key data
+// (SA-3), signing, the verification of session-bind signatures (SA-12) and the classification of sign requests (SA-14).
 
 // Limits for key data from the vault (SA-3). A writer of the vault can put any bytes into an ssh-key item; these
 // bounds keep parsing one key below a few seconds of CPU and a few kilobytes of memory.

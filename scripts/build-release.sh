@@ -23,9 +23,24 @@ if [ -z "$toolchain" ]; then
   toolchain="go$(awk '$1 == "go" {print $2}' go.mod)"
 fi
 
+# SYMBOLON_VERSION (the release tag without "v"; release.yml and scripts/release-verify.sh set it) is embedded
+# into the client binary only (internal/version, read by `symbolon version` and the updater, spec/16). The server
+# binaries never get it, so they stay byte-identical to the ones of the image build, which does not set it.
+version="${SYMBOLON_VERSION:-}"
+case "$version" in
+  *[!0-9A-Za-z.-]*)
+    echo "build-release: SYMBOLON_VERSION may only contain 0-9, A-Z, a-z, '.' and '-'" >&2
+    exit 2
+    ;;
+esac
+
 # RELEASE_GOFLAGS may add flags that do not change the output (make passes -p=4).
 export GOTOOLCHAIN="$toolchain" CGO_ENABLED=0 GOFLAGS="-mod=readonly${RELEASE_GOFLAGS:+ $RELEASE_GOFLAGS}"
 mkdir -p "$out"
 for pkg in "$@"; do
-  go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$out/$(basename "$pkg")" "./$pkg"
+  ldflags='-s -w -buildid='
+  if [ "$pkg" = cmd/symbolon ] && [ -n "$version" ]; then
+    ldflags="$ldflags -X github.com/WayneNani/symbolon/internal/version.Version=$version"
+  fi
+  go build -trimpath -buildvcs=false -ldflags="$ldflags" -o "$out/$(basename "$pkg")" "./$pkg"
 done

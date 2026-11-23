@@ -1,0 +1,76 @@
+package update
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/WayneNani/symbolon/core/tuf"
+)
+
+// Prompter shows the dialogs of the desktop app's update flow.
+type Prompter interface {
+	// Ask asks a yes/no question; only an explicit yes returns true.
+	Ask(title, message string) bool
+	Inform(title, message string)
+	Warn(title, message string)
+}
+
+// alarming are the check failures the user must see: they mean an attack or a stale (frozen) mirror, not a
+// network problem.
+var alarming = []error{tuf.ErrRollback, tuf.ErrSignature, tuf.ErrMismatch, tuf.ErrExpired, tuf.ErrNoRoot}
+
+// Offer is the update flow of the desktop app (spec/16 UP-14): at most one automatic check per interval, none in a
+// Flatpak (flatpak updates it), none for a development build and none with SYMBOLON_UPDATE_CHECK=off. A newer
+// release is installed only after the user said yes, and only after the checks of Apply. exe returns the
+// resolved path of the running binary.
+func Offer(ctx context.Context, cfg Config, every time.Duration, exe func() (string, error), p Prompter) error {
+	u, err := New(cfg)
+	if err != nil {
+		return err
+	}
+	c := u.cfg
+	if c.Getenv("FLATPAK_ID") != "" {
+		return nil
+	}
+	if c.Getenv("SYMBOLON_UPDATE_CHECK") == "off" {
+		return nil
+	}
+	if _, err := tuf.ParseVersion(c.Current); err != nil {
+		return nil
+	}
+	if !Due(c.StateDir, c.Now(), every) {
+		return nil
+	}
+	if err := MarkChecked(c.StateDir, c.Now()); err != nil {
+		return err
+	}
+	st, err := u.Check(ctx)
+	if err != nil {
+		for _, a := range alarming {
+			if errors.Is(err, a) {
+				p.Warn("Update check failed", "The update metadata did not verify: "+err.Error()+
+					". Nothing was installed. If this persists, report it (SECURITY.md).")
+			}
+		}
+		return err
+	}
+	if !st.Available {
+		return nil
+	}
+	if !p.Ask("Update available", fmt.Sprintf("Symbolon %s is available (installed: %s). It is verified (TUF "+
+		"metadata, release signature, checksums) before it replaces this program. Install it now?", st.Latest, st.Current)) {
+		return nil
+	}
+	path, err := exe()
+	if err == nil {
+		err = u.Apply(ctx, st, path)
+	}
+	if err != nil {
+		p.Warn("Update failed", "The installed version is kept: "+err.Error())
+		return err
+	}
+	p.Inform("Update installed", fmt.Sprintf("Symbolon %s is installed. Restart the app to use it.", st.Latest))
+	return nil
+}

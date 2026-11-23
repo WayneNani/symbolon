@@ -1,0 +1,391 @@
+// Package update checks for and installs new releases of the client binaries (spec/16 §6): the TUF client of
+// core/tuf over HTTPS mirrors (untrusted), the release signature on SHA256SUMS, a download that must match its
+// target, and an atomic replacement of the running binary with a self-test before and after and a rollback.
+// Nothing is installed without the caller's (the user's) consent; the CLI asks, the desktop app shows a dialog.
+package update
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	_ "embed" // the shipped root
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/WayneNani/symbolon/core/tuf"
+)
+
+// shippedRoot is the trusted root built into the program (spec/16 UP-5). It is empty until the owner has run the
+// root ceremony (docs/release.md) and copied 1.root.json here; until then updates are not configured.
+//
+//go:embed trust/root.json
+var shippedRoot []byte
+
+// Defaults: the metadata on GitHub Pages (custom domain), the release files as GitHub release assets. Both are
+// mirrors: nothing they serve is trusted without the checks of spec/16.
+const (
+	DefaultMetadataURL = "https://updates.symbolon.tools/metadata/"
+	DefaultTargetsURL  = "https://github.com/WayneNani/symbolon/releases/download/"
+)
+
+// Errors.
+var (
+	ErrNotConfigured = errors.New("update: this build has no trusted update root")
+	ErrDevBuild      = errors.New("update: a development build is not updated; install a release")
+	ErrFlatpak       = errors.New("update: this is a Flatpak installation; update it with 'flatpak update'")
+	ErrNoUpdate      = errors.New("update: no newer release")
+	ErrSelfTest      = errors.New("update: the new binary failed its self-test; the installed one is kept")
+	ErrURL           = errors.New("update: mirror URLs must be https and end with /")
+	ErrTooLarge      = errors.New("update: download larger than announced")
+	ErrHTTP          = errors.New("update: unexpected HTTP status")
+)
+
+// Config configures an Updater.
+type Config struct {
+	// MetadataURL and TargetsURL are the mirrors (default DefaultMetadataURL, DefaultTargetsURL).
+	MetadataURL, TargetsURL string
+	// Root is the trusted root; nil means the shipped one.
+	Root []byte
+	// StateDir keeps the trusted metadata between runs (rollback protection, UP-7).
+	StateDir string
+	// Asset is the release asset of this program and platform, for example "symbolon_linux_amd64".
+	Asset string
+	// Program and Current are the name and the version of the running program; the self-test of a new binary
+	// expects "<Program> <version>" from "<binary> --version".
+	Program, Current string
+	// HTTP is the client for both mirrors (default: 60 s timeout per request, https redirects only).
+	HTTP *http.Client
+	// Now is the clock (default time.Now), Getenv the environment (default os.Getenv).
+	Now    func() time.Time
+	Getenv func(string) string
+	// SelfTest runs "<path> --version" and returns its output (default: exec with a 20 s timeout).
+	SelfTest func(ctx context.Context, path string) (string, error)
+}
+
+// Updater checks and applies updates.
+type Updater struct {
+	cfg Config
+}
+
+// New returns an Updater; ErrNotConfigured if there is no trusted root.
+func New(cfg Config) (*Updater, error) {
+	cfg.MetadataURL = or(cfg.MetadataURL, DefaultMetadataURL)
+	cfg.TargetsURL = or(cfg.TargetsURL, DefaultTargetsURL)
+	for _, u := range []string{cfg.MetadataURL, cfg.TargetsURL} {
+		if !mirrorURLOK(u) {
+			return nil, ErrURL
+		}
+	}
+	if cfg.Root == nil {
+		cfg.Root = shippedRoot
+	}
+	if len(bytes.TrimSpace(cfg.Root)) == 0 {
+		return nil, ErrNotConfigured
+	}
+	if cfg.HTTP == nil {
+		cfg.HTTP = &http.Client{Timeout: 60 * time.Second, CheckRedirect: httpsOnly}
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Getenv == nil {
+		cfg.Getenv = os.Getenv
+	}
+	if cfg.SelfTest == nil {
+		cfg.SelfTest = execVersion
+	}
+	return &Updater{cfg: cfg}, nil
+}
+
+func or(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a
+}
+
+func mirrorURLOK(u string) bool {
+	if !strings.HasPrefix(u, "https://") {
+		return false
+	}
+	return strings.HasSuffix(u, "/")
+}
+
+// httpsOnly refuses redirects to anything but https and more than 10 of them.
+func httpsOnly(req *http.Request, via []*http.Request) error {
+	if req.URL.Scheme != "https" {
+		return ErrURL
+	}
+	if len(via) >= 10 {
+		return errors.New("update: too many redirects")
+	}
+	return nil
+}
+
+// Status is the result of a check.
+type Status struct {
+	// Current is the running version ("dev" for a source build), Latest the newest release of the asset (zero if
+	// there is none).
+	Current string
+	Latest  tuf.Version
+	// Available: a release newer than the running version exists (never for a development build).
+	Available bool
+	// Metadata: versions of root, timestamp, snapshot, targets in use, and when the metadata expires.
+	Metadata [4]int64
+	Expires  time.Time
+
+	release tuf.Release
+	repo    *tuf.Repo
+}
+
+// Check refreshes the metadata and reports whether a newer release exists. It never installs anything.
+func (u *Updater) Check(ctx context.Context) (*Status, error) {
+	c := &tuf.Client{Remote: httpRemote{u.cfg.MetadataURL, u.cfg.HTTP}, Store: dirStore(u.cfg.StateDir),
+		Root: u.cfg.Root, Now: u.cfg.Now}
+	repo, err := c.Refresh(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st := &Status{Current: u.cfg.Current, Metadata: repo.Versions(), Expires: repo.Expires(), repo: repo}
+	rel, ok := repo.Latest(u.cfg.Asset)
+	if !ok {
+		return st, nil
+	}
+	st.Latest, st.release = rel.Version, rel
+	cur, err := tuf.ParseVersion(u.cfg.Current)
+	if err != nil {
+		return st, nil
+	}
+	// Never older or equal (UP-10): a mirror serving old metadata to a fresh installation cannot downgrade.
+	st.Available = cur.Less(rel.Version)
+	return st, nil
+}
+
+// Apply installs the release of a check over exe (the resolved path of the running binary): download and verify
+// SHA256SUMS, its signature and the binary (UP-11, UP-12), self-test the new binary, replace exe atomically
+// (keeping exe.previous) and self-test again, restoring the old binary if that fails (UP-13).
+func (u *Updater) Apply(ctx context.Context, st *Status, exe string) error {
+	if u.cfg.Getenv("FLATPAK_ID") != "" {
+		return ErrFlatpak
+	}
+	if _, err := tuf.ParseVersion(u.cfg.Current); err != nil {
+		return ErrDevBuild
+	}
+	if !st.Available {
+		return ErrNoUpdate
+	}
+	rel := st.release
+	sums, err := u.fetchTarget(ctx, rel.Sums)
+	if err != nil {
+		return err
+	}
+	sig, err := u.fetchTarget(ctx, rel.Sig)
+	if err != nil {
+		return err
+	}
+	if err := st.repo.VerifyRelease(rel, sums, sig); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(exe), "."+filepath.Base(exe)+".update-*")
+	if err != nil {
+		return fmt.Errorf("update: cannot write next to %s (install it where you can write, or use your package manager): %w", exe, err)
+	}
+	defer os.Remove(tmp.Name()) //nolint:errcheck // gone after a successful rename
+	err = u.download(ctx, rel.Asset, tmp)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return u.install(ctx, exe, tmp.Name(), rel.Version.String())
+}
+
+// fetchTarget downloads a small release file into memory and checks it against its target.
+func (u *Updater) fetchTarget(ctx context.Context, t tuf.Target) ([]byte, error) {
+	var b bytes.Buffer
+	if err := u.download(ctx, t, &b); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+// download streams a target into w, at most its length plus one byte, and checks length and SHA-256.
+func (u *Updater) download(ctx context.Context, t tuf.Target, w io.Writer) error {
+	body, err := open(ctx, u.cfg.HTTP, u.cfg.TargetsURL+t.Path)
+	if err != nil {
+		return err
+	}
+	defer body.Close() //nolint:errcheck // read-only
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(body, t.Length+1))
+	if err != nil {
+		return err
+	}
+	var sum [sha256.Size]byte
+	copy(sum[:], h.Sum(nil))
+	return t.Check(n, sum)
+}
+
+// install replaces exe with the verified file tmp (UP-13).
+func (u *Updater) install(ctx context.Context, exe, tmp, version string) error {
+	info, err := os.Stat(exe)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, info.Mode().Perm()|0o100); err != nil {
+		return err
+	}
+	if err := u.selfTest(ctx, tmp, version); err != nil {
+		return err
+	}
+	prev := exe + ".previous"
+	if err := removeIfExists(prev); err != nil {
+		return err
+	}
+	if err := os.Link(exe, prev); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, exe); err != nil {
+		return err
+	}
+	if err := u.selfTest(ctx, exe, version); err != nil {
+		if rerr := os.Rename(prev, exe); rerr != nil {
+			return fmt.Errorf("%w; restoring %s from %s failed: %w", err, exe, prev, rerr)
+		}
+		return err
+	}
+	return nil
+}
+
+func removeIfExists(path string) error {
+	err := os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (u *Updater) selfTest(ctx context.Context, path, version string) error {
+	out, err := u.cfg.SelfTest(ctx, path)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrSelfTest, err)
+	}
+	if strings.TrimSpace(out) != u.cfg.Program+" "+version {
+		return fmt.Errorf("%w: it reports %q", ErrSelfTest, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+func execVersion(ctx context.Context, path string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "--version") //nolint:gosec // G204: the verified release binary
+	cmd.Env = []string{}
+	out, err := cmd.Output()
+	return string(out), err
+}
+
+// open GETs url and returns the body of a 200 response; 404 is tuf.ErrNotFound.
+func open(ctx context.Context, client *http.Client, url string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusOK {
+		return resp.Body, nil
+	}
+	resp.Body.Close() //nolint:errcheck,gosec // discarded
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, tuf.ErrNotFound
+	}
+	return nil, fmt.Errorf("%w %d for %s", ErrHTTP, resp.StatusCode, url)
+}
+
+// httpRemote is a metadata mirror.
+type httpRemote struct {
+	base   string
+	client *http.Client
+}
+
+// Fetch implements tuf.Remote.
+func (h httpRemote) Fetch(ctx context.Context, name string, limit int64) ([]byte, error) {
+	body, err := open(ctx, h.client, h.base+name)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close() //nolint:errcheck // read-only
+	b, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, ErrTooLarge
+	}
+	return b, nil
+}
+
+// dirStore keeps the trusted metadata in a directory (0700, files 0600, written by rename).
+type dirStore string
+
+// Load implements tuf.Store.
+func (d dirStore) Load(name string) ([]byte, error) {
+	return os.ReadFile(filepath.Join(string(d), name))
+}
+
+// Save implements tuf.Store.
+func (d dirStore) Save(name string, data []byte) error {
+	if err := os.MkdirAll(string(d), 0o700); err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(string(d), name), data)
+}
+
+// writeFile writes data to path through a temporary file and a rename.
+func writeFile(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) //nolint:errcheck // gone after the rename
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
+// Due reports whether an automatic check is due: none recorded in stateDir, or the last one at least every ago.
+func Due(stateDir string, now time.Time, every time.Duration) bool {
+	b, err := os.ReadFile(filepath.Join(stateDir, "last-check"))
+	if err != nil {
+		return true
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+	if err != nil {
+		return true
+	}
+	return now.Sub(t) >= every
+}
+
+// MarkChecked records an automatic check at now.
+func MarkChecked(stateDir string, now time.Time) error {
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(stateDir, "last-check"), []byte(now.UTC().Format(time.RFC3339)+"\n"))
+}

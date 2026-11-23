@@ -1,0 +1,187 @@
+# 16 Updates and release trust (phase 2, AP 2.10)
+
+Draft 1. How a Symbolon client learns that a new release exists and installs it without trusting the server that
+delivers it, the CI that builds it, or a single key. It builds on the release pipeline of AP 1.10 (reproducible build,
+cosign, offline signature of `SHA256SUMS` with a FIDO2 key, `docs/betrieb.md` "Release") and adds The Update Framework
+(TUF 1.0) for freshness, rollback and key rotation. Implementation: `core/tuf` (verifier, strict package),
+`core/crypto/sshsig.go` (SSHSIG), `internal/update` (download and installation), `internal/tufrepo` and
+`cmd/symbolon-tuf` (repository tooling), `.github/workflows/tuf.yml` (online roles). Ceremonies: `docs/release.md`.
+
+Rules are numbered UP-1… .
+
+## 1. Goals and threat model
+
+The adversary controls the network, every mirror of the metadata and the release files (GitHub Pages, GitHub release
+assets, a custom domain), and may compromise the CI (GitHub Actions) including every secret it holds. It may also
+hold one offline key (a lost or stolen security key with its PIN).
+
+Goals:
+
+- **U1 (authenticity):** a client installs only a binary that the owner approved: its hash is listed by the offline
+  targets role and by `SHA256SUMS` signed with the offline release key. **A compromised CI alone cannot ship a
+  version** (decision of 2026-11-22, `docs/entscheidungen.md` "Release-Vertrauen").
+- **U2 (no rollback):** a client never installs a version older than or equal to the running one, and never accepts
+  metadata older than metadata it has seen (also against a mirror that replays old, validly signed metadata).
+- **U3 (no indefinite freeze):** a mirror that withholds new metadata is detected within the lifetime of the
+  timestamp (1 day): the client reports expired metadata instead of "up to date".
+- **U4 (no mix and match):** a client uses only metadata that the current snapshot and timestamp bind together.
+- **U5 (key compromise is recoverable):** every key can be rotated by the root role; the root role needs 2 of 3
+  offline keys, so one lost or stolen key neither stops updates nor lets anyone change the root.
+- **U6 (consent):** nothing is installed without the user's explicit yes (CLI prompt, desktop dialog) or an explicit
+  `--yes`; there are no silent updates.
+
+Not goals: protection against the owner's decision (a malicious release signed by the owner is out of scope, as in
+00 G-limits), and confidentiality of the fact that a client checks for updates (the mirror sees the request; the
+check sends no identifier).
+
+## 2. Roles and keys
+
+| Role | Keys | Threshold | Where | Signs | Lifetime (expires) |
+|---|---|---|---|---|---|
+| root | 3 FIDO2 credentials (`ssh:symbolon-tuf-root`), one per YubiKey | 2 | offline, owner | root metadata (all keys and thresholds) | 1 year |
+| targets | FIDO2 credentials (`ssh:symbolon-tuf-targets`) on 2 YubiKeys | 1 | offline, owner | hashes and lengths of the release files | 90 days |
+| snapshot | 1 Ed25519 file key (the online key) | 1 | CI secret, environment `tuf-online` | version and hash of targets | 7 days |
+| timestamp | the same online key | 1 | CI secret, environment `tuf-online` | version and hash of snapshot | 1 day |
+| release | the keys of `release/allowed_signers` (`ssh:symbolon-release`, primary and backup YubiKey) | 1 | offline, owner | `SHA256SUMS` of a release (the existing offline signature) | — |
+
+- UP-0 (decision): **targets is offline.** The CI never holds a key of root, targets or release. With the online key
+  alone an attacker can only re-sign snapshot and timestamp, i.e. re-publish targets the owner signed (freeze until
+  the next timestamp would expire, replay of older targets: refused by UP-7, downgrade: refused by UP-10). A
+  threshold "CI and offline" for targets was rejected: it would add a CI key without adding protection against the
+  CI (the offline key is required either way) and would make a CI outage block releases.
+- The release role is not a TUF role: it lists the keys that sign `SHA256SUMS` (namespace `symbolon-release`), so the
+  keys in `release/allowed_signers` are also anchored in the root (rotation by the root ceremony, UP-6). Its threshold
+  is 1 (one `SHA256SUMS.sig` per release); a threshold above 1 is refused (OI-163 to raise it).
+- The root and targets credentials MAY be on the same YubiKeys as the release credentials but MUST be separate
+  FIDO2 credentials (`-O application=ssh:symbolon-tuf-root`, `…-targets`); all are generated with
+  `ssh-keygen -t ed25519-sk -O verify-required` so that every signature needs the PIN and a touch.
+
+## 3. Metadata format
+
+TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no negotiation):
+
+- UP-1 (mirrors): every byte from a mirror is untrusted. A client MUST NOT act on anything it fetched before the
+  checks of §5 passed. Mirrors are configurable (`SYMBOLON_UPDATE_URL`, `SYMBOLON_UPDATE_TARGETS_URL`) and MUST be
+  `https`; redirects only to `https`.
+- UP-2 (limits): `N.root.json` ≤ 64 KiB, `timestamp.json` ≤ 16 KiB, a snapshot ≤ 64 KiB and targets ≤ 4 MiB (fetched
+  with exactly the length their reference names), at most 256 root rotations per refresh, 32 keys per root, 16 per
+  role, 32 signatures per file, 8192 targets, a target ≤ 1 GiB, `SHA256SUMS` ≤ 64 KiB, `SHA256SUMS.sig` ≤ 4 KiB.
+- UP-3 (encoding): a file is `{"signatures":[{"keyid","sig"}],"signed":{…}}`. `signed` is decoded strictly (unknown
+  fields refused, trailing data refused, integers only, `expires` exactly `YYYY-MM-DDTHH:MM:SSZ`, `spec_version`
+  `1.x`), and signatures are verified over the **canonical JSON of the decoded value** (OLPC canonical form as in TUF:
+  sorted keys, no whitespace, only `"` and `\` escaped). What is verified is exactly what is used; duplicate keys
+  or case variants in the received bytes cannot change the meaning. A new field therefore needs clients that know
+  it before metadata uses it.
+- UP-4 (keys and signatures): key types `ssh-ed25519` and `sk-ssh-ed25519@openssh.com`, scheme `sshsig-sha512`,
+  `keyval.public` = base64 of the SSH wire encoding. Key id = hex SHA-256 of the canonical JSON of the key object; a
+  root whose key ids do not match is refused. `sig` = hex of an SSHSIG blob (OpenSSH `PROTOCOL.sshsig`, what
+  `ssh-keygen -Y sign` writes) over the canonical `signed` bytes, namespace **`symbolon-tuf`**, hash `sha512`, empty
+  reserved field, naming the signing key. FIDO2 signatures MUST carry user presence **and** user verification
+  (flags 0x01 and 0x04). Target paths: 1–255 bytes, segments of `a-z A-Z 0-9 . _ -`, no empty, `.` or `..`
+  segment; release files are `v<MAJOR>.<MINOR>.<PATCH>/<asset>` with the asset names of the release
+  (`symbolon_linux_amd64`, `SHA256SUMS`, …). Hashes: exactly one, `sha256`.
+- Roots set `consistent_snapshot: true` and define exactly the roles root, timestamp, snapshot, targets and release.
+  Metadata files are fetched as `N.root.json`, `timestamp.json`, `N.snapshot.json`, `N.targets.json`; release files
+  are fetched by their target path below the targets URL (GitHub release downloads, without a hash prefix: the paths
+  contain the version and are immutable, and every file is checked against its target anyway).
+- Versions of snapshot and timestamp are the Unix time of their signing (they only grow, the CI keeps no counter).
+
+## 4. Repository and publication
+
+- Offline files (`N.root.json`, `N.targets.json`) live in the repository under `release/tuf/`, added by reviewed pull
+  requests (CODEOWNERS). The workflow `tuf` (environment `tuf-online`) builds the site from them: every root, the
+  newest targets, a new snapshot and timestamp signed with the online key, and checks the site with the client
+  workflow of §5 (shipped root = `1.root.json`) before it deploys it to GitHub Pages. It runs on every change of
+  `release/tuf/` on the default branch and daily (timestamp lifetime 1 day, re-signed every day).
+- The site is served at `https://updates.symbolon.tools/metadata/` (GitHub Pages with a custom domain, OI-164); the
+  release files are the assets of the GitHub release.
+
+## 5. Client workflow (`core/tuf`, `Client.Refresh`)
+
+The clock is read once per refresh. Each newly trusted file is stored before the next step; any failure stops the
+refresh and nothing derived from it is used.
+
+1. UP-5 (trusted root): the trusted root is the newer (higher version) of the stored root and the root **shipped
+   with the program** (`internal/update/trust/root.json`, set at the root ceremony); each counts only if it is valid
+   and signed by the threshold of its own root role. Without either the client reports "not configured".
+2. UP-6 (root rotation): fetch `N+1.root.json` until there is none (at most 256 times). Each new root MUST be signed
+   by the threshold of the **trusted** root's root role **and** of its **own** root role, and MUST have exactly
+   version N+1. After the loop the root MUST NOT be expired. Rotated timestamp or snapshot keys need no special
+   step: stored timestamp and snapshot no longer verify under the new root and count as absent, which recovers from
+   a fast-forward attack with a compromised online key.
+3. Timestamp: fetch `timestamp.json`, verify with the timestamp role. UP-7 (rollback): against the stored timestamp
+   (if it verifies), the version MUST NOT be lower and the referenced snapshot version MUST NOT be lower; an equal
+   version keeps the stored file. UP-8 (freeze): the timestamp in use MUST NOT be expired.
+4. Snapshot: the stored snapshot is used if it matches the timestamp's reference (SHA-256), else
+   `<version>.snapshot.json` is fetched with exactly the referenced length. UP-9 (mix and match): its SHA-256 MUST
+   match the reference and its own version MUST equal the referenced version. Threshold of the snapshot role; UP-7:
+   version and referenced targets version not lower than the stored snapshot's; UP-8: not expired.
+5. Targets: the same with the snapshot's reference, the targets role, and UP-7 against the stored targets.
+6. A stored file that is missing or does not verify under the current root counts as absent (it never blocks an
+   update and never weakens the checks of the files that do verify).
+
+## 6. Release selection and installation (`internal/update`)
+
+- UP-10 (selection): the newest release of an asset is the highest version `v` for which the targets list
+  `v/<asset>`, `v/SHA256SUMS` and `v/SHA256SUMS.sig`. It is offered only if it is **newer than the running
+  version**; a development build (version `dev`) is never updated. A fresh installation served old metadata
+  therefore cannot be downgraded.
+- UP-11 (targets): every downloaded file MUST have exactly its target's length (the download stops at length + 1)
+  and SHA-256.
+- UP-12 (release signature): `SHA256SUMS.sig` MUST verify as SSHSIG in namespace `symbolon-release` over
+  `SHA256SUMS` with a key of the root's release role (FIDO2 flags as UP-4), and `SHA256SUMS` (strict `sha256sum`
+  format, no name twice) MUST list the asset with the target's SHA-256. This is the signature an operator checks with
+  `ssh-keygen -Y verify -f release/allowed_signers …`; reproducibility is what the owner checked before signing it
+  (`scripts/release-verify.sh`). cosign and the SLSA provenance are not checked by the client (they would add the
+  Sigstore stack); they stay for operators and auditors (OI-165).
+- UP-13 (installation): the verified binary is written next to the running one (same directory, so the rename is
+  atomic), gets the old mode, and MUST pass a self-test (`<binary> --version` prints `<program> <version>`) before it
+  replaces anything. The old binary is kept as `<binary>.previous` (hard link), the new one is renamed over the old
+  one, and the self-test runs again; if it fails, `<binary>.previous` is renamed back. A binary the user cannot write
+  (a package manager's, `/usr/bin`) is not touched: the user is told to update through the package manager.
+- UP-14 (consent): `symbolon update check` only reports. `symbolon update apply` asks `[y/N]` (anything but `y` is
+  no; `--yes` for scripts). The desktop app checks at most once a day, 30 s after the start (`SYMBOLON_UPDATE_CHECK=off`
+  disables it), asks in a dialog and installs only after "Yes"; the new version runs after a restart. Failures that
+  mean an attack or a stale mirror (rollback, signature, mismatch, expired) are shown, network failures only logged.
+  The core is never replaced silently.
+
+## 7. Update channels per platform
+
+| Platform | Channel | Who verifies | Status |
+|---|---|---|---|
+| CLI, Linux amd64/arm64 | GitHub release asset `symbolon_linux_<arch>`, `symbolon update` | §5, §6 | implemented |
+| Desktop, Linux (binary) | asset `symbolon-desktop_linux_amd64`, dialog | §5, §6 | client implemented; the release pipeline does not build the desktop binary yet (OI-160) |
+| Desktop, Linux (Flatpak) | own Flatpak repository or bundle, later Flathub | Flatpak (OSTree GPG signature of the repository) | manifest `packaging/flatpak/`; no in-app update in the sandbox (`FLATPAK_ID` set: check and apply skipped); OI-161 |
+| Desktop, macOS / Windows | notarised DMG / Authenticode-signed MSI with the same TUF client | §5, §6 + platform signature | OI-166, OI-167 (accounts and certificates) |
+| Android | F-Droid or an own F-Droid repository first (reproducible APK), Play later | the store / the APK signature key | OI-90 |
+| Browser extensions | the stores (Chrome Web Store, AMO, Edge) | the stores | OI-168 |
+| Server | container image by digest, `docs/betrieb.md` "Upgrade" | operator (cosign, offline signature) | unchanged; no auto-update of servers |
+
+## 8. Key rotation and compromise
+
+- Root keys: a new root version with the new key set, signed by 2 old and 2 new root keys (UP-6). A lost YubiKey:
+  rotate with the two remaining ones. Two lost: updates continue (targets and online keys still valid) until the
+  root expires; then only a new program with a new shipped root helps (documented in `docs/release.md`).
+- Targets or release key: new root version listing the new key (root ceremony); the next targets version is signed
+  with it.
+- Online key (CI compromised): new root version with a new online key. Clients that accepted fast-forwarded
+  timestamps or snapshots recover automatically (§5 step 2).
+- Expiry as a dead man's switch: without a new timestamp a client stops after 1 day, without a renewed targets after
+  90 days, without a renewed root after a year ("metadata expired"); the owner renews targets and root in time
+  (`symbolon-tuf renew`, reminder in `docs/release.md`).
+
+## 9. Tests
+
+`core/crypto` (SSHSIG, strict): every field of a signature forged with a valid signature over it, FIDO2 flags
+(presence, verification, missing counter), armor limits and line format, interop with `ssh-keygen -Y sign` and
+`-Y verify` (also for emulated FIDO2 signatures), fuzzing. `core/tuf` (strict: 100 % statements and conditions,
+gomutant ≥ 99 %, fuzzing of parse and `SHA256SUMS`):
+rotation with both thresholds, wrong thresholds and duplicate signatures, version mismatch and replay of a root,
+expired root/timestamp/snapshot/targets (inclusive), rollback of timestamp, snapshot, targets and of the references,
+equal timestamp versions, mix and match in both directions, length and hash mismatch, malicious mirror replaying a
+complete old state, fast-forward recovery after an online key rotation, stored files that no longer verify, key
+types and ids. `internal/update`: check and apply
+against a local TLS mirror built by `internal/tufrepo` (`internal/tuftest`), tampered and truncated downloads,
+release signature, self-test and rollback, Flatpak, development build, consent flow of the desktop. `internal/tufrepo`:
+the whole ceremony with the real `ssh-keygen` (root 2 of 3, release, air-gapped signature, publication, client
+check, root rotation, renewal).

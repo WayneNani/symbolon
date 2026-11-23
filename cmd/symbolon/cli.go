@@ -16,6 +16,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/update"
 )
 
 // env is everything a command touches outside its arguments, so that tests run commands in-process.
@@ -43,6 +44,10 @@ type env struct {
 	// pwned is the client of the breach check (spec/10 §5); tests use a fake range service.
 	pwned health.Fetcher
 	in    *bufio.Reader
+	// updates configures `symbolon update` (nil: updateConfig's defaults); tests point it at a local mirror.
+	updates *update.Config
+	// executable returns the resolved path of the running binary (nil: os.Executable, filepath.EvalSymlinks).
+	executable func() (string, error)
 }
 
 func systemEnv() *env {
@@ -160,6 +165,8 @@ func commands() map[string]command {
 		"ssh-agent":  {cmdSSHAgent, "ssh-agent [--socket P] [--timeout D]: the read-only SSH agent (foreground)"},
 		"import":     {cmdImport, "import <file>: KeePass, 1Password, Bitwarden, CSV, CXF, PuTTY (sandboxed parser)"},
 		"export":     {cmdExport, "export --format cxf|csv --out FILE: plaintext export for other managers"},
+		"update":     {cmdUpdate, "update check | apply [--yes]: verified updates of this binary (spec/16)"},
+		"version":    {cmdVersion, "print the version"},
 
 		// not listed: the sandboxed parser that 'import' starts (spec/11 IE-1)
 		"import-worker": {cmdImportWorker, "internal: the sandboxed parser of 'import'"},
@@ -177,6 +184,8 @@ func run(ctx context.Context, args []string, e *env) int {
 	case "help", "-h", "--help":
 		usage(e.stdout, cmds)
 		return 0
+	case "--version":
+		args = []string{"version"}
 	}
 	c, ok := cmds[args[0]]
 	if !ok {
@@ -207,7 +216,7 @@ func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w)
 	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "fork", "item", "trash", "totp",
 		"vault", "run", "read", "inject", "machine", "share-link", "account", "health", "ssh-key", "ssh-agent", "ssh",
-		"import", "export"} {
+		"import", "export", "update", "version"} {
 		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)
 	}
 	fmt.Fprintln(w)

@@ -1,0 +1,232 @@
+package tuf
+
+import (
+	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+)
+
+// Version is a release version MAJOR.MINOR.PATCH (spec/16 UP-10): decimal numbers without leading zeros, no
+// pre-release or build suffix.
+type Version struct {
+	Major, Minor, Patch uint32
+}
+
+// ParseVersion parses a version without the "v" of the tag.
+func ParseVersion(s string) (Version, error) {
+	parts := strings.Split(s, ".")
+	if len(parts) != 3 {
+		return Version{}, ErrFormat
+	}
+	var n [3]uint32
+	for i, p := range parts {
+		v, err := versionPart(p)
+		if err != nil {
+			return Version{}, err
+		}
+		n[i] = v
+	}
+	return Version{n[0], n[1], n[2]}, nil
+}
+
+func versionPart(p string) (uint32, error) {
+	if len(p) > 1 {
+		if strings.HasPrefix(p, "0") {
+			return 0, ErrFormat
+		}
+	}
+	// ParseUint with base 10 accepts only the digits 0-9 (no sign, no underscore).
+	v, err := strconv.ParseUint(p, 10, 32)
+	if err != nil {
+		return 0, ErrFormat
+	}
+	return uint32(v), nil
+}
+
+// String returns MAJOR.MINOR.PATCH.
+func (v Version) String() string {
+	return strconv.FormatUint(uint64(v.Major), 10) + "." + strconv.FormatUint(uint64(v.Minor), 10) + "." +
+		strconv.FormatUint(uint64(v.Patch), 10)
+}
+
+// Less reports whether v is older than w.
+func (v Version) Less(w Version) bool {
+	return cmp.Or(cmp.Compare(v.Major, w.Major), cmp.Compare(v.Minor, w.Minor), cmp.Compare(v.Patch, w.Patch)) < 0
+}
+
+// Target is a target path with its verified description.
+type Target struct {
+	Path   string
+	Length int64
+	SHA256 [sha256.Size]byte
+}
+
+// Check verifies a downloaded file by its length and SHA-256 (UP-11).
+func (t Target) Check(length int64, sum [sha256.Size]byte) error {
+	if length != t.Length {
+		return ErrTarget
+	}
+	if sum != t.SHA256 {
+		return ErrTarget
+	}
+	return nil
+}
+
+// Release is a release of one asset: the asset and the release's SHA256SUMS and SHA256SUMS.sig (UP-10).
+type Release struct {
+	Version Version
+	Asset   Target
+	Sums    Target
+	Sig     Target
+}
+
+// Names of the release files next to the assets.
+const (
+	SumsName = "SHA256SUMS"
+	SigName  = "SHA256SUMS.sig"
+)
+
+// Latest returns the newest release that has the asset (target path v<version>/<asset>) together with
+// v<version>/SHA256SUMS and v<version>/SHA256SUMS.sig (UP-10).
+func (r *Repo) Latest(asset string) (Release, bool) {
+	var best Release
+	found := false
+	for _, path := range slices.Sorted(maps.Keys(r.targets.Targets)) {
+		rel, ok := r.release(path, asset)
+		if !ok {
+			continue
+		}
+		if found {
+			if !best.Version.Less(rel.Version) {
+				continue
+			}
+		}
+		best, found = rel, true
+	}
+	return best, found
+}
+
+// release returns the release of path if path is v<version>/<asset> and the version's release files exist.
+func (r *Repo) release(path, asset string) (Release, bool) {
+	dir, name, _ := strings.Cut(path, "/")
+	if name != asset {
+		return Release{}, false
+	}
+	tag, ok := strings.CutPrefix(dir, "v")
+	if !ok {
+		return Release{}, false
+	}
+	v, err := ParseVersion(tag)
+	if err != nil {
+		return Release{}, false
+	}
+	sums, ok := r.Target(dir + "/" + SumsName)
+	if !ok {
+		return Release{}, false
+	}
+	sig, ok := r.Target(dir + "/" + SigName)
+	if !ok {
+		return Release{}, false
+	}
+	a, _ := r.Target(path)
+	return Release{Version: v, Asset: a, Sums: sums, Sig: sig}, true
+}
+
+// Target returns the target of a path.
+func (r *Repo) Target(path string) (Target, bool) {
+	t, ok := r.targets.Targets[path]
+	if !ok {
+		return Target{}, false
+	}
+	return Target{Path: path, Length: t.Length, SHA256: must(sha256Of(t.Hashes))}, true
+}
+
+// Versions returns the versions of the trusted metadata in use: root, timestamp, snapshot, targets.
+func (r *Repo) Versions() [4]int64 {
+	return [4]int64{r.root.Version, r.timestamp.Version, r.snapshot.Version, r.targets.Version}
+}
+
+// Expires returns the earliest expiry of the metadata in use (the timestamp's, normally).
+func (r *Repo) Expires() time.Time {
+	t := r.root.expires
+	for _, m := range []*metadata{r.timestamp, r.snapshot, r.targets} {
+		if m.expires.Before(t) {
+			t = m.expires
+		}
+	}
+	return t
+}
+
+// VerifyRelease checks the release files of rel (UP-12): SHA256SUMS.sig is an SSHSIG in the namespace
+// symbolon-release over SHA256SUMS by a key of the role release, SHA256SUMS is well-formed and lists the asset
+// with the SHA-256 of its target. sums and sig must already match their targets.
+func (r *Repo) VerifyRelease(rel Release, sums, sig []byte) error {
+	// An armor that does not decode gives no blob, which no key verifies.
+	blob, _ := crypto.DecodeSSHSIGArmor(sig)
+	role := r.root.Roles[RoleRelease]
+	sigs := make([]Signature, 0, len(role.KeyIDs))
+	for _, id := range role.KeyIDs {
+		sigs = append(sigs, Signature{KeyID: id, Sig: hex.EncodeToString(blob)})
+	}
+	if verifyRole(sums, sigs, role, r.root.keys, NamespaceRelease) != nil {
+		return ErrRelease
+	}
+	// A malformed SHA256SUMS gives no list, and an asset it does not list the zero hash, which no file has.
+	list, _ := ParseSums(sums)
+	_, name, _ := strings.Cut(rel.Asset.Path, "/")
+	if list[name] != rel.Asset.SHA256 {
+		return ErrRelease
+	}
+	return nil
+}
+
+// ParseSums parses SHA256SUMS as written by sha256sum: one line per file, "<64 hex>  <name>" (or " *<name>"),
+// each name a single target path segment, no name twice, every line ended by a newline.
+func ParseSums(b []byte) (map[string][sha256.Size]byte, error) {
+	if len(b) > MaxSumsSize {
+		return nil, ErrFormat
+	}
+	body, ok := bytes.CutSuffix(b, []byte("\n"))
+	if !ok {
+		return nil, ErrFormat
+	}
+	out := make(map[string][sha256.Size]byte)
+	for _, line := range strings.Split(string(body), "\n") {
+		name, sum, err := sumsLine(line)
+		if err != nil {
+			return nil, err
+		}
+		if _, dup := out[name]; dup {
+			return nil, ErrFormat
+		}
+		out[name] = sum
+	}
+	return out, nil
+}
+
+func sumsLine(line string) (string, [sha256.Size]byte, error) {
+	h, rest, _ := strings.Cut(line, " ")
+	sum, err := sha256Of(map[string]string{"sha256": h})
+	if err != nil {
+		return "", sum, err
+	}
+	if rest == "" {
+		return "", sum, ErrFormat
+	}
+	if strings.IndexByte(" *", rest[0]) < 0 {
+		return "", sum, ErrFormat
+	}
+	name := rest[1:]
+	if !segmentOK(name) {
+		return "", sum, ErrFormat
+	}
+	return name, sum, nil
+}

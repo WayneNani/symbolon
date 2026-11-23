@@ -192,6 +192,32 @@ jobs:
       - name: Headless smoke start
         run: tools/desktop/smoke.sh desktop/symbolon-desktop
 
+  # Android app (AP 3.1, AP 3.4, docs/android.md): the same pinned toolchain image as locally (tools/android/
+  # Containerfile: OpenJDK 21, Go, gomobile, Android SDK and NDK). Binds the core into the .aar, runs the Kotlin unit
+  # tests and Android Lint (warnings are errors) and builds the debug and the unsigned R8 release APK; Gradle checks
+  # every dependency against gradle/verification-metadata.xml. No emulator (docs/android.md).
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: make android-image PODMAN=podman
+      - name: Bind the core (gomobile)
+        run: make android-aar PODMAN=podman
+      - name: Unit tests, lint and APKs
+        run: make android-app PODMAN=podman
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-reports
+          path: |
+            android/app/build/reports/
+            android/app/build/test-results/
+          retention-days: 14
+
   # macOS and Windows desktop builds are not set up yet (OI-71: key stores, signing, a Mac runner). Until then this
   # job only checks that the platform-independent client packages of the app compile for both systems.
   desktop-cross:

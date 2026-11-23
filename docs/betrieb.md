@@ -370,8 +370,8 @@ Migration lief; sonst Backup zurückspielen.
 `release.yml` startet bei einem Tag `vX.Y.Z` und nur, wenn der getaggte Commit auf dem Default-Branch liegt und
 `ci` für genau diesen Commit grün war.
 
-1. **Binaries** linux/amd64 und linux/arm64 (`make release-binaries`; der CLI kommt dazu, sobald `cmd/symbolon`
-   existiert; darwin/windows später).
+1. **Binaries** linux/amd64 und linux/arm64 (`make release-binaries`: Server, Admin und CLI; der CLI bekommt die
+   Version des Tags eingebaut, `SYMBOLON_VERSION`; darwin/windows später).
 2. **Image** für beide Plattformen, nach GHCR **nur per Digest gepusht, ohne Tag**.
 3. **Reproduzierbarkeit:** Die im Image-Build entstandenen Binaries müssen byte-gleich mit denen des Runners sein
    (zwei Builds in verschiedenen Umgebungen und Verzeichnissen).
@@ -451,4 +451,6 @@ cosign verify "$(cat symbolon-server-image.txt)" \
   pro Tag; bis dahin wird vor jedem Upgrade manuell geprüft und per Digest gepinnt.
 - Release-Tags pro Komponente (`server/v…`, konzept §12.5) kommen mit dem zweiten Client; bis dahin ein Tag `vX.Y.Z`
   für Server und CLI.
-- TUF für Auto-Updates (AP 2.10) baut auf der Offline-Signatur auf.
+- Updates der Clients mit TUF (AP 2.10) bauen auf der Offline-Signatur auf: Ablauf, Schlüssel und Zeremonie in
+  [release.md](release.md); nach dem Veröffentlichen kommt jeder Release in die Update-Metadaten
+  (`scripts/tuf/add-release.sh`). Server werden nie automatisch aktualisiert.

@@ -609,6 +609,21 @@ git verify-commit HEAD
 Git für Windows (mit 2.12): `git config --global core.sshCommand "C:/Windows/System32/OpenSSH/ssh.exe"` und
 `gpg.ssh.program` auf das `ssh-keygen.exe` von Windows-OpenSSH setzen, damit beide den Agenten finden.
 
+## Updates (spec/16)
+
+```sh
+symbolon version            # symbolon 1.4.0 (Entwicklungs-Builds: dev)
+symbolon update check       # neueste verifizierte Version, Stand der Metadaten; installiert nichts
+symbolon update apply       # fragt [y/N]; --yes für Skripte
+```
+
+`update` vertraut keinem Mirror: Es prüft die TUF-Metadaten (Root 2 von 3 Offline-Schlüsseln, Schutz gegen
+Rollback und eingefrorene Mirrors), Länge und SHA-256 des Downloads und die Offline-Signatur von `SHA256SUMS`, und
+installiert nur eine neuere Version. Das neue Binary muss `symbolon --version` korrekt beantworten, bevor und
+nachdem es das alte ersetzt; sonst bleibt bzw. kommt das alte zurück (`symbolon.previous` bleibt liegen). Binaries
+in Pfaden ohne Schreibrecht (Paketmanager) werden nicht angefasst. Mirrors: `SYMBOLON_UPDATE_URL`,
+`SYMBOLON_UPDATE_TARGETS_URL`; Zustand: `$XDG_STATE_HOME/symbolon/update`. Einzelheiten: `docs/release.md`.
+
 ## Grenzen in Phase 1
 
 - **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft; Kopplung und Maschinen laufen

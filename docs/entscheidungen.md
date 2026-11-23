@@ -2,6 +2,18 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-11-24 (AP 2.10 Release-Technik und Updates)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| TUF-Bibliothek | Eigener, kleiner Prüfer `core/tuf` (strenges Paket, ohne neue Abhängigkeit) statt `go-tuf` | Gemessen: go-tuf v2.4.2 bringt 6 neue Module mit rund 10 700 Zeilen in das Binary (sigstore/sigstore, sigstore/protobuf-specs, go-containerregistry, go-securesystemslib, go-digest, backoff) und 19 Module in `go.sum`, und es kennt keine FIDO2-SSH-Schlüssel; der Prüfer ohne Delegationen ist rund 700 Zeilen und nutzt nur `x/crypto/ssh`, das der Kern schon hat | 12.4 |
+| Signaturen | SSHSIG (`ssh-keygen -Y sign`, Namensraum `symbolon-tuf`) mit `sk-ssh-ed25519` (PIN und Berührung Pflicht) für die Offline-Rollen, `ssh-ed25519` für den Online-Schlüssel; signiert wird die kanonische JSON-Form des dekodierten Inhalts | Derselbe Ablauf und dieselben YubiKeys wie die Release-Signatur seit AP 1.10; kein PIV, kein PKCS#11. Was geprüft wird, ist genau das, was benutzt wird (keine Parser-Differenzen) | 12.4 |
+| Rollen | root 2 von 3 YubiKeys, targets offline (1 von 2), snapshot und timestamp mit einem Online-Schlüssel in der CI (Environment `tuf-online`), dazu die Rolle release = Schlüssel aus `release/allowed_signers` | Eine kompromittierte CI kann keine Version ausliefern (nur neu signieren, was targets freigab); ein verlorener YubiKey stoppt nichts; „CI und offline“ für targets brächte einen CI-Schlüssel ohne Schutzgewinn | 12.4 |
+| Was der Client prüft | TUF-Kette (Rotation, Rollback, Freeze, Mix-and-Match), Länge und SHA-256 des Downloads, die Offline-Signatur von `SHA256SUMS`, Version neuer als die laufende; nicht cosign/Provenance (OI-165) | cosign bräuchte den Sigstore-Stack im Client; die Reproduzierbarkeit prüft der Owner vor seiner Signatur | 12.4 |
+| Installation | Nur nach Zustimmung (CLI `[y/N]`, Dialog der App); neues Binary neben dem alten, Selbsttest vorher und nachher, atomarer Austausch, `.previous` bleibt, Rückfall bei Fehlschlag; kein Austausch in Flatpak, für Entwicklungs-Builds und in Pfaden ohne Schreibrecht | Keine stillen Updates des Kerns; ein kaputtes Update darf das Werkzeug nicht zerstören | 12.4 |
+| Veröffentlichung | Offline-Dateien in `release/tuf/` per PR, Workflow `tuf` signiert snapshot/timestamp täglich und veröffentlicht auf GitHub Pages (`updates.symbolon.tools`); Release-Dateien bleiben Release-Assets | Review für alles Offline-Signierte, kein Server im Homelab nötig, Mirrors sind ohnehin nicht vertrauenswürdig | 12.5 |
+| Flatpak | App-ID `tools.symbolon.Desktop`, GNOME-Runtime 50, keine Dateisystem-Rechte, Secret Service und logind als einzige D-Bus-Namen; Updates nur über Flatpak | Kleinste Sandbox, die die App braucht; Dateidialoge ohne Portal sind die bekannte Lücke (OI-161) | 9.3, 12.4 |
+
 ## 2026-11-23 (AP 3.6 Notfallzugriff)
 
 | Thema | Entscheidung | Begründung | Konzept |

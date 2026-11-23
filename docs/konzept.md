@@ -1015,8 +1015,8 @@ Das Template deckt Server und Web-SPA ab. Für die Clients braucht es dieselbe S
   Absturzberichte, wenn überhaupt, an einen eigenen Endpunkt und ohne Inhalte.
 - **Release-Vertrauen** (Review H6b): Ab Phase 1 signiert zusätzlich ein **Offline-Hardware-Schlüssel** (YubiKey beim
   Owner) jedes Release; cosign bleibt die zweite Signatur. Vor dem Signieren wird der reproduzierbare Build geprüft.
-- **Auto-Update ab Phase 2 mit TUF** (`go-tuf`): Offline-Root, Schwellwert, Schutz gegen Rollback. Die App vertraut nie
-  dem Update-Server allein.
+- **Auto-Update ab Phase 2 mit TUF** (eigener Prüfer `core/tuf` statt `go-tuf`, entschieden 2026-11-24, spec/16):
+  Offline-Root, Schwellwert, Schutz gegen Rollback. Die App vertraut nie dem Update-Server allein.
 
 **Browser-Erweiterung**
 - Die React-Regeln aus dem Template gelten, dazu CSP im Manifest und die minimal nötigen Berechtigungen.

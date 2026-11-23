@@ -10,7 +10,8 @@ PROVERIF="${PROVERIF:-proverif}"
 shopt -s nullglob
 # Models every full run must find (a deleted or renamed model fails the suite instead of silently passing).
 required=(m1-pairing.pv m2-signcryption.pv m3-fork-old-rules.pv m3-fork-resolution.pv m3-log-authorisation.pv
-  m4-authorities-recovery.pv m5-epochs.pv m6-share-link.pv m8-history-attachments.pv m9-emergency-access.pv)
+  m4-authorities-recovery.pv m5-epochs.pv m6-share-link.pv m8-history-attachments.pv m9-emergency-access.pv
+  m10-browser-pairing.pv)
 if [ "$#" -gt 0 ]; then
   models=("$@")
 else

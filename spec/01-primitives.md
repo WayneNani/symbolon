@@ -338,6 +338,14 @@ label used by two constructions below is listed with both.
 | `health-pwned` | MAC label | cache key of a breach-check result under `K_state` (10 HE-22) |
 | `emergency-request` | Sign | emergency activation request (12 §4, EA-11) |
 | `emergency-request-id` | hash | `request_hash` of an emergency request (12 §4) |
+| `ext-pair-commit` | hash | commitment of the extension's pairing key and nonce (14 BX-10) |
+| `ext-pair` | hash | pairing transcript `th` of the browser extension (14 BX-10) |
+| `ext-pair-sas` | HKDF info | the 8-digit pairing code of the browser extension (14 BX-10) |
+| `ext-pair-key` | HKDF info | pairing key `K_pair` of the browser extension (14 BX-10) |
+| `ext-pair-confirm` | MAC label | the app's pairing confirmation to the extension (14 BX-10) |
+| `ext-session` | HKDF info | session keys of the extension channel (14 BX-14) |
+| `ext-request` | CAEAD-GCM | extension → app request (14 BX-14) |
+| `ext-response` | CAEAD-GCM | app → extension answer (14 BX-14) |
 
 **Retired labels of draft 0 (never reuse):** `passkey-kek`, `recovery-kek`, `recovery-code-check`, `merkle-leaf`,
 `merkle-node`, `wrap/gk`, `log/group`, `share-email`, `request-sk` (now `wrap/request-sk`), `request-pk` (now

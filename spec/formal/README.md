@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6 and M8 under 1 s each) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6 and M8 under 1 s each, M10 under 10 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -39,6 +39,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M7 | Request link (05 §12) | – | planned (before request links): secrecy given the fragment-pinned key; explicit non-property: sender authenticity |
 | M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, AT-1…AT-3, AP 2.6) | `m8-history-attachments.pv` | done, all properties proved; sanity attacks S1–S3 found as expected |
 | M9 | Emergency access: Shamir k-of-n, waiting period, veto (12, AP 3.6) | `m9-emergency-access.pv` | done, all properties proved; withheld veto kept as the stated limit (L1, L2); sanity attacks S1–S4 found as expected |
+| M10 | Browser extension: pairing with typed codes, encrypted sessions with counters (14 BX-10…BX-15, AP 2.4) | `m10-browser-pairing.pv` | done, all properties proved; **finding F4** while modelling: with one code (extension → app) the extension pairs with a squatter of the host or socket (S5); fixed by the second code `code_a` (BX-12); sanity attacks S1–S5 found as expected |
 
 ## Common abstractions and why they are adequate
 
@@ -492,3 +493,34 @@ whenever a served branch carried a `resolve-fork` that abandoned its entry, chec
   delivery after an explicit resolution are modelled in M3b (FR4, FR5), not in `m4-authorities-recovery.pv`, which is
   unchanged: D never seals to the distrusted kid itself, but under draft-1 FR-5 it adopts an AK the removed authority
   knows and seals to devices the removed authority adds after the switch (F3); with the fix neither happens.
+
+## M10 — browser extension pairing and sessions (`m10-browser-pairing.pv`)
+
+Protocol as in 14 §3, §4: E commits to its X25519 key and nonce, A answers with its key and nonce, E reveals; the
+transcript `th` binds the caller, both keys, both nonces and the commitment; the user types `code_e` (shown by E)
+into A's dialog and, after a match, `code_a` (shown by A) into E; `K_pair = kpair(dh, th)`. Sessions derive keys
+from `K_pair` and both fresh nonces and carry two requests whose counter is in the AEAD's associated data. The
+attacker is the host, the socket and every process of the user that talks to them: it starts pairings and sessions
+with A under any caller, answers E in place of A, relays, replays, reorders and drops. The user is two private
+channels per direction (screen → keyboard, appscreen → extkeyboard), shared by all sessions (the user types whatever
+code is shown into whatever dialog is open). Codes are free constructors of `th`: symbolically a code matches only
+the same transcript; the 10⁻⁸ bound for a different transcript follows from the commitment (Vaudenay 2005) and is
+argued in 14 §3. Runtime under 10 s.
+
+| ID | Query | Result |
+|---|---|---|
+| P1 | `APaired(cl, id, K) ==> EDerived(cl, K)`: the app stores only a pairing an honest extension of the same caller derived with the same key | true |
+| P2 | `EPaired(cl, id, K) ==> APaired(cl, id, K)`: the extension completes only a pairing the app stored | true |
+| C1 | `attacker(PW)`: what the app releases in a session stays secret | true |
+| C2 | `attacker(SPW)`: a password the extension saves through the app stays secret | true |
+| A1 | `inj-event(AAccepted(K, ne, na, n, r)) ==> inj-event(ESent(K, ne, na, n, r))`: no replay into another session, no reordering or repetition within one | true |
+| A2 | `EGot(K, ne, na, n, x) ==> ASent(K, ne, na, n, x)`: answers come from the app | true |
+| S1 | sanity: the app pairs on a click without a typed code; the attacker pairs and gets the secret | false (attack, as expected) |
+| S2 | sanity: session keys without the app's fresh nonce: a recorded request is accepted twice | false (attack, as expected) |
+| S3 | sanity: no counter in the associated data: request 1 accepted as request 2 | false (attack, as expected) |
+| S4 | sanity: the caller not in the transcript: the attacker changes the caller of a pairing | false (attack, as expected) |
+| S5 | sanity (finding F4): the extension completes on `pair-done` alone; a squatter pairs with it and receives a saved password | false (attack, as expected) |
+| R1 | reachability: the extension pairs and receives the released secret | reachable |
+
+Not modelled: the lock, rate limits, timeouts, the three tries per code and the order rules of the outer messages;
+they bound what a peer can try but are not needed for the properties above.

@@ -340,3 +340,13 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   A file that does not open (other holder, other name, other counter, tampered) stops the agent; a missing file is
   an empty one. The desktop app is a device of its own (§2.4): it keeps both files in its data directory under its
   own K_state and never reads the CLI's (09 SA-23); setting up a new device there removes leftover files.
+
+## 10. Browser extension pairings (14, phase 2)
+
+- CS-14: the desktop app keeps the pairings of browser extensions (14 BX-13) in one more file beside the state,
+  encrypted as in CS-2 with `file` = `"browser-pairings"`, stored as `{v: 1, counter, sealed}` with its own write
+  counter (CS-4) that the decrypted content repeats. It is never uploaded and not part of a handover: a pairing
+  belongs to this installation of the app. A file that does not open stops the extension channel (every `hello` is
+  answered `unpaired`, the app shows the problem); a missing file is an empty one; setting up a new device there
+  removes a leftover file. A same-user attacker who restores an older copy of the file brings back a removed
+  pairing (rollback of a local file, the compromised-endpoint limit of 00).

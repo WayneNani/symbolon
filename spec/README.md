@@ -23,8 +23,9 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
 | [11-import-export.md](11-import-export.md) | Import and export (phase 3): KDBX, 1pux, Bitwarden, CSV, CXF, PuTTY; sandboxed parser process, limits for hostile files, plaintext exports |
 | [12-emergency-access.md](12-emergency-access.md) | Emergency access (phase 3): Shamir k-of-n over an emergency authority, requests, waiting period on the trustees' clocks, veto by removal, combination in the requester's client, model M9 |
 | [13-team.md](13-team.md) | Team (phase 3): quorum proposal relay, signed org policies, admin views, offboarding, optional CA (specified only) |
+| [14-browser-extension.md](14-browser-extension.md) | Browser extension and native messaging (phase 2): host and socket, pairing with a typed code, encrypted sessions with counters, inner messages, form detection and fill rules, permissions, model M10 |
 | [harness.md](harness.md) | Malicious-server test harness |
-| [formal/](formal/README.md) | ProVerif models M1–M9 |
+| [formal/](formal/README.md) | ProVerif models M1–M10 |
 | [test-vectors/](test-vectors/README.md) | Test vector files and format |
 | [open-issues.md](open-issues.md) | Open and decided issues |
 
@@ -42,7 +43,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
   encoding, `AU-`/`PK-`/`RC-K`/`AB-` authorities, `AK-`, `ID-K`, `DV-`, `MK-`, `TK-`, `IK-`, `PN-`, `LV-` generic log,
   `FR-` freshness, `EA-` emergency access, `SR-` signer resolution, `AL-` account log, `VL-` vault log, `OL-` org log, `AN-` anchoring, `QU-`
   quorum, `IT-` items, `HD-` heads, `SY-` sync, `AT-` attachments, `PR-` pairing, `CF-` confirmation, `SL-` share
-  links, `RL-` request links, `HE-` health, `SA-` SSH agent, `IE-` import and export, `QR-` quorum relay, `PO-` org policies, `AV-` admin views, `OB-` offboarding, `TE-` team and emergency access, `OC-` org CA, `CS-`/`UC-`/`HO-`/`MS-`/`XC-` client state). Tests, vectors and the attack matrix refer
+  links, `RL-` request links, `HE-` health, `SA-` SSH agent, `IE-` import and export, `BX-` browser extension, `QR-` quorum relay, `PO-` org policies, `AV-` admin views, `OB-` offboarding, `TE-` team and emergency access, `OC-` org CA, `CS-`/`UC-`/`HO-`/`MS-`/`XC-` client state). Tests, vectors and the attack matrix refer
   to these identifiers.
 - Phases refer to `docs/umsetzungsplan.md`. A rule marked with a phase is normative from that phase on; its harness
   test exists from phase 0 and is skipped until then.

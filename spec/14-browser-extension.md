@@ -1,0 +1,270 @@
+# 14 Browser extension and native messaging (phase 2, AP 2.4)
+
+Draft 1. The browser extension (Chrome, Edge, Firefox; Safari later) is a thin surface over the desktop app
+(konzept 9.2, 9.3): it holds no vault key, no item index and no account state. It asks the running desktop app for
+the logins of the page the user is on and receives a secret only after the user picked one. The extension reaches the
+app through a native-messaging host, `symbolon-nm`, which the browser starts and which relays to a local socket of
+the app. Extension and app share a **pairing key** agreed once with a confirmation in the app; every later message is
+encrypted and authenticated under a session key derived from it, so the host and anything else on the path between
+extension and app see only ciphertext. Rules carry the prefix `BX-`. The German rationale is in `docs/extension.md`.
+
+Implementation: `core/crypto/browser.go` (the constructions of §3 and §4), `core/browserext` (wire format, inner
+messages, session counters, pairing state, rate limits; strict package, no I/O), `internal/agentsock`
+(socket path, dial with peer check), `internal/nmhost` and `cmd/symbolon-nm` (the host), `internal/vaultapp/browser.go`
+(the app side), `ui/` (pairing dialog, list of paired extensions), `extension/` (the extension).
+
+## 1. Threat model (addition to 00)
+
+| Adversary | Can | Cannot |
+|---|---|---|
+| Malicious server | withhold or roll back items (as everywhere, 04, 07); a writer of a shared vault adds a login for any origin | see or change anything on the extension channel: extension, host and app never send it to the server (BX-1). Nothing new |
+| Malicious web page | build any DOM: hidden and offscreen fields, forms posting to another origin, iframes, look-alike or punycode domains, overlays; read the fields of its own origin after a fill; navigate at any time | make the extension look up or fill anything on its own (no page-triggered lookup, no fill on load, no in-page UI to click-jack, BX-20); get a login of another origin (exact matching in the app, BX-23); get a fill into a hidden field, a cross-origin frame or a form that posts to another origin without the user confirming that origin (BX-21, BX-22) |
+| Malicious other extension | read and change the DOM of pages it has host access to (it then reads filled values like the page) | connect to the host (the host manifests allow only the Symbolon extension ids, BX-30); send messages to the Symbolon extension (it accepts messages only from its own pages and content script, BX-25) |
+| Malicious local process of another user | see the socket path | connect (private directory, socket mode, peer UID check, BX-31) |
+| Malicious local process of the same user, without the profile | connect to the app socket or start the host, start pairings, replay or reorder recorded traffic | pair without the user typing the code the real extension shows into the app (BX-11); talk to a pairing without its key (BX-14); replay or reorder messages (BX-15); learn more than whether the app runs and is locked |
+| Hijacked host or socket (a manifest pointing at another program, a squatter on the socket path while the app is not running) | read and drop everything the extension sends; run the pairing protocol with the extension as its peer | read or forge requests and answers of a completed pairing (end-to-end between extension and app, BX-14); complete a pairing on either side without the user typing the code the other side shows (BX-11, BX-12) |
+| Compromised browser profile (files of the profile read by the attacker) | take the pairing key of the extension's storage and act as the extension while the app is unlocked: candidates for origins it names, secrets of matching logins within the rate limit (BX-41) | read the vault, get logins of origins it does not name, outlast a revocation in the app (BX-13). Code running as the user is a compromised endpoint (00); the limit is documented, not defended |
+
+## 2. Transport
+
+- BX-1 (local only): the extension talks only to the desktop app, through the host; neither the extension nor the
+  host has any other network access. Nothing of this channel is sent to the server.
+- BX-2 (native messaging, browser ↔ host): each message is `uint32 length ‖ UTF-8 JSON` with the length in the
+  byte order of the host's platform (the browser's native-messaging framing). The host accepts 1 ≤ length ≤ 65 536
+  bytes (`MaxFrame`) and checks the length before it reads the body; it never writes a larger message. A message that
+  is not a valid outer message of §5 for its direction ends the host (exit status 1, nothing relayed).
+- BX-3 (caller): the host learns the caller from its arguments: Chromium-based browsers pass the extension origin
+  `chrome-extension://<32 letters a–p>/` as the first argument, Firefox passes the manifest path and the add-on id
+  (1–80 bytes of `A-Z a-z 0-9 . _ @ - { }`). The caller string is that origin or that id. Other arguments or a
+  caller outside these forms end the host. The caller is a claim of whoever started the host; it is bound into the
+  pairing (BX-11) and compared at every session (BX-14), never trusted for access on its own.
+- BX-4 (socket, host ↔ app): Linux: `$XDG_RUNTIME_DIR/symbolon/browser.sock` (inside Flatpak
+  `$XDG_RUNTIME_DIR/app/$FLATPAK_ID/symbolon/browser.sock`), in the private directory of 09 SA-10 with the same
+  rules (directory 0700 of the user, socket 0600, stale sockets replaced, a live one stops the start). Frames are
+  `uint32be length ‖ UTF-8 JSON` with 1 ≤ length ≤ `MaxFrame`, checked before the body is read. The first frame
+  from the host is `attach` (§5); everything after it is the relayed traffic of one port. The app checks the peer
+  of every connection (SO_PEERCRED): another UID is closed without an answer. The host checks before it sends
+  anything that the socket directory is a 0700 directory of its own UID and that the peer of the connection has its
+  own UID (BX-31). macOS and Windows: OI-132.
+- BX-5 (resources): the app serves at most 16 connections at a time (more are closed at once); a connection waits
+  at most 10 minutes for its next frame and at most 10 seconds for the rest of a started frame and for writing an
+  answer. The host has no timeout of its own: the browser ends it when the extension closes the port.
+- BX-6 (the host relays, nothing else): the host reads one message, checks it against the outer schema of the
+  extension's direction (§5) and forwards it as a frame; it reads one frame, checks it against the schema of the
+  app's direction and forwards it as a message. It keeps no state besides the two streams, holds no key and makes
+  the process non-dumpable (09 SA-21). If the app does not run, it answers the first message with
+  `{"t":"error","code":"no-app"}` and exits.
+
+## 3. Pairing
+
+The extension (E) and the app (A) agree a pairing key with ephemeral X25519 keys. The user authenticates the
+exchange in both directions with short codes derived from the transcript: E shows `code_e`, the user types it into
+A; after a match A shows `code_a`, the user types it into E. A commitment makes the codes unguessable for a man in
+the middle (SAS with commitment, Vaudenay, Crypto 2005: one try per pairing, success probability 10⁻⁸ for `code_e`).
+The second code is needed because E's peer on the host and socket can always run the protocol with E itself: only
+the user can tell E that the real app accepted this transcript (model M10, sanity S5).
+
+- BX-10 (messages): `caller` is the string of BX-3; `e_pk`, `a_pk` are X25519 public keys, `n_e`, `n_a` 32 random
+  bytes, `id` 16 random bytes chosen by A.
+
+  ```
+  E → A  pair-commit  commit = H(LABEL("ext-pair-commit") ‖ e_pk ‖ n_e)
+  A → E  pair-keys    a_pk, n_a
+  E → A  pair-reveal  e_pk, n_e                              (A checks commit; E shows the code now)
+  A      dialog       the user types code_e shown by E; A shows code_a
+  A → E  pair-done    id, mac = MAC(K_pair, "ext-pair-confirm", id ‖ th)    or  error "denied"
+  E      popup        the user types code_a shown by A
+  ```
+
+  with
+
+  ```
+  th     = H(LABEL("ext-pair") ‖ len16(caller) ‖ caller ‖ commit ‖ a_pk ‖ n_a ‖ e_pk ‖ n_e)
+  s      = HKDF(th, "", LABEL("ext-pair-sas"), 16)
+  code_e = u64be(s[0:8]) mod 10⁸, 8 decimal digits with leading zeros
+  code_a = u64be(s[8:16]) mod 10⁶, 6 decimal digits with leading zeros
+  shared = X25519(e_sk, a_pk) = X25519(a_sk, e_pk)
+  K_pair = HKDF(shared, th, LABEL("ext-pair-key"), 32)
+  ```
+
+  MAC is 01 §2. Public keys of small order (an all-zero shared secret) are rejected (`crypto.ErrKey`); both key
+  pairs are fresh for each pairing and dropped after it. The byte strings above have fixed lengths except `caller`,
+  which carries a len16 prefix, so the encoding is injective without CBOR (the extension has no CBOR encoder).
+- BX-11 (confirmation in the app): A starts a pairing only while unlocked (else `locked`) and only one at a time
+  (else `busy`). After a valid reveal it shows a dialog with the browser kind and the caller and asks for the code
+  the extension shows; it never shows `code_e` itself (an unsolicited pairing cannot be confirmed by a click). The
+  code typed is compared in constant time; after three wrong codes, a denial, 2 minutes without an answer or a lock
+  the pairing is denied. After the right code the dialog shows `code_a` with the hint to type it into the
+  extension. A commitment that does not open is a denial without a dialog. At most 3 denied pairings per
+  10 minutes; after that every `pair-commit` gets `rate` until the oldest denial is 10 minutes old.
+- BX-12 (completion): after the right code A stores the pairing (BX-13) and sends `pair-done`. E shows `code_e`
+  only after it received `pair-keys` and sent `pair-reveal`, with the hint to type it into the app. E completes the
+  pairing only if `mac` verifies **and** the user typed `code_a` (compared in constant time, three tries); it then
+  stores `id` and `K_pair` (the key as a non-extractable WebCrypto key, BX-40). Otherwise E drops the keys; a pairing
+  that exists in A only is useless (nobody else has its key) and the user removes it there. E sends no request under
+  a pairing it has not completed.
+- BX-13 (record): A keeps its pairings in the device-local file `browser-pairings` (07 CS-14):
+
+  ```
+  BrowserPairings = { v: 1, pairings: [ Pairing ], counter: uint }
+  Pairing         = { id: bytes(16), caller: text, browser: text, key: bytes(32), created: uint }
+  ```
+
+  `browser` is "chromium" or "firefox" (from the form of the caller), `created` seconds since 1970. At most 32
+  pairings; a 33rd pairing is refused with `invalid`. Removing a pairing (in the app, or `unpair` from the extension)
+  deletes the record and ends its open sessions at once.
+
+## 4. Sessions
+
+- BX-14 (session keys): every connection of a paired extension starts with `hello`:
+
+  ```
+  E → A  hello     id, n_e'                 (fresh 32 bytes)
+  A → E  hello-ok  n_a'                     (fresh 32 bytes)       or error "locked" / "unpaired"
+  k_e2a ‖ k_a2e = HKDF(K_pair, n_e' ‖ n_a', LABEL("ext-session") ‖ id ‖ len16(caller) ‖ caller, 64)
+  ```
+
+  A answers `unpaired` if no pairing has `id` or its caller differs from the connection's `attach` caller, and
+  `locked` while locked (the pairing file is readable only unlocked). Requests and answers are
+
+  ```
+  E → A  req  c, box = CAEAD-GCM(k_e2a, "ext-request",  id ‖ u64be(c), JSON request)
+  A → E  res  c, box = CAEAD-GCM(k_a2e, "ext-response", id ‖ u64be(c), JSON answer)
+  ```
+
+  (CAEAD-GCM of 01 §4, the same construction as the share links, so WebCrypto suffices.) A fresh `n_a'` from A makes
+  the keys of every session new: a recorded session cannot be replayed into another.
+- BX-15 (counters): the first request of a session has `c` = 1, each later one the next integer (≤ 2⁵³ − 1); A
+  accepts a request only with `c` = previous + 1 and answers with the same `c`. E sends the next request only after
+  the answer to the previous one and accepts an answer only with the `c` of its open request. A box that does not
+  open, a counter out of order or an inner message outside §6 ends the connection without an answer (A) or the
+  session (E: it reconnects with a new `hello`).
+- BX-16 (lock): locking the app ends every extension connection; a new `hello` then gets `locked`. Session keys live
+  only in memory.
+- BX-17 (rate limits, OI-78 follow-up): per pairing, A releases at most 10 secrets (`login`, `totp`) per minute and
+  60 per hour, answers at most 120 `candidates` per minute and accepts at most 20 writes (`save`, `update`) per hour;
+  beyond that the answer is the error `rate` and nothing is released. Only `login`, `totp`, `save` and `update`
+  count as user activity for the idle lock (the user picked something); `status` and `candidates` do not.
+
+## 5. Outer messages (JSON)
+
+Every message is one JSON object with the key `t` and exactly the keys listed; unknown or missing keys, duplicate
+keys, other value types, non-canonical base64 and trailing data are rejected. Bytes are base64url without padding.
+`v` is 1. Numbers are integers 0…2⁵³ − 1 without fraction or exponent.
+
+| Direction | `t` | Keys |
+|---|---|---|
+| E → A | `pair-commit` | `v`, `commit` (32) |
+| E → A | `pair-reveal` | `pk` (32), `nonce` (32) |
+| E → A | `hello` | `v`, `id` (16), `nonce` (32) |
+| E → A | `req` | `c`, `box` (60…16 444 bytes) |
+| A → E | `pair-keys` | `pk` (32), `nonce` (32) |
+| A → E | `pair-done` | `id` (16), `mac` (32) |
+| A → E | `hello-ok` | `nonce` (32) |
+| A → E | `res` | `c`, `box` (60…32 828 bytes) |
+| A → E | `error` | `code`: `locked`, `unpaired`, `busy`, `rate`, `denied`, `invalid`, `no-app` |
+| host → A | `attach` | `v`, `caller` (BX-3), `browser` (text ≤ 512 bytes, display only: the browser's program, best effort) |
+
+The order is enforced by A: `attach`, then either a pairing (`pair-commit`, `pair-reveal`) or a session (`hello`,
+then `req`*); after `pair-done` a `hello` may follow on the same connection. Anything else ends the connection.
+
+## 6. Inner messages (JSON, inside `box`)
+
+Same strictness as §5. A request names an operation `op`; an answer is `{"ok": {…}}` or `{"error": code}` with
+`code` one of `locked`, `not-found`, `invalid`, `rate`, `unavailable`, `integrity`, `withheld`, `unknown`. Every
+`origin` is a web target of 04 AF-1 (`scheme://host[:port]`, https or http, ASCII host); anything else is `invalid`.
+
+| `op` | Request keys | Answer `ok` |
+|---|---|---|
+| `status` | – | `{}` |
+| `candidates` | `origin` | `{"items": [{"id", "title", "username", "totp": bool}]}`, at most 50, by title (04 AF-3…AF-6) |
+| `login` | `origin`, `id` | `{"username", "password"}` |
+| `totp` | `origin`, `id` | `{"code", "validFor"}` (seconds) |
+| `save` | `origin`, `title`, `username`, `password` | `{"id"}` |
+| `update` | `origin`, `id`, `password` | `{"changed": bool}` |
+| `unpair` | – | `{}` |
+
+- BX-23 (what is released): `candidates` returns, per live login matching the origin (04 AF-3…AF-5), only its id,
+  title, first user name and whether it has a TOTP seed. `login` and `totp` check the match again for the same
+  origin (AF-6) and answer `not-found` otherwise; `totp` returns only the current code (never the seed).
+- BX-24 (writes): `save` creates a login in the personal vault with the title (1–200 bytes, default the host),
+  the user name, the password (each at most 4096 bytes) and the origin as its only URL. `update` replaces the first
+  password field of a login that matches the origin (AF-6) and answers `changed: false` without writing if the
+  password is the same. Both write through the app's normal write path (04 SY-3, signed revisions).
+- BX-18 (sizes): a request's JSON is at most 16 384 bytes, an answer's at most 32 768 bytes. In `candidates` every
+  title and user name is cut to 256 bytes (at a character boundary); an answer that would still be larger is cut to
+  the items that fit. A `login` answer that would be larger (a password of many kilobytes) is the error `invalid`.
+
+## 7. The extension
+
+- BX-20 (explicit action only): the extension never acts on page load. A lookup happens when the user opens the
+  popup (toolbar button or its keyboard shortcut); a fill, a TOTP fill and a save happen only on a click (or Enter)
+  in the popup. There is no UI inside the page (no inline menu, no icon in fields), so nothing can be overlaid or
+  click-jacked. The page has no channel to the extension: the content script listens to no page events except
+  `submit` (BX-26) and to no `postMessage`.
+- BX-21 (where it fills): only the top frame (frame 0) of the active tab, and only if its document's origin is an
+  https or http origin (no opaque, `file:`, `data:` or extension origins). Fields in iframes (same- or cross-origin)
+  are never filled. A field is fillable only if it is connected, enabled, not read-only, not `type=hidden`, it and
+  all its ancestors are rendered (no `display: none`, `visibility: hidden|collapse`, `opacity` below 0.1,
+  `content-visibility: hidden`, `hidden` or `inert` attribute), its box is at least 4×4 CSS pixels and intersects
+  the document, and the element at the centre of its box is the field itself or inside it (not covered by an
+  overlay). The password field is the first fillable `input[type=password]` with `autocomplete=current-password`,
+  else the first fillable one; the user-name field is the fillable `autocomplete=username` field of the same form,
+  else the nearest fillable text, email or tel input before the password field in the same form (or document).
+- BX-22 (form target): the content script resolves the `action` of the password field's form and the `formaction`
+  of its submit buttons. A `javascript:` target is never filled. A target of another origin than the page is shown in
+  the popup ("sendet an …") and filled only after the user confirms exactly that origin; an http target of an https
+  page is never filled.
+- BX-25 (messages inside the extension): the background accepts messages only from its own extension id: from its
+  popup page (no tab) and from its content script in frame 0 of a tab, whose origin it takes from the browser
+  (`sender.url`), never from the message. It registers no external message listener and has no
+  `externally_connectable`. The content script accepts messages only from the background.
+- BX-26 (fill and origin re-check): the background asks the app for candidates of the active tab's origin as
+  reported by the browser, shows them in the popup, and after a pick asks the app for the secret of that item and
+  that origin (BX-23). It injects the fill into frame 0 of that tab; the content script compares `location.origin`
+  with the origin of the request immediately before it writes and fills nothing on a mismatch. A fill sets the
+  values through the input's value setter and dispatches `input` and `change`; secrets are dropped after the fill.
+- BX-27 (saving): the content script runs in a tab only after the user opened the popup there (activeTab). It then
+  watches `submit` in the top frame; on a submit with a non-empty password it sends user name and password to the
+  background, which keeps them in session storage (memory only, never on disk) for at most 5 minutes per tab and
+  marks the toolbar button. The popup offers "Speichern" (or "Passwort aktualisieren" when a candidate has the same
+  user name) for the origin of the captured page; nothing is written without that click. A captured password equal
+  to the one just filled in that tab is not offered. The popup also offers to save the values currently in the form.
+- BX-28 (display): the popup shows the origin in ASCII (punycode labels `xn--` as they are, with a hint "internationaler
+  Domainname"), marks http pages as unencrypted, and renders every string from the app as text.
+- BX-29 (permissions, manifest): `activeTab`, `scripting`, `nativeMessaging`, `storage` and nothing else: no host
+  permissions, no `<all_urls>`, no `tabs`, no `clipboardWrite`, no `webRequest`. `activeTab` grants access to the
+  active tab only after a user gesture on the extension (toolbar button or shortcut), which is exactly when the
+  extension needs it (BX-20). Content security policy for extension pages: `default-src 'none'; script-src 'self';
+  style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';
+  frame-ancestors 'none'`. No remote code, no `eval`, no analytics, no network access.
+
+## 8. Native-messaging manifests
+
+- BX-30: the host is registered as `tools.symbolon.nm` with `type: stdio` and the absolute path of `symbolon-nm`.
+  Chromium-based browsers (Chrome, Chromium, Edge, Brave) list exactly the Symbolon extension origins in
+  `allowed_origins`; Firefox lists exactly `symbolon@symbolon.tools` in `allowed_extensions`. Linux user-level
+  manifests are written by `scripts/install-native-host.sh` with mode 0644 into the browsers' per-user directories.
+  Store ids are added with AP 2.10 (OI-131).
+- BX-31 (peers): see BX-4. Both sides check that the other side runs as the same user; the content of the channel
+  is protected end to end (BX-14), so a hijacked host or manifest gains nothing but the ability to drop messages.
+
+## 9. Storage in the extension
+
+- BX-40: the extension stores only its pairing (`id` and `K_pair`, the key as a non-extractable HKDF key in
+  IndexedDB) and per-tab pending saves in session storage (BX-27). No item, title, user name or password
+  is stored on disk; session keys and secrets live only in memory.
+- BX-41 (limits): a non-extractable key cannot be read by script of the extension, but it is stored in the profile
+  on disk; an attacker with the profile files (or code as the user) can use it until the user removes the pairing in
+  the app. This is the compromised-endpoint limit of 00.
+
+## 10. Tests
+
+Harness rows (06): `TestRule_BX_ServerOutOfPath` (BX-1: the browser packages import no transport), and
+`TestRule_BX_LocalPeer` (BX-11, BX-14, BX-15: a local peer without the key, with a forged commitment, a replayed or
+reordered request, a request of another session). `core/browserext` has golden files of every outer and inner
+message (`testdata/messages.golden`, also parsed by the extension's tests) and fuzz targets for both parsers;
+`core/crypto` has vectors (`spec/test-vectors/browser-ext.json`, checked by Go and by the extension's WebCrypto
+code). The host has tests of framing and limits and a fuzz target; the app side is tested with the in-memory server
+over a real socket. Form detection is tested on a corpus of pages (`extension/src/content/corpus`). Model M10
+(`spec/formal/m10-browser-pairing.pv`) covers BX-10…BX-15.

@@ -1,0 +1,503 @@
+(* ======================================================================
+   M10  Browser extension: pairing and sessions  (spec draft 1: 14 BX-10..BX-15, AP 2.4)
+   ======================================================================
+
+   Protocol (14 §3, §4):
+     Extension E (caller cl)                      host + socket (attacker)               App A
+       esk, ne fresh; cm = H(commit, pk(esk), ne)
+       pair-commit cm                       ------------------------------------>   (attach: caller cl' from the host)
+                                            <------------------------------------   pair-keys pk(ask), na  (fresh)
+       pair-reveal pk(esk), ne              ------------------------------------>   cm = H(commit, epk, ne)?
+       th = H(pair, cl, cm, apk, na, epk, ne)                                        th' = H(pair, cl', cm, pk(ask), na, epk, ne)
+       screen: code(th)  ==== user ====> keyboard: the user types the code into the open dialog of A
+                                                                                     code typed = code(th')?
+       K = kpair(dh(esk, apk), th)                                                   K = kpair(dh(ask, epk), th')
+                                            <------------------------------------   pair-done id, mac(K, confirm, id, th')
+       mac ok                                                                        store (id, cl', K)
+       extkeyboard: code_a  <==== user ==== appscreen: codeA(th') shown by A after success
+       code_a = codeA(th)?: store (id, K)
+     Session:
+       hello id, ne2                        ------------------------------------>   lookup (id, cl') ; na2 fresh
+                                            <------------------------------------   hello-ok na2
+       ke || ka = KDF(K, ne2, na2, id, cl)
+       req 1, CAEAD(ke, request, (id, 1), r1)   -------------------------------->   opens only as request 1
+                                            <------------------------------------   res 1, CAEAD(ka, response, (id, 1), PW)
+       req 2, CAEAD(ke, request, (id, 2), r2)   -------------------------------->   opens only as request 2
+
+   Adversary: the Dolev-Yao attacker controls the host, the socket and every local (* S4: the caller is not part of the transcript. *)
+let EPairS4 =
+  new esk: skey; new ne: bitstring;
+  let epk = pk(esk) in
+  let cm = H((l_commit, epk, ne)) in
+  out(c, (v_s4, t_commit, cm));
+  in(c, (=v_s4, =t_keys, apk: pkey, na: bitstring));
+  out(c, (v_s4, t_reveal, epk, ne));
+  let th = H((l_pair, cm, apk, na, epk, ne)) in
+  event EDerivedS4(callerE, kpair(dh(esk, apk), th));
+  out(screen, code(th)).
+
+let APairS4 =
+  in(c, (=v_s4, =t_attach, cl: bitstring));
+  in(c, (=v_s4, =t_commit, cm: bitstring));
+  new ask: skey; new na: bitstring;
+  out(c, (v_s4, t_keys, pk(ask), na));
+  in(c, (=v_s4, =t_reveal, epk: pkey, ne: bitstring));
+  if cm = H((l_commit, epk, ne)) then
+  let th = H((l_pair, cm, pk(ask), na, epk, ne)) in
+  in(keyboard, s: bitstring);
+  if s = code(th) then
+  event APairedS4(cl, kpair(dh(ask, epk), th)).
+
+(* S5: the extension trusts pair-done alone and then saves a password. *)
+let EPairS5 =
+  new esk: skey; new ne: bitstring;
+  let epk = pk(esk) in
+  let cm = H((l_commit, epk, ne)) in
+  out(c, (v_s5, t_commit, cm));
+  in(c, (=v_s5, =t_keys, apk: pkey, na: bitstring));
+  out(c, (v_s5, t_reveal, epk, ne));
+  let th = H((l_pair, callerE, cm, apk, na, epk, ne)) in
+  let k = kpair(dh(esk, apk), th) in
+  in(c, (=v_s5, =t_done, id: bitstring, m: bitstring));
+  if m = mac(k, (l_confirm, id, th)) then
+  new ne2: bitstring;
+  out(c, (v_s5, t_hello, id, ne2));
+  in(c, (=v_s5, =t_hellook, na2: bitstring));
+  new n1: bitstring;
+  out(c, (v_s5, t_req, one, caead(ke2a(k, ne2, na2, id, callerE), l_req, (id, one), SPW5, n1))).
+
+process of the user that talks to
+   them (14 §1: hijacked host, malicious local (* S4: the caller is not part of the transcript. *)
+let EPairS4 =
+  new esk: skey; new ne: bitstring;
+  let epk = pk(esk) in
+  let cm = H((l_commit, epk, ne)) in
+  out(c, (v_s4, t_commit, cm));
+  in(c, (=v_s4, =t_keys, apk: pkey, na: bitstring));
+  out(c, (v_s4, t_reveal, epk, ne));
+  let th = H((l_pair, cm, apk, na, epk, ne)) in
+  event EDerivedS4(callerE, kpair(dh(esk, apk), th));
+  out(screen, code(th)).
+
+let APairS4 =
+  in(c, (=v_s4, =t_attach, cl: bitstring));
+  in(c, (=v_s4, =t_commit, cm: bitstring));
+  new ask: skey; new na: bitstring;
+  out(c, (v_s4, t_keys, pk(ask), na));
+  in(c, (=v_s4, =t_reveal, epk: pkey, ne: bitstring));
+  if cm = H((l_commit, epk, ne)) then
+  let th = H((l_pair, cm, pk(ask), na, epk, ne)) in
+  in(keyboard, s: bitstring);
+  if s = code(th) then
+  event APairedS4(cl, kpair(dh(ask, epk), th)).
+
+(* S5: the extension trusts pair-done alone and then saves a password. *)
+let EPairS5 =
+  new esk: skey; new ne: bitstring;
+  let epk = pk(esk) in
+  let cm = H((l_commit, epk, ne)) in
+  out(c, (v_s5, t_commit, cm));
+  in(c, (=v_s5, =t_keys, apk: pkey, na: bitstring));
+  out(c, (v_s5, t_reveal, epk, ne));
+  let th = H((l_pair, callerE, cm, apk, na, epk, ne)) in
+  let k = kpair(dh(esk, apk), th) in
+  in(c, (=v_s5, =t_done, id: bitstring, m: bitstring));
+  if m = mac(k, (l_confirm, id, th)) then
+  new ne2: bitstring;
+  out(c, (v_s5, t_hello, id, ne2));
+  in(c, (=v_s5, =t_hellook, na2: bitstring));
+  new n1: bitstring;
+  out(c, (v_s5, t_req, one, caead(ke2a(k, ne2, na2, id, callerE), l_req, (id, one), SPW5, n1))).
+
+process). It starts its own pairings and sessions with A under any
+   caller, relays, replays, reorders and drops. It does NOT see the extension's screen nor type into the app's
+   dialog: the user reads the code from the extension (private channel screen) and types it into the app (private
+   channel keyboard); after a match the app shows a second code that the user types into the extension (appscreen,
+   extkeyboard). Without that second code the extension cannot tell the real app from a squatter on the socket or
+   the host, which can always complete the protocol with the extension (it is E's peer). The user forwards every code E shows into whatever dialog A has open (one shared keyboard
+   channel for all sessions: the worst case, the user does not check which pairing the dialog belongs to).
+
+   Properties
+     (P1) APaired(cl, id, K) ==> EDerived(cl, K): a pairing the app stores was made with an honest extension of the
+          same caller and the same key (no man in the middle, caller bound)                              => true
+     (P2) EPaired(cl, id, K) ==> APaired(cl, id, K): the extension stores only a pairing the app stored  => true
+     (C1) PW (released by the app in every session) stays secret                                         => true
+     (A1) inj: AAccepted(K, ne2, na2, n, r) ==> ESent(K, ne2, na2, n, r): every request the app handles was sent by
+          the extension in that session with that counter, at most once (no replay, no reordering)       => true
+     (A2) EGot(K, ne2, na2, n, x) ==> ASent(K, ne2, na2, n, x): answers come from the app                => true
+     (S1) sanity: an app that pairs on a click (no typed code): the attacker pairs and learns PW1        => false
+     (C2) SPW, a password the extension saves through the app, stays secret                               => true
+     (S5) sanity: an extension that completes the pairing on pair-done alone pairs with a squatter and sends it SPW5
+                                                                                                         => false
+     (P2 needs code_a: without it the attacker completes the pairing with E itself; found while modelling, 14 BX-12)
+     (S2) sanity: session keys without the app's fresh nonce: a recorded request replays into a new session => false
+     (S3) sanity: no counter in the associated data: request 1 is accepted as request 2                  => false
+     (S4) sanity: the caller not in the transcript: the attacker changes the caller of a pairing          => false
+     (R1) reachability: the extension pairs and receives PW                                              => reachable
+
+   Abstractions (see README):
+     - X25519: dh(a, pk(b)) = dh(b, pk(a)); public keys of small order are rejected in the code (BX-10) and do not
+       exist here.
+     - H, the code, HKDF and MAC are free constructors. The code is code(th): symbolically a code matches only for the
+       same transcript, so the model shows that the transcript (caller, both keys, both nonces) is authenticated by
+       the comparison. The probability 10^-8 of a matching 8-digit code for a different transcript is the
+       SAS-with-commitment bound (Vaudenay 2005), argued in 14 §3, not modelled: the commitment makes the attacker
+       fix its values before the honest party's random value is known.
+     - CAEAD-GCM: ideal AEAD that opens only under the same key, label and AD.
+     - The counter within a session is the sequence of the (* S4: the caller is not part of the transcript. *)
+let EPairS4 =
+  new esk: skey; new ne: bitstring;
+  let epk = pk(esk) in
+  let cm = H((l_commit, epk, ne)) in
+  out(c, (v_s4, t_commit, cm));
+  in(c, (=v_s4, =t_keys, apk: pkey, na: bitstring));
+  out(c, (v_s4, t_reveal, epk, ne));
+  let th = H((l_pair, cm, apk, na, epk, ne)) in
+  event EDerivedS4(callerE, kpair(dh(esk, apk), th));
+  out(screen, code(th)).
+
+let APairS4 =
+  in(c, (=v_s4, =t_attach, cl: bitstring));
+  in(c, (=v_s4, =t_commit, cm: bitstring));
+  new ask: skey; new na: bitstring;
+  out(c, (v_s4, t_keys, pk(ask), na));
+  in(c, (=v_s4, =t_reveal, epk: pkey, ne: bitstring));
+  if cm = H((l_commit, epk, ne)) then
+  let th = H((l_pair, cm, pk(ask), na, epk, ne)) in
+  in(keyboard, s: bitstring);
+  if s = code(th) then
+  event APairedS4(cl, kpair(dh(ask, epk), th)).
+
+(* S5: the extension trusts pair-done alone and then saves a password. *)
+let EPairS5 =
+  new esk: skey; new ne: bitstring;
+  let epk = pk(esk) in
+  let cm = H((l_commit, epk, ne)) in
+  out(c, (v_s5, t_commit, cm));
+  in(c, (=v_s5, =t_keys, apk: pkey, na: bitstring));
+  out(c, (v_s5, t_reveal, epk, ne));
+  let th = H((l_pair, callerE, cm, apk, na, epk, ne)) in
+  let k = kpair(dh(esk, apk), th) in
+  in(c, (=v_s5, =t_done, id: bitstring, m: bitstring));
+  if m = mac(k, (l_confirm, id, th)) then
+  new ne2: bitstring;
+  out(c, (v_s5, t_hello, id, ne2));
+  in(c, (=v_s5, =t_hellook, na2: bitstring));
+  new n1: bitstring;
+  out(c, (v_s5, t_req, one, caead(ke2a(k, ne2, na2, id, callerE), l_req, (id, one), SPW5, n1))).
+
+processes (request 1, then request 2); BX-15's rule
+       "previous + 1" is that sequence. Two requests per session suffice for replay and reordering.
+     - Lock, rate limits, timeouts and the three tries of the dialog are not modelled.
+   ====================================================================== *)
+
+free c: channel.
+free screen: channel [private].
+free keyboard: channel [private].
+free appscreen: channel [private].
+free extkeyboard: channel [private].
+
+type skey.
+type pkey.
+type key.
+
+fun pk(skey): pkey.
+fun dh(skey, pkey): bitstring.
+equation forall a: skey, b: skey; dh(a, pk(b)) = dh(b, pk(a)).
+
+fun H(bitstring): bitstring.
+fun code(bitstring): bitstring.                                    (* code_e, shown by E, typed into A *)
+fun codeA(bitstring): bitstring.                                   (* code_a, shown by A after success, typed into E *)
+fun kpair(bitstring, bitstring): key.
+fun mac(key, bitstring): bitstring.
+fun ke2a(key, bitstring, bitstring, bitstring, bitstring): key.     (* K, ne2, na2, id, caller *)
+fun ka2e(key, bitstring, bitstring, bitstring, bitstring): key.
+fun ke2aS2(key, bitstring, bitstring, bitstring): key.              (* S2: without na2 *)
+fun ka2eS2(key, bitstring, bitstring, bitstring): key.
+
+fun caead(key, bitstring, bitstring, bitstring, bitstring): bitstring.     (* key, label, ad, pt, nonce *)
+reduc forall k: key, l: bitstring, ad: bitstring, pt: bitstring, n: bitstring;
+      caead_open(k, l, ad, caead(k, l, ad, pt, n)) = pt.
+
+const l_pairS1, l_commit, l_pair, l_confirm, l_req, l_res: bitstring.
+const t_attach, t_commit, t_keys, t_reveal, t_done, t_hello, t_hellook, t_req, t_res: bitstring.
+const one, two: bitstring.
+const callerE: bitstring.
+const v_main, v_s1, v_s2, v_s3, v_s4, v_s5: bitstring.                     (* separates the variants' messages *)
+
+free PW, PW1, SPW, SPW5: bitstring [private].                       (* PW: released by A; SPW: a password E saves *)
+
+table pairings(bitstring, bitstring, bitstring, key).               (* variant, id, caller, K *)
+
+event EDerived(bitstring, key).
+event EPaired(bitstring, bitstring, key).
+event APaired(bitstring, bitstring, key).
+event ESent(key, bitstring, bitstring, bitstring, bitstring).
+event AAccepted(key, bitstring, bitstring, bitstring, bitstring).
+event ASent(key, bitstring, bitstring, bitstring, bitstring).
+event EGot(key, bitstring, bitstring, bitstring, bitstring).
+event Reached.
+event ESentS2(key, bitstring, bitstring, bitstring).
+event AAcceptedS2(key, bitstring, bitstring, bitstring).
+event ESentS3(key, bitstring, bitstring, bitstring, bitstring).
+event AAcceptedS3(key, bitstring, bitstring, bitstring, bitstring).
+event EDerivedS4(bitstring, key).
+event APairedS4(bitstring, key).
+
+(* (P1) *)
+(* EXPECT: ==> event(EDerived( => true *)
+query cl: bitstring, id: bitstring, k: key; event(APaired(cl, id, k)) ==> event(EDerived(cl, k)).
+(* (P2) *)
+(* EXPECT: ==> event(APaired( => true *)
+query cl: bitstring, id: bitstring, k: key; event(EPaired(cl, id, k)) ==> event(APaired(cl, id, k)).
+(* (C1) *)
+(* EXPECT: attacker(PW[]) => true *)
+query attacker(PW).
+(* (C2) a password the extension sends to the app (save) stays secret *)
+(* EXPECT: attacker(SPW[]) => true *)
+query attacker(SPW).
+(* (S5) sanity: an extension that completes the pairing on the app's MAC alone (no code_a) sends a saved password
+   to a squatter of the socket *)
+(* EXPECT: attacker(SPW5[]) => false *)
+query attacker(SPW5).
+(* (A1) *)
+(* EXPECT: ==> inj-event(ESent( => true *)
+query k: key, ne: bitstring, na: bitstring, n: bitstring, r: bitstring;
+  inj-event(AAccepted(k, ne, na, n, r)) ==> inj-event(ESent(k, ne, na, n, r)).
+(* (A2) *)
+(* EXPECT: ==> event(ASent( => true *)
+query k: key, ne: bitstring, na: bitstring, n: bitstring, x: bitstring;
+  event(EGot(k, ne, na, n, x)) ==> event(ASent(k, ne, na, n, x)).
+(* (R1) *)
+(* EXPECT: not event(Reached) => false *)
+query event(Reached).
+(* (S1) *)
+(* EXPECT: attacker(PW1[]) => false *)
+query attacker(PW1).
+(* (S2) *)
+(* EXPECT: ==> inj-event(ESentS2( => false *)
+query k: key, ne: bitstring, n: bitstring, r: bitstring;
+  inj-event(AAcceptedS2(k, ne, n, r)) ==> inj-event(ESentS2(k, ne, n, r)).
+(* (S3) *)
+(* EXPECT: ==> event(ESentS3( => false *)
+query k: key, ne: bitstring, na: bitstring, n: bitstring, r: bitstring;
+  event(AAcceptedS3(k, ne, na, n, r)) ==> event(ESentS3(k, ne, na, n, r)).
+(* (S4) *)
+(* EXPECT: ==> event(EDerivedS4( => false *)
+query cl: bitstring, k: key; event(APairedS4(cl, k)) ==> event(EDerivedS4(cl, k)).
+
+(* ---------- the user: reads the code of the extension, types it into the app ---------- *)
+let User = in(screen, s: bitstring); out(keyboard, s).
+let User2 = in(appscreen, s: bitstring); out(extkeyboard, s).
+
+(* ---------- main protocol ---------- *)
+
+(* Pairing in the app (BX-11): the caller comes from the host (the attacker); the user types the code. *)
+let APair =
+  in(c, (=v_main, =t_attach, cl: bitstring));
+  in(c, (=v_main, =t_commit, cm: bitstring));
+  new ask: skey; new na: bitstring;
+  out(c, (v_main, t_keys, pk(ask), na));
+  in(c, (=v_main, =t_reveal, epk: pkey, ne: bitstring));
+  if cm = H((l_commit, epk, ne)) then
+  let th = H((l_pair, cl, cm, pk(ask), na, epk, ne)) in
+  let k = kpair(dh(ask, epk), th) in
+  in(keyboard, s: bitstring);
+  if s = code(th) then
+  new id: bitstring;
+  event APaired(cl, id, k);
+  insert pairings(v_main, id, cl, k);
+  out(appscreen, codeA(th));
+  out(c, (v_main, t_done, id, mac(k, (l_confirm, id, th)))).
+
+(* A session of the extension (BX-14, BX-15): two requests in order. *)
+let ESession(cl: bitstring, id: bitstring, k: key) =
+  new ne2: bitstring;
+  out(c, (v_main, t_hello, id, ne2));
+  in(c, (=v_main, =t_hellook, na2: bitstring));
+  let ke = ke2a(k, ne2, na2, id, cl) in
+  let ka = ka2e(k, ne2, na2, id, cl) in
+  new r1: bitstring; new n1: bitstring;
+  event ESent(k, ne2, na2, one, r1);
+  out(c, (v_main, t_req, one, caead(ke, l_req, (id, one), r1, n1)));
+  in(c, (=v_main, =t_res, =one, b1: bitstring));
+  let x1 = caead_open(ka, l_res, (id, one), b1) in
+  event EGot(k, ne2, na2, one, x1);
+  if x1 = PW then
+  event Reached;
+  let r2 = SPW in new n2: bitstring;
+  event ESent(k, ne2, na2, two, r2);
+  out(c, (v_main, t_req, two, caead(ke, l_req, (id, two), r2, n2)));
+  in(c, (=v_main, =t_res, =two, b2: bitstring));
+  let x2 = caead_open(ka, l_res, (id, two), b2) in
+  event EGot(k, ne2, na2, two, x2).
+
+(* A session in the app: hello with a known pairing of the same caller, fresh na2, requests 1 and 2 in order; the
+   answer to each is the secret PW. *)
+let ASession =
+  in(c, (=v_main, =t_attach, cl: bitstring));
+  in(c, (=v_main, =t_hello, id: bitstring, ne2: bitstring));
+  get pairings(=v_main, =id, =cl, k) in
+  new na2: bitstring;
+  out(c, (v_main, t_hellook, na2));
+  let ke = ke2a(k, ne2, na2, id, cl) in
+  let ka = ka2e(k, ne2, na2, id, cl) in
+  in(c, (=v_main, =t_req, =one, b1: bitstring));
+  let r1 = caead_open(ke, l_req, (id, one), b1) in
+  event AAccepted(k, ne2, na2, one, r1);
+  new n1: bitstring;
+  event ASent(k, ne2, na2, one, PW);
+  out(c, (v_main, t_res, one, caead(ka, l_res, (id, one), PW, n1)));
+  in(c, (=v_main, =t_req, =two, b2: bitstring));
+  let r2 = caead_open(ke, l_req, (id, two), b2) in
+  event AAccepted(k, ne2, na2, two, r2);
+  new n2: bitstring;
+  event ASent(k, ne2, na2, two, PW);
+  out(c, (v_main, t_res, two, caead(ka, l_res, (id, two), PW, n2))).
+
+(* The extension: pairs (BX-10, BX-12), then runs any number of sessions with the stored pairing. *)
+let ExtensionFull =
+  new esk: skey; new ne: bitstring;
+  let epk = pk(esk) in
+  let cm = H((l_commit, epk, ne)) in
+  out(c, (v_main, t_commit, cm));
+  in(c, (=v_main, =t_keys, apk: pkey, na: bitstring));
+  out(c, (v_main, t_reveal, epk, ne));
+  let th = H((l_pair, callerE, cm, apk, na, epk, ne)) in
+  let k = kpair(dh(esk, apk), th) in
+  event EDerived(callerE, k);
+  out(screen, code(th));
+  in(c, (=v_main, =t_done, id: bitstring, m: bitstring));
+  if m = mac(k, (l_confirm, id, th)) then
+  in(extkeyboard, s2: bitstring);
+  if s2 = codeA(th) then
+  event EPaired(callerE, id, k);
+  !ESession(callerE, id, k).
+
+(* ---------- sanity variants ---------- *)
+
+(* S1: the app pairs on a click; whoever pairs gets PW1. *)
+let APairS1 =
+  in(c, (=v_s1, =t_attach, cl: bitstring));
+  in(c, (=v_s1, =t_commit, cm: bitstring));
+  new ask: skey; new na: bitstring;
+  out(c, (v_s1, t_keys, pk(ask), na));
+  in(c, (=v_s1, =t_reveal, epk: pkey, ne: bitstring));
+  if cm = H((l_commit, epk, ne)) then
+  let th = H((l_pairS1, cl, cm, pk(ask), na, epk, ne)) in
+  let k = kpair(dh(ask, epk), th) in
+  new id: bitstring;
+  insert pairings(v_s1, id, cl, k);
+  out(c, (v_s1, t_done, id, mac(k, (l_confirm, id, th)))).
+
+let ASessionS1 =
+  in(c, (=v_s1, =t_hello, id: bitstring));
+  get pairings(=v_s1, =id, cl, k) in
+  new n: bitstring;
+  out(c, caead(k, l_res, id, PW1, n)).
+
+(* S2: session keys without the app's nonce; one request per session. *)
+let ESessionS2(id: bitstring, k: key) =
+  new ne2: bitstring;
+  out(c, (v_s2, t_hello, id, ne2));
+  let ke = ke2aS2(k, ne2, id, callerE) in
+  new r1: bitstring; new n1: bitstring;
+  event ESentS2(k, ne2, one, r1);
+  out(c, (v_s2, t_req, one, caead(ke, l_req, (id, one), r1, n1))).
+
+let ASessionS2(id: bitstring, k: key) =
+  in(c, (=v_s2, =t_hello, =id, ne2: bitstring));
+  new na2: bitstring;
+  out(c, (v_s2, t_hellook, na2));
+  let ke = ke2aS2(k, ne2, id, callerE) in
+  in(c, (=v_s2, =t_req, =one, b1: bitstring));
+  let r1 = caead_open(ke, l_req, (id, one), b1) in
+  event AAcceptedS2(k, ne2, one, r1).
+
+let PairedS2 =
+  new id: bitstring; new kk: bitstring;
+  let k = kpair(kk, id) in
+  (!ESessionS2(id, k)) | (!ASessionS2(id, k)).
+
+(* S3: no counter in the associated data. *)
+let ESessionS3(id: bitstring, k: key) =
+  new ne2: bitstring;
+  out(c, (v_s3, t_hello, id, ne2));
+  in(c, (=v_s3, =t_hellook, na2: bitstring));
+  let ke = ke2a(k, ne2, na2, id, callerE) in
+  new r1: bitstring; new n1: bitstring;
+  event ESentS3(k, ne2, na2, one, r1);
+  out(c, (v_s3, t_req, one, caead(ke, l_req, id, r1, n1)));
+  new r2: bitstring; new n2: bitstring;
+  event ESentS3(k, ne2, na2, two, r2);
+  out(c, (v_s3, t_req, two, caead(ke, l_req, id, r2, n2))).
+
+let ASessionS3(id: bitstring, k: key) =
+  in(c, (=v_s3, =t_hello, =id, ne2: bitstring));
+  new na2: bitstring;
+  out(c, (v_s3, t_hellook, na2));
+  let ke = ke2a(k, ne2, na2, id, callerE) in
+  in(c, (=v_s3, =t_req, =one, b1: bitstring));
+  let r1 = caead_open(ke, l_req, id, b1) in
+  event AAcceptedS3(k, ne2, na2, one, r1);
+  in(c, (=v_s3, =t_req, =two, b2: bitstring));
+  let r2 = caead_open(ke, l_req, id, b2) in
+  event AAcceptedS3(k, ne2, na2, two, r2).
+
+let PairedS3 =
+  new id: bitstring; new kk: bitstring;
+  let k = kpair(kk, id) in
+  (!ESessionS3(id, k)) | (!ASessionS3(id, k)).
+
+(* S4: the caller is not part of the transcript. *)
+let EPairS4 =
+  new esk: skey; new ne: bitstring;
+  let epk = pk(esk) in
+  let cm = H((l_commit, epk, ne)) in
+  out(c, (v_s4, t_commit, cm));
+  in(c, (=v_s4, =t_keys, apk: pkey, na: bitstring));
+  out(c, (v_s4, t_reveal, epk, ne));
+  let th = H((l_pair, cm, apk, na, epk, ne)) in
+  event EDerivedS4(callerE, kpair(dh(esk, apk), th));
+  out(screen, code(th)).
+
+let APairS4 =
+  in(c, (=v_s4, =t_attach, cl: bitstring));
+  in(c, (=v_s4, =t_commit, cm: bitstring));
+  new ask: skey; new na: bitstring;
+  out(c, (v_s4, t_keys, pk(ask), na));
+  in(c, (=v_s4, =t_reveal, epk: pkey, ne: bitstring));
+  if cm = H((l_commit, epk, ne)) then
+  let th = H((l_pair, cm, pk(ask), na, epk, ne)) in
+  in(keyboard, s: bitstring);
+  if s = code(th) then
+  event APairedS4(cl, kpair(dh(ask, epk), th)).
+
+(* S5: the extension trusts pair-done alone and then saves a password. *)
+let EPairS5 =
+  new esk: skey; new ne: bitstring;
+  let epk = pk(esk) in
+  let cm = H((l_commit, epk, ne)) in
+  out(c, (v_s5, t_commit, cm));
+  in(c, (=v_s5, =t_keys, apk: pkey, na: bitstring));
+  out(c, (v_s5, t_reveal, epk, ne));
+  let th = H((l_pair, callerE, cm, apk, na, epk, ne)) in
+  let k = kpair(dh(esk, apk), th) in
+  in(c, (=v_s5, =t_done, id: bitstring, m: bitstring));
+  if m = mac(k, (l_confirm, id, th)) then
+  new ne2: bitstring;
+  out(c, (v_s5, t_hello, id, ne2));
+  in(c, (=v_s5, =t_hellook, na2: bitstring));
+  new n1: bitstring;
+  out(c, (v_s5, t_req, one, caead(ke2a(k, ne2, na2, id, callerE), l_req, (id, one), SPW5, n1))).
+
+process
+    (!ExtensionFull)
+  | (!APair)
+  | (!ASession)
+  | (!User) | (!User2)
+  | (!APairS1) | (!ASessionS1)
+  | PairedS2
+  | PairedS3
+  | (!EPairS4) | (!APairS4)
+  | (!EPairS5)

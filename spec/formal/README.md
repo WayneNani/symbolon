@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -41,6 +41,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M9 | Emergency access: Shamir k-of-n, waiting period, veto (12, AP 3.6) | `m9-emergency-access.pv` | done, all properties proved; withheld veto kept as the stated limit (L1, L2); sanity attacks S1–S4 found as expected |
 | M10 | Browser extension: pairing with typed codes, encrypted sessions with counters (14 BX-10…BX-15, AP 2.4) | `m10-browser-pairing.pv` | done, all properties proved; **finding F4** while modelling: with one code (extension → app) the extension pairs with a squatter of the host or socket (S5); fixed by the second code `code_a` (BX-12); sanity attacks S1–S5 found as expected |
 | M11 | Break-glass: pre-authorised grant, waiting period on the releasing admin's clock, veto (15 §3, AP 3.10) | `m11-break-glass.pv` | done, all properties proved (request and setup authenticity, no early release, veto per decision); withheld veto kept as the stated limit (L1); sanity attacks S1, S2 found as expected |
+| M12 | Email confirmation of share and request links: sealed address, code gate, mailer (18 §10, 08, OI-17) | `m12-mail-confirmation.pv` | done, all properties proved (secrecy unchanged against server, mailer and mail provider; a leaked link alone and a compromised mailbox alone are not enough at an honest server; a link holder never learns the address); the server learning the address with a code request kept as the stated limit (L1); sanity attacks S1–S5 found as expected |
 
 ## Common abstractions and why they are adequate
 
@@ -434,6 +435,42 @@ the request hash. The attacker is the server plus the designated malicious respo
 
 Not modelled: uniqueness of the request in the log (AR-7, tested in `core/logs` and the harness), several waiting
 periods and the persisted first sight, the high-water mark that keeps a veto once seen (FR-2).
+
+## M12 — email confirmation of share and request links (`m12-mail-confirmation.pv`)
+
+Protocol as in 18 §10 (MC-1…MC-16) on top of M6 and M7: the creator derives `K ‖ A ‖ K_mail` from the link (one
+HKDF call, MC-2), seals the address as `E = CAEAD-GCM(K_mail, "share-mail", kind ‖ id, address)` and uploads `E` with
+the link. The page asks for a code with `(id, A, K_mail)`; the honest server checks `A`, stores the hash of a fresh
+code and passes `(kind, id, E, K_mail, code)` to the mailer through the queue (a private channel: the database); the
+mailer opens `E` and mails `(kind, code)` to the address (a private channel per address). The honest server releases
+the blob (share link) or the form and accepts a submission (request link) only with `A` and a code it issued for that
+link. The attacker is the network, and per scenario also the server with the mailer and the mail provider, a holder
+of the leaked link (and password), or a reader of the recipient's mailbox. Honest pages talk to the honest server over
+TLS (a private channel per session, as M6 W2). The password is folded into the link (MC-2 derives `K_mail` like `K`
+and `A`); M6 and M7 cover password guessing. Runtime under 1 s.
+
+| ID | Query | Result |
+|---|---|---|
+| C1 | `attacker(Cmal)`: content secret against server, mailer and mail provider together (link private): the email factor adds no key material and takes none away | true |
+| C2 | `attacker(Cgate)`: with the email factor a leaked link (and password) is not enough against the honest server and mailer | true |
+| C3 | `attacker(Ccomp)`: a compromised mailbox alone is not enough (the mail carries no link, id or key) | true |
+| C4 | `attacker(AddrGate)`: a link holder does not learn the address (`E` is never served to the page) | true |
+| C5 | `attacker(AddrRest)`: the server does not learn the address while nobody asks for a code | true |
+| A1 | `Accepted(id, x) ==> Submitted(id, x)`: with a leaked link, an honest server accepts only submissions of the person who controls the address (compare M7 A1, which needs `∨ Leaked(id)`) | true |
+| L1 | `attacker(AddrMal)`: the server learns the address when a code is requested (it receives `K_mail`) | false (documented limit, 18 §10.5) |
+| S1 | sanity: the server checks `A` but not the code; link leaked → content | false (attack, as expected: the gate is server-enforced) |
+| S2 | sanity: the address arrives with the code request instead of being sealed by the creator; the link holder names its own mailbox | false (attack, as expected: MC-4) |
+| S3 | sanity: the link travels to the confirmed mailbox, which is compromised | false (attack, as expected: the link must use another channel, MC-15) |
+| S4 | sanity: the server returns `E` with the code request (to show the address); link leaked → address | false (attack, as expected: MC-4) |
+| S5 | sanity: request link at a server without the code check: a link holder submits | false (attack, as expected) |
+| W1 | `weaksecret codeW`: a link holder facing the honest server cannot test code guesses offline | true |
+| R1 | reachability: the honest recipient opens, the honest requester accepts | reachable |
+
+Model-specific choices: codes are fresh names; their expiry, single use and the limits of MC-8 and MC-12 (5 wrong
+codes per link, 10 codes per link, per owner and global caps) are not modelled because the symbolic model does not
+count; W1 shows that guessing stays online, where MC-8 bounds it to 5 tries per link (5 × 10⁻⁶). The mailer's
+per-address limits (MC-13) bound mail volume, not secrecy, and are tested in `server/internal/mailer`. Not modelled:
+SMTP and its TLS (MC-14), the template (MC-11), the page itself (R10).
 
 ## Findings
 

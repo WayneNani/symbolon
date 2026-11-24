@@ -513,7 +513,7 @@ recipient: OpenShareLink(id, A) → (meta, blob); checks meta against the link, 
 
 - SL-1…SL-4 keep their meaning: page without third-party code (SL-1), parameters fixed by the format (SL-2),
   confidentiality and integrity rest on `K_link` and the password while expiry, view count and revocation are
-  server-enforced only (SL-3), email verification in phase 3 (SL-4).
+  server-enforced only (SL-3), optional email confirmation (modes 0x03, 0x04, a separate mailer; 18 §10, SL-4).
 - Draft-1 changes: the id moved into the fragment; the server releases the ciphertext only against `A` and locks a
   share after 10 wrong values (online instead of offline password guessing for link holders); files are not part
   of v1 (`share-chunk` reserved, OI-50); the page is served by the API server under `/share/` when

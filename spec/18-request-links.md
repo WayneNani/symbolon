@@ -6,8 +6,8 @@ The requester's client creates a link; the submitter opens it in a browser, fill
 page encrypts them to a key only the requester holds. The server stores ciphertext only. Options: expiry, maximum
 number of submissions, optional password, target vault, revocation. Rules carry the prefix `RL-`; RL-1…RL-4 keep the
 meaning they had in 05 §13 of draft 1 (RL-1 and RL-3 are sharpened below). Formal model: M7
-(`formal/m7-request-link.pv`, §11). Email confirmation of submitters and of share-link recipients is specified in
-§10 and not implemented (OI-17).
+(`formal/m7-request-link.pv`, §11). Optional email confirmation of submitters and of share-link recipients
+(modes 0x03/0x04, the separate `symbolon-mailer`, OI-17) is specified in §10 (rules `MC-`, model M12).
 
 ## 1. Parties and threat model
 
@@ -73,7 +73,7 @@ standards track). Options considered:
 ```
 id      = random(16)                         # request id (128 bits)
 K_link  = random(32)                         # link key
-mode    = 0x01 (v1, no password) | 0x02 (v1, with password)
+mode    = 0x01 (no password) | 0x02 (password) | 0x03 (email, §10) | 0x04 (email and password)
 pin     = H(LABEL("request-pin") ‖ H(terms) ‖ H(form))    # 32 bytes, over the exact encodings of §4
 L       = mode ‖ id ‖ K_link ‖ pin           # 81 bytes
 URL     = <origin> "/request/#" base64url(L) # RFC 4648 §5 without padding: 108 characters
@@ -93,14 +93,15 @@ URL     = <origin> "/request/#" base64url(L) # RFC 4648 §5 without padding: 108
 ## 4. Key schedule, terms and form (RL-6 … RL-9)
 
 ```
-if mode = 0x02:
+if mode ∈ {0x02, 0x04}:
     P    = PBKDF2-HMAC-SHA-256(UTF-8(NFC(password)), LABEL("request-password") ‖ id, 600 000, 32)   # 1…1024 bytes
     ikm  = K_link ‖ P
 else:
     ikm  = K_link
-okm      = HKDF(ikm, salt = id, info = LABEL("request-key") ‖ mode, L = 64)
+okm      = HKDF(ikm, salt = id, info = LABEL("request-key") ‖ mode, L = 96)
 K_form   = okm[0:32]                                   # form key (CAEAD-GCM, 01 §4)
 A        = okm[32:64]                                  # access secret, sent with every fetch and submission
+K_mail   = okm[64:96]                                  # address key, modes 0x03 and 0x04 only (§10, MC-2)
 V        = H(LABEL("request-access") ‖ A)              # verifier, stored by the server
 
 (sk, pk) = X25519 key pair, fresh per request           # suite 1 (RL-20)
@@ -110,7 +111,7 @@ blob     = CAEAD-GCM.Seal(K_form, "request-meta", terms, CBOR(form))
 ```
 
 - RL-6, RL-7: as SL-6, SL-7 with their own labels: password normalised to NFC, never trimmed, the empty password is
-  mode 0x01; `K_form` and `A` are independent HKDF outputs, `V` a hash of `A`; parameters are constants of format v1
+  mode 0x01 (0x03 with email); `K_form` and `A` are independent HKDF outputs, `V` a hash of `A`; parameters are constants of format v1
   (SL-2 applies). Why the password is bound to `K_link`: as 08 §3 (M7 W1–W3 repeat M6 W1–W3).
 - What the password protects here: a submitter cannot read anything, so the password is not about confidentiality
   of submissions (they are encrypted to `pk` in every mode). It keeps link observers from seeing the purpose and the
@@ -125,8 +126,8 @@ blob     = CAEAD-GCM.Seal(K_form, "request-meta", terms, CBOR(form))
   revealed; `pad` zero bytes so that `|CBOR(form)|` is a multiple of 256, at most 4096. Unknown keys are rejected.
   Files are not part of v1 (OI-50 applies to request links as well).
 - Page checks before showing the form (in this order, all failures show "the request was changed or the password is
-  wrong" and no form): terms decode strictly, `terms.id` = link id, `terms.password` = (mode = 0x02); CAEAD-GCM.Open
-  with the received terms bytes as AD (a blob longer than 4096 + 60 bytes is refused before decrypting);
+  wrong" and no form): terms decode strictly, `terms.id` = link id, `terms.password` = the password bit of the mode
+  (0x02, 0x04); CAEAD-GCM.Open with the received terms bytes as AD (a blob longer than 4096 + 60 bytes is refused before decrypting);
   `H(LABEL("request-pin") ‖ H(terms) ‖ H(form))` equals the link's pin (compared in constant time); the form decodes
   strictly and its key is not of small order (the page probes it with an X25519 exchange that WebCrypto refuses for
   the all-zero result). Expiry and limit are shown from the authenticated terms, never from server responses.
@@ -177,22 +178,26 @@ Connect service `symbolon.v1.RequestLinkService` (api/symbolon/v1/requestlink.pr
 
 | RPC | Privilege | Effect |
 |---|---|---|
-| `CreateRequestLink(id, terms, blob, verifier, state)` | `account.write` | stores a request of the caller's account |
-| `ListRequestLinks(after, page_size)` | `account.read` | the caller's requests: state, times, limit, number of submissions received and pending, failed attempts; never blob, verifier or state |
+| `CreateRequestLink(id, terms, blob, verifier, state, mail)` | `account.write` | stores a request of the caller's account; `mail` is the sealed address `E` of a request with email (§10, MC-4), empty otherwise |
+| `ListRequestLinks(after, page_size)` | `account.read` | the caller's requests: state, times, limit, number of submissions received and pending, failed attempts, email, codes sent and wrong codes; never blob, verifier, state or `E` |
 | `GetRequestInbox(id)` | `account.read` | the stored `state` of one request and its pending submissions (`seq`, received time, `enc`, `ct`) |
 | `DeleteRequestSubmission(id, seq)` | `account.write` | removes one submission (after import or discard) |
 | `RevokeRequestLink(id)` | `account.write` | ends the request now: blob and verifier are deleted, no more fetches or submissions; pending submissions stay |
-| `OpenRequestLink(id, access)` | public | the page's first fetch: returns `terms` and `blob` |
-| `SubmitRequestLink(id, access, enc, ct)` | public | stores one submission |
+| `SendRequestLinkCode(id, access, mail_key)` | public | queues a code for the sealed address of a request with email (§10, MC-5) |
+| `OpenRequestLink(id, access, code)` | public | the page's first fetch: returns `terms` and `blob`; `code` only for a request with email (MC-6) |
+| `SubmitRequestLink(id, access, code, enc, ct)` | public | stores one submission; `code` as for the open |
 
 - RL-10 (create): the server parses `terms` with the clients' strict decoder (`core/requestlink.ParseTerms`) and takes
   `expires` and `max_submissions` from it; it requires `terms.id` = the request id, `expires` in the future and at
   most 30 days plus one hour ahead of its clock, `|blob|` 60…4096 + 60, `|verifier|` = 32, `|state|` at most
-  8192. An existing id is a conflict. At most 32 open requests and 128 request rows (any state) per account.
+  8192, `|mail|` 0 or 316. `mail` requires `SYMBOLON_MAIL_CONFIRM=on` (MC-16). An existing id is a conflict. At most
+  32 open requests and 128 request rows (any state) per account.
 - RL-12 (open and submit, atomic): in one transaction the row is locked; a request that does not exist, is revoked,
   used up, locked or expired is "not found" (one error for all); otherwise the hash of `access` is compared with the
   stored verifier (SHA-256 of both sides, as SL-11). A wrong value increments the failed-attempt counter and returns
-  "permission denied"; at 10 the request locks (blob and verifier deleted). Open counts nothing else. Submit with
+  "permission denied"; at 10 the request locks (blob and verifier deleted). For a request with email the code is
+  checked next (MC-6, MC-7: a wrong code counts towards the lock after 5, the open extends the code, the submission
+  uses it). Open counts nothing else. Submit with
   the right value appends the submission with the next `seq` and the server's time; if it was the last allowed one,
   blob and verifier are deleted **in the same transaction**, so two concurrent submissions to a one-shot link store
   one. `|enc|` = 32, `|ct|` 272…16 400 (a padded payload of 256…16 384 bytes plus the tag).
@@ -230,13 +235,16 @@ SHA-256), DOM and `fetch`; own strict CBOR decoder and a canonical encoder for t
 3. "Send" encodes and seals the payload (§6) and calls `SubmitRequestLink(id, A, enc, ct)` once. Success clears the
    inputs and says "sent; you can close this page". Errors as 08 §6 step 5 ("not found" → expired, used up or
    revoked).
+- With email (mode 0x03, 0x04) step 2 starts with the code step of §10.6: `SendRequestLinkCode(id, A, K_mail)`,
+  the code field, then `OpenRequestLink(id, A, code)`; step 3 sends the same code with the submission.
 - RL-18 (headers): as SL-18 with `script-src <origin>/request/request.js`, `style-src <origin>/request/request.css`
   and `connect-src` exactly the two procedures `…/RequestLinkService/OpenRequestLink` and
-  `…/RequestLinkService/SubmitRequestLink`; `Permissions-Policy` additionally denies `clipboard-write` (the page
+  `…/RequestLinkService/SubmitRequestLink` (and `…/RequestLinkService/SendRequestLinkCode` when email confirmation
+  is on, MC-16); `Permissions-Policy` additionally denies `clipboard-write` (the page
   writes nothing to the clipboard). `index.html` repeats the policy as `<meta>`, loads its two assets with SRI.
 - RL-19 (rendering, inputs): DOM only with `createElement` and `textContent` (Trusted Types without a policy), inputs
   with `autocomplete="off"`, `spellcheck="false"`, `autocapitalize="off"`; no storage, no third-party code, exactly
-  the two requests, both after a click.
+  the two requests (three with email), each after a click.
 - The build (`share/build.sh`) produces both pages; `share/SHA256SUMS` lists all six files; `make share-verify` checks
   them. The server loads the request page from `SYMBOLON_SHARE_DIR` only when request links are enabled.
 
@@ -252,26 +260,198 @@ Go: `core/requestlink` (format, key schedule, Create, the Go submitter used by t
 inbox), `core/crypto` (`RequestKey`, `RequestSeal`, `RequestOpen`: HPKE suite 1). Test vectors:
 `spec/test-vectors/request-link.json`, checked by Go and by the page's tests.
 
-## 10. Email confirmation and SMTP (specified only, OI-17)
+## 10. Email confirmation (optional, MC-1 … MC-16, OI-17)
 
-Decision (2026-11-24): **no SMTP in the API server.** The server runs with egress denied (konzept §10, betrieb:
-only Postgres); an SMTP client there would need outbound connections, mail credentials and the recipients' email
-addresses, all for a gate the server enforces only (SL-3, as expiry). Email confirmation is therefore specified
-for a separate, optional process and not implemented:
+Decision (2026-11-24, owner): email confirmation of share-link recipients (08) and request-link submitters is built
+as an **optional, off-by-default** feature with its own process `symbolon-mailer` (own binary, own container, own
+database role). **The API server gets no SMTP code** and keeps egress denied (konzept §10, betrieb: only Postgres).
+The creator of a link names one email address; an honest server releases the link's ciphertext only after the person
+at the page has typed a one-time code that the mailer sent to that address. This section is normative for both link
+kinds; 08 §2, §3, §5 and §6 and §3, §4, §7 and §8 of this file refer to it. Formal model: M12
+(`formal/m12-mail-confirmation.pv`, §10.8).
 
-- `symbolon-mailer`: its own process and network namespace with egress to one configured submission server
-  (STARTTLS required); it reads a queue table through a database role that can only select and delete queue rows.
-  Off unless installed; the API server never sends mail itself.
-- Address storage without hashes: the sender's client seals the address under a key from the link,
-  `E = CAEAD-GCM.Seal(HKDF(K_link, id, LABEL("share-mail")), "share-mail", {id}, address)`, and the server stores
-  only `E`. The page sends the derived key `K_mail` with its request for a code; the server opens `E`, queues a
-  6-digit code for that address and keeps `H(code)` for 10 minutes; open requires the code in addition to `A` (5
-  wrong codes lock the share). The server learns the address only when the recipient asks for a code, never at rest,
-  and keeps no hash of it after the code expired.
-- For request links the same gate confirms a submitter's address; it does not authenticate the submission (RL-3):
-  a server can skip the check.
-- Format changes needed: `mode 0x03/0x04` (with email, without/with password) in both link formats; reserved, not
-  accepted by v1 parsers. Implementation waits for an owner decision (OI-17) after AP 3.9.
+### 10.1 What it gives and what it does not
+
+| Property | Against | Holds because |
+|---|---|---|
+| Confidentiality of content and submissions | server, mailer, mail providers, DB backups, all together | **unchanged**: `K_link` (and the password) never leave the page; the email factor adds no key material and takes none away (M12 C1) |
+| A leaked link alone is not enough | link observers, also with the password, facing an honest server and an honest mailer | the server releases only against a fresh code mailed to the address the **creator** sealed (MC-4, MC-6); the code is never shown on the page, returned by the server or derivable from the link (M12 C2, A1; sanity S1, S2, S5) |
+| A compromised mailbox alone is not enough | someone who reads the recipient's mail | the mail carries no link, no id and no key, only the code (MC-11, M12 C3); the code is useless without the link and the password |
+| The address while nobody asks for a code | server, DB backups, mailer, link observers | sealed under `K_mail`, which comes from the link and the password (MC-2); the server never holds `K_mail` at rest, the page never receives the sealed address (M12 C4, C5; sanity S4) |
+| The address after a code request | malicious server, mailer | **not protected**: the code request carries `K_mail`, so a malicious server can open the address; the mailer must open it to send. An honest server never opens it and wipes `K_mail` when the mailer reports (MC-9; M12 L1) |
+| The gate itself | malicious server | **server-enforced only**, like expiry and view limits (SL-3, RL-12): a malicious server releases without a code. It still needs the link to read anything. For request links the gate does not authenticate a submission (RL-3): the requester's client keeps showing submissions as unconfirmed |
+| No open relay | anyone, also a compromised API server | the mailer sends one fixed template whose only variables are a 6-digit code, the link kind and the operator's configured origin (MC-11), to an address it opens itself, under per-address and global limits that it enforces itself (MC-13) |
+| Delivery | – | none: the mailer, the submission server and the recipient's providers can delay or drop mails |
+
+Out of scope: a link holder who also reads the recipient's mail (both factors are gone; the creator sends the link
+over another channel than the confirmed mailbox, MC-15, M12 S3); a malicious page (R10, 08 §1).
+
+### 10.2 Link modes, key schedule, sealed address (MC-1 … MC-4)
+
+- MC-1 (modes): both link formats accept four modes: `0x01` (no password), `0x02` (password), `0x03` (email, no
+  password), `0x04` (email and password). The password bit is `mode ∈ {0x02, 0x04}`, the email bit
+  `mode ∈ {0x03, 0x04}`. Lengths and parsing rules of SL-5 and RL-5 are unchanged; any other mode is rejected. The
+  meta (08 §4) and the terms (§4) keep exactly their keys: `password` states the password bit, the email bit is bound
+  by the key schedule (the mode is in the HKDF info, so a ciphertext sealed for one mode never opens for another).
+- MC-2 (key schedule): the HKDF call of SL-7 and RL-7 produces 96 bytes:
+  ```
+  okm    = HKDF(ikm, salt = id, info = LABEL("share-key" | "request-key") ‖ mode, L = 96)
+  K      = okm[0:32]     # content key (share link) or form key K_form (request link)
+  A      = okm[32:64]    # access secret
+  K_mail = okm[64:96]    # address key, used only by modes 0x03 and 0x04
+  ```
+  HKDF-Expand output is a prefix of a longer output with the same info, so `K` and `A` are those of draft 1 for
+  modes 0x01 and 0x02 (the test vectors do not change). `K_mail` depends on the password exactly like `K` and `A`: a
+  link observer without the password cannot derive it.
+- MC-3 (address): an ASCII `local@domain`, 6…254 bytes: `local` is 1…64 characters of the RFC 5322 dot-atom
+  (letters, digits, `` !#$%&'*+-/=?^_`{|}~ `` and dots, no leading, trailing or doubled dot); `domain` is at most
+  253 bytes of at least two labels of 1…63 letters, digits and hyphens (no leading or trailing hyphen), the last
+  label not all digits. No quoted local parts, no address literals, no comments, no white space, no UTF-8 (SMTPUTF8
+  is not supported in v1). The creating client lower-cases the domain and keeps the local part; the mailer checks
+  the same rule again after opening (`core/mailconfirm.CheckAddress`).
+- MC-4 (sealed address): the creating client seals the address to a fixed length so that the server learns nothing,
+  not even its length:
+  ```
+  pt   = len ‖ UTF-8(address) ‖ 0x00 × (255 − len)                  # 256 bytes, len = 6…254
+  E    = CAEAD-GCM.Seal(K_mail, "share-mail", ad = kind ‖ id, pt)   # 316 bytes; kind 0x01 share link, 0x02 request link
+  ```
+  `E` travels with the link's creation (`mail` of `CreateShareLink` / `CreateRequestLink`) and the server stores it
+  with the link. **The server never sends `E` to the page** (M12 S4: a page that received it would let every link
+  holder read the address). Opening checks: CAEAD-GCM.Open with the same label and AD, `len` 6…254, the padding all
+  zeros, the address valid by MC-3.
+
+### 10.3 Codes and the gate (MC-5 … MC-9)
+
+| RPC | Privilege | Effect |
+|---|---|---|
+| `SendShareLinkCode(id, access, mail_key)` | public | MC-5 for a share link |
+| `SendRequestLinkCode(id, access, mail_key)` | public | MC-5 for a request link |
+| `OpenShareLink(id, access, code)` | public | SL-11 with the code check of MC-6 |
+| `OpenRequestLink(id, access, code)`, `SubmitRequestLink(id, access, code, enc, ct)` | public | RL-12 with the code check of MC-6 |
+
+- MC-5 (code request): in one transaction the link's row is locked; a link that is gone (SL-11, RL-12) is "not
+  found"; the access secret is checked as for an open (a wrong value is a failed attempt of SL-12/RL-12, "permission
+  denied"); a link without email is "failed precondition"; the limits of MC-8 and MC-12 give "resource exhausted".
+  Otherwise the server draws a code `c` of 6 decimal digits, uniform, from its CSPRNG (rejection sampling), stores
+  `H(LABEL("mail-code") ‖ id ‖ c)` and the issue time with the link (any earlier code of the link becomes invalid),
+  and inserts a queue row `(owner, kind, id, E, K_mail, c, expires = issue + 10 min)` (MC-10). The server does not
+  check `K_mail` (it cannot without opening `E`); a wrong one only makes the mailer drop the job. The answer is empty:
+  the page learns nothing about delivery.
+- MC-6 (code check): after the access check, for a link with email: no current code (none, expired, used) →
+  "unauthenticated", not counted; a code whose `H(LABEL("mail-code") ‖ id ‖ c)` differs from the stored value
+  (compared as SHA-256 of both sides, as the verifier) → the link's wrong-code counter increases, "unauthenticated";
+  the right code → the call proceeds. For a link without email the code field must be empty ("invalid argument"
+  otherwise, so that a page cannot be tricked into believing a link without email was confirmed).
+- MC-7 (use of a code): share link: a successful open **uses** the code; every view needs its own code. Request
+  link: a successful `OpenRequestLink` extends the current code to 60 minutes after its issue (time to fill in the
+  form) without using it; a successful `SubmitRequestLink` uses it. A code is valid 10 minutes after its issue
+  unless extended so.
+- MC-8 (per link): at most 5 wrong codes over the link's life: the fifth locks the link like SL-12/RL-12 (ciphertext,
+  verifier and `E` deleted, state "locked"); someone with the link and the password therefore guesses a code with
+  probability at most 5 × 10⁻⁶. At most one code per 60 s and at most 10 codes over the link's life.
+- MC-9 (storage): `E` stays with the link until the link ends (deleted with the ciphertext). The code hash is
+  cleared when the code is used, replaced or the link ends. The queue row's `E`, `K_mail` and code are wiped when the
+  mailer reports the job or when it expires (10 min), whichever comes first; the row itself (owner, kind, 32-bit
+  `log_ref`, times, outcome) stays 24 hours for MC-12 and is then deleted. The server never stores a hash of the
+  address. The owner's list shows per link whether it has email, how many codes were sent and how many wrong codes
+  were tried; never the address.
+
+### 10.4 The mailer (MC-10 … MC-14)
+
+- MC-10 (queue and role): `symbolon-mailer` connects to Postgres as its own role `app_mailer` (login, no other
+  privilege) that may execute exactly two security-definer functions: `app.claim_mail(limit)` returns at most 32
+  unclaimed, unexpired jobs (`for update skip locked`) and marks them claimed; `app.mail_result(job, outcome)` records
+  `sent`, `failed`, `limited` or `invalid` and wipes `E`, `K_mail` and the code. A claimed job is never handed out
+  again: a mailer that crashes loses those codes (the recipient asks again after 60 s) and never sends one twice.
+  For each job the mailer opens `E` (MC-4), checks the address (MC-3) and its limits (MC-13), sends (MC-14) and
+  reports. It does not retry: a code expires after 10 minutes anyway.
+- **Why the database and not an RPC (decision):** the alternatives were (a) the mailer pulls jobs from the API
+  server over an authenticated RPC, or (b) the API server pushes jobs to the mailer. (a) adds a new credential type,
+  a new authenticated endpoint on the internet-facing server that hands out `K_mail` and `E`, and egress from the
+  mailer to the API; (b) needs egress from the API server. Through the database the API server's surface does not
+  change at all (no new listener, credential or egress), the mailer needs exactly Postgres and one submission
+  server, and its role can do nothing but claim and report (no table privileges; every table keeps RLS and FORCE).
+  A compromised mailer learns what it would see anyway (pending addresses and codes) and can mark jobs.
+- MC-11 (template, no open relay): every mail is the same fixed text, in German and English, `text/plain` UTF-8
+  quoted-printable, with the headers `From` (configured, MC-3), `To` (the opened address), `Subject` (fixed,
+  RFC 2047), `Date`, `Message-ID` (random, at the configured From domain), `MIME-Version`,
+  `Content-Type`, `Content-Transfer-Encoding` and `Auto-Submitted: auto-generated`. The body states the code, that
+  it is valid for 10 minutes, the server's origin (`SYMBOLON_ORIGIN`, checked at start: `https://` and a host name),
+  whether a share link or a request link asked for it, never to pass the code on, and to ignore the mail if nobody
+  asked. Variables are exactly the code (6 digits), the kind (one of two fixed phrases), the origin and the date.
+  **No text from users**: no sender name, title, purpose, field names, link or id. The address cannot inject
+  headers (MC-3 admits no white space and no control characters).
+- MC-12 (server limits against mail-bombing): per link MC-8 (one code per 60 s, 10 per life); per owner account at
+  most 20 codes in any 24 hours over all its links (a user who creates links for a victim's address); globally at
+  most 200 queued jobs not yet claimed and not expired; per client address the limit of `OpenShareLink` (SL-15, 10
+  at once, then one per 6 s). Creating links is limited as before (SL-10, RL-10).
+- MC-13 (mailer limits, holding even when the API server is compromised): per address at most 3 mails per hour and
+  10 per 24 hours, counted in memory under `HMAC-SHA-256(k, lower-case(address))` with a random `k` per process (no
+  address and no stable hash is kept, a restart forgets the counts); globally at most `SYMBOLON_MAILER_PER_HOUR`
+  (default 100) mails per hour. Jobs over a limit are reported `limited` without mail. A compromised API server can
+  thus make the mailer send only the fixed code template, to any address but at most 10 times a day each and
+  within the global budget.
+- MC-14 (transport): SMTP submission with TLS **required**: implicit TLS (port 465) or STARTTLS (port 587), the
+  latter must be offered and succeed before `AUTH` and `MAIL`; there is no plain-text fallback. TLS 1.2 or newer,
+  certificate verified against the system roots or a configured CA file, host name = the configured submission host.
+  `AUTH PLAIN` only inside TLS. The submission credentials exist only in the mailer's environment (a secret file); the
+  API server never has them. The mailer logs outcomes and counts, never addresses, codes, ids or keys.
+
+### 10.5 Who learns what
+
+| Party | Address | Code | Link id | Content or submission |
+|---|---|---|---|---|
+| Creator's client | typed by the creator | – | yes | yes |
+| Honest API server | never: it stores `E` and holds `K_mail` only in the queue row between the code request and the mailer's report (≤ 10 min); it never opens `E` | generates it, keeps its hash; clear only in the queue row until reported | yes | never |
+| Malicious API server | from the first code request on (`E` and `K_mail`), never before | yes | yes | never without the link |
+| Database backup | only if taken while a job is queued (`E` and `K_mail` in the same row) | same window | yes | never |
+| Mailer and its operator | per job, while sending (in memory) | yes | yes (the AD of `E`) | never |
+| Submission server, recipient's providers, the mail path | yes | yes | no | never |
+| Link observer (no mail access) | no | no | yes | no at an honest server |
+| Reader of the recipient's mailbox | yes | yes | no | no |
+
+### 10.6 Pages and native clients
+
+- Share page (08 §6) and request page (§8) for modes 0x03 and 0x04: after "Show" / "Open request" (with a password:
+  after the password form) the page derives `K`, `A` and `K_mail` and offers "Send code to the address the sender
+  entered"; it calls `Send…Code(id, A, K_mail)` and shows a code field (6 digits, `inputmode="numeric"`,
+  `autocomplete="off"`) and "Send a new code". `Open…(id, A, code)` follows; the request page keeps the code in memory
+  for `SubmitRequestLink`. Errors: "unauthenticated" → "wrong or expired code"; "resource exhausted" → "too many
+  codes, try again later"; the others as before. The page never shows, stores or receives the address.
+- The CSP of each page (SL-18, RL-18) adds exactly the code procedure of its service to `connect-src` when email
+  confirmation is on.
+- Native clients: `symbolon share-link create --email ADDR` and `symbolon request-link create --email ADDR`
+  (check MC-3, seal MC-4, refuse if the server does not offer email confirmation); `list` shows email, codes sent
+  and wrong codes. Native opening of email links (OI-51, OI-173) will need the code step as well.
+
+### 10.7 Threats and operation (MC-15, MC-16)
+
+- Malicious API server: learns the address with the first code request, can release without a code, can queue
+  jobs of its own (fixed template only, MC-13 limits). Content and submissions stay as secret as without email.
+- Malicious mailer operator: learns addresses, codes, link ids and timing of requested codes; can withhold mails
+  (no availability) or send a code to someone else, who still needs the link. It cannot open content.
+- Link leak: stopped by an honest server (M12 C2); the observer can spend the link's code budget (10 codes, MC-8)
+  and lock it with 5 wrong codes, as it can with 10 wrong passwords (SL-12).
+- Email account compromise: gives the code, not the link (M12 C3). Both together defeat the factor.
+- Mail-bombing: per link, per owner, global (MC-12) and per address in the mailer (MC-13).
+- MC-15 (creator and operator duties): the creator sends the link over another channel than the confirmed mailbox
+  (the CLI says so when printing the link; M12 S3). The operator uses a From address of its own domain, lets the
+  submission server sign it with **DKIM**, lists the submission server in the domain's **SPF** record and publishes
+  a **DMARC** policy (`p=quarantine` or stricter), so that the code mails are not spoofable and are delivered
+  (docs/betrieb.md).
+- MC-16 (off by default): the API server accepts links with email and serves the code procedures only with
+  `SYMBOLON_MAIL_CONFIRM=on` (and only for the link kinds that are enabled); otherwise `mail` in a create request is
+  "failed precondition" and the clients report that the server has no email confirmation. The server cannot see
+  whether a mailer runs: operators turn it on only together with the mailer.
+
+### 10.8 Formal model M12
+
+`formal/m12-mail-confirmation.pv` (results in `formal/README.md`, section M12): secrecy unchanged against server,
+mailer and mail provider together (C1); a leaked link alone (C2, A1 for submissions) and a compromised mailbox alone
+(C3) are not enough at an honest server; a link holder does not learn the address (C4), the server not while nobody
+asks for a code (C5); the server learns it with a code request (L1, documented); the code cannot be tested offline
+(W1). Sanity attacks: no code check (S1, S5), the address chosen at the code request (S2), the link sent to the
+confirmed mailbox (S3), `E` returned to the page (S4). All results as expected, under 1 s.
 
 ## 11. Formal model M7
 
@@ -306,10 +486,14 @@ RL-1 pin (§3) · RL-2 target vault only in the wrap (§5) · RL-3 submissions u
 (§5) · RL-5 link format (§3) · RL-6 password normalisation · RL-7 key schedule · RL-8 terms · RL-9 form (§4) ·
 RL-10 create · RL-11 requester checks (§6) · RL-12 atomic open and submit · RL-13 expiry and retention · RL-14
 revocation · RL-15 rate limits · RL-16 logging (§7) · RL-17 click to open · RL-18 headers · RL-19 rendering (§8) ·
-RL-20 suite and post-quantum gap (§2).
+RL-20 suite and post-quantum gap (§2). Email confirmation (§10): MC-1 modes · MC-2 key schedule · MC-3 address ·
+MC-4 sealed address · MC-5 code request · MC-6 code check · MC-7 use of a code · MC-8 limits per link · MC-9
+storage · MC-10 queue and mailer role · MC-11 template · MC-12 server limits · MC-13 mailer limits · MC-14 SMTP
+transport · MC-15 creator and operator duties · MC-16 off by default.
 
 ## 13. Follow-ups
 
-OI-11 (X-Wing on the page once WebCrypto ships it), OI-17 (email confirmation, §10), OI-170 (desktop and mobile inbox),
+OI-11 (X-Wing on the page once WebCrypto ships it), OI-176 (email confirmation in the desktop and mobile apps),
+OI-170 (desktop and mobile inbox),
 OI-171 (org policy key for request links: forbid, require a password, caps; until then team policies do not cover
 them), OI-172 (files in submissions, with OI-50), OI-173 (native submitting without the page, like OI-51).

@@ -2,9 +2,10 @@
 
 Draft 1. Share links ("Freigabe-Links", konzept 7.8) give one copy of one item, selected fields or a free text to a
 person **outside the instance**: no account, no app, only a browser. Options: expiry date, maximum number of views,
-optional password, revocation by the owner. Email verification (with SMTP) and request links are phase 3
-(05 §13, OI-17, OI-11) and not part of this file; v1 has no email fields and the server stores no email data.
-Rules carry the prefix `SL-`; SL-1…SL-4 keep the meaning they had in 05 §12 of draft 1. Formal model: M6
+optional password, optional email confirmation of the recipient, revocation by the owner. Email confirmation
+(modes 0x03 and 0x04, the separate optional `symbolon-mailer`, phase 3, OI-17) is specified for share and request
+links together in 18 §10 (rules `MC-`, model M12); this file states where it changes the share-link flow. Request
+links are 18. Rules carry the prefix `SL-`; SL-1…SL-4 keep the meaning they had in 05 §12 of draft 1. Formal model: M6
 (`formal/m6-share-link.pv`, §10).
 
 ## 1. Parties and threat model
@@ -29,6 +30,7 @@ What the design guarantees and what it does not (SL-3):
 | Integrity and authenticity of the content and its metadata for the recipient | server, network | CAEAD-GCM with a key only the sender (and link holders) can derive; meta is the AD; the id is in the AD and in the key schedule, so content of another link, a changed expiry or a changed view limit is rejected (SL-8) |
 | Expiry, view limit, revocation | link observers, honest server | **server-enforced only**. A malicious server can ignore them; it still cannot read the content. Out of scope for the harness beyond documenting this limit |
 | Availability | – | none: the server can withhold or delete the share at any time |
+| With email confirmation: the link (and the password) alone are not enough | link observers facing an honest server | the honest server releases the ciphertext only against a one-time code mailed to the address the sender sealed (18 §10, MC-6); **server-enforced only**, it adds no key material (M12) |
 | The page the recipient runs | a malicious server | **not guaranteed**: the server serves the page and could serve JavaScript that exfiltrates `K_link` and the password of this one share (R10, accepted risk limited to the share). Mitigations in §7 |
 
 Not detected: a malicious server that serves the genuine ciphertext more often than allowed, or after expiry or
@@ -40,7 +42,7 @@ revocation (only the sender's list of views would be wrong). A server that serve
 ```
 id      = random(16)                       # share id, unguessable (128 bits)
 K_link  = random(32)                       # link key
-mode    = 0x01 (v1, no password) | 0x02 (v1, with password)
+mode    = 0x01 (no password) | 0x02 (password) | 0x03 (email, 18 §10) | 0x04 (email and password)
 L       = mode ‖ id ‖ K_link               # 49 bytes
 URL     = <origin> "/share/#" base64url(L) # RFC 4648 §5 without padding: 66 characters
 ```
@@ -58,20 +60,21 @@ URL     = <origin> "/share/#" base64url(L) # RFC 4648 §5 without padding: 66 ch
 ## 3. Key schedule (SL-6, SL-7)
 
 ```
-if mode = 0x02:
+if mode ∈ {0x02, 0x04}:
     pw   = UTF-8(NFC(password))                         # 1 ≤ |pw| ≤ 1024 bytes after normalisation (SL-6)
     P    = PBKDF2-HMAC-SHA-256(pw, salt = LABEL("share-password") ‖ id, c = 600 000, dkLen = 32)
     ikm  = K_link ‖ P
 else:
     ikm  = K_link
-okm      = HKDF(ikm, salt = id, info = LABEL("share-key") ‖ mode, L = 64)
+okm      = HKDF(ikm, salt = id, info = LABEL("share-key") ‖ mode, L = 96)
 K        = okm[0:32]                                    # content key (CAEAD-GCM, 01 §4)
 A        = okm[32:64]                                   # access secret, sent to the server when opening
+K_mail   = okm[64:96]                                   # address key, modes 0x03 and 0x04 only (18 §10, MC-2)
 V        = H(LABEL("share-access") ‖ A)                 # verifier, stored by the server
 ```
 
 - SL-6: the password is normalised to NFC before encoding (EN-4 applies to what the user types); the empty
-  password is not a password (mode 0x01 instead). Leading and trailing white space is kept (it may be part of the
+  password is not a password (mode 0x01, or 0x03 with email, instead). Leading and trailing white space is kept (it may be part of the
   password); the page and the native clients never trim.
 - SL-7: `K` and `A` are independent outputs of one HKDF call; `V` is a hash of `A`. Knowing `A` or `V` gives
   nothing about `K`. `mode` and `id` are bound into the key, so the same `K_link` under another id or mode yields
@@ -104,7 +107,7 @@ blob    = CAEAD-GCM.Seal(K, "share", meta, CBOR(content))           # 01 §4: n(
 ```
 
 - `meta` is deterministic CBOR (EN-1), at most 256 bytes. `created` and `expires` are Unix seconds (EN-5);
-  `password` equals `mode = 0x02`; `max_views` is 1…100. `expires - created` is at most 30 days. The meta is the AD of
+  `password` equals the password bit of the mode (0x02, 0x04); `max_views` is 1…100. `expires - created` is at most 30 days. The meta is the AD of
   the blob: the recipient hashes exactly the bytes it received and never re-encodes (01 §4).
 - `content`: `title` at most 200 bytes, 1…32 fields, `name` at most 200 bytes, `value` at most 16 384 bytes, all text
   in NFC (EN-4); `concealed` says whether the page hides the value until "Show". `pad` is zero bytes chosen by the
@@ -114,7 +117,7 @@ blob    = CAEAD-GCM.Seal(K, "share", meta, CBOR(content))           # 01 §4: n(
   content is a copy, later changes of the item do not reach the link. Files are not part of v1 (label
   `share-chunk` reserved, OI-50).
 - SL-8 (recipient checks, before showing anything): `meta` decodes strictly (canonical CBOR, exactly these keys,
-  `v = 1`), `meta.id` equals the link's id and `meta.password` equals `mode = 0x02`; then CAEAD-GCM.Open with the
+  `v = 1`), `meta.id` equals the link's id and `meta.password` equals the password bit of the mode; then CAEAD-GCM.Open with the
   received meta bytes as AD succeeds (01 §4, CA-1…CA-5); then the content decodes strictly (SL-9). Any failure shows
   "the content was changed or the password is wrong" and nothing of the content. Expiry and view limit are shown from
   the authenticated meta ("valid until …, at most N views"), never from server responses.
@@ -128,23 +131,27 @@ and FORCE (migration 00007).
 
 | RPC | Privilege | Effect |
 |---|---|---|
-| `CreateShareLink(id, meta, blob, verifier)` | `account.write` | stores a share of the caller's account |
-| `ListShareLinks(after, page_size)` | `account.read` | the caller's shares with state, views (times) and failed attempts; never meta, blob or verifier |
-| `RevokeShareLink(id)` | `account.write` | the owner ends a share now: ciphertext and verifier are deleted |
-| `OpenShareLink(id, access)` | public | the recipient's fetch: checks, counts and returns `meta` and `blob` |
+| `CreateShareLink(id, meta, blob, verifier, mail)` | `account.write` | stores a share of the caller's account; `mail` is the sealed address `E` of a share with email (18 §10, MC-4), empty otherwise |
+| `ListShareLinks(after, page_size)` | `account.read` | the caller's shares with state, views (times), failed attempts, email, codes sent and wrong codes; never meta, blob, verifier or `E` |
+| `RevokeShareLink(id)` | `account.write` | the owner ends a share now: ciphertext, verifier and `E` are deleted |
+| `SendShareLinkCode(id, access, mail_key)` | public | queues a code for the sealed address of a share with email (MC-5) |
+| `OpenShareLink(id, access, code)` | public | the recipient's fetch: checks, counts and returns `meta` and `blob`; `code` only for a share with email (MC-6) |
 
 - SL-10 (create): the server parses `meta` with the same strict decoder as clients (`core/sharelink.ParseMeta`) and
   takes `expires` and `max_views` from it, so the enforced values are the ones the recipient sees. It requires
   `meta.id` = the request id, `expires` in the future and at most 30 days (plus one hour for clock skew) after the server's current time,
-  `max_views` 1…100, `|blob|` between 60 and 65 536 + 60 bytes and `|verifier|` = 32. An id that exists is a conflict.
+  `max_views` 1…100, `|blob|` between 60 and 65 536 + 60 bytes, `|verifier|` = 32 and `|mail|` 0 or 316 (`mail`
+  only with `SYMBOLON_MAIL_CONFIRM=on`, MC-16). An id that exists is a conflict.
   At most 256 active shares per account. The server stores id, owner, meta, blob, verifier, `expires`, `max_views`;
   it never receives `K_link`, `K`, `A` or the password.
 - SL-11 (open, atomic view counting): in one transaction the row is locked (`select … for update`); a share that does
   not exist, is revoked, used up, locked or expired is "not found" (one error for all, the page says "expired, used
   up or revoked"); otherwise `H(LABEL("share-access") ‖ access)` is compared with the stored verifier; the
   database compares SHA-256 of both values, so the timing of the comparison reveals nothing usable about the
-  verifier (a prefix match of the outer hashes says nothing about `V`). On success the view is counted (time appended, no IP address) and, **in the same transaction**, if it was the
-  last view, blob and verifier are deleted (set to null) before the response leaves the database. Two concurrent
+  verifier (a prefix match of the outer hashes says nothing about `V`). For a share with email the code is checked
+  next (18 MC-6: no current code or a wrong one is "unauthenticated", a wrong one counts towards the lock after 5
+  wrong codes, MC-8; the right one is used, MC-7). On success the view is counted (time appended, no IP address)
+  and, **in the same transaction**, if it was the last view, blob, verifier and `E` are deleted (set to null) before the response leaves the database. Two concurrent
   opens of a one-view link therefore return the ciphertext once.
 - SL-12 (failed attempts): a wrong `access` increments the share's failed-attempt counter and returns "permission
   denied" ("wrong password"). At 10 failures the share is **locked**: blob and verifier are deleted. With a password,
@@ -156,7 +163,7 @@ and FORCE (migration 00007).
   owner's list shows recent history only.
 - SL-14 (revocation): the owner's `RevokeShareLink` deletes blob and verifier at once and marks the share revoked.
   An honest server never serves it again; a malicious server could keep a copy (§1).
-- SL-15 (rate limits): `OpenShareLink` is limited per client address (10 at once, then one per 6 s) in addition to
+- SL-15 (rate limits): `OpenShareLink` (and `SendShareLinkCode`) is limited per client address (10 at once, then one per 6 s) in addition to
   the general public limit; the per-share counter of SL-12 is the bound that matters for password guessing.
 - SL-16 (logging and audit): the server never logs share ids, access values, verifiers, meta or blobs; application
   logs carry only the RPC name and the result code. Connect requests carry the id in the body, not in the path.
@@ -172,10 +179,13 @@ and FORCE (migration 00007).
 2. SL-17: nothing is fetched and no view is spent before the user clicks "Show" (with a password: submits the
    password form). Link-preview bots that execute JavaScript therefore do not consume a one-view link.
 3. Derive `K` and `A` with WebCrypto (`PBKDF2`, `HKDF`, §3). `POST <origin>/symbolon.v1.ShareLinkService/OpenShareLink`
-   with the Connect JSON protocol: `{"id": base64(id), "access": base64(A)}`, no credentials, no cookies.
+   with the Connect JSON protocol: `{"id": base64(id), "access": base64(A)}`, no credentials, no cookies. With
+   email (mode 0x03, 0x04) the code step of 18 §10.6 comes first: `SendShareLinkCode` with `K_mail`, the recipient
+   types the mailed code, and the open carries it (`"code": "123456"`); every view needs a new code (MC-7).
 4. Check and open as SL-8; render the content.
 5. Errors: "not found" → expired, used up or revoked; "permission denied" → wrong password (or a damaged link);
-   "resource exhausted" → too many attempts, wait; anything that fails SL-8/SL-9 → "changed or wrong password".
+   "resource exhausted" → too many attempts, wait; "unauthenticated" → wrong or expired code; anything that fails
+   SL-8/SL-9 → "changed or wrong password".
 
 - SL-18 (headers of the page, set by the server for `/share/` and its two assets):
   `Content-Security-Policy: default-src 'none'; script-src <origin>/share/share.js; style-src <origin>/share/share.css;
@@ -186,10 +196,12 @@ and FORCE (migration 00007).
   microphone, geolocation, payment, USB and clipboard reading and allowing `clipboard-write=(self)`. `index.html` repeats the policy as `<meta>` with `'self'` sources and
   `<meta name="referrer" content="no-referrer">` (defence in depth if a proxy drops headers) and loads
   `share.js` and `share.css` with Subresource Integrity (`sha384`).
+  With email confirmation on (MC-16), `connect-src` also lists `<origin>/symbolon.v1.ShareLinkService/SendShareLinkCode`.
 - SL-19 (rendering, XSS): the page builds its DOM only with `createElement` and `textContent`; there is no HTML
   sink (Trusted Types without a policy make every sink throw). Concealed values are hidden until "Show" and copied
   with `navigator.clipboard.writeText` on request. The page has no third-party code at runtime (SL-1), no storage
-  (no cookies, `localStorage`, IndexedDB), no external requests except the one fetch, and no `eval`.
+  (no cookies, `localStorage`, IndexedDB), no external requests except the one fetch (and the code requests of a
+  share with email), and no `eval`.
 
 ## 7. The page artefact (SL-1)
 
@@ -229,7 +241,7 @@ and FORCE (migration 00007).
 ## 9. Rules summary
 
 SL-1 page without third-party code, reproducible, published hash (§7) · SL-2 parameters fixed by the format, none
-from the server (§3) · SL-3 properties and limits (§1) · SL-4 email verification in phase 3 (OI-17) · SL-5 link format
+from the server (§3) · SL-3 properties and limits (§1) · SL-4 email confirmation (18 §10, MC-1…MC-16) · SL-5 link format
 (§2) · SL-6 password normalisation · SL-7 key schedule (§3) · SL-8 recipient checks · SL-9 strict content (§4) ·
 SL-10 create · SL-11 atomic open · SL-12 failed attempts · SL-13 expiry · SL-14 revocation · SL-15 rate limits ·
 SL-16 logging (§5) · SL-17 click to open · SL-18 headers · SL-19 rendering (§6).
@@ -259,8 +271,12 @@ All results as expected (ProVerif 2.05, under one second). The model found no at
 password binding of §3 (rather than a password-only verifier) and the meta as AD are the two design choices the
 sanity queries S2 and S3 show to be necessary.
 
+The email factor (modes 0x03, 0x04) is modelled separately in M12 (18 §10.8): it leaves C1–C3 unchanged, makes a
+leaked link alone insufficient at an honest server, and its sanity attacks show why the address is sealed by the
+sender and never served to the page.
+
 ## 11. Follow-ups
 
-Email verification with SMTP (specified in 18 §10, OI-17) and request links (18); files in share links (OI-50); native
+Email confirmation in the desktop and mobile apps (OI-176); files in share links (OI-50); native
 opening of links without the page (universal/app links, a CLI `share-link open`, OI-51); shipping the built page in
 the container image and the release (OI-52); team policies for links (forbid, require a password, limits; phase 3).

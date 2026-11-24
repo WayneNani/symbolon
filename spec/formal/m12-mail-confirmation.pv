@@ -1,0 +1,357 @@
+(* ======================================================================
+   M12  Email confirmation of share and request links  (spec: 18 §10 MC-1..MC-16, 08 §2, §3, §5, §6)
+   ======================================================================
+
+   Protocol (18 §10):
+     Creator (native client)                                        Recipient / submitter (browser page)
+       id, K_link (and the password, folded into the link here: every scenario that leaks the link leaks both)
+       K || A || K_mail = HKDF(K_link, salt = id, info = LABEL(kind "-key") || mode, 96)            (MC-2)
+       E = CAEAD-GCM(K_mail, "share-mail", ad = kind || id, address)                                (MC-4)
+       upload (id, meta/terms, blob, V = H(A), E)  --server-->
+       link ===== out of band =====>                                                               link
+                                       <--server--  SendCode(id, A, K_mail)                          (MC-5)
+       server: checks A, new code, stores H(LABEL("mail-code") || id || code),
+               queues (kind, id, E, K_mail, code) for the mailer (database, not the network)
+       mailer: address = CAEAD-GCM.Open(K_mail, "share-mail", kind || id, E);
+               mails (kind, code) to that address (fixed template, MC-11)  =====>  mailbox(address)
+                                       <--server--  Open(id, A, code)                                (MC-6)
+                                       --server-->  blob (honest server: only with A and the current code)
+       request links: Submit(id, A, code, HPKE(pk from the form, info = id, x)), same gate;
+                      the requester accepts what the honest server stored.
+
+   Adversary: the network attacker. Depending on the scenario it is also the server (it receives every upload,
+   every A, K_mail and code request, generates the codes and plays the mailer), it holds a leaked link, or it reads
+   the recipient's mailbox. The honest server and the honest mailer of the other scenarios keep their state in
+   private tables (links, codes, submissions) and talk to each other through the private channel mailq (the queue
+   table); an honest page talks to the honest server over TLS (a private channel per session), as in M6 W2.
+
+   Scenarios (each with its own secrets):
+     mal      malicious server, mailer and mail provider; the link stays private           content Cmal, address AddrMal
+     rest     malicious server, nobody asks for a code                                         address AddrRest
+     gate     honest server and mailer; the LINK (and password) leak                  content Cgate, address AddrGate
+     req      as gate for a request link: the leaked link must not let anyone submit
+     comp     honest server; the recipient's MAILBOX is compromised, the link stays private      content Ccomp
+     S1       sanity: the server releases without checking the code; link leaks                 content CnoGate
+     S2       sanity: the address comes with the code request instead of being sealed by the creator   CaddrReq
+     S3       sanity: the creator sends the link to the confirmed mailbox, which is compromised         CS3
+     S4       sanity: the server hands E to the page with the code request (to show the address)     AddrS4
+     S5       sanity: request link whose server does not check the code; link leaks
+     W1       the 6-digit code as a weak secret against a link holder facing the honest server
+
+   Properties
+     (C1) Cmal secret: secrecy unchanged against server + mailer + mail provider     => true
+     (C2) Cgate secret: with the email factor a link leak alone is not enough         => true (honest server)
+     (C3) Ccomp secret: a compromised mailbox alone is not enough                     => true
+     (C4) AddrGate secret: a link holder does not learn the address                   => true
+     (C5) AddrRest secret: the server does not learn the address at rest              => true
+     (A1) Accepted(id, x) ==> Submitted(id, x) for request links with a leaked link   => true (honest server)
+     (L1) AddrMal secret                => false (documented: the server learns the address with a code request)
+     (S1) CnoGate secret => false   (S2) CaddrReq secret => false   (S3) CS3 secret => false
+     (S4) AddrS4 secret => false    (S5) AcceptedNG ==> SubmittedNG => false
+     (W1) weaksecret codeW => true (offline; online guessing is bounded by MC-8, 5 wrong codes per link)
+     (R1) the honest recipient and the honest requester complete (reachability)
+
+   Abstractions (see README):
+     - CAEAD-GCM = ideal context-committing AEAD (as M6); HPKE = ideal public-key encryption with info (as M7).
+     - HKDF and H = free constructors; K, A and K_mail are three independent outputs.
+     - The password is folded into the link: K_mail, like K and A, needs the link and the password (MC-2); the
+       scenarios that leak the link leak both. Password guessing is M6/M7 W1-W3.
+     - Codes are fresh names. Code expiry, consumption, the limits of MC-8 and MC-12 are not modelled (tables never
+       shrink); they bound online guessing and mail volume, which the symbolic model does not count. W1 shows that
+       guessing stays online.
+     - A mailbox is a private channel indexed by the address; a compromised mailbox is forwarded to the attacker.
+   ====================================================================== *)
+
+free c: channel.
+type key.
+type skey.
+
+(* ---------- primitives ---------- *)
+fun H(bitstring): bitstring.
+fun kdf_k(bitstring, bitstring): key.                   (* K / K_form = HKDF(K_link, id, ...)[0:32] *)
+fun kdf_a(bitstring, bitstring): bitstring.             (* A = ...[32:64] *)
+fun kdf_m(bitstring, bitstring): key.                   (* K_mail = ...[64:96] (MC-2) *)
+
+fun caead(key, bitstring, bitstring, bitstring, bitstring): bitstring.     (* key, label, ad, pt, nonce *)
+reduc forall k: key, l: bitstring, ad: bitstring, pt: bitstring, n: bitstring;
+      caead_open(k, l, ad, caead(k, l, ad, pt, n)) = pt.
+
+fun pk(skey): bitstring.
+fun hpke(bitstring, bitstring, bitstring, bitstring): bitstring.           (* pk, info, pt, coins *)
+reduc forall sk: skey, i: bitstring, pt: bitstring, r: bitstring; hpke_open(sk, i, hpke(pk(sk), i, pt, r)) = pt.
+
+fun mailbox(bitstring): channel [private].             (* delivery to whoever controls the address *)
+
+const l_share, l_form, l_mail, l_access, l_code: bitstring.
+const k_share, k_request: bitstring.                   (* kind byte of the sealed address *)
+const v_gate, v_nogate, v_addrreq, v_givee, v_weak: bitstring.   (* server variants *)
+
+free mailq: channel [private].                         (* queue table: honest server -> honest mailer *)
+
+(* honest server state: variant, kind, id, V, blob, E *)
+table links(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+table codes(bitstring, bitstring).                     (* id, H(LABEL("mail-code") || id || code) *)
+table subs(bitstring, bitstring).                      (* id, submission ciphertext *)
+
+(* ---------- secrets, events, queries ---------- *)
+free Cmal, Cgate, Ccomp, CnoGate, CaddrReq, CS3: bitstring [private].
+free AddrMal, AddrRest, AddrGate, AddrReq, AddrComp, AddrNoGate, AddrAR, AddrS3, AddrS4, AddrS5, AddrW: bitstring [private].
+free AttAddr: bitstring.                               (* an address whose mailbox the attacker reads *)
+free codeW: bitstring [private].
+
+event Submitted(bitstring, bitstring).
+event Accepted(bitstring, bitstring).
+event SubmittedNG(bitstring, bitstring).
+event AcceptedNG(bitstring, bitstring).
+event ReachedShare.
+event ReachedRequest.
+
+(* EXPECT: attacker(Cmal[]) => true *)
+query attacker(Cmal).
+(* EXPECT: attacker(Cgate[]) => true *)
+query attacker(Cgate).
+(* EXPECT: attacker(Ccomp[]) => true *)
+query attacker(Ccomp).
+(* EXPECT: attacker(AddrGate[]) => true *)
+query attacker(AddrGate).
+(* EXPECT: attacker(AddrRest[]) => true *)
+query attacker(AddrRest).
+(* EXPECT: ==> event(Submitted( => true *)
+query id: bitstring, x: bitstring; event(Accepted(id, x)) ==> event(Submitted(id, x)).
+
+(* (L1) documented: the server learns the address when a code is requested *)
+(* EXPECT: attacker(AddrMal[]) => false *)
+query attacker(AddrMal).
+
+(* sanity *)
+(* EXPECT: attacker(CnoGate[]) => false *)
+query attacker(CnoGate).
+(* EXPECT: attacker(CaddrReq[]) => false *)
+query attacker(CaddrReq).
+(* EXPECT: attacker(CS3[]) => false *)
+query attacker(CS3).
+(* EXPECT: attacker(AddrS4[]) => false *)
+query attacker(AddrS4).
+(* EXPECT: ==> event(SubmittedNG( => false *)
+query id: bitstring, x: bitstring; event(AcceptedNG(id, x)) ==> event(SubmittedNG(id, x)).
+
+(* (W1) *)
+(* EXPECT: Weak secret codeW => true *)
+weaksecret codeW.
+
+(* (R1) reachability *)
+(* EXPECT: not event(ReachedShare) => false *)
+query event(ReachedShare).
+(* EXPECT: not event(ReachedRequest) => false *)
+query event(ReachedRequest).
+
+(* ---------- honest server (18 §10.3) ---------- *)
+
+(* MC-5: code request; the server cannot check K_mail and passes it on with E. *)
+let SendCode(ch: channel, var: bitstring) =
+  in(ch, (id: bitstring, a: bitstring, km: key));
+  get links(=var, kind, =id, v, blob, e) in
+  if H((l_access, a)) = v then
+  new code: bitstring;
+  insert codes(id, H((l_code, id, code)));
+  out(mailq, (kind, id, e, km, code)).
+
+(* W1: as SendCode, but the code is the weak secret codeW. *)
+let SendCodeW(ch: channel) =
+  in(ch, (id: bitstring, a: bitstring, km: key));
+  get links(=v_weak, kind, =id, v, blob, e) in
+  if H((l_access, a)) = v then
+  insert codes(id, H((l_code, id, codeW)));
+  out(mailq, (kind, id, e, km, codeW)).
+
+(* MC-6: release only with A and a code the server issued for this link. *)
+let Open(ch: channel, var: bitstring) =
+  in(ch, (id: bitstring, a: bitstring, code: bitstring));
+  get links(=var, kind, =id, v, blob, e) in
+  if H((l_access, a)) = v then
+  get codes(=id, =H((l_code, id, code))) in
+  out(ch, blob).
+
+let Submit(ch: channel, var: bitstring) =
+  in(ch, (id: bitstring, a: bitstring, code: bitstring, ct: bitstring));
+  get links(=var, kind, =id, v, blob, e) in
+  if H((l_access, a)) = v then
+  get codes(=id, =H((l_code, id, code))) in
+  insert subs(id, ct).
+
+(* S1, S5: a server that checks A but not the code. *)
+let OpenNoGate(ch: channel) =
+  in(ch, (id: bitstring, a: bitstring, code: bitstring));
+  get links(=v_nogate, kind, =id, v, blob, e) in
+  if H((l_access, a)) = v then out(ch, blob).
+
+let SubmitNoGate(ch: channel) =
+  in(ch, (id: bitstring, a: bitstring, code: bitstring, ct: bitstring));
+  get links(=v_nogate, kind, =id, v, blob, e) in
+  if H((l_access, a)) = v then insert subs(id, ct).
+
+(* S2: the address comes with the code request (not sealed by the creator); the code goes straight to it. *)
+let SendCodeAddrReq(ch: channel) =
+  in(ch, (id: bitstring, a: bitstring, addr: bitstring));
+  get links(=v_addrreq, kind, =id, v, blob, e) in
+  if H((l_access, a)) = v then
+  new code: bitstring;
+  insert codes(id, H((l_code, id, code)));
+  out(mailbox(addr), (kind, code)).
+
+(* S4: the server answers a code request with E (for example to show a masked address on the page). *)
+let SendCodeGiveE(ch: channel) =
+  in(ch, (id: bitstring, a: bitstring, km: key));
+  get links(=v_givee, kind, =id, v, blob, e) in
+  if H((l_access, a)) = v then
+  new code: bitstring;
+  insert codes(id, H((l_code, id, code)));
+  out(ch, e);
+  out(mailq, (kind, id, e, km, code)).
+
+(* ---------- honest mailer (MC-10, MC-11): opens E and mails the code, nothing else ---------- *)
+let Mailer =
+  in(mailq, (kind: bitstring, id: bitstring, e: bitstring, km: key, code: bitstring));
+  let addr = caead_open(km, l_mail, (kind, id), e) in
+  out(mailbox(addr), (kind, code)).
+
+(* ---------- pages ---------- *)
+
+(* Recipient of a share link through the honest server (TLS session ch). *)
+let Recipient(ch: channel, id: bitstring, kl: bitstring, addr: bitstring) =
+  out(ch, (id, kdf_a(kl, id), kdf_m(kl, id)));
+  in(mailbox(addr), (=k_share, code: bitstring));
+  out(ch, (id, kdf_a(kl, id), code));
+  in(ch, blob: bitstring);
+  let x = caead_open(kdf_k(kl, id), l_share, id, blob) in
+  event ReachedShare.
+
+(* Submitter of a request link through the honest server: fetches the form (pk) with the code, then submits. *)
+let Submitter(ch: channel, id: bitstring, kl: bitstring, addr: bitstring) =
+  new x: bitstring;
+  out(ch, (id, kdf_a(kl, id), kdf_m(kl, id)));
+  in(mailbox(addr), (=k_request, code: bitstring));
+  out(ch, (id, kdf_a(kl, id), code));
+  in(ch, blob: bitstring);
+  let pkr = caead_open(kdf_k(kl, id), l_form, id, blob) in
+  event Submitted(id, x);
+  new r: bitstring;
+  out(ch, (id, kdf_a(kl, id), code, hpke(pkr, id, x, r))).
+
+(* ---------- creators and scenarios ---------- *)
+
+(* A share link with email as the honest server stores it (variant var); nothing of it reaches the attacker. *)
+letfun share_row(id: bitstring, kl: bitstring, content: bitstring, addr: bitstring) =
+  new n: bitstring; new n2: bitstring;
+  (k_share, id, H((l_access, kdf_a(kl, id))), caead(kdf_k(kl, id), l_share, id, content, n),
+   caead(kdf_m(kl, id), l_mail, (k_share, id), addr, n2)).
+
+(* gate (C2, C4, R1): honest server and mailer, the link leaks. *)
+let ShareGate =
+  new id: bitstring; new kl: bitstring;
+  let (kd: bitstring, =id, v: bitstring, b: bitstring, e: bitstring) = share_row(id, kl, Cgate, AddrGate) in
+  insert links(v_gate, kd, id, v, b, e);
+  out(c, (id, kl));
+  !(new tls: channel; (SendCode(tls, v_gate) | Open(tls, v_gate) | Recipient(tls, id, kl, AddrGate))).
+
+(* req (A1, R1): a request link with email, honest server, the link leaks; the requester accepts what was stored. *)
+let RequestGate =
+  new id: bitstring; new kl: bitstring; new sk: skey; new n: bitstring; new n2: bitstring;
+  insert links(v_gate, k_request, id, H((l_access, kdf_a(kl, id))), caead(kdf_k(kl, id), l_form, id, pk(sk), n),
+               caead(kdf_m(kl, id), l_mail, (k_request, id), AddrReq, n2));
+  out(c, (id, kl));
+  ( (!get subs(=id, ct) in let x = hpke_open(sk, id, ct) in event Accepted(id, x); event ReachedRequest)
+  | (!new tls: channel;
+       (SendCode(tls, v_gate) | Open(tls, v_gate) | Submit(tls, v_gate) | Submitter(tls, id, kl, AddrReq))) ).
+
+(* S5: the same request link at a server that does not check the code; the honest submitter's event differs. *)
+let SubmitterNG(ch: channel, id: bitstring, kl: bitstring) =
+  new x: bitstring;
+  out(ch, (id, kdf_a(kl, id), x));
+  in(ch, blob: bitstring);
+  let pkr = caead_open(kdf_k(kl, id), l_form, id, blob) in
+  event SubmittedNG(id, x);
+  new r: bitstring;
+  out(ch, (id, kdf_a(kl, id), x, hpke(pkr, id, x, r))).
+
+(* mal (C1, L1), rest (C5): the server (attacker) gets every upload and request and plays the mailer; the
+   recipient of mal asks for a code, gets one from the attacker and opens. *)
+let ShareMal =
+  new id: bitstring; new kl: bitstring; new n: bitstring; new n2: bitstring;
+  let k = kdf_k(kl, id) in
+  out(c, (id, H((l_access, kdf_a(kl, id))), caead(k, l_share, id, Cmal, n),
+          caead(kdf_m(kl, id), l_mail, (k_share, id), AddrMal, n2)));
+  ( out(c, (id, kdf_a(kl, id), kdf_m(kl, id)));
+    in(c, code: bitstring);
+    out(c, (id, kdf_a(kl, id), code));
+    in(c, blob: bitstring);
+    let x = caead_open(k, l_share, id, blob) in 0 ).
+
+let ShareRest =
+  new id: bitstring; new kl: bitstring; new n: bitstring; new n2: bitstring;
+  out(c, (id, H((l_access, kdf_a(kl, id))), caead(kdf_k(kl, id), l_share, id, Cmal, n),
+          caead(kdf_m(kl, id), l_mail, (k_share, id), AddrRest, n2))).
+
+(* comp (C3): honest server, the link reaches the recipient privately, the recipient's mailbox is compromised. *)
+let ShareComp =
+  new id: bitstring; new kl: bitstring;
+  let (kd: bitstring, =id, v: bitstring, b: bitstring, e: bitstring) = share_row(id, kl, Ccomp, AddrComp) in
+  insert links(v_gate, kd, id, v, b, e);
+  !(new tls: channel; (SendCode(tls, v_gate) | Open(tls, v_gate) | Recipient(tls, id, kl, AddrComp))).
+
+(* S1: no code check at the server, link leaks. *)
+let ShareNoGate =
+  new id: bitstring; new kl: bitstring;
+  let (kd: bitstring, =id, v: bitstring, b: bitstring, e: bitstring) = share_row(id, kl, CnoGate, AddrNoGate) in
+  insert links(v_nogate, kd, id, v, b, e);
+  out(c, (id, kl)).
+
+(* S2: address with the code request, link leaks; the attacker names its own mailbox. *)
+let ShareAddrReq =
+  new id: bitstring; new kl: bitstring;
+  let (kd: bitstring, =id, v: bitstring, b: bitstring, e: bitstring) = share_row(id, kl, CaddrReq, AddrAR) in
+  insert links(v_addrreq, kd, id, v, b, e);
+  out(c, (id, kl)).
+
+(* S3: honest gate, but the creator mails the link to the confirmed address, whose mailbox is compromised. *)
+let ShareS3 =
+  new id: bitstring; new kl: bitstring;
+  let (kd: bitstring, =id, v: bitstring, b: bitstring, e: bitstring) = share_row(id, kl, CS3, AddrS3) in
+  insert links(v_gate, kd, id, v, b, e);
+  out(mailbox(AddrS3), (id, kl)).
+
+(* S4: E handed out with the code request, link leaks. *)
+let ShareS4 =
+  new id: bitstring; new kl: bitstring;
+  let (kd: bitstring, =id, v: bitstring, b: bitstring, e: bitstring) = share_row(id, kl, Cgate, AddrS4) in
+  insert links(v_givee, kd, id, v, b, e);
+  out(c, (id, kl)).
+
+(* W1: one link whose codes are the weak secret, link leaks. *)
+let ShareW1 =
+  new id: bitstring; new kl: bitstring;
+  let (kd: bitstring, =id, v: bitstring, b: bitstring, e: bitstring) = share_row(id, kl, Cgate, AddrW) in
+  insert links(v_weak, kd, id, v, b, e);
+  out(c, (id, kl)).
+
+process
+    (!Mailer)
+  (* the honest server's public endpoints (anyone with a link can call them) *)
+  | (!SendCode(c, v_gate)) | (!Open(c, v_gate)) | (!Submit(c, v_gate))
+  | (!OpenNoGate(c)) | (!SubmitNoGate(c)) | (!SendCode(c, v_nogate))
+  | (!SendCodeAddrReq(c)) | (!Open(c, v_addrreq))
+  | (!SendCodeGiveE(c)) | (!Open(c, v_givee))
+  | (!SendCodeW(c)) | (!Open(c, v_weak))
+  (* compromised mailboxes *)
+  | (!in(mailbox(AttAddr), m: bitstring); out(c, m))
+  | (!in(mailbox(AddrComp), m: bitstring); out(c, m))
+  | (!in(mailbox(AddrS3), m: bitstring); out(c, m))
+  (* scenarios *)
+  | (!ShareMal) | (!ShareRest) | (!ShareGate) | (!RequestGate) | (!ShareComp)
+  | (!ShareNoGate) | (!ShareAddrReq) | (!ShareS3) | (!ShareS4) | (!ShareW1)
+  | (!new tlsng: channel; new id: bitstring; new kl: bitstring; new sk: skey; new n: bitstring; new n2: bitstring;
+       insert links(v_nogate, k_request, id, H((l_access, kdf_a(kl, id))), caead(kdf_k(kl, id), l_form, id, pk(sk), n),
+                    caead(kdf_m(kl, id), l_mail, (k_request, id), AddrS5, n2));
+       out(c, (id, kl));
+       ( (!get subs(=id, ct) in let x = hpke_open(sk, id, ct) in event AcceptedNG(id, x))
+       | (OpenNoGate(tlsng) | SubmitNoGate(tlsng) | SubmitterNG(tlsng, id, kl))))

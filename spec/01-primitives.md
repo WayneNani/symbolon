@@ -330,7 +330,8 @@ label used by two constructions below is listed with both.
 | `request-meta` | CAEAD-GCM | request-link form (18 §4) |
 | `request-pin` | hash | request-link fragment pin over terms and form (18 §3, RL-1) |
 | `request` | HPKE info prefix | request-link submission (18 §6) |
-| `share-mail` | HKDF info and CAEAD-GCM | sealed email address of a link (reserved, 18 §10, OI-17) |
+| `share-mail` | CAEAD-GCM | sealed email address of a share or request link (18 §10, MC-4) |
+| `mail-code` | hash | stored form of an email confirmation code (18 §10, MC-5) |
 | `session-sig` | session signature prefix | SessionSign (§6.1) |
 | `server-signin` | Sign | sign-in message certifying a session key (05 §17) |
 | `server-request` | SessionSign | request proof (05 §17) |

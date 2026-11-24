@@ -544,7 +544,7 @@ nicht mit.
 | **Ablaufdatum** | Der Server löscht Chiffrat und Metadaten zum Zeitpunkt; Standard 7 Tage, Maximum per Richtlinie | Links, die ewig in Postfächern liegen |
 | **Maximale Abrufe** | Der Server zählt Auslieferungen und löscht danach; Standard 1 | Weiterleiten, spätere Funde |
 | **Passwort** | Fließt in die Verschlüsselung ein (siehe unten). Wird getrennt übermittelt, z. B. per Anruf oder SMS | Link gerät allein in falsche Hände |
-| **E-Mail-Bestätigung (Phase 3)** | Der Empfänger gibt seine Adresse ein und bekommt einen 6-stelligen Code. Nur Adressen auf der Liste des Absenders werden akzeptiert | Weitergeleiteter Link |
+| **E-Mail-Bestätigung (Phase 3, optional)** | Der Absender nennt beim Erstellen eine Adresse; dorthin geht ein 6-stelliger Code, den der Empfänger auf der Seite eingibt (spec/18 §10) | Weitergeleiteter Link |
 | **Sofort widerrufen** | Absender löscht den Link in der App | Irrtum |
 
 **Kryptografie:**
@@ -556,8 +556,10 @@ nicht mit.
   stehen fest im Format und nicht in der Antwort des Servers (R5). Weil der Server `K_link` nie sieht, kann er das
   Passwort auch offline nicht raten. Wer nur den Link hat, braucht das Passwort und umgekehrt. PBKDF2 statt Argon2id,
   weil die Seite so ohne fremden Code auskommt.
-- **E-Mail-Bestätigung** kommt erst in Phase 3. Bis dahin speichert der Server keine E-Mail-Adressen und keine Hashes
-  davon.
+- **E-Mail-Bestätigung** (Phase 3, optional, spec/18 §10): Der Server speichert die Adresse nur verschlüsselt unter
+  einem Schlüssel aus dem Link und keine Hashes davon. Den Schlüssel bekommt er erst, wenn jemand auf der Seite einen
+  Code anfordert; dann könnte ein böswilliger Server die Adresse lesen. Die Bestätigung setzt nur der Server durch,
+  am Schutz des Inhalts ändert sie nichts.
 - Der Inhalt ist gegen Änderungen durch den Server geschützt: Ohne `K_link` kann er kein gültiges Chiffrat erzeugen.
 
 **Ehrlich dokumentiert, was der Server durchsetzt:** Ablauf, Abrufzahl und E-Mail-Bestätigung sind Zugangsregeln des
@@ -582,8 +584,9 @@ schicken und `K_link` abgreifen. Der Schaden bleibt auf diesen einen geteilten I
   werden nicht gespeichert.
 - Team-Richtlinien können Links verbieten, Passwort oder E-Mail-Bestätigung vorschreiben und Ablauf sowie Abrufe
   begrenzen.
-- Der Versand der Codes (Phase 3) braucht SMTP auf dem Server. Das ist zusätzliche Angriffsfläche und deshalb nur
-  aktiv, wenn E-Mail-Bestätigung genutzt wird.
+- Der Versand der Codes läuft nicht im API-Server, sondern in einem eigenen, standardmäßig nicht installierten Dienst
+  `symbolon-mailer` mit eigener Datenbankrolle und eigenem Netz (nur Postgres und ein SMTP-Server mit TLS). Der
+  API-Server bleibt ohne ausgehenden Verkehr und ohne SMTP-Code.
 - Die umgekehrte Richtung, also Externe schicken dir etwas, regeln die Anfrage-Links (7.9).
 
 ### 7.9 Anfrage-Links: Externe schicken dir ein Secret (Phase 3)
@@ -616,8 +619,8 @@ Routers.
 
 **Optionen:** dieselben wie bei Freigabe-Links: Ablauf, maximale Einreichungen (bis 10), sofort widerrufen und ein
 optionales Passwort. Lesen kann ein Einreichender ohnehin nichts; das Passwort schützt Zweck und Feldnamen vor Leuten,
-die den Link nur sehen, und verhindert Einreichungen ohne Passwort. Die E-Mail-Bestätigung ist nur spezifiziert
-(spec/18 §10): Sie bräuchte SMTP, und der API-Server bekommt keinen ausgehenden Verkehr.
+die den Link nur sehen, und verhindert Einreichungen ohne Passwort. Optional verlangt der Server zusätzlich einen
+Code, der an eine vom Anfragenden genannte Adresse geht (spec/18 §10, wie bei Freigabe-Links).
 
 **Grenzen, ehrlich benannt:**
 - **Wer einreicht, ist nicht kryptografisch bewiesen.** Jeder mit dem Link kann etwas einreichen, auch der Server

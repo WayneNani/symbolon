@@ -210,6 +210,12 @@ func (u *Updater) Apply(ctx context.Context, st *Status, exe string) error {
 		if !filepath.IsAbs(c.Path) {
 			c.Path = filepath.Join(filepath.Dir(exe), c.Path)
 		}
+		// Like the program: the file a symlink points to is replaced, never the link (UP-13).
+		p, err := filepath.EvalSymlinks(c.Path)
+		if err != nil {
+			continue // not installed
+		}
+		c.Path = p
 		if done[c.Path] {
 			continue
 		}
@@ -221,13 +227,17 @@ func (u *Updater) Apply(ctx context.Context, st *Status, exe string) error {
 	return nil
 }
 
-// companion updates a companion program that is installed and part of the release.
+// companion updates a companion program (c.Path resolved) that is part of the release, unless it belongs to a
+// package manager or the user cannot replace it, or it is not older than the release (UP-13).
 func (u *Updater) companion(ctx context.Context, st *Status, rel tuf.Release, sums, sig []byte, c Companion) error {
-	if _, err := os.Stat(c.Path); err != nil {
+	if !replaceable(c.Path) {
 		return nil
 	}
 	t, ok := st.repo.Target("v" + rel.Version.String() + "/" + c.Asset)
 	if !ok {
+		return nil
+	}
+	if !u.older(ctx, c, rel.Version) {
 		return nil
 	}
 	crel := rel
@@ -236,6 +246,56 @@ func (u *Updater) companion(ctx context.Context, st *Status, rel tuf.Release, su
 		return err
 	}
 	return u.replace(ctx, t, c.Path, c.Program, rel.Version.String())
+}
+
+// packageDirs hold programs of package managers (and Flatpak, Snap, Nix, Guix), which never update in place; /usr/local
+// is the administrator's own.
+var packageDirs = []string{"/usr/", "/nix/", "/gnu/", "/snap/", "/var/lib/flatpak/", "/app/"}
+
+// packageManaged reports whether a resolved path belongs to a package manager.
+func packageManaged(path string) bool {
+	if strings.HasPrefix(path, "/usr/local/") {
+		return false
+	}
+	for _, d := range packageDirs {
+		if strings.HasPrefix(path, d) {
+			return true
+		}
+	}
+	return false
+}
+
+// replaceable reports whether a resolved companion may be replaced: not a package manager's, and the user may create
+// files in its directory (where the replacement is written and renamed over it).
+func replaceable(path string) bool {
+	if packageManaged(path) {
+		return false
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".check-*")
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	_ = os.Remove(f.Name())
+	return true
+}
+
+// older reports whether the installed companion reports a release version older than v. One that is newer or
+// equal, a development build, or one that does not answer "<program> <version>" is left as it is.
+func (u *Updater) older(ctx context.Context, c Companion, v tuf.Version) bool {
+	out, err := u.cfg.SelfTest(ctx, c.Path)
+	if err != nil {
+		return false
+	}
+	ver, ok := strings.CutPrefix(strings.TrimSpace(out), c.Program+" ")
+	if !ok {
+		return false
+	}
+	cur, err := tuf.ParseVersion(ver)
+	if err != nil {
+		return false
+	}
+	return cur.Less(v)
 }
 
 // replace downloads a target next to path and installs it there (UP-11, UP-13).

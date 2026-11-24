@@ -510,7 +510,14 @@ func TestCompanions(t *testing.T) {
 	if err := os.WriteFile(nm, []byte("symbolon-nm 1.0.0\n"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	f.cfg.Companions = []Companion{{Asset: nmAsset, Program: "symbolon-nm-wrong", Path: "symbolon-nm"}}
+	f.cfg.Companions = []Companion{{Asset: nmAsset, Program: "symbolon-nm", Path: "symbolon-nm"}}
+	f.selfTest = func(path string) (string, error) {
+		b, err := os.ReadFile(path)
+		if strings.Contains(path, "symbolon-nm.update-") {
+			return "crashed", err // the downloaded companion
+		}
+		return string(b), err
+	}
 	u, st = f.check(t)
 	err := u.Apply(context.Background(), st, f.exe)
 	if !errors.Is(err, ErrSelfTest) || !strings.Contains(err.Error(), "was not updated") {
@@ -518,5 +525,87 @@ func TestCompanions(t *testing.T) {
 	}
 	if content(t, f.exe) != string(binary("1.1.0")) || content(t, nm) != "symbolon-nm 1.0.0\n" {
 		t.Fatal("wrong state after a failed companion")
+	}
+}
+
+// TestCompanionTargets: a companion behind a symlink is replaced where the link points and the link stays; one the
+// user cannot write, one of a package manager, one newer than the release, a development build and one that does
+// not answer are left as they are, without an error (UP-13).
+func TestCompanionTargets(t *testing.T) {
+	f := newFixture(t)
+	write := func(p, version string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte(version), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	real := filepath.Join(t.TempDir(), "symbolon-nm")
+	write(real, "symbolon-nm 1.0.0\n")
+	link := filepath.Join(t.TempDir(), "symbolon-nm")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	roDir := t.TempDir()
+	ro := filepath.Join(roDir, "symbolon-nm")
+	write(ro, "symbolon-nm 1.0.0\n")
+	if err := os.Chmod(roDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(roDir, 0o755) })
+	kept := map[string]string{ro: "symbolon-nm 1.0.0\n"}
+	for _, v := range []string{"symbolon-nm 1.2.0\n", "symbolon-nm 1.1.0\n", "symbolon-nm dev\n", "other 1.0.0\n"} {
+		p := filepath.Join(t.TempDir(), "symbolon-nm")
+		write(p, v)
+		kept[p] = v
+	}
+	f.cfg.Companions = []Companion{{Asset: nmAsset, Program: "symbolon-nm", Path: link},
+		{Asset: nmAsset, Program: "symbolon-nm", Path: real}} // the same file again
+	for p := range kept {
+		f.cfg.Companions = append(f.cfg.Companions, Companion{Asset: nmAsset, Program: "symbolon-nm", Path: p})
+	}
+	broken := filepath.Join(t.TempDir(), "symbolon-nm")
+	write(broken, "symbolon-nm 1.0.0\n")
+	f.cfg.Companions = append(f.cfg.Companions, Companion{Asset: nmAsset, Program: "symbolon-nm", Path: broken})
+	f.selfTest = func(path string) (string, error) {
+		if path == broken {
+			return "", errors.New("does not start")
+		}
+		b, err := os.ReadFile(path)
+		return string(b), err
+	}
+	u, st := f.check(t)
+	if err := u.Apply(context.Background(), st, f.exe); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the symlink was replaced: %v %v", fi, err)
+	}
+	if got := content(t, real); got != "symbolon-nm 1.1.0\n" {
+		t.Fatalf("target of the symlink: %q", got)
+	}
+	if got := content(t, real+".previous"); got != "symbolon-nm 1.0.0\n" {
+		t.Fatalf("previous: %q", got)
+	}
+	for p, v := range kept {
+		if got := content(t, p); got != v {
+			t.Fatalf("%s replaced: %q", p, got)
+		}
+	}
+	if content(t, broken) != "symbolon-nm 1.0.0\n" {
+		t.Fatal("a companion that does not answer was replaced")
+	}
+}
+
+func TestPackageManaged(t *testing.T) {
+	for p, want := range map[string]bool{"/usr/bin/symbolon-nm": true, "/usr/lib/symbolon/symbolon-nm": true,
+		"/usr/local/bin/symbolon-nm": false, "/nix/store/x/bin/symbolon-nm": true, "/snap/symbolon/1/symbolon-nm": true,
+		"/var/lib/flatpak/app/x": true, "/app/bin/symbolon-nm": true, "/gnu/store/x": true,
+		"/home/u/.local/bin/symbolon-nm": false, "/opt/symbolon/symbolon-nm": false} {
+		if packageManaged(p) != want {
+			t.Errorf("%s: %v", p, !want)
+		}
+	}
+	if replaceable("/usr/bin/true") || replaceable("/nonexistent/x") {
+		t.Fatal("replaceable")
 	}
 }

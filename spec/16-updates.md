@@ -141,7 +141,11 @@ refresh and nothing derived from it is used.
   same release (the native-messaging host `symbolon-nm`, spec/14) that are installed next to the program, or for the
   desktop app in `~/.local/bin`, are replaced the same way right after it, after the same checks (their asset must be
   listed in the signed `SHA256SUMS` with its target's hash); a failure leaves the companion at its version and is
-  reported. A binary the user cannot write
+  reported. Like the program's path, a companion's path is resolved first (`EvalSymlinks`): the file a symlink
+  points to is replaced and the link stays. A companion is left as it is, without an error, if the resolved file is a
+  package manager's (under `/usr/` except `/usr/local/`, `/nix/`, `/gnu/`, `/snap/`, `/var/lib/flatpak/`, `/app/`),
+  if the user cannot create files in its directory, or if its own `--version` does not report an older release than the
+  one installed (newer or equal, a development build, no answer). A binary the user cannot write
   (a package manager's, `/usr/bin`) is not touched: the user is told to update through the package manager.
 - UP-14 (consent): `symbolon update check` only reports. `symbolon update apply` asks `[y/N]` (anything but `y` is
   no; `--yes` for scripts). The desktop app checks at most once a day, 30 s after the start (`SYMBOLON_UPDATE_CHECK=off`

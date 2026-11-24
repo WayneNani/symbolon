@@ -72,39 +72,61 @@ func ParseRequest(wire []byte) (*Request, error) {
 
 // VerifyRequest parses a request wire and checks EA-12 against the owner's validated log and the requester's
 // validated log: the request names the owner, an active emergency authority and the entry that added it; the
-// requester is a listed trustee with its genesis kid; its log contains ref and the identity there signed.
+// requester is a listed trustee with its genesis kid; its log contains ref and the identity there signed. The
+// identity at ref must be the requester's current one in this copy (EA-30): a request signed by a superseded
+// identity is ErrSuperseded, so that a leaked old identity key cannot request in the trustee's name.
 func VerifyRequest(wire []byte, owner, requester *logs.AccountLog) (*Request, error) {
-	r, err := ParseRequest(wire)
+	r, info, err := verifyRequest(wire, owner, requester)
 	if err != nil {
 		return nil, err
 	}
+	if info.Superseded {
+		return nil, ErrSuperseded
+	}
+	return r, nil
+}
+
+// VerifyOwnRequest is VerifyRequest for the requester's own request, checked against its own log (EA-24, EA-30): an
+// identity the requester superseded after it requested is accepted, because the releases it combines were sealed
+// to the identity that was current when the trustees released.
+func VerifyOwnRequest(wire []byte, owner, me *logs.AccountLog) (*Request, error) {
+	r, _, err := verifyRequest(wire, owner, me)
+	return r, err
+}
+
+// verifyRequest checks EA-12 and returns the request with the requester's identity at ref.
+func verifyRequest(wire []byte, owner, requester *logs.AccountLog) (*Request, logs.IdentityInfo, error) {
+	r, err := ParseRequest(wire)
+	if err != nil {
+		return nil, logs.IdentityInfo{}, err
+	}
 	if r.Account != owner.Account() {
-		return nil, ErrRequest
+		return nil, logs.IdentityInfo{}, ErrRequest
 	}
 	a, err := setup(owner, r.Authority)
 	if err != nil {
-		return nil, err
+		return nil, logs.IdentityInfo{}, err
 	}
 	if r.Entry != a.AddedEntry {
-		return nil, ErrRequest
+		return nil, logs.IdentityInfo{}, ErrRequest
 	}
 	if _, ok := a.Emergency.Index(r.Requester); !ok {
-		return nil, ErrNotTrustee
+		return nil, logs.IdentityInfo{}, ErrNotTrustee
 	}
 	if requester.Ref() != r.Requester {
-		return nil, ErrRequest
+		return nil, logs.IdentityInfo{}, ErrRequest
 	}
 	info, err := requester.IdentityAt(r.Ref)
 	if err != nil {
-		return nil, ErrRequest
+		return nil, logs.IdentityInfo{}, ErrRequest
 	}
 	var w requestWire
 	_ = cbor.Unmarshal(wire, &w)           // decoded by ParseRequest
 	sig, _ := crypto.ParseSignature(w.Sig) // checked by ParseRequest
 	if err := crypto.Verify(info.Bundle, labelRequest, w.Request, sig); err != nil {
-		return nil, ErrRequest
+		return nil, logs.IdentityInfo{}, ErrRequest
 	}
-	return r, nil
+	return r, info, nil
 }
 
 // ReleaseTime returns the time on the trustee's own clock from which it may release: its own first sight of the
@@ -140,24 +162,30 @@ func MayRelease(owner *logs.AccountLog, r *Request, me logs.AccountRef, seen, no
 }
 
 // SealRelease seals trustee's share to the requester's identity (EA-19). identity is the trustee's current
-// identity; requester is the requester's identity at r.Ref.
+// identity; requester is the requester's current identity in the trustee's freshly synced copy (EA-30: VerifyRequest
+// accepted r only while the identity at r.Ref is not superseded, so both are the same).
 func SealRelease(identity *crypto.AuthorityKeys, r *Request, share Share, requester *crypto.Bundle) []byte {
 	ctx := mustCBOR(releaseCtx{Op: opRelease, Account: r.Account, Authority: r.Authority, Request: r.Hash(),
 		Index: share.Index})
 	return must(crypto.SCSeal(identity, requester, ctx, mustCBOR(payload{Share: share.Y})))
 }
 
-// OpenRelease opens a release for the requester's own request r (EA-24): sender is the identity of the trustee
-// whose index the release names, identity is the requester's identity at r.Ref.
-func OpenRelease(identity *crypto.AuthorityKeys, r *Request, index uint64, sender *crypto.Bundle, env []byte) (Share,
-	error) {
+// OpenRelease opens a release for the requester's own request r (EA-24): senders are the identities (current and
+// superseded) of the trustee whose index the release names, identities the requester's own identities (current
+// and superseded). Either side may have rotated between the release and the combination; the envelope names the
+// kids it was sealed with.
+func OpenRelease(identities []*crypto.AuthorityKeys, r *Request, index uint64, senders []*crypto.Bundle, env []byte) (
+	Share, error) {
 	ctx := mustCBOR(releaseCtx{Op: opRelease, Account: r.Account, Authority: r.Authority, Request: r.Hash(),
 		Index: index})
-	y, err := openAny([]*crypto.AuthorityKeys{identity}, sender, ctx, env)
-	if err != nil {
-		return Share{}, err
+	for _, sender := range senders {
+		y, err := openAny(identities, sender, ctx, env)
+		if err != nil {
+			continue
+		}
+		return Share{Index: index, Y: y}, nil
 	}
-	return Share{Index: index, Y: y}, nil
+	return Share{}, ErrEnvelope
 }
 
 // Combine reconstructs S from the threshold's worth of shares (the first k of the given ones, distinct indices

@@ -44,13 +44,19 @@ func (p *party) store(out *account.Output) {
 // veto removes the emergency authority and rotates (EA-21).
 func (p *party) veto(t *testing.T, id logs.ID) {
 	t.Helper()
+	p.rotate(t, logs.ReasonRemoval, id)
+}
+
+// rotate removes the given authorities and rotates the account (05 §6): a new identity supersedes the current one.
+func (p *party) rotate(t *testing.T, reason string, remove ...logs.ID) {
+	t.Helper()
 	l := p.log(t)
 	dir := logs.NewDirectory()
 	ok(t, dir.AddAccount(l))
 	pv, _ := l.PersonalVault()
 	v, err := logs.ReplayVault(pv, dir, p.vault)
 	ok(t, err)
-	out, err := p.d.RemoveAndRotate(logs.ReasonRemoval, v, id)
+	out, err := p.d.RemoveAndRotate(reason, v, remove...)
 	ok(t, err)
 	p.store(out)
 }

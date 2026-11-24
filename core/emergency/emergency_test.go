@@ -146,6 +146,36 @@ func TestRequest(t *testing.T) {
 	s.owner.veto(t, s.id)
 	_, err = VerifyRequest(wire, s.owner.log(t), req0)
 	is(t, err, ErrVetoed)
+	_, err = VerifyOwnRequest(wire, s.owner.log(t), req0)
+	is(t, err, ErrVetoed)
+}
+
+// TestRequestSuperseded: the requester rotated after it signed (EA-30). Another verifier refuses the request (a
+// leaked old identity key must not request in the trustee's name); the requester's own client still accepts its
+// request, and a request signed by the new identity at the new position verifies.
+func TestRequestSuperseded(t *testing.T) {
+	s := newScene(t, 2, 3)
+	l := s.owner.log(t)
+	r, wire := s.request(t, 0)
+	_, err := VerifyOwnRequest(wire, l, s.trustees[0].log(t))
+	ok(t, err)
+	s.trustees[0].rotate(t, logs.ReasonScheduled)
+	req0 := s.trustees[0].log(t)
+	_, err = VerifyRequest(wire, l, req0)
+	is(t, err, ErrSuperseded)
+	got, err := VerifyOwnRequest(wire, l, req0)
+	ok(t, err)
+	if got.Hash() != r.Hash() {
+		t.Fatal("own request differs")
+	}
+	// the own variant checks EA-12 like VerifyRequest
+	_, err = VerifyOwnRequest(sign(t, s.trustees[1].d.Identity(), r), l, req0)
+	is(t, err, ErrRequest)
+	_, err = VerifyOwnRequest(wire[:3], l, req0)
+	is(t, err, ErrRequest)
+	_, cur := s.request(t, 0)
+	_, err = VerifyRequest(cur, l, req0)
+	ok(t, err)
 }
 
 // sign builds a request wire for r signed by identity (for forgeries).
@@ -183,12 +213,28 @@ func TestReleaseAndCombine(t *testing.T) {
 	r, _ := s.request(t, 0)
 	own := s.share(t, 0)
 	rel := SealRelease(s.trustees[1].d.Identity(), r, s.share(t, 1), s.trustees[0].d.Identity().Bundle())
-	_, err := OpenRelease(s.trustees[0].d.Identity(), r, 3, s.trustees[1].d.Identity().Bundle(), rel)
+	sender := []*crypto.Bundle{s.trustees[1].d.Identity().Bundle()}
+	_, err := OpenRelease(s.trustees[0].ids(), r, 3, sender, rel)
 	is(t, err, ErrEnvelope) // index other than the one sealed
-	_, err = OpenRelease(s.trustees[0].d.Identity(), r, 2, s.trustees[2].d.Identity().Bundle(), rel)
+	_, err = OpenRelease(s.trustees[0].ids(), r, 2, []*crypto.Bundle{s.trustees[2].d.Identity().Bundle()}, rel)
 	is(t, err, ErrEnvelope) // another sender
-	got, err := OpenRelease(s.trustees[0].d.Identity(), r, 2, s.trustees[1].d.Identity().Bundle(), rel)
+	_, err = OpenRelease(s.trustees[2].ids(), r, 2, sender, rel)
+	is(t, err, ErrEnvelope) // another recipient
+	_, err = OpenRelease(s.trustees[0].ids(), r, 2, nil, rel)
+	is(t, err, ErrEnvelope) // no sender identity
+	got, err := OpenRelease(s.trustees[0].ids(), r, 2, sender, rel)
 	ok(t, err)
+	// both sides rotated after the release: the release opens with the requester's superseded identity and the
+	// trustee's superseded identity among the candidates (EA-24)
+	oldReq, oldTrustee := s.trustees[0].d.Identity(), s.trustees[1].d.Identity().Bundle()
+	s.trustees[0].rotate(t, logs.ReasonScheduled)
+	s.trustees[1].rotate(t, logs.ReasonScheduled)
+	late, err := OpenRelease([]*crypto.AuthorityKeys{s.trustees[0].d.Identity(), oldReq}, r, 2,
+		[]*crypto.Bundle{s.trustees[1].d.Identity().Bundle(), oldTrustee}, rel)
+	ok(t, err)
+	if !bytes.Equal(late.Y, got.Y) {
+		t.Fatal("late open differs")
+	}
 	secret, err := Combine(l, r, []Share{own, got})
 	ok(t, err)
 	if !bytes.Equal(secret, s.secret) {

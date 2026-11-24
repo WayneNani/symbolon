@@ -369,24 +369,32 @@ without a removal of the emergency authority does it release its share by SC to 
 combines its own share with one release, checks the derived kid, opens the AK envelope and signs the activation
 entry `add-authority(new device)` with the emergency authority, which another owner device validates. The veto is
 the owner's `remove-authority` of the emergency authority followed by a rotation whose AK (`AK2`) goes to no removed
-authority. The attacker is the server **and** trustee T3 (`k − 1` trustees: T3's identity keys are public).
+authority. The attacker is the server **and** trustee T3 (`k − 1` trustees: T3's identity keys are public) **and**
+the superseded identity of trustee T2 (review of AP 3.6, EA-30): T2 rotated before the setup (its share is sealed to
+the current identity) and its old identity keys leaked. An approver validates T2's log as a copy that contains the
+rotate signed by T2's device ("fresh") or one the server kept before it ("stale", the AN-1 limit), and accepts a
+request only from the current identity of a listed trustee in that copy, never from its own account (current or
+superseded identity). The requester accepts a release from any identity of a listed trustee (EA-24).
 
 | ID | Query | Result |
 |---|---|---|
-| E1 | `attacker(S) ==> Release(T1, T3) ∨ Release(T2, T3)`: the server and `k − 1` trustees learn the emergency secret only if an honest trustee released its share to the malicious one (a release to an honest requester stays secret) | true |
+| E1 | `attacker(S) ==> Release(T1, T3) ∨ Release(T2, T3) ∨ Release(T1, IT2o)`: the server, `k − 1` trustees and a leaked superseded identity learn the emergency secret only if an honest trustee released its share to the malicious one, or released to the superseded identity from a stale copy (L3) (a release to an honest requester stays secret) | true |
 | E2 | the same for the AK sealed to the emergency authority | true |
-| A1 | `AcceptActivation ==> Combined(t, r) ∨ Release(T1, T3) ∨ Release(T2, T3)`: an owner device accepts an activation entry only if an honest trustee combined or released (no activation without `k` trustees; authenticity of the activation entry) | true |
+| A1 | `AcceptActivation ==> Combined(t, r) ∨ Release(T1, T3) ∨ Release(T2, T3) ∨ Release(T1, IT2o)`: an owner device accepts an activation entry only if an honest trustee combined or released (no activation without `k` trustees; authenticity of the activation entry) | true |
 | A2 | `Combined(t, r) ==> Requested(t, r)`: an honest requester combines only for its own request | true |
 | Q1 | `Seen(T1, T2, r) ==> Requested(T2, r)`: no request in an honest trustee's name | true |
+| Q2 | `SeenIn(T1, IT2o, fresh)` unreachable: a trustee whose copy of T2's log shows the rotate never accepts a request signed by T2's superseded identity (EA-30) | true |
 | V1 | within one approval, a removal the trustee validated during the waiting period or at its end excludes the release (two queries, per log state seen) | true |
 | V2 | `VetoAccepted(e) ==> Veto(e)`: a veto the trustee accepts was signed by the owner | true |
 | F1 | `attacker(AK2)`: the AK after the veto's rotation stays secret although `S` can leak (L2) | true |
 | L1 | documented limit: the server withholds the veto from a trustee, which releases after the owner vetoed | false (attack, as expected; 12 E3, 00) |
 | L2 | `attacker(S)`: reachable through L1 and through an honest release to the malicious trustee (the legitimate `k`-trustee case) | false (as expected) |
+| L3 | documented limit (03 AN-1): a trustee whose copy of T2's log the server keeps before the rotate (and that never saw it) accepts the old identity's request | false (as expected; 12 EA-30) |
 | S1 | sanity `k = 1`: every share is `S` | false (attack, as expected) |
 | S2 | sanity: the owner seals one share to a key the server holds | false (attack, as expected) |
 | S3 | sanity: a trustee client without a waiting period releases at once; the owner's veto arrives too late | false (attack, as expected) |
 | S4 | sanity: the veto's rotation also seals the new AK to the removed emergency authority | false (attack, as expected) |
+| S5 | sanity: a trustee without the EA-30 check accepts the leaked superseded identity's request although its copy shows the rotate | false (attack, as expected) |
 | R1 | reachability of an honest release, a combination and an accepted activation | reachable |
 
 Model-specific choices: Shamir with `k = 2` is a constructor `share(S, x)` without a destructor and a `combine` that
@@ -395,8 +403,8 @@ theoretic property tested in `core/crypto`). The waiting period is ProVerif phas
 the attacker ends it, which is what counting on the trustee's own clock from its own first sight achieves (EA-14,
 EA-15); S3 shows that without it a veto comes too late. ProVerif conflates replicated sessions that received the same
 messages, so V1 is stated for one non-replicated approver instance and carries the log states it saw; the high-water
-mark that keeps a once-seen veto across sessions (FR-2) is the freshness abstraction of M4, not modelled again. Trustee
-identities do not rotate; the owner's log is folded into the signed add-authority and removal (log validation: M3a,
+mark that keeps a once-seen veto across sessions (FR-2) is the freshness abstraction of M4, not modelled again. Only
+T2's identity rotates, once and before the setup (T2's log is folded into its signed rotate); the owner's log is folded into the signed add-authority and removal (log validation: M3a,
 M4); several waiting periods, the server-side gates (EA-27, honest-server defence in depth) and the CF-5 confirmation
 of the activated device are not modelled. F1 holds by construction once no envelope carries `AK2` to the removed
 authority; S4 is its sanity check. The run takes about 2.5 min.

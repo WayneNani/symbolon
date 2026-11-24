@@ -30,11 +30,16 @@
 
    Adversary: the server (Dolev-Yao) PLUS the malicious trustee T3 (k - 1 = 1 trustees): T3's identity keys
    are public, so the attacker opens T3's share and can request and release as T3. T1 and T2 are honest.
+   PLUS (review of AP 3.6, EA-30) T2's OLD identity key leaked after T2 rotated: T2's account log has a rotate
+   from the old identity IT2o (keys public) to the current IT2, signed by T2's device; the owner's setup
+   came after the rotation (T2's share is sealed to IT2). An approver's copy of T2's log either contains the
+   rotate ("fresh") or the server kept it back from a trustee that never saw it ("stale", AN-1).
    The attacker controls every message: it can withhold, delay, replay and forge, and it tells nobody the
    time (the waiting period is a phase that only honest clocks end).
 
    Properties
-     (E1) attacker(S)  ==> an honest trustee released its share to the malicious trustee      => true
+     (E1) attacker(S)  ==> an honest trustee released its share to the malicious trustee, or T1
+          released to T2's superseded identity (only from a stale copy, L3)                     => true
           (server + k-1 trustees learn nothing; a release to an honest requester stays secret)
      (E2) attacker(AK) ==> same                                                                => true
      (A1) the owner's honest device accepts an activation entry signed by the emergency authority only
@@ -42,6 +47,8 @@
           (no activation without k trustees; authenticity of the activation entry)
      (A2) an honest requester combines only for its own request                                => true
      (Q1) an honest trustee accepts a request in T2's name only if T2 made it                  => true
+     (Q2) an honest trustee whose copy of T2's log shows the rotate never accepts a request
+          signed by T2's superseded identity (EA-30)                                           => true
      (V1) within one approval, a veto the trustee saw (in or at the end of the waiting period)
           and a release exclude each other                                                     => true
      (V2) a veto the trustee accepts was signed by the owner                                    => true
@@ -49,10 +56,14 @@
      (L1) documented limit: the server withholds the owner's veto from the trustees; a release
           after the owner vetoed is reachable                                                  => false
      (L2) consequence of L1 and of the k-1 malicious trustees' legitimate role: attacker(S)    => false
+     (L3) documented limit (AN-1): a trustee whose copy of T2's log the server keeps before the
+          rotate accepts the old identity's request; E1, E2 and A1 name exactly this release   => false
      (S1) sanity k = 1: one share opens S                                                      => false
      (S2) sanity server-held share: the owner seals one share to a key the server holds        => false
      (S3) sanity no waiting period: release right after the request; a veto arrives too late  => false
      (S4) sanity: the veto's rotation also seals AK2 to the removed emergency authority        => false
+     (S5) sanity: a trustee without the EA-30 check accepts the leaked old identity's request
+          although its copy shows the rotate                                                    => false
      (R1) reachability: honest release, combination and accepted activation                   => reachable
 
    Abstractions (see README)
@@ -62,7 +73,9 @@
      - A9 derivation skgen/dkgen(S, em); HPKE with info binding; hybrid signature = one ideal signature;
        SC as in M2/M4 (signature over ctx, sender, recipient and H(payload) inside HPKE).
      - Trustee AccountRefs are represented by the trustees' identity public keys (pinned, verified,
-       EA-5); rotations of trustee identities are not modelled.
+       EA-5). One rotation is modelled, T2's (old identity leaked); T2's account log is folded into its
+       signed rotate entry. A requester accepts a release from any identity of a listed trustee,
+       superseded ones included (EA-24).
      - The waiting period is ProVerif phase 0, its end phase 1: an honest client's own clock. The
        attacker cannot end it early (no message does); S3 shows what a client that does not wait loses.
        Several waiting periods and the trustee's persisted first sight across restarts are not modelled
@@ -115,7 +128,8 @@ const l_sc, l_log, l_req, op_ak, op_share, op_release: bitstring.
 const t_add_em, t_add_dev, t_remove, k2, wait: bitstring.
 free acct: bitstring.
 free em, emK1, emSrv: bitstring.                     (* authority ids: main scenario and sanity setups *)
-const t1n, t2n: bitstring.                                (* names of the honest trustees in events *)
+const t1n, t2n, t3n: bitstring.                           (* names of the trustees (accounts) *)
+const t_rotate, fresh, stale: bitstring.                  (* T2's rotate; state of an approver's copy of T2's log *)
 const once, many: bitstring.                              (* V1: the single approval instance vs. the others *)
 
 (* ---------- signcryption (01 §9) ---------- *)
@@ -126,7 +140,9 @@ letfun sc(sks: skey, ekr: ekey, ctx: bitstring, pl: bitstring, r: bitstring) =
 free skD: skey [private].                                 (* owner's device authority *)
 free skIO: skey [private].                                (* owner's identity *)
 free skT1: skey [private].  free dkT1: dkey [private].    (* honest trustee 1 identity *)
-free skT2: skey [private].  free dkT2: dkey [private].    (* honest trustee 2 identity *)
+free skT2: skey [private].  free dkT2: dkey [private].    (* honest trustee 2 identity (current) *)
+free skT2o: skey.           free dkT2o: dkey.             (* T2's superseded identity: leaked (EA-30) *)
+free skDT2: skey [private].                               (* T2's device authority: signs T2's rotate *)
 free skT3: skey.            free dkT3: dkey.              (* malicious trustee 3: keys public *)
 free dkSrv: dkey.                                         (* a key the server holds (sanity S2) *)
 free dkNone: dkey [private].                              (* no listed trustee: matches no requester key *)
@@ -140,10 +156,14 @@ free AK, AK2, AK2b: bitstring [private].             (* account keys *)
 letfun addEm(s: bitstring, id: bitstring) =
   (l_log, acct, t_add_em, id, spk(skgen(s, id)), epk(dkgen(s, id)), trustees(), k2, wait).
 letfun removal(id: bitstring) = (l_log, acct, t_remove, id).
+(* T2's rotate from the superseded identity to the current one *)
+letfun rotT2() = (l_log, t2n, t_rotate, spk(skT2o), spk(skT2), epk(dkT2)).
 
 (* ---------- events ---------- *)
 event Requested(bitstring, bitstring).                    (* honest requester name, H(request) *)
 event Seen(bitstring, pkey, bitstring).                   (* trustee, requester identity, H(request) *)
+event SeenIn(bitstring, pkey, bitstring).                 (* trustee, requester identity, its copy of T2's log *)
+event SeenNS(bitstring, pkey).                            (* S5 *)
 event Release(bitstring, pkey).                           (* trustee, requester identity *)
 event SessionRelease(bitstring, bitstring, bitstring).    (* instance tag, log state seen during and at the end of the waiting period *)
 event VetoSeen0(bitstring, bitstring).                    (* instance tag, log state with the veto, during the period *)
@@ -157,14 +177,15 @@ event VetoSeenNW(bitstring, bitstring).                   (* S3 *)
 
 (* (E1) (E2) *)
 (* EXPECT: attacker_p1(S[]) ==> event(Release(t1n,spk(skT3[]))) || event(Release(t2n,spk(skT3[]))) => true *)
-query attacker(S) ==> event(Release(t1n, spk(skT3))) || event(Release(t2n, spk(skT3))).
+query attacker(S) ==> event(Release(t1n, spk(skT3))) || event(Release(t2n, spk(skT3))) || event(Release(t1n, spk(skT2o))).
 (* EXPECT: attacker_p1(AK[]) ==> event(Release(t1n,spk(skT3[]))) || event(Release(t2n,spk(skT3[]))) => true *)
-query attacker(AK) ==> event(Release(t1n, spk(skT3))) || event(Release(t2n, spk(skT3))).
+query attacker(AK) ==> event(Release(t1n, spk(skT3))) || event(Release(t2n, spk(skT3))) || event(Release(t1n, spk(skT2o))).
 
 (* (A1) no activation without k trustees *)
 (* EXPECT: event(AcceptActivation(d)) ==> event(Combined( => true *)
 query d: pkey, t: bitstring, r: bitstring;
-  event(AcceptActivation(d)) ==> event(Combined(t, r)) || event(Release(t1n, spk(skT3))) || event(Release(t2n, spk(skT3))).
+  event(AcceptActivation(d)) ==> event(Combined(t, r)) || event(Release(t1n, spk(skT3))) || event(Release(t2n, spk(skT3)))
+                                || event(Release(t1n, spk(skT2o))).
 (* (A2) *)
 (* EXPECT: ==> event(Requested(t, => true *)
 query t: bitstring, r: bitstring; event(Combined(t, r)) ==> event(Requested(t, r)).
@@ -172,6 +193,14 @@ query t: bitstring, r: bitstring; event(Combined(t, r)) ==> event(Requested(t, r
 (* (Q1) request authenticity: no forged request in an honest trustee's name *)
 (* EXPECT: event(Seen(t1n,spk(skT2[]), => true *)
 query r: bitstring; event(Seen(t1n, spk(skT2), r)) ==> event(Requested(t2n, r)).
+(* (Q2) a request signed by T2's superseded identity: refused from a fresh copy; (L3) accepted from a stale one *)
+(* EXPECT: not event(SeenIn(t1n,spk(skT2o[]),fresh)) => true *)
+query event(SeenIn(t1n, spk(skT2o), fresh)).
+(* EXPECT: not event(SeenIn(t1n,spk(skT2o[]),stale)) => false *)
+query event(SeenIn(t1n, spk(skT2o), stale)).
+(* (S5) without the EA-30 check *)
+(* EXPECT: not event(SeenNS(t1n,spk(skT2o[]))) => false *)
+query event(SeenNS(t1n, spk(skT2o))).
 
 (* (V1) a veto the trustee saw and a release exclude each other (per approval) *)
 (* EXPECT: not (event(VetoSeen0(once, => true *)
@@ -242,21 +271,37 @@ letfun openShare(dkT: dkey, x: bitstring, env: bitstring) =
   let (sh: bitstring, sg: bitstring) = hpke_open(dkT, (l_sc, ctx, spk(skIO), epk(dkT)), env) in
   let ok = verify(sg, spk(skIO), (l_sc, ctx, spk(skIO), epk(dkT), H(sh))) in sh.
 
-(* listed trustee identity (EA-13): the requester's bundle must be one of the record's trustees *)
-letfun listedEk(pkR: pkey) =
-  if pkR = spk(skT1) then epk(dkT1) else if pkR = spk(skT2) then epk(dkT2)
+(* listed trustee identity (EA-12, EA-30): the requester's bundle must be the CURRENT identity of one of the
+   record's trustees in the approver's copy st of T2's log (fresh: with T2's rotate; stale: without it) *)
+letfun listedEk(pkR: pkey, st: bitstring) =
+  if pkR = spk(skT1) then epk(dkT1)
+  else if pkR = spk(skT2) && st = fresh then epk(dkT2)
+  else if pkR = spk(skT2o) && st = stale then epk(dkT2o)
   else if pkR = spk(skT3) then epk(dkT3) else epk(dkNone).
+(* the account of a trustee identity (current or superseded); EA-18: never release to the own account *)
+letfun nameOf(pk: pkey) =
+  if pk = spk(skT1) then t1n else if pk = spk(skT2) then t2n else if pk = spk(skT2o) then t2n
+  else if pk = spk(skT3) then t3n else l_req.
+(* the approver's validated copy of T2's log: fresh if it contains T2's rotate *)
+letfun copyOfT2(rot: bitstring, srot: bitstring) =
+  if rot = rotT2() && vok(srot, spk(skDT2), rot) then fresh else stale.
+
+(* T2's account log: the rotate, signed by T2's device *)
+let T2Log() = out(c, (rotT2(), sign(skDT2, rotT2()))).
 
 (* Approving trustee (EA-15..EA-20). *)
 let Approver(tn: bitstring, skT: skey, dkT: dkey, x: bitstring, tag: bitstring) =
   in(c, env: bitstring);
   let sh = openShare(dkT, x, env) in
   in(c, (q: bitstring, sq: bitstring));
+  in(c, (rot: bitstring, srot: bitstring));
+  let st = copyOfT2(rot, srot) in
   let (=l_req, =acct, =em, =H(addEm(S, em)), pkR: pkey, ekR: ekey, n: bitstring) = q in
-  if pkR <> spk(skT) then
-  if ekR = listedEk(pkR) then
+  if nameOf(pkR) <> tn then
+  if ekR = listedEk(pkR, st) then
   if verify(sq, pkR, q) then
   event Seen(tn, pkR, H(q));
+  event SeenIn(tn, pkR, st);
   (* waiting period (phase 0): what the client validates of the owner's log meanwhile *)
   in(c, (v: bitstring, sv: bitstring));
   if v = removal(em) && vok(sv, spk(skD), v) then (event VetoAccepted(em); event VetoSeen0(tag, (v, sv)))
@@ -278,12 +323,22 @@ let ApproverNoWait(tn: bitstring, skT: skey, dkT: dkey, x: bitstring) =
   in(c, (q: bitstring, sq: bitstring));
   let (=l_req, =acct, =em, =H(addEm(S, em)), pkR: pkey, ekR: ekey, n: bitstring) = q in
   if pkR <> spk(skT) then
-  if ekR = listedEk(pkR) then
+  if ekR = listedEk(pkR, fresh) then
   if verify(sq, pkR, q) then
   new sid: bitstring;
   event ReleaseNW(tn, sid);
   in(c, (v: bitstring, sv: bitstring));
   if v = removal(em) && vok(sv, spk(skD), v) then event VetoSeenNW(tn, sid).
+
+(* Sanity S5: an approver whose copy shows T2's rotate but that accepts any identity of T2 (no EA-30 check) *)
+let ApproverNoSupersede() =
+  in(c, (q: bitstring, sq: bitstring));
+  in(c, (rot: bitstring, srot: bitstring));
+  if copyOfT2(rot, srot) = fresh then
+  let (=l_req, =acct, =em, =H(addEm(S, em)), pkR: pkey, ekR: ekey, n: bitstring) = q in
+  if pkR = spk(skT2o) then
+  if verify(sq, pkR, q) then
+  event SeenNS(t1n, pkR).
 
 (* Honest requester (EA-12, EA-22..EA-25): requests, then combines its own share with one release, checks
    the derived kid, opens the AK envelope and signs the activation entry with the emergency authority. *)
@@ -296,8 +351,8 @@ let Requester(tn: bitstring, skT: skey, dkT: dkey, x: bitstring) =
   out(c, (q, sign(skT, q)));
   phase 1;
   in(c, (rel: bitstring, pkS: pkey, xo: bitstring));
-  if pkS <> spk(skT) then
-  if listedEk(pkS) <> epk(dkNone) then
+  if nameOf(pkS) <> tn then
+  if nameOf(pkS) <> l_req then
   let ctx = (op_release, acct, em, H(q), xo) in
   let (osh: bitstring, sg: bitstring) = hpke_open(dkT, (l_sc, ctx, pkS, epk(dkT)), rel) in
   if verify(sg, pkS, (l_sc, ctx, pkS, epk(dkT), H(osh))) then
@@ -338,4 +393,5 @@ process
   | !Approver(t1n, skT1, dkT1, x1, many) | !Approver(t2n, skT2, dkT2, x2, many)
   | !ApproverNoWait(t1n, skT1, dkT1, x1)
   | !Requester(t1n, skT1, dkT1, x1) | !Requester(t2n, skT2, dkT2, x2)
+  | T2Log() | !ApproverNoSupersede()
   | OwnerK1() | OwnerServerShare()

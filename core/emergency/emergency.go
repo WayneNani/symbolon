@@ -30,6 +30,8 @@ const (
 	ErrNotTrustee Error = "emergency: not a trustee of this emergency authority"
 	// ErrRequest reports a request that does not decode or does not verify (EA-12).
 	ErrRequest Error = "emergency: invalid request"
+	// ErrSuperseded reports a request signed by an identity the requester's validated log shows superseded (EA-30).
+	ErrSuperseded Error = "emergency: the request was signed by a superseded identity of the requester"
 	// ErrEnvelope reports a share or release envelope that does not open with the expected sender and context.
 	ErrEnvelope Error = "emergency: invalid share envelope"
 	// ErrWaiting reports a release before the waiting period ended on the trustee's own clock (EA-15).

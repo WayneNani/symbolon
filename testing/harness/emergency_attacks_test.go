@@ -364,6 +364,37 @@ func TestAttack_EA_ForgedTrustee(t *testing.T) {
 	wantAny(t, "releases from a non-trustee", err, emergency.ErrShares)
 }
 
+// TestAttack_EA_SupersededRequester: trustee t1 rotated its identity and the old identity key leaked. The server
+// stores a request in t1's name signed by the old identity at t1's old log position (valid in itself: the signature
+// verifies against the identity in force there). The honest trustees' clients, whose freshly synced copy of t1's log
+// shows the rotation, refuse it (emergency.ErrSuperseded, EA-30) and release nothing to the old identity.
+func TestAttack_EA_SupersededRequester(t *testing.T) {
+	s := newEmScene(t, 2, "t1", "t2", "t3")
+	n := s.n
+	t1, t2 := s.trustees[0], s.trustees[1]
+	ownerID := n.acct(s.owner.d)
+	leaked, oldRef := t1.d.Identity(), t1.d.Log().Head()
+	rotateAccount(t, t1)
+	ol, err := t2.e.PeerLog(n.ctx, ownerID)
+	noErr(t, err)
+	a, _ := ol.ActiveEmergency()
+	_, wire, err := emergency.NewRequest(leaked, t1.d.Log().Ref(), oldRef, ol, a.ID, n.clock)
+	noErr(t, err)
+	id := logs.NewID()
+	_, err = n.back.Session(n.acct(t1.d)).CreateEmergencyRequest(n.ctx, id, ownerID, a.ID, wire)
+	noErr(t, err)
+	v := s.see(t, 1)
+	if len(v) != 1 {
+		t.Fatalf("%d requests listed", len(v))
+	}
+	wantAny(t, "view of the superseded request", v[0].Err, emergency.ErrSuperseded)
+	n.clock += emWait
+	wantAny(t, "approve the superseded request", t2.e.ApproveEmergency(n.ctx, t2.d, t2.em(), id), emergency.ErrSuperseded)
+	if r, _ := n.back.Session(n.acct(t1.d)).ListEmergencyReleases(n.ctx, id); len(r) != 0 {
+		t.Fatal("released to the superseded identity")
+	}
+}
+
 // forgeRequest signs a request for the owner's authority with x's identity in x's own name (x is not listed).
 func forgeRequest(t *testing.T, x *device, ol *logs.AccountLog, auth logs.ID) []byte {
 	t.Helper()

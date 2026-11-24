@@ -166,7 +166,9 @@ func (e *Engine) viewRequest(ctx context.Context, r EmergencyRequest) (Emergency
 }
 
 // verifyRequest validates a listed request against the owner's log (the own one for the owner) and the requester's
-// log (EA-12). The request must name the owner and authority the server listed it under.
+// freshly synced log (EA-12): another account's request must be signed by its current identity (EA-30), the
+// holder's own request by any of its identities (VerifyOwnRequest). The request must name the owner and authority
+// the server listed it under.
 func (e *Engine) verifyRequest(ctx context.Context, r EmergencyRequest) (*emergency.Request, error) {
 	ol := e.cfg.Account.Log()
 	if r.Owner != e.ownAccount() {
@@ -183,19 +185,14 @@ func (e *Engine) verifyRequest(ctx context.Context, r EmergencyRequest) (*emerge
 	if parsed.Authority != r.Authority {
 		return nil, emergency.ErrRequest
 	}
-	rl, err := e.accountLog(ctx, parsed.Requester.Account)
+	if parsed.Requester.Account == e.ownAccount() {
+		return emergency.VerifyOwnRequest(r.Request, ol, e.cfg.Account.Log())
+	}
+	rl, err := e.PeerLog(ctx, parsed.Requester.Account)
 	if err != nil {
 		return nil, err
 	}
 	return emergency.VerifyRequest(r.Request, ol, rl)
-}
-
-// accountLog returns the own validated log or another account's validated log.
-func (e *Engine) accountLog(ctx context.Context, id ID) (*logs.AccountLog, error) {
-	if id == e.ownAccount() {
-		return e.cfg.Account.Log(), nil
-	}
-	return e.PeerLog(ctx, id)
 }
 
 // findRequest returns the listed request with the given server id that the holder made (mine) or did not make.
@@ -220,7 +217,7 @@ func (e *Engine) findRequest(ctx context.Context, et EmergencyTransport, id ID, 
 // ApproveEmergency releases the holder's share for another trustee's request (EA-15…EA-19): the request verifies
 // against freshly synced owner and requester logs; the emergency authority is still active (no veto); the holder's
 // own clock passed its first sight plus the waiting period; the share opens; the release is sealed to the
-// requester's identity at the request's position. The caller has shown the request and asked the user (EA-17).
+// requester's current identity, which signed the request (EA-30). The caller has shown the request and asked the user (EA-17).
 func (e *Engine) ApproveEmergency(ctx context.Context, d *account.Device, et EmergencyTransport, id ID) error {
 	r, err := e.findRequest(ctx, et, id, false)
 	if err != nil {
@@ -242,27 +239,26 @@ func (e *Engine) ApproveEmergency(ctx context.Context, d *account.Device, et Eme
 	if err := emergency.MayRelease(ol, req, me, rec.Seen, e.now()); err != nil {
 		return err
 	}
-	share, err := e.ownShare(ctx, d, et, ol, r.Authority)
+	ids, err := e.Identities(ctx, d)
 	if err != nil {
 		return err
 	}
-	rl, _ := e.known(req.Requester.Account) // validated by verifyRequest
-	info, _ := rl.IdentityAt(req.Ref)       // checked by VerifyRequest
-	env := emergency.SealRelease(d.Identity(), req, share, info.Bundle)
+	share, err := e.ownShare(ctx, ids, et, ol, r.Authority)
+	if err != nil {
+		return err
+	}
+	rl, _ := e.known(req.Requester.Account) // freshly synced by verifyRequest; the identity at req.Ref is current
+	env := emergency.SealRelease(d.Identity(), req, share, rl.Epoch().Identity)
 	if err := et.PutEmergencyRelease(ctx, id, env); err != nil {
 		return err
 	}
 	return e.EmergencyReleased(ctx, req.Hash())
 }
 
-// ownShare opens the holder's share of an owner's emergency authority (EA-8).
-func (e *Engine) ownShare(ctx context.Context, d *account.Device, et EmergencyTransport, ol *logs.AccountLog,
+// ownShare opens the holder's share of an owner's emergency authority (EA-8) with one of its identities ids.
+func (e *Engine) ownShare(ctx context.Context, ids []*crypto.AuthorityKeys, et EmergencyTransport, ol *logs.AccountLog,
 	authority ID) (emergency.Share, error) {
 	shares, err := et.ListEmergencyShares(ctx)
-	if err != nil {
-		return emergency.Share{}, err
-	}
-	ids, err := e.Identities(ctx, d)
 	if err != nil {
 		return emergency.Share{}, err
 	}
@@ -287,13 +283,17 @@ func (e *Engine) EmergencyShares(ctx context.Context, d *account.Device, et Emer
 	if err != nil {
 		return nil, err
 	}
+	ids, err := e.Identities(ctx, d)
+	if err != nil {
+		return nil, err
+	}
 	var out []EmergencyShare
 	for _, s := range shares {
 		ol, err := e.ownerLog(ctx, s.Owner)
 		if err != nil {
 			continue
 		}
-		if _, err := e.ownShare(ctx, d, et, ol, s.Authority); err != nil {
+		if _, err := e.ownShare(ctx, ids, et, ol, s.Authority); err != nil {
 			continue
 		}
 		out = append(out, s)
@@ -310,8 +310,8 @@ type EmergencyActivation struct {
 }
 
 // CombineEmergency combines the holder's own share with the releases of its own request (EA-24): each release must
-// come from the listed trustee whose index it carries (validated from the record's AccountRef) and open with the
-// holder's identity at the request's position; the result must derive the recorded authority.
+// come from the listed trustee whose index it carries (validated from the record's AccountRef, any of its
+// identities) and open with one of the holder's identities; the result must derive the recorded authority.
 func (e *Engine) CombineEmergency(ctx context.Context, d *account.Device, et EmergencyTransport, id ID) (
 	*EmergencyActivation, error) {
 	r, err := e.findRequest(ctx, et, id, true)
@@ -323,7 +323,11 @@ func (e *Engine) CombineEmergency(ctx context.Context, d *account.Device, et Eme
 		return nil, err
 	}
 	ol, _ := e.known(r.Owner) // validated by verifyRequest
-	own, err := e.ownShare(ctx, d, et, ol, r.Authority)
+	ids, err := e.Identities(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	own, err := e.ownShare(ctx, ids, et, ol, r.Authority)
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +338,7 @@ func (e *Engine) CombineEmergency(ctx context.Context, d *account.Device, et Eme
 	shares := []emergency.Share{own}
 	a, _ := ol.Authority(r.Authority) // active: verifyRequest
 	for _, rel := range releases {
-		s, err := e.openRelease(ctx, d, req, a.Emergency, rel)
+		s, err := e.openRelease(ctx, ids, req, a.Emergency, rel)
 		if err != nil {
 			continue
 		}
@@ -347,11 +351,11 @@ func (e *Engine) CombineEmergency(ctx context.Context, d *account.Device, et Eme
 	return &EmergencyActivation{Owner: r.Owner, Authority: r.Authority, Secret: secret}, nil
 }
 
-// openRelease opens one release: the sender is the listed trustee at the release's index, with the identity of its
-// validated log (PeerLog refuses the holder's own account); the holder's identity is the one in force at the
-// request's position (its own, current).
-func (e *Engine) openRelease(ctx context.Context, d *account.Device, req *emergency.Request, p *logs.EmergencyParams,
-	rel EmergencyRelease) (emergency.Share, error) {
+// openRelease opens one release: the sender is the listed trustee at the release's index, with an identity of its
+// validated log (current or superseded: it may have rotated since it released; PeerLog refuses the holder's own
+// account); the recipient is one of the holder's identities ids (it may have rotated since the release, EA-24).
+func (e *Engine) openRelease(ctx context.Context, ids []*crypto.AuthorityKeys, req *emergency.Request,
+	p *logs.EmergencyParams, rel EmergencyRelease) (emergency.Share, error) {
 	if rel.Index == 0 {
 		return emergency.Share{}, emergency.ErrEnvelope
 	}
@@ -366,5 +370,9 @@ func (e *Engine) openRelease(ctx context.Context, d *account.Device, req *emerge
 	if tl.Ref() != ref {
 		return emergency.Share{}, emergency.ErrEnvelope
 	}
-	return emergency.OpenRelease(d.Identity(), req, rel.Index, tl.Epoch().Identity, rel.Envelope)
+	senders := make([]*crypto.Bundle, 0, len(tl.Epochs()))
+	for _, ep := range tl.Epochs() {
+		senders = append(senders, ep.Identity)
+	}
+	return emergency.OpenRelease(ids, req, rel.Index, senders, rel.Envelope)
 }

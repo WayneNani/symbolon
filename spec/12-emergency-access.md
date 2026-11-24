@@ -85,7 +85,17 @@ request_hash     = H(LABEL("emergency-request-id") ‖ CBOR(EmergencyRequest))
   emergency authority that is active in the verifier's validated copy of the owner's log and was added by the entry
   with hash `entry`; `requester` is one of the record's trustees (account **and** genesis kid); the requester's
   account log, validated from that genesis kid, contains `ref` (SR-2) and the identity in force there verifies
-  `sig`. Otherwise the request is ignored (owner's client: shown as "forged request").
+  `sig`; that identity is **not superseded** in the verifier's copy (EA-30). Otherwise the request is ignored
+  (owner's client: shown as "forged request", or as "superseded" for EA-30).
+- EA-30 (superseded requester identity; review of AP 3.6): a request is valid only while the identity in force at
+  `ref` is the requester's **current** identity in the verifier's freshly synced copy of the requester's log (like
+  AN-1 staleness for org and vault logs, but without an anchor: a request is never re-validated by a later object).
+  A request signed by an identity the requester superseded is refused (`emergency.ErrSuperseded`): a stolen
+  identity seed would otherwise stay usable after the trustee rotated, and the honest trustees would release their
+  shares to the old identity. The requester's client keeps its **own** request after it rotated (it verifies it
+  against its own log without this check), so that releases it already received still combine (EA-24); a trustee
+  that rotated during the waiting period requests again. Residual (AN-1): a trustee whose copy of the requester's
+  log the server keeps from the rotation (and that never saw it, FR-2) accepts the old request; M9 L3.
 - EA-13: a request names one setup; a new setup (new authority id, new entry) needs a new request. Releases are
   bound to `request_hash` (EA-19), so they cannot be moved to another request.
 
@@ -106,7 +116,8 @@ server's `created_at` and the request's `time` never shorten it.
   first sight, the end of the waiting period and the instruction to **contact the owner on another channel** (in
   person, by phone) before approving. A trustee who reaches the owner refuses (no release) and tells the owner.
 - EA-18: a trustee never releases to itself, never for a request it has not validated, at most once per request.
-- EA-19 (release): `SC(trustee identity → requester identity at ref, ctx, {share: bytes(32)})` with
+- EA-19 (release): `SC(trustee identity → requester's current identity, ctx, {share: bytes(32)})` (the current
+  identity of the freshly synced copy, which is the identity at `ref` by EA-30) with
   `ctx = {op: "shamir-release", account, authority, request: request_hash, index: x}` (`PutEmergencyRelease`).
 - EA-20 (status on every sync): trustees' clients list open requests of setups they hold shares of, with the time of
   first sight and the remaining waiting period.
@@ -136,8 +147,10 @@ server's `created_at` and the request's `time` never shorten it.
 ## 7. Combination and activation (requester)
 
 - EA-24 (combine): combination happens **only in the requester's client**, never on the server. It opens the
-  releases addressed to its request: sender = the identity of the listed trustee whose index the ctx names
-  (validated from the trustee's `AccountRef`), exact ctx, at most one share per index; with its own share it needs
+  releases addressed to its request: sender = an identity (current or superseded) of the listed trustee whose
+  index the ctx names (validated from the trustee's `AccountRef`; the trustee may have rotated since it released),
+  recipient = one of the requester's own identities (current or superseded: it may have rotated since the release),
+  exact ctx, at most one share per index; with its own share it needs
   `k − 1` releases. It combines `k` shares (EA-10), derives the authority keys and requires the recorded kid and the
   binding tag (AB-2) of the active emergency authority; a wrong result means a trustee released a wrong share
   (`emergency.ErrShares`, availability only).
@@ -178,6 +191,7 @@ server's `created_at` and the request's `time` never shorten it.
 | E8 | A malicious trustee releases a wrong share | Kid and bind check after combination (EA-24); availability only | unit tests |
 | E9 | `k` trustees collude | By design: the threshold is the trust assumption; the waiting period protects honest trustees from being rushed and gives the owner time; activation is visible (EA-22) | – |
 | E10 | A stolen device or code sets up emergency access for attacker accounts | As any authority addition (05 §4 "a stolen code is a full authority"); notified (AL-11) | – |
+| E11 | A trustee's identity key leaks after the trustee rotated; the attacker requests in its name at the old position | The request must be signed by the requester's current identity (EA-30); releases go to the current identity (EA-19). Accepting a superseded trustee identity as the sender of a release (EA-24) grants nothing: a release carries only that trustee's share, and a wrong one costs availability only | M9 Q2, L3, S5; harness `TestAttack_EA_SupersededRequester` |
 
 Residual limits are added to 00 "Known limits": E3 and E9.
 

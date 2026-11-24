@@ -529,6 +529,49 @@ func TestEmergencyMutationGuards(t *testing.T) {
 	want(t, err, sync.ErrNotFound)
 }
 
+// TestEmergencyRotation (EA-24, EA-30): a request signed by an identity its requester has since superseded is
+// refused by the owner and the trustees (the requester's own client keeps it); a new request at the new position
+// works; releases still combine after the trustee and the requester rotated between release and combination.
+func TestEmergencyRotation(t *testing.T) {
+	s := newEmWorld(t, "t1", "t2", "t3")
+	w := s.w
+	s.setup(t, 2)
+	t1, t2, t3 := s.trustees[0], s.trustees[1], s.trustees[2]
+	old := s.request(t, 0)
+	rotate(t, t1)
+	for _, x := range []*dev{s.owner, t2} {
+		v, err := x.e.EmergencyRequests(w.ctx, x.em())
+		ok(t, err)
+		want(t, v[0].Err, emergency.ErrSuperseded)
+	}
+	v, err := t1.e.EmergencyRequests(w.ctx, t1.em())
+	ok(t, err)
+	if v[0].Err != nil || !v[0].Mine {
+		t.Fatalf("own view %+v", v[0])
+	}
+	id := s.request(t, 0)
+	for _, x := range []*dev{t2, t3} {
+		_, err := x.e.EmergencyRequests(w.ctx, x.em())
+		ok(t, err)
+	}
+	w.clock += emWait
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), old), emergency.ErrSuperseded)
+	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id))
+	// t2 and t1 rotate after the release
+	rotate(t, t2)
+	rotate(t, t1)
+	act, err := t1.e.CombineEmergency(w.ctx, t1.d, t1.em(), id)
+	ok(t, err)
+	act.Secret.Wipe()
+	// the identity wraps cannot be fetched: listing the shares and combining fail
+	sp := t1.withSpy()
+	sp.getEnvs = func([]byte) error { return errBoom }
+	_, err = t1.e.CombineEmergency(w.ctx, t1.d, t1.em(), id)
+	want(t, err, errBoom)
+	_, err = t1.e.EmergencyShares(w.ctx, t1.d, t1.em())
+	want(t, err, errBoom)
+}
+
 // TestSeeEmergencyNoAliasing: a failed save leaves the in-memory records unchanged, also when the new record is
 // inserted in front of others into a list with spare capacity.
 func TestSeeEmergencyNoAliasing(t *testing.T) {

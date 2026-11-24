@@ -787,6 +787,11 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 		for k, r := range o.roles {
 			no.roles[k] = r
 		}
+		for _, p := range o.proposals {
+			cp := *p
+			cp.approvals = maps.Clone(p.approvals) // replaced in place by PutOrgApproval; the payloads never change
+			no.proposals = append(no.proposals, &cp)
+		}
 		c.orgs[id] = no
 	}
 	c.cursor = s.cursor

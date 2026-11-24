@@ -25,6 +25,7 @@ GetItemIcons([]string) (ItemIcons, error)
 GetLockState() (string, error)
 GetOrgAdmin(string) (OrgAdminView, error)
 GetOverview() (Overview, error)
+GetRemovalPlan(string) (RemovalPlan, error)
 GetRequestInbox() ([]RequestInboxView, error)
 GetSecurityReport() (SecurityReport, error)
 GetSettings() (Settings, error)
@@ -49,6 +50,7 @@ PurgeItem(string) (error)
 RefreshIcons() (int, error)
 RemoveAttachment(string, string) (error)
 RemoveBrowserExtension(string) (error)
+RemoveDevice(string) (error)
 ResolveAlert(string, string) (error)
 RestoreItem(string) (error)
 RestoreVersion(string, uint64) (error)
@@ -103,10 +105,12 @@ Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, secur
 PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
+PlannedVault {name: string, action: string}
 PolicySettings {shareLinks: string, shareLinkMaxDays: number, shareLinkMaxViews: number, minClient: number, deviceStorage: string, sshConfirm: bool, breachCheck: bool, export: bool, adminAccess: bool}
 ProposalChange {kind: string, member,omitempty: *string, role,omitempty: *string, threshold,omitempty: *number, settings,omitempty: *PolicySettings, type,omitempty: *string}
 ProposalView {id: string, status: string, change: *ProposalChange, approvers: []string, threshold: number, forged: number, expiresAt: *string, approvedByMe: bool}
 RecoveryCodes {remaining: number, total: number}
+RemovalPlan {deviceId: string, name: string, kind: string, vaults: []PlannedVault, orgs: number, items: number}
 RequestFieldDraft {name: string, concealed: bool}
 RequestInboxView {requestId: string, purpose: string, vaultId: string, vaultName: *string, writable: bool, submissions: []SubmissionView}
 RequestLinkDraft {purpose: string, fields: []RequestFieldDraft, vaultId: string, expiresHours: number, maxSubmissions: number, password: *string}

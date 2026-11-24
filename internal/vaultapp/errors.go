@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/requestlink"
 	"github.com/WayneNani/symbolon/core/sharelink"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -85,6 +86,7 @@ var codeMap = []struct {
 	{logs.ErrUnauthorised, CodeInvalid},
 	{items.ErrInvalid, CodeInvalid},
 	{account.ErrPairing, CodeInvalid},
+	{devicelayer.ErrProposalChanged, CodeIntegrity},
 	{requestlink.ErrForm, CodeInvalid},
 	{requestlink.ErrTerms, CodeInvalid},
 	{requestlink.ErrState, CodeIntegrity},

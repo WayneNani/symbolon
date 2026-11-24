@@ -288,3 +288,33 @@ func TestTeamPolicyEnforcement(t *testing.T) {
 		t.Fatalf("agent notes %v %v", notes, err)
 	}
 }
+
+// TestTeamApproveShown (13 QU-4): a server that swaps the change of a proposal between the display and the signature
+// gets no approval; the CLI signs only the proposal it showed.
+func TestTeamApproveShown(t *testing.T) {
+	tm := newTeamCLI(t)
+	tm.a.must("y\n", "org", "propose", "team", "threshold", "2")
+	id := proposal(t, tm.a.must("y\n", "org", "propose", "team", "policy", "export=false"))
+	listings := 0
+	tm.w.relayTamper = func(list []sync.RelayedProposal) []sync.RelayedProposal {
+		listings++
+		if listings < 2 {
+			return list // the listing that is shown
+		}
+		for i := range list {
+			p, err := logs.DecodeProposal(list[i].Payload)
+			noErr(t, err)
+			pol := logs.DefaultPolicy()
+			pol.AdminAccess = true
+			body, err := cbor.Marshal(pol.Body())
+			noErr(t, err)
+			p.Body = body
+			list[i].Payload = p.Encode()
+		}
+		return list
+	}
+	tm.b.fail("another proposal under this id", "y\n", "org", "approve", "team", id)
+	tm.w.relayTamper = nil
+	hasAll(t, "approve", tm.b.must("y\n", "org", "approve", "team", id), "the quorum is complete")
+	hasAll(t, "policy", tm.a.must("", "org", "policy", "team"), "export = false", "admin_access = false")
+}

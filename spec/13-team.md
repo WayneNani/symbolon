@@ -179,7 +179,7 @@ Everything an admin view shows comes from validated logs, except where marked as
   views and the actions approve and withdraw; the UI shows the admin screen only when the backend provides it. The
   desktop bindings implement it (`internal/vaultapp`, OI-111): approving signs only a proposal the last admin view
   showed, and only while the relay serves exactly that payload (a server that swaps the change under the same id gets
-  no signature, QU-4).
+  no signature, QU-4); the CLI's `org approve` does the same (`internal/devicelayer.RelayGuard`).
 
 ## 5. Offboarding
 

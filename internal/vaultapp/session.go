@@ -16,6 +16,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Records the CLI keeps in vaults (cmd/symbolon vaults.go, share_cmds.go): items tagged "symbolon:…" are
@@ -59,7 +60,7 @@ type session struct {
 	d         *account.Device
 	eng       *sync.Engine
 	conn      Conn
-	guard     *relayGuard // the engine's transport: conn with the check of approved proposals (admin.go)
+	guard     *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (admin.go)
 	vaults    []*vaultInfo
 	entries   map[key]*entry
 	favorites map[key]bool
@@ -69,6 +70,7 @@ type session struct {
 	// icons is the opened icon file (spec/19 IC-11), loaded on first use; iconsRefreshed the last refresh (IC-8).
 	icons          *icons.Cache
 	iconsRefreshed time.Time
+	reanchor       bool           // a resumed rotation waits for its re-anchoring (devices.go)
 	settings       Settings       // the device-local settings (settings.go)
 	breach         *health.Report // the report with the breach check, until the index changes
 	// shown holds, per org, the proposals the last admin view showed (their relay payloads): only those are approved.
@@ -97,10 +99,14 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	if _, err := s.eng.SyncAccount(ctx); err != nil {
 		return nil, err
 	}
+	s.layer().ResumeRevocations(ctx) // 05 RV-5, OI-140
 	if err := s.eng.LoadIdentity(ctx, s.d); err != nil {
 		return nil, err
 	}
 	if _, err := s.eng.LoadKeyring(ctx, s.d); err != nil {
+		return nil, err
+	}
+	if err := s.layer().CompleteRotation(ctx); err != nil { // AL-5
 		return nil, err
 	}
 	if _, err := s.eng.SyncVault(ctx, s.personal()); err != nil {

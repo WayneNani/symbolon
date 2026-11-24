@@ -145,8 +145,11 @@ verlassen das Gerät; derselbe Client wie in der CLI, `internal/pwned`). Die Ein
 liegen verschlüsselt unter K_state (`settings`) und wirken sofort. Ist die Leak-Prüfung an, prüft der
 Sicherheitsbericht beim Öffnen die Passwörter (nicht die Tresore, deren Org-Richtlinie sie abschaltet) und behält das
 Ergebnis bis zur nächsten Synchronisation; einen dauerhaften Zwischenspeicher wie die CLI hat die App noch nicht.
-Geräte und Wiederherstellungscodes zeigt der Sicherheitsbericht; Geräte entfernen bleibt vorerst bei der CLI
-(`symbolon devices rm`, OI-73).
+Unter „Geräte“ entfernt die App ein anderes Gerät des Kontos (wie `symbolon devices rm`): Sie zeigt vorher, welche
+Tresore einen neuen Schlüssel bekommen oder neu verankert werden und wie viele Einträge das Gerät lesen konnte, und
+dreht nach der Bestätigung die Kontoschlüssel, sperrt das Gerät beim Server und verankert alle Tresore und
+Org-Logs neu. Bricht der Upload ab, sperrt sich die App; das nächste Entsperren schließt die Rotation aus dem Journal
+ab. Neue Wiederherstellungscodes legt vorerst die CLI an.
 
 ## Verlauf (OI-61)
 
@@ -210,8 +213,10 @@ Vorschlag ausliefert: Tauscht der Server die Änderung unter derselben Id aus, u
   eingeschleustes Skript wird dadurch gebremst, aber nicht aufgehalten.
 - **Prozess:** nicht dumpbar und ohne Core-Dateien (`PR_SET_DUMPABLE` 0, `RLIMIT_CORE` 0, spec/09 SA-21) ab dem
   Start; das schützt den entsperrten Tresor und die Schlüssel des Agenten vor `ptrace` durch denselben Nutzer.
-- **Kein Wartungsschreiben**: Die App führt keine Konto-Rotation, kein Re-Anchoring und keine offenen Teilen-Schritte
-  aus; das bleibt Sache der CLI (OI-73). Der Sync-Status zeigt, wenn das Konto einen solchen Schritt braucht.
+- **Wartung**: Geräte entfernen, das Journal einer Rotation, eine offene Rotation (AL-5), ausstehende Sperren beim
+  Server (RV-5) und das Re-Anchoring teilt die App mit der CLI (`internal/devicelayer`). Offene Teilen-Schritte (SH-9)
+  und das spätere Verankern von Org-Logs bleiben bei der CLI (OI-73); der Sync-Status zeigt, wenn das Konto einen
+  solchen Schritt braucht.
 
 ## Updates und Flatpak (AP 2.10)
 
@@ -268,7 +273,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-73 (gemeinsame
 Geräteschicht mit der CLI, Wartung), OI-74 (Entsperren ohne Server), OI-75 (fehlende Bildschirme: Konto anlegen,
-Wiederherstellung, Geräte entfernen, Warnungen), OI-76 (Pakete), OI-160
+Wiederherstellung, neue Wiederherstellungscodes, Warnungen), OI-76 (Pakete), OI-160
 (Desktop-Binary im Release), OI-161 und OI-162 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung
 (AP 2.3) und Brücke zur Browser-Erweiterung (AP 2.4) bauen auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),

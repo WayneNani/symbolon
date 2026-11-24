@@ -1,4 +1,5 @@
-import type { Settings, SettingsBackend } from './settings-types';
+import type { RemovalPlan, Settings, SettingsBackend } from './settings-types';
+import type { DeviceView } from './types';
 import { BackendError } from './types';
 
 /** In-memory SettingsBackend for tests and the preview. */
@@ -7,7 +8,49 @@ export class FakeSettings implements SettingsBackend {
   /** Test hook: the next call rejects with "unavailable". */
   fail = false;
 
-  constructor(private readonly locked: () => boolean) {}
+  constructor(
+    private readonly locked: () => boolean,
+    private readonly devices: () => DeviceView[],
+    private readonly remove: (deviceId: string) => void,
+  ) {}
+
+  private device(deviceId: string): DeviceView {
+    const d = this.devices().find((x) => x.id === deviceId);
+    if (d === undefined) {
+      throw new BackendError('not-found');
+    }
+    if (d.current) {
+      throw new BackendError('invalid');
+    }
+    return d;
+  }
+
+  getRemovalPlan(deviceId: string): Promise<RemovalPlan> {
+    return new Promise((resolve) => {
+      this.guard();
+      const d = this.device(deviceId);
+      resolve({
+        deviceId,
+        name: d.name,
+        kind: 'device',
+        vaults: [
+          { name: 'Persönlich', action: 'rotate' },
+          { name: 'Familie', action: 'anchor' },
+        ],
+        orgs: 1,
+        items: 12,
+      });
+    });
+  }
+
+  removeDevice(deviceId: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.guard();
+      this.device(deviceId);
+      this.remove(deviceId);
+      resolve();
+    });
+  }
 
   /** Test hook: whether the app has a breach-check client. */
   setBreachAvailable(available: boolean): void {

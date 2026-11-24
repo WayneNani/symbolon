@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -284,11 +285,22 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	if err := a.checkMark(sk, rec.Authority, l); err != nil {
 		return nil, err
 	}
-	d, err := account.Restore(l, saved, a.options(ps, rec.Name))
+	// A rotation this device journalled (removing a device) whose upload broke off is resumed (05 §18 RB-4).
+	j, err := devicelayer.LoadJournal(a.files())
 	if err != nil {
 		return nil, err
 	}
-	return a.newSession(rec, k, sk, d, conn)
+	d, applied, err := devicelayer.RestoreWithJournal(l, saved, j, a.options(ps, rec.Name),
+		func(sealed []byte) (*account.Saved, error) { return openSaved(k, rec.Authority, sealed) })
+	if err != nil {
+		return nil, err
+	}
+	s, err := a.newSession(rec, k, sk, d, conn)
+	if err != nil {
+		return nil, err
+	}
+	s.reanchor = applied
+	return s, s.layer().SettleJournal(ctx, j, applied)
 }
 
 // options are the account options of this device (07 KS-4: storage "software" unless the key store is hardware,
@@ -300,7 +312,7 @@ func (a *App) options(ps crypto.Secret, name string) account.Options {
 // newSession opens the engine of a restored or just paired device.
 func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn) (*session, error) {
 	saved := d.Saved()
-	g := &relayGuard{Conn: conn}
+	g := &devicelayer.RelayGuard{Transport: conn}
 	eng, err := sync.Open(sync.Config{Transport: g, Store: a.syncStore(), StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
 		Now: a.now})
@@ -323,6 +335,9 @@ func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, co
 // validated so far (CS-10); the UI shows the problem.
 func (a *App) syncLocked(ctx context.Context) {
 	failed, err := a.s.refresh(ctx)
+	if err == nil {
+		err = a.s.reanchorPending(ctx)
+	}
 	a.status.failed = failed
 	a.status.problem = err
 	if err == nil {

@@ -335,7 +335,12 @@ func (x *device) orgApprove(ctx context.Context, name, prefix string) error {
 	if err != nil {
 		return err
 	}
-	v, err := x.findProposal(ctx, org, prefix)
+	var v sync.ProposalView
+	shown, err := x.guard.Record(func() error {
+		var err error
+		v, err = x.findProposal(ctx, org, prefix)
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -346,7 +351,13 @@ func (x *device) orgApprove(ctx context.Context, name, prefix string) error {
 	if !yes(x.e, "Approve this change (compare it with what the proposer told you)? [y/N] ") {
 		return sync.ErrDeclined
 	}
-	q, err := x.eng.Approve(ctx, x.d, org, v.ID)
+	// Sign only the proposal shown: the engine lists the relay again, and a server could swap the change (QU-4).
+	var q sync.QuorumOutcome
+	err = x.guard.Expect(map[logs.ID][]byte{v.ID: shown[v.ID]}, func() error {
+		var err error
+		q, err = x.eng.Approve(ctx, x.d, org, v.ID)
+		return err
+	})
 	if err != nil {
 		return err
 	}

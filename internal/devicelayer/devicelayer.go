@@ -1,0 +1,225 @@
+// Package devicelayer is the account maintenance shared by the CLI and the desktop app (OI-73): the journal of a
+// rotation (05 §18 RB-4), uploading a rotation with the server-side revocation of the removed authorities (05 RV-5,
+// OI-140), completing a pending rotation (AL-5), the re-anchoring after the own rotation (03 AN-2) and the check that
+// an approval signs exactly the proposal the user saw (13 QU-4). The callers keep their device records, data
+// directories and messages; they hand this package their engine, device and a few functions (Session).
+package devicelayer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// Vault is a vault to re-anchor, with its name for error messages.
+type Vault struct {
+	ID   logs.ID
+	Name string
+}
+
+// Org is an org log to re-anchor, with its local name.
+type Org struct {
+	ID   logs.ID
+	Name string
+}
+
+// Session is an opened device as the maintenance needs it.
+type Session struct {
+	Eng *sync.Engine
+	D   *account.Device
+	// Conn revokes removed authorities at the server.
+	Conn sync.RevocationTransport
+	// Files is the data directory that keeps the journal.
+	Files sync.Store
+	// Seal seals an encoded account.Saved under KEK_dev for the journal (07 CS-12), as the device record.
+	Seal func(saved []byte) []byte
+	// Save writes the device record with D.Saved().
+	Save func() error
+	// Writable refuses writes on an unconfirmed or forked device (UC-2, FR-4).
+	Writable func() error
+	// Notice reports a step that is done or pending; it does not fail the operation.
+	Notice func(string)
+	// Describe renders an error in a notice.
+	Describe func(error) string
+	// Vaults returns the secrets vaults of the directory and the vaults shared with the account, in this order.
+	Vaults func() ([]Vault, error)
+	// Orgs returns the org logs the account recorded (org records of the personal vault).
+	Orgs func() ([]Org, error)
+}
+
+// Personal returns the personal vault.
+func (s *Session) Personal() logs.ID {
+	pv, _ := s.D.Log().PersonalVault()
+	return pv
+}
+
+// publish stores an account operation's output and records the new device state.
+func (s *Session) publish(ctx context.Context, out *account.Output) error {
+	if err := s.Eng.Publish(ctx, out); err != nil {
+		return err
+	}
+	return s.Save()
+}
+
+// RotateUpload uploads the output of a rotation with a journal and revokes the removed authorities at the server
+// right after the upload, before any re-anchoring (05 RV-5): they are staged in the client state before the upload,
+// so that every later run retries a revocation that this one does not complete (ResumeRevocations).
+func (s *Session) RotateUpload(ctx context.Context, out *account.Output, removed ...logs.ID) error {
+	if err := s.Eng.StageRevocations(removed); err != nil {
+		return err
+	}
+	if err := s.WriteJournal(out); err != nil {
+		return err
+	}
+	if err := s.publish(ctx, out); err != nil {
+		return err
+	}
+	if err := s.ClearJournal(); err != nil {
+		return err
+	}
+	_, err := s.Eng.RevokeRemoved(ctx, s.Conn)
+	return err
+}
+
+// RotatePublish uploads a rotation (RotateUpload) and re-anchors (AN-2).
+func (s *Session) RotatePublish(ctx context.Context, out *account.Output, removed ...logs.ID) error {
+	if err := s.RotateUpload(ctx, out, removed...); err != nil {
+		return err
+	}
+	return s.Reanchor(ctx)
+}
+
+// CompleteRotation completes a rotation that removals left pending (AL-5), for example after an upload broke off
+// between the remove-authority entries and the rotate. Only a writable device does it.
+func (s *Session) CompleteRotation(ctx context.Context) error {
+	if !s.D.Log().PendingRotation() {
+		return nil
+	}
+	if s.Writable() != nil {
+		return nil
+	}
+	out, err := s.D.Rotate(logs.ReasonRemoval, s.Eng.VaultLog(s.Personal()))
+	if err != nil {
+		return err
+	}
+	s.Notice("a pending rotation is completed")
+	return s.RotatePublish(ctx, out)
+}
+
+// ResumeRevocations performs the server-side revocations of removed authorities that an earlier run left pending
+// (05 RV-5), decided by the account log just synced. A revocation that fails is kept for the next run and reported.
+func (s *Session) ResumeRevocations(ctx context.Context) {
+	if len(s.Eng.Revocations()) == 0 {
+		return
+	}
+	n, err := s.Eng.RevokeRemoved(ctx, s.Conn)
+	if n > 0 {
+		s.Notice(fmt.Sprintf("revoked %d removed authority(ies) at the server (sessions ended)", n))
+	}
+	if err != nil {
+		s.Notice("server-side revocation pending: " + s.Describe(err))
+	}
+}
+
+// emptyHead writes a head without item changes by the current identity (HD-8), which anchors the heads written
+// with a superseded identity (AN-1). A vault without heads needs none.
+func (s *Session) emptyHead(ctx context.Context, vault logs.ID) error {
+	if _, ok := s.Eng.VaultState(vault).Head(); !ok {
+		return nil
+	}
+	step, err := s.Eng.NextHead(vault, s.D.Identity(), nil)
+	if err != nil {
+		return err
+	}
+	_, err = s.Eng.WriteHead(ctx, vault, step, nil)
+	return err
+}
+
+// SyncVault loads the keys of a vault from the keyring (TK-2) and syncs it (SY-4).
+func (s *Session) SyncVault(ctx context.Context, vault logs.ID) error {
+	if _, err := s.Eng.LoadVaultKeys(ctx, s.D, vault); err != nil {
+		return err
+	}
+	_, err := s.Eng.SyncVault(ctx, vault)
+	return err
+}
+
+// Reanchor runs AN-2 right after this device rotated the account: an empty head in the personal vault, an anchor
+// plus empty head in every secrets and shared vault, and an anchor in every org log the account administers.
+func (s *Session) Reanchor(ctx context.Context) error {
+	if err := s.emptyHead(ctx, s.Personal()); err != nil {
+		return err
+	}
+	vaults, err := s.Vaults()
+	if err != nil {
+		return err
+	}
+	for _, v := range vaults {
+		if err := s.ReanchorVault(ctx, v.ID); err != nil {
+			return fmt.Errorf("vault %s: %w", v.Name, err)
+		}
+	}
+	orgs, err := s.Orgs()
+	if err != nil {
+		return err
+	}
+	for _, o := range orgs {
+		// An org log with own entries signed by the superseded identity waits for this anchor (AN-1); a member
+		// that is no admin cannot anchor and is skipped (AnchorOrg validates the signer, SR-4), as is an org that
+		// the server no longer serves to the account (removed from it, RV-3).
+		err := s.Eng.AnchorOrg(ctx, s.D, o.ID)
+		if errors.Is(err, logs.ErrUnauthorised) {
+			continue
+		}
+		if OrgRefused(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("org %s: %w", o.Name, err)
+		}
+	}
+	return nil
+}
+
+// OrgRefused reports whether the server refused an org log to the account: it is no longer a member (RV-3).
+func OrgRefused(err error) bool {
+	if errors.Is(err, sync.ErrForbidden) {
+		return true
+	}
+	return errors.Is(err, sync.ErrNotFound)
+}
+
+// ReanchorVault re-anchors one vault after the own rotation (03 AN-2, 05 §6 step 5): in a vault the account
+// administers a vault rotation by the new identity (new TK, envelopes to every other principal; it anchors the log),
+// then an empty head (HD-8); in a vault where the account only writes, the empty head. core/sync checks before the
+// rotation that no entry or head signed with a superseded identity appeared after the positions validated before
+// the rotation (logs.ErrStaleIdentity, OI-37): such objects may be forgeries by the removed authority.
+func (s *Session) ReanchorVault(ctx context.Context, vault logs.ID) error {
+	err := s.Eng.RotateVault(ctx, s.D, vault)
+	if errors.Is(err, logs.ErrUnauthorised) {
+		err = nil // not an admin: the log needs no anchor from this account
+	}
+	if err != nil {
+		return staleErr(vault, err)
+	}
+	if err := s.SyncVault(ctx, vault); err != nil {
+		if !errors.Is(err, logs.ErrAnchorPending) {
+			return err
+		}
+	}
+	return s.emptyHead(ctx, vault)
+}
+
+// staleErr explains logs.ErrStaleIdentity from a re-anchoring; other errors pass unchanged.
+func staleErr(vault logs.ID, err error) error {
+	if !errors.Is(err, logs.ErrStaleIdentity) {
+		return err
+	}
+	return fmt.Errorf("vault %s: objects signed with the superseded identity appeared after the position validated "+
+		"before the rotation; the vault is not re-anchored (possible forgery by the removed authority, 03 AN-2): %w",
+		vault.String()[:8], err)
+}

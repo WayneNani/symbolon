@@ -122,6 +122,8 @@ const linksCases: [keyof LinksBackend, string, unknown[]][] = [
 const settingsCases: [keyof SettingsBackend, string, unknown[]][] = [
   ['getSettings', 'GetSettings', []],
   ['setSettings', 'SetSettings', [{ idleLockMinutes: 5 }]],
+  ['getRemovalPlan', 'GetRemovalPlan', ['d']],
+  ['removeDevice', 'RemoveDevice', ['d']],
 ];
 
 /** Every Go method the sub-backends call. */

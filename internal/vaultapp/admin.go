@@ -1,7 +1,6 @@
 package vaultapp
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"slices"
@@ -28,10 +27,6 @@ const (
 	// maxExpiry caps an untrusted proposal expiry for display (as the CLI).
 	maxExpiry = 1 << 40
 )
-
-// errProposalChanged: the relay serves another proposal under the id the user approved than the one shown before
-// (a server that swaps the change between display and signing, QU-4).
-var errProposalChanged error = CodeIntegrity
 
 // OrgSummary is an org the account administers (OrgSummary in types.ts).
 type OrgSummary struct {
@@ -132,37 +127,6 @@ type ApprovalResult struct {
 	Appended  bool   `json:"appended"`
 	Approvals int    `json:"approvals"`
 	Threshold uint64 `json:"threshold"`
-}
-
-// relayGuard is the transport of the engine: the session's connection, with a check of the proposals the relay
-// lists during an approval. The engine fetches the relay listing again before it signs; without the check a server
-// could serve another change under the id the user approved. record collects the payloads of a listing (the admin
-// view the UI shows), expect holds those payloads while an approval runs. Both are set and reset under the app's
-// mutex.
-type relayGuard struct {
-	Conn
-	record map[logs.ID][]byte
-	expect map[logs.ID][]byte
-}
-
-func (g *relayGuard) ListOrgProposals(ctx context.Context, org logs.ID) ([]sync.RelayedProposal, error) {
-	list, err := g.Conn.ListOrgProposals(ctx, org)
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range list {
-		if g.record != nil {
-			g.record[r.ID] = slices.Clone(r.Payload)
-		}
-		want, ok := g.expect[r.ID]
-		if !ok {
-			continue
-		}
-		if !bytes.Equal(r.Payload, want) {
-			return nil, errProposalChanged
-		}
-	}
-	return list, nil
 }
 
 // dirRecord is a directory record of the personal vault: its title and fields by label.
@@ -296,10 +260,12 @@ func (s *session) orgAdmin(ctx context.Context, orgID string) (OrgAdminView, err
 	if v.Invitations, err = s.invitations(ctx, o); err != nil {
 		return OrgAdminView{}, err
 	}
-	s.guard.record = map[logs.ID][]byte{}
-	vs, err := s.eng.Proposals(ctx, o.id)
-	shown := s.guard.record
-	s.guard.record = nil
+	var vs []sync.ProposalView
+	shown, err := s.guard.Record(func() error {
+		var err error
+		vs, err = s.eng.Proposals(ctx, o.id)
+		return err
+	})
 	if err != nil {
 		return OrgAdminView{}, err
 	}
@@ -492,9 +458,12 @@ func (s *session) approve(ctx context.Context, orgID, proposalID string) (Approv
 	if !ok {
 		return ApprovalResult{}, CodeNotFound // approve only what the admin view showed
 	}
-	s.guard.expect = map[logs.ID][]byte{pid: payload}
-	q, err := s.eng.Approve(ctx, s.d, o.id, pid)
-	s.guard.expect = nil
+	var q sync.QuorumOutcome
+	err = s.guard.Expect(map[logs.ID][]byte{pid: payload}, func() error {
+		var err error
+		q, err = s.eng.Approve(ctx, s.d, o.id, pid)
+		return err
+	})
 	if err != nil {
 		return ApprovalResult{}, err
 	}

@@ -150,8 +150,11 @@ type memNet struct {
 	relayErr, inviteErr error
 	// stateTamper and subsTamper rewrite a request's state and its submissions (a lying server, 18 §6).
 	stateTamper func([]byte) []byte
-	// deleteErr fails the deletion of request submissions.
-	deleteErr error
+	// deleteErr fails the deletion of request submissions; revokeErr the revocation of authorities.
+	deleteErr, revokeErr error
+	revoked              []logs.ID
+	// appendFailAt > 0 fails the appendFailAt-th log append from now on (appends counts them).
+	appendFailAt, appends int
 	// hideLog makes the server refuse the account log of this account.
 	hideLog    logs.ID
 	subsTamper func([]client.RequestSubmission) []client.RequestSubmission
@@ -284,6 +287,10 @@ func (c *memConn) PutBlob(ctx context.Context, v logs.ID, b sync.BlobData) error
 func (c *memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {
 	if err := c.hit(); err != nil {
 		return err
+	}
+	c.n.appends++
+	if c.n.appends == c.n.appendFailAt {
+		return errInjected
 	}
 	return c.Session.AppendLog(ctx, id, e)
 }
@@ -715,4 +722,15 @@ func (c *memConn) RevokeRequestLink(ctx context.Context, id logs.ID) error {
 		return err
 	}
 	return c.Session.RevokeRequestLink(ctx, id)
+}
+
+func (c *memConn) RevokeAuthority(_ context.Context, id logs.ID) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	if c.n.revokeErr != nil {
+		return c.n.revokeErr
+	}
+	c.n.revoked = append(c.n.revoked, id)
+	return nil
 }

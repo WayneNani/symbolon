@@ -279,8 +279,8 @@ func TestAdminFailures(t *testing.T) {
 	_, err = x.b.ApproveProposal(tm.org.String(), pid.String())
 	wantCode(t, err, CodeUnknown)
 	tm.w.net.relayErr = nil
-	if x.app.s.guard.expect != nil {
-		t.Fatal("the guard keeps the expectation after a failed approval")
+	if _, err := x.b.ApproveProposal(tm.org.String(), pid.String()); err != nil {
+		t.Fatalf("the guard kept the expectation of a failed approval: %v", err)
 	}
 	if orgs, err := x.b.ListOrgs(); err != nil || len(orgs) != 1 {
 		t.Fatalf("orgs %v %v", orgs, err)

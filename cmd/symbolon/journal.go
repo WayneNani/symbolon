@@ -2,219 +2,107 @@ package main
 
 import (
 	"context"
-	"errors"
 
 	"github.com/WayneNani/symbolon/core/account"
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
-// Journal of a rotation (05 §18 RB-4 for a process that may die): before this device uploads a rotation (devices
-// rm, completing a recovery, completing a pending rotation) it stores the new saved device state and the
-// operation's output. If the upload breaks off after the rotate entry reached the server, the device would
-// otherwise have lost the new AK (no other authority delivers it to the device that rotated). The next run restores
-// with the journal's state when the server holds the rotation, uploads the rest of the output again (envelopes and
-// wraps get new ids, personal-vault entries the server already holds are skipped) and re-anchors (AN-2).
-const fileJournal = "journal"
+// The journal of a rotation, its upload with the server-side revocation, the completion of a pending rotation and
+// the re-anchoring are shared with the desktop app (internal/devicelayer, OI-73); this file binds them to the CLI's
+// device session.
+const fileJournal = devicelayer.FileJournal
 
-type journalFile struct {
-	V         uint64        `cbor:"v"`
-	Saved     []byte        `cbor:"saved"`
-	Account   [][]byte      `cbor:"account"`
-	Vault     [][]byte      `cbor:"vault"`
-	Envelopes []journalEnv  `cbor:"envelopes"`
-	Blobs     []journalBlob `cbor:"blobs"`
-}
+type (
+	journalFile = devicelayer.Journal
+	journalEnv  = devicelayer.JournalEnv
+	journalBlob = devicelayer.JournalBlob
+)
 
-type journalEnv struct {
-	Entry     logs.Hash  `cbor:"entry"`
-	Recipient crypto.Kid `cbor:"recipient"`
-	Bytes     []byte     `cbor:"bytes"`
-}
-
-type journalBlob struct {
-	Kind  string    `cbor:"kind"`
-	Ref   logs.Hash `cbor:"ref"`
-	Bytes []byte    `cbor:"bytes"`
-	Vault logs.ID   `cbor:"vault"`
-	Epoch uint64    `cbor:"epoch"`
-}
-
-// writeJournal stores the journal of an operation whose output is about to be uploaded.
-func (x *device) writeJournal(out *account.Output) error {
-	j := journalFile{V: 1, Saved: sealSaved(x.kek, x.f.Authority, x.d.Saved().Encode()), Account: encodeAll(out.Account), Vault: encodeAll(out.Vault),
-		Envelopes: []journalEnv{}, Blobs: []journalBlob{}}
-	for _, e := range out.Envelopes {
-		j.Envelopes = append(j.Envelopes, journalEnv{Entry: e.Entry, Recipient: e.Recipient, Bytes: e.Bytes})
+// layer returns the shared maintenance over this device session.
+func (x *device) layer() *devicelayer.Session {
+	return &devicelayer.Session{Eng: x.eng, D: x.d, Conn: x.conn, Files: x.h.files(),
+		Seal:     func(saved []byte) []byte { return sealSaved(x.kek, x.f.Authority, saved) },
+		Save:     x.save,
+		Writable: x.writable,
+		Notice:   func(msg string) { fmtNotice(x.e, msg) },
+		Describe: describe,
+		Vaults:   x.reanchorVaults,
+		Orgs:     x.reanchorOrgs,
 	}
-	for _, b := range out.Blobs {
-		j.Blobs = append(j.Blobs, journalBlob{Kind: b.Kind, Ref: b.Ref, Bytes: b.Bytes, Vault: b.Vault, Epoch: b.Epoch})
-	}
-	raw, _ := cbor.Marshal(j) // fixed types always encode
-	return x.h.files().Save(fileJournal, raw)
 }
 
-// clearJournal removes the journal after the operation completed (an empty file means none).
-func (x *device) clearJournal() error { return x.h.files().Save(fileJournal, []byte{}) }
-
-func encodeAll(es []*logs.Entry) [][]byte {
-	out := make([][]byte, 0, len(es))
-	for _, e := range es {
-		out = append(out, e.Encode())
-	}
-	return out
-}
-
-// loadJournal returns the stored journal, or nil. A journal that cannot be read is an error, not "no journal":
-// running without it could restore the state from before an interrupted rotation.
-func loadJournal(h *home) (*journalFile, error) {
-	raw, err := h.files().Load(fileJournal)
-	if errors.Is(err, sync.ErrNotFound) {
-		return nil, nil
-	}
+// reanchorVaults lists the secrets vaults of the directory, then the vaults shared with the account.
+func (x *device) reanchorVaults() ([]devicelayer.Vault, error) {
+	dir, err := x.directory()
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) == 0 {
-		return nil, nil
+	var out []devicelayer.Vault
+	for _, v := range dir {
+		out = append(out, devicelayer.Vault{ID: v.id, Name: v.name})
 	}
-	var j journalFile
-	if err := cbor.Unmarshal(raw, &j); err != nil {
-		return nil, cliError("the journal does not decode")
-	}
-	return &j, nil
-}
-
-// output rebuilds the operation's output from the journal.
-func (j *journalFile) output() (*account.Output, error) {
-	acct, err := decodeEntries(j.Account)
-	if err != nil {
-		return nil, err
-	}
-	vault, err := decodeEntries(j.Vault)
-	if err != nil {
-		return nil, err
-	}
-	out := &account.Output{Account: acct, Vault: vault}
-	for _, e := range j.Envelopes {
-		out.Envelopes = append(out.Envelopes, account.Envelope{Entry: e.Entry, Recipient: e.Recipient, Bytes: e.Bytes})
-	}
-	for _, b := range j.Blobs {
-		out.Blobs = append(out.Blobs, account.Blob{Kind: b.Kind, Ref: b.Ref, Bytes: b.Bytes, Vault: b.Vault, Epoch: b.Epoch})
+	for _, v := range x.shared {
+		out = append(out, devicelayer.Vault{ID: v, Name: x.vaultName(v)})
 	}
 	return out, nil
 }
 
-// restoreWithJournal restores the device with the journal's saved state if the server holds the journalled
-// rotation, else with the regular saved state. It reports whether the journal applies. The journal's saved state is
-// sealed under KEK_dev like the device record's (07 CS-12).
-func restoreWithJournal(l *logs.AccountLog, saved *account.Saved, j *journalFile, o account.Options,
-	k crypto.Secret) (*account.Device, bool, error) {
-	if j != nil {
-		js, err := openSaved(k, saved.Authority, j.Saved)
-		if err == nil {
-			if d, err := account.Restore(l, js, o); err == nil {
-				return d, true, nil
-			}
-		}
+// reanchorOrgs lists the orgs of the directory's org records.
+func (x *device) reanchorOrgs() ([]devicelayer.Org, error) {
+	orgs, err := x.records(orgTag)
+	if err != nil {
+		return nil, err
 	}
-	d, err := account.Restore(l, saved, o)
-	return d, false, err
+	var out []devicelayer.Org
+	for _, r := range orgs {
+		org, ok := idField(r, orgLabel)
+		if !ok {
+			continue
+		}
+		out = append(out, devicelayer.Org{ID: org, Name: r.name})
+	}
+	return out, nil
 }
 
-// resume uploads what a journalled operation did not upload yet: the envelopes and wraps, and the personal-vault
-// entries the server does not hold; then it re-anchors. The account entries are all on the server: the journal
-// applies only if the account log holds the journalled rotate entry (restoreWithJournal), and the entries before it
-// are chained into it.
-func (x *device) resume(ctx context.Context, j *journalFile) error {
-	out, err := j.output()
-	if err != nil {
-		return err
-	}
-	out.Account = nil
-	pv := x.personal()
-	// Without the journalled personal-vault rotate the log ends with entries of the superseded identity (anchor
-	// pending, AN-1); then none of the journalled vault entries is on the server yet.
-	if err := x.eng.SyncVaultLog(ctx, pv); err != nil && !errors.Is(err, logs.ErrAnchorPending) {
-		return err
-	}
-	var vault []*logs.Entry
-	for _, e := range out.Vault {
-		if _, ok := x.eng.VaultLog(pv).Find(e.Hash()); !ok {
-			vault = append(vault, e)
-		}
-	}
-	out.Vault = vault
-	if err := x.eng.Publish(ctx, out); err != nil {
-		return err
-	}
-	if err := x.save(); err != nil {
-		return err
-	}
-	if err := x.clearJournal(); err != nil {
-		return err
-	}
-	return nil
+// loadJournal returns the stored journal, or nil (devicelayer.ErrJournal if it does not decode).
+func loadJournal(h *home) (*journalFile, error) { return devicelayer.LoadJournal(h.files()) }
+
+// restoreWithJournal restores the device with the journal's saved state if the server holds the journalled
+// rotation (devicelayer.RestoreWithJournal); the journal's state is sealed under KEK_dev like the device record's.
+func restoreWithJournal(l *logs.AccountLog, saved *account.Saved, j *journalFile, o account.Options,
+	k crypto.Secret) (*account.Device, bool, error) {
+	return devicelayer.RestoreWithJournal(l, saved, j, o, func(sealed []byte) (*account.Saved, error) {
+		return openSaved(k, saved.Authority, sealed)
+	})
 }
 
 // settleJournal finishes or drops a journal found at startup.
 func (x *device) settleJournal(ctx context.Context, j *journalFile, applied bool) error {
-	if applied {
-		fmtNotice(x.e, "an interrupted rotation is completed")
-		return x.resume(ctx, j)
-	}
-	if j != nil {
-		return x.clearJournal()
-	}
-	return nil
+	return x.layer().SettleJournal(ctx, j, applied)
 }
 
-// completeRotation completes a rotation that removals left pending (AL-5), for example after an upload broke off
-// between the remove-authority entries and the rotate. Only a confirmed device does it.
-func (x *device) completeRotation(ctx context.Context) error {
-	if !x.d.Log().PendingRotation() {
-		return nil
-	}
-	if x.writable() != nil {
-		return nil
-	}
-	out, err := x.d.Rotate(logs.ReasonRemoval, x.eng.VaultLog(x.personal()))
-	if err != nil {
-		return err
-	}
-	fmtNotice(x.e, "a pending rotation is completed")
-	return x.rotatePublish(ctx, out)
-}
+// completeRotation completes a rotation that removals left pending (AL-5).
+func (x *device) completeRotation(ctx context.Context) error { return x.layer().CompleteRotation(ctx) }
 
 func fmtNotice(e *env, msg string) { _, _ = e.stderr.Write([]byte("symbolon: " + msg + "\n")) }
 
-// rotatePublish uploads the output of a rotation and revokes the authorities it removes (rotateUpload), then
-// re-anchors (AN-2).
+// rotatePublish uploads the output of a rotation, revokes the removed authorities and re-anchors (AN-2).
 func (x *device) rotatePublish(ctx context.Context, out *account.Output, removed ...logs.ID) error {
-	if err := x.rotateUpload(ctx, out, removed...); err != nil {
-		return err
-	}
-	return x.reanchor(ctx)
+	return x.layer().RotatePublish(ctx, out, removed...)
 }
 
-// rotateUpload uploads the output of a rotation with a journal and revokes the removed authorities at the server
-// right after the upload, before any re-anchoring (05 RV-5): they are staged in the client state before the upload,
-// so that every later run retries a revocation that this one does not complete (resumeRevocations).
+// rotateUpload uploads the output of a rotation with a journal and revokes the removed authorities (05 RV-5).
 func (x *device) rotateUpload(ctx context.Context, out *account.Output, removed ...logs.ID) error {
-	if err := x.eng.StageRevocations(removed); err != nil {
-		return err
-	}
-	if err := x.writeJournal(out); err != nil {
-		return err
-	}
-	if err := x.publish(ctx, out); err != nil {
-		return err
-	}
-	if err := x.clearJournal(); err != nil {
-		return err
-	}
-	_, err := x.eng.RevokeRemoved(ctx, x.conn)
-	return err
+	return x.layer().RotateUpload(ctx, out, removed...)
 }
+
+// reanchor runs AN-2 right after this device rotated the account.
+func (x *device) reanchor(ctx context.Context) error { return x.layer().Reanchor(ctx) }
+
+// resumeRevocations performs the server-side revocations an earlier run left pending (05 RV-5).
+func (x *device) resumeRevocations(ctx context.Context) { x.layer().ResumeRevocations(ctx) }
+
+// orgRefused reports whether the server refused an org log to the account: it is no longer a member (RV-3).
+func orgRefused(err error) bool { return devicelayer.OrgRefused(err) }

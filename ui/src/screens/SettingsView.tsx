@@ -6,6 +6,7 @@ import { useFailure, useToast } from '../components/toast';
 import { Label, Select } from '../components/ui/input';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
+import { DevicesCard } from './DevicesCard';
 
 /** The "Einstellungen" view of the sidebar, shown where the backend has settings. */
 export function SettingsSection() {
@@ -32,8 +33,8 @@ export function SettingsView({ settings }: { settings: SettingsBackend }) {
       {state.status === 'loading' && <LoadingState />}
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
       {state.status === 'ok' && <Form settings={settings} current={state.data} onSaved={reload} />}
+      <DevicesCard settings={settings} />
       <p className="m-0 text-sm text-muted">{t('settings.notifications')}</p>
-      <p className="m-0 text-sm text-muted">{t('settings.devices')}</p>
     </section>
   );
 }

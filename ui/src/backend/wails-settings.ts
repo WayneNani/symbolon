@@ -1,4 +1,4 @@
-import type { Settings, SettingsBackend } from './settings-types';
+import type { RemovalPlan, Settings, SettingsBackend } from './settings-types';
 
 type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
 
@@ -11,5 +11,11 @@ export class WailsSettings implements SettingsBackend {
   }
   setSettings(settings: Settings): Promise<void> {
     return this.call('SetSettings', settings);
+  }
+  getRemovalPlan(deviceId: string): Promise<RemovalPlan> {
+    return this.call('GetRemovalPlan', deviceId);
+  }
+  removeDevice(deviceId: string): Promise<void> {
+    return this.call('RemoveDevice', deviceId);
   }
 }

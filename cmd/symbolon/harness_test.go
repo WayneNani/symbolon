@@ -51,13 +51,14 @@ type world struct {
 	mbundles     map[logs.ID]*crypto.Bundle
 	menvs        map[[2]logs.ID][]sync.Envelope
 	mgrants      map[logs.ID][]logs.ID
-	mreqTamper   func([]byte) []byte                           // rewrites machine requests the admin lists (a lying server)
-	logTamper    func(id logs.LogID, out [][]byte) [][]byte    // rewrites logs account sessions read (a lying server)
-	blobTamper   func(out []sync.BlobData) []sync.BlobData     // rewrites item revisions account sessions read (a lying server)
-	envFail      bool                                          // TK envelope uploads to member accounts fail
-	appendFail   logs.Kind                                     // appends to logs of this kind fail ("" none)
-	listExtra    []sync.Membership                             // vaults the server lists in addition (a lying server)
-	accessTamper func([]sync.AccessRecord) []sync.AccessRecord // rewrites the own requests the server lists
+	mreqTamper   func([]byte) []byte                                 // rewrites machine requests the admin lists (a lying server)
+	logTamper    func(id logs.LogID, out [][]byte) [][]byte          // rewrites logs account sessions read (a lying server)
+	relayTamper  func([]sync.RelayedProposal) []sync.RelayedProposal // rewrites the relay listing (a lying server, 13 QR-8)
+	blobTamper   func(out []sync.BlobData) []sync.BlobData           // rewrites item revisions account sessions read (a lying server)
+	envFail      bool                                                // TK envelope uploads to member accounts fail
+	appendFail   logs.Kind                                           // appends to logs of this kind fail ("" none)
+	listExtra    []sync.Membership                                   // vaults the server lists in addition (a lying server)
+	accessTamper func([]sync.AccessRecord) []sync.AccessRecord       // rewrites the own requests the server lists
 	// rewrites the requests of a vault the server lists to its admins
 	vaultAccessTamper func([]sync.AccessRecord) []sync.AccessRecord
 	mrevoked          []logs.ID // machines the server lists as revoked
@@ -1136,4 +1137,12 @@ func noMail(err error) error {
 		return sync.ErrSequence
 	}
 	return err
+}
+
+func (c memConn) ListOrgProposals(ctx context.Context, org logs.ID) ([]sync.RelayedProposal, error) {
+	list, err := c.Session.ListOrgProposals(ctx, org)
+	if c.w.relayTamper != nil {
+		list = c.w.relayTamper(list)
+	}
+	return list, err
 }

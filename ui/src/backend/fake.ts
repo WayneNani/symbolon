@@ -147,7 +147,16 @@ export class FakeBackend implements VaultBackend {
             () => this.live().map((item) => item.detail),
             typeof options.icons === 'object' ? options.icons : undefined,
           );
-    this.settings = options.settings === false ? undefined : new FakeSettings(() => this.state === 'locked');
+    this.settings =
+      options.settings === false
+        ? undefined
+        : new FakeSettings(
+            () => this.state === 'locked',
+            () => this.data.security.devices,
+            (deviceId) => {
+              this.data.security.devices = this.data.security.devices.filter((d) => d.id !== deviceId);
+            },
+          );
     this.links =
       options.links === false
         ? undefined

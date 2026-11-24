@@ -1,0 +1,614 @@
+package devicelayer
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
+)
+
+var errInjected = errors.New("injected")
+
+func must(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// faulty is the transport of a device: the memserver with failures by method.
+type faulty struct {
+	sync.Transport
+	fail    map[string]error
+	revoked []logs.ID
+}
+
+func (f *faulty) err(m string) error { return f.fail[m] }
+
+func (f *faulty) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {
+	if err := f.err("AppendLog"); err != nil {
+		return err
+	}
+	return f.Transport.AppendLog(ctx, id, e)
+}
+
+func (f *faulty) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) error {
+	if err := f.err("PutHead"); err != nil {
+		return err
+	}
+	return f.Transport.PutHead(ctx, v, h)
+}
+
+func (f *faulty) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {
+	if err := f.fail["GetLog:"+string(id.Kind)]; err != nil {
+		return nil, err
+	}
+	return f.Transport.GetLog(ctx, id, from)
+}
+
+func (f *faulty) GetEnvelopes(ctx context.Context, r []byte, after uint64) ([]sync.Envelope, error) {
+	if err := f.err("GetEnvelopes"); err != nil {
+		return nil, err
+	}
+	return f.Transport.GetEnvelopes(ctx, r, after)
+}
+
+func (f *faulty) GetVaultEnvelopes(ctx context.Context, v logs.ID, after uint64) ([]sync.Envelope, error) {
+	if err := f.err("GetVaultEnvelopes"); err != nil {
+		return nil, err
+	}
+	return f.Transport.GetVaultEnvelopes(ctx, v, after)
+}
+
+func (f *faulty) RevokeAuthority(_ context.Context, id logs.ID) error {
+	if err := f.err("RevokeAuthority"); err != nil {
+		return err
+	}
+	f.revoked = append(f.revoked, id)
+	return nil
+}
+
+func (f *faulty) ListOrgProposals(ctx context.Context, org logs.ID) ([]sync.RelayedProposal, error) {
+	if err := f.err("ListOrgProposals"); err != nil {
+		return nil, err
+	}
+	return f.Transport.ListOrgProposals(ctx, org)
+}
+
+// store is a file store whose saves and loads can fail.
+type store struct {
+	sync.Store
+	failSave, failLoad error
+}
+
+func (s *store) Save(name string, b []byte) error {
+	if s.failSave != nil {
+		return s.failSave
+	}
+	return s.Store.Save(name, b)
+}
+
+func (s *store) Load(name string) ([]byte, error) {
+	if s.failLoad != nil {
+		return nil, s.failLoad
+	}
+	return s.Store.Load(name)
+}
+
+// world is a memserver with one account ("phone") that has recovery codes, a secrets vault with an item, an org it
+// owns and an org vault of bob's org shared with it, in which it only writes.
+type world struct {
+	t       *testing.T
+	ctx     context.Context
+	now     uint64
+	srv     *memserver.Server
+	d       *account.Device
+	eng     *sync.Engine
+	tr      *faulty
+	files   *store
+	estore  *store
+	notices []string
+	saves   int
+	secrets logs.ID
+	shared  logs.ID
+	org     logs.ID
+}
+
+func (w *world) clock() uint64 { w.now++; return w.now }
+
+func platform() []byte { return bytes.Repeat([]byte{7}, 32) }
+
+func (w *world) opts() account.Options {
+	return account.Options{Platform: platform(), Storage: logs.StorageSoftware, Name: "phone", Now: w.clock}
+}
+
+func (w *world) open(d *account.Device) *sync.Engine {
+	w.t.Helper()
+	w.tr = &faulty{Transport: w.srv.Session(d.Log().Account()), fail: map[string]error{}}
+	w.estore = &store{Store: sync.NewMemStore()}
+	e, err := sync.Open(sync.Config{Transport: w.tr, Store: w.estore, StateKey: bytes.Repeat([]byte{0x17}, 32),
+		Account: d, Holder: d.Authority(), Server: "https://vault.example.org", Joined: sync.JoinedGenesis,
+		Status: sync.StatusConfirmed, Now: w.clock})
+	must(w.t, err)
+	return e
+}
+
+func newWorld(t *testing.T) *world {
+	w := &world{t: t, ctx: context.Background(), now: 1_800_000_000, files: &store{Store: sync.NewMemStore()}}
+	w.srv = memserver.New(func() uint64 { return w.now })
+	d, out, err := account.Create(w.opts())
+	must(t, err)
+	_, codes, err := d.AddRecoveryCodes()
+	must(t, err)
+	w.d, w.eng = d, w.open(d)
+	must(t, w.eng.Publish(w.ctx, out))
+	must(t, w.eng.Publish(w.ctx, codes))
+	_, err = w.eng.LoadKeyring(w.ctx, d)
+	must(t, err)
+	pv, _ := d.Log().PersonalVault()
+	_, err = w.eng.SyncVault(w.ctx, pv)
+	must(t, err)
+	w.put(pv, "Mail")
+	w.secrets, err = w.eng.CreateVault(w.ctx, d, logs.VaultSecrets, nil)
+	must(t, err)
+	_, err = w.eng.SyncVault(w.ctx, w.secrets)
+	must(t, err)
+	w.put(w.secrets, "db")
+	ref, err := w.eng.CreateOrg(w.ctx, d)
+	must(t, err)
+	w.org = ref.Org
+
+	// bob shares a vault with write access.
+	bd, bout, err := account.Create(account.Options{Platform: platform(), Storage: logs.StorageSoftware, Name: "bob",
+		Now: w.clock})
+	must(t, err)
+	be, err := sync.Open(sync.Config{Transport: w.srv.Session(bd.Log().Account()), Store: sync.NewMemStore(),
+		StateKey: bytes.Repeat([]byte{0x18}, 32), Account: bd, Holder: bd.Authority(), Server: "https://vault.example.org",
+		Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: w.clock})
+	must(t, err)
+	must(t, be.Publish(w.ctx, bout))
+	_, err = be.LoadKeyring(w.ctx, bd)
+	must(t, err)
+	ref2, err := be.CreateOrg(w.ctx, bd) // co-members read each other's account logs
+	must(t, err)
+	inv, err := be.Invite(w.ctx, ref2.Org)
+	must(t, err)
+	must(t, w.eng.JoinOrg(w.ctx, inv))
+	_, err = be.SyncOrg(w.ctx, ref2.Org)
+	must(t, err)
+	must(t, be.AddMember(w.ctx, bd, ref2.Org, d.Log().Account()))
+	w.shared, err = be.CreateVault(w.ctx, bd, logs.VaultShared, &ref2.Org)
+	must(t, err)
+	must(t, be.Grant(w.ctx, bd, w.shared, []sync.Share{{Account: d.Log().Account(), Role: logs.RoleWrite}}))
+	_, err = w.eng.LoadVaultKeys(w.ctx, d, w.shared)
+	must(t, err)
+	_, err = w.eng.SyncVault(w.ctx, w.shared)
+	must(t, err)
+	w.put(w.shared, "geteilt")
+	return w
+}
+
+// put writes an item into a vault.
+func (w *world) put(vault logs.ID, title string) {
+	w.t.Helper()
+	item := logs.NewID()
+	k := w.eng.VaultState(vault).NextRevisionKey(items.ID(item))
+	pos, epoch := w.eng.Position(vault)
+	tk, err := w.eng.Keys().TK(items.ID(vault), epoch)
+	must(w.t, err)
+	s, err := items.Seal(k, tk, w.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: w.eng.Author()},
+		&items.Plain{Type: items.TypeNote, Title: title})
+	must(w.t, err)
+	step, err := w.eng.NextHead(vault, w.d.Identity(), []*items.Sealed{s})
+	must(w.t, err)
+	_, err = w.eng.WriteHead(w.ctx, vault, step, []*items.Sealed{s})
+	must(w.t, err)
+}
+
+func (w *world) session() *Session {
+	return &Session{Eng: w.eng, D: w.d, Conn: w.tr, Files: w.files,
+		Seal:     func(b []byte) []byte { return append([]byte("sealed:"), b...) },
+		Save:     func() error { w.saves++; return nil },
+		Writable: func() error { return nil },
+		Notice:   func(m string) { w.notices = append(w.notices, m) },
+		Describe: func(err error) string { return "described " + err.Error() },
+		Vaults: func() ([]Vault, error) {
+			return []Vault{{ID: w.secrets, Name: "secrets"}, {ID: w.shared, Name: "shared"}}, nil
+		},
+		Orgs: func() ([]Org, error) {
+			return []Org{{ID: w.org, Name: "team"}, {ID: logs.NewID(), Name: "unpinned"}}, nil
+		},
+	}
+}
+
+// code returns a recovery authority of the account.
+func (w *world) code() logs.ID {
+	for _, a := range w.d.Log().Authorities() {
+		if a.Kind == logs.AuthorityRecovery && !a.Removed {
+			return a.ID
+		}
+	}
+	w.t.Fatal("no recovery code")
+	return logs.ID{}
+}
+
+func (w *world) removal() (*account.Output, logs.ID) {
+	w.t.Helper()
+	id := w.code()
+	out, err := w.d.RemoveAndRotate(logs.ReasonRemoval, w.eng.VaultLog(w.personal()), id)
+	must(w.t, err)
+	return out, id
+}
+
+func (w *world) personal() logs.ID {
+	pv, _ := w.d.Log().PersonalVault()
+	return pv
+}
+
+// TestRotatePublish (05 §6, RV-5, AN-2): a removal is uploaded with a journal that is cleared afterwards, the removed
+// authority is revoked at the server, and every vault and the org are re-anchored by the new identity.
+func TestRotatePublish(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	out, id := w.removal()
+	must(t, s.RotatePublish(w.ctx, out, id))
+	if len(w.tr.revoked) != 1 || w.tr.revoked[0] != id || w.saves != 1 {
+		t.Fatalf("revoked %v, saves %d", w.tr.revoked, w.saves)
+	}
+	if j, err := LoadJournal(w.files); err != nil || j != nil {
+		t.Fatalf("journal %v %v", j, err)
+	}
+	if w.d.AKEpoch() != 1 {
+		t.Fatalf("epoch %d", w.d.AKEpoch())
+	}
+	if err := w.eng.VaultLog(w.secrets).Pending(); err != nil {
+		t.Fatalf("secrets vault not re-anchored: %v", err)
+	}
+	o, err := w.eng.SyncOrg(w.ctx, w.org)
+	must(t, err)
+	if o.Pending() != nil {
+		t.Fatal("org not re-anchored")
+	}
+	if len(s.Eng.Revocations()) != 0 {
+		t.Fatal("revocations left")
+	}
+	s.ResumeRevocations(w.ctx) // nothing pending
+	if len(w.notices) != 0 {
+		t.Fatalf("notices %v", w.notices)
+	}
+}
+
+// TestRotateFailures: each step of the upload and the re-anchoring reports its failure.
+func TestRotateFailures(t *testing.T) {
+	cases := []struct {
+		name string
+		prep func(w *world, s *Session)
+	}{
+		{"stage", func(w *world, _ *Session) { w.estore.failSave = errInjected }},
+		{"journal", func(w *world, _ *Session) { w.files.failSave = errInjected }},
+		{"clear", func(w *world, s *Session) {
+			s.Save = func() error { w.files.failSave = errInjected; return nil } // after the upload
+		}},
+		{"upload", func(w *world, _ *Session) { w.tr.fail["AppendLog"] = errInjected }},
+		{"save", func(_ *world, s *Session) { s.Save = func() error { return errInjected } }},
+		{"revoke", func(w *world, _ *Session) { w.tr.fail["RevokeAuthority"] = errInjected }},
+		{"vaults", func(_ *world, s *Session) { s.Vaults = func() ([]Vault, error) { return nil, errInjected } }},
+		{"orgs", func(_ *world, s *Session) { s.Orgs = func() ([]Org, error) { return nil, errInjected } }},
+		{"org", func(w *world, s *Session) {
+			s.Orgs = func() ([]Org, error) { return []Org{{ID: w.org, Name: "team"}}, nil }
+			s.Vaults = func() ([]Vault, error) {
+				w.tr.fail["GetLog:org"] = errInjected // after the vaults: the org log does not load
+				return nil, nil
+			}
+		}},
+		{"vault", func(w *world, s *Session) {
+			s.Vaults = func() ([]Vault, error) {
+				w.tr.fail["AppendLog"] = errInjected // the vault rotation fails
+				return []Vault{{ID: w.secrets, Name: "secrets"}}, nil
+			}
+		}},
+		{"personal head", func(w *world, s *Session) {
+			s.Seal = func(b []byte) []byte {
+				w.tr.fail["PutHead"] = errInjected // set while the journal is written: the upload works, heads fail
+				return b
+			}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			s := w.session()
+			out, id := w.removal()
+			c.prep(w, s)
+			err := s.RotatePublish(w.ctx, out, id)
+			if err == nil {
+				t.Fatal("no error")
+			}
+		})
+	}
+}
+
+// TestReanchorRefusedOrg (RV-3): an org the server no longer serves to the account is skipped.
+func TestReanchorRefusedOrg(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id))
+	w.tr.fail["GetLog:org"] = sync.ErrForbidden
+	s.Vaults = func() ([]Vault, error) { return []Vault{{ID: w.secrets, Name: "secrets"}}, nil }
+	must(t, s.Reanchor(w.ctx))
+	delete(w.tr.fail, "GetLog:org")
+	if !OrgRefused(sync.ErrNotFound) || OrgRefused(errInjected) {
+		t.Fatal("OrgRefused")
+	}
+	if !errors.Is(staleErr(w.secrets, logs.ErrStaleIdentity), logs.ErrStaleIdentity) ||
+		!strings.Contains(staleErr(w.secrets, logs.ErrStaleIdentity).Error(), "superseded identity") {
+		t.Fatal("staleErr")
+	}
+	if staleErr(w.secrets, errInjected) != errInjected {
+		t.Fatal("staleErr passes other errors")
+	}
+	// A vault this account only writes: no rotation, but a sync that fails is reported.
+	w.tr.fail["GetVaultEnvelopes"] = errInjected
+	w.tr.fail["GetEnvelopes"] = errInjected
+	if err := s.ReanchorVault(w.ctx, w.shared); !errors.Is(err, errInjected) {
+		t.Fatalf("sync failure %v", err)
+	}
+}
+
+// TestJournal (05 §18 RB-4): a journal written before an upload that broke off after the rotate entry reached the
+// server restores the new state; the rest of the output is uploaded at the next start.
+func TestJournal(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	saved := w.d.Saved()
+	out, id := w.removal()
+	must(t, s.Eng.StageRevocations([]logs.ID{id}))
+	must(t, s.WriteJournal(out))
+	// Only the account entries reach the server.
+	must(t, w.eng.Publish(w.ctx, &account.Output{Account: out.Account}))
+
+	j, err := LoadJournal(w.files)
+	must(t, err)
+	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
+	must(t, err)
+	entries, err := DecodeEntries(raw)
+	must(t, err)
+	l, err := logs.ReplayAccount(w.d.Log().Account(), entries)
+	must(t, err)
+	open := func(sealed []byte) (*account.Saved, error) {
+		return account.DecodeSaved(bytes.TrimPrefix(sealed, []byte("sealed:")))
+	}
+	d, applied, err := RestoreWithJournal(l, saved, j, w.opts(), open)
+	must(t, err)
+	if !applied || d.AKEpoch() != 1 {
+		t.Fatalf("applied %v, epoch %d", applied, d.AKEpoch())
+	}
+	w.d, w.eng = d, w.open(d)
+	s = w.session()
+	must(t, s.SettleJournal(w.ctx, j, true))
+	_, err = w.eng.SyncAccount(w.ctx)
+	must(t, err)
+	_, err = w.eng.LoadKeyring(w.ctx, d)
+	must(t, err)
+	if w.notices[0] != "an interrupted rotation is completed" {
+		t.Fatalf("notices %v", w.notices)
+	}
+	if j, _ := LoadJournal(w.files); j != nil {
+		t.Fatal("journal left")
+	}
+
+	// A journal that does not apply (the server does not hold its rotation) is dropped; none is no-op.
+	_, applied, err = RestoreWithJournal(l, saved, &Journal{Saved: []byte("x")}, w.opts(), open)
+	must(t, err)
+	if applied {
+		t.Fatal("a journal that does not open applied")
+	}
+	foreign := w.d.Saved()
+	foreign.Authority = logs.NewID()
+	_, applied, err = RestoreWithJournal(l, saved, &Journal{Saved: append([]byte("sealed:"), foreign.Encode()...)},
+		w.opts(), open)
+	must(t, err)
+	if applied {
+		t.Fatal("a foreign journal applied")
+	}
+	if _, applied, _ := RestoreWithJournal(l, saved, nil, w.opts(), open); applied {
+		t.Fatal("no journal applied")
+	}
+	must(t, s.WriteJournal(&account.Output{}))
+	must(t, s.SettleJournal(w.ctx, &Journal{}, false))
+	if j, _ := LoadJournal(w.files); j != nil {
+		t.Fatal("journal left")
+	}
+	must(t, s.SettleJournal(w.ctx, nil, false))
+}
+
+// TestJournalFailures: a journal that does not decode or load is an error, and so is one whose entries do not
+// decode or whose upload fails.
+func TestJournalFailures(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	must(t, w.files.Save(FileJournal, []byte{0xff}))
+	if _, err := LoadJournal(w.files); !errors.Is(err, ErrJournal) {
+		t.Fatalf("garbage: %v", err)
+	}
+	w.files.failLoad = errInjected
+	if _, err := LoadJournal(w.files); !errors.Is(err, errInjected) {
+		t.Fatalf("load: %v", err)
+	}
+	w.files.failLoad = nil
+	must(t, w.files.Save(FileJournal, []byte{}))
+	if j, err := LoadJournal(w.files); j != nil || err != nil {
+		t.Fatalf("empty journal %v %v", j, err)
+	}
+	if j, err := LoadJournal(&store{Store: sync.NewMemStore()}); j != nil || err != nil {
+		t.Fatalf("no journal %v %v", j, err)
+	}
+	for _, j := range []*Journal{{Account: [][]byte{{1}}}, {Vault: [][]byte{{1}}}} {
+		if err := s.SettleJournal(w.ctx, j, true); err == nil {
+			t.Fatal("undecodable entries accepted")
+		}
+	}
+	out, _ := w.removal()
+	must(t, s.WriteJournal(out))
+	j, err := LoadJournal(w.files)
+	must(t, err)
+	w.tr.fail["GetLog:vault"] = errInjected
+	if err := s.SettleJournal(w.ctx, j, true); !errors.Is(err, errInjected) {
+		t.Fatalf("vault log: %v", err)
+	}
+	delete(w.tr.fail, "GetLog:vault")
+	w.tr.fail["AppendLog"] = errInjected
+	if err := s.SettleJournal(w.ctx, j, true); !errors.Is(err, errInjected) {
+		t.Fatalf("upload: %v", err)
+	}
+	delete(w.tr.fail, "AppendLog")
+	s.Save = func() error { return errInjected }
+	if err := s.SettleJournal(w.ctx, j, true); !errors.Is(err, errInjected) {
+		t.Fatalf("save: %v", err)
+	}
+}
+
+// TestCompleteRotation (AL-5): removals whose rotate did not reach the server leave a pending rotation that the
+// next writable run completes; an unwritable device leaves it.
+func TestCompleteRotation(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	must(t, s.CompleteRotation(w.ctx)) // nothing pending
+	saved := w.d.Saved()
+	out, _ := w.removal()
+	must(t, w.eng.Publish(w.ctx, &account.Output{Account: out.Account[:1]})) // the removal without the rotate
+	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
+	must(t, err)
+	entries, err := DecodeEntries(raw)
+	must(t, err)
+	l, err := logs.ReplayAccount(w.d.Log().Account(), entries)
+	must(t, err)
+	d, err := account.Restore(l, saved, w.opts())
+	must(t, err)
+	if !d.Log().PendingRotation() {
+		t.Fatal("no pending rotation")
+	}
+	w.d, w.eng = d, w.open(d)
+	_, err = w.eng.SyncAccount(w.ctx)
+	must(t, err)
+	_, err = w.eng.LoadKeyring(w.ctx, d)
+	must(t, err)
+	pv, _ := d.Log().PersonalVault()
+	_, err = w.eng.SyncVault(w.ctx, pv)
+	must(t, err)
+	s = w.session()
+	s.Writable = func() error { return logs.ErrUnconfirmed }
+	must(t, s.CompleteRotation(w.ctx))
+	if !w.d.Log().PendingRotation() {
+		t.Fatal("an unwritable device rotated")
+	}
+}
+
+// TestCompleteRotationRotates: the pending rotation is completed and re-anchored.
+func TestCompleteRotationRotates(t *testing.T) {
+	w := newWorld(t)
+	saved := w.d.Saved()
+	out, _ := w.removal()
+	must(t, w.eng.Publish(w.ctx, &account.Output{Account: out.Account[:1]}))
+	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
+	must(t, err)
+	entries, err := DecodeEntries(raw)
+	must(t, err)
+	l, err := logs.ReplayAccount(w.d.Log().Account(), entries)
+	must(t, err)
+	d, err := account.Restore(l, saved, w.opts())
+	must(t, err)
+	w.d, w.eng = d, w.open(d)
+	_, err = w.eng.SyncAccount(w.ctx)
+	must(t, err)
+	_, err = w.eng.LoadKeyring(w.ctx, d)
+	must(t, err)
+	pv, _ := d.Log().PersonalVault()
+	_, err = w.eng.SyncVault(w.ctx, pv)
+	must(t, err)
+	s := w.session()
+	s.Vaults = func() ([]Vault, error) { return nil, nil }
+	must(t, s.CompleteRotation(w.ctx))
+	if w.d.Log().PendingRotation() || w.notices[0] != "a pending rotation is completed" {
+		t.Fatalf("pending %v, notices %v", w.d.Log().PendingRotation(), w.notices)
+	}
+}
+
+// TestResumeRevocations (RV-5): a revocation that failed after the upload is retried by a later run.
+func TestResumeRevocations(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	out, id := w.removal()
+	w.tr.fail["RevokeAuthority"] = errInjected
+	if err := s.RotateUpload(w.ctx, out, id); err == nil {
+		t.Fatal("revocation failure not reported")
+	}
+	s.ResumeRevocations(w.ctx)
+	if len(w.notices) != 1 || !strings.Contains(w.notices[0], "server-side revocation pending: described") {
+		t.Fatalf("notices %v", w.notices)
+	}
+	delete(w.tr.fail, "RevokeAuthority")
+	s.ResumeRevocations(w.ctx)
+	if len(w.tr.revoked) != 1 || !strings.Contains(w.notices[1], "revoked 1 removed authority") {
+		t.Fatalf("revoked %v, notices %v", w.tr.revoked, w.notices)
+	}
+}
+
+// TestRelayGuard (13 QU-4): the guard records what a listing showed and refuses a listing that serves another payload
+// under an expected id; a failing listing passes its error.
+func TestRelayGuard(t *testing.T) {
+	w := newWorld(t)
+	g := &RelayGuard{Transport: w.tr}
+	shown, err := g.Record(func() error {
+		_, err := g.ListOrgProposals(w.ctx, w.org)
+		return err
+	})
+	must(t, err)
+	if len(shown) != 0 {
+		t.Fatalf("shown %v", shown)
+	}
+	id := logs.NewID()
+	list := []sync.RelayedProposal{{ID: id, Payload: []byte("a")}, {ID: logs.NewID(), Payload: []byte("b")}}
+	g.Transport = staticRelay{Transport: w.tr, list: list}
+	shown, err = g.Record(func() error { _, err := g.ListOrgProposals(w.ctx, w.org); return err })
+	must(t, err)
+	if string(shown[id]) != "a" || len(shown) != 2 {
+		t.Fatalf("shown %v", shown)
+	}
+	must(t, g.Expect(map[logs.ID][]byte{id: []byte("a")}, func() error {
+		_, err := g.ListOrgProposals(w.ctx, w.org)
+		return err
+	}))
+	err = g.Expect(map[logs.ID][]byte{id: []byte("x")}, func() error {
+		_, err := g.ListOrgProposals(w.ctx, w.org)
+		return err
+	})
+	if !errors.Is(err, ErrProposalChanged) {
+		t.Fatalf("swap: %v", err)
+	}
+	if _, err := g.ListOrgProposals(w.ctx, w.org); err != nil {
+		t.Fatal("the expectation outlived Expect")
+	}
+	g.Transport = w.tr
+	w.tr.fail["ListOrgProposals"] = errInjected
+	if _, err := g.ListOrgProposals(w.ctx, w.org); !errors.Is(err, errInjected) {
+		t.Fatalf("listing error %v", err)
+	}
+}
+
+type staticRelay struct {
+	sync.Transport
+	list []sync.RelayedProposal
+}
+
+func (s staticRelay) ListOrgProposals(context.Context, logs.ID) ([]sync.RelayedProposal, error) {
+	return s.list, nil
+}

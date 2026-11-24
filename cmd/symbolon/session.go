@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // device is an opened device session: the device record, the restored account device, its sync engine and the
@@ -25,7 +26,8 @@ type device struct {
 	conn    Conn
 	sk      crypto.Secret // K_state (07 §2.2), for local files beside the client state (health check, 10 HE-22)
 	notices []sync.Notice
-	shared  []logs.ID // vaults shared with the account whose logs grant it (synced by refresh)
+	shared  []logs.ID               // vaults shared with the account whose logs grant it (synced by refresh)
+	guard   *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (13 QU-4)
 }
 
 // clock returns the env clock in seconds.
@@ -229,7 +231,8 @@ func explainRestore(err error, l *logs.AccountLog, s *account.Saved) error {
 // openEngine opens the sync engine over the restored device.
 func (x *device) openEngine(sk crypto.Secret) error {
 	saved := x.d.Saved()
-	eng, err := sync.Open(sync.Config{Transport: x.conn, Store: x.h.syncStore(), StateKey: sk, Account: x.d,
+	x.guard = &devicelayer.RelayGuard{Transport: x.conn}
+	eng, err := sync.Open(sync.Config{Transport: x.guard, Store: x.h.syncStore(), StateKey: sk, Account: x.d,
 		Holder: x.d.Authority(), Server: x.f.Server, Joined: string(saved.Joined), Status: string(saved.Status),
 		Now: x.e.clock})
 	if err != nil {
@@ -345,11 +348,6 @@ func (x *device) syncOrgs(ctx context.Context) error {
 	return nil
 }
 
-// orgRefused reports whether the server refused an org log to the account: it is no longer a member (RV-3).
-func orgRefused(err error) bool {
-	return errors.Is(err, sync.ErrForbidden) || errors.Is(err, sync.ErrNotFound)
-}
-
 // resumeSharing completes the follow-ups of interrupted sharing operations (TK envelopes, mirror changes; 05 SH-9) on a
 // device that may write. A follow-up that fails is kept for the next run and reported, not fatal.
 func (x *device) resumeSharing(ctx context.Context) {
@@ -365,22 +363,6 @@ func (x *device) resumeSharing(ctx context.Context) {
 	}
 	if err != nil {
 		fmtNotice(x.e, "pending sharing steps remain: "+describe(err))
-	}
-}
-
-// resumeRevocations performs the server-side revocations of removed authorities that an earlier run left pending
-// (05 RV-5), decided by the account log just synced. A revocation that fails is kept for the next run and reported,
-// not fatal.
-func (x *device) resumeRevocations(ctx context.Context) {
-	if len(x.eng.Revocations()) == 0 {
-		return
-	}
-	n, err := x.eng.RevokeRemoved(ctx, x.conn)
-	if n > 0 {
-		fmtNotice(x.e, fmt.Sprintf("revoked %d removed authority(ies) at the server (sessions ended)", n))
-	}
-	if err != nil {
-		fmtNotice(x.e, "server-side revocation pending: "+describe(err))
 	}
 }
 
@@ -541,91 +523,5 @@ func (x *device) anchorVault(ctx context.Context, vault logs.ID) error {
 	if err := x.writable(); err != nil {
 		return fmt.Errorf("%w (another device must re-anchor it)", logs.ErrAnchorPending)
 	}
-	return x.reanchorVault(ctx, vault)
-}
-
-// emptyHead writes a head without item changes by the current identity (HD-8), which anchors the heads written
-// with a superseded identity (AN-1). A vault without heads needs none.
-func (x *device) emptyHead(ctx context.Context, vault logs.ID) error {
-	if _, ok := x.eng.VaultState(vault).Head(); !ok {
-		return nil
-	}
-	step, err := x.eng.NextHead(vault, x.d.Identity(), nil)
-	if err != nil {
-		return err
-	}
-	_, err = x.eng.WriteHead(ctx, vault, step, nil)
-	return err
-}
-
-// reanchor runs AN-2 right after this device rotated the account: an empty head in the personal vault and an
-// anchor plus empty head in every secrets vault.
-func (x *device) reanchor(ctx context.Context) error {
-	if err := x.emptyHead(ctx, x.personal()); err != nil {
-		return err
-	}
-	dir, err := x.directory()
-	if err != nil {
-		return err
-	}
-	for _, v := range dir {
-		if err := x.reanchorVault(ctx, v.id); err != nil {
-			return fmt.Errorf("vault %s: %w", v.name, err)
-		}
-	}
-	for _, v := range x.shared {
-		if err := x.reanchorVault(ctx, v); err != nil {
-			return fmt.Errorf("vault %s: %w", x.vaultName(v), err)
-		}
-	}
-	orgs, err := x.records(orgTag)
-	if err != nil {
-		return err
-	}
-	for _, r := range orgs {
-		org, ok := idField(r, orgLabel)
-		if !ok {
-			continue
-		}
-		// An org log with own entries signed by the superseded identity waits for this anchor (AN-1); a member
-		// that is no admin cannot anchor and is skipped (AnchorOrg validates the signer, SR-4), as is an org that
-		// the server no longer serves to the account (removed from it, RV-3).
-		err := x.eng.AnchorOrg(ctx, x.d, org)
-		if errors.Is(err, logs.ErrUnauthorised) || orgRefused(err) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("org %s: %w", r.name, err)
-		}
-	}
-	return nil
-}
-
-// reanchorVault re-anchors one vault after the own rotation (03 AN-2, 05 §6 step 5): in a vault the account
-// administers a vault rotation by the new identity (new TK, envelopes to every other principal; it anchors the log),
-// then an empty head (HD-8); in a vault where the account only writes, the empty head. core/sync checks before the
-// rotation that no entry or head signed with a superseded identity appeared after the positions validated before
-// the rotation (logs.ErrStaleIdentity, OI-37): such objects may be forgeries by the removed authority.
-func (x *device) reanchorVault(ctx context.Context, vault logs.ID) error {
-	err := x.eng.RotateVault(ctx, x.d, vault)
-	if errors.Is(err, logs.ErrUnauthorised) {
-		err = nil // not an admin: the log needs no anchor from this account
-	}
-	if err != nil {
-		return staleErr(vault, err)
-	}
-	if err := x.syncSecretsVault(ctx, vault); err != nil && !errors.Is(err, logs.ErrAnchorPending) {
-		return err
-	}
-	return x.emptyHead(ctx, vault)
-}
-
-// staleErr explains logs.ErrStaleIdentity from a re-anchoring; other errors pass unchanged.
-func staleErr(vault logs.ID, err error) error {
-	if !errors.Is(err, logs.ErrStaleIdentity) {
-		return err
-	}
-	return fmt.Errorf("vault %s: objects signed with the superseded identity appeared after the position validated "+
-		"before the rotation; the vault is not re-anchored (possible forgery by the removed authority, 03 AN-2): %w",
-		shortID(vault), err)
+	return x.layer().ReanchorVault(ctx, vault)
 }

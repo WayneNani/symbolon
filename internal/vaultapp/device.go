@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/icons"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/sshlocal"
 )
 
@@ -71,7 +72,7 @@ func (a *App) createDirs() error {
 // pairing left behind (there is no device record yet, so nothing of value is lost).
 func (a *App) resetDirs() error {
 	return errors.Join(os.RemoveAll(filepath.Join(a.cfg.Dir, dirSync)),
-		os.RemoveAll(filepath.Join(a.cfg.Dir, fileFavorites)), os.RemoveAll(filepath.Join(a.cfg.Dir, fileSettings)), os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileSettings)),
+		os.RemoveAll(filepath.Join(a.cfg.Dir, fileFavorites)), os.RemoveAll(filepath.Join(a.cfg.Dir, fileSettings)), os.RemoveAll(filepath.Join(a.cfg.Dir, devicelayer.FileJournal)), os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileSettings)),
 		os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileLog)), os.RemoveAll(filepath.Join(a.cfg.Dir, filePairings)),
 		os.RemoveAll(filepath.Join(a.cfg.Dir, icons.CacheFile)),
 		a.createDirs())
@@ -164,6 +165,8 @@ type Conn interface {
 	DeleteRequestSubmission(ctx context.Context, id logs.ID, seq uint32) error
 	// RevokeRequestLink ends a request link of the account at the server.
 	RevokeRequestLink(ctx context.Context, id logs.ID) error
+	// RevokeAuthority revokes a removed authority at the server and ends its sessions (05 §6, RV-5).
+	RevokeAuthority(ctx context.Context, authority logs.ID) error
 }
 
 // Connector is how the app reaches a server. NewClientConnector wires core/client; tests wire the memserver.

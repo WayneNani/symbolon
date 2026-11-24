@@ -12,6 +12,14 @@ export const deSettings = {
     'Prüft Passwörter im Sicherheitsbericht gegen bekannte Leaks. Es verlässt nur der Anfang eines Hashes das Gerät (5 Zeichen), nie ein Passwort.',
   'settings.breach.unavailable': 'Diese Version bringt keine Leak-Prüfung mit.',
   'settings.notifications': 'Die Desktop-App bekommt keine Benachrichtigungen; sie synchronisiert beim Entsperren und bei Benutzung.',
-  'settings.devices': 'Geräte, Passkeys und Wiederherstellungscodes stehen im Sicherheitsbericht. Geräte entfernen und neue Codes anlegen geht vorerst mit der CLI (symbolon devices rm).',
+  'settings.devices': 'Geräte',
+  'settings.devices.hint': 'Ein entferntes Gerät verliert sofort den Zugang; dabei bekommt das Konto neue Schlüssel. Neue Wiederherstellungscodes legt vorerst die CLI an.',
+  'settings.devices.current': 'dieses Gerät',
+  'settings.devices.remove': 'Entfernen',
+  'settings.devices.removeLabel': '{name} entfernen',
+  'settings.devices.removed': '{name} entfernt, das Konto hat neue Schlüssel.',
+  'settings.remove.title': '„{name}“ entfernen?',
+  'settings.remove.body':
+    'Das Konto bekommt neue Schlüssel, das Gerät wird beim Server gesperrt. {rotate} Tresore bekommen einen neuen Schlüssel, {anchor} werden neu verankert, {orgs} Organisationen ebenso. War das Gerät verloren, ändere die Geheimnisse der {items} Einträge, die es lesen konnte.',
   'settings.saved': 'Gespeichert',
 } as const;

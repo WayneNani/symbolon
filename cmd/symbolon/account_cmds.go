@@ -338,6 +338,9 @@ func confirmHistory(ctx context.Context, x *device) error {
 		fmt.Fprintln(x.e.stdout, "This device is already confirmed.")
 		return x.completeRecovery(ctx)
 	}
+	if err := x.transparencyVerdict(); err != nil {
+		return err
+	}
 	fmt.Fprintln(x.e.stdout, "Authority history of the account as the server presents it:")
 	x.printAuthorities(true)
 	fmt.Fprintln(x.e.stdout, "Removed authorities are marked REMOVED. Confirm only if you recognise every entry and")

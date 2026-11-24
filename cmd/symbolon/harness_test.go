@@ -20,6 +20,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -69,6 +70,7 @@ type world struct {
 	onDelete                       func()        // called when the server deletes an account (account delete)
 	pwned                          *fakePwned    // the range service of the breach check (spec/10 §5)
 	clis                           []*cli        // the installations of this world (fork copies them)
+	tlogErr                        error         // tree heads of account sessions fail with this error
 	copies                         map[*cli]*cli // fork: the copy of each cli of the original world
 }
 
@@ -109,6 +111,14 @@ type memConnector struct{ w *world }
 type memConn struct {
 	*memserver.Session
 	w *world
+}
+
+// GetTreeHead fails with w.tlogErr when it is set (an unavailable transparency log).
+func (c memConn) GetTreeHead(ctx context.Context) (tlog.Served, error) {
+	if c.w.tlogErr != nil {
+		return tlog.Served{}, c.w.tlogErr
+	}
+	return c.Session.GetTreeHead(ctx)
 }
 
 func (c memConn) RevokeAuthority(_ context.Context, id logs.ID) error {

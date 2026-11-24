@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -234,7 +235,7 @@ func (x *device) openEngine(sk crypto.Secret) error {
 	x.guard = &devicelayer.RelayGuard{Transport: x.conn}
 	eng, err := sync.Open(sync.Config{Transport: x.guard, Store: x.h.syncStore(), StateKey: sk, Account: x.d,
 		Holder: x.d.Authority(), Server: x.f.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: x.e.clock})
+		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/")})
 	if err != nil {
 		return err
 	}
@@ -290,6 +291,7 @@ func (x *device) refresh(ctx context.Context) error {
 	}
 	x.resumeOrgAnchors(ctx)
 	x.accessFollowups(ctx)
+	x.transparency(ctx)
 	if err := x.gossip(ctx); err != nil {
 		return err
 	}

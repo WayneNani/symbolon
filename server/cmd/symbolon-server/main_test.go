@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -49,6 +50,38 @@ func TestLoadConfig(t *testing.T) {
 		"SYMBOLON_PUSH_ORIGINS": "https://ntfy.example.org, https://NTFY.example.org:443", "SYMBOLON_PUSH_ALLOW_PRIVATE": "true"}))
 	if err != nil || len(c.push) != 1 || c.push[0] != "https://ntfy.example.org" || !c.pushLAN {
 		t.Errorf("push origins: %+v %v", c, err)
+	}
+}
+
+// TestWitnesses: SYMBOLON_WITNESSES takes up to 8 distinct kids of 64 hex digits (spec/20 TL-14).
+func TestWitnesses(t *testing.T) {
+	kid := func(b byte) string { return strings.Repeat(fmt.Sprintf("%02x", b), 32) }
+	many := make([]string, 9)
+	for i := range many {
+		many[i] = kid(byte(i + 1))
+	}
+	for _, tc := range []struct {
+		name string
+		v    string
+		n    int
+		ok   bool
+	}{
+		{"unset", "", 0, true},
+		{"two", kid(1) + ", " + kid(2), 2, true},
+		{"eight", strings.Join(many[:8], ","), 8, true},
+		{"nine", strings.Join(many, ","), 0, false},
+		{"not hex", strings.Repeat("zz", 32), 0, false},
+		{"short", kid(1)[:62], 0, false},
+		{"twice", kid(1) + "," + kid(1), 0, false},
+	} {
+		c, err := loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org",
+			"SYMBOLON_WITNESSES": tc.v}))
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if tc.ok && len(c.witnesses) != tc.n {
+			t.Errorf("%s: %d witnesses", tc.name, len(c.witnesses))
+		}
 	}
 }
 
@@ -144,7 +177,7 @@ func TestHealthzWithoutDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.Close()
-	h := routes(st, nil, "https://vault.example.org", nil, nil, store.Quota{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := routes(st, nil, "https://vault.example.org", nil, nil, store.Quota{}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if w.Code != http.StatusServiceUnavailable {

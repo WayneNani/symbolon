@@ -29,10 +29,13 @@
 //	                            (spec/17 NT-19); enables the notifier and the only outbound traffic of the server.
 //	                            Unset: no notifications
 //	SYMBOLON_PUSH_ALLOW_PRIVATE "true" lets the notifier reach private addresses (a push server in the LAN, NT-17)
+//	SYMBOLON_WITNESSES          kids (64 hex digits each, comma separated, at most 8) of the transparency witnesses
+//	                            whose co-signatures the server keeps and relays (spec/20 TL-14). Unset: none
 package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -49,6 +52,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/server/internal/api"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/push"
@@ -135,6 +140,7 @@ type config struct {
 	quota      store.Quota
 	push       []string
 	pushLAN    bool
+	witnesses  []crypto.Kid
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -177,7 +183,35 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.push, err = push.ParseOrigins(getenv("SYMBOLON_PUSH_ORIGINS")); err != nil {
 		return c, fmt.Errorf("SYMBOLON_PUSH_ORIGINS: %w", err)
 	}
+	if c.witnesses, err = witnesses(getenv("SYMBOLON_WITNESSES")); err != nil {
+		return c, err
+	}
 	return c, nil
+}
+
+var errWitnessKid = errors.New("SYMBOLON_WITNESSES: each witness is a kid of 64 hex digits")
+
+// witnesses parses SYMBOLON_WITNESSES: kids as 64 hex digits, comma separated, distinct, at most 8 (spec/20 TL-14).
+func witnesses(v string) ([]crypto.Kid, error) {
+	var out []crypto.Kid
+	for _, f := range list(v) {
+		b, err := hex.DecodeString(f)
+		if err != nil {
+			return nil, errWitnessKid
+		}
+		if len(b) != crypto.KidSize {
+			return nil, errWitnessKid
+		}
+		k := crypto.Kid(b)
+		if slices.Contains(out, k) {
+			return nil, errors.New("SYMBOLON_WITNESSES: a witness is listed twice")
+		}
+		out = append(out, k)
+	}
+	if len(out) > tlog.MaxWitnesses {
+		return nil, fmt.Errorf("SYMBOLON_WITNESSES: at most %d witnesses", tlog.MaxWitnesses)
+	}
+	return out, nil
 }
 
 // requestLinks reads SYMBOLON_REQUEST_LINKS: "on" needs the page directory, "" and "off" are off, anything else is an
@@ -277,7 +311,10 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 		log.InfoContext(ctx, "notifications enabled", "origins", strings.Join(cfg.push, ", "), "private", cfg.pushLAN)
 	}
 
-	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, cfg.push, log)
+	if len(cfg.witnesses) > 0 {
+		log.InfoContext(ctx, "transparency witnesses", "count", len(cfg.witnesses))
+	}
+	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, cfg.push, cfg.witnesses, log)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -307,9 +344,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 // routes is the only place that mounts handlers: the Connect API, the health check and, with a page, the share-link
 // recipient page; nothing else.
 func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.Prefix, page *sharePage,
-	quota store.Quota, pushOrigins []string, log *slog.Logger) http.Handler {
+	quota store.Quota, pushOrigins []string, witnesses []crypto.Kid, log *slog.Logger) http.Handler {
 	apiHandler := api.NewHandler(api.Config{
-		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota, PushOrigins: pushOrigins,
+		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota, PushOrigins: pushOrigins, Witnesses: witnesses,
 		Public:       ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
 		ShareLinks:   page != nil,
 		RequestLinks: page.requests(),

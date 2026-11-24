@@ -168,6 +168,7 @@ func commands() map[string]command {
 		"ssh-agent":    {cmdSSHAgent, "ssh-agent [--socket P] [--timeout D]: the read-only SSH agent (foreground)"},
 		"import":       {cmdImport, "import <file>: KeePass, 1Password, Bitwarden, CSV, CXF, PuTTY (sandboxed parser)"},
 		"export":       {cmdExport, "export --format cxf|csv --out FILE: plaintext export for other managers"},
+		"transparency": {cmdTransparency, transparencyUsage + ": the transparency log of account logs (spec/20)"},
 		"update":       {cmdUpdate, "update check | apply [--yes]: verified updates of this binary (spec/16)"},
 		"version":      {cmdVersion, "print the version"},
 

@@ -201,6 +201,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | GetVaultAudit (vault admins only) | vault.read |
 | PushService (spec/17; registering needs a device session and `SYMBOLON_PUSH_ORIGINS`) | RegisterPush, UnregisterPush | account.write |
 | | GetPushConfig | account.read |
+| TransparencyService (spec/20) | GetTreeHead, GetConsistencyProof, AddCosignature (witnesses of `SYMBOLON_WITNESSES` only) | public (no leaf, no tag, no entry hash) |
+| | GetTreeLeaves | account.read |
 | MachineService | CreateMachineRequest, TakeMachineResponse, BeginMachineSignIn, FinishMachineSignIn | public |
 | | ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |
 | | ListMachines | account.read |
@@ -322,6 +324,10 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | GetPushConfig | sign-in | allow | allow | allow | allow | allow | deny |
 | RegisterPush for the own device | sign-in | allow | deny | allow | allow | allow | deny |
 | UnregisterPush for the own device | sign-in | allow | deny | allow | allow | allow | deny |
+| GetTreeHead | allow | allow | allow | allow | allow | allow | allow |
+| GetConsistencyProof from 1 to 1 | allow | allow | allow | allow | allow | allow | allow |
+| AddCosignature of an allowed witness | allow | allow | allow | allow | allow | allow | allow |
+| GetTreeLeaves 0 to 1 | sign-in | allow | allow | allow | allow | allow | deny |
 
 ## Open points
 

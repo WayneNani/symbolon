@@ -24,6 +24,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/WayneNani/symbolon/api/gen/symbolon/v1/symbolonv1connect"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/ratelimit"
 	"github.com/WayneNani/symbolon/server/internal/store"
@@ -56,6 +57,9 @@ type Config struct {
 	// PushOrigins are the push origins subscription endpoints may belong to (spec/17 NT-8, NT-19, normalised by
 	// push.ParseOrigins). Empty: the server accepts no subscriptions.
 	PushOrigins []string
+	// Witnesses are the kids of the witnesses whose co-signatures the server keeps and relays (spec/20 TL-14,
+	// SYMBOLON_WITNESSES, at most 8). Empty: co-signatures are refused.
+	Witnesses []crypto.Kid
 }
 
 type server struct {
@@ -66,6 +70,7 @@ type server struct {
 	quota       store.Quota
 	pushOrigins []string
 	mail        bool
+	witnesses   []crypto.Kid
 }
 
 // Limits of the transport. A request body is at most auth.MaxBody (an item blob plus framing); a response at most
@@ -80,7 +85,7 @@ const (
 // rules. Paths of no service answer 404.
 func NewHandler(cfg Config) http.Handler {
 	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments,
-		pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm}
+		pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, witnesses: cfg.Witnesses}
 	if s.ttl == 0 {
 		s.ttl = 24 * time.Hour
 	}
@@ -140,6 +145,9 @@ func NewHandler(cfg Config) http.Handler {
 			return symbolonv1connect.NewAccessServiceHandler(accessServer{s}, opts...)
 		},
 		func() (string, http.Handler) { return symbolonv1connect.NewPushServiceHandler(pushServer{s}, opts...) },
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewTransparencyServiceHandler(transparencyServer{s}, opts...)
+		},
 	}
 	if cfg.ShareLinks {
 		mounts = append(mounts, func() (string, http.Handler) {

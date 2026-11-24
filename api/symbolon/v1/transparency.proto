@@ -1,0 +1,98 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// TransparencyService serves the transparency log of account logs (spec/20, AP 4.2): an append-only Merkle tree
+// (RFC 9162) with one leaf per account-log entry. The tree head, consistency proofs and co-signatures are public,
+// for witnesses (symbolon-witness) that have no account; they never contain leaves (TL-12). Leaves need an account
+// session (TL-13). Nothing the server returns is trusted: clients and witnesses verify every root and proof.
+service TransparencyService {
+  // GetTreeHead returns the current size and root and the stored co-signatures (TL-12, TL-14).
+  rpc GetTreeHead(GetTreeHeadRequest) returns (GetTreeHeadResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // GetConsistencyProof returns the RFC 9162 consistency proof from the tree of size `from` to the tree of size
+  // `to`; 0 < from ≤ to ≤ the current size (INVALID_ARGUMENT otherwise).
+  rpc GetConsistencyProof(GetConsistencyProofRequest) returns (GetConsistencyProofResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // AddCosignature stores a witness co-signature (TL-14). The witness must be allowed by the operator, the
+  // signature must verify over the server's origin, the size and the root, and the root must be the tree's root at
+  // that size: otherwise INVALID_ARGUMENT. A co-signature older than the stored one of the witness is ignored.
+  rpc AddCosignature(AddCosignatureRequest) returns (AddCosignatureResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // GetTreeLeaves returns the encoded leaves with start ≤ index < end, at most 1024 (TL-13).
+  rpc GetTreeLeaves(GetTreeLeavesRequest) returns (GetTreeLeavesResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+}
+
+// Cosignature is a witness co-signature (spec/20 §2.2) with the size and root it signs.
+message Cosignature {
+  uint64 size = 1 [(buf.validate.field).uint64.gte = 1];
+  bytes root = 2 [(buf.validate.field).bytes.len = 32];
+  // CBOR Cosig {v, witness, time, sig}.
+  bytes cosig = 3 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 16384
+  }];
+}
+
+message GetTreeHeadRequest {}
+
+message GetTreeHeadResponse {
+  uint64 size = 1;
+  bytes root = 2 [(buf.validate.field).bytes.len = 32];
+  // The newest co-signature of each allowed witness.
+  repeated Cosignature cosignatures = 3 [(buf.validate.field).repeated.max_items = 8];
+}
+
+message GetConsistencyProofRequest {
+  uint64 from = 1 [(buf.validate.field).uint64.gte = 1];
+  uint64 to = 2 [(buf.validate.field).uint64.gte = 1];
+}
+
+message GetConsistencyProofResponse {
+  repeated bytes proof = 1 [(buf.validate.field).repeated = {
+    max_items: 64
+    items: {
+      bytes: {len: 32}
+    }
+  }];
+}
+
+message AddCosignatureRequest {
+  Cosignature cosignature = 1 [(buf.validate.field).required = true];
+}
+
+message AddCosignatureResponse {
+  // Whether the co-signature was stored (false: an older or equal one of the same witness).
+  bool stored = 1;
+}
+
+message GetTreeLeavesRequest {
+  uint64 start = 1;
+  uint64 end = 2;
+}
+
+message GetTreeLeavesResponse {
+  // CBOR Leaf {v, account, seq, entry} values in order.
+  repeated bytes leaves = 1 [(buf.validate.field).repeated = {
+    max_items: 1024
+    items: {
+      bytes: {
+        min_len: 1
+        max_len: 128
+      }
+    }
+  }];
+}

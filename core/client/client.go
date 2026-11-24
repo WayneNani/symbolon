@@ -150,6 +150,7 @@ type services struct {
 	relay   symbolonv1connect.OrgRelayServiceClient
 	push    symbolonv1connect.PushServiceClient
 	access  symbolonv1connect.AccessServiceClient
+	tlog    symbolonv1connect.TransparencyServiceClient
 }
 
 // newSession returns a session without credentials whose Connect clients sign requests once it has some.
@@ -181,6 +182,7 @@ func (c *Client) newSession() *Session {
 		relay:   symbolonv1connect.NewOrgRelayServiceClient(hc, c.origin, opts...),
 		push:    symbolonv1connect.NewPushServiceClient(hc, c.origin, opts...),
 		access:  symbolonv1connect.NewAccessServiceClient(hc, c.origin, opts...),
+		tlog:    symbolonv1connect.NewTransparencyServiceClient(hc, c.origin, opts...),
 	}
 	return s
 }

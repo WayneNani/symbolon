@@ -54,7 +54,7 @@ func newEnvWith(t *testing.T, configure func(*api.Config)) *env {
 	}
 	e := &env{t: t, db: db, st: st, now: time.Now}
 	cfg := api.Config{Store: st, WebAuthn: wa, Origin: origin, ShareLinks: true, RequestLinks: true, MailConfirm: true,
-		PushOrigins: []string{pushOrigin}}
+		PushOrigins: []string{pushOrigin}, Witnesses: []crypto.Kid{testWitness.Kid()}}
 	if configure != nil {
 		configure(&cfg)
 	}
@@ -112,6 +112,7 @@ type client struct {
 	relay   symbolonv1connect.OrgRelayServiceClient
 	push    symbolonv1connect.PushServiceClient
 	access  symbolonv1connect.AccessServiceClient
+	tlog    symbolonv1connect.TransparencyServiceClient
 
 	genesisHash []byte
 }
@@ -139,6 +140,7 @@ func (c *client) connect() {
 	c.relay = symbolonv1connect.NewOrgRelayServiceClient(hc, c.e.srv.URL)
 	c.push = symbolonv1connect.NewPushServiceClient(hc, c.e.srv.URL)
 	c.access = symbolonv1connect.NewAccessServiceClient(hc, c.e.srv.URL)
+	c.tlog = symbolonv1connect.NewTransparencyServiceClient(hc, c.e.srv.URL)
 }
 
 // registerMachine registers a fresh machine for the client's account and returns its id and keys.

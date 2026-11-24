@@ -47,7 +47,7 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(srv.Close)
 	// The origin signed into every sign-in is the server's own URL, as SYMBOLON_ORIGIN is in production.
 	srv.Config.Handler = auth.Middleware(st, time.Now, api.NewHandler(api.Config{Store: st, WebAuthn: wa, Origin: srv.URL, ShareLinks: true, RequestLinks: true,
-		MailConfirm: true}))
+		MailConfirm: true, Witnesses: []crypto.Kid{e2eWitness.Kid()}}))
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
 	cl, err := client.New(client.Config{Server: srv.URL, RootCAs: pool})

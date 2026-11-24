@@ -91,7 +91,10 @@ var invariants = []struct{ name, sql string }{
 		          -- bounded purge, the mailer's claim and outcome (both only without an account or machine identity,
 		          -- executable only by app_mailer), the deletion trigger
 		          'share_access', 'send_share_link_code', 'send_request_link_code', 'request_code', 'queue_mail',
-		          'purge_mail_jobs', 'claim_mail', 'mail_result', 'mail_jobs_forget'])
+		          'purge_mail_jobs', 'claim_mail', 'mail_result', 'mail_jobs_forget',
+		          -- transparency log (spec/20): the trigger that logs account-log entries, the public reads of the
+		          -- head, the leaf hashes and the co-signatures (no leaf), the store of a checked co-signature
+		          'tlog_append', 'tlog_head', 'tlog_leaf_hashes', 'tlog_cosignatures', 'tlog_put_cosignature'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},
@@ -112,9 +115,10 @@ var invariants = []struct{ name, sql string }{
 		   -- audited attachment row, deletion only with the audited attachment, reads audited by
 		   -- fetch_attachment_chunk; a row trigger would jsonb-encode 1 MiB per chunk); push_delivery (delivery
 		   -- bookkeeping of a push subscription: no content, changes on every write and ping; the subscription
-		   -- itself is audited)
+		   -- itself is audited); tlog_leaves and tlog_tree (spec/20: append-only derivations of the audited
+		   -- account-log entries, written only by their trigger)
 		   and c.relname <> all (array['privileges', 'auth_challenges', 'recovery_fetches', 'proof_nonces', 'audit_log',
-		                               'access_log', 'attachment_chunks', 'push_delivery'])
+		                               'access_log', 'attachment_chunks', 'push_delivery', 'tlog_leaves', 'tlog_tree'])
 		   -- enabled row triggers calling app.audit() that together cover insert (4), delete (8), update (16)
 		   and coalesce((select bit_or(t.tgtype & 28) from pg_trigger t
 		                  where t.tgrelid = c.oid and not t.tgisinternal and t.tgenabled in ('O', 'A')

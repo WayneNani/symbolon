@@ -23,6 +23,8 @@ type Conn interface {
 	sync.AccessTransport
 	// Attachment chunks and the item purge (spec/04 §4.1, TR-5).
 	sync.AttachmentTransport
+	// TransparencyService (spec/20): tree head, leaves and consistency proofs.
+	sync.TransparencyTransport
 	// RevokeAuthority revokes an authority at the server and ends its sessions (05 §4 step 9, §6).
 	RevokeAuthority(ctx context.Context, authority logs.ID) error
 	// ListMachineRequests returns the open machine requests of the account (05 §10 step 2).

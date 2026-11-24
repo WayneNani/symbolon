@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/browserext"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -86,6 +87,20 @@ type App struct {
 	browser *browserHost // nil until ServeBrowser
 	// iconClient reaches the icon service (spec/19 IC-6); built on the first refresh.
 	iconClient *http.Client
+	secrets    *browserext.Limiter
+}
+
+// secretWindows bound the secrets that leave Go on a call of the UI: revealed and copied values, revealed diff and
+// submission values, new links (OI-78). A person stays far below them; a script injected into the webview that
+// iterates the bound methods is slowed to this pace.
+var secretWindows = []browserext.Window{{N: 60, D: time.Minute}, {N: 600, D: time.Hour}}
+
+// allowSecret counts a secret that is about to leave Go; past the limit it is refused with CodeQuota. a.mu is held.
+func (a *App) allowSecret() error {
+	if !a.secrets.Allow(a.cfg.Clock.Now()) {
+		return CodeQuota
+	}
+	return nil
 }
 
 // syncState is what getSyncStatus reports between syncs.
@@ -115,7 +130,8 @@ func New(cfg Config) *App {
 	if cfg.Storage == "" {
 		cfg.Storage = logs.StorageSoftware
 	}
-	a := &App{cfg: cfg, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout}}
+	a := &App{cfg: cfg, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout},
+		secrets: browserext.NewLimiter(secretWindows...)}
 	a.agent = newAgentHost(a)
 	return a
 }
@@ -281,13 +297,15 @@ func (a *App) options(ps crypto.Secret, name string) account.Options {
 // newSession opens the engine of a restored or just paired device.
 func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn) (*session, error) {
 	saved := d.Saved()
-	eng, err := sync.Open(sync.Config{Transport: conn, Store: a.syncStore(), StateKey: sk, Account: d,
+	g := &relayGuard{Conn: conn}
+	eng, err := sync.Open(sync.Config{Transport: g, Store: a.syncStore(), StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
 		Now: a.now})
 	if err != nil {
 		return nil, err
 	}
-	s := &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, favorites: map[key]bool{}}
+	s := &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
+		shown: map[logs.ID]map[logs.ID][]byte{}}
 	if err := s.loadFavorites(); err != nil {
 		return nil, err
 	}

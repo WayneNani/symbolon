@@ -59,6 +59,7 @@ type session struct {
 	d         *account.Device
 	eng       *sync.Engine
 	conn      Conn
+	guard     *relayGuard // the engine's transport: conn with the check of approved proposals (admin.go)
 	vaults    []*vaultInfo
 	entries   map[key]*entry
 	favorites map[key]bool
@@ -68,6 +69,8 @@ type session struct {
 	// icons is the opened icon file (spec/19 IC-11), loaded on first use; iconsRefreshed the last refresh (IC-8).
 	icons          *icons.Cache
 	iconsRefreshed time.Time
+	// shown holds, per org, the proposals the last admin view showed (their relay payloads): only those are approved.
+	shown map[logs.ID]map[logs.ID][]byte
 }
 
 // wipe drops the key material that this package holds itself (07 KS-5); the rest becomes unreachable with the

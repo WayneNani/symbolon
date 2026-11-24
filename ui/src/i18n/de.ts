@@ -1,5 +1,6 @@
 import { deBrowser } from './de-browser';
 import { deIcons } from './de-icons';
+import { deLinks } from './de-links';
 import { deSsh } from './de-ssh';
 
 /**
@@ -11,6 +12,7 @@ export const de = {
   ...deSsh,
   ...deBrowser,
   ...deIcons,
+  ...deLinks,
 
   'app.preview': 'Vorschau mit Beispieldaten – nicht für echte Geheimnisse',
   'app.loading': 'Wird geladen …',
@@ -70,7 +72,7 @@ export const de = {
   'error.cancelled': 'Abgebrochen.',
   'error.unlock-failed': 'Entsperren fehlgeschlagen. Bitte erneut versuchen.',
   'error.withheld': 'Der Server hat Daten zurückgehalten, die vorhanden sein müssten. Es wurde nichts übernommen.',
-  'error.quota': 'Der Speicherplatz für Anhänge auf dem Server ist aufgebraucht.',
+  'error.quota': 'Ein Limit ist erreicht: zu viele Abrufe in kurzer Zeit (später erneut versuchen) oder der Speicherplatz für Anhänge auf dem Server ist aufgebraucht.',
   'error.unknown': 'Etwas ist schiefgegangen.',
 
   'nav.label': 'Tresore und Bereiche',
@@ -211,6 +213,16 @@ export const de = {
 
   'confirm.cancel': 'Abbrechen',
 
+  'history.version.files': 'Anhänge von Version {rev}',
+  'history.version.noFiles': 'Diese Version hat keine Anhänge.',
+  'history.version.save': 'Speichern',
+  'history.version.saveLabel': '{name} aus dieser Version speichern',
+  'history.version.saved': '{name} gespeichert',
+  'history.restore': 'Diese Version wiederherstellen',
+  'history.restore.title': 'Version {rev} wiederherstellen?',
+  'history.restore.body':
+    'Ihr Inhalt wird als neue Version gespeichert, mit ihren Anhängen. Die heutige Version bleibt im Verlauf und lässt sich ebenso zurückholen.',
+  'history.restored': 'Version {rev} wiederhergestellt',
   'history.title': 'Verlauf von „{title}“',
   'history.description':
     'Die Versionen werden auf diesem Gerät geprüft und verglichen. Geheime Werte bleiben verborgen, bis du sie zeigst.',

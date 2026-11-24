@@ -115,6 +115,9 @@ func (b *Bindings) GetItem(itemID string) (ItemDetail, error) {
 // RevealField returns the value of one field, on an explicit user action.
 func (b *Bindings) RevealField(itemID, fieldID string) (string, error) {
 	return on(b, func(_ context.Context, s *session) (string, error) {
+		if err := b.app.allowSecret(); err != nil {
+			return "", err
+		}
 		f, err := s.field(itemID, fieldID)
 		return f.Value, err
 	})
@@ -123,6 +126,9 @@ func (b *Bindings) RevealField(itemID, fieldID string) (string, error) {
 // CopyField writes one field value to the clipboard and clears it after the timeout.
 func (b *Bindings) CopyField(itemID, fieldID string) (CopyResult, error) {
 	return on(b, func(_ context.Context, s *session) (CopyResult, error) {
+		if err := b.app.allowSecret(); err != nil {
+			return CopyResult{}, err
+		}
 		f, err := s.field(itemID, fieldID)
 		if err != nil {
 			return CopyResult{}, err
@@ -148,6 +154,9 @@ func (b *Bindings) GetTotpCode(itemID string) (TotpCode, error) {
 // CopyTotpCode copies the current TOTP code.
 func (b *Bindings) CopyTotpCode(itemID string) (CopyResult, error) {
 	return on(b, func(_ context.Context, s *session) (CopyResult, error) {
+		if err := b.app.allowSecret(); err != nil {
+			return CopyResult{}, err
+		}
 		c, err := s.totp(itemID, b.app.cfg.Clock.Now())
 		if err != nil {
 			return CopyResult{}, err
@@ -268,6 +277,9 @@ func (b *Bindings) GetDiff(itemID string, fromRev, toRev uint64) ([]DiffEntry, e
 // RevealDiffValue returns the values of one secret change, on an explicit user action.
 func (b *Bindings) RevealDiffValue(itemID string, fromRev, toRev uint64, entryID string) (DiffValues, error) {
 	return on(b, func(ctx context.Context, s *session) (DiffValues, error) {
+		if err := b.app.allowSecret(); err != nil {
+			return DiffValues{}, err
+		}
 		return s.revealDiff(ctx, itemID, fromRev, toRev, entryID)
 	})
 }

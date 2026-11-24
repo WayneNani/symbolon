@@ -26,6 +26,7 @@
 
 import type { BrowserBackend } from './browser-types';
 import type { IconBackend } from './icon-types';
+import type { LinksBackend } from './links-types';
 import type { SshAgentBackend } from './ssh-types';
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
@@ -477,6 +478,16 @@ export interface VaultBackend {
    * passkey entries, whose values are never shown.
    */
   revealDiffValue(itemId: string, fromRev: number, toRev: number, entryId: string): Promise<{ old: string | null; new: string | null }>;
+  /**
+   * Writes the content of an older verified version as a new version of the live item (spec 04 HI-8): its
+   * attachments are carried over, the history stays. Rejects "withheld" for a version the server withholds and
+   * "invalid" for the current version or a read-only vault. The UI asks first.
+   */
+  restoreVersion(itemId: string, rev: number): Promise<void>;
+  /** The attachments of a verified version (HI-9); no file contents. */
+  getVersionAttachments(itemId: string, rev: number): Promise<AttachmentView[]>;
+  /** Like saveAttachment, for an attachment of a verified older version (HI-9, AT-10). */
+  saveVersionAttachment(itemId: string, rev: number, attachmentId: string): Promise<boolean>;
 
   getSecurityReport(): Promise<SecurityReport>;
   resolveAlert(alertId: string, decision: AlertDecision): Promise<void>;
@@ -489,9 +500,11 @@ export interface VaultBackend {
   readonly icons?: IconBackend | undefined;
   /**
    * Administration of the orgs the account owns or administers (spec/13 §4, AV-7). Optional: a host without it (the
-   * extension, the desktop app until OI-111) shows no admin screen.
+   * extension) shows no admin screen.
    */
   readonly admin?: AdminBackend | undefined;
+  /** Request links and share links (links-types.ts). Optional like `ssh`. */
+  readonly links?: LinksBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */

@@ -1,6 +1,8 @@
 import methods from './desktop-methods.json';
+import { WailsAdmin } from './wails-admin';
 import { WailsBrowser } from './wails-browser';
 import { WailsIcons } from './wails-icons';
+import { WailsLinks } from './wails-links';
 import { WailsSsh } from './wails-ssh';
 import {
   BackendError,
@@ -73,6 +75,10 @@ export class WailsBackend implements VaultBackend {
   readonly browser: WailsBrowser;
   /** Website icons (AP 3.11, spec/19). */
   readonly icons: WailsIcons;
+  /** Org administration (spec/13 §4, OI-111). */
+  readonly admin: WailsAdmin;
+  /** Request links and share links (OI-170, OI-75). */
+  readonly links: WailsLinks;
 
   constructor(
     private readonly bound: Bound,
@@ -85,6 +91,8 @@ export class WailsBackend implements VaultBackend {
     this.ssh = new WailsSsh((method, ...args) => this.call(method, ...args), events);
     this.browser = new WailsBrowser((method, ...args) => this.call(method, ...args), events);
     this.icons = new WailsIcons((method, ...args) => this.call(method, ...args));
+    this.admin = new WailsAdmin((method, ...args) => this.call(method, ...args));
+    this.links = new WailsLinks((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {
@@ -204,6 +212,15 @@ export class WailsBackend implements VaultBackend {
     entryId: string,
   ): Promise<{ old: string | null; new: string | null }> {
     return this.call('RevealDiffValue', itemId, fromRev, toRev, entryId);
+  }
+  restoreVersion(itemId: string, rev: number): Promise<void> {
+    return this.call('RestoreVersion', itemId, rev);
+  }
+  getVersionAttachments(itemId: string, rev: number): Promise<AttachmentView[]> {
+    return this.call('GetVersionAttachments', itemId, rev);
+  }
+  saveVersionAttachment(itemId: string, rev: number, attachmentId: string): Promise<boolean> {
+    return this.call('SaveVersionAttachment', itemId, rev, attachmentId);
   }
   getSecurityReport(): Promise<SecurityReport> {
     return this.call('GetSecurityReport');

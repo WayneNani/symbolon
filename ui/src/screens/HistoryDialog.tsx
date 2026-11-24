@@ -11,18 +11,23 @@ import { useI18n, type I18n, type MessageKey } from '../i18n';
 import { cn } from '../lib/cn';
 import { useAsync } from '../lib/useAsync';
 import { useReveal } from '../lib/useReveal';
+import { VersionActions } from './VersionActions';
 
 export interface HistoryDialogProps {
   item: ItemDetail;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The item's vault is writable: an older version can be restored (HI-8). */
+  writable: boolean;
+  /** Called after a version was restored. */
+  onRestored: () => void;
 }
 
 /**
  * The verified versions of an item and the changes from a chosen older version to the current one (spec 04 §6).
  * The backend computes the diff; secret values arrive masked and are revealed per entry only on request (HI-7).
  */
-export function HistoryDialog({ item, open, onOpenChange }: HistoryDialogProps) {
+export function HistoryDialog({ item, open, onOpenChange, writable, onRestored }: HistoryDialogProps) {
   const { t } = useI18n();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -33,7 +38,7 @@ export function HistoryDialog({ item, open, onOpenChange }: HistoryDialogProps) 
           className="w-[min(720px,calc(100vw-32px))]"
         >
           {/* Keyed by the version count: a new version (edit, attachment) reloads the history. */}
-          <History key={item.versions} itemId={item.id} />
+          <History key={item.versions} itemId={item.id} writable={writable} onRestored={onRestored} />
           <div className="flex justify-end border-t border-line px-[18px] py-3">
             <DialogClose asChild>
               <Button>{t('history.close')}</Button>
@@ -45,7 +50,7 @@ export function HistoryDialog({ item, open, onOpenChange }: HistoryDialogProps) 
   );
 }
 
-function History({ itemId }: { itemId: string }) {
+function History({ itemId, writable, onRestored }: { itemId: string; writable: boolean; onRestored: () => void }) {
   const backend = useBackend();
   const load = useCallback(() => backend.getHistory(itemId), [backend, itemId]);
   const { state, reload } = useAsync(load);
@@ -53,12 +58,22 @@ function History({ itemId }: { itemId: string }) {
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-[18px] py-3.5">
       {state.status === 'loading' && <LoadingState />}
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
-      {state.status === 'ok' && <Versions itemId={itemId} history={state.data} />}
+      {state.status === 'ok' && <Versions itemId={itemId} history={state.data} writable={writable} onRestored={onRestored} />}
     </div>
   );
 }
 
-function Versions({ itemId, history }: { itemId: string; history: ItemHistory }) {
+function Versions({
+  itemId,
+  history,
+  writable,
+  onRestored,
+}: {
+  itemId: string;
+  history: ItemHistory;
+  writable: boolean;
+  onRestored: () => void;
+}) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<number | null>(null);
   const current = history.versions.find((version) => version.current)?.rev ?? 0;
@@ -114,7 +129,10 @@ function Versions({ itemId, history }: { itemId: string; history: ItemHistory })
         <p className="m-0 text-sm text-muted">{t('history.pick')}</p>
       ) : (
         // Keyed by the pair: choosing another version drops every revealed value.
-        <Diff key={selected} itemId={itemId} fromRev={selected} toRev={current} />
+        <>
+          <Diff key={selected} itemId={itemId} fromRev={selected} toRev={current} />
+          <VersionActions key={`actions-${String(selected)}`} itemId={itemId} rev={selected} writable={writable} onRestored={onRestored} />
+        </>
       )}
     </>
   );

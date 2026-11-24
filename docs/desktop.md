@@ -137,6 +137,37 @@ Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon/browser.sock` f
 „Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie. Jede Sperre der App beendet alle
 Verbindungen der Erweiterungen.
 
+## Verlauf (OI-61)
+
+Der Verlauf eines Eintrags vergleicht eine ältere Version mit der aktuellen, speichert Anhänge der älteren Version
+(geprüft wie aktuelle Anhänge, AT-10) und stellt sie nach Rückfrage als neue Version wieder her (HI-8; ihre Anhänge
+kommen mit, der Verlauf bleibt). Hat ein anderes Gerät inzwischen geschrieben, lehnt die App ab, und die Ansicht lädt
+neu.
+
+## Anfragen und Links (OI-170)
+
+Die Seitenleiste „Anfragen und Links“ zeigt den **Eingang** der Anfrage-Links (spec/18): Einsendungen sind nicht
+bestätigt (jeder mit dem Link kann etwas schicken), Steuer- und Richtungszeichen erscheinen als `\uXXXX`, verborgene
+Werte nur nach „Zeigen“ (30 s, wie im Eintrag). „Übernehmen“ legt nach Rückfrage einen neuen Eintrag im Zieltresor an
+und löscht die Einsendung beim Server, „Verwerfen“ löscht sie ohne Übernahme; doppelte (vom Server wiederholte) und
+beschädigte Einsendungen sind markiert. Darunter: Anfrage-Links anlegen (Zweck, Felder, Zieltresor, Gültigkeit,
+Anzahl, optional Passwort) und widerrufen, Freigabe-Links widerrufen. Einen **Freigabe-Link** legt „Per Link teilen“
+in der Ansicht eines Eintrags an (gewählte Felder, Adressen, Notizen; nie TOTP-Geheimnis oder Passkey; ein privater
+SSH-Schlüssel erst nach eigener Bestätigung; die Richtlinie einer Organisation gilt, PO-6). Ein neuer Link enthält
+seinen Schlüssel: Die App kopiert ihn in die Zwischenablage (nach 30 s geleert) und zeigt ihn nie in der Oberfläche.
+Aufdecken, Kopieren und neue Links sind zusammen auf 60 pro Minute und 600 pro Stunde begrenzt (`quota`, OI-78).
+
+## Organisation verwalten (OI-111)
+
+Ist das Konto Owner oder Admin einer Organisation, zeigt die Seitenleiste „Organisation verwalten“ (spec/13 §4):
+Quorum und Richtlinie, Vorschläge mit Zustimmen, Zurückziehen und „Im Log abbrechen“ (jeweils erst nach einem
+Bestätigungsdialog mit der entschlüsselten Änderung), Mitglieder mit Pin-Zustand und Geräten aus ihren geprüften
+Konto-Logs, Einladungen (Hinweis des Servers) und die Zugriffsmatrix der Org-Tresore, die die App synchronisiert. Die
+Namen der Organisationen und Kontakte kommen aus den Verzeichniseinträgen der CLI im persönlichen Tresor.
+Zugestimmt wird nur einem Vorschlag, den die letzte Ansicht gezeigt hat, und nur solange das Relay genau diesen
+Vorschlag ausliefert: Tauscht der Server die Änderung unter derselben Id aus, unterschreibt die App nichts
+(`integrity`). Vorschlagen, Aufnehmen, Entfernen und Offboarding bleiben bei der CLI (`symbolon org …`).
+
 ## Sicherheitsmodell
 
 - **Ein gebundenes Objekt**, `vaultapp.Bindings`, mit genau den Methoden des UI-Vertrags (Golden-Test). Keine Methode
@@ -163,8 +194,9 @@ Verbindungen der Erweiterungen.
   `vaultapp.Bindings` weiter (Liste per Reflexion aus dem Typ, dieselbe Oberfläche wie der Golden-Test)
   (`desktop/guard_linux.c`, `shell.AllowMessage`); Blockiertes steht ohne Inhalt in stderr. Findet die Hülle den
   Handler von Wails nicht (etwa nach einer Änderung in Wails), beendet sich die App mit einem Fehler, statt die Webview
-  ungefiltert laufen zu lassen (`TestGuardFailsClosed`). Offen: eine Ratenbegrenzung
-  für Aufdecken und Kopieren, falls doch Skript eingeschleust wird.
+  ungefiltert laufen zu lassen (`TestGuardFailsClosed`). Werte, die Go auf einen Aufruf hin verlassen (Aufdecken,
+  Kopieren, Werte aus Verlauf und Anfragen, neue Links), sind auf 60 pro Minute und 600 pro Stunde begrenzt; ein
+  eingeschleustes Skript wird dadurch gebremst, aber nicht aufgehalten.
 - **Prozess:** nicht dumpbar und ohne Core-Dateien (`PR_SET_DUMPABLE` 0, `RLIMIT_CORE` 0, spec/09 SA-21) ab dem
   Start; das schützt den entsperrten Tresor und die Schlüssel des Agenten vor `ptrace` durch denselben Nutzer.
 - **Kein Wartungsschreiben**: Die App führt keine Konto-Rotation, kein Re-Anchoring und keine offenen Teilen-Schritte

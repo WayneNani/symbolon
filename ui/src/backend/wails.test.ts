@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import methods from './desktop-methods.json';
 import type { BrowserBackend } from './browser-types';
 import type { IconBackend } from './icon-types';
+import type { LinksBackend } from './links-types';
+import type { AdminBackend } from './types';
 import type { SshAgentBackend } from './ssh-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
@@ -57,6 +59,9 @@ const cases: [keyof VaultBackend, string, unknown[]][] = [
   ['getHistory', 'GetHistory', ['i']],
   ['getDiff', 'GetDiff', ['i', 0, 1]],
   ['revealDiffValue', 'RevealDiffValue', ['i', 0, 1, 'e']],
+  ['restoreVersion', 'RestoreVersion', ['i', 1]],
+  ['getVersionAttachments', 'GetVersionAttachments', ['i', 1]],
+  ['saveVersionAttachment', 'SaveVersionAttachment', ['i', 1, 'a']],
   ['getSecurityReport', 'GetSecurityReport', []],
   ['resolveAlert', 'ResolveAlert', ['a', 'confirm']],
 ];
@@ -90,17 +95,54 @@ const iconCases: [keyof IconBackend, string, unknown[]][] = [
   ['refresh', 'RefreshIcons', []],
 ];
 
+/** The AdminBackend methods (OI-111) and the arguments each one passes through. */
+const adminCases: [keyof AdminBackend, string, unknown[]][] = [
+  ['listOrgs', 'ListOrgs', []],
+  ['getOrgAdmin', 'GetOrgAdmin', ['o']],
+  ['approveProposal', 'ApproveProposal', ['o', 'p']],
+  ['withdrawProposal', 'WithdrawProposal', ['o', 'p', true]],
+];
+
+/** The LinksBackend methods (OI-170) and the arguments each one passes through. */
+const linksCases: [keyof LinksBackend, string, unknown[]][] = [
+  ['listRequestLinks', 'ListRequestLinks', []],
+  ['createRequestLink', 'CreateRequestLink', [{ purpose: 'p' }]],
+  ['revokeRequestLink', 'RevokeRequestLink', ['r']],
+  ['getRequestInbox', 'GetRequestInbox', []],
+  ['revealSubmissionValue', 'RevealSubmissionValue', ['r', 1, 0]],
+  ['acceptSubmission', 'AcceptSubmission', ['r', 1, null]],
+  ['discardSubmission', 'DiscardSubmission', ['r', 1]],
+  ['listShareLinks', 'ListShareLinks', []],
+  ['createShareLink', 'CreateShareLink', ['i', { urls: true }]],
+  ['revokeShareLink', 'RevokeShareLink', ['s']],
+];
+
+/** Every Go method the sub-backends call. */
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases].flatMap((list) => list.map((c) => c[1]));
+
 describe('WailsBackend', () => {
   it('covers exactly the Go binding surface', () => {
-    expect(
-      [...cases, ...sshCases, ...browserCases, ...iconCases].map((c) => c[1]).sort(),
-    ).toEqual([...DESKTOP_METHODS].sort());
+    expect([...surface].sort()).toEqual([...DESKTOP_METHODS].sort());
+  });
+
+  it.each(linksCases)('links.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const links = new WailsBackend(bound, noEvents).links as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(links[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
   });
 
   it.each(iconCases)('icons.%s calls %s with its arguments', async (method, goName, args) => {
     const { bound, calls } = fakeBound();
     const icons = new WailsBackend(bound, noEvents).icons as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(icons[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(adminCases)('admin.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const admin = new WailsBackend(bound, noEvents).admin as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(admin[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

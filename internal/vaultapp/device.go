@@ -148,6 +148,22 @@ type Conn interface {
 	sync.Transport
 	sync.AttachmentTransport
 	sync.PushTransport
+	// CreateShareLink stores a share link of the account (spec/08 §5).
+	CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier []byte) error
+	// ListShareLinks returns the account's share links as the server reports them.
+	ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error)
+	// RevokeShareLink ends a share link of the account at the server.
+	RevokeShareLink(ctx context.Context, id logs.ID) error
+	// CreateRequestLink stores a request link of the account (spec/18 §7).
+	CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state []byte) error
+	// ListRequestLinks returns the account's request links as the server reports them.
+	ListRequestLinks(ctx context.Context) ([]client.RequestLinkInfo, error)
+	// RequestInbox returns the stored state of a request link and its pending submissions.
+	RequestInbox(ctx context.Context, id logs.ID) ([]byte, []client.RequestSubmission, error)
+	// DeleteRequestSubmission removes one pending submission.
+	DeleteRequestSubmission(ctx context.Context, id logs.ID, seq uint32) error
+	// RevokeRequestLink ends a request link of the account at the server.
+	RevokeRequestLink(ctx context.Context, id logs.ID) error
 }
 
 // Connector is how the app reaches a server. NewClientConnector wires core/client; tests wire the memserver.

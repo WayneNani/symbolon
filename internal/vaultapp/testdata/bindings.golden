@@ -1,14 +1,19 @@
 # methods
+AcceptSubmission(string, int, *string) (string, error)
 AddAttachment(string) (*AttachmentView, error)
 AnswerBrowserPairing(string, string) (BrowserPairingAnswer, error)
 AnswerSshConfirmation(string, string) (error)
+ApproveProposal(string, string) (ApprovalResult, error)
 AwaitPairing() (error)
 CancelPairing() (error)
 CopyField(string, string) (CopyResult, error)
 CopySshPublicKey(string) (CopyResult, error)
 CopyTotpCode(string) (CopyResult, error)
 CreateItem(string, ItemDraft) (string, error)
+CreateRequestLink(RequestLinkDraft) (CreatedLink, error)
+CreateShareLink(string, ShareLinkDraft) (CreatedLink, error)
 DenyBrowserPairing(string) (error)
+DiscardSubmission(string, int) (error)
 GeneratePassword() (string, error)
 GetAppInfo() (AppInfo, error)
 GetBrowserPairing() (*BrowserPairingRequest, error)
@@ -18,7 +23,9 @@ GetIconSettings() (IconSettings, error)
 GetItem(string) (ItemDetail, error)
 GetItemIcons([]string) (ItemIcons, error)
 GetLockState() (string, error)
+GetOrgAdmin(string) (OrgAdminView, error)
 GetOverview() (Overview, error)
+GetRequestInbox() ([]RequestInboxView, error)
 GetSecurityReport() (SecurityReport, error)
 GetSetup() (Setup, error)
 GetSshAgent() (SSHAgentStatus, error)
@@ -27,8 +34,12 @@ GetSshKey(string) (SSHKeyInfo, error)
 GetSshLog() ([]SSHLogEntry, error)
 GetSyncStatus() (SyncStatus, error)
 GetTotpCode(string) (TotpCode, error)
+GetVersionAttachments(string, uint64) ([]AttachmentView, error)
 ListBrowserExtensions() ([]BrowserExtension, error)
 ListItems(ListQuery) ([]ItemSummary, error)
+ListOrgs() ([]OrgSummary, error)
+ListRequestLinks() ([]RequestLinkView, error)
+ListShareLinks() ([]ShareLinkView, error)
 ListTrash() ([]TrashedItem, error)
 Lock() (error)
 MoveToTrash(string) (error)
@@ -39,9 +50,14 @@ RemoveAttachment(string, string) (error)
 RemoveBrowserExtension(string) (error)
 ResolveAlert(string, string) (error)
 RestoreItem(string) (error)
+RestoreVersion(string, uint64) (error)
 RevealDiffValue(string, uint64, uint64, string) (DiffValues, error)
 RevealField(string, string) (string, error)
+RevealSubmissionValue(string, int, int) (string, error)
+RevokeRequestLink(string) (error)
+RevokeShareLink(string) (error)
 SaveAttachment(string, string) (bool, error)
+SaveVersionAttachment(string, uint64, string) (bool, error)
 SetFavorite(string, bool) (error)
 SetIconSettings(IconSettings) (error)
 SetSshAgentEnabled(bool) (error)
@@ -50,21 +66,26 @@ StartPairing(PairingRequest) (PairingCode, error)
 SyncNow() (SyncStatus, error)
 Unlock() (error)
 UpdateItem(string, ItemDraft) (error)
+WithdrawProposal(string, string, bool) (error)
 
 # shapes (JSON field: type; * = null allowed)
+AccessPrincipal {name: string, role: string, orgMember: bool}
 AppInfo {platform: string, unlockMethod: string, preview: bool}
+ApprovalResult {appended: bool, approvals: number, threshold: number}
 AttachmentView {id: string, name: string, mediaType: string, size: number}
 BreachCheck {status: string, checked: number, total: number}
 BrowserExtension {id: string, browser: string, caller: string, created: string}
 BrowserPairingAnswer {paired: bool, code: string, triesLeft: number}
 BrowserPairingRequest {id: string, browser: string, caller: string, program: string, triesLeft: number, expiresAt: string}
 CopyResult {clearsAfterSeconds: number}
+CreatedLink {id: string, expiresAt: string, clearsAfterSeconds: number}
 DeviceView {id: string, name: string, kind: string, keyStorage: string, current: bool, lastSeen: *string, status: string}
 DiffEntry {id: string, path: string, fieldKind: *string, label: *string, kind: string, secret: bool, old: *string, new: *string}
 DiffValues {old: *string, new: *string}
 DraftField {id: *string, kind: string, label: *string, value: *string}
 FieldView {id: string, kind: string, label: *string, concealed: bool, value: *string}
 IconSettings {enabled: bool, service: string}
+InvitationView {id: string, state: string, account: *string}
 ItemDetail {id: string, vaultId: string, type: *string, title: string, urls: []string, fields: []FieldView, notes: *string, tags: []string, totp: *TotpView, passkey: *PasskeyView, attachments: []AttachmentView, favorite: bool, sharing: SharingState, versions: number, lastModified: Modification}
 ItemDraft {type: string, title: string, urls: []string, fields: []DraftField, notes: string, tags: []string, totpSecret: *string}
 ItemHistory {versions: []VersionSummary, withheld: bool}
@@ -72,11 +93,22 @@ ItemSummary {id: string, vaultId: string, type: *string, title: string, subtitle
 ListQuery {scope: ListScope, text: string, filter: string}
 ListScope {kind: string, vaultId,omitempty: string}
 Modification {by: string, device: string, at: *string}
+OrgAdminView {org: OrgSummary, policy: OrgPolicyView, members: []OrgMemberView, invitations: []InvitationView, proposals: []ProposalView, access: []VaultAccessView}
+OrgMemberView {accountId: string, name: string, role: string, pin: string, hardwareDevices: number, softwareDevices: number, passkeys: number, recoveryCodes: number}
+OrgPolicyView {threshold: number, admins: number, settings: PolicySettings, supported: bool, unknownKeys: []string}
+OrgSummary {id: string, name: string, myRole: string}
 Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number}
 PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
+PolicySettings {shareLinks: string, shareLinkMaxDays: number, shareLinkMaxViews: number, minClient: number, deviceStorage: string, sshConfirm: bool, breachCheck: bool, export: bool, adminAccess: bool}
+ProposalChange {kind: string, member,omitempty: *string, role,omitempty: *string, threshold,omitempty: *number, settings,omitempty: *PolicySettings, type,omitempty: *string}
+ProposalView {id: string, status: string, change: *ProposalChange, approvers: []string, threshold: number, forged: number, expiresAt: *string, approvedByMe: bool}
 RecoveryCodes {remaining: number, total: number}
+RequestFieldDraft {name: string, concealed: bool}
+RequestInboxView {requestId: string, purpose: string, vaultId: string, vaultName: *string, writable: bool, submissions: []SubmissionView}
+RequestLinkDraft {purpose: string, fields: []RequestFieldDraft, vaultId: string, expiresHours: number, maxSubmissions: number, password: *string}
+RequestLinkView {id: string, state: string, purpose: *string, vaultId: *string, vaultName: *string, createdAt: string, expiresAt: string, maxSubmissions: number, submissions: number, pending: number, failed: number}
 SSHAgentStatus {available: bool, enabled: bool, running: bool, socket: *string, problem: *string, loadedKeys: number}
 SSHConfirmation {id: string, title: string, comment: string, fingerprint: string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, unbound: bool, program: string, expiresAt: string}
 SSHKeyInfo {keyType: string, fingerprint: string, publicKey: string, comment: string, problem: *string, available: bool, load: string, lifetimeMinutes: number, onDemand: bool, loaded: bool, confirm: bool}
@@ -87,10 +119,15 @@ SecurityEvent {id: string, kind: string, subject: string, at: string, isNew: boo
 SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}
 SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, alerts: []SecurityAlert, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
 Setup {kind: string, keyStore: *string, code: *string}
+ShareLinkDraft {fieldIds: []string, urls: bool, notes: bool, title: *string, expiresHours: number, maxViews: number, password: *string, allowPrivateKey: bool}
+ShareLinkView {id: string, state: string, createdAt: string, expiresAt: string, maxViews: number, views: number, lastViewAt: *string, failed: number}
 SharingState {kind: string, members,omitempty: *number}
+SubmissionField {name: string, concealed: bool, value: *string}
+SubmissionView {seq: number, receivedAt: string, duplicateOf: *number, damaged: bool, fields: []SubmissionField}
 SyncStatus {state: string, lastSync: *string, problem: *string, device: string, failedVaults: []string, maintenancePending: bool}
 TotpCode {code: string, period: number, validUntil: number}
 TotpView {issuer: *string, account: *string}
 TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}
+VaultAccessView {vaultId: string, vaultName: string, principals: []AccessPrincipal}
 VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool}
 VersionSummary {rev: number, by: string, change: string, changedPaths: []string, current: bool}

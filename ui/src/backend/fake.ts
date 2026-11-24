@@ -2,6 +2,7 @@ import { FakeBrowser } from './fake-browser';
 import { FakeIcons } from './fake-icons';
 import { FakeSsh } from './fake-ssh';
 import { FakeAdmin, sampleOrgs } from './fake-admin';
+import { FakeLinks } from './fake-links';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
 import type { IconSettings } from './icon-types';
@@ -61,6 +62,8 @@ export interface FakeOptions {
    * settings start the fake with that icon setting.
    */
   icons?: boolean | IconSettings;
+  /** Request links and share links (LinksBackend); false leaves them out. Default true. */
+  links?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -95,6 +98,8 @@ export class FakeBackend implements VaultBackend {
   readonly browser: FakeBrowser | undefined;
   /** Website icons (spec/19), off unless the options switch them on; generated icons, no network. */
   readonly icons: FakeIcons | undefined;
+  /** Request links and share links with samples, unless the options leave them out. */
+  readonly links: FakeLinks | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -136,6 +141,14 @@ export class FakeBackend implements VaultBackend {
         : new FakeIcons(
             () => this.live().map((item) => item.detail),
             typeof options.icons === 'object' ? options.icons : undefined,
+          );
+    this.links =
+      options.links === false
+        ? undefined
+        : new FakeLinks(
+            () => this.state === 'locked',
+            this.now,
+            (vaultId) => this.data.vaults.find((v) => v.id === vaultId)?.name ?? null,
           );
     this.sync = {
       state: 'ok',
@@ -508,6 +521,44 @@ export class FakeBackend implements VaultBackend {
         throw new BackendError('invalid', 'never revealed');
       }
       return { old: entry.old, new: entry.new };
+    });
+  }
+
+  restoreVersion(itemId: string, rev: number): Promise<void> {
+    return this.call('restoreVersion', true, () => {
+      const item = this.writable(itemId);
+      if (rev === item.history.length) {
+        throw new BackendError('invalid', 'the current version');
+      }
+      const old = this.version(item, rev);
+      this.apply(item, {
+        type: old.type ?? 'note',
+        title: old.title,
+        urls: [...old.urls],
+        fields: old.fields.map((f) => ({ id: null, kind: f.kind, label: f.label, value: f.value })),
+        notes: old.notes ?? '',
+        tags: [...old.tags],
+        totpSecret: old.totp ?? undefined,
+      });
+      item.detail.attachments = old.attachments.map((a) => ({ ...a }));
+      this.record(item, 'changed');
+    });
+  }
+
+  getVersionAttachments(itemId: string, rev: number): Promise<AttachmentView[]> {
+    return this.call('getVersionAttachments', true, () => this.version(this.find(itemId), rev).attachments.map((a) => ({ ...a })));
+  }
+
+  saveVersionAttachment(itemId: string, rev: number, attachmentId: string): Promise<boolean> {
+    return this.call('saveVersionAttachment', true, () => {
+      if (!this.version(this.find(itemId), rev).attachments.some((a) => a.id === attachmentId)) {
+        throw new BackendError('not-found');
+      }
+      if (this.cancelDialogs) {
+        return false;
+      }
+      this.saved.push({ itemId, attachmentId });
+      return true;
     });
   }
 

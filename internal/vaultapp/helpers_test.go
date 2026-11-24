@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -143,6 +144,17 @@ type memNet struct {
 	logTamper func([][]byte) [][]byte
 	onGossip  func() error
 	notReady  bool
+	// relayTamper rewrites the proposals the relay lists (a lying server, 13 QR-8).
+	relayTamper func([]sync.RelayedProposal) []sync.RelayedProposal
+	// relayErr and inviteErr fail the relay listing and the invitation listing.
+	relayErr, inviteErr error
+	// stateTamper and subsTamper rewrite a request's state and its submissions (a lying server, 18 §6).
+	stateTamper func([]byte) []byte
+	// deleteErr fails the deletion of request submissions.
+	deleteErr error
+	// hideLog makes the server refuse the account log of this account.
+	hideLog    logs.ID
+	subsTamper func([]client.RequestSubmission) []client.RequestSubmission
 }
 
 func (n *memNet) Anonymous(context.Context, string) (sync.Transport, error) {
@@ -217,6 +229,9 @@ func (c *memConn) hit() error {
 func (c *memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {
 	if err := c.hit(); err != nil {
 		return nil, err
+	}
+	if id.ID == c.n.hideLog {
+		return nil, sync.ErrNotFound
 	}
 	raw, err := c.Session.GetLog(ctx, id, from)
 	if c.n.logTamper != nil {
@@ -585,4 +600,119 @@ func wantCode(t testing.TB, err error, c Code) {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+func (c *memConn) ListOrgProposals(ctx context.Context, org logs.ID) ([]sync.RelayedProposal, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	if c.n.relayErr != nil {
+		return nil, c.n.relayErr
+	}
+	list, err := c.Session.ListOrgProposals(ctx, org)
+	if c.n.relayTamper != nil {
+		list = c.n.relayTamper(list)
+	}
+	return list, err
+}
+
+func (c *memConn) ListOrgInvites(ctx context.Context, org logs.ID) ([]sync.OrgInvite, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	if c.n.inviteErr != nil {
+		return nil, c.n.inviteErr
+	}
+	return c.Session.ListOrgInvites(ctx, org)
+}
+
+// Share and request links (spec/08, spec/18) in the types of core/client, as the CLI's harness adapts them.
+
+func (c *memConn) CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier []byte) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.CreateShareLink(ctx, id, meta, blob, verifier)
+}
+
+func (c *memConn) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	list, err := c.Session.ListShareLinks(ctx)
+	var out []client.ShareLinkInfo
+	for _, l := range list {
+		var views []time.Time
+		for _, v := range l.Views {
+			views = append(views, time.Unix(int64(v), 0)) //nolint:gosec // test times
+		}
+		out = append(out, client.ShareLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0), //nolint:gosec // test times
+			Expires: time.Unix(int64(l.Expires), 0), MaxViews: uint32(l.MaxViews), Views: views, //nolint:gosec // test values
+			Failed: uint32(l.Failed), State: l.State}) //nolint:gosec // test values
+	}
+	return out, err
+}
+
+func (c *memConn) RevokeShareLink(ctx context.Context, id logs.ID) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.RevokeShareLink(ctx, id)
+}
+
+func (c *memConn) CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state []byte) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.CreateRequestLink(ctx, id, terms, blob, verifier, state)
+}
+
+func (c *memConn) ListRequestLinks(ctx context.Context) ([]client.RequestLinkInfo, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	list, err := c.Session.ListRequestLinks(ctx)
+	var out []client.RequestLinkInfo
+	for _, l := range list {
+		out = append(out, client.RequestLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0), //nolint:gosec // test times
+			Expires: time.Unix(int64(l.Expires), 0), MaxSubmissions: uint32(l.MaxSubmissions), //nolint:gosec // test values
+			Submissions: uint32(l.Submissions), Pending: uint32(l.Pending), Failed: uint32(l.Failed), State: l.State}) //nolint:gosec // test values
+	}
+	return out, err
+}
+
+func (c *memConn) RequestInbox(ctx context.Context, id logs.ID) ([]byte, []client.RequestSubmission, error) {
+	if err := c.hit(); err != nil {
+		return nil, nil, err
+	}
+	state, subs, err := c.Session.RequestInbox(ctx, id)
+	if c.n.stateTamper != nil {
+		state = c.n.stateTamper(state)
+	}
+	var out []client.RequestSubmission
+	for _, s := range subs {
+		out = append(out, client.RequestSubmission{Seq: uint32(s.Seq), Received: time.Unix(int64(s.Received), 0), //nolint:gosec // test values
+			Enc: s.Enc, Ct: s.Ct})
+	}
+	if c.n.subsTamper != nil {
+		out = c.n.subsTamper(out)
+	}
+	return state, out, err
+}
+
+func (c *memConn) DeleteRequestSubmission(ctx context.Context, id logs.ID, seq uint32) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	if c.n.deleteErr != nil {
+		return c.n.deleteErr
+	}
+	return c.Session.DeleteRequestSubmission(ctx, id, int(seq))
+}
+
+func (c *memConn) RevokeRequestLink(ctx context.Context, id logs.ID) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.RevokeRequestLink(ctx, id)
 }

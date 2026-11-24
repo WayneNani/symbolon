@@ -177,7 +177,9 @@ Everything an admin view shows comes from validated logs, except where marked as
 - AV-6 (audit): the access records of a vault for its admins (05 §15.3, a server assertion, AU-6).
 - AV-7 (UI contract): the desktop contract has an optional `AdminBackend` (`ui/src/backend/types.ts`) with these
   views and the actions approve and withdraw; the UI shows the admin screen only when the backend provides it. The
-  desktop bindings follow (OI-111).
+  desktop bindings implement it (`internal/vaultapp`, OI-111): approving signs only a proposal the last admin view
+  showed, and only while the relay serves exactly that payload (a server that swaps the change under the same id gets
+  no signature, QU-4).
 
 ## 5. Offboarding
 

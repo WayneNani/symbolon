@@ -269,7 +269,7 @@ describe('ItemDetail', () => {
     backend.setFailure('addAttachment', 'quota');
     await user.click(within(section).getByRole('button', { name: 'Anhang hinzufügen' }));
     await waitFor(() => {
-      expect(toast()).toBe('Der Speicherplatz für Anhänge auf dem Server ist aufgebraucht.');
+      expect(toast()).toBe('Ein Limit ist erreicht: zu viele Abrufe in kurzer Zeit (später erneut versuchen) oder der Speicherplatz für Anhänge auf dem Server ist aufgebraucht.');
     });
   });
 

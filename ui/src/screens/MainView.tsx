@@ -13,6 +13,7 @@ import { ItemEditor, type EditorMode } from './ItemEditor';
 import { ItemList } from './ItemList';
 import { SecurityCenter } from './SecurityCenter';
 import { BrowserExtensionsSection } from './BrowserExtensionsView';
+import { LinksSection } from './LinksView';
 import { BrowserPairMount } from './BrowserPairDialog';
 import { IconSettingsSection } from './IconSettingsView';
 import { SshAgentSection } from './SshAgentView';
@@ -149,6 +150,7 @@ export function MainView() {
         {view.kind === 'ssh' && <SshAgentSection />}
         {view.kind === 'browser' && <BrowserExtensionsSection />}
         {view.kind === 'icons' && <IconSettingsSection onChanged={itemIcons.refresh} />}
+        {view.kind === 'links' && <LinksSection vaults={vaults} onChanged={refresh} />}
         {view.kind === 'items' && (
           <>
             <ItemList

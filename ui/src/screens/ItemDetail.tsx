@@ -21,6 +21,7 @@ import { useAsync } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
 import { useReveal } from '../lib/useReveal';
 import { HistoryDialog } from './HistoryDialog';
+import { ShareLinkButton } from './ShareLinkDialog';
 import { SshKeySection } from './SshKeyPanel';
 
 export interface ItemDetailProps {
@@ -142,8 +143,21 @@ function Detail({
         ) : (
           <Pill icon="history">{tp('detail.versions', item.versions)}</Pill>
         )}
+        {supported && <ShareLinkButton item={item} />}
       </div>
-      {supported && <HistoryDialog item={item} open={historyOpen} onOpenChange={setHistoryOpen} />}
+      {supported && (
+        <HistoryDialog
+          item={item}
+          open={historyOpen}
+          onOpenChange={setHistoryOpen}
+          writable={editable}
+          onRestored={() => {
+            setHistoryOpen(false);
+            onReload();
+            onChanged();
+          }}
+        />
+      )}
 
       <footer className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-2.5 text-[12.5px] text-ok">
         <Icon name="shieldCheck" />

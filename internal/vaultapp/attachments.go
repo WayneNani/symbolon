@@ -118,6 +118,12 @@ func (s *session) saveAttachment(ctx context.Context, id, attID string, dialogs 
 	if err != nil {
 		return false, err
 	}
+	return s.saveRef(ctx, e.vault, e.rev, ref, dialogs)
+}
+
+// saveRef saves an attachment of a verified revision (the accepted one or an older one, HI-9).
+func (s *session) saveRef(ctx context.Context, vault logs.ID, rev *items.Revision, ref items.AttachmentRef,
+	dialogs Dialogs) (bool, error) {
 	path, err := dialogs.SaveFile("Anhang speichern", filepath.Base(ref.Name))
 	if err != nil {
 		return false, err
@@ -130,7 +136,7 @@ func (s *session) saveAttachment(ctx context.Context, id, attID string, dialogs 
 		return false, err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	derr := sync.DownloadAttachment(ctx, s.conn, e.vault, e.rev, &ref, tmp)
+	derr := sync.DownloadAttachment(ctx, s.conn, vault, rev, &ref, tmp)
 	cerr := tmp.Close()
 	if err := errors.Join(derr, cerr); err != nil {
 		return false, err

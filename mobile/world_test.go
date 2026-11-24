@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -116,8 +117,20 @@ func (n *memNet) SignIn(_ context.Context, _ string, acct, authority logs.ID, _ 
 	if n.down {
 		return nil, errDown
 	}
-	return n.w.srv.DeviceSession(acct, authority), nil
+	return linkless{n.w.srv.DeviceSession(acct, authority)}, nil
 }
+
+// linkless is a device session without share and request links (the mobile surface has none).
+type linkless struct{ *memserver.Session }
+
+func (linkless) ListShareLinks(context.Context) ([]client.ShareLinkInfo, error) { return nil, errDown }
+func (linkless) ListRequestLinks(context.Context) ([]client.RequestLinkInfo, error) {
+	return nil, errDown
+}
+func (linkless) RequestInbox(context.Context, logs.ID) ([]byte, []client.RequestSubmission, error) {
+	return nil, nil, errDown
+}
+func (linkless) DeleteRequestSubmission(context.Context, logs.ID, uint32) error { return errDown }
 
 func (n *memNet) Resolve(context.Context, string, string) (logs.ID, error) {
 	return n.w.laptop.d.Log().Account(), nil

@@ -8,6 +8,8 @@ import (
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/requestlink"
+	"github.com/WayneNani/symbolon/core/sharelink"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
@@ -61,6 +63,10 @@ var codeMap = []struct {
 	{client.ErrUnavailable, CodeUnavailable},
 	{client.ErrUnauthenticated, CodeUnlockFailed},
 	{sync.ErrRateLimited, CodeQuota},
+	{sync.ErrStale, CodeInvalid},
+	{sync.ErrExpired, CodeInvalid},
+	{logs.ErrUnsupportedPolicy, CodeInvalid},
+	{logs.ErrPolicy, CodeInvalid},
 	{sync.ErrForbidden, CodeInvalid},
 	{sync.ErrMissing, CodeWithheld},
 	{sync.ErrNotFound, CodeNotFound},
@@ -79,4 +85,9 @@ var codeMap = []struct {
 	{logs.ErrUnauthorised, CodeInvalid},
 	{items.ErrInvalid, CodeInvalid},
 	{account.ErrPairing, CodeInvalid},
+	{requestlink.ErrForm, CodeInvalid},
+	{requestlink.ErrTerms, CodeInvalid},
+	{requestlink.ErrState, CodeIntegrity},
+	{sharelink.ErrContent, CodeInvalid},
+	{sharelink.ErrMeta, CodeInvalid},
 }

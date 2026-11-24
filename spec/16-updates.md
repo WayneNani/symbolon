@@ -73,13 +73,15 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
   or case variants in the received bytes cannot change the meaning. A new field therefore needs clients that know
   it before metadata uses it.
 - UP-4 (keys and signatures): key types `ssh-ed25519` and `sk-ssh-ed25519@openssh.com`, scheme `sshsig-sha512`,
-  `keyval.public` = base64 of the SSH wire encoding. Key id = hex SHA-256 of the canonical JSON of the key object; a
-  root whose key ids do not match is refused. `sig` = hex of an SSHSIG blob (OpenSSH `PROTOCOL.sshsig`, what
-  `ssh-keygen -Y sign` writes) over the canonical `signed` bytes, namespace **`symbolon-tuf`**, hash `sha512`, empty
-  reserved field, naming the signing key. FIDO2 signatures MUST carry user presence **and** user verification
-  (flags 0x01 and 0x04). Target paths: 1–255 bytes, segments of `a-z A-Z 0-9 . _ -`, no empty, `.` or `..`
-  segment; release files are `v<MAJOR>.<MINOR>.<PATCH>/<asset>` with the asset names of the release
-  (`symbolon_linux_amd64`, `SHA256SUMS`, …). Hashes: exactly one, `sha256`.
+  `keyval.public` = base64 of the SSH wire encoding, canonical (standard alphabet with padding, no line breaks: a key
+  whose text does not re-encode to itself is refused, or one key could appear under two key ids and meet a threshold
+  alone). Key id = hex SHA-256 of the canonical JSON of the key object; a root whose key ids do not match is
+  refused. `sig` = hex of an SSHSIG blob (OpenSSH `PROTOCOL.sshsig`, what `ssh-keygen -Y sign` writes) over the
+  canonical `signed` bytes, namespace **`symbolon-tuf`**, hash `sha512`, empty reserved field, naming the signing
+  key. FIDO2 signatures MUST carry user presence **and** user verification (flags 0x01 and 0x04). Target paths:
+  1–255 bytes, segments of `a-z A-Z 0-9 . _ -`, no empty, `.` or `..` segment; release files are
+  `v<MAJOR>.<MINOR>.<PATCH>/<asset>` with the asset names of the release (`symbolon_linux_amd64`, `SHA256SUMS`, …).
+  Hashes: exactly one, `sha256`.
 - Roots set `consistent_snapshot: true` and define exactly the roles root, timestamp, snapshot, targets and release.
   Metadata files are fetched as `N.root.json`, `timestamp.json`, `N.snapshot.json`, `N.targets.json`; release files
   are fetched by their target path below the targets URL (GitHub release downloads, without a hash prefix: the paths

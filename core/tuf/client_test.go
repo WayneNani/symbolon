@@ -428,3 +428,29 @@ func mustSigned(t *testing.T, b []byte, role string) *Signed {
 	}
 	return &m.Signed
 }
+
+// TestKeyAliasThreshold: Go's base64 decoder skips '\r' and '\n', so a root could list one key twice under two
+// key ids (the canonical public text and one with a line break) and let one key meet a threshold of two. Such a
+// root is refused: keyval.public must be the canonical base64 of the key blob.
+func TestKeyAliasThreshold(t *testing.T) {
+	w := newWorld(t)
+	w.mustRefresh()
+	k := w.targetKeys[0]
+	pub := k.key.KeyVal.Public
+	aliasKey := k.key
+	aliasKey.KeyVal.Public = pub[:8] + "\n" + pub[8:]
+	alias := &testKey{k: k.k, key: aliasKey, id: aliasKey.ID()}
+	w.targetKeys = []*testKey{k, alias}
+	w.targetThreshold = 2
+	w.remote.files["2.root.json"] = w.rootFile(2, w.rootKeys...)
+	w.publish(2, exp(90*24*time.Hour), exp(7*24*time.Hour), exp(24*time.Hour))
+	_, err := w.refresh()
+	wantErr(t, err, ErrFormat)
+	for _, public := range []string{pub + "\r\n", "\r" + pub} {
+		bad := k.key
+		bad.KeyVal.Public = public
+		if _, err := bad.parse(); err != ErrFormat {
+			t.Fatalf("%q: %v", public, err)
+		}
+	}
+}

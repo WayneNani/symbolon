@@ -194,8 +194,11 @@ func (k Key) parse() ([]byte, error) {
 	if k.Scheme != SchemeSSHSIG {
 		return nil, ErrFormat
 	}
-	blob, err := base64.StdEncoding.Strict().DecodeString(k.KeyVal.Public)
-	if err != nil {
+	// keyval.public must be the canonical base64 of the blob. The decoder skips '\r' and '\n' even in strict mode,
+	// so without this check one key could appear under several key ids and meet a threshold alone. A decode error
+	// leaves a blob whose encoding differs from the text, so the comparison is the one check for both.
+	blob, _ := base64.StdEncoding.Strict().DecodeString(k.KeyVal.Public)
+	if base64.StdEncoding.EncodeToString(blob) != k.KeyVal.Public {
 		return nil, ErrFormat
 	}
 	t, err := crypto.SSHSIGKeyType(blob)

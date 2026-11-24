@@ -57,7 +57,9 @@ func envelope(t testing.TB, s *Signed, keys ...*testKey) []byte {
 	for _, k := range keys {
 		sigs = append(sigs, k.sign(NamespaceMetadata, msg))
 	}
-	b, err := json.Marshal(Envelope{Signatures: sigs, Signed: msg})
+	// The canonical form escapes only '"' and '\\'; line breaks (only inside strings) are escaped for the file.
+	signed := strings.NewReplacer("\n", `\n`, "\r", `\r`).Replace(string(msg))
+	b, err := json.Marshal(Envelope{Signatures: sigs, Signed: json.RawMessage(signed)})
 	if err != nil {
 		t.Fatal(err)
 	}

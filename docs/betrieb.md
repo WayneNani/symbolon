@@ -19,6 +19,7 @@ Stand: AP 1.8 (Betrieb und Server-Härtung) und die Release-Teile von AP 1.10 (R
 |---|---|
 | `server/deploy/Containerfile` | Image: zwei statische Binaries auf `distroless/static` (CA-Zertifikate, keine Shell), uid 65532 |
 | `server/deploy/quadlet/` | Variante A: Podman-Quadlet-Units (Netz, Volume, Postgres, Server, Migration) und `pg_hba.conf` |
+| `server/deploy/Containerfile.icons`, `server/deploy/quadlet/symbolon-icons.*` | optionaler Icon-Dienst `symbolon-icons` (spec/19): eigenes Image, eigenes Netz mit Ausgang nur über HTTPS |
 | `server/deploy/systemd/` | Variante B: Binary unter systemd-Sandbox, Migration, Health-Check-Timer |
 | `scripts/build-release.sh` | die einzigen Build-Flags für Releases (reproduzierbar) |
 | `scripts/release-verify.sh` | Owner-Schritt vor der Offline-Signatur |
@@ -219,6 +220,86 @@ scheitern, löscht der Server, die App meldet sich beim nächsten Entsperren neu
 Caddy setzt `X-Forwarded-For`; der Server traut ihm nur von `10.89.250.1` (`SYMBOLON_TRUSTED_PROXIES`), damit
 die Rate Limits je Client-Adresse greifen. Ist Symbolon öffentlich erreichbar, gehören CrowdSec und Rate Limits
 vor Caddy (konzept §13).
+
+### 6a. Website-Icons (optional, spec/19)
+
+Standardmäßig nicht installiert. Der Dienst `symbolon-icons` holt für die Desktop-App die Icons von Webseiten. Er
+ist ein eigenes Programm ohne Datenbank, ohne Konten, ohne Schlüssel und ohne Zustand auf der Platte und läuft
+**getrennt vom Server**: eigenes Image, eigenes Netz, eigene Herkunft (z. B. `icons.example.org`). Der Server
+behält sein Egress-Deny; nur der Icon-Dienst braucht einen Weg ins Internet.
+
+Was der Dienst tut und lässt:
+
+- Er nimmt nur `POST /v1/icons` mit einer gepolsterten CBOR-Anfrage von genau 16 KiB an (1–32 Hostnamen, keine
+  Pfade, keine Konten, keine Cookies) und `GET /healthz`.
+- Je Host fragt er `https://<host>/apple-touch-icon.png` und `https://<host>/favicon.ico`, nur Port 443, nur
+  TLS mit gültigem Zertifikat, höchstens 3 Weiterleitungen (nur `https`, Port 443, gültige öffentliche Namen).
+- **SSRF-Schutz:** Er löst den Namen selbst auf und verweigert ihn, sobald **eine** Adresse der Antwort nicht
+  öffentlich ist (RFC 1918, Loopback, Link-Local, ULA, CGNAT, NAT64, 6to4 usw.), verbindet sich nur mit der
+  geprüften Adresse (keine zweite Auflösung, also kein DNS-Rebinding) und prüft die Adresse beim `connect` noch
+  einmal. Zusätzlich gehört die Firewall des Hosts vor das Netz `symbolon-icons`: ausgehend nur TCP 443 und DNS.
+- **Bilder:** nur PNG und ICO (PNG- oder BMP-Einträge), erkannt an den ersten Bytes; SVG, HTML, GIF, JPEG und WebP
+  nie. Größen werden vor dem Dekodieren geprüft (höchstens 512 KiB, 1024 × 1024 Pixel), dann wird das Bild auf
+  64 × 64 skaliert und neu als PNG kodiert. Vom Original bleibt nichts übrig.
+- **Grenzen:** 5 s je URL, 8 Abrufe gleichzeitig, 32 Anfragen gleichzeitig (sonst `503`), 30 Anfragen je Minute
+  und Client-Adresse (sonst `429`), 20 s je Anfrage.
+- **Cache nur im Speicher:** Icon 7 Tage, „kein Icon“ 1 Tag, Fehler 1 Stunde, höchstens 10 000 Hosts. Ein Neustart
+  leert ihn.
+- **Keine Logs mit Hosts oder Adressen:** Der Dienst schreibt beim Start seine Einstellungen, eigene Fehler ohne
+  Details und einmal je Stunde Summenzähler. Die Rate-Limit-Zähler je Adresse liegen nur im Speicher und sind nach
+  10 Minuten ohne Anfrage weg. **Caddy darf für diese Herkunft keine Zugriffsprotokolle mit Request-Bodys
+  schreiben**; am besten das Access-Log für `icons.example.org` ganz abschalten.
+
+Einrichten (Quadlet, rootful):
+
+```
+make image-icons PODMAN="podman"               # oder: podman build -f server/deploy/Containerfile.icons .
+podman image inspect symbolon-icons:dev --format '{{.Digest}}'   # Digest in symbolon-icons.container eintragen
+install -m 0644 server/deploy/quadlet/symbolon-icons.* /etc/containers/systemd/
+systemctl daemon-reload && systemctl start symbolon-icons
+```
+
+Caddy, eigene Herkunft (nicht unter `vault.example.org`):
+
+```
+icons.example.org {
+	log_skip
+	@icons {
+		method POST
+		path /v1/icons
+	}
+	handle @icons {
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy 10.89.251.2:8090
+	}
+	handle /healthz {
+		reverse_proxy 10.89.251.2:8090
+	}
+	handle {
+		respond 404
+	}
+	header Strict-Transport-Security "max-age=63072000"
+}
+```
+
+Einstellungen (Umgebung): `SYMBOLON_ICONS_LISTEN_ADDR` (Standard `127.0.0.1:8090`, im Image `0.0.0.0:8090`),
+`SYMBOLON_ICONS_TRUSTED_PROXIES` (CIDRs, deren `X-Forwarded-For` für das Rate Limit gilt) und, nur für Tests auf
+einer Loopback-Adresse, `SYMBOLON_ICONS_ALLOW_PRIVATE=true`. Mit Variante B läuft das Binary genauso unter systemd
+(`DynamicUser=yes`, `PrivateNetwork=no`, `IPAddressDeny=` nur für die internen Netze).
+
+**In den Clients:** Icons sind auf jedem Gerät aus. Wer sie will, schaltet sie in der Desktop-App unter
+„Website-Icons“ ein und trägt `https://icons.example.org` ein; der Server kann die Adresse weder setzen noch sehen.
+Das Gerät schickt nur die Hostnamen aus den URL-Feldern (nie Pfade, Passwörter oder andere Felder; interne Namen wie
+`*.local`, `*.internal`, `*.home.arpa` und IP-Adressen nie), im Hintergrund nach dem Entsperren oder einem Sync,
+höchstens stündlich und nur für Hosts ohne frisches Icon im verschlüsselten Cache (30 Tage). Teams können Icons für
+ihre Tresore mit der Richtlinie `icons = forbid` verbieten (spec/13 PO-2).
+
+**Was der Betreiber dabei lernt:** welche Hostnamen die Geräte mit eingeschalteten Icons haben, und von welcher
+IP-Adresse sie kommen. Wer Server und Icon-Dienst betreibt, kann das über Adresse und Uhrzeit mit den Zugriffen auf
+den Server verknüpfen (spec/19 §4, OI-186). Für Familie und Team auf eigener Hardware ist das meist hinnehmbar; wer
+es nicht will, lässt den Dienst weg.
 
 ### 7. Prüfen
 

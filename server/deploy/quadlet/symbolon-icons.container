@@ -1,0 +1,42 @@
+# Optional icon service symbolon-icons (spec/19 §3, docs/betrieb.md "Website-Icons"). Own network with outbound
+# HTTPS only (symbolon-icons.network), never on the network of the server and the database; no secrets, no volume,
+# no state. Read-only root, no capability, no new privileges, own user namespace, non-root uid 65532 from the
+# image, tight limits: it only fetches and re-encodes small images.
+#
+# Image: build it from a reviewed checkout (server/deploy/Containerfile.icons) and pin its digest; no AutoUpdate.
+
+[Unit]
+Description=Symbolon icon service
+After=network-online.target
+
+[Container]
+Image=localhost/symbolon-icons@sha256:REPLACE_WITH_THE_BUILT_DIGEST
+ContainerName=symbolon-icons
+Network=symbolon-icons.network:ip=10.89.251.2
+# Rootless Podman instead: publish on loopback only.
+# PublishPort=127.0.0.1:8090:8090
+UserNS=auto
+ReadOnly=true
+ReadOnlyTmpfs=false
+DropCapability=all
+NoNewPrivileges=true
+PidsLimit=64
+# The reverse proxy on the host connects from the bridge's gateway address.
+Environment=SYMBOLON_ICONS_TRUSTED_PROXIES=10.89.251.1/32
+HealthCmd=["/usr/local/bin/symbolon-icons","healthcheck"]
+HealthInterval=30s
+HealthStartupInterval=2s
+HealthStartPeriod=10s
+HealthRetries=3
+HealthOnFailure=kill
+Notify=healthy
+
+[Service]
+Restart=always
+RestartSec=2s
+MemoryMax=256M
+TasksMax=64
+CPUQuota=100%
+
+[Install]
+WantedBy=multi-user.target

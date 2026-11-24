@@ -1,0 +1,14 @@
+# Network of the optional icon service (spec/19, docs/betrieb.md "Website-Icons"). Unlike the network symbolon it
+# has a route out: the service must fetch icons from the internet. It is a network of its own, so the icon service
+# never shares a network with the Symbolon server or its database. The reverse proxy on the host reaches the
+# service at its fixed address. Restrict the egress of this bridge with the host firewall to TCP 443 (and DNS).
+# Rootful Podman: /etc/containers/systemd/. The subnet is an example; pick one that is free on the host.
+
+[Unit]
+Description=Symbolon icon service network (outbound HTTPS only)
+
+[Network]
+NetworkName=symbolon-icons
+Subnet=10.89.251.0/29
+Gateway=10.89.251.1
+IPv6=false

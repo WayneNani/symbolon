@@ -148,6 +148,11 @@ PODMAN ?= podman
 image:
 	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile -t symbolon-server:dev .
 
+# Optional icon service image (spec/19, docs/betrieb.md "Website-Icons").
+.PHONY: image-icons
+image-icons:
+	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile.icons -t symbolon-icons:dev .
+
 # Dangerous locking and breaking changes in new migrations (squawk, version and checksum pinned in
 # .github/workflows/server-checks.yml). Only the Up part: a Down section drops on purpose. 00001 and 00002 predate
 # the linter and never change. goose wraps each file in a transaction unless it says `+goose NO TRANSACTION`.

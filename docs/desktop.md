@@ -188,6 +188,18 @@ dauerhafte Push-Verbindung wäre eine zusätzliche lauschende Komponente mit eig
 `PushConfig`, `RegisterPush`, `UnregisterPush` und `PushReceived` von `internal/vaultapp.App` sind deshalb nicht
 Teil der `Bindings`; nur `mobile` nutzt sie.
 
+## Website-Icons (spec/19, AP 3.11)
+
+Aus, bis der Nutzer sie in der Ansicht „Website-Icons“ einschaltet und die Adresse des Icon-Diensts seines
+Betreibers einträgt (`https://host[:port]`, docs/betrieb.md). Die App schickt dann im Hintergrund – nach dem
+Entsperren, nach einem Sync und beim Einschalten, höchstens stündlich – die Hostnamen aus den URL-Feldern
+(`core/icons`: ohne Pfad, Port und Zugangsdaten, keine internen Namen, keine IP-Adressen) in gepolsterten Anfragen
+an den Dienst, mit eigenem HTTP-Client ohne Sitzung, Cookies oder Proxy. Tresore einer Organisation mit der
+Richtlinie `icons = forbid` (oder einer unbekannten Richtlinie) bleiben außen vor. Die Antwort wird streng geprüft,
+jedes Bild neu als 64 × 64-PNG kodiert und in der Datei `icons` unter K_state gespeichert (30 Tage, „kein Icon“
+7 Tage). Die UI bekommt die PNGs als Base64 über `GetItemIcons` und zeigt sie über selbst erzeugte `blob:`-URLs
+(CSP `img-src 'self' blob:`); ohne Icon bleibt der Buchstabe. Ausschalten löscht den Cache.
+
 ## Manuelle Prüfung vor einem Release
 
 Automatisch geprüft sind Logik (Memserver), D-Bus-Adapter (privater Bus) und der Start unter Xvfb. Von Hand auf einem

@@ -1,0 +1,30 @@
+# Icon service image (spec/19 §3, AP 3.11): symbolon-icons on distroless/static (CA certificates for the outbound
+# HTTPS, /etc/passwd with uid 65532), nothing else. Runs as 65532:65532. Optional; not part of the server image.
+#
+# Build from the repository root:
+#   podman build -f server/deploy/Containerfile.icons -t symbolon-icons .
+#
+# Same base images, pins and reproducibility notes as server/deploy/Containerfile.
+
+# golang:1.27.4-alpine3.24, multi-arch index digest
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" scripts/build-release.sh /out server/cmd/symbolon-icons
+
+FROM scratch AS binaries
+COPY --from=build /out/ /
+
+# distroless/static-debian13:nonroot, multi-arch index digest
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931
+COPY --from=build /out/symbolon-icons /usr/local/bin/
+USER 65532:65532
+# Inside the container the service listens on all interfaces of its own network namespace; publish it only to the
+# reverse proxy (server/deploy/quadlet/symbolon-icons.container).
+ENV SYMBOLON_ICONS_LISTEN_ADDR=0.0.0.0:8090
+EXPOSE 8090
+ENTRYPOINT ["/usr/local/bin/symbolon-icons"]

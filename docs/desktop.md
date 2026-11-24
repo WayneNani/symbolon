@@ -161,7 +161,9 @@ Verbindungen der Erweiterungen.
   könnte darüber aufgedeckte Werte am CSP vorbei nach außen geben. Die Hülle blockiert deshalb den Handler von Wails
   und reicht nur `runtime:ready`, Log- und Event-Nachrichten und Aufrufe der exportierten Methoden von
   `vaultapp.Bindings` weiter (Liste per Reflexion aus dem Typ, dieselbe Oberfläche wie der Golden-Test)
-  (`desktop/guard_linux.c`, `shell.AllowMessage`); Blockiertes steht ohne Inhalt in stderr. Offen: eine Ratenbegrenzung
+  (`desktop/guard_linux.c`, `shell.AllowMessage`); Blockiertes steht ohne Inhalt in stderr. Findet die Hülle den
+  Handler von Wails nicht (etwa nach einer Änderung in Wails), beendet sich die App mit einem Fehler, statt die Webview
+  ungefiltert laufen zu lassen (`TestGuardFailsClosed`). Offen: eine Ratenbegrenzung
   für Aufdecken und Kopieren, falls doch Skript eingeschleust wird.
 - **Prozess:** nicht dumpbar und ohne Core-Dateien (`PR_SET_DUMPABLE` 0, `RLIMIT_CORE` 0, spec/09 SA-21) ab dem
   Start; das schützt den entsperrten Tresor und die Schlüssel des Agenten vor `ptrace` durch denselben Nutzer.

@@ -3,11 +3,13 @@ package main
 /*
 #cgo linux pkg-config: gtk+-3.0 webkit2gtk-4.1
 void symbolon_install_guard(void);
+int symbolon_probe_filter(int with_wails, int *blocked);
 */
 import "C"
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/WayneNani/symbolon/desktop/internal/shell"
@@ -26,4 +28,25 @@ func symbolonAllowMessage(msg *C.char) C.int {
 	// Only the kind of the message: its content may carry data.
 	fmt.Fprintf(os.Stderr, "symbolon-desktop: blocked an IPC message of the webview (kind %q)\n", shell.Kind(m))
 	return 0
+}
+
+//export symbolonGuardFailed
+func symbolonGuardFailed() { guardFailed(os.Stderr, os.Exit) }
+
+// guardFailed stops the app when the IPC filter cannot be installed on a webview (Wails's handler was not found):
+// without the filter every message of the webview would reach the Wails runtime (OI-78), so the app fails closed.
+func guardFailed(w io.Writer, exit func(int)) {
+	fmt.Fprintln(w, "symbolon-desktop: the IPC filter of the webview could not be installed (no Wails message handler "+
+		"found); refusing to run without it")
+	exit(1)
+}
+
+// probeFilter runs symbolon_probe_filter (tests): whether the filter was installed and Wails's handler blocked.
+func probeFilter(withWails bool) (installed, blocked bool) {
+	var with, b C.int
+	if withWails {
+		with = 1
+	}
+	ok := C.symbolon_probe_filter(with, &b)
+	return ok != 0, b != 0
 }

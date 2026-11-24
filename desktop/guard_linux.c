@@ -6,6 +6,7 @@
 #include <webkit2/webkit2.h>
 
 extern int symbolonAllowMessage(char *msg);
+extern void symbolonGuardFailed(void);
 
 static gboolean symbolon_decide(WebKitWebView *view, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type,
                                 gpointer data) {
@@ -46,24 +47,31 @@ static void symbolon_filter(WebKitUserContentManager *manager, WebKitJavascriptR
 	symbolon_reemitting = FALSE;
 }
 
+// symbolon_filter_manager blocks Wails's handler of the IPC messages and puts the filter in its place. It returns 0
+// if there is no such handler: then the filter cannot work, and the caller must not let the webview run (fail
+// closed: a changed Wails would otherwise pass every message unfiltered).
+static int symbolon_filter_manager(WebKitUserContentManager *manager) {
+	guint signal = g_signal_lookup("script-message-received", WEBKIT_TYPE_USER_CONTENT_MANAGER);
+	gulong wails = g_signal_handler_find(manager, G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DETAIL, signal,
+	                                     g_quark_from_static_string("external"), NULL, NULL, NULL);
+	if (wails == 0) {
+		return 0;
+	}
+	g_signal_handler_block(manager, wails);
+	g_object_set_data(G_OBJECT(manager), "symbolon-wails-handler", GSIZE_TO_POINTER((gsize)wails));
+	g_signal_connect(manager, "script-message-received::external", G_CALLBACK(symbolon_filter), NULL);
+	return 1;
+}
+
 static void symbolon_guard_view(WebKitWebView *view) {
 	if (g_object_get_data(G_OBJECT(view), "symbolon-guard") != NULL) {
 		return;
 	}
 	g_object_set_data(G_OBJECT(view), "symbolon-guard", GINT_TO_POINTER(1));
 	g_signal_connect(view, "decide-policy", G_CALLBACK(symbolon_decide), NULL);
-
-	WebKitUserContentManager *manager = webkit_web_view_get_user_content_manager(view);
-	guint signal = g_signal_lookup("script-message-received", WEBKIT_TYPE_USER_CONTENT_MANAGER);
-	gulong wails = g_signal_handler_find(manager, G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DETAIL, signal,
-	                                     g_quark_from_static_string("external"), NULL, NULL, NULL);
-	if (wails == 0) {
-		g_printerr("symbolon-desktop: no Wails message handler found; the IPC filter is not active\n");
-		return;
+	if (!symbolon_filter_manager(webkit_web_view_get_user_content_manager(view))) {
+		symbolonGuardFailed(); // exits the process
 	}
-	g_signal_handler_block(manager, wails);
-	g_object_set_data(G_OBJECT(manager), "symbolon-wails-handler", GSIZE_TO_POINTER((gsize)wails));
-	g_signal_connect(manager, "script-message-received::external", G_CALLBACK(symbolon_filter), NULL);
 }
 
 static void symbolon_guard(GtkWidget *w) {
@@ -91,4 +99,29 @@ static gboolean symbolon_guard_all(gpointer data) {
 
 void symbolon_install_guard(void) {
 	g_idle_add(symbolon_guard_all, NULL);
+}
+
+static void symbolon_probe_handler(WebKitUserContentManager *manager, WebKitJavascriptResult *result, gpointer data) {
+}
+
+// symbolon_probe_filter installs the filter on a fresh content manager without a webview, with or without a handler
+// in Wails's place, and returns what symbolon_filter_manager returned and whether that handler ends up blocked
+// (tests: guard_linux_test.go).
+int symbolon_probe_filter(int with_wails, int *blocked) {
+	WebKitUserContentManager *manager = webkit_user_content_manager_new();
+	gulong wails = 0;
+	if (with_wails) {
+		wails = g_signal_connect(manager, "script-message-received::external", G_CALLBACK(symbolon_probe_handler),
+		                         NULL);
+	}
+	int ok = symbolon_filter_manager(manager);
+	*blocked = 0;
+	if (wails != 0) {
+		// a blocked handler is not found among the unblocked ones
+		guint signal = g_signal_lookup("script-message-received", WEBKIT_TYPE_USER_CONTENT_MANAGER);
+		*blocked = g_signal_handler_find(manager, G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_FUNC | G_SIGNAL_MATCH_UNBLOCKED,
+		                                 signal, 0, NULL, symbolon_probe_handler, NULL) == 0;
+	}
+	g_object_unref(manager);
+	return ok;
 }

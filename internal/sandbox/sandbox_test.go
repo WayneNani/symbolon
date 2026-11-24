@@ -10,9 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 // The tests start this test binary as a probe that applies the sandbox and then tries what a compromised parser
@@ -23,11 +26,16 @@ type probeResult struct {
 	Full        bool
 	EmptyRoot   bool
 	Landlock    int
+	Seccomp     bool
 	OpenFile    string // "" if the data file could be opened
 	CreateFile  string
 	DialTCP     string
 	DialUnix    string
+	DialUDP     string // a datagram to a UDP socket of the parent
 	DialPublic  string
+	Netlink     string
+	Kill        string // signal 0 to the parent
+	SelfSignal  string // signal 0 to the worker's own process and thread (the Go runtime needs both)
 	ApplyFailed string
 }
 
@@ -51,9 +59,13 @@ func probe(mode string) {
 	if mode == "mem" {
 		lim.Memory = 256 << 20
 	}
+	if v, err := strconv.Atoi(os.Getenv("SANDBOX_LANDLOCK_MAX")); err == nil {
+		maxLandlockABI = v // stands for an older kernel
+	}
+	useSeccomp = os.Getenv("SANDBOX_NO_SECCOMP") == ""
 	lv, err := Apply(lim, os.Getenv(EnvNamespaces) == "1")
 	res := probeResult{Level: lv.String(), Full: lv.Full(), EmptyRoot: lv.EmptyRoot, Landlock: lv.Landlock,
-		ApplyFailed: errText(err)}
+		Seccomp: lv.Seccomp, ApplyFailed: errText(err)}
 	switch mode {
 	case "cpu":
 		for i := 0; ; i++ {
@@ -90,17 +102,32 @@ func probe(mode string) {
 	if u != nil {
 		_ = u.Close()
 	}
-	p, err := net.Dial("udp", "192.0.2.1:53") // TEST-NET-1: never answers; a route is all that is asked
-	res.DialPublic = errText(err)
-	if p != nil {
-		_, err = p.Write([]byte("x"))
-		res.DialPublic = errText(err)
-		_ = p.Close()
+	res.DialUDP = sendUDP(os.Getenv("SANDBOX_UDP"))
+	res.DialPublic = sendUDP("192.0.2.1:53") // TEST-NET-1: never answers; a route is all that is asked
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW, unix.NETLINK_ROUTE)
+	res.Netlink = errText(err)
+	if err == nil {
+		_ = unix.Close(fd)
 	}
+	parent, _ := strconv.Atoi(os.Getenv("SANDBOX_PID"))
+	res.Kill = errText(unix.Kill(parent, 0))
+	res.SelfSignal = errText(errors.Join(unix.Kill(unix.Getpid(), 0), unix.Tgkill(unix.Getpid(), unix.Gettid(), 0)))
 	_ = json.NewEncoder(os.Stdout).Encode(res)
 }
 
-func runProbe(t *testing.T, mode string, allowNS bool) (probeResult, error) {
+// sendUDP sends one datagram and returns the error ("" if it was sent).
+func sendUDP(addr string) string {
+	p, err := net.Dial("udp", addr)
+	if err != nil {
+		return err.Error()
+	}
+	defer func() { _ = p.Close() }()
+	_, err = p.Write([]byte("x"))
+	return errText(err)
+}
+
+// runProbe starts the probe; env holds extra variables (SANDBOX_LANDLOCK_MAX, SANDBOX_NO_SECCOMP).
+func runProbe(t *testing.T, mode string, allowNS bool, env ...string) (probeResult, error) {
 	t.Helper()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "data")
@@ -117,6 +144,11 @@ func runProbe(t *testing.T, mode string, allowNS bool) (probeResult, error) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ul.Close() }()
+	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = udp.Close() }()
 	var out, errOut strings.Builder
 	newCmd := func(ns bool) *exec.Cmd {
 		c := exec.Command(os.Args[0], "-test.run=^$")
@@ -125,7 +157,9 @@ func runProbe(t *testing.T, mode string, allowNS bool) (probeResult, error) {
 			flag = "1"
 		}
 		c.Env = []string{"SANDBOX_PROBE=" + mode, EnvNamespaces + "=" + flag, "SANDBOX_FILE=" + file,
-			"SANDBOX_TCP=" + ln.Addr().String(), "SANDBOX_UNIX=" + filepath.Join(dir, "s")}
+			"SANDBOX_TCP=" + ln.Addr().String(), "SANDBOX_UNIX=" + filepath.Join(dir, "s"),
+			"SANDBOX_UDP=" + udp.LocalAddr().String(), "SANDBOX_PID=" + strconv.Itoa(os.Getpid())}
+		c.Env = append(c.Env, env...)
 		c.Stdout = &out
 		c.Stderr = &errOut
 		return c
@@ -153,30 +187,59 @@ func runProbe(t *testing.T, mode string, allowNS bool) (probeResult, error) {
 	return res, err
 }
 
-// TestWorkerIsolation: the worker can neither read the data directory nor reach the network (IE-3).
+// TestWorkerIsolation: a worker that reports full isolation can neither read the data directory, nor reach the
+// network or a TCP, UDP or Unix socket of the parent, nor signal the parent (IE-3); with and without namespaces,
+// and with an older Landlock (ABI 4: TCP only, as on Ubuntu 24.04) with and without the seccomp filter.
 func TestWorkerIsolation(t *testing.T) {
-	for _, ns := range []bool{true, false} {
-		res, err := runProbe(t, "check", ns)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("namespaces allowed %v: %s; unix socket: %q", ns, res.Level, res.DialUnix)
-		if res.ApplyFailed != "" {
-			t.Fatal(res.ApplyFailed)
-		}
-		if !res.Full {
-			t.Skipf("kernel offers neither namespaces nor Landlock 4: %s", res.Level)
-		}
-		for name, e := range map[string]string{"open": res.OpenFile, "create": res.CreateFile, "tcp": res.DialTCP} {
-			if e == "" {
-				t.Fatalf("%s succeeded inside the sandbox (%s)", name, res.Level)
+	cases := []struct {
+		name string
+		ns   bool
+		env  []string
+		full bool // the level the worker must report on a kernel with namespaces, Landlock 4 and seccomp
+	}{
+		{"ns", true, nil, true},
+		{"plain", false, nil, true},
+		{"ns-ll4", true, []string{"SANDBOX_LANDLOCK_MAX=4"}, true},
+		{"ll4", false, []string{"SANDBOX_LANDLOCK_MAX=4"}, true},
+		{"ll4-nosc", false, []string{"SANDBOX_LANDLOCK_MAX=4", "SANDBOX_NO_SECCOMP=1"}, false},
+		{"none", false, []string{"SANDBOX_LANDLOCK_MAX=0", "SANDBOX_NO_SECCOMP=1"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res, err := runProbe(t, "check", c.ns, c.env...)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		if res.EmptyRoot {
-			if res.DialUnix == "" || res.DialPublic == "" {
-				t.Fatalf("unix socket or network reachable with an empty root: %+v", res)
+			t.Logf("%s", res.Level)
+			if res.ApplyFailed != "" {
+				t.Fatal(res.ApplyFailed)
 			}
-		}
+			if res.SelfSignal != "" {
+				t.Fatalf("the worker cannot signal itself: %s", res.SelfSignal)
+			}
+			if res.Full == strings.HasPrefix(res.Level, "reduced") {
+				t.Fatalf("level %q, full %v", res.Level, res.Full)
+			}
+			if !c.full {
+				if res.Full {
+					t.Fatalf("full isolation reported without namespaces and seccomp under Landlock 4: %+v", res)
+				}
+				if res.DialUDP != "" || res.Kill != "" {
+					t.Fatalf("the probe does not detect what the level reports as open: %+v", res)
+				}
+				return
+			}
+			if !res.Full {
+				t.Skipf("kernel offers neither namespaces nor Landlock 4 and seccomp: %s", res.Level)
+			}
+			for name, e := range map[string]string{"open": res.OpenFile, "create": res.CreateFile, "tcp": res.DialTCP,
+				"unix": res.DialUnix, "udp": res.DialUDP, "public udp": res.DialPublic, "netlink": res.Netlink,
+				"kill": res.Kill} {
+				if e == "" {
+					t.Errorf("%s succeeded inside the sandbox (%s)", name, res.Level)
+				}
+			}
+		})
 	}
 }
 
@@ -204,12 +267,26 @@ func TestWorkerLimits(t *testing.T) {
 
 func TestLevelString(t *testing.T) {
 	cases := map[string]Level{
-		"reduced (parsing thread only)": {},
-		"namespaces, empty root, no capabilities, landlock v6, no-new-privs, limits": {Namespaces: true, EmptyRoot: true,
-			NoCaps: true, Landlock: 6, NoNewPrivs: true, Limits: true, AllThreads: true},
-		"landlock v4, limits":               {Landlock: 4, Limits: true, AllThreads: true},
-		"reduced (landlock v3, limits)":     {Landlock: 3, Limits: true, AllThreads: true},
-		"reduced (namespaces, landlock v3)": {Namespaces: true, Landlock: 3, AllThreads: true},
+		"reduced (parsing thread only; not isolated: files, network and local sockets, other processes)": {},
+		"namespaces, empty root, no capabilities, landlock v6, seccomp, no-new-privs, limits": {Namespaces: true,
+			EmptyRoot: true, NoCaps: true, Landlock: 6, Seccomp: true, NoNewPrivs: true, Limits: true, AllThreads: true},
+		"namespaces, empty root, limits":            {Namespaces: true, EmptyRoot: true, Limits: true, AllThreads: true},
+		"landlock v4, seccomp, limits":              {Landlock: 4, Seccomp: true, Limits: true, AllThreads: true},
+		"landlock v9, landlock sockets, limits":     {Landlock: 9, LandlockSockets: true, Limits: true, AllThreads: true},
+		"landlock v1, seccomp, limits":              {Landlock: 1, Seccomp: true, Limits: true, AllThreads: true},
+		"namespaces, landlock v4, seccomp, limits":  {Namespaces: true, Landlock: 4, Seccomp: true, Limits: true, AllThreads: true},
+		"namespaces, landlock v9, landlock sockets": {Namespaces: true, Landlock: 9, LandlockSockets: true, AllThreads: true},
+		"reduced (landlock v4, limits; not isolated: network and local sockets, other processes)": {Landlock: 4,
+			Limits: true, AllThreads: true},
+		"reduced (landlock v6, limits; not isolated: network and local sockets)": {Landlock: 6, Limits: true,
+			AllThreads: true},
+		"reduced (landlock v5, landlock sockets, limits; not isolated: other processes)": {Landlock: 5,
+			LandlockSockets: true, Limits: true, AllThreads: true},
+		"reduced (namespaces, landlock v4; not isolated: network and local sockets)": {Namespaces: true, Landlock: 4,
+			AllThreads: true},
+		"reduced (seccomp, limits; not isolated: files)": {Seccomp: true, Limits: true, AllThreads: true},
+		"reduced (empty root; not isolated: files, network and local sockets, other processes)": {EmptyRoot: true,
+			AllThreads: true},
 	}
 	for want, l := range cases {
 		if got := l.String(); got != want {

@@ -337,7 +337,8 @@ func dupKey(p *items.Plain) string {
 	return p.Title + "\x00" + user + "\x00" + url
 }
 
-// printImport prints the summary (IE-19): counts, skips, duplicates, hints and the isolation level, never a value.
+// printImport prints the summary (IE-19): counts, skips, duplicates, hints and the isolation level, never a value;
+// a reduced level adds a warning (IE-3).
 func printImport(e *env, res *importer.Result, plan *importPlan, level string, dry bool) {
 	verb := "Importing"
 	if dry {
@@ -373,6 +374,10 @@ func printImport(e *env, res *importer.Result, plan *importPlan, level string, d
 		fmt.Fprintf(e.stdout, "  hint: %q: %s\n", h.Title, hint)
 	}
 	fmt.Fprintf(e.stdout, "Parser isolation: %s.\n", level)
+	if strings.HasPrefix(level, "reduced") {
+		fmt.Fprintln(e.stderr, "symbolon: warning: the parser ran with reduced isolation (spec/11 IE-3); a file that "+
+			"exploits a parser bug could have reached what is listed as not isolated")
+	}
 }
 
 // quoteArg quotes a title for a shell command line.

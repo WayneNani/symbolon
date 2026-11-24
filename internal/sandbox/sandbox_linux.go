@@ -13,13 +13,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Start starts the worker in new user, network, mount and IPC namespaces (its own uid and gid mapped to 0 inside,
-// so that it may mount and chroot there before it drops every capability). If the kernel refuses unprivileged
+// Start starts the worker in new user, PID, network, mount and IPC namespaces (its own uid and gid mapped to 0
+// inside, so that it may mount and chroot there before it drops every capability; it is process 1 of its PID
+// namespace and cannot name any other process). If the kernel refuses unprivileged
 // namespaces, it starts the worker without them. It reports whether the namespaces were used.
 func Start(newCmd NewCmd) (*exec.Cmd, bool, error) {
 	cmd := newCmd(true)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWNS | syscall.CLONE_NEWIPC,
+		Cloneflags: syscall.CLONE_NEWUSER | syscall.CLONE_NEWPID | syscall.CLONE_NEWNET | syscall.CLONE_NEWNS |
+			syscall.CLONE_NEWIPC,
 		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
 		GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
 		Pdeathsig:   syscall.SIGKILL,
@@ -66,7 +68,11 @@ func Apply(l Limits, namespaces bool) (Level, error) {
 		return lv, err
 	}
 	lv.NoNewPrivs, lv.AllThreads = true, all
-	lv.Landlock, lv.AllThreads = landlock(all)
+	lv.Landlock, lv.LandlockSockets, lv.AllThreads = landlock(all)
+	if useSeccomp {
+		all, err := installSeccomp(uint32(unix.Getpid())) //nolint:gosec // G115: a process ID
+		lv.Seccomp, lv.AllThreads = err == nil, lv.AllThreads && (all || err != nil)
+	}
 	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
 		return lv, err
 	}
@@ -191,38 +197,43 @@ func landlockAttr(abi int, extra bool) (rulesetAttr, uintptr) {
 }
 
 // landlock restricts the process (or the calling thread) with a ruleset that allows nothing. It returns the ABI
-// version in force (0 if Landlock is unavailable) and whether every thread is covered.
-func landlock(all bool) (int, bool) {
+// version in force (0 if Landlock is unavailable), whether the ruleset includes UDP and pathname Unix sockets, and
+// whether every thread is covered.
+func landlock(all bool) (int, bool, bool) {
 	v, _, e := syscall.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, llVersion)
 	if e != 0 {
-		return 0, all
+		return 0, false, all
 	}
-	abi := int(v) //nolint:gosec // G115: a small version number
-	fd, ok := landlockRuleset(abi)
+	abi := min(int(v), maxLandlockABI) //nolint:gosec // G115: a small version number
+	fd, extra, ok := landlockRuleset(abi)
 	if !ok {
-		return 0, all
+		return 0, false, all
 	}
 	defer func() { _ = unix.Close(fd) }()
 	if _, _, e := syscall.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, uintptr(fd), llTSync, 0); e == 0 {
-		return abi, true // every thread, with the kernel's thread synchronisation
+		return abi, extra, true // every thread, with the kernel's thread synchronisation
 	}
 	covered, err := everyThread(unix.SYS_LANDLOCK_RESTRICT_SELF, uintptr(fd), 0, 0)
 	if err != nil {
-		return 0, all
+		return 0, false, all
 	}
-	return abi, covered
+	return abi, extra, covered
 }
 
-// landlockRuleset creates the ruleset, first with the rights of newer kernels, then without them.
-func landlockRuleset(abi int) (int, bool) {
-	for _, extra := range []bool{true, false} {
+// maxLandlockABI caps the ABI version used; tests lower it to stand for an older kernel.
+var maxLandlockABI = 1 << 16
+
+// landlockRuleset creates the ruleset, first with the rights of newer kernels (reported as true), then without them.
+// The newer rights are used only above ABI 6, so that abstract Unix sockets are scoped as well.
+func landlockRuleset(abi int) (int, bool, bool) {
+	for _, extra := range []bool{abi > 6, false} {
 		attr, size := landlockAttr(abi, extra)
 		fd, _, e := syscall.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), size, 0) //nolint:gosec // G103: the ruleset attribute
 		if e == 0 {
-			return int(fd), true //nolint:gosec // G115: a descriptor
+			return int(fd), extra, true //nolint:gosec // G115: a descriptor
 		}
 	}
-	return -1, false
+	return -1, false, false
 }
 
 // setLimits sets the resource limits (IE-6): CPU time, private writable memory (RLIMIT_DATA, not under the race

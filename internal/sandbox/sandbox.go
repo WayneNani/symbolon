@@ -1,7 +1,8 @@
-// Package sandbox confines the import worker (spec/11 IE-1…IE-3): the parent starts it in new user, network, mount
-// and IPC namespaces where the kernel allows that (Start), and the worker confines itself before it reads the
+// Package sandbox confines the import worker (spec/11 IE-1…IE-3): the parent starts it in new user, PID, network,
+// mount and IPC namespaces where the kernel allows that (Start), and the worker confines itself before it reads the
 // first byte of the file (Apply): an empty read-only root, no capabilities, no-new-privs, Landlock without any
-// allowed path or port, not dumpable, and resource limits. The system calls are in sandbox_linux.go; other
+// allowed path or port, a seccomp filter without sockets and without access to other processes, not dumpable, and
+// resource limits. The system calls are in sandbox_linux.go; other
 // platforms get the resource limits only and report "reduced" isolation (OI-104).
 package sandbox
 
@@ -27,26 +28,53 @@ type Limits struct {
 
 // Level is what Apply achieved.
 type Level struct {
-	Namespaces bool // new user, network, mount and IPC namespaces
+	Namespaces bool // new user, PID, network, mount and IPC namespaces
 	EmptyRoot  bool // chroot into an empty, read-only tmpfs
 	NoCaps     bool // no capabilities left in the user namespace
 	Landlock   int  // Landlock ABI version in force (0: none)
-	AllThreads bool // no-new-privs, capabilities and Landlock apply to every thread (else to the parsing thread)
-	NoNewPrivs bool
-	Limits     bool // resource limits set, process not dumpable
+	// LandlockSockets: the ruleset also denies UDP and connecting to pathname Unix sockets (kernels newer than ABI 6).
+	LandlockSockets bool
+	Seccomp         bool // the seccomp filter of seccomp_linux.go: no sockets, no signals or ptrace to other processes
+	AllThreads      bool // no-new-privs, capabilities and Landlock apply to every thread (else to the parsing thread)
+	NoNewPrivs      bool
+	Limits          bool // resource limits set, process not dumpable
 }
 
-// Full reports whether the worker has no network and no view of the filesystem: namespaces with an empty root,
-// or Landlock (which also covers TCP from ABI 4 on).
+// Full reports whether the worker is cut off from the three things a compromised parser could use (spec/11 IE-3):
+// the filesystem, every socket (TCP, UDP, pathname and abstract Unix sockets, netlink) and the other processes of
+// the user (signals, ptrace).
 func (l Level) Full() bool {
-	if l.EmptyRoot {
-		return l.Namespaces
-	}
-	return l.Landlock >= 4
+	return len(l.open()) == 0
 }
 
-// String describes the level for the user, for example "namespaces, empty root, landlock v6, no-new-privs,
-// limits" or "reduced (limits only)".
+// open lists what the worker can still reach.
+func (l Level) open() []string {
+	var open []string
+	// An empty root hides every path; Landlock (any ABI) refuses to open one.
+	if !l.isolatedRoot() && l.Landlock == 0 {
+		open = append(open, "files")
+	}
+	// The network namespace leaves no interface and no abstract socket of the host, the empty root no socket path;
+	// otherwise only the seccomp filter or a Landlock ruleset with UDP and pathname Unix sockets close every socket.
+	if !l.isolatedRoot() && !l.Seccomp && !l.LandlockSockets {
+		open = append(open, "network and local sockets")
+	}
+	// The PID namespace hides every other process; else the seccomp filter refuses signals to and ptrace of them, or
+	// Landlock 6 scopes signals (Landlock restricts ptrace from ABI 1 on).
+	if !l.Namespaces && !l.Seccomp && l.Landlock < 6 {
+		open = append(open, "other processes")
+	}
+	return open
+}
+
+// isolatedRoot reports namespaces with an empty root.
+func (l Level) isolatedRoot() bool {
+	return l.Namespaces && l.EmptyRoot
+}
+
+// String describes the level for the user, for example "namespaces, empty root, landlock v6, seccomp,
+// no-new-privs, limits" or "reduced (no-new-privs, limits; not isolated: files, network and local sockets, other
+// processes)".
 func (l Level) String() string {
 	var parts []string
 	add := func(on bool, s string) {
@@ -58,14 +86,16 @@ func (l Level) String() string {
 	add(l.EmptyRoot, "empty root")
 	add(l.NoCaps, "no capabilities")
 	add(l.Landlock > 0, "landlock v"+strconv.Itoa(l.Landlock))
+	add(l.LandlockSockets, "landlock sockets")
+	add(l.Seccomp, "seccomp")
 	add(l.NoNewPrivs, "no-new-privs")
 	add(l.Limits, "limits")
 	if !l.AllThreads {
 		parts = append(parts, "parsing thread only")
 	}
 	s := strings.Join(parts, ", ")
-	if !l.Full() {
-		return "reduced (" + s + ")"
+	if open := l.open(); len(open) > 0 {
+		return "reduced (" + s + "; not isolated: " + strings.Join(open, ", ") + ")"
 	}
 	return s
 }

@@ -308,6 +308,20 @@ func TestDupKey(t *testing.T) {
 	}
 }
 
+// TestPrintImportIsolation: a reduced isolation level is printed with a warning, a full one without (IE-3).
+func TestPrintImportIsolation(t *testing.T) {
+	t.Parallel()
+	for level, warn := range map[string]bool{"reduced (limits; not isolated: files)": true,
+		"namespaces, empty root, seccomp, limits": false} {
+		var out, errb bytes.Buffer
+		printImport(&env{stdout: &out, stderr: &errb}, &importer.Result{}, &importPlan{}, level, true)
+		if !strings.Contains(out.String(), "Parser isolation: "+level+".") ||
+			strings.Contains(errb.String(), "warning: the parser ran with reduced isolation") != warn {
+			t.Fatalf("%q: %q %q", level, out.String(), errb.String())
+		}
+	}
+}
+
 // TestImportWorkerCommand runs the worker command in this process with a fake sandbox and injected descriptors.
 func TestImportWorkerCommand(t *testing.T) { // not parallel: replaces package variables
 	in, err := os.Open(tempFile(t, "in.csv", []byte("title\nx\n")))

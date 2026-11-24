@@ -50,30 +50,51 @@ worker runs; the parser checks the format again.
   parts of the file). No other descriptor is inherited (close-on-exec), the worker dies with the parent
   (`PR_SET_PDEATHSIG`) and it parses exactly one file. The command refuses to run without the environment marker.
 - IE-2 (hardening before the first byte of the file is read; Linux, `internal/sandbox`): the parent starts the
-  worker in new user, network, mount and IPC namespaces (`CLONE_NEWUSER|CLONE_NEWNET|CLONE_NEWNS|CLONE_NEWIPC`; the
-  user's own uid and gid are mapped to 0 inside, so that the worker may mount and `chroot` there). If the kernel
-  refuses unprivileged user namespaces, the parent starts it without them. The worker then, in this order: makes its
-  mounts private, mounts an empty read-only tmpfs (`size=4k,nr_inodes=2`) over `/tmp` and `chroot`s into it;
-  empties its capability bounding set, sets the securebits `NOROOT`, `NO_SETUID_FIXUP` (locked) and
-  `KEEP_CAPS_LOCKED` and drops every capability; sets `PR_SET_NO_NEW_PRIVS`; restricts itself with Landlock
-  (every filesystem right the kernel's ABI knows and no rule, so no path can be opened; from ABI 4 TCP bind and
-  connect; from ABI 6 abstract Unix sockets and signals; on newer kernels also pathname Unix sockets and UDP);
-  sets `PR_SET_DUMPABLE` to 0 and the resource limits of IE-6. Per-thread settings (no-new-privs, capabilities,
-  Landlock) are applied to every thread (`LANDLOCK_RESTRICT_SELF_TSYNC`, else `AllThreadsSyscall`); where neither is
-  possible (a binary built with cgo) they apply to the parsing thread, to which the parsing goroutine stays locked,
-  and the level says so. The namespace, root and capability steps are best effort and reported in the stream's first
-  record (`isolation`), which the CLI prints ("Parser isolation: …"); no-new-privs, not-dumpable and the resource
-  limits are mandatory: if one fails, the worker stops.
-- IE-3 (what isolation means): with namespaces the worker has no network interface but a down loopback, cannot see
-  the host's filesystem (empty root, no `/proc`, no device nodes, no sockets by path) and cannot reach abstract Unix
-  sockets of the host (they are per network namespace). Landlock is the second layer and the only filesystem and TCP
-  barrier where unprivileged user namespaces are disabled (Debian/Ubuntu sysctls, AppArmor's userns restriction,
-  hardened kernels, some containers). Without both (old kernels, non-Linux systems: OI-104) the worker runs with
-  resource limits and a minimal environment only; the CLI prints "reduced (…)" as the isolation level. A seccomp
-  filter is not used: Go's runtime needs a broad system-call set, a list would be brittle across Go versions, and
-  the namespaces and Landlock already remove the resources that matter. Tested by starting a probe under the
-  sandbox that tries to open and create files next to the data directory and to connect to a TCP and a Unix socket
-  of the parent (`internal/sandbox` `TestWorkerIsolation`, with and without namespaces).
+  worker in new user, PID, network, mount and IPC namespaces (`CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET|CLONE_NEWNS|
+  CLONE_NEWIPC`; the user's own uid and gid are mapped to 0 inside, so that the worker may mount and `chroot` there;
+  the worker is process 1 of its PID namespace and cannot name another process). If the kernel refuses unprivileged
+  user namespaces, the parent starts it without them. The worker then, in this order: makes its mounts private,
+  mounts an empty read-only tmpfs (`size=4k,nr_inodes=2`) over `/tmp` and `chroot`s into it; empties its capability
+  bounding set, sets the securebits `NOROOT`, `NO_SETUID_FIXUP` (locked) and `KEEP_CAPS_LOCKED` and drops every
+  capability; sets `PR_SET_NO_NEW_PRIVS`; restricts itself with Landlock (every filesystem right the kernel's ABI
+  knows and no rule, so no path can be opened; from ABI 4 TCP bind and connect; from ABI 6 abstract Unix sockets and
+  signals; above ABI 6, where the kernel knows them, also pathname Unix sockets and UDP); installs a seccomp filter
+  (amd64 and arm64; a hand-written BPF deny list, `SECCOMP_FILTER_FLAG_TSYNC`) that fails with `EPERM`: `socket`,
+  `socketpair`, `connect`, `bind`, `listen`, `accept4`, `sendto`, `sendmsg`, `sendmmsg` (every address family),
+  `io_uring_setup`/`_enter`/`_register` (io_uring opens and connects sockets without those calls), `ptrace`,
+  `process_vm_readv`/`_writev`, `tkill`, `rt_sigqueueinfo`, `rt_tgsigqueueinfo`, `pidfd_open`/`_send_signal`/
+  `_getfd`, `execve`, `execveat`, `kill` and `tgkill` unless their first argument is the worker's own process ID
+  (the Go runtime signals itself for preemption and crashes), and every call of another architecture or of the x32
+  ABI; sets `PR_SET_DUMPABLE` to 0 and the resource limits of IE-6. Per-thread settings (no-new-privs, capabilities,
+  Landlock, seccomp) are applied to every thread (`LANDLOCK_RESTRICT_SELF_TSYNC`, else `AllThreadsSyscall`;
+  `SECCOMP_FILTER_FLAG_TSYNC`); where that is not possible (a binary built with cgo) they apply to the parsing
+  thread, to which the parsing goroutine stays locked, and the level says so. The namespace, root, capability,
+  Landlock and seccomp steps are best effort and reported in the stream's first record (`isolation`), which the CLI
+  prints ("Parser isolation: …"); no-new-privs, not-dumpable and the resource limits are mandatory: if one fails,
+  the worker stops.
+- IE-3 (what isolation means): the level is full only if the worker is cut off from all three of
+  - the filesystem: namespaces with the empty root, or Landlock (any ABI);
+  - every socket (TCP, UDP, pathname and abstract Unix sockets such as the session bus `/run/user/$UID/bus` or the
+    agent sockets, netlink): namespaces with the empty root (no interface but a down loopback, abstract sockets are
+    per network namespace, no socket path), or the seccomp filter, or Landlock with UDP and pathname Unix sockets
+    (above ABI 6, so abstract sockets are scoped as well);
+  - the user's other processes (signals, ptrace, their memory): the PID namespace, or the seccomp filter, or
+    Landlock from ABI 6 (signal scoping; Landlock restricts ptrace from ABI 1).
+
+  Otherwise the level is "reduced (…; not isolated: …)", naming what stays reachable, and the CLI also prints a
+  warning on stderr. So Landlock 4 alone (TCP only, for example Ubuntu 24.04 with AppArmor's userns restriction) is
+  not full; with the seccomp filter it is. Namespaces whose mount or `chroot` failed count as no empty root.
+  Landlock and the seccomp filter are the only barriers where unprivileged user namespaces are disabled (Debian/
+  Ubuntu sysctls, AppArmor's userns restriction, hardened kernels, some containers). Without any of them (old
+  kernels, other architectures, non-Linux systems: OI-104) the worker runs with resource limits and a minimal
+  environment only. The seccomp filter is a deny list of the calls above, not an allow list: Go's runtime needs a
+  broad system-call set that changes between Go versions; it needs none of the denied calls in the worker. Tested
+  by starting a probe under the sandbox that tries to open and create files next to the data directory, to connect
+  to a TCP and a Unix socket of the parent, to send UDP to the parent and to a public address, to open a netlink
+  socket and to signal the parent; every level that reports full must refuse all of it, with and without
+  namespaces and with Landlock capped at ABI 4 with and without seccomp, the last of which must report reduced
+  (`internal/sandbox` `TestWorkerIsolation`; the BPF program in `TestSeccompFilter`; the warning in
+  `cmd/symbolon` `TestPrintImportIsolation`).
 - IE-4 (no keys in the worker): the parent does not open the device, decrypt the client state or connect to the
   server before the worker has finished; then it opens the device to resolve `--vault`, find duplicates and write.
   The worker gets the import password (if any) and nothing else secret.

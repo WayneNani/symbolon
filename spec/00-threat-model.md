@@ -88,7 +88,7 @@ all of these.
   (decision 2026-11-22). Mitigated by G9 and head confirmation (a new device from a synced passkey is unconfirmed).
 - **Revocation of past knowledge:** G7 covers future data only; previously decrypted secrets must be rotated.
 - **External links:** share-link expiry and view counts are server-enforced only; the recipient page is served by the
-  server and could exfiltrate the link key of that one share; request-link submissions are unauthenticated (RL-3).
+  server and could exfiltrate the link key of that one share; request-link submissions are unauthenticated (RL-3) and use X25519 on the page, not X-Wing (18 §2, RL-20).
 - **Server-side privacy functions:** account deletion, the server export and the audit per fetch are enforced and
   asserted by the server only (05 §15 AD-9, AU-6). A malicious server keeps what it was asked to delete, forges
   exports and audit records, or deletes an account unasked; it gains no key material and no client accepts anything

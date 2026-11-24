@@ -389,6 +389,9 @@ func TestAccessMatrix(t *testing.T) {
 	for k, v := range shareLinkCalls(t, owner) {
 		calls[k] = v
 	}
+	for k, v := range requestLinkCalls(t, owner) {
+		calls[k] = v
+	}
 	for k, v := range emergencyCalls(t, e, owner, reader, writer, stranger) {
 		calls[k] = v
 	}

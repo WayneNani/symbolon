@@ -1,24 +1,26 @@
 import { defineConfig } from 'vitest/config';
 
 /**
- * Build of the share-link recipient page (spec/08 §7). Library mode emits exactly one ES module, dist/share.js,
- * without hashes, chunks, inlined assets or a module-preload polyfill; build.sh adds share.css and index.html with
- * Subresource Integrity and prints the SHA-256 of the three files. No runtime dependency is bundled: the page uses
+ * Build of the share-link recipient page (spec/08 §7) and, with `--mode request`, of the submitter page of request
+ * links (spec/18 §8). Library mode emits exactly one ES module per page, dist/share.js or dist/request.js, without
+ * hashes, chunks, inlined assets or a module-preload polyfill; build.sh adds the stylesheets and the HTML files with
+ * Subresource Integrity and prints the SHA-256 of the six files. No runtime dependency is bundled: the pages use
  * only the browser (WebCrypto, DOM, fetch).
  */
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   build: {
     target: 'es2023',
     outDir: 'dist',
-    emptyOutDir: true,
+    // The request page is built second, into the same directory.
+    emptyOutDir: mode !== 'request',
     sourcemap: false,
     minify: true,
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     lib: {
-      entry: 'src/main.ts',
+      entry: mode === 'request' ? 'src/request-main.ts' : 'src/main.ts',
       formats: ['es'],
-      fileName: () => 'share.js',
+      fileName: () => (mode === 'request' ? 'request.js' : 'share.js'),
     },
   },
   test: {
@@ -44,4 +46,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

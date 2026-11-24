@@ -53,7 +53,7 @@ func newEnvWith(t *testing.T, configure func(*api.Config)) *env {
 		t.Fatal(err)
 	}
 	e := &env{t: t, db: db, st: st, now: time.Now}
-	cfg := api.Config{Store: st, WebAuthn: wa, Origin: origin, ShareLinks: true, PushOrigins: []string{pushOrigin}}
+	cfg := api.Config{Store: st, WebAuthn: wa, Origin: origin, ShareLinks: true, RequestLinks: true, PushOrigins: []string{pushOrigin}}
 	if configure != nil {
 		configure(&cfg)
 	}
@@ -104,6 +104,7 @@ type client struct {
 	machine symbolonv1connect.MachineServiceClient
 	share   symbolonv1connect.SharingServiceClient
 	links   symbolonv1connect.ShareLinkServiceClient
+	rlinks  symbolonv1connect.RequestLinkServiceClient
 	privacy symbolonv1connect.PrivacyServiceClient
 	attach  symbolonv1connect.AttachmentServiceClient
 	emerg   symbolonv1connect.EmergencyServiceClient
@@ -130,6 +131,7 @@ func (c *client) connect() {
 	c.machine = symbolonv1connect.NewMachineServiceClient(hc, c.e.srv.URL)
 	c.share = symbolonv1connect.NewSharingServiceClient(hc, c.e.srv.URL)
 	c.links = symbolonv1connect.NewShareLinkServiceClient(hc, c.e.srv.URL)
+	c.rlinks = symbolonv1connect.NewRequestLinkServiceClient(hc, c.e.srv.URL)
 	c.privacy = symbolonv1connect.NewPrivacyServiceClient(hc, c.e.srv.URL)
 	c.attach = symbolonv1connect.NewAttachmentServiceClient(hc, c.e.srv.URL)
 	c.emerg = symbolonv1connect.NewEmergencyServiceClient(hc, c.e.srv.URL)

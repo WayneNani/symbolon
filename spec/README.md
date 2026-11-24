@@ -24,9 +24,10 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
 | [12-emergency-access.md](12-emergency-access.md) | Emergency access (phase 3): Shamir k-of-n over an emergency authority, requests, waiting period on the trustees' clocks, veto by removal, combination in the requester's client, model M9 |
 | [13-team.md](13-team.md) | Team (phase 3): quorum proposal relay, signed org policies, admin views, offboarding, optional CA (specified only) |
 | [14-browser-extension.md](14-browser-extension.md) | Browser extension and native messaging (phase 2): host and socket, pairing with a typed code, encrypted sessions with counters, inner messages, form detection and fill rules, permissions, model M10 |
-| [16-updates.md](16-updates.md) | Updates and release trust (phase 2): TUF roles and keys, SSHSIG signatures with FIDO2 keys, client workflow with rollback, freeze and mix-and-match protection, release signature, installation with self-test and rollback, channels per platform |
 | [15-temporary-access.md](15-temporary-access.md) | Temporary grants, access requests and break-glass (phase 3): signed expiry enforced by clients with revocation by the admin's client, signed requests, pre-authorised grants released after a waiting period on the admins' clocks with veto, model M11 |
+| [16-updates.md](16-updates.md) | Updates and release trust (phase 2): TUF roles and keys, SSHSIG signatures with FIDO2 keys, client workflow with rollback, freeze and mix-and-match protection, release signature, installation with self-test and rollback, channels per platform |
 | [17-notifications.md](17-notifications.md) | Notifications without content (phase 3): triggers, constant WebPush ping, per-device subscriptions, SSRF-safe delivery with coalescing and rate limits, what server and push service learn, UnifiedPush on Android, APNs relay for iOS (specified only) |
+| [18-request-links.md](18-request-links.md) | Request links (phase 3): link format with the pin, key schedule, terms and form, requester state, submission with HPKE X25519, server, submitter page, post-quantum decision, email confirmation (specified only), model M7 |
 | [harness.md](harness.md) | Malicious-server test harness |
 | [formal/](formal/README.md) | ProVerif models M1–M11 |
 | [test-vectors/](test-vectors/README.md) | Test vector files and format |

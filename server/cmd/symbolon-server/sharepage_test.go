@@ -191,3 +191,200 @@ func TestRunWithSharePage(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// requestPageDir writes a fake build of both pages.
+func requestPageDir(t *testing.T) string {
+	t.Helper()
+	dir := pageDir(t)
+	for name, body := range map[string]string{"request.html": "<!doctype html><title>r</title>", "request.js": "void 1;",
+		"request.css": "main{}"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestLoadRequestPage(t *testing.T) {
+	dir := requestPageDir(t)
+	p, err := loadSharePage(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.requests() || len(p.paths()) != 3 {
+		t.Fatal("request page without loadRequest")
+	}
+	if err := p.loadRequest(dir); err != nil {
+		t.Fatal(err)
+	}
+	if !p.requests() || len(p.sums) != 6 || !strings.HasSuffix(p.sums[3], "  request.html") || len(p.paths()) != 6 {
+		t.Fatalf("request page: %q %q", p.sums, p.paths())
+	}
+	var none *sharePage
+	if none.requests() {
+		t.Fatal("no page reports request links")
+	}
+	q, _ := loadSharePage(pageDir(t))
+	if err := q.loadRequest(pageDir(t)); err == nil || q.requests() {
+		t.Fatalf("missing request files: %v", err)
+	}
+}
+
+// TestRequestPageRoutes: with request links, /request/ and its two assets are served with the headers of spec/18
+// RL-18 (own script, style and the two procedures; no clipboard) and RequestLinkService is mounted; without, neither.
+func TestRequestPageRoutes(t *testing.T) {
+	db := testdb.New(t)
+	st, err := store.Open(context.Background(), db.AppURL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	dir := requestPageDir(t)
+	p, err := loadSharePage(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	const origin = "https://vault.example.org"
+	shareOnly := routes(st, nil, origin, nil, p, store.Quota{}, log)
+	for _, path := range []string{"/request/", "/request/request.js"} {
+		w := httptest.NewRecorder()
+		shareOnly.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code == http.StatusOK {
+			t.Errorf("without request links %s is served", path)
+		}
+	}
+	w := httptest.NewRecorder()
+	shareOnly.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/symbolon.v1.RequestLinkService/OpenRequestLink", strings.NewReader("{}")))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("RequestLinkService without request links: %d", w.Code)
+	}
+	if err := p.loadRequest(dir); err != nil {
+		t.Fatal(err)
+	}
+	h := routes(st, nil, origin, nil, p, store.Quota{}, log)
+	for path, want := range map[string]string{"/request/": "text/html", "/request/request.js": "text/javascript",
+		"/request/request.css": "text/css"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), want) {
+			t.Fatalf("%s: %d %q", path, w.Code, w.Header().Get("Content-Type"))
+		}
+		csp := w.Header().Get("Content-Security-Policy")
+		for _, part := range []string{"default-src 'none'", "script-src " + origin + "/request/request.js",
+			"style-src " + origin + "/request/request.css",
+			"connect-src " + origin + "/symbolon.v1.RequestLinkService/OpenRequestLink " + origin +
+				"/symbolon.v1.RequestLinkService/SubmitRequestLink", "trusted-types 'none'"} {
+			if !strings.Contains(csp, part) {
+				t.Errorf("%s: CSP lacks %q: %s", path, part, csp)
+			}
+		}
+		if strings.Contains(csp, "ShareLinkService") || w.Header().Get("Referrer-Policy") != "no-referrer" ||
+			!strings.Contains(w.Header().Get("Permissions-Policy"), "clipboard-write=()") {
+			t.Errorf("%s: headers %v", path, w.Header())
+		}
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/share/", nil))
+	if !strings.Contains(w.Header().Get("Permissions-Policy"), "clipboard-write=(self)") {
+		t.Error("share page lost its clipboard permission")
+	}
+	for _, path := range []string{"/request/request.html", "/request", "/request/x"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code == http.StatusOK {
+			t.Errorf("%s is served", path)
+		}
+	}
+	w = httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/symbolon.v1.RequestLinkService/OpenRequestLink", strings.NewReader("{}"))
+	r.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("OpenRequestLink with request links: %d", w.Code)
+	}
+}
+
+func TestPurger(t *testing.T) {
+	db := testdb.New(t)
+	st, err := store.Open(context.Background(), db.AppURL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	p := &sharePage{}
+	if n, err := p.purger(st)(context.Background()); err != nil || n != 0 {
+		t.Fatalf("share purge: %d %v", n, err)
+	}
+	p.request = true
+	if n, err := p.purger(st)(context.Background()); err != nil || n != 0 {
+		t.Fatalf("both purges: %d %v", n, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := p.purger(st)(ctx); err == nil {
+		t.Fatal("purge with a cancelled context")
+	}
+	// The share-link purge succeeds, the request-link purge fails.
+	if _, err := db.Admin.Exec(context.Background(), "revoke execute on function app.purge_request_links() from app_rw"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.purger(st)(context.Background()); err == nil {
+		t.Fatal("failing request-link purge")
+	}
+}
+
+func TestRequestLinksConfig(t *testing.T) {
+	for _, tc := range []struct {
+		v, dir string
+		on, ok bool
+	}{
+		{"", "", false, true}, {"off", "/d", false, true}, {"on", "/d", true, true}, {"on", "", false, false},
+		{"yes", "/d", false, false},
+	} {
+		on, err := requestLinks(tc.v, tc.dir)
+		if on != tc.on || (err == nil) != tc.ok {
+			t.Errorf("%q %q: %v %v", tc.v, tc.dir, on, err)
+		}
+	}
+	_, err := loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org",
+		"SYMBOLON_REQUEST_LINKS": "on"}))
+	if err == nil {
+		t.Fatal("request links without a page directory")
+	}
+}
+
+func TestRunWithRequestPage(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	db := testdb.New(t)
+	base := map[string]string{"SYMBOLON_DATABASE_URL": db.AppURL, "SYMBOLON_ORIGIN": "https://vault.example.org",
+		"SYMBOLON_INSECURE_DB": "true", "SYMBOLON_LISTEN_ADDR": "127.0.0.1:0", "SYMBOLON_SHARE_DIR": pageDir(t),
+		"SYMBOLON_REQUEST_LINKS": "on"}
+	if err := run(context.Background(), env(base), log, func(string) {}); err == nil || !strings.Contains(err.Error(), "share page") {
+		t.Errorf("missing request files: %v", err)
+	}
+	base["SYMBOLON_SHARE_DIR"] = requestPageDir(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	addr := make(chan string, 1)
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env(base), log, func(a string) { addr <- a }) }()
+	var url string
+	select {
+	case a := <-addr:
+		url = "http://" + a
+	case err := <-done:
+		t.Fatal(err)
+	}
+	res, err := http.Get(url + "/request/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("request page: %d", res.StatusCode)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

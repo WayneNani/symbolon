@@ -516,6 +516,45 @@ symbolon share-link revoke 3fa2c1d4                        # mindestens 8 Hex-Zi
   käme aber nicht an den Inhalt. Er liefert allerdings auch die Empfängerseite aus; wer misstrauisch ist, vergleicht
   sie mit `share/SHA256SUMS` des Releases.
 
+## Anfrage-Links: Menschen ohne Konto schicken dir ein Secret (spec/18)
+
+Statt jemanden zu bitten, ein Passwort per Mail oder Chat zu schicken, schickst du einen Anfrage-Link. Die Person
+füllt im Browser die gewünschten Felder aus; die Seite verschlüsselt direkt an einen Schlüssel, den nur du hast. Der
+Server muss die Einreichungsseite ausliefern und Anfrage-Links eingeschaltet haben (`SYMBOLON_REQUEST_LINKS=on`,
+`docs/betrieb.md`).
+
+```sh
+symbolon request-link create --purpose "Zugang zum Kundenserver web-01" --field Benutzer --field Passwort:secret
+symbolon request-link create --purpose "PIN des Routers" --password --expires 2d   # ein verdecktes Feld „Secret“
+symbolon request-link create --purpose "API-Schlüssel" --field Key:secret --vault team-ops --submissions 3
+symbolon request-link list                       # Zustand, Einreichungen, offene, Fehlversuche, Ablauf
+symbolon request-link inbox                      # alle offenen Einreichungen, verdeckte Werte maskiert
+symbolon request-link inbox 3fa2c1d4 --reveal    # eine Anfrage, verdeckte Werte sichtbar
+symbolon request-link accept 3fa2c1d4/1          # zeigen, nachfragen, als neuen Eintrag in den Ziel-Tresor
+symbolon request-link discard 3fa2c1d4/2         # ohne Übernahme löschen
+symbolon request-link revoke 3fa2c1d4            # keine weiteren Einreichungen; offene bleiben im Posteingang
+```
+
+- `create` gibt den Link **einmal** auf stdout aus. Link-Schlüssel und Passwort werden nirgends gespeichert. Felder
+  mit `--field NAME`, verdeckt mit `--field NAME:secret` (die Seite zeigt sie als Passwortfeld); ohne `--field` fragt
+  der Link nach einem verdeckten Feld „Secret“. `--expires` 1m bis 30d (Standard 7d), `--submissions` 1 bis 10
+  (Standard 1), `--vault` der Ziel-Tresor (Standard: der persönliche). Der Ziel-Tresor steht nur verschlüsselt beim
+  Server.
+- Das optionale Passwort (`--password`) schützt Zweck und Feldnamen vor Leuten, die den Link nur sehen, und
+  verhindert Einreichungen ohne Passwort. Lesen kann eine Einreichung in jedem Fall nur dein Konto.
+- `inbox` öffnet den Zustand der Anfrage mit dem Kontoschlüssel; jedes Gerät des Kontos kann das. Eine Einreichung,
+  die sich nicht öffnen lässt, erscheint als „damaged“ und kann nur verworfen werden; dieselbe Einreichung zweimal
+  (vom Server wiederholt) erscheint als „duplicate“.
+- `accept` legt einen neuen Login-Eintrag an: Titel ist der Zweck (oder `--title`), jedes nicht leere Feld wird ein
+  Feld des Eintrags (verdeckte als verborgen), die Notiz sagt, woher er kommt. Danach löscht der Server die
+  Einreichung. `--yes` überspringt die Rückfrage.
+- **Ehrlich:** Wer einreicht, ist **nicht** bestätigt: Jeder mit dem Link (und dem Passwort) kann etwas schicken.
+  Wichtige Werte auf einem zweiten Weg gegenprüfen, etwa per Rückruf. Ablauf, Einreichungszahl und Widerruf setzt
+  der Server durch. Die Seite verschlüsselt mit X25519, noch nicht post-quanten-sicher (spec/18 §2): Wer gespeicherte
+  Einreichungen später mit einem Quantenrechner angreift, braucht zusätzlich den Link. Langfristig wichtige Secrets,
+  die so ankommen, nach der Übernahme wechseln. Die Seite liefert der Server aus; wer misstrauisch ist, vergleicht sie
+  mit `share/SHA256SUMS` des Releases.
+
 ## Notfallzugriff: k von n Vertrauenspersonen (spec/12)
 
 Vertrauenspersonen sind andere Konten, deren Sicherheitsnummer du verglichen hast (`contact verify`). Gemeinsam

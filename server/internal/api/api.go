@@ -42,7 +42,11 @@ type Config struct {
 	Public *ratelimit.Limiter
 	// ShareLinks mounts ShareLinkService (spec/08). The server enables it only when it serves the recipient page.
 	ShareLinks bool
-	// ShareOpen additionally limits OpenShareLink per client address (SL-15). Nil means no extra limit (tests).
+	// RequestLinks mounts RequestLinkService (spec/18). The server enables it only with SYMBOLON_REQUEST_LINKS=on
+	// and the submitter page.
+	RequestLinks bool
+	// ShareOpen additionally limits OpenShareLink, OpenRequestLink and SubmitRequestLink per client address (SL-15,
+	// RL-15). Nil means no extra limit (tests).
 	ShareOpen *ratelimit.Limiter
 	// Attachments is the attachment quota per vault and per account (spec/04 AT-8). Zero values mean the defaults.
 	Attachments store.Quota
@@ -90,7 +94,7 @@ func NewHandler(cfg Config) http.Handler {
 	}
 	if cfg.ShareOpen != nil {
 		interceptors = append(interceptors, ratelimit.Interceptor(cfg.ShareOpen, func(spec connect.Spec) bool {
-			return spec.Procedure == OpenShareLinkProcedure
+			return linkProcedures[spec.Procedure]
 		}))
 	}
 	interceptors = append(interceptors, auth.NewInterceptor(), newValidator())
@@ -138,6 +142,11 @@ func NewHandler(cfg Config) http.Handler {
 			return symbolonv1connect.NewShareLinkServiceHandler(shareLinkServer{s}, opts...)
 		})
 	}
+	if cfg.RequestLinks {
+		mounts = append(mounts, func() (string, http.Handler) {
+			return symbolonv1connect.NewRequestLinkServiceHandler(requestLinkServer{s}, opts...)
+		})
+	}
 	services := map[string]http.Handler{}
 	for _, mount := range mounts {
 		path, h := mount()
@@ -153,6 +162,13 @@ func NewHandler(cfg Config) http.Handler {
 		}
 		http.NotFound(w, r)
 	})
+}
+
+// linkProcedures are the anonymous calls of the link pages that share the per-address limit (SL-15, RL-15).
+var linkProcedures = map[string]bool{
+	OpenShareLinkProcedure:     true,
+	OpenRequestLinkProcedure:   true,
+	SubmitRequestLinkProcedure: true,
 }
 
 // identity returns the RLS identity of the authenticated caller.

@@ -29,6 +29,7 @@ those packages as of that run; core/logs, core/sync and core/health re-run after
 | core/emergency (AP 3.6) | 90.7 % (23 of 248) | 97.2 % | 6 |
 | core/tuf (AP 2.10, 2026-11-24) | 86.3 % (120 of 879) | 99.1 % (677 mutants) | 6 (#372 flaky in one run) |
 | core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 100.0 % (170 mutants, one memory-killed) | 0 |
+| core/requestlink (AP 3.9, 2026-11-24) | 89.4 % (51 of 479) | 99.4 % (482 mutants, 4 timeouts counted as killed) | 3 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -295,6 +296,20 @@ core/sync 99.7 % (1 survivor).
 
 - sshagent/agent.go:490 #210 ROR `fwd == 1` → `fwd >= 1` (`(*Agent).bind`, 2.11b; line and id after 2.12): values above 1 are refused
   before (`fwd > 1`), so only 0 and 1 reach the comparison.
+
+### core/requestlink (AP 3.9, ids of 2026-11-24)
+
+Decoders and the state carry the failing step's error in the chain (`cause`), so a guard whose input a later check
+would reject with the same class is killed by checking the cause (`TestDecoderCauses`, `TestStateCauses`); size limits
+are tested by allocation (`TestLimitsBeforeDecoding`) or with authentic ciphertexts of oversized, otherwise valid
+plaintexts (`TestFormSizeLimit`, `TestPayloadSizeLimit`). The request-link part of core/crypto (`request.go`) has no
+survivors (`-diff main`, 42 mutants).
+
+- requestlink/requestlink.go:198 #78 ROR `t.Expires <= t.Created` → `==` (`checkTerms`): as sharelink.go:163, for
+  `Expires < Created` the unsigned difference in the next check wraps and exceeds `MaxLifetime`, same `ErrTerms`.
+- requestlink/requestlink.go:323 #202 ROR `(…)%PadBlock == 0` → `<= 0` (`padLen`): the dividend is positive.
+- requestlink/requestlink.go:577 #377 ROR `subtle.ConstantTimeCompare(…) != 1` → `< 1` (`Submitter.Open`):
+  `ConstantTimeCompare` returns only 0 or 1.
 
 ### core/crypto, import primitives (AP 3.7)
 

@@ -54,8 +54,10 @@ sign-in signature), `SYMBOLON_LISTEN_ADDR` (default `127.0.0.1:8080`, TLS termin
 `SYMBOLON_WEBAUTHN_ORIGINS` (default `https://symbolon.tools`), `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS`
 (`android:apk-key-hash:…`), `SYMBOLON_TRUSTED_PROXIES` (CIDRs whose `X-Forwarded-For` is honoured),
 `SYMBOLON_PUSH_ORIGINS` (push origins for content-free notifications, spec/17; unset: none, and the server makes
-no outbound connection) and `SYMBOLON_PUSH_ALLOW_PRIVATE` (`true` lets the notifier reach a push server at a
-private address, e.g. ntfy behind the same reverse proxy; docs/betrieb.md).
+no outbound connection), `SYMBOLON_PUSH_ALLOW_PRIVATE` (`true` lets the notifier reach a push server at a
+private address, e.g. ntfy behind the same reverse proxy; docs/betrieb.md),
+`SYMBOLON_SHARE_DIR` (built pages; enables share links) and `SYMBOLON_REQUEST_LINKS=on` (enables request links,
+needs `SYMBOLON_SHARE_DIR`; default off).
 
 ## Tests
 
@@ -179,6 +181,9 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | ShareLinkService (only with `SYMBOLON_SHARE_DIR`) | CreateShareLink, RevokeShareLink | account.write |
 | | ListShareLinks | account.read |
 | | OpenShareLink | public (own rate limit, 10 failures lock a share) |
+| RequestLinkService (only with `SYMBOLON_REQUEST_LINKS=on` and `SYMBOLON_SHARE_DIR`) | CreateRequestLink, DeleteRequestSubmission, RevokeRequestLink | account.write |
+| | ListRequestLinks, GetRequestInbox | account.read |
+| | OpenRequestLink, SubmitRequestLink | public (share-link rate limit, 10 failures lock a request) |
 | EmergencyService | CreateEmergencySetup, DeleteEmergencySetup, CreateEmergencyRequest, VetoEmergencyRequest, PutEmergencyRelease | account.write |
 | | ListEmergencyShares, ListEmergencyRequests, ListEmergencyReleases | account.read |
 | PrivacyService | BeginAccountDeletion, DeleteAccount (plus a fresh authority signature, spec/05 §15.1 AD-1) | account.write |
@@ -283,6 +288,13 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | ListShareLinks of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | RevokeShareLink of an owner's share link | sign-in | allow | deny | absent | absent | absent | deny |
 | OpenShareLink of an owner's share link with its access secret | allow | allow | allow | allow | allow | allow | allow |
+| CreateRequestLink for the own account | sign-in | allow | deny | allow | allow | allow | deny |
+| ListRequestLinks of the own account | sign-in | allow | allow | allow | allow | allow | deny |
+| GetRequestInbox of an owner's request link | sign-in | allow | allow | absent | absent | absent | deny |
+| DeleteRequestSubmission of an owner's submission | sign-in | allow | deny | absent | absent | absent | deny |
+| RevokeRequestLink of an owner's request link | sign-in | allow | deny | absent | absent | absent | deny |
+| OpenRequestLink of an owner's request link with its access secret | allow | allow | allow | allow | allow | allow | allow |
+| SubmitRequestLink to an owner's request link with its access secret | allow | allow | allow | allow | allow | allow | allow |
 | CreateEmergencySetup for an own emergency authority | sign-in | allow | deny | allow | allow | allow | deny |
 | DeleteEmergencySetup of an own setup | sign-in | allow | deny | allow | allow | allow | deny |
 | ListEmergencyShares | sign-in | allow | allow | allow | allow | allow | deny |

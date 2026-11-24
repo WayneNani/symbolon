@@ -143,6 +143,7 @@ type services struct {
 	machine symbolonv1connect.MachineServiceClient
 	share   symbolonv1connect.SharingServiceClient
 	links   symbolonv1connect.ShareLinkServiceClient
+	reqs    symbolonv1connect.RequestLinkServiceClient
 	privacy symbolonv1connect.PrivacyServiceClient
 	attach  symbolonv1connect.AttachmentServiceClient
 	emerg   symbolonv1connect.EmergencyServiceClient
@@ -173,6 +174,7 @@ func (c *Client) newSession() *Session {
 		machine: symbolonv1connect.NewMachineServiceClient(hc, c.origin, opts...),
 		share:   symbolonv1connect.NewSharingServiceClient(hc, c.origin, opts...),
 		links:   symbolonv1connect.NewShareLinkServiceClient(hc, c.origin, opts...),
+		reqs:    symbolonv1connect.NewRequestLinkServiceClient(hc, c.origin, opts...),
 		privacy: symbolonv1connect.NewPrivacyServiceClient(hc, c.origin, opts...),
 		attach:  symbolonv1connect.NewAttachmentServiceClient(hc, c.origin, opts...),
 		emerg:   symbolonv1connect.NewEmergencyServiceClient(hc, c.origin, opts...),

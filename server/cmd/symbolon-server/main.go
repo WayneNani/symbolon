@@ -1,5 +1,6 @@
 // Command symbolon-server serves the Symbolon Connect API. The only routes are the Connect services (internal/api),
-// /healthz and, only with SYMBOLON_SHARE_DIR, the static recipient page of share links under /share/ (spec/08 §7);
+// /healthz and, only with SYMBOLON_SHARE_DIR, the static recipient page of share links under /share/ (spec/08 §7)
+// and, with SYMBOLON_REQUEST_LINKS=on as well, the submitter page of request links under /request/ (spec/18 §8);
 // otherwise it serves no HTML. TLS is terminated by the reverse proxy in front of it. Every hour it deletes access
 // records past their retention (spec/05 §15.3 AU-3).
 //
@@ -17,6 +18,8 @@
 //	SYMBOLON_INSECURE_DB        "true" allows a database URL without verify-full (local development only)
 //	SYMBOLON_SHARE_DIR          directory with the built recipient page (index.html, share.js, share.css); enables
 //	                            share links (ShareLinkService, /share/). Unset: share links are off
+//	SYMBOLON_REQUEST_LINKS      "on" enables request links (RequestLinkService, /request/ from request.html,
+//	                            request.js, request.css in SYMBOLON_SHARE_DIR, spec/18 §7); default off
 //	SYMBOLON_ATTACHMENT_VAULT_QUOTA    attachment bytes per vault (spec/04 AT-8), default 2 GiB
 //	SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA  attachment bytes per uploading account, default 8 GiB
 //	SYMBOLON_PUSH_ORIGINS       push origins (https://host[:port], comma separated) that device subscriptions may use
@@ -124,6 +127,7 @@ type config struct {
 	proxies    string
 	insecureDB bool
 	shareDir   string
+	requests   bool
 	quota      store.Quota
 	push       []string
 	pushLAN    bool
@@ -151,6 +155,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.listen == "" {
 		c.listen = "127.0.0.1:8080"
 	}
+	if c.requests, err = requestLinks(getenv("SYMBOLON_REQUEST_LINKS"), c.shareDir); err != nil {
+		return c, err
+	}
 	if len(c.origins) == 0 {
 		c.origins = []string{auth.DefaultOrigin}
 	}
@@ -164,6 +171,22 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return c, fmt.Errorf("SYMBOLON_PUSH_ORIGINS: %w", err)
 	}
 	return c, nil
+}
+
+// requestLinks reads SYMBOLON_REQUEST_LINKS: "on" needs the page directory, "" and "off" are off, anything else is an
+// error (off by default, konzept 1.1).
+func requestLinks(v, shareDir string) (bool, error) {
+	switch v {
+	case "", "off":
+		return false, nil
+	case "on":
+	default:
+		return false, errors.New(`SYMBOLON_REQUEST_LINKS must be "on" or "off"`)
+	}
+	if shareDir == "" {
+		return false, errors.New("SYMBOLON_REQUEST_LINKS=on needs SYMBOLON_SHARE_DIR (the submitter page)")
+	}
+	return true, nil
 }
 
 // quota reads a byte quota: unset is def, anything but a non-negative integer is an error.
@@ -211,7 +234,12 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 		if page, err = loadSharePage(cfg.shareDir); err != nil {
 			return err
 		}
-		log.InfoContext(ctx, "share links enabled", "page_sha256", strings.Join(page.sums, ", "))
+		if cfg.requests {
+			if err = page.loadRequest(cfg.shareDir); err != nil {
+				return err
+			}
+		}
+		log.InfoContext(ctx, "share links enabled", "request_links", cfg.requests, "page_sha256", strings.Join(page.sums, ", "))
 	}
 	st, err := store.Open(ctx, cfg.dbURL, !cfg.insecureDB)
 	if err != nil {
@@ -224,7 +252,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 	if page != nil {
 		purge := time.NewTicker(5 * time.Minute)
 		defer purge.Stop()
-		go purgeShareLinks(ctx, st.PurgeShareLinks, purge.C, log)
+		go purgeShareLinks(ctx, page.purger(st), purge.C, log)
 	}
 	if len(cfg.push) > 0 {
 		tick := time.NewTicker(pushTick)
@@ -267,9 +295,10 @@ func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.P
 	quota store.Quota, pushOrigins []string, log *slog.Logger) http.Handler {
 	apiHandler := api.NewHandler(api.Config{
 		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota, PushOrigins: pushOrigins,
-		Public:     ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
-		ShareLinks: page != nil,
-		ShareOpen:  ratelimit.New(1.0/6, 10), // per client address: 10 at once, then one per 6 s (SL-15)
+		Public:       ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
+		ShareLinks:   page != nil,
+		RequestLinks: page.requests(),
+		ShareOpen:    ratelimit.New(1.0/6, 10), // per client address: 10 at once, then one per 6 s (SL-15, RL-15)
 	})
 	authed := auth.Middleware(st, time.Now, apiHandler)
 	all := ratelimit.New(20, 200) // every request, per client address
@@ -293,12 +322,12 @@ func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.P
 	}
 	mux.Handle("POST /", limit(authed))
 	if page != nil {
-		for _, f := range sharePageFiles {
-			pattern := "GET " + f.path
-			if f.path == "/share/" {
+		for _, path := range page.paths() {
+			pattern := "GET " + path
+			if strings.HasSuffix(path, "/") {
 				pattern += "{$}"
 			}
-			mux.Handle(pattern, limit(page.handler(f.path, origin)))
+			mux.Handle(pattern, limit(page.handler(path, origin)))
 		}
 	}
 	return telemetry.Middleware(log, ratelimit.Middleware(proxies, mux))

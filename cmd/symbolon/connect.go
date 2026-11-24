@@ -44,6 +44,16 @@ type Conn interface {
 	ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error)
 	// RevokeShareLink ends a share link of the account at the server.
 	RevokeShareLink(ctx context.Context, id logs.ID) error
+	// CreateRequestLink stores a request link of the account (spec/18 §7).
+	CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state []byte) error
+	// ListRequestLinks returns the account's request links as the server reports them.
+	ListRequestLinks(ctx context.Context) ([]client.RequestLinkInfo, error)
+	// RequestInbox returns the stored state of a request link and its pending submissions.
+	RequestInbox(ctx context.Context, id logs.ID) ([]byte, []client.RequestSubmission, error)
+	// DeleteRequestSubmission removes one pending submission.
+	DeleteRequestSubmission(ctx context.Context, id logs.ID, seq uint32) error
+	// RevokeRequestLink ends a request link of the account at the server.
+	RevokeRequestLink(ctx context.Context, id logs.ID) error
 	// DeleteAccount deletes the account with a request signed by the session's authority (05 §15.1); blockers come
 	// back with client.ErrBlocked.
 	DeleteAccount(ctx context.Context, handle string) ([]client.DeletionBlocker, error)

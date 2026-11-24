@@ -1,6 +1,7 @@
-// ESLint flat config of the share-link recipient page. Besides the usual correctness rules it enforces the
-// attack-surface rules of spec/08 SL-19: no raw HTML, no eval, no storage, no navigation, and network and clipboard
-// access only in the entry point (src/main.ts), which hands them to the page as dependencies.
+// ESLint flat config of the share-link recipient page and the request-link submitter page. Besides the usual
+// correctness rules it enforces the attack-surface rules of spec/08 SL-19 and spec/18 RL-19: no raw HTML, no eval,
+// no storage, no navigation, and network access only in the entry points (src/main.ts, src/request-main.ts) and
+// clipboard access only in src/main.ts, which hand them to the pages as dependencies.
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
@@ -61,6 +62,13 @@ export default tseslint.config(
     rules: {
       'no-restricted-globals': ['error', ...storage],
       'no-restricted-properties': ['error', ...properties],
+    },
+  },
+  {
+    files: ['src/request-main.ts'],
+    rules: {
+      'no-restricted-globals': ['error', ...storage],
+      'no-restricted-properties': ['error', ...properties, clipboard],
     },
   },
   {

@@ -56,6 +56,13 @@ const (
 	OpCreateShareLink Op = "CreateShareLink"
 	OpRevokeShareLink Op = "RevokeShareLink"
 	OpOpenShareLink   Op = "OpenShareLink"
+	// Request links (spec/18): not part of sync.Transport; see Server.RequestLinks.
+	OpCreateRequestLink       Op = "CreateRequestLink"
+	OpRevokeRequestLink       Op = "RevokeRequestLink"
+	OpOpenRequestLink         Op = "OpenRequestLink"
+	OpSubmitRequestLink       Op = "SubmitRequestLink"
+	OpRequestInbox            Op = "RequestInbox"
+	OpDeleteRequestSubmission Op = "DeleteRequestSubmission"
 )
 
 // Call is one transport call as mutations see it.

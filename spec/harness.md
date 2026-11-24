@@ -58,6 +58,9 @@ store as of an earlier write, `Fork` routes clients to a branch, for example `me
 Share links (08) are not part of `sync.Transport`: `harness.Server.ShareLinks(client, account)` gives a client the
 create, revoke and open calls (`OpCreateShareLink`, `OpRevokeShareLink`, `OpOpenShareLink`); the open response is
 `Payload.Bytes = [meta, blob]`, so every mutation above applies to it (`TestRule_A13_ShareLink`).
+Request links (18) likewise: `harness.Server.RequestLinks(client, account)` gives create, revoke, open, submit,
+inbox and delete (`OpCreateRequestLink` … `OpDeleteRequestSubmission`); open returns `[terms, blob]`, submit sends
+`[enc, ct]`, the inbox returns `[state, enc₁, ct₁, …]` (`TestRule_M3_RequestLink`).
 
 ## Assertions
 

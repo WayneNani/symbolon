@@ -1,0 +1,185 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// RequestLinkService stores request links (spec/18-request-links.md, AP 3.9): a Symbolon user asks someone without
+// an account for a secret. The server holds the clear terms (the AD of the sealed form), the sealed form, the
+// verifier V = H(LABEL("request-access") ‖ A), the requester's wrapped state and the submissions; it never sees the
+// link key, the form key, A before a fetch, the password, the request's keys or the target vault. Expiry, the
+// submission limit, revocation and the lock are enforced here only (RL-12). The service is mounted only when
+// request links are enabled (SYMBOLON_REQUEST_LINKS=on) and the server serves the submitter page.
+service RequestLinkService {
+  // CreateRequestLink stores a request of the caller's account (RL-10). The server parses the terms strictly and
+  // enforces the expiry and submission limit stated in them.
+  rpc CreateRequestLink(CreateRequestLinkRequest) returns (CreateRequestLinkResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // ListRequestLinks returns the caller's requests with their state and counts, never terms, form, verifier or
+  // state.
+  rpc ListRequestLinks(ListRequestLinksRequest) returns (ListRequestLinksResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // GetRequestInbox returns the stored state of one request of the caller and its pending submissions.
+  rpc GetRequestInbox(GetRequestInboxRequest) returns (GetRequestInboxResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // DeleteRequestSubmission removes one pending submission of a request of the caller (after import or discard).
+  rpc DeleteRequestSubmission(DeleteRequestSubmissionRequest) returns (DeleteRequestSubmissionResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // RevokeRequestLink ends a request of the caller now (RL-14): the sealed form and the verifier are deleted, no more
+  // fetches or submissions; pending submissions stay readable.
+  rpc RevokeRequestLink(RevokeRequestLinkRequest) returns (RevokeRequestLinkResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // OpenRequestLink is the submitter page's first fetch (RL-12): with the right access secret it returns terms and
+  // sealed form. A wrong access secret counts a failed attempt (PermissionDenied); a request that is gone, used up,
+  // revoked, locked or expired is NotFound.
+  rpc OpenRequestLink(OpenRequestLinkRequest) returns (OpenRequestLinkResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // SubmitRequestLink stores one submission (RL-12); the last allowed one ends the request in the same transaction.
+  // Errors as OpenRequestLink.
+  rpc SubmitRequestLink(SubmitRequestLinkRequest) returns (SubmitRequestLinkResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+}
+
+message CreateRequestLinkRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+  // Deterministic CBOR of the terms (spec/18 §4).
+  bytes terms = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 256
+  }];
+  // CAEAD-GCM ciphertext of the form: 60 bytes of overhead plus at most 4 KiB.
+  bytes blob = 3 [(buf.validate.field).bytes = {
+    min_len: 60
+    max_len: 4156
+  }];
+  // V = H(LABEL("request-access") ‖ A).
+  bytes verifier = 4 [(buf.validate.field).bytes.len = 32];
+  // The requester's wrapped state (spec/18 §5), opaque to the server.
+  bytes state = 5 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 8192
+  }];
+}
+
+message CreateRequestLinkResponse {}
+
+message ListRequestLinksRequest {
+  // Id of the last request of the previous page; empty for the first page.
+  bytes after_id = 1 [(buf.validate.field).cel = {
+    id: "list_request_links.after"
+    message: "must be empty or 16 bytes"
+    expression: "size(this) == 0 || size(this) == 16"
+  }];
+  // 1 to 128 requests, 0 means 64.
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 128
+  }];
+}
+
+// State of a request as the server enforces it.
+enum RequestLinkState {
+  REQUEST_LINK_STATE_UNSPECIFIED = 0;
+  // Accepts submissions.
+  REQUEST_LINK_STATE_ACTIVE = 1;
+  // The last allowed submission arrived.
+  REQUEST_LINK_STATE_USED = 2;
+  // The expiry passed.
+  REQUEST_LINK_STATE_EXPIRED = 3;
+  // The owner revoked it.
+  REQUEST_LINK_STATE_REVOKED = 4;
+  // Too many wrong access secrets (wrong passwords).
+  REQUEST_LINK_STATE_LOCKED = 5;
+}
+
+message RequestLink {
+  bytes id = 1;
+  google.protobuf.Timestamp created_at = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  uint32 max_submissions = 4;
+  // Submissions received so far (including deleted ones).
+  uint32 submissions = 5;
+  // Submissions still stored (not yet imported or discarded).
+  uint32 pending = 6;
+  uint32 failed_attempts = 7;
+  RequestLinkState state = 8;
+}
+
+message ListRequestLinksResponse {
+  repeated RequestLink links = 1;
+  bool has_more = 2;
+}
+
+message GetRequestInboxRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message RequestSubmission {
+  uint32 seq = 1;
+  google.protobuf.Timestamp received_at = 2;
+  bytes enc = 3;
+  bytes ct = 4;
+}
+
+message GetRequestInboxResponse {
+  bytes state = 1;
+  repeated RequestSubmission submissions = 2;
+}
+
+message DeleteRequestSubmissionRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+  uint32 seq = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 10
+  }];
+}
+
+message DeleteRequestSubmissionResponse {}
+
+message RevokeRequestLinkRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message RevokeRequestLinkResponse {}
+
+message OpenRequestLinkRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+  // The access secret A (spec/18 §4).
+  bytes access = 2 [(buf.validate.field).bytes.len = 32];
+}
+
+message OpenRequestLinkResponse {
+  bytes terms = 1;
+  bytes blob = 2;
+}
+
+message SubmitRequestLinkRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes access = 2 [(buf.validate.field).bytes.len = 32];
+  // HPKE encapsulated key (X25519).
+  bytes enc = 3 [(buf.validate.field).bytes.len = 32];
+  // HPKE ciphertext of the padded payload: 256 to 16 384 bytes plus the 16-byte tag.
+  bytes ct = 4 [(buf.validate.field).bytes = {
+    min_len: 272
+    max_len: 16400
+  }];
+}
+
+message SubmitRequestLinkResponse {}

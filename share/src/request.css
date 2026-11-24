@@ -1,0 +1,18 @@
+/* Additions of the submitter page of request links (spec/18 §8); build.sh appends them to style.css. */
+h2 { font-size: 1rem; margin: 0 0 0.25rem; color: var(--muted); }
+.purpose { white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 600; }
+.field { display: flex; flex-direction: column; gap: 0.25rem; margin: 0 0 0.75rem; }
+.secret { display: flex; gap: 0.5rem; align-items: center; }
+.secret input { flex: 1 1 auto; }
+.secret button { background: transparent; color: var(--accent); padding: 0.25rem 0.75rem; }
+textarea {
+  font: inherit;
+  font-family: ui-monospace, monospace;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: var(--bg);
+  color: var(--fg);
+  resize: vertical;
+}
+.done { font-weight: 600; }

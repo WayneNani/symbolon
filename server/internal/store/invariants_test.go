@@ -50,6 +50,12 @@ var invariants = []struct{ name, sql string }{
 		          -- share links (spec/08): create and revoke with their own checks, the recipient's anonymous open
 		          -- (the only way to the ciphertext, audited) and the bounded purge
 		          'create_share_link', 'revoke_share_link', 'open_share_link', 'purge_share_links',
+		          -- request links (spec/18 §7): create, revoke and delete with their own checks, the owner's audited
+		          -- inbox (the only way to state and ciphertexts), the submitter's anonymous open and submit with their
+		          -- shared access check, the bounded purge and the deletion trigger
+		          'create_request_link', 'revoke_request_link', 'delete_request_submission', 'request_inbox',
+		          'open_request_link', 'submit_request_link', 'request_access', 'purge_request_links',
+		          'request_links_forget',
 		          -- account deletion, export and audit per fetch (spec/05 §15): the diversion of fetch rows into
 		          -- the access log, its bounded purge, the vault admins' view, the caller's export, the deletion
 		          -- blockers and the erasure (the runtime role reaches it only for its own account)
@@ -174,6 +180,8 @@ var invariants = []struct{ name, sql string }{
 		select v.t || '.' || v.c from (values ('item_blobs', 'blob'), ('envelopes', 'payload'),
 		                                   ('machine_envelopes', 'payload'), ('vault_envelopes', 'payload'),
 		                                   ('share_links', 'blob'), ('share_links', 'verifier'),
+		                                   ('request_links', 'blob'), ('request_links', 'verifier'),
+		                                   ('request_links', 'state'), ('request_submissions', 'ct'),
 		                                   ('attachment_chunks', 'chunk'), ('push_subscriptions', 'endpoint'),
 		                                   ('push_subscriptions', 'p256dh'), ('push_subscriptions', 'auth')) v (t, c)
 		 where not exists (select 1 from pg_attribute a

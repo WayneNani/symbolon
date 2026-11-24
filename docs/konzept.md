@@ -588,7 +588,8 @@ schicken und `K_link` abgreifen. Der Schaden bleibt auf diesen einen geteilten I
 
 ### 7.9 Anfrage-Links: Externe schicken dir ein Secret (Phase 3)
 
-Verschoben in Phase 3 (Review M3). Gründe: zusätzliche Server-Fläche und ML-KEM im Browser ist noch offen.
+Verschoben in Phase 3 (Review M3), umgesetzt in AP 3.9 (spec/18, Modell M7). Standardmäßig aus; der Betreiber
+schaltet sie mit `SYMBOLON_REQUEST_LINKS=on` ein.
 
 Statt jemanden zu bitten, ein Passwort per Mail oder Chat zu schicken, schickst du einen Anfrage-Link. Typische Fälle:
 Kunde übergibt Zugangsdaten, Dienstleister schickt einen API-Key, Familienmitglied ohne Konto schickt die PIN des
@@ -597,19 +598,26 @@ Routers.
 **Ablauf:**
 1. Du legst die Anfrage in der App an: Zweck („Zugang zum Kundenserver“), welche Felder du brauchst
    (Benutzername, Passwort, Notiz, Datei), Ziel-Tresor, Ablauf und Anzahl der Einreichungen (Standard: 7 Tage, eine).
-2. Die App erzeugt für diese Anfrage ein eigenes Schlüsselpaar (hybrid, wie beim Teilen). Den privaten Schlüssel und
-   den Ziel-Tresor wickelt sie unter deinem Kontoschlüssel; der Server kennt den Ziel-Tresor nicht. Zweck und Felder
-   verschlüsselt sie mit einem Schlüssel, der nur im Fragment des Links steht.
-3. Der Link enthält im Fragment außerdem einen **Hash über öffentlichen Schlüssel und Metadaten**. Die Empfängerseite
-   prüft beides dagegen. Ein bösartiger Server kann deshalb weder einen eigenen Schlüssel unterschieben noch Zweck oder
-   Felder ändern.
+2. Die App erzeugt für diese Anfrage ein eigenes Schlüsselpaar. Den privaten Schlüssel und den Ziel-Tresor wickelt sie
+   unter deinem Kontoschlüssel; der Server kennt den Ziel-Tresor nicht. Zweck, Felder **und den öffentlichen
+   Schlüssel** verschlüsselt sie mit einem Schlüssel, der nur im Fragment des Links steht. Der Server sieht also nicht
+   einmal den öffentlichen Schlüssel und kann ohne den Link nichts einreichen.
+3. Der Link enthält im Fragment außerdem einen **Hash über Bedingungen, öffentlichen Schlüssel und Felder** (Pin). Die
+   Einreichungsseite prüft alles dagegen. Ein bösartiger Server kann deshalb weder einen eigenen Schlüssel
+   unterschieben noch Zweck, Felder, Ablauf oder Anzahl ändern, auch dann nicht, wenn er den Link kennt.
+   **Post-Quanten:** Die Seite verschlüsselt mit X25519 (HPKE), weil WebCrypto im November 2026 ML-KEM nur hinter
+   Schaltern in Chrome und Firefox kennt und Safari gar nicht; fremder Gitter-Code auf dieser einzigen Webseite
+   wäre die größere Gefahr (Entscheidung 2026-11-24). Wer gespeicherte Einreichungen später mit einem Quantenrechner
+   angreift, braucht zusätzlich den Link. X-Wing kommt, sobald alle Browser es von Haus aus können.
 4. Der Externe füllt die Felder aus. Die Seite verschlüsselt im Browser direkt an deinen Anfrage-Schlüssel. Der Server
    sieht nur Chiffrat.
 5. Du bekommst eine Meldung. Die Einreichung landet in einem Posteingang; du prüfst sie und übernimmst sie per Klick
    in den Ziel-Tresor. Danach löscht der Server das Chiffrat, und die App verwirft den Anfrage-Schlüssel.
 
-**Optionen:** dieselben wie bei Freigabe-Links: Ablauf, maximale Einreichungen, E-Mail-Bestätigung des Einreichenden,
-sofort widerrufen. Ein Passwort ist hier nicht nötig, denn wer einreicht, kann nichts lesen.
+**Optionen:** dieselben wie bei Freigabe-Links: Ablauf, maximale Einreichungen (bis 10), sofort widerrufen und ein
+optionales Passwort. Lesen kann ein Einreichender ohnehin nichts; das Passwort schützt Zweck und Feldnamen vor Leuten,
+die den Link nur sehen, und verhindert Einreichungen ohne Passwort. Die E-Mail-Bestätigung ist nur spezifiziert
+(spec/18 §10): Sie bräuchte SMTP, und der API-Server bekommt keinen ausgehenden Verkehr.
 
 **Grenzen, ehrlich benannt:**
 - **Wer einreicht, ist nicht kryptografisch bewiesen.** Jeder mit dem Link kann etwas einreichen, auch der Server

@@ -183,6 +183,11 @@ AEAD, info)` then `Seal(aad, pt)`). Each context seals exactly one message. `enc
 alone for key material between principals: every use goes through SC (§9) except inbound request-link submissions
 (05 §13, explicit R11 exception).
 
+Request links use a second suite because their submitter page has only WebCrypto (18 §2, RL-20): suite 1 is
+DHKEM(X25519, HKDF-SHA256) (`0x0020`), HKDF-SHA256, AES-256-GCM, base mode, single shot, `enc` 32 bytes (Go:
+`crypto.RequestSeal`/`RequestOpen`; vectors in `request-link.json`). It is used for nothing else. X-Wing replaces it
+on the page when WebCrypto ships the hybrid KEM in every engine (OI-11).
+
 ## 9. Signcryption `SC` (A8, rule R11)
 
 Public-key encryption does not authenticate the sender (paper §6). The sender signs, then encrypts. The signed message
@@ -310,7 +315,7 @@ label used by two constructions below is listed with both.
 | `wrap/ik` | Wrap | item key under TK (04 §1) |
 | `wrap/att` | Wrap | attachment key under IK (04 §4) |
 | `wrap/state-key` | Wrap | client-state key under the device KEK (07 §3) |
-| `wrap/request-sk` | Wrap | request-link private key under AK (05 §13, phase 3) |
+| `wrap/request-sk` | Wrap | request-link state (private key, target vault, terms, form) under AK (18 §5) |
 | `client-state` | CAEAD | persistent client state (07 §3) |
 | `secrets-cache` | CAEAD | machine secrets cache metadata (07 §6) |
 | `state-gossip` | CAEAD | head cross-check between own devices (07 §7) |
@@ -319,9 +324,13 @@ label used by two constructions below is listed with both.
 | `share-access` | hash | share-link verifier stored by the server (08 §3, SL-11) |
 | `share` | CAEAD-GCM | share-link content (08 §4) |
 | `share-chunk` | CAEAD-GCM | share-link file chunks (reserved, OI-50) |
-| `request-meta` | CAEAD-GCM | request-link metadata (05 §13, phase 3) |
-| `request-pin` | hash | request-link fragment pin (05 §13, phase 3) |
-| `request` | HPKE info prefix | request-link submission (05 §13, phase 3) |
+| `request-key` | HKDF info prefix | request-link form key and access secret (18 §4) |
+| `request-password` | PBKDF2 salt prefix | request-link password key (18 §4) |
+| `request-access` | hash | request-link verifier stored by the server (18 §4, RL-12) |
+| `request-meta` | CAEAD-GCM | request-link form (18 §4) |
+| `request-pin` | hash | request-link fragment pin over terms and form (18 §3, RL-1) |
+| `request` | HPKE info prefix | request-link submission (18 §6) |
+| `share-mail` | HKDF info and CAEAD-GCM | sealed email address of a link (reserved, 18 §10, OI-17) |
 | `session-sig` | session signature prefix | SessionSign (§6.1) |
 | `server-signin` | Sign | sign-in message certifying a session key (05 §17) |
 | `server-request` | SessionSign | request proof (05 §17) |

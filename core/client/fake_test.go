@@ -98,6 +98,9 @@ func newFake(t *testing.T) *fake {
 			return symbolonv1connect.NewShareLinkServiceHandler(fakeShareLinks{f}, opts)
 		},
 		func() (string, http.Handler) {
+			return symbolonv1connect.NewRequestLinkServiceHandler(fakeRequestLinks{f}, opts)
+		},
+		func() (string, http.Handler) {
 			return symbolonv1connect.NewPrivacyServiceHandler(fakePrivacy{f}, opts)
 		},
 		func() (string, http.Handler) {

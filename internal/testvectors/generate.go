@@ -81,6 +81,7 @@ func Generate(reset func(seed uint64)) (map[string][]byte, error) {
 		{"shamir.json", genShamir},
 		{"browser-ext.json", genBrowserExt},
 		{"webpush.json", genWebPush},
+		{"request-link.json", func() (*File, error) { return genRequestLink(reset) }},
 	}
 	out := make(map[string][]byte, len(gens))
 	for i, g := range gens {

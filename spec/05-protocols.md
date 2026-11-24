@@ -519,34 +519,33 @@ recipient: OpenShareLink(id, A) → (meta, blob); checks meta against the link, 
   of v1 (`share-chunk` reserved, OI-50); the page is served by the API server under `/share/` when
   `SYMBOLON_SHARE_DIR` is set (08 §7).
 
-## 13. Request links (phase 3, review M3)
+## 13. Request links (phase 3, review M3, AP 3.9)
+
+Specified in full in [18-request-links.md](18-request-links.md) (rules RL-1…RL-20, formal model M7). Summary:
 
 ```
-Requester client:
-  id        = random(16)
-  seed      = random(160); (sk, pk) = X-Wing key pair from seed[64:160]           # KEM part of A9 only
-  K_meta    = random(32)
-  meta      = { v: 1, id, purpose: text, fields: [ { name: text, kind: "text" | "secret" | "file" } ],
-                expires: uint, max_submissions: uint }
-  meta_ct   = CAEAD-GCM.Seal(K_meta, "request-meta", {id}, CBOR(meta))
-  pin       = H(LABEL("request-pin") ‖ pk ‖ H(CBOR(meta)))
-  store       Wrap(AK_e, "request-sk", {account, ak_epoch: e, request: id}, CBOR{seed, target_vault})
-  server stores: id, pk, meta_ct, expires, max_submissions (clear, for enforcement), owner account
-URL = https://share.<instance>/r/<base64url(id)>#<base64url(K_meta ‖ pin)>
+id = random(16), K_link = random(32), mode = 0x01 | 0x02 (password), (sk, pk) = X25519 (suite 1, RL-20)
+terms = { v: 1, id, password, created, expires, max_submissions }                         # clear, AD
+form  = { v: 1, kem: 1, pk, purpose, fields: [ { name, concealed } ], pad }                # sealed
+pin   = H(LABEL("request-pin") ‖ H(terms) ‖ H(form))
+URL   = <origin>/request/#base64url(mode ‖ id ‖ K_link ‖ pin)
+K_form ‖ A = HKDF(K_link [‖ PBKDF2(NFC(password), LABEL("request-password") ‖ id, 600 000, 32)], id,
+                  LABEL("request-key") ‖ mode, 64)
+blob  = CAEAD-GCM.Seal(K_form, "request-meta", terms, CBOR(form))
+state = Wrap(AK_e, "request-sk", {account, ak_epoch: e, request: id}, CBOR{v, sk, vault, terms, form})
+server stores: terms (parsed: expiry, limit), blob, V = H(LABEL("request-access") ‖ A), state
+submitter: OpenRequestLink(id, A) → (terms, blob); checks id, mode, opens, compares pin;
+           SubmitRequestLink(id, A, HPKE(pk, info = LABEL("request") ‖ id, aad = pin, CBOR(payload)))
 ```
 
-Submitter page: `GET /r/{id}` → `pk`, `meta_ct`; decrypt with `K_meta`; check `pin` over `pk` and the decrypted meta
-bytes; build `payload = CBOR({ values: [ … ], ?files: [ … ], submitted: uint })`; send
-`HPKE(pk, info = LABEL("request") ‖ id, aad = H(meta bytes), pt = payload)` (files chunked as in §12 with a fresh key
-inside the payload).
-
-- RL-1: the page refuses on a pin mismatch; the server can neither substitute `pk` nor change purpose or fields.
-- RL-2: `target_vault` exists only in the requester's wrap; the server never learns it. `meta_sig` of draft 0 is
-  dropped.
-- RL-3 (explicit R11 exception): submissions carry no sender signature. Anyone with the link, including the server
-  (which knows `pk`), can submit. The client shows submissions as **unauthenticated** and imports them only on user
-  confirmation as a normal revision authored by the requester.
-- RL-4: after `expires` or the last submission the client deletes the wrap. ML-KEM in the browser is OI-11.
+- RL-1: the page refuses on a pin mismatch; the server, even with the link, can neither substitute `pk` nor change
+  purpose, fields, expiry or limit. RL-2: the target vault exists only in the requester's wrap. RL-3 (explicit R11
+  exception): submissions carry no sender signature; anyone with the link can submit, the server alone cannot
+  (it knows neither `pk` nor the pin); the client shows submissions as unconfirmed and imports them only on
+  confirmation. RL-4: the server deletes the state 30 days after the request ended.
+- Draft-1 changes: `pk` moved from a server column into the sealed form; the whole link secret including the id is
+  in the fragment (as SL-5); access secret and password as for share links; X25519 instead of X-Wing on the page
+  (RL-20, OI-11); limits, server rules and the page in 18 §7, §8.
 
 ## 14. Emergency access (phase 3)
 
@@ -692,7 +691,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
 | M4 | Authorities, recovery, removal, AK rotation (§3.1, §4–§6) | a removed authority obtains no later AK and cannot sign entries accepted by clients that saw the rotation; a used recovery code is useless after the rotation; AK secret against the server; fresh clients: finding F1, contained by head confirmation (§3.1; model update planned) | G0 |
 | M5 | Vault removal and epochs (§9) | a removed principal does not learn TKs of later epochs (G7, conditional as in HD-9) | before AP 2.5 |
 | M6 | Share link with password (§12, 08) | content secret against the server without `K_link`; with password the link alone is insufficient; recipient accepts only the sender's meta and content; no offline password guessing for the server alone or for a link holder facing an honest server (done, 08 §10) | before AP 2.7 |
-| M7 | Request link (§13) | submission secret against the server given the pinned `pk`; explicit non-property: sender authenticity | before request links (phase 3) |
+| M7 | Request link (§13, 18) | submission secret against the server, also with the link; pinned key and form; explicit non-property: sender authenticity (done, `formal/m7-request-link.pv`) | before request links (phase 3) |
 | M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, §4) | a reader accepts as history only the revisions the writer chained from its accepted revision (no swap, no reordering); attachment chunks cannot be reordered, truncated or mixed (done, `spec/formal/README.md`) | AP 2.6 |
 | M9 | Emergency access (§14, 12) | the emergency secret and AK stay secret against the server and `k − 1` trustees; no activation without `k` trustees; requests and the veto are authentic; a veto a trustee saw stops its release; the waiting period cannot be shortened by the server; sanity: `k = 1`, a server-held share and a client without waiting period are attacked; documented limit: a withheld veto (done, `spec/formal/README.md`) | AP 3.6 |
 

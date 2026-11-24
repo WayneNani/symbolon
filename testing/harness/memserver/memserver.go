@@ -146,7 +146,9 @@ type Server struct {
 	orgs    map[logs.ID]*org
 	owners  map[logs.ID]logs.ID // machine id → owner account (RegisterMachine)
 	links   map[logs.ID]*shareLink
-	cursor  uint64
+	// request links (requestlink.go)
+	reqLinks map[logs.ID]*requestLink
+	cursor   uint64
 	// account deletion and audit per fetch (privacy.go)
 	access  []AccessRecord
 	deleted map[logs.ID]bool
@@ -170,7 +172,8 @@ func New(now func() uint64) *Server {
 		owners: map[logs.ID]logs.ID{}, links: map[logs.ID]*shareLink{}, deleted: map[logs.ID]bool{},
 		past: map[logs.ID]map[logs.ID]bool{}, former: map[logs.ID]map[logs.ID]uint64{},
 		quota:    Quota{Vault: DefaultVaultQuota, Account: DefaultAccountQuota},
-		emSetups: map[[32]byte]*emSetup{}, emRequests: map[logs.ID]*emRequest{}, push: map[pushKey]sync.PushSubscription{}}
+		emSetups: map[[32]byte]*emSetup{}, emRequests: map[logs.ID]*emRequest{}, push: map[pushKey]sync.PushSubscription{},
+		reqLinks: map[logs.ID]*requestLink{}}
 }
 
 // Writes returns the number of successful writes so far.
@@ -797,6 +800,7 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 	for m, a := range s.owners {
 		c.owners[m] = a
 	}
+	c.reqLinks = cloneRequests(s.reqLinks)
 	c.access = append([]AccessRecord(nil), s.access...)
 	for id, d := range s.deleted {
 		c.deleted[id] = d

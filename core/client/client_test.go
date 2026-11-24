@@ -597,6 +597,8 @@ func anyResponse(m any) connect.AnyResponse {
 		return connect.NewResponse(r)
 	case *symbolonv1.ListVaultsResponse:
 		return connect.NewResponse(r)
+	case *symbolonv1.ListRequestLinksResponse:
+		return connect.NewResponse(r)
 	case *symbolonv1.ListOrgsResponse:
 		return connect.NewResponse(r)
 	case *symbolonv1.GetVaultEnvelopesResponse:

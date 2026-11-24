@@ -14,6 +14,7 @@ specification in `spec/`.
 | `core/sync` | Client-side sync state, freshness (rollback/fork detection) |
 | `core/sharelink` | External share links (spec/08): link format, key schedule, meta and content, Create/Opener (strict package) |
 | `core/health` | Password health (spec/10): strength estimate, reuse via keyed hashes, Pwned Passwords range parser and encrypted cache, TOTP/passkey site list (strict package, no I/O; the range request is an injected fetcher) |
+| `core/requestlink` | Request links (spec/18): link format with the pin, key schedule, terms and sealed form, the requester's state wrapped under AK, the Go submitter, the inbox (strict package, no I/O; HPKE suite 1 in `core/crypto`) |
 | `core/emergency` | Emergency access (spec/12): share envelopes, activation requests, the trustee's release decision with the waiting period on its own clock and the veto, release envelopes, combination (strict package, no I/O) |
 | `core/sshagent` | Read-only SSH agent (spec/09): protocol, session bindings, rules per request, lock, lifetime, confirmation cache (strict package, no operating-system code) |
 | `core/autofill` | Matching of item URLs against the app or web page of an autofill request (spec/04 §1.2 AF-1…AF-7): exact host, port and scheme rules, `androidapp://` ids (strict package, no I/O) |
@@ -39,7 +40,7 @@ specification in `spec/`.
 | `desktop/` | Desktop app (own Go module, cgo, Wails v2): shell, D-Bus adapters (Secret Service, logind), CSP headers; built by `make desktop` in a container, checked by `make desktop-check` |
 | `ui/` | Shared React UI of the desktop app and the browser extension (own npm package, see `ui/README.md`) |
 | `extension/` | Browser extension (MV3, own npm package, no runtime dependency; `docs/extension.md`, `make extension`; same supply-chain rules as `ui/`) |
-| `share/` | Recipient page of share links (own npm package, development dependencies only, no runtime dependency; rules and reproducible build in spec/08 §6, §7, `make share-page`, `make share-verify`; same supply-chain rules as `ui/`) |
+| `share/` | Recipient page of share links and submitter page of request links (own npm package with two entry points, development dependencies only, no runtime dependency; rules and reproducible build in spec/08 §6, §7 and spec/18 §8, `make share-page`, `make share-verify`; same supply-chain rules as `ui/`) |
 
 Everything outside `server/` is Apache-2.0, including `api/`. depguard keeps `server/` out of every import outside
 it, and restricts `api/` and Connect to `core/client`, `server/` and commands.

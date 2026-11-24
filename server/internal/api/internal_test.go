@@ -68,7 +68,7 @@ func TestHandlersWithoutSession(t *testing.T) {
 	s := &server{}
 	ctx := context.Background()
 	acct, vault, pair, mach, share, au := accountServer{s}, vaultServer{s}, pairingServer{s}, machineServer{s}, sharingServer{s}, authServer{s}
-	links, em, ac := shareLinkServer{s}, emergencyServer{s}, accessServer{s}
+	links, em, ac, rlinks := shareLinkServer{s}, emergencyServer{s}, accessServer{s}, requestLinkServer{s}
 	for name, call := range map[string]func() error{
 		"PutAccessRequest": func() error {
 			_, err := ac.PutAccessRequest(ctx, rq(&v1.PutAccessRequestRequest{}))
@@ -203,6 +203,20 @@ func TestHandlersWithoutSession(t *testing.T) {
 		"CreateShareLink":   func() error { _, err := links.CreateShareLink(ctx, rq(&v1.CreateShareLinkRequest{})); return err },
 		"ListShareLinks":    func() error { _, err := links.ListShareLinks(ctx, rq(&v1.ListShareLinksRequest{})); return err },
 		"RevokeShareLink":   func() error { _, err := links.RevokeShareLink(ctx, rq(&v1.RevokeShareLinkRequest{})); return err },
+		"CreateRequestLink": func() error {
+			_, err := rlinks.CreateRequestLink(ctx, rq(&v1.CreateRequestLinkRequest{}))
+			return err
+		},
+		"ListRequestLinks": func() error { _, err := rlinks.ListRequestLinks(ctx, rq(&v1.ListRequestLinksRequest{})); return err },
+		"GetRequestInbox":  func() error { _, err := rlinks.GetRequestInbox(ctx, rq(&v1.GetRequestInboxRequest{})); return err },
+		"DeleteRequestSubmission": func() error {
+			_, err := rlinks.DeleteRequestSubmission(ctx, rq(&v1.DeleteRequestSubmissionRequest{}))
+			return err
+		},
+		"RevokeRequestLink": func() error {
+			_, err := rlinks.RevokeRequestLink(ctx, rq(&v1.RevokeRequestLinkRequest{}))
+			return err
+		},
 	} {
 		if got := connect.CodeOf(call()); got != connect.CodeUnauthenticated {
 			t.Errorf("%s: code %v, want unauthenticated", name, got)

@@ -246,7 +246,7 @@ Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
 | `wrap/tk` | AK_e | `{account, ak_epoch: e, vault, epoch}` | TK | server (keyring) |
 | `wrap/ik` | TK_epoch | `{vault, item, rev, epoch, ik_kid}` | IK | in the item blob |
 | `wrap/att` | IK | `{vault, item, attachment}` | K_att | in the item plaintext (`AttachmentRef.key`) |
-| `wrap/request-sk` | AK_e | `{account, ak_epoch: e, request}` | `CBOR{seed: bytes(160), target_vault: id}` | server (phase 3) |
+| `wrap/request-sk` | AK_e | `{account, ak_epoch: e, request}` | `CBOR{v: 1, sk: bytes(32), vault: id, terms: bytes, form: bytes}` (18 §5) | server (`RequestLinkService`) |
 | `authority-name` | AK_e | `{account, authority, epoch: e}` | NFC name | account log |
 | `credential-name` | AK_e | `{account, credential: H(credential_id), epoch: e}` | NFC name | account log |
 | `item` | IK | the item `Header` (04 §1) | padded item plaintext | item blob |

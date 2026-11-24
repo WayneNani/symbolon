@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6 and M8 under 1 s each, M10 under 10 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -36,7 +36,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M4 | Authorities, recovery codes, AK rotation, head confirmation (C1, 05 §3.1, 07 §4) | `m4-authorities-recovery.pv` | done; F1 fix (head confirmation) and F2 fix (bind over genesis entry hash) proved; L1/L2 kept as the residual full-loss limit |
 | M5 | Vault removal and epochs (05 §9, G7) | `m5-epochs.pv` | done, all properties proved; frozen writer kept as the stated limit (HD-9) |
 | M6 | External share link (08, 05 §12) | `m6-share-link.pv` | done, all properties proved; offline guessing with link **and** ciphertext kept as the stated limit (W3); sanity attacks S1–S3 found as expected |
-| M7 | Request link (05 §12) | – | planned (before request links): secrecy given the fragment-pinned key; explicit non-property: sender authenticity |
+| M7 | Request link (18, 05 §13) | `m7-request-link.pv` | done, all properties proved; sender authenticity for leaked links (L1, RL-3) and replays (L2) kept as the stated limits, offline guessing with link **and** server data as M6 W3; sanity attacks S1–S3 found as expected |
 | M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, AT-1…AT-3, AP 2.6) | `m8-history-attachments.pv` | done, all properties proved; sanity attacks S1–S3 found as expected |
 | M9 | Emergency access: Shamir k-of-n, waiting period, veto (12, AP 3.6) | `m9-emergency-access.pv` | done, all properties proved; withheld veto kept as the stated limit (L1, L2); sanity attacks S1–S4 found as expected |
 | M10 | Browser extension: pairing with typed codes, encrypted sessions with counters (14 BX-10…BX-15, AP 2.4) | `m10-browser-pairing.pv` | done, all properties proved; **finding F4** while modelling: with one code (extension → app) the extension pairs with a squatter of the host or socket (S5); fixed by the second code `code_a` (BX-12); sanity attacks S1–S5 found as expected |
@@ -288,6 +288,40 @@ guessing against the honest server is bounded by the lock after 10 failures (SL-
 which the symbolic model does not count. Expiry, view limits and revocation are server-enforced only (SL-3) and are
 deliberately not properties. Not modelled: the page itself (a malicious server can serve a page that exfiltrates
 `K_link`, the accepted risk of 08 §1), content padding, the CBOR encodings (injective, as in every model).
+
+## M7 — request link (`m7-request-link.pv`)
+
+Protocol as in 18 §3–§6: the requester creates `(sk, pk)`, derives `K_form ‖ A = HKDF(K_link [‖ PBKDF2(pw, id)], id,
+"request-key" ‖ mode)`, uploads `(id, terms, CAEAD-GCM(K_form, "request-meta", terms, form), V, state)` where the form
+carries `pk` and the state is `Wrap(AK, "request-sk", {request: id}, {sk, vault, terms, form})`, and gives the link
+`(mode, id, K_link, pin = H(terms, form))` to submitters over a private channel. The submitter fetches terms and blob
+with `A`, checks the id, the mode, opens the form and compares the pin, then sends `HPKE(pk, info = id, aad = pin, x)`.
+The requester's inbox takes `(id, state, submission)` from the server, unwraps the state under AK with the id in the
+AD, recomputes the pin and opens. The server is the attacker; AK is private to the requester's account.
+
+| ID | Query | Result |
+|---|---|---|
+| C1 | `attacker(SubPlain)`, `attacker(SubPw)`: a submission is secret against server and network | true |
+| C2 | `attacker(SubLeak)`: secret even when link **and** password leak to the server (the pin stops key substitution) | true |
+| A1 | `Accepted(id, vault, x) ==> Submitted(id, x) ∨ Leaked(id)`: the requester accepts only what a submitter of that link submitted, unless the link leaked (the server alone can submit nothing: it knows neither `pk` nor the pin used as aad) | true |
+| A2 | `FormSeen(id, terms, form) ==> FormCreated(id, terms, form)`: the submitter sees exactly the requester's terms and form, also for leaked links | true |
+| A3 | `Accepted(id, vault, x) ==> Created(id, vault)`: the target vault is the one chosen for exactly that request (wrap AD) | true |
+| W1 | `weaksecret pwW1`: the server alone cannot test password guesses offline | true |
+| W2 | `weaksecret pwW2`: a link holder facing the **honest** server cannot test guesses offline | true |
+| W3 | `weaksecret pwW3`: link holder **and** server data can test guesses offline | false (documented limit, as M6 W3) |
+| L1 | `Imported(id, x) ==> Submitted(id, x)`: sender authenticity without excluding leaked links | false (RL-3: anyone with the link can submit) |
+| L2 | `inj-event(Accepted) ==> inj-event(Submitted) ∨ Leaked`: no replay | false (the server replays a stored submission; server-enforced only, 18 §6) |
+| S1 | sanity: a page that skips the pin check, link leaked → the server substitutes its key | false (attack, as expected) |
+| S2 | sanity: `pk` in clear at the server **and** an aad the server knows → the server submits | false (attack, as expected) |
+| S3 | sanity: terms neither AD nor pinned → the server changes expiry or limit undetected | false (attack, as expected) |
+| R1 | reachability of acceptance (plain and password link, honest server of W2) | reachable |
+
+Model-specific choices: HPKE suite 1 (X25519) is an ideal public-key AEAD; its post-quantum gap (18 §2) is
+computational and outside the symbolic model. Online guessing, expiry, the submission limit, revocation and the lock
+are server-enforced only and not counted (as M6). Draft-1 05 §13 said the server could submit because it stored `pk`;
+the model shows that already the secret aad (the pin, over the sealed form) prevented that, and v1 additionally keeps
+`pk` inside the sealed form (S2 needs both to be public). Not modelled: the page itself (R10), padding, CBOR
+(injective).
 
 ## M8 — verifiable history and attachment chunks (`m8-history-attachments.pv`)
 

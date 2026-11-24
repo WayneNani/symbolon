@@ -43,6 +43,8 @@ var publicAllowlist = map[protoreflect.FullName]string{
 	"symbolon.v1.MachineService.BeginMachineSignIn":    "challenge only, no existence oracle (MA-3)",
 	"symbolon.v1.MachineService.FinishMachineSignIn":   "sign-in (SV-9)",
 	"symbolon.v1.ShareLinkService.OpenShareLink":       "the recipient has no account (spec/08 §5 SL-11); needs the access secret derived from the link (and password), 10 failures lock the share, own rate limit (SL-15)",
+	"symbolon.v1.RequestLinkService.OpenRequestLink":   "the submitter has no account (spec/18 §7 RL-12); needs the access secret derived from the link (and password), 10 failures lock the request, the share-link rate limit (RL-15)",
+	"symbolon.v1.RequestLinkService.SubmitRequestLink": "as OpenRequestLink; at most max_submissions (≤ 10) per request, the last one ends it (RL-12)",
 }
 
 // Responses with a repeated field that is bounded without page_size, with the reason.
@@ -61,6 +63,7 @@ var boundedLists = map[protoreflect.FullName]string{
 	"symbolon.v1.PushService.GetPushConfig":              "the operator's push origins (configuration)",
 	"symbolon.v1.AccessService.ListAccessRequests":       "at most 32 live requests per vault",
 	"symbolon.v1.AccessService.ListOwnAccessRequests":    "at most 8 live requests per requester",
+	"symbolon.v1.RequestLinkService.GetRequestInbox":     "at most 10 submissions per request (max_submissions)",
 }
 
 // appMethods returns every method of every service under proto/symbolon. A proto file that is not linked into
@@ -197,7 +200,7 @@ func TestListsAreBounded(t *testing.T) {
 // validation runs after authorization, so the rules are not visible to callers who may not call the method.
 // Public methods validate.
 func TestValidationAfterAuthorization(t *testing.T) {
-	srv := httptest.NewServer(api.NewHandler(api.Config{ShareLinks: true}))
+	srv := httptest.NewServer(api.NewHandler(api.Config{ShareLinks: true, RequestLinks: true}))
 	t.Cleanup(srv.Close)
 	for _, md := range appMethods(t) {
 		path := fmt.Sprintf("/%s/%s", md.Parent().FullName(), md.Name())

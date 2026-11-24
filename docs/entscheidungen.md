@@ -2,6 +2,15 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-11-24 (AP 3.9 Anfrage-Links)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Post-Quanten im Browser (OI-11) | Die Einreichungsseite verschlüsselt mit HPKE **X25519** (DHKEM, HKDF-SHA-256, AES-256-GCM, Suite 1), nicht mit X-Wing; kein ML-KEM aus Fremdcode auf der Seite. Suite 2 (`MLKEM768-X25519`) kommt, sobald WebCrypto sie in Chromium, Firefox und Safari standardmäßig anbietet | Stand November 2026: Chromium nur hinter einem Flag (DevTrial), Firefox 157 hinter einer Einstellung und ohne Hybrid, Safari gar nicht. Mehrere tausend Zeilen fremder Gitter-Code auf der einzigen Seite, die ein bösartiger Server ausliefert, widersprechen A13 und SL-1. Die Lücke ist kleiner, weil der öffentliche Schlüssel nur in der versiegelten Form steht: Wer gespeicherte Einreichungen später mit einem Quantenrechner angreift, braucht zusätzlich den Link | 7.9, spec 18 §2 |
+| Was der Link trägt | Fragment = Modus ‖ ID ‖ Link-Schlüssel ‖ **Pin** (Hash über Bedingungen und Form samt öffentlichem Schlüssel), 108 Zeichen. Der öffentliche Schlüssel liegt nicht mehr im Klartext beim Server | Der Server kann den Schlüssel auch dann nicht tauschen, wenn er den Link kennt (M7 A2, S1); ohne Link kann er nichts einreichen (M7 A1) | 7.9, spec 18 §3 |
+| Passwort bei Anfrage-Links | Optional wie bei Freigabe-Links (gleiche Schlüsselableitung, Sperre nach 10 Fehlversuchen) | Schützt Zweck und Feldnamen vor Link-Beobachtern und verhindert Einreichungen ohne Passwort; Einreichungen selbst sind in jedem Modus nur für den Anfragenden lesbar | 7.9 |
+| E-Mail-Bestätigung und SMTP (OI-17) | Nur spezifiziert (spec 18 §10): kein SMTP im API-Server; später ein eigener, optionaler `symbolon-mailer`; die Adresse liegt versiegelt unter einem Schlüssel aus dem Link beim Server | Der Server läuft ohne ausgehenden Verkehr (Betrieb, Härtung 1.8); SMTP brächte Zugangsdaten, Adressen und Netzverkehr für eine Regel, die ohnehin nur der Server durchsetzt | 7.8, 7.9 |
+| Schalter | Anfrage-Links nur mit `SYMBOLON_REQUEST_LINKS=on` und ausgelieferter Seite (`SYMBOLON_SHARE_DIR`); Standard aus | Anonyme Einreichungen sind zusätzliche Server-Fläche (konzept 1.1) | 1.1, 7.9 |
 ## 2026-11-24 (AP 2.10 Release-Technik und Updates)
 
 | Thema | Entscheidung | Begründung | Konzept |

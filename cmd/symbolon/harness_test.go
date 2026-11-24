@@ -220,6 +220,54 @@ func (c memConn) RevokeShareLink(ctx context.Context, id logs.ID) error {
 	return c.Session.RevokeShareLink(ctx, id)
 }
 
+func (c memConn) CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state []byte) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.CreateRequestLink(ctx, id, terms, blob, verifier, state)
+}
+
+func (c memConn) ListRequestLinks(ctx context.Context) ([]client.RequestLinkInfo, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	list, err := c.Session.ListRequestLinks(ctx)
+	var out []client.RequestLinkInfo
+	for _, l := range list {
+		out = append(out, client.RequestLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0),
+			Expires: time.Unix(int64(l.Expires), 0), MaxSubmissions: uint32(l.MaxSubmissions),
+			Submissions: uint32(l.Submissions), Pending: uint32(l.Pending), Failed: uint32(l.Failed), State: l.State})
+	}
+	return out, err
+}
+
+func (c memConn) RequestInbox(ctx context.Context, id logs.ID) ([]byte, []client.RequestSubmission, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, nil, err
+	}
+	state, subs, err := c.Session.RequestInbox(ctx, id)
+	var out []client.RequestSubmission
+	for _, s := range subs {
+		out = append(out, client.RequestSubmission{Seq: uint32(s.Seq), Received: time.Unix(int64(s.Received), 0),
+			Enc: s.Enc, Ct: s.Ct})
+	}
+	return state, out, err
+}
+
+func (c memConn) DeleteRequestSubmission(ctx context.Context, id logs.ID, seq uint32) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.DeleteRequestSubmission(ctx, id, int(seq))
+}
+
+func (c memConn) RevokeRequestLink(ctx context.Context, id logs.ID) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.RevokeRequestLink(ctx, id)
+}
+
 // memAnon is the anonymous transport with the machine rendezvous.
 type memAnon struct {
 	*memserver.Session

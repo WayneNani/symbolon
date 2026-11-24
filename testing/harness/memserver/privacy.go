@@ -13,7 +13,7 @@ import (
 
 // Account deletion, export and audit per fetch (spec/05 §15), as server/ enforces them: the deletion is refused
 // while the account is the only admin of a vault with other members or the only owner of an org with other admitted
-// members; it removes the handle, envelopes, gossip, share links, machines, memberships, the vaults and orgs of
+// members; it removes the handle, envelopes, gossip, share and request links, machines, memberships, the vaults and orgs of
 // which the account is the only member and the envelopes addressed to it, and keeps its account log only if a
 // retained vault or org can name it (it was ever a member there) or holds an entry or head it authored; members of
 // those vaults and orgs keep reading it. Every blob and envelope fetch is recorded; vault admins read the records of their vault.
@@ -146,6 +146,11 @@ func (c *Session) DeleteAccount(_ context.Context, handle string) ([]Blocker, er
 	for id, l := range c.s.links {
 		if l.owner == me {
 			delete(c.s.links, id)
+		}
+	}
+	for id, l := range c.s.reqLinks {
+		if l.owner == me {
+			delete(c.s.reqLinks, id)
 		}
 	}
 	for m, owner := range c.s.owners {

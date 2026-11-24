@@ -261,6 +261,6 @@ sanity queries S2 and S3 show to be necessary.
 
 ## 11. Follow-ups
 
-Email verification with SMTP and request links (phase 3, OI-17, OI-11); files in share links (OI-50); native
+Email verification with SMTP (specified in 18 §10, OI-17) and request links (18); files in share links (OI-50); native
 opening of links without the page (universal/app links, a CLI `share-link open`, OI-51); shipping the built page in
 the container image and the release (OI-52); team policies for links (forbid, require a password, limits; phase 3).

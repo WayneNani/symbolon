@@ -177,6 +177,21 @@ mit den Quoten; die Plattengröße der Datenbank-VM danach bemessen.
 	}
 ```
 
+**Anfrage-Links (optional, spec/18 §7, §8).** Zusätzlich zu den Freigabe-Links und ebenfalls standardmäßig aus.
+`make share-page` baut auch die Einreichungsseite (`request.html`, `request.js`, `request.css`); diese drei Dateien
+gehören ins selbe Verzeichnis wie die Empfängerseite. Mit `SYMBOLON_REQUEST_LINKS=on` lädt der Server sie beim
+Start, protokolliert ihre SHA-256, mountet `RequestLinkService` und liefert die Seite unter `/request/` aus (eigene
+CSP mit genau den zwei Endpunkten, kein Zugriff auf die Zwischenablage). Ohne `SYMBOLON_SHARE_DIR` startet der
+Server mit dieser Einstellung nicht. Einreichungen liegen verschlüsselt in Postgres (`app.request_submissions`,
+höchstens 10 je Anfrage, 32 offene und 128 Anfragen je Konto) und werden 30 Tage nach dem Ende einer Anfrage
+gelöscht. In Caddy entsprechend:
+
+```
+	handle /request/* {
+		reverse_proxy 10.89.250.2:8080
+	}
+```
+
 Caddy darf für `/share/` keine eigenen Header setzen, die die CSP lockern, und sollte keine Request-Bodys
 protokollieren (die Share-ID steckt im Body von `OpenShareLink`, nie in der URL). Abgelaufene Freigaben löscht der
 Server selbst (alle 5 Minuten und bei jeder Anfrage an den Dienst). Das Container-Image enthält die Seite noch nicht

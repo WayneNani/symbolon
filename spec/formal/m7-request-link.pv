@@ -1,0 +1,311 @@
+(* ======================================================================
+   M7  Request link  (spec draft 1: 18 §3-§7, RL-1..RL-12; review-draft0 M3)
+   ======================================================================
+
+   Protocol (18 §3-§6):
+     Requester (native client)                              Submitter (browser page)
+       id = random(16), K_link = random(32), mode, (sk, pk) = X25519 key pair
+       if password: P = PBKDF2(pw, LABEL("request-password") || id); ikm = K_link || P
+       else:        ikm = K_link
+       K_form || A = HKDF(ikm, salt = id, info = LABEL("request-key") || mode, 64)
+       V = H(LABEL("request-access") || A)
+       terms = {v, id, password, created, expires, max_submissions}
+       form  = {v, kem, pk, purpose, fields, pad}
+       pin   = H(LABEL("request-pin") || H(terms) || H(form))
+       blob  = CAEAD-GCM(K_form, "request-meta", ad = terms, form)
+       state = Wrap(AK, "request-sk", {account, ak_epoch, request: id}, {sk, vault, terms, form})
+       upload (id, terms, blob, V, state)  --server-->
+       link = (mode, id, K_link, pin) ===== URL fragment, out of band =====>  link
+       password                       ===== second channel ===============>  pw
+                                                            derive K_form, A
+                                    <--server--  OpenRequestLink(id, A)
+                                    --server-->  (terms, blob)
+                                                            terms.id = id, terms.password = mode,
+                                                            form = CAEAD-GCM.Open(K_form, terms, blob),
+                                                            H(terms, form) = pin  (RL-1)
+                                    <--server--  SubmitRequestLink(id, A, HPKE(pk, info = id, aad = pin, x))
+       inbox: (id, state, submission) <--server--
+       unwrap state with AK and AD id; recompute pin; HPKE.Open(sk, info = id, aad = pin)
+       accept (id, vault, x)
+
+   Adversary: the server is the Dolev-Yao attacker. It receives every upload (id, terms, blob, V, state), every open
+   request (id, A) and every submission, controls what submitters and the requester's inbox get back (withhold,
+   replay, swap, forge) and can create its own requests. It does NOT see links (URL fragments, delivered out of
+   band) nor passwords (second channel) nor AK (the requester's account key), except in the scenarios that leak the
+   link and the password on purpose.
+
+   Scenarios (each with its own secret, so the queries do not interfere):
+     plain     request without password                                        secret SubPlain
+     pw        request with password                                           secret SubPw
+     leak      request with password; the LINK and the PASSWORD leak to the server    secret SubLeak
+     S1        sanity: link leaks, the page does not check the pin              secret SubNoPin
+     S2        sanity: pk given to the server in clear (draft-1 05 §13) and an aad the server knows, no leak
+     S3        sanity: terms neither AD of the blob nor pinned
+     W1, W2, W3  weak passwords as in M6 (server alone; link holder vs. honest server; link holder and server data)
+
+   Properties
+     (C1) SubPlain, SubPw secret; (C2) SubLeak secret                                            => true
+     (A1) Accepted(id, vault, x) ==> Submitted(id, x) || Leaked(id)                               => true
+     (A2) FormSeen(id, terms, form) ==> FormCreated(id, terms, form)  (also for leaked links)      => true
+     (A3) Accepted(id, vault, x) ==> Created(id, vault)                                           => true
+     (W1) weaksecret pwW1 => true   (W2) weaksecret pwW2 => true   (W3) weaksecret pwW3 => false (limit)
+     (L1) Imported(id, x) ==> Submitted(id, x)   => false (RL-3: anyone with the link can submit)
+     (L2) inj-event(Accepted) ==> inj-event(Submitted) || Leaked  => false (replay, server-enforced only)
+     (S1) SubNoPin secret => false     (S2) AcceptedS2 ==> SubmittedS2 => false
+     (S3) TermsSeen ==> TermsCreated => false
+     (R1) the honest requester accepts SubPlain and SubPw (reachability)
+
+   Abstractions (see README):
+     - CAEAD-GCM = ideal context-committing AEAD (as M6); Wrap = CAEAD under AK with the request id in the AD.
+     - HPKE base mode, suite 1 (DHKEM(X25519), HKDF-SHA256, AES-256-GCM) = ideal public-key AEAD: hpke_open succeeds
+       only with the private key of pk and the same info and aad; anyone who knows pk can encrypt (no sender
+       authentication). The ciphertext reveals neither pk nor the plaintext. The post-quantum gap of suite 1
+       (18 §2) is computational and outside the symbolic model.
+     - HKDF, PBKDF2, H = free constructors; ikm = K_link || P a constructor without destructor (as M6).
+     - The link and the password travel over private channels (one per request); a link may be used many times.
+     - Expiry, the submission limit, revocation and the lock are server-enforced only (RL-12) and are not
+       properties of the model; L2 shows the consequence for replays.
+   ====================================================================== *)
+
+free c: channel.
+type key.
+type skey.
+
+(* ---------- primitives ---------- *)
+fun H(bitstring): bitstring.
+fun pbkdf(bitstring, bitstring): bitstring.                 (* P = PBKDF2(pw, LABEL("request-password") || id) *)
+fun ikm1(bitstring): bitstring.                             (* ikm = K_link *)
+fun ikm2(bitstring, bitstring): bitstring.                  (* ikm = K_link || P (no destructor) *)
+fun hkdf_k(bitstring, bitstring, bitstring): key.           (* K_form = HKDF(ikm, id, LABEL("request-key") || mode)[0:32] *)
+fun hkdf_a(bitstring, bitstring, bitstring): bitstring.     (* A = ...[32:64] *)
+
+fun caead(key, bitstring, bitstring, bitstring, bitstring): bitstring.     (* key, label, ad, pt, nonce *)
+reduc forall k: key, l: bitstring, ad: bitstring, pt: bitstring, n: bitstring;
+      caead_open(k, l, ad, caead(k, l, ad, pt, n)) = pt.
+
+fun pk(skey): bitstring.
+fun hpke(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.   (* pk, info, aad, pt, coins *)
+reduc forall sk: skey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(sk, info, aad, hpke(pk(sk), info, aad, pt, r)) = pt.
+
+const l_meta, l_access, l_pin, l_req, l_wrap, l_wad, l_terms, l_form: bitstring.
+const m_plain, m_pw: bitstring.                              (* mode 0x01 / 0x02 *)
+const nopw, noad: bitstring.
+
+free AK: key [private].                                      (* the requester's account key *)
+
+(* ---------- key schedule (18 §4) ---------- *)
+letfun ikm_of(mode: bitstring, kl: bitstring, id: bitstring, pw: bitstring) =
+  if mode = m_pw then ikm2(kl, pbkdf(pw, id)) else ikm1(kl).
+
+letfun pin_of(terms: bitstring, form: bitstring) = H((l_pin, H(terms), H(form))).
+
+(* ---------- secrets and events ---------- *)
+free SubPlain, SubPw, SubLeak, SubNoPin: bitstring [private].
+
+event Created(bitstring, bitstring).                        (* id, vault *)
+event FormCreated(bitstring, bitstring, bitstring).         (* id, terms, form *)
+event FormSeen(bitstring, bitstring, bitstring).            (* id, terms, form *)
+event Leaked(bitstring).                                     (* id: the link and the password leaked *)
+event Submitted(bitstring, bitstring).                      (* id, x *)
+event Accepted(bitstring, bitstring, bitstring).            (* id, vault, x *)
+event Imported(bitstring, bitstring).                        (* id, x: emitted with Accepted, for L1 *)
+event Reached(bitstring).
+event ReachedW2.
+event SubmittedS2(bitstring, bitstring).
+event AcceptedS2(bitstring, bitstring).
+event TermsCreated(bitstring, bitstring).
+event TermsSeen(bitstring, bitstring).
+
+(* (C1) (C2) *)
+(* EXPECT: attacker(SubPlain[]) => true *)
+query attacker(SubPlain).
+(* EXPECT: attacker(SubPw[]) => true *)
+query attacker(SubPw).
+(* EXPECT: attacker(SubLeak[]) => true *)
+query attacker(SubLeak).
+
+(* (A1) the requester gets exactly what a submitter of this link submitted, unless the link leaked *)
+(* EXPECT: || event(Leaked( => true *)
+query id: bitstring, v: bitstring, x: bitstring;
+  event(Accepted(id, v, x)) ==> event(Submitted(id, x)) || event(Leaked(id)).
+
+(* (A2) the submitter sees exactly the requester's terms and form, even when the link leaked (pin) *)
+(* EXPECT: ==> event(FormCreated( => true *)
+query id: bitstring, t: bitstring, f: bitstring; event(FormSeen(id, t, f)) ==> event(FormCreated(id, t, f)).
+
+(* (A3) an accepted submission goes to the target vault chosen for exactly that request *)
+(* EXPECT: ==> event(Created( => true *)
+query id: bitstring, v: bitstring, x: bitstring; event(Accepted(id, v, x)) ==> event(Created(id, v)).
+
+(* (L1) documented non-property (RL-3): without excluding leaked links, sender authenticity fails *)
+(* EXPECT: event(Imported( => false *)
+query id: bitstring, x: bitstring; event(Imported(id, x)) ==> event(Submitted(id, x)).
+
+(* (L2) documented limit: replays of a stored submission are not detected (server-enforced only) *)
+(* EXPECT: inj-event(Accepted( => false *)
+query id: bitstring, v: bitstring, x: bitstring;
+  inj-event(Accepted(id, v, x)) ==> inj-event(Submitted(id, x)) || event(Leaked(id)).
+
+(* (S1) sanity: without the pin check a server holding the link substitutes its own key *)
+(* EXPECT: attacker(SubNoPin[]) => false *)
+query attacker(SubNoPin).
+
+(* (S2) sanity: pk stored at the server in clear lets the server submit *)
+(* EXPECT: ==> event(SubmittedS2( => false *)
+query id: bitstring, x: bitstring; event(AcceptedS2(id, x)) ==> event(SubmittedS2(id, x)).
+
+(* (S3) sanity: terms neither AD nor pinned *)
+(* EXPECT: ==> event(TermsCreated( => false *)
+query id: bitstring, t: bitstring; event(TermsSeen(id, t)) ==> event(TermsCreated(id, t)).
+
+(* (R1) reachability *)
+(* EXPECT: not event(Reached(SubPlain[])) => false *)
+query event(Reached(SubPlain)).
+(* EXPECT: not event(Reached(SubPw[])) => false *)
+query event(Reached(SubPw)).
+(* EXPECT: not event(ReachedW2) => false *)
+query event(ReachedW2).
+
+(* ---------- weak passwords ---------- *)
+free pwW1, pwW2, pwW3: bitstring [private].
+(* EXPECT: Weak secret pwW1 => true *)
+weaksecret pwW1.
+(* EXPECT: Weak secret pwW2 => true *)
+weaksecret pwW2.
+(* EXPECT: Weak secret pwW3 => false *)
+weaksecret pwW3.
+
+(* ---------- roles ---------- *)
+
+(* Requester: creates one request for target vault `vault`, uploads it to the server (the attacker) and hands the
+   link to the submitters over lc. leak = true also publishes the link and the password. *)
+let Requester(vault: bitstring, mode: bitstring, pw: bitstring, lc: channel, leak: bool) =
+  new id: bitstring; new kl: bitstring; new sk: skey;
+  new created: bitstring; new expires: bitstring; new maxs: bitstring; new purpose: bitstring;
+  let terms = (l_terms, id, mode, created, expires, maxs) in
+  let form = (l_form, pk(sk), purpose) in
+  let pin = pin_of(terms, form) in
+  let ikm = ikm_of(mode, kl, id, pw) in
+  let a = hkdf_a(ikm, id, mode) in
+  new n: bitstring; new n2: bitstring;
+  event Created(id, vault);
+  event FormCreated(id, terms, form);
+  out(c, (id, terms, caead(hkdf_k(ikm, id, mode), l_meta, terms, form, n), H((l_access, a)),
+          caead(AK, l_wrap, (l_wad, id), (sk, vault, terms, form), n2)));
+  ( (!out(lc, (mode, id, kl, pin)))
+  | (if leak then (event Leaked(id); out(c, ((mode, id, kl, pin), pw)))) ).
+
+(* The requester's inbox (any device of the account): the server hands it a request id, a stored state and a
+   submission; RL-2, RL-11. *)
+let Inbox =
+  in(c, (id: bitstring, wrap: bitstring, ct: bitstring));
+  let (sk: skey, vault: bitstring, terms: bitstring, form: bitstring) = caead_open(AK, l_wrap, (l_wad, id), wrap) in
+  let (=l_terms, =id, mode: bitstring, created: bitstring, expires: bitstring, maxs: bitstring) = terms in
+  let x = hpke_open(sk, (l_req, id), pin_of(terms, form), ct) in
+  event Accepted(id, vault, x);
+  event Imported(id, x);
+  event Reached(x).
+
+(* Submitter (page): RL-5 link, RL-7 key schedule, OpenRequestLink, the checks of 18 §4 including the pin, then
+   SubmitRequestLink. *)
+let Submitter(x: bitstring, pw: bitstring, lc: channel) =
+  in(lc, (mode: bitstring, id: bitstring, kl: bitstring, pin: bitstring));
+  let ikm = ikm_of(mode, kl, id, pw) in
+  let a = hkdf_a(ikm, id, mode) in
+  out(c, (id, a));
+  in(c, (terms: bitstring, blob: bitstring));
+  let (=l_terms, =id, =mode, created: bitstring, expires: bitstring, maxs: bitstring) = terms in
+  let form = caead_open(hkdf_k(ikm, id, mode), l_meta, terms, blob) in
+  if pin_of(terms, form) = pin then
+  let (=l_form, pkr: bitstring, purpose: bitstring) = form in
+  event FormSeen(id, terms, form);
+  new r: bitstring;
+  event Submitted(id, x);
+  out(c, (id, a, hpke(pkr, (l_req, id), pin, x, r))).
+
+(* S1: the link and the password leak and the page skips the pin check (accepts any form that opens). *)
+let RequestNoPin =
+  new lc: channel; new vault: bitstring; new pw: bitstring;
+  ( Requester(vault, m_pw, pw, lc, true)
+  | (in(lc, (mode: bitstring, id: bitstring, kl: bitstring, pin: bitstring));
+     let ikm = ikm_of(mode, kl, id, pw) in
+     out(c, (id, hkdf_a(ikm, id, mode)));
+     in(c, (terms: bitstring, blob: bitstring));
+     let (=l_terms, =id, =mode, created: bitstring, expires: bitstring, maxs: bitstring) = terms in
+     let (=l_form, pkr: bitstring, purpose: bitstring) = caead_open(hkdf_k(ikm, id, mode), l_meta, terms, blob) in
+     new r: bitstring;
+     event Submitted(id, SubNoPin);
+     out(c, hpke(pkr, (l_req, id), pin, SubNoPin, r))) ).
+
+(* S2: pk stored at the server in clear (draft-1 05 §13) AND an aad the server knows (H(terms) instead of the pin);
+   no leak of the link. With either the pk sealed in the form or the pin as aad the server cannot submit (A1). *)
+let RequestPkPublic =
+  new lc: channel; new id: bitstring; new kl: bitstring; new sk: skey; new purpose: bitstring;
+  let terms = (l_terms, id, m_plain) in
+  let form = (l_form, pk(sk), purpose) in
+  new n: bitstring;
+  out(c, (id, terms, pk(sk), caead(hkdf_k(ikm1(kl), id, m_plain), l_meta, terms, form, n)));
+  ( (!out(lc, (id, kl)))
+  | (!in(lc, (=id, kl2: bitstring)); new x: bitstring; new r: bitstring;
+     event SubmittedS2(id, x); out(c, hpke(pk(sk), (l_req, id), H(terms), x, r)))
+  | (!in(c, ct: bitstring); let x = hpke_open(sk, (l_req, id), H(terms), ct) in event AcceptedS2(id, x)) ).
+
+(* S3: terms neither the AD of the blob nor part of the pin; the page shows the terms the server sends. *)
+let RequestTermsUnbound =
+  new lc: channel; new id: bitstring; new kl: bitstring; new sk: skey; new e: bitstring; new purpose: bitstring;
+  let terms = (l_terms, id, m_plain, e) in
+  let form = (l_form, pk(sk), purpose) in
+  let pin = H((l_pin, H(form))) in
+  new n: bitstring;
+  event TermsCreated(id, terms);
+  out(c, (id, terms, caead(hkdf_k(ikm1(kl), id, m_plain), l_meta, noad, form, n)));
+  ( (!out(lc, (id, kl, pin)))
+  | (!in(lc, (=id, kl2: bitstring, pin2: bitstring)); in(c, (terms2: bitstring, blob: bitstring));
+     let (=l_terms, =id, =m_plain, e2: bitstring) = terms2 in
+     let form2 = caead_open(hkdf_k(ikm1(kl2), id, m_plain), l_meta, noad, blob) in
+     if H((l_pin, H(form2))) = pin2 then event TermsSeen(id, terms2)) ).
+
+(* W1: password request; the server gets everything (terms, blob, V, state, every A and submission), never the
+   link. *)
+let RequestW1 =
+  new lc: channel; new vault: bitstring; new x: bitstring;
+  (Requester(vault, m_pw, pwW1, lc, false) | !Submitter(x, pwW1, lc)).
+
+(* W2: the link leaks; the server is honest: it answers an open request only for the right A. The honest submitter
+   talks to it over TLS (private channel tls). *)
+let RequestW2 =
+  new id: bitstring; new kl: bitstring; new sk: skey; new e: bitstring; new purpose: bitstring; new n: bitstring;
+  let ikm = ikm2(kl, pbkdf(pwW2, id)) in
+  let k = hkdf_k(ikm, id, m_pw) in
+  let v = H((l_access, hkdf_a(ikm, id, m_pw))) in
+  let terms = (l_terms, id, m_pw, e) in
+  let form = (l_form, pk(sk), purpose) in
+  let pin = pin_of(terms, form) in
+  let blob = caead(k, l_meta, terms, form, n) in
+  out(c, (m_pw, id, kl, pin));
+  ( (!in(c, (=id, a: bitstring)); if H((l_access, a)) = v then out(c, (terms, blob)))
+  | (!new tls: channel;
+       ( (in(tls, (=id, a: bitstring)); if H((l_access, a)) = v then out(tls, (terms, blob)))
+       | (out(tls, (id, hkdf_a(ikm, id, m_pw))); in(tls, (=terms, b: bitstring));
+          let f = caead_open(k, l_meta, terms, b) in
+          if pin_of(terms, f) = pin then event ReachedW2)))).
+
+(* W3: the link leaks and the attacker also holds blob and V (a malicious server with the link). *)
+let RequestW3 =
+  new id: bitstring; new kl: bitstring; new sk: skey; new purpose: bitstring; new n: bitstring;
+  let ikm = ikm2(kl, pbkdf(pwW3, id)) in
+  let terms = (l_terms, id, m_pw) in
+  let form = (l_form, pk(sk), purpose) in
+  out(c, (m_pw, id, kl, pin_of(terms, form)));
+  out(c, (terms, caead(hkdf_k(ikm, id, m_pw), l_meta, terms, form, n), H((l_access, hkdf_a(ikm, id, m_pw))))).
+
+process
+    (!new lc: channel; new vault: bitstring; (Requester(vault, m_plain, nopw, lc, false) | !Submitter(SubPlain, nopw, lc)))
+  | (!new lc: channel; new vault: bitstring; new pw: bitstring;
+      (Requester(vault, m_pw, pw, lc, false) | !Submitter(SubPw, pw, lc)))
+  | (!new lc: channel; new vault: bitstring; new pw: bitstring;
+      (Requester(vault, m_pw, pw, lc, true) | !Submitter(SubLeak, pw, lc)))
+  | (!Inbox)
+  | (!RequestNoPin) | (!RequestPkPublic) | (!RequestTermsUnbound)
+  | (!RequestW1) | (!RequestW2) | (!RequestW3)

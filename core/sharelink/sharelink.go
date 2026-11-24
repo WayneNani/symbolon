@@ -103,8 +103,11 @@ func ParseFragment(s string) (Link, error) {
 	if len(s) != FragmentLen {
 		return Link{}, ErrLink
 	}
-	b, err := base64.RawURLEncoding.Strict().DecodeString(s)
-	if err != nil {
+	// FragmentLen characters encode exactly linkSize bytes without unused bits, so every decode error (a character
+	// outside the alphabet, trailing bits set) leaves b short; the decoder also skips '\r' and '\n', so a fragment
+	// of the right length can decode short without an error (OI-175). The length is the one check for both.
+	b, _ := base64.RawURLEncoding.Strict().DecodeString(s)
+	if len(b) != linkSize {
 		return Link{}, ErrLink
 	}
 	var l Link

@@ -108,8 +108,13 @@ func TestParseFragmentRejects(t *testing.T) {
 		"standard alphabet": "+" + good[1:],
 		"padding":           good[:FragmentLen-1] + "=",
 		"trailing bits set": good[:FragmentLen-1] + "B",
-		"mode 0":            withMode(0),
-		"mode 3":            withMode(3),
+		// Go's decoder skips '\r' and '\n' even in strict mode (OI-175).
+		"line breaks":                        good[:FragmentLen-4] + "\r\n" + good[FragmentLen-4:FragmentLen-2],
+		"carriage returns":                   good[:FragmentLen-8] + "\r\r\r\r" + good[FragmentLen-8:FragmentLen-4],
+		"line breaks decoding without error": "AQ" + strings.Repeat("A", FragmentLen-4) + "\r\n",
+		"line break appended":                good + "\n",
+		"mode 0":                             withMode(0),
+		"mode 3":                             withMode(3),
 	}
 	for name, s := range tests {
 		t.Run(name, func(t *testing.T) {

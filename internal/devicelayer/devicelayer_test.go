@@ -612,3 +612,86 @@ type staticRelay struct {
 func (s staticRelay) ListOrgProposals(context.Context, logs.ID) ([]sync.RelayedProposal, error) {
 	return s.list, nil
 }
+
+// restored restores the device of the world from the served account log with a saved state (as a new process).
+func (w *world) restored(saved *account.Saved, j *Journal) (*account.Device, bool) {
+	w.t.Helper()
+	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
+	must(w.t, err)
+	entries, err := DecodeEntries(raw)
+	must(w.t, err)
+	l, err := logs.ReplayAccount(w.d.Log().Account(), entries)
+	must(w.t, err)
+	d, applied, err := RestoreWithJournal(l, saved, j, w.opts(), func(sealed []byte) (*account.Saved, error) {
+		return account.DecodeSaved(bytes.TrimPrefix(sealed, []byte("sealed:")))
+	})
+	must(w.t, err)
+	return d, applied
+}
+
+// TestJournalAfterCompleteUpload (RB-4): the process died after the whole upload but before the journal was
+// cleared; the resume skips the personal-vault entries the server holds and uploads the envelopes again.
+func TestJournalAfterCompleteUpload(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	saved := w.d.Saved()
+	out, _ := w.removal()
+	must(t, s.WriteJournal(out))
+	must(t, w.eng.Publish(w.ctx, out))
+	j, err := LoadJournal(w.files)
+	must(t, err)
+	d, applied := w.restored(saved, j)
+	if !applied {
+		t.Fatal("journal not applied")
+	}
+	w.d, w.eng = d, w.open(d)
+	s = w.session()
+	must(t, s.SettleJournal(w.ctx, j, true))
+	if j, _ := LoadJournal(w.files); j != nil {
+		t.Fatal("journal left")
+	}
+	_, err = w.eng.SyncAccount(w.ctx)
+	must(t, err)
+	must(t, w.eng.LoadIdentity(w.ctx, d))
+	_, err = w.eng.LoadKeyring(w.ctx, d)
+	must(t, err)
+}
+
+// TestReanchorPersonalPending (AN-1, AN-2): after the own rotation the personal vault's heads were written by the
+// superseded identity; re-anchoring it syncs past the pending anchor and writes an empty head of the new identity.
+// A vault without heads needs no empty head.
+func TestReanchorPersonalPending(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id))
+	empty, err := w.eng.CreateVault(w.ctx, w.d, logs.VaultSecrets, nil)
+	must(t, err)
+	must(t, s.ReanchorVault(w.ctx, empty))
+	if _, ok := w.eng.VaultState(empty).Head(); ok {
+		t.Fatal("a head in a vault without items")
+	}
+	must(t, s.ReanchorVault(w.ctx, w.personal()))
+	if _, err := w.eng.SyncVault(w.ctx, w.personal()); err != nil {
+		t.Fatalf("personal vault after re-anchoring: %v", err)
+	}
+}
+
+// TestCompleteRotationRefused: a device the account log shows as unconfirmed cannot rotate, even if the caller's own
+// check let it through (the device's check is the last word, UC-2).
+func TestCompleteRotationRefused(t *testing.T) {
+	w := newWorld(t)
+	saved := w.d.Saved()
+	out, _ := w.removal()
+	must(t, w.eng.Publish(w.ctx, &account.Output{Account: out.Account[:1]}))
+	saved.Status = account.StatusUnconfirmed
+	d, _ := w.restored(saved, nil)
+	if !d.Log().PendingRotation() {
+		t.Fatal("no pending rotation")
+	}
+	w.d, w.eng = d, w.open(d)
+	s := w.session()
+	if err := s.CompleteRotation(w.ctx); !errors.Is(err, logs.ErrUnconfirmed) {
+		t.Fatalf("rotation of an unconfirmed device: %v", err)
+	}
+}

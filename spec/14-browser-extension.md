@@ -143,6 +143,9 @@ the user can tell E that the real app accepted this transcript (model M10, sanit
   the answer to the previous one and accepts an answer only with the `c` of its open request. A box that does not
   open, a counter out of order or an inner message outside §6 ends the connection without an answer (A) or the
   session (E: it reconnects with a new `hello`).
+  E sends a read (`status`, `candidates`, `login`, `totp`, `unpair`) whose session broke once more in a new session;
+  a write (`save`, `update`) never, because its answer may be lost after A wrote: a second `save` would duplicate the
+  item. The popup then reports the error and keeps the captured login, so the user decides.
 - BX-16 (lock): locking the app ends every extension connection; a new `hello` then gets `locked`. Session keys live
   only in memory.
 - BX-17 (rate limits, OI-78 follow-up): per pairing, A releases at most 10 secrets (`login`, `totp`) per minute and

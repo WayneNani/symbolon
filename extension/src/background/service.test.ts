@@ -238,6 +238,30 @@ describe('Background', () => {
     expect(w.pairing).toBeNull();
   });
 
+  it('never sends a write twice when its answer is lost', async () => {
+    await w.pair();
+    expect((await w.state()).status).toBe('ok');
+    // The app writes, but the answer never arrives: no second save (it would duplicate the item); the capture stays
+    // so that the user sees it and decides.
+    await w.bg.captured(7, 0, `${ORIGIN}/`, { username: 'bob', password: 'b0b' });
+    for (const [kind, op] of [['save', 'save'], ['update', 'update']] as const) {
+      const pipe = w.pipes.at(-1)!;
+      const ext = { ...pipe.ext };
+      pipe.ext.receive = async () => {
+        await ext.receive();
+        throw new AppError('closed');
+      };
+      const before = w.app.requests.filter((r) => r['op'] === op).length;
+      const r = kind === 'save' ? await w.bg.popup({ kind, title: 'Bob' }) : await w.bg.popup({ kind, id: 'v:1' });
+      expect(err(r)).toBe('closed');
+      expect(w.app.requests.filter((q) => q['op'] === op).length).toBe(before + 1);
+      expect((await w.state()).pending).toMatchObject({ username: 'bob' });
+    }
+    // The broken session was dropped: the next write goes through a new one.
+    expect(await w.bg.popup({ kind: 'save', title: 'Bob' })).toEqual({ ok: true });
+    expect(w.app.requests.filter((r) => r['op'] === 'save').length).toBe(2);
+  });
+
   it('works without a tab, on pages without a web origin and unpairs', async () => {
     await w.pair();
     w.tab = { id: 8, url: 'about:blank' };

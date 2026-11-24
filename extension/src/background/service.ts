@@ -310,17 +310,23 @@ export class Background {
     this.session = null;
   }
 
-  /** One request in the session; a session that broke is opened again once. */
+  /**
+   * One request in the session. A session that broke is dropped; a read is then sent once more in a new session, a
+   * write never: its answer may have been lost after the app wrote, and a second save would duplicate the item.
+   */
   private async call<T>(r: Request, parse: (ok: Record<string, unknown>) => T): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       const s = await this.open();
       try {
         return parse(await s.call(r));
       } catch (error) {
-        if (error instanceof AnswerError || attempt > 0) {
+        if (error instanceof AnswerError) {
           throw error;
         }
         this.dropSession();
+        if (attempt > 0 || writes.has(r.op)) {
+          throw error;
+        }
       }
     }
   }
@@ -343,6 +349,9 @@ export class Background {
     return this.session;
   }
 }
+
+/** Requests that change the vault: sent at most once (call). */
+const writes: ReadonlySet<Request['op']> = new Set<Request['op']>(['save', 'update']);
 
 function isLogin(v: unknown): v is { username: string; password: string } {
   if (typeof v !== 'object' || v === null) {

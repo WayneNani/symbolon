@@ -74,14 +74,18 @@ all of these.
   loss (no other device of the account exists), confirmation is the user's explicit acceptance of the presented
   authority history (CF-5); a well-crafted fork that the user does not recognise as such is accepted. The same applies
   to an existing device that missed a rotation before the removed secret leaked, until it sees gossip or a newer head.
-  Optional `largeBlob` heads (CF-6) and witnesses (phase 4) narrow this further.
+  Optional `largeBlob` heads (CF-6) and witnesses (20 TL-10, phase 4) narrow this further: with fresh witness
+  co-signatures a fork or rollback of the own log behind what the witnesses saw is detected.
 - **Fork resolution on a device that missed a removal (formal finding F3).** A resolution must carry the removals
   of every abandoned branch over (03 FR-5, 05 §5 step 4). If the server withholds the abandoned branch's removal from
   the resolving device as well, that device's rotation seals the new AK to the removed authority: it is then a device
   that missed a rotation (the F1/G7 class above). Clients on the abandoned branch refuse such a resolution and stay
   stopped; the user must resolve from a device on the branch that holds the removal (availability only).
 - **Forking across users:** different users can be shown different consistent histories of a shared vault. Own
-  devices cross-check from phase 1 (07 §7); across users only through gossip or a transparency log (phase 4).
+  devices cross-check from phase 1 (07 §7). For account logs (identity keys) the transparency log of 20 detects a
+  split view when a client requires witnesses (TL-8c) or when the owner sees the other branch in the tree (TL-4);
+  without witnesses a server that keeps a separate tree per client and never shows it to the owner is not detected
+  (20 TL-8, model M14 S1), and `k` colluding witnesses defeat it (M14 L1). Org and vault logs are not logged (OI-16).
 - **Stale peer views (AN-3, HD-9):** a client that has not seen a peer's identity rotation, or a writer that has not
   seen a vault rotation, can be kept in that state by the server; G7 is conditional on having seen the rotation.
 - **Stolen recovery code:** a recovery code is a full authority. Its thief can add a device and remove all others;

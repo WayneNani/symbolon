@@ -29,9 +29,10 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
 | [17-notifications.md](17-notifications.md) | Notifications without content (phase 3): triggers, constant WebPush ping, per-device subscriptions, SSRF-safe delivery with coalescing and rate limits, what server and push service learn, UnifiedPush on Android, APNs relay for iOS (specified only) |
 | [18-request-links.md](18-request-links.md) | Request links (phase 3): link format with the pin, key schedule, terms and form, requester state, submission with HPKE X25519, server, submitter page, post-quantum decision, email confirmation (specified only), model M7 |
 | [19-icons.md](19-icons.md) | Website icons (phase 3): host derivation from `urls` only, internal names excluded, per-device opt-in and org policy, padded CBOR requests, client image check and encrypted cache; the separate `symbolon-icons` service with SSRF protection, image re-encoding, memory-only cache and no logs |
+| [20-transparency.md](20-transparency.md) | Transparency log of account logs (phase 4): RFC 9162 tree with one leaf per account-log entry, per-account sequences, monitoring of own and peer logs, optional witnesses (`symbolon-witness`) with a threshold, own-device gossip of tree heads, the key gate, recovery after total loss, model M14 |
 | [21-kubernetes.md](21-kubernetes.md) | Kubernetes (phase 4): `symbolon-eso` as a machine behind the External Secrets Operator's webhook provider, seed Secret and writable state, one authenticated endpoint with allow-lists, status codes, limits, logs, the trust boundary of a cluster |
 | [harness.md](harness.md) | Malicious-server test harness |
-| [formal/](formal/README.md) | ProVerif models M1–M11 |
+| [formal/](formal/README.md) | ProVerif models M1–M14 |
 | [test-vectors/](test-vectors/README.md) | Test vector files and format |
 | [open-issues.md](open-issues.md) | Open and decided issues |
 
@@ -49,7 +50,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
   encoding, `AU-`/`PK-`/`RC-K`/`AB-` authorities, `AK-`, `ID-K`, `DV-`, `MK-`, `TK-`, `IK-`, `PN-`, `LV-` generic log,
   `FR-` freshness, `EA-` emergency access, `SR-` signer resolution, `AL-` account log, `VL-` vault log, `OL-` org log, `AN-` anchoring, `QU-`
   quorum, `IT-` items, `HD-` heads, `SY-` sync, `AT-` attachments, `PR-` pairing, `CF-` confirmation, `SL-` share
-  links, `RL-` request links, `HE-` health, `SA-` SSH agent, `IE-` import and export, `BX-` browser extension, `QR-` quorum relay, `PO-` org policies, `AV-` admin views, `OB-` offboarding, `TE-` team and emergency access, `OC-` org CA, `TG-` temporary grants, `AR-` access requests, `BG-` break-glass, `UP-` updates, `NT-` notifications, `IC-` website icons, `KE-` Kubernetes, `CS-`/`UC-`/`HO-`/`MS-`/`XC-` client state). Tests, vectors and the attack matrix refer
+  links, `RL-` request links, `HE-` health, `SA-` SSH agent, `IE-` import and export, `BX-` browser extension, `QR-` quorum relay, `PO-` org policies, `AV-` admin views, `OB-` offboarding, `TE-` team and emergency access, `OC-` org CA, `TG-` temporary grants, `AR-` access requests, `BG-` break-glass, `UP-` updates, `NT-` notifications, `IC-` website icons, `KE-` Kubernetes, `TL-` transparency log, `WI-` witnesses, `CS-`/`UC-`/`HO-`/`MS-`/`XC-` client state). Tests, vectors and the attack matrix refer
   to these identifiers.
 - Phases refer to `docs/umsetzungsplan.md`. A rule marked with a phase is normative from that phase on; its harness
   test exists from phase 0 and is skipped until then.

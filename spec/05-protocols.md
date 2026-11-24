@@ -131,7 +131,10 @@ Unconfirmed device U                                     Confirming device D (ac
   authority that was ever removed stand out and recommend recovery only from a device or code that the user still
   controls.
 - CF-6 (optional, best effort): U MAY store the latest account head hash in the passkey's WebAuthn `largeBlob` and
-  refuse logs that do not extend it. Head gossip with contacts or an append-only witness is planned for phase 4.
+  refuse logs that do not extend it.
+- CF-7 (phase 4, 20 TL-10): before CF-5, U scans the transparency log from the first leaf and shows the verdict for
+  the presented log (logged exactly, and with configured witnesses covered by fresh co-signatures); a transparency
+  alarm blocks the confirmation.
 
 ## 4. Recovery with a code (review C1, A10)
 

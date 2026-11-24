@@ -29,6 +29,7 @@ ClientState = {
   orgs:        [ { org: OrgRef, state: "tofu" | "verified", since: uint } ],
   machines:    [ { machine: id, kid: kid, verified: uint } ],      # fingerprints this user compared (MK-2)
   gossip:      [ { authority: id, counter: uint, seen: uint } ],   # §7
+  ?tlog:       Tlog,                                               # transparency view (20 §5), phase 4
   ?switches:   [ { abandoned: LogRef, resolve: LogRef, at: uint, ?log: { kind: "org" | "vault", id } } ],
                                                                     # fork resolutions the user accepted (03 FR-5;
                                                                     #   with log: FR-8), in the order accepted
@@ -55,6 +56,13 @@ Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope"
       # role = the server-side role ("" removes)
 Pin = { account: AccountRef, state: "seen" | "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
       # seen = highest validated position of that account's log
+Tlog = { view: View,                                   # 20 §5.1: size, root, frontier, per tag the logged entries,
+                                                       #   conflicts (core/tlog View, checked on decode)
+         witnesses: [ { kid: kid, size: uint, root: hash, time: uint, seen: uint } ],   # configured (TL-5), sorted
+         threshold: uint, witnessed: uint, baseline: uint,
+         ?floor: { size: uint, root: hash },           # handed over (TL-6a), until the next scan reached it
+         ?alarm: { kind: text, at: uint, size: uint, other: uint },   # TL-7
+         ?pending: uint }                              # since when the own newest leaf is unwitnessed (TL-9)
 ```
 
 Org pins (PN-4) are `verified` for orgs the holder created and `tofu` for orgs joined with an invitation (the
@@ -239,7 +247,8 @@ surface (`mobile/`), which `internal/vaultapp` uses as a `keystore.Store` (kind 
   in-memory copy (after a restart) first validates a served log in a scratch copy against the persisted mark, so
   that a rollback or fork presented after a restart cannot replace the copy. The one exception are follow-ups (05
   SH-9): an operation adds them to the persisted state before it uploads the entries they follow (one extra write),
-  so that they survive a failure of the rest of the operation.
+  so that they survive a failure of the rest of the operation. A second exception are transparency alarms (20 TL-7):
+  the alarm is written although the operation that found it fails.
 - CS-5: a local attacker who replaces the state file by an older copy is outside the threat model (compromised
   endpoint). Platforms with a rollback-resistant counter (TPM NV index, Android rollback-resistant keys) MAY bind
   `counter` to it.
@@ -262,7 +271,8 @@ surface (`mobile/`), which `internal/vaultapp` uses as a `keystore.Store` (kind 
 
 ```
 Handover = { logs: { account: LogRef, orgs: [ { id, hwm } ], vaults: [ { id, hwm } ] },
-             heads: [ { vault, seq, hash } ], peers: [ Pin ], orgs: [ … ], machines: [ … ], min_version: uint }
+             heads: [ { vault, seq, hash } ], peers: [ Pin ], orgs: [ … ], machines: [ … ], min_version: uint,
+             ?tlog: { head: { size: uint, root: hash }, witnesses: [ kid ], threshold: uint } }   # 20 TL-6a
 ```
 
 Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and of the confirmation envelope (op
@@ -332,7 +342,9 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   reader's head).
 - XC-4: the device list shows, per active device, when its gossip was last seen; it warns if an active device has not
   been seen for 7 days (the server may be withholding it).
-- XC-5 (phase 4): head gossip with contacts or an external witness extends the check beyond the own devices.
+- XC-5 (phase 4, 20 TL-6): the payload carries the device's transparency view as `?tlog: {size, root}`; a reader
+  compares it with its own view (20 TL-5a). Witnesses (20 §4) extend the check beyond the own devices; head gossip
+  with contacts is OI-201.
 
 ## 8. Loss of state
 

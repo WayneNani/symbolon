@@ -1,0 +1,336 @@
+(* ======================================================================
+   M14  Transparency log of account logs  (spec: 20 TL-1..TL-10, WI-1..WI-6; AP 4.2)
+   ======================================================================
+
+   Protocol (20 §2-§5):
+     server: one leaf per account-log entry, leaf = (tag, seq, entry); tree head = root over the leaves
+     witness W (state = the newest head it co-signed; WI-2, WI-3):
+        fetch head + consistency proof from its state; verify; store the new state; co-sign (head, time)
+     client (TL-3, TL-3a, TL-5, TL-8): fetch the leaves, recompute the root, require a co-signature by W on it, refuse a
+        view in which two leaves name the same (tag, seq); then use the entries of the view
+     owner (TL-4): its own tag in the view must carry exactly its own entries
+     recovering device R (TL-10): fresh co-signature only (time t1), compares the presented own log with the view
+     own devices without witnesses (TL-6): exchange signed view heads; a head must be a prefix of the reader's view
+
+   Adversary: the server (network, every response, every leaf, every head) together with a removed authority of the
+   account X: it can create account-log entries of X for any position (the fork of F1). Witnesses are honest unless
+   a scenario gives their key to the attacker. Each scenario has its own witness and its own client role, so that the
+   properties of one scenario do not depend on the weakened processes of another.
+
+   Scenarios
+     main   honest witness W1; clients cM (TL-3, TL-3a, TL-5); owner O of X; recovering device R
+     S1     sanity: clients cN accept any head the server shows (no witness, no gossip)
+     S2     sanity: witness W2 co-signs any head without a consistency proof (violates WI-2); clients cL
+     S3     sanity: clients cU with the honest witness W1 but without the per-account check TL-3a
+     S4     sanity: recovering device R4 accepts a stale co-signature (time t0)
+     L1     limit: clients cC require one witness whose key the server holds (k = 1, colluding witness)
+     P5     clients cK require two witnesses, W1 (honest) and the colluding one (k = 2)
+     G      own devices without witnesses: device D2 publishes its signed view head; D1 checks it against its view
+     PV     privacy: honest server, the attacker is the witness and the network; account P is private
+     S5     sanity: as PV, but the witness API serves leaves instead of leaf hashes
+
+   Properties
+     (T1)  Acc(cM, t, s, e1) && Acc(cM, t, s, e2) ==> e1 = e2       two clients, one position, one entry  => true
+     (T2)  Acc(cM, X, s, e) && OwnerClean ==> e is the owner's entry at s                                   => true
+     (T3)  RecoverOK(s, e) && OwnLogged ==> (s, e) = (seq1, rm)      recovery sees the newest own entry     => true
+     (T4)  Acc(cK, ...) as T1 with k = 2 and one colluding witness                                          => true
+     (T5)  Acc(dG1, ...) && Acc(dG2, ...) ==> e1 = e2 after D1 checked D2's head                           => true
+     (T6)  attacker(P), attacker(tag(P)) in PV                                                              => true (secret)
+     (S1)-(S3) as T1 for cN, cL, cU   => false      (S4) as T3 for R4 => false      (S5) attacker(P5) => false
+     (L1)  as T1 for cC               => false (documented: k colluding witnesses)
+     (R1)  reachability: an accepted view, the owner's logged state and a recovery complete
+
+   Abstractions (see README):
+     - The RFC 9162 tree is a chain commitment: root_0 = empty, root_i = node(root_{i-1}, lh(leaf_i)), lh = the leaf
+       hash. Both are injective commitments to the leaf sequence (collision resistance); a consistency proof from
+       (n, R_n) to (m, R_m) is the list of the leaf hashes n+1..m, from which the verifier recomputes R_m. Soundness of
+       an RFC 9162 consistency proof gives exactly this: the first n leaves of the m-tree hash to R_n. Sizes are implicit
+       in the term structure.
+     - Views of at most two leaves (the smallest that holds a conflict, and the owner's log [g, rm]); the witness
+       makes two steps in phase 0 and one in phase 1 (a step may only refresh the time, proof p0). Phase 1 is
+       "later": its co-signatures carry time t1; the recovering device accepts only t1 (the 24-hour freshness of
+       TL-10). Processes of phase 0 (the clients) end at phase 1, so the owner's and the recovering device's checks
+       of phase 1 see the witness's state after every client view.
+     - Leaves of other accounts are any leaves the attacker adds; account X is public (the server knows every id).
+     - Signatures as in M2 (one ideal signature for the hybrid scheme).
+   ====================================================================== *)
+
+free c: channel.
+free tls: channel [private].                       (* PV: the honest server's TLS channel to its clients *)
+
+type skey.
+type pkey.
+
+(* ---------- primitives ---------- *)
+fun pk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall k: skey, m: bitstring; checksign(sign(k, m), pk(k)) = m.
+
+fun H(bitstring): bitstring.                       (* SHA-256 with a label *)
+fun lh(bitstring): bitstring.                      (* leaf hash SHA-256(0x00 || leaf_input) *)
+fun node(bitstring, bitstring): bitstring.         (* chain step of the tree commitment *)
+const empty: bitstring.                            (* MTH({}) *)
+
+(* consistency proofs: the new leaf hashes; adv(old root, proof) = new root *)
+const p0: bitstring.
+fun p1(bitstring): bitstring.
+fun p2(bitstring, bitstring): bitstring.
+reduc forall r: bitstring; adv(r, p0) = r;
+      forall r: bitstring, a: bitstring; adv(r, p1(a)) = node(r, a);
+      forall r: bitstring, a: bitstring, b: bitstring; adv(r, p2(a, b)) = node(node(r, a), b).
+
+const l_cosign, l_gossip, l_tag: bitstring.
+const t0, t1: bitstring.                           (* co-signature times: phase 0, phase 1 *)
+const seq0, seq1: bitstring.
+
+(* account X: the owner's log is [g, rm] (genesis, then the removal of a stolen authority); the attacker makes forks *)
+free X: bitstring.
+const g, rm: bitstring.
+
+(* client roles (event tags) *)
+const cM, cN, cL, cU, cC, cK, dG1, dG2: bitstring.
+
+(* ---------- events and queries ---------- *)
+event Acc(bitstring, bitstring, bitstring, bitstring).      (* role, tag, seq, entry *)
+event OwnLogged.
+event OwnerClean.
+event RecoverOK(bitstring, bitstring).                      (* the newest own position the recovering device accepts *)
+event RecoverOK4(bitstring, bitstring).
+
+(* (T1) *)
+(* EXPECT: event(Acc(cM,t_1,s_1,e1_2)) && event(Acc(cM,t_1,s_1,e2_1)) ==> e1_2 = e2_1 => true *)
+query t: bitstring, s: bitstring, e1: bitstring, e2: bitstring;
+  event(Acc(cM, t, s, e1)) && event(Acc(cM, t, s, e2)) ==> e1 = e2.
+(* (T2) *)
+(* EXPECT: event(Acc(cM,H((l_tag,X[])),seq0,e_1)) && event(OwnerClean) ==> e_1 = g => true *)
+query e: bitstring; event(Acc(cM, H((l_tag, X)), seq0, e)) && event(OwnerClean) ==> e = g.
+(* EXPECT: event(Acc(cM,H((l_tag,X[])),seq1,e_1)) && event(OwnerClean) ==> e_1 = rm => true *)
+query e: bitstring; event(Acc(cM, H((l_tag, X)), seq1, e)) && event(OwnerClean) ==> e = rm.
+(* (T3) *)
+(* EXPECT: event(RecoverOK(s_1,e_1)) && event(OwnLogged) ==> s_1 = seq1 && e_1 = rm => true *)
+query s: bitstring, e: bitstring; event(RecoverOK(s, e)) && event(OwnLogged) ==> s = seq1 && e = rm.
+(* (T4) *)
+(* EXPECT: event(Acc(cK,t_1,s_1,e1_2)) && event(Acc(cK,t_1,s_1,e2_1)) ==> e1_2 = e2_1 => true *)
+query t: bitstring, s: bitstring, e1: bitstring, e2: bitstring;
+  event(Acc(cK, t, s, e1)) && event(Acc(cK, t, s, e2)) ==> e1 = e2.
+(* (T5) *)
+(* EXPECT: event(Acc(dG1,t_1,s_1,e1_2)) && event(Acc(dG2,t_1,s_1,e2_1)) ==> e1_2 = e2_1 => true *)
+query t: bitstring, s: bitstring, e1: bitstring, e2: bitstring;
+  event(Acc(dG1, t, s, e1)) && event(Acc(dG2, t, s, e2)) ==> e1 = e2.
+(* (T6) *)
+free P: bitstring [private].
+(* EXPECT: attacker_p1(P[]) => true *)
+query attacker(P).
+(* EXPECT: attacker_p1(H((l_tag,P[]))) => true *)
+query attacker(H((l_tag, P))).
+
+(* sanity checks and the stated limit *)
+(* EXPECT: event(Acc(cN,t_1,s_1,e1_2)) && event(Acc(cN,t_1,s_1,e2_1)) ==> e1_2 = e2_1 => false *)
+query t: bitstring, s: bitstring, e1: bitstring, e2: bitstring;
+  event(Acc(cN, t, s, e1)) && event(Acc(cN, t, s, e2)) ==> e1 = e2.
+(* EXPECT: event(Acc(cL,t_1,s_1,e1_2)) && event(Acc(cL,t_1,s_1,e2_1)) ==> e1_2 = e2_1 => false *)
+query t: bitstring, s: bitstring, e1: bitstring, e2: bitstring;
+  event(Acc(cL, t, s, e1)) && event(Acc(cL, t, s, e2)) ==> e1 = e2.
+(* EXPECT: event(Acc(cU,t_1,s_1,e1_2)) && event(Acc(cU,t_1,s_1,e2_1)) ==> e1_2 = e2_1 => false *)
+query t: bitstring, s: bitstring, e1: bitstring, e2: bitstring;
+  event(Acc(cU, t, s, e1)) && event(Acc(cU, t, s, e2)) ==> e1 = e2.
+(* EXPECT: event(RecoverOK4(s_1,e_1)) && event(OwnLogged) ==> s_1 = seq1 && e_1 = rm => false *)
+query s: bitstring, e: bitstring; event(RecoverOK4(s, e)) && event(OwnLogged) ==> s = seq1 && e = rm.
+free P5: bitstring [private].
+(* EXPECT: attacker_p1(P5[]) => false *)
+query attacker(P5).
+(* EXPECT: event(Acc(cC,t_1,s_1,e1_2)) && event(Acc(cC,t_1,s_1,e2_1)) ==> e1_2 = e2_1 => false *)
+query t: bitstring, s: bitstring, e1: bitstring, e2: bitstring;
+  event(Acc(cC, t, s, e1)) && event(Acc(cC, t, s, e2)) ==> e1 = e2.
+
+(* (R1) reachability *)
+(* EXPECT: not event(Acc(cM,t_1,s_1,e_1)) => false *)
+query t: bitstring, s: bitstring, e: bitstring; event(Acc(cM, t, s, e)).
+(* EXPECT: not event(OwnLogged) => false *)
+query event(OwnLogged).
+(* EXPECT: not event(OwnerClean) => false *)
+query event(OwnerClean).
+(* EXPECT: not event(RecoverOK(s_1,e_1)) => false *)
+query s: bitstring, e: bitstring; event(RecoverOK(s, e)).
+(* EXPECT: not event(Acc(dG1,t_1,s_1,e_1)) => false *)
+query t: bitstring, s: bitstring, e: bitstring; event(Acc(dG1, t, s, e)).
+
+(* ---------- witness (WI-2, WI-3) ---------- *)
+
+(* One step: the server offers the new head through a consistency proof from the state; the witness recomputes the
+   new root (verification), keeps it as its state and co-signs it with the time of the phase. Two steps in phase 0,
+   one in phase 1 (p0: a refresh of the same head, WI-2). *)
+let Witness(sk: skey) =
+  in(c, q1: bitstring) [precise]; let r1 = adv(empty, q1) in out(c, sign(sk, (l_cosign, r1, t0)));
+  in(c, q2: bitstring) [precise]; let r2 = adv(r1, q2) in out(c, sign(sk, (l_cosign, r2, t0)));
+  phase 1;
+  in(c, q3: bitstring) [precise]; let r3 = adv(r2, q3) in out(c, sign(sk, (l_cosign, r3, t1))).
+
+(* S2: a witness that co-signs whatever root it is given (no consistency proof). *)
+let LazyWitness(sk: skey) =
+  !in(c, r: bitstring); out(c, sign(sk, (l_cosign, r, t0))).
+
+(* ---------- clients (TL-3, TL-3a, TL-5) ---------- *)
+
+(* A view of one or two leaves co-signed by one witness (main, S2, L1); with uniq = false without TL-3a (S3). *)
+let ViewOne(role: bitstring, pkw: pkey, uniq: bool) =
+  (
+    in(c, (l1: bitstring, cs: bitstring));
+    let (=l_cosign, =node(empty, lh(l1)), tt: bitstring) = checksign(cs, pkw) in
+    let (ta: bitstring, sa: bitstring, ea: bitstring) = l1 in
+    event Acc(role, ta, sa, ea)
+  ) | (
+    in(c, (l1: bitstring, l2: bitstring, cs: bitstring));
+    let (=l_cosign, =node(node(empty, lh(l1)), lh(l2)), tt: bitstring) = checksign(cs, pkw) in
+    let (ta: bitstring, sa: bitstring, ea: bitstring) = l1 in
+    let (tb: bitstring, sb: bitstring, eb: bitstring) = l2 in
+    if uniq && (ta, sa) = (tb, sb) then 0 else
+    (event Acc(role, ta, sa, ea) | event Acc(role, tb, sb, eb))
+  ).
+
+(* P5: two witnesses must co-sign the same root (k = 2). *)
+let ViewTwo(role: bitstring, pka: pkey, pkb: pkey) =
+  (
+    in(c, (l1: bitstring, ca: bitstring, cb: bitstring));
+    let (=l_cosign, =node(empty, lh(l1)), ta: bitstring) = checksign(ca, pka) in
+    let (=l_cosign, =node(empty, lh(l1)), tb: bitstring) = checksign(cb, pkb) in
+    let (t: bitstring, s: bitstring, e: bitstring) = l1 in
+    event Acc(role, t, s, e)
+  ) | (
+    in(c, (l1: bitstring, l2: bitstring, ca: bitstring, cb: bitstring));
+    let (=l_cosign, =node(node(empty, lh(l1)), lh(l2)), ta: bitstring) = checksign(ca, pka) in
+    let (=l_cosign, =node(node(empty, lh(l1)), lh(l2)), tb: bitstring) = checksign(cb, pkb) in
+    let (xa: bitstring, sa: bitstring, ea: bitstring) = l1 in
+    let (xb: bitstring, sb: bitstring, eb: bitstring) = l2 in
+    if (xa, sa) = (xb, sb) then 0 else
+    (event Acc(role, xa, sa, ea) | event Acc(role, xb, sb, eb))
+  ).
+
+(* S1: no witness and no gossip: any view the server shows. *)
+let ViewNone(role: bitstring) =
+  (
+    in(c, l1: bitstring);
+    let (ta: bitstring, sa: bitstring, ea: bitstring) = l1 in
+    event Acc(role, ta, sa, ea)
+  ) | (
+    in(c, (l1: bitstring, l2: bitstring));
+    let (ta: bitstring, sa: bitstring, ea: bitstring) = l1 in
+    let (tb: bitstring, sb: bitstring, eb: bitstring) = l2 in
+    if (ta, sa) = (tb, sb) then 0 else
+    (event Acc(role, ta, sa, ea) | event Acc(role, tb, sb, eb))
+  ).
+
+(* ---------- owner of X (TL-4) ---------- *)
+
+(* A leaf is consistent with the owner's log [g, rm]: another account's leaf, or one of the owner's own. *)
+letfun mine(t: bitstring, s: bitstring, e: bitstring) =
+  if t <> H((l_tag, X)) then true else
+  if (s, e) = (seq0, g) then true else
+  if (s, e) = (seq1, rm) then true else false.
+
+(* The owner scans a view of two leaves co-signed by W1 at time tt. Clean: both leaves consistent with its log, not
+   at one position (TL-3a), and its newest entry logged (TL-4a). *)
+let OwnerScan(pkw: pkey, tt: bitstring) =
+  in(c, (l1: bitstring, l2: bitstring, cs: bitstring));
+  let (=l_cosign, =node(node(empty, lh(l1)), lh(l2)), =tt) = checksign(cs, pkw) in
+  let (ta: bitstring, sa: bitstring, ea: bitstring) = l1 in
+  let (tb: bitstring, sb: bitstring, eb: bitstring) = l2 in
+  if (ta, sa) = (tb, sb) then 0 else
+  if mine(ta, sa, ea) && mine(tb, sb, eb) then
+  if (ta, sa, ea) = (H((l_tag, X)), seq1, rm) || (tb, sb, eb) = (H((l_tag, X)), seq1, rm) then
+  (if tt = t0 then event OwnLogged else event OwnerClean).
+
+(* ---------- recovering device (TL-10) ---------- *)
+
+(* The device is shown a presented own log (its newest position ps and entry pe; the genesis g is the same on every
+   branch) and a view of two leaves; it accepts if the view's leaves of X are exactly the presented log: no leaf of
+   X that the presented log does not hold (a longer log or a fork) and the newest presented entry logged. fresh = t1
+   requires a phase-1 co-signature; S4 passes t0 (a stale co-signature). *)
+letfun okR(t: bitstring, s: bitstring, e: bitstring, ps: bitstring, pe: bitstring) =
+  if t <> H((l_tag, X)) then true else
+  if (s, e) = (seq0, g) then true else
+  if (s, e) = (ps, pe) then true else false.
+
+let Recover(pkw: pkey, fresh: bitstring, stale: bool) =
+  in(c, (ps: bitstring, pe: bitstring, l1: bitstring, l2: bitstring, cs: bitstring));
+  if (ps, pe) = (seq0, g) || ps = seq1 then
+  let (=l_cosign, =node(node(empty, lh(l1)), lh(l2)), =fresh) = checksign(cs, pkw) in
+  let (ta: bitstring, sa: bitstring, ea: bitstring) = l1 in
+  let (tb: bitstring, sb: bitstring, eb: bitstring) = l2 in
+  if (ta, sa) = (tb, sb) then 0 else
+  if okR(ta, sa, ea, ps, pe) && okR(tb, sb, eb, ps, pe) then
+  if (ta, sa, ea) = (H((l_tag, X)), ps, pe) || (tb, sb, eb) = (H((l_tag, X)), ps, pe) then
+  (if stale then event RecoverOK4(ps, pe) else event RecoverOK(ps, pe)).
+
+(* S4: as Recover, also over a view of one leaf, with a stale co-signature (t0). *)
+let RecoverStale(pkw: pkey) =
+  (
+    in(c, (l1: bitstring, cs: bitstring));
+    let (=l_cosign, =node(empty, lh(l1)), =t0) = checksign(cs, pkw) in
+    if l1 = (H((l_tag, X)), seq0, g) then event RecoverOK4(seq0, g)
+  ) | Recover(pkw, t0, true).
+
+(* ---------- own devices without witnesses (TL-6) ---------- *)
+
+(* D2 (one session: a device keeps one view, TL-3) accepts a view of two leaves, publishes its signed head and uses
+   its entries. *)
+let GossipD2(sk2: skey) =
+  in(c, (l1: bitstring, l2: bitstring)) [precise];
+  let (ta: bitstring, sa: bitstring, ea: bitstring) = l1 in
+  let (tb: bitstring, sb: bitstring, eb: bitstring) = l2 in
+  if (ta, sa) = (tb, sb) then 0 else
+  out(c, sign(sk2, (l_gossip, node(node(empty, lh(l1)), lh(l2)))));
+  (event Acc(dG2, ta, sa, ea) | event Acc(dG2, tb, sb, eb)).
+
+(* D1 accepts a view of two leaves only after D2's signed head is a prefix of it (TL-5a: a consistency proof; a head
+   of D2 larger than D1's view makes D1 scan further, which a view of the larger size models). *)
+let GossipD1(pk2: pkey) =
+  in(c, (l1: bitstring, l2: bitstring, gs: bitstring));
+  let (ta: bitstring, sa: bitstring, ea: bitstring) = l1 in
+  let (tb: bitstring, sb: bitstring, eb: bitstring) = l2 in
+  if (ta, sa) = (tb, sb) then 0 else
+  let (=l_gossip, rg: bitstring) = checksign(gs, pk2) in
+  if rg = node(empty, lh(l1)) || rg = node(node(empty, lh(l1)), lh(l2)) then
+  (event Acc(dG1, ta, sa, ea) | event Acc(dG1, tb, sb, eb)).
+
+(* ---------- privacy (TP4) ---------- *)
+
+(* The honest server logs two entries of the private account P and gives the witness (the attacker) the heads and
+   the consistency proofs; the leaves go to clients over TLS only. *)
+let PrivacyServer =
+  new e1: bitstring; new e2: bitstring;
+  let la = (H((l_tag, P)), seq0, e1) in
+  let lb = (H((l_tag, P)), seq1, e2) in
+  out(c, (node(empty, lh(la)), p1(lh(la))));
+  out(c, (node(node(empty, lh(la)), lh(lb)), p1(lh(lb))));
+  out(tls, (la, lb)).
+
+(* S5: the witness API serves leaves, and the leaf carries the account id instead of its tag. *)
+let LeakyServer =
+  new e1: bitstring;
+  let la = (P5, seq0, e1) in
+  out(c, (node(empty, lh(la)), la)).
+
+(* ---------- system ---------- *)
+
+process
+  new skW1: skey; new skW2: skey; new skD2: skey; new skC: skey;
+  out(c, (pk(skW1), pk(skW2), pk(skD2), skC));                (* L1, P5: the colluding witness's key is public *)
+  (
+    Witness(skW1)
+  | LazyWitness(skW2)
+  | !ViewOne(cM, pk(skW1), true)                               (* main: k = 1, honest witness *)
+  | !ViewNone(cN)                                              (* S1: no witness *)
+  | !ViewOne(cL, pk(skW2), true)                               (* S2: witness without consistency check *)
+  | !ViewOne(cU, pk(skW1), false)                              (* S3: without TL-3a *)
+  | !ViewOne(cC, pk(skC), true)                                (* L1: k = 1, colluding witness *)
+  | !ViewTwo(cK, pk(skW1), pk(skC))                            (* P5: k = 2, one colluding witness *)
+  | !OwnerScan(pk(skW1), t0)
+  | (phase 1; !OwnerScan(pk(skW1), t1))
+  | (phase 1; !Recover(pk(skW1), t1, false))
+  | !RecoverStale(pk(skW1))
+  | GossipD2(skD2)
+  | !GossipD1(pk(skD2))
+  | PrivacyServer
+  | LeakyServer
+  )

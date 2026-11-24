@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -43,6 +43,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M11 | Break-glass: pre-authorised grant, waiting period on the releasing admin's clock, veto (15 §3, AP 3.10) | `m11-break-glass.pv` | done, all properties proved (request and setup authenticity, no early release, veto per decision); withheld veto kept as the stated limit (L1); sanity attacks S1, S2 found as expected |
 | M12 | Email confirmation of share and request links: sealed address, code gate, mailer (18 §10, 08, OI-17) | `m12-mail-confirmation.pv` | done, all properties proved (secrecy unchanged against server, mailer and mail provider; a leaked link alone and a compromised mailbox alone are not enough at an honest server; a link holder never learns the address); the server learning the address with a code request kept as the stated limit (L1); sanity attacks S1–S5 found as expected |
 | M13 | Vault- and org-log fork resolution, dropping the own abandoned suffix after an account switch (03 FR-6…FR-10, 05 §5.1, OI-16, OI-65) | `m13-log-fork-resolution.pv` | done, all properties proved (only an authorised resolution is accepted, clients converge on the resolver's branch, no removal undone, TK secret after the switch, an account switch drops only own entries of the abandoned branch); sanity attacks S1–S4 found as expected |
+| M14 | Transparency log of account logs: witnesses, per-account sequences, owner monitoring, recovery after total loss, own-device gossip (20, AP 4.2) | `m14-transparency.pv` | done, all properties proved (split view detected with one honest witness, also with k = 2 and one colluding witness; the owner detects any entry another client accepted for one of its positions; a recovering device with a fresh co-signature sees the newest own entry; own devices detect a split through gossip; witnesses learn no account id or tag); one colluding witness with k = 1 kept as the stated limit (L1); sanity attacks S1–S5 found as expected |
 
 ## Common abstractions and why they are adequate
 
@@ -503,6 +504,51 @@ Not modelled: replay of the whole branches (the conditions are applied to the ab
 validation of 03 §2 is M3a), quorums above one (M3a), several forks and resolutions in a row, heads (FR-10 drops
 the head state of a switched vault; their rules are M5/M8), withholding of the resolution (denial of service,
 FR-11).
+## M14 — transparency log of account logs (`m14-transparency.pv`)
+
+Protocol as in 20 §2–§5. The server is the attacker together with a removed authority of account X: it builds any
+tree, shows any leaves and heads, and can make account-log entries of X for any position (the fork of F1). An honest
+witness keeps one state (its newest co-signed root) and co-signs a new root only when it recomputes it from that state
+and a consistency proof (WI-2, WI-3); its co-signature carries the phase as its time (t0, t1). A client recomputes the
+root of the leaves it is shown, requires the co-signature(s) of its configuration and refuses a view in which two
+leaves name the same account and position (TL-3a); it then uses every entry of the view (event `Acc`). The owner of X
+(log `[g, rm]`: the genesis, then the removal of a stolen authority) checks that its tag carries exactly its own
+entries and that `rm` is logged (TL-4): `OwnLogged` in phase 0, `OwnerClean` in phase 1. A recovering device (phase
+1) is shown a presented own log and a view with a fresh (t1) co-signature and accepts the presented log only if the
+view's leaves of X are exactly it (TL-10). Two own devices without witnesses compare signed view heads (TL-6). In the
+privacy scenario the server is honest and the attacker is the witness and the network: the server gives it heads and
+consistency proofs; leaves go to clients over TLS. Runtime about 5 s.
+
+| ID | Query | Result |
+|---|---|---|
+| T1 | `Acc(cM, t, s, e1) && Acc(cM, t, s, e2) ==> e1 = e2`: two clients (or two views of one) with one honest witness never use two entries at one position of an account log | true |
+| T2 | `Acc(cM, X, s, e) && OwnerClean ==> e` is the owner's entry at `s`: whatever entry of X a client used, the owner's later clean scan proves it is the owner's | true |
+| T3 | `RecoverOK(s, e) && OwnLogged ==> (s, e) = (seq1, rm)`: once the owner's removal was logged and witnessed, a recovering device with a fresh co-signature accepts neither a fork nor the older log without it | true |
+| T4 | as T1 with two required witnesses, one of whose keys the server holds (k = 2) | true |
+| T5 | `Acc(dG1, …) && Acc(dG2, …)` agree: an own device that checked the other's signed head against its view (TL-5a) uses no entry conflicting with the other's | true |
+| T6 | `attacker(P)`, `attacker(H((l_tag, P)))`: a witness learns neither the account id nor its tag from heads and consistency proofs (TP4) | true (secret) |
+| S1 | sanity: clients without witness and gossip (the server shows each its own tree) | false (attack, as expected: TL-8 limit without witnesses) |
+| S2 | sanity: a witness that co-signs any root without a consistency proof | false (attack, as expected: WI-2) |
+| S3 | sanity: clients with the honest witness but without the per-account check | false (attack, as expected: TL-3a) |
+| S4 | sanity: a recovering device that accepts a stale co-signature (t0): the server shows it the witnessed head from before the removal | false (attack, as expected: the freshness of TL-10) |
+| S5 | sanity: a witness API that serves leaves carrying the account id | false (attack, as expected: TL-12) |
+| L1 | one required witness whose key the server holds (k = 1, colluding witness) | false (documented limit, 20 §6) |
+| R1 | reachability: a client view, the owner's logged and clean scans, a recovery and the gossip check complete | reachable |
+
+Model-specific choices: the RFC 9162 tree is a chain commitment `root_i = node(root_{i-1}, lh(leaf_i))` and a
+consistency proof is the list of the new leaf hashes, from which the witness recomputes the new root; both are
+injective commitments to the leaf sequence, and the soundness of an RFC 9162 consistency proof (the first `n` leaves of
+the larger tree hash to the smaller root) is exactly what the chain gives (the algorithms themselves are tested in
+`core/tlog` against a naive implementation and the RFC 6962 reference vectors). Sizes are implicit in the term
+structure. Views have at most two leaves (the smallest that holds a conflict, and the owner's two entries); the
+witness makes two steps in phase 0 and one in phase 1, a step may only refresh the time. The witness's inputs and
+the gossiping device's input carry `[precise]`: each runs once with one state, and without the option ProVerif's
+abstraction lets a non-replicated process run several times, which would model a witness with several states (the
+lazy witness of S2). Phase 1 ends the clients of phase 0, so the owner's and the recovering device's phase-1 checks see
+the witness state after every client view; real clients bound "later" by the 24-hour freshness of TL-10 and TL-9.
+Not modelled: the key gate's use of the witnessed size (TL-8c, a client in the model uses only co-signed views), the
+handover floor (TL-6a, the same comparison as T5), alarms and their persistence, conflicts after a fork resolution
+(TL-7 baseline), the server's own checks of co-signatures (TL-14: they protect its storage only).
 
 ## Findings
 

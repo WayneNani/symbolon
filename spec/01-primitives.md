@@ -359,6 +359,9 @@ label used by two constructions below is listed with both.
 | `access-request` | Sign | access request and break-glass request (15 §2, AR-2) |
 | `access-request-id` | hash | `request_hash` of an access request (15 §2) |
 | `push-sync` | constant plaintext | the only plaintext of a push ping, WebPush-encrypted per subscription (17 NT-4) |
+| `tlog-leaf` | prefix | `leaf_input` of a transparency-log leaf (20 §2.1) |
+| `tlog-account` | hash | account tag of a transparency-log leaf (20 TL-1a) |
+| `tlog-cosign` | Sign | witness co-signature of a tree head (20 §2.2) |
 
 **Retired labels of draft 0 (never reuse):** `passkey-kek`, `recovery-kek`, `recovery-code-check`, `merkle-leaf`,
 `merkle-node`, `wrap/gk`, `log/group`, `share-email`, `request-sk` (now `wrap/request-sk`), `request-pk` (now

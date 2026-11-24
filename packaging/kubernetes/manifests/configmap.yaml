@@ -1,0 +1,21 @@
+# Clients of the webhook (spec/21 KE-6, KE-8): one per ESO store. token_sha256 is the output of
+#   symbolon-eso hash-token < token        (or: printf %s "$TOKEN" | sha256sum)
+# for a token of at least 32 random bytes; the token itself lives only in ESO's Secret (examples/token-secret.yaml).
+# The placeholder below does not parse, so symbolon-eso refuses to start until it is replaced (fail closed).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: symbolon-eso-config
+  namespace: symbolon-eso
+data:
+  config.json: |
+    {
+      "clients": [
+        {
+          "name": "eso",
+          "token_sha256": "REPLACE_WITH_THE_OUTPUT_OF_symbolon-eso_hash-token",
+          "allow": ["symbolon://prod/*"],
+          "private_keys": false
+        }
+      ]
+    }

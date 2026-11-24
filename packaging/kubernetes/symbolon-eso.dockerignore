@@ -1,0 +1,11 @@
+# Build context of packaging/kubernetes/Containerfile: only what symbolon-eso is built from.
+*
+!go.mod
+!go.sum
+!core/
+!api/gen/
+!internal/eso/
+!cmd/symbolon-eso/
+!scripts/build-release.sh
+**/*_test.go
+**/testdata/

@@ -21,7 +21,7 @@ cover:
 
 # Condition coverage gate (gobco): 100 % for strict packages, 95 % for the packages listed in CONDCOV95_DIRS
 # (docs/engineering.md, testing standard 5). The server packages need a database: make condcov-server.
-CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/agentsock internal/devicelayer internal/nmhost internal/pwned internal/keystore internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
+CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/agentsock internal/devicelayer internal/eso internal/nmhost internal/pwned internal/keystore internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
 condcov:
 	@dirs="$$(go list -f '{{.Dir}}' $(STRICT_PKGS))" && test -n "$$dirs" && \
 	  for d in $$dirs; do nice -n 10 scripts/condcov.sh 100 "./$${d#$(CURDIR)/}" || exit 1; done
@@ -152,6 +152,12 @@ image:
 .PHONY: image-icons
 image-icons:
 	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile.icons -t symbolon-icons:dev .
+
+# Kubernetes provider image (spec/21, docs/kubernetes.md): symbolon-eso alone, build context limited by its ignore file.
+.PHONY: image-eso
+image-eso:
+	nice -n 10 $(PODMAN) build --ignorefile packaging/kubernetes/symbolon-eso.dockerignore \
+	  -f packaging/kubernetes/Containerfile -t symbolon-eso:dev .
 
 # Optional mailer image of the email confirmation (spec/18 §10, docs/betrieb.md): symbolon-mailer alone.
 .PHONY: image-mailer

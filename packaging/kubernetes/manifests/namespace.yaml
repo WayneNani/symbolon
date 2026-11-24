@@ -1,0 +1,9 @@
+# Namespace of symbolon-eso (spec/21 KE-16). The restricted Pod Security Standard is enforced: non-root, no
+# privilege escalation, all capabilities dropped, seccomp RuntimeDefault.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: symbolon-eso
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

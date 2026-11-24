@@ -1,0 +1,42 @@
+# Ingress only from the ESO controller, egress only to DNS and the Symbolon server (KE-16). The labels are those of
+# ESO's Helm chart in the namespace external-secrets; adjust them and the server address (TEST-NET placeholder).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: symbolon-eso
+  namespace: symbolon-eso
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: symbolon-eso
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: external-secrets
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: external-secrets
+      ports:
+        - protocol: TCP
+          port: 8443
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 192.0.2.10/32 # REPLACE: the address of the Symbolon server
+      ports:
+        - protocol: TCP
+          port: 443

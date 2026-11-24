@@ -664,7 +664,7 @@ Code, der an eine vom Anfragenden genannte Adresse geht (spec/18 §10, wie bei F
 | Podman | `shell`-Secret-Treiber von Podman ruft `symbolon read` auf. Das passt direkt zu den Quadlets im Homelab |
 | SSH (Phase 2, Zertifikate Phase 4) | `symbolon ssh-agent` (Schlüssel im Tresor, Bestätigung pro Nutzung); SSH-Zertifikate über den Broker in Phase 4 |
 | Git (Phase 2) | Commit-Signatur mit SSH-Schlüssel aus dem Agenten (`symbolon ssh git-setup`) |
-| Kubernetes | Provider für den External Secrets Operator (Webhook) oder eigener Controller |
+| Kubernetes | `symbolon-eso` als Maschine im Cluster hinter dem Webhook-Provider des External Secrets Operators (spec/21, `docs/kubernetes.md`); kein eigener Controller, kein Zugriff auf die Kubernetes-API |
 | CI (Forgejo Actions im Homelab, GitHub Actions) | siehe 8.4 |
 
 ### 8.4 Der Zielkonflikt: Workload Identity, dynamische Secrets und E2E

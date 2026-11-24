@@ -1,0 +1,55 @@
+# Optional: symbolon-eso's TLS certificate from cert-manager (a self-signed CA of its own; symbolon-eso re-reads
+# renewed files, KE-6). The CA's ca.crt (base64) goes into the store's caBundle.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: symbolon-eso-selfsigned
+  namespace: symbolon-eso
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: symbolon-eso-ca
+  namespace: symbolon-eso
+spec:
+  isCA: true
+  commonName: symbolon-eso-ca
+  secretName: symbolon-eso-ca
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: symbolon-eso-selfsigned
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: symbolon-eso-ca
+  namespace: symbolon-eso
+spec:
+  ca:
+    secretName: symbolon-eso-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: symbolon-eso-tls
+  namespace: symbolon-eso
+spec:
+  secretName: symbolon-eso-tls
+  duration: 2160h
+  renewBefore: 360h
+  dnsNames:
+    - symbolon-eso.symbolon-eso.svc
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages: ["server auth"]
+  issuerRef:
+    name: symbolon-eso-ca
+    kind: Issuer

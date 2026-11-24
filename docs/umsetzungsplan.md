@@ -162,7 +162,7 @@ Ziel: Familie und Team steigen um.
 | 4.2 | **Transparenz-Log** für Identitätsschlüssel; Abgleich der Köpfe mit Kontakten oder einem Zeugen (auch für Wiederherstellung nach Totalverlust) | L |
 | 4.3 | **Desktop-Werkzeuge:** Auto-Type (SSH-Agent und Git-Signatur sind nach Phase 2 vorgezogen: 2.11, 2.12) | M |
 | 4.4 | **Richtlinie „IdP erforderlich“** (OIDC) und Verzeichnis-Vorschläge (LLDAP, SCIM) | M |
-| 4.5 | **Kubernetes:** Provider für den External Secrets Operator | M |
+| 4.5 | **Kubernetes:** Provider für den External Secrets Operator. **Umgesetzt:** Spezifikation `spec/21` (KE-1…KE-16, Vertrauensgrenze §1.1, Bedrohungen K1–K10), `symbolon-eso` als Maschine hinter dem Webhook-Provider von ESO (`internal/eso`, `cmd/symbolon-eso`): Seed-Secret und beschreibbarer Zustand, ein Endpunkt mit TLS 1.3, Bearer-Token (nur SHA-256 in der Konfiguration) und Allow-List pro Client, strenge Referenz-Grammatik (Fuzz), 404 nur für geprüftes Fehlen, Maschinen-Cache bei Ausfall, Wiederverwendung für 15 s, Rate-Limit, Logs ohne Werte, Health nur auf Loopback (Exec-Proben); Image distroless und non-root, Manifeste (Deployment, ClusterIP, NetworkPolicy, ServiceAccount ohne API-Zugriff), Beispiele für ClusterSecretStore und ExternalSecret, `docs/kubernetes.md`; Harness-Zeile `TestRule_KE_MaliciousServer`, gobco 100 %, gomutant 97,5 % (Rest äquivalent, `docs/mutation-equivalents.md`). Offen: OI-210…OI-214, Ende-zu-Ende mit kind/k3d, Gate G4 im Homelab-Cluster | M |
 | 4.6 | **KI-Agenten:** Freigabe pro Nutzung per Push; Proxy, der Zugangsdaten erst auf dem Weg ins Netz einsetzt | M |
 
 Hybride Signaturen sind kein Arbeitspaket mehr: Sie gelten ab Version 1 (Review A4).

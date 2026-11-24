@@ -460,6 +460,28 @@ kdbxxml.go:370 #1792 (a third settings part does not change the digits that pars
 (closing a reader of an in-memory archive), stream.go:189 #2301, 316 #2416 (see 188 and the overflow check that
 keeps the buffer at most `size`).
 
+### internal/eso (AP 4.5, ids of 2026-11-24)
+
+`gomutant -j 4 -mem-budget 4G -recheck ./internal/eso` (not a strict package; run for the security-relevant
+checks): 84.9 % in the first run, **97.5 %** (755 mutants, 44 timeouts, 19 survivors) after the fixes. Redundant
+guards were removed (the length and hex checks of a token hash, the error checks of `SplitHostPort`, of the seed
+copies and of an absent reuse entry, the `fresh == 0` case), loops and ranges no longer use comparisons that a step
+of one makes equivalent, the reference parser has a single return path, and the tests check messages, boundaries
+(exact limits, the first and last character of every range) and a clock that steps back. The 19 survivors are
+equivalent or have no observable effect:
+
+- handler.go:163 #215 ROR `len(q) != 1` → `> 1` (`request`): an empty query has no `ref`, which the next check
+  refuses.
+- handler.go:265 #270 ROR `d > 0` → `>= 0` (`allow`): a zero interval adds zero tokens.
+- run.go:213 #476 SBR `ready.Store(false)` (`Serve`): readiness turns off immediately before both servers shut
+  down; the health listener closes in the same step, so no probe can observe the window.
+- run.go:215 #477, 336 #591, source.go:71 #729 (`defer cancel()`), run.go:347 #594 (`res.Body.Close()`), seed.go:84
+  #677, #685 (`f.Close()`): resource releases without an observable result in a test.
+- seed.go:55 #659, #660 (`Seed`, the error of `wipe` ignored) and seed.go:114 #713–#715, 118 #710, #717–#719, 128
+  #722 (`wipe`, its errors ignored or dropped): `wipe` fails only when the directory cannot be created, listed or
+  changed, and then writing the seed into it fails as well (`FileStore.Save` creates a file and syncs the
+  directory), so `Seed` returns an error either way.
+
 ## gremlins
 
 `make mutation` (gremlins, `.gremlins.yaml`), until the CI is switched to gomutant. State: 2026-11-22.

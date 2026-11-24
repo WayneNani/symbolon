@@ -513,6 +513,7 @@ Machine M                                     Server                          Ad
 
 Implemented in `core/machine` (`Prepare`, `Init`, `AcceptFrom`, `Secrets`), `core/client` (`MachineSession`,
 machine RPCs), the server (`MachineService`, migration 00004) and `cmd/symbolon` (`machine init|approve|accept`).
+A machine inside a Kubernetes cluster that serves the External Secrets Operator is specified in 21.
 
 ## 11. Quorum operations, policies and offboarding (phase 3, AP 3.5)
 

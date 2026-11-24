@@ -354,3 +354,12 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   answered `unpaired`, the app shows the problem); a missing file is an empty one; setting up a new device there
   removes a leftover file. A same-user attacker who restores an older copy of the file brings back a removed
   pairing (rollback of a local file, the compromised-endpoint limit of 00).
+
+## 11. Website icons (19, phase 3)
+
+- CS-15: a device that uses website icons keeps the switch, the icon service's origin and the cached icons in the
+  file `icons` beside the state (19 IC-11), sealed as in CS-2 with `file` = `"icons"` and counter 0 like the health
+  file (10 HE-22), stored as `{v: 1, sealed}`. It is a cache: never uploaded, not part of a handover, discarded as a
+  whole (icons off) when it does not open or validate; setting up a new device removes a leftover file. A same-user
+  attacker who restores an older copy only brings back an older switch, origin or icons (the compromised-endpoint
+  limit of 00).

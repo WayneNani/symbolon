@@ -118,6 +118,7 @@ set-policy body = { policy: { * text => any }, optional: [ text ] }    # optiona
   | `breach_check` | bool | true | false: passwords of org vaults never take part in the breach check (10 §5: no range query for them) |
   | `export` | bool | true | false: org vaults are left out of every export (`account export`, 05 §15.2; `export --format cxf\|csv`, 11 IE-20), and the client says so |
   | `admin_access` | bool | false | true: the org's owners and admins hold role `admin` in every org vault (PO-7) |
+  | `icons` | `"allow"` \| `"forbid"` | `"allow"` | website icons (19) for items of org vaults: `forbid` sends none of their hosts to an icon service and shows no icon (19 IC-4); level 2, listed in `optional` |
 
 - PO-3 (strict values): the value of a known key must decode strictly to its schema and range, otherwise the entry
   is invalid (`logs.ErrMalformed`, LV-8). The schema of a key never changes; a later version that needs another
@@ -126,16 +127,20 @@ set-policy body = { policy: { * text => any }, optional: [ text ] }    # optiona
   Any other unknown key makes the policy **unsupported**: the client keeps validating the org log and shows members
   and the policy, but refuses every use of the org's vaults (loading their keys, reading, writing, sharing, share
   links, export, the SSH agent) with `logs.ErrUnsupportedPolicy` and asks for an update. Writers list in `optional`
-  only keys whose absence weakens nothing (display hints); every key of PO-2 is security relevant and never listed.
+  only keys whose absence weakens nothing (display hints); every key of PO-2 is security relevant and never listed,
+  except `icons`: a client that does not know it predates 19 and sends no icon requests at all, so ignoring it
+  weakens nothing. Writers that know it list it in `optional`, so that older clients keep using the org's vaults.
 - PO-5 (client level): `min_client` is compared with the client's policy level, an integer that grows whenever a
-  client release learns a policy key or changes how it enforces one (`logs.PolicyLevel`, 1 in this version). A higher
+  client release learns a policy key or changes how it enforces one (`logs.PolicyLevel`: 1 for the keys up to
+  `admin_access`, 2 since `icons`). A higher
   value has the effect of PO-4. It lets an org lock out clients that would enforce a newer key incorrectly although
   they understand its name.
 - PO-6 (where clients enforce): share links are refused at creation (`share-link create` from an item of an org vault
   without a password when `password` is required, at all when `forbid`, and lifetime and views are capped: a request
   above the cap is refused, not shortened). `device_storage` and PO-4/PO-5 are checked whenever the client loads the
   keys of an org vault (`sync.Engine.LoadVaultKeys`, `SyncVault`). The SSH agents (the CLI's and the desktop app's,
-  `internal/sshlocal.Key`) load keys of org vaults with confirmation forced when `ssh_confirm`. The breach check leaves out org vaults when `breach_check` is false. Export
+  `internal/sshlocal.Key`) load keys of org vaults with confirmation forced when `ssh_confirm`. The breach check leaves out org vaults when `breach_check` is false. Icons leave out org vaults when `icons`
+  is `forbid` (19 IC-4). Export
   leaves out org vaults when `export` is false. `admin_access` see PO-7.
 - PO-7 (admin access, the "visible setting" of konzept 7.6): admins of an org manage people and groups but read no
   vault in which they are not principals (05 AU-4). With `admin_access = true` the org decides, by quorum and visibly

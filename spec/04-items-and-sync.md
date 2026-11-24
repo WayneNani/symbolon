@@ -107,7 +107,7 @@ SSHRules      = { ?confirm: true, ?hosts: [ { key: bytes, ?ca: true } ], ?namesp
   and stays in every head (LOW Merkle). A revision after a tombstone is valid at the format level (OI-25: decided as
   "allowed, never written": clients do not write one, a restore goes through the trash, §5).
 - IT-8 (R13): only `urls` is ever used for network requests (icons, matching), only after a user action or through
-  the icon proxy (phase 3); no other field triggers a request.
+  the icon service (19: only the host of a URL, never its path or another part); no other field triggers a request.
 - IT-9: unknown `Plain.type` values are shown as "unsupported item" and never interpreted.
 - HI-1 (revision chain, AP 2.6): `prev` is null exactly for `rev = 0` and otherwise the `blob_hash` of revision
   `rev − 1` of the same item. Writers take it from the triple of their accepted head (`VaultState.NextRevisionKey`);

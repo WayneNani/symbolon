@@ -116,6 +116,11 @@ func TestEmergencyCommands(t *testing.T) {
 	if out := c.must("", "emergency", "status"); !strings.Contains(out, "you released your share") {
 		t.Fatalf("released status: %s", out)
 	}
+	// A second approval is refused before the out-of-band question (EA-18), not after it.
+	if r := c.fail("already released", "", "emergency", "approve", id[1]); strings.Contains(r.out, "reach alice") ||
+		strings.Contains(r.err, "Did you check") {
+		t.Fatalf("asked again: %+v", r)
+	}
 
 	// combine into a new directory
 	b.fail("invalid usage", "", "emergency", "combine", id[1])

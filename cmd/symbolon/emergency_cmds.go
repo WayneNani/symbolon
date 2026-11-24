@@ -315,6 +315,9 @@ func (x *device) emergencyApprove(ctx context.Context, prefix string) error {
 	if v.Err != nil {
 		return v.Err
 	}
+	if v.Released {
+		return emergency.ErrReleased // EA-18; ApproveEmergency checks again, this saves the user the question
+	}
 	r := v.Server
 	out := x.e.stdout
 	fmt.Fprintf(out, "%s requests emergency access to %s's account.\n", x.accountName(r.Requester), x.accountName(r.Owner))

@@ -25,6 +25,7 @@
  */
 
 import type { BrowserBackend } from './browser-types';
+import type { IconBackend } from './icon-types';
 import type { SshAgentBackend } from './ssh-types';
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
@@ -484,6 +485,8 @@ export interface VaultBackend {
   readonly ssh?: SshAgentBackend | undefined;
   /** The browser extension's channel of the desktop app (browser-types.ts). Optional like `ssh`. */
   readonly browser?: BrowserBackend | undefined;
+  /** Website icons of the desktop app (icon-types.ts, spec/19). Optional like `ssh`: hosts without it show no icons. */
+  readonly icons?: IconBackend | undefined;
   /**
    * Administration of the orgs the account owns or administers (spec/13 §4, AV-7). Optional: a host without it (the
    * extension, the desktop app until OI-111) shows no admin screen.

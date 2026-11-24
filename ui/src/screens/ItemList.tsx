@@ -1,7 +1,8 @@
 import { Fragment, type KeyboardEvent } from 'react';
 import { LIST_FILTERS, type ItemBadge, type ItemSummary, type ListFilter } from '../backend/types';
-import { Avatar, EmptyState, ErrorState, LoadingState } from '../components/common';
+import { EmptyState, ErrorState, LoadingState } from '../components/common';
 import { Icon } from '../components/icons';
+import { SiteIcon } from '../components/SiteIcon';
 import { Badge, type Tone } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
@@ -31,6 +32,8 @@ export interface ItemListProps {
   onSelect: (itemId: string) => void;
   onNew: () => void;
   onRetry: () => void;
+  /** Website icons (base64 PNG) by item id (spec/19 IC-12); items without one show the letter avatar. */
+  icons?: Readonly<Record<string, string>>;
 }
 
 export function ItemList(props: ItemListProps) {
@@ -82,7 +85,7 @@ export function ItemList(props: ItemListProps) {
   );
 }
 
-function Body({ items, searchText, selectedId, canCreate, onSelect, onNew, onRetry }: ItemListProps) {
+function Body({ items, searchText, selectedId, canCreate, onSelect, onNew, onRetry, icons }: ItemListProps) {
   const { t } = useI18n();
   if (items.status === 'loading') {
     return <LoadingState />;
@@ -133,7 +136,7 @@ function Body({ items, searchText, selectedId, canCreate, onSelect, onNew, onRet
               item.id === selectedId ? 'bg-sel' : 'hover:bg-side',
             )}
           >
-            <Avatar title={item.title} />
+            <SiteIcon title={item.title} png={icons?.[item.id]} />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">
                 {item.title}

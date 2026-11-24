@@ -20,6 +20,7 @@ const paths = {
   phone: 'M8 3h8v18H8zM11 18h2',
   alert: 'M12 3 2 20h20zM12 10v4M12 17h.01',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
 } as const;
 
 export type IconName = keyof typeof paths;

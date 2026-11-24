@@ -1,5 +1,6 @@
 import methods from './desktop-methods.json';
 import { WailsBrowser } from './wails-browser';
+import { WailsIcons } from './wails-icons';
 import { WailsSsh } from './wails-ssh';
 import {
   BackendError,
@@ -70,6 +71,8 @@ export class WailsBackend implements VaultBackend {
   readonly ssh: WailsSsh;
   /** The browser extension's channel (AP 2.4). */
   readonly browser: WailsBrowser;
+  /** Website icons (AP 3.11, spec/19). */
+  readonly icons: WailsIcons;
 
   constructor(
     private readonly bound: Bound,
@@ -81,6 +84,7 @@ export class WailsBackend implements VaultBackend {
     }
     this.ssh = new WailsSsh((method, ...args) => this.call(method, ...args), events);
     this.browser = new WailsBrowser((method, ...args) => this.call(method, ...args), events);
+    this.icons = new WailsIcons((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

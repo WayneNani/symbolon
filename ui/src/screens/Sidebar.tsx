@@ -17,7 +17,8 @@ export type View =
   | { kind: 'security' }
   | { kind: 'ssh' }
   | { kind: 'admin' }
-  | { kind: 'browser' };
+  | { kind: 'browser' }
+  | { kind: 'icons' };
 
 export interface SidebarProps {
   overview: AsyncState<Overview>;
@@ -44,6 +45,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
   const hasSsh = useBackend().ssh !== undefined;
   const hasAdmin = useBackend().admin !== undefined; // org administration (spec/13 §4)
   const hasBrowser = useBackend().browser !== undefined;
+  const hasIcons = useBackend().icons !== undefined; // website icons (spec/19)
 
   const nav = (target: View, icon: ReactNode, label: string, extra?: ReactNode) => (
     <li>
@@ -125,6 +127,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
           {hasSsh && nav({ kind: 'ssh' }, icon('key'), t('nav.ssh'))}
           {hasAdmin && nav({ kind: 'admin' }, icon('users'), t('nav.admin'))}
           {hasBrowser && nav({ kind: 'browser' }, icon('external'), t('nav.browser'))}
+          {hasIcons && nav({ kind: 'icons' }, icon('image'), t('nav.icons'))}
           {nav(
             { kind: 'security' },
             icon('shield'),

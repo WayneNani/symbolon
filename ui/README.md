@@ -26,6 +26,8 @@ decrypts anything. Everything it shows comes through one typed interface, `Vault
 | `src/backend/ssh-types.ts`, `fake-ssh.ts`, `wails-ssh.ts`, `src/i18n/de-ssh.ts` | The SSH agent of the desktop app (AP 2.12, spec/09 §7): `SshAgentBackend` as the optional `VaultBackend.ssh`, its fake and its Wails implementation, the German texts |
 | `src/backend/browser-types.ts`, `fake-browser.ts`, `wails-browser.ts`, `src/i18n/de-browser.ts`, `src/screens/BrowserPairDialog.tsx`, `BrowserExtensionsView.tsx` | The browser extension's channel of the desktop app (AP 2.4, spec/14): optional `VaultBackend.browser`; the pairing dialog asks for the code the extension shows (never shows it), arms "Koppeln" after a second and eight digits, then shows the code for the extension; the view lists and removes pairings |
 | `src/screens/SshConfirmDialog.tsx`, `SshKeyPanel.tsx`, `SshAgentView.tsx` | The agent's confirmation dialog (shown over the unlocked app), the SSH section of an ssh-key item (fingerprint, copy public key, load always/once, lifetime, unlock on demand) and the "SSH-Agent" view (switch, socket and `~/.ssh/config` hint, signature log) |
+| `src/backend/icon-types.ts`, `fake-icons.ts`, `wails-icons.ts`, `src/i18n/de-icons.ts` | Website icons of the desktop app (AP 3.11, spec/19): `IconBackend` as the optional `VaultBackend.icons`, its fake (generated PNGs, no network) and its Wails implementation, the German texts |
+| `src/components/SiteIcon.tsx`, `src/screens/useItemIcons.ts`, `src/screens/IconSettingsView.tsx` | The icon in the item list (a `blob:` URL of the backend's PNG, letter avatar as fallback), loading and refreshing the icons in the main view, and the "Website-Icons" view (switch, icon service address, what the service learns) |
 | `src/screens/AdminView.tsx`, `src/backend/fake-admin.ts` | Org administration (spec/13 §4, AP 3.5): quorum and policy, proposals with approve and withdraw, members with devices, invitations, access matrix; `FakeAdmin` with sample orgs |
 
 ## Commands
@@ -95,6 +97,17 @@ after the dialog appears so that a keystroke meant for another window never allo
 dialog at a time); the UI fetches the open dialog on every `onRequest` event (`getConfirmation`, which the backend
 does not count as user activity).
 
+### Website icons (`VaultBackend.icons`, AP 3.11)
+
+Optional like the SSH agent: hosts without it leave `icons` out and the UI shows letter avatars and no icon
+settings. Icons are off until the user switches them on and enters the icon service's origin on this device
+(spec/19 IC-5); `setSettings` rejects anything but `https://host[:port]` with `invalid`, switching off deletes the
+cached icons. The UI never causes a request by showing items: `getItemIcons` only reads the backend's cache (base64
+PNG, 64 × 64, the backend's own encoding, IC-10), `refresh` runs after the unlock (when the main view mounts), after
+a sync and after the setting changed, and the backend throttles it (IC-8). Icons are cosmetic: errors of `refresh` and
+`getItemIcons` are ignored without a message, and an icon is decoration only (`alt=""`, `aria-hidden`; the title
+stays the accessible name, IC-12). Icons live in the main view's state and are dropped with it on lock (IC-13).
+
 ## Dependencies
 
 Runtime (shipped in the bundle):
@@ -152,7 +165,7 @@ The build injects this policy as `<meta http-equiv="Content-Security-Policy">` r
 script (`vite.config.ts`, constant `CSP`):
 
 ```
-default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none';
+default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'none';
 object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none';
 require-trusted-types-for 'script'; trusted-types 'none'
 ```
@@ -164,12 +177,17 @@ require-trusted-types-for 'script'; trusted-types 'none'
   element at runtime and violates `style-src 'self'`; our dialog renders its own backdrop instead (scroll locking is
   not needed, the shell never scrolls the body). Verified in Chromium with the built app: no CSP violation and no
   `<style>` element while dialogs are open.
+- `img-src 'self' blob:` is for website icons only (spec/19 IC-12): they arrive as base64 PNG data through the
+  backend, and `SiteIcon` turns the bytes into a `blob:` URL it creates itself (`URL.createObjectURL`) and revokes
+  when the image goes away. No remote image URL is ever loaded (`https:` and `data:` stay blocked), so showing an
+  icon contacts nobody, and a `blob:` URL can only hold bytes this page put there.
 - Trusted Types with no policy at all: nothing in the UI writes HTML; React only uses HTML sinks for
   `dangerouslySetInnerHTML`, which is banned.
 - Hosts that can send headers (Wails asset server) send the same policy as a header and add
   `frame-ancestors 'none'` (not allowed in `<meta>`; `desktop/internal/shell`, a test compares both). The desktop app
   runs on Wails v2, whose bindings use `window.webkit.messageHandlers` and no `fetch`, so `connect-src 'none'` stays;
-  the Wails runtime scripts are served from `'self'`. The extension repeats it in `content_security_policy`.
+  the Wails runtime scripts are served from `'self'`. The extension's own popup repeats it in
+  `content_security_policy` without `blob:` (it shows no icons, OI-184).
 - The dev server (`npm run dev`) runs without CSP because hot reloading injects styles; `npm run preview` enforces it.
 
 ## Secrets in the UI
@@ -234,6 +252,7 @@ condition independently:
 | `ItemEditor`: save disabled `saving \|\| (create && no writable vault)` | "disables saving while the backend works", "cannot create without a writable vault", "edits an item …" |
 | `ItemEditor`: preferred vault `create && id === scope vault` | "offers to create the first item in an empty vault", "creates a login …" |
 | `CommandPalette`: copy `key === 'c' && mod`, then `&& kind === 'item'` | "copies the password …", "does not copy from items without a secret, from actions or without the modifier" |
+| `SiteIcon`: avatar `bytes === null \|\| bytes === broken` | "shows the letter avatar without an icon" (no bytes), "falls back to the avatar for bytes that are not base64 or not an image" (not base64; broken), "shows the icon through a blob: URL it creates and revokes" (bytes, not broken) |
 | `useAsync`: fresh result `load === load && attempt === attempt` | "loads, reloads keeping data visible …" (attempt changes), "drops results of outdated loads" (load changes) |
 
 `FakeBackend` is a test double; its compound conditions are covered by `backend.test.ts` but not part of this table.

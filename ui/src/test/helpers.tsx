@@ -67,3 +67,37 @@ export function pending<T>(): Promise<T> {
 }
 
 export { vi };
+
+/**
+ * jsdom has no URL.createObjectURL/revokeObjectURL; installs recording stubs (blob:test/1, blob:test/2, …) until the
+ * returned `restore` runs. Website icons (SiteIcon) need them.
+ */
+export function stubBlobUrls(): { created: Blob[]; revoked: string[]; live: () => string[]; restore: () => void } {
+  const created: Blob[] = [];
+  const revoked: string[] = [];
+  const urls: string[] = [];
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    value: (blob: Blob) => {
+      created.push(blob);
+      const url = `blob:test/${String(created.length)}`;
+      urls.push(url);
+      return url;
+    },
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true,
+    value: (url: string) => {
+      revoked.push(url);
+    },
+  });
+  return {
+    created,
+    revoked,
+    live: () => urls.filter((url) => !revoked.includes(url)),
+    restore: () => {
+      Reflect.deleteProperty(URL, 'createObjectURL');
+      Reflect.deleteProperty(URL, 'revokeObjectURL');
+    },
+  };
+}

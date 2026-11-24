@@ -6,11 +6,13 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/health"
+	"github.com/WayneNani/symbolon/core/icons"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -63,6 +65,9 @@ type session struct {
 	recent    []key
 	report    *health.Report
 	findings  map[key]*health.Finding
+	// icons is the opened icon file (spec/19 IC-11), loaded on first use; iconsRefreshed the last refresh (IC-8).
+	icons          *icons.Cache
+	iconsRefreshed time.Time
 }
 
 // wipe drops the key material that this package holds itself (07 KS-5); the rest becomes unreachable with the

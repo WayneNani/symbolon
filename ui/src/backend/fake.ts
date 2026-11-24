@@ -1,8 +1,10 @@
 import { FakeBrowser } from './fake-browser';
+import { FakeIcons } from './fake-icons';
 import { FakeSsh } from './fake-ssh';
 import { FakeAdmin, sampleOrgs } from './fake-admin';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
+import type { IconSettings } from './icon-types';
 import { sampleData, type FakeData, type FakeItem } from './sample';
 import {
   BackendError,
@@ -54,6 +56,11 @@ export interface FakeOptions {
   admin?: boolean;
   /** The browser extension's channel (BrowserBackend); false leaves it out. Default true. */
   browser?: boolean;
+  /**
+   * Website icons (IconBackend); false leaves them out. Default true with icons switched off (spec/19 IC-5); the
+   * settings start the fake with that icon setting.
+   */
+  icons?: boolean | IconSettings;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -86,6 +93,8 @@ export class FakeBackend implements VaultBackend {
   readonly admin: FakeAdmin | undefined;
   /** The browser extension's channel, unless the options leave it out. */
   readonly browser: FakeBrowser | undefined;
+  /** Website icons (spec/19), off unless the options switch them on; generated icons, no network. */
+  readonly icons: FakeIcons | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -121,6 +130,13 @@ export class FakeBackend implements VaultBackend {
           });
     this.admin = options.admin === false ? undefined : new FakeAdmin(sampleOrgs(this.now()), () => this.state === 'locked');
     this.browser = options.browser === false ? undefined : new FakeBrowser(this.now);
+    this.icons =
+      options.icons === false
+        ? undefined
+        : new FakeIcons(
+            () => this.live().map((item) => item.detail),
+            typeof options.icons === 'object' ? options.icons : undefined,
+          );
     this.sync = {
       state: 'ok',
       lastSync: new Date(this.now() - 120_000).toISOString(),

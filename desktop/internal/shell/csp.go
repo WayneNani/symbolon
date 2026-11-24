@@ -11,8 +11,9 @@ import (
 
 // CSP is the policy of ui/vite.config.ts (constant CSP, also in the <meta> tag of the bundle) plus
 // frame-ancestors 'none', which a <meta> tag cannot carry. connect-src stays 'none': Wails v2 talks to Go over
-// window.webkit.messageHandlers, not over fetch (docs/entscheidungen.md, AP 2.2). The test compares it with the UI.
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
+// window.webkit.messageHandlers, not over fetch (docs/entscheidungen.md, AP 2.2). img-src admits blob: URLs the UI
+// creates itself for website icons (spec/19 IC-12). The test compares it with the UI.
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; " +
 	"connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; " +
 	"worker-src 'none'; manifest-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; " +
 	"frame-ancestors 'none'"

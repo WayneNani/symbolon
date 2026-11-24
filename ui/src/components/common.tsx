@@ -16,7 +16,7 @@ const toneClass: Record<AccentColor, string> = {
   gray: 'bg-tone-gray',
 };
 
-/** A stable colour for a title (no favicons: they would need network requests, IT-8). */
+/** A stable colour for a title, for the letter avatar (shown where an item has no website icon, spec/19 IC-12). */
 export function toneFor(title: string): AccentColor {
   let hash = 0;
   for (const char of title) {

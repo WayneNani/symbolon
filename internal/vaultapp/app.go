@@ -2,8 +2,10 @@ package vaultapp
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
 	stdsync "sync"
 	"time"
 
@@ -60,6 +62,8 @@ type Config struct {
 	// user (a confirmation dialog opened, a sign request waits for the unlock) and false when that dialog closed or
 	// the unlock ended (every true is followed by one false). It must not call back into the App synchronously.
 	OnSSH func(attention bool)
+	// IconRoots are the trusted CAs of the icon service (spec/19 IC-6); nil means the system roots.
+	IconRoots *x509.CertPool
 	// Storage is the key storage the device registers (DV-2): logs.StorageHardware when the key store keeps the
 	// platform secret behind a hardware key with user authentication (Android Keystore, 07 §2.5), else ""
 	// (logs.StorageSoftware).
@@ -80,6 +84,8 @@ type App struct {
 	status  syncState
 	agent   *agentHost   // nil without AgentSocket
 	browser *browserHost // nil until ServeBrowser
+	// iconClient reaches the icon service (spec/19 IC-6); built on the first refresh.
+	iconClient *http.Client
 }
 
 // syncState is what getSyncStatus reports between syncs.

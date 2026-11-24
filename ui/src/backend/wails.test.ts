@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import methods from './desktop-methods.json';
 import type { BrowserBackend } from './browser-types';
+import type { IconBackend } from './icon-types';
 import type { SshAgentBackend } from './ssh-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
@@ -81,11 +82,26 @@ const browserCases: [keyof BrowserBackend, string, unknown[]][] = [
   ['removeExtension', 'RemoveBrowserExtension', ['ab']],
 ];
 
+/** The IconBackend methods (AP 3.11, spec/19) and the arguments each one passes through. */
+const iconCases: [keyof IconBackend, string, unknown[]][] = [
+  ['getSettings', 'GetIconSettings', []],
+  ['setSettings', 'SetIconSettings', [{ enabled: true, service: 'https://icons.example.org' }]],
+  ['getItemIcons', 'GetItemIcons', [['a', 'b']]],
+  ['refresh', 'RefreshIcons', []],
+];
+
 describe('WailsBackend', () => {
   it('covers exactly the Go binding surface', () => {
-    expect([...cases.map((c) => c[1]), ...sshCases.map((c) => c[1]), ...browserCases.map((c) => c[1])].sort()).toEqual(
-      [...DESKTOP_METHODS].sort(),
-    );
+    expect(
+      [...cases, ...sshCases, ...browserCases, ...iconCases].map((c) => c[1]).sort(),
+    ).toEqual([...DESKTOP_METHODS].sort());
+  });
+
+  it.each(iconCases)('icons.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const icons = new WailsBackend(bound, noEvents).icons as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(icons[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
   });
 
   it.each(browserCases)('browser.%s calls %s with its arguments', async (method, goName, args) => {

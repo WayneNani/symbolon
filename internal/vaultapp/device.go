@@ -12,6 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/icons"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/sshlocal"
@@ -72,6 +73,7 @@ func (a *App) resetDirs() error {
 	return errors.Join(os.RemoveAll(filepath.Join(a.cfg.Dir, dirSync)),
 		os.RemoveAll(filepath.Join(a.cfg.Dir, fileFavorites)), os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileSettings)),
 		os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileLog)), os.RemoveAll(filepath.Join(a.cfg.Dir, filePairings)),
+		os.RemoveAll(filepath.Join(a.cfg.Dir, icons.CacheFile)),
 		a.createDirs())
 }
 

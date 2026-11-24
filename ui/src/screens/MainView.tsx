@@ -14,11 +14,13 @@ import { ItemList } from './ItemList';
 import { SecurityCenter } from './SecurityCenter';
 import { BrowserExtensionsSection } from './BrowserExtensionsView';
 import { BrowserPairMount } from './BrowserPairDialog';
+import { IconSettingsSection } from './IconSettingsView';
 import { SshAgentSection } from './SshAgentView';
 import { SshConfirmMount } from './SshConfirmDialog';
 import { Sidebar, type View } from './Sidebar';
 import { SyncStatusLine } from './SyncStatus';
 import { TrashView } from './TrashView';
+import { useItemIcons } from './useItemIcons';
 
 const ALL_SCOPE: ListScope = { kind: 'all' };
 const ALL: View = { kind: 'items', scope: ALL_SCOPE };
@@ -47,6 +49,7 @@ export function MainView() {
     [backend, scope, searchText, filter],
   );
   const items = useAsync(loadItems);
+  const itemIcons = useItemIcons(backend.icons, items.state);
 
   const vaults: VaultSummary[] = overview.state.status === 'ok' ? overview.state.data.vaults : [];
   const canCreate = vaults.some((vault) => vault.writable);
@@ -130,7 +133,14 @@ export function MainView() {
           setPalette(true);
         }}
         onLock={lock}
-        footer={<SyncStatusLine onSynced={refresh} />}
+        footer={
+          <SyncStatusLine
+            onSynced={() => {
+              refresh();
+              itemIcons.refresh();
+            }}
+          />
+        }
       />
       <main className={cn('grid min-h-0', view.kind === 'items' && 'grid-cols-[330px_1fr]')}>
         {view.kind === 'security' && <SecurityCenter onOpenItem={openItem} onChanged={overview.reload} />}
@@ -138,11 +148,13 @@ export function MainView() {
         {view.kind === 'trash' && <TrashView vaults={vaults} onChanged={refresh} />}
         {view.kind === 'ssh' && <SshAgentSection />}
         {view.kind === 'browser' && <BrowserExtensionsSection />}
+        {view.kind === 'icons' && <IconSettingsSection onChanged={itemIcons.refresh} />}
         {view.kind === 'items' && (
           <>
             <ItemList
               heading={headings[scope.kind]}
               items={items.state}
+              icons={itemIcons.icons}
               searchText={searchText}
               filter={filter}
               selectedId={selected}

@@ -72,10 +72,10 @@ func TestExportPhase3(t *testing.T) {
 	for _, l := range []store.NewRequestLink{open, used, revoked} {
 		is(t, "request link", w.st.CreateRequestLink(w.ctx, owner.full, l), nil)
 	}
-	is(t, "submit", w.st.SubmitRequestLink(w.ctx, open.ID, access, rnd(32), rnd(272)), nil)
-	is(t, "submit", w.st.SubmitRequestLink(w.ctx, used.ID, access, rnd(32), rnd(272)), nil)
+	is(t, "submit", w.st.SubmitRequestLink(w.ctx, open.ID, access, nil, rnd(32), rnd(272)), nil)
+	is(t, "submit", w.st.SubmitRequestLink(w.ctx, used.ID, access, nil, rnd(32), rnd(272)), nil)
 	is(t, "revoke", w.st.RevokeRequestLink(w.ctx, owner.full, revoked.ID), nil)
-	_, _, err := w.st.OpenRequestLink(w.ctx, open.ID, rnd(32))
+	_, _, err := w.st.OpenRequestLink(w.ctx, open.ID, rnd(32), nil)
 	is(t, "wrong access", err, store.ErrForbidden)
 
 	// Emergency access: owner's setup with three trustees, a's request, b's release.
@@ -103,7 +103,7 @@ func TestExportPhase3(t *testing.T) {
 	// The owner's export.
 	doc := w.export(owner)
 	links := rows(t, doc, "request_links", "log_ref", "created_at", "expires_at", "max_submissions", "submissions",
-		"pending", "failed_attempts", "state", "revoked_at", "ended_at")
+		"pending", "failed_attempts", "state", "revoked_at", "ended_at", "email", "codes_sent", "code_failures")
 	want := map[string]string{uuidText(open.ID)[:8]: "active", uuidText(used.ID)[:8]: "used",
 		uuidText(revoked.ID)[:8]: "revoked"}
 	if len(links) != 3 {

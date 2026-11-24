@@ -292,6 +292,19 @@ func TestMailQueue(t *testing.T) {
 		t.Fatalf("negative limit: %v", err)
 	}
 
+	// the owner's export lists the code mails and the counters, nothing secret (EX-1)
+	doc := w.export(alice)
+	codes := rows(t, doc, "mail_codes", "kind", "log_ref", "created_at", "outcome")
+	if len(codes) != 2 || codes[0]["kind"] != "share" || codes[0]["outcome"] != store.MailSent ||
+		codes[1]["kind"] != "request" || codes[1]["outcome"] != store.MailInvalid {
+		t.Fatalf("mail codes %v", codes)
+	}
+	shares := rows(t, doc, "share_links", "log_ref", "created_at", "expires_at", "max_views", "views", "failed_attempts",
+		"revoked_at", "ended_at", "email", "codes_sent", "code_failures")
+	if len(shares) != 1 || shares[0]["email"] != true || shares[0]["codes_sent"] != float64(1) {
+		t.Fatalf("share links %v", shares)
+	}
+
 	// an unclaimed job expires: the purge wipes it, a day later deletes it
 	w.allowNextCode("share_links", s.ID)
 	is(t, "code", w.st.SendShareLinkCode(w.ctx, s.ID, access, mailKey, "777777", code("777777")), nil)

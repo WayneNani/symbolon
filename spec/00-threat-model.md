@@ -18,6 +18,9 @@ Draft 1.
 - **Icon service** (optional, phase 3): `symbolon-icons` fetches website icons for the host names that devices which
   opted in send it, without accounts or keys (19). It is not on any path of the Symbolon protocols; it learns those
   host names and the devices' addresses and may answer anything, so clients re-validate its images.
+- **`symbolon-eso`** (optional, phase 4): a machine (05 §10) inside a Kubernetes cluster that hands single values
+  to the External Secrets Operator (21). Everyone who can read the cluster's Secrets can read what it serves; the
+  server learns nothing new and cannot inject values (21 §1.1).
 - **Broker** (optional, phase 4): a separate trust domain that holds machine keys for ephemeral workloads.
 
 ## Adversary

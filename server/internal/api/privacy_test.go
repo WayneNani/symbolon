@@ -211,7 +211,7 @@ func TestExportAccountData(t *testing.T) {
 	}
 	for _, k := range []string{"format", "version", "generated_at", "account", "authorities", "credentials", "sessions",
 		"machines", "vault_memberships", "org_memberships", "org_invites", "share_links", "gossip", "authored", "access",
-		"audit"} {
+		"audit", "push_subscriptions"} {
 		if _, ok := doc[k]; !ok {
 			t.Errorf("export lacks %q", k)
 		}

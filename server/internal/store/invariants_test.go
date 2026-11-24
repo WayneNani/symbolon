@@ -74,7 +74,12 @@ var invariants = []struct{ name, sql string }{
 		          'org_member_left_relay',
 		          -- access requests (spec/15 §4): store and delete with their own checks and limits, the bounded purge,
 		          -- the clean-up when an account is deleted
-		          'put_access_request', 'delete_access_request', 'purge_access_requests', 'access_requests_forget'])
+		          'put_access_request', 'delete_access_request', 'purge_access_requests', 'access_requests_forget',
+		          -- push notifications (spec/17): the trigger that marks the readers' subscriptions pending and its
+		          -- helper, registration of the session's own device, and the notifier's claim and outcome (both
+		          -- only without an account or machine identity)
+		          'push_on_write', 'push_queue_accounts', 'register_push', 'unregister_push', 'claim_push',
+		          'push_result'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},
@@ -93,9 +98,11 @@ var invariants = []struct{ name, sql string }{
 		   -- record); proof_nonces (one row per request for two minutes, no state); audit_log (the log itself);
 		   -- access_log (itself the append-only record of every fetch); attachment_chunks (each upload updates its
 		   -- audited attachment row, deletion only with the audited attachment, reads audited by
-		   -- fetch_attachment_chunk; a row trigger would jsonb-encode 1 MiB per chunk)
+		   -- fetch_attachment_chunk; a row trigger would jsonb-encode 1 MiB per chunk); push_delivery (delivery
+		   -- bookkeeping of a push subscription: no content, changes on every write and ping; the subscription
+		   -- itself is audited)
 		   and c.relname <> all (array['privileges', 'auth_challenges', 'recovery_fetches', 'proof_nonces', 'audit_log',
-		                               'access_log', 'attachment_chunks'])
+		                               'access_log', 'attachment_chunks', 'push_delivery'])
 		   -- enabled row triggers calling app.audit() that together cover insert (4), delete (8), update (16)
 		   and coalesce((select bit_or(t.tgtype & 28) from pg_trigger t
 		                  where t.tgrelid = c.oid and not t.tgisinternal and t.tgenabled in ('O', 'A')
@@ -123,10 +130,10 @@ var invariants = []struct{ name, sql string }{
 		select n.nspname from pg_namespace n join pg_roles r on r.oid = n.nspowner where r.rolname = 'app_rw'
 		union all
 		select p.proname from pg_proc p join pg_roles r on r.oid = p.proowner where r.rolname = 'app_rw'`},
-	{"runtime role cannot touch the audit and access logs, retention, membership history, former co-members, vault history, invites, challenges, recovery fetches or nonces directly", `
+	{"runtime role cannot touch the audit and access logs, retention, membership history, former co-members, vault history, invites, challenges, recovery fetches, nonces or push delivery directly", `
 		select t from unnest(array['app.audit_log', 'app.invites', 'app.auth_challenges', 'app.recovery_fetches',
 		                           'app.proof_nonces', 'app.access_log', 'app.retention', 'app.past_members',
-		                           'app.former_peers', 'app.former_vault_members']) t
+		                           'app.former_peers', 'app.former_vault_members', 'app.push_delivery']) t
 		 where has_table_privilege('app_rw', t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
 		    or has_any_column_privilege('app_rw', t, 'SELECT,INSERT,UPDATE')`},
 	{"runtime role never deletes or truncates", `
@@ -167,7 +174,8 @@ var invariants = []struct{ name, sql string }{
 		select v.t || '.' || v.c from (values ('item_blobs', 'blob'), ('envelopes', 'payload'),
 		                                   ('machine_envelopes', 'payload'), ('vault_envelopes', 'payload'),
 		                                   ('share_links', 'blob'), ('share_links', 'verifier'),
-		                                   ('attachment_chunks', 'chunk')) v (t, c)
+		                                   ('attachment_chunks', 'chunk'), ('push_subscriptions', 'endpoint'),
+		                                   ('push_subscriptions', 'p256dh'), ('push_subscriptions', 'auth')) v (t, c)
 		 where not exists (select 1 from pg_attribute a
 		                    where a.attrelid = ('app.' || v.t)::regclass and a.attname = v.c
 		                      and col_description(a.attrelid, a.attnum) like 'sensitive:%')`},

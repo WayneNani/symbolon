@@ -19,6 +19,10 @@
 //	                            share links (ShareLinkService, /share/). Unset: share links are off
 //	SYMBOLON_ATTACHMENT_VAULT_QUOTA    attachment bytes per vault (spec/04 AT-8), default 2 GiB
 //	SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA  attachment bytes per uploading account, default 8 GiB
+//	SYMBOLON_PUSH_ORIGINS       push origins (https://host[:port], comma separated) that device subscriptions may use
+//	                            (spec/17 NT-19); enables the notifier and the only outbound traffic of the server.
+//	                            Unset: no notifications
+//	SYMBOLON_PUSH_ALLOW_PRIVATE "true" lets the notifier reach private addresses (a push server in the LAN, NT-17)
 package main
 
 import (
@@ -41,6 +45,7 @@ import (
 
 	"github.com/WayneNani/symbolon/server/internal/api"
 	"github.com/WayneNani/symbolon/server/internal/auth"
+	"github.com/WayneNani/symbolon/server/internal/push"
 	"github.com/WayneNani/symbolon/server/internal/ratelimit"
 	"github.com/WayneNani/symbolon/server/internal/store"
 	"github.com/WayneNani/symbolon/server/internal/telemetry"
@@ -106,6 +111,10 @@ func healthcheck(ctx context.Context, getenv func(string) string, stderr io.Writ
 	return 0
 }
 
+// pushTick is how often the notifier looks for pending pings (spec/17 NT-15: their delay is 5 s, so a ping leaves
+// between 5 and 7 s after the write that queued it).
+const pushTick = 2 * time.Second
+
 type config struct {
 	dbURL      string
 	origin     string
@@ -116,6 +125,8 @@ type config struct {
 	insecureDB bool
 	shareDir   string
 	quota      store.Quota
+	push       []string
+	pushLAN    bool
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -128,6 +139,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		proxies:    getenv("SYMBOLON_TRUSTED_PROXIES"),
 		insecureDB: getenv("SYMBOLON_INSECURE_DB") == "true",
 		shareDir:   getenv("SYMBOLON_SHARE_DIR"),
+		pushLAN:    getenv("SYMBOLON_PUSH_ALLOW_PRIVATE") == "true",
 	}
 	if c.dbURL == "" {
 		return c, errors.New("SYMBOLON_DATABASE_URL is required")
@@ -147,6 +159,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if c.quota.Account, err = quota(getenv, "SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA", store.DefaultAccountQuota); err != nil {
 		return c, err
+	}
+	if c.push, err = push.ParseOrigins(getenv("SYMBOLON_PUSH_ORIGINS")); err != nil {
+		return c, fmt.Errorf("SYMBOLON_PUSH_ORIGINS: %w", err)
 	}
 	return c, nil
 }
@@ -211,8 +226,15 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 		defer purge.Stop()
 		go purgeShareLinks(ctx, st.PurgeShareLinks, purge.C, log)
 	}
+	if len(cfg.push) > 0 {
+		tick := time.NewTicker(pushTick)
+		defer tick.Stop()
+		n := push.New(push.Config{Store: st, Client: push.NewClient(cfg.pushLAN), Origins: cfg.push, Log: log})
+		go n.Run(ctx, tick.C)
+		log.InfoContext(ctx, "notifications enabled", "origins", strings.Join(cfg.push, ", "), "private", cfg.pushLAN)
+	}
 
-	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, log)
+	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, cfg.push, log)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -242,9 +264,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 // routes is the only place that mounts handlers: the Connect API, the health check and, with a page, the share-link
 // recipient page; nothing else.
 func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.Prefix, page *sharePage,
-	quota store.Quota, log *slog.Logger) http.Handler {
+	quota store.Quota, pushOrigins []string, log *slog.Logger) http.Handler {
 	apiHandler := api.NewHandler(api.Config{
-		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota,
+		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota, PushOrigins: pushOrigins,
 		Public:     ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
 		ShareLinks: page != nil,
 		ShareOpen:  ratelimit.New(1.0/6, 10), // per client address: 10 at once, then one per 6 s (SL-15)

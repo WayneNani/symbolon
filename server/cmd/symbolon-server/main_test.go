@@ -45,6 +45,11 @@ func TestLoadConfig(t *testing.T) {
 	if err != nil || len(c.origins) != 2 || c.listen != "0.0.0.0:9" {
 		t.Errorf("configured origins and address: %+v %v", c, err)
 	}
+	c, err = loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org",
+		"SYMBOLON_PUSH_ORIGINS": "https://ntfy.example.org, https://NTFY.example.org:443", "SYMBOLON_PUSH_ALLOW_PRIVATE": "true"}))
+	if err != nil || len(c.push) != 1 || c.push[0] != "https://ntfy.example.org" || !c.pushLAN {
+		t.Errorf("push origins: %+v %v", c, err)
+	}
 }
 
 // TestOriginRules: the origin is signed into every sign-in message, so only a bare https origin is accepted.
@@ -85,6 +90,7 @@ func TestRunErrors(t *testing.T) {
 		"config":          {},
 		"proxies":         with("SYMBOLON_TRUSTED_PROXIES", "nope"),
 		"webauthn origin": with("SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS", "nope"),
+		"push origin":     with("SYMBOLON_PUSH_ORIGINS", "http://ntfy.example.org"),
 		"insecure db":     base,
 	} {
 		if err := run(context.Background(), env(e), log, func(string) {}); err == nil {
@@ -117,7 +123,8 @@ func TestRealMain(t *testing.T) {
 	defer cancel()
 	stderr.Reset()
 	e := env(map[string]string{"SYMBOLON_DATABASE_URL": db.AppURL, "SYMBOLON_ORIGIN": "https://vault.example.org",
-		"SYMBOLON_INSECURE_DB": "true", "SYMBOLON_LISTEN_ADDR": "127.0.0.1:0"})
+		"SYMBOLON_INSECURE_DB": "true", "SYMBOLON_LISTEN_ADDR": "127.0.0.1:0",
+		"SYMBOLON_PUSH_ORIGINS": "https://ntfy.example.org", "SYMBOLON_PUSH_ALLOW_PRIVATE": "true"})
 	if code := realMain(stopped, nil, e, &stderr, func(string) { cancel() }); code != 0 {
 		t.Errorf("stopped server: exit %d (%s)", code, stderr.String())
 	}
@@ -137,7 +144,7 @@ func TestHealthzWithoutDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.Close()
-	h := routes(st, nil, "https://vault.example.org", nil, nil, store.Quota{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := routes(st, nil, "https://vault.example.org", nil, nil, store.Quota{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if w.Code != http.StatusServiceUnavailable {

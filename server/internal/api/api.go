@@ -46,14 +46,18 @@ type Config struct {
 	ShareOpen *ratelimit.Limiter
 	// Attachments is the attachment quota per vault and per account (spec/04 AT-8). Zero values mean the defaults.
 	Attachments store.Quota
+	// PushOrigins are the push origins subscription endpoints may belong to (spec/17 NT-8, NT-19, normalised by
+	// push.ParseOrigins). Empty: the server accepts no subscriptions.
+	PushOrigins []string
 }
 
 type server struct {
-	st     *store.Store
-	wa     *auth.WebAuthn
-	origin string
-	ttl    time.Duration
-	quota  store.Quota
+	st          *store.Store
+	wa          *auth.WebAuthn
+	origin      string
+	ttl         time.Duration
+	quota       store.Quota
+	pushOrigins []string
 }
 
 // Limits of the transport. A request body is at most auth.MaxBody (an item blob plus framing); a response at most
@@ -67,7 +71,8 @@ const (
 // validation, in that order. Validation runs after authorization, so a caller without access never sees the
 // rules. Paths of no service answer 404.
 func NewHandler(cfg Config) http.Handler {
-	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments}
+	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments,
+		pushOrigins: cfg.PushOrigins}
 	if s.ttl == 0 {
 		s.ttl = 24 * time.Hour
 	}
@@ -126,6 +131,7 @@ func NewHandler(cfg Config) http.Handler {
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewAccessServiceHandler(accessServer{s}, opts...)
 		},
+		func() (string, http.Handler) { return symbolonv1connect.NewPushServiceHandler(pushServer{s}, opts...) },
 	}
 	if cfg.ShareLinks {
 		mounts = append(mounts, func() (string, http.Handler) {

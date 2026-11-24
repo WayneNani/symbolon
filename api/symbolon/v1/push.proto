@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// PushService manages the push subscription of the calling device (spec/17, AP 3.8). A subscribed device receives a
+// content-free ping when an object it can read is written (NT-1); the ping only triggers a normal sync (NT-12).
+// Every method needs a session of a device authority; the subscription belongs to that authority (NT-7).
+service PushService {
+  // GetPushConfig reports whether this server sends pings and which push origins it accepts (NT-19), so that the
+  // app can tell the user before it subscribes.
+  rpc GetPushConfig(GetPushConfigRequest) returns (GetPushConfigResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // RegisterPush stores or replaces the calling device's subscription (NT-7, NT-10). The endpoint must belong to an
+  // origin the operator allows (NT-8): otherwise INVALID_ARGUMENT; a server without push answers
+  // FAILED_PRECONDITION, as does a session without a device authority.
+  rpc RegisterPush(RegisterPushRequest) returns (RegisterPushResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // UnregisterPush deletes the calling device's subscription (NT-6). Without one it succeeds as well.
+  rpc UnregisterPush(UnregisterPushRequest) returns (UnregisterPushResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+}
+
+message GetPushConfigRequest {}
+
+message GetPushConfigResponse {
+  // Whether the server sends pings at all.
+  bool enabled = 1;
+  // The push origins (https://host[:port]) an endpoint may belong to.
+  repeated string origins = 2;
+  // Whether the calling device has a subscription.
+  bool subscribed = 3;
+}
+
+message RegisterPushRequest {
+  // The push resource URL the distributor gave the app (RFC 8030; UnifiedPush: at most 1000 bytes).
+  string endpoint = 1 [(buf.validate.field).string = {
+    min_bytes: 1
+    max_bytes: 1000
+  }];
+  // The app's P-256 public key for this subscription, uncompressed (RFC 8291 "p256dh").
+  bytes p256dh = 2 [(buf.validate.field).bytes.len = 65];
+  // The subscription's authentication secret (RFC 8291 "auth").
+  bytes auth = 3 [(buf.validate.field).bytes.len = 16];
+}
+
+message RegisterPushResponse {}
+
+message UnregisterPushRequest {}
+
+message UnregisterPushResponse {}

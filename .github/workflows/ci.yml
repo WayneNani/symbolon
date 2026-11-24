@@ -195,7 +195,7 @@ jobs:
   # Android app (AP 3.1, AP 3.4, docs/android.md): the same pinned toolchain image as locally (tools/android/
   # Containerfile: OpenJDK 21, Go, gomobile, Android SDK and NDK). Binds the core into the .aar, runs the Kotlin unit
   # tests and Android Lint (warnings are errors) and builds the debug and the unsigned R8 release APK; Gradle checks
-  # every dependency against gradle/verification-metadata.xml. No emulator (docs/android.md).
+  # every dependency against gradle/verification-metadata.xml. The emulator tests run in android-emulator.
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -216,6 +216,48 @@ jobs:
           path: |
             android/app/build/reports/
             android/app/build/test-results/
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-test-apks
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          retention-days: 3
+
+  # Emulator tests (OI-87, docs/android.md "Emulator-Tests"): the debug and the test APK of the android job on a
+  # headless emulator (AOSP system image android-37.0 x86_64, pinned with SHA-256 in tools/android/emulator.sh) with
+  # KVM, which the Ubuntu runners offer. Instrumentation tests (Compose UI with the accessibility checks,
+  # FLAG_SECURE, manifest) and the smoke test (launch, black screen capture, crashes, StrictMode).
+  android-emulator:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-test-apks
+          path: android/app/build/outputs/apk
+      - name: Allow KVM for the runner user
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm-runner.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Build the emulator image
+        run: make android-emulator-image PODMAN=podman
+      # No container limits: the runner is a VM of its own, and rootless Podman there may lack the cgroup controllers.
+      - name: Instrumentation and smoke tests
+        run: make android-emulator-test PODMAN=podman ANDROID_EMU_LIMITS=
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-emulator-results
+          path: android/app/build/emulator/
           retention-days: 14
 
   # macOS and Windows desktop builds are not set up yet (OI-71: key stores, signing, a Mac runner). Until then this

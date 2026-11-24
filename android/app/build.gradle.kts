@@ -20,6 +20,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        // Instrumentation tests on the emulator (src/androidTest, make android-emulator-test, docs/android.md).
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The ABIs the core is bound for (make android-aar); without the filter, libraries would add x86 and the
         // app would start there without the core.
         ndk {
@@ -81,6 +83,12 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = false
     }
+
+    // The in-memory backend of the view-model tests also drives the Compose tests on the emulator.
+    sourceSets {
+        getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
+        getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")
+    }
 }
 
 kotlin {
@@ -105,4 +113,17 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+
+    // Instrumentation tests (emulator): Compose UI tests with the accessibility checks (ATF), the AndroidX runner.
+    // ui-test-manifest puts an empty ComponentActivity into the debug APK only (not exported, src/debug).
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4.accessibility)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    // Compose's test library brings Espresso 3.5.0, which injects input through InputManager.getInstance (gone in
+    // Android 17); 3.7.0 uses InputManagerGlobal.
+    androidTestImplementation(libs.androidx.test.espresso.core)
+    debugImplementation(platform(libs.androidx.compose.bom))
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

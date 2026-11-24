@@ -242,6 +242,23 @@ android-app:
 android-verify:
 	$(ANDROID_RUN) tools/android/build.sh verify
 
+# Emulator tests (docs/android.md "Emulator-Tests", OI-87): the instrumentation tests (Compose UI with the
+# accessibility checks, FLAG_SECURE, manifest) and a smoke test of the debug APK on a headless emulator with KVM.
+# Run make android-app first (it builds both APKs). The image is debian with the emulator's shared libraries;
+# emulator, platform-tools and system image (pinned) live in the volume symbolon-android-emu (about 3.5 GB, remove
+# with: podman volume rm symbolon-android-emu). Throttled: two emulator cores, 4 GiB guest RAM (the minimum the
+# android-37 image accepts), the container limited to 6 GiB and 4096 processes, nice 10.
+ANDROID_EMU_IMAGE ?= localhost/symbolon-android-emu:1
+ANDROID_EMU_LIMITS ?= --memory 6g --pids-limit 4096
+
+.PHONY: android-emulator-image android-emulator-test
+android-emulator-image:
+	nice -n 10 $(PODMAN) build --jobs 1 -f tools/android/Containerfile.emulator -t $(ANDROID_EMU_IMAGE) tools/android
+
+android-emulator-test:
+	nice -n 10 $(PODMAN) run --rm --security-opt label=disable --device /dev/kvm $(ANDROID_EMU_LIMITS) \
+	  -v $(CURDIR):/src -v symbolon-android-emu:/emu $(ANDROID_EMU_IMAGE) tools/android/emulator.sh test
+
 # Flatpak of the desktop app (AP 2.10, docs/release.md "Flatpak"): flatpak-builder in the image of
 # flatpak/flatpak-github-actions (GNOME 50 SDK preinstalled, pinned by digest; --privileged because flatpak-builder
 # runs bubblewrap). The sources are mounted read-only; build state, repository and bundle land in $(FLATPAK_OUT).

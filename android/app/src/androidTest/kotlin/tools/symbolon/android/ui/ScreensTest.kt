@@ -1,0 +1,151 @@
+package tools.symbolon.android.ui
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.lifecycle.viewModelScope
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import tools.symbolon.android.core.ErrorCode
+
+/**
+ * The screens on a device with the in-memory backend (no core, no Keystore): setup, pairing code, unlock, the
+ * vault list, an item with reveal, lock. Every screen also runs the Accessibility Test Framework checks (touch
+ * targets, labels, duplicate labels, contrast; warnings fail, [strictAccessibility]), and every interaction does
+ * through [enableAccessibilityChecks].
+ *
+ * With the instrumentation argument `screenshots true` each screen is saved as a PNG into the app's external files
+ * (`Android/data/tools.symbolon.android/files/screens`); the test host is an activity without FLAG_SECURE.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class ScreensTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val models = mutableListOf<AppViewModel>()
+
+    @Before
+    fun checks() = compose.enableAccessibilityChecks(strictAccessibility())
+
+    @After
+    fun tearDown() = models.forEach { it.viewModelScope.cancel() }
+
+    private fun show(b: FakeBackend): AppViewModel {
+        val vm = AppViewModel(b, Dispatchers.IO).also { models += it }
+        compose.setContent { SymbolonScreens(vm, "Emulator") }
+        return vm
+    }
+
+    private fun waitFor(text: String) = compose.waitUntilExactlyOneExists(hasText(text), TIMEOUT)
+
+    /** Runs the accessibility checks on the whole screen and saves it when asked to. */
+    private fun screen(name: String) {
+        compose.waitForIdle()
+        compose.onRoot().tryPerformAccessibilityChecks()
+        if (InstrumentationRegistry.getArguments().getString("screenshots") != "true") return
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(ctx.getExternalFilesDir(null), "screens").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use {
+            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test
+    fun setupStartsPairing() {
+        val b = FakeBackend(setupKind = "new")
+        show(b)
+        waitFor("Symbolon einrichten")
+        screen("01-setup")
+        compose.onNode(hasSetTextAction() and hasText("Server")).performTextReplacement("https://symbolon.example")
+        compose.onNode(hasSetTextAction() and hasText("Konto")).performTextReplacement("alice")
+        compose.onNodeWithText("Kopplung starten").performClick()
+        waitFor("Tresor")
+        assertTrue(b.calls.toString(), "pair https://symbolon.example alice Emulator" in b.calls)
+    }
+
+    @Test
+    fun pairingCodeIsShown() {
+        show(FakeBackend(setupKind = "pairing"))
+        waitFor("Kopplungscode")
+        compose.onNodeWithText("CODE").assertIsDisplayed()
+        screen("02-pairing")
+        compose.onNodeWithText("Abbrechen").performClick()
+        waitFor("Symbolon einrichten")
+    }
+
+    @Test
+    fun unlockListRevealLock() {
+        val b = FakeBackend()
+        show(b)
+        waitFor("Symbolon ist gesperrt")
+        screen("03-locked")
+        compose.onNodeWithText("Entsperren").performClick()
+        waitFor("Tresor")
+        waitFor("Mail")
+        compose.onNodeWithText("alice").assertIsDisplayed()
+        screen("04-vault")
+
+        compose.onNodeWithText("Mail").performClick()
+        waitFor("Zurück")
+        compose.onNodeWithText("••••••••").assertIsDisplayed()
+        compose.onNodeWithText("Anzeigen").performClick()
+        waitFor("s3cret")
+        compose.onNodeWithContentDescription("Passwort kopieren").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Benutzername kopieren").assertIsDisplayed()
+        screen("05-item")
+
+        compose.onNodeWithText("Sperren").performClick()
+        waitFor("Symbolon ist gesperrt")
+        compose.onNodeWithText("s3cret").assertDoesNotExist()
+        compose.onNodeWithText("Mail").assertDoesNotExist()
+    }
+
+    @Test
+    fun failedUnlockIsAnnounced() {
+        val b = FakeBackend().apply { unlockError = ErrorCode.UNLOCK_FAILED }
+        show(b)
+        waitFor("Symbolon ist gesperrt")
+        compose.onNodeWithText("Entsperren").performClick()
+        waitFor(AppViewModel.messageOf(ErrorCode.UNLOCK_FAILED))
+        // The message is a live region, so that TalkBack reads it without moving the focus.
+        compose.onNode(hasText(AppViewModel.messageOf(ErrorCode.UNLOCK_FAILED)) and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).assertIsDisplayed()
+        screen("06-unlock-failed")
+    }
+
+    @Test
+    fun headingsForTalkBack() {
+        show(FakeBackend())
+        waitFor("Symbolon ist gesperrt")
+        compose.onNode(hasText("Symbolon ist gesperrt") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            .assertIsDisplayed()
+    }
+
+    private companion object {
+        const val TIMEOUT = 10_000L
+    }
+}

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Steps of the Android build inside the image of tools/android/Containerfile (docs/android.md). Run through make:
 #   make android-aar    the core as an Android library (gomobile bind) -> android/app/libs/symbolon-core.aar
-#   make android-app    debug and release APK, unit tests, Android Lint -> android/app/build/outputs
+#   make android-app    debug and release APK, the instrumentation test APK, unit tests, Android Lint
+#                       -> android/app/build/outputs
 #   make android-verify regenerate gradle/verification-metadata.xml and app/gradle.lockfile (after a dependency
 #                       change; review the diff)
 # Gradle runs without a daemon, with two workers and 2 GiB heap (android/gradle.properties).
@@ -46,15 +47,17 @@ app() {
   check_wrapper
   test -f /src/android/app/libs/symbolon-core.aar || aar
   cd /src/android
-  nice -n 10 ./gradlew "${GRADLE_ARGS[@]}" testDebugUnitTest lintDebug assembleDebug assembleRelease
-  sha256sum app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk
+  nice -n 10 ./gradlew "${GRADLE_ARGS[@]}" testDebugUnitTest lintDebug assembleDebug assembleRelease \
+    assembleDebugAndroidTest
+  sha256sum app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk \
+    app/build/outputs/apk/androidTest/debug/*.apk
 }
 
 verify() {
   check_wrapper
   cd /src/android
   nice -n 10 ./gradlew "${GRADLE_ARGS[@]}" --write-verification-metadata sha256 --write-locks \
-    testDebugUnitTest lintDebug assembleDebug assembleRelease
+    testDebugUnitTest lintDebug assembleDebug assembleRelease assembleDebugAndroidTest
 }
 
 # Creates the Gradle wrapper from the pinned distribution (once; the wrapper files are committed).

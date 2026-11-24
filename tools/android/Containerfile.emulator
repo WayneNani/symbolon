@@ -1,0 +1,19 @@
+# Runtime of the Android emulator tests (docs/android.md "Emulator-Tests", OI-87): debian 13 with curl and unzip
+# and the shared libraries the emulator links against (it runs headless, but the binaries still load X11, XCB and
+# PulseAudio). No JDK, Go or NDK: the APKs come from make android-app. The emulator, platform-tools and the system
+# image are not part of the image either: tools/android/emulator.sh downloads them (pinned by SHA-256) into the
+# named volume symbolon-android-emu.
+#
+#   make android-emulator-image
+
+# debian:13 (trixie), multi-arch index digest (as tools/android/Containerfile)
+FROM docker.io/library/debian:13@sha256:0d01188e8dd0ac63bf155900fad49279131a876a1ea7fac917c62e87ccb2732d
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates curl unzip \
+      libx11-6 libx11-xcb1 libxcb1 libxext6 libxi6 libxkbfile1 libsm6 libice6 libdrm2 libdbus-1-3 libexpat1 \
+      libpng16-16t64 libpulse0 libnss3 \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src

@@ -42,7 +42,7 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | minSdk und targetSdk | minSdk 30 (Android 11), targetSdk und compileSdk 37 | Ab 30: `BiometricPrompt` mit Geräte-PIN und CryptoObject, Keystore-Authentisierung pro Verwendung; Credential Manager ab 34 zusätzlich | 9.5 |
 | Abhängigkeiten der App | Nur `activity-compose`, Compose (`ui`, `foundation`, `material3`) und `androidx.credentials` 1.3.0 (spätere Versionen ziehen `androidx.biometric`, AppCompat und Fragment herein); kein AppCompat, kein `androidx.biometric`, keine WebView, keine Analyse- oder Crash-Dienste; Gradle-Verifikation aller Artefakte mit SHA-256 und Locking | Kleinste Angriffsfläche (Leitprinzip); `BiometricPrompt` des Systems reicht ab API 30 | 12.4 |
 | Passkeys auf Android | Credential-Manager-Anbieter zunächst nur für Passwörter; Passkeys erst, wenn der Kern Assertions signieren kann (OI-86) | Ohne Spezifikation und Primitive im Kern kein Passkey-Code in der App | 9.3 |
-| Build | Container aus `tools/android/Containerfile` (SDK, NDK, Go, gomobile, JDK festgenagelt), Quellen eingehängt, Caches in benannten Volumes; CI nutzt dasselbe Image. Kein Emulator (OI-87) | Gleiche Umgebung lokal und in der CI; Emulator-Tests brauchen KVM | 12.4 |
+| Build | Container aus `tools/android/Containerfile` (SDK, NDK, Go, gomobile, JDK festgenagelt), Quellen eingehängt, Caches in benannten Volumes; CI nutzt dasselbe Image. Emulator-Tests (2026-11-24) in einem eigenen schlanken Image, Emulator und AOSP-Systemabbild per SHA-256 in einem Volume, lokal und im CI-Job `android-emulator` (OI-87) | Gleiche Umgebung lokal und in der CI; Emulator-Tests brauchen KVM, das die Ubuntu-Runner haben | 12.4 |
 
 ## 2026-11-23 (AP 3.5 Team)
 

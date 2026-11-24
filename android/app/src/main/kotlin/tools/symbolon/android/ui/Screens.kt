@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -37,13 +39,17 @@ import tools.symbolon.android.core.ItemDetail
 import tools.symbolon.android.core.ItemSummary
 import tools.symbolon.android.push.PushStatus
 
-/** The screens (German like the desktop UI). Accessibility: headings, a live region for messages, text buttons. */
+/**
+ * The screens (German like the desktop UI). Accessibility: headings, a live region for messages, text buttons, and
+ * buttons that repeat on a screen ("Kopieren", "Öffnen") say what they act on. The content keeps clear of the
+ * system bars, the display cutout and the keyboard (edge-to-edge is enforced from targetSdk 35).
+ */
 @Composable
 fun SymbolonScreens(vm: AppViewModel, deviceName: String, enablePush: () -> Unit = { vm.setPush(true) }) {
     val state by vm.state.collectAsState()
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 state.message?.let { Message(it, vm::dismissMessage) }
                 when (val s = state.screen) {
                     Screen.Loading -> Text("Symbolon wird geladen …")
@@ -155,7 +161,11 @@ private fun ItemRow(item: ItemSummary, vm: AppViewModel) {
             if (item.subtitle.isNotEmpty()) Text(item.subtitle, style = MaterialTheme.typography.bodySmall)
         }
         if (item.copyFieldId.isNotEmpty()) {
-            TextButton(onClick = { vm.copy(item.id, item.copyFieldId) }) { Text("Passwort kopieren") }
+            val title = item.title.ifEmpty { "(ohne Titel)" }
+            TextButton(
+                onClick = { vm.copy(item.id, item.copyFieldId) },
+                modifier = Modifier.semantics { contentDescription = "Passwort von $title kopieren" },
+            ) { Text("Passwort kopieren") }
         }
     }
     HorizontalDivider()
@@ -185,7 +195,10 @@ private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel) {
         items(item.urls.size) { i ->
             Row(Modifier.fillMaxWidth()) {
                 Text(item.urls[i], Modifier.weight(1f))
-                TextButton(onClick = { vm.openUrl(item.id, i) }) { Text("Öffnen") }
+                TextButton(
+                    onClick = { vm.openUrl(item.id, i) },
+                    modifier = Modifier.semantics { contentDescription = "${item.urls[i]} öffnen" },
+                ) { Text("Öffnen") }
             }
         }
         if (item.passkeyRpId.isNotEmpty()) item { Text("Passkey für ${item.passkeyRpId}") }
@@ -196,16 +209,24 @@ private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel) {
 
 @Composable
 private fun FieldRow(itemId: String, f: FieldView, revealed: String?, vm: AppViewModel) {
+    val name = f.label.ifEmpty { fieldName(f.kind) }
     Row(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
-            Text(f.label.ifEmpty { fieldName(f.kind) }, style = MaterialTheme.typography.labelMedium)
+            Text(name, style = MaterialTheme.typography.labelMedium)
             val text = if (f.concealed) revealed ?: "••••••••" else f.value
             Text(text, fontFamily = if (f.concealed) FontFamily.Monospace else FontFamily.Default)
         }
         if (f.concealed) {
-            TextButton(onClick = { vm.toggleReveal(f.id) }) { Text(if (revealed == null) "Anzeigen" else "Verbergen") }
+            val action = if (revealed == null) "Anzeigen" else "Verbergen"
+            TextButton(
+                onClick = { vm.toggleReveal(f.id) },
+                modifier = Modifier.semantics { contentDescription = "$name ${action.lowercase()}" },
+            ) { Text(action) }
         }
-        TextButton(onClick = { vm.copy(itemId, f.id) }) { Text("Kopieren") }
+        TextButton(
+            onClick = { vm.copy(itemId, f.id) },
+            modifier = Modifier.semantics { contentDescription = "$name kopieren" },
+        ) { Text("Kopieren") }
     }
 }
 

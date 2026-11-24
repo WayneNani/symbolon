@@ -77,7 +77,8 @@ passieren.
 ```sh
 make android-image                                   # einmal (oder nach Änderung des Containerfile)
 make android-aar                                     # Kern → android/app/libs/symbolon-core.aar
-make android-app                                     # Unit-Tests, Lint, Debug- und Release-APK
+make android-app                                     # Unit-Tests, Lint, Debug-, Release- und Test-APK
+make android-emulator-test                           # Instrumentation- und Smoke-Test (siehe „Emulator-Tests“)
 # aus einer Distrobox: PODMAN="distrobox-host-exec podman" an jedes make anhängen
 ```
 
@@ -87,7 +88,7 @@ make android-app                                     # Unit-Tests, Lint, Debug- 
   (Zeitstempel im Archiv). Ausgabe mit SHA-256.
 - `android-app`: prüft `gradle-wrapper.jar` (SHA-256 des von Gradle veröffentlichten Jars) und die festgenagelte
   Prüfsumme der Gradle-Distribution, dann `./gradlew --no-daemon --max-workers=2 testDebugUnitTest lintDebug
-  assembleDebug assembleRelease`.
+  assembleDebug assembleRelease assembleDebugAndroidTest`.
 - `android-verify`: schreibt `android/gradle/verification-metadata.xml` neu (SHA-256 jedes Artefakts), nach einer
   Änderung der Abhängigkeiten; den Diff prüfen.
 
@@ -101,7 +102,7 @@ die APKs sind unsigniert. Ein bitgenauer Vergleich zweier Builds ist noch nicht 
 
 ### Abhängigkeiten
 
-Nur aus Googles Maven-Repository und Maven Central, jede mit SHA-256 in `gradle/verification-metadata.xml` (332
+Nur aus Googles Maven-Repository und Maven Central, jede mit SHA-256 in `gradle/verification-metadata.xml` (403
 Komponenten mit Plugins, Lint und R8), Versionen mindestens zwei Wochen alt, Locking aller Konfigurationen
 (`app/gradle.lockfile`, `settings-gradle.lockfile`).
 
@@ -112,6 +113,7 @@ Komponenten mit Plugins, Lint und R8), Versionen mindestens zwei Wochen alt, Loc
 | Compose BOM 2026.09.00: `ui`, `foundation`, `material3` | Bildschirme; Material 3 für zugängliche Standard-Bedienelemente |
 | `androidx.credentials:credentials` 1.3.0 | Credential-Manager-Anbieter (`CredentialProviderService`, `PasswordCredentialEntry`, `PendingIntentHandler`); die Framework-Klassen allein bräuchten selbst gebaute Slices und Bundle-Schlüssel. Bewusst 1.3.0: ab 1.5 zieht die Bibliothek `androidx.biometric` und damit AppCompat, Fragment, DrawerLayout und eine zusätzliche Berechtigung `USE_FINGERPRINT` herein |
 | Test: `junit` 4.13.2, `kotlinx-coroutines-test` | JVM-Unit-Tests der ViewModels und des Autofill-Abgleichs |
+| Instrumentation-Test: Compose `ui-test-junit4` und `ui-test-junit4-accessibility` (aus dem BOM, bringt das Accessibility Test Framework 4.1.1 mit), `androidx.test:runner` 1.7.0, `androidx.test.ext:junit` 1.3.0, `espresso-core` 3.7.0 (Compose bringt 3.5.0 mit, das auf Android 17 an `InputManager.getInstance` scheitert); `ui-test-manifest` nur im Debug-APK | Compose-Tests auf dem Emulator mit den Barrierefreiheitsprüfungen (Gate G3). Nur im Test-APK; das ATF zieht dort AppCompat 1.1, Material 1.2 und Guava herein, die App bleibt ohne |
 
 Nicht verwendet: AppCompat, Fragment, `androidx.biometric` (die App nutzt `android.hardware.biometrics.BiometricPrompt`
 des Systems, ab API 30 mit Gerätesperre und CryptoObject), WebView, Firebase, Play Services, Analytics, Crash-Reporter,
@@ -222,11 +224,78 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus), Schalter im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
 
-**Nicht automatisiert** (kein Emulator im Container; KVM und die Last auf dem Entwicklungsrechner lassen
-Instrumentation-Tests derzeit nicht zu): Compose-UI-Tests, Espresso mit `AccessibilityChecks` (Gate G3), Tests auf
-einem echten Keystore. Barrierefreiheit ist im Code angelegt (Überschriften-Semantik, Live-Region für Meldungen,
-Textknöpfe mit sprechender Beschriftung, Standardgrößen von Material 3); die automatische Prüfung folgt mit den
-Emulator-Tests (OI-87).
+| Kotlin: Bildschirme, Fenster, Manifest | Instrumentation-Tests auf dem Emulator (`src/androidTest`, siehe unten) | `make android-emulator-test` |
+
+Unit-Tests und Compose-Tests teilen sich das Fake-Backend (`src/sharedTest`). Die Barrierefreiheitsprüfung (ATF)
+läuft mit Warnungen als Fehlern (`src/androidTest/…/ui/Accessibility.kt`).
+
+### Emulator-Tests (OI-87)
+
+```sh
+make android-app                                     # Debug-APK und Test-APK (assembleDebugAndroidTest)
+make android-emulator-image                          # einmal: debian 13 mit den Bibliotheken des Emulators
+make android-emulator-test                           # Emulator booten, Tests, Smoke-Test, Emulator beenden
+# aus einer Distrobox: PODMAN="distrobox-host-exec podman"; der Rechner braucht /dev/kvm
+```
+
+`tools/android/emulator.sh` läuft im Container aus `tools/android/Containerfile.emulator` (debian 13 per Digest,
+`curl`, `unzip` und die gemeinsamen Bibliotheken, die der Emulator auch ohne Fenster lädt: X11, XCB, PulseAudio,
+NSS; kein JDK, kein Go). Emulator 37.3.10, platform-tools 37.0.3 und das AOSP-Systemabbild
+`system-images;android-37.0;default;x86_64` Revision 6 (ohne Google-Dienste) lädt das Skript beim ersten Lauf
+direkt von `dl.google.com` und prüft jedes Archiv gegen eine festgenagelte SHA-256 (die SHA-1 aus Googles
+Repository-Manifest steht daneben und wurde beim Festnageln verglichen). Alles liegt im benannten Volume
+`symbolon-android-emu` (etwa 3,5 GiB), nicht im Image; entfernen mit `podman volume rm symbolon-android-emu`.
+
+Gedrosselt wie die Builds: zwei Kerne und 4 GiB für den Gast (`-cores 2 -memory 4096`; weniger hebt das
+android-37-Abbild selbst auf 4096 MB an), Container mit `--memory 6g --pids-limit 4096` (rootless Podman mit cgroups
+v2; ohne Controller `ANDROID_EMU_LIMITS=` setzen), `nice -n 10`, ohne Fenster, Ton, Boot-Animation und Snapshot; das
+AVD wird bei jedem Lauf neu angelegt (`-wipe-data`). Gerendert wird im Gast (`-gpu guest`): Mit
+`swiftshader_indirect` stürzt Emulator 37.3.10 ohne Fenster im Container nach dem Einrichten der Anzeige ab
+(Segfault); `SYMBOLON_EMU_GPU` wählt einen anderen Modus. Ergebnisse liegen in
+`android/app/build/emulator/` (Instrumentation-Ausgabe, Logcat, Bildschirmfotos, Emulator-Log). In der CI läuft
+dasselbe im Job `android-emulator` (Ubuntu-Runner mit KVM, die APKs aus dem Job `android`, Ergebnisse als Artefakt).
+
+Was läuft:
+
+| Test | Prüft |
+|---|---|
+| `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik. Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
+| `SecureWindowTest` (echter Kern) | `MainActivity` mit dem Go-Kern (gomobile, x86_64): der Kern öffnet seinen Speicher, der erste Bildschirm erscheint und besteht die Barrierefreiheitsprüfung; `FLAG_SECURE` auf dem Hauptfenster, auf `AutofillAuthActivity` und auf `CredentialActivity` (direkt nach `onCreate` gelesen); die erste Überschrift liegt unter der Statusleiste (Edge-to-Edge) |
+| `ManifestTest` | Autofill-Dienst und Credential-Manager-Anbieter sind deklariert und nur vom System bindbar (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`, Metadaten), exportiert sind genau Start-Aktivität, die beiden Dienste und der UnifiedPush-Empfänger, keine Sicherung, genau drei Berechtigungen |
+| Smoke-Test (adb) | App über die Start-Aktivität starten, Bildschirmfoto (`screencap`) muss ohne Status- und Navigationsleiste (die gehören dem System) vollständig schwarz sein (`FLAG_SECURE`), der Startbildschirm muss trotzdem im Barrierefreiheitsbaum stehen (`uiautomator dump`), ein Bildschirmfoto des Startbildschirms des Launchers als Gegenprobe darf nicht schwarz sein; Logcat beider Läufe ohne `FATAL EXCEPTION`, ANR, `Fatal signal` und ohne StrictMode-Verstoß (Debug-Builds protokollieren alle StrictMode-Verstöße, `SymbolonApp`) |
+
+Die Compose-Tests laufen in einer leeren `ComponentActivity` aus `ui-test-manifest`, die nur das Debug-APK enthält
+(dort per `src/debug/AndroidManifest.xml` nicht exportiert; das Release-APK ist unverändert). Mit dem
+Instrumentation-Argument `screenshots true` (setzt `emulator.sh`) legen sie jeden Bildschirm als PNG ab; die Bilder
+zeigen das Fake-Backend, nie echte Daten, und werden nicht eingecheckt.
+
+**Ergebnis** (2026-11-25, Emulator 37.3.10, Android 17 `CE2A.260420.051.A3`, x86_64, KVM): Boot in etwa 20 s,
+13 Instrumentation-Tests grün, Kaltstart der App etwa 0,5 s (`am start -W`), Bildschirmfoto der App bis auf
+Status- und Navigationsleiste vollständig schwarz, der Startbildschirm steht trotzdem im Barrierefreiheitsbaum, kein
+Absturz, keine ANR, kein StrictMode-Verstoß im Smoke-Lauf. Der ganze Lauf dauert mit Boot etwa zwei Minuten.
+Gefunden und behoben:
+
+- **Inhalt unter der Statusleiste**: Ab targetSdk 35 zeichnet Android jede App bis an den Rand; die Bildschirme
+  hatten nur 16 dp Abstand, die erste Überschrift lag unter der Statusleiste (y 32 px bei 48 px Leiste), Tastatur und
+  Navigationsleiste hätten Felder und Knöpfe verdeckt. Jetzt `safeDrawingPadding()` (Leisten, Kamera-Aussparung,
+  Tastatur); `SecureWindowTest.contentStaysClearOfTheSystemBars` prüft es.
+- **Gleich lautende Knöpfe**: Auf dem Eintrag hießen beide Kopier-Knöpfe für TalkBack nur „Kopieren“ (ATF
+  `DuplicateSpeakableTextCheck`); ebenso „Anzeigen“, „Öffnen“ und „Passwort kopieren“ in der Liste, sobald es mehrere
+  gibt. Jetzt mit Beschreibung („Passwort kopieren“, „Benutzername kopieren“, „Passwort von Mail kopieren“,
+  „https://… öffnen“). Die Tests werten ATF-Warnungen jetzt als Fehler (`strictAccessibility`), außer den
+  geschätzten Kontrastwarnungen: ATF hält dort den Rahmen der Material-3-Textfelder (#79747E, 4,33 : 1; für ein
+  Bedienelement reichen 3 : 1) für deren Text.
+- **Plattenzugriffe beim Start**: StrictMode meldete das Laden der nativen Bibliothek, das Anlegen des
+  No-Backup-Verzeichnisses und die Einstellungen in `SymbolonApp.onCreate` auf dem Hauptthread (zusammen etwa
+  50 ms). Sie sind dort nötig (jede Komponente braucht den Kern) und jetzt ausdrücklich erlaubt, damit jeder andere
+  Verstoß den Smoke-Test scheitern lässt.
+- **Espresso 3.5.0 auf Android 17**: Die von Compose mitgebrachte Version scheitert an `InputManager.getInstance`;
+  `espresso-core` 3.7.0 festgenagelt.
+
+**Weiterhin nicht automatisiert** (OI-87): Autofill und Credential Manager Ende zu Ende (ein Login-Formular in einer
+Test-App, Auswahl im Systemdialog), ein echter Keystore mit `BiometricPrompt` (auf dem Emulator ginge es mit einer
+Geräte-PIN und `adb shell locksettings`), Kopplung gegen einen Testserver: Der Kern spricht nur TLS und vertraut nur
+den System-CAs, ein Memserver unter 10.0.2.2 bräuchte also ein Zertifikat, dem das Systemabbild vertraut.
 
 ## Manuelle Prüfung
 

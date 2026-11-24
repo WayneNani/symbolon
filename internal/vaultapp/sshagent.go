@@ -363,6 +363,7 @@ type unlocker struct{ a *App }
 
 func (u unlocker) Unlock(ctx context.Context) bool {
 	u.a.cfg.OnSSH(true)
+	defer u.a.cfg.OnSSH(false) // balanced, like the confirmation dialog: the UI's attention ends with the prompt
 	return u.a.Unlock(ctx) == nil
 }
 

@@ -237,6 +237,14 @@ func TestSSHAgentUnlockOnDemand(t *testing.T) {
 	if <-c.sign(k) != 5 {
 		t.Fatal("signed without unlock")
 	}
+	// The unlock on demand asked for attention and gave it back (balanced OnSSH).
+	var calls []bool
+	for len(x.ssh) > 0 {
+		calls = append(calls, <-x.ssh)
+	}
+	if len(calls) != 2 || !calls[0] || calls[1] {
+		t.Fatalf("OnSSH calls %v, want [true false]", calls)
+	}
 	if x.app.LockState() != Locked {
 		t.Fatal("unlocked without the prompt")
 	}

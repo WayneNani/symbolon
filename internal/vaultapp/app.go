@@ -57,8 +57,8 @@ type Config struct {
 	// AgentSocket is the socket path of the SSH agent (spec/09 SA-10, AP 2.12); "" means the app runs no agent.
 	AgentSocket string
 	// OnSSH is called when the state of the SSH agent's dialog changes: attention is true when the agent needs the
-	// user (a confirmation dialog opened, a sign request waits for the unlock) and false when a dialog closed. It
-	// must not call back into the App synchronously.
+	// user (a confirmation dialog opened, a sign request waits for the unlock) and false when that dialog closed or
+	// the unlock ended (every true is followed by one false). It must not call back into the App synchronously.
 	OnSSH func(attention bool)
 	// Storage is the key storage the device registers (DV-2): logs.StorageHardware when the key store keeps the
 	// platform secret behind a hardware key with user authentication (Android Keystore, 07 §2.5), else ""

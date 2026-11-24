@@ -509,8 +509,8 @@ type desk struct {
 	dt    *fakeDesktop
 	locks []string
 	mu    stdsync.Mutex
-	sock  string        // the SSH agent's socket
-	ssh   chan struct{} // one value per OnSSH call
+	sock  string    // the SSH agent's socket
+	ssh   chan bool // one value per OnSSH call: its attention flag
 }
 
 func (w *world) desk() *desk {
@@ -519,13 +519,13 @@ func (w *world) desk() *desk {
 	w.t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
 	x := &desk{w: w, dir: filepath.Join(w.t.TempDir(), "symbolon-desktop"), store: newMemStore(),
 		clip: &fakeClipboard{}, dt: &fakeDesktop{}, sock: filepath.Join(sockDir, "s", "agent.sock"),
-		ssh: make(chan struct{}, 64)}
+		ssh: make(chan bool, 64)}
 	x.app = New(Config{Dir: x.dir, Store: x.store, Net: w.net, Clock: w.clock, Clipboard: x.clip, Desktop: x.dt,
 		Dialogs: x.dt, Platform: "linux", OnLock: func(s string) {
 			x.mu.Lock()
 			defer x.mu.Unlock()
 			x.locks = append(x.locks, s)
-		}, AgentSocket: x.sock, OnSSH: func(bool) { x.ssh <- struct{}{} }})
+		}, AgentSocket: x.sock, OnSSH: func(on bool) { x.ssh <- on }})
 	x.b = NewBindings(x.app)
 	w.t.Cleanup(x.app.Shutdown)
 	return x

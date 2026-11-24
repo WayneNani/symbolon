@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -140,4 +141,54 @@ func TestTransparency(t *testing.T) {
 	if n := len(must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg.GetCosignatures()); n != 1 {
 		t.Fatalf("%d co-signatures relayed", n)
 	}
+}
+
+// TestTransparencyStorageFailures: every database step of the transparency calls that fails ends the request with
+// Internal and returns nothing; a frontier that does not match the tree size too.
+func TestTransparencyStorageFailures(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+	anon := e.anonymous()
+	h := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
+	calls := map[string]func() error{
+		"head": func() error {
+			_, err := anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))
+			return err
+		},
+		"proof": func() error {
+			_, err := anon.tlog.GetConsistencyProof(ctx, req(&symbolonv1.GetConsistencyProofRequest{From: 1, To: 1}))
+			return err
+		},
+		"cosign": func() error {
+			_, err := anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{
+				Cosignature: cosign(testWitness, h.GetSize(), h.GetRoot(), uint64(time.Now().UnixNano()))}))
+			return err
+		},
+		"leaves": func() error {
+			_, err := alice.tlog.GetTreeLeaves(ctx, req(&symbolonv1.GetTreeLeavesRequest{Start: 0, End: 1}))
+			return err
+		},
+	}
+	for _, tc := range []struct {
+		table, role string
+		calls       []string
+	}{
+		{"tlog_tree", "app_owner", []string{"head", "proof", "cosign", "leaves"}},
+		{"tlog_cosignatures", "app_owner", []string{"head", "cosign"}},
+		{"tlog_leaves", "app_owner", []string{"proof", "cosign"}},
+		{"tlog_leaves", "app_rw", []string{"leaves"}},
+	} {
+		for _, name := range tc.calls {
+			if err := calls[name](); err != nil {
+				t.Fatalf("%s before the failure: %v", name, err)
+			}
+			restore := e.sabotage(tc.table, tc.role)
+			expect(t, tc.table+" "+name, calls[name](), connect.CodeInternal)
+			restore()
+		}
+	}
+	// A frontier that does not match the size (a corrupt tree).
+	e.exec("update app.tlog_tree set frontier = '{}'")
+	expect(t, "corrupt frontier", calls["head"](), connect.CodeInternal)
 }

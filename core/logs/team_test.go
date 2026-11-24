@@ -123,11 +123,15 @@ func TestTeamPolicy(t *testing.T) {
 	o := w.org()
 	if p := o.Policy(); p.ShareLinks != ShareLinksAllow || !p.Export || !p.BreachCheck || p.AdminAccess ||
 		p.MinClient != 1 || p.ShareLinkMaxDays != 30 || p.ShareLinkMaxViews != 100 || p.DeviceStorage != StorageAny ||
-		p.SSHConfirm || p.Supported() != nil {
+		p.SSHConfirm || p.Icons != IconsAllow || p.Supported() != nil {
 		t.Fatalf("default %+v", p)
 	}
 	want := &Policy{ShareLinks: ShareLinksPassword, ShareLinkMaxDays: 3, ShareLinkMaxViews: 2, MinClient: 1,
-		DeviceStorage: StorageHardware, SSHConfirm: true, BreachCheck: false, Export: false, AdminAccess: true}
+		DeviceStorage: StorageHardware, SSHConfirm: true, BreachCheck: false, Export: false, AdminAccess: true,
+		Icons: IconsForbid}
+	if b := want.Body(); !reflect.DeepEqual(b.Optional, []string{PolicyIcons}) {
+		t.Fatalf("optional %v: icons is the only key a writer lists (PO-4, 19 IC-4)", b.Optional)
+	}
 	set := w.quorum(TypeSetPolicy, want.Body(), 8, "alice", "bob")
 	ok0(t, o.Append(set))
 	got := o.Policy()
@@ -172,6 +176,9 @@ func TestTeamPolicyDecode(t *testing.T) {
 		{"breach_type", map[string]any{PolicyBreachCheck: "no"}, nil, "PO-3"},
 		{"export_type", map[string]any{PolicyExport: 0}, nil, "PO-3"},
 		{"admin_type", map[string]any{PolicyAdminAccess: nil}, nil, "PO-3"},
+		{"icons_type", map[string]any{PolicyIcons: true}, nil, "PO-3"},
+		{"icons_value", map[string]any{PolicyIcons: "ask"}, nil, "PO-3"},
+		{"icons_value_optional", map[string]any{PolicyIcons: "ask"}, []string{PolicyIcons}, "PO-3"},
 		{"optional_unsorted", map[string]any{"a": 1, "b": 2}, []string{"b", "a"}, "PO-4"},
 		{"optional_duplicate", map[string]any{"a": 1}, []string{"a", "a"}, "PO-4"},
 		{"optional_missing_key", big, []string{"a"}, "PO-4"},

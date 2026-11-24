@@ -320,6 +320,24 @@ survivors (`-diff main`, 42 mutants).
 - requestlink/requestlink.go:577 #377 ROR `subtle.ConstantTimeCompare(…) != 1` → `< 1` (`Submitter.Open`):
   `ConstantTimeCompare` returns only 0 or 1.
 
+### core/icons (AP 3.11, ids of 2026-11-24)
+
+`make gomutant GOMUTANT_DIRS=core/icons`: 98.4 % (504 mutants, 8 survivors, all equivalent). Guards that a later
+check would mirror are pinned by inputs only they refuse (a valid request or response padded to another length, an
+unknown key that sorts after the known ones so the decoder fills the struct first, a sealed file of another version,
+an origin with `:443`) and the size limits by allocation (`TestResponseGuards`, `TestCacheGuards`); the Punycode
+encoder by 81 vectors of Python's codec, one of which reaches the loop bound of `adapt` exactly.
+
+- icons/cache.go:111 #18 SBR, #31 ROR, 112 #32 SBR (`openIcons`): as health/cache.go above, a failed CAEAD yields a
+  nil plaintext, which the strict decoder rejects, so the file is discarded the same way.
+- icons/host.go:88 #197 ROR `RuneCountInString(s) == len(s)` → `>=` (`isASCII`): the rune count never exceeds the
+  byte count.
+- icons/host.go:170 #250 ROR `b > 0` → `!= 0` (`punycode`): `b` is a length.
+- icons/host.go:174 #254 ROR `h < len(runes)` → `!=` (`punycode`): `h` grows by one from `b ≤ len(runes)`.
+- icons/host.go:186 #278 ROR `h == b` → `<=` (`punycode`): `h` starts at `b` and only grows.
+- icons/wire.go:136 #445 ROR `len(b)%ResponseBlock != 0` → `> 0` (`DecodeResponse`): the remainder of a length is
+  never negative.
+
 ### core/crypto, import primitives (AP 3.7)
 
 `make gomutant GOMUTANT_DIRS=core/crypto` after AP 3.7: 97.7 % (2117 mutants, 49 survivors, of them 31 in the new files

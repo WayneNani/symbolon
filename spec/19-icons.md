@@ -103,8 +103,9 @@ icons in the CLI (none) and, for now, in the browser extension and the mobile ap
   cached. A host the response does not name has no icon ("none", cached as such).
 - IC-10 (client image check): `png` is at most `MaxPNG` (20 KiB) and starts with the PNG signature; it is decoded
   with Go's `image/png` after `DecodeConfig` confirmed exactly `Size` × `Size` (64 × 64) pixels, and re-encoded by
-  the client as an 8-bit RGBA PNG. Only the client's own encoding is cached and handed to the UI, so the bytes the
-  web view decodes were produced by the client's encoder from a 64 × 64 pixel array.
+  the client as an 8-bit PNG (truecolour, with alpha when a pixel is not opaque). Only the client's own encoding
+  is cached and handed to the UI, so the bytes the web view decodes were produced by the client's encoder from a
+  64 × 64 pixel array.
 
 ### 2.4 Cache, display, lock
 
@@ -113,14 +114,15 @@ icons in the CLI (none) and, for now, in the browser extension and the mobile ap
   CBOR(Icons))`, stored as `{v: 1, sealed}`.
 
   ```
-  Icons = { v: 1, on: bool, service: text, entries: [ { host: text, png: bytes, at: uint } ] }
-          # entries sorted by host, unique; png empty = "no icon"; service "" when off
+  Icons = { v: 1, service: text, entries: [ { host: text, png: bytes, at: uint } ] }
+          # service "" = icons off, else the origin as IC-5 normalises it; entries sorted by host, unique;
+          # png empty = "no icon"
   ```
 
   An entry with an icon is fresh while `now < at + IconTTL` (30 days), a "no icon" entry while
   `now < at + NoneTTL` (7 days); a stale entry is still shown until a refresh replaces it. When the file is written,
   entries of hosts that no current item has (IC-3) are dropped, so the file never keeps the host of a deleted item
-  or of a vault that left the device. At most `MaxCacheEntries` = 1024 entries and `MaxCacheFile` = 24 MiB; a file
+  or of a vault that left the device. At most `MaxCacheEntries` = 512 entries and `MaxCacheFile` = 12 MiB; a file
   that does not decode, open or validate is discarded as a whole (icons off, empty cache): it holds nothing that
   cannot be set again, and failing to off is the safe direction.
 - IC-12 (display): the desktop app hands the UI icons only through its bindings: for a list of item ids, the

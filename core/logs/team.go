@@ -11,8 +11,8 @@ import (
 // proposal relay (QU-5, QR-2…QR-6).
 
 // PolicyLevel is the policy level of this client (13 PO-5): the policy keys it knows and how it enforces them. A
-// policy whose min_client is higher is unsupported.
-const PolicyLevel = 1
+// policy whose min_client is higher is unsupported. Level 1 knows the keys up to admin_access, level 2 adds icons.
+const PolicyLevel = 2
 
 // ErrUnsupportedPolicy: the org's policy has a key this client does not know (not listed as optional) or requires a
 // higher client level (13 PO-4, PO-5). The org log stays valid; the org's vaults must not be used.
@@ -24,6 +24,8 @@ const (
 	ShareLinksPassword = "password"
 	ShareLinksForbid   = "forbid"
 	StorageAny         = "any"
+	IconsAllow         = "allow"
+	IconsForbid        = "forbid"
 )
 
 // Policy keys of v1 (13 PO-2).
@@ -37,6 +39,7 @@ const (
 	PolicyBreachCheck       = "breach_check"
 	PolicyExport            = "export"
 	PolicyAdminAccess       = "admin_access"
+	PolicyIcons             = "icons"
 )
 
 // Limits of the share-link keys (08: lifetime at most 30 days, at most 100 views).
@@ -57,13 +60,14 @@ type Policy struct {
 	BreachCheck       bool
 	Export            bool
 	AdminAccess       bool
+	Icons             string
 	Unknown           []string
 }
 
 // DefaultPolicy returns the policy of an org without set-policy (PO-1).
 func DefaultPolicy() *Policy {
 	return &Policy{ShareLinks: ShareLinksAllow, ShareLinkMaxDays: maxShareDays, ShareLinkMaxViews: maxShareViews,
-		MinClient: 1, DeviceStorage: StorageAny, BreachCheck: true, Export: true}
+		MinClient: 1, DeviceStorage: StorageAny, BreachCheck: true, Export: true, Icons: IconsAllow}
 }
 
 // Supported returns ErrUnsupportedPolicy if the policy has an unknown key outside "optional" (PO-4) or requires a
@@ -84,7 +88,9 @@ type SetPolicyBody struct {
 	Optional []string           `cbor:"optional"`
 }
 
-// Body returns the set-policy body that states every key of v1 with its value in p (Unknown is not written).
+// Body returns the set-policy body that states every key of v1 with its value in p (Unknown is not written). The
+// key icons is listed in optional: clients that do not know it predate website icons and send no icon requests, so
+// they may ignore it (13 PO-4, 19 IC-4).
 func (p *Policy) Body() SetPolicyBody {
 	m := map[string]RawCBOR{
 		PolicyShareLinks:        mustMarshal(p.ShareLinks),
@@ -96,8 +102,9 @@ func (p *Policy) Body() SetPolicyBody {
 		PolicyBreachCheck:       mustMarshal(p.BreachCheck),
 		PolicyExport:            mustMarshal(p.Export),
 		PolicyAdminAccess:       mustMarshal(p.AdminAccess),
+		PolicyIcons:             mustMarshal(p.Icons),
 	}
-	return SetPolicyBody{Policy: m, Optional: []string{}}
+	return SetPolicyBody{Policy: m, Optional: []string{PolicyIcons}}
 }
 
 // policyKey decodes the value of one known key into the policy; false if it violates the key's schema (PO-3).
@@ -117,6 +124,7 @@ var policyKeys = map[string]policyKey{
 	PolicyBreachCheck: func(r RawCBOR, p *Policy) bool { return decodeBool(r, &p.BreachCheck) },
 	PolicyExport:      func(r RawCBOR, p *Policy) bool { return decodeBool(r, &p.Export) },
 	PolicyAdminAccess: func(r RawCBOR, p *Policy) bool { return decodeBool(r, &p.AdminAccess) },
+	PolicyIcons:       func(r RawCBOR, p *Policy) bool { return decodeEnum(r, &p.Icons, IconsAllow, IconsForbid) },
 }
 
 func decodeBool(r RawCBOR, out *bool) bool { return cbor.Unmarshal(r, out) == nil }

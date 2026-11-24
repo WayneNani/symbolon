@@ -42,12 +42,8 @@ func (s *Store) DeleteAccessRequest(ctx context.Context, id Identity, vault, req
 func (s *Store) ListAccessRequests(ctx context.Context, id Identity, vault ID) ([]AccessRequest, error) {
 	var out []AccessRequest
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		var admin bool
-		if err := tx.QueryRow(ctx, "select app.may('vault.read') and app.access_admin($1)", uid(vault)).Scan(&admin); err != nil {
+		if _, err := tx.Exec(ctx, "select app.access_list_check($1)", uid(vault)); err != nil {
 			return err
-		}
-		if !admin {
-			return ErrForbidden
 		}
 		var err error
 		out, err = accessRows(ctx, tx, "where vault_id = $1", uid(vault))

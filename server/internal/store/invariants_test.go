@@ -71,7 +71,10 @@ var invariants = []struct{ name, sql string }{
 		          -- org proposal relay (spec/13 §2): writes with their own admin checks and limits, the bounded purge,
 		          -- the clean-up when a member leaves
 		          'put_org_proposal', 'put_org_approval', 'delete_org_proposal', 'purge_org_proposals',
-		          'org_member_left_relay'])
+		          'org_member_left_relay',
+		          -- access requests (spec/15 §4): store and delete with their own checks and limits, the bounded purge,
+		          -- the clean-up when an account is deleted
+		          'put_access_request', 'delete_access_request', 'purge_access_requests', 'access_requests_forget'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},

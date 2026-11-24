@@ -68,8 +68,24 @@ func TestHandlersWithoutSession(t *testing.T) {
 	s := &server{}
 	ctx := context.Background()
 	acct, vault, pair, mach, share, au := accountServer{s}, vaultServer{s}, pairingServer{s}, machineServer{s}, sharingServer{s}, authServer{s}
-	links, em := shareLinkServer{s}, emergencyServer{s}
+	links, em, ac := shareLinkServer{s}, emergencyServer{s}, accessServer{s}
 	for name, call := range map[string]func() error{
+		"PutAccessRequest": func() error {
+			_, err := ac.PutAccessRequest(ctx, rq(&v1.PutAccessRequestRequest{}))
+			return err
+		},
+		"ListAccessRequests": func() error {
+			_, err := ac.ListAccessRequests(ctx, rq(&v1.ListAccessRequestsRequest{}))
+			return err
+		},
+		"ListOwnAccessRequests": func() error {
+			_, err := ac.ListOwnAccessRequests(ctx, rq(&v1.ListOwnAccessRequestsRequest{}))
+			return err
+		},
+		"DeleteAccessRequest": func() error {
+			_, err := ac.DeleteAccessRequest(ctx, rq(&v1.DeleteAccessRequestRequest{}))
+			return err
+		},
 		"CreateEmergencySetup": func() error {
 			_, err := em.CreateEmergencySetup(ctx, rq(&v1.CreateEmergencySetupRequest{}))
 			return err

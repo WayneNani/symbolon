@@ -32,6 +32,19 @@ as $$
 $$;
 -- +goose StatementEnd
 
+-- Refuses (42501) a caller that may not list the requests of a vault: vault.read and mirror admin of the vault.
+-- +goose StatementBegin
+create function app.access_list_check(p_vault uuid) returns void
+language plpgsql stable set search_path = app, pg_temp
+as $$
+begin
+  if not (app.may('vault.read') and app.access_admin(p_vault)) then
+    raise exception using errcode = '42501', message = 'vault admins only';
+  end if;
+end
+$$;
+-- +goose StatementEnd
+
 -- Deletes at most 100 requests that are more than a day past their expiry.
 -- +goose StatementBegin
 create function app.purge_access_requests() returns integer
@@ -130,7 +143,7 @@ create policy app_rw_read on app.access_requests for select to app_rw
 
 grant select on app.access_requests to app_rw;
 grant execute on function
-  app.access_admin(uuid), app.put_access_request(uuid, uuid, bytea, timestamptz),
+  app.access_admin(uuid), app.access_list_check(uuid), app.put_access_request(uuid, uuid, bytea, timestamptz),
   app.delete_access_request(uuid, uuid)
 to app_rw;
 

@@ -4,7 +4,8 @@
 # The host keeps the gateway address on the bridge (DNS is enabled), so the reverse proxy on the host reaches the
 # server at its fixed address.
 #
-# Addresses: .1 gateway (host, reverse proxy), .2 symbolon-server, .3 symbolon-db (both fixed), .8-.15 for
+# Addresses: .1 gateway (host, reverse proxy), .2 symbolon-server, .3 symbolon-db (both fixed), .4 the optional
+# symbolon-mailer (fixed, pg_hba.conf), .8-.15 for
 # short-lived containers (symbolon-migrate, symbolon-admin), so they never take a fixed address.
 # Rootful Podman: /etc/containers/systemd/. The subnet is an example; pick one that is free on the host.
 

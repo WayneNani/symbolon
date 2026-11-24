@@ -234,10 +234,10 @@ einziger mit einem SMTP-Server.
    table inet symbolon_mail {
    	chain forward {
    		type filter hook forward priority filter - 10; policy accept;
-   		ip saddr 10.89.251.0/29 ip daddr 192.0.2.25 tcp dport 587 accept
-   		ip saddr 10.89.251.0/29 udp dport 53 accept
-   		ip saddr 10.89.251.0/29 ct state established,related accept
-   		ip saddr 10.89.251.0/29 drop
+   		ip saddr 10.89.252.0/29 ip daddr 192.0.2.25 tcp dport 587 accept
+   		ip saddr 10.89.252.0/29 udp dport 53 accept
+   		ip saddr 10.89.252.0/29 ct state established,related accept
+   		ip saddr 10.89.252.0/29 drop
    	}
    }
    ```

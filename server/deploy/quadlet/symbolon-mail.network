@@ -6,6 +6,6 @@ Description=Symbolon mailer egress (SMTP submission only)
 
 [Network]
 NetworkName=symbolon-mail
-Subnet=10.89.251.0/29
-Gateway=10.89.251.1
+Subnet=10.89.252.0/29
+Gateway=10.89.252.1
 IPv6=false

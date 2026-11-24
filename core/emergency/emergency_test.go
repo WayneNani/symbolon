@@ -263,6 +263,50 @@ func TestReleaseAndCombine(t *testing.T) {
 	is(t, err, ErrVetoed)
 }
 
+// TestCombineSubsets (EA-24): wrong, duplicate and unusable shares do not stop the combination while k correct
+// shares with distinct indices are among them; the first share of an index counts.
+func TestCombineSubsets(t *testing.T) {
+	s := newScene(t, 3, 5)
+	l := s.owner.log(t)
+	r, _ := s.request(t, 0)
+	sh := make([]Share, 5)
+	for i := range sh {
+		sh[i] = s.share(t, i)
+	}
+	wrong := func(x Share) Share {
+		y := append(crypto.Secret{}, x.Y...)
+		y[3] ^= 0x40
+		return Share{Index: x.Index, Y: y}
+	}
+	cases := map[string][]Share{
+		"wrong share first":        {sh[0], wrong(sh[1]), sh[2], sh[3]},
+		"two wrong, three good":    {wrong(sh[0]), sh[1], wrong(sh[2]), sh[3], sh[4]},
+		"duplicates and unusable":  {sh[0], sh[0], {Index: 0, Y: sh[1].Y}, {Index: 6, Y: sh[1].Y}, {Index: 2, Y: sh[1].Y[:31]}, sh[0], sh[2], sh[2], sh[4]},
+		"wrong share at the end":   {sh[0], sh[1], sh[2], wrong(sh[3])},
+		"good shares in any order": {sh[4], sh[2], sh[0]},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got, err := Combine(l, r, c)
+			ok(t, err)
+			if !bytes.Equal(got, s.secret) {
+				t.Fatal("wrong secret")
+			}
+		})
+	}
+	fail := map[string][]Share{
+		"k-1 good and a wrong one":       {sh[0], sh[1], wrong(sh[2])},
+		"k-1 good and duplicates":        {sh[0], sh[1], sh[1], sh[0]},
+		"first share of the index wrong": {sh[0], sh[1], wrong(sh[2]), sh[2]},
+	}
+	for name, c := range fail {
+		t.Run(name, func(t *testing.T) {
+			_, err := Combine(l, r, c)
+			is(t, err, ErrShares)
+		})
+	}
+}
+
 func TestErrorAndInvariant(t *testing.T) {
 	if ErrShares.Error() != string(ErrShares) {
 		t.Fatal("Error()")

@@ -395,6 +395,43 @@ func TestAttack_EA_SupersededRequester(t *testing.T) {
 	}
 }
 
+// TestAttack_EA_WrongRelease: a malicious trustee releases a wrong share (correctly sealed under its own index) and
+// the server serves it before the honest release, which it also serves twice. The requester's client combines
+// anyway: at most one share per index, and the k-subsets are tried until one derives the recorded authority (EA-24).
+// Without a second honest release the combination fails with emergency.ErrShares (availability only).
+func TestAttack_EA_WrongRelease(t *testing.T) {
+	s := newEmScene(t, 2, "t1", "t2", "t3", "t4")
+	n := s.n
+	t1, t2, t3 := s.trustees[0], s.trustees[1], s.trustees[2]
+	id := s.request(t, 0)
+	s.see(t, 2)
+	n.clock += emWait
+	sh, err := t2.em().ListEmergencyShares(n.ctx)
+	noErr(t, err)
+	req, err := emergency.ParseRequest(requestBytes(t, t1, id))
+	noErr(t, err)
+	bad := emergency.SealRelease(t2.d.Identity(), req, emergency.Share{Index: sh[0].Index,
+		Y: bytes.Repeat([]byte{0x5a}, emergency.SecretSize)}, t1.d.Identity().Bundle())
+	noErr(t, t2.em().PutEmergencyRelease(n.ctx, id, bad))
+	_, err = t1.e.CombineEmergency(n.ctx, t1.d, t1.em(), id)
+	wantAny(t, "own share and a wrong release", err, emergency.ErrShares)
+	noErr(t, t3.e.ApproveEmergency(n.ctx, t3.d, t3.em(), id))
+	wrongFirst := &evilEmergency{EmergencyTransport: t1.em(), releases: func(l []sync.EmergencyRelease) []sync.EmergencyRelease {
+		var out, good []sync.EmergencyRelease
+		for _, r := range l {
+			if r.Index == sh[0].Index {
+				out = append(out, r)
+			} else {
+				good = append(good, r, r)
+			}
+		}
+		return append(out, good...)
+	}}
+	act, err := t1.e.CombineEmergency(n.ctx, t1.d, wrongFirst, id)
+	noErr(t, err)
+	act.Secret.Wipe()
+}
+
 // forgeRequest signs a request for the owner's authority with x's identity in x's own name (x is not listed).
 func forgeRequest(t *testing.T, x *device, ol *logs.AccountLog, auth logs.ID) []byte {
 	t.Helper()

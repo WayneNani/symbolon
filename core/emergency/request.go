@@ -188,36 +188,68 @@ func OpenRelease(identities []*crypto.AuthorityKeys, r *Request, index uint64, s
 	return Share{}, ErrEnvelope
 }
 
-// Combine reconstructs S from the threshold's worth of shares (the first k of the given ones, distinct indices
-// of listed trustees) and checks it against the recorded emergency authority (EA-24): the derived kid must be the
-// recorded one. The binding tag is checked when the authority is used (account.JoinEmergency, AB-2).
+// Combine reconstructs S from the shares (EA-10, EA-24) and checks it against the recorded emergency authority:
+// the derived kid must be the recorded one. The binding tag is checked when the authority is used
+// (account.JoinEmergency, AB-2). Shares with an index outside 1…n or of the wrong size are skipped, and of several
+// shares with the same index only the first counts (callers pass their own share first). If there are more than k,
+// every k-subset is tried in order until one derives the recorded kid (at most C(16, 8) subsets): a duplicate or a
+// wrong share from a malicious trustee costs nothing while k correct shares are among them.
 func Combine(owner *logs.AccountLog, r *Request, shares []Share) (crypto.Secret, error) {
 	a, err := setup(owner, r.Authority)
 	if err != nil {
 		return nil, err
 	}
-	k := a.Emergency.Threshold
-	if uint64(len(shares)) < k {
+	parts := distinct(shares, uint64(len(a.Emergency.Trustees)))
+	k := int(a.Emergency.Threshold) //nolint:gosec // G115: AL-13 bounds it to 2…16
+	kid := a.Kid()
+	found := subsets(parts, k, make([]crypto.Share, 0, k), func(c []crypto.Share) crypto.Secret {
+		secret := must(crypto.CombineShares(c)) // k ≥ 2 distinct indices in 1…16, 32 bytes each
+		keys := must(crypto.DeriveAuthorityKeys(secret, r.Authority[:]))
+		if keys.Kid() != kid {
+			secret.Wipe()
+			return nil
+		}
+		return secret
+	})
+	if found == nil { // also fewer than k usable shares: no subset
 		return nil, ErrShares
 	}
-	parts := make([]crypto.Share, k)
-	for i := range parts {
-		s := shares[i]
-		if s.Index > uint64(len(a.Emergency.Trustees)) {
-			return nil, ErrShares
+	return found, nil
+}
+
+// distinct returns the usable shares: index in 1…n, SecretSize bytes, the first share of each index.
+func distinct(shares []Share, n uint64) []crypto.Share {
+	var out []crypto.Share
+	seen := map[uint64]bool{}
+	for _, s := range shares {
+		if s.Index == 0 {
+			continue
+		}
+		if s.Index > n {
+			continue
 		}
 		if len(s.Y) != SecretSize {
-			return nil, ErrShares
+			continue
 		}
-		parts[i] = crypto.Share{X: byte(s.Index), Y: s.Y}
+		if seen[s.Index] {
+			continue
+		}
+		seen[s.Index] = true
+		out = append(out, crypto.Share{X: byte(s.Index), Y: s.Y})
 	}
-	secret, err := crypto.CombineShares(parts) // index 0 and duplicate indices fail here
-	if err != nil {
-		return nil, ErrShares
+	return out
+}
+
+// subsets calls f with every k-subset of parts that extends pick, in lexicographic order, and returns the first
+// secret f returns (nil if none).
+func subsets(parts []crypto.Share, k int, pick []crypto.Share, f func([]crypto.Share) crypto.Secret) crypto.Secret {
+	if len(pick) == k {
+		return f(pick)
 	}
-	keys := must(crypto.DeriveAuthorityKeys(secret, r.Authority[:])) // 32 bytes
-	if keys.Kid() != a.Kid() {
-		return nil, ErrShares
+	for i := range parts {
+		if s := subsets(parts[i+1:], k, append(pick, parts[i]), f); s != nil {
+			return s
+		}
 	}
-	return secret, nil
+	return nil
 }

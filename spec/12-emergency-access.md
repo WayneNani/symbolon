@@ -150,9 +150,11 @@ server's `created_at` and the request's `time` never shorten it.
   releases addressed to its request: sender = an identity (current or superseded) of the listed trustee whose
   index the ctx names (validated from the trustee's `AccountRef`; the trustee may have rotated since it released),
   recipient = one of the requester's own identities (current or superseded: it may have rotated since the release),
-  exact ctx, at most one share per index; with its own share it needs
+  exact ctx, at most one share per index (the first that opens; its own share first); with its own share it needs
   `k − 1` releases. It combines `k` shares (EA-10), derives the authority keys and requires the recorded kid and the
-  binding tag (AB-2) of the active emergency authority; a wrong result means a trustee released a wrong share
+  binding tag (AB-2) of the active emergency authority. With more than `k` shares it tries every `k`-subset in order
+  (at most `C(16, 8)`) until one derives the recorded kid, so a wrong or duplicate release of a malicious trustee
+  does not block an activation for which `k` correct shares are present; only when no subset matches does it fail
   (`emergency.ErrShares`, availability only).
 - EA-25 (activation): with the derived authority the client proceeds as recovery with a code (05 §4 steps 2–9): it
   fetches the account log and the emergency authority's AK envelope, opens it (AK-3), signs in with the emergency
@@ -188,7 +190,7 @@ server's `created_at` and the request's `time` never shorten it.
 | E5 | Replay of a request or release into another setup or request | ctx binds authority id, entry hash and `request_hash` (EA-6, EA-13, EA-19) | unit tests |
 | E6 | Server holds shares | Never: shares travel only as SC to trustee identities (EA-6, EA-7) | M9 S2 |
 | E7 | `k = 1` | Forbidden (EA-2, AL-13): a single trustee is key escrow (review H3) | M9 S1 |
-| E8 | A malicious trustee releases a wrong share | Kid and bind check after combination (EA-24); availability only | unit tests |
+| E8 | A malicious trustee releases a wrong share | Kid and bind check after combination; the other `k`-subsets are tried (EA-24); availability only while fewer than `k` correct shares are present | unit tests; harness `TestAttack_EA_WrongRelease` |
 | E9 | `k` trustees collude | By design: the threshold is the trust assumption; the waiting period protects honest trustees from being rushed and gives the owner time; activation is visible (EA-22) | – |
 | E10 | A stolen device or code sets up emergency access for attacker accounts | As any authority addition (05 §4 "a stolen code is a full authority"); notified (AL-11) | – |
 | E11 | A trustee's identity key leaks after the trustee rotated; the attacker requests in its name at the old position | The request must be signed by the requester's current identity (EA-30); releases go to the current identity (EA-19). Accepting a superseded trustee identity as the sender of a release (EA-24) grants nothing: a release carries only that trustee's share, and a wrong one costs availability only | M9 Q2, L3, S5; harness `TestAttack_EA_SupersededRequester` |

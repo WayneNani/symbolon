@@ -311,7 +311,8 @@ type EmergencyActivation struct {
 
 // CombineEmergency combines the holder's own share with the releases of its own request (EA-24): each release must
 // come from the listed trustee whose index it carries (validated from the record's AccountRef, any of its
-// identities) and open with one of the holder's identities; the result must derive the recorded authority.
+// identities) and open with one of the holder's identities; Combine keeps one share per index (its own first) and
+// tries the k-subsets until one derives the recorded authority.
 func (e *Engine) CombineEmergency(ctx context.Context, d *account.Device, et EmergencyTransport, id ID) (
 	*EmergencyActivation, error) {
 	r, err := e.findRequest(ctx, et, id, true)

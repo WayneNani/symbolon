@@ -1,0 +1,295 @@
+(* ======================================================================
+   M13  Vault- and org-log fork resolution (spec: 03 FR-6…FR-10, VL-10, OL-8; 05 §5.1; 07 CS-16;
+        open issues OI-16 and OI-65)
+   ======================================================================
+
+   Part 1 (FR-7, FR-8): resolution of a vault-log fork by an admin.
+
+   Setting. A client C has validated its own branch A of a vault log and keeps it in its copy (07
+   CS-16). The server forked the log at seq f = 1 and serves C a candidate branch B that carries a
+   `resolve-fork`. C switches to B only through FR-8 (the user accepts on C, the client checks B
+   against A). The org-log rules are the same with a quorum in place of one admin; the model has
+   one admin per decision (threshold 1), which is the case M3a does not already cover.
+
+   Principals of the common prefix (seq 0, head hP), the client's knowledge of them is the private
+   constructor cert(kid, role after f - 1, role at A's head):
+     H   admin, honest (the resolver)                 admin  / admin
+     X   admin, revoked on A after the fork, leaked   admin  / none   (rights reduced on A)
+     C   reader, honest (the client)                  read   / read
+   Branch A (C's copy): a1 = revoke(X) at seq 1 by H (benign for H's later view: the server can
+     withhold it from H, as in F3).
+   Branch B (served, bounded shape):
+     b1  any entry at seq 1             signer admin after seq 0 (a grant: its principal gets the
+                                        TKs of the resolver's rotation)
+     b2  resolve-fork(abandoned)        seq 2, signer admin on B
+     b3  revoke(v1)                     seq 3, signer admin on B, not the revoked one
+     b4  rotate(tk_commit)              seq 4, signer admin on B; the new TK is sealed to every
+                                        principal active after b3 except the signer
+   After the switch C opens the TK envelope of b4 addressed to it (VL-6: sender = b4's signer,
+   ctx names vault, epoch, principal; tk_commit). A TK it adopts must be secret.
+
+   Honest behaviour (resolver, 05 §5.1): the user resolves on H's device, keeps the branch the
+   server shows H (any b1 the attacker chooses) and abandons the other branch's entry at seq 1 as
+   shown (conservative). The reductions it carries over are those the user confirms (attacker-
+   chosen, never H itself). Then H rotates with a fresh TK, sealed to every principal active after
+   the revocation except itself. H resolves once (convergence, below).
+
+   Client modes
+     m_fix     03 FR-8: (i) the resolve-fork abandons exactly A's entry at f; (ii) its signer is an
+               admin after f - 1 and at A's head; (iii) no entry of B from f on is signed by a
+               principal whose rights A reduced; (iv) no principal whose rights A reduced has more
+               rights on B than at A's head in the state after the first rotate after the
+               resolve-fork (carry-over).
+     m_nocarry (i)-(iii) without (iv): the analogue of F3.
+     m_notail  (i), (ii), (iv) without (iii): an entry of the revoked admin on B (a grant to an
+               attacker principal, which the resolver keeps) stands.
+     m_auth    only the generic validation of B (every signer an admin on B): a client that
+               switches to any valid branch carrying a resolve-fork.
+
+   Part 2 (FR-9, OI-65): dropping the own abandoned suffix after an account-log switch.
+
+   Setting. Client D (account owner, admin of the vault) switched its account log (03 FR-5) at
+   account fork point g. Its vault-log copy holds the common prefix (head hP) and a suffix: d1 at
+   seq 1 signed by the own identity of the abandoned account branch (a re-anchoring, AN-2), and
+   d2 at seq 2 = revoke(M) signed by the honest admin H2 (the server showed H2 D's branch; the
+   attacker chooses whether and where H2 signs). The served vault log diverges at seq 1. D drops
+   its suffix without a resolution entry only under FR-9.
+     m_fix     FR-9: every dropped entry is signed only by the own account with a signer position
+               on the abandoned account branch (account seq >= g).
+     m_loose   drops the whole suffix once its first entry is an own entry of the abandoned
+               branch.
+   Property: D never drops an entry another principal signed (a removal by H2 cannot be undone by
+   an account switch).
+
+   Abstractions
+     - Signatures, SC, kid as in M3b/M4; entries are tuples (label, vault, seq, prev, type, body);
+       the prefix is the public constant head hP.
+     - The replay of B is abstracted to the signer conditions above; B's own state changes by b1
+       are not modelled (b1 cannot make a new admin: it is signed by H, who signs nothing but its
+       resolution, or by X, which (iii) refuses in m_fix and m_nocarry; m_auth already fails).
+     - The own identity of the abandoned account branch is the private constant idA; the client's
+       knowledge that its signer position lies on the abandoned branch is the private constructor
+       ab(kid). The current own identity on the kept branch does not sign the dropped suffix.
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+type dkey.  type ekey.
+
+fun H(bitstring): bitstring.
+fun kid(pkey, ekey): bitstring.
+
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring, bitstring): bitstring.
+reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
+
+(* the client's validated knowledge of a prefix principal: kid, role after f - 1, role at A's head *)
+fun cert(bitstring, bitstring, bitstring): bitstring [private].
+reduc forall k: bitstring, rp: bitstring, ra: bitstring; uncert(cert(k, rp, ra)) = (k, rp, ra).
+(* the client's knowledge that a signer kid is the own identity on the abandoned account branch *)
+fun ab(bitstring): bitstring [private].
+reduc forall k: bitstring; unab(ab(k)) = k.
+
+const l_sc, l_log, l_tkc, op_tk: bitstring.
+const t_any, t_grant, t_resolve, t_revoke, t_rotate, t_anchor: bitstring.
+const seq1, seq2, seq3, seq4: bitstring.
+const r_admin, r_read, r_none: bitstring.
+const m_fix, m_nocarry, m_notail, m_auth, m_loose: bitstring.
+const ba1: bitstring.
+free vault, hP, epoch1: bitstring.
+
+free skH: skey [private].  free dkH: dkey [private].
+free skX: skey [private].  free dkX: dkey [private].
+free skC: skey [private].  free dkC: dkey [private].
+free skH2: skey [private]. free dkH2: dkey [private].
+free skA: skey [private].  free dkA: dkey [private].      (* own identity, abandoned account branch *)
+free skM: skey [private].  free dkM: dkey [private].
+
+letfun kH()  = kid(spk(skH), epk(dkH)).
+letfun kX()  = kid(spk(skX), epk(dkX)).
+letfun kC()  = kid(spk(skC), epk(dkC)).
+letfun kH2() = kid(spk(skH2), epk(dkH2)).
+letfun kA()  = kid(spk(skA), epk(dkA)).
+letfun kM()  = kid(spk(skM), epk(dkM)).
+
+(* A's entry at the fork point: revoke(X) by H *)
+letfun a1() = (l_log, vault, seq1, hP, t_revoke, kX()).
+letfun ha1() = H(a1()).
+
+(* ---------- SC (A8), as in M2/M4 ---------- *)
+letfun sc_seal(skS: skey, kidS: bitstring, ekR: ekey, kidR: bitstring, ctx: bitstring, payload: bitstring) =
+  new r: bitstring;
+  let s = sign(skS, (l_sc, ctx, kidS, kidR, H(payload))) in
+  (kidS, kidR, ctx, hpke(ekR, (l_sc, H((ctx, kidS, kidR))), H(ctx), (payload, s), r)).
+
+letfun sc_open(dkR: dkey, kidR: bitstring, spkS: pkey, ekS: ekey, ctx: bitstring, env: bitstring) =
+  let (kidS: bitstring, =kidR, =ctx, ct: bitstring) = env in
+  if kidS = kid(spkS, ekS) then
+  let (payload: bitstring, s: bitstring) = hpke_open(dkR, (l_sc, H((ctx, kidS, kidR))), H(ctx), ct) in
+  if verify(s, spkS, (l_sc, ctx, kidS, kidR, H(payload))) = true then
+  payload.
+
+(* ---------- events ---------- *)
+event HonestResolve(bitstring, bitstring).   (* (resolve-fork, kept prefix) signed by the honest admin H *)
+event Accept(bitstring, bitstring, bitstring). (* (mode, resolve-fork, kept prefix) C switched to B *)
+event Active(bitstring, bitstring).          (* (mode, kid reduced on A that is active on B at the rotate) *)
+event AdoptTK(bitstring, bitstring).         (* (mode, TK C adopted from B's rotate) *)
+event Drop(bitstring, bitstring).            (* (mode, signer kid of an entry D dropped) *)
+
+(* EXPECT: RESULT event(Accept(m_fix, => true *)
+(* EXPECT: not event(Active(m_fix, => true *)
+(* EXPECT: not (event(AdoptTK(m_fix, => true *)
+(* EXPECT: not event(AdoptTK(m_fix, => false *)               (* reachability: an honest resolution is adopted *)
+(* EXPECT: RESULT event(Accept(m_nocarry, => true *)
+(* EXPECT: not event(Active(m_nocarry, => false *)            (* F3 analogue: the removal is undone *)
+(* EXPECT: not (event(AdoptTK(m_nocarry, => false *)
+(* EXPECT: RESULT event(Accept(m_notail, => true *)
+(* EXPECT: not (event(AdoptTK(m_notail, => false *)             (* a grant by the revoked admin stands *)
+(* EXPECT: RESULT event(Accept(m_auth, => false *)             (* a revoked admin resolves on its own *)
+(* EXPECT: not (event(AdoptTK(m_auth, => false *)
+(* EXPECT: RESULT event(Drop(m_fix, => true *)
+(* EXPECT: RESULT event(Drop(m_loose, => false *)              (* another admin's revoke is dropped *)
+(* EXPECT: not event(Drop(m_fix, => false *)                  (* reachability: the own suffix is dropped *)
+query r: bitstring, hb: bitstring, k: bitstring, t: bitstring;
+  event(Accept(m_fix, r, hb)) ==> event(HonestResolve(r, hb));
+  event(Active(m_fix, k));
+  event(AdoptTK(m_fix, t)) && attacker(t);
+  event(AdoptTK(m_fix, t));
+  event(Accept(m_nocarry, r, hb)) ==> event(HonestResolve(r, hb));
+  event(Active(m_nocarry, k));
+  event(AdoptTK(m_nocarry, t)) && attacker(t);
+  event(Accept(m_notail, r, hb)) ==> event(HonestResolve(r, hb));
+  event(AdoptTK(m_notail, t)) && attacker(t);
+  event(Accept(m_auth, r, hb)) ==> event(HonestResolve(r, hb));
+  event(AdoptTK(m_auth, t)) && attacker(t);
+  event(Drop(m_fix, k)) ==> k = kid(spk(skA), epk(dkA));
+  event(Drop(m_loose, k)) ==> k = kid(spk(skA), epk(dkA));
+  event(Drop(m_fix, k)).
+
+(* ---------- H's own benign entries at seq 1 (on the branch the server keeps) ---------- *)
+let HB1 =
+  ! new n: bitstring;
+    let b1 = (l_log, vault, seq1, hP, t_any, n) in
+    out(c, (b1, sign(skH, b1))).
+
+(* ---------- honest resolution on H's device (05 §5.1), once ---------- *)
+let Resolver =
+  (* the entry at seq 1 of the branch the server shows H, and the other branch's entry at seq 1 *)
+  in(c, (b1: bitstring, hA: bitstring));
+  if hA <> H(b1) then
+  let rf = (l_log, vault, seq2, H(b1), t_resolve, (seq1, hA)) in
+  event HonestResolve(rf, H(b1));
+  out(c, sign(skH, rf));
+  (* the reduction the user confirms (attacker-chosen, never H) *)
+  in(c, v1: bitstring);
+  if v1 <> kH() then
+  let b3 = (l_log, vault, seq3, H(rf), t_revoke, v1) in
+  out(c, sign(skH, b3));
+  new tk: bitstring;
+  let b4 = (l_log, vault, seq4, H(b3), t_rotate, H((l_tkc, vault, epoch1, tk))) in
+  out(c, sign(skH, b4));
+  let ctx = (op_tk, vault, epoch1) in
+  ( (if v1 <> kC() then out(c, sc_seal(skH, kH(), epk(dkC), kC(), (ctx, kC()), tk)))
+  | (if v1 <> kX() then out(c, sc_seal(skH, kH(), epk(dkX), kX(), (ctx, kX()), tk)))
+  | (* a principal that b1 granted (on the branch H keeps) *)
+    (let (=l_log, =vault, =seq1, =hP, =t_grant, (spkG: pkey, ekG: ekey)) = b1 in
+     let kG = kid(spkG, ekG) in
+     if v1 <> kG then out(c, sc_seal(skH, kH(), ekG, kG, (ctx, kG), tk))) ).
+
+(* ---------- client C: its copy is A; it validates a served branch B under FR-8 (mode) ---------- *)
+let Client(mode: bitstring) =
+  (* b1 at seq 1: signer an admin after seq 0 *)
+  in(c, (b1: bitstring, sg1: bitstring, spk1: pkey, ek1: ekey, ct1: bitstring));
+  let s1 = kid(spk1, ek1) in
+  let (=s1, rp1: bitstring, ra1: bitstring) = uncert(ct1) in
+  if rp1 = r_admin then
+  if mode = m_auth || mode = m_notail || ra1 = rp1 then                (* (iii) *)
+  if verify(sg1, spk1, b1) = true then
+  let (=l_log, =vault, =seq1, =hP, t1: bitstring, x1: bitstring) = b1 in
+  if H(b1) <> ha1() then                                               (* a fork at seq 1 *)
+  (* b2: resolve-fork *)
+  in(c, (b2: bitstring, sg2: bitstring, spk2: pkey, ek2: ekey, ct2: bitstring));
+  let s2 = kid(spk2, ek2) in
+  let (=s2, rp2: bitstring, ra2: bitstring) = uncert(ct2) in
+  if rp2 = r_admin then                                                (* admin on B *)
+  if mode = m_auth || ra2 = r_admin then                               (* (ii), (iii) *)
+  if verify(sg2, spk2, b2) = true then
+  let (=l_log, =vault, =seq2, =H(b1), =t_resolve, (sab: bitstring, hab: bitstring)) = b2 in
+  if sab = seq1 then
+  if mode = m_auth || hab = ha1() then                                 (* (i) *)
+  (* b3: revoke(v1) *)
+  in(c, (b3: bitstring, sg3: bitstring, spk3: pkey, ek3: ekey, ct3: bitstring));
+  let s3 = kid(spk3, ek3) in
+  let (=s3, rp3: bitstring, ra3: bitstring) = uncert(ct3) in
+  if rp3 = r_admin then
+  if mode = m_auth || mode = m_notail || ra3 = rp3 then                (* (iii) *)
+  if verify(sg3, spk3, b3) = true then
+  let (=l_log, =vault, =seq3, =H(b2), =t_revoke, v1: bitstring) = b3 in
+  if s3 <> v1 then
+  if mode <> m_fix || v1 = kX() then                                   (* (iv): carry-over at the rotate *)
+  (* b4: rotate *)
+  in(c, (b4: bitstring, sg4: bitstring, spk4: pkey, ek4: ekey, ct4: bitstring));
+  let s4 = kid(spk4, ek4) in
+  let (=s4, rp4: bitstring, ra4: bitstring) = uncert(ct4) in
+  if rp4 = r_admin then
+  if s4 <> v1 then
+  if mode = m_auth || mode = m_notail || ra4 = rp4 then                (* (iii) *)
+  if verify(sg4, spk4, b4) = true then
+  let (=l_log, =vault, =seq4, =H(b3), =t_rotate, tkc: bitstring) = b4 in
+  event Accept(mode, b2, H(b1));
+  ( (if v1 <> kX() then event Active(mode, kX()))
+  | ( in(c, env: bitstring);
+      let tk = sc_open(dkC, kC(), spk4, ek4, ((op_tk, vault, epoch1), kC()), env) in
+      if H((l_tkc, vault, epoch1, tk)) = tkc then
+      event AdoptTK(mode, tk) ) ).
+
+(* ---------- honest admin H2: signs revoke(M) on whatever prefix the server shows it ---------- *)
+let H2 =
+  ! in(c, (s: bitstring, p: bitstring));
+    out(c, sign(skH2, (l_log, vault, s, p, t_revoke, kM()))).
+
+(* ---------- honest own device on the abandoned account branch: re-anchors at seq 1 ---------- *)
+let OwnA =
+  let d1 = (l_log, vault, seq1, hP, t_anchor, ba1) in
+  out(c, (d1, sign(skA, d1)));
+  ! in(c, x: bitstring);                                (* a further own entry on top of it *)
+    out(c, sign(skA, (l_log, vault, seq2, H(d1), t_anchor, x))).
+
+(* ---------- client D after the account switch: copy = prefix + d1 + d2; drops under FR-9 ---------- *)
+let Dropper(mode: bitstring) =
+  (* the copy: d1 and d2 as validated before the account switch (signatures checked then) *)
+  in(c, (d1: bitstring, sg1: bitstring, spk1: pkey, ek1: ekey));
+  if verify(sg1, spk1, d1) = true then
+  let (=l_log, =vault, =seq1, =hP, t1: bitstring, x1: bitstring) = d1 in
+  in(c, (d2: bitstring, sg2: bitstring, spk2: pkey, ek2: ekey));
+  if verify(sg2, spk2, d2) = true then
+  let (=l_log, =vault, =seq2, =H(d1), t2: bitstring, x2: bitstring) = d2 in
+  let k1 = kid(spk1, ek1) in
+  let k2 = kid(spk2, ek2) in
+  if k1 = kA() || k1 = kH2() then                       (* signers D accepted: admins of the prefix *)
+  if k2 = kA() || k2 = kH2() then
+  (* the served log diverges at seq 1; the first dropped entry must be an own abandoned one *)
+  in(c, w1: bitstring);
+  if unab(w1) = k1 then
+  if mode = m_loose then
+    ( event Drop(mode, k1) | event Drop(mode, k2) )
+  else
+  in(c, w2: bitstring);
+  if unab(w2) = k2 then
+  ( event Drop(mode, k1) | event Drop(mode, k2) ).
+
+process
+  out(c, ((spk(skH), epk(dkH)), (spk(skX), epk(dkX)), (spk(skC), epk(dkC)),
+          (spk(skH2), epk(dkH2)), (spk(skA), epk(dkA)), (spk(skM), epk(dkM))));
+  out(c, (cert(kH(), r_admin, r_admin), cert(kX(), r_admin, r_none), cert(kC(), r_read, r_read)));
+  out(c, ab(kA()));
+  out(c, (skX, dkX));                                    (* the admin revoked on A is compromised *)
+  ( HB1 | Resolver | (! Client(m_fix)) | (! Client(m_nocarry)) | (! Client(m_notail)) | (! Client(m_auth))
+  | H2 | OwnA | (! Dropper(m_fix)) | (! Dropper(m_loose)) )

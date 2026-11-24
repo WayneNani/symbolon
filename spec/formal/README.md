@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -42,6 +42,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M10 | Browser extension: pairing with typed codes, encrypted sessions with counters (14 BX-10…BX-15, AP 2.4) | `m10-browser-pairing.pv` | done, all properties proved; **finding F4** while modelling: with one code (extension → app) the extension pairs with a squatter of the host or socket (S5); fixed by the second code `code_a` (BX-12); sanity attacks S1–S5 found as expected |
 | M11 | Break-glass: pre-authorised grant, waiting period on the releasing admin's clock, veto (15 §3, AP 3.10) | `m11-break-glass.pv` | done, all properties proved (request and setup authenticity, no early release, veto per decision); withheld veto kept as the stated limit (L1); sanity attacks S1, S2 found as expected |
 | M12 | Email confirmation of share and request links: sealed address, code gate, mailer (18 §10, 08, OI-17) | `m12-mail-confirmation.pv` | done, all properties proved (secrecy unchanged against server, mailer and mail provider; a leaked link alone and a compromised mailbox alone are not enough at an honest server; a link holder never learns the address); the server learning the address with a code request kept as the stated limit (L1); sanity attacks S1–S5 found as expected |
+| M13 | Vault- and org-log fork resolution, dropping the own abandoned suffix after an account switch (03 FR-6…FR-10, 05 §5.1, OI-16, OI-65) | `m13-log-fork-resolution.pv` | done, all properties proved (only an authorised resolution is accepted, clients converge on the resolver's branch, no removal undone, TK secret after the switch, an account switch drops only own entries of the abandoned branch); sanity attacks S1–S4 found as expected |
 
 ## Common abstractions and why they are adequate
 
@@ -471,6 +472,37 @@ codes per link, 10 codes per link, per owner and global caps) are not modelled b
 count; W1 shows that guessing stays online, where MC-8 bounds it to 5 tries per link (5 × 10⁻⁶). The mailer's
 per-address limits (MC-13) bound mail volume, not secrecy, and are tested in `server/internal/mailer`. Not modelled:
 SMTP and its TLS (MC-14), the template (MC-11), the page itself (R10).
+
+## M13 — vault- and org-log fork resolution (`m13-log-fork-resolution.pv`)
+
+Protocol as in 03 FR-7/FR-8 and 05 §5.1 (part 1) and 03 FR-9 (part 2, OI-65). Part 1: client C holds its branch A of
+a vault log in its copy (07 CS-16): at the fork point seq 1 the honest admin H revoked admin X, whose keys the server
+holds. The server serves C a branch B with a bounded shape: an entry at seq 1 (signed by an admin after seq 0; a grant
+gives its principal the TKs of the resolver's rotation), a `resolve-fork`, a `revoke` and a `rotate`. The honest
+resolver H resolves once on whatever branch the server shows it and carries over only the reductions the user
+confirms (attacker-chosen: the server may have withheld A's revoke from H, as in F3), then rotates with a fresh TK.
+After switching, C adopts the TK of B's rotate from the envelope addressed to it. The client's knowledge of the
+prefix principals (role after f − 1 and at A's head) is a private constructor, as in M3b. Org logs follow the same
+rules with a quorum (QU-2, proved in M3a) instead of one admin. Part 2: device D switched its account log (FR-5); its
+vault-log copy holds an own re-anchoring signed with the identity of the abandoned account branch and, on top of it,
+an entry the attacker may obtain from the honest admin H2 (a revoke). The served log diverges at seq 1.
+
+| ID | Query | Result |
+|---|---|---|
+| V1 | `Accept(m_fix, r, hb) ==> HonestResolve(r, hb)`: a client switches only to a resolution an admin authorised on both branches signed, and to the kept prefix that admin signed it on (convergence: every client that accepts it holds the same branch up to it) | true |
+| V2 | `not Active(m_fix, X)`: no principal whose rights the abandoned branch reduced is active on the accepted branch at the rotation (no removal undone) | true |
+| V3 | `AdoptTK(m_fix, t) && attacker(t)`: the TK a client adopts after the switch stays secret | true (secret) |
+| D1 | `Drop(m_fix, k) ==> k = own abandoned identity`: an account switch drops only entries the own account signed on the abandoned account branch | true |
+| S1 | sanity: without the carry-over check (iv) the revoked admin stays active and learns the TK (F3 analogue) | false (attack, as expected) |
+| S2 | sanity: without the tail check (iii) a grant by the revoked admin on B stands and its principal learns the TK | false (attack, as expected) |
+| S3 | sanity: a client that switches to any valid branch with a `resolve-fork` accepts one signed by the revoked admin, who also learns the TK | false (attack, as expected) |
+| S4 | sanity: dropping the whole suffix after an own abandoned entry drops another admin's revoke | false (attack, as expected) |
+| R1 | reachability: an honest resolution is adopted; the own suffix is dropped | reachable |
+
+Not modelled: replay of the whole branches (the conditions are applied to the abstracted signers; the generic
+validation of 03 §2 is M3a), quorums above one (M3a), several forks and resolutions in a row, heads (FR-10 drops
+the head state of a switched vault; their rules are M5/M8), withholding of the resolution (denial of service,
+FR-11).
 
 ## Findings
 

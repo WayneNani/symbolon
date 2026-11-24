@@ -184,6 +184,32 @@ A stolen code is a full authority: it can add a device and remove all others. Th
    their user accepts the resolution on that device and the conditions of FR-5 hold against their own copy (a
    resolution signed by an authority removed on their branch, or carrying entries of such an authority, is refused).
 
+### 5.1 Vault- and org-log fork resolution (03 FR-6…FR-11, OI-16)
+
+1. A member's client detects a fork of a vault or org log (FR-6) and stops using the log. `symbolon vault fork
+   <vault>` (`symbolon org fork <org>`) shows the first differing seq `f`, both entries with their signer accounts
+   and the heads of both branches (for an out-of-band comparison with other members, FR-11).
+2. An admin of the vault (an owner or admin of the org) whose device stopped on the abandoned branch A resolves on
+   that device: `symbolon vault fork resolve` (`org fork resolve`). Only the branch B the server serves can be kept
+   (FR-7). The client fetches B from genesis and validates it, takes A from its copy (07 CS-16) and checks that its
+   account holds the rights on both branches (FR-8 (ii)). It shows the accounts whose rights A reduced and that hold
+   more rights on B (pre-selected for the carry-over) and asks the user to confirm.
+3. The client appends to B `resolve-fork(abandoned = A's entry at f)` signed by the own identity (org: in the quorum
+   format; above threshold 1 it becomes a relay proposal, QU-5, and the carry-over waits for the approvals), then the
+   carry-over (FR-7: `revoke` or `set-role`, `remove-member` or `set-role`), then in a vault log a `rotate` to a new
+   epoch with envelopes for B's principals (VL-5) and the keyring wrap. Then it accepts its own resolution (FR-8,
+   step 4) on this device.
+4. Members on A run `symbolon vault fork accept` (`org fork accept`): the client shows both entries at `f`, their
+   signers, the reductions of A and the accounts that held rights only on A, asks, and switches only under FR-8. The
+   vault's head state is dropped (FR-10), the keys of B are loaded and the vault is synced again. A member never
+   switches on sync.
+5. Members on B see the `resolve-fork` as an ordinary entry; nothing changes for them.
+
+After an account-log switch (§5 step 5), the switching device drops its own entries of the abandoned branch from
+its vault- and org-log copies under FR-9 when it syncs those logs (typically the re-anchorings of §6 step 5 that A's
+rotation appended) and re-validates them from the position before. A log whose abandoned suffix FR-9 does not cover stays
+stopped; the device's user resolves it as in steps 2–4 if the account is an admin there, otherwise an admin does.
+
 ## 6. Removing an authority and compromise rotation
 
 1. **Pre-rotation sync:** validate the account log and every org log, vault log and head chain in which the account
@@ -700,6 +726,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
 | M7 | Request link (§13, 18) | submission secret against the server, also with the link; pinned key and form; explicit non-property: sender authenticity (done, `formal/m7-request-link.pv`) | before request links (phase 3) |
 | M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, §4) | a reader accepts as history only the revisions the writer chained from its accepted revision (no swap, no reordering); attachment chunks cannot be reordered, truncated or mixed (done, `spec/formal/README.md`) | AP 2.6 |
 | M9 | Emergency access (§14, 12) | the emergency secret and AK stay secret against the server and `k − 1` trustees; no activation without `k` trustees; requests and the veto are authentic; a veto a trustee saw stops its release; the waiting period cannot be shortened by the server; sanity: `k = 1`, a server-held share and a client without waiting period are attacked; documented limit: a withheld veto (done, `spec/formal/README.md`) | AP 3.6 |
+| M13 | Vault- and org-log fork resolution (§5.1, 03 FR-6…FR-10) | only a resolution signed by an admin with rights on both branches is accepted; clients converge on the resolver's branch; a resolution cannot undo a removal of the abandoned branch (carry-over); the TK adopted after the switch stays secret; an account switch drops only own entries of the abandoned branch; sanity: without carry-over, without the tail check and without the A-side signer check the attacks are found (done, `spec/formal/README.md`) | OI-16, OI-65 |
 
 ## 17. Server sessions (OI-9, OI-27, OI-28)
 

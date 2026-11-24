@@ -88,8 +88,8 @@ and does not use state derived after the last valid entry.
   `switches`). A is the copy the client persists with its high-water mark (07 CS-13), so the comparison also holds
   after a restart (CLI `symbolon fork`, OI-40). The served branch is validated from genesis before its entry at `f`
   and its signers are shown, so that the server cannot present an entry with made-up signers (`sync.Engine.
-  AcceptResolution`). Limit: only the account log is switched; org and vault logs that A's rotations re-anchored
-  (05 §6 step 5) keep their marks on A's entries and fork against the server's logs (FR-6, OI-16, OI-65). Every authority that A lists as removed stays
+  AcceptResolution`). Org and vault logs that A's rotations re-anchored (05 §6 step 5) keep marks on entries signed
+  at positions of A; the syncs after the switch drop them under FR-9 (OI-65). Every authority that A lists as removed stays
   **distrusted** on this device (`account.Saved.Distrust`): its rotations never seal an AK to it, a served entry
   signed by its kid is refused (`logs.ErrUnauthorised`, also when the kid is re-added under another id, which AL-2
   allows) and an AK delivered by an entry it signed is not adopted (`logs.ErrEnvelope`).
@@ -98,8 +98,84 @@ and does not use state derived after the last valid entry.
   and installs an attacker identity (`TestRule_FR_ResolveForkRemovedAuthority`). Without the last condition the
   server could withhold a removal from a second device and let the user keep that device's branch, on which the
   removed authority is still active (formal finding F3, `TestRule_FR_ResolutionCarriesRemovals`).
-- FR-6 (org and vault log forks): the client stops using the log and shows the fork. A resolution protocol for these
-  logs is OI-16 (phase 2); until then an admin creates a new vault or org and grants again.
+- FR-6 (org and vault log forks, OI-16): a served org or vault log that does not hold the client's high-water mark
+  (another entry at or before it: `logs.ErrFork`; a log that ends below it: `sync.ErrRollback`) stops the use of
+  that log: the client keeps its state, appends nothing to the log and, when its copy of the log (07 CS-16) reaches
+  the first differing seq `f`, shows both entries there with their signer accounts. The client's branch A is its
+  copy: the served entries before `f` followed by the copy from `f` on. A client never switches on its own (the
+  principle of FR-5): a served branch replaces A only through FR-8 (a resolution its user accepts) or FR-9 (its own
+  abandoned entries after an account switch its user accepted). A fork whose `f` lies before the copy's first entry
+  (the copy is bounded) or a log without a copy stays a hard stop; the admins then create a new vault or org and
+  grant again.
+- FR-7 (resolution of an org- or vault-log fork, 05 §5.1): the entry `resolve-fork` `{abandoned: LogRef}` (VL-10,
+  OL-8) is appended to the branch B that the server keeps; `abandoned` is A's entry at `f`. In a vault log it is
+  signed by one vault admin, in an org log it is a quorum entry (OL-6). The resolver is a vault admin (org: owners
+  or admins) whose device holds A, normally because its own client stopped on A, and who holds the rights on both
+  branches (FR-8 (ii)). After the `resolve-fork` it appends the carry-over: for every account whose rights A
+  reduced (FR-8 (iii)) and that holds more rights on B, a `revoke` or `set-role` (vault) or a `remove-member` or
+  `set-role` (org) that leaves it at most the rights of A's head; in a vault log then a `rotate` (the `resolve-fork`
+  sets `pending_rotation`: members of A may hold TKs that B never gave them). Only the branch the server serves can
+  be kept, since the server appends to one log; keeping the other branch requires the operator to restore it on the
+  server, after which the roles of A and B swap. Personal vaults have no `resolve-fork` (VL-2): their only signer
+  is the owner's identity, so a fork of a personal vault comes from an account-log fork and is handled by FR-9.
+- FR-8 (accepting a resolution): with `f` and A as in FR-6 and B the served log, the client switches the log to B
+  only when its user accepts on this device after the client showed both entries at `f` with their signers, the
+  accounts whose rights A reduced and the accounts that held rights only on A (`sync.Engine.AcceptLogResolution`),
+  and only if all of the following hold (otherwise the copy is unchanged, `logs.ErrFork`):
+  - (i) B replays from genesis (LV, VL or OL) and contains, at a seq `≥ f`, a `resolve-fork` whose `abandoned` is
+    **exactly** A's entry at `f`;
+  - (ii) its signers hold the rights on A as well: the signer of a vault log's `resolve-fork` is an admin in A's
+    state after `f − 1` and at A's head; of an org log's, the signers that are owners or admins in A's state after
+    `f − 1` and at A's head number at least A's threshold at its head;
+  - (iii) no entry of B from `f` on is signed by an account whose rights A reduced: whose role at A's head is lower
+    than after `f − 1`, with the roles ordered none < read < write < admin (vault) and none < member < admin < owner
+    (org);
+  - (iv) carry-over: no such account holds a higher role on B than at A's head, in the state after the first
+    `rotate` that follows the `resolve-fork` and after every later entry (vault logs; at B's head while B has no
+    such `rotate`), or at B's head (org logs).
+
+  A's roles are taken from the copy's entries without replaying them: they were validated when the client added
+  them and are part of its sealed state (07 CS-2), and entries of A whose signers resolve only through an abandoned
+  account branch (FR-9) would no longer replay. On acceptance the client moves the mark and the copy to B's head,
+  records the switch (07 `switches`, with the log), forgets the TKs of the vault's epochs above the epoch after
+  `f − 1` (A's epochs) and drops the vault's head state (FR-10). Unlike FR-5 there is no distrust list: org and vault
+  signers hold rights only through entries of the log itself, so an account that held rights only on A holds none
+  on B, an account whose rights A reduced keeps the reduction through (iii) and (iv), and a later grant on B is a
+  decision of B's admins that every member sees. Without (iv) the server could withhold A's revoke from the
+  resolver and keep the revoked admin active on the accepted branch, which then receives the TK of the resolver's
+  rotation; without (iii) an entry of the revoked admin on B (a grant to a principal of the attacker) would stand;
+  without (ii) the revoked admin could sign the resolution itself (formal model M13, S1–S3).
+- FR-9 (own abandoned entries after an account switch, OI-65): after the user accepted an account-log resolution on
+  this device (FR-5), a sync of an org or vault log that stops under FR-6 checks the copy once more: if the served
+  log, fetched from genesis, holds the copy up to `v − 1` and every entry of the copy from `v` on is signed only by
+  the own account at a signer position (SR-2) that the own, switched account log does not hold (a position of the
+  abandoned branch: these entries no longer validate) and has a type that reduces nobody's rights (`anchor`,
+  `rotate` or `grant` in vault logs, `anchor` or `add-member` in org logs), the client sets the mark and the copy back
+  to `v − 1` without a `resolve-fork` and validates the served log from there as usual (FR-2). These are the
+  re-anchorings of A's rotations (AN-2) and what the user added on A before the fork showed; the server cannot make
+  such entries (they carry the own signature) and cannot make the client drop any other: an entry of another
+  account would be dropped without that account's decision (M13, S4), a dropped `revoke` would undo the user's own
+  removal. Such a suffix stays stopped (FR-6); the user then resolves the log under FR-7 from this device, which
+  holds A, and carries the reduction over. The drops are reported (`sync.Engine.Dropped`; the CLI prints them after
+  `symbolon fork accept`).
+- FR-10 (heads after a switch): head chains have no resolution entry. When a vault log switches (FR-8, FR-9), and
+  at an account switch whose abandoned entry is at seq `g` for every vault whose head state records an own author
+  position (07 CS-9 `authors`) with seq `≥ g` (heads the device wrote on the abandoned branch, on which it was until
+  then), the client drops the vault's head state, its in-memory copy and its keys and accepts the served head chain like a client that never saw
+  the vault (07 §8): until the gossip of its own devices (07 XC-2) shows a higher head, the server can serve an older
+  head chain of that vault (the freshness limit G7). A head-chain fork without a log switch stays a hard stop
+  (HD-2).
+- FR-11 (limits): a malicious server can still withhold a resolution or the log (denial of service); roll a client
+  that has not seen a resolution back to before it (G7); and show different branches to different members for as
+  long as their objects never meet (a partition). A member detects a partition through any object of the other
+  branch: an entry, head or grant that names a position it cannot validate (FR-2, SR-2, HD-2), the marks its own
+  devices exchange (07 XC-2), or an out-of-band comparison of the log head that `symbolon vault fork` and `symbolon
+  org fork` show; head gossip with contacts (07 XC-5) would detect it automatically. Entries of an abandoned account
+  branch that the server keeps in its single copy of a shared log (instead of dropping them with that branch) stop
+  every member that validates the account's accepted branch; no client can remove them, only the operator (the log
+  is then a rollback for clients that saw them, which FR-8 and FR-9 handle; OI-188). A fork of another member's
+  account log (after that member accepted a resolution) stops the pin of that account (PN-3, FR-2) and is not
+  resolved here (OI-189).
 
 ## 4. Account log
 
@@ -199,6 +275,7 @@ Role      = "read" | "write" | "admin"
 | `anchor` | `{}` | one vault admin (§7) |
 | `breakglass` | `{responder: AccountRef, role: "read" \| "write", wait: uint, duration: uint}` (15 §3) | one vault admin |
 | `end-breakglass` | `{responder: id}` (15 §3) | one vault admin |
+| `resolve-fork` | `{abandoned: LogRef}` (FR-7) | one vault admin |
 
 - VL-1 (`genesis`): `body.vault = log.id`; the creator becomes principal with role `admin`. If the owner is an account,
   the signer is that account. If the owner is an org, `org_ref` is present and the signer is an owner or admin of the
@@ -245,6 +322,11 @@ Role      = "read" | "write" | "admin"
   holds the active setups by responder, at most 16; a grant to a responder ends its setup). Verifiers never compare
   `until` with a clock (EN-5); what expiry changes is client behaviour (15 TG-5, TG-6). A client that predates these
   keys and types rejects the entry (LV-3), which fails closed (15 TG-3).
+- VL-10 (`resolve-fork`, FR-7): not in personal vaults (VL-2); `1 ≤ abandoned.seq ≤ seq`, and if `abandoned.seq <
+  seq`, `abandoned.hash` differs from this log's entry hash at `abandoned.seq` (as AL-9; `abandoned.seq = seq` lets a
+  resolution follow a rollback directly: the `resolve-fork` is then itself B's entry at `f`); sets
+  `pending_rotation`. VL-10 is checked on the branch that carries the entry; whether a client on the abandoned branch
+  accepts that branch is decided by FR-8 against its copy.
 
 ## 6. Org log
 
@@ -263,6 +345,7 @@ managers), quorum `threshold`, policy (OL-7), CA (phase 4).
 | `set-policy` | `{policy: {* text => any}, optional: [text]}` (13 §3) | **quorum** | 3 |
 | `set-ca` | `{ca: bytes \| null}` | **quorum** | 4 (13 §7; rejected with `ErrNotSupported` until then) |
 | `anchor` | `{}` | one owner or admin (§7) | 2 |
+| `resolve-fork` | `{abandoned: LogRef}` (FR-7) | **quorum** | 2 |
 
 - OL-1: `genesis.org = log.id`; the owner is the only member, role `owner`. Members pin the org by `OrgRef`.
 - OL-2: at least one owner remains; `threshold` is between 1 and the number of owners and admins after every entry
@@ -291,6 +374,9 @@ managers), quorum `threshold`, policy (OL-7), CA (phase 4).
   decoded strictly (13 PO-2, PO-3), and whether it is supported (PO-4: no unknown key outside `optional`; PO-5:
   `min_client` ≤ `logs.PolicyLevel`). An unsupported policy does not stop the log; it stops every use of the org's
   vaults (`logs.ErrUnsupportedPolicy`).
+- OL-8 (`resolve-fork`, FR-7): `1 ≤ abandoned.seq ≤ seq`, and if `abandoned.seq < seq`, `abandoned.hash` differs from
+  this log's entry hash at `abandoned.seq` (as VL-10); no other effect on the state. Whether a client on the
+  abandoned branch accepts that branch is decided by FR-8.
 
 ## 7. Signer resolution and anchoring (org logs, vault logs, heads)
 
@@ -355,4 +441,4 @@ quorum signature = Sign(identity, "quorum", { proposal: Proposal, signer: { acco
 ## 9. Open points
 
 - OI-3: checkpoint format and whether signed checkpoints speed up new devices.
-- OI-16: fork resolution for org and vault logs.
+- OI-16 (closed): fork resolution for org and vault logs is FR-6…FR-11.

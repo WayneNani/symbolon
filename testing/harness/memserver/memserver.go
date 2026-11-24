@@ -167,6 +167,11 @@ type Server struct {
 	noMail   bool
 	mails    []Mail
 	mailJobs []mailJob
+	// transparency log (tlog.go)
+	tree       []tleaf
+	cosigs     map[crypto.Kid]cosig
+	tlogOrigin string
+	witnesses  []crypto.Kid
 }
 
 // New returns an empty server with the given clock (seconds).
@@ -347,8 +352,12 @@ func (c *Session) AppendLog(_ context.Context, id logs.LogID, e sync.Append) err
 	if err := next(list, e.Seq, e.Prev); err != nil {
 		return err
 	}
-	c.s.logs[id] = append(list, record{w: c.s.write(), author: c.account, seq: e.Seq, prev: e.Prev, hash: e.Hash,
+	w := c.s.write()
+	c.s.logs[id] = append(list, record{w: w, author: c.account, seq: e.Seq, prev: e.Prev, hash: e.Hash,
 		bytes: bytes.Clone(e.Bytes)})
+	if id.Kind == logs.KindAccount {
+		c.s.appendLeaf(w, id.ID, e.Seq, e.Hash)
+	}
 	return nil
 }
 
@@ -822,6 +831,8 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 		c.former[id] = maps.Clone(f)
 	}
 	c.quota = s.quota
+	c.tree, c.cosigs, c.tlogOrigin = slices.Clone(s.tree), maps.Clone(s.cosigs), s.tlogOrigin
+	c.witnesses = slices.Clone(s.witnesses)
 	for k, st := range s.emSetups {
 		cp := *st
 		cp.shares = append([]sync.EmergencyShareUpload(nil), st.shares...)

@@ -43,6 +43,7 @@ type gossipPayload struct {
 	Logs  Logs      `cbor:"logs"`
 	Heads []HeadRef `cbor:"heads"`
 	Time  uint64    `cbor:"time"`
+	Tlog  *TreeRef  `cbor:"tlog,omitempty"` // the device's transparency view (XC-5, 20 TL-6)
 }
 
 // Encode returns the canonical encoding of the record.
@@ -99,7 +100,7 @@ func (e *Engine) PublishGossip(ctx context.Context, ak crypto.Secret, epoch uint
 	err := e.run(ctx, func(w *ClientState) error {
 		counter := own.Counter + 1
 		ad := must(cbor.Marshal(gossipAD{Account: w.Account.Account, Authority: e.cfg.Holder, Epoch: epoch, Counter: counter}))
-		pt := must(cbor.Marshal(gossipPayload{Logs: w.Logs, Heads: headRefs(w.Heads), Time: now}))
+		pt := must(cbor.Marshal(gossipPayload{Logs: w.Logs, Heads: headRefs(w.Heads), Time: now, Tlog: viewRef(w)}))
 		ct, err := crypto.CAEADSeal(ak, labelGossip, ad, pt)
 		if err != nil {
 			return ErrInvalid
@@ -132,6 +133,9 @@ func (e *Engine) CheckGossip(ctx context.Context, ak crypto.Secret, epoch uint64
 				continue
 			}
 			if err := e.compare(ctx, w, p.Logs, p.Heads); err != nil {
+				return err
+			}
+			if err := e.compareGossipTree(ctx, w, p.Tlog); err != nil {
 				return err
 			}
 			w.Gossip = upsert(w.Gossip, GossipSeen{Authority: rec.Authority, Counter: rec.Counter, Seen: e.now()}, gossipKey)

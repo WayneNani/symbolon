@@ -1,0 +1,16 @@
+// Package tlog implements the transparency log of account logs (spec/20-transparency.md): the Merkle tree of RFC
+// 9162 §2.1 over SHA-256 (leaf and node hashing, the root of a list of leaves, the compact range of a growing tree),
+// the generation and verification of inclusion and consistency proofs, the leaf format with the account tag, tree
+// heads and witness co-signatures, the witness's append-only decision (WI-2, WI-3) and the client's view of the tree
+// with its per-account sequences, conflicts and monitoring checks (TL-3…TL-8). It does no I/O.
+//
+// The server is an adversary: every leaf, head, proof and co-signature it serves is decoded strictly and verified
+// here; nothing it claims is trusted. Proof verifiers stop after at most 64 hashes whatever the length of a proof.
+//
+// Errors: ErrMalformed (an encoding that does not decode strictly), ErrProof (a proof that does not verify),
+// ErrRollback (a head smaller than one seen before), ErrSplit (a head that is not an extension of one seen before),
+// ErrOrigin (a head of another server), ErrSignature (a co-signature that does not verify), ErrTooLarge (a view
+// beyond MaxViewLeaves), ErrUnlogged (validated entries that the tree does not hold), ErrMismatch (validated entries
+// that differ from the logged ones), ErrConflict (a conflict of a monitored account), ErrUnwitnessed (entries not yet
+// covered by enough co-signatures).
+package tlog

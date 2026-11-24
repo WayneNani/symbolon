@@ -66,7 +66,7 @@ func (e *Engine) emergencyTrustees(ctx context.Context, ids []ID) ([]emergency.T
 		if pin.State != PinVerified {
 			return nil, ErrTrustee
 		}
-		l, err := e.PeerLog(ctx, id)
+		l, err := e.gatedLog(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -252,6 +252,9 @@ func (e *Engine) ApproveEmergency(ctx context.Context, d *account.Device, et Eme
 		return err
 	}
 	rl, _ := e.known(req.Requester.Account) // freshly synced by verifyRequest; the identity at req.Ref is current
+	if err := e.gate(ctx, req.Requester.Account, rl); err != nil {
+		return err
+	}
 	env := emergency.SealRelease(d.Identity(), req, share, rl.Epoch().Identity)
 	if err := et.PutEmergencyRelease(ctx, id, env); err != nil {
 		return err

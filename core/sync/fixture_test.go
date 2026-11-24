@@ -25,10 +25,11 @@ func opts(name string) account.Options {
 
 // world is one honest server and a clock.
 type world struct {
-	t     testing.TB
-	ctx   context.Context
-	clock uint64
-	srv   *memserver.Server
+	t         testing.TB
+	ctx       context.Context
+	clock     uint64
+	srv       *memserver.Server
+	witnesses []crypto.Kid // allowed by the server (transparency_test.go)
 }
 
 func newWorld(t testing.TB) *world {

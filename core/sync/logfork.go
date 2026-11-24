@@ -230,7 +230,10 @@ func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.De
 			Role: c.Role})
 	}
 	tk, epoch := newTK(), scratch.LastEpoch()+1
-	refs, envs := e.rotateEnvelopes(scratch, identity, vault, epoch, tk)
+	refs, envs, err := e.rotateEnvelopes(scratch, identity, vault, epoch, tk)
+	if err != nil {
+		return err
+	}
 	rot := s.add(e.nextEntry(scratch, logs.TypeRotate, logs.VaultRotateBody{Epoch: epoch,
 		TKCommit: logs.TKCommit(vault, epoch, tk), Envelopes: refs}, orgRef, identity))
 	if s.err != nil {

@@ -218,6 +218,9 @@ func (e *Engine) grantLoaded(ctx context.Context, w *ClientState, d *account.Dev
 		if err != nil {
 			return err
 		}
+		if err := e.logged(s.Account, peer); err != nil {
+			return err
+		}
 		bundle := peer.Epoch().Identity
 		env := must(crypto.SCSeal(identity, bundle, logs.TKContextBytes(vault, epoch, s.Account),
 			must(cbor.Marshal(logs.TKPayload{First: 0, TKs: tks}))))
@@ -368,7 +371,10 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 		}
 	}
 	tk, epoch := newTK(), scratch.LastEpoch()+1
-	refs, fs := e.rotateEnvelopes(scratch, identity, vault, epoch, tk)
+	refs, fs, err := e.rotateEnvelopes(scratch, identity, vault, epoch, tk)
+	if err != nil {
+		return err
+	}
 	rot := e.nextEntry(scratch, logs.TypeRotate, logs.VaultRotateBody{Epoch: epoch, TKCommit: logs.TKCommit(vault, epoch, tk),
 		Envelopes: refs}, orgRef, identity)
 	if err := scratch.Append(rot); err != nil {
@@ -428,9 +434,10 @@ func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) error
 }
 
 // rotateEnvelopes seals the new TK to every principal active after the last entry of scratch except the own
-// account (VL-5, sorted by principal id): accounts at their current identity, machines at their grant's bundle.
+// account (VL-5, sorted by principal id): accounts at their current identity (after the key gate, TL-8), machines at
+// their grant's bundle.
 func (e *Engine) rotateEnvelopes(scratch *logs.VaultLog, identity *crypto.AuthorityKeys, vault ID, epoch uint64,
-	tk crypto.Secret) ([]logs.EnvelopeRef, []Followup) {
+	tk crypto.Secret) ([]logs.EnvelopeRef, []Followup, error) {
 	refs := []logs.EnvelopeRef{}
 	var out []Followup
 	payload := must(cbor.Marshal(logs.TKPayload{First: epoch, TKs: [][]byte{tk}}))
@@ -441,6 +448,9 @@ func (e *Engine) rotateEnvelopes(scratch *logs.VaultLog, identity *crypto.Author
 		bundle := p.Bundle
 		if p.Principal.Account != nil {
 			peer, _ := e.peer(p.ID) // resolved by the replay of its grant in this operation (VL-3)
+			if err := e.logged(p.ID, peer); err != nil {
+				return nil, nil, err
+			}
 			bundle = peer.Epoch().Identity
 		}
 		env := must(crypto.SCSeal(identity, bundle, logs.TKContextBytes(vault, epoch, p.ID), payload))
@@ -451,7 +461,7 @@ func (e *Engine) rotateEnvelopes(scratch *logs.VaultLog, identity *crypto.Author
 		}
 		out = append(out, Followup{Log: vaultLog(vault), Kind: kind, Target: p.ID, Payload: env})
 	}
-	return refs, out
+	return refs, out, nil
 }
 
 // LoadVaultKeys syncs a vault log and loads every key of the vault the own account can open (TK-2, VL-6): TKs from

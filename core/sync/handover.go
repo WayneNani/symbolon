@@ -12,7 +12,7 @@ import (
 func (e *Engine) Handover() []byte {
 	s := e.st
 	h := Handover{Logs: s.Logs, Heads: headRefs(s.Heads), Peers: s.Peers, Orgs: s.Orgs, Machines: s.Machines,
-		MinVersion: s.MinVersion}
+		MinVersion: s.MinVersion, Tlog: handoverTlog(s)}
 	return h.Encode()
 }
 
@@ -57,6 +57,7 @@ func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
 		}
 		conflicts = append(conflicts, c...)
 		conflicts = append(conflicts, mergeMachines(w, h.Machines)...)
+		mergeTlog(w, h.Tlog)
 		return nil
 	})
 	return conflicts, err

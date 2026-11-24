@@ -43,6 +43,11 @@ type Config struct {
 	Joined    string         // how the holder joined (07 §2), used for a new state
 	Status    string         // confirmation status (07 §4), used for a new state
 	Now       func() uint64  // the holder's clock in seconds (informational times, gossip intervals)
+	// Transparency reaches the server's transparency log (spec 20); nil switches transparency off (machines, tests
+	// of other features): no view is kept and the key gate (TL-8) does nothing.
+	Transparency TransparencyTransport
+	// Origin is the server origin that tree heads and co-signatures name (spec 20 §2.2); empty means Server.
+	Origin string
 }
 
 // Engine is the client-side sync engine of one account and holder (spec 04 §3, 07): it fetches and validates the
@@ -80,6 +85,7 @@ type call struct {
 	orgs    map[ID]bool // org logs synced in this operation
 	adopted bool        // the account replica adopted a rotation (adopt)
 	drops   []LogDrop   // own abandoned entries dropped in this operation (FR-9)
+	scanned bool        // the transparency view was brought up to date (key gate, TL-8)
 }
 
 // Notice is an account-log change that clients show on every device (AL-11, G9): the entry's seq and type and the
@@ -219,6 +225,7 @@ func (e *Engine) run(ctx context.Context, fn func(w *ClientState) error) error {
 	e.call = &call{ctx: ctx, w: w, fetched: map[ID]bool{}, orgs: map[ID]bool{}}
 	defer func() { e.call = nil }()
 	if err := fn(w); err != nil {
+		e.persistAlarm(err)
 		return surface(err)
 	}
 	keepCopies(w)
@@ -247,6 +254,7 @@ func (s *ClientState) clone() *ClientState {
 	c.BreakGlass = slices.Clone(s.BreakGlass)
 	c.Revocations = slices.Clone(s.Revocations)
 	c.Copies = slices.Clone(s.Copies)
+	c.Tlog = s.Tlog.clone()
 	return &c
 }
 

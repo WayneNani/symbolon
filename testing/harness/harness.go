@@ -13,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -66,6 +67,10 @@ const (
 	OpSubmitRequestLink       Op = "SubmitRequestLink"
 	OpRequestInbox            Op = "RequestInbox"
 	OpDeleteRequestSubmission Op = "DeleteRequestSubmission"
+	// Transparency log (spec/20, transparency.go).
+	OpGetTreeHead         Op = "GetTreeHead"
+	OpGetTreeLeaves       Op = "GetTreeLeaves"
+	OpGetConsistencyProof Op = "GetConsistencyProof"
 )
 
 // Call is one transport call as mutations see it.
@@ -139,6 +144,7 @@ type Mutation struct {
 	Sel   Sel
 	Edit  func(c Call, p *Payload)
 	Route func(c Call, account logs.ID) sync.Transport
+	Head  func(c Call, h *tlog.Served) // rewrites a served tree head (transparency.go)
 }
 
 // Server is the harness server. It is safe for concurrent use.

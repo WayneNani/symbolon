@@ -32,7 +32,8 @@ const (
 // ik_kids and per-author positions in HeadState, for OI-45 by the follow-ups of interrupted operations, and for
 // OI-40 by the copy of the own account log's acknowledged entries, AccountLog, 07 CS-13, and for OI-140 by the
 // removed authorities still to revoke at the server, Revocations, 05 RV-5, for AP 3.10 by the first sights of
-// break-glass requests, BreakGlass, 15 BG-4, and for OI-16 by the copies of org and vault logs, Copies, 07 CS-16).
+// break-glass requests, BreakGlass, 15 BG-4, for OI-16 by the copies of org and vault logs, Copies, 07 CS-16, and
+// for AP 4.2 by the transparency view, Tlog, 20 §5).
 type ClientState struct {
 	V           uint64           `cbor:"v"`
 	Holder      ID               `cbor:"holder"`
@@ -55,6 +56,7 @@ type ClientState struct {
 	Copies      []LogCopy        `cbor:"copies,omitempty"`
 	Emergency   []EmergencySeen  `cbor:"emergency,omitempty"`
 	BreakGlass  []BreakGlassSeen `cbor:"breakglass,omitempty"`
+	Tlog        *TlogState       `cbor:"tlog,omitempty"`
 	Counter     uint64           `cbor:"counter"`
 }
 
@@ -139,12 +141,13 @@ type GossipSeen struct {
 // Handover is the state a device hands to a new or confirmed device inside the pairing or confirmation envelope
 // (07 §5).
 type Handover struct {
-	Logs       Logs         `cbor:"logs"`
-	Heads      []HeadRef    `cbor:"heads"`
-	Peers      []Pin        `cbor:"peers"`
-	Orgs       []OrgPin     `cbor:"orgs"`
-	Machines   []MachinePin `cbor:"machines"`
-	MinVersion uint64       `cbor:"min_version"`
+	Logs       Logs          `cbor:"logs"`
+	Heads      []HeadRef     `cbor:"heads"`
+	Peers      []Pin         `cbor:"peers"`
+	Orgs       []OrgPin      `cbor:"orgs"`
+	Machines   []MachinePin  `cbor:"machines"`
+	MinVersion uint64        `cbor:"min_version"`
+	Tlog       *HandoverTlog `cbor:"tlog,omitempty"` // 20 TL-6a
 }
 
 // Encode returns the canonical encoding of the state.
@@ -199,6 +202,11 @@ func DecodeState(b []byte) (*ClientState, error) {
 	}
 	if err := checkCopies(&s); err != nil {
 		return nil, err
+	}
+	if s.Tlog != nil {
+		if err := s.Tlog.check(); err != nil {
+			return nil, err
+		}
 	}
 	return &s, nil
 }
@@ -321,6 +329,11 @@ func DecodeHandover(b []byte) (*Handover, error) {
 	}
 	if !ascending(h.Heads, func(r HeadRef) []byte { return r.Vault[:] }) {
 		return nil, ErrMalformed
+	}
+	if h.Tlog != nil {
+		if err := h.Tlog.check(); err != nil {
+			return nil, err
+		}
 	}
 	return &h, nil
 }

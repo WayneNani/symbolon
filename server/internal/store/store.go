@@ -9,7 +9,6 @@ package store
 import (
 	"context"
 	"crypto/tls"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -18,7 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver for goose
+	"github.com/jackc/pgx/v5/stdlib" // database/sql driver for goose
 	"github.com/pressly/goose/v3"
 
 	"github.com/WayneNani/symbolon/server/migrations"
@@ -251,20 +250,19 @@ func MigrationVersion(ctx context.Context, ownerURL string, requireTLS bool) (in
 	return p.GetDBVersion(ctx)
 }
 
+// provider parses the URL once, up front (a malformed one fails here rather than at the first query), and hands
+// the parsed configuration to database/sql; stdlib.OpenDB cannot fail, unlike sql.Open with a driver name.
 func provider(ownerURL string, requireTLS bool) (*goose.Provider, func(), error) {
-	if requireTLS {
-		cfg, err := pgconn.ParseConfig(ownerURL)
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := checkTLS(*cfg); err != nil {
-			return nil, nil, err
-		}
-	}
-	sqlDB, err := sql.Open("pgx", ownerURL)
+	cfg, err := pgx.ParseConfig(ownerURL)
 	if err != nil {
 		return nil, nil, err
 	}
+	if requireTLS {
+		if err := checkTLS(cfg.Config); err != nil {
+			return nil, nil, err
+		}
+	}
+	sqlDB := stdlib.OpenDB(*cfg)
 	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS)
 	if err != nil {
 		_ = sqlDB.Close()

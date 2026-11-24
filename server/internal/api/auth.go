@@ -212,10 +212,7 @@ func (a authServer) FinishWebAuthnLogin(ctx context.Context, req *connect.Reques
 		logFailure(ctx, "webauthn login", err)
 		return nil, toConnect(ctx, errSignIn)
 	}
-	updated, err := json.Marshal(cred)
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
+	updated, _ := json.Marshal(cred) // plain data (byte slices, strings, numbers, bools): cannot fail
 	stored := byID[string(cred.ID)]
 	token, hash := auth.NewToken()
 	expires, err := a.st.LoginSession(ctx, c.Account, store.Credential{CredentialID: stored.CredentialID, JSON: updated},
@@ -284,10 +281,7 @@ func (a authServer) FinishWebAuthnRegistration(ctx context.Context, req *connect
 		logFailure(ctx, "webauthn registration", err)
 		return nil, invalid("registration failed")
 	}
-	stored, err := json.Marshal(cred)
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
+	stored, _ := json.Marshal(cred) // plain data (byte slices, strings, numbers, bools): cannot fail
 	if err := a.st.AddCredential(ctx, id, store.Credential{CredentialID: cred.ID, AuthorityID: c.AuthorityID, JSON: stored}); err != nil {
 		return nil, toConnect(ctx, alreadyExists(err))
 	}

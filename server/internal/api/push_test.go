@@ -139,3 +139,25 @@ func (c *client) withAuthority(kind string) *client {
 	}
 	return c.sessionOf("authority", a)
 }
+
+// TestPushStorageFailures: a failing read of the subscription fails the configuration instead of reporting "not
+// subscribed", and a failing removal fails the request and keeps the subscription.
+func TestPushStorageFailures(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+	must(alice.push.RegisterPush(ctx, pushRequest(pushOrigin+"/upA1b2C3")))
+
+	restore := e.sabotage("push_subscriptions", "app_rw")
+	_, err := alice.push.GetPushConfig(ctx, req(&symbolonv1.GetPushConfigRequest{}))
+	restore()
+	expect(t, "config with the subscriptions broken", err, connect.CodeInternal)
+
+	restore = e.sabotage("push_subscriptions", "app_owner")
+	_, err = alice.push.UnregisterPush(ctx, req(&symbolonv1.UnregisterPushRequest{}))
+	restore()
+	expect(t, "unregister with the subscriptions broken", err, connect.CodeInternal)
+	if !must(alice.push.GetPushConfig(ctx, req(&symbolonv1.GetPushConfigRequest{}))).Msg.GetSubscribed() {
+		t.Error("a failed unregistration removed the subscription")
+	}
+}

@@ -69,6 +69,7 @@ func TestHandlersWithoutSession(t *testing.T) {
 	ctx := context.Background()
 	acct, vault, pair, mach, share, au := accountServer{s}, vaultServer{s}, pairingServer{s}, machineServer{s}, sharingServer{s}, authServer{s}
 	links, em, ac, rlinks := shareLinkServer{s}, emergencyServer{s}, accessServer{s}, requestLinkServer{s}
+	relay, priv, pu := orgRelayServer{s}, privacyServer{s}, pushServer{s}
 	for name, call := range map[string]func() error{
 		"PutAccessRequest": func() error {
 			_, err := ac.PutAccessRequest(ctx, rq(&v1.PutAccessRequestRequest{}))
@@ -217,6 +218,20 @@ func TestHandlersWithoutSession(t *testing.T) {
 			_, err := rlinks.RevokeRequestLink(ctx, rq(&v1.RevokeRequestLinkRequest{}))
 			return err
 		},
+		"PutOrgProposal":    func() error { _, err := relay.PutOrgProposal(ctx, rq(&v1.PutOrgProposalRequest{})); return err },
+		"PutOrgApproval":    func() error { _, err := relay.PutOrgApproval(ctx, rq(&v1.PutOrgApprovalRequest{})); return err },
+		"ListOrgProposals":  func() error { _, err := relay.ListOrgProposals(ctx, rq(&v1.ListOrgProposalsRequest{})); return err },
+		"DeleteOrgProposal": func() error { _, err := relay.DeleteOrgProposal(ctx, rq(&v1.DeleteOrgProposalRequest{})); return err },
+		"BeginAccountDeletion": func() error {
+			_, err := priv.BeginAccountDeletion(ctx, rq(&v1.BeginAccountDeletionRequest{}))
+			return err
+		},
+		"DeleteAccount":     func() error { _, err := priv.DeleteAccount(ctx, rq(&v1.DeleteAccountRequest{})); return err },
+		"ExportAccountData": func() error { _, err := priv.ExportAccountData(ctx, rq(&v1.ExportAccountDataRequest{})); return err },
+		"GetVaultAudit":     func() error { _, err := priv.GetVaultAudit(ctx, rq(&v1.GetVaultAuditRequest{})); return err },
+		"GetPushConfig":     func() error { _, err := pu.GetPushConfig(ctx, rq(&v1.GetPushConfigRequest{})); return err },
+		"RegisterPush":      func() error { _, err := pu.RegisterPush(ctx, rq(&v1.RegisterPushRequest{})); return err },
+		"UnregisterPush":    func() error { _, err := pu.UnregisterPush(ctx, rq(&v1.UnregisterPushRequest{})); return err },
 	} {
 		if got := connect.CodeOf(call()); got != connect.CodeUnauthenticated {
 			t.Errorf("%s: code %v, want unauthenticated", name, got)

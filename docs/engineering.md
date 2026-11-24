@@ -81,10 +81,14 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
    packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/keystore`,
    `internal/sshlocal`, `internal/vaultapp` and `mobile` ≥ 95 %) and `make condcov-server` (every
    `server/` package except `internal/e2e` and `internal/testdb`, ≥ 95 %, against a real Postgres: it refuses to run
-   without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). A condition no test can reach is removed by simplifying
+   without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). The 95 % is a floor, not a target: a package sitting
+   exactly on it fails the gate with the next uncovered branch, so new code brings its error paths with it. The two
+   largest server packages keep a margin of about three points (`server/internal/store` 211/214 = 98.6 %,
+   `server/internal/api` 585/590 = 99.2 %); what remains open there is a connection lost between two statements of
+   one transaction and library errors the server's own configuration rules out. A condition no test can reach is removed by simplifying
    the code, not by contorting a test; a failure that cannot happen with the inputs the code prepared itself (a
    32-byte key, a name checked before) is an invariant (`invariant` in `cmd/symbolon`: a panic, not an error path).
-   Failures are injected, not mocked away: restrictive policies that raise (`internal/api`), failing transports,
+   Failures are injected, not mocked away: restrictive policies that raise (`server/internal/api` `sabotage`, `server/internal/store` `sabotage`), failing transports,
    stores and item reads (`cmd/symbolon`: `env.store`, `env.entries`). Fault sweeps that leave state behind run
    drift-free: every faulty run starts in its own copy of the test world (`freshSweep`), so that the n-th operation
    is always the same one. Coverage must not depend on random data: a test whose outcome depends on the order of

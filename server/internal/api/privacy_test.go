@@ -305,3 +305,98 @@ func TestDeleteFormerMember(t *testing.T) {
 		t.Fatalf("alice reads %d entries of the deleted erin's log (truncated %v), want all 3", n, truncated)
 	}
 }
+
+// TestVaultAuditEnvelopeRecord: the fetch of a vault envelope is recorded without a number (only item revisions
+// and attachment chunks have one), and the record says so instead of reporting revision 0.
+func TestVaultAuditEnvelopeRecord(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob := e.signUp("alice"), e.signUp("bob")
+	vault := randID()
+	must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
+	if _, err := e.db.Admin.Exec(ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')",
+		vault, bob.account); err != nil {
+		t.Fatal(err)
+	}
+	envelope := randID()
+	must(alice.share.PutVaultEnvelope(ctx, req(&symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: bob.account[:],
+		EnvelopeId: envelope[:], Payload: []byte("tk")})))
+	must(bob.share.GetVaultEnvelopes(ctx, req(&symbolonv1.GetVaultEnvelopesRequest{VaultId: vault[:]})))
+	records := must(alice.privacy.GetVaultAudit(ctx, req(&symbolonv1.GetVaultAuditRequest{VaultId: vault[:]}))).Msg.GetRecords()
+	if len(records) != 1 {
+		t.Fatalf("%d records", len(records))
+	}
+	r := records[0]
+	if r.GetKind() != symbolonv1.AuditObjectKind_AUDIT_OBJECT_KIND_VAULT_ENVELOPE || string(r.GetAccountId()) != string(bob.account[:]) ||
+		string(r.GetObjectId()) != string(envelope[:]) || r.Number != nil {
+		t.Fatalf("record %v", r)
+	}
+}
+
+// TestPrivacyStorageFailures: when the database fails a step of a deletion or an export, the request fails with
+// Internal and changes nothing; in particular a deletion is not mistaken for a refused one, and the account stays.
+func TestPrivacyStorageFailures(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+	must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: randBytes(16)})))
+	must(alice.acct.PutGossip(ctx, req(&symbolonv1.PutGossipRequest{AuthorityId: alice.authority[:], Record: []byte("g")})))
+	begin := func() error {
+		_, err := alice.privacy.BeginAccountDeletion(ctx, req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: alice.authority[:]}))
+		return err
+	}
+	// A deletion with a wrong signature passes every lookup and is refused at the signature check.
+	unsigned := func() error {
+		b := alice.beginDeletion(t)
+		_, err := alice.privacy.DeleteAccount(ctx, req(&symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
+			Signature: make([]byte, 64)}))
+		return err
+	}
+	export := func() error {
+		_, err := alice.privacy.ExportAccountData(ctx, req(&symbolonv1.ExportAccountDataRequest{}))
+		return err
+	}
+	// Each case first passes the step (before: the code it ends with), then fails it with the table broken.
+	for _, tc := range []struct {
+		name, table, role string
+		do                func() error
+		before            connect.Code
+	}{
+		{"deletion blockers", "vault_members", "app_owner", begin, 0},
+		{"deletion challenge", "auth_challenges", "app_owner", begin, 0},
+		{"deletion: handle", "accounts", "app_rw", unsigned, connect.CodePermissionDenied},
+		{"export", "gossip", "app_owner", export, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expect(t, "before", tc.do(), tc.before)
+			restore := e.sabotage(tc.table, tc.role)
+			err := tc.do()
+			restore()
+			expect(t, "with "+tc.table+" broken for "+tc.role, err, connect.CodeInternal)
+		})
+	}
+	// Taking the challenge fails: not reported as an unknown challenge.
+	b := alice.beginDeletion(t)
+	restore := e.sabotage("auth_challenges", "app_owner")
+	_, err := alice.privacy.DeleteAccount(ctx, req(&symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
+		Signature: make([]byte, 64)}))
+	restore()
+	expect(t, "deletion with the challenges broken", err, connect.CodeInternal)
+
+	// A stored bundle that does not parse (validated at registration, so only a damaged database has one) fails
+	// the deletion as Internal, not as a refused signature.
+	broken := randID()
+	if err := e.st.RegisterAuthority(ctx, store.Identity{Account: alice.account, Privileges: store.AllPrivileges}, broken,
+		"device", randBytes(32), randBytes(64)); err != nil {
+		t.Fatal(err)
+	}
+	b = must(alice.privacy.BeginAccountDeletion(ctx, req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: broken[:]}))).Msg
+	_, err = alice.privacy.DeleteAccount(ctx, req(&symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
+		Signature: make([]byte, 64)}))
+	expect(t, "deletion with a damaged bundle", err, connect.CodeInternal)
+
+	if n := e.count("select count(*) from app.accounts where id = $1", alice.account); n != 1 {
+		t.Fatal("account deleted by a failed deletion")
+	}
+	expect(t, "export after the failures", export(), 0)
+}

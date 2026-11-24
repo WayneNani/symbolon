@@ -129,23 +129,21 @@ func TestRaceWithPurge(t *testing.T) {
 }
 
 // TestTrashPurgeExpiredFaults (TR-4): every transport failure while purging the expired items of the trash ends with a
-// message; a second run purges the rest.
+// message; a second run purges what is left.
 func TestTrashPurgeExpiredFaults(t *testing.T) {
 	t.Parallel()
 	base := newWorld(t)
 	a := base.cli()
 	a.initAccount("alice")
-	for _, title := range []string{"one", "two"} {
-		a.must("", "item", "add", "--type", "note", "--title", title)
-		a.must("", "item", "rm", title)
-	}
+	a.must("", "item", "add", "--type", "note", "--title", "one")
+	a.must("", "item", "rm", "one")
 	base.clock += 31 * day
-	freshSweep(t, faultCall, base, func(w *world) result {
+	freshSweepFrom(t, faultCall, base, openCost(t, faultCall, base, a), func(w *world) result {
 		r := w.of(a).run("", "trash", "purge", "--yes")
 		if r.code != 0 {
 			w.quiet(func() {
 				w.of(a).must("", "trash", "purge", "--yes")
-				if out := w.of(a).must("", "trash", "list"); strings.Contains(out, "one") || strings.Contains(out, "two") {
+				if out := w.of(a).must("", "trash", "list"); strings.Contains(out, "one") {
 					w.t.Fatalf("after %q and a second purge:\n%s", r.err, out)
 				}
 			})

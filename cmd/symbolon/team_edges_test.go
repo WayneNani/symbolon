@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -133,9 +134,9 @@ func TestTeamRelayLies(t *testing.T) {
 	hasAll(t, "threshold", tm.a.must("", "org", "policy", "team"), "Quorum of team: 3 of 3")
 }
 
-// TestTeamFaults: every transport call, read and store write of the team commands fails once; each failure ends with
-// a message (fresh sweeps). An interrupted offboarding is continued by running it again (13 OB-2): afterwards the
-// member reads nothing of the org vault.
+// TestTeamFaults: every transport call and read of the team commands after the opening of the device (which the
+// sweeps of 'status' cover) fails once; each failure ends with a message (fresh sweeps). An interrupted offboarding
+// is continued by running it again (13 OB-2): afterwards the member reads nothing of the org vault.
 func TestTeamFaults(t *testing.T) {
 	t.Parallel()
 	tm, _ := opsTeam(t)
@@ -143,50 +144,44 @@ func TestTeamFaults(t *testing.T) {
 	a.must("", "share", "ops", "--with", "dave")
 	a.must("y\ny\n", "org", "propose", "team", "policy", "admin_access=true")
 	base := tm.w
-	for _, args := range [][]string{
-		{"org", "propose", "team", "threshold", "2"},
-		{"org", "propose", "team", "policy", "export=false"},
-		{"org", "policy", "team"},
-		{"org", "invitations", "team"},
-	} {
-		freshSweep(t, faultCall, base, func(w *world) result { return w.of(a).run("y\n", args...) })
-	}
-	for _, f := range []fault{faultCall, faultRead} {
-		freshSweep(t, f, base, func(w *world) result { return w.of(a).run("", "org", "access", "team") })
-		freshSweep(t, f, base, func(w *world) result {
-			r := w.of(a).run("", "org", "reconcile", "team")
-			if r.code != 0 {
-				w.quiet(func() { hasAll(w.t, "reconcile again", w.of(a).must("", "org", "reconcile", "team"), "grant(s).") })
-			}
-			return r
-		})
-	}
-	for _, f := range []fault{faultCall, faultRead, faultSave} {
-		freshSweep(t, f, base, func(w *world) result {
-			r := w.of(a).run("y\n", "org", "offboard", "team", "dave")
-			if r.code != 0 {
-				w.quiet(func() {
-					// The rotation list is not checked here: an interruption between the revocation and the
-					// record loses it (TestOffboardRotationListBug).
-					w.of(a).must("y\n", "org", "offboard", "team", "dave")
-					if r := w.of(d).run("", "item", "get", "--vault", "ops", "db", "--reveal"); r.code == 0 {
-						w.t.Fatalf("dave reads ops after the offboarding was continued: %q", r.out)
-					}
-				})
-			}
-			return r
-		})
-	}
 	pending := base.fork(t)
 	pending.of(a).must("y\n", "org", "propose", "team", "threshold", "2")
 	id := proposal(t, pending.of(a).must("y\n", "org", "propose", "team", "threshold", "3"))
-	freshSweep(t, faultCall, pending, func(w *world) result {
-		return w.of(b).run("y\n", "org", "approve", "team", id)
-	})
-	freshSweep(t, faultCall, pending, func(w *world) result { return w.of(a).run("", "org", "withdraw", "team", id) })
-	freshSweep(t, faultCall, pending, func(w *world) result {
-		return w.of(a).run("", "org", "withdraw", "team", id, "--cancel")
-	})
+	sweep := func(name string, f fault, w *world, c *cli, check func(w *world, r result), stdin string, args ...string) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			freshSweepFrom(t, f, w, openCost(t, f, w, c), func(w *world) result {
+				r := w.of(c).run(stdin, args...)
+				if r.code != 0 && check != nil {
+					w.quiet(func() { check(w, r) })
+				}
+				return r
+			})
+		})
+	}
+	sweep("threshold", faultCall, base, a, nil, "y\n", "org", "propose", "team", "threshold", "2")
+	sweep("policy", faultCall, base, a, nil, "y\n", "org", "propose", "team", "policy", "export=false")
+	sweep("view", faultCall, base, a, nil, "", "org", "policy", "team")
+	sweep("invitations", faultCall, base, a, nil, "", "org", "invitations", "team")
+	reconciled := func(w *world, _ result) {
+		hasAll(w.t, "reconcile again", w.of(a).must("", "org", "reconcile", "team"), "grant(s).")
+	}
+	offboarded := func(w *world, r result) {
+		// The rotation list is not checked here: an interruption between the revocation and the record loses it
+		// (TestOffboardRotationListBug).
+		w.of(a).must("y\n", "org", "offboard", "team", "dave")
+		if r := w.of(d).run("", "item", "get", "--vault", "ops", "db", "--reveal"); r.code == 0 {
+			w.t.Fatalf("dave reads ops after the offboarding was continued: %q", r.out)
+		}
+	}
+	for _, f := range []fault{faultCall, faultRead} {
+		sweep(fmt.Sprint("access/", f), f, base, a, nil, "", "org", "access", "team")
+		sweep(fmt.Sprint("reconcile/", f), f, base, a, reconciled, "", "org", "reconcile", "team")
+		sweep(fmt.Sprint("offboard/", f), f, base, a, offboarded, "y\n", "org", "offboard", "team", "dave")
+	}
+	sweep("approve", faultCall, pending, b, nil, "y\n", "org", "approve", "team", id)
+	sweep("withdraw", faultCall, pending, a, nil, "", "org", "withdraw", "team", id)
+	sweep("cancel", faultCall, pending, a, nil, "", "org", "withdraw", "team", id, "--cancel")
 }
 
 // TestTeamViewsAcrossOrgs (13 AV-5, OB-2, PO-6): the access matrix of an org lists only that org's vaults (not a

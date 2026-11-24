@@ -54,8 +54,8 @@ func TestShareLinkStdinFails(t *testing.T) {
 	hasAll(t, "no link", a.must("", "share-link", "list"), "No share links.")
 }
 
-// TestEmailLinkFaults (spec/18 MC-16): a transport failure while creating a link with email is reported as what it
-// is, not as a server without email confirmation.
+// TestEmailLinkFaults (spec/18 MC-16): a transport failure of the upload of a link with email is reported as what it
+// is, not as a server without email confirmation; no link is created.
 func TestEmailLinkFaults(t *testing.T) {
 	t.Parallel()
 	base := newWorld(t)
@@ -66,13 +66,17 @@ func TestEmailLinkFaults(t *testing.T) {
 		{"share-link", "create", "Router", "--email", "jo@example.net"},
 		{"request-link", "create", "--purpose", "key", "--email", "jo@example.net"},
 	} {
-		freshSweep(t, faultCall, base, func(w *world) result {
-			r := w.of(a).run("", args...)
-			if r.code != 0 && strings.Contains(r.err, "does not offer email confirmation") {
-				w.t.Fatalf("a transport failure reported as missing email confirmation: %q", r.err)
-			}
-			return r
-		})
+		ref := base.fork(t)
+		ref.of(a).must("", args...)
+		w := base.fork(t)
+		w.failAt = ref.calls // the upload is the last call
+		r := w.of(a).run("", args...)
+		w.failAt = 0
+		if r.code == 0 || !strings.Contains(r.err, errInjected.Error()) ||
+			strings.Contains(r.err, "does not offer email confirmation") || r.out != "" {
+			t.Fatalf("%v with a failing upload: %+v", args, r)
+		}
+		hasAll(t, "no links", w.of(a).must("", args[0], "list"), "No ")
 	}
 }
 

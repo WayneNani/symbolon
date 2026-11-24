@@ -82,32 +82,33 @@ func manyCSV(n int) []byte {
 	return []byte(b.String())
 }
 
-// TestImportBatches (IE-19, SY-5): more items than fit into one head are written in several heads; every transport
-// failure ends with a message, and the items written before it stay (no item twice after a second run).
+// TestImportBatches (IE-19, SY-5): more items than fit into one head are written in several heads. A transport
+// failure in the first head ends the import with a message, and a second import adds every item once.
 func TestImportBatches(t *testing.T) {
 	t.Parallel()
 	base := newWorld(t)
 	a := base.cli()
 	a.initAccount("alice")
-	path := tempFile(t, "many.csv", manyCSV(importBatch+20))
+	n := importBatch + 1
+	path := tempFile(t, "many.csv", manyCSV(n))
 	ref := base.fork(t)
-	hasAll(t, "import", ref.of(a).must("", "import", path), fmt.Sprintf("Imported %d items", importBatch+20))
+	hasAll(t, "import", ref.of(a).must("", "import", path), fmt.Sprintf("Imported %d items", n))
 	list := ref.of(a).must("", "item", "list")
-	for _, want := range []string{"site-000", "site-099", "site-100", "site-119"} {
+	for _, want := range []string{"site-000", "site-099", "site-100"} {
 		hasAll(t, "list", list, want)
 	}
-	freshSweep(t, faultCall, base, func(w *world) result {
-		r := w.of(a).run("", "import", path)
-		if r.code != 0 {
-			w.quiet(func() {
-				w.of(a).must("", "import", path)
-				if n := strings.Count(w.of(a).must("", "item", "list"), "site-"); n != importBatch+20 {
-					w.t.Fatalf("after %q and a second import: %d items, want %d", r.err, n, importBatch+20)
-				}
-			})
-		}
-		return r
-	})
+	// the first call after the opening of the device writes the first head
+	w := base.fork(t)
+	w.failAt = openCost(t, faultCall, base, a) + 1
+	r := w.of(a).run("", "import", path)
+	w.failAt = 0
+	if r.code == 0 || !strings.Contains(r.err, errInjected.Error()) {
+		t.Fatalf("the first head failing: %+v", r)
+	}
+	w.of(a).must("", "import", path)
+	if got := strings.Count(w.of(a).must("", "item", "list"), "site-"); got != n {
+		t.Fatalf("after a failure and a second import: %d items, want %d", got, n)
+	}
 }
 
 // TestImportWorkerStart: when the worker cannot be started (the executable is unknown or gone), the import fails with

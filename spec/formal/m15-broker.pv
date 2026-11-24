@@ -1,0 +1,227 @@
+(* ======================================================================
+   M15  Broker: OIDC ID token -> short-lived credential  (spec: 22 BR-14..BR-23, BR-30, AP 4.1)
+   ======================================================================
+
+   Protocol (22 §4, §5):
+     CI platform G (issuer IssG, signing key skG; the same issuer signs for EVERY repository on the platform)
+       token = Sign(skG, tok(iss, repository, ref, aud, jti, time))
+     Job of the honest repository RepoH on branch RefMain                             Broker B (key pair skB, pkB)
+       TLS to B (server-authenticated: a fresh session key k encrypted to pkB)
+       (k, token) =========================================================>
+                                                       iss -> pinned key of that issuer (BR-17, BR-20, BR-21)
+                                                       verify the signature (BR-17); aud = Aud (BR-18);
+                                                       time valid (BR-19); role R: issuer IssG, repository RepoH,
+                                                       ref RefMain (BR-14, BR-23); replay key fresh, inserted
+                                                       atomically (BR-22); new credential cred
+       <============================================================ senc(k, cred)
+     After the job, its token leaks (logs): the attacker replays it.
+
+   Adversary: the network; jobs in its own repositories on G (G signs their tokens: shared issuer); pushes to other
+   branches of RepoH (G signs tokens with ref <> RefMain for RepoH); a relying party OtherRP to which the honest job
+   sends tokens with that audience; expired tokens of the honest job (they leak). It also runs an issuer of its own,
+   IssA, which the broker trusts for ANOTHER role (RA: repository RepoA on IssA): it can sign anything under IssA,
+   including tokens that name RepoH and RefMain.
+
+   Properties
+     (A1) Issued(iss, repo, ref, tok, cred) ==> MintedB(iss, repo, ref, tok): a credential of role R is issued only
+          for a token the honest platform minted for the honest job, the broker's audience, still valid    => true
+     (A2) Issued(t, c1) && Issued(t, c2) ==> c1 = c2: one token, one issuance (replay cache)              => true
+     (C1) SecretH secret: the honest job's credential stays secret (it encrypts SecretH under it)         => true
+     (R1) the honest job receives its credential (reachability)                                           => false
+     Sanity (each a broker variant with its own events; the attack must be found):
+     (S1) no audience check: the token the job gave OtherRP yields a credential                          => false
+     (S2) no repository check (a role that trusts the issuer alone): the attacker's own repository        => false
+     (S3) no time check: an expired token                                                                => false
+     (S4) no replay cache: the leaked token yields a second credential                                   => false
+     (S5) the verification key comes from the token (header jwk/jku), not from the pinned set             => false
+     (S6) no ref check: a branch the policy does not trust                                               => false
+     (S7) a role not bound to its issuer: IssA signs a token naming RepoH and RefMain                    => false
+
+   Abstractions (see README):
+     - Signatures: ideal (as every model); RS256 and ES256 alike. The algorithm allow-list, the strict encoding
+       (BR-15, BR-16) and the key-type/alg match (BR-17) are implementation properties tested in Go
+       (TestVerifyAttacks, FuzzVerify, TestJWK... in core/crypto); S5 stands for every way a token could choose its own key.
+     - Time: a token carries Valid or Expired; the broker checks Valid. The honest platform's expired tokens leak.
+       The restart fence of BR-19 is an implementation property (TestVerifyTime).
+     - The replay key: the token's signed content tok(...) (BR-22: SHA-256 of the signing input, unique by BR-15).
+       The atomic test-and-insert is the restriction on Consume; S4 has no Consume.
+     - TLS: a fresh session key encrypted to the broker's public key (server authentication only; any party,
+       the attacker included, may open a session). Records carry their direction (l_req, l_resp) as TLS does:
+       without it the model finds a reflection (the job's own request returned as the "credential"), which TLS's
+       per-direction keys and the distinct request and response formats (BR-30, BR-31) rule out.
+     - Policy: R = (IssG, RepoH, RefMain) and RA = (IssA, RepoA, anything); claims are exact values here, the
+       patterns of BR-14 are tested in Go (TestPolicyMatch).
+   ====================================================================== *)
+
+free c: channel.
+type skey.
+type key.
+
+fun pk(skey): bitstring.
+fun sign(skey, bitstring): bitstring.
+reduc forall k: skey, m: bitstring; getmsg(sign(k, m)) = m.
+reduc forall k: skey, m: bitstring; checksign(sign(k, m), pk(k)) = m.
+fun aenc(bitstring, key): bitstring.                              (* to pkB: the TLS key exchange *)
+reduc forall s: skey, k: key; adec(s, aenc(pk(s), k)) = k.
+fun senc(key, bitstring): bitstring.
+reduc forall k: key, m: bitstring; sdec(k, senc(k, m)) = m.
+fun ckey(bitstring): key [data].                                  (* the credential as a key (C1) *)
+
+fun tok(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring): bitstring [data].
+fun embedded(bitstring, bitstring): bitstring [data].             (* S5: (key, signed token) *)
+
+const IssG, IssA, RepoH, RepoA, RefMain, Aud, OtherRP, Valid, Expired: bitstring.
+const l_req, l_resp: bitstring.                                   (* TLS record directions *)
+const v_main, v_s1, v_s2, v_s3, v_s4, v_s5, v_s6, v_s7: bitstring.
+
+free skG: skey [private].                                         (* the honest platform *)
+free skA: skey.                                                   (* the attacker's own issuer *)
+free skB: skey [private].                                         (* the broker's TLS key *)
+free SecretH: bitstring [private].
+
+table pinned(bitstring, bitstring).                               (* issuer -> key (BR-20, BR-21) *)
+
+event MintedB(bitstring, bitstring, bitstring, bitstring).
+event Consume(bitstring, bitstring).
+event Issued(bitstring, bitstring, bitstring, bitstring, bitstring).
+event IssuedOnce(bitstring, bitstring).
+event JobGot(bitstring).
+event IssuedS1(bitstring, bitstring, bitstring, bitstring).
+event IssuedS2(bitstring, bitstring, bitstring, bitstring).
+event IssuedS3(bitstring, bitstring, bitstring, bitstring).
+event IssuedS4(bitstring, bitstring).
+event IssuedS5(bitstring, bitstring, bitstring, bitstring).
+event IssuedS6(bitstring, bitstring, bitstring, bitstring).
+event IssuedS7(bitstring, bitstring, bitstring, bitstring).
+
+(* BR-22: the cache inserts each replay key at most once (atomic test-and-insert). *)
+restriction t: bitstring, x: bitstring, y: bitstring; event(Consume(t, x)) && event(Consume(t, y)) ==> x = y.
+
+(* (A1) *)
+(* EXPECT: event(Issued( => true *)
+query iss: bitstring, r: bitstring, f: bitstring, t: bitstring, cr: bitstring;
+  event(Issued(iss, r, f, t, cr)) ==> event(MintedB(iss, r, f, t)).
+(* (A2) *)
+(* EXPECT: event(IssuedOnce( => true *)
+query t: bitstring, c1: bitstring, c2: bitstring; event(IssuedOnce(t, c1)) && event(IssuedOnce(t, c2)) ==> c1 = c2.
+(* (C1) *)
+(* EXPECT: attacker(SecretH[]) => true *)
+query attacker(SecretH).
+(* (R1) *)
+(* EXPECT: not event(JobGot( => false *)
+query x: bitstring; event(JobGot(x)).
+
+(* sanity *)
+(* EXPECT: event(IssuedS1( => false *)
+query iss: bitstring, r: bitstring, f: bitstring, t: bitstring; event(IssuedS1(iss, r, f, t)) ==> event(MintedB(iss, r, f, t)).
+(* EXPECT: event(IssuedS2( => false *)
+query iss: bitstring, r: bitstring, f: bitstring, t: bitstring; event(IssuedS2(iss, r, f, t)) ==> event(MintedB(iss, r, f, t)).
+(* EXPECT: event(IssuedS3( => false *)
+query iss: bitstring, r: bitstring, f: bitstring, t: bitstring; event(IssuedS3(iss, r, f, t)) ==> event(MintedB(iss, r, f, t)).
+(* EXPECT: event(IssuedS4( => false *)
+query t: bitstring, c1: bitstring, c2: bitstring; event(IssuedS4(t, c1)) && event(IssuedS4(t, c2)) ==> c1 = c2.
+(* EXPECT: event(IssuedS5( => false *)
+query iss: bitstring, r: bitstring, f: bitstring, t: bitstring; event(IssuedS5(iss, r, f, t)) ==> event(MintedB(iss, r, f, t)).
+(* EXPECT: event(IssuedS6( => false *)
+query iss: bitstring, r: bitstring, f: bitstring, t: bitstring; event(IssuedS6(iss, r, f, t)) ==> event(MintedB(iss, r, f, t)).
+(* EXPECT: event(IssuedS7( => false *)
+query iss: bitstring, r: bitstring, f: bitstring, t: bitstring; event(IssuedS7(iss, r, f, t)) ==> event(MintedB(iss, r, f, t)).
+
+(* ---------- the honest platform G ---------- *)
+
+(* Jobs of the attacker's own repositories on the shared issuer. *)
+let OtherRepos = in(c, (r: bitstring, f: bitstring, a: bitstring));
+  if r <> RepoH then new j: bitstring; out(c, sign(skG, tok(IssG, r, f, a, j, Valid))).
+
+(* The attacker pushes a branch of the honest repository that the policy does not trust. *)
+let OtherBranches = in(c, (f: bitstring, a: bitstring));
+  if f <> RefMain then new j: bitstring; out(c, sign(skG, tok(IssG, RepoH, f, a, j, Valid))).
+
+(* Expired tokens of the honest job leak. *)
+let ExpiredTokens = new j: bitstring; out(c, sign(skG, tok(IssG, RepoH, RefMain, Aud, j, Expired))).
+
+(* The honest job: a token for OtherRP goes to the attacker; the token for the broker goes over TLS to the main
+   broker and leaks after use; with the credential it encrypts SecretH (C1). *)
+let Job =
+  new j0: bitstring; out(c, sign(skG, tok(IssG, RepoH, RefMain, OtherRP, j0, Valid)));
+  new j: bitstring;
+  let t = tok(IssG, RepoH, RefMain, Aud, j, Valid) in
+  event MintedB(IssG, RepoH, RefMain, t);
+  let s = sign(skG, t) in
+  new k: key;
+  out(c, (v_main, aenc(pk(skB), k), senc(k, (l_req, s))));
+  in(c, resp: bitstring);
+  let (=l_resp, cr: bitstring) = sdec(k, resp) in
+  event JobGot(cr);
+  out(c, senc(ckey(cr), SecretH));
+  out(c, s).
+
+(* ---------- the broker ---------- *)
+
+(* The policy of the main broker: R = (IssG, RepoH, RefMain); RA = (IssA, RepoA, any ref). *)
+let Broker =
+  in(c, (=v_main, ek: bitstring, ct: bitstring));
+  let k = adec(skB, ek) in
+  let (=l_req, s: bitstring) = sdec(k, ct) in
+  let tok(iss, r, f, a, j, tm) = getmsg(s) in
+  get pinned(=iss, key) in
+  let t = checksign(s, key) in
+  if t = tok(iss, r, f, a, j, tm) then
+  if a = Aud then
+  if tm = Valid then
+  if iss = IssG then
+  if r = RepoH then
+  if f = RefMain then
+  new cr: bitstring;
+  event Consume(t, cr);
+  event Issued(iss, r, f, t, cr);
+  event IssuedOnce(t, cr);
+  out(c, senc(k, (l_resp, cr))).
+
+(* Role RA of the main broker: the attacker's issuer for its own repository; it gets that credential (public). *)
+let BrokerRA =
+  in(c, (=v_main, s: bitstring));
+  let tok(iss, r, f, a, j, tm) = getmsg(s) in
+  get pinned(=iss, key) in
+  let t = checksign(s, key) in
+  if t = tok(iss, r, f, a, j, tm) then
+  if a = Aud then if tm = Valid then if iss = IssA then if r = RepoA then
+  new cr: bitstring; event Consume(t, cr); out(c, cr).
+
+(* Sanity variants: the attacker talks to them directly (it holds every token it can use). *)
+let BrokerS1 = in(c, (=v_s1, s: bitstring));                       (* no audience check *)
+  let tok(iss, r, f, a, j, tm) = getmsg(s) in get pinned(=iss, key) in let t = checksign(s, key) in
+  if tm = Valid then if iss = IssG then if r = RepoH then if f = RefMain then
+  event IssuedS1(iss, r, f, tok(iss, r, f, Aud, j, tm)).
+let BrokerS2 = in(c, (=v_s2, s: bitstring));                       (* the issuer alone, no repository check *)
+  let tok(iss, r, f, a, j, tm) = getmsg(s) in get pinned(=iss, key) in let t = checksign(s, key) in
+  if a = Aud then if tm = Valid then if iss = IssG then if f = RefMain then
+  event IssuedS2(iss, RepoH, f, t).
+let BrokerS3 = in(c, (=v_s3, s: bitstring));                       (* no time check *)
+  let tok(iss, r, f, a, j, tm) = getmsg(s) in get pinned(=iss, key) in let t = checksign(s, key) in
+  if a = Aud then if iss = IssG then if r = RepoH then if f = RefMain then
+  event IssuedS3(iss, r, f, tok(iss, r, f, a, j, Valid)).
+let BrokerS4 = in(c, (=v_s4, s: bitstring));                       (* no replay cache *)
+  let tok(iss, r, f, a, j, tm) = getmsg(s) in get pinned(=iss, key) in let t = checksign(s, key) in
+  if a = Aud then if tm = Valid then if iss = IssG then if r = RepoH then if f = RefMain then
+  new cr: bitstring; event IssuedS4(t, cr).
+let BrokerS5 = in(c, (=v_s5, e: bitstring));                       (* the key comes with the token *)
+  let embedded(key, s) = e in
+  let t = checksign(s, key) in
+  let tok(iss, r, f, a, j, tm) = t in
+  if a = Aud then if tm = Valid then if iss = IssG then if r = RepoH then if f = RefMain then
+  event IssuedS5(iss, r, f, t).
+let BrokerS6 = in(c, (=v_s6, s: bitstring));                       (* no ref check *)
+  let tok(iss, r, f, a, j, tm) = getmsg(s) in get pinned(=iss, key) in let t = checksign(s, key) in
+  if a = Aud then if tm = Valid then if iss = IssG then if r = RepoH then
+  event IssuedS6(iss, r, RefMain, tok(iss, r, RefMain, a, j, tm)).
+let BrokerS7 = in(c, (=v_s7, s: bitstring));                       (* role R not bound to its issuer *)
+  let tok(iss, r, f, a, j, tm) = getmsg(s) in get pinned(=iss, key) in let t = checksign(s, key) in
+  if a = Aud then if tm = Valid then if r = RepoH then if f = RefMain then
+  event IssuedS7(IssG, r, f, tok(IssG, r, f, a, j, tm)).
+
+process
+  insert pinned(IssG, pk(skG)); insert pinned(IssA, pk(skA));
+  out(c, pk(skG)); out(c, pk(skB));
+  ( !OtherRepos | !OtherBranches | !ExpiredTokens | !Job | !Broker | !BrokerRA
+  | !BrokerS1 | !BrokerS2 | !BrokerS3 | !BrokerS4 | !BrokerS5 | !BrokerS6 | !BrokerS7 )

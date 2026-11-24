@@ -1,0 +1,332 @@
+# 22 Broker: short-lived credentials for CI jobs (phase 4, AP 4.1)
+
+Draft 1. A CI job proves who it is with the **OIDC ID token** of its platform (GitHub Actions, Forgejo Actions) and
+receives short-lived credentials in exchange: values of vault items, **dynamic Postgres users** that are dropped after
+their lifetime, and **SSH certificates** signed by a CA key that the broker holds. The broker, **`symbolon-broker`**,
+is an optional, separate program on its own host (konzept §1.1 item 2, §8.4: "Dienst mit Schlüsseln, eigenes
+Programm, eigene VM, nicht installiert"). Towards Symbolon it is an ordinary **machine** (05 §10): a human approved
+its identity, it reads the vaults granted to it, validates everything the server sends and decrypts locally. Its
+**policy** is itself a vault item, so the server can neither read nor forge it (§3). Nothing in Symbolon's formats,
+protocols or server changes: the broker is a client.
+
+Rules are numbered BR-1… . Implementation: `internal/broker` (tokens, keys, policy, issuance, HTTP service),
+`internal/broker/pgroles` (Postgres driver of the dynamic users), `internal/broker/job` (the job side), `core/crypto`
+(`jose.go`: JWK keys and JWS verification; `scram.go`: SCRAM-SHA-256 verifiers; `sshcert.go`: SSH certificates),
+`cmd/symbolon-broker` (binary), `cmd/symbolon` (`symbolon broker run|export`), `packaging/broker/` (image and systemd
+unit), user documentation `docs/broker.md`, model M15 (`spec/formal/m15-broker.pv`).
+
+## 1. Parties, goals and the trust concentration
+
+| Party | Is | May |
+|---|---|---|
+| Symbolon server | the adversary of 00 | everything of 00 towards the broker's machine (withhold, roll back, fork, forge); it sees the machine's sign-ins and fetches (05 MA-4). It is not on the path between job and broker |
+| `symbolon-broker` | a machine of the vault owner on a dedicated host | read the vaults granted to it, verify ID tokens, issue what the policy allows |
+| CI platform (OIDC issuer) | trusted for the claims it signs | sign ID tokens for any job it runs: for **every** repository on the platform, including the attacker's own (GitHub's issuer is shared by all of github.com) |
+| CI job | holds a token for its own claims | obtain the credentials of the roles its claims match (BR-14) |
+| Attacker | any network position between job, broker, platform and the Symbolon server; jobs in its own repositories on the same platform; pushes to branches of the honest repository that the policy does not trust; tokens that leaked after use (logs) | nothing else, unless it controls the broker host (§1.1) |
+| Targets | Postgres servers, SSH servers that trust the broker's CA | accept what the broker issued |
+
+Goals:
+
+- **BG1** (authorisation): a credential is issued only for a token that the configured issuer signed for the broker's
+  audience, that is within its lifetime, that was not used before, and whose claims match a role of the current
+  policy; the job receives exactly that role's credentials (M15 A1, A2).
+- **BG2** (server): the server learns nothing it does not learn from any machine, cannot read the policy or the
+  secrets the broker uses and cannot widen the policy: every policy and every value comes from a vault log, head
+  chain and blobs the machine validated (MS-1…MS-5). It can delay a change (withhold, freeze; HD-9) and deny service.
+- **BG3** (short life): dynamic credentials expire on their own (`VALID UNTIL`, certificate validity) and dynamic
+  Postgres users are dropped after their lifetime, also after a crash of the broker (BR-26).
+- **BG4** (audit): every issuance and every refusal is written to a hash-chained local audit log, without values,
+  tokens or passwords (BR-33).
+- **BG5** (attack surface): one HTTPS endpoint, no listing, no metadata, no keys from tokens, no network fetch that a
+  token can direct; a small binary on a host of its own.
+
+Non-goals: writing to Symbolon (machines are read-only, MK-3), PKI (X.509) certificates (OI-221), other identity
+providers than the two CI platforms (the issuer table is generic, but only these are tested), credentials for
+people.
+
+### 1.1 Trust concentration (deliberate)
+
+The broker breaks end-to-end encryption by design, like every integration that hands secrets to workloads that hold
+no Symbolon key (konzept §8.4). It is a **deliberate concentration of trust**:
+
+- It holds the machine key and, while it runs, the plaintext of every value in its vaults: the **SSH CA private
+  key**, the **Postgres admin credential** of each target, the static secrets and the policy.
+- Whoever controls the broker host can therefore issue **anything** those keys allow, not only what the policy
+  allows: certificates for every principal the CA is trusted for, Postgres roles within the admin's privileges, every
+  static secret. The policy, the TTLs and the rate limits bind the honest broker only.
+
+The blast radius is bounded **outside** the broker (docs/broker.md): one broker vault per environment that holds only
+what the broker needs (MA-6 makes it owner-only anyway); a dedicated SSH CA per broker whose public key the targets
+trust only for the principals of the broker's roles (`AuthorizedPrincipalsFile`, never a host-wide
+`TrustedUserCAKeys` for root); a Postgres admin role with `CREATEROLE` (no superuser), `ADMIN OPTION` only on the
+template roles, which on PostgreSQL 16 and later limits it to the roles it created; a host of its own (a VM with TPM
+where available, konzept §8.4), no other services, SSH access only for its operators. Detection: the audit chain
+(BR-33) shipped off the host, the server's audit of the machine's fetches (MA-4). Recovery after a compromise:
+`revoke` + `rotate` the broker's vaults and `RevokeMachine` (MA-5), a new CA key (the targets' trusted CA list), a
+new Postgres admin password, dropping leftover roles with the prefix (BR-24).
+
+### 1.2 Integration choice
+
+| Option | Decision |
+|---|---|
+| **Broker as a machine of Symbolon, own program and host** | **Chosen** (konzept §8.4). E2E stays intact for everything else; the server stays dumb. |
+| Server-side OIDC and dynamic secrets in the Symbolon server | Rejected: the server would need plaintext (breaks the core goal) and keys; every installation would carry the attack surface. |
+| Job-held machine identity per repository (a long-lived machine key as a CI secret) | Possible today without the broker (05 §10), but it is a long-lived secret in the CI system; Gate G4 asks for CI jobs without long-lived secrets. |
+| Third-party JWT library | Rejected: the verification is small and the surface of general JOSE libraries (algorithm negotiation, embedded keys, `crit`) is the attack surface §4 removes. Standard library only, keys and signatures in `core/crypto`. |
+
+## 2. The broker as a machine
+
+- BR-1 (identity): `symbolon-broker` is a machine of 05 §10 with every rule of MK-1…MK-4, MA-1…MA-6 and MS-1…MS-5.
+  The machine key is generated **on the broker host** (`symbolon machine init` with `SYMBOLON_HOME` set to the
+  broker's data directory), approved by a human on a device of the owner with the fingerprint comparison
+  (`symbolon machine approve`, MK-2, MA-1) and accepted under local vault names (`symbolon machine accept --name`).
+  The broker opens that directory (`platform-secret` and `machine/`) and never writes Symbolon data; the machine
+  state advances on every fetch.
+- BR-2 (vaults): the policy, the SSH CA key, the Postgres admin credentials and the static secrets are items of
+  vaults granted to the machine (owner-only, MA-6). Operators SHOULD use one vault per broker and environment.
+  References use the grammar `symbolon://<vault>/<item>[/<field>]` of 21 KE-7 (vault: the local grant name; item: the
+  exact title or `id:` plus 8…32 hex digits; field: a label or kind) and resolve like `symbolon read` (21 KE-9): more
+  than one matching item is an error, never the first one found.
+- BR-3 (fetching): every read goes through the machine (MS-3): live first, the encrypted cache only when the server
+  is unreachable (`machine.ErrUnreachable`) and the entry is younger than its TTL. A vault fetched **live** is reused
+  from memory for a short window (default 15 s, 0…300 s), so that a burst of issuances costs one fetch; a cache hit
+  is never reused. Fetches are serialised and bounded by 30 s each. Any validation failure (rollback, fork, forged
+  data, trust anchor) yields no value and refuses the issuance (502).
+- BR-4 (revocation): taking the broker's access away is `revoke` + `rotate` in its vaults and `RevokeMachine` at the
+  server (MA-5). A revoked machine cannot sign in; that is not "unreachable", so the broker fails closed at once
+  (except for the window of BR-3).
+
+## 3. The policy
+
+- BR-5 (source): the policy is the value (`machine.Secret.Value`) of one vault item named by the local configuration
+  (`policy`, a reference of BR-2), JSON of at most 256 KiB. Its integrity and its history come from the vault: only
+  writers of the vault (the owner's devices, MA-6) can change it, every revision is signed and kept (04 HI-1), and
+  the server can neither read nor forge it (BG2). A signed configuration file was rejected: it needs a second trust
+  anchor on the broker host, and an attacker with write access to that host has the machine key anyway (§1.1).
+- BR-6 (refresh and age): the broker fetches the policy at start and every 60 s (configurable 10 s…1 h). It issues
+  only while it holds a valid policy that was fetched **live** at most `policy_max_age` ago (default 1 h, at most the
+  machine's cache TTL); after that every issuance is 503 until a live fetch succeeds. A policy served from the
+  machine cache keeps the age of its last live fetch. Consequence: an attacker who cuts the broker off the Symbolon
+  server delays a narrowing of the policy by at most `policy_max_age`; a server that answers but freezes the vault
+  delays it indefinitely (HD-9; stop the service or revoke the machine, BR-4).
+- BR-7 (invalid policy): a policy that fails to parse or to validate (BR-8…BR-13) **replaces** the current one with
+  "nothing is allowed" (fail closed; a typo in a narrowing must not keep the wider old policy) and is logged with the
+  reason; the next valid revision restores service. An item that is missing or not exactly one match is the same.
+- BR-8 (format): strict JSON: unknown members, duplicate member names (at any level), trailing data, wrong types and
+  values outside the limits are errors. Durations are Go duration strings (`"15m"`). Top level:
+  `{"v": 1, "audience": A, "issuers": […], "postgres": […], "ssh_cas": […], "roles": […]}`.
+- BR-9 (audience): `audience` is one string of 1…256 printable ASCII characters (the broker's URL is recommended)
+  and is the only audience the broker accepts (BR-18).
+- BR-10 (issuers): at most 8, each `{"name", "issuer", "jwks_url" | "jwks", "ca", "algorithms", "max_lifetime"}`:
+  `name` matches `[a-z0-9][a-z0-9-]{0,31}` and is unique; `issuer` is an `https://` URL without user info, query or
+  fragment, unique, compared byte for byte with the token's `iss`; exactly one of `jwks_url` (an `https://` URL on
+  the **same host and port** as `issuer`, fetched by the broker, BR-20) and `jwks` (a pinned JWK set inline, BR-21);
+  `ca` optional, a reference of BR-2 to a PEM bundle that replaces the system roots for this issuer's JWKS fetches
+  (self-hosted Forgejo); `algorithms` a non-empty subset of `["RS256", "ES256"]` (default `["RS256"]`);
+  `max_lifetime` the longest accepted `exp − iat`, 1 min…6 h (default 1 h).
+- BR-11 (Postgres targets): at most 16, each `{"name", "host", "port", "database", "admin", "tls", "ca", "owner",
+  "max_roles"}`: `admin` a reference of BR-2 to a login item (field `username`, value = password); `tls` is
+  `"verify-full"` (default) or `"disable"`, which is accepted only for a loopback `host` (tests); `ca` an optional
+  PEM reference; `owner` an optional role that receives the objects of a dropped dynamic user (BR-25); `max_roles`
+  the most live dynamic users of this target (1…1000, default 20). Identifiers (`database`, `owner`, template roles)
+  match `[a-z_][a-z0-9_]{0,62}`.
+- BR-12 (SSH CAs): at most 8, each `{"name", "key"}` with `key` a reference of BR-2 to an ssh-key item: the private
+  key (field kind `ssh-private-key`) and, if it is passphrase-protected, the item's `passphrase` field (09 SA-3
+  limits apply). Ed25519, ECDSA P-256/384/521 and RSA (3072…8192 bits, signatures `rsa-sha2-512`) are accepted.
+- BR-13 (roles): at most 256, each `{"name", "issuer", "claims", "secrets", "postgres", "ssh", "max_per_hour"}`:
+  `name` matches `[a-z0-9][a-z0-9-]{0,62}` and is unique; `issuer` names one issuer (a role binds exactly one
+  issuer; M15 S7); `claims` is the matcher of BR-14; at least one of `secrets`, `postgres`, `ssh`;
+  `max_per_hour` 1…10 000 (default 120). `secrets` is a list of at most 64 `{"env", "ref"}` with `env` matching
+  `[A-Z_][A-Z0-9_]{0,127}`, unique, not reserved (BR-37). `postgres` is `{"target", "roles", "ttl",
+  "connection_limit"}` with 1…16 template roles, `ttl` 1 min…12 h (default 15 min), `connection_limit` 1…100
+  (default 5). `ssh` is `{"ca", "type", "principals", "ttl", "source_addresses", "force_command", "extensions"}` with
+  `type` `"user"` (default) or `"host"`, 1…32 principals of 1…128 printable ASCII characters without spaces or
+  commas, `ttl` 1 min…12 h (default 10 min), `source_addresses` an optional list of up to 32 CIDR blocks,
+  `force_command` an optional command of at most 1024 printable characters, `extensions` a subset of
+  `["permit-pty", "permit-port-forwarding", "permit-user-rc"]` (user certificates only; agent and X11 forwarding are
+  never granted). A static secret whose reference is the item of an SSH CA key or of a Postgres admin credential,
+  or whose value is a field of kind `ssh-private-key`, is a policy error: the broker's own keys are never issuable.
+- BR-14 (claim matcher): `claims` maps claim names (`[a-z_][a-z0-9_]{0,62}`, not one of `iss`, `aud`, `exp`, `nbf`,
+  `iat`, `jti`) to non-empty lists of at most 64 patterns. A pattern is an exact value or a value ending in one `*`
+  (any suffix, also empty); `*` elsewhere is a policy error. A role matches a token when **every** listed claim is
+  present and its value matches **one** of its patterns. A claim value is a JSON string, an integer (compared in
+  decimal without sign, fraction or exponent) or a boolean (`"true"`, `"false"`); any other type, a missing claim
+  or a value longer than 1024 bytes never matches. Every role MUST constrain `repository` with patterns that are
+  exact `owner/name` or `owner/*` (owner non-empty, no `*` inside), and MUST constrain `ref` or `environment`
+  (M15 S2, S6): the platform signs tokens for every repository and branch it runs.
+
+## 4. Verifying the ID token
+
+The token comes in `Authorization: Bearer <JWT>` (BR-30). The steps run in this order; any failure is 401 with no
+detail for the client and the reason in the log (BR-33). The verifier uses `core/crypto` for keys and signatures and
+the standard library otherwise.
+
+- BR-15 (shape): at most 8 KiB; exactly three segments separated by `.`; each segment is unpadded base64url and
+  decodes **strictly** (no padding, no other alphabet, no non-zero trailing bits), so every byte string has exactly
+  one accepted encoding; the header decodes to at most 1 KiB, the payload to at most 6 KiB, the signature to at most
+  1024 bytes.
+- BR-16 (header): a JSON object (strict: duplicate members rejected) with the members `alg` (required), `kid`
+  (required, 1…256 bytes), `typ` (optional, `"JWT"`) and `x5t` (optional, ignored) and **no other**. In particular
+  `jku`, `jwk`, `x5u`, `x5c`, `crit`, `b64`, `zip` and `enc` are rejected: the broker never takes a key, a URL or a
+  processing instruction from a token (M15 S5). `alg` must be `RS256` or `ES256` and in the issuer's `algorithms`;
+  `none`, `HS*`, `PS*` and everything else are rejected, so a symmetric key or a public key used as an HMAC secret
+  never verifies anything.
+- BR-17 (issuer and key): the payload is a JSON object (strict) whose `iss` is a string equal to the `issuer` of
+  exactly one configured issuer; the key is the one with the header's `kid` in **that issuer's** set (kids of other
+  issuers are never consulted); the key's algorithm (from its `kty`/`crv`, BR-20) must equal the header's `alg`
+  (no key confusion: an RSA key never verifies ES256 and vice versa). An unknown kid triggers a refresh of a fetched
+  set (BR-20) and is 401 if it is still unknown. Then the signature is verified over the ASCII bytes
+  `header "." payload` (RS256: RSASSA-PKCS1-v1_5 with SHA-256; ES256: the 64-byte `r ‖ s` of RFC 7518 §3.4 with
+  SHA-256). Claims are interpreted only after the signature verified.
+- BR-18 (audience): `aud` is a string equal to the policy's `audience`, or an array of exactly one such string. A
+  token with several audiences is rejected: it was meant for other relying parties too (M15 S1).
+- BR-19 (time): with the clock skew `L` = 60 s: `exp` and `iat` are required integers, `nbf` an optional integer;
+  `now < exp + L`, `iat ≤ now + L`, `nbf ≤ now + L` if present, `iat < exp`, `exp − iat ≤ max_lifetime`. Tokens
+  issued before the broker's **restart fence** (`iat < start + L`, where `start` is the process start) are rejected,
+  because the replay cache (BR-22) lives in memory; a job retries with a fresh token (M15 S3).
+- BR-20 (fetched key sets): `jwks_url` is fetched over HTTPS (TLS 1.2 or later; system roots or the issuer's `ca`),
+  without proxies, redirects or cookies, within 10 s, with a body of at most 64 KiB, at start and every hour, and
+  on an unknown kid at most once per 60 s per issuer. A set is a JSON object (strict) with `keys`, at most 32 keys;
+  a key with `use` other than `sig`, another `kty`, another curve or an `alg` other than RS256/ES256 is skipped; a
+  key without `kid` is skipped; an RSA key needs `e` = 65537 and a modulus of 2048…8192 bits, an EC key P-256 and a
+  point on the curve; a malformed key of a supported type or a duplicate `kid` rejects the whole set. A failed
+  refresh keeps the last good set for at most 24 h; after that the issuer's tokens are 503. The key set is
+  authenticated only by TLS to the issuer's host; inline keys (BR-21) remove that dependency.
+- BR-21 (pinned key sets): `jwks` holds the key set inline with the rules of BR-20 and is never fetched; a rotation
+  at the platform needs a policy change.
+- BR-22 (replay): the replay key of a token is SHA-256 of its signing input (`header "." payload`); with BR-15's
+  unique encoding it identifies the signed content regardless of the signature's encoding (ES256 signatures are
+  malleable) and works without `jti` (Forgejo does not send one). After every other check succeeded and **before**
+  anything is issued, the key is inserted atomically; a key that is present is 401 (one token, one exchange; M15 A2,
+  S4). Entries live until `exp + L`; at most 65 536 entries, a full cache is 503 (never evicts a live entry).
+
+## 5. Issuance
+
+- BR-23 (role and request): the request names one role (BR-30). It must exist, name the token's issuer and match its
+  claims (BR-14); otherwise 403 (an unknown role and a non-matching one look the same). Then the role's rate limit
+  (BR-32) applies. A role's credentials are issued together: if one part fails, the request fails (502 or 503) and
+  dynamic parts already created expire on their own (BR-26).
+- BR-24 (Postgres user): the broker connects to the target with the admin credential (BR-11; TLS `verify-full`),
+  checks the template roles (BR-27) and creates in one transaction
+  `CREATE ROLE "symbolon_broker_<16 hex>" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+  INHERIT CONNECTION LIMIT <n> PASSWORD '<SCRAM-SHA-256 verifier>' VALID UNTIL '<expiry, UTC>' IN ROLE <templates>`
+  and `COMMENT ON ROLE … IS 'symbolon-broker <issuance id>'`. The name has 64 random bits; the password has 256
+  random bits (43 characters base64url); the broker sends only the SCRAM verifier (4096 iterations, 16-byte salt),
+  so the plaintext password never reaches the server's statement log. Statement parameters are impossible for
+  utility statements; every embedded value is either validated against BR-11's identifier grammar or produced by the
+  broker from a fixed alphabet, which is checked before the statement is built. The prefix `symbolon_broker_` is
+  reserved for the broker; operators must not create such roles. A target with `max_roles` live dynamic users is
+  503.
+- BR-25 (minimal rights): a dynamic user has no attribute beyond `LOGIN` and `INHERIT` and gets its rights only by
+  membership in the template roles, which the operator created (`NOLOGIN`, the grants the job needs). Objects it
+  creates are reassigned to `owner` when it is dropped (`REASSIGN OWNED BY … TO owner`), then `DROP OWNED BY`
+  removes its grants; both act on the target database only (docs/broker.md: revoke `CONNECT` from `PUBLIC` on the
+  other databases).
+- BR-26 (expiry and drop): `VALID UNTIL` stops new logins at the expiry. A reaper runs at start and every 30 s per
+  target: for every role with the prefix whose `rolvaliduntil` is before the database's `now()` it terminates the
+  role's sessions (`pg_terminate_backend`), reassigns and drops its objects (BR-25) and drops the role. The prefix
+  and `VALID UNTIL` in the database are the ledger, so roles of a crashed broker are dropped by the next one. A role
+  whose drop fails stays expired (no login) and is retried and logged. Bound: an issued password works for logins
+  until its expiry; open sessions end within 30 s after it plus the reaper's run time.
+- BR-27 (template check): before the first issuance per target and policy revision, each template role must exist,
+  be `NOLOGIN`, and neither it nor any role it is a member of (transitively) may have `SUPERUSER`, `CREATEROLE`,
+  `CREATEDB`, `REPLICATION` or `BYPASSRLS`; `owner` must not be a superuser. Otherwise the role's issuances are 502
+  and the reason is logged.
+- BR-28 (SSH certificate): the request carries the job's public key (an `authorized_keys` line of 09 SA-2 types;
+  the private key never leaves the job). The broker signs an OpenSSH certificate of the role's `type` with: a
+  random 64-bit serial; key id `symbolon-broker:<issuance id>:<role>`; the role's principals; `valid after` = now −
+  60 s; `valid before` = now + ttl; critical options `source-address` and `force-command` from the role (user
+  certificates only); the role's extensions (none by default). The certificate is never longer valid than its ttl;
+  there is no revocation list (OI-222), the short life is the revocation. A role with `ssh` and a request without a
+  public key is 400.
+- BR-29 (static secrets): the role's references resolve as BR-2 and are returned with their `env` names. A static
+  secret is a long-lived value: the response is short-lived, the value is not. It stays valid until it is rotated in
+  the vault and at its consumer; only the dynamic kinds are time-limited (docs/broker.md recommends dynamic kinds and
+  per-environment items for CI).
+
+## 6. The service
+
+- BR-30 (endpoint): `POST /v1/exchange` with `Authorization: Bearer <JWT>` and a JSON body (strict, at most 16 KiB)
+  `{"role": R, "ssh_public_key": K}` (`ssh_public_key` optional) and nothing else. Every other path is 404, every
+  other method 405; there is no listing of roles, issuers or claims. Health endpoints are on a second, plain-HTTP
+  listener that accepts only a loopback address (`/healthz`, `/readyz`; ready while a valid, fresh policy is
+  loaded).
+- BR-31 (responses): status codes 200, 400 `bad_request`, 401 `unauthorized`, 403 `forbidden`, 404 `not_found`, 405
+  `method_not_allowed`, 429 `rate_limited`, 502 `bad_gateway` (vault validation failed, Postgres or template
+  failure), 503 `unavailable` (no fresh policy, no key set, replay cache full, target full, server unreachable
+  without cache). Error bodies are `{"error": code}`. The success body is
+  `{"v": 1, "id", "role", "secrets": [{"env", "value"}], "postgres": {"host", "port", "database", "user",
+  "password", "sslmode", "expires_at"}, "ssh": {"certificate", "serial", "principals", "valid_before"}}` with only
+  the parts of the role. Every response carries `Cache-Control: no-store`, `Content-Type: application/json` and
+  `X-Content-Type-Options: nosniff`; no `Server` header, no CORS, no cookies, no redirects.
+- BR-32 (limits): a global token bucket of 20 requests per second with a burst of 40 **before** the token is
+  parsed (429); per role at most `max_per_hour` issuances in any sliding hour (429, counted after BR-23); request
+  headers at most 16 KiB within 5 s, the request within 10 s, the response within 60 s; the TLS listener uses TLS
+  1.3 with a certificate from files that are re-read when they change; plain HTTP only on a loopback address
+  (tests).
+- BR-33 (audit): every request ends in one JSON line on the audit log (a file opened with `O_APPEND`, mode 0600,
+  and stderr): time, outcome, reason code, the issuer name, the role, the token's replay key (hex; not the token),
+  and the claims `sub`, `repository`, `repository_id`, `ref`, `environment`, `workflow_ref`, `job_workflow_ref`,
+  `event_name`, `run_id`, `run_attempt`, `actor`, `sha` (each at most 256 bytes, control characters replaced); for
+  an issuance its id, the static secret references (never values), the Postgres role name and expiry, the SSH
+  serial, principals, key fingerprint and validity. Each line carries `prev`, the SHA-256 of the previous line (the
+  first line of a process: of the last line of the file, if any), so edits and deletions inside a shipped log are
+  detectable. Never in a log: a token, a value, a password, a verifier, a private key.
+- BR-34 (server-side record): the Symbolon server records the machine's fetches (05 MA-4) but not issuances; a
+  write path for machine audit records is OI-220.
+
+## 7. The job side
+
+- BR-35 (token request): `symbolon broker run|export` reads `ACTIONS_ID_TOKEN_REQUEST_URL` and
+  `ACTIONS_ID_TOKEN_REQUEST_TOKEN` (GitHub: `permissions: id-token: write`; Forgejo: `enable-openid-connect: true`),
+  requests `<url>&audience=<audience>` (the audience defaults to the broker URL) with the request token as bearer,
+  and takes the `value` of the JSON response (at most 16 KiB). The request URL must be `https`, or `http` on a
+  loopback host (tests).
+- BR-36 (exchange): the job connects to the broker over HTTPS only (system roots or `--ca`), without redirects,
+  and checks the response strictly (BR-31; unknown members are errors). With `--ssh DIR` it generates an Ed25519
+  key pair in memory, sends the public key and writes `id_ed25519` (0600) and `id_ed25519-cert.pub` into `DIR`
+  (created 0700).
+- BR-37 (environment): `run -- cmd` starts the command with the static secrets under their `env` names and the
+  Postgres user as `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE`; `export` appends the same
+  to the file of `$GITHUB_ENV` (both platforms) with a random heredoc delimiter per value (a value that contains the
+  delimiter is refused) and prints `::add-mask::` for every line of every value first. Names outside BR-13's
+  grammar and **reserved** names are refused on both sides (the broker's policy check and the job), so a broker
+  cannot set `PATH`, `LD_*`, `DYLD_*`, `HOME`, `SHELL`, `IFS`, `ENV`, `BASH_ENV`, `NODE_OPTIONS`, `PYTHON*`,
+  `PERL5*`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`, `GIT_*`, `SSH_*`, `GITHUB_*`, `ACTIONS_*`, `RUNNER_*`, `FORGEJO_*`,
+  `GITEA_*`, `CI`, `SYMBOLON_*` or `PG*` (the latter are the Postgres outputs). `run` is preferred: the values live
+  only in the child's environment.
+
+## 7a. Formal model
+
+M15 (`spec/formal/m15-broker.pv`, README §M15) models one honest issuer shared with the attacker (GitHub), an issuer
+of the attacker that the broker also trusts for another role, the honest job, the broker with pinned keys, the
+audience, the time check, the policy and the replay cache (an atomic test-and-insert, as a ProVerif restriction), and
+TLS between job and broker. Results: A1 (only the honest job's valid token for the broker's audience yields a
+credential, and only for the role its claims match), A2 (one token, one issuance), C1 (the honest job's credential
+stays secret) and the reachability R1 are proved; the sanity attacks S1 (no audience check), S2 (no repository
+check), S3 (no time check), S4 (no replay cache), S5 (the key from the token), S6 (no ref check) and S7 (a role not
+bound to an issuer) are found.
+
+## 8. Threats
+
+| # | Threat | Mitigation | Test |
+|---|---|---|---|
+| B1 | A forged token: `alg: none`, HS256 with the issuer's public key as secret, a key in the header (`jwk`, `jku`, `x5c`), a kid of another issuer, an RSA kid with ES256, a bad signature | BR-15…BR-17, BR-20; M15 S5 | `TestVerifyAttacks`, `FuzzVerify` (internal/broker), `TestJWK*` (core/crypto) |
+| B2 | A valid token of another repository or branch on the same platform (shared issuer) | BR-14, BR-23; M15 S2, S6 | `TestPolicyMatch`, `TestExchangeForbidden` |
+| B3 | A token meant for another relying party | BR-18; M15 S1 | `TestVerifyAttacks` (audience) |
+| B4 | An expired, not yet valid or overlong token; a token from before a restart | BR-19; M15 S3 | `TestVerifyTime` |
+| B5 | A leaked token replayed within its lifetime | BR-22; M15 A2, S4 | `TestReplay`, `TestExchangeReplay` |
+| B6 | The server forges, widens, rolls back or withholds the policy or the CA key | BG2, BR-3, BR-5…BR-7; withholding: HD-9 limit | `TestRule_BR_MaliciousServer` (harness), `TestPolicySource` |
+| B7 | A typo in a narrowing policy keeps a wider policy | BR-7 | `TestPolicyInvalidFailsClosed` |
+| B8 | SQL injection through role names, claims or templates | BR-11, BR-24 (no claim text in SQL) | `TestStatements`, `TestLifecycle` (pgroles) |
+| B9 | A dynamic user outlives its TTL (open sessions, crash of the broker) | BR-26 | `TestLifecycle`, `TestReapAfterCrash` |
+| B10 | A template role that grants superuser rights | BR-27 | `TestTemplateCheck` |
+| B11 | An SSH certificate wider than the policy (principals, forwarding, validity) | BR-28 | `TestSSHCertificate` (with `ssh-keygen -L` when available) |
+| B12 | The broker's own keys issued as static secrets | BR-13 | `TestPolicyOwnKeys` |
+| B13 | A broker that sets `LD_PRELOAD` or `PATH` in the job | BR-37 | `TestEnvNames` (job) |
+| B14 | Request floods, kid floods (JWKS refresh storms) | BR-20, BR-32 | `TestRateLimit`, `TestKeySetRefreshLimit` |
+| B15 | Values, tokens or passwords in logs | BR-33 | `TestAuditWithoutSecrets` |
+| B16 | A compromised CI job | its role's credentials for their TTL, within the rate limit; nothing else (BR-14, BR-32) | – |
+| B17 | A compromised broker host | inherent (§1.1): bounded by the CA's trust at the targets, the admin role's privileges and the vault's contents; detection and recovery as §1.1 | – |
+| B18 | TLS interception of the JWKS fetch (mis-issued certificate) | inherent for `jwks_url`; `ca` or pinned keys (BR-21) | – |

@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -44,6 +44,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M12 | Email confirmation of share and request links: sealed address, code gate, mailer (18 §10, 08, OI-17) | `m12-mail-confirmation.pv` | done, all properties proved (secrecy unchanged against server, mailer and mail provider; a leaked link alone and a compromised mailbox alone are not enough at an honest server; a link holder never learns the address); the server learning the address with a code request kept as the stated limit (L1); sanity attacks S1–S5 found as expected |
 | M13 | Vault- and org-log fork resolution, dropping the own abandoned suffix after an account switch (03 FR-6…FR-10, 05 §5.1, OI-16, OI-65) | `m13-log-fork-resolution.pv` | done, all properties proved (only an authorised resolution is accepted, clients converge on the resolver's branch, no removal undone, TK secret after the switch, an account switch drops only own entries of the abandoned branch); sanity attacks S1–S4 found as expected |
 | M14 | Transparency log of account logs: witnesses, per-account sequences, owner monitoring, recovery after total loss, own-device gossip (20, AP 4.2) | `m14-transparency.pv` | done, all properties proved (split view detected with one honest witness, also with k = 2 and one colluding witness; the owner detects any entry another client accepted for one of its positions; a recovering device with a fresh co-signature sees the newest own entry; own devices detect a split through gossip; witnesses learn no account id or tag); one colluding witness with k = 1 kept as the stated limit (L1); sanity attacks S1–S5 found as expected |
+| M15 | Broker: OIDC ID token of a CI job for a short-lived credential (22 BR-14…BR-23, AP 4.1) | `m15-broker.pv` | done, all properties proved (only the honest job's valid token for the broker's audience yields a credential, one token one issuance, the credential stays secret); while modelling, the TLS abstraction without record directions let the job's own request come back as its "credential" (a reflection that TLS rules out; the model carries the directions); sanity attacks S1–S7 found as expected |
 
 ## Common abstractions and why they are adequate
 
@@ -549,6 +550,39 @@ the witness state after every client view; real clients bound "later" by the 24-
 Not modelled: the key gate's use of the witnessed size (TL-8c, a client in the model uses only co-signed views), the
 handover floor (TL-6a, the same comparison as T5), alarms and their persistence, conflicts after a fork resolution
 (TL-7 baseline, the waiver of TL-7a), the server's own checks of co-signatures (TL-14: they protect its storage only).
+
+
+## M15 — broker: OIDC token exchange (`m15-broker.pv`)
+
+Protocol as in 22 §4 and §5: the honest platform G signs ID tokens `tok(iss, repository, ref, aud, jti, time)` for
+every repository it runs, the attacker's included; the honest job of `RepoH` on `RefMain` sends its token for the
+broker's audience over TLS (a session key encrypted to the broker) and receives a fresh credential; afterwards its
+token leaks. The broker looks up the key pinned for the token's `iss`, verifies the signature, the audience, the time,
+the policy role `R = (IssG, RepoH, RefMain)` and inserts the replay key atomically (a ProVerif `restriction` on
+`Consume`: each token's signed content is consumed at most once, as BR-22's cache does). The attacker also runs an
+issuer `IssA` of its own that the broker trusts for another role `RA` (repository `RepoA`), holds a token the job gave
+another relying party, expired tokens of the job, and tokens of other branches of `RepoH`.
+
+| ID | Query | Result |
+|---|---|---|
+| A1 | `Issued(iss, repo, ref, t, cred) ==> MintedB(iss, repo, ref, t)`: only the honest job's valid token for the broker's audience yields a credential of role R | true |
+| A2 | `IssuedOnce(t, c1) && IssuedOnce(t, c2) ==> c1 = c2`: one token, one issuance, also when the token leaks after use | true |
+| C1 | `attacker(SecretH)`: the honest job's credential stays secret (the job encrypts SecretH under it) | true (secret) |
+| R1 | reachability: the honest job receives its credential | reachable |
+| S1 | sanity: no audience check: the token the job gave another relying party | false (attack, as expected) |
+| S2 | sanity: a role that trusts the issuer alone: a job in the attacker's own repository | false (attack, as expected) |
+| S3 | sanity: no time check: an expired token | false (attack, as expected) |
+| S4 | sanity: no replay cache: the leaked token yields a second credential | false (attack, as expected) |
+| S5 | sanity: the key comes with the token (`jwk`, `jku`, `x5c`) | false (attack, as expected) |
+| S6 | sanity: no ref check: a branch the policy does not trust | false (attack, as expected) |
+| S7 | sanity: a role not bound to its issuer: the attacker's issuer names `RepoH` and `RefMain` | false (attack, as expected) |
+
+Model-specific choices: one ideal signature stands for RS256 and ES256; the algorithm allow-list, the strict encoding
+(BR-15, BR-16), the key-type match (BR-17) and the restart fence (BR-19) are implementation properties tested in Go.
+Time is a tag (`Valid`, `Expired`). TLS is server-authenticated only; its records carry their direction. Claims are
+exact values; the patterns of BR-14 are tested in Go. Not modelled: what the broker issues (Postgres users, SSH
+certificates; their validity is checked against Postgres and `ssh-keygen` in tests), a compromised broker host (out of
+scope by design, 22 §1.1), the JWKS fetch (pinned keys here; B18 in 22 §8).
 
 ## Findings
 

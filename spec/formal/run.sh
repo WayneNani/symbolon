@@ -12,7 +12,7 @@ shopt -s nullglob
 required=(m1-pairing.pv m2-signcryption.pv m3-fork-old-rules.pv m3-fork-resolution.pv m3-log-authorisation.pv
   m4-authorities-recovery.pv m5-epochs.pv m6-share-link.pv m7-request-link.pv m8-history-attachments.pv
   m9-emergency-access.pv m10-browser-pairing.pv m11-break-glass.pv m12-mail-confirmation.pv
-  m13-log-fork-resolution.pv m14-transparency.pv)
+  m13-log-fork-resolution.pv m14-transparency.pv m15-broker.pv)
 if [ "$#" -gt 0 ]; then
   models=("$@")
 else

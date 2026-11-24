@@ -21,7 +21,10 @@ Draft 1.
 - **`symbolon-eso`** (optional, phase 4): a machine (05 §10) inside a Kubernetes cluster that hands single values
   to the External Secrets Operator (21). Everyone who can read the cluster's Secrets can read what it serves; the
   server learns nothing new and cannot inject values (21 §1.1).
-- **Broker** (optional, phase 4): a separate trust domain that holds machine keys for ephemeral workloads.
+- **Broker** (optional, phase 4): `symbolon-broker`, a separate trust domain on a host of its own: a machine
+  (05 §10) that exchanges OIDC ID tokens of CI jobs for short-lived credentials (22). It holds the plaintext of its
+  vaults, an SSH CA key and Postgres admin credentials; whoever controls its host can issue everything those allow
+  (22 §1.1). The server learns nothing new and can neither read nor widen its policy.
 
 ## Adversary
 

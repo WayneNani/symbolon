@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Push subscriptions and their delivery (spec/17, migration 00017). A subscription belongs to the session's device
+// Push subscriptions and their delivery (spec/17, migration 00016). A subscription belongs to the session's device
 // authority; writes mark the readers' subscriptions pending in the database (triggers), and the notifier claims them
 // without an identity.
 

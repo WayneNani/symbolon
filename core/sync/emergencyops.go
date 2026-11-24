@@ -214,7 +214,8 @@ func (e *Engine) findRequest(ctx context.Context, et EmergencyTransport, id ID, 
 	return EmergencyRequest{}, ErrNotFound
 }
 
-// ApproveEmergency releases the holder's share for another trustee's request (EA-15…EA-19): the request verifies
+// ApproveEmergency releases the holder's share for another trustee's request (EA-15…EA-19): the holder has not
+// released for this request_hash before (EA-18, its own record, whatever the server lists); the request verifies
 // against freshly synced owner and requester logs; the emergency authority is still active (no veto); the holder's
 // own clock passed its first sight plus the waiting period; the share opens; the release is sealed to the
 // requester's current identity, which signed the request (EA-30). The caller has shown the request and asked the user (EA-17).
@@ -233,6 +234,9 @@ func (e *Engine) ApproveEmergency(ctx context.Context, d *account.Device, et Eme
 	rec, err := e.SeeEmergency(ctx, req.Hash(), r.Owner, r.Authority)
 	if err != nil {
 		return err
+	}
+	if rec.Released {
+		return emergency.ErrReleased // EA-18: also when the server lists the same request again under another id
 	}
 	ol, _ := e.known(r.Owner) // validated by verifyRequest; the holder is a trustee, never the owner here
 	me := e.cfg.Account.Log().Ref()

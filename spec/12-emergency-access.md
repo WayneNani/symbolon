@@ -115,7 +115,10 @@ server's `created_at` and the request's `time` never shorten it.
 - EA-17 (human approval): the user approves explicitly after the client showed the owner, the requester, the time of
   first sight, the end of the waiting period and the instruction to **contact the owner on another channel** (in
   person, by phone) before approving. A trustee who reaches the owner refuses (no release) and tells the owner.
-- EA-18: a trustee never releases to itself, never for a request it has not validated, at most once per request.
+- EA-18: a trustee never releases to itself, never for a request it has not validated, at most once per request:
+  its client refuses a request whose `request_hash` its own record (07 §2 `emergency`, EA-14) marks as released
+  (`emergency.ErrReleased`), also when the server lists the same request again under another id; the server's
+  primary key on (request, trustee) is defence in depth only.
 - EA-19 (release): `SC(trustee identity → requester's current identity, ctx, {share: bytes(32)})` (the current
   identity of the freshly synced copy, which is the identity at `ref` by EA-30) with
   `ctx = {op: "shamir-release", account, authority, request: request_hash, index: x}` (`PutEmergencyRelease`).

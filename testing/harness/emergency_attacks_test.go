@@ -432,6 +432,30 @@ func TestAttack_EA_WrongRelease(t *testing.T) {
 	act.Secret.Wipe()
 }
 
+// TestAttack_EA_SecondRelease: after trustee t2 released for t1's request, the server stores the same request bytes
+// again under a new server id (where its primary key would accept a second release) and asks t2 to approve it. The
+// client refuses from its own record (emergency.ErrReleased, EA-18) and stores nothing.
+func TestAttack_EA_SecondRelease(t *testing.T) {
+	s := newEmScene(t, 2, "t1", "t2", "t3")
+	n := s.n
+	t1, t2 := s.trustees[0], s.trustees[1]
+	id := s.request(t, 0)
+	s.see(t, 1)
+	n.clock += emWait
+	noErr(t, t2.e.ApproveEmergency(n.ctx, t2.d, t2.em(), id))
+	again := logs.NewID()
+	r, _ := emergency.ParseRequest(requestBytes(t, t1, id))
+	_, err := n.back.Session(n.acct(t1.d)).CreateEmergencyRequest(n.ctx, again, n.acct(s.owner.d), r.Authority,
+		requestBytes(t, t1, id))
+	noErr(t, err)
+	n.back.SetEmergencyCreated(again, 1) // the server's waiting period is over at once
+	wantAny(t, "release for the same request again", t2.e.ApproveEmergency(n.ctx, t2.d, t2.em(), again),
+		emergency.ErrReleased)
+	if rel, _ := n.back.Session(n.acct(t1.d)).ListEmergencyReleases(n.ctx, again); len(rel) != 0 {
+		t.Fatal("released twice")
+	}
+}
+
 // forgeRequest signs a request for the owner's authority with x's identity in x's own name (x is not listed).
 func forgeRequest(t *testing.T, x *device, ol *logs.AccountLog, auth logs.ID) []byte {
 	t.Helper()

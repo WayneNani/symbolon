@@ -340,7 +340,8 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	ok(t, err)
 	want(t, e.ApproveEmergency(w.ctx, t3.d, t3.em(), id), errBoom) // released, but the mark failed to persist
 	t3.reopen()
-	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id)) // share sealed to t2's superseded identity
+	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id))                          // share sealed to t2's superseded identity
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id), emergency.ErrReleased) // EA-18, before the server
 
 	// shares listing
 	sh, err := t2.e.EmergencyShares(w.ctx, t2.d, t2.em())

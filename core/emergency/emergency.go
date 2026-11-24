@@ -34,6 +34,8 @@ const (
 	ErrSuperseded Error = "emergency: the request was signed by a superseded identity of the requester"
 	// ErrEnvelope reports a share or release envelope that does not open with the expected sender and context.
 	ErrEnvelope Error = "emergency: invalid share envelope"
+	// ErrReleased reports a request the trustee already released its share for (EA-18: at most once per request).
+	ErrReleased Error = "emergency: the share was already released for this request"
 	// ErrWaiting reports a release before the waiting period ended on the trustee's own clock (EA-15).
 	ErrWaiting Error = "emergency: the waiting period has not ended"
 	// ErrShares reports too few shares, or shares that do not combine to the recorded authority (EA-24).

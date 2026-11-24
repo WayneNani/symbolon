@@ -94,7 +94,7 @@ func TestTransparencyCommands(t *testing.T) {
 		t.Fatalf("no alarm: %+v", r)
 	}
 	a.fail("transparency alarm", "y\n", "transparency", "accept")
-	if out := a.must("", "transparency", "status"); !strings.Contains(out, "ALARM: unlogged") {
+	if out := a.must("", "transparency", "status"); !strings.Contains(out, "ALARM: mismatch") {
 		t.Fatalf("after the failed acknowledgement:\n%s", out)
 	}
 }
@@ -129,4 +129,44 @@ func TestTransparencyRecovery(t *testing.T) {
 	r3 := recovered(2)
 	w.srv.LogLeaf(w.handlesOf(t, a), 0, logs.Hash{9})
 	r3.fail("contradicts", "I recognise this history\n", "confirm", "--history")
+}
+
+// TestTransparencyForkSwitch (spec/20 TL-7a): the server logged both branches of a forked account log in its one
+// tree. Both devices see the conflict as an alarm; after b accepts the resolution its alarm is reset and its own
+// positions of the fork are waived, so later runs stay quiet.
+func TestTransparencyForkSwitch(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.cli()
+	codes := a.initAccount("alice")
+	b := pairWith(w, a, "alice")
+	a.must("", "status")
+	l := ownBranch(t, a)
+	snap := w.srv.CloneWithClock(func() uint64 { return uint64(w.clock) })
+	pairWith(w, b, "alice") // b's branch: a third device
+	old := w.srv
+	w.srv = snap
+	a.must("y\n", "devices", "rm", shortID(recoveryOf(t, l, codes[2]).ID))
+	// The server logs b's branch in the same tree (it showed b that branch).
+	ctx := context.Background()
+	acct := w.handlesOf(t, a)
+	served, err := old.Session(acct).GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: acct}, l.Len())
+	noErr(t, err)
+	for _, raw := range served {
+		en, err := logs.Decode(raw)
+		noErr(t, err)
+		w.srv.LogLeaf(acct, en.Seq, en.Hash())
+	}
+	b.fail("'symbolon fork' compares both branches", "", "status")
+	own := ownBranch(t, b)
+	mine, _ := own.Entry(l.Len())
+	resolveOn(t, a, mine.Ref(), codes[3], own.Entries())
+	r := b.run("y\n", "fork", "accept")
+	if r.code != 0 || strings.Contains(r.err, "transparency log after the switch") {
+		t.Fatalf("accept: %+v", r)
+	}
+	r = b.run("", "transparency", "status")
+	if r.code != 0 || !strings.Contains(r.out, "No alarm.") || strings.Contains(r.err, "ALARM") {
+		t.Fatalf("after the switch: %+v", r)
+	}
 }

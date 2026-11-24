@@ -339,7 +339,8 @@ survivors (`-diff main`, 42 mutants).
 
 ### core/tlog (AP 4.2, ids of 2026-11-24)
 
-`make gomutant GOMUTANT_DIRS=core/tlog`: 97.5 % (≈ 600 mutants, 15 survivors, all equivalent). The verifiers are
+`make gomutant GOMUTANT_DIRS=core/tlog`: 97.6 % (623 mutants, 15 survivors, all equivalent; after the rebase on the
+fork resolution of vault and org logs, with the waiver of TL-7a). The verifiers are
 pinned by inputs only the targeted check refuses (an index beyond a one-leaf tree with an empty path, `m > n` with a
 proof the algorithm would accept for the swapped sizes, a proof that ends before `sn` reaches 0), the decoders by
 non-canonical encodings of valid values and by allocation tests of the size limits (`TestDecoderBoundAllocations`).
@@ -352,15 +353,15 @@ The proof verifiers have no length check of their own: they stop at `sn = 0` aft
   and is kept by the equal shifts.
 - tlog/tree.go:184 #259 ROR `m == n` → `m >= n` (`VerifyConsistency`): `m > n` was refused before.
 - tlog/tree.go:195 #272 ROR `OnesCount64(m) == 1` → `<= 1`: `m ≥ 1` here, so the count is at least 1.
-- tlog/view.go:79 #389 ROR `i > 0` → `i != 0` and :108 #437 ROR `i == 0` → `i <= 0`: loop indexes.
-- tlog/view.go:84 #399 ROR `len%32 != 0` → `> 0`: a remainder of a length is never negative.
-- tlog/view.go:172 #502 ROR `len(Conflicts) < MaxConflicts` → `!=`: the list never grows beyond the cap.
-- tlog/view.go:175 #505 ROR `l.Seq > n` → `l.Seq >= n` (`add`): `l.Seq == n` returned before.
-- tlog/view.go:268 #566 ROR `len(validated) < len(logged)` → `!=` (`Covers`): the longer case returned before.
+- tlog/view.go:83 #391 ROR `i > 0` → `i != 0` and :118 #449 ROR `i == 0` → `i <= 0`: loop indexes.
+- tlog/view.go:88 #401 ROR `len%32 != 0` → `> 0`: a remainder of a length is never negative.
+- tlog/view.go:183 #514 ROR `len(Conflicts) < MaxConflicts` → `!=`: the list never grows beyond the cap.
+- tlog/view.go:186 #517 ROR `l.Seq > n` → `l.Seq >= n` (`add`): `l.Seq == n` returned before.
+- tlog/view.go:313 #596 ROR `len(validated) < len(logged)` → `!=` (`Covers`): the longer case returned before.
 
 ### core/sync, transparency (AP 4.2, `-diff main`, ids of 2026-11-24)
 
-`make gomutant GOMUTANT_DIRS=core/sync GOMUTANT_FLAGS="-diff main"` over the lines of AP 4.2: 98.8 % after the rebase on 0f293f4 (646 mutants, 8 survivors,
+`make gomutant GOMUTANT_DIRS=core/sync GOMUTANT_FLAGS="-diff main"` over the lines of AP 4.2: 98.8 % after the rebase on b24e3d3 with TL-7a (687 mutants, 8 survivors,
 all equivalent). Fault-free paths that only save work (no fetch of an unchanged peer log, no second scan per
 operation, no proof for a co-signature of the view's own size) are pinned by transports that fail the call that must
 not happen.

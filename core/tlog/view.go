@@ -31,6 +31,10 @@ type TagLog struct {
 	Entries  []byte `cbor:"entries"`  // the logged entry hashes in order, 32 bytes each
 	Checked  uint64 `cbor:"checked"`  // how many of them were compared with a validated copy (TL-4)
 	Conflict uint64 `cbor:"conflict"` // 1 + leaf index of the tag's newest conflict, 0 for none
+	// Positions WaiveFrom ≤ seq < WaiveTo are not compared with a validated copy: the user accepted a fork
+	// resolution of this account (TL-7a) and the tree holds both branches there, in the order the server logged them.
+	WaiveFrom uint64 `cbor:"waive_from,omitempty"`
+	WaiveTo   uint64 `cbor:"waive_to,omitempty"`
 }
 
 // Conflict is a leaf that broke its tag's sequence (TL-3a): its index, tag and seq.
@@ -92,6 +96,12 @@ func (v *View) checkTag(i int) (uint64, error) {
 		return 0, ErrMalformed
 	}
 	if t.Conflict > v.Size {
+		return 0, ErrMalformed
+	}
+	if t.WaiveTo > n {
+		return 0, ErrMalformed
+	}
+	if t.WaiveFrom > t.WaiveTo {
 		return 0, ErrMalformed
 	}
 	return n, nil
@@ -158,8 +168,9 @@ func (v *View) clone() View {
 }
 
 // add appends the leaf at index to its tag's sequence: the next seq extends it; any other seq is a conflict, kept as
-// evidence, after which the sequence is cut to seq and continues with the leaf (a gap is not filled: the leaf is
-// dropped from the sequence).
+// evidence. A conflict at a position the tag holds replaces that position's hash and keeps the later ones (so that the
+// sequence follows the branch logged last at every position, whatever the order in which two branches were logged); a
+// gap is not filled (the leaf is dropped from the sequence).
 func (v *View) add(index uint64, l Leaf) {
 	t := v.tag(l.Account, index)
 	t.Last = index
@@ -175,7 +186,7 @@ func (v *View) add(index uint64, l Leaf) {
 	if l.Seq > n {
 		return
 	}
-	t.Entries = append(t.Entries[:l.Seq*uint64(len(Hash{}))], l.Entry[:]...)
+	copy(t.Entries[l.Seq*uint64(len(Hash{})):], l.Entry[:])
 	t.Checked = min(t.Checked, l.Seq)
 }
 
@@ -217,17 +228,51 @@ func (v *View) Monitor(tag Hash, before uint64, validated []Hash) (uint64, error
 	if n < before {
 		return n, ErrUnlogged
 	}
-	return n, agree(logged, validated)
+	return n, v.agree(tag, logged, validated)
 }
 
-// agree requires the common prefix of two sequences to be equal.
-func agree(a, b []Hash) error {
-	for i := range min(len(a), len(b)) {
-		if a[i] != b[i] {
+// agree requires the common prefix of the logged sequence of a tag and a validated copy to be equal, outside the
+// tag's waived positions (TL-7a).
+func (v *View) agree(tag Hash, logged, validated []Hash) error {
+	from, to := v.waived(tag)
+	for i := range uint64(min(len(logged), len(validated))) {
+		if waivedAt(i, from, to) {
+			continue
+		}
+		if logged[i] != validated[i] {
 			return ErrMismatch
 		}
 	}
 	return nil
+}
+
+func waivedAt(i, from, to uint64) bool {
+	if i < from {
+		return false
+	}
+	return i < to
+}
+
+// waived returns the waived positions of a tag (none for an unknown tag).
+func (v *View) waived(tag Hash) (from, to uint64) {
+	i, found := v.find(tag)
+	if !found {
+		return 0, 0
+	}
+	return v.Tags[i].WaiveFrom, v.Tags[i].WaiveTo
+}
+
+// Waive stops comparing the positions from seq on that the tag holds now (TL-7a): after the user accepted a fork
+// resolution of the account at seq, the tree holds the abandoned and the accepted branch there in the order the
+// server logged them. Positions logged later are compared again, and a conflict above the baseline stays an alarm.
+func (v *View) Waive(tag Hash, seq uint64) {
+	i, found := v.find(tag)
+	if !found {
+		return
+	}
+	t := &v.Tags[i]
+	n := uint64(len(t.Entries) / len(Hash{}))
+	t.WaiveFrom, t.WaiveTo = min(seq, n), n
 }
 
 // Checked returns how many logged entries of a tag were compared with a validated copy, and how many are logged.
@@ -268,7 +313,7 @@ func (v *View) Covers(tag Hash, validated []Hash, witnessed, k uint64) error {
 	if len(validated) < len(logged) {
 		return ErrRollback
 	}
-	if err := agree(logged, validated); err != nil {
+	if err := v.agree(tag, logged, validated); err != nil {
 		return err
 	}
 	if k == 0 {

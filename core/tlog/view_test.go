@@ -127,7 +127,7 @@ func TestViewConflicts(t *testing.T) {
 	}
 	got, last, _ := v.Logged(a)
 	if len(got) != 3 || got[1] != entry(3) || got[2] != entry(5) || last != 5 {
-		t.Fatalf("a follows the newest branch: %v %d", got, last)
+		t.Fatalf("a follows the branch logged last: %v %d", got, last)
 	}
 	if c, n := v.Checked(a); c != 1 || n != 3 {
 		t.Fatalf("the cut lowers checked: %d of %d", c, n)
@@ -320,5 +320,64 @@ func TestWitnessed(t *testing.T) {
 				t.Fatal("Witnessed sorted its input")
 			}
 		}
+	}
+}
+
+func TestViewWaive(t *testing.T) {
+	a := Tag(acct(1))
+	var tr tree
+	for i := range 4 {
+		tr.add(Leaf{V: 1, Account: a, Seq: uint64(i), Entry: entry(byte(i))})
+	}
+	v := extend(t, NewView(), &tr, 4)
+	v.Waive(Tag(acct(9)), 0) // unknown tag: nothing
+	forked := []Hash{entry(0), entry(1), entry(7), entry(8)}
+	if _, err := v.Monitor(a, 4, forked); !errors.Is(err, ErrMismatch) {
+		t.Fatal("fork not seen")
+	}
+	v.Waive(a, 2)
+	if _, err := v.Monitor(a, 4, forked); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Covers(a, forked, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Monitor(a, 4, []Hash{entry(9), entry(1)}); !errors.Is(err, ErrMismatch) {
+		t.Fatal("a position before the waiver is compared")
+	}
+	if err := v.Check(); err != nil {
+		t.Fatal(err)
+	}
+	// Positions logged later are compared.
+	tr.add(Leaf{V: 1, Account: a, Seq: 4, Entry: entry(4)})
+	v = extend(t, v, &tr, 5)
+	if _, err := v.Monitor(a, 5, append(forked, entry(5))); !errors.Is(err, ErrMismatch) {
+		t.Fatal("a later position is not compared")
+	}
+	// A waiver beyond the tag's end is clipped to it; a cut lowers it.
+	v.Waive(a, 9)
+	if v.Tags[0].WaiveFrom != 5 || v.Tags[0].WaiveTo != 5 {
+		t.Fatalf("waive %d..%d", v.Tags[0].WaiveFrom, v.Tags[0].WaiveTo)
+	}
+	v.Waive(a, 2)
+	tr.add(Leaf{V: 1, Account: a, Seq: 1, Entry: entry(6)})
+	v = extend(t, v, &tr, 6)
+	if got, _, _ := v.Logged(a); len(got) != 5 || got[1] != entry(6) || got[4] != entry(4) {
+		t.Fatalf("a conflict replaces one position and keeps the later ones: %v", got)
+	}
+	for name, edit := range map[string]func(x *TagLog){
+		"beyond":   func(x *TagLog) { x.WaiveTo = 6 },
+		"reversed": func(x *TagLog) { x.WaiveFrom, x.WaiveTo = 2, 1 },
+	} {
+		c := v.clone()
+		edit(&c.Tags[0])
+		if err := c.Check(); !errors.Is(err, ErrMalformed) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	c := v.clone()
+	c.Tags[0].WaiveFrom, c.Tags[0].WaiveTo = 5, 5
+	if err := c.Check(); err != nil {
+		t.Fatal("an empty waiver at the end is valid")
 	}
 }

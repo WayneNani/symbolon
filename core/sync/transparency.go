@@ -269,20 +269,60 @@ func (e *Engine) AcceptTransparency(ctx context.Context) error {
 	if e.cfg.Transparency == nil {
 		return ErrInvalid
 	}
-	return e.run(ctx, func(w *ClientState) error {
-		t := tlogOf(w)
-		t.View, t.Alarm, t.Floor, t.Pending = tlog.NewView(), nil, nil, 0
-		for i := range t.Witnesses { // their co-signatures were compared with the dropped view
-			t.Witnesses[i] = WitnessSeen{Kid: t.Witnesses[i].Kid}
-		}
-		before := e.positions(w)
-		head, err := e.scan(ctx, w)
-		if err != nil {
-			return err
-		}
-		t.Baseline = t.View.Size
-		return e.checkTree(ctx, w, head, before)
-	})
+	return e.run(ctx, func(w *ClientState) error { return e.resetTree(ctx, w, nil) })
+}
+
+// AcknowledgeSwitch is TL-7a: after the user accepted a fork resolution of the own account log (03 FR-5,
+// AcceptResolution), the tree holds the abandoned and the accepted branch from the fork point on. Unless an alarm of
+// another kind than conflict or mismatch is set, the view is dropped and the tree scanned again as by
+// AcceptTransparency, and the own account's positions from the abandoned seq up to what the tree holds now are not
+// compared any more; positions logged later are, and a later conflict is an alarm. ErrInvalid without a transparency
+// transport or an accepted switch; ErrTransparency while an alarm of another kind is set.
+func (e *Engine) AcknowledgeSwitch(ctx context.Context) error {
+	if e.cfg.Transparency == nil {
+		return ErrInvalid
+	}
+	sw := e.st.Switches
+	if len(sw) == 0 {
+		return ErrInvalid
+	}
+	if !switchAlarm(e.st.Tlog) {
+		return ErrTransparency
+	}
+	from := sw[len(sw)-1].Abandoned.Seq
+	return e.run(ctx, func(w *ClientState) error { return e.resetTree(ctx, w, &from) })
+}
+
+// switchAlarm reports whether the transparency state may be reset after a fork resolution: no alarm, or one that the
+// fork itself explains (a conflict or a mismatch of the own account).
+func switchAlarm(t *TlogState) bool {
+	if t == nil {
+		return true
+	}
+	if t.Alarm == nil {
+		return true
+	}
+	return oneOf(t.Alarm.Kind, AlarmConflict, AlarmMismatch)
+}
+
+// resetTree drops the view and scans the tree again with the baseline at its current size (TL-7), waiving the own
+// account's positions from *waive on (TL-7a) if set.
+func (e *Engine) resetTree(ctx context.Context, w *ClientState, waive *uint64) error {
+	t := tlogOf(w)
+	t.View, t.Alarm, t.Floor, t.Pending = tlog.NewView(), nil, nil, 0
+	for i := range t.Witnesses { // their co-signatures were compared with the dropped view
+		t.Witnesses[i] = WitnessSeen{Kid: t.Witnesses[i].Kid}
+	}
+	before := e.positions(w)
+	head, err := e.scan(ctx, w)
+	if err != nil {
+		return err
+	}
+	t.Baseline = t.View.Size
+	if waive != nil {
+		t.View.Waive(tagOf(e.ownAccount()), *waive)
+	}
+	return e.checkTree(ctx, w, head, before)
 }
 
 // syncTree is one transparency sync on the working copy.

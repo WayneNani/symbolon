@@ -140,9 +140,10 @@ frontier of that tree, and per tag the logged entry hashes in order and the inde
   (`ErrTooLarge` beyond: an instance of that size needs an index, OI-202).
 - TL-3a (sequence per account): a leaf whose `seq` is the next position of its tag extends the tag's entries. Any
   other `seq` (a position the tag holds already, or a gap) is a **conflict**: the leaf index, tag and seq are kept as
-  evidence (at most 64), and the tag's entries are cut to `seq` and continue with the leaf (the view follows the
-  newest branch). An honest server never produces a conflict: it holds one entry per position (03 §1) and logs each
-  entry once.
+  evidence (at most 64). A conflict at a position the tag holds replaces the hash of that position and keeps the
+  later positions (the view follows, position by position, the branch logged last, whatever the order in which the
+  server logged two branches); a gap is not filled. An honest server never produces a conflict: it holds one entry
+  per position (03 §1) and logs each entry once.
 
 ### 5.2 Monitoring
 
@@ -198,6 +199,16 @@ After the scan the client compares the view with the account logs it validated:
   leaf: conflicts below the baseline are evidence the user has seen (for example after a fork resolution, FR-5, whose
   abandoned branch the server had logged) and are no longer alarms. Acknowledging is a user decision like a fork
   resolution; the CLI and the apps show the evidence first.
+- TL-7a (after an accepted fork resolution, 03 FR-5): a forked account log leaves both branches in the tree from
+  the fork point on, so the device that switched (and the owner's other devices) would see conflicts and
+  mismatches forever. When the user accepts a resolution of the own account log, the client acknowledges them in the
+  same step (`Engine.AcknowledgeSwitch`, the CLI's `fork accept`): unless an alarm of another kind than conflict or
+  mismatch is set, it drops the view, sets the baseline to the server's current size, scans again and stops
+  comparing the own account's positions from the abandoned seq up to the number of positions the tree holds now
+  (the waiver of the view). Positions logged afterwards are compared again, and a conflict logged afterwards is an
+  alarm. Another alarm (a rollback, a split) is not reset by a switch: the user checks it with `symbolon
+  transparency accept`. Contacts of an account that switched stop at its fork already (03 FR-2, OI-189); the
+  transparency side of moving such a pin is part of OI-189. Vault and org logs (FR-6…FR-10) are not logged.
 - TL-8 (key gate): before a client seals key material to another account's identity (a grant, the envelopes of a
   vault rotation, emergency shares and releases: 05 §8, §9, 12), it brings its view up to date in the same operation
   (once per operation) and requires

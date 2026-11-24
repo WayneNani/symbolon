@@ -159,7 +159,8 @@ der Kontakte müssen genau so im Baum stehen. Ein Widerspruch ist ein **Alarm** 
 bis du ihn mit `accept` bestätigst; solange gibt die CLI keine Schlüssel an andere Konten weiter (Teilen, Rotieren,
 Notfallzugriff). Lesen geht weiter. Mit Zeugen (`docs/betrieb.md`, Abschnitt 6b) wartet das Teilen, bis der neueste
 Eintrag des Empfängers gegengezeichnet ist (`waiting for witnesses`). `confirm --history` zeigt vor der Rückfrage das
-Urteil des Transparenz-Logs und bricht bei einem Widerspruch ab.
+Urteil des Transparenz-Logs und bricht bei einem Widerspruch ab. `fork accept` bestätigt nach dem Wechsel die
+Konflikte, die der Fork im Baum hinterlassen hat (spec/20 TL-7a); ein Alarm anderer Art bleibt stehen.
 
 ## Datenexport, Konto löschen, Audit (spec 05 §15)
 

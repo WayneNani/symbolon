@@ -569,3 +569,81 @@ func TestTransparencyOrigin(t *testing.T) {
 		}
 	}
 }
+
+// TestTransparencyAfterSwitch (TL-7a): the server logged both branches of a forked account log (in an order that
+// mixes them); after the user accepted the resolution the own account's positions of the fork are waived, so no
+// alarm stays, and positions logged later are compared again.
+func TestTransparencyAfterSwitch(t *testing.T) {
+	w, x, y, offline, codes := forkedPair(t)
+	acct := x.d.Log().Account()
+	branch := w.srv
+	// The server logs y's entry as well (it showed y the other branch).
+	branch.LogLeaf(acct, offline.Account[0].Seq, offline.Account[0].Hash())
+	tt := &tl{s: branch.Session(acct)}
+	y.reopenWith(tt)
+	want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrInvalid) // no switch yet
+	_, err := y.e.SyncTransparency(w.ctx)
+	want(t, err, sync.ErrTransparency)
+	resolve(t, w, x, offline.Account[0].Ref(), codes[0])
+	ok(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { return true }))
+	ok(t, y.e.AcknowledgeSwitch(w.ctx))
+	st, err := y.e.SyncTransparency(w.ctx)
+	ok(t, err)
+	if st.Alarm != nil || st.Baseline == 0 {
+		t.Fatalf("after the switch %+v", st)
+	}
+	// Later entries of the accepted branch are compared again.
+	out, err := x.d.AddCredential([]byte("later"), "later")
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	_, err = y.e.SyncAccount(w.ctx)
+	ok(t, err)
+	_, err = y.e.SyncTransparency(w.ctx)
+	ok(t, err)
+	branch.LogLeaf(acct, y.d.Log().Len(), logs.Hash{1}) // the server logs a forged next entry
+	_, err = y.e.SyncTransparency(w.ctx)
+	want(t, err, sync.ErrTransparency)
+	// An alarm of another kind is not reset by a switch (the honest tree would reset fine).
+	y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: sync.AlarmRollback} })
+	y.reopenWith(tt)
+	counter := y.e.State().Counter
+	want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrTransparency)
+	if a := y.e.Transparency().Alarm; a == nil || a.Kind != sync.AlarmRollback || a.At != 0 || y.e.State().Counter != counter {
+		t.Fatalf("the alarm was touched: %+v", a)
+	}
+	// A failing scan fails the acknowledgement and keeps the state.
+	y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = nil })
+	tt.errHead = errBoom
+	y.reopenWith(tt)
+	want(t, y.e.AcknowledgeSwitch(w.ctx), errBoom)
+	tt.errHead = nil
+	// Without a transport it does nothing.
+	y.reopen()
+	want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrInvalid)
+}
+
+// TestTransparencyGateVaultForkResolution: the rotation of a vault fork resolution seals TKs to the members, so the
+// key gate runs (TL-8); a failure of it refuses the resolution.
+func TestTransparencyGateVaultForkResolution(t *testing.T) {
+	f, _, _, _, v := vaultForkFam(t)
+	a := f.a
+	a.reopenWith(&tl{s: f.w.srv.Session(acct(a)), errHead: errBoom})
+	_, err := a.e.ResolveLogFork(f.w.ctx, a.d, vaultID(v), yesFork)
+	want(t, err, errBoom)
+}
+
+func TestTransparencySwitchAlarmKinds(t *testing.T) {
+	w, x, y, offline, codes := forkedPair(t)
+	_ = x
+	acct := y.d.Log().Account()
+	resolve(t, w, x, offline.Account[0].Ref(), codes[0])
+	ok(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { return true }))
+	// A mismatch alarm (explained by the fork) is reset; so is a missing transparency state.
+	y.resealState(func(s *sync.ClientState) { s.Tlog = nil })
+	y.reopenWith(&tl{s: w.srv.Session(acct)})
+	ok(t, y.e.AcknowledgeSwitch(w.ctx))
+	y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: sync.AlarmMismatch} })
+	y.reopenWith(&tl{s: w.srv.Session(acct)})
+	ok(t, y.e.AcknowledgeSwitch(w.ctx))
+	ok(t, y.e.AcknowledgeSwitch(w.ctx)) // no alarm
+}

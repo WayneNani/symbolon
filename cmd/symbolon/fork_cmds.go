@@ -113,6 +113,10 @@ func forkAccept(ctx context.Context, e *env) error {
 	if err := x.save(); err != nil {
 		return err
 	}
+	if err := x.eng.AcknowledgeSwitch(ctx); err != nil {
+		// TL-7a: only an alarm the fork explains is reset; anything else stays for 'symbolon transparency'.
+		fmtNotice(e, "transparency log after the switch: "+describe(err))
+	}
 	sw := x.eng.State().Switches
 	last := sw[len(sw)-1]
 	fmt.Fprintf(e.stdout, "Switched to the server's branch: entry %d of this device's branch is abandoned, the "+

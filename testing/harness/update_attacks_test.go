@@ -104,21 +104,42 @@ func newestSnapshot(t *testing.T, files map[string][]byte) string {
 	return names[len(names)-1]
 }
 
-// flipAlnum changes the first letter or digit from the middle of b on (signed payload or signature).
+// flipAlnum changes the first letter or digit from the middle of b on (signed payload or signature). The
+// replacement is a digit, never a case variant: hex (sig, hashes) and JSON field names are read case-insensitively,
+// so a case change can leave the meaning unchanged (spec/16 UP-3). In timestamp.json the middle lies in the hex
+// signature, and replacing "a" by "A" there decoded to the same, valid signature in one run of 16.
 func flipAlnum(t *testing.T, b []byte) []byte {
 	t.Helper()
 	for i := len(b) / 2; i < len(b); i++ {
-		c := b[i]
-		if c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
-			b[i] = 'A'
-			if c == 'A' {
-				b[i] = 'B'
-			}
+		if c := b[i]; isAlnum(c) {
+			b[i] = flipped(c)
 			return b
 		}
 	}
 	t.Fatal("nothing to flip")
 	return nil
+}
+
+func isAlnum(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// flipped is the replacement of c in flipAlnum: a digit other than c.
+func flipped(c byte) byte {
+	if c == '0' {
+		return '1'
+	}
+	return '0'
+}
+
+// The replacement of every letter and digit differs from it also ignoring case, so it changes the decoded value
+// of hex and the name of a JSON field.
+func TestFlipAlnumNotCaseVariant(t *testing.T) {
+	for c := byte(0); c < 128; c++ {
+		if isAlnum(c) && strings.EqualFold(string(c), string(flipped(c))) {
+			t.Errorf("%q flips to %q", c, flipped(c))
+		}
+	}
 }
 
 type updateWorld struct {

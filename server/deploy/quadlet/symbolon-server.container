@@ -35,6 +35,10 @@ Environment=SYMBOLON_DATABASE_URL=postgres://app_rw@symbolon-db:5432/symbolon?ss
 Environment=SYMBOLON_ORIGIN=https://vault.example.org
 # The reverse proxy on the host connects from the bridge's gateway address.
 Environment=SYMBOLON_TRUSTED_PROXIES=10.89.250.1/32
+# Optional notifications without content (spec/17, docs/betrieb.md): a self-hosted ntfy behind the same proxy.
+#AddHost=ntfy.example.org:10.89.250.1
+#Environment=SYMBOLON_PUSH_ORIGINS=https://ntfy.example.org
+#Environment=SYMBOLON_PUSH_ALLOW_PRIVATE=true
 HealthCmd=["/usr/local/bin/symbolon-server","healthcheck"]
 HealthInterval=30s
 HealthStartupInterval=2s

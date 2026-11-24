@@ -52,7 +52,10 @@ SYMBOLON_ORIGIN=https://vault.example.org symbolon-server
 Server environment: `SYMBOLON_DATABASE_URL` and `SYMBOLON_ORIGIN` (required; the origin is bound into every
 sign-in signature), `SYMBOLON_LISTEN_ADDR` (default `127.0.0.1:8080`, TLS terminates at the reverse proxy),
 `SYMBOLON_WEBAUTHN_ORIGINS` (default `https://symbolon.tools`), `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS`
-(`android:apk-key-hash:…`), `SYMBOLON_TRUSTED_PROXIES` (CIDRs whose `X-Forwarded-For` is honoured).
+(`android:apk-key-hash:…`), `SYMBOLON_TRUSTED_PROXIES` (CIDRs whose `X-Forwarded-For` is honoured),
+`SYMBOLON_PUSH_ORIGINS` (push origins for content-free notifications, spec/17; unset: none, and the server makes
+no outbound connection) and `SYMBOLON_PUSH_ALLOW_PRIVATE` (`true` lets the notifier reach a push server at a
+private address, e.g. ntfy behind the same reverse proxy; docs/betrieb.md).
 
 ## Tests
 

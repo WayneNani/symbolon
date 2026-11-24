@@ -191,6 +191,9 @@ equal timestamp versions, mix and match in both directions, length and hash mism
 complete old state, fast-forward recovery after an online key rotation, stored files that no longer verify, key
 types and ids. `internal/update`: check and apply
 against a local TLS mirror built by `internal/tufrepo` (`internal/tuftest`), tampered and truncated downloads,
-release signature, self-test and rollback, Flatpak, development build, consent flow of the desktop. `internal/tufrepo`:
+release signature, self-test and rollback, Flatpak, development build, consent flow of the desktop, companions
+behind symlinks, of a package manager, not writable or newer (`TestCompanionTargets`). Harness (06, row "Update
+mirrors"): `TestRule_UP_UpdateMirror` runs the mirror attacks (tampered metadata, swapped binary, rollback, freeze,
+mix and match, old metadata for a fresh installation) end to end through `internal/update`. `internal/tufrepo`:
 the whole ceremony with the real `ssh-keygen` (root 2 of 3, release, air-gapped signature, publication, client
 check, root rotation, renewal).

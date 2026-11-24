@@ -635,11 +635,11 @@ func (c *memConn) ListOrgInvites(ctx context.Context, org logs.ID) ([]sync.OrgIn
 
 // Share and request links (spec/08, spec/18) in the types of core/client, as the CLI's harness adapts them.
 
-func (c *memConn) CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier []byte) error {
+func (c *memConn) CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier, mail []byte) error {
 	if err := c.hit(); err != nil {
 		return err
 	}
-	return c.Session.CreateShareLink(ctx, id, meta, blob, verifier)
+	return c.Session.CreateShareLink(ctx, id, meta, blob, verifier, mail)
 }
 
 func (c *memConn) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error) {
@@ -667,11 +667,11 @@ func (c *memConn) RevokeShareLink(ctx context.Context, id logs.ID) error {
 	return c.Session.RevokeShareLink(ctx, id)
 }
 
-func (c *memConn) CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state []byte) error {
+func (c *memConn) CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state, mail []byte) error {
 	if err := c.hit(); err != nil {
 		return err
 	}
-	return c.Session.CreateRequestLink(ctx, id, terms, blob, verifier, state)
+	return c.Session.CreateRequestLink(ctx, id, terms, blob, verifier, state, mail)
 }
 
 func (c *memConn) ListRequestLinks(ctx context.Context) ([]client.RequestLinkInfo, error) {

@@ -25,7 +25,7 @@ func (w *world) submit(url, pw string, values ...string) error {
 	sub, err := requestlink.NewSubmitter(l, pw)
 	must(w.t, err)
 	anon := w.srv.Session(logs.ID{})
-	terms, blob, err := anon.OpenRequestLink(context.Background(), l.ID, sub.Access())
+	terms, blob, err := anon.OpenRequestLink(context.Background(), l.ID, sub.Access(), "")
 	if err != nil {
 		return err
 	}
@@ -34,7 +34,7 @@ func (w *world) submit(url, pw string, values ...string) error {
 	}
 	enc, ct, err := sub.Seal(values)
 	must(w.t, err)
-	return anon.SubmitRequestLink(context.Background(), l.ID, sub.Access(), enc, ct)
+	return anon.SubmitRequestLink(context.Background(), l.ID, sub.Access(), "", enc, ct)
 }
 
 // openShare plays the recipient of a share link.
@@ -48,7 +48,7 @@ func (w *world) openShare(url, pw string) (sharelink.Content, error) {
 	must(w.t, err)
 	o, err := sharelink.NewOpener(l, pw)
 	must(w.t, err)
-	meta, blob, err := w.srv.Session(logs.ID{}).OpenShareLink(context.Background(), l.ID, o.Access())
+	meta, blob, err := w.srv.Session(logs.ID{}).OpenShareLink(context.Background(), l.ID, o.Access(), "")
 	if err != nil {
 		return sharelink.Content{}, err
 	}

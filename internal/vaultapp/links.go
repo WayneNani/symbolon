@@ -414,7 +414,7 @@ func (s *session) createRequestLink(ctx context.Context, d RequestLinkDraft) (st
 	if err != nil {
 		return "", CreatedLink{}, err
 	}
-	if err := s.conn.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State); err != nil {
+	if err := s.conn.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State, nil); err != nil {
 		return "", CreatedLink{}, err
 	}
 	return r.Link.URL(s.origin()), CreatedLink{ID: logs.ID(r.Link.ID).String(), ExpiresAt: iso(unix(now + life))}, nil
@@ -481,7 +481,7 @@ func (s *session) createShareLink(ctx context.Context, itemID string, d ShareLin
 	if err != nil {
 		return "", CreatedLink{}, err
 	}
-	if err := s.conn.CreateShareLink(ctx, sh.Link.ID, sh.Meta, sh.Blob, sh.Verifier[:]); err != nil {
+	if err := s.conn.CreateShareLink(ctx, sh.Link.ID, sh.Meta, sh.Blob, sh.Verifier[:], nil); err != nil {
 		return "", CreatedLink{}, err
 	}
 	return sh.Link.URL(s.origin()), CreatedLink{ID: logs.ID(sh.Link.ID).String(), ExpiresAt: iso(unix(now + life))}, nil

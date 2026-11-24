@@ -211,7 +211,8 @@ Connect service `symbolon.v1.RequestLinkService` (api/symbolon/v1/requestlink.pr
 - Storage bound per account: 128 rows × 10 submissions × (16 400 + 32) bytes ≈ 21 MB, plus states and blobs.
 - A stored submission pings the devices of the request's owner (17 NT-1, content-free, trigger in migration 00017).
 - Account deletion (05 §15.1) deletes the account's requests and submissions (trigger on `deleted_at`). The server
-  export (EX-1) does not list request links yet (OI-174).
+  export (EX-1) lists the account's request links: 8-hex log reference, times, limit, counts and state, nothing of
+  the link (migration 00019).
 
 ## 8. Submitter page (RL-17 … RL-19)
 
@@ -311,5 +312,4 @@ RL-20 suite and post-quantum gap (§2).
 
 OI-11 (X-Wing on the page once WebCrypto ships it), OI-17 (email confirmation, §10), OI-170 (desktop and mobile inbox),
 OI-171 (org policy key for request links: forbid, require a password, caps; until then team policies do not cover
-them), OI-172 (files in submissions, with OI-50), OI-173 (native submitting without the page, like OI-51), OI-174
-(request links in the server export EX-1).
+them), OI-172 (files in submissions, with OI-50), OI-173 (native submitting without the page, like OI-51).

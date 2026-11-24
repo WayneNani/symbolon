@@ -632,11 +632,17 @@ signature = Sign(authority, "account-delete", DeleteAccount)
 
 - EX-1 (server metadata, GDPR Art. 15 and 20): `ExportAccountData` (`account.read`) returns one JSON document
   `{format: "symbolon-server-export", version: 1, generated_at, account, authorities, credentials, sessions,
-  machines, vault_memberships, org_memberships, org_invites, share_links, gossip, authored, access, audit}`: the
+  machines, vault_memberships, org_memberships, org_invites, share_links, gossip, request_links, emergency,
+  org_proposals, org_approvals, access_requests, push_subscriptions, authored, access, audit}`: the
   account (id, handle, creation time), its authorities (id, kind, kid, times; no bundle), WebAuthn credentials (id,
   authority, times), sessions (method, authority or machine, times; never a token hash or key), machines (id, kid,
   times), memberships (vault or org id, role, time), invitations it created (org, times, whether redeemed; not by
-  whom), share links (8-hex log reference, times, views, state), gossip slots (authority, time), counts of what it
+  whom), share links (8-hex log reference, times, views, state), gossip slots (authority, time), request links
+  (8-hex log reference, times, limit, submissions, pending submissions, failed attempts, state; 18 §7), emergency
+  access (its setups with k, waiting period and trustees, the shares it holds as a trustee by owner and index, the
+  requests it made or that were made against its setups, the releases it gave; never an envelope or a signed
+  request; 12 §8), org proposals and approvals it stored (org, ids, times; 13 QR-2), its access requests (vault, id,
+  times; 15 §4), push subscriptions (authority, times; never endpoint or keys, 17 NT-18), counts of what it
   authored (log entries per kind, heads, item revisions, envelopes), its newest 10 000 access records (AU-1: its own
   fetches and the fetches of its envelopes, including recovery fetches) and its newest 10 000 events of the
   operator's audit trail (time, table, operation), each with a `truncated` flag. No ciphertext, no secret, no

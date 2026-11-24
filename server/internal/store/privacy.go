@@ -51,11 +51,7 @@ func (s *Store) DeleteAccount(ctx context.Context, id Identity) error {
 // ExportAccount returns the caller's server-side metadata as JSON (EX-1).
 func (s *Store) ExportAccount(ctx context.Context, id Identity) (doc []byte, err error) {
 	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
-		// Push subscriptions (spec/17) are listed without endpoint and keys (sensitive, NT-18).
-		return tx.QueryRow(ctx, `select (app.export_account() || jsonb_build_object('push_subscriptions',
-		  (select coalesce(jsonb_agg(jsonb_build_object('authority_id', s.authority_id, 'created_at', s.created_at,
-		                                                'updated_at', s.updated_at) order by s.created_at, s.id), '[]')
-		     from app.push_subscriptions s)))::text`).Scan(&doc)
+		return tx.QueryRow(ctx, "select app.export_account()::text").Scan(&doc)
 	})
 	return doc, err
 }

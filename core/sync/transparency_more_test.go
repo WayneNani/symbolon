@@ -647,3 +647,21 @@ func TestTransparencySwitchAlarmKinds(t *testing.T) {
 	ok(t, y.e.AcknowledgeSwitch(w.ctx))
 	ok(t, y.e.AcknowledgeSwitch(w.ctx)) // no alarm
 }
+
+// TestTransparencyQuietSync: a sync that finds nothing new writes no state (CS-4 counter); one that does, writes.
+func TestTransparencyQuietSync(t *testing.T) {
+	w := newWorld(t)
+	a := w.create("a")
+	a.transparent()
+	a.mustSync()
+	c := a.e.State().Counter
+	a.mustSync()
+	if a.e.State().Counter != c {
+		t.Fatal("an unchanged sync wrote the state")
+	}
+	w.create("b")
+	a.mustSync()
+	if a.e.State().Counter != c+1 {
+		t.Fatal("a sync with new leaves did not write once")
+	}
+}

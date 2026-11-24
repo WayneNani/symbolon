@@ -337,6 +337,46 @@ survivors (`-diff main`, 42 mutants).
 - requestlink/requestlink.go:577 #377 ROR `subtle.ConstantTimeCompare(…) != 1` → `< 1` (`Submitter.Open`):
   `ConstantTimeCompare` returns only 0 or 1.
 
+### core/tlog (AP 4.2, ids of 2026-11-24)
+
+`make gomutant GOMUTANT_DIRS=core/tlog`: 97.5 % (≈ 600 mutants, 15 survivors, all equivalent). The verifiers are
+pinned by inputs only the targeted check refuses (an index beyond a one-leaf tree with an empty path, `m > n` with a
+proof the algorithm would accept for the swapped sizes, a proof that ends before `sn` reaches 0), the decoders by
+non-canonical encodings of valid values and by allocation tests of the size limits (`TestDecoderBoundAllocations`).
+The proof verifiers have no length check of their own: they stop at `sn = 0` after at most 64 hashes (`TestLongProofs`).
+
+- tlog/tree.go:67 #142 and :84 #157 ROR `n == 1` → `n <= 1` (`mth`, `path`): called only with at least one leaf.
+- tlog/tree.go:109 #182 ROR `m == n` → `m >= n` (`subproof`): `m ≤ n` on every call.
+- tlog/tree.go:155 #222, :199 #279 and :264 #331 ROR `x&1 == 1` → `x&1 >= 1`: the masked value is 0 or 1.
+- tlog/tree.go:158 #226 ROR `fn == sn` → `fn >= sn` (`leftward`): `fn ≤ sn` holds from `index < size` (and `m < n`)
+  and is kept by the equal shifts.
+- tlog/tree.go:184 #259 ROR `m == n` → `m >= n` (`VerifyConsistency`): `m > n` was refused before.
+- tlog/tree.go:195 #272 ROR `OnesCount64(m) == 1` → `<= 1`: `m ≥ 1` here, so the count is at least 1.
+- tlog/view.go:79 #389 ROR `i > 0` → `i != 0` and :108 #437 ROR `i == 0` → `i <= 0`: loop indexes.
+- tlog/view.go:84 #399 ROR `len%32 != 0` → `> 0`: a remainder of a length is never negative.
+- tlog/view.go:172 #502 ROR `len(Conflicts) < MaxConflicts` → `!=`: the list never grows beyond the cap.
+- tlog/view.go:175 #505 ROR `l.Seq > n` → `l.Seq >= n` (`add`): `l.Seq == n` returned before.
+- tlog/view.go:268 #566 ROR `len(validated) < len(logged)` → `!=` (`Covers`): the longer case returned before.
+
+### core/sync, transparency (AP 4.2, `-diff main`, ids of 2026-11-24)
+
+`make gomutant GOMUTANT_DIRS=core/sync GOMUTANT_FLAGS="-diff main"` over the lines of AP 4.2: 98.6 % (9 survivors,
+all equivalent). Fault-free paths that only save work (no fetch of an unchanged peer log, no second scan per
+operation, no proof for a co-signature of the view's own size) are pinned by transports that fail the call that must
+not happen.
+
+- sync/transparency.go `SetWitnesses` ROR `len(Compact(…)) != len(sorted)` → `<`: compacting never lengthens.
+- sync/transparency.go `leaves` ROR `i < end` → `i != end`: pages never exceed what was asked for (checked), so `i`
+  never passes `end`.
+- sync/transparency.go `compareHead` ROR `h.Size < v.Size` → `!=`: a larger head returned before.
+- sync/transparency.go `cosigned` SBR/ROR of the `DecodeCosig` error check: `DecodeCosig` returns the zero `Cosig` on
+  every error, whose verification fails as well.
+- sync/transparency.go `newerCosig` ROR `size > old.Size` → `>=`: reached only with `size != old.Size`.
+- sync/transparency.go `reachOwn` ROR `n <= acknowledged` → `==`: `n < acknowledged` cannot happen after TL-4a
+  (the acknowledged entries at the start are logged) and the own log only grows within an operation.
+- sync/transparency.go `monitorPeers` ROR `checked == logged` → `>=`: `SetChecked` bounds the counter by the logged
+  entries, and a cut lowers it.
+
 ### core/icons (AP 3.11, ids of 2026-11-24)
 
 `make gomutant GOMUTANT_DIRS=core/icons`: 98.4 % (504 mutants, 8 survivors, all equivalent). Guards that a later

@@ -16,7 +16,7 @@ var _ sync.TransparencyTransport = (*Session)(nil)
 
 // GetTreeHead implements sync.TransparencyTransport (public).
 func (s *Session) GetTreeHead(ctx context.Context) (tlog.Served, error) {
-	r, err := unary(ctx, s, s.svc.tlog.GetTreeHead, &symbolonv1.GetTreeHeadRequest{})
+	r, err := unary(ctx, s, s.svc.tlog.GetTreeHead, &symbolonv1.GetTreeHeadRequest{Origin: s.c.origin})
 	if err != nil {
 		return tlog.Served{}, err
 	}

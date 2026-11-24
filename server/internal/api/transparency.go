@@ -50,7 +50,10 @@ func (s transparencyServer) leafHashes(ctx context.Context, n uint64) ([]tlog.Ha
 	return out, nil
 }
 
-func (s transparencyServer) GetTreeHead(ctx context.Context, _ *connect.Request[symbolonv1.GetTreeHeadRequest]) (*connect.Response[symbolonv1.GetTreeHeadResponse], error) {
+func (s transparencyServer) GetTreeHead(ctx context.Context, req *connect.Request[symbolonv1.GetTreeHeadRequest]) (*connect.Response[symbolonv1.GetTreeHeadResponse], error) {
+	if req.Msg.GetOrigin() != s.origin {
+		return nil, errBadTree
+	}
 	size, root, err := s.head(ctx)
 	if err != nil {
 		return nil, toConnect(ctx, err)

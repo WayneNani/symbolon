@@ -379,6 +379,64 @@ IP-Adresse sie kommen. Wer Server und Icon-Dienst betreibt, kann das über Adres
 den Server verknüpfen (spec/19 §4, OI-186). Für Familie und Team auf eigener Hardware ist das meist hinnehmbar; wer
 es nicht will, lässt den Dienst weg.
 
+### 6b. Transparenz-Zeugen (optional, spec/20)
+
+Der Server führt ab Migration 00022 ein Transparenz-Log aller Konto-Log-Einträge (ein Merkle-Baum nach RFC 9162,
+ein Blatt je Eintrag, angehängt in derselben Transaktion). Clients gleichen den Baum bei jedem Lauf ab. Ohne Zeugen
+erkennt das einen Fork, den der Server in seinen einen Baum schreibt, aber nicht einen Server, der einem Client einen
+eigenen Baum zeigt. Dagegen helfen **Zeugen**: kleine Programme (`symbolon-witness`) ohne Datenbank, ohne Konten und
+ohne offenen Port, die den Baum regelmäßig abholen, jede Erweiterung mit einem Konsistenzbeweis prüfen und nur dann
+gegenzeichnen. Ein Zeuge sollte **nicht** vom Betreiber des Servers betrieben werden: am besten von einem Freund, einem
+Familienmitglied mit eigenem Rechner oder auf einer anderen Symbolon-Instanz.
+
+Der Zeuge braucht nur ausgehendes HTTPS zum Server und speichert genau zwei Dateien: den Schlüssel (`witness.key`,
+0600) und seinen letzten gegengezeichneten Baumkopf (`witness.state`). Er sieht nur Größe und Wurzel des Baums und die
+inneren Hashes der Konsistenzbeweise, keine Konto-IDs, keine Blätter (WI-4).
+
+```sh
+# auf dem Rechner des Zeugen
+symbolon-witness init --dir /var/lib/symbolon-witness --server https://vault.example.org
+# gibt die Kennung (kid, 64 Hex-Ziffern) aus; dem Betreiber und den Nutzern über einen zweiten Kanal mitteilen
+symbolon-witness run --dir /var/lib/symbolon-witness --interval 5m
+```
+
+Der Betreiber erlaubt den Zeugen in der Server-Konfiguration (höchstens 8, kommagetrennt):
+
+```
+SYMBOLON_WITNESSES=<kid des Zeugen>[,<kid eines zweiten Zeugen>]
+```
+
+Der Server nimmt Gegenzeichnungen nur von diesen Kennungen an, prüft Signatur, Origin und Wurzel und gibt die neueste
+je Zeuge an die Clients weiter. Die Nutzer tragen die Kennungen auf ihren Geräten ein (`symbolon transparency
+witnesses <kid>…`, Schwelle mit `--threshold`; ein gekoppeltes Gerät übernimmt die Einstellung). Danach geben die
+Geräte Schlüsselmaterial an andere Konten erst weiter, wenn deren neuester Eintrag von genug Zeugen gegengezeichnet
+ist (`waiting for witnesses`: ein späterer Lauf nach der nächsten Runde des Zeugen klappt). Nach einem **Totalverlust**
+aller Geräte gibt man die Kennungen auf dem neuen Gerät vor `symbolon confirm --history` ein; die Bestätigung zeigt
+dann, ob das vorgelegte Konto-Log von frischen Gegenzeichnungen gedeckt ist (spec/20 TL-10).
+
+Systemd-Unit für den Zeugen (Beispiel):
+
+```ini
+[Service]
+ExecStart=/usr/local/bin/symbolon-witness run --dir %S/symbolon-witness --interval 5m
+StateDirectory=symbolon-witness
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+Restart=always
+```
+
+Meldet der Zeuge `ALARM: the server's tree does not extend the co-signed one`, hat der Server den Baum
+zurückgesetzt oder zwei verschiedene Bäume gezeigt. Der Zeuge zeichnet dann nichts mehr gegen, bis der Server wieder
+eine Erweiterung seines Stands zeigt; den Zustand nicht von Hand zurücksetzen, sondern den Betreiber fragen. Ein
+**Restore des Servers aus einem älteren Backup** setzt den Baum ebenfalls zurück: Zeugen und Clients melden dann einen
+Alarm (wie bei Konto- und Tresor-Logs, spec/03 FR-2). Nach einem Restore deshalb die Nutzer informieren; sie bestätigen
+den Alarm nach Prüfung mit `symbolon transparency accept`, der Zeuge braucht dann einen neuen Zustand (`init` in
+einem neuen Verzeichnis, neue Kennung an alle verteilen).
+
 ### 7. Prüfen
 
 ```

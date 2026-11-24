@@ -86,7 +86,10 @@ func (x *Cosignature) GetCosig() []byte {
 }
 
 type GetTreeHeadRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The origin the caller expects (the origin of every head it verifies); another one is INVALID_ARGUMENT, so that
+	// a witness or client pointed at the wrong server learns it at once.
+	Origin        string `protobuf:"bytes,1,opt,name=origin,proto3" json:"origin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -119,6 +122,13 @@ func (x *GetTreeHeadRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetTreeHeadRequest.ProtoReflect.Descriptor instead.
 func (*GetTreeHeadRequest) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_transparency_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *GetTreeHeadRequest) GetOrigin() string {
+	if x != nil {
+		return x.Origin
+	}
+	return ""
 }
 
 type GetTreeHeadResponse struct {
@@ -472,8 +482,10 @@ const file_symbolon_v1_transparency_proto_rawDesc = "" +
 	"\vCosignature\x12\x1b\n" +
 	"\x04size\x18\x01 \x01(\x04B\a\xbaH\x042\x02(\x01R\x04size\x12\x1b\n" +
 	"\x04root\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x04root\x12!\n" +
-	"\x05cosig\x18\x03 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80\x01R\x05cosig\"\x14\n" +
-	"\x12GetTreeHeadRequest\"\x8e\x01\n" +
+	"\x05cosig\x18\x03 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80\x01R\x05cosig\"8\n" +
+	"\x12GetTreeHeadRequest\x12\"\n" +
+	"\x06origin\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\x06origin\"\x8e\x01\n" +
 	"\x13GetTreeHeadResponse\x12\x12\n" +
 	"\x04size\x18\x01 \x01(\x04R\x04size\x12\x1b\n" +
 	"\x04root\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x04root\x12F\n" +
@@ -486,10 +498,11 @@ const file_symbolon_v1_transparency_proto_rawDesc = "" +
 	"\x15AddCosignatureRequest\x12B\n" +
 	"\vcosignature\x18\x01 \x01(\v2\x18.symbolon.v1.CosignatureB\x06\xbaH\x03\xc8\x01\x01R\vcosignature\"0\n" +
 	"\x16AddCosignatureResponse\x12\x16\n" +
-	"\x06stored\x18\x01 \x01(\bR\x06stored\">\n" +
-	"\x14GetTreeLeavesRequest\x12\x14\n" +
-	"\x05start\x18\x01 \x01(\x04R\x05start\x12\x10\n" +
-	"\x03end\x18\x02 \x01(\x04R\x03end\"C\n" +
+	"\x06stored\x18\x01 \x01(\bR\x06stored\"X\n" +
+	"\x14GetTreeLeavesRequest\x12%\n" +
+	"\x05start\x18\x01 \x01(\x04B\x0f\xbaH\f2\n" +
+	"\x10\x80\x80\x80\x80\x80\x80\x80\x80@R\x05start\x12\x19\n" +
+	"\x03end\x18\x02 \x01(\x04B\a\xbaH\x042\x02(\x01R\x03end\"C\n" +
 	"\x15GetTreeLeavesResponse\x12*\n" +
 	"\x06leaves\x18\x01 \x03(\fB\x12\xbaH\x0f\x92\x01\f\x10\x80\b\"\az\x05\x10\x01\x18\x80\x01R\x06leaves2\xba\x03\n" +
 	"\x13TransparencyService\x12\\\n" +

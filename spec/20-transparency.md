@@ -86,8 +86,8 @@ long-lived signing key to manage, store and rotate. Detection rests on witnesses
 - TL-11 (append): the leaf is built and hashed in the database (a trigger on the account-log insert, under one lock
   for the whole tree), together with the compact range of the tree (`frontier`, at most 64 subtree roots, RFC 9162
   §2.1.2). The tree head is computed from the frontier. A failure of the leaf append fails the entry append.
-- TL-12 (public API, no session): `GetTreeHead` returns `size`, `root` and the stored co-signatures, each with the
-  size and root it signs;
+- TL-12 (public API, no session): `GetTreeHead` (the caller names the origin it expects; another one is refused)
+  returns `size`, `root` and the stored co-signatures, each with the size and root it signs;
   `GetConsistencyProof(from, to)` with `0 < from ≤ to ≤ size` returns the proof; `AddCosignature` stores a
   co-signature. These three serve witnesses; they never return leaves, tags or entry hashes (TP4). Rate limited like
   every public call.
@@ -149,12 +149,18 @@ frontier of that tree, and per tag the logged entry hashes in order and the inde
 After the scan the client compares the view with the account logs it validated:
 
 - TL-4 (own log and pinned peers): for its own account and every pinned account (PN-1, any state) whose log it holds,
-  - TL-4a: every position it had validated **before** it fetched the head (the persisted high-water mark, or
-    `pin.seen`) is logged: the tag holds at least that many entries;
+  - TL-4a: every position it had validated **before** it fetched the head (the own log's acknowledged entries,
+    validated when the device was restored or synced, or `pin.seen`) is logged: the tag holds at least that many
+    entries;
   - TL-4b: the logged entries and the validated copy agree position by position, as far as both reach;
-  - TL-4c: if the tag holds more entries than the copy, the client fetches the log and validates up to the logged
-    length; a server that serves less is a rollback (TP2);
+  - TL-4c: for the own account, if the tag holds more entries than the copy, the client fetches the log and
+    validates up to the logged length; a server that serves less is a rollback (TP2). For a pinned account a shorter
+    copy is not an alarm (a former co-member is served a prefix only, 05 SH-2a); the key gate requires the full
+    logged length before key material goes to it (TL-8b);
   - TL-4d: a conflict of the tag (TL-3a) at a leaf index at or above the acknowledged baseline (TL-7) is an alarm.
+
+  A pinned account's log is fetched only when its logged sequence grew since the last comparison (the view keeps per
+  tag how many entries were compared).
 
   A disagreement under TL-4a or TL-4b is an alarm (`unlogged`, `mismatch`). For the own account TL-4b compares the
   acknowledged entries (05 §18: pending entries are not on the server yet). The comparison of the own log is how the
@@ -194,7 +200,7 @@ After the scan the client compares the view with the account logs it validated:
   resolution; the CLI and the apps show the evidence first.
 - TL-8 (key gate): before a client seals key material to another account's identity (a grant, the envelopes of a
   vault rotation, emergency shares and releases: 05 §8, §9, 12), it brings its view up to date in the same operation
-  and requires
+  (once per operation) and requires
   - TL-8a: no alarm;
   - TL-8b: the recipient's validated log is exactly the logged sequence of its tag (same length and hashes):
     entries the server serves but has not logged are `sync.ErrUnlogged`;
@@ -254,6 +260,9 @@ Labels (01 §13): `tlog-leaf` (prefix of `leaf_input`), `tlog-account` (tag), `t
   the witness's decision (WI-2, WI-3); fuzz targets for the decoders and the proof verifiers.
 - `core/sync`: scans across restarts, conflicts, monitoring of own and peer logs, co-signatures with thresholds,
   gossip heads, handover floors, alarms that persist, the key gate.
+- Implementation: `core/tlog`, `core/sync/transparency.go`, `core/client/transparency.go`,
+  `server/internal/api/transparency.go`, `server/internal/store/tlog.go`, migration 00022, `internal/witness`,
+  `cmd/symbolon-witness`, `cmd/symbolon/transparency_cmds.go` (the desktop and mobile apps: OI-203).
 - Harness (06): `TestRule_TL_SplitView`, `TestRule_TL_TreeRollback`, `TestRule_TL_ForgedHead`,
   `TestRule_TL_WitnessCollusion`, `TestRule_TL_UnloggedEntry`, `TestRule_TL_RecoveryFork`.
 - `server/`: the leaf of the database trigger equals `core/tlog`'s, proofs against `core/tlog`, co-signature

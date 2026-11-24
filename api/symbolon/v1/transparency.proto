@@ -47,7 +47,14 @@ message Cosignature {
   }];
 }
 
-message GetTreeHeadRequest {}
+message GetTreeHeadRequest {
+  // The origin the caller expects (the origin of every head it verifies); another one is INVALID_ARGUMENT, so that
+  // a witness or client pointed at the wrong server learns it at once.
+  string origin = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+}
 
 message GetTreeHeadResponse {
   uint64 size = 1;
@@ -80,8 +87,8 @@ message AddCosignatureResponse {
 }
 
 message GetTreeLeavesRequest {
-  uint64 start = 1;
-  uint64 end = 2;
+  uint64 start = 1 [(buf.validate.field).uint64.lt = 4611686018427387904];
+  uint64 end = 2 [(buf.validate.field).uint64.gte = 1];
 }
 
 message GetTreeLeavesResponse {

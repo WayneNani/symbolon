@@ -145,6 +145,22 @@ Zweig des Servers signiert hat und diese Verringerungen übernommen sind (FR-8).
 Schlüssel des Tresors neu und nimmt seine Kopf-Kette neu an (FR-10). Liegt der Fork vor dem Anfang der Kopie, lässt
 er sich nicht vergleichen; dann legen die Admins einen neuen Tresor an.
 
+### Transparenz-Log (spec/20)
+
+```sh
+symbolon transparency status                 # Baumgröße, Zeugen, Konflikte, Alarm
+symbolon transparency verify                 # eigenes Konto-Log genau so im Baum (und von frischen Zeugen gedeckt)?
+symbolon transparency witnesses <kid>… [--threshold K]   # Zeugen verlangen; ohne kid: keine
+symbolon transparency accept                 # einen Alarm nach Prüfung bestätigen (Ansicht wird neu aufgebaut)
+```
+
+Jeder Lauf gleicht den Transparenz-Log des Servers ab: der Baum muss nur wachsen, das eigene Konto-Log und die Logs
+der Kontakte müssen genau so im Baum stehen. Ein Widerspruch ist ein **Alarm** (`TRANSPARENCY ALARM`), der bleibt,
+bis du ihn mit `accept` bestätigst; solange gibt die CLI keine Schlüssel an andere Konten weiter (Teilen, Rotieren,
+Notfallzugriff). Lesen geht weiter. Mit Zeugen (`docs/betrieb.md`, Abschnitt 6b) wartet das Teilen, bis der neueste
+Eintrag des Empfängers gegengezeichnet ist (`waiting for witnesses`). `confirm --history` zeigt vor der Rückfrage das
+Urteil des Transparenz-Logs und bricht bei einem Widerspruch ab.
+
 ## Datenexport, Konto löschen, Audit (spec 05 §15)
 
 ```sh

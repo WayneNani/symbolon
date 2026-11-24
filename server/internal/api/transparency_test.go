@@ -26,7 +26,7 @@ func cosign(k *crypto.AuthorityKeys, size uint64, root []byte, time uint64) *sym
 func transparencyCalls(e *env) map[string]call {
 	return map[string]call{
 		"GetTreeHead": {"symbolon.v1.TransparencyService.GetTreeHead", func(ctx context.Context, p *client) error {
-			_, err := p.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{}))
+			_, err := p.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))
 			return err
 		}},
 		"GetConsistencyProof from 1 to 1": {"symbolon.v1.TransparencyService.GetConsistencyProof", func(ctx context.Context, p *client) error {
@@ -34,7 +34,7 @@ func transparencyCalls(e *env) map[string]call {
 			return err
 		}},
 		"AddCosignature of an allowed witness": {"symbolon.v1.TransparencyService.AddCosignature", func(ctx context.Context, p *client) error {
-			h := must(e.anonymous().tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{}))).Msg
+			h := must(e.anonymous().tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
 			_, err := p.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{
 				Cosignature: cosign(testWitness, h.GetSize(), h.GetRoot(), 1)}))
 			return err
@@ -55,7 +55,7 @@ func TestTransparency(t *testing.T) {
 	anon := e.anonymous()
 	alice := e.signUp("alice")
 	e.signUp("bob")
-	h := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{}))).Msg
+	h := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
 	if h.GetSize() != 2 || len(h.GetCosignatures()) != 0 {
 		t.Fatalf("head %+v", h)
 	}
@@ -74,7 +74,7 @@ func TestTransparency(t *testing.T) {
 	}
 	// Proofs into a larger tree verify.
 	e.signUp("carol")
-	h3 := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{}))).Msg
+	h3 := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
 	p := must(anon.tlog.GetConsistencyProof(ctx, req(&symbolonv1.GetConsistencyProofRequest{From: 2, To: 3}))).Msg
 	var proof []tlog.Hash
 	for _, b := range p.GetProof() {
@@ -105,6 +105,8 @@ func TestTransparency(t *testing.T) {
 	}
 	_, err := anon.tlog.GetTreeLeaves(ctx, req(&symbolonv1.GetTreeLeavesRequest{Start: 0, End: 1}))
 	expect(t, "leaves without a session", err, connect.CodeUnauthenticated)
+	_, err = anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: "https://other.example.org"}))
+	expect(t, "another origin", err, connect.CodeInvalidArgument)
 
 	// Co-signatures (TL-14).
 	other := crypto.GenerateAuthorityKeys()
@@ -126,7 +128,7 @@ func TestTransparency(t *testing.T) {
 	if must(anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{Cosignature: good}))).Msg.GetStored() {
 		t.Fatal("stored twice")
 	}
-	cs := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{}))).Msg.GetCosignatures()
+	cs := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg.GetCosignatures()
 	if len(cs) != 1 || cs[0].GetSize() != 3 {
 		t.Fatalf("co-signatures %+v", cs)
 	}
@@ -135,7 +137,7 @@ func TestTransparency(t *testing.T) {
 		Cosig: []byte{1}}, 1); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{}))).Msg.GetCosignatures()); n != 1 {
+	if n := len(must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg.GetCosignatures()); n != 1 {
 		t.Fatalf("%d co-signatures relayed", n)
 	}
 }

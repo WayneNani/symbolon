@@ -30,3 +30,9 @@ description = "Browser extension (spec/14, OI-131): the public RSA key that pins
 paths = [
   '''extension/manifest\.browsers\.json''',
 ]
+
+[[allowlists]]
+description = "WebPush (spec/17): the example keys of RFC 8291 Appendix A, published in the RFC (no secret)"
+paths = [
+  '''internal/testvectors/webpush\.go''',
+]

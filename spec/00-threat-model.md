@@ -12,6 +12,9 @@ Draft 1.
   secrets vaults.
 - **Server**: API server plus Postgres. Stores ciphertext and metadata, relays messages.
 - **`symbolon-share`** (optional): static recipient pages for share links (phase 2) and request links (phase 3).
+- **Push service** (optional, phase 3): a UnifiedPush server such as ntfy, or an APNs relay, that forwards
+  content-free pings from the server to devices that opted in (17). Treated like the server: it may drop, delay,
+  replay or observe pings, and learns their timing.
 - **Broker** (optional, phase 4): a separate trust domain that holds machine keys for ephemeral workloads.
 
 ## Adversary
@@ -99,4 +102,6 @@ all of these.
   grantee keeps the keys it held until a vault admin's client revokes and rotates, and a malicious one keeps what it
   read (G7). A break-glass release needs one vault admin's client to run; a veto the server withholds from that
   client is detected only afterwards as a fork of the vault log, when the responder may already have read the vault.
+- **Push timing (17 §7):** a push service learns when a subscribed device's account had activity (one ping per
+  coalescing window). Pings carry nothing and only trigger a normal sync; suppressed pings delay updates.
 - **Availability:** the adversary can always deny service, including withholding envelopes and gossip.

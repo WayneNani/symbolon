@@ -6,3 +6,5 @@ package harness_test
 import "testing"
 
 func TestRule_M3_RequestLink(t *testing.T) { t.Skip("phase 3") }
+
+func TestRule_NT_PingOnlySyncs(t *testing.T) { t.Skip("phase 3") }

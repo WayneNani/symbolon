@@ -209,6 +209,7 @@ Connect service `symbolon.v1.RequestLinkService` (api/symbolon/v1/requestlink.pr
   application logs; the audit trail records create, revoke, open, submit, inbox reads, deletions and the lock with the owner
   and a 32-bit `log_ref`; no IP addresses are stored.
 - Storage bound per account: 128 rows × 10 submissions × (16 400 + 32) bytes ≈ 21 MB, plus states and blobs.
+- A stored submission pings the devices of the request's owner (17 NT-1, content-free, trigger in migration 00017).
 - Account deletion (05 §15.1) deletes the account's requests and submissions (trigger on `deleted_at`). The server
   export (EX-1) does not list request links yet (OI-174).
 

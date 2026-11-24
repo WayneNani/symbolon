@@ -273,6 +273,20 @@ $$;
 create trigger accounts_request_links_forget after update of deleted_at on app.accounts
   for each row when (new.deleted_at is not null and old.deleted_at is null) execute function app.request_links_forget();
 
+-- A submission pings the devices of the request's owner (spec/17 NT-1, OI-180): content-free, like every ping.
+-- +goose StatementBegin
+create function app.request_submission_push() returns trigger
+language plpgsql security definer set search_path = app, pg_temp
+as $$
+begin
+  perform app.push_queue_accounts(array(select l.owner_account from app.request_links l where l.id = new.request_id));
+  return null;
+end
+$$;
+-- +goose StatementEnd
+create trigger request_submissions_push after insert on app.request_submissions
+  for each row execute function app.request_submission_push();
+
 create trigger request_links_audit after insert or update or delete on app.request_links
   for each row execute function app.audit('owner_account', 'log_ref');
 create trigger request_submissions_audit after insert or update or delete on app.request_submissions

@@ -55,7 +55,7 @@ var invariants = []struct{ name, sql string }{
 		          -- shared access check, the bounded purge and the deletion trigger
 		          'create_request_link', 'revoke_request_link', 'delete_request_submission', 'request_inbox',
 		          'open_request_link', 'submit_request_link', 'request_access', 'purge_request_links',
-		          'request_links_forget',
+		          'request_links_forget', 'request_submission_push',
 		          -- account deletion, export and audit per fetch (spec/05 §15): the diversion of fetch rows into
 		          -- the access log, its bounded purge, the vault admins' view, the caller's export, the deletion
 		          -- blockers and the erasure (the runtime role reaches it only for its own account)

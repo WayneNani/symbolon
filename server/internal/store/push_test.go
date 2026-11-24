@@ -349,3 +349,18 @@ func TestPushClaim(t *testing.T) {
 	_, err = closed.ClaimPush(w.ctx, 0, 0, 1)
 	fails(t, "claim on a closed store", err)
 }
+
+// TestPushRequestSubmission: a request-link submission pings the devices of the request's owner (17 NT-1, 18 §7).
+func TestPushRequestSubmission(t *testing.T) {
+	w := newWorld(t)
+	alice, bob := w.signUp("alice"), w.signUp("bob")
+	aPhone := w.subscribe(alice, alice.authority)
+	w.subscribe(bob, bob.authority) // not pinged: the request is alice's
+	w.wantPending("registration")
+	access := rnd(32)
+	l := newRequest(2, access)
+	is(t, "create", w.st.CreateRequestLink(w.ctx, alice.full, l), nil)
+	w.wantPending("request created")
+	is(t, "submit", w.st.SubmitRequestLink(w.ctx, l.ID, access, rnd(32), rnd(300)), nil)
+	w.wantPending("submission", aPhone)
+}

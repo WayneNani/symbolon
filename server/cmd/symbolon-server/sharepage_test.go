@@ -246,7 +246,7 @@ func TestRequestPageRoutes(t *testing.T) {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	const origin = "https://vault.example.org"
-	shareOnly := routes(st, nil, origin, nil, p, store.Quota{}, log)
+	shareOnly := routes(st, nil, origin, nil, p, store.Quota{}, nil, log)
 	for _, path := range []string{"/request/", "/request/request.js"} {
 		w := httptest.NewRecorder()
 		shareOnly.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
@@ -262,7 +262,7 @@ func TestRequestPageRoutes(t *testing.T) {
 	if err := p.loadRequest(dir); err != nil {
 		t.Fatal(err)
 	}
-	h := routes(st, nil, origin, nil, p, store.Quota{}, log)
+	h := routes(st, nil, origin, nil, p, store.Quota{}, nil, log)
 	for path, want := range map[string]string{"/request/": "text/html", "/request/request.js": "text/javascript",
 		"/request/request.css": "text/css"} {
 		w := httptest.NewRecorder()

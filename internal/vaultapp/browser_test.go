@@ -744,3 +744,32 @@ func TestPairingsFileUnreadable(t *testing.T) {
 		t.Fatalf("unreadable file: %v", err)
 	}
 }
+
+// TestBrowserPairingRevealDeadline: a commitment that is never revealed holds the pairing slot only for
+// pairingRevealTime and counts as a denial, so a local process cannot keep the pairing busy (BX-11).
+func TestBrowserPairingRevealDeadline(t *testing.T) {
+	b := browserDesk(t)
+	for range 3 {
+		e := b.connect(extCaller)
+		_, commit := browserext.NewClientPairing(extCaller)
+		e.send(commit)
+		if k := e.recv(); k == nil || k.T != browserext.TPairKeys {
+			t.Fatalf("pair-keys: %+v", k)
+		}
+		e2 := b.connect(extCaller)
+		e2.send(commit)
+		e2.wantError(browserext.CodeBusy)
+		b.w.clock.advance(pairingRevealTime)
+		e.wantClosed()
+		b.waitConns(0)
+	}
+	e := b.connect(extCaller)
+	_, commit := browserext.NewClientPairing(extCaller)
+	e.send(commit)
+	e.wantError(browserext.CodeRate)
+	select {
+	case on := <-b.attention:
+		t.Fatalf("a dialog was shown: %v", on)
+	default:
+	}
+}

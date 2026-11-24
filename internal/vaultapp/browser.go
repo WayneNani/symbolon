@@ -37,6 +37,7 @@ const (
 	browserIdle       = 10 * time.Minute
 	browserFrame      = 10 * time.Second
 	pairingDialogTime = 2 * time.Minute
+	pairingRevealTime = 10 * time.Second
 	pairingTries      = 3
 )
 
@@ -221,15 +222,20 @@ func (a *App) browserPair(ctx context.Context, bc bconn, attach, commit browsere
 		return false
 	}
 	p, keys := browserext.StartPairing(attach.Caller, commit)
+	// The reserved slot waits pairingRevealTime for the reveal, not browserIdle: a commitment that is not opened in
+	// time (no reveal, another message, a closed connection) is a denial, so a local process cannot keep the
+	// pairing busy (BX-11).
+	late := a.cfg.Clock.AfterFunc(pairingRevealTime, func() { _ = bc.c.Close() })
 	_ = bc.write(keys) // a broken connection shows in the read
 	b, err := bc.read()
+	late.Stop()
 	if err != nil {
-		a.closeDialog(d, false)
+		a.closeDialog(d, true)
 		return false
 	}
 	reveal, err := browserext.ParseFromExtension(b)
 	if err != nil {
-		a.closeDialog(d, false)
+		a.closeDialog(d, true)
 		return false
 	}
 	pend, err := p.Reveal(reveal)

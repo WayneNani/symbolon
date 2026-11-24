@@ -95,8 +95,10 @@ the user can tell E that the real app accepted this transcript (model M10, sanit
   the extension shows; it never shows `code_e` itself (an unsolicited pairing cannot be confirmed by a click). The
   code typed is compared in constant time; after three wrong codes, a denial, 2 minutes without an answer or a lock
   the pairing is denied; so is it when the extension closes its port or sends anything while the dialog is open (the slot of BX-5 is free at once). After the right code the dialog shows `code_a` with the hint to type it into the
-  extension. A commitment that does not open is a denial without a dialog. At most 3 denied pairings per
-  10 minutes; after that every `pair-commit` gets `rate` until the oldest denial is 10 minutes old.
+  extension. A commitment that does not open is a denial without a dialog; so is one that is not revealed within 10 seconds (on the app's clock), another message instead of
+  the reveal and a connection that ends before it: the slot reserved by `pair-commit` is held for the reveal only
+  that long, so a local process cannot keep the pairing `busy`. At most 3 denied pairings per 10 minutes; after that
+  every `pair-commit` gets `rate` until the oldest denial is 10 minutes old.
 - BX-12 (completion): after the right code A stores the pairing (BX-13) and sends `pair-done`. E shows `code_e`
   only after it received `pair-keys` and sent `pair-reveal`, with the hint to type it into the app. E completes the
   pairing only if `mac` verifies **and** the user typed `code_a` (compared in constant time, three tries); it then
@@ -269,5 +271,5 @@ reordered request, a request of another session). `core/browserext` has golden f
 message (`testdata/messages.golden`, also parsed by the extension's tests) and fuzz targets for the parsers;
 `core/crypto` has vectors (`spec/test-vectors/browser-ext.json`, checked by Go and by the extension's WebCrypto
 code). The host has tests of framing and limits and a fuzz target; the app side is tested with the in-memory server
-over a real socket. Form detection is tested on a corpus of pages (`extension/src/content/corpus`). Model M10
-(`spec/formal/m10-browser-pairing.pv`) covers BX-10…BX-15.
+over a real socket (the reveal deadline of BX-11: `TestBrowserPairingRevealDeadline` in `internal/vaultapp`). Form
+detection is tested on a corpus of pages (`extension/src/content/corpus`). Model M10 (`spec/formal/m10-browser-pairing.pv`) covers BX-10…BX-15.

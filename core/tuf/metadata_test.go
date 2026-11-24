@@ -94,13 +94,15 @@ func TestParseRoot(t *testing.T) {
 				keys[nk.id] = nk.key
 			}
 		},
+		// The prefix must differ from the random id's own first byte, otherwise the "other" id is the same id
+		// (1 in 256 runs).
 		"key id lower": func(d map[string]any) {
 			keys := d["keys"].(map[string]any)
-			keys["00"+k.id[2:]] = keys[k.id]
+			keys[otherPrefix(k.id, "00", "01")+k.id[2:]] = keys[k.id]
 		},
 		"key id higher": func(d map[string]any) {
 			keys := d["keys"].(map[string]any)
-			keys["ff"+k.id[2:]] = keys[k.id]
+			keys[otherPrefix(k.id, "ff", "fe")+k.id[2:]] = keys[k.id]
 		},
 		"key type":   keyWith(func(m map[string]any) { m["keytype"] = "ed25519" }),
 		"scheme":     keyWith(func(m map[string]any) { m["scheme"] = "ed25519" }),
@@ -356,4 +358,12 @@ func TestParseUnverifiedAndKeyVerify(t *testing.T) {
 	if _, _, err := ParseUnverified([]byte(release), RoleRelease); err != ErrFormat {
 		t.Fatal(err)
 	}
+}
+
+// otherPrefix returns want unless id already starts with it, then alt.
+func otherPrefix(id, want, alt string) string {
+	if id[:2] == want {
+		return alt
+	}
+	return want
 }

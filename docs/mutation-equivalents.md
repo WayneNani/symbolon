@@ -324,6 +324,12 @@ The other survivors are loop bounds that cannot be passed (`index < segments`, `
 `i+0` → `i-0`, wiping the AES-KDF state, the salsa buffer growing earlier, and the random padding and line
 wrapping of the test writer `MarshalPPK`.
 
+`GOMUTANT_FLAGS="-diff main" make gomutant GOMUTANT_DIRS=core/crypto` for WebPush (AP 3.8, `webpush.go`): 96.7 % (mutants of the
+changed lines), survivors equivalent:
+
+- webpush.go:121 #2617, #2650, #2651 (`aead.Open` failure → ErrAuth): without the check the nil plaintext of the failed
+  open reaches `webPushUnpad`, which rejects it with the same ErrAuth (no delimiter). The explicit check stays.
+
 ### core/tuf (AP 2.10)
 
 The first run left 120 survivors. Redundant guards were removed (the length check before the hash check of a

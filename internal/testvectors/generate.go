@@ -80,6 +80,7 @@ func Generate(reset func(seed uint64)) (map[string][]byte, error) {
 		{"share-link.json", genShareLink},
 		{"shamir.json", genShamir},
 		{"browser-ext.json", genBrowserExt},
+		{"webpush.json", genWebPush},
 	}
 	out := make(map[string][]byte, len(gens))
 	for i, g := range gens {
@@ -142,6 +143,10 @@ func negative(name string, in map[string]string, err error) (Vector, error) {
 
 // rules maps negative vector names to the spec rule they violate (01 §3 CA, §6 SG, §7 BV, §9 SC, §10 CD).
 var rules = map[string]string{
+	// webpush.json
+	"webpush: modified tag": "NT-12", "webpush: modified salt": "NT-12", "webpush: wrong auth secret": "NT-12",
+	"webpush: idlen other than 65": "NT-4", "webpush: record larger than rs": "NT-4",
+	"webpush: truncated below one record": "NT-4", "webpush: sender key not on the curve": "NT-12",
 	// caead.json
 	"wrong key": "CA-3", "wrong label": "CA-3", "modified ad: chunk index": "CA-3",
 	"modified ad: last flag (truncation attack)": "CA-3", "modified nonce": "CA-3", "modified commitment": "CA-3",

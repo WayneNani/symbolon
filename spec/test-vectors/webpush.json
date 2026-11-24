@@ -1,0 +1,117 @@
+{
+  "construction": "webpush",
+  "spec": "17 NT-4; RFC 8291, RFC 8188",
+  "notes": "body = salt(16) || rs(4, big-endian) || idlen(1) = 65 || as_public(65) || AES-128-GCM(CEK, NONCE, pt || 0x02). IKM = HKDF(salt = auth, ikm = ECDH(ua, as), info = \"WebPush: info\" || 0x00 || ua_public || as_public, 32); CEK = HKDF(salt, IKM, \"Content-Encoding: aes128gcm\" || 0x00, 16); NONCE = HKDF(salt, IKM, \"Content-Encoding: nonce\" || 0x00, 12). The ping plaintext is LABEL(\"push-sync\"); open with ua_private and auth.",
+  "vectors": [
+    {
+      "name": "RFC 8291 Appendix A",
+      "input": {
+        "auth": "05305932a1c7eabe13b6cec9fda48882",
+        "body": "0c6bfaadad67958803092d454676f397000010004104fe33f4ab0dea71914db55823f73b54948f41306d920732dbb9a59a53286482200e597a7b7bc260ba1c227998580992e93973002f3012a28ae8f06bbb78e5ec0ff297de5b429bba7153d3a4ae0caa091fd425f3b4b5414add8ab37a19c1bbb05cf5cb5b2a2e0562d558635641ec52812c6c8ff42e95ccb86be7cd",
+        "ua_private": "ab5757a70dd4a53e553a6bbf71ffefea2874ec07a6b379e3c48f895a02dc33de",
+        "ua_public": "042571b2becdfde360551aaf1ed0f4cd366c11cebe555f89bcb7b186a53339173168ece2ebe018597bd30479b86e3c8f8eced577ca59187e9246990db682008b0e"
+      },
+      "output": {
+        "pt": "5768656e20492067726f772075702c20492077616e7420746f20626520612077617465726d656c6f6e"
+      },
+      "valid": true
+    },
+    {
+      "name": "ping",
+      "input": {
+        "auth": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "body": "5f0e19485c04d7251fe7a249a63f81060000100041043c7ab6d18a6bc7e1fe9e4a305d257aa0faf33af184e3fe6065ca4dae46e1288d4e0e152f20902ddc35c670bff627737d01914de7ef99a7c14d803f79f99dfbe8499146faf7dbd03b19c19c66779e5a963cf8c3afea2cb296faa3110124f96f3cca6178672257",
+        "ua_private": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "ua_public": "044c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424"
+      },
+      "output": {
+        "pt": "73796d626f6c6f6e2f76312f707573682d73796e63"
+      },
+      "valid": true
+    },
+    {
+      "name": "webpush: modified tag",
+      "input": {
+        "auth": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "body": "5f0e19485c04d7251fe7a249a63f81060000100041043c7ab6d18a6bc7e1fe9e4a305d257aa0faf33af184e3fe6065ca4dae46e1288d4e0e152f20902ddc35c670bff627737d01914de7ef99a7c14d803f79f99dfbe8499146faf7dbd03b19c19c66779e5a963cf8c3afea2cb296faa3110124f96f3cca6178672256",
+        "ua_private": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "ua_public": "044c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "NT-12"
+    },
+    {
+      "name": "webpush: modified salt",
+      "input": {
+        "auth": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "body": "5e0e19485c04d7251fe7a249a63f81060000100041043c7ab6d18a6bc7e1fe9e4a305d257aa0faf33af184e3fe6065ca4dae46e1288d4e0e152f20902ddc35c670bff627737d01914de7ef99a7c14d803f79f99dfbe8499146faf7dbd03b19c19c66779e5a963cf8c3afea2cb296faa3110124f96f3cca6178672257",
+        "ua_private": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "ua_public": "044c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "NT-12"
+    },
+    {
+      "name": "webpush: wrong auth secret",
+      "input": {
+        "auth": "a1a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "body": "5f0e19485c04d7251fe7a249a63f81060000100041043c7ab6d18a6bc7e1fe9e4a305d257aa0faf33af184e3fe6065ca4dae46e1288d4e0e152f20902ddc35c670bff627737d01914de7ef99a7c14d803f79f99dfbe8499146faf7dbd03b19c19c66779e5a963cf8c3afea2cb296faa3110124f96f3cca6178672257",
+        "ua_private": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "ua_public": "044c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "NT-12"
+    },
+    {
+      "name": "webpush: idlen other than 65",
+      "input": {
+        "auth": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "body": "5f0e19485c04d7251fe7a249a63f81060000100040043c7ab6d18a6bc7e1fe9e4a305d257aa0faf33af184e3fe6065ca4dae46e1288d4e0e152f20902ddc35c670bff627737d01914de7ef99a7c14d803f79f99dfbe8499146faf7dbd03b19c19c66779e5a963cf8c3afea2cb296faa3110124f96f3cca6178672257",
+        "ua_private": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "ua_public": "044c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "NT-4"
+    },
+    {
+      "name": "webpush: record larger than rs",
+      "input": {
+        "auth": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "body": "5f0e19485c04d7251fe7a249a63f81060000002541043c7ab6d18a6bc7e1fe9e4a305d257aa0faf33af184e3fe6065ca4dae46e1288d4e0e152f20902ddc35c670bff627737d01914de7ef99a7c14d803f79f99dfbe8499146faf7dbd03b19c19c66779e5a963cf8c3afea2cb296faa3110124f96f3cca6178672257",
+        "ua_private": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "ua_public": "044c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "NT-4"
+    },
+    {
+      "name": "webpush: truncated below one record",
+      "input": {
+        "auth": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "body": "5f0e19485c04d7251fe7a249a63f81060000100041043c7ab6d18a6bc7e1fe9e4a305d257aa0faf33af184e3fe6065ca4dae46e1288d4e0e152f20902ddc35c670bff627737d01914de7ef99a7c14d803f79f99dfbe8499146faf7dbd03b19c19c66779e5a96",
+        "ua_private": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "ua_public": "044c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "NT-4"
+    },
+    {
+      "name": "webpush: sender key not on the curve",
+      "input": {
+        "auth": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "body": "5f0e19485c04d7251fe7a249a63f81060000100041043c7ab6d18a6bc7e1fe9e4a305d257aa0faf33af184e3fe6065ca4dae46e1288d4e0e152f20902ddc35c670bff627737d01914de7ef99a7c14d803f79f99dfbe9499146faf7dbd03b19c19c66779e5a963cf8c3afea2cb296faa3110124f96f3cca6178672257",
+        "ua_private": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "ua_public": "044c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424"
+      },
+      "valid": false,
+      "error": "public-key",
+      "rule": "NT-12"
+    }
+  ]
+}

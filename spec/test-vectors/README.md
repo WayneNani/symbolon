@@ -33,6 +33,7 @@ breaks exactly one rule and names it.
 | `shamir.json` | Shamir split and combine over GF(2⁸) (12 §3), generated with independent table arithmetic | one share, duplicate index, index zero, unequal lengths | 3 |
 | `browser-ext.json` | Pairing (commitment, transcript, the two codes, X25519, pairing key, confirmation MAC) and session (keys, request and answer boxes) of the browser extension (14 BX-10, BX-14); checked by `core/crypto` and the extension (`extension/src/protocol/vectors.test.ts`) | small-order app key, box under another counter, direction or pairing id, modified box | 2 |
 | `request-link.json` | Request link (05 §13) | pin mismatch | 3 |
+| `webpush.json` | WebPush message encryption (RFC 8291, aes128gcm) of the push ping (17 NT-4): the RFC 8291 example and the ping under fixed keys; checked by `core/crypto` and the Android app (`WebPushTest`) | modified tag or salt, wrong auth secret, idlen other than 65, record larger than rs, truncated record, sender key off the curve | 3 |
 
 Format:
 

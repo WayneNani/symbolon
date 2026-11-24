@@ -29,6 +29,7 @@ type device struct {
 	notices []sync.Notice
 	shared  []logs.ID               // vaults shared with the account whose logs grant it (synced by refresh)
 	guard   *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (13 QU-4)
+	scanned bool                    // the transparency log was synced by this command (spec/20 TL-3b)
 }
 
 // clock returns the env clock in seconds.
@@ -291,7 +292,9 @@ func (x *device) refresh(ctx context.Context) error {
 	}
 	x.resumeOrgAnchors(ctx)
 	x.accessFollowups(ctx)
-	x.transparency(ctx)
+	if x.eng.TransparencyDue() {
+		x.transparency(ctx)
+	}
 	if err := x.gossip(ctx); err != nil {
 		return err
 	}

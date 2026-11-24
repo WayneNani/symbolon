@@ -665,3 +665,37 @@ func TestTransparencyQuietSync(t *testing.T) {
 		t.Fatal("a sync with new leaves did not write once")
 	}
 }
+
+func TestTransparencyDue(t *testing.T) {
+	w := newWorld(t)
+	a := w.create("a")
+	if !a.e.TransparencyDue() {
+		t.Fatal("no scan yet, not due")
+	}
+	a.transparent()
+	a.mustSync()
+	if a.e.TransparencyDue() {
+		t.Fatal("due right after a scan")
+	}
+	scanned := a.e.State().Tlog.Scanned
+	// A scan before the interval passed is not recorded.
+	w.clock += sync.ScanInterval - 1
+	a.mustSync()
+	if a.e.TransparencyDue() || a.e.State().Tlog.Scanned != scanned {
+		t.Fatal("an early scan was recorded")
+	}
+	w.clock++
+	if !a.e.TransparencyDue() {
+		t.Fatal("not due after the interval")
+	}
+	a.mustSync()
+	if a.e.TransparencyDue() || a.e.State().Tlog.Scanned != w.clock {
+		t.Fatal("a due scan was not recorded")
+	}
+	// An alarm is due on every refresh.
+	a.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: sync.AlarmRollback} })
+	a.reopen()
+	if !a.e.TransparencyDue() {
+		t.Fatal("an alarm is not due")
+	}
+}

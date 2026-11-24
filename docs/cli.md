@@ -154,7 +154,8 @@ symbolon transparency witnesses <kid>… [--threshold K]   # Zeugen verlangen; o
 symbolon transparency accept                 # einen Alarm nach Prüfung bestätigen (Ansicht wird neu aufgebaut)
 ```
 
-Jeder Lauf gleicht den Transparenz-Log des Servers ab: der Baum muss nur wachsen, das eigene Konto-Log und die Logs
+Die CLI gleicht den Transparenz-Log des Servers höchstens stündlich im normalen Lauf ab, bei `status`, `verify` und
+`confirm --history` immer, und vor jeder Weitergabe von Schlüsseln an andere Konten ebenfalls: der Baum muss nur wachsen, das eigene Konto-Log und die Logs
 der Kontakte müssen genau so im Baum stehen. Ein Widerspruch ist ein **Alarm** (`TRANSPARENCY ALARM`), der bleibt,
 bis du ihn mit `accept` bestätigst; solange gibt die CLI keine Schlüssel an andere Konten weiter (Teilen, Rotieren,
 Notfallzugriff). Lesen geht weiter. Mit Zeugen (`docs/betrieb.md`, Abschnitt 6b) wartet das Teilen, bis der neueste

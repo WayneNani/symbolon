@@ -144,6 +144,12 @@ frontier of that tree, and per tag the logged entry hashes in order and the inde
   later positions (the view follows, position by position, the branch logged last, whatever the order in which the
   server logged two branches); a gap is not filled. An honest server never produces a conflict: it holds one entry
   per position (03 §1) and logs each entry once.
+- TL-3b (when): a client scans before key material leaves the account (TL-8), when the user asks for the status or
+  a verification (TL-10), and otherwise at least once per `ScanInterval` (1 hour) of use; while an alarm stands it
+  reports it on every use. The view keeps the time of the last scan that was due (`scanned`); a scan in between
+  that finds no new leaves leaves the state unwritten (CS-4). A split or forged entry the server shows a client is
+  thus detected at its next use after the interval at the latest, and before any key material reaches the forged
+  key.
 
 ### 5.2 Monitoring
 

@@ -19,6 +19,7 @@ const transparencyUsage = "transparency status | verify | accept | witnesses [--
 // transparency syncs the tree on every run. An alarm or a failure is reported, not fatal: reading stays possible,
 // and the key gate refuses to send key material while an alarm is set (TL-8).
 func (x *device) transparency(ctx context.Context) {
+	x.scanned = true
 	_, err := x.eng.SyncTransparency(ctx)
 	if errors.Is(err, sync.ErrTransparency) {
 		fmtNotice(x.e, "TRANSPARENCY ALARM: "+describe(err)+"; no key material is sent to other accounts until "+
@@ -27,6 +28,13 @@ func (x *device) transparency(ctx context.Context) {
 	}
 	if err != nil {
 		fmtNotice(x.e, "transparency log: "+describe(err))
+	}
+}
+
+// rescan syncs the transparency log unless the refresh of this command did (TL-3b: status and verify always scan).
+func (x *device) rescan(ctx context.Context) {
+	if !x.scanned {
+		x.transparency(ctx)
 	}
 }
 
@@ -46,6 +54,7 @@ func cmdTransparency(ctx context.Context, e *env, args []string) error {
 		if err != nil {
 			return err
 		}
+		x.rescan(ctx)
 		x.printTransparency()
 		return nil
 	case "verify":
@@ -100,6 +109,7 @@ func transparencyVerify(ctx context.Context, e *env) error {
 	if err != nil {
 		return err
 	}
+	x.rescan(ctx)
 	x.printTransparency()
 	if err := x.eng.CheckOwn(); err != nil {
 		return fmt.Errorf("this account's log is not confirmed by the transparency log: %w", err)

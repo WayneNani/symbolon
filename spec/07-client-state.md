@@ -63,7 +63,8 @@ Tlog = { view: View,                                   # 20 §5.1: size, root, f
          threshold: uint, witnessed: uint, baseline: uint,
          ?floor: { size: uint, root: hash },           # handed over (TL-6a), until the next scan reached it
          ?alarm: { kind: text, at: uint, size: uint, other: uint },   # TL-7
-         ?pending: uint }                              # since when the own newest leaf is unwitnessed (TL-9)
+         ?pending: uint,                               # since when the own newest leaf is unwitnessed (TL-9)
+         ?scanned: uint }                              # the time of the last due scan (TL-3b)
 ```
 
 Org pins (PN-4) are `verified` for orgs the holder created and `tofu` for orgs joined with an invitation (the

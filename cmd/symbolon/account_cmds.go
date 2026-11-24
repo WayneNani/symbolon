@@ -338,6 +338,7 @@ func confirmHistory(ctx context.Context, x *device) error {
 		fmt.Fprintln(x.e.stdout, "This device is already confirmed.")
 		return x.completeRecovery(ctx)
 	}
+	x.rescan(ctx)
 	if err := x.transparencyVerdict(); err != nil {
 		return err
 	}

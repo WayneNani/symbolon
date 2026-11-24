@@ -56,6 +56,9 @@ const (
 	// StaleAfter is the age after which a witness's newest co-signature, or an unwitnessed own leaf, is reported
 	// (TL-9), and the age of a co-signature that still counts as fresh for a recovery (TL-10), in seconds.
 	StaleAfter = 24 * 3600
+	// ScanInterval is how often a routine refresh scans the tree (TL-3b), in seconds; an alarm is reported on
+	// every refresh until it is acknowledged.
+	ScanInterval = 3600
 )
 
 // TlogState is the transparency part of the client state (07 §2 tlog).
@@ -68,6 +71,7 @@ type TlogState struct {
 	Floor     *TreeRef      `cbor:"floor,omitempty"`
 	Alarm     *Alarm        `cbor:"alarm,omitempty"`
 	Pending   uint64        `cbor:"pending,omitempty"` // since when the own newest leaf is unwitnessed (TL-9)
+	Scanned   uint64        `cbor:"scanned,omitempty"` // the time of the last scan that was due (TL-3b)
 }
 
 // WitnessSeen is a configured witness and its newest co-signature this holder verified: the co-signed size and
@@ -360,8 +364,29 @@ func (e *Engine) syncTree(ctx context.Context, w *ClientState) error {
 	if err != nil {
 		return err
 	}
-	return e.checkTree(ctx, w, head, before)
+	if err := e.checkTree(ctx, w, head, before); err != nil {
+		return err
+	}
+	if due(t, e.now()) { // only a due scan is recorded: one that is not leaves an unchanged state unwritten
+		t.Scanned = e.now()
+	}
+	return nil
 }
+
+// TransparencyDue reports whether a routine refresh should sync the tree (TL-3b): no scan yet, an alarm to
+// report, or ScanInterval passed since the last due scan.
+func (e *Engine) TransparencyDue() bool {
+	t := e.st.Tlog
+	if t == nil {
+		return true
+	}
+	if t.Alarm != nil {
+		return true
+	}
+	return due(t, e.now())
+}
+
+func due(t *TlogState, now uint64) bool { return now >= t.Scanned+ScanInterval }
 
 // checkTree runs the checks of a transparency sync after the scan (TL-4…TL-6a, TL-9).
 func (e *Engine) checkTree(ctx context.Context, w *ClientState, head tlog.Served, before map[ID]uint64) error {

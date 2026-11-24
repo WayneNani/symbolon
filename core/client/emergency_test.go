@@ -45,7 +45,7 @@ func TestEmergencyTransport(t *testing.T) {
 		t.Fatalf("requests %+v", rs)
 	}
 	is(t, "early", b.s.PutEmergencyRelease(ctx, rid, []byte("rel")), sync.ErrInvalid)
-	f.mem.SetEmergencyCreated(rid, 1)
+	f.mem.SetEmergencyCreated(rid, at-logs.MinEmergencyWait) // the waiting period is over, the request not expired
 	ok(t, b.s.PutEmergencyRelease(ctx, rid, []byte("rel")))
 	rel, err := a.s.ListEmergencyReleases(ctx, rid)
 	ok(t, err)
@@ -62,7 +62,7 @@ func TestEmergencyTransport(t *testing.T) {
 	is(t, "veto by a trustee", b.s.VetoEmergencyRequest(ctx, rid), sync.ErrNotFound)
 	ok(t, owner.s.DeleteEmergencySetup(ctx, auth))
 	is(t, "delete again", owner.s.DeleteEmergencySetup(ctx, auth), sync.ErrNotFound)
-	if n := memserver.MaxOpenEmergencyRequests; n != 8 {
+	if n := memserver.MaxOpenEmergencyRequests; n != 2 {
 		t.Fatal(n)
 	}
 

@@ -141,15 +141,54 @@ func TestEmergency(t *testing.T) {
 		t.Fatal("recovery envelope after the veto")
 	}
 
-	// at most 8 open requests per setup
-	for i := range 9 {
-		_, err := w.st.CreateEmergencyRequest(w.ctx, b.full, rid(), owner.id, auth, []byte("q"))
-		if i == 8 {
-			is(t, "ninth open request", err, store.ErrRateLimited)
+	// at most 2 open requests per requester and setup (EA-31): one trustee cannot lock the others out
+	var bq []store.ID
+	for i := range 3 {
+		id := rid()
+		_, err := w.st.CreateEmergencyRequest(w.ctx, b.full, id, owner.id, auth, []byte("q"))
+		if i == 2 {
+			is(t, "third open request", err, store.ErrRateLimited)
 		} else {
 			is(t, "open request", err, nil)
+			bq = append(bq, id)
 		}
 	}
+	cq := rid()
+	_, err = w.st.CreateEmergencyRequest(w.ctx, c.full, cq, owner.id, auth, []byte("q"))
+	is(t, "another trustee's request", err, nil)
+	// expiry: wait + 30 days after creation a request is not listed, takes no release, opens no gate and no longer
+	// counts for the cap
+	age := func(id store.ID, d string) {
+		t.Helper()
+		if _, err := w.db.Admin.Exec(w.ctx, "update app.emergency_requests set created_at = now() - $2::interval where id = $1", id, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age(cq, "36 days 23 hours")
+	is(t, "release just before the expiry", w.st.PutEmergencyRelease(w.ctx, b.full, cq, []byte("r")), nil)
+	_, _, err = w.st.SigninAuthority(w.ctx, owner.id, auth)
+	is(t, "emergency sign-in before the expiry", err, nil)
+	age(cq, "37 days 1 minute")
+	is(t, "release after the expiry", w.st.PutEmergencyRelease(w.ctx, a.full, cq, []byte("r")), store.ErrInvalid)
+	_, _, err = w.st.SigninAuthority(w.ctx, owner.id, auth)
+	is(t, "emergency sign-in after the expiry", err, store.ErrNotFound)
+	m, _ = w.st.Recovery(w.ctx, "owner", 0, 16)
+	if len(m.Envelopes) != 0 {
+		t.Fatal("recovery envelope after the expiry")
+	}
+	rs, err := w.st.ListEmergencyRequests(w.ctx, owner.full)
+	is(t, "requests", err, nil)
+	for _, r := range rs {
+		if r.ID == cq {
+			t.Fatalf("expired request listed: %+v", r)
+		}
+	}
+	if len(rs) != 3 { // the vetoed q and b's two
+		t.Fatalf("%d open requests listed", len(rs))
+	}
+	age(bq[0], "38 days")
+	_, err = w.st.CreateEmergencyRequest(w.ctx, b.full, rid(), owner.id, auth, []byte("q"))
+	is(t, "request after one of two expired", err, nil)
 
 	// a deleted trustee leaves no share; deleting the setup removes the rest
 	is(t, "delete trustee c", w.st.DeleteAccount(w.ctx, c.full), nil)

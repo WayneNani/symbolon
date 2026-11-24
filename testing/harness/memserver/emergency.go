@@ -9,17 +9,19 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Emergency access (spec/12 §8) as server/ enforces it (migration 00013): a setup needs at least threshold
-// trustees, never the owner; trustees list their shares and create requests (at most 8 open per setup); the owner
-// and the trustees list the requests; only the owner vetoes (releases are deleted); a release comes from another
-// trustee of the setup after created_at + wait and without veto, once per trustee; only the requester lists the
-// releases. Owner, trustees and co-trustees read each other's account logs (EA-28). Deviation, documented: the
+// Emergency access (spec/12 §8) as server/ enforces it (migrations 00013, 00018): a setup needs at least threshold
+// trustees, never the owner; trustees list their shares and create requests (at most 2 open, not vetoed ones per
+// requester and setup, EA-31); a request expires after created_at + wait + the release window; the owner and the
+// trustees list the requests that have not expired; only the owner vetoes (releases are deleted); a release comes
+// from another trustee of the setup after created_at + wait, before the expiry and without veto, once per trustee;
+// only the requester lists the releases. Owner, trustees and co-trustees read each other's account logs (EA-28). Deviation, documented: the
 // gate of the emergency authority's sign-in and recovery envelope (EA-27) is not modelled (the harness signs in
 // directly).
 
 // Emergency limits of server/.
 const (
-	MaxOpenEmergencyRequests = 8
+	MaxOpenEmergencyRequests = 2       // per requester and setup
+	EmergencyReleaseWindow   = 2592000 // seconds after the waiting period until a request expires (30 days)
 	MaxEmergencyEnvelope     = 16 << 10
 	MaxEmergencyRequest      = 4096
 )
@@ -34,6 +36,9 @@ type emRequest struct {
 	r        sync.EmergencyRequest
 	releases []sync.EmergencyRelease
 }
+
+// live reports whether the request has not expired at now (EA-31).
+func (r *emRequest) live(now uint64) bool { return now < r.r.Created+r.r.Wait+EmergencyReleaseWindow }
 
 func emKey(owner, authority logs.ID) [32]byte {
 	var k [32]byte
@@ -125,16 +130,17 @@ func (c *Session) CreateEmergencyRequest(_ context.Context, id, owner, authority
 	if _, taken := c.s.emRequests[id]; taken {
 		return 0, sync.ErrConflict
 	}
+	now := c.s.now()
 	open := 0
 	for _, r := range c.s.emRequests {
-		if emKey(r.r.Owner, r.r.Authority) == emKey(owner, authority) && !r.r.Vetoed {
+		if emKey(r.r.Owner, r.r.Authority) == emKey(owner, authority) && r.r.Requester == c.account && !r.r.Vetoed &&
+			r.live(now) {
 			open++
 		}
 	}
 	if open >= MaxOpenEmergencyRequests {
 		return 0, sync.ErrRateLimited
 	}
-	now := c.s.now()
 	c.s.emRequests[id] = &emRequest{r: sync.EmergencyRequest{ID: id, Owner: owner, Authority: authority,
 		Requester: c.account, Request: bytes.Clone(request), Created: now, Wait: s.wait}}
 	c.s.write()
@@ -145,7 +151,11 @@ func (c *Session) CreateEmergencyRequest(_ context.Context, id, owner, authority
 func (c *Session) ListEmergencyRequests(_ context.Context) ([]sync.EmergencyRequest, error) {
 	defer c.lock()()
 	var out []sync.EmergencyRequest
+	now := c.s.now()
 	for _, r := range c.s.emRequests {
+		if !r.live(now) {
+			continue
+		}
 		s := c.s.emSetups[emKey(r.r.Owner, r.r.Authority)]
 		_, trustee := s.share(c.account)
 		if r.r.Owner == c.account || trustee {
@@ -195,6 +205,9 @@ func (c *Session) PutEmergencyRelease(_ context.Context, id logs.ID, envelope []
 		return sync.ErrInvalid
 	}
 	if c.s.now() < r.r.Created+r.r.Wait {
+		return sync.ErrInvalid
+	}
+	if !r.live(c.s.now()) {
 		return sync.ErrInvalid
 	}
 	for _, x := range r.releases {

@@ -141,8 +141,8 @@ func ReleaseTime(owner *logs.AccountLog, r *Request, seen uint64) (uint64, error
 
 // MayRelease decides whether trustee me may release its share for request r (EA-15, EA-16, EA-18): the emergency
 // authority is still active in the owner's freshly synced log (otherwise the owner vetoed), me is a listed trustee
-// other than the requester, and its own clock reached first sight plus the waiting period. seen is me's recorded
-// first sight; now is me's clock. The server's time plays no part.
+// other than the requester, and its own clock reached first sight plus the waiting period but not that plus the
+// release window (EA-31). seen is me's recorded first sight; now is me's clock. The server's time plays no part.
 func MayRelease(owner *logs.AccountLog, r *Request, me logs.AccountRef, seen, now uint64) error {
 	at, err := ReleaseTime(owner, r, seen)
 	if err != nil {
@@ -157,6 +157,9 @@ func MayRelease(owner *logs.AccountLog, r *Request, me logs.AccountRef, seen, no
 	}
 	if now < at {
 		return ErrWaiting
+	}
+	if now >= at+ReleaseWindow {
+		return ErrExpired
 	}
 	return nil
 }

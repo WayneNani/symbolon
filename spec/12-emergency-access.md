@@ -108,6 +108,13 @@ server's `created_at` and the request's `time` never shorten it.
   `seen = own clock` with the `request_hash` in its client state (07 §2 `emergency`), persisted before anything is
   shown. A record is never moved to an earlier time and never reset by server data.
 - EA-15 (period): a release is allowed only when `own clock ≥ seen + wait` (`wait` from the validated record).
+- EA-31 (release window, limits; review of AP 3.6): a release is allowed only while `own clock < seen + wait +
+  30 days` (`emergency.ReleaseWindow`; later `emergency.ErrExpired`): a trustee does not act on a stale request the
+  owner may long have stopped watching; the requester requests again. The honest server lets a request expire at
+  `created_at + wait + 30 days` (no longer listed, no release, no emergency sign-in, EA-27) and keeps at most **2
+  open, not vetoed requests per requester and setup** (a second for a new request after a rotation, EA-30), so that
+  one malicious trustee cannot lock the other trustees out (migration 00018; 00013 had 8 per setup without expiry).
+  A malicious server can deny service anyway.
 - EA-16 (veto check): immediately before releasing, the client syncs the owner's account log onto its copy
   (rollback and fork checks against the copy's high-water mark, FR-2) and requires the emergency authority to be
   still active at the head. A removal of the authority is the owner's **veto** (EA-21): the client never releases a
@@ -167,14 +174,15 @@ server's `created_at` and the request's `time` never shorten it.
   rotates (05 §4 step 9), like a used recovery code (RC-K4).
 - EA-26: `S`, shares and opened releases are wiped after the combination and never stored.
 
-## 8. Server (05, migration 00013)
+## 8. Server (05, migrations 00013, 00018)
 
 - EA-27: the server stores setups (authority, threshold, wait), share envelopes per trustee, requests with the
   server's time, vetoes and release envelopes, under row-level security with `FORCE`. It never sees `S`, a share or a
   release in clear (all are SC envelopes). As defence in depth for an honest server it accepts a release only from a
-  listed trustee other than the requester, only when `now ≥ created_at + wait` and the request is not vetoed, and it
-  allows an emergency authority to sign in or fetch its recovery envelope only while one of its requests has passed
-  the waiting period without veto. A malicious server ignores all of this; EA-14…EA-16 do not depend on it.
+  listed trustee other than the requester, only when `created_at + wait ≤ now < created_at + wait + 30 days` and the
+  request is not vetoed, and it allows an emergency authority to sign in or fetch its recovery envelope only while
+  one of its requests has passed the waiting period without veto and has not expired (EA-31). It keeps at most 2
+  open requests per requester and setup (EA-31). A malicious server ignores all of this; EA-14…EA-16 do not depend on it.
 - EA-28 (visibility): the owner, the trustees of a live setup and co-trustees may read each other's account logs
   (to validate the record, requests and releases; an extension of the linking rule of 05 SH-2: the owner's log
   names every trustee to every trustee anyway). Trustees see the setups they hold shares of and the requests against

@@ -229,12 +229,12 @@ func TestEmergencyFlow(t *testing.T) {
 		t.Fatalf("emergency sign-in after the veto: %v", err)
 	}
 
-	// at most 8 open requests per setup
-	for i := range 9 {
+	// at most 2 open requests per requester and setup (EA-31)
+	for i := range 3 {
 		id := randID()
 		_, err := b.emerg.CreateEmergencyRequest(ctx, req(&symbolonv1.CreateEmergencyRequestRequest{RequestId: id[:],
 			OwnerAccount: owner.account[:], AuthorityId: auth[:], Request: []byte("r")}))
-		if want := connect.Code(0); i == 8 {
+		if want := connect.Code(0); i == 2 {
 			want = connect.CodeResourceExhausted
 			if code(err) != want {
 				t.Fatalf("request %d: %v", i, err)

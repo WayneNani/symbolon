@@ -38,6 +38,8 @@ const (
 	ErrReleased Error = "emergency: the share was already released for this request"
 	// ErrWaiting reports a release before the waiting period ended on the trustee's own clock (EA-15).
 	ErrWaiting Error = "emergency: the waiting period has not ended"
+	// ErrExpired reports a request whose release window ended on the trustee's own clock (EA-31).
+	ErrExpired Error = "emergency: the request expired"
 	// ErrShares reports too few shares, or shares that do not combine to the recorded authority (EA-24).
 	ErrShares Error = "emergency: the shares do not reconstruct the emergency authority"
 	// ErrState reports a caller error: an identity that is not the owner's at the setup, a trustee list that
@@ -51,6 +53,9 @@ const (
 	SecretSize = 32
 	// MaxRequestSize bounds a request wire before it is decoded.
 	MaxRequestSize = 4096
+	// ReleaseWindow is how long after the waiting period a trustee may still release for a request, on its own
+	// clock from its first sight (EA-31; the server lets a request expire after created_at + wait + this window).
+	ReleaseWindow = 30 * 24 * 3600
 	// Version is the request format version.
 	Version = 1
 

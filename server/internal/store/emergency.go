@@ -100,8 +100,8 @@ func (s *Store) ListEmergencyShares(ctx context.Context, id Identity) ([]Emergen
 }
 
 // CreateEmergencyRequest stores a request of the caller, a trustee of the setup, and returns the server time. A
-// setup the caller holds no share of is ErrNotFound, more than 8 open requests ErrRateLimited, a taken id
-// ErrConflict.
+// setup the caller holds no share of is ErrNotFound, a third open (not vetoed, not expired) request of the caller
+// for the setup ErrRateLimited (EA-31), a taken id ErrConflict.
 func (s *Store) CreateEmergencyRequest(ctx context.Context, id Identity, req, owner, authority ID, request []byte) (
 	time.Time, error) {
 	var at time.Time
@@ -112,7 +112,8 @@ func (s *Store) CreateEmergencyRequest(ctx context.Context, id Identity, req, ow
 	return at, err
 }
 
-// ListEmergencyRequests returns the requests against the caller's setups and against setups it holds a share of.
+// ListEmergencyRequests returns the requests against the caller's setups and against setups it holds a share of
+// that have not expired (created_at + wait + 30 days, EA-31).
 func (s *Store) ListEmergencyRequests(ctx context.Context, id Identity) ([]EmergencyRequest, error) {
 	var out []EmergencyRequest
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
@@ -140,7 +141,8 @@ func (s *Store) VetoEmergencyRequest(ctx context.Context, id Identity, req ID) e
 }
 
 // PutEmergencyRelease stores the caller's release for a request: ErrNotFound if the caller is not another trustee
-// of the setup, ErrInvalid while the waiting period runs or after a veto, ErrConflict for a second release.
+// of the setup, ErrInvalid while the waiting period runs, after a veto or after the request expired (EA-31),
+// ErrConflict for a second release.
 func (s *Store) PutEmergencyRelease(ctx context.Context, id Identity, req ID, envelope []byte) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "select app.put_emergency_release($1, $2)", uid(req), envelope)

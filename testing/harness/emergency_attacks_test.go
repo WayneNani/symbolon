@@ -456,6 +456,38 @@ func TestAttack_EA_SecondRelease(t *testing.T) {
 	}
 }
 
+// TestAttack_EA_RequestFlood: a malicious trustee files requests to lock the setup. The server takes at most 2 open
+// requests per requester (EA-31), so another trustee can still request; requests expire after the waiting period
+// plus the release window. A server that keeps an expired request alive (resets its time) gets no release: the
+// honest trustee's client refuses after its own first sight plus wait plus window (emergency.ErrExpired).
+func TestAttack_EA_RequestFlood(t *testing.T) {
+	if memserver.EmergencyReleaseWindow != emergency.ReleaseWindow {
+		t.Fatal("server and client release windows differ")
+	}
+	s := newEmScene(t, 2, "t1", "t2", "t3")
+	n := s.n
+	t1, t3 := s.trustees[0], s.trustees[2]
+	ownerID := n.acct(s.owner.d)
+	s.request(t, 0)
+	s.request(t, 0)
+	_, err := t1.e.RequestEmergency(n.ctx, t1.d, t1.em(), ownerID)
+	wantAny(t, "third open request of one trustee", err, sync.ErrRateLimited)
+	id := s.request(t, 1) // another trustee is not locked out
+	if v := s.see(t, 2); len(v) != 3 {
+		t.Fatalf("%d requests listed", len(v))
+	}
+	n.clock += emWait + emergency.ReleaseWindow
+	if v := s.see(t, 2); len(v) != 0 {
+		t.Fatalf("%d expired requests listed", len(v))
+	}
+	s.request(t, 0)                                // the expired requests no longer count
+	n.back.SetEmergencyCreated(id, n.clock-emWait) // the server revives t2's request, the waiting period "over"
+	wantAny(t, "release after the window", t3.e.ApproveEmergency(n.ctx, t3.d, t3.em(), id), emergency.ErrExpired)
+	if r, _ := n.back.Session(n.acct(s.trustees[1].d)).ListEmergencyReleases(n.ctx, id); len(r) != 0 {
+		t.Fatal("released for an expired request")
+	}
+}
+
 // forgeRequest signs a request for the owner's authority with x's identity in x's own name (x is not listed).
 func forgeRequest(t *testing.T, x *device, ol *logs.AccountLog, auth logs.ID) []byte {
 	t.Helper()

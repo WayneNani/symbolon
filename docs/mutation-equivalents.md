@@ -215,11 +215,11 @@ core/sync 99.7 % (1 survivor).
 
 ### Emergency access review (AP 3.6 review, ids of 2026-11-24)
 
-`make gomutant GOMUTANT_DIRS="core/emergency core/sync" GOMUTANT_FLAGS="-diff main"`: 98.3 % (2 survivors).
+`make gomutant GOMUTANT_DIRS="core/emergency core/sync" GOMUTANT_FLAGS="-diff main"`: 98.5 % (2 survivors).
 
-- emergency/request.go:246 #261 ROR `len(pick) == k` → `>=` (`subsets`): the recursion adds one share per level and
+- emergency/request.go:249 #268 ROR `len(pick) == k` → `>=` (`subsets`): the recursion adds one share per level and
   stops at `k`, so `pick` never holds more than `k` shares.
-- emergency/request.go:209 #236 SBR `secret.Wipe()` (`Combine`): wiping a candidate secret that derived another kid
+- emergency/request.go:212 #243 SBR `secret.Wipe()` (`Combine`): wiping a candidate secret that derived another kid
   has no observable effect in a test; it is kept as hygiene (12 EA-26).
 
 ### Other survivors (equivalent)

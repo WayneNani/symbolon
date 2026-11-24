@@ -201,6 +201,10 @@ func TestMayRelease(t *testing.T) {
 	me := s.trustees[1].ref()
 	is(t, MayRelease(l, r, me, seen, at-1), ErrWaiting)
 	ok(t, MayRelease(l, r, me, seen, at))
+	// the release window on the own clock (EA-31)
+	ok(t, MayRelease(l, r, me, seen, at+ReleaseWindow-1))
+	is(t, MayRelease(l, r, me, seen, at+ReleaseWindow), ErrExpired)
+	is(t, MayRelease(l, r, me, seen, at+ReleaseWindow+1), ErrExpired)
 	is(t, MayRelease(l, r, s.trustees[0].ref(), seen, at), ErrNotTrustee) // the requester itself
 	is(t, MayRelease(l, r, newParty(t).ref(), seen, at), ErrNotTrustee)
 	s.owner.veto(t, s.id)

@@ -79,7 +79,8 @@ the `symbolon-eso` namespace to the cluster administrators.
 - KE-2 (seed Secret): the seed is one Kubernetes Secret in the namespace of `symbolon-eso` with the keys
   `platform-secret` (32 bytes), `machine-identity` and `machine-state` (the CLI's files `platform-secret`,
   `machine/machine-identity`, `machine/machine-state`). It is mounted read-only into the `symbolon-eso` pod only
-  (file mode 0400), never exposed as environment variables. `KEK_machine` is derived from `platform-secret` as in
+  (file mode 0440 with the pod's `fsGroup` as group, the only user in the pod), never exposed as environment
+  variables. `KEK_machine` is derived from `platform-secret` as in
   the CLI's software key store (02 §7, 07 §2.2); because both are in the same Secret, the wrap binds the files to
   each other but protects nothing against a reader of the Secret. Operators SHOULD enable encryption at rest of
   Secrets with a KMS provider. Sealing the platform secret with a KMS or TPM is OI-210.
@@ -110,11 +111,11 @@ the `symbolon-eso` namespace to the cluster administrators.
   webhook provider cannot present client certificates, so mutual TLS is not offered; the bearer token, TLS and the
   NetworkPolicy (KE-16) together authenticate the caller.
 - KE-7 (reference grammar): a reference is `symbolon://<vault>/<item>` or `symbolon://<vault>/<item>/<field>`, at
-  most 512 bytes, after the query was decoded once. `<vault>` and `<field>` match `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`;
-  `<item>` matches the same or is `id:` followed by 8…32 lowercase hex digits (an item-id prefix). Anything else is
-  400: empty or extra segments, a trailing slash, `@` (versions), spaces, `%`, non-ASCII or control characters. This
-  is a strict subset of the CLI's references (docs/cli.md); an item whose title does not fit is referenced by
-  `id:`. The grammar keeps the reference safe to place unescaped into ESO's URL template.
+  most 397 bytes (the prefix and three names, checked before splitting), after the query was decoded once.
+  `<vault>` and `<field>` match `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`; `<item>` matches the same or is `id:` followed
+  by 8…32 lowercase hex digits (an item-id prefix). Anything else is 400: empty or extra segments, a trailing slash,
+  `@` (versions), spaces, `%`, non-ASCII or control characters. This is a strict subset of the CLI's references
+  (docs/cli.md); an item whose title does not fit is referenced by `id:`. The grammar keeps the reference safe to place unescaped into ESO's URL template.
 - KE-8 (allow-list): each configured client has a name and a list of rules in the same grammar, where the item may
   also be `*`: `symbolon://<vault>/*` allows every reference into that vault, `symbolon://<vault>/<item>` allows the
   item without a field and with any field, `symbolon://<vault>/<item>/<field>` allows exactly that field. Names

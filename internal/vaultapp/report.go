@@ -1,15 +1,17 @@
 package vaultapp
 
 import (
+	"context"
+
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
-// securityReport is the security report of spec/10 without the breach check (it lives in the CLI so far: status
-// "skipped", OI-75), plus the account's devices and recovery codes from the validated account log.
-func (s *session) securityReport() SecurityReport {
-	r := s.report
+// securityReport is the security report of spec/10, with the breach check when the device's setting switches it on
+// (settings.go), plus the account's devices and recovery codes from the validated account log.
+func (s *session) securityReport(ctx context.Context) SecurityReport {
+	r := s.breachReport(ctx)
 	rep := SecurityReport{
 		Exposed:        r.Count(func(f *health.Finding) bool { return f.Exposed > 0 }),
 		Reused:         r.Count(func(f *health.Finding) bool { return f.Reused > 0 }),
@@ -17,7 +19,7 @@ func (s *session) securityReport() SecurityReport {
 		Old:            r.Count(func(f *health.Finding) bool { return f.Old }),
 		TotpCapable:    r.Count(func(f *health.Finding) bool { return f.TOTP }),
 		PasskeyCapable: r.Count(func(f *health.Finding) bool { return f.Passkey }),
-		BreachCheck:    BreachCheck{Status: "skipped", Checked: r.Checked, Total: r.Passwords},
+		BreachCheck:    BreachCheck{Status: breachStatus(s.settings, r), Checked: r.Checked, Total: r.Passwords},
 		Alerts:         []SecurityAlert{},
 		Findings:       []SecurityFinding{},
 		Devices:        []DeviceView{},
@@ -110,4 +112,12 @@ func (s *session) authorityName(au *logs.Authority) string {
 		return au.ID.String()[:8]
 	}
 	return n
+}
+
+// breachStatus is the state of the breach check: "off" when the device's setting is off, else the report's.
+func breachStatus(st Settings, r *health.Report) string {
+	if !st.BreachCheck {
+		return string(health.LeakOff)
+	}
+	return string(r.Leak)
 }

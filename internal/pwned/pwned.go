@@ -1,4 +1,8 @@
-package main
+// Package pwned is the client of the Pwned Passwords range API (spec/10 §5.1, HE-16, HE-17), shared by the CLI and the
+// desktop app. It is the only network contact of the health check: exactly one host over HTTPS on port 443, enforced in
+// the dialer; no proxy, no redirects, no cookies, no authentication; only the 5-digit prefix is sent, with the padding
+// header and a fixed User-Agent.
+package pwned
 
 import (
 	"context"
@@ -16,10 +20,6 @@ import (
 	"github.com/WayneNani/symbolon/core/health"
 )
 
-// Client of the Pwned Passwords range API (spec/10 §5.1, HE-16, HE-17). It is the only network contact of the
-// health check: exactly one host over HTTPS on port 443, enforced in the dialer; no proxy, no redirects, no cookies,
-// no authentication; only the 5-digit prefix is sent, with the padding header and a fixed User-Agent.
-
 const (
 	pwnedHost      = "api.pwnedpasswords.com"
 	pwnedAddr      = pwnedHost + ":443"
@@ -27,20 +27,20 @@ const (
 	pwnedTimeout   = 10 * time.Second
 )
 
-// errPwned is a failed range request. Its messages never contain the prefix (HE-3): URL errors are unwrapped.
-var errPwned = errors.New("the breach check (Have I Been Pwned) failed")
+// ErrRequest is a failed range request. Its messages never contain the prefix (HE-3): URL errors are unwrapped.
+var ErrRequest = errors.New("the breach check (Have I Been Pwned) failed")
 
 // dialFunc opens a TCP connection.
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
-// pwnedClient implements health.Fetcher.
-type pwnedClient struct {
+// Client implements health.Fetcher.
+type Client struct {
 	http *http.Client
 }
 
-// newPwnedClient returns the client. dial is the underlying dialer (nil: the system's); roots are the trusted CAs
+// New returns the client. dial is the underlying dialer (nil: the system's); roots are the trusted CAs
 // (nil: the system roots). Tests pass a dialer that reaches a local server and that server's CA.
-func newPwnedClient(dial dialFunc, roots *x509.CertPool) *pwnedClient {
+func New(dial dialFunc, roots *x509.CertPool) *Client {
 	if dial == nil {
 		dial = (&net.Dialer{Timeout: pwnedTimeout}).DialContext
 	}
@@ -53,7 +53,7 @@ func newPwnedClient(dial dialFunc, roots *x509.CertPool) *pwnedClient {
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          1,
 	}
-	return &pwnedClient{http: &http.Client{Transport: t, Timeout: pwnedTimeout,
+	return &Client{http: &http.Client{Transport: t, Timeout: pwnedTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
@@ -61,7 +61,7 @@ func newPwnedClient(dial dialFunc, roots *x509.CertPool) *pwnedClient {
 func allowOnly(allowed string, dial dialFunc) dialFunc {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if addr != allowed {
-			return nil, fmt.Errorf("%w: connection to %s refused (only %s is allowed)", errPwned, addr, allowed)
+			return nil, fmt.Errorf("%w: connection to %s refused (only %s is allowed)", ErrRequest, addr, allowed)
 		}
 		return dial(ctx, network, addr)
 	}
@@ -76,27 +76,26 @@ func pwnedPrefix(p string) bool {
 }
 
 // Range fetches the range response of a prefix (HE-16, HE-18).
-func (c *pwnedClient) Range(ctx context.Context, prefix string) ([]byte, error) {
+func (c *Client) Range(ctx context.Context, prefix string) ([]byte, error) {
 	if !pwnedPrefix(prefix) {
-		return nil, fmt.Errorf("%w: invalid prefix", errPwned)
+		return nil, fmt.Errorf("%w: invalid prefix", ErrRequest)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+pwnedHost+"/range/"+prefix, nil)
-	invariant(err) // a constant URL with a checked prefix
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+pwnedHost+"/range/"+prefix, nil) // a constant URL with a checked prefix always parses
 	req.Header = http.Header{"User-Agent": {pwnedUserAgent}, "Add-Padding": {"true"}}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errPwned, withoutURL(err))
+		return nil, fmt.Errorf("%w: %w", ErrRequest, withoutURL(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: status %d", errPwned, resp.StatusCode)
+		return nil, fmt.Errorf("%w: status %d", ErrRequest, resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, health.MaxRangeBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errPwned, withoutURL(err))
+		return nil, fmt.Errorf("%w: %w", ErrRequest, withoutURL(err))
 	}
 	if len(body) > health.MaxRangeBytes {
-		return nil, fmt.Errorf("%w: the response exceeds %d bytes", errPwned, health.MaxRangeBytes)
+		return nil, fmt.Errorf("%w: the response exceeds %d bytes", ErrRequest, health.MaxRangeBytes)
 	}
 	return body, nil
 }

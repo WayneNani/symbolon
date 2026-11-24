@@ -284,9 +284,9 @@ func (b *Bindings) RevealDiffValue(itemID string, fromRev, toRev uint64, entryID
 	})
 }
 
-// GetSecurityReport returns the security report (spec/10, without the breach check so far).
+// GetSecurityReport returns the security report (spec/10), with the breach check when it is switched on.
 func (b *Bindings) GetSecurityReport() (SecurityReport, error) {
-	return on(b, func(_ context.Context, s *session) (SecurityReport, error) { return s.securityReport(), nil })
+	return on(b, func(ctx context.Context, s *session) (SecurityReport, error) { return s.securityReport(ctx), nil })
 }
 
 // ResolveAlert decides a security alert. The desktop app raises no alerts yet (OI-75), so every id is unknown.

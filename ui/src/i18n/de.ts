@@ -1,6 +1,7 @@
 import { deBrowser } from './de-browser';
 import { deIcons } from './de-icons';
 import { deLinks } from './de-links';
+import { deSettings } from './de-settings';
 import { deSsh } from './de-ssh';
 
 /**
@@ -13,6 +14,7 @@ export const de = {
   ...deBrowser,
   ...deIcons,
   ...deLinks,
+  ...deSettings,
 
   'app.preview': 'Vorschau mit Beispieldaten – nicht für echte Geheimnisse',
   'app.loading': 'Wird geladen …',

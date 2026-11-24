@@ -3,6 +3,7 @@ import methods from './desktop-methods.json';
 import type { BrowserBackend } from './browser-types';
 import type { IconBackend } from './icon-types';
 import type { LinksBackend } from './links-types';
+import type { SettingsBackend } from './settings-types';
 import type { AdminBackend } from './types';
 import type { SshAgentBackend } from './ssh-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
@@ -117,12 +118,25 @@ const linksCases: [keyof LinksBackend, string, unknown[]][] = [
   ['revokeShareLink', 'RevokeShareLink', ['s']],
 ];
 
+/** The SettingsBackend methods (OI-75). */
+const settingsCases: [keyof SettingsBackend, string, unknown[]][] = [
+  ['getSettings', 'GetSettings', []],
+  ['setSettings', 'SetSettings', [{ idleLockMinutes: 5 }]],
+];
+
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases].flatMap((list) => list.map((c) => c[1]));
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases].flatMap((list) => list.map((c) => c[1]));
 
 describe('WailsBackend', () => {
   it('covers exactly the Go binding surface', () => {
     expect([...surface].sort()).toEqual([...DESKTOP_METHODS].sort());
+  });
+
+  it.each(settingsCases)('settings.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const settings = new WailsBackend(bound, noEvents).settings as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(settings[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
   });
 
   it.each(linksCases)('links.%s calls %s with its arguments', async (method, goName, args) => {

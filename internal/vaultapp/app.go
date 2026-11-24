@@ -12,6 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/browserext"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/keystore"
@@ -65,6 +66,8 @@ type Config struct {
 	OnSSH func(attention bool)
 	// IconRoots are the trusted CAs of the icon service (spec/19 IC-6); nil means the system roots.
 	IconRoots *x509.CertPool
+	// Breach is the client of the breach check (spec/10 §5, internal/pwned); nil means the app offers none.
+	Breach health.Fetcher
 	// Storage is the key storage the device registers (DV-2): logs.StorageHardware when the key store keeps the
 	// platform secret behind a hardware key with user authentication (Android Keystore, 07 §2.5), else ""
 	// (logs.StorageSoftware).
@@ -309,6 +312,10 @@ func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, co
 	if err := s.loadFavorites(); err != nil {
 		return nil, err
 	}
+	if err := s.loadSettings(); err != nil {
+		return nil, err
+	}
+	a.applySettings(s.settings)
 	return s, nil
 }
 

@@ -29,6 +29,7 @@ decrypts anything. Everything it shows comes through one typed interface, `Vault
 | `src/backend/icon-types.ts`, `fake-icons.ts`, `wails-icons.ts`, `src/i18n/de-icons.ts` | Website icons of the desktop app (AP 3.11, spec/19): `IconBackend` as the optional `VaultBackend.icons`, its fake (generated PNGs, no network) and its Wails implementation, the German texts |
 | `src/components/SiteIcon.tsx`, `src/screens/useItemIcons.ts`, `src/screens/IconSettingsView.tsx` | The icon in the item list (a `blob:` URL of the backend's PNG, letter avatar as fallback), loading and refreshing the icons in the main view, and the "Website-Icons" view (switch, icon service address, what the service learns) |
 | `src/backend/links-types.ts`, `fake-links.ts`, `wails-links.ts`, `src/i18n/de-links.ts`, `src/screens/LinksView.tsx`, `ShareLinkDialog.tsx` | Request links and share links (spec/18, spec/08; OI-170): optional `VaultBackend.links`; the inbox shows unconfirmed submissions as text with concealed values masked until "Zeigen", accept and discard ask first; a new link goes to the clipboard in the backend and never into the UI |
+| `src/backend/settings-types.ts`, `fake-settings.ts`, `wails-settings.ts`, `src/i18n/de-settings.ts`, `src/screens/SettingsView.tsx` | Device-local settings of the desktop app (OI-75): idle lock, clipboard time, breach check; optional `VaultBackend.settings` |
 | `src/screens/VersionActions.tsx` | The history's actions for an older version (spec 04 HI-8, HI-9; OI-61): save its attachments, restore it as a new version after a confirmation (writable vaults only) |
 | `src/backend/wails-admin.ts` | `AdminBackend` over the desktop bindings (OI-111) |
 | `src/screens/AdminView.tsx`, `src/backend/fake-admin.ts` | Org administration (spec/13 §4, AP 3.5): quorum and policy, proposals with approve and withdraw, members with devices, invitations, access matrix; `FakeAdmin` with sample orgs |
@@ -271,8 +272,8 @@ Purely presentational `cond && 'class'` expressions are single conditions.
   (`getSetup`, `startPairing`, `awaitPairing`, `cancelPairing`) and sync (`getSyncStatus`, `syncNow`) are part of the
   contract now; the extension will report `ready` and the sync of the app. `ItemDetail.lastModified.at` may be null
   (revisions of the Go core carry no time). Wails v2 was chosen (`docs/entscheidungen.md`).
-- **Still missing in the UI** (OI-75): account creation and recovery (CLI for now), device removal, settings
-  (idle time, clipboard time, key store), the breach check in the desktop report.
+- **Still missing in the UI** (OI-75): account creation and recovery (CLI for now), device removal (OI-73), the
+  key store setting.
 - **Not in the interface yet:** sharing dialog and safety numbers (AP 2.5), share links (AP 2.7), device management and pairing beyond the security report, settings (auto-lock
   time, clipboard time), import/export, the secret-store project view (mockup 4) and team admin (mockup 5).
 - **AP 2.6 in the bindings:** `addAttachment`/`saveAttachment` open the native file dialogs in Go (no file bytes

@@ -137,6 +137,17 @@ Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon/browser.sock` f
 „Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie. Jede Sperre der App beendet alle
 Verbindungen der Erweiterungen.
 
+## Einstellungen (OI-75)
+
+„Einstellungen“ in der Seitenleiste: Sperren nach Leerlauf (1–60 min, Vorgabe 5), Zwischenablage leeren nach
+(10–120 s, Vorgabe 30) und die Leak-Prüfung (Have I Been Pwned, k-Anonymität: nur fünf Hex-Zeichen eines Hashes
+verlassen das Gerät; derselbe Client wie in der CLI, `internal/pwned`). Die Einstellungen gelten nur für dieses Gerät,
+liegen verschlüsselt unter K_state (`settings`) und wirken sofort. Ist die Leak-Prüfung an, prüft der
+Sicherheitsbericht beim Öffnen die Passwörter (nicht die Tresore, deren Org-Richtlinie sie abschaltet) und behält das
+Ergebnis bis zur nächsten Synchronisation; einen dauerhaften Zwischenspeicher wie die CLI hat die App noch nicht.
+Geräte und Wiederherstellungscodes zeigt der Sicherheitsbericht; Geräte entfernen bleibt vorerst bei der CLI
+(`symbolon devices rm`, OI-73).
+
 ## Verlauf (OI-61)
 
 Der Verlauf eines Eintrags vergleicht eine ältere Version mit der aktuellen, speichert Anhänge der älteren Version
@@ -257,7 +268,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-73 (gemeinsame
 Geräteschicht mit der CLI, Wartung), OI-74 (Entsperren ohne Server), OI-75 (fehlende Bildschirme: Konto anlegen,
-Wiederherstellung, Geräte entfernen, Teilen, Einstellungen, Leak-Prüfung, Warnungen), OI-76 (Pakete), OI-160
+Wiederherstellung, Geräte entfernen, Warnungen), OI-76 (Pakete), OI-160
 (Desktop-Binary im Release), OI-161 und OI-162 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung
 (AP 2.3) und Brücke zur Browser-Erweiterung (AP 2.4) bauen auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),

@@ -69,6 +69,8 @@ type session struct {
 	// icons is the opened icon file (spec/19 IC-11), loaded on first use; iconsRefreshed the last refresh (IC-8).
 	icons          *icons.Cache
 	iconsRefreshed time.Time
+	settings       Settings       // the device-local settings (settings.go)
+	breach         *health.Report // the report with the breach check, until the index changes
 	// shown holds, per org, the proposals the last admin view showed (their relay payloads): only those are approved.
 	shown map[logs.ID]map[logs.ID][]byte
 }
@@ -267,7 +269,7 @@ func (s *session) rebuild(vaults []*vaultInfo) {
 			idx[e.key] = e
 		}
 	}
-	s.vaults, s.entries = vaults, idx
+	s.vaults, s.entries, s.breach = vaults, idx, nil
 	s.checkHealth(context.Background())
 }
 

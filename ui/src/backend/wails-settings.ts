@@ -1,0 +1,15 @@
+import type { Settings, SettingsBackend } from './settings-types';
+
+type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
+
+/** SettingsBackend over the Wails bindings (OI-75). */
+export class WailsSettings implements SettingsBackend {
+  constructor(private readonly call: Call) {}
+
+  getSettings(): Promise<Settings> {
+    return this.call('GetSettings');
+  }
+  setSettings(settings: Settings): Promise<void> {
+    return this.call('SetSettings', settings);
+  }
+}

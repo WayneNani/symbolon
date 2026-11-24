@@ -27,6 +27,7 @@
 import type { BrowserBackend } from './browser-types';
 import type { IconBackend } from './icon-types';
 import type { LinksBackend } from './links-types';
+import type { SettingsBackend } from './settings-types';
 import type { SshAgentBackend } from './ssh-types';
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
@@ -505,6 +506,8 @@ export interface VaultBackend {
   readonly admin?: AdminBackend | undefined;
   /** Request links and share links (links-types.ts). Optional like `ssh`. */
   readonly links?: LinksBackend | undefined;
+  /** Device-local settings (settings-types.ts). Optional like `ssh`. */
+  readonly settings?: SettingsBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */

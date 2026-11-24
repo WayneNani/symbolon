@@ -17,6 +17,13 @@ type clipper struct {
 	timer Timer
 }
 
+// setAfter changes the clearing time of later copies.
+func (c *clipper) setAfter(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.after = d
+}
+
 // copy writes v and schedules the clearing.
 func (c *clipper) copy(v string) error {
 	c.mu.Lock()

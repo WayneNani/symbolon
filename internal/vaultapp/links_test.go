@@ -331,6 +331,7 @@ func TestShareLinkRules(t *testing.T) {
 		Fields: []items.Field{{Kind: items.KindPassword, Label: "Root", Value: "pw"}}})
 	p := logs.DefaultPolicy()
 	p.ShareLinks = logs.ShareLinksPassword
+	p.BreachCheck = false
 	_, err = ph.eng.SetPolicy(w.ctx, ph.d, tm.org, p)
 	must(t, err)
 	q, err := tm.bob.eng.Proposals(w.ctx, tm.org)
@@ -366,6 +367,12 @@ func TestShareLinkRules(t *testing.T) {
 	}
 	if links, _ := x.b.ListShareLinks(); len(links) != 2 {
 		t.Fatalf("links %+v", links)
+	}
+	// The org's policy switches the breach check off for its vault (13 PO-2): only the personal item is asked.
+	f := &fakeRange{}
+	enableBreach(t, x, f)
+	if r, err := x.b.GetSecurityReport(); err != nil || r.BreachCheck.Status != "checked" || len(f.asked) != 0 {
+		t.Fatalf("breach check %+v %v, asked %v", r.BreachCheck, err, f.asked)
 	}
 }
 

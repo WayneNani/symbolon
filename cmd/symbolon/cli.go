@@ -16,6 +16,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/pwned"
 	"github.com/WayneNani/symbolon/internal/update"
 )
 
@@ -53,7 +54,7 @@ type env struct {
 func systemEnv() *env {
 	return &env{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, now: time.Now,
 		sleep: sleepCtx, net: defaultConnector(), hidden: hiddenTerminal, exec: execChild, environ: os.Environ,
-		pwned: newPwnedClient(nil, nil)}
+		pwned: pwned.New(nil, nil)}
 }
 
 // sleepCtx waits for d or until ctx ends.

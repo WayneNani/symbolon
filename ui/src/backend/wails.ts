@@ -3,6 +3,7 @@ import { WailsAdmin } from './wails-admin';
 import { WailsBrowser } from './wails-browser';
 import { WailsIcons } from './wails-icons';
 import { WailsLinks } from './wails-links';
+import { WailsSettings } from './wails-settings';
 import { WailsSsh } from './wails-ssh';
 import {
   BackendError,
@@ -79,6 +80,8 @@ export class WailsBackend implements VaultBackend {
   readonly admin: WailsAdmin;
   /** Request links and share links (OI-170, OI-75). */
   readonly links: WailsLinks;
+  /** Device-local settings (OI-75). */
+  readonly settings: WailsSettings;
 
   constructor(
     private readonly bound: Bound,
@@ -93,6 +96,7 @@ export class WailsBackend implements VaultBackend {
     this.icons = new WailsIcons((method, ...args) => this.call(method, ...args));
     this.admin = new WailsAdmin((method, ...args) => this.call(method, ...args));
     this.links = new WailsLinks((method, ...args) => this.call(method, ...args));
+    this.settings = new WailsSettings((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

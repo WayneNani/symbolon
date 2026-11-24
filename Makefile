@@ -21,7 +21,7 @@ cover:
 
 # Condition coverage gate (gobco): 100 % for strict packages, 95 % for the packages listed in CONDCOV95_DIRS
 # (docs/engineering.md, testing standard 5). The server packages need a database: make condcov-server.
-CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/agentsock internal/nmhost internal/keystore internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
+CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/agentsock internal/nmhost internal/pwned internal/keystore internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
 condcov:
 	@dirs="$$(go list -f '{{.Dir}}' $(STRICT_PKGS))" && test -n "$$dirs" && \
 	  for d in $$dirs; do nice -n 10 scripts/condcov.sh 100 "./$${d#$(CURDIR)/}" || exit 1; done

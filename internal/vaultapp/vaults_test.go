@@ -276,7 +276,7 @@ func TestSecurityReport(t *testing.T) {
 	x.pair()
 	r, err := x.b.GetSecurityReport()
 	must(t, err)
-	if r.Weak != 2 || r.Reused != 2 || r.Old != 2 || r.BreachCheck.Status != "skipped" || r.BreachCheck.Total != 2 {
+	if r.Weak != 2 || r.Reused != 2 || r.Old != 2 || r.BreachCheck.Status != "off" || r.BreachCheck.Total != 2 {
 		t.Fatalf("report %+v", r)
 	}
 	if r.RecoveryCodes.Remaining != 8 || r.RecoveryCodes.Total != 8 {

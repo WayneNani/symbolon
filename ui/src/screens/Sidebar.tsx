@@ -19,7 +19,8 @@ export type View =
   | { kind: 'admin' }
   | { kind: 'browser' }
   | { kind: 'icons' }
-  | { kind: 'links' };
+  | { kind: 'links' }
+  | { kind: 'settings' };
 
 export interface SidebarProps {
   overview: AsyncState<Overview>;
@@ -48,6 +49,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
   const hasBrowser = useBackend().browser !== undefined;
   const hasIcons = useBackend().icons !== undefined; // website icons (spec/19)
   const hasLinks = useBackend().links !== undefined; // request and share links (OI-170)
+  const hasSettings = useBackend().settings !== undefined; // device-local settings (OI-75)
 
   const nav = (target: View, icon: ReactNode, label: string, extra?: ReactNode) => (
     <li>
@@ -131,6 +133,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
           {hasAdmin && nav({ kind: 'admin' }, icon('users'), t('nav.admin'))}
           {hasBrowser && nav({ kind: 'browser' }, icon('external'), t('nav.browser'))}
           {hasIcons && nav({ kind: 'icons' }, icon('image'), t('nav.icons'))}
+          {hasSettings && nav({ kind: 'settings' }, icon('monitor'), t('nav.settings'))}
           {nav(
             { kind: 'security' },
             icon('shield'),

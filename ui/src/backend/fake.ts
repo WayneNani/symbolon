@@ -3,6 +3,7 @@ import { FakeIcons } from './fake-icons';
 import { FakeSsh } from './fake-ssh';
 import { FakeAdmin, sampleOrgs } from './fake-admin';
 import { FakeLinks } from './fake-links';
+import { FakeSettings } from './fake-settings';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
 import type { IconSettings } from './icon-types';
@@ -64,6 +65,8 @@ export interface FakeOptions {
   icons?: boolean | IconSettings;
   /** Request links and share links (LinksBackend); false leaves them out. Default true. */
   links?: boolean;
+  /** Device-local settings (SettingsBackend); false leaves them out. Default true. */
+  settings?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -100,6 +103,8 @@ export class FakeBackend implements VaultBackend {
   readonly icons: FakeIcons | undefined;
   /** Request links and share links with samples, unless the options leave them out. */
   readonly links: FakeLinks | undefined;
+  /** Device-local settings, unless the options leave them out. */
+  readonly settings: FakeSettings | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -142,6 +147,7 @@ export class FakeBackend implements VaultBackend {
             () => this.live().map((item) => item.detail),
             typeof options.icons === 'object' ? options.icons : undefined,
           );
+    this.settings = options.settings === false ? undefined : new FakeSettings(() => this.state === 'locked');
     this.links =
       options.links === false
         ? undefined

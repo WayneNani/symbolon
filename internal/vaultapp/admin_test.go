@@ -424,6 +424,12 @@ func TestAdminUnsupportedPolicy(t *testing.T) {
 	if v.Policy.Supported || !slices.Equal(v.Policy.UnknownKeys, []string{"require_idp"}) {
 		t.Fatalf("policy %+v", v.Policy)
 	}
+	// The breach check leaves out the items of a vault whose policy is not usable (fail closed).
+	f := &fakeRange{}
+	enableBreach(t, x, f)
+	if r, err := x.b.GetSecurityReport(); err != nil || r.BreachCheck.Status != "checked" || len(f.asked) != 0 {
+		t.Fatalf("breach check %+v %v, asked %v", r.BreachCheck, err, f.asked)
+	}
 	// The org log just synced carries the policy: share links from its vault are refused (fail closed, PO-4).
 	_, err = x.b.CreateShareLink(shared, ShareLinkDraft{URLs: true, ExpiresHours: 1, MaxViews: 1})
 	wantCode(t, err, CodeInvalid)

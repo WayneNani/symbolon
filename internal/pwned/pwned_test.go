@@ -1,4 +1,4 @@
-package main
+package pwned
 
 import (
 	"context"
@@ -48,7 +48,7 @@ type rangeServer struct {
 	dial []string // addresses the client asked the dialer for
 }
 
-func newRangeServer(t *testing.T, certNames []string, handler http.HandlerFunc) (*rangeServer, *pwnedClient) {
+func newRangeServer(t *testing.T, certNames []string, handler http.HandlerFunc) (*rangeServer, *Client) {
 	t.Helper()
 	rs := &rangeServer{}
 	cert, pool := testCert(t, certNames...)
@@ -68,7 +68,7 @@ func newRangeServer(t *testing.T, certNames []string, handler http.HandlerFunc) 
 		var d net.Dialer
 		return d.DialContext(ctx, network, rs.srv.Listener.Addr().String())
 	}
-	return rs, newPwnedClient(dial, pool)
+	return rs, New(dial, pool)
 }
 
 const okBody = "0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n00D4F6E8FA6EECAD2A3AA415EEC418D38EC:2\r\n"
@@ -135,7 +135,7 @@ func TestPwnedClientRejects(t *testing.T) {
 			t.Parallel()
 			rs, c := newRangeServer(t, []string{pwnedHost}, h)
 			_, err := c.Range(context.Background(), "5BAA6")
-			if !errors.Is(err, errPwned) || strings.Contains(err.Error(), "5BAA6") {
+			if !errors.Is(err, ErrRequest) || strings.Contains(err.Error(), "5BAA6") {
 				t.Fatalf("err %v", err)
 			}
 			if len(rs.reqs) != 1 {
@@ -149,13 +149,13 @@ func TestPwnedClientRejects(t *testing.T) {
 	}
 	// A certificate for another name.
 	rs, c := newRangeServer(t, []string{"web-01.example.org"}, func(http.ResponseWriter, *http.Request) {})
-	if _, err := c.Range(context.Background(), "5BAA6"); !errors.Is(err, errPwned) || strings.Contains(err.Error(), "5BAA6") ||
+	if _, err := c.Range(context.Background(), "5BAA6"); !errors.Is(err, ErrRequest) || strings.Contains(err.Error(), "5BAA6") ||
 		len(rs.reqs) != 0 {
 		t.Fatalf("foreign certificate: %v", err)
 	}
 	// Invalid prefixes never leave the client.
 	for _, p := range []string{"", "5baa6", "5BAA", "5BAA61", "5BAG6", "../x"} {
-		if _, err := c.Range(context.Background(), p); !errors.Is(err, errPwned) {
+		if _, err := c.Range(context.Background(), p); !errors.Is(err, ErrRequest) {
 			t.Fatalf("prefix %q: %v", p, err)
 		}
 	}
@@ -163,7 +163,7 @@ func TestPwnedClientRejects(t *testing.T) {
 	called := false
 	dial := allowOnly(pwnedAddr, func(context.Context, string, string) (net.Conn, error) { called = true; return nil, nil })
 	for _, addr := range []string{"evil.example.org:443", pwnedHost + ":80", "127.0.0.1:443"} {
-		if _, err := dial(context.Background(), "tcp", addr); !errors.Is(err, errPwned) || called {
+		if _, err := dial(context.Background(), "tcp", addr); !errors.Is(err, ErrRequest) || called {
 			t.Fatalf("%s: %v", addr, err)
 		}
 	}
@@ -186,7 +186,7 @@ func TestPwnedClientTimeout(t *testing.T) {
 	defer close(release)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := c.Range(ctx, "5BAA6"); !errors.Is(err, errPwned) || !errors.Is(err, context.Canceled) {
+	if _, err := c.Range(ctx, "5BAA6"); !errors.Is(err, ErrRequest) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}
 	if c.http.Timeout != pwnedTimeout || pwnedTimeout != 10*time.Second {
@@ -196,7 +196,7 @@ func TestPwnedClientTimeout(t *testing.T) {
 	if tr.Proxy != nil || tr.TLSClientConfig.MinVersion != tls.VersionTLS12 || tr.TLSClientConfig.InsecureSkipVerify {
 		t.Fatal("transport settings")
 	}
-	sys := newPwnedClient(nil, nil)
+	sys := New(nil, nil)
 	if sys.http.Jar != nil || sys.http.Transport.(*http.Transport).TLSClientConfig.RootCAs != nil {
 		t.Fatal("system client")
 	}
@@ -211,5 +211,12 @@ func TestPwnedErrorsWithoutURL(t *testing.T) {
 	}
 	if got := withoutURL(inner); got != inner {
 		t.Fatalf("%v", got)
+	}
+}
+
+func noErr(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
 }

@@ -45,6 +45,9 @@ const (
 	// ShareLinkServiceOpenShareLinkProcedure is the fully-qualified name of the ShareLinkService's
 	// OpenShareLink RPC.
 	ShareLinkServiceOpenShareLinkProcedure = "/symbolon.v1.ShareLinkService/OpenShareLink"
+	// ShareLinkServiceSendShareLinkCodeProcedure is the fully-qualified name of the ShareLinkService's
+	// SendShareLinkCode RPC.
+	ShareLinkServiceSendShareLinkCodeProcedure = "/symbolon.v1.ShareLinkService/SendShareLinkCode"
 )
 
 // ShareLinkServiceClient is a client for the symbolon.v1.ShareLinkService service.
@@ -58,8 +61,14 @@ type ShareLinkServiceClient interface {
 	RevokeShareLink(context.Context, *connect.Request[v1.RevokeShareLinkRequest]) (*connect.Response[v1.RevokeShareLinkResponse], error)
 	// OpenShareLink is the recipient's fetch (SL-11, SL-12): with the right access secret it counts one view and
 	// returns meta and ciphertext, deleting the ciphertext with the last view. A wrong access secret counts a failed
-	// attempt (PermissionDenied); a share that is gone, used up, revoked, locked or expired is NotFound.
+	// attempt (PermissionDenied); a share that is gone, used up, revoked, locked or expired is NotFound. A share with
+	// email needs the current code (spec/18 §10 MC-6): none or a wrong one is Unauthenticated, a wrong one is counted.
 	OpenShareLink(context.Context, *connect.Request[v1.OpenShareLinkRequest]) (*connect.Response[v1.OpenShareLinkResponse], error)
+	// SendShareLinkCode queues a one-time code for the sealed address of a share with email (spec/18 §10 MC-5). The
+	// server never opens the address; the separate mailer does. Errors as OpenShareLink, FailedPrecondition for a
+	// share without email, ResourceExhausted over the limits of MC-8 and MC-12. Served only with
+	// SYMBOLON_MAIL_CONFIRM=on.
+	SendShareLinkCode(context.Context, *connect.Request[v1.SendShareLinkCodeRequest]) (*connect.Response[v1.SendShareLinkCodeResponse], error)
 }
 
 // NewShareLinkServiceClient constructs a client for the symbolon.v1.ShareLinkService service. By
@@ -97,15 +106,22 @@ func NewShareLinkServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(shareLinkServiceMethods.ByName("OpenShareLink")),
 			connect.WithClientOptions(opts...),
 		),
+		sendShareLinkCode: connect.NewClient[v1.SendShareLinkCodeRequest, v1.SendShareLinkCodeResponse](
+			httpClient,
+			baseURL+ShareLinkServiceSendShareLinkCodeProcedure,
+			connect.WithSchema(shareLinkServiceMethods.ByName("SendShareLinkCode")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // shareLinkServiceClient implements ShareLinkServiceClient.
 type shareLinkServiceClient struct {
-	createShareLink *connect.Client[v1.CreateShareLinkRequest, v1.CreateShareLinkResponse]
-	listShareLinks  *connect.Client[v1.ListShareLinksRequest, v1.ListShareLinksResponse]
-	revokeShareLink *connect.Client[v1.RevokeShareLinkRequest, v1.RevokeShareLinkResponse]
-	openShareLink   *connect.Client[v1.OpenShareLinkRequest, v1.OpenShareLinkResponse]
+	createShareLink   *connect.Client[v1.CreateShareLinkRequest, v1.CreateShareLinkResponse]
+	listShareLinks    *connect.Client[v1.ListShareLinksRequest, v1.ListShareLinksResponse]
+	revokeShareLink   *connect.Client[v1.RevokeShareLinkRequest, v1.RevokeShareLinkResponse]
+	openShareLink     *connect.Client[v1.OpenShareLinkRequest, v1.OpenShareLinkResponse]
+	sendShareLinkCode *connect.Client[v1.SendShareLinkCodeRequest, v1.SendShareLinkCodeResponse]
 }
 
 // CreateShareLink calls symbolon.v1.ShareLinkService.CreateShareLink.
@@ -128,6 +144,11 @@ func (c *shareLinkServiceClient) OpenShareLink(ctx context.Context, req *connect
 	return c.openShareLink.CallUnary(ctx, req)
 }
 
+// SendShareLinkCode calls symbolon.v1.ShareLinkService.SendShareLinkCode.
+func (c *shareLinkServiceClient) SendShareLinkCode(ctx context.Context, req *connect.Request[v1.SendShareLinkCodeRequest]) (*connect.Response[v1.SendShareLinkCodeResponse], error) {
+	return c.sendShareLinkCode.CallUnary(ctx, req)
+}
+
 // ShareLinkServiceHandler is an implementation of the symbolon.v1.ShareLinkService service.
 type ShareLinkServiceHandler interface {
 	// CreateShareLink stores a share of the caller's account (SL-10). The server parses meta strictly and enforces
@@ -139,8 +160,14 @@ type ShareLinkServiceHandler interface {
 	RevokeShareLink(context.Context, *connect.Request[v1.RevokeShareLinkRequest]) (*connect.Response[v1.RevokeShareLinkResponse], error)
 	// OpenShareLink is the recipient's fetch (SL-11, SL-12): with the right access secret it counts one view and
 	// returns meta and ciphertext, deleting the ciphertext with the last view. A wrong access secret counts a failed
-	// attempt (PermissionDenied); a share that is gone, used up, revoked, locked or expired is NotFound.
+	// attempt (PermissionDenied); a share that is gone, used up, revoked, locked or expired is NotFound. A share with
+	// email needs the current code (spec/18 §10 MC-6): none or a wrong one is Unauthenticated, a wrong one is counted.
 	OpenShareLink(context.Context, *connect.Request[v1.OpenShareLinkRequest]) (*connect.Response[v1.OpenShareLinkResponse], error)
+	// SendShareLinkCode queues a one-time code for the sealed address of a share with email (spec/18 §10 MC-5). The
+	// server never opens the address; the separate mailer does. Errors as OpenShareLink, FailedPrecondition for a
+	// share without email, ResourceExhausted over the limits of MC-8 and MC-12. Served only with
+	// SYMBOLON_MAIL_CONFIRM=on.
+	SendShareLinkCode(context.Context, *connect.Request[v1.SendShareLinkCodeRequest]) (*connect.Response[v1.SendShareLinkCodeResponse], error)
 }
 
 // NewShareLinkServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -174,6 +201,12 @@ func NewShareLinkServiceHandler(svc ShareLinkServiceHandler, opts ...connect.Han
 		connect.WithSchema(shareLinkServiceMethods.ByName("OpenShareLink")),
 		connect.WithHandlerOptions(opts...),
 	)
+	shareLinkServiceSendShareLinkCodeHandler := connect.NewUnaryHandler(
+		ShareLinkServiceSendShareLinkCodeProcedure,
+		svc.SendShareLinkCode,
+		connect.WithSchema(shareLinkServiceMethods.ByName("SendShareLinkCode")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/symbolon.v1.ShareLinkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ShareLinkServiceCreateShareLinkProcedure:
@@ -184,6 +217,8 @@ func NewShareLinkServiceHandler(svc ShareLinkServiceHandler, opts ...connect.Han
 			shareLinkServiceRevokeShareLinkHandler.ServeHTTP(w, r)
 		case ShareLinkServiceOpenShareLinkProcedure:
 			shareLinkServiceOpenShareLinkHandler.ServeHTTP(w, r)
+		case ShareLinkServiceSendShareLinkCodeProcedure:
+			shareLinkServiceSendShareLinkCodeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -207,4 +242,8 @@ func (UnimplementedShareLinkServiceHandler) RevokeShareLink(context.Context, *co
 
 func (UnimplementedShareLinkServiceHandler) OpenShareLink(context.Context, *connect.Request[v1.OpenShareLinkRequest]) (*connect.Response[v1.OpenShareLinkResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.ShareLinkService.OpenShareLink is not implemented"))
+}
+
+func (UnimplementedShareLinkServiceHandler) SendShareLinkCode(context.Context, *connect.Request[v1.SendShareLinkCodeRequest]) (*connect.Response[v1.SendShareLinkCodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.ShareLinkService.SendShareLinkCode is not implemented"))
 }

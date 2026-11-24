@@ -3,7 +3,7 @@ GOFLAGS_LOCAL := -p 4
 CORE_PKGS     := ./core/...
 # Strict packages (100 % statements and conditions, single-condition decisions). Only existing directories are
 # listed, so a missing package never makes `go list` fail and silently empties a gate.
-STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/icons)
+STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/icons core/mailconfirm)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
 .PHONY: test race cover condcov fuzz vet vuln check cover-server generate-api
@@ -152,6 +152,11 @@ image:
 .PHONY: image-icons
 image-icons:
 	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile.icons -t symbolon-icons:dev .
+
+# Optional mailer image of the email confirmation (spec/18 §10, docs/betrieb.md): symbolon-mailer alone.
+.PHONY: image-mailer
+image-mailer:
+	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile.mailer -t symbolon-mailer:dev .
 
 # Dangerous locking and breaking changes in new migrations (squawk, version and checksum pinned in
 # .github/workflows/server-checks.yml). Only the Up part: a Down section drops on purpose. 00001 and 00002 predate

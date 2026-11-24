@@ -53,7 +53,8 @@ func newEnvWith(t *testing.T, configure func(*api.Config)) *env {
 		t.Fatal(err)
 	}
 	e := &env{t: t, db: db, st: st, now: time.Now}
-	cfg := api.Config{Store: st, WebAuthn: wa, Origin: origin, ShareLinks: true, RequestLinks: true, PushOrigins: []string{pushOrigin}}
+	cfg := api.Config{Store: st, WebAuthn: wa, Origin: origin, ShareLinks: true, RequestLinks: true, MailConfirm: true,
+		PushOrigins: []string{pushOrigin}}
 	if configure != nil {
 		configure(&cfg)
 	}

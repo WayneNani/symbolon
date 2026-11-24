@@ -2,8 +2,8 @@
  * Key schedule of request links (spec/18 §4, RL-6, RL-7) and the pin (RL-1), WebCrypto only: PBKDF2-HMAC-SHA-256
  * with 600 000 iterations for the optional password, HKDF-SHA-256, SHA-256.
  */
-import { concat, constantTimeEqual, iterations, label } from '../crypto';
-import { maxPassword, modePassword, modePlain, RequestError, type Link } from './link';
+import { concat, constantTimeEqual, hkdfKeys, iterations, label } from '../crypto';
+import { maxPassword, modeOf, RequestError, type Link } from './link';
 
 const encoder = new TextEncoder();
 
@@ -24,6 +24,8 @@ export interface Keys {
   form: Uint8Array<ArrayBuffer>;
   /** A, the access secret sent with the fetch and the submission. */
   access: Uint8Array<ArrayBuffer>;
+  /** K_mail, the address key sent with a code request of a link with email (spec/18 MC-2). */
+  mail: Uint8Array<ArrayBuffer>;
 }
 
 /** deriveKeys runs the key schedule RL-6, RL-7. A password link needs a password; a plain link refuses one. */
@@ -34,11 +36,8 @@ export async function deriveKeys(subtle: SubtleCrypto, link: Link, password: str
   } else if (password !== '') {
     throw new RequestError('password');
   }
-  const mode = link.password ? modePassword : modePlain;
-  const key = await subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
-  const okm = new Uint8Array(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: link.id,
-    info: concat(label('request-key'), new Uint8Array([mode])) }, key, 512));
-  return { form: okm.slice(0, 32), access: okm.slice(32) };
+  const { k, access, mail } = await hkdfKeys(subtle, ikm, link.id, 'request-key', modeOf(link));
+  return { form: k, access, mail };
 }
 
 async function sha256(subtle: SubtleCrypto, b: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {

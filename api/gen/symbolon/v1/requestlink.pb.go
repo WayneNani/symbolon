@@ -37,7 +37,7 @@ const (
 	RequestLinkState_REQUEST_LINK_STATE_EXPIRED RequestLinkState = 3
 	// The owner revoked it.
 	RequestLinkState_REQUEST_LINK_STATE_REVOKED RequestLinkState = 4
-	// Too many wrong access secrets (wrong passwords).
+	// Too many wrong access secrets (wrong passwords) or wrong codes.
 	RequestLinkState_REQUEST_LINK_STATE_LOCKED RequestLinkState = 5
 )
 
@@ -98,7 +98,9 @@ type CreateRequestLinkRequest struct {
 	// V = H(LABEL("request-access") ‖ A).
 	Verifier []byte `protobuf:"bytes,4,opt,name=verifier,proto3" json:"verifier,omitempty"`
 	// The requester's wrapped state (spec/18 §5), opaque to the server.
-	State         []byte `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	State []byte `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	// Sealed address E of a request with email (spec/18 §10 MC-4, 316 bytes); empty for a request without email.
+	Mail          []byte `protobuf:"bytes,6,opt,name=mail,proto3" json:"mail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -164,6 +166,13 @@ func (x *CreateRequestLinkRequest) GetVerifier() []byte {
 func (x *CreateRequestLinkRequest) GetState() []byte {
 	if x != nil {
 		return x.State
+	}
+	return nil
+}
+
+func (x *CreateRequestLinkRequest) GetMail() []byte {
+	if x != nil {
+		return x.Mail
 	}
 	return nil
 }
@@ -270,8 +279,12 @@ type RequestLink struct {
 	Pending        uint32           `protobuf:"varint,6,opt,name=pending,proto3" json:"pending,omitempty"`
 	FailedAttempts uint32           `protobuf:"varint,7,opt,name=failed_attempts,json=failedAttempts,proto3" json:"failed_attempts,omitempty"`
 	State          RequestLinkState `protobuf:"varint,8,opt,name=state,proto3,enum=symbolon.v1.RequestLinkState" json:"state,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Whether the request needs email confirmation, how many codes were sent and how many wrong codes were tried.
+	Email         bool   `protobuf:"varint,9,opt,name=email,proto3" json:"email,omitempty"`
+	CodesSent     uint32 `protobuf:"varint,10,opt,name=codes_sent,json=codesSent,proto3" json:"codes_sent,omitempty"`
+	CodeFailures  uint32 `protobuf:"varint,11,opt,name=code_failures,json=codeFailures,proto3" json:"code_failures,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RequestLink) Reset() {
@@ -358,6 +371,27 @@ func (x *RequestLink) GetState() RequestLinkState {
 		return x.State
 	}
 	return RequestLinkState_REQUEST_LINK_STATE_UNSPECIFIED
+}
+
+func (x *RequestLink) GetEmail() bool {
+	if x != nil {
+		return x.Email
+	}
+	return false
+}
+
+func (x *RequestLink) GetCodesSent() uint32 {
+	if x != nil {
+		return x.CodesSent
+	}
+	return 0
+}
+
+func (x *RequestLink) GetCodeFailures() uint32 {
+	if x != nil {
+		return x.CodeFailures
+	}
+	return 0
 }
 
 type ListRequestLinksResponse struct {
@@ -748,7 +782,9 @@ type OpenRequestLinkRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The access secret A (spec/18 §4).
-	Access        []byte `protobuf:"bytes,2,opt,name=access,proto3" json:"access,omitempty"`
+	Access []byte `protobuf:"bytes,2,opt,name=access,proto3" json:"access,omitempty"`
+	// The mailed code of a request with email (six digits); empty otherwise.
+	Code          string `protobuf:"bytes,3,opt,name=code,proto3" json:"code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -795,6 +831,13 @@ func (x *OpenRequestLinkRequest) GetAccess() []byte {
 		return x.Access
 	}
 	return nil
+}
+
+func (x *OpenRequestLinkRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
 }
 
 type OpenRequestLinkResponse struct {
@@ -856,7 +899,9 @@ type SubmitRequestLinkRequest struct {
 	// HPKE encapsulated key (X25519).
 	Enc []byte `protobuf:"bytes,3,opt,name=enc,proto3" json:"enc,omitempty"`
 	// HPKE ciphertext of the padded payload: 256 to 16 384 bytes plus the 16-byte tag.
-	Ct            []byte `protobuf:"bytes,4,opt,name=ct,proto3" json:"ct,omitempty"`
+	Ct []byte `protobuf:"bytes,4,opt,name=ct,proto3" json:"ct,omitempty"`
+	// The mailed code of a request with email, the same as for the open; empty otherwise.
+	Code          string `protobuf:"bytes,5,opt,name=code,proto3" json:"code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -919,6 +964,13 @@ func (x *SubmitRequestLinkRequest) GetCt() []byte {
 	return nil
 }
 
+func (x *SubmitRequestLinkRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
 type SubmitRequestLinkResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -955,11 +1007,108 @@ func (*SubmitRequestLinkResponse) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_requestlink_proto_rawDescGZIP(), []int{15}
 }
 
+type SendRequestLinkCodeRequest struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Id     []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Access []byte                 `protobuf:"bytes,2,opt,name=access,proto3" json:"access,omitempty"`
+	// The address key K_mail (spec/18 §10 MC-2).
+	MailKey       []byte `protobuf:"bytes,3,opt,name=mail_key,json=mailKey,proto3" json:"mail_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendRequestLinkCodeRequest) Reset() {
+	*x = SendRequestLinkCodeRequest{}
+	mi := &file_symbolon_v1_requestlink_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendRequestLinkCodeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendRequestLinkCodeRequest) ProtoMessage() {}
+
+func (x *SendRequestLinkCodeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_requestlink_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendRequestLinkCodeRequest.ProtoReflect.Descriptor instead.
+func (*SendRequestLinkCodeRequest) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_requestlink_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *SendRequestLinkCodeRequest) GetId() []byte {
+	if x != nil {
+		return x.Id
+	}
+	return nil
+}
+
+func (x *SendRequestLinkCodeRequest) GetAccess() []byte {
+	if x != nil {
+		return x.Access
+	}
+	return nil
+}
+
+func (x *SendRequestLinkCodeRequest) GetMailKey() []byte {
+	if x != nil {
+		return x.MailKey
+	}
+	return nil
+}
+
+type SendRequestLinkCodeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendRequestLinkCodeResponse) Reset() {
+	*x = SendRequestLinkCodeResponse{}
+	mi := &file_symbolon_v1_requestlink_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendRequestLinkCodeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendRequestLinkCodeResponse) ProtoMessage() {}
+
+func (x *SendRequestLinkCodeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_requestlink_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendRequestLinkCodeResponse.ProtoReflect.Descriptor instead.
+func (*SendRequestLinkCodeResponse) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_requestlink_proto_rawDescGZIP(), []int{17}
+}
+
 var File_symbolon_v1_requestlink_proto protoreflect.FileDescriptor
 
 const file_symbolon_v1_requestlink_proto_rawDesc = "" +
 	"\n" +
-	"\x1dsymbolon/v1/requestlink.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"\xbc\x01\n" +
+	"\x1dsymbolon/v1/requestlink.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"\xb4\x02\n" +
 	"\x18CreateRequestLinkRequest\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x02id\x12 \n" +
 	"\x05terms\x18\x02 \x01(\fB\n" +
@@ -968,13 +1117,15 @@ const file_symbolon_v1_requestlink_proto_rawDesc = "" +
 	"\xbaH\az\x05\x10<\x18\xbc R\x04blob\x12#\n" +
 	"\bverifier\x18\x04 \x01(\fB\a\xbaH\x04z\x02h R\bverifier\x12 \n" +
 	"\x05state\x18\x05 \x01(\fB\n" +
-	"\xbaH\az\x05\x10\x01\x18\x80@R\x05state\"\x1b\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80@R\x05state\x12v\n" +
+	"\x04mail\x18\x06 \x01(\fBb\xbaH_\xba\x01\\\n" +
+	"\x18create_request_link.mail\x12\x1amust be empty or 316 bytes\x1a$size(this) == 0 || size(this) == 316R\x04mail\"\x1b\n" +
 	"\x19CreateRequestLinkResponse\"\xbf\x01\n" +
 	"\x17ListRequestLinksRequest\x12{\n" +
 	"\bafter_id\x18\x01 \x01(\fB`\xbaH]\xba\x01Z\n" +
 	"\x18list_request_links.after\x12\x19must be empty or 16 bytes\x1a#size(this) == 0 || size(this) == 16R\aafterId\x12'\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\x80\x01(\x00R\bpageSize\"\xd6\x02\n" +
+	"\xbaH\a\x1a\x05\x18\x80\x01(\x00R\bpageSize\"\xb0\x03\n" +
 	"\vRequestLink\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\fR\x02id\x129\n" +
 	"\n" +
@@ -985,7 +1136,12 @@ const file_symbolon_v1_requestlink_proto_rawDesc = "" +
 	"\vsubmissions\x18\x05 \x01(\rR\vsubmissions\x12\x18\n" +
 	"\apending\x18\x06 \x01(\rR\apending\x12'\n" +
 	"\x0ffailed_attempts\x18\a \x01(\rR\x0efailedAttempts\x123\n" +
-	"\x05state\x18\b \x01(\x0e2\x1d.symbolon.v1.RequestLinkStateR\x05state\"e\n" +
+	"\x05state\x18\b \x01(\x0e2\x1d.symbolon.v1.RequestLinkStateR\x05state\x12\x14\n" +
+	"\x05email\x18\t \x01(\bR\x05email\x12\x1d\n" +
+	"\n" +
+	"codes_sent\x18\n" +
+	" \x01(\rR\tcodesSent\x12#\n" +
+	"\rcode_failures\x18\v \x01(\rR\fcodeFailures\"e\n" +
 	"\x18ListRequestLinksResponse\x12.\n" +
 	"\x05links\x18\x01 \x03(\v2\x18.symbolon.v1.RequestLinkR\x05links\x12\x19\n" +
 	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"1\n" +
@@ -1007,26 +1163,33 @@ const file_symbolon_v1_requestlink_proto_rawDesc = "" +
 	"\x1fDeleteRequestSubmissionResponse\"3\n" +
 	"\x18RevokeRequestLinkRequest\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x02id\"\x1b\n" +
-	"\x19RevokeRequestLinkResponse\"R\n" +
+	"\x19RevokeRequestLinkResponse\"|\n" +
 	"\x16OpenRequestLinkRequest\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x02id\x12\x1f\n" +
-	"\x06access\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x06access\"C\n" +
+	"\x06access\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x06access\x12(\n" +
+	"\x04code\x18\x03 \x01(\tB\x14\xbaH\x11r\x0f2\r^([0-9]{6})?$R\x04code\"C\n" +
 	"\x17OpenRequestLinkResponse\x12\x14\n" +
 	"\x05terms\x18\x01 \x01(\fR\x05terms\x12\x12\n" +
-	"\x04blob\x18\x02 \x01(\fR\x04blob\"\x8d\x01\n" +
+	"\x04blob\x18\x02 \x01(\fR\x04blob\"\xb7\x01\n" +
 	"\x18SubmitRequestLinkRequest\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x02id\x12\x1f\n" +
 	"\x06access\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x06access\x12\x19\n" +
 	"\x03enc\x18\x03 \x01(\fB\a\xbaH\x04z\x02h R\x03enc\x12\x1c\n" +
-	"\x02ct\x18\x04 \x01(\fB\f\xbaH\tz\a\x10\x90\x02\x18\x90\x80\x01R\x02ct\"\x1b\n" +
-	"\x19SubmitRequestLinkResponse*\xd1\x01\n" +
+	"\x02ct\x18\x04 \x01(\fB\f\xbaH\tz\a\x10\x90\x02\x18\x90\x80\x01R\x02ct\x12(\n" +
+	"\x04code\x18\x05 \x01(\tB\x14\xbaH\x11r\x0f2\r^([0-9]{6})?$R\x04code\"\x1b\n" +
+	"\x19SubmitRequestLinkResponse\"z\n" +
+	"\x1aSendRequestLinkCodeRequest\x12\x17\n" +
+	"\x02id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x02id\x12\x1f\n" +
+	"\x06access\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x06access\x12\"\n" +
+	"\bmail_key\x18\x03 \x01(\fB\a\xbaH\x04z\x02h R\amailKey\"\x1d\n" +
+	"\x1bSendRequestLinkCodeResponse*\xd1\x01\n" +
 	"\x10RequestLinkState\x12\"\n" +
 	"\x1eREQUEST_LINK_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19REQUEST_LINK_STATE_ACTIVE\x10\x01\x12\x1b\n" +
 	"\x17REQUEST_LINK_STATE_USED\x10\x02\x12\x1e\n" +
 	"\x1aREQUEST_LINK_STATE_EXPIRED\x10\x03\x12\x1e\n" +
 	"\x1aREQUEST_LINK_STATE_REVOKED\x10\x04\x12\x1d\n" +
-	"\x19REQUEST_LINK_STATE_LOCKED\x10\x052\xc9\x06\n" +
+	"\x19REQUEST_LINK_STATE_LOCKED\x10\x052\xbf\a\n" +
 	"\x12RequestLinkService\x12u\n" +
 	"\x11CreateRequestLink\x12%.symbolon.v1.CreateRequestLinkRequest\x1a&.symbolon.v1.CreateRequestLinkResponse\"\x11\x8a\xb5\x18\raccount.write\x12q\n" +
 	"\x10ListRequestLinks\x12$.symbolon.v1.ListRequestLinksRequest\x1a%.symbolon.v1.ListRequestLinksResponse\"\x10\x8a\xb5\x18\faccount.read\x12n\n" +
@@ -1036,6 +1199,8 @@ const file_symbolon_v1_requestlink_proto_rawDesc = "" +
 	"\x0fOpenRequestLink\x12#.symbolon.v1.OpenRequestLinkRequest\x1a$.symbolon.v1.OpenRequestLinkResponse\"\n" +
 	"\x8a\xb5\x18\x06public\x12n\n" +
 	"\x11SubmitRequestLink\x12%.symbolon.v1.SubmitRequestLinkRequest\x1a&.symbolon.v1.SubmitRequestLinkResponse\"\n" +
+	"\x8a\xb5\x18\x06public\x12t\n" +
+	"\x13SendRequestLinkCode\x12'.symbolon.v1.SendRequestLinkCodeRequest\x1a(.symbolon.v1.SendRequestLinkCodeResponse\"\n" +
 	"\x8a\xb5\x18\x06publicB>Z<github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1b\x06proto3"
 
 var (
@@ -1051,7 +1216,7 @@ func file_symbolon_v1_requestlink_proto_rawDescGZIP() []byte {
 }
 
 var file_symbolon_v1_requestlink_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_symbolon_v1_requestlink_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_symbolon_v1_requestlink_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_symbolon_v1_requestlink_proto_goTypes = []any{
 	(RequestLinkState)(0),                   // 0: symbolon.v1.RequestLinkState
 	(*CreateRequestLinkRequest)(nil),        // 1: symbolon.v1.CreateRequestLinkRequest
@@ -1070,14 +1235,16 @@ var file_symbolon_v1_requestlink_proto_goTypes = []any{
 	(*OpenRequestLinkResponse)(nil),         // 14: symbolon.v1.OpenRequestLinkResponse
 	(*SubmitRequestLinkRequest)(nil),        // 15: symbolon.v1.SubmitRequestLinkRequest
 	(*SubmitRequestLinkResponse)(nil),       // 16: symbolon.v1.SubmitRequestLinkResponse
-	(*timestamppb.Timestamp)(nil),           // 17: google.protobuf.Timestamp
+	(*SendRequestLinkCodeRequest)(nil),      // 17: symbolon.v1.SendRequestLinkCodeRequest
+	(*SendRequestLinkCodeResponse)(nil),     // 18: symbolon.v1.SendRequestLinkCodeResponse
+	(*timestamppb.Timestamp)(nil),           // 19: google.protobuf.Timestamp
 }
 var file_symbolon_v1_requestlink_proto_depIdxs = []int32{
-	17, // 0: symbolon.v1.RequestLink.created_at:type_name -> google.protobuf.Timestamp
-	17, // 1: symbolon.v1.RequestLink.expires_at:type_name -> google.protobuf.Timestamp
+	19, // 0: symbolon.v1.RequestLink.created_at:type_name -> google.protobuf.Timestamp
+	19, // 1: symbolon.v1.RequestLink.expires_at:type_name -> google.protobuf.Timestamp
 	0,  // 2: symbolon.v1.RequestLink.state:type_name -> symbolon.v1.RequestLinkState
 	4,  // 3: symbolon.v1.ListRequestLinksResponse.links:type_name -> symbolon.v1.RequestLink
-	17, // 4: symbolon.v1.RequestSubmission.received_at:type_name -> google.protobuf.Timestamp
+	19, // 4: symbolon.v1.RequestSubmission.received_at:type_name -> google.protobuf.Timestamp
 	7,  // 5: symbolon.v1.GetRequestInboxResponse.submissions:type_name -> symbolon.v1.RequestSubmission
 	1,  // 6: symbolon.v1.RequestLinkService.CreateRequestLink:input_type -> symbolon.v1.CreateRequestLinkRequest
 	3,  // 7: symbolon.v1.RequestLinkService.ListRequestLinks:input_type -> symbolon.v1.ListRequestLinksRequest
@@ -1086,15 +1253,17 @@ var file_symbolon_v1_requestlink_proto_depIdxs = []int32{
 	11, // 10: symbolon.v1.RequestLinkService.RevokeRequestLink:input_type -> symbolon.v1.RevokeRequestLinkRequest
 	13, // 11: symbolon.v1.RequestLinkService.OpenRequestLink:input_type -> symbolon.v1.OpenRequestLinkRequest
 	15, // 12: symbolon.v1.RequestLinkService.SubmitRequestLink:input_type -> symbolon.v1.SubmitRequestLinkRequest
-	2,  // 13: symbolon.v1.RequestLinkService.CreateRequestLink:output_type -> symbolon.v1.CreateRequestLinkResponse
-	5,  // 14: symbolon.v1.RequestLinkService.ListRequestLinks:output_type -> symbolon.v1.ListRequestLinksResponse
-	8,  // 15: symbolon.v1.RequestLinkService.GetRequestInbox:output_type -> symbolon.v1.GetRequestInboxResponse
-	10, // 16: symbolon.v1.RequestLinkService.DeleteRequestSubmission:output_type -> symbolon.v1.DeleteRequestSubmissionResponse
-	12, // 17: symbolon.v1.RequestLinkService.RevokeRequestLink:output_type -> symbolon.v1.RevokeRequestLinkResponse
-	14, // 18: symbolon.v1.RequestLinkService.OpenRequestLink:output_type -> symbolon.v1.OpenRequestLinkResponse
-	16, // 19: symbolon.v1.RequestLinkService.SubmitRequestLink:output_type -> symbolon.v1.SubmitRequestLinkResponse
-	13, // [13:20] is the sub-list for method output_type
-	6,  // [6:13] is the sub-list for method input_type
+	17, // 13: symbolon.v1.RequestLinkService.SendRequestLinkCode:input_type -> symbolon.v1.SendRequestLinkCodeRequest
+	2,  // 14: symbolon.v1.RequestLinkService.CreateRequestLink:output_type -> symbolon.v1.CreateRequestLinkResponse
+	5,  // 15: symbolon.v1.RequestLinkService.ListRequestLinks:output_type -> symbolon.v1.ListRequestLinksResponse
+	8,  // 16: symbolon.v1.RequestLinkService.GetRequestInbox:output_type -> symbolon.v1.GetRequestInboxResponse
+	10, // 17: symbolon.v1.RequestLinkService.DeleteRequestSubmission:output_type -> symbolon.v1.DeleteRequestSubmissionResponse
+	12, // 18: symbolon.v1.RequestLinkService.RevokeRequestLink:output_type -> symbolon.v1.RevokeRequestLinkResponse
+	14, // 19: symbolon.v1.RequestLinkService.OpenRequestLink:output_type -> symbolon.v1.OpenRequestLinkResponse
+	16, // 20: symbolon.v1.RequestLinkService.SubmitRequestLink:output_type -> symbolon.v1.SubmitRequestLinkResponse
+	18, // 21: symbolon.v1.RequestLinkService.SendRequestLinkCode:output_type -> symbolon.v1.SendRequestLinkCodeResponse
+	14, // [14:22] is the sub-list for method output_type
+	6,  // [6:14] is the sub-list for method input_type
 	6,  // [6:6] is the sub-list for extension type_name
 	6,  // [6:6] is the sub-list for extension extendee
 	0,  // [0:6] is the sub-list for field type_name
@@ -1111,7 +1280,7 @@ func file_symbolon_v1_requestlink_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_requestlink_proto_rawDesc), len(file_symbolon_v1_requestlink_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

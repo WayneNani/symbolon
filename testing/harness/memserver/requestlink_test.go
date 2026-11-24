@@ -28,7 +28,7 @@ func TestRequestLinkRules(t *testing.T) {
 		return r
 	}
 	create := func(r *requestlink.Request) error {
-		return a.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State)
+		return a.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State, nil)
 	}
 	submit := func(r *requestlink.Request) (access, enc, ct []byte) {
 		sub, err := requestlink.NewSubmitter(r.Link, "")
@@ -45,24 +45,24 @@ func TestRequestLinkRules(t *testing.T) {
 		return sub.Access(), enc, ct
 	}
 	r := mk(2, 60)
-	is(t, "garbage terms", a.CreateRequestLink(ctx, r.Link.ID, []byte{1}, r.Blob, r.Verifier[:], r.State), sync.ErrInvalid)
-	is(t, "other id", a.CreateRequestLink(ctx, logs.ID{9}, r.Terms, r.Blob, r.Verifier[:], r.State), sync.ErrInvalid)
-	is(t, "short verifier", a.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:5], r.State), sync.ErrInvalid)
-	is(t, "no state", a.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], nil), sync.ErrInvalid)
+	is(t, "garbage terms", a.CreateRequestLink(ctx, r.Link.ID, []byte{1}, r.Blob, r.Verifier[:], r.State, nil), sync.ErrInvalid)
+	is(t, "other id", a.CreateRequestLink(ctx, logs.ID{9}, r.Terms, r.Blob, r.Verifier[:], r.State, nil), sync.ErrInvalid)
+	is(t, "short verifier", a.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:5], r.State, nil), sync.ErrInvalid)
+	is(t, "no state", a.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], nil, nil), sync.ErrInvalid)
 	is(t, "create", create(r), nil)
-	is(t, "same id", b.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State), sync.ErrConflict)
+	is(t, "same id", b.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State, nil), sync.ErrConflict)
 	access, enc, ct := submit(r)
-	_, _, err := b.OpenRequestLink(ctx, r.Link.ID, make([]byte, 32))
+	_, _, err := b.OpenRequestLink(ctx, r.Link.ID, make([]byte, 32), "")
 	is(t, "wrong access", err, sync.ErrForbidden)
-	terms, blob, err := b.OpenRequestLink(ctx, r.Link.ID, access)
+	terms, blob, err := b.OpenRequestLink(ctx, r.Link.ID, access, "")
 	if err != nil || !bytes.Equal(terms, r.Terms) || !bytes.Equal(blob, r.Blob) {
 		t.Fatalf("open: %v", err)
 	}
-	is(t, "short ciphertext", b.SubmitRequestLink(ctx, r.Link.ID, access, enc, ct[:10]), sync.ErrInvalid)
+	is(t, "short ciphertext", b.SubmitRequestLink(ctx, r.Link.ID, access, "", enc, ct[:10]), sync.ErrInvalid)
 	for range 2 {
-		is(t, "submit", b.SubmitRequestLink(ctx, r.Link.ID, access, enc, ct), nil)
+		is(t, "submit", b.SubmitRequestLink(ctx, r.Link.ID, access, "", enc, ct), nil)
 	}
-	is(t, "third submission", b.SubmitRequestLink(ctx, r.Link.ID, access, enc, ct), sync.ErrNotFound)
+	is(t, "third submission", b.SubmitRequestLink(ctx, r.Link.ID, access, "", enc, ct), sync.ErrNotFound)
 	is(t, "foreign revoke", b.RevokeRequestLink(ctx, r.Link.ID), sync.ErrNotFound)
 	_, _, err = b.RequestInbox(ctx, r.Link.ID)
 	is(t, "foreign inbox", err, sync.ErrNotFound)
@@ -81,7 +81,7 @@ func TestRequestLinkRules(t *testing.T) {
 	exp := mk(1, 60)
 	is(t, "create exp", create(exp), nil)
 	now += 61
-	_, _, err = b.OpenRequestLink(ctx, exp.Link.ID, access)
+	_, _, err = b.OpenRequestLink(ctx, exp.Link.ID, access, "")
 	is(t, "expired", err, sync.ErrNotFound)
 	is(t, "another request", create(mk(1, 60)), nil)
 	now += 3600
@@ -92,11 +92,11 @@ func TestRequestLinkRules(t *testing.T) {
 	lock := mk(1, 3600)
 	is(t, "create lock", create(lock), nil)
 	for range memserver.MaxRequestLinkFailure {
-		_, _, err := b.OpenRequestLink(ctx, lock.Link.ID, make([]byte, 32))
+		_, _, err := b.OpenRequestLink(ctx, lock.Link.ID, make([]byte, 32), "")
 		is(t, "wrong access", err, sync.ErrForbidden)
 	}
 	la, le, lc := submit(lock)
-	is(t, "locked", b.SubmitRequestLink(ctx, lock.Link.ID, la, le, lc), sync.ErrNotFound)
+	is(t, "locked", b.SubmitRequestLink(ctx, lock.Link.ID, la, "", le, lc), sync.ErrNotFound)
 
 	rev := mk(1, 3600)
 	is(t, "create rev", create(rev), nil)

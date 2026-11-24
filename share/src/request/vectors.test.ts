@@ -47,7 +47,7 @@ async function run(v: Vector): Promise<void> {
 
 describe('request-link.json', () => {
   it('has positive and negative vectors', () => {
-    expect(vectors.filter((v) => v.valid).length).toBe(2);
+    expect(vectors.filter((v) => v.valid).length).toBe(3);
     expect(vectors.filter((v) => !v.valid).length).toBeGreaterThan(15);
   });
 
@@ -63,6 +63,10 @@ describe('request-link.json', () => {
     expect(toHex(await verifier(subtle, keys.access))).toBe(out['verifier']);
     if (link.password) {
       expect(toHex(await passwordKey(subtle, v.input['password']!, link.id))).toBe(out['password_key']);
+    }
+    if (out['mail_key'] !== undefined) {
+      expect(link.email).toBe(true);
+      expect(toHex(keys.mail)).toBe(out['mail_key']);
     }
     const form = await caeadGcmOpen(subtle, keys.form, 'request-meta', fromHex(v.input['terms']!), fromHex(v.input['blob']!));
     expect(toHex(form)).toBe(out['form']);

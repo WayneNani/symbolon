@@ -35,6 +35,11 @@ var (
 	// ErrBlocked: the account is the only admin of a shared vault or the only owner of an org with other members
 	// (spec/05 §15.1 AD-4).
 	ErrBlocked = errors.New("store: the account is the only admin or owner of a shared vault or org")
+	// ErrCode: a link with email confirmation was opened without the current code or with a wrong one (spec/18
+	// MC-6; a wrong one is counted).
+	ErrCode = errors.New("store: email code missing, expired or wrong")
+	// ErrNoMail: a code was requested for a link without email confirmation (spec/18 MC-5).
+	ErrNoMail = errors.New("store: link without email confirmation")
 )
 
 // ID is a 16-byte identifier (account, vault, item, authority, envelope, pairing; spec/02 §2).

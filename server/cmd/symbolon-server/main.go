@@ -20,6 +20,9 @@
 //	                            share links (ShareLinkService, /share/). Unset: share links are off
 //	SYMBOLON_REQUEST_LINKS      "on" enables request links (RequestLinkService, /request/ from request.html,
 //	                            request.js, request.css in SYMBOLON_SHARE_DIR, spec/18 §7); default off
+//	SYMBOLON_MAIL_CONFIRM       "on" accepts links with email confirmation and serves the code requests (spec/18
+//	                            §10, MC-16); needs SYMBOLON_SHARE_DIR. The server sends no mail: the separate
+//	                            symbolon-mailer reads the queue. Default off
 //	SYMBOLON_ATTACHMENT_VAULT_QUOTA    attachment bytes per vault (spec/04 AT-8), default 2 GiB
 //	SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA  attachment bytes per uploading account, default 8 GiB
 //	SYMBOLON_PUSH_ORIGINS       push origins (https://host[:port], comma separated) that device subscriptions may use
@@ -128,6 +131,7 @@ type config struct {
 	insecureDB bool
 	shareDir   string
 	requests   bool
+	mail       bool
 	quota      store.Quota
 	push       []string
 	pushLAN    bool
@@ -158,6 +162,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.requests, err = requestLinks(getenv("SYMBOLON_REQUEST_LINKS"), c.shareDir); err != nil {
 		return c, err
 	}
+	if c.mail, err = onOff("SYMBOLON_MAIL_CONFIRM", getenv("SYMBOLON_MAIL_CONFIRM"), c.shareDir); err != nil {
+		return c, err
+	}
 	if len(c.origins) == 0 {
 		c.origins = []string{auth.DefaultOrigin}
 	}
@@ -176,15 +183,21 @@ func loadConfig(getenv func(string) string) (config, error) {
 // requestLinks reads SYMBOLON_REQUEST_LINKS: "on" needs the page directory, "" and "off" are off, anything else is an
 // error (off by default, konzept 1.1).
 func requestLinks(v, shareDir string) (bool, error) {
+	return onOff("SYMBOLON_REQUEST_LINKS", v, shareDir)
+}
+
+// onOff reads a switch of the link pages: "on" needs the page directory, "" and "off" are off, anything else is an
+// error (off by default, konzept 1.1).
+func onOff(name, v, shareDir string) (bool, error) {
 	switch v {
 	case "", "off":
 		return false, nil
 	case "on":
 	default:
-		return false, errors.New(`SYMBOLON_REQUEST_LINKS must be "on" or "off"`)
+		return false, fmt.Errorf(`%s must be "on" or "off"`, name)
 	}
 	if shareDir == "" {
-		return false, errors.New("SYMBOLON_REQUEST_LINKS=on needs SYMBOLON_SHARE_DIR (the submitter page)")
+		return false, fmt.Errorf("%s=on needs SYMBOLON_SHARE_DIR (the link pages)", name)
 	}
 	return true, nil
 }
@@ -239,7 +252,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 				return err
 			}
 		}
-		log.InfoContext(ctx, "share links enabled", "request_links", cfg.requests, "page_sha256", strings.Join(page.sums, ", "))
+		page.mail = cfg.mail
+		log.InfoContext(ctx, "share links enabled", "request_links", cfg.requests, "mail_confirm", cfg.mail,
+			"page_sha256", strings.Join(page.sums, ", "))
 	}
 	st, err := store.Open(ctx, cfg.dbURL, !cfg.insecureDB)
 	if err != nil {
@@ -298,7 +313,8 @@ func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.P
 		Public:       ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
 		ShareLinks:   page != nil,
 		RequestLinks: page.requests(),
-		ShareOpen:    ratelimit.New(1.0/6, 10), // per client address: 10 at once, then one per 6 s (SL-15, RL-15)
+		MailConfirm:  page.mailConfirm(),
+		ShareOpen:    ratelimit.New(1.0/6, 10), // per client address: 10 at once, then one per 6 s (SL-15, RL-15, MC-12)
 	})
 	authed := auth.Middleware(st, time.Now, apiHandler)
 	all := ratelimit.New(20, 200) // every request, per client address

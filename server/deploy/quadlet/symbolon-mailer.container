@@ -1,0 +1,51 @@
+# Symbolon mailer (optional; spec/18 §10, docs/betrieb.md "E-Mail-Bestätigung"). Sends the code mails of the email
+# confirmation of share and request links. Two networks: symbolon (internal, to reach symbolon-db as the role
+# app_mailer, which may only claim queued jobs and report them) and symbolon-mail (with a route out, restricted by
+# the host firewall to the one SMTP submission server). It listens on nothing. The API server stays on symbolon only
+# (egress deny) and needs SYMBOLON_MAIL_CONFIRM=on.
+#
+# Image: build server/deploy/Containerfile.mailer (make image-mailer) or use a verified release digest; no AutoUpdate.
+#
+# Secrets (podman secret create, never files in the repository):
+#   symbolon-pgpass-mailer  pgpass line of the mailer role: symbolon-db:5432:symbolon:app_mailer:<password>
+#   symbolon-db-ca          certificate of the internal CA that signed the database certificate
+#   symbolon-smtp-password  password of the submission account (only this container sees it)
+
+[Unit]
+Description=Symbolon mailer (email confirmation codes)
+Requires=symbolon-db.service
+After=symbolon-db.service
+
+[Container]
+Image=localhost/symbolon-mailer:REPLACE_WITH_A_VERIFIED_TAG_OR_DIGEST
+ContainerName=symbolon-mailer
+Network=symbolon.network:ip=10.89.250.4
+Network=symbolon-mail.network
+UserNS=auto
+ReadOnly=true
+ReadOnlyTmpfs=false
+DropCapability=all
+NoNewPrivileges=true
+PidsLimit=64
+Secret=symbolon-pgpass-mailer,type=mount,target=/run/secrets/pgpass,uid=65532,gid=65532,mode=0400
+Secret=symbolon-db-ca,type=mount,target=/run/secrets/db-ca.crt,mode=0444
+Secret=symbolon-smtp-password,type=mount,target=/run/secrets/smtp-password,uid=65532,gid=65532,mode=0400
+Environment=PGPASSFILE=/run/secrets/pgpass
+Environment=SYMBOLON_MAILER_DATABASE_URL=postgres://app_mailer@symbolon-db:5432/symbolon?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.crt
+Environment=SYMBOLON_ORIGIN=https://vault.example.org
+Environment=SYMBOLON_MAILER_FROM=symbolon@example.org
+Environment=SYMBOLON_MAILER_SMTP_HOST=smtp.example.org
+Environment=SYMBOLON_MAILER_SMTP_PORT=587
+Environment=SYMBOLON_MAILER_SMTP_USER=symbolon@example.org
+Environment=SYMBOLON_MAILER_SMTP_PASSWORD_FILE=/run/secrets/smtp-password
+#Environment=SYMBOLON_MAILER_PER_HOUR=100
+
+[Service]
+Restart=always
+RestartSec=5s
+MemoryMax=128M
+TasksMax=64
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

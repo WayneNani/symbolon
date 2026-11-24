@@ -3,7 +3,7 @@
  * 600 000 iterations for the optional password, HKDF-SHA-256, AES-256-GCM, SHA-256. The subtle crypto object is
  * passed in, so tests run the same code against Node's WebCrypto.
  */
-import { maxContent, maxPassword, modePassword, modePlain, ShareError, type Link } from './link';
+import { maxContent, maxPassword, modeOf, ShareError, type Link } from './link';
 
 export const iterations = 600_000;
 const gcmNonce = 12;
@@ -50,6 +50,16 @@ export interface Keys {
   enc: Uint8Array<ArrayBuffer>;
   /** A, the access secret sent to the server. */
   access: Uint8Array<ArrayBuffer>;
+  /** K_mail, the address key sent with a code request of a link with email (spec/18 MC-2). */
+  mail: Uint8Array<ArrayBuffer>;
+}
+
+/** hkdfKeys is the 96-byte HKDF of SL-7 and RL-7 with the email extension MC-2: K ‖ A ‖ K_mail. */
+export async function hkdfKeys(subtle: SubtleCrypto, ikm: Uint8Array<ArrayBuffer>, id: Uint8Array<ArrayBuffer>,
+  info: string, mode: number): Promise<{ k: Uint8Array<ArrayBuffer>; access: Uint8Array<ArrayBuffer>;
+  mail: Uint8Array<ArrayBuffer> }> {
+  const okm = await hkdf(subtle, ikm, id, concat(label(info), new Uint8Array([mode])), 96);
+  return { k: okm.slice(0, 32), access: okm.slice(32, 64), mail: okm.slice(64) };
 }
 
 /** deriveKeys runs the key schedule SL-6, SL-7. A password link needs a password; a plain link refuses one. */
@@ -60,9 +70,8 @@ export async function deriveKeys(subtle: SubtleCrypto, link: Link, password: str
   } else if (password !== '') {
     throw new ShareError('password');
   }
-  const mode = link.password ? modePassword : modePlain;
-  const okm = await hkdf(subtle, ikm, link.id, concat(label('share-key'), new Uint8Array([mode])), 64);
-  return { enc: okm.slice(0, 32), access: okm.slice(32) };
+  const { k, access, mail } = await hkdfKeys(subtle, ikm, link.id, 'share-key', modeOf(link));
+  return { enc: k, access, mail };
 }
 
 /** verifier is V = H(LABEL("share-access") ‖ A) (only for tests: the server computes it). */

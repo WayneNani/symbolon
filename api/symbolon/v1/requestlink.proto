@@ -55,6 +55,12 @@ service RequestLinkService {
   rpc SubmitRequestLink(SubmitRequestLinkRequest) returns (SubmitRequestLinkResponse) {
     option (symbolon.authz.v1.privilege) = "public";
   }
+
+  // SendRequestLinkCode queues a one-time code for the sealed address of a request with email (spec/18 §10 MC-5).
+  // Errors as SendShareLinkCode. Served only with SYMBOLON_MAIL_CONFIRM=on.
+  rpc SendRequestLinkCode(SendRequestLinkCodeRequest) returns (SendRequestLinkCodeResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
 }
 
 message CreateRequestLinkRequest {
@@ -75,6 +81,12 @@ message CreateRequestLinkRequest {
   bytes state = 5 [(buf.validate.field).bytes = {
     min_len: 1
     max_len: 8192
+  }];
+  // Sealed address E of a request with email (spec/18 §10 MC-4, 316 bytes); empty for a request without email.
+  bytes mail = 6 [(buf.validate.field).cel = {
+    id: "create_request_link.mail"
+    message: "must be empty or 316 bytes"
+    expression: "size(this) == 0 || size(this) == 316"
   }];
 }
 
@@ -105,7 +117,7 @@ enum RequestLinkState {
   REQUEST_LINK_STATE_EXPIRED = 3;
   // The owner revoked it.
   REQUEST_LINK_STATE_REVOKED = 4;
-  // Too many wrong access secrets (wrong passwords).
+  // Too many wrong access secrets (wrong passwords) or wrong codes.
   REQUEST_LINK_STATE_LOCKED = 5;
 }
 
@@ -120,6 +132,10 @@ message RequestLink {
   uint32 pending = 6;
   uint32 failed_attempts = 7;
   RequestLinkState state = 8;
+  // Whether the request needs email confirmation, how many codes were sent and how many wrong codes were tried.
+  bool email = 9;
+  uint32 codes_sent = 10;
+  uint32 code_failures = 11;
 }
 
 message ListRequestLinksResponse {
@@ -163,6 +179,8 @@ message OpenRequestLinkRequest {
   bytes id = 1 [(buf.validate.field).bytes.len = 16];
   // The access secret A (spec/18 §4).
   bytes access = 2 [(buf.validate.field).bytes.len = 32];
+  // The mailed code of a request with email (six digits); empty otherwise.
+  string code = 3 [(buf.validate.field).string.pattern = "^([0-9]{6})?$"];
 }
 
 message OpenRequestLinkResponse {
@@ -180,6 +198,17 @@ message SubmitRequestLinkRequest {
     min_len: 272
     max_len: 16400
   }];
+  // The mailed code of a request with email, the same as for the open; empty otherwise.
+  string code = 5 [(buf.validate.field).string.pattern = "^([0-9]{6})?$"];
 }
 
 message SubmitRequestLinkResponse {}
+
+message SendRequestLinkCodeRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes access = 2 [(buf.validate.field).bytes.len = 32];
+  // The address key K_mail (spec/18 §10 MC-2).
+  bytes mail_key = 3 [(buf.validate.field).bytes.len = 32];
+}
+
+message SendRequestLinkCodeResponse {}

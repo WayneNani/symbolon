@@ -68,23 +68,23 @@ func TestRequestLinks(t *testing.T) {
 	}
 
 	// Open: a wrong access secret is counted, the right one returns terms and form and counts nothing.
-	_, _, err := w.st.OpenRequestLink(w.ctx, one.ID, rnd(32))
+	_, _, err := w.st.OpenRequestLink(w.ctx, one.ID, rnd(32), nil)
 	is(t, "wrong access", err, store.ErrForbidden)
 	for range 2 {
-		terms, blob, err := w.st.OpenRequestLink(w.ctx, one.ID, access)
+		terms, blob, err := w.st.OpenRequestLink(w.ctx, one.ID, access, nil)
 		if err != nil || !bytes.Equal(terms, one.Terms) || !bytes.Equal(blob, one.Blob) {
 			t.Fatalf("open: %v", err)
 		}
 	}
-	_, _, err = w.st.OpenRequestLink(w.ctx, rid(), access)
+	_, _, err = w.st.OpenRequestLink(w.ctx, rid(), access, nil)
 	is(t, "unknown request", err, store.ErrNotFound)
 
 	// One submission ends a one-shot request in the same transaction.
 	enc, ct := rnd(32), rnd(272)
-	is(t, "submit with a wrong access", w.st.SubmitRequestLink(w.ctx, one.ID, rnd(32), enc, ct), store.ErrForbidden)
-	is(t, "submit", w.st.SubmitRequestLink(w.ctx, one.ID, access, enc, ct), nil)
-	is(t, "second submission", w.st.SubmitRequestLink(w.ctx, one.ID, access, enc, ct), store.ErrNotFound)
-	_, _, err = w.st.OpenRequestLink(w.ctx, one.ID, access)
+	is(t, "submit with a wrong access", w.st.SubmitRequestLink(w.ctx, one.ID, rnd(32), nil, enc, ct), store.ErrForbidden)
+	is(t, "submit", w.st.SubmitRequestLink(w.ctx, one.ID, access, nil, enc, ct), nil)
+	is(t, "second submission", w.st.SubmitRequestLink(w.ctx, one.ID, access, nil, enc, ct), store.ErrNotFound)
+	_, _, err = w.st.OpenRequestLink(w.ctx, one.ID, access, nil)
 	is(t, "open a used request", err, store.ErrNotFound)
 	if l := w.requestState(alice, one.ID); l.State != store.RequestUsed || l.Submissions != 1 || l.Pending != 1 || l.Failed != 2 {
 		t.Errorf("used request: %+v", l)
@@ -92,7 +92,7 @@ func TestRequestLinks(t *testing.T) {
 	if n := w.count("select count(*) from app.request_links where id = $1 and blob is null and verifier is null and ended_at is not null", one.ID); n != 1 {
 		t.Error("sealed form kept after the last submission")
 	}
-	is(t, "submit to an unknown request", w.st.SubmitRequestLink(w.ctx, rid(), access, enc, ct), store.ErrNotFound)
+	is(t, "submit to an unknown request", w.st.SubmitRequestLink(w.ctx, rid(), access, nil, enc, ct), store.ErrNotFound)
 
 	// The inbox: the owner reads state and submissions; others do not.
 	state, subs, err := w.st.RequestInbox(w.ctx, alice.full, one.ID)
@@ -120,14 +120,14 @@ func TestRequestLinks(t *testing.T) {
 	three := newRequest(3, access)
 	is(t, "create three", w.st.CreateRequestLink(w.ctx, alice.full, three), nil)
 	for i := range 3 {
-		is(t, "submission", w.st.SubmitRequestLink(w.ctx, three.ID, access, rnd(32), rnd(300)), nil)
+		is(t, "submission", w.st.SubmitRequestLink(w.ctx, three.ID, access, nil, rnd(32), rnd(300)), nil)
 		if i == 1 {
 			if l := w.requestState(alice, three.ID); l.State != store.RequestActive || l.Submissions != 2 {
 				t.Errorf("after two: %+v", l)
 			}
 		}
 	}
-	is(t, "fourth submission", w.st.SubmitRequestLink(w.ctx, three.ID, access, rnd(32), rnd(300)), store.ErrNotFound)
+	is(t, "fourth submission", w.st.SubmitRequestLink(w.ctx, three.ID, access, nil, rnd(32), rnd(300)), store.ErrNotFound)
 	if _, subs, _ := w.st.RequestInbox(w.ctx, alice.full, three.ID); len(subs) != 3 || subs[2].Seq != 3 {
 		t.Errorf("three submissions: %+v", subs)
 	}
@@ -135,16 +135,16 @@ func TestRequestLinks(t *testing.T) {
 	// Ten wrong access secrets lock the request; pending submissions stay.
 	locked := newRequest(5, access)
 	is(t, "create locked", w.st.CreateRequestLink(w.ctx, alice.full, locked), nil)
-	is(t, "one submission", w.st.SubmitRequestLink(w.ctx, locked.ID, access, rnd(32), rnd(300)), nil)
+	is(t, "one submission", w.st.SubmitRequestLink(w.ctx, locked.ID, access, nil, rnd(32), rnd(300)), nil)
 	for i := range 10 {
-		is(t, "wrong access", w.st.SubmitRequestLink(w.ctx, locked.ID, rnd(32), rnd(32), rnd(300)), store.ErrForbidden)
+		is(t, "wrong access", w.st.SubmitRequestLink(w.ctx, locked.ID, rnd(32), nil, rnd(32), rnd(300)), store.ErrForbidden)
 		if i == 8 {
 			if l := w.requestState(alice, locked.ID); l.State != store.RequestActive || l.Failed != 9 {
 				t.Errorf("after 9 failures: %+v", l)
 			}
 		}
 	}
-	is(t, "submit to a locked request", w.st.SubmitRequestLink(w.ctx, locked.ID, access, rnd(32), rnd(300)), store.ErrNotFound)
+	is(t, "submit to a locked request", w.st.SubmitRequestLink(w.ctx, locked.ID, access, nil, rnd(32), rnd(300)), store.ErrNotFound)
 	if l := w.requestState(alice, locked.ID); l.State != store.RequestLocked || l.Failed != 10 || l.Pending != 1 {
 		t.Errorf("locked request: %+v", l)
 	}
@@ -152,12 +152,12 @@ func TestRequestLinks(t *testing.T) {
 	// Revocation: only the owner, idempotent; pending submissions stay.
 	rev := newRequest(2, access)
 	is(t, "create rev", w.st.CreateRequestLink(w.ctx, alice.full, rev), nil)
-	is(t, "submission before revocation", w.st.SubmitRequestLink(w.ctx, rev.ID, access, rnd(32), rnd(300)), nil)
+	is(t, "submission before revocation", w.st.SubmitRequestLink(w.ctx, rev.ID, access, nil, rnd(32), rnd(300)), nil)
 	is(t, "bob revokes", w.st.RevokeRequestLink(w.ctx, bob.full, rev.ID), store.ErrNotFound)
 	is(t, "revoke without account.write", w.st.RevokeRequestLink(w.ctx, alice.with(store.AccountRead), rev.ID), store.ErrForbidden)
 	is(t, "revoke", w.st.RevokeRequestLink(w.ctx, alice.full, rev.ID), nil)
 	is(t, "revoke again", w.st.RevokeRequestLink(w.ctx, alice.full, rev.ID), nil)
-	is(t, "submit to a revoked request", w.st.SubmitRequestLink(w.ctx, rev.ID, access, rnd(32), rnd(300)), store.ErrNotFound)
+	is(t, "submit to a revoked request", w.st.SubmitRequestLink(w.ctx, rev.ID, access, nil, rnd(32), rnd(300)), store.ErrNotFound)
 	if l := w.requestState(alice, rev.ID); l.State != store.RequestRevoked || l.Pending != 1 {
 		t.Errorf("revoked request: %+v", l)
 	}
@@ -165,7 +165,7 @@ func TestRequestLinks(t *testing.T) {
 	// Expiry: never served at or after expires_at; the purge deletes the form, later the row and its submissions.
 	exp := newRequest(2, access)
 	is(t, "create exp", w.st.CreateRequestLink(w.ctx, alice.full, exp), nil)
-	is(t, "submission before expiry", w.st.SubmitRequestLink(w.ctx, exp.ID, access, rnd(32), rnd(300)), nil)
+	is(t, "submission before expiry", w.st.SubmitRequestLink(w.ctx, exp.ID, access, nil, rnd(32), rnd(300)), nil)
 	if _, err := w.db.Admin.Exec(w.ctx, "update app.request_links set expires_at = now() - interval '1 second' where id = $1", exp.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestRequestLinks(t *testing.T) {
 	if n := w.count("select count(*) from app.request_links where id = $1 and blob is null", exp.ID); n != 1 {
 		t.Error("listing did not purge the expired form")
 	}
-	_, _, err = w.st.OpenRequestLink(w.ctx, exp.ID, access)
+	_, _, err = w.st.OpenRequestLink(w.ctx, exp.ID, access, nil)
 	is(t, "open an expired request", err, store.ErrNotFound)
 	if _, err := w.db.Admin.Exec(w.ctx, "update app.request_links set ended_at = now() - interval '31 days' where id = $1", exp.ID); err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func TestRequestLinkConcurrentSubmit(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				results[i] = w.st.SubmitRequestLink(context.Background(), l.ID, access, rnd(32), rnd(300))
+				results[i] = w.st.SubmitRequestLink(context.Background(), l.ID, access, nil, rnd(32), rnd(300))
 			}()
 		}
 		wg.Wait()
@@ -283,9 +283,9 @@ func TestRequestLinkStoreFailures(t *testing.T) {
 	w := newWorld(t)
 	ctx, cancel := context.WithCancel(w.ctx)
 	cancel()
-	_, _, err := w.st.OpenRequestLink(ctx, rid(), rnd(32))
+	_, _, err := w.st.OpenRequestLink(ctx, rid(), rnd(32), nil)
 	fails(t, "open with a cancelled context", err)
-	fails(t, "submit with a cancelled context", w.st.SubmitRequestLink(ctx, rid(), rnd(32), rnd(32), rnd(300)))
+	fails(t, "submit with a cancelled context", w.st.SubmitRequestLink(ctx, rid(), rnd(32), nil, rnd(32), rnd(300)))
 	_, err = w.st.PurgeRequestLinks(ctx)
 	fails(t, "purge with a cancelled context", err)
 	alice := w.signUp("alice")
@@ -322,7 +322,7 @@ func TestRequestInboxSubmissionsFailure(t *testing.T) {
 	access := rnd(32)
 	l := newRequest(2, access)
 	is(t, "create", w.st.CreateRequestLink(w.ctx, alice.full, l), nil)
-	is(t, "submit", w.st.SubmitRequestLink(w.ctx, l.ID, access, rnd(32), rnd(300)), nil)
+	is(t, "submit", w.st.SubmitRequestLink(w.ctx, l.ID, access, nil, rnd(32), rnd(300)), nil)
 	for _, sql := range []string{
 		`create function app.sabotaged() returns boolean language plpgsql set search_path = app, pg_temp
 		 as $$ begin raise exception 'sabotaged by the test'; end $$`,

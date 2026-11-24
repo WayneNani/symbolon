@@ -9,6 +9,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/mailconfirm"
 	"github.com/WayneNani/symbolon/core/text"
 )
 
@@ -40,6 +41,11 @@ const (
 	AccessSize   = 32
 	ModePlain    = 0x01
 	ModePassword = 0x02
+	// ModeEmail and ModeEmailPassword add the email confirmation of 18 §10 (MC-1).
+	ModeEmail         = 0x03
+	ModeEmailPassword = 0x04
+	// MailSize is the size of the sealed address E of a request with email (MC-4).
+	MailSize = mailconfirm.SealedSize
 	// FragmentLen is the length of the URL fragment: base64url without padding of mode ‖ id ‖ K_link ‖ pin (81 bytes).
 	FragmentLen = 108
 	// Iterations is the PBKDF2-HMAC-SHA-256 iteration count of the password (18 §4).
@@ -98,21 +104,26 @@ func cause(e Error, err error) error { return fmt.Errorf("%w: %w", e, err) }
 // errMismatch reports terms that decode but belong to another request or password mode (18 §4).
 var errMismatch = fmt.Errorf("%w: another request or password mode", ErrTerms)
 
-// Link is the secret part of a request link (RL-5): the request id, the link key, whether a password is needed, and
-// the pin over the exact terms and form (RL-1).
+// Link is the secret part of a request link (RL-5): the request id, the link key, whether a password is needed,
+// whether the submitter confirms an email address (MC-1), and the pin over the exact terms and form (RL-1).
 type Link struct {
 	ID       [IDSize]byte
 	Key      crypto.Secret
 	Password bool
+	Email    bool
 	Pin      [PinSize]byte
 }
 
 // mode returns the mode byte of the link.
 func (l Link) mode() byte {
+	m := byte(ModePlain)
 	if l.Password {
-		return ModePassword
+		m = ModePassword
 	}
-	return ModePlain
+	if l.Email {
+		m += ModeEmail - ModePlain
+	}
+	return m
 }
 
 // Fragment returns the URL fragment base64url(mode ‖ id ‖ K_link ‖ pin) without padding.
@@ -146,6 +157,10 @@ func ParseFragment(s string) (Link, error) {
 	case ModePlain:
 	case ModePassword:
 		l.Password = true
+	case ModeEmail:
+		l.Email = true
+	case ModeEmailPassword:
+		l.Password, l.Email = true, true
 	default:
 		return Link{}, ErrLink
 	}
@@ -343,10 +358,11 @@ func pinOf(terms, form []byte) [PinSize]byte {
 	return crypto.Hash(crypto.Label(labelPin), th[:], fh[:])
 }
 
-// keys holds the form key K_form and the access secret A of a link (18 §4).
+// keys holds the form key K_form, the access secret A and the address key K_mail of a link (18 §4, MC-2).
 type keys struct {
 	enc    crypto.Secret
 	access []byte
+	mail   crypto.Secret
 }
 
 // deriveKeys runs the key schedule (RL-6, RL-7). A password link needs a non-empty password; a link without
@@ -366,8 +382,8 @@ func deriveKeys(l Link, password string) (keys, error) {
 		}
 	}
 	info := append(crypto.Label(labelKey), l.mode())
-	okm := must(crypto.HKDF(ikm, l.ID[:], info, 2*KeySize))
-	return keys{enc: okm[:KeySize], access: bytes.Clone(okm[KeySize:])}, nil
+	okm := must(crypto.HKDF(ikm, l.ID[:], info, 3*KeySize))
+	return keys{enc: okm[:KeySize], access: bytes.Clone(okm[KeySize : 2*KeySize]), mail: okm[2*KeySize:]}, nil
 }
 
 // passwordKey is P = PBKDF2-HMAC-SHA-256(UTF-8(NFC(password)), LABEL("request-password") ‖ id, 600 000, 32).
@@ -491,15 +507,19 @@ type Options struct {
 	MaxSubmissions uint64
 	// Vault is the target vault; it exists only inside the wrapped state (RL-2).
 	Vault [IDSize]byte
+	// Email is the optional address the submitter must confirm (18 §10, MC-3); "" creates a link without email.
+	Email string
 }
 
-// Request is a created request: the link for the submitter and what the server stores.
+// Request is a created request: the link for the submitter and what the server stores. Mail is the sealed address
+// E of a request with email (MailSize bytes), nil otherwise.
 type Request struct {
 	Link     Link
 	Terms    []byte
 	Blob     []byte
 	Verifier [crypto.HashSize]byte
 	State    []byte
+	Mail     []byte
 }
 
 // Create builds a new request with a fresh key pair, id and link key (18 §3-§5).
@@ -509,7 +529,11 @@ func Create(o Options, w Owner) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := Link{Key: randomBytes(KeySize), Password: o.Password != ""}
+	address, err := normalizeEmail(o.Email)
+	if err != nil {
+		return nil, err
+	}
+	l := Link{Key: randomBytes(KeySize), Password: o.Password != "", Email: address != ""}
 	copy(l.ID[:], randomBytes(IDSize))
 	t := Terms{V: Version, ID: l.ID[:], Password: l.Password, Created: o.Created, Expires: o.Expires,
 		MaxSubmissions: o.MaxSubmissions}
@@ -528,8 +552,20 @@ func Create(o Options, w Owner) (*Request, error) {
 		return nil, ErrState
 	}
 	l.Pin = pinOf(terms, form)
-	return &Request{Link: l, Terms: terms, Blob: must(crypto.CAEADGCMSeal(k.enc, labelMeta, terms, form)),
-		Verifier: Verifier(k.access), State: must(cbor.Marshal(storedWire{AKEpoch: w.Epoch, Wrapped: wrapped}))}, nil
+	r := &Request{Link: l, Terms: terms, Blob: must(crypto.CAEADGCMSeal(k.enc, labelMeta, terms, form)),
+		Verifier: Verifier(k.access), State: must(cbor.Marshal(storedWire{AKEpoch: w.Epoch, Wrapped: wrapped}))}
+	if l.Email {
+		r.Mail = must(mailconfirm.Seal(k.mail, mailconfirm.KindRequest, l.ID, address))
+	}
+	return r, nil
+}
+
+// normalizeEmail returns "" for no address and the normalised address (MC-3) otherwise.
+func normalizeEmail(address string) (string, error) {
+	if address == "" {
+		return "", nil
+	}
+	return mailconfirm.NormalizeAddress(address)
 }
 
 // Submitter is the submitter side of one link (the Go twin of the page): it derives the keys once, hands out the
@@ -551,6 +587,15 @@ func NewSubmitter(l Link, password string) (*Submitter, error) {
 
 // Access returns the access secret A that OpenRequestLink and SubmitRequestLink send to the server.
 func (s *Submitter) Access() []byte { return bytes.Clone(s.k.access) }
+
+// MailKey returns the address key K_mail that SendRequestLinkCode sends to the server (18 MC-5), or nil for a link
+// without email.
+func (s *Submitter) MailKey() []byte {
+	if !s.link.Email {
+		return nil
+	}
+	return bytes.Clone(s.k.mail)
+}
 
 // Open checks terms and sealed form served for the link (18 §4) and returns them: the terms must decode strictly
 // and name the link's id and password mode, the form must open with the terms bytes exactly as received as

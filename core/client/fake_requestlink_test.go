@@ -29,7 +29,8 @@ func (s fakeRequestLinks) CreateRequestLink(ctx context.Context, req *connect.Re
 		return nil, err
 	}
 	r := req.Msg
-	if err := m.CreateRequestLink(ctx, id(r.GetId()), r.GetTerms(), r.GetBlob(), r.GetVerifier(), r.GetState()); err != nil {
+	if err := m.CreateRequestLink(ctx, id(r.GetId()), r.GetTerms(), r.GetBlob(), r.GetVerifier(), r.GetState(),
+		r.GetMail()); err != nil {
 		return nil, codeOf(err)
 	}
 	return connect.NewResponse(&symbolonv1.CreateRequestLinkResponse{}), nil
@@ -54,7 +55,8 @@ func (s fakeRequestLinks) ListRequestLinks(ctx context.Context, req *connect.Req
 		res.Links = append(res.Links, &symbolonv1.RequestLink{Id: append([]byte(nil), l.ID[:]...),
 			CreatedAt: timestamppb.New(time.Unix(int64(l.Created), 0)), ExpiresAt: timestamppb.New(time.Unix(int64(l.Expires), 0)),
 			MaxSubmissions: uint32(l.MaxSubmissions), Submissions: uint32(l.Submissions), Pending: uint32(l.Pending),
-			FailedAttempts: uint32(l.Failed), State: fakeRequestStates[l.State]})
+			FailedAttempts: uint32(l.Failed), State: fakeRequestStates[l.State], Email: l.Email,
+			CodesSent: uint32(l.CodesSent), CodeFailures: uint32(l.CodeFailures)})
 	}
 	return connect.NewResponse(res), nil
 }
@@ -99,7 +101,8 @@ func (s fakeRequestLinks) RevokeRequestLink(ctx context.Context, req *connect.Re
 }
 
 func (s fakeRequestLinks) OpenRequestLink(ctx context.Context, req *connect.Request[symbolonv1.OpenRequestLinkRequest]) (*connect.Response[symbolonv1.OpenRequestLinkResponse], error) {
-	terms, blob, err := s.f.mem.Session(logs.ID{}).OpenRequestLink(ctx, id(req.Msg.GetId()), req.Msg.GetAccess())
+	terms, blob, err := s.f.mem.Session(logs.ID{}).OpenRequestLink(ctx, id(req.Msg.GetId()), req.Msg.GetAccess(),
+		req.Msg.GetCode())
 	if err != nil {
 		return nil, codeOf(err)
 	}
@@ -108,8 +111,17 @@ func (s fakeRequestLinks) OpenRequestLink(ctx context.Context, req *connect.Requ
 
 func (s fakeRequestLinks) SubmitRequestLink(ctx context.Context, req *connect.Request[symbolonv1.SubmitRequestLinkRequest]) (*connect.Response[symbolonv1.SubmitRequestLinkResponse], error) {
 	r := req.Msg
-	if err := s.f.mem.Session(logs.ID{}).SubmitRequestLink(ctx, id(r.GetId()), r.GetAccess(), r.GetEnc(), r.GetCt()); err != nil {
+	if err := s.f.mem.Session(logs.ID{}).SubmitRequestLink(ctx, id(r.GetId()), r.GetAccess(), r.GetCode(), r.GetEnc(),
+		r.GetCt()); err != nil {
 		return nil, codeOf(err)
 	}
 	return connect.NewResponse(&symbolonv1.SubmitRequestLinkResponse{}), nil
+}
+
+func (s fakeRequestLinks) SendRequestLinkCode(ctx context.Context, req *connect.Request[symbolonv1.SendRequestLinkCodeRequest]) (*connect.Response[symbolonv1.SendRequestLinkCodeResponse], error) {
+	r := req.Msg
+	if err := s.f.mem.Session(logs.ID{}).SendRequestLinkCode(ctx, id(r.GetId()), r.GetAccess(), r.GetMailKey()); err != nil {
+		return nil, codeOf(err)
+	}
+	return connect.NewResponse(&symbolonv1.SendRequestLinkCodeResponse{}), nil
 }

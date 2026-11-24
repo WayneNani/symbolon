@@ -19,6 +19,8 @@ image has no shell).
 | Path | Content |
 |---|---|
 | `cmd/symbolon-server` | the server; routes are mounted only here (`routes`) |
+| `cmd/symbolon-mailer` | the optional mailer of the email confirmation (spec/18 §10): queue as `app_mailer`, SMTP with TLS required |
+| `internal/mailer` | its logic: sealed address, limits per address and hour, the fixed template, the SMTP client |
 | `cmd/symbolon-admin` | `migrate`, `invite` (single-use account invite), `status` (counts only), `delete-account` (spec/05 §15.1 AD-7), `audit-retention` (AU-3) |
 | `internal/api` | Connect handlers; `NewHandler` is the only way to mount them (rate limit → privilege → validation) |
 | `internal/auth` | sessions, request proofs, sign-in messages, WebAuthn (RP ID `symbolon.tools`), privilege interceptor |
@@ -56,8 +58,13 @@ sign-in signature), `SYMBOLON_LISTEN_ADDR` (default `127.0.0.1:8080`, TLS termin
 `SYMBOLON_PUSH_ORIGINS` (push origins for content-free notifications, spec/17; unset: none, and the server makes
 no outbound connection), `SYMBOLON_PUSH_ALLOW_PRIVATE` (`true` lets the notifier reach a push server at a
 private address, e.g. ntfy behind the same reverse proxy; docs/betrieb.md),
-`SYMBOLON_SHARE_DIR` (built pages; enables share links) and `SYMBOLON_REQUEST_LINKS=on` (enables request links,
-needs `SYMBOLON_SHARE_DIR`; default off).
+`SYMBOLON_SHARE_DIR` (built pages; enables share links), `SYMBOLON_REQUEST_LINKS=on` (enables request links,
+needs `SYMBOLON_SHARE_DIR`; default off) and `SYMBOLON_MAIL_CONFIRM=on` (links with email confirmation and the code
+requests, spec/18 §10; needs `SYMBOLON_SHARE_DIR` and the separate `symbolon-mailer`; default off).
+
+`symbolon-mailer` (optional, own process and container) sends the codes: it connects as the role `app_mailer`
+(login only; migration 00020 grants it `app.claim_mail` and `app.mail_result`, nothing else) and to one submission
+server with TLS required. Its variables are documented in `cmd/symbolon-mailer/main.go` and docs/betrieb.md.
 
 ## Tests
 
@@ -154,6 +161,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `access_requests` | access and break-glass requests (spec/15 §4, migration 00015): vault, id, requester, opaque signed wire ≤ 16 KiB, server time, expiry (capped at 8 days, kept one day after); ≤ 8 live per requester, ≤ 32 per vault; only an account sharing an org with an admin of the vault stores one; go with the vault and the requester's deletion | the vault's admins and the requester select live rows; stored and deleted through `put_access_request()`, `delete_access_request()` |
 | `push_subscriptions` | push subscription per device authority (spec/17 NT-7, migration 00016): endpoint ≤ 1000 bytes, `p256dh`, `auth` (all three sensitive), ≤ 32 per account; deleted with the authority's removal, the account and on "gone" or 16 failed pings | own account: id, authority and times only; registered and deleted through `register_push()`, `unregister_push()` |
 | `push_delivery` | delivery state per subscription: pending mark (set by triggers on the writes of NT-1, except for the writing device), last ping, deferral, failures; not audited (no content, changes on every write) | none (`claim_push()` and `push_result()`, only without an account or machine identity) |
+| `mail_jobs` | queue of the email confirmation (spec/18 §10, migration 00020): owner, link kind and id, sealed address (316 bytes), address key, code (all three sensitive, wiped when the mailer reports or after 10 minutes), claim and outcome; rows kept 24 hours for the per-owner limit; `share_links` and `request_links` carry the sealed address, the code hash and the code counters | none (the code requests `send_share_link_code()`, `send_request_link_code()`; the role `app_mailer` only `claim_mail()` and `mail_result()`, only without an account or machine identity) |
 
 ## RPCs
 
@@ -180,10 +188,12 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | ListAccessRequests, ListOwnAccessRequests | vault.read |
 | ShareLinkService (only with `SYMBOLON_SHARE_DIR`) | CreateShareLink, RevokeShareLink | account.write |
 | | ListShareLinks | account.read |
-| | OpenShareLink | public (own rate limit, 10 failures lock a share) |
+| | OpenShareLink | public (own rate limit, 10 failures lock a share; with email the current code, 5 wrong codes lock) |
+| | SendShareLinkCode | public (share-link rate limit; only with `SYMBOLON_MAIL_CONFIRM=on`; limits of spec/18 MC-8, MC-12) |
 | RequestLinkService (only with `SYMBOLON_REQUEST_LINKS=on` and `SYMBOLON_SHARE_DIR`) | CreateRequestLink, DeleteRequestSubmission, RevokeRequestLink | account.write |
 | | ListRequestLinks, GetRequestInbox | account.read |
-| | OpenRequestLink, SubmitRequestLink | public (share-link rate limit, 10 failures lock a request) |
+| | OpenRequestLink, SubmitRequestLink | public (share-link rate limit, 10 failures lock a request; with email the current code) |
+| | SendRequestLinkCode | public (as SendShareLinkCode) |
 | EmergencyService | CreateEmergencySetup, DeleteEmergencySetup, CreateEmergencyRequest, VetoEmergencyRequest, PutEmergencyRelease | account.write |
 | | ListEmergencyShares, ListEmergencyRequests, ListEmergencyReleases | account.read |
 | PrivacyService | BeginAccountDeletion, DeleteAccount (plus a fresh authority signature, spec/05 §15.1 AD-1) | account.write |
@@ -288,6 +298,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | ListShareLinks of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | RevokeShareLink of an owner's share link | sign-in | allow | deny | absent | absent | absent | deny |
 | OpenShareLink of an owner's share link with its access secret | allow | allow | allow | allow | allow | allow | allow |
+| SendShareLinkCode for an owner's share link with email | allow | allow | allow | allow | allow | allow | allow |
 | CreateRequestLink for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | ListRequestLinks of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | GetRequestInbox of an owner's request link | sign-in | allow | allow | absent | absent | absent | deny |
@@ -295,6 +306,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | RevokeRequestLink of an owner's request link | sign-in | allow | deny | absent | absent | absent | deny |
 | OpenRequestLink of an owner's request link with its access secret | allow | allow | allow | allow | allow | allow | allow |
 | SubmitRequestLink to an owner's request link with its access secret | allow | allow | allow | allow | allow | allow | allow |
+| SendRequestLinkCode for an owner's request link with email | allow | allow | allow | allow | allow | allow | allow |
 | CreateEmergencySetup for an own emergency authority | sign-in | allow | deny | allow | allow | allow | deny |
 | DeleteEmergencySetup of an own setup | sign-in | allow | deny | allow | allow | allow | deny |
 | ListEmergencyShares | sign-in | allow | allow | allow | allow | allow | deny |

@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/mailconfirm"
 	"github.com/WayneNani/symbolon/core/requestlink"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -38,6 +39,7 @@ type requestLink struct {
 	failed      int
 	revoked     bool
 	ended       uint64 // 0 while open
+	gate        gate
 }
 
 // RequestLinkInfo is what the owner sees of a request.
@@ -50,6 +52,9 @@ type RequestLinkInfo struct {
 	Pending        int
 	Failed         int
 	State          string
+	Email          bool
+	CodesSent      int
+	CodeFailures   int
 }
 
 // RequestSubmission is one stored submission.
@@ -66,6 +71,8 @@ func (l *requestLink) status(now uint64) string {
 		return "revoked"
 	case l.failed >= MaxRequestLinkFailure:
 		return "locked"
+	case l.gate.locked():
+		return "locked"
 	case l.submissions >= l.max:
 		return "used"
 	case l.expires <= now:
@@ -76,6 +83,7 @@ func (l *requestLink) status(now uint64) string {
 
 func (l *requestLink) end(now uint64) {
 	l.blob = nil
+	l.gate.end()
 	if l.ended == 0 {
 		l.ended = now
 	}
@@ -87,6 +95,7 @@ func (s *Server) purgeRequests() {
 	for id, l := range s.reqLinks {
 		if l.blob != nil && l.expires <= now {
 			l.blob, l.ended = nil, l.expires
+			l.gate.end()
 		}
 		if l.ended != 0 && l.ended+requestRetention < now {
 			delete(s.reqLinks, id)
@@ -94,8 +103,9 @@ func (s *Server) purgeRequests() {
 	}
 }
 
-// CreateRequestLink stores a request of the session's account.
-func (c *Session) CreateRequestLink(_ context.Context, id logs.ID, terms, blob, verifier, state []byte) error {
+// CreateRequestLink stores a request of the session's account; mail is the sealed address of a request with email
+// (spec/18 MC-4), nil otherwise.
+func (c *Session) CreateRequestLink(_ context.Context, id logs.ID, terms, blob, verifier, state, mail []byte) error {
 	defer c.lock()()
 	c.s.purgeRequests()
 	t, err := requestlink.ParseTerms(terms)
@@ -109,6 +119,10 @@ func (c *Session) CreateRequestLink(_ context.Context, id logs.ID, terms, blob, 
 	if len(verifier) != 32 || len(blob) < requestlink.MinBlob || len(blob) > requestlink.MaxBlob ||
 		len(state) < 1 || len(state) > requestlink.MaxState {
 		return sync.ErrInvalid
+	}
+	g, err := c.s.newGate(mail)
+	if err != nil {
+		return err
 	}
 	if _, ok := c.s.reqLinks[id]; ok {
 		return sync.ErrConflict
@@ -127,7 +141,7 @@ func (c *Session) CreateRequestLink(_ context.Context, id logs.ID, terms, blob, 
 		return sync.ErrRateLimited
 	}
 	l := &requestLink{owner: c.account, terms: bytes.Clone(terms), blob: bytes.Clone(blob), state: bytes.Clone(state),
-		created: now, expires: t.Expires, max: int(t.MaxSubmissions)} //nolint:gosec // G115: 1…10 (ParseTerms)
+		created: now, expires: t.Expires, max: int(t.MaxSubmissions), gate: g} //nolint:gosec // G115: 1…10 (ParseTerms)
 	copy(l.verifier[:], verifier)
 	c.s.reqLinks[id] = l
 	c.s.write()
@@ -143,7 +157,8 @@ func (c *Session) ListRequestLinks(_ context.Context) ([]RequestLinkInfo, error)
 	for id, l := range c.s.reqLinks {
 		if l.owner == c.account {
 			out = append(out, RequestLinkInfo{ID: id, Created: l.created, Expires: l.expires, MaxSubmissions: l.max,
-				Submissions: l.submissions, Pending: len(l.subs), Failed: l.failed, State: l.status(now)})
+				Submissions: l.submissions, Pending: len(l.subs), Failed: l.failed, State: l.status(now),
+				Email: l.gate.email, CodesSent: l.gate.sent, CodeFailures: l.gate.failures})
 		}
 	}
 	slices.SortFunc(out, func(a, b RequestLinkInfo) int { return bytes.Compare(a.ID[:], b.ID[:]) })
@@ -213,18 +228,35 @@ func (s *Server) requestAccess(id logs.ID, access []byte) (*requestLink, error) 
 	return l, nil
 }
 
-// OpenRequestLink is the submitter page's fetch; any session (also an anonymous one) may call it.
-func (c *Session) OpenRequestLink(_ context.Context, id logs.ID, access []byte) (terms, blob []byte, err error) {
+// requestGate is MC-6 for a request after the access check; the fifth wrong code ends it.
+func (s *Server) requestGate(l *requestLink, id logs.ID, code string) error {
+	now := s.now()
+	err := l.gate.check(id, code, now)
+	if l.gate.locked() {
+		l.end(now)
+	}
+	return err
+}
+
+// OpenRequestLink is the submitter page's fetch; any session (also an anonymous one) may call it. code is the mailed
+// code of a request with email (spec/18 MC-6), "" otherwise; the right one is extended for the submission (MC-7).
+func (c *Session) OpenRequestLink(_ context.Context, id logs.ID, access []byte, code string) (terms, blob []byte, err error) {
 	defer c.lock()()
 	l, err := c.s.requestAccess(id, access)
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := c.s.requestGate(l, id, code); err != nil {
+		return nil, nil, err
+	}
+	if l.gate.email {
+		l.gate.until = l.gate.issued + CodeFormLifetime
+	}
 	return bytes.Clone(l.terms), bytes.Clone(l.blob), nil
 }
 
-// SubmitRequestLink stores a submission; the last allowed one ends the request.
-func (c *Session) SubmitRequestLink(_ context.Context, id logs.ID, access, enc, ct []byte) error {
+// SubmitRequestLink stores a submission; the last allowed one ends the request. code as for the open; it is used.
+func (c *Session) SubmitRequestLink(_ context.Context, id logs.ID, access []byte, code string, enc, ct []byte) error {
 	defer c.lock()()
 	if len(enc) != requestlink.EncSize || len(ct) < requestlink.MinCiphertext || len(ct) > requestlink.MaxCiphertext {
 		return sync.ErrInvalid
@@ -233,11 +265,29 @@ func (c *Session) SubmitRequestLink(_ context.Context, id logs.ID, access, enc, 
 	if err != nil {
 		return err
 	}
+	if err := c.s.requestGate(l, id, code); err != nil {
+		return err
+	}
+	l.gate.codeHash = nil
 	now := c.s.now()
 	l.submissions++
 	l.subs = append(l.subs, RequestSubmission{Seq: l.submissions, Received: now, Enc: bytes.Clone(enc), Ct: bytes.Clone(ct)})
 	if l.submissions >= l.max {
 		l.end(now)
+	}
+	c.s.write()
+	return nil
+}
+
+// SendRequestLinkCode is the code request of a request with email (spec/18 MC-5); any session may call it.
+func (c *Session) SendRequestLinkCode(_ context.Context, id logs.ID, access, mailKey []byte) error {
+	defer c.lock()()
+	l, err := c.s.requestAccess(id, access)
+	if err != nil {
+		return err
+	}
+	if err := c.s.sendCode(&l.gate, l.owner, mailconfirm.KindRequest, id, mailKey); err != nil {
+		return err
 	}
 	c.s.write()
 	return nil

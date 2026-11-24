@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/WayneNani/symbolon/core/mailconfirm"
 )
 
 type vectorFile struct {
@@ -107,7 +109,22 @@ func openVector(t *testing.T, in, out map[string]string) (Content, error) {
 				t.Fatal("password key", err)
 			}
 		}
+		if out["mail_key"] != "" {
+			checkMail(t, o.MailKey(), l.ID, out)
+		}
 	}
 	c, _, err := o.Open(unhex(t, in["meta"]), unhex(t, in["blob"]))
 	return c, err
+}
+
+// checkMail checks K_mail and that the sealed address of the vector opens to the stated address (18 MC-2, MC-4).
+func checkMail(t *testing.T, mailKey []byte, id [IDSize]byte, out map[string]string) {
+	t.Helper()
+	if !bytes.Equal(mailKey, unhex(t, out["mail_key"])) {
+		t.Fatal("mail key")
+	}
+	a, err := mailconfirm.Open(mailKey, mailconfirm.KindShare, id, unhex(t, out["mail"]))
+	if err != nil || a != out["address"] {
+		t.Fatal("sealed address", err)
+	}
 }

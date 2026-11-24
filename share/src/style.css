@@ -52,6 +52,8 @@ button {
   align-self: flex-start;
 }
 button:disabled { opacity: 0.6; cursor: wait; }
+form > button[type="button"] { background: transparent; color: var(--accent); }
+#code { max-width: 12ch; letter-spacing: 0.2em; }
 .actions button { background: transparent; color: var(--accent); padding: 0.25rem 0.75rem; margin-left: 0.5rem; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 dl { margin: 0 0 1rem; border-top: 1px solid var(--line); }

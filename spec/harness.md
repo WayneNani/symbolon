@@ -61,6 +61,10 @@ create, revoke and open calls (`OpCreateShareLink`, `OpRevokeShareLink`, `OpOpen
 Request links (18) likewise: `harness.Server.RequestLinks(client, account)` gives create, revoke, open, submit,
 inbox and delete (`OpCreateRequestLink` … `OpDeleteRequestSubmission`); open returns `[terms, blob]`, submit sends
 `[enc, ct]`, the inbox returns `[state, enc₁, ct₁, …]` (`TestRule_M3_RequestLink`).
+Email confirmation (18 §10): `CreateWithMail` adds the sealed address to the create payload, `SendCode`
+(`OpSendShareLinkCode`, `OpSendRequestLinkCode`) carries `[mail_key]`, `OpenWithCode`/`SubmitWithCode` pass the code;
+memserver plays the honest server and mailer and keeps the sent mails (`Server.Mails`) for the tests
+(`TestRule_MC_ReleaseWithoutCode`, `TestAttack_MC_CodeBruteForce`, `TestAttack_MC_MailBombing`).
 
 ## Assertions
 

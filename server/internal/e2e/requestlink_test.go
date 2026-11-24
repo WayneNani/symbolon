@@ -24,7 +24,7 @@ func TestRequestLinkEndToEnd(t *testing.T) {
 		Fields: []requestlink.Field{{Name: "Benutzer"}, {Name: "Passwort", Concealed: true}}, Password: "call me for it",
 		Created: now, Expires: now + 3600, MaxSubmissions: 1, Vault: alice.vault}, owner)
 	ok(t, err)
-	ok(t, alice.s.CreateRequestLink(w.ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State))
+	ok(t, alice.s.CreateRequestLink(w.ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State, nil))
 
 	// The submitter has only the URL and the password.
 	l, err := requestlink.ParseFragment(r.Link.Fragment())
@@ -32,12 +32,12 @@ func TestRequestLinkEndToEnd(t *testing.T) {
 	submitter := w.cl.Anonymous()
 	wrong, err := requestlink.NewSubmitter(l, "call me for its")
 	ok(t, err)
-	if _, _, err := submitter.OpenRequestLink(w.ctx, l.ID, wrong.Access()); !errors.Is(err, sync.ErrForbidden) {
+	if _, _, err := submitter.OpenRequestLink(w.ctx, l.ID, wrong.Access(), ""); !errors.Is(err, sync.ErrForbidden) {
 		t.Fatalf("wrong password: %v", err)
 	}
 	s, err := requestlink.NewSubmitter(l, "call me for it")
 	ok(t, err)
-	terms, blob, err := submitter.OpenRequestLink(w.ctx, l.ID, s.Access())
+	terms, blob, err := submitter.OpenRequestLink(w.ctx, l.ID, s.Access(), "")
 	ok(t, err)
 	_, form, err := s.Open(terms, blob)
 	ok(t, err)
@@ -46,8 +46,8 @@ func TestRequestLinkEndToEnd(t *testing.T) {
 	}
 	enc, ct, err := s.Seal([]string{"admin", "correct horse"})
 	ok(t, err)
-	ok(t, submitter.SubmitRequestLink(w.ctx, l.ID, s.Access(), enc, ct))
-	if err := submitter.SubmitRequestLink(w.ctx, l.ID, s.Access(), enc, ct); !errors.Is(err, sync.ErrNotFound) {
+	ok(t, submitter.SubmitRequestLink(w.ctx, l.ID, s.Access(), "", enc, ct))
+	if err := submitter.SubmitRequestLink(w.ctx, l.ID, s.Access(), "", enc, ct); !errors.Is(err, sync.ErrNotFound) {
 		t.Fatalf("second submission to a one-shot request: %v", err)
 	}
 	links, err := alice.s.ListRequestLinks(w.ctx)

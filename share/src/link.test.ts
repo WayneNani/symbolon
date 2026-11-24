@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decodeBase64url, maxLifetime, parseContent, parseFragment, parseMeta, ShareError, type Link } from './link';
+import { decodeBase64url, maxLifetime, modeOf, parseContent, parseFragment, parseMeta, parseMode, ShareError,
+  type Link } from './link';
 import { encode, type Enc } from './test/helpers';
 
 function b64url(b: Uint8Array): string {
@@ -21,6 +22,15 @@ describe('parseFragment', () => {
     expect(plain.id).toEqual(new Uint8Array(16).fill(5));
     expect(plain.key).toEqual(new Uint8Array(32).fill(9));
     expect(parseFragment(fragment(2)).password).toBe(true);
+    expect(plain.email).toBe(false);
+  });
+  it('parses the email modes (spec/18 MC-1)', () => {
+    expect(parseFragment(fragment(3))).toMatchObject({ password: false, email: true });
+    expect(parseFragment(fragment(4))).toMatchObject({ password: true, email: true });
+    expect(parseFragment(fragment(2))).toMatchObject({ password: true, email: false });
+    expect(modeOf({ password: false })).toBe(1);
+    expect(modeOf({ password: true, email: true })).toBe(4);
+    expect(parseMode(undefined)).toBeNull();
   });
   const good = fragment(1);
   it.each([
@@ -32,7 +42,7 @@ describe('parseFragment', () => {
     ['padding', good.slice(0, -1) + '='],
     ['trailing bits', good.slice(0, -1) + 'B'],
     ['mode 0', fragment(0)],
-    ['mode 3', fragment(3)],
+    ['mode 5', fragment(5)],
   ])('rejects %s', (_, s) => {
     expect(() => parseFragment(s)).toThrow(ShareError);
   });

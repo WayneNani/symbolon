@@ -502,7 +502,8 @@ symbolon share-link create Router                         # alle Felder des Eint
 symbolon share-link create Router --field password --views 3 --expires 2d
 symbolon share-link create Router --field totp             # das TOTP-Secret nur auf ausdrücklichen Wunsch
 echo "PIN 1234" | symbolon share-link create --text --title "Tresor" --password
-symbolon share-link list                                   # Zustand, Abrufe (mit Zeit), Fehlversuche, Ablauf
+symbolon share-link create Router --email jo@example.net   # Empfänger bestätigt die Adresse mit einem Code
+symbolon share-link list                                   # Zustand, Abrufe (mit Zeit), Fehlversuche, Ablauf, E-Mail
 symbolon share-link revoke 3fa2c1d4                        # mindestens 8 Hex-Ziffern der ID aus list
 ```
 
@@ -512,6 +513,12 @@ symbolon share-link revoke 3fa2c1d4                        # mindestens 8 Hex-Zi
 - `--expires` 1m bis 30d (Standard 7d), `--views` 1 bis 100 (Standard 1). Verborgene Felder (Passwörter, Schlüssel,
   Notizen) zeigt die Seite erst nach „Anzeigen“.
 - Nur bestätigte Geräte legen Links an (07 §4).
+- `--email ADRESSE` (optional, spec/18 §10): Der Empfänger muss vor dem Öffnen einen 6-stelligen Code eingeben, den
+  der Server an diese Adresse schickt (jeder Abruf braucht einen neuen Code). Der Server speichert die Adresse nur
+  verschlüsselt mit einem Schlüssel aus dem Link; erst wenn jemand einen Code anfordert, bekommt er den Schlüssel.
+  Den Link nie an dieselbe Adresse schicken, sonst ist die Bestätigung wertlos. Braucht einen Server mit
+  `SYMBOLON_MAIL_CONFIRM=on` und `symbolon-mailer` (`docs/betrieb.md`); sonst bricht `create` mit einer Meldung ab.
+  `list` zeigt je Link, wie viele Codes verschickt und wie viele falsche eingegeben wurden (fünf sperren den Link).
 - **Ehrlich:** Ablauf, Abrufzahl und Widerruf setzt der Server durch. Ein bösartiger Server könnte sie ignorieren,
   käme aber nicht an den Inhalt. Er liefert allerdings auch die Empfängerseite aus; wer misstrauisch ist, vergleicht
   sie mit `share/SHA256SUMS` des Releases.
@@ -527,6 +534,7 @@ Server muss die Einreichungsseite ausliefern und Anfrage-Links eingeschaltet hab
 symbolon request-link create --purpose "Zugang zum Kundenserver web-01" --field Benutzer --field Passwort:secret
 symbolon request-link create --purpose "PIN des Routers" --password --expires 2d   # ein verdecktes Feld „Secret“
 symbolon request-link create --purpose "API-Schlüssel" --field Key:secret --vault team-ops --submissions 3
+symbolon request-link create --purpose "WLAN-Passwort" --email ann@example.org     # mit E-Mail-Bestätigung
 symbolon request-link list                       # Zustand, Einreichungen, offene, Fehlversuche, Ablauf
 symbolon request-link inbox                      # alle offenen Einreichungen, verdeckte Werte maskiert
 symbolon request-link inbox 3fa2c1d4 --reveal    # eine Anfrage, verdeckte Werte sichtbar
@@ -542,6 +550,10 @@ symbolon request-link revoke 3fa2c1d4            # keine weiteren Einreichungen;
   Server.
 - Das optionale Passwort (`--password`) schützt Zweck und Feldnamen vor Leuten, die den Link nur sehen, und
   verhindert Einreichungen ohne Passwort. Lesen kann eine Einreichung in jedem Fall nur dein Konto.
+- `--email ADRESSE` (optional, spec/18 §10): Die Person bestätigt die Adresse mit einem 6-stelligen Code, bevor sie
+  die Anfrage sieht; derselbe Code geht mit der Einreichung mit. Wer die Einreichung geschickt hat, beweist das nicht
+  (der Server setzt die Bestätigung durch); Einreichungen bleiben „unconfirmed“. Voraussetzungen wie bei
+  `share-link create --email`.
 - `inbox` öffnet den Zustand der Anfrage mit dem Kontoschlüssel; jedes Gerät des Kontos kann das. Eine Einreichung,
   die sich nicht öffnen lässt, erscheint als „damaged“ und kann nur verworfen werden; dieselbe Einreichung zweimal
   (vom Server wiederholt) erscheint als „duplicate“.

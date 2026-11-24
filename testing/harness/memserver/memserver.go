@@ -163,6 +163,10 @@ type Server struct {
 	// push subscriptions (push.go)
 	pushOrigins []string
 	push        map[pushKey]sync.PushSubscription
+	// email confirmation (mail.go)
+	noMail   bool
+	mails    []Mail
+	mailJobs []mailJob
 }
 
 // New returns an empty server with the given clock (seconds).
@@ -806,6 +810,7 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 		c.owners[m] = a
 	}
 	c.reqLinks = cloneRequests(s.reqLinks)
+	c.noMail, c.mails, c.mailJobs = s.noMail, slices.Clone(s.mails), slices.Clone(s.mailJobs)
 	c.access = append([]AccessRecord(nil), s.access...)
 	for id, d := range s.deleted {
 		c.deleted[id] = d

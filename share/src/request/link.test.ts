@@ -24,6 +24,11 @@ function form(patch: Record<string, Enc> = {}): Record<string, Enc> {
 }
 
 describe('parseFragment', () => {
+  it('accepts the email modes (spec/18 MC-1)', () => {
+    expect(parseFragment(fragment(3))).toMatchObject({ password: false, email: true });
+    expect(parseFragment(fragment(4))).toMatchObject({ password: true, email: true });
+  });
+
   it('accepts both modes', () => {
     expect(parseFragment(fragment(1)).password).toBe(false);
     const l = parseFragment(fragment(2));
@@ -39,7 +44,7 @@ describe('parseFragment', () => {
     ['long', fragment(1) + 'A'],
     ['invalid character', '!' + fragment(1).slice(1)],
     ['mode 0', fragment(0)],
-    ['mode 3', fragment(3)],
+    ['mode 5', fragment(5)],
   ])('rejects %s', (_, f) => {
     expect(() => parseFragment(f)).toThrow(expect.objectContaining({ failure: 'link' }) as Error);
   });

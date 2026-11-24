@@ -296,7 +296,8 @@ func codeOf(err error) error {
 		sync.ErrConflict: connect.CodeAborted, sync.ErrSequence: connect.CodeFailedPrecondition,
 		sync.ErrNotFound: connect.CodeNotFound, sync.ErrForbidden: connect.CodePermissionDenied,
 		sync.ErrRateLimited: connect.CodeResourceExhausted, sync.ErrTooLarge: connect.CodeInvalidArgument,
-		sync.ErrInvalid: connect.CodeInvalidArgument,
+		sync.ErrInvalid: connect.CodeInvalidArgument, memserver.ErrCode: connect.CodeUnauthenticated,
+		memserver.ErrNoMail: connect.CodeFailedPrecondition,
 	} {
 		if errors.Is(err, target) {
 			return connect.NewError(code, errors.New("refused"))

@@ -1,0 +1,11 @@
+# Network with a route out for the optional mailer only (docs/betrieb.md "E-Mail-Bestätigung"). Restrict it on the
+# host to the SMTP submission server (nftables example in docs/betrieb.md); no other container joins it.
+
+[Unit]
+Description=Symbolon mailer egress (SMTP submission only)
+
+[Network]
+NetworkName=symbolon-mail
+Subnet=10.89.251.0/29
+Gateway=10.89.251.1
+IPv6=false

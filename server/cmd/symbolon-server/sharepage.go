@@ -51,6 +51,8 @@ type sharePage struct {
 	sums []string
 	// request is set when the submitter page is loaded (request links on).
 	request bool
+	// mail is set when email confirmation is on (spec/18 MC-16): the CSPs then list the code procedures.
+	mail bool
 }
 
 var errPageFile = errors.New("share page: file too large")
@@ -97,6 +99,14 @@ func (p *sharePage) requests() bool {
 	return p.request
 }
 
+// mailConfirm reports whether email confirmation is on; a nil page means off.
+func (p *sharePage) mailConfirm() bool {
+	if p == nil {
+		return false
+	}
+	return p.mail
+}
+
 // paths returns the served paths: the share page's and, with request links, the submitter page's.
 func (p *sharePage) paths() []string {
 	var out []string
@@ -111,29 +121,41 @@ func (p *sharePage) paths() []string {
 	return out
 }
 
-// purger returns the periodic purge: share links and, with request links, request links (SL-13, RL-13).
+// purger returns the periodic purge: share links and, with request links, request links (SL-13, RL-13), and with
+// email confirmation the mail queue (MC-9).
 func (p *sharePage) purger(st *store.Store) func(context.Context) (int, error) {
-	if !p.request {
-		return st.PurgeShareLinks
+	purges := []func(context.Context) (int, error){st.PurgeShareLinks}
+	if p.request {
+		purges = append(purges, st.PurgeRequestLinks)
+	}
+	if p.mail {
+		purges = append(purges, st.PurgeMailJobs)
 	}
 	return func(ctx context.Context) (int, error) {
-		n, err := st.PurgeShareLinks(ctx)
-		if err != nil {
-			return n, err
+		total := 0
+		for _, purge := range purges {
+			n, err := purge(ctx)
+			total += n
+			if err != nil {
+				return total, err
+			}
 		}
-		m, err := st.PurgeRequestLinks(ctx)
-		return n + m, err
+		return total, nil
 	}
 }
 
-// pageCSP is the Content-Security-Policy of the page (SL-18): its own script and stylesheet, one fetch endpoint,
-// nothing else, Trusted Types without a policy.
-func pageCSP(origin string) string {
+// pageCSP is the Content-Security-Policy of the page (SL-18): its own script and stylesheet, one fetch endpoint
+// (two with email confirmation, MC-16), nothing else, Trusted Types without a policy.
+func pageCSP(origin string, mail bool) string {
+	connect := origin + api.OpenShareLinkProcedure
+	if mail {
+		connect += " " + origin + api.SendShareLinkCodeProcedure
+	}
 	return strings.Join([]string{
 		"default-src 'none'",
 		"script-src " + origin + "/share/share.js",
 		"style-src " + origin + "/share/share.css",
-		"connect-src " + origin + api.OpenShareLinkProcedure,
+		"connect-src " + connect,
 		"img-src 'none'",
 		"font-src 'none'",
 		"object-src 'none'",
@@ -146,13 +168,17 @@ func pageCSP(origin string) string {
 }
 
 // requestCSP is the Content-Security-Policy of the submitter page (RL-18): as pageCSP with its own script,
-// stylesheet and exactly the two request-link procedures.
-func requestCSP(origin string) string {
+// stylesheet and exactly the two request-link procedures (three with email confirmation, MC-16).
+func requestCSP(origin string, mail bool) string {
+	connect := origin + api.OpenRequestLinkProcedure + " " + origin + api.SubmitRequestLinkProcedure
+	if mail {
+		connect += " " + origin + api.SendRequestLinkCodeProcedure
+	}
 	return strings.Join([]string{
 		"default-src 'none'",
 		"script-src " + origin + "/request/request.js",
 		"style-src " + origin + "/request/request.css",
-		"connect-src " + origin + api.OpenRequestLinkProcedure + " " + origin + api.SubmitRequestLinkProcedure,
+		"connect-src " + connect,
 		"img-src 'none'",
 		"font-src 'none'",
 		"object-src 'none'",
@@ -176,9 +202,9 @@ const (
 // handler serves one file of a page with the security headers of SL-18 (share page) or RL-18 (submitter page).
 func (p *sharePage) handler(path, origin string) http.Handler {
 	f := p.files[path]
-	csp, perms := pageCSP(origin), sharePermissions
+	csp, perms := pageCSP(origin, p.mail), sharePermissions
 	if strings.HasPrefix(path, "/request/") {
-		csp, perms = requestCSP(origin), requestPermissions
+		csp, perms = requestCSP(origin, p.mail), requestPermissions
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		h := w.Header()

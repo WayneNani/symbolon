@@ -56,6 +56,9 @@ const (
 	OpCreateShareLink Op = "CreateShareLink"
 	OpRevokeShareLink Op = "RevokeShareLink"
 	OpOpenShareLink   Op = "OpenShareLink"
+	// Email confirmation (spec/18 §10): the code requests of both link kinds.
+	OpSendShareLinkCode   Op = "SendShareLinkCode"
+	OpSendRequestLinkCode Op = "SendRequestLinkCode"
 	// Request links (spec/18): not part of sync.Transport; see Server.RequestLinks.
 	OpCreateRequestLink       Op = "CreateRequestLink"
 	OpRevokeRequestLink       Op = "RevokeRequestLink"
@@ -731,9 +734,10 @@ type ShareLinks struct{ c *client }
 
 // shareLinkStore is what memserver sessions (and routed branches) offer for share links.
 type shareLinkStore interface {
-	CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier []byte) error
+	CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier, mail []byte) error
 	RevokeShareLink(ctx context.Context, id logs.ID) error
-	OpenShareLink(ctx context.Context, id logs.ID, access []byte) (meta, blob []byte, err error)
+	OpenShareLink(ctx context.Context, id logs.ID, access []byte, code string) (meta, blob []byte, err error)
+	SendShareLinkCode(ctx context.Context, id logs.ID, access, mailKey []byte) error
 }
 
 // ShareLinks returns the share-link calls of a named client with a session of account (zero for a recipient).
@@ -754,7 +758,28 @@ func (l *ShareLinks) Create(ctx context.Context, id logs.ID, meta, blob, verifie
 	if len(p.Bytes) != 3 {
 		return nil
 	}
-	return t.CreateShareLink(ctx, id, p.Bytes[0], p.Bytes[1], p.Bytes[2])
+	return t.CreateShareLink(ctx, id, p.Bytes[0], p.Bytes[1], p.Bytes[2], nil)
+}
+
+// CreateWithMail stores a share with email (spec/18 §10); the payload is [meta, blob, verifier, mail].
+func (l *ShareLinks) CreateWithMail(ctx context.Context, id logs.ID, meta, blob, verifier, mail []byte) error {
+	call, t := l.store(OpCreateShareLink, id)
+	p := &Payload{Bytes: [][]byte{meta, blob, verifier, mail}}
+	l.c.edit(call, p)
+	if len(p.Bytes) != 4 {
+		return nil
+	}
+	return t.CreateShareLink(ctx, id, p.Bytes[0], p.Bytes[1], p.Bytes[2], p.Bytes[3])
+}
+
+// SendCode is the recipient's code request (spec/18 MC-5); a mutation that empties the payload [mail_key] drops it.
+func (l *ShareLinks) SendCode(ctx context.Context, id logs.ID, access, mailKey []byte) error {
+	call, t := l.store(OpSendShareLinkCode, id)
+	k, ok := l.c.one(call, mailKey)
+	if !ok {
+		return nil
+	}
+	return t.SendShareLinkCode(ctx, id, access, k)
 }
 
 // Revoke ends a share; a mutation that empties the payload makes the server ignore the revocation.
@@ -768,8 +793,13 @@ func (l *ShareLinks) Revoke(ctx context.Context, id logs.ID) error {
 
 // Open is the recipient's fetch through the mutations.
 func (l *ShareLinks) Open(ctx context.Context, id logs.ID, access []byte) (meta, blob []byte, err error) {
+	return l.OpenWithCode(ctx, id, access, "")
+}
+
+// OpenWithCode is the fetch of a share with email, with the mailed code (spec/18 MC-6).
+func (l *ShareLinks) OpenWithCode(ctx context.Context, id logs.ID, access []byte, code string) (meta, blob []byte, err error) {
 	call, t := l.store(OpOpenShareLink, id)
-	m, b, err := t.OpenShareLink(ctx, id, access)
+	m, b, err := t.OpenShareLink(ctx, id, access, code)
 	if err != nil {
 		return nil, nil, err
 	}

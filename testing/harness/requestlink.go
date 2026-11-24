@@ -16,10 +16,11 @@ type RequestLinks struct{ c *client }
 
 // requestLinkStore is what memserver sessions (and routed branches) offer for request links.
 type requestLinkStore interface {
-	CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state []byte) error
+	CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state, mail []byte) error
 	RevokeRequestLink(ctx context.Context, id logs.ID) error
-	OpenRequestLink(ctx context.Context, id logs.ID, access []byte) (terms, blob []byte, err error)
-	SubmitRequestLink(ctx context.Context, id logs.ID, access, enc, ct []byte) error
+	OpenRequestLink(ctx context.Context, id logs.ID, access []byte, code string) (terms, blob []byte, err error)
+	SubmitRequestLink(ctx context.Context, id logs.ID, access []byte, code string, enc, ct []byte) error
+	SendRequestLinkCode(ctx context.Context, id logs.ID, access, mailKey []byte) error
 	RequestInbox(ctx context.Context, id logs.ID) ([]byte, []memserver.RequestSubmission, error)
 	DeleteRequestSubmission(ctx context.Context, id logs.ID, seq int) error
 }
@@ -50,7 +51,28 @@ func (l *RequestLinks) Create(ctx context.Context, id logs.ID, terms, blob, veri
 	if len(p.Bytes) != 4 {
 		return nil
 	}
-	return t.CreateRequestLink(ctx, id, p.Bytes[0], p.Bytes[1], p.Bytes[2], p.Bytes[3])
+	return t.CreateRequestLink(ctx, id, p.Bytes[0], p.Bytes[1], p.Bytes[2], p.Bytes[3], nil)
+}
+
+// CreateWithMail stores a request with email (spec/18 §10); the payload is [terms, blob, verifier, state, mail].
+func (l *RequestLinks) CreateWithMail(ctx context.Context, id logs.ID, terms, blob, verifier, state, mail []byte) error {
+	call, t := l.store(OpCreateRequestLink, id)
+	p := &Payload{Bytes: [][]byte{terms, blob, verifier, state, mail}}
+	l.c.edit(call, p)
+	if len(p.Bytes) != 5 {
+		return nil
+	}
+	return t.CreateRequestLink(ctx, id, p.Bytes[0], p.Bytes[1], p.Bytes[2], p.Bytes[3], p.Bytes[4])
+}
+
+// SendCode is the submitter's code request (spec/18 MC-5); a mutation that empties the payload [mail_key] drops it.
+func (l *RequestLinks) SendCode(ctx context.Context, id logs.ID, access, mailKey []byte) error {
+	call, t := l.store(OpSendRequestLinkCode, id)
+	k, ok := l.c.one(call, mailKey)
+	if !ok {
+		return nil
+	}
+	return t.SendRequestLinkCode(ctx, id, access, k)
 }
 
 // Revoke ends a request; a mutation that empties the payload makes the server ignore the revocation.
@@ -64,8 +86,13 @@ func (l *RequestLinks) Revoke(ctx context.Context, id logs.ID) error {
 
 // Open is the submitter's fetch through the mutations.
 func (l *RequestLinks) Open(ctx context.Context, id logs.ID, access []byte) (terms, blob []byte, err error) {
+	return l.OpenWithCode(ctx, id, access, "")
+}
+
+// OpenWithCode is the fetch of a request with email, with the mailed code (spec/18 MC-6).
+func (l *RequestLinks) OpenWithCode(ctx context.Context, id logs.ID, access []byte, code string) (terms, blob []byte, err error) {
 	call, t := l.store(OpOpenRequestLink, id)
-	tm, b, err := t.OpenRequestLink(ctx, id, access)
+	tm, b, err := t.OpenRequestLink(ctx, id, access, code)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -78,13 +105,18 @@ func (l *RequestLinks) Open(ctx context.Context, id logs.ID, access []byte) (ter
 
 // Submit sends a submission through the mutations; an emptied payload is dropped (the submitter sees success).
 func (l *RequestLinks) Submit(ctx context.Context, id logs.ID, access, enc, ct []byte) error {
+	return l.SubmitWithCode(ctx, id, access, "", enc, ct)
+}
+
+// SubmitWithCode is the submission of a request with email, with the mailed code (spec/18 MC-6, MC-7).
+func (l *RequestLinks) SubmitWithCode(ctx context.Context, id logs.ID, access []byte, code string, enc, ct []byte) error {
 	call, t := l.store(OpSubmitRequestLink, id)
 	p := &Payload{Bytes: [][]byte{enc, ct}}
 	l.c.edit(call, p)
 	if len(p.Bytes) != 2 {
 		return nil
 	}
-	return t.SubmitRequestLink(ctx, id, access, p.Bytes[0], p.Bytes[1])
+	return t.SubmitRequestLink(ctx, id, access, code, p.Bytes[0], p.Bytes[1])
 }
 
 // Inbox is the requester's read of the stored state and the pending submissions through the mutations.

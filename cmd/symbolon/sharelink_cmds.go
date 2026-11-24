@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base32"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -13,7 +14,9 @@ import (
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/mailconfirm"
 	"github.com/WayneNani/symbolon/core/sharelink"
+	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // Share links to people outside the instance (spec/08, docs/cli.md): create encrypts a copy of an item's fields or
@@ -68,7 +71,7 @@ func parseLifetime(s string) (uint64, error) {
 
 func shareLinkCreate(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "share-link create", "(<item> [--vault V] [--field NAME]... | --text) [--title T] [--expires 7d] "+
-		"[--views 1] [--password] [--"+allowPrivateKeyFlag+"]")
+		"[--views 1] [--password] [--email ADDRESS] [--"+allowPrivateKeyFlag+"]")
 	vault := fs.String("vault", "", "vault of the item (default: the personal vault)")
 	var only multi
 	fs.Var(&only, "field", "share only this field of the item (repeatable; 'totp' shares the TOTP secret)")
@@ -77,6 +80,7 @@ func shareLinkCreate(ctx context.Context, e *env, args []string) error {
 	expires := fs.String("expires", defaultShareLifetime, "lifetime: 1m to 30d (e.g. 2h, 7d)")
 	views := fs.Uint64("views", defaultShareViews, "how often the link may be opened (1 to 100)")
 	password := fs.Bool("password", false, "ask for a password the recipient needs as well (send it on another channel)")
+	email := fs.String("email", "", "the recipient confirms this address with a mailed code (server-enforced, spec/18 §10)")
 	allowKey := fs.Bool(allowPrivateKeyFlag, false, allowPrivateKeyUsage)
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -101,6 +105,10 @@ func shareLinkCreate(ctx context.Context, e *env, args []string) error {
 	}
 	if *text && len(only) > 0 {
 		return usageErr("--field applies to items only")
+	}
+	address, err := linkEmail(*email)
+	if err != nil {
+		return err
 	}
 	pw, err := sharePassword(e, *password)
 	if err != nil {
@@ -135,18 +143,20 @@ func shareLinkCreate(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	now := e.clock()
-	s, err := sharelink.Create(c, sharelink.Options{Password: pw, Created: now, Expires: now + lifetime, MaxViews: *views})
+	s, err := sharelink.Create(c, sharelink.Options{Password: pw, Created: now, Expires: now + lifetime, MaxViews: *views,
+		Email: address})
 	if err != nil {
 		return err
 	}
-	if err := x.conn.CreateShareLink(ctx, s.Link.ID, s.Meta, s.Blob, s.Verifier[:]); err != nil {
-		return err
+	if err := x.conn.CreateShareLink(ctx, s.Link.ID, s.Meta, s.Blob, s.Verifier[:], s.Mail); err != nil {
+		return mailRefused(err, address)
 	}
 	fmt.Fprintln(e.stdout, s.Link.URL(strings.TrimSuffix(x.f.Server, "/")))
 	note := ""
 	if pw != "" {
 		note = "; the recipient also needs the password: send it on another channel (call, SMS)"
 	}
+	note += emailNote(address, "recipient")
 	fmt.Fprintf(e.stderr, "Share link %s: valid until %s, at most %d view(s)%s. The link is shown only now.\n",
 		shortID(s.Link.ID), time.Unix(int64(now+lifetime), 0).UTC().Format(time.RFC3339), *views, note) //nolint:gosec // G115: Unix seconds
 	return nil
@@ -270,14 +280,16 @@ func shareLinkList(ctx context.Context, e *env, args []string) error {
 		fmt.Fprintln(e.stdout, "No share links.")
 		return nil
 	}
-	fmt.Fprintf(e.stdout, "%-12s  %-8s  %-6s  %-6s  %-20s  %s\n", "ID", "STATE", "VIEWS", "FAILED", "EXPIRES", "LAST VIEW")
+	fmt.Fprintf(e.stdout, "%-12s  %-8s  %-6s  %-6s  %-20s  %-20s  %s\n", "ID", "STATE", "VIEWS", "FAILED", "EXPIRES",
+		"LAST VIEW", "EMAIL")
 	for _, l := range links {
 		last := "-"
 		if n := len(l.Views); n > 0 {
 			last = l.Views[n-1].UTC().Format(time.RFC3339)
 		}
-		fmt.Fprintf(e.stdout, "%-12s  %-8s  %-6s  %-6d  %-20s  %s\n", l.ID.String()[:12], l.State,
-			fmt.Sprintf("%d/%d", len(l.Views), l.MaxViews), l.Failed, l.Expires.UTC().Format(time.RFC3339), last)
+		fmt.Fprintf(e.stdout, "%-12s  %-8s  %-6s  %-6d  %-20s  %-20s  %s\n", l.ID.String()[:12], l.State,
+			fmt.Sprintf("%d/%d", len(l.Views), l.MaxViews), l.Failed, l.Expires.UTC().Format(time.RFC3339), last,
+			emailColumn(l.Email, l.CodesSent, l.CodeFailures))
 	}
 	return nil
 }
@@ -322,6 +334,47 @@ func shareLinkRevoke(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintf(e.stdout, "Revoked share link %s. (A server that keeps copies cannot be stopped by this; the link "+
 		"key never left your device.)\n", shortID(found[0]))
 	return nil
+}
+
+// linkEmail checks the address of --email (spec/18 MC-3); "" means no email confirmation.
+func linkEmail(address string) (string, error) {
+	if address == "" {
+		return "", nil
+	}
+	a, err := mailconfirm.NormalizeAddress(strings.TrimSpace(address))
+	if err != nil {
+		return "", usageErr("--email: %q is not an address the mailer accepts (ASCII local@domain)", address)
+	}
+	return a, nil
+}
+
+// mailRefused explains a refused link with email: the server has no email confirmation (FailedPrecondition, MC-16).
+func mailRefused(err error, address string) error {
+	if address == "" {
+		return err
+	}
+	if !errors.Is(err, sync.ErrSequence) {
+		return err
+	}
+	return cliError("the server does not offer email confirmation (SYMBOLON_MAIL_CONFIRM and symbolon-mailer); " +
+		"create the link without --email")
+}
+
+// emailNote is the reminder for a link with email (spec/18 MC-15): the code goes to that mailbox, so the link must
+// travel another way.
+func emailNote(address, who string) string {
+	if address == "" {
+		return ""
+	}
+	return "; the " + who + " must confirm " + address + " with a mailed code: do not send the link to that mailbox"
+}
+
+// emailColumn is the EMAIL column of the lists: "-" or codes sent and wrong codes.
+func emailColumn(email bool, sent, wrong uint32) string {
+	if !email {
+		return "-"
+	}
+	return fmt.Sprintf("%d sent, %d wrong", sent, wrong)
 }
 
 // linkValues returns the values of the fields of a share link.

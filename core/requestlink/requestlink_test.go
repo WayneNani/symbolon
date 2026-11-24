@@ -148,7 +148,7 @@ func TestParseFragmentRejects(t *testing.T) {
 		"carriage return":                   good[:FragmentLen-8] + "\r\r\r\r" + good[FragmentLen-8:FragmentLen-4],
 		"line break decoding without error": "AX" + strings.Repeat("0", FragmentLen-4) + "\r0",
 		"mode 0":                            withMode(0),
-		"mode 3":                            withMode(3),
+		"mode 5":                            withMode(5),
 	}
 	for name, s := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -156,10 +156,13 @@ func TestParseFragmentRejects(t *testing.T) {
 			wantErr(t, err, ErrLink)
 		})
 	}
-	for _, m := range []byte{ModePlain, ModePassword} {
+	for _, m := range []byte{ModePlain, ModePassword, ModeEmail, ModeEmailPassword} {
 		l, err := ParseFragment(withMode(m))
-		if err != nil || l.Password != (m == ModePassword) {
+		if err != nil || l.Password != (m%2 == 0) || l.Email != (m > ModePassword) {
 			t.Fatalf("mode %d: %v", m, err)
+		}
+		if l.Fragment() != withMode(m) {
+			t.Fatalf("mode %d: round trip", m)
 		}
 	}
 }

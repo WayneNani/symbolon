@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/mailconfirm"
 	"github.com/WayneNani/symbolon/core/sharelink"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -34,17 +35,21 @@ type shareLink struct {
 	views    []uint64
 	failed   int
 	revoked  bool
+	gate     gate
 }
 
 // ShareLinkInfo is what the owner sees of a share.
 type ShareLinkInfo struct {
-	ID       logs.ID
-	Created  uint64
-	Expires  uint64
-	MaxViews int
-	Views    []uint64
-	Failed   int
-	State    string
+	ID           logs.ID
+	Created      uint64
+	Expires      uint64
+	MaxViews     int
+	Views        []uint64
+	Failed       int
+	State        string
+	Email        bool
+	CodesSent    int
+	CodeFailures int
 }
 
 func (l *shareLink) state(now uint64) string {
@@ -52,6 +57,8 @@ func (l *shareLink) state(now uint64) string {
 	case l.revoked:
 		return "revoked"
 	case l.failed >= MaxShareLinkFailure:
+		return "locked"
+	case l.gate.locked():
 		return "locked"
 	case len(l.views) >= l.maxViews:
 		return "consumed"
@@ -61,8 +68,9 @@ func (l *shareLink) state(now uint64) string {
 	return "active"
 }
 
-// CreateShareLink stores a share of the session's account.
-func (c *Session) CreateShareLink(_ context.Context, id logs.ID, meta, blob, verifier []byte) error {
+// CreateShareLink stores a share of the session's account; mail is the sealed address of a share with email
+// (spec/18 MC-4), nil otherwise.
+func (c *Session) CreateShareLink(_ context.Context, id logs.ID, meta, blob, verifier, mail []byte) error {
 	defer c.lock()()
 	m, err := sharelink.ParseMeta(meta)
 	if err != nil {
@@ -74,6 +82,10 @@ func (c *Session) CreateShareLink(_ context.Context, id logs.ID, meta, blob, ver
 	}
 	if len(verifier) != 32 || len(blob) < sharelink.MinBlob || len(blob) > sharelink.MaxBlob {
 		return sync.ErrInvalid
+	}
+	g, err := c.s.newGate(mail)
+	if err != nil {
+		return err
 	}
 	if _, ok := c.s.links[id]; ok {
 		return sync.ErrConflict
@@ -88,7 +100,7 @@ func (c *Session) CreateShareLink(_ context.Context, id logs.ID, meta, blob, ver
 		return sync.ErrRateLimited
 	}
 	l := &shareLink{owner: c.account, meta: bytes.Clone(meta), blob: bytes.Clone(blob), created: now,
-		expires: m.Expires, maxViews: int(m.MaxViews)} //nolint:gosec // G115: 1…100 (ParseMeta)
+		expires: m.Expires, maxViews: int(m.MaxViews), gate: g} //nolint:gosec // G115: 1…100 (ParseMeta)
 	copy(l.verifier[:], verifier)
 	c.s.links[id] = l
 	c.s.write()
@@ -103,7 +115,8 @@ func (c *Session) ListShareLinks(_ context.Context) ([]ShareLinkInfo, error) {
 	for id, l := range c.s.links {
 		if l.owner == c.account {
 			out = append(out, ShareLinkInfo{ID: id, Created: l.created, Expires: l.expires, MaxViews: l.maxViews,
-				Views: slices.Clone(l.views), Failed: l.failed, State: l.state(now)})
+				Views: slices.Clone(l.views), Failed: l.failed, State: l.state(now), Email: l.gate.email,
+				CodesSent: l.gate.sent, CodeFailures: l.gate.failures})
 		}
 	}
 	slices.SortFunc(out, func(a, b ShareLinkInfo) int { return bytes.Compare(a.ID[:], b.ID[:]) })
@@ -118,31 +131,68 @@ func (c *Session) RevokeShareLink(_ context.Context, id logs.ID) error {
 		return sync.ErrNotFound
 	}
 	l.revoked, l.blob = true, nil
+	l.gate.end()
 	c.s.write()
 	return nil
 }
 
-// OpenShareLink is the recipient's open; any session (also an anonymous one) may call it.
-func (c *Session) OpenShareLink(_ context.Context, id logs.ID, access []byte) (meta, blob []byte, err error) {
-	defer c.lock()()
-	l, ok := c.s.links[id]
-	now := c.s.now()
+// shareAccess checks the access secret of an open share (SL-11, SL-12): gone is ErrNotFound, a wrong secret is
+// counted and ErrForbidden.
+func (s *Server) shareAccess(id logs.ID, access []byte) (*shareLink, error) {
+	l, ok := s.links[id]
+	now := s.now()
 	if !ok || l.blob == nil || l.expires <= now {
-		return nil, nil, sync.ErrNotFound
+		return nil, sync.ErrNotFound
 	}
 	v := sharelink.Verifier(access)
 	if subtle.ConstantTimeCompare(v[:], l.verifier[:]) != 1 {
 		l.failed++
 		if l.failed >= MaxShareLinkFailure {
 			l.blob = nil
+			l.gate.end()
 		}
-		return nil, nil, sync.ErrForbidden
+		return nil, sync.ErrForbidden
 	}
+	return l, nil
+}
+
+// OpenShareLink is the recipient's open; any session (also an anonymous one) may call it. code is the mailed code of
+// a share with email (spec/18 MC-6), "" otherwise; a successful open uses it (MC-7).
+func (c *Session) OpenShareLink(_ context.Context, id logs.ID, access []byte, code string) (meta, blob []byte, err error) {
+	defer c.lock()()
+	l, err := c.s.shareAccess(id, access)
+	if err != nil {
+		return nil, nil, err
+	}
+	now := c.s.now()
+	if err := l.gate.check(id, code, now); err != nil {
+		if l.gate.locked() {
+			l.blob = nil
+			l.gate.end()
+		}
+		return nil, nil, err
+	}
+	l.gate.codeHash = nil
 	l.views = append(l.views, now)
 	meta, blob = bytes.Clone(l.meta), l.blob
 	if len(l.views) >= l.maxViews {
 		l.blob = nil
+		l.gate.end()
 	}
 	c.s.write()
 	return meta, blob, nil
+}
+
+// SendShareLinkCode is the code request of a share with email (spec/18 MC-5); any session may call it.
+func (c *Session) SendShareLinkCode(_ context.Context, id logs.ID, access, mailKey []byte) error {
+	defer c.lock()()
+	l, err := c.s.shareAccess(id, access)
+	if err != nil {
+		return err
+	}
+	if err := c.s.sendCode(&l.gate, l.owner, mailconfirm.KindShare, id, mailKey); err != nil {
+		return err
+	}
+	c.s.write()
+	return nil
 }

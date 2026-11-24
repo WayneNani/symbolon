@@ -24,6 +24,10 @@ type RequestLinkInfo struct {
 	Pending        uint32
 	Failed         uint32
 	State          string
+	// Email confirmation (spec/18 §10): whether the request has it, codes sent, wrong codes tried.
+	Email        bool
+	CodesSent    uint32
+	CodeFailures uint32
 }
 
 // RequestSubmission is one pending submission as the server stores it.
@@ -43,10 +47,11 @@ var requestStates = map[symbolonv1.RequestLinkState]string{
 	symbolonv1.RequestLinkState_REQUEST_LINK_STATE_LOCKED:  "locked",
 }
 
-// CreateRequestLink stores a request of the own account (core/requestlink.Request).
-func (s *Session) CreateRequestLink(ctx context.Context, id sync.ID, terms, blob, verifier, state []byte) error {
+// CreateRequestLink stores a request of the own account (core/requestlink.Request); mail is the sealed address of a
+// request with email, nil otherwise (as CreateShareLink).
+func (s *Session) CreateRequestLink(ctx context.Context, id sync.ID, terms, blob, verifier, state, mail []byte) error {
 	_, err := unary(ctx, s, s.svc.reqs.CreateRequestLink, &symbolonv1.CreateRequestLinkRequest{Id: id[:], Terms: terms,
-		Blob: blob, Verifier: verifier, State: state})
+		Blob: blob, Verifier: verifier, State: state, Mail: mail})
 	return err
 }
 
@@ -72,7 +77,8 @@ func (s *Session) ListRequestLinks(ctx context.Context) ([]RequestLinkInfo, erro
 			}
 			out = append(out, RequestLinkInfo{ID: id, Created: l.GetCreatedAt().AsTime(), Expires: l.GetExpiresAt().AsTime(),
 				MaxSubmissions: l.GetMaxSubmissions(), Submissions: l.GetSubmissions(), Pending: l.GetPending(),
-				Failed: l.GetFailedAttempts(), State: state})
+				Failed: l.GetFailedAttempts(), State: state, Email: l.GetEmail(), CodesSent: l.GetCodesSent(),
+				CodeFailures: l.GetCodeFailures()})
 			next = l.GetId()
 		}
 		again, err := more(res.GetHasMore(), len(res.GetLinks()), string(next) > string(after))
@@ -115,18 +121,27 @@ func (s *Session) RevokeRequestLink(ctx context.Context, id sync.ID) error {
 }
 
 // OpenRequestLink is the submitter's fetch (works without a session, Client.Anonymous): terms and sealed form for
-// core/requestlink.Submitter.Open. A wrong access secret is sync.ErrForbidden, a request that is gone sync.ErrNotFound.
-func (s *Session) OpenRequestLink(ctx context.Context, id sync.ID, access []byte) (terms, blob []byte, err error) {
-	res, err := unary(ctx, s, s.svc.reqs.OpenRequestLink, &symbolonv1.OpenRequestLinkRequest{Id: id[:], Access: access})
+// core/requestlink.Submitter.Open. code is the mailed code of a request with email ("" otherwise). A wrong access
+// secret is sync.ErrForbidden, a request that is gone sync.ErrNotFound, a missing or wrong code ErrUnauthenticated.
+func (s *Session) OpenRequestLink(ctx context.Context, id sync.ID, access []byte, code string) (terms, blob []byte, err error) {
+	res, err := unary(ctx, s, s.svc.reqs.OpenRequestLink, &symbolonv1.OpenRequestLinkRequest{Id: id[:], Access: access,
+		Code: code})
 	if err != nil {
 		return nil, nil, err
 	}
 	return res.GetTerms(), res.GetBlob(), nil
 }
 
-// SubmitRequestLink sends one submission (works without a session).
-func (s *Session) SubmitRequestLink(ctx context.Context, id sync.ID, access, enc, ct []byte) error {
+// SubmitRequestLink sends one submission (works without a session); code as for OpenRequestLink.
+func (s *Session) SubmitRequestLink(ctx context.Context, id sync.ID, access []byte, code string, enc, ct []byte) error {
 	_, err := unary(ctx, s, s.svc.reqs.SubmitRequestLink, &symbolonv1.SubmitRequestLinkRequest{Id: id[:], Access: access,
-		Enc: enc, Ct: ct})
+		Code: code, Enc: enc, Ct: ct})
+	return err
+}
+
+// SendRequestLinkCode asks the server to mail a code to the sealed address of a request with email (spec/18 MC-5).
+func (s *Session) SendRequestLinkCode(ctx context.Context, id sync.ID, access, mailKey []byte) error {
+	_, err := unary(ctx, s, s.svc.reqs.SendRequestLinkCode, &symbolonv1.SendRequestLinkCodeRequest{Id: id[:],
+		Access: access, MailKey: mailKey})
 	return err
 }

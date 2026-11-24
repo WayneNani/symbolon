@@ -18,6 +18,7 @@ Stand: AP 1.8 (Betrieb und Server-Härtung) und die Release-Teile von AP 1.10 (R
 | Datei | Zweck |
 |---|---|
 | `server/deploy/Containerfile` | Image: zwei statische Binaries auf `distroless/static` (CA-Zertifikate, keine Shell), uid 65532 |
+| `server/deploy/Containerfile.mailer` | optionales Image des Mailers der E-Mail-Bestätigung: nur `symbolon-mailer`, ebenso gebaut |
 | `server/deploy/quadlet/` | Variante A: Podman-Quadlet-Units (Netz, Volume, Postgres, Server, Migration) und `pg_hba.conf` |
 | `server/deploy/Containerfile.icons`, `server/deploy/quadlet/symbolon-icons.*` | optionaler Icon-Dienst `symbolon-icons` (spec/19): eigenes Image, eigenes Netz mit Ausgang nur über HTTPS |
 | `server/deploy/systemd/` | Variante B: Binary unter systemd-Sandbox, Migration, Health-Check-Timer |
@@ -197,6 +198,83 @@ Caddy darf für `/share/` keine eigenen Header setzen, die die CSP lockern, und 
 protokollieren (die Share-ID steckt im Body von `OpenShareLink`, nie in der URL). Abgelaufene Freigaben löscht der
 Server selbst (alle 5 Minuten und bei jeder Anfrage an den Dienst). Das Container-Image enthält die Seite noch nicht
 (OI-52).
+
+**E-Mail-Bestätigung (optional, spec/18 §10).** Standardmäßig aus und nur zusammen mit Freigabe- oder
+Anfrage-Links sinnvoll. Wer einen Link erstellt, kann eine E-Mail-Adresse angeben (`--email`); der Empfänger bekommt
+beim Öffnen einen 6-stelligen Code an diese Adresse und muss ihn eingeben. Das hält Leute ab, die nur den Link
+gefunden haben, wenn der Server ehrlich ist; am Schutz des Inhalts ändert es nichts (der Server setzt die Bestätigung
+durch wie den Ablauf). Der API-Server verschickt **keine** Mail und bekommt keinen Weg nach außen: Ein eigener Dienst
+`symbolon-mailer` (eigenes Image, eigener Container, eigene Datenbankrolle) liest die Warteschlange und spricht als
+einziger mit einem SMTP-Server.
+
+1. Rolle anlegen (vor `symbolon-migrate`, dann vergibt Migration 00020 die Rechte selbst):
+   ```
+   create role app_mailer login nosuperuser nocreatedb nocreaterole nobypassrls;
+   alter role app_mailer set statement_timeout = '5s';
+   alter role app_mailer set lock_timeout = '2s';
+   alter role app_mailer set idle_in_transaction_session_timeout = '10s';
+   grant connect on database symbolon to app_mailer;
+   \password app_mailer
+   ```
+   Kommt die Rolle erst nach der Migration dazu, als `app_owner` nachholen:
+   `grant usage on schema app to app_mailer; grant execute on function app.claim_mail(integer),
+   app.mail_result(bigint, text) to app_mailer;`. Mehr darf die Rolle nicht: keine Tabelle, nur diese zwei
+   Funktionen (`invariants_test.go` prüft das).
+2. Secrets: `printf 'symbolon-db:5432:symbolon:app_mailer:%s\n' "$mailer" | podman secret create
+   symbolon-pgpass-mailer -` und das Passwort des Absender-Kontos beim Mail-Provider als
+   `symbolon-smtp-password` (nur der Mailer-Container bekommt es; der API-Server sieht keine SMTP-Zugangsdaten).
+3. Image bauen (`make image-mailer`, `server/deploy/Containerfile.mailer`: nur `symbolon-mailer` auf
+   `distroless/static`), `server/deploy/quadlet/symbolon-mailer.container` und `symbolon-mail.network` nach
+   `/etc/containers/systemd/` kopieren, Image, `SYMBOLON_ORIGIN`, `SYMBOLON_MAILER_FROM`,
+   `SYMBOLON_MAILER_SMTP_HOST`, `…_PORT` und `…_USER` eintragen. `pg_hba.conf` erlaubt `app_mailer` nur von
+   `10.89.250.4`.
+4. Ausgang des Mailers auf den einen SMTP-Server beschränken (nftables, eigene Tabelle, Priorität vor netavark;
+   Adresse und Port des Submission-Servers einsetzen):
+   ```
+   table inet symbolon_mail {
+   	chain forward {
+   		type filter hook forward priority filter - 10; policy accept;
+   		ip saddr 10.89.251.0/29 ip daddr 192.0.2.25 tcp dport 587 accept
+   		ip saddr 10.89.251.0/29 udp dport 53 accept
+   		ip saddr 10.89.251.0/29 ct state established,related accept
+   		ip saddr 10.89.251.0/29 drop
+   	}
+   }
+   ```
+   (DNS nur, wenn der Name nicht per `AddHost=` im Quadlet steht; dann die Zeile streichen.)
+5. Im Quadlet des Servers `Environment=SYMBOLON_MAIL_CONFIRM=on` setzen (braucht `SYMBOLON_SHARE_DIR`), beide
+   Dienste neu starten. Die CSP der Seiten erlaubt dann zusätzlich genau den Code-Endpunkt.
+
+**SMTP:** nur mit TLS. Port 587 mit STARTTLS (muss angeboten werden und klappen, sonst wird nichts gesendet) oder
+465 mit TLS ab dem ersten Byte (`SYMBOLON_MAILER_SMTP_TLS=implicit`), TLS ≥ 1.2, Zertifikat muss zum Host-Namen
+passen (eigene CA: `SYMBOLON_MAILER_SMTP_CA` auf eine PEM-Datei), `AUTH PLAIN` nur im TLS-Kanal. Keine Weiterleitung
+an einen offenen Relay nötig: ein normales Postfach beim eigenen Provider reicht.
+
+**Absender-Domain (DKIM, SPF, DMARC):** `SYMBOLON_MAILER_FROM` ist eine Adresse der eigenen Domain, z. B.
+`symbolon@example.org`. Damit die Codes ankommen und niemand sie fälschen kann:
+- **SPF:** Der TXT-Eintrag von `example.org` nennt den Submission-Server des Providers (z. B.
+  `v=spf1 include:_spf.provider.example ~all`).
+- **DKIM:** Der Provider signiert ausgehende Mails von `example.org`; den öffentlichen Schlüssel als TXT unter
+  `<selector>._domainkey.example.org` veröffentlichen (Anleitung des Providers).
+- **DMARC:** `_dmarc.example.org` mit mindestens `v=DMARC1; p=quarantine; adkim=s; aspf=s`.
+Der Mailer signiert selbst nichts; ohne DKIM landen die Codes oft im Spam.
+
+**Was die Mail enthält:** eine feste Vorlage (deutsch und englisch) mit dem Code, der Gültigkeit (10 Minuten), der
+Adresse des Servers (`SYMBOLON_ORIGIN`) und ob ein Freigabe- oder Anfrage-Link danach gefragt hat. Kein Text von
+Nutzern, kein Link, keine ID: Wer nur das Postfach liest, kann damit nichts öffnen. Absender sollten den Link deshalb
+nie an dasselbe Postfach schicken.
+
+**Grenzen gegen Mail-Bomben:** je Link ein Code pro Minute und höchstens 10, je Konto 20 Codes pro Tag, höchstens 200
+wartende Aufträge, dazu das Rate Limit je Client-Adresse (alles im API-Server und in Postgres); im Mailer selbst je
+Adresse 3 Mails pro Stunde und 10 pro Tag sowie `SYMBOLON_MAILER_PER_HOUR` (Standard 100) insgesamt. Die Mailer-Grenzen
+gelten auch, wenn der API-Server kompromittiert wäre. Fünf falsche Codes sperren einen Link.
+
+**Was wer sieht:** Die Datenbank hält die Adresse nur verschlüsselt (unter einem Schlüssel aus dem Link). Fordert
+jemand einen Code an, liegen verschlüsselte Adresse und Schlüssel bis zum Versand (höchstens 10 Minuten) in
+`app.mail_jobs`; danach löscht der Mailer beide. Ein Backup aus diesem Fenster enthält also die Adresse dieses einen
+Empfängers. Der Mailer und der Mail-Provider sehen Adresse und Code, nie den Inhalt. Der Mailer protokolliert nur
+Zähler, keine Adressen, Codes oder IDs. Ob der Mailer läuft, sieht der Server nicht (OI-177): Wer
+`SYMBOLON_MAIL_CONFIRM=on` setzt, muss den Mailer mitbetreiben.
 
 **Benachrichtigungen ohne Inhalt (optional, spec/17).** Standardmäßig aus; es gibt keinen voreingestellten
 Push-Dienst. Handys mit eingeschalteten Benachrichtigungen bekommen bei neuen Log-Einträgen, Köpfen, Umschlägen,

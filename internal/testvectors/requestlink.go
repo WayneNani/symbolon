@@ -11,6 +11,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/mailconfirm"
 	"github.com/WayneNani/symbolon/core/requestlink"
 )
 
@@ -79,10 +80,27 @@ func submitRequest(c requestCase) (*requestlink.Submitter, requestlink.Form, err
 
 // requestKeys recomputes K_form, A and P of a link from the spec text (18 §4), independently of core/requestlink.
 func requestKeys(l requestlink.Link, password string) (k, a, p []byte) {
-	ikm := bytes.Clone(l.Key)
+	k, a, _, p = requestKeysMail(l, password)
+	return k, a, p
+}
+
+// requestMode is the mode byte of a link (18 §3, MC-1).
+func requestMode(l requestlink.Link) byte {
 	mode := byte(requestlink.ModePlain)
 	if l.Password {
 		mode = requestlink.ModePassword
+	}
+	if l.Email {
+		mode += 2
+	}
+	return mode
+}
+
+// requestKeysMail also returns K_mail, the third output of the 96-byte HKDF (18 MC-2).
+func requestKeysMail(l requestlink.Link, password string) (k, a, m, p []byte) {
+	ikm := bytes.Clone(l.Key)
+	mode := requestMode(l)
+	if l.Password {
 		pk, err := crypto.PBKDF2([]byte(password), append(crypto.Label("request-password"), l.ID[:]...),
 			requestlink.Iterations, 32)
 		if err != nil {
@@ -91,11 +109,11 @@ func requestKeys(l requestlink.Link, password string) (k, a, p []byte) {
 		p = pk
 		ikm = append(ikm, pk...)
 	}
-	okm, err := crypto.HKDF(ikm, l.ID[:], append(crypto.Label("request-key"), mode), 64)
+	okm, err := crypto.HKDF(ikm, l.ID[:], append(crypto.Label("request-key"), mode), 96)
 	if err != nil {
 		panic(err)
 	}
-	return okm[:32], okm[32:], p
+	return okm[:32], okm[32:64], okm[64:], p
 }
 
 // requestPin is H(LABEL("request-pin") ‖ H(terms) ‖ H(form)) from the spec text (18 §3).
@@ -107,11 +125,7 @@ func requestPin(terms, form []byte) []byte {
 
 // fragmentOf encodes mode ‖ id ‖ K_link ‖ pin.
 func fragmentOf(l requestlink.Link, pin []byte) string {
-	mode := byte(requestlink.ModePlain)
-	if l.Password {
-		mode = requestlink.ModePassword
-	}
-	b := append([]byte{mode}, l.ID[:]...)
+	b := append([]byte{requestMode(l)}, l.ID[:]...)
 	b = append(append(b, l.Key...), pin...)
 	return base64.RawURLEncoding.EncodeToString(b)
 }
@@ -178,6 +192,31 @@ func genRequestLink(reset func(uint64)) (*File, error) {
 		return nil, err
 	}
 	f.Vectors = append(f.Vectors, neg...)
+	// Email confirmation (18 §10): a request with email and password; mail is the sealed address E, mail_key K_mail.
+	o.Password, o.MaxSubmissions, o.Purpose, o.Email = typed, 1, "Zugang mit E-Mail-Bestätigung", "Jo@Mail.Example.ORG"
+	withMail, err := requestlink.Create(o, owner)
+	if err != nil {
+		return nil, err
+	}
+	v, err := requestVector("with email and password (mode 4)", withMail, vectorPhrase, values, string(fieldsJSON), reset, 102)
+	if err != nil {
+		return nil, err
+	}
+	_, _, mk, _ := requestKeysMail(withMail.Link, vectorPhrase)
+	addr, err := mailconfirm.Open(mk, mailconfirm.KindRequest, withMail.Link.ID, withMail.Mail)
+	if err != nil {
+		return nil, err
+	}
+	v.Output["mail_key"], v.Output["mail"], v.Output["address"] = h(mk), h(withMail.Mail), addr
+	f.Vectors = append(f.Vectors, v)
+	noMail := withMail.Link
+	noMail.Email = false
+	c := requestCase{name: "email bit removed from the fragment", fragment: fragmentOf(noMail, withMail.Link.Pin[:]),
+		password: vectorPhrase, terms: withMail.Terms, blob: withMail.Blob}
+	if _, _, err := submitRequest(c); !errors.Is(err, requestlink.ErrIntegrity) {
+		return nil, fmt.Errorf("%s: %v", c.name, err)
+	}
+	f.Vectors = append(f.Vectors, Vector{Name: c.name, Input: c.input(), Valid: false, Error: "integrity", Rule: "MC-1"})
 	return f, nil
 }
 

@@ -69,7 +69,7 @@ func requestFields(specs []string) []requestlink.Field {
 
 func requestLinkCreate(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "request-link create", "--purpose TEXT [--field NAME[:secret]]... [--vault V] [--expires 7d] "+
-		"[--submissions 1] [--password]")
+		"[--submissions 1] [--password] [--email ADDRESS]")
 	purpose := fs.String("purpose", "", "what you ask for; shown to the submitter")
 	var fields multi
 	fs.Var(&fields, "field", "a field the submitter fills in; NAME:secret masks it (repeatable; default: one secret field)")
@@ -77,6 +77,7 @@ func requestLinkCreate(ctx context.Context, e *env, args []string) error {
 	expires := fs.String("expires", defaultRequestLifetime, "lifetime: 1m to 30d (e.g. 2h, 7d)")
 	limit := fs.Uint64("submissions", defaultRequestSubmissions, "how many submissions the link accepts (1 to 10)")
 	password := fs.Bool("password", false, "ask for a password the submitter needs as well (send it on another channel)")
+	email := fs.String("email", "", "the submitter confirms this address with a mailed code (server-enforced, spec/18 §10)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -97,6 +98,10 @@ func requestLinkCreate(ctx context.Context, e *env, args []string) error {
 	if *limit > requestlink.MaxSubmissions {
 		return usageErr("--submissions must be between 1 and %d", requestlink.MaxSubmissions)
 	}
+	address, err := linkEmail(*email)
+	if err != nil {
+		return err
+	}
 	pw, err := sharePassword(e, *password)
 	if err != nil {
 		return err
@@ -114,19 +119,20 @@ func requestLinkCreate(ctx context.Context, e *env, args []string) error {
 	}
 	now := e.clock()
 	r, err := requestlink.Create(requestlink.Options{Purpose: norm.NFC.String(*purpose), Fields: requestFields(fields),
-		Password: pw, Created: now, Expires: now + lifetime, MaxSubmissions: *limit, Vault: target},
+		Password: pw, Created: now, Expires: now + lifetime, MaxSubmissions: *limit, Vault: target, Email: address},
 		requestlink.Owner{Account: x.d.Log().Account(), AK: x.d.AK(), Epoch: x.d.AKEpoch()})
 	if err != nil {
 		return err
 	}
-	if err := x.conn.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State); err != nil {
-		return err
+	if err := x.conn.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State, r.Mail); err != nil {
+		return mailRefused(err, address)
 	}
 	fmt.Fprintln(e.stdout, r.Link.URL(strings.TrimSuffix(x.f.Server, "/")))
 	note := ""
 	if pw != "" {
 		note = "; the submitter also needs the password: send it on another channel (call, SMS)"
 	}
+	note += emailNote(address, "submitter")
 	fmt.Fprintf(e.stderr, "Request link %s into %s: open until %s, at most %d submission(s)%s. The link is shown only "+
 		"now. Submissions are not authenticated: anyone with the link can send something.\n", shortID(r.Link.ID),
 		x.vaultName(target), time.Unix(int64(now+lifetime), 0).UTC().Format(time.RFC3339), *limit, note) //nolint:gosec // G115: Unix seconds
@@ -154,10 +160,12 @@ func requestLinkList(ctx context.Context, e *env, args []string) error {
 		fmt.Fprintln(e.stdout, "No request links.")
 		return nil
 	}
-	fmt.Fprintf(e.stdout, "%-12s  %-8s  %-9s  %-7s  %-6s  %s\n", "ID", "STATE", "SUBMITTED", "PENDING", "FAILED", "EXPIRES")
+	fmt.Fprintf(e.stdout, "%-12s  %-8s  %-9s  %-7s  %-6s  %-20s  %s\n", "ID", "STATE", "SUBMITTED", "PENDING", "FAILED",
+		"EXPIRES", "EMAIL")
 	for _, l := range links {
-		fmt.Fprintf(e.stdout, "%-12s  %-8s  %-9s  %-7d  %-6d  %s\n", l.ID.String()[:12], l.State,
-			fmt.Sprintf("%d/%d", l.Submissions, l.MaxSubmissions), l.Pending, l.Failed, l.Expires.UTC().Format(time.RFC3339))
+		fmt.Fprintf(e.stdout, "%-12s  %-8s  %-9s  %-7d  %-6d  %-20s  %s\n", l.ID.String()[:12], l.State,
+			fmt.Sprintf("%d/%d", l.Submissions, l.MaxSubmissions), l.Pending, l.Failed, l.Expires.UTC().Format(time.RFC3339),
+			emailColumn(l.Email, l.CodesSent, l.CodeFailures))
 	}
 	return nil
 }

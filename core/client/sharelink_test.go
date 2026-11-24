@@ -30,9 +30,9 @@ func TestShareLinks(t *testing.T) {
 	a := create(t, f, c, "alice")
 	shares := []*sharelink.Share{newShare(t, 1), newShare(t, 2), newShare(t, 1)}
 	for _, s := range shares {
-		ok(t, a.s.CreateShareLink(ctx, s.Link.ID, s.Meta, s.Blob, s.Verifier[:]))
+		ok(t, a.s.CreateShareLink(ctx, s.Link.ID, s.Meta, s.Blob, s.Verifier[:], nil))
 	}
-	is(t, "same id again", a.s.CreateShareLink(ctx, shares[0].Link.ID, shares[0].Meta, shares[0].Blob, shares[0].Verifier[:]),
+	is(t, "same id again", a.s.CreateShareLink(ctx, shares[0].Link.ID, shares[0].Meta, shares[0].Blob, shares[0].Verifier[:], nil),
 		sync.ErrConflict)
 	list, err := a.s.ListShareLinks(ctx)
 	ok(t, err)
@@ -43,18 +43,18 @@ func TestShareLinks(t *testing.T) {
 	o, err := sharelink.NewOpener(shares[1].Link, "")
 	ok(t, err)
 	anon := c.Anonymous()
-	meta, blob, err := anon.OpenShareLink(ctx, shares[1].Link.ID, o.Access())
+	meta, blob, err := anon.OpenShareLink(ctx, shares[1].Link.ID, o.Access(), "")
 	ok(t, err)
 	content, _, err := o.Open(meta, blob)
 	ok(t, err)
 	if content.Fields[0].Value != "v" {
 		t.Fatalf("content %+v", content)
 	}
-	_, _, err = anon.OpenShareLink(ctx, shares[1].Link.ID, make([]byte, 32))
+	_, _, err = anon.OpenShareLink(ctx, shares[1].Link.ID, make([]byte, 32), "")
 	is(t, "wrong access secret", err, sync.ErrForbidden)
 
 	ok(t, a.s.RevokeShareLink(ctx, shares[1].Link.ID))
-	_, _, err = anon.OpenShareLink(ctx, shares[1].Link.ID, o.Access())
+	_, _, err = anon.OpenShareLink(ctx, shares[1].Link.ID, o.Access(), "")
 	is(t, "revoked", err, sync.ErrNotFound)
 	b := create(t, f, c, "bob")
 	is(t, "bob revokes", b.s.RevokeShareLink(ctx, shares[0].Link.ID), sync.ErrNotFound)
@@ -99,11 +99,11 @@ func TestShareLinksMaliciousResponses(t *testing.T) {
 	s := newShare(t, 1)
 	for name, err := range map[string]error{
 		"create": second(f.refuse("/symbolon.v1.ShareLinkService/CreateShareLink", func() (any, error) {
-			return nil, a.s.CreateShareLink(ctx, s.Link.ID, s.Meta, s.Blob, s.Verifier[:])
+			return nil, a.s.CreateShareLink(ctx, s.Link.ID, s.Meta, s.Blob, s.Verifier[:], nil)
 		})),
 		"list": second(f.refuse(list, func() (any, error) { return a.s.ListShareLinks(ctx) })),
 		"open": second(f.refuse("/symbolon.v1.ShareLinkService/OpenShareLink", func() (any, error) {
-			_, _, err := a.s.OpenShareLink(ctx, s.Link.ID, make([]byte, 32))
+			_, _, err := a.s.OpenShareLink(ctx, s.Link.ID, make([]byte, 32), "")
 			return nil, err
 		})),
 	} {

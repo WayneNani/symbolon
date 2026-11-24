@@ -54,6 +54,9 @@ const (
 	// RequestLinkServiceSubmitRequestLinkProcedure is the fully-qualified name of the
 	// RequestLinkService's SubmitRequestLink RPC.
 	RequestLinkServiceSubmitRequestLinkProcedure = "/symbolon.v1.RequestLinkService/SubmitRequestLink"
+	// RequestLinkServiceSendRequestLinkCodeProcedure is the fully-qualified name of the
+	// RequestLinkService's SendRequestLinkCode RPC.
+	RequestLinkServiceSendRequestLinkCodeProcedure = "/symbolon.v1.RequestLinkService/SendRequestLinkCode"
 )
 
 // RequestLinkServiceClient is a client for the symbolon.v1.RequestLinkService service.
@@ -78,6 +81,9 @@ type RequestLinkServiceClient interface {
 	// SubmitRequestLink stores one submission (RL-12); the last allowed one ends the request in the same transaction.
 	// Errors as OpenRequestLink.
 	SubmitRequestLink(context.Context, *connect.Request[v1.SubmitRequestLinkRequest]) (*connect.Response[v1.SubmitRequestLinkResponse], error)
+	// SendRequestLinkCode queues a one-time code for the sealed address of a request with email (spec/18 §10 MC-5).
+	// Errors as SendShareLinkCode. Served only with SYMBOLON_MAIL_CONFIRM=on.
+	SendRequestLinkCode(context.Context, *connect.Request[v1.SendRequestLinkCodeRequest]) (*connect.Response[v1.SendRequestLinkCodeResponse], error)
 }
 
 // NewRequestLinkServiceClient constructs a client for the symbolon.v1.RequestLinkService service.
@@ -133,6 +139,12 @@ func NewRequestLinkServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(requestLinkServiceMethods.ByName("SubmitRequestLink")),
 			connect.WithClientOptions(opts...),
 		),
+		sendRequestLinkCode: connect.NewClient[v1.SendRequestLinkCodeRequest, v1.SendRequestLinkCodeResponse](
+			httpClient,
+			baseURL+RequestLinkServiceSendRequestLinkCodeProcedure,
+			connect.WithSchema(requestLinkServiceMethods.ByName("SendRequestLinkCode")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -145,6 +157,7 @@ type requestLinkServiceClient struct {
 	revokeRequestLink       *connect.Client[v1.RevokeRequestLinkRequest, v1.RevokeRequestLinkResponse]
 	openRequestLink         *connect.Client[v1.OpenRequestLinkRequest, v1.OpenRequestLinkResponse]
 	submitRequestLink       *connect.Client[v1.SubmitRequestLinkRequest, v1.SubmitRequestLinkResponse]
+	sendRequestLinkCode     *connect.Client[v1.SendRequestLinkCodeRequest, v1.SendRequestLinkCodeResponse]
 }
 
 // CreateRequestLink calls symbolon.v1.RequestLinkService.CreateRequestLink.
@@ -182,6 +195,11 @@ func (c *requestLinkServiceClient) SubmitRequestLink(ctx context.Context, req *c
 	return c.submitRequestLink.CallUnary(ctx, req)
 }
 
+// SendRequestLinkCode calls symbolon.v1.RequestLinkService.SendRequestLinkCode.
+func (c *requestLinkServiceClient) SendRequestLinkCode(ctx context.Context, req *connect.Request[v1.SendRequestLinkCodeRequest]) (*connect.Response[v1.SendRequestLinkCodeResponse], error) {
+	return c.sendRequestLinkCode.CallUnary(ctx, req)
+}
+
 // RequestLinkServiceHandler is an implementation of the symbolon.v1.RequestLinkService service.
 type RequestLinkServiceHandler interface {
 	// CreateRequestLink stores a request of the caller's account (RL-10). The server parses the terms strictly and
@@ -204,6 +222,9 @@ type RequestLinkServiceHandler interface {
 	// SubmitRequestLink stores one submission (RL-12); the last allowed one ends the request in the same transaction.
 	// Errors as OpenRequestLink.
 	SubmitRequestLink(context.Context, *connect.Request[v1.SubmitRequestLinkRequest]) (*connect.Response[v1.SubmitRequestLinkResponse], error)
+	// SendRequestLinkCode queues a one-time code for the sealed address of a request with email (spec/18 §10 MC-5).
+	// Errors as SendShareLinkCode. Served only with SYMBOLON_MAIL_CONFIRM=on.
+	SendRequestLinkCode(context.Context, *connect.Request[v1.SendRequestLinkCodeRequest]) (*connect.Response[v1.SendRequestLinkCodeResponse], error)
 }
 
 // NewRequestLinkServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -255,6 +276,12 @@ func NewRequestLinkServiceHandler(svc RequestLinkServiceHandler, opts ...connect
 		connect.WithSchema(requestLinkServiceMethods.ByName("SubmitRequestLink")),
 		connect.WithHandlerOptions(opts...),
 	)
+	requestLinkServiceSendRequestLinkCodeHandler := connect.NewUnaryHandler(
+		RequestLinkServiceSendRequestLinkCodeProcedure,
+		svc.SendRequestLinkCode,
+		connect.WithSchema(requestLinkServiceMethods.ByName("SendRequestLinkCode")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/symbolon.v1.RequestLinkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RequestLinkServiceCreateRequestLinkProcedure:
@@ -271,6 +298,8 @@ func NewRequestLinkServiceHandler(svc RequestLinkServiceHandler, opts ...connect
 			requestLinkServiceOpenRequestLinkHandler.ServeHTTP(w, r)
 		case RequestLinkServiceSubmitRequestLinkProcedure:
 			requestLinkServiceSubmitRequestLinkHandler.ServeHTTP(w, r)
+		case RequestLinkServiceSendRequestLinkCodeProcedure:
+			requestLinkServiceSendRequestLinkCodeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -306,4 +335,8 @@ func (UnimplementedRequestLinkServiceHandler) OpenRequestLink(context.Context, *
 
 func (UnimplementedRequestLinkServiceHandler) SubmitRequestLink(context.Context, *connect.Request[v1.SubmitRequestLinkRequest]) (*connect.Response[v1.SubmitRequestLinkResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.RequestLinkService.SubmitRequestLink is not implemented"))
+}
+
+func (UnimplementedRequestLinkServiceHandler) SendRequestLinkCode(context.Context, *connect.Request[v1.SendRequestLinkCodeRequest]) (*connect.Response[v1.SendRequestLinkCodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.RequestLinkService.SendRequestLinkCode is not implemented"))
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/mailconfirm"
 	"github.com/WayneNani/symbolon/core/sharelink"
 )
 
@@ -101,10 +102,27 @@ var shareRules = map[string]string{
 // shareKeys recomputes K and A of a link from the spec text (08 §3), independently of core/sharelink, so that the
 // generator can seal malformed contents.
 func shareKeys(l sharelink.Link, password string) (k, a []byte, p []byte) {
-	ikm := bytes.Clone(l.Key)
+	k, a, _, p = shareKeysMail(l, password)
+	return k, a, p
+}
+
+// shareMode is the mode byte of a link (08 §2, 18 MC-1).
+func shareMode(l sharelink.Link) byte {
 	mode := byte(sharelink.ModePlain)
 	if l.Password {
 		mode = sharelink.ModePassword
+	}
+	if l.Email {
+		mode += 2
+	}
+	return mode
+}
+
+// shareKeysMail also returns K_mail, the third output of the 96-byte HKDF (18 MC-2).
+func shareKeysMail(l sharelink.Link, password string) (k, a, m, p []byte) {
+	ikm := bytes.Clone(l.Key)
+	mode := shareMode(l)
+	if l.Password {
 		salt := append(crypto.Label("share-password"), l.ID[:]...)
 		pk, err := crypto.PBKDF2([]byte(password), salt, sharelink.Iterations, 32)
 		if err != nil {
@@ -113,11 +131,11 @@ func shareKeys(l sharelink.Link, password string) (k, a []byte, p []byte) {
 		p = pk
 		ikm = append(ikm, pk...)
 	}
-	okm, err := crypto.HKDF(ikm, l.ID[:], append(crypto.Label("share-key"), mode), 64)
+	okm, err := crypto.HKDF(ikm, l.ID[:], append(crypto.Label("share-key"), mode), 96)
 	if err != nil {
 		panic(err)
 	}
-	return okm[:32], okm[32:], p
+	return okm[:32], okm[32:64], okm[64:], p
 }
 
 // shareCase is one share-link vector before it becomes a Vector.
@@ -276,5 +294,44 @@ func genShareLink() (*File, error) {
 		f.Vectors = append(f.Vectors, Vector{Name: c.name, Input: c.input(), Valid: false, Error: shareErrorNames[se],
 			Rule: shareRules[c.name]})
 	}
+	return shareMailVectors(f, content, string(fieldsJSON))
+}
+
+// shareMailVectors adds the email modes (18 §10): a share with email and password, whose outputs add mail_key =
+// K_mail, mail = the sealed address E and address = what E opens to, and the same link with the email bit removed.
+func shareMailVectors(f *File, content sharelink.Content, fieldsJSON string) (*File, error) {
+	o := sharelink.Options{Created: 1_800_000_000, Expires: 1_800_604_800, MaxViews: 2, Password: vectorPhrase,
+		Email: "Jo@Mail.Example.ORG"}
+	s, err := sharelink.Create(content, o)
+	if err != nil {
+		return nil, err
+	}
+	c := shareCase{name: "with email and password (mode 4)", fragment: s.Link.Fragment(), password: vectorPhrase,
+		meta: s.Meta, blob: s.Blob}
+	if _, err := openShare(c); err != nil {
+		return nil, err
+	}
+	k, a, m, p := shareKeysMail(s.Link, vectorPhrase)
+	pt, err := crypto.CAEADGCMOpen(k, "share", s.Meta, s.Blob)
+	if err != nil {
+		return nil, err
+	}
+	addr, err := mailconfirm.Open(m, mailconfirm.KindShare, s.Link.ID, s.Mail)
+	if err != nil {
+		return nil, err
+	}
+	v := sharelink.Verifier(a)
+	f.Vectors = append(f.Vectors, Vector{Name: c.name, Input: c.input(), Valid: true, Output: map[string]string{
+		"key": h(k), "access": h(a), "verifier": h(v[:]), "content": h(pt), "title": content.Title,
+		"fields": fieldsJSON, "id": h(s.Link.ID[:]), "link_key": h(s.Link.Key), "password_key": h(p),
+		"mail_key": h(m), "mail": h(s.Mail), "address": addr}})
+	noMail := s.Link
+	noMail.Email = false
+	n := shareCase{name: "email bit removed from the fragment", fragment: noMail.Fragment(), password: vectorPhrase,
+		meta: s.Meta, blob: s.Blob}
+	if _, err := openShare(n); !errors.Is(err, sharelink.ErrIntegrity) {
+		return nil, fmt.Errorf("%s: %v", n.name, err)
+	}
+	f.Vectors = append(f.Vectors, Vector{Name: n.name, Input: n.input(), Valid: false, Error: "integrity", Rule: "MC-1"})
 	return f, nil
 }

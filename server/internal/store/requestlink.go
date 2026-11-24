@@ -30,6 +30,8 @@ type NewRequestLink struct {
 	State          []byte
 	Expires        time.Time
 	MaxSubmissions int
+	// Mail is the sealed address of a request with email (spec/18 MC-4), nil otherwise.
+	Mail []byte
 }
 
 // RequestLinkInfo is what the owner's list shows of a request: never terms, form, verifier or state.
@@ -42,6 +44,10 @@ type RequestLinkInfo struct {
 	Pending        int
 	Failed         int
 	State          string
+	// Email confirmation (spec/18 MC-9): whether the request has it, codes sent, wrong codes tried.
+	Email        bool
+	CodesSent    int
+	CodeFailures int
 }
 
 // RequestSubmission is one stored submission.
@@ -56,8 +62,8 @@ type RequestSubmission struct {
 // ErrInvalid, an id that exists ErrConflict, more than 32 open or 128 stored requests ErrRateLimited.
 func (s *Store) CreateRequestLink(ctx context.Context, id Identity, l NewRequestLink) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "select app.create_request_link($1, $2, $3, $4, $5, $6, $7)",
-			uid(l.ID), l.Terms, l.Blob, l.Verifier, l.State, l.Expires, l.MaxSubmissions)
+		_, err := tx.Exec(ctx, "select app.create_request_link($1, $2, $3, $4, $5, $6, $7, $8)",
+			uid(l.ID), l.Terms, l.Blob, l.Verifier, l.State, l.Expires, l.MaxSubmissions, l.Mail)
 		return err
 	})
 }
@@ -74,8 +80,9 @@ func (s *Store) ListRequestLinks(ctx context.Context, id Identity, after ID, lim
 		rows, _ := tx.Query(ctx, `
 			select l.id, l.created_at, l.expires_at, l.max_submissions, l.submissions,
 			       (select count(*) from app.request_submissions s where s.request_id = l.id), l.failed_attempts,
+			       l.email, l.codes_sent, l.code_failures,
 			       case when l.revoked_at is not null then 'revoked'
-			            when l.failed_attempts >= 10 then 'locked'
+			            when l.failed_attempts >= 10 or l.code_failures >= 5 then 'locked'
 			            when l.submissions >= l.max_submissions then 'used'
 			            when l.expires_at <= now() then 'expired'
 			            else 'active' end
@@ -86,7 +93,8 @@ func (s *Store) ListRequestLinks(ctx context.Context, id Identity, after ID, lim
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (RequestLinkInfo, error) {
 			var l RequestLinkInfo
 			var u pgtype.UUID
-			err := r.Scan(&u, &l.Created, &l.Expires, &l.MaxSubmissions, &l.Submissions, &l.Pending, &l.Failed, &l.State)
+			err := r.Scan(&u, &l.Created, &l.Expires, &l.MaxSubmissions, &l.Submissions, &l.Pending, &l.Failed,
+				&l.Email, &l.CodesSent, &l.CodeFailures, &l.State)
 			l.ID = u.Bytes
 			return l, err
 		})
@@ -154,46 +162,47 @@ func (s *Store) RevokeRequestLink(ctx context.Context, id Identity, link ID) err
 	})
 }
 
-// requestResult maps the result of the public calls: a wrong access secret is ErrForbidden (counted), a request
-// that is gone, used up, revoked, locked or expired ErrNotFound.
-func requestResult(result string) error {
-	switch result {
-	case "ok":
-		return nil
-	case "denied":
-		return ErrForbidden
-	default:
-		return ErrNotFound
-	}
-}
-
-// OpenRequestLink is the submitter page's anonymous fetch (RL-12). accessHash is H(LABEL("request-access") ‖ A).
-func (s *Store) OpenRequestLink(ctx context.Context, link ID, accessHash []byte) (terms, blob []byte, err error) {
+// OpenRequestLink is the submitter page's anonymous fetch (RL-12, spec/18 MC-6, MC-7). accessHash is
+// H(LABEL("request-access") ‖ A), codeHash H(LABEL("mail-code") ‖ id ‖ code) or nil. Errors as OpenShareLink.
+func (s *Store) OpenRequestLink(ctx context.Context, link ID, accessHash, codeHash []byte) (terms, blob []byte, err error) {
 	var result string
 	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select * from app.open_request_link($1, $2)", uid(link), accessHash).
+		return tx.QueryRow(ctx, "select * from app.open_request_link($1, $2, $3)", uid(link), accessHash, codeHash).
 			Scan(&result, &terms, &blob)
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := requestResult(result); err != nil {
+	if err := linkResult(result); err != nil {
 		return nil, nil, err
 	}
 	return terms, blob, nil
 }
 
-// SubmitRequestLink stores an anonymous submission (RL-12).
-func (s *Store) SubmitRequestLink(ctx context.Context, link ID, accessHash, enc, ct []byte) error {
+// SubmitRequestLink stores an anonymous submission (RL-12); a request with email needs the current code (MC-7).
+func (s *Store) SubmitRequestLink(ctx context.Context, link ID, accessHash, codeHash, enc, ct []byte) error {
 	var result string
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.submit_request_link($1, $2, $3, $4)", uid(link), accessHash, enc, ct).
-			Scan(&result)
+		return tx.QueryRow(ctx, "select app.submit_request_link($1, $2, $3, $4, $5)", uid(link), accessHash, codeHash,
+			enc, ct).Scan(&result)
 	})
 	if err != nil {
 		return err
 	}
-	return requestResult(result)
+	return linkResult(result)
+}
+
+// SendRequestLinkCode is SendShareLinkCode for a request with email (spec/18 MC-5).
+func (s *Store) SendRequestLinkCode(ctx context.Context, link ID, accessHash, mailKey []byte, code string, codeHash []byte) error {
+	var result string
+	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.send_request_link_code($1, $2, $3, $4, $5)", uid(link), accessHash, mailKey,
+			code, codeHash).Scan(&result)
+	})
+	if err != nil {
+		return err
+	}
+	return linkResult(result)
 }
 
 // PurgeRequestLinks runs one bounded purge (RL-13) and returns the number of rows changed.

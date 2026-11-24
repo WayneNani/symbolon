@@ -23,6 +23,10 @@ type ShareLinkInfo struct {
 	Views    []time.Time
 	Failed   uint32
 	State    string
+	// Email confirmation (spec/18 §10): whether the share has it, codes sent, wrong codes tried.
+	Email        bool
+	CodesSent    uint32
+	CodeFailures uint32
 }
 
 // shareStates names the server's states; an unknown value is "unknown".
@@ -34,10 +38,12 @@ var shareStates = map[symbolonv1.ShareLinkState]string{
 	symbolonv1.ShareLinkState_SHARE_LINK_STATE_LOCKED:   "locked",
 }
 
-// CreateShareLink stores a share of the own account: its id, meta, ciphertext and verifier (core/sharelink.Share).
-func (s *Session) CreateShareLink(ctx context.Context, id sync.ID, meta, blob, verifier []byte) error {
+// CreateShareLink stores a share of the own account: its id, meta, ciphertext, verifier and, for a share with email,
+// the sealed address (core/sharelink.Share; nil without email). A server without email confirmation answers a share
+// with email with sync.ErrSequence (FailedPrecondition, spec/18 MC-16).
+func (s *Session) CreateShareLink(ctx context.Context, id sync.ID, meta, blob, verifier, mail []byte) error {
 	_, err := unary(ctx, s, s.svc.links.CreateShareLink, &symbolonv1.CreateShareLinkRequest{Id: id[:], Meta: meta,
-		Blob: blob, Verifier: verifier})
+		Blob: blob, Verifier: verifier, Mail: mail})
 	return err
 }
 
@@ -66,7 +72,8 @@ func (s *Session) ListShareLinks(ctx context.Context) ([]ShareLinkInfo, error) {
 				state = "unknown"
 			}
 			out = append(out, ShareLinkInfo{ID: id, Created: l.GetCreatedAt().AsTime(), Expires: l.GetExpiresAt().AsTime(),
-				MaxViews: l.GetMaxViews(), Views: views, Failed: l.GetFailedAttempts(), State: state})
+				MaxViews: l.GetMaxViews(), Views: views, Failed: l.GetFailedAttempts(), State: state, Email: l.GetEmail(),
+				CodesSent: l.GetCodesSent(), CodeFailures: l.GetCodeFailures()})
 			next = l.GetId()
 		}
 		again, err := more(res.GetHasMore(), len(res.GetLinks()), string(next) > string(after))
@@ -87,12 +94,23 @@ func (s *Session) RevokeShareLink(ctx context.Context, id sync.ID) error {
 }
 
 // OpenShareLink is the recipient's fetch (works without a session, Client.Anonymous): it returns the meta and the
-// ciphertext for core/sharelink.Opener.Open. A wrong access secret is sync.ErrForbidden, a share that is gone
-// sync.ErrNotFound.
-func (s *Session) OpenShareLink(ctx context.Context, id sync.ID, access []byte) (meta, blob []byte, err error) {
-	res, err := unary(ctx, s, s.svc.links.OpenShareLink, &symbolonv1.OpenShareLinkRequest{Id: id[:], Access: access})
+// ciphertext for core/sharelink.Opener.Open. code is the mailed code of a share with email ("" otherwise). A wrong
+// access secret is sync.ErrForbidden, a share that is gone sync.ErrNotFound, a missing or wrong code
+// ErrUnauthenticated (spec/18 MC-6).
+func (s *Session) OpenShareLink(ctx context.Context, id sync.ID, access []byte, code string) (meta, blob []byte, err error) {
+	res, err := unary(ctx, s, s.svc.links.OpenShareLink, &symbolonv1.OpenShareLinkRequest{Id: id[:], Access: access,
+		Code: code})
 	if err != nil {
 		return nil, nil, err
 	}
 	return res.GetMeta(), res.GetBlob(), nil
+}
+
+// SendShareLinkCode asks the server to mail a code to the sealed address of a share with email (works without a
+// session; spec/18 MC-5): access is A, mailKey K_mail (core/sharelink.Opener). Over the limits it is
+// sync.ErrRateLimited.
+func (s *Session) SendShareLinkCode(ctx context.Context, id sync.ID, access, mailKey []byte) error {
+	_, err := unary(ctx, s, s.svc.links.SendShareLinkCode, &symbolonv1.SendShareLinkCodeRequest{Id: id[:],
+		Access: access, MailKey: mailKey})
+	return err
 }

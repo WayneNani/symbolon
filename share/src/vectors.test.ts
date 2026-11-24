@@ -50,6 +50,10 @@ async function openVector(v: Vector): Promise<Content> {
     if (link.password) {
       expect(toHex(await passwordKey(subtle, v.input['password'] ?? '', link.id))).toBe(v.output['password_key']);
     }
+    if (v.output['mail_key'] !== undefined) {
+      expect(link.email).toBe(true);
+      expect(toHex(keys.mail)).toBe(v.output['mail_key']);
+    }
   }
   const meta = fromHex(v.input['meta'] ?? '');
   parseMeta(meta, link);
@@ -63,7 +67,7 @@ async function openVector(v: Vector): Promise<Content> {
 describe('share-link.json', () => {
   const vectors = shareLink.vectors as Vector[];
   it('has positive and negative vectors', () => {
-    expect(vectors.filter((v) => v.valid).length).toBe(2);
+    expect(vectors.filter((v) => v.valid).length).toBe(3);
     expect(vectors.filter((v) => !v.valid).length).toBeGreaterThan(10);
   });
   it.each(vectors.map((v) => [v.name, v] as const))('%s', async (_, v) => {

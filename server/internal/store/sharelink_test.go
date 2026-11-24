@@ -71,13 +71,13 @@ func TestShareLinks(t *testing.T) {
 	}
 
 	// Open: a wrong access secret is counted, the right one returns the share once.
-	_, _, err := w.st.OpenShareLink(w.ctx, one.ID, rnd(32))
+	_, _, err := w.st.OpenShareLink(w.ctx, one.ID, rnd(32), nil)
 	is(t, "wrong access", err, store.ErrForbidden)
-	meta, blob, err := w.st.OpenShareLink(w.ctx, one.ID, access)
+	meta, blob, err := w.st.OpenShareLink(w.ctx, one.ID, access, nil)
 	if err != nil || !bytes.Equal(meta, one.Meta) || !bytes.Equal(blob, one.Blob) {
 		t.Fatalf("open: %v", err)
 	}
-	_, _, err = w.st.OpenShareLink(w.ctx, one.ID, access)
+	_, _, err = w.st.OpenShareLink(w.ctx, one.ID, access, nil)
 	is(t, "second view of a one-view share", err, store.ErrNotFound)
 	if l := w.shareState(alice, one.ID); l.State != store.ShareConsumed || len(l.Views) != 1 || l.Failed != 1 {
 		t.Errorf("consumed share: %+v", l)
@@ -85,25 +85,25 @@ func TestShareLinks(t *testing.T) {
 	if n := w.count("select count(*) from app.share_links where id = $1 and blob is null and verifier is null and ended_at is not null", one.ID); n != 1 {
 		t.Error("ciphertext kept after the last view")
 	}
-	_, _, err = w.st.OpenShareLink(w.ctx, rid(), access)
+	_, _, err = w.st.OpenShareLink(w.ctx, rid(), access, nil)
 	is(t, "unknown share", err, store.ErrNotFound)
 
 	// Three views, then gone.
 	three := newShare(3, access)
 	is(t, "create three", w.st.CreateShareLink(w.ctx, alice.full, three), nil)
 	for i := range 3 {
-		if _, _, err := w.st.OpenShareLink(w.ctx, three.ID, access); err != nil {
+		if _, _, err := w.st.OpenShareLink(w.ctx, three.ID, access, nil); err != nil {
 			t.Fatalf("view %d: %v", i, err)
 		}
 	}
-	_, _, err = w.st.OpenShareLink(w.ctx, three.ID, access)
+	_, _, err = w.st.OpenShareLink(w.ctx, three.ID, access, nil)
 	is(t, "fourth view", err, store.ErrNotFound)
 
 	// Ten wrong access secrets lock the share and delete its ciphertext.
 	locked := newShare(5, access)
 	is(t, "create locked", w.st.CreateShareLink(w.ctx, alice.full, locked), nil)
 	for i := range 10 {
-		_, _, err := w.st.OpenShareLink(w.ctx, locked.ID, rnd(32))
+		_, _, err := w.st.OpenShareLink(w.ctx, locked.ID, rnd(32), nil)
 		is(t, "wrong access", err, store.ErrForbidden)
 		if i == 8 {
 			if l := w.shareState(alice, locked.ID); l.State != store.ShareActive || l.Failed != 9 {
@@ -111,7 +111,7 @@ func TestShareLinks(t *testing.T) {
 			}
 		}
 	}
-	_, _, err = w.st.OpenShareLink(w.ctx, locked.ID, access)
+	_, _, err = w.st.OpenShareLink(w.ctx, locked.ID, access, nil)
 	is(t, "open a locked share", err, store.ErrNotFound)
 	if l := w.shareState(alice, locked.ID); l.State != store.ShareLocked || l.Failed != 10 {
 		t.Errorf("locked share: %+v", l)
@@ -124,7 +124,7 @@ func TestShareLinks(t *testing.T) {
 	is(t, "revoke without account.write", w.st.RevokeShareLink(w.ctx, alice.with(store.AccountRead), rev.ID), store.ErrForbidden)
 	is(t, "revoke", w.st.RevokeShareLink(w.ctx, alice.full, rev.ID), nil)
 	is(t, "revoke again", w.st.RevokeShareLink(w.ctx, alice.full, rev.ID), nil)
-	_, _, err = w.st.OpenShareLink(w.ctx, rev.ID, access)
+	_, _, err = w.st.OpenShareLink(w.ctx, rev.ID, access, nil)
 	is(t, "open a revoked share", err, store.ErrNotFound)
 	if l := w.shareState(alice, rev.ID); l.State != store.ShareRevoked {
 		t.Errorf("revoked share: %+v", l)
@@ -142,7 +142,7 @@ func TestShareLinks(t *testing.T) {
 	if n := w.count("select count(*) from app.share_links where id = $1 and blob is null", exp.ID); n != 1 {
 		t.Error("listing did not purge the expired ciphertext")
 	}
-	_, _, err = w.st.OpenShareLink(w.ctx, exp.ID, access)
+	_, _, err = w.st.OpenShareLink(w.ctx, exp.ID, access, nil)
 	is(t, "open an expired share", err, store.ErrNotFound)
 	if _, err := w.db.Admin.Exec(w.ctx, "update app.share_links set ended_at = now() - interval '31 days' where id = $1", exp.ID); err != nil {
 		t.Fatal(err)
@@ -213,7 +213,7 @@ func TestShareLinkConcurrentOpen(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_, _, results[i] = w.st.OpenShareLink(context.Background(), l.ID, access)
+				_, _, results[i] = w.st.OpenShareLink(context.Background(), l.ID, access, nil)
 			}()
 		}
 		wg.Wait()
@@ -233,7 +233,7 @@ func TestShareLinkStoreFailures(t *testing.T) {
 	w := newWorld(t)
 	ctx, cancel := context.WithCancel(w.ctx)
 	cancel()
-	_, _, err := w.st.OpenShareLink(ctx, rid(), rnd(32))
+	_, _, err := w.st.OpenShareLink(ctx, rid(), rnd(32), nil)
 	fails(t, "open with a cancelled context", err)
 	_, err = w.st.PurgeShareLinks(ctx)
 	fails(t, "purge with a cancelled context", err)

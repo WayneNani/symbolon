@@ -361,6 +361,6 @@ func TestPushRequestSubmission(t *testing.T) {
 	l := newRequest(2, access)
 	is(t, "create", w.st.CreateRequestLink(w.ctx, alice.full, l), nil)
 	w.wantPending("request created")
-	is(t, "submit", w.st.SubmitRequestLink(w.ctx, l.ID, access, rnd(32), rnd(300)), nil)
+	is(t, "submit", w.st.SubmitRequestLink(w.ctx, l.ID, access, nil, rnd(32), rnd(300)), nil)
 	w.wantPending("submission", aPhone)
 }

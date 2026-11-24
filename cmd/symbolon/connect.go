@@ -38,14 +38,15 @@ type Conn interface {
 	GrantMachine(ctx context.Context, vault, machine logs.ID) error
 	// PutMachineEnvelope stores the machine's TK envelope of a vault-log entry.
 	PutMachineEnvelope(ctx context.Context, vault, machine logs.ID, logSeq uint64, envelope []byte) (uint64, error)
-	// CreateShareLink stores a share link of the account (spec/08 §5).
-	CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier []byte) error
+	// CreateShareLink stores a share link of the account (spec/08 §5); mail is the sealed address of a link with
+	// email (spec/18 §10), nil otherwise.
+	CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier, mail []byte) error
 	// ListShareLinks returns the account's share links as the server reports them.
 	ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error)
 	// RevokeShareLink ends a share link of the account at the server.
 	RevokeShareLink(ctx context.Context, id logs.ID) error
-	// CreateRequestLink stores a request link of the account (spec/18 §7).
-	CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state []byte) error
+	// CreateRequestLink stores a request link of the account (spec/18 §7); mail as for CreateShareLink.
+	CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state, mail []byte) error
 	// ListRequestLinks returns the account's request links as the server reports them.
 	ListRequestLinks(ctx context.Context) ([]client.RequestLinkInfo, error)
 	// RequestInbox returns the stored state of a request link and its pending submissions.

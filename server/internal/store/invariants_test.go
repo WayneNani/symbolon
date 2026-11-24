@@ -85,7 +85,13 @@ var invariants = []struct{ name, sql string }{
 		          -- helper, registration of the session's own device, and the notifier's claim and outcome (both
 		          -- only without an account or machine identity)
 		          'push_on_write', 'push_queue_accounts', 'register_push', 'unregister_push', 'claim_push',
-		          'push_result'])
+		          'push_result',
+		          -- email confirmation (spec/18 §10): the shared access check of share links, the code requests and
+		          -- the request-link code check with their own checks and limits, the internal queue insert, the
+		          -- bounded purge, the mailer's claim and outcome (both only without an account or machine identity,
+		          -- executable only by app_mailer), the deletion trigger
+		          'share_access', 'send_share_link_code', 'send_request_link_code', 'request_code', 'queue_mail',
+		          'purge_mail_jobs', 'claim_mail', 'mail_result', 'mail_jobs_forget'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},
@@ -183,10 +189,31 @@ var invariants = []struct{ name, sql string }{
 		                                   ('request_links', 'blob'), ('request_links', 'verifier'),
 		                                   ('request_links', 'state'), ('request_submissions', 'ct'),
 		                                   ('attachment_chunks', 'chunk'), ('push_subscriptions', 'endpoint'),
-		                                   ('push_subscriptions', 'p256dh'), ('push_subscriptions', 'auth')) v (t, c)
+		                                   ('push_subscriptions', 'p256dh'), ('push_subscriptions', 'auth'),
+		                                   ('share_links', 'mail'), ('share_links', 'code_hash'),
+		                                   ('request_links', 'mail'), ('request_links', 'code_hash'),
+		                                   ('mail_jobs', 'sealed'), ('mail_jobs', 'mail_key'), ('mail_jobs', 'code')) v (t, c)
 		 where not exists (select 1 from pg_attribute a
 		                    where a.attrelid = ('app.' || v.t)::regclass and a.attname = v.c
 		                      and col_description(a.attrelid, a.attnum) like 'sensitive:%')`},
+	{"the mailer role is unprivileged, owns nothing and executes exactly the claim and the outcome (spec/18 MC-10)", `
+		select rolname from pg_roles
+		 where rolname = 'app_mailer' and (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb)
+		union all
+		select c.relname from pg_class c join pg_roles r on r.oid = c.relowner where r.rolname = 'app_mailer'
+		union all
+		select c.relname from pg_class c
+		 where c.relnamespace = 'app'::regnamespace and c.relkind in ('r', 'p', 'v')
+		   and (has_table_privilege('app_mailer', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+		        or has_any_column_privilege('app_mailer', c.oid, 'SELECT,INSERT,UPDATE'))
+		union all
+		select p.proname from pg_proc p
+		 where p.pronamespace = 'app'::regnamespace and has_function_privilege('app_mailer', p.oid, 'execute')
+		   and p.proname <> all (array['claim_mail', 'mail_result'])
+		union all
+		select f from unnest(array['claim_mail', 'mail_result']) f
+		 where has_function_privilege('app_rw', ('app.' || f || case f when 'claim_mail' then '(integer)'
+		                                                             else '(bigint, text)' end)::regprocedure, 'execute')`},
 	{"runtime role has statement, lock and idle-in-transaction timeouts (testdb/roles.sql; production too)", `
 		select s from unnest(array['statement_timeout', 'lock_timeout', 'idle_in_transaction_session_timeout']) s
 		 where not exists (select 1 from pg_db_role_setting d, unnest(d.setconfig) c

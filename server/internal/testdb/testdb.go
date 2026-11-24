@@ -29,9 +29,10 @@ var rolesSQL string
 
 // DB is one fresh database.
 type DB struct {
-	AppURL   string        // runtime role app_rw
-	OwnerURL string        // owner role app_owner (migrations, symbolon-admin)
-	Admin    *pgxpool.Pool // superuser, bypasses RLS: seeding and inspection only
+	AppURL    string        // runtime role app_rw
+	OwnerURL  string        // owner role app_owner (migrations, symbolon-admin)
+	MailerURL string        // role app_mailer of the optional mailer (spec/18 MC-10)
+	Admin     *pgxpool.Pool // superuser, bypasses RLS: seeding and inspection only
 }
 
 // New creates and migrates a database, or skips the test when no test cluster is configured.
@@ -40,8 +41,9 @@ func New(t testing.TB) DB {
 	adminURL, name := create(t, "app_owner")
 	ctx := context.Background()
 	db := DB{
-		AppURL:   withDB(t, adminURL, name, "app_rw", "app_rw"),
-		OwnerURL: withDB(t, adminURL, name, "app_owner", "app_owner"),
+		AppURL:    withDB(t, adminURL, name, "app_rw", "app_rw"),
+		OwnerURL:  withDB(t, adminURL, name, "app_owner", "app_owner"),
+		MailerURL: withDB(t, adminURL, name, "app_mailer", "app_mailer"),
 	}
 	if _, err := store.Migrate(ctx, db.OwnerURL, false); err != nil {
 		t.Fatalf("migrate: %v", err)

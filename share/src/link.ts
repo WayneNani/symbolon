@@ -1,11 +1,14 @@
 /**
  * Link format, meta and content of share links (spec/08 §2, §4): the parsing rules SL-5, SL-8 and SL-9, identical
- * to core/sharelink. All parameters are constants of format v1; nothing here is read from the server (SL-2).
+ * to core/sharelink, with the email modes of spec/18 §10 (MC-1). All parameters are constants of format v1; nothing
+ * here is read from the server (SL-2).
  */
 import { decode, exactMap, type Value } from './cbor';
 
 export const modePlain = 0x01;
 export const modePassword = 0x02;
+export const modeEmail = 0x03;
+export const modeEmailPassword = 0x04;
 export const fragmentLength = 66;
 export const maxPassword = 1024;
 export const maxViews = 100;
@@ -31,6 +34,13 @@ export interface Link {
   id: Uint8Array<ArrayBuffer>;
   key: Uint8Array<ArrayBuffer>;
   password: boolean;
+  /** the recipient confirms an email address with a mailed code (spec/18 §10); absent means false. */
+  email?: boolean;
+}
+
+/** modeOf is the mode byte of a link (SL-5, MC-1): the password bit, plus 2 with email. */
+export function modeOf(link: { password: boolean; email?: boolean }): number {
+  return (link.password ? modePassword : modePlain) + (link.email === true ? modeEmail - modePlain : 0);
 }
 
 export interface Meta {
@@ -77,17 +87,25 @@ export function decodeBase64url(s: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** parseMode returns the password and email bits of a mode byte (MC-1); an unknown mode is a broken link. */
+export function parseMode(mode: number | undefined): { password: boolean; email: boolean } | null {
+  if (mode === undefined || mode < modePlain || mode > modeEmailPassword) {
+    return null;
+  }
+  return { password: mode % 2 === 0, email: mode >= modeEmail };
+}
+
 /** parseFragment parses the URL fragment (without "#"): base64url(mode ‖ id ‖ K_link), SL-5. */
 export function parseFragment(fragment: string): Link {
   if (fragment.length !== fragmentLength) {
     throw new ShareError('link');
   }
   const b = decodeBase64url(fragment);
-  const mode = b[0];
-  if (mode !== modePlain && mode !== modePassword) {
+  const bits = parseMode(b[0]);
+  if (bits === null) {
     throw new ShareError('link');
   }
-  return { id: b.slice(1, 17), key: b.slice(17), password: mode === modePassword };
+  return { id: b.slice(1, 17), key: b.slice(17), ...bits };
 }
 
 function uint(v: Value | undefined): number {

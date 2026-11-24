@@ -188,11 +188,11 @@ func (c memConn) PutMachineEnvelope(_ context.Context, vault, m logs.ID, seq uin
 	return uint64(len(c.w.menvs[k])), nil
 }
 
-func (c memConn) CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier []byte) error {
+func (c memConn) CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier, mail []byte) error {
 	if err := c.w.hit(); err != nil {
 		return err
 	}
-	return c.Session.CreateShareLink(ctx, id, meta, blob, verifier)
+	return noMail(c.Session.CreateShareLink(ctx, id, meta, blob, verifier, mail))
 }
 
 func (c memConn) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error) {
@@ -208,7 +208,7 @@ func (c memConn) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, er
 		}
 		out = append(out, client.ShareLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0),
 			Expires: time.Unix(int64(l.Expires), 0), MaxViews: uint32(l.MaxViews), Views: views, Failed: uint32(l.Failed),
-			State: l.State})
+			State: l.State, Email: l.Email, CodesSent: uint32(l.CodesSent), CodeFailures: uint32(l.CodeFailures)})
 	}
 	return out, err
 }
@@ -220,11 +220,11 @@ func (c memConn) RevokeShareLink(ctx context.Context, id logs.ID) error {
 	return c.Session.RevokeShareLink(ctx, id)
 }
 
-func (c memConn) CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state []byte) error {
+func (c memConn) CreateRequestLink(ctx context.Context, id logs.ID, terms, blob, verifier, state, mail []byte) error {
 	if err := c.w.hit(); err != nil {
 		return err
 	}
-	return c.Session.CreateRequestLink(ctx, id, terms, blob, verifier, state)
+	return noMail(c.Session.CreateRequestLink(ctx, id, terms, blob, verifier, state, mail))
 }
 
 func (c memConn) ListRequestLinks(ctx context.Context) ([]client.RequestLinkInfo, error) {
@@ -236,7 +236,8 @@ func (c memConn) ListRequestLinks(ctx context.Context) ([]client.RequestLinkInfo
 	for _, l := range list {
 		out = append(out, client.RequestLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0),
 			Expires: time.Unix(int64(l.Expires), 0), MaxSubmissions: uint32(l.MaxSubmissions),
-			Submissions: uint32(l.Submissions), Pending: uint32(l.Pending), Failed: uint32(l.Failed), State: l.State})
+			Submissions: uint32(l.Submissions), Pending: uint32(l.Pending), Failed: uint32(l.Failed), State: l.State,
+			Email: l.Email, CodesSent: uint32(l.CodesSent), CodeFailures: uint32(l.CodeFailures)})
 	}
 	return out, err
 }
@@ -1126,4 +1127,13 @@ func (w *world) quiet(fn func()) {
 	fn()
 	w.calls, w.failAt, w.saves, w.saveFailAt, w.loads, w.loadFailAt = calls, failAt, saves, saveFailAt, loads, loadFailAt
 	w.reads, w.readFailAt, w.readAlienAt = reads, readFailAt, readAlienAt
+}
+
+// noMail maps memserver's refusal of a link with email to what the client reports for the server's
+// FailedPrecondition (spec/18 MC-16).
+func noMail(err error) error {
+	if errors.Is(err, memserver.ErrNoMail) {
+		return sync.ErrSequence
+	}
+	return err
 }

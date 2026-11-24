@@ -1,0 +1,31 @@
+# Symbolon mailer image (optional; spec/18 §10, docs/betrieb.md "E-Mail-Bestätigung"): symbolon-mailer alone on
+# distroless/static (CA certificates, tzdata, /etc/passwd with uid 65532), nothing else: no shell, no package
+# manager, no libc. Runs as 65532:65532. It listens on nothing; it needs Postgres (role app_mailer) and exactly one
+# SMTP submission server. The API server image does not contain it.
+#
+# Build from the repository root (the build context is the whole module, filtered by .dockerignore):
+#   podman build -f server/deploy/Containerfile.mailer -t symbolon-mailer .
+#
+# Reproducible like the server image: the binary comes from scripts/build-release.sh with the release flags; base
+# images are pinned by multi-arch index digest (the same digests as server/deploy/Containerfile; Renovate updates
+# both). No "# syntax=" line on purpose.
+
+# golang:1.27.4-alpine3.24, multi-arch index digest
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" scripts/build-release.sh /out server/cmd/symbolon-mailer
+
+# Only the binary, for comparison with a release build: --target binaries --output type=local,dest=...
+FROM scratch AS binaries
+COPY --from=build /out/ /
+
+# distroless/static-debian13:nonroot, multi-arch index digest
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931
+COPY --from=build /out/symbolon-mailer /usr/local/bin/
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/symbolon-mailer"]

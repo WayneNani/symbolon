@@ -26,7 +26,7 @@ func (w *world) openLink(url, password string) (sharelink.Content, sharelink.Met
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	meta, blob, err := w.srv.Session(logs.ID{}).OpenShareLink(context.Background(), l.ID, o.Access())
+	meta, blob, err := w.srv.Session(logs.ID{}).OpenShareLink(context.Background(), l.ID, o.Access(), "")
 	if err != nil {
 		return sharelink.Content{}, sharelink.Meta{}, err
 	}
@@ -155,7 +155,7 @@ func TestShareLinkCLIRejects(t *testing.T) {
 		id[0], id[1], id[2], id[3], id[15] = 0xab, 0xcd, 0xef, 0x01, last
 		meta, err := cbor.Marshal(sharelink.Meta{V: 1, ID: id[:], Created: uint64(w.clock), Expires: uint64(w.clock) + 60, MaxViews: 1})
 		noErr(t, err)
-		noErr(t, w.srv.Session(acct).CreateShareLink(context.Background(), id, meta, make([]byte, sharelink.MinBlob), make([]byte, 32)))
+		noErr(t, w.srv.Session(acct).CreateShareLink(context.Background(), id, meta, make([]byte, sharelink.MinBlob), make([]byte, 32), nil))
 	}
 	a.fail("ambiguous", "", "share-link", "revoke", "abcdef01")
 	a.must("", "share-link", "revoke", "abcdef01"+strings.Repeat("0", 22)+"02")

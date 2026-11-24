@@ -33,10 +33,10 @@ func TestRequestLinks(t *testing.T) {
 	a := create(t, f, c, "alice")
 	reqs := []*requestlink.Request{newRequest(t, 1), newRequest(t, 2), newRequest(t, 1)}
 	for _, r := range reqs {
-		ok(t, a.s.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State))
+		ok(t, a.s.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State, nil))
 	}
 	is(t, "same id again", a.s.CreateRequestLink(ctx, reqs[0].Link.ID, reqs[0].Terms, reqs[0].Blob, reqs[0].Verifier[:],
-		reqs[0].State), sync.ErrConflict)
+		reqs[0].State, nil), sync.ErrConflict)
 	list, err := a.s.ListRequestLinks(ctx)
 	ok(t, err)
 	if len(list) != 3 || list[0].State != "active" || list[0].Expires.IsZero() {
@@ -47,16 +47,16 @@ func TestRequestLinks(t *testing.T) {
 	sub, err := requestlink.NewSubmitter(r.Link, "")
 	ok(t, err)
 	anon := c.Anonymous()
-	terms, blob, err := anon.OpenRequestLink(ctx, r.Link.ID, sub.Access())
+	terms, blob, err := anon.OpenRequestLink(ctx, r.Link.ID, sub.Access(), "")
 	ok(t, err)
 	_, _, err = sub.Open(terms, blob)
 	ok(t, err)
 	enc, ct, err := sub.Seal([]string{"v"})
 	ok(t, err)
-	ok(t, anon.SubmitRequestLink(ctx, r.Link.ID, sub.Access(), enc, ct))
-	_, _, err = anon.OpenRequestLink(ctx, r.Link.ID, make([]byte, 32))
+	ok(t, anon.SubmitRequestLink(ctx, r.Link.ID, sub.Access(), "", enc, ct))
+	_, _, err = anon.OpenRequestLink(ctx, r.Link.ID, make([]byte, 32), "")
 	is(t, "wrong access secret", err, sync.ErrForbidden)
-	is(t, "wrong access secret on submit", anon.SubmitRequestLink(ctx, r.Link.ID, make([]byte, 32), enc, ct), sync.ErrForbidden)
+	is(t, "wrong access secret on submit", anon.SubmitRequestLink(ctx, r.Link.ID, make([]byte, 32), "", enc, ct), sync.ErrForbidden)
 
 	state, subs, err := a.s.RequestInbox(ctx, r.Link.ID)
 	ok(t, err)
@@ -67,7 +67,7 @@ func TestRequestLinks(t *testing.T) {
 	ok(t, a.s.DeleteRequestSubmission(ctx, r.Link.ID, 1))
 	is(t, "delete again", a.s.DeleteRequestSubmission(ctx, r.Link.ID, 1), sync.ErrNotFound)
 	ok(t, a.s.RevokeRequestLink(ctx, r.Link.ID))
-	_, _, err = anon.OpenRequestLink(ctx, r.Link.ID, sub.Access())
+	_, _, err = anon.OpenRequestLink(ctx, r.Link.ID, sub.Access(), "")
 	is(t, "revoked", err, sync.ErrNotFound)
 	b := create(t, f, c, "bob")
 	is(t, "bob revokes", b.s.RevokeRequestLink(ctx, reqs[0].Link.ID), sync.ErrNotFound)
@@ -114,7 +114,7 @@ func TestRequestLinksMaliciousResponses(t *testing.T) {
 	r := newRequest(t, 1)
 	for name, err := range map[string]error{
 		"create": second(f.refuse("/symbolon.v1.RequestLinkService/CreateRequestLink", func() (any, error) {
-			return nil, a.s.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State)
+			return nil, a.s.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State, nil)
 		})),
 		"list": second(f.refuse(list, func() (any, error) { return a.s.ListRequestLinks(ctx) })),
 		"inbox": second(f.refuse("/symbolon.v1.RequestLinkService/GetRequestInbox", func() (any, error) {
@@ -122,7 +122,7 @@ func TestRequestLinksMaliciousResponses(t *testing.T) {
 			return nil, err
 		})),
 		"open": second(f.refuse("/symbolon.v1.RequestLinkService/OpenRequestLink", func() (any, error) {
-			_, _, err := a.s.OpenRequestLink(ctx, r.Link.ID, make([]byte, 32))
+			_, _, err := a.s.OpenRequestLink(ctx, r.Link.ID, make([]byte, 32), "")
 			return nil, err
 		})),
 	} {

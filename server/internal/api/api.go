@@ -45,8 +45,11 @@ type Config struct {
 	// RequestLinks mounts RequestLinkService (spec/18). The server enables it only with SYMBOLON_REQUEST_LINKS=on
 	// and the submitter page.
 	RequestLinks bool
-	// ShareOpen additionally limits OpenShareLink, OpenRequestLink and SubmitRequestLink per client address (SL-15,
-	// RL-15). Nil means no extra limit (tests).
+	// MailConfirm accepts links with email confirmation and serves the code requests (spec/18 §10, MC-16;
+	// SYMBOLON_MAIL_CONFIRM=on). The server sends no mail itself: the separate mailer reads the queue.
+	MailConfirm bool
+	// ShareOpen additionally limits OpenShareLink, OpenRequestLink, SubmitRequestLink and the code requests per
+	// client address (SL-15, RL-15, MC-12). Nil means no extra limit (tests).
 	ShareOpen *ratelimit.Limiter
 	// Attachments is the attachment quota per vault and per account (spec/04 AT-8). Zero values mean the defaults.
 	Attachments store.Quota
@@ -62,6 +65,7 @@ type server struct {
 	ttl         time.Duration
 	quota       store.Quota
 	pushOrigins []string
+	mail        bool
 }
 
 // Limits of the transport. A request body is at most auth.MaxBody (an item blob plus framing); a response at most
@@ -76,7 +80,7 @@ const (
 // rules. Paths of no service answer 404.
 func NewHandler(cfg Config) http.Handler {
 	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments,
-		pushOrigins: cfg.PushOrigins}
+		pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm}
 	if s.ttl == 0 {
 		s.ttl = 24 * time.Hour
 	}
@@ -164,11 +168,13 @@ func NewHandler(cfg Config) http.Handler {
 	})
 }
 
-// linkProcedures are the anonymous calls of the link pages that share the per-address limit (SL-15, RL-15).
+// linkProcedures are the anonymous calls of the link pages that share the per-address limit (SL-15, RL-15, MC-12).
 var linkProcedures = map[string]bool{
-	OpenShareLinkProcedure:     true,
-	OpenRequestLinkProcedure:   true,
-	SubmitRequestLinkProcedure: true,
+	OpenShareLinkProcedure:       true,
+	OpenRequestLinkProcedure:     true,
+	SubmitRequestLinkProcedure:   true,
+	SendShareLinkCodeProcedure:   true,
+	SendRequestLinkCodeProcedure: true,
 }
 
 // identity returns the RLS identity of the authenticated caller.

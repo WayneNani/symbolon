@@ -351,8 +351,8 @@ over another channel than the confirmed mailbox, MC-15, M12 S3); a malicious pag
   probability at most 5 × 10⁻⁶. At most one code per 60 s and at most 10 codes over the link's life.
 - MC-9 (storage): `E` stays with the link until the link ends (deleted with the ciphertext). The code hash is
   cleared when the code is used, replaced or the link ends. The queue row's `E`, `K_mail` and code are wiped when the
-  mailer reports the job or when it expires (10 min), whichever comes first; the row itself (owner, kind, 32-bit
-  `log_ref`, times, outcome) stays 24 hours for MC-12 and is then deleted. The server never stores a hash of the
+  mailer reports the job or when it expires (10 min), whichever comes first; the row itself (owner, kind, link id,
+  times, outcome) stays 24 hours for MC-12 and is then deleted. The server never stores a hash of the
   address. The owner's list shows per link whether it has email, how many codes were sent and how many wrong codes
   were tried; never the address.
 

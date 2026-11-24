@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/mailconfirm"
 )
 
 type vectorFile struct {
@@ -70,7 +71,7 @@ func TestVectorsRequestLink(t *testing.T) {
 			inboxVector(t, v.Input, v.Output)
 		})
 	}
-	if valid != 2 || len(f.Vectors) < 20 {
+	if valid != 3 || len(f.Vectors) < 20 {
 		t.Fatalf("%d valid of %d vectors", valid, len(f.Vectors))
 	}
 }
@@ -103,6 +104,9 @@ func submitVector(t *testing.T, in, out map[string]string) error {
 			if err != nil || !bytes.Equal(p, unhex(t, out["password_key"])) {
 				t.Fatal("password key", err)
 			}
+		}
+		if out["mail_key"] != "" {
+			checkMail(t, s.MailKey(), l.ID, out)
 		}
 	}
 	_, form, err := s.Open(unhex(t, in["terms"]), unhex(t, in["blob"]))
@@ -165,5 +169,17 @@ func inboxVector(t *testing.T, in, out map[string]string) {
 	key, err := crypto.RequestKeyFromBytes(unhex(t, out["sk"]))
 	if err != nil || !bytes.Equal(key.Public(), unhex(t, out["pk"])) {
 		t.Fatal("sk does not belong to pk", err)
+	}
+}
+
+// checkMail checks K_mail and that the sealed address of the vector opens to the stated address (18 MC-2, MC-4).
+func checkMail(t *testing.T, mailKey []byte, id [IDSize]byte, out map[string]string) {
+	t.Helper()
+	if !bytes.Equal(mailKey, unhex(t, out["mail_key"])) {
+		t.Fatal("mail key")
+	}
+	a, err := mailconfirm.Open(mailKey, mailconfirm.KindRequest, id, unhex(t, out["mail"]))
+	if err != nil || a != out["address"] {
+		t.Fatal("sealed address", err)
 	}
 }

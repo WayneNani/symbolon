@@ -20,7 +20,7 @@ func TestShareLinkEndToEnd(t *testing.T) {
 		{Name: "user", Value: "admin"}, {Name: "password", Value: "correct horse", Concealed: true}}}
 	s, err := sharelink.Create(content, sharelink.Options{Password: "call me for it", Created: now, Expires: now + 3600, MaxViews: 2})
 	ok(t, err)
-	ok(t, alice.s.CreateShareLink(w.ctx, s.Link.ID, s.Meta, s.Blob, s.Verifier[:]))
+	ok(t, alice.s.CreateShareLink(w.ctx, s.Link.ID, s.Meta, s.Blob, s.Verifier[:], nil))
 
 	// The recipient has only the URL and the password.
 	l, err := sharelink.ParseFragment(s.Link.Fragment())
@@ -28,13 +28,13 @@ func TestShareLinkEndToEnd(t *testing.T) {
 	recipient := w.cl.Anonymous()
 	wrong, err := sharelink.NewOpener(l, "call me for its")
 	ok(t, err)
-	if _, _, err := recipient.OpenShareLink(w.ctx, l.ID, wrong.Access()); !errors.Is(err, sync.ErrForbidden) {
+	if _, _, err := recipient.OpenShareLink(w.ctx, l.ID, wrong.Access(), ""); !errors.Is(err, sync.ErrForbidden) {
 		t.Fatalf("wrong password: %v", err)
 	}
 	o, err := sharelink.NewOpener(l, "call me for it")
 	ok(t, err)
 	for i := range 2 {
-		meta, blob, err := recipient.OpenShareLink(w.ctx, l.ID, o.Access())
+		meta, blob, err := recipient.OpenShareLink(w.ctx, l.ID, o.Access(), "")
 		ok(t, err)
 		got, m, err := o.Open(meta, blob)
 		ok(t, err)
@@ -42,7 +42,7 @@ func TestShareLinkEndToEnd(t *testing.T) {
 			t.Fatalf("view %d: %+v", i, got)
 		}
 	}
-	if _, _, err := recipient.OpenShareLink(w.ctx, l.ID, o.Access()); !errors.Is(err, sync.ErrNotFound) {
+	if _, _, err := recipient.OpenShareLink(w.ctx, l.ID, o.Access(), ""); !errors.Is(err, sync.ErrNotFound) {
 		t.Fatalf("third view: %v", err)
 	}
 	links, err := alice.s.ListShareLinks(w.ctx)
@@ -53,11 +53,11 @@ func TestShareLinkEndToEnd(t *testing.T) {
 
 	r, err := sharelink.Create(content, sharelink.Options{Created: now, Expires: now + 3600, MaxViews: 1})
 	ok(t, err)
-	ok(t, alice.s.CreateShareLink(w.ctx, r.Link.ID, r.Meta, r.Blob, r.Verifier[:]))
+	ok(t, alice.s.CreateShareLink(w.ctx, r.Link.ID, r.Meta, r.Blob, r.Verifier[:], nil))
 	ok(t, alice.s.RevokeShareLink(w.ctx, r.Link.ID))
 	ro, err := sharelink.NewOpener(r.Link, "")
 	ok(t, err)
-	if _, _, err := recipient.OpenShareLink(w.ctx, r.Link.ID, ro.Access()); !errors.Is(err, sync.ErrNotFound) {
+	if _, _, err := recipient.OpenShareLink(w.ctx, r.Link.ID, ro.Access(), ""); !errors.Is(err, sync.ErrNotFound) {
 		t.Fatalf("revoked: %v", err)
 	}
 }

@@ -37,7 +37,7 @@ const (
 	ShareLinkState_SHARE_LINK_STATE_EXPIRED ShareLinkState = 3
 	// The owner revoked it.
 	ShareLinkState_SHARE_LINK_STATE_REVOKED ShareLinkState = 4
-	// Too many wrong access secrets (wrong passwords).
+	// Too many wrong access secrets (wrong passwords) or wrong codes.
 	ShareLinkState_SHARE_LINK_STATE_LOCKED ShareLinkState = 5
 )
 
@@ -96,7 +96,9 @@ type CreateShareLinkRequest struct {
 	// CAEAD-GCM ciphertext: 60 bytes of overhead plus at most 64 KiB of content.
 	Blob []byte `protobuf:"bytes,3,opt,name=blob,proto3" json:"blob,omitempty"`
 	// V = H(LABEL("share-access") ‖ A).
-	Verifier      []byte `protobuf:"bytes,4,opt,name=verifier,proto3" json:"verifier,omitempty"`
+	Verifier []byte `protobuf:"bytes,4,opt,name=verifier,proto3" json:"verifier,omitempty"`
+	// Sealed address E of a share with email (spec/18 §10 MC-4, 316 bytes); empty for a share without email.
+	Mail          []byte `protobuf:"bytes,5,opt,name=mail,proto3" json:"mail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -155,6 +157,13 @@ func (x *CreateShareLinkRequest) GetBlob() []byte {
 func (x *CreateShareLinkRequest) GetVerifier() []byte {
 	if x != nil {
 		return x.Verifier
+	}
+	return nil
+}
+
+func (x *CreateShareLinkRequest) GetMail() []byte {
+	if x != nil {
+		return x.Mail
 	}
 	return nil
 }
@@ -259,8 +268,12 @@ type ShareLink struct {
 	ViewedAt       []*timestamppb.Timestamp `protobuf:"bytes,5,rep,name=viewed_at,json=viewedAt,proto3" json:"viewed_at,omitempty"`
 	FailedAttempts uint32                   `protobuf:"varint,6,opt,name=failed_attempts,json=failedAttempts,proto3" json:"failed_attempts,omitempty"`
 	State          ShareLinkState           `protobuf:"varint,7,opt,name=state,proto3,enum=symbolon.v1.ShareLinkState" json:"state,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Whether the share needs email confirmation, how many codes were sent and how many wrong codes were tried.
+	Email         bool   `protobuf:"varint,8,opt,name=email,proto3" json:"email,omitempty"`
+	CodesSent     uint32 `protobuf:"varint,9,opt,name=codes_sent,json=codesSent,proto3" json:"codes_sent,omitempty"`
+	CodeFailures  uint32 `protobuf:"varint,10,opt,name=code_failures,json=codeFailures,proto3" json:"code_failures,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ShareLink) Reset() {
@@ -340,6 +353,27 @@ func (x *ShareLink) GetState() ShareLinkState {
 		return x.State
 	}
 	return ShareLinkState_SHARE_LINK_STATE_UNSPECIFIED
+}
+
+func (x *ShareLink) GetEmail() bool {
+	if x != nil {
+		return x.Email
+	}
+	return false
+}
+
+func (x *ShareLink) GetCodesSent() uint32 {
+	if x != nil {
+		return x.CodesSent
+	}
+	return 0
+}
+
+func (x *ShareLink) GetCodeFailures() uint32 {
+	if x != nil {
+		return x.CodeFailures
+	}
+	return 0
 }
 
 type ListShareLinksResponse struct {
@@ -478,7 +512,9 @@ type OpenShareLinkRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The access secret A (spec/08 §3).
-	Access        []byte `protobuf:"bytes,2,opt,name=access,proto3" json:"access,omitempty"`
+	Access []byte `protobuf:"bytes,2,opt,name=access,proto3" json:"access,omitempty"`
+	// The mailed code of a share with email (six digits); empty otherwise.
+	Code          string `protobuf:"bytes,3,opt,name=code,proto3" json:"code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -525,6 +561,13 @@ func (x *OpenShareLinkRequest) GetAccess() []byte {
 		return x.Access
 	}
 	return nil
+}
+
+func (x *OpenShareLinkRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
 }
 
 type OpenShareLinkResponse struct {
@@ -579,23 +622,122 @@ func (x *OpenShareLinkResponse) GetBlob() []byte {
 	return nil
 }
 
+type SendShareLinkCodeRequest struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Id     []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Access []byte                 `protobuf:"bytes,2,opt,name=access,proto3" json:"access,omitempty"`
+	// The address key K_mail (spec/18 §10 MC-2): the mailer opens the sealed address with it.
+	MailKey       []byte `protobuf:"bytes,3,opt,name=mail_key,json=mailKey,proto3" json:"mail_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendShareLinkCodeRequest) Reset() {
+	*x = SendShareLinkCodeRequest{}
+	mi := &file_symbolon_v1_sharelink_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendShareLinkCodeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendShareLinkCodeRequest) ProtoMessage() {}
+
+func (x *SendShareLinkCodeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_sharelink_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendShareLinkCodeRequest.ProtoReflect.Descriptor instead.
+func (*SendShareLinkCodeRequest) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_sharelink_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SendShareLinkCodeRequest) GetId() []byte {
+	if x != nil {
+		return x.Id
+	}
+	return nil
+}
+
+func (x *SendShareLinkCodeRequest) GetAccess() []byte {
+	if x != nil {
+		return x.Access
+	}
+	return nil
+}
+
+func (x *SendShareLinkCodeRequest) GetMailKey() []byte {
+	if x != nil {
+		return x.MailKey
+	}
+	return nil
+}
+
+type SendShareLinkCodeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendShareLinkCodeResponse) Reset() {
+	*x = SendShareLinkCodeResponse{}
+	mi := &file_symbolon_v1_sharelink_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendShareLinkCodeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendShareLinkCodeResponse) ProtoMessage() {}
+
+func (x *SendShareLinkCodeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_sharelink_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendShareLinkCodeResponse.ProtoReflect.Descriptor instead.
+func (*SendShareLinkCodeResponse) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_sharelink_proto_rawDescGZIP(), []int{10}
+}
+
 var File_symbolon_v1_sharelink_proto protoreflect.FileDescriptor
 
 const file_symbolon_v1_sharelink_proto_rawDesc = "" +
 	"\n" +
-	"\x1bsymbolon/v1/sharelink.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"\x97\x01\n" +
+	"\x1bsymbolon/v1/sharelink.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"\x8d\x02\n" +
 	"\x16CreateShareLinkRequest\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x02id\x12\x1e\n" +
 	"\x04meta\x18\x02 \x01(\fB\n" +
 	"\xbaH\az\x05\x10\x01\x18\x80\x02R\x04meta\x12\x1f\n" +
 	"\x04blob\x18\x03 \x01(\fB\v\xbaH\bz\x06\x10<\x18\xbc\x80\x04R\x04blob\x12#\n" +
-	"\bverifier\x18\x04 \x01(\fB\a\xbaH\x04z\x02h R\bverifier\"\x19\n" +
+	"\bverifier\x18\x04 \x01(\fB\a\xbaH\x04z\x02h R\bverifier\x12t\n" +
+	"\x04mail\x18\x05 \x01(\fB`\xbaH]\xba\x01Z\n" +
+	"\x16create_share_link.mail\x12\x1amust be empty or 316 bytes\x1a$size(this) == 0 || size(this) == 316R\x04mail\"\x19\n" +
 	"\x17CreateShareLinkResponse\"\xbb\x01\n" +
 	"\x15ListShareLinksRequest\x12y\n" +
 	"\bafter_id\x18\x01 \x01(\fB^\xbaH[\xba\x01X\n" +
 	"\x16list_share_links.after\x12\x19must be empty or 16 bytes\x1a#size(this) == 0 || size(this) == 16R\aafterId\x12'\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"\xc3\x02\n" +
+	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"\x9d\x03\n" +
 	"\tShareLink\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\fR\x02id\x129\n" +
 	"\n" +
@@ -605,31 +747,44 @@ const file_symbolon_v1_sharelink_proto_rawDesc = "" +
 	"\tmax_views\x18\x04 \x01(\rR\bmaxViews\x127\n" +
 	"\tviewed_at\x18\x05 \x03(\v2\x1a.google.protobuf.TimestampR\bviewedAt\x12'\n" +
 	"\x0ffailed_attempts\x18\x06 \x01(\rR\x0efailedAttempts\x121\n" +
-	"\x05state\x18\a \x01(\x0e2\x1b.symbolon.v1.ShareLinkStateR\x05state\"a\n" +
+	"\x05state\x18\a \x01(\x0e2\x1b.symbolon.v1.ShareLinkStateR\x05state\x12\x14\n" +
+	"\x05email\x18\b \x01(\bR\x05email\x12\x1d\n" +
+	"\n" +
+	"codes_sent\x18\t \x01(\rR\tcodesSent\x12#\n" +
+	"\rcode_failures\x18\n" +
+	" \x01(\rR\fcodeFailures\"a\n" +
 	"\x16ListShareLinksResponse\x12,\n" +
 	"\x05links\x18\x01 \x03(\v2\x16.symbolon.v1.ShareLinkR\x05links\x12\x19\n" +
 	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"1\n" +
 	"\x16RevokeShareLinkRequest\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x02id\"\x19\n" +
-	"\x17RevokeShareLinkResponse\"P\n" +
+	"\x17RevokeShareLinkResponse\"z\n" +
 	"\x14OpenShareLinkRequest\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x02id\x12\x1f\n" +
-	"\x06access\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x06access\"?\n" +
+	"\x06access\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x06access\x12(\n" +
+	"\x04code\x18\x03 \x01(\tB\x14\xbaH\x11r\x0f2\r^([0-9]{6})?$R\x04code\"?\n" +
 	"\x15OpenShareLinkResponse\x12\x12\n" +
 	"\x04meta\x18\x01 \x01(\fR\x04meta\x12\x12\n" +
-	"\x04blob\x18\x02 \x01(\fR\x04blob*\xc7\x01\n" +
+	"\x04blob\x18\x02 \x01(\fR\x04blob\"x\n" +
+	"\x18SendShareLinkCodeRequest\x12\x17\n" +
+	"\x02id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x02id\x12\x1f\n" +
+	"\x06access\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x06access\x12\"\n" +
+	"\bmail_key\x18\x03 \x01(\fB\a\xbaH\x04z\x02h R\amailKey\"\x1b\n" +
+	"\x19SendShareLinkCodeResponse*\xc7\x01\n" +
 	"\x0eShareLinkState\x12 \n" +
 	"\x1cSHARE_LINK_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17SHARE_LINK_STATE_ACTIVE\x10\x01\x12\x1d\n" +
 	"\x19SHARE_LINK_STATE_CONSUMED\x10\x02\x12\x1c\n" +
 	"\x18SHARE_LINK_STATE_EXPIRED\x10\x03\x12\x1c\n" +
 	"\x18SHARE_LINK_STATE_REVOKED\x10\x04\x12\x1b\n" +
-	"\x17SHARE_LINK_STATE_LOCKED\x10\x052\xc5\x03\n" +
+	"\x17SHARE_LINK_STATE_LOCKED\x10\x052\xb5\x04\n" +
 	"\x10ShareLinkService\x12o\n" +
 	"\x0fCreateShareLink\x12#.symbolon.v1.CreateShareLinkRequest\x1a$.symbolon.v1.CreateShareLinkResponse\"\x11\x8a\xb5\x18\raccount.write\x12k\n" +
 	"\x0eListShareLinks\x12\".symbolon.v1.ListShareLinksRequest\x1a#.symbolon.v1.ListShareLinksResponse\"\x10\x8a\xb5\x18\faccount.read\x12o\n" +
 	"\x0fRevokeShareLink\x12#.symbolon.v1.RevokeShareLinkRequest\x1a$.symbolon.v1.RevokeShareLinkResponse\"\x11\x8a\xb5\x18\raccount.write\x12b\n" +
 	"\rOpenShareLink\x12!.symbolon.v1.OpenShareLinkRequest\x1a\".symbolon.v1.OpenShareLinkResponse\"\n" +
+	"\x8a\xb5\x18\x06public\x12n\n" +
+	"\x11SendShareLinkCode\x12%.symbolon.v1.SendShareLinkCodeRequest\x1a&.symbolon.v1.SendShareLinkCodeResponse\"\n" +
 	"\x8a\xb5\x18\x06publicB>Z<github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1b\x06proto3"
 
 var (
@@ -645,36 +800,40 @@ func file_symbolon_v1_sharelink_proto_rawDescGZIP() []byte {
 }
 
 var file_symbolon_v1_sharelink_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_symbolon_v1_sharelink_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_symbolon_v1_sharelink_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_symbolon_v1_sharelink_proto_goTypes = []any{
-	(ShareLinkState)(0),             // 0: symbolon.v1.ShareLinkState
-	(*CreateShareLinkRequest)(nil),  // 1: symbolon.v1.CreateShareLinkRequest
-	(*CreateShareLinkResponse)(nil), // 2: symbolon.v1.CreateShareLinkResponse
-	(*ListShareLinksRequest)(nil),   // 3: symbolon.v1.ListShareLinksRequest
-	(*ShareLink)(nil),               // 4: symbolon.v1.ShareLink
-	(*ListShareLinksResponse)(nil),  // 5: symbolon.v1.ListShareLinksResponse
-	(*RevokeShareLinkRequest)(nil),  // 6: symbolon.v1.RevokeShareLinkRequest
-	(*RevokeShareLinkResponse)(nil), // 7: symbolon.v1.RevokeShareLinkResponse
-	(*OpenShareLinkRequest)(nil),    // 8: symbolon.v1.OpenShareLinkRequest
-	(*OpenShareLinkResponse)(nil),   // 9: symbolon.v1.OpenShareLinkResponse
-	(*timestamppb.Timestamp)(nil),   // 10: google.protobuf.Timestamp
+	(ShareLinkState)(0),               // 0: symbolon.v1.ShareLinkState
+	(*CreateShareLinkRequest)(nil),    // 1: symbolon.v1.CreateShareLinkRequest
+	(*CreateShareLinkResponse)(nil),   // 2: symbolon.v1.CreateShareLinkResponse
+	(*ListShareLinksRequest)(nil),     // 3: symbolon.v1.ListShareLinksRequest
+	(*ShareLink)(nil),                 // 4: symbolon.v1.ShareLink
+	(*ListShareLinksResponse)(nil),    // 5: symbolon.v1.ListShareLinksResponse
+	(*RevokeShareLinkRequest)(nil),    // 6: symbolon.v1.RevokeShareLinkRequest
+	(*RevokeShareLinkResponse)(nil),   // 7: symbolon.v1.RevokeShareLinkResponse
+	(*OpenShareLinkRequest)(nil),      // 8: symbolon.v1.OpenShareLinkRequest
+	(*OpenShareLinkResponse)(nil),     // 9: symbolon.v1.OpenShareLinkResponse
+	(*SendShareLinkCodeRequest)(nil),  // 10: symbolon.v1.SendShareLinkCodeRequest
+	(*SendShareLinkCodeResponse)(nil), // 11: symbolon.v1.SendShareLinkCodeResponse
+	(*timestamppb.Timestamp)(nil),     // 12: google.protobuf.Timestamp
 }
 var file_symbolon_v1_sharelink_proto_depIdxs = []int32{
-	10, // 0: symbolon.v1.ShareLink.created_at:type_name -> google.protobuf.Timestamp
-	10, // 1: symbolon.v1.ShareLink.expires_at:type_name -> google.protobuf.Timestamp
-	10, // 2: symbolon.v1.ShareLink.viewed_at:type_name -> google.protobuf.Timestamp
+	12, // 0: symbolon.v1.ShareLink.created_at:type_name -> google.protobuf.Timestamp
+	12, // 1: symbolon.v1.ShareLink.expires_at:type_name -> google.protobuf.Timestamp
+	12, // 2: symbolon.v1.ShareLink.viewed_at:type_name -> google.protobuf.Timestamp
 	0,  // 3: symbolon.v1.ShareLink.state:type_name -> symbolon.v1.ShareLinkState
 	4,  // 4: symbolon.v1.ListShareLinksResponse.links:type_name -> symbolon.v1.ShareLink
 	1,  // 5: symbolon.v1.ShareLinkService.CreateShareLink:input_type -> symbolon.v1.CreateShareLinkRequest
 	3,  // 6: symbolon.v1.ShareLinkService.ListShareLinks:input_type -> symbolon.v1.ListShareLinksRequest
 	6,  // 7: symbolon.v1.ShareLinkService.RevokeShareLink:input_type -> symbolon.v1.RevokeShareLinkRequest
 	8,  // 8: symbolon.v1.ShareLinkService.OpenShareLink:input_type -> symbolon.v1.OpenShareLinkRequest
-	2,  // 9: symbolon.v1.ShareLinkService.CreateShareLink:output_type -> symbolon.v1.CreateShareLinkResponse
-	5,  // 10: symbolon.v1.ShareLinkService.ListShareLinks:output_type -> symbolon.v1.ListShareLinksResponse
-	7,  // 11: symbolon.v1.ShareLinkService.RevokeShareLink:output_type -> symbolon.v1.RevokeShareLinkResponse
-	9,  // 12: symbolon.v1.ShareLinkService.OpenShareLink:output_type -> symbolon.v1.OpenShareLinkResponse
-	9,  // [9:13] is the sub-list for method output_type
-	5,  // [5:9] is the sub-list for method input_type
+	10, // 9: symbolon.v1.ShareLinkService.SendShareLinkCode:input_type -> symbolon.v1.SendShareLinkCodeRequest
+	2,  // 10: symbolon.v1.ShareLinkService.CreateShareLink:output_type -> symbolon.v1.CreateShareLinkResponse
+	5,  // 11: symbolon.v1.ShareLinkService.ListShareLinks:output_type -> symbolon.v1.ListShareLinksResponse
+	7,  // 12: symbolon.v1.ShareLinkService.RevokeShareLink:output_type -> symbolon.v1.RevokeShareLinkResponse
+	9,  // 13: symbolon.v1.ShareLinkService.OpenShareLink:output_type -> symbolon.v1.OpenShareLinkResponse
+	11, // 14: symbolon.v1.ShareLinkService.SendShareLinkCode:output_type -> symbolon.v1.SendShareLinkCodeResponse
+	10, // [10:15] is the sub-list for method output_type
+	5,  // [5:10] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
 	5,  // [5:5] is the sub-list for extension extendee
 	0,  // [0:5] is the sub-list for field type_name
@@ -691,7 +850,7 @@ func file_symbolon_v1_sharelink_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_sharelink_proto_rawDesc), len(file_symbolon_v1_sharelink_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   9,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

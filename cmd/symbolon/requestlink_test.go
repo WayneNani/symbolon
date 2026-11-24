@@ -24,7 +24,7 @@ func (w *world) submitLink(url, password string, values ...string) (enc, ct []by
 	s, err := requestlink.NewSubmitter(l, password)
 	noErr(w.t, err)
 	anon := w.srv.Session(logs.ID{})
-	terms, blob, err := anon.OpenRequestLink(context.Background(), l.ID, s.Access())
+	terms, blob, err := anon.OpenRequestLink(context.Background(), l.ID, s.Access(), "")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -33,7 +33,7 @@ func (w *world) submitLink(url, password string, values ...string) (enc, ct []by
 	}
 	enc, ct, err = s.Seal(values)
 	noErr(w.t, err)
-	return enc, ct, anon.SubmitRequestLink(context.Background(), l.ID, s.Access(), enc, ct)
+	return enc, ct, anon.SubmitRequestLink(context.Background(), l.ID, s.Access(), "", enc, ct)
 }
 
 // requestID returns the first column of the list line that contains want.
@@ -76,7 +76,7 @@ func TestRequestLinkCLI(t *testing.T) {
 	noErr(t, err)
 	// The server stores the same submission twice (a replay): the inbox flags it.
 	noErr(t, w.srv.Session(logs.ID{}).SubmitRequestLink(context.Background(), parseRequestURL(t, url).ID,
-		accessOf(t, url, "short"), enc, ct))
+		accessOf(t, url, "short"), "", enc, ct))
 
 	list := a.must("", "request-link", "list")
 	id := requestLinkID(t, list, "used")
@@ -113,7 +113,7 @@ func TestRequestLinkCLI(t *testing.T) {
 	r = a.run("", "request-link", "create", "--purpose", "PIN des Routers")
 	url = strings.TrimSpace(r.out)
 	l := parseRequestURL(t, url)
-	noErr(t, w.srv.Session(logs.ID{}).SubmitRequestLink(context.Background(), l.ID, accessOf(t, url, ""),
+	noErr(t, w.srv.Session(logs.ID{}).SubmitRequestLink(context.Background(), l.ID, accessOf(t, url, ""), "",
 		make([]byte, requestlink.EncSize), make([]byte, requestlink.MinCiphertext)))
 	other := requestLinkID(t, a.must("", "request-link", "list"), "1/1")
 	if other == id {
@@ -206,7 +206,7 @@ func TestRequestLinkCLIRejects(t *testing.T) {
 		var id logs.ID
 		id[0], id[1], id[2], id[3], id[15] = 0xab, 0xcd, 0xef, 0x01, last
 		terms := strings.Replace(string(r.Terms), string(r.Link.ID[:]), string(id[:]), 1)
-		noErr(t, w.srv.Session(acct).CreateRequestLink(context.Background(), id, []byte(terms), r.Blob, r.Verifier[:], r.State))
+		noErr(t, w.srv.Session(acct).CreateRequestLink(context.Background(), id, []byte(terms), r.Blob, r.Verifier[:], r.State, nil))
 	}
 	a.fail("ambiguous", "", "request-link", "revoke", "abcdef01")
 	// A state the device cannot open (wrapped under another key) fails the inbox.

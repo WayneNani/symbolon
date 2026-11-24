@@ -32,8 +32,17 @@ service ShareLinkService {
 
   // OpenShareLink is the recipient's fetch (SL-11, SL-12): with the right access secret it counts one view and
   // returns meta and ciphertext, deleting the ciphertext with the last view. A wrong access secret counts a failed
-  // attempt (PermissionDenied); a share that is gone, used up, revoked, locked or expired is NotFound.
+  // attempt (PermissionDenied); a share that is gone, used up, revoked, locked or expired is NotFound. A share with
+  // email needs the current code (spec/18 §10 MC-6): none or a wrong one is Unauthenticated, a wrong one is counted.
   rpc OpenShareLink(OpenShareLinkRequest) returns (OpenShareLinkResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
+  // SendShareLinkCode queues a one-time code for the sealed address of a share with email (spec/18 §10 MC-5). The
+  // server never opens the address; the separate mailer does. Errors as OpenShareLink, FailedPrecondition for a
+  // share without email, ResourceExhausted over the limits of MC-8 and MC-12. Served only with
+  // SYMBOLON_MAIL_CONFIRM=on.
+  rpc SendShareLinkCode(SendShareLinkCodeRequest) returns (SendShareLinkCodeResponse) {
     option (symbolon.authz.v1.privilege) = "public";
   }
 }
@@ -52,6 +61,12 @@ message CreateShareLinkRequest {
   }];
   // V = H(LABEL("share-access") ‖ A).
   bytes verifier = 4 [(buf.validate.field).bytes.len = 32];
+  // Sealed address E of a share with email (spec/18 §10 MC-4, 316 bytes); empty for a share without email.
+  bytes mail = 5 [(buf.validate.field).cel = {
+    id: "create_share_link.mail"
+    message: "must be empty or 316 bytes"
+    expression: "size(this) == 0 || size(this) == 316"
+  }];
 }
 
 message CreateShareLinkResponse {}
@@ -81,7 +96,7 @@ enum ShareLinkState {
   SHARE_LINK_STATE_EXPIRED = 3;
   // The owner revoked it.
   SHARE_LINK_STATE_REVOKED = 4;
-  // Too many wrong access secrets (wrong passwords).
+  // Too many wrong access secrets (wrong passwords) or wrong codes.
   SHARE_LINK_STATE_LOCKED = 5;
 }
 
@@ -94,6 +109,10 @@ message ShareLink {
   repeated google.protobuf.Timestamp viewed_at = 5;
   uint32 failed_attempts = 6;
   ShareLinkState state = 7;
+  // Whether the share needs email confirmation, how many codes were sent and how many wrong codes were tried.
+  bool email = 8;
+  uint32 codes_sent = 9;
+  uint32 code_failures = 10;
 }
 
 message ListShareLinksResponse {
@@ -111,9 +130,20 @@ message OpenShareLinkRequest {
   bytes id = 1 [(buf.validate.field).bytes.len = 16];
   // The access secret A (spec/08 §3).
   bytes access = 2 [(buf.validate.field).bytes.len = 32];
+  // The mailed code of a share with email (six digits); empty otherwise.
+  string code = 3 [(buf.validate.field).string.pattern = "^([0-9]{6})?$"];
 }
 
 message OpenShareLinkResponse {
   bytes meta = 1;
   bytes blob = 2;
 }
+
+message SendShareLinkCodeRequest {
+  bytes id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes access = 2 [(buf.validate.field).bytes.len = 32];
+  // The address key K_mail (spec/18 §10 MC-2): the mailer opens the sealed address with it.
+  bytes mail_key = 3 [(buf.validate.field).bytes.len = 32];
+}
+
+message SendShareLinkCodeResponse {}

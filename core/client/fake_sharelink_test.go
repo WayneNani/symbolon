@@ -28,7 +28,8 @@ func (s fakeShareLinks) CreateShareLink(ctx context.Context, req *connect.Reques
 	if err != nil {
 		return nil, err
 	}
-	if err := m.CreateShareLink(ctx, id(req.Msg.GetId()), req.Msg.GetMeta(), req.Msg.GetBlob(), req.Msg.GetVerifier()); err != nil {
+	if err := m.CreateShareLink(ctx, id(req.Msg.GetId()), req.Msg.GetMeta(), req.Msg.GetBlob(), req.Msg.GetVerifier(),
+		req.Msg.GetMail()); err != nil {
 		return nil, codeOf(err)
 	}
 	return connect.NewResponse(&symbolonv1.CreateShareLinkResponse{}), nil
@@ -56,7 +57,8 @@ func (s fakeShareLinks) ListShareLinks(ctx context.Context, req *connect.Request
 		}
 		res.Links = append(res.Links, &symbolonv1.ShareLink{Id: append([]byte(nil), l.ID[:]...),
 			CreatedAt: timestamppb.New(time.Unix(int64(l.Created), 0)), ExpiresAt: timestamppb.New(time.Unix(int64(l.Expires), 0)),
-			MaxViews: uint32(l.MaxViews), ViewedAt: views, FailedAttempts: uint32(l.Failed), State: fakeShareStates[l.State]})
+			MaxViews: uint32(l.MaxViews), ViewedAt: views, FailedAttempts: uint32(l.Failed), State: fakeShareStates[l.State],
+			Email: l.Email, CodesSent: uint32(l.CodesSent), CodeFailures: uint32(l.CodeFailures)})
 	}
 	return connect.NewResponse(res), nil
 }
@@ -73,9 +75,18 @@ func (s fakeShareLinks) RevokeShareLink(ctx context.Context, req *connect.Reques
 }
 
 func (s fakeShareLinks) OpenShareLink(ctx context.Context, req *connect.Request[symbolonv1.OpenShareLinkRequest]) (*connect.Response[symbolonv1.OpenShareLinkResponse], error) {
-	meta, blob, err := s.f.mem.Session(logs.ID{}).OpenShareLink(ctx, id(req.Msg.GetId()), req.Msg.GetAccess())
+	meta, blob, err := s.f.mem.Session(logs.ID{}).OpenShareLink(ctx, id(req.Msg.GetId()), req.Msg.GetAccess(),
+		req.Msg.GetCode())
 	if err != nil {
 		return nil, codeOf(err)
 	}
 	return connect.NewResponse(&symbolonv1.OpenShareLinkResponse{Meta: meta, Blob: blob}), nil
+}
+
+func (s fakeShareLinks) SendShareLinkCode(ctx context.Context, req *connect.Request[symbolonv1.SendShareLinkCodeRequest]) (*connect.Response[symbolonv1.SendShareLinkCodeResponse], error) {
+	r := req.Msg
+	if err := s.f.mem.Session(logs.ID{}).SendShareLinkCode(ctx, id(r.GetId()), r.GetAccess(), r.GetMailKey()); err != nil {
+		return nil, codeOf(err)
+	}
+	return connect.NewResponse(&symbolonv1.SendShareLinkCodeResponse{}), nil
 }

@@ -3,10 +3,9 @@
  * core/requestlink. All parameters are constants of format v1; nothing here is read from the server.
  */
 import { decode, exactMap, type Value } from '../cbor';
-import { decodeBase64url } from '../link';
+import { decodeBase64url, parseMode } from '../link';
 
-export const modePlain = 0x01;
-export const modePassword = 0x02;
+export { modeEmail, modeEmailPassword, modeOf, modePassword, modePlain } from '../link';
 export const fragmentLength = 108;
 export const maxPassword = 1024;
 export const maxSubmissions = 10;
@@ -37,6 +36,8 @@ export interface Link {
   id: Uint8Array<ArrayBuffer>;
   key: Uint8Array<ArrayBuffer>;
   password: boolean;
+  /** the submitter confirms an email address with a mailed code (spec/18 §10); absent means false. */
+  email?: boolean;
   pin: Uint8Array<ArrayBuffer>;
 }
 
@@ -69,11 +70,11 @@ export function parseFragment(fragment: string): Link {
   } catch {
     throw new RequestError('link');
   }
-  const mode = b[0];
-  if (mode !== modePlain && mode !== modePassword) {
+  const bits = parseMode(b[0]);
+  if (bits === null) {
     throw new RequestError('link');
   }
-  return { id: b.slice(1, 17), key: b.slice(17, 49), password: mode === modePassword, pin: b.slice(49) };
+  return { id: b.slice(1, 17), key: b.slice(17, 49), ...bits, pin: b.slice(49) };
 }
 
 function uint(v: Value | undefined): number {

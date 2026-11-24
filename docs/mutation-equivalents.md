@@ -360,7 +360,7 @@ The proof verifiers have no length check of their own: they stop at `sn = 0` aft
 
 ### core/sync, transparency (AP 4.2, `-diff main`, ids of 2026-11-24)
 
-`make gomutant GOMUTANT_DIRS=core/sync GOMUTANT_FLAGS="-diff main"` over the lines of AP 4.2: 98.6 % (9 survivors,
+`make gomutant GOMUTANT_DIRS=core/sync GOMUTANT_FLAGS="-diff main"` over the lines of AP 4.2: 98.8 % after the rebase on 0f293f4 (646 mutants, 8 survivors,
 all equivalent). Fault-free paths that only save work (no fetch of an unchanged peer log, no second scan per
 operation, no proof for a co-signature of the view's own size) are pinned by transports that fail the call that must
 not happen.

@@ -548,17 +548,24 @@ func TestTransparencyOrigin(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
 	k := w.witness()
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
 	w.cosign(k)
 	// The state names the server as typed (with a slash); co-signatures name the origin.
-	e, err := a.open(func(c *sync.Config) {
-		c.Transparency = &tl{s: w.srv.Session(acct(a))}
-		c.Origin = origin
-	})
-	ok(t, err)
-	st, err := e.SyncTransparency(w.ctx)
-	ok(t, err)
-	if st.Witnessed != st.Size {
-		t.Fatal("co-signature over the origin not counted")
+	for _, tc := range []struct {
+		origin    string
+		witnessed bool
+	}{{origin, true}, {"", false}} {
+		e, err := a.open(func(c *sync.Config) {
+			c.Store = sync.NewMemStore()
+			c.Server = origin + "/"
+			c.Transparency = &tl{s: w.srv.Session(acct(a))}
+			c.Origin = tc.origin
+		})
+		ok(t, err)
+		ok(t, e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+		st, err := e.SyncTransparency(w.ctx)
+		ok(t, err)
+		if (st.Witnessed == st.Size) != tc.witnessed {
+			t.Fatalf("origin %q: witnessed %d of %d", tc.origin, st.Witnessed, st.Size)
+		}
 	}
 }

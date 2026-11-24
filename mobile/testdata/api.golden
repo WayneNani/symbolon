@@ -26,6 +26,9 @@ func (*App).Lock() ()
 func (*App).LockState() (string)
 func (*App).OpenURL(string, int) (error)
 func (*App).Overview() (*Overview, error)
+func (*App).PushConfig() (*PushConfig, error)
+func (*App).PushReceived() (error)
+func (*App).RegisterPush(string, []byte, []byte) (error)
 func (*App).RevealField(string, string) (string, error)
 func (*App).SetFavorite(string, bool) (error)
 func (*App).Setup() (*Setup, error)
@@ -34,6 +37,7 @@ func (*App).SyncNow() (*SyncStatus, error)
 func (*App).SyncStatus() (*SyncStatus, error)
 func (*App).TotpCode(string) (*TotpCode, error)
 func (*App).Unlock() (error)
+func (*App).UnregisterPush() (error)
 func (*CandidateList).Get(int) (*Candidate)
 func (*CandidateList).Len() (int)
 func (*FieldList).Get(int) (*Field)
@@ -64,6 +68,7 @@ type ItemList struct {}
 type ItemSummary struct {ID string; VaultID string; Type string; Title string; Subtitle string; Badges *StringList; Favorite bool; CopyFieldID string}
 type Login struct {Username string; Password string}
 type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList}
+type PushConfig struct {Enabled bool; Origins string; Subscribed bool}
 type Setup struct {Kind string; KeyStore string; Code string}
 type StringList struct {}
 type SyncStatus struct {State string; LastSync string; Problem string; Device string; FailedVaults int; MaintenancePending bool}

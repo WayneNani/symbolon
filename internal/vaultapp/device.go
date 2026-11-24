@@ -145,6 +145,7 @@ func authorityKeys(k crypto.Secret, s *account.Saved) *crypto.AuthorityKeys {
 type Conn interface {
 	sync.Transport
 	sync.AttachmentTransport
+	sync.PushTransport
 }
 
 // Connector is how the app reaches a server. NewClientConnector wires core/client; tests wire the memserver.

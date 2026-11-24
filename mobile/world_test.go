@@ -112,11 +112,11 @@ func (n *memNet) Anonymous(context.Context, string) (sync.Transport, error) {
 	return n.w.srv.Session(logs.ID{}), nil
 }
 
-func (n *memNet) SignIn(_ context.Context, _ string, acct, _ logs.ID, _ *crypto.AuthorityKeys) (vaultapp.Conn, error) {
+func (n *memNet) SignIn(_ context.Context, _ string, acct, authority logs.ID, _ *crypto.AuthorityKeys) (vaultapp.Conn, error) {
 	if n.down {
 		return nil, errDown
 	}
-	return n.w.srv.Session(acct), nil
+	return n.w.srv.DeviceSession(acct, authority), nil
 }
 
 func (n *memNet) Resolve(context.Context, string, string) (logs.ID, error) {

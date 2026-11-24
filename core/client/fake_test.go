@@ -108,6 +108,7 @@ func newFake(t *testing.T) *fake {
 		},
 		func() (string, http.Handler) { return symbolonv1connect.NewOrgRelayServiceHandler(fakeRelay{f}, opts) },
 		func() (string, http.Handler) { return symbolonv1connect.NewAccessServiceHandler(fakeAccess{f}, opts) },
+		func() (string, http.Handler) { return symbolonv1connect.NewPushServiceHandler(fakePush{f}, opts) },
 	} {
 		path, h := mount()
 		mux.Handle(path, h)

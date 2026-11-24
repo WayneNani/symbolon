@@ -147,6 +147,7 @@ type services struct {
 	attach  symbolonv1connect.AttachmentServiceClient
 	emerg   symbolonv1connect.EmergencyServiceClient
 	relay   symbolonv1connect.OrgRelayServiceClient
+	push    symbolonv1connect.PushServiceClient
 	access  symbolonv1connect.AccessServiceClient
 }
 
@@ -176,6 +177,7 @@ func (c *Client) newSession() *Session {
 		attach:  symbolonv1connect.NewAttachmentServiceClient(hc, c.origin, opts...),
 		emerg:   symbolonv1connect.NewEmergencyServiceClient(hc, c.origin, opts...),
 		relay:   symbolonv1connect.NewOrgRelayServiceClient(hc, c.origin, opts...),
+		push:    symbolonv1connect.NewPushServiceClient(hc, c.origin, opts...),
 		access:  symbolonv1connect.NewAccessServiceClient(hc, c.origin, opts...),
 	}
 	return s

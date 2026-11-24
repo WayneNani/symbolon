@@ -25,6 +25,8 @@
 // account's registered recovery authorities); machine envelopes need only a server-side role of the machine in the
 // vault (SetRole) instead of a GrantMachine row.
 //
+// Push subscriptions (spec/17 §4) follow server/ except for the origin match (push.go).
+//
 // Every write gets a sequence number; a Session limited by AsOf reads the store as it was after that write, which
 // the harness uses for consistent rollbacks.
 package memserver
@@ -34,6 +36,7 @@ import (
 	"context"
 	"crypto/rand"
 	"maps"
+	"slices"
 	stdsync "sync"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -155,6 +158,9 @@ type Server struct {
 	emRequests map[logs.ID]*emRequest
 	// access requests (access.go)
 	requests []*accessReq
+	// push subscriptions (push.go)
+	pushOrigins []string
+	push        map[pushKey]sync.PushSubscription
 }
 
 // New returns an empty server with the given clock (seconds).
@@ -164,7 +170,7 @@ func New(now func() uint64) *Server {
 		owners: map[logs.ID]logs.ID{}, links: map[logs.ID]*shareLink{}, deleted: map[logs.ID]bool{},
 		past: map[logs.ID]map[logs.ID]bool{}, former: map[logs.ID]map[logs.ID]uint64{},
 		quota:    Quota{Vault: DefaultVaultQuota, Account: DefaultAccountQuota},
-		emSetups: map[[32]byte]*emSetup{}, emRequests: map[logs.ID]*emRequest{}}
+		emSetups: map[[32]byte]*emSetup{}, emRequests: map[logs.ID]*emRequest{}, push: map[pushKey]sync.PushSubscription{}}
 }
 
 // Writes returns the number of successful writes so far.
@@ -231,15 +237,18 @@ func (s *Server) write() int {
 // Session is a sync.Transport of one account's session. A Session from AsOf reads the store as it was after a
 // given write.
 type Session struct {
-	s       *Server
-	account logs.ID
-	limit   int
+	s         *Server
+	account   logs.ID
+	authority logs.ID // zero: a session without a device authority (push.go)
+	limit     int
 }
 
 var _ sync.Transport = (*Session)(nil)
 
 // AsOf returns a session that reads the store as it was after write w (writes still go to the current store).
-func (c *Session) AsOf(w int) *Session { return &Session{s: c.s, account: c.account, limit: w} }
+func (c *Session) AsOf(w int) *Session {
+	return &Session{s: c.s, account: c.account, authority: c.authority, limit: w}
+}
 
 // Account returns the session's account.
 func (c *Session) Account() logs.ID { return c.account }
@@ -778,6 +787,8 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 		c.orgs[id] = no
 	}
 	c.cursor = s.cursor
+	c.pushOrigins = slices.Clone(s.pushOrigins)
+	maps.Copy(c.push, s.push)
 	for id, l := range s.links {
 		cp := *l
 		cp.views = append([]uint64(nil), l.views...)

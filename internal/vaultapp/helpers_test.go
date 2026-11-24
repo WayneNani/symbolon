@@ -175,11 +175,11 @@ func (a *memAnon) TakePairingResponse(ctx context.Context, pid logs.ID, poll []b
 	return a.Session.TakePairingResponse(ctx, pid, poll)
 }
 
-func (n *memNet) SignIn(_ context.Context, _ string, acct, _ logs.ID, _ *crypto.AuthorityKeys) (Conn, error) {
+func (n *memNet) SignIn(_ context.Context, _ string, acct, authority logs.ID, _ *crypto.AuthorityKeys) (Conn, error) {
 	if n.signInErr != nil {
 		return nil, n.signInErr
 	}
-	sess := n.w.srv.Session(acct)
+	sess := n.w.srv.DeviceSession(acct, authority)
 	if n.asOf > 0 {
 		sess = sess.AsOf(n.asOf)
 	}
@@ -223,6 +223,13 @@ func (c *memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]b
 		raw = c.n.logTamper(raw)
 	}
 	return raw, err
+}
+
+func (c *memConn) PushConfig(ctx context.Context) (sync.PushConfig, error) {
+	if err := c.hit(); err != nil {
+		return sync.PushConfig{}, err
+	}
+	return c.Session.PushConfig(ctx)
 }
 
 func (c *memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {

@@ -258,9 +258,33 @@ func (e *Engine) SyncTransparency(ctx context.Context) (TransparencyStatus, erro
 	if e.cfg.Transparency == nil {
 		return TransparencyStatus{}, ErrInvalid
 	}
-	err := e.run(ctx, func(w *ClientState) error { return e.syncTree(ctx, w) })
+	err := e.runQuiet(ctx, func(w *ClientState) error { return e.syncTree(ctx, w) })
 	return e.Transparency(), err
 }
+
+// runQuiet is run for an operation that usually changes nothing (a transparency sync without new leaves): a working
+// copy equal to the persisted state is not written again (CS-4: the counter counts writes).
+func (e *Engine) runQuiet(ctx context.Context, fn func(w *ClientState) error) error {
+	before := e.st.Encode()
+	var same bool
+	err := e.run(ctx, func(w *ClientState) error {
+		if err := fn(w); err != nil {
+			return err
+		}
+		same = bytes.Equal(w.Encode(), before)
+		if same {
+			return errUnchanged
+		}
+		return nil
+	})
+	if same {
+		return nil
+	}
+	return err
+}
+
+// errUnchanged ends a quiet operation without a write.
+var errUnchanged = errors.New("sync: unchanged")
 
 // AcceptTransparency acknowledges the alarm and the conflicts found so far (TL-7): the view is dropped, the
 // baseline set to the server's current size and the tree scanned again from the first leaf. Conflicts below the

@@ -147,6 +147,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `former_peers` | (reader, account) pairs that stopped sharing any vault and any org (triggers on the mirror): the reader keeps reading the account's log up to `upto`, its length at that moment (spec/05 SH-2a, OI-59); appends to an account log and the recording are serialised by advisory locks; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
 | `former_vault_members` | (vault, account) pairs whose mirror membership ended while other members remained (trigger on `vault_members`): every current member of the vault reads the account's log up to `upto`, its length at that moment (spec/05 SH-2b, OI-80); recorded under the same locks as `former_peers`; deleted with the vault; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
 | `access_requests` | access and break-glass requests (spec/15 §4, migration 00015): vault, id, requester, opaque signed wire ≤ 16 KiB, server time, expiry (capped at 8 days, kept one day after); ≤ 8 live per requester, ≤ 32 per vault; only an account sharing an org with an admin of the vault stores one; go with the vault and the requester's deletion | the vault's admins and the requester select live rows; stored and deleted through `put_access_request()`, `delete_access_request()` |
+| `push_subscriptions` | push subscription per device authority (spec/17 NT-7, migration 00017): endpoint ≤ 1000 bytes, `p256dh`, `auth` (all three sensitive), ≤ 32 per account; deleted with the authority's removal, the account and on "gone" or 16 failed pings | own account: id, authority and times only; registered and deleted through `register_push()`, `unregister_push()` |
+| `push_delivery` | delivery state per subscription: pending mark (set by triggers on the writes of NT-1, except for the writing device), last ping, deferral, failures; not audited (no content, changes on every write) | none (`claim_push()` and `push_result()`, only without an account or machine identity) |
 
 ## RPCs
 
@@ -179,6 +181,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | PrivacyService | BeginAccountDeletion, DeleteAccount (plus a fresh authority signature, spec/05 §15.1 AD-1) | account.write |
 | | ExportAccountData | account.read |
 | | GetVaultAudit (vault admins only) | vault.read |
+| PushService (spec/17; registering needs a device session and `SYMBOLON_PUSH_ORIGINS`) | RegisterPush, UnregisterPush | account.write |
+| | GetPushConfig | account.read |
 | MachineService | CreateMachineRequest, TakeMachineResponse, BeginMachineSignIn, FinishMachineSignIn | public |
 | | ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |
 | | ListMachines | account.read |
@@ -288,6 +292,9 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | DeleteAccount with an unknown challenge | sign-in | deny | deny | deny | deny | deny | deny |
 | ExportAccountData of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | GetVaultAudit of the owner's vault | sign-in | allow | allow | deny | deny | deny | deny |
+| GetPushConfig | sign-in | allow | allow | allow | allow | allow | deny |
+| RegisterPush for the own device | sign-in | allow | deny | allow | allow | allow | deny |
+| UnregisterPush for the own device | sign-in | allow | deny | allow | allow | allow | deny |
 
 ## Open points
 

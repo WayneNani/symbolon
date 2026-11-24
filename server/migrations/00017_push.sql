@@ -89,6 +89,9 @@ begin
         from app.emergency_shares s where s.account_id = new.account_id and s.authority_id = new.authority_id;
     when 'emergency_releases' then
       select array[r.requester_id] into v_accounts from app.emergency_requests r where r.id = new.request_id;
+    when 'access_requests' then
+      select array_agg(m.account_id) into v_accounts from app.vault_members m
+       where m.vault_id = new.vault_id and m.role = 'admin';
     when 'org_proposals', 'org_approvals' then
       select array_agg(m.account_id) into v_accounts from app.org_members m
        where m.org_id = new.org_id and m.role in ('owner', 'admin');
@@ -124,6 +127,8 @@ create trigger emergency_requests_push after insert on app.emergency_requests
 create trigger emergency_requests_veto_push after update of vetoed_at on app.emergency_requests
   for each row when (old.vetoed_at is null and new.vetoed_at is not null) execute function app.push_on_write();
 create trigger emergency_releases_push after insert on app.emergency_releases
+  for each row execute function app.push_on_write();
+create trigger access_requests_push after insert on app.access_requests
   for each row execute function app.push_on_write();
 create trigger org_proposals_push after insert on app.org_proposals
   for each row execute function app.push_on_write();

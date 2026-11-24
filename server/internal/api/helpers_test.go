@@ -53,7 +53,7 @@ func newEnvWith(t *testing.T, configure func(*api.Config)) *env {
 		t.Fatal(err)
 	}
 	e := &env{t: t, db: db, st: st, now: time.Now}
-	cfg := api.Config{Store: st, WebAuthn: wa, Origin: origin, ShareLinks: true}
+	cfg := api.Config{Store: st, WebAuthn: wa, Origin: origin, ShareLinks: true, PushOrigins: []string{pushOrigin}}
 	if configure != nil {
 		configure(&cfg)
 	}
@@ -108,6 +108,7 @@ type client struct {
 	attach  symbolonv1connect.AttachmentServiceClient
 	emerg   symbolonv1connect.EmergencyServiceClient
 	relay   symbolonv1connect.OrgRelayServiceClient
+	push    symbolonv1connect.PushServiceClient
 	access  symbolonv1connect.AccessServiceClient
 
 	genesisHash []byte
@@ -133,6 +134,7 @@ func (c *client) connect() {
 	c.attach = symbolonv1connect.NewAttachmentServiceClient(hc, c.e.srv.URL)
 	c.emerg = symbolonv1connect.NewEmergencyServiceClient(hc, c.e.srv.URL)
 	c.relay = symbolonv1connect.NewOrgRelayServiceClient(hc, c.e.srv.URL)
+	c.push = symbolonv1connect.NewPushServiceClient(hc, c.e.srv.URL)
 	c.access = symbolonv1connect.NewAccessServiceClient(hc, c.e.srv.URL)
 }
 

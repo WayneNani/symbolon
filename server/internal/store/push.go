@@ -51,11 +51,10 @@ func (s *Store) UnregisterPush(ctx context.Context, id Identity) error {
 func (s *Store) ClaimPush(ctx context.Context, delay, interval time.Duration, limit int) ([]PushTarget, error) {
 	var out []PushTarget
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "select id, endpoint, p256dh, auth from app.claim_push($1, $2, $3)",
+		// A failed query surfaces as the error of CollectRows.
+		rows, _ := tx.Query(ctx, "select id, endpoint, p256dh, auth from app.claim_push($1, $2, $3)",
 			delay, interval, int32(min(limit, math.MaxInt32))) //nolint:gosec // G115: bounded above
-		if err != nil {
-			return err
-		}
+		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (PushTarget, error) {
 			var t PushTarget
 			var id pgtype.UUID

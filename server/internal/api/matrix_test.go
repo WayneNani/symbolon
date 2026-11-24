@@ -392,6 +392,9 @@ func TestAccessMatrix(t *testing.T) {
 	for k, v := range emergencyCalls(t, e, owner, reader, writer, stranger) {
 		calls[k] = v
 	}
+	for k, v := range pushCalls() {
+		calls[k] = v
+	}
 	for k, v := range privacyCalls(owner, vault) {
 		calls[k] = v
 	}

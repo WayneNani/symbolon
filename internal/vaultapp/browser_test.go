@@ -773,3 +773,43 @@ func TestBrowserPairingRevealDeadline(t *testing.T) {
 	default:
 	}
 }
+
+// TestBrowserPairingAnswerAfterDenial: the right code after the third wrong one, or after the dialog was denied
+// otherwise (timeout, lock, the extension left), stores no pairing while the dialog is still closing (BX-11).
+func TestBrowserPairingAnswerAfterDenial(t *testing.T) {
+	b := browserDesk(t)
+	denials := map[string]func(d *pairDialog){
+		"three wrong codes": func(d *pairDialog) {
+			ans, err := b.b.AnswerBrowserPairing(d.id, "00000000")
+			must(t, err)
+			if ans.Paired || ans.TriesLeft != 0 {
+				t.Fatalf("wrong code: %+v", ans)
+			}
+		},
+		"denied": func(d *pairDialog) { d.give(false) },
+	}
+	for name, deny := range denials {
+		cp, commit := browserext.NewClientPairing(extCaller)
+		p, keys := browserext.StartPairing(extCaller, commit)
+		reveal, code, err := cp.Keys(keys)
+		must(t, err)
+		pend, err := p.Reveal(reveal)
+		must(t, err)
+		d := &pairDialog{id: "x", caller: extCaller, pend: pend, tries: 1, answer: make(chan bool, 1)}
+		b.app.mu.Lock()
+		b.app.browser.dialog = d
+		b.app.mu.Unlock()
+		deny(d)
+		ans, err := b.b.AnswerBrowserPairing(d.id, code)
+		must(t, err)
+		if ans.Paired || ans.TriesLeft != 0 || <-d.answer {
+			t.Fatalf("%s: the right code still paired: %+v", name, ans)
+		}
+		b.app.mu.Lock()
+		b.app.browser.dialog = nil
+		b.app.mu.Unlock()
+	}
+	if list, err := b.b.ListBrowserExtensions(); err != nil || len(list) != 0 {
+		t.Fatalf("pairings stored: %+v %v", list, err)
+	}
+}

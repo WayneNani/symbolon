@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/autofill"
@@ -70,14 +71,14 @@ type pairDialog struct {
 	deadline time.Time
 	timer    Timer
 	answer   chan bool
+	decided  atomic.Bool // the answer is given (the timer gives it without App.mu)
 	pairID   []byte
 }
 
 // give answers the dialog unless it has an answer already.
 func (d *pairDialog) give(ok bool) {
-	select {
-	case d.answer <- ok:
-	default:
+	if d.decided.CompareAndSwap(false, true) {
+		d.answer <- ok // the only send on a channel of capacity 1
 	}
 }
 
@@ -397,12 +398,18 @@ func (a *App) answerPairing(s *session, id, code string) (BrowserPairingAnswer, 
 	if d.pend == nil {
 		return BrowserPairingAnswer{}, CodeNotFound
 	}
+	if d.tries <= 0 {
+		return BrowserPairingAnswer{}, nil // denied after three wrong codes; the dialog is about to close
+	}
 	if !d.pend.Check(strings.Join(strings.Fields(code), "")) {
 		d.tries--
 		if d.tries == 0 {
 			d.give(false)
 		}
 		return BrowserPairingAnswer{TriesLeft: d.tries}, nil
+	}
+	if !d.decided.CompareAndSwap(false, true) {
+		return BrowserPairingAnswer{}, nil // denied meanwhile (timeout, the extension left, a lock)
 	}
 	pid := browserext.NewID()
 	err := s.editPairings(func(p *browserPairings) error {
@@ -415,11 +422,11 @@ func (a *App) answerPairing(s *session, id, code string) (BrowserPairingAnswer, 
 		return nil
 	})
 	if err != nil {
-		d.give(false)
+		d.answer <- false // decided above: the only send
 		return BrowserPairingAnswer{}, err
 	}
 	d.pairID = pid
-	d.give(true)
+	d.answer <- true
 	return BrowserPairingAnswer{Paired: true, Code: d.pend.CodeA()}, nil
 }
 

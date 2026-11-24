@@ -16,7 +16,7 @@ Gerät** des Kontos und wird per Kopplungscode mit einem vorhandenen Gerät verb
 | `internal/vaultapp` | Die Logik von Desktop- und Mobil-App (Gerätedatensatz, Kopplung, Entsperren, Sync, schmale Aufrufe); dazu `Autofill` (zweistufige Autofill-Schnittstelle) und `Config.Storage` |
 | `mobile/` | gomobile-Schnittstelle (AP 3.1): dünne Schicht über `internal/vaultapp` mit übersetzbaren Typen, Golden-Test `mobile/testdata/api.golden` |
 | `android/gobind` | Eigenes Go-Modul, das `golang.org/x/mobile` festnagelt; hier läuft `gomobile bind` (so bleibt x/mobile aus dem `go.mod` des Hauptmoduls) |
-| `android/app` | Die App: `core/` (Kotlin-Sicht auf den Kern, `GoBackend`), `platform/` (Keystore, BiometricPrompt, Zwischenablage, Browser), `autofill/`, `credentials/`, `ui/` (Compose, ViewModel) |
+| `android/app` | Die App: `core/` (Kotlin-Sicht auf den Kern, `GoBackend`), `platform/` (Keystore, BiometricPrompt, Zwischenablage, Browser), `autofill/`, `credentials/`, `push/` (Benachrichtigungen, spec/17), `ui/` (Compose, ViewModel) |
 | `tools/android` | `Containerfile` der Build-Umgebung und `build.sh` mit den Schritten |
 
 ## Schnittstelle des Kerns (AP 3.1)
@@ -32,6 +32,7 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 | Sync | `syncStatus()`, `syncNow()` |
 | Einträge | `overview()`, `listItems(scope, vaultId, text, filter)`, `item(id)`, `revealField(itemId, fieldId)`, `copyField(…)`, `totpCode(itemId)`, `copyTotpCode(itemId)`, `openURL(itemId, i)`, `setFavorite(…)` |
 | Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels |
+| Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: keine Nachricht erreicht Go; der normale Sync, zählt nicht als Aktivität für die Sperre) |
 
 Regeln: Fehler verlassen Go nur als fester Code (`locked`, `not-found`, `unlock-failed`, …; die Meldung der
 Java-Exception ist der Code). Listen sind Typen mit `len()`/`get(i)`, weil gobind keine Slices außer `[]byte`
@@ -139,9 +140,10 @@ Netzwerkbibliotheken (das Netz macht der Go-Kern), Bild-Lader.
 - **Netz**: Der Kern verbindet sich mit Go's eigenem TLS (nur TLS, `core/client`), das nur das System-CA-Verzeichnis
   liest (keine vom Nutzer installierten CAs). Für den Java-Stack, den die App nicht nutzt, verbietet die
   `network_security_config` Klartext und Nutzer-CAs.
-- **Berechtigungen**: `INTERNET` und `USE_BIOMETRIC` (ohne sie kann die App `BiometricPrompt` nicht zeigen), sonst
-  keine. Keine WebView, keine exportierten Komponenten außer der Start-Aktivität und den beiden Diensten, die nur
-  das System binden kann (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`).
+- **Berechtigungen**: `INTERNET`, `USE_BIOMETRIC` (ohne sie kann die App `BiometricPrompt` nicht zeigen) und
+  `POST_NOTIFICATIONS` (erst wenn der Nutzer Benachrichtigungen einschaltet, siehe unten), sonst keine. Keine
+  WebView, keine exportierten Komponenten außer der Start-Aktivität, den beiden Diensten, die nur das System binden
+  kann (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`), und dem UnifiedPush-Empfänger.
 - **Komponenten**: Das zusammengeführte Manifest enthält außer der Start-Aktivität und den beiden Diensten nichts
   Exportiertes; der Empfänger von `androidx.profileinstaller` (für adb) und die Berechtigung
   `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` von `androidx.core` werden entfernt (`tools:node="remove"`).
@@ -178,6 +180,37 @@ aufrufenden App (`CallingAppInfo.packageName`). Ein Browser, der für eine Webse
 App die Herkunft nur mit einer Liste privilegierter Browser samt Zertifikaten prüfen könnte (OI-88). Passkeys bietet
 der Anbieter nicht an: Der Kern kann noch keine WebAuthn-Assertions signieren (OI-86).
 
+## Benachrichtigungen ohne Inhalt (AP 3.8, spec/17)
+
+Wer will, schaltet im Tresor „Benachrichtigungen“ ein. Das Handy bekommt dann einen Ping, wenn auf dem Server etwas
+Neues liegt, das dieses Konto lesen darf (neue Log-Einträge, Köpfe, Umschläge, Notfall- und Zugriffsanfragen,
+Bestätigungsanfragen neuer Geräte), aber nie vom eigenen Schreiben. Der Ping enthält nichts: immer dieselben 21
+Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses Geräts verschlüsselt.
+
+- **Zustellung ohne Google-Dienste:** UnifiedPush mit einer Verteiler-App (z. B. **ntfy** aus F-Droid), die mit
+  einem Push-Server verbunden ist, den der Symbolon-Betreiber erlaubt (`SYMBOLON_PUSH_ORIGINS`, `docs/betrieb.md`).
+  Kein FCM, keine Play-Dienste. Das AND_3-Protokoll ist direkt mit Broadcasts umgesetzt (`push/UnifiedPush.kt`);
+  die Connector-Bibliothek brächte mehr Abhängigkeiten (Tink, AndroidX) als Code spart. Gibt es mehrere
+  Verteiler, nimmt die App den ersten (nach Paketname); eine Auswahl folgt mit den Einstellungen (OI-75).
+- **Ablauf:** Einschalten erzeugt ein zufälliges Token (128 Bit), ein P-256-Schlüsselpaar und ein `auth`-Geheimnis
+  und meldet die App beim Verteiler an (`REGISTER`, auf Android 14+ mit geteilter Identität, sonst mit einem
+  unveränderlichen `PendingIntent`; ohne `message`, ohne VAPID). Der Verteiler schickt den Endpunkt
+  (`NEW_ENDPOINT`); die App meldet ihn beim nächsten Entsperren und nach jedem Entsperren erneut beim Server an
+  (`registerPush`). Alle 30 Tage erneuert sie Token, Endpunkt und Schlüssel. Ausschalten meldet bei Verteiler und
+  Server ab und vergisst alles.
+- **Empfang:** Der Empfänger `PushReceiver` muss exportiert sein (der Verteiler ist eine andere App), also kann
+  jede App ihm etwas schicken. `PushHandler` verwirft alles ohne das eigene Token, alles, was nicht unter den
+  Schlüsseln dieses Abonnements entschlüsselt, und jeden anderen Klartext als den konstanten Ping. Ein gültiger
+  Ping plant nur den Sync-Job (`PushSyncService`, JobScheduler mit fester Id und Netzbedingung, kein WorkManager):
+  viele Pings vor dem Lauf sind ein Sync. Der Job ruft `pushReceived()`, also den normalen Sync mit allen
+  Prüfungen. Ist die App gesperrt, zeigt er eine einzige Meldung „Es gibt Neues. Zum Abgleichen entsperren.“
+  (feste Id, kein Inhalt, keine Anzahl), die beim Entsperren verschwindet.
+- **Was andere lernen:** Der Push-Server sieht, wann auf dem Konto etwas passiert, nicht was; die Schlüssel des
+  Abonnements schützen keine Tresordaten, sie liegen in den privaten Einstellungen (ohne Sicherung). Ein Server,
+  der Pings unterdrückt oder fälscht, verzögert höchstens; der Sync bei Benutzung bleibt maßgeblich.
+- **Grenzen:** Akku-Sparmodi einiger Hersteller halten Verteiler und App an; dann den Verteiler ausnehmen.
+  Gerätetests mit einem echten Verteiler fehlen (OI-183).
+
 ## Tests
 
 | Was | Wie | Wo |
@@ -186,6 +219,7 @@ der Anbieter nicht an: Der Kern kann noch keine WebAuthn-Assertions signieren (O
 | Go: `internal/vaultapp` (Autofill, Speicherart) | Memserver-Welten, gobco ≥ 95 % | `make condcov` |
 | Go: `mobile` | Memserver-Welt ohne Netz: Kopplung, Lesen, Sperre, Fehlercodes des Keystore, Autofill, Speicher; Golden-Test der Exporte; gobco ≥ 95 % (100 %) | `make test`, `make condcov` |
 | Kotlin: ViewModel, Autofill-Felder und -Ziel, Fehlercodes | 20 JUnit-Tests auf der JVM mit einem Fake-Backend (ohne native Bibliothek) | `make android-app` |
+| Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus), Schalter im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
 
 **Nicht automatisiert** (kein Emulator im Container; KVM und die Last auf dem Entwicklungsrechner lassen
@@ -219,4 +253,4 @@ OI-85 (Speicher und Laufzeit des Entsperrens: Gesundheitsprüfung, iOS-Erweiteru
 OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-88 (Browser-Liste mit
 Signaturzertifikaten, Herkunft im Credential Manager), OI-89 (Speichern über Autofill, Bearbeiten in der App), OI-90
 (Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid), dazu OI-74 (Entsperren braucht den
-Server, gilt auch hier) und OI-73 (keine Konto-Wartung in der App).
+Server, gilt auch hier) und OI-73 (keine Konto-Wartung in der App); Benachrichtigungen: OI-181 (VAPID), OI-183 (Gerätetests, Akku-Sparmodi).

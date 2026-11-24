@@ -181,6 +181,13 @@ Verbindungen der Erweiterungen.
   nach `out/flatpak/`. Sandbox ohne Home-Zugriff; Grenzen (Dateidialoge, Schlüsselbund-API, Name des anfragenden
   Programms beim SSH-Agenten) in `docs/release.md` „Flatpak“ und OI-161.
 
+## Benachrichtigungen (spec/17)
+
+Die Desktop-App bekommt keine Pings (spec/17 §10): Sie synchronisiert beim Entsperren und bei Benutzung, und eine
+dauerhafte Push-Verbindung wäre eine zusätzliche lauschende Komponente mit eigener Abhängigkeit. Die Methoden
+`PushConfig`, `RegisterPush`, `UnregisterPush` und `PushReceived` von `internal/vaultapp.App` sind deshalb nicht
+Teil der `Bindings`; nur `mobile` nutzt sie.
+
 ## Manuelle Prüfung vor einem Release
 
 Automatisch geprüft sind Logik (Memserver), D-Bus-Adapter (privater Bus) und der Start unter Xvfb. Von Hand auf einem

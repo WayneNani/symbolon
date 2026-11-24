@@ -20,6 +20,10 @@ import org.junit.Before
 import org.junit.Test
 import kotlin.time.Duration.Companion.seconds
 import tools.symbolon.android.core.ErrorCode
+import tools.symbolon.android.push.FakeDistributor
+import tools.symbolon.android.push.MemoryPushStore
+import tools.symbolon.android.push.PushController
+import tools.symbolon.android.push.PushStatus
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModelTest {
@@ -46,6 +50,38 @@ class AppViewModelTest {
         } finally {
             models.forEach { it.viewModelScope.cancel() }
         }
+    }
+
+    /** Notifications (spec/17): switched on in the vault, registered at the server after the next unlock (NT-10). */
+    @Test
+    fun pushToggle() = test {
+        val b = FakeBackend()
+        val store = MemoryPushStore()
+        val dist = FakeDistributor()
+        var unlockedCalls = 0
+        val vm = AppViewModel(b, dispatcher, now = { testScheduler.currentTime },
+            push = PushController(store, b, dist), onUnlocked = { unlockedCalls++ }).also {
+            models += it
+            advanceUntilIdle()
+        }
+        vm.unlock()
+        advanceUntilIdle()
+        assertEquals(1, unlockedCalls)
+        assertEquals(PushStatus.OFF, vm.state.value.push)
+        vm.setPush(true)
+        advanceUntilIdle()
+        assertEquals(PushStatus.WAITING, vm.state.value.push)
+        store.endpoint = "https://push.example.org/up"
+        vm.lock()
+        advanceUntilIdle()
+        vm.unlock()
+        advanceUntilIdle()
+        assertEquals(PushStatus.ACTIVE, vm.state.value.push)
+        assertTrue(b.calls.contains("register https://push.example.org/up"))
+        vm.setPush(false)
+        advanceUntilIdle()
+        assertEquals(PushStatus.OFF, vm.state.value.push)
+        assertTrue(b.calls.contains("unregister"))
     }
 
     @Test

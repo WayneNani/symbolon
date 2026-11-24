@@ -660,6 +660,11 @@ nachdem es das alte ersetzt; sonst bleibt bzw. kommt das alte zurück (`symbolon
 in Pfaden ohne Schreibrecht (Paketmanager) werden nicht angefasst. Mirrors: `SYMBOLON_UPDATE_URL`,
 `SYMBOLON_UPDATE_TARGETS_URL`; Zustand: `$XDG_STATE_HOME/symbolon/update`. Einzelheiten: `docs/release.md`.
 
+## Benachrichtigungen (spec/17)
+
+Die CLI bekommt keine Pings: Sie synchronisiert bei jedem Befehl (der SSH-Agent alle 5 Minuten), ein „es gibt
+Neues“ brächte ihr nichts. Benachrichtigungen ohne Inhalt gibt es nur in den Handy-Apps (`docs/android.md`).
+
 ## Grenzen in Phase 1
 
 - **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft; Kopplung und Maschinen laufen

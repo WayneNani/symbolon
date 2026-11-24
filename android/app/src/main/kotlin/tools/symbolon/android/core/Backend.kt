@@ -31,7 +31,18 @@ interface VaultBackend {
     fun openUrl(itemId: String, index: Int)
     fun autofillCandidates(target: AutofillTarget): List<Candidate>
     fun autofillLogin(itemId: String, target: AutofillTarget): Login
+
+    /** Notifications (spec/17): the server's configuration and this device's subscription. */
+    fun pushConfig(): PushConfig
+    fun registerPush(endpoint: String, p256dh: ByteArray, auth: ByteArray)
+    fun unregisterPush()
+
+    /** A checked ping arrived: the normal sync; [ErrorCode.LOCKED] while locked (NT-12, NT-13). */
+    fun pushReceived()
 }
+
+/** What the server reports about notifications (a claim, shown only). */
+data class PushConfig(val enabled: Boolean, val origins: List<String>, val subscribed: Boolean)
 
 enum class LockState { LOCKED, UNLOCKED }
 

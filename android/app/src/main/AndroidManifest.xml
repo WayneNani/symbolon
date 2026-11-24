@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Symbolon for Android (AP 3.4, docs/android.md). Permissions: INTERNET (the core talks to the user's server over
-     TLS) and USE_BIOMETRIC (BiometricPrompt unlocks the Keystore key, spec/07 §2.5). Nothing else: no storage,
-     no contacts, no notifications, no foreground services. -->
+     TLS), USE_BIOMETRIC (BiometricPrompt unlocks the Keystore key, spec/07 §2.5) and POST_NOTIFICATIONS (only after
+     the user switches notifications on: one content-free "there is something new" while locked, spec/17 NT-13).
+     Nothing else: no storage, no contacts, no foreground services, no Google services. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- UnifiedPush distributors (spec/17): the app finds them by their REGISTER receiver (package visibility). -->
+    <queries>
+        <intent>
+            <action android:name="org.unifiedpush.android.distributor.REGISTER" />
+        </intent>
+    </queries>
     <!-- Added by androidx.core for ContextCompat receivers, which the app does not use. -->
     <uses-permission
         android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
@@ -66,6 +75,28 @@
             android:name="androidx.profileinstaller.ProfileInstallReceiver"
             tools:ignore="MissingClass"
             tools:node="remove" />
+
+        <!-- UnifiedPush connector (spec/17 §5). Exported without a permission because the distributor is another
+             app of the user's choice; every broadcast is checked against the secret token and the subscription's
+             keys, and a valid one only schedules the sync job (NT-12). -->
+        <receiver
+            android:name=".push.PushReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+                <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
+                <action android:name="org.unifiedpush.android.connector.TEMP_UNAVAILABLE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The sync job of a ping (NT-14); only the job scheduler binds it. -->
+        <service
+            android:name=".push.PushSyncService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Bound only by the system (the permission is held by the system's autofill manager). -->
         <service

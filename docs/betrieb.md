@@ -182,6 +182,25 @@ protokollieren (die Share-ID steckt im Body von `OpenShareLink`, nie in der URL)
 Server selbst (alle 5 Minuten und bei jeder Anfrage an den Dienst). Das Container-Image enthält die Seite noch nicht
 (OI-52).
 
+**Benachrichtigungen ohne Inhalt (optional, spec/17).** Standardmäßig aus; es gibt keinen voreingestellten
+Push-Dienst. Handys mit eingeschalteten Benachrichtigungen bekommen bei neuen Log-Einträgen, Köpfen, Umschlägen,
+Notfall- und Zugriffsanfragen einen Ping ohne Inhalt (immer dieselben 124 Bytes, verschlüsselt an das Gerät), der
+nur einen normalen Sync auslöst. Android nutzt UnifiedPush (z. B. die App ntfy) statt Google-Diensten.
+Einschalten: `SYMBOLON_PUSH_ORIGINS` auf die Herkunft(en) des Push-Servers setzen, z. B.
+`https://ntfy.example.org` (kommagetrennt, nur `https`, ohne Pfad). Der Server nimmt dann nur Endpunkte unter
+diesen Herkünften an und sendet nur dorthin: kein Proxy, keine Weiterleitungen, 10 s Zeitlimit, und beim
+Verbindungsaufbau keine privaten, Loopback- oder Link-Local-Adressen (Schutz vor SSRF und DNS-Tricks).
+
+Empfohlen ist ein eigener ntfy hinter demselben Caddy. Dann braucht der Server weiterhin keinen Weg ins Internet:
+im Quadlet des Servers `AddHost=ntfy.example.org:10.89.250.1` (Caddy im internen Netz) und
+`SYMBOLON_PUSH_ALLOW_PRIVATE=true` setzen (nur dann sind private Adressen erlaubt). ntfy so einrichten, dass
+anonymes Veröffentlichen nur auf `up*`-Themen geht (UnifiedPush) und Abonnieren sonst eine Anmeldung braucht. Ein
+öffentlicher Dienst (z. B. `ntfy.sh`) geht auch, braucht aber ein zweites Netz mit Ausgang, das die Firewall auf
+diesen Dienst beschränkt; er sieht dann, **wann** auf einem Konto etwas passiert (Zeitpunkte, keine Inhalte,
+spec/17 §7). Zustellung: höchstens ein Ping je Gerät und Minute, Schübe von Schreibvorgängen werden
+zusammengefasst, kein Wiederholen; Endpunkte, die der Dienst mit 404/410 ablehnt oder die 16-mal hintereinander
+scheitern, löscht der Server, die App meldet sich beim nächsten Entsperren neu an.
+
 Caddy setzt `X-Forwarded-For`; der Server traut ihm nur von `10.89.250.1` (`SYMBOLON_TRUSTED_PROXIES`), damit
 die Rate Limits je Client-Adresse greifen. Ist Symbolon öffentlich erreichbar, gehören CrowdSec und Rate Limits
 vor Caddy (konzept §13).

@@ -19,6 +19,8 @@ import tools.symbolon.android.core.LockState
 import tools.symbolon.android.core.SyncStatus
 import tools.symbolon.android.core.TotpCode
 import tools.symbolon.android.core.VaultBackend
+import tools.symbolon.android.push.PushController
+import tools.symbolon.android.push.PushStatus
 
 /** The screens of the app. */
 sealed interface Screen {
@@ -44,6 +46,7 @@ data class UiState(
     val revealed: Map<String, String> = emptyMap(),
     val totp: TotpCode? = null,
     val sync: SyncStatus? = null,
+    val push: PushStatus = PushStatus.OFF,
 )
 
 /**
@@ -54,6 +57,8 @@ class AppViewModel(
     private val backend: VaultBackend,
     private val io: CoroutineDispatcher,
     private val now: () -> Long = System::currentTimeMillis,
+    private val push: PushController? = null,
+    private val onUnlocked: () -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -77,6 +82,21 @@ class AppViewModel(
         }
     }
 
+    /** After every unlock: drop the locked-app notification and bring the subscription up to date (NT-10, NT-13). */
+    private suspend fun unlocked() {
+        onUnlocked()
+        val p = push ?: return
+        val status = withContext(io) { p.refresh() }
+        _state.update { it.copy(push = status) }
+    }
+
+    /** Switches notifications on or off for this device (NT-6). */
+    fun setPush(on: Boolean) = launch {
+        val p = push ?: return@launch
+        val status = withContext(io) { if (on) p.enable() else p.disable() }
+        _state.update { it.copy(push = status) }
+    }
+
     private fun onLocked() {
         totpJob?.cancel()
         _state.update {
@@ -94,6 +114,7 @@ class AppViewModel(
         }
         _state.update { it.copy(screen = Screen.Vault) }
         refreshList()
+        unlocked()
     }
 
     fun cancelPairing() = launch {
@@ -105,6 +126,7 @@ class AppViewModel(
         call { backend.unlock() } ?: return@launch
         _state.update { it.copy(screen = Screen.Vault, message = null) }
         refreshList()
+        unlocked()
     }
 
     fun lock() = launch { withContext(io) { backend.lock() } }

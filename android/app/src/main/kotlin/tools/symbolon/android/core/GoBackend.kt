@@ -93,6 +93,18 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         Login(l.username, l.password)
     }
 
+    override fun pushConfig(): PushConfig = call {
+        val c = app.pushConfig()
+        PushConfig(c.enabled, c.origins.split(' ').filter { it.isNotEmpty() }, c.subscribed)
+    }
+
+    override fun registerPush(endpoint: String, p256dh: ByteArray, auth: ByteArray) =
+        call { app.registerPush(endpoint, p256dh, auth) }
+
+    override fun unregisterPush() = call { app.unregisterPush() }
+
+    override fun pushReceived() = call { app.pushReceived() }
+
     private fun parts(t: AutofillTarget): Pair<String, String> = when (t) {
         is AutofillTarget.Web -> Pair(t.origin, "")
         is AutofillTarget.App -> Pair("", t.packageName)

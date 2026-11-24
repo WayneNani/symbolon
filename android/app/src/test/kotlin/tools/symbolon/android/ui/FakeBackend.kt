@@ -10,6 +10,7 @@ import tools.symbolon.android.core.ItemDetail
 import tools.symbolon.android.core.ItemSummary
 import tools.symbolon.android.core.LockState
 import tools.symbolon.android.core.Login
+import tools.symbolon.android.core.PushConfig
 import tools.symbolon.android.core.Setup
 import tools.symbolon.android.core.SyncStatus
 import tools.symbolon.android.core.TotpCode
@@ -103,6 +104,34 @@ class FakeBackend(var setupKind: String = "ready") : VaultBackend {
 
     override fun autofillCandidates(target: AutofillTarget) = listOf(Candidate("v:1", "Mail", "alice"))
     override fun autofillLogin(itemId: String, target: AutofillTarget) = Login("alice", "s3cret")
+
+    var pushEnabled = true
+    var registerError: ErrorCode? = null
+    var registered: Triple<String, ByteArray, ByteArray>? = null
+    var pushes = 0
+
+    override fun pushConfig(): PushConfig {
+        locked()
+        return PushConfig(pushEnabled, listOf("https://push.example.org"), registered != null)
+    }
+
+    override fun registerPush(endpoint: String, p256dh: ByteArray, auth: ByteArray) {
+        locked()
+        registerError?.let { throw BackendException(it) }
+        calls += "register $endpoint"
+        registered = Triple(endpoint, p256dh, auth)
+    }
+
+    override fun unregisterPush() {
+        locked()
+        calls += "unregister"
+        registered = null
+    }
+
+    override fun pushReceived() {
+        locked()
+        pushes++
+    }
 
     private fun locked() {
         if (lockState.value == LockState.LOCKED) throw BackendException(ErrorCode.LOCKED)

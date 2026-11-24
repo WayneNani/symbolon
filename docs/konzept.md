@@ -835,6 +835,8 @@ geht; Geräte, die so dazukommen, bestätigt ein vorhandenes Gerät (5.2).
   - Restgrenze: Nach einem Totalverlust aller Geräte kann ein entferntes Gerät zusammen mit dem Server einen alten oder
     gegabelten Stand zeigen. Dann entscheidet der Nutzer anhand der angezeigten Geschichte der Autoritäten.
 - **Härtung des Servers (Phase 1):** kein ausgehender Verkehr, systemd-Sandbox, Root-Dateisystem nur lesbar.
+  Einzige, abschaltbare Ausnahme (Phase 3, spec/17): Pings ohne Inhalt an die Push-Herkünfte, die der Betreiber
+  ausdrücklich nennt; am besten ein eigener ntfy hinter demselben Reverse Proxy, dann bleibt es beim internen Netz.
 - **Schutz der Endpunkte:**
   - Rate Limits auf Anmeldung, Kopplung, Wiederherstellung und Freigabe-Links
   - Keine Admin-Funktion „Tresor ansehen“, weil es nichts anzusehen gibt
@@ -888,7 +890,7 @@ Umsetzungsplan.
 | ✚ Admin-Quorum, signierte Richtlinien, optionale externe CA (7.6) | 3 |
 | ✚ Ein- und Austritt: Konto anlegen bzw. sperren, Freigaben entziehen, Rotationsliste | 3 |
 | ✚ Verzeichnis-Anbindung (LLDAP, SCIM), die nur Vorschläge macht | 4 |
-| ✚ Sicherheitsmeldungen per ntfy bzw. Push: neues Gerät, Schlüsselwechsel, neue Freigabe, Break-Glass | 2 |
+| ✚ Benachrichtigungen per UnifiedPush (ntfy) bzw. APNs-Relais: nur „es gibt Neues“, ohne Inhalt und ohne Art des Ereignisses; was neu ist (neues Gerät, Schlüsselwechsel, Freigabe, Break-Glass), zeigt erst der Sync (spec/17) | 3 |
 | ✚ Konto löschen, vollständiger Datenexport (DSGVO) | 2 |
 | ✚ Icon-Proxy ohne Kontobezug | 3 |
 

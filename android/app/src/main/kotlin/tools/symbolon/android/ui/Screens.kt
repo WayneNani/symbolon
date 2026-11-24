@@ -35,10 +35,11 @@ import androidx.compose.ui.unit.dp
 import tools.symbolon.android.core.FieldView
 import tools.symbolon.android.core.ItemDetail
 import tools.symbolon.android.core.ItemSummary
+import tools.symbolon.android.push.PushStatus
 
 /** The screens (German like the desktop UI). Accessibility: headings, a live region for messages, text buttons. */
 @Composable
-fun SymbolonScreens(vm: AppViewModel, deviceName: String) {
+fun SymbolonScreens(vm: AppViewModel, deviceName: String, enablePush: () -> Unit = { vm.setPush(true) }) {
     val state by vm.state.collectAsState()
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
@@ -49,7 +50,7 @@ fun SymbolonScreens(vm: AppViewModel, deviceName: String) {
                     Screen.Setup -> SetupScreen(state.busy, deviceName, vm::startPairing)
                     is Screen.Pairing -> PairingScreen(s.code, vm::cancelPairing)
                     Screen.Locked -> LockedScreen(state.busy, vm::unlock)
-                    Screen.Vault -> VaultScreen(state, vm)
+                    Screen.Vault -> VaultScreen(state, vm, enablePush)
                     is Screen.Item -> state.item?.let { ItemScreen(it, state, vm) }
                 }
             }
@@ -103,7 +104,7 @@ private fun LockedScreen(busy: Boolean, unlock: () -> Unit) {
 }
 
 @Composable
-private fun VaultScreen(state: UiState, vm: AppViewModel) {
+private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Heading("Tresor")
         TextButton(onClick = vm::lock) { Text("Sperren") }
@@ -119,11 +120,31 @@ private fun VaultScreen(state: UiState, vm: AppViewModel) {
             TextButton(onClick = vm::syncNow, enabled = !state.busy) { Text("Synchronisieren") }
         }
     }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Benachrichtigungen: " + pushText(state.push), style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f))
+        if (state.push == PushStatus.OFF || state.push == PushStatus.NO_DISTRIBUTOR) {
+            TextButton(onClick = enablePush, enabled = !state.busy) { Text("Einschalten") }
+        } else {
+            TextButton(onClick = { vm.setPush(false) }, enabled = !state.busy) { Text("Ausschalten") }
+        }
+    }
     OutlinedTextField(state.query, vm::search, label = { Text("Suchen") }, singleLine = true,
         modifier = Modifier.fillMaxWidth())
     LazyColumn(Modifier.fillMaxSize()) {
         items(state.items, key = { it.id }) { ItemRow(it, vm) }
     }
+}
+
+/** The status of notifications (spec/17): they say only "there is something new", never what. */
+fun pushText(s: PushStatus): String = when (s) {
+    PushStatus.OFF -> "aus"
+    PushStatus.NO_DISTRIBUTOR -> "keine UnifiedPush-App (z. B. ntfy) installiert"
+    PushStatus.WAITING -> "warte auf die UnifiedPush-App"
+    PushStatus.ACTIVE -> "an (ohne Inhalt, nur „es gibt Neues“)"
+    PushStatus.SERVER_OFF -> "der Server sendet keine"
+    PushStatus.REFUSED -> "der Server lehnt den Push-Dienst dieser UnifiedPush-App ab"
+    PushStatus.ERROR -> "Fehler"
 }
 
 @Composable

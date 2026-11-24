@@ -494,16 +494,6 @@ func (l *AccountLog) removalsCarried(cand *AccountLog, rf uint64) error {
 	return nil
 }
 
-// firstRotateAfter returns the seq of the first rotate after seq s, or the seq of the last entry if there is none.
-func (l *AccountLog) firstRotateAfter(s uint64) uint64 {
-	for i := s + 1; i < l.Len(); i++ {
-		if l.entries[i].Type == TypeRotate {
-			return i
-		}
-	}
-	return l.Len() - 1
-}
-
 // signedByRemoved reports whether one of the entry's signatures is by an authority that the copy lists as removed.
 func (l *AccountLog) signedByRemoved(e *Entry) bool {
 	for _, sig := range e.Sigs {

@@ -603,7 +603,9 @@ branch in which the removal did not happen — a choice the server can provoke b
 - **Rollback and fork detection** (G6) beyond what M4 and M3b state: high-water marks are modelled only as "the client
   stored the head" (M4) or "the client's copy is branch A" (M3b); gossip (07 §7), detection by comparing heads, and
   fork resolution beyond the bounded shapes of M3b/M3c (several resolve-forks, nested forks) are tested in the
-  harness. Fork resolution for org and vault logs (FR-6, OI-16) is not designed yet.
+  harness. Fork resolution for org and vault logs is M13 within its bounded shape (one fork, one resolution, one
+  admin per decision); quorums, several resolutions in a row and the head chains are tested in `core/logs`,
+  `core/sync` and the harness.
 - **CBOR parsing** and canonicality (A12, strict decoding): assumed injective; tested by fuzzing and the differential
   CBOR test.
 - **Strict Ed25519 verification**, small-order keys (A5), ML-DSA details: implementation tests (Wycheproof).

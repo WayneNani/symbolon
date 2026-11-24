@@ -517,6 +517,8 @@ func (v *VaultLog) applyNext(e *Entry, s resolved) error {
 		return v.breakGlass(e, o)
 	case TypeEndBreakGlass:
 		return v.endBreakGlass(e)
+	case TypeResolveFork:
+		return v.resolveFork(e)
 	default: // TypeAnchor, checked by checkTypeAllowed
 		return decodeBody(e, "LV-3", &AnchorBody{})
 	}
@@ -543,7 +545,7 @@ func (v *VaultLog) checkTypeAllowed(e *Entry) error {
 	switch e.Type {
 	case TypeRotate, TypeAnchor:
 		return nil
-	case TypeGrant, TypeSetRole, TypeRevoke:
+	case TypeGrant, TypeSetRole, TypeRevoke, TypeResolveFork:
 		return v.notPersonal(e)
 	case TypeBreakGlass, TypeEndBreakGlass:
 		return v.orgOwned(e)
@@ -735,6 +737,15 @@ func (v *VaultLog) revoke(e *Entry, s resolved) error {
 	p.roles.set(e.Seq, RoleNone)
 	v.pendingRot.set(e.Seq, true)
 	v.dropRights(s, b.Principal, RoleNone)
+	return nil
+}
+
+// resolveFork validates and applies a vault-log resolve-fork (VL-10, FR-7): it sets a pending rotation.
+func (v *VaultLog) resolveFork(e *Entry) error {
+	if err := v.checkAbandoned(e, "VL-10"); err != nil {
+		return err
+	}
+	v.pendingRot.set(e.Seq, true)
 	return nil
 }
 

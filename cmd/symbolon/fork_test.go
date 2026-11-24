@@ -162,18 +162,18 @@ func TestForkShowAccept(t *testing.T) {
 	b.fail("invalid usage", "", "fork", "--nope")
 }
 
-// TestForkAcceptAfterRotation (FR-5, F3): b's abandoned branch removed a recovery authority and rotated. A
-// resolution that carries the removal over is accepted and the removed authority stays distrusted on b. The
-// rotation had re-anchored b's personal vault, whose log now diverges from the server's (03 FR-6, OI-16): the
-// account log switched, the vault sync stops with the fork.
+// TestForkAcceptAfterRotation (FR-5, F3, FR-9, OI-65): b's abandoned branch removed a recovery authority and
+// rotated. A resolution that carries the removal over is accepted and the removed authority stays distrusted on b.
+// The rotation had re-anchored b's personal vault with an identity of the abandoned branch; the switch drops that
+// own entry (03 FR-9) and b continues on the accepted branch.
 func TestForkAcceptAfterRotation(t *testing.T) {
 	t.Parallel()
 	_, a, b, codes, f := forkWorld(t, true)
 	own := ownBranch(t, b)
 	mine, _ := own.Entry(f)
 	resolveOn(t, a, mine.Ref(), codes[3], own.Entries())
-	r := b.fail("syncing the vaults failed", "y\n", "fork", "accept")
-	if !strings.Contains(r.out, "1 removed authorities stay distrusted") {
+	r := b.run("y\n", "fork", "accept")
+	if r.code != 0 || !strings.Contains(r.out, "1 removed authorities stay distrusted") {
 		t.Fatalf("accept: %+v", r)
 	}
 	st, saved := localState(t, b)
@@ -183,6 +183,14 @@ func TestForkAcceptAfterRotation(t *testing.T) {
 	if !slices.Contains(saved.Distrust, recoveryOf(t, own, codes[1]).Kid()) {
 		t.Fatal("the authority removed on the abandoned branch is not distrusted")
 	}
+	if !strings.Contains(r.out, "Dropped 1 entry of this device's abandoned branch from the log of vault") {
+		t.Fatalf("drop not reported: %s", r.out)
+	}
+	b.must("pw2\n", "item", "edit", "mail", "--password")
+	if out := a.must("", "item", "get", "mail", "--reveal"); !strings.Contains(out, "pw2") {
+		t.Fatalf("a does not see b's edit after the switch: %s", out)
+	}
+	b.must("", "status")
 }
 
 // TestRule_FR5_ForgedResolutionCLI (03 FR-5, F3; 06 rows "Fork resolution by a removed authority" and "Fork

@@ -193,6 +193,22 @@ func (e *Engine) syncOrg(ctx context.Context, w *ClientState, org ID) (*logs.Org
 		return nil, fmt.Errorf("%w: org %s is not pinned (PN-4)", logs.ErrUnauthorised, org)
 	}
 	e.call.orgs[org] = true
+	o, err := e.advanceOrg(ctx, w, org, pin)
+	if !stopped(err) {
+		return o, err
+	}
+	dropped, derr := e.dropOwn(ctx, w, orgLog(org)) // FR-9, as in syncVaultLog
+	if derr != nil {
+		return nil, derr
+	}
+	if !dropped {
+		return nil, err
+	}
+	return e.advanceOrg(ctx, w, org, pin)
+}
+
+// advanceOrg advances an org log against its high-water mark (see syncVaultLog).
+func (e *Engine) advanceOrg(ctx context.Context, w *ClientState, org ID, pin OrgPin) (*logs.OrgLog, error) {
 	cur, ok := e.orgs[org]
 	if !ok {
 		cur = logs.NewOrgLog(org, resolver{e})
@@ -222,6 +238,7 @@ func (e *Engine) syncOrg(ctx context.Context, w *ClientState, org ID) (*logs.Org
 	e.orgs[org] = cand
 	last, _ := cand.Entry(cand.Len() - 1)
 	w.Logs.Orgs = upsert(w.Logs.Orgs, LogHWM{ID: org, HWM: last.Ref()}, hwmKey)
+	setCopy(w, orgLog(org), cand.Entries()) // together with the mark (07 CS-16)
 	return cand, nil
 }
 

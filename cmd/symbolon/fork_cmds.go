@@ -118,13 +118,23 @@ func forkAccept(ctx context.Context, e *env) error {
 	fmt.Fprintf(e.stdout, "Switched to the server's branch: entry %d of this device's branch is abandoned, the "+
 		"resolution is entry %d. %d removed authorities stay distrusted on this device.\n", last.Abandoned.Seq,
 		last.Resolve.Seq, len(x.d.Saved().Distrust))
-	if err := x.refresh(ctx); err != nil {
-		// A rotation on the abandoned branch re-anchored vault and org logs; those positions now diverge from the
-		// server's logs, which have no resolution protocol yet (03 FR-6, OI-16).
-		return fmt.Errorf("the account log switched, but syncing the vaults failed (a vault or org log that this "+
-			"device's abandoned branch re-anchored forks as well, 03 FR-6): %w", err)
+	err = x.refresh(ctx)
+	x.printDrops()
+	if err != nil {
+		// A vault or org log whose abandoned entries are not only this device's own re-anchorings stays stopped
+		// (03 FR-9); an admin resolves it ('symbolon vault fork', 'symbolon org fork', 05 §5.1).
+		return fmt.Errorf("the account log switched, but syncing the vaults failed (a vault or org log forks as "+
+			"well, 03 FR-6; see 'symbolon vault fork' and 'symbolon org fork'): %w", err)
 	}
 	return nil
+}
+
+// printDrops reports the own entries of the abandoned branch that the syncs after the switch dropped (03 FR-9).
+func (x *device) printDrops() {
+	for _, d := range x.eng.Dropped() {
+		fmt.Fprintf(x.e.stdout, "Dropped %s of this device's abandoned branch from the log of %s %s (from entry %d).\n",
+			plural(d.Entries, "entry", "entries"), d.Log.Kind, shortID(d.Log.ID), d.From)
+	}
 }
 
 // printFork shows both entries at the fork point with their signers (FR-4).
@@ -161,4 +171,12 @@ func mergeKids(a, b []crypto.Kid) []crypto.Kid {
 	out := slices.Concat(a, b)
 	slices.SortFunc(out, func(p, q crypto.Kid) int { return bytes.Compare(p[:], q[:]) })
 	return slices.Compact(out)
+}
+
+// plural returns "n word" with the singular for n = 1.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }

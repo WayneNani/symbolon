@@ -232,11 +232,15 @@ func (x *device) tryWrite(ctx context.Context, vault, item logs.ID, build buildF
 // cmdVault manages vaults: create [--shared] [--org O] NAME, list, audit NAME (privacy_cmds.go).
 func cmdVault(ctx context.Context, e *env, args []string) error {
 	if len(args) > 0 {
+		if args[0] == "fork" {
+			return cmdLogFork(ctx, e, logs.KindVault, args[1:]) // 03 FR-6…FR-8 (logfork_cmds.go)
+		}
 		if ok, err := vaultAccess(ctx, e, args); ok {
 			return err
 		}
 	}
-	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list | audit <vault> [--limit N]")
+	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list | audit <vault> [--limit N] | "+
+		"fork <vault> [show | accept | resolve]")
 	shared := fs.Bool("shared", false, "a vault for sharing with other accounts (kind shared) instead of a secrets vault")
 	org := fs.String("org", "", "owned by this org (implies --shared)")
 	limit := fs.Int("limit", 50, "audit: the number of newest access records to show")

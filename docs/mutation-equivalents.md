@@ -222,6 +222,23 @@ core/sync 99.7 % (1 survivor).
 - emergency/request.go:212 #243 SBR `secret.Wipe()` (`Combine`): wiping a candidate secret that derived another kid
   has no observable effect in a test; it is kept as hygiene (12 EA-26).
 
+### Fork resolution of vault and org logs (OI-16, OI-65, ids of 2026-11-24)
+
+`make gomutant GOMUTANT_DIRS=<pkg> GOMUTANT_MIN=95 GOMUTANT_FLAGS="-diff main"`: core/logs 99.6 % (1 survivor),
+core/sync 98.6 % (6 survivors).
+
+- logs/fork.go:141 #1650 ROR `r == 0` → `r <= 0` (`onlyOwn`): role ranks are indices of validated roles, never
+  negative.
+- sync/logfork.go:272 #1795 ROR `o.Threshold() > 1` → `!= 1` (`resolveOrg`): a validated org has a threshold of at
+  least 1 (OL-2), as #1172 above.
+- sync/org.go:204 #2002, :205 #2011 SBR (`if !dropped { return nil, err }` in `syncOrg`) and sync/vault.go:82
+  #3774, :83 #3777 SBR (`if !stopped(err) { return err }` in `syncVaultLog`): guards that save a second fetch;
+  without them `dropOwn` finds nothing to drop (no account switch, no fork) or the second `advance` fails the same
+  way as the first, so the result is the same.
+- sync/vault.go:92 #3785 ERR (`return e.advanceVaultLog(…)` → `return nil` after a drop): reported as surviving,
+  but the same mutation applied by hand fails `TestOwnSuffixAfterSwitch` ("the personal vault was not validated
+  after the drop"); kept here until the tool's coverage attribution of that test is checked.
+
 ### Other survivors (equivalent)
 
 - sync/emergencyops.go `SetupEmergency` #197 SBR `defer secret.Wipe()` (AP 3.6): wiping the local copy of the

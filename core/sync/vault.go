@@ -75,9 +75,26 @@ func (e *Engine) syncVault(ctx context.Context, w *ClientState, id ID) ([]*items
 	return e.syncHeads(ctx, w, id, v)
 }
 
-// syncVaultLog advances the vault log against its high-water mark. A copy that does not hold the mark's position
-// (after a restart) is rebuilt as a candidate, so that a rejected response leaves the copy unchanged.
+// syncVaultLog advances the vault log against its high-water mark (advanceVaultLog). A log that the served log
+// stops (FR-6) is advanced once more after a sync dropped the own entries of an abandoned account branch (FR-9).
 func (e *Engine) syncVaultLog(ctx context.Context, w *ClientState, id ID, v *vaultReplica) error {
+	err := e.advanceVaultLog(ctx, w, id, v)
+	if !stopped(err) {
+		return err
+	}
+	dropped, derr := e.dropOwn(ctx, w, vaultLog(id))
+	if derr != nil {
+		return derr
+	}
+	if !dropped {
+		return err
+	}
+	return e.advanceVaultLog(ctx, w, id, e.vault(id))
+}
+
+// advanceVaultLog advances the vault log against its high-water mark. A copy that does not hold the mark's position
+// (after a restart) is rebuilt as a candidate, so that a rejected response leaves the copy unchanged.
+func (e *Engine) advanceVaultLog(ctx context.Context, w *ClientState, id ID, v *vaultReplica) error {
 	hwm, _ := lookup(w.Logs.Vaults, id[:], hwmKey)
 	served, err := e.fetchLog(ctx, vaultLog(id), from(v.log.Len()))
 	if err != nil {
@@ -100,6 +117,7 @@ func (e *Engine) syncVaultLog(ctx context.Context, w *ClientState, id ID, v *vau
 	}
 	last, _ := cand.Entry(cand.Len() - 1)
 	w.Logs.Vaults = upsert(w.Logs.Vaults, LogHWM{ID: id, HWM: last.Ref()}, hwmKey)
+	setCopy(w, vaultLog(id), cand.Entries()) // together with the mark (07 CS-16)
 	return nil
 }
 

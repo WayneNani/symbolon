@@ -112,7 +112,38 @@ nach (ohne Terminal: kein Wechsel) und wechselt nur, wenn der Zweig des Servers 
 aktiv ist, und der jede Entfernung des eigenen Zweigs übernimmt. Autoritäten, die der verlassene Zweig entfernt hat,
 bleiben auf diesem Gerät gesperrt (vor dem Wechsel gespeichert). Ohne Kopie (Zustand einer älteren Version, bis zum
 ersten Lauf dieser Version) lässt sich ein Fork auf diesem Gerät nicht vergleichen. Hat der verlassene Zweig rotiert,
-bleiben die dabei neu verankerten Tresor- und Org-Logs gegabelt (03 FR-6, OI-65).
+hatte dieses Gerät dabei Tresor- und Org-Logs neu verankert; diese eigenen Einträge des verlassenen Zweigs verwirft
+der erste Abgleich nach dem Wechsel und meldet sie (`Dropped 1 entry of this device's abandoned branch …`, 03 FR-9,
+OI-65). Steht auf dem verlassenen Zweig darüber ein Eintrag eines anderen Kontos oder ein eigener Entzug, bleibt der
+Tresor gestoppt und wird wie unten aufgelöst.
+
+### Fork eines Tresor- oder Org-Logs (03 FR-6…FR-10, 05 §5.1)
+
+```sh
+symbolon vault fork home            # beide Einträge an der ersten abweichenden Stelle, die Köpfe beider Zweige
+symbolon vault fork home accept     # auf den Zweig des Servers wechseln, nur nach Rückfrage und Prüfung (FR-8)
+symbolon vault fork home resolve    # als Admin auf dem verlassenen Zweig: Auflösung an den Zweig des Servers hängen
+symbolon org fork familie [accept | resolve]
+```
+
+Weicht das Log eines Tresors oder einer Org von der Kopie ab, die dieses Gerät im Client-Zustand hält (die letzten 64
+Einträge je Log, 07 CS-16), benutzt das Gerät das Log nicht mehr (Abgleich und Schreiben des Tresors schlagen fehl).
+`vault fork` zeigt beide Einträge mit den Konten, die sie signiert haben, die Köpfe beider Zweige (zum Vergleich mit
+den anderen Mitgliedern auf einem anderen Weg), die Konten, deren Rechte der eigene Zweig verringert hat, und die
+Konten, die nur auf dem eigenen Zweig Rechte haben. Den Tresor benennt ein Name aus dem eigenen Verzeichnis,
+`personal` oder der Anfang seiner Kennung (mindestens 8 Hex-Ziffern), die Org ihr lokaler Name oder ihre Kennung.
+
+Behalten werden kann nur der Zweig, den der Server ausliefert. `resolve` kann ein Admin des Tresors (bei einer Org:
+Eigentümer oder Admin, im Quorum-Format) ausführen, dessen Gerät auf dem verlassenen Zweig steht und der auf beiden
+Zweigen Admin ist: die CLI zeigt den Fork und die Entzüge, die sie übernimmt, und hängt nach Rückfrage
+`resolve-fork`, die Übernahme (`revoke` oder `set-role`, bei Orgs `remove-member` oder `set-role`) und beim Tresor
+eine Rotation an den Zweig des Servers; danach wechselt das Gerät selbst. Bei einer Org mit Schwelle über 1 wird nur
+der `resolve-fork` vorgeschlagen (`org approve`), die Übernahme folgt als eigene Änderungen. Die anderen Mitglieder
+auf dem verlassenen Zweig wechseln mit `accept`, und nur, wenn die Auflösung genau ihren Eintrag aufgibt, von einem
+auf beiden Zweigen berechtigten Admin stammt, kein Konto, dessen Rechte ihr Zweig verringert hat, danach auf dem
+Zweig des Servers signiert hat und diese Verringerungen übernommen sind (FR-8). Nach dem Wechsel lädt die CLI die
+Schlüssel des Tresors neu und nimmt seine Kopf-Kette neu an (FR-10). Liegt der Fork vor dem Anfang der Kopie, lässt
+er sich nicht vergleichen; dann legen die Admins einen neuen Tresor an.
 
 ## Datenexport, Konto löschen, Audit (spec 05 §15)
 
@@ -724,8 +755,9 @@ Neues“ brächte ihr nichts. Benachrichtigungen ohne Inhalt gibt es nur in den 
   Tresoren, in die allein der Eigentümer schreibt (OI-42).
 - **Schlüsselspeicher:** siehe oben; kein Passkey, kein Security-Key.
 - **Fork des Konto-Logs:** siehe [Fork des Konto-Logs](#fork-des-konto-logs-03-fr-4-fr-5). Eine Auflösung mit
-  einem Recovery-Code schreiben (05 §5) kann die CLI noch nicht (OI-66); nach einem Wechsel bleiben Tresor- und
-  Org-Logs, die der verlassene Zweig neu verankert hat, gegabelt (OI-65).
+  einem Recovery-Code schreiben (05 §5) kann die CLI noch nicht (OI-66).
+- **Fork eines Tresor- oder Org-Logs:** auflösen kann nur ein Admin, dessen Gerät den verlassenen Zweig hält; ein
+  Admin auf dem Zweig des Servers kann die Einträge eines Mitglieds noch nicht übernehmen (OI-190).
 - **Nach einer Rotation** verankert das rotierende Gerät seine Tresore neu (Tresor-Rotation, siehe oben), außer seit
   der letzten geprüften Position sind Objekte mit der alten Identität aufgetaucht (03 AN-2): dann bleibt der Tresor
   unverankert und die Meldung nennt ihn (mögliche Fälschung durch die entfernte Autorität). Maschinen erhalten den

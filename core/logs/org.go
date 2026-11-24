@@ -416,6 +416,9 @@ func (o *OrgLog) decodeOp(e *Entry) (orgOp, error) {
 		return o.setThreshold(e)
 	case TypeSetPolicy:
 		return o.setPolicy(e)
+	case TypeResolveFork:
+		err := o.checkAbandoned(e, "OL-8")
+		return orgOp{quorum: true, apply: func([]resolved) {}}, err
 	case TypeSetCA:
 		return orgOp{}, fail("OC-2", e.Seq, ErrNotSupported)
 	default:

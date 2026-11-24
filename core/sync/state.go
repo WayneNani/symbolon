@@ -31,8 +31,8 @@ const (
 // ClientState is the persistent client state of one holder (spec 07 §2, extended for OI-24 by the per-vault seen
 // ik_kids and per-author positions in HeadState, for OI-45 by the follow-ups of interrupted operations, and for
 // OI-40 by the copy of the own account log's acknowledged entries, AccountLog, 07 CS-13, and for OI-140 by the
-// removed authorities still to revoke at the server, Revocations, 05 RV-5, and for AP 3.10 by the first sights of
-// break-glass requests, BreakGlass, 15 BG-4).
+// removed authorities still to revoke at the server, Revocations, 05 RV-5, for AP 3.10 by the first sights of
+// break-glass requests, BreakGlass, 15 BG-4, and for OI-16 by the copies of org and vault logs, Copies, 07 CS-16).
 type ClientState struct {
 	V           uint64           `cbor:"v"`
 	Holder      ID               `cbor:"holder"`
@@ -52,18 +52,21 @@ type ClientState struct {
 	Outbox      []Followup       `cbor:"outbox,omitempty"`
 	Revocations []ID             `cbor:"revocations,omitempty"`
 	AccountLog  [][]byte         `cbor:"account_log,omitempty"`
+	Copies      []LogCopy        `cbor:"copies,omitempty"`
 	Emergency   []EmergencySeen  `cbor:"emergency,omitempty"`
 	BreakGlass  []BreakGlassSeen `cbor:"breakglass,omitempty"`
 	Counter     uint64           `cbor:"counter"`
 }
 
-// Switch records a fork resolution the user accepted on this holder (FR-5, Engine.AcceptResolution): the own
-// account-log entry at the fork point that it abandoned, the resolve-fork entry of the accepted branch, and when.
-// Switches are kept in the order they were accepted.
+// Switch records a fork resolution the user accepted on this holder: the own entry at the fork point that it
+// abandoned, the resolve-fork entry of the accepted branch, when, and the org or vault log (nil for the own account
+// log: FR-5, Engine.AcceptResolution; else FR-8, Engine.AcceptLogResolution). Switches are kept in the order they
+// were accepted.
 type Switch struct {
-	Abandoned LogRef `cbor:"abandoned"`
-	Resolve   LogRef `cbor:"resolve"`
-	At        uint64 `cbor:"at"`
+	Abandoned LogRef      `cbor:"abandoned"`
+	Resolve   LogRef      `cbor:"resolve"`
+	At        uint64      `cbor:"at"`
+	Log       *logs.LogID `cbor:"log,omitempty"`
 }
 
 // Logs are the high-water marks of the own account log and of org and vault logs (FR-1). A zero LogRef (zero hash)
@@ -149,8 +152,8 @@ func (s *ClientState) Encode() []byte { return must(cbor.Marshal(s)) }
 
 // DecodeState decodes a client state strictly: canonical CBOR without unknown keys, v = 1, known joined and status
 // values, every list sorted by its first field without duplicates, every head state consistent (HeadState.Restore)
-// and an account-log copy of at most MaxAccountCopy bytes (its entries are checked by AccountCopy). Failures are
-// ErrState.
+// an account-log copy of at most MaxAccountCopy bytes (its entries are checked by AccountCopy) and valid copies of
+// org and vault logs (checkCopies, 07 CS-16). Failures are ErrState.
 func DecodeState(b []byte) (*ClientState, error) {
 	var s ClientState
 	if err := cbor.Unmarshal(b, &s); err != nil {
@@ -193,6 +196,9 @@ func DecodeState(b []byte) (*ClientState, error) {
 	}
 	if !copySize(s.AccountLog) {
 		return nil, ErrState
+	}
+	if err := checkCopies(&s); err != nil {
+		return nil, err
 	}
 	return &s, nil
 }

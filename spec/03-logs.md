@@ -148,8 +148,9 @@ and does not use state derived after the last valid entry.
 - FR-9 (own abandoned entries after an account switch, OI-65): after the user accepted an account-log resolution on
   this device (FR-5), a sync of an org or vault log that stops under FR-6 checks the copy once more: if the served
   log, fetched from genesis, holds the copy up to `v − 1` and every entry of the copy from `v` on is signed only by
-  the own account at a signer position (SR-2) that the own, switched account log does not hold (a position of the
-  abandoned branch: these entries no longer validate) and has a type that reduces nobody's rights (`anchor`,
+  the own account at a signer position (SR-2) at which the own, switched account log holds another entry (a position
+  of the abandoned branch: these entries no longer validate; a position beyond the own log's head is not enough, it
+  may be a newer own position not synced yet) and has a type that reduces nobody's rights (`anchor`,
   `rotate` or `grant` in vault logs, `anchor` or `add-member` in org logs), the client sets the mark and the copy back
   to `v − 1` without a `resolve-fork` and validates the served log from there as usual (FR-2). These are the
   re-anchorings of A's rotations (AN-2) and what the user added on A before the fork showed; the server cannot make

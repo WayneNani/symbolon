@@ -53,14 +53,15 @@ type Config struct {
 // rejected server response leaves the persisted high-water marks unchanged. In-memory log copies may hold validated
 // entries beyond the persisted marks; they are lower bounds as well. An Engine is not safe for concurrent use.
 type Engine struct {
-	cfg    Config
-	st     *ClientState
-	peers  map[ID]*LogReplica
-	orgs   map[ID]*logs.OrgLog
-	vaults map[ID]*vaultReplica
-	auth   *Authority
-	keys   *Keyring
-	call   *call
+	cfg     Config
+	st      *ClientState
+	peers   map[ID]*LogReplica
+	orgs    map[ID]*logs.OrgLog
+	vaults  map[ID]*vaultReplica
+	auth    *Authority
+	keys    *Keyring
+	call    *call
+	dropped []LogDrop // own entries of abandoned account branches dropped by syncs (FR-9)
 }
 
 // vaultReplica is the in-memory view of one vault: its validated log, the accepted head state and the blobs of the
@@ -78,6 +79,7 @@ type call struct {
 	fetched map[ID]bool
 	orgs    map[ID]bool // org logs synced in this operation
 	adopted bool        // the account replica adopted a rotation (adopt)
+	drops   []LogDrop   // own abandoned entries dropped in this operation (FR-9)
 }
 
 // Notice is an account-log change that clients show on every device (AL-11, G9): the entry's seq and type and the
@@ -219,11 +221,13 @@ func (e *Engine) run(ctx context.Context, fn func(w *ClientState) error) error {
 	if err := fn(w); err != nil {
 		return surface(err)
 	}
+	keepCopies(w)
 	w.Counter = e.st.Counter + 1
 	if err := e.save(w); err != nil {
 		return err
 	}
 	e.st = w
+	e.dropped = append(e.dropped, e.call.drops...)
 	return nil
 }
 
@@ -242,6 +246,7 @@ func (s *ClientState) clone() *ClientState {
 	c.Emergency = slices.Clone(s.Emergency)
 	c.BreakGlass = slices.Clone(s.BreakGlass)
 	c.Revocations = slices.Clone(s.Revocations)
+	c.Copies = slices.Clone(s.Copies)
 	return &c
 }
 
@@ -330,6 +335,7 @@ func (e *Engine) AcceptResolution(ctx context.Context, d *account.Device, confir
 		if err != nil {
 			return classify(err)
 		}
+		e.dropAbandonedHeads(w, res.Abandoned.Seq) // FR-10; vault and org logs follow at their next sync (FR-9)
 		w.Switches = append(w.Switches, Switch{Abandoned: res.Abandoned, Resolve: res.Resolve, At: e.now()})
 		w.Logs.Account = LogRef{}
 		_, err = e.syncAccount(ctx, w)

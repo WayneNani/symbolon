@@ -77,8 +77,9 @@ func TestTransparencyCommands(t *testing.T) {
 	a.must("", "transparency", "status")
 	w.asOf = before
 	r := a.run("", "transparency", "status")
-	if !strings.Contains(r.err, "TRANSPARENCY ALARM") || !strings.Contains(r.out, "ALARM: rollback") {
-		t.Fatalf("no alarm: %+v", r)
+	if !strings.Contains(r.err, "TRANSPARENCY ALARM") || !strings.Contains(r.out, "ALARM: rollback") ||
+		strings.Contains(alarmLine(r.out), "account tag") {
+		t.Fatalf("no alarm about the tree: %+v", r)
 	}
 	w.asOf = 0
 	a.fail("declined", "n\n", "transparency", "accept")
@@ -90,13 +91,24 @@ func TestTransparencyCommands(t *testing.T) {
 	}
 	// A conflict in alice's own tag: an alarm, and acknowledging it fails while the logged entry stays forged.
 	w.srv.LogLeaf(w.handlesOf(t, a), 0, logs.Hash{9})
-	if r := a.run("", "transparency", "status"); !strings.Contains(r.out, "ALARM: conflict") {
-		t.Fatalf("no alarm: %+v", r)
+	if r := a.run("", "transparency", "status"); !strings.Contains(r.out, "ALARM: conflict") ||
+		!strings.Contains(alarmLine(r.out), "account tag") {
+		t.Fatalf("no alarm naming the account: %+v", r)
 	}
 	a.fail("transparency alarm", "y\n", "transparency", "accept")
 	if out := a.must("", "transparency", "status"); !strings.Contains(out, "ALARM: mismatch") {
 		t.Fatalf("after the failed acknowledgement:\n%s", out)
 	}
+}
+
+// alarmLine returns the line of the status that reports the alarm.
+func alarmLine(out string) string {
+	for l := range strings.Lines(out) {
+		if strings.HasPrefix(l, "ALARM:") {
+			return l
+		}
+	}
+	return ""
 }
 
 // TestTransparencyRecovery: before a confirmation by history the device shows the transparency verdict (CF-7); a

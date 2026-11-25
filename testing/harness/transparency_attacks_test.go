@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -310,4 +311,66 @@ func TestRule_TL_RecoveryFork(t *testing.T) {
 			t.Fatal("a fork in a separate tree passed the recovery check")
 		}
 	}
+}
+
+// TestRule_TL_SwitchKeepsPeerEvidence: the server logs another entry at a position of bob's log (the entry it shows
+// someone else) and bob's own again, so that only the conflict is left as evidence of the equivocation. Alice's phone
+// monitors bob. When the phone accepts a genuine resolution of a fork of alice's own log (TL-7a), the switch
+// acknowledges alice's conflicts only: bob's conflict stays an alarm (`conflict`, naming bob's tag), and a second
+// acknowledgement of the switch does not reset it.
+func TestRule_TL_SwitchKeepsPeerEvidence(t *testing.T) {
+	n := newNet(t)
+	alice := n.create("alice")
+	ctx := n.ctx
+	codes, out, err := alice.d.AddRecoveryCodes()
+	noErr(t, err)
+	noErr(t, alice.e.Publish(ctx, out))
+	bob := n.create("bob")
+	v := logs.NewID()
+	noErr(t, alice.transport().CreateVault(ctx, v))
+	n.back.SetRole(v, n.acct(bob.d), memserver.RoleRead)
+	phone := alice.pair("phone")
+	_, err = phone.e.Contact(ctx, n.acct(bob.d))
+	noErr(t, err)
+	// The phone writes on a branch of alice's log the server shows it alone; alice's laptop on the main one.
+	n.srv.Add(harness.Fork([]string{"phone"}, n.back.Clone()))
+	offline, err := phone.d.AddCredential([]byte("phone"), "phone")
+	noErr(t, err)
+	noErr(t, phone.e.Publish(ctx, offline))
+	n.srv.Reset()
+	out, err = alice.d.AddCredential([]byte("laptop"), "laptop")
+	noErr(t, err)
+	noErr(t, alice.e.Publish(ctx, out))
+	abandoned := offline.Account[0]
+	n.back.LogLeaf(n.acct(alice.d), abandoned.Seq, abandoned.Hash()) // the server logged the phone's branch too
+	envs := account.Envelopes{}
+	for _, au := range alice.d.Log().Authorities() {
+		kid := au.Kid()
+		got, err := alice.transport().GetEnvelopes(ctx, kid[:], 0)
+		noErr(t, err)
+		for _, env := range got {
+			en, _ := alice.d.Log().Entry(*env.LogSeq)
+			envs[account.EnvelopeKey{Entry: en.Hash(), Recipient: kid}] = env.Payload
+		}
+	}
+	noErr(t, alice.e.SyncVaultLog(ctx, alice.vault))
+	out, err = alice.d.ResolveFork(account.ResolveParams{Keep: alice.d.Log().Entries(), Abandon: abandoned.Ref(),
+		Code: codes[0], Envelopes: envs, Personal: alice.e.VaultLog(alice.vault)})
+	noErr(t, err)
+	noErr(t, alice.e.Publish(ctx, out))
+
+	phone.transparent()
+	phone.alarm(phone.tsync(), sync.AlarmConflict) // alice's own fork in the tree
+	genesis := bob.d.Log().Entries()[0].Hash()
+	n.back.LogLeaf(n.acct(bob.d), 0, logs.Hash{9})
+	n.back.LogLeaf(n.acct(bob.d), 0, genesis)
+	noErr(t, phone.e.AcceptResolution(ctx, phone.d, func(sync.Fork) bool { return true }))
+	phone.alarm(phone.e.AcknowledgeSwitch(ctx), sync.AlarmConflict)
+	if a := phone.e.Transparency().Alarm; a.Tag == nil || *a.Tag != tlog.Tag(n.acct(bob.d)) {
+		t.Fatalf("the alarm does not name bob: %+v", a)
+	}
+	if err := phone.e.AcknowledgeSwitch(ctx); !errors.Is(err, sync.ErrTransparency) {
+		t.Fatalf("a second switch acknowledgement: %v", err)
+	}
+	phone.alarm(phone.tsync(), sync.AlarmConflict)
 }

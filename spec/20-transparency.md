@@ -199,22 +199,29 @@ After the scan the client compares the view with the account logs it validated:
 ### 5.5 Alarms and the key gate
 
 - TL-7 (alarm): an alarm (`rollback`, `split`, `conflict`, `unlogged`, `mismatch`) is written to the client state
-  with its kind, the client's time and the sizes involved, **even though the operation that found it fails** (an
-  exception to CS-10, like follow-ups). It stays until the user acknowledges it (`symbolon transparency accept`),
-  which drops the view, sets the acknowledged baseline to the server's current size and scans again from the first
-  leaf: conflicts below the baseline are evidence the user has seen (for example after a fork resolution, FR-5, whose
-  abandoned branch the server had logged) and are no longer alarms. Acknowledging is a user decision like a fork
-  resolution; the CLI and the apps show the evidence first.
+  with its kind, the client's time, the sizes involved and, for an alarm about one monitored account (`conflict`,
+  `unlogged`, `mismatch`, and the rollback of TL-4c), that account's tag, **even though the operation that found it
+  fails** (an exception to CS-10, like follow-ups). It stays until the user acknowledges it (`symbolon transparency
+  accept`), which drops the view, sets the acknowledged baseline to the server's current size and scans again from
+  the first leaf: conflicts below the baseline are evidence the user has seen and are no longer alarms. The waiver
+  of TL-7a is carried over to the new view (the user acknowledged it before). Acknowledging is a user decision like a
+  fork resolution; the CLI and the apps show the evidence first.
 - TL-7a (after an accepted fork resolution, 03 FR-5): a forked account log leaves both branches in the tree from
   the fork point on, so the device that switched (and the owner's other devices) would see conflicts and
   mismatches forever. When the user accepts a resolution of the own account log, the client acknowledges them in the
-  same step (`Engine.AcknowledgeSwitch`, the CLI's `fork accept`): unless an alarm of another kind than conflict or
-  mismatch is set, it drops the view, sets the baseline to the server's current size, scans again and stops
-  comparing the own account's positions from the abandoned seq up to the number of positions the tree holds now
-  (the waiver of the view). Positions logged afterwards are compared again, and a conflict logged afterwards is an
-  alarm. Another alarm (a rollback, a split) is not reset by a switch: the user checks it with `symbolon
-  transparency accept`. Contacts of an account that switched stop at its fork already (03 FR-2, OI-189); the
-  transparency side of moving such a pin is part of OI-189. Vault and org logs (FR-6…FR-10) are not logged.
+  same step (`Engine.AcknowledgeSwitch`, the CLI's `fork accept`), for the own account only: unless an alarm is set
+  that the fork does not explain (another kind than conflict or mismatch, or one that does not name the own
+  account's tag: another account's, the tree's, or none in a state written before alarms named the account), it
+  clears the own account's alarm, keeps the view and brings it up to the server's tree (a smaller or diverging tree
+  is an alarm as in TL-3), sets the **own tag's** baseline to the view's size and stops comparing the own account's
+  positions from the abandoned seq up to the number of positions the tree holds now (the waiver of the view). This
+  step is stored as the user's decision; then the view is checked as by a sync (TL-4…TL-6a): every other tag's
+  conflicts above the global baseline, the handed-over floor and the witnesses' co-signatures are compared as
+  before, so a server that equivocated on a peer's log is not acquitted by the owner's genuine fork. Positions of the
+  own account logged afterwards are compared again, and a conflict logged afterwards is an alarm. An alarm the fork
+  does not explain is left as it is: the user checks it with `symbolon transparency accept`. Contacts of an account
+  that switched stop at its fork already (03 FR-2, OI-189); the transparency side of moving such a pin is part of
+  OI-189. Vault and org logs (FR-6…FR-10) are not logged.
 - TL-8 (key gate): before a client seals key material to another account's identity (a grant, the envelopes of a
   vault rotation, emergency shares and releases: 05 §8, §9, 12), it brings its view up to date in the same operation
   (once per operation) and requires

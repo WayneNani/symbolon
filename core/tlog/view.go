@@ -3,6 +3,7 @@ package tlog
 import (
 	"bytes"
 	"cmp"
+	"math"
 	"slices"
 )
 
@@ -35,6 +36,9 @@ type TagLog struct {
 	// resolution of this account (TL-7a) and the tree holds both branches there, in the order the server logged them.
 	WaiveFrom uint64 `cbor:"waive_from,omitempty"`
 	WaiveTo   uint64 `cbor:"waive_to,omitempty"`
+	// Conflicts of this tag below this leaf index are acknowledged (TL-7a: a fork resolution of this account that the
+	// user accepted); conflicts of other tags are not.
+	Baseline uint64 `cbor:"baseline,omitempty"`
 }
 
 // Conflict is a leaf that broke its tag's sequence (TL-3a): its index, tag and seq.
@@ -102,6 +106,9 @@ func (v *View) checkTag(i int) (uint64, error) {
 		return 0, ErrMalformed
 	}
 	if t.WaiveFrom > t.WaiveTo {
+		return 0, ErrMalformed
+	}
+	if t.Baseline > v.Size {
 		return 0, ErrMalformed
 	}
 	return n, nil
@@ -234,7 +241,7 @@ func (v *View) Monitor(tag Hash, before uint64, validated []Hash) (uint64, error
 // agree requires the common prefix of the logged sequence of a tag and a validated copy to be equal, outside the
 // tag's waived positions (TL-7a).
 func (v *View) agree(tag Hash, logged, validated []Hash) error {
-	from, to := v.waived(tag)
+	from, to := v.Waived(tag)
 	for i := range uint64(min(len(logged), len(validated))) {
 		if waivedAt(i, from, to) {
 			continue
@@ -253,8 +260,8 @@ func waivedAt(i, from, to uint64) bool {
 	return i < to
 }
 
-// waived returns the waived positions of a tag (none for an unknown tag).
-func (v *View) waived(tag Hash) (from, to uint64) {
+// Waived returns the waived positions from ≤ seq < to of a tag (none for an unknown tag).
+func (v *View) Waived(tag Hash) (from, to uint64) {
 	i, found := v.find(tag)
 	if !found {
 		return 0, 0
@@ -265,14 +272,18 @@ func (v *View) waived(tag Hash) (from, to uint64) {
 // Waive stops comparing the positions from seq on that the tag holds now (TL-7a): after the user accepted a fork
 // resolution of the account at seq, the tree holds the abandoned and the accepted branch there in the order the
 // server logged them. Positions logged later are compared again, and a conflict above the baseline stays an alarm.
-func (v *View) Waive(tag Hash, seq uint64) {
+func (v *View) Waive(tag Hash, seq uint64) { v.WaiveRange(tag, seq, math.MaxUint64) }
+
+// WaiveRange stops comparing the positions from ≤ seq < to of a tag, clipped to the positions it holds (a waiver
+// carried over to a view scanned again, TL-7). It replaces an earlier waiver of the tag.
+func (v *View) WaiveRange(tag Hash, from, to uint64) {
 	i, found := v.find(tag)
 	if !found {
 		return
 	}
 	t := &v.Tags[i]
-	n := uint64(len(t.Entries) / len(Hash{}))
-	t.WaiveFrom, t.WaiveTo = min(seq, n), n
+	to = min(to, uint64(len(t.Entries)/len(Hash{})))
+	t.WaiveFrom, t.WaiveTo = min(from, to), to
 }
 
 // Checked returns how many logged entries of a tag were compared with a validated copy, and how many are logged.
@@ -293,13 +304,33 @@ func (v *View) SetChecked(tag Hash, n uint64) {
 	v.Tags[i].Checked = min(n, uint64(len(v.Tags[i].Entries)/len(Hash{})))
 }
 
-// Conflicted reports whether a tag has a conflict at a leaf index at or above baseline (TL-4d).
+// Acknowledge acknowledges the conflicts the tag has so far (TL-7a): its baseline becomes the view's size. Other tags
+// keep theirs.
+func (v *View) Acknowledge(tag Hash) {
+	i, found := v.find(tag)
+	if !found {
+		return
+	}
+	v.Tags[i].Baseline = v.Size
+}
+
+// Conflicted reports whether a tag has a conflict at a leaf index at or above baseline and the tag's own baseline
+// (TL-4d).
 func (v *View) Conflicted(tag Hash, baseline uint64) bool {
 	i, found := v.find(tag)
 	if !found {
 		return false
 	}
-	return v.Tags[i].Conflict > baseline
+	return v.Tags[i].Conflict > max(baseline, v.Tags[i].Baseline)
+}
+
+// Acknowledged reports whether a conflict lies below the baseline or below its tag's own baseline (TL-7, TL-7a).
+func (v *View) Acknowledged(c Conflict, baseline uint64) bool {
+	i, found := v.find(c.Tag)
+	if found {
+		baseline = max(baseline, v.Tags[i].Baseline)
+	}
+	return c.Index < baseline
 }
 
 // Covers is the key gate's check of one account (TL-8b, TL-8c): its validated copy must be exactly the logged

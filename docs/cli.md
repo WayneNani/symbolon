@@ -206,7 +206,8 @@ bis du ihn mit `accept` bestätigst; solange gibt die CLI keine Schlüssel an an
 Notfallzugriff). Lesen geht weiter. Mit Zeugen (`docs/betrieb.md`, Abschnitt 6b) wartet das Teilen, bis der neueste
 Eintrag des Empfängers gegengezeichnet ist (`waiting for witnesses`). `confirm --history` zeigt vor der Rückfrage das
 Urteil des Transparenz-Logs und bricht bei einem Widerspruch ab. `fork accept` bestätigt nach dem Wechsel die
-Konflikte, die der Fork im Baum hinterlassen hat (spec/20 TL-7a); ein Alarm anderer Art bleibt stehen.
+Konflikte, die der Fork im Baum hinterlassen hat, nur für das eigene Konto (spec/20 TL-7a); ein Alarm anderer Art oder
+zu einem anderen Konto bleibt stehen, und Konflikte anderer Konten werden danach weiter gemeldet.
 
 ## Datenexport, Konto löschen, Audit (spec 05 §15)
 

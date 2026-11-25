@@ -90,12 +90,39 @@ type TreeRef struct {
 	Root tlog.Hash `cbor:"root"`
 }
 
-// Alarm is a transparency alarm (TL-7): its kind, this holder's time, the view's size and the other size involved.
+// Alarm is a transparency alarm (TL-7): its kind, this holder's time, the view's size, the other size involved and
+// the tag of the account it concerns (nil for an alarm about the tree: a rollback or split of it, or a state written
+// before alarms named the account).
 type Alarm struct {
-	Kind  string `cbor:"kind"`
-	At    uint64 `cbor:"at"`
-	Size  uint64 `cbor:"size"`
-	Other uint64 `cbor:"other"`
+	Kind  string     `cbor:"kind"`
+	At    uint64     `cbor:"at"`
+	Size  uint64     `cbor:"size"`
+	Other uint64     `cbor:"other"`
+	Tag   *tlog.Hash `cbor:"tag,omitempty"`
+}
+
+// alarmKey is an alarm in comparable form.
+type alarmKey struct {
+	alarm  Alarm
+	tag    tlog.Hash
+	tagged bool
+}
+
+func (a Alarm) key() alarmKey {
+	k := alarmKey{alarm: a}
+	k.alarm.Tag = nil
+	if a.Tag != nil {
+		k.tag, k.tagged = *a.Tag, true
+	}
+	return k
+}
+
+// concerns reports whether the alarm concerns the account with tag.
+func (a Alarm) concerns(tag tlog.Hash) bool {
+	if a.Tag == nil {
+		return false
+	}
+	return *a.Tag == tag
 }
 
 // alarmError is an alarm found by an operation: run persists it (TL-7). It matches ErrTransparency and the error of
@@ -168,15 +195,22 @@ func tlogOf(w *ClientState) *TlogState {
 
 // TransparencyStatus is what a client shows about the transparency log (spec 20 §5).
 type TransparencyStatus struct {
-	On        bool            // the engine has a transparency transport
-	Size      uint64          // the view's size
-	Witnessed uint64          // the size covered by Threshold co-signatures
-	Threshold int             // witnesses required (0: none)
-	Witnesses []WitnessStatus // the configured witnesses
-	Alarm     *Alarm          // the alarm, if any (TL-7)
-	Conflicts []tlog.Conflict // the conflicts kept as evidence
-	Baseline  uint64          // conflicts below this leaf index are acknowledged
-	OwnStale  bool            // the own newest leaf is unwitnessed for more than StaleAfter (TL-9)
+	On        bool             // the engine has a transparency transport
+	Size      uint64           // the view's size
+	Witnessed uint64           // the size covered by Threshold co-signatures
+	Threshold int              // witnesses required (0: none)
+	Witnesses []WitnessStatus  // the configured witnesses
+	Alarm     *Alarm           // the alarm, if any (TL-7)
+	Conflicts []ConflictStatus // the conflicts kept as evidence
+	Baseline  uint64           // conflicts below this leaf index are acknowledged (TL-7)
+	OwnStale  bool             // the own newest leaf is unwitnessed for more than StaleAfter (TL-9)
+}
+
+// ConflictStatus is a conflict kept as evidence and whether the user acknowledged it: below the baseline (TL-7) or,
+// for the own account, by accepting a fork resolution (TL-7a).
+type ConflictStatus struct {
+	tlog.Conflict
+	Acknowledged bool
 }
 
 // WitnessStatus is one configured witness: its newest verified co-signature and whether it is stale (TL-9).
@@ -196,7 +230,10 @@ func (e *Engine) Transparency() TransparencyStatus {
 	}
 	now := e.now()
 	st.Size, st.Witnessed, st.Threshold, st.Baseline = t.View.Size, t.Witnessed, int(t.Threshold), t.Baseline
-	st.Alarm, st.Conflicts = t.Alarm, slices.Clone(t.View.Conflicts)
+	st.Alarm = t.Alarm
+	for _, c := range t.View.Conflicts {
+		st.Conflicts = append(st.Conflicts, ConflictStatus{Conflict: c, Acknowledged: t.View.Acknowledged(c, t.Baseline)})
+	}
 	for _, w := range t.Witnesses {
 		st.Witnesses = append(st.Witnesses, WitnessStatus{Kid: w.Kid, Size: w.Size, Time: w.Time,
 			Stale: stale(w.Seen, now)})
@@ -297,15 +334,18 @@ func (e *Engine) AcceptTransparency(ctx context.Context) error {
 	if e.cfg.Transparency == nil {
 		return ErrInvalid
 	}
-	return e.run(ctx, func(w *ClientState) error { return e.resetTree(ctx, w, nil) })
+	return e.run(ctx, func(w *ClientState) error { return e.resetTree(ctx, w) })
 }
 
 // AcknowledgeSwitch is TL-7a: after the user accepted a fork resolution of the own account log (03 FR-5,
-// AcceptResolution), the tree holds the abandoned and the accepted branch from the fork point on. Unless an alarm of
-// another kind than conflict or mismatch is set, the view is dropped and the tree scanned again as by
-// AcceptTransparency, and the own account's positions from the abandoned seq up to what the tree holds now are not
-// compared any more; positions logged later are, and a later conflict is an alarm. ErrInvalid without a transparency
-// transport or an accepted switch; ErrTransparency while an alarm of another kind is set.
+// AcceptResolution), the tree holds the abandoned and the accepted branch from the fork point on. Unless an alarm is
+// set that the fork does not explain (another kind than conflict or mismatch, or one about another account or the
+// tree), the view is kept and brought up to the server's tree, the own account's conflicts logged so far are
+// acknowledged (its tag's baseline, not the global one) and its positions from the abandoned seq up to what the tree
+// holds now are not compared any more; positions logged later are, and a later conflict is an alarm. Every other
+// account's conflicts, the handed-over floor and the witnesses' co-signatures are checked as by SyncTransparency.
+// ErrInvalid without a transparency transport or an accepted switch; ErrTransparency while an alarm the fork does not
+// explain is set (it is left as it is) or when the checks after the scan find one.
 func (e *Engine) AcknowledgeSwitch(ctx context.Context) error {
 	if e.cfg.Transparency == nil {
 		return ErrInvalid
@@ -314,29 +354,52 @@ func (e *Engine) AcknowledgeSwitch(ctx context.Context) error {
 	if len(sw) == 0 {
 		return ErrInvalid
 	}
-	if !switchAlarm(e.st.Tlog) {
+	own := tagOf(e.ownAccount())
+	if !switchAlarm(e.st.Tlog, own) {
 		return ErrTransparency
 	}
 	from := sw[len(sw)-1].Abandoned.Seq
-	return e.run(ctx, func(w *ClientState) error { return e.resetTree(ctx, w, &from) })
+	if err := e.run(ctx, func(w *ClientState) error { return e.acknowledgeSwitch(ctx, w, own, from) }); err != nil {
+		return err
+	}
+	return e.runQuiet(ctx, func(w *ClientState) error { return e.syncTree(ctx, w) })
 }
 
-// switchAlarm reports whether the transparency state may be reset after a fork resolution: no alarm, or one that the
-// fork itself explains (a conflict or a mismatch of the own account).
-func switchAlarm(t *TlogState) bool {
+// switchAlarm reports whether an alarm allows acknowledging a fork resolution: none, or one that the fork itself
+// explains (a conflict or a mismatch of the own account).
+func switchAlarm(t *TlogState, own tlog.Hash) bool {
 	if t == nil {
 		return true
 	}
 	if t.Alarm == nil {
 		return true
 	}
-	return oneOf(t.Alarm.Kind, AlarmConflict, AlarmMismatch)
+	if !oneOf(t.Alarm.Kind, AlarmConflict, AlarmMismatch) {
+		return false
+	}
+	return t.Alarm.concerns(own)
 }
 
-// resetTree drops the view and scans the tree again with the baseline at its current size (TL-7), waiving the own
-// account's positions from *waive on (TL-7a) if set.
-func (e *Engine) resetTree(ctx context.Context, w *ClientState, waive *uint64) error {
+// acknowledgeSwitch is the user's decision of TL-7a, kept even if the checks that follow it find an alarm about
+// something else: it clears the own account's alarm, extends the view (a rollback or split is an alarm), acknowledges
+// the own tag's conflicts and waives its positions from seq from on.
+func (e *Engine) acknowledgeSwitch(ctx context.Context, w *ClientState, own tlog.Hash, from uint64) error {
 	t := tlogOf(w)
+	t.Alarm = nil
+	if _, err := e.scan(ctx, w); err != nil {
+		return err
+	}
+	t.View.Acknowledge(own)
+	t.View.Waive(own, from)
+	return nil
+}
+
+// resetTree drops the view and scans the tree again with the baseline at its current size (TL-7). The own account's
+// waiver of an accepted fork resolution (TL-7a) is carried over: the user acknowledged it before.
+func (e *Engine) resetTree(ctx context.Context, w *ClientState) error {
+	t := tlogOf(w)
+	own := tagOf(e.ownAccount())
+	from, to := t.View.Waived(own)
 	t.View, t.Alarm, t.Floor, t.Pending = tlog.NewView(), nil, nil, 0
 	for i := range t.Witnesses { // their co-signatures were compared with the dropped view
 		t.Witnesses[i] = WitnessSeen{Kid: t.Witnesses[i].Kid}
@@ -347,9 +410,7 @@ func (e *Engine) resetTree(ctx context.Context, w *ClientState, waive *uint64) e
 		return err
 	}
 	t.Baseline = t.View.Size
-	if waive != nil {
-		t.View.Waive(tagOf(e.ownAccount()), *waive)
-	}
+	t.View.WaiveRange(own, from, to)
 	return e.checkTree(ctx, w, head, before)
 }
 
@@ -476,9 +537,14 @@ func (e *Engine) leaves(ctx context.Context, start, end uint64) ([][]byte, error
 	return out, nil
 }
 
-// alarm returns the alarm error of a check that failed at the view's size (TL-7).
+// alarm returns the alarm error of a check of the tree that failed at the view's size (TL-7).
 func (e *Engine) alarm(w *ClientState, kind string, other uint64, err error) error {
 	return &alarmError{alarm: Alarm{Kind: kind, At: e.now(), Size: tlogOf(w).View.Size, Other: other}, err: err}
+}
+
+// tagAlarm returns the alarm error of a check of one account (its tag) that failed at the view's size (TL-7).
+func (e *Engine) tagAlarm(w *ClientState, kind string, tag tlog.Hash, err error) error {
+	return &alarmError{alarm: Alarm{Kind: kind, At: e.now(), Size: tlogOf(w).View.Size, Tag: &tag}, err: err}
 }
 
 // compareHead compares a head with the view (TL-5a): a larger head is a rollback towards this holder, the same size
@@ -585,11 +651,11 @@ func (e *Engine) monitorOwn(ctx context.Context, w *ClientState, before uint64) 
 	t := tlogOf(w)
 	tag := tagOf(e.ownAccount())
 	if t.View.Conflicted(tag, t.Baseline) {
-		return e.alarm(w, AlarmConflict, 0, tlog.ErrConflict)
+		return e.tagAlarm(w, AlarmConflict, tag, tlog.ErrConflict)
 	}
 	n, err := t.View.Monitor(tag, before, e.ownHashes())
 	if err != nil {
-		return e.monitorAlarm(w, err)
+		return e.monitorAlarm(w, tag, err)
 	}
 	if err := e.reachOwn(ctx, w, tag, n); err != nil {
 		return err
@@ -615,20 +681,21 @@ func (e *Engine) reachOwn(ctx context.Context, w *ClientState, tag tlog.Hash, n 
 		return err
 	}
 	if acknowledged(e.cfg.Account) < n {
-		return e.alarm(w, AlarmRollback, 0, tlog.ErrRollback)
+		return e.tagAlarm(w, AlarmRollback, tag, tlog.ErrRollback)
 	}
 	if _, err := tlogOf(w).View.Monitor(tag, 0, e.ownHashes()); err != nil {
-		return e.monitorAlarm(w, err)
+		return e.monitorAlarm(w, tag, err)
 	}
 	return nil
 }
 
-// monitorAlarm turns a failed comparison (View.Monitor) into its alarm: unlogged entries or other entries.
-func (e *Engine) monitorAlarm(w *ClientState, err error) error {
+// monitorAlarm turns a failed comparison of an account (View.Monitor) into its alarm: unlogged entries or other
+// entries.
+func (e *Engine) monitorAlarm(w *ClientState, tag tlog.Hash, err error) error {
 	if errors.Is(err, tlog.ErrUnlogged) {
-		return e.alarm(w, AlarmUnlogged, 0, err)
+		return e.tagAlarm(w, AlarmUnlogged, tag, err)
 	}
-	return e.alarm(w, AlarmMismatch, 0, err)
+	return e.tagAlarm(w, AlarmMismatch, tag, err)
 }
 
 // monitorPeers compares the logs of pinned accounts with their logged sequences (TL-4a, TL-4b, TL-4d): what was
@@ -641,11 +708,11 @@ func (e *Engine) monitorPeers(ctx context.Context, w *ClientState, before map[ID
 		id := p.Account.Account
 		tag := tagOf(id)
 		if t.View.Conflicted(tag, t.Baseline) {
-			return e.alarm(w, AlarmConflict, 0, tlog.ErrConflict)
+			return e.tagAlarm(w, AlarmConflict, tag, tlog.ErrConflict)
 		}
 		checked, logged := t.View.Checked(tag)
 		if logged < before[id] {
-			return e.alarm(w, AlarmUnlogged, 0, tlog.ErrUnlogged)
+			return e.tagAlarm(w, AlarmUnlogged, tag, tlog.ErrUnlogged)
 		}
 		if checked == logged {
 			continue
@@ -658,7 +725,7 @@ func (e *Engine) monitorPeers(ctx context.Context, w *ClientState, before map[ID
 			return err
 		}
 		if _, err := t.View.Monitor(tag, before[id], hashes(l.Entries())); err != nil {
-			return e.monitorAlarm(w, err)
+			return e.monitorAlarm(w, tag, err)
 		}
 		t.View.SetChecked(tag, min(logged, l.Len()))
 	}
@@ -757,7 +824,7 @@ func (e *Engine) persistAlarm(err error) {
 	s := e.st.clone()
 	t := tlogOf(s)
 	if t.Alarm != nil {
-		if *t.Alarm == a.alarm {
+		if t.Alarm.key() == a.alarm.key() {
 			return
 		}
 	}

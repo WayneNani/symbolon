@@ -550,7 +550,7 @@ lazy witness of S2). Phase 1 ends the clients of phase 0, so the owner's and the
 the witness state after every client view; real clients bound "later" by the 24-hour freshness of TL-10 and TL-9.
 Not modelled: the key gate's use of the witnessed size (TL-8c, a client in the model uses only co-signed views), the
 handover floor (TL-6a, the same comparison as T5), alarms and their persistence, conflicts after a fork resolution
-(TL-7 baseline, the waiver of TL-7a), the server's own checks of co-signatures (TL-14: they protect its storage only).
+(TL-7 baseline, the own tag's baseline and waiver of TL-7a), the server's own checks of co-signatures (TL-14: they protect its storage only).
 
 
 ## M15 — broker: OIDC token exchange (`m15-broker.pv`)

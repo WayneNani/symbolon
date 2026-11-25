@@ -380,4 +380,63 @@ func TestViewWaive(t *testing.T) {
 	if err := c.Check(); err != nil {
 		t.Fatal("an empty waiver at the end is valid")
 	}
+	// A carried-over waiver is clipped to the positions the tag holds and replaces the earlier one.
+	for _, tc := range []struct{ from, to, wantFrom, wantTo uint64 }{
+		{1, 3, 1, 3}, {3, 2, 2, 2}, {4, 9, 4, 5}, {7, 9, 5, 5}, {0, 0, 0, 0},
+	} {
+		v.WaiveRange(a, tc.from, tc.to)
+		if from, to := v.Waived(a); from != tc.wantFrom || to != tc.wantTo {
+			t.Fatalf("WaiveRange(%d, %d): %d..%d", tc.from, tc.to, from, to)
+		}
+	}
+	v.WaiveRange(Tag(acct(9)), 1, 2) // unknown tag: nothing
+	if from, to := v.Waived(Tag(acct(9))); from != 0 || to != 0 {
+		t.Fatal("waiver of an unknown tag")
+	}
+}
+
+// TestViewAcknowledge (TL-7a): acknowledging a tag's conflicts raises that tag's baseline to the view's size; other
+// tags keep their conflicts, and a conflict logged later is one again.
+func TestViewAcknowledge(t *testing.T) {
+	a, b := Tag(acct(1)), Tag(acct(2))
+	var tr tree
+	tr.add(Leaf{V: 1, Account: a, Seq: 0, Entry: entry(1)})
+	tr.add(Leaf{V: 1, Account: b, Seq: 0, Entry: entry(2)})
+	tr.add(Leaf{V: 1, Account: a, Seq: 0, Entry: entry(3)}) // index 2: a's conflict
+	tr.add(Leaf{V: 1, Account: b, Seq: 0, Entry: entry(4)}) // index 3: b's conflict
+	v := extend(t, NewView(), &tr, 4)
+	v.Acknowledge(Tag(acct(9))) // unknown tag: nothing
+	v.Acknowledge(a)
+	if v.Conflicted(a, 0) || !v.Conflicted(b, 0) || !v.Conflicted(b, 3) || v.Conflicted(b, 4) {
+		t.Fatal("conflicted after acknowledging a")
+	}
+	ia, _ := v.find(a)
+	ib, _ := v.find(b)
+	if v.Tags[ia].Baseline != 4 || v.Tags[ib].Baseline != 0 {
+		t.Fatalf("baselines %d %d", v.Tags[ia].Baseline, v.Tags[ib].Baseline)
+	}
+	ca, cb := v.Conflicts[0], v.Conflicts[1] // indexes 2 (a) and 3 (b)
+	if !v.Acknowledged(ca, 0) || v.Acknowledged(cb, 0) || v.Acknowledged(cb, 3) || !v.Acknowledged(cb, 4) {
+		t.Fatal("acknowledged")
+	}
+	if v.Acknowledged(Conflict{Index: 1, Tag: Tag(acct(9))}, 1) || !v.Acknowledged(Conflict{Index: 1, Tag: Tag(acct(9))}, 2) {
+		t.Fatal("a conflict of an unknown tag")
+	}
+	if err := v.Check(); err != nil {
+		t.Fatal(err)
+	}
+	tr.add(Leaf{V: 1, Account: a, Seq: 0, Entry: entry(5)}) // index 4: a later conflict of a
+	v = extend(t, v, &tr, 5)
+	if !v.Conflicted(a, 0) || !v.Conflicted(a, 4) || v.Conflicted(a, 5) {
+		t.Fatal("a later conflict of an acknowledged tag")
+	}
+	c := v.clone()
+	c.Tags[ia].Baseline = 6
+	if err := c.Check(); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("a baseline beyond the view: %v", err)
+	}
+	c.Tags[ia].Baseline = 5
+	if err := c.Check(); err != nil {
+		t.Fatal("a baseline at the view's size is valid")
+	}
 }

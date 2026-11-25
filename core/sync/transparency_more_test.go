@@ -589,8 +589,13 @@ func TestTransparencyAfterSwitch(t *testing.T) {
 	ok(t, y.e.AcknowledgeSwitch(w.ctx))
 	st, err := y.e.SyncTransparency(w.ctx)
 	ok(t, err)
-	if st.Alarm != nil || st.Baseline == 0 {
+	if st.Alarm != nil || st.Baseline != 0 || len(st.Conflicts) == 0 {
 		t.Fatalf("after the switch %+v", st)
+	}
+	for _, c := range st.Conflicts { // the own account's conflicts are acknowledged by the switch, not by a baseline
+		if !c.Acknowledged {
+			t.Fatalf("unacknowledged conflict %+v", c)
+		}
 	}
 	// Later entries of the accepted branch are compared again.
 	out, err := x.d.AddCredential([]byte("later"), "later")
@@ -603,23 +608,151 @@ func TestTransparencyAfterSwitch(t *testing.T) {
 	branch.LogLeaf(acct, y.d.Log().Len(), logs.Hash{1}) // the server logs a forged next entry
 	_, err = y.e.SyncTransparency(w.ctx)
 	want(t, err, sync.ErrTransparency)
-	// An alarm of another kind is not reset by a switch (the honest tree would reset fine).
-	y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: sync.AlarmRollback} })
-	y.reopenWith(tt)
-	counter := y.e.State().Counter
-	want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrTransparency)
-	if a := y.e.Transparency().Alarm; a == nil || a.Kind != sync.AlarmRollback || a.At != 0 || y.e.State().Counter != counter {
-		t.Fatalf("the alarm was touched: %+v", a)
+	// An alarm of another kind is not reset by a switch (the honest tree would reset fine), even when it names the
+	// own account (the rollback of TL-4c).
+	ownTag := tlog.Tag(acct)
+	for _, tag := range []*tlog.Hash{nil, &ownTag} {
+		y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: sync.AlarmRollback, Tag: tag} })
+		y.reopenWith(tt)
+		counter := y.e.State().Counter
+		want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrTransparency)
+		if a := y.e.Transparency().Alarm; a == nil || a.Kind != sync.AlarmRollback || a.At != 0 || y.e.State().Counter != counter {
+			t.Fatalf("the alarm was touched: %+v", a)
+		}
 	}
-	// A failing scan fails the acknowledgement and keeps the state.
+	// A failing scan fails the acknowledgement and keeps the state, also when the server answers the next request.
 	y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = nil })
 	tt.errHead = errBoom
 	y.reopenWith(tt)
+	counter := y.e.State().Counter
 	want(t, y.e.AcknowledgeSwitch(w.ctx), errBoom)
+	if y.e.State().Counter != counter {
+		t.Fatal("a failed scan wrote the state")
+	}
 	tt.errHead = nil
+	y.reopenWith(&failFirst{tl: tt})
+	want(t, y.e.AcknowledgeSwitch(w.ctx), errBoom)
+	if y.e.State().Counter != counter {
+		t.Fatal("a failed scan wrote the state")
+	}
 	// Without a transport it does nothing.
 	y.reopen()
 	want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrInvalid)
+}
+
+// failFirst fails the first head request of a transparency transport.
+type failFirst struct {
+	*tl
+	failed bool
+}
+
+func (f *failFirst) GetTreeHead(ctx context.Context) (tlog.Served, error) {
+	if !f.failed {
+		f.failed = true
+		return tlog.Served{}, errBoom
+	}
+	return f.tl.GetTreeHead(ctx)
+}
+
+// TestTransparencyAlarmRewritten (TL-7): an alarm found again is not written again; one that differs only in the
+// account it names replaces the persisted one.
+func TestTransparencyAlarmRewritten(t *testing.T) {
+	w := newWorld(t)
+	a := w.create("a")
+	a.transparent()
+	w.srv.LogLeaf(acct(a), 0, logs.Hash{9}) // a forged entry at a's genesis, logged last
+	_, err := a.tsync()
+	a.alarmed(err, sync.AlarmConflict)
+	a.alarmed(a.e.AcceptTransparency(w.ctx), sync.AlarmMismatch)
+	found := *a.e.Transparency().Alarm
+	if found.Tag == nil || *found.Tag != tlog.Tag(acct(a)) {
+		t.Fatalf("alarm %+v", found)
+	}
+	counter := a.e.State().Counter
+	a.alarmed(a.e.AcceptTransparency(w.ctx), sync.AlarmMismatch)
+	if a.e.State().Counter != counter {
+		t.Fatal("the same alarm was written again")
+	}
+	untagged := found
+	untagged.Tag = nil
+	a.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &untagged })
+	a.transparent()
+	a.alarmed(a.e.AcceptTransparency(w.ctx), sync.AlarmMismatch)
+	if got := a.e.Transparency().Alarm; got.Tag == nil || *got.Tag != *found.Tag {
+		t.Fatalf("the alarm naming the account did not replace the one naming none: %+v", got)
+	}
+}
+
+// TestTransparencySwitchKeepsPeerEvidence (TL-7a): accepting a fork resolution of the own account log acknowledges
+// the own account's conflicts only. A conflict the server logged for a pinned peer stays an alarm after the switch, an
+// alarm about a peer (or one that names no account) is not reset by a switch, the view is kept (the witnesses'
+// co-signatures and a handed-over floor are still compared with it), and only the user's acknowledgement clears the
+// peer's conflict.
+func TestTransparencySwitchKeepsPeerEvidence(t *testing.T) {
+	w, x, y, offline, codes := forkedPair(t)
+	own := x.d.Log().Account()
+	branch := w.srv
+	branch.LogLeaf(own, offline.Account[0].Seq, offline.Account[0].Hash()) // both branches of the own log
+	b := w.create("b")
+	link(t, w, y, b)
+	resolve(t, w, x, offline.Account[0].Ref(), codes[0])
+	ok(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { return true }))
+	_, err := y.e.Contact(w.ctx, acct(b))
+	ok(t, err)
+	k := w.witness()
+	ok(t, y.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	tt := y.transparent()
+	_, err = y.tsync()
+	y.alarmed(err, sync.AlarmConflict) // the own fork
+	if a := y.e.Transparency().Alarm; a.Tag == nil || *a.Tag != tlog.Tag(own) {
+		t.Fatalf("the own alarm names %+v", a.Tag)
+	}
+	// The server logs another entry at b's genesis position (the one it shows someone else), then b's own again: the
+	// view follows b's entry, only the conflict is left as evidence.
+	branch.LogLeaf(acct(b), 0, logs.Hash{9})
+	branch.LogLeaf(acct(b), 0, b.d.Log().Entries()[0].Hash())
+	w.cosign(k)
+
+	// The switch acknowledges the own conflict only: the checks after the scan find b's.
+	y.alarmed(y.e.AcknowledgeSwitch(w.ctx), sync.AlarmConflict)
+	st := y.e.Transparency()
+	if st.Alarm.Tag == nil || *st.Alarm.Tag != tlog.Tag(acct(b)) {
+		t.Fatalf("the peer alarm names %+v", st.Alarm.Tag)
+	}
+	// An alarm about b is not reset by a switch; nor is one that names no account (a state from before the tag).
+	counter := y.e.State().Counter
+	want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrTransparency)
+	if y.e.State().Counter != counter {
+		t.Fatal("a refused switch acknowledgement wrote the state")
+	}
+	y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: sync.AlarmConflict} })
+	y.reopenWith(tt)
+	want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrTransparency)
+
+	// The user acknowledges b's conflict; a later switch acknowledgement keeps the view: the witness's co-signature
+	// stays, and a handed-over floor is still compared with the view.
+	ok(t, y.e.AcceptTransparency(w.ctx))
+	if st := y.e.Transparency(); st.Witnesses[0].Size == 0 || st.Alarm != nil {
+		t.Fatalf("after the user's acknowledgement %+v", st)
+	}
+	c := w.create("c") // not monitored: its conflict is evidence, not an alarm, and the switch does not acknowledge it
+	branch.LogLeaf(acct(c), 0, logs.Hash{8})
+	ok(t, y.e.AcknowledgeSwitch(w.ctx))
+	st = y.e.Transparency()
+	if st.Witnesses[0].Size == 0 || st.Alarm != nil {
+		t.Fatalf("the switch dropped the witnesses' co-signatures %+v", st)
+	}
+	acked := map[tlog.Hash]bool{}
+	for _, c := range st.Conflicts {
+		acked[c.Tag] = c.Acknowledged
+	}
+	if len(acked) != 3 || !acked[tlog.Tag(own)] || !acked[tlog.Tag(acct(b))] || acked[tlog.Tag(acct(c))] {
+		t.Fatalf("acknowledged conflicts %+v", st.Conflicts)
+	}
+	size := y.e.Transparency().Size
+	y.resealState(func(s *sync.ClientState) { s.Tlog.Floor = &sync.TreeRef{Size: size, Root: tlog.Hash{1}} })
+	y.reopenWith(tt)
+	y.alarmed(y.e.AcknowledgeSwitch(w.ctx), sync.AlarmSplit)
 }
 
 // TestTransparencyGateVaultForkResolution: the rotation of a vault fork resolution seals TKs to the members, so the
@@ -642,10 +775,17 @@ func TestTransparencySwitchAlarmKinds(t *testing.T) {
 	y.resealState(func(s *sync.ClientState) { s.Tlog = nil })
 	y.reopenWith(&tl{s: w.srv.Session(acct)})
 	ok(t, y.e.AcknowledgeSwitch(w.ctx))
-	y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: sync.AlarmMismatch} })
+	own := tlog.Tag(acct)
+	y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: sync.AlarmMismatch, Tag: &own} })
 	y.reopenWith(&tl{s: w.srv.Session(acct)})
 	ok(t, y.e.AcknowledgeSwitch(w.ctx))
 	ok(t, y.e.AcknowledgeSwitch(w.ctx)) // no alarm
+	// A mismatch of another account, or of none named, is not explained by the fork.
+	for _, tag := range []*tlog.Hash{{1}, nil} {
+		y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: sync.AlarmMismatch, Tag: tag} })
+		y.reopenWith(&tl{s: w.srv.Session(acct)})
+		want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrTransparency)
+	}
 }
 
 // TestTransparencyQuietSync: a sync that finds nothing new writes no state (CS-4 counter); one that does, writes.

@@ -90,16 +90,25 @@ func (x *device) printTransparency() {
 	}
 	for _, c := range st.Conflicts {
 		ack := ""
-		if c.Index < st.Baseline {
+		if c.Acknowledged {
 			ack = " (acknowledged)"
 		}
 		fmt.Fprintf(out, "Conflict: leaf %d, account tag %x…, position %d%s\n", c.Index, c.Tag[:4], c.Seq, ack)
 	}
 	if st.Alarm != nil {
-		fmt.Fprintf(out, "ALARM: %s at tree size %d (other size %d)\n", st.Alarm.Kind, st.Alarm.Size, st.Alarm.Other)
+		fmt.Fprintf(out, "ALARM: %s at tree size %d (other size %d)%s\n", st.Alarm.Kind, st.Alarm.Size, st.Alarm.Other,
+			alarmTag(st.Alarm))
 		return
 	}
 	fmt.Fprintln(out, "No alarm.")
+}
+
+// alarmTag names the account tag an alarm concerns ("" for one about the tree).
+func alarmTag(a *sync.Alarm) string {
+	if a.Tag == nil {
+		return ""
+	}
+	return fmt.Sprintf(", account tag %x…", a.Tag[:4])
 }
 
 // transparencyVerify checks the own log against the tree (TL-10, CF-7): logged exactly and, with witnesses, under

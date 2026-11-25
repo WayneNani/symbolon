@@ -60,12 +60,12 @@ Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope"
 Pin = { account: AccountRef, state: "seen" | "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
       # seen = highest validated position of that account's log
 Tlog = { view: View,                                   # 20 §5.1: size, root, frontier, per tag the logged entries,
-                                                       #   the compared count and the waiver of TL-7a, conflicts
-                                                       #   (core/tlog View, checked on decode)
+                                                       #   the compared count, the waiver and the tag's own baseline
+                                                       #   of TL-7a, conflicts (core/tlog View, checked on decode)
          witnesses: [ { kid: kid, size: uint, root: hash, time: uint, seen: uint } ],   # configured (TL-5), sorted
          threshold: uint, witnessed: uint, baseline: uint,
          ?floor: { size: uint, root: hash },           # handed over (TL-6a), until the next scan reached it
-         ?alarm: { kind: text, at: uint, size: uint, other: uint },   # TL-7
+         ?alarm: { kind: text, at: uint, size: uint, other: uint, ?tag: hash },   # TL-7 (tag: the account)
          ?pending: uint,                               # since when the own newest leaf is unwitnessed (TL-9)
          ?scanned: uint }                              # the time of the last due scan (TL-3b)
 ```

@@ -58,6 +58,11 @@ symbolon vault create agent-ci
 symbolon item add --vault agent-ci --type api-key --title "forgejo token" --key
 ```
 
+Ein Gerät gibt nur Einträge frei, deren aktuelle Version dein eigenes Konto geschrieben hat (wie den
+Agenten-Eintrag selbst, spec/23 AG-6, AG-9). Hat in einem geteilten Tresor jemand anderes den Eintrag geändert
+(etwa das Token rotiert), lehnt `symbolon agent list` die Anfragen mit „last changed by another account“ ab, bis du
+Titel und Wert geprüft und den Eintrag selbst wieder gespeichert hast.
+
 ### 2. Die Agenten-Identität (auf dem Host des Proxys)
 
 Unter einem eigenen Benutzer, z. B. `symbolon-proxy`:

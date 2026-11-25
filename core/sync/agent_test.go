@@ -207,3 +207,53 @@ func TestAgentTransportFailures(t *testing.T) {
 	_, err := s.x.e.AgentRequests(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault})
 	want(t, err, sync.ErrMissing)
 }
+
+// In a shared vault another writer can rewrite the secret's item (title, value): the device refuses the request
+// until the item's current revision is the owner's own again (AG-9, AG-10).
+func TestAgentSecretByOtherWriter(t *testing.T) {
+	f := newFam(t)
+	a, bob := f.a, f.join(t, "bob")
+	v := a.sharedVault(t)
+	a.grant(t, v, logs.RoleWrite, bob)
+	bob.mustRead(t, v, 1)
+	keys, machine, secret := crypto.GenerateAuthorityKeys(), logs.ID{0xa7}, logs.NewID()
+	token := func(title, value string) *items.Plain {
+		return &items.Plain{Type: items.TypeAPIKey, Title: title, Fields: []items.Field{{Kind: items.KindAPIKey,
+			Value: value}}}
+	}
+	a.writeIn(v, secret, token("staging token", "tok-123"))
+	kid := keys.Kid()
+	a.writeIn(v, logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci", Agent: &items.AgentRecord{
+		ID: items.ID(machine), Kid: kid[:], Secrets: []items.AgentSecret{
+			{Handle: "forgejo", Item: items.ID(secret), Hosts: []string{"api.example.org"}}}}})
+	relay := &agentRelay{bundles: map[logs.ID]*crypto.Bundle{machine: keys.Bundle()}, decisions: map[logs.ID][]byte{}}
+	r, err := agent.NewRequest(agent.Params{Account: acct(a), Agent: machine, Handle: "forgejo",
+		Host: "api.example.org", Mode: agent.ModeProxy, Window: 60}, f.w.clock)
+	ok(t, err)
+	relay.list = []sync.AgentListing{{ID: r.Request, Machine: machine,
+		Envelope: r.Seal(keys, a.d.Log().Epoch().Identity)}}
+	views := func() []sync.AgentRequestView {
+		t.Helper()
+		a.mustRead(t, v, 3)
+		vs, err := a.e.AgentRequests(f.w.ctx, relay, a.d, []logs.ID{v})
+		ok(t, err)
+		return vs
+	}
+	if vs := views(); vs[0].Err != nil || vs[0].Title != "staging token" {
+		t.Fatalf("own item: %v", vs[0].Err)
+	}
+	bob.mustRead(t, v, 3)
+	bob.writeIn(v, secret, token("staging token", "bobs-token"))
+	vs := views()
+	want(t, vs[0].Err, agent.ErrSecretAuthor)
+	_, err = a.e.DecideAgent(f.w.ctx, relay, a.d, []logs.ID{v}, r.Request, r.Hash(), true)
+	want(t, err, agent.ErrSecretAuthor)
+	if len(relay.decisions) != 0 {
+		t.Fatal("released a value another account wrote")
+	}
+	// The owner saves the item again: her revision, her value.
+	a.writeIn(v, secret, token("staging token", "tok-456"))
+	if vs := views(); vs[0].Err != nil {
+		t.Fatalf("own item again: %v", vs[0].Err)
+	}
+}

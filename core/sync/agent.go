@@ -125,6 +125,9 @@ func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.D
 	if err != nil {
 		return agent.ErrSecretItem
 	}
+	if ID(rev.Header.Author.Account) != e.ownAccount() {
+		return agent.ErrSecretAuthor // AG-9: the title shown and the value released are the owner's, as the record
+	}
 	p, _ := rev.Plain() // nil outside the schema: agent.Value refuses it
 	value, err := agent.Value(p, s.Field)
 	if err != nil {

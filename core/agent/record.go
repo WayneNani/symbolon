@@ -13,6 +13,9 @@ const (
 	ErrAmbiguous Error = "agent: more than one agent record for this machine"
 	// ErrSecretItem reports a referenced item that is not live in the record's vault or has no such field (AG-9).
 	ErrSecretItem Error = "agent: the secret's item or field is missing" //nolint:gosec // G101: an error message
+	// ErrSecretAuthor reports a referenced item whose current revision another account wrote (a co-writer of a
+	// shared vault, AG-9): its title and value are not the owner's. The owner saving the item again clears it.
+	ErrSecretAuthor Error = "agent: the secret's item was last changed by another account" //nolint:gosec // G101: an error message
 )
 
 // Found is a live agent record found in a vault: the vault, the record item, the item's title (the agent's name as

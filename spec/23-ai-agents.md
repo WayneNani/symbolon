@@ -144,9 +144,13 @@ of this section.
   CBOR, no unknown keys, the limits above) and names the own account, the listed machine and the listed request id;
   `created` lies at most 600 seconds before and at most 120 seconds after the device's clock; the handle is in the
   record; the host is in that secret's `hosts`; mode `plain` only if the secret has `plain`; the referenced item is
-  live in the record's vault and the field exists.
+  live in the record's vault, the author account of its current revision is the device's own account (as for the
+  record, AG-6 b) and the field exists. In a shared vault another writer could otherwise rename the item or replace
+  its value (for example with a token of an account the writer controls), and the dialog would show a title the
+  owner never wrote as authenticated. After a co-writer changed the item, the owner saves it again (checking title
+  and value) before the agent can use it.
 - AG-10 (what the human sees): the agent's name (the record's title, authenticated), the secret (the referenced
-  item's title and field, authenticated), the destination host, the mode ("injected by symbolon-proxy" or "plaintext
+  item's title and field, authenticated and written by the own account, AG-9), the destination host, the mode ("injected by symbolon-proxy" or "plaintext
   to the agent process"), the window, the request time and the purpose **quoted and marked as stated by the agent,
   unverified**. The purpose is shown only after AG-9 passed; it never changes a decision. Approve and deny need an
   explicit action; there is no default button and no approval that covers more than one request. The answer names
@@ -278,6 +282,7 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 | Server replays an old request | `created` window (AG-9), one decision per request at the server and in the app; a decision for a request the agent no longer waits for is ignored (AG-12); M16 Q2 (injective) |
 | Server replays an old decision | ctx names the request; the agent accepts one decision per pending request (AG-12) |
 | Compromised agent identity seals two requests under one id; the server lists one while the human reads it and the other at the decision | the answer carries the `request_hash` of the request shown and the device decides only that request (AG-10); M16 Q5, S5 |
+| Another writer of a shared vault renames the secret's item or replaces its value | the item's current revision must be the owner's own (AG-9), like the record (AG-6 b) |
 | Agent process asks for another secret or host than allowed | the record (AG-9) and the proxy configuration (PX-3, PX-4) refuse before the human is asked |
 | Agent process exfiltrates through a non-allow-listed host | PX-3 (deny by default); the value never enters the agent process (AGG4) |
 | Agent process writes a misleading purpose ("routine check") | AG-10: marked as unverified, the authenticated facts (agent, secret, host, window) come first |

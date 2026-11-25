@@ -48,7 +48,7 @@ func newEnvWith(t *testing.T, configure func(*api.Config)) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(st.Close)
-	wa, err := auth.NewWebAuthn([]string{auth.DefaultOrigin}, nil)
+	wa, err := auth.NewWebAuthn(auth.DefaultRPID, []string{auth.DefaultOrigin}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

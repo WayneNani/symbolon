@@ -54,7 +54,7 @@ func clientData(typ, challenge string) []byte {
 }
 
 func (a *authenticator) authData(attested bool) []byte {
-	rp := sha256.Sum256([]byte(auth.RPID))
+	rp := sha256.Sum256([]byte(auth.DefaultRPID))
 	flags := byte(0x01 | 0x04) // user present, user verified
 	if attested {
 		flags |= 0x40

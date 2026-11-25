@@ -17,15 +17,17 @@ import (
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/rpid"
 )
 
-// softKey is a minimal software WebAuthn authenticator (ES256, attestation "none", origin DefaultOrigin). The
-// API tests have the same helper; it is repeated here because gobco measures each package on its own.
+// softKey is a minimal software WebAuthn authenticator (ES256, attestation "none", RP ID rp, origin https://rp).
+// The API tests have the same helper; it is repeated here because gobco measures each package on its own.
 type softKey struct {
 	t      *testing.T
 	key    *ecdsa.PrivateKey
 	credID []byte
 	count  uint32
+	rp     string
 }
 
 func newSoftKey(t *testing.T) *softKey {
@@ -35,7 +37,7 @@ func newSoftKey(t *testing.T) *softKey {
 	}
 	id := make([]byte, 32)
 	_, _ = rand.Read(id)
-	return &softKey{t: t, key: key, credID: id}
+	return &softKey{t: t, key: key, credID: id, rp: DefaultRPID}
 }
 
 func (a *softKey) clientData(typ string, optionsJSON []byte) []byte {
@@ -47,12 +49,12 @@ func (a *softKey) clientData(typ string, optionsJSON []byte) []byte {
 	if err := json.Unmarshal(optionsJSON, &o); err != nil {
 		a.t.Fatal(err)
 	}
-	b, _ := json.Marshal(map[string]any{"type": typ, "challenge": o.PublicKey.Challenge, "origin": DefaultOrigin})
+	b, _ := json.Marshal(map[string]any{"type": typ, "challenge": o.PublicKey.Challenge, "origin": "https://" + a.rp})
 	return b
 }
 
 func (a *softKey) authData(attested bool) []byte {
-	rp := sha256.Sum256([]byte(RPID))
+	rp := sha256.Sum256([]byte(a.rp))
 	flags := byte(0x01 | 0x04) // user present, user verified
 	if attested {
 		flags |= 0x40
@@ -113,7 +115,7 @@ func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 // ceremonies fails: an attestation for another challenge, an assertion by another key, a sign counter that does
 // not advance (possible clone) and a malformed user handle.
 func TestWebAuthnCeremonies(t *testing.T) {
-	w, err := NewWebAuthn([]string{DefaultOrigin}, nil)
+	w, err := NewWebAuthn(DefaultRPID, []string{DefaultOrigin}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,3 +239,60 @@ func TestProofWindowBoundaries(t *testing.T) {
 }
 
 func must2(tok string, _ []byte) string { return tok }
+
+// TestWebAuthnOwnRPID (02 §13, RI-5): a deployment with its own RP ID verifies ceremonies for that RP ID and its
+// origin and refuses a key that answers for another RP ID; an invalid RP ID does not configure.
+func TestWebAuthnOwnRPID(t *testing.T) {
+	const own = "passkey.example.org"
+	if _, err := NewWebAuthn("Passkey.example.org", nil, nil); !errors.Is(err, rpid.ErrInvalid) {
+		t.Fatalf("invalid RP ID: %v", err)
+	}
+	w, err := NewWebAuthn(own, []string{"https://" + own}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := make([]byte, 16)
+	account[0] = 2
+	opts, session, _, err := w.BeginRegistration(account, "alice", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var o struct {
+		PublicKey struct {
+			RP struct{ ID string } `json:"rp"`
+		} `json:"publicKey"`
+	}
+	if err := json.Unmarshal(opts, &o); err != nil || o.PublicKey.RP.ID != own {
+		t.Fatalf("options name %q (%v)", o.PublicKey.RP.ID, err)
+	}
+	other := newSoftKey(t) // answers for the default RP ID
+	if _, err := w.FinishRegistration(account, "alice", session, other.attest(opts)); !errors.Is(err, ErrWebAuthn) {
+		t.Fatalf("attestation for another RP ID: %v", err)
+	}
+	key := newSoftKey(t)
+	key.rp = own
+	opts, session, _, err = w.BeginRegistration(account, "alice", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred, err := w.FinishRegistration(account, "alice", session, key.attest(opts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := []webauthn.Credential{*cred}
+	opts, session, err = w.BeginLogin(account, creds, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.FinishLogin(account, creds, session, key.assert(opts, account, 1)); err != nil {
+		t.Fatalf("assertion: %v", err)
+	}
+	opts, session, err = w.BeginLogin(account, creds, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key.rp = DefaultRPID
+	if _, err := w.FinishLogin(account, creds, session, key.assert(opts, account, 2)); !errors.Is(err, ErrWebAuthn) {
+		t.Fatalf("assertion for another RP ID: %v", err)
+	}
+}

@@ -12,8 +12,13 @@
 //	SYMBOLON_DATABASE_URL       runtime role app_rw, sslmode=verify-full (required)
 //	SYMBOLON_ORIGIN             public origin of this server, e.g. https://vault.example.org (required)
 //	SYMBOLON_LISTEN_ADDR        default 127.0.0.1:8080
-//	SYMBOLON_WEBAUTHN_ORIGINS   web origins for RP ID symbolon.tools, default https://symbolon.tools
-//	SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS  native-app origins (android:apk-key-hash:...), comma separated
+//	SYMBOLON_RP_ID              WebAuthn RP ID of this deployment (spec/02 §13, RI-5), default symbolon.tools. A
+//	                            lowercase host name with at least two labels, no scheme, port or path; the server
+//	                            refuses to start otherwise. Accounts pin their RP ID; clients refuse a server
+//	                            configured for another one. Use a dedicated subdomain (docs/betrieb.md)
+//	SYMBOLON_WEBAUTHN_ORIGINS   web origins for the RP ID, default https://<SYMBOLON_RP_ID>
+//	SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS  native-app origins (android:apk-key-hash:... of the signing certificate of the
+//	                            app builds that may sign in, e.g. an own build for an own RP ID), comma separated
 //	SYMBOLON_TRUSTED_PROXIES    CIDRs whose X-Forwarded-For is honoured, comma separated
 //	SYMBOLON_INSECURE_DB        "true" allows a database URL without verify-full (local development only)
 //	SYMBOLON_SHARE_DIR          directory with the built recipient page (index.html, share.js, share.css); enables
@@ -56,6 +61,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/server/internal/api"
 	"github.com/WayneNani/symbolon/server/internal/auth"
@@ -133,6 +139,7 @@ type config struct {
 	dbURL      string
 	origin     string
 	listen     string
+	rpID       string
 	origins    []string
 	opaque     []string
 	proxies    string
@@ -151,6 +158,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 	c := config{
 		dbURL:      getenv("SYMBOLON_DATABASE_URL"),
 		origin:     getenv("SYMBOLON_ORIGIN"),
+		rpID:       getenv("SYMBOLON_RP_ID"),
 		listen:     getenv("SYMBOLON_LISTEN_ADDR"),
 		origins:    list(getenv("SYMBOLON_WEBAUTHN_ORIGINS")),
 		opaque:     list(getenv("SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS")),
@@ -175,8 +183,15 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.mail, err = onOff("SYMBOLON_MAIL_CONFIRM", getenv("SYMBOLON_MAIL_CONFIRM"), c.shareDir); err != nil {
 		return c, err
 	}
+	if c.rpID == "" {
+		c.rpID = auth.DefaultRPID
+	}
+	if rpid.Check(c.rpID) != nil {
+		return c, errors.New("SYMBOLON_RP_ID must be a lowercase host name with at least two labels, without scheme, " +
+			"port or path, e.g. passkey.example.org")
+	}
 	if len(c.origins) == 0 {
-		c.origins = []string{auth.DefaultOrigin}
+		c.origins = []string{rpid.Origin(c.rpID)}
 	}
 	if c.quota.Vault, err = quota(getenv, "SYMBOLON_ATTACHMENT_VAULT_QUOTA", store.DefaultVaultQuota); err != nil {
 		return c, err
@@ -294,7 +309,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 	if err != nil {
 		return fmt.Errorf("SYMBOLON_TRUSTED_PROXIES: %w", err)
 	}
-	wa, err := auth.NewWebAuthn(cfg.origins, cfg.opaque)
+	wa, err := auth.NewWebAuthn(cfg.rpID, cfg.origins, cfg.opaque)
 	if err != nil {
 		return fmt.Errorf("webauthn: %w", err)
 	}
@@ -353,7 +368,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 		return err
 	}
 	ready(ln.Addr().String())
-	log.InfoContext(ctx, "listening", "addr", ln.Addr().String())
+	log.InfoContext(ctx, "listening", "addr", ln.Addr().String(), "rp_id", cfg.rpID)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {

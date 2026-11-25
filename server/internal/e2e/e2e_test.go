@@ -40,7 +40,7 @@ func newWorld(t *testing.T) *world {
 	st, err := store.Open(ctx, db.AppURL, false)
 	ok(t, err)
 	t.Cleanup(st.Close)
-	wa, err := auth.NewWebAuthn([]string{auth.DefaultOrigin}, nil)
+	wa, err := auth.NewWebAuthn(auth.DefaultRPID, []string{auth.DefaultOrigin}, nil)
 	ok(t, err)
 	srv := httptest.NewUnstartedServer(nil)
 	srv.StartTLS()

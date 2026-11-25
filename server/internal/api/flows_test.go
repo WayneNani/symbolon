@@ -276,7 +276,7 @@ func TestRequestProof(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(st2.Close)
-		wa, err := auth.NewWebAuthn([]string{auth.DefaultOrigin}, nil)
+		wa, err := auth.NewWebAuthn(auth.DefaultRPID, []string{auth.DefaultOrigin}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

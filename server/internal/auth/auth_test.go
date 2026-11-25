@@ -236,10 +236,10 @@ func TestRejectPRF(t *testing.T) {
 }
 
 func TestWebAuthnErrors(t *testing.T) {
-	if _, err := NewWebAuthn(nil, []string{"not-an-origin"}); err == nil {
+	if _, err := NewWebAuthn(DefaultRPID, nil, []string{"not-an-origin"}); err == nil {
 		t.Error("invalid opaque origin accepted")
 	}
-	w, err := NewWebAuthn([]string{DefaultOrigin}, nil)
+	w, err := NewWebAuthn(DefaultRPID, []string{DefaultOrigin}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

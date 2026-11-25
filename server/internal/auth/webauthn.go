@@ -8,13 +8,17 @@ import (
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/WayneNani/symbolon/core/rpid"
 )
 
-// RPID is the fixed relying party id of every Symbolon passkey, independent of the server's domain (spec/02 §13).
-const RPID = "symbolon.tools"
+// DefaultRPID is the project RP ID (spec/02 §13, review H5), the default of SYMBOLON_RP_ID. A deployment may
+// configure its own (RI-1, RI-5); clients pin the RP ID per account and refuse a server configured for another one.
+const DefaultRPID = rpid.Default
 
-// DefaultOrigin is the web origin of RPID. Native apps on Android add their apk-key-hash origins as opaque origins.
-const DefaultOrigin = "https://symbolon.tools"
+// DefaultOrigin is the web origin of DefaultRPID. Native apps on Android add their apk-key-hash origins as opaque
+// origins.
+const DefaultOrigin = "https://" + DefaultRPID
 
 // ceremonyTimeout bounds WebAuthn ceremonies (the challenge row expires at the same time).
 const ceremonyTimeout = 5 * time.Minute
@@ -26,15 +30,18 @@ var (
 	ErrPRFOutput = errors.New("auth: response carries PRF results")
 )
 
-// WebAuthn verifies registrations and assertions for RP ID symbolon.tools. Server-side WebAuthn is access
-// control only; the PRF output that derives passkey authorities stays on the client.
+// WebAuthn verifies registrations and assertions for the deployment's RP ID. Server-side WebAuthn is access control
+// only; the PRF output that derives passkey authorities stays on the client.
 type WebAuthn struct{ w *webauthn.WebAuthn }
 
-// NewWebAuthn configures the relying party. origins are web origins (normally only https://symbolon.tools);
-// opaque are native-app origins such as "android:apk-key-hash:...".
-func NewWebAuthn(origins, opaque []string) (*WebAuthn, error) {
+// NewWebAuthn configures the relying party rpID (checked with rpid.Check). origins are web origins (normally only
+// https://<rpID>); opaque are native-app origins such as "android:apk-key-hash:...".
+func NewWebAuthn(rpID string, origins, opaque []string) (*WebAuthn, error) {
+	if err := rpid.Check(rpID); err != nil {
+		return nil, err
+	}
 	w, err := webauthn.New(&webauthn.Config{
-		RPID:            RPID,
+		RPID:            rpID,
 		RPDisplayName:   "Symbolon",
 		RPOrigins:       origins,
 		RPOpaqueOrigins: opaque,

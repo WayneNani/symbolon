@@ -609,7 +609,8 @@ func (x *BeginWebAuthnLoginRequest) GetSessionKey() []byte {
 type BeginWebAuthnLoginResponse struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	ChallengeId []byte                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
-	// PublicKeyCredentialRequestOptions as JSON (WebAuthn level 3), RP ID symbolon.tools.
+	// PublicKeyCredentialRequestOptions as JSON (WebAuthn level 3) for the deployment's RP ID (default symbolon.tools;
+	// clients compare it with the account's pinned RP ID).
 	OptionsJson []byte                   `protobuf:"bytes,2,opt,name=options_json,json=optionsJson,proto3" json:"options_json,omitempty"`
 	Credentials []*WebAuthnCredentialRef `protobuf:"bytes,3,rep,name=credentials,proto3" json:"credentials,omitempty"`
 	// The random server nonce of the challenge H(LABEL("webauthn-login") || nonce || session_key), so that a client

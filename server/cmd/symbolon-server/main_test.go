@@ -46,6 +46,24 @@ func TestLoadConfig(t *testing.T) {
 	if err != nil || len(c.origins) != 2 || c.listen != "0.0.0.0:9" {
 		t.Errorf("configured origins and address: %+v %v", c, err)
 	}
+	// SYMBOLON_RP_ID (RI-5): default symbolon.tools, an own one with its origin, invalid ones refuse to start.
+	if c, err = loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x",
+		"SYMBOLON_ORIGIN": "https://vault.example.org"})); err != nil || c.rpID != "symbolon.tools" ||
+		c.origins[0] != "https://symbolon.tools" {
+		t.Errorf("default RP ID: %+v %v", c, err)
+	}
+	if c, err = loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org",
+		"SYMBOLON_RP_ID": "passkey.example.org"})); err != nil || c.rpID != "passkey.example.org" ||
+		len(c.origins) != 1 || c.origins[0] != "https://passkey.example.org" {
+		t.Errorf("own RP ID: %+v %v", c, err)
+	}
+	for _, bad := range []string{"https://passkey.example.org", "passkey.example.org:443", "Passkey.example.org",
+		"localhost", "192.0.2.1", "passkey.example.org/x"} {
+		if _, err := loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x",
+			"SYMBOLON_ORIGIN": "https://vault.example.org", "SYMBOLON_RP_ID": bad})); err == nil {
+			t.Errorf("RP ID %q accepted", bad)
+		}
+	}
 	c, err = loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org",
 		"SYMBOLON_PUSH_ORIGINS": "https://ntfy.example.org, https://NTFY.example.org:443", "SYMBOLON_PUSH_ALLOW_PRIVATE": "true"}))
 	if err != nil || len(c.push) != 1 || c.push[0] != "https://ntfy.example.org" || !c.pushLAN {

@@ -248,7 +248,7 @@ func (s *Session) Register(ctx context.Context, o *CreationOptions) (*Registrati
 	if err != nil {
 		return nil, err
 	}
-	if err := d.check(RPID); err != nil {
+	if err := d.check(); err != nil {
 		return nil, err
 	}
 	if d.flags&FlagAT == 0 {
@@ -305,7 +305,7 @@ func (s *Session) Assert(ctx context.Context, challenge, credential, salt []byte
 	if err != nil {
 		return nil, err
 	}
-	if err := d.check(RPID); err != nil {
+	if err := d.check(); err != nil {
 		return nil, err
 	}
 	if len(resp.Signature) == 0 {

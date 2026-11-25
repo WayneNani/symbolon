@@ -91,10 +91,10 @@ func openChannel(ctx context.Context, c Conn) (*channel, error) {
 	return nil, ErrResponse
 }
 
-// call sends one message and returns the answer of the same command. touch (if not nil) is called once when the
+// call sends one CTAPHID_CBOR message and returns the CBOR answer. touch (if not nil) is called once when the
 // authenticator reports that it waits for user presence. When ctx ends the channel sends CTAPHID_CANCEL and returns ctx.Err().
-func (b *channel) call(ctx context.Context, cmd byte, data []byte, touch func()) ([]byte, error) {
-	if err := b.send(cmd, data); err != nil {
+func (b *channel) call(ctx context.Context, data []byte, touch func()) ([]byte, error) {
+	if err := b.send(cmdCBOR, data); err != nil {
 		return nil, err
 	}
 	told := false
@@ -122,7 +122,7 @@ func (b *channel) call(ctx context.Context, cmd byte, data []byte, touch func())
 				return nil, ErrResponse
 			}
 			return nil, CTAPHIDError(resp[0])
-		case cmd:
+		case cmdCBOR:
 			return resp, nil
 		default:
 			return nil, ErrResponse

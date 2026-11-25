@@ -80,7 +80,7 @@ func enroll(t *testing.T, key *ctaptest.Authenticator) (*ctap.Registration, []by
 func TestRegistrationFaults(t *testing.T) {
 	ctx := context.Background()
 	salt := crypto.PRFSalt([]byte("x"))
-	co := func(t *testing.T) *ctap.CreationOptions { return mustCreation(t, creationJSON(seq(1, 32))) }
+	co := func(t *testing.T) *ctap.CreationOptions { return mustCreation(t, creationJSON(seq(1))) }
 	for _, c := range []struct {
 		name string
 		cfg  ctaptest.Config
@@ -132,7 +132,7 @@ func TestRegistrationFaults(t *testing.T) {
 func TestPINFaults(t *testing.T) {
 	ctx := context.Background()
 	salt := crypto.PRFSalt([]byte("x"))
-	co := mustCreation(t, creationJSON(seq(1, 32)))
+	co := mustCreation(t, creationJSON(seq(1)))
 	key := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	p := &prompt{pins: []string{"0000", "1111", "2222"}}
 	if _, _, err := ctap.Enroll(ctx, open(t, key), co, salt[:], p); !errors.Is(err, ctap.ErrPINAuthBlocked) {
@@ -275,7 +275,7 @@ func TestAssertionFaults(t *testing.T) {
 			if cfg.PIN == "-" {
 				key.ClearPIN()
 			}
-			_, err := ctap.SignIn(ctx, open(t, key), seq(9, 32), map[string][]byte{string(r.CredentialID): salt},
+			_, err := ctap.SignIn(ctx, open(t, key), seq(9), map[string][]byte{string(r.CredentialID): salt},
 				&prompt{pins: []string{"1234"}})
 			if !errors.Is(err, c.want) {
 				t.Fatalf("%v, want %v", err, c.want)
@@ -287,17 +287,17 @@ func TestAssertionFaults(t *testing.T) {
 	r, _ := enroll(t, key)
 	s := ctap.NewSession(open(t, key)[0], &prompt{pins: []string{"1234"}})
 	defer s.Close()
-	a, err := s.Assert(ctx, seq(9, 32), r.CredentialID, nil)
+	a, err := s.Assert(ctx, seq(9), r.CredentialID, nil)
 	if err != nil || a.PRF != nil {
 		t.Fatalf("plain assertion: %v", err)
 	}
-	if _, err := s.Assert(ctx, seq(9, 32), r.CredentialID, []byte{1}); !errors.Is(err, ctap.ErrOptions) {
+	if _, err := s.Assert(ctx, seq(9), r.CredentialID, []byte{1}); !errors.Is(err, ctap.ErrOptions) {
 		t.Fatalf("short salt: %v", err)
 	}
 	key.SetConfig(ctaptest.Config{PIN: "1234", NoHMACSecret: true})
 	s2 := ctap.NewSession(open(t, key)[0], &prompt{pins: []string{"1234"}})
 	defer s2.Close()
-	if _, err := s2.Assert(ctx, seq(9, 32), r.CredentialID, make([]byte, 32)); !errors.Is(err, ctap.ErrNoHMACSecret) {
+	if _, err := s2.Assert(ctx, seq(9), r.CredentialID, make([]byte, 32)); !errors.Is(err, ctap.ErrNoHMACSecret) {
 		t.Fatalf("key without hmac-secret: %v", err)
 	}
 }
@@ -355,7 +355,7 @@ func TestFind(t *testing.T) {
 	if _, err := auths[0].Find(ctx, [][]byte{r.CredentialID}); !errors.Is(err, ctap.ErrDenied) {
 		t.Fatalf("probe error: %v", err)
 	}
-	if _, err := ctap.SignIn(ctx, auths, seq(1, 32), map[string][]byte{string(r.CredentialID): nil},
+	if _, err := ctap.SignIn(ctx, auths, seq(1), map[string][]byte{string(r.CredentialID): nil},
 		&prompt{}); !errors.Is(err, ctap.ErrDenied) {
 		t.Fatalf("sign-in with a failing probe: %v", err)
 	}
@@ -412,7 +412,7 @@ func TestCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &touchCancel{prompt: prompt{pins: []string{"1234"}}, cancel: cancel}
 	salt := crypto.PRFSalt([]byte("x"))
-	_, _, err := ctap.Enroll(ctx, auths, mustCreation(t, creationJSON(seq(1, 32))), salt[:], p)
+	_, _, err := ctap.Enroll(ctx, auths, mustCreation(t, creationJSON(seq(1))), salt[:], p)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}

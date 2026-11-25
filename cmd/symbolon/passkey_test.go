@@ -11,7 +11,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"math/big"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -329,8 +328,8 @@ func verifyAssertion(raw []byte, cer fakeCeremony, creds []fakeCred) ([]byte, er
 		}
 		cdh := sha256.Sum256(cd)
 		h := sha256.Sum256(append(append([]byte{}, ad...), cdh[:]...))
-		pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(c.x), Y: new(big.Int).SetBytes(c.y)}
-		if !ecdsa.VerifyASN1(pub, h[:], sig) {
+		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, c.x...), c.y...))
+		if err != nil || !ecdsa.VerifyASN1(pub, h[:], sig) {
 			return nil, client.ErrUnauthenticated
 		}
 		return id, nil

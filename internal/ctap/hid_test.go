@@ -60,7 +60,7 @@ func packets(cid uint32, cmd byte, data []byte) [][]byte {
 	p := make([]byte, ReportSize)
 	binary.BigEndian.PutUint32(p, cid)
 	p[4] = cmd
-	binary.BigEndian.PutUint16(p[5:], uint16(len(data))) //nolint:gosec // test data
+	binary.BigEndian.PutUint16(p[5:], uint16(len(data)))
 	n := copy(p[7:], data)
 	out = append(out, p)
 	for seq := byte(0); n < len(data); seq++ {
@@ -149,7 +149,7 @@ func TestCall(t *testing.T) {
 	s := &script{reply: echo}
 	ch := &channel{c: s, cid: 7, idle: time.Minute}
 	touched := 0
-	got, err := ch.call(ctx, cmdCBOR, long, func() { touched++ })
+	got, err := ch.call(ctx, long, func() { touched++ })
 	if err != nil || !bytes.Equal(got, long) {
 		t.Fatalf("call: %v", err)
 	}
@@ -204,26 +204,26 @@ func TestCall(t *testing.T) {
 		}, ErrResponse},
 	} {
 		ch := &channel{c: &script{reply: c.reply}, cid: 7, idle: time.Minute}
-		if _, err := ch.call(ctx, cmdCBOR, []byte{1}, func() {}); !errors.Is(err, c.want) {
+		if _, err := ch.call(ctx, []byte{1}, func() {}); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
-	if _, err := ch.call(ctx, cmdCBOR, make([]byte, MaxMessage+1), func() {}); !errors.Is(err, ErrResponse) {
+	if _, err := ch.call(ctx, make([]byte, MaxMessage+1), func() {}); !errors.Is(err, ErrResponse) {
 		t.Fatalf("oversized request: %v", err)
 	}
 	broken := &channel{c: &script{reply: answer(cmdCBOR, long), readErr: errors.New("unplugged")}, cid: 7, idle: time.Minute}
-	if _, err := broken.call(ctx, cmdCBOR, []byte{1}, func() {}); err == nil || errors.Is(err, ErrTimeout) {
+	if _, err := broken.call(ctx, []byte{1}, func() {}); err == nil || errors.Is(err, ErrTimeout) {
 		t.Fatalf("read error: %v", err)
 	}
 	cut := &channel{c: &script{reply: func(s *script, p []byte) {
 		s.queue = append(s.queue, packets(7, cmdCBOR, long)[0])
 		s.eof = true
 	}}, cid: 7, idle: time.Minute}
-	if _, err := cut.call(ctx, cmdCBOR, []byte{1}, nil); !errors.Is(err, io.EOF) {
+	if _, err := cut.call(ctx, []byte{1}, nil); !errors.Is(err, io.EOF) {
 		t.Fatalf("unplugged inside a message: %v", err)
 	}
 	failing := &channel{c: &script{writeErr: errors.New("unplugged")}, cid: 7, idle: time.Minute}
-	if _, err := failing.call(ctx, cmdCBOR, long, func() {}); err == nil {
+	if _, err := failing.call(ctx, long, func() {}); err == nil {
 		t.Fatal("write error ignored")
 	}
 	second := 0
@@ -233,7 +233,7 @@ func TestCall(t *testing.T) {
 			s.writeErr = errors.New("unplugged")
 		}
 	}}, cid: 7, idle: time.Minute}
-	if _, err := half.call(ctx, cmdCBOR, long, func() {}); err == nil {
+	if _, err := half.call(ctx, long, func() {}); err == nil {
 		t.Fatal("continuation write error ignored")
 	}
 }
@@ -245,7 +245,7 @@ func TestCallCancelAndTimeout(t *testing.T) {
 	ch := &channel{c: s, cid: 9, idle: time.Hour}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := ch.call(ctx, cmdCBOR, []byte{1}, func() {}); !errors.Is(err, context.Canceled) {
+	if _, err := ch.call(ctx, []byte{1}, func() {}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}
 	if last := s.written[len(s.written)-1]; last[4] != cmdCancel || binary.BigEndian.Uint32(last) != 9 {
@@ -253,7 +253,7 @@ func TestCallCancelAndTimeout(t *testing.T) {
 	}
 	s = &script{}
 	ch = &channel{c: s, cid: 9, idle: time.Nanosecond}
-	if _, err := ch.call(context.Background(), cmdCBOR, []byte{1}, func() {}); !errors.Is(err, ErrTimeout) {
+	if _, err := ch.call(context.Background(), []byte{1}, func() {}); !errors.Is(err, ErrTimeout) {
 		t.Fatalf("idle: %v", err)
 	}
 	if s.written[len(s.written)-1][4] != cmdCancel {
@@ -277,7 +277,7 @@ func FuzzChannel(f *testing.F) {
 			s.queue = append(s.queue, p)
 		}
 		ch := &channel{c: s, cid: 7, idle: time.Minute}
-		out, err := ch.call(context.Background(), cmdCBOR, []byte{1}, func() {})
+		out, err := ch.call(context.Background(), []byte{1}, func() {})
 		if err == nil && len(out) > MaxMessage {
 			t.Fatalf("answer of %d bytes", len(out))
 		}

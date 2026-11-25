@@ -118,7 +118,7 @@ func ctapEncrypt(protocol int, key Secret, pt, iv []byte) ([]byte, error) {
 		return nil, ErrMalformed
 	}
 	if protocol == CTAPProtocol1 {
-		return AESCBCEncrypt(aesKey, make([]byte, aesBlock), pt, false)
+		return AESCBCEncrypt(aesKey, make([]byte, aesBlock), pt, false) //nolint:gosec // G407: protocol 1 fixes a zero IV (CTAP 2.1 §6.5.6); each key agreement gives a fresh key
 	}
 	ct, err := AESCBCEncrypt(aesKey, iv, pt, false)
 	if err != nil {

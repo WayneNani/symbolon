@@ -80,15 +80,15 @@ func mustCreation(t *testing.T, b []byte) *ctap.CreationOptions {
 func register(t *testing.T, auths []*ctap.Authenticator, p ctap.Prompt, salt []byte) (*ctap.Registration,
 	crypto.Secret) {
 	t.Helper()
-	r, prf, err := ctap.Enroll(context.Background(), auths, mustCreation(t, creationJSON(seq(1, 32))), salt, p)
+	r, prf, err := ctap.Enroll(context.Background(), auths, mustCreation(t, creationJSON(seq(1))), salt, p)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r, prf
 }
 
-func seq(start byte, n int) []byte {
-	b := make([]byte, n)
+func seq(start byte) []byte {
+	b := make([]byte, 32)
 	for i := range b {
 		b[i] = start + byte(i)
 	}
@@ -125,13 +125,13 @@ func TestRegisterAndSignIn(t *testing.T) {
 			checkAttestation(t, r)
 			// A second credential on the same key (another account: the exclusion list names the first credential of
 			// another RP user only in the server's eyes): the probe finds the right one.
-			o2 := mustCreation(t, creationJSON(seq(2, 32), []byte("unknown credential")))
+			o2 := mustCreation(t, creationJSON(seq(2), []byte("unknown credential")))
 			other, _, err := ctap.Enroll(context.Background(), auths, o2, salt[:], &prompt{pins: c.pins})
 			if err != nil {
 				t.Fatal(err)
 			}
 			p2 := &prompt{pins: c.pins}
-			challenge := seq(0x40, 32)
+			challenge := seq(0x40)
 			a, err := ctap.SignIn(context.Background(), auths, challenge,
 				map[string][]byte{string(r.CredentialID): salt[:], "unknown credential": salt[:]}, p2)
 			if err != nil {
@@ -178,7 +178,7 @@ func checkAttestation(t *testing.T, r *ctap.Registration) {
 		t.Fatalf("response %s", r.Response)
 	}
 	cd := unb64(t, j.Response.ClientData)
-	want := `{"type":"webauthn.create","challenge":"` + b64(seq(1, 32)) +
+	want := `{"type":"webauthn.create","challenge":"` + b64(seq(1)) +
 		`","origin":"https://symbolon.tools","crossOrigin":false}`
 	if string(cd) != want {
 		t.Fatalf("client data %s", cd)

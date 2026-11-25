@@ -34,7 +34,7 @@ func openFIDO(sys, dev string) ([]ctap.Conn, error) {
 	var out []ctap.Conn
 	var last error
 	for _, n := range names {
-		f, err := os.OpenFile(filepath.Join(dev, n), os.O_RDWR, 0)
+		f, err := os.OpenFile(filepath.Join(dev, n), os.O_RDWR, 0) //nolint:gosec // G304: a hidrawN name from sysfs
 		if err != nil {
 			last = err
 			continue
@@ -59,7 +59,7 @@ func fidoDevices(sys string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		desc, err := os.ReadFile(filepath.Join(sys, e.Name(), "device", "report_descriptor"))
+		desc, err := os.ReadFile(filepath.Join(sys, e.Name(), "device", "report_descriptor")) //nolint:gosec // G304: sysfs
 		if err != nil {
 			continue
 		}

@@ -23,7 +23,7 @@ import (
 // security key, 'passkey keys' lists the connected keys, 'unlock --key' joins a new device with such a key. The
 // CTAP2 client is internal/ctap (pure Go, hidraw on Linux).
 
-const passkeyUsage = "passkey add [--name NAME] | keys"
+const passkeyUsage = "passkey add [--name NAME] | keys" //nolint:gosec // G101: a usage text
 
 // passkeyConn registers passkeys through a session (*client.Session implements it, SK-4).
 type passkeyConn interface {

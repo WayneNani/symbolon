@@ -20,7 +20,7 @@ func authDataOf(rpID string, flags byte, cred []byte, ext map[string]any) []byte
 	b := append(h[:], flags, 0, 0, 0, 1)
 	if cred != nil {
 		b = append(b, make([]byte, aaguidSize)...)
-		b = binary.BigEndian.AppendUint16(b, uint16(len(cred))) //nolint:gosec // test data
+		b = binary.BigEndian.AppendUint16(b, uint16(len(cred)))
 		b = append(b, cred...)
 		key, _ := encMode.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: make([]byte, 32), -3: make([]byte, 32)})
 		b = append(b, key...)
@@ -40,7 +40,7 @@ func TestParseAuthData(t *testing.T) {
 	if err != nil || !bytes.Equal(d.credentialID, cred) || !d.hmacSecretCreated() {
 		t.Fatalf("registration: %v", err)
 	}
-	if err := d.check(RPID); err != nil {
+	if err := d.check(); err != nil {
 		t.Fatal(err)
 	}
 	anon := d.anonymised()
@@ -109,7 +109,7 @@ func TestParseAuthData(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := d.check(RPID); !errors.Is(err, ErrResponse) {
+		if err := d.check(); !errors.Is(err, ErrResponse) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
@@ -359,7 +359,7 @@ func FuzzParseAuthData(f *testing.F) {
 		}
 		_, _ = d.hmacSecretOutput()
 		_ = d.hmacSecretCreated()
-		_ = d.check(RPID)
+		_ = d.check()
 	})
 }
 

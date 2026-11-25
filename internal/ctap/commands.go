@@ -243,7 +243,7 @@ func (a *Authenticator) command(ctx context.Context, cmd byte, req, resp any, to
 		invariant(err) // the request types are plain structs
 		msg = append(msg, b...)
 	}
-	out, err := a.ch.call(ctx, cmdCBOR, msg, touch)
+	out, err := a.ch.call(ctx, msg, touch)
 	if err != nil {
 		return err
 	}

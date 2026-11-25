@@ -94,9 +94,10 @@ func attested(b []byte) ([]byte, []byte, error) {
 	return id, rest, nil
 }
 
-// check verifies the rules of SK-3 that every response shares: the RP ID hash and the flags UP and UV.
-func (d *authData) check(rpID string) error {
-	want := sha256.Sum256([]byte(rpID))
+// check verifies the rules of SK-3 that every response shares: the RP ID hash of symbolon.tools and the flags UP
+// and UV.
+func (d *authData) check() error {
+	want := sha256.Sum256([]byte(RPID))
 	if !bytes.Equal(d.rpIDHash, want[:]) {
 		return ErrResponse
 	}

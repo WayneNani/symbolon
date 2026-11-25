@@ -1,7 +1,8 @@
 # Umsetzungsplan Symbolon
 
-Stand 2026-11-22. **Phase 0 läuft:** Repo-Gerüst, CI und `core/cbor` sind fertig. Spezifikation Entwurf 1 liegt vor,
-die Modelle M1, M2 und M4 sind gerechnet, `core/crypto` entsteht.
+Stand 2026-11-25. **Die Arbeitspakete mit Code der Phasen 1–4 sind umgesetzt** (außer iOS und macOS, AP 3.2 und
+3.3; Einzelheiten und offene Punkte je Zeile), dazu die Doku aus AP 5.3. Offen sind die Aufgaben des Owners aus
+Phase 0, die externen Reviews (AP 0.12, 1.11), die Gates G0–G4 im eigenen Betrieb und Phase 5.
 
 Detaillierung von Abschnitt 14 des Konzepts. Normativ ist `spec/`; dieser Plan folgt den Entscheidungen aus
 [spec/review-draft0.md](../spec/review-draft0.md) und dem Befund F1 der formalen Modelle. Jede Phase endet mit einem
@@ -175,7 +176,7 @@ Hybride Signaturen sind kein Arbeitspaket mehr: Sie gelten ab Version 1 (Review 
 |---|---|---|
 | 5.1 | Vollständiges externes Audit (Krypto, Code, Clients) und Pentest des Servers und von `symbolon-share` | L |
 | 5.2 | Prüfung der reproduzierbaren Builds durch Dritte; Signaturkette dokumentiert | M |
-| 5.3 | Doku für Nutzer und Betreiber, Bedrohungsmodell öffentlich | M |
+| 5.3 | Doku für Nutzer und Betreiber, Bedrohungsmodell öffentlich. **Umgesetzt:** `README.md` mit ehrlichem Stand und Übersicht aller Dokumente; Handbuch für Nutzer `docs/handbuch.md` (Erste Schritte mit Konto, Kopplung, Security-Key und Recovery-Kit, Einträge, Anhänge, Teilen, Team und Richtlinien, befristete Freigaben und Break-Glass, Freigabe- und Anfrage-Links, Gesundheit, Import und Export, Notfallzugriff, SSH-Agent, Desktop-App, Browser-Erweiterung, Android, Auto-Type, Sicherheitsmeldungen und Transparenz-Alarme, Benachrichtigungen, Updates; je Funktion Bedienung und Grenzen, Verweise auf die Fach-Dokus); öffentliches Bedrohungsmodell `docs/bedrohungsmodell.md` (Güter, Angreifer mit Garantien und Belegen aus Spezifikation, Modellen M1–M16 und Angriffsmatrix, Metadaten, Restrisiken, was nicht geprüft ist); `docs/betrieb.md` mit Erstinstallation, Komponenten, Sicht des Betreibers und Checkliste, Release-Inhalt korrigiert. Nachzuziehen mit jeder Funktion; nach dem Audit (5.1) die Abschnitte „Was noch nicht geprüft ist“ | M |
 | 5.4 | Öffentliche Ankündigung, App-Stores | S |
 
 **Nach 1.0:** Passkey-Anbieter in der Browser-Erweiterung, nur für Linux (die Betriebssysteme haben eigene

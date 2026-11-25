@@ -1014,7 +1014,7 @@ eine Sync-RPC statt `List` mit Filter.
 - **Fuzzing** (Go-Fuzzing) für Parser, Format und Logs; modellbasierte Tests mit `rapid` für das Abspielen der Logs.
 - **Teststrategie** (Review C, Details im Umsetzungsplan): 100 % Anweisungsabdeckung in den strengen Kernpaketen,
   **MC/DC durch Konstruktion** (eine Bedingung pro Entscheidung, Analyzer `tools/singlecond`, gobco 100 %),
-  Mutationstests mit `gremlins`, Wycheproof, CBOR-Differenztest gegen `cbor2`, Golden-Tests der Client-Schnittstellen.
+  Mutationstests mit `mutonce`, Wycheproof, CBOR-Differenztest gegen `cbor2`, Golden-Tests der Client-Schnittstellen.
 - **Typ `Secret`** mit gesperrtem `String()` bzw. `MarshalJSON`; Linter-Regel gegen Secrets in `slog`-Aufrufen.
 - **Formale Modelle** (ProVerif, Tamarin als Rückfall) M1–M7 für Kopplung, Signcryption, Logs, Autoritäten und
   Rotation, Epochen und Links. Sie liegen in `spec/formal/`, und die CI prüft sie.

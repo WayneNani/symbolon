@@ -14,8 +14,8 @@ import (
 )
 
 // Guard tests: every check that rejects input must be the only thing standing between a crafted input and its
-// acceptance, so that removing or weakening the check fails a test (mutation testing, gomutant categories
-// "Umgehbare Prüfungen" and "Ungetestete Fehlerbehandlung"). Attack heads therefore commit to the items hash that
+// acceptance, so that removing or weakening the check fails a test (mutation testing, mutonce categories
+// "bypassable checks" and "untested error handling"). Attack heads therefore commit to the items hash that
 // the attack would produce, so the flat hash check (HD-7) does not catch the attack as a side effect.
 
 // headOver returns the successor head at log by author, signed by id, whose items hash commits the current

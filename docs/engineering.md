@@ -123,26 +123,29 @@ client; it links no server code).
 8. **Malicious-server harness:** every protocol feature adds its manipulation tests to `testing/harness`, referencing
    the attack matrix row (`spec/06`) or goal (G1–G10).
 9. **Mutation testing, differential and model-based tests:**
-   - **Mutation testing** with gomutant (mutant schemata, the primary tool): `make gomutant` runs it on the strict
-     packages (`GOMUTANT_DIRS="core/crypto"` for a subset, `GOMUTANT_FLAGS="-diff main"` for the lines changed
-     since a reference; wrapper `scripts/gomutant.sh`, `-j 4`, memory budget 4G, `nice`, flaky mutants re-checked).
-     Gate: total score **≥ 90 %** over the selected packages; target **≥ 95 % per package** (run it per package).
-     gomutant groups the survivors by category: **"Umgehbare Prüfungen"** (a guard that returns early can be
-     removed or weakened without a failing test; security-relevant, e.g. size limits and rejection checks) and
-     **"Ungetestete Fehlerbehandlung"** (no test triggers an error path or checks its result) must have no
-     survivors except documented equivalents; "Weitere Überlebende" are the rest. A surviving mutant needs a test
+   - **Mutation testing** with mutonce (mutant schemata, pinned in `tools/go.mod`): `make mutonce` runs it on the
+     strict packages (`MUTONCE_DIRS="core/crypto"` for a subset, `MUTONCE_FLAGS="-diff main"` for the lines changed
+     since a reference; wrapper `scripts/mutonce.sh`, `-j 4`, memory budget 4G, `nice`, flaky mutants re-checked).
+     Gates: total score **≥ 90 %** over all strict packages (nightly), **≥ 95 %** on the lines a pull request
+     changes (CI job `mutation-diff`); target **≥ 95 % per package** (run it per package). mutonce groups the
+     survivors: **functions that can be emptied**, **bypassable checks** (a guard that returns early can be removed
+     or weakened without a failing test; security-relevant, e.g. size limits and rejection checks) and **untested
+     error handling** (no test triggers an error path or checks its result) must have no survivors except
+     documented equivalents; the other survivors are the rest. A surviving mutant needs a test
      that kills it: a boundary case (`>` vs `>=`), an attack input that only the targeted check can catch (for
      example a head that commits to the forged items hash), or, for a size limit whose decoder would reject the
      same input with the same error, an allocation test (an oversized input is rejected without allocating, an
      input of exactly the limit reaches the decoder). A guard that turns out to be redundant code is removed. An
      equivalent mutant is listed with file:line, id/operator and a one-line justification in
-     `docs/mutation-equivalents.md` (section "gomutant"); code is not contorted to kill it. gomutant is used from
-     the local checkout (`GOMUTANT`, default `~/Projects/go-mutatns/bin/gomutant`) until it is published and pinned.
-   - **gremlins** (pinned in `tools/go.mod`, configuration `.gremlins.yaml`) stays only until the CI is switched to
-     gomutant (after gomutant is published): `make mutation` (efficacy ≥ 85 %, mutant coverage ≥ 90 % per
-     package, one package after the other, `MUTATION_DIRS`, `MUTATION_WORKERS`, JSON reports in `out/mutation/`)
-     and the nightly workflow still run it. Mutants in constant declarations have no coverage block and always
-     count as "not covered", hence 90 % and not 100 % mutant coverage there.
+     `docs/mutation-equivalents.md`; code is not contorted to kill it. `MUTONCE=<binary>` runs a local build
+     instead of the pinned version. (Until 2026-11-25 the tool was called gomutant, and gremlins ran in CI; older
+     entries in `docs/mutation-equivalents.md` name them.)
+   - **MC/DC** of the decisions with `&&`/`||` outside the strict packages: `make mcdc` (`mutonce -ops none -mcdc`,
+     one build and one run of each test; `MCDC_DIRS`, `MCDC_MIN`). The strict packages need no separate measurement:
+     `singlecond` leaves one condition per decision, so gobco's 100 % condition coverage is MC/DC there. Elsewhere
+     gobco's ≥ 95 % condition coverage does not show whether each condition affects the outcome on its own;
+     `make mcdc` names the missing test case per condition. Report only for now (nightly artifact); the gate follows
+     once the reported gaps are closed.
    - **Differential CBOR test** against Python `cbor2` (`make cbordiff`, nightly): `tools/cbordiff` (own module, not
      shipped) builds a corpus from the committed and the nightly-generated `FuzzUnmarshal` corpus, hand-written edge
      cases, all inputs of up to two bytes and seeded random canonical, deviant and mutated encodings, and writes

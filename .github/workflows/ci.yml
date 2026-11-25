@@ -44,6 +44,35 @@ jobs:
       - name: govulncheck
         run: make vuln
 
+  # Mutation testing of the lines a pull request changes in the strict packages (mutonce -diff, gate 95 %): catches
+  # tests that execute code without checking its result, which the coverage gates cannot see. The full run over all
+  # strict packages is nightly (nightly.yml).
+  mutation-diff:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Mutation testing of the changed lines (mutonce, score >= 95 %)
+        run: make mutonce MUTONCE_MIN=95 MUTONCE_FLAGS="-diff origin/${BASE_REF}" MUTONCE_JSON=mutonce-diff.json
+      - name: Upload mutation report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-diff-report
+          path: mutonce-diff.json
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Server integration tests against a real Postgres (RLS, triggers, access matrix), the end-to-end test (core/sync
   # engines through core/client over TLS against the server, server/internal/e2e) and the server coverage gates
   # (statements, conditions). The go job runs the same tests without a database; there they skip.

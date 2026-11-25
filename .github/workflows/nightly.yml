@@ -33,8 +33,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Mutation testing (gremlins, efficacy >= 85 %)
-        run: make mutation MUTATION_WORKERS=4
+      - name: Mutation testing (mutonce, score >= 90 %)
+        run: |
+          mkdir -p out/mutation
+          make mutonce MUTONCE_JOBS=4 MUTONCE_JSON=out/mutation/mutonce.json
+      - name: MC/DC coverage of the other packages (mutonce -mcdc, report only)
+        if: ${{ !cancelled() }}
+        run: make mcdc MUTONCE_JOBS=4 MCDC_JSON=out/mutation/mcdc.json
       - name: Upload mutation reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

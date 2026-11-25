@@ -102,7 +102,7 @@
       ]
     },
     {
-      "description": "Separate tool modules (buf, gremlins, govulncheck, analyzers)",
+      "description": "Separate tool modules (buf, mutonce, gobco, govulncheck, analyzers)",
       "matchFileNames": [
         "tools/**",
         "api/tools/**"

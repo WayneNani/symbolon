@@ -15,5 +15,5 @@ __pycache__/
 /desktop/frontend/dist/*
 !/desktop/frontend/dist/.gitkeep
 /desktop/symbolon-desktop
-# Go test binaries (go test -c, gobco, gomutant)
+# Go test binaries (go test -c, gobco, mutonce)
 *.test

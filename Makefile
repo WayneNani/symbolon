@@ -73,33 +73,25 @@ cover-server:
 generate-api:
 	cd api && go tool -modfile=tools/go.mod buf lint && go tool -modfile=tools/go.mod buf generate
 
-# Mutation testing with gomutant (primary tool; mutant schemata, ~7 ms per mutant). Score gate 90 % over all
-# mutants of the strict packages, flaky mutants re-checked. GOMUTANT points at the binary (default: the local
-# checkout ~/Projects/go-mutatns/bin/gomutant until it is published and pinned for CI).
-# Subset: make gomutant GOMUTANT_DIRS="core/crypto core/cbor"; PR mode: make gomutant GOMUTANT_FLAGS="-diff main".
-GOMUTANT_DIRS ?= $(STRICT_DIRS)
-GOMUTANT_MIN  ?= 90
+# Mutation testing with mutonce (mutant schemata, a few ms per mutant; pinned in tools/go.mod). Score gate
+# MUTONCE_MIN over all mutants of the strict packages, flaky mutants re-checked. MUTONCE points at another binary
+# (e.g. a local checkout). Subset: make mutonce MUTONCE_DIRS="core/crypto core/cbor"; lines changed since a ref:
+# make mutonce MUTONCE_FLAGS="-diff main" (the PR job, gate 95 %); report: MUTONCE_JSON=out/mutation/mutonce.json.
+MUTONCE_DIRS ?= $(STRICT_DIRS)
+MUTONCE_MIN  ?= 90
 
-.PHONY: gomutant
-gomutant:
-	@scripts/gomutant.sh $(GOMUTANT_MIN) $(addprefix ./,$(GOMUTANT_DIRS))
+.PHONY: mutonce
+mutonce:
+	@scripts/mutonce.sh $(MUTONCE_MIN) $(addprefix ./,$(MUTONCE_DIRS))
 
-# Mutation testing (gremlins, config .gremlins.yaml: efficacy >= 85 %, mutant coverage >= 90 %). Runs one strict
-# package after the other so only one heavy run is active; every package is run and the target fails at the end if
-# any package missed a threshold. Subset: make mutation MUTATION_DIRS="core/cbor core/text". JSON reports go to
-# $(MUTATION_OUT)/<pkg>.json.
-MUTATION_DIRS    ?= $(STRICT_DIRS)
-MUTATION_WORKERS ?= 2
-MUTATION_OUT     ?= out/mutation
+# MC/DC coverage of the decisions with && or || (mutonce -mcdc; the strict packages have none, see singlecond).
+# Report only for now (MCDC_MIN 0); the nightly run uploads the report. Subset: make mcdc MCDC_DIRS="cmd/symbolon".
+MCDC_DIRS ?= $(CONDCOV95_DIRS) $(wildcard internal/sandbox internal/agentsock/sysdep)
+MCDC_MIN  ?= 0
 
-.PHONY: mutation
-mutation:
-	@mkdir -p $(MUTATION_OUT) && fail=0 && \
-	  for d in $(MUTATION_DIRS); do \
-	    echo "== gremlins $$d"; \
-	    GOFLAGS=-count=1 nice -n 10 go tool -modfile=tools/go.mod gremlins unleash --config .gremlins.yaml \
-	      --workers $(MUTATION_WORKERS) --output "$(MUTATION_OUT)/$$(echo $$d | tr / -).json" "./$$d" || fail=1; \
-	  done; exit $$fail
+.PHONY: mcdc
+mcdc:
+	@scripts/mcdc.sh $(MCDC_MIN) $(addprefix ./,$(MCDC_DIRS))
 
 # Differential CBOR test against Python cbor2 (spec/review-draft0.md C6). tools/cbordiff (own module) writes core/cbor's
 # verdict per case as a JSON report; tools/cbordiff/check.py decodes every case with cbor2 and fails only if core/cbor

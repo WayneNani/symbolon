@@ -3,13 +3,13 @@
 Mutants that survive mutation testing in the strict packages, with a one-line justification each
 (docs/engineering.md, testing standard 9). Code is not contorted to kill an equivalent mutant. Line numbers and
 mutant ids refer to the state of the tree when a list was last updated; re-run the tool and update the list when a
-package changes. The section "gomutant" is maintained for the primary tool; the gremlins sections below stay until
-the CI is switched.
+package changes. The section "mutonce" is maintained; the gremlins sections at the end are the state of
+2026-11-22, kept for reference (gremlins is no longer used).
 
-## gomutant
+## mutonce
 
-`make gomutant GOMUTANT_DIRS="core/<pkg>"` (or `gomutant -j 4 -mem-budget 4G -recheck ./core/<pkg>`). Mutant ids
-are the ids gomutant prints (`#n`); they change when the production code of the package changes. State: 2026-11-22; core/logs, core/sync and
+`make mutonce MUTONCE_DIRS="core/<pkg>"` (or `mutonce -j 4 -mem-budget 4G -recheck ./core/<pkg>`; called mutonce before 2026-11-25). Mutant ids
+are the ids mutonce prints (`#n`); they change when the production code of the package changes. State: 2026-11-22; core/logs, core/sync and
 core/machine re-run on 2026-11-23 after AP 2.5 was completed (SR-5, follow-ups, org roles, OI-41, OI-42), ids of
 those packages as of that run; core/logs, core/sync and core/health re-run after AP 3.5 (team).
 
@@ -207,7 +207,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 ### Temporary grants, access requests, break-glass (AP 3.10, ids of 2026-11-24)
 
-`make gomutant GOMUTANT_DIRS=<pkg> GOMUTANT_FLAGS="-diff main"`: core/access 100.0 %, core/logs 99.1 % (2 survivors),
+`make mutonce MUTONCE_DIRS=<pkg> MUTONCE_FLAGS="-diff main"`: core/access 100.0 %, core/logs 99.1 % (2 survivors),
 core/sync 99.7 % (1 survivor).
 
 - logs/breakglass.go:134 #1087 ROR `v.openSetups() >= MaxBreakGlassSetups` → `==` (`breakGlass`): the count never
@@ -220,7 +220,7 @@ core/sync 99.7 % (1 survivor).
 
 ### Emergency access review (AP 3.6 review, ids of 2026-11-24)
 
-`make gomutant GOMUTANT_DIRS="core/emergency core/sync" GOMUTANT_FLAGS="-diff main"`: 98.5 % (2 survivors).
+`make mutonce MUTONCE_DIRS="core/emergency core/sync" MUTONCE_FLAGS="-diff main"`: 98.5 % (2 survivors).
 
 - emergency/request.go:249 #268 ROR `len(pick) == k` → `>=` (`subsets`): the recursion adds one share per level and
   stops at `k`, so `pick` never holds more than `k` shares.
@@ -229,7 +229,7 @@ core/sync 99.7 % (1 survivor).
 
 ### Fork resolution of vault and org logs (OI-16, OI-65, ids of 2026-11-24)
 
-`make gomutant GOMUTANT_DIRS=<pkg> GOMUTANT_MIN=95 GOMUTANT_FLAGS="-diff main"`: core/logs 99.6 % (1 survivor),
+`make mutonce MUTONCE_DIRS=<pkg> MUTONCE_MIN=95 MUTONCE_FLAGS="-diff main"`: core/logs 99.6 % (1 survivor),
 core/sync 98.6 % (6 survivors).
 
 - logs/fork.go:141 #1650 ROR `r == 0` → `r <= 0` (`onlyOwn`): role ranks are indices of validated roles, never
@@ -368,7 +368,7 @@ survivors (`-diff main`, 42 mutants).
 
 ### core/tlog (AP 4.2, ids of 2026-11-24)
 
-`make gomutant GOMUTANT_DIRS=core/tlog`: 97.6 % (623 mutants, 15 survivors, all equivalent; after the rebase on the
+`make mutonce MUTONCE_DIRS=core/tlog`: 97.6 % (623 mutants, 15 survivors, all equivalent; after the rebase on the
 fork resolution of vault and org logs, with the waiver of TL-7a). The verifiers are
 pinned by inputs only the targeted check refuses (an index beyond a one-leaf tree with an empty path, `m > n` with a
 proof the algorithm would accept for the swapped sizes, a proof that ends before `sn` reaches 0), the decoders by
@@ -395,7 +395,7 @@ The proof verifiers have no length check of their own: they stop at `sn = 0` aft
 
 ### core/sync, transparency (AP 4.2, `-diff main`, ids of 2026-11-24)
 
-`make gomutant GOMUTANT_DIRS=core/sync GOMUTANT_FLAGS="-diff main"` over the lines of AP 4.2: 98.9 % after the rebase on b24e3d3 with TL-7a (721 mutants, 8 survivors,
+`make mutonce MUTONCE_DIRS=core/sync MUTONCE_FLAGS="-diff main"` over the lines of AP 4.2: 98.9 % after the rebase on b24e3d3 with TL-7a (721 mutants, 8 survivors,
 all equivalent). Fault-free paths that only save work (no fetch of an unchanged peer log, no second scan per
 operation, no proof for a co-signature of the view's own size) are pinned by transports that fail the call that must
 not happen.
@@ -414,7 +414,7 @@ not happen.
 
 ### core/icons (AP 3.11, ids of 2026-11-24)
 
-`make gomutant GOMUTANT_DIRS=core/icons`: 98.4 % (504 mutants, 8 survivors, all equivalent). Guards that a later
+`make mutonce MUTONCE_DIRS=core/icons`: 98.4 % (504 mutants, 8 survivors, all equivalent). Guards that a later
 check would mirror are pinned by inputs only they refuse (a valid request or response padded to another length, an
 unknown key that sorts after the known ones so the decoder fills the struct first, a sealed file of another version,
 an origin with `:443`) and the size limits by allocation (`TestResponseGuards`, `TestCacheGuards`); the Punycode
@@ -432,7 +432,7 @@ encoder by 81 vectors of Python's codec, one of which reaches the loop bound of 
 
 ### core/crypto, import primitives (AP 3.7)
 
-`make gomutant GOMUTANT_DIRS=core/crypto` after AP 3.7: 97.7 % (2117 mutants, 49 survivors, of them 31 in the new files
+`make mutonce MUTONCE_DIRS=core/crypto` after AP 3.7: 97.7 % (2117 mutants, 49 survivors, of them 31 in the new files
 `argon2.go`, `kdbx.go`, `legacy.go`, `ppk.go`). PPK files are checked against an independent writer in the test
 (`ppk_known_test.go`), so that the key derivation, the MAC input and the line format of `ppk.go` are not tested
 against themselves. Guards and error paths that survive are equivalent:
@@ -458,7 +458,7 @@ The other survivors are loop bounds that cannot be passed (`index < segments`, `
 `i+0` → `i-0`, wiping the AES-KDF state, the salsa buffer growing earlier, and the random padding and line
 wrapping of the test writer `MarshalPPK`.
 
-`GOMUTANT_FLAGS="-diff main" make gomutant GOMUTANT_DIRS=core/crypto` for WebPush (AP 3.8, `webpush.go`): 96.7 % (mutants of the
+`MUTONCE_FLAGS="-diff main" make mutonce MUTONCE_DIRS=core/crypto` for WebPush (AP 3.8, `webpush.go`): 96.7 % (mutants of the
 changed lines), survivors equivalent:
 
 - webpush.go:121 #2617, #2650, #2651 (`aead.Open` failure → ErrAuth): without the check the nil plaintext of the failed
@@ -550,7 +550,7 @@ keeps the buffer at most `size`).
 
 ### internal/eso (AP 4.5, ids of 2026-11-24)
 
-`gomutant -j 4 -mem-budget 4G -recheck ./internal/eso` (not a strict package; run for the security-relevant
+`mutonce -j 4 -mem-budget 4G -recheck ./internal/eso` (not a strict package; run for the security-relevant
 checks): 84.9 % in the first run, **97.5 %** (755 mutants, 44 timeouts, 19 survivors) after the fixes. Redundant
 guards were removed (the length and hex checks of a token hash, the error checks of `SplitHostPort`, of the seed
 copies and of an absent reuse entry, the `fresh == 0` case), loops and ranges no longer use comparisons that a step
@@ -572,7 +572,7 @@ equivalent or have no observable effect:
 
 ### internal/broker, internal/broker/job, internal/broker/pgroles, core/crypto (AP 4.1, ids of 2026-11-25)
 
-`gomutant -j 4 -mem-budget 4G -recheck`: core/crypto on the lines of the broker (`-diff main`: `jose.go`,
+`mutonce -j 4 -mem-budget 4G -recheck`: core/crypto on the lines of the broker (`-diff main`: `jose.go`,
 `scram.go`, `sshcert.go`) **100 %** (213 mutants) after a redundant length check (y of a P-256 JWK, fixed by the
 point's length) and a redundant error check (`ParseSSHCertificate`, an error leaves no certificate) were removed and
 the tests got the cases that only a single check rejects (a point split 31/33, a zero byte before `s`, a line of
@@ -622,7 +622,7 @@ effect:
 
 ## gremlins
 
-`make mutation` (gremlins, `.gremlins.yaml`), until the CI is switched to gomutant. State: 2026-11-22.
+Former `make mutation` (gremlins). State: 2026-11-22, no longer updated.
 
 | Package | Efficacy | Killed / lived |
 |---|---|---|
@@ -687,7 +687,7 @@ same value as `at(e.Seq - 1)`. Genesis (`e.Seq = 0`) never reaches these paths.
 - sync/state.go:243, 255: capacity arguments of `make`; a different capacity changes no result.
 
 The size limits of crypto/sign.go:35, crypto/bundle.go:56, items/head.go:62, items/revision.go:45 and 118, listed
-here before, are killed since 2026-11-22 by the allocation tests (section "gomutant").
+here before, are killed since 2026-11-22 by the allocation tests (section "mutonce").
 
 ## Not killed (gremlins, not equivalent)
 

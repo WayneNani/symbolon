@@ -186,7 +186,7 @@ refresh and nothing derived from it is used.
 `core/crypto` (SSHSIG, strict): every field of a signature forged with a valid signature over it, FIDO2 flags
 (presence, verification, missing counter), armor limits and line format, interop with `ssh-keygen -Y sign` and
 `-Y verify` (also for emulated FIDO2 signatures), fuzzing. `core/tuf` (strict: 100 % statements and conditions,
-gomutant ≥ 99 %, fuzzing of parse and `SHA256SUMS`):
+mutonce ≥ 99 %, fuzzing of parse and `SHA256SUMS`):
 rotation with both thresholds, wrong thresholds and duplicate signatures, version mismatch and replay of a root,
 expired root/timestamp/snapshot/targets (inclusive), rollback of timestamp, snapshot, targets and of the references,
 equal timestamp versions, mix and match in both directions, length and hash mismatch, malicious mirror replaying a

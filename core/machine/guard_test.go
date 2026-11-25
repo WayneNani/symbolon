@@ -13,7 +13,7 @@ import (
 )
 
 // Guard tests: a check that rejects input before any network traffic or processing must be observable on its own
-// (mutation testing, gomutant categories "Umgehbare Prüfungen" and "Ungetestete Fehlerbehandlung").
+// (mutation testing, mutonce categories "bypassable checks" and "untested error handling").
 
 // counting is a transport that counts log and blob requests.
 type counting struct {

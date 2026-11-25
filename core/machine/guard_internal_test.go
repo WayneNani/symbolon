@@ -18,7 +18,7 @@ import (
 )
 
 // Guard tests: every check that rejects input must be observable on its own, so that removing or weakening it fails
-// a test (mutation testing, gomutant categories "Umgehbare Prüfungen" and "Ungetestete Fehlerbehandlung").
+// a test (mutation testing, mutonce categories "bypassable checks" and "untested error handling").
 
 // withExtraField re-encodes a canonical CBOR map with an additional unknown key that sorts after every known key
 // (canonical order puts longer keys last), so the decoder fills every known field before it meets the unknown one.

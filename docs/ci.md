@@ -13,7 +13,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main` | `go`, `server-db`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main` | `go`, `mutation-diff` (nur Pull Requests), `server-db`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
 | `nightly.yml` | täglich 02:17 UTC, von Hand | `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff` | nichts |
@@ -26,6 +26,9 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
   Anweisungs- und Bedingungsabdeckung (`make cover`, `make condcov`), kurzes Fuzzing (`make fuzz`: jedes
   Fuzz-Target 30 s, derzeit 117 Targets, also gut eine Stunde) und `make vuln`. Der längste Job: mit dem
   Race-Lauf und der Abdeckung rund zwei Stunden auf einem Standard-Runner (Limit 6 h).
+- **mutation-diff** (nur Pull Requests): mutonce auf den geänderten Zeilen der strengen Pakete
+  (`make mutonce MUTONCE_FLAGS="-diff origin/<Basis>"`, Schwelle 95 %, Bericht als Artefakt). Ohne geänderte Zeilen in
+  den strengen Paketen ist der Job sofort grün.
 - **server-db:** dieselben Server-Tests gegen einen Postgres-18-Service (Digest gepinnt), der Ende-zu-Ende-Test muss
   wirklich laufen, Server-Abdeckung (`make cover-server`, `make condcov-server`) und `make generate-api` ohne Diff.
 - **ssh-interop:** `scripts/interop-ssh.sh` gegen das OpenSSH und Git des Runners, als root über `sudo`.
@@ -59,7 +62,7 @@ alle Modelle prüfen; jedes Modell hat 15 Minuten, der Job 60.
 
 ### nightly.yml
 
-Mutationstests mit gremlins (`make mutation`; lokal ist `make gomutant` das Hauptwerkzeug, es kommt nach seiner Veröffentlichung in den nächtlichen Lauf), langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je
+Mutationstests aller strengen Pakete mit mutonce (`make mutonce`, Gesamtwert ≥ 90 %) und MC/DC der übrigen Pakete (`make mcdc`, vorerst nur Bericht), beide als Artefakt, langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je
 Target) und der Differenztest von `core/cbor` gegen Python cbor2 (hash-gepinnt). Läuft nur auf dem Default-Branch;
 in Forks sind Zeitpläne standardmäßig aus.
 
@@ -126,7 +129,7 @@ Nur auf GitHub prüfbar und daher beim ersten Lauf am ehesten rot:
 - **server-checks/image:** Docker mit BuildKit statt Podman; die Binaries des Images müssen mit denen des Runners
   übereinstimmen (gleiche Go-Version aus `go.mod` und Image).
 - **formal:** Laufzeit aller Modelle gegen das 60-Minuten-Limit.
-- **nightly:** Mutationsschwellen von gremlins (`.gremlins.yaml`) und die Laufzeit der Fuzz-Matrix.
+- **nightly:** Laufzeit des vollen mutonce-Laufs (4 Prozesse) und der Fuzz-Matrix.
 - **repo-hygiene:** `pipx` und shellcheck kommen aus dem Runner-Image; eine neuere shellcheck-Version kann neue
   Befunde bringen.
 - **ui, share, extension:** `npm audit` hängt von der Advisory-Datenbank am Tag des Laufs ab.

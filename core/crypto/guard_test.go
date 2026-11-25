@@ -7,7 +7,7 @@ import (
 )
 
 // Guard tests: every size limit and early rejection must be observable, so that removing or weakening the check
-// fails a test (mutation testing, gomutant category "Umgehbare Prüfungen"). Where the decoder behind a limit would
+// fails a test (mutation testing, mutonce category "bypassable checks"). Where the decoder behind a limit would
 // reject the input with the same error, the test observes that nothing is decoded: a rejected oversized input
 // causes no allocation, an input of exactly the limit reaches the decoder.
 

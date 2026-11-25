@@ -106,8 +106,8 @@ Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (ö
 
 | Teil | Test |
 |---|---|
-| Krypto | `core/crypto` (100 % Anweisungen und Bedingungen, gomutant), Vektoren in Go und in der Erweiterung |
-| Nachrichten | `core/browserext` (strenges Paket, Fuzzing aller Parser, gomutant 100 %), Golden-Datei in Go und TypeScript |
+| Krypto | `core/crypto` (100 % Anweisungen und Bedingungen, mutonce), Vektoren in Go und in der Erweiterung |
+| Nachrichten | `core/browserext` (strenges Paket, Fuzzing aller Parser, mutonce 100 %), Golden-Datei in Go und TypeScript |
 | Kopplung, Sitzung | Go (`core/browserext`, Harness `TestRule_BX_LocalPeer`), TypeScript gegen eine App-Attrappe, Modell M10 (ProVerif) |
 | Host | `internal/nmhost` (Rahmen, Grenzen, Schema beider Richtungen, Fuzzing), Probelauf des Binaries |
 | App | `internal/vaultapp/browser_test.go`: echter Socket, Memserver, gefälschte Uhr (Kopplung, falsche Codes, Ablehnung, Zeitablauf, Sperre, Ratenbegrenzung, fremde Aufrufer, Wiederholung, Entfernen, beschädigte Datei) |

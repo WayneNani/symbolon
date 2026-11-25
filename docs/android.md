@@ -217,7 +217,7 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 
 | Was | Wie | Wo |
 |---|---|---|
-| Go: `core/autofill` | Tabellen, Fuzz-Ziel, 100 % Anweisungen und Bedingungen, gomutant 100 % | `make cover`, `make condcov`, `make gomutant` |
+| Go: `core/autofill` | Tabellen, Fuzz-Ziel, 100 % Anweisungen und Bedingungen, mutonce 100 % | `make cover`, `make condcov`, `make mutonce` |
 | Go: `internal/vaultapp` (Autofill, Speicherart) | Memserver-Welten, gobco ≥ 95 % | `make condcov` |
 | Go: `mobile` | Memserver-Welt ohne Netz: Kopplung, Lesen, Sperre, Fehlercodes des Keystore, Autofill, Speicher; Golden-Test der Exporte; gobco ≥ 95 % (100 %) | `make test`, `make condcov` |
 | Kotlin: ViewModel, Autofill-Felder und -Ziel, Fehlercodes | 20 JUnit-Tests auf der JVM mit einem Fake-Backend (ohne native Bibliothek) | `make android-app` |

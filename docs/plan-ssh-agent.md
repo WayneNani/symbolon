@@ -96,7 +96,7 @@ Abhängigkeiten: Kern und Sync (1.3), CLI mit lokalem Zustand (1.4), Eintragstyp
    System-Agenten bleiben nutzbar), gnome-keyring/gcr, macOS `launchctl setenv` für GUI-Programme, `.pub` mit
    `IdentitiesOnly`, Git für Windows (`core.sshCommand`, `gpg.ssh.program`).
 
-Für alle drei: strenge Pakete 100 % Anweisungen und Bedingungen, `singlecond`, gomutant ≥ 95 %; CLI ≥ 95 %
+Für alle drei: strenge Pakete 100 % Anweisungen und Bedingungen, `singlecond`, mutonce ≥ 95 %; CLI ≥ 95 %
 Bedingungen; keine `sleep` in Tests (injizierbare Uhr).
 
 ### AP 2.12 SSH-Agent in der Desktop-App (M, hängt ab von 2.2, 2.11b)

@@ -92,9 +92,10 @@ Restrisiko (Fork durch eine später entfernte Autorität, spec 05 CF-5): nur bes
 ### Security-Keys (FIDO2, spec 05 §2.1)
 
 Ein FIDO2-Security-Key mit `hmac-secret` (z. B. YubiKey 5, Nitrokey 3, SoloKey 2, Token2) wird zu einer
-Passkey-Autorität des Kontos (für die RP-ID des Kontos, Standard `symbolon.tools`; `passkey add` nennt sie). Die CLI spricht CTAP2 direkt über USB (`/dev/hidraw*`, eigene
-Go-Implementierung, kein `libfido2`, kein Browser). Der Key braucht eine **PIN** oder einen Fingerabdruck; ohne
-beides lehnt die CLI ihn ab (die PIN setzt man mit dem Werkzeug des Herstellers, etwa `ykman fido access change-pin`).
+Passkey-Autorität des Kontos (für die RP-ID des Kontos, Standard `symbolon.tools`; `passkey add` nennt sie). Die CLI
+spricht CTAP2 direkt über USB (`/dev/hidraw*`, eigene Go-Implementierung, kein `libfido2`, kein Browser). Der Key
+braucht eine **PIN** oder einen Fingerabdruck; ohne beides lehnt die CLI ihn ab (die PIN setzt man mit dem Werkzeug des
+Herstellers, etwa `ykman fido access change-pin`).
 
 ```sh
 symbolon passkey keys                     # angeschlossene Keys: Versionen, PIN/Fingerabdruck, hmac-secret

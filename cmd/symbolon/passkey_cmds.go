@@ -72,7 +72,7 @@ func (c clientLogin) Finish(ctx context.Context, assertion []byte) (Conn, []byte
 	return clientConn{s}, id, nil
 }
 
-// rpidFlag defines --rp-id: the account's passkey RP ID (spec/02 §13, 07 RI-2), default rpid.Default. It comes from
+// rpidFlag defines --rp-id: the account's passkey RP ID (spec/02 §13 RI-2, RI-3), default rpid.Default. It comes from
 // the user, never from the server.
 func rpidFlag(fs *flag.FlagSet, what string) *string {
 	return fs.String("rp-id", rpid.Default, what+" (the domain its passkeys belong to; must equal the server's "+

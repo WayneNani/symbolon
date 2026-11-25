@@ -68,9 +68,9 @@ Desktop- und Android-App können noch kein Konto anlegen (OI-75); sie werden dan
 
 ### 1.2 Recovery-Kit
 
-Das Recovery-Kit ist das Blatt mit den 8 Codes, dem Konto-Fingerabdruck und der RP-ID der Passkeys. Es ist dein einziger Weg zurück, wenn du
-alle Geräte verlierst. Es gibt keine Wiederherstellung durch den Betreiber, keine Familie und keine Organisation, die
-dein Konto öffnen kann.
+Das Recovery-Kit ist das Blatt mit den 8 Codes, dem Konto-Fingerabdruck und der RP-ID der Passkeys. Es ist dein einziger
+Weg zurück, wenn du alle Geräte verlierst. Es gibt keine Wiederherstellung durch den Betreiber, keine Familie und keine
+Organisation, die dein Konto öffnen kann.
 
 - **Jeder Code ist allein eine volle Autorität.** Wer einen Code hat, kann ein Gerät hinzufügen und alle deine
   anderen entfernen. Deine Geräte sehen das, können es aber nicht rückgängig machen. Aufbewahren wie einen

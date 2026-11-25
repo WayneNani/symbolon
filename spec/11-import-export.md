@@ -234,14 +234,15 @@ worker runs; the parser checks the format again.
 ## 6. Export
 
 - IE-20 (CXF export): `symbolon export --format cxf --out FILE [--vault V]` writes a CXF 1.0 JSON document:
-  `exporterRpId` `symbolon.tools` (the identifier of the exporting provider, the program, not a passkey RP ID: it
-  stays the same for accounts with a per-deployment RP ID, 02 §13), one account (id = account id, username = handle), one collection per vault, every
-  live item (not in the trash, no tombstones, no directory records) with credentials: login → `basic-auth`
-  (+ `totp`, `passkey` with the stored PKCS#8 key, counter 0 only), note → `note`, card → `credit-card`, identity →
-  `person-name` (given, surname) and `address` (streetAddress), ssh-key → `ssh-key` (PKCS#8; an encrypted key is
-  decrypted with the item's passphrase, the comment comes from the public key field, a key that does not load is
-  reported and left out), api-key → `api-key`, totp → `totp`, notes → `note`, remaining fields → one
-  `custom-fields` credential (secret kinds as `concealed-string`). Attachments are not part of a CXF file (they travel with CXP) and are listed as omitted.
+  `exporterRpId` `symbolon.tools` (the identifier of the exporting provider, the program, not a passkey RP ID: it stays
+  the same for accounts with a per-deployment RP ID, 02 §13), one account (id = account id, username = handle), one
+  collection per vault, every live item (not in the trash, no tombstones, no directory records) with credentials: login
+  → `basic-auth` (+ `totp`, `passkey` with the stored PKCS#8 key, counter 0 only), note → `note`, card → `credit-card`,
+  identity → `person-name` (given, surname) and `address` (streetAddress), ssh-key → `ssh-key` (PKCS#8; an encrypted key
+  is decrypted with the item's passphrase, the comment comes from the public key field, a key that does not load is
+  reported and left out), api-key → `api-key`, totp → `totp`, notes → `note`, remaining fields → one `custom-fields`
+  credential (secret kinds as `concealed-string`). Attachments are not part of a CXF file (they travel with CXP) and are
+  listed as omitted.
 - IE-21 (CSV export): columns `vault,type,title,username,password,url,totp,notes,tags` (totp as `otpauth://` URI,
   several URLs and tags joined with a newline); items of other types put their fields into notes as `label: value`
   lines. Lossy by design (stated in the warning).

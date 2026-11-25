@@ -96,8 +96,8 @@ seed      = HKDF(ikm = prf_out, salt = authority_id, info = LABEL("authority-see
 - RC-K1: a set has 8 codes (A10, 01 §10). Each code is an authority: `seed = HKDF(ikm = b, salt = authority_id,
   info = LABEL("authority-seed"), L = 160)` with `b` the 17-byte code secret.
 - RC-K2: the printed sheet contains the 8 codes, the server origin, the account handle, the **account fingerprint**
-  (fingerprint of the genesis kid, 01 §11) and the account's RP ID (§13 RI-3). It never contains authority ids; the client tries every recovery authority
-  of the account (at most 16 key derivations for two overlapping sets).
+  (fingerprint of the genesis kid, 01 §11) and the account's RP ID (§13 RI-3). It never contains authority ids; the
+  client tries every recovery authority of the account (at most 16 key derivations for two overlapping sets).
 - RC-K3: 130 bits need no slow KDF. The server MAY hand the account log and envelopes to an unauthenticated client
   after rate limiting (05 §4).
 - RC-K4: using a code is a compromise event: the client removes that authority and rotates (03 §4, 05 §4).

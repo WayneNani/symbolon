@@ -417,3 +417,12 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   whole (icons off) when it does not open or validate; setting up a new device removes a leftover file. A same-user
   attacker who restores an older copy only brings back an older switch, origin or icons (the compromised-endpoint
   limit of 00).
+
+## 12. Auto-Type (25, phase 4)
+
+- CS-17: the desktop app keeps the Auto-Type switch and the device's sequences (25 TY-1…TY-3) in the file
+  `autotype` beside the state, sealed as in CS-2 with `file` = `"autotype"` and counter 0 like the settings file,
+  stored as the sealed bytes only. It is never uploaded and not part of a handover: whether and how a device types is
+  that device's decision. A missing file means off and no sequences; a file that does not open, decode or validate
+  stops the session from opening (it was not written by this device). A same-user attacker who restores an older
+  copy brings back an older switch or older sequences (the compromised-endpoint limit of 00).

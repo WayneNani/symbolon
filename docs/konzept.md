@@ -92,6 +92,7 @@ laufen:
 | Freigabe-Links nach außen (Phase 2), Anfrage-Links und E-Mail-Bestätigung (Phase 3) | öffentlicher Endpunkt, Empfänger-Webseite vom Server, SMTP | eigener Dienst `symbolon-share` mit statischer Seite, Schlüssel nur im Fragment, optional Passwort, Rate Limit (7.8) | nicht installiert; wenn installiert: Familie an, Team per Richtlinie |
 | Notfallzugriff (Phase 3) | Missbrauch durch Vertrauenspersonen | Shamir k-von-n (k ≥ 2), Wartezeit, Widerspruch | aus |
 | SSH-Agent (Phase 2) | lokaler Socket | eigener, nur lesender Agent; Peer-UID-Prüfung, Bestätigung pro Nutzung, Weiterleitung gesperrt (`docs/plan-ssh-agent.md`) | aus, pro Schlüssel einschalten |
+| Auto-Type (Phase 4) | Tastatureingaben in fremde Fenster | nur auf Klick in der App, nur Wayland über das RemoteDesktop-Portal (Zustimmung im Systemdialog, nur Tastatur, nichts gespeichert, Sitzung endet mit der Sperre), Sequenzen nur auf dem Gerät und ohne Freitext, Werte ohne Steuerzeichen, nie ins eigene Fenster, keine Zwischenablage (spec/25) | aus, pro Gerät einschalten |
 | Broker | Dienst mit Schlüsseln | eigenes Programm, eigene VM, Policy im Tresor (spec/22, `docs/broker.md`) | nicht installiert |
 | IdP-Richtlinie | weiterer Vertrauensanker | nur Zugang, nie Schlüssel | aus |
 
@@ -807,7 +808,7 @@ Passkeys nutzen die RP-ID `symbolon.tools`.
 | macOS | Passkey mit PRF über AuthenticationServices (iCloud-Schlüsselbund oder Hardware-Key) | Secure Enclave | Erweiterung über die Desktop-App; Credential Provider Extension (Swift) |
 | iOS | Passkey mit PRF (iCloud-Schlüsselbund oder Hardware-Key über NFC/USB) | Secure Enclave | Credential Provider Extension |
 | Windows | Windows Hello bzw. `webauthn.dll`. PRF-Unterstützung prüfen, sonst Hardware-Key mit `hmac-secret` oder Kopplung | TPM | Erweiterung über die Desktop-App, Auto-Type ab Phase 4 |
-| Linux | **Kein Plattform-Passkey.** Hardware-Key mit `hmac-secret` über CTAP2 (USB, eigene Go-Implementierung), oder Kopplung per Code mit Handy bzw. anderem Gerät | TPM (falls vorhanden), sonst Secret Service mit Rechner-PIN | Erweiterung über die Desktop-App, Auto-Type ab Phase 4 (X11 gut, Wayland eingeschränkt) |
+| Linux | **Kein Plattform-Passkey.** Hardware-Key mit `hmac-secret` über CTAP2 (USB, eigene Go-Implementierung), oder Kopplung per Code mit Handy bzw. anderem Gerät | TPM (falls vorhanden), sonst Secret Service mit Rechner-PIN | Erweiterung über die Desktop-App, Auto-Type ab Phase 4 (Wayland über das RemoteDesktop-Portal, spec/25; X11 offen) |
 | CLI (alle) | Security-Key mit `hmac-secret` oder Kopplung per Code | wie das Betriebssystem | – |
 | Android | Passkey mit PRF über Credential Manager (Google Password Manager oder Hardware-Key) | StrongBox bzw. Keystore | Credential-Manager-Provider, Autofill-Dienst |
 

@@ -3,6 +3,7 @@ import { WailsAdmin } from './wails-admin';
 import { WailsBrowser } from './wails-browser';
 import { WailsIcons } from './wails-icons';
 import { WailsLinks } from './wails-links';
+import { WailsSecurityKey } from './wails-securitykey';
 import { WailsSettings } from './wails-settings';
 import { WailsSsh } from './wails-ssh';
 import {
@@ -52,6 +53,9 @@ const CODES: readonly BackendErrorCode[] = [
   'unlock-failed',
   'withheld',
   'quota',
+  'pin-required',
+  'pin-invalid',
+  'security-key',
   'unknown',
 ];
 
@@ -82,6 +86,8 @@ export class WailsBackend implements VaultBackend {
   readonly links: WailsLinks;
   /** Device-local settings (OI-75). */
   readonly settings: WailsSettings;
+  /** The security-key unlock (spec/07 KS-9). */
+  readonly securityKey: WailsSecurityKey;
 
   constructor(
     private readonly bound: Bound,
@@ -97,6 +103,7 @@ export class WailsBackend implements VaultBackend {
     this.admin = new WailsAdmin((method, ...args) => this.call(method, ...args));
     this.links = new WailsLinks((method, ...args) => this.call(method, ...args));
     this.settings = new WailsSettings((method, ...args) => this.call(method, ...args));
+    this.securityKey = new WailsSecurityKey((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

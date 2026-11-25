@@ -61,6 +61,27 @@ func (b *Bindings) GetLockState() (string, error) {
 // Unlock unlocks with the key store's prompt (07 KS-2).
 func (b *Bindings) Unlock() error { return do(b, b.app.Unlock) }
 
+// GetSecurityKey reports whether security keys can be used and whether this device has one enrolled (07 KS-9).
+func (b *Bindings) GetSecurityKey() (SecurityKeyUnlock, error) {
+	return run(b, func(context.Context) (SecurityKeyUnlock, error) { return b.app.SecurityKeyStatus() })
+}
+
+// UnlockWithSecurityKey unlocks with the enrolled security key (07 KS-10); pin is empty until the key asks for it
+// (CodePINRequired). The PIN is not stored (05 SK-6).
+func (b *Bindings) UnlockWithSecurityKey(pin string) error {
+	return do(b, func(ctx context.Context) error { return b.app.UnlockWithSecurityKey(ctx, pin) })
+}
+
+// EnrollSecurityKey enrols the one connected security key for unlocking this device (07 KS-9).
+func (b *Bindings) EnrollSecurityKey(pin string) error {
+	return do(b, func(ctx context.Context) error { return b.app.EnrollSecurityKey(ctx, pin) })
+}
+
+// RemoveSecurityKey removes the security-key unlock of this device (07 KS-11).
+func (b *Bindings) RemoveSecurityKey() error {
+	return do(b, func(context.Context) error { return b.app.RemoveSecurityKey() })
+}
+
 // Lock locks now.
 func (b *Bindings) Lock() error {
 	return do(b, func(context.Context) error { b.app.Lock(); return nil })

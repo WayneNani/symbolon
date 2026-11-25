@@ -3,6 +3,7 @@ import { FakeIcons } from './fake-icons';
 import { FakeSsh } from './fake-ssh';
 import { FakeAdmin, sampleOrgs } from './fake-admin';
 import { FakeLinks } from './fake-links';
+import { FakeSecurityKey } from './fake-securitykey';
 import { FakeSettings } from './fake-settings';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
@@ -67,6 +68,11 @@ export interface FakeOptions {
   links?: boolean;
   /** Device-local settings (SettingsBackend); false leaves them out. Default true. */
   settings?: boolean;
+  /**
+   * The security-key unlock (SecurityKeyBackend, spec/07 KS-9): "available" (no key enrolled yet) or "enrolled";
+   * default absent, like a host without security keys.
+   */
+  securityKey?: 'available' | 'enrolled';
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -105,6 +111,8 @@ export class FakeBackend implements VaultBackend {
   readonly links: FakeLinks | undefined;
   /** Device-local settings, unless the options leave them out. */
   readonly settings: FakeSettings | undefined;
+  /** The security-key unlock, when the options ask for it. */
+  readonly securityKey: FakeSecurityKey | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -146,6 +154,16 @@ export class FakeBackend implements VaultBackend {
         : new FakeIcons(
             () => this.live().map((item) => item.detail),
             typeof options.icons === 'object' ? options.icons : undefined,
+          );
+    this.securityKey =
+      options.securityKey === undefined
+        ? undefined
+        : new FakeSecurityKey(
+            { available: true, enrolled: options.securityKey === 'enrolled' },
+            () => this.state === 'locked',
+            () => {
+              this.setState('unlocked');
+            },
           );
     this.settings =
       options.settings === false

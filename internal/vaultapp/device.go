@@ -50,6 +50,9 @@ type record struct {
 	StoreID   string  `cbor:"store_id"`
 	StateKey  []byte  `cbor:"state_key"`
 	Saved     []byte  `cbor:"saved"`
+	// SecurityKey is the security-key unlock (07 KS-9): the dedicated credential and the wrap of the platform
+	// secret under K_unlock; absent when none is enrolled.
+	SecurityKey *securityKeyRecord `cbor:"security_key,omitempty"`
 }
 
 // errNoDevice: the data directory holds no device record.

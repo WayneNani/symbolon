@@ -94,6 +94,17 @@ out/desktop/symbolon-desktop
   die Zwischenablage, falls sie noch einen kopierten Wert enthält.
 - **Wichtig:** Im Dialog des Schlüsselbunds **nicht** „automatisch entsperren, wenn ich angemeldet bin“ wählen und der
   Sammlung kein leeres Passwort geben. Sonst gibt es keine Anwesenheitsprüfung mehr (KS-7).
+- **Mit Sicherheitsschlüssel entsperren** (spec/07 KS-9…KS-11, AP 2.3): unter Einstellungen → Sicherheitsschlüssel
+  „Angeschlossenen Schlüssel einrichten“ (genau ein FIDO2-Key mit `hmac-secret` und PIN oder Fingerabdruck
+  angeschlossen). Die App legt auf dem Key einen eigenen, nicht auffindbaren Credential an (RP-ID `symbolon.tools`,
+  keine Autorität, der Server erfährt nichts) und legt das Plattform-Secret, umhüllt mit einem aus `hmac-secret`
+  abgeleiteten Schlüssel, im Geräte-Datensatz ab. Der Sperrbildschirm zeigt dann zusätzlich „Mit
+  Sicherheitsschlüssel entsperren“: berühren, PIN im Feld der App eingeben (sie geht nur an den Key und wird nicht
+  gespeichert). Die Systemanmeldung bleibt daneben möglich; „Entfernen“ löscht die Umhüllung, der Credential bleibt
+  auf dem Key (er belegt keinen Platz). Ein anderer oder zurückgesetzter Key entsperrt nicht („Entsperren
+  fehlgeschlagen“). Zugriff auf `/dev/hidraw*` wie bei der CLI (`docs/cli.md`, Security-Keys); im Flatpak ist er
+  nicht freigegeben (`--device=dri` reicht nicht): wer das will, gibt ihn bewusst mit
+  `flatpak override --user --device=all tools.symbolon.Desktop` frei (OI-233).
 
 ## SSH-Agent (AP 2.12)
 
@@ -268,6 +279,13 @@ Linux-Desktop mit GNOME-Schlüsselbund:
    „Einmal erlauben“ erst nach einer Sekunde aktiv; nach 30 s abgelehnt). `loginctl lock-session`: `ssh-add -L` ist
    leer; mit „Bei Bedarf entsperren“ bleibt der Schlüssel gelistet und `ssh` löst den Schlüsselbund-Dialog aus.
    `symbolon ssh-agent` meldet bei laufender App, dass schon ein Agent den Socket bedient.
+9. Sicherheitsschlüssel (YubiKey 5 mit PIN): Einstellungen → Sicherheitsschlüssel → einrichten: PIN-Feld erscheint,
+   nach „Weiter“ blinkt der Key zweimal (Registrierung und erste Auswertung); Meldung „Sicherheitsschlüssel
+   eingerichtet“. Sperren (Strg+L): zwei Knöpfe; „Mit Sicherheitsschlüssel entsperren“, PIN, Berührung: entsperrt,
+   ohne dass der Schlüsselbund-Dialog erscheint. Falsche PIN: Hinweis, PIN-Feld bleibt. Key abziehen: „Kein
+   passender Sicherheitsschlüssel“. Einen zweiten, nicht eingerichteten Key nehmen: „Entsperren fehlgeschlagen“.
+   Mit einem YubiKey Bio entfällt die PIN (Fingerabdruck). „Entfernen“: nach dem Sperren nur noch die
+   Systemanmeldung.
 
 ## Offene Punkte
 
@@ -275,7 +293,7 @@ OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (
 Geräteschicht mit der CLI, Wartung), OI-74 (Entsperren ohne Server), OI-75 (fehlende Bildschirme: Konto anlegen,
 Wiederherstellung, neue Wiederherstellungscodes, Warnungen), OI-76 (Pakete), OI-160
 (Desktop-Binary im Release), OI-161 und OI-162 (Flatpak-Verteilung), OI-78 (Filter für die
-Nachrichten der Wails-Runtime). Passkey-Anmeldung
-(AP 2.3) und Brücke zur Browser-Erweiterung (AP 2.4) bauen auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
+Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux; macOS
+und Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
 OI-121 (macOS), OI-122 (Bestätigung mit Plattform-Anwesenheit), OI-123 (Namensräume, Ziele in der App), OI-124
 (End-to-End-Test im Container).

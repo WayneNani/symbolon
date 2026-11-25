@@ -22,4 +22,15 @@ export const deSettings = {
   'settings.remove.body':
     'Das Konto bekommt neue Schlüssel, das Gerät wird beim Server gesperrt. {rotate} Tresore bekommen einen neuen Schlüssel, {anchor} werden neu verankert, {orgs} Organisationen ebenso. War das Gerät verloren, ändere die Geheimnisse der {items} Einträge, die es lesen konnte.',
   'settings.saved': 'Gespeichert',
+  'settings.securityKey': 'Sicherheitsschlüssel',
+  'settings.securityKey.hint':
+    'Entsperrt dieses Gerät statt der Systemanmeldung, mit Berührung und PIN des Schlüssels. Die Systemanmeldung bleibt möglich. Der Server erfährt davon nichts.',
+  'settings.securityKey.enrolled': 'Ein Sicherheitsschlüssel entsperrt dieses Gerät.',
+  'settings.securityKey.enroll': 'Angeschlossenen Schlüssel einrichten',
+  'settings.securityKey.remove': 'Entfernen',
+  'settings.securityKey.added': 'Sicherheitsschlüssel eingerichtet',
+  'settings.securityKey.removed': 'Entsperren mit Sicherheitsschlüssel entfernt',
+  'securityKey.pin': 'PIN des Sicherheitsschlüssels',
+  'securityKey.continue': 'Weiter',
+  'securityKey.touch': 'Berühre den Sicherheitsschlüssel …',
 } as const;

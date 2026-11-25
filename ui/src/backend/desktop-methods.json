@@ -14,6 +14,7 @@
   "CreateShareLink",
   "DenyBrowserPairing",
   "DiscardSubmission",
+  "EnrollSecurityKey",
   "GeneratePassword",
   "GetAppInfo",
   "GetBrowserPairing",
@@ -27,6 +28,7 @@
   "GetOverview",
   "GetRemovalPlan",
   "GetRequestInbox",
+  "GetSecurityKey",
   "GetSecurityReport",
   "GetSettings",
   "GetSetup",
@@ -51,6 +53,7 @@
   "RemoveAttachment",
   "RemoveBrowserExtension",
   "RemoveDevice",
+  "RemoveSecurityKey",
   "ResolveAlert",
   "RestoreItem",
   "RestoreVersion",
@@ -69,6 +72,7 @@
   "StartPairing",
   "SyncNow",
   "Unlock",
+  "UnlockWithSecurityKey",
   "UpdateItem",
   "WithdrawProposal"
 ]

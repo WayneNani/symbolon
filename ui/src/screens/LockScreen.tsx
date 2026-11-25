@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useAppInfo, useBackend } from '../backend/context';
 import { errorCode, type BackendErrorCode } from '../backend/types';
 import { Icon } from '../components/icons';
 import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
+import { useAsync } from '../lib/useAsync';
+import { KeyCeremony } from './KeyCeremony';
 
 /** Shown while locked. Unlocking happens in the backend with the platform method; the UI never sees a key. */
 export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
@@ -44,7 +46,26 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
             {t(`error.${failure}`)}
           </p>
         )}
+        <SecurityKeyUnlock onUnlocked={onUnlocked} />
       </section>
     </main>
+  );
+}
+
+/** The alternative unlock with an enrolled security key (spec/07 KS-10), where the backend has one. */
+function SecurityKeyUnlock({ onUnlocked }: { onUnlocked: () => void }) {
+  const { t } = useI18n();
+  const key = useBackend().securityKey;
+  const load = useCallback(() => (key === undefined ? Promise.resolve(null) : key.getSecurityKey()), [key]);
+  const { state } = useAsync(load);
+  if (key === undefined || state.status !== 'ok' || state.data?.enrolled !== true) {
+    return null;
+  }
+  return (
+    <KeyCeremony
+      label={t('lock.unlock.security-key')}
+      action={(pin) => key.unlockWithSecurityKey(pin)}
+      onDone={onUnlocked}
+    />
   );
 }

@@ -75,6 +75,10 @@ export const de = {
   'error.unlock-failed': 'Entsperren fehlgeschlagen. Bitte erneut versuchen.',
   'error.withheld': 'Der Server hat Daten zurückgehalten, die vorhanden sein müssten. Es wurde nichts übernommen.',
   'error.quota': 'Ein Limit ist erreicht: zu viele Abrufe in kurzer Zeit (später erneut versuchen) oder der Speicherplatz für Anhänge auf dem Server ist aufgebraucht.',
+  'error.pin-required': 'Der Sicherheitsschlüssel braucht seine PIN.',
+  'error.pin-invalid': 'Die PIN stimmt nicht (mindestens 4 Zeichen). Bitte erneut eingeben.',
+  'error.security-key':
+    'Kein passender Sicherheitsschlüssel: Schlüssel anschließen (genau einen beim Einrichten), berühren, wenn er blinkt; eine gesperrte PIN setzt nur das Werkzeug des Herstellers zurück.',
   'error.unknown': 'Etwas ist schiefgegangen.',
 
   'nav.label': 'Tresore und Bereiche',

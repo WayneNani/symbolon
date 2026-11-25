@@ -3,6 +3,7 @@ import methods from './desktop-methods.json';
 import type { BrowserBackend } from './browser-types';
 import type { IconBackend } from './icon-types';
 import type { LinksBackend } from './links-types';
+import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
 import type { AdminBackend } from './types';
 import type { SshAgentBackend } from './ssh-types';
@@ -126,12 +127,29 @@ const settingsCases: [keyof SettingsBackend, string, unknown[]][] = [
   ['removeDevice', 'RemoveDevice', ['d']],
 ];
 
+/** The SecurityKeyBackend methods (spec/07 KS-9). */
+const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
+  ['getSecurityKey', 'GetSecurityKey', []],
+  ['unlockWithSecurityKey', 'UnlockWithSecurityKey', ['1234']],
+  ['enrollSecurityKey', 'EnrollSecurityKey', ['']],
+  ['removeSecurityKey', 'RemoveSecurityKey', []],
+];
+
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases].flatMap((list) => list.map((c) => c[1]));
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases].flatMap((list) =>
+  list.map((c) => c[1]),
+);
 
 describe('WailsBackend', () => {
   it('covers exactly the Go binding surface', () => {
     expect([...surface].sort()).toEqual([...DESKTOP_METHODS].sort());
+  });
+
+  it.each(securityKeyCases)('securityKey.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const key = new WailsBackend(bound, noEvents).securityKey as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(key[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
   });
 
   it.each(settingsCases)('settings.%s calls %s with its arguments', async (method, goName, args) => {

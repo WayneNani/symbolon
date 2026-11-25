@@ -14,6 +14,7 @@ CreateRequestLink(RequestLinkDraft) (CreatedLink, error)
 CreateShareLink(string, ShareLinkDraft) (CreatedLink, error)
 DenyBrowserPairing(string) (error)
 DiscardSubmission(string, int) (error)
+EnrollSecurityKey(string) (error)
 GeneratePassword() (string, error)
 GetAppInfo() (AppInfo, error)
 GetBrowserPairing() (*BrowserPairingRequest, error)
@@ -27,6 +28,7 @@ GetOrgAdmin(string) (OrgAdminView, error)
 GetOverview() (Overview, error)
 GetRemovalPlan(string) (RemovalPlan, error)
 GetRequestInbox() ([]RequestInboxView, error)
+GetSecurityKey() (SecurityKeyUnlock, error)
 GetSecurityReport() (SecurityReport, error)
 GetSettings() (Settings, error)
 GetSetup() (Setup, error)
@@ -51,6 +53,7 @@ RefreshIcons() (int, error)
 RemoveAttachment(string, string) (error)
 RemoveBrowserExtension(string) (error)
 RemoveDevice(string) (error)
+RemoveSecurityKey() (error)
 ResolveAlert(string, string) (error)
 RestoreItem(string) (error)
 RestoreVersion(string, uint64) (error)
@@ -69,6 +72,7 @@ SetSshKey(string, SSHKeySettings) (error)
 StartPairing(PairingRequest) (PairingCode, error)
 SyncNow() (SyncStatus, error)
 Unlock() (error)
+UnlockWithSecurityKey(string) (error)
 UpdateItem(string, ItemDraft) (error)
 WithdrawProposal(string, string, bool) (error)
 
@@ -123,6 +127,7 @@ SSHLogEntry {at: string, fingerprint: string, title: *string, kind: string, user
 SecurityAlert {id: string, kind: string, name: string, at: string}
 SecurityEvent {id: string, kind: string, subject: string, at: string, isNew: bool}
 SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}
+SecurityKeyUnlock {available: bool, enrolled: bool}
 SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, alerts: []SecurityAlert, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
 Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool}
 Setup {kind: string, keyStore: *string, code: *string}

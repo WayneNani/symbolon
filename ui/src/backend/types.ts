@@ -27,6 +27,7 @@
 import type { BrowserBackend } from './browser-types';
 import type { IconBackend } from './icon-types';
 import type { LinksBackend } from './links-types';
+import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
 import type { SshAgentBackend } from './ssh-types';
 
@@ -508,6 +509,8 @@ export interface VaultBackend {
   readonly links?: LinksBackend | undefined;
   /** Device-local settings (settings-types.ts). Optional like `ssh`. */
   readonly settings?: SettingsBackend | undefined;
+  /** The security-key unlock of the desktop app (securitykey-types.ts, spec/07 KS-9). Optional like `ssh`. */
+  readonly securityKey?: SecurityKeyBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */
@@ -636,6 +639,12 @@ export type BackendErrorCode =
   | 'withheld'
   /** The server's attachment quota is exhausted (AT-8). */
   | 'quota'
+  /** The security key needs its PIN (spec/05 SK-6); the UI asks and calls again. */
+  | 'pin-required'
+  /** The security key refused the PIN, or it is too short or too long. */
+  | 'pin-invalid'
+  /** No fitting security key: none connected, a blocked PIN, no touch in time, a key without hmac-secret. */
+  | 'security-key'
   | 'unknown';
 
 /** The only error type a VaultBackend rejects with. The message is for developers and never shown. */

@@ -47,6 +47,11 @@ func codeOf(err error) Code {
 			return m.code
 		}
 	}
+	for _, m := range securityKeyCodes {
+		if errors.Is(err, m.err) {
+			return m.code
+		}
+	}
 	return CodeUnknown
 }
 

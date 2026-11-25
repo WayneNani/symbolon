@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
@@ -69,6 +70,9 @@ type Config struct {
 	IconRoots *x509.CertPool
 	// Breach is the client of the breach check (spec/10 §5, internal/pwned); nil means the app offers none.
 	Breach health.Fetcher
+	// SecurityKeys opens the connected FIDO2 security keys for the security-key unlock (07 KS-9; hidraw.System on
+	// Linux); nil means the app offers none.
+	SecurityKeys ctap.Opener
 	// Storage is the key storage the device registers (DV-2): logs.StorageHardware when the key store keeps the
 	// platform secret behind a hardware key with user authentication (Android Keystore, 07 §2.5), else ""
 	// (logs.StorageSoftware).
@@ -250,11 +254,18 @@ func (a *App) unlockLocked(ctx context.Context) error {
 	if len(ps) != keystore.SecretSize {
 		return keystore.ErrCorrupt
 	}
+	return a.finishUnlock(ctx, rec, ps)
+}
+
+// finishUnlock opens the device of rec with the platform secret ps (from the key store or the security key, 07
+// KS-10), keeps ps in the session until the lock (KS-5) and syncs; a.mu is held.
+func (a *App) finishUnlock(ctx context.Context, rec *record, ps crypto.Secret) error {
 	s, err := a.open(ctx, rec, ps)
 	if err != nil {
 		ps.Wipe()
 		return err
 	}
+	s.ps = ps
 	a.s = s
 	a.startIdle()
 	a.syncLocked(ctx)

@@ -1,0 +1,21 @@
+import type { SecurityKeyBackend, SecurityKeyStatus } from './securitykey-types';
+
+type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
+
+/** SecurityKeyBackend over the Wails bindings (spec/07 KS-9). */
+export class WailsSecurityKey implements SecurityKeyBackend {
+  constructor(private readonly call: Call) {}
+
+  getSecurityKey(): Promise<SecurityKeyStatus> {
+    return this.call('GetSecurityKey');
+  }
+  unlockWithSecurityKey(pin: string): Promise<void> {
+    return this.call('UnlockWithSecurityKey', pin);
+  }
+  enrollSecurityKey(pin: string): Promise<void> {
+    return this.call('EnrollSecurityKey', pin);
+  }
+  removeSecurityKey(): Promise<void> {
+    return this.call('RemoveSecurityKey');
+  }
+}

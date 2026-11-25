@@ -2,8 +2,11 @@ package store_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
@@ -21,9 +24,9 @@ func (w *world) login(m *member, org store.ID, sub byte) (time.Time, error) {
 		Subject: append(make([]byte, 31), sub), ValidUntil: time.Now().Add(2 * time.Hour)})
 }
 
-// TestIdPGate covers migration 00025 (spec/24 IP-11…IP-16): the mirror, the gate in the role functions for the org
-// log and linked vaults, logins per device authority with the subject binding, links, the reset and the operator's
-// escape.
+// TestIdPGate covers migrations 00025 and 00026 (spec/24 IP-11…IP-16): the mirror (never back to an older policy
+// position), the gate in the role functions for the org log and linked vaults (the member's own TK envelopes
+// included), logins per device authority with the subject binding, links, the reset and the operator's escape.
 func TestIdPGate(t *testing.T) {
 	w := newWorld(t)
 	alice, bob, carol, dave := w.signUp("alice"), w.signUp("bob"), w.signUp("carol"), w.signUp("dave")
@@ -98,6 +101,12 @@ func TestIdPGate(t *testing.T) {
 	if logLen(bob.dev(), "vault", v) != 0 {
 		t.Fatal("gated vault log readable")
 	}
+	// The member's own TK envelopes of the linked vault are gated too (migration 00026), the metadata included.
+	w.exec("insert into app.vault_envelopes (vault_id, account_id, id, log_seq, payload, sender_account) "+
+		"values ($1, $2, $3, 0, $4, $5)", v, bob.id, rid(), rnd(16), alice.id)
+	if n := w.asSession(bob.dev(), "select count(*) from app.vault_envelopes where vault_id = $1", v); n != 0 {
+		t.Fatalf("gated member reads %d own envelopes", n)
+	}
 	// Org-log reads are not gated (the signed policy names the issuer); the invited account reads the genesis.
 	if logLen(bob.dev(), "org", org) != 1 || logLen(alice.dev(), "org", org) != 1 || logLen(carol.dev(), "org", org) != 1 {
 		t.Fatal("org log not readable while gated")
@@ -133,6 +142,9 @@ func TestIdPGate(t *testing.T) {
 	is(t, "another subject", err, store.ErrIdPRefused)
 	if logLen(bob.dev(), "vault", v) != 1 {
 		t.Fatal("logged-in member gated")
+	}
+	if n := w.asSession(bob.dev(), "select count(*) from app.vault_envelopes where vault_id = $1", v); n != 1 {
+		t.Fatalf("logged-in member reads %d own envelopes", n)
 	}
 	if _, gated, _ := w.st.IdPGate(w.ctx, bob.dev(), org, v); gated {
 		t.Fatal("logged-in member reported as gated")
@@ -178,6 +190,13 @@ func TestIdPGate(t *testing.T) {
 	same := testMirror
 	same.PolicySeq = 5
 	is(t, "same mirror", w.st.SetOrgIdP(w.ctx, alice.dev(), org, same), nil)
+	// The mirror never goes back to an older policy position (migration 00026); the same position is a repair.
+	older := same
+	older.PolicySeq, older.Group = 4, "old"
+	is(t, "older policy position", w.st.SetOrgIdP(w.ctx, alice.dev(), org, older), store.ErrSequence)
+	if m, _ := w.st.IdPMirror(w.ctx, bob.dev(), org); m != same {
+		t.Fatalf("mirror rolled back: %+v", m)
+	}
 	if w.count("select count(*) from app.idp_logins where org_id = $1", org) != 2 {
 		t.Fatal("logins ended by an unchanged mirror")
 	}
@@ -252,6 +271,32 @@ func TestIdPGate(t *testing.T) {
 	fails(t, "view on a closed store", err)
 	_, _, err = st.IdPGate(w.ctx, alice.dev(), org, v)
 	fails(t, "gate on a closed store", err)
+}
+
+// asSession runs a counting query as the runtime role in a transaction with the identity of a session (the row
+// policies apply as for the store).
+func (w *world) asSession(id store.Identity, sql string, args ...any) int {
+	w.t.Helper()
+	conn, err := pgx.Connect(w.ctx, w.db.AppURL)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(w.ctx) }()
+	tx, err := conn.Begin(w.ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	if _, err := tx.Exec(w.ctx, `select set_config('app.account_id', $1, true), set_config('app.privileges', $2, true),
+		set_config('app.authority_id', $3, true)`, uuidText(id.Account), strings.Join(id.Privileges, ","),
+		uuidText(id.Authority)); err != nil {
+		w.t.Fatal(err)
+	}
+	var n int
+	if err := tx.QueryRow(w.ctx, sql, args...).Scan(&n); err != nil {
+		w.t.Fatal(err)
+	}
+	return n
 }
 
 // orgHead returns the entry hash of the newest entry of an org log.

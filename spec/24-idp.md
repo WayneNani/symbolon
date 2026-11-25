@@ -121,24 +121,30 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
 - IP-14 (the gate): for an org with a mirror, a session of an account whose (account, authority) holds no unexpired
   record for that org is treated as if the account had **no role** in the org and in every vault linked to the org
   (IP-15): no org-log appends, no relay (13 QR-2), no invitations or mirror changes, and no reads or writes of a
-  linked vault's log, heads, blobs, envelopes, attachments, audit records or access requests. Org-log **reads** are
+  linked vault's log, heads, blobs, envelopes (the member's own TK envelopes included, metadata as well as payload,
+  migration 00026), attachments, audit records or access requests. Org-log **reads** are
   not gated: the signed policy names the issuer a member logs in at, and membership is no secret among members. The server applies
   it in the role functions every row-level policy uses (migration 00025), so a new RPC cannot forget it. Exempt are
-  `GetOrgIdP` and `PresentIdPAssertion` (needed to log in), `GetOrgLog`, the lists of the caller's own orgs and
-  vaults (ids only), an invited account (it reads only the genesis and cannot log in before it is admitted)
-  and machine sessions: a machine (05 §10) is a principal of its own with no human and no IdP account; its access
+  `GetOrgIdP` and `PresentIdPAssertion` (needed to log in), `GetOrgLog`, the **account logs** of co-members
+  (`app.may_read_account`: public keys and authorities, which a member needs to validate the ungated org log and
+  which reveal no vault content; the same accounts are readable as org co-members anyway), the lists of the caller's
+  own orgs and vaults (ids only), an invited account (it reads only the genesis and cannot log in before it is
+  admitted) and machine sessions: a machine (05 §10) is a principal of its own with no human and no IdP account; its access
   is its grant, which the vault's admins revoke (13 OB-1).
 - IP-15 (the server mirror, 05 SH-1): the server cannot verify the signed policy, so clients mirror it like roles.
   `SetOrgIdP(org, issuer, client_id, max_age, group, policy_seq)` and `ClearOrgIdP(org)` by an owner or admin of the
   org (mirror role; gated by IP-14, so once a mirror exists only with a valid record: a stolen admin session cannot
-  remove or redirect the gate); `policy_seq` is the position of the `set-policy` (a hint). Clients set it after the
+  remove or redirect the gate); `policy_seq` is the position of the `set-policy` (a hint the server cannot verify);
+  the server refuses a `policy_seq` below the mirror's (`FailedPrecondition`, migration 00026), so a stale client
+  cannot take the mirror back to an older policy; the same position is accepted (a repair). Clients set it after the
   `set-policy` that adds, changes or removes `idp` was appended (the client that appends it), and whenever an owner
   or admin finds the mirror different from the validated policy after an IdP login (self-healing). `LinkVaultOrg(vault,
   org)` records that an org-owned vault (03 VL-1) belongs to the org: by a vault admin (mirror role `admin`) who is an
   admitted org member, once; a link is never moved or removed while the vault exists. Clients link every org vault
-  they administer before they set the mirror, after every IdP login and when they create a vault of an org with
-  `idp`; a vault none of whose admins ran a current client is not gated at the server yet (`org idp status` shows
-  it). The operator can drop a mirror (`symbolon-admin idp-clear <org id>`), the escape when the IdP is gone for good.
+  they administer before they set the mirror, after every IdP login (also a vault admin that is no owner or admin
+  of the org) and when they create a vault of an org with `idp`; a vault none of whose admins ran a current client
+  is not gated at the server yet (`org idp status` shows it, IP-20). The operator can drop a mirror
+  (`symbolon-admin idp-clear <org id>`), the escape when the IdP is gone for good.
 - IP-16 (what the server learns): that an org uses an IdP, its issuer, client id, `max_age` and group name; which
   vaults belong to such an org; per device authority until when its last login counts; a hash of each member's IdP
   subject. Not the token, its claims, names or addresses.
@@ -162,6 +168,14 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
   the members whose last login ran out (a server hint, per member the latest `valid_until`), with the hint to run
   `symbolon org offboard <org> <member>` (13 OB-1): revocation and rotation remain necessary, because the member
   keeps what it decrypted and, with a modified client or a malicious server, the keys it already held.
+- IP-20 (known gaps of the server gate, defence in depth only; honest clients enforce IP-17 regardless):
+  (a) the server cannot tell which vaults belong to an org (the vault log is the client's to validate), so a vault
+  is gated only once one of its admins linked it (IP-15); until then a gated member keeps the server-side access to
+  it (`org idp status` counts the unlinked vaults this device knows). (b) Account logs of co-members stay readable
+  (IP-14 exemption). (c) The mirror's values and `policy_seq` are what an owner or admin with a valid login says: such
+  an admin can set other values at the current position or clear the mirror (IP-3); only the monotonic
+  `policy_seq` (IP-15) is checked, and a mirror cleared and set again starts without one. (d) Everything a member
+  decrypted before its login ran out stays with it (IP-19).
 
 ## 6. Directory suggestions (LLDAP, SCIM)
 
@@ -193,6 +207,8 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
 | A captured token presented in another session or by another device (`nonce` of another session key) | refused (IP-10) |
 | A thief with a member's device logs in with its own IdP account | refused (IP-12, subject binding) |
 | A stolen admin session without a login clears or redirects the server mirror | refused (IP-14, IP-15) |
+| A stale client sets the server mirror to an older policy position | refused, `FailedPrecondition` (IP-15, migration 00026) |
+| A member whose login ran out reads its own TK envelopes of a linked vault | refused, metadata included (IP-14, migration 00026) |
 | The server (or one admin) appends a `set-policy` without `idp` without quorum, or replays an older one | `logs.ErrMalformed` / `logs.ErrUnauthorised` (QR-8); the client keeps requiring the login |
 | The server drops its mirror or never enforces it | no effect on honest clients (IP-17); documented limit IP-3 |
 | An older client meets a policy with `idp` | `logs.ErrUnsupportedPolicy` (IP-4a) |
@@ -202,8 +218,9 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
 
 `core/oidc` (strict package, no I/O): strict JSON, JWK sets, ID-token verification (IP-10), nonce and subject (IP-6,
 IP-12), discovery and token responses (IP-5, IP-7), PKCE and the authorization URL. `core/logs`: the policy key
-(IP-4, policy level 3). `core/sync`: the client state record and the check (IP-17). `server/`: migration 00025
-(mirror, links, records, subjects, gated role functions; RLS and FORCE), `IdPService`, the issuer file (IP-13),
+(IP-4, policy level 3). `core/sync`: the client state record and the check (IP-17). `server/`: migrations 00025
+(mirror, links, records, subjects, gated role functions; RLS and FORCE) and 00026 (monotonic `policy_seq`, gated TK
+envelope reads), `IdPService`, the issuer file (IP-13),
 `symbolon-admin idp-clear`. `internal/idpflow`: the loopback flow (IP-5…IP-8). `internal/directory`: the SCIM client
 and the list source (DS-3, DS-4). CLI: `symbolon org idp login|status|reset`, `symbolon org directory`, the policy
 key in `org propose <org> policy idp=…`.

@@ -204,6 +204,12 @@ func TestRule_IP_PolicyDowngrade(t *testing.T) {
 	n.back.SetIdPIssuers(map[string]*oidc.KeySet{idpIssuer: keys})
 	noErr(t, w.session(alice).SetOrgIdP(n.ctx, org, idpPolicy, 9))
 	w.login(t, alice, "alice")
+	// The honest server never takes the mirror back to an older policy position (IP-15, migration 00026).
+	older := idpPolicy
+	older.Group = ""
+	if err := w.session(alice).SetOrgIdP(n.ctx, org, older, 8); !errors.Is(err, sync.ErrSequence) {
+		t.Fatalf("older position: %v", err)
+	}
 	v, err := alice.e.CreateVault(n.ctx, alice.d, logs.VaultShared, &org)
 	noErr(t, err)
 	noErr(t, alice.e.Grant(n.ctx, alice.d, v, []sync.Share{{Account: acctOf(tm.carol), Role: logs.RoleRead}}))

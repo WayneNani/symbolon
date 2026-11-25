@@ -113,9 +113,9 @@ func (x *device) idpLogin(ctx context.Context, name string, scopes []string, noB
 	if changed {
 		fmtNotice(x.e, "the IdP account differs from the one of the previous login of this device")
 	}
-	if admin {
-		x.linkIdPVaults(ctx, org) // links of vaults that were gated before the login
-	}
+	// Links of the org vaults this device administers that were gated before the login, also for a vault admin
+	// that is no owner or admin of the org (IP-15).
+	x.linkIdPVaults(ctx, org)
 	at := time.Unix(int64(x.e.clock()+v.MaxAge), 0).UTC().Format(time.RFC3339) //nolint:gosec // G115: Unix seconds
 	fmt.Fprintf(x.e.stdout, "IdP login for %s as %s, valid on this device until %s.\n", name, res.Claims.Subject, at)
 	if !enforced {

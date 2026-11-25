@@ -75,6 +75,8 @@ export default defineConfig(({ mode }) => ({
     // Keep the workstation responsive: a small thread pool (docs/engineering.md, "Local resource limits").
     pool: 'threads',
     maxWorkers: 4,
+    // The axe checks run several seconds under coverage on a busy machine or a shared CI runner (default 5 s).
+    testTimeout: 15_000,
     restoreMocks: true,
     coverage: {
       provider: 'v8',

@@ -50,6 +50,15 @@ muss man zurücktippen (drei Versuche); erst dann wird etwas beim Server gespeic
 Autorität über das Konto: Blatt sicher aufbewahren. Einen FIDO2-Security-Key als Passkey fügt `symbolon passkey add`
 hinzu (siehe [Security-Keys](#security-keys-fido2-spec-05-21)).
 
+**RP-ID der Passkeys (spec/02 §13).** `init` legt auch fest, zu welcher Domain die Passkeys des Kontos gehören:
+Standard `symbolon.tools`, bei einer privaten Installation mit eigener RP-ID `--rp-id passkey.example.org` (muss
+`SYMBOLON_RP_ID` des Servers entsprechen, [betrieb.md](betrieb.md#rp-id-der-passkeys)). Die RP-ID gilt für das Konto
+für immer und steht als `Passkey RP ID:` mit auf dem Blatt; `symbolon status` zeigt sie. Die CLI übernimmt sie nie vom
+Server: Nennt der Server eine andere, bricht `passkey add` bzw. `unlock --key` ab („the server uses …, this account
+…“), bevor der Key berührt wird. Gekoppelte Geräte bekommen sie vom koppelnden Gerät. Ohne Kopplung (`recover`,
+`unlock --key`, `emergency combine`) gibt man sie mit `--rp-id` an; ein anderes Gerät, das bestätigt
+(`confirm --accept`), übergibt danach die RP-ID des Kontos.
+
 **Weiteres Gerät koppeln (05 §3):**
 
 ```sh
@@ -65,7 +74,7 @@ Gerät koppeln. Ein gekoppeltes Gerät ist sofort bestätigt.
 **Wiederherstellung mit einem Recovery-Code (05 §4):**
 
 ```sh
-symbolon recover --server https://vault.example.org --account alice
+symbolon recover --server https://vault.example.org --account alice [--rp-id passkey.example.org]
 ```
 
 Zeigt den Konto-Fingerabdruck zum Vergleich mit dem Blatt und fragt dann nach dem Code. Das neue Gerät ist
@@ -83,7 +92,7 @@ Restrisiko (Fork durch eine später entfernte Autorität, spec 05 CF-5): nur bes
 ### Security-Keys (FIDO2, spec 05 §2.1)
 
 Ein FIDO2-Security-Key mit `hmac-secret` (z. B. YubiKey 5, Nitrokey 3, SoloKey 2, Token2) wird zu einer
-Passkey-Autorität des Kontos (RP-ID `symbolon.tools`). Die CLI spricht CTAP2 direkt über USB (`/dev/hidraw*`, eigene
+Passkey-Autorität des Kontos (für die RP-ID des Kontos, Standard `symbolon.tools`; `passkey add` nennt sie). Die CLI spricht CTAP2 direkt über USB (`/dev/hidraw*`, eigene
 Go-Implementierung, kein `libfido2`, kein Browser). Der Key braucht eine **PIN** oder einen Fingerabdruck; ohne
 beides lehnt die CLI ihn ab (die PIN setzt man mit dem Werkzeug des Herstellers, etwa `ykman fido access change-pin`).
 
@@ -91,6 +100,7 @@ beides lehnt die CLI ihn ab (die PIN setzt man mit dem Werkzeug des Herstellers,
 symbolon passkey keys                     # angeschlossene Keys: Versionen, PIN/Fingerabdruck, hmac-secret
 symbolon passkey add --name "YubiKey blau" # auf einem bestätigten Gerät; genau ein Key angeschlossen
 symbolon unlock --key --server https://vault.example.org --account alice --name laptop2   # neues Gerät
+symbolon unlock --key --server https://vault.example.org --account alice --rp-id passkey.example.org   # eigene RP-ID
 ```
 
 - `passkey add` fragt die PIN einmal (ohne Echo) und verlangt **zwei Berührungen**: Registrierung und die erste

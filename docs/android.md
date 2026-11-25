@@ -100,6 +100,26 @@ Größen (Stand AP 3.4): `.aar` 14 MiB (je ABI etwa 13 MiB `libgojni.so`), Relea
 Reproduzierbarkeit: Der Go-Teil ist ohne Pfade, Build-Id und VCS-Stempel gebaut und das Archiv ohne Zeitstempel;
 die APKs sind unsigniert. Ein bitgenauer Vergleich zweier Builds ist noch nicht automatisiert (OI-90).
 
+### Eigene RP-ID
+
+Die Android-App nutzt Passkeys noch nicht (sie entsperrt mit dem Keystore, der Passkey-Anbieter fehlt, OI-86), und
+das Paket enthält keine RP-ID. Gekoppelt in ein Konto mit eigener RP-ID übernimmt der Kern sie aus dem
+Übergabepaket (spec/07 HO-5) wie jedes andere Gerät. Sobald die App Passkeys über den Credential Manager anfragt,
+gilt (spec/02 §13):
+
+- Der Credential Manager gibt eine Passkey-Anfrage für eine RP-ID nur frei, wenn
+  `https://<RP-ID>/.well-known/assetlinks.json` das Paket **und** das SHA-256 seines Signaturzertifikats nennt. Die
+  offiziellen Builds stehen nur in der Datei von `symbolon.tools`.
+- Für eine eigene RP-ID braucht es darum einen **eigenen Build**: eigener `applicationId` (z. B.
+  `org.example.symbolon` in `android/app/build.gradle.kts`), signiert mit einem eigenen Schlüssel (die APKs aus
+  `make android-app` sind unsigniert; `apksigner sign --ks …` mit einem eigenen Keystore). Den Fingerabdruck zeigt
+  `apksigner verify --print-certs app-release.apk` (`SHA-256 digest`).
+- `assetlinks.json` auf dem RP-ID-Host nennt Paket und Fingerabdruck ([betrieb.md](betrieb.md#eigene-rp-id)).
+- Der Server braucht die Android-Origin des eigenen Builds:
+  `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS=android:apk-key-hash:<base64url ohne Auffüllung des SHA-256 des Zertifikats>`.
+- Ein Build mit eigenem Paketnamen ist für Android eine andere App: Daten der offiziellen App gehen nicht über; das
+  Gerät wird neu gekoppelt.
+
 ### Abhängigkeiten
 
 Nur aus Googles Maven-Repository und Maven Central, jede mit SHA-256 in `gradle/verification-metadata.xml` (403

@@ -243,11 +243,21 @@ Ein einziger Vorgang mit dem Passkey erledigt zwei Dinge:
 Der Server speichert nur öffentliche Daten und Umschläge. Tauscht er etwas aus, passt das abgeleitete Bündel nicht
 zum Log oder der Umschlag öffnet nicht; es entsteht kein Leck.
 
-**Feste RP-ID `symbolon.tools`** (Review H5). Alle Passkeys gehören zu dieser Domain, egal unter welcher Domain der
-eigene Server läuft. Apps und Desktop nutzen die Passkey-APIs der Plattform. Jeder selbst gehostete Server prüft die
-Assertion mit dem gespeicherten öffentlichen Schlüssel. Die Domain liefert nur die beiden Zuordnungsdateien für Apple
-und Android und **kein HTML**. Grund: Wer die Domain kontrolliert, könnte sonst eine Seite bauen, die PRF-Werte
-abfragt.
+**RP-ID: Standard `symbolon.tools`, wahlweise eine eigene pro Installation** (Review H5, Entscheidung 2026-11-25).
+Ohne weitere Angabe gehören alle Passkeys zu `symbolon.tools`, egal unter welcher Domain der eigene Server läuft. Apps
+und Desktop nutzen die Passkey-APIs der Plattform. Jeder selbst gehostete Server prüft die Assertion mit dem
+gespeicherten öffentlichen Schlüssel. Die Domain liefert nur die beiden Zuordnungsdateien für Apple und Android und
+**kein HTML**. Grund: Wer die Domain kontrolliert, könnte sonst eine Seite bauen, die PRF-Werte abfragt. Bei der
+Standard-RP-ID ist das nicht der Betreiber des Servers.
+
+Eine private Installation kann eine **eigene RP-ID** nutzen, etwa `passkey.example.org`. Sie wird beim Anlegen des
+Kontos gewählt (`symbolon init --rp-id`) und gilt für das Konto für immer. Jeder Client merkt sie sich im
+Client-Zustand und übernimmt sie nie vom Server: Ein Server, der eine andere RP-ID nennt, wird abgewiesen. Neue Geräte
+bekommen sie bei der Kopplung im authentisierten Übergabepaket; bei Wiederherstellung und Security-Key-Entsperrung
+tippt man sie ein (sie steht auf dem Wiederherstellungsblatt). Der Preis: Wer die Domain der eigenen RP-ID
+kontrolliert, also der Betreiber, könnte eine Seite bauen, die PRF-Werte abfragt. Das passt, wenn Betreiber und Nutzer
+dieselbe Person sind. Darum: eigene Subdomain nur für die RP-ID, nie die nackte Domain, kein HTML, DNSSEC und CAA
+(spec/02 §13, [betrieb.md](betrieb.md)).
 
 **Lücke:** Nicht jeder Authenticator kann PRF. Apple, Google und Hardware-Keys mit `hmac-secret` können es, bei
 Windows Hello und einzelnen Browsern ist es noch uneinheitlich. Ohne PRF dient der Passkey nur der Anmeldung; der
@@ -723,7 +733,7 @@ Prüfung von Rollen und Signaturen. Die Oberflächen sind dünn und sehen nur fe
   - Die Desktop-App prüft die Herkunft der Erweiterung: Manifest mit festen Erweiterungs-IDs und Signaturprüfung des
     aufrufenden Browsers, wo das Betriebssystem es erlaubt.
 - **Passkeys und PRF im Browser** gehen ohne Web-Tresor ohnehin nicht direkt. Die Anmeldung per Passkey übernimmt die
-  Desktop-App über die Plattform-APIs mit der festen RP-ID `symbolon.tools` (5.1, 9.5).
+  Desktop-App über die Plattform-APIs mit der RP-ID des Kontos, Standard `symbolon.tools` (5.1, 9.5).
 - **Passkey-Anbieter in der Erweiterung** (Passkeys fremder Seiten speichern und ausfüllen) kommt erst nach 1.0 und
   nur für Linux. Auf macOS, Windows, iOS und Android kommen zuerst die Anbieter-Schnittstellen der Betriebssysteme.
 - **Keine eigene Admin-Weboberfläche.** Die Admin-Funktionen (Einladungen, Mitglieder, Gruppen, Rollen, Richtlinien,
@@ -791,7 +801,7 @@ Flutter bringen hier nichts, nur zusätzliche Lieferkette.
 Go, eine Binärdatei. Funktionen (Bedienung: `docs/cli.md`):
 - Konto: `init` (mit Recovery-Codes), Kopplung per eingetipptem Code (`pair`, `pair --accept`), `recover`,
   Kopf-Bestätigung (`confirm`), `devices` (Entfernen mit Rotation), `status`. Security-Key mit `hmac-secret` über
-  CTAP2 (eigene Go-Implementierung, RP-ID `symbolon.tools`): `passkey add`, `unlock --key`; keine Übergabe an den
+  CTAP2 (eigene Go-Implementierung, RP-ID des Kontos): `passkey add`, `unlock --key`; keine Übergabe an den
   Browser.
 - Einträge: `item add|get|list|edit|rm`, `totp`
 - Secrets: `vault create|list`, `run`, `read`, `inject`; Ändern über `item edit --vault`
@@ -801,7 +811,7 @@ Go, eine Binärdatei. Funktionen (Bedienung: `docs/cli.md`):
 ### 9.5 Plattformen und Passkey-PRF
 
 Die Angaben sind vorläufig und werden in Phase 0 auf echten Geräten geprüft (PRF-Matrix, nativer RP-ID-Spike). Alle
-Passkeys nutzen die RP-ID `symbolon.tools`.
+Passkeys nutzen die RP-ID des Kontos, standardmäßig `symbolon.tools`.
 
 | Plattform | Anmeldung und Entschlüsseln | Schlüssel im Gerät | Autofill |
 |---|---|---|---|

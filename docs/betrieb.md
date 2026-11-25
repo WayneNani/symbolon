@@ -87,20 +87,76 @@ installiert und läuft getrennt vom Server (konzept §1.1):
 Broker, `symbolon-eso` und `symbolon-proxy` sind Maschinen bzw. Clients eines Kontos; für den Server sind sie normale
 Clients, er braucht dafür keine Einstellung.
 
-## RP-ID `symbolon.tools`
+## RP-ID der Passkeys
 
-Alle Passkeys nutzen die feste RP-ID **`symbolon.tools`**, egal unter welcher Domain der eigene Server läuft
-(spec/02 §13, Review H5).
+Passkeys gehören zu einer **RP-ID** (spec/02 §13). Standard ist **`symbolon.tools`**, egal unter welcher Domain der
+eigene Server läuft (Review H5). Eine private Installation kann eine eigene RP-ID nutzen (Entscheidung 2026-11-25).
 
 - `SYMBOLON_ORIGIN` ist der **eigene** Server (`https://vault.example.org`). Er wird in jede Anmeldesignatur
   gebunden und hat mit WebAuthn nichts zu tun.
-- `SYMBOLON_WEBAUTHN_ORIGINS` bleibt beim Standard `https://symbolon.tools`. Die eigene Domain gehört **nicht**
-  hinein: Die Assertion wird für `rpIdHash = SHA-256("symbolon.tools")` geprüft, eine andere Origin passt nie dazu.
-  `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS` nimmt die Android-Origins (`android:apk-key-hash:…`) der offiziellen Builds auf.
-- Wer selbst hostet, betreibt unter `symbolon.tools` nichts. Die Domain gehört dem Projekt, liefert nur
-  `/.well-known/apple-app-site-association` und `/.well-known/assetlinks.json` und kein HTML (DNSSEC, CAA).
-- Folge (spec/00): Wer `symbolon.tools` kontrolliert, könnte eine Seite bauen, die PRF-Werte abfragt. Darum ist
-  die Domain ein Owner-Asset mit Hardware-Key-geschütztem Registrar- und DNS-Zugang.
+- `SYMBOLON_RP_ID` ist die RP-ID dieser Installation, Standard `symbolon.tools`. Erlaubt ist ein Hostname in
+  Kleinbuchstaben mit mindestens zwei Labels, ohne Schema, Port und Pfad und keine IP-Adresse; sonst startet der
+  Server nicht. Das Log zeigt sie beim Start (`listening … rp_id=…`).
+- `SYMBOLON_WEBAUTHN_ORIGINS` ist standardmäßig `https://<SYMBOLON_RP_ID>` und bleibt meist leer. Die Domain des
+  Servers gehört **nicht** hinein: Die Assertion wird für `rpIdHash = SHA-256(RP-ID)` geprüft.
+  `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS` nimmt die Android-Origins (`android:apk-key-hash:…`) der App-Builds auf, die sich
+  anmelden dürfen: bei `symbolon.tools` die offiziellen, bei einer eigenen RP-ID der eigene Build
+  ([android.md](android.md#eigene-rp-id)).
+- Die RP-ID gehört zum **Konto**: Jede Person legt ihr Konto mit derselben RP-ID an (`symbolon init --rp-id
+  passkey.example.org`, [handbuch.md](handbuch.md)). Clients merken sie sich und übernehmen sie nie vom Server. Ein
+  Server mit einer anderen RP-ID wird abgewiesen („the server uses …, this account …“). Die RP-ID einer laufenden
+  Installation darum **nicht ändern**: Bestehende Passkeys gehören zur alten, und die Clients verweigern dann jede
+  Passkey-Zeremonie.
+
+### Standard `symbolon.tools`
+
+Wer selbst hostet, betreibt unter `symbolon.tools` nichts. Die Domain gehört dem Projekt, liefert nur
+`/.well-known/apple-app-site-association` und `/.well-known/assetlinks.json` und kein HTML (DNSSEC, CAA). Folge
+(spec/00): Wer `symbolon.tools` kontrolliert, könnte eine Seite bauen, die PRF-Werte abfragt. Darum ist die Domain ein
+Owner-Asset mit Hardware-Key-geschütztem Registrar- und DNS-Zugang. Der Betreiber des eigenen Servers kontrolliert sie
+nicht.
+
+### Eigene RP-ID
+
+**Preis zuerst:** Wer die Domain der RP-ID kontrolliert, kann eine Seite bauen, die vom Authenticator PRF-Werte und
+damit die Tresorschlüssel abfragt, sobald jemand dort einen Passkey-Dialog bestätigt. Bei einer eigenen RP-ID ist das
+der Betreiber. Das passt für eine private Installation (Betreiber und Nutzer sind dieselbe Person) oder wenn alle
+Nutzer dem Betreiber ohnehin DNS und Hosting anvertrauen; gegen einen bösartigen Betreiber eines geteilten Servers
+schützt es nicht (spec/00, bekannte Grenzen).
+
+Einrichtung, Beispiel `passkey.example.org`:
+
+1. **Eigene Subdomain nur für die RP-ID**, nie die nackte Domain `example.org`. Eine Seite auf `cloud.example.org`
+   (etwa eine Nextcloud mit einer XSS-Lücke) darf `example.org` als RP-ID beanspruchen, aber nicht die
+   Geschwister-Subdomain `passkey.example.org`.
+2. Der Host liefert nur `/.well-known/assetlinks.json` (später `/.well-known/apple-app-site-association`) und **kein
+   HTML**, sonst `404`. Beispiel für Caddy:
+   ```
+   passkey.example.org {
+       handle /.well-known/assetlinks.json {
+           root * /srv/passkey
+           file_server
+       }
+       respond 404
+   }
+   ```
+3. `assetlinks.json` nennt den **eigenen** Android-Build: eigener Paketname und SHA-256 des eigenen
+   Signaturzertifikats ([android.md](android.md#eigene-rp-id)):
+   ```json
+   [{"relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+     "target": {"namespace": "android_app", "package_name": "org.example.symbolon",
+                "sha256_cert_fingerprints": ["AA:BB:…"]}}]
+   ```
+4. **DNSSEC** für die Zone und ein **CAA**-Eintrag, der nur die eigene CA erlaubt
+   (`example.org. CAA 0 issue "letsencrypt.org"`).
+5. Server: `SYMBOLON_RP_ID=passkey.example.org`; für den eigenen Android-Build
+   `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS=android:apk-key-hash:<base64url des SHA-256 des Signaturzertifikats>`.
+6. Konten mit `symbolon init --rp-id passkey.example.org` anlegen. Die RP-ID steht auf dem Wiederherstellungsblatt;
+   wer ein Gerät mit Recovery-Code oder Security-Key ohne Kopplung einrichtet, gibt sie mit `--rp-id` an.
+
+iOS und macOS sind noch nicht gebaut. Eine eigene RP-ID braucht dort später einen eigenen Build mit der Associated
+Domain `webcredentials:passkey.example.org` und eine `apple-app-site-association` auf dem RP-ID-Host. Die CLI und die
+Desktop-App unter Linux brauchen nichts davon: Sie sprechen mit Security-Keys direkt (CTAP2).
 
 ## Variante A: Podman Quadlet (empfohlen)
 

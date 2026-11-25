@@ -97,8 +97,9 @@ out/desktop/symbolon-desktop
   Sammlung kein leeres Passwort geben. Sonst gibt es keine Anwesenheitsprüfung mehr (KS-7).
 - **Mit Sicherheitsschlüssel entsperren** (spec/07 KS-9…KS-11, AP 2.3): unter Einstellungen → Sicherheitsschlüssel
   „Angeschlossenen Schlüssel einrichten“ (genau ein FIDO2-Key mit `hmac-secret` und PIN oder Fingerabdruck
-  angeschlossen). Die App legt auf dem Key einen eigenen, nicht auffindbaren Credential an (RP-ID `symbolon.tools`,
-  keine Autorität, der Server erfährt nichts) und legt das Plattform-Secret, umhüllt mit einem aus `hmac-secret`
+  angeschlossen). Die App legt auf dem Key einen eigenen, nicht auffindbaren Credential an (für die RP-ID des
+  Kontos, Standard `symbolon.tools`, die beim Koppeln vom anderen Gerät kommt; keine Autorität, der Server erfährt
+  nichts) und legt das Plattform-Secret, umhüllt mit einem aus `hmac-secret`
   abgeleiteten Schlüssel, im Geräte-Datensatz ab. Der Sperrbildschirm zeigt dann zusätzlich „Mit
   Sicherheitsschlüssel entsperren“: berühren, PIN im Feld der App eingeben (sie geht nur an den Key und wird nicht
   gespeichert). Die Systemanmeldung bleibt daneben möglich; „Entfernen“ löscht die Umhüllung, der Credential bleibt

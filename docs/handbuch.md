@@ -59,11 +59,16 @@ Die CLI fragt nach dem Token, erzeugt den Geräteschlüssel, das Konto-Log und d
 **8 Recovery-Codes** und den **Konto-Fingerabdruck**, genau einmal. Einen Code musst du zurücktippen; erst dann wird
 etwas beim Server gespeichert. Details: [cli.md „Konto und Geräte“](cli.md#konto-und-geräte).
 
+Nutzt deine Installation eine **eigene RP-ID** für Passkeys (der Betreiber sagt es dir, z. B. `passkey.example.org`),
+gib sie beim Anlegen an: `symbolon init … --rp-id passkey.example.org`. Sie gilt für dein Konto für immer und steht auf
+dem Recovery-Blatt. Ohne Angabe gilt `symbolon.tools`. Passt sie nicht zum Server, lehnt die CLI jede
+Passkey-Registrierung ab, statt still umzustellen.
+
 Desktop- und Android-App können noch kein Konto anlegen (OI-75); sie werden danach gekoppelt.
 
 ### 1.2 Recovery-Kit
 
-Das Recovery-Kit ist das Blatt mit den 8 Codes und dem Konto-Fingerabdruck. Es ist dein einziger Weg zurück, wenn du
+Das Recovery-Kit ist das Blatt mit den 8 Codes, dem Konto-Fingerabdruck und der RP-ID der Passkeys. Es ist dein einziger Weg zurück, wenn du
 alle Geräte verlierst. Es gibt keine Wiederherstellung durch den Betreiber, keine Familie und keine Organisation, die
 dein Konto öffnen kann.
 
@@ -105,6 +110,8 @@ symbolon passkey add --name "YubiKey blau"      # auf einem bestätigten Gerät,
 symbolon unlock --key --server https://vault.example.org --account alice --name laptop2   # neues Gerät
 ```
 
+- Die CLI zeigt, für welche Domain (RP-ID) der Passkey gilt. Bei einer eigenen RP-ID gibst du sie auf dem neuen Gerät
+  mit an: `unlock --key … --rp-id passkey.example.org`.
 - Ein so beigetretenes Gerät ist **unbestätigt** (siehe 1.5).
 - Bisher nur über USB unter Linux (NFC, Bluetooth, Handy als Authenticator: OI-231).
 - In der Desktop-App kann ein Security-Key zusätzlich das **Entsperren** übernehmen (Einstellungen →
@@ -118,6 +125,7 @@ Details: [cli.md „Security-Keys“](cli.md#security-keys-fido2-spec-05-21).
 
 ```sh
 symbolon recover --server https://vault.example.org --account alice   # mit einem Recovery-Code
+                                                                      # (eigene RP-ID: --rp-id wie auf dem Blatt)
 symbolon confirm             # auf dem neuen, unbestätigten Gerät: zeigt einen Code
 symbolon confirm --accept    # auf einem anderen, bestätigten Gerät: Code eintippen
 symbolon confirm --history   # nur wenn es kein anderes Gerät mehr gibt

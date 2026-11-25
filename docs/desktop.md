@@ -1,6 +1,6 @@
 # Desktop-App (`symbolon-desktop`)
 
-Stand: AP 2.2 und 2.12 (SSH-Agent), Linux zuerst. Bei Widersprüchen gilt `spec/` (vor allem spec/07 §2.4). Entscheidungen und Begründungen:
+Stand: AP 2.2, 2.12 (SSH-Agent) und 4.3 (Auto-Type), Linux zuerst. Bei Widersprüchen gilt `spec/` (vor allem spec/07 §2.4). Entscheidungen und Begründungen:
 [entscheidungen.md](entscheidungen.md) (2026-11-23, AP 2.2).
 
 Die Desktop-App ist der Go-Kern mit der gemeinsamen React-Oberfläche aus `ui/` in der Webview des Systems
@@ -17,6 +17,7 @@ CLI) verbunden.
 | `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch |
 | `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` und IPC-Filter (`guard_linux.c`, `guard_linux.go`, cgo) |
 | `desktop/internal/dbusapi` | D-Bus: Secret Service (`keystore.SecretAPI`) und logind (Bildschirmsperre, Ruhezustand) |
+| `desktop/internal/portal`, `desktop/autotype_linux.go`, `core/autotype`, `internal/vaultapp/autotype.go` | Auto-Type (spec/25): Client des XDG-RemoteDesktop-Portals, Fenster und Fokus der App, Sequenzen und Lauf |
 | `desktop/internal/shell` | Header des Asset-Servers (CSP mit `frame-ancestors 'none'`), Prüfung des eingebetteten UI-Bündels, Regel des IPC-Filters (`AllowMessage`) |
 | `ui/desktop.html`, `ui/src/entries/desktop.tsx`, `ui/src/backend/wails.ts` | Einstieg der App und `WailsBackend` (ruft `window.go.vaultapp.Bindings.<Methode>`) |
 
@@ -58,7 +59,7 @@ Ein Binary ohne UI-Bündel (nur der Platzhalter `desktop/frontend/dist/.gitkeep`
 
 Tests der Logik laufen mit den normalen Gates des Hauptmoduls (`make test`, `make race`, `make condcov` mit
 `internal/keystore` und `internal/vaultapp` bei ≥ 95 %). Die Pakete des Moduls `desktop/` ohne GTK prüft
-`make desktop-condcov` (gobco ≥ 95 % für `internal/dbusapi` und `internal/shell`); `make desktop-check` führt
+`make desktop-condcov` (gobco ≥ 95 % für `internal/dbusapi`, `internal/portal` und `internal/shell`); `make desktop-check` führt
 `go vet` und die Tests des Moduls aus (mit GTK-Headern und `dbus-daemon`). Die Golden-Datei der Binding-Oberfläche liegt in
 `internal/vaultapp/testdata/bindings.golden`; die Methodenliste, die das UI liest, in
 `ui/src/backend/desktop-methods.json`. Eine Änderung der Oberfläche: `go test ./internal/vaultapp -run Golden -update`
@@ -147,6 +148,46 @@ Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon/browser.sock` f
 `docs/extension.md`). Kopplungen bestätigst du im Dialog der App mit dem Code aus der Erweiterung; die Seitenleiste
 „Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie. Jede Sperre der App beendet alle
 Verbindungen der Erweiterungen.
+
+## Auto-Type (AP 4.3, spec/25)
+
+Auto-Type tippt Benutzername, Passwort oder TOTP-Code eines Eintrags in ein **anderes Programm** (einen
+Anmeldedialog, ein Terminal, einen Remote-Desktop-Client), wo die Browser-Erweiterung nicht hinkommt. Es ist aus,
+bis du es unter Einstellungen → „Auto-Type in andere Programme" einschaltest; die Einstellung gilt nur für dieses
+Gerät.
+
+- **So geht es:** In einem Login-Eintrag „In das vorige Fenster tippen" klicken. Symbolon minimiert sich, das
+  vorher benutzte Fenster bekommt den Fokus, nach 3 s tippt die App die Sequenz. In der Zeit kannst du ein anderes
+  Fenster anklicken; zurück zu Symbolon bricht ab, ebenso „Abbrechen" und jede Sperre. Hat Symbolon selbst den
+  Fokus, tippt die App nichts. Die Zwischenablage wird nicht benutzt.
+- **Sequenz:** Standard `{USERNAME}{TAB}{PASSWORD}{ENTER}`, pro Eintrag änderbar, nur auf diesem Gerät gespeichert
+  (verschlüsselt unter K_state, Datei `autotype`). Erlaubt sind nur `{USERNAME}`, `{PASSWORD}`, `{TOTP}`, `{TAB}`,
+  `{ENTER}` und `{DELAY:ms}` (1–5000 ms, zusammen höchstens 10 s), höchstens 32 Teile, kein freier Text, keine
+  Befehle oder Tastenkombinationen. Werte mit Zeilenumbrüchen oder anderen Steuerzeichen tippt die App nicht (sie
+  würden Enter oder Tab drücken).
+- **Zustimmung (Wayland-Portal):** Die App tippt über das XDG-Portal `org.freedesktop.portal.RemoteDesktop`
+  (`NotifyKeyboardKeysym`). Beim ersten Tippen nach dem Entsperren zeigt das System einen **eigenen Dialog**, ob
+  Symbolon die Tastatur steuern darf (Wortlaut je nach Desktop). Die App verlangt nur die Tastatur, kein Bild, und
+  speichert keine Erlaubnis (kein Restore-Token). Die Erlaubnis endet mit dem Sperren, beim Ausschalten und 10
+  Minuten nach dem letzten Tippen; danach fragt das System wieder. Erscheint der Dialog, ohne dass du gerade auf
+  Auto-Type geklickt hast, kommt er nicht von Symbolon: ablehnen.
+- **Grenzen:**
+  - Nur in einer **Wayland-Sitzung** mit dem Portal (GNOME, KDE). Unter X11 kann jedes Programm die getippten
+    Zeichen mitlesen; dort gibt es kein Auto-Type (OI-260). Sway, Hyprland und andere wlroots-Desktops haben kein
+    RemoteDesktop-Portal (OI-263).
+  - Symbolon sieht nicht, **welches** Fenster den Fokus hat (Wayland verrät das keinem Programm, OI-264). Es prüft
+    nur, dass es selbst ihn nicht hat; dass ein anderes Programm sich den Fokus nimmt, verhindert der Compositor.
+  - Programme unter **XWayland** (X11-Programme in einer Wayland-Sitzung) bekommen die Tasten über den X-Server; dort
+    können andere X11-Programme mitlesen.
+  - Zeichen, die das aktive Tastaturlayout nicht erzeugen kann, lässt der Compositor eventuell weg; das sieht die
+    App nicht. Gedrückt gehaltene Modifier wirken mit.
+  - Ein eingeschleustes Skript in der Webview kann, solange eine Portal-Sitzung offen ist, Läufe starten (mit dem
+    Limit von 60 Werten pro Minute und sichtbar minimiertem Fenster); deshalb ist Auto-Type aus, bis du es
+    einschaltest, und die Erlaubnis kurzlebig.
+  - Kein globales Tastenkürzel (OI-261), kein macOS und Windows (OI-262). Kein `uinput` (bräuchte Root oder eine
+    udev-Regel, die **jedem** Programm erlaubt, Tastaturen anzulegen), kein libei (ein weiteres Binärprotokoll ohne
+    Gewinn), kein XTest.
+- **Flatpak:** Das Portal ist aus der Sandbox erreichbar; das Manifest braucht keine weitere Freigabe.
 
 ## Einstellungen (OI-75)
 
@@ -287,6 +328,15 @@ Linux-Desktop mit GNOME-Schlüsselbund:
    Mit einem YubiKey Bio entfällt die PIN (Fingerabdruck). „Entfernen“: nach dem Sperren nur noch die
    Systemanmeldung.
 
+10. Auto-Type (GNOME und KDE, Wayland): Einstellungen → Auto-Type einschalten. Einen Login-Eintrag öffnen, vorher
+    ein Textfeld in einem anderen Programm (z. B. gedit, ein Terminal mit `cat`) fokussieren, dann „In das vorige
+    Fenster tippen": Das System fragt in seinem Dialog nach der Tastatur (nur Tastatur, kein Bildschirm); nach
+    „Erlauben" minimiert sich Symbolon, nach 3 s erscheinen Benutzername, Tab, Passwort, Enter im anderen Programm.
+    Zweiter Lauf ohne Dialog. Ablehnen im Dialog: Meldung „nicht erlaubt", nichts getippt. Während des Countdowns
+    Symbolon wieder anklicken: „Symbolon hatte den Fokus", nichts getippt. Sperren (Strg+L) während des Tippens einer
+    langen Sequenz mit `{DELAY:5000}`: Abbruch; danach fragt das System wieder. Umlaute und `€` in einem Passwort
+    mit deutschem Layout prüfen. Unter X11 und unter Sway zeigt die Einstellung den Grund, warum es nicht geht.
+
 ## Offene Punkte
 
 OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-73 (gemeinsame
@@ -296,4 +346,5 @@ Wiederherstellung, neue Wiederherstellungscodes, Warnungen), OI-76 (Pakete), OI-
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux; macOS
 und Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
 OI-121 (macOS), OI-122 (Bestätigung mit Plattform-Anwesenheit), OI-123 (Namensräume, Ziele in der App), OI-124
-(End-to-End-Test im Container).
+(End-to-End-Test im Container). Auto-Type (AP 4.3): OI-260 (X11), OI-261 (globales Tastenkürzel), OI-262 (macOS und
+Windows), OI-263 (Unterschiede der Portale, wlroots), OI-264 (Zielfenster unter Wayland).

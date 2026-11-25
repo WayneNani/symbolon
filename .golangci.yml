@@ -51,9 +51,10 @@ linters:
             - pkg: golang.org/x/crypto/salsa20
               desc: "stream ciphers only via core/crypto (KDBX 3.1 inner stream)"
         # RSA and ECDSA exist only for SSH keys (spec/09, S3) in production code; tests build WebAuthn attestations
-        # and TLS certificates with them.
+        # and TLS certificates with them, and the software security key of the tests (internal/ctap/ctaptest, never
+        # imported by production code) signs its assertions with ES256.
         rsa-ecdsa-only-in-core-crypto:
-          files: ["$all", "!**/core/crypto/**", "!$test"]
+          files: ["$all", "!**/core/crypto/**", "!$test", "!**/internal/ctap/ctaptest/**"]
           deny:
             - pkg: crypto/rsa
               desc: "RSA (SSH keys) only via core/crypto (spec/09, S3)"
@@ -72,6 +73,11 @@ linters:
           deny:
             - pkg: golang.org/x/crypto/ssh/agent
               desc: "use core/sshagent (spec/09, S3)"
+        ctaptest-only-in-tests:
+          files: ["$all", "!$test", "!**/internal/ctap/ctaptest/**"]
+          deny:
+            - pkg: github.com/WayneNani/symbolon/internal/ctap/ctaptest
+              desc: "the software security key is for tests only"
         forge-only-for-vectors:
           files: ["$all", "!**/internal/testvectors/**", "!**/core/crypto/**"]
           deny:

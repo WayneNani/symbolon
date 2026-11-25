@@ -47,7 +47,8 @@ symbolon init --server https://vault.example.org --handle alice --name laptop
 Fragt nach dem Einladungs-Token des Betreibers, legt Geräte-Autorität, Konto-Log, persönlichen Tresor und
 **8 Recovery-Codes** an und zeigt die Codes **genau einmal** zusammen mit dem Konto-Fingerabdruck. Einen der Codes
 muss man zurücktippen (drei Versuche); erst dann wird etwas beim Server gespeichert. Jeder Code ist allein eine volle
-Autorität über das Konto: Blatt sicher aufbewahren. Passkeys bzw. Security-Keys (`libfido2`) kommen später.
+Autorität über das Konto: Blatt sicher aufbewahren. Einen FIDO2-Security-Key als Passkey fügt `symbolon passkey add`
+hinzu (siehe [Security-Keys](#security-keys-fido2-spec-05-21)).
 
 **Weiteres Gerät koppeln (05 §3):**
 
@@ -78,6 +79,50 @@ symbolon confirm --history  # ohne anderes Gerät: die ganze Autoritäten-Histor
 
 Nach der Bestätigung entfernt das Gerät den benutzten Code und rotiert die Kontoschlüssel. Bei `--history` bleibt ein
 Restrisiko (Fork durch eine später entfernte Autorität, spec 05 CF-5): nur bestätigen, wenn man jeden Eintrag kennt.
+
+### Security-Keys (FIDO2, spec 05 §2.1)
+
+Ein FIDO2-Security-Key mit `hmac-secret` (z. B. YubiKey 5, Nitrokey 3, SoloKey 2, Token2) wird zu einer
+Passkey-Autorität des Kontos (RP-ID `symbolon.tools`). Die CLI spricht CTAP2 direkt über USB (`/dev/hidraw*`, eigene
+Go-Implementierung, kein `libfido2`, kein Browser). Der Key braucht eine **PIN** oder einen Fingerabdruck; ohne
+beides lehnt die CLI ihn ab (die PIN setzt man mit dem Werkzeug des Herstellers, etwa `ykman fido access change-pin`).
+
+```sh
+symbolon passkey keys                     # angeschlossene Keys: Versionen, PIN/Fingerabdruck, hmac-secret
+symbolon passkey add --name "YubiKey blau" # auf einem bestätigten Gerät; genau ein Key angeschlossen
+symbolon unlock --key --server https://vault.example.org --account alice --name laptop2   # neues Gerät
+```
+
+- `passkey add` fragt die PIN einmal (ohne Echo) und verlangt **zwei Berührungen**: Registrierung und die erste
+  Auswertung von `hmac-secret`. Der Server bekommt nur den öffentlichen Schlüssel (Attestierung `none`, ohne Modell);
+  das Ergebnis von `hmac-secret` verlässt das Gerät nie. Danach steht der Key in `symbolon devices` als `passkey`.
+- `unlock --key` meldet ein neues Gerät mit dem Key an (eine Berührung, PIN) und leitet daraus die Passkey-Autorität
+  ab. Das Gerät ist danach **unbestätigt** wie nach einer Wiederherstellung: `symbolon confirm` hier und
+  `symbolon confirm --accept` auf einem anderen Gerät (oder `confirm --history`).
+- Die PIN wird nie gespeichert; die CLI zeigt die verbleibenden Versuche. Nach drei falschen PINs in Folge muss der
+  Key abgezogen und wieder eingesteckt werden, nach acht ist er gesperrt (nur ein Reset hilft, der alle Credentials
+  löscht).
+- Unter Linux braucht der Nutzer Lese- und Schreibrechte auf `/dev/hidraw*` des Keys. Aktuelles systemd gibt sie dem
+  angemeldeten Nutzer für FIDO-Geräte (`uaccess`); sonst die udev-Regel des Herstellers
+  (`70-u2f.rules` aus `libfido2` bzw. `libu2f-udev`). In Toolbox/Distrobox muss `/dev/hidraw*` im Container
+  sichtbar sein. macOS und Windows: noch nicht (OI-230), dort bleibt die Kopplung.
+- Entfernen: `symbolon devices rm <id>` wie jede Autorität (Rotation; der Server löscht das Credential).
+
+**Manueller Test mit einem echten Key (z. B. YubiKey 5 mit PIN):**
+
+1. Key anstecken, `symbolon passkey keys`: Zeile mit `FIDO_2_0`/`FIDO_2_1`, `user verification: PIN`, `usable`.
+   Ohne Zeile: Rechte auf `/dev/hidraw*` prüfen (`ls -l /dev/hidraw*`, `getfacl`).
+2. Auf einem bestätigten Gerät `symbolon passkey add --name yubi`: PIN eingeben, zweimal berühren, wenn die CLI
+   `Touch the security key.` meldet. Erwartet: `Passkey … ("yubi") added`, in `symbolon devices` eine Zeile `passkey`.
+3. Denselben Key nochmal registrieren: `this security key is already registered`.
+4. In einem leeren Verzeichnis (`SYMBOLON_HOME=$(mktemp -d)`) `symbolon unlock --key --server … --account …`:
+   Konto-Fingerabdruck wie bei `symbolon status` des alten Geräts, `UNCONFIRMED`; `symbolon item list` liest.
+5. Falsche PIN eingeben: die CLI fragt erneut und zeigt die Restversuche (Zähler im Key sinkt, `ykman fido info`);
+   Abbruch mit Ctrl-C während des Wartens auf die Berührung: der Key hört auf zu blinken.
+6. Einen zweiten, nicht registrierten Key allein anstecken: `unlock --key` meldet `no connected security key holds a
+   credential of this account`.
+7. Mit Fingerabdruck-Key (YubiKey Bio): kein PIN-Prompt, der Fingerabdruck ersetzt ihn.
+8. `symbolon confirm` auf dem neuen und `confirm --accept` auf dem alten Gerät; danach schreibt das neue Gerät.
 
 **Geräte und Codes verwalten:**
 
@@ -771,7 +816,8 @@ Neues“ brächte ihr nichts. Benachrichtigungen ohne Inhalt gibt es nur in den 
   auch gegen den echten Server (`core/client`, Ende-zu-Ende-Tests in `server/internal/e2e`, auch fürs Teilen).
 - **Teilen:** Admins einer Organisation (Quorum) und Gruppen-Manager gibt es noch nicht (OI-43); Maschinen nur in
   Tresoren, in die allein der Eigentümer schreibt (OI-42).
-- **Schlüsselspeicher:** siehe oben; kein Passkey, kein Security-Key.
+- **Schlüsselspeicher:** siehe oben. Security-Keys melden ein Gerät an (`unlock --key`), schützen aber nicht das
+  Plattformgeheimnis der CLI; Security-Keys nur über USB unter Linux (NFC, BLE, hybrid: OI-231).
 - **Fork des Konto-Logs:** siehe [Fork des Konto-Logs](#fork-des-konto-logs-03-fr-4-fr-5). Eine Auflösung mit
   einem Recovery-Code schreiben (05 §5) kann die CLI noch nicht (OI-66).
 - **Fork eines Tresor- oder Org-Logs:** auflösen kann nur ein Admin, dessen Gerät den verlassenen Zweig hält; ein

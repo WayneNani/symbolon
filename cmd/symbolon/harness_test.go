@@ -461,6 +461,7 @@ func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 			return nil
 		},
 		net:    memConnector{c.w},
+		fido:   keysOf(c.w),
 		hidden: func(e *env, prompt string) (string, error) { return readLine(e.reader()) },
 		exec: func(_ context.Context, _ *env, name string, args, environ []string) (int, error) {
 			c.w.execs = append(c.w.execs, execCall{name, args, environ})

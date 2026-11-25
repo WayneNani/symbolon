@@ -33,6 +33,7 @@ specification in `spec/`.
 | `internal/sshlocal` | Device-local files of the SSH agent (spec/09 SA-7, SA-20, spec/07 CS-11) and the key of a setting, shared by the CLI and the desktop app (gobco ≥ 95 %) |
 | `internal/devicelayer` | Account maintenance shared by the CLI and the desktop app (OI-73): rotation journal, upload with server-side revocation, pending rotation, re-anchoring, the relay guard of approvals (gobco ≥ 95 %) |
 | `internal/pwned` | Client of the Pwned Passwords range API (spec/10 §5.1, HE-16, HE-17), shared by the CLI and the desktop app: one host over HTTPS, no proxy, no redirects, only the prefix (gobco ≥ 95 %) |
+| `internal/ctap` | CTAP2 client of the native clients (spec/05 §2.1): CTAPHID over hidraw (Linux), FIDO report descriptors, the CTAP2 commands with limits on everything the key sends, user verification with built-in UV or a PIN token (protocols 1 and 2; primitives in `core/crypto/ctap.go`), registration and assertion with `hmac-secret`, the WebAuthn client data and responses for RP ID `symbolon.tools`; pure Go instead of `libfido2` (docs/entscheidungen.md); `internal/ctap/hidraw` opens the keys under `/dev/hidraw*` (Linux, the only platform code); `internal/ctap/ctaptest` is the software security key of the tests (gobco ≥ 95 % for `internal/ctap`) |
 | `internal/eso`, `cmd/symbolon-eso` | Kubernetes provider (spec/21): a machine behind the External Secrets Operator's webhook provider: seed and writable state, the single endpoint with bearer token, allow-list and strict references, the machine source with cache fallback, TLS, loopback health (gobco ≥ 95 %); image and manifests in `packaging/kubernetes/` |
 | `internal/nmhost` | Native-messaging host of the extension (`cmd/symbolon-nm`, spec/14 §2): framing with limits, schema check of both directions, relay to the app's socket (gobco ≥ 95 %) |
 | `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
@@ -60,7 +61,9 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
   dependency of `internal/agentsock/sysdep` (`SO_PEERCRED`/`getpeereid`, `PR_SET_DUMPABLE` and
   `RLIMIT_CORE` of the SSH agent, spec/09 SA-10, SA-21) and `internal/sandbox` (namespaces, Landlock, capabilities
   and rlimits of the import worker, spec/11 IE-2) only; `golang.org/x/crypto/ssh` is used only in `core/crypto`
-  and `golang.org/x/crypto/ssh/agent` nowhere (depguard).
+  and `golang.org/x/crypto/ssh/agent` nowhere (depguard). `github.com/fxamacker/cbor/v2` is used directly only by
+  `core/cbor` and, for the CTAP2 messages of a security key (a foreign protocol with its own canonical form and
+  unknown keys that must be ignored), by `internal/ctap` with its own decoding limits.
 - Crypto primitives are imported **only** in `core/crypto` (enforced by depguard). No `math/rand`.
 - No reflection-based magic, no code generation at runtime, no `unsafe`, no cgo in `core/`.
 - Parsers of untrusted input (CBOR, logs, blobs, imports) must reject unknown fields, enforce size limits before
@@ -84,7 +87,7 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
    ≥ 95 % per package, and every decision with two or more conditions has a test table marked
    `// MC/DC: <function>: <decision>` whose rows show, for each condition, a pair that differs only in that condition
    and flips the outcome (security-relevant decisions are better split into single conditions, as in the strict
-   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/devicelayer`, `internal/eso`, `internal/keystore`, `internal/pwned`,
+   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/ctap`, `internal/devicelayer`, `internal/eso`, `internal/keystore`, `internal/pwned`,
    `internal/sshlocal`, `internal/vaultapp` and `mobile` ≥ 95 %) and `make condcov-server` (every
    `server/` package except `internal/e2e` and `internal/testdb`, ≥ 95 %, against a real Postgres: it refuses to run
    without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). The 95 % is a floor, not a target: a package sitting

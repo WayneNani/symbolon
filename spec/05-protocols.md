@@ -80,8 +80,9 @@ transports are not supported (OI-231).
      client nothing);
   5. `FinishWebAuthnRegistration` (the server verifies the attestation, its challenge and the origin of SK-1), then
      `add-authority` of kind passkey with `bind` (AB-1), `credential_id` and `synced` = the BE flag of the
-     authenticator data. If the entry cannot be appended, the client calls `RevokeAuthority` for the chosen id, which
-     removes the credential at the server again.
+     authenticator data. If the server reports another credential id than the key created, or the device cannot
+     build the entry, the client calls `RevokeAuthority` for the chosen id, which removes the credential at the server
+     again; an upload that fails later is retried like every pending entry (§18).
 - SK-5 (user presence and verification): every ceremony that yields a signature or a PRF output runs with user
   presence (a touch) and user verification. The client uses the authenticator's built-in verification when
   `authenticatorGetInfo` reports `uv: true` (option `uv` of the command), else a `pinUvAuthToken` obtained with the PIN

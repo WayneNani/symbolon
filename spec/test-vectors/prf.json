@@ -1,0 +1,83 @@
+{
+  "construction": "prf",
+  "spec": "02 §3.2, §3.4, PK-2; 07 KS-9",
+  "notes": "op passkey: prf_input = LABEL(\"prf\") || account || authority; salt = SHA-256(\"WebAuthn PRF\" || 0x00 || prf_input); seed = HKDF(prf_out, authority, LABEL(\"authority-seed\"), 160) and kid of its bundle; K_bind = HKDF(prf_out, authority, LABEL(\"authority-bind\"), 32); bind = MAC(K_bind, \"authority-bind\", {account, genesis, authority, kind: \"passkey\"}). op unlock: unlock_input = LABEL(\"unlock\") || authority (the device authority); salt as above; K_unlock = HKDF(prf_out, authority, LABEL(\"security-key-unlock\"), 32); wrap = Wrap(K_unlock, \"platform-secret\", {authority, credential: H(credential_id)}, platform_secret).",
+  "vectors": [
+    {
+      "name": "passkey authority",
+      "input": {
+        "account": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "authority": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "genesis": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+        "op": "passkey",
+        "prf_out": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f"
+      },
+      "output": {
+        "bind": "fce9a4d7becb38d1ea637d4c4e6606ee373a24322bf9b326a74711cdd501c092",
+        "kid": "f47e527a56a3b9f49b11425ffd7fc7d289ad6910380e775d90384be57fc30b54",
+        "prf_input": "73796d626f6c6f6e2f76312f707266a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "salt": "ee6f1f092c9a14f9bf1b2c1c061d9dc1ffb5faf909c4eaf57e737dde5b679170",
+        "seed": "5bbf2504dfd10ba1a15ecfcb1e7cbbe95b7afb94c19cf9249d4b796539b26a70c0bf9435fc057adac560972f8853b2b6b42163a1fec40d7e6799f1a865f8663bf25e4e17306d98d7b351c8f340057041533587a367698e864b61d5d9419357023d82b142d8ba66b61531d1bcd8bc6bf4ca6bffaf4a76d3e5661bb41e3aecdb1fcba72d9231c15863f14d8369467ff84056d029f8916300219ad68ba25d343886"
+      },
+      "valid": true
+    },
+    {
+      "name": "security-key unlock",
+      "input": {
+        "authority": "b8b9babbbcbdbebfc0c1c2c3c4c5c6c7",
+        "credential": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "op": "unlock",
+        "platform_secret": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "prf_out": "38393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5051525354555657"
+      },
+      "output": {
+        "k_unlock": "1e5ee5743fcb86ca08561966469d36b4bb287439c7c2c532b0fab547e9e0841f",
+        "salt": "63c43148f4fec15d369d33e2ff635bddd32e7b21abded08d4b9c7f7facb9dff8",
+        "unlock_input": "73796d626f6c6f6e2f76312f756e6c6f636bb8b9babbbcbdbebfc0c1c2c3c4c5c6c7",
+        "wrap": "426dd9681931ee0860a8d84e634bd4ce5c79a951d2fcce2d6d7d62f01bf0f8f175ac842c10a3abaef0d12e87c6292cd1f32c6864b5ad1033919fc61bc791adaa4aeb700bea0a19fd15140f4b63c62a952917b76ab71fc6b4e9411ab9deae75f139da14ed8eef83e7"
+      },
+      "valid": true
+    },
+    {
+      "name": "bind: wrong account",
+      "input": {
+        "account": "a1a2a3a4a5a6a7a8a9aaabacadaeafb0",
+        "authority": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "bind": "fce9a4d7becb38d1ea637d4c4e6606ee373a24322bf9b326a74711cdd501c092",
+        "genesis": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+        "op": "bind",
+        "prf_out": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "AB-2"
+    },
+    {
+      "name": "bind: wrong genesis",
+      "input": {
+        "account": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "authority": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "bind": "fce9a4d7becb38d1ea637d4c4e6606ee373a24322bf9b326a74711cdd501c092",
+        "genesis": "5152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f70",
+        "op": "bind",
+        "prf_out": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "AB-2"
+    },
+    {
+      "name": "unlock: wrap under another credential",
+      "input": {
+        "authority": "b8b9babbbcbdbebfc0c1c2c3c4c5c6c7",
+        "credential": "9192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0",
+        "op": "unwrap",
+        "prf_out": "38393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5051525354555657",
+        "wrap": "426dd9681931ee0860a8d84e634bd4ce5c79a951d2fcce2d6d7d62f01bf0f8f175ac842c10a3abaef0d12e87c6292cd1f32c6864b5ad1033919fc61bc791adaa4aeb700bea0a19fd15140f4b63c62a952917b76ab71fc6b4e9411ab9deae75f139da14ed8eef83e7"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "KS-10"
+    }
+  ]
+}

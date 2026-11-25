@@ -31,6 +31,7 @@ var vectorErrors = map[string]Error{
 	"wrong-recipient": ErrWrongRecipient, "wrong-sender": ErrWrongSender, "wrong-context": ErrWrongContext,
 	"code-format":   ErrCodeFormat,
 	"code-checksum": ErrCodeChecksum,
+	"ctap-protocol": ErrCTAPProtocol,
 }
 
 // runVectors loads a vector file and calls check for each vector. check returns the operation's error; for a

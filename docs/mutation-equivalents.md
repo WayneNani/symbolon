@@ -30,6 +30,7 @@ those packages as of that run; core/logs, core/sync and core/health re-run after
 | core/tuf (AP 2.10, 2026-11-24) | 86.3 % (120 of 879) | 99.1 % (677 mutants) | 6 (#372 flaky in one run) |
 | core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 100.0 % (170 mutants, one memory-killed) | 0 |
 | core/requestlink (AP 3.9, 2026-11-24) | 89.4 % (51 of 479) | 99.4 % (482 mutants, 4 timeouts counted as killed) | 3 |
+| core/crypto, CTAP2 primitives (AP 2.3, `-diff main`, 2026-11-25) | 91.2 % (16 survivors) | 98.8 % | 2 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -431,6 +432,19 @@ changed lines), survivors equivalent:
 
 - webpush.go:121 #2617, #2650, #2651 (`aead.Open` failure → ErrAuth): without the check the nil plaintext of the failed
   open reaches `webPushUnpad`, which rejects it with the same ErrAuth (no delimiter). The explicit check stays.
+
+### core/crypto, CTAP2 primitives (AP 2.3, `-diff main`, ids of 2026-11-25)
+
+Two guards of the first run were redundant and removed (the length of `y` in `CTAPKey.Shared`: with a 32-byte `x`
+a wrong `y` makes the point encoding the wrong length, which `ecdh.NewPublicKey` refuses; the protocol-1 key size in
+`ctapAESKey`: AES-256-CBC refuses every other size with the same `ErrKeySize`). `CTAPVerify` compares through
+`EqualMAC`. The length of `x` is tested with the same 64 bytes split 31 + 33; the protocol-2 key size with a 16-byte
+key, which would otherwise panic on the slice.
+
+| Location | Id / operator | Why equivalent |
+|---|---|---|
+| ctap.go:139 `CTAPDecrypt` | #943 ROR `len(ct) < aesBlock` → `<=` | with exactly 16 bytes (only the IV) the next check rejects the empty ciphertext with the same `ErrMalformed` |
+| ctap.go:164 `ctapAESKey` | #971 ERR `return nil, ErrKeySize` → `return nil, nil` | the nil key then fails AES-256-CBC's size check with the same `ErrKeySize`; removing the guard is killed (slice panic) |
 
 ### core/tuf (AP 2.10)
 

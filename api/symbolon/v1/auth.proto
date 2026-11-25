@@ -163,6 +163,9 @@ message BeginWebAuthnLoginResponse {
   // PublicKeyCredentialRequestOptions as JSON (WebAuthn level 3), RP ID symbolon.tools.
   bytes options_json = 2;
   repeated WebAuthnCredentialRef credentials = 3;
+  // The random server nonce of the challenge H(LABEL("webauthn-login") || nonce || session_key), so that a client
+  // can check that the assertion certifies its own session key (spec/05 SV-3, SK-7).
+  bytes nonce = 4;
 }
 
 message WebAuthnCredentialRef {

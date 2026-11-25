@@ -56,6 +56,7 @@ var ErrorNames = map[crypto.Error]string{
 	crypto.ErrKeyChanged:     "key-changed",
 	crypto.ErrCodeFormat:     "code-format",
 	crypto.ErrCodeChecksum:   "code-checksum",
+	crypto.ErrCTAPProtocol:   "ctap-protocol",
 }
 
 // Generate returns the content of every vector file, keyed by file name. reset(seed) must make the process-wide
@@ -82,6 +83,8 @@ func Generate(reset func(seed uint64)) (map[string][]byte, error) {
 		{"browser-ext.json", genBrowserExt},
 		{"webpush.json", genWebPush},
 		{"request-link.json", func() (*File, error) { return genRequestLink(reset) }},
+		{"ctap.json", genCTAP},
+		{"prf.json", genPRF},
 	}
 	out := make(map[string][]byte, len(gens))
 	for i, g := range gens {
@@ -178,6 +181,11 @@ var rules = map[string]string{
 	"session: label confusion": "SS-2", "session: modified message": "SS-2", "session: wrong key": "SS-2",
 	"session: signature modified": "SS-2", "session: S not canonical": "SS-2", "session: signature truncated": "SS-2",
 	"session: small-order public key": "SS-1",
+	// ctap.json, prf.json
+	"ctap: modified tag": "SK-8", "ctap: tag of the other protocol": "SK-8", "ctap: truncated tag": "SK-8",
+	"ctap: peer point off the curve": "SK-8", "ctap: ciphertext not a multiple of the block size": "SK-2",
+	"ctap: unknown protocol": "SK-5", "bind: wrong account": "AB-2", "bind: wrong genesis": "AB-2",
+	"unlock: wrap under another credential": "KS-10",
 }
 
 // authority derives a named fixed authority (A9) from a 32-byte secret.

@@ -2,6 +2,8 @@ package api_test
 
 import (
 	"context"
+	"encoding/base64"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -35,6 +37,11 @@ func passkeyLogin(c *client, key *authenticator, between func()) error {
 	b, err := anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: c.account[:], SessionKey: session.Public().Bytes()}))
 	if err != nil {
 		return err
+	}
+	// SV-3: the nonce lets the client recompute the challenge over its own session key.
+	bound := crypto.Hash(crypto.Label("webauthn-login"), b.Msg.GetNonce(), session.Public().Bytes())
+	if challengeOf(c.e.t, b.Msg.GetOptionsJson()) != base64.RawURLEncoding.EncodeToString(bound[:]) {
+		return errors.New("the login challenge does not bind the session key")
 	}
 	if between != nil {
 		between()

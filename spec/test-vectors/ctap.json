@@ -1,0 +1,229 @@
+{
+  "construction": "ctap",
+  "spec": "05 SK-6, SK-8; CTAP 2.1 §6.5.6, §6.5.7, §12.5",
+  "notes": "op shared: Z = x-coordinate of ECDH(P-256) between platform_scalar and (peer_x, peer_y); protocol 1: shared = SHA-256(Z); protocol 2: shared = HKDF-SHA-256(Z, salt = 32 zero bytes, \"CTAP2 HMAC key\", 32) || HKDF-SHA-256(Z, salt = 32 zero bytes, \"CTAP2 AES key\", 32). op encrypt/decrypt: AES-256-CBC without padding; protocol 1 under shared with a zero IV, protocol 2 under shared[32:64] with the IV prepended to the ciphertext. op authenticate: protocol 1 LEFT(HMAC-SHA-256(key, msg), 16), protocol 2 HMAC-SHA-256(key[0:32], msg). op hmac-secret: salt_enc = encrypt(shared, salt), salt_auth = authenticate(shared, salt_enc), output = HMAC-SHA-256(cred_random, salt), output_enc = encrypt(shared, output). pin_hash = LEFT(SHA-256(pin), 16).",
+  "vectors": [
+    {
+      "name": "protocol 1: key agreement",
+      "input": {
+        "op": "shared",
+        "peer_x": "261efbd3550cf068ef013ed7366ba32f5d6fe557b4b2abce8ade58cba168a55e",
+        "peer_y": "1788a0b29a56a6abec4084c0c96bd3dcbca6b507f35dbea9e985708479d8bdc9",
+        "platform_scalar": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "protocol": "1"
+      },
+      "output": {
+        "platform_x": "4c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574",
+        "platform_y": "f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424",
+        "shared": "67766548576bd6d16fb21cb55924403be622b2761bda77527b7f9389ff528336"
+      },
+      "valid": true
+    },
+    {
+      "name": "protocol 1: pinHashEnc",
+      "input": {
+        "key": "67766548576bd6d16fb21cb55924403be622b2761bda77527b7f9389ff528336",
+        "op": "encrypt",
+        "pin": "1234",
+        "protocol": "1",
+        "pt": "03ac674216f3e15c761ee1a5e255f067"
+      },
+      "output": {
+        "ct": "4fe767b78586a1dac281217cd52f050f"
+      },
+      "valid": true
+    },
+    {
+      "name": "protocol 1: pinUvAuthToken from the authenticator",
+      "input": {
+        "ct": "21d74759248cc7650d860d02f893a6fce607e6bd35fe2169b43ac8adc95f8fae",
+        "key": "67766548576bd6d16fb21cb55924403be622b2761bda77527b7f9389ff528336",
+        "op": "decrypt",
+        "protocol": "1"
+      },
+      "output": {
+        "pt": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f"
+      },
+      "valid": true
+    },
+    {
+      "name": "protocol 1: pinUvAuthParam over clientDataHash",
+      "input": {
+        "key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "msg": "0fbcf5f3474f8296a87cc6804a0dc77a055e4a1f051f6abf2a3e3cd41f7cf597",
+        "op": "authenticate",
+        "protocol": "1"
+      },
+      "output": {
+        "tag": "fd0af348440fe634bf3ca02a2d1ab68f"
+      },
+      "valid": true
+    },
+    {
+      "name": "protocol 1: hmac-secret round trip",
+      "input": {
+        "cred_random": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+        "op": "hmac-secret",
+        "protocol": "1",
+        "salt": "ee6f1f092c9a14f9bf1b2c1c061d9dc1ffb5faf909c4eaf57e737dde5b679170",
+        "shared": "67766548576bd6d16fb21cb55924403be622b2761bda77527b7f9389ff528336"
+      },
+      "output": {
+        "output": "57439428ee539de2a5dbba1599a34ecf6b87c26c534ad8b34f0c218e84642d2d",
+        "output_enc": "a701f69669931c353412fbd81766e664ffa96225f955a27f20ccf495683c6eee",
+        "salt_auth": "3050312671a785a017684477b9accc62",
+        "salt_enc": "a3c0099f51e4cdc8f8fe81016957dfd4312738f85b2fdbbedb84e6e784c413dd"
+      },
+      "valid": true
+    },
+    {
+      "name": "protocol 2: key agreement",
+      "input": {
+        "op": "shared",
+        "peer_x": "261efbd3550cf068ef013ed7366ba32f5d6fe557b4b2abce8ade58cba168a55e",
+        "peer_y": "1788a0b29a56a6abec4084c0c96bd3dcbca6b507f35dbea9e985708479d8bdc9",
+        "platform_scalar": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "protocol": "2"
+      },
+      "output": {
+        "platform_x": "4c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574",
+        "platform_y": "f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424",
+        "shared": "703bc280db2f8d6ee43a6ef20e9b063269749790380edbf96299b0786bd4a1ebcfe2c502d7f700906239902db882933cf0e5d25111e8ccf4d365e9db57484ee1"
+      },
+      "valid": true
+    },
+    {
+      "name": "protocol 2: pinHashEnc",
+      "input": {
+        "key": "703bc280db2f8d6ee43a6ef20e9b063269749790380edbf96299b0786bd4a1ebcfe2c502d7f700906239902db882933cf0e5d25111e8ccf4d365e9db57484ee1",
+        "op": "encrypt",
+        "pin": "1234",
+        "protocol": "2",
+        "pt": "03ac674216f3e15c761ee1a5e255f067"
+      },
+      "output": {
+        "ct": "7a61f9393ff9008d2833752596c5a617e769d7303b869eb6f0fc2b3a6264f84b"
+      },
+      "valid": true
+    },
+    {
+      "name": "protocol 2: pinUvAuthToken from the authenticator",
+      "input": {
+        "ct": "a4e4705f67851f74bbc1c9e61cc05492cbe162ee7723b463daa7dee96b7e12a5db523744ec418937f93317b9c3c15aa9",
+        "key": "703bc280db2f8d6ee43a6ef20e9b063269749790380edbf96299b0786bd4a1ebcfe2c502d7f700906239902db882933cf0e5d25111e8ccf4d365e9db57484ee1",
+        "op": "decrypt",
+        "protocol": "2"
+      },
+      "output": {
+        "pt": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f"
+      },
+      "valid": true
+    },
+    {
+      "name": "protocol 2: pinUvAuthParam over clientDataHash",
+      "input": {
+        "key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "msg": "0fbcf5f3474f8296a87cc6804a0dc77a055e4a1f051f6abf2a3e3cd41f7cf597",
+        "op": "authenticate",
+        "protocol": "2"
+      },
+      "output": {
+        "tag": "fd0af348440fe634bf3ca02a2d1ab68f198bd5b2301f854a79902b558f700ec3"
+      },
+      "valid": true
+    },
+    {
+      "name": "protocol 2: hmac-secret round trip",
+      "input": {
+        "cred_random": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+        "op": "hmac-secret",
+        "protocol": "2",
+        "salt": "ee6f1f092c9a14f9bf1b2c1c061d9dc1ffb5faf909c4eaf57e737dde5b679170",
+        "shared": "703bc280db2f8d6ee43a6ef20e9b063269749790380edbf96299b0786bd4a1ebcfe2c502d7f700906239902db882933cf0e5d25111e8ccf4d365e9db57484ee1"
+      },
+      "output": {
+        "output": "57439428ee539de2a5dbba1599a34ecf6b87c26c534ad8b34f0c218e84642d2d",
+        "output_enc": "4cccf3252d075dc5613cf4c824803272248fdb35b36353d751e3dcd11ad22a2b278569539e3e56e38af32870b523d73f",
+        "salt_auth": "7582162f7f7cffc0ac8aed486ffc447c4622ee938230444c59b4d6f707a9e10a",
+        "salt_enc": "582e2619b85fd691c22b19eeebb7125c43154c91d01fa456979ecda56e1b0692023110f41aefa7528cec59fb3682fe79"
+      },
+      "valid": true
+    },
+    {
+      "name": "ctap: modified tag",
+      "input": {
+        "key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "msg": "0fbcf5f3474f8296a87cc6804a0dc77a055e4a1f051f6abf2a3e3cd41f7cf597",
+        "op": "verify",
+        "protocol": "2",
+        "tag": "fc0af348440fe634bf3ca02a2d1ab68f198bd5b2301f854a79902b558f700ec3"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "SK-8"
+    },
+    {
+      "name": "ctap: tag of the other protocol",
+      "input": {
+        "key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "msg": "0fbcf5f3474f8296a87cc6804a0dc77a055e4a1f051f6abf2a3e3cd41f7cf597",
+        "op": "verify",
+        "protocol": "1",
+        "tag": "fd0af348440fe634bf3ca02a2d1ab68f198bd5b2301f854a79902b558f700ec3"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "SK-8"
+    },
+    {
+      "name": "ctap: truncated tag",
+      "input": {
+        "key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "msg": "0fbcf5f3474f8296a87cc6804a0dc77a055e4a1f051f6abf2a3e3cd41f7cf597",
+        "op": "verify",
+        "protocol": "1",
+        "tag": "fd0af348440fe634bf3ca02a2d1ab6"
+      },
+      "valid": false,
+      "error": "auth",
+      "rule": "SK-8"
+    },
+    {
+      "name": "ctap: peer point off the curve",
+      "input": {
+        "op": "shared",
+        "peer_x": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "peer_y": "02030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021",
+        "platform_scalar": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+        "protocol": "2"
+      },
+      "valid": false,
+      "error": "public-key",
+      "rule": "SK-8"
+    },
+    {
+      "name": "ctap: ciphertext not a multiple of the block size",
+      "input": {
+        "ct": "05060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c",
+        "key": "703bc280db2f8d6ee43a6ef20e9b063269749790380edbf96299b0786bd4a1ebcfe2c502d7f700906239902db882933cf0e5d25111e8ccf4d365e9db57484ee1",
+        "op": "decrypt",
+        "protocol": "2"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "SK-2"
+    },
+    {
+      "name": "ctap: unknown protocol",
+      "input": {
+        "key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "msg": "0fbcf5f3474f8296a87cc6804a0dc77a055e4a1f051f6abf2a3e3cd41f7cf597",
+        "op": "authenticate",
+        "protocol": "3"
+      },
+      "valid": false,
+      "error": "ctap-protocol",
+      "rule": "SK-5"
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+package ctap
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+)
+
+// Opener returns connections to the connected authenticators (System on Linux, the software authenticator in tests).
+type Opener func() ([]Conn, error)
+
+// OpenAll opens every connection of open as an Authenticator. Connections that fail (a U2F-only device, a device
+// another client holds) are closed and skipped; none left is ErrNoDevice. The caller closes the result with CloseAll.
+func OpenAll(ctx context.Context, open Opener) ([]*Authenticator, error) {
+	conns, err := open()
+	if err != nil {
+		return nil, err
+	}
+	var out []*Authenticator
+	for _, c := range conns {
+		a, err := Open(ctx, c)
+		if err != nil {
+			_ = c.Close()
+			continue
+		}
+		out = append(out, a)
+	}
+	if len(out) == 0 {
+		return nil, ErrNoDevice
+	}
+	return out, nil
+}
+
+// CloseAll closes authenticators.
+func CloseAll(auths []*Authenticator) {
+	for _, a := range auths {
+		_ = a.Close()
+	}
+}
+
+// Enroll registers a credential on the first authenticator (the caller asks the user to connect only one) and
+// evaluates hmac-secret for salt with one assertion right after (SK-4 steps 2–4, PK-3). The PIN is asked once.
+func Enroll(ctx context.Context, auths []*Authenticator, o *CreationOptions, salt []byte, p Prompt) (*Registration,
+	crypto.Secret, error) {
+	if len(auths) == 0 {
+		return nil, nil, ErrNoDevice
+	}
+	s := NewSession(auths[0], p)
+	defer s.Close()
+	r, err := s.Register(ctx, o)
+	if err != nil {
+		return nil, nil, err
+	}
+	a, err := s.Assert(ctx, randomBytes(32), r.CredentialID, salt)
+	if err != nil {
+		return nil, nil, err
+	}
+	return r, a.PRF, nil
+}
+
+// SignIn finds the authenticator that holds one of the credentials in salts (credential id → hmac-secret salt) with
+// silent probes and gets an assertion over challenge with that credential's salt (SK-7 steps 3 and 4).
+func SignIn(ctx context.Context, auths []*Authenticator, challenge []byte, salts map[string][]byte,
+	p Prompt) (*Assertion, error) {
+	ids := make([][]byte, 0, len(salts))
+	for id := range salts {
+		ids = append(ids, []byte(id))
+	}
+	slices.SortFunc(ids, bytes.Compare) // probes do not depend on map order
+	for _, a := range auths {
+		id, err := a.Find(ctx, ids)
+		if errors.Is(err, ErrNoCredential) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return assertOn(ctx, a, challenge, id, salts[string(id)], p)
+	}
+	return nil, ErrNoCredential
+}
+
+func assertOn(ctx context.Context, a *Authenticator, challenge, id, salt []byte, p Prompt) (*Assertion, error) {
+	s := NewSession(a, p)
+	defer s.Close()
+	return s.Assert(ctx, challenge, id, salt)
+}
+
+// Local ceremonies of the desktop app's security-key unlock (07 KS-9, KS-10): no server checks them, so the client
+// data carries a random challenge and the user is a random handle.
+
+// localUser is the user name of the dedicated unlock credential.
+const localUser = "symbolon-unlock"
+
+// CreateLocal registers a dedicated credential on the first authenticator and evaluates hmac-secret for salt
+// (07 KS-9). It returns the credential id and the PRF output.
+func CreateLocal(ctx context.Context, auths []*Authenticator, salt []byte, p Prompt) ([]byte, crypto.Secret, error) {
+	o := &CreationOptions{Challenge: randomBytes(32), UserID: randomBytes(16), UserName: localUser,
+		UserDisplayName: localUser, Algorithms: []int{algES256, algEdDSA}}
+	r, prf, err := Enroll(ctx, auths, o, salt, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	return r.CredentialID, prf, nil
+}
+
+// EvaluateLocal evaluates hmac-secret for salt with the credential on whichever authenticator holds it (07 KS-10).
+func EvaluateLocal(ctx context.Context, auths []*Authenticator, credential, salt []byte, p Prompt) (crypto.Secret,
+	error) {
+	a, err := SignIn(ctx, auths, randomBytes(32), map[string][]byte{string(credential): salt}, p)
+	if err != nil {
+		return nil, err
+	}
+	return a.PRF, nil
+}

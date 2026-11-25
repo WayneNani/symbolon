@@ -168,7 +168,8 @@ func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	challenge := webauthnLoginChallenge(random(32), req.Msg.GetSessionKey())
+	nonce := random(32)
+	challenge := webauthnLoginChallenge(nonce, req.Msg.GetSessionKey())
 	options, session, err := a.wa.BeginLogin(account[:], parsed, challenge)
 	if err != nil {
 		return nil, toConnect(ctx, err)
@@ -178,7 +179,7 @@ func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *connect.Request
 	if _, err := a.st.CreateChallenge(ctx, c, challengeTTL); err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	res := &symbolonv1.BeginWebAuthnLoginResponse{ChallengeId: c.ID[:], OptionsJson: options}
+	res := &symbolonv1.BeginWebAuthnLoginResponse{ChallengeId: c.ID[:], OptionsJson: options, Nonce: nonce}
 	for _, cr := range creds {
 		ref := &symbolonv1.WebAuthnCredentialRef{CredentialId: cr.CredentialID}
 		if cr.AuthorityID != (store.ID{}) {

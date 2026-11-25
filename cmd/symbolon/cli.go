@@ -16,6 +16,8 @@ import (
 
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/ctap"
+	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
 	"github.com/WayneNani/symbolon/internal/pwned"
 	"github.com/WayneNani/symbolon/internal/update"
 )
@@ -49,12 +51,14 @@ type env struct {
 	updates *update.Config
 	// executable returns the resolved path of the running binary (nil: os.Executable, filepath.EvalSymlinks).
 	executable func() (string, error)
+	// fido opens the connected FIDO2 security keys (nil: hidraw.System); tests use software authenticators.
+	fido ctap.Opener
 }
 
 func systemEnv() *env {
 	return &env{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, now: time.Now,
 		sleep: sleepCtx, net: defaultConnector(), hidden: hiddenTerminal, exec: execChild, environ: os.Environ,
-		pwned: pwned.New(nil, nil)}
+		pwned: pwned.New(nil, nil), fido: hidraw.System}
 }
 
 // sleepCtx waits for d or until ctx ends.
@@ -141,6 +145,8 @@ func commands() map[string]command {
 		"pair":         {cmdPair, "pair this device with an existing one (--accept on the existing device)"},
 		"confirm":      {cmdConfirm, "head confirmation of a device that joined by recovery (--accept, --history)"},
 		"recover":      {cmdRecover, "join this device with a recovery code"},
+		"unlock":       {cmdUnlock, "unlock --key: join this device with a FIDO2 security key (passkey with PRF)"},
+		"passkey":      {cmdPasskey, passkeyUsage + ": passkeys on FIDO2 security keys (spec/05 §2.1)"},
 		"devices":      {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates"},
 		"status":       {cmdStatus, "sync and show the state of this device"},
 		"fork":         {cmdFork, "fork [show | accept]: compare a forked account log with this device's branch (FR-5)"},
@@ -218,7 +224,7 @@ func run(ctx context.Context, args []string, e *env) int {
 func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
-	for _, name := range []string{"init", "pair", "confirm", "recover", "devices", "status", "fork", "item", "trash", "totp",
+	for _, name := range []string{"init", "pair", "confirm", "recover", "unlock", "passkey", "devices", "status", "fork", "item", "trash", "totp",
 		"vault", "run", "read", "inject", "machine", "share-link", "request-link", "account", "health", "ssh-key", "ssh-agent",
 		"ssh", "import", "export", "update", "version"} {
 		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)

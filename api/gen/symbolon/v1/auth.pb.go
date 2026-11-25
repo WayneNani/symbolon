@@ -610,8 +610,11 @@ type BeginWebAuthnLoginResponse struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	ChallengeId []byte                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
 	// PublicKeyCredentialRequestOptions as JSON (WebAuthn level 3), RP ID symbolon.tools.
-	OptionsJson   []byte                   `protobuf:"bytes,2,opt,name=options_json,json=optionsJson,proto3" json:"options_json,omitempty"`
-	Credentials   []*WebAuthnCredentialRef `protobuf:"bytes,3,rep,name=credentials,proto3" json:"credentials,omitempty"`
+	OptionsJson []byte                   `protobuf:"bytes,2,opt,name=options_json,json=optionsJson,proto3" json:"options_json,omitempty"`
+	Credentials []*WebAuthnCredentialRef `protobuf:"bytes,3,rep,name=credentials,proto3" json:"credentials,omitempty"`
+	// The random server nonce of the challenge H(LABEL("webauthn-login") || nonce || session_key), so that a client
+	// can check that the assertion certifies its own session key (spec/05 SV-3, SK-7).
+	Nonce         []byte `protobuf:"bytes,4,opt,name=nonce,proto3" json:"nonce,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -663,6 +666,13 @@ func (x *BeginWebAuthnLoginResponse) GetOptionsJson() []byte {
 func (x *BeginWebAuthnLoginResponse) GetCredentials() []*WebAuthnCredentialRef {
 	if x != nil {
 		return x.Credentials
+	}
+	return nil
+}
+
+func (x *BeginWebAuthnLoginResponse) GetNonce() []byte {
+	if x != nil {
+		return x.Nonce
 	}
 	return nil
 }
@@ -1335,11 +1345,12 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"account_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\taccountId\x12(\n" +
 	"\vsession_key\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\n" +
-	"sessionKey\"\xa8\x01\n" +
+	"sessionKey\"\xbe\x01\n" +
 	"\x1aBeginWebAuthnLoginResponse\x12!\n" +
 	"\fchallenge_id\x18\x01 \x01(\fR\vchallengeId\x12!\n" +
 	"\foptions_json\x18\x02 \x01(\fR\voptionsJson\x12D\n" +
-	"\vcredentials\x18\x03 \x03(\v2\".symbolon.v1.WebAuthnCredentialRefR\vcredentials\"_\n" +
+	"\vcredentials\x18\x03 \x03(\v2\".symbolon.v1.WebAuthnCredentialRefR\vcredentials\x12\x14\n" +
+	"\x05nonce\x18\x04 \x01(\fR\x05nonce\"_\n" +
 	"\x15WebAuthnCredentialRef\x12#\n" +
 	"\rcredential_id\x18\x01 \x01(\fR\fcredentialId\x12!\n" +
 	"\fauthority_id\x18\x02 \x01(\fR\vauthorityId\"\xab\x01\n" +

@@ -40,7 +40,8 @@ type WebAuthnLogin struct {
 	account     sync.ID
 	key         *crypto.SessionKey
 	challengeID []byte
-	// Options are the PublicKeyCredentialRequestOptions as JSON (RP ID symbolon.tools).
+	// Options are the PublicKeyCredentialRequestOptions as JSON (the deployment's RP ID; the caller compares it with
+	// the account's pinned one).
 	Options []byte
 	// Credentials are the account's credentials with their authority ids (PK-1).
 	Credentials []WebAuthnCredential

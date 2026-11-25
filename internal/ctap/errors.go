@@ -33,7 +33,7 @@ const (
 	// ErrTimeout: the key did not answer in time, or the user did not touch it.
 	ErrTimeout Error = "ctap: the security key did not answer in time"
 	// ErrRPID: the server's options name another relying party (SK-1).
-	ErrRPID Error = "ctap: the server named another relying party than symbolon.tools"
+	ErrRPID Error = "ctap: the server names another relying party (RP ID) than this account"
 	// ErrOptions: the server's WebAuthn options are malformed or outside the limits.
 	ErrOptions Error = "ctap: malformed WebAuthn options"
 	// ErrResponse: the key sent a malformed or unexpected response (SK-2, SK-3).

@@ -48,6 +48,7 @@ type dev struct {
 	e      *sync.Engine
 	vault  logs.ID // personal vault
 	holder logs.ID
+	rpid   string // sync.Config.RPID for a new state
 }
 
 // create creates an account on its first device and publishes it.
@@ -78,7 +79,8 @@ func (w *world) device(d *account.Device, tr sync.Transport, joined string) *dev
 
 func (x *dev) config() sync.Config {
 	return sync.Config{Transport: x.tr, Store: x.store, StateKey: x.key, Account: x.d, Holder: x.holder,
-		Server: origin, Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: func() uint64 { return x.w.clock }}
+		Server: origin, Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: func() uint64 { return x.w.clock },
+		RPID: x.rpid}
 }
 
 // reopen opens the engine again from the store (a restart).

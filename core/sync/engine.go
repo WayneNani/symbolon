@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/rpid"
 )
 
 // AccountReplica is a validated copy of an account log that the engine keeps fresh. *account.Device implements it
@@ -48,6 +49,10 @@ type Config struct {
 	Transparency TransparencyTransport
 	// Origin is the server origin that tree heads and co-signatures name (spec 20 §2.2); empty means Server.
 	Origin string
+	// RPID is the account's RP ID for a new state (07 RI-7): what the user gave at account creation, recovery or a
+	// security-key unlock; "" is rpid.Default. A stored state keeps its own; a pairing or confirmation handover sets
+	// it (HO-5). It is never taken from the server.
+	RPID string
 }
 
 // Engine is the client-side sync engine of one account and holder (spec 04 §3, 07): it fetches and validates the
@@ -104,9 +109,14 @@ var notifyTypes = map[string]bool{
 
 // Open loads the holder's state from cfg.Store, or starts a new state if none is stored. A stored state must open
 // under cfg.StateKey, belong to cfg.Holder, cfg.Server and the replica's account (ErrState) and must not demand a
-// newer format version than this client supports (logs.ErrUnsupportedVersion, CS-1). Open does not contact the
-// server.
+// newer format version than this client supports (logs.ErrUnsupportedVersion, CS-1). An invalid cfg.RPID is
+// ErrInvalid. Open does not contact the server.
 func Open(cfg Config) (*Engine, error) {
+	if cfg.RPID != "" {
+		if err := rpid.Check(cfg.RPID); err != nil {
+			return nil, ErrInvalid
+		}
+	}
 	e := &Engine{cfg: cfg, peers: map[ID]*LogReplica{}, orgs: map[ID]*logs.OrgLog{}, vaults: map[ID]*vaultReplica{},
 		keys: NewKeyring()}
 	e.auth = NewAuthority(resolver{e})
@@ -143,7 +153,7 @@ func Open(cfg Config) (*Engine, error) {
 func (e *Engine) newState() *ClientState {
 	l := e.cfg.Account.Log()
 	return &ClientState{V: stateVersion, Holder: e.cfg.Holder, Account: l.Ref(), Server: e.cfg.Server,
-		Joined: e.cfg.Joined, Status: e.cfg.Status, MinVersion: logs.Version, Logs: Logs{Orgs: []LogHWM{}, Vaults: []LogHWM{}},
+		RPID: storedRPID(e.cfg.RPID), Joined: e.cfg.Joined, Status: e.cfg.Status, MinVersion: logs.Version, Logs: Logs{Orgs: []LogHWM{}, Vaults: []LogHWM{}},
 		Heads: []HeadState{}, Peers: []Pin{}, Orgs: []OrgPin{}, Machines: []MachinePin{}, Gossip: []GossipSeen{}}
 }
 
@@ -162,6 +172,14 @@ func (e *Engine) vault(id ID) *vaultReplica {
 }
 
 func (e *Engine) now() uint64 { return e.cfg.Now() }
+
+// RPID returns the account's pinned RP ID (07 RI-2): the stored one, rpid.Default if none is stored.
+func (e *Engine) RPID() string {
+	if e.st.RPID == "" {
+		return rpid.Default
+	}
+	return e.st.RPID
+}
 
 // State returns a copy of the persisted client state.
 func (e *Engine) State() *ClientState { return e.st.clone() }

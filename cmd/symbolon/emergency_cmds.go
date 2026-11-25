@@ -341,10 +341,11 @@ func (x *device) emergencyApprove(ctx context.Context, prefix string) error {
 // emergencyCombine combines the own share with the released ones and joins the owner's account as a new,
 // unconfirmed device in an empty directory (12 EA-24, EA-25).
 func emergencyCombine(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "emergency combine", "<request> --into DIR [--name DEVICE] [--handle HANDLE]")
+	fs := flags(e, "emergency combine", "<request> --into DIR [--name DEVICE] [--handle HANDLE] [--rp-id RPID]")
 	into := fs.String("into", "", "empty data directory for the owner's account")
 	name := fs.String("name", "emergency", "name of the new device")
 	handle := fs.String("handle", "", "the owner's handle (default: the owner's contact name)")
+	rpID := rpidFlag(fs, "RP ID of the owner's account")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -354,6 +355,10 @@ func emergencyCombine(ctx context.Context, e *env, args []string) error {
 	}
 	if *into == "" {
 		return usageErr("emergency combine needs --into DIR (an empty directory for the owner's account)")
+	}
+	rp, err := relyingParty(*rpID)
+	if err != nil {
+		return err
 	}
 	h := &home{dir: *into, store: e.store}
 	if err := h.requireEmpty(); err != nil {
@@ -395,7 +400,8 @@ func emergencyCombine(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	envs := recoveryEnvelopes(l, mat)
-	err = joinInto(ctx, e, h, joinTarget{server: x.f.Server, handle: *handle, name: norm.NFC.String(*name), account: act.Owner},
+	err = joinInto(ctx, e, h, joinTarget{server: x.f.Server, handle: *handle, name: norm.NFC.String(*name), account: act.Owner,
+		rpid: rp.ID()},
 		func(o account.Options) (*account.Device, *account.Output, error) {
 			return account.JoinEmergency(act.Owner, account.EmergencyJoin{Served: entries, Envelopes: envs,
 				Authority: act.Authority, Secret: act.Secret}, o)

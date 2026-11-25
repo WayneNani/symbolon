@@ -20,6 +20,7 @@ import (
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/ctaptest"
@@ -69,7 +70,7 @@ func wa(w *world) *fakeWA {
 	defer fakesMu.Unlock()
 	f, ok := fakes[w]
 	if !ok {
-		f = &fakeWA{creds: map[logs.ID][]fakeCred{}, open: map[string]fakeCeremony{}, rpID: ctap.RPID}
+		f = &fakeWA{creds: map[logs.ID][]fakeCred{}, open: map[string]fakeCeremony{}, rpID: rpid.Default}
 		fakes[w] = f
 		w.t.Cleanup(func() {
 			fakesMu.Lock()
@@ -152,7 +153,7 @@ func (c memConn) FinishWebAuthnRegistration(_ context.Context, challengeID, atte
 	if !ok || cer.account != c.Account() {
 		return nil, errors.New("fake webauthn: no such ceremony")
 	}
-	cred, err := verifyAttestation(attestation, cer.challenge)
+	cred, err := verifyAttestation(attestation, cer.challenge, f.rpID)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +228,7 @@ func (l *memLogin) Finish(_ context.Context, assertion []byte) (Conn, []byte, er
 	if !ok {
 		return nil, nil, client.ErrUnauthenticated
 	}
-	id, err := verifyAssertion(assertion, cer, f.creds[cer.account])
+	id, err := verifyAssertion(assertion, cer, f.creds[cer.account], f.rpID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -245,7 +246,7 @@ type pkcJSON struct {
 	} `json:"response"`
 }
 
-func checkClientData(raw []byte, typ string, challenge []byte) error {
+func checkClientData(raw []byte, typ string, challenge []byte, rp string) error {
 	var cd struct {
 		Type, Challenge, Origin string
 		CrossOrigin             bool
@@ -253,27 +254,27 @@ func checkClientData(raw []byte, typ string, challenge []byte) error {
 	if err := json.Unmarshal(raw, &cd); err != nil {
 		return err
 	}
-	if cd.Type != typ || cd.Challenge != b64u(challenge) || cd.Origin != "https://symbolon.tools" || cd.CrossOrigin {
+	if cd.Type != typ || cd.Challenge != b64u(challenge) || cd.Origin != "https://"+rp || cd.CrossOrigin {
 		return client.ErrUnauthenticated
 	}
 	return nil
 }
 
-func checkAuthData(ad []byte, flags byte) error {
-	rp := sha256.Sum256([]byte("symbolon.tools"))
+func checkAuthData(ad []byte, flags byte, rpID string) error {
+	rp := sha256.Sum256([]byte(rpID))
 	if len(ad) < 37 || !bytes.Equal(ad[:32], rp[:]) || ad[32]&flags != flags {
 		return client.ErrUnauthenticated
 	}
 	return nil
 }
 
-func verifyAttestation(raw, challenge []byte) (fakeCred, error) {
+func verifyAttestation(raw, challenge []byte, rp string) (fakeCred, error) {
 	var p pkcJSON
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return fakeCred{}, err
 	}
 	cd, _ := base64.RawURLEncoding.DecodeString(p.Response.ClientData)
-	if err := checkClientData(cd, "webauthn.create", challenge); err != nil {
+	if err := checkClientData(cd, "webauthn.create", challenge, rp); err != nil {
 		return fakeCred{}, err
 	}
 	att, _ := base64.RawURLEncoding.DecodeString(p.Response.Attestation)
@@ -289,7 +290,7 @@ func verifyAttestation(raw, challenge []byte) (fakeCred, error) {
 		return fakeCred{}, errors.New("fake webauthn: attestation is not none")
 	}
 	ad := obj.AuthData
-	if err := checkAuthData(ad, 0x45); err != nil {
+	if err := checkAuthData(ad, 0x45, rp); err != nil {
 		return fakeCred{}, err
 	}
 	n := int(binary.BigEndian.Uint16(ad[53:]))
@@ -304,7 +305,7 @@ func verifyAttestation(raw, challenge []byte) (fakeCred, error) {
 	return fakeCred{id: bytes.Clone(id), x: key.X, y: key.Y}, nil
 }
 
-func verifyAssertion(raw []byte, cer fakeCeremony, creds []fakeCred) ([]byte, error) {
+func verifyAssertion(raw []byte, cer fakeCeremony, creds []fakeCred, rp string) ([]byte, error) {
 	var p pkcJSON
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
@@ -316,10 +317,10 @@ func verifyAssertion(raw []byte, cer fakeCeremony, creds []fakeCred) ([]byte, er
 	cd, _ := base64.RawURLEncoding.DecodeString(p.Response.ClientData)
 	ad, _ := base64.RawURLEncoding.DecodeString(p.Response.AuthData)
 	sig, _ := base64.RawURLEncoding.DecodeString(p.Response.Signature)
-	if err := checkClientData(cd, "webauthn.get", cer.challenge); err != nil {
+	if err := checkClientData(cd, "webauthn.get", cer.challenge, rp); err != nil {
 		return nil, err
 	}
-	if err := checkAuthData(ad, 0x05); err != nil {
+	if err := checkAuthData(ad, 0x05, rp); err != nil {
 		return nil, err
 	}
 	for _, c := range creds {
@@ -480,7 +481,7 @@ func TestUnlockMaliciousServer(t *testing.T) {
 
 	f.rpID = "evil.example.org"
 	n.fail("another relying party", "", unlock...)
-	f.rpID = ctap.RPID
+	f.rpID = rpid.Default
 
 	// The credentials swapped: each key credential is mapped to the other passkey authority.
 	f.listTamper = func(refs []client.WebAuthnCredential) []client.WebAuthnCredential {
@@ -523,7 +524,7 @@ func TestUnlockMaliciousServer(t *testing.T) {
 	plug(w, ctaptest.New(ctaptest.Config{PIN: "1234"}))
 	f.rpID = "evil.example.org"
 	a.fail("another relying party", "", "passkey", "add")
-	f.rpID = ctap.RPID
+	f.rpID = rpid.Default
 	f.storeOther = true
 	a.fail("stored another credential", "1234\n", "passkey", "add")
 	f.storeOther = false
@@ -535,4 +536,99 @@ func TestUnlockMaliciousServer(t *testing.T) {
 	f.registerErr = nil
 	plug(w, key)
 	n.must("1234\n", unlock...)
+}
+
+// TestPasskeyOwnRPID (02 §13, 07 RI-1…RI-4): an account created with --rp-id pins that RP ID; the CLI shows it on
+// the recovery sheet, in status and where a passkey is registered or used; a server configured for another RP ID is
+// refused and changes nothing; a paired device gets the RP ID from the pairing handover; a recovered device starts
+// with the RP ID the user typed and takes the account's from the confirming device (HO-5).
+func TestPasskeyOwnRPID(t *testing.T) {
+	t.Parallel()
+	const own = "passkey.example.org"
+	w := newWorld(t)
+	f := wa(w)
+	f.rpID = own // the server's SYMBOLON_RP_ID
+	a := w.cli()
+	r := a.tryInitNamed("alice", "laptop", "--rp-id", own)
+	if r.code != 0 || !strings.Contains(r.out, "Passkey RP ID: "+own) {
+		t.Fatalf("init: %d %s %s", r.code, r.out, r.err)
+	}
+	var codes []string
+	for _, m := range codeLine.FindAllStringSubmatch(r.out, -1) {
+		codes = append(codes, m[1])
+	}
+	if statusField(a.must("", "status"), "Passkey RP ID") != own {
+		t.Fatal("status does not show the pinned RP ID")
+	}
+	key := ctaptest.New(ctaptest.Config{PIN: "1234"})
+	plug(w, key)
+	r = a.run("1234\n", "passkey", "add", "--name", "yubi")
+	if r.code != 0 || !strings.Contains(r.out, "added for RP ID "+own) || !strings.Contains(r.err, "for "+own) {
+		t.Fatalf("passkey add: %d %s %s", r.code, r.out, r.err)
+	}
+	for _, c := range key.Calls() {
+		if c.RPID != "" && c.RPID != own {
+			t.Fatalf("the key was asked for %q", c.RPID)
+		}
+	}
+
+	// A server that advertises another RP ID is refused before the key is touched; the pin stays.
+	f.rpID = rpid.Default
+	r = a.run("1234\n", "passkey", "add")
+	if r.code == 0 || !strings.Contains(r.err, "the server uses symbolon.tools, this account "+own) {
+		t.Fatalf("mismatch: %d %s", r.code, r.err)
+	}
+	if statusField(a.must("", "status"), "Passkey RP ID") != own {
+		t.Fatal("the server changed the pinned RP ID")
+	}
+	f.rpID = own
+
+	// A new device must be told the RP ID: with the default it refuses the server's options.
+	unlock := []string{"unlock", "--key", "--server", origin, "--account", "alice"}
+	n := w.cli()
+	n.fail("this account symbolon.tools", "", unlock...)
+	out := n.must("1234\n", append(unlock, "--rp-id", own)...)
+	if !strings.Contains(out, "UNCONFIRMED") || statusField(n.must("", "status"), "Passkey RP ID") != own {
+		t.Fatalf("unlock: %s", out)
+	}
+
+	// A paired device takes the RP ID from the authenticated handover and registers passkeys for it.
+	p := w.cli()
+	w.onSleep = func() bool {
+		a.must(lastCode(p.out.String(), "Pairing code")+"\ny\n", "pair", "--accept")
+		return false
+	}
+	out = p.must("", "pair", "--server", origin, "--account", "alice", "--name", "phone")
+	if !strings.Contains(out, "Passkey RP ID: "+own) {
+		t.Fatalf("pair: %s", out)
+	}
+	plug(w, ctaptest.New(ctaptest.Config{PIN: "1234"}))
+	p.must("1234\n", "passkey", "add", "--name", "second")
+
+	// A recovered device starts with what the user typed (here the default) and takes the account's RP ID from the
+	// confirming device.
+	rc := w.cli()
+	out = rc.must("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
+	if !strings.Contains(out, "Passkey RP ID: "+rpid.Default) {
+		t.Fatalf("recover: %s", out)
+	}
+	w.onSleep = func() bool {
+		a.must(lastCode(rc.out.String(), "Confirmation code")+"\ny\n", "confirm", "--accept")
+		return false
+	}
+	if out := rc.must("", "confirm"); !strings.Contains(out, "Passkey RP ID: "+own) {
+		t.Fatalf("confirm: %s", out)
+	}
+
+	// Invalid RP IDs are usage errors.
+	for _, args := range [][]string{
+		{"init", "--server", origin, "--handle", "x", "--rp-id", "Example.org"},
+		{"recover", "--server", origin, "--account", "alice", "--rp-id", "localhost"},
+		append(unlock, "--rp-id", "https://"+own),
+		{"emergency", "combine", "r", "--into", t.TempDir(), "--rp-id", "1.2.3.4"},
+	} {
+		if r := w.cli().run("", args...); r.code != 2 || !strings.Contains(r.err, "--rp-id") {
+			t.Errorf("%v: exit %d (%s)", args, r.code, r.err)
+		}
+	}
 }

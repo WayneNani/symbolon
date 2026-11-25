@@ -23,15 +23,20 @@ const rendezvousTimeout = 10 * time.Minute
 // cmdInit creates a new account on this device (05 §1): device authority, genesis, personal vault, a recovery-code
 // set that the user must type back (CD-1…CD-4) before anything is stored, then the account on the server.
 func cmdInit(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "init", "--server URL --handle NAME [--name DEVICE]")
+	fs := flags(e, "init", "--server URL --handle NAME [--name DEVICE] [--rp-id RPID]")
 	server := fs.String("server", "", "server origin, e.g. https://vault.example.org")
 	handle := fs.String("handle", "", "account handle (lowercase, 3–64 characters)")
 	name := fs.String("name", "cli", "name of this device")
+	rpID := rpidFlag(fs, "RP ID of the new account, fixed for its lifetime")
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
 	if *server == "" || *handle == "" {
 		return usageErr("init needs --server and --handle")
+	}
+	rp, err := relyingParty(*rpID)
+	if err != nil {
+		return err
 	}
 	h, err := homeDir(e)
 	if err != nil {
@@ -67,6 +72,7 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Server: %s\nAccount: %s\nAccount fingerprint: %s\n", *server, *handle,
 		crypto.Fingerprint(l.GenesisKid()))
+	printRPID(e, rp.ID()) // on the sheet: a device that recovers with a code needs it (05 §4)
 	if err := confirmCodes(e, codes); err != nil {
 		return err
 	}
@@ -75,7 +81,7 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	x, err := newDevice(e, h, conn, d, &deviceFile{V: deviceVersion, Server: *server, Handle: *handle, Account: l.Account(),
-		Name: norm.NFC.String(*name)}, kek(ps, d.Authority()))
+		Name: norm.NFC.String(*name)}, kek(ps, d.Authority()), rp.ID())
 	if err != nil {
 		return err
 	}
@@ -121,8 +127,10 @@ func confirmCodes(e *env, codes []string) error {
 	return cliError("recovery codes not confirmed; nothing was stored")
 }
 
-// newDevice stores the device record for a device that was just created or joined and opens its engine.
-func newDevice(e *env, h *home, conn Conn, d *account.Device, f *deviceFile, k crypto.Secret) (*device, error) {
+// newDevice stores the device record for a device that was just created or joined and opens its engine; rp is the
+// RP ID its new client state pins ("" for the default, or when a pairing handover brings it, HO-5).
+func newDevice(e *env, h *home, conn Conn, d *account.Device, f *deviceFile, k crypto.Secret, rp string) (*device,
+	error) {
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes (kek)
 	f.V, f.Authority, f.StateKey = deviceVersion, d.Authority(), wrap
@@ -133,7 +141,7 @@ func newDevice(e *env, h *home, conn Conn, d *account.Device, f *deviceFile, k c
 	if err := h.saveDevice(f); err != nil {
 		return nil, err
 	}
-	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn}
+	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, rpid: rp}
 	if err := x.openEngine(sk); err != nil {
 		return nil, err
 	}
@@ -210,7 +218,7 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	x, err := newDevice(e, h, conn, d, &deviceFile{V: deviceVersion, Server: *server, Handle: *handle, Account: acct,
-		Name: norm.NFC.String(*name)}, kek(ps, d.Authority()))
+		Name: norm.NFC.String(*name)}, kek(ps, d.Authority()), "")
 	if err != nil {
 		return err
 	}
@@ -224,6 +232,7 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Paired. This device: %s (confirmed).\n", shortID(d.Authority()))
+	printRPID(e, x.eng.RPID()) // from the handover (HO-5)
 	return nil
 }
 
@@ -309,6 +318,7 @@ func cmdConfirm(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	fmt.Fprintln(e.stdout, "This device is confirmed.")
+	printRPID(e, x.eng.RPID()) // from the confirming device's handover (HO-5)
 	return x.completeRecovery(ctx)
 }
 
@@ -406,15 +416,20 @@ func (x *device) activeCodes() int {
 // cmdRecover joins this device with a recovery code (05 §4 steps 1–7). The device is unconfirmed until head
 // confirmation; the used code is removed afterwards (UC-4).
 func cmdRecover(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "recover", "--server URL --account HANDLE [--name DEVICE]")
+	fs := flags(e, "recover", "--server URL --account HANDLE [--name DEVICE] [--rp-id RPID]")
 	server := fs.String("server", "", "server origin")
 	handle := fs.String("account", "", "account handle")
 	name := fs.String("name", "cli", "name of this device")
+	rpID := rpidFlag(fs, "RP ID of the account, as on the recovery sheet")
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
 	if *server == "" || *handle == "" {
 		return usageErr("recover needs --server and --account")
+	}
+	rp, err := relyingParty(*rpID)
+	if err != nil {
+		return err
 	}
 	h, err := homeDir(e)
 	if err != nil {
@@ -448,7 +463,8 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	envs := recoveryEnvelopes(l, mat)
-	err = joinInto(ctx, e, h, joinTarget{server: *server, handle: *handle, name: *name, account: mat.Account},
+	err = joinInto(ctx, e, h, joinTarget{server: *server, handle: *handle, name: *name, account: mat.Account,
+		rpid: rp.ID()},
 		func(o account.Options) (*account.Device, *account.Output, error) {
 			return account.Recover(mat.Account, account.RecoveryParams{Served: entries, Envelopes: envs, Code: code}, o)
 		})
@@ -480,10 +496,11 @@ func recoveryEnvelopes(l *logs.AccountLog, mat sync.RecoveryMaterial) account.En
 	return envs
 }
 
-// joinTarget names the account a new device joins and the device record it gets.
+// joinTarget names the account a new device joins, the device record it gets and the RP ID its client state pins
+// (07 RI-2: the user's input, until a confirmation handover brings the account's, HO-5).
 type joinTarget struct {
-	server, handle, name string
-	account              logs.ID
+	server, handle, name, rpid string
+	account                    logs.ID
 }
 
 // joinInto creates a device in the empty data directory h with join (a recovery code, 05 §4, or the emergency
@@ -506,7 +523,7 @@ func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
 		return err
 	}
 	x := &device{e: e, h: h, f: &deviceFile{V: deviceVersion, Server: t.server, Handle: t.handle, Account: t.account,
-		Name: norm.NFC.String(t.name), Authority: d.Authority()}, kek: k, d: d, conn: conn}
+		Name: norm.NFC.String(t.name), Authority: d.Authority()}, kek: k, d: d, conn: conn, rpid: t.rpid}
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes (kek)
 	x.f.StateKey = wrap
@@ -526,6 +543,7 @@ func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Recovered. This device: %s, UNCONFIRMED (read-only until confirmed).\n", shortID(d.Authority()))
+	printRPID(e, x.eng.RPID())
 	return nil
 }
 
@@ -667,6 +685,7 @@ func cmdStatus(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintf(e.stdout, "Server:              %s\n", x.f.Server)
 	fmt.Fprintf(e.stdout, "Account:             %s (%s)\n", x.f.Handle, l.Account())
 	fmt.Fprintf(e.stdout, "Account fingerprint: %s\n", crypto.Fingerprint(l.GenesisKid()))
+	fmt.Fprintf(e.stdout, "Passkey RP ID:       %s\n", x.eng.RPID())
 	fmt.Fprintf(e.stdout, "This device:         %s %q, joined by %s, %s\n", shortID(x.d.Authority()), x.f.Name,
 		x.d.Joined(), x.d.Status())
 	if x.d.Status() != account.StatusConfirmed {

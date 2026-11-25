@@ -1,7 +1,8 @@
 // Package ctap is the CTAP2 client of the native clients (spec/05 §2.1, SK-1…SK-10): it talks to a FIDO2 security key
 // over USB HID (CTAPHID), registers credentials and gets assertions with the hmac-secret extension and user
-// verification, and builds the WebAuthn client data and responses for the server (RP ID symbolon.tools, origin
-// https://symbolon.tools).
+// verification, and builds the WebAuthn client data and responses for the server. Every ceremony runs for the
+// account's pinned RP ID (RP, spec/02 §13, 07 RI-2: rpid.Default or a per-deployment one) with the origin
+// https://<RP ID>; options that name another RP ID are refused (SK-1).
 //
 // Why pure Go instead of libfido2 (docs/entscheidungen.md, 2026-11-25): Symbolon needs four commands
 // (authenticatorGetInfo, MakeCredential, GetAssertion, ClientPIN), the PIN/UV auth protocols 1 and 2 and

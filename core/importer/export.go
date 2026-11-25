@@ -42,7 +42,9 @@ const (
 	OmitFields      = "fields that the format has no column for (in the notes)"
 )
 
-// CXFRPID is the exporter RP id of Symbolon (02 §13).
+// CXFRPID is the exporter RP id of Symbolon: CXF names the exporting credential provider with it (the program, like
+// "bitwarden.com"), not the relying party of exported or own passkeys. It stays the project's domain for every
+// deployment; an account's own RP ID (02 §13) is not involved (spec/11 IE-20).
 const CXFRPID = "symbolon.tools"
 
 var b64url = base64.RawURLEncoding

@@ -8,6 +8,7 @@ import (
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
@@ -28,10 +29,34 @@ const (
 	CodeSecurityKey Code = "security-key"
 )
 
-// securityKeyRecord is the security_key field of the device record (07 KS-9).
+// securityKeyRecord is the security_key field of the device record (07 KS-9). RPID is the RP ID the credential was
+// created for, the account's pinned one at enrolment (RI-2); absent for rpid.Default (records written before
+// per-deployment RP IDs, and the default itself).
 type securityKeyRecord struct {
 	Credential []byte `cbor:"credential"`
 	Wrap       []byte `cbor:"wrap"`
+	RPID       string `cbor:"rp_id,omitempty"`
+}
+
+// relyingParty returns the RP of the enrolled credential. An RP ID that is no valid one (a changed record) is
+// CodeInvalid: the key is never asked for it.
+func (r *securityKeyRecord) relyingParty() (ctap.RP, error) {
+	if r.RPID == "" {
+		return ctap.DefaultRP, nil
+	}
+	rp, err := ctap.NewRP(r.RPID)
+	if err != nil {
+		return ctap.RP{}, CodeInvalid
+	}
+	return rp, nil
+}
+
+// storedRPID is the record form of an RP ID: absent for rpid.Default.
+func storedRPID(id string) string {
+	if id == rpid.Default {
+		return ""
+	}
+	return id
 }
 
 // SecurityKeyUnlock is getSecurityKey: whether this app can use security keys (Linux, Config.SecurityKeys) and
@@ -122,6 +147,8 @@ func (a *App) EnrollSecurityKey(ctx context.Context, pin string) error {
 		return err
 	}
 	authority, ps := s.rec.Authority, bytes.Clone(s.ps)
+	rp, err := ctap.NewRP(s.eng.RPID())
+	invariant(err) // the engine's RP ID is checked when the state is decoded or created
 	a.mu.Unlock()
 	defer clear(ps)
 	auths, err := a.securityKeys(ctx)
@@ -134,7 +161,7 @@ func (a *App) EnrollSecurityKey(ctx context.Context, pin string) error {
 	}
 	p := &keyPrompt{pin: []byte(pin)}
 	defer p.wipe()
-	cred, prf, err := ctap.CreateLocal(ctx, auths, unlockSalt(authority), p)
+	cred, prf, err := ctap.CreateLocal(ctx, auths, rp, unlockSalt(authority), p)
 	if err != nil {
 		return err
 	}
@@ -149,7 +176,7 @@ func (a *App) EnrollSecurityKey(ctx context.Context, pin string) error {
 		return CodeLocked
 	}
 	rec := *s.rec
-	rec.SecurityKey = &securityKeyRecord{Credential: cred, Wrap: wrap}
+	rec.SecurityKey = &securityKeyRecord{Credential: cred, Wrap: wrap, RPID: storedRPID(rp.ID())}
 	if err := a.saveRecord(&rec); err != nil {
 		return err
 	}
@@ -212,6 +239,10 @@ func (a *App) UnlockWithSecurityKey(ctx context.Context, pin string) error {
 
 // unwrapWithKey evaluates the unlock credential and opens the wrap of the platform secret.
 func (a *App) unwrapWithKey(ctx context.Context, rec *record, pin string) (crypto.Secret, error) {
+	rp, err := rec.SecurityKey.relyingParty()
+	if err != nil {
+		return nil, err
+	}
 	auths, err := a.securityKeys(ctx)
 	if err != nil {
 		return nil, err
@@ -219,7 +250,7 @@ func (a *App) unwrapWithKey(ctx context.Context, rec *record, pin string) (crypt
 	defer ctap.CloseAll(auths)
 	p := &keyPrompt{pin: []byte(pin)}
 	defer p.wipe()
-	prf, err := ctap.EvaluateLocal(ctx, auths, rec.SecurityKey.Credential, unlockSalt(rec.Authority), p)
+	prf, err := ctap.EvaluateLocal(ctx, auths, rp, rec.SecurityKey.Credential, unlockSalt(rec.Authority), p)
 	if err != nil {
 		return nil, err
 	}

@@ -37,6 +37,7 @@ type world struct {
 	srv   *memserver.Server
 	phone *other
 	net   *memNet
+	rpid  string // the RP ID of a newly opened other device's state (sync.Config.RPID)
 }
 
 // other is a device of the account outside the app (the CLI or a phone).
@@ -81,7 +82,7 @@ func (w *world) now() uint64 { return uint64(w.clock.Now().Unix()) }
 func (o *other) open() {
 	e, err := sync.Open(sync.Config{Transport: o.w.srv.Session(o.d.Log().Account()), Store: sync.NewMemStore(),
 		StateKey: bytes.Repeat([]byte{0x17}, 32), Account: o.d, Holder: o.d.Authority(), Server: origin,
-		Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: o.w.now})
+		Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: o.w.now, RPID: o.w.rpid})
 	must(o.w.t, err)
 	o.eng = e
 }

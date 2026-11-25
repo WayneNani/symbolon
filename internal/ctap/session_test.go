@@ -116,13 +116,13 @@ func TestRegistrationFaults(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			key := ctaptest.New(c.cfg)
-			_, _, err := ctap.Enroll(ctx, open(t, key), co(t), salt[:], &prompt{pins: c.pins})
+			_, _, err := ctap.Enroll(ctx, open(t, key), ctap.DefaultRP, co(t), salt[:], &prompt{pins: c.pins})
 			if !errors.Is(err, c.want) {
 				t.Fatalf("%v, want %v", err, c.want)
 			}
 		})
 	}
-	if _, _, err := ctap.Enroll(ctx, nil, co(t), salt[:], &prompt{}); !errors.Is(err, ctap.ErrNoDevice) {
+	if _, _, err := ctap.Enroll(ctx, nil, ctap.DefaultRP, co(t), salt[:], &prompt{}); !errors.Is(err, ctap.ErrNoDevice) {
 		t.Fatalf("no key: %v", err)
 	}
 }
@@ -135,7 +135,7 @@ func TestPINFaults(t *testing.T) {
 	co := mustCreation(t, creationJSON(seq(1)))
 	key := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	p := &prompt{pins: []string{"0000", "1111", "2222"}}
-	if _, _, err := ctap.Enroll(ctx, open(t, key), co, salt[:], p); !errors.Is(err, ctap.ErrPINAuthBlocked) {
+	if _, _, err := ctap.Enroll(ctx, open(t, key), ctap.DefaultRP, co, salt[:], p); !errors.Is(err, ctap.ErrPINAuthBlocked) {
 		t.Fatalf("three wrong PINs: %v", err)
 	}
 	if len(p.asked) != 3 || p.asked[0] != 8 || p.asked[1] != 7 || p.asked[2] != 6 {
@@ -143,23 +143,23 @@ func TestPINFaults(t *testing.T) {
 	}
 	blocked := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	for range 2 {
-		_, _, _ = ctap.Enroll(ctx, open(t, blocked), co, salt[:], &prompt{pins: []string{"0000", "0000", "0000"}})
+		_, _, _ = ctap.Enroll(ctx, open(t, blocked), ctap.DefaultRP, co, salt[:], &prompt{pins: []string{"0000", "0000", "0000"}})
 		blocked.Replug()
 	}
-	_, _, err := ctap.Enroll(ctx, open(t, blocked), co, salt[:], &prompt{pins: []string{"0000", "0000"}})
+	_, _, err := ctap.Enroll(ctx, open(t, blocked), ctap.DefaultRP, co, salt[:], &prompt{pins: []string{"0000", "0000"}})
 	if !errors.Is(err, ctap.ErrPINBlocked) {
 		t.Fatalf("eight wrong PINs: %v", err)
 	}
-	if _, _, err := ctap.Enroll(ctx, open(t, blocked), co, salt[:], &prompt{pins: []string{"1234"}}); !errors.Is(err,
+	if _, _, err := ctap.Enroll(ctx, open(t, blocked), ctap.DefaultRP, co, salt[:], &prompt{pins: []string{"1234"}}); !errors.Is(err,
 		ctap.ErrPINBlocked) {
 		t.Fatalf("blocked key: %v", err)
 	}
 	abort := errors.New("aborted")
-	if _, _, err := ctap.Enroll(ctx, open(t, ctaptest.New(ctaptest.Config{PIN: "1234"})), co, salt[:],
+	if _, _, err := ctap.Enroll(ctx, open(t, ctaptest.New(ctaptest.Config{PIN: "1234"})), ctap.DefaultRP, co, salt[:],
 		&prompt{err: abort}); !errors.Is(err, abort) {
 		t.Fatalf("aborted prompt: %v", err)
 	}
-	if _, _, err := ctap.Enroll(ctx, open(t, ctaptest.New(ctaptest.Config{PIN: "1234"})), co, salt[:],
+	if _, _, err := ctap.Enroll(ctx, open(t, ctaptest.New(ctaptest.Config{PIN: "1234"})), ctap.DefaultRP, co, salt[:],
 		&prompt{pins: []string{"12"}}); !errors.Is(err, ctap.ErrPINPolicy) {
 		t.Fatalf("short PIN: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestPINFaults(t *testing.T) {
 	for range 9 {
 		many.pins = append(many.pins, "1234")
 	}
-	if _, _, err := ctap.Enroll(ctx, open(t, liar), co, salt[:], many); !errors.Is(err, ctap.StatusError(0x31)) {
+	if _, _, err := ctap.Enroll(ctx, open(t, liar), ctap.DefaultRP, co, salt[:], many); !errors.Is(err, ctap.StatusError(0x31)) {
 		t.Fatalf("endless wrong PIN: %v", err)
 	}
 	if len(many.asked) != 8 {
@@ -187,7 +187,7 @@ func TestPINFaults(t *testing.T) {
 	}
 	isToken, isKA, isRetries := has(2), has(1), has(3)
 	short := ctaptest.New(ctaptest.Config{PIN: "1234", TokenSize: 48})
-	if _, _, err := ctap.Enroll(ctx, open(t, short), co, salt[:], &prompt{pins: []string{"1234"}}); !errors.Is(err,
+	if _, _, err := ctap.Enroll(ctx, open(t, short), ctap.DefaultRP, co, salt[:], &prompt{pins: []string{"1234"}}); !errors.Is(err,
 		ctap.ErrResponse) {
 		t.Fatalf("token of 48 bytes: %v", err)
 	}
@@ -220,7 +220,7 @@ func TestPINFaults(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			key := ctaptest.New(ctaptest.Config{PIN: "1234", Tamper: c.tamper})
-			_, _, err := ctap.Enroll(ctx, open(t, key), co, salt[:], &prompt{pins: []string{"1234", "1234"}})
+			_, _, err := ctap.Enroll(ctx, open(t, key), ctap.DefaultRP, co, salt[:], &prompt{pins: []string{"1234", "1234"}})
 			if !errors.Is(err, c.want) {
 				t.Fatalf("%v, want %v", err, c.want)
 			}
@@ -275,7 +275,7 @@ func TestAssertionFaults(t *testing.T) {
 			if cfg.PIN == "-" {
 				key.ClearPIN()
 			}
-			_, err := ctap.SignIn(ctx, open(t, key), seq(9), map[string][]byte{string(r.CredentialID): salt},
+			_, err := ctap.SignIn(ctx, open(t, key), ctap.DefaultRP, seq(9), map[string][]byte{string(r.CredentialID): salt},
 				&prompt{pins: []string{"1234"}})
 			if !errors.Is(err, c.want) {
 				t.Fatalf("%v, want %v", err, c.want)
@@ -285,7 +285,7 @@ func TestAssertionFaults(t *testing.T) {
 	// Without a salt there is no PRF output and no hmac-secret extension.
 	key := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	r, _ := enroll(t, key)
-	s := ctap.NewSession(open(t, key)[0], &prompt{pins: []string{"1234"}})
+	s := ctap.NewSession(open(t, key)[0], ctap.DefaultRP, &prompt{pins: []string{"1234"}})
 	defer s.Close()
 	a, err := s.Assert(ctx, seq(9), r.CredentialID, nil)
 	if err != nil || a.PRF != nil {
@@ -295,7 +295,7 @@ func TestAssertionFaults(t *testing.T) {
 		t.Fatalf("short salt: %v", err)
 	}
 	key.SetConfig(ctaptest.Config{PIN: "1234", NoHMACSecret: true})
-	s2 := ctap.NewSession(open(t, key)[0], &prompt{pins: []string{"1234"}})
+	s2 := ctap.NewSession(open(t, key)[0], ctap.DefaultRP, &prompt{pins: []string{"1234"}})
 	defer s2.Close()
 	if _, err := s2.Assert(ctx, seq(9), r.CredentialID, make([]byte, 32)); !errors.Is(err, ctap.ErrNoHMACSecret) {
 		t.Fatalf("key without hmac-secret: %v", err)
@@ -318,7 +318,7 @@ func TestFind(t *testing.T) {
 	r, _ := enroll(t, key)
 	auths := open(t, key)
 	ids := [][]byte{[]byte("a"), []byte("b"), []byte("c"), r.CredentialID, []byte("e")}
-	id, err := auths[0].Find(ctx, ids)
+	id, err := auths[0].Find(ctx, ctap.DefaultRP, ids)
 	if err != nil || !bytes.Equal(id, r.CredentialID) {
 		t.Fatalf("find: %v", err)
 	}
@@ -334,32 +334,32 @@ func TestFind(t *testing.T) {
 	if probes != 2 {
 		t.Fatalf("%d probes", probes)
 	}
-	if _, err := auths[0].Find(ctx, [][]byte{[]byte("x")}); !errors.Is(err, ctap.ErrNoCredential) {
+	if _, err := auths[0].Find(ctx, ctap.DefaultRP, [][]byte{[]byte("x")}); !errors.Is(err, ctap.ErrNoCredential) {
 		t.Fatalf("unknown: %v", err)
 	}
 	// A probe answer without a credential is accepted only for a list of one.
 	key.SetConfig(ctaptest.Config{PIN: "1234", Tamper: edit(0x02, has(3), func(m map[int]any) { delete(m, 1) })})
-	if id, err := auths[0].Find(ctx, [][]byte{r.CredentialID}); err != nil || !bytes.Equal(id, r.CredentialID) {
+	if id, err := auths[0].Find(ctx, ctap.DefaultRP, [][]byte{r.CredentialID}); err != nil || !bytes.Equal(id, r.CredentialID) {
 		t.Fatalf("single: %v", err)
 	}
-	if _, err := auths[0].Find(ctx, [][]byte{r.CredentialID, []byte("x")}); !errors.Is(err, ctap.ErrResponse) {
+	if _, err := auths[0].Find(ctx, ctap.DefaultRP, [][]byte{r.CredentialID, []byte("x")}); !errors.Is(err, ctap.ErrResponse) {
 		t.Fatalf("two without credential: %v", err)
 	}
 	key.SetConfig(ctaptest.Config{PIN: "1234", Tamper: edit(0x02, has(3), func(m map[int]any) {
 		m[1] = map[string]any{"id": []byte("not asked"), "type": "public-key"}
 	})})
-	if _, err := auths[0].Find(ctx, [][]byte{r.CredentialID}); !errors.Is(err, ctap.ErrResponse) {
+	if _, err := auths[0].Find(ctx, ctap.DefaultRP, [][]byte{r.CredentialID}); !errors.Is(err, ctap.ErrResponse) {
 		t.Fatalf("unasked credential: %v", err)
 	}
 	key.SetConfig(ctaptest.Config{PIN: "1234", Tamper: replace(0x02, []byte{0x27})})
-	if _, err := auths[0].Find(ctx, [][]byte{r.CredentialID}); !errors.Is(err, ctap.ErrDenied) {
+	if _, err := auths[0].Find(ctx, ctap.DefaultRP, [][]byte{r.CredentialID}); !errors.Is(err, ctap.ErrDenied) {
 		t.Fatalf("probe error: %v", err)
 	}
-	if _, err := ctap.SignIn(ctx, auths, seq(1), map[string][]byte{string(r.CredentialID): nil},
+	if _, err := ctap.SignIn(ctx, auths, ctap.DefaultRP, seq(1), map[string][]byte{string(r.CredentialID): nil},
 		&prompt{}); !errors.Is(err, ctap.ErrDenied) {
 		t.Fatalf("sign-in with a failing probe: %v", err)
 	}
-	if _, err := auths[0].Find(ctx, nil); !errors.Is(err, ctap.ErrNoCredential) {
+	if _, err := auths[0].Find(ctx, ctap.DefaultRP, nil); !errors.Is(err, ctap.ErrNoCredential) {
 		t.Fatalf("empty list: %v", err)
 	}
 }
@@ -412,7 +412,7 @@ func TestCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &touchCancel{prompt: prompt{pins: []string{"1234"}}, cancel: cancel}
 	salt := crypto.PRFSalt([]byte("x"))
-	_, _, err := ctap.Enroll(ctx, auths, mustCreation(t, creationJSON(seq(1))), salt[:], p)
+	_, _, err := ctap.Enroll(ctx, auths, ctap.DefaultRP, mustCreation(t, creationJSON(seq(1))), salt[:], p)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}
@@ -439,23 +439,23 @@ func TestLocalCeremonies(t *testing.T) {
 	key := ctaptest.New(ctaptest.Config{BuiltInUV: true})
 	auths := open(t, key)
 	salt := crypto.PRFSalt([]byte("unlock"))
-	id, prf, err := ctap.CreateLocal(ctx, auths, salt[:], &prompt{})
+	id, prf, err := ctap.CreateLocal(ctx, auths, ctap.DefaultRP, salt[:], &prompt{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := ctap.EvaluateLocal(ctx, auths, id, salt[:], &prompt{})
+	again, err := ctap.EvaluateLocal(ctx, auths, ctap.DefaultRP, id, salt[:], &prompt{})
 	if err != nil || !bytes.Equal(again, prf) {
 		t.Fatalf("evaluate: %v", err)
 	}
 	other := crypto.PRFSalt([]byte("other"))
-	if o, err := ctap.EvaluateLocal(ctx, auths, id, other[:], &prompt{}); err != nil || bytes.Equal(o, prf) {
+	if o, err := ctap.EvaluateLocal(ctx, auths, ctap.DefaultRP, id, other[:], &prompt{}); err != nil || bytes.Equal(o, prf) {
 		t.Fatalf("other salt: %v", err)
 	}
-	if _, err := ctap.EvaluateLocal(ctx, auths, []byte("unknown"), salt[:], &prompt{}); !errors.Is(err,
+	if _, err := ctap.EvaluateLocal(ctx, auths, ctap.DefaultRP, []byte("unknown"), salt[:], &prompt{}); !errors.Is(err,
 		ctap.ErrNoCredential) {
 		t.Fatalf("unknown credential: %v", err)
 	}
-	if _, _, err := ctap.CreateLocal(ctx, nil, salt[:], &prompt{}); !errors.Is(err, ctap.ErrNoDevice) {
+	if _, _, err := ctap.CreateLocal(ctx, nil, ctap.DefaultRP, salt[:], &prompt{}); !errors.Is(err, ctap.ErrNoDevice) {
 		t.Fatalf("no key: %v", err)
 	}
 }

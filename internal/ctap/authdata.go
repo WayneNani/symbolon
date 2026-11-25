@@ -2,7 +2,6 @@ package ctap
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 
 	"github.com/fxamacker/cbor/v2"
@@ -94,11 +93,9 @@ func attested(b []byte) ([]byte, []byte, error) {
 	return id, rest, nil
 }
 
-// check verifies the rules of SK-3 that every response shares: the RP ID hash of symbolon.tools and the flags UP
-// and UV.
-func (d *authData) check() error {
-	want := sha256.Sum256([]byte(RPID))
-	if !bytes.Equal(d.rpIDHash, want[:]) {
+// check verifies the rules of SK-3 that every response shares: the RP ID hash of rp and the flags UP and UV.
+func (d *authData) check(rp RP) error {
+	if !bytes.Equal(d.rpIDHash, rp.hash()) {
 		return ErrResponse
 	}
 	if d.flags&FlagUP == 0 {

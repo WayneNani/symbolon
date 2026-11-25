@@ -41,14 +41,14 @@ func CloseAll(auths []*Authenticator) {
 	}
 }
 
-// Enroll registers a credential on the first authenticator (the caller asks the user to connect only one) and
+// Enroll registers a credential for rp on the first authenticator (the caller asks the user to connect only one) and
 // evaluates hmac-secret for salt with one assertion right after (SK-4 steps 2–4, PK-3). The PIN is asked once.
-func Enroll(ctx context.Context, auths []*Authenticator, o *CreationOptions, salt []byte, p Prompt) (*Registration,
-	crypto.Secret, error) {
+func Enroll(ctx context.Context, auths []*Authenticator, rp RP, o *CreationOptions, salt []byte, p Prompt) (
+	*Registration, crypto.Secret, error) {
 	if len(auths) == 0 {
 		return nil, nil, ErrNoDevice
 	}
-	s := NewSession(auths[0], p)
+	s := NewSession(auths[0], rp, p)
 	defer s.Close()
 	r, err := s.Register(ctx, o)
 	if err != nil {
@@ -61,9 +61,9 @@ func Enroll(ctx context.Context, auths []*Authenticator, o *CreationOptions, sal
 	return r, a.PRF, nil
 }
 
-// SignIn finds the authenticator that holds one of the credentials in salts (credential id → hmac-secret salt) with
-// silent probes and gets an assertion over challenge with that credential's salt (SK-7 steps 3 and 4).
-func SignIn(ctx context.Context, auths []*Authenticator, challenge []byte, salts map[string][]byte,
+// SignIn finds the authenticator that holds one of the credentials of rp in salts (credential id → hmac-secret salt)
+// with silent probes and gets an assertion over challenge with that credential's salt (SK-7 steps 3 and 4).
+func SignIn(ctx context.Context, auths []*Authenticator, rp RP, challenge []byte, salts map[string][]byte,
 	p Prompt) (*Assertion, error) {
 	ids := make([][]byte, 0, len(salts))
 	for id := range salts {
@@ -71,20 +71,21 @@ func SignIn(ctx context.Context, auths []*Authenticator, challenge []byte, salts
 	}
 	slices.SortFunc(ids, bytes.Compare) // probes do not depend on map order
 	for _, a := range auths {
-		id, err := a.Find(ctx, ids)
+		id, err := a.Find(ctx, rp, ids)
 		if errors.Is(err, ErrNoCredential) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		return assertOn(ctx, a, challenge, id, salts[string(id)], p)
+		return assertOn(ctx, a, rp, challenge, id, salts[string(id)], p)
 	}
 	return nil, ErrNoCredential
 }
 
-func assertOn(ctx context.Context, a *Authenticator, challenge, id, salt []byte, p Prompt) (*Assertion, error) {
-	s := NewSession(a, p)
+func assertOn(ctx context.Context, a *Authenticator, rp RP, challenge, id, salt []byte, p Prompt) (*Assertion,
+	error) {
+	s := NewSession(a, rp, p)
 	defer s.Close()
 	return s.Assert(ctx, challenge, id, salt)
 }
@@ -95,22 +96,24 @@ func assertOn(ctx context.Context, a *Authenticator, challenge, id, salt []byte,
 // localUser is the user name of the dedicated unlock credential.
 const localUser = "symbolon-unlock"
 
-// CreateLocal registers a dedicated credential on the first authenticator and evaluates hmac-secret for salt
+// CreateLocal registers a dedicated credential for rp on the first authenticator and evaluates hmac-secret for salt
 // (07 KS-9). It returns the credential id and the PRF output.
-func CreateLocal(ctx context.Context, auths []*Authenticator, salt []byte, p Prompt) ([]byte, crypto.Secret, error) {
+func CreateLocal(ctx context.Context, auths []*Authenticator, rp RP, salt []byte, p Prompt) ([]byte, crypto.Secret,
+	error) {
 	o := &CreationOptions{Challenge: randomBytes(32), UserID: randomBytes(16), UserName: localUser,
 		UserDisplayName: localUser, Algorithms: []int{algES256, algEdDSA}}
-	r, prf, err := Enroll(ctx, auths, o, salt, p)
+	r, prf, err := Enroll(ctx, auths, rp, o, salt, p)
 	if err != nil {
 		return nil, nil, err
 	}
 	return r.CredentialID, prf, nil
 }
 
-// EvaluateLocal evaluates hmac-secret for salt with the credential on whichever authenticator holds it (07 KS-10).
-func EvaluateLocal(ctx context.Context, auths []*Authenticator, credential, salt []byte, p Prompt) (crypto.Secret,
-	error) {
-	a, err := SignIn(ctx, auths, randomBytes(32), map[string][]byte{string(credential): salt}, p)
+// EvaluateLocal evaluates hmac-secret for salt with the credential of rp on whichever authenticator holds it
+// (07 KS-10).
+func EvaluateLocal(ctx context.Context, auths []*Authenticator, rp RP, credential, salt []byte, p Prompt) (
+	crypto.Secret, error) {
+	a, err := SignIn(ctx, auths, rp, randomBytes(32), map[string][]byte{string(credential): salt}, p)
 	if err != nil {
 		return nil, err
 	}

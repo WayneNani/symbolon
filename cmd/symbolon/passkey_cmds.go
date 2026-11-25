@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
@@ -68,6 +70,28 @@ func (c clientLogin) Finish(ctx context.Context, assertion []byte) (Conn, []byte
 		return nil, nil, err
 	}
 	return clientConn{s}, id, nil
+}
+
+// rpidFlag defines --rp-id: the account's passkey RP ID (spec/02 §13, 07 RI-2), default rpid.Default. It comes from
+// the user, never from the server.
+func rpidFlag(fs *flag.FlagSet, what string) *string {
+	return fs.String("rp-id", rpid.Default, what+" (the domain its passkeys belong to; must equal the server's "+
+		"SYMBOLON_RP_ID)")
+}
+
+// relyingParty checks an RP ID given with --rp-id (RI-1).
+func relyingParty(id string) (ctap.RP, error) {
+	rp, err := ctap.NewRP(id)
+	if err != nil {
+		return ctap.RP{}, usageErr("--rp-id must be a lowercase host name with at least two labels, e.g. " +
+			"passkey.example.org")
+	}
+	return rp, nil
+}
+
+// printRPID shows the RP ID the account's passkeys belong to (RI-4).
+func printRPID(e *env, id string) {
+	fmt.Fprintf(e.stdout, "Passkey RP ID: %s\n", id)
 }
 
 // keyPrompt asks for the security key's PIN without echo and for the touch (SK-6).
@@ -151,18 +175,20 @@ func passkeyAdd(ctx context.Context, e *env, args []string) error {
 	if len(auths) != 1 {
 		return cliError("connect only the security key you want to register")
 	}
+	rp, err := ctap.NewRP(x.eng.RPID())
+	invariant(err) // checked when the state was decoded or created
 	authority := logs.NewID()
 	cid, opts, err := pc.BeginWebAuthnRegistration(ctx, authority)
 	if err != nil {
 		return err
 	}
-	co, err := ctap.ParseCreationOptions(opts)
+	co, err := ctap.ParseCreationOptions(opts, rp)
 	if err != nil {
 		return err
 	}
 	salt := crypto.PRFSalt(account.PRFInput(x.d.Log().Account(), authority))
-	fmt.Fprintln(e.stderr, "Registering a passkey on the security key: you will touch it twice.")
-	reg, prf, err := ctap.Enroll(ctx, auths, co, salt[:], keyPrompt{e})
+	fmt.Fprintf(e.stderr, "Registering a passkey for %s on the security key: you will touch it twice.\n", rp.ID())
+	reg, prf, err := ctap.Enroll(ctx, auths, rp, co, salt[:], keyPrompt{e})
 	if err != nil {
 		return err
 	}
@@ -183,8 +209,8 @@ func passkeyAdd(ctx context.Context, e *env, args []string) error {
 	if err := x.publish(ctx, out); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.stdout, "Passkey %s (%q) added. A new device unlocks with 'symbolon unlock --key'.\n",
-		shortID(authority), n)
+	fmt.Fprintf(e.stdout, "Passkey %s (%q) added for RP ID %s. A new device unlocks with 'symbolon unlock --key'.\n",
+		shortID(authority), n, rp.ID())
 	return nil
 }
 
@@ -224,11 +250,12 @@ func passkeyKeys(ctx context.Context, e *env, args []string) error {
 // cmdUnlock joins this device with a security key (05 §2, SK-7): WebAuthn sign-in with the key's assertion, the
 // passkey authority from its hmac-secret output, an unconfirmed device signed by it.
 func cmdUnlock(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "unlock", "--key --server URL --account HANDLE [--name DEVICE]")
+	fs := flags(e, "unlock", "--key --server URL --account HANDLE [--name DEVICE] [--rp-id RPID]")
 	key := fs.Bool("key", false, "unlock with a FIDO2 security key registered by 'symbolon passkey add'")
 	server := fs.String("server", "", "server origin")
 	handle := fs.String("account", "", "account handle")
 	name := fs.String("name", "cli", "name of this device")
+	rpID := rpidFlag(fs, "RP ID of the account")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -241,6 +268,10 @@ func cmdUnlock(ctx context.Context, e *env, args []string) error {
 	}
 	if *server == "" || *handle == "" {
 		return usageErr("unlock needs --server and --account")
+	}
+	rp, err := relyingParty(*rpID)
+	if err != nil {
+		return err
 	}
 	h, err := homeDir(e)
 	if err != nil {
@@ -266,7 +297,7 @@ func cmdUnlock(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	ro, err := ctap.ParseRequestOptions(login.Options())
+	ro, err := ctap.ParseRequestOptions(login.Options(), rp)
 	if err != nil {
 		return err
 	}
@@ -274,8 +305,8 @@ func cmdUnlock(ctx context.Context, e *env, args []string) error {
 	if len(salts) == 0 {
 		return cliError("the account has no passkey with PRF; pair this device instead")
 	}
-	fmt.Fprintln(e.stderr, "Signing in with the security key.")
-	as, err := ctap.SignIn(ctx, auths, ro.Challenge, salts, keyPrompt{e})
+	fmt.Fprintf(e.stderr, "Signing in with the security key (RP ID %s).\n", rp.ID())
+	as, err := ctap.SignIn(ctx, auths, rp, ro.Challenge, salts, keyPrompt{e})
 	if err != nil {
 		return err
 	}
@@ -303,7 +334,7 @@ func cmdUnlock(ctx context.Context, e *env, args []string) error {
 	}
 	envs := recoveryEnvelopes(l, sync.RecoveryMaterial{Envelopes: raw})
 	fmt.Fprintf(e.stdout, "Account fingerprint: %s\n", crypto.Fingerprint(l.GenesisKid()))
-	t := joinTarget{server: *server, handle: *handle, name: *name, account: acct}
+	t := joinTarget{server: *server, handle: *handle, name: *name, account: acct, rpid: rp.ID()}
 	return joinWithKey(ctx, e, h, t, conn, func(o account.Options) (*account.Device, *account.Output, error) {
 		return account.UnlockWithPasskey(acct, account.PasskeyUnlock{Served: served, Envelopes: envs,
 			Authority: authority, PRF: as.PRF}, o)
@@ -384,7 +415,7 @@ func joinWithKey(ctx context.Context, e *env, h *home, t joinTarget, conn Conn,
 	}
 	k := kek(ps, d.Authority())
 	x := &device{e: e, h: h, f: &deviceFile{V: deviceVersion, Server: t.server, Handle: t.handle, Account: t.account,
-		Name: norm.NFC.String(t.name), Authority: d.Authority()}, kek: k, d: d, conn: conn}
+		Name: norm.NFC.String(t.name), Authority: d.Authority()}, kek: k, d: d, conn: conn, rpid: t.rpid}
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes (kek)
 	x.f.StateKey = wrap

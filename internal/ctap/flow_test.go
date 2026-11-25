@@ -69,7 +69,7 @@ func creationJSON(challenge []byte, exclude ...[]byte) []byte {
 
 func mustCreation(t *testing.T, b []byte) *ctap.CreationOptions {
 	t.Helper()
-	o, err := ctap.ParseCreationOptions(b)
+	o, err := ctap.ParseCreationOptions(b, ctap.DefaultRP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func mustCreation(t *testing.T, b []byte) *ctap.CreationOptions {
 func register(t *testing.T, auths []*ctap.Authenticator, p ctap.Prompt, salt []byte) (*ctap.Registration,
 	crypto.Secret) {
 	t.Helper()
-	r, prf, err := ctap.Enroll(context.Background(), auths, mustCreation(t, creationJSON(seq(1))), salt, p)
+	r, prf, err := ctap.Enroll(context.Background(), auths, ctap.DefaultRP, mustCreation(t, creationJSON(seq(1))), salt, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,13 +126,13 @@ func TestRegisterAndSignIn(t *testing.T) {
 			// A second credential on the same key (another account: the exclusion list names the first credential of
 			// another RP user only in the server's eyes): the probe finds the right one.
 			o2 := mustCreation(t, creationJSON(seq(2), []byte("unknown credential")))
-			other, _, err := ctap.Enroll(context.Background(), auths, o2, salt[:], &prompt{pins: c.pins})
+			other, _, err := ctap.Enroll(context.Background(), auths, ctap.DefaultRP, o2, salt[:], &prompt{pins: c.pins})
 			if err != nil {
 				t.Fatal(err)
 			}
 			p2 := &prompt{pins: c.pins}
 			challenge := seq(0x40)
-			a, err := ctap.SignIn(context.Background(), auths, challenge,
+			a, err := ctap.SignIn(context.Background(), auths, ctap.DefaultRP, challenge,
 				map[string][]byte{string(r.CredentialID): salt[:], "unknown credential": salt[:]}, p2)
 			if err != nil {
 				t.Fatal(err)
@@ -141,7 +141,7 @@ func TestRegisterAndSignIn(t *testing.T) {
 				t.Fatal("sign-in used another credential or derived another PRF output")
 			}
 			checkAssertion(t, a, challenge)
-			b, err := ctap.SignIn(context.Background(), auths, challenge,
+			b, err := ctap.SignIn(context.Background(), auths, ctap.DefaultRP, challenge,
 				map[string][]byte{string(other.CredentialID): salt[:]}, &prompt{pins: c.pins})
 			if err != nil {
 				t.Fatal(err)

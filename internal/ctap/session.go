@@ -36,12 +36,13 @@ const (
 // ceremony with user presence.
 type Session struct {
 	a       *Authenticator
+	rp      RP
 	p       Prompt
 	pinHash crypto.Secret
 }
 
-// NewSession returns a session on a.
-func NewSession(a *Authenticator, p Prompt) *Session { return &Session{a: a, p: p} }
+// NewSession returns a session on a for the relying party rp (the account's pinned RP ID, SK-1).
+func NewSession(a *Authenticator, rp RP, p Prompt) *Session { return &Session{a: a, rp: rp, p: p} }
 
 // Close overwrites the PIN hash.
 func (s *Session) Close() {
@@ -148,7 +149,7 @@ func (s *Session) token(ctx context.Context, proto, perm int) (crypto.Secret, er
 	invariant(err) // a 16-byte hash under a checked shared secret
 	req := clientPINReq{Protocol: proto, SubCommand: pinGetToken, KeyAgreement: coseOf(k), PinHashEnc: enc}
 	if s.a.info.Options["pinUvAuthToken"] {
-		req.SubCommand, req.Permissions, req.RPID = pinGetTokenWithPerms, perm, RPID
+		req.SubCommand, req.Permissions, req.RPID = pinGetTokenWithPerms, perm, s.rp.id
 	}
 	var resp clientPINResp
 	if err := s.a.command(ctx, cmdClientPIN, req, &resp, nil); err != nil {
@@ -228,9 +229,9 @@ func (s *Session) Register(ctx context.Context, o *CreationOptions) (*Registrati
 	if err != nil {
 		return nil, err
 	}
-	cd := clientData(typeCreate, o.Challenge)
+	cd := clientData(typeCreate, o.Challenge, s.rp)
 	cdh := clientDataHash(cd)
-	req := makeCredentialReq{ClientDataHash: cdh, RP: rpEntity{ID: RPID, Name: "Symbolon"},
+	req := makeCredentialReq{ClientDataHash: cdh, RP: rpEntity{ID: s.rp.id, Name: "Symbolon"},
 		User:       userEntity{ID: o.UserID, Name: o.UserName, DisplayName: o.UserDisplayName},
 		Extensions: &mcExtensions{HMACSecret: true}, Options: map[string]bool{"rk": false}}
 	for _, alg := range o.Algorithms {
@@ -248,7 +249,7 @@ func (s *Session) Register(ctx context.Context, o *CreationOptions) (*Registrati
 	if err != nil {
 		return nil, err
 	}
-	if err := d.check(); err != nil {
+	if err := d.check(s.rp); err != nil {
 		return nil, err
 	}
 	if d.flags&FlagAT == 0 {
@@ -280,9 +281,9 @@ func (s *Session) Assert(ctx context.Context, challenge, credential, salt []byte
 	if err != nil {
 		return nil, err
 	}
-	cd := clientData(typeGet, challenge)
+	cd := clientData(typeGet, challenge, s.rp)
 	cdh := clientDataHash(cd)
-	req := getAssertionReq{RPID: RPID, ClientDataHash: cdh,
+	req := getAssertionReq{RPID: s.rp.id, ClientDataHash: cdh,
 		Allow: []credDescriptor{{ID: credential, Type: credTypeName}}, Options: map[string]bool{"up": true}}
 	proto := s.a.info.protocol()
 	var shared crypto.Secret
@@ -305,7 +306,7 @@ func (s *Session) Assert(ctx context.Context, challenge, credential, salt []byte
 	if err != nil {
 		return nil, err
 	}
-	if err := d.check(); err != nil {
+	if err := d.check(s.rp); err != nil {
 		return nil, err
 	}
 	if len(resp.Signature) == 0 {
@@ -376,17 +377,17 @@ func sameCredential(c *credDescriptor, want []byte) error {
 	return nil
 }
 
-// Find returns the first of ids that the authenticator holds, found with silent probes: getAssertion with up: false,
-// no user verification and no extension, in chunks of the key's maxCredentialCountInList (SK-7 step 3). The probe's
-// signature is discarded. None held is ErrNoCredential.
-func (a *Authenticator) Find(ctx context.Context, ids [][]byte) ([]byte, error) {
+// Find returns the first of ids that the authenticator holds for rp, found with silent probes: getAssertion with up:
+// false, no user verification and no extension, in chunks of the key's maxCredentialCountInList (SK-7 step 3). The
+// probe's signature is discarded. None held is ErrNoCredential.
+func (a *Authenticator) Find(ctx context.Context, rp RP, ids [][]byte) ([]byte, error) {
 	chunk := a.info.MaxCredentialCount
 	if chunk < 1 {
 		chunk = max(len(ids), 1)
 	}
 	for start := 0; start < len(ids); start += chunk {
 		part := ids[start:min(start+chunk, len(ids))]
-		id, err := a.probe(ctx, part)
+		id, err := a.probe(ctx, rp, part)
 		if errors.Is(err, ErrNoCredential) {
 			continue
 		}
@@ -395,8 +396,8 @@ func (a *Authenticator) Find(ctx context.Context, ids [][]byte) ([]byte, error) 
 	return nil, ErrNoCredential
 }
 
-func (a *Authenticator) probe(ctx context.Context, part [][]byte) ([]byte, error) {
-	req := getAssertionReq{RPID: RPID, ClientDataHash: randomBytes(32), Options: map[string]bool{"up": false}}
+func (a *Authenticator) probe(ctx context.Context, rp RP, part [][]byte) ([]byte, error) {
+	req := getAssertionReq{RPID: rp.id, ClientDataHash: randomBytes(32), Options: map[string]bool{"up": false}}
 	for _, id := range part {
 		req.Allow = append(req.Allow, credDescriptor{ID: id, Type: credTypeName})
 	}

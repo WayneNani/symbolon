@@ -8,6 +8,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/rpid"
 )
 
 // stateVersion is the format version of ClientState (spec/README.md: top-level stored formats carry v: 1).
@@ -39,6 +40,7 @@ type ClientState struct {
 	Holder      ID               `cbor:"holder"`
 	Account     logs.AccountRef  `cbor:"account"`
 	Server      string           `cbor:"server"`
+	RPID        string           `cbor:"rp_id,omitempty"` // the account's pinned RP ID, absent for rpid.Default (07 RI-2)
 	Joined      string           `cbor:"joined"`
 	Status      string           `cbor:"status"`
 	MinVersion  uint64           `cbor:"min_version"`
@@ -148,14 +150,15 @@ type Handover struct {
 	Orgs       []OrgPin      `cbor:"orgs"`
 	Machines   []MachinePin  `cbor:"machines"`
 	MinVersion uint64        `cbor:"min_version"`
-	Tlog       *HandoverTlog `cbor:"tlog,omitempty"` // 20 TL-6a
+	Tlog       *HandoverTlog `cbor:"tlog,omitempty"`  // 20 TL-6a
+	RPID       string        `cbor:"rp_id,omitempty"` // the account's pinned RP ID, absent for rpid.Default (HO-5)
 }
 
 // Encode returns the canonical encoding of the state.
 func (s *ClientState) Encode() []byte { return must(cbor.Marshal(s)) }
 
 // DecodeState decodes a client state strictly: canonical CBOR without unknown keys, v = 1, known joined and status
-// values, every list sorted by its first field without duplicates, every head state consistent (HeadState.Restore)
+// values, a pinned RP ID in its stored form (pinnedRPID), every list sorted by its first field without duplicates, every head state consistent (HeadState.Restore)
 // an account-log copy of at most MaxAccountCopy bytes (its entries are checked by AccountCopy) and valid copies of
 // org and vault logs (checkCopies, 07 CS-16). Failures are ErrState.
 func DecodeState(b []byte) (*ClientState, error) {
@@ -170,6 +173,9 @@ func DecodeState(b []byte) (*ClientState, error) {
 		return nil, ErrState
 	}
 	if !oneOf(s.Status, StatusConfirmed, StatusUnconfirmed) {
+		return nil, ErrState
+	}
+	if !pinnedRPID(s.RPID) {
 		return nil, ErrState
 	}
 	if err := checkShared(&s.Logs, s.Peers, s.Orgs, s.Machines); err != nil {
@@ -247,6 +253,26 @@ func checkShared(l *Logs, peers []Pin, orgs []OrgPin, machines []MachinePin) err
 
 func hwmKey(h LogHWM) []byte { return h.ID[:] }
 
+// pinnedRPID reports whether id is the stored form of a pinned RP ID (07 RI-2): absent ("") for rpid.Default, else
+// a valid RP ID other than the default, so that every RP ID has exactly one encoding.
+func pinnedRPID(id string) bool {
+	if id == "" {
+		return true
+	}
+	if id == rpid.Default {
+		return false
+	}
+	return rpid.Check(id) == nil
+}
+
+// storedRPID returns the stored form of an RP ID: "" for rpid.Default.
+func storedRPID(id string) string {
+	if id == rpid.Default {
+		return ""
+	}
+	return id
+}
+
 // ascending reports whether the keys of list are strictly ascending (sorted, no duplicates).
 func ascending[T any](list []T, key func(T) []byte) bool {
 	for i := 1; i < len(list); i++ {
@@ -319,7 +345,7 @@ func headState(snap items.Snapshot) HeadState {
 func (h *Handover) Encode() []byte { return must(cbor.Marshal(h)) }
 
 // DecodeHandover decodes a handover strictly (at most account.MaxHandover bytes, canonical CBOR, sorted lists,
-// known pin states). Failures are ErrMalformed.
+// known pin states, an RP ID in its stored form). Failures are ErrMalformed.
 func DecodeHandover(b []byte) (*Handover, error) {
 	if len(b) > account.MaxHandover {
 		return nil, ErrMalformed
@@ -329,6 +355,9 @@ func DecodeHandover(b []byte) (*Handover, error) {
 		return nil, ErrMalformed
 	}
 	if err := checkShared(&h.Logs, h.Peers, h.Orgs, h.Machines); err != nil {
+		return nil, ErrMalformed
+	}
+	if !pinnedRPID(h.RPID) {
 		return nil, ErrMalformed
 	}
 	if !ascending(h.Heads, func(r HeadRef) []byte { return r.Vault[:] }) {

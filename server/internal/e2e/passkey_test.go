@@ -43,10 +43,10 @@ func TestSecurityKeyEndToEnd(t *testing.T) {
 	authority := logs.NewID()
 	cid, copts, err := a.s.BeginWebAuthnRegistration(ctx, authority)
 	ok(t, err)
-	co, err := ctap.ParseCreationOptions(copts)
+	co, err := ctap.ParseCreationOptions(copts, ctap.DefaultRP)
 	ok(t, err)
 	salt := crypto.PRFSalt(account.PRFInput(acct, authority))
-	reg, prf, err := ctap.Enroll(ctx, auths, co, salt[:], p)
+	reg, prf, err := ctap.Enroll(ctx, auths, ctap.DefaultRP, co, salt[:], p)
 	ok(t, err)
 	stored, err := a.s.FinishWebAuthnRegistration(ctx, cid, reg.Response)
 	ok(t, err)
@@ -61,9 +61,9 @@ func TestSecurityKeyEndToEnd(t *testing.T) {
 	cid2, opts2, err := a.s.BeginWebAuthnRegistration(ctx, logs.NewID())
 	ok(t, err)
 	_ = cid2
-	co2, err := ctap.ParseCreationOptions(opts2)
+	co2, err := ctap.ParseCreationOptions(opts2, ctap.DefaultRP)
 	ok(t, err)
-	if _, _, err := ctap.Enroll(ctx, auths, co2, salt[:], p); !errors.Is(err, ctap.ErrExcluded) {
+	if _, _, err := ctap.Enroll(ctx, auths, ctap.DefaultRP, co2, salt[:], p); !errors.Is(err, ctap.ErrExcluded) {
 		t.Fatalf("second registration: %v", err)
 	}
 
@@ -128,7 +128,7 @@ func TestSecurityKeyEndToEnd(t *testing.T) {
 // assert runs the security key against an open login with the PRF salts of the listed passkey authorities.
 func assert(t *testing.T, auths []*ctap.Authenticator, login *client.WebAuthnLogin, p ctap.Prompt) *ctap.Assertion {
 	t.Helper()
-	ro, err := ctap.ParseRequestOptions(login.Options)
+	ro, err := ctap.ParseRequestOptions(login.Options, ctap.DefaultRP)
 	ok(t, err)
 	acct := login.Account()
 	salts := map[string][]byte{}
@@ -139,7 +139,7 @@ func assert(t *testing.T, auths []*ctap.Authenticator, login *client.WebAuthnLog
 		s := crypto.PRFSalt(account.PRFInput(acct, *c.Authority))
 		salts[string(c.ID)] = s[:]
 	}
-	as, err := ctap.SignIn(t.Context(), auths, ro.Challenge, salts, p)
+	as, err := ctap.SignIn(t.Context(), auths, ctap.DefaultRP, ro.Challenge, salts, p)
 	ok(t, err)
 	return as
 }

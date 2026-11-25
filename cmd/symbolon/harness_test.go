@@ -839,8 +839,8 @@ func (c *cli) runInit(handle string) string {
 
 func (c *cli) tryInit(handle string) result { return c.tryInitNamed(handle, "laptop") }
 
-// tryInitNamed runs `symbolon init` with a device name.
-func (c *cli) tryInitNamed(handle, name string) result {
+// tryInitNamed runs `symbolon init` with a device name and extra arguments.
+func (c *cli) tryInitNamed(handle, name string, extra ...string) result {
 	// Recovery codes are random; type back a malformed one first, then read the real one from the output
 	// through a stdin reader that is filled lazily.
 	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
@@ -851,7 +851,8 @@ func (c *cli) tryInitNamed(handle, name string) result {
 		now: func() time.Time { return time.Unix(c.w.clock, 0) }, net: memConnector{c.w},
 		hidden: func(e *env, prompt string) (string, error) { return readLine(e.reader()) }, store: c.w.store,
 		entries: c.w.readHook()}
-	code := run(context.Background(), []string{"init", "--server", origin, "--handle", handle, "--name", name}, e)
+	code := run(context.Background(), append([]string{"init", "--server", origin, "--handle", handle, "--name", name},
+		extra...), e)
 	return result{out: out.String(), err: errb.String(), code: code}
 }
 

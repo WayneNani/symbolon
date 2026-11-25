@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/rpid"
 )
 
 // authDataOf builds authenticator data: RP id hash, flags, counter, optional attested credential data (credential id
@@ -34,13 +35,13 @@ func authDataOf(rpID string, flags byte, cred []byte, ext map[string]any) []byte
 
 func TestParseAuthData(t *testing.T) {
 	cred := []byte("credential")
-	reg := authDataOf(RPID, FlagUP|FlagUV|FlagAT|FlagED, cred, map[string]any{"hmac-secret": true})
+	reg := authDataOf(rpid.Default, FlagUP|FlagUV|FlagAT|FlagED, cred, map[string]any{"hmac-secret": true})
 	copy(reg[authDataMin:], bytes.Repeat([]byte{0xaa}, aaguidSize))
 	d, err := parseAuthData(reg)
 	if err != nil || !bytes.Equal(d.credentialID, cred) || !d.hmacSecretCreated() {
 		t.Fatalf("registration: %v", err)
 	}
-	if err := d.check(); err != nil {
+	if err := d.check(DefaultRP); err != nil {
 		t.Fatal(err)
 	}
 	anon := d.anonymised()
@@ -51,7 +52,7 @@ func TestParseAuthData(t *testing.T) {
 		t.Fatal("anonymised changed more than the AAGUID")
 	}
 	out := []byte("encrypted output")
-	ga, err := parseAuthData(authDataOf(RPID, FlagUP|FlagUV|FlagED, nil, map[string]any{"hmac-secret": out}))
+	ga, err := parseAuthData(authDataOf(rpid.Default, FlagUP|FlagUV|FlagED, nil, map[string]any{"hmac-secret": out}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,14 +62,14 @@ func TestParseAuthData(t *testing.T) {
 	if ga.hmacSecretCreated() {
 		t.Fatal("bytes read as hmac-secret: true")
 	}
-	plain, _ := parseAuthData(authDataOf(RPID, FlagUP|FlagUV, nil, nil))
+	plain, _ := parseAuthData(authDataOf(rpid.Default, FlagUP|FlagUV, nil, nil))
 	if _, err := plain.hmacSecretOutput(); !errors.Is(err, ErrNoHMACSecret) {
 		t.Fatalf("missing output: %v", err)
 	}
 	if plain.hmacSecretCreated() {
 		t.Fatal("hmac-secret without extensions")
 	}
-	wrong, _ := parseAuthData(authDataOf(RPID, FlagUP|FlagUV|FlagED, nil, map[string]any{"hmac-secret": "text"}))
+	wrong, _ := parseAuthData(authDataOf(rpid.Default, FlagUP|FlagUV|FlagED, nil, map[string]any{"hmac-secret": "text"}))
 	if _, err := wrong.hmacSecretOutput(); !errors.Is(err, ErrResponse) {
 		t.Fatalf("text output: %v", err)
 	}
@@ -77,21 +78,21 @@ func TestParseAuthData(t *testing.T) {
 	}
 
 	long := bytes.Repeat([]byte{1}, MaxCredentialID+1)
-	trunc := authDataOf(RPID, FlagUP|FlagAT, cred, nil)
+	trunc := authDataOf(rpid.Default, FlagUP|FlagAT, cred, nil)
 	for _, c := range []struct {
 		name string
 		b    []byte
 	}{
 		{"short", make([]byte, authDataMin-1)},
 		{"too long", make([]byte, maxAuthData+1)},
-		{"attested data missing", authDataOf(RPID, FlagAT, nil, nil)},
-		{"zero credential id", authDataOf(RPID, FlagAT, []byte{}, nil)},
-		{"credential id too long", authDataOf(RPID, FlagAT, long, nil)},
+		{"attested data missing", authDataOf(rpid.Default, FlagAT, nil, nil)},
+		{"zero credential id", authDataOf(rpid.Default, FlagAT, []byte{}, nil)},
+		{"credential id too long", authDataOf(rpid.Default, FlagAT, long, nil)},
 		{"credential id beyond the end", trunc[:authDataMin+aaguidSize+2+3]},
 		{"no public key", trunc[:authDataMin+aaguidSize+2+len(cred)]},
-		{"extensions flag without extensions", authDataOf(RPID, FlagED, nil, nil)},
-		{"trailing bytes", append(authDataOf(RPID, FlagUP, nil, nil), 0)},
-		{"extensions not a map", append(authDataOf(RPID, FlagED, nil, nil), 0x01)},
+		{"extensions flag without extensions", authDataOf(rpid.Default, FlagED, nil, nil)},
+		{"trailing bytes", append(authDataOf(rpid.Default, FlagUP, nil, nil), 0)},
+		{"extensions not a map", append(authDataOf(rpid.Default, FlagED, nil, nil), 0x01)},
 	} {
 		if _, err := parseAuthData(c.b); !errors.Is(err, ErrResponse) {
 			t.Errorf("%s: %v", c.name, err)
@@ -102,14 +103,14 @@ func TestParseAuthData(t *testing.T) {
 		b    []byte
 	}{
 		{"other rp", authDataOf("example.org", FlagUP|FlagUV, nil, nil)},
-		{"no up", authDataOf(RPID, FlagUV, nil, nil)},
-		{"no uv", authDataOf(RPID, FlagUP, nil, nil)},
+		{"no up", authDataOf(rpid.Default, FlagUV, nil, nil)},
+		{"no uv", authDataOf(rpid.Default, FlagUP, nil, nil)},
 	} {
 		d, err := parseAuthData(c.b)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := d.check(); !errors.Is(err, ErrResponse) {
+		if err := d.check(DefaultRP); !errors.Is(err, ErrResponse) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
@@ -124,7 +125,7 @@ func TestParseCreationOptions(t *testing.T) {
 	ch := b64(bytes.Repeat([]byte{1}, 32))
 	base := func() map[string]any {
 		return map[string]any{
-			"rp":        map[string]string{"id": RPID},
+			"rp":        map[string]string{"id": rpid.Default},
 			"user":      map[string]string{"id": b64([]byte{1, 2}), "name": "alice", "displayName": "Alice"},
 			"challenge": ch, "pubKeyCredParams": []map[string]any{{"type": "public-key", "alg": -257},
 				{"type": "public-key", "alg": -8}, {"type": "other", "alg": -7}, {"type": "public-key", "alg": -7}},
@@ -132,7 +133,7 @@ func TestParseCreationOptions(t *testing.T) {
 				{"type": "other", "id": "!!"}},
 		}
 	}
-	o, err := ParseCreationOptions(optionsJSON(base()))
+	o, err := ParseCreationOptions(optionsJSON(base()), DefaultRP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,10 +147,10 @@ func TestParseCreationOptions(t *testing.T) {
 	delete(noRP, "rp")
 	padded := base()
 	padded["challenge"] = ch + "="
-	if _, err := ParseCreationOptions(optionsJSON(noRP)); err != nil {
+	if _, err := ParseCreationOptions(optionsJSON(noRP), DefaultRP); err != nil {
 		t.Fatalf("without rp: %v", err)
 	}
-	if _, err := ParseCreationOptions(optionsJSON(padded)); err != nil {
+	if _, err := ParseCreationOptions(optionsJSON(padded), DefaultRP); err != nil {
 		t.Fatalf("padded: %v", err)
 	}
 	set := func(k string, v any) []byte {
@@ -182,25 +183,25 @@ func TestParseCreationOptions(t *testing.T) {
 		{"too many exclusions", set("excludeCredentials", many), ErrOptions},
 		{"bad exclusion", set("excludeCredentials", []map[string]string{{"type": "public-key", "id": ""}}), ErrOptions},
 	} {
-		if _, err := ParseCreationOptions(c.b); !errors.Is(err, c.want) {
+		if _, err := ParseCreationOptions(c.b, DefaultRP); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
 }
 
 func TestParseRequestOptions(t *testing.T) {
-	rp := RPID
+	rp := rpid.Default
 	base := func() map[string]any {
 		return map[string]any{"challenge": b64(bytes.Repeat([]byte{2}, 32)), "rpId": rp,
 			"allowCredentials": []map[string]string{{"type": "public-key", "id": b64([]byte("c1"))}}}
 	}
-	o, err := ParseRequestOptions(optionsJSON(base()))
+	o, err := ParseRequestOptions(optionsJSON(base()), DefaultRP)
 	if err != nil || len(o.Allow) != 1 || len(o.Challenge) != 32 {
 		t.Fatalf("%+v %v", o, err)
 	}
 	noRP := base()
 	delete(noRP, "rpId")
-	if _, err := ParseRequestOptions(optionsJSON(noRP)); err != nil {
+	if _, err := ParseRequestOptions(optionsJSON(noRP), DefaultRP); err != nil {
 		t.Fatalf("without rpId: %v", err)
 	}
 	set := func(k string, v any) []byte {
@@ -220,14 +221,14 @@ func TestParseRequestOptions(t *testing.T) {
 		{"bad credential", set("allowCredentials", []map[string]string{{"type": "public-key", "id": "*"}}),
 			ErrOptions},
 	} {
-		if _, err := ParseRequestOptions(c.b); !errors.Is(err, c.want) {
+		if _, err := ParseRequestOptions(c.b, DefaultRP); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
 }
 
 func TestClientDataAndResponses(t *testing.T) {
-	cd := clientData(typeGet, []byte{0xfb, 0xff})
+	cd := clientData(typeGet, []byte{0xfb, 0xff}, DefaultRP)
 	var parsed map[string]any
 	if err := json.Unmarshal(cd, &parsed); err != nil {
 		t.Fatal(err)
@@ -347,8 +348,8 @@ func TestSmallHelpers(t *testing.T) {
 
 // FuzzParseAuthData: authenticator data from a key never panics and a parsed credential id has 1…1023 bytes.
 func FuzzParseAuthData(f *testing.F) {
-	f.Add(authDataOf(RPID, FlagUP|FlagUV|FlagAT|FlagED, []byte("c"), map[string]any{"hmac-secret": true}))
-	f.Add(authDataOf(RPID, FlagUP|FlagUV|FlagED, nil, map[string]any{"hmac-secret": []byte{1}}))
+	f.Add(authDataOf(rpid.Default, FlagUP|FlagUV|FlagAT|FlagED, []byte("c"), map[string]any{"hmac-secret": true}))
+	f.Add(authDataOf(rpid.Default, FlagUP|FlagUV|FlagED, nil, map[string]any{"hmac-secret": []byte{1}}))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		d, err := parseAuthData(b)
 		if err != nil {
@@ -359,7 +360,7 @@ func FuzzParseAuthData(f *testing.F) {
 		}
 		_, _ = d.hmacSecretOutput()
 		_ = d.hmacSecretCreated()
-		_ = d.check()
+		_ = d.check(DefaultRP)
 	})
 }
 
@@ -385,8 +386,8 @@ func FuzzResponses(f *testing.F) {
 func FuzzOptions(f *testing.F) {
 	f.Add([]byte(`{"publicKey":{"challenge":"AAAAAAAAAAAAAAAAAAAAAA","rpId":"symbolon.tools","allowCredentials":[{"type":"public-key","id":"AA"}]}}`))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		_, _ = ParseCreationOptions(b)
-		_, _ = ParseRequestOptions(b)
+		_, _ = ParseCreationOptions(b, DefaultRP)
+		_, _ = ParseRequestOptions(b, DefaultRP)
 	})
 }
 

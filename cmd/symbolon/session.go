@@ -30,6 +30,7 @@ type device struct {
 	shared  []logs.ID               // vaults shared with the account whose logs grant it (synced by refresh)
 	guard   *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (13 QU-4)
 	scanned bool                    // the transparency log was synced by this command (spec/20 TL-3b)
+	rpid    string                  // the RP ID a new client state pins (07 RI-2); "" for the default or a stored state
 }
 
 // clock returns the env clock in seconds.
@@ -236,7 +237,7 @@ func (x *device) openEngine(sk crypto.Secret) error {
 	x.guard = &devicelayer.RelayGuard{Transport: x.conn}
 	eng, err := sync.Open(sync.Config{Transport: x.guard, Store: x.h.syncStore(), StateKey: sk, Account: x.d,
 		Holder: x.d.Authority(), Server: x.f.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/")})
+		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/"), RPID: x.rpid})
 	if err != nil {
 		return err
 	}

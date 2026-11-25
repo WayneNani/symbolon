@@ -11,6 +11,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/ctaptest"
 )
@@ -148,7 +149,7 @@ func TestSecurityKeyFaults(t *testing.T) {
 	bad.SecurityKey = &securityKeyRecord{Credential: rec.SecurityKey.Credential, Wrap: flipLast(rec.SecurityKey.Wrap)}
 	must(t, x.app.saveRecord(&bad))
 	wantCode(t, x.b.UnlockWithSecurityKey("1234"), CodeUnlockFailed)
-	prf, err := ctap.EvaluateLocal(context.Background(), openAll(t, key), rec.SecurityKey.Credential,
+	prf, err := ctap.EvaluateLocal(context.Background(), openAll(t, key), ctap.DefaultRP, rec.SecurityKey.Credential,
 		unlockSalt(rec.Authority), &keyPrompt{pin: []byte("1234")})
 	must(t, err)
 	short, err := crypto.Wrap(unlockKey(prf, rec.Authority), "platform-secret",
@@ -265,5 +266,44 @@ func TestVectorsUnlock(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("%d unlock vectors", n)
+	}
+}
+
+// TestSecurityKeyOwnRP (07 KS-9, RI-2): the unlock credential is created for the account's pinned RP ID, which the
+// app got from the pairing handover (HO-5); the record keeps it, and unlocking asks the key for it. A record whose
+// RP ID is no valid one never reaches the key.
+func TestSecurityKeyOwnRP(t *testing.T) {
+	w := newWorld(t)
+	w.rpid = "passkey.example.org"
+	w.phone.open()
+	_, err := w.phone.eng.LoadKeyring(w.ctx, w.phone.d)
+	must(t, err)
+	x := w.desk()
+	x.pair()
+	key := ctaptest.New(ctaptest.Config{BuiltInUV: true})
+	x.app.cfg.SecurityKeys = key.Opener()
+	must(t, x.b.EnrollSecurityKey(""))
+	rec, err := x.app.loadRecord()
+	must(t, err)
+	if rec.SecurityKey.RPID != w.rpid {
+		t.Fatalf("record RP ID %q", rec.SecurityKey.RPID)
+	}
+	must(t, x.b.Lock())
+	must(t, x.b.UnlockWithSecurityKey(""))
+	for _, c := range key.Calls() {
+		if c.RPID != "" && c.RPID != w.rpid {
+			t.Fatalf("the key was asked for %q", c.RPID)
+		}
+	}
+	must(t, x.b.Lock())
+	rec.SecurityKey.RPID = "Not.Valid"
+	must(t, x.app.saveRecord(rec))
+	n := len(key.Calls())
+	wantCode(t, x.b.UnlockWithSecurityKey(""), CodeInvalid)
+	if len(key.Calls()) != n {
+		t.Fatal("the key was asked for an invalid RP ID")
+	}
+	if storedRPID(rpid.Default) != "" {
+		t.Fatal("the default RP ID is stored")
 	}
 }

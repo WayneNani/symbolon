@@ -46,6 +46,7 @@ type device struct {
 	e     *sync.Engine
 	store *sync.MemStore
 	vault logs.ID
+	rpid  string // sync.Config.RPID for a new state
 }
 
 func (n *net) acct(d *account.Device) logs.ID { return d.Log().Account() }
@@ -77,7 +78,7 @@ func (x *device) reopen() {
 	x.n.t.Helper()
 	e, err := sync.Open(sync.Config{Transport: x.transport(), Store: x.store, StateKey: bytes.Repeat([]byte{0x17}, 32),
 		Account: x.d, Holder: x.d.Authority(), Server: origin, Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed,
-		Now: func() uint64 { return x.n.clock }})
+		Now: func() uint64 { return x.n.clock }, RPID: x.rpid})
 	noErr(x.n.t, err)
 	x.e = e
 }

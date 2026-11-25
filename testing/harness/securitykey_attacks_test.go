@@ -48,12 +48,12 @@ func TestRule_SK_SecurityKeySignIn(t *testing.T) {
 	register := func() (logs.ID, []byte) {
 		authority := logs.NewID()
 		co, err := ctap.ParseCreationOptions(optionsWith(map[string]any{
-			"rp": map[string]string{"id": ctap.RPID}, "challenge": b64u(challenge),
+			"rp": map[string]string{"id": ctap.DefaultRP.ID()}, "challenge": b64u(challenge),
 			"user":             map[string]string{"id": b64u(s.account[:]), "name": "alice"},
-			"pubKeyCredParams": []map[string]any{{"type": "public-key", "alg": -7}}}))
+			"pubKeyCredParams": []map[string]any{{"type": "public-key", "alg": -7}}}), ctap.DefaultRP)
 		logsOK(t, err)
 		salt := crypto.PRFSalt(account.PRFInput(s.account, authority))
-		reg, prf, err := ctap.Enroll(ctx, auths, co, salt[:], pinPrompt{})
+		reg, prf, err := ctap.Enroll(ctx, auths, ctap.DefaultRP, co, salt[:], pinPrompt{})
 		logsOK(t, err)
 		out, err := d.AddPasskey(prf, authority, reg.CredentialID, reg.BackupEligible, "key")
 		logsOK(t, err)
@@ -65,14 +65,15 @@ func TestRule_SK_SecurityKeySignIn(t *testing.T) {
 
 	// SK-1: another RP id in the server's options.
 	_, err = ctap.ParseRequestOptions(optionsWith(map[string]any{"challenge": b64u(challenge),
-		"rpId": "evil.example.org", "allowCredentials": []map[string]string{{"type": "public-key", "id": b64u(cred)}}}))
+		"rpId": "evil.example.org", "allowCredentials": []map[string]string{{"type": "public-key", "id": b64u(cred)}}}), ctap.DefaultRP)
 	want(t, err, ctap.ErrRPID)
-	_, err = ctap.ParseCreationOptions(optionsWith(map[string]any{"rp": map[string]string{"id": "evil.example.org"}}))
+	_, err = ctap.ParseCreationOptions(optionsWith(map[string]any{"rp": map[string]string{"id": "evil.example.org"}}),
+		ctap.DefaultRP)
 	want(t, err, ctap.ErrRPID)
 
 	// PK-4: the server lists the genuine credential under the other authority.
 	salt := crypto.PRFSalt(account.PRFInput(s.account, other))
-	as, err := ctap.SignIn(ctx, auths, challenge, map[string][]byte{string(cred): salt[:]}, pinPrompt{})
+	as, err := ctap.SignIn(ctx, auths, ctap.DefaultRP, challenge, map[string][]byte{string(cred): salt[:]}, pinPrompt{})
 	logsOK(t, err)
 	if strings.Contains(string(as.Response), b64u(as.PRF)) || !strings.Contains(string(as.Response),
 		`"clientExtensionResults":{}`) {
@@ -85,7 +86,7 @@ func TestRule_SK_SecurityKeySignIn(t *testing.T) {
 	}
 	// With the genuine mapping the same key unlocks.
 	salt = crypto.PRFSalt(account.PRFInput(s.account, genuine))
-	as, err = ctap.SignIn(ctx, auths, challenge, map[string][]byte{string(cred): salt[:]}, pinPrompt{})
+	as, err = ctap.SignIn(ctx, auths, ctap.DefaultRP, challenge, map[string][]byte{string(cred): salt[:]}, pinPrompt{})
 	logsOK(t, err)
 	_, _, err = account.UnlockWithPasskey(s.account, account.PasskeyUnlock{Served: s.served(), Envelopes: s.envs,
 		Authority: genuine, PRF: as.PRF}, logsOpts("new device"))
@@ -94,7 +95,7 @@ func TestRule_SK_SecurityKeySignIn(t *testing.T) {
 	// SK-3: a key that answers for another RP id, or without user verification.
 	for _, cfg := range []ctaptest.Config{{PIN: "4711", WrongRPIDHash: true}, {PIN: "4711", NoUVFlag: true}} {
 		key.SetConfig(cfg)
-		_, err = ctap.SignIn(ctx, auths, challenge, map[string][]byte{string(cred): salt[:]}, pinPrompt{})
+		_, err = ctap.SignIn(ctx, auths, ctap.DefaultRP, challenge, map[string][]byte{string(cred): salt[:]}, pinPrompt{})
 		want(t, err, ctap.ErrResponse)
 	}
 }

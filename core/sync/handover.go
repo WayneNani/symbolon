@@ -8,11 +8,12 @@ import (
 )
 
 // Handover returns this holder's handover for a new or confirmed device (07 §5): high-water marks, heads, pins,
-// org pins, machine fingerprints and the minimum format version. It carries no key material (HO-4).
+// org pins, machine fingerprints, the minimum format version and the account's pinned RP ID (HO-5). It carries no
+// key material (HO-4).
 func (e *Engine) Handover() []byte {
 	s := e.st
 	h := Handover{Logs: s.Logs, Heads: headRefs(s.Heads), Peers: s.Peers, Orgs: s.Orgs, Machines: s.Machines,
-		MinVersion: s.MinVersion, Tlog: handoverTlog(s)}
+		MinVersion: s.MinVersion, Tlog: handoverTlog(s), RPID: s.RPID}
 	return h.Encode()
 }
 
@@ -26,6 +27,9 @@ func (e *Engine) Handover() []byte {
 //     stays and the account is reported as a key change (PN-3).
 //   - HO-3: min_version is the maximum of both (logs.ErrUnsupportedVersion if it exceeds this client's version);
 //     org pins and machine fingerprints are merged by id; a conflicting genesis or kid is reported.
+//   - HO-5: the receiver takes the handover's RP ID (absent: rpid.Default) as the account's pinned RP ID. The giver is
+//     a confirmed device of the same account and the handover is authenticated end to end, so its value wins over
+//     the one the receiver was started with (a user's input at recovery or unlock, or the default).
 //
 // It returns the ids of accounts, orgs and machines with conflicting keys. On error nothing is persisted.
 func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
@@ -58,6 +62,7 @@ func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
 		conflicts = append(conflicts, c...)
 		conflicts = append(conflicts, mergeMachines(w, h.Machines)...)
 		mergeTlog(w, h.Tlog)
+		w.RPID = h.RPID
 		return nil
 	})
 	return conflicts, err

@@ -138,7 +138,7 @@ icons in the CLI (none) and, for now, in the browser extension and the mobile ap
 
 ## 3. The icon service
 
-- IC-20 (program): `symbolon-icons` is a separate program (AGPL-3.0, `server/cmd/symbolon-icons`) in its own
+- IC-20 (program): `symbolon-icons` is a separate program (`server/cmd/symbolon-icons`) in its own
   container and on its **own origin** (e.g. `icons.example.org`), never on the Symbolon server's origin. It has no
   database, no accounts, no sessions, no cookies, no keys and no state on disk; it is not installed by default
   (konzept §1.1). It needs outbound HTTPS to the internet and nothing else; the Symbolon server keeps its egress

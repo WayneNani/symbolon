@@ -2,6 +2,12 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-11-25 (Lizenz)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Lizenz | **Apache-2.0 für das gesamte Repository**, Server eingeschlossen (statt AGPL-3.0 für `server/`) | Ausdrückliche Patentlizenz und geregelte Beiträge (anders als MIT); App-Store-tauglich; Firmen mit AGPL-Verbot können den Server selbst betreiben; ein einheitliches Repo ohne Lizenzgrenze zwischen `core` und `server`. In Kauf genommen: geschlossene gehostete Ableger sind erlaubt. Die Sicherheit hängt nicht daran, weil der Client dem Server nicht vertraut | 1 |
+
 ## 2026-11-25 (AP 2.3 Passkey-Anmeldung mit Security-Keys)
 
 | Thema | Entscheidung | Begründung | Konzept |
@@ -155,4 +161,3 @@ Grundlage: [spec/review-draft0.md](../spec/review-draft0.md) und Befund F1 der f
 - Mac-Runner bzw. Mac für den iOS-Teil des RP-ID-Spikes
 - TMview-Suche für „Symbolon“ (EU, DE, US, Klassen 9 und 42) vor der öffentlichen Ankündigung
 - Rückmeldung zu den UI-Mockups ([design/mockups.html](design/mockups.html))
-- Lizenz. Vorschlag: AGPL-3.0 für den Server (verhindert geschlossene SaaS-Ableger), Apache-2.0 für Kern, Clients und Spezifikation (einfache Einbindung, Patentklausel). Die Dateien `LICENSE` und `server/LICENSE` sind nach diesem Vorschlag angelegt; deine Bestätigung steht vor der ersten Veröffentlichung noch aus

@@ -1,6 +1,6 @@
 # Symbolon server
 
-API server of Symbolon (AGPL-3.0, see `LICENSE`). Phase 1 skeleton after the go-rls-template (konzept §10, §12;
+API server of Symbolon (Apache-2.0, see `../LICENSE`). Phase 1 skeleton after the go-rls-template (konzept §10, §12;
 umsetzungsplan AP 1.1).
 
 **Trust model.** Clients treat this server as an adversary (spec/00). It stores opaque byte strings (log entries,

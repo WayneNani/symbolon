@@ -161,7 +161,7 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/$REPO" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=${TAG#v}" \
-            --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
+            --label "org.opencontainers.image.licenses=Apache-2.0" \
             --output "type=image,name=$name,push-by-digest=true,name-canonical=true,push=true,rewrite-timestamp=true" \
             --metadata-file "$RUNNER_TEMP/metadata.json" .
           digest="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")"

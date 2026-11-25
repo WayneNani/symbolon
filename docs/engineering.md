@@ -49,7 +49,7 @@ specification in `spec/`.
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
 | `testing/harness` | Malicious-server test harness and attack scenarios (spec/06) |
 | `internal/testvectors` | Generator for `spec/test-vectors/*.json` |
-| `server/` | API server (AGPL-3.0, see `server/LICENSE`) |
+| `server/` | API server |
 | `cmd/symbolon` | CLI |
 | `internal/vaultapp` | Logic of the desktop and mobile apps without Wails, gomobile or cgo: device record, pairing, unlock and lock, sync, the narrow bindings (`Bindings`, golden-tested), the two-step autofill surface (`Autofill`), clipboard clearing (`docs/desktop.md`) |
 | `mobile/` | gomobile surface of the core for the mobile apps (AP 3.1, `docs/android.md`): a thin layer over `internal/vaultapp` with bindable types only, golden test of the exports (`mobile/testdata/api.golden`), gobco ≥ 95 %; bound to an `.aar` by `make android-aar` from the module `android/gobind` |

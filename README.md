@@ -50,4 +50,4 @@ Ausführlich und mit Belegen: [docs/bedrohungsmodell.md](docs/bedrohungsmodell.m
 
 ## Lizenz
 
-Apache-2.0 ([LICENSE](LICENSE)); der Server unter `server/` steht unter AGPL-3.0 ([server/LICENSE](server/LICENSE)).
+Apache-2.0 für das gesamte Repository, Server eingeschlossen ([LICENSE](LICENSE)).

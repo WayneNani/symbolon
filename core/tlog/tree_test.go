@@ -267,6 +267,7 @@ func TestVerifyConsistencyEdges(t *testing.T) {
 		ok     bool
 	}{
 		{"empty to empty", 0, 0, EmptyRoot(), EmptyRoot(), nil, true},
+		{"empty to an empty tree with another root", 0, 0, EmptyRoot(), r8, nil, false},
 		{"empty to tree", 0, 8, EmptyRoot(), r8, nil, true},
 		{"empty with a proof", 0, 8, EmptyRoot(), r8, []Hash{r8}, false},
 		{"empty with another root", 0, 8, r3, r8, nil, false},

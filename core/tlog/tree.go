@@ -170,7 +170,8 @@ func shiftEven(fn, sn uint64) (uint64, uint64) {
 
 // VerifyConsistency verifies a consistency proof from the tree of size m with root rootM to the tree of size n with
 // root rootN (RFC 9162 §2.1.4.2). The empty tree (root EmptyRoot) is consistent with every tree (empty proof); equal
-// sizes need an empty proof and equal roots. Every failure is ErrProof.
+// sizes need an empty proof and equal roots, so the empty tree has only the empty root also as the newer tree. Every
+// failure is ErrProof.
 func VerifyConsistency(m, n uint64, rootM, rootN Hash, proof []Hash) error {
 	if m > n {
 		return ErrProof
@@ -179,7 +180,10 @@ func VerifyConsistency(m, n uint64, rootM, rootN Hash, proof []Hash) error {
 		if err := emptyProof(proof); err != nil {
 			return err
 		}
-		return equal(rootM, EmptyRoot())
+		if err := equal(rootM, EmptyRoot()); err != nil {
+			return err
+		}
+		return emptyTree(n, rootN)
 	}
 	if m == n {
 		if err := emptyProof(proof); err != nil {
@@ -220,6 +224,14 @@ func VerifyConsistency(m, n uint64, rootM, rootN Hash, proof []Hash) error {
 		return err
 	}
 	return equal(sr, rootN)
+}
+
+// emptyTree requires the empty root for a tree of size 0.
+func emptyTree(n uint64, root Hash) error {
+	if n != 0 {
+		return nil
+	}
+	return equal(root, EmptyRoot())
 }
 
 func emptyProof(proof []Hash) error {

@@ -5,6 +5,7 @@ package harness_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -373,4 +374,45 @@ func TestRule_TL_SwitchKeepsPeerEvidence(t *testing.T) {
 		t.Fatalf("a second switch acknowledgement: %v", err)
 	}
 	phone.alarm(phone.tsync(), sync.AlarmConflict)
+}
+
+// witnessView serves a witness the tree calls through the harness (mutations apply) and stores its co-signatures on
+// the honest backend.
+type witnessView struct {
+	sync.TransparencyTransport
+	back *memserver.Session
+}
+
+func (v witnessView) AddCosignature(ctx context.Context, c tlog.ServedCosig) (bool, error) {
+	return v.back.AddCosignature(ctx, c)
+}
+
+// TestRule_TL_EmptyHeadWitness: the server shows a fresh witness the empty tree with another root than the empty one.
+// The witness refuses it as a split and keeps its state, which still loads; it co-signs the honest tree afterwards.
+func TestRule_TL_EmptyHeadWitness(t *testing.T) {
+	n := newNet(t)
+	dir := t.TempDir()
+	_, err := witness.Init(dir, origin)
+	noErr(t, err)
+	keys, st, err := witness.Load(dir)
+	noErr(t, err)
+	n.back.SetTransparency(origin, keys.Kid())
+	w := &witness.Witness{Dir: dir, Keys: keys, State: st, Now: func() time.Time { return time.Unix(int64(n.clock), 0) },
+		Server: witnessView{TransparencyTransport: n.srv.Client("witness", logs.ID{}).(sync.TransparencyTransport),
+			back: n.back.Session(logs.ID{})},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	n.srv.Add(harness.EditHead(harness.Sel{Clients: []string{"witness"}}, func(h *tlog.Served) { h.Root = tlog.Hash{1} }))
+	if _, err := w.Poll(n.ctx); !errors.Is(err, tlog.ErrSplit) {
+		t.Fatalf("empty tree with another root: %v", err)
+	}
+	if _, st, err := witness.Load(dir); err != nil || st.Size != 0 || st.Root != tlog.EmptyRoot() {
+		t.Fatalf("the witness's state after the refused head: %+v %v", st, err)
+	}
+	n.srv.Reset()
+	n.create("alice")
+	stored, err := w.Poll(n.ctx)
+	noErr(t, err)
+	if !stored {
+		t.Fatal("the honest tree was not co-signed")
+	}
 }

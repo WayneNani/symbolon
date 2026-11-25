@@ -154,6 +154,13 @@ func TestWitnessState(t *testing.T) {
 	head := func(n int) Head { return NewHead(origin, uint64(n), Root(lh[:n])) }
 	proof := func(m, n int) []Hash { p, _ := ConsistencyProof(lh[:n], uint64(m)); return p }
 
+	// An empty head with a root other than the empty one is a split: the state would not decode again.
+	if got, err := s.Advance(NewHead(origin, 0, Hash{1}), nil); !errors.Is(err, ErrSplit) || got != s {
+		t.Fatalf("empty head with another root: %v", err)
+	}
+	if got, err := s.Advance(NewHead(origin, 0, EmptyRoot()), nil); err != nil || got != s {
+		t.Fatalf("empty head: %v", err)
+	}
 	s3, err := s.Advance(head(3), nil)
 	if err != nil || s3.Size != 3 || s3.Root != head(3).Root {
 		t.Fatalf("first head: %v", err)

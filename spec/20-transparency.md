@@ -110,7 +110,8 @@ socket. It polls one Symbolon server.
   0600 file; its state
   is one file `{v: 1, origin, size, root}`, written atomically. Nothing else is stored, and it never stores a leaf.
 - WI-2 (poll): every interval (default 5 minutes) it fetches the tree head. A head with `size < state.size` is a
-  rollback and a head with `size = state.size` and another root an equivocation: it refuses, logs the conflicting
+  rollback and a head with `size = state.size` and another root an equivocation (also for the empty state: a head
+  of size 0 must carry the empty root, else the state written would not load again): it refuses, logs the conflicting
   head and keeps its state. For `size > state.size` it fetches the consistency proof from `state.size` (none for an
   empty state) and verifies it (RFC 9162 §2.1.4.2). It then **writes the new state first** and only then signs `{head,
   time: now}` and uploads the co-signature (`AddCosignature`). A head equal to the state is co-signed again with the

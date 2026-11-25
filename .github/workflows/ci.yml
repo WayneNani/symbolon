@@ -27,8 +27,10 @@ jobs:
         run: |
           go build ./...
           go vet ./...
+      # cmd/symbolon alone takes several minutes under -race: more than go test's default limit of 10 minutes on a
+      # slow runner (Makefile TEST_TIMEOUT).
       - name: Tests with race detector
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 -timeout 30m ./...
       - name: Single-condition decisions in strict packages
         run: |
           (cd tools/singlecond && go test -count=1 ./...)
@@ -71,7 +73,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Server and end-to-end tests against Postgres (race detector)
-        run: go test -race -count=1 ./server/...
+        run: go test -race -count=1 -timeout 30m ./server/...
       - name: End-to-end test ran (did not skip)
         run: |
           out="$(go test -count=1 -run '^TestEndToEnd$' -v ./server/internal/e2e)"

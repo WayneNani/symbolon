@@ -1,3 +1,4 @@
+import { deAgents } from './de-agents';
 import { deBrowser } from './de-browser';
 import { deIcons } from './de-icons';
 import { deLinks } from './de-links';
@@ -15,6 +16,7 @@ export const de = {
   ...deIcons,
   ...deLinks,
   ...deSettings,
+  ...deAgents,
 
   'app.preview': 'Vorschau mit Beispieldaten – nicht für echte Geheimnisse',
   'app.loading': 'Wird geladen …',

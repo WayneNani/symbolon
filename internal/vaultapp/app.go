@@ -96,6 +96,8 @@ type App struct {
 	// iconClient reaches the icon service (spec/19 IC-6); built on the first refresh.
 	iconClient *http.Client
 	secrets    *browserext.Limiter
+	// decidedAgents are the agent requests this app decided while it runs (agents.go, OI-240).
+	decidedAgents map[logs.ID]bool
 }
 
 // secretWindows bound the secrets that leave Go on a call of the UI: revealed and copied values, revealed diff and
@@ -139,7 +141,7 @@ func New(cfg Config) *App {
 		cfg.Storage = logs.StorageSoftware
 	}
 	a := &App{cfg: cfg, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout},
-		secrets: browserext.NewLimiter(secretWindows...)}
+		secrets: browserext.NewLimiter(secretWindows...), decidedAgents: map[logs.ID]bool{}}
 	a.agent = newAgentHost(a)
 	return a
 }

@@ -1,0 +1,141 @@
+import { useEffect, useState } from 'react';
+import type { AgentApproval, AgentBackend, AgentDecision } from '../backend/agent-types';
+import { useBackend } from '../backend/context';
+import { Button } from '../components/ui/button';
+import { Dialog, DialogContent } from '../components/ui/dialog';
+import { useI18n } from '../i18n';
+import { ARM_MS } from './SshConfirmDialog';
+
+/** How often the UI asks the backend for open agent requests while the app is unlocked. */
+export const AGENT_POLL_MS = 5_000;
+
+/** Mounts the approval dialog where the backend has agent approvals (MainView: only while unlocked). */
+export function AgentApprovalMount() {
+  const agents = useBackend().agents;
+  if (agents === undefined) {
+    return null;
+  }
+  return <AgentApprovalHost agents={agents} />;
+}
+
+/**
+ * Polls the backend for the oldest open agent request that passed the device's checks (spec/23 AG-9) and shows one
+ * dialog at a time. The backend releases the value itself after "Freigeben"; the UI never sees it.
+ */
+export function AgentApprovalHost({ agents }: { agents: AgentBackend }) {
+  const [request, setRequest] = useState<AgentApproval | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      agents.getRequest().then(
+        (next) => {
+          if (active) {
+            setRequest(next);
+          }
+        },
+        () => {
+          if (active) {
+            setRequest(null);
+          }
+        },
+      );
+    };
+    refresh();
+    const timer = setInterval(refresh, AGENT_POLL_MS);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [agents]);
+
+  if (request === null) {
+    return null;
+  }
+  const answer = (decision: AgentDecision) => {
+    setRequest(null);
+    // A request that expired or was decided elsewhere in the meantime is "not-found": nothing to do.
+    agents.answer(request.id, decision).catch(() => undefined);
+  };
+  return <AgentApprovalDialog key={request.id} request={request} onAnswer={answer} />;
+}
+
+interface DialogProps {
+  request: AgentApproval;
+  onAnswer: (decision: AgentDecision) => void;
+}
+
+/**
+ * The question (spec/23 AG-10): the authenticated facts first (agent, secret, destination, use, window), then the
+ * agent's purpose, quoted and marked as unverified. "Ablehnen" comes first and has the focus; Escape and a click
+ * outside deny. "Freigeben" is armed only after a moment, so a keystroke meant elsewhere never approves.
+ */
+export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
+  const { t, relative } = useI18n();
+  const [armed, setArmed] = useState(false);
+  const [now] = useState(Date.now);
+
+  useEffect(() => {
+    const arm = setTimeout(() => {
+      setArmed(true);
+    }, ARM_MS);
+    return () => {
+      clearTimeout(arm);
+    };
+  }, []);
+
+  const secret = r.field === '' ? r.secret : t('agents.secret.field', { secret: r.secret, field: r.field });
+  return (
+    <Dialog
+      open
+      onOpenChange={() => {
+        onAnswer('deny');
+      }}
+    >
+      <DialogContent title={t('agents.title')} description={t('agents.body')} className="w-[min(560px,calc(100vw-32px))]">
+        <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 px-[18px] py-3 text-sm">
+          <dt className="text-muted">{t('agents.agent')}</dt>
+          <dd className="m-0 min-w-0 truncate font-semibold">{r.agent}</dd>
+          <dt className="text-muted">{t('agents.secret')}</dt>
+          <dd className="m-0 min-w-0 break-words">{secret}</dd>
+          <dt className="text-muted">{t('agents.destination')}</dt>
+          <dd className="m-0 font-mono text-xs break-all">{r.destination}</dd>
+          <dt className="text-muted">{t('agents.mode')}</dt>
+          <dd className={r.mode === 'plain' ? 'm-0 text-warn' : 'm-0'}>
+            {r.mode === 'plain' ? t('agents.mode.plain') : t('agents.mode.proxy')}
+          </dd>
+          <dt className="text-muted">{t('agents.window')}</dt>
+          <dd className="m-0">{t('agents.window.value', { minutes: Math.max(1, Math.round(r.windowSeconds / 60)) })}</dd>
+          <dt className="text-muted">{t('agents.requested')}</dt>
+          <dd className="m-0">{relative(r.requestedAt, now)}</dd>
+        </dl>
+        <figure className="m-0 mx-[18px] rounded border border-border px-3 py-2 text-sm">
+          <figcaption className="text-xs text-muted">
+            {t('agents.purpose')} · {t('agents.purpose.note')}
+          </figcaption>
+          <blockquote className="m-0 mt-1 break-words italic">
+            {r.purpose === '' ? t('agents.purpose.none') : `„${r.purpose}“`}
+          </blockquote>
+        </figure>
+        <div className="flex justify-end gap-2 px-[18px] py-3">
+          <Button
+            onClick={() => {
+              onAnswer('deny');
+            }}
+          >
+            {t('agents.deny')}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={!armed}
+            onClick={() => {
+              onAnswer('approve');
+            }}
+          >
+            {t('agents.approve')}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

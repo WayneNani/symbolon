@@ -29,6 +29,7 @@ import type { IconBackend } from './icon-types';
 import type { LinksBackend } from './links-types';
 import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
+import type { AgentBackend } from './agent-types';
 import type { SshAgentBackend } from './ssh-types';
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
@@ -511,6 +512,8 @@ export interface VaultBackend {
   readonly settings?: SettingsBackend | undefined;
   /** The security-key unlock of the desktop app (securitykey-types.ts, spec/07 KS-9). Optional like `ssh`. */
   readonly securityKey?: SecurityKeyBackend | undefined;
+  /** Approval per use for AI agents (agent-types.ts, spec/23 §5). Optional like `ssh`. */
+  readonly agents?: AgentBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */

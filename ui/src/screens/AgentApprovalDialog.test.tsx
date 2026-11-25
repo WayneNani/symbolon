@@ -1,0 +1,163 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AgentApproval } from '../backend/agent-types';
+import { FakeAgents, sampleAgentRequest } from '../backend/fake-agents';
+import { FakeBackend } from '../backend/fake';
+import { expectAccessible, renderWithBackend } from '../test/helpers';
+import { AGENT_POLL_MS, AgentApprovalDialog, AgentApprovalHost, AgentApprovalMount } from './AgentApprovalDialog';
+import { ARM_MS } from './SshConfirmDialog';
+
+const NOW = Date.parse('2026-11-25T10:00:00Z');
+const request = sampleAgentRequest(NOW);
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function renderDialog(fields: Partial<AgentApproval> = {}) {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+  const onAnswer = vi.fn();
+  render(
+    <AgentApprovalDialog request={{ ...request, ...fields }} onAnswer={onAnswer} />,
+  );
+  return { user, onAnswer };
+}
+
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+
+describe('AgentApprovalDialog', () => {
+  it('shows the authenticated facts, the purpose as a claim, focuses "Ablehnen" and arms "Freigeben"', async () => {
+    const { user, onAnswer } = renderDialog();
+    const dialog = screen.getByRole('dialog', { name: 'Zugangsdaten für einen KI-Agenten freigeben?' });
+    expect(within(dialog).getByText('claude-ci')).toBeTruthy();
+    expect(within(dialog).getByText('Forgejo token')).toBeTruthy();
+    expect(within(dialog).getByText('api.forgejo.example.org')).toBeTruthy();
+    expect(within(dialog).getByText(/wird vom Symbolon-Proxy eingesetzt/)).toBeTruthy();
+    expect(within(dialog).getByText('5 min')).toBeTruthy();
+    expect(within(dialog).getByText('„Release-Tag v1.4.0 pushen“')).toBeTruthy();
+    expect(within(dialog).getByText(/nicht geprüft/)).toBeTruthy();
+    expect(document.activeElement).toBe(button('Ablehnen'));
+    expect(button('Freigeben').disabled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ARM_MS);
+    });
+    expect(button('Freigeben').disabled).toBe(false);
+    await user.click(button('Freigeben'));
+    expect(onAnswer).toHaveBeenCalledWith('approve');
+    await expectAccessible();
+  });
+
+  it('warns about plain mode, names the field and shows a missing purpose', () => {
+    renderDialog({ mode: 'plain', field: 'token', purpose: '', windowSeconds: 20 });
+    expect(screen.getByText(/Klartext an den Agenten/)).toBeTruthy();
+    expect(screen.getByText('Forgejo token (Feld token)')).toBeTruthy();
+    expect(screen.getByText('keine')).toBeTruthy();
+    expect(screen.getByText('1 min')).toBeTruthy();
+  });
+
+  it('denies with the button and with Escape', async () => {
+    const { user, onAnswer } = renderDialog();
+    await user.click(button('Ablehnen'));
+    expect(onAnswer).toHaveBeenLastCalledWith('deny');
+    await user.keyboard('{Escape}');
+    expect(onAnswer).toHaveBeenCalledTimes(2);
+  });
+});
+
+function renderHost(agents: FakeAgents) {
+  render(
+    <AgentApprovalHost agents={agents} />,
+  );
+}
+
+describe('AgentApprovalHost', () => {
+  it('polls, shows the oldest request, passes the answer and moves on', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    const agents = new FakeAgents([], () => false);
+    renderHost(agents);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    agents.push(request);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AGENT_POLL_MS);
+    });
+    await screen.findByRole('dialog');
+    await user.click(button('Ablehnen'));
+    expect(agents.answers).toEqual([{ id: request.id, decision: 'deny' }]);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('hides the dialog when the backend fails (locked) and ignores a failed answer', async () => {
+    let locked = false;
+    const agents = new FakeAgents([request], () => locked);
+    renderHost(agents);
+    await screen.findByRole('dialog');
+    locked = true;
+    await userEvent.click(button('Ablehnen'));
+    expect(agents.answers).toEqual([]);
+  });
+
+  it('shows nothing while the backend refuses (locked)', async () => {
+    const agents = new FakeAgents([request], () => true);
+    const spy = vi.spyOn(agents, 'getRequest');
+    renderHost(agents);
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalled();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('stops polling when unmounted', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    const agents = new FakeAgents([], () => false);
+    const spy = vi.spyOn(agents, 'getRequest');
+    const { unmount } = render(
+      <AgentApprovalHost agents={agents} />,
+    );
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3 * AGENT_POLL_MS);
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a late answer of the backend after unmounting', async () => {
+    let resolve: (v: AgentApproval | null) => void = () => undefined;
+    let reject: (e: unknown) => void = () => undefined;
+    const agents = { getRequest: vi.fn(), answer: vi.fn() };
+    agents.getRequest
+      .mockReturnValueOnce(new Promise<AgentApproval | null>((r) => (resolve = r)))
+      .mockReturnValueOnce(new Promise<AgentApproval | null>((_, j) => (reject = j)));
+    const first = render(
+      <AgentApprovalHost agents={agents} />,
+    );
+    first.unmount();
+    resolve(request);
+    const second = render(
+      <AgentApprovalHost agents={agents} />,
+    );
+    second.unmount();
+    reject(new Error('x'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('AgentApprovalMount', () => {
+  it('renders nothing without agent approvals and the host with them', async () => {
+    const { unmount } = renderWithBackend(<AgentApprovalMount />, new FakeBackend({ locked: false, agents: false }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    unmount();
+    renderWithBackend(<AgentApprovalMount />, new FakeBackend({ locked: false, agents: [request] }));
+    await screen.findByRole('dialog');
+  });
+});

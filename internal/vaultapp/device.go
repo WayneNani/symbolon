@@ -171,6 +171,8 @@ type Conn interface {
 	RevokeRequestLink(ctx context.Context, id logs.ID) error
 	// RevokeAuthority revokes a removed authority at the server and ends its sessions (05 §6, RV-5).
 	RevokeAuthority(ctx context.Context, authority logs.ID) error
+	// AgentService (spec/23 §3.1): the account side of agent requests.
+	sync.AgentTransport
 }
 
 // Connector is how the app reaches a server. NewClientConnector wires core/client; tests wire the memserver.

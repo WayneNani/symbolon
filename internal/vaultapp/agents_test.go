@@ -1,0 +1,145 @@
+package vaultapp
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// agentOf creates an agent identity of the phone's account and registers it with the server (spec/23 AG-1); the
+// phone writes the record for "forgejo" at api.example.org.
+func (w *world) agentOf(t *testing.T) *machine.Machine {
+	t.Helper()
+	l := w.phone.d.Log()
+	m, err := machine.Init(w.ctx, machine.InitParams{Store: sync.NewMemStore(), Platform: bytes.Repeat([]byte{3}, 32),
+		Server: origin, Account: l.Account(), Trust: crypto.Fingerprint(l.GenesisKid()), Now: w.now,
+		Dial: func(id *machine.Identity) (sync.Transport, error) {
+			w.srv.RegisterAgent(id.ID(), l.Account(), id.Keys().Bundle())
+			return w.srv.Session(id.ID()), nil
+		}})
+	must(t, err)
+	sec := logs.NewID()
+	w.phone.put(w.phone.personal(), sec, &items.Plain{Type: items.TypeAPIKey, Title: "forgejo token",
+		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "tok-123"}}})
+	kid := m.Identity().Keys().Kid()
+	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci",
+		Agent: &items.AgentRecord{ID: items.ID(m.Identity().ID()), Kid: kid[:], Secrets: []items.AgentSecret{
+			{Handle: "forgejo", Item: items.ID(sec), Field: "", Hosts: []string{"api.example.org"}}}}})
+	return m
+}
+
+// ask stores a request of the agent and returns it.
+func (w *world) ask(t *testing.T, m *machine.Machine, host string) *agent.Request {
+	t.Helper()
+	owner, err := m.Owner(w.ctx, w.srv.Session(m.Identity().ID()))
+	must(t, err)
+	r, err := agent.NewRequest(agent.Params{Account: owner.Account(), Agent: m.Identity().ID(), Handle: "forgejo",
+		Host: host, Mode: agent.ModeProxy, Window: 300, Purpose: "push the tag"}, w.now())
+	must(t, err)
+	must(t, w.srv.Session(m.Identity().ID()).CreateAgentRequest(w.ctx, r.Request, r.Seal(m.Identity().Keys(),
+		owner.Epoch().Identity)))
+	return r
+}
+
+func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
+	w, x := paired(t)
+	none, err := x.b.GetAgentRequest()
+	must(t, err)
+	if none != nil {
+		t.Fatal("a request without any")
+	}
+	m := w.agentOf(t)
+	w.ask(t, m, "evil.example.org") // refused by the record: never shown
+	r := w.ask(t, m, "api.example.org")
+	got, err := x.b.GetAgentRequest()
+	must(t, err)
+	if got == nil || got.Agent != "claude-ci" || got.Secret != "forgejo token" || got.Destination != "api.example.org" ||
+		got.Mode != "proxy" || got.WindowSeconds != items.DefaultAgentWindow || got.Purpose != "push the tag" ||
+		got.Handle != "forgejo" || got.Field != "" || got.RequestedAt == "" {
+		t.Fatalf("approval %+v", got)
+	}
+	wantCode(t, x.b.AnswerAgentRequest(got.ID, "maybe"), CodeInvalid)
+	wantCode(t, x.b.AnswerAgentRequest("zz", "approve"), CodeInvalid)
+	wantCode(t, x.b.AnswerAgentRequest("abcd", "approve"), CodeInvalid)
+	must(t, x.b.AnswerAgentRequest(got.ID, "approve"))
+	ready, env, err := w.srv.Session(m.Identity().ID()).GetAgentDecision(w.ctx, r.Request)
+	must(t, err)
+	d, err := agent.OpenDecision(m.Identity().Keys(), w.phone.d.Log(), r, env)
+	if !ready || err != nil || string(d.Value) != "tok-123" {
+		t.Fatalf("decision: %v %v", ready, err)
+	}
+	if next, err := x.b.GetAgentRequest(); err != nil || next != nil {
+		t.Fatalf("after the decision: %+v %v", next, err)
+	}
+
+	// A denial; the id is remembered even if the server shows the request again.
+	r2 := w.ask(t, m, "api.example.org")
+	got, err = x.b.GetAgentRequest()
+	must(t, err)
+	must(t, x.b.AnswerAgentRequest(got.ID, "deny"))
+	ready, env, _ = w.srv.Session(m.Identity().ID()).GetAgentDecision(w.ctx, r2.Request)
+	if _, err := agent.OpenDecision(m.Identity().Keys(), w.phone.d.Log(), r2, env); !ready || !errors.Is(err, agent.ErrDenied) {
+		t.Fatalf("denial: %v", err)
+	}
+	x.app.decidedAgents[logs.ID{1}] = true
+	wantCode(t, x.b.AnswerAgentRequest(hexOf(logs.ID{1}), "approve"), CodeNotFound)
+
+	// Locked: no request, no answer.
+	must(t, x.b.Lock())
+	_, err = x.b.GetAgentRequest()
+	wantCode(t, err, CodeLocked)
+	wantCode(t, x.b.AnswerAgentRequest(got.ID, "approve"), CodeLocked)
+}
+
+func TestAgentDialogFailures(t *testing.T) {
+	w, x := paired(t)
+	m := w.agentOf(t)
+	w.ask(t, m, "api.example.org")
+	// A request the app decided is not shown again (the server keeps showing it here).
+	got, err := x.b.GetAgentRequest()
+	must(t, err)
+	b, err := hex.DecodeString(got.ID)
+	must(t, err)
+	x.app.decidedAgents[logs.ID(b)] = true
+	if again, err := x.b.GetAgentRequest(); err != nil || again != nil {
+		t.Fatalf("decided request shown: %+v %v", again, err)
+	}
+	// The server's listing fails, then the engine's listing after the server's.
+	for _, n := range []int{1, 2} {
+		calls := 0
+		x.app.mu.Lock()
+		orig := x.app.s.conn
+		x.app.s.conn = &failingAgents{Conn: orig, fail: func() bool { calls++; return calls == n }}
+		x.app.mu.Unlock()
+		if _, err := x.b.GetAgentRequest(); err == nil {
+			t.Fatalf("listing %d: error ignored", n)
+		}
+		x.app.mu.Lock()
+		x.app.s.conn = orig
+		x.app.mu.Unlock()
+	}
+}
+
+// failingAgents fails ListAgentRequests when fail says so.
+type failingAgents struct {
+	Conn
+	fail func() bool
+}
+
+func (f *failingAgents) ListAgentRequests(ctx context.Context) ([]sync.AgentListing, error) {
+	if f.fail() {
+		return nil, errors.New("listing failed")
+	}
+	return f.Conn.ListAgentRequests(ctx)
+}
+
+func hexOf(id logs.ID) string { return id.String() }

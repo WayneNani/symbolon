@@ -1,6 +1,7 @@
 [
   "AcceptSubmission",
   "AddAttachment",
+  "AnswerAgentRequest",
   "AnswerBrowserPairing",
   "AnswerSshConfirmation",
   "ApproveProposal",
@@ -16,6 +17,7 @@
   "DiscardSubmission",
   "EnrollSecurityKey",
   "GeneratePassword",
+  "GetAgentRequest",
   "GetAppInfo",
   "GetBrowserPairing",
   "GetDiff",

@@ -1,0 +1,42 @@
+/**
+ * Approval per use for AI agents (spec/23 §5, AP 4.6): part of the VaultBackend contract as `VaultBackend.agents`.
+ * Hosts without it (the extension) leave it out and show no agent dialogs.
+ *
+ * Rules for implementations (in addition to types.ts):
+ * - Only requests that passed the device's checks (spec/23 AG-9) are returned; the UI never sees a refused one.
+ * - agent, secret, field, destination, mode and windowSeconds are authenticated (agent record and the agent's
+ *   signature). purpose is the agent's own claim: the UI shows it quoted and marked as unverified.
+ * - Values never reach the UI: the backend releases them itself after "approve".
+ */
+
+/** How the value is used: injected by symbolon-proxy, or handed to the agent process (plain). */
+export type AgentMode = 'proxy' | 'plain';
+
+/** The answer to a request. */
+export type AgentDecision = 'approve' | 'deny';
+
+/** An open agent request this device checked. */
+export interface AgentApproval {
+  id: string;
+  /** The agent's name from its record. */
+  agent: string;
+  /** Title of the item whose value is released. */
+  secret: string;
+  /** Field label or kind; empty: the item's value. */
+  field: string;
+  handle: string;
+  /** Host the value goes to (enforced by the proxy, advisory in plain mode). */
+  destination: string;
+  mode: AgentMode;
+  windowSeconds: number;
+  /** Stated by the agent, unverified; may be empty. */
+  purpose: string;
+  /** ISO time of the request (the agent's clock). */
+  requestedAt: string;
+}
+
+export interface AgentBackend {
+  /** The oldest open request, null if there is none (and while locked). Polled by the UI. */
+  getRequest(): Promise<AgentApproval | null>;
+  answer(id: string, decision: AgentDecision): Promise<void>;
+}

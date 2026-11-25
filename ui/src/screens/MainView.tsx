@@ -19,6 +19,7 @@ import { BrowserPairMount } from './BrowserPairDialog';
 import { IconSettingsSection } from './IconSettingsView';
 import { SshAgentSection } from './SshAgentView';
 import { SshConfirmMount } from './SshConfirmDialog';
+import { AgentApprovalMount } from './AgentApprovalDialog';
 import { Sidebar, type View } from './Sidebar';
 import { SyncStatusLine } from './SyncStatus';
 import { TrashView } from './TrashView';
@@ -205,6 +206,7 @@ export function MainView() {
         }}
       />
       <SshConfirmMount />
+      <AgentApprovalMount />
       <BrowserPairMount />
       <ItemEditor
         mode={editor}

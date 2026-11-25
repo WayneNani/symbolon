@@ -6,6 +6,7 @@ import { WailsLinks } from './wails-links';
 import { WailsSecurityKey } from './wails-securitykey';
 import { WailsSettings } from './wails-settings';
 import { WailsSsh } from './wails-ssh';
+import { WailsAgents } from './wails-agents';
 import {
   BackendError,
   type AlertDecision,
@@ -88,6 +89,8 @@ export class WailsBackend implements VaultBackend {
   readonly settings: WailsSettings;
   /** The security-key unlock (spec/07 KS-9). */
   readonly securityKey: WailsSecurityKey;
+  /** Approval per use for AI agents (spec/23 §5). */
+  readonly agents: WailsAgents;
 
   constructor(
     private readonly bound: Bound,
@@ -104,6 +107,7 @@ export class WailsBackend implements VaultBackend {
     this.links = new WailsLinks((method, ...args) => this.call(method, ...args));
     this.settings = new WailsSettings((method, ...args) => this.call(method, ...args));
     this.securityKey = new WailsSecurityKey((method, ...args) => this.call(method, ...args));
+    this.agents = new WailsAgents((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

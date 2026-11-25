@@ -1,0 +1,20 @@
+/** Texts of the agent approval dialog (spec/23 §5, AG-10). */
+export const deAgents = {
+  'agents.title': 'Zugangsdaten für einen KI-Agenten freigeben?',
+  'agents.body': 'Ein Agent bittet um ein Secret. Prüfe vor allem Agent, Secret und Ziel.',
+  'agents.agent': 'Agent',
+  'agents.secret': 'Secret',
+  'agents.secret.field': '{secret} (Feld {field})',
+  'agents.destination': 'Ziel',
+  'agents.mode': 'Verwendung',
+  'agents.mode.proxy': 'wird vom Symbolon-Proxy eingesetzt; der Agent sieht den Wert nicht',
+  'agents.mode.plain': 'Klartext an den Agenten: er kann den Wert auch anderswo verwenden',
+  'agents.window': 'Gültig für',
+  'agents.window.value': '{minutes} min',
+  'agents.requested': 'Angefragt',
+  'agents.purpose': 'Begründung',
+  'agents.purpose.none': 'keine',
+  'agents.purpose.note': 'Vom Agenten angegeben, nicht geprüft.',
+  'agents.deny': 'Ablehnen',
+  'agents.approve': 'Freigeben',
+} as const satisfies Record<string, string>;

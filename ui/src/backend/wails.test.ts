@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import methods from './desktop-methods.json';
+import type { AgentBackend } from './agent-types';
 import type { BrowserBackend } from './browser-types';
 import type { IconBackend } from './icon-types';
 import type { LinksBackend } from './links-types';
@@ -135,14 +136,27 @@ const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
   ['removeSecurityKey', 'RemoveSecurityKey', []],
 ];
 
+/** The AgentBackend methods (spec/23 §5). */
+const agentCases: [keyof AgentBackend, string, unknown[]][] = [
+  ['getRequest', 'GetAgentRequest', []],
+  ['answer', 'AnswerAgentRequest', ['r', 'approve']],
+];
+
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases].flatMap((list) =>
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
 describe('WailsBackend', () => {
   it('covers exactly the Go binding surface', () => {
     expect([...surface].sort()).toEqual([...DESKTOP_METHODS].sort());
+  });
+
+  it.each(agentCases)('agents.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const agents = new WailsBackend(bound, noEvents).agents as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(agents[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
   });
 
   it.each(securityKeyCases)('securityKey.%s calls %s with its arguments', async (method, goName, args) => {

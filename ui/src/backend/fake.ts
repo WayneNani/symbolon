@@ -1,6 +1,8 @@
 import { FakeBrowser } from './fake-browser';
 import { FakeIcons } from './fake-icons';
 import { FakeSsh } from './fake-ssh';
+import { FakeAgents } from './fake-agents';
+import type { AgentApproval } from './agent-types';
 import { FakeAdmin, sampleOrgs } from './fake-admin';
 import { FakeLinks } from './fake-links';
 import { FakeSecurityKey } from './fake-securitykey';
@@ -73,6 +75,8 @@ export interface FakeOptions {
    * default absent, like a host without security keys.
    */
   securityKey?: 'available' | 'enrolled';
+  /** Agent approvals (AgentBackend, spec/23 §5): the open requests; false leaves it out. Default none open. */
+  agents?: AgentApproval[] | false;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -113,6 +117,8 @@ export class FakeBackend implements VaultBackend {
   readonly settings: FakeSettings | undefined;
   /** The security-key unlock, when the options ask for it. */
   readonly securityKey: FakeSecurityKey | undefined;
+  /** Agent approvals, unless the options leave them out. */
+  readonly agents: FakeAgents | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -155,6 +161,7 @@ export class FakeBackend implements VaultBackend {
             () => this.live().map((item) => item.detail),
             typeof options.icons === 'object' ? options.icons : undefined,
           );
+    this.agents = options.agents === false ? undefined : new FakeAgents([...(options.agents ?? [])], () => this.state === 'locked');
     this.securityKey =
       options.securityKey === undefined
         ? undefined

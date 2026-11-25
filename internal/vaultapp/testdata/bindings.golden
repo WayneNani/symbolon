@@ -1,6 +1,7 @@
 # methods
 AcceptSubmission(string, int, *string) (string, error)
 AddAttachment(string) (*AttachmentView, error)
+AnswerAgentRequest(string, string) (error)
 AnswerBrowserPairing(string, string) (BrowserPairingAnswer, error)
 AnswerSshConfirmation(string, string) (error)
 ApproveProposal(string, string) (ApprovalResult, error)
@@ -16,6 +17,7 @@ DenyBrowserPairing(string) (error)
 DiscardSubmission(string, int) (error)
 EnrollSecurityKey(string) (error)
 GeneratePassword() (string, error)
+GetAgentRequest() (*AgentApproval, error)
 GetAppInfo() (AppInfo, error)
 GetBrowserPairing() (*BrowserPairingRequest, error)
 GetDiff(string, uint64, uint64) ([]DiffEntry, error)
@@ -78,6 +80,7 @@ WithdrawProposal(string, string, bool) (error)
 
 # shapes (JSON field: type; * = null allowed)
 AccessPrincipal {name: string, role: string, orgMember: bool}
+AgentApproval {id: string, agent: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, purpose: string, requestedAt: string}
 AppInfo {platform: string, unlockMethod: string, preview: bool}
 ApprovalResult {appended: bool, approvals: number, threshold: number}
 AttachmentView {id: string, name: string, mediaType: string, size: number}

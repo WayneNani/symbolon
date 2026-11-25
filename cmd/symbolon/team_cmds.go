@@ -558,9 +558,15 @@ func (x *device) orgOffboard(ctx context.Context, name, who string) error {
 	return x.printOffboarding(org, id, who)
 }
 
-// offboardVaults revokes the member from every org vault this device administers and records the rotation list.
+// offboardVaults revokes the member from every org vault this device administers and records the rotation list. A
+// vault from which the member is already revoked gets its list recorded if no record holds it yet (OB-2: a run that
+// broke off between the revoke and the record), so the list does not depend on which run revoked.
 func (x *device) offboardVaults(ctx context.Context, org, id logs.ID) error {
 	vaults, err := x.orgVaults(org)
+	if err != nil {
+		return err
+	}
+	done, err := x.offboarded(org, id)
 	if err != nil {
 		return err
 	}
@@ -568,6 +574,9 @@ func (x *device) offboardVaults(ctx context.Context, org, id logs.ID) error {
 	for _, v := range vaults {
 		vl := x.eng.VaultLog(v)
 		if r, _ := vl.RoleAt(id, vl.Head()); r == logs.RoleNone {
+			if err := x.recordRevoked(ctx, org, id, v, done); err != nil {
+				return err
+			}
 			continue
 		}
 		if r, _ := vl.RoleAt(own, vl.Head()); r != logs.RoleAdmin {
@@ -580,13 +589,72 @@ func (x *device) offboardVaults(ctx context.Context, org, id logs.ID) error {
 			return fmt.Errorf("vault %s: %w", x.vaultName(v), err)
 		}
 		fmt.Fprintf(x.e.stdout, "Revoked %s from %s; the vault key was rotated.\n", x.accountName(id), x.vaultName(v))
-		lines := x.rotationLines(v, changed)
-		if err := x.addRecord(ctx, offboardTag, x.vaultName(v), map[string]string{orgLabel: org.String(),
-			memberLabel: id.String(), vaultLabel: v.String(), rotationLabel: strings.Join(lines, "\n")}); err != nil {
+		if err := x.recordRotation(ctx, org, id, v, changed); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// recordRevoked records the rotation list of a vault from which the own account revoked the member when no
+// offboarding record of this member holds that vault yet (done): the list is derived from the validated log and the
+// accepted head, not from whether this run revoked (OB-2; a run that broke off between the revoke and the record).
+// It names every item of the accepted head (05 RV-1), as the revoke would have, also items added after the
+// revocation (a superset is safe). A vault from which another admin revoked the member is that admin's record.
+func (x *device) recordRevoked(ctx context.Context, org, id, v logs.ID, done map[logs.ID]bool) error {
+	if done[v] {
+		return nil
+	}
+	if !revokedBy(x.eng.VaultLog(v), id, x.d.Log().Account()) {
+		return nil
+	}
+	var all []items.ID
+	for _, t := range x.eng.VaultState(v).Triples() {
+		all = append(all, t.Item)
+	}
+	return x.recordRotation(ctx, org, id, v, all)
+}
+
+// revokedBy reports whether the last revoke of principal in a validated vault log was signed by account (vault-log
+// entries carry one signer).
+func revokedBy(vl *logs.VaultLog, principal, account logs.ID) bool {
+	by := false
+	for _, e := range vl.Entries() {
+		if e.Type != logs.TypeRevoke {
+			continue
+		}
+		var b logs.RevokeBody
+		_ = cbor.Unmarshal(e.Body, &b) // validated by the replay (VL-3)
+		if b.Principal != principal {
+			continue
+		}
+		by = e.Signers[0].Account == account
+	}
+	return by
+}
+
+// recordRotation stores the rotation list of a vault for an offboarded member in the personal vault (OB-2).
+func (x *device) recordRotation(ctx context.Context, org, id, v logs.ID, changed []items.ID) error {
+	lines := x.rotationLines(v, changed)
+	return x.addRecord(ctx, offboardTag, x.vaultName(v), map[string]string{orgLabel: org.String(),
+		memberLabel: id.String(), vaultLabel: v.String(), rotationLabel: strings.Join(lines, "\n")})
+}
+
+// offboarded returns the vaults that the offboarding records of the member already hold.
+func (x *device) offboarded(org, id logs.ID) (map[logs.ID]bool, error) {
+	rs, err := x.records(offboardTag)
+	if err != nil {
+		return nil, err
+	}
+	out := map[logs.ID]bool{}
+	for _, r := range rs {
+		if !x.offboardingOf(r, org, id) {
+			continue
+		}
+		v, _ := idField(r, vaultLabel) // own records carry the field
+		out[v] = true
+	}
+	return out, nil
 }
 
 // vaultAdmins names the admins of a vault.

@@ -197,6 +197,11 @@ Everything an admin view shows comes from validated logs, except where marked as
   list of the vaults already revoked is kept in an encrypted record in the personal vault of the operator (tag
   `symbolon:offboarding`), so that a later run, also on another device, shows it again. Running the command again
   continues where it stopped (waiting for approvals, a vault whose revoke failed) and finally prints the full list.
+  Whether a vault needs a record is derived from the validated log as well, not from whether this run revoked: an
+  org vault whose last revoke of the member the own account signed, and for which no record of this member exists,
+  gets one with every item of the accepted head (05 RV-1; items added after the revocation are included, a safe
+  superset). A run that broke off between the revoke and the record therefore does not lose the list (OI-217); a
+  vault another admin revoked stays in that admin's records.
 - OB-3 (limits): vaults that are not org-owned (an account's own shared vault that it granted to the member) are
   outside the org's reach; the offboarding names those in which the operator is admin as a hint. What the member
   decrypted before is not recoverable (G7: only rotated secrets help).

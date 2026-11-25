@@ -107,3 +107,27 @@ func withholdOrgVaults(t *testing.T) func(id logs.LogID, out [][]byte) [][]byte 
 		return nil
 	}
 }
+
+// TestOffboardRotationList (13 OB-1, OB-2): an offboarding interrupted after the vault was revoked and rotated, but
+// before the rotation list was recorded, still names the items to rotate when it is run again: the list is derived
+// from the validated log, not from whether this run revoked. A third run records nothing twice.
+func TestOffboardRotationList(t *testing.T) {
+	t.Parallel()
+	tm, _ := opsTeam(t)
+	a := tm.a
+	a.must("", "share", "ops", "--with", "dave")
+	// the first failure after which dave holds no role in ops: the revocation went through, the record did not
+	w := stateAfter(t, tm.w, 0, func(w *world) result { return w.of(a).run("y\n", "org", "offboard", "team", "dave") },
+		func(w *world) bool {
+			for _, l := range strings.Split(w.of(a).must("", "org", "access", "team"), "\n") {
+				if strings.Contains(l, "dave") && strings.Contains(l, "read") {
+					return false
+				}
+			}
+			return true
+		})
+	hasAll(t, "offboard again", w.of(a).must("y\n", "org", "offboard", "team", "dave"), "ops: db")
+	if out := w.of(a).must("y\n", "org", "offboard", "team", "dave"); strings.Count(out, "ops: db") != 1 {
+		t.Fatalf("the rotation list was recorded twice:\n%s", out)
+	}
+}

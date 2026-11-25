@@ -211,6 +211,8 @@ func mapErr(err error) error {
 			return ErrBlocked
 		case "SY010":
 			return ErrRateLimited
+		case "SY011":
+			return ErrIdPRefused
 		}
 	}
 	return err

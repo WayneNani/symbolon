@@ -129,9 +129,17 @@ func (s *Store) CreateOrg(ctx context.Context, id Identity, org ID) error {
 }
 
 // OrgRole returns the caller's role in an org; ErrNotFound when the org is missing or the caller is no member.
+// The role is the mirror role without the IdP gate (spec/24 IP-14: org-log reads are not gated); the gate of the
+// other org operations is in app.org_role and the API's interceptor.
 func (s *Store) OrgRole(ctx context.Context, id Identity, org ID) (role string, err error) {
 	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.org_role($1) from app.orgs where id = $1", uid(org)).Scan(&role)
+		var r pgtype.Text
+		// The org row is visible to members only (RLS), so a found row has a role.
+		if err := tx.QueryRow(ctx, "select app.org_member_role($1) from app.orgs where id = $1", uid(org)).Scan(&r); err != nil {
+			return err
+		}
+		role = r.String
+		return nil
 	})
 	return role, err
 }

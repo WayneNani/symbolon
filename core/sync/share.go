@@ -54,7 +54,7 @@ func (e *Engine) CreateVault(ctx context.Context, d *account.Device, kind logs.V
 			if err != nil {
 				return err
 			}
-			if err := e.policyAllows(o.Policy()); err != nil {
+			if err := e.policyAllows(*org, o.Policy()); err != nil {
 				return err // 13 PO-4…PO-6
 			}
 			ref, head := o.Ref(), o.Head()

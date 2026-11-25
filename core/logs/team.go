@@ -5,14 +5,16 @@ import (
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/oidc"
 )
 
 // Team features of the org log (spec/13): the quorum threshold (QR-1, OL-2), org policies (OL-7, PO-1…PO-5) and the
 // proposal relay (QU-5, QR-2…QR-6).
 
 // PolicyLevel is the policy level of this client (13 PO-5): the policy keys it knows and how it enforces them. A
-// policy whose min_client is higher is unsupported. Level 1 knows the keys up to admin_access, level 2 adds icons.
-const PolicyLevel = 2
+// policy whose min_client is higher is unsupported. Level 1 knows the keys up to admin_access, level 2 adds icons,
+// level 3 adds idp (spec/24 IP-4).
+const PolicyLevel = 3
 
 // ErrUnsupportedPolicy: the org's policy has a key this client does not know (not listed as optional) or requires a
 // higher client level (13 PO-4, PO-5). The org log stays valid; the org's vaults must not be used.
@@ -40,7 +42,32 @@ const (
 	PolicyExport            = "export"
 	PolicyAdminAccess       = "admin_access"
 	PolicyIcons             = "icons"
+	PolicyIdP               = "idp"
 )
+
+// IdPPolicy is the value of the policy key idp (spec/24 IP-4): org vaults need a recent login at this OpenID
+// Connect issuer for this client id, at most MaxAge seconds old, with Group in the groups claim unless Group is
+// empty. All four members are required (canonical CBOR).
+type IdPPolicy struct {
+	Issuer   string `cbor:"issuer"`
+	ClientID string `cbor:"client_id"`
+	MaxAge   uint64 `cbor:"max_age"`
+	Group    string `cbor:"group"`
+}
+
+// Check checks the schema of IP-4 (oidc.ErrPolicy).
+func (v *IdPPolicy) Check() error {
+	if err := oidc.CheckIssuer(v.Issuer); err != nil {
+		return err
+	}
+	if err := oidc.CheckClientID(v.ClientID); err != nil {
+		return err
+	}
+	if err := oidc.CheckMaxAge(v.MaxAge); err != nil {
+		return err
+	}
+	return oidc.CheckGroup(v.Group)
+}
 
 // Limits of the share-link keys (08: lifetime at most 30 days, at most 100 views).
 const (
@@ -61,6 +88,7 @@ type Policy struct {
 	Export            bool
 	AdminAccess       bool
 	Icons             string
+	IdP               *IdPPolicy // nil: no IdP requirement (IP-4)
 	Unknown           []string
 }
 
@@ -90,7 +118,8 @@ type SetPolicyBody struct {
 
 // Body returns the set-policy body that states every key of v1 with its value in p (Unknown is not written). The
 // key icons is listed in optional: clients that do not know it predate website icons and send no icon requests, so
-// they may ignore it (13 PO-4, 19 IC-4).
+// they may ignore it (13 PO-4, 19 IC-4). The key idp is written only when set (absent means no requirement) and is
+// never optional (spec/24 IP-4a).
 func (p *Policy) Body() SetPolicyBody {
 	m := map[string]RawCBOR{
 		PolicyShareLinks:        mustMarshal(p.ShareLinks),
@@ -103,6 +132,9 @@ func (p *Policy) Body() SetPolicyBody {
 		PolicyExport:            mustMarshal(p.Export),
 		PolicyAdminAccess:       mustMarshal(p.AdminAccess),
 		PolicyIcons:             mustMarshal(p.Icons),
+	}
+	if p.IdP != nil {
+		m[PolicyIdP] = mustMarshal(*p.IdP)
 	}
 	return SetPolicyBody{Policy: m, Optional: []string{PolicyIcons}}
 }
@@ -125,6 +157,20 @@ var policyKeys = map[string]policyKey{
 	PolicyExport:      func(r RawCBOR, p *Policy) bool { return decodeBool(r, &p.Export) },
 	PolicyAdminAccess: func(r RawCBOR, p *Policy) bool { return decodeBool(r, &p.AdminAccess) },
 	PolicyIcons:       func(r RawCBOR, p *Policy) bool { return decodeEnum(r, &p.Icons, IconsAllow, IconsForbid) },
+	PolicyIdP:         decodeIdP,
+}
+
+// decodeIdP decodes the value of idp (IP-4): canonical CBOR of IdPPolicy within the schema.
+func decodeIdP(r RawCBOR, p *Policy) bool {
+	var v IdPPolicy
+	if cbor.Unmarshal(r, &v) != nil {
+		return false
+	}
+	if v.Check() != nil {
+		return false
+	}
+	p.IdP = &v
+	return true
 }
 
 func decodeBool(r RawCBOR, out *bool) bool { return cbor.Unmarshal(r, out) == nil }

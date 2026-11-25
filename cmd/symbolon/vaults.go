@@ -366,6 +366,9 @@ func (x *device) createVault(ctx context.Context, name string, shared bool, orgN
 	if org == nil {
 		return nil
 	}
+	if p, err := x.eng.HeldPolicy(v); err == nil && p.IdP != nil {
+		x.linkIdPVault(ctx, *org, v) // spec/24 IP-15
+	}
 	granted, err := x.eng.GrantAdmins(ctx, x.d, v) // 13 PO-7: admin_access
 	if err != nil {
 		return err

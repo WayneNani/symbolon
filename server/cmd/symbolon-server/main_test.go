@@ -177,7 +177,7 @@ func TestHealthzWithoutDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.Close()
-	h := routes(st, nil, "https://vault.example.org", nil, nil, store.Quota{}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := routes(st, nil, "https://vault.example.org", nil, nil, store.Quota{}, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if w.Code != http.StatusServiceUnavailable {

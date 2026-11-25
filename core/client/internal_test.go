@@ -13,8 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/anypb"
+
+	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // The request proof encoding matches the "request proof" vector of spec/test-vectors/session-sig.json.
@@ -140,6 +146,28 @@ func TestMapErr(t *testing.T) {
 	plain := errors.New("plain")
 	if err := mapErr(plain); !errors.Is(err, plain) || err.Error() != "plain" {
 		t.Fatal("an error without a code changed")
+	}
+	// The IdP gate's detail (spec/24 IP-14) maps to sync.ErrIdPLogin; other details and unreadable ones do not.
+	gate := connect.NewError(connect.CodePermissionDenied, errors.New("IdP login required"))
+	other := connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
+	for _, m := range []proto.Message{&anypb.Any{TypeUrl: "type.googleapis.com/x.Unknown"}, &symbolonv1.OrgIdP{}} {
+		d, err := connect.NewErrorDetail(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gate.AddDetail(d)
+		other.AddDetail(d)
+	}
+	d, err := connect.NewErrorDetail(&symbolonv1.IdPLoginRequired{OrgId: make([]byte, 16)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate.AddDetail(d)
+	if err := mapErr(gate); !errors.Is(err, sync.ErrIdPLogin) || errors.Is(err, sync.ErrForbidden) {
+		t.Fatal("gate refusal:", err)
+	}
+	if err := mapErr(other); errors.Is(err, sync.ErrIdPLogin) || !errors.Is(err, sync.ErrForbidden) {
+		t.Fatal("other refusal:", err)
 	}
 }
 

@@ -73,6 +73,9 @@ func TestDecodeState(t *testing.T) {
 		"breakglass-unsorted": func(s *sync.ClientState) {
 			s.BreakGlass = []sync.BreakGlassSeen{{Request: logs.Hash{2}}, {Request: logs.Hash{1}}}
 		},
+		"idp-unsorted": func(s *sync.ClientState) {
+			s.IdP = []sync.IdPLogin{{Org: logs.ID{2}}, {Org: logs.ID{1}}}
+		},
 	}
 	for name, fn := range cases {
 		s, err := sync.DecodeState(good.Encode())

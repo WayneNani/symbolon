@@ -60,6 +60,11 @@ type Config struct {
 	// Witnesses are the kids of the witnesses whose co-signatures the server keeps and relays (spec/20 TL-14,
 	// SYMBOLON_WITNESSES, at most 8). Empty: co-signatures are refused.
 	Witnesses []crypto.Kid
+	// IdP are the issuers with their key sets that IdP assertions may come from (spec/24 IP-13,
+	// SYMBOLON_IDP_ISSUERS). Empty: no org can set an IdP mirror.
+	IdP IdPIssuers
+	// Now is the clock of the IdP checks (IP-10); nil means time.Now.
+	Now func() time.Time
 }
 
 type server struct {
@@ -71,6 +76,8 @@ type server struct {
 	pushOrigins []string
 	mail        bool
 	witnesses   []crypto.Kid
+	idp         IdPIssuers
+	now         func() time.Time
 }
 
 // Limits of the transport. A request body is at most auth.MaxBody (an item blob plus framing); a response at most
@@ -80,12 +87,15 @@ const (
 	sendMaxBytes = 16 << 20
 )
 
-// NewHandler serves every Connect service with rate limiting (public methods), the privilege interceptor and
-// validation, in that order. Validation runs after authorization, so a caller without access never sees the
+// NewHandler serves every Connect service with rate limiting (public methods), the privilege interceptor,
+// validation and the IdP gate (spec/24 IP-14), in that order. Validation runs after authorization, so a caller without access never sees the
 // rules. Paths of no service answer 404.
 func NewHandler(cfg Config) http.Handler {
 	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments,
-		pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, witnesses: cfg.Witnesses}
+		pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, witnesses: cfg.Witnesses, idp: cfg.IdP, now: cfg.Now}
+	if s.now == nil {
+		s.now = time.Now
+	}
 	if s.ttl == 0 {
 		s.ttl = 24 * time.Hour
 	}
@@ -106,7 +116,7 @@ func NewHandler(cfg Config) http.Handler {
 			return linkProcedures[spec.Procedure]
 		}))
 	}
-	interceptors = append(interceptors, auth.NewInterceptor(), newValidator())
+	interceptors = append(interceptors, auth.NewInterceptor(), newValidator(), s.idpGate())
 	opts := []connect.HandlerOption{
 		connect.WithInterceptors(interceptors...),
 		connect.WithReadMaxBytes(readMaxBytes),
@@ -151,6 +161,7 @@ func NewHandler(cfg Config) http.Handler {
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewTransparencyServiceHandler(transparencyServer{s}, opts...)
 		},
+		func() (string, http.Handler) { return symbolonv1connect.NewIdPServiceHandler(idpServer{s}, opts...) },
 	}
 	if cfg.ShareLinks {
 		mounts = append(mounts, func() (string, http.Handler) {
@@ -224,6 +235,8 @@ func toConnect(ctx context.Context, err error) error {
 		return connect.NewError(connect.CodePermissionDenied, errors.New("invalid invite"))
 	case errors.Is(err, store.ErrRateLimited):
 		return connect.NewError(connect.CodeResourceExhausted, errors.New("too many requests"))
+	case errors.Is(err, store.ErrIdPRefused):
+		return connect.NewError(connect.CodePermissionDenied, errors.New("IdP login refused"))
 	case errors.Is(err, auth.ErrPRFOutput):
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("remove PRF results before sending"))
 	default:

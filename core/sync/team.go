@@ -334,16 +334,20 @@ func (e *Engine) vaultPolicy(v *logs.VaultLog) (*logs.Policy, error) {
 		return nil, err
 	}
 	p := o.Policy()
-	if err := e.policyAllows(p); err != nil {
+	if err := e.policyAllows(ref.Org, p); err != nil {
 		return nil, err
 	}
 	return p, nil
 }
 
-// policyAllows checks that this client may use the vaults of an org under its policy: supported (PO-4, PO-5) and,
-// with device_storage "hardware", the own device authority registered with storage class hardware (DV-2).
-func (e *Engine) policyAllows(p *logs.Policy) error {
+// policyAllows checks that this client may use the vaults of an org under its policy: supported (PO-4, PO-5), a
+// recent IdP login when the policy has idp (spec/24 IP-17) and, with device_storage "hardware", the own device
+// authority registered with storage class hardware (DV-2).
+func (e *Engine) policyAllows(org ID, p *logs.Policy) error {
 	if err := p.Supported(); err != nil {
+		return err
+	}
+	if err := e.idpAllows(org, p.IdP); err != nil {
 		return err
 	}
 	if p.DeviceStorage != logs.StorageHardware {
@@ -432,7 +436,7 @@ func (e *Engine) HeldPolicy(vault ID) (*logs.Policy, error) {
 	}
 	o := e.orgs[ref.Org] // held: replaying the vault log synced its org (VL-1)
 	p := o.Policy()
-	if err := e.policyAllows(p); err != nil {
+	if err := e.policyAllows(ref.Org, p); err != nil {
 		return nil, err
 	}
 	return p, nil

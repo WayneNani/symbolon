@@ -1,0 +1,59 @@
+{
+  "construction": "idp",
+  "spec": "24 IP-6, IP-12; labels 01 §13",
+  "notes": "nonce = base64url(H(LABEL(\"idp-nonce\") || session_key)); subject = H(LABEL(\"idp-subject\") || len16(issuer) || issuer || sub); challenge = base64url(SHA-256(verifier)); base64url without padding.",
+  "vectors": [
+    {
+      "name": "nonce of a session key",
+      "input": {
+        "session_key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f"
+      },
+      "output": {
+        "nonce": "A_85a8bGzd5NU0trTWjJAwyv-uGx3PssBrEqI7weJ3A"
+      },
+      "valid": true
+    },
+    {
+      "name": "nonce of another session key",
+      "input": {
+        "session_key": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60"
+      },
+      "output": {
+        "nonce": "iBMz0v3VJJ9W5AXki4oaYhS2hEpu1wm3XDlnMhhf-ug"
+      },
+      "valid": true
+    },
+    {
+      "name": "subject",
+      "input": {
+        "issuer": "https://idp.example.org/realms/team",
+        "sub": "user-1"
+      },
+      "output": {
+        "subject": "3e6c02c5abebc621e5bda9886551b2451f9d0d5129adea7eb7852f9185256c80"
+      },
+      "valid": true
+    },
+    {
+      "name": "subject: issuer and sub split differently",
+      "input": {
+        "issuer": "https://idp.example.org/realms/tea",
+        "sub": "muser-1"
+      },
+      "output": {
+        "subject": "f8a9628da61807fbbb2554e0dc716a76d57ec33f4e30e87ef0e58f3976b1163a"
+      },
+      "valid": true
+    },
+    {
+      "name": "pkce challenge (RFC 7636 appendix B)",
+      "input": {
+        "verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+      },
+      "output": {
+        "challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+      },
+      "valid": true
+    }
+  ]
+}

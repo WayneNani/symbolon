@@ -1,0 +1,146 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// IdPService is the server side of the org policy "IdP required" (spec/24, AP 4.4): the mirror of the signed
+// policy's idp value, the links of org vaults to their org, and the presentation of ID tokens that back a device's
+// sessions with a recent login at the org's OpenID Connect IdP (IP-9…IP-15).
+//
+// The IdP gates access only and never sees or releases keys (IP-1). The gate is access control of an honest server
+// against stolen sessions and for offboarding; a malicious server ignores it (IP-3). Clients enforce the signed
+// policy themselves (IP-17).
+//
+// For an org with a mirror, a session of a device authority without an unexpired login for that org has no role
+// in the org and its linked vaults; every org- or vault-scoped request is then refused with PermissionDenied and the
+// error detail IdPLoginRequired (IP-14). GetOrgIdP and PresentIdPAssertion are exempt (needed to log in).
+service IdPService {
+  // GetOrgIdP returns the org's mirror (absent without one), whether the caller's session holds an unexpired login,
+  // whether a subject is bound, the linked vaults the caller is a member of and, for owners and admins with a
+  // login, the latest expiry per member (the offboarding hint, IP-19). Admitted members only.
+  rpc GetOrgIdP(GetOrgIdPRequest) returns (GetOrgIdPResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // SetOrgIdP sets the mirror after the set-policy that adds or changes idp (IP-15). Owners and admins only,
+  // through the gate; the issuer must be configured by the operator (FailedPrecondition otherwise). A change of
+  // issuer, client id, max_age or group ends every login of the org.
+  rpc SetOrgIdP(SetOrgIdPRequest) returns (SetOrgIdPResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // ClearOrgIdP drops the mirror after the set-policy that removes idp (IP-15). Owners and admins only, through the
+  // gate.
+  rpc ClearOrgIdP(ClearOrgIdPRequest) returns (ClearOrgIdPResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // LinkVaultOrg records that an org-owned vault belongs to the org (IP-15): a vault admin that is an admitted org
+  // member, once; the same link again is a no-op, a link to another org is refused (Aborted).
+  rpc LinkVaultOrg(LinkVaultOrgRequest) returns (LinkVaultOrgResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+
+  // PresentIdPAssertion verifies an ID token (IP-10: the operator's key set of the mirror's issuer, aud = client
+  // id, a nonce bound to this session's key, issued within 10 minutes, the group) and records the login of this
+  // device authority for the org until min(iat, now) + max_age (IP-11). Only device-authority sessions of admitted
+  // members. A token that fails is PermissionDenied with a fixed reason; a kid outside the configured key set
+  // FailedPrecondition.
+  rpc PresentIdPAssertion(PresentIdPAssertionRequest) returns (PresentIdPAssertionResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
+  // ResetIdPSubject removes the subject binding of a member (IP-12). Owners and admins only, through the gate.
+  rpc ResetIdPSubject(ResetIdPSubjectRequest) returns (ResetIdPSubjectResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.write";
+  }
+}
+
+// OrgIdP is the mirror of the policy value idp (spec/24 IP-4).
+message OrgIdP {
+  string issuer = 1 [(buf.validate.field).string = {
+    min_bytes: 1
+    max_bytes: 255
+  }];
+  string client_id = 2 [(buf.validate.field).string = {
+    min_bytes: 1
+    max_bytes: 255
+  }];
+  uint32 max_age = 3 [(buf.validate.field).uint32 = {
+    gte: 3600
+    lte: 604800
+  }];
+  string group = 4 [(buf.validate.field).string.max_bytes = 255];
+}
+
+// IdPLoginRequired is the error detail of a request refused by the gate (IP-14).
+message IdPLoginRequired {
+  bytes org_id = 1;
+}
+
+message GetOrgIdPRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message IdPMemberLogin {
+  bytes account_id = 1;
+  google.protobuf.Timestamp valid_until = 2;
+}
+
+message GetOrgIdPResponse {
+  // Absent: the org has no mirror.
+  OrgIdP idp = 1;
+  // Position of the set-policy the mirror was set from (a hint).
+  uint64 policy_seq = 2;
+  // Expiry of this session's login for the org; absent without one.
+  google.protobuf.Timestamp valid_until = 3;
+  bool subject_bound = 4;
+  repeated bytes linked_vault_ids = 5;
+  repeated IdPMemberLogin members = 6;
+}
+
+message SetOrgIdPRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  OrgIdP idp = 2 [(buf.validate.field).required = true];
+  uint64 policy_seq = 3 [(buf.validate.field).uint64.lte = 9223372036854775807];
+}
+
+message SetOrgIdPResponse {}
+
+message ClearOrgIdPRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message ClearOrgIdPResponse {}
+
+message LinkVaultOrgRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes org_id = 2 [(buf.validate.field).bytes.len = 16];
+}
+
+message LinkVaultOrgResponse {}
+
+message PresentIdPAssertionRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  // Compact JWS ID token (spec/24 IP-10), at most 8 KiB.
+  string id_token = 2 [(buf.validate.field).string = {
+    min_bytes: 1
+    max_bytes: 8192
+  }];
+}
+
+message PresentIdPAssertionResponse {
+  google.protobuf.Timestamp valid_until = 1;
+}
+
+message ResetIdPSubjectRequest {
+  bytes org_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes account_id = 2 [(buf.validate.field).bytes.len = 16];
+}
+
+message ResetIdPSubjectResponse {}

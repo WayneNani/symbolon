@@ -31,6 +31,9 @@
 //	SYMBOLON_PUSH_ALLOW_PRIVATE "true" lets the notifier reach private addresses (a push server in the LAN, NT-17)
 //	SYMBOLON_WITNESSES          kids (64 hex digits each, comma separated, at most 8) of the transparency witnesses
 //	                            whose co-signatures the server keeps and relays (spec/20 TL-14). Unset: none
+//	SYMBOLON_IDP_ISSUERS        path of the IdP issuer file (spec/24 IP-13): the OpenID Connect issuers whose ID
+//	                            tokens back sessions of orgs with the policy "IdP required", each with its JWK set
+//	                            (inline or as a file), read at start. The server fetches nothing. Unset: none
 package main
 
 import (
@@ -141,6 +144,7 @@ type config struct {
 	push       []string
 	pushLAN    bool
 	witnesses  []crypto.Kid
+	idp        api.IdPIssuers
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -186,7 +190,25 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.witnesses, err = witnesses(getenv("SYMBOLON_WITNESSES")); err != nil {
 		return c, err
 	}
+	if c.idp, err = idpIssuers(getenv("SYMBOLON_IDP_ISSUERS"), readFile); err != nil {
+		return c, err
+	}
 	return c, nil
+}
+
+// readFile reads the issuer file and the key-set files (a variable for the tests).
+var readFile = os.ReadFile
+
+// idpIssuers reads SYMBOLON_IDP_ISSUERS: the path of the issuer file (spec/24 IP-13); unset means no issuer.
+func idpIssuers(path string, read func(string) ([]byte, error)) (api.IdPIssuers, error) {
+	if path == "" {
+		return nil, nil
+	}
+	b, err := read(path)
+	if err != nil {
+		return nil, fmt.Errorf("SYMBOLON_IDP_ISSUERS: %w", err)
+	}
+	return api.ParseIdPIssuers(b, read)
 }
 
 var errWitnessKid = errors.New("SYMBOLON_WITNESSES: each witness is a kid of 64 hex digits")
@@ -314,7 +336,10 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 	if len(cfg.witnesses) > 0 {
 		log.InfoContext(ctx, "transparency witnesses", "count", len(cfg.witnesses))
 	}
-	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, cfg.push, cfg.witnesses, log)
+	if len(cfg.idp) > 0 {
+		log.InfoContext(ctx, "IdP issuers", "count", len(cfg.idp))
+	}
+	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, cfg.push, cfg.witnesses, cfg.idp, log)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -344,9 +369,10 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 // routes is the only place that mounts handlers: the Connect API, the health check and, with a page, the share-link
 // recipient page; nothing else.
 func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.Prefix, page *sharePage,
-	quota store.Quota, pushOrigins []string, witnesses []crypto.Kid, log *slog.Logger) http.Handler {
+	quota store.Quota, pushOrigins []string, witnesses []crypto.Kid, idp api.IdPIssuers, log *slog.Logger) http.Handler {
 	apiHandler := api.NewHandler(api.Config{
 		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota, PushOrigins: pushOrigins, Witnesses: witnesses,
+		IdP:          idp,
 		Public:       ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
 		ShareLinks:   page != nil,
 		RequestLinks: page.requests(),

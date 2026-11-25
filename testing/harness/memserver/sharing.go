@@ -52,7 +52,7 @@ func (c *Session) mayRead(id logs.LogID) (uint64, error) {
 		if _, member := o.roles[c.account]; !member {
 			return 0, sync.ErrForbidden
 		}
-		return noLimit, nil
+		return noLimit, nil // org-log reads are not gated (spec/24 IP-14)
 	default:
 		if id.ID == c.account || c.linked(id.ID) || c.emergencyLinked(id.ID) {
 			return noLimit, nil
@@ -305,7 +305,7 @@ func (c *Session) orgAsAdmin(id logs.ID) (*org, error) {
 	if !orgAdmin(o.roles[c.account]) {
 		return nil, sync.ErrForbidden
 	}
-	return o, nil
+	return o, c.idpOrg(id)
 }
 
 // SetOrgMember implements sync.Transport: org admins change roles of current members; an owner remains.
@@ -324,6 +324,7 @@ func (c *Session) SetOrgMember(_ context.Context, id, account logs.ID, role stri
 	}
 	if role == "" {
 		delete(o.roles, account)
+		c.s.idp.dropMember(id, account)
 	} else {
 		o.roles[account] = role
 	}

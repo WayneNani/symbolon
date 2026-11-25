@@ -25,6 +25,8 @@ type Conn interface {
 	sync.AttachmentTransport
 	// TransparencyService (spec/20): tree head, leaves and consistency proofs.
 	sync.TransparencyTransport
+	// IdPService (spec/24): the server's mirror of the IdP policy, vault links and logins.
+	sync.IdPTransport
 	// RevokeAuthority revokes an authority at the server and ends its sessions (05 §4 step 9, §6).
 	RevokeAuthority(ctx context.Context, authority logs.ID) error
 	// ListMachineRequests returns the open machine requests of the account (05 §10 step 2).

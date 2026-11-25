@@ -54,7 +54,7 @@ linters:
         # and TLS certificates with them, and the software security key of the tests (internal/ctap/ctaptest, never
         # imported by production code) signs its assertions with ES256.
         rsa-ecdsa-only-in-core-crypto:
-          files: ["$all", "!**/core/crypto/**", "!$test", "!**/internal/ctap/ctaptest/**"]
+          files: ["$all", "!**/core/crypto/**", "!$test", "!**/internal/ctap/ctaptest/**", "!**/internal/idpflow/idptest/**"]
           deny:
             - pkg: crypto/rsa
               desc: "RSA (SSH keys) only via core/crypto (spec/09, S3)"
@@ -78,6 +78,11 @@ linters:
           deny:
             - pkg: github.com/WayneNani/symbolon/internal/ctap/ctaptest
               desc: "the software security key is for tests only"
+        idptest-only-in-tests:
+          files: ["$all", "!$test", "!**/internal/idpflow/idptest/**"]
+          deny:
+            - pkg: github.com/WayneNani/symbolon/internal/idpflow/idptest
+              desc: "the fake OpenID provider is for tests only"
         forge-only-for-vectors:
           files: ["$all", "!**/internal/testvectors/**", "!**/core/crypto/**"]
           deny:

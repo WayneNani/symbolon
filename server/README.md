@@ -200,6 +200,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | SendRequestLinkCode | public (as SendShareLinkCode) |
 | EmergencyService | CreateEmergencySetup, DeleteEmergencySetup, CreateEmergencyRequest, VetoEmergencyRequest, PutEmergencyRelease | account.write |
 | | ListEmergencyShares, ListEmergencyRequests, ListEmergencyReleases | account.read |
+| IdPService (spec/24: org members; mirror, links and resets by owners and admins through the gate) | SetOrgIdP, ClearOrgIdP, LinkVaultOrg, ResetIdPSubject | vault.write |
+| | GetOrgIdP, PresentIdPAssertion (device-authority sessions only) | vault.read |
 | PrivacyService | BeginAccountDeletion, DeleteAccount (plus a fresh authority signature, spec/05 §15.1 AD-1) | account.write |
 | | ExportAccountData | account.read |
 | | GetVaultAudit (vault admins only) | vault.read |
@@ -297,6 +299,12 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | PutOrgApproval of the owner's proposal | sign-in | allow | deny | deny | deny | deny | deny |
 | ListOrgProposals of the owner's org | sign-in | allow | allow | deny | deny | deny | deny |
 | DeleteOrgProposal of an owner's proposal | sign-in | allow | deny | deny | deny | deny | deny |
+| GetOrgIdP of an org of the owner | sign-in | allow | allow | allow | allow | deny | deny |
+| SetOrgIdP of a fresh org of the owner | sign-in | allow | deny | deny | deny | deny | deny |
+| ClearOrgIdP of a fresh mirrored org with the owner's login | sign-in | allow | deny | deny | deny | deny | deny |
+| ResetIdPSubject of the reader in a fresh org of the owner | sign-in | allow | deny | deny | deny | deny | deny |
+| LinkVaultOrg of the owner's vault to an org of the owner | sign-in | allow | deny | deny | deny | deny | deny |
+| PresentIdPAssertion for a fresh mirrored org | sign-in | allow | allow | allow | allow | deny | deny |
 | PutAccessRequest for the owner's vault | sign-in | allow | deny | allow | allow | deny | deny |
 | ListAccessRequests of the owner's vault | sign-in | allow | allow | deny | deny | deny | deny |
 | ListOwnAccessRequests | sign-in | allow | allow | allow | allow | allow | deny |

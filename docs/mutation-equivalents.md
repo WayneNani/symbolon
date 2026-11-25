@@ -31,6 +31,8 @@ those packages as of that run; core/logs, core/sync and core/health re-run after
 | core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 100.0 % (170 mutants, one memory-killed) | 0 |
 | core/requestlink (AP 3.9, 2026-11-24) | 89.4 % (51 of 479) | 99.4 % (482 mutants, 4 timeouts counted as killed) | 3 |
 | core/crypto, CTAP2 primitives (AP 2.3, `-diff main`, 2026-11-25) | 91.2 % (16 survivors) | 98.8 % | 2 |
+| core/oidc (AP 4.4, 2026-11-25) | 80.3 % (115 survivors of 584) | 99.7 % (644 mutants, 8 timeouts and 1 memory kill counted as killed) | 2 |
+| core/logs, core/sync (AP 4.4, `-diff main`, 2026-11-25) | 100.0 % / 90.4 % | 100.0 % (33 mutants) / 100.0 % (81 mutants) | 0 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -605,6 +607,13 @@ effect:
   periodic tasks end immediately before both servers shut down; nothing observes the window.
 - source.go:71 #2424 SBR `delete(s.recent, name)`: an expired entry is overwritten by the next live fetch or never
   read again.
+
+### core/oidc (AP 4.4, ids of 2026-11-25)
+
+- json.go:50 #95 ERR (`walk`, `return err` → `return nil` in the array loop) and json.go:69 #109 ERR (`walkObject`,
+  the same in the member loop): an early return leaves the rest of the document unread, so `checkJSON`'s check for
+  trailing data (the next token must be EOF) rejects it with the same `errJSON`; there is no input on which the
+  first error is the last token.
 
 ## gremlins
 

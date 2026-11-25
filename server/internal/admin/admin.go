@@ -1,4 +1,4 @@
-// Package admin implements symbolon-admin: migrate, invite, status, delete-account and audit-retention. It connects
+// Package admin implements symbolon-admin: migrate, invite, status, delete-account, audit-retention and idp-clear. It connects
 // as the owner role app_owner, whose credentials the server never holds. Admins can create invites, see counts,
 // delete accounts and set the retention of the access log; there is nothing to read in a vault (konzept §10: admins
 // can lock and delete, not read).
@@ -6,11 +6,13 @@ package admin
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/WayneNani/symbolon/server/internal/auth"
@@ -27,6 +29,8 @@ commands:
   delete-account <handle> [--yes] show what deleting the account removes; with --yes delete it irreversibly
                                   (spec/05 §15.1 AD-7)
   audit-retention [<days>]        print or set the retention of the access log (1 to 3650 days, AU-3)
+  idp-clear <org id>              drop the IdP mirror of an org with its logins (spec/24 IP-15: the escape when the
+                                  org's IdP is gone for good; the org's quorum still has to drop the policy)
 
 environment:
   SYMBOLON_MIGRATE_DATABASE_URL  owner role app_owner, sslmode=verify-full (required)
@@ -81,6 +85,7 @@ var commands = map[string]command{
 	"status":          {args: []int{0}, run: status},
 	"delete-account":  {args: []int{1, 2}, run: deleteAccount},
 	"audit-retention": {args: []int{0, 1}, run: auditRetention},
+	"idp-clear":       {args: []int{1}, run: idpClear},
 }
 
 func migrate(ctx context.Context, url string, requireTLS bool, out io.Writer) error {
@@ -175,6 +180,42 @@ func auditRetention(ctx context.Context, a *store.Admin, args []string, _ string
 	}
 	_, err = fmt.Fprintf(out, "access log retention: %d days\n", days)
 	return err
+}
+
+// idpClear drops the IdP mirror of an org (spec/24 IP-15).
+func idpClear(ctx context.Context, a *store.Admin, args []string, _ string, _ bool, out io.Writer) error {
+	org, err := parseUUID(args[0])
+	if err != nil {
+		return ErrUsage
+	}
+	found, err := a.ClearOrgIdP(ctx, org)
+	if err != nil {
+		return err
+	}
+	if !found {
+		_, err = fmt.Fprintf(out, "org %s has no IdP mirror\n", uuidText(org))
+		return err
+	}
+	_, err = fmt.Fprintf(out, "IdP mirror of org %s dropped; its members' clients still require the login until the "+
+		"org's quorum drops the policy (symbolon org propose <org> policy idp=none)\n", uuidText(org))
+	return err
+}
+
+// parseUUID parses an id in the canonical UUID form (8-4-4-4-12 hex digits).
+func parseUUID(s string) (store.ID, error) {
+	var id store.ID
+	if len(s) != 36 {
+		return id, ErrUsage
+	}
+	b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
+	if err != nil {
+		return id, ErrUsage
+	}
+	if len(b) != 16 {
+		return id, ErrUsage
+	}
+	copy(id[:], b)
+	return id, nil
 }
 
 // uuidText formats a 16-byte id in the canonical UUID form.

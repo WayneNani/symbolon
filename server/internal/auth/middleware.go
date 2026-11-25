@@ -101,7 +101,7 @@ func authenticate(r *http.Request, authz string, sessions Sessions, now time.Tim
 		return Session{}, err
 	}
 	return Session{Account: s.Account, AuthorityID: s.AuthorityID, Machine: s.Machine, Privileges: s.Privileges,
-		TokenHash: hash}, nil
+		TokenHash: hash, SessionKey: s.SessionKey}, nil
 }
 
 // writeError answers in the Connect unary error format, so Connect clients see the code.

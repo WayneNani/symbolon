@@ -32,6 +32,7 @@ var hints = []struct {
 	{account.ErrConfirm, "confirmation failed: wrong code, or the server tampered with the messages"},
 	{account.ErrCode, "the recovery code is not valid for this account"},
 	{sync.ErrDeclined, "cancelled"},
+	{sync.ErrIdPLogin, "the org requires a recent login at its IdP: run 'symbolon org idp login <org>'"},
 	{account.ErrUnacknowledged, "another device changed the account at the same time; run the command again"},
 	{sync.ErrSequence, "lost a race: another device changed the same data at the same time (for an item: changed or " +
 		"purged it); nothing was written, run the command again"},

@@ -117,6 +117,7 @@ func newFake(t *testing.T) *fake {
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewTransparencyServiceHandler(fakeTransparency{f}, opts)
 		},
+		func() (string, http.Handler) { return symbolonv1connect.NewIdPServiceHandler(fakeIdP{f}, opts) },
 	} {
 		path, h := mount()
 		mux.Handle(path, h)
@@ -297,6 +298,12 @@ func session(ctx context.Context) (fakeSession, error) {
 
 // codeOf maps memserver's refusals to the codes of the real server.
 func codeOf(err error) error {
+	if errors.Is(err, sync.ErrIdPLogin) { // the gate's refusal with its detail (spec/24 IP-14)
+		ce := connect.NewError(connect.CodePermissionDenied, errors.New("IdP login required"))
+		d, _ := connect.NewErrorDetail(&symbolonv1.IdPLoginRequired{})
+		ce.AddDetail(d)
+		return ce
+	}
 	for target, code := range map[error]connect.Code{
 		sync.ErrConflict: connect.CodeAborted, sync.ErrSequence: connect.CodeFailedPrecondition,
 		sync.ErrNotFound: connect.CodeNotFound, sync.ErrForbidden: connect.CodePermissionDenied,

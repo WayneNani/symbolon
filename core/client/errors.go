@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
@@ -63,6 +64,9 @@ func mapErr(err error) error {
 	if !errors.As(err, &ce) {
 		return err
 	}
+	if idpRefusal(ce) {
+		return fmt.Errorf("%w: %w", sync.ErrIdPLogin, err) // the server's IdP gate (spec/24 IP-14)
+	}
 	target, ok := codes[ce.Code()]
 	if !ok {
 		target = ErrServer
@@ -72,3 +76,17 @@ func mapErr(err error) error {
 
 // unauthenticated reports whether a Connect call failed because the session is missing or no longer valid.
 func unauthenticated(err error) bool { return connect.CodeOf(err) == connect.CodeUnauthenticated }
+
+// idpRefusal reports whether a Connect error carries the detail IdPLoginRequired of the server's IdP gate.
+func idpRefusal(ce *connect.Error) bool {
+	for _, d := range ce.Details() {
+		v, err := d.Value()
+		if err != nil {
+			continue
+		}
+		if _, ok := v.(*symbolonv1.IdPLoginRequired); ok {
+			return true
+		}
+	}
+	return false
+}

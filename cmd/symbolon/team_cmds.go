@@ -154,10 +154,16 @@ func (x *device) proposePolicy(ctx context.Context, name string, org logs.ID, cu
 			return usageErr("policy changes are key=value")
 		}
 		b, err := policyValue(k, v)
+		if k == logs.PolicyIdP {
+			b, err = idpPolicyValue(v) // spec/24 IP-4 (idp_cmds.go)
+		}
 		if err != nil {
 			return err
 		}
 		body.Policy[k] = b
+		if b == nil {
+			delete(body.Policy, k) // idp=none: no IdP requirement
+		}
 	}
 	raw, _ := cbor.Marshal(body) // a map of encoded values
 	p, err := logs.DecodePolicy(raw)
@@ -174,6 +180,9 @@ func (x *device) proposePolicy(ctx context.Context, name string, org logs.ID, cu
 		return err
 	}
 	x.reportQuorum(name, q, fmt.Sprintf("The policy of %s is set.", name))
+	if q.Appended {
+		x.idpFollowup(ctx, org) // spec/24 IP-15
+	}
 	return nil
 }
 
@@ -184,6 +193,7 @@ func (x *device) printPolicy(p *logs.Policy) {
 		logs.PolicyShareLinkMaxViews, p.ShareLinkMaxViews, logs.PolicyMinClient, p.MinClient,
 		logs.PolicyDeviceStorage, p.DeviceStorage, logs.PolicySSHConfirm, p.SSHConfirm,
 		logs.PolicyBreachCheck, p.BreachCheck, logs.PolicyExport, p.Export, logs.PolicyAdminAccess, p.AdminAccess)
+	x.printIdP(p)
 	for _, k := range p.Unknown {
 		fmt.Fprintf(x.e.stdout, "  %s = (not known to this version)\n", k)
 	}
@@ -363,6 +373,9 @@ func (x *device) orgApprove(ctx context.Context, name, prefix string) error {
 	}
 	if q.Appended {
 		fmt.Fprintln(x.e.stdout, "Approved; the quorum is complete and the change is in the org log.")
+		if v.Proposal.Type == logs.TypeSetPolicy {
+			x.idpFollowup(ctx, org) // spec/24 IP-15
+		}
 		return nil
 	}
 	fmt.Fprintf(x.e.stdout, "Approved: %d of %d approvals.\n", q.Approvals, q.Threshold)
@@ -731,6 +744,9 @@ func (x *device) offboardingOf(r record, org, id logs.ID) bool {
 func policyRefused(err error) bool {
 	if errors.Is(err, logs.ErrUnsupportedPolicy) {
 		return true
+	}
+	if errors.Is(err, sync.ErrIdPLogin) {
+		return true // spec/24 IP-14, IP-17
 	}
 	return errors.Is(err, logs.ErrPolicy)
 }

@@ -269,12 +269,19 @@ func cmdOrg(ctx context.Context, e *env, args []string) error {
 		if args[0] == "fork" {
 			return cmdLogFork(ctx, e, logs.KindOrg, args[1:]) // 03 FR-6…FR-8 (logfork_cmds.go)
 		}
+		if args[0] == "idp" {
+			return cmdOrgIdP(ctx, e, args[1:]) // spec/24 (idp_cmds.go)
+		}
+		if args[0] == "directory" {
+			return cmdOrgDirectory(ctx, e, args[1:]) // spec/24 §6 (directory_cmds.go)
+		}
 	}
 	const use = "create <name> | invite <org> | join <invitation> [--name <name>] | admit <org> | members <org> | " +
 		"remove <org> <member> | role <org> <member> owner|admin|member | propose <org> threshold <n> | " +
 		"propose <org> policy <key>=<value>... | proposals <org> | approve <org> <proposal> | " +
 		"withdraw <org> <proposal> [--cancel] | policy <org> | invitations <org> | access <org> | reconcile <org> | " +
-		"offboard <org> <member> | fork <org> [show | accept | resolve]"
+		"offboard <org> <member> | fork <org> [show | accept | resolve] | idp login|status|reset <org> … | " +
+		"directory <org> --scim <url> --group <name> | --file <path>"
 	fs := flags(e, "org", use)
 	name := fs.String("name", "", "local name of the joined org")
 	cancel := fs.Bool("cancel", false, "withdraw: also cancel the proposal in the org log (13 QR-7)")

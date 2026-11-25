@@ -509,6 +509,85 @@ func TestTeamPolicyEnforcement(t *testing.T) {
 	want(t, err, errBoom)
 }
 
+// TestTeamPolicyIdP (spec/24 IP-17, IP-18): under a policy with idp the org's vaults need a recorded login of this
+// holder (another device of the same account needs its own); the org log stays usable; a policy change of the
+// issuer makes the login useless; logins are kept sorted in the persisted state and survive a restart.
+func TestTeamPolicyIdP(t *testing.T) {
+	f := newFam(t)
+	w, a, org := f.w, f.a, f.org.Org
+	b := f.join(t, "bob")
+	v, err := a.e.CreateVault(w.ctx, a.d, logs.VaultShared, &org)
+	ok(t, err)
+	a.writeIn(v, logs.NewID(), login("team"))
+	a.grant(t, v, logs.RoleRead, b)
+	b.mustRead(t, v, 1)
+	p := logs.DefaultPolicy()
+	p.IdP = &logs.IdPPolicy{Issuer: "https://idp.example.org/realms/team", ClientID: "symbolon", MaxAge: 3600}
+	ok(t, qerr(a.e.SetPolicy(w.ctx, a.d, org, p)))
+	_, err = b.read(v)
+	want(t, err, sync.ErrIdPLogin)
+	_, err = b.e.SyncVault(w.ctx, v)
+	want(t, err, sync.ErrIdPLogin)
+	_, err = a.e.CreateVault(w.ctx, a.d, logs.VaultShared, &org)
+	want(t, err, sync.ErrIdPLogin)
+	_, err = b.e.HeldPolicy(v)
+	want(t, err, sync.ErrIdPLogin)
+	if _, err := b.e.SyncOrg(w.ctx, org); err != nil {
+		t.Fatal("org log not usable:", err)
+	}
+	if _, found := b.e.IdPLoginOf(org); found {
+		t.Fatal("login before recording")
+	}
+	sub := sync.Hash{1}
+	changed, err := b.e.RecordIdPLogin(w.ctx, org, p.IdP.Issuer, p.IdP.ClientID, sub)
+	ok(t, err)
+	if changed {
+		t.Fatal("first login reported as changed")
+	}
+	other := logs.NewID() // a second org sorts before or after: the list stays sorted
+	_, err = b.e.RecordIdPLogin(w.ctx, other, p.IdP.Issuer, p.IdP.ClientID, sub)
+	ok(t, err)
+	b.mustRead(t, v, 1)
+	b.reopen()
+	b.mustRead(t, v, 1)
+	if l, found := b.e.IdPLoginOf(org); !found || l.At != w.clock || l.Subject != sub {
+		t.Fatalf("%+v %v", l, found)
+	}
+	if changed, _ := b.e.RecordIdPLogin(w.ctx, org, p.IdP.Issuer, p.IdP.ClientID, sync.Hash{2}); !changed {
+		t.Fatal("subject change not reported")
+	}
+	if changed, _ := b.e.RecordIdPLogin(w.ctx, org, p.IdP.Issuer, p.IdP.ClientID, sync.Hash{2}); changed {
+		t.Fatal("the same subject reported as changed")
+	}
+	if changed, _ := b.e.RecordIdPLogin(w.ctx, org, "https://other.example.org", p.IdP.ClientID, sync.Hash{3}); changed {
+		t.Fatal("subject of another issuer reported as changed")
+	}
+	if changed, _ := b.e.RecordIdPLogin(w.ctx, org, "https://a.example.org", p.IdP.ClientID, sync.Hash{4}); changed {
+		t.Fatal("subject of a (smaller) other issuer reported as changed")
+	}
+	// A failed save keeps the persisted login (the working copy is a clone).
+	before, _ := b.e.IdPLoginOf(org)
+	e, err := b.open(func(c *sync.Config) { c.Store = failingStore{Store: b.store, save: errBoom} })
+	ok(t, err)
+	_, err = e.RecordIdPLogin(w.ctx, org, p.IdP.Issuer, p.IdP.ClientID, sync.Hash{9})
+	want(t, err, errBoom)
+	if after, _ := e.IdPLoginOf(org); after != before {
+		t.Fatalf("a failed save changed the login: %+v", after)
+	}
+	_, err = b.read(v)
+	want(t, err, sync.ErrIdPLogin) // the login names another issuer now
+	ok0(b.e.RecordIdPLogin(w.ctx, org, p.IdP.Issuer, p.IdP.ClientID, sub))
+	w.clock += 3600
+	_, err = b.read(v)
+	want(t, err, sync.ErrIdPLogin)
+}
+
+func ok0(_ bool, err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
 // TestTeamGrantAdmins (13 PO-7): with admin_access the vault admin's client grants every owner and admin of the org
 // role admin in the org vaults it administers.
 func TestTeamGrantAdmins(t *testing.T) {

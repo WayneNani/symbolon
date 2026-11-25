@@ -139,7 +139,7 @@ Grundlage: [spec/review-draft0.md](../spec/review-draft0.md) und Befund F1 der f
 | Broker | Phase 4 | Erst wenn Kern und Clients laufen | 8.4 |
 | Wiederherstellung | 8 Recovery-Codes mit je 130 Bit, einmal verwendbar (Rotation von AK); in der Familie zusätzlich die verwaltende Person. Keine PIN mit Rate-Limit-Dienst. **Teilweise abgelöst durch das Review:** keine verwaltende Person | Vertrautes Muster, ohne zusätzliche Angriffsfläche | 5.3 |
 | Eigene CA | nur als Option | Sicherheitsnummern reichen für den Start | 7.6 |
-| OIDC | nicht in v1; später Richtlinie „IdP erforderlich“ für Teams, nie Schlüsselquelle | SSO bringt bei Passkeys wenig, ist aber ein weiterer Vertrauensanker | 5.4 |
+| OIDC | nicht für Identität; Richtlinie „IdP erforderlich“ für Teams (AP 4.4, spec/24): nur Zugang, nie Schlüsselquelle; Server prüft Tokens gegen vom Betreiber eingetragene JWKS (kein Egress) | SSO bringt bei Passkeys wenig, ist aber ein weiterer Vertrauensanker | 5.4 |
 | Admins und Gruppen | Admins verwalten Personen und Struktur; den Inhalt aller Gruppen nur mit sichtbarer, bewusster Einstellung | Verwalten heißt Schlüssel haben | 7.6 |
 | Leitprinzip | kleine Angriffsfläche bei vollem Funktionsumfang | Funktionen im Client, optional, isoliert | 1.1 |
 | Sprache der Spezifikation | Englisch (Konzept und Entscheidungen bleiben Deutsch) | Externe Krypto-Reviews | – |

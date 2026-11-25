@@ -54,7 +54,8 @@ func newEnvWith(t *testing.T, configure func(*api.Config)) *env {
 	}
 	e := &env{t: t, db: db, st: st, now: time.Now}
 	cfg := api.Config{Store: st, WebAuthn: wa, Origin: origin, ShareLinks: true, RequestLinks: true, MailConfirm: true,
-		PushOrigins: []string{pushOrigin}, Witnesses: []crypto.Kid{testWitness.Kid()}}
+		PushOrigins: []string{pushOrigin}, Witnesses: []crypto.Kid{testWitness.Kid()}, IdP: testIdPIssuers(),
+		Now: func() time.Time { return e.now() }}
 	if configure != nil {
 		configure(&cfg)
 	}
@@ -114,6 +115,7 @@ type client struct {
 	access  symbolonv1connect.AccessServiceClient
 	agents  symbolonv1connect.AgentServiceClient
 	tlog    symbolonv1connect.TransparencyServiceClient
+	idp     symbolonv1connect.IdPServiceClient
 
 	genesisHash []byte
 }
@@ -143,6 +145,7 @@ func (c *client) connect() {
 	c.access = symbolonv1connect.NewAccessServiceClient(hc, c.e.srv.URL)
 	c.agents = symbolonv1connect.NewAgentServiceClient(hc, c.e.srv.URL)
 	c.tlog = symbolonv1connect.NewTransparencyServiceClient(hc, c.e.srv.URL)
+	c.idp = symbolonv1connect.NewIdPServiceClient(hc, c.e.srv.URL)
 }
 
 // registerMachine registers a fresh machine for the client's account and returns its id and keys.

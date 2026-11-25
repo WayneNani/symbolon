@@ -138,6 +138,7 @@ type Session struct {
 	Machine     [16]byte // the machine of a machine session (spec/05 §10 MA-3), else zero
 	Privileges  []string
 	TokenHash   []byte
+	SessionKey  []byte // the session's public key (05 SV-1): the nonce of an IdP assertion binds it (spec/24 IP-6)
 }
 
 // Has reports whether the session holds a privilege.

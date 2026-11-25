@@ -36,6 +36,7 @@ func TestToConnect(t *testing.T) {
 		{store.ErrForbidden, connect.CodePermissionDenied},
 		{store.ErrInvalid, connect.CodeInvalidArgument},
 		{store.ErrRateLimited, connect.CodeResourceExhausted},
+		{store.ErrIdPRefused, connect.CodePermissionDenied},
 		{errors.New("boom"), connect.CodeInternal},
 	} {
 		var ce *connect.Error
@@ -256,3 +257,19 @@ func TestHandlersWithoutSession(t *testing.T) {
 }
 
 func rq[T any](m *T) *connect.Request[T] { return connect.NewRequest(m) }
+
+// TestIdField: only a singular bytes field named org_id or vault_id scopes a request for the IdP gate (spec/24
+// IP-14); other kinds and lists are ignored.
+func TestIdField(t *testing.T) {
+	m := &v1.GetOrgIdPResponse{SubjectBound: true, LinkedVaultIds: [][]byte{make([]byte, 16)}}
+	r := m.ProtoReflect()
+	f := r.Descriptor().Fields()
+	if idField(r, f.ByName("subject_bound")) != (store.ID{}) || idField(r, f.ByName("linked_vault_ids")) != (store.ID{}) ||
+		idField(r, nil) != (store.ID{}) {
+		t.Fatal("non-id field scoped a request")
+	}
+	org, vault := scope(&v1.LinkVaultOrgRequest{OrgId: []byte{1}, VaultId: []byte{2}})
+	if org[0] != 1 || vault[0] != 2 {
+		t.Fatal(org, vault)
+	}
+}

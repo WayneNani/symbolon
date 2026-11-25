@@ -85,6 +85,7 @@ func Generate(reset func(seed uint64)) (map[string][]byte, error) {
 		{"request-link.json", func() (*File, error) { return genRequestLink(reset) }},
 		{"ctap.json", genCTAP},
 		{"prf.json", genPRF},
+		{"idp.json", genIdP},
 	}
 	out := make(map[string][]byte, len(gens))
 	for i, g := range gens {

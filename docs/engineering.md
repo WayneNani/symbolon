@@ -41,6 +41,9 @@ specification in `spec/`.
 | `internal/agentproxy`, `cmd/symbolon-proxy` | The egress proxy of an agent's sandbox (spec/23 §6): loopback HTTP forward proxy with a per-start token, deny by default, placeholders only in allowed headers, one approval per (handle, host) and window, HTTPS upstream with the system roots, redaction of echoes, logs without values (gobco ≥ 95 %) |
 | `testing/harness/agentworld` | Test fixture of agent approvals: memserver, owner device, agent identities |
 | `internal/nmhost` | Native-messaging host of the extension (`cmd/symbolon-nm`, spec/14 §2): framing with limits, schema check of both directions, relay to the app's socket (gobco ≥ 95 %) |
+| `core/oidc` | OpenID Connect parts of the org policy "IdP required" (spec/24): issuer, client id and group syntax, nonce bound to the session key, subject binding, PKCE, strict JSON, JWK sets and ID-token verification (keys and signatures in `core/crypto/jose.go`), discovery and token responses (strict package, no I/O) |
+| `internal/idpflow` | Native IdP login of the CLI (spec/24 IP-5…IP-8, RFC 8252): discovery, authorization code with PKCE and a loopback redirect on 127.0.0.1, token request, the client's own token check (gobco ≥ 95 %); `internal/idpflow/idptest` is the fake OpenID provider of the tests |
+| `internal/directory` | Directory suggestions (spec/24 §6): a minimal SCIM 2.0 read client (one group and its users, HTTPS only, bounded, strict JSON) and the user-name list of LLDAP exports (gobco ≥ 95 %) |
 | `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
 | `testing/harness` | Malicious-server test harness and attack scenarios (spec/06) |
@@ -94,7 +97,7 @@ client; it links no server code).
    ≥ 95 % per package, and every decision with two or more conditions has a test table marked
    `// MC/DC: <function>: <decision>` whose rows show, for each condition, a pair that differs only in that condition
    and flips the outcome (security-relevant decisions are better split into single conditions, as in the strict
-   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/ctap`, `internal/devicelayer`, `internal/eso`, `internal/broker`, `internal/broker/job`, `internal/keystore`, `internal/pwned`,
+   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/ctap`, `internal/devicelayer`, `internal/eso`, `internal/broker`, `internal/broker/job`, `internal/idpflow`, `internal/directory`, `internal/keystore`, `internal/pwned`,
    `internal/sshlocal`, `internal/vaultapp` and `mobile` ≥ 95 %) and `make condcov-server` (every
    `server/` package except `internal/e2e` and `internal/testdb`, and `internal/broker/pgroles`, ≥ 95 %, against a real Postgres: it refuses to run
    without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). The 95 % is a floor, not a target: a package sitting

@@ -437,6 +437,60 @@ Alarm (wie bei Konto- und Tresor-Logs, spec/03 FR-2). Nach einem Restore deshalb
 den Alarm nach Prüfung mit `symbolon transparency accept`, der Zeuge braucht dann einen neuen Zustand (`init` in
 einem neuen Verzeichnis, neue Kennung an alle verteilen).
 
+### 6c. IdP für die Richtlinie „IdP erforderlich“ (optional, spec/24)
+
+Eine Organisation kann per signierter Richtlinie verlangen, dass ihre Mitglieder sich zusätzlich bei ihrem
+OpenID-Connect-IdP angemeldet haben (`idp=…`, docs/cli.md). Der IdP **gibt nur Zugang**: Er sieht keine Schlüssel und
+keine Einträge, und ein ausgefallener IdP sperrt höchstens die Org-Tresore, ohne Daten zu gefährden. Der Server prüft
+die ID-Tokens selbst, **holt aber nichts aus dem Netz** (Egress bleibt gesperrt): Der Betreiber trägt die Issuer mit
+ihren Schlüsseln (JWKS) in eine Datei ein.
+
+```json
+{"issuers": [
+  {"issuer": "https://auth.example.org/application/o/symbolon/", "jwks_file": "/etc/symbolon/idp/authentik.json"},
+  {"issuer": "https://sso.example.org/realms/team", "jwks": {"keys": [ … ]}}
+]}
+```
+
+```
+SYMBOLON_IDP_ISSUERS=/etc/symbolon/idp.json      # höchstens 8 Issuer; nur RS256/ES256-Schlüssel werden benutzt
+```
+
+Die Schlüssel holt ein Timer **außerhalb** des Netz-Namespace des Servers, danach wird der Server neu gestartet (er
+liest die Datei beim Start; Sitzungen liegen in der Datenbank und bleiben). Beispiel als Unit des Hosts:
+
+```sh
+curl -fsS --proto =https https://auth.example.org/application/o/symbolon/jwks/ -o /etc/symbolon/idp/authentik.json.new \
+  && mv /etc/symbolon/idp/authentik.json.new /etc/symbolon/idp/authentik.json && systemctl restart symbolon-server
+```
+
+Ein Token mit unbekannter `kid` lehnt der Server ab und schreibt den Issuer ins Log: dann ist der Schlüssel des IdP
+rotiert und die Datei veraltet (OI-253). Gibt es den IdP nicht mehr, hebt der Betreiber die serverseitige Sperre einer
+Organisation auf; die Richtlinie selbst entfernt danach das Quorum der Organisation (`idp=none`):
+
+```sh
+symbolon-admin idp-clear <org-id>
+```
+
+**Client im IdP anlegen** (öffentlicher Client, Authorization Code mit PKCE S256, Rückleitung auf
+`http://127.0.0.1:<beliebiger Port>/callback` nach RFC 8252; kein Client-Secret):
+
+- **Authentik:** Provider „OAuth2/OpenID“, Client-Typ *Public*, Redirect-URI als Regex
+  `http://127\.0\.0\.1:[0-9]+/callback`, Scopes `openid` und (für eine Gruppe) `profile`; die Gruppen stehen im
+  Claim `groups`. Issuer: `https://auth.example.org/application/o/<slug>/`, JWKS unter `…/jwks/`.
+- **Keycloak:** Client mit *Client authentication* aus, *Standard flow* an, PKCE-Methode `S256`, Valid redirect URI
+  `http://127.0.0.1/*` (Keycloak lässt den Port bei Loopback-Adressen frei). Für die Gruppe einen Mapper
+  „Group Membership“ mit Token-Claim-Name `groups`, *Full group path* aus, in einen Client-Scope `groups` legen.
+  Issuer: `https://sso.example.org/realms/<realm>`, JWKS unter `…/protocol/openid-connect/certs`.
+- **Forgejo:** Anwendung unter *Einstellungen → Anwendungen → OAuth2* mit *Confidential client* aus und Redirect-URI
+  `http://127.0.0.1/callback` (Forgejo lässt bei öffentlichen Clients den Loopback-Port frei). Gruppen kommen mit dem
+  Scope `groups` als `org` bzw. `org:team`. Issuer: die Basis-URL der Instanz mit `/`, JWKS unter
+  `…/login/oauth/keys`.
+
+Die Discovery des IdP muss `S256` in `code_challenge_methods_supported` nennen; sonst lehnt die CLI ab. Der Server
+speichert je Gerät und Organisation nur das Ablaufdatum der Anmeldung und einen Hash des IdP-Subjekts (24 IP-16).
+Verzeichnis-Vorschläge (`org directory`) laufen nur im Client des Admins; der Server ist daran nicht beteiligt.
+
 ### 7. Prüfen
 
 ```

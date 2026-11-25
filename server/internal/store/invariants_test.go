@@ -98,7 +98,12 @@ var invariants = []struct{ name, sql string }{
 		          -- agent requests (spec/23 §3.1): the machine's store and decision fetch, the account's list and
 		          -- decision with their own checks and limits, the bounded purge, the ping and the revocation trigger
 		          'create_agent_request', 'get_agent_decision', 'list_agent_requests', 'put_agent_decision',
-		          'purge_agent_requests', 'agent_request_push', 'agent_requests_forget'])
+		          'purge_agent_requests', 'agent_request_push', 'agent_requests_forget',
+		          -- IdP policy (spec/24 IP-11…IP-15): the gate helpers the role functions and policies call, the
+		          -- ungated membership reads of the exemptions, the mirror, link, login and subject writes with
+		          -- their own checks
+		          'idp_open', 'vault_idp_open', 'org_member_role', 'vault_idp_org', 'vault_idp_member',
+		          'set_org_idp', 'clear_org_idp', 'link_vault_org', 'put_idp_login', 'reset_idp_subject'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},

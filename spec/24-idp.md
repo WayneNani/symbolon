@@ -120,10 +120,12 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
   operator did not configure.
 - IP-14 (the gate): for an org with a mirror, a session of an account whose (account, authority) holds no unexpired
   record for that org is treated as if the account had **no role** in the org and in every vault linked to the org
-  (IP-15): no org-log reads or appends, no relay (13 QR-2), no invitations or mirror changes, and no reads or writes
-  of a linked vault's log, heads, blobs, envelopes, attachments, audit records or access requests. The server applies
+  (IP-15): no org-log appends, no relay (13 QR-2), no invitations or mirror changes, and no reads or writes of a
+  linked vault's log, heads, blobs, envelopes, attachments, audit records or access requests. Org-log **reads** are
+  not gated: the signed policy names the issuer a member logs in at, and membership is no secret among members. The server applies
   it in the role functions every row-level policy uses (migration 00025), so a new RPC cannot forget it. Exempt are
-  `GetOrgIdP` and `PresentIdPAssertion` (needed to log in), the lists of the caller's own orgs and vaults (ids only)
+  `GetOrgIdP` and `PresentIdPAssertion` (needed to log in), `GetOrgLog`, the lists of the caller's own orgs and
+  vaults (ids only), an invited account (it reads only the genesis and cannot log in before it is admitted)
   and machine sessions: a machine (05 §10) is a principal of its own with no human and no IdP account; its access
   is its grant, which the vault's admins revoke (13 OB-1).
 - IP-15 (the server mirror, 05 SH-1): the server cannot verify the signed policy, so clients mirror it like roles.
@@ -145,8 +147,10 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
 
 - IP-17 (client check): an honest client loads the keys of an org vault (13 PO-6, `sync.Engine.LoadVaultKeys`,
   `VaultPolicy`) under a policy with `idp` only if its client state (07 §2 `idp`) holds a login for the org with the
-  policy's issuer and client id whose time `at` (own clock, recorded when the server accepted the assertion) satisfies
-  `at ≤ now < at + max_age`; otherwise `sync.ErrIdPLogin` ("run `symbolon org idp login <org>`"). A policy change of
+  policy's issuer and client id whose time `at` (its own clock at recording) satisfies
+  `at ≤ now < at + max_age`; otherwise `sync.ErrIdPLogin` ("run `symbolon org idp login <org>`"). The login is
+  recorded after the client's own check (IP-8) once the server accepted it, or when the server has no mirror yet (it
+  does not enforce the policy; the client says so and an owner or admin sets the mirror). A policy change of
   issuer or client id makes the old login useless. The client records the subject hash of IP-12 too and warns when a
   later login has another subject.
 - IP-18 (what stays usable): the check gates the **vaults** of the org only. The org log (members, policy, proposals

@@ -27,6 +27,8 @@
 //
 // Push subscriptions (spec/17 §4) follow server/ except for the origin match (push.go).
 //
+// The IdP policy (spec/24) follows server/ with the deviations listed in idp.go.
+//
 // Every write gets a sequence number; a Session limited by AsOf reads the store as it was after that write, which
 // the harness uses for consistent rollbacks.
 package memserver
@@ -175,6 +177,8 @@ type Server struct {
 	cosigs     map[crypto.Kid]cosig
 	tlogOrigin string
 	witnesses  []crypto.Kid
+	// IdP policy (idp.go)
+	idp *idpState
 }
 
 // New returns an empty server with the given clock (seconds).
@@ -185,7 +189,7 @@ func New(now func() uint64) *Server {
 		past: map[logs.ID]map[logs.ID]bool{}, former: map[logs.ID]map[logs.ID]uint64{},
 		quota:    Quota{Vault: DefaultVaultQuota, Account: DefaultAccountQuota},
 		emSetups: map[[32]byte]*emSetup{}, emRequests: map[logs.ID]*emRequest{}, push: map[pushKey]sync.PushSubscription{},
-		reqLinks: map[logs.ID]*requestLink{}, agentBundles: map[logs.ID]*crypto.Bundle{}}
+		reqLinks: map[logs.ID]*requestLink{}, agentBundles: map[logs.ID]*crypto.Bundle{}, idp: newIdPState()}
 }
 
 // Writes returns the number of successful writes so far.
@@ -256,6 +260,7 @@ type Session struct {
 	account   logs.ID
 	authority logs.ID // zero: a session without a device authority (push.go)
 	limit     int
+	key       []byte // session public key, created on first use (idp.go)
 }
 
 var _ sync.Transport = (*Session)(nil)
@@ -320,7 +325,7 @@ func (c *Session) member(v logs.ID, write bool) error {
 	if write && r == RoleRead {
 		return sync.ErrForbidden
 	}
-	return nil
+	return c.idpVault(v)
 }
 
 // AppendLog implements sync.Transport.
@@ -342,6 +347,9 @@ func (c *Session) AppendLog(_ context.Context, id logs.LogID, e sync.Append) err
 		if vd.roles[c.account] != RoleAdmin {
 			return sync.ErrForbidden
 		}
+		if err := c.idpVault(id.ID); err != nil {
+			return err
+		}
 	default:
 		o, ok := c.s.orgs[id.ID]
 		if !ok {
@@ -349,6 +357,9 @@ func (c *Session) AppendLog(_ context.Context, id logs.LogID, e sync.Append) err
 		}
 		if !orgWriter(o.roles[c.account]) {
 			return sync.ErrForbidden
+		}
+		if err := c.idpOrg(id.ID); err != nil {
+			return err
 		}
 	}
 	list := c.s.logs[id]
@@ -837,6 +848,7 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 	c.quota = s.quota
 	c.tree, c.cosigs, c.tlogOrigin = slices.Clone(s.tree), maps.Clone(s.cosigs), s.tlogOrigin
 	c.witnesses = slices.Clone(s.witnesses)
+	c.idp = s.idp.clone()
 	for k, st := range s.emSetups {
 		cp := *st
 		cp.shares = append([]sync.EmergencyShareUpload(nil), st.shares...)

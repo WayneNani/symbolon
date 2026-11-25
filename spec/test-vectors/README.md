@@ -35,6 +35,7 @@ breaks exactly one rule and names it.
 | `browser-ext.json` | Pairing (commitment, transcript, the two codes, X25519, pairing key, confirmation MAC) and session (keys, request and answer boxes) of the browser extension (14 BX-10, BX-14); checked by `core/crypto` and the extension (`extension/src/protocol/vectors.test.ts`) | small-order app key, box under another counter, direction or pairing id, modified box | 2 |
 | `request-link.json` | Request link (18 §3–§6): fragments, key schedule, terms, form, pin, HPKE suite 1 with a fixed ephemeral key, payload; checked by `core/requestlink` and by the page | pin mismatch, terms of another request, stripped password flag, changed blob, wrong password, malformed fragments, small-order key, wrong payload count | 3 |
 | `webpush.json` | WebPush message encryption (RFC 8291, aes128gcm) of the push ping (17 NT-4): the RFC 8291 example and the ping under fixed keys; checked by `core/crypto` and the Android app (`WebPushTest`) | modified tag or salt, wrong auth secret, idlen other than 65, record larger than rs, truncated record, sender key off the curve | 3 |
+| `idp.json` | IdP policy (24 IP-6, IP-12): nonce bound to a session key, subject binding, PKCE S256 challenge (RFC 7636 appendix B); checked by `core/oidc` | – (the token checks are table tests of `core/oidc`) | 4 |
 
 Format:
 

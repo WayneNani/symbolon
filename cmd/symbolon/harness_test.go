@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,6 +22,7 @@ import (
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
+	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -66,12 +68,14 @@ type world struct {
 	hidden            []logs.ID // logs the server does not serve to account sessions
 	// reads of vault items (env.entries) so far, the one to fail (> 0) or to return outside the schema (> 0)
 	reads, readFailAt, readAlienAt int
-	hookReads                      bool          // reads of vault items go through w.entries
-	onDelete                       func()        // called when the server deletes an account (account delete)
-	pwned                          *fakePwned    // the range service of the breach check (spec/10 §5)
-	clis                           []*cli        // the installations of this world (fork copies them)
-	tlogErr                        error         // tree heads of account sessions fail with this error
-	copies                         map[*cli]*cli // fork: the copy of each cli of the original world
+	hookReads                      bool            // reads of vault items go through w.entries
+	onDelete                       func()          // called when the server deletes an account (account delete)
+	pwned                          *fakePwned      // the range service of the breach check (spec/10 §5)
+	clis                           []*cli          // the installations of this world (fork copies them)
+	tlogErr                        error           // tree heads of account sessions fail with this error
+	copies                         map[*cli]*cli   // fork: the copy of each cli of the original world
+	oidc                           *idpflow.Config // the IdP login of every cli (idp_test.go)
+	scim                           *http.Client    // the client of directory suggestions (idp_test.go)
 }
 
 type memRequest struct {
@@ -524,6 +528,8 @@ func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 		store:   c.w.store,
 		entries: c.w.readHook(),
 		pwned:   c.w.pwned,
+		oidc:    c.w.oidc,
+		scim:    c.w.scim,
 	}
 }
 

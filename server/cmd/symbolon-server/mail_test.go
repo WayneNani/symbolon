@@ -75,7 +75,7 @@ func TestRunWithMailConfirm(t *testing.T) {
 	}
 	p.mail = true
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	h := routes(st, nil, "https://vault.example.org", nil, p, store.Quota{}, nil, nil, log)
+	h := routes(st, nil, "https://vault.example.org", nil, p, store.Quota{}, nil, nil, nil, log)
 	for path, want := range map[string]string{"/share/": "SendShareLinkCode", "/request/": "SendRequestLinkCode"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))

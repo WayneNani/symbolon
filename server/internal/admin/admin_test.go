@@ -117,3 +117,35 @@ func TestRunDatabaseFailures(t *testing.T) {
 		}
 	}
 }
+
+// TestIdPClear: idp-clear drops an org's IdP mirror (spec/24 IP-15) and says so; an unknown org or one without a
+// mirror is reported, a malformed id is a usage error.
+func TestIdPClear(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.New(t)
+	e := env(map[string]string{"SYMBOLON_MIGRATE_DATABASE_URL": db.OwnerURL, "SYMBOLON_INSECURE_DB": "true"})
+	org := "0a0b0c0d-0102-0304-0506-0708090a0b0c"
+	for _, stmt := range []string{
+		"insert into app.accounts (id, handle) values ('11111111-1111-1111-1111-111111111111', 'alice')",
+		"insert into app.orgs (id, owner_account) values ('" + org + "', '11111111-1111-1111-1111-111111111111')",
+		"insert into app.org_idp (org_id, issuer, client_id, max_age, grp, policy_seq) values ('" + org +
+			"', 'https://idp.example.org', 'c', 3600, '', 1)",
+	} {
+		if _, err := db.Admin.Exec(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := admin.Run(ctx, []string{"idp-clear", org}, e, &out); err != nil || !strings.Contains(out.String(), "dropped") {
+		t.Fatalf("idp-clear: %v %q", err, out.String())
+	}
+	out.Reset()
+	if err := admin.Run(ctx, []string{"idp-clear", org}, e, &out); err != nil || !strings.Contains(out.String(), "has no IdP mirror") {
+		t.Fatalf("idp-clear again: %v %q", err, out.String())
+	}
+	for _, bad := range []string{"x", "0a0b0c0d-0102-0304-0506-0708090a0b0z", "0a0b-0c0d-0102-0304-0506-0708090a0b0", "0a0b-0c0d-0102-0304-0506-0708-090a0b"} {
+		if err := admin.Run(ctx, []string{"idp-clear", bad}, e, &out); !errors.Is(err, admin.ErrUsage) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

@@ -576,6 +576,43 @@ symbolon org offboard team dave                     # Austritt: entfernen, entzi
   mit `authorized_keys`-Zeile). Die Liste liegt verschlüsselt im persönlichen Tresor; ein zweiter Aufruf (auch auf
   einem anderen Gerät) macht weiter und zeigt sie wieder. Tresore anderer Admins nennt der Befehl mit deren Namen.
 
+### Richtlinie „IdP erforderlich“ und Verzeichnis-Vorschläge (spec/24)
+
+Eine Organisation kann per Quorum verlangen, dass ihre Mitglieder sich zusätzlich frisch beim eigenen OpenID-Connect-IdP
+(Authentik, Keycloak, Forgejo …) angemeldet haben, bevor ihre Tresore benutzt werden. Der IdP gibt **nur Zugang**: Er
+sieht und liefert nie Schlüssel, und wer den IdP verliert, verliert keine Daten (24 §1).
+
+```sh
+symbolon org propose team policy idp=https://auth.example.org/application/o/symbolon/,symbolon,12h,symbolon-team
+                                                  # issuer,client_id[,max_age[,gruppe]]; max_age 1h…168h (Standard 12h)
+symbolon org propose team policy idp=none         # Anforderung wieder entfernen (Quorum)
+symbolon org idp login team [--scope profile] [--no-browser]
+                                                  # Anmeldung im System-Browser (PKCE, Rückleitung auf 127.0.0.1)
+symbolon org idp status team                      # eigene Anmeldung, Server-Spiegel; für Admins: wer abgelaufen ist
+symbolon org idp reset team alice                 # Bindung an das IdP-Konto zurücksetzen (Owner/Admin)
+symbolon org directory team --file team.txt       # Vorschläge aus einer Namensliste (LLDAP-Export, ldapsearch)
+SYMBOLON_SCIM_TOKEN=… symbolon org directory team --scim https://idp.example.org/scim/v2 --group symbolon-team
+```
+
+- **Wirkung:** Ohne gültige Anmeldung lädt der Client keine Schlüssel der Org-Tresore (`the org requires a recent login
+  at its IdP`), und der Server verweigert die Tresore und Änderungen an der Organisation (nicht das Lesen des Org-Logs:
+  daraus kommt der Issuer). Eine Anmeldung gilt `max_age` lang für dieses Gerät; jedes weitere Gerät meldet sich selbst
+  an. Persönlicher Bereich, Familie und andere Organisationen bleiben unberührt.
+- **Einrichten:** Wer die Richtlinie als Owner oder Admin anhängt, setzt den Spiegel beim Server und verknüpft die
+  Org-Tresore, die das Gerät verwaltet. Fehlt der Spiegel (z. B. weil das Quorum auf einem anderen Gerät fertig wurde),
+  holt `org idp login` eines Owners oder Admins das nach. Der Server akzeptiert nur Issuer, die der Betreiber
+  eingetragen hat (docs/betrieb.md, `SYMBOLON_IDP_ISSUERS`).
+- **Bindung:** Die erste Anmeldung bindet das Konto an das IdP-Konto (`sub`); ein anderes IdP-Konto lehnt der Server
+  ab, bis ein Owner oder Admin `org idp reset` ausführt.
+- **Austritt:** Sperrt der IdP ein Mitglied (oder entfernt es aus der Gruppe), verliert es den Zugang spätestens nach
+  `max_age`. `org idp status` zeigt Admins, wessen Anmeldung abgelaufen ist, mit dem Hinweis auf `org offboard`: Die
+  Rotation bleibt nötig, denn was das Mitglied entschlüsselt hat, behält es.
+- **Grenzen:** Ein bösartiger Server ignoriert seine Sperre; dann schützt nur die Prüfung der ehrlichen Clients. Die
+  Anmeldung braucht einen Browser auf demselben Rechner (Rückleitung auf 127.0.0.1; ohne Browser per SSH: OI-255). Die
+  Desktop-App und Android können sich noch nicht anmelden und benutzen solche Org-Tresore deshalb nicht (OI-250).
+- **Verzeichnis:** `org directory` vergleicht die Benutzernamen (= Symbolon-Handles) mit dem Org-Log und schlägt nur
+  vor: einladen, nach Vergleich der Sicherheitsnummer aufnehmen, oder austreten lassen. Es ändert nichts (24 DS-1).
+
 ### Befristete Freigaben, Zugriffsanfragen, Break-Glass (spec/15)
 
 ```sh

@@ -179,6 +179,17 @@ func TestTeamPolicyDecode(t *testing.T) {
 		{"icons_type", map[string]any{PolicyIcons: true}, nil, "PO-3"},
 		{"icons_value", map[string]any{PolicyIcons: "ask"}, nil, "PO-3"},
 		{"icons_value_optional", map[string]any{PolicyIcons: "ask"}, []string{PolicyIcons}, "PO-3"},
+		{"idp_type", map[string]any{PolicyIdP: "https://idp.example.org"}, nil, "PO-3"},
+		{"idp_missing_group", map[string]any{PolicyIdP: map[string]any{"issuer": testIdP.Issuer,
+			"client_id": testIdP.ClientID, "max_age": testIdP.MaxAge}}, nil, "PO-3"},
+		{"idp_extra_member", map[string]any{PolicyIdP: map[string]any{"issuer": testIdP.Issuer,
+			"client_id": testIdP.ClientID, "max_age": testIdP.MaxAge, "group": "", "scope": "openid"}}, nil, "PO-3"},
+		{"idp_http_issuer", map[string]any{PolicyIdP: idpWith(func(v *IdPPolicy) { v.Issuer = "http://idp.example.org" })}, nil, "PO-3"},
+		{"idp_empty_client", map[string]any{PolicyIdP: idpWith(func(v *IdPPolicy) { v.ClientID = "" })}, nil, "PO-3"},
+		{"idp_max_age_low", map[string]any{PolicyIdP: idpWith(func(v *IdPPolicy) { v.MaxAge = 3599 })}, nil, "PO-3"},
+		{"idp_max_age_high", map[string]any{PolicyIdP: idpWith(func(v *IdPPolicy) { v.MaxAge = 604801 })}, nil, "PO-3"},
+		{"idp_group_control", map[string]any{PolicyIdP: idpWith(func(v *IdPPolicy) { v.Group = "a\tb" })}, nil, "PO-3"},
+		{"idp_optional_still_strict", map[string]any{PolicyIdP: 1}, []string{PolicyIdP}, "PO-3"},
 		{"optional_unsorted", map[string]any{"a": 1, "b": 2}, []string{"b", "a"}, "PO-4"},
 		{"optional_duplicate", map[string]any{"a": 1}, []string{"a", "a"}, "PO-4"},
 		{"optional_missing_key", big, []string{"a"}, "PO-4"},
@@ -213,6 +224,43 @@ func TestTeamPolicyDecode(t *testing.T) {
 		}
 		wantRule(t, p.Supported(), ErrUnsupportedPolicy, "PO-5")
 	})
+}
+
+// testIdP is a valid value of the policy key idp (spec/24 IP-4).
+var testIdP = IdPPolicy{Issuer: "https://idp.example.org/realms/team", ClientID: "symbolon", MaxAge: 43200, Group: "team"}
+
+func idpWith(f func(*IdPPolicy)) IdPPolicy {
+	v := testIdP
+	f(&v)
+	return v
+}
+
+// TestTeamPolicyIdP: the key idp (spec/24 IP-4, IP-4a) round-trips through Body, is absent by default, is written
+// only when set and is never optional; its bounds are inclusive.
+func TestTeamPolicyIdP(t *testing.T) {
+	if DefaultPolicy().IdP != nil {
+		t.Fatal("idp set by default")
+	}
+	if _, ok := DefaultPolicy().Body().Policy[PolicyIdP]; ok {
+		t.Fatal("idp written without a requirement")
+	}
+	p := DefaultPolicy()
+	v := idpWith(func(v *IdPPolicy) { v.Group = ""; v.MaxAge = 604800 })
+	p.IdP = &v
+	b := p.Body()
+	if slices.Contains(b.Optional, PolicyIdP) {
+		t.Fatal("idp listed as optional")
+	}
+	w := teamOrg(t)
+	o := w.org()
+	ok0(t, o.Append(w.quorum(TypeSetPolicy, b, 8, "alice", "bob")))
+	got := o.Policy()
+	if got.IdP == nil || *got.IdP != v {
+		t.Fatalf("%+v", got.IdP)
+	}
+	ok0(t, got.Supported())
+	low := idpWith(func(v *IdPPolicy) { v.MaxAge = 3600 })
+	ok0(t, low.Check())
 }
 
 // TestRule_PO_UnknownPolicy at the log level (13 PO-4, PO-5): an unknown key keeps the log valid and makes the

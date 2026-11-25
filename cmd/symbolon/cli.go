@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
+	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/pwned"
 	"github.com/WayneNani/symbolon/internal/update"
 )
@@ -53,6 +55,11 @@ type env struct {
 	executable func() (string, error)
 	// fido opens the connected FIDO2 security keys (nil: hidraw.System); tests use software authenticators.
 	fido ctap.Opener
+	// oidc configures the IdP login (spec/24 IP-5…IP-8; nil: the system browser and the default HTTP client);
+	// tests use a fake provider.
+	oidc *idpflow.Config
+	// scim is the HTTP client of directory suggestions (spec/24 DS-3; nil: the default); tests trust a fake service.
+	scim *http.Client
 }
 
 func systemEnv() *env {

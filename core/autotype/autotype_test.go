@@ -22,6 +22,9 @@ func TestParse(t *testing.T) {
 		{"{DELAY:5000}{DELAY:5000}{TOTP}", []Token{{Kind: Delay, Delay: MaxDelay}, {Kind: Delay, Delay: MaxDelay}, {Kind: TOTP}}},
 		{"{USERNAME}{DELAY:250}", []Token{{Kind: Username}, {Kind: Delay, Delay: 250 * time.Millisecond}}},
 		{strings.Repeat("{TAB}", 31) + "{TOTP}", append(slices.Repeat([]Token{{Kind: Tab}}, 31), Token{Kind: TOTP})},
+		{"{TOTP}{DELAY:9}", []Token{{Kind: TOTP}, {Kind: Delay, Delay: 9 * time.Millisecond}}}, // the highest digit
+		// exactly MaxBytes (25·10 + 6 bytes)
+		{strings.Repeat("{USERNAME}", 25) + "{TOTP}", append(slices.Repeat([]Token{{Kind: Username}}, 25), Token{Kind: TOTP})},
 	}
 	for _, c := range ok {
 		q, err := Parse(c.in)
@@ -57,6 +60,11 @@ func TestParse(t *testing.T) {
 		"{PASSWORD}{DELAY:1/}",    // not a digit (below)
 		"{PASSWORD}{DELAY:-1}",    // sign
 		"{PASSWORD}{DELAY 5}",     // wrong form
+		"{PASSWORD}{1000}",        // digits without the DELAY: prefix
+		"xPASSWORD}",              // a name after another opening byte (below '{')
+		"~PASSWORD}",              // a name after another opening byte (above '{')
+		// 2^64 + 1 ms: without the digit limit the int arithmetic wraps to 1 ms
+		"{PASSWORD}{DELAY:18446744073709551617}",
 		"{DELAY:5000}{DELAY:5000}{DELAY:1}{TOTP}", // more than 10 s in total
 		strings.Repeat("{TAB}", 32) + "{TOTP}",    // 33 tokens
 		strings.Repeat("{USERNAME}", 26),          // 260 bytes
@@ -65,6 +73,29 @@ func TestParse(t *testing.T) {
 		if _, err := Parse(in); !errors.Is(err, ErrSyntax) {
 			t.Fatalf("Parse(%q) = %v, want ErrSyntax", in, err)
 		}
+	}
+}
+
+// TestTokenErrors checks that token reports every rejection itself: a nil error with a zero token would make Parse
+// read the same input again until the token limit.
+func TestTokenErrors(t *testing.T) {
+	for _, in := range []string{"xPASSWORD}", "{PASSWORD", "{CMD}", "{DELAY:0}"} {
+		if tok, n, err := token(in); !errors.Is(err, ErrSyntax) || n != 0 || tok != (Token{}) {
+			t.Fatalf("token(%q) = %v, %d, %v", in, tok, n, err)
+		}
+	}
+}
+
+// TestParseRejectsWithoutAllocating checks that a sequence whose first token is invalid is rejected at once: Parse
+// returns the token's error before it keeps a token (the sequence comes from synced item data).
+func TestParseRejectsWithoutAllocating(t *testing.T) {
+	for _, in := range []string{"x", "{CMD}", "{DELAY:0}", "{PASSWORD"} {
+		if n := testing.AllocsPerRun(5, func() { _, _ = Parse(in) }); n != 0 {
+			t.Fatalf("Parse(%q): %v allocations", in, n)
+		}
+	}
+	if n := testing.AllocsPerRun(5, func() { _, _ = Parse("{PASSWORD}") }); n == 0 {
+		t.Fatal("a valid sequence keeps its tokens")
 	}
 }
 

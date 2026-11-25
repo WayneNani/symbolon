@@ -26,7 +26,7 @@ those packages as of that run; core/logs, core/sync and core/health re-run after
 | core/sharelink (2026-11-23) | 94.6 % (16 of 297, with core/text) | 98.2 % (283 mutants) | 5 |
 | core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (637 mutants after AP 3.5, 3 timeouts counted as killed) | 7 |
 | core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.4 % (2536 mutants) | 40 (28 guards and error paths, 12 others; +3 flaky) |
-| core/emergency (AP 3.6) | 90.7 % (23 of 248) | 97.2 % | 6 |
+| core/emergency (AP 3.6; 2026-11-26) | 90.7 % (23 of 248) | 97.2 %; 99.3 % (2026-11-26, 274 mutants) | 6; 2 |
 | core/tuf (AP 2.10, 2026-11-24) | 86.3 % (120 of 879) | 99.1 % (677 mutants) | 6 (#372 flaky in one run) |
 | core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 100.0 % (170 mutants, one memory-killed) | 0 |
 | core/requestlink (AP 3.9, 2026-11-24) | 89.4 % (51 of 479) | 99.4 % (482 mutants, 4 timeouts counted as killed) | 3 |
@@ -154,11 +154,6 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 ### Ungetestete Fehlerbehandlung (equivalent)
 
-- emergency/request.go:57 #118 ROR, 58 #119 SBR and 61 #122 ROR, 62 #123 SBR (`ParseRequest`, AP 3.6): core/cbor
-  leaves the target zero on every decode error (trailing bytes included), so a failed outer decode leaves a nil
-  inner request, which the inner decode rejects, and a failed inner decode leaves `v = 0`, which the version check
-  rejects, both with the same `ErrRequest`; emergency/emergency.go:208 #87 ROR, 209 #88 SBR (`decodeShare`): a
-  failed decode leaves an empty share, which the size check rejects with the same `ErrEnvelope`.
 - items/shape.go:16 #838 SBR (return after the map assertion): see shape.go:15 above.
 - machine/cache.go:107 #67 SBR, #92 ROR, 108 #93 SBR (`openCache`) and machine/state.go:225 #858 SBR, #876 ROR,
   226 #877 SBR (`openState`): on a CAEAD failure `crypto.CAEADOpen` returns a nil plaintext, which the next strict
@@ -411,6 +406,20 @@ not happen.
   (the acknowledged entries at the start are logged) and the own log only grows within an operation.
 - sync/transparency.go `monitorPeers` ROR `checked == logged` → `>=`: `SetChecked` bounds the counter by the logged
   entries, and a cut lowers it.
+
+### core/autotype (ids of 2026-11-26)
+
+`make mutonce MUTONCE_DIRS=core/autotype`: 90.5 % → 98.6 % (221 mutants, 3 survivors). The grammar is pinned by
+inputs only one check refuses (a name after an opening byte other than `{` on both sides of it, digits without the
+`DELAY:` prefix, a delay of 2^64 + 1 ms that the int arithmetic would wrap to 1 ms without the digit limit, a
+sequence of exactly 256 bytes, the digit `9`); `token` is tested directly for its own error results, and a sequence
+whose first token is invalid must be rejected without an allocation (a dropped error would make `Parse` re-read the
+same input up to the token limit, with the same `ErrSyntax`).
+
+- autotype/sequence.go:96 #139 ROR `values == 0` → `<= 0` (`Parse`): a counter that starts at 0 and only grows.
+- autotype/sequence.go:108 #156 ROR `end < 0` → `<= 0` (`token`): `s[0] == '{'` was checked, so `}` is never at 0.
+- autotype/sequence.go:134 #186 ROR `s[0] == '0'` → `<= '0'` (`delay`): a first byte below `0` is refused by the
+  digit loop with the same `ErrSyntax`.
 
 ### core/icons (AP 3.11, ids of 2026-11-24)
 

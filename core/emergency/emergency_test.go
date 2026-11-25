@@ -2,6 +2,7 @@ package emergency
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -226,6 +227,14 @@ func TestReleaseAndCombine(t *testing.T) {
 	is(t, err, ErrEnvelope) // another recipient
 	_, err = OpenRelease(s.trustees[0].ids(), r, 2, nil, rel)
 	is(t, err, ErrEnvelope) // no sender identity
+	// another request of the same requester for the same authority (a fresh nonce): the release is bound to
+	// request_hash, so a release given for an old request cannot be replayed into a new one (12 §4, EA-19)
+	r2, _ := s.request(t, 0)
+	if r2.Hash() == r.Hash() || r.Hash() == (logs.Hash{}) {
+		t.Fatal("request_hash does not identify the request")
+	}
+	_, err = OpenRelease(s.trustees[0].ids(), r2, 2, sender, rel)
+	is(t, err, ErrEnvelope)
 	got, err := OpenRelease(s.trustees[0].ids(), r, 2, sender, rel)
 	ok(t, err)
 	// both sides rotated after the release: the release opens with the requester's superseded identity and the
@@ -366,6 +375,21 @@ func TestMutationGuards(t *testing.T) {
 	_, err = ParseRequest(mustCBOR(requestWire{Request: append(w.Request, 0x00), Sig: w.Sig}))
 	is(t, err, ErrRequest)
 	_, err = decodeShare(append(mustCBOR(payload{Share: make([]byte, SecretSize)}), 0x00))
+	is(t, err, ErrEnvelope)
+	// non-canonical encodings of valid values: core/cbor decodes them completely before it compares the
+	// re-encoding, so only the error checks refuse them (the outer map with its keys out of order, the version
+	// as a two-byte integer, the share's length as a two-byte length)
+	unordered := slices.Concat([]byte{0xa2}, mustCBOR("request"), mustCBOR(w.Request), mustCBOR("sig"), mustCBOR(w.Sig))
+	_, err = ParseRequest(unordered)
+	is(t, err, ErrRequest)
+	longV := bytes.Replace(w.Request, []byte{0x61, 'v', 0x01}, []byte{0x61, 'v', 0x18, 0x01}, 1)
+	if bytes.Equal(longV, w.Request) {
+		t.Fatal("version not found")
+	}
+	_, err = ParseRequest(mustCBOR(requestWire{Request: longV, Sig: w.Sig}))
+	is(t, err, ErrRequest)
+	longLen := slices.Concat([]byte{0xa1}, mustCBOR("share"), []byte{0x59, 0x00, SecretSize}, make([]byte, SecretSize))
+	_, err = decodeShare(longLen)
 	is(t, err, ErrEnvelope)
 
 	// the size limit is checked before decoding (no allocation for an oversized wire); a wire of exactly the

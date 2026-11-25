@@ -39,6 +39,7 @@ no client decision depends on a ping arriving or not arriving.
   | org quorum proposal or approval stored in the relay (13 §2) | owners and admins of the org |
   | access request (AP 3.10, spec/15 §2); its decision is a vault-log grant and a new membership (rows above) | admins of the vault (server-side mirror) |
   | request-link submission (AP 3.9) | the link's owner (trigger `request_submissions_push`, migration 00017) |
+  | agent request (AP 4.6, 23 AG-8; created by a registered machine's session) | the agent's owner account (trigger `agent_requests_push`, migration 00024) |
 
 - NT-2 (no other trigger): item blobs and attachment chunks (a head follows them), gossip records (07 §7), sessions,
   access records (05 §15.3), share links, machine requests and pairing rendezvous do **not** queue pings. Gossip

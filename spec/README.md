@@ -32,8 +32,9 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
 | [20-transparency.md](20-transparency.md) | Transparency log of account logs (phase 4): RFC 9162 tree with one leaf per account-log entry, per-account sequences, monitoring of own and peer logs, optional witnesses (`symbolon-witness`) with a threshold, own-device gossip of tree heads, the key gate, recovery after total loss, model M14 |
 | [21-kubernetes.md](21-kubernetes.md) | Kubernetes (phase 4): `symbolon-eso` as a machine behind the External Secrets Operator's webhook provider, seed Secret and writable state, one authenticated endpoint with allow-lists, status codes, limits, logs, the trust boundary of a cluster |
 | [22-broker.md](22-broker.md) | Broker (phase 4): `symbolon-broker` as a machine that exchanges OIDC ID tokens of GitHub and Forgejo Actions for short-lived credentials: the policy as a vault item, strict JWT and JWK verification, replay cache, claim matching, static secrets, dynamic Postgres users, SSH certificates, audit chain, the job side, the trust concentration, model M15 |
+| [23-ai-agents.md](23-ai-agents.md) | AI agents (phase 4): agent identity and the agent record item, signcrypted requests and decisions per use with the human on a device, binding to secret, destination, window and request, `symbolon-proxy` that injects credentials only towards allow-listed hosts, model M16 |
 | [harness.md](harness.md) | Malicious-server test harness |
-| [formal/](formal/README.md) | ProVerif models M1–M14 |
+| [formal/](formal/README.md) | ProVerif models M1–M16 |
 | [test-vectors/](test-vectors/README.md) | Test vector files and format |
 | [open-issues.md](open-issues.md) | Open and decided issues |
 

@@ -1,0 +1,288 @@
+(* ======================================================================
+   M16  AI agents: approval per use, release to the agent identity  (spec: 23 AG-1..AG-15, PX-5..PX-7)
+   ======================================================================
+
+   Protocol (23 §3, §4):
+     registration (human, fingerprint compared, AG-1):  record(agent a, kid of the agent bundle) in a vault item;
+                                                        allowed(a, handle, host) from the record's secrets
+     agent identity holder P (symbolon-proxy):
+       request r fresh; req = (a, r, handle, host, window, purpose)                               (AG-7)
+       envelope_req = SC(agent -> account identity, ctx_req = (op_req, a, r), req)  --server-->
+     device D of the account (holds the identity, 02 §1):
+       record of a (pinned kid); open envelope_req against THAT bundle and ctx_req (AG-9);
+       handle and host allowed by the record; the human approves exactly (a, handle, host, window, r) (AG-10);
+       envelope_dec = SC(identity -> pinned agent bundle, ctx_dec = (op_dec, a, r, H(req)),
+                         (approve, val(handle), window))                                       (AG-11)
+     P: open envelope_dec with its keys against the identity and ctx_dec of ITS pending request (AG-12)
+        -> ProxyAccept(a, handle, host, window, r); the proxy then injects towards host only (PX-6, PX-7).
+
+   Adversary: the server = the network: it relays, drops, replays, reorders and forges messages, serves any bundle,
+   and creates its own keys. It also plays the agent PROCESS: it chooses handle, host, window and purpose of every
+   request the proxy makes (the proxy asks for whatever the sandboxed agent wants). Compromised agents: the attacker
+   holds the identity of some registered agents (plain mode or a leaked proxy directory, 23 L1, L3).
+
+   Properties
+     (Q1) inj: ProxyAccept(a,h,host,w,r) ==> HumanApprove(a,h,host,w,r)                         => true
+     (Q2)      ProxyAccept(a,h,host,w,r) ==> Allowed(a,h,host)                                   => true
+     (Q3)      attacker(val(h)) ==> HumanApprove(a,h,host,w,r) && Compromised(a)                  => true
+     (Q4)      HumanApprove(a,h,host,w,r) ==> AgentRequest(a,h,host,w,r) || Compromised(a)       => true
+     (S1) sanity: the decision names nothing of the request: an approval is used for another host => false
+     (S2) sanity: the device takes the agent bundle from the server (no kid pin): the value leaks  => false
+     (S3) sanity: the decision binds handle, host, window but not the request: replay             => false
+     (S4) sanity: the proxy accepts a decision signed by any key: the server forges approvals     => false
+     (R1) reachability: an honest approval is accepted
+
+   Abstractions (see README):
+     - SC (A8) as in M2: HPKE base mode with info = (l_sc, H(ctx, sender, recipient)), aad = H(ctx), plaintext
+       (payload, signature over (l_sc, ctx, sender, recipient, H(payload))); the envelope carries ctx in clear.
+     - The account identity of the current epoch is one key pair shared by the owner's devices (02 §1); the agent
+       knows its public part authentically from its pinned trust anchor (MS-1, account-log validation is M4).
+       Rotation (AG-14) is not modelled.
+     - Records are a private table filled only by the registration (the fingerprint comparison of MK-2, scoped as
+       in M1); the vault item that holds the record is authenticated by 04 (IT-3, M8) and not modelled. The human
+       allows attacker-chosen handles and hosts (any record the human could write).
+     - The human approves every request the device shows (the strongest assumption for the attacker); denials,
+       the created-time window (AG-9) and the window's end on the proxy's clock (AG-13, PX-7) are not modelled:
+       the window is a value bound into request and decision, and the proxy requires the one it asked for.
+     - Secret values are val(handle) with a private function: one value per handle, across agents.
+     - The allow-listed host is honest (the proxy's TLS connection is not modelled); a host that reflects the
+       credential is limit L2.
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+type dkey.  type ekey.
+
+fun H(bitstring): bitstring.
+fun kid(pkey, ekey): bitstring.
+
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring, bitstring): bitstring.   (* ek, info, aad, pt, coins *)
+reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
+
+fun val(bitstring): bitstring [private].      (* the secret value of a handle (main protocol) *)
+fun val_s1(bitstring): bitstring [private].
+fun val_s2(bitstring): bitstring [private].
+fun val_s3(bitstring): bitstring [private].
+fun val_s4(bitstring): bitstring [private].
+
+const l_sc, approve: bitstring.
+const op_req, op_dec, op_req1, op_dec1, op_req2, op_dec2, op_req3, op_dec3, op_req4, op_dec4: bitstring.
+
+(* SC seal and open (A8, 01 §5). *)
+letfun seal(sk: skey, kidS: bitstring, ek: ekey, kidR: bitstring, ctx: bitstring, pl: bitstring, coins: bitstring) =
+  (kidS, kidR, ctx, hpke(ek, (l_sc, H((ctx, kidS, kidR))), H(ctx), (pl, sign(sk, (l_sc, ctx, kidS, kidR, H(pl)))), coins)).
+
+letfun scopen(dk: dkey, kidR: bitstring, spkS: pkey, kidS: bitstring, ctx: bitstring, env: bitstring) =
+  let (=kidS, =kidR, =ctx, ct: bitstring) = env in
+  let (pl: bitstring, s: bitstring) = hpke_open(dk, (l_sc, H((ctx, kidS, kidR))), H(ctx), ct) in
+  if verify(s, spkS, (l_sc, ctx, kidS, kidR, H(pl))) = true then pl.
+
+(* records: agent id, pinned bundle (AG-1, AG-6); allowed: agent, handle, host (AG-2 record secrets) *)
+table record(bitstring, pkey, ekey).
+table allowed(bitstring, bitstring, bitstring).
+
+event Allowed(bitstring, bitstring, bitstring).
+event Compromised(bitstring).
+event AgentRequest(bitstring, bitstring, bitstring, bitstring, bitstring).
+event HumanApprove(bitstring, bitstring, bitstring, bitstring, bitstring).
+event ProxyAccept(bitstring, bitstring, bitstring, bitstring, bitstring).
+event HumanApproveS1(bitstring, bitstring, bitstring, bitstring, bitstring).
+event ProxyAcceptS1(bitstring, bitstring, bitstring, bitstring, bitstring).
+event HumanApproveS2(bitstring, bitstring, bitstring, bitstring, bitstring).
+event HumanApproveS3(bitstring, bitstring, bitstring, bitstring).
+event ProxyAcceptS3(bitstring, bitstring, bitstring, bitstring).
+event HumanApproveS4(bitstring, bitstring, bitstring, bitstring, bitstring).
+event ProxyAcceptS4(bitstring, bitstring, bitstring, bitstring, bitstring).
+
+(* (Q1) *)
+(* EXPECT: inj-event(ProxyAccept(a1,h1,o1,w1,r1)) ==> inj-event(HumanApprove(a1,h1,o1,w1,r1)) => true *)
+query a1: bitstring, h1: bitstring, o1: bitstring, w1: bitstring, r1: bitstring;
+      inj-event(ProxyAccept(a1, h1, o1, w1, r1)) ==> inj-event(HumanApprove(a1, h1, o1, w1, r1)).
+
+(* (Q2) *)
+(* EXPECT: event(ProxyAccept(a2,h2,o2,w2,r2)) ==> event(Allowed(a2,h2,o2)) => true *)
+query a2: bitstring, h2: bitstring, o2: bitstring, w2: bitstring, r2: bitstring;
+      event(ProxyAccept(a2, h2, o2, w2, r2)) ==> event(Allowed(a2, h2, o2)).
+
+(* (Q3) *)
+(* EXPECT: attacker(val(h3)) ==> event(HumanApprove(a3,h3,o3,w3,r3)) && event(Compromised(a3)) => true *)
+query a3: bitstring, h3: bitstring, o3: bitstring, w3: bitstring, r3: bitstring;
+      attacker(val(h3)) ==> event(HumanApprove(a3, h3, o3, w3, r3)) && event(Compromised(a3)).
+
+(* (Q4) *)
+(* EXPECT: event(HumanApprove(a4,h4,o4,w4,r4)) ==> event(AgentRequest(a4,h4,o4,w4,r4)) || event(Compromised(a4)) => true *)
+query a4: bitstring, h4: bitstring, o4: bitstring, w4: bitstring, r4: bitstring;
+      event(HumanApprove(a4, h4, o4, w4, r4)) ==> event(AgentRequest(a4, h4, o4, w4, r4)) || event(Compromised(a4)).
+
+(* (S1) *)
+(* EXPECT: event(ProxyAcceptS1(a5,h5,o5,w5,r5)) ==> event(HumanApproveS1(a5,h5,o5,w5,r5)) => false *)
+query a5: bitstring, h5: bitstring, o5: bitstring, w5: bitstring, r5: bitstring;
+      event(ProxyAcceptS1(a5, h5, o5, w5, r5)) ==> event(HumanApproveS1(a5, h5, o5, w5, r5)).
+
+(* (S2) *)
+(* EXPECT: attacker(val_s2(h6)) ==> event(HumanApproveS2(a6,h6,o6,w6,r6)) && event(Compromised(a6)) => false *)
+query a6: bitstring, h6: bitstring, o6: bitstring, w6: bitstring, r6: bitstring;
+      attacker(val_s2(h6)) ==> event(HumanApproveS2(a6, h6, o6, w6, r6)) && event(Compromised(a6)).
+
+(* (S3) *)
+(* The events of S3 carry no request: the non-injective correspondence holds, one approval is accepted twice. *)
+(* EXPECT: inj-event(ProxyAcceptS3(a7,h7,o7,w7)) ==> inj-event(HumanApproveS3(a7,h7,o7,w7)) => false *)
+query a7: bitstring, h7: bitstring, o7: bitstring, w7: bitstring;
+      inj-event(ProxyAcceptS3(a7, h7, o7, w7)) ==> inj-event(HumanApproveS3(a7, h7, o7, w7)).
+
+(* (S4) *)
+(* EXPECT: event(ProxyAcceptS4(a8,h8,o8,w8,r8)) ==> event(HumanApproveS4(a8,h8,o8,w8,r8)) => false *)
+query a8: bitstring, h8: bitstring, o8: bitstring, w8: bitstring, r8: bitstring;
+      event(ProxyAcceptS4(a8, h8, o8, w8, r8)) ==> event(HumanApproveS4(a8, h8, o8, w8, r8)).
+
+(* (R1) *)
+(* EXPECT: not event(ProxyAccept( => false *)
+query a9: bitstring, h9: bitstring, o9: bitstring, w9: bitstring, r9: bitstring;
+      event(ProxyAccept(a9, h9, o9, w9, r9)).
+
+(* ---------- the agent identity holder (symbolon-proxy) ---------- *)
+
+(* AG-7, AG-12: one request; the agent process (attacker) chooses handle, host, window and purpose. *)
+let Proxy(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI: bitstring, ekI: ekey) =
+  in(c, (h: bitstring, host: bitstring, w: bitstring, purpose: bitstring));
+  new r: bitstring; new co: bitstring;
+  let req = (a, r, h, host, w, purpose) in
+  event AgentRequest(a, h, host, w, r);
+  out(c, seal(skA, kidA, ekI, kidI, (op_req, a, r), req, co));
+  in(c, env: bitstring);
+  let (=approve, v: bitstring, =w) = scopen(dkA, kidA, spkI, kidI, (op_dec, a, r, H(req)), env) in
+  event ProxyAccept(a, h, host, w, r).
+
+(* S1: the decision ctx names only the agent; the proxy takes it for its pending request. *)
+let ProxyS1(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI: bitstring, ekI: ekey) =
+  in(c, (h: bitstring, host: bitstring, w: bitstring, purpose: bitstring));
+  new r: bitstring; new co: bitstring;
+  let req = (a, r, h, host, w, purpose) in
+  out(c, seal(skA, kidA, ekI, kidI, (op_req1, a, r), req, co));
+  in(c, env: bitstring);
+  let (=approve, v: bitstring) = scopen(dkA, kidA, spkI, kidI, (op_dec1, a), env) in
+  event ProxyAcceptS1(a, h, host, w, r).
+
+(* S3: the decision carries handle, host and window, but not the request. *)
+let ProxyS3(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI: bitstring, ekI: ekey) =
+  in(c, (h: bitstring, host: bitstring, w: bitstring, purpose: bitstring));
+  new r: bitstring; new co: bitstring;
+  let req = (a, r, h, host, w, purpose) in
+  out(c, seal(skA, kidA, ekI, kidI, (op_req3, a, r), req, co));
+  in(c, env: bitstring);
+  let (=approve, v: bitstring, =h, =host, =w) = scopen(dkA, kidA, spkI, kidI, (op_dec3, a), env) in
+  event ProxyAcceptS3(a, h, host, w).
+
+(* S4: the proxy takes the signer's key from the server. *)
+let ProxyS4(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI: bitstring, ekI: ekey) =
+  in(c, (h: bitstring, host: bitstring, w: bitstring, purpose: bitstring));
+  new r: bitstring; new co: bitstring;
+  let req = (a, r, h, host, w, purpose) in
+  out(c, seal(skA, kidA, ekI, kidI, (op_req4, a, r), req, co));
+  in(c, (spkX: pkey, kidX: bitstring, env: bitstring));
+  let (=approve, v: bitstring, =w) = scopen(dkA, kidA, spkX, kidX, (op_dec4, a, r, H(req)), env) in
+  event ProxyAcceptS4(a, h, host, w, r).
+
+(* ---------- a device of the owner's account (holds the identity) ---------- *)
+
+(* AG-9..AG-11: the server lists (agent id, request id, envelope). *)
+let Device(skI: skey, dkI: dkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, env: bitstring));
+  get record(=a, spkA, ekA) in
+  let kidA = kid(spkA, ekA) in
+  let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
+      scopen(dkI, kidI, spkA, kidA, (op_req, a, r), env) in
+  get allowed(=a, =h, =host) in
+  event HumanApprove(a, h, host, w, r);
+  new co: bitstring;
+  let req = (a, r, h, host, w, purpose) in
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec, a, r, H(req)), (approve, val(h), w), co)).
+
+let DeviceS1(skI: skey, dkI: dkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, env: bitstring));
+  get record(=a, spkA, ekA) in
+  let kidA = kid(spkA, ekA) in
+  let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
+      scopen(dkI, kidI, spkA, kidA, (op_req1, a, r), env) in
+  get allowed(=a, =h, =host) in
+  event HumanApproveS1(a, h, host, w, r);
+  new co: bitstring;
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec1, a), (approve, val_s1(h)), co)).
+
+(* S2: the bundle comes from the server; the record only names the agent id. *)
+let DeviceS2(skI: skey, dkI: dkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, spkA: pkey, ekA: ekey, env: bitstring));
+  get record(=a, spkR, ekR) in
+  let kidA = kid(spkA, ekA) in
+  let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
+      scopen(dkI, kidI, spkA, kidA, (op_req2, a, r), env) in
+  get allowed(=a, =h, =host) in
+  event HumanApproveS2(a, h, host, w, r);
+  new co: bitstring;
+  let req = (a, r, h, host, w, purpose) in
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec2, a, r, H(req)), (approve, val_s2(h), w), co)).
+
+let DeviceS3(skI: skey, dkI: dkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, env: bitstring));
+  get record(=a, spkA, ekA) in
+  let kidA = kid(spkA, ekA) in
+  let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
+      scopen(dkI, kidI, spkA, kidA, (op_req3, a, r), env) in
+  get allowed(=a, =h, =host) in
+  event HumanApproveS3(a, h, host, w);
+  new co: bitstring;
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec3, a), (approve, val_s3(h), h, host, w), co)).
+
+let DeviceS4(skI: skey, dkI: dkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, env: bitstring));
+  get record(=a, spkA, ekA) in
+  let kidA = kid(spkA, ekA) in
+  let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
+      scopen(dkI, kidI, spkA, kidA, (op_req4, a, r), env) in
+  get allowed(=a, =h, =host) in
+  event HumanApproveS4(a, h, host, w, r);
+  new co: bitstring;
+  let req = (a, r, h, host, w, purpose) in
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec4, a, r, H(req)), (approve, val_s4(h), w), co)).
+
+(* ---------- registration (AG-1): the human allows attacker-chosen handles and hosts ---------- *)
+let Allow(a: bitstring) =
+  in(c, (h: bitstring, host: bitstring));
+  event Allowed(a, h, host);
+  insert allowed(a, h, host).
+
+(* An honest agent: its keys stay in the proxy. *)
+let HonestAgent(spkI: pkey, kidI: bitstring, ekI: ekey) =
+  new a: bitstring; new skA: skey; new dkA: dkey;
+  let kidA = kid(spk(skA), epk(dkA)) in
+  insert record(a, spk(skA), epk(dkA));
+  out(c, (a, spk(skA), epk(dkA)));
+  ( (! Allow(a))
+  | (! Proxy(a, skA, dkA, kidA, spkI, kidI, ekI))
+  | (! ProxyS1(a, skA, dkA, kidA, spkI, kidI, ekI))
+  | (! ProxyS3(a, skA, dkA, kidA, spkI, kidI, ekI))
+  | (! ProxyS4(a, skA, dkA, kidA, spkI, kidI, ekI)) ).
+
+(* A compromised agent: registered by the human, its keys known to the attacker (23 L1, L3). *)
+let CompromisedAgent =
+  new a: bitstring; new skA: skey; new dkA: dkey;
+  event Compromised(a);
+  insert record(a, spk(skA), epk(dkA));
+  out(c, (a, skA, dkA));
+  (! Allow(a)).
+
+process
+  new skI: skey; new dkI: dkey;
+  let kidI = kid(spk(skI), epk(dkI)) in
+  out(c, (spk(skI), epk(dkI)));
+  ( (! HonestAgent(spk(skI), kidI, epk(dkI))) | (! CompromisedAgent)
+  | (! Device(skI, dkI, kidI)) | (! DeviceS1(skI, dkI, kidI)) | (! DeviceS2(skI, dkI, kidI))
+  | (! DeviceS3(skI, dkI, kidI)) | (! DeviceS4(skI, dkI, kidI)) )

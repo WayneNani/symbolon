@@ -35,7 +35,7 @@ blob_hash = H(CBOR(Blob))
 
 ```
 Plain         = { type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: TOTP,
-                  ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef], ?ssh: SSHRules,
+                  ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef], ?ssh: SSHRules, ?agent: AgentRecord,
                   ?trashed: uint,                                 # Unix seconds when moved to the trash (§5)
                   ?pw_changed: uint }                             # Unix seconds of the last password change (IT-14)
 Field         = { kind: text, ?label: text, value: text }
@@ -45,6 +45,8 @@ Passkey       = { credential_id: bytes, rp_id: text, user_handle: bytes, ?user_n
                   ?counter: uint }
 AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: uint, hashes: [hash], key: bytes }  # §4
 SSHRules      = { ?confirm: true, ?hosts: [ { key: bytes, ?ca: true } ], ?namespaces: [text] }  # 09 SA-6, never empty
+AgentRecord   = { id: id, kid: bytes(32), ?expires: uint, secrets: [AgentSecret] }            # 23 §2.2
+AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: true, ?window: uint }
 ```
 
 - IT-10 (encoding): strict deterministic CBOR (EN-1…EN-3). Optional keys are absent when empty: an empty text, list,
@@ -63,6 +65,7 @@ SSHRules      = { ?confirm: true, ?hosts: [ { key: bytes, ?ca: true } ], ?namesp
 | `ssh-key` | title, fields, notes, tags, attachments, trashed, ssh | – | `ssh-private-key`, `ssh-public-key`, `passphrase`, common |
 | `api-key` | title, urls, fields, notes, tags, attachments, trashed | – | `api-key`, `api-secret`, `username`, common |
 | `file` | title, notes, tags, attachments, trashed | attachments | – |
+| `agent` | title, notes, tags, trashed, agent | title, agent | – (no fields; 23 AG-4) |
 | `tombstone` | none (IT-7) | – | – |
 
 - IT-12 (limits, bytes or elements): `type` and field `kind` ≤ 255, `title` ≤ 1024, `urls` ≤ 64 of ≤ 2048 each,

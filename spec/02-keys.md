@@ -230,6 +230,8 @@ derives `KEK_dev` per authority id itself (`account.DeviceKEK`) once it has chos
 | `tk` | `{op, vault, epoch, principal: id}` | identity of a vault admin | identity of the account, or the machine bundle | `{first, tks}` (§9) | `grant`, `rotate` (03 §5) |
 
 | `shamir-share` | `{op, account, authority: id, entry: hash, index: uint}` (`entry` = the emergency authority's add-authority) | the owner's identity at `entry` | the trustee's identity listed at position `index − 1` | `{share: bytes(32)}` | 12 EA-6, EA-8 |
+| `agent-request` | `{op, account, agent: id, request: id}` | the agent's machine bundle (23 AG-1) | the account identity of the current epoch | `AgentRequest` (23 §3) | 23 AG-7, AG-9 |
+| `agent-decision` | `{op, account, agent: id, request: id, request_hash: hash}` | the account identity of the current epoch | the agent bundle whose kid the agent record pins | `AgentDecision` (23 §4) | 23 AG-11, AG-12 |
 | `shamir-release` | `{op, account, authority: id, request: hash, index: uint}` (`request` = `request_hash`, 12 §4) | a listed trustee's identity | the requester's identity at the request's `ref` | `{share: bytes(32)}` | 12 EA-19, EA-24 |
 
 Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.

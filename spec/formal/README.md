@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -45,6 +45,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M13 | Vault- and org-log fork resolution, dropping the own abandoned suffix after an account switch (03 FR-6…FR-10, 05 §5.1, OI-16, OI-65) | `m13-log-fork-resolution.pv` | done, all properties proved (only an authorised resolution is accepted, clients converge on the resolver's branch, no removal undone, TK secret after the switch, an account switch drops only own entries of the abandoned branch); sanity attacks S1–S4 found as expected |
 | M14 | Transparency log of account logs: witnesses, per-account sequences, owner monitoring, recovery after total loss, own-device gossip (20, AP 4.2) | `m14-transparency.pv` | done, all properties proved (split view detected with one honest witness, also with k = 2 and one colluding witness; the owner detects any entry another client accepted for one of its positions; a recovering device with a fresh co-signature sees the newest own entry; own devices detect a split through gossip; witnesses learn no account id or tag); one colluding witness with k = 1 kept as the stated limit (L1); sanity attacks S1–S5 found as expected |
 | M15 | Broker: OIDC ID token of a CI job for a short-lived credential (22 BR-14…BR-23, AP 4.1) | `m15-broker.pv` | done, all properties proved (only the honest job's valid token for the broker's audience yields a credential, one token one issuance, the credential stays secret); while modelling, the TLS abstraction without record directions let the job's own request come back as its "credential" (a reflection that TLS rules out; the model carries the directions); sanity attacks S1–S7 found as expected |
+| M16 | AI agents: approval per use, release to the agent identity, binding to request, destination and window (23 AG-7…AG-12, AP 4.6) | `m16-agent-approval.pv` | done, all properties proved (injective approval for exactly agent, handle, host, window and request; only allow-listed destinations; a value reaches the attacker only through an approval to a compromised agent; the human approves only what the agent asked); sanity attacks S1–S4 found as expected; under 1 s |
 
 ## Common abstractions and why they are adequate
 
@@ -583,6 +584,35 @@ Time is a tag (`Valid`, `Expired`). TLS is server-authenticated only; its record
 exact values; the patterns of BR-14 are tested in Go. Not modelled: what the broker issues (Postgres users, SSH
 certificates; their validity is checked against Postgres and `ssh-keygen` in tests), a compromised broker host (out of
 scope by design, 22 §1.1), the JWKS fetch (pinned keys here; B18 in 22 §8).
+
+## M16 — AI agents: approval per use (`m16-agent-approval.pv`)
+
+Protocol as in 23 §3, §4: the agent identity holder (the proxy) signcrypts a request `(agent, request, handle, host,
+window, purpose)` to the account identity under `ctx_req = (op, agent, request)`; a device of the account opens it
+against the bundle the registration pinned for the agent id (record table), checks the handle and host against the
+record, the human approves, and the device signcrypts `(approve, val(handle), window)` to the pinned bundle under
+`ctx_dec = (op, agent, request, H(request))`; the proxy opens it against the account identity and the ctx of its
+own pending request. The server is the network and also chooses every handle, host, window and purpose of the
+proxy's requests (it plays the sandboxed agent process). Some registered agents are compromised (keys published).
+
+| ID | Query | Result |
+|---|---|---|
+| Q1 | `inj-event(ProxyAccept(a, h, host, w, r)) ==> inj-event(HumanApprove(a, h, host, w, r))` | true |
+| Q2 | `event(ProxyAccept(a, h, host, w, r)) ==> event(Allowed(a, h, host))` | true |
+| Q3 | `attacker(val(h)) ==> event(HumanApprove(a, h, host, w, r)) && event(Compromised(a))` | true |
+| Q4 | `event(HumanApprove(a, h, host, w, r)) ==> event(AgentRequest(a, h, host, w, r)) \|\| event(Compromised(a))` | true |
+| S1 | decision ctx without request and request_hash: an approval for one host is accepted for another request | false (attack, as expected) |
+| S2 | the device takes the agent bundle from the server instead of the record's pin: the value leaks | false (attack, as expected) |
+| S3 | the decision binds handle, host and window but not the request: one approval is accepted twice (the non-injective correspondence holds) | false (attack, as expected) |
+| S4 | the proxy takes the signer's key from the server: the server forges an approval | false (attack, as expected) |
+| R1 | reachability: an honest approval is accepted | reachable |
+
+Model-specific choices: the human approves every request the device shows (strongest for the attacker); denials,
+the created-time check (AG-9), identity rotation (AG-14) and the window's end on the proxy's clock (PX-7) are not
+modelled; the window is a value bound in request and decision. The vault item that carries the record is
+authenticated by 04 and M8 and modelled as a private table filled by the registration. One value per handle
+(`val(h)`, a private function) across agents makes Q3 the strong statement "no agent learns a handle's value unless a
+human approved it to a compromised agent". The allow-listed host is honest (limit L2).
 
 ## Findings
 

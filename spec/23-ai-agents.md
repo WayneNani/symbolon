@@ -1,0 +1,304 @@
+# 23 AI agents: approval per use and an egress proxy (phase 4, AP 4.6)
+
+Draft 1. A coding agent (Claude Code, an MCP server, an automation in CI) needs credentials for single API calls. It
+should never hold them permanently, and where possible never hold them at all. Two parts:
+
+- **Approval per use** (§2–§5): the agent asks for one secret, for one destination, for a short window; a human
+  approves or denies each request on a trusted device of the vault owner's account (desktop dialog, CLI, later the
+  Android app). The request and the decision are signcrypted end to end; the server relays ciphertexts and learns
+  only that an agent asked and when.
+- **Egress proxy** `symbolon-proxy` (§6): the agent process gets placeholders instead of credentials. The proxy, a
+  separate process outside the agent's sandbox, holds the agent's Symbolon identity, asks for the approval and puts
+  the credential into the request only on its way to an allow-listed host. The agent process never sees the
+  plaintext.
+
+Rules are numbered AG-1… (approval) and PX-1… (proxy). Model: M16 (`formal/m16-agent-approval.pv`, §8).
+Implementation: `core/agent` (formats, checks; strict package), `core/items` (the agent record, §2.2), `core/sync`
+(the device side), `core/machine` (the agent side's account log), `server` (`AgentService`, migration 00024),
+`cmd/symbolon` (`agent …`), `internal/agentproxy` and `cmd/symbolon-proxy`, `internal/vaultapp` and `ui/` (desktop
+dialog). User documentation: `docs/agents.md`.
+
+## 1. Parties and goals
+
+| Party | Is | May |
+|---|---|---|
+| Server | the adversary of 00 | relay, drop, delay, replay and reorder requests and decisions; serve any bundle for a machine id; ping or not |
+| Human | the account owner at a trusted device of the account (an active device authority, 02 §3) | approve or deny each request after seeing it (§4) |
+| Agent identity | a Symbolon machine identity (MK-1) of the owner's account, held by `symbolon-proxy` or by the CLI (`symbolon agent request`) | sign requests; open decisions addressed to it |
+| Agent process | the coding agent itself: untrusted, may be prompt-injected | talk to the proxy (with the proxy token, PX-2); choose handle, destination and purpose of its requests |
+| Allow-listed API host | the destination the human allowed for a secret (for example `api.forgejo.example.org`) | receive the credential during an approved window |
+
+Goals:
+
+- **AGG1** (no release without the human): a secret's value leaves the owner's devices only in a decision that a
+  device of the owner's account produced after the human approved exactly that request (agent, secret, destination,
+  window).
+- **AGG2** (binding): a decision is accepted only for the request it answers. The holder of the agent identity
+  cannot use it for another secret, another destination, another request or after its window (with the proxy; the
+  CLI's plain mode gives the value to the agent, AG-15).
+- **AGG3** (server): the server cannot forge or alter requests or decisions, learn values, handles, destinations or
+  purposes, or make a device release to a key the human did not register.
+- **AGG4** (agent process, with the proxy): the agent process never holds a value. It can use a value only through
+  the proxy, only at the allow-listed destination of the decision, only during the window.
+- **AGG5** (logs): no value, placeholder resolution, proxy token or request content appears in a log line of the
+  proxy, the CLI or the server.
+
+Non-goals: protecting a value against the allow-listed host itself (it receives the credential by design) or
+against an API of that host that reflects the credential back (limit L2, §7); confining the agent process (that is
+the sandbox's job; the proxy is one of its egress paths); approval through the server alone (no server-side policy
+decides anything).
+
+## 2. Agent identity and the agent record
+
+### 2.1 Identity
+
+- AG-1 (identity): an agent identity is a machine identity (02 MK-1, 05 §10): a seed and bundle created by
+  `symbolon machine init` in the proxy's (or the agent host's) data directory, with the owner's account fingerprint
+  as trust anchor (MS-1). The human registers it with `symbolon agent register` (§5): the device lists the open
+  machine requests, the user types the fingerprint the agent printed (MK-2, MA-1), the device registers the bundle
+  at the server (`RegisterMachine`, so the agent can sign in, MA-3) and writes the agent record (§2.2). An agent
+  needs no vault grant: it never reads a vault (MK-3 is unchanged).
+- AG-2 (sessions): a machine session carries the privileges `machine.read` and `agent.request`. Every machine of
+  the account can therefore create requests; only a machine with an agent record gets them shown (AG-6). Revoking
+  the machine (`RevokeMachine`) ends its sessions and its open requests (§3).
+
+### 2.2 The agent record (an item of type `agent`)
+
+The human's decisions about an agent live in an item, so that every device of the account sees the same signed,
+versioned, rollback-protected record (04 §1, §2, G6) without a new log type:
+
+```
+Plain (type "agent") = { type: "agent", title: text, agent: AgentRecord, ?notes, ?tags, ?trashed }
+AgentRecord = { id: id,                          # the machine id
+                kid: bytes(32),                  # kid of the agent's bundle, compared by fingerprint (AG-1)
+                ?expires: uint,                  # Unix seconds; the record is void from then on (0/absent: none)
+                secrets: [AgentSecret] }         # 1…64, sorted by handle, handles unique
+AgentSecret = { handle: text,                    # [a-z0-9][a-z0-9_-]{0,62}
+                item: id,                        # an item of the same vault
+                ?field: text,                    # label (or kind) of the field released; absent: the item's value
+                hosts: [text],                   # 1…16 allowed destinations, sorted, unique (AG-3)
+                ?plain: true,                    # the value may be released to the agent process (mode "plain")
+                ?window: uint }                  # longest window in seconds, 1…3600; absent: 300
+```
+
+- AG-3 (host): a destination is a DNS name in lowercase A-label form (Punycode), 1…253 bytes, at least two labels,
+  each label 1…63 bytes of `a-z 0-9 -` not starting or ending with `-`, optionally followed by `:port` with port
+  1…65535 without leading zeros and not 443 (443 is the default and written without port). IP literals, a trailing
+  dot and wildcards are not hosts. The proxy compares hosts byte for byte after this normalisation.
+- AG-4 (schema, IT-11): type `agent` allows the keys `title` (required: the agent's name as the human shows it),
+  `agent` (required), `notes`, `tags` and `trashed`, and no fields. `agent` is allowed only in type `agent`. A client
+  older than this type shows the item as unsupported (IT-9) and never uses it. The record is display and policy
+  data only: nothing in it drives a request of the client (IT-8).
+- AG-5 (revocation): trashing or deleting the record item revokes the agent for every device; the CLI also revokes
+  the machine at the server (`agent revoke`). `expires` limits the record (konzept §11: "kurze Gültigkeit"); the
+  device compares it with its own clock.
+- AG-6 (lookup): a device uses a record only if (a) the item is live (not trashed, not a tombstone) in a vault the
+  device reads, (b) its revision's author account is the device's own account (IT-3), (c) its `id` equals the
+  machine id under which the server lists the request and (d) it is the only such live record of that machine id in
+  all vaults the device reads (two records are ambiguous: refused). A request of a machine without a record is
+  refused without asking the human.
+
+## 3. Request
+
+```
+AgentRequest = { v: 1, account: id, agent: id, request: id,           # request: random 16 bytes, also the server id
+                 handle: text, host: text,                            # AG-3
+                 mode: "proxy" | "plain",
+                 window: uint,                                        # 1…3600 seconds
+                 ?purpose: text,                                      # 1…200 bytes, NFC, no control characters
+                 created: uint }                                      # the agent's clock, Unix seconds
+ctx_req      = { op: "agent-request", account, agent, request }
+envelope_req = SC(agent bundle → identity bundle of the account's current epoch, ctx_req, CBOR(AgentRequest))
+request_hash = H(CBOR(AgentRequest))
+```
+
+- AG-7 (agent side): the agent syncs the owner's account log from its pinned trust anchor (MS-1; rollbacks are
+  refused with the machine's high-water marks), takes the identity bundle of the current epoch, builds a request with
+  a fresh random id and its own clock, signcrypts it (01 §5) and stores it with `CreateAgentRequest(request,
+  envelope_req)`. The identity bundle is shared by all devices of the account (02 §1), so one envelope reaches every
+  device; the server sees only the clear ctx (account, machine and request ids, which it knows anyway).
+- AG-8 (server, §3.1): stores the envelope for at most 10 minutes under the request id, bound to the calling
+  machine; at most 4 open requests per machine and 32 per account; pings the account's subscribed devices (17 NT-1).
+
+### 3.1 Server (`AgentService`, migration 00024)
+
+| RPC | Privilege | Effect |
+|---|---|---|
+| `CreateAgentRequest(request, envelope)` | `agent.request` (machine session) | stores an open request (AG-8); `RESOURCE_EXHAUSTED` over the limits, `ALREADY_EXISTS` for a used id |
+| `GetAgentDecision(request)` | `agent.request` | the decision envelope once stored (`ready`), only for the calling machine's own request |
+| `ListAgentRequests()` | `account.read` | the open requests of the account: id, machine id, envelope, server time (hints) |
+| `PutAgentDecision(request, envelope)` | `account.write` | stores the decision once, only for an open, undecided, unexpired request of the account; `NOT_FOUND` otherwise |
+
+The table holds requests of active machines only (a revoked machine's rows are deleted with the revocation, a
+deleted account's with the account), is protected by RLS with `FORCE`, writes go through definer functions, and
+rows are purged 10 minutes after creation whether decided or not. The envelope sizes are bounded (request ≤ 16 KiB,
+decision ≤ 128 KiB). Nothing here is a security decision: AGG1–AGG3 hold against a server that ignores every rule
+of this section.
+
+## 4. Decision
+
+- AG-9 (checks on the device, in order; any failure refuses the request and the human is not asked): a record of
+  the listed machine id exists (AG-6) and is not expired; the bundle the server lists for the machine
+  (`ListMachines`) has the record's `kid`; the envelope opens with the device's identity keys of the current epoch
+  against that bundle and exactly `ctx_req` of the listed ids (SC-1…SC-5); the request decodes strictly (canonical
+  CBOR, no unknown keys, the limits above) and names the own account, the listed machine and the listed request id;
+  `created` lies at most 600 seconds before and at most 120 seconds after the device's clock; the handle is in the
+  record; the host is in that secret's `hosts`; mode `plain` only if the secret has `plain`; the referenced item is
+  live in the record's vault and the field exists.
+- AG-10 (what the human sees): the agent's name (the record's title, authenticated), the secret (the referenced
+  item's title and field, authenticated), the destination host, the mode ("injected by symbolon-proxy" or "plaintext
+  to the agent process"), the window, the request time and the purpose **quoted and marked as stated by the agent,
+  unverified**. The purpose is shown only after AG-9 passed; it never changes a decision. Approve and deny need an
+  explicit action; there is no default button and no approval that covers more than one request.
+- AG-11 (decision):
+
+```
+AgentDecision = { v: 1, decision: "approve" | "deny",
+                  ?value: bytes,           # approve only: the field value, 1…65536 bytes
+                  ?window: uint,           # approve only: min(request window, the secret's window)
+                  approver: id,            # the approving device authority
+                  at: uint }               # the device's clock
+ctx_dec      = { op: "agent-decision", account, agent, request, request_hash }
+envelope_dec = SC(identity of the current epoch → the agent bundle with the record's kid, ctx_dec, CBOR(AgentDecision))
+```
+
+  The device stores it with `PutAgentDecision`. A denial is signed too, so the agent can stop waiting; the server
+  can still drop it (availability). A device decides a request at most once (the desktop app keeps the decided ids
+  while it runs; the server accepts only one decision per request).
+- AG-12 (agent side): the agent polls `GetAgentDecision` (every 2 s, up to its own timeout ≤ 10 minutes). It syncs the
+  owner's account log again, opens the envelope with its keys against the identity bundle of the current epoch and
+  exactly `ctx_dec` of **its own pending request** (request_hash over the bytes it sent), decodes strictly, requires
+  `approver` to be an active device authority of the account, `window` ≤ the requested window and, for approve, a
+  value. It accepts one decision per pending request and then forgets the request. Anything else is refused and the
+  agent keeps waiting until its timeout (the server may have served garbage).
+- AG-13 (window): the window starts when the agent identity holder accepts the decision, on its own monotonic clock.
+  The proxy drops the value when the window ends (PX-7). No clock of the server is used anywhere.
+- AG-14 (identity rotation): a request sealed to an older identity epoch does not open on a device that rotated;
+  the agent retries after its next account-log sync. A decision signed by a superseded identity is refused (AG-12).
+- AG-15 (plain mode): `symbolon agent request` releases into the CLI's process and prints the value (for tools that
+  cannot use a proxy). The window and the host are then advisory: the agent process holds the plaintext and can reuse
+  it. The record must allow it per secret (`plain`), and AG-10 shows it.
+
+## 5. CLI and desktop
+
+| Command | Who | Effect |
+|---|---|---|
+| `symbolon machine init …` | agent host or proxy host | creates the agent identity (AG-1) and waits for the registration |
+| `symbolon agent register --vault V --secret H=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW] … [--name N] [--expires D] [MACHINE]` | human | fingerprint comparison, `RegisterMachine`, writes or replaces the record in vault V |
+| `symbolon agent list` | human | open requests, checked (AG-9); refused ones with the reason |
+| `symbolon agent approve ID` / `deny ID` | human | shows AG-10, asks (approve needs a typed "yes" unless `--yes`), decides (AG-11) |
+| `symbolon agent revoke NAME` | human | trashes the record and revokes the machine |
+| `symbolon agent request HANDLE --host HOST [--purpose P] [--window 5m] [--timeout 2m]` | agent host | plain mode (AG-15): prints the value |
+
+The desktop app lists open requests on every sync while unlocked and shows one dialog at a time (AG-10) with
+"Approve" and "Deny"; nothing is preselected and Escape closes the dialog without deciding. The Android app is
+specified to do the same after a ping (17 NT-12: the ping only starts a sync, the sync finds the request);
+it is not implemented yet (OI-243).
+
+## 6. The egress proxy `symbolon-proxy`
+
+### 6.1 Decision: an HTTP forward proxy that upgrades to HTTPS, no TLS interception
+
+Two designs were weighed:
+
+1. **CONNECT with TLS interception**: the agent uses `HTTPS_PROXY`; the proxy terminates TLS for allow-listed hosts
+   with leaf certificates from a session CA that only the sandbox trusts. It works with unmodified `https://` URLs,
+   but it adds a CA private key that can impersonate **every** host to the sandbox, CA distribution into every
+   runtime's trust store (Go, Node, Python, Java, curl each differ), certificate generation and the whole TLS server
+   side to the proxy, and it must decide what to do with all other HTTPS traffic of the agent (its own model API,
+   package registries).
+2. **Plain HTTP to the proxy, HTTPS from the proxy** (chosen): the agent addresses allow-listed APIs with `http://`
+   base URLs (`http://api.forgejo.example.org/…`) through `http_proxy`; the proxy forwards them as HTTPS to the same
+   host with the system roots. No CA, no key that can impersonate anything, no TLS server code, and all other
+   traffic of the agent is untouched (the agent's `HTTPS_PROXY` stays unset or points elsewhere).
+
+The cost of (2) is that the tool must accept an `http://` base URL (most API clients and `git` do; the hop from the
+agent to the proxy is loopback). TLS interception stays an open option for tools that cannot be configured (OI-241).
+
+### 6.2 Rules
+
+- PX-1 (configuration): `symbolon-proxy --home DIR --listen 127.0.0.1:PORT --secret HANDLE@HOST[,HOST…][:HEADER[,HEADER…]] …`
+  with the agent identity in `DIR` (AG-1). Each `--secret` names the hosts the proxy will even ask for and the
+  request headers in which the placeholder of that handle may appear (default `Authorization`). Everything not
+  configured is denied without a request to the human (deny by default).
+- PX-2 (access): the proxy listens on loopback only. It generates a random 128-bit proxy token per start and accepts
+  only requests with `Proxy-Authorization: Basic base64("agent:" token)`; it prints
+  `http_proxy=http://agent:TOKEN@127.0.0.1:PORT` once for the sandbox. Other local processes cannot use it. The
+  token is compared in constant time and never logged.
+- PX-3 (request form): only absolute-form `http://host[:port]/…` requests are proxied; `CONNECT` is answered 405 and
+  origin-form 400. The target host is normalised (AG-3) and must be configured for at least one secret, else 403.
+- PX-4 (placeholders): a placeholder is the text `symbolon://agent/<handle>`. The proxy looks for placeholders in the
+  request line, in every header value and, for `Authorization: Basic …`, in the decoded `user:password`. A placeholder
+  in the URL, in a header not allowed for its handle, of a handle not configured or for a host not allowed for its
+  handle is answered 400 without asking anyone. Bodies are neither searched nor changed (a placeholder in a body
+  stays a placeholder).
+- PX-5 (approval): for each handle in a request the proxy needs an accepted decision for (handle, host) whose window
+  is still open; otherwise it creates a request (AG-7, mode `proxy`, the window from `--window`, the purpose from the
+  request header `X-Symbolon-Purpose` or `--purpose`) and holds the HTTP request until the decision or the timeout.
+  Concurrent requests for the same (handle, host) wait for the same approval. A denial or timeout answers 403 or 504.
+  At most one open approval per (handle, host).
+- PX-6 (injection): the placeholder is replaced by the value only in the allowed headers (inside the Basic
+  credentials re-encoded); `X-Symbolon-Purpose`, `Proxy-Authorization`, `Proxy-Connection` and hop-by-hop headers are
+  removed; `Accept-Encoding: identity` is set. The request goes to `https://host[:port]` with TLS 1.2 or newer and the
+  system roots, no proxy from the environment, no redirects followed (3xx answers are passed back), no cookies, a
+  30-second response-header timeout.
+- PX-7 (window): an accepted value is kept in memory for (handle, host) only, until the window ends on the proxy's
+  monotonic clock; then it is wiped. A value is never written to disk.
+- PX-8 (responses): exact occurrences of an injected value in response header values and in the body are replaced
+  by the placeholder before they reach the agent (a streaming replacement). A response with a `Content-Encoding`
+  other than `identity` is answered 502, since it could hide the value from the replacement.
+- PX-9 (logs): one line per request with time, method, host, handles, outcome (`forwarded`, `denied`, `refused`,
+  `timeout`) and status; never the path, query, header values, values, placeholders or the token.
+- PX-10 (limits): request headers ≤ 64 KiB, at most 16 placeholders per request, request timeout 15 minutes (the
+  approval wait included), at most 64 concurrent connections.
+- PX-11 (process): the proxy runs under another user than the agent, outside the agent's sandbox, so that the agent
+  process can read neither the agent identity (DIR) nor the proxy's memory. `docs/agents.md` gives a systemd unit and
+  a Podman/bubblewrap setup.
+
+## 7. Threats and limits
+
+| Threat | Countermeasure |
+|---|---|
+| Server forges a request (fake agent, fake purpose) | the envelope must open against the bundle whose kid the record pinned (AG-9); M16 Q1 |
+| Server substitutes the agent's bundle to receive the value | the record's `kid` (fingerprint compared, AG-1); the device seals to that bundle only |
+| Server forges or alters a decision, or answers request A with B's decision | signed by the account identity, ctx binds request id and request_hash (AG-11, AG-12); M16 Q1–Q3, S3, S4 |
+| Server replays an old request | `created` window (AG-9), one decision per request at the server and in the app; a decision for a request the agent no longer waits for is ignored (AG-12); M16 Q2 (injective) |
+| Server replays an old decision | ctx names the request; the agent accepts one decision per pending request (AG-12) |
+| Agent process asks for another secret or host than allowed | the record (AG-9) and the proxy configuration (PX-3, PX-4) refuse before the human is asked |
+| Agent process exfiltrates through a non-allow-listed host | PX-3 (deny by default); the value never enters the agent process (AGG4) |
+| Agent process writes a misleading purpose ("routine check") | AG-10: marked as unverified, the authenticated facts (agent, secret, host, window) come first |
+| Agent process floods the human with requests | 4 open requests per machine at the server, one open approval per (handle, host) in the proxy |
+| Other local processes use the proxy | PX-2 token |
+
+Limits:
+
+- **L1** (plain mode): with `agent request` the agent process holds the value and can reuse it anywhere (AG-15).
+- **L2** (allow-listed host): during an open window the agent can send any request to the allow-listed host with the
+  credential (that is the grant), including requests that store data under that credential or make the API echo it.
+  PX-8 removes exact echoes only; encodings (Base64, JSON escapes beyond the value's own bytes, compression) are not
+  recognised. Grant API tokens with the narrowest scope the API offers.
+- **L3** (whoever holds the agent identity): the proxy's data directory is the agent's capability. A sandbox that
+  can read it can ask in the agent's name and read approved values (as in plain mode).
+- **L4** (human): a human who approves everything gives the agent everything the record allows. The record bounds it
+  (secrets, hosts, window, expiry).
+- **L5** (metadata): the server learns which machine asked, when, how often, whether and when a device decided and
+  the sizes of request and decision (an approval is larger than a denial; OI-242).
+
+## 8. Formal model M16
+
+`formal/m16-agent-approval.pv`: one owner account (identity key), honest agents (keys secret, held by a proxy) and a
+compromised agent (key published), records inserted only by the registration (fingerprint comparison scoped as in
+M1), the server as the network attacker that also chooses every handle, host, purpose and window of the agents'
+requests. Secret values are `val(h)` for handles `h` (private function).
+
+| ID | Property | Result |
+|---|---|---|
+| Q1 | `ProxyAccept(a, h, host, w, r)` ⇒ `HumanApprove(a, h, host, w, r)`, injective: every accepted decision was approved for exactly that agent, handle, host, window and request, once | true |
+| Q2 | `ProxyAccept(a, h, host, w, r)` ⇒ `Allowed(a, h, host)`: only allow-listed destinations | true |
+| Q3 | `attacker(val(h))` ⇒ `HumanApprove(a, h, …)` ∧ `Compromised(a)`: a value reaches the attacker only through an approval to a compromised agent | true |
+| Q4 | `HumanApprove(a, h, host, w, r)` ⇒ `AgentRequest(a, h, host, w, r)`: the human approves only requests the agent made | true |
+| S1 | sanity: the decision names nothing of the request (ctx without request and request_hash); the proxy uses it for its pending request | false (attack: an approval for one host is used for another) |
+| S2 | sanity: the device accepts a request from a bundle the server serves (no kid pin) | false (attack: value leaks) |
+| S3 | sanity: the decision carries handle, host and window but not the request id (replay across requests) | false (attack: injectivity) |
+| S4 | sanity: the agent accepts a decision signed by any key | false (attack: server-forged approval) |
+| R1 | reachability: the honest run completes | reached |

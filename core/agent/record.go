@@ -91,35 +91,33 @@ func Value(p *items.Plain, field string) ([]byte, error) {
 	if p.InTrash() {
 		return nil, ErrSecretItem
 	}
-	v, ok := pick(p.Fields, field)
-	if !ok {
-		return nil, ErrSecretItem
-	}
+	v := pick(p.Fields, field) // "" for a missing field
 	if v == "" {
 		return nil, ErrSecretItem
 	}
 	return []byte(v), nil
 }
 
-// pick selects a field value (see Value).
-func pick(fields []items.Field, name string) (string, bool) {
+// pick selects a field value (see Value); "" if there is none.
+func pick(fields []items.Field, name string) string {
 	if name != "" {
-		return named(fields, name)
+		v, _ := named(fields, name)
+		return v
 	}
 	if v, ok := named(fields, valueLabel); ok {
-		return v, true
+		return v
 	}
 	for _, k := range valueKinds {
 		for _, f := range fields {
 			if f.Kind == k {
-				return f.Value, true
+				return f.Value
 			}
 		}
 	}
 	if len(fields) == 0 {
-		return "", false
+		return ""
 	}
-	return fields[0].Value, true
+	return fields[0].Value
 }
 
 // named returns the value of the first field labelled name, else of the first field of kind name.

@@ -169,8 +169,8 @@ func TestAgentTransportFailures(t *testing.T) {
 	if _, err := s.x.e.AgentRequests(s.w.ctx, s.relay, s.x.d, nil); err == nil {
 		t.Fatal("list error ignored")
 	}
-	if _, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, nil, r.Request, true); err == nil {
-		t.Fatal("list error ignored on decide")
+	if _, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, nil, r.Request, true); err == nil || err.Error() != "list" {
+		t.Fatalf("list error on decide: %v", err)
 	}
 	// After a restart the engine holds no blobs until it syncs: the records cannot be read.
 	s.relay.listErr = nil

@@ -298,10 +298,7 @@ func Check(rec *items.AgentRecord, r *Request, now uint64) (items.AgentSecret, e
 	if r.Created+MaxAge < now {
 		return items.AgentSecret{}, ErrStale
 	}
-	s, ok := rec.Secret(r.Handle)
-	if !ok {
-		return items.AgentSecret{}, ErrNotAllowed
-	}
+	s, _ := rec.Secret(r.Handle) // an unknown handle is the zero secret, which allows no host
 	if !s.AllowsHost(r.Host) {
 		return items.AgentSecret{}, ErrNotAllowed
 	}

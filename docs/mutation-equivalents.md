@@ -326,6 +326,30 @@ core/sync 98.6 % (6 survivors).
 - sshagent/agent.go:490 #210 ROR `fwd == 1` → `fwd >= 1` (`(*Agent).bind`, 2.11b; line and id after 2.12): values above 1 are refused
   before (`fwd > 1`), so only 0 and 1 reach the comparison.
 
+### core/agent (AP 4.6, ids of 2026-11-25)
+
+Size limits are tested by allocation (`TestDecodeTrailingAndLimits`), non-canonical and trailing input by the decoders'
+own refusals; two guards that a later check covered with the same error were removed (`Check`: an unknown handle is
+the zero secret, which allows no host; `Value`: a missing field is the empty value). 347 mutants, 346 killed.
+
+- agent/record.go:49 #281 ROR `len(out) > 1` → `!= 1` (`FindRecord`): `len(out) == 0` returned before, so the
+  length is at least 1 and both conditions are the same.
+
+### core/items, agent records (AP 4.6, `-diff main`, ids of 2026-11-25)
+
+Two guards of `ValidAgentHost` and one of `portOK` that later checks covered were removed (an empty name has one
+label; `strconv.ParseUint` refuses signs and non-digits). 237 mutants, 229 killed; core/sync (`-diff main`, 94) and
+core/machine (12) have no survivors.
+
+- items/agent.go:93 #46 and :129 #79 ROR `i == 0` → `i <= 0` (`AgentRecord.ok`, `hostsOK`): a range index is never
+  negative.
+- items/agent.go:150 #101, :234 #191, :252 #204 ROR `i < len(x)` → `i != len(x)` (`ValidAgentHandle`, `labelOK`,
+  `allDigits`): the index starts at 0 and grows by one.
+- items/agent.go:210 #158 ROR `p[0] == '0'` → `<= '0'` (`portOK`): a first byte below `0` makes `ParseUint` fail
+  with the same result.
+- items/agent.go:228 #181 and :231 #185 ROR `l[…] == '-'` → `<= '-'` (`labelOK`): a byte below `-` is refused by
+  `labelByte` in the loop that follows, with the same result.
+
 ### core/requestlink (AP 3.9, ids of 2026-11-24)
 
 Decoders and the state carry the failing step's error in the chain (`cause`), so a guard whose input a later check

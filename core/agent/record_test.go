@@ -66,9 +66,11 @@ func TestValue(t *testing.T) { // AG-9, AG-11
 		{"no fields", &items.Plain{Type: items.TypeNote}, "", "", ErrSecretItem},
 		{"empty value", &items.Plain{Type: items.TypeNote, Fields: []items.Field{{Kind: items.KindText}}}, "", "",
 			ErrSecretItem},
-		{"unsupported", &items.Plain{Type: "future"}, "", "", ErrSecretItem},
+		{"unsupported", &items.Plain{Type: "future", Fields: fs}, "", "", ErrSecretItem},
+		{"preferred kind after another", &items.Plain{Type: items.TypeNote, Fields: []items.Field{
+			{Kind: items.KindAddress, Value: "addr"}, {Kind: items.KindAPIKey, Value: "key"}}}, "", "key", nil},
 		{"outside the schema", nil, "", "", ErrSecretItem},
-		{"tombstone", &items.Plain{Type: items.TypeTombstone}, "", "", ErrSecretItem},
+		{"tombstone", &items.Plain{Type: items.TypeTombstone, Fields: fs}, "", "", ErrSecretItem},
 		{"trashed", &items.Plain{Type: items.TypeLogin, Fields: fs, Trashed: 1}, "", "", ErrSecretItem},
 	}
 	for _, tc := range cases {

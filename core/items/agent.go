@@ -181,17 +181,11 @@ func lowerAlnum(c byte) bool {
 // most 253 bytes with at least two labels of 1…63 bytes of a-z 0-9 - (not starting or ending with -), optionally
 // followed by :port with a port 1…65535 in decimal without leading zeros, not 443.
 func ValidAgentHost(h string) bool {
-	if len(h) > MaxAgentHost+6 {
-		return false
-	}
 	name, port, hasPort := strings.Cut(h, ":")
 	if hasPort {
 		if !portOK(port) {
 			return false
 		}
-	}
-	if name == "" {
-		return false
 	}
 	if len(name) > MaxAgentHost {
 		return false
@@ -216,10 +210,7 @@ func portOK(p string) bool {
 	if p[0] == '0' {
 		return false
 	}
-	if !allDigits(p) {
-		return false
-	}
-	n, err := strconv.ParseUint(p, 10, 16)
+	n, err := strconv.ParseUint(p, 10, 16) // decimal digits only: no sign, no spaces
 	if err != nil {
 		return false
 	}

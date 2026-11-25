@@ -57,6 +57,7 @@ func TestAgentRecordChecks(t *testing.T) { // AG-2
 	}{
 		{"valid", func(*AgentRecord) {}, true},
 		{"short kid", func(r *AgentRecord) { r.Kid = r.Kid[:31] }, false},
+		{"long kid", func(r *AgentRecord) { r.Kid = make([]byte, 33) }, false},
 		{"no secrets", func(r *AgentRecord) { r.Secrets = nil }, false},
 		{"too many secrets", func(r *AgentRecord) {
 			r.Secrets = nil
@@ -108,7 +109,7 @@ func TestAgentRecordChecks(t *testing.T) { // AG-2
 
 func TestValidAgentHandle(t *testing.T) {
 	for h, want := range map[string]bool{
-		"a": true, "0": true, "forgejo-token_2": true, strings.Repeat("a", MaxAgentHandle): true,
+		"a": true, "0": true, "z": true, "az09": true, "forgejo-token_2": true, strings.Repeat("a", MaxAgentHandle): true,
 		"": false, strings.Repeat("a", MaxAgentHandle+1): false, "-a": false, "_a": false, "A": false, "aB": false,
 		"a.b": false, "a/b": false, "a b": false, "a:": false, "a{": false, "a`": false, "é": false,
 	} {
@@ -134,6 +135,9 @@ func TestValidAgentHost(t *testing.T) { // AG-3
 			t.Errorf("%q: %v", h, got)
 		}
 	}
+	if ValidAgentHost("a.10") || ValidAgentHost("a.90") || ValidAgentHost("a.b:+5") || ValidAgentHost("a.b:-1") {
+		t.Error("digit labels and signed ports")
+	}
 	if !ValidAgentHost("a.1b") || !ValidAgentHost("a.1-2") || ValidAgentHost("a.12") || ValidAgentHost("a.b:1x") || ValidAgentHost("a.b:1-") {
 		t.Error("digit labels")
 	}
@@ -155,7 +159,7 @@ func TestAgentRecordHelpers(t *testing.T) { // AG-5, AG-6
 		t.Fatal("no expiry")
 	}
 	r.Expires = 100
-	if r.Expired(99) || !r.Expired(100) {
+	if r.Expired(99) || !r.Expired(100) || !r.Expired(101) {
 		t.Fatal("expiry")
 	}
 	p := &Plain{Type: TypeAgent, Title: "a", Agent: testAgentRecord()}
@@ -165,7 +169,7 @@ func TestAgentRecordHelpers(t *testing.T) { // AG-5, AG-6
 	if _, ok := p.AgentFor(ID{8}); ok {
 		t.Fatal("other machine")
 	}
-	if _, ok := (&Plain{Type: TypeNote}).AgentFor(ID{7}); ok {
+	if _, ok := (&Plain{Type: TypeNote, Agent: testAgentRecord()}).AgentFor(ID{7}); ok {
 		t.Fatal("note")
 	}
 	if _, ok := (&Plain{Type: TypeAgent}).AgentFor(ID{7}); ok {

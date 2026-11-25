@@ -223,6 +223,53 @@ func TestCheckBundle(t *testing.T) {
 	if err := CheckBundle(w.record, crypto.GenerateAuthorityKeys().Bundle()); !errors.Is(err, ErrKid) {
 		t.Fatal(err)
 	}
+	// A pinned kid below and above the bundle's: only equality passes.
+	for _, b := range []byte{0x00, 0xff} {
+		rec := *w.record
+		rec.Kid = bytes.Repeat([]byte{b}, 32)
+		if err := CheckBundle(&rec, w.agent.Bundle()); !errors.Is(err, ErrKid) {
+			t.Fatalf("kid %x: %v", b, err)
+		}
+	}
+}
+
+func TestDecodeTrailingAndLimits(t *testing.T) {
+	w := newWorld(t)
+	r := w.request(t)
+	if _, err := decodeRequest(append(r.Encode(), 0)); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("request with trailing data: %v", err)
+	}
+	// A non-canonical encoding (window 300 as a 4-byte integer) decodes, but is refused.
+	enc := r.Encode()
+	canon := append([]byte("\x66window"), 0x19, 0x01, 0x2c)
+	long := append([]byte("\x66window"), 0x1a, 0, 0, 0x01, 0x2c)
+	if !bytes.Contains(enc, canon) {
+		t.Fatal("fixture: window not found")
+	}
+	if _, err := decodeRequest(bytes.Replace(enc, canon, long, 1)); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("non-canonical request: %v", err)
+	}
+	d := must(cbor.Marshal(Decision{V: Version, Decision: Approve, Value: []byte("v"), Window: 1, Approver: logs.ID{1}, At: 1}))
+	if _, err := decodeDecision(append(d, 0)); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("decision with trailing data: %v", err)
+	}
+	// The size limits stop oversized input before the decoder allocates; input at the limit reaches the decoder.
+	over, at := make([]byte, MaxRequestPayload+1), make([]byte, MaxRequestPayload)
+	over[0], at[0] = 0xa1, 0xa1
+	if n := testing.AllocsPerRun(5, func() { _, _ = decodeRequest(over) }); n != 0 {
+		t.Fatalf("oversized request: %v allocations", n)
+	}
+	if n := testing.AllocsPerRun(5, func() { _, _ = decodeRequest(at) }); n == 0 {
+		t.Fatal("a request at the limit did not reach the decoder")
+	}
+	overD, atD := make([]byte, MaxDecisionPayload+1), make([]byte, MaxDecisionPayload)
+	overD[0], atD[0] = 0xa1, 0xa1
+	if n := testing.AllocsPerRun(5, func() { _, _ = decodeDecision(overD) }); n != 0 {
+		t.Fatalf("oversized decision: %v allocations", n)
+	}
+	if n := testing.AllocsPerRun(5, func() { _, _ = decodeDecision(atD) }); n == 0 {
+		t.Fatal("a decision at the limit did not reach the decoder")
+	}
 }
 
 func TestCheck(t *testing.T) { // AG-5, AG-9

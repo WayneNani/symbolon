@@ -47,7 +47,9 @@ The primary adversary **fully controls the server**: storage, code, TLS endpoint
 The adversary does **not** control: honest clients' code and platform key stores, the user's passkey authenticators,
 the WebAuthn platform, printed recovery codes, pairing and confirmation codes shown on the user's own screens, the
 out-of-band channel used for safety-number and fingerprint comparison, the release signing keys of honest client
-builds (offline hardware key plus cosign, from phase 1), and the DNS and hosting of `symbolon.tools` (02 §13).
+builds (offline hardware key plus cosign, from phase 1), and the DNS and hosting of the account's RP ID domain:
+`symbolon.tools` by default, or a deployment's own RP ID, whose domain then belongs to its operator (02 §13; known
+limits).
 
 ## Assets
 
@@ -96,8 +98,16 @@ all of these.
   seen a vault rotation, can be kept in that state by the server; G7 is conditional on having seen the rotation.
 - **Stolen recovery code:** a recovery code is a full authority. Its thief can add a device and remove all others;
   the owner's devices are notified (G9) but cannot undo it. Codes must be stored like a house key.
-- **`symbolon.tools` operator:** whoever controls the RP ID domain could host a page that asks a user's authenticator
-  for PRF outputs. The domain serves no HTML at all, its DNS uses DNSSEC and CAA, and it is an owner-controlled asset.
+- **RP ID domain operator (02 §13):** whoever controls the account's RP ID domain could host a page that asks the
+  user's authenticator for PRF outputs (and thus the passkey authority and the vault keys) if the user approves the
+  passkey prompt there. With the default `symbolon.tools` that domain serves no HTML at all, its DNS uses DNSSEC and
+  CAA, and it is an owner-controlled asset: the server operator does not control it (review H5). An account with a
+  **per-deployment RP ID** under the operator's domain gives this power to the operator: it is outside the
+  malicious-server model and acceptable only when operator and user are the same (a private deployment) or the
+  operator is trusted with DNS and hosting of that domain. Mitigations (RI-6): a dedicated subdomain that serves only
+  the association files and no HTML, never the bare registrable domain (pages of other subdomains could claim it),
+  DNSSEC and CAA. The server still cannot change an account's RP ID (RI-2): a server that advertises another one is
+  refused.
 - **Compromised endpoint:** malware on an unlocked device reads what that device can decrypt; a local attacker can
   roll back local state files (CS-5).
 - **Synced passkeys:** the platform account (iCloud, Google) that syncs a PRF-capable passkey can unlock the vault

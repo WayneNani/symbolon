@@ -89,6 +89,12 @@ device name, storage hints, the handover content, `ak_commit` (AK-2), PR-5/PR-6 
 The requirements the proof relies on are now in the spec (PR-2): distinct MAC labels, account id in both MACs, the
 confirm MAC covers `B_N`, `kid_E` and the head (draft 1 also adds `pid`, `a` and `H(env)`, all modelled).
 
+The handover's RP ID (07 HO-5, 02 RI-3; decision 2026-11-25) is one more field of the handover inside `env`. The
+model represents the handover by the head it carries; the RP ID has the same protection as that head (the SC
+signature of E over the payload, `H(env)` under `mac_c`), so P3 covers its authenticity as it covers the head's, and
+the model was not changed or re-run for it. The same holds for the confirmation envelope of M4 (`mac_r` over
+`H(env)`).
+
 ## M2 — signcryption and grant (`m2-signcryption.pv`)
 
 SC exactly as A8; the grant `SC(admin → member, ctx = {grant-tk, vault, epoch, member}, TK)`; `tk_commit =

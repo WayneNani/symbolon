@@ -19,6 +19,7 @@ ClientState = {
   holder:      id,                                     # device authority id
   account:     AccountRef,                             # own account (genesis kid pinned at creation or pairing)
   server:      text,                                   # server origin
+  ?rp_id:      text,                                   # the account's pinned RP ID (RI-2); absent: "symbolon.tools"
   joined:      "genesis" | "pairing" | "passkey" | "security-key" | "recovery" | "machine",
   status:      "confirmed" | "unconfirmed",            # §4
   min_version: uint,                                   # §2.1
@@ -78,6 +79,17 @@ that record as `tofu` (`Engine.PinOrg`, OI-83), and a pin it holds already wins 
 only when pinned, and their high-water marks (`logs.orgs`) follow FR-1 like vault logs. A served org genesis other
 than the pinned one is a key change (`crypto.ErrKeyChanged`), checked before the log is compared with the copy
 (likewise a served genesis kid of a pinned account, PN-3).
+
+The pinned RP ID (02 §13): `rp_id` holds the account's RP ID in its stored form, absent for the default
+`symbolon.tools` and otherwise an RP ID of 02 RI-1 other than the default, so that each RP ID has one encoding
+(`DecodeState` refuses anything else, `ErrState`). A state written before per-deployment RP IDs has none and keeps the
+default, which was the only RP ID then.
+
+- RI-7 (where it comes from): a new state takes the RP ID its holder was started with (`sync.Config.RPID`): the
+  user's `--rp-id` at account creation, at a security-key unlock, a recovery or an emergency join (02 RI-2, RI-3); a
+  paired device starts with the default and takes the account's from the handover (HO-5). A stored state keeps its
+  value; the server never sets it. Every ceremony of the holder (05 SK-1…SK-7, KS-9) uses it, and the client
+  compares the server's WebAuthn options with it. Machines (05 §10) hold no passkeys and never set it.
 
 Arrays are sorted by their first field and contain each id once (except `switches` and `outbox`, which keep their
 order; `emergency` and `breakglass` are sorted by `request`; `idp` by `org`; `copies` by kind, then id). A follow-up's kind fixes its log kind (`org-member` follows org-log entries, the others vault-log entries). A zero `LogRef` (all-zero hash) means "nothing
@@ -210,13 +222,16 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
   counter: 0}, CBOR [item id, …])` (CS-2), the ids sorted, at most 4096.
 - KS-9 (security-key unlock, Linux, AP 2.3): the user can unlock the app with a FIDO2 security key instead of the
   Secret Service prompt. While unlocked, the app creates a **dedicated** credential on the key with the rules of 05
-  SK-1…SK-6 (RP ID `symbolon.tools`, not discoverable, `hmac-secret`, user verification; the client data carries a
-  random challenge, because no server checks this ceremony). The credential is not an authority, is not in the account
+  SK-1…SK-6 (the account's pinned RP ID, RI-7; not discoverable, `hmac-secret`, user verification; the client data
+  carries a random challenge, because no server checks this ceremony). The credential is not an authority, is not in the account
   log and the server never learns of it. With `unlock_input = LABEL("unlock") ‖ authority_id` (the device authority)
   the app evaluates `hmac-secret` with the salt of 02 PK-2 over `unlock_input`, derives
   `K_unlock = HKDF(ikm = prf_out, salt = authority_id, info = LABEL("security-key-unlock"), L = 32)` and stores in the
   device record `security_key = {credential: bytes, wrap: Wrap(K_unlock, "platform-secret", {authority,
-  credential: H(credential_id)}, platform_secret)}`. One key per device; enrolling again replaces it.
+  credential: H(credential_id)}, platform_secret), ?rp_id: text}`, where `rp_id` is the RP ID the credential was
+  created for (absent: `symbolon.tools`; it is read before the unlock, when the client state is still sealed). One key
+  per device; enrolling again replaces it. A record whose `rp_id` is no valid RP ID never reaches the key; a changed
+  one only makes the key miss the credential (it is scoped to its RP ID).
 - KS-10 (unlocking with the key): `getAssertion` over the stored credential with the same salt (touch and PIN or
   built-in verification, SK-5, SK-6) → `K_unlock` → unwrap. A key that does not hold the credential, a reset key or a
   wrong output fails the unwrap (`crypto.ErrAuth`, shown as "this security key does not unlock this device"); the
@@ -296,7 +311,8 @@ surface (`mobile/`), which `internal/vaultapp` uses as a `keystore.Store` (kind 
 ```
 Handover = { logs: { account: LogRef, orgs: [ { id, hwm } ], vaults: [ { id, hwm } ] },
              heads: [ { vault, seq, hash } ], peers: [ Pin ], orgs: [ … ], machines: [ … ], min_version: uint,
-             ?tlog: { head: { size: uint, root: hash }, witnesses: [ kid ], threshold: uint } }   # 20 TL-6a
+             ?tlog: { head: { size: uint, root: hash }, witnesses: [ kid ], threshold: uint },   # 20 TL-6a
+             ?rp_id: text }                                    # HO-5, stored form as in §2
 ```
 
 Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and of the confirmation envelope (op
@@ -325,6 +341,12 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
   recorded in the personal vault (`tofu`, 05 §4 step 9, OI-83) on its next run, so it is not left unusable.
 - HO-4: no key material is part of the handover; AK travels in the `ak` envelope only, TKs come from the keyring and
   grants.
+- HO-5 (RP ID): the giver puts its pinned RP ID into the handover (absent for the default); the receiver takes it as
+  its own (`rp_id` of §2), also over the value it was started with: the giver is a confirmed device of the same account
+  and the handover is authenticated by its signature and `mac_c` / `mac_r`, so a server cannot change it (02 RI-3).
+  A receiver older than this field refuses a handover that carries it (strict decoding): a device that cannot use an
+  own RP ID is not paired into such an account. A handover without it (the default, or an older giver) sets the
+  default, the only RP ID such a giver knew.
 
 ## 6. Machines and the secrets cache
 
@@ -380,7 +402,7 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
 |---|---|---|
 | New device by pairing | handover: HWMs, heads, pins, min version | none beyond the existing device's own knowledge |
 | New device by passkey, security key or recovery code, another device available | after confirmation: handover from that device | none beyond the confirming device's knowledge; until confirmed: read-only (UC-2) |
-| Full loss (no other device) | pins stored as items in the personal vault (PN-1); optional `largeBlob` head (CF-6); optional checkpoint item (CS-7) | a removed authority colluding with the server can present a forked or older account state; the user must recognise the authority history (CF-5); pins can be lost by rollback but not forged |
+| Full loss (no other device) | pins stored as items in the personal vault (PN-1); optional `largeBlob` head (CF-6); optional checkpoint item (CS-7); the RP ID from the user and the recovery sheet (RI-3) | a removed authority colluding with the server can present a forked or older account state; the user must recognise the authority history (CF-5); pins can be lost by rollback but not forged |
 | Existing device that missed a rotation before a removed secret leaked | its own stale HWM | same as full loss until it sees gossip or a newer head |
 
 - CS-7 (SHOULD, phase 1): after each account rotation and at most daily, a confirmed device writes an item of type

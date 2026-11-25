@@ -8,7 +8,8 @@ error codes) come with the server work packages. Every flow names the rules it r
 1. The device creates its device authority (seed, bundle, `KEK_dev`, DV-1), `AK_0`, the identity seed of epoch 0, the
    personal vault id and `TK_0` of the personal vault.
 2. It appends the account log `genesis` (AL-1), signed by the identity and the device authority.
-3. The user registers a passkey with RP ID `symbolon.tools` (02 §13). With PRF output the client derives the passkey
+3. The user registers a passkey with the account's RP ID (02 §13: `symbolon.tools` or the per-deployment RP ID the
+   user chose for the account, RI-2). With PRF output the client derives the passkey
    authority (PK-1…PK-4) and appends `add-authority` (kind passkey, with `bind`, AB-1) with an `ak` envelope from the
    device. Without PRF it appends `add-credential`.
 4. The client generates a recovery-code set (8 codes, A10) and appends 8× `add-authority` (kind recovery, with `bind`)
@@ -43,16 +44,19 @@ page: it builds the client data, chooses the RP ID, runs user verification and e
 Windows use their platform APIs instead (AuthenticationServices, `webauthn.dll`; OI-230); NFC, BLE and hybrid
 transports are not supported (OI-231).
 
-- SK-1 (RP ID and client data): the RP ID is the constant `symbolon.tools` (02 §13) in the client's code, never a
-  value from the server or the user. Options whose `rp.id` (creation) or `rpId` (request) is present and differs are
-  refused before the authenticator is touched. The client data is the JSON object
-  `{"type":"webauthn.create"|"webauthn.get","challenge":base64url(challenge),"origin":"https://symbolon.tools","crossOrigin":false}`
+- SK-1 (RP ID and client data): the RP ID is the account's RP ID pinned in the client state (02 §13 RI-2, 07 RI-7):
+  `symbolon.tools` or the per-deployment RP ID chosen at account creation. It never comes from the server; the user
+  gives it only where no authenticated account data exists yet (account creation, security-key unlock and recovery on
+  a fresh device, 02 RI-3). Options whose `rp.id` (creation) or `rpId` (request) is present and differs are refused
+  before the authenticator is touched, with an error that names both RP IDs (`ctap.ErrRPID`); the pin stays as it is.
+  The client data is the JSON object
+  `{"type":"webauthn.create"|"webauthn.get","challenge":base64url(challenge),"origin":"https://<RP ID>","crossOrigin":false}`
   with exactly these members in this order, no whitespace; `clientDataHash = SHA-256(clientDataJSON)`.
-  **Origin of native clients:** `https://symbolon.tools`, the web origin of the RP ID. A native client asserts its
-  own origin, so the value carries no security weight; it is the value AuthenticationServices reports for apps with
-  an associated domain, it needs no extra server configuration (the server's default origin list, 02 §13) and no web
-  page produces it, because the domain serves no HTML. The binding that matters is the RP ID: the authenticator
-  scopes every credential to `rpIdHash = SHA-256("symbolon.tools")`, and the server checks that hash (SV-3).
+  **Origin of native clients:** `https://<RP ID>`, the web origin of the RP ID. A native client asserts its own
+  origin, so the value carries no security weight; it is the value AuthenticationServices reports for apps with an
+  associated domain, it needs no extra server configuration (the server's default origin list, 02 RI-5) and no web
+  page produces it, because the RP ID's host serves no HTML (RI-6). The binding that matters is the RP ID: the
+  authenticator scopes every credential to `rpIdHash = SHA-256(RP ID)`, and the server checks that hash (SV-3).
 - SK-2 (transport): the client finds authenticators as HID devices whose report descriptor declares usage page
   `0xF1D0`, usage `0x01` (Linux: `/sys/class/hidraw/*/device/report_descriptor`, `/dev/hidraw*`). It allocates a
   channel with `CTAPHID_INIT` and a random 8-byte nonce (a response with another nonce is ignored), sends CTAP2
@@ -62,11 +66,13 @@ transports are not supported (OI-231).
   every response is decoded with size and nesting limits, duplicate map keys are refused, unknown keys are ignored
   (CTAP extensibility), and nothing panics (fuzz targets for the HID framing, the report descriptor, CBOR responses
   and authenticator data).
-- SK-3 (authenticator data): the client checks in every response it uses: `rpIdHash` equals SHA-256 of the RP ID;
+- SK-3 (authenticator data): the client checks in every response it uses: `rpIdHash` equals SHA-256 of the account's
+  RP ID (SK-1);
   flags UP and UV are set (SK-5); for a registration AT is set and the attested credential id has 1…1023 bytes; the
   `hmac-secret` output is present when it was requested. A response that fails a check is discarded and the operation
   stops.
-- SK-4 (registration, `symbolon passkey add`): on an active, confirmed device (UC-2):
+- SK-4 (registration, `symbolon passkey add`): on an active, confirmed device (UC-2), for the account's pinned RP ID,
+  which the CLI shows (02 RI-4):
   1. choose the authority id (02 §3.2) and call `BeginWebAuthnRegistration(authority)`;
   2. check the options (SK-1; challenge of 16…64 bytes; user id of 1…64 bytes) and call `authenticatorMakeCredential`
      with the server's challenge in the client data, the server's user, the algorithms ES256 and EdDSA in the
@@ -98,7 +104,8 @@ transports are not supported (OI-231).
   ceremony with user presence) and overwrites it afterwards. It is never stored, logged or sent to the server. The
   client shows the remaining retries (`getPINRetries`); after `PIN_INVALID` it asks again; `PIN_BLOCKED` and
   `PIN_AUTH_BLOCKED` stop with a message. The client never sets, changes or resets a PIN or the key.
-- SK-7 (sign-in and unlock on a new device, `symbolon unlock --key`): with an empty data directory:
+- SK-7 (sign-in and unlock on a new device, `symbolon unlock --key [--rp-id RPID]`): with an empty data directory and
+  the RP ID the user gives (default `symbolon.tools`, 02 RI-3), which the new device pins (07 RI-7):
   1. `ResolveAccount(handle)`; generate the session key (SV-1); `BeginWebAuthnLogin(account, session_key)` returns
      the options, the credential list (credential id → authority id) and the server nonce;
   2. the client recomputes `challenge = H(LABEL("webauthn-login") ‖ nonce ‖ session_key)` and refuses options with
@@ -130,13 +137,18 @@ transports are not supported (OI-231).
     authority id yields another salt and another derived kid (PK-4 stops), a fake account fails `bind` (AB-2), an
     old or forked log leaves the device unconfirmed (§3.1). It cannot use a key without the device: every assertion
     and every PRF output needs the physical key, a touch and the PIN or the built-in verification.
-  - **Relay.** Every Symbolon server shares the RP ID, so a server the user is tricked into using (a mistyped or
-    phishing URL) could pass another server's login challenge through. Step 2 of SK-7 makes the assertion certify
+  - **Relay.** Every Symbolon server with the default RP ID shares it (as do deployments that configure the same own
+    RP ID), so a server the user is tricked into using (a mistyped or phishing URL) could pass another server's login
+    challenge through. Step 2 of SK-7 makes the assertion certify
     only the client's own session key: a relayed challenge bound to the relayer's key is refused, and a session bound
     to the client's key is useless to the relayer (SV-8). The PRF output never leaves the client. Against web pages
-    the RP ID binding holds as for every passkey: a page of another domain gets no assertion for `symbolon.tools`.
-  - **Phishing resistance.** The RP ID is fixed in the client, so neither a server nor a prompt can talk the user
-    into another one, and there is no browser hand-off in which a page could request the credential.
+    the RP ID binding holds as for every passkey: a page of another domain gets no assertion for the account's RP ID.
+  - **Phishing resistance.** The RP ID is pinned per account in the client (02 RI-2), so no server can talk the
+    client into another one, and there is no browser hand-off in which a page could request the credential. Only the
+    user types it, and only on a fresh device (02 RI-3): a wrong value fails closed (SK-1, or the key holds no
+    credential for it).
+  - **RP ID domain.** Whoever controls the RP ID's domain could serve a page that asks for the credential (02 §13,
+    00 known limits): with an own RP ID under the operator's domain that is the operator.
   - **Local processes and devices.** Another process of the same user can open `/dev/hidraw*` as well and ask the
     key; it still needs the touch and the PIN, so it is the compromised endpoint of 00. A USB device that pretends to
     be an authenticator can answer anything: a wrong PRF output stops at PK-4, malformed answers at SK-2/SK-3; it
@@ -249,7 +261,9 @@ Unconfirmed device U                                     Confirming device D (ac
 
 ## 4. Recovery with a code (review C1, A10)
 
-1. The user enters server origin, account handle and a code on a fresh client; CD-1…CD-4 are checked locally.
+1. The user enters server origin, account handle, the account's RP ID (from the recovery sheet; default
+   `symbolon.tools`, 02 RI-3) and a code on a fresh client; CD-1…CD-4 are checked locally. The device pins that RP ID
+   until a confirming device's handover replaces it (step 8, 07 HO-5).
 2. The server (rate limited, unauthenticated) returns the account id, the account log and the `ak` envelopes addressed
    to recovery authorities.
 3. The client validates the log (LV, AL). It SHOULD show the account fingerprint and ask the user to compare it with
@@ -876,8 +890,8 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   (`RegisterAuthority`) and binds the session to `session_key`. A recovery or passkey authority signing in for a new
   device certifies that device's session key (§4 step 7).
 - SV-3 (WebAuthn login): the WebAuthn challenge is `H(LABEL("webauthn-login") ‖ nonce ‖ session_key)` with a random
-  32-byte server nonce, so the assertion (RP ID `symbolon.tools`, user verification required) certifies the session
-  key. The server returns the nonce with the options (`BeginWebAuthnLoginResponse.nonce`), so that a client can
+  32-byte server nonce, so the assertion (the deployment's RP ID, 02 RI-5; user verification required) certifies the
+  session key. The server returns the nonce with the options (`BeginWebAuthnLoginResponse.nonce`), so that a client can
   recompute the challenge and refuse one that does not bind its own session key (SK-7). Clients remove PRF results
   from `clientExtensionResults` before sending; the server refuses responses that carry any.
 - SV-4 (account creation): `CreateAccount` takes a single-use invite token issued by the operator. The challenge is

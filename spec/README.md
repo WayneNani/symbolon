@@ -70,5 +70,6 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
 - Items and heads ordered against the vault log; flat hash replaces the Merkle tree; IK per revision; `tk_commit`;
   entry hash without signatures.
 - Share links with AES-256-GCM (UtC) and PBKDF2 in WebCrypto; email verification moved to phase 3.
-- Fixed passkey RP ID `symbolon.tools`.
+- Fixed passkey RP ID `symbolon.tools` (since 2026-11-25 the default; a deployment may use its own, pinned per
+  account, 02 §13).
 - New: client state (07), anchoring after identity rotation (03 §7), head confirmation and cross-check in phase 1.

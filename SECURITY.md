@@ -1,6 +1,7 @@
 # Security policy
 
-Symbolon is in **phase 0/1 (pre-alpha)**. It has not been reviewed or audited. Do not store real secrets in it.
+Symbolon is **pre-release**: phases 0–4 are implemented and tested, but nothing has been externally reviewed or
+audited and there is no signed release yet. Do not store real secrets in it.
 
 ## Reporting a vulnerability
 
@@ -9,7 +10,8 @@ Please report suspected vulnerabilities privately through GitHub's
 Do not open public issues for security problems. You will get an acknowledgement within 7 days.
 
 In scope: the specification in `spec/`, all code in this repository, the build and release pipeline.
-The threat model is in [spec/00-threat-model.md](spec/00-threat-model.md); a report that a malicious server can break
+The threat model is in [spec/00-threat-model.md](spec/00-threat-model.md) (a readable German version:
+[docs/bedrohungsmodell.md](docs/bedrohungsmodell.md)); a report that a malicious server can break
 any goal G1–G10 is in scope and especially welcome.
 
 ## Supported versions

@@ -13,7 +13,7 @@ import (
 )
 
 // completedPhase is the last phase whose rows must not be skipped (spec/harness.md, review C8).
-const completedPhase = 0
+const completedPhase = 4
 
 // matrixRow matches a table row of spec/06-attack-matrix.md with its Test and Phase columns.
 var matrixRow = regexp.MustCompile("^\\|.*`(Test[A-Za-z0-9_]+)`.*\\|\\s*([0-9]+)\\s*\\|\\s*$")

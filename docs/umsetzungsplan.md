@@ -193,6 +193,14 @@ Anbieter-Schnittstellen, die zuerst kommen).
 | M6 Freigabe-Link (gerechnet, alle Eigenschaften bewiesen) | AP 2.7 |
 | M8 Verlauf und Anhang-Stücke (gerechnet, alle Eigenschaften bewiesen) | AP 2.6 |
 | M7 Anfrage-Link (gerechnet, alle Eigenschaften bewiesen) | AP 3.9 |
+| M9 Notfallzugriff (gerechnet, alle Eigenschaften bewiesen) | AP 3.6 |
+| M10 Kopplung der Browser-Erweiterung (gerechnet, alle Eigenschaften bewiesen) | AP 2.4 |
+| M11 Break-Glass (gerechnet, alle Eigenschaften bewiesen) | AP 3.10 |
+| M12 Mail-Bestätigung (gerechnet, alle Eigenschaften bewiesen) | optionaler Mailer (OI-17) |
+| M13 Auflösung von Log-Gabelungen (gerechnet, alle Eigenschaften bewiesen) | OI-16, OI-65 |
+| M14 Transparenz-Log (gerechnet, alle Eigenschaften bewiesen) | AP 4.2 |
+| M15 Broker (gerechnet, alle Eigenschaften bewiesen) | AP 4.1 |
+| M16 Freigaben für KI-Agenten (gerechnet, alle Eigenschaften bewiesen) | AP 4.6 |
 
 ## Parallel bearbeitbar
 
@@ -222,9 +230,11 @@ Für die Aufteilung auf mehrere Sitzungen oder Mitwirkende; innerhalb einer Phas
 
 ## Nächste Schritte
 
-1. AP 0.10: Domain `symbolon.tools` registrieren, DNSSEC und CAA einschalten. **Machst du.**
-2. AP 0.9: TMview-Suche (machst du selbst, 15 Minuten).
-3. AP 0.4: `core/crypto` gegen Entwurf 1 fertigstellen (Umschläge mit `entry`-Kontext, MAC-Labels, neue Wrap-AD).
-4. AP 0.3: M4 auf unbestätigte Geräte umstellen; M3 und M5 vorbereiten.
-5. AP 0.6 und 0.10: PRF-Testseite und Android-Spike mit der RP-ID.
-6. AP 0.12: Budget für das Spec-Review entscheiden und Angebot einholen.
+Phasen 0 bis 4 sind umgesetzt und getestet; AP 5.3 (Doku) ist erledigt. Offen sind:
+
+1. Veröffentlichung von `gomutant`, danach der erste CI-Lauf auf GitHub (Einstellungen und Secrets: [ci.md](ci.md)). **Machst du.**
+2. Domain `symbolon.tools` mit DNSSEC und CAA, TMview-Suche, TUF-Root-Zeremonie, Release-Signaturschlüssel in
+   `release/allowed_signers`. **Machst du.**
+3. Tests auf echter Hardware (Security-Keys, Android-Geräte, Desktop unter GNOME und KDE) und Einsatz im eigenen Betrieb.
+4. Offene Punkte mit Bedarf „5.1 audit“ in [spec/open-issues.md](../spec/open-issues.md) schließen.
+5. AP 5.1: Budget für das externe Audit entscheiden und Angebote einholen, danach AP 5.2 und 5.4.

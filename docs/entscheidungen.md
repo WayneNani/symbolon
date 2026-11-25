@@ -155,4 +155,4 @@ Grundlage: [spec/review-draft0.md](../spec/review-draft0.md) und Befund F1 der f
 - Mac-Runner bzw. Mac für den iOS-Teil des RP-ID-Spikes
 - TMview-Suche für „Symbolon“ (EU, DE, US, Klassen 9 und 42) vor der öffentlichen Ankündigung
 - Rückmeldung zu den UI-Mockups ([design/mockups.html](design/mockups.html))
-- Lizenz. Vorschlag: AGPL-3.0 für den Server (verhindert geschlossene SaaS-Ableger), Apache-2.0 für Kern, Clients und Spezifikation (einfache Einbindung, Patentklausel)
+- Lizenz. Vorschlag: AGPL-3.0 für den Server (verhindert geschlossene SaaS-Ableger), Apache-2.0 für Kern, Clients und Spezifikation (einfache Einbindung, Patentklausel). Die Dateien `LICENSE` und `server/LICENSE` sind nach diesem Vorschlag angelegt; deine Bestätigung steht vor der ersten Veröffentlichung noch aus

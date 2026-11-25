@@ -59,7 +59,7 @@ alle Modelle prüfen; jedes Modell hat 15 Minuten, der Job 60.
 
 ### nightly.yml
 
-Mutationstests mit gremlins (`make mutation`), langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je
+Mutationstests mit gremlins (`make mutation`; lokal ist `make gomutant` das Hauptwerkzeug, es kommt nach seiner Veröffentlichung in den nächtlichen Lauf), langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je
 Target) und der Differenztest von `core/cbor` gegen Python cbor2 (hash-gepinnt). Läuft nur auf dem Default-Branch;
 in Forks sind Zeitpläne standardmäßig aus.
 

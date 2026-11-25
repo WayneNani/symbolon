@@ -92,9 +92,12 @@ long-lived signing key to manage, store and rotate. Detection rests on witnesses
   co-signature. These three serve witnesses; they never return leaves, tags or entry hashes (TP4). Rate limited like
   every public call.
 - TL-13 (leaves, session): `GetTreeLeaves(start, end)` returns the encoded `Leaf` values with `start ≤ index < end`, at
-  most 1024 per call, to any signed-in account session (device or machine). Every account of the instance therefore
-  learns, per tag, the number of account-log entries and when they were appended (TL-1a); this is the price of
-  monitoring without an index the server could lie about.
+  most 1024 per call, to a signed-in session of an account's own authority with the `account.read` privilege (row
+  level security: `app.current_account_id()` set and `app.may('account.read')`). A machine session has no account in
+  the database context and is served no leaves (an empty page, which a client treats as `ErrMalformed`): machines do
+  not scan the tree today; how they verify their owner's log against it is OI-200. Every account of the instance
+  therefore learns, per tag, the number of account-log entries and when they were appended (TL-1a); this is the
+  price of monitoring without an index the server could lie about.
 - TL-14 (co-signatures): the server keeps the newest co-signature per witness kid that the operator allows
   (`SYMBOLON_WITNESSES`, at most 8 kids). It stores one only if the signature verifies, `head.origin` is its own
   origin, `1 ≤ head.size ≤ size`, `head.root` is its tree's root at `head.size`, and it is newer than the stored one

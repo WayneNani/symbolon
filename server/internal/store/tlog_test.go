@@ -95,6 +95,11 @@ func TestTransparencyTree(t *testing.T) {
 	if err != nil || len(noRead) != 0 {
 		t.Fatal("leaves without account.read")
 	}
+	// A machine session has no account in the database context: it is served no leaves (TL-13, OI-200).
+	machine := store.Identity{Account: alice.id, Machine: rid(), Privileges: []string{store.MachineRead, "account.read"}}
+	if m, err := w.st.TreeLeaves(w.ctx, machine, 0, 4); err != nil || len(m) != 0 {
+		t.Fatalf("leaves for a machine session: %d %v", len(m), err)
+	}
 	// A co-signature beyond the tree is not stored.
 	if ok, err := w.st.PutTreeCosignature(w.ctx, store.Cosignature{Kid: rnd(32), Size: 99, Root: rnd(32), Cosig: []byte{1}}, 1); err != nil || ok {
 		t.Fatalf("stored %v: %v", ok, err)

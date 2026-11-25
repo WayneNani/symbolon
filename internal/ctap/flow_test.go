@@ -217,9 +217,16 @@ func checkAssertion(t *testing.T, a *ctap.Assertion, challenge []byte) {
 	if err := json.Unmarshal(a.Response, &j); err != nil {
 		t.Fatal(err)
 	}
-	if len(j.Ext) != 0 || strings.Contains(string(a.Response), "prf") || strings.Contains(string(a.Response),
-		"hmac") {
+	// Only the JSON keys are checked for extension names: the base64 values are random and may spell "prf".
+	var generic map[string]any
+	if err := json.Unmarshal(a.Response, &generic); err != nil {
+		t.Fatal(err)
+	}
+	if len(j.Ext) != 0 || jsonKeyContains(generic, "prf") || jsonKeyContains(generic, "hmac") {
 		t.Fatalf("response carries extension results: %s", a.Response)
+	}
+	if len(a.PRF) != 0 && strings.Contains(string(a.Response), b64(a.PRF)) {
+		t.Fatal("response carries the PRF output")
 	}
 	cd := unb64(t, j.Response.ClientData)
 	if !strings.Contains(string(cd), `"type":"webauthn.get","challenge":"`+b64(challenge)+`"`) {
@@ -238,4 +245,23 @@ func unb64(t *testing.T, s string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// jsonKeyContains reports whether any object key in v, at any depth, contains sub (case-insensitive).
+func jsonKeyContains(v any, sub string) bool {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if strings.Contains(strings.ToLower(k), sub) || jsonKeyContains(e, sub) {
+				return true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if jsonKeyContains(e, sub) {
+				return true
+			}
+		}
+	}
+	return false
 }

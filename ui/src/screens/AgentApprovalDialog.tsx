@@ -55,9 +55,9 @@ export function AgentApprovalHost({ agents }: { agents: AgentBackend }) {
   const answer = (decision: AgentDecision) => {
     setRequest(null);
     // A request that expired or was decided elsewhere in the meantime is "not-found": nothing to do.
-    agents.answer(request.id, decision).catch(() => undefined);
+    agents.answer(request.id, request.hash, decision).catch(() => undefined);
   };
-  return <AgentApprovalDialog key={request.id} request={request} onAnswer={answer} />;
+  return <AgentApprovalDialog key={request.hash} request={request} onAnswer={answer} />;
 }
 
 interface DialogProps {

@@ -73,10 +73,21 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 		got.Handle != "forgejo" || got.Field != "" || got.RequestedAt == "" {
 		t.Fatalf("approval %+v", got)
 	}
-	wantCode(t, x.b.AnswerAgentRequest(got.ID, "maybe"), CodeInvalid)
-	wantCode(t, x.b.AnswerAgentRequest("zz", "approve"), CodeInvalid)
-	wantCode(t, x.b.AnswerAgentRequest("abcd", "approve"), CodeInvalid)
-	must(t, x.b.AnswerAgentRequest(got.ID, "approve"))
+	if h := r.Hash(); got.Hash != hex.EncodeToString(h[:]) {
+		t.Fatal("approval hash")
+	}
+	wantCode(t, x.b.AnswerAgentRequest(got.ID, got.Hash, "maybe"), CodeInvalid)
+	wantCode(t, x.b.AnswerAgentRequest("zz", got.Hash, "approve"), CodeInvalid)
+	wantCode(t, x.b.AnswerAgentRequest("abcd", got.Hash, "approve"), CodeInvalid)
+	wantCode(t, x.b.AnswerAgentRequest(got.ID, "zz", "approve"), CodeInvalid)
+	wantCode(t, x.b.AnswerAgentRequest(got.ID, "abcd", "approve"), CodeInvalid)
+	// Another request than the one shown under the same id (AG-10): not decided.
+	wantCode(t, x.b.AnswerAgentRequest(got.ID, hex.EncodeToString(make([]byte, len(logs.Hash{}))), "approve"),
+		CodeIntegrity)
+	if x.app.decidedAgents[r.Request] {
+		t.Fatal("a refused answer is remembered")
+	}
+	must(t, x.b.AnswerAgentRequest(got.ID, got.Hash, "approve"))
 	ready, env, err := w.srv.Session(m.Identity().ID()).GetAgentDecision(w.ctx, r.Request)
 	must(t, err)
 	d, err := agent.OpenDecision(m.Identity().Keys(), w.phone.d.Log(), r, env)
@@ -91,19 +102,19 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 	r2 := w.ask(t, m, "api.example.org")
 	got, err = x.b.GetAgentRequest()
 	must(t, err)
-	must(t, x.b.AnswerAgentRequest(got.ID, "deny"))
+	must(t, x.b.AnswerAgentRequest(got.ID, got.Hash, "deny"))
 	ready, env, _ = w.srv.Session(m.Identity().ID()).GetAgentDecision(w.ctx, r2.Request)
 	if _, err := agent.OpenDecision(m.Identity().Keys(), w.phone.d.Log(), r2, env); !ready || !errors.Is(err, agent.ErrDenied) {
 		t.Fatalf("denial: %v", err)
 	}
 	x.app.decidedAgents[logs.ID{1}] = true
-	wantCode(t, x.b.AnswerAgentRequest(hexOf(logs.ID{1}), "approve"), CodeNotFound)
+	wantCode(t, x.b.AnswerAgentRequest(hexOf(logs.ID{1}), got.Hash, "approve"), CodeNotFound)
 
 	// Locked: no request, no answer.
 	must(t, x.b.Lock())
 	_, err = x.b.GetAgentRequest()
 	wantCode(t, err, CodeLocked)
-	wantCode(t, x.b.AnswerAgentRequest(got.ID, "approve"), CodeLocked)
+	wantCode(t, x.b.AnswerAgentRequest(got.ID, got.Hash, "approve"), CodeLocked)
 }
 
 func TestAgentDialogFailures(t *testing.T) {

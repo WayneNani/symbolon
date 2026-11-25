@@ -85,10 +85,25 @@ describe('AgentApprovalHost', () => {
     });
     await screen.findByRole('dialog');
     await user.click(button('Ablehnen'));
-    expect(agents.answers).toEqual([{ id: request.id, decision: 'deny' }]);
+    expect(agents.answers).toEqual([{ id: request.id, hash: request.hash, decision: 'deny' }]);
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+  });
+
+  it('answers with the hash of the request shown: another one under the same id is not decided, then shown', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    const agents = new FakeAgents([request], () => false);
+    renderHost(agents);
+    await screen.findByText('Forgejo token');
+    agents.replace({ ...request, hash: 'ff'.repeat(32), secret: 'Deploy key', mode: 'plain', windowSeconds: 3600 });
+    await user.click(button('Ablehnen'));
+    expect(agents.answers).toEqual([]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AGENT_POLL_MS);
+    });
+    await screen.findByText('Deploy key');
   });
 
   it('hides the dialog when the backend fails (locked) and ignores a failed answer', async () => {

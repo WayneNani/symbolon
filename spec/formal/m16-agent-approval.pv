@@ -11,6 +11,8 @@
      device D of the account (holds the identity, 02 §1):
        record of a (pinned kid); open envelope_req against THAT bundle and ctx_req (AG-9);
        handle and host allowed by the record; the human approves exactly (a, handle, host, window, r) (AG-10);
+       at the decision the server lists the request id again: D re-opens and re-checks that envelope and decides
+       only if its request has the request_hash of the one shown (AG-10);
        envelope_dec = SC(identity -> pinned agent bundle, ctx_dec = (op_dec, a, r, H(req)),
                          (approve, val(handle), window))                                       (AG-11)
      P: open envelope_dec with its keys against the identity and ctx_dec of ITS pending request (AG-12)
@@ -26,10 +28,15 @@
      (Q2)      ProxyAccept(a,h,host,w,r) ==> Allowed(a,h,host)                                   => true
      (Q3)      attacker(val(h)) ==> HumanApprove(a,h,host,w,r) && Compromised(a)                  => true
      (Q4)      HumanApprove(a,h,host,w,r) ==> AgentRequest(a,h,host,w,r) || Compromised(a)       => true
+     (Q5)      DeviceRelease(s,a,h,host,w,r) ==> HumanApproveIn(s,a,h,host,w,r): in a dialog s the device
+               releases exactly what the human approved in s, also when a compromised agent sealed several
+               requests under one id and the server swaps them between dialog and decision             => true
      (S1) sanity: the decision names nothing of the request: an approval is used for another host => false
      (S2) sanity: the device takes the agent bundle from the server (no kid pin): the value leaks  => false
      (S3) sanity: the decision binds handle, host, window but not the request: replay             => false
      (S4) sanity: the proxy accepts a decision signed by any key: the server forges approvals     => false
+     (S5) sanity: the device decides the request listed at decision time without comparing the hash of
+          the one shown: another request under the same id (other handle, host or window) is released  => false
      (R1) reachability: an honest approval is accepted
 
    Abstractions (see README):
@@ -72,9 +79,10 @@ fun val_s1(bitstring): bitstring [private].
 fun val_s2(bitstring): bitstring [private].
 fun val_s3(bitstring): bitstring [private].
 fun val_s4(bitstring): bitstring [private].
+fun val_s5(bitstring): bitstring [private].
 
 const l_sc, approve: bitstring.
-const op_req, op_dec, op_req1, op_dec1, op_req2, op_dec2, op_req3, op_dec3, op_req4, op_dec4: bitstring.
+const op_req, op_dec, op_req1, op_dec1, op_req2, op_dec2, op_req3, op_dec3, op_req4, op_dec4, op_req5, op_dec5: bitstring.
 
 (* SC seal and open (A8, 01 §5). *)
 letfun seal(sk: skey, kidS: bitstring, ek: ekey, kidR: bitstring, ctx: bitstring, pl: bitstring, coins: bitstring) =
@@ -101,6 +109,10 @@ event HumanApproveS3(bitstring, bitstring, bitstring, bitstring).
 event ProxyAcceptS3(bitstring, bitstring, bitstring, bitstring).
 event HumanApproveS4(bitstring, bitstring, bitstring, bitstring, bitstring).
 event ProxyAcceptS4(bitstring, bitstring, bitstring, bitstring, bitstring).
+event HumanApproveIn(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+event DeviceRelease(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+event HumanApproveS5(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+event DeviceReleaseS5(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
 
 (* (Q1) *)
 (* EXPECT: inj-event(ProxyAccept(a1,h1,o1,w1,r1)) ==> inj-event(HumanApprove(a1,h1,o1,w1,r1)) => true *)
@@ -142,6 +154,16 @@ query a7: bitstring, h7: bitstring, o7: bitstring, w7: bitstring;
 (* EXPECT: event(ProxyAcceptS4(a8,h8,o8,w8,r8)) ==> event(HumanApproveS4(a8,h8,o8,w8,r8)) => false *)
 query a8: bitstring, h8: bitstring, o8: bitstring, w8: bitstring, r8: bitstring;
       event(ProxyAcceptS4(a8, h8, o8, w8, r8)) ==> event(HumanApproveS4(a8, h8, o8, w8, r8)).
+
+(* (Q5) *)
+(* EXPECT: event(DeviceRelease(s10,a10,h10,o10,w10,r10)) ==> event(HumanApproveIn(s10,a10,h10,o10,w10,r10)) => true *)
+query s10: bitstring, a10: bitstring, h10: bitstring, o10: bitstring, w10: bitstring, r10: bitstring;
+      event(DeviceRelease(s10, a10, h10, o10, w10, r10)) ==> event(HumanApproveIn(s10, a10, h10, o10, w10, r10)).
+
+(* (S5) *)
+(* EXPECT: event(DeviceReleaseS5(s11,a11,h11,o11,w11,r11)) ==> event(HumanApproveS5(s11,a11,h11,o11,w11,r11)) => false *)
+query s11: bitstring, a11: bitstring, h11: bitstring, o11: bitstring, w11: bitstring, r11: bitstring;
+      event(DeviceReleaseS5(s11, a11, h11, o11, w11, r11)) ==> event(HumanApproveS5(s11, a11, h11, o11, w11, r11)).
 
 (* (R1) *)
 (* EXPECT: not event(ProxyAccept( => false *)
@@ -193,18 +215,46 @@ let ProxyS4(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kid
 
 (* ---------- a device of the owner's account (holds the identity) ---------- *)
 
-(* AG-9..AG-11: the server lists (agent id, request id, envelope). *)
+(* AG-9..AG-11: the server lists (agent id, request id, envelope); the human approves the request shown in dialog s.
+   At the decision the server lists the request id again (env2, possibly another envelope a compromised agent sealed
+   under the same id): the device re-opens and re-checks it and decides only if it is the request shown (AG-10). *)
 let Device(skI: skey, dkI: dkey, kidI: bitstring) =
   in(c, (a: bitstring, r: bitstring, env: bitstring));
   get record(=a, spkA, ekA) in
   let kidA = kid(spkA, ekA) in
-  let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
-      scopen(dkI, kidI, spkA, kidA, (op_req, a, r), env) in
+  let shown = scopen(dkI, kidI, spkA, kidA, (op_req, a, r), env) in
+  let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) = shown in
   get allowed(=a, =h, =host) in
+  new s: bitstring;
   event HumanApprove(a, h, host, w, r);
+  event HumanApproveIn(s, a, h, host, w, r);
+  in(c, env2: bitstring);
+  let req = scopen(dkI, kidI, spkA, kidA, (op_req, a, r), env2) in
+  let (=a, =r, hd: bitstring, hostd: bitstring, wd: bitstring, purposed: bitstring) = req in
+  get allowed(=a, =hd, =hostd) in
+  if H(req) = H(shown) then
+  event DeviceRelease(s, a, hd, hostd, wd, r);
   new co: bitstring;
-  let req = (a, r, h, host, w, purpose) in
-  out(c, seal(skI, kidI, ekA, kidA, (op_dec, a, r, H(req)), (approve, val(h), w), co)).
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec, a, r, H(req)), (approve, val(hd), wd), co)).
+
+(* S5: as Device, but the decision takes the request listed at decision time without comparing it with the one
+   shown. *)
+let DeviceS5(skI: skey, dkI: dkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, env: bitstring));
+  get record(=a, spkA, ekA) in
+  let kidA = kid(spkA, ekA) in
+  let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
+      scopen(dkI, kidI, spkA, kidA, (op_req5, a, r), env) in
+  get allowed(=a, =h, =host) in
+  new s: bitstring;
+  event HumanApproveS5(s, a, h, host, w, r);
+  in(c, env2: bitstring);
+  let req = scopen(dkI, kidI, spkA, kidA, (op_req5, a, r), env2) in
+  let (=a, =r, hd: bitstring, hostd: bitstring, wd: bitstring, purposed: bitstring) = req in
+  get allowed(=a, =hd, =hostd) in
+  event DeviceReleaseS5(s, a, hd, hostd, wd, r);
+  new co: bitstring;
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec5, a, r, H(req)), (approve, val_s5(hd), wd), co)).
 
 let DeviceS1(skI: skey, dkI: dkey, kidI: bitstring) =
   in(c, (a: bitstring, r: bitstring, env: bitstring));
@@ -285,4 +335,4 @@ process
   out(c, (spk(skI), epk(dkI)));
   ( (! HonestAgent(spk(skI), kidI, epk(dkI))) | (! CompromisedAgent)
   | (! Device(skI, dkI, kidI)) | (! DeviceS1(skI, dkI, kidI)) | (! DeviceS2(skI, dkI, kidI))
-  | (! DeviceS3(skI, dkI, kidI)) | (! DeviceS4(skI, dkI, kidI)) )
+  | (! DeviceS3(skI, dkI, kidI)) | (! DeviceS4(skI, dkI, kidI)) | (! DeviceS5(skI, dkI, kidI)) )

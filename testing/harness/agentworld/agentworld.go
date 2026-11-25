@@ -150,7 +150,7 @@ func (w *World) DecideAll(approve bool) int {
 		if v.Err != nil {
 			continue
 		}
-		_, err := w.Eng.DecideAgent(w.Ctx, w.Session(), w.Device, []logs.ID{w.Vault}, v.Server.ID, approve)
+		_, err := w.Eng.DecideAgent(w.Ctx, w.Session(), w.Device, []logs.ID{w.Vault}, v.Server.ID, v.Request.Hash(), approve)
 		w.ok(err)
 		n++
 	}

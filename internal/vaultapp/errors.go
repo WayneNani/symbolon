@@ -98,6 +98,7 @@ var codeMap = []struct {
 	{items.ErrInvalid, CodeInvalid},
 	{account.ErrPairing, CodeInvalid},
 	{devicelayer.ErrProposalChanged, CodeIntegrity},
+	{sync.ErrAgentChanged, CodeIntegrity},
 	{requestlink.ErrForm, CodeInvalid},
 	{requestlink.ErrTerms, CodeInvalid},
 	{requestlink.ErrState, CodeIntegrity},

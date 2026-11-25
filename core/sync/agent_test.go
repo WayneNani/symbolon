@@ -103,7 +103,7 @@ func TestAgentApproveAndDeny(t *testing.T) { // AG-9…AG-12
 	if fmt.Sprint(vs[0]) != crypto.Redacted || fmt.Sprintf("%#v", vs[0]) != crypto.Redacted {
 		t.Fatal("a view prints its value")
 	}
-	v, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, true)
+	v, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, r.Hash(), true)
 	ok(t, err)
 	if v.Request.Request != r.Request {
 		t.Fatal("decided another request")
@@ -114,12 +114,41 @@ func TestAgentApproveAndDeny(t *testing.T) { // AG-9…AG-12
 		t.Fatal("decision content")
 	}
 	r2 := s.ask(t, "forgejo")
-	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r2.Request, false)
+	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r2.Request, r2.Hash(), false)
 	ok(t, err)
 	if _, err := agent.OpenDecision(s.keys, s.x.d.Log(), r2, s.relay.decisions[r2.Request]); !errors.Is(err,
 		agent.ErrDenied) {
 		t.Fatalf("denial: %v", err)
 	}
+}
+
+// A compromised agent identity seals two requests under one request id; the server lists the first while the human
+// looks at it and the second when the device decides. The device decides only the request it showed (AG-10).
+func TestAgentSwappedEnvelope(t *testing.T) { // AG-10, AG-11
+	s := newAgentScene(t)
+	shown := s.ask(t, "forgejo")
+	vs := s.views(t)
+	if vs[0].Err != nil || vs[0].Request.Hash() != shown.Hash() {
+		t.Fatal("first listing")
+	}
+	other, err := agent.NewRequest(agent.Params{Account: s.x.d.Log().Account(), Agent: s.machine, Handle: "forgejo",
+		Host: "api.example.org", Mode: agent.ModeProxy, Window: 3600, Purpose: "tag"}, s.w.clock)
+	ok(t, err)
+	other.Request = shown.Request
+	s.relay.list = []sync.AgentListing{{ID: shown.Request, Machine: s.machine,
+		Envelope: other.Seal(s.keys, s.x.d.Log().Epoch().Identity), Created: s.w.clock}}
+	if s.views(t)[0].Err != nil {
+		t.Fatal("the swapped request passes AG-9 on its own")
+	}
+	for _, approve := range []bool{true, false} {
+		_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, shown.Request, shown.Hash(), approve)
+		want(t, err, sync.ErrAgentChanged)
+	}
+	if len(s.relay.decisions) != 0 {
+		t.Fatal("decided a request the human did not see")
+	}
+	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, shown.Request, other.Hash(), true)
+	ok(t, err)
 }
 
 func TestAgentRefusals(t *testing.T) { // AG-6, AG-9
@@ -140,9 +169,9 @@ func TestAgentRefusals(t *testing.T) { // AG-6, AG-9
 		}
 	}
 	// A refused request is not decided.
-	_, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, vs[1].Server.ID, true)
+	_, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, vs[1].Server.ID, logs.Hash{}, true)
 	want(t, err, agent.ErrSecretItem)
-	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, logs.NewID(), true)
+	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, logs.NewID(), logs.Hash{}, true)
 	want(t, err, sync.ErrNotFound)
 	if len(s.relay.decisions) != 0 {
 		t.Fatal("decided a refused request")
@@ -161,7 +190,7 @@ func TestAgentTransportFailures(t *testing.T) {
 	s := newAgentScene(t)
 	r := s.ask(t, "forgejo")
 	s.relay.putErr = errors.New("put")
-	if _, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, true); err == nil ||
+	if _, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, r.Hash(), true); err == nil ||
 		err.Error() != "put" {
 		t.Fatalf("put: %v", err)
 	}
@@ -169,7 +198,7 @@ func TestAgentTransportFailures(t *testing.T) {
 	if _, err := s.x.e.AgentRequests(s.w.ctx, s.relay, s.x.d, nil); err == nil {
 		t.Fatal("list error ignored")
 	}
-	if _, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, nil, r.Request, true); err == nil || err.Error() != "list" {
+	if _, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, nil, r.Request, r.Hash(), true); err == nil || err.Error() != "list" {
 		t.Fatalf("list error on decide: %v", err)
 	}
 	// After a restart the engine holds no blobs until it syncs: the records cannot be read.

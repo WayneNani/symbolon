@@ -140,7 +140,7 @@ const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
 /** The AgentBackend methods (spec/23 §5). */
 const agentCases: [keyof AgentBackend, string, unknown[]][] = [
   ['getRequest', 'GetAgentRequest', []],
-  ['answer', 'AnswerAgentRequest', ['r', 'approve']],
+  ['answer', 'AnswerAgentRequest', ['r', 'h', 'approve']],
 ];
 
 /** The AutoTypeBackend methods (spec/25). */

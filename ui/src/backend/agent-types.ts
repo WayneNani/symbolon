@@ -18,6 +18,11 @@ export type AgentDecision = 'approve' | 'deny';
 /** An open agent request this device checked. */
 export interface AgentApproval {
   id: string;
+  /**
+   * request_hash of exactly the request shown. The answer passes it back: the backend decides only that request
+   * (spec/23 AG-10), since the server could list another request under the same id.
+   */
+  hash: string;
   /** The agent's name from its record. */
   agent: string;
   /** Title of the item whose value is released. */
@@ -38,5 +43,6 @@ export interface AgentApproval {
 export interface AgentBackend {
   /** The oldest open request, null if there is none (and while locked). Polled by the UI. */
   getRequest(): Promise<AgentApproval | null>;
-  answer(id: string, decision: AgentDecision): Promise<void>;
+  /** Decides the request shown: its id and hash (spec/23 AG-10, AG-11). */
+  answer(id: string, hash: string, decision: AgentDecision): Promise<void>;
 }

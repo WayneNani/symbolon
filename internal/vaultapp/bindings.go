@@ -376,9 +376,10 @@ func (b *Bindings) GetAgentRequest() (*AgentApproval, error) {
 	return v, nil
 }
 
-// AnswerAgentRequest decides an agent request: "approve" or "deny" (spec/23 AG-11).
-func (b *Bindings) AnswerAgentRequest(id, decision string) error {
-	return do(b, func(ctx context.Context) error { return b.app.answerAgent(ctx, id, decision) })
+// AnswerAgentRequest decides the agent request the dialog showed (its id and hash): "approve" or "deny" (spec/23
+// AG-10, AG-11).
+func (b *Bindings) AnswerAgentRequest(id, hash, decision string) error {
+	return do(b, func(ctx context.Context) error { return b.app.answerAgent(ctx, id, hash, decision) })
 }
 
 // AnswerSshConfirmation answers the open dialog: "once", "ten-minutes" or "deny".

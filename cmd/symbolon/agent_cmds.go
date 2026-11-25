@@ -391,7 +391,7 @@ func agentDecide(ctx context.Context, e *env, args []string, approve bool) error
 			return cliError("not approved")
 		}
 	}
-	if _, err := x.eng.DecideAgent(ctx, x.conn, x.d, vaults, v.Server.ID, approve); err != nil {
+	if _, err := x.eng.DecideAgent(ctx, x.conn, x.d, vaults, v.Server.ID, v.Request.Hash(), approve); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "%s request %s.\n", map[bool]string{true: "Approved", false: "Denied"}[approve],

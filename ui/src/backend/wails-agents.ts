@@ -9,7 +9,7 @@ export class WailsAgents implements AgentBackend {
   getRequest(): Promise<AgentApproval | null> {
     return this.call('GetAgentRequest');
   }
-  answer(id: string, decision: AgentDecision): Promise<void> {
-    return this.call('AnswerAgentRequest', id, decision);
+  answer(id: string, hash: string, decision: AgentDecision): Promise<void> {
+    return this.call('AnswerAgentRequest', id, hash, decision);
   }
 }

@@ -149,7 +149,14 @@ of this section.
   item's title and field, authenticated), the destination host, the mode ("injected by symbolon-proxy" or "plaintext
   to the agent process"), the window, the request time and the purpose **quoted and marked as stated by the agent,
   unverified**. The purpose is shown only after AG-9 passed; it never changes a decision. Approve and deny need an
-  explicit action; there is no default button and no approval that covers more than one request.
+  explicit action; there is no default button and no approval that covers more than one request. The answer names
+  the request shown by its id **and its `request_hash`**: at the decision the device lists and checks the requests
+  again (AG-9) and decides only if the request it re-opens under that id has exactly that hash, otherwise nothing is
+  decided (`sync.ErrAgentChanged`) and the request is shown anew. An agent identity can seal several requests under
+  one id and the server chooses which envelope it lists; without the hash a human who approved one request could
+  release another (another allowed secret, `plain` mode, the longest window). The hash binds the account, the
+  agent's machine id, the request id and every parameter (§3). The desktop dialog is keyed by the hash, so a
+  request swapped while the dialog is open is shown as a new dialog (approval armed anew).
 - AG-11 (decision):
 
 ```
@@ -270,6 +277,7 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 | Agent process writes a misleading purpose ("routine check") | AG-10: marked as unverified, the authenticated facts (agent, secret, host, window) come first |
 | Agent process floods the human with requests | 4 open requests per machine at the server, one open approval per (handle, host) in the proxy |
 | Other local processes use the proxy | PX-2 token |
+| Compromised agent identity seals two requests under one id; the server lists one while the human reads it and the other at the decision | the answer carries the `request_hash` of the request shown and the device decides only that request (AG-10); M16 Q5, S5 |
 
 Limits:
 
@@ -303,3 +311,5 @@ requests. Secret values are `val(h)` for handles `h` (private function).
 | S3 | sanity: the decision carries handle, host and window but not the request id (replay across requests) | false (attack: injectivity) |
 | S4 | sanity: the agent accepts a decision signed by any key | false (attack: server-forged approval) |
 | R1 | reachability: the honest run completes | reached |
+| Q5 | `DeviceRelease(s, a, h, host, w, r)` ⇒ `HumanApproveIn(s, a, h, host, w, r)`: in a dialog `s` the device releases exactly what the human approved in `s`, although the server lists the request id again at the decision and a compromised agent can seal several requests under one id | true |
+| S5 | sanity: the device decides the request listed at the decision without comparing its hash with the one shown | false (attack: a swapped envelope under the same id is released) |

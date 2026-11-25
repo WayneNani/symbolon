@@ -106,7 +106,8 @@ func TestRule_AG_ServerForgesApproval(t *testing.T) {
 	if last.Server.ID != r.Request || !errors.Is(last.Err, crypto.ErrWrongSender) {
 		t.Fatalf("forged request: %v", last.Err)
 	}
-	if _, err := s.w.Eng.DecideAgent(s.w.Ctx, relay, s.w.Device, []logs.ID{s.w.Vault}, r.Request, true); !errors.Is(err,
+	if _, err := s.w.Eng.DecideAgent(s.w.Ctx, relay, s.w.Device, []logs.ID{s.w.Vault}, r.Request, r.Hash(),
+		true); !errors.Is(err,
 		crypto.ErrWrongSender) {
 		t.Fatalf("forged request decided: %v", err)
 	}
@@ -231,6 +232,75 @@ func TestRule_AG_BundleSubstitution(t *testing.T) {
 
 // proxyScene runs the proxy handler over the scene's asker with a fake API.
 func proxyScene(t *testing.T, s *agentScene, api http.RoundTripper, logbuf *bytes.Buffer) *agentproxy.Proxy {
+// TestRule_AG_SwappedEnvelope (23 AG-10, AG-11; M16 Q5, S5): a compromised agent identity seals two requests under one
+// request id: the first for the proxy-only secret, the second for another allowed secret in plain mode with the
+// longest window. The server lists the first while the human reads the dialog and the second when the device
+// decides: the device refuses to decide anything but the request it showed (sync.ErrAgentChanged), nothing is
+// released, and the shown request is still decided once the server lists it again.
+func TestRule_AG_SwappedEnvelope(t *testing.T) {
+	w := agentworld.New(t)
+	a := w.NewAgent()
+	tok := w.Secret("forgejo token", "tok-123")
+	root := w.Secret("deploy key", "root-456")
+	a.Register("claude-ci", // handles in ascending order
+		items.AgentSecret{Handle: "deploy", Item: items.ID(root), Hosts: []string{"api.example.org"}, Plain: true,
+			Window: 3600},
+		items.AgentSecret{Handle: "forgejo", Item: items.ID(tok), Hosts: []string{"api.example.org"}, Window: 60})
+	keys := a.Machine.Identity().Keys()
+	identity := w.Device.Log().Epoch().Identity
+	seal := func(p agent.Params, id logs.ID) (*agent.Request, sync.AgentListing) {
+		p.Account, p.Agent = w.Account(), a.ID()
+		r, err := agent.NewRequest(p, w.Clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id != (logs.ID{}) {
+			r.Request = id
+		}
+		return r, sync.AgentListing{ID: r.Request, Machine: a.ID(), Envelope: r.Seal(keys, identity)}
+	}
+	shown, e1 := seal(forgejo(), logs.ID{})
+	swapped, e2 := seal(agent.Params{Handle: "deploy", Host: "api.example.org", Mode: agent.ModePlain, Window: 3600},
+		shown.Request)
+	relay := &listing{Session: w.Session(), list: []sync.AgentListing{e1}}
+	vs, err := w.Eng.AgentRequests(w.Ctx, relay, w.Device, []logs.ID{w.Vault})
+	if err != nil || len(vs) != 1 || vs[0].Err != nil || vs[0].Title != "forgejo token" {
+		t.Fatalf("shown request: %v %v", vs, err)
+	}
+	relay.list = []sync.AgentListing{e2}
+	for _, approve := range []bool{true, false} {
+		if _, err := w.Eng.DecideAgent(w.Ctx, relay, w.Device, []logs.ID{w.Vault}, shown.Request, vs[0].Request.Hash(),
+			approve); !errors.Is(err, sync.ErrAgentChanged) {
+			t.Fatalf("swapped envelope decided: %v", err)
+		}
+	}
+	if relay.put != 0 {
+		t.Fatal("a decision was stored")
+	}
+	if swapped.Hash() == shown.Hash() {
+		t.Fatal("the two requests are the same")
+	}
+	relay.list = []sync.AgentListing{e1}
+	if _, err := w.Eng.DecideAgent(w.Ctx, relay, w.Device, []logs.ID{w.Vault}, shown.Request, shown.Hash(),
+		false); err != nil || relay.put != 1 {
+		t.Fatalf("shown request: %v", err)
+	}
+}
+
+// listing is the owner's session at a server that lists exactly the given requests and counts stored decisions.
+type listing struct {
+	*memserver.Session
+	list []sync.AgentListing
+	put  int
+}
+
+func (l *listing) ListAgentRequests(context.Context) ([]sync.AgentListing, error) { return l.list, nil }
+
+func (l *listing) PutAgentDecision(context.Context, logs.ID, []byte) error {
+	l.put++
+	return nil
+}
+
 	t.Helper()
 	p, err := agentproxy.New(agentproxy.Config{Token: "tkn", Upstream: api,
 		Logger:  slog.New(slog.NewJSONHandler(logbuf, nil)),

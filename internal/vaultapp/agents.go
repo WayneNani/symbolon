@@ -18,9 +18,12 @@ const agentSyncEvery = 30 * time.Second
 
 // AgentApproval is an open agent request this device checked, for the approval dialog (AG-10). Agent, Secret,
 // Field, Destination, Mode and WindowSeconds are authenticated by the agent record and the request's signature;
-// Purpose is the agent's own claim and is shown as such.
+// Purpose is the agent's own claim and is shown as such. Hash is the request_hash of exactly the request shown: the
+// answer passes it back, and the app decides only that request (an agent identity can seal several requests under
+// one id, and the server chooses which one it lists).
 type AgentApproval struct {
 	ID            string `json:"id"`
+	Hash          string `json:"hash"`
 	Agent         string `json:"agent"`
 	Secret        string `json:"secret"`
 	Field         string `json:"field"`
@@ -79,24 +82,27 @@ func (a *App) agentRequest(ctx context.Context) (*AgentApproval, error) {
 // approvalOf converts a checked view.
 func approvalOf(v sync.AgentRequestView) *AgentApproval {
 	r := v.Request
-	return &AgentApproval{ID: hex.EncodeToString(r.Request[:]), Agent: v.Agent.Name, Secret: v.Title,
+	h := r.Hash()
+	return &AgentApproval{ID: hex.EncodeToString(r.Request[:]), Hash: hex.EncodeToString(h[:]), Agent: v.Agent.Name, Secret: v.Title,
 		Field: v.Secret.Field, Handle: r.Handle, Destination: r.Host, Mode: r.Mode, WindowSeconds: int(v.Granted), //nolint:gosec // G115: ≤ 3600
 		Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
 }
 
-// answerAgent decides one request: "approve" or "deny" (AG-11). The app remembers the ids it decided while it runs
-// (OI-240), so a request the server shows again is not asked twice.
-func (a *App) answerAgent(ctx context.Context, id, decision string) error {
+// answerAgent decides the request with the id and the hash the dialog showed: "approve" or "deny" (AG-10, AG-11).
+// Another request under the same id is not decided (sync.ErrAgentChanged, CodeIntegrity). The app remembers the ids
+// it decided while it runs (OI-240), so a request the server shows again is not asked twice.
+func (a *App) answerAgent(ctx context.Context, id, hash, decision string) error {
 	approve, ok := map[string]bool{"approve": true, "deny": false}[decision]
 	if !ok {
 		return CodeInvalid
 	}
-	b, err := hex.DecodeString(id)
+	b, err := hexOfLen(id, len(logs.ID{}))
 	if err != nil {
-		return CodeInvalid
+		return err
 	}
-	if len(b) != len(logs.ID{}) {
-		return CodeInvalid
+	h, err := hexOfLen(hash, len(logs.Hash{}))
+	if err != nil {
+		return err
 	}
 	rid := logs.ID(b)
 	a.mu.Lock()
@@ -105,9 +111,21 @@ func (a *App) answerAgent(ctx context.Context, id, decision string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.eng.DecideAgent(ctx, s.conn, s.d, s.agentVaults(), rid, approve); err != nil {
+	if _, err := s.eng.DecideAgent(ctx, s.conn, s.d, s.agentVaults(), rid, logs.Hash(h), approve); err != nil {
 		return err
 	}
 	a.decidedAgents[rid] = true
 	return nil
+}
+
+// hexOfLen decodes hex of exactly n bytes; anything else is CodeInvalid.
+func hexOfLen(s string, n int) ([]byte, error) {
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		return nil, CodeInvalid
+	}
+	if len(b) != n {
+		return nil, CodeInvalid
+	}
+	return b, nil
 }

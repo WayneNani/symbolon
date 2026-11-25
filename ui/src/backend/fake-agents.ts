@@ -5,6 +5,7 @@ import { BackendError } from './types';
 export function sampleAgentRequest(now: number): AgentApproval {
   return {
     id: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+    hash: '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0',
     agent: 'claude-ci',
     secret: 'Forgejo token',
     field: '',
@@ -20,7 +21,7 @@ export function sampleAgentRequest(now: number): AgentApproval {
 /** AgentBackend with a queue of open requests; answers are recorded, nothing is released. */
 export class FakeAgents implements AgentBackend {
   /** Every answer given. */
-  readonly answers: { id: string; decision: AgentDecision }[] = [];
+  readonly answers: { id: string; hash: string; decision: AgentDecision }[] = [];
 
   constructor(
     private readonly queue: AgentApproval[],
@@ -32,6 +33,12 @@ export class FakeAgents implements AgentBackend {
     this.queue.push(request);
   }
 
+  /** Test hook: the server lists another request under the id of an open one (spec/23 AG-10). */
+  replace(request: AgentApproval): void {
+    const index = this.queue.findIndex((r) => r.id === request.id);
+    this.queue[index] = request;
+  }
+
   getRequest(): Promise<AgentApproval | null> {
     if (this.locked()) {
       return Promise.reject(new BackendError('locked'));
@@ -39,16 +46,21 @@ export class FakeAgents implements AgentBackend {
     return Promise.resolve(this.queue[0] ?? null);
   }
 
-  answer(id: string, decision: AgentDecision): Promise<void> {
+  answer(id: string, hash: string, decision: AgentDecision): Promise<void> {
     if (this.locked()) {
       return Promise.reject(new BackendError('locked'));
     }
     const index = this.queue.findIndex((r) => r.id === id);
-    if (index < 0) {
+    const found = this.queue[index];
+    if (found === undefined) {
       return Promise.reject(new BackendError('not-found'));
     }
+    if (found.hash !== hash) {
+      // Another request under the same id than the one shown (spec/23 AG-10): not decided.
+      return Promise.reject(new BackendError('integrity'));
+    }
     this.queue.splice(index, 1);
-    this.answers.push({ id, decision });
+    this.answers.push({ id, hash, decision });
     return Promise.resolve();
   }
 }

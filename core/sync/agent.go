@@ -7,6 +7,7 @@ import (
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
 )
 
 // AI agents (spec/23): the device side of approval per use. The device lists the requests the server relays, finds
@@ -133,13 +134,19 @@ func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.D
 	return nil
 }
 
+// ErrAgentChanged reports that the server lists another request under the id than the one the human was shown
+// (AG-10): an agent identity can seal several requests under one id, and the server chooses which one it lists.
+const ErrAgentChanged Error = "sync: the agent request is not the one shown"
+
 // DecideAgent approves or denies one open agent request after the caller showed its view (AG-10, AG-11): it lists
-// and checks the requests again, signcrypts the decision from the device's identity to the pinned agent bundle (an
-// approval with the secret's value and the granted window) and stores it. A request the server does not list is
-// ErrNotFound; one that fails a check returns its error and is not decided. The view is returned for the caller's
-// report.
+// and checks the requests again, requires the re-opened request to be exactly the one shown (shown is its
+// Request.Hash(), which binds the account, the agent's machine id, the request id and every parameter), signcrypts
+// the decision from the device's identity to the pinned agent bundle (an approval with the secret's value and the
+// granted window) and stores it. A request the server does not list is ErrNotFound, another request under the same
+// id ErrAgentChanged; one that fails a check returns its error and is not decided. The view is returned for the
+// caller's report.
 func (e *Engine) DecideAgent(ctx context.Context, at AgentTransport, d *account.Device, vaults []ID, id ID,
-	approve bool) (AgentRequestView, error) {
+	shown logs.Hash, approve bool) (AgentRequestView, error) {
 	views, err := e.AgentRequests(ctx, at, d, vaults)
 	if err != nil {
 		return AgentRequestView{}, err
@@ -150,6 +157,9 @@ func (e *Engine) DecideAgent(ctx context.Context, at AgentTransport, d *account.
 	}
 	if v.Err != nil {
 		return v, v.Err
+	}
+	if v.Request.Hash() != shown {
+		return v, ErrAgentChanged
 	}
 	var value []byte
 	if approve {

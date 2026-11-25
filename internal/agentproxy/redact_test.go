@@ -50,3 +50,21 @@ func TestRedactor(t *testing.T) { // PX-8
 type failWriter struct{}
 
 func (failWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
+
+// redactions skips forms that are empty or unchanged (an empty form would match everywhere) and Basic credentials
+// unless both the injected and the sent value are Basic.
+func TestRedactionsSkip(t *testing.T) {
+	var r redactions
+	r.add("", "x")
+	r.add("same", "same")
+	r.addBasic("Basic dg==", "Bearer x")
+	r.addBasic("Bearer x", "Basic dg==")
+	if vals, _ := r.sorted(); len(vals) != 0 {
+		t.Fatalf("added %q", vals)
+	}
+	r.addBasic("Basic dg==", "basic eA==")
+	vals, repl := r.sorted()
+	if len(vals) != 4 || string(vals[0]) != "dg==" || string(repl[0]) != "eA==" {
+		t.Fatalf("basic: %q %q", vals, repl)
+	}
+}

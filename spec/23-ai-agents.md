@@ -253,8 +253,13 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 - PX-7 (window): an accepted value is kept in memory for (handle, host) only, until the window ends on the proxy's
   monotonic clock; then it is wiped. A value is never written to disk.
 - PX-8 (responses): exact occurrences of an injected value in response header values and in the body are replaced
-  by the placeholder before they reach the agent (a streaming replacement). A response with a `Content-Encoding`
-  other than `identity` is answered 502, since it could hide the value from the replacement.
+  by the placeholder before they reach the agent (a streaming replacement). So are the forms an API echoes when it
+  reflects the request: every header value the proxy changed, as a whole, by the value the agent sent; the base64
+  credentials of an injected `Authorization: Basic` value (`base64("user:value")`, which contains the value only
+  encoded) by those the agent sent; and each of these forms and the value also JSON-escaped (minimal escaping, with
+  HTML escaping as `\u003c`, with `/` as `\/`) by the same escape of the replacement. Longer forms are replaced
+  first. A response with a `Content-Encoding` other than `identity` is answered 502, since it could hide the value
+  from the replacement. What is not recognised is limit L2.
 - PX-9 (logs): one line per request with time, method, host, handles, outcome (`forwarded`, `denied`, `refused`,
   `timeout`) and status; never the path, query, header values, values, placeholders or the token.
 - PX-10 (limits): request headers ≤ 64 KiB, at most 16 placeholders per request, request timeout 15 minutes (the
@@ -272,20 +277,24 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 | Server forges or alters a decision, or answers request A with B's decision | signed by the account identity, ctx binds request id and request_hash (AG-11, AG-12); M16 Q1–Q3, S3, S4 |
 | Server replays an old request | `created` window (AG-9), one decision per request at the server and in the app; a decision for a request the agent no longer waits for is ignored (AG-12); M16 Q2 (injective) |
 | Server replays an old decision | ctx names the request; the agent accepts one decision per pending request (AG-12) |
+| Compromised agent identity seals two requests under one id; the server lists one while the human reads it and the other at the decision | the answer carries the `request_hash` of the request shown and the device decides only that request (AG-10); M16 Q5, S5 |
 | Agent process asks for another secret or host than allowed | the record (AG-9) and the proxy configuration (PX-3, PX-4) refuse before the human is asked |
 | Agent process exfiltrates through a non-allow-listed host | PX-3 (deny by default); the value never enters the agent process (AGG4) |
 | Agent process writes a misleading purpose ("routine check") | AG-10: marked as unverified, the authenticated facts (agent, secret, host, window) come first |
 | Agent process floods the human with requests | 4 open requests per machine at the server, one open approval per (handle, host) in the proxy |
 | Other local processes use the proxy | PX-2 token |
-| Compromised agent identity seals two requests under one id; the server lists one while the human reads it and the other at the decision | the answer carries the `request_hash` of the request shown and the device decides only that request (AG-10); M16 Q5, S5 |
 
 Limits:
 
 - **L1** (plain mode): with `agent request` the agent process holds the value and can reuse it anywhere (AG-15).
 - **L2** (allow-listed host): during an open window the agent can send any request to the allow-listed host with the
   credential (that is the grant), including requests that store data under that credential or make the API echo it.
-  PX-8 removes exact echoes only; encodings (Base64, JSON escapes beyond the value's own bytes, compression) are not
-  recognised. Grant API tokens with the narrowest scope the API offers.
+  PX-8 removes the echoes it knows (the value, the injected header value, the Basic credentials, their JSON escapes)
+  and nothing else: the value base64-encoded on its own or at another offset, percent-, HTML- or `\u`-escaped
+  beyond the JSON forms of PX-8, split across a chunked or otherwise transformed body, hashed, reversed, or in a
+  compressed body the API sends although `Accept-Encoding: identity` asked for none (refused only when it declares
+  `Content-Encoding`). An allow-listed host that wants to leak the credential to the agent can always do so.
+  Grant API tokens with the narrowest scope the API offers.
 - **L3** (whoever holds the agent identity): the proxy's data directory is the agent's capability. A sandbox that
   can read it can ask in the agent's name and read approved values (as in plain mode).
 - **L4** (human): a human who approves everything gives the agent everything the record allows. The record bounds it
@@ -306,10 +315,10 @@ requests. Secret values are `val(h)` for handles `h` (private function).
 | Q2 | `ProxyAccept(a, h, host, w, r)` ⇒ `Allowed(a, h, host)`: only allow-listed destinations | true |
 | Q3 | `attacker(val(h))` ⇒ `HumanApprove(a, h, …)` ∧ `Compromised(a)`: a value reaches the attacker only through an approval to a compromised agent | true |
 | Q4 | `HumanApprove(a, h, host, w, r)` ⇒ `AgentRequest(a, h, host, w, r)`: the human approves only requests the agent made | true |
+| Q5 | `DeviceRelease(s, a, h, host, w, r)` ⇒ `HumanApproveIn(s, a, h, host, w, r)`: in a dialog `s` the device releases exactly what the human approved in `s`, although the server lists the request id again at the decision and a compromised agent can seal several requests under one id | true |
 | S1 | sanity: the decision names nothing of the request (ctx without request and request_hash); the proxy uses it for its pending request | false (attack: an approval for one host is used for another) |
 | S2 | sanity: the device accepts a request from a bundle the server serves (no kid pin) | false (attack: value leaks) |
 | S3 | sanity: the decision carries handle, host and window but not the request id (replay across requests) | false (attack: injectivity) |
 | S4 | sanity: the agent accepts a decision signed by any key | false (attack: server-forged approval) |
-| R1 | reachability: the honest run completes | reached |
-| Q5 | `DeviceRelease(s, a, h, host, w, r)` ⇒ `HumanApproveIn(s, a, h, host, w, r)`: in a dialog `s` the device releases exactly what the human approved in `s`, although the server lists the request id again at the decision and a compromised agent can seal several requests under one id | true |
 | S5 | sanity: the device decides the request listed at the decision without comparing its hash with the one shown | false (attack: a swapped envelope under the same id is released) |
+| R1 | reachability: the honest run completes | reached |

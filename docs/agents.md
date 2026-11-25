@@ -37,7 +37,9 @@ Agent (Sandbox) ──http://api.example.org + Platzhalter──► symbolon-pro
   er den Wert auch woanders verwenden. Nutze den Klartext-Modus nur für Werkzeuge, die keinen Proxy können.
 - **Der erlaubte Host bekommt das Token.** Während des Zeitfensters kann der Agent beliebige Anfragen an diesen Host
   mit dem Token schicken; das ist die Freigabe. APIs, die das Token zurückspiegeln, entschärft der Proxy nur für
-  exakte Echos (keine Base64-Kodierung, keine Kompression). Gib Tokens mit dem **kleinsten Scope**, den die API
+  die Formen, die er kennt: den Wert, den ganzen eingesetzten Header, die Base64-Zugangsdaten von
+  `Authorization: Basic` und deren JSON-Escapes (spec/23 PX-8). Anders kodierte Echos (Base64 des Werts allein,
+  Prozent-Kodierung, Kompression, Hashes) erkennt er nicht. Gib Tokens mit dem **kleinsten Scope**, den die API
   anbietet, und kurze Zeitfenster.
 - **Wer das Datenverzeichnis des Proxys lesen kann, ist der Agent.** Der Proxy muss unter einem anderen Benutzer
   laufen als der Agent, und die Sandbox darf sein Verzeichnis nicht sehen.

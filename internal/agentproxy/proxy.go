@@ -349,14 +349,11 @@ func findPlaceholders(name, v string) []string {
 
 // basicCredentials decodes the credentials of a Basic authorization value.
 func basicCredentials(v string) (string, bool) {
-	scheme, enc, ok := strings.Cut(v, " ")
+	enc, ok := basicEncoded(v)
 	if !ok {
 		return "", false
 	}
-	if !strings.EqualFold(scheme, "Basic") {
-		return "", false
-	}
-	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(enc))
+	b, err := base64.StdEncoding.DecodeString(enc)
 	if err != nil {
 		return "", false
 	}
@@ -447,6 +444,12 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, host string, use
 		out.Header.Del(h)
 	}
 	out.Header.Set("Accept-Encoding", "identity")
+	sent := map[string][]string{} // the header values as the agent sent them
+	for _, names := range uses {
+		for _, name := range names {
+			sent[name] = slices.Clone(out.Header.Values(name))
+		}
+	}
 	for h, names := range uses {
 		for _, name := range names {
 			vals := out.Header.Values(name)
@@ -463,10 +466,17 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, host string, use
 	if encoded(res.Header.Get("Content-Encoding")) {
 		return refuse(w, http.StatusBadGateway, "refused", "encoded response refused", handles)
 	}
-	var vals, repl [][]byte
+	var set redactions
 	for _, h := range handles {
-		vals, repl = append(vals, values[h]), append(repl, []byte(Placeholder(h)))
+		set.add(string(values[h]), Placeholder(h))
 	}
+	for name, orig := range sent {
+		for i, v := range out.Header.Values(name) {
+			set.add(v, orig[i]) // the whole injected header value
+			set.addBasic(v, orig[i])
+		}
+	}
+	vals, repl := set.sorted()
 	for name, vs := range res.Header {
 		if slices.Contains(hopHeaders, name) {
 			continue

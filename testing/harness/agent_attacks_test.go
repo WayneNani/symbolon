@@ -3,6 +3,8 @@ package harness_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -230,8 +232,6 @@ func TestRule_AG_BundleSubstitution(t *testing.T) {
 	}
 }
 
-// proxyScene runs the proxy handler over the scene's asker with a fake API.
-func proxyScene(t *testing.T, s *agentScene, api http.RoundTripper, logbuf *bytes.Buffer) *agentproxy.Proxy {
 // TestRule_AG_SwappedEnvelope (23 AG-10, AG-11; M16 Q5, S5): a compromised agent identity seals two requests under one
 // request id: the first for the proxy-only secret, the second for another allowed secret in plain mode with the
 // longest window. The server lists the first while the human reads the dialog and the second when the device
@@ -301,6 +301,8 @@ func (l *listing) PutAgentDecision(context.Context, logs.ID, []byte) error {
 	return nil
 }
 
+// proxyScene runs the proxy handler over the scene's asker with a fake API.
+func proxyScene(t *testing.T, s *agentScene, api http.RoundTripper, logbuf *bytes.Buffer) *agentproxy.Proxy {
 	t.Helper()
 	p, err := agentproxy.New(agentproxy.Config{Token: "tkn", Upstream: api,
 		Logger:  slog.New(slog.NewJSONHandler(logbuf, nil)),
@@ -372,5 +374,37 @@ func TestRule_PX_PlaceholderNotInLogs(t *testing.T) {
 	}
 	if l := logbuf.String(); strings.Contains(l, "tok-123") || strings.Contains(l, "symbolon://") || strings.Contains(l, "/user") {
 		t.Fatalf("log: %s", l)
+	}
+}
+
+// basicEchoAPI reflects the Authorization header and the bare base64 credentials of a Basic value as JSON (as
+// httpbin-like APIs and error pages do).
+type basicEchoAPI struct{}
+
+func (basicEchoAPI) RoundTrip(r *http.Request) (*http.Response, error) {
+	auth := r.Header.Get("Authorization")
+	body, _ := json.Marshal(map[string]string{"authorization": auth, "credentials": strings.TrimPrefix(auth, "Basic ")})
+	return &http.Response{StatusCode: 200, Header: http.Header{"X-Seen": {auth}},
+		Body: io.NopCloser(bytes.NewReader(body))}, nil
+}
+
+// TestRule_PX_BasicEchoRedacted (23 PX-8, L2): the value goes into Basic credentials; the API reflects the header and
+// the bare base64 credentials in JSON: the agent sees only the base64 of its own placeholder credentials.
+func TestRule_PX_BasicEchoRedacted(t *testing.T) {
+	s := newAgentScene(t)
+	p := proxyScene(t, s, basicEchoAPI{}, &bytes.Buffer{})
+	s.human = func() { s.w.DecideAll(true) }
+	b64 := base64.StdEncoding.EncodeToString
+	mine := b64([]byte("git:" + agentproxy.Placeholder("forgejo")))
+	w := proxyGet(p, "http://api.example.org/", "Basic "+mine)
+	if w.Code != 200 {
+		t.Fatalf("status %d", w.Code)
+	}
+	leaked := b64([]byte("git:tok-123"))
+	if strings.Contains(w.Body.String(), leaked) || strings.Contains(w.Header().Get("X-Seen"), leaked) {
+		t.Fatalf("the encoded value reached the agent: %q %q", w.Body.String(), w.Header().Get("X-Seen"))
+	}
+	if w.Header().Get("X-Seen") != "Basic "+mine || !strings.Contains(w.Body.String(), `"credentials":"`+mine+`"`) {
+		t.Fatalf("echo not in the agent's form: %q %q", w.Body.String(), w.Header().Get("X-Seen"))
 	}
 }

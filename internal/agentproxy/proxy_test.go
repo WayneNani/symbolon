@@ -241,6 +241,35 @@ func TestInjectAndRedact(t *testing.T) { // PX-5…PX-9
 	}
 }
 
+// An API that echoes the injected header: the re-encoded Basic credentials, the whole header value and their JSON
+// escapes are redacted to the agent's own forms (PX-8).
+func TestRedactEncodedEchoes(t *testing.T) {
+	f := newFixture(t)
+	b64 := base64.StdEncoding.EncodeToString
+	basic := "Basic " + b64([]byte("git:"+Placeholder("forgejo")))
+	sent := "Basic " + b64([]byte("git:tok-123"))
+	f.up.header = http.Header{"X-Echo": {sent}}
+	f.up.body = `{"authorization":"` + sent + `","credentials":"` + b64([]byte("git:tok-123")) + `"}`
+	w := f.do("GET", "http://api.example.org/", map[string]string{"Authorization": basic})
+	if want := `{"authorization":"` + basic + `","credentials":"` + b64([]byte("git:"+Placeholder("forgejo"))) + `"}`; w.Body.String() != want {
+		t.Fatalf("body %q", w.Body)
+	}
+	if w.Header().Get("X-Echo") != basic {
+		t.Fatalf("header %q", w.Header().Get("X-Echo"))
+	}
+
+	// A value with characters JSON escapes: both the escaped and the raw form are redacted.
+	f = newFixture(t)
+	f.ask.value = `t/k"<1>`
+	html := strings.NewReplacer("<", `\u`+"003c", ">", `\u`+"003e").Replace(`t/k\"<1>`) // Go's HTML-safe escape
+	f.up.body = `["t\/k\"<1>","` + html + `","t/k\"<1>","t/k"<1>"]`
+	w = f.do("GET", "http://api.example.org/", map[string]string{"Private-Token": Placeholder("forgejo")})
+	ph := Placeholder("forgejo")
+	if want := `["` + strings.ReplaceAll(ph, "/", `\/`) + `","` + ph + `","` + ph + `","` + ph + `"]`; w.Body.String() != want {
+		t.Fatalf("json body %q, want %q", w.Body, want)
+	}
+}
+
 func TestInjectBasicLiteral(t *testing.T) {
 	// A placeholder in the clear inside a Basic value (not encoded) is replaced as text.
 	if got := inject("Authorization", "Basic "+Placeholder("a"), "a", []byte("v")); got != "Basic v" {

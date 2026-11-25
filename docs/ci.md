@@ -22,7 +22,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 ### ci.yml
 
-- **go:** `go build`/`go vet`, alle Tests mit `-race` (Zeitlimit 30 min je Testbinary), Analyse der Einzelbedingungen (`make singlecond`),
+- **go:** `go build`/`go vet`, alle Tests mit `-race` (Zeitlimit 30 min je Testbinary), MC/DC-Gate der strengen Pakete (`make mcdc`, mutonce, 100 %),
   Anweisungs- und Bedingungsabdeckung (`make cover`, `make condcov`), kurzes Fuzzing (`make fuzz`: jedes
   Fuzz-Target 30 s, derzeit 117 Targets, also gut eine Stunde) und `make vuln`. Der längste Job: mit dem
   Race-Lauf und der Abdeckung rund zwei Stunden auf einem Standard-Runner (Limit 6 h).
@@ -62,7 +62,7 @@ alle Modelle prüfen; jedes Modell hat 15 Minuten, der Job 60.
 
 ### nightly.yml
 
-Mutationstests aller strengen Pakete mit mutonce (`make mutonce`, Gesamtwert ≥ 90 %) und MC/DC der übrigen Pakete (`make mcdc`, vorerst nur Bericht), beide als Artefakt, langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je
+Mutationstests aller strengen Pakete mit mutonce (`make mutonce`, Gesamtwert ≥ 90 %) und MC/DC der übrigen Pakete (`make mcdc-report`, vorerst nur Bericht), beide als Artefakt, langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je
 Target) und der Differenztest von `core/cbor` gegen Python cbor2 (hash-gepinnt). Läuft nur auf dem Default-Branch;
 in Forks sind Zeitpläne standardmäßig aus.
 

@@ -2,6 +2,12 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-11-25 (MC/DC gemessen statt durch Konstruktion)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| MC/DC | **mutonce misst MC/DC** (`make mcdc`, 100 % in den strengen Paketen, CI-Job `go`); der Analyzer `tools/singlecond` (kein `&&`/`\|\|` in Entscheidungen) entfällt. gobco 100 % bleibt für einzelne Bedingungen | mutonce v0.2.0 misst jede `&&`/`\|\|`-Entscheidung (auch in `return` und Zuweisungen, die singlecond nicht sah) nach „unique cause mit Kurzschluss“ wie GCC und LLVM, listet nicht messbare Entscheidungen mit Grund und zählt sie als nicht abgedeckt, und endet unter der Schwelle mit Exit-Code 3. Damit ist MC/DC direkt belegt, und Bedingungen dürfen wieder so geschrieben werden, wie sie sich am besten lesen | 12.3 |
+
 ## 2026-11-25 (Lizenz)
 
 | Thema | Entscheidung | Begründung | Konzept |

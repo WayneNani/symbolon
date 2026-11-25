@@ -55,14 +55,6 @@ vuln:
 
 check: vet test race cover condcov vuln
 
-# Single-condition decisions in strict packages (docs/engineering.md, testing standard 5).
-# The analyzer binary is built into the Go build cache directory.
-.PHONY: singlecond
-singlecond:
-	@bin="$$(go env GOCACHE)/symbolon-singlecond" && \
-	  nice -n 10 go build -C tools/singlecond -o "$$bin" ./cmd/singlecond && \
-	  nice -n 10 go vet $(GOFLAGS_LOCAL) -vettool="$$bin" $(STRICT_PKGS)
-
 # Server: statement coverage of server/ as a whole (>= 85 %, docs/engineering.md) against a real Postgres. Needs
 # SYMBOLON_TEST_DATABASE_URL (superuser URL of a disposable cluster); the CI job server-db provides one.
 cover-server:
@@ -84,13 +76,16 @@ MUTONCE_MIN  ?= 90
 mutonce:
 	@scripts/mutonce.sh $(MUTONCE_MIN) $(addprefix ./,$(MUTONCE_DIRS))
 
-# MC/DC coverage of the decisions with && or || (mutonce -mcdc; the strict packages have none, see singlecond).
-# Report only for now (MCDC_MIN 0); the nightly run uploads the report. Subset: make mcdc MCDC_DIRS="cmd/symbolon".
+# MC/DC (docs/engineering.md, testing standard 5) with mutonce: every condition of every decision with && or || shown
+# to change the outcome on its own. make mcdc: strict packages, gate 100 % (CI job go). make mcdc-report: the other
+# packages, MCDC_MIN (0 = report only; nightly). A decision mutonce cannot instrument counts as not covered.
 MCDC_DIRS ?= $(CONDCOV95_DIRS) $(wildcard internal/sandbox internal/agentsock/sysdep)
 MCDC_MIN  ?= 0
 
-.PHONY: mcdc
+.PHONY: mcdc mcdc-report
 mcdc:
+	@scripts/mcdc.sh 100 $(addprefix ./,$(STRICT_DIRS))
+mcdc-report:
 	@scripts/mcdc.sh $(MCDC_MIN) $(addprefix ./,$(MCDC_DIRS))
 
 # Differential CBOR test against Python cbor2 (spec/review-draft0.md C6). tools/cbordiff (own module) writes core/cbor's

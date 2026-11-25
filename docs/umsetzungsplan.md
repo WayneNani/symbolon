@@ -46,7 +46,7 @@ Phase 0 ──[Spec-Review]──► Phase 1 ──[Core-Review]──► Phase 
 | # | Regel | Wo |
 |---|---|---|
 | 1 | Anweisungsabdeckung 100 % für `core/crypto`, `core/cbor`, `core/logs`, `core/items`; ≥ 95 % für den Rest von `core/`; ≥ 85 % für `server/` | `make cover`, CI |
-| 2 | **MC/DC durch Konstruktion** in den strengen Paketen: jede Entscheidung hat genau eine Bedingung (kein `&&`/`\|\|` in `if`, `for`, `switch`), geprüft vom Analyzer `tools/singlecond`. Dann ist Bedingungsabdeckung (gobco, 100 %) gleich MC/DC. Sonst gobco ≥ 95 % und MC/DC-Tabellen | `make condcov`, CI |
+| 2 | **MC/DC gemessen** mit mutonce (`make mcdc`): in den strengen Paketen zeigt für jede Bedingung jeder `&&`/`\|\|`-Entscheidung ein Testpaar ihren Einfluss, 100 %; dazu gobco 100 %. Bis 2026-11-25 MC/DC durch Konstruktion (`tools/singlecond`). Sonst gobco ≥ 95 % und `make mcdc-report` | `make condcov`, `make mcdc`, CI |
 | 3 | Mutationstests mit `mutonce` auf den strengen Paketen: nächtlich ≥ 90 % gesamt, im Pull Request ≥ 95 % auf den geänderten Zeilen | nächtlicher Lauf, CI-Job `mutation-diff` |
 | 4 | Modellbasierte Tests mit `pgregory.net/rapid` (nur Test): Logs abspielen gegen eine kleine Referenz-Zustandsmaschine | `core/logs`, Harness |
 | 5 | Wycheproof-Vektoren für Ed25519, X25519, ChaCha20-Poly1305/XChaCha; eigene Vektoren mit je einer verletzten Regel | `spec/test-vectors` |

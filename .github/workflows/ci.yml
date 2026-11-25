@@ -31,10 +31,8 @@ jobs:
       # slow runner (Makefile TEST_TIMEOUT).
       - name: Tests with race detector
         run: go test -race -count=1 -timeout 30m ./...
-      - name: Single-condition decisions in strict packages
-        run: |
-          (cd tools/singlecond && go test -count=1 ./...)
-          make singlecond
+      - name: MC/DC gate (strict packages, mutonce, 100 %)
+        run: make mcdc
       - name: Statement coverage gate
         run: make cover
       - name: Condition coverage gate (gobco; core and cmd/symbolon)

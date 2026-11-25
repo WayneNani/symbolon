@@ -92,13 +92,17 @@ client; it links no server code).
    ≥ 95 % for the rest of `core/`; ≥ 85 % for `server/` (`make cover`, `make cover-server`).
 4. **Condition coverage 100 %** for the strict packages, measured with gobco (`make condcov`): every atomic condition
    in every decision must be observed both true and false.
-5. **MC/DC by construction** in strict packages: every decision (`if`, `for`, `switch`) consists of a **single
-   condition**; no `&&` or `||` inside a decision (split into sequential checks). With single-condition decisions,
-   100 % condition coverage is MC/DC. Enforced by the analyzer in `tools/singlecond`. Outside strict packages: gobco
-   ≥ 95 % per package, and every decision with two or more conditions has a test table marked
-   `// MC/DC: <function>: <decision>` whose rows show, for each condition, a pair that differs only in that condition
-   and flips the outcome (security-relevant decisions are better split into single conditions, as in the strict
-   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/ctap`, `internal/devicelayer`, `internal/eso`, `internal/broker`, `internal/broker/job`, `internal/idpflow`, `internal/directory`, `internal/keystore`, `internal/pwned`,
+5. **MC/DC measured** with mutonce (`make mcdc`): in strict packages every condition of every decision with `&&` or
+   `||` (in `if`, `for`, `switch`, `return`, assignments, arguments) must be shown to change the outcome on its own —
+   two passing test evaluations that differ only in that condition (unique cause with short circuit) — **100 %**,
+   CI job `go`. A decision mutonce cannot instrument (named bool type, `recover`, more than 32 conditions, arguments
+   of logging calls) is listed with the reason and counts as not covered: rewrite it as nested `if`s. Together with
+   gobco's 100 % condition coverage (single conditions, step 4) this is MC/DC for the strict packages. Until
+   2026-11-25 MC/DC held by construction instead (no `&&`/`||` in decisions, analyzer `tools/singlecond`); the
+   existing code keeps that style where it reads well, new code may use compound conditions. Outside strict
+   packages: gobco ≥ 95 % per package and `make mcdc-report` (nightly, report only until the reported gaps are
+   closed; security-relevant decisions are better split into single conditions or tested to 100 %).
+   Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/ctap`, `internal/devicelayer`, `internal/eso`, `internal/broker`, `internal/broker/job`, `internal/idpflow`, `internal/directory`, `internal/keystore`, `internal/pwned`,
    `internal/sshlocal`, `internal/vaultapp` and `mobile` ≥ 95 %) and `make condcov-server` (every
    `server/` package except `internal/e2e` and `internal/testdb`, and `internal/broker/pgroles`, ≥ 95 %, against a real Postgres: it refuses to run
    without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). The 95 % is a floor, not a target: a package sitting
@@ -140,12 +144,6 @@ client; it links no server code).
      `docs/mutation-equivalents.md`; code is not contorted to kill it. `MUTONCE=<binary>` runs a local build
      instead of the pinned version. (Until 2026-11-25 the tool was called gomutant, and gremlins ran in CI; older
      entries in `docs/mutation-equivalents.md` name them.)
-   - **MC/DC** of the decisions with `&&`/`||` outside the strict packages: `make mcdc` (`mutonce -ops none -mcdc`,
-     one build and one run of each test; `MCDC_DIRS`, `MCDC_MIN`). The strict packages need no separate measurement:
-     `singlecond` leaves one condition per decision, so gobco's 100 % condition coverage is MC/DC there. Elsewhere
-     gobco's ≥ 95 % condition coverage does not show whether each condition affects the outcome on its own;
-     `make mcdc` names the missing test case per condition. Report only for now (nightly artifact); the gate follows
-     once the reported gaps are closed.
    - **Differential CBOR test** against Python `cbor2` (`make cbordiff`, nightly): `tools/cbordiff` (own module, not
      shipped) builds a corpus from the committed and the nightly-generated `FuzzUnmarshal` corpus, hand-written edge
      cases, all inputs of up to two bytes and seeded random canonical, deviant and mutated encodings, and writes

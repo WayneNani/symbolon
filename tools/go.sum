@@ -1,5 +1,5 @@
-github.com/WayneNani/mutonce v0.1.0 h1:gPfg0BMKXGIzH2bwyxR1eCVkP0B4Zrqt6cThSosfDus=
-github.com/WayneNani/mutonce v0.1.0/go.mod h1:JO9mi6cplCKDGT0CxqKtBIAy3xgSPlTi3ZnPtq/EaFY=
+github.com/WayneNani/mutonce v0.2.0 h1:/svB5CT/6CjBK0vSohldzt3HKrVKcmjGpQI6jlcEXdo=
+github.com/WayneNani/mutonce v0.2.0/go.mod h1:JO9mi6cplCKDGT0CxqKtBIAy3xgSPlTi3ZnPtq/EaFY=
 github.com/google/go-cmdtest v0.4.1-0.20220921163831-55ab3332a786 h1:rcv+Ippz6RAtvaGgKxc+8FQIpxHgsF+HBzPyYL2cyVU=
 github.com/google/go-cmdtest v0.4.1-0.20220921163831-55ab3332a786/go.mod h1:apVn/GCasLZUVpAJ6oWAuyP7Ne7CEsQbTnc0plM3m+o=
 github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=

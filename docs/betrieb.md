@@ -558,7 +558,10 @@ symbolon-healthcheck.timer`.
   Weitere Befehle: `delete-account` und `audit-retention` (Abschnitt „Konten löschen und Aufbewahrung des Audits“).
 - **Angewendete Migrationen ändern sich nie**, eine Korrektur ist eine neue Migration (`server-checks.yml` prüft das
   gegen die PR-Basis). Neue Migrationen prüft **squawk** (gepinnte Version und Prüfsumme, `make lint-migrations`)
-  auf gefährliche Sperren und brechende Änderungen; 00001 und 00002 sind älter als der Linter.
+  auf gefährliche Sperren und brechende Änderungen; 00001 bis 00025 sind älter als der Linter in der CI und bleiben
+  ungeprüft (`MIGRATIONS_LINT_AFTER` im Makefile). Jede neue Migration beginnt mit `SET LOCAL lock_timeout = '5s';`
+  und `SET LOCAL statement_timeout = '5min';`; eine bewusste Ausnahme steht als `-- squawk-ignore <regel>` mit
+  Begründung in der Zeile davor.
 - Migrationen laufen nur vorwärts. Zurück geht es nur über ein Backup (siehe unten).
 
 ## Backup und Wiederherstellung

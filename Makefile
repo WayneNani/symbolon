@@ -175,12 +175,17 @@ image-mailer:
 	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile.mailer -t symbolon-mailer:dev .
 
 # Dangerous locking and breaking changes in new migrations (squawk, version and checksum pinned in
-# .github/workflows/server-checks.yml). Only the Up part: a Down section drops on purpose. 00001 and 00002 predate
-# the linter and never change. goose wraps each file in a transaction unless it says `+goose NO TRANSACTION`.
-SQUAWK              ?= squawk
-MIGRATIONS_UNLINTED := server/migrations/00001_init.sql server/migrations/00002_session_keys.sql
+# .github/workflows/server-checks.yml). Only the Up part: a Down section drops on purpose. goose wraps each file in a
+# transaction unless it says `+goose NO TRANSACTION`. Migrations up to MIGRATIONS_LINT_AFTER are applied and never
+# change (a fix is a new migration); they were written before squawk ran in CI and are not linted. Every newer one
+# must pass all rules: start it with `SET LOCAL lock_timeout = '5s';` and `SET LOCAL statement_timeout = '5min';`
+# (require-lock-timeout, require-statement-timeout) and suppress a deliberate finding on the line before the
+# statement with `-- squawk-ignore <rule>` plus a reason.
+SQUAWK                ?= squawk
+MIGRATIONS_LINT_AFTER := 25
 lint-migrations:
-	@for f in $(filter-out $(MIGRATIONS_UNLINTED),$(wildcard server/migrations/*.sql)); do \
+	@for f in $(wildcard server/migrations/*.sql); do \
+	  n=$${f##*/}; n=$${n%%_*}; [ "$$n" -gt $(MIGRATIONS_LINT_AFTER) ] || continue; \
 	  tx=$$(grep -q '^-- +goose NO TRANSACTION' $$f || echo --assume-in-transaction); \
 	  sed '/^-- +goose Down/,$$d' $$f | $(SQUAWK) --pg-version 18 --reporter gcc $$tx --stdin-filepath $$f || exit 1; \
 	done

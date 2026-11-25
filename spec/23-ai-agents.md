@@ -170,7 +170,8 @@ envelope_dec = SC(identity of the current epoch → the agent bundle with the re
   exactly `ctx_dec` of **its own pending request** (request_hash over the bytes it sent), decodes strictly, requires
   `approver` to be an active device authority of the account, `window` ≤ the requested window and, for approve, a
   value. It accepts one decision per pending request and then forgets the request. Anything else is refused and the
-  agent keeps waiting until its timeout (the server may have served garbage).
+  request fails (the server keeps one decision per request, so waiting longer cannot help; the agent may ask again).
+  The agent waits at most 9 minutes, one minute less than the server keeps a request.
 - AG-13 (window): the window starts when the agent identity holder accepts the decision, on its own monotonic clock.
   The proxy drops the value when the window ends (PX-7). No clock of the server is used anywhere.
 - AG-14 (identity rotation): a request sealed to an older identity epoch does not open on a device that rotated;

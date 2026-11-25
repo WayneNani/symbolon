@@ -1,0 +1,174 @@
+# KI-Agenten: Zugangsdaten pro Nutzung freigeben (`symbolon agent`, `symbolon-proxy`)
+
+Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-15,
+PX-1…PX-11, Modell M16). Bei Widersprüchen gilt `spec/`.
+
+Ein Coding-Agent (Claude Code, ein MCP-Server, ein Skript in der CI) braucht ab und zu ein Token, etwa um ein Tag zu
+pushen oder eine Release-Seite anzulegen. Er soll es nie dauerhaft bekommen und am besten gar nicht sehen. Symbolon
+löst das in zwei Teilen:
+
+1. **Freigabe pro Nutzung.** Der Agent hat eine eigene Identität (eine Symbolon-Maschine ohne Tresorzugriff). Will
+   er ein Secret, fragt er mit einer signierten, Ende-zu-Ende-verschlüsselten Anfrage. Du siehst auf einem deiner
+   Geräte, **welcher Agent**, **welches Secret**, **wohin** und **wie lange**, und gibst frei oder lehnst ab. Der
+   Server sieht nur Chiffrat und Zeitpunkte.
+2. **`symbolon-proxy`.** Der Agent bekommt statt Zugangsdaten **Platzhalter** wie `symbolon://agent/forgejo`. Der
+   Proxy läuft außerhalb der Sandbox des Agenten, hält die Agenten-Identität, holt die Freigabe und setzt den Wert
+   erst auf dem Weg zum erlaubten Host ein. Der Agent-Prozess hält den Klartext nie.
+
+```
+Agent (Sandbox) ──http://api.example.org + Platzhalter──► symbolon-proxy ──HTTPS + Token──► api.example.org
+                                                               │  ▲
+                                          Anfrage (SC, signiert) │  │ Entscheidung (SC, signiert)
+                                                               ▼  │
+                                                       Symbolon-Server (nur Chiffrat)
+                                                               │  ▲
+                                                               ▼  │
+                                                 dein Gerät: Desktop-Dialog oder `symbolon agent approve`
+```
+
+## Was das schützt und was nicht (ehrlich)
+
+- **Der Server kann nichts freigeben.** Eine Entscheidung ist mit der Identität deines Kontos signiert und an genau
+  eine Anfrage gebunden (Agent, Secret, Ziel, Zeitfenster). Gefälschte, umgeleitete oder wiederholte Entscheidungen
+  verwirft der Agent (M16 Q1, Harness `TestRule_AG_*`).
+- **Der Agent bekommt nur, was der Agenten-Eintrag erlaubt.** Ein anderes Secret, ein anderer Host oder Klartext,
+  wo nur der Proxy erlaubt ist, lehnt dein Gerät ab, bevor du gefragt wirst.
+- **Mit dem Proxy sieht der Agent den Wert nicht.** Mit `symbolon agent request` (Klartext-Modus) schon: Dann kann
+  er den Wert auch woanders verwenden. Nutze den Klartext-Modus nur für Werkzeuge, die keinen Proxy können.
+- **Der erlaubte Host bekommt das Token.** Während des Zeitfensters kann der Agent beliebige Anfragen an diesen Host
+  mit dem Token schicken; das ist die Freigabe. APIs, die das Token zurückspiegeln, entschärft der Proxy nur für
+  exakte Echos (keine Base64-Kodierung, keine Kompression). Gib Tokens mit dem **kleinsten Scope**, den die API
+  anbietet, und kurze Zeitfenster.
+- **Wer das Datenverzeichnis des Proxys lesen kann, ist der Agent.** Der Proxy muss unter einem anderen Benutzer
+  laufen als der Agent, und die Sandbox darf sein Verzeichnis nicht sehen.
+- Die Begründung, die der Agent mitschickt, ist **seine Behauptung**. Der Dialog zeigt sie in Anführungszeichen und
+  als ungeprüft. Ein Agent unter Prompt-Injection schreibt dort, was ihm nützt. Entscheide nach Agent, Secret und
+  Ziel.
+
+## Einrichten
+
+### 1. Ein Tresor für den Agenten
+
+Lege die Tokens, die der Agent nutzen darf, in einen eigenen kleinen Secrets-Tresor (oder ins persönliche Tresor):
+
+```
+symbolon vault create agent-ci
+symbolon item add --vault agent-ci --type api-key --title "forgejo token" --key
+```
+
+### 2. Die Agenten-Identität (auf dem Host des Proxys)
+
+Unter einem eigenen Benutzer, z. B. `symbolon-proxy`:
+
+```
+sudo -u symbolon-proxy env SYMBOLON_HOME=/var/lib/symbolon-proxy \
+  symbolon machine init --server https://vault.example.org --account alice --trust <Konto-Fingerabdruck> --name ci-runner
+```
+
+Das gibt den Fingerabdruck der Maschine aus und wartet.
+
+### 3. Registrieren (auf deinem Gerät)
+
+```
+symbolon agent register --vault agent-ci --name claude-ci \
+  --secret 'forgejo=forgejo token@api.forgejo.example.org/5m' ci-runner
+```
+
+Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--secret`:
+`HANDLE=EINTRAG[#FELD]@HOST[,HOST…][+plain][/FENSTER]`.
+
+- `HANDLE`: der Name, unter dem der Agent fragt (`a-z 0-9 _ -`).
+- `EINTRAG`, `FELD`: Titel oder Id-Präfix des Eintrags im Tresor; ohne Feld der „Wert“ des Eintrags (das Feld
+  `value`, sonst der erste API-Key, das Passwort …).
+- `HOST`: erlaubte Ziele, kleingeschrieben, optional mit `:port` (443 weglassen).
+- `+plain`: auch der Klartext-Modus ist erlaubt (Standard: nur über den Proxy).
+- `/FENSTER`: längstes Zeitfenster einer Freigabe, höchstens `1h` (Standard 5 Minuten).
+- `--expires 30d` begrenzt den ganzen Eintrag.
+
+Erneutes `agent register` für dieselbe Maschine ersetzt den Eintrag. `symbolon agent revoke claude-ci` legt ihn in
+den Papierkorb und sperrt die Maschine am Server.
+
+### 4. Den Proxy starten
+
+```
+sudo -u symbolon-proxy symbolon-proxy --home /var/lib/symbolon-proxy --listen 127.0.0.1:8411 \
+  --secret 'forgejo@api.forgejo.example.org' --purpose 'CI von claude-ci'
+```
+
+Der Proxy gibt einmal aus:
+
+```
+http_proxy=http://agent:3f0c…@127.0.0.1:8411
+placeholder forgejo=symbolon://agent/forgejo (hosts api.forgejo.example.org, headers Authorization)
+```
+
+`--secret HANDLE@HOST[,HOST…][/HEADER[,HEADER…]]` nennt die Hosts, für die der Proxy überhaupt fragt, und die
+Header, in denen der Platzhalter stehen darf (Standard `Authorization`; z. B. `/Private-Token` für GitLab).
+Alles andere lehnt er ab, ohne dich zu fragen. Das Token in `http_proxy` gilt nur für diesen Start; andere lokale
+Prozesse können den Proxy ohne es nicht nutzen. Ein systemd-Beispiel:
+
+```ini
+# /etc/systemd/system/symbolon-proxy.service
+[Service]
+User=symbolon-proxy
+Environment=SYMBOLON_HOME=/var/lib/symbolon-proxy
+ExecStart=/usr/local/bin/symbolon-proxy --listen 127.0.0.1:8411 --secret forgejo@api.forgejo.example.org
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=symbolon-proxy
+PrivateTmp=yes
+```
+
+### 5. Den Agenten starten
+
+Der Agent bekommt **nur** `http_proxy` und die Platzhalter, nie das Datenverzeichnis des Proxys. APIs spricht er mit
+`http://`-Basis-URLs an; der Proxy verbindet sich per HTTPS mit dem echten Host:
+
+```
+http_proxy=http://agent:3f0c…@127.0.0.1:8411 \
+FORGEJO_URL=http://api.forgejo.example.org FORGEJO_TOKEN=symbolon://agent/forgejo \
+  bwrap --ro-bind / / --tmpfs /var/lib/symbolon-proxy --unshare-pid -- claude
+```
+
+Beispiele für Werkzeuge:
+
+- `curl -H "Authorization: token $FORGEJO_TOKEN" http://api.forgejo.example.org/api/v1/user` (curl nimmt
+  `http_proxy` von selbst).
+- Go- und Python-Clients (`net/http`, `requests`) nehmen `http_proxy` ebenfalls.
+- `git` über HTTPS-Remote mit Token: Remote `http://api.forgejo.example.org/org/repo.git` und
+  `git -c http.extraHeader="Authorization: token $FORGEJO_TOKEN" push`; auch Basic-Auth
+  (`http://user:symbolon%3A%2F%2Fagent%2Fforgejo@…`) funktioniert, der Proxy ersetzt den Platzhalter in den
+  dekodierten Anmeldedaten.
+- `HTTPS_PROXY` bleibt leer: Der Proxy macht kein CONNECT und bricht kein TLS auf (spec/23 §6.1). Werkzeuge, die
+  nur `https://` können, brauchen den Klartext-Modus oder warten auf OI-241.
+
+Bei der ersten Anfrage mit einem Platzhalter erscheint auf deinem Desktop der Dialog „Zugangsdaten für einen
+KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `symbolon agent approve <id>`). Bis du
+entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`, Standard 2 Minuten). Danach nutzt er den
+Wert für dieses Handle und diesen Host bis zum Ende des Zeitfensters und vergisst ihn dann.
+
+### Klartext-Modus
+
+Für Werkzeuge ohne Proxy (der Eintrag braucht `+plain`):
+
+```
+TOKEN=$(symbolon agent request --host api.forgejo.example.org --purpose "Release v1.4" forgejo)
+```
+
+`symbolon agent request` läuft mit dem Datenverzeichnis der Agenten-Identität, wartet auf die Entscheidung und gibt
+den Wert aus. Der Dialog warnt in diesem Modus: „Klartext an den Agenten“.
+
+## Was der Proxy protokolliert
+
+Eine JSON-Zeile pro Anfrage: Zeit, Methode, Host, Handles, Ergebnis (`forwarded`, `denied`, `refused`, `timeout`)
+und Status. Nie Pfad, Query, Header-Werte, Werte, Platzhalter oder das Proxy-Token.
+
+## Grenzen und offene Punkte
+
+- Kein CONNECT und kein TLS-Aufbrechen (OI-241).
+- Die Android-App zeigt die Anfrage noch nicht an (OI-243); der Ping kommt an, entscheiden kannst du am Desktop
+  oder mit der CLI.
+- Größe der Entscheidung verrät dem Server Freigabe oder Ablehnung (OI-242).
+- Entschiedene Anfragen merken sich Desktop-App und CLI nur im Speicher (OI-240).
+- Sehr kurze Werte (PINs) im Proxy-Modus: Die Schwärzung von Echos ersetzt jedes Vorkommen (OI-244).

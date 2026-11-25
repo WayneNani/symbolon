@@ -485,6 +485,12 @@ symbolon broker export --url https://broker.example.org --role migrate-app [--en
 - `--ca` nennt das CA-Zertifikat des Brokers (sonst die System-CAs). Nur HTTPS, keine Weiterleitungen; Namen wie
   `PATH`, `LD_*`, `GIT_*`, `SSH_*` oder `GITHUB_*` lehnt der Job ab, auch wenn ein Broker sie schickt.
 
+## KI-Agenten (spec/23)
+
+`symbolon agent register|list|approve|deny|revoke` auf deinem Gerät, `symbolon agent request` auf dem Host des
+Agenten (Klartext-Modus) und `symbolon-proxy` für die Sandbox des Agenten. Anleitung und Grenzen:
+[agents.md](agents.md).
+
 ## Teilen: Familie und Team (05 §8, §9)
 
 Geteilt wird über eine **Organisation** (Familie, Team). Der Server zeigt einem Konto ein anderes nur, wenn beide in

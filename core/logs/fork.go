@@ -177,6 +177,28 @@ func (v *VaultLog) Resolve(fk *LogFork) (Resolution, error) { return resolveOn(v
 // VaultLog.Resolve.
 func (o *OrgLog) Resolve(fk *LogFork) (Resolution, error) { return resolveOn(o, fk) }
 
+// CanResolve checks, before a client asks its user and signs a resolve-fork for fk on this vault log (the replayed
+// served branch B), whether account may sign one that FR-8 accepts and that B takes: it holds the resolving role
+// after f − 1 (ii) and at B's head (the entry is appended there), and A did not reduce its rights (iii), so it holds
+// the role on both branches. Otherwise it returns ErrFork (rule FR-8).
+func (v *VaultLog) CanResolve(fk *LogFork, account ID) error { return canResolve(v, fk, account) }
+
+// CanResolve checks whether account may sign a resolve-fork for fk on this org log; see VaultLog.CanResolve.
+func (o *OrgLog) CanResolve(fk *LogFork, account ID) error { return canResolve(o, fk, account) }
+
+func canResolve(b branchView, fk *LogFork, account ID) error {
+	if b.rank(account, fk.Seq-1) < b.adminRank() {
+		return fail("FR-8", fk.Seq, ErrFork)
+	}
+	if b.rank(account, b.base().Head().Seq) < b.adminRank() {
+		return fail("FR-8", fk.Seq, ErrFork)
+	}
+	if slices.Contains(fk.Reduced, account) {
+		return fail("FR-8", fk.Seq, ErrFork)
+	}
+	return nil
+}
+
 // resolveOn checks FR-8 against B:
 //
 //   - (i) B contains, at a seq ≥ f, a resolve-fork whose abandoned position is exactly A's entry at f;

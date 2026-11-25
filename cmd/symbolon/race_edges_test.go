@@ -117,6 +117,9 @@ func TestRaceWithPurge(t *testing.T) {
 			if r.code == 0 || r.err == "" {
 				t.Fatalf("%s of a purged item: %+v", tc.name, r)
 			}
+			if !strings.Contains(r.err, "lost a race") { // ErrSequence: the purge won (SY-3)
+				t.Fatalf("%s of a purged item: no clear message: %q", tc.name, r.err)
+			}
 			out := w.of(laptop).must("", "trash", "list")
 			if strings.Contains(out, tc.purge[0]) {
 				t.Fatalf("a purged item is back in the trash:\n%s", out)

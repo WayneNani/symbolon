@@ -105,6 +105,19 @@ func TestVaultLogFork(t *testing.T) {
 	want(t, err, sync.ErrDeclined)
 	_, err = b.e.ResolveLogFork(ctx, b.d, id, yesFork) // bob's copy is the served branch
 	want(t, err, sync.ErrInvalid)
+	// dave (read) may not resolve: refused before his user is asked.
+	_, err = d.e.ResolveLogFork(ctx, d.d, id, func(sync.LogFork) bool {
+		t.Fatal("a resolution the account may not sign was offered")
+		return false
+	})
+	want(t, err, logs.ErrFork)
+	// A device of another account than the engine's: its entries do not validate, nothing is uploaded.
+	writes := f.w.srv.Writes()
+	_, err = a.e.ResolveLogFork(ctx, b.d, id, yesFork)
+	want(t, err, logs.ErrUnauthorised)
+	if f.w.srv.Writes() != writes {
+		t.Fatal("entries that do not validate were uploaded")
+	}
 
 	q, err := a.e.ResolveLogFork(ctx, a.d, id, yesFork)
 	ok(t, err)
@@ -534,15 +547,18 @@ func TestVaultLogForkCarryRole(t *testing.T) {
 	_, err = a.e.ResolveLogFork(f.w.ctx, a.d, vaultID(v), yesFork)
 	want(t, err, logs.ErrFork)
 
-	// On B bob lowered alice: her resolve-fork does not append.
+	// On B bob lowered alice: her resolve-fork would not append; she is refused before she is asked (FR-8).
 	f, ms, v, snap = forkBase(t, logs.RoleAdmin, logs.RoleRead)
 	a, b = f.a, ms[0]
 	all = append([]*dev{a}, ms...)
 	appendVault(t, a, v, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acct(ms[1]), Role: logs.RoleWrite})
 	f.w.restore(snap, all...)
 	appendVault(t, b, v, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acct(a), Role: logs.RoleWrite})
-	_, err = a.e.ResolveLogFork(f.w.ctx, a.d, vaultID(v), yesFork)
-	want(t, err, logs.ErrUnauthorised)
+	_, err = a.e.ResolveLogFork(f.w.ctx, a.d, vaultID(v), func(sync.LogFork) bool {
+		t.Fatal("asked before the authorisation was checked")
+		return false
+	})
+	want(t, err, logs.ErrFork)
 	// A served log that does not validate is refused before anything is shown.
 	broken := func(l logs.LogID) *rewriter {
 		return &rewriter{log: func(id logs.LogID, out [][]byte) [][]byte {
@@ -601,9 +617,9 @@ func TestOrgLogForkRefused(t *testing.T) {
 	_, err = b.e.SetOrgRole(ctx, b.d, org, acct(f.a), logs.OrgMember)
 	ok(t, err)
 	_, err = f.a.e.ResolveLogFork(ctx, f.a.d, orgID(org), yesFork)
-	want(t, err, logs.ErrUnauthorised)
-	if re := (*logs.RuleError)(nil); !errors.As(err, &re) || re.Rule != "QU-2" {
-		t.Fatalf("refused by %v", err) // the first refusal (the resolve-fork), not a later entry's
+	want(t, err, logs.ErrFork)
+	if re := (*logs.RuleError)(nil); !errors.As(err, &re) || re.Rule != "FR-8" {
+		t.Fatalf("refused by %v", err) // before the user is asked, not by an entry's append
 	}
 
 	// A lowers bob; bob anchors on B.
@@ -711,5 +727,36 @@ func TestOrgLogForkCarryRole(t *testing.T) {
 	ok(t, err)
 	if r, _ := o.RoleAt(acct(b), o.Head()); r != logs.OrgMember {
 		t.Fatalf("bob is %q", r)
+	}
+}
+
+// TestOrgLogForkCarryRefused (FR-7, OL-2): a resolver authorised on both branches whose carry-over B does not take
+// (removing alice, whom A removed, would leave B without an owner because B demoted bob) uploads nothing.
+func TestOrgLogForkCarryRefused(t *testing.T) {
+	f := newFam(t)
+	ctx, org, a := f.w.ctx, f.org.Org, f.a
+	b, c := f.join(t, "bob"), f.join(t, "carol")
+	_, err := a.e.SetOrgRole(ctx, a.d, org, acct(b), logs.OrgOwner)
+	ok(t, err)
+	_, err = a.e.SetOrgRole(ctx, a.d, org, acct(c), logs.OrgAdmin)
+	ok(t, err)
+	for _, x := range []*dev{a, b, c} {
+		x.route()
+		_, err = x.e.SyncOrg(ctx, org)
+		ok(t, err)
+	}
+	snap := f.w.srv.Clone()
+	_, err = b.e.RemoveMember(ctx, b.d, org, acct(a)) // branch A: bob removes alice
+	ok(t, err)
+	_, err = c.e.SyncOrg(ctx, org)
+	ok(t, err)
+	f.w.restore(snap, a, b, c)
+	_, err = a.e.SetOrgRole(ctx, a.d, org, acct(b), logs.OrgMember) // branch B: alice demotes bob
+	ok(t, err)
+	writes := f.w.srv.Writes()
+	_, err = c.e.ResolveLogFork(ctx, c.d, orgID(org), yesFork)
+	want(t, err, logs.ErrMalformed)
+	if f.w.srv.Writes() != writes {
+		t.Fatal("a refused carry-over was uploaded")
 	}
 }

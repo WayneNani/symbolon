@@ -196,7 +196,9 @@ A stolen code is a full authority: it can add a device and remove all others. Th
 2. An admin of the vault (an owner or admin of the org) whose device stopped on the abandoned branch A resolves on
    that device: `symbolon vault fork resolve` (`org fork resolve`). Only the branch B the server serves can be kept
    (FR-7). The client fetches B from genesis and validates it, takes A from its copy (07 CS-16) and checks that its
-   account holds the rights on both branches (FR-8 (ii)). It shows the accounts whose rights A reduced and that hold
+   account holds the rights on both branches (FR-8 (ii), (iii): the resolving role after `f − 1` and at B's head, and
+   not reduced by A; `LogFork.CanResolve`) **before** it shows anything to confirm: an account that may not sign the
+   resolution is refused without being asked (OI-218). It shows the accounts whose rights A reduced and that hold
    more rights on B (pre-selected for the carry-over) and asks the user to confirm.
 3. The client appends to B `resolve-fork(abandoned = A's entry at f)` signed by the own identity (org: in the quorum
    format; above threshold 1 it becomes a relay proposal, QU-5, and the carry-over waits for the approvals), then the

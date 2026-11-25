@@ -51,6 +51,7 @@ type branchLog interface {
 	Entries() []*logs.Entry
 	Fork(copied []*logs.Entry) (*logs.LogFork, bool, error)
 	Resolve(fk *logs.LogFork) (logs.Resolution, error)
+	CanResolve(fk *logs.LogFork, account ID) error
 	Carry(fk *logs.LogFork) []logs.Carried
 }
 
@@ -166,8 +167,8 @@ func (e *Engine) resetVault(w *ClientState, vault ID) {
 // carry-over (confirm, ErrDeclined on no), appends a resolve-fork that abandons the copy's entry at the fork point,
 // the carry-over (vault: revoke or set-role; org: remove-member or set-role, in the quorum format where OL-6 needs
 // it) and, in a vault log, a rotate with envelopes for the kept branch's principals; then it accepts its own
-// resolution (FR-8). Everything is checked against the copy before anything is uploaded (logs.ErrFork if the own
-// account does not hold the rights on both branches). An org whose threshold is above 1 gets a relay proposal for
+// resolution (FR-8). Everything is checked against the copy before anything is uploaded; whether the own account
+// holds the rights on both branches is checked before the user is asked (logs.ErrFork, LogFork.CanResolve). An org whose threshold is above 1 gets a relay proposal for
 // the resolve-fork instead (13 QR-3; the outcome names it); the carry-over then follows as separate changes and the
 // device accepts the resolution once it is complete. Only a confirmed device resolves (UC-2, logs.ErrUnconfirmed).
 func (e *Engine) ResolveLogFork(ctx context.Context, d *account.Device, id logs.LogID, confirm func(LogFork) bool) (QuorumOutcome, error) {
@@ -182,6 +183,10 @@ func (e *Engine) ResolveLogFork(ctx context.Context, d *account.Device, id logs.
 		}
 		b, fk, view, err := e.branch(ctx, w, id)
 		if err != nil {
+			return err
+		}
+		// The account's authority before the user is asked: a resolution it may not sign is refused anyway.
+		if err := b.CanResolve(fk, e.cfg.Account.Log().Account()); err != nil {
 			return err
 		}
 		if !confirm(view) {

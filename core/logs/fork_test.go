@@ -104,6 +104,19 @@ func TestVaultFork(t *testing.T) {
 	// A fork before the copy cannot be compared.
 	_, _, err = b.Fork(a[4:])
 	wantRule(t, err, ErrFork, "FR-6")
+	// bob is an admin before the fork and on A (lowered and raised again), but B demoted him: he cannot resolve.
+	demoted := w.replayVault(w.branch(func() {
+		w.add(TypeSetRole, VaultSetRoleBody{Principal: id("bob"), Role: RoleWrite}, "alice")
+	}))
+	dfk, _, err := demoted.Fork(copied)
+	ok0(t, err)
+	ok0(t, demoted.CanResolve(dfk, id("alice")))
+	wantRule(t, demoted.CanResolve(dfk, id("bob")), ErrFork, "FR-8")
+	// dave became an admin on B only: no admin before the fork (ii), so he cannot resolve.
+	promoted := w.replayVault(w.branch(func() { w.add(TypeGrant, w.grantBody("dave", RoleAdmin, 0), "bob") }))
+	pfk, _, err := promoted.Fork(copied)
+	ok0(t, err)
+	wantRule(t, promoted.CanResolve(pfk, id("dave")), ErrFork, "FR-8")
 
 	refused := map[string][]*Entry{
 		// (i) no resolution, or one that abandons another entry of A.
@@ -218,6 +231,10 @@ func TestVaultForkReducedAdmin(t *testing.T) {
 	if c := carried.Carry(fk); len(c) != 1 || c[0].Account != bob || c[0].Role != string(RoleWrite) {
 		t.Fatalf("carry %+v", c)
 	}
+	// Before signing: alice may resolve; bob, an admin whose rights A reduced (iii), and carol, a writer (ii), not.
+	ok0(t, carried.CanResolve(fk, w.accts["alice"].id))
+	wantRule(t, carried.CanResolve(fk, bob), ErrFork, "FR-8")
+	wantRule(t, carried.CanResolve(fk, w.accts["carol"].id), ErrFork, "FR-8")
 }
 
 // TestVaultForkRollback (FR-6, VL-10): the server rolled the log back to the prefix; a resolution at the abandoned
@@ -379,6 +396,9 @@ func TestOrgFork(t *testing.T) {
 	if c := o.Carry(fk); len(c) != 1 || c[0].Account != carol || c[0].Role != "" {
 		t.Fatalf("carry %+v", c)
 	}
+	// Before signing: an admin may resolve, carol (reduced by A) not.
+	ok0(t, o.CanResolve(fk, w.accts["alice"].id))
+	wantRule(t, o.CanResolve(fk, carol), ErrFork, "FR-8")
 }
 
 // TestDivergence (FR-6): where a copy leaves a served log, and the forks it cannot compare.

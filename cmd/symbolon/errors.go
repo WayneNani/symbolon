@@ -33,6 +33,8 @@ var hints = []struct {
 	{account.ErrCode, "the recovery code is not valid for this account"},
 	{sync.ErrDeclined, "cancelled"},
 	{account.ErrUnacknowledged, "another device changed the account at the same time; run the command again"},
+	{sync.ErrSequence, "lost a race: another device changed the same data at the same time (for an item: changed or " +
+		"purged it); nothing was written, run the command again"},
 	{tuf.ErrRollback, "SECURITY: the update mirror serves metadata older than this installation already trusts"},
 	{tuf.ErrExpired, "the update metadata has expired: the mirror is stale or withholds updates (freeze), or the clock is wrong"},
 	{tuf.ErrSignature, "SECURITY: update metadata without the required signatures"},

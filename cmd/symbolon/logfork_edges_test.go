@@ -168,7 +168,11 @@ func TestOrgForkRoleCarry(t *testing.T) {
 		w.srv = snap
 		a.must("y\n", "org", "role", "family", "carol", "member")
 		before := a.must("", "org", "members", "family")
-		c.fail("unauthorised signer", "y\n", "org", "fork", fam, "resolve")
+		// refused before the user is asked: carol is no admin at the head of the server's branch (FR-8)
+		if r := c.fail("cannot resolve the fork", "y\n", "org", "fork", fam, "resolve"); strings.Contains(r.out,
+			"Keep the server's branch") {
+			t.Fatalf("asked before the authorisation was checked:\n%s", r.out)
+		}
 		if after := a.must("", "org", "members", "family"); after != before {
 			t.Fatalf("the refused resolution changed the org:\n%s\n%s", before, after)
 		}

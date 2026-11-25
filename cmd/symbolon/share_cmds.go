@@ -725,6 +725,11 @@ func shareCmd(ctx context.Context, e *env, name string, args []string) error {
 		fmt.Fprintf(x.e.stdout, "Shared %s with %d member(s) of %s (%s).\n", pos[0], len(granted), tg.description, role)
 		return nil
 	}
+	if r, _ := x.eng.VaultLog(v).RoleAt(tg.account, x.eng.VaultLog(v).Head()); r != logs.RoleNone {
+		// VL-3: an active principal is not granted twice; a role change (set-role) is not offered by the CLI.
+		return cliError(fmt.Sprintf("%s already holds %s in %s; to change the role, unshare (which rotates the "+
+			"vault key) and share again", *with, r, pos[0]))
+	}
 	if err := x.eng.Grant(ctx, x.d, v, []sync.Share{{Account: tg.account, Role: role, Until: until}}); err != nil {
 		return x.keyChange(ctx, tg.account, err)
 	}

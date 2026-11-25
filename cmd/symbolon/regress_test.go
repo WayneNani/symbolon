@@ -131,3 +131,17 @@ func TestOffboardRotationList(t *testing.T) {
 		t.Fatalf("the rotation list was recorded twice:\n%s", out)
 	}
 }
+
+// TestShareExistingMember (VL-3): sharing a vault with an account that already holds a role in it is refused with a
+// clear message before anything is signed; the CLI offers no role change in place.
+func TestShareExistingMember(t *testing.T) {
+	t.Parallel()
+	tm, _ := opsTeam(t)
+	a := tm.a
+	a.must("", "share", "ops", "--with", "dave")
+	before := a.must("", "org", "access", "team")
+	a.fail("dave already holds read in ops", "", "share", "ops", "--with", "dave", "--role", "write")
+	if after := a.must("", "org", "access", "team"); after != before {
+		t.Fatalf("a refused share changed the vault:\n%s\n%s", before, after)
+	}
+}

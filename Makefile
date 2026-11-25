@@ -8,11 +8,14 @@ STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
 .PHONY: test race cover condcov fuzz vet vuln check cover-server generate-api
 
+# cmd/symbolon takes about 10 minutes under -race on a loaded machine: longer than go test's default of 10.
+TEST_TIMEOUT := 30m
+
 test:
-	nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 ./...
+	nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -count=1 ./...
 
 race:
-	nice -n 10 go test $(GOFLAGS_LOCAL) -race -count=1 ./...
+	nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 ./...
 
 # Statement coverage gate: 100 % for strict packages, 95 % for the rest of core (spec/review-draft0.md C1).
 cover:

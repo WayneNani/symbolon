@@ -286,6 +286,8 @@ label used by two constructions below is listed with both.
 | `safety-number` | hash | safety number (§11) |
 | `safety-number-digits` | HKDF info | safety number digits (§11) |
 | `prf` | WebAuthn PRF input prefix | passkey authorities (02 §3.2) |
+| `unlock` | WebAuthn PRF input prefix | security-key unlock of the desktop app (07 KS-9) |
+| `security-key-unlock` | HKDF info | key `K_unlock` of the security-key unlock (07 KS-9) |
 | `device-kek` | HKDF info | device and machine KEK (02 §7) |
 | `pairing` | HKDF info | pairing key `K_p` (05 §3) |
 | `pairing-id` | HKDF info | pairing rendezvous id (05 §3) |
@@ -315,6 +317,7 @@ label used by two constructions below is listed with both.
 | `wrap/ik` | Wrap | item key under TK (04 §1) |
 | `wrap/att` | Wrap | attachment key under IK (04 §4) |
 | `wrap/state-key` | Wrap | client-state key under the device KEK (07 §3) |
+| `wrap/platform-secret` | Wrap | platform secret under `K_unlock` (07 KS-9) |
 | `wrap/request-sk` | Wrap | request-link state (private key, target vault, terms, form) under AK (18 §5) |
 | `client-state` | CAEAD | persistent client state (07 §3) |
 | `secrets-cache` | CAEAD | machine secrets cache metadata (07 §6) |

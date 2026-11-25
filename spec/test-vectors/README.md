@@ -21,7 +21,8 @@ breaks exactly one rule and names it.
 | `safety-number.json` | Safety numbers (01 §11) | order independence (positive) | 0 |
 | `fingerprint.json` | Fingerprints (01 §11) | – | 0 |
 | `cbor.json` | Deterministic CBOR of all signed structures (01 §12) | non-canonical encodings, unknown keys, non-NFC text, duplicate keys | 0 |
-| `prf.json` | PRF input and `hmac-secret` salt (02 §3.2), authority binding (02 §3.4) | wrong account in `bind` | 1 |
+| `prf.json` | PRF input and `hmac-secret` salt (02 §3.2, PK-2), derived seed and kid, authority binding (02 §3.4); input, salt, `K_unlock` and wrap of the desktop's security-key unlock (07 KS-9) | wrong account in `bind`, wrong genesis in `bind`, unlock wrap under another credential | 2 |
+| `ctap.json` | CTAP2 PIN/UV auth protocols 1 and 2 (05 SK-8, CTAP 2.1 §6.5.6, §6.5.7): shared secret from fixed P-256 keys, encrypt, decrypt, authenticate, `pinHashEnc`, the `hmac-secret` round trip | modified ciphertext tag, tag of the other protocol, truncated tag, peer point off the curve, ciphertext not a multiple of the block size | 2 |
 | `pairing.json` | Pairing derivations and MACs (05 §3), confirmation (05 §3.1) | each MAC field changed | 1 |
 | `log-account.json` | Account-log replay (03 §4) | each AL rule and each LV rule violated once | 1 |
 | `log-vault.json` | Vault-log replay (03 §5) | each VL rule violated once | 1 (personal), 2 |

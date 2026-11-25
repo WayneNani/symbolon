@@ -2,6 +2,15 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-11-25 (AP 2.3 Passkey-Anmeldung mit Security-Keys)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| CTAP2-Client | **Eigene CTAP2-Implementierung in reinem Go** (`internal/ctap`: CTAPHID über `/dev/hidraw`, CBOR-Befehle, PIN/UV-Protokolle 1 und 2, `hmac-secret`) statt `libfido2` über cgo | `libfido2` brächte C-Code mit `libcbor`, OpenSSL und `libudev` in die CLI, cgo im Build, keine statische Binärdatei und eigene Container. Was Symbolon braucht (Registrieren, Assertion, PIN-Token, `hmac-secret`), sind etwa 1500 Zeilen Go ohne neue Abhängigkeit; die Antworten des Schlüssels werden speichersicher und mit Grenzen geparst und gefuzzt; die Kryptografie liegt in `core/crypto` mit Testvektoren. Nur USB unter Linux; macOS und Windows nehmen ihre Plattform-APIs (OI-230) | 9.4, 9.5, spec 05 §2.1 |
+| Origin nativer Clients | `clientDataJSON` mit Origin **`https://symbolon.tools`** | Ein nativer Client behauptet seine Origin selbst, sie trägt keine Sicherheit; die Bindung leistet die RP-ID im Schlüssel. Derselbe Wert wie bei AuthenticationServices mit Associated Domain, keine Zusatz-Konfiguration am Server, und keine Webseite erzeugt ihn, weil die Domain kein HTML ausliefert | 9.5, spec 05 SK-1 |
+| Login-Challenge prüfen | Der Server gibt die Nonce der WebAuthn-Anmeldung mit aus; der Client rechnet die Challenge nach | Alle Server teilen die RP-ID; ohne Prüfung könnte ein Server, auf den man hereinfällt, die Challenge eines anderen Servers für seinen eigenen Sitzungsschlüssel weiterreichen | spec 05 SK-7, SV-3 |
+| Desktop entsperren | Alternative zum Secret-Service-Dialog: eigener, nicht auffindbarer Credential auf dem Security-Key, `hmac-secret` umhüllt das Plattformgeheimnis im Geräte-Datensatz; keine Autorität, der Server erfährt nichts | Trennung von Konto-Passkey und lokalem Entsperren; der Secret-Service-Weg bleibt als Rückfall | 9.3, spec 07 KS-9 |
+
 ## 2026-11-24 (AP 3.9 Anfrage-Links)
 
 | Thema | Entscheidung | Begründung | Konzept |

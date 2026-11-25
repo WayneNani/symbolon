@@ -31,9 +31,118 @@ error codes) come with the server work packages. Every flow names the rules it r
   authority (AK-3) and checks `ak_commit` (AK-2). It creates its own device authority and appends `add-authority`
   signed by the passkey authority. The device is **unconfirmed** until §3.1 completes (AL-12, 07 §4). All other
   devices are notified (AL-11).
-- **CLI:** a FIDO2 security key with `hmac-secret` over CTAP2 (`libfido2`, salt per PK-2) works like a PRF passkey
-  (and the device is unconfirmed in the same way). Without a security key the CLI is paired (§3). There is no browser
-  hand-off.
+- **CLI (and the desktop app on Linux):** a FIDO2 security key with `hmac-secret` over CTAP2 (§2.1, salt per PK-2)
+  works like a PRF passkey (and the device is unconfirmed in the same way). Without a security key the CLI is paired
+  (§3). There is no browser hand-off.
+
+### 2.1 Security keys over CTAP2 (native clients without a browser, AP 2.3)
+
+Clients that have no platform passkey API with PRF (the CLI on every system, the desktop app on Linux) talk to a FIDO2
+security key directly: CTAP 2.0/2.1 over USB HID (CTAPHID). The client takes the role that a browser plays for a web
+page: it builds the client data, chooses the RP ID, runs user verification and evaluates `hmac-secret`. macOS and
+Windows use their platform APIs instead (AuthenticationServices, `webauthn.dll`; OI-230); NFC, BLE and hybrid
+transports are not supported (OI-231).
+
+- SK-1 (RP ID and client data): the RP ID is the constant `symbolon.tools` (02 §13) in the client's code, never a
+  value from the server or the user. Options whose `rp.id` (creation) or `rpId` (request) is present and differs are
+  refused before the authenticator is touched. The client data is the JSON object
+  `{"type":"webauthn.create"|"webauthn.get","challenge":base64url(challenge),"origin":"https://symbolon.tools","crossOrigin":false}`
+  with exactly these members in this order, no whitespace; `clientDataHash = SHA-256(clientDataJSON)`.
+  **Origin of native clients:** `https://symbolon.tools`, the web origin of the RP ID. A native client asserts its
+  own origin, so the value carries no security weight; it is the value AuthenticationServices reports for apps with
+  an associated domain, it needs no extra server configuration (the server's default origin list, 02 §13) and no web
+  page produces it, because the domain serves no HTML. The binding that matters is the RP ID: the authenticator
+  scopes every credential to `rpIdHash = SHA-256("symbolon.tools")`, and the server checks that hash (SV-3).
+- SK-2 (transport): the client finds authenticators as HID devices whose report descriptor declares usage page
+  `0xF1D0`, usage `0x01` (Linux: `/sys/class/hidraw/*/device/report_descriptor`, `/dev/hidraw*`). It allocates a
+  channel with `CTAPHID_INIT` and a random 8-byte nonce (a response with another nonce is ignored), sends CTAP2
+  commands with `CTAPHID_CBOR`, follows `KEEPALIVE` (status `UPNEEDED` → the UI asks for a touch), sends
+  `CTAPHID_CANCEL` when the user aborts and gives up after 60 s without an answer. The authenticator is not trusted to
+  be well-formed: a message is at most 7609 bytes and is reassembled only from packets of its channel in sequence;
+  every response is decoded with size and nesting limits, duplicate map keys are refused, unknown keys are ignored
+  (CTAP extensibility), and nothing panics (fuzz targets for the HID framing, the report descriptor, CBOR responses
+  and authenticator data).
+- SK-3 (authenticator data): the client checks in every response it uses: `rpIdHash` equals SHA-256 of the RP ID;
+  flags UP and UV are set (SK-5); for a registration AT is set and the attested credential id has 1…1023 bytes; the
+  `hmac-secret` output is present when it was requested. A response that fails a check is discarded and the operation
+  stops.
+- SK-4 (registration, `symbolon passkey add`): on an active, confirmed device (UC-2):
+  1. choose the authority id (02 §3.2) and call `BeginWebAuthnRegistration(authority)`;
+  2. check the options (SK-1; challenge of 16…64 bytes; user id of 1…64 bytes) and call `authenticatorMakeCredential`
+     with the server's challenge in the client data, the server's user, the algorithms ES256 and EdDSA in the
+     server's order (others are dropped), the server's exclusion list, `options = {rk: false}`, the extension
+     `hmac-secret: true` and user verification (SK-5). Credentials are not discoverable: the server lists them at
+     sign-in (SV-3), so they take no slot on the key;
+  3. replace the attestation by `none` (format `"none"`, empty statement, AAGUID set to zero) as a browser does for
+     `attestation: "none"`: the server does not judge authenticators and learns no model;
+  4. PK-3: one `authenticatorGetAssertion` with `allowList = [new credential]` and `hmac-secret` with the salt of PK-2
+     yields `prf_out`; an authenticator without `hmac-secret` is refused (a login-only credential gives a native
+     client nothing);
+  5. `FinishWebAuthnRegistration` (the server verifies the attestation, its challenge and the origin of SK-1), then
+     `add-authority` of kind passkey with `bind` (AB-1), `credential_id` and `synced` = the BE flag of the
+     authenticator data. If the entry cannot be appended, the client calls `RevokeAuthority` for the chosen id, which
+     removes the credential at the server again.
+- SK-5 (user presence and verification): every ceremony that yields a signature or a PRF output runs with user
+  presence (a touch) and user verification. The client uses the authenticator's built-in verification when
+  `authenticatorGetInfo` reports `uv: true` (option `uv` of the command), else a `pinUvAuthToken` obtained with the PIN
+  (`clientPin: true`; subcommand `getPinUvAuthTokenUsingPinWithPermissions` with permission `mc` or `ga` and the RP ID
+  when the authenticator reports `pinUvAuthToken: true`, else `getPinToken`), PIN/UV auth protocol 2 when offered,
+  else 1. An authenticator with neither is refused (the user sets a PIN with the vendor's tool first). UV is also
+  needed for correctness: `hmac-secret` uses another per-credential secret with UV than without (CTAP 2.1 §12.5), so
+  the same credential without UV would derive another authority and stop at PK-4.
+- SK-6 (PIN): the PIN is read without echo (CLI) or in the app's own dialog (desktop), normalised to NFC and must have
+  at least 4 code points and at most 63 bytes (CTAP 2.1 §6.5.1). It leaves the client only as `pinHashEnc = encrypt(shared, LEFT(SHA-256(PIN), 16))` under a fresh ECDH
+  key agreement with the authenticator (`getKeyAgreement` before every token); the client keeps only the 16-byte hash
+  for the duration of one command (a registration needs two tokens, because a token loses its permissions after a
+  ceremony with user presence) and overwrites it afterwards. It is never stored, logged or sent to the server. The
+  client shows the remaining retries (`getPINRetries`); after `PIN_INVALID` it asks again; `PIN_BLOCKED` and
+  `PIN_AUTH_BLOCKED` stop with a message. The client never sets, changes or resets a PIN or the key.
+- SK-7 (sign-in and unlock on a new device, `symbolon unlock --key`): with an empty data directory:
+  1. `ResolveAccount(handle)`; generate the session key (SV-1); `BeginWebAuthnLogin(account, session_key)` returns
+     the options, the credential list (credential id → authority id) and the server nonce;
+  2. the client recomputes `challenge = H(LABEL("webauthn-login") ‖ nonce ‖ session_key)` and refuses options with
+     another challenge (SV-3: the assertion must certify the client's own session key, see SK-9);
+  3. candidates are the allowed credentials that the server lists with an authority id (PRF passkeys); for each
+     connected key a silent probe (`getAssertion` with `up: false`, no UV, no extension, `allowList` = the
+     candidates in chunks of the key's `maxCredentialCountInList`) finds the credential that key holds. The probe's
+     signature is discarded and nothing of it is sent;
+  4. `getAssertion` on that key with `allowList = [credential]`, user presence and verification (SK-5) and
+     `hmac-secret` with the salt of PK-2 for the authority id the server listed yields the assertion and `prf_out`;
+  5. the client sends the assertion as a `PublicKeyCredential` JSON (`id`, `rawId`, `type`, `response` with
+     `clientDataJSON`, `authenticatorData`, `signature` and, if the key returned one, `userHandle`;
+     `clientExtensionResults: {}`) to `FinishWebAuthnLogin` and gets a session;
+  6. with that session it fetches the account log and the envelopes of the authority's kid, validates the log and
+     requires an active passkey authority with that id whose `credential_id` is the credential used (LC-2), then
+     derives the authority (PK-4), checks `bind` (AB-2), opens the AK envelope (AK-3) and joins as an unconfirmed
+     device signed by the passkey authority (§2, AL-12). The CLI records `joined = "passkey"` (a security key is a PRF
+     passkey); head confirmation follows (§3.1).
+- SK-8 (hmac-secret): the extension input is `{1: keyAgreement, 2: saltEnc, 3: saltAuth, 4: protocol}` with
+  `saltEnc = encrypt(shared, salt)` (one salt of 32 bytes, PK-2) and `saltAuth = authenticate(shared, saltEnc)`; the
+  output is `decrypt(shared, output)` and must be 32 bytes. The PIN/UV auth protocols (CTAP 2.1 §6.5.6, §6.5.7) are
+  implemented in `core/crypto` (`ctap.go`): protocol 1 with `shared = SHA-256(Z)`, AES-256-CBC with a zero IV and a
+  16-byte HMAC-SHA-256 tag; protocol 2 with `shared = HKDF(Z, 32 zero bytes, "CTAP2 HMAC key", 32) ‖ HKDF(Z, 32 zero
+  bytes, "CTAP2 AES key", 32)`, AES-256-CBC with a random IV prepended and the full 32-byte tag. Test vectors:
+  `ctap.json` (both protocols, `hmac-secret` round trip) and `prf.json` (PRF input, salt, seed, kid, `bind`).
+- SK-9 (threat model):
+  - **Malicious server.** It never sees `prf_out` (`clientExtensionResults` stays empty; the server refuses responses
+    with PRF results anyway, SV-3). It chooses the challenge, the credential list and the authority ids: a wrong
+    authority id yields another salt and another derived kid (PK-4 stops), a fake account fails `bind` (AB-2), an
+    old or forked log leaves the device unconfirmed (§3.1). It cannot use a key without the device: every assertion
+    and every PRF output needs the physical key, a touch and the PIN or the built-in verification.
+  - **Relay.** Every Symbolon server shares the RP ID, so a server the user is tricked into using (a mistyped or
+    phishing URL) could pass another server's login challenge through. Step 2 of SK-7 makes the assertion certify
+    only the client's own session key: a relayed challenge bound to the relayer's key is refused, and a session bound
+    to the client's key is useless to the relayer (SV-8). The PRF output never leaves the client. Against web pages
+    the RP ID binding holds as for every passkey: a page of another domain gets no assertion for `symbolon.tools`.
+  - **Phishing resistance.** The RP ID is fixed in the client, so neither a server nor a prompt can talk the user
+    into another one, and there is no browser hand-off in which a page could request the credential.
+  - **Local processes and devices.** Another process of the same user can open `/dev/hidraw*` as well and ask the
+    key; it still needs the touch and the PIN, so it is the compromised endpoint of 00. A USB device that pretends to
+    be an authenticator can answer anything: a wrong PRF output stops at PK-4, malformed answers at SK-2/SK-3; it
+    learns `LEFT(SHA-256(PIN), 16)` like any CTAP authenticator the user gives the PIN to.
+- SK-10 (system access, Linux): the user needs read and write access to the key's `/dev/hidraw*` node; current
+  systemd grants it to the logged-in user for FIDO devices (`uaccess`), older systems need the vendor's udev rule.
+  The client does not run with extra privileges.
 
 ## 3. Device pairing (review C2)
 
@@ -766,8 +875,9 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   device certifies that device's session key (§4 step 7).
 - SV-3 (WebAuthn login): the WebAuthn challenge is `H(LABEL("webauthn-login") ‖ nonce ‖ session_key)` with a random
   32-byte server nonce, so the assertion (RP ID `symbolon.tools`, user verification required) certifies the session
-  key. Clients remove PRF results from `clientExtensionResults` before sending; the server refuses responses that
-  carry any.
+  key. The server returns the nonce with the options (`BeginWebAuthnLoginResponse.nonce`), so that a client can
+  recompute the challenge and refuse one that does not bind its own session key (SK-7). Clients remove PRF results
+  from `clientExtensionResults` before sending; the server refuses responses that carry any.
 - SV-4 (account creation): `CreateAccount` takes a single-use invite token issued by the operator. The challenge is
   `H(LABEL("invite") ‖ token)` (token as printed, UTF-8); the first device authority signs `SignIn` with its own id
   as `authority`.

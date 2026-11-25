@@ -790,7 +790,8 @@ Flutter bringen hier nichts, nur zusätzliche Lieferkette.
 Go, eine Binärdatei. Funktionen (Bedienung: `docs/cli.md`):
 - Konto: `init` (mit Recovery-Codes), Kopplung per eingetipptem Code (`pair`, `pair --accept`), `recover`,
   Kopf-Bestätigung (`confirm`), `devices` (Entfernen mit Rotation), `status`. Security-Key mit `hmac-secret` über
-  `libfido2` (RP-ID `symbolon.tools`) folgt; keine Übergabe an den Browser.
+  CTAP2 (eigene Go-Implementierung, RP-ID `symbolon.tools`): `passkey add`, `unlock --key`; keine Übergabe an den
+  Browser.
 - Einträge: `item add|get|list|edit|rm`, `totp`
 - Secrets: `vault create|list`, `run`, `read`, `inject`; Ändern über `item edit --vault`
 - Maschinen: `machine init|approve|accept|status`
@@ -806,7 +807,7 @@ Passkeys nutzen die RP-ID `symbolon.tools`.
 | macOS | Passkey mit PRF über AuthenticationServices (iCloud-Schlüsselbund oder Hardware-Key) | Secure Enclave | Erweiterung über die Desktop-App; Credential Provider Extension (Swift) |
 | iOS | Passkey mit PRF (iCloud-Schlüsselbund oder Hardware-Key über NFC/USB) | Secure Enclave | Credential Provider Extension |
 | Windows | Windows Hello bzw. `webauthn.dll`. PRF-Unterstützung prüfen, sonst Hardware-Key mit `hmac-secret` oder Kopplung | TPM | Erweiterung über die Desktop-App, Auto-Type ab Phase 4 |
-| Linux | **Kein Plattform-Passkey.** Hardware-Key mit `hmac-secret` über `libfido2`, oder Kopplung per Code mit Handy bzw. anderem Gerät | TPM (falls vorhanden), sonst Secret Service mit Rechner-PIN | Erweiterung über die Desktop-App, Auto-Type ab Phase 4 (X11 gut, Wayland eingeschränkt) |
+| Linux | **Kein Plattform-Passkey.** Hardware-Key mit `hmac-secret` über CTAP2 (USB, eigene Go-Implementierung), oder Kopplung per Code mit Handy bzw. anderem Gerät | TPM (falls vorhanden), sonst Secret Service mit Rechner-PIN | Erweiterung über die Desktop-App, Auto-Type ab Phase 4 (X11 gut, Wayland eingeschränkt) |
 | CLI (alle) | Security-Key mit `hmac-secret` oder Kopplung per Code | wie das Betriebssystem | – |
 | Android | Passkey mit PRF über Credential Manager (Google Password Manager oder Hardware-Key) | StrongBox bzw. Keystore | Credential-Manager-Provider, Autofill-Dienst |
 

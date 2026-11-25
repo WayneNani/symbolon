@@ -205,6 +205,25 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
 - KS-8 (local preferences): favourites are a device-local preference, not part of the item (no format change): a
   file `favorites` of the data directory holds `CAEAD(K_state, "client-state", {holder, file: "favorites",
   counter: 0}, CBOR [item id, …])` (CS-2), the ids sorted, at most 4096.
+- KS-9 (security-key unlock, Linux, AP 2.3): the user can unlock the app with a FIDO2 security key instead of the
+  Secret Service prompt. While unlocked, the app creates a **dedicated** credential on the key with the rules of 05
+  SK-1…SK-6 (RP ID `symbolon.tools`, not discoverable, `hmac-secret`, user verification; the client data carries a
+  random challenge, because no server checks this ceremony). The credential is not an authority, is not in the account
+  log and the server never learns of it. With `unlock_input = LABEL("unlock") ‖ authority_id` (the device authority)
+  the app evaluates `hmac-secret` with the salt of 02 PK-2 over `unlock_input`, derives
+  `K_unlock = HKDF(ikm = prf_out, salt = authority_id, info = LABEL("security-key-unlock"), L = 32)` and stores in the
+  device record `security_key = {credential: bytes, wrap: Wrap(K_unlock, "platform-secret", {authority,
+  credential: H(credential_id)}, platform_secret)}`. One key per device; enrolling again replaces it.
+- KS-10 (unlocking with the key): `getAssertion` over the stored credential with the same salt (touch and PIN or
+  built-in verification, SK-5, SK-6) → `K_unlock` → unwrap. A key that does not hold the credential, a reset key or a
+  wrong output fails the unwrap (`crypto.ErrAuth`, shown as "this security key does not unlock this device"); the
+  app then offers the Secret Service prompt. The rest of the unlock is KS-2 onwards with the unwrapped secret; the
+  idle lock and the lock events of KS-5 apply unchanged.
+- KS-11 (properties): the wrap is useless without the key and its user verification. The Secret Service copy stays,
+  so the device keeps `storage = "software"` (DV-2: the weaker of its two ways in); a malicious server learns nothing
+  of this credential. Removing the security-key unlock deletes `security_key` from the record; the credential stays
+  on the key (it takes no slot). The PIN travels from the app's dialog through the bindings to the Go side, which is
+  the process that already holds the decrypted vault while it is unlocked; it is not stored (SK-6).
 
 ### 2.5 Platform secret of the Android app (AP 3.4)
 

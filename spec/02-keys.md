@@ -80,9 +80,9 @@ seed      = HKDF(ikm = prf_out, salt = authority_id, info = LABEL("authority-see
 
 - PK-1: WebAuthn clients pass `prf_input` per credential (`evalByCredential`), after fetching the account's passkey
   authorities (credential id → authority id) from the server.
-- PK-2: CTAP2 clients that talk to a security key directly (CLI with `libfido2`) MUST use the `hmac-secret` salt
-  `SHA-256("WebAuthn PRF" ‖ 0x00 ‖ prf_input)`, so that the output equals the WebAuthn PRF output of the same
-  credential on every platform.
+- PK-2: CTAP2 clients that talk to a security key directly (CLI, desktop app on Linux; 05 §2.1) MUST use the
+  `hmac-secret` salt `SHA-256("WebAuthn PRF" ‖ 0x00 ‖ prf_input)`, so that the output equals the WebAuthn PRF output
+  of the same credential on every platform. They evaluate it with user verification (05 SK-5).
 - PK-3: if the authenticator returns no PRF output at registration (some platforms evaluate PRF only on `get`), the
   client performs one assertion immediately after registration. Without PRF output the credential is registered as a
   login-only credential (§3.5).
@@ -246,6 +246,7 @@ Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
 | `wrap/tk` | AK_e | `{account, ak_epoch: e, vault, epoch}` | TK | server (keyring) |
 | `wrap/ik` | TK_epoch | `{vault, item, rev, epoch, ik_kid}` | IK | in the item blob |
 | `wrap/att` | IK | `{vault, item, attachment}` | K_att | in the item plaintext (`AttachmentRef.key`) |
+| `wrap/platform-secret` | `K_unlock` (07 KS-9) | `{authority, credential: H(credential_id)}` | `platform_secret` (32 B) | device only (desktop record) |
 | `wrap/request-sk` | AK_e | `{account, ak_epoch: e, request}` | `CBOR{v: 1, sk: bytes(32), vault: id, terms: bytes, form: bytes}` (18 §5) | server (`RequestLinkService`) |
 | `authority-name` | AK_e | `{account, authority, epoch: e}` | NFC name | account log |
 | `credential-name` | AK_e | `{account, credential: H(credential_id), epoch: e}` | NFC name | account log |
@@ -277,7 +278,8 @@ Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
 - All passkeys use the RP ID `symbolon.tools`, independent of the self-hosted server's domain. The domain serves only
   `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` (DNSSEC, CAA); it serves **no HTML**.
 - Native apps and the desktop app use the platform passkey APIs with this RP ID (associated domains / Digital Asset
-  Links). The CLI uses FIDO2 security keys over CTAP2 (`hmac-secret`, PK-2) or pairing; there is no browser hand-off.
+  Links). The CLI uses FIDO2 security keys over CTAP2 (`hmac-secret`, PK-2, 05 §2.1) or pairing; there is no browser
+  hand-off. Native CTAP2 clients send the client data with the origin `https://symbolon.tools` (05 SK-1).
 - Each self-hosted server verifies assertions for `rpIdHash = SHA-256("symbolon.tools")` with the stored credential
   public key and the allowed origins (`https://symbolon.tools`, the Android signing-certificate origins of official
   builds). Server authentication is an access-control layer, not part of the confidentiality argument.

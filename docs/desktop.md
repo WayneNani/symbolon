@@ -201,7 +201,7 @@ Unter „Geräte“ entfernt die App ein anderes Gerät des Kontos (wie `symbolo
 Tresore einen neuen Schlüssel bekommen oder neu verankert werden und wie viele Einträge das Gerät lesen konnte, und
 dreht nach der Bestätigung die Kontoschlüssel, sperrt das Gerät beim Server und verankert alle Tresore und
 Org-Logs neu. Bricht der Upload ab, sperrt sich die App; das nächste Entsperren schließt die Rotation aus dem Journal
-ab. Neue Wiederherstellungscodes legt vorerst die CLI an.
+ab. Neue Wiederherstellungscodes kann noch keiner der Clients anlegen, auch die CLI nicht (OI-75).
 
 ## Verlauf (OI-61)
 

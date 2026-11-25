@@ -1,6 +1,6 @@
 # Symbolon im Terminal (`symbolon`)
 
-Stand: Phase 1 (AP 1.4–1.6), Teilen (AP 2.5), Freigabe-Links (AP 2.7), Gesundheit (AP 2.8), Datenexport, Konto löschen und Audit (AP 2.9). Bei Widersprüchen gilt `spec/`. Der Client
+Stand: Phasen 1–4 (alle Befehle von `symbolon`; Überblick für Nutzer in [handbuch.md](handbuch.md)). Bei Widersprüchen gilt `spec/`. Der Client
 behandelt den Server als Gegner: Alles, was der Server liefert, wird in `core/` geprüft, bevor es Zustand ändert
 (Rollback, Fork, fremde Schlüssel, zurückgehaltene Daten). Meldungen, die mit `SECURITY:` beginnen, bedeuten genau
 das: Der Server hat etwas vorgelegt, das nicht zu dem passt, was dieses Gerät schon gesehen hat. Dann nicht
@@ -224,7 +224,7 @@ symbolon vault audit home [--limit 50]                     # Abrufe eines Tresor
   mit der aktuellen Revision jedes Eintrags (ohne gelöschte), dazu die Metadaten, die der Server über das Konto
   hält (`server_data`, EX-1: Autoritäten, Sitzungen, Maschinen, Mitgliedschaften, Freigabe-Links, die eigenen
   Abrufe). Format `symbolon-export` Version 1 als JSON; TOTP-Secrets in Base32, Passkey-Schlüssel in Base64url,
-  Anhänge nur mit Name, Typ und Länge (Inhalte folgen mit AP 2.6). Verschlüsselt wird mit einem frischen
+  Anhänge nur mit Name, Typ und Länge (Inhalte: OI-57). Verschlüsselt wird mit einem frischen
   **Export-Code** (Format wie die Recovery-Codes, 130 Bit), der nur einmal angezeigt und nirgends gespeichert
   wird; ohne ihn ist die Datei nicht zu öffnen. Ein selbst gewähltes Passwort gibt es bewusst nicht: Dafür bräuchte
   es eine speicherharte Schlüsselableitung, die die zugelassenen Primitive nicht enthalten. Dateien werden mit 0600
@@ -876,12 +876,13 @@ in Pfaden ohne Schreibrecht (Paketmanager) werden nicht angefasst. Mirrors: `SYM
 Die CLI bekommt keine Pings: Sie synchronisiert bei jedem Befehl (der SSH-Agent alle 5 Minuten), ein „es gibt
 Neues“ brächte ihr nichts. Benachrichtigungen ohne Inhalt gibt es nur in den Handy-Apps (`docs/android.md`).
 
-## Grenzen in Phase 1
+## Grenzen
 
 - **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft; Kopplung und Maschinen laufen
   auch gegen den echten Server (`core/client`, Ende-zu-Ende-Tests in `server/internal/e2e`, auch fürs Teilen).
-- **Teilen:** Admins einer Organisation (Quorum) und Gruppen-Manager gibt es noch nicht (OI-43); Maschinen nur in
-  Tresoren, in die allein der Eigentümer schreibt (OI-42).
+- **Recovery-Codes:** Nach `init` lässt sich kein neuer Satz anlegen (OI-75); einen verlorenen Code entfernt
+  `devices rm`.
+- **Teilen:** Maschinen nur in Tresoren, in die allein der Eigentümer schreibt (OI-42).
 - **Schlüsselspeicher:** siehe oben. Security-Keys melden ein Gerät an (`unlock --key`), schützen aber nicht das
   Plattformgeheimnis der CLI; Security-Keys nur über USB unter Linux (NFC, BLE, hybrid: OI-231).
 - **Fork des Konto-Logs:** siehe [Fork des Konto-Logs](#fork-des-konto-logs-03-fr-4-fr-5). Eine Auflösung mit
@@ -893,4 +894,4 @@ Neues“ brächte ihr nichts. Benachrichtigungen ohne Inhalt gibt es nur in den 
   unverankert und die Meldung nennt ihn (mögliche Fälschung durch die entfernte Autorität). Maschinen erhalten den
   neuen Schlüssel ebenfalls; Maschinen entziehen (`revoke` im Tresor-Log, `RevokeMachine`) bietet die CLI noch nicht
   an.
-- Kein Import, keine Zwischenablage (AP 1.5, später). Export siehe oben (AP 2.9).
+- Keine Zwischenablage (die Desktop-App hat eine mit Ablauf).

@@ -464,6 +464,27 @@ symbolon machine status
   sagt das auf stderr. Danach schlägt sie fehl, ohne etwas auszugeben. Antwortet der Server mit älteren Daten als im
   Cache, ist das ein Rollback und ebenfalls ein Fehler: Ein Angriff ist kein Ausfall.
 
+## Broker im CI-Job (spec/22 §7)
+
+Im Job einer CI-Plattform tauscht `symbolon broker` das OIDC-ID-Token des Jobs bei `symbolon-broker` gegen
+kurzlebige Zugangsdaten (Einrichtung des Brokers: [broker.md](broker.md)). Der Job braucht kein Konto und kein
+Datenverzeichnis.
+
+```sh
+symbolon broker run    --url https://broker.example.org --role deploy-web --ssh "$RUNNER_TEMP/ssh" -- ./deploy.sh
+symbolon broker export --url https://broker.example.org --role migrate-app [--env-file DATEI]
+```
+
+- Das Token kommt aus `ACTIONS_ID_TOKEN_REQUEST_URL`/`ACTIONS_ID_TOKEN_REQUEST_TOKEN` (GitHub: `permissions:
+  id-token: write`, Forgejo: `enable-openid-connect: true`); die Audience ist die Broker-URL (`--audience`).
+- `run` setzt die Werte nur in der Umgebung des Befehls (sie ersetzen geerbte Variablen gleichen Namens), `export`
+  hängt sie an `$GITHUB_ENV` an und maskiert sie vorher (`::add-mask::`). Postgres-Nutzer kommen als `PGHOST`,
+  `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE`.
+- `--ssh DIR` erzeugt einen Ed25519-Schlüssel nur für diesen Job und legt `id_ed25519` und `id_ed25519-cert.pub` in
+  `DIR` ab (0600); der Broker sieht nur den öffentlichen Schlüssel.
+- `--ca` nennt das CA-Zertifikat des Brokers (sonst die System-CAs). Nur HTTPS, keine Weiterleitungen; Namen wie
+  `PATH`, `LD_*`, `GIT_*`, `SSH_*` oder `GITHUB_*` lehnt der Job ab, auch wenn ein Broker sie schickt.
+
 ## Teilen: Familie und Team (05 §8, §9)
 
 Geteilt wird über eine **Organisation** (Familie, Team). Der Server zeigt einem Konto ein anderes nur, wenn beide in

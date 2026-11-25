@@ -1,0 +1,11 @@
+# Build context of packaging/broker/Containerfile: only what symbolon-broker is built from.
+*
+!go.mod
+!go.sum
+!core/
+!api/gen/
+!internal/broker/
+!cmd/symbolon-broker/
+!scripts/build-release.sh
+**/*_test.go
+**/testdata/

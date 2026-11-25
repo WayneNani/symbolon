@@ -1,0 +1,33 @@
+# symbolon-broker image (spec/22-broker.md, AP 4.1, docs/broker.md): symbolon-broker on distroless/static (CA
+# certificates for the Symbolon server, the CI platforms' key sets and Postgres, /etc/passwd with uid 65532), nothing
+# else: no shell, no CLI. Runs as 65532:65532 with a read-only root file system; the deployment mounts the
+# configuration, the TLS files, the machine directory (written by `symbolon machine init` on the broker host) and the
+# directory of the audit log. The recommended deployment is the bare binary under systemd on a VM of its own
+# (packaging/broker/symbolon-broker.service); the image is for hosts that run everything as containers.
+#
+# Build from the repository root (the build context is limited by the ignore file next to this one):
+#   podman build --ignorefile packaging/broker/symbolon-broker.dockerignore \
+#     -f packaging/broker/Containerfile -t symbolon-broker .
+# or: make image-broker
+#
+# Same base images, pins and reproducibility notes as server/deploy/Containerfile.
+
+# golang:1.27.4-alpine3.24, multi-arch index digest
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" scripts/build-release.sh /out cmd/symbolon-broker
+
+FROM scratch AS binaries
+COPY --from=build /out/ /
+
+# distroless/static-debian13:nonroot, multi-arch index digest
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931
+COPY --from=build /out/symbolon-broker /usr/local/bin/
+USER 65532:65532
+EXPOSE 8443
+ENTRYPOINT ["/usr/local/bin/symbolon-broker", "-config", "/etc/symbolon-broker/broker.json"]

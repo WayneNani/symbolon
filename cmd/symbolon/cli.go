@@ -163,6 +163,7 @@ func commands() map[string]command {
 		"read":         {cmdRead, "read symbolon://<vault>/<item>[/<field>]: print one secret"},
 		"inject":       {cmdInject, "inject -i template -o file: fill symbolon:// references into a file (0600)"},
 		"machine":      {cmdMachine, "machine init|approve|accept|status"},
+		"broker":       {cmdBroker, "broker run|export --url URL --role R: credentials from symbolon-broker in a CI job"},
 		"share-link":   {cmdShareLink, "share-link create|list|revoke: links for people outside the instance"},
 		"request-link": {cmdRequestLink, requestLinkUsage + ": people outside the instance send you a secret"},
 		"account":      {cmdAccount, "account export|delete: export everything, delete the account (GDPR)"},
@@ -225,7 +226,7 @@ func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
 	for _, name := range []string{"init", "pair", "confirm", "recover", "unlock", "passkey", "devices", "status", "fork", "item", "trash", "totp",
-		"vault", "run", "read", "inject", "machine", "share-link", "request-link", "account", "health", "ssh-key", "ssh-agent",
+		"vault", "run", "read", "inject", "machine", "broker", "share-link", "request-link", "account", "health", "ssh-key", "ssh-agent",
 		"ssh", "import", "export", "update", "version"} {
 		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)
 	}

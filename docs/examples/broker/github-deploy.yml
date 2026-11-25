@@ -1,0 +1,43 @@
+# Example (docs/broker.md): a GitHub Actions job that deploys with short-lived credentials from symbolon-broker.
+# The job holds no long-lived secret: GitHub signs an ID token for it (permissions: id-token: write), the broker
+# checks it against the role "deploy-web" of its policy (repository, ref, environment) and returns a static secret
+# and an SSH certificate valid for ten minutes.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The symbolon CLI of a verified release (docs/release.md: SHA256SUMS signed with the release key). The
+      # version and the checksum are pinned here; the broker's CA is part of the repository.
+      - name: Install symbolon
+        env:
+          SYMBOLON_VERSION: "1.0.0"
+          SYMBOLON_SHA256: "0000000000000000000000000000000000000000000000000000000000000000"
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/symbolon" \
+            "https://releases.example.org/symbolon/v${SYMBOLON_VERSION}/symbolon-linux-amd64"
+          echo "${SYMBOLON_SHA256}  $RUNNER_TEMP/symbolon" | sha256sum -c -
+          chmod 0755 "$RUNNER_TEMP/symbolon"
+
+      # `run` keeps the credentials in the deploy script's environment only; the SSH key never leaves the job.
+      - name: Deploy
+        env:
+          BROKER_URL: https://broker.example.org
+        run: |
+          "$RUNNER_TEMP/symbolon" broker run --url "$BROKER_URL" --role deploy-web \
+            --ca deploy/broker-ca.pem --ssh "$RUNNER_TEMP/ssh" -- \
+            ssh -i "$RUNNER_TEMP/ssh/id_ed25519" deploy@web-01.example.org

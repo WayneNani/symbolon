@@ -35,6 +35,7 @@ specification in `spec/`.
 | `internal/pwned` | Client of the Pwned Passwords range API (spec/10 §5.1, HE-16, HE-17), shared by the CLI and the desktop app: one host over HTTPS, no proxy, no redirects, only the prefix (gobco ≥ 95 %) |
 | `internal/ctap` | CTAP2 client of the native clients (spec/05 §2.1): CTAPHID over hidraw (Linux), FIDO report descriptors, the CTAP2 commands with limits on everything the key sends, user verification with built-in UV or a PIN token (protocols 1 and 2; primitives in `core/crypto/ctap.go`), registration and assertion with `hmac-secret`, the WebAuthn client data and responses for RP ID `symbolon.tools`; pure Go instead of `libfido2` (docs/entscheidungen.md); `internal/ctap/hidraw` opens the keys under `/dev/hidraw*` (Linux, the only platform code); `internal/ctap/ctaptest` is the software security key of the tests (gobco ≥ 95 % for `internal/ctap`) |
 | `internal/eso`, `cmd/symbolon-eso` | Kubernetes provider (spec/21): a machine behind the External Secrets Operator's webhook provider: seed and writable state, the single endpoint with bearer token, allow-list and strict references, the machine source with cache fallback, TLS, loopback health (gobco ≥ 95 %); image and manifests in `packaging/kubernetes/` |
+| `internal/broker`, `cmd/symbolon-broker` | Broker (spec/22): a machine on a host of its own that exchanges OIDC ID tokens of CI jobs for short-lived credentials: the policy as a vault item, strict JWT/JWK verification (keys and signatures in `core/crypto/jose.go`), key sets, replay cache, claim matching, static secrets, SSH certificates (`core/crypto/sshcert.go`), the HTTPS endpoint with rate limits and the hash-chained audit log (gobco ≥ 95 %); `internal/broker/pgroles` creates and reaps dynamic Postgres users (the only pgx user outside `server/`, `make condcov-server`); `internal/broker/job` is the CI job's side (`symbolon broker run|export`); image and systemd unit in `packaging/broker/` |
 | `internal/nmhost` | Native-messaging host of the extension (`cmd/symbolon-nm`, spec/14 §2): framing with limits, schema check of both directions, relay to the app's socket (gobco ≥ 95 %) |
 | `core/client` | Connect client of the server: implements `sync.Transport`, sign-in and request proofs (spec/05 §17), TLS only |
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
@@ -51,7 +52,9 @@ specification in `spec/`.
 | `share/` | Recipient page of share links and submitter page of request links (own npm package with two entry points, development dependencies only, no runtime dependency; rules and reproducible build in spec/08 §6, §7 and spec/18 §8, `make share-page`, `make share-verify`; same supply-chain rules as `ui/`) |
 
 Everything outside `server/` is Apache-2.0, including `api/`. depguard keeps `server/` out of every import outside
-it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
+it, restricts `api/` and Connect to `core/client`, `server/` and commands, and pgx to `server/` and the broker's
+Postgres driver `internal/broker/pgroles` (spec/22 BR-24: the broker is a separate program that needs a database
+client; it links no server code).
 
 ## Attack surface
 
@@ -87,9 +90,9 @@ it, and restricts `api/` and Connect to `core/client`, `server/` and commands.
    ≥ 95 % per package, and every decision with two or more conditions has a test table marked
    `// MC/DC: <function>: <decision>` whose rows show, for each condition, a pair that differs only in that condition
    and flips the outcome (security-relevant decisions are better split into single conditions, as in the strict
-   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/ctap`, `internal/devicelayer`, `internal/eso`, `internal/keystore`, `internal/pwned`,
+   packages). Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/ctap`, `internal/devicelayer`, `internal/eso`, `internal/broker`, `internal/broker/job`, `internal/keystore`, `internal/pwned`,
    `internal/sshlocal`, `internal/vaultapp` and `mobile` ≥ 95 %) and `make condcov-server` (every
-   `server/` package except `internal/e2e` and `internal/testdb`, ≥ 95 %, against a real Postgres: it refuses to run
+   `server/` package except `internal/e2e` and `internal/testdb`, and `internal/broker/pgroles`, ≥ 95 %, against a real Postgres: it refuses to run
    without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). The 95 % is a floor, not a target: a package sitting
    exactly on it fails the gate with the next uncovered branch, so new code brings its error paths with it. The two
    largest server packages keep a margin of about three points (`server/internal/store` 211/214 = 98.6 %,

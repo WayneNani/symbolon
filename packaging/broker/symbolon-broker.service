@@ -1,0 +1,55 @@
+# symbolon-broker on a VM of its own (spec/22-broker.md §1.1, docs/broker.md). The machine directory
+# /var/lib/symbolon-broker was created on this host with
+#   SYMBOLON_HOME=/var/lib/symbolon-broker symbolon machine init ...   (then approve on an owner device, accept)
+# and belongs to the user symbolon-broker (mode 0700). The service reads it and writes the machine state; it appends
+# to the audit log and listens on 8443 (TLS) and on 127.0.0.1:8081 (health).
+
+[Unit]
+Description=Symbolon broker (short-lived credentials for CI jobs)
+Documentation=https://github.com/WayneNani/symbolon/blob/main/docs/broker.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=symbolon-broker
+Group=symbolon-broker
+ExecStart=/usr/local/bin/symbolon-broker -config /etc/symbolon-broker/broker.json
+Restart=on-failure
+RestartSec=5s
+
+StateDirectory=symbolon-broker
+StateDirectoryMode=0700
+LogsDirectory=symbolon-broker
+LogsDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,32 @@
+# Example (docs/broker.md): a Forgejo Actions job (.forgejo/workflows/migrate.yml) that runs database migrations
+# with a dynamic Postgres user from symbolon-broker. Forgejo issues the ID token when the job enables OpenID Connect;
+# the broker creates a user in the template role app_migrate that expires after 15 minutes and is dropped by the
+# broker's reaper. `export` writes PG* to the job's environment file for the following steps (with masks).
+name: migrate
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  migrate:
+    runs-on: docker
+    enable-openid-connect: true
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+
+      - name: Install symbolon
+        env:
+          SYMBOLON_VERSION: "1.0.0"
+          SYMBOLON_SHA256: "0000000000000000000000000000000000000000000000000000000000000000"
+        run: |
+          curl -fsSLo /usr/local/bin/symbolon \
+            "https://releases.example.org/symbolon/v${SYMBOLON_VERSION}/symbolon-linux-amd64"
+          echo "${SYMBOLON_SHA256}  /usr/local/bin/symbolon" | sha256sum -c -
+          chmod 0755 /usr/local/bin/symbolon
+
+      - name: Database user for this job
+        run: symbolon broker export --url https://broker.example.org --role migrate-app --ca ci/broker-ca.pem
+
+      - name: Migrate
+        run: ./scripts/migrate.sh   # reads PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD, PGSSLMODE

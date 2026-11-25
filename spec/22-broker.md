@@ -100,16 +100,18 @@ new Postgres admin password, dropping leftover roles with the prefix (BR-24).
 ## 3. The policy
 
 - BR-5 (source): the policy is the value (`machine.Secret.Value`) of one vault item named by the local configuration
-  (`policy`, a reference of BR-2), JSON of at most 256 KiB. Its integrity and its history come from the vault: only
-  writers of the vault (the owner's devices, MA-6) can change it, every revision is signed and kept (04 HI-1), and
-  the server can neither read nor forge it (BG2). A signed configuration file was rejected: it needs a second trust
-  anchor on the broker host, and an attacker with write access to that host has the machine key anyway (§1.1).
+  (`policy`, a reference of BR-2), JSON of at most 64 KiB (the field limit of 04 IT-1). Its integrity and its history
+  come from the vault: only writers of the vault (the owner's devices, MA-6) can change it, every revision is signed
+  and kept (04 HI-1), and the server can neither read nor forge it (BG2). A signed configuration file was rejected: it
+  needs a second trust anchor on the broker host, and an attacker with write access to that host has the machine key
+  anyway (§1.1).
 - BR-6 (refresh and age): the broker fetches the policy at start and every 60 s (configurable 10 s…1 h). It issues
-  only while it holds a valid policy that was fetched **live** at most `policy_max_age` ago (default 1 h, at most the
-  machine's cache TTL); after that every issuance is 503 until a live fetch succeeds. A policy served from the
-  machine cache keeps the age of its last live fetch. Consequence: an attacker who cuts the broker off the Symbolon
-  server delays a narrowing of the policy by at most `policy_max_age`; a server that answers but freezes the vault
-  delays it indefinitely (HD-9; stop the service or revoke the machine, BR-4).
+  only while it holds a valid policy that was fetched **live** at most `policy_max_age` ago (default 1 h, at least the
+  refresh interval, at most 30 days, the longest machine cache TTL); after that every issuance is 503 until a live
+  fetch succeeds. A policy served from the machine cache keeps the age of its last live fetch. Consequence: an
+  attacker who cuts the broker off the Symbolon server delays a narrowing of the policy by at most `policy_max_age`; a
+  server that answers but freezes the vault delays it indefinitely (HD-9; stop the service or revoke the machine,
+  BR-4).
 - BR-7 (invalid policy): a policy that fails to parse or to validate (BR-8…BR-13) **replaces** the current one with
   "nothing is allowed" (fail closed; a typo in a narrowing must not keep the wider old policy) and is logged with the
   reason; the next valid revision restores service. An item that is missing or not exactly one match is the same.
@@ -186,8 +188,8 @@ the standard library otherwise.
   issued before the broker's **restart fence** (`iat < start + L`, where `start` is the process start) are rejected,
   because the replay cache (BR-22) lives in memory; a job retries with a fresh token (M15 S3).
 - BR-20 (fetched key sets): `jwks_url` is fetched over HTTPS (TLS 1.2 or later; system roots or the issuer's `ca`),
-  without proxies, redirects or cookies, within 10 s, with a body of at most 64 KiB, at start and every hour, and
-  on an unknown kid at most once per 60 s per issuer. A set is a JSON object (strict) with `keys`, at most 32 keys;
+  without proxies, redirects or cookies, within 10 s, with a body of at most 64 KiB, on first use and every hour,
+  and on an unknown kid at most once per 60 s per issuer. A set is a JSON object (strict) with `keys`, at most 32 keys;
   a key with `use` other than `sig`, another `kty`, another curve or an `alg` other than RS256/ES256 is skipped; a
   key without `kid` is skipped; an RSA key needs `e` = 65537 and a modulus of 2048…8192 bits, an EC key P-256 and a
   point on the curve; a malformed key of a supported type or a duplicate `kid` rejects the whole set. A failed
@@ -197,9 +199,11 @@ the standard library otherwise.
   at the platform needs a policy change.
 - BR-22 (replay): the replay key of a token is SHA-256 of its signing input (`header "." payload`); with BR-15's
   unique encoding it identifies the signed content regardless of the signature's encoding (ES256 signatures are
-  malleable) and works without `jti` (Forgejo does not send one). After every other check succeeded and **before**
-  anything is issued, the key is inserted atomically; a key that is present is 401 (one token, one exchange; M15 A2,
-  S4). Entries live until `exp + L`; at most 65 536 entries, a full cache is 503 (never evicts a live entry).
+  malleable) and works without `jti` (Forgejo does not send one). After the token, the role (BR-23) and the request's
+  public key (BR-28) were checked and **before** the role's rate limit (BR-32) and anything is issued, the key is
+  inserted atomically; a key that is present is 401 (one token, one exchange; M15 A2, S4). So a replayed token never
+  counts against a role's limit, and an exchange that fails after this point uses its token up (the job requests a
+  new one). Entries live until `exp + L`; at most 65 536 entries, a full cache is 503 (never evicts a live entry).
 
 ## 5. Issuance
 
@@ -260,19 +264,19 @@ the standard library otherwise.
   "password", "sslmode", "expires_at"}, "ssh": {"certificate", "serial", "principals", "valid_before"}}` with only
   the parts of the role. Every response carries `Cache-Control: no-store`, `Content-Type: application/json` and
   `X-Content-Type-Options: nosniff`; no `Server` header, no CORS, no cookies, no redirects.
-- BR-32 (limits): a global token bucket of 20 requests per second with a burst of 40 **before** the token is
-  parsed (429); per role at most `max_per_hour` issuances in any sliding hour (429, counted after BR-23); request
-  headers at most 16 KiB within 5 s, the request within 10 s, the response within 60 s; the TLS listener uses TLS
-  1.3 with a certificate from files that are re-read when they change; plain HTTP only on a loopback address
-  (tests).
-- BR-33 (audit): every request ends in one JSON line on the audit log (a file opened with `O_APPEND`, mode 0600,
-  and stderr): time, outcome, reason code, the issuer name, the role, the token's replay key (hex; not the token),
-  and the claims `sub`, `repository`, `repository_id`, `ref`, `environment`, `workflow_ref`, `job_workflow_ref`,
-  `event_name`, `run_id`, `run_attempt`, `actor`, `sha` (each at most 256 bytes, control characters replaced); for
-  an issuance its id, the static secret references (never values), the Postgres role name and expiry, the SSH
-  serial, principals, key fingerprint and validity. Each line carries `prev`, the SHA-256 of the previous line (the
-  first line of a process: of the last line of the file, if any), so edits and deletions inside a shipped log are
-  detectable. Never in a log: a token, a value, a password, a verifier, a private key.
+- BR-32 (limits): a global token bucket of 20 requests per second with a burst of 40 **before** the token is parsed
+  (429); per role at most `max_per_hour` issuances in any sliding hour (429, counted after BR-22, so replays do not
+  exhaust it); request headers at most 16 KiB within 5 s, the request within 10 s, the response within 60 s; the TLS
+  listener uses TLS 1.3 with a certificate from files that are re-read when they change; plain HTTP only on a loopback
+  address (tests).
+- BR-33 (audit): every exchange request (`POST /v1/exchange`) ends in one JSON line on the audit log (a file opened
+  with `O_APPEND`, mode 0600, and stderr): time, outcome, reason code, the issuer name, the role, the token's replay
+  key (hex; not the token), and the claims `sub`, `repository`, `repository_id`, `ref`, `environment`, `workflow_ref`,
+  `job_workflow_ref`, `event_name`, `run_id`, `run_attempt`, `actor`, `sha` (each at most 256 bytes, control
+  characters replaced); for an issuance its id, the static secret references (never values), the Postgres role name
+  and expiry, the SSH serial, principals, key fingerprint and validity. Each line carries `prev`, the SHA-256 of the
+  previous line (the first line of a process: of the last line of the file, if any), so edits and deletions inside a
+  shipped log are detectable. Never in a log: a token, a value, a password, a verifier, a private key.
 - BR-34 (server-side record): the Symbolon server records the machine's fetches (05 MA-4) but not issuances; a
   write path for machine audit records is OI-220.
 
@@ -312,20 +316,20 @@ bound to an issuer) are found.
 
 | # | Threat | Mitigation | Test |
 |---|---|---|---|
-| B1 | A forged token: `alg: none`, HS256 with the issuer's public key as secret, a key in the header (`jwk`, `jku`, `x5c`), a kid of another issuer, an RSA kid with ES256, a bad signature | BR-15…BR-17, BR-20; M15 S5 | `TestVerifyAttacks`, `FuzzVerify` (internal/broker), `TestJWK*` (core/crypto) |
-| B2 | A valid token of another repository or branch on the same platform (shared issuer) | BR-14, BR-23; M15 S2, S6 | `TestPolicyMatch`, `TestExchangeForbidden` |
+| B1 | A forged token: `alg: none`, HS256 with the issuer's public key as secret, a key in the header (`jwk`, `jku`, `x5c`), a kid of another issuer, an RSA kid with ES256, a bad signature | BR-15…BR-17, BR-20; M15 S5 | `TestVerifyAttacks`, `FuzzVerify`, `FuzzParseKeySet` (internal/broker), `TestParseJWKRSA`, `TestVerifyJWS` (core/crypto), `TestRule_BR_ForgedTokens` |
+| B2 | A valid token of another repository or branch on the same platform (shared issuer) | BR-14, BR-23; M15 S2, S6 | `TestPolicyMatch`, `TestExchangeForbidden`, `TestRule_BR_ForgedTokens` |
 | B3 | A token meant for another relying party | BR-18; M15 S1 | `TestVerifyAttacks` (audience) |
 | B4 | An expired, not yet valid or overlong token; a token from before a restart | BR-19; M15 S3 | `TestVerifyTime` |
 | B5 | A leaked token replayed within its lifetime | BR-22; M15 A2, S4 | `TestReplay`, `TestExchangeReplay` |
 | B6 | The server forges, widens, rolls back or withholds the policy or the CA key | BG2, BR-3, BR-5…BR-7; withholding: HD-9 limit | `TestRule_BR_MaliciousServer` (harness), `TestPolicySource` |
-| B7 | A typo in a narrowing policy keeps a wider policy | BR-7 | `TestPolicyInvalidFailsClosed` |
+| B7 | A typo in a narrowing policy keeps a wider policy | BR-7 | `TestPolicySource` |
 | B8 | SQL injection through role names, claims or templates | BR-11, BR-24 (no claim text in SQL) | `TestStatements`, `TestLifecycle` (pgroles) |
 | B9 | A dynamic user outlives its TTL (open sessions, crash of the broker) | BR-26 | `TestLifecycle`, `TestReapAfterCrash` |
 | B10 | A template role that grants superuser rights | BR-27 | `TestTemplateCheck` |
-| B11 | An SSH certificate wider than the policy (principals, forwarding, validity) | BR-28 | `TestSSHCertificate` (with `ssh-keygen -L` when available) |
+| B11 | An SSH certificate wider than the policy (principals, forwarding, validity) | BR-28 | `TestExchange`, `TestSSHCertificate`, `TestSSHCertificateInteropSSHKeygen` (`ssh-keygen -L`) |
 | B12 | The broker's own keys issued as static secrets | BR-13 | `TestPolicyOwnKeys` |
-| B13 | A broker that sets `LD_PRELOAD` or `PATH` in the job | BR-37 | `TestEnvNames` (job) |
-| B14 | Request floods, kid floods (JWKS refresh storms) | BR-20, BR-32 | `TestRateLimit`, `TestKeySetRefreshLimit` |
+| B13 | A broker that sets `LD_PRELOAD` or `PATH` in the job | BR-37 | `TestEnvAllowed`, `TestDecodeResponse` (internal/broker), `TestExchange` (job) |
+| B14 | Request floods, kid floods (JWKS refresh storms) | BR-20, BR-32 | `TestRateLimit`, `TestRateLimitBeforeParsing`, `TestKeySetRefreshLimit` |
 | B15 | Values, tokens or passwords in logs | BR-33 | `TestAuditWithoutSecrets` |
 | B16 | A compromised CI job | its role's credentials for their TTL, within the rate limit; nothing else (BR-14, BR-32) | – |
 | B17 | A compromised broker host | inherent (§1.1): bounded by the CA's trust at the targets, the admin role's privileges and the vault's contents; detection and recovery as §1.1 | – |

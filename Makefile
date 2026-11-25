@@ -24,19 +24,20 @@ cover:
 
 # Condition coverage gate (gobco): 100 % for strict packages, 95 % for the packages listed in CONDCOV95_DIRS
 # (docs/engineering.md, testing standard 5). The server packages need a database: make condcov-server.
-CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/witness internal/agentsock internal/ctap internal/devicelayer internal/eso internal/nmhost internal/pwned internal/keystore internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
+CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/witness internal/agentsock internal/ctap internal/devicelayer internal/eso internal/broker internal/broker/job internal/nmhost internal/pwned internal/keystore internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
 condcov:
 	@dirs="$$(go list -f '{{.Dir}}' $(STRICT_PKGS))" && test -n "$$dirs" && \
 	  for d in $$dirs; do nice -n 10 scripts/condcov.sh 100 "./$${d#$(CURDIR)/}" || exit 1; done
 	@for d in $(CONDCOV95_DIRS); do nice -n 10 scripts/condcov.sh 95 "./$$d" || exit 1; done
 
 # Server condition coverage (gobco, >= 95 % per package) against a real Postgres: every package of server/ except
-# the end-to-end test (tests only) and the test-database helper. Like cover-server it needs
+# the end-to-end test (tests only) and the test-database helper, and the broker's Postgres driver
+# (internal/broker/pgroles, spec/22 BR-24). Like cover-server it needs
 # SYMBOLON_TEST_DATABASE_URL and refuses to run without it, because the database tests would skip.
 .PHONY: condcov-server
 condcov-server:
 	@if [ -z "$$SYMBOLON_TEST_DATABASE_URL" ]; then echo "condcov-server: SYMBOLON_TEST_DATABASE_URL is not set"; exit 1; fi
-	@dirs="$$(go list -f '{{.Dir}}' ./server/... | grep -v -e /internal/e2e -e /internal/testdb)" && test -n "$$dirs" && \
+	@dirs="$$(go list -f '{{.Dir}}' ./server/... ./internal/broker/pgroles | grep -v -e /internal/e2e -e /internal/testdb)" && test -n "$$dirs" && \
 	  for d in $$dirs; do nice -n 10 scripts/condcov.sh 95 "./$${d#$(CURDIR)/}" || exit 1; done
 
 # Short fuzz run of every Fuzz target (30 s each, 2 workers).
@@ -161,6 +162,12 @@ image-icons:
 image-eso:
 	nice -n 10 $(PODMAN) build --ignorefile packaging/kubernetes/symbolon-eso.dockerignore \
 	  -f packaging/kubernetes/Containerfile -t symbolon-eso:dev .
+
+# Broker image (spec/22, docs/broker.md): symbolon-broker alone, build context limited by its ignore file.
+.PHONY: image-broker
+image-broker:
+	nice -n 10 $(PODMAN) build --ignorefile packaging/broker/symbolon-broker.dockerignore \
+	  -f packaging/broker/Containerfile -t symbolon-broker:dev .
 
 # Optional mailer image of the email confirmation (spec/18 §10, docs/betrieb.md): symbolon-mailer alone.
 .PHONY: image-mailer

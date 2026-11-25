@@ -92,7 +92,7 @@ laufen:
 | Freigabe-Links nach außen (Phase 2), Anfrage-Links und E-Mail-Bestätigung (Phase 3) | öffentlicher Endpunkt, Empfänger-Webseite vom Server, SMTP | eigener Dienst `symbolon-share` mit statischer Seite, Schlüssel nur im Fragment, optional Passwort, Rate Limit (7.8) | nicht installiert; wenn installiert: Familie an, Team per Richtlinie |
 | Notfallzugriff (Phase 3) | Missbrauch durch Vertrauenspersonen | Shamir k-von-n (k ≥ 2), Wartezeit, Widerspruch | aus |
 | SSH-Agent (Phase 2) | lokaler Socket | eigener, nur lesender Agent; Peer-UID-Prüfung, Bestätigung pro Nutzung, Weiterleitung gesperrt (`docs/plan-ssh-agent.md`) | aus, pro Schlüssel einschalten |
-| Broker | Dienst mit Schlüsseln | eigenes Programm, eigene VM | nicht installiert |
+| Broker | Dienst mit Schlüsseln | eigenes Programm, eigene VM, Policy im Tresor (spec/22, `docs/broker.md`) | nicht installiert |
 | IdP-Richtlinie | weiterer Vertrauensanker | nur Zugang, nie Schlüssel | aus |
 
 ## 2. Bedrohungsmodell

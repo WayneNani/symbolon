@@ -113,12 +113,18 @@ func kdfScenario(t *testing.T) {
 	// The KDFs of imported files (spec/11 IE-7) take their parameters from a file the user imports, never from the
 	// server; their only callers are in core/importer (checked below).
 	importKDF := filepath.Join("..", "..", "core", "crypto", "legacy.go")
+	// The SCRAM-SHA-256 verifiers of the broker's Postgres users (spec/22 BR-24) hash a password the broker made with
+	// its own constant iteration count; no package in core/ calls it (checked below).
+	scram := filepath.Join("..", "..", "core", "crypto", "scram.go")
 	coreImports(t, func(path, imp string) {
 		for _, f := range forbidden {
-			if imp == f && (imp != "crypto/pbkdf2" || (path != pbkdf2Helper && path != importKDF)) {
+			if imp == f && (imp != "crypto/pbkdf2" || (path != pbkdf2Helper && path != importKDF && path != scram)) {
 				t.Errorf("%s imports %s", path, imp)
 			}
 		}
+	})
+	coreCalls(t, "crypto.SCRAMSHA256(", func(path, line string) {
+		t.Errorf("%s computes a SCRAM verifier in core: %s", path, line)
 	})
 	importer := filepath.Join("..", "..", "core", "importer") + string(filepath.Separator)
 	for _, call := range []string{"crypto.PBKDF2SHA256(", "crypto.Argon2(", "crypto.KDBXAESKDF(", "f.Open(passphrase)"} {

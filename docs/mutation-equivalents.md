@@ -539,6 +539,49 @@ equivalent or have no observable effect:
   changed, and then writing the seed into it fails as well (`FileStore.Save` creates a file and syncs the
   directory), so `Seed` returns an error either way.
 
+### internal/broker, internal/broker/job, internal/broker/pgroles, core/crypto (AP 4.1, ids of 2026-11-25)
+
+`gomutant -j 4 -mem-budget 4G -recheck`: core/crypto on the lines of the broker (`-diff main`: `jose.go`,
+`scram.go`, `sshcert.go`) **100 %** (213 mutants) after a redundant length check (y of a P-256 JWK, fixed by the
+point's length) and a redundant error check (`ParseSSHCertificate`, an error leaves no certificate) were removed and
+the tests got the cases that only a single check rejects (a point split 31/33, a zero byte before `s`, a line of
+exactly the limit). internal/broker: 82.5 % in the first run, **98.5 %** (2438 mutants, 81 timeouts, 36 survivors)
+after the fixes: the token, key-set and policy tests compare the exact reason of every rejection (each check is the
+one that rejects), a maximal policy sits on every upper limit, exact sizes are accepted (token, header, key set,
+policy, body, response, reference), string comparisons get values on both sides, and redundant guards were removed
+(`UseNumber`, the error of `json.Unmarshal` after the strict walk, the `ok` of `jsonString` where an empty string is
+refused anyway, the owner `*` check that `checkClaim` already makes, the host-certificate `return`, the vault filter
+of the own-key check, the read error of the body, the ticker branch, the size arithmetic of the audit tail).
+internal/broker/job **96.9 %** (160 mutants, 5 survivors). internal/broker/pgroles 88.5 % against the test cluster
+(not a gate: `-j 2` test processes share one cluster, whose role list is global, so counting and reaping mutants
+interfere; the statement tests decide the SQL text). The broker's survivors are equivalent or have no observable
+effect:
+
+- audit.go:61 #11 ROR `len(v) > maxAuditValue` → `>=` (`clean`): cutting a value of exactly the limit to the limit
+  changes nothing.
+- audit.go:137 #61 ROR `n > 0` → `n != 0` (`VerifyChain`): `n` counts records and is never negative.
+- issue.go:117–119 #152, #168, #169, #171, #172 (`RefreshPolicy`, resetting the template cache on a new revision):
+  the cache key contains the policy hash, so entries of older revisions are never hit; the reset only frees memory.
+- issue.go:459 #478 ROR `ref.Field == ""` → `>=` (`caKey`): an explicit field of the CA reference is replaced by the
+  kind `ssh-private-key`, which selects the same field of an ssh-key item.
+- json.go:22 #503, 23 #504, 45 #533, 64 #546 (an error of the strict walk dropped): the walk stops inside the
+  document, so the following `Token` is not `io.EOF` and `checkJSON` fails anyway.
+- json.go:68 #550 LCR `lower && k != "jwks"` → `lower == (k != "jwks")`: differs only for `lower == false` and a
+  member named `jwks` in a JWK set or a token, where member names are not restricted anyway below that point.
+- json.go:92 #567, ratelimit.go:55 #1807 ROR `i < len` → `i != len`: the index grows by one from zero.
+- jwks.go:131 #697 SBR `return nil, nil` (`parseJWK`, another curve): without an `alg` the function returns
+  `nil, nil` after the switch as well; with an `alg` the key is skipped by `usable` before.
+- policy.go:818 #1731 ROR on the sum of the host-certificate options: a sum of lengths is never negative.
+- replay.go:35 #1923, #1924, 38 #1927 (`Insert`): the map never grows beyond the capacity, so `>=` and `==` agree;
+  sweeping on every insert only costs time.
+- jwks.go:251 #793, run.go:344 #2218, 551 #2385, source.go:74 #2415 (`defer cancel()`), run.go:243 #2147, #2155,
+  280 #2177, #2198, 306 #2230, 313 #2235, 470 #2319, #2338, 561 #2388 (closing files, listeners and bodies):
+  resource releases without an observable result in a test.
+- run.go:340 #2215 SBR `stopping.Store(true)`, 342 #2217 SBR `wg.Wait()` (`run`): readiness turns off and the
+  periodic tasks end immediately before both servers shut down; nothing observes the window.
+- source.go:71 #2424 SBR `delete(s.recent, name)`: an expired entry is overwritten by the next live fetch or never
+  read again.
+
 ## gremlins
 
 `make mutation` (gremlins, `.gremlins.yaml`), until the CI is switched to gomutant. State: 2026-11-22.

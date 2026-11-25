@@ -218,7 +218,11 @@ func TestPPKBadKeys(t *testing.T) {
 	// an unencrypted file with a wrong MAC is damaged, not a wrong passphrase
 	text := string(ppkFile(SSHTypeEd25519, edPub, sshString(nil, seed)))
 	i := strings.Index(text, "Private-MAC: ") + len("Private-MAC: ")
-	damaged := text[:i] + "00" + text[i+2:]
+	repl := "00" // must differ from the random MAC's first byte, else nothing is damaged (1 in 256 runs)
+	if text[i:i+2] == repl {
+		repl = "ff"
+	}
+	damaged := text[:i] + repl + text[i+2:]
 	f, _ := ParsePPK([]byte(damaged))
 	_, err := f.Open(nil)
 	wantErr(t, err, ErrPPK)

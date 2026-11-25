@@ -139,10 +139,10 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - logs/vault.go:787 #2458 ROR `n != 1` → `> 1`: n == 0 returned before.
 - logs/vault.go:805 #2471 SBR (`if !ok` in `CheckTK`): the zero `tk_commit` never equals a computed commit.
 
-- sharelink/sharelink.go:163 #73 ROR `m.Expires <= m.Created` → `==`: for `Expires < Created` the unsigned
+- sharelink/sharelink.go:182 #77 ROR `m.Expires <= m.Created` → `==`: for `Expires < Created` the unsigned
   difference in the next check wraps around and exceeds `MaxLifetime`, so the meta is rejected with the same
   `ErrMeta`.
-- sharelink/sharelink.go:242 #142 ROR `(…)%PadBlock == 0` → `<= 0`: the dividend is positive, so the remainder is
+- sharelink/sharelink.go:261 #146 ROR `(…)%PadBlock == 0` → `<= 0`: the dividend is positive, so the remainder is
   never negative.
 - health/estimate.go:156 #167 ROR `classOf(last) != c` → `>` (`sequence`): the classes of a sequence (lower, upper,
   digit) are bordered by symbols on both sides, and the symbol class is the highest of them, so a run that leaves its
@@ -179,7 +179,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - logs/vault.go:778 #2442, 781 #2447 SBR: see vault.go:777 and 780 above.
 - logs/vault.go:806 #2473 SBR: see vault.go:805 above.
 
-- sharelink/sharelink.go:392 #248 SBR, #255 ROR, 393 #256 SBR (`Opener.Open` after `ParseMeta`): `ParseMeta`
+- sharelink/sharelink.go:441 #270 SBR, #277 ROR, 442 #278 SBR (`Opener.Open` after `ParseMeta`): `ParseMeta`
   returns the zero `Meta` with every error; its nil id never equals the link's id, so the next check rejects with the
   same `ErrMeta`.
 - health/cache.go:103 #18 SBR, #31 ROR, 104 #32 SBR (`openHealth`): as for machine/cache.go above, a failed CAEAD
@@ -247,7 +247,7 @@ core/sync 98.6 % (6 survivors).
   per secret byte, so extra random bytes are never used.
 - logs/account.go `validEmergency` #655 ROR `i < len(p.Trustees)` → `i != len(p.Trustees)` (AP 3.6): the loop
   starts at 1 and runs only for lists of at least two trustees (a shorter list fails the threshold check before).
-- health/report.go:255 #434 SBR (`rand.Read` of the per-run reuse key) and 256 #435 SBR (`defer key.Wipe()`): the
+- health/report.go:258 #434 SBR (`rand.Read` of the per-run reuse key) and 259 #435 SBR (`defer key.Wipe()`): the
   grouping depends only on equality of the tags, not on the key; wiping is hygiene without an observable effect.
 
 - sync/engine.go:241 #162 SBR (`c.Outbox = slices.Clone(s.Outbox)` in `clone`, AP 2.5): no code changes an outbox
@@ -329,7 +329,7 @@ Size limits are tested by allocation (`TestDecodeTrailingAndLimits`), non-canoni
 own refusals; two guards that a later check covered with the same error were removed (`Check`: an unknown handle is
 the zero secret, which allows no host; `Value`: a missing field is the empty value). 347 mutants, 346 killed.
 
-- agent/record.go:49 #281 ROR `len(out) > 1` → `!= 1` (`FindRecord`): `len(out) == 0` returned before, so the
+- agent/record.go:52 #281 ROR `len(out) > 1` → `!= 1` (`FindRecord`): `len(out) == 0` returned before, so the
   length is at least 1 and both conditions are the same.
 
 ### core/items, agent records (AP 4.6, `-diff main`, ids of 2026-11-25)
@@ -347,7 +347,7 @@ core/machine (12) have no survivors.
 - items/agent.go:228 #181 and :231 #185 ROR `l[…] == '-'` → `<= '-'` (`labelOK`): a byte below `-` is refused by
   `labelByte` in the loop that follows, with the same result.
 
-### core/requestlink (AP 3.9, ids of 2026-11-24)
+### core/requestlink (AP 3.9, ids of 2026-11-26)
 
 Decoders and the state carry the failing step's error in the chain (`cause`), so a guard whose input a later check
 would reject with the same class is killed by checking the cause (`TestDecoderCauses`, `TestStateCauses`); size limits
@@ -355,10 +355,10 @@ are tested by allocation (`TestLimitsBeforeDecoding`) or with authentic cipherte
 plaintexts (`TestFormSizeLimit`, `TestPayloadSizeLimit`). The request-link part of core/crypto (`request.go`) has no
 survivors (`-diff main`, 42 mutants).
 
-- requestlink/requestlink.go:198 #78 ROR `t.Expires <= t.Created` → `==` (`checkTerms`): as sharelink.go:163, for
+- requestlink/requestlink.go:213 #82 ROR `t.Expires <= t.Created` → `==` (`checkTerms`): as sharelink.go:182, for
   `Expires < Created` the unsigned difference in the next check wraps and exceeds `MaxLifetime`, same `ErrTerms`.
-- requestlink/requestlink.go:323 #202 ROR `(…)%PadBlock == 0` → `<= 0` (`padLen`): the dividend is positive.
-- requestlink/requestlink.go:577 #377 ROR `subtle.ConstantTimeCompare(…) != 1` → `< 1` (`Submitter.Open`):
+- requestlink/requestlink.go:338 #206 ROR `(…)%PadBlock == 0` → `<= 0` (`padLen`): the dividend is positive.
+- requestlink/requestlink.go:622 #399 ROR `subtle.ConstantTimeCompare(…) != 1` → `< 1` (`Submitter.Open`):
   `ConstantTimeCompare` returns only 0 or 1.
 
 ### core/tlog (AP 4.2, ids of 2026-11-24)
@@ -421,7 +421,7 @@ same input up to the token limit, with the same `ErrSyntax`).
 - autotype/sequence.go:134 #186 ROR `s[0] == '0'` → `<= '0'` (`delay`): a first byte below `0` is refused by the
   digit loop with the same `ErrSyntax`.
 
-### core/icons (AP 3.11, ids of 2026-11-24)
+### core/icons (AP 3.11, ids of 2026-11-26)
 
 `make mutonce MUTONCE_DIRS=core/icons`: 98.4 % (504 mutants, 8 survivors, all equivalent). Guards that a later
 check would mirror are pinned by inputs only they refuse (a valid request or response padded to another length, an
@@ -436,7 +436,7 @@ encoder by 81 vectors of Python's codec, one of which reaches the loop bound of 
 - icons/host.go:170 #250 ROR `b > 0` → `!= 0` (`punycode`): `b` is a length.
 - icons/host.go:174 #254 ROR `h < len(runes)` → `!=` (`punycode`): `h` grows by one from `b ≤ len(runes)`.
 - icons/host.go:186 #278 ROR `h == b` → `<=` (`punycode`): `h` starts at `b` and only grows.
-- icons/wire.go:136 #445 ROR `len(b)%ResponseBlock != 0` → `> 0` (`DecodeResponse`): the remainder of a length is
+- icons/wire.go:140 #450 ROR `len(b)%ResponseBlock != 0` → `> 0` (`DecodeResponse`): the remainder of a length is
   never negative.
 
 ### core/crypto, import primitives (AP 3.7)
@@ -486,7 +486,7 @@ key, which would otherwise panic on the slice.
 | ctap.go:139 `CTAPDecrypt` | #943 ROR `len(ct) < aesBlock` → `<=` | with exactly 16 bytes (only the IV) the next check rejects the empty ciphertext with the same `ErrMalformed` |
 | ctap.go:164 `ctapAESKey` | #971 ERR `return nil, ErrKeySize` → `return nil, nil` | the nil key then fails AES-256-CBC's size check with the same `ErrKeySize`; removing the guard is killed (slice panic) |
 
-### core/tuf (AP 2.10)
+### core/tuf (AP 2.10; lines and ids of 2026-11-26)
 
 The first run left 120 survivors. Redundant guards were removed (the length check before the hash check of a
 referenced file, the "role present" check before the role validation that refuses the zero role, the separate
@@ -500,15 +500,15 @@ version, a snapshot rollback with the stored targets lost). Remaining, all equiv
 
 - client.go:177 #142 (`updateTimestamp`, `ts.Version == old.Version` → `<=`): the case `<` returned `ErrRollback`
   one line before.
-- metadata.go:311 #372 (`validateRoot`, `len(m.Roles) > 5` → `!= 5`, flaky by map order): fewer roles always miss
+- metadata.go:314 #373 (`validateRoot`, `len(m.Roles) > 5` → `!= 5`, flaky by map order): fewer roles always miss
   one, which is the zero role and refused by `validateRole`.
-- metadata.go:320 #382 (`validateRoot`, release `Threshold > 1` → `!= 1`): threshold 0 was refused by
+- metadata.go:323 #383 (`validateRoot`, release `Threshold > 1` → `!= 1`): threshold 0 was refused by
   `validateRole`.
-- metadata.go:352 #419 (`validateMeta`, `len(m.Meta) > 1` → `!= 1`): an empty meta map yields the zero entry, refused
+- metadata.go:355 #420 (`validateMeta`, `len(m.Meta) > 1` → `!= 1`): an empty meta map yields the zero entry, refused
   by its version.
-- metadata.go:386 #462 (`checkFileInfo`, `len(hashes) != 1` → `> 1`): without hashes `sha256Of` sees `""` and
+- metadata.go:389 #463 (`checkFileInfo`, `len(hashes) != 1` → `> 1`): without hashes `sha256Of` sees `""` and
   refuses its length.
-- release.go:41 #544 (`versionPart`, `len(p) > 1` → `!= 1`): for `len(p) == 0` `HasPrefix(p, "0")` is false and
+- release.go:41 #545 (`versionPart`, `len(p) > 1` → `!= 1`): for `len(p) == 0` `HasPrefix(p, "0")` is false and
   `ParseUint("")` fails.
 
 SSHSIG moved to `core/crypto/sshsig.go` (depguard: `x/crypto/ssh` only in core/crypto); its tests forge every field

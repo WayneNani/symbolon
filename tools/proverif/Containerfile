@@ -1,4 +1,5 @@
-FROM docker.io/ocaml/opam:debian-12-ocaml-4.14
+# Pinned to the multi-arch index digest (a newer image brings a newer opam repository snapshot).
+FROM docker.io/ocaml/opam:debian-12-ocaml-4.14@sha256:956fb9a504d41996b2f6916c61be667efa129bac97ddbf928ffc872ba215296b
 RUN OPAMJOBS=2 opam install -y proverif.2.05 && opam clean -a -c -s --logs
 WORKDIR /work
 ENTRYPOINT ["opam", "exec", "--", "proverif"]

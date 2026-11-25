@@ -350,7 +350,9 @@ jobs:
         working-directory: ${{ runner.temp }}/rel
         run: |
           sha256sum --strict -c SHA256SUMS
-          ls -1 | grep -v -x -e SHA256SUMS -e SHA256SUMS.sig -e SHA256SUMS.sigstore.json | sort > "$RUNNER_TEMP/have"
+          for f in *; do
+            case "$f" in SHA256SUMS | SHA256SUMS.sig | SHA256SUMS.sigstore.json) ;; *) printf '%s\n' "$f" ;; esac
+          done | sort > "$RUNNER_TEMP/have"
           awk '{sub(/^\*/, "", $2); print $2}' SHA256SUMS | sort > "$RUNNER_TEMP/listed"
           diff -u "$RUNNER_TEMP/listed" "$RUNNER_TEMP/have"
       - name: The signed image reference is the one this run built

@@ -19,7 +19,7 @@ those packages as of that run; core/logs, core/sync and core/health re-run after
 | core/cbor | 87.8 % (5 of 41) | 95.1 % | 2 |
 | core/text | 100.0 % (0 of 9) | 100.0 % | 0 |
 | core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants) | 19 |
-| core/machine | 87.4 % (111 of 896) | 97.9 % (909 mutants, 2026-11-23) | 19 |
+| core/machine | 87.4 % (111 of 896) | 97.9 % (909 mutants, 2026-11-23); 97.9 % (921 mutants, 2026-11-26, ids updated) | 19 |
 | core/account | 89.3 % (130 of 1217) | 99.0 % (1212 mutants) | 12 |
 | core/sync | 92.2 % (183 of 2357) | 98.9 % (3021 mutants, 2026-11-23, after AP 3.5) | 32 |
 | core/logs | 91.9 % (196 of 2435) | 97.3 % (2766 mutants, 2026-11-23, after AP 3.5) | 76 |
@@ -86,7 +86,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
   `h.Seq < s.head.Seq` returned before, and after the equality check `h.Seq >= s.head.Seq+1`.
 - items/trash.go:18 #1356 ROR `p.Trashed > now` → `>=` (`TrashExpired`): for `p.Trashed == now` both versions go on to
   `now - p.Trashed = 0 >= TrashRetention`, which is false.
-- machine/machine.go:429 #679 ROR `head.Seq > old.Seq` → `!=` (`fresh`): `head.Seq < old.Seq` returned before.
+- machine/machine.go:447 #707 ROR `head.Seq > old.Seq` → `!=` (`fresh`): `head.Seq < old.Seq` returned before.
 - account/confirm.go:120 #59 ROR `u.Added != seq` → `<`: `ActiveAt(kid, device, seq)` returns an authority added
   at or before seq.
 - account/device.go:404 #262 ROR `match == d.log.Len()` → `>=` and 408 #267 ROR `match < acked.Len()` → `!=`
@@ -155,12 +155,12 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 ### Ungetestete Fehlerbehandlung (equivalent)
 
 - items/shape.go:16 #838 SBR (return after the map assertion): see shape.go:15 above.
-- machine/cache.go:107 #67 SBR, #92 ROR, 108 #93 SBR (`openCache`) and machine/state.go:225 #858 SBR, #876 ROR,
-  226 #877 SBR (`openState`): on a CAEAD failure `crypto.CAEADOpen` returns a nil plaintext, which the next strict
+- machine/cache.go:107 #85 SBR, #110 ROR, 108 #111 SBR (`openCache`) and machine/state.go:225 #888 SBR, #906 ROR,
+  226 #907 SBR (`openState`): on a CAEAD failure `crypto.CAEADOpen` returns a nil plaintext, which the next strict
   decode rejects with the same `ErrState`.
-- machine/identity.go:115 #131 SBR, #144 ROR, 116 #145 SBR (`openIdentity`): on an unwrap failure the seed is nil
+- machine/identity.go:115 #149 SBR, #162 ROR, 116 #163 SBR (`openIdentity`): on an unwrap failure the seed is nil
   and `crypto.AuthorityKeysFromSeed(nil)` fails with the same `ErrState`.
-- machine/identity.go:244 #232 SBR, #237 ROR, 245 #238 SBR (`DecodeRequest`) and 287 #255 SBR, #260 ROR, 288 #261
+- machine/identity.go:244 #250 SBR, #255 ROR, 245 #256 SBR (`DecodeRequest`) and 287 #273 SBR, #278 ROR, 288 #279
   SBR (`DecodeGrant`): `decodeLine` returns nil bytes with every error, which the next strict decode rejects with
   the same `ErrMalformed` (`decodeLine` itself is tested directly in `TestLineGuards`).
 - sync/engine.go:390 #264 ROR `err == nil` → `false` (`adopt`, listed for gremlins as engine.go:388): after the
@@ -259,7 +259,7 @@ core/sync 98.6 % (6 survivors).
 - crypto/code.go:72 #267 and crypto/fingerprint.go:14 #367 ROR `j%codeGroup == 0` → `<= 0`: `j` is
   non-negative, so the remainder is never negative.
 - crypto/code.go:73 #273 and crypto/fingerprint.go:15 #373 ROR `j > 0` → `j != 0`: `j` is non-negative.
-- crypto/code.go:78 #278, crypto/fingerprint.go:20 #378, items/attach.go:131 #52, machine/identity.go:180 #201 ROR
+- crypto/code.go:78 #278, crypto/fingerprint.go:20 #378, items/attach.go:131 #52, machine/identity.go:180 #219 ROR
   `i < bound` → `i != bound`: the loop variable starts below the bound and steps onto it exactly (by 1, or by 4 from
   0 to 28).
 - crypto/safety.go:22 #474 ROR `> 0` → `>= 0`: for `a == b` swapping the two identical kids changes nothing.
@@ -279,7 +279,7 @@ core/sync 98.6 % (6 survivors).
   (TOTP, file, tombstone) have no field kinds, so the kinds check rejects every field anyway; no type requires
   fields.
 - items/state.go:315 #1108 ROR `>` → `>=` (`noteAuthor`): for equal positions the assignment writes the same value.
-- machine/identity.go:98 #122 and 118 #132 SBR `defer seed.Wipe()`: `AuthorityKeys.Seed` returns a copy, so wiping
+- machine/identity.go:98 #140 and 118 #150 SBR `defer seed.Wipe()`: `AuthorityKeys.Seed` returns a copy, so wiping
   it is memory hygiene without observable effect.
 - account/device.go:393 #255 ROR `match < d.log.Len()`, sync/engine.go:488 #324 ROR (`notices`), sync/share.go:501
   #1706 ROR, sync/state.go:257 #1889 ROR `i < bound` → `i != bound`: the loop variable starts at or below the bound

@@ -56,7 +56,8 @@ const (
 // AllPrivileges is the privilege set of a full device session.
 var AllPrivileges = []string{AccountRead, AccountWrite, VaultRead, VaultWrite}
 
-// MachineRead is the only privilege of a machine session (spec/05 §10 MA-3).
+// MachineRead is the read privilege of a machine session (spec/05 §10 MA-3); machine sessions also hold
+// AgentRequestPrivilege (spec/23 AG-2).
 const MachineRead = "machine.read"
 
 // Identity is the RLS identity of a request. A machine session (Machine set) runs without an account identity:

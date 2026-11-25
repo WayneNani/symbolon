@@ -1,0 +1,171 @@
+package sync
+
+import (
+	"context"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+)
+
+// AI agents (spec/23): the device side of approval per use. The device lists the requests the server relays, finds
+// the agent record among the items of the vaults it read (AG-6), checks each request against it (AG-9) and decides
+// one request at a time with a signed decision for the pinned agent bundle (AG-11). The formats and checks are in
+// core/agent; this file adds the transport and the vault reads.
+
+// AgentTransport is the account side of the server's AgentService (23 §3.1) and the machine listing. Everything it
+// returns is untrusted; the engine checks it with core/agent against the agent record and the own identity.
+type AgentTransport interface {
+	// ListAgentRequests returns the open requests of the own account.
+	ListAgentRequests(ctx context.Context) ([]AgentListing, error)
+	// PutAgentDecision stores the decision of an open request, once.
+	PutAgentDecision(ctx context.Context, request ID, envelope []byte) error
+	// AgentBundle returns the bundle the server lists for an active machine of the own account.
+	AgentBundle(ctx context.Context, machine ID) (*crypto.Bundle, error)
+}
+
+// AgentListing is an open request as the server lists it: the request id, the machine that stored it and the
+// server's time (hints), and the envelope.
+type AgentListing struct {
+	ID       ID
+	Machine  ID
+	Envelope []byte
+	Created  uint64
+}
+
+// AgentRequestView is a listed request as this device checked it (AG-9): the opened request (nil when Err is
+// set), the agent record that allows it, the secret it names, the title of the secret's item and the window a
+// decision grants. Only a view without Err may be shown for a decision (AG-10).
+type AgentRequestView struct {
+	Server  AgentListing
+	Request *agent.Request
+	Err     error
+	Agent   agent.Found
+	Secret  items.AgentSecret
+	Title   string
+	Granted uint64
+
+	bundle *crypto.Bundle
+	value  []byte
+}
+
+// String returns crypto.Redacted: a checked view holds the value a decision would release.
+func (AgentRequestView) String() string { return crypto.Redacted }
+
+// GoString returns crypto.Redacted.
+func (AgentRequestView) GoString() string { return crypto.Redacted }
+
+// AgentRequests lists the open agent requests of the own account and checks each against the agent records in the
+// given vaults (the vaults the device synced in this operation) and the device's identity (AG-6, AG-9). A request
+// that fails a check is returned with Err and must not be offered for approval.
+func (e *Engine) AgentRequests(ctx context.Context, at AgentTransport, d *account.Device, vaults []ID) (
+	[]AgentRequestView, error) {
+	list, err := at.ListAgentRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cands, err := e.agentCandidates(vaults)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AgentRequestView, 0, len(list))
+	for _, l := range list {
+		v := AgentRequestView{Server: l}
+		v.Err = e.checkAgent(ctx, at, d, cands, &v)
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// agentCandidates reads every accepted item of the vaults with its author account; plaintexts outside the schema
+// are left out.
+func (e *Engine) agentCandidates(vaults []ID) ([]agent.Candidate, error) {
+	var out []agent.Candidate
+	for _, v := range vaults {
+		for _, t := range e.vault(v).state.Triples() {
+			rev, err := e.Open(v, ID(t.Item))
+			if err != nil {
+				return nil, err
+			}
+			p, _ := rev.Plain() // nil outside the schema (IT-13): never a record
+			out = append(out, agent.Candidate{Vault: v, Item: ID(t.Item), Author: ID(rev.Header.Author.Account),
+				Plain: p})
+		}
+	}
+	return out, nil
+}
+
+// checkAgent runs AG-9 for one listed request and fills the view.
+func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.Device, cands []agent.Candidate,
+	v *AgentRequestView) error {
+	l := v.Server
+	f, err := agent.FindRecord(cands, e.ownAccount(), l.Machine)
+	if err != nil {
+		return err
+	}
+	v.Agent = f
+	b, err := at.AgentBundle(ctx, l.Machine)
+	if err != nil {
+		return err
+	}
+	if err := agent.CheckBundle(f.Record, b); err != nil {
+		return err
+	}
+	r, err := agent.OpenRequest(d.Identity(), b, e.ownAccount(), l.Machine, l.ID, l.Envelope)
+	if err != nil {
+		return err
+	}
+	s, err := agent.Check(f.Record, r, e.now())
+	if err != nil {
+		return err
+	}
+	rev, err := e.Open(f.Vault, ID(s.Item))
+	if err != nil {
+		return agent.ErrSecretItem
+	}
+	p, _ := rev.Plain() // nil outside the schema: agent.Value refuses it
+	value, err := agent.Value(p, s.Field)
+	if err != nil {
+		return err
+	}
+	v.Request, v.Secret, v.Title, v.Granted, v.bundle, v.value = r, s, p.Title, agent.Granted(r, s), b, value
+	return nil
+}
+
+// DecideAgent approves or denies one open agent request after the caller showed its view (AG-10, AG-11): it lists
+// and checks the requests again, signcrypts the decision from the device's identity to the pinned agent bundle (an
+// approval with the secret's value and the granted window) and stores it. A request the server does not list is
+// ErrNotFound; one that fails a check returns its error and is not decided. The view is returned for the caller's
+// report.
+func (e *Engine) DecideAgent(ctx context.Context, at AgentTransport, d *account.Device, vaults []ID, id ID,
+	approve bool) (AgentRequestView, error) {
+	views, err := e.AgentRequests(ctx, at, d, vaults)
+	if err != nil {
+		return AgentRequestView{}, err
+	}
+	v, err := findAgent(views, id)
+	if err != nil {
+		return v, err
+	}
+	if v.Err != nil {
+		return v, v.Err
+	}
+	var value []byte
+	if approve {
+		value = v.value
+	}
+	// The value passed agent.Value (non-empty) and an item field is at most agent.MaxValue bytes: Decide cannot fail.
+	env := must(agent.Decide(d.Identity(), v.bundle, v.Request, v.Secret, approve, value, d.Authority(), e.now()))
+	return v, at.PutAgentDecision(ctx, id, env)
+}
+
+// findAgent returns the view of a listed request.
+func findAgent(vs []AgentRequestView, id ID) (AgentRequestView, error) {
+	for _, v := range vs {
+		if v.Server.ID == id {
+			return v, nil
+		}
+	}
+	return AgentRequestView{}, ErrNotFound
+}

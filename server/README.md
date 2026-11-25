@@ -158,6 +158,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `past_members` | every vault and org an account has ever been a member of (triggers on the mirror, backfilled from the audit trail): their logs can name it, so its account log stays when it is deleted and their members keep reading it (spec/05 §15.1 AD-5) | none |
 | `former_peers` | (reader, account) pairs that stopped sharing any vault and any org (triggers on the mirror): the reader keeps reading the account's log up to `upto`, its length at that moment (spec/05 SH-2a, OI-59); appends to an account log and the recording are serialised by advisory locks; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
 | `former_vault_members` | (vault, account) pairs whose mirror membership ended while other members remained (trigger on `vault_members`): every current member of the vault reads the account's log up to `upto`, its length at that moment (spec/05 SH-2b, OI-80); recorded under the same locks as `former_peers`; deleted with the vault; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
+| `agent_requests` | agent requests (spec/23 §3.1, migration 00024): id, account, machine, SC envelope ≤ 16 KiB, server time, expiry (10 minutes), decision envelope ≤ 128 KiB and its time; ≤ 4 open per machine, ≤ 32 per account; purged at expiry, deleted with the machine's revocation and the account's erasure; a new row pings the account (spec/17 NT-1) | none: `create_agent_request()`, `get_agent_decision()` (machine sessions with agent.request), `list_agent_requests()`, `put_agent_decision()` (the account) |
 | `access_requests` | access and break-glass requests (spec/15 §4, migration 00015): vault, id, requester, opaque signed wire ≤ 16 KiB, server time, expiry (capped at 8 days, kept one day after); ≤ 8 live per requester, ≤ 32 per vault; only an account sharing an org with an admin of the vault stores one; go with the vault and the requester's deletion | the vault's admins and the requester select live rows; stored and deleted through `put_access_request()`, `delete_access_request()` |
 | `push_subscriptions` | push subscription per device authority (spec/17 NT-7, migration 00016): endpoint ≤ 1000 bytes, `p256dh`, `auth` (all three sensitive), ≤ 32 per account; deleted with the authority's removal, the account and on "gone" or 16 failed pings | own account: id, authority and times only; registered and deleted through `register_push()`, `unregister_push()` |
 | `push_delivery` | delivery state per subscription: pending mark (set by triggers on the writes of NT-1, except for the writing device), last ping, deferral, failures; not audited (no content, changes on every write) | none (`claim_push()` and `push_result()`, only without an account or machine identity) |
@@ -186,6 +187,9 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | ListOrgProposals | vault.read |
 | AccessService (spec/15 §4: accounts sharing an org with an admin of the vault store, its admins list) | PutAccessRequest, DeleteAccessRequest | vault.write |
 | | ListAccessRequests, ListOwnAccessRequests | vault.read |
+| AgentService (spec/23 §3.1: machines of the account store requests, its devices list and decide) | CreateAgentRequest, GetAgentDecision | agent.request (machine sessions only) |
+| | ListAgentRequests | account.read |
+| | PutAgentDecision | account.write |
 | ShareLinkService (only with `SYMBOLON_SHARE_DIR`) | CreateShareLink, RevokeShareLink | account.write |
 | | ListShareLinks | account.read |
 | | OpenShareLink | public (own rate limit, 10 failures lock a share; with email the current code, 5 wrong codes lock) |
@@ -217,7 +221,8 @@ Errors are generic (`toConnect`); details go to the log with the request id. A l
 Executable specification: `internal/api/matrix_test.go` runs every row against the real stack and fails when an RPC
 has no row. Cells: `allow`, `deny` (PermissionDenied), `sign-in` (Unauthenticated), `absent` (NotFound: the row is
 invisible to the caller). Persona `machine` is a machine session of a machine of the owner that is granted the
-owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and the `machine.read` RPCs.
+owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, the `machine.read` RPCs and the
+`agent.request` RPCs (spec/23 AG-2).
 
 | Action | anonymous | owner | readonly | reader | writer | stranger | machine |
 |---|---|---|---|---|---|---|---|
@@ -296,6 +301,10 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut and
 | ListAccessRequests of the owner's vault | sign-in | allow | allow | deny | deny | deny | deny |
 | ListOwnAccessRequests | sign-in | allow | allow | allow | allow | allow | deny |
 | DeleteAccessRequest of a reader's request | sign-in | allow | deny | allow | absent | absent | deny |
+| CreateAgentRequest of a machine | sign-in | deny | deny | deny | deny | deny | allow |
+| GetAgentDecision of the machine's request | sign-in | deny | deny | deny | deny | deny | allow |
+| ListAgentRequests | sign-in | allow | allow | allow | allow | allow | deny |
+| PutAgentDecision of a request of the owner's machine | sign-in | allow | deny | absent | absent | absent | deny |
 | CreateShareLink for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | ListShareLinks of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | RevokeShareLink of an owner's share link | sign-in | allow | deny | absent | absent | absent | deny |

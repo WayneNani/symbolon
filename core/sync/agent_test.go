@@ -1,0 +1,180 @@
+package sync_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// agentRelay is an in-memory AgentService with the machine listing (spec/23 §3.1).
+type agentRelay struct {
+	list      []sync.AgentListing
+	bundles   map[logs.ID]*crypto.Bundle
+	decisions map[logs.ID][]byte
+	listErr   error
+	bundleErr error
+	putErr    error
+}
+
+func (r *agentRelay) ListAgentRequests(context.Context) ([]sync.AgentListing, error) {
+	return r.list, r.listErr
+}
+
+func (r *agentRelay) PutAgentDecision(_ context.Context, id logs.ID, env []byte) error {
+	if r.putErr != nil {
+		return r.putErr
+	}
+	r.decisions[id] = env
+	return nil
+}
+
+func (r *agentRelay) AgentBundle(_ context.Context, m logs.ID) (*crypto.Bundle, error) {
+	if r.bundleErr != nil {
+		return nil, r.bundleErr
+	}
+	b, ok := r.bundles[m]
+	if !ok {
+		return nil, sync.ErrNotFound
+	}
+	return b, nil
+}
+
+// agentScene is alice with a secret item and an agent record in her personal vault, and the agent's keys.
+type agentScene struct {
+	w       *world
+	x       *dev
+	keys    *crypto.AuthorityKeys
+	machine logs.ID
+	secret  logs.ID
+	relay   *agentRelay
+}
+
+func newAgentScene(t *testing.T) *agentScene {
+	w := newWorld(t)
+	x := w.create("alice")
+	s := &agentScene{w: w, x: x, keys: crypto.GenerateAuthorityKeys(), machine: logs.ID{0xa6}, secret: logs.NewID()}
+	x.write(s.secret, &items.Plain{Type: items.TypeAPIKey, Title: "forgejo token",
+		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "tok-123"}}})
+	kid := s.keys.Kid()
+	x.write(logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci", Agent: &items.AgentRecord{
+		ID: items.ID(s.machine), Kid: kid[:], Secrets: []items.AgentSecret{
+			{Handle: "forgejo", Item: items.ID(s.secret), Hosts: []string{"api.example.org"}, Window: 120},
+			{Handle: "gone", Item: items.ID{0xee}, Hosts: []string{"api.example.org"}},
+			{Handle: "nofield", Item: items.ID(s.secret), Field: "otp", Hosts: []string{"api.example.org"}},
+		}}})
+	s.relay = &agentRelay{bundles: map[logs.ID]*crypto.Bundle{s.machine: s.keys.Bundle()},
+		decisions: map[logs.ID][]byte{}}
+	return s
+}
+
+// ask lets the agent store a request for a handle.
+func (s *agentScene) ask(t *testing.T, handle string) *agent.Request {
+	t.Helper()
+	r, err := agent.NewRequest(agent.Params{Account: s.x.d.Log().Account(), Agent: s.machine, Handle: handle,
+		Host: "api.example.org", Mode: agent.ModeProxy, Window: 300, Purpose: "tag"}, s.w.clock)
+	ok(t, err)
+	s.relay.list = append(s.relay.list, sync.AgentListing{ID: r.Request, Machine: s.machine,
+		Envelope: r.Seal(s.keys, s.x.d.Log().Epoch().Identity), Created: s.w.clock})
+	return r
+}
+
+func (s *agentScene) views(t *testing.T) []sync.AgentRequestView {
+	t.Helper()
+	vs, err := s.x.e.AgentRequests(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault})
+	ok(t, err)
+	return vs
+}
+
+func TestAgentApproveAndDeny(t *testing.T) { // AG-9…AG-12
+	s := newAgentScene(t)
+	r := s.ask(t, "forgejo")
+	vs := s.views(t)
+	if len(vs) != 1 || vs[0].Err != nil || vs[0].Agent.Name != "claude-ci" || vs[0].Title != "forgejo token" ||
+		vs[0].Granted != 120 || vs[0].Request.Purpose != "tag" {
+		t.Fatalf("view: %v", vs[0].Err)
+	}
+	if fmt.Sprint(vs[0]) != crypto.Redacted || fmt.Sprintf("%#v", vs[0]) != crypto.Redacted {
+		t.Fatal("a view prints its value")
+	}
+	v, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, true)
+	ok(t, err)
+	if v.Request.Request != r.Request {
+		t.Fatal("decided another request")
+	}
+	d, err := agent.OpenDecision(s.keys, s.x.d.Log(), r, s.relay.decisions[r.Request])
+	ok(t, err)
+	if string(d.Value) != "tok-123" || d.Window != 120 || d.Approver != s.x.d.Authority() {
+		t.Fatal("decision content")
+	}
+	r2 := s.ask(t, "forgejo")
+	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r2.Request, false)
+	ok(t, err)
+	if _, err := agent.OpenDecision(s.keys, s.x.d.Log(), r2, s.relay.decisions[r2.Request]); !errors.Is(err,
+		agent.ErrDenied) {
+		t.Fatalf("denial: %v", err)
+	}
+}
+
+func TestAgentRefusals(t *testing.T) { // AG-6, AG-9
+	s := newAgentScene(t)
+	s.ask(t, "forgejo")
+	s.ask(t, "gone")
+	s.ask(t, "nofield")
+	s.ask(t, "unknown-handle")
+	s.relay.list = append(s.relay.list,
+		sync.AgentListing{ID: logs.NewID(), Machine: logs.ID{1}, Envelope: []byte("x")},
+		sync.AgentListing{ID: logs.NewID(), Machine: s.machine, Envelope: []byte("garbage")})
+	vs := s.views(t)
+	wantErrs := []error{nil, agent.ErrSecretItem, agent.ErrSecretItem, agent.ErrNotAllowed, agent.ErrNoRecord,
+		crypto.ErrMalformed}
+	for i, e := range wantErrs {
+		if !errors.Is(vs[i].Err, e) {
+			t.Errorf("view %d: %v, want %v", i, vs[i].Err, e)
+		}
+	}
+	// A refused request is not decided.
+	_, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, vs[1].Server.ID, true)
+	want(t, err, agent.ErrSecretItem)
+	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, logs.NewID(), true)
+	want(t, err, sync.ErrNotFound)
+	if len(s.relay.decisions) != 0 {
+		t.Fatal("decided a refused request")
+	}
+
+	// The server serves another bundle for the machine (AG-9: the record's kid).
+	s.relay.bundles[s.machine] = crypto.GenerateAuthorityKeys().Bundle()
+	want(t, s.views(t)[0].Err, agent.ErrKid)
+	s.relay.bundleErr = errors.New("down")
+	if err := s.views(t)[0].Err; err == nil || err.Error() != "down" {
+		t.Fatalf("bundle error: %v", err)
+	}
+}
+
+func TestAgentTransportFailures(t *testing.T) {
+	s := newAgentScene(t)
+	r := s.ask(t, "forgejo")
+	s.relay.putErr = errors.New("put")
+	if _, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, true); err == nil ||
+		err.Error() != "put" {
+		t.Fatalf("put: %v", err)
+	}
+	s.relay.listErr = errors.New("list")
+	if _, err := s.x.e.AgentRequests(s.w.ctx, s.relay, s.x.d, nil); err == nil {
+		t.Fatal("list error ignored")
+	}
+	if _, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, nil, r.Request, true); err == nil {
+		t.Fatal("list error ignored on decide")
+	}
+	// After a restart the engine holds no blobs until it syncs: the records cannot be read.
+	s.relay.listErr = nil
+	s.x.reopen()
+	_, err := s.x.e.AgentRequests(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault})
+	want(t, err, sync.ErrMissing)
+}

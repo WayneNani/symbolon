@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// AgentService relays the requests of AI agents and the decisions of the owner's devices (spec/23 §3.1, AP 4.6).
+// An agent is a machine of the account (spec/23 AG-1); its request is a signcrypted envelope to the account identity,
+// the decision one to the agent's bundle. The server verifies nothing: it stores an open request for at most 10
+// minutes (at most 4 open per machine and 32 per account), lists the open requests to the account, stores one
+// decision per request and hands it to the requesting machine. A new request pings the account's devices (spec/17
+// NT-1).
+service AgentService {
+  // CreateAgentRequest stores an open request of the calling machine.
+  rpc CreateAgentRequest(CreateAgentRequestRequest) returns (CreateAgentRequestResponse) {
+    option (symbolon.authz.v1.privilege) = "agent.request";
+  }
+
+  // GetAgentDecision returns the decision of one of the calling machine's own requests once it is stored.
+  rpc GetAgentDecision(GetAgentDecisionRequest) returns (GetAgentDecisionResponse) {
+    option (symbolon.authz.v1.privilege) = "agent.request";
+  }
+
+  // ListAgentRequests returns the open, undecided requests of the caller's account (active machines only), oldest
+  // first.
+  rpc ListAgentRequests(ListAgentRequestsRequest) returns (ListAgentRequestsResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
+  // PutAgentDecision stores the decision of an open request of the caller's account, once.
+  rpc PutAgentDecision(PutAgentDecisionRequest) returns (PutAgentDecisionResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+}
+
+message CreateAgentRequestRequest {
+  bytes request_id = 1 [(buf.validate.field).bytes.len = 16];
+  // SC envelope to the account identity (spec/23 §3), opaque to the server.
+  bytes envelope = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 16384
+  }];
+}
+
+message CreateAgentRequestResponse {
+  // The server's expiry of the request (a hint).
+  google.protobuf.Timestamp expires_at = 1;
+}
+
+message GetAgentDecisionRequest {
+  bytes request_id = 1 [(buf.validate.field).bytes.len = 16];
+}
+
+message GetAgentDecisionResponse {
+  bool ready = 1;
+  // SC envelope to the agent's bundle (spec/23 §4), opaque to the server.
+  bytes envelope = 2;
+}
+
+message ListAgentRequestsRequest {}
+
+message AgentRequest {
+  bytes request_id = 1;
+  // The machine that stored the request (a hint; the envelope's ctx names it).
+  bytes machine_id = 2;
+  bytes envelope = 3;
+  // The server's time of storing (a server claim).
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message ListAgentRequestsResponse {
+  // At most 32 (the limit of open requests per account).
+  repeated AgentRequest requests = 1;
+}
+
+message PutAgentDecisionRequest {
+  bytes request_id = 1 [(buf.validate.field).bytes.len = 16];
+  bytes envelope = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 131072
+  }];
+}
+
+message PutAgentDecisionResponse {}

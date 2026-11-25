@@ -144,6 +144,9 @@ func NewHandler(cfg Config) http.Handler {
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewAccessServiceHandler(accessServer{s}, opts...)
 		},
+		func() (string, http.Handler) {
+			return symbolonv1connect.NewAgentServiceHandler(agentServer{s}, opts...)
+		},
 		func() (string, http.Handler) { return symbolonv1connect.NewPushServiceHandler(pushServer{s}, opts...) },
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewTransparencyServiceHandler(transparencyServer{s}, opts...)

@@ -69,7 +69,7 @@ func TestHandlersWithoutSession(t *testing.T) {
 	ctx := context.Background()
 	acct, vault, pair, mach, share, au := accountServer{s}, vaultServer{s}, pairingServer{s}, machineServer{s}, sharingServer{s}, authServer{s}
 	links, em, ac, rlinks := shareLinkServer{s}, emergencyServer{s}, accessServer{s}, requestLinkServer{s}
-	relay, priv, pu := orgRelayServer{s}, privacyServer{s}, pushServer{s}
+	relay, priv, pu, ag := orgRelayServer{s}, privacyServer{s}, pushServer{s}, agentServer{s}
 	for name, call := range map[string]func() error{
 		"PutAccessRequest": func() error {
 			_, err := ac.PutAccessRequest(ctx, rq(&v1.PutAccessRequestRequest{}))
@@ -85,6 +85,22 @@ func TestHandlersWithoutSession(t *testing.T) {
 		},
 		"DeleteAccessRequest": func() error {
 			_, err := ac.DeleteAccessRequest(ctx, rq(&v1.DeleteAccessRequestRequest{}))
+			return err
+		},
+		"CreateAgentRequest": func() error {
+			_, err := ag.CreateAgentRequest(ctx, rq(&v1.CreateAgentRequestRequest{}))
+			return err
+		},
+		"GetAgentDecision": func() error {
+			_, err := ag.GetAgentDecision(ctx, rq(&v1.GetAgentDecisionRequest{}))
+			return err
+		},
+		"ListAgentRequests": func() error {
+			_, err := ag.ListAgentRequests(ctx, rq(&v1.ListAgentRequestsRequest{}))
+			return err
+		},
+		"PutAgentDecision": func() error {
+			_, err := ag.PutAgentDecision(ctx, rq(&v1.PutAgentDecisionRequest{}))
 			return err
 		},
 		"CreateEmergencySetup": func() error {

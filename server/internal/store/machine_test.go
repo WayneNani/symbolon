@@ -103,7 +103,7 @@ func TestMachines(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := w.st.SessionByToken(w.ctx, token)
-	if err != nil || s.Machine != m1 || s.Account != alice.id || len(s.Privileges) != 1 || s.Privileges[0] != store.MachineRead {
+	if err != nil || s.Machine != m1 || s.Account != alice.id || len(s.Privileges) != 2 || s.Privileges[0] != store.MachineRead {
 		t.Fatalf("machine session: %+v %v", s, err)
 	}
 	machine := store.Identity{Account: alice.id, Machine: m1, Privileges: []string{store.MachineRead}}

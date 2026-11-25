@@ -57,6 +57,7 @@ type fake struct {
 	calls       map[string]int
 	raw         http.Handler // replaces the whole HTTP handler when set
 	machines    fakeMachines
+	agentReqs   map[logs.ID]*fakeAgentReq
 }
 
 type authority struct {
@@ -84,7 +85,7 @@ func newFake(t *testing.T) *fake {
 		invites: map[string]bool{}, handles: map[string]logs.ID{}, authorities: map[[2]logs.ID]authority{},
 		challenges: map[string]challenge{}, sessions: map[string]fakeSession{}, nonces: map[string]bool{},
 		gossip: map[logs.ID]map[logs.ID][]byte{}, hooks: map[string]func(connect.AnyRequest) (connect.AnyResponse, error){},
-		calls: map[string]int{}, machines: newFakeMachines()}
+		calls: map[string]int{}, machines: newFakeMachines(), agentReqs: map[logs.ID]*fakeAgentReq{}}
 	mux := http.NewServeMux()
 	opts := connect.WithInterceptors(hookInterceptor{f})
 	for _, mount := range []func() (string, http.Handler){
@@ -111,6 +112,7 @@ func newFake(t *testing.T) *fake {
 		},
 		func() (string, http.Handler) { return symbolonv1connect.NewOrgRelayServiceHandler(fakeRelay{f}, opts) },
 		func() (string, http.Handler) { return symbolonv1connect.NewAccessServiceHandler(fakeAccess{f}, opts) },
+		func() (string, http.Handler) { return symbolonv1connect.NewAgentServiceHandler(fakeAgents{f}, opts) },
 		func() (string, http.Handler) { return symbolonv1connect.NewPushServiceHandler(fakePush{f}, opts) },
 		func() (string, http.Handler) {
 			return symbolonv1connect.NewTransparencyServiceHandler(fakeTransparency{f}, opts)

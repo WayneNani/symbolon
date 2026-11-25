@@ -283,9 +283,16 @@ func (m *Machine) cached(vault logs.ID) (*Entry, error) {
 	return openCache(m.key, m.id.id, vault, b)
 }
 
-// open syncs the trusted owner's account log (pinned genesis kid, MS-1) and a vault log (owner = trust anchor) in
-// a sync.Engine over t (05 §10 step 3).
-func (m *Machine) open(ctx context.Context, t sync.Transport, vault logs.ID) (*sync.Engine, *logs.VaultLog, error) {
+// Owner syncs the trusted owner's account log over t (pinned genesis kid, MS-1; the persisted high-water marks
+// refuse a rollback) and returns the validated copy. An agent identity (spec/23 AG-7, AG-12) takes the account
+// identity of the current epoch and the device authorities from it.
+func (m *Machine) Owner(ctx context.Context, t sync.Transport) (*logs.AccountLog, error) {
+	_, l, err := m.account(ctx, t)
+	return l, err
+}
+
+// account syncs the trusted owner's account log in a sync.Engine over t.
+func (m *Machine) account(ctx context.Context, t sync.Transport) (*sync.Engine, *logs.AccountLog, error) {
 	trust := *m.st.Trust.Account
 	rep := sync.NewLogReplica(trust.Account)
 	e, err := sync.Open(sync.Config{Transport: t, Store: m.store, StateKey: m.key, Account: rep, Holder: m.id.id,
@@ -298,6 +305,17 @@ func (m *Machine) open(ctx context.Context, t sync.Transport, vault logs.ID) (*s
 	}
 	if err := crypto.CheckPin(trust.Genesis, rep.Log().GenesisKid()); err != nil {
 		return nil, nil, ErrTrust
+	}
+	return e, rep.Log(), nil
+}
+
+// open syncs the trusted owner's account log (pinned genesis kid, MS-1) and a vault log (owner = trust anchor) in
+// a sync.Engine over t (05 §10 step 3).
+func (m *Machine) open(ctx context.Context, t sync.Transport, vault logs.ID) (*sync.Engine, *logs.VaultLog, error) {
+	trust := *m.st.Trust.Account
+	e, _, err := m.account(ctx, t)
+	if err != nil {
+		return nil, nil, err
 	}
 	if err := e.SyncVaultLog(ctx, vault); err != nil {
 		return nil, nil, err

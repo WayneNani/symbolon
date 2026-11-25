@@ -94,7 +94,11 @@ var invariants = []struct{ name, sql string }{
 		          'purge_mail_jobs', 'claim_mail', 'mail_result', 'mail_jobs_forget',
 		          -- transparency log (spec/20): the trigger that logs account-log entries, the public reads of the
 		          -- head, the leaf hashes and the co-signatures (no leaf), the store of a checked co-signature
-		          'tlog_append', 'tlog_head', 'tlog_leaf_hashes', 'tlog_cosignatures', 'tlog_put_cosignature'])
+		          'tlog_append', 'tlog_head', 'tlog_leaf_hashes', 'tlog_cosignatures', 'tlog_put_cosignature',
+		          -- agent requests (spec/23 §3.1): the machine's store and decision fetch, the account's list and
+		          -- decision with their own checks and limits, the bounded purge, the ping and the revocation trigger
+		          'create_agent_request', 'get_agent_decision', 'list_agent_requests', 'put_agent_decision',
+		          'purge_agent_requests', 'agent_request_push', 'agent_requests_forget'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},
@@ -196,7 +200,8 @@ var invariants = []struct{ name, sql string }{
 		                                   ('push_subscriptions', 'p256dh'), ('push_subscriptions', 'auth'),
 		                                   ('share_links', 'mail'), ('share_links', 'code_hash'),
 		                                   ('request_links', 'mail'), ('request_links', 'code_hash'),
-		                                   ('mail_jobs', 'sealed'), ('mail_jobs', 'mail_key'), ('mail_jobs', 'code')) v (t, c)
+		                                   ('mail_jobs', 'sealed'), ('mail_jobs', 'mail_key'), ('mail_jobs', 'code'),
+		                                   ('agent_requests', 'envelope'), ('agent_requests', 'decision')) v (t, c)
 		 where not exists (select 1 from pg_attribute a
 		                    where a.attrelid = ('app.' || v.t)::regclass and a.attname = v.c
 		                      and col_description(a.attrelid, a.attnum) like 'sensitive:%')`},

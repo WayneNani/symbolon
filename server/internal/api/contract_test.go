@@ -68,6 +68,7 @@ var boundedLists = map[protoreflect.FullName]string{
 	"symbolon.v1.PushService.GetPushConfig":               "the operator's push origins (configuration)",
 	"symbolon.v1.AccessService.ListAccessRequests":        "at most 32 live requests per vault",
 	"symbolon.v1.AccessService.ListOwnAccessRequests":     "at most 8 live requests per requester",
+	"symbolon.v1.AgentService.ListAgentRequests":          "at most 32 open requests per account (limit in the query)",
 	"symbolon.v1.RequestLinkService.GetRequestInbox":      "at most 10 submissions per request (max_submissions)",
 	"symbolon.v1.TransparencyService.GetTreeHead":         "at most 8 co-signatures: one per allowed witness",
 	"symbolon.v1.TransparencyService.GetConsistencyProof": "at most 64 hashes (the tree height)",

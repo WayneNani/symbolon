@@ -15,6 +15,7 @@ const (
 	TypeSSHKey    = "ssh-key"
 	TypeAPIKey    = "api-key"
 	TypeFile      = "file"
+	TypeAgent     = "agent" // spec/23 §2.2
 	TypeTombstone = "tombstone"
 )
 
@@ -93,6 +94,8 @@ type Plain struct {
 	// (IT-14); 0 (absent) when unknown. Informational: used only for the health check's "old" hint (spec 10 HE-26).
 	PwChanged uint64    `cbor:"pw_changed,omitempty"`
 	SSH       *SSHRules `cbor:"ssh,omitempty"` // agent rules of an ssh-key item (spec/09 SA-6), sshkey.go
+	// Agent is the record of an agent item (spec/23 AG-2), agent.go.
+	Agent *AgentRecord `cbor:"agent,omitempty"`
 }
 
 // Field is a typed item field. Its value is display data only.
@@ -141,6 +144,7 @@ const (
 	keyTrashed
 	keyPwChanged
 	keySSH
+	keyAgent
 )
 
 // typeSpec states which optional keys and field kinds a known type allows and which keys it requires.
@@ -168,6 +172,7 @@ var typeSpecs = map[string]typeSpec{
 	TypeAPIKey: {allowed: docKeys | keyURLs,
 		kinds: append([]string{KindAPIKey, KindAPISecret, KindUsername}, commonKinds...)},
 	TypeFile:      {allowed: keyTitle | keyNotes | keyTags | keyAttachments | keyTrashed, required: keyAttachments},
+	TypeAgent:     {allowed: keyTitle | keyNotes | keyTags | keyTrashed | keyAgent, required: keyTitle | keyAgent},
 	TypeTombstone: {},
 }
 
@@ -217,6 +222,7 @@ func (p *Plain) present() keySet {
 	s |= flag(p.Trashed != 0, keyTrashed)
 	s |= flag(p.PwChanged != 0, keyPwChanged)
 	s |= flag(p.SSH != nil, keySSH)
+	s |= flag(p.Agent != nil, keyAgent)
 	return s
 }
 
@@ -329,6 +335,9 @@ func (p *Plain) genericOK() bool {
 		return false
 	}
 	if !p.SSH.ok() {
+		return false
+	}
+	if !p.Agent.ok() {
 		return false
 	}
 	return attachmentsOK(p.Attachments)

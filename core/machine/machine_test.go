@@ -440,3 +440,16 @@ func TestPrepareAndAcceptFrom(t *testing.T) {
 	_, err = m.AcceptFrom(w.ctx, tr, "prod", other, []sync.Envelope{{Payload: g2.Envelope, LogSeq: &seq2}})
 	want(t, err, machine.ErrInvalid)
 }
+
+func TestOwner(t *testing.T) { // spec/23 AG-7, AG-12
+	w := newWorld(t)
+	m := w.initMachine(newStore())
+	l, err := m.Owner(w.ctx, w.session(m))
+	ok(t, err)
+	if l.Ref() != w.admin.Log().Ref() || l.Epoch().Identity.Kid() != w.admin.Log().Epoch().Identity.Kid() {
+		t.Fatal("owner log")
+	}
+	if _, err := m.Owner(w.ctx, down{}); err == nil {
+		t.Fatal("unreachable server accepted")
+	}
+}

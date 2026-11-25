@@ -139,6 +139,8 @@ func TestTrash(t *testing.T) { // TR-1, TR-3
 		case TypeFile:
 			q.Attachments = []AttachmentRef{{ID: ID{1}, Name: "a", MediaType: "b", Chunks: 1, Hashes: []Hash{{}},
 				Key: make([]byte, wrappedKeySize)}}
+		case TypeAgent:
+			q.Title, q.Agent = "agent", testAgentRecord()
 		}
 		_, err := q.encode()
 		if (err == nil) == (typ == TypeTombstone) {

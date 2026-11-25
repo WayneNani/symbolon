@@ -1,0 +1,368 @@
+package agent
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+)
+
+const t0 = 1700000000
+
+// world is an owner account with one device (and a recovery-code set) and one registered agent.
+type world struct {
+	d      *account.Device
+	owner  *logs.AccountLog
+	agent  *crypto.AuthorityKeys
+	id     logs.ID // the agent's machine id
+	record *items.AgentRecord
+	reco   logs.ID // a recovery authority (not a device)
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	d, _, err := account.Create(account.Options{Platform: bytes.Repeat([]byte{7}, 32), Storage: logs.StorageHardware,
+		Name: "x", Now: func() uint64 { return t0 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.AddRecoveryCodes(); err != nil {
+		t.Fatal(err)
+	}
+	var reco logs.ID
+	for _, a := range d.Log().Authorities() {
+		if a.Kind == logs.AuthorityRecovery {
+			reco = a.ID
+		}
+	}
+	ak := crypto.GenerateAuthorityKeys()
+	kid := ak.Kid()
+	w := &world{d: d, owner: d.Log(), agent: ak, id: logs.ID{0xa6}, reco: reco}
+	w.record = &items.AgentRecord{ID: items.ID(w.id), Kid: kid[:], Secrets: []items.AgentSecret{
+		{Handle: "forgejo", Item: items.ID{1}, Hosts: []string{"api.example.org"}, Window: 120},
+		{Handle: "pypi", Item: items.ID{2}, Hosts: []string{"upload.example.org"}, Plain: true},
+	}}
+	return w
+}
+
+func (w *world) params() Params {
+	return Params{Account: w.owner.Account(), Agent: w.id, Handle: "forgejo", Host: "api.example.org", Mode: ModeProxy,
+		Window: 300, Purpose: "push the release tag"}
+}
+
+func (w *world) request(t *testing.T) *Request {
+	t.Helper()
+	r, err := NewRequest(w.params(), t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (w *world) identity() *crypto.Bundle { return w.owner.Epoch().Identity }
+
+// open is the device side of a request envelope under the request's own ids.
+func (w *world) open(r *Request, env []byte) (*Request, error) {
+	return OpenRequest(w.d.Identity(), w.agent.Bundle(), r.Account, r.Agent, r.Request, env)
+}
+
+func TestFlow(t *testing.T) { // AG-7, AG-9, AG-11, AG-12
+	w := newWorld(t)
+	r := w.request(t)
+	env := r.Seal(w.agent, w.identity())
+	got, err := w.open(r, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Hash() != r.Hash() || got.Purpose != "push the release tag" {
+		t.Fatal("request changed")
+	}
+	if err := CheckBundle(w.record, w.agent.Bundle()); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Check(w.record, got, t0+10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec, err := Decide(w.d.Identity(), w.agent.Bundle(), got, s, true, []byte("tok"), w.d.Authority(), t0+11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := OpenDecision(w.agent, w.owner, r, dec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(d.Value) != "tok" || d.Window != 120 || d.Approver != w.d.Authority() || d.At != t0+11 {
+		t.Fatalf("decision: %v %d", d.Value, d.Window)
+	}
+	if fmt.Sprint(*d) != crypto.Redacted || fmt.Sprintf("%#v", *d) != crypto.Redacted {
+		t.Fatal("decision prints its value")
+	}
+	deny, err := Decide(w.d.Identity(), w.agent.Bundle(), got, s, false, nil, w.d.Authority(), t0+12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := OpenDecision(w.agent, w.owner, r, deny); !errors.Is(err, ErrDenied) || d == nil || d.Decision != Deny {
+		t.Fatalf("deny: %v", err)
+	}
+	// A decision is bound to its request: the same envelope does not open for another request.
+	r2 := w.request(t)
+	if _, err := OpenDecision(w.agent, w.owner, r2, dec); !errors.Is(err, crypto.ErrWrongContext) {
+		t.Fatalf("other request: %v", err)
+	}
+	// Changing anything of the request changes request_hash and so ctx_dec.
+	r3 := *r
+	r3.Host = "evil.example.org"
+	if _, err := OpenDecision(w.agent, w.owner, &r3, dec); !errors.Is(err, crypto.ErrWrongContext) {
+		t.Fatalf("other host: %v", err)
+	}
+}
+
+func TestNewRequestRanges(t *testing.T) { // AG-3, AG-7
+	w := newWorld(t)
+	cases := []struct {
+		name string
+		mod  func(p *Params)
+		now  uint64
+		ok   bool
+	}{
+		{"valid", func(*Params) {}, t0, true},
+		{"plain", func(p *Params) { p.Mode = ModePlain }, t0, true},
+		{"no purpose", func(p *Params) { p.Purpose = "" }, t0, true},
+		{"bad handle", func(p *Params) { p.Handle = "Forgejo" }, t0, false},
+		{"bad host", func(p *Params) { p.Host = "localhost" }, t0, false},
+		{"bad mode", func(p *Params) { p.Mode = "env" }, t0, false},
+		{"window 0", func(p *Params) { p.Window = 0 }, t0, false},
+		{"window max", func(p *Params) { p.Window = items.MaxAgentWindow }, t0, true},
+		{"window too long", func(p *Params) { p.Window = items.MaxAgentWindow + 1 }, t0, false},
+		{"bad purpose", func(p *Params) { p.Purpose = "a\nb" }, t0, false},
+		{"no clock", func(*Params) {}, 0, false},
+	}
+	for _, tc := range cases {
+		p := w.params()
+		tc.mod(&p)
+		_, err := NewRequest(p, tc.now)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if err != nil && !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	r := w.request(t)
+	r.V = 2
+	if r.valid() {
+		t.Fatal("version 2")
+	}
+}
+
+func TestValidPurpose(t *testing.T) {
+	for s, want := range map[string]bool{
+		"": true, "deploy": true, "überall": true, strings.Repeat("a", MaxPurpose): true, "a b": true, "~": true,
+		strings.Repeat("a", MaxPurpose+1): false, "ü": false, "a\x00": false, "a\x1fb": false, "a\x7f": false,
+		"a\u0085": false, "a\u009f": false, "\xff": false,
+	} {
+		if got := ValidPurpose(s); got != want {
+			t.Errorf("%q: %v", s, got)
+		}
+	}
+}
+
+// sealRaw signcrypts an arbitrary request payload under the ctx of r.
+func (w *world) sealRaw(r *Request, payload []byte) []byte {
+	return must(crypto.SCSeal(w.agent, w.identity(), requestCtxBytes(r.Account, r.Agent, r.Request), payload))
+}
+
+func TestOpenRequestRejects(t *testing.T) { // AG-9
+	w := newWorld(t)
+	r := w.request(t)
+	env := r.Seal(w.agent, w.identity())
+	other := crypto.GenerateAuthorityKeys()
+	if _, err := OpenRequest(w.d.Identity(), other.Bundle(), r.Account, r.Agent, r.Request, env); !errors.Is(err,
+		crypto.ErrWrongSender) {
+		t.Fatalf("other bundle: %v", err)
+	}
+	for name, ids := range map[string][3]logs.ID{
+		"account": {{1}, r.Agent, r.Request}, "agent": {r.Account, logs.ID{1}, r.Request},
+		"request": {r.Account, r.Agent, logs.ID{1}},
+	} {
+		if _, err := OpenRequest(w.d.Identity(), w.agent.Bundle(), ids[0], ids[1], ids[2], env); !errors.Is(err,
+			crypto.ErrWrongContext) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Payloads under the right ctx that must not be accepted.
+	mod := func(f func(*Request)) []byte {
+		c := *r
+		f(&c)
+		return must(cbor.Marshal(&c))
+	}
+	for name, payload := range map[string][]byte{
+		"not cbor":      {0xff},
+		"too large":     bytes.Repeat([]byte{0}, MaxRequestPayload+1),
+		"version":       mod(func(c *Request) { c.V = 2 }),
+		"other account": mod(func(c *Request) { c.Account = logs.ID{9} }),
+		"other agent":   mod(func(c *Request) { c.Agent = logs.ID{9} }),
+		"other request": mod(func(c *Request) { c.Request = logs.ID{9} }),
+	} {
+		if _, err := w.open(r, w.sealRaw(r, payload)); !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestCheckBundle(t *testing.T) {
+	w := newWorld(t)
+	if err := CheckBundle(w.record, crypto.GenerateAuthorityKeys().Bundle()); !errors.Is(err, ErrKid) {
+		t.Fatal(err)
+	}
+}
+
+func TestCheck(t *testing.T) { // AG-5, AG-9
+	w := newWorld(t)
+	cases := []struct {
+		name   string
+		mod    func(r *Request, rec *items.AgentRecord)
+		now    uint64
+		err    error
+		handle string
+	}{
+		{"proxy", func(*Request, *items.AgentRecord) {}, t0, nil, "forgejo"},
+		{"oldest", func(*Request, *items.AgentRecord) {}, t0 + MaxAge, nil, "forgejo"},
+		{"too old", func(*Request, *items.AgentRecord) {}, t0 + MaxAge + 1, ErrStale, ""},
+		{"furthest ahead", func(r *Request, _ *items.AgentRecord) { r.Created = t0 + MaxAhead }, t0, nil, "forgejo"},
+		{"too far ahead", func(r *Request, _ *items.AgentRecord) { r.Created = t0 + MaxAhead + 1 }, t0, ErrStale, ""},
+		{"record expired", func(_ *Request, rec *items.AgentRecord) { rec.Expires = t0 }, t0, ErrRecordExpired, ""},
+		{"record valid", func(_ *Request, rec *items.AgentRecord) { rec.Expires = t0 + 1 }, t0, nil, "forgejo"},
+		{"unknown handle", func(r *Request, _ *items.AgentRecord) { r.Handle = "aws" }, t0, ErrNotAllowed, ""},
+		{"other host", func(r *Request, _ *items.AgentRecord) { r.Host = "upload.example.org" }, t0, ErrNotAllowed, ""},
+		{"plain refused", func(r *Request, _ *items.AgentRecord) { r.Mode = ModePlain }, t0, ErrNotAllowed, ""},
+		{"plain allowed", func(r *Request, _ *items.AgentRecord) {
+			r.Mode, r.Handle, r.Host = ModePlain, "pypi", "upload.example.org"
+		}, t0, nil, "pypi"},
+	}
+	for _, tc := range cases {
+		r := w.request(t)
+		rec := *w.record
+		tc.mod(r, &rec)
+		s, err := Check(&rec, r, tc.now)
+		if !errors.Is(err, tc.err) {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		if s.Handle != tc.handle {
+			t.Errorf("%s: secret %q", tc.name, s.Handle)
+		}
+	}
+}
+
+func TestGranted(t *testing.T) {
+	r := &Request{Window: 200}
+	if Granted(r, items.AgentSecret{}) != 200 || Granted(r, items.AgentSecret{Window: 100}) != 100 {
+		t.Fatal("granted")
+	}
+}
+
+func TestDecideRejects(t *testing.T) { // AG-11
+	w := newWorld(t)
+	r := w.request(t)
+	s, _ := w.record.Secret("forgejo")
+	for name, v := range map[string][]byte{"empty": nil, "too large": make([]byte, MaxValue+1)} {
+		if _, err := Decide(w.d.Identity(), w.agent.Bundle(), r, s, true, v, w.d.Authority(), t0); !errors.Is(err,
+			ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := Decide(w.d.Identity(), w.agent.Bundle(), r, s, true, make([]byte, MaxValue), w.d.Authority(),
+		t0); err != nil {
+		t.Fatalf("max value: %v", err)
+	}
+}
+
+// sealDecision signcrypts an arbitrary decision payload for r from the account identity.
+func (w *world) sealDecision(r *Request, payload []byte) []byte {
+	return must(crypto.SCSeal(w.d.Identity(), w.agent.Bundle(), decisionCtxBytes(r), payload))
+}
+
+func TestOpenDecisionRejects(t *testing.T) { // AG-12
+	w := newWorld(t)
+	r := w.request(t)
+	ok := Decision{V: Version, Decision: Approve, Value: []byte("v"), Window: 300, Approver: w.d.Authority(), At: t0}
+	mod := func(f func(*Decision)) []byte {
+		d := ok
+		f(&d)
+		return must(cbor.Marshal(&d))
+	}
+	if _, err := OpenDecision(w.agent, w.owner, r, w.sealDecision(r, mod(func(*Decision) {}))); err != nil {
+		t.Fatalf("valid: %v", err)
+	}
+	if _, err := OpenDecision(w.agent, w.owner, r, w.sealDecision(r, mod(func(d *Decision) {
+		d.Value = make([]byte, MaxValue)
+	}))); err != nil {
+		t.Fatalf("max value: %v", err)
+	}
+	cases := map[string]struct {
+		payload []byte
+		err     error
+	}{
+		"not cbor":         {[]byte{0xff}, ErrMalformed},
+		"too large":        {bytes.Repeat([]byte{0}, MaxDecisionPayload+1), ErrMalformed},
+		"version":          {mod(func(d *Decision) { d.V = 2 }), ErrMalformed},
+		"unknown decision": {mod(func(d *Decision) { d.Decision = "maybe" }), ErrMalformed},
+		"approve no value": {mod(func(d *Decision) { d.Value = nil }), ErrMalformed},
+		"value too large":  {mod(func(d *Decision) { d.Value = make([]byte, MaxValue+1) }), ErrMalformed},
+		"window 0":         {mod(func(d *Decision) { d.Window = 0 }), ErrMalformed},
+		"window too long":  {mod(func(d *Decision) { d.Window = 301 }), ErrMalformed},
+		"deny with value":  {mod(func(d *Decision) { d.Decision, d.Window = Deny, 0 }), ErrMalformed},
+		"deny with window": {mod(func(d *Decision) { d.Decision, d.Value = Deny, nil }), ErrMalformed},
+		"unknown approver": {mod(func(d *Decision) { d.Approver = logs.ID{9} }), ErrApprover},
+		"recovery code":    {mod(func(d *Decision) { d.Approver = w.reco }), ErrApprover},
+	}
+	for name, tc := range cases {
+		if _, err := OpenDecision(w.agent, w.owner, r, w.sealDecision(r, tc.payload)); !errors.Is(err, tc.err) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A decision signed by another key than the account identity (the server's own).
+	forged := must(crypto.SCSeal(crypto.GenerateAuthorityKeys(), w.agent.Bundle(), decisionCtxBytes(r),
+		mod(func(*Decision) {})))
+	if _, err := OpenDecision(w.agent, w.owner, r, forged); !errors.Is(err, crypto.ErrWrongSender) {
+		t.Fatalf("forged: %v", err)
+	}
+}
+
+func TestDeviceOK(t *testing.T) {
+	dev := &logs.Authority{AuthorityRecord: logs.AuthorityRecord{Kind: logs.AuthorityDevice}}
+	removed := &logs.Authority{AuthorityRecord: logs.AuthorityRecord{Kind: logs.AuthorityDevice}, Removed: true}
+	if !deviceOK(dev, true) || deviceOK(dev, false) || deviceOK(removed, true) {
+		t.Fatal("deviceOK")
+	}
+}
+
+func TestValidMode(t *testing.T) {
+	if !validMode(ModeProxy) || !validMode(ModePlain) || validMode("") {
+		t.Fatal("modes")
+	}
+}
+
+func TestMustPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("no panic")
+		}
+	}()
+	must(0, errors.New("x"))
+}
+
+func TestErrorText(t *testing.T) {
+	if ErrDenied.Error() != string(ErrDenied) {
+		t.Fatal("error text")
+	}
+}

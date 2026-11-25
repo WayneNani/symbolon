@@ -160,6 +160,9 @@ type Server struct {
 	emRequests map[logs.ID]*emRequest
 	// access requests (access.go)
 	requests []*accessReq
+	// agent requests (agent.go)
+	agentReqs    []*agentReq
+	agentBundles map[logs.ID]*crypto.Bundle
 	// push subscriptions (push.go)
 	pushOrigins []string
 	push        map[pushKey]sync.PushSubscription
@@ -182,7 +185,7 @@ func New(now func() uint64) *Server {
 		past: map[logs.ID]map[logs.ID]bool{}, former: map[logs.ID]map[logs.ID]uint64{},
 		quota:    Quota{Vault: DefaultVaultQuota, Account: DefaultAccountQuota},
 		emSetups: map[[32]byte]*emSetup{}, emRequests: map[logs.ID]*emRequest{}, push: map[pushKey]sync.PushSubscription{},
-		reqLinks: map[logs.ID]*requestLink{}}
+		reqLinks: map[logs.ID]*requestLink{}, agentBundles: map[logs.ID]*crypto.Bundle{}}
 }
 
 // Writes returns the number of successful writes so far.
@@ -818,6 +821,7 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 	for m, a := range s.owners {
 		c.owners[m] = a
 	}
+	s.cloneAgents(c)
 	c.reqLinks = cloneRequests(s.reqLinks)
 	c.noMail, c.mails, c.mailJobs = s.noMail, slices.Clone(s.mails), slices.Clone(s.mailJobs)
 	c.access = append([]AccessRecord(nil), s.access...)

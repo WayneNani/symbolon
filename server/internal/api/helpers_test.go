@@ -112,6 +112,7 @@ type client struct {
 	relay   symbolonv1connect.OrgRelayServiceClient
 	push    symbolonv1connect.PushServiceClient
 	access  symbolonv1connect.AccessServiceClient
+	agents  symbolonv1connect.AgentServiceClient
 	tlog    symbolonv1connect.TransparencyServiceClient
 
 	genesisHash []byte
@@ -140,6 +141,7 @@ func (c *client) connect() {
 	c.relay = symbolonv1connect.NewOrgRelayServiceClient(hc, c.e.srv.URL)
 	c.push = symbolonv1connect.NewPushServiceClient(hc, c.e.srv.URL)
 	c.access = symbolonv1connect.NewAccessServiceClient(hc, c.e.srv.URL)
+	c.agents = symbolonv1connect.NewAgentServiceClient(hc, c.e.srv.URL)
 	c.tlog = symbolonv1connect.NewTransparencyServiceClient(hc, c.e.srv.URL)
 }
 

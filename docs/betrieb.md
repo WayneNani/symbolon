@@ -1,12 +1,51 @@
 # Betrieb des Symbolon-Servers
 
-Stand: AP 1.8 (Betrieb und Server-Härtung) und die Release-Teile von AP 1.10 (Review H6b). Bei Widersprüchen gilt
-`spec/`; die Server-Details (Schema, RPCs, Umgebungsvariablen) stehen in `server/README.md`.
+Stand: Phasen 0–4 (zuletzt AP 5.3), **kein externes Audit, noch kein signiertes Release**. Nicht für echte
+Geheimnisse, bis das Audit (AP 5.1) erledigt ist. Bei Widersprüchen gilt `spec/`; die Server-Details (Schema, RPCs,
+Umgebungsvariablen) stehen in `server/README.md`. Was Nutzer wissen müssen: [handbuch.md](handbuch.md); wovor
+Symbolon schützt: [bedrohungsmodell.md](bedrohungsmodell.md).
+
+## Erstinstallation in 15 Minuten
+
+Der kürzeste Weg zu einem laufenden Server (Variante A, Podman Quadlet). 15 Minuten gelten, wenn die Voraussetzungen
+schon stehen; jeder Schritt verweist auf den ausführlichen Abschnitt weiter unten.
+
+**Voraussetzungen:** eine VM oder ein LXC mit **rootful Podman ≥ 5.0** und verschlüsselter Platte, Caddy auf demselben
+Host, ein DNS-Name (hier `vault.example.org`) mit TLS über Caddy, eine interne CA für das Zertifikat von Postgres, ein
+Ziel für verschlüsselte Backups (z. B. Borg).
+
+1. **Image.** Ein Release prüfen und seinen Digest nehmen ([Release prüfen](#release-prüfen-betreiber)). Vor dem
+   ersten Release selbst bauen und den Digest des lokalen Images nehmen:
+   ```sh
+   make image && podman image inspect symbolon-server:dev --format '{{.Digest}}'
+   # in beiden Units: Image=localhost/symbolon-server@sha256:<digest>
+   ```
+2. **Units und Host** ([Schritt 1](#1-host-vorbereiten)): Bereich für `UserNS=auto` anlegen,
+   `server/deploy/quadlet/symbolon*` nach `/etc/containers/systemd/` und `pg_hba.conf` nach `/etc/symbolon/`
+   kopieren; in `symbolon-server.container` und `symbolon-migrate.container` den Digest und
+   `SYMBOLON_ORIGIN=https://vault.example.org` eintragen.
+3. **Postgres-TLS und Secrets** ([Schritt 2](#2-tls-für-postgres), [Schritt 3](#3-secrets)): Zertifikat für
+   `symbolon-db` (ECDSA P-256, nicht Ed25519), dann die Podman-Secrets `symbolon-db-*` und `symbolon-pgpass-*`.
+4. **Datenbank und Rollen** ([Schritt 4](#4-datenbank-und-rollen)): `systemctl start symbolon-db`, dann `app_owner`
+   und `app_rw` mit den Passwörtern aus den pgpass-Secrets anlegen.
+5. **Migrieren und starten** ([Schritt 5](#5-migrieren-starten-einladen)):
+   `systemctl start symbolon-migrate && systemctl start symbolon-server`.
+6. **Caddy** ([Schritt 6](#6-caddy)): nur `POST` und `/healthz` an `10.89.250.2:8080`, alles andere `404`.
+7. **Prüfen** ([Schritt 7](#7-prüfen)): beide Container `healthy`, `/healthz` antwortet, kein ausgehender Verkehr.
+8. **Backup** einrichten und einmal zurückspielen ([Backup und Wiederherstellung](#backup-und-wiederherstellung)),
+   `/healthz` in die Überwachung.
+9. **Erste Einladung:** `symbolon-admin invite` ([Schritt 5](#5-migrieren-starten-einladen)) gibt ein Token aus
+   (24 h, einmal). Über einen vertrauten Weg weitergeben; die Person legt ihr Konto mit `symbolon init` an
+   ([handbuch.md](handbuch.md#11-konto-anlegen)).
+
+Danach nach Bedarf: Freigabe- und Anfrage-Links, E-Mail-Bestätigung, Push (Abschnitt 6), Icons (6a), Zeugen (6b),
+IdP (6c). Zum Schluss die [Checkliste](#checkliste-für-betreiber) durchgehen.
 
 ## Überblick
 
 - **Was läuft:** `symbolon-server` (Connect-API, kein HTML, nur `POST` auf die Dienste und `GET /healthz`) und
-  Postgres. `symbolon-admin` läuft nur bei Bedarf (`migrate`, `invite`, `status`) mit der Owner-Rolle.
+  Postgres. `symbolon-admin` läuft nur bei Bedarf (`migrate`, `invite`, `status`, `delete-account`,
+  `audit-retention`, `idp-clear`) mit der Owner-Rolle.
 - **Vertrauensmodell:** Die Clients behandeln den Server als Gegner. Er speichert nur Chiffrat und undurchsichtige
   Blobs. Die **Metadaten sind trotzdem sensibel:** Konten und Handles, Geräte-Autoritäten, Tresorgrößen,
   Zeitpunkte, Sitzungen und das Audit-Log. Backups und Zugänge zur Datenbank werden deshalb wie Secrets behandelt.
@@ -27,6 +66,26 @@ Stand: AP 1.8 (Betrieb und Server-Härtung) und die Release-Teile von AP 1.10 (R
 | `release/allowed_signers` | öffentliche Offline-Signaturschlüssel (FIDO2) |
 | `.github/workflows/server-checks.yml` | squawk, unveränderliche Migrationen, Image-Build und Smoke-Test |
 | `.github/workflows/release.yml` | Release mit SBOM, Provenance, cosign und Offline-Signatur |
+
+**Komponenten.** Nur Server und Postgres sind nötig. Alles andere ist optional, standardmäßig aus oder nicht
+installiert und läuft getrennt vom Server (konzept §1.1):
+
+| Komponente | Wo | Standard | Anleitung |
+|---|---|---|---|
+| `symbolon-server`, Postgres | eine VM | nötig | dieses Dokument |
+| Empfänger- und Einreichungsseiten (Freigabe- und Anfrage-Links) | im Server, `SYMBOLON_SHARE_DIR` | aus | Abschnitt 6 |
+| `symbolon-mailer` (E-Mail-Bestätigung der Links) | eigener Container, einziger Weg zum SMTP-Server | aus | Abschnitt 6 |
+| Push-Dienst (z. B. ntfy) für die Android-App | eigener Dienst | aus | Abschnitt 6 |
+| `symbolon-icons` (Website-Icons) | eigener Container, eigene Herkunft, Ausgang nur HTTPS | nicht installiert | Abschnitt 6a |
+| `symbolon-witness` (Transparenz-Zeuge) | bei Dritten, nicht beim Betreiber | nicht installiert | Abschnitt 6b |
+| IdP einer Organisation | extern; der Server liest nur eine Datei mit Schlüsseln | aus | Abschnitt 6c |
+| `symbolon-broker` (CI-Jobs) | eigener Host | nicht installiert | [broker.md](broker.md) |
+| `symbolon-eso` (External Secrets Operator) | im Kubernetes-Cluster | nicht installiert | [kubernetes.md](kubernetes.md) |
+| `symbolon-proxy` (KI-Agenten) | auf dem Host des Agenten, beim Nutzer | – | [agents.md](agents.md) |
+| Update-Metadaten (TUF) | GitHub Pages des Projekts | – | [release.md](release.md); der Betreiber tut nichts |
+
+Broker, `symbolon-eso` und `symbolon-proxy` sind Maschinen bzw. Clients eines Kontos; für den Server sind sie normale
+Clients, er braucht dafür keine Einstellung.
 
 ## RP-ID `symbolon.tools`
 
@@ -605,7 +664,11 @@ außerdem die Passwort-Hashes der Rollen. Backups also nur verschlüsselt.
   ```
 
   Ein älterer Stand sieht für die Clients wie ein Rollback aus und wird von ihnen erkannt (konzept §10, spec/07).
-  Das ist gewollt; deshalb häufig sichern und nur nach Verlust zurückspielen.
+  Das ist gewollt; deshalb häufig sichern und nur nach Verlust zurückspielen. Nach einer echten Wiederherstellung:
+  die Nutzer **vorher oder sofort** informieren (Zeitpunkt des Backups), denn ihre Geräte melden `SECURITY: …`
+  (Rollback) und einen Transparenz-Alarm, den sie erst nach dieser Auskunft bestätigen sollten
+  ([handbuch.md](handbuch.md#sicherheitsmeldungen-forks-und-transparenz-alarme)); Zeugen brauchen einen neuen
+  Zustand (Abschnitt 6b); nach dem Backup gelöschte Konten erneut löschen (unten).
 - Zusätzlich exportieren die Nutzer ihre Tresore verschlüsselt auf Offline-Datenträger (Recovery-Kit, konzept §13);
   das ersetzt kein Server-Backup und umgekehrt.
 
@@ -669,6 +732,9 @@ Migration lief; sonst Backup zurückspielen.
 - **Datenbank:** Belegung des Volumes `symbolon-db`, Zählerstände aus `symbolon-admin status` als Trend.
 - **Host:** CrowdSec auf den Caddy-Logs, Falco für Container-Laufzeit (Shell in einem Image ohne Shell ist ein
   sicheres Alarmzeichen).
+- **Optionale Dienste:** `symbolon-icons` und `symbolon-mailer` schreiben stündlich Summenzähler ins Journal; ob der
+  Mailer läuft, sieht der Server nicht (OI-177), also dessen Container selbst überwachen. Ein Zeuge meldet
+  `ALARM: …` in seinem Journal (Abschnitt 6b); der Zeuge läuft bei Dritten, die dir das melden sollten.
 - Noch nicht gebaut: OpenTelemetry und ein Metrik-Endpunkt (server/README.md, offene Punkte).
 
 ## Release
@@ -678,8 +744,12 @@ Migration lief; sonst Backup zurückspielen.
 `release.yml` startet bei einem Tag `vX.Y.Z` und nur, wenn der getaggte Commit auf dem Default-Branch liegt und
 `ci` für genau diesen Commit grün war.
 
-1. **Binaries** linux/amd64 und linux/arm64 (`make release-binaries`: Server, Admin und CLI; der CLI bekommt die
-   Version des Tags eingebaut, `SYMBOLON_VERSION`; darwin/windows später).
+1. **Binaries** linux/amd64 und linux/arm64 (`make release-binaries`: `symbolon-server`, `symbolon-admin`,
+   `symbolon`, `symbolon-nm` und `symbolon-witness`; CLI und `symbolon-nm` bekommen die Version des Tags eingebaut,
+   `SYMBOLON_VERSION`; darwin/windows später), dazu die Pakete der Browser-Erweiterung
+   (`symbolon-chromium.zip`, `symbolon-firefox.zip`). Nicht im Release: die Desktop-App (OI-160), die Empfängerseiten
+   (OI-52) und die Images von `symbolon-icons`, `symbolon-mailer`, `symbolon-broker` und `symbolon-eso`; diese baut der
+   Betreiber selbst (`make image-icons`, `image-mailer`, `image-broker`, `image-eso`) und pinnt sie per Digest.
 2. **Image** für beide Plattformen, nach GHCR **nur per Digest gepusht, ohne Tag**.
 3. **Reproduzierbarkeit:** Die im Image-Build entstandenen Binaries müssen byte-gleich mit denen des Runners sein
    (zwei Builds in verschiedenen Umgebungen und Verzeichnissen).
@@ -751,14 +821,80 @@ cosign verify "$(cat symbolon-server-image.txt)" \
   `--source-date-epoch=$(git log -1 --format=%ct) --rewrite-timestamp` mitgeben (der Release-Workflow tut das
   Entsprechende mit BuildKit).
 
+## Was der Betreiber sieht und was nicht
+
+Wer den Server betreibt, hat die Möglichkeiten des Gegners aus [bedrohungsmodell.md](bedrohungsmodell.md) Abschnitt 1.
+Die Clients sind darauf ausgelegt; der Betreiber muss also nicht vertrauenswürdig sein, um die Inhalte zu schützen.
+Er ist aber für **Verfügbarkeit** und **Metadaten** verantwortlich.
+
+| Sieht (Datenbank, Logs, Backups) | Sieht nicht |
+|---|---|
+| Handles, Konto-IDs, Autoritäten und Passkey-IDs, Speicherart der Geräte | Namen von Geräten, Tresoren, Gruppen, Organisationen (verschlüsselt oder nur lokal) |
+| Tresore, Organisationen, Mitgliedschaften und Rollen (als Spiegel) | Titel, URLs, Benutzernamen, Passwörter, Notizen, Anhänge, Typen der Einträge |
+| Revisionen, Zeitstempel, aufgefüllte Größen, Quoten | Schlüssel jeder Art; Recovery-Codes; Kopplungs- und Export-Codes |
+| Abruf-Audit: wer wann welchen Eintrag abgerufen hat (`app.access_log`, 90 Tage Standard) | Ergebnisse des Gesundheitschecks, ob er lief |
+| Sitzungen; IP-Adressen nur im Log von Caddy (der Server protokolliert keine) | Inhalt von Freigabe- und Anfrage-Links |
+| Freigabe- und Anfrage-Links: Anzahl, Ablauf, Abrufe, Fehlversuche | – |
+| E-Mail-Bestätigung: Adresse und Code im Mailer, verschlüsselte Adresse kurz in `app.mail_jobs` | – |
+| Push: Endpunkt des Push-Dienstes je Gerät | – |
+| KI-Agenten: welcher Agent wann fragt, Größe der Entscheidung | Secret, Ziel, Begründung |
+
+**Was der Betreiber nicht kann:** ein Konto zurücksetzen oder wiederherstellen (es gibt keinen Weg; wer seine Geräte
+und Recovery-Codes verliert, verliert das Konto), jemanden unbemerkt zu einem Tresor oder einer Organisation hinzufügen,
+alte Stände unbemerkt zurückspielen. **Was er kann und verantwortet:** wer ein Konto anlegen darf (Einladungen),
+Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste laufen, und die Backups.
+
+## Checkliste für Betreiber
+
+**Härtung**
+
+- [ ] Server nur hinter Caddy; Caddy leitet nur `POST`, `/healthz` und (falls an) `/share/*`, `/request/*` weiter.
+- [ ] Kein ausgehender Verkehr aus dem Server (Schritt 7 geprüft); Ausnahmen nur Postgres und ein eigener Push-Dienst.
+- [ ] Postgres mit `verify-full`, TLS 1.3, `scram-sha-256`; `app_rw` ohne `BYPASSRLS`, besitzt nichts.
+- [ ] Secrets nur als Podman-Secrets oder `systemd-creds`, nie in Units, Repository oder Shell-History.
+- [ ] Images und Binaries nur aus einem geprüften Release (oder selbst gebaut), per Digest gepinnt, kein
+  `AutoUpdate`.
+- [ ] Caddy protokolliert keine Request-Bodys; für `icons.example.org` gar keine Zugriffe.
+- [ ] Host: Plattenverschlüsselung, SSH nur mit Schlüssel, Updates des Systems; öffentlich erreichbar nur mit Rate
+  Limits und CrowdSec davor.
+- [ ] Optionale Dienste nur, wenn gebraucht; jeder in eigenem Container und Netz.
+- [ ] Zeugen bei Dritten, nicht beim Betreiber; ihre Kennungen über einen zweiten Weg an die Nutzer.
+
+**Backups**
+
+- [ ] Täglich `pg_dump` und `pg_dumpall --globals-only` in ein verschlüsseltes Backup.
+- [ ] Monatlich zurückspielen und vergleichen.
+- [ ] Fristen der Backups in der Datenschutzinformation der Instanz.
+- [ ] Nach einer echten Wiederherstellung: Sitzungen beenden, Nutzer informieren, Zeugen neu einrichten, gelöschte
+  Konten erneut löschen.
+
+**Updates**
+
+- [ ] Jedes Release prüfen (Offline-Signatur, `SHA256SUMS`, cosign), dann Backup, dann Migration und Neustart.
+- [ ] Digest des Postgres-Images aktuell halten.
+- [ ] Mit `SYMBOLON_IDP_ISSUERS`: Schlüssel des IdP regelmäßig neu holen und den Server neu starten (OI-253).
+
+**Nutzer**
+
+- [ ] Einladungs-Tokens nur über einen vertrauten Weg, einmal.
+- [ ] Nutzern sagen: Der Betreiber kann kein Konto wiederherstellen. Recovery-Kit und eigener Export sind Pflicht
+  ([handbuch.md](handbuch.md#12-recovery-kit)).
+- [ ] Mit `SYMBOLON_MAIL_CONFIRM=on` den Mailer mitbetreiben und überwachen.
+- [ ] Bis zum externen Audit: keine echten Geheimnisse.
+
 ## Offene Punkte
 
 - Image-Reproduzierbarkeit (gleicher Digest bei zwei Builds) ist eingerichtet, aber nicht als Gate geprüft; geprüft
   werden die Binaries.
 - `podman`-Signaturprüfung beim Pull (`policy.json` mit `sigstoreSigned`) braucht eine feste Zertifikats-Identität
   pro Tag; bis dahin wird vor jedem Upgrade manuell geprüft und per Digest gepinnt.
-- Release-Tags pro Komponente (`server/v…`, konzept §12.5) kommen mit dem zweiten Client; bis dahin ein Tag `vX.Y.Z`
-  für Server und CLI.
+- Release-Tags pro Komponente (`server/v…`, konzept §12.5) gibt es noch nicht; ein Tag `vX.Y.Z` gilt für alle Assets
+  des Releases.
+- Die Empfängerseiten der Links sind nicht im Image (OI-52); der Betreiber baut sie mit `make share-page` und
+  vergleicht sie mit `share/SHA256SUMS`.
+- Dienstverweigerung über feste Grenzen (OI-39): Wer eine Konto-ID kennt, kann deren offene Anmelde-Challenges,
+  Kopplungen und Maschinen-Anfragen belegen. Die Rate Limits je Client-Adresse (darum `SYMBOLON_TRUSTED_PROXIES`)
+  dämpfen das; bei einer öffentlich erreichbaren Instanz zusätzlich CrowdSec.
 - Updates der Clients mit TUF (AP 2.10) bauen auf der Offline-Signatur auf: Ablauf, Schlüssel und Zeremonie in
   [release.md](release.md); nach dem Veröffentlichen kommt jeder Release in die Update-Metadaten
   (`scripts/tuf/add-release.sh`). Server werden nie automatisch aktualisiert.

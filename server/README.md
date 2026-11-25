@@ -59,8 +59,12 @@ sign-in signature), `SYMBOLON_LISTEN_ADDR` (default `127.0.0.1:8080`, TLS termin
 no outbound connection), `SYMBOLON_PUSH_ALLOW_PRIVATE` (`true` lets the notifier reach a push server at a
 private address, e.g. ntfy behind the same reverse proxy; docs/betrieb.md),
 `SYMBOLON_SHARE_DIR` (built pages; enables share links), `SYMBOLON_REQUEST_LINKS=on` (enables request links,
-needs `SYMBOLON_SHARE_DIR`; default off) and `SYMBOLON_MAIL_CONFIRM=on` (links with email confirmation and the code
-requests, spec/18 §10; needs `SYMBOLON_SHARE_DIR` and the separate `symbolon-mailer`; default off).
+needs `SYMBOLON_SHARE_DIR`; default off), `SYMBOLON_MAIL_CONFIRM=on` (links with email confirmation and the code
+requests, spec/18 §10; needs `SYMBOLON_SHARE_DIR` and the separate `symbolon-mailer`; default off),
+`SYMBOLON_ATTACHMENT_VAULT_QUOTA` and `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA` (bytes; defaults 2 GiB and 8 GiB),
+`SYMBOLON_WITNESSES` (comma-separated kids of the transparency witnesses whose co-signatures are accepted, at most 8;
+spec/20) and `SYMBOLON_IDP_ISSUERS` (file with the OIDC issuers and their JWK sets for the IdP policy, read at start;
+spec/24). Explanations for operators: docs/betrieb.md.
 
 `symbolon-mailer` (optional, own process and container) sends the codes: it connects as the role `app_mailer`
 (login only; migration 00020 grants it `app.claim_mail` and `app.mail_result`, nothing else) and to one submission
@@ -361,6 +365,6 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
   challenges, its 8 open pairings, its 8 open machine requests and its 10 recovery fetches per hour. Per-address limits mitigate; a per-account
   limit that cannot be exhausted by others needs a different design (proof of work, or pairing ids that only the
   device can register).
-- **Not yet built:** OpenTelemetry, server-sent events for new heads (SY-2), deletion and retention
-  (OI-5), step-up for authority changes. Container image, Quadlet and systemd sandbox, squawk and the release
+- **Not yet built:** OpenTelemetry, server-sent events for new heads (SY-2), step-up for authority changes
+  (account deletion and the retention of the access log exist since AP 2.9, spec/05 §15). Container image, Quadlet and systemd sandbox, squawk and the release
   pipeline: `docs/betrieb.md`.

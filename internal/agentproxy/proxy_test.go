@@ -104,7 +104,9 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func authHeader() string { return "Basic " + base64.StdEncoding.EncodeToString([]byte("agent:"+proxyPass)) }
+func authHeader() string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte("agent:"+proxyPass))
+}
 
 // do sends a proxy request (absolute-form target) and returns the recorder.
 func (f *fixture) do(method, target string, hdr map[string]string) *httptest.ResponseRecorder {

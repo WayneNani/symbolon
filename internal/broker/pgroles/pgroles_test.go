@@ -279,6 +279,28 @@ func TestTemplateCheck(t *testing.T) {
 	if err := d.CheckTemplates(ctx, c.conn, []string{c.ro}); !errors.Is(err, ErrTemplate) {
 		t.Fatal(err)
 	}
+	// Built-in roles (pg_*), directly or transitively: pg_execute_server_program runs programs as the database's OS
+	// user, the file roles read and write its files, the others reach all data or other sessions.
+	mid := "tpl_mid_" + suffix()
+	via := "tpl_via_" + suffix()
+	c.roleList = append(c.roleList, mid, via)
+	c.exec(c.super, "CREATE ROLE "+mid+" NOLOGIN")
+	c.exec(c.super, "CREATE ROLE "+via+" NOLOGIN IN ROLE "+mid)
+	for _, builtin := range []string{"pg_execute_server_program", "pg_write_server_files", "pg_read_server_files",
+		"pg_write_all_data", "pg_read_all_data", "pg_signal_backend", "pg_monitor"} {
+		tpl := "tpl_b_" + suffix()
+		c.roleList = append(c.roleList, tpl)
+		c.exec(c.super, "CREATE ROLE "+tpl+" NOLOGIN IN ROLE "+builtin)
+		if err := d.CheckTemplates(ctx, c.conn, []string{tpl}); !errors.Is(err, ErrTemplate) {
+			t.Errorf("%s: %v", builtin, err)
+		}
+		ok(t, d.CheckTemplates(ctx, c.conn, []string{via}))
+		c.exec(c.super, "GRANT "+builtin+" TO "+mid)
+		if err := d.CheckTemplates(ctx, c.conn, []string{via}); !errors.Is(err, ErrTemplate) {
+			t.Errorf("%s via %s: %v", builtin, mid, err)
+		}
+		c.exec(c.super, "REVOKE "+builtin+" FROM "+mid)
+	}
 	// The owner must exist and must not be a superuser.
 	c.conn.Target.Owner = "postgres"
 	if err := d.CheckTemplates(ctx, c.conn, []string{c.rw}); !errors.Is(err, ErrTemplate) {

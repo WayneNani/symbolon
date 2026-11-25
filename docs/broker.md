@@ -92,8 +92,11 @@ ALTER ROLE broker_admin SET createrole_self_grant = 'set, inherit';
 ```
 
 Vorlagenrollen sind `NOLOGIN` und dürfen (auch über Mitgliedschaften) weder `SUPERUSER` noch `CREATEROLE`,
-`CREATEDB`, `REPLICATION` oder `BYPASSRLS` erreichen; der Broker prüft das vor der ersten Ausstellung (BR-27). Das
-Präfix `symbolon_broker_` gehört dem Broker.
+`CREATEDB`, `REPLICATION` oder `BYPASSRLS` erreichen und in keiner eingebauten Rolle `pg_*` Mitglied sein
+(`pg_execute_server_program` etwa ist eine Shell als Betriebssystemnutzer der Datenbank, `pg_read_all_data` liest
+jede Tabelle); der Broker prüft das vor der ersten Ausstellung (BR-27). Rechte vergibt die Vorlage über gewöhnliche
+`GRANT`s; wer eine eingebaute Rolle braucht, nimmt ein statisches Secret. Das Präfix `symbolon_broker_` gehört dem
+Broker.
 
 ### 3. Die Policy
 

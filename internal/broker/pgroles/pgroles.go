@@ -189,17 +189,23 @@ func (d DB) Live(ctx context.Context, c broker.PGConn) (int, error) {
 	return n, err
 }
 
-// templateSQL counts, for one role, the roles it is (transitively) a member of, itself included, that carry an
-// attribute BR-27 forbids; and returns whether the role itself can log in. No row: the role does not exist.
+// templateSQL counts, for one role, the roles it is (transitively, whatever the INHERIT and SET options of each
+// grant) a member of, itself included, that BR-27 forbids: roles with SUPERUSER, CREATEROLE, CREATEDB, REPLICATION
+// or BYPASSRLS, and every built-in role (the prefix pg_ is reserved for them: pg_execute_server_program runs
+// programs as the server's OS user, pg_read_server_files and pg_write_server_files reach its files,
+// pg_read_all_data and pg_write_all_data every table, pg_signal_backend other sessions); and it returns whether the
+// role itself can log in. No row: the role does not exist.
 const templateSQL = `WITH RECURSIVE r(oid) AS (
 	SELECT oid FROM pg_roles WHERE rolname = $1
 	UNION SELECT m.roleid FROM pg_auth_members m JOIN r ON m.member = r.oid)
 SELECT t.rolcanlogin, (SELECT count(*) FROM pg_roles p JOIN r ON p.oid = r.oid
-	WHERE p.rolsuper OR p.rolcreaterole OR p.rolcreatedb OR p.rolreplication OR p.rolbypassrls)
+	WHERE p.rolsuper OR p.rolcreaterole OR p.rolcreatedb OR p.rolreplication OR p.rolbypassrls
+		OR starts_with(p.rolname, 'pg_'))
 FROM pg_roles t WHERE t.rolname = $1`
 
 // CheckTemplates implements broker.DynamicDB (BR-27): every template exists, is NOLOGIN and reaches no role with
-// SUPERUSER, CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS; the owner, if set, exists and is no superuser.
+// SUPERUSER, CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS and no built-in pg_* role; the owner, if set, exists
+// and is no superuser.
 func (d DB) CheckTemplates(ctx context.Context, c broker.PGConn, roles []string) error {
 	conn, err := d.connect(ctx, c)
 	if err != nil {

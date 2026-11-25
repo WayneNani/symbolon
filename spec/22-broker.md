@@ -234,9 +234,15 @@ the standard library otherwise.
   whose drop fails stays expired (no login) and is retried and logged. Bound: an issued password works for logins
   until its expiry; open sessions end within 30 s after it plus the reaper's run time.
 - BR-27 (template check): before the first issuance per target and policy revision, each template role must exist,
-  be `NOLOGIN`, and neither it nor any role it is a member of (transitively) may have `SUPERUSER`, `CREATEROLE`,
-  `CREATEDB`, `REPLICATION` or `BYPASSRLS`; `owner` must not be a superuser. Otherwise the role's issuances are 502
-  and the reason is logged.
+  be `NOLOGIN`, and neither it nor any role it is a member of (transitively, whatever the `INHERIT` and `SET` options
+  of the grants) may have `SUPERUSER`, `CREATEROLE`, `CREATEDB`, `REPLICATION` or `BYPASSRLS` or be a built-in role
+  (any role named `pg_*`, a prefix Postgres reserves for them); `owner` must not be a superuser. Otherwise the
+  role's issuances are 502 and the reason is logged. The built-in roles are refused without an allow-list:
+  `pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files` give a shell or file access as the
+  database's OS user, `pg_read_all_data`, `pg_write_all_data` and `pg_maintain` reach every table, `pg_signal_backend`
+  other sessions, and the monitoring roles (`pg_monitor`, `pg_read_all_settings`, `pg_read_all_stats`,
+  `pg_stat_scan_tables`) the server's configuration and every session's queries. A template grants what the job
+  needs through ordinary privileges (`GRANT SELECT ON …`); a job that needs a built-in role gets a static secret.
 - BR-28 (SSH certificate): the request carries the job's public key (an `authorized_keys` line of 09 SA-2 types;
   the private key never leaves the job). The broker signs an OpenSSH certificate of the role's `type` with: a
   random 64-bit serial; key id `symbolon-broker:<issuance id>:<role>`; the role's principals; `valid after` = now −
@@ -325,7 +331,7 @@ bound to an issuer) are found.
 | B7 | A typo in a narrowing policy keeps a wider policy | BR-7 | `TestPolicySource` |
 | B8 | SQL injection through role names, claims or templates | BR-11, BR-24 (no claim text in SQL) | `TestStatements`, `TestLifecycle` (pgroles) |
 | B9 | A dynamic user outlives its TTL (open sessions, crash of the broker) | BR-26 | `TestLifecycle`, `TestReapAfterCrash` |
-| B10 | A template role that grants superuser rights | BR-27 | `TestTemplateCheck` |
+| B10 | A template role that grants superuser rights, or a built-in role such as `pg_execute_server_program` (shell as the database's OS user) | BR-27 | `TestTemplateCheck` |
 | B11 | An SSH certificate wider than the policy (principals, forwarding, validity) | BR-28 | `TestExchange`, `TestSSHCertificate`, `TestSSHCertificateInteropSSHKeygen` (`ssh-keygen -L`) |
 | B12 | The broker's own keys issued as static secrets | BR-13 | `TestPolicyOwnKeys` |
 | B13 | A broker that sets `LD_PRELOAD` or `PATH` in the job | BR-37 | `TestEnvAllowed`, `TestDecodeResponse` (internal/broker), `TestExchange` (job) |

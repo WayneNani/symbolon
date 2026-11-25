@@ -390,7 +390,7 @@ func (v *VaultLog) applyGenesis(e *Entry, s resolved) error {
 		return fail("LV-3", e.Seq, ErrMalformed)
 	}
 	var b VaultGenesisBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	if b.Vault != v.id.ID {
@@ -533,7 +533,7 @@ func (v *VaultLog) applyNext(e *Entry, s resolved) error {
 	case TypeResolveFork:
 		return v.resolveFork(e)
 	default: // TypeAnchor, checked by checkTypeAllowed
-		return decodeBody(e, "LV-3", &AnchorBody{})
+		return decodeBody(e, &AnchorBody{})
 	}
 }
 
@@ -586,7 +586,7 @@ func validRole(r Role) bool {
 // grant validates and applies grant (VL-3).
 func (v *VaultLog) grant(e *Entry, o *OrgLog) error {
 	var b GrantBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	id, ok := b.Principal.ID()
@@ -673,7 +673,7 @@ func checkMachineRole(e *Entry, r Role) error {
 // setRole validates and applies a vault set-role (VL-4).
 func (v *VaultLog) setRole(e *Entry, s resolved) error {
 	var b VaultSetRoleBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	if !validRole(b.Role) {
@@ -737,7 +737,7 @@ func (v *VaultLog) adminRemains(e *Entry, id ID, r Role) error {
 // revoke validates and applies revoke (VL-4).
 func (v *VaultLog) revoke(e *Entry, s resolved) error {
 	var b RevokeBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	p, err := v.activePrincipal(e, b.Principal)
@@ -765,7 +765,7 @@ func (v *VaultLog) resolveFork(e *Entry) error {
 // rotate validates and applies a vault rotate (VL-5).
 func (v *VaultLog) rotate(e *Entry, s resolved) error {
 	var b VaultRotateBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	if b.Envelopes == nil {

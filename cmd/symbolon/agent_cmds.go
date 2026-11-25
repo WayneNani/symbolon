@@ -79,7 +79,7 @@ func parseSecretSpec(s string) (secretSpec, error) {
 		if err != nil {
 			return secretSpec{}, bad
 		}
-		sec := uint64(max(dur/time.Second, 0)) //nolint:gosec // G115: non-negative
+		sec := uint64(max(dur/time.Second, 0))
 		if sec == 0 {
 			return secretSpec{}, bad
 		}
@@ -488,7 +488,7 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintln(e.stderr, "Waiting for a decision on a device of the owner (symbolon agent list)...")
 	asker := agentclient.New(m, e.now, e.sleep, 0)
 	_, d, err := asker.Ask(ctx, t, agent.Params{Handle: pos[0], Host: strings.ToLower(*host), Mode: agent.ModePlain,
-		Window: uint64(max(*window/time.Second, 0)), Purpose: *purpose}, *timeout) //nolint:gosec // G115: non-negative
+		Window: uint64(max(*window/time.Second, 0)), Purpose: *purpose}, *timeout)
 	if errors.Is(err, agent.ErrInvalid) {
 		return usageErr("invalid handle, host, window (1s…1h) or purpose (≤ 200 bytes, no control characters)")
 	}

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"path"
 	"strings"
@@ -327,7 +328,7 @@ func opSSHKey(b *builder, raw json.RawMessage) {
 // attach adds a file of the archive as an attachment (IE-16); a file over the limits is reported.
 func (a *onepux) attach(r *Result, b *builder, f *opFile) error {
 	data, err := a.open(onepuxFiles+f.DocumentID+"__"+f.FileName, MaxAttachment)
-	if err == ErrTooLarge {
+	if errors.Is(err, ErrTooLarge) {
 		r.partial(b.p.Title, SkipAttachment)
 		return nil
 	}

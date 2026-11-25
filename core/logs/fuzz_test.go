@@ -11,7 +11,7 @@ func frame(es []*Entry) []byte {
 	var out []byte
 	for _, e := range es {
 		b := e.Encode()
-		out = binary.BigEndian.AppendUint32(out, uint32(len(b))) //nolint:gosec // test data
+		out = binary.BigEndian.AppendUint32(out, uint32(len(b)))
 		out = append(out, b...)
 	}
 	return out

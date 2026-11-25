@@ -204,7 +204,7 @@ func landlock(all bool) (int, bool, bool) {
 	if e != 0 {
 		return 0, false, all
 	}
-	abi := min(int(v), maxLandlockABI) //nolint:gosec // G115: a small version number
+	abi := min(int(v), maxLandlockABI)
 	fd, extra, ok := landlockRuleset(abi)
 	if !ok {
 		return 0, false, all
@@ -230,7 +230,7 @@ func landlockRuleset(abi int) (int, bool, bool) {
 		attr, size := landlockAttr(abi, extra)
 		fd, _, e := syscall.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), size, 0) //nolint:gosec // G103: the ruleset attribute
 		if e == 0 {
-			return int(fd), extra, true //nolint:gosec // G115: a descriptor
+			return int(fd), extra, true
 		}
 	}
 	return -1, false, false

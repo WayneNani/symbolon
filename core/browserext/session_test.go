@@ -212,7 +212,8 @@ func TestSession(t *testing.T) {
 func TestLimiter(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	l := NewLimiter(Window{2, time.Minute}, Window{3, time.Hour})
-	if !l.Allow(t0) || !l.Allow(t0) || l.Allow(t0.Add(59*time.Second)) {
+	first, second := l.Allow(t0), l.Allow(t0)
+	if !first || !second || l.Allow(t0.Add(59*time.Second)) {
 		t.Fatal("minute window")
 	}
 	if !l.Allow(t0.Add(time.Minute)) || l.Allow(t0.Add(2*time.Minute)) {

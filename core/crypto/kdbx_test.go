@@ -283,7 +283,7 @@ func TestCheckPasskeyKey(t *testing.T) {
 	_, ed, _ := ed25519.GenerateKey(rand.Reader)
 	p224, _ := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	x, _ := ecdh.X25519().GenerateKey(rand.Reader)
-	rk, _ := rsa.GenerateKey(rand.Reader, 1024) //nolint:gosec // G403: a size test, never used
+	rk, _ := rsa.GenerateKey(rand.Reader, 1024)
 	der := func(k any) []byte { b, _ := x509.MarshalPKCS8PrivateKey(k); return b }
 	if CheckPasskeyKey(der(p256)) != nil || CheckPasskeyKey(der(ed)) != nil {
 		t.Fatal("valid keys")

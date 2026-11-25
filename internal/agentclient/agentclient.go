@@ -130,5 +130,5 @@ func (a *Asker) open(ctx context.Context, t Transport, r *agent.Request, env []b
 
 // unix returns t in Unix seconds (clocks before 1970 are 0).
 func unix(t time.Time) uint64 {
-	return uint64(max(t.Unix(), 0)) //nolint:gosec // G115: non-negative
+	return uint64(max(t.Unix(), 0))
 }

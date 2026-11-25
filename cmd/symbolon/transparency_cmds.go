@@ -178,7 +178,7 @@ func transparencyWitnesses(ctx context.Context, e *env, args []string, threshold
 	if err != nil {
 		return err
 	}
-	if err := x.eng.SetWitnesses(kids, uint64(k)); err != nil { //nolint:gosec // G115: k >= 0
+	if err := x.eng.SetWitnesses(kids, uint64(k)); err != nil {
 		return fmt.Errorf("%w: at most 8 distinct witnesses and a threshold between 1 and their number", err)
 	}
 	fmt.Fprintln(e.stdout, "Witnesses: "+strconv.Itoa(len(kids))+", required: "+strconv.Itoa(k)+".")

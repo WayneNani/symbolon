@@ -64,7 +64,7 @@ func (s *Session) GetOrgIdP(ctx context.Context, org sync.ID) (sync.IdPView, err
 // SetOrgIdP implements sync.IdPTransport.
 func (s *Session) SetOrgIdP(ctx context.Context, org sync.ID, v logs.IdPPolicy, policySeq uint64) error {
 	_, err := unary(ctx, s, s.svc.idp.SetOrgIdP, &symbolonv1.SetOrgIdPRequest{OrgId: org[:], PolicySeq: policySeq,
-		Idp: &symbolonv1.OrgIdP{Issuer: v.Issuer, ClientId: v.ClientID, MaxAge: uint32(min(v.MaxAge, 1<<32-1)), //nolint:gosec // G115: capped
+		Idp: &symbolonv1.OrgIdP{Issuer: v.Issuer, ClientId: v.ClientID, MaxAge: uint32(min(v.MaxAge, 1<<32-1)),
 			Group: v.Group}})
 	return err
 }

@@ -18,7 +18,7 @@ import (
 func leafHash(account store.ID, seq int64, entry []byte) tlog.Hash {
 	var e tlog.Hash
 	copy(e[:], entry)
-	return tlog.NewLeaf(account, uint64(seq), e).Hash() //nolint:gosec // G115: test positions
+	return tlog.NewLeaf(account, uint64(seq), e).Hash()
 }
 
 // treeOf checks the store's tree against core/tlog and returns its leaf hashes.
@@ -46,7 +46,7 @@ func (w *world) treeOf() []tlog.Hash {
 	for i, n := range nodes {
 		copy(fr[i][:], n)
 	}
-	f, err := tlog.NewFrontier(uint64(size), fr) //nolint:gosec // G115: size >= 0
+	f, err := tlog.NewFrontier(uint64(size), fr)
 	if err != nil {
 		w.t.Fatalf("frontier: %v", err)
 	}

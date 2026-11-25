@@ -383,7 +383,7 @@ func (s *session) proposalView(p sync.ProposalView) ProposalView {
 	}
 	if p.Proposal != nil {
 		v.Change = s.change(p.Proposal)
-		v.ExpiresAt = ptr(iso(time.Unix(int64(min(p.Proposal.Expiry, maxExpiry)), 0))) //nolint:gosec // G115: capped
+		v.ExpiresAt = ptr(iso(time.Unix(int64(min(p.Proposal.Expiry, maxExpiry)), 0)))
 	}
 	return v
 }

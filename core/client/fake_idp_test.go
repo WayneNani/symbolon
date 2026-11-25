@@ -28,7 +28,7 @@ func (h fakeIdP) GetOrgIdP(ctx context.Context, req *connect.Request[symbolonv1.
 	res := &symbolonv1.GetOrgIdPResponse{PolicySeq: v.PolicySeq, SubjectBound: v.SubjectBound}
 	if v.Policy != nil {
 		res.Idp = &symbolonv1.OrgIdP{Issuer: v.Policy.Issuer, ClientId: v.Policy.ClientID,
-			MaxAge: uint32(v.Policy.MaxAge), Group: v.Policy.Group} //nolint:gosec // G115: at most 7 days
+			MaxAge: uint32(v.Policy.MaxAge), Group: v.Policy.Group}
 	}
 	for _, vault := range v.Vaults {
 		res.LinkedVaultIds = append(res.LinkedVaultIds, vault[:])
@@ -81,7 +81,7 @@ func (h fakeIdP) PresentIdPAssertion(ctx context.Context, req *connect.Request[s
 		return nil, codeOf(err)
 	}
 	return connect.NewResponse(&symbolonv1.PresentIdPAssertionResponse{ValidUntil: &timestamppb.Timestamp{
-		Seconds: int64(until)}}), nil //nolint:gosec // G115: test clock
+		Seconds: int64(until)}}), nil
 }
 
 func (h fakeIdP) ResetIdPSubject(ctx context.Context, req *connect.Request[symbolonv1.ResetIdPSubjectRequest]) (*connect.Response[symbolonv1.ResetIdPSubjectResponse], error) {

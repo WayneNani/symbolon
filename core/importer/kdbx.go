@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"io"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -481,7 +482,7 @@ func (h *kdbxHeader) open3(payload []byte, composite crypto.Secret, o *Options) 
 	}
 	cipherKey, _, _ := crypto.KDBXKeys(h.seed, transformed) // a seed of the wrong size gives no key: decryption fails
 	pt, err := crypto.KDBXDecrypt(h.cipher, cipherKey, h.iv, payload)
-	if err == crypto.ErrAuth {
+	if errors.Is(err, crypto.ErrAuth) {
 		return nil, ErrPassword // bad padding: wrong key
 	}
 	if err != nil {

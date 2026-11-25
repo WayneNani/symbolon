@@ -79,7 +79,7 @@ func checkSplit(secret Secret, k, n int) error {
 func split(secret Secret, k, n int, coeffs []byte) []Share {
 	shares := make([]Share, n)
 	for i := range shares {
-		x := byte(i + 1) //nolint:gosec // G115: n ≤ 255 (checkSplit)
+		x := byte(i + 1)
 		y := make(Secret, len(secret))
 		for j := range secret {
 			c := coeffs[j*(k-1) : (j+1)*(k-1)]
@@ -87,7 +87,7 @@ func split(secret Secret, k, n int, coeffs []byte) []Share {
 			for d := len(c) - 1; d >= 0; d-- {
 				v = gfMul(v, x) ^ c[d]
 			}
-			y[j] = gfMul(v, x) ^ secret[j]
+			y[j] = gfMul(v, x) ^ secret[j] //nolint:gosec // G602: y and secret have the same length
 		}
 		shares[i] = Share{X: x, Y: y}
 	}

@@ -25,7 +25,7 @@ const (
 )
 
 // ErrPasskeyKey reports a passkey private key that is not a PKCS#8 P-256, P-384, P-521 or Ed25519 key.
-const ErrPasskeyKey Error = "crypto: unsupported passkey private key"
+const ErrPasskeyKey Error = "crypto: unsupported passkey private key" //nolint:gosec // G101: an error message
 
 // AESCBCDecrypt decrypts AES-256-CBC. With unpad the PKCS#7 padding is checked and removed (a wrong key usually
 // fails here: ErrAuth); without it the length must be a multiple of the block size.
@@ -48,7 +48,7 @@ func AESCBCEncrypt(key, iv, pt []byte, pad bool) ([]byte, error) {
 		n := aesBlock - len(pt)%aesBlock
 		pt = append(append([]byte{}, pt...), make([]byte, n)...)
 		for i := len(pt) - n; i < len(pt); i++ {
-			pt[i] = byte(n) //nolint:gosec // G115: 1…16
+			pt[i] = byte(n)
 		}
 	}
 	b, err := cbcCheck(key, iv, pt)

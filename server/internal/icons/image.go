@@ -265,7 +265,7 @@ func (d dib) pixel(row []byte, x int, pal []color.NRGBA) color.NRGBA {
 		return color.NRGBA{R: p[2], G: p[1], B: p[0]}
 	}
 	perByte := 8 / d.bpp
-	shift := uint(8 - d.bpp - (x%perByte)*d.bpp) //nolint:gosec // G115: 0…7
+	shift := uint(8 - d.bpp - (x%perByte)*d.bpp)
 	idx := int(row[x/perByte]>>shift) & (1<<d.bpp - 1)
 	if idx >= len(pal) {
 		return color.NRGBA{}

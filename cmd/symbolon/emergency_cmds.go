@@ -64,7 +64,7 @@ func parseUint(s string) (uint64, error) {
 		if !strings.ContainsRune("0123456789", c) {
 			return 0, errInput
 		}
-		n = n*10 + uint64(c-'0')
+		n = n*10 + uint64(c-'0') //nolint:gosec // G115: c is an ASCII digit
 		if n > 1<<32 {
 			return 0, errInput
 		}

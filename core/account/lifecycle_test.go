@@ -260,7 +260,6 @@ func TestRule_AK4_Chain(t *testing.T) {
 
 func TestRule_AK4_ChainFaults(t *testing.T) {
 	_, d := newWorld(t)
-	acct := d.Log().Account()
 	// The referenced wrap does not open under AK_1.
 	garbage := []byte("not a wrap")
 	rotateWith(t, d, garbage, prf(11))
@@ -273,7 +272,7 @@ func TestRule_AK4_ChainFaults(t *testing.T) {
 	}
 	// The referenced wrap opens but carries an AK that does not match ak_commit of epoch 1.
 	_, d2 := newWorld(t)
-	acct = d2.Log().Account()
+	acct := d2.Log().Account()
 	ak1 := prf(12)
 	wrong := wrapKey(ak1, "ak-prev", akPrevAD{acct, 0}, prf(13))
 	rotateWith(t, d2, wrong, ak1)
@@ -550,7 +549,7 @@ func TestCompletePersonalRotation(t *testing.T) {
 	ok(t, err)
 	_, err = d.CompletePersonalRotation(v)
 	is(t, err, ErrPersonalVault) // nothing missing any more
-	out, err = d.Rotate(logs.ReasonScheduled, v)
+	_, err = d.Rotate(logs.ReasonScheduled, v)
 	ok(t, err)
 }
 

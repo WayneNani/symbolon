@@ -236,7 +236,7 @@ func (s *streamReader) body(out *StreamResult) error {
 }
 
 func (s *streamReader) end(rec record, out *StreamResult) error {
-	if rec.N != uint64(len(s.res.Items)+s.invalid()) {
+	if rec.N != uint64(len(s.res.Items)+s.invalid()) { //nolint:gosec // G115: non-negative
 		return ErrStream
 	}
 	out.Result = s.res
@@ -313,12 +313,12 @@ func (s *streamReader) data(size uint64) ([]byte, error) {
 	}
 	s.att += size
 	var buf bytes.Buffer
-	for uint64(buf.Len()) < size {
+	for uint64(buf.Len()) < size { //nolint:gosec // G115: non-negative
 		rec := s.next()
 		if rec.K != recData {
 			return nil, ErrStream
 		}
-		if uint64(buf.Len()+len(rec.Data)) > size {
+		if uint64(buf.Len()+len(rec.Data)) > size { //nolint:gosec // G115: non-negative
 			return nil, ErrStream
 		}
 		buf.Write(rec.Data)

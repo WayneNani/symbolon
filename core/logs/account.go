@@ -71,7 +71,7 @@ type EmergencyParams struct {
 func (p *EmergencyParams) Index(t AccountRef) (uint64, bool) {
 	for i, x := range p.Trustees {
 		if x == t {
-			return uint64(i) + 1, true //nolint:gosec // G115: i < MaxTrustees
+			return uint64(i) + 1, true
 		}
 	}
 	return 0, false
@@ -632,7 +632,7 @@ func (l *AccountLog) genesis(e *Entry, h Hash) error {
 		return fail("LV-3", e.Seq, ErrMalformed)
 	}
 	var b GenesisBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	if b.Account != l.id.ID {
@@ -815,7 +815,7 @@ func (l *AccountLog) addRecord(r AuthorityRecord, seq uint64, h Hash, by ID) {
 // addAuthority validates and applies add-authority (AL-2, AL-3).
 func (l *AccountLog) addAuthority(e *Entry, h Hash) error {
 	var b AddAuthorityBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	signer, err := l.anySigner(e)
@@ -948,7 +948,7 @@ func (l *AccountLog) credentialInUse(c []byte) bool {
 // removeAuthority validates and applies remove-authority (AL-4).
 func (l *AccountLog) removeAuthority(e *Entry, h Hash) error {
 	var b RemoveAuthorityBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	signer, err := l.oneSigner(e)
@@ -992,7 +992,7 @@ func (l *AccountLog) deviceRemainsWithout(id ID) bool {
 // rotate validates and applies an account-log rotate (AL-6).
 func (l *AccountLog) rotate(e *Entry, h Hash) error {
 	var b RotateBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	if !validReason(b.Reason) {
@@ -1062,7 +1062,7 @@ func validReason(r string) bool {
 // setMinVersion validates and applies set-min-version (AL-7).
 func (l *AccountLog) setMinVersion(e *Entry, h Hash) error {
 	var b SetMinVersionBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	if _, err := l.oneSigner(e); err != nil {
@@ -1079,7 +1079,7 @@ func (l *AccountLog) setMinVersion(e *Entry, h Hash) error {
 // addCredential validates and applies add-credential (AL-8).
 func (l *AccountLog) addCredential(e *Entry, h Hash) error {
 	var b AddCredentialBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	if _, err := l.oneSigner(e); err != nil {
@@ -1102,7 +1102,7 @@ func (l *AccountLog) addCredential(e *Entry, h Hash) error {
 // removeCredential validates and applies remove-credential (AL-8).
 func (l *AccountLog) removeCredential(e *Entry, h Hash) error {
 	var b RemoveCredentialBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	if _, err := l.oneSigner(e); err != nil {
@@ -1119,7 +1119,7 @@ func (l *AccountLog) removeCredential(e *Entry, h Hash) error {
 // resolveFork validates and applies resolve-fork (AL-9).
 func (l *AccountLog) resolveFork(e *Entry, h Hash) error {
 	var b ResolveForkBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	ab := b.Abandoned

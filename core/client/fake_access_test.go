@@ -24,7 +24,7 @@ func (a fakeAccess) PutAccessRequest(ctx context.Context, req *connect.Request[s
 	}
 	msg := req.Msg
 	if err := m.PutAccessRequest(ctx, id(msg.GetVaultId()), id(msg.GetRequestId()), msg.GetRequest(),
-		uint64(msg.GetExpiresAt().AsTime().Unix())); err != nil { //nolint:gosec // G115: test clock
+		uint64(msg.GetExpiresAt().AsTime().Unix())); err != nil {
 		return nil, codeOf(err)
 	}
 	return connect.NewResponse(&symbolonv1.PutAccessRequestResponse{}), nil
@@ -34,7 +34,7 @@ func accessMessages(list []sync.AccessRecord) []*symbolonv1.AccessRequest {
 	var out []*symbolonv1.AccessRequest
 	for _, r := range list {
 		out = append(out, &symbolonv1.AccessRequest{RequestId: r.ID[:], VaultId: r.Vault[:], RequesterId: r.Requester[:],
-			Request: r.Request, CreatedAt: timestamppb.New(time.Unix(int64(r.Created), 0))}) //nolint:gosec // G115: test clock
+			Request: r.Request, CreatedAt: timestamppb.New(time.Unix(int64(r.Created), 0))})
 	}
 	return out
 }

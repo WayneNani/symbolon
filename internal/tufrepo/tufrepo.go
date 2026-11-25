@@ -353,11 +353,11 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed) (map[string]tuf.Tar
 	if _, err := tuf.ParseVersion(ver); err != nil {
 		return nil, fmt.Errorf("%w: tag %q is not v<major>.<minor>.<patch>", ErrRelease, tag)
 	}
-	sums, err := os.ReadFile(filepath.Join(assetsDir, tuf.SumsName))
+	sums, err := os.ReadFile(filepath.Join(assetsDir, tuf.SumsName)) //nolint:gosec // G304: the release assets directory named by the operator
 	if err != nil {
 		return nil, err
 	}
-	sig, err := os.ReadFile(filepath.Join(assetsDir, tuf.SigName))
+	sig, err := os.ReadFile(filepath.Join(assetsDir, tuf.SigName)) //nolint:gosec // G304: the release assets directory named by the operator
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +370,7 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed) (map[string]tuf.Tar
 	}
 	out := map[string]tuf.TargetFile{tag + "/" + tuf.SumsName: FileInfo(sums), tag + "/" + tuf.SigName: FileInfo(sig)}
 	for name, sum := range list {
-		data, err := os.ReadFile(filepath.Join(assetsDir, name))
+		data, err := os.ReadFile(filepath.Join(assetsDir, name)) //nolint:gosec // G304: an asset listed in the offline-signed SHA256SUMS
 		if err != nil {
 			return nil, err
 		}

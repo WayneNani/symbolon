@@ -64,7 +64,7 @@ func newWorld(t testing.TB) *world {
 	return w
 }
 
-func (w *world) now() uint64 { return uint64(w.clock.Now().Unix()) } //nolint:gosec // test clock after 1970
+func (w *world) now() uint64 { return uint64(w.clock.Now().Unix()) }
 
 func (o *device) personal() logs.ID {
 	pv, _ := o.d.Log().PersonalVault()

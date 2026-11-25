@@ -313,7 +313,7 @@ func TestICO(t *testing.T) {
 		"magic only":  {0, 0, 1, 0},
 		"no entries":  icoFile(),
 		"too many":    append([]byte{0, 0, 1, 0, 33, 0}, make([]byte, 33*icoEntry)...),
-		"short dir":   []byte{0, 0, 1, 0, 2, 0, 1, 2, 3},
+		"short dir":   {0, 0, 1, 0, 2, 0, 1, 2, 3},
 		"png too big": big,
 	}
 	outside := icoFile(icoEntryData{16, solid(16, 0)})

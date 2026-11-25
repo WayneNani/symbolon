@@ -445,7 +445,7 @@ func readInput(e *env, path string) ([]byte, error) {
 
 // checkTarget refuses a symlink or a non-regular file at the output path.
 func checkTarget(path string) error {
-	fi, err := os.Lstat(path)
+	fi, err := os.Lstat(path) //nolint:gosec // G703: the output path is the user's own argument
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

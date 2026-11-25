@@ -101,8 +101,8 @@ func (s *session) loadSettings() error {
 	if w.V != settingsVersion {
 		return sync.ErrState
 	}
-	st := Settings{IdleLockMinutes: int(min(w.Idle, maxIdleMinutes+1)), //nolint:gosec // G115: capped
-		ClipboardSeconds: int(min(w.Clipboard, maxClipSeconds+1)), //nolint:gosec // G115: capped
+	st := Settings{IdleLockMinutes: int(min(w.Idle, maxIdleMinutes+1)),
+		ClipboardSeconds: int(min(w.Clipboard, maxClipSeconds+1)),
 		BreachCheck:      w.Breach, BreachAvailable: s.settings.BreachAvailable}
 	if checkSettings(st) != nil {
 		return sync.ErrState

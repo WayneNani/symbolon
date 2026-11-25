@@ -299,7 +299,7 @@ func (x *device) proposalLine(v sync.ProposalView) string {
 	line := fmt.Sprintf("%s  %-8s %d/%d", shortID(v.ID), v.Status, len(v.Approvers), v.Threshold)
 	if v.Proposal != nil {
 		line += "  " + x.describeProposal(v.Proposal)
-		line += "  expires " + time.Unix(int64(min(v.Proposal.Expiry, maxUnixSeconds)), 0).UTC().Format(time.RFC3339) //nolint:gosec // G115: capped
+		line += "  expires " + time.Unix(int64(min(v.Proposal.Expiry, maxUnixSeconds)), 0).UTC().Format(time.RFC3339)
 	}
 	if len(v.Approvers) > 0 {
 		var names []string

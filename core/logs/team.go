@@ -261,7 +261,7 @@ type SetThresholdBody struct {
 // setThreshold decodes set-threshold (quorum, OL-2: 1 ≤ threshold ≤ owners and admins).
 func (o *OrgLog) setThreshold(e *Entry) (orgOp, error) {
 	var b SetThresholdBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return orgOp{}, err
 	}
 	if b.Threshold < 1 {
@@ -276,7 +276,7 @@ func (o *OrgLog) setThreshold(e *Entry) (orgOp, error) {
 // setPolicy decodes set-policy (quorum, OL-7, PO-1…PO-4).
 func (o *OrgLog) setPolicy(e *Entry) (orgOp, error) {
 	var b SetPolicyBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return orgOp{}, err
 	}
 	p, err := decodePolicy(e.Seq, &b)

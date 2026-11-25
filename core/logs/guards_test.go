@@ -72,7 +72,7 @@ func TestResolveGuards(t *testing.T) {
 	t.Run("no resolution of the own entry", func(t *testing.T) {
 		a, b := resolveBase(t, 2020)
 		b.add(TypeResolveFork, ResolveForkBody{Abandoned: LogRef{Seq: 3, Hash: Hash{4}}}, "r1")
-		wantRefused(t, a, b, 3)
+		_ = wantRefused(t, a, b, 3)
 	})
 	t.Run("entry by an authority removed in the own branch, removed in the candidate too", func(t *testing.T) {
 		a, b := resolveBase(t, 2040)
@@ -82,7 +82,7 @@ func TestResolveGuards(t *testing.T) {
 		b.add(TypeResolveFork, ResolveForkBody{Abandoned: a.entries[3].Ref()}, "r1")
 		b.remove("d1", "r1")
 		b.rotate("d0")
-		wantRefused(t, a, b, 4)
+		_ = wantRefused(t, a, b, 4)
 	})
 	t.Run("removal carried over only after the first rotate", func(t *testing.T) {
 		a, b := resolveBase(t, 2050)
@@ -92,7 +92,7 @@ func TestResolveGuards(t *testing.T) {
 		b.rotate("d0") // seals the new AK to d1, which the own branch removed
 		b.remove("d1", "d0")
 		b.rotate("d0")
-		wantRefused(t, a, b, 5)
+		_ = wantRefused(t, a, b, 5)
 	})
 }
 

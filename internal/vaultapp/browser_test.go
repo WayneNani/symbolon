@@ -786,7 +786,7 @@ func TestBrowserPairingAnswerAfterDenial(t *testing.T) {
 				t.Fatalf("wrong code: %+v", ans)
 			}
 		},
-		"denied": func(d *pairDialog) { d.give(false) },
+		"denied": func(d *pairDialog) { d.deny() },
 	}
 	for name, deny := range denials {
 		cp, commit := browserext.NewClientPairing(extCaller)

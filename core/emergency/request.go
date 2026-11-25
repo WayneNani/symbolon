@@ -238,7 +238,7 @@ func distinct(shares []Share, n uint64) []crypto.Share {
 			continue
 		}
 		seen[s.Index] = true
-		out = append(out, crypto.Share{X: byte(s.Index), Y: s.Y})
+		out = append(out, crypto.Share{X: byte(s.Index), Y: s.Y}) //nolint:gosec // G115: 1 <= Index <= n <= logs.MaxTrustees, checked above
 	}
 	return out
 }

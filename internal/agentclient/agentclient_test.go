@@ -33,7 +33,7 @@ func newScene(t *testing.T) *scene {
 	sec := w.Secret("forgejo token", "tok-1")
 	a.Register("claude-ci", items.AgentSecret{Handle: "forgejo", Item: items.ID(sec), Hosts: []string{"api.example.org"}})
 	s := &scene{w: w, a: a}
-	now := func() time.Time { return time.Unix(int64(w.Clock), 0) } //nolint:gosec // G115: test clock
+	now := func() time.Time { return time.Unix(int64(w.Clock), 0) }
 	s.asker = agentclient.New(a.Machine, now, func(context.Context, time.Duration) error {
 		s.sleeps++
 		w.Clock += 2

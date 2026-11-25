@@ -346,7 +346,7 @@ func (o *OrgLog) genesis(e *Entry, rs []resolved) error {
 		return fail("LV-3", e.Seq, ErrMalformed)
 	}
 	var b OrgGenesisBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	if b.Org != o.id.ID {
@@ -410,7 +410,7 @@ func (o *OrgLog) decodeOp(e *Entry) (orgOp, error) {
 	case TypeDeleteGroup:
 		return o.deleteGroup(e)
 	case TypeAnchor:
-		err := decodeBody(e, "LV-3", &AnchorBody{})
+		err := decodeBody(e, &AnchorBody{})
 		return orgOp{apply: func([]resolved) {}}, err
 	case TypeSetThreshold:
 		return o.setThreshold(e)
@@ -518,7 +518,7 @@ func validMemberRole(r OrgRole) bool {
 // addMember decodes add-member (OL-6: quorum if the role is admin).
 func (o *OrgLog) addMember(e *Entry) (orgOp, error) {
 	var b AddMemberBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return orgOp{}, err
 	}
 	if !validMemberRole(b.Role) {
@@ -554,7 +554,7 @@ func signerAccounts(rs []resolved) []ID {
 // removeMember decodes remove-member (OL-2; quorum if the member is owner or admin). Groups drop the member.
 func (o *OrgLog) removeMember(e *Entry) (orgOp, error) {
 	var b RemoveMemberBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return orgOp{}, err
 	}
 	cur := o.roleAt(b.Member, e.Seq-1)
@@ -625,7 +625,7 @@ func validOrgRole(r OrgRole) bool {
 // setRole decodes an org set-role (always quorum, OL-2).
 func (o *OrgLog) setRole(e *Entry) (orgOp, error) {
 	var b OrgSetRoleBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return orgOp{}, err
 	}
 	if !validOrgRole(b.Role) {
@@ -653,7 +653,7 @@ func (o *OrgLog) setRole(e *Entry) (orgOp, error) {
 // the managers do not change.
 func (o *OrgLog) setGroup(e *Entry) (orgOp, error) {
 	var b SetGroupBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return orgOp{}, err
 	}
 	if b.Members == nil {
@@ -703,7 +703,7 @@ func (o *OrgLog) currentSorted(s uint64, ids []ID) bool {
 // deleteGroup decodes delete-group.
 func (o *OrgLog) deleteGroup(e *Entry) (orgOp, error) {
 	var b DeleteGroupBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return orgOp{}, err
 	}
 	if _, ok := o.groupAt(b.Group, e.Seq-1); !ok {

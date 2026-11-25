@@ -12,7 +12,7 @@ const (
 	// ErrAmbiguous reports more than one live agent record for the same machine (AG-6 d).
 	ErrAmbiguous Error = "agent: more than one agent record for this machine"
 	// ErrSecretItem reports a referenced item that is not live in the record's vault or has no such field (AG-9).
-	ErrSecretItem Error = "agent: the secret's item or field is missing"
+	ErrSecretItem Error = "agent: the secret's item or field is missing" //nolint:gosec // G101: an error message
 )
 
 // Found is a live agent record found in a vault: the vault, the record item, the item's title (the agent's name as

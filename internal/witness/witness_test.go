@@ -234,7 +234,7 @@ func TestRun(t *testing.T) {
 		if len(h.Cosigs) == 1 {
 			break
 		}
-		time.Sleep(time.Millisecond) //nolint:forbidigo // waits for the goroutine's first round
+		time.Sleep(time.Millisecond)
 	}
 	cancel()
 	<-done

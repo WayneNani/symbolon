@@ -71,7 +71,7 @@ func fakeAPI(t *testing.T) (*httptest.Server, *http.Transport) {
 // approves; the fake API receives the real token over TLS; the agent sees only the placeholder (spec/23 §6).
 func TestEndToEnd(t *testing.T) {
 	w := agentworld.New(t)
-	w.Clock = uint64(time.Now().Unix()) //nolint:gosec // G115: the device and the proxy share the real clock here
+	w.Clock = uint64(time.Now().Unix())
 	home := t.TempDir()
 	platform := bytes.Repeat([]byte{0x31}, 32)
 	if err := os.WriteFile(filepath.Join(home, "platform-secret"), platform, 0o600); err != nil {

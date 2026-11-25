@@ -12,7 +12,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"hash"
 	"math/big"
 	"strconv"
 	"strings"
@@ -167,7 +166,7 @@ func ppkSHA1(n byte, passphrase []byte) []byte {
 func (f *PPKFile) macOf(key, private []byte) []byte {
 	h := sha256.New
 	if f.version == 2 {
-		h = func() hash.Hash { return sha1.New() } //nolint:gosec // G401: PPK 2 format
+		h = sha1.New
 	}
 	m := hmac.New(h, key)
 	m.Write(ppkMACData(f.algorithm, f.encryption, f.comment, f.public, private))

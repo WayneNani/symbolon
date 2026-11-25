@@ -146,7 +146,7 @@ func TestWebPushOpenRejects(t *testing.T) {
 	}
 	with := func(f func(b []byte) []byte) []byte { return f(bytes.Clone(body)) }
 	rs := func(n int) []byte {
-		return with(func(b []byte) []byte { binary.BigEndian.PutUint32(b[16:], uint32(n)); return b }) //nolint:gosec // small
+		return with(func(b []byte) []byte { binary.BigEndian.PutUint32(b[16:], uint32(n)); return b })
 	}
 	record := len(body) - WebPushHeaderSize
 	zero := make([]byte, WebPushPrivateKeySize)

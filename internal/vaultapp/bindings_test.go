@@ -119,8 +119,8 @@ func TestBindingSurfaceGolden(t *testing.T) {
 	methods = append(methods, '\n')
 	if *update {
 		must(t, os.MkdirAll(filepath.Dir(goldenFile), 0o755))
-		must(t, os.WriteFile(goldenFile, []byte(got), 0o644)) //nolint:gosec // G306: a test fixture
-		must(t, os.WriteFile(methodsFile, methods, 0o644))    //nolint:gosec // G306: a source file of the UI
+		must(t, os.WriteFile(goldenFile, []byte(got), 0o644))
+		must(t, os.WriteFile(methodsFile, methods, 0o644))
 	}
 	want, err := os.ReadFile(goldenFile)
 	must(t, err)

@@ -58,10 +58,10 @@ func categories(f *health.Finding) []category {
 		out = append(out, category{"exposed", f.Exposed})
 	}
 	if f.Reused > 0 {
-		out = append(out, category{"reused", uint64(f.Reused)}) //nolint:gosec // G115: a count is not negative
+		out = append(out, category{"reused", uint64(f.Reused)})
 	}
 	if f.Weak {
-		out = append(out, category{"weak", uint64(max(f.Bits, 0))}) //nolint:gosec // G115: clamped
+		out = append(out, category{"weak", uint64(max(f.Bits, 0))})
 	}
 	if f.Old {
 		out = append(out, category{"old", f.AgeDays})

@@ -285,7 +285,9 @@ func TestAdminFailures(t *testing.T) {
 	if orgs, err := x.b.ListOrgs(); err != nil || len(orgs) != 1 {
 		t.Fatalf("orgs %v %v", orgs, err)
 	}
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	_, err = x.b.ListOrgs()
 	wantCode(t, err, CodeLocked)
 	_, err = x.b.GetOrgAdmin(tm.org.String())

@@ -96,13 +96,13 @@ func TestArgon2MatchesXCrypto(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := argon2.IDKey([]byte("pw"), salt, 2, mem, 2, uint32(keyLen)) //nolint:gosec // G115: test sizes
+			want := argon2.IDKey([]byte("pw"), salt, 2, mem, 2, uint32(keyLen))
 			if !bytes.Equal(got, want) {
 				t.Fatalf("argon2id keyLen %d memory %d differs", keyLen, mem)
 			}
 			p.Variant = Argon2i
 			got, _ = Argon2(p, []byte("pw"), keyLen)
-			want = argon2.Key([]byte("pw"), salt, 2, mem, 2, uint32(keyLen)) //nolint:gosec // G115: test sizes
+			want = argon2.Key([]byte("pw"), salt, 2, mem, 2, uint32(keyLen))
 			if !bytes.Equal(got, want) {
 				t.Fatalf("argon2i keyLen %d memory %d differs", keyLen, mem)
 			}

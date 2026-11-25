@@ -54,14 +54,14 @@ func (x *desk) dial() *agentConn {
 }
 
 func sshStr(b, v []byte) []byte {
-	b = binary.BigEndian.AppendUint32(b, uint32(len(v))) //nolint:gosec // test data
+	b = binary.BigEndian.AppendUint32(b, uint32(len(v)))
 	return append(b, v...)
 }
 
 // call sends one request and returns the type and body of the answer.
 func (c *agentConn) call(typ byte, body []byte) (byte, []byte) {
 	c.t.Helper()
-	m := binary.BigEndian.AppendUint32(nil, uint32(len(body)+1)) //nolint:gosec // test data
+	m := binary.BigEndian.AppendUint32(nil, uint32(len(body)+1))
 	m = append(append(m, typ), body...)
 	_, err := c.c.Write(m)
 	must(c.t, err)

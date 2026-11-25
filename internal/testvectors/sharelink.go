@@ -330,7 +330,7 @@ func shareMailVectors(f *File, content sharelink.Content, fieldsJSON string) (*F
 	n := shareCase{name: "email bit removed from the fragment", fragment: noMail.Fragment(), password: vectorPhrase,
 		meta: s.Meta, blob: s.Blob}
 	if _, err := openShare(n); !errors.Is(err, sharelink.ErrIntegrity) {
-		return nil, fmt.Errorf("%s: %v", n.name, err)
+		return nil, fmt.Errorf("%s: %w", n.name, err)
 	}
 	f.Vectors = append(f.Vectors, Vector{Name: n.name, Input: n.input(), Valid: false, Error: "integrity", Rule: "MC-1"})
 	return f, nil

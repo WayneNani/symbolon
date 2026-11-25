@@ -103,7 +103,7 @@ func genShamir() (*File, error) {
 			for _, i := range sub {
 				use = append(use, fmt.Sprint(i+1))
 				in[fmt.Sprintf("share_%d", i+1)] = hexes[i]
-				parts = append(parts, crypto.Share{X: byte(i + 1), Y: sh[i]})
+				parts = append(parts, crypto.Share{X: byte(i + 1), Y: sh[i]}) //nolint:gosec // G115: at most 255 shares
 			}
 			in["use"] = strings.Join(use, ",")
 			got, err := crypto.CombineShares(parts)
@@ -131,7 +131,7 @@ func genShamir() (*File, error) {
 		for _, u := range strings.Split(b.in["use"], ",") {
 			var x int
 			_, _ = fmt.Sscan(u, &x)
-			parts = append(parts, crypto.Share{X: byte(x), Y: hexMust(b.in["share_"+u])})
+			parts = append(parts, crypto.Share{X: byte(x), Y: hexMust(b.in["share_"+u])}) //nolint:gosec // G115: indices of the committed vectors are 1…255
 		}
 		_, err := crypto.CombineShares(parts)
 		v, nerr := negative(b.name, b.in, err)

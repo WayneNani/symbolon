@@ -421,7 +421,7 @@ func timeOtpSecret(en *kdbxEntry) ([]byte, string) {
 	}{
 		{"TimeOtp-Secret", func(s string) []byte { return []byte(s) }},
 		{"TimeOtp-Secret-Hex", func(s string) []byte { return orNil(hex.DecodeString(strings.ReplaceAll(s, " ", ""))) }},
-		{"TimeOtp-Secret-Base32", func(s string) []byte { return totpSecretBytes(s) }},
+		{"TimeOtp-Secret-Base32", totpSecretBytes},
 		{"TimeOtp-Secret-Base64", func(s string) []byte { return orNil(base64.StdEncoding.DecodeString(s)) }},
 	}
 	var secret []byte

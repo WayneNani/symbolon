@@ -133,7 +133,7 @@ func (r *Repo) WriteRoot(signers ...*Key) {
 
 func (r *Repo) sign(path, role string, signers ...*Key) {
 	r.T.Helper()
-	file, err := os.ReadFile(path)
+	file, err := os.ReadFile(path) //nolint:gosec // G304: a file of the test repository
 	r.check(err)
 	allowed, err := r.repo().AllowedKeys(path, role, file)
 	r.check(err)
@@ -141,7 +141,7 @@ func (r *Repo) sign(path, role string, signers ...*Key) {
 		file, err = tufrepo.Sign(context.Background(), file, role, k, allowed)
 		r.check(err)
 	}
-	r.check(os.WriteFile(path, file, 0o600))
+	r.check(os.WriteFile(path, file, 0o600)) //nolint:gosec // G703: a file of the test repository
 }
 
 // AddRelease adds a release: the assets (name to content), SHA256SUMS signed by the release key, a new targets

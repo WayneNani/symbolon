@@ -19,9 +19,13 @@ const (
 	KeyReturn uint32 = 0xff0d
 	// unicodeKeysym is the base of the X11 Unicode keysyms.
 	unicodeKeysym uint32 = 0x01000000
-	lineSep              = ' '
-	paraSep              = ' '
-	latin1End            = 0x100
+)
+
+// Runes with keysyms of their own: the line and paragraph separators and Latin-1 (below latin1End).
+const (
+	lineSep   = ' '
+	paraSep   = ' '
+	latin1End = 0x100
 )
 
 // Errors of Plan.
@@ -53,7 +57,7 @@ func Keysym(r rune) (uint32, bool) {
 	if r < latin1End {
 		return uint32(r), true //nolint:gosec // G115: 0x20…0xff
 	}
-	return unicodeKeysym + uint32(r), true //nolint:gosec // G115: a rune of a valid string is at most 0x10ffff
+	return unicodeKeysym + uint32(r), true
 }
 
 // keysyms returns the keysyms of a value, or ErrValue (TY-6).
@@ -104,7 +108,7 @@ func Plan(q Sequence, values map[Kind]string) ([]Step, error) {
 
 // tokenKeys returns the keys of one token.
 func tokenKeys(t Token, values map[Kind]string) ([]uint32, error) {
-	switch t.Kind {
+	switch t.Kind { //nolint:exhaustive // the value kinds are typed after the switch
 	case Tab:
 		return []uint32{KeyTab}, nil
 	case Enter:

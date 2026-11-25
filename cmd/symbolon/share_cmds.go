@@ -666,7 +666,7 @@ func (x *device) parseTarget(ctx context.Context, with string) (target, error) {
 }
 
 func parseRole(s string) (logs.Role, error) {
-	switch r := logs.Role(s); r {
+	switch r := logs.Role(s); r { //nolint:exhaustive // RoleNone is refused after the switch
 	case logs.RoleRead, logs.RoleWrite, logs.RoleAdmin:
 		return r, nil
 	}

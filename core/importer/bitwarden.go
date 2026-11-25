@@ -3,6 +3,7 @@ package importer
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -190,7 +191,7 @@ func bitwardenKey(f *bwFile, o *Options) (crypto.Secret, error) {
 		if f.KDFIterations > o.KDF.PBKDF2 {
 			return nil, &NeedKDF{Cost: KDF{Kind: kdfPBKDF2, Iterations: f.KDFIterations}}
 		}
-		k, err := crypto.PBKDF2SHA256(o.Password, []byte(f.Salt), int(f.KDFIterations), crypto.KeySize) //nolint:gosec // G115: bounded above
+		k, err := crypto.PBKDF2SHA256(o.Password, []byte(f.Salt), int(f.KDFIterations), crypto.KeySize)
 		return k, kdfError(err)
 	case bwKDFArgon2id:
 		if f.KDFMemory > crypto.MaxArgon2Memory>>10 {
@@ -204,10 +205,10 @@ func bitwardenKey(f *bwFile, o *Options) (crypto.Secret, error) {
 
 // kdfError maps a key derivation error: a hard limit is ErrKDFLimit, invalid parameters ErrFormat.
 func kdfError(err error) error {
-	switch err {
-	case nil:
+	switch {
+	case err == nil:
 		return nil
-	case crypto.ErrKDFLimit:
+	case errors.Is(err, crypto.ErrKDFLimit):
 		return ErrKDFLimit
 	}
 	return ErrFormat
@@ -243,8 +244,8 @@ func argonParams(v crypto.Argon2Variant, salt []byte, memory, iterations, parall
 	if parallelism > crypto.MaxArgon2Parallelism {
 		return nil, ErrKDFLimit
 	}
-	p := &crypto.Argon2Params{Variant: v, Memory: uint32(memory), Iterations: uint32(iterations), //nolint:gosec // G115: bounded above
-		Parallelism: uint32(parallelism), Salt: salt} //nolint:gosec // G115: bounded above
+	p := &crypto.Argon2Params{Variant: v, Memory: uint32(memory), Iterations: uint32(iterations),
+		Parallelism: uint32(parallelism), Salt: salt}
 	return p, nil // the other rules of RFC 9106 are checked by crypto.Argon2
 }
 
@@ -284,10 +285,10 @@ func openEncString(s string, enc, mac crypto.Secret) ([]byte, error) {
 		raw[i] = b
 	}
 	pt, err := crypto.EncThenMACOpen(enc, mac, raw[0], raw[1], raw[2])
-	switch err {
-	case nil:
+	switch {
+	case err == nil:
 		return pt, nil
-	case crypto.ErrAuth:
+	case errors.Is(err, crypto.ErrAuth):
 		return nil, ErrPassword
 	}
 	return nil, ErrFormat

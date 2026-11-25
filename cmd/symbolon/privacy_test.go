@@ -45,7 +45,7 @@ type exportJSON struct {
 
 func readExport(t *testing.T, path string) exportJSON {
 	t.Helper()
-	b, err := os.ReadFile(path) //nolint:gosec // G304: a test file
+	b, err := os.ReadFile(path)
 	noErr(t, err)
 	var doc exportJSON
 	noErr(t, json.Unmarshal(b, &doc))

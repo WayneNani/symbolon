@@ -316,7 +316,7 @@ func (e *Engine) keysFor(ctx context.Context, w *ClientState, vault ID) error {
 	if v.log.Len() == 0 {
 		return nil // no log, no keys: the head chain is then compared with nothing (ErrRollback)
 	}
-	if uint64(e.keys.count(vault)) > v.log.Epoch() {
+	if uint64(e.keys.count(vault)) > v.log.Epoch() { //nolint:gosec // G115: non-negative
 		return nil
 	}
 	return e.loadVaultKeys(ctx, w, d, vault)

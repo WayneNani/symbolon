@@ -214,7 +214,7 @@ func genRequestLink(reset func(uint64)) (*File, error) {
 	c := requestCase{name: "email bit removed from the fragment", fragment: fragmentOf(noMail, withMail.Link.Pin[:]),
 		password: vectorPhrase, terms: withMail.Terms, blob: withMail.Blob}
 	if _, _, err := submitRequest(c); !errors.Is(err, requestlink.ErrIntegrity) {
-		return nil, fmt.Errorf("%s: %v", c.name, err)
+		return nil, fmt.Errorf("%s: %w", c.name, err)
 	}
 	f.Vectors = append(f.Vectors, Vector{Name: c.name, Input: c.input(), Valid: false, Error: "integrity", Rule: "MC-1"})
 	return f, nil

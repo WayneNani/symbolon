@@ -162,7 +162,7 @@ func punycode(runes []rune) string {
 	var out []byte
 	for _, r := range runes {
 		if r < utf8.RuneSelf {
-			out = append(out, byte(r))
+			out = append(out, byte(r)) //nolint:gosec // G115: r < utf8.RuneSelf
 		}
 	}
 	b := len(out)
@@ -220,9 +220,9 @@ func appendDelta(out []byte, q, bias int) []byte {
 
 func digit(d int) byte {
 	if d < 26 {
-		return byte('a' + d)
+		return byte('a' + d) //nolint:gosec // G115: 0 <= d < 26
 	}
-	return byte('0' + d - 26)
+	return byte('0' + d - 26) //nolint:gosec // G115: 26 <= d < 36
 }
 
 // adapt is the bias adaptation of RFC 3492 §6.1.

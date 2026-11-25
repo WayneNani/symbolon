@@ -95,7 +95,9 @@ func TestRestoreVersion(t *testing.T) {
 	must(t, err)
 	w.phone.put(w.phone.personal(), mustKey(t, cur.ID).item, &items.Plain{Type: items.TypeLogin, Title: "vom Telefon"})
 	wantCode(t, x.b.RestoreVersion(id, 2), CodeNotFound)
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	wantCode(t, x.b.RestoreVersion(id, 1), CodeLocked)
 }
 

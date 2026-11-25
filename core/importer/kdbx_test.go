@@ -246,7 +246,7 @@ func TestKDBXKeys(t *testing.T) {
 	}
 	badKey := map[string]string{
 		"xml2 hash":     strings.Replace(xmlV2, `Hash="`, `Hash="0`, 1),
-		"xml2 hex":      strings.Replace(xmlV2, "<Data Hash", "<Data Hash", 1)[:strings.Index(xmlV2, "</Data>")] + "zz</Data></Key></KeyFile>",
+		"xml2 hex":      strings.Split(xmlV2, "</Data>")[0] + "zz</Data></Key></KeyFile>",
 		"xml1 base64":   strings.Replace(xmlV1, "<Data>", "<Data>!", 1),
 		"xml1 length":   `<KeyFile><Meta><Version>1.0</Version></Meta><Key><Data>AAAA</Data></Key></KeyFile>`,
 		"xml version":   `<KeyFile><Meta><Version>3.0</Version></Meta><Key><Data>AAAA</Data></Key></KeyFile>`,

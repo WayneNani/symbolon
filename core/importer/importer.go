@@ -61,9 +61,9 @@ const (
 	// ErrTooLarge reports a file, a decompressed stream, a count or a nesting depth above a limit (IE-8).
 	ErrTooLarge Error = "importer: file exceeds a limit"
 	// ErrNeedPassword reports a file that needs a password (or key file) that was not given.
-	ErrNeedPassword Error = "importer: the file needs a password" //nolint:gosec // G101: an error message
+	ErrNeedPassword Error = "importer: the file needs a password"
 	// ErrPassword reports a wrong password or key file.
-	ErrPassword Error = "importer: wrong password or key file" //nolint:gosec // G101: an error message
+	ErrPassword Error = "importer: wrong password or key file"
 	// ErrKDFLimit reports key derivation parameters above the hard limits of IE-7.
 	ErrKDFLimit Error = "importer: the file's key derivation exceeds the hard limits"
 	// ErrRestricted reports a Bitwarden export encrypted with the account key (IE-15).

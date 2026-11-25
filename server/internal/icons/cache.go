@@ -51,7 +51,7 @@ func NewCache(now func() time.Time, max int) *Cache {
 }
 
 func ttl(o Outcome) time.Duration {
-	switch o {
+	switch o { //nolint:exhaustive // Failed gets failedTTL after the switch
 	case Icon:
 		return iconTTL
 	case None:

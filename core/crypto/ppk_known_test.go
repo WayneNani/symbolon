@@ -10,7 +10,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha1" //nolint:gosec // G505: PPK 2 test writer
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -53,10 +53,10 @@ func (s ppkSpec) text() string {
 	salt := []byte("salt-for-ppk-test")
 	switch {
 	case s.version == 2:
-		h0 := sha1.Sum(append([]byte{0, 0, 0, 0}, s.pass...)) //nolint:gosec // G401: format
-		h1 := sha1.Sum(append([]byte{0, 0, 0, 1}, s.pass...)) //nolint:gosec // G401: format
+		h0 := sha1.Sum(append([]byte{0, 0, 0, 0}, s.pass...))
+		h1 := sha1.Sum(append([]byte{0, 0, 0, 1}, s.pass...))
 		cipherKey, iv = append(h0[:], h1[:]...)[:32], make([]byte, 16)
-		m := sha1.Sum(append([]byte("putty-private-key-file-mac-key"), s.pass...)) //nolint:gosec // G401: format
+		m := sha1.Sum(append([]byte("putty-private-key-file-mac-key"), s.pass...))
 		macKey = m[:]
 	case s.pass != "":
 		var k []byte

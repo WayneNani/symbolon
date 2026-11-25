@@ -28,9 +28,14 @@ import (
 )
 
 func main() {
+	os.Exit(withSignals())
+}
+
+// withSignals ends the signal handling before main exits.
+func withSignals() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	os.Exit(realMain(ctx, os.Args[1:], os.Stdout, os.Stderr, dial))
+	return realMain(ctx, os.Args[1:], os.Stdout, os.Stderr, dial)
 }
 
 // dial returns the server's anonymous transport.

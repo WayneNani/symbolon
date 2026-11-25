@@ -429,16 +429,16 @@ func (a *App) setAgentEnabled(on bool) error {
 }
 
 // sshKeyOf returns the parsed key of a live ssh-key item.
-func (s *session) sshKeyOf(itemID string) (*entry, *crypto.SSHKey, string, error) {
+func (s *session) sshKeyOf(itemID string) (*crypto.SSHKey, string, error) {
 	e, err := s.item(itemID)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, "", err
 	}
 	k, err := e.plain.SSHKey()
 	if err != nil {
-		return e, nil, "", CodeInvalid
+		return nil, "", CodeInvalid
 	}
-	return e, k.Key, k.Comment, nil
+	return k.Key, k.Comment, nil
 }
 
 // sshKeyInfo is getSshKey.
@@ -518,7 +518,7 @@ func (a *App) setSSHKey(itemID string, req SSHKeySettings) error {
 		k := e.key
 		var fp string
 		if req.Load != loadOff {
-			_, sk, _, err := s.sshKeyOf(itemID)
+			sk, _, err := s.sshKeyOf(itemID)
 			if err != nil {
 				return err
 			}
@@ -553,7 +553,7 @@ func (a *App) forgetKeyLocked(k key) {
 // sshPublicKey returns the authorized_keys line of an ssh-key item.
 func (a *App) sshPublicKey(itemID string) (string, error) {
 	return with(a, func(s *session) (string, error) {
-		_, k, comment, err := s.sshKeyOf(itemID)
+		k, comment, err := s.sshKeyOf(itemID)
 		if err != nil {
 			return "", err
 		}

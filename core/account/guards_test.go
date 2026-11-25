@@ -13,7 +13,7 @@ import (
 // not a later check whose error would wrap the cause.
 func bare(t *testing.T, err, sentinel error) {
 	t.Helper()
-	if err != sentinel { //nolint:errorlint // identity is the point: no wrapped cause
+	if err != sentinel {
 		t.Fatalf("got %v, want exactly %v", err, sentinel)
 	}
 }
@@ -308,7 +308,7 @@ func TestUnwrapCauses(t *testing.T) {
 	is(t, err, crypto.ErrAuth)
 	_, err = DecodeSaved([]byte{0xff})
 	is(t, err, ErrSaved)
-	if err == ErrSaved { //nolint:errorlint // the decoder's cause must be kept
+	if err == ErrSaved {
 		t.Fatal("decoder cause dropped")
 	}
 }

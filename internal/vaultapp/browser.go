@@ -75,10 +75,10 @@ type pairDialog struct {
 	pairID   []byte
 }
 
-// give answers the dialog unless it has an answer already.
-func (d *pairDialog) give(ok bool) {
+// deny refuses the pairing unless the dialog has an answer already.
+func (d *pairDialog) deny() {
 	if d.decided.CompareAndSwap(false, true) {
-		d.answer <- ok // the only send on a channel of capacity 1
+		d.answer <- false // the only send on a channel of capacity 1
 	}
 }
 
@@ -128,7 +128,7 @@ func (a *App) browserLockLocked() {
 		return
 	}
 	if h.dialog != nil {
-		h.dialog.give(false)
+		h.dialog.deny()
 	}
 	for c := range h.conns {
 		_ = c.Close()
@@ -308,7 +308,7 @@ func (a *App) showDialog(d *pairDialog, pend *browserext.Pending) {
 	a.mu.Lock()
 	d.pend = pend
 	d.deadline = a.cfg.Clock.Now().Add(pairingDialogTime)
-	d.timer = a.cfg.Clock.AfterFunc(pairingDialogTime, func() { d.give(false) })
+	d.timer = a.cfg.Clock.AfterFunc(pairingDialogTime, func() { d.deny() })
 	attention := a.browser.attention
 	a.mu.Unlock()
 	attention(true)
@@ -404,7 +404,7 @@ func (a *App) answerPairing(s *session, id, code string) (BrowserPairingAnswer, 
 	if !d.pend.Check(strings.Join(strings.Fields(code), "")) {
 		d.tries--
 		if d.tries == 0 {
-			d.give(false)
+			d.deny()
 		}
 		return BrowserPairingAnswer{TriesLeft: d.tries}, nil
 	}
@@ -445,7 +445,7 @@ func (a *App) denyPairing(id string) error {
 	if d.id != id {
 		return CodeNotFound
 	}
-	d.give(false)
+	d.deny()
 	return nil
 }
 
@@ -561,7 +561,7 @@ func (a *App) browserRequest(ctx context.Context, self net.Conn, pid string, r b
 
 // answerCode maps an error to the codes of an inner answer (§6).
 func answerCode(err error) string {
-	switch c := codeOf(err); c {
+	switch c := codeOf(err); c { //nolint:exhaustive // every other code is AnswerUnknown (§6)
 	case CodeLocked, CodeNotFound, CodeInvalid, CodeUnavailable, CodeIntegrity, CodeWithheld:
 		return string(c)
 	}
@@ -648,7 +648,7 @@ func (s *session) browserSecret(r browserext.Request, now time.Time) ([]byte, er
 		return nil, err
 	}
 	left := (c.ValidUntil - now.UnixMilli() + 999) / 1000
-	return browserext.TOTPAnswer(c.Code, uint64(max(left, 0))), nil //nolint:gosec // G115: not negative
+	return browserext.TOTPAnswer(c.Code, uint64(max(left, 0))), nil
 }
 
 // browserWrite answers save and update (BX-24).

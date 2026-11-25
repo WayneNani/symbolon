@@ -44,7 +44,7 @@ func newAgentScene(t *testing.T) *agentScene {
 	a.Register("claude-ci", items.AgentSecret{Handle: "forgejo", Item: items.ID(sec), Hosts: []string{"api.example.org"},
 		Window: 120})
 	s := &agentScene{w: w, a: a}
-	now := func() time.Time { return time.Unix(int64(w.Clock), 0) } //nolint:gosec // G115: test clock
+	now := func() time.Time { return time.Unix(int64(w.Clock), 0) }
 	s.asker = agentclient.New(a.Machine, now, func(context.Context, time.Duration) error {
 		w.Clock += 2
 		if s.human != nil {

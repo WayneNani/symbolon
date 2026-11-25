@@ -49,7 +49,7 @@ type other struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, ctx: context.Background(), clock: newFakeClock()}
-	w.srv = memserver.New(func() uint64 { return uint64(w.clock.Now().Unix()) }) //nolint:gosec // test clock after 1970
+	w.srv = memserver.New(func() uint64 { return uint64(w.clock.Now().Unix()) })
 	w.net = &memNet{w: w, handles: map[string]logs.ID{}}
 	w.phone = w.account(handle, "phone")
 	return w
@@ -76,7 +76,7 @@ func (w *world) account(h, device string) *other {
 
 func (o *other) acct() logs.ID { return o.d.Log().Account() }
 
-func (w *world) now() uint64 { return uint64(w.clock.Now().Unix()) } //nolint:gosec // test clock after 1970
+func (w *world) now() uint64 { return uint64(w.clock.Now().Unix()) }
 
 func (o *other) open() {
 	e, err := sync.Open(sync.Config{Transport: o.w.srv.Session(o.d.Log().Account()), Store: sync.NewMemStore(),
@@ -651,11 +651,11 @@ func (c *memConn) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, e
 	for _, l := range list {
 		var views []time.Time
 		for _, v := range l.Views {
-			views = append(views, time.Unix(int64(v), 0)) //nolint:gosec // test times
+			views = append(views, time.Unix(int64(v), 0))
 		}
-		out = append(out, client.ShareLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0), //nolint:gosec // test times
-			Expires: time.Unix(int64(l.Expires), 0), MaxViews: uint32(l.MaxViews), Views: views, //nolint:gosec // test values
-			Failed: uint32(l.Failed), State: l.State}) //nolint:gosec // test values
+		out = append(out, client.ShareLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0),
+			Expires: time.Unix(int64(l.Expires), 0), MaxViews: uint32(l.MaxViews), Views: views,
+			Failed: uint32(l.Failed), State: l.State})
 	}
 	return out, err
 }
@@ -681,9 +681,9 @@ func (c *memConn) ListRequestLinks(ctx context.Context) ([]client.RequestLinkInf
 	list, err := c.Session.ListRequestLinks(ctx)
 	var out []client.RequestLinkInfo
 	for _, l := range list {
-		out = append(out, client.RequestLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0), //nolint:gosec // test times
-			Expires: time.Unix(int64(l.Expires), 0), MaxSubmissions: uint32(l.MaxSubmissions), //nolint:gosec // test values
-			Submissions: uint32(l.Submissions), Pending: uint32(l.Pending), Failed: uint32(l.Failed), State: l.State}) //nolint:gosec // test values
+		out = append(out, client.RequestLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0),
+			Expires: time.Unix(int64(l.Expires), 0), MaxSubmissions: uint32(l.MaxSubmissions),
+			Submissions: uint32(l.Submissions), Pending: uint32(l.Pending), Failed: uint32(l.Failed), State: l.State})
 	}
 	return out, err
 }
@@ -698,7 +698,7 @@ func (c *memConn) RequestInbox(ctx context.Context, id logs.ID) ([]byte, []clien
 	}
 	var out []client.RequestSubmission
 	for _, s := range subs {
-		out = append(out, client.RequestSubmission{Seq: uint32(s.Seq), Received: time.Unix(int64(s.Received), 0), //nolint:gosec // test values
+		out = append(out, client.RequestSubmission{Seq: uint32(s.Seq), Received: time.Unix(int64(s.Received), 0),
 			Enc: s.Enc, Ct: s.Ct})
 	}
 	if c.n.subsTamper != nil {

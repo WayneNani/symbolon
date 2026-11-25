@@ -66,7 +66,9 @@ func TestRemoveDevice(t *testing.T) {
 		t.Fatalf("devices %+v", r.Devices)
 	}
 	// The app opens again after a lock (the new keys are in the device record).
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	must(t, x.b.Unlock())
 }
 
@@ -127,7 +129,9 @@ func TestRemoveDeviceFailures(t *testing.T) {
 	phone := w.phone.d.Authority().String()
 	unconfirm(t, x)
 	wantCode(t, x.b.RemoveDevice(phone), CodeInvalid)
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	must(t, x.app.files().Save(devicelayer.FileJournal, []byte{0xff}))
 	if err := x.b.Unlock(); err == nil {
 		t.Fatal("unlocked with a journal that does not decode")
@@ -150,7 +154,9 @@ func TestRemoveDeviceFailures(t *testing.T) {
 	if x.app.s.reanchor {
 		t.Fatal("re-anchoring not done")
 	}
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	_, err = x.b.GetRemovalPlan(phone)
 	wantCode(t, err, CodeLocked)
 }

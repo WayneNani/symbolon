@@ -190,7 +190,7 @@ func TestAPIGolden(t *testing.T) {
 		strings.Join(a.lines, "\n") + "\n"
 	if *update {
 		must(t, os.MkdirAll(filepath.Dir(apiGolden), 0o755))
-		must(t, os.WriteFile(apiGolden, []byte(got), 0o644)) //nolint:gosec // G306: a test fixture
+		must(t, os.WriteFile(apiGolden, []byte(got), 0o644))
 	}
 	want, err := os.ReadFile(apiGolden)
 	must(t, err)

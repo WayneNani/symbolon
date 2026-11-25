@@ -229,7 +229,7 @@ func (e *Engine) Transparency() TransparencyStatus {
 		return st
 	}
 	now := e.now()
-	st.Size, st.Witnessed, st.Threshold, st.Baseline = t.View.Size, t.Witnessed, int(t.Threshold), t.Baseline
+	st.Size, st.Witnessed, st.Threshold, st.Baseline = t.View.Size, t.Witnessed, int(t.Threshold), t.Baseline //nolint:gosec // G115: the threshold is bounded by the configured witnesses
 	st.Alarm = t.Alarm
 	for _, c := range t.View.Conflicts {
 		st.Conflicts = append(st.Conflicts, ConflictStatus{Conflict: c, Acknowledged: t.View.Acknowledged(c, t.Baseline)})
@@ -460,7 +460,7 @@ func (e *Engine) checkTree(ctx context.Context, w *ClientState, head tlog.Served
 	if err := e.monitorOwn(ctx, w, before[e.ownAccount()]); err != nil {
 		return err
 	}
-	if err := e.monitorPeers(ctx, w, before); err != nil {
+	if err := e.monitorPeers(w, before); err != nil {
 		return err
 	}
 	e.pending(w)
@@ -702,7 +702,7 @@ func (e *Engine) monitorAlarm(w *ClientState, tag tlog.Hash, err error) error {
 // validated before must be logged, a conflict above the baseline is an alarm, and an account whose logged sequence
 // grew since the last comparison is fetched and compared. A log the server no longer serves to this account is not
 // compared (a former co-member is served a prefix only, 05 SH-2a: the key gate requires the full length, TL-8b).
-func (e *Engine) monitorPeers(ctx context.Context, w *ClientState, before map[ID]uint64) error {
+func (e *Engine) monitorPeers(w *ClientState, before map[ID]uint64) error {
 	t := tlogOf(w)
 	for _, p := range slices.Clone(w.Peers) {
 		id := p.Account.Account

@@ -400,7 +400,7 @@ func (p *Proxy) value(ctx context.Context, handle, host, purpose string) ([]byte
 	p.mu.Unlock()
 
 	d, err := p.cfg.Ask(context.WithoutCancel(ctx), agent.Params{Handle: handle, Host: host, Mode: agent.ModeProxy,
-		Window: uint64(p.cfg.Window / time.Second), Purpose: purpose}, p.cfg.Timeout)
+		Window: uint64(p.cfg.Window / time.Second), Purpose: purpose}, p.cfg.Timeout) //nolint:gosec // G115: a negative window wraps above items.MaxAgentWindow and core/agent refuses it
 	p.mu.Lock()
 	delete(p.pending, k)
 	if err == nil {

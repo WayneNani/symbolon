@@ -19,7 +19,7 @@ func (c memConn) DeleteAccount(ctx context.Context, handle string) ([]client.Del
 	bs, err := c.Session.DeleteAccount(ctx, handle)
 	var out []client.DeletionBlocker
 	for _, b := range bs {
-		out = append(out, client.DeletionBlocker{Org: b.Org, ID: b.ID, Members: uint32(b.Members)}) //nolint:gosec // G115: small counts
+		out = append(out, client.DeletionBlocker{Org: b.Org, ID: b.ID, Members: uint32(b.Members)})
 	}
 	if errors.Is(err, memserver.ErrBlocked) {
 		return out, client.ErrBlocked
@@ -48,7 +48,7 @@ func (c memConn) VaultAudit(ctx context.Context, vault logs.ID, limit int) ([]cl
 	var out []client.AuditRecord
 	for _, r := range recs {
 		n := r.Number
-		out = append(out, client.AuditRecord{Cursor: r.Cursor, At: time.Unix(int64(r.At), 0), Account: r.Account, //nolint:gosec // G115: test clock
+		out = append(out, client.AuditRecord{Cursor: r.Cursor, At: time.Unix(int64(r.At), 0), Account: r.Account,
 			Machine: r.Machine, Kind: r.Kind, Object: r.Object, Number: &n})
 	}
 	return out, err

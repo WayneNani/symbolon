@@ -136,7 +136,7 @@ func Argon2(p Argon2Params, password []byte, keyLen int) (Secret, error) {
 	if keyLen > MaxArgon2Key {
 		return nil, ErrLength
 	}
-	return argon2Key(&p, password, uint32(keyLen)), nil //nolint:gosec // G115: keyLen ≤ 1024
+	return argon2Key(&p, password, uint32(keyLen)), nil
 }
 
 const (
@@ -355,12 +355,12 @@ func argonProcessBlock(out, in1, in2 *argonBlock, xor bool) {
 		t[i] = in1[i] ^ in2[i]
 	}
 	for i := 0; i < argonBlockLength; i += 16 {
-		blamka(&t[i+0], &t[i+1], &t[i+2], &t[i+3], &t[i+4], &t[i+5], &t[i+6], &t[i+7],
-			&t[i+8], &t[i+9], &t[i+10], &t[i+11], &t[i+12], &t[i+13], &t[i+14], &t[i+15])
+		blamka(&t[i+0], &t[i+1], &t[i+2], &t[i+3], &t[i+4], &t[i+5], &t[i+6], &t[i+7], //nolint:gosec // G602: i+15 < argonBlockLength, t is an array of that length
+			&t[i+8], &t[i+9], &t[i+10], &t[i+11], &t[i+12], &t[i+13], &t[i+14], &t[i+15]) //nolint:gosec // G602: i+15 < argonBlockLength, t is an array of that length
 	}
 	for i := 0; i < argonBlockLength/8; i += 2 {
 		blamka(&t[i], &t[i+1], &t[16+i], &t[16+i+1], &t[32+i], &t[32+i+1], &t[48+i], &t[48+i+1],
-			&t[64+i], &t[64+i+1], &t[80+i], &t[80+i+1], &t[96+i], &t[96+i+1], &t[112+i], &t[112+i+1])
+			&t[64+i], &t[64+i+1], &t[80+i], &t[80+i+1], &t[96+i], &t[96+i+1], &t[112+i], &t[112+i+1]) //nolint:gosec // G602: 112+i+1 < argonBlockLength, t is an array of that length
 	}
 	if xor {
 		for i := range t {
@@ -374,7 +374,7 @@ func argonProcessBlock(out, in1, in2 *argonBlock, xor bool) {
 }
 
 // blamkaG is the BlaMka quarter-round step a += b + 2·lo(a)·lo(b).
-func blamkaG(a, b uint64) uint64 { return a + b + 2*uint64(uint32(a))*uint64(uint32(b)) }
+func blamkaG(a, b uint64) uint64 { return a + b + 2*uint64(uint32(a))*uint64(uint32(b)) } //nolint:gosec // G115: truncation to the low 32 bits is BlaMka (RFC 9106 §3.6)
 
 func rotr(x uint64, n uint) uint64 { return x>>n | x<<(64-n) }
 

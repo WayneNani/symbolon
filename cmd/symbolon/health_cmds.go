@@ -160,7 +160,7 @@ func healthReport(ctx context.Context, e *env, noNet, asJSON bool) error {
 		opt.Fetcher = nil
 	}
 	r := health.Check(ctx, in, opt)
-	switch r.Leak { // the cache changed only if the breach check ran
+	switch r.Leak { //nolint:exhaustive // the cache changed only if the breach check ran
 	case health.LeakChecked, health.LeakIncomplete:
 		if err := x.h.syncStore().Save(health.CacheFile, cache.Seal(opt.Now)); err != nil {
 			return err
@@ -187,7 +187,7 @@ func (x *device) itemName(ref health.Ref) string {
 
 // leakLine describes the state of the breach check.
 func leakLine(r *health.Report) string {
-	switch r.Leak {
+	switch r.Leak { //nolint:exhaustive // the code after the switch handles the other values
 	case health.LeakChecked:
 		return fmt.Sprintf("breach check: %d of %d passwords checked (Have I Been Pwned, k-anonymity)", r.Checked, r.Passwords)
 	case health.LeakIncomplete:

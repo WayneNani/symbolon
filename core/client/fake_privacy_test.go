@@ -45,7 +45,7 @@ func (p fakePrivacy) BeginAccountDeletion(ctx context.Context, req *connect.Requ
 			kind = symbolonv1.DeletionBlockerKind_DELETION_BLOCKER_KIND_ORG
 		}
 		res.Blockers = append(res.Blockers, &symbolonv1.DeletionBlocker{Kind: kind, Id: append([]byte(nil), b.ID[:]...),
-			Members: uint32(b.Members)}) //nolint:gosec // G115: small test counts
+			Members: uint32(b.Members)})
 	}
 	if len(blockers) > 0 {
 		return connect.NewResponse(res), nil
@@ -135,7 +135,7 @@ func (p fakePrivacy) GetVaultAudit(ctx context.Context, req *connect.Request[sym
 	res := &symbolonv1.GetVaultAuditResponse{HasMore: more}
 	for _, r := range recs {
 		n := r.Number
-		res.Records = append(res.Records, &symbolonv1.AuditRecord{Cursor: r.Cursor, At: timestamppb.New(time.Unix(int64(r.At), 0)), //nolint:gosec // G115: test clock
+		res.Records = append(res.Records, &symbolonv1.AuditRecord{Cursor: r.Cursor, At: timestamppb.New(time.Unix(int64(r.At), 0)),
 			AccountId: append([]byte(nil), r.Account[:]...), Kind: fakeAuditKinds[r.Kind], ObjectId: append([]byte(nil), r.Object[:]...),
 			Number: &n})
 	}

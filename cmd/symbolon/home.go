@@ -68,7 +68,7 @@ func (h *home) machineStore() sync.Store { return h.open(filepath.Join(h.dir, di
 // create makes the directory tree with mode 0700.
 func (h *home) create() error {
 	for _, d := range []string{h.dir, filepath.Join(h.dir, dirSync), filepath.Join(h.dir, dirMachine)} {
-		if err := errors.Join(os.MkdirAll(d, 0o700), os.Chmod(d, 0o700)); err != nil {
+		if err := errors.Join(os.MkdirAll(d, 0o700), os.Chmod(d, 0o700)); err != nil { //nolint:gosec // G302: a directory needs its search bit
 			return err
 		}
 	}

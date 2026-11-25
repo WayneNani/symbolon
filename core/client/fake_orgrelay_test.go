@@ -23,7 +23,7 @@ func (r fakeRelay) PutOrgProposal(ctx context.Context, req *connect.Request[symb
 	}
 	msg := req.Msg
 	if err := m.PutOrgProposal(ctx, id(msg.GetOrgId()), id(msg.GetProposalId()), msg.GetPayload(),
-		uint64(msg.GetExpiresAt().AsTime().Unix())); err != nil { //nolint:gosec // G115: test clock
+		uint64(msg.GetExpiresAt().AsTime().Unix())); err != nil {
 		return nil, codeOf(err)
 	}
 	return connect.NewResponse(&symbolonv1.PutOrgProposalResponse{}), nil

@@ -458,7 +458,7 @@ func TestExecVersion(t *testing.T) {
 		t.Skip("shell script")
 	}
 	p := filepath.Join(t.TempDir(), "v")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\necho \"symbolon $#$1\"\n"), 0o700); err != nil { //nolint:gosec // G306: a test script
+	if err := os.WriteFile(p, []byte("#!/bin/sh\necho \"symbolon $#$1\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	out, err := execVersion(context.Background(), p)

@@ -64,7 +64,7 @@ func (a *App) syncStore() sync.Store { return sync.FileStore{Dir: filepath.Join(
 // createDirs makes the data directory tree with mode 0700.
 func (a *App) createDirs() error {
 	for _, d := range []string{a.cfg.Dir, filepath.Join(a.cfg.Dir, dirSync)} {
-		if err := errors.Join(os.MkdirAll(d, 0o700), os.Chmod(d, 0o700)); err != nil {
+		if err := errors.Join(os.MkdirAll(d, 0o700), os.Chmod(d, 0o700)); err != nil { //nolint:gosec // G302: a directory needs its search bit
 			return err
 		}
 	}

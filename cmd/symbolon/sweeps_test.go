@@ -250,7 +250,7 @@ func TestCommandTransportFaults(t *testing.T) {
 						name := args[len(args)-1]
 						list := w.of(sw.alice).must("", "vault", "list")
 						if args[0] == "org" {
-							list = w.of(sw.alice).must("", "org", "members", name)
+							w.of(sw.alice).must("", "org", "members", name)
 						} else if !strings.Contains(list, name+" ") {
 							w.t.Errorf("vault %s not listed after the retry: %s", name, list)
 						}

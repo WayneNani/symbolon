@@ -132,7 +132,7 @@ func parse(fs *flag.FlagSet, args []string, n int, required ...string) error {
 func readKeys(files []string) ([]string, error) {
 	var out []string
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		b, err := os.ReadFile(f) //nolint:gosec // G304: a key file named by the operator
 		if err != nil {
 			return nil, err
 		}
@@ -256,7 +256,7 @@ func signWith(_ context.Context, r Repo, path string, e Env,
 	if err != nil {
 		return err
 	}
-	file, err := os.ReadFile(path)
+	file, err := os.ReadFile(path) //nolint:gosec // G304: a metadata file named by the operator
 	if err != nil {
 		return err
 	}
@@ -346,7 +346,7 @@ func cmdVerify(ctx context.Context, args []string, e Env) error {
 // sameReleaseKeys requires the release role of root version v in site to list exactly the keys of the allowed
 // signers file (release/allowed_signers and the root must change together, spec/16 §2).
 func sameReleaseKeys(site string, v int64, signers string) error {
-	b, err := os.ReadFile(signers)
+	b, err := os.ReadFile(signers) //nolint:gosec // G304: the allowed-signers file named by the operator
 	if err != nil {
 		return err
 	}

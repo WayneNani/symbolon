@@ -111,7 +111,7 @@ func (v *VaultLog) orgOwned(e *Entry) error {
 // without an active setup, and at most MaxBreakGlassSetups active setups.
 func (v *VaultLog) breakGlass(e *Entry, o *OrgLog) error {
 	var b BreakGlassBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	if err := checkSetup(e, &b); err != nil {
@@ -160,7 +160,7 @@ func checkSetup(e *Entry, b *BreakGlassBody) error {
 // endBreakGlass validates and applies end-breakglass (BG-2): the responder has an active setup, which ends here.
 func (v *VaultLog) endBreakGlass(e *Entry) error {
 	var b EndBreakGlassBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	bg := v.openSetup(b.Responder)

@@ -20,7 +20,7 @@ func (e Error) Error() string { return string(e) }
 // Sentinel errors (spec/24-idp.md).
 const (
 	// ErrToken: an ID token fails IP-10 (shape, header, signature or a claim).
-	ErrToken Error = "oidc: ID token refused"
+	ErrToken Error = "oidc: ID token refused" //nolint:gosec // G101: an error message
 	// ErrUnknownKey: the token's kid is not in the issuer's key set (IP-13: the operator refreshes the set).
 	ErrUnknownKey Error = "oidc: ID token signed with an unknown key"
 	// ErrKeySet: a JWK set is malformed, too large or has no usable key.

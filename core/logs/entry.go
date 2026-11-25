@@ -242,11 +242,11 @@ func sortSigs(s []SignerSig) {
 	slices.SortFunc(s, func(a, b SignerSig) int { return bytes.Compare(a.Kid[:], b.Kid[:]) })
 }
 
-// decodeBody decodes a body strictly into v. A bundle that fails validation keeps crypto.ErrPublicKey in the
+// decodeBody decodes a body strictly into v (LV-3). A bundle that fails validation keeps crypto.ErrPublicKey in the
 // error chain.
-func decodeBody(e *Entry, rule string, v any) error {
+func decodeBody(e *Entry, v any) error {
 	if err := cbor.Unmarshal(e.Body, v); err != nil {
-		return &RuleError{Rule: rule, Seq: e.Seq, Err: ErrMalformed, Cause: err}
+		return &RuleError{Rule: "LV-3", Seq: e.Seq, Err: ErrMalformed, Cause: err}
 	}
 	return nil
 }

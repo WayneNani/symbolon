@@ -88,7 +88,7 @@ func TestIdPEndToEnd(t *testing.T) {
 	}
 	until, err := bob.s.PresentIdPAssertion(ctx, org, res.IDToken)
 	ok(t, err)
-	if until < uint64(time.Now().Unix())+3500 { //nolint:gosec // G115: after 1970
+	if until < uint64(time.Now().Unix())+3500 {
 		t.Fatalf("valid until %d", until)
 	}
 	_, err = bob.e.RecordIdPLogin(ctx, org, v.Issuer, v.ClientID, oidc.Subject(v.Issuer, res.Claims.Subject))

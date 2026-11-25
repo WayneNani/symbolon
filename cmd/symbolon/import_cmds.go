@@ -252,7 +252,7 @@ func runWorkerProcess(ctx context.Context, in, keyFile *os.File, req *workerRequ
 	pr, pw, err := os.Pipe()
 	invariant(err)
 	newCmd := func(ns bool) *exec.Cmd {
-		c := exec.CommandContext(ctx, exe, "import-worker") //nolint:gosec // G204: our own executable
+		c := exec.CommandContext(ctx, exe, "import-worker")
 		c.Env = []string{envWorker + "=1", sandbox.EnvNamespaces + "=" + map[bool]string{true: "1", false: "0"}[ns]}
 		c.Stdin = bytes.NewReader(reqBytes)
 		c.Stdout = pw

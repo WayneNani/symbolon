@@ -16,6 +16,14 @@ linters:
     - exhaustive
     - gocritic
   settings:
+    exhaustive:
+      # A default clause handles the remaining values on purpose (role, kind and status switches that act on some
+      # values only and refuse or ignore the rest).
+      default-signifies-exhaustive: true
+    gocritic:
+      disabled-checks:
+        # append(x[:n:n], ...) copies and in-place filters (live := s[:0]; s = append(live, ...)) are deliberate.
+        - appendAssign
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -133,9 +141,16 @@ linters:
           msg: "no printing from library code; return values or use slog in commands"
   exclusions:
     rules:
+      # Tests compare sentinel errors by identity on purpose (an unexpected wrap is a failure), keep scenario
+      # parameters in their helpers even where every current caller passes the same value, and switch only on the
+      # values a fixture uses.
       - path: _test\.go
-        linters: [forbidigo, gosec]
+        linters: [forbidigo, gosec, errorlint, unparam, exhaustive]
       - path: cmd/
         linters: [forbidigo]
+      # Command output to the terminal: when a write to stdout or stderr fails there is nothing left to report to.
+      - path: (^cmd/|^internal/tufrepo/cli\.go$|^internal/agentproxy/main\.go$)
+        linters: [errcheck]
+        text: "Error return value of `fmt\\.Fprint(f|ln)?` is not checked"
 formatters:
   enable: [gofmt, goimports]

@@ -31,7 +31,7 @@ func (c *chain) Head() LogRef {
 	if n == 0 {
 		return LogRef{}
 	}
-	return LogRef{Seq: uint64(n - 1), Hash: c.hashes[n-1]}
+	return LogRef{Seq: uint64(n - 1), Hash: c.hashes[n-1]} //nolint:gosec // G115: n > 0
 }
 
 // Entry returns the validated entry at seq.

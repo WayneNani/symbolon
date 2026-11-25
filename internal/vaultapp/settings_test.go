@@ -85,7 +85,9 @@ func TestSettings(t *testing.T) {
 	}
 
 	// A settings file that does not open stops the unlock (it was not written by this device).
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(x.dir, fileSettings)
 	raw, err := os.ReadFile(path)
 	must(t, err)
@@ -108,7 +110,9 @@ func TestSettings(t *testing.T) {
 		t.Fatal("stored settings over a directory")
 	}
 	must(t, os.Remove(path))
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	_, err = x.b.GetSettings()
 	wantCode(t, err, CodeLocked)
 	wantCode(t, x.b.SetSettings(st), CodeLocked)

@@ -33,7 +33,7 @@ type device struct {
 }
 
 // clock returns the env clock in seconds.
-func (e *env) clock() uint64 { return uint64(e.now().Unix()) }
+func (e *env) clock() uint64 { return uint64(e.now().Unix()) } //nolint:gosec // G115: the clock is after 1970
 
 // openDevice opens the device of this directory: it signs in, fetches and validates the account log, checks it
 // against the persisted high-water mark (FR-2, CS-10: a log that does not contain it is a rollback or fork, before

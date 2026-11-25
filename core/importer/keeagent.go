@@ -3,6 +3,7 @@ package importer
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"io"
 	"strings"
 	"unicode/utf16"
@@ -166,9 +167,9 @@ func ppkOpenSSH(data, passphrase []byte, o *Options) (string, string, error) {
 		}
 	}
 	k, err := f.Open(passphrase)
-	switch err {
-	case nil:
-	case crypto.ErrSSHPassphrase:
+	switch {
+	case err == nil:
+	case errors.Is(err, crypto.ErrSSHPassphrase):
 		return "", "", ErrPassword
 	default:
 		return "", "", ErrFormat

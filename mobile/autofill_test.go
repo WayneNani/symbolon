@@ -115,7 +115,7 @@ func TestAutofillMemory(t *testing.T) {
 	before := heap()
 	p.pair()
 	unlocked := heap()
-	retained := int64(unlocked) - int64(before) //nolint:gosec // G115: heap sizes fit
+	retained := int64(unlocked) - int64(before)
 	// Eleven of the 2000 items match: indices 0…9 share their host with 1990…1999.
 	target := "https://site-0005.example.org"
 	cs, err := p.app.AutofillCandidates(target, "")
@@ -145,7 +145,7 @@ func TestAutofillMemory(t *testing.T) {
 	t.Logf("items %d: retained while unlocked %d KiB (after a second unlock %d KiB), freed by the lock to %d KiB "+
 		"of the start; unlock allocates %d KiB in all, heap footprint %d KiB; lookup %d B in %.0f allocations",
 		autofillItems,
-		retained>>10, (int64(again)-int64(locked))>>10, (int64(locked)-int64(before))>>10, //nolint:gosec // G115
+		retained>>10, (int64(again)-int64(locked))>>10, (int64(locked)-int64(before))>>10,
 		unlockAlloc>>10, sys>>10, perLookup, allocs)
 	if unlockAlloc > maxUnlock {
 		t.Fatalf("an unlock allocates %d bytes (budget %d)", unlockAlloc, maxUnlock)

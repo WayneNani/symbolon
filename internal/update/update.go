@@ -394,7 +394,7 @@ func (u *Updater) selfTest(ctx context.Context, path, program, version string) e
 func execVersion(ctx context.Context, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "--version") //nolint:gosec // G204: the verified release binary
+	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.Env = []string{}
 	out, err := cmd.Output()
 	return string(out), err
@@ -448,7 +448,7 @@ type dirStore string
 
 // Load implements tuf.Store.
 func (d dirStore) Load(name string) ([]byte, error) {
-	return os.ReadFile(filepath.Join(string(d), name))
+	return os.ReadFile(filepath.Join(string(d), name)) //nolint:gosec // G304: the fixed TUF role file names of core/tuf
 }
 
 // Save implements tuf.Store.
@@ -478,7 +478,7 @@ func writeFile(path string, data []byte) error {
 
 // Due reports whether an automatic check is due: none recorded in stateDir, or the last one at least every ago.
 func Due(stateDir string, now time.Time, every time.Duration) bool {
-	b, err := os.ReadFile(filepath.Join(stateDir, "last-check"))
+	b, err := os.ReadFile(filepath.Join(stateDir, "last-check")) //nolint:gosec // G304: the state directory of the installation
 	if err != nil {
 		return true
 	}

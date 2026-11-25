@@ -16,7 +16,7 @@ import (
 // and an abandoned position before the entry is not a position of this log.
 func (c *chain) checkAbandoned(e *Entry, rule string) error {
 	var b ResolveForkBody
-	if err := decodeBody(e, "LV-3", &b); err != nil {
+	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	ab := b.Abandoned

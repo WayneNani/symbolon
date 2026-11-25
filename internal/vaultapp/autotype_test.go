@@ -158,7 +158,9 @@ func TestAutoTypeDefaults(t *testing.T) {
 	}
 	_, err = x.b.AutoType(d.ID)
 	wantCode(t, err, CodeUnavailable)
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	_, err = x.b.GetAutoType()
 	wantCode(t, err, CodeLocked)
 	wantCode(t, x.b.SetAutoTypeEnabled(false), CodeLocked)
@@ -207,7 +209,9 @@ func TestAutoTypeRun(t *testing.T) {
 	}
 	// The lock closes it as well (TY-11).
 	must(t, x.b.SetAutoTypeEnabled(true))
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	if ft.closes != 3 {
 		t.Fatalf("%d closes", ft.closes)
 	}
@@ -238,7 +242,9 @@ func TestAutoTypeSequences(t *testing.T) {
 		t.Fatalf("%+v %q", r, ft.typed())
 	}
 	// Device-local and sealed (CS-17): kept over a lock.
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	must(t, x.b.Unlock())
 	it, err = x.b.GetItemAutoType(d.ID)
 	must(t, err)
@@ -427,7 +433,7 @@ func TestAutoTypeFile(t *testing.T) {
 	}
 	many := autoTypeWire{V: 1, Sequences: make([]autoTypeSeqWire, autoTypeMaxEntries+1)}
 	for i := range many.Sequences {
-		many.Sequences[i] = seq(byte(i>>8), byte(i), "{PASSWORD}") //nolint:gosec // G115: test ids
+		many.Sequences[i] = seq(byte(i>>8), byte(i), "{PASSWORD}")
 	}
 	bad := [][]byte{
 		{0xff},
@@ -456,7 +462,9 @@ func TestAutoTypeFile(t *testing.T) {
 	if err := s.loadAutoType(); !errors.Is(err, sync.ErrState) {
 		t.Fatal(err)
 	}
-	x.b.Lock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
 	if err := x.b.Unlock(); err == nil {
 		t.Fatal("unlocked with an unreadable Auto-Type file")
 	}
@@ -480,7 +488,7 @@ func TestAutoTypeFile(t *testing.T) {
 	}
 	seqs := map[key]string{}
 	for i := range autoTypeMaxEntries + 1 {
-		k := key{vault: logs.ID{byte(i >> 8)}, item: logs.ID{byte(i)}} //nolint:gosec // G115: test ids
+		k := key{vault: logs.ID{byte(i >> 8)}, item: logs.ID{byte(i)}}
 		x.app.s.entries[k] = e
 		seqs[k] = "{PASSWORD}"
 	}

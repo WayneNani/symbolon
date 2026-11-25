@@ -120,7 +120,7 @@ func run(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return err
 	}
-	now := func() uint64 { return uint64(max(env.Now().Unix(), 0)) } //nolint:gosec // G115: non-negative
+	now := func() uint64 { return uint64(max(env.Now().Unix(), 0)) }
 	m, err := openMachine(*home, now)
 	if err != nil {
 		return err
@@ -187,7 +187,7 @@ func loadRoots(file string) (*x509.CertPool, error) {
 
 // openMachine opens the agent identity of a CLI data directory: platform-secret and machine/ (docs/cli.md).
 func openMachine(home string, now func() uint64) (*machine.Machine, error) {
-	platform, err := os.ReadFile(filepath.Join(home, "platform-secret"))
+	platform, err := os.ReadFile(filepath.Join(home, "platform-secret")) //nolint:gosec // G304: a file of the CLI data directory
 	if err != nil {
 		return nil, fmt.Errorf("%w: no agent identity in %s (symbolon machine init)", ErrConfig, home)
 	}

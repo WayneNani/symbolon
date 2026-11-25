@@ -125,14 +125,14 @@ func (s *split) branch(t *testing.T) *memserver.Server {
 // of the real tree relayed to bob is a split alarm.
 func TestRule_TL_SplitView(t *testing.T) {
 	s := newSplit(t)
-	n, bob := s.n, s.bob
+	bob := s.bob
 	bob.transparent()
 	s.serveFork("bob")
 	bob.transparent() // a new process: alice's log is fetched again
 	bob.alarm(bob.tsync(), sync.AlarmMismatch)
 
 	s = newSplit(t)
-	n, bob = s.n, s.bob
+	n, bob := s.n, s.bob
 	w := n.newWitness(t)
 	n.back.SetTransparency(origin, w.Keys.Kid())
 	_, err := w.Poll(n.ctx)

@@ -129,7 +129,7 @@ func lifetime(hours int) (uint64, error) {
 	if hours > maxLinkHours {
 		return 0, CodeInvalid
 	}
-	return uint64(hours) * 3600, nil //nolint:gosec // G115: checked above
+	return uint64(hours) * 3600, nil
 }
 
 // password returns the link password of a draft ("" for none).
@@ -380,7 +380,7 @@ func (s *session) discardSubmission(ctx context.Context, requestID string, seq i
 	if seq > requestlink.MaxSubmissions {
 		return CodeNotFound
 	}
-	return s.conn.DeleteRequestSubmission(ctx, id, uint32(seq)) //nolint:gosec // G115: checked above
+	return s.conn.DeleteRequestSubmission(ctx, id, uint32(seq))
 }
 
 // createRequestLink creates a request into a writable vault and returns its link (18 §3-§5).
@@ -409,7 +409,7 @@ func (s *session) createRequestLink(ctx context.Context, d RequestLinkDraft) (st
 	now := s.app.now()
 	r, err := requestlink.Create(requestlink.Options{Purpose: norm.NFC.String(strings.TrimSpace(d.Purpose)),
 		Fields: fields, Password: password(d.Password), Created: now, Expires: now + life,
-		MaxSubmissions: uint64(d.MaxSubmissions), Vault: vault}, //nolint:gosec // G115: checked above
+		MaxSubmissions: uint64(d.MaxSubmissions), Vault: vault},
 		requestlink.Owner{Account: s.d.Log().Account(), AK: s.d.AK(), Epoch: s.d.AKEpoch()})
 	if err != nil {
 		return "", CreatedLink{}, err
@@ -461,7 +461,7 @@ func (s *session) createShareLink(ctx context.Context, itemID string, d ShareLin
 	if d.MaxViews < 1 {
 		return "", CreatedLink{}, CodeInvalid
 	}
-	views := uint64(d.MaxViews) //nolint:gosec // G115: checked above
+	views := uint64(d.MaxViews)
 	pw := password(d.Password)
 	pol, err := s.eng.HeldPolicy(e.vault)
 	if err != nil {

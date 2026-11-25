@@ -17,7 +17,7 @@ import (
 // wantCause checks that err is class e with a cause in its chain (not the bare sentinel).
 func wantCause(t *testing.T, err error, e Error, c error) {
 	t.Helper()
-	if !errors.Is(err, e) || err == error(e) { //nolint:errorlint // the bare sentinel has no cause
+	if !errors.Is(err, e) || err == error(e) {
 		t.Fatalf("err = %v, want %v with a cause", err, e)
 	}
 	if c != nil && !errors.Is(err, c) {
@@ -100,7 +100,7 @@ func TestFormSizeLimit(t *testing.T) {
 	}
 	over := formOfSize(t, pk, MaxForm+PadBlock)
 	_, err := decodeForm(over)
-	if err != ErrForm { //nolint:errorlint // the size guard returns the bare sentinel
+	if err != ErrForm {
 		t.Fatalf("oversized form: %v", err)
 	}
 	// encodeForm accepts exactly the limit.
@@ -120,7 +120,7 @@ func TestFormSizeLimit(t *testing.T) {
 	}
 	l, terms, blob = sealForm(t, over)
 	_, _, err = submitter(t, l, "").Open(terms, blob)
-	if err != ErrIntegrity { //nolint:errorlint // the size guard returns the bare sentinel
+	if err != ErrIntegrity {
 		t.Fatalf("oversized blob: %v", err)
 	}
 }
@@ -162,7 +162,7 @@ func TestPayloadSizeLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = in.Open(e, c)
-	if err != ErrSubmission { //nolint:errorlint // the size guard returns the bare sentinel
+	if err != ErrSubmission {
 		t.Fatalf("oversized payload: %v", err)
 	}
 	// More values than fields.

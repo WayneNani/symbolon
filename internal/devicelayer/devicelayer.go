@@ -167,19 +167,13 @@ func (s *Session) SyncVault(ctx context.Context, vault logs.ID) error {
 }
 
 // Reanchor runs AN-2 right after this device rotated the account: an empty head in the personal vault, an anchor
-// plus empty head in every secrets and shared vault, and an anchor in every org log the account administers.
+// in every org log the account administers, then an anchor plus empty head in every secrets and shared vault. The
+// org logs come first: the entries of an org-owned vault reference positions of its org log (VL-7), which wait for
+// the org anchor (AN-1); a vault re-anchored before its org would not validate, also when a later run resumes an
+// interrupted re-anchoring (RV-2a).
 func (s *Session) Reanchor(ctx context.Context) error {
 	if err := s.emptyHead(ctx, s.Personal()); err != nil {
 		return err
-	}
-	vaults, err := s.Vaults()
-	if err != nil {
-		return err
-	}
-	for _, v := range vaults {
-		if err := s.ReanchorVault(ctx, v.ID); err != nil {
-			return fmt.Errorf("vault %s: %w", v.Name, err)
-		}
 	}
 	orgs, err := s.Orgs()
 	if err != nil {
@@ -198,6 +192,15 @@ func (s *Session) Reanchor(ctx context.Context) error {
 		}
 		if err != nil {
 			return fmt.Errorf("org %s: %w", o.Name, err)
+		}
+	}
+	vaults, err := s.Vaults()
+	if err != nil {
+		return err
+	}
+	for _, v := range vaults {
+		if err := s.ReanchorVault(ctx, v.ID); err != nil {
+			return fmt.Errorf("vault %s: %w", v.Name, err)
 		}
 	}
 	return nil

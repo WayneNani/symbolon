@@ -8,38 +8,6 @@ import (
 // Reproductions of bugs this branch found; they are skipped until the production code is fixed (report of the
 // branch cli-puffer). Remove the t.Skip line to reproduce.
 
-// TestRotationOrgVaultBug (03 AN-2, 05 RV-5): an account rotation ('devices rm', the completion of a recovery) that
-// breaks off after the rotation was uploaded must be completed by the next run. With an org-owned vault it is not:
-// from then on every device of the account, also the ones not involved, fails every command with "SECURITY: the
-// server presented an older state ... (rollback) (vault ops: ... rollback detected (FR-2, seq 0))" — 39 of the 68
-// failure points of 'devices rm' below. Shared vaults without an org are not affected.
-func TestRotationOrgVaultBug(t *testing.T) {
-	t.Parallel()
-	t.Skip("known bug: an interrupted rotation leaves an org vault in a false rollback for every device (re-anchoring of org vaults)")
-	base := newWorld(t)
-	a := base.cli()
-	a.initAccount("alice")
-	a.must("", "org", "create", "team")
-	p := pairWith(base, a, "alice") // before the org vault: TestPairAfterOrgVaultBug
-	a.must("", "vault", "create", "--org", "team", "ops")
-	a.must("hunter2\n", "item", "add", "--vault", "ops", "--title", "db", "--password")
-	p.must("", "item", "list", "--vault", "ops")
-	id := thisDevice(p)
-	freshSweep(t, faultCall, base, func(w *world) result {
-		r := w.of(a).run("y\n", "devices", "rm", id)
-		if r.code != 0 {
-			w.quiet(func() {
-				w.of(a).run("", "status") // completes the rotation from the journal
-				if again := w.of(a).run("", "item", "list", "--vault", "ops"); again.code != 0 ||
-					!strings.Contains(again.out, "db") {
-					w.t.Errorf("after %q: %q", r.err, again.err)
-				}
-			})
-		}
-		return r
-	})
-}
-
 // TestOffboardRotationListBug (13 OB-1, OB-2): an offboarding interrupted after the vault was revoked
 // and rotated, but before the rotation list was recorded, must still name the items to rotate when it is run
 // again. It does not: the second run finds the member revoked, records nothing and prints "Nothing to rotate".

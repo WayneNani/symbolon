@@ -225,9 +225,10 @@ stopped; the device's user resolves it as in steps 2–4 if the account is an ad
 4. Append the personal vault `rotate` (empty envelopes, VL-2) signed by the new identity, and store the keyring wrap of
    the new personal TK. Then revoke every removed authority at the server (`RevokeAuthority`: it ends the
    authority's sessions and removes its passkey credentials), before step 5 (RV-5).
-5. **Re-anchor (AN-2):** in every vault where the account is admin, append a vault `rotate` (new epoch and envelopes;
-   a rotation by the new identity is also the anchor); in every org log where it is owner or admin, append `anchor`;
-   in every vault where it has write but not admin, write an empty head (HD-8). Before each, compare with `P`; on a
+5. **Re-anchor (AN-2):** first, in every org log where the account is owner or admin, append `anchor` (the entries
+   of org-owned vaults reference org-log positions, VL-7, which wait for that anchor, AN-1); then, in every vault
+   where it is admin, append a vault `rotate` (new epoch and envelopes; a rotation by the new identity is also the
+   anchor); in every vault where it has write but not admin, write an empty head (HD-8). Before each, compare with `P`; on a
    difference signed by the old identity, stop for that log and show it (`logs.ErrStaleIdentity`). `P` is the
    device's persisted high-water mark per vault log and head chain: a sync never moves it past objects that wait
    for an anchor (AN-1), so it is the position validated before the rotation also when a re-anchoring is resumed
@@ -421,14 +422,17 @@ Phase-2 details:
   a superseded identity of the own account after the positions validated before; `logs.ErrStaleIdentity`). Order of
   upload: keyring wrap of the new TK, entries, envelopes, then the mirror memberships of removed accounts are
   dropped (the last two as follow-ups, SH-9). The list "should be changed" is every item of the accepted head.
-- RV-2 (re-anchoring, §6 step 5): in every vault the account administers the rotating client appends a vault
-  `rotate` (the same operation without revokes; it anchors the log and moves the TK away from the removed
-  authority), then writes an empty head (HD-8); in vaults where it only writes, the empty head; in every org log where
-  it is owner or admin, `anchor` (with the same AN-2 check against the org log's high-water mark).
-- RV-2a (resumed re-anchoring): a re-anchoring that a failure interrupted is completed by later runs: secrets
-  vaults whose log waits for an anchor are re-anchored when they are synced, and org logs that hold an entry signed
-  by a superseded identity of the own account with no entry by the current identity after it get their `anchor`
-  (CLI `refresh`; `AnchorOrg` repeats the AN-2 check). Logs that wait for another account's anchor are left alone.
+- RV-2 (re-anchoring, §6 step 5): in every org log where it is owner or admin the rotating client appends `anchor`
+  (with the same AN-2 check against the org log's high-water mark); then in every vault the account administers a
+  vault `rotate` (the same operation without revokes; it anchors the log and moves the TK away from the removed
+  authority), then an empty head (HD-8); in vaults where it only writes, the empty head. The org logs come first
+  because org-owned vaults validate only against an org log that does not wait for the anchor (03 AN-1, VL-7).
+- RV-2a (resumed re-anchoring): a re-anchoring that a failure interrupted is completed by later runs, in the order
+  of RV-2: org logs that hold an entry signed by a superseded identity of the own account with no entry by the
+  current identity after it get their `anchor` (`AnchorOrg` repeats the AN-2 check) before any secrets or shared
+  vault is synced, then secrets vaults whose log waits for an anchor are re-anchored when they are synced (CLI
+  `refresh`). A vault whose replay stops at an entry whose org log waits for an anchor (03 AN-1) is reported as
+  waiting (`logs.ErrAnchorPending`), never as a rollback, and nothing is written on it (OI-216). Logs that wait for another account's anchor are left alone.
   This needs the org pinned; a device that joined with a recovery code or the emergency secret pins it from the
   account's record before the rotation (§4 step 9, OI-83). An org log the server no longer serves to the account
   (RV-3) is skipped, also by the re-anchoring right after a rotation.

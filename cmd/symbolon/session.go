@@ -270,6 +270,9 @@ func (x *device) refresh(ctx context.Context) error {
 	if err := x.pinOrgs(ctx); err != nil {
 		return err
 	}
+	// Org logs before vaults: an org-owned vault validates only against an org log that does not wait for the own
+	// anchor (VL-7, AN-1), so an interrupted re-anchoring completes the org anchors first (RV-2a).
+	x.resumeOrgAnchors(ctx)
 	dir, err := x.directory()
 	if err != nil {
 		return err
@@ -290,7 +293,6 @@ func (x *device) refresh(ctx context.Context) error {
 	if err := x.refreshShared(ctx); err != nil {
 		return err
 	}
-	x.resumeOrgAnchors(ctx)
 	x.accessFollowups(ctx)
 	if x.eng.TransparencyDue() {
 		x.transparency(ctx)

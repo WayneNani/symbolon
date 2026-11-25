@@ -302,10 +302,9 @@ func TestRotateFailures(t *testing.T) {
 		{"vaults", func(_ *world, s *Session) { s.Vaults = func() ([]Vault, error) { return nil, errInjected } }},
 		{"orgs", func(_ *world, s *Session) { s.Orgs = func() ([]Org, error) { return nil, errInjected } }},
 		{"org", func(w *world, s *Session) {
-			s.Orgs = func() ([]Org, error) { return []Org{{ID: w.org, Name: "team"}}, nil }
-			s.Vaults = func() ([]Vault, error) {
-				w.tr.fail["GetLog:org"] = errInjected // after the vaults: the org log does not load
-				return nil, nil
+			s.Orgs = func() ([]Org, error) {
+				w.tr.fail["GetLog:org"] = errInjected // after the upload: the org log does not load
+				return []Org{{ID: w.org, Name: "team"}}, nil
 			}
 		}},
 		{"vault", func(w *world, s *Session) {
@@ -712,5 +711,21 @@ func TestMergeHandover(t *testing.T) {
 	}
 	if err := s.MergeHandover(w.ctx, []byte{0xff}); err == nil {
 		t.Fatal("a handover that does not decode is merged")
+	}
+}
+
+// TestReanchorOrgsFirst (03 AN-2, 05 RV-2): the org logs are anchored before the vaults, whose org-owned entries
+// reference them (VL-7).
+func TestReanchorOrgsFirst(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	out, id := w.removal()
+	var order []string
+	orgs, vaults := s.Orgs, s.Vaults
+	s.Orgs = func() ([]Org, error) { order = append(order, "orgs"); return orgs() }
+	s.Vaults = func() ([]Vault, error) { order = append(order, "vaults"); return vaults() }
+	must(t, s.RotatePublish(w.ctx, out, id))
+	if strings.Join(order, ",") != "orgs,vaults" {
+		t.Fatalf("order %v", order)
 	}
 }

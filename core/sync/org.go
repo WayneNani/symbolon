@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -694,7 +693,7 @@ func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error
 			return err
 		}
 		scratch, err := logs.ReplayOrg(org, resolver{e}, served)
-		if err := anchorPendingOnly(err); err != nil {
+		if err := anchorPendingOnly(scratch, served, err); err != nil {
 			return err
 		}
 		if err := contains(scratch, hwm.HWM); err != nil {
@@ -708,13 +707,17 @@ func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error
 	})
 }
 
-// anchorPendingOnly passes every replay error except logs.ErrAnchorPending: a log that waits for the own anchor is
-// what re-anchoring repairs.
-func anchorPendingOnly(err error) error {
-	if errors.Is(err, logs.ErrAnchorPending) {
-		return nil
+// anchorPendingOnly passes every error of a replay of served except the replayed log's own pending anchor, which
+// re-anchoring repairs. A replay that validated every served entry ends without error or with exactly that state
+// (logs.ErrAnchorPending from Pending: Replay stops at the first entry it rejects and does not append it). A replay
+// that stopped before the end of served returns its error, also when that is logs.ErrAnchorPending (an org-vault
+// entry whose org log waits for an anchor, VL-7): the prefix is never taken for the log and compared with the
+// high-water mark, where it would be a false rollback.
+func anchorPendingOnly(replayed interface{ Len() uint64 }, served []*logs.Entry, err error) error {
+	if replayed.Len() < uint64(len(served)) {
+		return classify(err)
 	}
-	return classify(err)
+	return nil
 }
 
 // superseded returns the identity kids of the own account's epochs before the current one.

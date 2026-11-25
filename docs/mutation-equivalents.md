@@ -100,6 +100,8 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - sync/gossip.go:228 #569 SBR (`reachAccount`, zero target): `contains` ignores the zero position, and the own
   account copy of an engine is never empty, so nothing is fetched either.
 - sync/gossip.go:263 #613 ROR `cur.Seq > target.Seq` → `!=`: `cur.Seq < target.Seq` returned before.
+- sync/org.go:717 #5754 ROR `replayed.Len() < uint64(len(served))` → `!=` (`anchorPendingOnly`, OI-216, `-diff main`
+  run of 2026-11-25): a replay never holds more entries than it was given.
 - sync/handover.go:81 #681 ROR `a.Seq < b.Seq` → `!=`: `a.Seq > b.Seq` returned before.
 - sync/share.go:145 #1400 SBR, #1405 ROR (own account in `GrantGroup`): the granting account is an admin principal
   of the vault, so the role check skips it as well.

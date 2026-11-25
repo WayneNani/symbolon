@@ -2,6 +2,7 @@ package logs
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -180,7 +181,9 @@ func NewVaultLog(vault ID, res Resolver) *VaultLog {
 }
 
 // ReplayVault validates entries from genesis. On failure it returns the copy with the valid prefix and the error;
-// if an object waits for an anchor it returns the copy and ErrAnchorPending (AN-1).
+// if an object waits for an anchor it returns the copy and ErrAnchorPending (AN-1). An entry whose org log waits for
+// an anchor (VL-7) also stops the replay with ErrAnchorPending, then the copy holds only the prefix before it: only
+// a copy of every entry is the vault log's own pending state.
 func ReplayVault(vault ID, res Resolver, entries []*Entry) (*VaultLog, error) {
 	v := NewVaultLog(vault, res)
 	if err := v.appendAll(entries); err != nil {
@@ -480,12 +483,22 @@ func (v *VaultLog) checkOrgRef(e *Entry, org OrgRef) (*OrgLog, error) {
 	}
 	o, err := v.signers.res.Org(org)
 	if err != nil {
-		return nil, &RuleError{Rule: "VL-7", Seq: e.Seq, Err: ErrUnauthorised, Cause: err}
+		return nil, &RuleError{Rule: "VL-7", Seq: e.Seq, Err: orgRefusal(err), Cause: err}
 	}
 	if err := o.usableAt(*e.OrgRef); err != nil {
 		return nil, err
 	}
 	return o, nil
+}
+
+// orgRefusal classifies an org log the resolver does not hand out (VL-7): one that waits for an anchor (AN-1) makes
+// the entry wait as well, because the org state it references may not be used yet (ErrAnchorPending, not a reason
+// to distrust the vault log); every other failure leaves the signer unauthorised.
+func orgRefusal(err error) Error {
+	if errors.Is(err, ErrAnchorPending) {
+		return ErrAnchorPending
+	}
+	return ErrUnauthorised
 }
 
 // applyNext validates and applies a non-genesis entry.

@@ -405,10 +405,16 @@ account-log position, so that every verifier evaluates the same identity.
 - AN-1 (staleness): if the verifier's validated copy of account A's log shows that the identity A used at `ref` was
   superseded by a `rotate` at seq `r > ref.seq`, the object is accepted only when the same log or head chain contains a
   later object signed by A with `ref.seq ≥ r` (an anchor), or a later entry by another principal that removes A's
-  signing rights. Until then the verifier does not use state after the object (`logs.ErrAnchorPending`).
+  signing rights. Until then the verifier does not use state after the object (`logs.ErrAnchorPending`). An entry of
+  an org-owned vault whose org log waits for an anchor references org state that may not be used yet: it waits as
+  well (`logs.ErrAnchorPending`, rule VL-7), and the replay of the vault log stops before it. Such a prefix is not
+  the vault log's own pending state: a client never compares it with its high-water mark (that would be a false
+  rollback alarm, FR-2) and builds no entry or head on it (OI-216).
 - AN-2 (re-anchoring): after a `rotate` in its account log, A's rotating client appends `anchor` to every org log and
   vault log in which A holds owner or admin rights, and writes a new head (possibly without item changes) in every
-  vault in which A holds write (04 §2). Before anchoring a log, the client compares it with the position it validated
+  vault in which A holds write (04 §2). It anchors the org logs before the vault logs, also when it resumes an
+  interrupted re-anchoring: an org-owned vault validates only against an org log that does not wait for A's anchor
+  (AN-1, VL-7). Before anchoring a log, the client compares it with the position it validated
   **before** the rotation (05 §6 step 1). If objects signed with A's superseded identity were added after that
   position, it does not anchor that log and shows them as possible forgeries by the removed authority
   (`logs.ErrStaleIdentity`). A device that joined with a recovery code or the emergency secret holds no older

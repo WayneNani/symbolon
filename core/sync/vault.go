@@ -344,7 +344,7 @@ func (e *Engine) checkVault(ctx context.Context, w *ClientState, vault ID, entri
 		}
 	}
 	scratch, err := logs.ReplayVault(vault, resolver{e}, served)
-	if err := anchorPendingOnly(err); err != nil {
+	if err := anchorPendingOnly(scratch, served, err); err != nil {
 		return err
 	}
 	hwm, _ := lookup(w.Logs.Vaults, vault[:], hwmKey)

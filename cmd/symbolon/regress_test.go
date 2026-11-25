@@ -3,7 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/WayneNani/symbolon/core/logs"
 )
 
 // Regression tests of bugs found by the fault sweeps of the branch cli-puffer (formerly known_bugs_test.go).
@@ -51,4 +54,56 @@ func TestPairHealsWithoutHandover(t *testing.T) {
 		return err == nil
 	})
 	hasAll(t, "healed", phones[w].must("", "item", "list", "--vault", "ops"), "db")
+}
+
+// TestRotationOrgVault (03 AN-1, AN-2, 05 RV-2a, RV-5): an account rotation ('devices rm') that breaks off after the
+// rotation was uploaded is completed by the next run, also with an org-owned vault: the org log is anchored before
+// the vault, whose entries reference it (VL-7), and a vault that waits for its org's anchor is never taken for a
+// rollback. A server that withholds the org vault's log is still a rollback, before and after the completion.
+func TestRotationOrgVault(t *testing.T) {
+	t.Parallel()
+	base, a := orgVaultAccount(t)
+	p := pairWith(base, a, "alice")
+	id := thisDevice(p)
+	freshSweep(t, faultCall, base, func(w *world) result {
+		r := w.of(a).run("y\n", "devices", "rm", id)
+		if r.code != 0 {
+			w.quiet(func() {
+				w.logTamper = withholdOrgVaults(w.t)
+				if r := w.of(a).run("", "item", "list", "--vault", "ops"); r.code == 0 ||
+					!strings.Contains(r.err, "rollback") {
+					w.t.Errorf("after %q a withheld org vault log is no rollback: %+v", r.err, r)
+				}
+				w.logTamper = nil
+				w.of(a).run("", "status") // completes the rotation from the journal
+				if again := w.of(a).run("", "item", "list", "--vault", "ops"); again.code != 0 ||
+					!strings.Contains(again.out, "db") {
+					w.t.Errorf("after %q: %q", r.err, again.err)
+				}
+				w.logTamper = withholdOrgVaults(w.t)
+				if r := w.of(a).run("", "item", "list", "--vault", "ops"); r.code == 0 ||
+					!strings.Contains(r.err, "rollback") {
+					w.t.Errorf("a withheld org vault log after the completion is no rollback: %+v", r)
+				}
+				w.logTamper = nil
+			})
+		}
+		return r
+	})
+}
+
+// withholdOrgVaults is a server that serves the logs of org-owned vaults without any entry (FR-2: a rollback for a
+// client that validated them).
+func withholdOrgVaults(t *testing.T) func(id logs.LogID, out [][]byte) [][]byte {
+	return func(id logs.LogID, out [][]byte) [][]byte {
+		if id.Kind != logs.KindVault || len(out) == 0 {
+			return out
+		}
+		e, err := logs.Decode(out[0])
+		noErr(t, err)
+		if e.OrgRef == nil {
+			return out
+		}
+		return nil
+	}
 }

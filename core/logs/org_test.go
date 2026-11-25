@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -389,7 +390,34 @@ func TestOrgVault(t *testing.T) {
 			wantRule(t, NewVaultLog(w.log.ID, w.dir).Append(e), c.err, c.rule)
 		})
 	}
+	// VL-7 with an org log that waits for an anchor (AN-1): the entry waits too; its signer is not unauthorised.
+	w := &world{t: t, dir: ow.dir, accts: ow.accts, log: LogID{Kind: KindVault, ID: idOf(6, 3)}}
+	ref := o.Head()
+	w.orgRef = &ref
+	or := o.Ref()
+	e := w.draft(TypeGenesis, VaultGenesisBody{Vault: w.log.ID, Owner: Owner{Org: &or}, Kind: VaultShared}, "bob")
+	for _, c := range []struct {
+		cause, want error
+	}{
+		{fail("AN-1", 3, ErrAnchorPending), ErrAnchorPending},
+		{crypto.ErrPublicKey, ErrUnauthorised}, // any other failure: the signer is unauthorised
+	} {
+		err := NewVaultLog(w.log.ID, failingOrgs{ow.dir, c.cause}).Append(e)
+		wantRule(t, err, c.cause, "VL-7")
+		var re *RuleError
+		if !errors.As(err, &re) || re.Err != c.want {
+			t.Fatalf("%v: got %v, want %v", c.cause, err, c.want)
+		}
+	}
 }
+
+// failingOrgs fails every org log with err.
+type failingOrgs struct {
+	Resolver
+	err error
+}
+
+func (f failingOrgs) Org(OrgRef) (*OrgLog, error) { return nil, f.err }
 
 func TestDirectory(t *testing.T) {
 	a := newAcct(t, 600)

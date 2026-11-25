@@ -1,6 +1,7 @@
 package sync_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -141,4 +142,68 @@ func TestReanchorAfterRecoveryStale(t *testing.T) {
 	ok(t, a.tr.AppendLog(w.ctx, stale.Log, sync.Append{Seq: stale.Seq, Prev: stale.Prev, Hash: stale.Hash(),
 		Bytes: stale.Encode()}))
 	want(t, r.e.AnchorOrg(w.ctx, r.d, org), logs.ErrStaleIdentity)
+}
+
+// TestOrgVaultWaitsForOrgAnchor (03 AN-1, AN-2, VL-7): after an org admin's account rotation, before its org anchor,
+// the entries of an org-owned vault reference org-log positions that wait for that anchor. A replay of the vault log
+// stops there with logs.ErrAnchorPending, not as the vault's own pending anchor: the prefix is never compared with the
+// high-water mark (it would be a false rollback, FR-2), and no re-anchoring or write is built on it. Once the org is
+// anchored the vault is re-anchored; a server that then withholds the vault log is a rollback again.
+func TestOrgVaultWaitsForOrgAnchor(t *testing.T) {
+	f := newFam(t)
+	w, a := f.w, f.a
+	b := f.join(t, "bob")
+	org := f.org.Org
+	v, err := a.e.CreateVault(w.ctx, a.d, logs.VaultShared, &org)
+	ok(t, err)
+	_, err = a.e.SyncVault(w.ctx, v)
+	ok(t, err)
+	a.writeIn(v, logs.NewID(), login("ops"))
+	a.grant(t, v, logs.RoleWrite, b)
+	b.mustRead(t, v, 1)
+
+	// Alice rotates her account; the re-anchoring has not run (a restart in between).
+	ok(t, a.e.SyncVaultLog(w.ctx, a.vault))
+	out, err := a.d.Rotate(logs.ReasonScheduled, a.e.VaultLog(a.vault))
+	ok(t, err)
+	ok(t, a.e.Publish(w.ctx, out))
+	_, err = a.e.LoadKeyring(w.ctx, a.d)
+	ok(t, err)
+	for _, x := range []*dev{a, b} {
+		x.reopen()
+		_, err = x.e.SyncVault(w.ctx, v)
+		want(t, err, logs.ErrAnchorPending)
+		notRollback(t, err)
+		err = x.e.RotateVault(w.ctx, x.d, v) // alice: the vault's admin; bob: no admin, refused by the replay
+		want(t, err, logs.ErrAnchorPending)
+		notRollback(t, err)
+		if errors.Is(err, logs.ErrUnauthorised) {
+			t.Fatalf("a vault waiting for its org's anchor taken for a missing admin role: %v", err)
+		}
+		_, err = x.e.LogForkOf(w.ctx, logs.LogID{Kind: logs.KindVault, ID: v})
+		want(t, err, logs.ErrAnchorPending)
+	}
+
+	// The org anchor first (AN-2 order), then the vault.
+	ok(t, a.e.AnchorOrg(w.ctx, a.d, org))
+	ok(t, a.e.RotateVault(w.ctx, a.d, v))
+	b.reopen()
+	b.mustRead(t, v, 1)
+
+	// A real rollback is still detected.
+	a.withRewriter(&rewriter{log: func(id logs.LogID, out [][]byte) [][]byte {
+		if id.Kind == logs.KindVault && id.ID == v {
+			return nil
+		}
+		return out
+	}})
+	_, err = a.e.SyncVault(w.ctx, v)
+	want(t, err, sync.ErrRollback)
+}
+
+func notRollback(t *testing.T, err error) {
+	t.Helper()
+	if errors.Is(err, sync.ErrRollback) {
+		t.Fatalf("a false rollback: %v", err)
+	}
 }

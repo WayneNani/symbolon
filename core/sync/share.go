@@ -351,7 +351,7 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 		return err
 	}
 	scratch, err := logs.ReplayVault(vault, resolver{e}, served)
-	if err := anchorPendingOnly(err); err != nil {
+	if err := anchorPendingOnly(scratch, served, err); err != nil {
 		return err
 	}
 	if err := contains(scratch, hwm.HWM); err != nil {

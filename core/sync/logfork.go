@@ -65,7 +65,7 @@ func (e *Engine) replayServed(ctx context.Context, w *ClientState, id logs.LogID
 		return e.replayOrg(w, id.ID, served)
 	}
 	v, err := logs.ReplayVault(id.ID, resolver{e}, served)
-	return v, anchorPendingOnly(err)
+	return v, anchorPendingOnly(v, served, err)
 }
 
 func (e *Engine) replayOrg(w *ClientState, org ID, served []*logs.Entry) (branchLog, error) {
@@ -74,7 +74,7 @@ func (e *Engine) replayOrg(w *ClientState, org ID, served []*logs.Entry) (branch
 		return nil, err
 	}
 	o, err := logs.ReplayOrg(org, resolver{e}, served)
-	return o, anchorPendingOnly(err)
+	return o, anchorPendingOnly(o, served, err)
 }
 
 // branch replays the served log and compares it with the copy (FR-6): ErrNoCopy without a copy or for a fork before

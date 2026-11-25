@@ -173,8 +173,8 @@ seed[128:160] X25519 private key (clamped as usual by X25519)
   info = LABEL("authority-seed"), L = 160)`; `secret` is at least 16 bytes.
 - Random key holders (device authorities, identity epochs, machines): `seed = random(160)`. The seed is the stored
   private material (02 §11).
-- Open issue OI-15: confirm that Go `crypto/hpke` accepts an X-Wing private key assembled from the ML-KEM and X25519
-  components (A9) rather than only the 32-byte X-Wing seed.
+- The X-Wing private key is assembled from the ML-KEM and X25519 components (A9) with Go's
+  `hpke.NewHybridPrivateKey`, not from a 32-byte X-Wing seed (OI-15, decided).
 
 ## 8. HPKE (A7)
 

@@ -62,6 +62,12 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 	r := w.ask(t, m, "api.example.org")
 	got, err := x.b.GetAgentRequest()
 	must(t, err)
+	if got != nil {
+		t.Fatal("shown before the app synced the record (the last sync is less than 30 s old)")
+	}
+	w.clock.advance(agentSyncEvery)
+	got, err = x.b.GetAgentRequest()
+	must(t, err)
 	if got == nil || got.Agent != "claude-ci" || got.Secret != "forgejo token" || got.Destination != "api.example.org" ||
 		got.Mode != "proxy" || got.WindowSeconds != items.DefaultAgentWindow || got.Purpose != "push the tag" ||
 		got.Handle != "forgejo" || got.Field != "" || got.RequestedAt == "" {
@@ -104,6 +110,7 @@ func TestAgentDialogFailures(t *testing.T) {
 	w, x := paired(t)
 	m := w.agentOf(t)
 	w.ask(t, m, "api.example.org")
+	w.clock.advance(agentSyncEvery)
 	// A request the app decided is not shown again (the server keeps showing it here).
 	got, err := x.b.GetAgentRequest()
 	must(t, err)

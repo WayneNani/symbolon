@@ -111,7 +111,7 @@ func appMethods(t *testing.T) []protoreflect.MethodDescriptor {
 
 func TestEveryMethodDeclaresPrivilege(t *testing.T) {
 	known := map[string]bool{auth.Public: true, auth.Authenticated: true,
-		"account.read": true, "account.write": true, "vault.read": true, "vault.write": true, "machine.read": true}
+		"account.read": true, "account.write": true, "vault.read": true, "vault.write": true, "machine.read": true, "agent.request": true}
 	for _, md := range appMethods(t) {
 		switch p := auth.Privilege(md); {
 		case p == "":

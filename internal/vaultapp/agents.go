@@ -13,6 +13,9 @@ import (
 // one dialog at a time, and decides them (AG-11). The server is asked on each poll of the UI; when it lists open
 // requests the app syncs first, so that a record written on another device moments ago is known.
 
+// agentSyncEvery is the shortest interval between two syncs that open agent requests start.
+const agentSyncEvery = 30 * time.Second
+
 // AgentApproval is an open agent request this device checked, for the approval dialog (AG-10). Agent, Secret,
 // Field, Destination, Mode and WindowSeconds are authenticated by the agent record and the request's signature;
 // Purpose is the agent's own claim and is shown as such.
@@ -54,7 +57,9 @@ func (a *App) agentRequest(ctx context.Context) (*AgentApproval, error) {
 	if len(listed) == 0 {
 		return nil, nil
 	}
-	a.syncLocked(ctx)
+	if a.cfg.Clock.Now().Sub(a.status.last) >= agentSyncEvery {
+		a.syncLocked(ctx) // at most every agentSyncEvery, so an agent's requests cannot make the app sync on every poll
+	}
 	vs, err := s.eng.AgentRequests(ctx, s.conn, s.d, s.agentVaults())
 	if err != nil {
 		return nil, err

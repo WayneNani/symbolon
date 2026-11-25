@@ -10,6 +10,8 @@
 package agent
 
 import (
+	"unicode"
+
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
@@ -179,8 +181,9 @@ func validMode(m string) bool {
 	return m == ModePlain
 }
 
-// ValidPurpose reports whether s is a purpose: at most MaxPurpose bytes of NFC text without control characters
-// (empty: none).
+// ValidPurpose reports whether s is a purpose: at most MaxPurpose bytes of NFC text without control or format
+// characters (empty: none). Format characters (Unicode Cf: bidi overrides, zero-width joiners) are refused because
+// they could make the text shown to the human differ from what it seems (AG-10).
 func ValidPurpose(s string) bool {
 	if len(s) > MaxPurpose {
 		return false
@@ -196,8 +199,11 @@ func ValidPurpose(s string) bool {
 	return true
 }
 
-// control reports whether c is a C0 or C1 control character or DEL.
+// control reports whether c is a C0 or C1 control character, DEL or a format character (Cf).
 func control(c rune) bool {
+	if unicode.Is(unicode.Cf, c) {
+		return true
+	}
 	if c < 0x20 {
 		return true
 	}

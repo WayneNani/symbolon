@@ -167,7 +167,7 @@ func TestValidPurpose(t *testing.T) {
 	for s, want := range map[string]bool{
 		"": true, "deploy": true, "überall": true, strings.Repeat("a", MaxPurpose): true, "a b": true, "~": true,
 		strings.Repeat("a", MaxPurpose+1): false, "ü": false, "a\x00": false, "a\x1fb": false, "a\x7f": false,
-		"a\u0085": false, "a\u009f": false, "\xff": false,
+		"a\u0085": false, "a\u009f": false, "\xff": false, "a\u202eb": false, "a\u200db": false, "\u2066x": false,
 	} {
 		if got := ValidPurpose(s); got != want {
 			t.Errorf("%q: %v", s, got)

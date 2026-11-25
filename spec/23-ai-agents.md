@@ -105,7 +105,7 @@ AgentRequest = { v: 1, account: id, agent: id, request: id,           # request:
                  handle: text, host: text,                            # AG-3
                  mode: "proxy" | "plain",
                  window: uint,                                        # 1…3600 seconds
-                 ?purpose: text,                                      # 1…200 bytes, NFC, no control characters
+                 ?purpose: text,                                      # 1…200 bytes, NFC, no control or format (Cf) characters
                  created: uint }                                      # the agent's clock, Unix seconds
 ctx_req      = { op: "agent-request", account, agent, request }
 envelope_req = SC(agent bundle → identity bundle of the account's current epoch, ctx_req, CBOR(AgentRequest))

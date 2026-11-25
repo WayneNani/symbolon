@@ -327,7 +327,6 @@ Linux-Desktop mit GNOME-Schlüsselbund:
    passender Sicherheitsschlüssel“. Einen zweiten, nicht eingerichteten Key nehmen: „Entsperren fehlgeschlagen“.
    Mit einem YubiKey Bio entfällt die PIN (Fingerabdruck). „Entfernen“: nach dem Sperren nur noch die
    Systemanmeldung.
-
 10. Auto-Type (GNOME und KDE, Wayland): Einstellungen → Auto-Type einschalten. Einen Login-Eintrag öffnen, vorher
     ein Textfeld in einem anderen Programm (z. B. gedit, ein Terminal mit `cat`) fokussieren, dann „In das vorige
     Fenster tippen": Das System fragt in seinem Dialog nach der Tastatur (nur Tastatur, kein Bildschirm); nach

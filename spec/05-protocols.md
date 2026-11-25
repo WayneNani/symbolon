@@ -894,6 +894,10 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   the server stores `H(LABEL("poll-token") ‖ token)` and releases the response only against the token.
 - SV-9 (machine sign-in, 05 §10 MA-3): as SV-2 with `authority` = the machine id and the bundle registered with
   `RegisterMachine`; the session's only privilege is `machine.read`.
+- SV-10 (IdP assertion, phase 4, 24 IP-9…IP-14): for an org whose policy requires an IdP login, a device-authority
+  session presents an ID token whose `nonce` is `base64url(H(LABEL("idp-nonce") ‖ session_key))`; the server keeps
+  only the expiry of the login per (account, authority, org) and treats sessions of that authority without an
+  unexpired record as having no role in the org and its linked vaults. Access control only, like every rule here.
 - SV-8 (properties): a stolen token is useless without the session key; a captured request is refused when replayed.
   Residual: the nonce store may be lost in a database crash (it is not durable), which reopens a replay window of at
   most 90 s for identical requests. Forging session signatures (Ed25519 only, SS-4) gives at most server-side access,

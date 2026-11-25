@@ -365,6 +365,8 @@ label used by two constructions below is listed with both.
 | `tlog-leaf` | prefix | `leaf_input` of a transparency-log leaf (20 §2.1) |
 | `tlog-account` | hash | account tag of a transparency-log leaf (20 TL-1a) |
 | `tlog-cosign` | Sign | witness co-signature of a tree head (20 §2.2) |
+| `idp-nonce` | hash | OIDC `nonce` binding an ID token to a server session key (24 IP-6) |
+| `idp-subject` | hash | the IdP subject binding stored by the server (24 IP-12) |
 
 **Retired labels of draft 0 (never reuse):** `passkey-kek`, `recovery-kek`, `recovery-code-check`, `merkle-leaf`,
 `merkle-node`, `wrap/gk`, `log/group`, `share-email`, `request-sk` (now `wrap/request-sk`), `request-pk` (now

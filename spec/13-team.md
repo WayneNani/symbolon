@@ -119,6 +119,7 @@ set-policy body = { policy: { * text => any }, optional: [ text ] }    # optiona
   | `export` | bool | true | false: org vaults are left out of every export (`account export`, 05 §15.2; `export --format cxf\|csv`, 11 IE-20), and the client says so |
   | `admin_access` | bool | false | true: the org's owners and admins hold role `admin` in every org vault (PO-7) |
   | `icons` | `"allow"` \| `"forbid"` | `"allow"` | website icons (19) for items of org vaults: `forbid` sends none of their hosts to an icon service and shows no icon (19 IC-4); level 2, listed in `optional` |
+  | `idp` | `{issuer, client_id, max_age, group}` | absent | org vaults need a recent login at the org's OpenID Connect IdP on the client (24 IP-17) and at the server (24 IP-14); the IdP gates access and never holds keys (24 §1); level 3, never optional |
 
 - PO-3 (strict values): the value of a known key must decode strictly to its schema and range, otherwise the entry
   is invalid (`logs.ErrMalformed`, LV-8). The schema of a key never changes; a later version that needs another
@@ -132,7 +133,7 @@ set-policy body = { policy: { * text => any }, optional: [ text ] }    # optiona
   weakens nothing. Writers that know it list it in `optional`, so that older clients keep using the org's vaults.
 - PO-5 (client level): `min_client` is compared with the client's policy level, an integer that grows whenever a
   client release learns a policy key or changes how it enforces one (`logs.PolicyLevel`: 1 for the keys up to
-  `admin_access`, 2 since `icons`). A higher
+  `admin_access`, 2 since `icons`, 3 since `idp`). A higher
   value has the effect of PO-4. It lets an org lock out clients that would enforce a newer key incorrectly although
   they understand its name.
 - PO-6 (where clients enforce): share links are refused at creation (`share-link create` from an item of an org vault
@@ -140,7 +141,7 @@ set-policy body = { policy: { * text => any }, optional: [ text ] }    # optiona
   above the cap is refused, not shortened). `device_storage` and PO-4/PO-5 are checked whenever the client loads the
   keys of an org vault (`sync.Engine.LoadVaultKeys`, `SyncVault`). The SSH agents (the CLI's and the desktop app's,
   `internal/sshlocal.Key`) load keys of org vaults with confirmation forced when `ssh_confirm`. The breach check leaves out org vaults when `breach_check` is false. Icons leave out org vaults when `icons`
-  is `forbid` (19 IC-4). Export
+  is `forbid` (19 IC-4). `idp` is checked with the other keys whenever the client loads the keys of an org vault (24 IP-17). Export
   leaves out org vaults when `export` is false. `admin_access` see PO-7.
 - PO-7 (admin access, the "visible setting" of konzept 7.6): admins of an org manage people and groups but read no
   vault in which they are not principals (05 AU-4). With `admin_access = true` the org decides, by quorum and visibly

@@ -25,6 +25,9 @@ Draft 1.
   (05 §10) that exchanges OIDC ID tokens of CI jobs for short-lived credentials (22). It holds the plaintext of its
   vaults, an SSH CA key and Postgres admin credentials; whoever controls its host can issue everything those allow
   (22 §1.1). The server learns nothing new and can neither read nor widen its policy.
+- **IdP** (optional, phase 4): the OpenID Connect identity provider of an org whose policy requires a login there
+  (24). It gates access to the org's vaults and never holds or releases keys; a hostile IdP can remove only that
+  extra gate or block access (24 IP-2).
 
 ## Adversary
 

@@ -48,6 +48,9 @@ ClientState = {
                                                                     # break-glass requests this holder validated as a
                                                                     #   vault admin: first sight on its own clock and
                                                                     #   the seq of the setup in force (15 BG-4)
+  ?idp:        [ { org: id, issuer: text, client_id: text, at: uint, subject: hash } ],
+                                                                    # IdP logins the server accepted (24 IP-17):
+                                                                    #   own clock at acceptance, IP-12 subject hash
   counter:     uint                                                 # write counter of this state file
 }
 Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope" | "machine-envelope" |
@@ -77,7 +80,7 @@ than the pinned one is a key change (`crypto.ErrKeyChanged`), checked before the
 (likewise a served genesis kid of a pinned account, PN-3).
 
 Arrays are sorted by their first field and contain each id once (except `switches` and `outbox`, which keep their
-order; `emergency` and `breakglass` are sorted by `request`; `copies` by kind, then id). A follow-up's kind fixes its log kind (`org-member` follows org-log entries, the others vault-log entries). A zero `LogRef` (all-zero hash) means "nothing
+order; `emergency` and `breakglass` are sorted by `request`; `idp` by `org`; `copies` by kind, then id). A follow-up's kind fixes its log kind (`org-member` follows org-log entries, the others vault-log entries). A zero `LogRef` (all-zero hash) means "nothing
 validated yet". `verified` is absent when the pin was never verified. The gossip entry whose `authority` is the
 holder itself records its own last upload (§7). Implemented in `core/sync` (`ClientState`, `DecodeState`).
 

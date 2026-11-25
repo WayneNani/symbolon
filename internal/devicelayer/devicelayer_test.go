@@ -695,3 +695,22 @@ func TestCompleteRotationRefused(t *testing.T) {
 		t.Fatalf("rotation of an unconfirmed device: %v", err)
 	}
 }
+
+// TestMergeHandover (05 §3 step 7, 07 HO-3): the account log, identity and keyring are loaded before the handover is
+// merged; a failure of any step stops the merge.
+func TestMergeHandover(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	h := w.eng.Handover()
+	must(t, s.MergeHandover(w.ctx, h))
+	for _, m := range []string{"GetLog:account", "GetEnvelopes", "GetLog:vault"} {
+		w.tr.fail[m] = errInjected
+		if err := s.MergeHandover(w.ctx, h); !errors.Is(err, errInjected) {
+			t.Fatalf("%s: %v", m, err)
+		}
+		delete(w.tr.fail, m)
+	}
+	if err := s.MergeHandover(w.ctx, []byte{0xff}); err == nil {
+		t.Fatal("a handover that does not decode is merged")
+	}
+}

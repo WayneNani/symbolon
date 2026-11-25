@@ -304,12 +304,10 @@ func (x *device) refresh(ctx context.Context) error {
 
 // pinOrgs pins the orgs of the directory that this holder has no pin for, from their records (PN-4, 07 §2): a device
 // that joined without a handover (recovery code with CF-5, emergency secret) holds no org pins, and org-owned vaults
-// and the re-anchoring after the recovery rotation need them (OI-83). An org pinned already keeps its pin. Devices
-// that created the account or joined by pairing hold their pins already and do not read the records again.
+// and the re-anchoring after the recovery rotation need them (OI-83). A paired device holds them from the handover
+// (HO-3); one whose pairing broke off before the handover was merged (or that an older version paired by syncing
+// the vaults first) has none and gets them here, like a recovered device. An org pinned already keeps its pin.
 func (x *device) pinOrgs(ctx context.Context) error {
-	if x.d.Joined() != account.JoinedRecovery {
-		return nil
-	}
 	orgs, err := x.records(orgTag)
 	if err != nil {
 		return err

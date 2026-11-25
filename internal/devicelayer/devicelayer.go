@@ -139,6 +139,24 @@ func (s *Session) emptyHead(ctx context.Context, vault logs.ID) error {
 	return err
 }
 
+// MergeHandover merges the handover a new device received in its pairing envelope (05 §3 step 7, 07 §5) before any
+// vault is synced: the account log, the identity and the keyring first (merging validates heads and opens their
+// blobs, HO-1), then the handover, which merges the org pins before it reaches the handed-over logs (HO-3). A vault
+// sync before the merge would validate org-owned vaults without their org pins and fail (PN-4, VL-7).
+func (s *Session) MergeHandover(ctx context.Context, handover []byte) error {
+	if _, err := s.Eng.SyncAccount(ctx); err != nil {
+		return err
+	}
+	if err := s.Eng.LoadIdentity(ctx, s.D); err != nil {
+		return err
+	}
+	if _, err := s.Eng.LoadKeyring(ctx, s.D); err != nil {
+		return err
+	}
+	_, err := s.Eng.MergeHandover(ctx, handover)
+	return err
+}
+
 // SyncVault loads the keys of a vault from the keyring (TK-2) and syncs it (SY-4).
 func (s *Session) SyncVault(ctx context.Context, vault logs.ID) error {
 	if _, err := s.Eng.LoadVaultKeys(ctx, s.D, vault); err != nil {

@@ -214,12 +214,13 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := x.refresh(ctx); err != nil {
+	// The handover is a lower bound for every log and head (HO-1): positions the server does not serve are a
+	// rollback. It is merged after the keys are loaded (merging validates heads) and before any vault is synced: it
+	// brings the org pins that org-owned vaults validate against (HO-3, PN-4).
+	if err := x.layer().MergeHandover(ctx, handover); err != nil {
 		return err
 	}
-	// The handover is a lower bound for every log and head (HO-1): positions the server does not serve are a
-	// rollback. It is merged after the keys are loaded, because merging validates heads.
-	if _, err := x.eng.MergeHandover(ctx, handover); err != nil {
+	if err := x.refresh(ctx); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Paired. This device: %s (confirmed).\n", shortID(d.Authority()))

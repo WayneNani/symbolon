@@ -178,6 +178,7 @@ Draft 1. Decided issues are kept at the bottom for traceability.
 
 | ID | Decision | Source |
 |---|---|---|
+| OI-215 | Pairing order (found by the fault sweeps of the CLI): `pair` synced every vault before it merged the handover, so in an account with an org-owned vault the new device validated that vault without the org pin (VL-7), the pairing failed after the device record was written and every later run failed the same way. The handover is now merged right after the identity and keyring are loaded and before any vault sync (CLI and desktop app share `devicelayer.MergeHandover`); every device, not only one that joined by recovery, pins the orgs of the account's org records it holds no pin for, which heals a device left without the handover | 05 §3 step 7, 07 HO-3, `internal/devicelayer`, `cmd/symbolon`, `internal/vaultapp` |
 | AP 4.2 (decision) | Transparency log of account logs (20): an RFC 9162 tree with one leaf per account-log entry, appended by the database in the entry's transaction; clients scan it incrementally and monitor their own and their pinned peers' logs (per-account sequences, TL-3a, TL-4); optional witnesses (`symbolon-witness`, a poller without database or listening socket, WI-1…WI-6) co-sign heads they saw grow append-only, and a client that requires `k` uses a peer's identity only below the witnessed size (TL-8c); own devices compare tree heads in their gossip (TL-6). No server signature on tree heads (20 §2.3), no cross-user gossip (OI-201), no index (OI-202). Model M14 | 20, M14 |
 
 ## Decided in phase 3

@@ -8,24 +8,6 @@ import (
 // Reproductions of bugs this branch found; they are skipped until the production code is fixed (report of the
 // branch cli-puffer). Remove the t.Skip line to reproduce.
 
-// TestPairAfterOrgVaultBug (05 §3, PN-4, VL-7): a device paired to an account whose directory holds an org-owned
-// vault must work. It does not: 'pair' runs refresh, which validates the org vault, before it merges the handover
-// that carries the org pins; the vault fails with "unauthorised signer (VL-7)", the pairing ends with an error after
-// the device record was written, and every later command on the new device fails the same way (pinOrgs only pins
-// for devices that joined by recovery).
-func TestPairAfterOrgVaultBug(t *testing.T) {
-	t.Parallel()
-	t.Skip("known bug: pairing after an org vault exists bricks the new device (cmd/symbolon/account_cmds.go pairRequest)")
-	w := newWorld(t)
-	a := w.cli()
-	a.initAccount("alice")
-	a.must("", "org", "create", "team")
-	a.must("", "vault", "create", "--org", "team", "ops")
-	a.must("hunter2\n", "item", "add", "--vault", "ops", "--title", "db", "--password")
-	p := pairWith(w, a, "alice")
-	hasAll(t, "phone", p.must("", "item", "list", "--vault", "ops"), "db")
-}
-
 // TestRotationOrgVaultBug (03 AN-2, 05 RV-5): an account rotation ('devices rm', the completion of a recovery) that
 // breaks off after the rotation was uploaded must be completed by the next run. With an org-owned vault it is not:
 // from then on every device of the account, also the ones not involved, fails every command with "SECURITY: the

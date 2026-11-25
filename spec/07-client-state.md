@@ -296,7 +296,11 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
 - HO-3: `min_version` = max of both. Machine fingerprints are merged by machine id; a conflicting kid is shown. Org
   pins are merged **before** the handed-over logs are reached (HO-1): the log of an org-owned vault validates only
   against the pin of its org (PN-4, VL-7), so a device paired into an account that owns an org vault would otherwise
-  fail the pairing (found with AP 3.5, `TestHandoverOrgVault`).
+  fail the pairing (found with AP 3.5, `TestHandoverOrgVault`). For the same reason a paired device merges the
+  handover right after it loaded its identity and keyring, before it syncs any vault (05 §3 step 7,
+  `devicelayer.MergeHandover`, OI-215). A device whose pairing broke off after its device record was written but
+  before the merge holds no org pins; like a device that joined without a handover it pins the orgs its account
+  recorded in the personal vault (`tofu`, 05 §4 step 9, OI-83) on its next run, so it is not left unusable.
 - HO-4: no key material is part of the handover; AK travels in the `ak` envelope only, TKs come from the keyring and
   grants.
 

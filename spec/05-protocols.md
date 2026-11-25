@@ -64,7 +64,8 @@ New device N                                             Existing device E (unlo
  6  PR-3 fetch the account log; validate from genesis up to ≥ s (LV, AL); require entry s to have hash head.hash,
     to be add-authority for (a, B_N) and to be signed by the authority whose kid is env.sender
  7  PR-4 open env (SC-1…SC-6, AK-3) with E's bundle from the log; check ak_commit_e; store seed, AK, client state;
-    merge the handover (07 §5); N is confirmed (its head came authenticated from E)
+    merge the handover (07 §5) right after the identity and keyring are loaded and before any vault is synced
+    (07 HO-3); N is confirmed (its head came authenticated from E)
 ```
 
 - PR-1: E rejects U if `mac_u` fails, `U.account` is not E's account, the bundle fails validation, or the pid was already

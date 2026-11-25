@@ -224,13 +224,11 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 		return err
 	}
 	s.ps = p.ps
-	if _, err := s.refresh(ctx); err != nil {
+	// The handover before any vault is synced: vaults of orgs only validate against the org pins it brings (HO-3,
+	// PN-4).
+	if err := s.layer().MergeHandover(ctx, handover); err != nil {
 		return err
 	}
-	if _, err := s.eng.MergeHandover(ctx, handover); err != nil {
-		return err
-	}
-	// Once more with the handover's pins: vaults of orgs only validate against the org pins it brought (PN-4).
 	failed, err := s.refresh(ctx)
 	if err != nil {
 		return err

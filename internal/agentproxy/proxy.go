@@ -1,0 +1,532 @@
+// Package agentproxy is symbolon-proxy (spec/23 §6): a local HTTP forward proxy for an AI agent's sandbox. The agent
+// addresses allow-listed APIs with http:// URLs and puts placeholders (symbolon://agent/<handle>) where credentials
+// belong; the proxy asks the owner's devices for a decision per (handle, host) and window, puts the value into the
+// allowed headers only on the way to the allow-listed host, forwards over HTTPS and removes exact echoes of the value
+// from the response. Everything not configured is denied; nothing secret is logged.
+package agentproxy
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"io"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"net/textproto"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	stdsync "sync"
+	"time"
+
+	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/internal/agentclient"
+)
+
+// Limits (PX-10) and defaults.
+const (
+	MaxPlaceholders = 16
+	MaxHeaderBytes  = 64 << 10
+	MaxConns        = 64
+	DefaultWindow   = 5 * time.Minute
+	DefaultTimeout  = 2 * time.Minute
+	// PurposeHeader carries the agent's purpose of a request; it is removed before forwarding (PX-5).
+	PurposeHeader = "X-Symbolon-Purpose"
+	// PlaceholderPrefix starts every placeholder (PX-4).
+	PlaceholderPrefix = "symbolon://agent/"
+)
+
+// Placeholder returns the placeholder of a handle.
+func Placeholder(handle string) string { return PlaceholderPrefix + handle }
+
+// placeholderRE finds placeholders; the handle grammar is checked separately (items.ValidAgentHandle).
+var placeholderRE = regexp.MustCompile(`symbolon://agent/([A-Za-z0-9_-]*)`)
+
+// Secret is one --secret of the proxy: a handle, the hosts the proxy asks for at all and the request headers in
+// which its placeholder may appear (canonical names; default Authorization).
+type Secret struct {
+	Handle  string
+	Hosts   []string
+	Headers []string
+}
+
+// Asker asks the owner's devices (agentclient.Asker over a machine session).
+type Asker func(ctx context.Context, p agent.Params, timeout time.Duration) (*agent.Decision, error)
+
+// Config configures a Proxy.
+type Config struct {
+	Secrets []Secret
+	Token   string        // the proxy token (PX-2)
+	Window  time.Duration // requested window per approval (0: DefaultWindow)
+	Timeout time.Duration // wait for a decision (0: DefaultTimeout)
+	Purpose string        // purpose when a request has no PurposeHeader
+	Ask     Asker
+	// Upstream sends the forwarded requests (nil: HTTPS with the system roots, PX-6).
+	Upstream http.RoundTripper
+	Logger   *slog.Logger
+	Now      func() time.Time // nil: time.Now (monotonic)
+}
+
+// Proxy is the handler. It is safe for concurrent use.
+type Proxy struct {
+	cfg     Config
+	secrets map[string]Secret
+	auth    []byte
+	sem     chan struct{}
+
+	mu      stdsync.Mutex
+	grants  map[grantKey]grant
+	pending map[grantKey]*call
+}
+
+type grantKey struct{ handle, host string }
+
+type grant struct {
+	value []byte
+	until time.Time
+}
+
+// call is one approval in flight; concurrent requests for the same (handle, host) wait for it (PX-5).
+type call struct {
+	done  chan struct{}
+	value []byte
+	err   error
+}
+
+// ErrConfig reports an invalid proxy configuration.
+var ErrConfig = errors.New("agentproxy: invalid configuration")
+
+// New checks the configuration and returns the proxy.
+func New(cfg Config) (*Proxy, error) {
+	if cfg.Token == "" {
+		return nil, ErrConfig
+	}
+	if cfg.Ask == nil {
+		return nil, ErrConfig
+	}
+	if !agent.ValidPurpose(cfg.Purpose) {
+		return nil, ErrConfig
+	}
+	p := &Proxy{cfg: cfg, secrets: map[string]Secret{}, sem: make(chan struct{}, MaxConns),
+		grants: map[grantKey]grant{}, pending: map[grantKey]*call{}}
+	for _, s := range cfg.Secrets {
+		if err := checkSecret(s); err != nil {
+			return nil, err
+		}
+		if _, dup := p.secrets[s.Handle]; dup {
+			return nil, ErrConfig
+		}
+		p.secrets[s.Handle] = s
+	}
+	if len(p.secrets) == 0 {
+		return nil, ErrConfig
+	}
+	if p.cfg.Window == 0 {
+		p.cfg.Window = DefaultWindow
+	}
+	if p.cfg.Timeout == 0 {
+		p.cfg.Timeout = DefaultTimeout
+	}
+	if p.cfg.Upstream == nil {
+		p.cfg.Upstream = DefaultUpstream(nil)
+	}
+	if p.cfg.Logger == nil {
+		p.cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	if p.cfg.Now == nil {
+		p.cfg.Now = time.Now
+	}
+	p.auth = []byte("Basic " + base64.StdEncoding.EncodeToString([]byte("agent:"+cfg.Token)))
+	return p, nil
+}
+
+// checkSecret checks one configured secret.
+func checkSecret(s Secret) error {
+	if !items.ValidAgentHandle(s.Handle) {
+		return ErrConfig
+	}
+	if len(s.Hosts) == 0 {
+		return ErrConfig
+	}
+	for _, h := range s.Hosts {
+		if !items.ValidAgentHost(h) {
+			return ErrConfig
+		}
+	}
+	if len(s.Headers) == 0 {
+		return ErrConfig
+	}
+	if slices.Contains(s.Headers, "") {
+		return ErrConfig
+	}
+	return nil
+}
+
+// DefaultUpstream is the upstream transport of PX-6: HTTPS with TLS 1.2 or newer and the given roots (nil: the
+// system roots), no proxy from the environment, no compression, a 30-second response-header timeout.
+func DefaultUpstream(dial func(ctx context.Context, network, addr string) (net.Conn, error)) *http.Transport {
+	t := &http.Transport{Proxy: nil, DisableCompression: true, ResponseHeaderTimeout: 30 * time.Second,
+		TLSHandshakeTimeout: 10 * time.Second, ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 4,
+		IdleConnTimeout: 90 * time.Second}
+	t.TLSClientConfig = tlsConfig()
+	if dial != nil {
+		t.DialContext = dial
+	}
+	return t
+}
+
+// outcome is the result of one proxied request for the log line (PX-9).
+type outcome struct {
+	status  int
+	result  string
+	handles []string
+}
+
+// ServeHTTP implements http.Handler.
+func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	select {
+	case p.sem <- struct{}{}:
+		defer func() { <-p.sem }()
+	default:
+		http.Error(w, "too many connections", http.StatusServiceUnavailable)
+		return
+	}
+	o := p.serve(w, r)
+	p.cfg.Logger.Info("request", "method", r.Method, "host", hostOf(r), "handles", o.handles, "outcome", o.result,
+		"status", o.status)
+}
+
+// hostOf returns the target host of a request for the log line (no path, no query).
+func hostOf(r *http.Request) string {
+	if r.URL == nil {
+		return ""
+	}
+	return r.URL.Host
+}
+
+// refuse answers a request with a status and a fixed text.
+func refuse(w http.ResponseWriter, status int, result, text string, handles []string) outcome {
+	http.Error(w, text, status)
+	return outcome{status: status, result: result, handles: handles}
+}
+
+// serve runs PX-2…PX-8 for one request.
+func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) outcome {
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Proxy-Authorization")), p.auth) != 1 {
+		w.Header().Set("Proxy-Authenticate", `Basic realm="symbolon-proxy"`)
+		return refuse(w, http.StatusProxyAuthRequired, "refused", "proxy authentication required", nil)
+	}
+	if r.Method == http.MethodConnect {
+		return refuse(w, http.StatusMethodNotAllowed, "refused", "use http:// URLs: the proxy forwards them over HTTPS", nil)
+	}
+	host, ok := targetHost(r)
+	if !ok {
+		return refuse(w, http.StatusBadRequest, "refused", "only absolute http:// requests", nil)
+	}
+	if !p.anySecretFor(host) {
+		return refuse(w, http.StatusForbidden, "denied", "host not allowed", nil)
+	}
+	uses, err := p.placeholders(r, host)
+	if err != nil {
+		return refuse(w, http.StatusBadRequest, "refused", err.Error(), nil)
+	}
+	handles := slices.Sorted(maps.Keys(uses))
+	values := map[string][]byte{}
+	for _, h := range handles {
+		v, err := p.value(r.Context(), h, host, purposeOf(r, p.cfg.Purpose))
+		if err != nil {
+			return p.approvalFailed(w, err, handles)
+		}
+		values[h] = v
+	}
+	return p.forward(w, r, host, uses, values, handles)
+}
+
+// approvalFailed answers a request whose approval failed: 403 denied, 504 no decision, 502 anything else.
+func (p *Proxy) approvalFailed(w http.ResponseWriter, err error, handles []string) outcome {
+	switch {
+	case errors.Is(err, agent.ErrDenied):
+		return refuse(w, http.StatusForbidden, "denied", "the owner denied the request", handles)
+	case errors.Is(err, agentclient.ErrTimeout):
+		return refuse(w, http.StatusGatewayTimeout, "timeout", "no decision in time", handles)
+	}
+	return refuse(w, http.StatusBadGateway, "refused", "approval failed", handles)
+}
+
+// targetHost returns the normalised host of an absolute http:// request (AG-3): lowercase, the default ports 80
+// and 443 removed; ok is false for anything else.
+func targetHost(r *http.Request) (string, bool) {
+	if !r.URL.IsAbs() {
+		return "", false
+	}
+	if r.URL.Scheme != "http" {
+		return "", false
+	}
+	if r.URL.User != nil {
+		return "", false
+	}
+	host := strings.ToLower(r.URL.Host)
+	host = strings.TrimSuffix(host, ":80")
+	host = strings.TrimSuffix(host, ":443")
+	if !items.ValidAgentHost(host) {
+		return "", false
+	}
+	return host, true
+}
+
+// anySecretFor reports whether a configured secret allows the host.
+func (p *Proxy) anySecretFor(host string) bool {
+	for _, s := range p.secrets {
+		if slices.Contains(s.Hosts, host) {
+			return true
+		}
+	}
+	return false
+}
+
+// purposeOf returns the purpose header of a request, else the default.
+func purposeOf(r *http.Request, def string) string {
+	if v := r.Header.Get(PurposeHeader); v != "" {
+		return v
+	}
+	return def
+}
+
+// errPlaceholder is the answer to a placeholder in the wrong place (PX-4).
+var errPlaceholder = errors.New("placeholder not allowed here")
+
+// placeholders finds the placeholders of a request (PX-4): none in the URL; in headers only those allowed for
+// their handle at this host. It returns the headers to rewrite per handle.
+func (p *Proxy) placeholders(r *http.Request, host string) (map[string][]string, error) {
+	if inURL(r) {
+		return nil, errPlaceholder
+	}
+	uses := map[string][]string{}
+	n := 0
+	for name, vals := range r.Header {
+		for _, v := range vals {
+			for _, h := range findPlaceholders(name, v) {
+				if err := p.allowed(h, name, host); err != nil {
+					return nil, err
+				}
+				n++
+				if !slices.Contains(uses[h], name) {
+					uses[h] = append(uses[h], name)
+				}
+			}
+		}
+	}
+	if n > MaxPlaceholders {
+		return nil, errPlaceholder
+	}
+	return uses, nil
+}
+
+// findPlaceholders returns the handles of the placeholders in a header value, for Authorization: Basic inside the
+// decoded credentials too.
+func findPlaceholders(name, v string) []string {
+	var out []string
+	for _, m := range placeholderRE.FindAllStringSubmatch(v, -1) {
+		out = append(out, m[1])
+	}
+	if name != "Authorization" {
+		return out
+	}
+	creds, ok := basicCredentials(v)
+	if !ok {
+		return out
+	}
+	for _, m := range placeholderRE.FindAllStringSubmatch(creds, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// basicCredentials decodes the credentials of a Basic authorization value.
+func basicCredentials(v string) (string, bool) {
+	scheme, enc, ok := strings.Cut(v, " ")
+	if !ok {
+		return "", false
+	}
+	if !strings.EqualFold(scheme, "Basic") {
+		return "", false
+	}
+	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(enc))
+	if err != nil {
+		return "", false
+	}
+	return string(b), true
+}
+
+// allowed checks one placeholder use: a configured handle, the host allowed for it, the header allowed for it.
+func (p *Proxy) allowed(handle, header, host string) error {
+	s, ok := p.secrets[handle]
+	if !ok {
+		return errPlaceholder
+	}
+	if !slices.Contains(s.Hosts, host) {
+		return errPlaceholder
+	}
+	if !slices.Contains(s.Headers, textproto.CanonicalMIMEHeaderKey(header)) {
+		return errPlaceholder
+	}
+	return nil
+}
+
+// value returns the value of a handle for a host: a held grant whose window is open, else a new approval (PX-5,
+// PX-7). Concurrent callers for the same (handle, host) share one approval.
+func (p *Proxy) value(ctx context.Context, handle, host, purpose string) ([]byte, error) {
+	k := grantKey{handle, host}
+	p.mu.Lock()
+	if g, ok := p.grants[k]; ok {
+		if p.cfg.Now().Before(g.until) {
+			p.mu.Unlock()
+			return g.value, nil
+		}
+		wipe(g.value)
+		delete(p.grants, k)
+	}
+	if c, ok := p.pending[k]; ok {
+		p.mu.Unlock()
+		return c.wait(ctx)
+	}
+	c := &call{done: make(chan struct{})}
+	p.pending[k] = c
+	p.mu.Unlock()
+
+	d, err := p.cfg.Ask(context.WithoutCancel(ctx), agent.Params{Handle: handle, Host: host, Mode: agent.ModeProxy,
+		Window: uint64(p.cfg.Window / time.Second), Purpose: purpose}, p.cfg.Timeout)
+	p.mu.Lock()
+	delete(p.pending, k)
+	if err == nil {
+		c.value = d.Value
+		p.grants[k] = grant{value: d.Value, until: p.cfg.Now().Add(time.Duration(d.Window) * time.Second)} //nolint:gosec // G115: ≤ 3600
+	}
+	c.err = err
+	p.mu.Unlock()
+	close(c.done)
+	return c.value, c.err
+}
+
+// wait waits for an approval in flight.
+func (c *call) wait(ctx context.Context) ([]byte, error) {
+	select {
+	case <-c.done:
+		return c.value, c.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// wipe overwrites a value that is no longer used.
+func wipe(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
+}
+
+// hopHeaders are removed before forwarding (RFC 9110 §7.6.1) together with the proxy's own headers.
+var hopHeaders = []string{"Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Proxy-Connection",
+	"Te", "Trailer", "Transfer-Encoding", "Upgrade", PurposeHeader}
+
+// forward sends the request with the values injected and copies the response with the values redacted (PX-6, PX-8).
+func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, host string, uses map[string][]string,
+	values map[string][]byte, handles []string) outcome {
+	out := r.Clone(r.Context())
+	out.RequestURI = ""
+	out.URL.Scheme, out.URL.Host, out.Host = "https", host, host
+	for _, f := range strings.Split(r.Header.Get("Connection"), ",") {
+		out.Header.Del(strings.TrimSpace(f))
+	}
+	for _, h := range hopHeaders {
+		out.Header.Del(h)
+	}
+	out.Header.Set("Accept-Encoding", "identity")
+	for h, names := range uses {
+		for _, name := range names {
+			vals := out.Header.Values(name)
+			for i, v := range vals {
+				vals[i] = inject(name, v, h, values[h])
+			}
+		}
+	}
+	res, err := p.cfg.Upstream.RoundTrip(out)
+	if err != nil {
+		return refuse(w, http.StatusBadGateway, "refused", "upstream unreachable", handles)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if encoded(res.Header.Get("Content-Encoding")) {
+		return refuse(w, http.StatusBadGateway, "refused", "encoded response refused", handles)
+	}
+	var vals, repl [][]byte
+	for _, h := range handles {
+		vals, repl = append(vals, values[h]), append(repl, []byte(Placeholder(h)))
+	}
+	for name, vs := range res.Header {
+		if slices.Contains(hopHeaders, name) {
+			continue
+		}
+		for _, v := range vs {
+			w.Header().Add(name, redactString(v, vals, repl))
+		}
+	}
+	w.Header().Del("Content-Length") // the redaction may change the length
+	w.WriteHeader(res.StatusCode)
+	red := newRedactor(w, vals, repl)
+	if len(vals) == 0 {
+		_, _ = io.Copy(w, res.Body)
+		return outcome{status: res.StatusCode, result: "forwarded", handles: handles}
+	}
+	_, _ = io.Copy(red, res.Body)
+	_ = red.Close()
+	return outcome{status: res.StatusCode, result: "forwarded", handles: handles}
+}
+
+// encoded reports whether a Content-Encoding is anything but identity (PX-8).
+func encoded(ce string) bool {
+	if ce == "" {
+		return false
+	}
+	return !strings.EqualFold(ce, "identity")
+}
+
+// inURL reports whether a placeholder appears in the request target, raw or percent-decoded (PX-4).
+func inURL(r *http.Request) bool {
+	for _, s := range []string{r.RequestURI, r.URL.Path, r.URL.RawQuery, r.URL.Fragment} {
+		if strings.Contains(s, PlaceholderPrefix) {
+			return true
+		}
+		d, err := url.QueryUnescape(s)
+		if err != nil {
+			continue // not decodable: the raw form was checked
+		}
+		if strings.Contains(d, PlaceholderPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// inject replaces the placeholder of a handle in a header value by the value; in Basic credentials inside the
+// decoded form.
+func inject(name, v, handle string, value []byte) string {
+	ph := Placeholder(handle)
+	v = strings.ReplaceAll(v, ph, string(value))
+	if name != "Authorization" {
+		return v
+	}
+	creds, ok := basicCredentials(v)
+	if !ok {
+		return v
+	}
+	if !strings.Contains(creds, ph) {
+		return v
+	}
+	creds = strings.ReplaceAll(creds, ph, string(value))
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(creds))
+}

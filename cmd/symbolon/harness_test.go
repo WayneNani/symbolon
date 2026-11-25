@@ -176,6 +176,38 @@ func (c memConn) RegisterMachine(_ context.Context, m logs.ID, b *crypto.Bundle)
 		return err
 	}
 	c.w.mbundles[m] = b
+	c.w.srv.RegisterAgent(m, c.Account(), b) // agent requests of the machine (spec/23 AG-2)
+	return nil
+}
+
+// The account side of AgentService counts as transport calls (fault sweeps).
+func (c memConn) ListAgentRequests(ctx context.Context) ([]sync.AgentListing, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.ListAgentRequests(ctx)
+}
+
+func (c memConn) PutAgentDecision(ctx context.Context, id logs.ID, env []byte) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	return c.Session.PutAgentDecision(ctx, id, env)
+}
+
+func (c memConn) AgentBundle(ctx context.Context, m logs.ID) (*crypto.Bundle, error) {
+	if err := c.w.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.AgentBundle(ctx, m)
+}
+
+func (c memConn) RevokeMachine(_ context.Context, m logs.ID) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	c.w.mrevoked = append(c.w.mrevoked, m)
+	c.w.srv.RevokeAgent(m)
 	return nil
 }
 
@@ -346,6 +378,21 @@ func (m memMachine) Grants(context.Context) ([]logs.ID, error) {
 		return nil, err
 	}
 	return m.w.mgrants[m.id], nil
+}
+
+// The agent side of AgentService counts as transport calls (fault sweeps).
+func (m memMachine) CreateAgentRequest(ctx context.Context, id logs.ID, env []byte) error {
+	if err := m.w.hit(); err != nil {
+		return err
+	}
+	return m.Session.CreateAgentRequest(ctx, id, env)
+}
+
+func (m memMachine) GetAgentDecision(ctx context.Context, id logs.ID) (bool, []byte, error) {
+	if err := m.w.hit(); err != nil {
+		return false, nil, err
+	}
+	return m.Session.GetAgentDecision(ctx, id)
 }
 
 func (m memMachine) MachineEnvelopes(_ context.Context, vault logs.ID) ([]sync.Envelope, error) {

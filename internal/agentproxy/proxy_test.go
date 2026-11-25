@@ -1,0 +1,367 @@
+package agentproxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	stdsync "sync"
+	"testing"
+	"time"
+
+	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/internal/agentclient"
+)
+
+const proxyPass = "pass-for-tests"
+
+// upstream is a fake API: it records the forwarded request and answers with a fixed response.
+type upstream struct {
+	mu     stdsync.Mutex
+	got    []*http.Request
+	header http.Header
+	body   string
+	err    error
+}
+
+func (u *upstream) RoundTrip(r *http.Request) (*http.Response, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.err != nil {
+		return nil, u.err
+	}
+	u.got = append(u.got, r)
+	h := http.Header{}
+	for k, v := range u.header {
+		h[k] = v
+	}
+	return &http.Response{StatusCode: 201, Header: h, Body: io.NopCloser(strings.NewReader(u.body))}, nil
+}
+
+func (u *upstream) last() *http.Request {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.got[len(u.got)-1]
+}
+
+// asker is a fake approval: it records the parameters and answers with value or err.
+type asker struct {
+	mu     stdsync.Mutex
+	params []agent.Params
+	value  string
+	window uint64
+	err    error
+	block  chan struct{}
+}
+
+func (a *asker) ask(_ context.Context, p agent.Params, _ time.Duration) (*agent.Decision, error) {
+	if a.block != nil {
+		<-a.block
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.params = append(a.params, p)
+	if a.err != nil {
+		return nil, a.err
+	}
+	return &agent.Decision{Decision: agent.Approve, Value: []byte(a.value), Window: a.window}, nil
+}
+
+func (a *asker) count() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.params)
+}
+
+type fixture struct {
+	p    *Proxy
+	up   *upstream
+	ask  *asker
+	now  time.Time
+	logs *bytes.Buffer
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{up: &upstream{body: "ok"}, ask: &asker{value: "tok-123", window: 60}, now: time.Unix(1000, 0),
+		logs: &bytes.Buffer{}}
+	p, err := New(Config{Token: proxyPass, Ask: f.ask.ask, Upstream: f.up, Purpose: "default purpose",
+		Logger: slog.New(slog.NewTextHandler(f.logs, nil)), Now: func() time.Time { return f.now },
+		Secrets: []Secret{
+			{Handle: "forgejo", Hosts: []string{"api.example.org", "git.example.org:8443"},
+				Headers: []string{"Authorization", "Private-Token"}},
+			{Handle: "pypi", Hosts: []string{"upload.example.org"}, Headers: []string{"Authorization"}},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.p = p
+	return f
+}
+
+func authHeader() string { return "Basic " + base64.StdEncoding.EncodeToString([]byte("agent:"+proxyPass)) }
+
+// do sends a proxy request (absolute-form target) and returns the recorder.
+func (f *fixture) do(method, target string, hdr map[string]string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, target, nil)
+	r.Header.Set("Proxy-Authorization", authHeader())
+	for k, v := range hdr {
+		r.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	f.p.ServeHTTP(w, r)
+	return w
+}
+
+func TestRefusals(t *testing.T) { // PX-2, PX-3, PX-4
+	f := newFixture(t)
+	ph := Placeholder("forgejo")
+	cases := []struct {
+		name   string
+		method string
+		target string
+		hdr    map[string]string
+		status int
+	}{
+		{"connect", http.MethodConnect, "http://api.example.org:443", nil, 405},
+		{"origin form", "GET", "/path", nil, 400},
+		{"https", "GET", "https://api.example.org/", nil, 400},
+		{"user info", "GET", "http://u:p@api.example.org/", nil, 400},
+		{"internal host", "GET", "http://localhost/", nil, 400},
+		{"not configured", "GET", "http://evil.example.org/", nil, 403},
+		{"in the path", "GET", "http://api.example.org/" + ph, nil, 400},
+		{"in the query", "GET", "http://api.example.org/x?t=" + ph, nil, 400},
+		{"encoded in the query", "GET", "http://api.example.org/x?t=symbolon%3A%2F%2Fagent%2Fforgejo", nil, 400},
+		{"undecodable query", "GET", "http://api.example.org/x?t=%zz", nil, 201},
+		{"wrong header", "GET", "http://api.example.org/", map[string]string{"X-Debug": ph}, 400},
+		{"unknown handle", "GET", "http://api.example.org/", map[string]string{"Authorization": Placeholder("aws")}, 400},
+		{"bad handle", "GET", "http://api.example.org/", map[string]string{"Authorization": Placeholder("AWS")}, 400},
+		{"host of another secret", "GET", "http://upload.example.org/", map[string]string{"Authorization": ph}, 400},
+		{"too many", "GET", "http://api.example.org/", map[string]string{"Authorization": strings.Repeat(ph+" ", 17)}, 400},
+	}
+	for _, tc := range cases {
+		if w := f.do(tc.method, tc.target, tc.hdr); w.Code != tc.status {
+			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body)
+		}
+	}
+	if f.ask.count() != 0 {
+		t.Fatal("a refused request asked the human")
+	}
+	// Proxy authentication.
+	for name, v := range map[string]string{"none": "", "wrong": "Basic " + base64.StdEncoding.EncodeToString([]byte("agent:x"))} {
+		r := httptest.NewRequest("GET", "http://api.example.org/", nil)
+		if v != "" {
+			r.Header.Set("Proxy-Authorization", v)
+		}
+		w := httptest.NewRecorder()
+		f.p.ServeHTTP(w, r)
+		if w.Code != http.StatusProxyAuthRequired || w.Header().Get("Proxy-Authenticate") == "" {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	// The log has no path, query, header values or placeholders.
+	if l := f.logs.String(); strings.Contains(l, "symbolon://") || strings.Contains(l, "path") || strings.Contains(l, proxyPass) {
+		t.Fatalf("log leaks: %s", l)
+	}
+}
+
+func TestInjectAndRedact(t *testing.T) { // PX-5…PX-9
+	f := newFixture(t)
+	f.up.header = http.Header{"X-Echo": {"auth tok-123"}, "Content-Length": {"99"}, "Connection": {"close"}}
+	f.up.body = "your token is tok-123, really tok-123"
+	w := f.do("POST", "http://API.example.org:80/repos?x=1", map[string]string{
+		"Authorization": "token " + Placeholder("forgejo"), "X-Symbolon-Purpose": "push the tag",
+		"Connection": "X-Hop", "X-Hop": "1", "Accept-Encoding": "gzip", "Proxy-Connection": "keep-alive"})
+	if w.Code != 201 {
+		t.Fatalf("status %d %s", w.Code, w.Body)
+	}
+	if got := w.Body.String(); got != "your token is "+Placeholder("forgejo")+", really "+Placeholder("forgejo") {
+		t.Fatalf("body not redacted: %q", got)
+	}
+	if w.Header().Get("X-Echo") != "auth "+Placeholder("forgejo") || w.Header().Get("Content-Length") != "" ||
+		w.Header().Get("Connection") != "" {
+		t.Fatalf("headers: %v", w.Header())
+	}
+	r := f.up.last()
+	if r.URL.String() != "https://api.example.org/repos?x=1" || r.Host != "api.example.org" {
+		t.Fatalf("upstream url %s host %s", r.URL, r.Host)
+	}
+	for k, want := range map[string]string{"Authorization": "token tok-123", "Accept-Encoding": "identity",
+		"X-Symbolon-Purpose": "", "Proxy-Authorization": "", "X-Hop": "", "Proxy-Connection": ""} {
+		if got := r.Header.Get(k); got != want {
+			t.Errorf("upstream %s: %q", k, got)
+		}
+	}
+	if len(f.ask.params) != 1 || f.ask.params[0] != (agent.Params{Handle: "forgejo", Host: "api.example.org",
+		Mode: agent.ModeProxy, Window: 300, Purpose: "push the tag"}) {
+		t.Fatalf("asked %+v", f.ask.params)
+	}
+
+	// Within the window: no new approval; Basic credentials and a second allowed header; the default purpose.
+	basic := "Basic " + base64.StdEncoding.EncodeToString([]byte("git:"+Placeholder("forgejo")))
+	f.up.body = ""
+	f.do("GET", "http://api.example.org/", map[string]string{"Authorization": basic, "Private-Token": Placeholder("forgejo")})
+	if f.ask.count() != 1 {
+		t.Fatal("asked again within the window")
+	}
+	r = f.up.last()
+	if r.Header.Get("Authorization") != "Basic "+base64.StdEncoding.EncodeToString([]byte("git:tok-123")) ||
+		r.Header.Get("Private-Token") != "tok-123" {
+		t.Fatalf("basic: %v", r.Header)
+	}
+	// The window is per host: another allowed host asks again, with the default purpose.
+	f.do("GET", "http://git.example.org:8443/", map[string]string{"Authorization": "Bearer " + Placeholder("forgejo")})
+	if f.ask.count() != 2 || f.ask.params[1].Host != "git.example.org:8443" || f.ask.params[1].Purpose != "default purpose" {
+		t.Fatalf("second host: %+v", f.ask.params)
+	}
+	// After the window the value is wiped and asked for again.
+	f.now = f.now.Add(61 * time.Second)
+	f.do("GET", "http://api.example.org/", map[string]string{"Authorization": "Bearer " + Placeholder("forgejo")})
+	if f.ask.count() != 3 {
+		t.Fatal("not asked after the window")
+	}
+	// No placeholder: forwarded without approval and without redaction.
+	f.up.body = "tok-123"
+	if w := f.do("GET", "http://api.example.org/", nil); w.Body.String() != "tok-123" || f.ask.count() != 3 {
+		t.Fatalf("plain: %q", w.Body)
+	}
+	// Basic credentials without a placeholder, and a malformed Basic value, are left alone.
+	f.do("GET", "http://api.example.org/", map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("a:b"))})
+	f.do("GET", "http://api.example.org/", map[string]string{"Authorization": "Basic !!"})
+	f.do("GET", "http://api.example.org/", map[string]string{"Authorization": "Bearer"})
+	if r := f.up.last(); r.Header.Get("Authorization") != "Bearer" {
+		t.Fatal("changed a value without placeholder")
+	}
+}
+
+func TestInjectBasicLiteral(t *testing.T) {
+	// A placeholder in the clear inside a Basic value (not encoded) is replaced as text.
+	if got := inject("Authorization", "Basic "+Placeholder("a"), "a", []byte("v")); got != "Basic v" {
+		t.Fatalf("%q", got)
+	}
+	enc := "Basic " + base64.StdEncoding.EncodeToString([]byte("u:"+Placeholder("a")))
+	if got := inject("Authorization", enc, "b", []byte("v")); got != enc {
+		t.Fatalf("other handle changed: %q", got)
+	}
+}
+
+func TestApprovalOutcomes(t *testing.T) { // PX-5
+	for name, tc := range map[string]struct {
+		err    error
+		status int
+	}{
+		"denied":  {agent.ErrDenied, 403},
+		"timeout": {agentclient.ErrTimeout, 504},
+		"forged":  {agent.ErrMalformed, 502},
+	} {
+		f := newFixture(t)
+		f.ask.err = tc.err
+		if w := f.do("GET", "http://api.example.org/", map[string]string{"Authorization": Placeholder("forgejo")}); w.Code != tc.status {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	f := newFixture(t)
+	f.up.err = errors.New("dial")
+	if w := f.do("GET", "http://api.example.org/", nil); w.Code != 502 {
+		t.Errorf("upstream: %d", w.Code)
+	}
+	f.up.err = nil
+	f.up.header = http.Header{"Content-Encoding": {"gzip"}}
+	if w := f.do("GET", "http://api.example.org/", nil); w.Code != 502 {
+		t.Errorf("gzip: %d", w.Code)
+	}
+	f.up.header = http.Header{"Content-Encoding": {"Identity"}}
+	if w := f.do("GET", "http://api.example.org/", nil); w.Code != 201 {
+		t.Errorf("identity: %d", w.Code)
+	}
+}
+
+func TestSharedApproval(t *testing.T) { // PX-5: one approval per (handle, host)
+	f := newFixture(t)
+	f.ask.block = make(chan struct{})
+	var wg stdsync.WaitGroup
+	codes := make([]int, 3)
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i] = f.do("GET", "http://api.example.org/", map[string]string{"Authorization": Placeholder("forgejo")}).Code
+		}()
+	}
+	// A waiter whose request ends gives up without affecting the approval.
+	ctx, cancel := context.WithCancel(context.Background())
+	for {
+		f.p.mu.Lock()
+		n := len(f.p.pending)
+		f.p.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if _, err := f.p.value(ctx, "forgejo", "api.example.org", ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled waiter: %v", err)
+	}
+	close(f.ask.block)
+	wg.Wait()
+	if f.ask.count() != 1 {
+		t.Fatalf("%d approvals", f.ask.count())
+	}
+	for _, c := range codes {
+		if c != 201 {
+			t.Fatalf("codes %v", codes)
+		}
+	}
+}
+
+func TestBusy(t *testing.T) { // PX-10
+	f := newFixture(t)
+	for range MaxConns {
+		f.p.sem <- struct{}{}
+	}
+	if w := f.do("GET", "http://api.example.org/", nil); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("busy: %d", w.Code)
+	}
+}
+
+func TestNewConfig(t *testing.T) { // PX-1
+	ok := Config{Token: "t", Ask: (&asker{}).ask, Secrets: []Secret{{Handle: "a", Hosts: []string{"a.org"},
+		Headers: []string{"Authorization"}}}}
+	if p, err := New(ok); err != nil || p.cfg.Window != DefaultWindow || p.cfg.Timeout != DefaultTimeout ||
+		p.cfg.Upstream == nil || p.cfg.Logger == nil || p.cfg.Now == nil {
+		t.Fatalf("defaults: %v", err)
+	}
+	for name, mod := range map[string]func(*Config){
+		"no token":    func(c *Config) { c.Token = "" },
+		"no ask":      func(c *Config) { c.Ask = nil },
+		"bad purpose": func(c *Config) { c.Purpose = "a\nb" },
+		"no secrets":  func(c *Config) { c.Secrets = nil },
+		"bad handle":  func(c *Config) { c.Secrets = []Secret{{Handle: "A", Hosts: []string{"a.org"}, Headers: []string{"X"}}} },
+		"no hosts":    func(c *Config) { c.Secrets = []Secret{{Handle: "a", Headers: []string{"X"}}} },
+		"bad host":    func(c *Config) { c.Secrets = []Secret{{Handle: "a", Hosts: []string{"a"}, Headers: []string{"X"}}} },
+		"no headers":  func(c *Config) { c.Secrets = []Secret{{Handle: "a", Hosts: []string{"a.org"}}} },
+		"duplicate":   func(c *Config) { c.Secrets = append(c.Secrets, c.Secrets[0]) },
+	} {
+		c := ok
+		c.Secrets = append([]Secret(nil), ok.Secrets...)
+		mod(&c)
+		if _, err := New(c); !errors.Is(err, ErrConfig) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestEncodedAndHost(t *testing.T) {
+	if encoded("") || encoded("identity") || !encoded("br") {
+		t.Fatal("encoded")
+	}
+	if hostOf(&http.Request{}) != "" {
+		t.Fatal("hostOf without URL")
+	}
+}

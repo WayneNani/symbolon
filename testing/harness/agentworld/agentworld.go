@@ -94,23 +94,27 @@ func (w *World) Secret(title, value string) logs.ID {
 type Agent struct {
 	W       *World
 	Machine *machine.Machine
-	Store   *sync.MemStore
 	Record  logs.ID // the record item, once registered
 }
 
-// NewAgent creates a machine identity trusting the owner account and registers it at the server.
-func (w *World) NewAgent() *Agent {
+// Platform is the platform secret of NewAgent's machines.
+var Platform = bytes.Repeat([]byte{0x24}, 32)
+
+// NewAgent creates a machine identity trusting the owner account in memory and registers it at the server.
+func (w *World) NewAgent() *Agent { return w.NewAgentIn(sync.NewMemStore(), Platform) }
+
+// NewAgentIn creates a machine identity trusting the owner account in a store and registers it at the server.
+func (w *World) NewAgentIn(st sync.Store, platform []byte) *Agent {
 	w.T.Helper()
-	st := sync.NewMemStore()
 	l := w.Device.Log()
-	m, err := machine.Init(w.Ctx, machine.InitParams{Store: st, Platform: bytes.Repeat([]byte{0x24}, 32), Server: Origin,
+	m, err := machine.Init(w.Ctx, machine.InitParams{Store: st, Platform: platform, Server: Origin,
 		Account: l.Account(), Trust: crypto.Fingerprint(l.GenesisKid()), Now: func() uint64 { return w.Clock },
 		Dial: func(id *machine.Identity) (sync.Transport, error) {
 			w.Srv.RegisterAgent(id.ID(), l.Account(), id.Keys().Bundle())
 			return w.Srv.Session(id.ID()), nil
 		}})
 	w.ok(err)
-	return &Agent{W: w, Machine: m, Store: st}
+	return &Agent{W: w, Machine: m}
 }
 
 // ID returns the agent's machine id.

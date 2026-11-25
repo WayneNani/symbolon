@@ -217,7 +217,7 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 
 ### 6.2 Rules
 
-- PX-1 (configuration): `symbolon-proxy --home DIR --listen 127.0.0.1:PORT --secret HANDLE@HOST[,HOST…][:HEADER[,HEADER…]] …`
+- PX-1 (configuration): `symbolon-proxy --home DIR --listen 127.0.0.1:PORT --secret HANDLE@HOST[,HOST…][/HEADER[,HEADER…]] …`
   with the agent identity in `DIR` (AG-1). Each `--secret` names the hosts the proxy will even ask for and the
   request headers in which the placeholder of that handle may appear (default `Authorization`). Everything not
   configured is denied without a request to the human (deny by default).

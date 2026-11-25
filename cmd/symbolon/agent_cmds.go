@@ -1,0 +1,500 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/agentclient"
+)
+
+// AI agents (spec/23, docs/agents.md): the human registers an agent identity (a machine) with the secrets it may
+// ask for and decides each request; the agent host asks with 'agent request' (plain mode, AG-15) or through
+// symbolon-proxy.
+
+const agentUsage = "agent register|list|approve|deny|revoke|request"
+
+// cmdAgent dispatches the agent commands.
+func cmdAgent(ctx context.Context, e *env, args []string) error {
+	if len(args) == 0 {
+		return usageErr(agentUsage)
+	}
+	switch args[0] {
+	case "register":
+		return agentRegister(ctx, e, args[1:])
+	case "list":
+		return agentList(ctx, e, args[1:])
+	case "approve":
+		return agentDecide(ctx, e, args[1:], true)
+	case "deny":
+		return agentDecide(ctx, e, args[1:], false)
+	case "revoke":
+		return agentRevoke(ctx, e, args[1:])
+	case "request":
+		return agentRequest(ctx, e, args[1:])
+	}
+	return usageErr(agentUsage)
+}
+
+// agentAnswer is the answer to the machine request of a registered agent: a hint that it is an agent (no vault).
+type agentAnswer struct {
+	Agent bool `cbor:"agent"`
+}
+
+// secretSpec is one --secret of 'agent register': HANDLE=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW].
+type secretSpec struct {
+	handle, item, field string
+	hosts               []string
+	plain               bool
+	window              uint64
+}
+
+// parseSecretSpec parses a --secret value. Hosts are lowercased, sorted and deduplicated; the window is a duration
+// of at most one hour.
+func parseSecretSpec(s string) (secretSpec, error) {
+	bad := usageErr("invalid --secret %q (HANDLE=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW])", s)
+	handle, rest, _ := strings.Cut(s, "=") // without "=" the handle is the whole value and rest is empty
+	if !items.ValidAgentHandle(handle) {
+		return secretSpec{}, bad
+	}
+	at := strings.LastIndex(rest, "@")
+	if at < 1 {
+		return secretSpec{}, bad
+	}
+	sp := secretSpec{handle: handle}
+	sp.item, sp.field, _ = strings.Cut(rest[:at], "#")
+	hosts := rest[at+1:]
+	if w, d, found := strings.Cut(hosts, "/"); found {
+		dur, err := time.ParseDuration(d)
+		if err != nil {
+			return secretSpec{}, bad
+		}
+		sec := uint64(max(dur/time.Second, 0)) //nolint:gosec // G115: non-negative
+		if sec == 0 {
+			return secretSpec{}, bad
+		}
+		if sec > items.MaxAgentWindow {
+			return secretSpec{}, bad
+		}
+		hosts, sp.window = w, sec
+	}
+	hosts, sp.plain = strings.CutSuffix(hosts, "+plain")
+	for h := range strings.SplitSeq(hosts, ",") {
+		h = strings.ToLower(h)
+		if !items.ValidAgentHost(h) {
+			return secretSpec{}, usageErr("invalid host %q in --secret (a DNS name, optionally :port)", h)
+		}
+		sp.hosts = append(sp.hosts, h)
+	}
+	slices.Sort(sp.hosts)
+	sp.hosts = slices.Compact(sp.hosts)
+	return sp, nil
+}
+
+// agentRegister registers an agent identity (23 AG-1): the machine that waits in 'machine init' (or one compared
+// before) is compared by fingerprint, registered at the server and described by an agent record in the vault,
+// which lists the secrets it may ask for. Registering the same agent again replaces its record.
+func agentRegister(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "agent register", "--secret HANDLE=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW]… [--vault V] "+
+		"[--name NAME] [--expires 30d] [<machine name | id prefix>]")
+	var specs multi
+	fs.Var(&specs, "secret", "a secret the agent may ask for (repeatable)")
+	vaultName := fs.String("vault", personalArg, "vault of the record and of the secrets")
+	name := fs.String("name", "", "the agent's name as shown in approvals (default: the machine's name)")
+	expires := fs.String("expires", "", "the record expires after this time (e.g. 30d; default: never)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(specs) == 0 {
+		return usageErr("agent register needs at least one --secret")
+	}
+	if len(pos) > 1 {
+		return usageErr("agent register --secret … [--vault V] [--name N] [--expires D] [<machine>]")
+	}
+	parsed := make([]secretSpec, 0, len(specs))
+	for _, s := range specs {
+		sp, err := parseSecretSpec(s)
+		if err != nil {
+			return err
+		}
+		parsed = append(parsed, sp)
+	}
+	var ttl uint64
+	if *expires != "" {
+		if ttl, err = parseTTL(*expires); err != nil {
+			return err
+		}
+	}
+	which := ""
+	if len(pos) == 1 {
+		which = pos[0]
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	if err := x.writable(); err != nil {
+		return err
+	}
+	v, err := x.resolveVault(*vaultName)
+	if err != nil {
+		return err
+	}
+	secrets, err := x.agentSecrets(v, parsed)
+	if err != nil {
+		return err
+	}
+	req, pending, err := x.findMachine(ctx, which)
+	if err != nil {
+		return err
+	}
+	if err := x.compareMachine(req); err != nil {
+		return err
+	}
+	if err := x.conn.RegisterMachine(ctx, req.Machine, req.Bundle); err != nil {
+		return err
+	}
+	kid := req.Bundle.Kid()
+	if err := x.eng.PinMachine(req.Machine, kid); err != nil {
+		return err
+	}
+	title := *name
+	if title == "" {
+		title = req.Name
+	}
+	rec := &items.AgentRecord{ID: items.ID(req.Machine), Kid: kid[:], Secrets: secrets}
+	if ttl > 0 {
+		rec.Expires = e.clock() + ttl
+	}
+	item, err := x.agentRecordItem(v, req.Machine)
+	if err != nil {
+		return err
+	}
+	if err := x.writeItem(ctx, v, item, &items.Plain{Type: items.TypeAgent, Title: title, Agent: rec}); err != nil {
+		return err
+	}
+	if pending {
+		answer, _ := cbor.Marshal(agentAnswer{Agent: true}) // fixed types always encode
+		if err := x.conn.CompleteMachineRequest(ctx, req.Machine, answer); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(e.stdout, "Registered agent %q (%s) with %d secrets in %s.\n", title, shortID(req.Machine),
+		len(secrets), *vaultName)
+	return nil
+}
+
+// compareMachine makes the user type the fingerprint of a machine compared for the first time (MK-2, AG-1); a
+// pinned machine must present the pinned key.
+func (x *device) compareMachine(req *machine.Request) error {
+	kid := req.Bundle.Kid()
+	pin, pinned := x.eng.MachinePin(req.Machine)
+	if pinned {
+		if pin.Kid != kid {
+			return fmt.Errorf("%w: machine %s presents another key than the one compared before", crypto.ErrKeyChanged,
+				shortID(req.Machine))
+		}
+		return nil
+	}
+	fmt.Fprintf(x.e.stdout, "Machine %q (%s) asks to become an agent of this account.\n", req.Name, shortID(req.Machine))
+	typed, err := x.e.line("Type the fingerprint that 'symbolon machine init' printed on the agent's host: ")
+	if err != nil {
+		return err
+	}
+	return machine.MatchFingerprint(typed, kid)
+}
+
+// agentSecrets resolves the items of the --secret values in the vault: each must exist and hold the field.
+func (x *device) agentSecrets(v logs.ID, specs []secretSpec) ([]items.AgentSecret, error) {
+	out := make([]items.AgentSecret, 0, len(specs))
+	for _, sp := range specs {
+		id, p, err := x.findItem(v, sp.item)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := agent.Value(p, sp.field); err != nil {
+			return nil, cliError(fmt.Sprintf("item %q has no value for --secret %s", p.Title, sp.handle))
+		}
+		out = append(out, items.AgentSecret{Handle: sp.handle, Item: items.ID(id), Field: sp.field, Hosts: sp.hosts,
+			Plain: sp.plain, Window: sp.window})
+	}
+	slices.SortFunc(out, func(a, b items.AgentSecret) int { return strings.Compare(a.Handle, b.Handle) })
+	for i := 1; i < len(out); i++ {
+		if out[i].Handle == out[i-1].Handle {
+			return nil, usageErr("handle %s is given twice", out[i].Handle)
+		}
+	}
+	return out, nil
+}
+
+// agentRecordItem returns the item of the live record of a machine in the vault, or a new id.
+func (x *device) agentRecordItem(v, m logs.ID) (logs.ID, error) {
+	cands, err := x.agentCandidates([]logs.ID{v})
+	if err != nil {
+		return logs.ID{}, err
+	}
+	f, err := agent.FindRecord(cands, x.d.Log().Account(), m)
+	if errors.Is(err, agent.ErrNoRecord) {
+		return logs.NewID(), nil
+	}
+	if err != nil {
+		return logs.ID{}, err
+	}
+	return f.Item, nil
+}
+
+// agentCandidates returns the items of vaults as candidates of a record lookup; the CLI writes only own items, so
+// the author is the own account for every item it reads in its own vaults (the engine checks the real author when
+// it lists requests).
+func (x *device) agentCandidates(vaults []logs.ID) ([]agent.Candidate, error) {
+	var out []agent.Candidate
+	own := x.d.Log().Account()
+	for _, v := range vaults {
+		es, err := x.entries(v)
+		if err != nil {
+			return nil, err
+		}
+		for _, en := range es {
+			out = append(out, agent.Candidate{Vault: v, Item: en.id, Author: own, Plain: en.plain})
+		}
+	}
+	return out, nil
+}
+
+// ownVaults returns the personal vault and the secrets vaults of the directory: the vaults the device synced.
+func (x *device) ownVaults() ([]logs.ID, error) {
+	dir, err := x.directory()
+	if err != nil {
+		return nil, err
+	}
+	out := []logs.ID{x.personal()}
+	for _, v := range dir {
+		out = append(out, v.id)
+	}
+	return out, nil
+}
+
+// agentViews lists and checks the open agent requests (AG-9).
+func (x *device) agentViews(ctx context.Context) ([]logs.ID, []sync.AgentRequestView, error) {
+	vaults, err := x.ownVaults()
+	if err != nil {
+		return nil, nil, err
+	}
+	vs, err := x.eng.AgentRequests(ctx, x.conn, x.d, vaults)
+	return vaults, vs, err
+}
+
+// agentList prints the open agent requests (AG-10); refused ones with the reason.
+func agentList(ctx context.Context, e *env, args []string) error {
+	if _, err := parse(flags(e, "agent list", ""), args); err != nil {
+		return err
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	_, vs, err := x.agentViews(ctx)
+	if err != nil {
+		return err
+	}
+	if len(vs) == 0 {
+		fmt.Fprintln(e.stdout, "No open agent requests.")
+		return nil
+	}
+	for _, v := range vs {
+		printAgentView(e, v)
+	}
+	return nil
+}
+
+// printAgentView prints one request: the authenticated facts first, the purpose quoted as the agent's claim.
+func printAgentView(e *env, v sync.AgentRequestView) {
+	fmt.Fprintf(e.stdout, "Request %s from machine %s\n", shortID(v.Server.ID), shortID(v.Server.Machine))
+	if v.Err != nil {
+		fmt.Fprintf(e.stdout, "  refused: %s\n", describe(v.Err))
+		return
+	}
+	r := v.Request
+	field := v.Secret.Field
+	if field == "" {
+		field = "value"
+	}
+	mode := "injected by symbolon-proxy (the agent never sees it)"
+	if r.Mode == agent.ModePlain {
+		mode = "plaintext to the agent process"
+	}
+	fmt.Fprintf(e.stdout, "  agent:       %s\n", v.Agent.Name)
+	fmt.Fprintf(e.stdout, "  secret:      %s (%s, handle %s)\n", v.Title, field, r.Handle)
+	fmt.Fprintf(e.stdout, "  destination: %s\n", r.Host)
+	fmt.Fprintf(e.stdout, "  mode:        %s\n", mode)
+	fmt.Fprintf(e.stdout, "  window:      %s\n", time.Duration(v.Granted)*time.Second) //nolint:gosec // G115: ≤ 3600
+	fmt.Fprintf(e.stdout, "  asked at:    %s\n", unix(r.Created))
+	if r.Purpose != "" {
+		fmt.Fprintf(e.stdout, "  purpose:     %q (stated by the agent, unverified)\n", r.Purpose)
+	}
+}
+
+// agentDecide approves or denies one open request (AG-10, AG-11). An approval asks for a typed "yes" unless --yes.
+func agentDecide(ctx context.Context, e *env, args []string, approve bool) error {
+	verb := map[bool]string{true: "approve", false: "deny"}[approve]
+	fs := flags(e, "agent "+verb, "[--yes] <request id prefix>")
+	sure := fs.Bool("yes", false, "approve without asking")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageErr("agent %s <request id prefix>", verb)
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	if err := x.writable(); err != nil {
+		return err
+	}
+	vaults, vs, err := x.agentViews(ctx)
+	if err != nil {
+		return err
+	}
+	var hits []sync.AgentRequestView
+	for _, v := range vs {
+		if prefixOf(v.Server.ID, pos[0]) {
+			hits = append(hits, v)
+		}
+	}
+	if len(hits) != 1 {
+		return usageErr("%d open requests match %q (symbolon agent list)", len(hits), pos[0])
+	}
+	v := hits[0]
+	printAgentView(e, v)
+	if v.Err != nil {
+		return v.Err
+	}
+	if approve && !*sure {
+		answer, err := e.line("Release this secret to the agent? Type yes: ")
+		if err != nil {
+			return err
+		}
+		if answer != "yes" {
+			return cliError("not approved")
+		}
+	}
+	if _, err := x.eng.DecideAgent(ctx, x.conn, x.d, vaults, v.Server.ID, approve); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "%s request %s.\n", map[bool]string{true: "Approved", false: "Denied"}[approve],
+		shortID(v.Server.ID))
+	return nil
+}
+
+// agentRevoke revokes an agent (AG-5): its record goes to the trash and the machine is revoked at the server.
+func agentRevoke(ctx context.Context, e *env, args []string) error {
+	pos, err := parse(flags(e, "agent revoke", "<agent name | machine id prefix>"), args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageErr("agent revoke <agent name | machine id prefix>")
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	if err := x.writable(); err != nil {
+		return err
+	}
+	vaults, err := x.ownVaults()
+	if err != nil {
+		return err
+	}
+	cands, err := x.agentCandidates(vaults)
+	if err != nil {
+		return err
+	}
+	var hits []agent.Candidate
+	for _, c := range cands {
+		if agentNamed(c.Plain, pos[0]) {
+			hits = append(hits, c)
+		}
+	}
+	if len(hits) != 1 {
+		return usageErr("%d agents match %q", len(hits), pos[0])
+	}
+	c := hits[0]
+	if err := x.trashItem(ctx, c.Vault, c.Item, c.Plain); err != nil {
+		return err
+	}
+	m := logs.ID(c.Plain.Agent.ID)
+	if err := x.conn.RevokeMachine(ctx, m); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Revoked agent %q (machine %s).\n", c.Plain.Title, shortID(m))
+	return nil
+}
+
+// agentNamed reports whether p is a live agent record with the title or a machine id prefix name.
+func agentNamed(p *items.Plain, name string) bool {
+	if !listed(p) {
+		return false
+	}
+	if p.Type != items.TypeAgent {
+		return false
+	}
+	if p.Title == name {
+		return true
+	}
+	return prefixOf(logs.ID(p.Agent.ID), name)
+}
+
+// agentRequest asks for one secret in plain mode (AG-15) from the agent's host and prints the value.
+func agentRequest(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "agent request", "--host HOST [--purpose TEXT] [--window 5m] [--timeout 2m] <handle>")
+	host := fs.String("host", "", "where the value will be used (shown to the human)")
+	purpose := fs.String("purpose", "", "why (shown to the human as stated by the agent)")
+	window := fs.Duration("window", 5*time.Minute, "how long the value may be used")
+	timeout := fs.Duration("timeout", 2*time.Minute, "how long to wait for the decision (at most 9m)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageErr("agent request --host HOST [--purpose TEXT] [--window 5m] [--timeout 2m] <handle>")
+	}
+	h, err := homeDir(e)
+	if err != nil {
+		return err
+	}
+	m, err := openMachine(e, h)
+	if err != nil {
+		return err
+	}
+	st := m.State()
+	t, err := e.net.DialMachine(ctx, st.Server, st.Trust.Account.Account, m.Identity())
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(e.stderr, "Waiting for a decision on a device of the owner (symbolon agent list)...")
+	asker := agentclient.New(m, e.now, e.sleep, 0)
+	_, d, err := asker.Ask(ctx, t, agent.Params{Handle: pos[0], Host: strings.ToLower(*host), Mode: agent.ModePlain,
+		Window: uint64(max(*window/time.Second, 0)), Purpose: *purpose}, *timeout) //nolint:gosec // G115: non-negative
+	if errors.Is(err, agent.ErrInvalid) {
+		return usageErr("invalid handle, host, window (1s…1h) or purpose (≤ 200 bytes, no control characters)")
+	}
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(e.stdout, string(d.Value))
+	return err
+}

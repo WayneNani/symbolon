@@ -164,6 +164,7 @@ func commands() map[string]command {
 		"inject":       {cmdInject, "inject -i template -o file: fill symbolon:// references into a file (0600)"},
 		"machine":      {cmdMachine, "machine init|approve|accept|status"},
 		"broker":       {cmdBroker, "broker run|export --url URL --role R: credentials from symbolon-broker in a CI job"},
+		"agent":        {cmdAgent, agentUsage + ": AI agents ask for single secrets (docs/agents.md)"},
 		"share-link":   {cmdShareLink, "share-link create|list|revoke: links for people outside the instance"},
 		"request-link": {cmdRequestLink, requestLinkUsage + ": people outside the instance send you a secret"},
 		"account":      {cmdAccount, "account export|delete: export everything, delete the account (GDPR)"},

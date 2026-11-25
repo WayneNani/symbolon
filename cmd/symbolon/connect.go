@@ -35,6 +35,10 @@ type Conn interface {
 	RegisterMachine(ctx context.Context, machine logs.ID, bundle *crypto.Bundle) error
 	// ListMachines returns the machines registered for the account.
 	ListMachines(ctx context.Context) ([]client.RegisteredMachine, error)
+	// RevokeMachine revokes a machine of the account at the server; its sessions end.
+	RevokeMachine(ctx context.Context, machine logs.ID) error
+	// AgentService (spec/23 §3.1): the account side of agent requests.
+	sync.AgentTransport
 	// GrantMachine gives a machine server-side read access to a vault (MA-5). The grant in the vault log is what
 	// the machine checks; this is only the server's access control.
 	GrantMachine(ctx context.Context, vault, machine logs.ID) error
@@ -82,6 +86,9 @@ type MachineConn interface {
 	Grants(ctx context.Context) ([]logs.ID, error)
 	// MachineEnvelopes returns the machine's TK envelopes of a granted vault.
 	MachineEnvelopes(ctx context.Context, vault logs.ID) ([]sync.Envelope, error)
+	// CreateAgentRequest and GetAgentDecision are the agent side of AgentService (spec/23 AG-7, AG-12).
+	CreateAgentRequest(ctx context.Context, request logs.ID, envelope []byte) error
+	GetAgentDecision(ctx context.Context, request logs.ID) (bool, []byte, error)
 }
 
 // Connector is how the CLI reaches a server. The commands depend only on this interface and on sync.Transport;

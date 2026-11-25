@@ -1,6 +1,7 @@
 import methods from './desktop-methods.json';
 import { WailsAdmin } from './wails-admin';
 import { WailsBrowser } from './wails-browser';
+import { WailsAutoType } from './wails-autotype';
 import { WailsIcons } from './wails-icons';
 import { WailsLinks } from './wails-links';
 import { WailsSecurityKey } from './wails-securitykey';
@@ -91,6 +92,8 @@ export class WailsBackend implements VaultBackend {
   readonly securityKey: WailsSecurityKey;
   /** Approval per use for AI agents (spec/23 §5). */
   readonly agents: WailsAgents;
+  /** Auto-Type (spec/25). */
+  readonly autoType: WailsAutoType;
 
   constructor(
     private readonly bound: Bound,
@@ -108,6 +111,7 @@ export class WailsBackend implements VaultBackend {
     this.settings = new WailsSettings((method, ...args) => this.call(method, ...args));
     this.securityKey = new WailsSecurityKey((method, ...args) => this.call(method, ...args));
     this.agents = new WailsAgents((method, ...args) => this.call(method, ...args));
+    this.autoType = new WailsAutoType((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

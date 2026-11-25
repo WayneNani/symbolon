@@ -3,7 +3,7 @@ GOFLAGS_LOCAL := -p 4
 CORE_PKGS     := ./core/...
 # Strict packages (100 % statements and conditions, single-condition decisions). Only existing directories are
 # listed, so a missing package never makes `go list` fail and silently empties a gate.
-STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/icons core/mailconfirm core/tlog core/agent core/oidc)
+STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/icons core/mailconfirm core/tlog core/agent core/oidc core/autotype)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
 .PHONY: test race cover condcov fuzz vet vuln check cover-server generate-api
@@ -290,7 +290,7 @@ flatpak:
 # Condition coverage (gobco, >= 95 %) of the desktop module's packages without GTK (the D-Bus adapters and the shell
 # headers). gobco copies the module into a temporary directory, so the relative replace of desktop/go.mod is
 # rewritten to an absolute one in a modfile under out/condcov-desktop.
-DESKTOP_CONDCOV_DIRS := internal/dbusapi internal/shell
+DESKTOP_CONDCOV_DIRS := internal/dbusapi internal/shell internal/portal
 desktop-condcov:
 	@mkdir -p out/condcov-desktop && \
 	  sed 's#=> \.\./$$#=> $(CURDIR)#' desktop/go.mod > out/condcov-desktop/go.mod && \

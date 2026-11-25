@@ -8,6 +8,7 @@ import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
 import { DevicesCard } from './DevicesCard';
 import { SecurityKeySection } from './SecurityKeyCard';
+import { AutoTypeSettingsSection } from './AutoTypePanel';
 
 /** The "Einstellungen" view of the sidebar, shown where the backend has settings. */
 export function SettingsSection() {
@@ -36,6 +37,7 @@ export function SettingsView({ settings }: { settings: SettingsBackend }) {
       {state.status === 'ok' && <Form settings={settings} current={state.data} onSaved={reload} />}
       <DevicesCard settings={settings} />
       <SecurityKeySection />
+      <AutoTypeSettingsSection />
       <p className="m-0 text-sm text-muted">{t('settings.notifications')}</p>
     </section>
   );

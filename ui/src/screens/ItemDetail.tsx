@@ -23,6 +23,7 @@ import { useReveal } from '../lib/useReveal';
 import { HistoryDialog } from './HistoryDialog';
 import { ShareLinkButton } from './ShareLinkDialog';
 import { SshKeySection } from './SshKeyPanel';
+import { AutoTypeSection } from './AutoTypePanel';
 
 export interface ItemDetailProps {
   itemId: string;
@@ -121,6 +122,7 @@ function Detail({
         <>
           <Fields item={item} />
           {item.type === 'ssh-key' && <SshKeySection itemId={item.id} />}
+          {item.type === 'login' && <AutoTypeSection itemId={item.id} />}
           <Attachments item={item} editable={editable} onReload={onReload} />
         </>
       ) : (

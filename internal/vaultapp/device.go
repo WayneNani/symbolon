@@ -77,7 +77,7 @@ func (a *App) resetDirs() error {
 	return errors.Join(os.RemoveAll(filepath.Join(a.cfg.Dir, dirSync)),
 		os.RemoveAll(filepath.Join(a.cfg.Dir, fileFavorites)), os.RemoveAll(filepath.Join(a.cfg.Dir, fileSettings)), os.RemoveAll(filepath.Join(a.cfg.Dir, devicelayer.FileJournal)), os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileSettings)),
 		os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileLog)), os.RemoveAll(filepath.Join(a.cfg.Dir, filePairings)),
-		os.RemoveAll(filepath.Join(a.cfg.Dir, icons.CacheFile)),
+		os.RemoveAll(filepath.Join(a.cfg.Dir, icons.CacheFile)), os.RemoveAll(filepath.Join(a.cfg.Dir, fileAutoType)),
 		a.createDirs())
 }
 

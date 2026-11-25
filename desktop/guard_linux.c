@@ -88,10 +88,40 @@ static void symbolon_guard(GtkWidget *w) {
 	}
 }
 
+// Keyboard focus of the app's windows for Auto-Type (spec/25 TY-14): -1 until the windows are watched (then a run
+// refuses, fail closed), else 1 while one of them is active. Written on the GTK main thread, read by Go.
+static gint symbolon_active = -1;
+
+static void symbolon_active_changed(GObject *obj, GParamSpec *pspec, gpointer data) {
+	gint active = 0;
+	GList *tops = gtk_window_list_toplevels();
+	for (GList *l = tops; l != NULL; l = l->next) {
+		if (gtk_window_is_active(GTK_WINDOW(l->data))) {
+			active = 1;
+		}
+	}
+	g_list_free(tops);
+	g_atomic_int_set(&symbolon_active, active);
+}
+
+static void symbolon_watch_focus(GtkWidget *w) {
+	if (!GTK_IS_WINDOW(w) || g_object_get_data(G_OBJECT(w), "symbolon-focus") != NULL) {
+		return;
+	}
+	g_object_set_data(G_OBJECT(w), "symbolon-focus", GINT_TO_POINTER(1));
+	g_signal_connect(w, "notify::is-active", G_CALLBACK(symbolon_active_changed), NULL);
+	symbolon_active_changed(G_OBJECT(w), NULL, NULL);
+}
+
+int symbolon_window_active(void) {
+	return g_atomic_int_get(&symbolon_active);
+}
+
 static gboolean symbolon_guard_all(gpointer data) {
 	GList *tops = gtk_window_list_toplevels();
 	for (GList *l = tops; l != NULL; l = l->next) {
 		symbolon_guard(GTK_WIDGET(l->data));
+		symbolon_watch_focus(GTK_WIDGET(l->data));
 	}
 	g_list_free(tops);
 	return G_SOURCE_REMOVE;

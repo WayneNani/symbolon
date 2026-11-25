@@ -141,7 +141,7 @@ in a sequence, X11 (OI-260), macOS and Windows (OI-262), and the mobile apps and
 - TY-20 (Wayland only): typing is offered only if `XDG_SESSION_TYPE` is `wayland` and `WAYLAND_DISPLAY` is set, and
   the portal `org.freedesktop.portal.Desktop` on the session bus implements `org.freedesktop.portal.RemoteDesktop`
   with the keyboard bit in `AvailableDeviceTypes`. On X11, without the portal or without keyboard support the app
-  reports Auto-Type as unavailable with the reason (`x11`, `no-portal`).
+  reports Auto-Type as unavailable with the reason (`x11`, `not-wayland`, `no-portal`).
 - TY-21 (portal identity): the app uses a session-bus connection of its own. Every request carries a fresh random
   `handle_token` (128 bits, hex); the app subscribes to `Response` on the request path it predicts
   (`/org/freedesktop/portal/desktop/request/SENDER/TOKEN`, SENDER = its unique name without `:` and with `.` → `_`)

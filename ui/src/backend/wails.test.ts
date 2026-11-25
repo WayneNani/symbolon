@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import methods from './desktop-methods.json';
 import type { AgentBackend } from './agent-types';
 import type { BrowserBackend } from './browser-types';
+import type { AutoTypeBackend } from './autotype-types';
 import type { IconBackend } from './icon-types';
 import type { LinksBackend } from './links-types';
 import type { SecurityKeyBackend } from './securitykey-types';
@@ -142,8 +143,18 @@ const agentCases: [keyof AgentBackend, string, unknown[]][] = [
   ['answer', 'AnswerAgentRequest', ['r', 'approve']],
 ];
 
+/** The AutoTypeBackend methods (spec/25). */
+const autoTypeCases: [keyof AutoTypeBackend, string, unknown[]][] = [
+  ['getStatus', 'GetAutoType', []],
+  ['setEnabled', 'SetAutoTypeEnabled', [true]],
+  ['getItem', 'GetItemAutoType', ['i']],
+  ['setItem', 'SetItemAutoType', ['i', '{PASSWORD}']],
+  ['run', 'AutoType', ['i']],
+  ['cancel', 'CancelAutoType', []],
+];
+
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases].flatMap((list) =>
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -156,6 +167,13 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const agents = new WailsBackend(bound, noEvents).agents as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(agents[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(autoTypeCases)('autoType.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const autoType = new WailsBackend(bound, noEvents).autoType as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(autoType[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

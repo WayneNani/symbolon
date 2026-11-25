@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/autotype"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -60,6 +61,11 @@ var codeMap = []struct {
 	code Code
 }{
 	{errNoDevice, CodeNotFound},
+	{autotype.ErrSyntax, CodeInvalid},
+	{autotype.ErrMissing, CodeNotFound},
+	{autotype.ErrValue, CodeInvalid},
+	{autotype.ErrDenied, CodeCancelled},
+	{autotype.ErrUnavailable, CodeUnavailable},
 	{keystore.ErrCancelled, CodeCancelled},
 	{context.Canceled, CodeCancelled},
 	{keystore.ErrUnavailable, CodeUnavailable},

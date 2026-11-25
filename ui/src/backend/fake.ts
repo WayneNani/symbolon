@@ -1,5 +1,7 @@
 import { FakeBrowser } from './fake-browser';
+import { FakeAutoType } from './fake-autotype';
 import { FakeIcons } from './fake-icons';
+import type { AutoTypeReason } from './autotype-types';
 import { FakeSsh } from './fake-ssh';
 import { FakeAgents } from './fake-agents';
 import type { AgentApproval } from './agent-types';
@@ -77,6 +79,8 @@ export interface FakeOptions {
   securityKey?: 'available' | 'enrolled';
   /** Agent approvals (AgentBackend, spec/23 §5): the open requests; false leaves it out. Default none open. */
   agents?: AgentApproval[] | false;
+  /** Auto-Type (AutoTypeBackend, spec/25), switched off; false leaves it out, a reason makes it unavailable. Default true. */
+  autoType?: boolean | AutoTypeReason;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -119,6 +123,8 @@ export class FakeBackend implements VaultBackend {
   readonly securityKey: FakeSecurityKey | undefined;
   /** Agent approvals, unless the options leave them out. */
   readonly agents: FakeAgents | undefined;
+  /** Auto-Type, off, unless the options leave it out. */
+  readonly autoType: FakeAutoType | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -171,6 +177,14 @@ export class FakeBackend implements VaultBackend {
             () => {
               this.setState('unlocked');
             },
+          );
+    this.autoType =
+      options.autoType === false
+        ? undefined
+        : new FakeAutoType(
+            () => this.state === 'locked',
+            (itemId) => this.live().some((item) => item.detail.id === itemId),
+            typeof options.autoType === 'string' ? options.autoType : '',
           );
     this.settings =
       options.settings === false

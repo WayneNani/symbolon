@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/autotype"
 	"github.com/WayneNani/symbolon/core/browserext"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/health"
@@ -73,6 +74,9 @@ type Config struct {
 	// SecurityKeys opens the connected FIDO2 security keys for the security-key unlock (07 KS-9; hidraw.System on
 	// Linux); nil means the app offers none.
 	SecurityKeys ctap.Opener
+	// AutoType types into other programs (spec/25, the desktop's RemoteDesktop portal and window); nil means the app
+	// offers no Auto-Type.
+	AutoType AutoTyper
 	// Storage is the key storage the device registers (DV-2): logs.StorageHardware when the key store keeps the
 	// platform secret behind a hardware key with user authentication (Android Keystore, 07 §2.5), else ""
 	// (logs.StorageSoftware).
@@ -98,6 +102,7 @@ type App struct {
 	secrets    *browserext.Limiter
 	// decidedAgents are the agent requests this app decided while it runs (agents.go, OI-240).
 	decidedAgents map[logs.ID]bool
+	typing        typingHost // Auto-Type (autotype.go)
 }
 
 // secretWindows bound the secrets that leave Go on a call of the UI: revealed and copied values, revealed diff and
@@ -178,6 +183,7 @@ func (a *App) lockLocked() bool {
 	}
 	a.agentLockLocked()
 	a.browserLockLocked()
+	a.stopAutoTypeLocked(autotype.ReasonLocked)
 	a.s.wipe()
 	a.s = nil
 	return true
@@ -338,6 +344,9 @@ func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, co
 		return nil, err
 	}
 	if err := s.loadSettings(); err != nil {
+		return nil, err
+	}
+	if err := s.loadAutoType(); err != nil {
 		return nil, err
 	}
 	a.applySettings(s.settings)

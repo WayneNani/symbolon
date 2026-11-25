@@ -63,7 +63,8 @@ func run() int {
 	rt := &runtimeShell{}
 	app := vaultapp.New(vaultapp.Config{Dir: dir, Store: keyStore(dir), Net: vaultapp.NewClientConnector(nil),
 		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: "linux",
-		AgentSocket: agentSocket(), OnSSH: rt.emitSSH, Breach: pwned.New(nil, nil), SecurityKeys: hidraw.System})
+		AgentSocket: agentSocket(), OnSSH: rt.emitSSH, Breach: pwned.New(nil, nil), SecurityKeys: hidraw.System,
+		AutoType: newAutoTyper(rt)})
 	serveBrowser(app, rt)
 	err = wails.Run(&options.App{
 		Title:     "Symbolon",

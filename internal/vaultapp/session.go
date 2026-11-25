@@ -72,6 +72,7 @@ type session struct {
 	iconsRefreshed time.Time
 	reanchor       bool           // a resumed rotation waits for its re-anchoring (devices.go)
 	settings       Settings       // the device-local settings (settings.go)
+	autoType       autoTypeState  // the Auto-Type switch and sequences (autotype.go)
 	breach         *health.Report // the report with the breach check, until the index changes
 	// shown holds, per org, the proposals the last admin view showed (their relay payloads): only those are approved.
 	shown map[logs.ID]map[logs.ID][]byte

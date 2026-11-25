@@ -25,6 +25,7 @@
  */
 
 import type { BrowserBackend } from './browser-types';
+import type { AutoTypeBackend } from './autotype-types';
 import type { IconBackend } from './icon-types';
 import type { LinksBackend } from './links-types';
 import type { SecurityKeyBackend } from './securitykey-types';
@@ -514,6 +515,8 @@ export interface VaultBackend {
   readonly securityKey?: SecurityKeyBackend | undefined;
   /** Approval per use for AI agents (agent-types.ts, spec/23 §5). Optional like `ssh`. */
   readonly agents?: AgentBackend | undefined;
+  /** Auto-Type into other programs (autotype-types.ts, spec/25). Optional like `ssh`. */
+  readonly autoType?: AutoTypeBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */

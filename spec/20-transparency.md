@@ -88,9 +88,13 @@ long-lived signing key to manage, store and rotate. Detection rests on witnesses
   §2.1.2). The tree head is computed from the frontier. A failure of the leaf append fails the entry append.
 - TL-12 (public API, no session): `GetTreeHead` (the caller names the origin it expects; another one is refused)
   returns `size`, `root` and the stored co-signatures, each with the size and root it signs;
-  `GetConsistencyProof(from, to)` with `0 < from ≤ to ≤ size` returns the proof; `AddCosignature` stores a
-  co-signature. These three serve witnesses; they never return leaves, tags or entry hashes (TP4). Rate limited like
-  every public call.
+  `GetConsistencyProof(from, to)` with `0 < from ≤ to ≤ size` returns the proof (anything else is
+  `INVALID_ARGUMENT`: the empty tree needs no proof); `AddCosignature` stores a co-signature. These three serve
+  witnesses; they never return leaves, tags or entry hashes (TP4). Rate limited like every public call. The work of a
+  call does not grow with the tree: each API process keeps the root of every perfect subtree (`tlog.Tree`, about
+  64 bytes per leaf), extends it from the database only by the leaves appended since its last call, checks it
+  against the head's root (and rebuilds it once if a restored database does not match), and computes a proof or a
+  root at an older size from O(log² n) of those nodes.
 - TL-13 (leaves, session): `GetTreeLeaves(start, end)` returns the encoded `Leaf` values with `start ≤ index < end`, at
   most 1024 per call, to a signed-in session of an account's own authority with the `account.read` privilege (row
   level security: `app.current_account_id()` set and `app.may('account.read')`). A machine session has no account in

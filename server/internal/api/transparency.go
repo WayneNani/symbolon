@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"connectrpc.com/connect"
 
@@ -37,17 +38,67 @@ func (s transparencyServer) head(ctx context.Context) (uint64, tlog.Hash, error)
 	return f.Size(), f.Root(), nil
 }
 
-// leafHashes returns the hashes of the first n leaves.
-func (s transparencyServer) leafHashes(ctx context.Context, n uint64) ([]tlog.Hash, error) {
-	rows, err := s.st.TreeLeafHashes(ctx, int64(n)) //nolint:gosec // G115: n is at most the tree size
+// leafSource returns the leaf hashes with from ≤ index < upto in order (store.Store.TreeLeafHashes).
+type leafSource func(ctx context.Context, from, upto int64) ([][]byte, error)
+
+// treeCache is this API process's copy of the tree with every perfect subtree's root (tlog.Tree). It is extended
+// from the database's leaf hashes only when the tree grew, so that a public proof or root at any size costs
+// O(log² n) hashes instead of reading and hashing every leaf per anonymous request (TL-12). It holds about 64 bytes
+// per leaf. Nothing it serves is trusted by clients or witnesses: they verify every proof.
+type treeCache struct {
+	mu     sync.Mutex
+	tree   tlog.Tree
+	leaves leafSource
+}
+
+// errTreeMismatch: the database's leaves do not produce the root of its frontier.
+var errTreeMismatch = errors.New("transparency: leaf hashes do not match the tree head")
+
+// with brings the cache to the database's tree of size leaves with root and runs fn on it under the lock. A cache
+// that does not produce that root (the database was restored from a backup and grew again) is rebuilt once.
+func (c *treeCache) with(ctx context.Context, size uint64, root tlog.Hash, fn func(t *tlog.Tree) error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.reach(ctx, size); err != nil {
+		return err
+	}
+	if !c.matches(size, root) {
+		c.tree = tlog.Tree{}
+		if err := c.reach(ctx, size); err != nil {
+			return err
+		}
+		if !c.matches(size, root) {
+			return errTreeMismatch
+		}
+	}
+	return fn(&c.tree)
+}
+
+// reach appends the leaf hashes the cache lacks up to size (another request may have extended it further).
+func (c *treeCache) reach(ctx context.Context, size uint64) error {
+	from := c.tree.Size()
+	if from >= size {
+		return nil
+	}
+	rows, err := c.leaves(ctx, int64(from), int64(size)) //nolint:gosec // G115: sizes of the database's tree
 	if err != nil {
-		return nil, err
+		return err
 	}
-	out := make([]tlog.Hash, len(rows))
-	for i, r := range rows {
-		copy(out[i][:], r)
+	for _, r := range rows {
+		var h tlog.Hash
+		copy(h[:], r)
+		c.tree.Append(h)
 	}
-	return out, nil
+	return nil
+}
+
+// matches reports whether the cache's root at size is root (false if it does not reach size).
+func (c *treeCache) matches(size uint64, root tlog.Hash) bool {
+	r, err := c.tree.Root(size)
+	if err != nil {
+		return false
+	}
+	return r == root
 }
 
 func (s transparencyServer) GetTreeHead(ctx context.Context, req *connect.Request[symbolonv1.GetTreeHeadRequest]) (*connect.Response[symbolonv1.GetTreeHeadResponse], error) {
@@ -83,23 +134,32 @@ func (s transparencyServer) allowed(kid []byte) bool {
 	return false
 }
 
+// GetConsistencyProof serves the proof for 0 < from ≤ to ≤ size (TL-12) from the tree cache: O(log² n) hashes per
+// request; the database is read only for leaves appended since the last request.
 func (s transparencyServer) GetConsistencyProof(ctx context.Context, req *connect.Request[symbolonv1.GetConsistencyProofRequest]) (*connect.Response[symbolonv1.GetConsistencyProofResponse], error) {
 	from, to := req.Msg.GetFrom(), req.Msg.GetTo()
-	size, _, err := s.head(ctx)
+	if from == 0 { // also refused by the request's validation; the empty tree needs no proof
+		return nil, errBadTree
+	}
+	if from > to {
+		return nil, errBadTree
+	}
+	size, root, err := s.head(ctx)
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
 	if to > size {
 		return nil, errBadTree
 	}
-	if from > to {
-		return nil, errBadTree
-	}
-	hs, err := s.leafHashes(ctx, to)
+	var p []tlog.Hash
+	err = s.tree.with(ctx, size, root, func(t *tlog.Tree) error {
+		var perr error
+		p, perr = t.ConsistencyProof(from, to) // 0 < from <= to <= size (checked)
+		return perr
+	})
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	p, _ := tlog.ConsistencyProof(hs, from) // 0 < from <= to = len(hs) (validated)
 	out := &symbolonv1.GetConsistencyProofResponse{}
 	for _, h := range p {
 		out.Proof = append(out.Proof, h[:])
@@ -122,18 +182,23 @@ func (s transparencyServer) AddCosignature(ctx context.Context, req *connect.Req
 	if !s.allowed(kid[:]) {
 		return nil, errBadTree
 	}
-	size, _, err := s.head(ctx)
+	size, head, err := s.head(ctx)
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
 	if in.GetSize() > size {
 		return nil, errBadTree
 	}
-	hs, err := s.leafHashes(ctx, in.GetSize())
+	var at tlog.Hash
+	err = s.tree.with(ctx, size, head, func(t *tlog.Tree) error {
+		var rerr error
+		at, rerr = t.Root(in.GetSize()) // <= size (checked)
+		return rerr
+	})
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	if tlog.Root(hs) != root {
+	if at != root {
 		return nil, errBadTree
 	}
 	stored, err := s.st.PutTreeCosignature(ctx, storeCosig(kid, in), int64(c.Time)) //nolint:gosec // G115: a witness's clock

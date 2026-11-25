@@ -387,6 +387,11 @@ The proof verifiers have no length check of their own: they stop at `sn = 0` aft
 - tlog/view.go:183 #514 ROR `len(Conflicts) < MaxConflicts` → `!=`: the list never grows beyond the cap.
 - tlog/view.go:186 #517 ROR `l.Seq > n` → `l.Seq >= n` (`add`): `l.Seq == n` returned before.
 - tlog/view.go:313 #596 ROR `len(validated) < len(logged)` → `!=` (`Covers`): the longer case returned before.
+- tlog/tree.go `(*Tree).Append` ROR `l == len(t.levels)` → `<=` and `>=` (second review, TL-12 tree cache): the loop
+  adds one level per step, so `l` never passes the number of levels; `<=` only adds empty levels above the
+  highest, which no lookup reaches.
+- tlog/tree.go `(*Tree).Append` ROR `i%2 == 0` → `<= 0`: the remainder of an index is 0 or 1.
+- tlog/tree.go `(*Tree).mth` ROR `OnesCount64(n) == 1` → `<= 1`: `n ≥ 1` on every call, so the count is at least 1.
 
 ### core/sync, transparency (AP 4.2, `-diff main`, ids of 2026-11-24)
 

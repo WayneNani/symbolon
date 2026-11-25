@@ -3,6 +3,7 @@ package tlog
 import (
 	"encoding/hex"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -345,5 +346,44 @@ func TestLongProofs(t *testing.T) {
 	}
 	if err := VerifyConsistency(3, 1<<63, Hash{}, Hash{}, huge); !errors.Is(err, ErrProof) {
 		t.Fatal("consistency")
+	}
+}
+
+// TestTree: a tree built leaf by leaf yields, at every size up to its own, the roots and consistency proofs that
+// the leaves themselves yield; sizes beyond it are ErrProof.
+func TestTree(t *testing.T) {
+	lh := leafHashes(inputs(41))
+	var tr Tree
+	for n := 0; n <= len(lh); n++ {
+		if tr.Size() != uint64(n) {
+			t.Fatalf("size %d, want %d", tr.Size(), n)
+		}
+		for k := 0; k <= n; k++ {
+			if r, err := tr.Root(uint64(k)); err != nil || r != Root(lh[:k]) {
+				t.Fatalf("root at %d of %d: %v", k, n, err)
+			}
+			for m := 0; m <= k; m++ {
+				got, err := tr.ConsistencyProof(uint64(m), uint64(k))
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, _ := ConsistencyProof(lh[:k], uint64(m))
+				if !slices.Equal(got, want) {
+					t.Fatalf("proof %d → %d of %d", m, k, n)
+				}
+			}
+		}
+		if _, err := tr.Root(uint64(n + 1)); !errors.Is(err, ErrProof) {
+			t.Fatal("root beyond the tree")
+		}
+		if _, err := tr.ConsistencyProof(1, uint64(n+1)); !errors.Is(err, ErrProof) {
+			t.Fatal("proof beyond the tree")
+		}
+		if n < len(lh) {
+			tr.Append(lh[n])
+		}
+	}
+	if _, err := tr.ConsistencyProof(5, 4); !errors.Is(err, ErrProof) {
+		t.Fatal("old size beyond the new one")
 	}
 }

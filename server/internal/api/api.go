@@ -76,6 +76,7 @@ type server struct {
 	pushOrigins []string
 	mail        bool
 	witnesses   []crypto.Kid
+	tree        *treeCache
 	idp         IdPIssuers
 	now         func() time.Time
 }
@@ -93,6 +94,7 @@ const (
 func NewHandler(cfg Config) http.Handler {
 	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments,
 		pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, witnesses: cfg.Witnesses, idp: cfg.IdP, now: cfg.Now}
+	s.tree = &treeCache{leaves: s.st.TreeLeafHashes}
 	if s.now == nil {
 		s.now = time.Now
 	}

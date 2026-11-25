@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect"
 
 	v1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
@@ -271,5 +272,91 @@ func TestIdField(t *testing.T) {
 	org, vault := scope(&v1.LinkVaultOrgRequest{OrgId: []byte{1}, VaultId: []byte{2}})
 	if org[0] != 1 || vault[0] != 2 {
 		t.Fatal(org, vault)
+	}
+}
+
+// TestTreeCache (TL-12): the tree cache reads the database's leaf hashes only for leaves it lacks, serves smaller
+// sizes from what it holds, rebuilds once when its root does not match the database's head (a restored database)
+// and fails when the leaves still do not produce it.
+func TestTreeCache(t *testing.T) {
+	ctx := context.Background()
+	hashes := func(n int, salt byte) [][]byte {
+		var out [][]byte
+		for i := range n {
+			h := tlog.LeafHash([]byte{salt, byte(i)})
+			out = append(out, h[:])
+		}
+		return out
+	}
+	root := func(raw [][]byte, n int) tlog.Hash {
+		hs := make([]tlog.Hash, n)
+		for i := range hs {
+			copy(hs[i][:], raw[i])
+		}
+		return tlog.Root(hs)
+	}
+	db := hashes(9, 1)
+	var reads [][2]int64
+	var fail error
+	c := &treeCache{leaves: func(_ context.Context, from, upto int64) ([][]byte, error) {
+		reads = append(reads, [2]int64{from, upto})
+		return db[from:upto], fail
+	}}
+	proof := func(size, from, to uint64, r tlog.Hash) ([]tlog.Hash, error) {
+		var p []tlog.Hash
+		err := c.with(ctx, size, r, func(t *tlog.Tree) error {
+			var perr error
+			p, perr = t.ConsistencyProof(from, to)
+			return perr
+		})
+		return p, err
+	}
+	p, err := proof(5, 2, 5, root(db, 5))
+	if err != nil || len(reads) != 1 || reads[0] != [2]int64{0, 5} {
+		t.Fatalf("first proof: %v, reads %v", err, reads)
+	}
+	if err := tlog.VerifyConsistency(2, 5, root(db, 2), root(db, 5), p); err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []uint64{5, 3} { // the same and a smaller size (another request extended the cache)
+		if _, err := proof(size, 1, size, root(db, int(size))); err != nil || len(reads) != 1 {
+			t.Fatalf("size %d: %v, reads %v", size, err, reads)
+		}
+	}
+	if _, err := proof(9, 5, 9, root(db, 9)); err != nil || len(reads) != 2 || reads[1] != [2]int64{5, 9} {
+		t.Fatalf("grown tree: %v, reads %v", err, reads)
+	}
+	// A restored database with other leaves: rebuilt from the first leaf.
+	db = hashes(9, 2)
+	if _, err := proof(4, 1, 4, root(db, 4)); err != nil || len(reads) != 3 || reads[2] != [2]int64{0, 4} {
+		t.Fatalf("restored database: %v, reads %v", err, reads)
+	}
+	// Leaves that do not produce the head, and failing reads.
+	if _, err := proof(4, 1, 4, tlog.Hash{1}); !errors.Is(err, errTreeMismatch) {
+		t.Fatalf("mismatch: %v", err)
+	}
+	fail = errors.New("boom")
+	if _, err := proof(4, 1, 4, tlog.Hash{1}); !errors.Is(err, fail) {
+		t.Fatalf("failing read on the rebuild: %v", err)
+	}
+	c = &treeCache{leaves: c.leaves}
+	if _, err := proof(4, 1, 4, root(db, 4)); !errors.Is(err, fail) {
+		t.Fatalf("failing read: %v", err)
+	}
+	// A read that returns fewer leaves than the head counts does not reach its size.
+	c = &treeCache{leaves: func(_ context.Context, from, upto int64) ([][]byte, error) { return db[from : upto-1], nil }}
+	if _, err := proof(4, 1, 4, root(db, 4)); !errors.Is(err, errTreeMismatch) {
+		t.Fatalf("short read: %v", err)
+	}
+}
+
+// TestConsistencyProofBounds: the handler refuses from = 0 and from > to before it reads the database (the request's
+// validation refuses from = 0 as well).
+func TestConsistencyProofBounds(t *testing.T) {
+	s := transparencyServer{&server{}}
+	for _, r := range []*v1.GetConsistencyProofRequest{{From: 0, To: 1}, {From: 3, To: 2}} {
+		if _, err := s.GetConsistencyProof(context.Background(), connect.NewRequest(r)); !errors.Is(err, errBadTree) {
+			t.Errorf("%+v: %v", r, err)
+		}
 	}
 }

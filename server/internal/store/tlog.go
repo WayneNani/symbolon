@@ -19,12 +19,13 @@ func (s *Store) TreeHead(ctx context.Context) (size int64, frontier [][]byte, er
 	return size, frontier, err
 }
 
-// TreeLeafHashes returns the leaf hashes of the first n leaves in order (public, for proofs and roots).
-func (s *Store) TreeLeafHashes(ctx context.Context, n int64) ([][]byte, error) {
+// TreeLeafHashes returns the leaf hashes with from ≤ index < upto in order (public, for proofs and roots).
+func (s *Store) TreeLeafHashes(ctx context.Context, from, upto int64) ([][]byte, error) {
 	var out [][]byte
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
 		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
-		rows, _ := tx.Query(ctx, "select * from app.tlog_leaf_hashes($1)", n)
+		rows, _ := tx.Query(ctx, "select h from app.tlog_leaf_hashes($2) with ordinality as l(h, i) where i > $1 order by i",
+			from, upto)
 		var err error
 		out, err = pgx.CollectRows(rows, pgx.RowTo[[]byte])
 		return err

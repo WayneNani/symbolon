@@ -28,9 +28,15 @@ func (w *world) treeOf() []tlog.Hash {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	raw, err := w.st.TreeLeafHashes(w.ctx, size)
+	raw, err := w.st.TreeLeafHashes(w.ctx, 0, size)
 	if err != nil {
 		w.t.Fatal(err)
+	}
+	if size > 1 { // a range from an index on
+		tail, err := w.st.TreeLeafHashes(w.ctx, 1, size)
+		if err != nil || len(tail) != len(raw)-1 || string(tail[0]) != string(raw[1]) {
+			w.t.Fatalf("leaf hashes from 1: %d %v", len(tail), err)
+		}
 	}
 	hs := make([]tlog.Hash, len(raw))
 	for i, r := range raw {

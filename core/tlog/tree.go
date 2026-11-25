@@ -101,27 +101,97 @@ func ConsistencyProof(leaves []Hash, m uint64) ([]Hash, error) {
 	if m == 0 {
 		return nil, nil
 	}
-	return subproof(m, leaves, true), nil
+	return subproof(m, 0, n, true, func(start, k uint64) Hash { return mth(leaves[start : start+k]) }), nil
 }
 
-func subproof(m uint64, d []Hash, whole bool) []Hash {
-	n := uint64(len(d))
+// subproof is SUBPROOF(m, D[start:start+n], whole) of RFC 9162 §2.1.4.1; hash returns MTH of the n leaves from start.
+func subproof(m, start, n uint64, whole bool, hash func(start, n uint64) Hash) []Hash {
 	if m == n {
-		return complete(d, whole)
+		return complete(start, n, whole, hash)
 	}
 	k := split(n)
 	if m <= k {
-		return append(subproof(m, d[:k], whole), mth(d[k:]))
+		return append(subproof(m, start, k, whole, hash), hash(start+k, n-k))
 	}
-	return append(subproof(m-k, d[k:], false), mth(d[:k]))
+	return append(subproof(m-k, start+k, n-k, false, hash), hash(start, k))
 }
 
 // complete ends a subproof at a subtree that equals the old tree's part: the old root itself needs no hash.
-func complete(d []Hash, whole bool) []Hash {
+func complete(start, n uint64, whole bool, hash func(start, n uint64) Hash) []Hash {
 	if whole {
 		return nil
 	}
-	return []Hash{mth(d)}
+	return []Hash{hash(start, n)}
+}
+
+// Tree is a tree whose leaves are appended, with the root of every perfect subtree kept: levels[l][i] is the root
+// of the leaves i·2^l ≤ index < (i+1)·2^l. The root and consistency proofs of every size up to its own come from
+// O(log² n) stored nodes instead of the leaves (the server's public proof API, TL-12). It keeps about two hashes per
+// leaf.
+type Tree struct {
+	levels [][]Hash
+}
+
+// Size returns the number of leaves.
+func (t *Tree) Size() uint64 {
+	if len(t.levels) == 0 {
+		return 0
+	}
+	return uint64(len(t.levels[0]))
+}
+
+// Append adds a leaf hash and the perfect subtrees it completes.
+func (t *Tree) Append(leaf Hash) {
+	node := leaf
+	for l := 0; ; l++ {
+		if l == len(t.levels) {
+			t.levels = append(t.levels, nil)
+		}
+		t.levels[l] = append(t.levels[l], node)
+		i := len(t.levels[l]) - 1
+		if i%2 == 0 {
+			return
+		}
+		node = NodeHash(t.levels[l][i-1], node)
+	}
+}
+
+// Root returns the root of the tree of the first n leaves (ErrProof beyond the tree).
+func (t *Tree) Root(n uint64) (Hash, error) {
+	if n > t.Size() {
+		return Hash{}, ErrProof
+	}
+	if n == 0 {
+		return EmptyRoot(), nil
+	}
+	return t.mth(0, n), nil
+}
+
+// ConsistencyProof returns the consistency proof from the tree of the first m leaves to the tree of the first n, as
+// the function of the same name over those n leaves (ErrProof for m > n or n beyond the tree).
+func (t *Tree) ConsistencyProof(m, n uint64) ([]Hash, error) {
+	if n > t.Size() {
+		return nil, ErrProof
+	}
+	if m > n {
+		return nil, ErrProof
+	}
+	if m == 0 {
+		return nil, nil
+	}
+	return subproof(m, 0, n, true, t.mth), nil
+}
+
+// mth is MTH of the n ≥ 1 leaves from start. The callers split [0, size) as RFC 9162 does, so start is a multiple
+// of the smallest power of two ≥ n: a perfect range is a stored node, any other splits into a stored left part and a
+// smaller right one.
+func (t *Tree) mth(start, n uint64) Hash {
+	if bits.OnesCount64(n) == 1 {
+		l := bits.TrailingZeros64(n)
+		return t.levels[l][start>>l]
+	}
+	k := split(n)
+	return NodeHash(t.mth(start, k), t.mth(start+k, n-k))
 }
 
 // VerifyInclusion verifies an inclusion proof of the leaf hash at index in the tree of size leaves with the given

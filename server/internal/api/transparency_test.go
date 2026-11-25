@@ -170,18 +170,24 @@ func TestTransparencyStorageFailures(t *testing.T) {
 			return err
 		},
 	}
+	// The leaf hashes of proofs and co-signature checks are read only for leaves the server's tree cache lacks: the
+	// tree grows before their failure.
 	for _, tc := range []struct {
 		table, role string
 		calls       []string
+		grow        bool
 	}{
-		{"tlog_tree", "app_owner", []string{"head", "proof", "cosign", "leaves"}},
-		{"tlog_cosignatures", "app_owner", []string{"head", "cosign"}},
-		{"tlog_leaves", "app_owner", []string{"proof", "cosign"}},
-		{"tlog_leaves", "app_rw", []string{"leaves"}},
+		{"tlog_tree", "app_owner", []string{"head", "proof", "cosign", "leaves"}, false},
+		{"tlog_cosignatures", "app_owner", []string{"head", "cosign"}, false},
+		{"tlog_leaves", "app_owner", []string{"proof", "cosign"}, true},
+		{"tlog_leaves", "app_rw", []string{"leaves"}, false},
 	} {
 		for _, name := range tc.calls {
 			if err := calls[name](); err != nil {
 				t.Fatalf("%s before the failure: %v", name, err)
+			}
+			if tc.grow {
+				e.signUp("grow-" + name)
 			}
 			restore := e.sabotage(tc.table, tc.role)
 			expect(t, tc.table+" "+name, calls[name](), connect.CodeInternal)

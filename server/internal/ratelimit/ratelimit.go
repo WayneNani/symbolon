@@ -36,8 +36,10 @@ func New(perSecond float64, burst int) *Limiter {
 	return &Limiter{buckets: map[string]*bucket{}, rate: perSecond, burst: float64(burst), now: time.Now}
 }
 
-// Allow takes one token for key and reports whether one was available.
+// Allow takes one token for the client address key and reports whether one was available. An IPv6 address takes
+// it from the bucket of its /64 (bucketKey).
 func (l *Limiter) Allow(key string) bool {
+	key = bucketKey(key)
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -61,6 +63,22 @@ func (l *Limiter) Allow(key string) bool {
 	}
 	b.tokens--
 	return true
+}
+
+// bucketKey is the bucket of a client address. An IPv6 address shares one bucket with its /64: a single host or
+// customer usually holds a whole /64 and could otherwise spread its requests over 2^64 buckets (OI-39). IPv4
+// addresses (IPv4-mapped ones unmapped) and keys that are no address are used as they are.
+func bucketKey(key string) string {
+	a, err := netip.ParseAddr(key)
+	if err != nil {
+		return key
+	}
+	a = a.Unmap()
+	if a.Is4() {
+		return a.String()
+	}
+	p, _ := a.Prefix(64) // cannot fail: 64 is within the bit length of an IPv6 address; drops a zone
+	return p.String()
 }
 
 type ipKey struct{}

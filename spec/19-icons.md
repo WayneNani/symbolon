@@ -167,7 +167,8 @@ icons in the CLI (none) and, for now, in the browser extension and the mobile ap
   (hosts not done by then are answered as "no icon" and not cached). The service accepts at most 32 concurrent
   requests and answers more with `503`.
 - IC-26 (rate limit): per client address at most 30 requests per minute (burst 10), kept in memory only as a token
-  bucket per address and forgotten after 10 minutes without requests; `429` beyond. Behind a reverse proxy the
+  bucket per address (an IPv6 address shares the bucket of its /64) and forgotten after 10 minutes without
+  requests; `429` beyond. Behind a reverse proxy the
   client address comes from `X-Forwarded-For` only when the TCP peer is a configured trusted proxy (as the server).
 - IC-27 (images): the type is taken from the first bytes, never from `Content-Type` or the URL: the PNG signature
   or the ICO header (`00 00 01 00`). Everything else — SVG, HTML, GIF, JPEG, WebP, BMP files, cursors — is no icon.

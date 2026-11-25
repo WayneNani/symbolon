@@ -25,7 +25,7 @@ image has no shell).
 | `internal/api` | Connect handlers; `NewHandler` is the only way to mount them (rate limit → privilege → validation) |
 | `internal/auth` | sessions, request proofs, sign-in messages, WebAuthn (RP ID `symbolon.tools`), privilege interceptor |
 | `internal/store` | the only database access (depguard); RLS identity per transaction; typed errors |
-| `internal/ratelimit` | token buckets per client address, trusted-proxy handling |
+| `internal/ratelimit` | token buckets per client address (IPv6: per /64), trusted-proxy handling |
 | `internal/telemetry` | request ids, access log, redacting logger (no OpenTelemetry yet) |
 | `internal/admin` | logic of `symbolon-admin` |
 | `internal/testdb` | fresh migrated database per test; skips without `SYMBOLON_TEST_DATABASE_URL` |
@@ -362,7 +362,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 - **Machine registration is a client claim** like authority registration: the server cannot check the fingerprint
   comparison (MA-1); machines check their grants against the vault log.
 - **Denial of service by design limits (OI-39):** anyone who knows an account id can occupy its 32 open sign-in
-  challenges, its 8 open pairings, its 8 open machine requests and its 10 recovery fetches per hour. Per-address limits mitigate; a per-account
+  challenges, its 8 open pairings, its 8 open machine requests and its 10 recovery fetches per hour. Per-address limits mitigate (an IPv6 address counts with its whole /64); a per-account
   limit that cannot be exhausted by others needs a different design (proof of work, or pairing ids that only the
   device can register).
 - **Not yet built:** OpenTelemetry, server-sent events for new heads (SY-2), step-up for authority changes

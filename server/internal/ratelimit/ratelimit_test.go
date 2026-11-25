@@ -53,6 +53,37 @@ func TestSweepKeepsActiveBuckets(t *testing.T) {
 	}
 }
 
+// TestBucketKey: an IPv6 client shares one bucket with its /64 (OI-39); IPv4, IPv4-mapped IPv6 and other keys keep
+// their own.
+func TestBucketKey(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"198.51.100.7", "198.51.100.7"},
+		{"::ffff:198.51.100.7", "198.51.100.7"},
+		{"2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"},
+		{"2001:db8:1:2::", "2001:db8:1:2::/64"},
+		{"fe80::1%eth0", "fe80::/64"},
+		{"not-an-ip", "not-an-ip"},
+		{"", ""},
+	} {
+		if got := bucketKey(tc.in); got != tc.want {
+			t.Errorf("bucketKey(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	now := time.Unix(1000, 0)
+	l := New(0, 1)
+	l.now = func() time.Time { return now }
+	if !l.Allow("2001:db8:1:2::a") {
+		t.Fatal("first request refused")
+	}
+	if l.Allow("2001:db8:1:2:ffff::b") {
+		t.Error("another address of the same /64 got its own bucket")
+	}
+	if !l.Allow("2001:db8:1:3::a") {
+		t.Error("the next /64 shares the bucket")
+	}
+}
+
 func TestClientIP(t *testing.T) {
 	trusted, err := ParsePrefixes("10.0.0.0/8, 192.0.2.1")
 	if err != nil {

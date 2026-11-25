@@ -163,7 +163,7 @@ and FORCE (migration 00007).
   owner's list shows recent history only.
 - SL-14 (revocation): the owner's `RevokeShareLink` deletes blob and verifier at once and marks the share revoked.
   An honest server never serves it again; a malicious server could keep a copy (§1).
-- SL-15 (rate limits): `OpenShareLink` (and `SendShareLinkCode`) is limited per client address (10 at once, then one per 6 s) in addition to
+- SL-15 (rate limits): `OpenShareLink` (and `SendShareLinkCode`) is limited per client address (an IPv6 address counts with its /64; 10 at once, then one per 6 s) in addition to
   the general public limit; the per-share counter of SL-12 is the bound that matters for password guessing.
 - SL-16 (logging and audit): the server never logs share ids, access values, verifiers, meta or blobs; application
   logs carry only the RPC name and the result code. Connect requests carry the id in the body, not in the path.

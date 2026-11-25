@@ -176,15 +176,44 @@ func (s *Session) resume(ctx context.Context, j *Journal) error {
 	return s.ClearJournal()
 }
 
-// SettleJournal finishes a journal found at startup (applied: resume; the caller re-anchors after its refresh) or
-// drops one that does not apply.
+// SettleJournal finishes a journal found at startup (applied: resume; the caller re-anchors after its refresh). One
+// that does not apply is dropped only when the served account log (the device's) proves that its rotation can never
+// reach it: another entry at a journalled position. A log that does not reach the journalled entries (a rollback, a
+// lagging replica) or holds them while the journal's state did not restore keeps the journal for a later run:
+// dropping it would lose the new AK once the rotation is served again (RB-4). Entries that do not decode are an error.
 func (s *Session) SettleJournal(ctx context.Context, j *Journal, applied bool) error {
 	if applied {
 		s.Notice("an interrupted rotation is completed")
 		return s.resume(ctx, j)
 	}
-	if j != nil {
-		return s.ClearJournal()
+	if j == nil {
+		return nil
 	}
-	return nil
+	entries, err := DecodeEntries(j.Account)
+	if err != nil {
+		return err
+	}
+	if !superseded(s.D.Log(), entries) {
+		s.Notice("an interrupted rotation is not on the server's account log; the journal is kept for the next run")
+		return nil
+	}
+	return s.ClearJournal()
+}
+
+// superseded reports whether a log holds another entry than a journalled one at its position (no journalled entries:
+// nothing to keep). The first position the log does not reach, or the end of the journalled entries, means no.
+func superseded(l *logs.AccountLog, journalled []*logs.Entry) bool {
+	if len(journalled) == 0 {
+		return true
+	}
+	for _, e := range journalled {
+		served, ok := l.Entry(e.Seq)
+		if !ok {
+			return false
+		}
+		if served.Hash() != e.Hash() {
+			return true
+		}
+	}
+	return false
 }

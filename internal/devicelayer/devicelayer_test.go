@@ -429,6 +429,62 @@ func TestJournal(t *testing.T) {
 	must(t, s.SettleJournal(w.ctx, nil, false))
 }
 
+// TestJournalKept (RB-4): a journal whose rotation the served account log does not show (a rollback, a lagging
+// replica) is kept for a later run, which would otherwise lose the new AK when the rotation reappears; only a served
+// log that holds another entry at a journalled position drops it.
+func TestJournalKept(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	saved := w.d.Saved()
+	out, _ := w.removal()
+	must(t, s.WriteJournal(out))
+	j, err := LoadJournal(w.files)
+	must(t, err)
+	// The server serves the log without the rotation.
+	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
+	must(t, err)
+	entries, err := DecodeEntries(raw)
+	must(t, err)
+	l, err := logs.ReplayAccount(w.d.Log().Account(), entries)
+	must(t, err)
+	open := func(sealed []byte) (*account.Saved, error) {
+		return account.DecodeSaved(bytes.TrimPrefix(sealed, []byte("sealed:")))
+	}
+	d, applied, err := RestoreWithJournal(l, saved, j, w.opts(), open)
+	must(t, err)
+	if applied {
+		t.Fatal("a journal applied without its rotation")
+	}
+	w.d, w.eng = d, w.open(d)
+	s = w.session()
+	must(t, s.SettleJournal(w.ctx, j, false))
+	if j, _ := LoadJournal(w.files); j == nil {
+		t.Fatal("the journal of a rotation the server may still show was dropped")
+	}
+	if len(w.notices) != 1 || !strings.Contains(w.notices[0], "journal is kept") {
+		t.Fatalf("notices %v", w.notices)
+	}
+	// Another entry at the journalled position: the rotation can no longer reach this log.
+	other, err := d.AddCredential([]byte("other"), "other")
+	must(t, err)
+	must(t, w.eng.Publish(w.ctx, other))
+	if other.Account[0].Seq != out.Account[0].Seq {
+		t.Fatal("setup: not the journalled position")
+	}
+	// A log that holds the journalled entries while the journal's state did not restore keeps it as well.
+	must(t, s.WriteJournal(other))
+	held, err := LoadJournal(w.files)
+	must(t, err)
+	must(t, s.SettleJournal(w.ctx, held, false))
+	if j, _ := LoadJournal(w.files); j == nil {
+		t.Fatal("the journal of a rotation the server holds was dropped")
+	}
+	must(t, s.SettleJournal(w.ctx, j, false))
+	if j, _ := LoadJournal(w.files); j != nil {
+		t.Fatal("the journal of a superseded rotation was kept")
+	}
+}
+
 // TestJournalFailures: a journal that does not decode or load is an error, and so is one whose entries do not
 // decode or whose upload fails.
 func TestJournalFailures(t *testing.T) {
@@ -454,6 +510,9 @@ func TestJournalFailures(t *testing.T) {
 		if err := s.SettleJournal(w.ctx, j, true); err == nil {
 			t.Fatal("undecodable entries accepted")
 		}
+	}
+	if err := s.SettleJournal(w.ctx, &Journal{Account: [][]byte{{1}}}, false); err == nil {
+		t.Fatal("undecodable entries of a journal that does not apply accepted")
 	}
 	out, _ := w.removal()
 	must(t, s.WriteJournal(out))

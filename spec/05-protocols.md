@@ -927,7 +927,13 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
   discarded rotation are orphaned on the server and harmless (they open under no AK in the log, AK-2).
 - RB-4 (retry): if the server simply lacks the pending entries (RB-2, no lost race), the client uploads exactly
   `Pending()` again together with the envelopes and wraps of the operation's output; their entry hashes did not
-  change. A partial upload acknowledged a prefix of the batch; only the rest is uploaded.
+  change. A partial upload acknowledged a prefix of the batch; only the rest is uploaded. A process that may die
+  stores a **journal** before it uploads a rotation (the new saved device state and the operation's output,
+  `internal/devicelayer`): the next run restores with the journal's state if the served account log holds the
+  journalled rotation and uploads the rest. A journal that does not apply is dropped only when the served log holds
+  another entry at a journalled position (the rotation can never reach that log); a log that does not reach the
+  journalled entries (a rollback, a lagging replica) or holds them while the journal's state does not restore keeps
+  it for a later run, since the new AK exists nowhere else.
 - RB-5 (fork resolution): a discarded `resolve-fork` returns the device to the state before its first pending entry,
   which for a device without earlier pending entries is its forked state (FR-4); writes stay stopped until a
   resolution is acknowledged or a served branch switches the device (FR-5).

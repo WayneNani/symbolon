@@ -10,6 +10,9 @@
 --    rows (the payload was already gated in app.fetch_vault_envelopes).
 
 -- +goose Up
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '5min';
+
 -- +goose StatementBegin
 create or replace function app.set_org_idp(p_org uuid, p_issuer text, p_client text, p_max_age integer, p_group text,
                                            p_seq bigint) returns void

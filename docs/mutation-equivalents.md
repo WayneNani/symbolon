@@ -12,20 +12,24 @@ package changes. The section "mutonce" is maintained; the gremlins sections at t
 are the ids mutonce prints (`#n`); they change when the production code of the package changes. State: 2026-11-22; core/logs, core/sync and
 core/machine re-run on 2026-11-23 after AP 2.5 was completed (SR-5, follow-ups, org roles, OI-41, OI-42), ids of
 those packages as of that run; core/logs, core/sync and core/health re-run after AP 3.5 (team).
+The entries of core/logs, core/items, core/crypto, core/importer, core/tlog, core/account, core/cbor and
+core/sshagent carry the lines and ids of the full run of 2026-11-25 (production code unchanged by the follow-up
+tests, except the removed map check in `items.checkShape`, whose ids are those of the re-run), whatever the heading
+of their section says.
 
 | Package | Before | After | Survivors after (all equivalent) |
 |---|---|---|---|
-| core/crypto | 95.8 % (27 of 639) | 98.3 % (723 mutants since CAEAD-GCM and PBKDF2, ids of 2026-11-23); 97.7 % after AP 3.7 (2117 mutants) | 12; 49 after AP 3.7 |
-| core/cbor | 87.8 % (5 of 41) | 95.1 % | 2 |
+| core/crypto | 95.8 % (27 of 639) | 98.3 % (723 mutants since CAEAD-GCM and PBKDF2, ids of 2026-11-23); 97.7 % after AP 3.7 (2117 mutants); full run 2026-11-25: 98.2 % → 98.5 % (3092 mutants) | 12; 49 after AP 3.7; 47 |
+| core/cbor | 87.8 % (5 of 41) | 95.1 % (also in the full run of 2026-11-25) | 2 |
 | core/text | 100.0 % (0 of 9) | 100.0 % | 0 |
-| core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants) | 19 |
+| core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants); full run 2026-11-25: 98.3 % → 98.5 % (1715 mutants) | 19; 25 |
 | core/machine | 87.4 % (111 of 896) | 97.9 % (909 mutants, 2026-11-23); 97.9 % (921 mutants, 2026-11-26, ids updated) | 19 |
-| core/account | 89.3 % (130 of 1217) | 99.0 % (1212 mutants) | 12 |
+| core/account | 89.3 % (130 of 1217) | 99.0 % (1212 mutants); 99.1 % in the full run of 2026-11-25 (1268 mutants) | 12 |
 | core/sync | 92.2 % (183 of 2357) | 98.9 % (3021 mutants, 2026-11-23, after AP 3.5); 98.8 % → 99.1 % (5034 mutants, 2026-11-26) | 32; 60 → 44 |
-| core/logs | 91.9 % (196 of 2435) | 97.3 % (2766 mutants, 2026-11-23, after AP 3.5) | 76 |
+| core/logs | 91.9 % (196 of 2435) | 97.3 % (2766 mutants, 2026-11-23, after AP 3.5); full run 2026-11-25: 97.6 % → 97.8 % (3380 mutants) | 76; 76 |
 | core/sharelink (2026-11-23) | 94.6 % (16 of 297, with core/text) | 98.2 % (283 mutants) | 5 |
 | core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (637 mutants after AP 3.5, 3 timeouts counted as killed) | 7 |
-| core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.4 % (2536 mutants) | 40 (28 guards and error paths, 12 others; +3 flaky) |
+| core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.4 % (2536 mutants); full run 2026-11-25: 98.4 % → 99.3 % (2538 mutants) | 40 (28 guards and error paths, 12 others; +3 flaky); 17 |
 | core/emergency (AP 3.6; 2026-11-26) | 90.7 % (23 of 248) | 97.2 %; 99.3 % (2026-11-26, 274 mutants) | 6; 2 |
 | core/tuf (AP 2.10, 2026-11-24) | 86.3 % (120 of 879) | 99.1 % (677 mutants) | 6 (#372 flaky in one run) |
 | core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 100.0 % (170 mutants, one memory-killed) | 0 |
@@ -33,6 +37,7 @@ those packages as of that run; core/logs, core/sync and core/health re-run after
 | core/crypto, CTAP2 primitives (AP 2.3, `-diff main`, 2026-11-25) | 91.2 % (16 survivors) | 98.8 % | 2 |
 | core/oidc (AP 4.4, 2026-11-25) | 80.3 % (115 survivors of 584) | 99.7 % (644 mutants, 8 timeouts and 1 memory kill counted as killed) | 2 |
 | core/logs, core/sync (AP 4.4, `-diff main`, 2026-11-25) | 100.0 % / 90.4 % | 100.0 % (33 mutants) / 100.0 % (81 mutants) | 0 |
+| core/tlog, core/sshagent (full run 2026-11-25) | 97.4 % / 99.6 % | 97.4 % (718 mutants) / 99.8 % (542 mutants, 24 timeouts counted as killed, 1 flaky) | 19 / 1 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -42,7 +47,9 @@ that defeat the later check (`TestCommittedChainAttacks`, `TestCommittedSnapshot
 
 Two guards turned out to be redundant code and were removed instead of being listed: the type and key checks in
 `items.isVersion1` (comma-ok with the zero value gives the same result) and the "no head" early returns in
-`machine.(*Machine).collect` and `machine.(*Machine).fresh` (the zero value of the lookup takes the same path).
+`machine.(*Machine).collect` and `machine.(*Machine).fresh` (the zero value of the lookup takes the same path); on
+2026-11-25 also the map-assertion check of `items.checkShape` (a non-map is the nil map, whose length differs from
+every key list).
 
 For core/account, core/sync and core/logs the same approach applies. Attack tests build inputs that pass every
 other check: a malicious E that registers N's bundle under another id, names a later rotate or an earlier add of
@@ -66,25 +73,19 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 
 ### Umgehbare Prüfungen (equivalent)
 
-- crypto/shamir.go `checkShares` #701 ROR `size == 0` → `size <= 0` (AP 3.6): a length is never negative.
-- crypto/caead.go:111 #140 and crypto/caeadgcm.go:60 #188 ROR `ConstantTimeCompare(...) != 1` → `< 1`, crypto/code.go:122 #327 ROR
-  `ConstantTimeEq(...) != 1` → `< 1`, crypto/ed25519.go:20 #356 ROR `Equal(...) == 1` → `>= 1`: these functions
+- crypto/shamir.go:131 `checkShares` #2122 ROR `size == 0` → `size <= 0` (AP 3.6): a length is never negative.
+- crypto/caead.go:111 #668 and crypto/caeadgcm.go:60 #716 ROR `ConstantTimeCompare(...) != 1` → `< 1`, crypto/code.go:122 #855 ROR
+  `ConstantTimeEq(...) != 1` → `< 1`, crypto/ed25519.go:20 #1050 ROR `Equal(...) == 1` → `>= 1`: these functions
   return only 0 or 1.
-- items/attach.go:189 #97 SBR, #106 ROR (→ `false`), and the return at 190 #107 SBR (`MaxChunkCiphertext` in
-  `OpenChunk`): an oversized chunk fails the hash comparison with `ErrIntegrity` (or, if committed by a forged ref,
-  the size-class checks of the CAEAD plaintext with `ErrIntegrity`); the limit only skips hashing, which does not
-  allocate and is not otherwise observable.
-- items/pad.go:44 #407 ROR `n <= padStep` → `<`: for `n == padStep`, `smallClass(padStep)` and
+- items/pad.go:44 #637 ROR `n <= padStep` → `<`: for `n == padStep`, `smallClass(padStep)` and
   `padStep % padStep == 0` are both true.
-- items/plain.go:273 #550 ROR `have&required != required` → `<`: `have&required` is a subset of `required`, so it
+- items/plain.go:300 #793 ROR `have&required != required` → `<`: `have&required` is a subset of `required`, so it
   is never greater.
-- items/shape.go:15 #829 SBR (`if !ok` after the map assertion) and 18 #841 ROR `len(top) != len(keys)` → `>`: a
-  non-map yields a nil map, whose length differs from the non-empty key list (and with an empty list `isVersion1`
-  of the nil map is false); a map with fewer keys misses one of `keys` in the loop below. Both give
-  `ErrUnknownFormat`.
-- items/state.go:249 #1045 ROR `h.Seq == s.head.Seq` → `<=` and 252 #1051 ROR `h.Seq > s.head.Seq+1` → `!=`:
+- items/shape.go:15 #1085 ROR `len(top) != len(keys)` → `>` (`checkShape`): a map with fewer keys (a non-map is the
+  nil map) misses one of `keys` in the loop below, with the same `ErrUnknownFormat`.
+- items/state.go:249 #1381 ROR `h.Seq == s.head.Seq` → `<=` and 252 #1387 ROR `h.Seq > s.head.Seq+1` → `!=`:
   `h.Seq < s.head.Seq` returned before, and after the equality check `h.Seq >= s.head.Seq+1`.
-- items/trash.go:18 #1356 ROR `p.Trashed > now` → `>=` (`TrashExpired`): for `p.Trashed == now` both versions go on to
+- items/trash.go:18 #1692 ROR `p.Trashed > now` → `>=` (`TrashExpired`): for `p.Trashed == now` both versions go on to
   `now - p.Trashed = 0 >= TrashRetention`, which is false.
 - machine/machine.go:447 #707 ROR `head.Seq > old.Seq` → `!=` (`fresh`): `head.Seq < old.Seq` returned before.
 - account/confirm.go:120 #59 ROR `u.Added != seq` → `<`: `ActiveAt(kid, device, seq)` returns an authority added
@@ -114,30 +115,31 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
   fails and the loop continues as well.
 - sync/share.go:572 #3333 ROR `i >= len(s.list)` → `==`: i grows by one from 0.
 - sync/state.go:321 #3533 ROR `len(b)%items.IDSize != 0` → `> 0`: a remainder is never negative.
-- logs/account.go:416 #172 SBR, #176 ROR (type check in `resolutionOf`) and 506 #238 SBR, #243 ROR (type check in
+- logs/account.go:444 #184 SBR, #188 ROR (type check in `resolutionOf`) and 524 #239 SBR, #244 ROR (type check in
   `removalAllowed`): the strict decoder rejects the bodies of other entry types for `ResolveForkBody` and
   `RemoveAuthorityBody` (unknown keys), and the zero values decide the same way (no own entry has seq 0 after a
   fork, the zero authority id is unknown).
-- logs/account.go:436 #183 SBR, #189 ROR, 437 #190 SBR (the resolver is a recovery authority) and 439 #184 SBR, 440
-  #193 SBR (the resolver was active after f − 1): the candidate's replay requires the resolve-fork's signer to be a
+- logs/account.go:464 #195 SBR, #201 ROR, 465 #202 SBR (the resolver is a recovery authority) and 467 #196 SBR, 468
+  #205 SBR (the resolver was active after f − 1, `checkResolution`): the candidate's replay requires the resolve-fork's signer to be a
   recovery authority active after f − 1 (AL-9), in the prefix both branches share; the own copy's active authority
   with that kid is that same record, unless the own branch removed it, and then `signedByRemoved` rejects the
-  resolve-fork itself. Kept as stated in FR-5 (defence in depth).
-- logs/account.go:690 #410, logs/vault.go:330 #1996 ROR `len(e.Sigs) != 1` → `> 1`, logs/org.go:342 #1440 and 412
-  #1495 ROR `len(rs) != 1` → `> 1`: LV-4 rejects an entry without signatures before, and there is one signer
+  resolve-fork itself (the same FR-5 at the same seq `rf`). Kept as stated in FR-5 (defence in depth).
+- logs/account.go:721 #423 (`anySigner`), logs/vault.go:358 #2908 (`Append`) ROR `len(e.Sigs) != 1` → `> 1`,
+  logs/org.go:358 #1994 (`genesis`) and 437 #2054 (`checkSigners`) ROR `len(rs) != 1` → `> 1`: LV-4 rejects an entry without signatures before, and there is one signer
   element per signature (LV-3).
-- logs/account.go:814 #539 ROR `>= MaxActiveAuthorities` → `==`: the count grows by one per add-authority and is
+- logs/account.go:863 #590 ROR `>= MaxActiveAuthorities` → `==`: the count grows by one per add-authority and is
   checked before each, so it never exceeds the limit.
-- logs/account.go:1077 #780 ROR (`LatestAKDelivery`, listed for gremlins as account.go:933).
-- logs/account.go:1100 #790 SBR (`if !ok` after `Find` in `deliveryFor`): the zero seq is the genesis, which is no
+- logs/account.go:1186 #888 ROR `ep.Since <= a.Added` → `<` (`LatestAKDelivery`, listed for gremlins as account.go:933).
+- logs/account.go:1209 #898 SBR (`if !ok` after `Find` in `deliveryFor`): the zero seq is the genesis, which is no
   add-authority or rotate, so the switch returns false as well.
-- logs/chain.go:31 #862 ROR `n == 0` → `<= 0`: a length is never negative.
-- logs/chain.go:173 #1006 ROR `seq >= c.Len()` → `==`: seq starts at most at the length and steps by one.
-- logs/vault.go:777 #2431 SBR, #2441 ROR (`n == 0`) and 780 #2432 SBR, #2446 ROR (`p.First > epoch`): an empty
-  list or a first epoch beyond the entry's makes `epoch − First != n − 1` hold (n − 1 wraps; epoch − First wraps to
-  a value no list length reaches), which returns the same TK-3 at the same seq.
-- logs/vault.go:787 #2458 ROR `n != 1` → `> 1`: n == 0 returned before.
-- logs/vault.go:805 #2471 SBR (`if !ok` in `CheckTK`): the zero `tk_commit` never equals a computed commit.
+- logs/chain.go:31 #1156 ROR `n == 0` → `<= 0`: a length is never negative.
+- logs/chain.go:173 #1300 ROR `seq >= c.Len()` → `==`: seq starts at most at the length and steps by one.
+- logs/vault.go:864 #3394 SBR, #3404 ROR (`n == 0` in `checkTKs`): for an empty list n − 1 wraps to 2⁶⁴ − 1, which
+  `epoch − First` never reaches once `First > epoch` is refused (the next check), so the range check returns the
+  same TK-3 at the same seq. The `First > epoch` check itself is not equivalent: with `First = 2⁶⁴ − 1` the
+  difference wraps to `epoch + 1`, which a list of `epoch + 2` TKs matches (`TestTKPayloadGuards`, "wrapped first").
+- logs/vault.go:874 #3421 ROR `n != 1` → `> 1`: n == 0 returned before.
+- logs/vault.go:892 #3434 SBR (`if !ok` in `CheckTK`): the zero `tk_commit` never equals a computed commit.
 
 - sharelink/sharelink.go:182 #77 ROR `m.Expires <= m.Created` → `==`: for `Expires < Created` the unsigned
   difference in the next check wraps around and exceeds `MaxLifetime`, so the meta is rejected with the same
@@ -150,11 +152,10 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - health/estimate.go:178 #190 ROR `len(s) != 4` → `> 4` (`year`): a digit string shorter than 4 is below 1900 (with
   leading zeros as well); the leading-zero case `01999` that needs the check is longer than 4.
 
-- items/sshkey.go:121 #997 ROR `nPub == 0` → `<= 0` (`Plain.SSHKey`): a field count is never negative.
+- items/sshkey.go:121 #1233 ROR `nPub == 0` → `<= 0` (`Plain.SSHKey`): a field count is never negative.
 
 ### Ungetestete Fehlerbehandlung (equivalent)
 
-- items/shape.go:16 #838 SBR (return after the map assertion): see shape.go:15 above.
 - machine/cache.go:107 #85 SBR, #110 ROR, 108 #111 SBR (`openCache`) and machine/state.go:225 #888 SBR, #906 ROR,
   226 #907 SBR (`openState`): on a CAEAD failure `crypto.CAEADOpen` returns a nil plaintext, which the next strict
   decode rejects with the same `ErrState`.
@@ -170,14 +171,14 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - sync/org.go:514 #2404 SBR, #2412 ROR, 515 #2413 SBR (`ParseInvitation`): on an invalid character base32 returns
   only the whole 5-byte groups before it, never 64 bytes (no multiple of 5; the 4-byte rest is written only at a
   valid end), so the length check returns `ErrInvalid` as well.
-- logs/directory.go:29 #1083 ROR `err != nil` → `true` (`PinAccount`, equal pin): `AddAccount` and `PinAccount` keep
+- logs/directory.go:29 #1377 ROR `err != nil` → `true` (`PinAccount`, equal pin): `AddAccount` and `PinAccount` keep
   pins and stored logs consistent, so a log stored under an equal pin passes the second check as well.
-- logs/signers.go:104 #1773 ROR `err != nil` → `true` (`verifyAll`): it is only called with exactly one resolved
+- logs/signers.go:114 #2373 ROR `err != nil` → `true` (`verifyAll`): it is only called with exactly one resolved
   signer (vault entries, LV-6; org entries outside a quorum); quorum signatures are verified by `checkQuorum`.
-- logs/vault.go:612 #2285 ROR `err != nil` → `true` (machine role in `setRole`): machines hold only role read
+- logs/vault.go:687 #3236 ROR `err != nil` → `true` (machine role in `setRole`): machines hold only role read
   (MK-3, checked at the grant), so a set-role that passes has nothing to change.
-- logs/vault.go:778 #2442, 781 #2447 SBR: see vault.go:777 and 780 above.
-- logs/vault.go:806 #2473 SBR: see vault.go:805 above.
+- logs/vault.go:865 #3405 SBR: see vault.go:864 above.
+- logs/vault.go:893 #3436 SBR: see vault.go:892 above.
 
 - sharelink/sharelink.go:441 #270 SBR, #277 ROR, 442 #278 SBR (`Opener.Open` after `ParseMeta`): `ParseMeta`
   returns the zero `Meta` with every error; its nil id never equals the link's id, so the next check rejects with the
@@ -185,16 +186,16 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - health/cache.go:103 #18 SBR, #31 ROR, 104 #32 SBR (`openHealth`): as for machine/cache.go above, a failed CAEAD
   yields a nil plaintext, which the strict decoder rejects, so the file is discarded the same way.
 
-- crypto/ssh.go:167 #715 SBR, #718 ROR, 168 #719 SBR and 179 #708 SBR, #728 ROR, 180 #729 SBR (`parseOpenSSHKey`,
+- crypto/ssh.go:167 #2255 SBR, #2258 ROR, 168 #2259 SBR and 179 #2248 SBR, #2268 ROR, 180 #2269 SBR (`parseOpenSSHKey`,
   2.11a): `x/crypto/ssh` returns a nil key with every parse error, and `checkPrivate(nil)` rejects it with the same
   `ErrSSHKey` (the passphrase case keeps its own `ErrSSHPassphrase` branch before).
 
 ### Team (AP 3.5, ids of 2026-11-23)
 
-- logs/team.go:244 #2028 ROR `o.adminCount(e.Seq-1) > o.thresholdAt(e.Seq-1)` → `!=` (`adminsRemain`): OL-2 keeps the
+- logs/team.go:298 #2607 ROR `o.adminCount(e.Seq-1) > o.thresholdAt(e.Seq-1)` → `!=` (`adminsRemain`): OL-2 keeps the
   number of owners and admins at or above the threshold after every entry (set-threshold, removals and demotions
   check it), so the count is never below the threshold.
-- logs/team.go:216 #2002, 238 #2024, 244 #2030, #2031 and logs/org.go:491 #1559 AOR `e.Seq-1` → `e.Seq + 1`: state
+- logs/team.go:270 #2581, 292 #2603, 298 #2609, #2610 AOR `e.Seq-1` → `e.Seq + 1`: state
   "after seq − 1" lookups (see the gremlins section "State after seq − 1"): nothing is recorded at `e.Seq` before
   the entry is applied.
 - sync/org.go:448 #2362 ROR `o.Threshold() > 1` → `!= 1` (`orgOp`): a validated org has a threshold of at least 1
@@ -205,9 +206,9 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 `make mutonce MUTONCE_DIRS=<pkg> MUTONCE_FLAGS="-diff main"`: core/access 100.0 %, core/logs 99.1 % (2 survivors),
 core/sync 99.7 % (1 survivor).
 
-- logs/breakglass.go:134 #1087 ROR `v.openSetups() >= MaxBreakGlassSetups` → `==` (`breakGlass`): the count never
+- logs/breakglass.go:134 #1076 ROR `v.openSetups() >= MaxBreakGlassSetups` → `==` (`breakGlass`): the count never
   exceeds the limit, because the check refuses at the limit; both forms refuse exactly the 17th setup (tested).
-- logs/breakglass.go:128 #1079 AOR `e.Seq-1` → `e.Seq + 1` (`breakGlass`, the role of the responder): a "state after
+- logs/breakglass.go:128 #1068 AOR `e.Seq-1` → `e.Seq + 1` (`breakGlass`, the role of the responder): a "state after
   seq − 1" lookup like the others of this section; at append time the state after the last entry is the same.
 - sync/engine.go:272 #986 SBR (`c.BreakGlass = slices.Clone(s.BreakGlass)` in `clone`): every operation that changes
   the first sights replaces the list with a fresh slice first (`accessViews` prunes before `seeBreakGlass` inserts),
@@ -236,9 +237,9 @@ core/sync 98.6 % (6 survivors).
 
 - sync/emergencyops.go:46 #575 SBR (`SetupEmergency`) `defer secret.Wipe()` (AP 3.6): wiping the local copy of the
   emergency secret has no observable effect in a test; it is kept as hygiene (12 EA-7).
-- crypto/shamir.go `SplitSecret` #624 AOR `k-1` → `k + 1` (AP 3.6): `split` reads only `k − 1` coefficient bytes
+- crypto/shamir.go:54 `SplitSecret` #2045 AOR `k-1` → `k + 1` (AP 3.6): `split` reads only `k − 1` coefficient bytes
   per secret byte, so extra random bytes are never used.
-- logs/account.go `validEmergency` #655 ROR `i < len(p.Trustees)` → `i != len(p.Trustees)` (AP 3.6): the loop
+- logs/account.go:912 `validEmergency` #644 ROR `i < len(p.Trustees)` → `i != len(p.Trustees)` (AP 3.6): the loop
   starts at 1 and runs only for lists of at least two trustees (a shorter list fails the threshold check before).
 - health/report.go:258 #434 SBR (`rand.Read` of the per-run reuse key) and 259 #435 SBR (`defer key.Wipe()`): the
   grouping depends only on equality of the tags, not on the key; wiping is hygiene without an observable effect.
@@ -249,29 +250,29 @@ core/sync 98.6 % (6 survivors).
 - sync/vault.go:137 #4750 SBR (`return false` after `errors.As` in `refused`): without it the zero `refusal` has a
   nil error, which matches neither `ErrForbidden` nor `ErrNotFound`; the result is the same `false`.
 
-- crypto/code.go:72 #267 and crypto/fingerprint.go:14 #367 ROR `j%codeGroup == 0` → `<= 0`: `j` is
+- crypto/code.go:72 #795 and crypto/fingerprint.go:14 #1061 ROR `j%codeGroup == 0` → `<= 0`: `j` is
   non-negative, so the remainder is never negative.
-- crypto/code.go:73 #273 and crypto/fingerprint.go:15 #373 ROR `j > 0` → `j != 0`: `j` is non-negative.
-- crypto/code.go:78 #278, crypto/fingerprint.go:20 #378, items/attach.go:131 #52, machine/identity.go:180 #219 ROR
+- crypto/code.go:73 #801 and crypto/fingerprint.go:15 #1067 ROR `j > 0` → `j != 0`: `j` is non-negative.
+- crypto/code.go:78 #806, crypto/fingerprint.go:20 #1072, items/attach.go:131 #282, machine/identity.go:180 #219 ROR
   `i < bound` → `i != bound`: the loop variable starts below the bound and steps onto it exactly (by 1, or by 4 from
   0 to 28).
-- crypto/safety.go:22 #474 ROR `> 0` → `>= 0`: for `a == b` swapping the two identical kids changes nothing.
-- crypto/totp.go:64 #711 ROR `len(s) < digits` → `!=`: `code % 10^digits` has at most `digits` decimal digits.
+- crypto/safety.go:22 #1868 ROR `> 0` → `>= 0`: for `a == b` swapping the two identical kids changes nothing.
+- crypto/totp.go:64 #2988 ROR `len(s) < digits` → `!=`: `code % 10^digits` has at most `digits` decimal digits.
 - cbor/cbor.go:33 #2 SBR `eo.Time = fx.TimeUnix`: `TimeUnix` is the zero value of `fx.TimeMode` (kept for
   explicitness).
 - cbor/cbor.go:36 #5 SBR `eo.IndefLength = fx.IndefLengthForbidden`: `fx.CoreDetEncOptions()` already sets it, and
   `Marshal` never emits indefinite lengths (kept so that an fxamacker upgrade cannot relax it silently).
-- items/attach.go:146 #71 ROR `i == ref.Chunks-1` → `>=` (`sealChunk`) and 204 #123 ROR
+- items/attach.go:146 #301 ROR `i == ref.Chunks-1` → `>=` (`sealChunk`) and 204 #353 ROR
   `index == len(ref.Hashes)-1` → `>=` (`openChunk`): the index is always below the chunk count (`OpenChunk` checks
   it first).
-- items/pad.go:31 #388 ROR `c < padStep` → `<=`: the extra iteration `c = padStep` returns `padStep` for
-  `n <= padStep`, which the rounding after the loop also returns. #389 ROR → `!=`: `c` steps 256, 1 KiB, 4 KiB onto
+- items/pad.go:31 #618 ROR `c < padStep` → `<=`: the extra iteration `c = padStep` returns `padStep` for
+  `n <= padStep`, which the rounding after the loop also returns. #619 ROR → `!=`: `c` steps 256, 1 KiB, 4 KiB onto
   `padStep` exactly.
-- items/pad.go:47 #411 ROR `n%padStep == 0` → `<= 0`: `n` is positive.
-- items/plain.go:192 #472 SBR, #484 ROR (the `keyFields` flag in `present`): the types that do not allow fields
+- items/pad.go:47 #641 ROR `n%padStep == 0` → `<= 0`: `n` is positive.
+- items/plain.go:216 #706 SBR, #721 ROR (the `keyFields` flag in `present`): the types that do not allow fields
   (TOTP, file, tombstone) have no field kinds, so the kinds check rejects every field anyway; no type requires
   fields.
-- items/state.go:315 #1108 ROR `>` → `>=` (`noteAuthor`): for equal positions the assignment writes the same value.
+- items/state.go:315 #1444 ROR `>` → `>=` (`noteAuthor`): for equal positions the assignment writes the same value.
 - machine/identity.go:98 #140 and 118 #150 SBR `defer seed.Wipe()`: `AuthorityKeys.Seed` returns a copy, so wiping
   it is memory hygiene without observable effect.
 - account/device.go:393 #255 ROR `match < d.log.Len()`, sync/engine.go:528 #1155 ROR (`notices`), sync/share.go:522
@@ -290,28 +291,29 @@ core/sync 98.6 % (6 survivors).
 - sync/share.go:522 #3303 ROR `seq < v.Len()` → `<=`: `EnvelopeFor` beyond the copy reports no envelope.
 - sync/vault.go:183 #4763 SBR (fresh blob map in `syncHeads`): the map is refilled with the blobs of the accepted
   triples, and only those are ever looked up; old entries only cost memory.
-- logs/account.go:300 #89, 1075 #774 ROR `i > 0` → `i >= 0` (`epochAt`, `LatestAKDelivery`, listed for gremlins)
-  and #90, #775 → `i != 0`, logs/account.go:414 #170, 442 #196, 460 #210, 471 #219, logs/chain.go:207 #1043,
-  logs/signers.go:42 #1724, logs/org.go:639 #1692: the loop variable steps by one onto the bound (down to 0, or from
+- logs/account.go:328 #101, 1184 #882 ROR `i > 0` → `i >= 0` (`epochAt`, `LatestAKDelivery`, listed for gremlins)
+  and #102, #883 → `i != 0`, logs/account.go:442 #182, 470 #208, 488 #222, logs/chain.go:207 #1337,
+  logs/signers.go:42 #2317, logs/org.go:691 #2285: the loop variable steps by one onto the bound (down to 0, or from
   a start at or below the length up to it).
-- logs/account.go:317 #107 ROR `next < len(epochs)` → `!=`: next is an epoch number plus one, never beyond the
+- logs/account.go:345 #119 ROR `next < len(epochs)` → `!=`: next is an epoch number plus one, never beyond the
   number of epochs.
-- logs/account.go:414 #168 AOR `ab.Seq + 1` → `ab.Seq - 1` and 439 #192 AOR `f - 1` → `f + 1`: listed for gremlins
+- logs/account.go:442 #180 AOR `ab.Seq + 1` → `ab.Seq - 1` and 467 #204 AOR `f - 1` → `f + 1`: listed for gremlins
   (account.go:419, 444).
-- logs/account.go:460 #209 ROR `s < cand.Len()` → `<=` (`removalsCarried`): the state after the length is the
+- logs/account.go:488 #221 ROR `s < cand.Len()` → `<=` (`removalsCarried`): the state after the length is the
   state after the last entry.
-- logs/account.go:507 #244 SBR: see account.go:506 above.
-- logs/account.go:1101 #791 SBR: see account.go:1100 above.
-- logs/signers.go:159 #1800 ROR (`limit`, listed for gremlins).
-- logs/vault.go:245 #1929, 249 #1931 AOR `v.Len() - 1` → `+ 1` (`Active`, `LastEpoch`): a history lookup beyond
+- logs/account.go:525 #245 SBR: see account.go:524 above.
+- logs/account.go:1210 #899 SBR: see account.go:1209 above.
+- logs/signers.go:169 #2400 ROR `o.seq < n` → `<=` (`limit`, listed for gremlins).
+- logs/vault.go:259 #2834, 263 #2836 AOR `v.Len() - 1` → `+ 1` (`Active`, `LastEpoch`): a history lookup beyond
   the last entry returns the state after the last entry.
-- logs/vault.go:380 #2028, 381 #2029 SBR (epoch and pending rotation of the genesis): a history without a value
+- logs/vault.go:408 #2940, 409 #2941 SBR (epoch and pending rotation of the genesis): a history without a value
   returns the zero value, epoch 0 and no pending rotation.
-- "State after seq − 1" lookups, AOR `e.Seq - 1` → `e.Seq + 1` (see the gremlins section): logs/vault.go:469
-  #2145, 544 #2211, 637 #2308, 648 #2318, 652 #2325, 687 #2367; logs/org.go:423 #1505, 450 #1527, 484 #1556, 514
-  #1579, 526 #1591, 540 #1603 (`pruneGroups`), 560 #1621, 585 #1641, 613 #1674, 616 #1677, 620 #1680, 657 #1708.
+- "State after seq − 1" lookups, AOR `e.Seq - 1` → `e.Seq + 1` (see the gremlins section): logs/vault.go:513
+  #3065, 599 #3146, 715 #3263, 726 #3273, 730 #3280, 774 #3330; logs/org.go:451 #2068, 490 #2100, 494 #2106, 530
+  #2139, 560 #2163, 575 #2179, 589 #2191 (`pruneGroups`), 609 #2209, 634 #2230, 665 #2267, 668 #2270, 672 #2273,
+  709 #2301.
 
-- items/sshkey.go:139 #1011 ROR `n == 0` → `n <= 0` (`fieldOf`): a counter that starts at 0 and only increases.
+- items/sshkey.go:139 #1247 ROR `n == 0` → `n <= 0` (`fieldOf`): a counter that starts at 0 and only increases.
 
 - sshagent/agent.go:490 #210 ROR `fwd == 1` → `fwd >= 1` (`(*Agent).bind`, 2.11b; line and id after 2.12): values above 1 are refused
   before (`fwd > 1`), so only 0 and 1 reach the comparison.
@@ -354,32 +356,36 @@ survivors (`-diff main`, 42 mutants).
 - requestlink/requestlink.go:622 #399 ROR `subtle.ConstantTimeCompare(…) != 1` → `< 1` (`Submitter.Open`):
   `ConstantTimeCompare` returns only 0 or 1.
 
-### core/tlog (AP 4.2, ids of 2026-11-24)
+### core/tlog (AP 4.2, ids of the full run of 2026-11-25)
 
-`make mutonce MUTONCE_DIRS=core/tlog`: 97.6 % (623 mutants, 15 survivors, all equivalent; after the rebase on the
-fork resolution of vault and org logs, with the waiver of TL-7a). The verifiers are
+`make mutonce MUTONCE_DIRS=core/tlog`: 97.4 % (718 mutants, 19 survivors, all equivalent; 97.6 % with 623 mutants on
+2026-11-24, before the tree cache of TL-12 and the frontier). The verifiers are
 pinned by inputs only the targeted check refuses (an index beyond a one-leaf tree with an empty path, `m > n` with a
 proof the algorithm would accept for the swapped sizes, a proof that ends before `sn` reaches 0), the decoders by
 non-canonical encodings of valid values and by allocation tests of the size limits (`TestDecoderBoundAllocations`).
 The proof verifiers have no length check of their own: they stop at `sn = 0` after at most 64 hashes (`TestLongProofs`).
 
 - tlog/tree.go:67 #142 and :84 #157 ROR `n == 1` → `n <= 1` (`mth`, `path`): called only with at least one leaf.
-- tlog/tree.go:109 #182 ROR `m == n` → `m >= n` (`subproof`): `m ≤ n` on every call.
-- tlog/tree.go:155 #222, :199 #279 and :264 #331 ROR `x&1 == 1` → `x&1 >= 1`: the masked value is 0 or 1.
-- tlog/tree.go:158 #226 ROR `fn == sn` → `fn >= sn` (`leftward`): `fn ≤ sn` holds from `index < size` (and `m < n`)
+- tlog/tree.go:109 #183 ROR `m == n` → `m >= n` (`subproof`): `m ≤ n` on every call.
+- tlog/tree.go:225 #287 (`leftward`), :273 #349 (`VerifyConsistency`) and :346 #408 (`(*Frontier).Append`) ROR
+  `x&1 == 1` → `x&1 >= 1`: the masked value is 0 or 1.
+- tlog/tree.go:228 #291 ROR `fn == sn` → `fn >= sn` (`leftward`): `fn ≤ sn` holds from `index < size` (and `m < n`)
   and is kept by the equal shifts.
-- tlog/tree.go:184 #259 ROR `m == n` → `m >= n` (`VerifyConsistency`): `m > n` was refused before.
-- tlog/tree.go:195 #272 ROR `OnesCount64(m) == 1` → `<= 1`: `m ≥ 1` here, so the count is at least 1.
-- tlog/view.go:83 #391 ROR `i > 0` → `i != 0` and :118 #449 ROR `i == 0` → `i <= 0`: loop indexes.
-- tlog/view.go:88 #401 ROR `len%32 != 0` → `> 0`: a remainder of a length is never negative.
-- tlog/view.go:183 #514 ROR `len(Conflicts) < MaxConflicts` → `!=`: the list never grows beyond the cap.
-- tlog/view.go:186 #517 ROR `l.Seq > n` → `l.Seq >= n` (`add`): `l.Seq == n` returned before.
-- tlog/view.go:313 #596 ROR `len(validated) < len(logged)` → `!=` (`Covers`): the longer case returned before.
-- tlog/tree.go `(*Tree).Append` ROR `l == len(t.levels)` → `<=` and `>=` (second review, TL-12 tree cache): the loop
-  adds one level per step, so `l` never passes the number of levels; `<=` only adds empty levels above the
+- tlog/tree.go:258 #329 ROR `m == n` → `m >= n` (`VerifyConsistency`): `m > n` was refused before.
+- tlog/tree.go:269 #342 ROR `OnesCount64(m) == 1` → `<= 1` (`VerifyConsistency`): `m ≥ 1` here, so the count is at
+  least 1.
+- tlog/tree.go:147 #209, #210 ROR `l == len(t.levels)` → `<=` and `>=` (`(*Tree).Append`, TL-12 tree cache): the
+  loop adds one level per step, so `l` never passes the number of levels; `<=` only adds empty levels above the
   highest, which no lookup reaches.
-- tlog/tree.go `(*Tree).Append` ROR `i%2 == 0` → `<= 0`: the remainder of an index is 0 or 1.
-- tlog/tree.go `(*Tree).mth` ROR `OnesCount64(n) == 1` → `<= 1`: `n ≥ 1` on every call, so the count is at least 1.
+- tlog/tree.go:152 #214 ROR `i%2 == 0` → `<= 0` (`(*Tree).Append`): the remainder of an index is 0 or 1.
+- tlog/tree.go:189 #252 ROR `OnesCount64(n) == 1` → `<= 1` (`(*Tree).mth`): `n ≥ 1` on every call, so the count is
+  at least 1.
+- tlog/view.go:87 #469 ROR `i > 0` → `i != 0` (`checkTag`) and :125 #532 ROR `i == 0` → `i <= 0`
+  (`checkConflicts`): loop indexes.
+- tlog/view.go:92 #479 ROR `len%32 != 0` → `> 0` (`checkTag`): a remainder of a length is never negative.
+- tlog/view.go:190 #597 ROR `len(Conflicts) < MaxConflicts` → `!=` (`add`): the list never grows beyond the cap.
+- tlog/view.go:193 #600 ROR `l.Seq > n` → `l.Seq >= n` (`add`): `l.Seq == n` returned before.
+- tlog/view.go:344 #691 ROR `len(validated) < len(logged)` → `!=` (`Covers`): the longer case returned before.
 
 ### core/sync, transparency (AP 4.2, `-diff main`; lines and ids of 2026-11-26)
 
@@ -446,39 +452,44 @@ encoder by 81 vectors of Python's codec, one of which reaches the loop bound of 
 - icons/wire.go:140 #450 ROR `len(b)%ResponseBlock != 0` → `> 0` (`DecodeResponse`): the remainder of a length is
   never negative.
 
-### core/crypto, import primitives (AP 3.7)
+### core/crypto, import primitives (AP 3.7, ids of the full run of 2026-11-25)
 
 `make mutonce MUTONCE_DIRS=core/crypto` after AP 3.7: 97.7 % (2117 mutants, 49 survivors, of them 31 in the new files
 `argon2.go`, `kdbx.go`, `legacy.go`, `ppk.go`). PPK files are checked against an independent writer in the test
 (`ppk_known_test.go`), so that the key derivation, the MAC input and the line format of `ppk.go` are not tested
-against themselves. Guards and error paths that survive are equivalent:
+against themselves. The full run of 2026-11-25 (3092 mutants, 98.2 %, 56 survivors) left more that were not equivalent
+and are killed since: the size bound of `CheckPasskeyKey` (legacy.go:164 #1452, #1454, #1456, 165 #1457)
+by an allocation test (an oversized PKCS#8 key is refused without an allocation, one of exactly 512 bytes reaches the
+parser, `TestCheckPasskeyKey`), the padding bound of `ppkRestOK` (ppk.go:222 #1630 `<` → `!=`) by a MAC-valid file
+with 28 bytes after the key, the failure mark of a blob count past the end (ppk.go:328 #1696) by a file whose
+`Private-MAC` line directly follows such a count (without the mark it was read as the next field), and the line
+wrapping of the test writer (ppk.go:426 #1763, #1766, #1768) by `TestPPKWriteBlob`. Guards and error paths that survive are equivalent:
 
-- kdbx.go:75 #790 ROR `rounds > MaxAESKDFRounds` → `>=`: a test at exactly the limit would run 2·10⁹ AES block
+- kdbx.go:75 #1209 ROR `rounds > MaxAESKDFRounds` → `>=`: a test at exactly the limit would run 2·10⁹ AES block
   operations; the limit above it is tested.
-- kdbx.go:133 #821 ROR `ConstantTimeCompare(...) != 1` → `< 1` (`EqualMAC`): it returns only 0 or 1.
-- legacy.go:71 #923 ROR `len(data)%aesBlock != 0` → `> 0` and 83 #939 ROR `n == 0` → `n <= 0`: a remainder and a
+- kdbx.go:133 #1240 ROR `ConstantTimeCompare(...) != 1` → `< 1` (`EqualMAC`): it returns only 0 or 1.
+- legacy.go:71 #1342 ROR `len(data)%aesBlock != 0` → `> 0` and 83 #1358 ROR `n == 0` → `n <= 0`: a remainder and a
   byte are never negative.
-- legacy.go:164 #1033, #1035, #1037 and 165 #1038 (the size bound of `CheckPasskeyKey`): a PKCS#8 key above 512
-  bytes that parses is an RSA key or another refused type, so the type switch refuses it with the same
-  `ErrPasskeyKey`; the bound only spares parsing a large input.
-- ppk.go:144 #1167 and 400 #1326 ROR `version == 2` → `<= 2`, `version == 3` → `>= 3`: only versions 2 and 3 get
-  past `ParsePPK`.
-- ppk.go:219 #1206 SBR (`ppkRestOK`, a truncated private blob): the components read as zero values, which never
-  match the public key (Ed25519 seed, ECDSA scalar, RSA `Validate`), so the key is refused with `ErrSSHKey`.
-- ppk.go:296 #1254 ROR `r.pos >= len(r.lines)` → `==`: the position grows by one line at a time.
-- ppk.go:328 #1273 ROR `r.pos+n > len(r.lines)` → `>=`: a blob that ends at the last line leaves no line for the
-  following field, which then fails.
+- ppk.go:143 #1586 and 399 #1745 ROR `version == 2` → `<= 2`, `version == 3` → `>= 3` (`keys`, `ppkKDFOf`), and
+  likewise ppk.go:70 #1528 (`ParsePPK`) and 168 #1599 (`macOf`): only versions 2 and 3 get past `ParsePPK`.
+- ppk.go:218 #1625, 219 #1627 SBR (`ppkRestOK`, a truncated private blob): the components read as zero values, which
+  never match the public key (Ed25519 seed, ECDSA scalar, RSA `Validate`), so the key is refused with `ErrSSHKey`.
+- ppk.go:295 #1673 ROR `r.pos >= len(r.lines)` → `==`: the position grows by one line at a time, and `blob` never
+  moves it beyond the last line.
+- ppk.go:327 #1692 ROR `r.pos+n > len(r.lines)` → `>=`: a blob that ends at the last line leaves no line for the
+  field that always follows it (`Private-Lines`, `Key-Derivation`, `Private-MAC`), whose name check then fails.
 
-The other survivors are loop bounds that cannot be passed (`index < segments`, `i < argonBlockLength`,
-`i < len(pt)` → `!=`), `n < blake2b.Size` → `<=` (BLAKE2b-512 and a 64-byte BLAKE2b are the same function),
-`i+0` → `i-0`, wiping the AES-KDF state, the salsa buffer growing earlier, and the random padding and line
-wrapping of the test writer `MarshalPPK`.
+The other survivors are loop bounds that cannot be passed (argon2.go:225 #158 `index < segments`, 357 #282 and 361
+#302 `i < argonBlockLength(/8)`, legacy.go:50 #1321 `i < len(pt)` → `!=`), argon2.go:323 #257 `n < blake2b.Size` →
+`<=` (BLAKE2b-512 and a 64-byte BLAKE2b are the same function), argon2.go:358 #285 `i+0` → `i-0`, wiping the AES-KDF
+state (kdbx.go:86 #1200), the salsa buffer growing earlier (kdbx.go:221 #1292, #1293) and the random padding of the
+test writer `MarshalPPK` (ppk.go:383 #1732: zero padding decrypts and verifies the same).
 
 `MUTONCE_FLAGS="-diff main" make mutonce MUTONCE_DIRS=core/crypto` for WebPush (AP 3.8, `webpush.go`): 96.7 % (mutants of the
 changed lines), survivors equivalent:
 
-- webpush.go:121 #2617, #2650, #2651 (`aead.Open` failure → ErrAuth): without the check the nil plaintext of the failed
-  open reaches `webPushUnpad`, which rejects it with the same ErrAuth (no delimiter). The explicit check stays.
+- webpush.go:121 #3038, #3071, 122 #3072 (`aead.Open` failure → ErrAuth): without the check the nil plaintext of the
+  failed open reaches `webPushUnpad`, which rejects it with the same ErrAuth (no delimiter). The explicit check stays.
 
 ### core/crypto, CTAP2 primitives (AP 2.3, `-diff main`, ids of 2026-11-25)
 
@@ -521,48 +532,44 @@ version, a snapshot rollback with the stored targets lost). Remaining, all equiv
 SSHSIG moved to `core/crypto/sshsig.go` (depguard: `x/crypto/ssh` only in core/crypto); its tests forge every field
 with a valid signature over it and emulate FIDO2 signatures (flags, counter).
 
-### core/importer (AP 3.7)
+### core/importer (AP 3.7, ids of the full run of 2026-11-25)
 
 Most of the first survivors were mapping code that the tests ran without checking the result; the format tests now
 compare the whole result with a golden text (`golden_test.go`), the KDBX test writer computes the composite key
 independently of the code under test, and every rejection test feeds an input that is valid except for the one
 property the check guards (`mutants*_test.go`). Redundant guards were removed (a failed frame read now yields the
 zero record that every caller refuses; the header-hash, stream-start and block-hash comparisons use
-`crypto.EqualMAC`; invalid hex and base64 decode short and fail the length check). The remaining survivors of the
-categories "Umgehbare Prüfungen" and "Ungetestete Fehlerbehandlung" are equivalent:
+`crypto.EqualMAC`; invalid hex and base64 decode short and fail the length check).
 
-- kdbx.go:158 #1220, 165 #1227 (`read`, `return ErrFormat` → `nil` for a truncated header and a repeated field):
-  `h.raw` stays nil, so the header hash comparison in `open4` (KDBX 4) or the stream start bytes (KDBX 3.1) fail.
-- kdbx.go:174 #1241, 184 #1248 (`common`, a cipher id or compression flag of the wrong size → `nil`): the early
-  return leaves the cipher zero (unknown cipher) or the master seed unset (`KDBXKeys` refuses it), both `ErrFormat`.
-- kdbx.go:243 #1277, #1303, 244 #1304 and 247 #1278, #1307, 248 #1308 (`open4`, the errors of the HMAC block
-  stream and of the decryption): a failed step returns a nil payload, which the inner header reader refuses with the
-  same `ErrFormat`; kdbx.go:273 #1325 (`hmacBlocks`, forged block → `nil, nil`) likewise.
-- kdbx.go:298 #1346 (`gunzip`, a corrupt deflate stream → `nil, nil`): the nil payload fails the inner header (KDBX
-  4) or the XML reader (KDBX 3.1) with `ErrFormat`; the limit (`ErrTooLarge`) is tested separately.
-- kdbx.go:444 #1462, 445 #1464 (`inner4`, `rd.bad`): a truncated field yields a nil value; the loop then reads the
-  zero id as the end of the header and the empty document fails the XML reader with `ErrFormat`.
-- kdbx.go:501 #1489, #1528, 502 #1529 (`open3`, error of the hashed block stream), 534 #1545, 535 #1550, #1551, 538
-  #1556, 545 #1563 (`hashedBlocks`: truncation, wrong index, wrong hash → removed or `nil, nil`): every failure
-  ends with a nil or truncated body, which the XML reader refuses with `ErrFormat` (a stream that ends early
-  never reaches a complete document).
-- stream.go:188 #2320 (`next`, the frame read error ignored): a short read happens only at the end of the stream,
-  so the following record read yields the zero record and the stream fails with `ErrStream`.
-- stream.go:191 #2322 ROR `s.r.N == 0` → `<= 0` and 205 #2333 ROR `n != 0` → `n > 0`: `io.LimitedReader.N` and a
+The full run of 2026-11-25 (2538 mutants) scored 98.4 % with 41 survivors; 24 of them, listed here before as
+equivalent or not listed, were not and are killed since (`mutants4_test.go`, 99.3 % after): a malformed KDBX 3.1
+header (truncated, a repeated field, a cipher id or compression flag of the wrong size, kdbx.go:159, 166, 175, 185) is
+refused before the KDF is offered for confirmation (`TestKDBX3HeaderBeforeKDF`); a damaged hashed block stream of KDBX
+3.1 is `ErrFormat` even when the inner stream id read after it is unsupported (`open3`, kdbx.go:502, and
+`hashedBlocks`, 535–546, also tested directly with `hmacBlocks` and `gunzip`, `TestBlockStreams`); an inner header
+field whose length runs past the payload is refused although the bytes after the length read as the end of the header
+and a valid document (`inner4`, kdbx.go:445); a stream that ends one byte early is refused when the missing byte is a
+zero (`next`, stream.go:188, 189); only `String` and `Binary` elements of an entry are read (kdbxxml.go:54,
+`children`); a third part of the KeeTray settings is ignored (kdbxxml.go:370); a path tag of exactly `MaxTag` bytes
+stays whole (common.go:109); and the CXF export writes no empty values, no person name without a name and no passkey
+with a counter (export.go:245, 259, 262 `>=`, 278). Remaining, all equivalent:
+
+- kdbx.go:244 #1281 SBR, #1307 ROR, 245 #1308 SBR and 248 #1282 SBR, #1311 ROR, 249 #1312 SBR (`open4`, the errors
+  of the HMAC block stream and of the decryption): a failed step returns a nil payload, which decrypts to nothing
+  (ChaCha20) or fails the decryption (AES), and the empty payload fails `gunzip` or the inner header reader with the
+  same `ErrFormat` (KDBX 4 has nothing after the inner header that could report another error).
+- stream.go:191 #2324 ROR `s.r.N == 0` → `<= 0` and 205 #2335 ROR `n != 0` → `n > 0`: `io.LimitedReader.N` and a
   read count are never negative.
-- importer.go:208 #1103 ROR `r.count() < MaxItems` → `!=` (`room`) and kdbxxml.go:486 #1892 ROR
-  `len(b.atts) >= MaxAttachments` → `==` (`addAttachment`): the counts grow by one, so they reach the limit before
-  they could pass it.
-- common.go:133 #387 ROR `b.notesLen > MaxPlain` → `>=` (`note`): notes of exactly `MaxPlain` bytes (counted with
+- importer.go:208 #1107 ROR `r.count() < MaxItems` → `!=` (`room`): the count grows by one, so it reaches the limit
+  before it could pass it.
+- common.go:133 #391 ROR `b.notesLen > MaxPlain` → `>=` (`note`): notes of exactly `MaxPlain` bytes (counted with
   their separators) already make the plaintext larger than `MaxPlain`, so the item is skipped either way.
 
-Other survivors (equivalent or without observable effect): export.go:173 #885, 260 #967, #968 (`len(c) > 1` with a
-type key always present), 243 #951, 257 #965 (an empty value adds an editable field that the importer drops),
-203 #913 (`len(y) <= 2`: a one-digit year still fails the length check), 276 #984 (a passkey with a counter is
-noted and skipped by the same `return` path below), kdbx.go:558 #1550 (shorter files are hashed either way),
-kdbxxml.go:370 #1792 (a third settings part does not change the digits that parse), onepux.go:161 #2095, #2115
-(closing a reader of an in-memory archive), stream.go:189 #2301, 316 #2416 (see 188 and the overflow check that
-keeps the buffer at most `size`).
+Other survivors (equivalent or without observable effect): export.go:175 #909 and 262 #992 (`len(c) > 1` → `!= 1`
+with a type key always present), 205 #937 (`len(y) <= 2`: a year of 0 or 1 digits still fails the length check),
+kdbx.go:559 #1572 (`len(file) <= 64`: a shorter file is no 64-digit hex key and is hashed either way), onepux.go:162
+#2119, #2139 (closing a reader of an in-memory archive), stream.go:316 #2438 (`<` → `!=`: the overflow check keeps
+the buffer at most `size`).
 
 ### internal/eso (AP 4.5, ids of 2026-11-24)
 

@@ -28,6 +28,13 @@ func TestBuilderBoundaries(t *testing.T) {
 	if b.notesText() != "n" || len(b.p.Fields) != 1 {
 		t.Fatal("note or empty otp")
 	}
+	// a path of exactly the limit stays whole (only a longer one is cut to its last component)
+	path := newBuilder(items.TypeLogin)
+	exactPath := strings.Repeat("p", items.MaxTag-2) + "/q"
+	path.tag(exactPath)
+	if len(path.p.Tags) != 1 || path.p.Tags[0] != exactPath {
+		t.Fatalf("path tag of the limit: %q", path.p.Tags)
+	}
 	r := &Result{}
 	b.otp(r, "lbl", "not base32!")
 	if field(&b.p, items.KindHidden, "lbl") != "not base32!" || len(r.Skips) != 1 {

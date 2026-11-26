@@ -633,6 +633,7 @@ func TestKDBXTOTPFields(t *testing.T) {
 		{[][3]string{{"TOTP Seed", "JBSWY3DP"}, {"TOTP Settings", "x;6"}}, 0, false},
 		{[][3]string{{"TOTP Seed", "JBSWY3DP"}, {"TOTP Settings", "30;S"}}, 0, false},
 		{[][3]string{{"TOTP Seed", "JBSWY3DP"}}, 0, true},
+		{[][3]string{{"TOTP Seed", "JBSWY3DP"}, {"TOTP Settings", "30;8;x"}}, 8, true}, // a third part is ignored
 		{[][3]string{{"otp", "otpauth://hotp/x?secret=JBSWY3DP"}}, 0, false},
 	}
 	for i, c := range cases {

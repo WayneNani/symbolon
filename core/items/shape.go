@@ -11,10 +11,7 @@ func checkShape(data []byte, keys []string, inner string) error {
 	if err := cbor.Unmarshal(data, &x); err != nil {
 		return ErrIntegrity
 	}
-	top, ok := x.(map[any]any)
-	if !ok {
-		return ErrUnknownFormat
-	}
+	top, _ := x.(map[any]any) // a non-map is the nil map, which has fewer keys than every caller asks for
 	if len(top) != len(keys) {
 		return ErrUnknownFormat
 	}

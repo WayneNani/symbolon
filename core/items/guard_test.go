@@ -541,16 +541,33 @@ func TestAttachmentGuards(t *testing.T) {
 	}
 }
 
-// TestOpenChunkLimitBeforeHashing checks that an oversized chunk is rejected before it is hashed (no allocation).
+// TestOpenChunkLimitBeforeHashing checks that an oversized chunk is rejected before it is hashed or decrypted (no
+// allocation), even when a forged ref commits to its hash; a chunk of exactly the limit reaches the decryption.
 func TestOpenChunkLimitBeforeHashing(t *testing.T) {
 	f := newFixture(t)
 	rev, ref, _ := f.attachment(t, []byte("x"))
+	committed := func(ct []byte) *AttachmentRef {
+		r := *ref
+		r.Hashes = []Hash{hash(ct)}
+		return &r
+	}
 	over := make([]byte, MaxChunkCiphertext+1)
-	if _, err := rev.OpenChunk(ref, 0, over); !errors.Is(err, ErrIntegrity) {
+	forged := committed(over)
+	for _, r := range []*AttachmentRef{ref, forged} {
+		if _, err := rev.OpenChunk(r, 0, over); !errors.Is(err, ErrIntegrity) {
+			t.Fatal(err)
+		}
+		if n := testing.AllocsPerRun(10, func() { _, _ = rev.OpenChunk(r, 0, over) }); n != 0 {
+			t.Fatalf("oversized chunk: %v allocations, want 0 (hashed or decrypted despite the limit)", n)
+		}
+	}
+	exact := make([]byte, MaxChunkCiphertext)
+	limit := committed(exact)
+	if _, err := rev.OpenChunk(limit, 0, exact); !errors.Is(err, ErrIntegrity) {
 		t.Fatal(err)
 	}
-	if n := testing.AllocsPerRun(10, func() { _, _ = rev.OpenChunk(ref, 0, over) }); n != 0 {
-		t.Fatalf("oversized chunk: %v allocations, want 0 (hashed despite the limit)", n)
+	if n := testing.AllocsPerRun(10, func() { _, _ = rev.OpenChunk(limit, 0, exact) }); n == 0 {
+		t.Fatal("a chunk of exactly the limit must reach the decryption")
 	}
 }
 

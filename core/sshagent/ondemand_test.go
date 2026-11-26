@@ -130,6 +130,9 @@ func TestUnlockOnDemand(t *testing.T) {
 	if u.calls != 1 || len(ta.asked) != 0 {
 		t.Fatalf("unlocker %d, confirmations %d", u.calls, len(ta.asked))
 	}
+	if ta.queued() != 0 {
+		t.Fatal("the request stayed in the dialog queue after the unlock dialog")
+	}
 	// The unlock loads the keys: the request is confirmed and signed, and one event is logged.
 	u.fn = func(context.Context) bool { ta.loadOnDemand(t); return true }
 	n := len(ta.events)

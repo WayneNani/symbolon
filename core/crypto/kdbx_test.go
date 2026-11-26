@@ -291,6 +291,20 @@ func TestCheckPasskeyKey(t *testing.T) {
 	for _, b := range [][]byte{der(p224), der(x), []byte("junk"), der(rk), make([]byte, MaxPasskeyKey+1)} {
 		wantErr(t, CheckPasskeyKey(b), ErrPasskeyKey)
 	}
+	// The size bound comes before the parser: an oversized key (here a valid RSA PKCS#8 key) is refused without an
+	// allocation, a sequence of exactly the limit reaches the parser.
+	over := der(rk)
+	if len(over) <= MaxPasskeyKey {
+		t.Fatal("test bug: the RSA key is not above the limit")
+	}
+	if n := testing.AllocsPerRun(10, func() { _ = CheckPasskeyKey(over) }); n != 0 {
+		t.Fatalf("oversized key: %v allocations, want 0 (parsed despite the limit)", n)
+	}
+	exact := append([]byte{0x30, 0x82, 0x01, 0xfc}, make([]byte, MaxPasskeyKey-4)...)
+	wantErr(t, CheckPasskeyKey(exact), ErrPasskeyKey)
+	if n := testing.AllocsPerRun(10, func() { _ = CheckPasskeyKey(exact) }); n == 0 {
+		t.Fatal("a key of exactly the limit must reach the parser")
+	}
 }
 
 func TestParseSSHPKCS8(t *testing.T) {

@@ -143,6 +143,8 @@ func TestPPKMalformed(t *testing.T) {
 		"kdf name":        strings.Replace(strings.Replace(enc, "File-2", "File-3", 1), "Private-Lines", "Key-Derivation: scrypt\nPrivate-Lines", 1),
 		"missing kdf":     strings.Replace(enc, "File-2", "File-3", 1),
 		"truncated lines": strings.Join(strings.Split(good, "\n")[:3], "\n"),
+		// a count past the end whose lines are missing: the MAC line that follows must not be read as the next field
+		"count without lines": withoutBlob(good, "Private-Lines: ", "Private-Lines: 3"),
 	}
 	for name, text := range cases {
 		if _, err := ParsePPK([]byte(text)); err == nil {
@@ -154,6 +156,18 @@ func TestPPKMalformed(t *testing.T) {
 	if _, err := ParsePPK([]byte(good + "\n\n")); err != nil {
 		t.Fatal("trailing empty lines", err)
 	}
+}
+
+// withoutBlob replaces the count line of a blob (starting with prefix) and its lines by line.
+func withoutBlob(text, prefix, line string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		if n, ok := strings.CutPrefix(l, prefix); ok {
+			count := int(n[0] - '0')
+			return strings.Join(append(append(lines[:i:i], line), lines[i+1+count:]...), "\n")
+		}
+	}
+	return text
 }
 
 func TestPPKBadKeys(t *testing.T) {

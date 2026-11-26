@@ -41,6 +41,7 @@ type ppkSpec struct {
 	public, private    []byte
 	argon              string // Argon2id, Argon2i, Argon2d (version 3, encrypted)
 	breakMAC           bool
+	extra              []byte // appended to the private blob before the block padding (covered by the MAC)
 }
 
 func (s ppkSpec) text() string {
@@ -48,7 +49,7 @@ func (s ppkSpec) text() string {
 	if s.pass != "" {
 		enc = "aes256-cbc"
 	}
-	private := append([]byte{}, s.private...)
+	private := append(append([]byte{}, s.private...), s.extra...)
 	var cipherKey, iv, macKey []byte
 	salt := []byte("salt-for-ppk-test")
 	switch {
@@ -204,6 +205,45 @@ func TestPPKIndependentWriter(t *testing.T) {
 	_, err = ParsePPK(make([]byte, MaxPPKFile))
 	wantErr(t, err, ErrPPK)
 	_ = x509.MarshalPKCS8PrivateKey
+	// After the key an encrypted file carries less than one block of padding: with the 36-byte private blob of an
+	// Ed25519 key, 0 or 12 extra bytes leave 12 bytes after the key, 13 or 28 extra bytes leave 28 (MAC-valid) and
+	// are refused.
+	for _, c := range []struct {
+		extra int
+		ok    bool
+	}{{0, true}, {12, true}, {13, false}, {28, false}} {
+		s := ppkSpec{version: 3, alg: SSHTypeEd25519, public: edPub, private: sshStr(seed), pass: "pw", argon: "Argon2id",
+			extra: bytes.Repeat([]byte{0x5a}, c.extra)}
+		f, err := ParsePPK([]byte(s.text()))
+		noErrT(t, err)
+		_, err = f.Open([]byte("pw"))
+		if c.ok {
+			noErrT(t, err)
+		} else {
+			wantErr(t, err, ErrSSHKey)
+		}
+	}
+}
+
+// TestPPKWriteBlob checks the line format of the test writer: base64 in lines of 64 characters, the last one
+// shorter or full, never empty (puttygen).
+func TestPPKWriteBlob(t *testing.T) {
+	for _, c := range []struct {
+		n    int
+		want []int // line lengths
+	}{{0, []int{0}}, {47, []int{64}}, {48, []int{64}}, {49, []int{64, 4}}, {96, []int{64, 64}}, {97, []int{64, 64, 4}}} {
+		var b strings.Builder
+		ppkWriteBlob(&b, "X", bytes.Repeat([]byte{7}, c.n))
+		lines := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
+		if lines[0] != "X: "+itoa(len(c.want)) || len(lines) != len(c.want)+1 {
+			t.Fatalf("%d bytes: %q", c.n, b.String())
+		}
+		for i, l := range lines[1:] {
+			if len(l) != c.want[i] {
+				t.Fatalf("%d bytes: line %d has %d characters, want %d", c.n, i, len(l), c.want[i])
+			}
+		}
+	}
 }
 
 func noErrT(t *testing.T, err error) {

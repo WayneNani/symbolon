@@ -297,6 +297,20 @@ func TestOrgLogFork(t *testing.T) {
 
 	_, err = a.e.SyncOrg(ctx, org)
 	wantStopped(t, err)
+	// without an account switch there is no own suffix to drop: the stopped log is fetched once, not advanced again
+	fetches := 0
+	a.withFaults(func(op string, id logs.ID) error {
+		if op == "GetLog" && id == org {
+			fetches++
+			if fetches > 1 {
+				return errBoom
+			}
+		}
+		return nil
+	})
+	_, err = a.e.SyncOrg(ctx, org)
+	wantStopped(t, err)
+	a.withFaults(nil)
 	id := orgID(org)
 	fk, err := a.e.LogForkOf(ctx, id)
 	ok(t, err)
@@ -478,6 +492,62 @@ func TestOwnSuffixFetch(t *testing.T) {
 	y.withFaults(failNth("GetLog", 2))
 	_, err = y.e.SyncOrg(w.ctx, y.e.State().Orgs[0].Org.Org)
 	want(t, err, errBoom)
+}
+
+// failNthOf fails the n-th call of op for the log or vault id.
+func failNthOf(op string, id logs.ID, n int) func(string, logs.ID) error {
+	calls := 0
+	return func(o string, x logs.ID) error {
+		if o != op || x != id {
+			return nil
+		}
+		calls++
+		if calls == n {
+			return errBoom
+		}
+		return nil
+	}
+}
+
+// TestOwnSuffixFetches (FR-9): the fetch after the drop is the third of the shared vault in that sync (advance,
+// comparison, advance again), and its failure is returned; afterwards a sync of the same vault (a log the served
+// log no longer stops) fetches it only once, also while the account switch is recorded; an org log that the served
+// log stops without an own suffix to drop is fetched only once as well.
+func TestOwnSuffixFetches(t *testing.T) {
+	w, _, y, v := accountForkWithAnchor(t)
+	ok(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { return true }))
+	_, err := y.e.LoadKeyring(w.ctx, y.d)
+	ok(t, err)
+	y.withFaults(failNthOf("GetLog", v, 3))
+	_, err = y.e.SyncVault(w.ctx, v)
+	want(t, err, errBoom)
+	y.withFaults(nil)
+	_, err = y.e.LoadKeyring(w.ctx, y.d)
+	ok(t, err)
+	y.mustRead(t, v, 2)
+	if len(y.e.State().Switches) == 0 {
+		t.Fatal("the account switch is no longer recorded")
+	}
+	fetches, fail := 0, 0
+	y.withFaults(func(op string, id logs.ID) error {
+		if op == "GetLog" && id == v {
+			fetches++
+			if fetches == fail {
+				return errBoom
+			}
+		}
+		return nil
+	})
+	_, err = y.e.LoadKeyring(w.ctx, y.d)
+	ok(t, err)
+	_, err = y.e.LoadVaultKeys(w.ctx, y.d, v)
+	ok(t, err)
+	fetches, fail = 0, 2
+	_, err = y.e.SyncVault(w.ctx, v)
+	ok(t, err)
+	if fetches != 1 {
+		t.Fatalf("%d fetches of the vault log", fetches)
+	}
 }
 
 // forkBase: alice shares a vault with bob, carol and dave at the given roles; all route through a swappable

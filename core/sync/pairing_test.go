@@ -242,7 +242,8 @@ func TestConfirmation(t *testing.T) {
 	u3 := unlock(t, x)
 	s, poll = start(u3)
 	ok(t, x.e.ApproveConfirmation(w.ctx, x.d, s.Code(), yes))
-	fs, err := u3.open(func(c *sync.Config) { c.Store = failingStore{Store: u3.store, save: errBoom} })
+	// only the status fails to persist (the handover would merge): the failure is returned
+	fs, err := u3.open(func(c *sync.Config) { c.Store = failingIn{Store: u3.store, fn: ".(*Engine).SetStatus"} })
 	ok(t, err)
 	_, err = fs.FinishConfirmation(w.ctx, s, poll)
 	want(t, err, errBoom)

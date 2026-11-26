@@ -8,6 +8,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/emergency"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 )
@@ -331,5 +332,61 @@ func TestKeepCopies(t *testing.T) {
 	}
 	if len(e.st.Copies) != 0 {
 		t.Fatal("a copy that no longer ends at its mark was written")
+	}
+}
+
+// appendStub fails the appends whose number (from 1) is in fail and counts the calls.
+type appendStub struct {
+	fail  map[int]error
+	calls int
+}
+
+func (s *appendStub) Append(*logs.Entry) error {
+	s.calls++
+	return s.fail[s.calls]
+}
+
+// TestStagedKeepsFirstFailure: after a failed append the scratch copy takes no further entry, so a later entry
+// that would fit the unchanged copy cannot clear or replace the first failure.
+func TestStagedKeepsFirstFailure(t *testing.T) {
+	first := errors.New("first")
+	sc := &appendStub{fail: map[int]error{1: first}}
+	s := &staged{scratch: sc}
+	a, b := &logs.Entry{}, &logs.Entry{}
+	if s.add(a) != a || s.add(b) != b {
+		t.Fatal("add returns its entry")
+	}
+	if s.err != first || sc.calls != 1 || len(s.entries) != 2 {
+		t.Fatalf("err %v, %d appends, %d entries", s.err, sc.calls, len(s.entries))
+	}
+}
+
+// TestOpenReleaseErrors (12 EA-24): openRelease reports every release it cannot attribute to the listed trustee at
+// its index: an index outside 1…n, a trustee log that PeerLog refuses (the own account), a log of another genesis
+// than the listed one.
+func TestOpenReleaseErrors(t *testing.T) {
+	peer := ownLog(t)
+	s := &logStub{logs: map[logs.LogID][][]byte{accountLog(peer.Account()): encodeAll(peer.Entries())}}
+	own := ownLog(t)
+	e, _ := stubEngine(t, own, s)
+	e.call = nil
+	other := peer.Ref()
+	other.Genesis[0] ^= 1
+	p := &logs.EmergencyParams{Trustees: []logs.AccountRef{other, own.Ref()}}
+	req := &emergency.Request{}
+	for i, c := range []struct {
+		index uint64
+		want  error
+	}{{0, emergency.ErrEnvelope}, {3, emergency.ErrEnvelope}, {1, emergency.ErrEnvelope}, {2, ErrInvalid}} {
+		share, err := e.openRelease(context.Background(), nil, req, p, EmergencyRelease{Index: c.index})
+		if !errors.Is(err, c.want) || len(share.Y) != 0 {
+			t.Fatalf("%d: %v, %+v", i, err, share)
+		}
+	}
+	// the listed genesis: the log is attributed, the envelope (empty here) does not open
+	p.Trustees[0] = peer.Ref()
+	if _, err := e.openRelease(context.Background(), nil, req, p, EmergencyRelease{Index: 1}); !errors.Is(err,
+		emergency.ErrEnvelope) {
+		t.Fatal(err)
 	}
 }

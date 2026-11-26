@@ -3,6 +3,8 @@ package sync_test
 import (
 	"bytes"
 	"context"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -21,6 +23,7 @@ type emFail struct {
 	requests func([]sync.EmergencyRequest) []sync.EmergencyRequest
 	shares   func([]sync.EmergencyShare) []sync.EmergencyShare
 	releases func([]sync.EmergencyRelease) []sync.EmergencyRelease
+	puts     int // calls of PutEmergencyRelease
 }
 
 func (f *emFail) CreateEmergencySetup(ctx context.Context, s sync.EmergencySetup) error {
@@ -60,6 +63,7 @@ func (f *emFail) ListEmergencyShares(ctx context.Context) ([]sync.EmergencyShare
 }
 
 func (f *emFail) PutEmergencyRelease(ctx context.Context, id logs.ID, env []byte) error {
+	f.puts++
 	if f.fail["release"] {
 		return errBoom
 	}
@@ -184,6 +188,26 @@ func (f *forging) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]b
 type countingStore struct {
 	sync.Store
 	n int
+}
+
+// failingIn fails every save made inside the function whose name ends in fn (on the call stack).
+type failingIn struct {
+	sync.Store
+	fn string
+}
+
+func (s failingIn) Save(name string, b []byte) error {
+	pc := make([]uintptr, 64)
+	frames := runtime.CallersFrames(pc[:runtime.Callers(2, pc)])
+	for {
+		f, more := frames.Next()
+		if strings.HasSuffix(f.Function, s.fn) {
+			return errBoom
+		}
+		if !more {
+			return s.Store.Save(name, b)
+		}
+	}
 }
 
 func (s *countingStore) Save(name string, b []byte) error {
@@ -331,14 +355,19 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id), errBoom)
 	t2.reopen()
 	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"release": true}}, id), errBoom)
-	e, err = t3.open(func(c *sync.Config) { c.Store = &countingStore{Store: t3.store, n: 2} })
+	// the record of the first sight cannot be persisted: nothing is released
+	e, err = t3.open(func(c *sync.Config) { c.Store = failingIn{Store: t3.store, fn: ".(*Engine).SeeEmergency"} })
 	ok(t, err)
-	want(t, e.ApproveEmergency(w.ctx, t3.d, t3.em(), id), errBoom) // the first sight cannot be persisted
+	spy := &emFail{EmergencyTransport: t3.em()}
+	want(t, e.ApproveEmergency(w.ctx, t3.d, spy, id), errBoom)
+	if spy.puts != 0 {
+		t.Fatal("released although the first sight was not persisted")
+	}
 	t3.reopen()
-	cs := &countingStore{Store: t3.store, n: 3}
-	e, err = t3.open(func(c *sync.Config) { c.Store = cs })
+	// released, but the mark failed to persist: the failure is reported (the next attempt releases again)
+	e, err = t3.open(func(c *sync.Config) { c.Store = failingIn{Store: t3.store, fn: ".(*Engine).EmergencyReleased"} })
 	ok(t, err)
-	want(t, e.ApproveEmergency(w.ctx, t3.d, t3.em(), id), errBoom) // released, but the mark failed to persist
+	want(t, e.ApproveEmergency(w.ctx, t3.d, t3.em(), id), errBoom)
 	t3.reopen()
 	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id))                          // share sealed to t2's superseded identity
 	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id), emergency.ErrReleased) // EA-18, before the server

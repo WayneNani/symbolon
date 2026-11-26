@@ -21,7 +21,7 @@ those packages as of that run; core/logs, core/sync and core/health re-run after
 | core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants) | 19 |
 | core/machine | 87.4 % (111 of 896) | 97.9 % (909 mutants, 2026-11-23); 97.9 % (921 mutants, 2026-11-26, ids updated) | 19 |
 | core/account | 89.3 % (130 of 1217) | 99.0 % (1212 mutants) | 12 |
-| core/sync | 92.2 % (183 of 2357) | 98.9 % (3021 mutants, 2026-11-23, after AP 3.5) | 32 |
+| core/sync | 92.2 % (183 of 2357) | 98.9 % (3021 mutants, 2026-11-23, after AP 3.5); 98.8 % → 99.1 % (5034 mutants, 2026-11-26) | 32; 60 → 44 |
 | core/logs | 91.9 % (196 of 2435) | 97.3 % (2766 mutants, 2026-11-23, after AP 3.5) | 76 |
 | core/sharelink (2026-11-23) | 94.6 % (16 of 297, with core/text) | 98.2 % (283 mutants) | 5 |
 | core/health (AP 2.8, 2026-11-23) | 89.8 % (70 of 690) | 98.9 % (637 mutants after AP 3.5, 3 timeouts counted as killed) | 7 |
@@ -98,22 +98,22 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
   the log's, `holds` finds no such epoch and returns false as well.
 - account/device.go:506 #340 SBR (`if !ok` in `holds`): the zero epoch's zero `ak_commit` never equals a computed
   commit.
-- sync/authority.go:44 #10 SBR (`if !info.Superseded`): for an identity that is not superseded both paths return
+- sync/authority.go:44 #483 SBR (`if !info.Superseded`): for an identity that is not superseded both paths return
   the bundle without superseded flag and rotate position.
-- sync/gossip.go:228 #569 SBR (`reachAccount`, zero target): `contains` ignores the zero position, and the own
+- sync/gossip.go:233 #1423 SBR (`reachAccount`, zero target): `contains` ignores the zero position, and the own
   account copy of an engine is never empty, so nothing is fetched either.
-- sync/gossip.go:263 #613 ROR `cur.Seq > target.Seq` → `!=`: `cur.Seq < target.Seq` returned before.
-- sync/org.go:717 #5783 ROR `replayed.Len() < uint64(len(served))` → `!=` (`anchorPendingOnly`, OI-216, `-diff main`
-  run of 2026-11-25): a replay never holds more entries than it was given.
-- sync/handover.go:81 #681 ROR `a.Seq < b.Seq` → `!=`: `a.Seq > b.Seq` returned before.
-- sync/share.go:145 #1400 SBR, #1405 ROR (own account in `GrantGroup`): the granting account is an admin principal
+- sync/gossip.go:293 #1485 ROR `cur.Seq > target.Seq` → `!=`: `cur.Seq < target.Seq` returned before.
+- sync/org.go:717 #2539 ROR `replayed.Len() < uint64(len(served))` → `!=` (`anchorPendingOnly`, OI-216): a replay
+  never holds more entries than it was given.
+- sync/handover.go:89 #1575 ROR `a.Seq < b.Seq` → `!=`: `a.Seq > b.Seq` returned before.
+- sync/share.go:145 #2980 SBR, #2985 ROR (own account in `GrantGroup`): the granting account is an admin principal
   of the vault, so the role check skips it as well.
-- sync/share.go:422 #1646 ROR `Epoch < cur` → `!=` (`staleHeads`) and sync/org.go:561 #1147 ROR
+- sync/share.go:429 #3226 ROR `Epoch < cur` → `!=` (`staleHeads`) and sync/org.go:729 #2547 ROR
   (`superseded`): no epoch is beyond the current one.
-- sync/share.go:503 #1708 SBR (`if !ok` after `EnvelopeFor`): no envelope hashes to the zero hash, so the lookup
+- sync/share.go:524 #3306 SBR (`if !ok` after `EnvelopeFor`): no envelope hashes to the zero hash, so the lookup
   fails and the loop continues as well.
-- sync/share.go:551 #1735 ROR `i >= len(s.list)` → `==`: i grows by one from 0.
-- sync/state.go:253 #1883 ROR `len(b)%items.IDSize != 0` → `> 0`: a remainder is never negative.
+- sync/share.go:572 #3333 ROR `i >= len(s.list)` → `==`: i grows by one from 0.
+- sync/state.go:321 #3533 ROR `len(b)%items.IDSize != 0` → `> 0`: a remainder is never negative.
 - logs/account.go:416 #172 SBR, #176 ROR (type check in `resolutionOf`) and 506 #238 SBR, #243 ROR (type check in
   `removalAllowed`): the strict decoder rejects the bodies of other entry types for `ResolveForkBody` and
   `RemoveAuthorityBody` (unknown keys), and the zero values decide the same way (no own entry has seq 0 after a
@@ -163,11 +163,11 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - machine/identity.go:244 #250 SBR, #255 ROR, 245 #256 SBR (`DecodeRequest`) and 287 #273 SBR, #278 ROR, 288 #279
   SBR (`DecodeGrant`): `decodeLine` returns nil bytes with every error, which the next strict decode rejects with
   the same `ErrMalformed` (`decodeLine` itself is tested directly in `TestLineGuards`).
-- sync/engine.go:390 #264 ROR `err == nil` → `false` (`adopt`, listed for gremlins as engine.go:388): after the
+- sync/engine.go:430 #1095 ROR `err == nil` → `false` (`adopt`, listed for gremlins as engine.go:388): after the
   envelope that adopted the rotation, further `AdoptRotation` calls return `nil, nil`.
-- sync/gossip.go:161 #505 SBR, #521 ROR, 162 #522 SBR (`openGossip`): a failed `CAEADOpen` returns a nil
+- sync/gossip.go:166 #1359 SBR, #1375 ROR, 167 #1376 SBR (`openGossip`): a failed `CAEADOpen` returns a nil
   plaintext, which `decodeGossipPayload` rejects; the record is ignored the same way.
-- sync/org.go:387 #1009 SBR, #1017 ROR, 388 #1018 SBR (`ParseInvitation`): on an invalid character base32 returns
+- sync/org.go:514 #2404 SBR, #2412 ROR, 515 #2413 SBR (`ParseInvitation`): on an invalid character base32 returns
   only the whole 5-byte groups before it, never 64 bytes (no multiple of 5; the 4-byte rest is written only at a
   valid end), so the length check returns `ErrInvalid` as well.
 - logs/directory.go:29 #1083 ROR `err != nil` → `true` (`PinAccount`, equal pin): `AddAccount` and `PinAccount` keep
@@ -197,7 +197,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - logs/team.go:216 #2002, 238 #2024, 244 #2030, #2031 and logs/org.go:491 #1559 AOR `e.Seq-1` → `e.Seq + 1`: state
   "after seq − 1" lookups (see the gremlins section "State after seq − 1"): nothing is recorded at `e.Seq` before
   the entry is applied.
-- sync/org.go:424 #1172 ROR `o.Threshold() > 1` → `!= 1` (`orgOp`): a validated org has a threshold of at least 1
+- sync/org.go:448 #2362 ROR `o.Threshold() > 1` → `!= 1` (`orgOp`): a validated org has a threshold of at least 1
   (genesis 1, OL-2), so the threshold is never 0.
 
 ### Temporary grants, access requests, break-glass (AP 3.10, ids of 2026-11-24)
@@ -209,7 +209,7 @@ core/sync 99.7 % (1 survivor).
   exceeds the limit, because the check refuses at the limit; both forms refuse exactly the 17th setup (tested).
 - logs/breakglass.go:128 #1079 AOR `e.Seq-1` → `e.Seq + 1` (`breakGlass`, the role of the responder): a "state after
   seq − 1" lookup like the others of this section; at append time the state after the last entry is the same.
-- sync/engine.go:243 #848 SBR (`c.BreakGlass = slices.Clone(s.BreakGlass)` in `clone`): every operation that changes
+- sync/engine.go:272 #986 SBR (`c.BreakGlass = slices.Clone(s.BreakGlass)` in `clone`): every operation that changes
   the first sights replaces the list with a fresh slice first (`accessViews` prunes before `seeBreakGlass` inserts),
   so the working copy never shares a backing array with the persisted state.
 
@@ -229,19 +229,12 @@ core/sync 98.6 % (6 survivors).
 
 - logs/fork.go:141 #1650 ROR `r == 0` → `r <= 0` (`onlyOwn`): role ranks are indices of validated roles, never
   negative.
-- sync/logfork.go:272 #1795 ROR `o.Threshold() > 1` → `!= 1` (`resolveOrg`): a validated org has a threshold of at
-  least 1 (OL-2), as #1172 above.
-- sync/org.go:204 #2002, :205 #2011 SBR (`if !dropped { return nil, err }` in `syncOrg`) and sync/vault.go:82
-  #3774, :83 #3777 SBR (`if !stopped(err) { return err }` in `syncVaultLog`): guards that save a second fetch;
-  without them `dropOwn` finds nothing to drop (no account switch, no fork) or the second `advance` fails the same
-  way as the first, so the result is the same.
-- sync/vault.go:92 #3785 ERR (`return e.advanceVaultLog(…)` → `return nil` after a drop): reported as surviving,
-  but the same mutation applied by hand fails `TestOwnSuffixAfterSwitch` ("the personal vault was not validated
-  after the drop"); kept here until the tool's coverage attribution of that test is checked.
+- sync/logfork.go:280 #1988 ROR `o.Threshold() > 1` → `!= 1` (`resolveOrg`): a validated org has a threshold of at
+  least 1 (OL-2), as #2362 above.
 
 ### Other survivors (equivalent)
 
-- sync/emergencyops.go `SetupEmergency` #197 SBR `defer secret.Wipe()` (AP 3.6): wiping the local copy of the
+- sync/emergencyops.go:46 #575 SBR (`SetupEmergency`) `defer secret.Wipe()` (AP 3.6): wiping the local copy of the
   emergency secret has no observable effect in a test; it is kept as hygiene (12 EA-7).
 - crypto/shamir.go `SplitSecret` #624 AOR `k-1` → `k + 1` (AP 3.6): `split` reads only `k − 1` coefficient bytes
   per secret byte, so extra random bytes are never used.
@@ -250,10 +243,10 @@ core/sync 98.6 % (6 survivors).
 - health/report.go:258 #434 SBR (`rand.Read` of the per-run reuse key) and 259 #435 SBR (`defer key.Wipe()`): the
   grouping depends only on equality of the tags, not on the key; wiping is hygiene without an observable effect.
 
-- sync/engine.go:241 #162 SBR (`c.Outbox = slices.Clone(s.Outbox)` in `clone`, AP 2.5): no code changes an outbox
+- sync/engine.go:270 #984 SBR (`c.Outbox = slices.Clone(s.Outbox)` in `clone`, AP 2.5): no code changes an outbox
   element in place: `stage` appends to the clone of the persisted state, which then replaces it, and `without`
   builds a new slice (`append(list[:i:i], …)`), so a shared backing array is never observed.
-- sync/vault.go:113 #2380 SBR (`return false` after `errors.As` in `refused`): without it the zero `refusal` has a
+- sync/vault.go:137 #4750 SBR (`return false` after `errors.As` in `refused`): without it the zero `refusal` has a
   nil error, which matches neither `ErrForbidden` nor `ErrNotFound`; the result is the same `false`.
 
 - crypto/code.go:72 #267 and crypto/fingerprint.go:14 #367 ROR `j%codeGroup == 0` → `<= 0`: `j` is
@@ -281,8 +274,8 @@ core/sync 98.6 % (6 survivors).
 - items/state.go:315 #1108 ROR `>` → `>=` (`noteAuthor`): for equal positions the assignment writes the same value.
 - machine/identity.go:98 #140 and 118 #150 SBR `defer seed.Wipe()`: `AuthorityKeys.Seed` returns a copy, so wiping
   it is memory hygiene without observable effect.
-- account/device.go:393 #255 ROR `match < d.log.Len()`, sync/engine.go:488 #324 ROR (`notices`), sync/share.go:501
-  #1706 ROR, sync/state.go:257 #1889 ROR `i < bound` → `i != bound`: the loop variable starts at or below the bound
+- account/device.go:393 #255 ROR `match < d.log.Len()`, sync/engine.go:528 #1155 ROR (`notices`), sync/share.go:522
+  #3304 ROR, sync/state.go:325 #3539 ROR `i < bound` → `i != bound`: the loop variable starts at or below the bound
   and steps onto it (by 1, or by 16 onto a multiple of 16).
 - account/device.go:435 #291 ROR `d.acked == d.log.Len()` → `>=` (`Acknowledge`): head is a position of the log,
   so `head.Seq + 1` never exceeds its length.
@@ -290,12 +283,12 @@ core/sync 98.6 % (6 survivors).
   same log and acked again (`d.acked == s.acked` then).
 - account/device.go:507 #341 SBR: see device.go:506.
 - account/device.go:533 #361 ROR `epoch < d.akEpoch` → `<=` (`SetAK`, listed for gremlins as device.go:464).
-- sync/authority.go:45 #16 SBR: see authority.go:44.
-- sync/gossip.go:229 #571 SBR: see gossip.go:228.
-- sync/handover.go:109 #707 ROR `>` → `>=` (`mergePins`): for equal ranks the assignment writes the same state.
-- sync/org.go:33 #762 ROR `pinRank(...) > 0` → `!= 0`: the rank is never negative.
-- sync/share.go:501 #1705 ROR `seq < v.Len()` → `<=`: `EnvelopeFor` beyond the copy reports no envelope.
-- sync/vault.go:159 #2393 SBR (fresh blob map in `syncHeads`): the map is refilled with the blobs of the accepted
+- sync/authority.go:45 #489 SBR: see authority.go:44.
+- sync/gossip.go:234 #1425 SBR: see gossip.go:233.
+- sync/handover.go:117 #1601 ROR `>` → `>=` (`mergePins`): for equal ranks the assignment writes the same state.
+- sync/org.go:32 #2086 ROR `pinRank(...) > 0` → `!= 0`: the rank is never negative.
+- sync/share.go:522 #3303 ROR `seq < v.Len()` → `<=`: `EnvelopeFor` beyond the copy reports no envelope.
+- sync/vault.go:183 #4763 SBR (fresh blob map in `syncHeads`): the map is refilled with the blobs of the accepted
   triples, and only those are ever looked up; old entries only cost memory.
 - logs/account.go:300 #89, 1075 #774 ROR `i > 0` → `i >= 0` (`epochAt`, `LatestAKDelivery`, listed for gremlins)
   and #90, #775 → `i != 0`, logs/account.go:414 #170, 442 #196, 460 #210, 471 #219, logs/chain.go:207 #1043,
@@ -388,24 +381,38 @@ The proof verifiers have no length check of their own: they stop at `sn = 0` aft
 - tlog/tree.go `(*Tree).Append` ROR `i%2 == 0` → `<= 0`: the remainder of an index is 0 or 1.
 - tlog/tree.go `(*Tree).mth` ROR `OnesCount64(n) == 1` → `<= 1`: `n ≥ 1` on every call, so the count is at least 1.
 
-### core/sync, transparency (AP 4.2, `-diff main`, ids of 2026-11-24)
+### core/sync, transparency (AP 4.2, `-diff main`; lines and ids of 2026-11-26)
 
 `make mutonce MUTONCE_DIRS=core/sync MUTONCE_FLAGS="-diff main"` over the lines of AP 4.2: 98.9 % after the rebase on b24e3d3 with TL-7a (721 mutants, 8 survivors,
 all equivalent). Fault-free paths that only save work (no fetch of an unchanged peer log, no second scan per
 operation, no proof for a co-signature of the view's own size) are pinned by transports that fail the call that must
 not happen.
 
-- sync/transparency.go `SetWitnesses` ROR `len(Compact(…)) != len(sorted)` → `<`: compacting never lengthens.
-- sync/transparency.go `leaves` ROR `i < end` → `i != end`: pages never exceed what was asked for (checked), so `i`
-  never passes `end`.
-- sync/transparency.go `compareHead` ROR `h.Size < v.Size` → `!=`: a larger head returned before.
-- sync/transparency.go `cosigned` SBR/ROR of the `DecodeCosig` error check: `DecodeCosig` returns the zero `Cosig` on
-  every error, whose verification fails as well.
-- sync/transparency.go `newerCosig` ROR `size > old.Size` → `>=`: reached only with `size != old.Size`.
-- sync/transparency.go `reachOwn` ROR `n <= acknowledged` → `==`: `n < acknowledged` cannot happen after TL-4a
-  (the acknowledged entries at the start are logged) and the own log only grows within an operation.
-- sync/transparency.go `monitorPeers` ROR `checked == logged` → `>=`: `SetChecked` bounds the counter by the logged
-  entries, and a cut lowers it.
+- sync/transparency.go:267 #4101 ROR `len(Compact(…)) != len(sorted)` → `<` (`SetWitnesses`): compacting never
+  lengthens.
+- sync/transparency.go:522 #4305 ROR `i < end` → `i != end` (`leaves`): pages never exceed what was asked for
+  (checked), so `i` never passes `end`.
+- sync/transparency.go:561 #4348 ROR `h.Size < v.Size` → `!=` (`compareHead`): a larger head returned before.
+- sync/transparency.go:581 #4364 SBR, #4371 ROR (`cosigned`, the `DecodeCosig` error check): `DecodeCosig` returns
+  the zero `Cosig` on every error, whose verification fails as well.
+- sync/transparency.go:609 #4384 ROR `size > old.Size` → `>=` (`newerCosig`): reached only with `size != old.Size`.
+- sync/transparency.go:677 #4435 ROR `n <= acknowledged` → `==` (`reachOwn`): `n < acknowledged` cannot happen after
+  TL-4a (the acknowledged entries at the start are logged) and the own log only grows within an operation.
+- sync/transparency.go:717 #4475 ROR `checked == logged` → `>=` (`monitorPeers`): `SetChecked` bounds the counter by
+  the logged entries, and a cut lowers it.
+
+### core/sync (full run, ids of 2026-11-26)
+
+`make mutonce MUTONCE_DIRS=core/sync`: 98.8 % → 99.1 % (5034 mutants, 60 → 44 survivors); the entries for
+core/sync in the sections above carry the lines and ids of this run. Killed since the run of 2026-11-25: the error paths of `ApproveEmergency` and `FinishConfirmation` whose
+saves the earlier tests failed together with every later save (a store that fails only the saves made inside
+`SeeEmergency`, `EmergencyReleased` or `SetStatus`: nothing is released when the first sight cannot be persisted),
+the error results of `openRelease` (tested directly), the first failure that `staged` keeps, the fetch after a drop
+in `syncVaultLog` (its failure is returned) and the guards of `syncVaultLog` and `syncOrg` that save a fetch (a spy
+counts the fetches of the log). Remaining, equivalent:
+
+- sync/emergencyops.go:350 #834 SBR, #837 ROR (`CombineEmergency`, `continue` after a release that does not open):
+  `openRelease` returns the zero share with every error, and `emergency.Combine` skips a share of index 0.
 
 ### core/autotype (ids of 2026-11-26)
 

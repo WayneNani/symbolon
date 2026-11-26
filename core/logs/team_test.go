@@ -296,8 +296,9 @@ func TestTeamPolicyUnknown(t *testing.T) {
 		"bob")
 	ok0(t, o.Append(lvl))
 	wantRule(t, o.Policy().Supported(), ErrUnsupportedPolicy, "PO-5")
-	// A level below this client's is supported (only the client level bounds it, PO-5).
+	// A level up to this client's is supported (only the client level bounds it, PO-5).
 	ok0(t, (&Policy{MinClient: 0}).Supported())
+	ok0(t, (&Policy{MinClient: PolicyLevel}).Supported())
 }
 
 // proposalAt builds a relay proposal at the head of the world's log.

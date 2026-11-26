@@ -3,6 +3,7 @@ package logs
 import (
 	"bytes"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -317,8 +318,8 @@ func TestVaultGuards(t *testing.T) {
 	wantRule(t, NewVaultLog(w.log.ID, w.dir).Sync(w.entries), ErrAnchorPending, "AN-1")
 }
 
-// TestTKPayloadGuards: a grant envelope with too few TKs for its epoch range, or with a payload that decodes but is
-// not canonical, is refused (TK-3).
+// TestTKPayloadGuards: a grant envelope with too few TKs for its epoch range, with a first epoch beyond the entry's,
+// or with a payload that decodes but is not canonical, is refused (TK-3).
 func TestTKPayloadGuards(t *testing.T) {
 	w := newWorld(t, KindVault, "alice", "dave")
 	alice, dave := w.accts["alice"], w.accts["dave"]
@@ -334,7 +335,11 @@ func TestTKPayloadGuards(t *testing.T) {
 	long := append(append(append([]byte{}, p[:i]...), 0x59, 0x00, 0x20), p[i+2:]...)
 	nonCanon, err := crypto.SCSeal(alice.identity(), dave.identity().Bundle(), ctx, long)
 	ok0(t, err)
-	for name, env := range map[string][]byte{"short": short, "non-canonical": nonCanon} {
+	// A first epoch beyond the entry's whose list length matches the wrapped difference: epoch − First = 2 − (2⁶⁴ − 1)
+	// wraps to 3, so four TKs pass the length check; only the order check of First and epoch refuses it.
+	wrapped := seal(t, alice.identity(), dave.identity().Bundle(), ctx,
+		TKPayload{First: math.MaxUint64, TKs: [][]byte{ak(0), ak(1), ak(2), ak(3)}})
+	for name, env := range map[string][]byte{"short": short, "non-canonical": nonCanon, "wrapped first": wrapped} {
 		t.Run(name, func(t *testing.T) {
 			saved := w.entries
 			g := w.grantBody("dave", RoleRead, 2)

@@ -3,7 +3,10 @@
 Draft 1. Every attack from Scarlata, Torrisi, Backendal, Paterson: *Zero Knowledge (About) Encryption*, USENIX
 Security 2026 (conference version, Table 1), mapped to the rule that prevents it and to the regression test that the
 malicious-server harness (`testing/harness`, see [harness.md](harness.md)) implements. The six 1Password attacks of the
-full version (eprint 2026/058) are still missing (OI-6).
+full version (eprint 2026/058) are still missing (OI-6): the full text was not retrievable for this revision, so their
+identifiers, mechanisms and preconditions are unknown here. Known only from the vendor's public response: they concern
+public keys in vault sharing that the server can substitute (here LP07, DL02) and a vault-key substitution (here BW02);
+each still needs its own row once the text is read.
 
 Mitigation codes from the paper: AE authenticated encryption, KS key separation, AD authenticate plaintext, PKA public
 key authentication, SC signcryption.

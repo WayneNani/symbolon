@@ -200,6 +200,16 @@ func (c *Client) ResolveAccount(ctx context.Context, handle string) (sync.ID, er
 	return toID(res.GetAccountId())
 }
 
+// RelyingParty returns the RP ID the server reports before an account exists (GetRelyingParty, spec/02 RI-8). It is
+// only compared with the RP ID the user gave (rpid.MatchServer), never adopted.
+func (s *Session) RelyingParty(ctx context.Context) (string, error) {
+	res, err := unary(ctx, s, s.svc.auth.GetRelyingParty, &symbolonv1.GetRelyingPartyRequest{})
+	if err != nil {
+		return "", err
+	}
+	return res.GetRpId(), nil
+}
+
 // limited fails a response body that exceeds max bytes with ErrLimit.
 type limited struct {
 	r   io.ReadCloser

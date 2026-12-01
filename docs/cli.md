@@ -62,9 +62,11 @@ hinzu (siehe [Security-Keys](#security-keys-fido2-spec-05-21)).
 **RP-ID der Passkeys (spec/02 §13).** `init` legt auch fest, zu welcher Domain die Passkeys des Kontos gehören:
 Standard `symbolon.tools`, bei einer privaten Installation mit eigener RP-ID `--rp-id passkey.example.org` (muss
 `SYMBOLON_RP_ID` des Servers entsprechen, [betrieb.md](betrieb.md#rp-id-der-passkeys)). Die RP-ID gilt für das Konto
-für immer und steht als `Passkey RP ID:` mit auf dem Blatt; `symbolon status` zeigt sie. Die CLI übernimmt sie nie vom
-Server: Nennt der Server eine andere, bricht `passkey add` bzw. `unlock --key` ab („the server uses …, this account
-…“), bevor der Key berührt wird. Gekoppelte Geräte bekommen sie vom koppelnden Gerät. Ohne Kopplung (`recover`,
+für immer und steht als `Passkey RP ID:` mit auf dem Blatt; `symbolon status` zeigt sie. Damit ein Tippfehler nicht
+für immer bleibt, fragen `init` und `recover` vorher den Server nach seiner RP-ID und brechen bei einer anderen mit
+beiden Werten ab, bevor etwas angelegt oder der Code benutzt wird (02 RI-8); `pair` meldet eine abweichende RP-ID des
+Servers nur. Die CLI übernimmt sie nie vom Server: Nennt der Server eine andere, bricht auch `passkey add` bzw.
+`unlock --key` ab („the server uses …, this account …“), bevor der Key berührt wird. Gekoppelte Geräte bekommen sie vom koppelnden Gerät. Ohne Kopplung (`recover`,
 `unlock --key`, `emergency combine`) gibt man sie mit `--rp-id` an; ein anderes Gerät, das bestätigt
 (`confirm --accept`), übergibt danach die RP-ID des Kontos.
 

@@ -136,6 +136,14 @@ func TestAccountAndSignIn(t *testing.T) {
 	}
 	_, err = c.ResolveAccount(ctx, "nobody")
 	is(t, "unknown handle", err, sync.ErrNotFound)
+	if rp, err := c.Anonymous().RelyingParty(ctx); err != nil || rp != "passkey.example.org" {
+		t.Fatalf("relying party %q %v", rp, err)
+	}
+	f.hook("/symbolon.v1.AuthService/GetRelyingParty", func(connect.AnyRequest) (connect.AnyResponse, error) {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("older server"))
+	})
+	_, err = c.Anonymous().RelyingParty(ctx)
+	is(t, "relying party of an older server", err, client.ErrUnimplemented)
 
 	s, err := c.SignIn(ctx, a.id, a.device, a.keys)
 	ok(t, err)

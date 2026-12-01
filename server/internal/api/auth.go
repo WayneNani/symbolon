@@ -69,6 +69,12 @@ func (a authServer) CreateAccount(ctx context.Context, req *connect.Request[symb
 	return connect.NewResponse(&symbolonv1.CreateAccountResponse{SessionToken: token, ExpiresAt: ts(expires)}), nil
 }
 
+// GetRelyingParty reports the configured RP ID and nothing else (02 RI-8). It is public and rate limited like the
+// other public methods; it reads no account data.
+func (a authServer) GetRelyingParty(context.Context, *connect.Request[symbolonv1.GetRelyingPartyRequest]) (*connect.Response[symbolonv1.GetRelyingPartyResponse], error) {
+	return connect.NewResponse(&symbolonv1.GetRelyingPartyResponse{RpId: a.rpID}), nil
+}
+
 func (a authServer) ResolveAccount(ctx context.Context, req *connect.Request[symbolonv1.ResolveAccountRequest]) (*connect.Response[symbolonv1.ResolveAccountResponse], error) {
 	id, err := a.st.ResolveAccount(ctx, req.Msg.GetHandle())
 	if err != nil {

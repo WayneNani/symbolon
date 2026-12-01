@@ -121,6 +121,10 @@ func TestCreateAccount(t *testing.T) {
 	}
 	_, err = anon.auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "nobody"}))
 	expect(t, "resolve unknown handle", err, connect.CodeNotFound)
+	// RI-8: the configured RP ID, before any account exists and without a session.
+	if rp := must(anon.auth.GetRelyingParty(ctx, req(&symbolonv1.GetRelyingPartyRequest{}))); rp.Msg.GetRpId() != auth.DefaultRPID {
+		t.Errorf("relying party %q", rp.Msg.GetRpId())
+	}
 }
 
 func TestAuthoritySignIn(t *testing.T) {

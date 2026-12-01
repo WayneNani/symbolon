@@ -31,6 +31,7 @@ const protoRoot = "../../../api/symbolon"
 var publicAllowlist = map[protoreflect.FullName]string{
 	"symbolon.v1.AuthService.CreateAccount":               "needs a single-use invite",
 	"symbolon.v1.AuthService.ResolveAccount":              "handle to id, needed before any sign-in (spec/05 §2, §3, §4)",
+	"symbolon.v1.AuthService.GetRelyingParty":             "the configured RP ID only, public by design (spec/02 RI-8)",
 	"symbolon.v1.AuthService.BeginAuthoritySignIn":        "challenge only, no existence oracle",
 	"symbolon.v1.AuthService.FinishAuthoritySignIn":       "sign-in",
 	"symbolon.v1.AuthService.BeginWebAuthnLogin":          "assertion options and credential ids (PK-1)",
@@ -223,6 +224,9 @@ func TestValidationAfterAuthorization(t *testing.T) {
 		want := `"unauthenticated"`
 		if auth.Privilege(md) == auth.Public {
 			want = `"invalid_argument"`
+		}
+		if auth.Privilege(md) == auth.Public && md.Input().Fields().Len() == 0 {
+			want = `{` // nothing to validate (GetRelyingParty): it answers
 		}
 		if !strings.Contains(string(body), want) {
 			t.Errorf("%s: %d %s, want %s", path, res.StatusCode, body, want)

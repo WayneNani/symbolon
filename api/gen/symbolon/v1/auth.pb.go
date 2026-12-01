@@ -238,6 +238,87 @@ func (x *CreateAccountResponse) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+type GetRelyingPartyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRelyingPartyRequest) Reset() {
+	*x = GetRelyingPartyRequest{}
+	mi := &file_symbolon_v1_auth_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRelyingPartyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRelyingPartyRequest) ProtoMessage() {}
+
+func (x *GetRelyingPartyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_auth_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRelyingPartyRequest.ProtoReflect.Descriptor instead.
+func (*GetRelyingPartyRequest) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{2}
+}
+
+type GetRelyingPartyResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A lowercase host name (RI-1); clients check it before they show it.
+	RpId          string `protobuf:"bytes,1,opt,name=rp_id,json=rpId,proto3" json:"rp_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRelyingPartyResponse) Reset() {
+	*x = GetRelyingPartyResponse{}
+	mi := &file_symbolon_v1_auth_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRelyingPartyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRelyingPartyResponse) ProtoMessage() {}
+
+func (x *GetRelyingPartyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_auth_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRelyingPartyResponse.ProtoReflect.Descriptor instead.
+func (*GetRelyingPartyResponse) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GetRelyingPartyResponse) GetRpId() string {
+	if x != nil {
+		return x.RpId
+	}
+	return ""
+}
+
 type ResolveAccountRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Handle        string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`
@@ -247,7 +328,7 @@ type ResolveAccountRequest struct {
 
 func (x *ResolveAccountRequest) Reset() {
 	*x = ResolveAccountRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[2]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -259,7 +340,7 @@ func (x *ResolveAccountRequest) String() string {
 func (*ResolveAccountRequest) ProtoMessage() {}
 
 func (x *ResolveAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[2]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -272,7 +353,7 @@ func (x *ResolveAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveAccountRequest.ProtoReflect.Descriptor instead.
 func (*ResolveAccountRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{2}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ResolveAccountRequest) GetHandle() string {
@@ -291,7 +372,7 @@ type ResolveAccountResponse struct {
 
 func (x *ResolveAccountResponse) Reset() {
 	*x = ResolveAccountResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[3]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -303,7 +384,7 @@ func (x *ResolveAccountResponse) String() string {
 func (*ResolveAccountResponse) ProtoMessage() {}
 
 func (x *ResolveAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[3]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -316,7 +397,7 @@ func (x *ResolveAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveAccountResponse.ProtoReflect.Descriptor instead.
 func (*ResolveAccountResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{3}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ResolveAccountResponse) GetAccountId() []byte {
@@ -336,7 +417,7 @@ type BeginAuthoritySignInRequest struct {
 
 func (x *BeginAuthoritySignInRequest) Reset() {
 	*x = BeginAuthoritySignInRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[4]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -348,7 +429,7 @@ func (x *BeginAuthoritySignInRequest) String() string {
 func (*BeginAuthoritySignInRequest) ProtoMessage() {}
 
 func (x *BeginAuthoritySignInRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[4]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -361,7 +442,7 @@ func (x *BeginAuthoritySignInRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginAuthoritySignInRequest.ProtoReflect.Descriptor instead.
 func (*BeginAuthoritySignInRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{4}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *BeginAuthoritySignInRequest) GetAccountId() []byte {
@@ -389,7 +470,7 @@ type BeginAuthoritySignInResponse struct {
 
 func (x *BeginAuthoritySignInResponse) Reset() {
 	*x = BeginAuthoritySignInResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[5]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -401,7 +482,7 @@ func (x *BeginAuthoritySignInResponse) String() string {
 func (*BeginAuthoritySignInResponse) ProtoMessage() {}
 
 func (x *BeginAuthoritySignInResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[5]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -414,7 +495,7 @@ func (x *BeginAuthoritySignInResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginAuthoritySignInResponse.ProtoReflect.Descriptor instead.
 func (*BeginAuthoritySignInResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{5}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *BeginAuthoritySignInResponse) GetChallengeId() []byte {
@@ -452,7 +533,7 @@ type FinishAuthoritySignInRequest struct {
 
 func (x *FinishAuthoritySignInRequest) Reset() {
 	*x = FinishAuthoritySignInRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[6]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -464,7 +545,7 @@ func (x *FinishAuthoritySignInRequest) String() string {
 func (*FinishAuthoritySignInRequest) ProtoMessage() {}
 
 func (x *FinishAuthoritySignInRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[6]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -477,7 +558,7 @@ func (x *FinishAuthoritySignInRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishAuthoritySignInRequest.ProtoReflect.Descriptor instead.
 func (*FinishAuthoritySignInRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{6}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *FinishAuthoritySignInRequest) GetChallengeId() []byte {
@@ -511,7 +592,7 @@ type FinishAuthoritySignInResponse struct {
 
 func (x *FinishAuthoritySignInResponse) Reset() {
 	*x = FinishAuthoritySignInResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[7]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +604,7 @@ func (x *FinishAuthoritySignInResponse) String() string {
 func (*FinishAuthoritySignInResponse) ProtoMessage() {}
 
 func (x *FinishAuthoritySignInResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[7]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -536,7 +617,7 @@ func (x *FinishAuthoritySignInResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishAuthoritySignInResponse.ProtoReflect.Descriptor instead.
 func (*FinishAuthoritySignInResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{7}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *FinishAuthoritySignInResponse) GetSessionToken() string {
@@ -564,7 +645,7 @@ type BeginWebAuthnLoginRequest struct {
 
 func (x *BeginWebAuthnLoginRequest) Reset() {
 	*x = BeginWebAuthnLoginRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[8]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -576,7 +657,7 @@ func (x *BeginWebAuthnLoginRequest) String() string {
 func (*BeginWebAuthnLoginRequest) ProtoMessage() {}
 
 func (x *BeginWebAuthnLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[8]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -589,7 +670,7 @@ func (x *BeginWebAuthnLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginWebAuthnLoginRequest.ProtoReflect.Descriptor instead.
 func (*BeginWebAuthnLoginRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{8}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *BeginWebAuthnLoginRequest) GetAccountId() []byte {
@@ -622,7 +703,7 @@ type BeginWebAuthnLoginResponse struct {
 
 func (x *BeginWebAuthnLoginResponse) Reset() {
 	*x = BeginWebAuthnLoginResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[9]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -634,7 +715,7 @@ func (x *BeginWebAuthnLoginResponse) String() string {
 func (*BeginWebAuthnLoginResponse) ProtoMessage() {}
 
 func (x *BeginWebAuthnLoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[9]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -647,7 +728,7 @@ func (x *BeginWebAuthnLoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginWebAuthnLoginResponse.ProtoReflect.Descriptor instead.
 func (*BeginWebAuthnLoginResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{9}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *BeginWebAuthnLoginResponse) GetChallengeId() []byte {
@@ -689,7 +770,7 @@ type WebAuthnCredentialRef struct {
 
 func (x *WebAuthnCredentialRef) Reset() {
 	*x = WebAuthnCredentialRef{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[10]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -701,7 +782,7 @@ func (x *WebAuthnCredentialRef) String() string {
 func (*WebAuthnCredentialRef) ProtoMessage() {}
 
 func (x *WebAuthnCredentialRef) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[10]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -714,7 +795,7 @@ func (x *WebAuthnCredentialRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WebAuthnCredentialRef.ProtoReflect.Descriptor instead.
 func (*WebAuthnCredentialRef) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{10}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *WebAuthnCredentialRef) GetCredentialId() []byte {
@@ -743,7 +824,7 @@ type FinishWebAuthnLoginRequest struct {
 
 func (x *FinishWebAuthnLoginRequest) Reset() {
 	*x = FinishWebAuthnLoginRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[11]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -755,7 +836,7 @@ func (x *FinishWebAuthnLoginRequest) String() string {
 func (*FinishWebAuthnLoginRequest) ProtoMessage() {}
 
 func (x *FinishWebAuthnLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[11]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -768,7 +849,7 @@ func (x *FinishWebAuthnLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishWebAuthnLoginRequest.ProtoReflect.Descriptor instead.
 func (*FinishWebAuthnLoginRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{11}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *FinishWebAuthnLoginRequest) GetChallengeId() []byte {
@@ -796,7 +877,7 @@ type FinishWebAuthnLoginResponse struct {
 
 func (x *FinishWebAuthnLoginResponse) Reset() {
 	*x = FinishWebAuthnLoginResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[12]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -808,7 +889,7 @@ func (x *FinishWebAuthnLoginResponse) String() string {
 func (*FinishWebAuthnLoginResponse) ProtoMessage() {}
 
 func (x *FinishWebAuthnLoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[12]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -821,7 +902,7 @@ func (x *FinishWebAuthnLoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishWebAuthnLoginResponse.ProtoReflect.Descriptor instead.
 func (*FinishWebAuthnLoginResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{12}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *FinishWebAuthnLoginResponse) GetSessionToken() string {
@@ -855,7 +936,7 @@ type BeginWebAuthnRegistrationRequest struct {
 
 func (x *BeginWebAuthnRegistrationRequest) Reset() {
 	*x = BeginWebAuthnRegistrationRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[13]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -867,7 +948,7 @@ func (x *BeginWebAuthnRegistrationRequest) String() string {
 func (*BeginWebAuthnRegistrationRequest) ProtoMessage() {}
 
 func (x *BeginWebAuthnRegistrationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[13]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -880,7 +961,7 @@ func (x *BeginWebAuthnRegistrationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginWebAuthnRegistrationRequest.ProtoReflect.Descriptor instead.
 func (*BeginWebAuthnRegistrationRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{13}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *BeginWebAuthnRegistrationRequest) GetAuthorityId() []byte {
@@ -901,7 +982,7 @@ type BeginWebAuthnRegistrationResponse struct {
 
 func (x *BeginWebAuthnRegistrationResponse) Reset() {
 	*x = BeginWebAuthnRegistrationResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[14]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -913,7 +994,7 @@ func (x *BeginWebAuthnRegistrationResponse) String() string {
 func (*BeginWebAuthnRegistrationResponse) ProtoMessage() {}
 
 func (x *BeginWebAuthnRegistrationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[14]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -926,7 +1007,7 @@ func (x *BeginWebAuthnRegistrationResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use BeginWebAuthnRegistrationResponse.ProtoReflect.Descriptor instead.
 func (*BeginWebAuthnRegistrationResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{14}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *BeginWebAuthnRegistrationResponse) GetChallengeId() []byte {
@@ -954,7 +1035,7 @@ type FinishWebAuthnRegistrationRequest struct {
 
 func (x *FinishWebAuthnRegistrationRequest) Reset() {
 	*x = FinishWebAuthnRegistrationRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[15]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -966,7 +1047,7 @@ func (x *FinishWebAuthnRegistrationRequest) String() string {
 func (*FinishWebAuthnRegistrationRequest) ProtoMessage() {}
 
 func (x *FinishWebAuthnRegistrationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[15]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -979,7 +1060,7 @@ func (x *FinishWebAuthnRegistrationRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use FinishWebAuthnRegistrationRequest.ProtoReflect.Descriptor instead.
 func (*FinishWebAuthnRegistrationRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{15}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *FinishWebAuthnRegistrationRequest) GetChallengeId() []byte {
@@ -1005,7 +1086,7 @@ type FinishWebAuthnRegistrationResponse struct {
 
 func (x *FinishWebAuthnRegistrationResponse) Reset() {
 	*x = FinishWebAuthnRegistrationResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[16]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1017,7 +1098,7 @@ func (x *FinishWebAuthnRegistrationResponse) String() string {
 func (*FinishWebAuthnRegistrationResponse) ProtoMessage() {}
 
 func (x *FinishWebAuthnRegistrationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[16]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1030,7 +1111,7 @@ func (x *FinishWebAuthnRegistrationResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use FinishWebAuthnRegistrationResponse.ProtoReflect.Descriptor instead.
 func (*FinishWebAuthnRegistrationResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{16}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *FinishWebAuthnRegistrationResponse) GetCredentialId() []byte {
@@ -1051,7 +1132,7 @@ type RegisterAuthorityRequest struct {
 
 func (x *RegisterAuthorityRequest) Reset() {
 	*x = RegisterAuthorityRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[17]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1063,7 +1144,7 @@ func (x *RegisterAuthorityRequest) String() string {
 func (*RegisterAuthorityRequest) ProtoMessage() {}
 
 func (x *RegisterAuthorityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[17]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1076,7 +1157,7 @@ func (x *RegisterAuthorityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterAuthorityRequest.ProtoReflect.Descriptor instead.
 func (*RegisterAuthorityRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{17}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RegisterAuthorityRequest) GetAuthorityId() []byte {
@@ -1109,7 +1190,7 @@ type RegisterAuthorityResponse struct {
 
 func (x *RegisterAuthorityResponse) Reset() {
 	*x = RegisterAuthorityResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[18]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1121,7 +1202,7 @@ func (x *RegisterAuthorityResponse) String() string {
 func (*RegisterAuthorityResponse) ProtoMessage() {}
 
 func (x *RegisterAuthorityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[18]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1134,7 +1215,7 @@ func (x *RegisterAuthorityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterAuthorityResponse.ProtoReflect.Descriptor instead.
 func (*RegisterAuthorityResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{18}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RegisterAuthorityResponse) GetKid() []byte {
@@ -1153,7 +1234,7 @@ type RevokeAuthorityRequest struct {
 
 func (x *RevokeAuthorityRequest) Reset() {
 	*x = RevokeAuthorityRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[19]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1165,7 +1246,7 @@ func (x *RevokeAuthorityRequest) String() string {
 func (*RevokeAuthorityRequest) ProtoMessage() {}
 
 func (x *RevokeAuthorityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[19]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1178,7 +1259,7 @@ func (x *RevokeAuthorityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAuthorityRequest.ProtoReflect.Descriptor instead.
 func (*RevokeAuthorityRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{19}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RevokeAuthorityRequest) GetAuthorityId() []byte {
@@ -1196,7 +1277,7 @@ type RevokeAuthorityResponse struct {
 
 func (x *RevokeAuthorityResponse) Reset() {
 	*x = RevokeAuthorityResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[20]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1208,7 +1289,7 @@ func (x *RevokeAuthorityResponse) String() string {
 func (*RevokeAuthorityResponse) ProtoMessage() {}
 
 func (x *RevokeAuthorityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[20]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1221,7 +1302,7 @@ func (x *RevokeAuthorityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAuthorityResponse.ProtoReflect.Descriptor instead.
 func (*RevokeAuthorityResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{20}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{22}
 }
 
 type SignOutRequest struct {
@@ -1232,7 +1313,7 @@ type SignOutRequest struct {
 
 func (x *SignOutRequest) Reset() {
 	*x = SignOutRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[21]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1244,7 +1325,7 @@ func (x *SignOutRequest) String() string {
 func (*SignOutRequest) ProtoMessage() {}
 
 func (x *SignOutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[21]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1257,7 +1338,7 @@ func (x *SignOutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignOutRequest.ProtoReflect.Descriptor instead.
 func (*SignOutRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{21}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{23}
 }
 
 type SignOutResponse struct {
@@ -1268,7 +1349,7 @@ type SignOutResponse struct {
 
 func (x *SignOutResponse) Reset() {
 	*x = SignOutResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[22]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1280,7 +1361,7 @@ func (x *SignOutResponse) String() string {
 func (*SignOutResponse) ProtoMessage() {}
 
 func (x *SignOutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[22]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1293,7 +1374,7 @@ func (x *SignOutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignOutResponse.ProtoReflect.Descriptor instead.
 func (*SignOutResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{22}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{24}
 }
 
 var File_symbolon_v1_auth_proto protoreflect.FileDescriptor
@@ -1317,7 +1398,11 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\x15CreateAccountResponse\x12#\n" +
 	"\rsession_token\x18\x01 \x01(\tR\fsessionToken\x129\n" +
 	"\n" +
-	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"S\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x18\n" +
+	"\x16GetRelyingPartyRequest\":\n" +
+	"\x17GetRelyingPartyResponse\x12\x1f\n" +
+	"\x05rp_id\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\xfd\x01R\x04rpId\"S\n" +
 	"\x15ResolveAccountRequest\x12:\n" +
 	"\x06handle\x18\x01 \x01(\tB\"\xbaH\x1fr\x1d2\x1b^[a-z0-9][a-z0-9._-]{2,63}$R\x06handle\"7\n" +
 	"\x16ResolveAccountResponse\x12\x1d\n" +
@@ -1392,10 +1477,11 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\x15AUTHORITY_KIND_DEVICE\x10\x01\x12\x1a\n" +
 	"\x16AUTHORITY_KIND_PASSKEY\x10\x02\x12\x1b\n" +
 	"\x17AUTHORITY_KIND_RECOVERY\x10\x03\x12\x1c\n" +
-	"\x18AUTHORITY_KIND_EMERGENCY\x10\x042\x9a\n" +
-	"\n" +
+	"\x18AUTHORITY_KIND_EMERGENCY\x10\x042\x84\v\n" +
 	"\vAuthService\x12b\n" +
 	"\rCreateAccount\x12!.symbolon.v1.CreateAccountRequest\x1a\".symbolon.v1.CreateAccountResponse\"\n" +
+	"\x8a\xb5\x18\x06public\x12h\n" +
+	"\x0fGetRelyingParty\x12#.symbolon.v1.GetRelyingPartyRequest\x1a$.symbolon.v1.GetRelyingPartyResponse\"\n" +
 	"\x8a\xb5\x18\x06public\x12e\n" +
 	"\x0eResolveAccount\x12\".symbolon.v1.ResolveAccountRequest\x1a#.symbolon.v1.ResolveAccountResponse\"\n" +
 	"\x8a\xb5\x18\x06public\x12w\n" +
@@ -1426,67 +1512,71 @@ func file_symbolon_v1_auth_proto_rawDescGZIP() []byte {
 }
 
 var file_symbolon_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_symbolon_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_symbolon_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_symbolon_v1_auth_proto_goTypes = []any{
 	(AuthorityKind)(0),                         // 0: symbolon.v1.AuthorityKind
 	(*CreateAccountRequest)(nil),               // 1: symbolon.v1.CreateAccountRequest
 	(*CreateAccountResponse)(nil),              // 2: symbolon.v1.CreateAccountResponse
-	(*ResolveAccountRequest)(nil),              // 3: symbolon.v1.ResolveAccountRequest
-	(*ResolveAccountResponse)(nil),             // 4: symbolon.v1.ResolveAccountResponse
-	(*BeginAuthoritySignInRequest)(nil),        // 5: symbolon.v1.BeginAuthoritySignInRequest
-	(*BeginAuthoritySignInResponse)(nil),       // 6: symbolon.v1.BeginAuthoritySignInResponse
-	(*FinishAuthoritySignInRequest)(nil),       // 7: symbolon.v1.FinishAuthoritySignInRequest
-	(*FinishAuthoritySignInResponse)(nil),      // 8: symbolon.v1.FinishAuthoritySignInResponse
-	(*BeginWebAuthnLoginRequest)(nil),          // 9: symbolon.v1.BeginWebAuthnLoginRequest
-	(*BeginWebAuthnLoginResponse)(nil),         // 10: symbolon.v1.BeginWebAuthnLoginResponse
-	(*WebAuthnCredentialRef)(nil),              // 11: symbolon.v1.WebAuthnCredentialRef
-	(*FinishWebAuthnLoginRequest)(nil),         // 12: symbolon.v1.FinishWebAuthnLoginRequest
-	(*FinishWebAuthnLoginResponse)(nil),        // 13: symbolon.v1.FinishWebAuthnLoginResponse
-	(*BeginWebAuthnRegistrationRequest)(nil),   // 14: symbolon.v1.BeginWebAuthnRegistrationRequest
-	(*BeginWebAuthnRegistrationResponse)(nil),  // 15: symbolon.v1.BeginWebAuthnRegistrationResponse
-	(*FinishWebAuthnRegistrationRequest)(nil),  // 16: symbolon.v1.FinishWebAuthnRegistrationRequest
-	(*FinishWebAuthnRegistrationResponse)(nil), // 17: symbolon.v1.FinishWebAuthnRegistrationResponse
-	(*RegisterAuthorityRequest)(nil),           // 18: symbolon.v1.RegisterAuthorityRequest
-	(*RegisterAuthorityResponse)(nil),          // 19: symbolon.v1.RegisterAuthorityResponse
-	(*RevokeAuthorityRequest)(nil),             // 20: symbolon.v1.RevokeAuthorityRequest
-	(*RevokeAuthorityResponse)(nil),            // 21: symbolon.v1.RevokeAuthorityResponse
-	(*SignOutRequest)(nil),                     // 22: symbolon.v1.SignOutRequest
-	(*SignOutResponse)(nil),                    // 23: symbolon.v1.SignOutResponse
-	(*LogAppend)(nil),                          // 24: symbolon.v1.LogAppend
-	(*timestamppb.Timestamp)(nil),              // 25: google.protobuf.Timestamp
+	(*GetRelyingPartyRequest)(nil),             // 3: symbolon.v1.GetRelyingPartyRequest
+	(*GetRelyingPartyResponse)(nil),            // 4: symbolon.v1.GetRelyingPartyResponse
+	(*ResolveAccountRequest)(nil),              // 5: symbolon.v1.ResolveAccountRequest
+	(*ResolveAccountResponse)(nil),             // 6: symbolon.v1.ResolveAccountResponse
+	(*BeginAuthoritySignInRequest)(nil),        // 7: symbolon.v1.BeginAuthoritySignInRequest
+	(*BeginAuthoritySignInResponse)(nil),       // 8: symbolon.v1.BeginAuthoritySignInResponse
+	(*FinishAuthoritySignInRequest)(nil),       // 9: symbolon.v1.FinishAuthoritySignInRequest
+	(*FinishAuthoritySignInResponse)(nil),      // 10: symbolon.v1.FinishAuthoritySignInResponse
+	(*BeginWebAuthnLoginRequest)(nil),          // 11: symbolon.v1.BeginWebAuthnLoginRequest
+	(*BeginWebAuthnLoginResponse)(nil),         // 12: symbolon.v1.BeginWebAuthnLoginResponse
+	(*WebAuthnCredentialRef)(nil),              // 13: symbolon.v1.WebAuthnCredentialRef
+	(*FinishWebAuthnLoginRequest)(nil),         // 14: symbolon.v1.FinishWebAuthnLoginRequest
+	(*FinishWebAuthnLoginResponse)(nil),        // 15: symbolon.v1.FinishWebAuthnLoginResponse
+	(*BeginWebAuthnRegistrationRequest)(nil),   // 16: symbolon.v1.BeginWebAuthnRegistrationRequest
+	(*BeginWebAuthnRegistrationResponse)(nil),  // 17: symbolon.v1.BeginWebAuthnRegistrationResponse
+	(*FinishWebAuthnRegistrationRequest)(nil),  // 18: symbolon.v1.FinishWebAuthnRegistrationRequest
+	(*FinishWebAuthnRegistrationResponse)(nil), // 19: symbolon.v1.FinishWebAuthnRegistrationResponse
+	(*RegisterAuthorityRequest)(nil),           // 20: symbolon.v1.RegisterAuthorityRequest
+	(*RegisterAuthorityResponse)(nil),          // 21: symbolon.v1.RegisterAuthorityResponse
+	(*RevokeAuthorityRequest)(nil),             // 22: symbolon.v1.RevokeAuthorityRequest
+	(*RevokeAuthorityResponse)(nil),            // 23: symbolon.v1.RevokeAuthorityResponse
+	(*SignOutRequest)(nil),                     // 24: symbolon.v1.SignOutRequest
+	(*SignOutResponse)(nil),                    // 25: symbolon.v1.SignOutResponse
+	(*LogAppend)(nil),                          // 26: symbolon.v1.LogAppend
+	(*timestamppb.Timestamp)(nil),              // 27: google.protobuf.Timestamp
 }
 var file_symbolon_v1_auth_proto_depIdxs = []int32{
-	24, // 0: symbolon.v1.CreateAccountRequest.genesis:type_name -> symbolon.v1.LogAppend
-	25, // 1: symbolon.v1.CreateAccountResponse.expires_at:type_name -> google.protobuf.Timestamp
-	25, // 2: symbolon.v1.BeginAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
-	25, // 3: symbolon.v1.FinishAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
-	11, // 4: symbolon.v1.BeginWebAuthnLoginResponse.credentials:type_name -> symbolon.v1.WebAuthnCredentialRef
-	25, // 5: symbolon.v1.FinishWebAuthnLoginResponse.expires_at:type_name -> google.protobuf.Timestamp
+	26, // 0: symbolon.v1.CreateAccountRequest.genesis:type_name -> symbolon.v1.LogAppend
+	27, // 1: symbolon.v1.CreateAccountResponse.expires_at:type_name -> google.protobuf.Timestamp
+	27, // 2: symbolon.v1.BeginAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	27, // 3: symbolon.v1.FinishAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	13, // 4: symbolon.v1.BeginWebAuthnLoginResponse.credentials:type_name -> symbolon.v1.WebAuthnCredentialRef
+	27, // 5: symbolon.v1.FinishWebAuthnLoginResponse.expires_at:type_name -> google.protobuf.Timestamp
 	0,  // 6: symbolon.v1.RegisterAuthorityRequest.kind:type_name -> symbolon.v1.AuthorityKind
 	1,  // 7: symbolon.v1.AuthService.CreateAccount:input_type -> symbolon.v1.CreateAccountRequest
-	3,  // 8: symbolon.v1.AuthService.ResolveAccount:input_type -> symbolon.v1.ResolveAccountRequest
-	5,  // 9: symbolon.v1.AuthService.BeginAuthoritySignIn:input_type -> symbolon.v1.BeginAuthoritySignInRequest
-	7,  // 10: symbolon.v1.AuthService.FinishAuthoritySignIn:input_type -> symbolon.v1.FinishAuthoritySignInRequest
-	9,  // 11: symbolon.v1.AuthService.BeginWebAuthnLogin:input_type -> symbolon.v1.BeginWebAuthnLoginRequest
-	12, // 12: symbolon.v1.AuthService.FinishWebAuthnLogin:input_type -> symbolon.v1.FinishWebAuthnLoginRequest
-	14, // 13: symbolon.v1.AuthService.BeginWebAuthnRegistration:input_type -> symbolon.v1.BeginWebAuthnRegistrationRequest
-	16, // 14: symbolon.v1.AuthService.FinishWebAuthnRegistration:input_type -> symbolon.v1.FinishWebAuthnRegistrationRequest
-	18, // 15: symbolon.v1.AuthService.RegisterAuthority:input_type -> symbolon.v1.RegisterAuthorityRequest
-	20, // 16: symbolon.v1.AuthService.RevokeAuthority:input_type -> symbolon.v1.RevokeAuthorityRequest
-	22, // 17: symbolon.v1.AuthService.SignOut:input_type -> symbolon.v1.SignOutRequest
-	2,  // 18: symbolon.v1.AuthService.CreateAccount:output_type -> symbolon.v1.CreateAccountResponse
-	4,  // 19: symbolon.v1.AuthService.ResolveAccount:output_type -> symbolon.v1.ResolveAccountResponse
-	6,  // 20: symbolon.v1.AuthService.BeginAuthoritySignIn:output_type -> symbolon.v1.BeginAuthoritySignInResponse
-	8,  // 21: symbolon.v1.AuthService.FinishAuthoritySignIn:output_type -> symbolon.v1.FinishAuthoritySignInResponse
-	10, // 22: symbolon.v1.AuthService.BeginWebAuthnLogin:output_type -> symbolon.v1.BeginWebAuthnLoginResponse
-	13, // 23: symbolon.v1.AuthService.FinishWebAuthnLogin:output_type -> symbolon.v1.FinishWebAuthnLoginResponse
-	15, // 24: symbolon.v1.AuthService.BeginWebAuthnRegistration:output_type -> symbolon.v1.BeginWebAuthnRegistrationResponse
-	17, // 25: symbolon.v1.AuthService.FinishWebAuthnRegistration:output_type -> symbolon.v1.FinishWebAuthnRegistrationResponse
-	19, // 26: symbolon.v1.AuthService.RegisterAuthority:output_type -> symbolon.v1.RegisterAuthorityResponse
-	21, // 27: symbolon.v1.AuthService.RevokeAuthority:output_type -> symbolon.v1.RevokeAuthorityResponse
-	23, // 28: symbolon.v1.AuthService.SignOut:output_type -> symbolon.v1.SignOutResponse
-	18, // [18:29] is the sub-list for method output_type
-	7,  // [7:18] is the sub-list for method input_type
+	3,  // 8: symbolon.v1.AuthService.GetRelyingParty:input_type -> symbolon.v1.GetRelyingPartyRequest
+	5,  // 9: symbolon.v1.AuthService.ResolveAccount:input_type -> symbolon.v1.ResolveAccountRequest
+	7,  // 10: symbolon.v1.AuthService.BeginAuthoritySignIn:input_type -> symbolon.v1.BeginAuthoritySignInRequest
+	9,  // 11: symbolon.v1.AuthService.FinishAuthoritySignIn:input_type -> symbolon.v1.FinishAuthoritySignInRequest
+	11, // 12: symbolon.v1.AuthService.BeginWebAuthnLogin:input_type -> symbolon.v1.BeginWebAuthnLoginRequest
+	14, // 13: symbolon.v1.AuthService.FinishWebAuthnLogin:input_type -> symbolon.v1.FinishWebAuthnLoginRequest
+	16, // 14: symbolon.v1.AuthService.BeginWebAuthnRegistration:input_type -> symbolon.v1.BeginWebAuthnRegistrationRequest
+	18, // 15: symbolon.v1.AuthService.FinishWebAuthnRegistration:input_type -> symbolon.v1.FinishWebAuthnRegistrationRequest
+	20, // 16: symbolon.v1.AuthService.RegisterAuthority:input_type -> symbolon.v1.RegisterAuthorityRequest
+	22, // 17: symbolon.v1.AuthService.RevokeAuthority:input_type -> symbolon.v1.RevokeAuthorityRequest
+	24, // 18: symbolon.v1.AuthService.SignOut:input_type -> symbolon.v1.SignOutRequest
+	2,  // 19: symbolon.v1.AuthService.CreateAccount:output_type -> symbolon.v1.CreateAccountResponse
+	4,  // 20: symbolon.v1.AuthService.GetRelyingParty:output_type -> symbolon.v1.GetRelyingPartyResponse
+	6,  // 21: symbolon.v1.AuthService.ResolveAccount:output_type -> symbolon.v1.ResolveAccountResponse
+	8,  // 22: symbolon.v1.AuthService.BeginAuthoritySignIn:output_type -> symbolon.v1.BeginAuthoritySignInResponse
+	10, // 23: symbolon.v1.AuthService.FinishAuthoritySignIn:output_type -> symbolon.v1.FinishAuthoritySignInResponse
+	12, // 24: symbolon.v1.AuthService.BeginWebAuthnLogin:output_type -> symbolon.v1.BeginWebAuthnLoginResponse
+	15, // 25: symbolon.v1.AuthService.FinishWebAuthnLogin:output_type -> symbolon.v1.FinishWebAuthnLoginResponse
+	17, // 26: symbolon.v1.AuthService.BeginWebAuthnRegistration:output_type -> symbolon.v1.BeginWebAuthnRegistrationResponse
+	19, // 27: symbolon.v1.AuthService.FinishWebAuthnRegistration:output_type -> symbolon.v1.FinishWebAuthnRegistrationResponse
+	21, // 28: symbolon.v1.AuthService.RegisterAuthority:output_type -> symbolon.v1.RegisterAuthorityResponse
+	23, // 29: symbolon.v1.AuthService.RevokeAuthority:output_type -> symbolon.v1.RevokeAuthorityResponse
+	25, // 30: symbolon.v1.AuthService.SignOut:output_type -> symbolon.v1.SignOutResponse
+	19, // [19:31] is the sub-list for method output_type
+	7,  // [7:19] is the sub-list for method input_type
 	7,  // [7:7] is the sub-list for extension type_name
 	7,  // [7:7] is the sub-list for extension extendee
 	0,  // [0:7] is the sub-list for field type_name
@@ -1504,7 +1594,7 @@ func file_symbolon_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_auth_proto_rawDesc), len(file_symbolon_v1_auth_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   23,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

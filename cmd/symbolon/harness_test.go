@@ -37,6 +37,7 @@ type world struct {
 	down     bool  // machine sessions are unreachable
 	dialErr  error // machine sessions fail with this error
 	anonErr  error // anonymous sessions fail with this error
+	rpErr    error // GetRelyingParty fails with this error (an older server: client.ErrUnimplemented)
 	sleepErr error // waiting fails with this error (an interrupted wait)
 	// recoveryTamper rewrites the recovery material the server hands out (a lying server)
 	recoveryTamper func(*sync.RecoveryMaterial)
@@ -321,6 +322,14 @@ func (c memConn) RevokeRequestLink(ctx context.Context, id logs.ID) error {
 type memAnon struct {
 	*memserver.Session
 	w *world
+}
+
+// RelyingParty reports the RP ID the test server's WebAuthn is configured with (fakeWA, passkey_test.go).
+func (a memAnon) RelyingParty(context.Context) (string, error) {
+	if a.w.rpErr != nil {
+		return "", a.w.rpErr
+	}
+	return wa(a.w).rpID, nil
 }
 
 func (a memAnon) CreateMachineRequest(_ context.Context, account, m logs.ID, request []byte) ([]byte, error) {

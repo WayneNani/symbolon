@@ -50,6 +50,13 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 	if err := h.requireEmpty(); err != nil {
 		return err
 	}
+	anon, err := e.net.Anonymous(ctx, *server)
+	if err != nil {
+		return err
+	}
+	if err := serverRPID(ctx, e, anon, rp.ID()); err != nil {
+		return err
+	}
 	invite, err := e.secret("Invite token (from the server operator): ")
 	if err != nil {
 		return err
@@ -298,6 +305,12 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Paired. This device: %s (confirmed).\n", shortID(d.Authority()))
 	printRPID(e, x.eng.RPID()) // from the handover (HO-5)
+	// The pairing is done and the account's RP ID came authenticated with it: a server configured for another one
+	// is reported, not followed (02 RI-8).
+	if err := serverRPID(ctx, e, anon, x.eng.RPID()); err != nil {
+		fmtNotice(e, describe(err)+"; passkeys and security keys of this account do not work with this server "+
+			"until it uses the account's RP ID")
+	}
 	return nil
 }
 
@@ -509,6 +522,9 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 	}
 	anon, err := e.net.Anonymous(ctx, *server)
 	if err != nil {
+		return err
+	}
+	if err := serverRPID(ctx, e, anon, rp.ID()); err != nil {
 		return err
 	}
 	mat, err := anon.FetchRecovery(ctx, *handle)

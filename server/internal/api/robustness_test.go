@@ -82,6 +82,8 @@ func TestHandlerConfig(t *testing.T) {
 	expect(t, "third public call", err, 0)
 	_, err = anon.auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "alice"}))
 	expect(t, "public call beyond the burst", err, connect.CodeResourceExhausted)
+	_, err = anon.auth.GetRelyingParty(ctx, req(&symbolonv1.GetRelyingPartyRequest{}))
+	expect(t, "GetRelyingParty is limited like every public call", err, connect.CodeResourceExhausted)
 	for range 5 { // authenticated methods are not limited by the public limiter
 		_, err = alice.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
 		expect(t, "authenticated call", err, 0)

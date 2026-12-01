@@ -60,3 +60,19 @@ func FuzzCheck(f *testing.F) {
 		}
 	})
 }
+
+// TestMatchServer (RI-8): an equal value passes; another valid one names both; an invalid one is not shown.
+func TestMatchServer(t *testing.T) {
+	if err := rpid.MatchServer("passkey.example.org", "passkey.example.org"); err != nil {
+		t.Fatal(err)
+	}
+	err := rpid.MatchServer("passkey.example.org", rpid.Default)
+	if !errors.Is(err, rpid.ErrMismatch) || err.Error() != "rpid: the server uses another RP ID: the server uses "+
+		"symbolon.tools, this account passkey.example.org" {
+		t.Fatalf("mismatch: %v", err)
+	}
+	err = rpid.MatchServer(rpid.Default, "evil example\n")
+	if !errors.Is(err, rpid.ErrInvalid) || strings.Contains(err.Error(), "evil") {
+		t.Fatalf("invalid: %v", err)
+	}
+}

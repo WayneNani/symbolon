@@ -11,6 +11,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -605,12 +607,20 @@ func TestPasskeyOwnRPID(t *testing.T) {
 	plug(w, ctaptest.New(ctaptest.Config{PIN: "1234"}))
 	p.must("1234\n", "passkey", "add", "--name", "second")
 
-	// A recovered device starts with what the user typed (here the default) and takes the account's RP ID from the
-	// confirming device.
+	// A recovered device starts with what the user typed. A server that reports its RP ID stops a typo before the
+	// code is used (02 RI-8); an older server does not report it, and then the device starts with the default and
+	// takes the account's RP ID from the confirming device.
 	rc := w.cli()
-	out = rc.must("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
-	if !strings.Contains(out, "Passkey RP ID: "+rpid.Default) {
-		t.Fatalf("recover: %s", out)
+	r = rc.run("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
+	if r.code == 0 || !strings.Contains(r.err, "the server uses "+own+", this account "+rpid.Default) {
+		t.Fatalf("recover with a typo: %+v", r)
+	}
+	w.rpErr = client.ErrUnimplemented
+	r = rc.run("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
+	w.rpErr = nil
+	if r.code != 0 || !strings.Contains(r.out, "Passkey RP ID: "+rpid.Default) ||
+		!strings.Contains(r.err, "does not report its RP ID") {
+		t.Fatalf("recover: %+v", r)
 	}
 	w.onSleep = func() bool {
 		a.must(lastCode(rc.out.String(), "Confirmation code")+"\ny\n", "confirm", "--accept")
@@ -630,5 +640,55 @@ func TestPasskeyOwnRPID(t *testing.T) {
 		if r := w.cli().run("", args...); r.code != 2 || !strings.Contains(r.err, "--rp-id") {
 			t.Errorf("%v: exit %d (%s)", args, r.code, r.err)
 		}
+	}
+}
+
+// TestServerRPID (02 RI-8): init and recover compare the RP ID with the one the server reports before anything is
+// created or a code is used, and stop with both values; the server's value is never adopted. pair, whose RP ID comes
+// from the authenticated handover, only reports a server configured for another one.
+func TestServerRPID(t *testing.T) {
+	t.Parallel()
+	const own = "passkey.example.org"
+	w := newWorld(t)
+	a := w.cli()
+	r := a.tryInitNamed("alice", "laptop", "--rp-id", own)
+	if r.code == 0 || !strings.Contains(r.err, "the server uses "+rpid.Default+", this account "+own) {
+		t.Fatalf("init with another RP ID: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(a.home, filePlatform)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("init created a platform secret before the check: %v", err)
+	}
+	f := wa(w)
+	f.rpID = "Not A Host"
+	if r := a.tryInitNamed("alice", "laptop"); r.code == 0 || !strings.Contains(r.err, "reports no valid RP ID") ||
+		strings.Contains(r.err, "Not A Host") {
+		t.Fatalf("invalid server value: %+v", r)
+	}
+	f.rpID = rpid.Default
+	w.rpErr = client.ErrUnavailable
+	if r := a.tryInitNamed("alice", "laptop"); r.code == 0 {
+		t.Fatalf("unreachable: %+v", r)
+	}
+	w.rpErr = nil
+	w.anonErr = client.ErrUnavailable
+	if r := a.tryInitNamed("alice", "laptop"); r.code == 0 {
+		t.Fatalf("no anonymous session: %+v", r)
+	}
+	w.anonErr = nil
+	a.initAccount("alice")
+	// The server is reconfigured: a paired device keeps the account's RP ID and reports the server's.
+	f.rpID = own
+	b := w.cli()
+	w.onSleep = func() bool {
+		a.must(lastCode(b.out.String(), "Pairing code")+"\ny\n", "pair", "--accept")
+		return false
+	}
+	r = b.run("", "pair", "--server", origin, "--account", "alice")
+	if r.code != 0 || !strings.Contains(r.out, "Passkey RP ID: "+rpid.Default) ||
+		!strings.Contains(r.err, "the server uses "+own+", this account "+rpid.Default) {
+		t.Fatalf("pair: %+v", r)
+	}
+	if statusField(b.must("", "status"), "Passkey RP ID") != rpid.Default {
+		t.Fatal("the server's RP ID was adopted")
 	}
 }

@@ -97,6 +97,10 @@ func TestAccessMatrix(t *testing.T) {
 				Signature: sig.Bytes(), SessionKey: session, Genesis: &symbolonv1.LogAppend{EntryHash: randBytes(32), Entry: []byte("g")}}))
 			return err
 		}},
+		"GetRelyingParty": {"symbolon.v1.AuthService.GetRelyingParty", func(ctx context.Context, p *client) error {
+			_, err := p.auth.GetRelyingParty(ctx, req(&symbolonv1.GetRelyingPartyRequest{}))
+			return err
+		}},
 		"ResolveAccount of the owner": {"symbolon.v1.AuthService.ResolveAccount", func(ctx context.Context, p *client) error {
 			_, err := p.auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "owner"}))
 			return err

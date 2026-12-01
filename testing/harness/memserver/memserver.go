@@ -43,6 +43,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
@@ -179,6 +180,8 @@ type Server struct {
 	witnesses  []crypto.Kid
 	// IdP policy (idp.go)
 	idp *idpState
+	// rpID is the configured RP ID that GetRelyingParty reports (02 RI-8); empty is rpid.Default.
+	rpID string
 }
 
 // New returns an empty server with the given clock (seconds).
@@ -238,6 +241,23 @@ func (s *Server) Envelopes(account logs.ID) []sync.Envelope {
 
 // Session returns a transport bound to an authenticated session of account.
 func (s *Server) Session(account logs.ID) *Session { return &Session{s: s, account: account} }
+
+// SetRPID configures the RP ID the server reports (SYMBOLON_RP_ID); a malicious server may report any value.
+func (s *Server) SetRPID(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rpID = id
+}
+
+// RelyingParty reports the configured RP ID (GetRelyingParty, 02 RI-8): public, no account data.
+func (c *Session) RelyingParty(context.Context) (string, error) {
+	c.s.mu.Lock()
+	defer c.s.mu.Unlock()
+	if c.s.rpID == "" {
+		return rpid.Default, nil
+	}
+	return c.s.rpID, nil
+}
 
 func (s *Server) acct(id logs.ID) *acct {
 	a, ok := s.accts[id]

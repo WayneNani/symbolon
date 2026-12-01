@@ -398,6 +398,10 @@ func (f *fake) CreateAccount(_ context.Context, req *connect.Request[symbolonv1.
 		ExpiresAt: timestamppb.New(time.Now().Add(24 * time.Hour))}), nil
 }
 
+func (f *fake) GetRelyingParty(context.Context, *connect.Request[symbolonv1.GetRelyingPartyRequest]) (*connect.Response[symbolonv1.GetRelyingPartyResponse], error) {
+	return connect.NewResponse(&symbolonv1.GetRelyingPartyResponse{RpId: "passkey.example.org"}), nil
+}
+
 func (f *fake) ResolveAccount(_ context.Context, req *connect.Request[symbolonv1.ResolveAccountRequest]) (*connect.Response[symbolonv1.ResolveAccountResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -75,6 +75,8 @@ type Conn interface {
 // Anon is the transport without a session (public operations) plus the machine rendezvous.
 type Anon interface {
 	sync.Transport
+	// RelyingParty returns the RP ID the server reports (02 RI-8), only to compare it with the user's.
+	RelyingParty(ctx context.Context) (string, error)
 	// CreateMachineRequest stores a machine's request for the owner account and returns the poll token.
 	CreateMachineRequest(ctx context.Context, account, machine logs.ID, request []byte) ([]byte, error)
 	// TakeMachineResponse returns the admin's answer once it exists.

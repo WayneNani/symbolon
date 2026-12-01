@@ -173,7 +173,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 
 | Service | RPC | Privilege |
 |---|---|---|
-| AuthService | CreateAccount, ResolveAccount, BeginAuthoritySignIn, FinishAuthoritySignIn, BeginWebAuthnLogin, FinishWebAuthnLogin | public |
+| AuthService | CreateAccount, GetRelyingParty, ResolveAccount, BeginAuthoritySignIn, FinishAuthoritySignIn, BeginWebAuthnLogin, FinishWebAuthnLogin | public |
 | | BeginWebAuthnRegistration, FinishWebAuthnRegistration, RegisterAuthority, RevokeAuthority | account.write |
 | | SignOut | authenticated |
 | AccountService | AppendAccountLogEntry, PutEnvelope, PutGossip | account.write |
@@ -234,6 +234,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | Action | anonymous | owner | readonly | reader | writer | stranger | machine |
 |---|---|---|---|---|---|---|---|
 | CreateAccount with an invite | allow | allow | allow | allow | allow | allow | allow |
+| GetRelyingParty | allow | allow | allow | allow | allow | allow | allow |
 | ResolveAccount of the owner | allow | allow | allow | allow | allow | allow | allow |
 | BeginAuthoritySignIn | allow | allow | allow | allow | allow | allow | allow |
 | FinishAuthoritySignIn as the owner's device | allow | allow | allow | allow | allow | allow | allow |

@@ -316,6 +316,14 @@ the account, not of the server: clients pin it and compare the server with it; t
   domain. A page on `www.example.org` or `cloud.example.org` may claim the parent `example.org` as its RP ID, but not a
   sibling such as `passkey.example.org`; a dedicated subdomain therefore keeps the operator's other web applications
   (and their XSS bugs) out of the account's credentials.
+- RI-8 (check before pinning): before an account is created or joined without pairing, the server is asked for its
+  configured RP ID (`AuthService.GetRelyingParty`: public, rate limited like every public call, no request fields,
+  the response carries the RP ID and nothing else). The client compares it with the RP ID the user gave
+  (`rpid.MatchServer`): a different valid value stops `symbolon init` and `recover` with both values before anything
+  is created or a code is used; an invalid value stops without being shown. The value is a check only: the client
+  never adopts it (RI-2), and a server that lies can only stop the user, which it can anyway. A paired device, whose
+  RP ID arrives authenticated in the handover (RI-3), only reports a server configured for another RP ID. A server
+  too old to offer the call is noted and not compared.
 - Native apps and the desktop app use the platform passkey APIs with the account's RP ID (associated domains / Digital
   Asset Links): an own RP ID needs an app build whose association files name it (Android: own package and signing
   certificate in `assetlinks.json`; iOS and macOS, not built yet: an own build with the associated domain). The CLI

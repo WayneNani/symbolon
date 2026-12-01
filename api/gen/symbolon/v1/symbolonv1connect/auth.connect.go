@@ -36,6 +36,9 @@ const (
 	// AuthServiceCreateAccountProcedure is the fully-qualified name of the AuthService's CreateAccount
 	// RPC.
 	AuthServiceCreateAccountProcedure = "/symbolon.v1.AuthService/CreateAccount"
+	// AuthServiceGetRelyingPartyProcedure is the fully-qualified name of the AuthService's
+	// GetRelyingParty RPC.
+	AuthServiceGetRelyingPartyProcedure = "/symbolon.v1.AuthService/GetRelyingParty"
 	// AuthServiceResolveAccountProcedure is the fully-qualified name of the AuthService's
 	// ResolveAccount RPC.
 	AuthServiceResolveAccountProcedure = "/symbolon.v1.AuthService/ResolveAccount"
@@ -72,6 +75,10 @@ type AuthServiceClient interface {
 	// CreateAccount consumes a single-use invite (symbolon-admin invite), creates the account with its first device
 	// authority and the account-log genesis entry (spec/05 §1 steps 1-2) and returns a session bound to that device.
 	CreateAccount(context.Context, *connect.Request[v1.CreateAccountRequest]) (*connect.Response[v1.CreateAccountResponse], error)
+	// GetRelyingParty returns the RP ID the server is configured with (SYMBOLON_RP_ID, spec/02 RI-5, RI-8) and
+	// nothing else. Clients compare it with the RP ID the user gave before they create or join an account, so that a
+	// typo stops before it is pinned; they never adopt it (RI-2).
+	GetRelyingParty(context.Context, *connect.Request[v1.GetRelyingPartyRequest]) (*connect.Response[v1.GetRelyingPartyResponse], error)
 	// ResolveAccount maps an account handle to the account id (pairing, recovery and unlock on a new device).
 	ResolveAccount(context.Context, *connect.Request[v1.ResolveAccountRequest]) (*connect.Response[v1.ResolveAccountResponse], error)
 	// BeginAuthoritySignIn returns a challenge for an authority (device, recovery or passkey bundle) of an account.
@@ -114,6 +121,12 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+AuthServiceCreateAccountProcedure,
 			connect.WithSchema(authServiceMethods.ByName("CreateAccount")),
+			connect.WithClientOptions(opts...),
+		),
+		getRelyingParty: connect.NewClient[v1.GetRelyingPartyRequest, v1.GetRelyingPartyResponse](
+			httpClient,
+			baseURL+AuthServiceGetRelyingPartyProcedure,
+			connect.WithSchema(authServiceMethods.ByName("GetRelyingParty")),
 			connect.WithClientOptions(opts...),
 		),
 		resolveAccount: connect.NewClient[v1.ResolveAccountRequest, v1.ResolveAccountResponse](
@@ -182,6 +195,7 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 // authServiceClient implements AuthServiceClient.
 type authServiceClient struct {
 	createAccount              *connect.Client[v1.CreateAccountRequest, v1.CreateAccountResponse]
+	getRelyingParty            *connect.Client[v1.GetRelyingPartyRequest, v1.GetRelyingPartyResponse]
 	resolveAccount             *connect.Client[v1.ResolveAccountRequest, v1.ResolveAccountResponse]
 	beginAuthoritySignIn       *connect.Client[v1.BeginAuthoritySignInRequest, v1.BeginAuthoritySignInResponse]
 	finishAuthoritySignIn      *connect.Client[v1.FinishAuthoritySignInRequest, v1.FinishAuthoritySignInResponse]
@@ -197,6 +211,11 @@ type authServiceClient struct {
 // CreateAccount calls symbolon.v1.AuthService.CreateAccount.
 func (c *authServiceClient) CreateAccount(ctx context.Context, req *connect.Request[v1.CreateAccountRequest]) (*connect.Response[v1.CreateAccountResponse], error) {
 	return c.createAccount.CallUnary(ctx, req)
+}
+
+// GetRelyingParty calls symbolon.v1.AuthService.GetRelyingParty.
+func (c *authServiceClient) GetRelyingParty(ctx context.Context, req *connect.Request[v1.GetRelyingPartyRequest]) (*connect.Response[v1.GetRelyingPartyResponse], error) {
+	return c.getRelyingParty.CallUnary(ctx, req)
 }
 
 // ResolveAccount calls symbolon.v1.AuthService.ResolveAccount.
@@ -254,6 +273,10 @@ type AuthServiceHandler interface {
 	// CreateAccount consumes a single-use invite (symbolon-admin invite), creates the account with its first device
 	// authority and the account-log genesis entry (spec/05 §1 steps 1-2) and returns a session bound to that device.
 	CreateAccount(context.Context, *connect.Request[v1.CreateAccountRequest]) (*connect.Response[v1.CreateAccountResponse], error)
+	// GetRelyingParty returns the RP ID the server is configured with (SYMBOLON_RP_ID, spec/02 RI-5, RI-8) and
+	// nothing else. Clients compare it with the RP ID the user gave before they create or join an account, so that a
+	// typo stops before it is pinned; they never adopt it (RI-2).
+	GetRelyingParty(context.Context, *connect.Request[v1.GetRelyingPartyRequest]) (*connect.Response[v1.GetRelyingPartyResponse], error)
 	// ResolveAccount maps an account handle to the account id (pairing, recovery and unlock on a new device).
 	ResolveAccount(context.Context, *connect.Request[v1.ResolveAccountRequest]) (*connect.Response[v1.ResolveAccountResponse], error)
 	// BeginAuthoritySignIn returns a challenge for an authority (device, recovery or passkey bundle) of an account.
@@ -292,6 +315,12 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		AuthServiceCreateAccountProcedure,
 		svc.CreateAccount,
 		connect.WithSchema(authServiceMethods.ByName("CreateAccount")),
+		connect.WithHandlerOptions(opts...),
+	)
+	authServiceGetRelyingPartyHandler := connect.NewUnaryHandler(
+		AuthServiceGetRelyingPartyProcedure,
+		svc.GetRelyingParty,
+		connect.WithSchema(authServiceMethods.ByName("GetRelyingParty")),
 		connect.WithHandlerOptions(opts...),
 	)
 	authServiceResolveAccountHandler := connect.NewUnaryHandler(
@@ -358,6 +387,8 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		switch r.URL.Path {
 		case AuthServiceCreateAccountProcedure:
 			authServiceCreateAccountHandler.ServeHTTP(w, r)
+		case AuthServiceGetRelyingPartyProcedure:
+			authServiceGetRelyingPartyHandler.ServeHTTP(w, r)
 		case AuthServiceResolveAccountProcedure:
 			authServiceResolveAccountHandler.ServeHTTP(w, r)
 		case AuthServiceBeginAuthoritySignInProcedure:
@@ -389,6 +420,10 @@ type UnimplementedAuthServiceHandler struct{}
 
 func (UnimplementedAuthServiceHandler) CreateAccount(context.Context, *connect.Request[v1.CreateAccountRequest]) (*connect.Response[v1.CreateAccountResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.CreateAccount is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) GetRelyingParty(context.Context, *connect.Request[v1.GetRelyingPartyRequest]) (*connect.Response[v1.GetRelyingPartyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.GetRelyingParty is not implemented"))
 }
 
 func (UnimplementedAuthServiceHandler) ResolveAccount(context.Context, *connect.Request[v1.ResolveAccountRequest]) (*connect.Response[v1.ResolveAccountResponse], error) {

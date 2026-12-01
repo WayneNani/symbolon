@@ -34,6 +34,9 @@ var (
 // only; the PRF output that derives passkey authorities stays on the client.
 type WebAuthn struct{ w *webauthn.WebAuthn }
 
+// RPID returns the configured RP ID (RI-5); GetRelyingParty reports it to clients before an account exists (RI-8).
+func (a *WebAuthn) RPID() string { return a.w.Config.RPID }
+
 // NewWebAuthn configures the relying party rpID (checked with rpid.Check). origins are web origins (normally only
 // https://<rpID>); opaque are native-app origins such as "android:apk-key-hash:...".
 func NewWebAuthn(rpID string, origins, opaque []string) (*WebAuthn, error) {

@@ -79,6 +79,26 @@ func rpidFlag(fs *flag.FlagSet, what string) *string {
 		"SYMBOLON_RP_ID)")
 }
 
+// serverRPID compares the RP ID the server reports with own, the RP ID of the account, before an account is created
+// or joined (02 RI-8): a mismatch stops with both values, so that a typo in --rp-id (or a server configured for
+// another RP ID) shows before the RP ID is pinned for the account's lifetime. The server's value is never adopted
+// (RI-2). A server too old to report it is noted and not compared.
+func serverRPID(ctx context.Context, e *env, anon Anon, own string) error {
+	served, err := anon.RelyingParty(ctx)
+	if errors.Is(err, client.ErrUnimplemented) {
+		fmtNotice(e, "the server does not report its RP ID (an older version); "+own+" was not compared with it")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := rpid.MatchServer(own, served); err != nil {
+		return fmt.Errorf("%w (check --rp-id: the RP ID is fixed for the account's lifetime, 02 RI-2; the server's is "+
+			"SYMBOLON_RP_ID)", err)
+	}
+	return nil
+}
+
 // relyingParty checks an RP ID given with --rp-id (RI-1).
 func relyingParty(id string) (ctap.RP, error) {
 	rp, err := ctap.NewRP(id)

@@ -79,6 +79,7 @@ type server struct {
 	tree        *treeCache
 	idp         IdPIssuers
 	now         func() time.Time
+	rpID        string // the WebAuthn RP ID (RI-5), reported by GetRelyingParty (RI-8)
 }
 
 // Limits of the transport. A request body is at most auth.MaxBody (an item blob plus framing); a response at most
@@ -95,6 +96,9 @@ func NewHandler(cfg Config) http.Handler {
 	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments,
 		pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, witnesses: cfg.Witnesses, idp: cfg.IdP, now: cfg.Now}
 	s.tree = &treeCache{leaves: s.st.TreeLeafHashes}
+	if cfg.WebAuthn != nil {
+		s.rpID = cfg.WebAuthn.RPID()
+	}
 	if s.now == nil {
 		s.now = time.Now
 	}

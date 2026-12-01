@@ -9,7 +9,10 @@
 // any real origin anyway.
 package rpid
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Error is the type of the sentinel errors of this package.
 type Error string
@@ -19,6 +22,9 @@ func (e Error) Error() string { return string(e) }
 
 // ErrInvalid reports an RP ID that is not a lowercase ASCII host name of at least two labels (RI-1).
 const ErrInvalid Error = "rpid: not a lowercase host name with at least two labels"
+
+// ErrMismatch reports a server configured for another RP ID than the one the user gave for the account (RI-8).
+const ErrMismatch Error = "rpid: the server uses another RP ID"
 
 // Default is the project RP ID (review H5). An account without a pinned RP ID uses it.
 const Default = "symbolon.tools"
@@ -96,6 +102,19 @@ func isDigit(c byte) bool {
 
 // digits reports whether the label consists of digits only.
 func digits(l string) bool { return strings.TrimLeft(l, "0123456789") == "" }
+
+// MatchServer compares the RP ID a server reports before an account exists (GetRelyingParty, RI-8) with own, the
+// RP ID the user gave for the account. Equal is nil; a reported value that is no valid RP ID is ErrInvalid (it is not
+// shown); another valid one is ErrMismatch naming both. The server's value is only compared, never adopted (RI-2).
+func MatchServer(own, served string) error {
+	if served == own {
+		return nil
+	}
+	if Check(served) != nil {
+		return fmt.Errorf("%w: the server reports no valid RP ID", ErrInvalid)
+	}
+	return fmt.Errorf("%w: the server uses %s, this account %s", ErrMismatch, served, own)
+}
 
 // Origin returns the web origin of an RP ID, "https://" + id: the origin native clients put into the client data
 // (05 SK-1) and the server's default allowed origin.

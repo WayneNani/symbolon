@@ -21,6 +21,13 @@ service AuthService {
     option (symbolon.authz.v1.privilege) = "public";
   }
 
+  // GetRelyingParty returns the RP ID the server is configured with (SYMBOLON_RP_ID, spec/02 RI-5, RI-8) and
+  // nothing else. Clients compare it with the RP ID the user gave before they create or join an account, so that a
+  // typo stops before it is pinned; they never adopt it (RI-2).
+  rpc GetRelyingParty(GetRelyingPartyRequest) returns (GetRelyingPartyResponse) {
+    option (symbolon.authz.v1.privilege) = "public";
+  }
+
   // ResolveAccount maps an account handle to the account id (pairing, recovery and unlock on a new device).
   rpc ResolveAccount(ResolveAccountRequest) returns (ResolveAccountResponse) {
     option (symbolon.authz.v1.privilege) = "public";
@@ -112,6 +119,16 @@ message CreateAccountRequest {
 message CreateAccountResponse {
   string session_token = 1;
   google.protobuf.Timestamp expires_at = 2;
+}
+
+message GetRelyingPartyRequest {}
+
+message GetRelyingPartyResponse {
+  // A lowercase host name (RI-1); clients check it before they show it.
+  string rp_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+  }];
 }
 
 message ResolveAccountRequest {

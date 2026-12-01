@@ -15,7 +15,8 @@ import (
 )
 
 // TestRule_RI_PinnedRPID: a server that advertises another RP ID (the default, or a domain it controls) in its
-// WebAuthn options is refused before the security key is touched, and the account's pinned RP ID stays; a device
+// WebAuthn options or in GetRelyingParty (RI-8) is refused before the security key is touched or an RP ID is
+// pinned, and the account's pinned RP ID stays; a device
 // paired from a device with a pinned RP ID gets it from the pairing handover, whatever it was started with. The
 // handover travels inside the pairing envelope, so a server that rewrites it fails mac_c (TestRule_C2_Pairing, M1).
 func TestRule_RI_PinnedRPID(t *testing.T) {
@@ -45,6 +46,19 @@ func TestRule_RI_PinnedRPID(t *testing.T) {
 	}
 	if len(key.Calls()) != 0 {
 		t.Fatal("the security key was touched")
+	}
+	// GetRelyingParty (RI-8) reports another RP ID, or junk: the comparison a client makes before it pins an RP ID
+	// refuses it, naming both only for a valid value; nothing adopts it.
+	for _, served := range []string{rpid.Default, "login.evil.example", "evil\n<script>"} {
+		n.back.SetRPID(served)
+		got, err := n.back.Session(alice.d.Log().Account()).RelyingParty(n.ctx)
+		noErr(t, err)
+		err = rpid.MatchServer(own, got)
+		if rpid.Check(served) == nil {
+			want(t, err, rpid.ErrMismatch)
+		} else {
+			want(t, err, rpid.ErrInvalid)
+		}
 	}
 	_, err = alice.e.Sync(n.ctx)
 	noErr(t, err)

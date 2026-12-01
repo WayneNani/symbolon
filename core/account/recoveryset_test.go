@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
@@ -139,4 +140,47 @@ func TestReplaceRecoveryCodesLimit(t *testing.T) {
 	if d.Log().Len() != n {
 		t.Fatal("signed beyond the limit")
 	}
+}
+
+// TestResolveForkRemovedCode (FR-5, OI-66): a recovery authority that a branch the device leaves removed, or that
+// it distrusts from an earlier switch, cannot sign a resolution; it is refused before anything is signed.
+func TestResolveForkRemovedCode(t *testing.T) {
+	w, d := newWorld(t)
+	codes, out, err := d.AddRecoveryCodes()
+	ok(t, err)
+	w.store(out)
+	e := pairWith(t, w, d, "e")
+	ok(t, e.Sync(w.served()))
+	own, err := e.RemoveAndRotate(logs.ReasonRemoval, w.personal(), w.recoveryID(d, 1))
+	ok(t, err)
+	ok(t, e.Acknowledge(e.Log().Head())) // acknowledged, then the server serves another branch
+	out, err = d.AddCredential([]byte("d"), "d")
+	ok(t, err)
+	w.store(out)
+	is(t, e.Sync(w.served()), logs.ErrFork)
+	resolve := func(x *Device, code string, abandoned []*logs.Entry) error {
+		_, err := x.ResolveFork(ResolveParams{Keep: w.served(), Abandon: own.Account[0].Ref(), Code: code,
+			Envelopes: w.envs, Personal: w.personal(), Abandoned: abandoned})
+		return err
+	}
+	head, forked, pending := e.Log().Head(), e.Forked(), len(d.Pending())
+	err = resolve(e, codes[1], nil) // removed on e's own branch
+	is(t, err, ErrCode)
+	is(t, err, logs.ErrUnauthorised)
+	abandoned := slices.Concat(w.served()[:own.Account[0].Seq], own.Account)
+	is(t, resolve(d, codes[1], abandoned), logs.ErrUnauthorised) // removed on the abandoned branch d is given
+	e.distrust[recoveryKid(t, d, 2)] = true                      // distrusted after an earlier switch
+	is(t, resolve(e, codes[2], nil), logs.ErrUnauthorised)
+	if e.Log().Head() != head || e.Forked() != forked || len(d.Pending()) != pending {
+		t.Fatal("a refused resolution changed the device")
+	}
+	ok(t, resolve(e, codes[3], nil))
+}
+
+// recoveryKid returns the kid of the i-th recovery authority of the device's log.
+func recoveryKid(t *testing.T, d *Device, i int) crypto.Kid {
+	t.Helper()
+	w := &world{t: t}
+	a, _ := d.Log().Authority(w.recoveryID(d, i))
+	return a.Kid()
 }

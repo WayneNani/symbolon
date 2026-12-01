@@ -157,7 +157,7 @@ func commands() map[string]command {
 		"devices":        {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates"},
 		"recovery-codes": {cmdRecoveryCodes, "recovery-codes new: a new set of recovery codes replaces the active one"},
 		"status":         {cmdStatus, "sync and show the state of this device"},
-		"fork":           {cmdFork, "fork [show | accept]: compare a forked account log with this device's branch (FR-5)"},
+		"fork":           {cmdFork, "fork [show | accept | resolve | export]: compare, accept or resolve a forked account log"},
 		"item":           {cmdItem, "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff"},
 		"trash":          {cmdTrash, "trash list|restore|purge: items moved to the trash (kept 30 days)"},
 		"totp":           {cmdTOTP, "print the current TOTP code of an item"},

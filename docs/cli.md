@@ -173,6 +173,8 @@ seit 7 Tagen nicht gesehen wurden (der Server könnte sie zurückhalten, 07 XC-4
 ```sh
 symbolon fork               # beide Einträge an der ersten abweichenden Stelle mit ihren Unterzeichnern
 symbolon fork accept        # auf den Zweig des Servers wechseln, nur nach Rückfrage und Prüfung (FR-5)
+symbolon fork resolve [--abandoned DATEI]   # Fork mit einem Recovery-Code auflösen (05 §5)
+symbolon fork export --out DATEI            # den eigenen Zweig für ein anderes Gerät ausgeben
 ```
 
 Zeigt der Server ein Konto-Log, das von dem abweicht, was dieses Gerät schon bestätigt hat, stoppt jeder Befehl
@@ -188,6 +190,23 @@ hatte dieses Gerät dabei Tresor- und Org-Logs neu verankert; diese eigenen Eint
 der erste Abgleich nach dem Wechsel und meldet sie (`Dropped 1 entry of this device's abandoned branch …`, 03 FR-9,
 OI-65). Steht auf dem verlassenen Zweig darüber ein Eintrag eines anderen Kontos oder ein eigener Entzug, bleibt der
 Tresor gestoppt und wird wie unten aufgelöst.
+
+**Fork auflösen (05 §5).** Behalten wird immer der Zweig, den der Server zeigt; nur an ihn kann der Server anhängen.
+`fork resolve` zeigt beide Einträge, fragt für jede Autorität, die Einträge des aufgegebenen Zweigs signiert hat, ob
+sie entfernt werden soll, und dann nach einem Recovery-Code, der auf beiden Zweigen aktiv ist. Danach schreibt das
+Gerät `resolve-fork`, übernimmt die Entfernungen des aufgegebenen Zweigs, rotiert die Kontoschlüssel (Grund `fork`),
+sperrt die Entfernten beim Server und verankert die Tresore neu. Zwei Fälle:
+
+- **Dieses Gerät steht auf dem aufgegebenen Zweig** (jeder Befehl meldet den Fork): `fork resolve` ohne Datei. Das
+  Gerät wechselt auf den Zweig des Servers. Die Köpfe der Tresore auf diesem Zweig hat es nie geprüft und kann sie
+  deshalb nicht neu verankern (03 AN-2, OI-271): Bis ein anderes Gerät, das auf dem Zweig des Servers geblieben ist,
+  einmal schreibt (z. B. `symbolon item add`), meldet dieses Gerät beim Schreiben „not anchored“.
+- **Ein anderes Gerät meldet den Fork, dieses steht auf dem Zweig des Servers:** dort `symbolon fork export --out
+  zweig.cbor`, die Datei herüberbringen (sie enthält nur signierte Log-Einträge, keine Geheimnisse), hier
+  `symbolon fork resolve --abandoned zweig.cbor`. Das andere Gerät wechselt danach mit `fork accept`.
+
+Ein Code, den der aufgegebene Zweig entfernt hat, wird vor dem Signieren abgelehnt: Die Geräte dort würden die
+Auflösung sonst verweigern (FR-5).
 
 ### Fork eines Tresor- oder Org-Logs (03 FR-6…FR-10, 05 §5.1)
 

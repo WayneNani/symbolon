@@ -312,6 +312,20 @@ A stolen code is a full authority: it can add a device and remove all others. Th
    their user accepts the resolution on that device and the conditions of FR-5 hold against their own copy (a
    resolution signed by an authority removed on their branch, or carrying entries of such an authority, is refused).
 
+Writing a resolution (OI-66, `sync.Engine.PrepareResolution`, `sync.Engine.PublishResolution`, `symbolon fork
+resolve`): the kept branch is always the one the server serves, because the server appends only to its head. A
+device that stopped on the abandoned branch resolves on its own copy (07 CS-13) and switches: the switch is
+recorded (Switch) in the state write that moves the mark to the kept branch, after the resolution's account entries
+are uploaded. A device on the served branch resolves a fork another device reported with that device's branch,
+which the server never serves: the other device writes it to a file (`symbolon fork export`), and the resolving
+device validates it by replay and takes the fork point from it. The client pre-selects every authority active on
+the kept branch, other than itself, whose signature is on an abandoned entry, and asks for each (step 4). It refuses
+a code whose recovery authority the abandoned branch removed or that an earlier switch distrusts (FR-5 would refuse
+the resolution there) before it signs. The personal vault log comes from the server, validated against the kept
+branch. The upload uses the journal of §18 and the server-side revocation of RV-5; then §6 step 5 follows.
+Residual (OI-271): a device that switches holds no pre-rotation position of the kept branch's vault heads (AN-2), so
+it cannot anchor them; they wait until a device that stayed on the kept branch writes once.
+
 ### 5.1 Vault- and org-log fork resolution (03 FR-6…FR-11, OI-16)
 
 1. A member's client detects a fork of a vault or org log (FR-6) and stops using the log. `symbolon vault fork

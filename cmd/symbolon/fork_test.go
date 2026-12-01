@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -340,4 +341,89 @@ func rewriteState(t *testing.T, c *cli, change func(*sync.ClientState)) {
 	raw, err := sync.SealState(sk, st)
 	noErr(t, err)
 	noErr(t, h.syncStore().Save(sync.StateFile, raw))
+}
+
+// TestForkResolveOwnBranch (05 §5, OI-66): b stopped on the abandoned branch (it removed codes[1] and rotated
+// there) and keeps the server's branch with a recovery code: the resolution carries the removal over, b switches,
+// drops its own re-anchoring of the abandoned branch and works again; a adopts the rotation.
+func TestForkResolveOwnBranch(t *testing.T) {
+	t.Parallel()
+	w, a, b, codes, f := forkWorld(t, true)
+	own := ownBranch(t, b)
+	b.fail("cancelled", "n\n", "fork", "resolve")
+	b.fail("not valid for this account", "y\n"+codes[1]+"\n", "fork", "resolve") // removed on b's branch (FR-5)
+	r := b.run("y\n"+codes[3]+"\n", "fork", "resolve")
+	if r.code != 0 || !strings.Contains(r.out, "abandoned (this device's branch): remove-authority") ||
+		!strings.Contains(r.out, "Resolved the fork at entry "+itoa(f)+": kept the server's branch, removed 1 authority") ||
+		!strings.Contains(r.out, "Dropped 1 entry of this device's abandoned branch") ||
+		!strings.Contains(r.out, "wait for an anchor that this device cannot write") {
+		t.Fatalf("resolve: %+v", r)
+	}
+	st, saved := localState(t, b)
+	if len(st.Switches) != 1 || st.Switches[0].Abandoned.Seq != f {
+		t.Fatalf("switch not recorded: %+v", st.Switches)
+	}
+	if !slices.Contains(saved.Distrust, recoveryOf(t, own, codes[1]).Kid()) {
+		t.Fatal("the authority removed on the abandoned branch is not distrusted")
+	}
+	if !slices.Contains(w.revoked, recoveryOf(t, own, codes[1]).ID) {
+		t.Fatal("the carried-over removal was not revoked at the server")
+	}
+	// b never validated the served branch's personal vault heads (03 AN-2): a's next write anchors them.
+	b.fail("not anchored", "pw2\n", "item", "edit", "mail", "--password")
+	a.must("pw3\n", "item", "add", "--title", "anchor", "--password")
+	b.must("pw2\n", "item", "edit", "mail", "--password")
+	if out := a.must("", "item", "get", "mail", "--reveal"); !strings.Contains(out, "pw2") {
+		t.Fatalf("a does not see b's edit: %s", out)
+	}
+	b.fail("no fork to resolve", "", "fork", "resolve")
+}
+
+// TestForkResolveReported (05 §5, OI-66): b stopped on the abandoned branch (it paired a third device there) and
+// hands its branch to a, whose branch the server serves. a resolves it, keeps b (pre-selected because it signed the
+// abandoned entry) and b accepts the resolution (FR-5).
+func TestForkResolveReported(t *testing.T) {
+	t.Parallel()
+	w, a, b, codes, f := forkWorld(t, false)
+	dir := t.TempDir()
+	file := dir + "/branch"
+	a.fail("no fork to resolve", "", "fork", "resolve")
+	if out := b.must("", "fork", "export", "--out", file); !strings.Contains(out, "Wrote this device's branch ("+
+		itoa(f+1)+" entries)") {
+		t.Fatalf("export: %s", out)
+	}
+	b.fail("file exists", "", "fork", "export", "--out", file)
+	for _, args := range [][]string{{"fork", "export"}, {"fork", "resolve", "--out", file},
+		{"fork", "show", "--abandoned", file}, {"fork", "export", "--abandoned", file, "--out", dir + "/x"}} {
+		b.fail("invalid usage", "", args...)
+	}
+	junk := dir + "/junk"
+	noErr(t, os.WriteFile(junk, []byte("junk"), 0o600))
+	a.fail("not a branch written by", "", "fork", "resolve", "--abandoned", junk)
+	a.fail("no such file", "", "fork", "resolve", "--abandoned", dir+"/missing")
+	r := a.run("n\ny\n"+codes[3]+"\n", "fork", "resolve", "--abandoned", file)
+	if r.code != 0 || !strings.Contains(r.out, "abandoned (another device's branch): add-authority") ||
+		!strings.Contains(r.err, "Remove device \"cli\"") || !strings.Contains(r.out, "removed 0 authorities") ||
+		!strings.Contains(r.out, "switch with 'symbolon fork accept'") {
+		t.Fatalf("resolve: %+v", r)
+	}
+	if st, _ := localState(t, a); len(st.Switches) != 0 {
+		t.Fatal("a recorded a switch")
+	}
+	if r := b.run("y\n", "fork", "accept"); r.code != 0 {
+		t.Fatalf("accept: %+v", r)
+	}
+	b.must("pw2\n", "item", "edit", "mail", "--password")
+	_ = w
+}
+
+// TestForkResolveUnconfirmed: an unconfirmed device cannot resolve (UC-2).
+func TestForkResolveUnconfirmed(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.cli()
+	codes := a.initAccount("alice")
+	n := w.cli()
+	n.must("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
+	n.fail("unconfirmed", "", "fork", "resolve")
 }

@@ -1,0 +1,220 @@
+package sync_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// codeAuthority returns the id of the recovery authority of l that a code derives.
+func codeAuthority(t *testing.T, l *logs.AccountLog, code string) logs.ID {
+	t.Helper()
+	secret, err := crypto.ParseCode(code)
+	ok(t, err)
+	for _, a := range l.Authorities() {
+		k, err := crypto.DeriveAuthorityKeys(secret, a.ID[:])
+		ok(t, err)
+		if a.Kind == logs.AuthorityRecovery && k.Kid() == a.Kid() {
+			return a.ID
+		}
+	}
+	t.Fatal("no recovery authority for the code")
+	return logs.ID{}
+}
+
+// resolveWorld: laptop x and phone y. y removes the recovery authority of codes[1] and rotates; the server
+// acknowledged that and then withheld it (y's acknowledged copy, branch A). x removed codes[2] and rotated at the
+// same position (branch B, served). y stops with the fork (FR-4). It returns the first differing seq.
+func resolveWorld(t *testing.T) (w *world, x, y *dev, codes []string, f uint64) {
+	t.Helper()
+	w = newWorld(t)
+	x = w.create("laptop")
+	codes, out, err := x.d.AddRecoveryCodes()
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	y = x.pair("phone")
+	f = x.d.Log().Len()
+	offline, err := y.d.RemoveAndRotate(logs.ReasonRemoval, y.e.VaultLog(y.vault), codeAuthority(t, y.d.Log(), codes[1]))
+	ok(t, err)
+	ok(t, y.d.Acknowledge(offline.Account[len(offline.Account)-1].Ref()))
+	out, err = x.d.RemoveAndRotate(logs.ReasonRemoval, x.e.VaultLog(x.vault), codeAuthority(t, x.d.Log(), codes[2]))
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	_, err = y.e.SyncAccount(w.ctx)
+	want(t, err, sync.ErrFork)
+	return w, x, y, codes, f
+}
+
+// TestResolveForkAbandonedBranch (05 §5, OI-66): y stands on the abandoned branch and keeps the served one with a
+// recovery code. The resolution carries y's removal over, the switch is recorded with the mark on the new branch,
+// and x adopts the rotation.
+func TestResolveForkAbandonedBranch(t *testing.T) {
+	w, x, y, codes, f := resolveWorld(t)
+	own, _ := y.d.Log().Entry(f)
+	r, err := y.e.PrepareResolution(w.ctx, y.d, nil)
+	ok(t, err)
+	// y signed the abandoned entries itself; the rotate's identity names no authority.
+	if !r.Switch || r.Seq != f || r.Own.Hash() != own.Hash() || r.Abandoned != nil || len(r.Remove) != 0 ||
+		len(r.Envelopes) == 0 || len(r.OwnSigners) != 1 || r.Served.Type != logs.TypeRemoveAuthority {
+		t.Fatalf("prepared: %+v", r)
+	}
+	out, err := y.d.ResolveFork(r.Params(codes[3], r.Remove))
+	ok(t, err)
+	ok(t, y.e.PublishResolution(w.ctx, r, out))
+	st := y.e.State()
+	if len(st.Switches) != 1 || st.Switches[0].Abandoned != own.Ref() || st.Logs.Account != y.d.Log().Head() ||
+		st.Switches[0].Resolve != out.Account[0].Ref() {
+		t.Fatalf("switch: %+v, mark %+v", st.Switches, st.Logs.Account)
+	}
+	if !y.d.AKCurrent() || y.d.Forked() || len(y.d.Pending()) != 0 {
+		t.Fatal("device after the resolution")
+	}
+	y.reopen()
+	if len(y.e.State().Switches) != 1 {
+		t.Fatal("switch not persisted")
+	}
+	_, err = x.e.Sync(w.ctx)
+	ok(t, err)
+	if !x.d.AKCurrent() || x.d.AKEpoch() != y.d.AKEpoch() {
+		t.Fatal("x did not adopt the resolution's rotation")
+	}
+	if a, _ := x.d.Log().Authority(codeAuthority(t, y.d.Log(), codes[1])); !a.Removed {
+		t.Fatal("the removal of the abandoned branch was not carried over")
+	}
+	// Nothing left to resolve.
+	_, err = y.e.PrepareResolution(w.ctx, y.d, nil)
+	want(t, err, sync.ErrInvalid)
+}
+
+// TestResolveForkReported (05 §5, OI-66): x stands on the served branch and resolves the fork y reported with y's
+// branch. y's device is pre-selected for removal (it signed the abandoned entries); the user keeps it. No switch is
+// recorded on x; y accepts the resolution (FR-5: the removal is carried over).
+func TestResolveForkReported(t *testing.T) {
+	w, x, y, codes, f := resolveWorld(t)
+	_, err := x.e.PrepareResolution(w.ctx, x.d, nil)
+	want(t, err, sync.ErrInvalid)
+	branch := y.d.Log().Entries()
+	_, err = x.e.PrepareResolution(w.ctx, x.d, branch[:f]) // a prefix of the served log: no fork
+	want(t, err, sync.ErrInvalid)
+	bob := w.create("bob")
+	_, err = x.e.PrepareResolution(w.ctx, x.d, bob.d.Log().Entries()) // another account's log
+	want(t, err, logs.ErrMalformed)
+	r, err := x.e.PrepareResolution(w.ctx, x.d, branch)
+	ok(t, err)
+	if r.Switch || r.Seq != f || !slices.Equal(r.Remove, []logs.ID{y.holder}) || len(r.Abandoned) != len(branch) {
+		t.Fatalf("prepared: %+v", r)
+	}
+	out, err := x.d.ResolveFork(r.Params(codes[3], nil))
+	ok(t, err)
+	ok(t, x.e.PublishResolution(w.ctx, r, out))
+	if len(x.e.State().Switches) != 0 || x.e.State().Logs.Account != x.d.Log().Head() {
+		t.Fatal("x recorded a switch")
+	}
+	ok(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { return true }))
+	if !y.d.AKCurrent() || x.d.AKEpoch() != y.d.AKEpoch() {
+		t.Fatal("y after accepting")
+	}
+}
+
+// TestResolveForkNewDevice: z was paired on the abandoned branch only (offline on y's side, then withheld); the
+// served branch never knew it. z resolves with a recovery code, which adds z to the kept branch first (05 §5 step 3).
+func TestResolveForkNewDevice(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("laptop")
+	codes, out, err := x.d.AddRecoveryCodes()
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	y := x.pair("phone")
+	acct := x.d.Log().Account()
+	n, err := account.StartPairing(acct, opts("tablet"))
+	ok(t, err)
+	u, mac := n.Upload()
+	req, err := y.d.ReceivePairing(n.Code(), u, mac)
+	ok(t, err)
+	resp, paired, err := y.d.ApprovePairing(req, emptyHandover(1))
+	ok(t, err)
+	ok(t, y.d.Acknowledge(paired.Account[0].Ref()))
+	zd, _, err := n.Finish(*resp, y.d.Log().Entries())
+	ok(t, err)
+	out, err = x.d.AddCredential([]byte("x"), "x")
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	z := w.device(zd, w.srv.Session(acct), sync.JoinedPairing)
+	r, err := z.e.PrepareResolution(w.ctx, z.d, nil)
+	ok(t, err)
+	if !slices.Equal(r.Remove, []logs.ID{y.holder}) {
+		t.Fatalf("pre-selected %v", r.Remove)
+	}
+	out, err = z.d.ResolveFork(r.Params(codes[0], nil))
+	ok(t, err)
+	if out.Account[0].Type != logs.TypeAddAuthority {
+		t.Fatalf("first entry %s", out.Account[0].Type)
+	}
+	ok(t, z.e.PublishResolution(w.ctx, r, out))
+	if st := z.e.State(); len(st.Switches) != 1 || st.Switches[0].Resolve != out.Account[1].Ref() {
+		t.Fatalf("switch: %+v", st.Switches)
+	}
+	if !z.d.AKCurrent() {
+		t.Fatal("z holds no current AK")
+	}
+}
+
+// TestResolveForkFailures: transport failures, a served log that does not replay, a mark the copy does not hold,
+// envelopes the server mislabels and a failed upload, which leaves the state unchanged.
+func TestResolveForkFailures(t *testing.T) {
+	w, x, y, codes, _ := resolveWorld(t)
+	y.withFaults(failOn("GetLog"))
+	_, err := y.e.PrepareResolution(w.ctx, y.d, nil)
+	want(t, err, errBoom)
+	y.withFaults(failOn("GetLog", y.vault)) // the personal vault log
+	_, err = y.e.PrepareResolution(w.ctx, y.d, nil)
+	want(t, err, errBoom)
+	y.withFaults(failOn("GetEnvelopes"))
+	_, err = y.e.PrepareResolution(w.ctx, y.d, nil)
+	want(t, err, errBoom)
+	// Envelopes without a position or with a position beyond the log are ignored.
+	rid := codeAuthority(t, x.d.Log(), codes[3])
+	a, _ := x.d.Log().Authority(rid)
+	kid := a.Kid()
+	beyond := uint64(999)
+	for _, seq := range []*uint64{nil, &beyond} {
+		_, err = x.tr.PutEnvelope(w.ctx, sync.Envelope{ID: logs.NewID(), Recipient: kid[:], LogSeq: seq, Payload: []byte{1}})
+		ok(t, err)
+	}
+	y.reopen()
+	r, err := y.e.PrepareResolution(w.ctx, y.d, nil)
+	ok(t, err)
+	// A failed upload leaves the state as it was; one whose entries landed but whose envelopes did not reports it.
+	before := y.e.State()
+	out, err := y.d.ResolveFork(r.Params(codes[3], nil))
+	ok(t, err)
+	y.withFaults(failOn("AppendLog"))
+	want(t, y.e.PublishResolution(w.ctx, r, out), errBoom)
+	if st := y.e.State(); len(st.Switches) != 0 || st.Logs.Account != before.Logs.Account {
+		t.Fatal("a failed upload changed the state")
+	}
+	y.withFaults(failOn("PutEnvelope"))
+	want(t, y.e.PublishResolution(w.ctx, r, out), errBoom)
+	if st := y.e.State(); len(st.Switches) != 1 {
+		t.Fatal("the switch was not recorded with the entries")
+	}
+	// A mark beyond the copy: rollback before anything is fetched further.
+	w2, _, z, _, _ := resolveWorld(t)
+	z.resealState(func(s *sync.ClientState) { s.Logs.Account = logs.LogRef{Seq: 40, Hash: logs.Hash{1}} })
+	_, err = z.e.PrepareResolution(w2.ctx, z.d, nil)
+	want(t, err, sync.ErrRollback)
+	// A served log that does not replay.
+	w3, x3, z3, _, _ := resolveWorld(t)
+	served := x3.d.Log().Entries()
+	bad := accountEntry(t, x3.d.Log().Account(), served[len(served)-1], logs.TypeAddCredential,
+		logs.AddCredentialBody{CredentialID: []byte("c"), Name: []byte("n")}, crypto.GenerateAuthorityKeys())
+	head := x3.d.Log().Head()
+	ok(t, x3.tr.AppendLog(w3.ctx, logs.LogID{Kind: logs.KindAccount, ID: x3.d.Log().Account()},
+		sync.Append{Seq: bad.Seq, Prev: &head.Hash, Hash: bad.Hash(), Bytes: bad.Encode()}))
+	_, err = z3.e.PrepareResolution(w3.ctx, z3.d, nil)
+	want(t, err, logs.ErrUnauthorised)
+}

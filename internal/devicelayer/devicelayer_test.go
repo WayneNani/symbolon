@@ -119,6 +119,7 @@ type world struct {
 	secrets logs.ID
 	shared  logs.ID
 	org     logs.ID
+	codes   []string
 }
 
 func (w *world) clock() uint64 { w.now++; return w.now }
@@ -145,9 +146,9 @@ func newWorld(t *testing.T) *world {
 	w.srv = memserver.New(func() uint64 { return w.now })
 	d, out, err := account.Create(w.opts())
 	must(t, err)
-	_, codes, err := d.AddRecoveryCodes()
+	texts, codes, err := d.AddRecoveryCodes()
 	must(t, err)
-	w.d, w.eng = d, w.open(d)
+	w.d, w.eng, w.codes = d, w.open(d), texts
 	must(t, w.eng.Publish(w.ctx, out))
 	must(t, w.eng.Publish(w.ctx, codes))
 	_, err = w.eng.LoadKeyring(w.ctx, d)

@@ -513,7 +513,10 @@ die CLI mit `SECURITY: …`. Schreiben ist dann gesperrt. Was du tust:
    wie ein Angriff.
 3. Beim **Konto-Log:** `symbolon fork` zeigt beide Einträge mit den Geräten oder Codes, die sie signiert haben. Kennst
    du einen Unterzeichner nicht, ist ein Recovery-Code oder ein Gerät in fremder Hand: von einem vertrauten Gerät aus
-   entfernen. `symbolon fork accept` nur, wenn du die Seite des Servers verstehst.
+   entfernen. `symbolon fork accept` nur, wenn du die Seite des Servers verstehst. Auflösen kannst du den Fork mit
+   einem Recovery-Code: `symbolon fork resolve` auf dem gestoppten Gerät, oder auf einem Gerät mit dem Stand des
+   Servers mit `symbolon fork resolve --abandoned DATEI` (die Datei schreibt das gestoppte Gerät mit
+   `symbolon fork export --out DATEI`). Details: [cli.md](cli.md#fork-des-konto-logs-03-fr-4-fr-5).
 4. Beim **Tresor- oder Org-Log:** `symbolon vault fork <tresor>` zeigt die Köpfe beider Zweige. Mit den anderen
    Mitgliedern auf einem anderen Weg vergleichen, dann auflösen wie in [cli.md](cli.md#fork-eines-tresor--oder-org-logs-03-fr-6fr-10-05-51).
 

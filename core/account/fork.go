@@ -23,8 +23,10 @@ type ResolveParams struct {
 // ResolveFork resolves an account-log fork with a recovery code (05 §5 steps 2–4, FR-4, AL-9): on the kept branch
 // the recovery authority adds this device if it is not an active device there, appends resolve-fork, then this
 // device removes the listed authorities and every authority that a branch it leaves (its own copy, and Abandoned)
-// lists as removed and that is still active on the kept branch, and rotates (reason "fork"). Clients on the abandoned
-// branch accept the resolution only if it carries their removals over (03 FR-5). Writes are possible again
+// lists as removed and that is still active on the kept branch, and rotates (reason "fork"). A code whose recovery
+// authority a branch the device leaves (or left earlier) removed is refused before anything is signed (ErrCode
+// wrapping logs.ErrUnauthorised, FR-5). Clients on the abandoned branch accept the resolution only if it carries
+// their removals over (03 FR-5). Writes are possible again
 // afterwards.
 func (d *Device) ResolveFork(p ResolveParams) (*Output, error) {
 	if d.status != StatusConfirmed {
@@ -54,6 +56,11 @@ func (d *Device) ResolveFork(p ResolveParams) (*Output, error) {
 		return nil, err
 	}
 	removed := append(d.log.RemovedKids(), ab.RemovedKids()...)
+	// FR-5: the recovery authority must be active on every branch that accepts the resolution; one that a branch
+	// this device leaves (or left earlier) removed would make the resolution unacceptable there and here.
+	if slices.Contains(removed, rk.Kid()) || d.distrust[rk.Kid()] {
+		return nil, wrapErr(ErrCode, logs.ErrUnauthorised)
+	}
 	remove := carryRemovals(branch, p.Remove, removed, d.Kid(), rk.Kid())
 	// Until the server acknowledges the resolution, Discard returns to the forked state as it is now (05 §18).
 	oldLog, oldAK, oldEpoch, oldAcked, oldBase := d.log, d.ak, d.akEpoch, d.acked, d.base

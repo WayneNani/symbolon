@@ -85,6 +85,31 @@ func (s *Session) RotateUpload(ctx context.Context, out *account.Output, removed
 	return err
 }
 
+// ResolveUpload uploads a fork resolution this device wrote with a recovery code (05 §5 step 4, OI-66) like
+// RotateUpload: the authorities it removes are staged for the server-side revocation, the journal is written, the
+// engine publishes the resolution and records the switch when the device left its own branch
+// (sync.Engine.PublishResolution), the device record is saved, and the removed authorities are revoked. The caller
+// syncs the vaults and re-anchors afterwards (03 FR-9, AN-2).
+func (s *Session) ResolveUpload(ctx context.Context, r sync.Resolution, out *account.Output, removed ...logs.ID) error {
+	if err := s.Eng.StageRevocations(removed); err != nil {
+		return err
+	}
+	if err := s.WriteJournal(out); err != nil {
+		return err
+	}
+	if err := s.Eng.PublishResolution(ctx, r, out); err != nil {
+		return err
+	}
+	if err := s.Save(); err != nil {
+		return err
+	}
+	if err := s.ClearJournal(); err != nil {
+		return err
+	}
+	_, err := s.Eng.RevokeRemoved(ctx, s.Conn)
+	return err
+}
+
 // RotatePublish uploads a rotation (RotateUpload) and re-anchors (AN-2).
 func (s *Session) RotatePublish(ctx context.Context, out *account.Output, removed ...logs.ID) error {
 	if err := s.RotateUpload(ctx, out, removed...); err != nil {

@@ -129,9 +129,10 @@ seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar, und sei
   verlangt deren Passwort oder einen FIDO2-Key ([desktop.md](desktop.md), spec/07 §2.4).
 - **Android:** Der Geräteschlüssel ist ein Schlüssel im Keystore (StrongBox, wenn vorhanden), der für jede Nutzung
   Biometrie oder Geräte-PIN verlangt ([android.md](android.md)).
-- **CLI:** **Schwächer.** Der Schlüssel hängt an einer Datei mit Rechten 0600, ohne Nutzerbestätigung (OI-38). Wer die
-  Dateien des Nutzers lesen kann, kann den Tresor öffnen. Das Gerät meldet sich deshalb als `storage: software`, und
-  Organisationen können mit `device_storage=hardware` solche Geräte ausschließen.
+- **CLI:** Mit `--key-store secret-service` wie die Desktop-App (Schlüsselbund, Nachfrage bei jedem Befehl). Ohne diese
+  Angabe **schwächer**: Der Schlüssel hängt an einer Datei mit Rechten 0600, ohne Nutzerbestätigung. Wer die Dateien
+  des Nutzers lesen kann, kann den Tresor öffnen. Beide melden sich als `storage: software`, und Organisationen können
+  mit `device_storage=hardware` solche Geräte ausschließen.
 - **Was du tust:** Das Gerät von einem anderen entfernen (`symbolon devices rm`, in der App unter „Geräte“). Das rotiert
   die Schlüssel und sperrt das Gerät beim Server.
 
@@ -255,9 +256,9 @@ Code gelöst:
 - **Angriffsmatrix unvollständig:** Die sechs 1Password-Angriffe aus der Langfassung des ETH-Papers fehlen noch (OI-6).
 - **Plattformen:** Umgesetzt sind Linux (CLI, Desktop-App, Browser-Erweiterung) und Android. macOS, Windows und iOS
   fehlen; die PRF-Verfügbarkeit ist nicht auf allen Plattformen bestätigt (OI-7).
-- **CLI ohne Hardware-Schlüsselspeicher** (OI-38), siehe Abschnitt 6.
+- **CLI ohne Hardware-Schlüsselspeicher:** Datei oder Schlüsselbund (07 KS-12), kein TPM (OI-72), siehe Abschnitt 6.
 - **Offene Punkte mit Sicherheitsbezug** (Auswahl aus [spec/open-issues.md](../spec/open-issues.md)): OI-39
-  (Dienstverweigerung über Kopplungs-Slots), OI-66 (Fork-Auflösung mit Recovery-Code in der CLI), OI-136 (kein Protokoll,
+  (Dienstverweigerung über Kopplungs-Slots), OI-271 (nach einer Fork-Auflösung vom aufgegebenen Zweig warten die Tresor-Köpfe auf einen Anker), OI-136 (kein Protokoll,
   was die Browser-Erweiterung bekommen hat), OI-186 (Verknüpfbarkeit über den Icon-Dienst), OI-210 (Plattformgeheimnis
   von `symbolon-eso` liegt neben dem Maschinenschlüssel), OI-222 (SSH-Zertifikate des Brokers nicht widerrufbar),
   OI-240 (Agenten-Anfragen: entschiedene IDs nicht dauerhaft gespeichert), OI-242 (Größe einer Agenten-Entscheidung

@@ -42,12 +42,12 @@ func cmdHealth(ctx context.Context, e *env, args []string) error {
 	if len(pos) != 2 {
 		return usageErr(healthUsage)
 	}
-	return healthSetting(e, pos[1])
+	return healthSetting(ctx, e, pos[1])
 }
 
 // healthFile opens the health file of the device of this directory without the server: the device record names the
 // holder and wraps K_state (07 §2.2).
-func healthFile(e *env) (*home, *health.Cache, error) {
+func healthFile(ctx context.Context, e *env) (*home, *health.Cache, error) {
 	h, err := homeDir(e)
 	if err != nil {
 		return nil, nil, err
@@ -56,7 +56,7 @@ func healthFile(e *env) (*home, *health.Cache, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	ps, err := h.platformSecret()
+	ps, err := loadPlatformSecret(ctx, e, h, f)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -82,13 +82,13 @@ func loadHealth(h *home, sk []byte, holder logs.ID) (*health.Cache, error) {
 }
 
 // healthSetting switches the breach check on this device (HE-25).
-func healthSetting(e *env, arg string) error {
+func healthSetting(ctx context.Context, e *env, arg string) error {
 	switch arg {
 	case "on", "off", "status":
 	default:
 		return usageErr(healthUsage)
 	}
-	h, c, err := healthFile(e)
+	h, c, err := healthFile(ctx, e)
 	if err != nil {
 		return err
 	}

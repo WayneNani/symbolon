@@ -250,12 +250,13 @@ func passkeyKeys(ctx context.Context, e *env, args []string) error {
 // cmdUnlock joins this device with a security key (05 §2, SK-7): WebAuthn sign-in with the key's assertion, the
 // passkey authority from its hmac-secret output, an unconfirmed device signed by it.
 func cmdUnlock(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "unlock", "--key --server URL --account HANDLE [--name DEVICE] [--rp-id RPID]")
+	fs := flags(e, "unlock", "--key --server URL --account HANDLE [--name DEVICE] [--rp-id RPID] [--key-store file|secret-service]")
 	key := fs.Bool("key", false, "unlock with a FIDO2 security key registered by 'symbolon passkey add'")
 	server := fs.String("server", "", "server origin")
 	handle := fs.String("account", "", "account handle")
 	name := fs.String("name", "cli", "name of this device")
 	rpID := rpidFlag(fs, "RP ID of the account")
+	store := keyStoreFlag(fs)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -268,6 +269,9 @@ func cmdUnlock(ctx context.Context, e *env, args []string) error {
 	}
 	if *server == "" || *handle == "" {
 		return usageErr("unlock needs --server and --account")
+	}
+	if err := checkKeyStore(*store); err != nil {
+		return err
 	}
 	rp, err := relyingParty(*rpID)
 	if err != nil {
@@ -334,7 +338,7 @@ func cmdUnlock(ctx context.Context, e *env, args []string) error {
 	}
 	envs := recoveryEnvelopes(l, sync.RecoveryMaterial{Envelopes: raw})
 	fmt.Fprintf(e.stdout, "Account fingerprint: %s\n", crypto.Fingerprint(l.GenesisKid()))
-	t := joinTarget{server: *server, handle: *handle, name: *name, account: acct, rpid: rp.ID()}
+	t := joinTarget{server: *server, handle: *handle, name: *name, account: acct, rpid: rp.ID(), store: *store}
 	return joinWithKey(ctx, e, h, t, conn, func(o account.Options) (*account.Device, *account.Output, error) {
 		return account.UnlockWithPasskey(acct, account.PasskeyUnlock{Served: served, Envelopes: envs,
 			Authority: authority, PRF: as.PRF}, o)
@@ -405,7 +409,7 @@ func listedPasskey(l *logs.AccountLog, authority logs.ID, credential []byte) (*l
 // unconfirmed.
 func joinWithKey(ctx context.Context, e *env, h *home, t joinTarget, conn Conn,
 	join func(account.Options) (*account.Device, *account.Output, error)) error {
-	ps, err := h.platformSecret()
+	ps, ref, err := newPlatformSecret(ctx, e, h, t.keyStore())
 	if err != nil {
 		return err
 	}
@@ -415,7 +419,8 @@ func joinWithKey(ctx context.Context, e *env, h *home, t joinTarget, conn Conn,
 	}
 	k := kek(ps, d.Authority())
 	x := &device{e: e, h: h, f: &deviceFile{V: deviceVersion, Server: t.server, Handle: t.handle, Account: t.account,
-		Name: norm.NFC.String(t.name), Authority: d.Authority()}, kek: k, d: d, conn: conn, rpid: t.rpid}
+		Name: norm.NFC.String(t.name), Authority: d.Authority(), KeyStore: ref.store, StoreID: ref.id}, kek: k, d: d,
+		conn: conn, rpid: t.rpid}
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes (kek)
 	x.f.StateKey = wrap

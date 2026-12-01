@@ -24,6 +24,7 @@ import (
 	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
 	"github.com/WayneNani/symbolon/internal/keystore"
+	"github.com/WayneNani/symbolon/internal/keystore/secretbus"
 	"github.com/WayneNani/symbolon/internal/pwned"
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 	"github.com/WayneNani/symbolon/internal/version"
@@ -144,7 +145,7 @@ func keyStore(dir string) keystore.Store {
 	if os.Getenv("SYMBOLON_KEY_STORE") == keystore.KindFile {
 		return keystore.File{Dir: dir}
 	}
-	api, err := dbusapi.NewSecretService()
+	api, err := secretbus.NewSecretService()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "symbolon-desktop: no Secret Service on the session bus; setup is refused "+
 			"(SYMBOLON_KEY_STORE=file stores the key in a file without user presence)")

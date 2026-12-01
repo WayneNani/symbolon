@@ -16,7 +16,7 @@ CLI) verbunden.
 | `internal/sshlocal`, `internal/agentsock`, `core/sshagent` | Mit der CLI geteilt: Einstellungen und Protokoll des Agenten (verschlüsselt unter K_state), Socket, Peer-Prüfung, Annahme-Schleife, Protokoll und Regeln (spec/09) |
 | `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch |
 | `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` und IPC-Filter (`guard_linux.c`, `guard_linux.go`, cgo) |
-| `desktop/internal/dbusapi` | D-Bus: Secret Service (`keystore.SecretAPI`) und logind (Bildschirmsperre, Ruhezustand) |
+| `desktop/internal/dbusapi` | D-Bus: logind (Bildschirmsperre, Ruhezustand); den Secret Service (`keystore.SecretAPI`) spricht `internal/keystore/secretbus` an, das auch die CLI nutzt |
 | `desktop/internal/portal`, `desktop/autotype_linux.go`, `core/autotype`, `internal/vaultapp/autotype.go` | Auto-Type (spec/25): Client des XDG-RemoteDesktop-Portals, Fenster und Fokus der App, Sequenzen und Lauf |
 | `desktop/internal/shell` | Header des Asset-Servers (CSP mit `frame-ancestors 'none'`), Prüfung des eingebetteten UI-Bündels, Regel des IPC-Filters (`AllowMessage`) |
 | `ui/desktop.html`, `ui/src/entries/desktop.tsx`, `ui/src/backend/wails.ts` | Einstieg der App und `WailsBackend` (ruft `window.go.vaultapp.Bindings.<Methode>`) |

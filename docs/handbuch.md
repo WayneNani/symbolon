@@ -156,10 +156,12 @@ dem Finder: Wichtige Passwörter danach ändern.
 
 `status` warnt vor Geräten, die seit 7 Tagen nicht gesehen wurden: Der Server könnte ihnen Änderungen vorenthalten.
 
-**Achtung bei der CLI:** Ihr Geräteschlüssel hängt an einer Datei ohne zusätzliche Bestätigung (OI-38). Wer deine
-Dateien lesen kann (Backup, Dieb eines ungesperrten Laptops ohne Plattenverschlüsselung), kann den Tresor öffnen.
-Festplattenverschlüsselung ist Pflicht. Desktop-App und Android schützen den Schlüssel mit Schlüsselbund bzw.
-Keystore und Biometrie.
+**Achtung bei der CLI:** Ohne weitere Angabe hängt ihr Geräteschlüssel an einer Datei ohne zusätzliche Bestätigung.
+Wer deine Dateien lesen kann (Backup, Dieb eines ungesperrten Laptops ohne Plattenverschlüsselung), kann den Tresor
+öffnen. Festplattenverschlüsselung ist Pflicht. Auf dem Linux-Desktop legst du den Schlüssel besser in den
+Schlüsselbund: `--key-store secret-service` bei `init`, `pair`, `recover` oder `unlock --key`; dann fragt der
+Schlüsselbund bei jedem Befehl nach. Desktop-App und Android schützen den Schlüssel mit Schlüsselbund bzw. Keystore
+und Biometrie.
 
 ---
 
@@ -590,4 +592,4 @@ aufbewahren (nur verschlüsselt). Details: [cli.md „Datenexport, Konto lösche
   (alte Codes werden ungültig); bis dahin gilt jeder Code darauf.
 - Entziehen schützt nur künftige Daten. Was jemand gelesen hat, behält er.
 - Der Server sieht Metadaten: wer, wann, wie oft, wie groß ([bedrohungsmodell.md](bedrohungsmodell.md#was-der-server-sieht-metadaten)).
-- Nur Linux und Android; die CLI speichert ihren Geräteschlüssel in einer Datei.
+- Nur Linux und Android; die CLI speichert ihren Geräteschlüssel ohne `--key-store secret-service` in einer Datei.

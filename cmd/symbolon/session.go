@@ -62,7 +62,7 @@ func openSession(ctx context.Context, e *env, own bool) (*device, error) {
 	if err != nil {
 		return nil, err
 	}
-	ps, err := h.platformSecret()
+	ps, err := loadPlatformSecret(ctx, e, h, f)
 	if err != nil {
 		return nil, err
 	}

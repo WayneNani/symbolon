@@ -84,6 +84,9 @@ func accountDelete(ctx context.Context, e *env, args []string) error {
 	if err := x.h.remove(); err != nil {
 		return fmt.Errorf("the account is deleted, but the local data in %s could not be removed: %w", x.h.dir, err)
 	}
+	if err := deletePlatformSecret(ctx, e, x.f); err != nil {
+		fmtNotice(e, "the device key in the Secret Service could not be removed: "+describe(err))
+	}
 	fmt.Fprintf(e.stdout, "Account %s deleted. The local data of this device was removed.\n", typed)
 	return nil
 }

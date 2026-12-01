@@ -1,7 +1,7 @@
-// Package dbusapi connects the desktop app to the Linux desktop over D-Bus (godbus/dbus/v5, which Wails v2 already
-// brings in): the Secret Service for the platform secret (keystore.SecretAPI, spec/07 §2.4) and logind for the lock
-// triggers (screen lock, suspend).
-package dbusapi
+// Package secretbus implements keystore.SecretAPI on the session bus (godbus/dbus/v5): the Secret Service that keeps
+// the platform secret of the desktop app and, with --key-store secret-service, of the CLI (spec/07 §2.4,
+// KS-1…KS-7).
+package secretbus
 
 import (
 	"context"

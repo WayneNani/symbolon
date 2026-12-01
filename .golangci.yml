@@ -74,6 +74,12 @@ linters:
           deny:
             - pkg: golang.org/x/sys/unix
               desc: "system calls only in internal/agentsock/sysdep (agent) and internal/sandbox (import worker)"
+        # D-Bus only for the Secret Service client of the desktop app and the CLI (07 KS-1, KS-12).
+        dbus-only-in-secretbus:
+          files: ["$all", "!**/internal/keystore/secretbus/**"]
+          deny:
+            - pkg: github.com/godbus/dbus/v5
+              desc: "D-Bus only in internal/keystore/secretbus (Secret Service, spec/07 KS-12)"
         # Symbolon has its own read-only agent (core/sshagent, spec/09 S1-S3); the x/crypto agent (which can add keys,
         # lock with a password and forward) is not used anywhere, core/crypto included.
         no-ssh-agent-library:

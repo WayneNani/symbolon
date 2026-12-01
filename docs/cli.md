@@ -20,19 +20,28 @@ weitermachen, sondern nachsehen.
 
 | Datei | Inhalt |
 |---|---|
-| `platform-secret` | 32 Zufallsbytes, aus denen der Geräte- bzw. Maschinen-KEK abgeleitet wird (02 §7) |
+| `platform-secret` | 32 Zufallsbytes, aus denen der Geräte- bzw. Maschinen-KEK abgeleitet wird (02 §7); fehlt bei `--key-store secret-service` |
 | `device` | Geräte-Datensatz: Server, Konto, Autoritäts-ID, gewrappter Zustandsschlüssel, verschlüsselter Gerätezustand (07 CS-11, CS-12) |
 | `journal` | nur während einer Rotation: neuer Gerätezustand und noch nicht hochgeladene Teile (05 §18) |
 | `sync/state` | Client-Zustand (Hochwassermarken, Köpfe, Pins, Kopie des eigenen Konto-Logs), verschlüsselt (07 §3, CS-13) |
 | `sync/health` | Cache der Leak-Prüfung (nur MAC-Schlüssel, Treffer-Zahl, Zeit) und der Schalter `hibp off`, verschlüsselt unter dem Zustandsschlüssel (spec/10 HE-22) |
 | `machine/…` | Identität, Zustand und Secrets-Cache einer Maschine (07 §6) |
 
-### Grenze in Phase 1: kein Hardware-Schlüsselspeicher
+### Schlüsselspeicher: Datei oder Secret Service (07 KS-6, KS-12)
 
-Go erreicht Secure Enclave, TPM oder die Schlüsselbunde der Betriebssysteme nicht ohne cgo bzw. zusätzliche
-Abhängigkeiten. Der KEK hängt deshalb an der Datei `platform-secret` (Rechte 0600) und braucht **keine
-Nutzerbestätigung** (02 DV-3 ist nicht erfüllt). Wer die Dateien des Nutzers lesen kann, kann die Geräteschlüssel
-entwrappen. Das Gerät meldet sich deshalb als `storage: software` an. Für wertvolle Secrets gilt das Gate G1
+`init`, `pair`, `recover` und `unlock --key` nehmen `--key-store file|secret-service`:
+
+- `file` (Standard, für Server und Skripte): Der KEK hängt an der Datei `platform-secret` (Rechte 0600) und braucht
+  **keine Nutzerbestätigung** (02 DV-3 ist nicht erfüllt). Wer die Dateien des Nutzers lesen kann, kann die
+  Geräteschlüssel entwrappen.
+- `secret-service` (empfohlen auf dem Linux-Desktop): Das Geheimnis liegt wie bei der Desktop-App in der eigenen,
+  gesperrten Sammlung „Symbolon“ des Schlüsselbunds (GNOME Keyring, KeePassXC u. a.). Jeder Befehl, der das Gerät
+  öffnet, entsperrt die Sammlung über den Dialog des Schlüsselbunds und sperrt sie gleich wieder. Ohne Secret Service
+  auf dem Session-Bus bricht der Befehl ab; die CLI weicht nie von selbst auf die Datei aus. Wer den Schlüsselbund
+  beim Login automatisch entsperren lässt, verliert die Bestätigung (07 KS-7).
+
+Beide melden sich als `storage: software` an; `symbolon status` zeigt den Speicher. Ein bestehendes Gerät wechselt
+den Speicher nicht: dafür neu koppeln. Für wertvolle Secrets gilt das Gate G1
 (`docs/umsetzungsplan.md`). Der KEK wird wie in 02 §7 mit der Autoritäts-ID als Salz abgeleitet; der gesicherte
 Gerätezustand (Status, Beitrittsweg, Recovery-Markierung, misstraute Autoritäten) liegt im Geräte-Datensatz nur
 verschlüsselt unter diesem KEK vor (07 CS-12). Geräte-Datensätze älterer Pre-Alpha-Versionen (Version 1) werden

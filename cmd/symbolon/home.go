@@ -146,6 +146,10 @@ type deviceFile struct {
 	Authority logs.ID `cbor:"authority"`
 	StateKey  []byte  `cbor:"state_key"`
 	Saved     []byte  `cbor:"saved"`
+	// KeyStore and StoreID name the key store of the platform secret (OI-38): empty for the 0600 file,
+	// "secret-service" with the item's store id (07 KS-1).
+	KeyStore string `cbor:"key_store,omitempty"`
+	StoreID  string `cbor:"store_id,omitempty"`
 }
 
 // kek derives KEK_dev = HKDF(platform_secret, salt = authority id, LABEL("device-kek"), 32) (02 §7).

@@ -15,6 +15,9 @@ concurrency:
 jobs:
   go:
     runs-on: ubuntu-24.04
+    env:
+      # The Secret Service adapter (internal/keystore/secretbus) is tested against a private dbus-daemon.
+      SYMBOLON_REQUIRE_DBUS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,6 +26,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: dbus-daemon
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-daemon
       - name: Build and vet
         run: |
           go build ./...

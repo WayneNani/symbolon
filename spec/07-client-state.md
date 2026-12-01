@@ -242,6 +242,15 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
   of this credential. Removing the security-key unlock deletes `security_key` from the record; the credential stays
   on the key (it takes no slot). The PIN travels from the app's dialog through the bindings to the Go side, which is
   the process that already holds the decrypted vault while it is unlocked; it is not stored (SK-6).
+- KS-12 (CLI, OI-38): `symbolon init`, `pair`, `recover` and `unlock --key` take `--key-store file|secret-service`.
+  With `secret-service` the CLI keeps its platform secret as in KS-1…KS-3 (same collection and attributes, its own
+  store id) through `internal/keystore` and `internal/keystore/secretbus`; the device record names the store and the
+  store id (`key_store`, `store_id`, both absent for the file). Every command that opens the device runs KS-2 (the
+  daemon's prompt is the user presence of DV-3 for that command) and keeps the secret only for the process's
+  lifetime. The 0600 file of §2.2 stays the default and the explicit choice for servers and scripts (KS-6); both
+  register `storage = "software"` (KS-4) and `symbolon status` names the store. The CLI never falls back from one
+  store to the other: without a Secret Service the command stops (`keystore.ErrUnavailable`); a dismissed prompt is
+  `keystore.ErrCancelled`. Deleting the account removes the item as well. KS-7 applies unchanged.
 
 ### 2.5 Platform secret of the Android app (AP 3.4)
 

@@ -328,7 +328,7 @@ func TestHealthLocalFiles(t *testing.T) {
 		t.Fatalf("bad platform secret: %+v", r)
 	}
 	noenv := &env{getenv: func(string) string { return "" }, stdout: &strings.Builder{}, stderr: &strings.Builder{}}
-	if _, _, err := healthFile(noenv); err == nil {
+	if _, _, err := healthFile(context.Background(), noenv); err == nil {
 		t.Fatal("no home directory")
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
 // rendezvousTimeout is how long a device waits for the other device (PR-5: the code is discarded after 10 minutes).
@@ -23,16 +24,20 @@ const rendezvousTimeout = 10 * time.Minute
 // cmdInit creates a new account on this device (05 §1): device authority, genesis, personal vault, a recovery-code
 // set that the user must type back (CD-1…CD-4) before anything is stored, then the account on the server.
 func cmdInit(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "init", "--server URL --handle NAME [--name DEVICE] [--rp-id RPID]")
+	fs := flags(e, "init", "--server URL --handle NAME [--name DEVICE] [--rp-id RPID] [--key-store file|secret-service]")
 	server := fs.String("server", "", "server origin, e.g. https://vault.example.org")
 	handle := fs.String("handle", "", "account handle (lowercase, 3–64 characters)")
 	name := fs.String("name", "cli", "name of this device")
 	rpID := rpidFlag(fs, "RP ID of the new account, fixed for its lifetime")
+	store := keyStoreFlag(fs)
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
 	if *server == "" || *handle == "" {
 		return usageErr("init needs --server and --handle")
+	}
+	if err := checkKeyStore(*store); err != nil {
+		return err
 	}
 	rp, err := relyingParty(*rpID)
 	if err != nil {
@@ -49,7 +54,7 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	ps, err := h.platformSecret()
+	ps, ref, err := newPlatformSecret(ctx, e, h, *store)
 	if err != nil {
 		return err
 	}
@@ -74,7 +79,7 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	x, err := newDevice(e, h, conn, d, &deviceFile{V: deviceVersion, Server: *server, Handle: *handle, Account: l.Account(),
-		Name: norm.NFC.String(*name)}, kek(ps, d.Authority()), rp.ID())
+		Name: norm.NFC.String(*name), KeyStore: ref.store, StoreID: ref.id}, kek(ps, d.Authority()), rp.ID())
 	if err != nil {
 		return err
 	}
@@ -89,7 +94,7 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Account created. This device: %s.\n", shortID(d.Authority()))
-	fmt.Fprintln(e.stdout, "Note: the device keys are protected by a file in the data directory (phase 1, docs/cli.md).")
+	fmt.Fprintf(e.stdout, "Key storage: %s.\n", storageLine(x.f))
 	return nil
 }
 
@@ -207,11 +212,12 @@ func newDevice(e *env, h *home, conn Conn, d *account.Device, f *deviceFile, k c
 // cmdPair pairs a new device (05 §3): without --accept on the new device (shows the code and waits), with
 // --accept on an existing device (the user types the code).
 func cmdPair(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "pair", "--server URL --account HANDLE [--name DEVICE] | --accept")
+	fs := flags(e, "pair", "--server URL --account HANDLE [--name DEVICE] [--key-store file|secret-service] | --accept")
 	accept := fs.Bool("accept", false, "approve a new device on this (existing) device")
 	server := fs.String("server", "", "server origin (new device)")
 	handle := fs.String("account", "", "account handle (new device)")
 	name := fs.String("name", "cli", "name of the new device")
+	store := keyStoreFlag(fs)
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
@@ -220,6 +226,9 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 	}
 	if *server == "" || *handle == "" {
 		return usageErr("pair needs --server and --account (or --accept on the existing device)")
+	}
+	if err := checkKeyStore(*store); err != nil {
+		return err
 	}
 	h, err := homeDir(e)
 	if err != nil {
@@ -232,7 +241,7 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	ps, err := h.platformSecret()
+	ps, ref, err := newPlatformSecret(ctx, e, h, *store)
 	if err != nil {
 		return err
 	}
@@ -274,7 +283,7 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	x, err := newDevice(e, h, conn, d, &deviceFile{V: deviceVersion, Server: *server, Handle: *handle, Account: acct,
-		Name: norm.NFC.String(*name)}, kek(ps, d.Authority()), "")
+		Name: norm.NFC.String(*name), KeyStore: ref.store, StoreID: ref.id}, kek(ps, d.Authority()), "")
 	if err != nil {
 		return err
 	}
@@ -472,16 +481,20 @@ func (x *device) activeCodes() int {
 // cmdRecover joins this device with a recovery code (05 §4 steps 1–7). The device is unconfirmed until head
 // confirmation; the used code is removed afterwards (UC-4).
 func cmdRecover(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "recover", "--server URL --account HANDLE [--name DEVICE] [--rp-id RPID]")
+	fs := flags(e, "recover", "--server URL --account HANDLE [--name DEVICE] [--rp-id RPID] [--key-store file|secret-service]")
 	server := fs.String("server", "", "server origin")
 	handle := fs.String("account", "", "account handle")
 	name := fs.String("name", "cli", "name of this device")
 	rpID := rpidFlag(fs, "RP ID of the account, as on the recovery sheet")
+	store := keyStoreFlag(fs)
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
 	if *server == "" || *handle == "" {
 		return usageErr("recover needs --server and --account")
+	}
+	if err := checkKeyStore(*store); err != nil {
+		return err
 	}
 	rp, err := relyingParty(*rpID)
 	if err != nil {
@@ -519,7 +532,7 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	envs := recoveryEnvelopes(l, mat)
-	err = joinInto(ctx, e, h, joinTarget{server: *server, handle: *handle, name: *name, account: mat.Account,
+	err = joinInto(ctx, e, h, joinTarget{server: *server, handle: *handle, name: *name, account: mat.Account, store: *store,
 		rpid: rp.ID()},
 		func(o account.Options) (*account.Device, *account.Output, error) {
 			return account.Recover(mat.Account, account.RecoveryParams{Served: entries, Envelopes: envs, Code: code}, o)
@@ -557,6 +570,15 @@ func recoveryEnvelopes(l *logs.AccountLog, mat sync.RecoveryMaterial) account.En
 type joinTarget struct {
 	server, handle, name, rpid string
 	account                    logs.ID
+	store                      string // --key-store ("" is the file)
+}
+
+// keyStore returns the key store a join creates the platform secret in.
+func (t joinTarget) keyStore() string {
+	if t.store == "" {
+		return keystore.KindFile
+	}
+	return t.store
 }
 
 // joinInto creates a device in the empty data directory h with join (a recovery code, 05 §4, or the emergency
@@ -564,7 +586,7 @@ type joinTarget struct {
 // 7), the add-authority entry and its envelope are published and the device is saved, unconfirmed.
 func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
 	join func(account.Options) (*account.Device, *account.Output, error)) error {
-	ps, err := h.platformSecret()
+	ps, ref, err := newPlatformSecret(ctx, e, h, t.keyStore())
 	if err != nil {
 		return err
 	}
@@ -579,7 +601,8 @@ func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
 		return err
 	}
 	x := &device{e: e, h: h, f: &deviceFile{V: deviceVersion, Server: t.server, Handle: t.handle, Account: t.account,
-		Name: norm.NFC.String(t.name), Authority: d.Authority()}, kek: k, d: d, conn: conn, rpid: t.rpid}
+		Name: norm.NFC.String(t.name), Authority: d.Authority(), KeyStore: ref.store, StoreID: ref.id}, kek: k, d: d,
+		conn: conn, rpid: t.rpid}
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes (kek)
 	x.f.StateKey = wrap
@@ -747,7 +770,7 @@ func cmdStatus(ctx context.Context, e *env, args []string) error {
 	if x.d.Status() != account.StatusConfirmed {
 		fmt.Fprintln(e.stdout, "WARNING: unconfirmed device: read-only until 'symbolon confirm' (UC-2)")
 	}
-	fmt.Fprintln(e.stdout, "Key storage:         software (phase 1: platform secret in a 0600 file)")
+	fmt.Fprintf(e.stdout, "Key storage:         %s\n", storageLine(x.f))
 	fmt.Fprintf(e.stdout, "Account log:         entry %d, key epoch %d\n", st.Logs.Account.Seq, l.Epoch().Epoch)
 	fmt.Fprintf(e.stdout, "Recovery codes:      %d active\n", x.activeCodes())
 	if x.d.Saved().Recovery != nil {

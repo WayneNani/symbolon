@@ -73,7 +73,9 @@ client; it links no server code).
   dependency of `internal/agentsock/sysdep` (`SO_PEERCRED`/`getpeereid`, `PR_SET_DUMPABLE` and
   `RLIMIT_CORE` of the SSH agent, spec/09 SA-10, SA-21) and `internal/sandbox` (namespaces, Landlock, capabilities
   and rlimits of the import worker, spec/11 IE-2) only; `golang.org/x/crypto/ssh` is used only in `core/crypto`
-  and `golang.org/x/crypto/ssh/agent` nowhere (depguard). `github.com/fxamacker/cbor/v2` is used directly only by
+  and `golang.org/x/crypto/ssh/agent` nowhere (depguard). `github.com/godbus/dbus/v5` (pure Go, already in the desktop
+  module through Wails) is a direct dependency of `internal/keystore/secretbus` only: the Secret Service client of the
+  desktop app and of the CLI's `--key-store secret-service` (spec/07 KS-1, KS-12; depguard). `github.com/fxamacker/cbor/v2` is used directly only by
   `core/cbor` and, for the CTAP2 messages of a security key (a foreign protocol with its own canonical form and
   unknown keys that must be ignored), by `internal/ctap` with its own decoding limits.
 - Crypto primitives are imported **only** in `core/crypto` (enforced by depguard). No `math/rand`.

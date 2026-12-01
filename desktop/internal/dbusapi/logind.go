@@ -1,3 +1,5 @@
+// Package dbusapi connects the desktop app to logind over D-Bus (godbus/dbus/v5, which Wails v2 already brings in)
+// for the lock triggers (screen lock, suspend, 07 KS-5). The Secret Service client is internal/keystore/secretbus.
 package dbusapi
 
 import (

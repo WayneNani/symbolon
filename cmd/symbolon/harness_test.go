@@ -71,6 +71,7 @@ type world struct {
 	hookReads                      bool            // reads of vault items go through w.entries
 	onDelete                       func()          // called when the server deletes an account (account delete)
 	pwned                          *fakePwned      // the range service of the breach check (spec/10 §5)
+	secrets                        *fakeSecrets    // the Secret Service of the session bus (--key-store, OI-38)
 	clis                           []*cli          // the installations of this world (fork copies them)
 	tlogErr                        error           // tree heads of account sessions fail with this error
 	copies                         map[*cli]*cli   // fork: the copy of each cli of the original world
@@ -104,7 +105,7 @@ type execCall struct {
 func newWorld(t *testing.T) *world {
 	w := &world{t: t, clock: 1_800_000_000, handles: map[string]logs.ID{}, mreqs: map[logs.ID]*memRequest{},
 		mbundles: map[logs.ID]*crypto.Bundle{}, menvs: map[[2]logs.ID][]sync.Envelope{}, mgrants: map[logs.ID][]logs.ID{},
-		pwned: newFakePwned()}
+		pwned: newFakePwned(), secrets: newFakeSecrets()}
 	w.srv = memserver.New(func() uint64 { return uint64(w.clock) })
 	return w
 }
@@ -528,6 +529,7 @@ func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 		store:   c.w.store,
 		entries: c.w.readHook(),
 		pwned:   c.w.pwned,
+		secrets: c.w.secrets.connect,
 		oidc:    c.w.oidc,
 		scim:    c.w.scim,
 	}
@@ -850,7 +852,7 @@ func (c *cli) tryInitNamed(handle, name string, extra ...string) result {
 	e := &env{stdin: in, stdout: out, stderr: errb, getenv: func(k string) string { return vars[k] },
 		now: func() time.Time { return time.Unix(c.w.clock, 0) }, net: memConnector{c.w},
 		hidden: func(e *env, prompt string) (string, error) { return readLine(e.reader()) }, store: c.w.store,
-		entries: c.w.readHook()}
+		entries: c.w.readHook(), secrets: c.w.secrets.connect}
 	code := run(context.Background(), append([]string{"init", "--server", origin, "--handle", handle, "--name", name},
 		extra...), e)
 	return result{out: out.String(), err: errb.String(), code: code}

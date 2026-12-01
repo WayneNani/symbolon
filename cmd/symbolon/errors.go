@@ -9,6 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tuf"
+	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/internal/update"
 )
 
@@ -31,6 +32,11 @@ var hints = []struct {
 	{account.ErrPairing, "pairing failed: wrong code, or the server tampered with the messages"},
 	{account.ErrConfirm, "confirmation failed: wrong code, or the server tampered with the messages"},
 	{account.ErrCode, "the recovery code is not valid for this account"},
+	{keystore.ErrCancelled, "the keyring's prompt was dismissed; nothing was changed"},
+	{keystore.ErrUnavailable, "no Secret Service on the session bus (a device created with --key-store file keeps " +
+		"its key in a file instead)"},
+	{keystore.ErrNotFound, "the device key is missing from the Secret Service (its collection or item was " +
+		"deleted): this device cannot be opened any more; pair or recover it again"},
 	{account.ErrAuthorityLimit, "the account has too many active authorities for a new set of recovery codes; " +
 		"remove unused devices or passkeys first ('symbolon devices rm')"},
 	{sync.ErrDeclined, "cancelled"},

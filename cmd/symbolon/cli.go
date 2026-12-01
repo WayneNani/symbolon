@@ -20,6 +20,8 @@ import (
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
 	"github.com/WayneNani/symbolon/internal/idpflow"
+	"github.com/WayneNani/symbolon/internal/keystore"
+	"github.com/WayneNani/symbolon/internal/keystore/secretbus"
 	"github.com/WayneNani/symbolon/internal/pwned"
 	"github.com/WayneNani/symbolon/internal/update"
 )
@@ -60,12 +62,24 @@ type env struct {
 	oidc *idpflow.Config
 	// scim is the HTTP client of directory suggestions (spec/24 DS-3; nil: the default); tests trust a fake service.
 	scim *http.Client
+	// secrets connects to the Secret Service on the session bus (--key-store secret-service, OI-38); tests use a
+	// fake service.
+	secrets func() (keystore.SecretAPI, error)
 }
 
 func systemEnv() *env {
 	return &env{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, now: time.Now,
 		sleep: sleepCtx, net: defaultConnector(), hidden: hiddenTerminal, exec: execChild, environ: os.Environ,
-		pwned: pwned.New(nil, nil), fido: hidraw.System}
+		pwned: pwned.New(nil, nil), fido: hidraw.System, secrets: sessionSecrets}
+}
+
+// sessionSecrets connects to the Secret Service on the session bus (keystore.ErrUnavailable without one).
+func sessionSecrets() (keystore.SecretAPI, error) {
+	s, err := secretbus.NewSecretService()
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // sleepCtx waits for d or until ctx ends.

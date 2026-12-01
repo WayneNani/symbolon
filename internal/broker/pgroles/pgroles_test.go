@@ -60,6 +60,10 @@ func newCluster(t *testing.T) *cluster {
 	ok(t, err)
 	super, err := pgx.Connect(ctx, raw)
 	ok(t, err)
+	// The broker's roles are cluster-wide (Live counts them, cleanup drops them): tests in other processes (mutonce
+	// runs every test in its own) wait for this one. The lock ends with the connection in cleanup.
+	_, err = super.Exec(ctx, "SELECT pg_advisory_lock(7342001)")
+	ok(t, err)
 	s := suffix()
 	c := &cluster{t: t, super: super, host: u.Hostname(), db: "broker_" + s, rw: "tpl_rw_" + s, ro: "tpl_ro_" + s,
 		bad: "tpl_bad_" + s, owner: "own_" + s, admin: "badm_" + s, adminPW: "pw-" + s + s}

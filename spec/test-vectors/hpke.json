@@ -1,7 +1,7 @@
 {
   "construction": "hpke",
   "spec": "01 §8 (A7); RFC 9180 base mode",
-  "notes": "Suite: KEM X-Wing (MLKEM768-X25519, 0x647a), KDF HKDF-SHA256, AEAD ChaCha20-Poly1305, base mode, single shot: enc, ctx = SetupBaseS(pk, info); ct = ctx.Seal(aad, pt). recipient_seed is the recipient's 160-byte authority seed (A9 layout, authority-seed.json); its X-Wing key is ML-KEM-768 from seed[64:128] and X25519 from seed[128:160]. The vectors were sealed under fixed test randomness; HPKE sealing is randomised, so implementations check them by opening. Every failure is error auth (one error class, as CA-5).",
+  "notes": "Suite: KEM X-Wing (MLKEM768-X25519, 0x647a), KDF HKDF-SHA256, AEAD ChaCha20-Poly1305, base mode, single shot: enc, ctx = SetupBaseS(pk, info); ct = ctx.Seal(aad, pt). recipient_seed is the recipient's 160-byte authority seed (A9 layout, authority-seed.json); its X-Wing key is ML-KEM-768 from seed[64:128] and X25519 from seed[128:160]. The vectors were sealed under fixed test randomness by an implementation independent of core/crypto (core/crypto/forge); HPKE sealing is randomised, so implementations check them by opening. Every failure is error auth (one error class, as CA-5).",
   "vectors": [
     {
       "name": "basic",

@@ -62,3 +62,22 @@ func TestMust(t *testing.T) {
 	}()
 	must(0, errors.New("x"))
 }
+
+func TestHPKE(t *testing.T) {
+	a, b := authority(t, "a"), authority(t, "b")
+	info, aad, pt := []byte("info"), []byte("aad"), []byte("plaintext")
+	enc, ct := HPKESeal(a.Bundle(), info, aad, pt)
+	got, err := HPKEOpen(a.Seed(), enc, info, aad, ct)
+	if err != nil || !bytes.Equal(got, pt) {
+		t.Fatalf("open = %q, %v", got, err)
+	}
+	if _, err := HPKEOpen(a.Seed(), enc[:len(enc)-1], info, aad, ct); err == nil {
+		t.Fatal("truncated enc accepted")
+	}
+	if _, err := HPKEOpen(a.Seed(), enc, info, []byte("aae"), ct); err == nil {
+		t.Fatal("other aad accepted")
+	}
+	if _, err := HPKEOpen(b.Seed(), enc, info, aad, ct); err == nil {
+		t.Fatal("other recipient opened")
+	}
+}

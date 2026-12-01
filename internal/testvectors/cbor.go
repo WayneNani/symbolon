@@ -131,4 +131,4 @@ func genCBOR() (*File, error) {
 }
 
 // shortText returns the CBOR text string of s (fewer than 24 bytes) as bytes, without any check.
-func shortText(s string) []byte { return append([]byte{0x60 + byte(len(s))}, s...) }
+func shortText(s string) []byte { return append([]byte{0x60 + byte(len(s))}, s...) } //nolint:gosec // G115: len(s) < 24

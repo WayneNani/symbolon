@@ -1,13 +1,16 @@
 // Package forge builds deliberately malformed signcryption envelopes for the negative cases of the test vectors
 // (spec/test-vectors/sc.json): surreptitiously forwarded envelopes, envelopes without signature and envelopes
 // signed by the wrong key. It re-implements the A8 envelope layout independently of package crypto, so the
-// generator also cross-checks crypto.SCSeal.
+// generator also cross-checks crypto.SCSeal. HPKESeal and HPKEOpen do the same for the bare HPKE suite
+// (spec/test-vectors/hpke.json).
 //
 // Production code MUST NOT import this package; only internal/testvectors and tests do.
 package forge
 
 import (
+	"crypto/ecdh"
 	"crypto/hpke"
+	"crypto/mlkem"
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -84,6 +87,27 @@ func Envelope(f Fields) []byte {
 	sender := must(s, err)
 	ct := must(sender.Seal(aad[:], pt))
 	return must(cbor.Marshal(envelope{Sender: f.Sender[:], Recipient: f.Recipient[:], Ctx: f.Ctx, Enc: enc, Ct: ct}))
+}
+
+// HPKESeal seals pt to the X-Wing key of to with the HPKE suite of 01 §8 (base mode, single shot: X-Wing,
+// HKDF-SHA256, ChaCha20-Poly1305), independently of package crypto.
+func HPKESeal(to *crypto.Bundle, info, aad, pt []byte) (enc, ct []byte) {
+	pk := must(hpke.MLKEM768X25519().NewPublicKey(to.KEMPublicKey()))
+	enc, s, err := hpke.NewSender(pk, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), info)
+	return enc, must(must(s, err).Seal(aad, pt))
+}
+
+// HPKEOpen opens a single-shot HPKE ciphertext of the suite of HPKESeal with the X-Wing key of a 160-byte A9 seed
+// (01 §7: ML-KEM-768 from seed[64:128], X25519 from seed[128:160]), independently of package crypto.
+func HPKEOpen(seed, enc, info, aad, ct []byte) ([]byte, error) {
+	dk := must(mlkem.NewDecapsulationKey768(seed[64:128]))
+	x := must(ecdh.X25519().NewPrivateKey(seed[128:160]))
+	sk := must(hpke.NewHybridPrivateKey(dk, x))
+	r, err := hpke.NewRecipient(enc, sk, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), info)
+	if err != nil {
+		return nil, err
+	}
+	return r.Open(aad, ct)
 }
 
 // must panics on errors that valid inputs (bundles parsed by package crypto) cannot produce.

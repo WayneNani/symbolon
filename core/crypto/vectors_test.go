@@ -164,6 +164,23 @@ func TestVectorsSC(t *testing.T) {
 	})
 }
 
+// TestVectorsHPKE checks hpke.json (01 §8): the X-Wing key of the A9 seed opens every positive vector to its
+// plaintext, and every modified input fails with ErrAuth.
+func TestVectorsHPKE(t *testing.T) {
+	runVectors(t, "hpke.json", func(t *testing.T, in, out map[string]string) error {
+		r, err := AuthorityKeysFromSeed(unhex(t, in["recipient_seed"]))
+		if err != nil {
+			return err
+		}
+		pt, err := hpkeOpen(r.kem, unhex(t, in["enc"]), unhex(t, in["info"]), unhex(t, in["aad"]), unhex(t, in["ct"]))
+		if err != nil {
+			return err
+		}
+		eqHex(t, "pt", pt, out["pt"])
+		return nil
+	})
+}
+
 func TestVectorsKid(t *testing.T) {
 	runVectors(t, "kid.json", func(t *testing.T, in, out map[string]string) error {
 		b, err := ParseBundle(unhex(t, in["bundle"]))

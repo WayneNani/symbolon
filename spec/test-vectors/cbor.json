@@ -1,0 +1,277 @@
+{
+  "construction": "cbor",
+  "spec": "01 §12 (EN-1…EN-4, EN-6); RFC 8949 §4.2.1",
+  "notes": "Every vector is one CBOR document (hex) decoded into the schema { n: uint, ?b: bytes, ?f: bool, ?l: [uint], ?m: { k: uint, ?long: text }, ?t: text } (optional keys absent, never null; unknown keys rejected). diag is the RFC 8949 §8 diagnostic notation, informational. A valid document decodes and re-encodes to the same bytes; encoders produce exactly these bytes for the value. error: not-canonical (decodes, but is not its own canonical encoding), malformed (does not decode into the schema), not-nfc (a text value is not in Unicode NFC, EN-4; checked after decoding).",
+  "vectors": [
+    {
+      "name": "minimal map",
+      "input": {
+        "cbor": "a1616e00",
+        "diag": "{\"n\": 0}"
+      },
+      "valid": true
+    },
+    {
+      "name": "uint 23 (immediate)",
+      "input": {
+        "cbor": "a1616e17",
+        "diag": "{\"n\": 23}"
+      },
+      "valid": true
+    },
+    {
+      "name": "uint 24 (one byte)",
+      "input": {
+        "cbor": "a1616e1818",
+        "diag": "{\"n\": 24}"
+      },
+      "valid": true
+    },
+    {
+      "name": "uint 255",
+      "input": {
+        "cbor": "a1616e18ff",
+        "diag": "{\"n\": 255}"
+      },
+      "valid": true
+    },
+    {
+      "name": "uint 256 (two bytes)",
+      "input": {
+        "cbor": "a1616e190100",
+        "diag": "{\"n\": 256}"
+      },
+      "valid": true
+    },
+    {
+      "name": "uint 65535",
+      "input": {
+        "cbor": "a1616e19ffff",
+        "diag": "{\"n\": 65535}"
+      },
+      "valid": true
+    },
+    {
+      "name": "uint 65536 (four bytes)",
+      "input": {
+        "cbor": "a1616e1a00010000",
+        "diag": "{\"n\": 65536}"
+      },
+      "valid": true
+    },
+    {
+      "name": "uint 2^32-1",
+      "input": {
+        "cbor": "a1616e1affffffff",
+        "diag": "{\"n\": 4294967295}"
+      },
+      "valid": true
+    },
+    {
+      "name": "uint 2^32 (eight bytes)",
+      "input": {
+        "cbor": "a1616e1b0000000100000000",
+        "diag": "{\"n\": 4294967296}"
+      },
+      "valid": true
+    },
+    {
+      "name": "uint 2^64-1",
+      "input": {
+        "cbor": "a1616e1bffffffffffffffff",
+        "diag": "{\"n\": 18446744073709551615}"
+      },
+      "valid": true
+    },
+    {
+      "name": "every key, sorted by encoded key",
+      "input": {
+        "cbor": "a661624200ff6166f5616c83011818190100616da2616b02646c6f6e676178616e016174674772c3bcc39f65",
+        "diag": "{\"b\": h'00ff', \"f\": true, \"l\": [1, 24, 256], \"m\": {\"k\": 2, \"long\": \"x\"}, \"n\": 1, \"t\": \"Gr\\u00fc\\u00dfe\"}"
+      },
+      "valid": true
+    },
+    {
+      "name": "byte string of 23 bytes",
+      "input": {
+        "cbor": "a2616257000102030405060708090a0b0c0d0e0f10111213141516616e00",
+        "diag": "{\"b\": h'000102030405060708090a0b0c0d0e0f10111213141516', \"n\": 0}"
+      },
+      "valid": true
+    },
+    {
+      "name": "byte string of 24 bytes",
+      "input": {
+        "cbor": "a261625818000102030405060708090a0b0c0d0e0f1011121314151617616e00",
+        "diag": "{\"b\": h'000102030405060708090a0b0c0d0e0f1011121314151617', \"n\": 0}"
+      },
+      "valid": true
+    },
+    {
+      "name": "text of 24 bytes",
+      "input": {
+        "cbor": "a2616e00617478186162636465666768696a6b6c6d6e6f707172737475767778",
+        "diag": "{\"n\": 0, \"t\": \"abcdefghijklmnopqrstuvwx\"}"
+      },
+      "valid": true
+    },
+    {
+      "name": "nested map: shorter key first",
+      "input": {
+        "cbor": "a2616da2616b00646c6f6e6778186162636465666768696a6b6c6d6e6f707172737475767778616e00",
+        "diag": "{\"m\": {\"k\": 0, \"long\": \"abcdefghijklmnopqrstuvwx\"}, \"n\": 0}"
+      },
+      "valid": true
+    },
+    {
+      "name": "integer not in shortest form",
+      "input": {
+        "cbor": "a1616e1805",
+        "diag": "{\"n\": 5_0}"
+      },
+      "valid": false,
+      "error": "not-canonical",
+      "rule": "EN-1"
+    },
+    {
+      "name": "key length not in shortest form",
+      "input": {
+        "cbor": "a178016e05",
+        "diag": "{\"n\"_0: 5}"
+      },
+      "valid": false,
+      "error": "not-canonical",
+      "rule": "EN-1"
+    },
+    {
+      "name": "map length not in shortest form",
+      "input": {
+        "cbor": "b801616e05",
+        "diag": "{_0 \"n\": 5}"
+      },
+      "valid": false,
+      "error": "not-canonical",
+      "rule": "EN-1"
+    },
+    {
+      "name": "keys out of order",
+      "input": {
+        "cbor": "a2616e05616241ff",
+        "diag": "{\"n\": 5, \"b\": h'ff'}"
+      },
+      "valid": false,
+      "error": "not-canonical",
+      "rule": "EN-1"
+    },
+    {
+      "name": "indefinite-length map",
+      "input": {
+        "cbor": "bf616e05ff",
+        "diag": "{_ \"n\": 5}"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-1"
+    },
+    {
+      "name": "indefinite-length byte string",
+      "input": {
+        "cbor": "a261625f4100ff616e05",
+        "diag": "{\"b\": (_ h'00'), \"n\": 5}"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-1"
+    },
+    {
+      "name": "tag",
+      "input": {
+        "cbor": "a1616ec105",
+        "diag": "{\"n\": 1(5)}"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-1"
+    },
+    {
+      "name": "duplicate key",
+      "input": {
+        "cbor": "a2616e05616e06",
+        "diag": "{\"n\": 5, \"n\": 6}"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-1"
+    },
+    {
+      "name": "float in place of uint",
+      "input": {
+        "cbor": "a1616ef94500",
+        "diag": "{\"n\": 5.0_1}"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-1"
+    },
+    {
+      "name": "trailing byte",
+      "input": {
+        "cbor": "a1616e0500",
+        "diag": "{\"n\": 5} 0"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-1"
+    },
+    {
+      "name": "map key not text",
+      "input": {
+        "cbor": "a20105616e05",
+        "diag": "{1: 5, \"n\": 5}"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-2"
+    },
+    {
+      "name": "unknown key",
+      "input": {
+        "cbor": "a2616e05617a00",
+        "diag": "{\"n\": 5, \"z\": 0}"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-2"
+    },
+    {
+      "name": "null for an absent optional key",
+      "input": {
+        "cbor": "a2616e056174f6",
+        "diag": "{\"n\": 5, \"t\": null}"
+      },
+      "valid": false,
+      "error": "not-canonical",
+      "rule": "EN-2"
+    },
+    {
+      "name": "text not valid UTF-8",
+      "input": {
+        "cbor": "a2616e05617462c328",
+        "diag": "{\"n\": 5, \"t\": text of the bytes c3 28}"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-3"
+    },
+    {
+      "name": "text not NFC",
+      "input": {
+        "cbor": "a2616e05617468477275cc88c39f65",
+        "diag": "{\"n\": 5, \"t\": \"Gru\\u0308ße\"}"
+      },
+      "valid": false,
+      "error": "not-nfc",
+      "rule": "EN-4"
+    }
+  ]
+}

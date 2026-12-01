@@ -384,7 +384,13 @@ held the member's TKs. Grants and rotations always use the member's current iden
 - **Add a PRF passkey:** as §1 step 3, signed by any active authority.
 - **New recovery-code set:** append 8× `add-authority` (new `set`), then `remove-authority` for the old codes and
   `rotate` (reason `scheduled` is acceptable because the old codes were not used; the rotation is still required by
-  AL-4).
+  AL-4). The new set always replaces every active code (at most two sets are ever derived against, RC-K2); an account
+  without an active code only adds the set, without a rotation. Old and new codes are active together until the
+  removals, so the client refuses before signing anything when the active authorities plus 8 would exceed 64 (AL-2),
+  and while a recovery is in progress (step 9 first). As at account creation, the user prints the sheet with the
+  account's RP ID (RC-K2) and types one code back before anything is uploaded (CD-1…CD-4); the removed codes are
+  revoked at the server after the upload (RV-5). Implemented in `account.Device.ReplaceRecoveryCodes`
+  (`account.ErrAuthorityLimit`) and `symbolon recovery-codes new`.
 - **Remove a login-only credential:** `remove-credential`, no rotation (AL-8).
 - **Raise the minimum format version:** `set-min-version` after a forced migration (R6).
 

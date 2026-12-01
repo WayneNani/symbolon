@@ -31,6 +31,8 @@ var hints = []struct {
 	{account.ErrPairing, "pairing failed: wrong code, or the server tampered with the messages"},
 	{account.ErrConfirm, "confirmation failed: wrong code, or the server tampered with the messages"},
 	{account.ErrCode, "the recovery code is not valid for this account"},
+	{account.ErrAuthorityLimit, "the account has too many active authorities for a new set of recovery codes; " +
+		"remove unused devices or passkeys first ('symbolon devices rm')"},
 	{sync.ErrDeclined, "cancelled"},
 	{sync.ErrIdPLogin, "the org requires a recent login at its IdP: run 'symbolon org idp login <org>'"},
 	{account.ErrUnacknowledged, "another device changed the account at the same time; run the command again"},

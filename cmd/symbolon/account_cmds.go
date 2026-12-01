@@ -65,14 +65,7 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 	codes, rec, err := d.AddRecoveryCodes()
 	invariant(err) // a new account's only device is confirmed and has no pending rotation
 	l := d.Log()
-	fmt.Fprintln(e.stdout, "Recovery codes. Write them down or print them now; they are shown only once.")
-	fmt.Fprintln(e.stdout, "Each code alone can take over the account: keep the sheet safe.")
-	for i, c := range codes {
-		fmt.Fprintf(e.stdout, "  %d. %s\n", i+1, c)
-	}
-	fmt.Fprintf(e.stdout, "Server: %s\nAccount: %s\nAccount fingerprint: %s\n", *server, *handle,
-		crypto.Fingerprint(l.GenesisKid()))
-	printRPID(e, rp.ID()) // on the sheet: a device that recovers with a code needs it (05 §4)
+	printSheet(e, codes, *server, *handle, l, rp.ID())
 	if err := confirmCodes(e, codes); err != nil {
 		return err
 	}
@@ -97,6 +90,69 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Account created. This device: %s.\n", shortID(d.Authority()))
 	fmt.Fprintln(e.stdout, "Note: the device keys are protected by a file in the data directory (phase 1, docs/cli.md).")
+	return nil
+}
+
+// printSheet prints the recovery sheet (RC-K2): the codes, server, handle, account fingerprint and the RP ID, which a
+// device that recovers with a code needs (05 §4).
+func printSheet(e *env, codes []string, server, handle string, l *logs.AccountLog, rpID string) {
+	fmt.Fprintln(e.stdout, "Recovery codes. Write them down or print them now; they are shown only once.")
+	fmt.Fprintln(e.stdout, "Each code alone can take over the account: keep the sheet safe.")
+	for i, c := range codes {
+		fmt.Fprintf(e.stdout, "  %d. %s\n", i+1, c)
+	}
+	fmt.Fprintf(e.stdout, "Server: %s\nAccount: %s\nAccount fingerprint: %s\n", server, handle,
+		crypto.Fingerprint(l.GenesisKid()))
+	printRPID(e, rpID)
+}
+
+// cmdRecoveryCodes creates a new recovery-code set (05 §7, OI-75): the new codes replace the active ones, which are
+// removed with a rotation of the account keys (AL-4; reason "scheduled"), and are revoked at the server (RV-5).
+// Like at init the user must type one of the new codes back before anything is stored (CD-1…CD-4).
+func cmdRecoveryCodes(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "recovery-codes", "new")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 || pos[0] != "new" {
+		return usageErr("recovery-codes new")
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	if err := x.writable(); err != nil {
+		return err
+	}
+	q := fmt.Sprintf("Create a new set of %d recovery codes? [y/N] ", account.RecoverySetSize)
+	if n := x.activeCodes(); n > 0 {
+		q = fmt.Sprintf("Create a new set of %d recovery codes? The %d active codes stop working and the account "+
+			"keys rotate. [y/N] ", account.RecoverySetSize, n)
+	}
+	if !yes(e, q) {
+		return sync.ErrDeclined
+	}
+	codes, out, removed, err := x.d.ReplaceRecoveryCodes(x.eng.VaultLog(x.personal()))
+	if err != nil {
+		return err
+	}
+	printSheet(e, codes, x.f.Server, x.f.Handle, x.d.Log(), x.eng.RPID())
+	if err := confirmCodes(e, codes); err != nil {
+		return err // the device record is not written: the new set exists nowhere
+	}
+	if removed == nil {
+		if err := x.publish(ctx, out); err != nil {
+			return err
+		}
+		fmt.Fprintln(e.stdout, "New recovery codes stored.")
+		return nil
+	}
+	if err := x.rotatePublish(ctx, out, removed...); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "New recovery codes stored; the %d old codes were removed and the account keys rotated "+
+		"(epoch %d).\n", len(removed), x.d.AKEpoch())
 	return nil
 }
 

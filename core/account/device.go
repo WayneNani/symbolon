@@ -58,6 +58,9 @@ const (
 	ErrPersonalVault Error = "account: personal vault log not ready"
 	// ErrSaved: a saved device state does not decode or does not match the account log or the KEK.
 	ErrSaved Error = "account: saved device state rejected"
+	// ErrAuthorityLimit: the operation would make more authorities active than the account log allows (AL-2,
+	// logs.MaxActiveAuthorities); remove unused authorities first.
+	ErrAuthorityLimit Error = "account: too many active authorities"
 )
 
 // wrapErr returns an error that matches both sentinel and cause.

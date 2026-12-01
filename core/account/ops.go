@@ -199,6 +199,65 @@ func (d *Device) AddRecoveryCodes() ([]string, *Output, error) {
 	if err := d.writableNoPending(); err != nil {
 		return nil, nil, err
 	}
+	codes, recs := d.newRecoverySet()
+	out, err := d.addAuthorities(recs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return codes, out, nil
+}
+
+// ReplaceRecoveryCodes creates a new recovery-code set and retires the old codes (05 §7, RC-K1): 8× add-authority
+// (a new set), then remove-authority for every active recovery authority of earlier sets (AL-4) and a rotation
+// (reason "scheduled": the old codes were not used, but AL-4 requires it; AL-6 seals the new AK to the new codes as
+// well). Without an active old code it only adds the set (AddRecoveryCodes, no rotation). It returns the code texts
+// for the sheet (RC-K2) and the removed authorities (to revoke at the server, RV-5).
+//
+// Before it signs anything it refuses a device with a recovery in progress (ErrState: CompleteRecovery first), a
+// set that would exceed the active-authority limit while old and new codes are both active (ErrAuthorityLimit,
+// AL-2) and, when it rotates, a personal vault log that is not ready (ErrPersonalVault, as Rotate).
+func (d *Device) ReplaceRecoveryCodes(personal *logs.VaultLog) ([]string, *Output, []logs.ID, error) {
+	if err := d.writableNoPending(); err != nil {
+		return nil, nil, nil, err
+	}
+	if d.recovery != nil {
+		return nil, nil, nil, ErrState
+	}
+	var old []logs.ID
+	active := 0
+	for _, a := range d.log.Authorities() {
+		if a.Removed {
+			continue
+		}
+		active++
+		if a.Kind == logs.AuthorityRecovery {
+			old = append(old, a.ID)
+		}
+	}
+	if active+RecoverySetSize > logs.MaxActiveAuthorities {
+		return nil, nil, nil, ErrAuthorityLimit
+	}
+	if len(old) == 0 {
+		codes, out, err := d.AddRecoveryCodes()
+		return codes, out, nil, err
+	}
+	if err := checkPersonal(d.log, personal, 0); err != nil {
+		return nil, nil, nil, err
+	}
+	codes, recs := d.newRecoverySet()
+	b := newBuilder(d.log, d.opts.now())
+	envs := d.addRecords(b, recs)
+	for _, id := range old {
+		b.add(logs.TypeRemoveAuthority, logs.RemoveAuthorityBody{Authority: id}, d.keys)
+	}
+	out := must(d.rotate(b, logs.ReasonScheduled, personal)) // checked above: room for the set, old codes active
+	out.Envelopes = append(envs, out.Envelopes...)
+	return codes, out, old, nil
+}
+
+// newRecoverySet derives a fresh set of RecoverySetSize recovery authorities (RC-K1) with binding tags and names
+// under the current AK, and returns the code texts.
+func (d *Device) newRecoverySet() ([]string, []logs.AuthorityRecord) {
 	l := d.log
 	set := logs.NewID()
 	codes := make([]string, 0, RecoverySetSize)
@@ -214,27 +273,28 @@ func (d *Device) AddRecoveryCodes() ([]string, *Output, error) {
 		})
 		codes = append(codes, must(crypto.FormatCode(code)))
 	}
-	out, err := d.addAuthorities(recs)
-	if err != nil {
-		return nil, nil, err
-	}
-	return codes, out, nil
+	return codes, recs
 }
 
 // addAuthorities appends add-authority entries signed by the device and seals an AK envelope to each new authority.
 func (d *Device) addAuthorities(recs []logs.AuthorityRecord) (*Output, error) {
 	b := newBuilder(d.log, d.opts.now())
-	out := &Output{}
-	for _, r := range recs {
-		e := b.add(logs.TypeAddAuthority, logs.AddAuthorityBody{Authority: r}, d.keys)
-		out.Envelopes = append(out.Envelopes, sealAK(d.log.Account(), d.keys, r.Bundle.B, e.Hash(), nil,
-			logs.AKPayload{AK: d.ak}))
-	}
+	envs := d.addRecords(b, recs)
 	if err := d.commit(b.out); err != nil {
 		return nil, err
 	}
-	out.Account = b.out
-	return out, nil
+	return &Output{Account: b.out, Envelopes: envs}, nil
+}
+
+// addRecords adds an add-authority entry signed by the device to the builder for each record and returns the AK
+// envelopes of the current AK to the new authorities (AL-3).
+func (d *Device) addRecords(b *builder, recs []logs.AuthorityRecord) []Envelope {
+	var envs []Envelope
+	for _, r := range recs {
+		e := b.add(logs.TypeAddAuthority, logs.AddAuthorityBody{Authority: r}, d.keys)
+		envs = append(envs, sealAK(d.log.Account(), d.keys, r.Bundle.B, e.Hash(), nil, logs.AKPayload{AK: d.ak}))
+	}
+	return envs
 }
 
 // Rotate performs a rotation (05 §6 steps 3 and 4) without removals, for example a scheduled one or to complete a

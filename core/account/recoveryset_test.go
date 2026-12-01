@@ -1,0 +1,142 @@
+package account
+
+import (
+	"bytes"
+	"slices"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/logs"
+)
+
+// activeRecovery returns the ids of the active recovery authorities of the device's log.
+func activeRecovery(d *Device) []logs.ID {
+	var out []logs.ID
+	for _, a := range d.Log().Authorities() {
+		if a.Kind == logs.AuthorityRecovery && !a.Removed {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}
+
+// TestReplaceRecoveryCodes (05 §7, RC-K1, AL-4, AL-6, OI-75): a new set is added, the old codes are removed and
+// the account rotates with reason "scheduled"; old codes no longer recover, new ones do and open the new AK.
+// Without old codes the set is only added.
+func TestReplaceRecoveryCodes(t *testing.T) {
+	w, d := newWorld(t)
+	// No code yet: only added, no rotation (the personal vault is not needed).
+	first, out, removed, err := d.ReplaceRecoveryCodes(nil)
+	ok(t, err)
+	w.store(out)
+	if len(first) != RecoverySetSize || removed != nil || d.AKEpoch() != 0 || len(out.Account) != RecoverySetSize {
+		t.Fatalf("add only: %d codes, removed %v, epoch %d", len(first), removed, d.AKEpoch())
+	}
+	old := activeRecovery(d)
+	// With old codes the rotation needs the personal vault; nothing is signed without it.
+	n := d.Log().Len()
+	_, _, _, err = d.ReplaceRecoveryCodes(nil)
+	is(t, err, ErrPersonalVault)
+	if d.Log().Len() != n {
+		t.Fatal("signed without a personal vault")
+	}
+	codes, out, removed, err := d.ReplaceRecoveryCodes(w.personal())
+	ok(t, err)
+	w.store(out)
+	if !slices.Equal(removed, old) || len(codes) != RecoverySetSize || d.AKEpoch() != 1 {
+		t.Fatalf("replace: removed %v, epoch %d", removed, d.AKEpoch())
+	}
+	// 8 add-authority, 8 remove-authority, rotate; envelopes: 8 for the additions, 8 for the rotation (every
+	// active authority but this device).
+	if len(out.Account) != 2*RecoverySetSize+1 || len(out.Envelopes) != 2*RecoverySetSize || len(out.Vault) != 1 {
+		t.Fatalf("output: %d entries, %d envelopes", len(out.Account), len(out.Envelopes))
+	}
+	if ep := d.Log().Epoch(); ep.Reason != logs.ReasonScheduled || ep.Since != uint64(n)+2*RecoverySetSize {
+		t.Fatalf("rotation %+v", ep)
+	}
+	for _, id := range old {
+		if !removedIn(d.Log(), id) {
+			t.Fatal("old code still active")
+		}
+	}
+	rec := func(code string) (*Device, error) {
+		r, _, err := Recover(w.account, RecoveryParams{Served: w.served(), Envelopes: w.envs, Code: code}, opts("new"))
+		return r, err
+	}
+	_, err = rec(first[3])
+	is(t, err, ErrCode)
+	r, err := rec(codes[5])
+	ok(t, err)
+	if !bytes.Equal(r.AK(), d.AK()) {
+		t.Fatal("the new code does not open the new AK")
+	}
+	// A second replacement skips the removed codes and removes only the current set.
+	_, out, removed, err = d.ReplaceRecoveryCodes(w.personal())
+	ok(t, err)
+	w.store(out)
+	if len(removed) != RecoverySetSize || slices.Contains(removed, old[0]) || len(activeRecovery(d)) != RecoverySetSize {
+		t.Fatalf("second replacement removed %v", removed)
+	}
+}
+
+// TestReplaceRecoveryCodesGates: unconfirmed devices, a pending rotation and a recovery in progress are refused
+// before anything is signed.
+func TestReplaceRecoveryCodesGates(t *testing.T) {
+	w, d := newWorld(t)
+	codes, out, err := d.AddRecoveryCodes()
+	ok(t, err)
+	w.store(out)
+	r, out, err := Recover(w.account, RecoveryParams{Served: w.served(), Envelopes: w.envs, Code: codes[0]}, opts("new"))
+	ok(t, err)
+	w.store(out)
+	_, _, _, err = r.ReplaceRecoveryCodes(w.personal())
+	is(t, err, logs.ErrUnconfirmed)
+	ok(t, r.ConfirmByHistory(r.Log().Head()))
+	n := r.Log().Len()
+	_, _, _, err = r.ReplaceRecoveryCodes(w.personal())
+	is(t, err, ErrState) // the used code is removed by CompleteRecovery first
+	if r.Log().Len() != n {
+		t.Fatal("signed during a recovery")
+	}
+	b := newBuilder(d.log, 0)
+	b.add(logs.TypeRemoveAuthority, logs.RemoveAuthorityBody{Authority: activeRecovery(d)[0]}, d.keys)
+	ok(t, d.commit(b.out))
+	_, _, _, err = d.ReplaceRecoveryCodes(w.personal())
+	is(t, err, logs.ErrPendingRotation)
+}
+
+// TestReplaceRecoveryCodesLimit (AL-2): old and new codes are active together until the removals, so the new set
+// needs room for 8 more authorities: 56 active authorities are the most that still work.
+func TestReplaceRecoveryCodesLimit(t *testing.T) {
+	w, d := newWorld(t)
+	for range 6 {
+		_, out, err := d.AddRecoveryCodes()
+		ok(t, err)
+		w.store(out)
+	}
+	for i := range 7 {
+		out, err := d.AddPasskey(prf(byte(10+i)), logs.NewID(), []byte{byte(i)}, false, "key")
+		ok(t, err)
+		w.store(out)
+	}
+	_, out, removed, err := d.ReplaceRecoveryCodes(w.personal()) // 1 + 48 + 7 = 56 active, 64 at the peak
+	ok(t, err)
+	w.store(out)
+	if len(removed) != 6*RecoverySetSize {
+		t.Fatalf("removed %d", len(removed))
+	}
+	// 1 + 8 + 7 = 16 active; five more sets and a passkey make 57.
+	for range 5 {
+		_, out, err := d.AddRecoveryCodes()
+		ok(t, err)
+		w.store(out)
+	}
+	out, err = d.AddPasskey(prf(30), logs.NewID(), []byte("one more"), false, "key")
+	ok(t, err)
+	w.store(out)
+	n := d.Log().Len()
+	_, _, _, err = d.ReplaceRecoveryCodes(w.personal())
+	is(t, err, ErrAuthorityLimit)
+	if d.Log().Len() != n {
+		t.Fatal("signed beyond the limit")
+	}
+}

@@ -89,6 +89,21 @@ symbolon confirm --history  # ohne anderes Gerät: die ganze Autoritäten-Histor
 Nach der Bestätigung entfernt das Gerät den benutzten Code und rotiert die Kontoschlüssel. Bei `--history` bleibt ein
 Restrisiko (Fork durch eine später entfernte Autorität, spec 05 CF-5): nur bestätigen, wenn man jeden Eintrag kennt.
 
+**Neue Recovery-Codes (05 §7):**
+
+```sh
+symbolon recovery-codes new
+```
+
+Erzeugt einen neuen Satz aus 8 Codes und zeigt das Blatt wie bei `init` (Codes, Server, Konto, Fingerabdruck,
+`Passkey RP ID:`); einen Code muss man zurücktippen, erst dann wird etwas gespeichert. Der neue Satz **ersetzt** den
+alten: Die noch aktiven Codes werden entfernt, beim Server gesperrt (RV-5), und die Kontoschlüssel rotieren (Grund
+`scheduled`, 03 AL-4). Einen alten Satz zu behalten ist nicht vorgesehen: Wer neue Codes braucht, hat das alte Blatt
+verbraucht oder verloren, und mehr als zwei Sätze würde die Wiederherstellung durchprobieren müssen (02 RC-K2). Hat
+das Konto keinen aktiven Code mehr, kommt der Satz ohne Rotation dazu. Nach einer Wiederherstellung mit weniger als 4
+übrigen Codes weist `confirm` darauf hin. Hat das Konto schon 57 oder mehr aktive Autoritäten, lehnt der Befehl ab:
+Alter und neuer Satz sind kurz gleichzeitig aktiv, und mehr als 64 erlaubt das Konto-Log nicht (03 AL-2).
+
 ### Security-Keys (FIDO2, spec 05 §2.1)
 
 Ein FIDO2-Security-Key mit `hmac-secret` (z. B. YubiKey 5, Nitrokey 3, SoloKey 2, Token2) wird zu einer

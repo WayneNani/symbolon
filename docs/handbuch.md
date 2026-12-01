@@ -137,6 +137,11 @@ symbolon confirm --history   # nur wenn es kein anderes Gerät mehr gibt
   eine gefälschte Historie zeigen. Mit Transparenz-Zeugen zeigt die CLI vorher, ob die Historie gedeckt ist.
 - Nach der Bestätigung entfernt das Gerät den benutzten Code und erneuert die Kontoschlüssel.
 
+**Neue Recovery-Codes:** Sind nur noch wenige Codes übrig oder ist das Blatt weg, erzeugt
+`symbolon recovery-codes new` einen neuen Satz. Das Blatt erscheint wie bei der Kontoanlage, einen Code tippst du
+zurück. Danach gelten nur noch die neuen Codes: Die alten werden entfernt und beim Server gesperrt, die Kontoschlüssel
+erneuert. Die Desktop-App kann das noch nicht.
+
 ### 1.6 Geräte verwalten, Gerät verloren
 
 ```sh
@@ -578,7 +583,8 @@ aufbewahren (nur verschlüsselt). Details: [cli.md „Datenexport, Konto lösche
 
 - Kein externes Audit. Keine echten Geheimnisse, bis AP 5.1 erledigt ist.
 - Ein kompromittiertes, entsperrtes Gerät ist nicht geschützt.
-- Ein gestohlener Recovery-Code ist so gut wie dein Konto. Neue Codes lassen sich noch nicht erzeugen.
+- Ein gestohlener Recovery-Code ist so gut wie dein Konto. Ein verlorenes Blatt ersetzt `symbolon recovery-codes new`
+  (alte Codes werden ungültig); bis dahin gilt jeder Code darauf.
 - Entziehen schützt nur künftige Daten. Was jemand gelesen hat, behält er.
 - Der Server sieht Metadaten: wer, wann, wie oft, wie groß ([bedrohungsmodell.md](bedrohungsmodell.md#was-der-server-sieht-metadaten)).
 - Nur Linux und Android; die CLI speichert ihren Geräteschlüssel in einer Datei.

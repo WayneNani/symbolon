@@ -37,6 +37,7 @@ type probeResult struct {
 	Kill        string // signal 0 to the parent
 	SelfSignal  string // signal 0 to the worker's own process and thread (the Go runtime needs both)
 	ApplyFailed string
+	DataLimit   [2]uint64 // RLIMIT_DATA (soft, hard) after Apply
 }
 
 func TestMain(m *testing.M) {
@@ -63,9 +64,16 @@ func probe(mode string) {
 		maxLandlockABI = v // stands for an older kernel
 	}
 	useSeccomp = os.Getenv("SANDBOX_NO_SECCOMP") == ""
+	if v, err := strconv.ParseUint(os.Getenv("SANDBOX_DATA_HARD"), 10, 64); err == nil {
+		// stands for a parent that started the worker with a lower memory limit than the worker asks for
+		_ = unix.Setrlimit(unix.RLIMIT_DATA, &unix.Rlimit{Cur: v, Max: v})
+	}
 	lv, err := Apply(lim, os.Getenv(EnvNamespaces) == "1")
 	res := probeResult{Level: lv.String(), Full: lv.Full(), EmptyRoot: lv.EmptyRoot, Landlock: lv.Landlock,
 		Seccomp: lv.Seccomp, ApplyFailed: errText(err)}
+	var data unix.Rlimit
+	_ = unix.Getrlimit(unix.RLIMIT_DATA, &data)
+	res.DataLimit = [2]uint64{data.Cur, data.Max}
 	switch mode {
 	case "cpu":
 		for i := 0; ; i++ {
@@ -265,6 +273,33 @@ func TestWorkerLimits(t *testing.T) {
 	}
 }
 
+// TestWorkerInheritedLimit: a worker started with a lower hard memory limit than it asks for keeps that limit and is
+// confined as usual (it cannot raise a hard limit; failing there would stop every import under a tighter parent).
+func TestWorkerInheritedLimit(t *testing.T) {
+	if raceEnabled {
+		t.Skip("no memory limit under the race detector")
+	}
+	for _, c := range []struct {
+		name  string
+		hard  uint64
+		limit uint64
+	}{
+		{"lower than the worker's", 768 << 20, 768 << 20},
+		{"higher than the worker's", 1536 << 20, 1 << 30}, // the probe asks for 1 GiB
+	} {
+		res, err := runProbe(t, "check", false, "SANDBOX_DATA_HARD="+strconv.FormatUint(c.hard, 10))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.ApplyFailed != "" {
+			t.Fatalf("%s: %s", c.name, res.ApplyFailed)
+		}
+		if res.DataLimit != [2]uint64{c.limit, c.limit} {
+			t.Fatalf("%s: RLIMIT_DATA %v, want %d", c.name, res.DataLimit, c.limit)
+		}
+	}
+}
+
 func TestLevelString(t *testing.T) {
 	cases := map[string]Level{
 		"reduced (parsing thread only; not isolated: files, network and local sockets, other processes)": {},
@@ -291,6 +326,31 @@ func TestLevelString(t *testing.T) {
 	for want, l := range cases {
 		if got := l.String(); got != want {
 			t.Errorf("%+v: %q, want %q", l, got, want)
+		}
+	}
+}
+
+// TestSeccompLevel: the filter counts only without an error; a filter on the calling thread only takes the
+// every-thread coverage away, a missing filter does not (the level reports it as no seccomp), and no outcome of the
+// filter restores a coverage the earlier steps did not reach.
+func TestSeccompLevel(t *testing.T) {
+	refused := errors.New("refused")
+	cases := []struct {
+		name               string
+		before, all        bool
+		err                error
+		seccomp, allThread bool
+	}{
+		{"every thread", true, true, nil, true, true},
+		{"calling thread only", true, false, nil, true, false},
+		{"refused", true, false, refused, false, true},
+		{"earlier steps on one thread", false, true, nil, true, false},
+		{"refused after earlier steps on one thread", false, false, refused, false, false},
+	}
+	for _, c := range cases {
+		sc, all := seccompLevel(c.before, c.all, c.err)
+		if sc != c.seccomp || all != c.allThread {
+			t.Errorf("%s: seccomp %v, every thread %v; want %v, %v", c.name, sc, all, c.seccomp, c.allThread)
 		}
 	}
 }

@@ -4,7 +4,10 @@ package sandbox
 
 import (
 	"encoding/binary"
+	"errors"
+	"slices"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -82,5 +85,60 @@ func TestSeccompFilter(t *testing.T) {
 	}
 	if len(p) > 255 {
 		t.Errorf("%d instructions: jumps are 8 bits", len(p))
+	}
+}
+
+// TestInstallSeccompResults: with thread synchronisation the filter covers every thread; where the kernel returns
+// the ID of a thread it could not synchronise or refuses the flag, the filter goes on the calling thread only and
+// the result says so; a refused fallback is an error. The real filter is installed by the worker probe
+// (TestWorkerIsolation); here the system call is replaced, so that the test process stays unconfined.
+func TestInstallSeccompResults(t *testing.T) {
+	const pid = 4242
+	want := seccompFilter(pid)
+	type call struct {
+		flags uintptr
+		ok    bool // the program passed is the filter for pid
+	}
+	cases := []struct {
+		name      string
+		tsyncR    uintptr
+		tsyncE    unix.Errno
+		fallbackE unix.Errno
+		all       bool
+		err       error
+		calls     int
+	}{
+		{"synchronised", 0, 0, 0, true, nil, 1},
+		{"thread not synchronised", 7, 0, 0, false, nil, 2},
+		{"flag refused", 0, unix.EINVAL, 0, false, nil, 2},
+		{"fallback refused", 0, unix.EINVAL, unix.EPERM, false, unix.EPERM, 2},
+	}
+	old := seccompCall
+	t.Cleanup(func() { seccompCall = old })
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var calls []call
+			seccompCall = func(flags uintptr, prog *unix.SockFprog) (uintptr, unix.Errno) {
+				got := unsafe.Slice(prog.Filter, prog.Len)
+				calls = append(calls, call{flags, slices.Equal(got, want)})
+				if len(calls) == 1 {
+					return c.tsyncR, c.tsyncE
+				}
+				return 0, c.fallbackE
+			}
+			all, err := installSeccomp(pid)
+			if all != c.all || !errors.Is(err, c.err) || (err == nil) != (c.err == nil) {
+				t.Fatalf("installSeccomp: %v %v, want %v %v", all, err, c.all, c.err)
+			}
+			if len(calls) != c.calls {
+				t.Fatalf("%d calls, want %d", len(calls), c.calls)
+			}
+			if calls[0] != (call{unix.SECCOMP_FILTER_FLAG_TSYNC, true}) {
+				t.Fatalf("first call %+v", calls[0])
+			}
+			if c.calls == 2 && calls[1] != (call{0, true}) {
+				t.Fatalf("fallback call %+v", calls[1])
+			}
+		})
 	}
 }

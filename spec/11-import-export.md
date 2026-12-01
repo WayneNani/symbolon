@@ -117,8 +117,9 @@ worker runs; the parser checks the format again.
   timeout of twice the CPU limit): CPU time 120 s (soft; hard one second more), 600 s after a confirmed expensive KDF;
   private writable memory 2 GiB plus the confirmed KDF memory (`RLIMIT_DATA`; `RLIMIT_AS` is not used because the
   Go runtime reserves address space it never uses, depending on its threads; not set under the race detector, whose
-  shadow memory is large); file size 0 (no file can be written); no core dumps; at most 64 open descriptors. A worker
-  stopped by a limit is reported as "failed or hit a resource limit"; nothing is written. Tested with an injected
+  shadow memory is large); file size 0 (no file can be written); no core dumps; at most 64 open descriptors. A lower
+  hard limit the worker inherits (systemd, a container) is kept rather than raised, which the kernel would refuse
+  (`TestWorkerInheritedLimit`). A worker stopped by a limit is reported as "failed or hit a resource limit"; nothing is written. Tested with an injected
   CPU limit of one second and a memory limit of 256 MiB against Argon2 costs above them (`TestWorkerResourceLimits`,
   `internal/sandbox` `TestWorkerLimits`).
 - IE-7 (key derivation parameters from the file): the worker checks KDF parameters against the hard limits, then

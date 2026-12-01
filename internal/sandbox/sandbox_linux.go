@@ -71,7 +71,7 @@ func Apply(l Limits, namespaces bool) (Level, error) {
 	lv.Landlock, lv.LandlockSockets, lv.AllThreads = landlock(all)
 	if useSeccomp {
 		all, err := installSeccomp(uint32(unix.Getpid())) //nolint:gosec // G115: a process ID
-		lv.Seccomp, lv.AllThreads = err == nil, lv.AllThreads && (all || err != nil)
+		lv.Seccomp, lv.AllThreads = seccompLevel(lv.AllThreads, all, err)
 	}
 	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
 		return lv, err
@@ -81,6 +81,14 @@ func Apply(l Limits, namespaces bool) (Level, error) {
 	}
 	lv.Limits = true
 	return lv, nil
+}
+
+// seccompLevel folds the result of installSeccomp into the level: the filter is in force without an error, and the
+// earlier steps' coverage of every thread survives unless the filter is in force on the calling thread only (a
+// missing filter is reported as such, not as a gap in the thread coverage). Kept apart from Apply, which runs only in
+// the worker process, so that the tests can check it in their own process.
+func seccompLevel(allThreads, all bool, err error) (seccomp, stillAll bool) {
+	return err == nil, allThreads && (all || err != nil)
 }
 
 // everyThread runs a system call on every thread of the process; with cgo, where that is not possible, only on the
@@ -255,7 +263,14 @@ func setLimits(l Limits) error {
 		if !s.on {
 			continue
 		}
-		if err := unix.Setrlimit(s.res, &unix.Rlimit{Cur: s.cur, Max: s.hard}); err != nil {
+		// A lower hard limit set by whoever started the worker (systemd, a container, a test runner) stays: the
+		// worker cannot raise it and would otherwise fail where it is confined more tightly than it asks.
+		var was unix.Rlimit
+		if err := unix.Getrlimit(s.res, &was); err != nil {
+			return err
+		}
+		lim := unix.Rlimit{Cur: min(s.cur, was.Max), Max: min(s.hard, was.Max)}
+		if err := unix.Setrlimit(s.res, &lim); err != nil {
 			return err
 		}
 	}

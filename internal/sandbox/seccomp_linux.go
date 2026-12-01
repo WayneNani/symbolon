@@ -83,15 +83,21 @@ func installSeccomp(pid uint32) (bool, error) {
 	filter := seccompFilter(pid)
 	defer runtime.KeepAlive(filter)
 	prog := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]} //nolint:gosec // G115: a few dozen instructions
-	r, _, e := syscall.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, unix.SECCOMP_FILTER_FLAG_TSYNC,
-		uintptr(unsafe.Pointer(&prog))) //nolint:gosec // G103: seccomp takes a pointer
+	r, e := seccompCall(unix.SECCOMP_FILTER_FLAG_TSYNC, &prog)
 	if e == 0 && r == 0 {
 		return true, nil
 	}
-	_, _, e = syscall.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, 0,
-		uintptr(unsafe.Pointer(&prog))) //nolint:gosec // G103: seccomp takes a pointer
-	if e != 0 {
+	if _, e := seccompCall(0, &prog); e != 0 {
 		return false, e
 	}
 	return false, nil
+}
+
+// seccompCall runs seccomp(SECCOMP_SET_MODE_FILTER, flags, prog). A package variable, so that the tests can check
+// installSeccomp's handling of the results (a failed synchronisation, a refused call) without confining their own
+// process; the worker probe of sandbox_test.go installs the real filter.
+var seccompCall = func(flags uintptr, prog *unix.SockFprog) (uintptr, syscall.Errno) {
+	r, _, e := syscall.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, flags,
+		uintptr(unsafe.Pointer(prog))) //nolint:gosec // G103: seccomp takes a pointer
+	return r, e
 }

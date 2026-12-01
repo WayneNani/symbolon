@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestPeerCredAndHarden(t *testing.T) {
@@ -54,11 +56,47 @@ func TestPeerCredAndHarden(t *testing.T) {
 	if ok, err := Hardened(); err != nil || ok {
 		t.Fatalf("hardened before Harden: %v %v", ok, err)
 	}
+	partlyHardened(t)
 	if err := Harden(); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := Hardened(); err != nil || !ok {
 		t.Fatalf("not hardened: %v", err)
+	}
+	// Dumpable again (allowed without privileges): no longer hardened, although RLIMIT_CORE stays 0.
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 1, 0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := Hardened(); err != nil || ok {
+		t.Fatalf("hardened while dumpable: %v %v", ok, err)
+	}
+	if err := Harden(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// partlyHardened: a non-dumpable process whose soft or hard RLIMIT_CORE is above 0 is not hardened (a core dump or
+// a raised soft limit stays possible). It runs before Harden, as the hard limit cannot be raised again.
+func partlyHardened(t *testing.T) {
+	t.Helper()
+	var r unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_CORE, &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Max == 0 {
+		t.Log("hard RLIMIT_CORE is already 0: partial hardening not checked")
+		return
+	}
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, lim := range []unix.Rlimit{{Cur: 1, Max: r.Max}, {Cur: 0, Max: r.Max}} {
+		if err := unix.Setrlimit(unix.RLIMIT_CORE, &lim); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := Hardened(); err != nil || ok {
+			t.Fatalf("hardened with RLIMIT_CORE %+v: %v %v", lim, ok, err)
+		}
 	}
 }
 

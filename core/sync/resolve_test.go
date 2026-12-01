@@ -202,6 +202,17 @@ func TestResolveForkFailures(t *testing.T) {
 	if st := y.e.State(); len(st.Switches) != 1 {
 		t.Fatal("the switch was not recorded with the entries")
 	}
+	// The entries land, but the account log does not load afterwards: reported, the state stays as it was.
+	w4, _, y4, codes4, _ := resolveWorld(t)
+	r4, err := y4.e.PrepareResolution(w4.ctx, y4.d, nil)
+	ok(t, err)
+	out4, err := y4.d.ResolveFork(r4.Params(codes4[3], nil))
+	ok(t, err)
+	y4.withFaults(failOn("GetLog"))
+	want(t, y4.e.PublishResolution(w4.ctx, r4, out4), errBoom)
+	if len(y4.e.State().Switches) != 0 {
+		t.Fatal("a failed sync recorded the switch")
+	}
 	// A mark beyond the copy: rollback before anything is fetched further.
 	w2, _, z, _, _ := resolveWorld(t)
 	z.resealState(func(s *sync.ClientState) { s.Logs.Account = logs.LogRef{Seq: 40, Hash: logs.Hash{1}} })

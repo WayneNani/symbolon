@@ -210,6 +210,8 @@ and FORCE (migration 00007).
   with fixed names, writes `index.html` with SRI hashes and prints the SHA-256 of the three files. The build is
   reproducible (fixed tool versions from the lockfile, no timestamps, no absolute paths); `make share-verify` builds in
   a clean copy and compares with the published hashes in `share/SHA256SUMS`, which are part of each release's notes.
+  The release workflow builds the page twice, on the runner and inside the server image build, and fails unless both
+  give these hashes; the server image carries the files in `/usr/share/symbolon/share` (OI-52).
 - Dependencies: **none at runtime** (the bundle contains only the page's own code; WebCrypto, DOM and `fetch` come
   from the browser). Development dependencies, exact versions at least two weeks old, lockfile with integrity hashes,
   `npm ci --ignore-scripts`, the same versions as `ui/` (no new packages for the repository):
@@ -278,5 +280,4 @@ sender and never served to the page.
 ## 11. Follow-ups
 
 Email confirmation in the desktop and mobile apps (OI-176); files in share links (OI-50); native
-opening of links without the page (universal/app links, a CLI `share-link open`, OI-51); shipping the built page in
-the container image and the release (OI-52); team policies for links (forbid, require a password, limits; phase 3).
+opening of links without the page (universal/app links, a CLI `share-link open`, OI-51); team policies for links (forbid, require a password, limits; phase 3).

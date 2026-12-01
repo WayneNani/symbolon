@@ -4,6 +4,8 @@
 #   -> binaries linux/amd64 + linux/arm64 (scripts/build-release.sh) and the server image, pushed BY DIGEST ONLY
 #   -> the browser extension packages symbolon-{chromium,firefox}.zip (fixed file times, rebuilt and compared by
 #      scripts/release-verify.sh; the stores get exactly these, OI-168)
+#   -> the link pages (share/build.sh, OI-52): built on the runner and inside the image build, both compared with
+#      share/SHA256SUMS; the image carries them in /usr/share/symbolon/share, the release notes list the hashes
 #   -> reproducibility: the binaries built inside the image build are byte-identical to the runner's
 #   -> SBOMs (syft), SHA256SUMS, cosign keyless signature (SHA256SUMS and image), SLSA build provenance
 #   -> DRAFT release
@@ -119,6 +121,38 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Recipient page of share links and submitter page of request links (spec/08 §7, spec/18 §8, OI-52): the
+  # reproducible build on the runner must give exactly the published hashes; the image build repeats it (its own
+  # build.sh --check) and the image job compares the files it ships.
+  share:
+    name: Link pages (reproducible, compared with share/SHA256SUMS)
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # checkout
+    defaults:
+      run:
+        working-directory: share
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: share/.nvmrc
+          package-manager-cache: false
+      - name: Install from the lockfile without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Build and compare with the published hashes
+        run: ./build.sh --check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: share
+          path: share/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
   image:
     name: Server image (pushed by digest, untagged)
     needs: gate
@@ -176,6 +210,12 @@ jobs:
         run: |
           docker buildx build -f server/deploy/Containerfile --platform linux/amd64,linux/arm64 \
             --target binaries --output type=local,dest=out/image/bin .
+      - name: Link pages of the image build (from the build cache) match share/SHA256SUMS
+        run: |
+          docker buildx build -f server/deploy/Containerfile --platform linux/amd64 \
+            --target share-page --output type=local,dest="$RUNNER_TEMP/share" .
+          (cd "$RUNNER_TEMP/share" && sha256sum index.html share.js share.css request.html request.js request.css) |
+            diff -u share/SHA256SUMS -
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image
@@ -288,7 +328,7 @@ jobs:
 
   draft:
     name: Draft release
-    needs: sign
+    needs: [sign, share]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -298,15 +338,32 @@ jobs:
         with:
           name: release-assets
           path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: share
+          path: ${{ runner.temp }}/share
+      # The hashes of the link pages head the notes (generated notes follow): operators who build the pages
+      # themselves (make share-verify) or serve them from the image compare with these.
       - name: Create the draft (fails if a release for the tag exists)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            echo "## Link pages (share/SHA256SUMS)"
+            echo
+            echo "Recipient page of share links and submitter page of request links, in the server image under"
+            echo "/usr/share/symbolon/share (SYMBOLON_SHARE_DIR). Rebuild and compare: make share-verify."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/share/SHA256SUMS"
+            echo '```'
+          } > "$notes"
           pre=()
           case "$TAG" in *-*) pre=(--prerelease) ;; esac
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag "${pre[@]}" \
-            --title "$TAG" --generate-notes assets/*
+            --title "$TAG" --notes-file "$notes" --generate-notes assets/*
 
   publish:
     name: Publish after the offline signature

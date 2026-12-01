@@ -1,5 +1,6 @@
 # Build context of server/deploy/Containerfile (podman and docker both read this file): only what the server
-# binaries are built from. Everything else (git history, spec, docs, clients, tests) stays out of the image build.
+# binaries and the link pages (share/, with the test vectors its typecheck reads) are built from. Everything else
+# (git history, the rest of spec, docs, other clients) stays out of the image build.
 *
 !go.mod
 !go.sum
@@ -7,6 +8,11 @@
 !api/
 !server/
 !scripts/build-release.sh
+!share/
+!spec/test-vectors/
+share/node_modules/
+share/dist/
+share/coverage/
 **/*_test.go
 **/testdata/
 server/deploy/

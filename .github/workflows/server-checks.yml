@@ -1,6 +1,7 @@
 # Server operations checks (umsetzungsplan AP 1.8): migrations (immutable once applied, squawk on new ones) and the
-# container image (builds, binaries identical to the release build, non-root without a shell, migrates and answers
-# /healthz against a throwaway Postgres). Runs only when the server, its build or this workflow changes.
+# container image (builds, binaries identical to the release build, link pages identical to share/SHA256SUMS, non-root
+# without a shell, migrates and answers /healthz with the shipped link pages against a throwaway Postgres).
+# Runs only when the server, its build (including the link pages in share/) or this workflow changes.
 name: server-checks
 
 on:
@@ -14,6 +15,8 @@ on:
       - ".dockerignore"
       - "Makefile"
       - "scripts/build-release.sh"
+      - "share/**"
+      - "spec/test-vectors/**"
       - ".github/workflows/server-checks.yml"
   push:
     branches: [main]
@@ -26,6 +29,8 @@ on:
       - ".dockerignore"
       - "Makefile"
       - "scripts/build-release.sh"
+      - "share/**"
+      - "spec/test-vectors/**"
       - ".github/workflows/server-checks.yml"
 
 permissions:
@@ -90,6 +95,11 @@ jobs:
           sha256sum out/image-bin/* out/runner-bin/*
           cmp out/image-bin/symbolon-server out/runner-bin/symbolon-server
           cmp out/image-bin/symbolon-admin out/runner-bin/symbolon-admin
+      - name: Link pages of the image match share/SHA256SUMS (OI-52)
+        run: |
+          docker build -f server/deploy/Containerfile --target share-page --output type=local,dest=out/image-share .
+          (cd out/image-share && sha256sum index.html share.js share.css request.html request.js request.css) |
+            diff -u share/SHA256SUMS -
       - name: Image runs as a numeric non-root user and has no shell
         run: |
           user="$(docker image inspect symbolon-server:ci --format '{{.Config.User}}')"
@@ -98,7 +108,9 @@ jobs:
             echo "::error::the image contains a shell"
             exit 1
           fi
-      - name: Smoke test against a throwaway Postgres (migrate, serve, health check)
+      # With the link pages the image ships: the server reads them at start (and refuses to start without them) and
+      # logs their SHA-256, which must be those of share/SHA256SUMS.
+      - name: Smoke test against a throwaway Postgres (migrate, serve with the link pages, health check)
         run: |
           docker network create --internal symbolon-ci
           docker run -d --name symbolon-ci-db --network symbolon-ci -e POSTGRES_PASSWORD=postgres \
@@ -116,14 +128,19 @@ jobs:
             symbolon-server:ci migrate
           docker run -d --name symbolon-ci-server "${hardening[@]}" --tmpfs /tmp:rw,noexec,nosuid,size=16m \
             -e SYMBOLON_DATABASE_URL='postgres://app_rw:app_rw@symbolon-ci-db:5432/symbolon?sslmode=disable' \
-            -e SYMBOLON_ORIGIN=https://vault.example.org symbolon-server:ci
+            -e SYMBOLON_ORIGIN=https://vault.example.org -e SYMBOLON_SHARE_DIR=/usr/share/symbolon/share \
+            -e SYMBOLON_REQUEST_LINKS=on symbolon-server:ci
           ok=false
           for _ in $(seq 1 20); do
             if docker exec symbolon-ci-server /usr/local/bin/symbolon-server healthcheck; then ok=true; break; fi
             sleep 1
           done
-          docker logs symbolon-ci-server
+          docker logs symbolon-ci-server > "$RUNNER_TEMP/server.log" 2>&1
+          cat "$RUNNER_TEMP/server.log"
           test "$ok" = true
+          while read -r sum name; do
+            grep -F "$sum  $name" "$RUNNER_TEMP/server.log" > /dev/null
+          done < share/SHA256SUMS
       - name: Remove the smoke-test containers
         if: always()
         run: |

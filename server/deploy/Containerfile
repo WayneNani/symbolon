@@ -1,11 +1,14 @@
 # Symbolon server image: symbolon-server and symbolon-admin on distroless/static (CA certificates, tzdata,
-# /etc/passwd with uid 65532), nothing else: no shell, no package manager, no libc. Runs as 65532:65532.
+# /etc/passwd with uid 65532) and the six static files of the link pages (share/build.sh) in /usr/share/symbolon/share,
+# nothing else: no shell, no package manager, no libc. Runs as 65532:65532. Share links stay off until the operator
+# sets SYMBOLON_SHARE_DIR=/usr/share/symbolon/share (docs/betrieb.md).
 #
 # Build from the repository root (the build context is the whole module, filtered by .dockerignore):
 #   podman build -f server/deploy/Containerfile -t symbolon-server .
 #
 # Reproducible: the binaries come from scripts/build-release.sh (same flags as the release binaries; release.yml
-# checks they are byte-identical). For a reproducible image as well, build with SOURCE_DATE_EPOCH set to the commit
+# checks they are byte-identical). The link pages come from share/build.sh --check: the build fails unless the six
+# files match the published hashes in share/SHA256SUMS. For a reproducible image as well, build with SOURCE_DATE_EPOCH set to the commit
 # time and timestamp rewriting (podman build --source-date-epoch=... --rewrite-timestamp, or buildx
 # rewrite-timestamp=true). Base images are pinned by multi-arch index digest; Renovate updates them.
 #
@@ -22,6 +25,21 @@ RUN go mod download
 COPY . .
 RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" scripts/build-release.sh /out server/cmd/symbolon-server server/cmd/symbolon-admin
 
+# Link pages (spec/08 §7, spec/18 §8): built once on the build platform from the lockfile, without lifecycle scripts;
+# tsc in the build also typechecks the tests, which import spec/test-vectors.
+# node:24.22.2-trixie-slim (share/.nvmrc), multi-arch index digest
+FROM --platform=$BUILDPLATFORM docker.io/library/node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS share
+WORKDIR /src/share
+COPY share/package.json share/package-lock.json share/.npmrc ./
+RUN npm ci --ignore-scripts
+COPY spec/test-vectors/ /src/spec/test-vectors/
+COPY share/ ./
+RUN ./build.sh --check
+
+# Only the link pages, for comparison with share/SHA256SUMS: --target share-page --output type=local,dest=...
+FROM scratch AS share-page
+COPY --from=share /src/share/dist/index.html /src/share/dist/share.js /src/share/dist/share.css /src/share/dist/request.html /src/share/dist/request.js /src/share/dist/request.css /
+
 # Only the binaries, for comparison with the release binaries: --target binaries --output type=local,dest=...
 FROM scratch AS binaries
 COPY --from=build /out/ /
@@ -29,6 +47,7 @@ COPY --from=build /out/ /
 # distroless/static-debian13:nonroot, multi-arch index digest
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931
 COPY --from=build /out/symbolon-server /out/symbolon-admin /usr/local/bin/
+COPY --from=share-page / /usr/share/symbolon/share/
 USER 65532:65532
 # Inside the container the server listens on all interfaces of its own network namespace; publish the port on the
 # host's loopback or an internal network only (server/deploy/quadlet).

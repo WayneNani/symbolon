@@ -18,11 +18,13 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
 | `nightly.yml` | täglich 02:17 UTC, von Hand | `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff` | nichts |
 | `tuf.yml` | täglich 03:17 UTC, Push auf `release/tuf/**`, von Hand | `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
-| `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
+| `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `share`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
 
 ### ci.yml
 
-- **go:** `go build`/`go vet`, alle Tests mit `-race` (Zeitlimit 30 min je Testbinary), MC/DC-Gate der strengen Pakete (`make mcdc`, mutonce, 100 %),
+- **go:** `go build`/`go vet`, alle Tests mit `-race` (Zeitlimit 30 min je Testbinary), MC/DC-Gates (mutonce, 100 %) der strengen
+  Pakete (`make mcdc`) und der übrigen (`make mcdc-rest`: lokal 17 Minuten mit zwei Testprozessen, fast alles
+  `cmd/symbolon`, im Runner mit vier etwa 10–15; im Pull Request statt nachts, weil das ein kleiner Teil des Jobs ist),
   Anweisungs- und Bedingungsabdeckung (`make cover`, `make condcov`), kurzes Fuzzing (`make fuzz`: jedes
   Fuzz-Target 30 s, derzeit 117 Targets, also gut eine Stunde) und `make vuln`. Der längste Job: mit dem
   Race-Lauf und der Abdeckung rund zwei Stunden auf einem Standard-Runner (Limit 6 h).
@@ -30,7 +32,8 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
   (`make mutonce MUTONCE_FLAGS="-diff origin/<Basis>"`, Schwelle 95 %, Bericht als Artefakt). Ohne geänderte Zeilen in
   den strengen Paketen ist der Job sofort grün.
 - **server-db:** dieselben Server-Tests gegen einen Postgres-18-Service (Digest gepinnt), der Ende-zu-Ende-Test muss
-  wirklich laufen, Server-Abdeckung (`make cover-server`, `make condcov-server`) und `make generate-api` ohne Diff.
+  wirklich laufen, Server-Abdeckung (`make cover-server`, `make condcov-server`), MC/DC der Server-Pakete
+  (`make mcdc-server`, 100 %) und `make generate-api` ohne Diff.
 - **ssh-interop:** `scripts/interop-ssh.sh` gegen das OpenSSH und Git des Runners, als root über `sudo`.
 - **lint:** golangci-lint (Version in der Action, Konfiguration `.golangci.yml`) über das Root-Modul. Renovate
   kennt die Version im `with: version:` der Action nicht; sie wird von Hand angehoben (das Release-Binary muss mit
@@ -53,7 +56,9 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 - **migrations:** im Pull Request dürfen angewendete Migrationen sich nicht ändern (Vergleich mit der PR-Basis);
   squawk (Version und SHA-256 gepinnt) prüft alle Migrationen nach `MIGRATIONS_LINT_AFTER` (Makefile, derzeit 25).
 - **image:** baut das Server-Image, vergleicht dessen Binaries byte-genau mit denen von `scripts/build-release.sh`
-  auf dem Runner, prüft User 65532 und fehlende Shell und macht einen Rauchtest gegen einen Wegwerf-Postgres.
+  auf dem Runner und die Link-Seiten im Image mit `share/SHA256SUMS`, prüft User 65532 und fehlende Shell und macht
+  einen Rauchtest gegen einen Wegwerf-Postgres, mit `SYMBOLON_SHARE_DIR` auf die Seiten im Image (der Server
+  protokolliert ihre Hashes). Läuft auch bei Änderungen in `share/` und `spec/test-vectors/`.
 
 ### formal.yml
 
@@ -62,7 +67,7 @@ alle Modelle prüfen; jedes Modell hat 15 Minuten, der Job 60.
 
 ### nightly.yml
 
-Mutationstests aller strengen Pakete mit mutonce (`make mutonce`, Gesamtwert ≥ 90 %) und MC/DC der übrigen Pakete (`make mcdc-report`, vorerst nur Bericht), beide als Artefakt, langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je
+Mutationstests aller strengen Pakete mit mutonce (`make mutonce`, Gesamtwert ≥ 90 %) als Artefakt, langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je
 Target) und der Differenztest von `core/cbor` gegen Python cbor2 (hash-gepinnt). Läuft nur auf dem Default-Branch;
 in Forks sind Zeitpläne standardmäßig aus.
 
@@ -76,8 +81,10 @@ Zeremonie schlägt er ohne `TUF_ONLINE_KEY` fehl; das ist Absicht (sonst liefe d
 ### release.yml
 
 Siehe [release.md](release.md) „Einen Release schneiden“: `gate` verlangt einen grünen `ci`-Lauf (Push) für genau
-den getaggten Commit auf dem Default-Branch, dann Binaries, Extension, Image (nur per Digest), SBOMs, cosign,
-Provenance und ein Draft-Release. `publish` wartet im Environment `release` auf die Freigabe und **scheitert, solange
+den getaggten Commit auf dem Default-Branch, dann Binaries, Extension, die Link-Seiten (`share`: reproduzierbarer
+Build, muss `share/SHA256SUMS` ergeben; das Image baut sie ein zweites Mal und trägt sie unter
+`/usr/share/symbolon/share`, OI-52), Image (nur per Digest), SBOMs, cosign, Provenance und ein Draft-Release, dessen
+Notes mit den Hashes der Link-Seiten beginnen. `publish` wartet im Environment `release` auf die Freigabe und **scheitert, solange
 `release/allowed_signers` keinen FIDO2-Schlüssel enthält** oder `SHA256SUMS.sig` im Draft fehlt.
 
 ## Einstellungen vor dem ersten Lauf

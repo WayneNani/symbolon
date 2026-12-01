@@ -283,10 +283,13 @@ in Bytes; `0` oder leer bedeutet Standard. Nicht abgeschlossene Uploads löscht 
 Stücke einer entfernten Datei bleiben bis zum endgültigen Löschen des Eintrags (OI-60). Die Datenbank wächst also
 mit den Quoten; die Plattengröße der Datenbank-VM danach bemessen.
 
-**Freigabe-Links (optional, spec/08 §7).** Standardmäßig aus. Zum Einschalten die Empfängerseite bauen und prüfen
-(`make share-page`, die Hashes müssen `share/SHA256SUMS` des Releases entsprechen), die drei Dateien aus `share/dist`
-(`index.html`, `share.js`, `share.css`) in ein nur lesbares Verzeichnis legen, es in den Container einhängen und
-`SYMBOLON_SHARE_DIR` darauf setzen. Der Server protokolliert beim Start die SHA-256 der Dateien, mountet dann
+**Freigabe-Links (optional, spec/08 §7).** Standardmäßig aus. Das Server-Image enthält die Empfängerseite und die
+Einreichungsseite unter `/usr/share/symbolon/share` (OI-52): der Release baut sie reproduzierbar, auf dem Runner und im
+Image-Build, und vergleicht beide Male mit `share/SHA256SUMS`; die Hashes stehen in den Release-Notes. Zum Einschalten
+im Quadlet `Environment=SYMBOLON_SHARE_DIR=/usr/share/symbolon/share` setzen. Wer die Seite selbst baut
+(`make share-verify` vergleicht mit `share/SHA256SUMS`), legt die drei Dateien aus `share/dist` (`index.html`,
+`share.js`, `share.css`) in ein nur lesbares Verzeichnis, hängt es in den Container ein und setzt
+`SYMBOLON_SHARE_DIR` darauf. Der Server protokolliert beim Start die SHA-256 der Dateien, mountet dann
 `ShareLinkService` und liefert die Seite unter `/share/` mit strikter CSP, `Referrer-Policy: no-referrer` und
 `Cache-Control: no-store` aus. In Caddy kommt dafür vor `handle { respond 404 }`:
 
@@ -313,8 +316,7 @@ gelöscht. In Caddy entsprechend:
 
 Caddy darf für `/share/` keine eigenen Header setzen, die die CSP lockern, und sollte keine Request-Bodys
 protokollieren (die Share-ID steckt im Body von `OpenShareLink`, nie in der URL). Abgelaufene Freigaben löscht der
-Server selbst (alle 5 Minuten und bei jeder Anfrage an den Dienst). Das Container-Image enthält die Seite noch nicht
-(OI-52).
+Server selbst (alle 5 Minuten und bei jeder Anfrage an den Dienst).
 
 **E-Mail-Bestätigung (optional, spec/18 §10).** Standardmäßig aus und nur zusammen mit Freigabe- oder
 Anfrage-Links sinnvoll. Wer einen Link erstellt, kann eine E-Mail-Adresse angeben (`--email`); der Empfänger bekommt
@@ -805,8 +807,9 @@ Migration lief; sonst Backup zurückspielen.
 1. **Binaries** linux/amd64 und linux/arm64 (`make release-binaries`: `symbolon-server`, `symbolon-admin`,
    `symbolon`, `symbolon-nm` und `symbolon-witness`; CLI und `symbolon-nm` bekommen die Version des Tags eingebaut,
    `SYMBOLON_VERSION`; darwin/windows später), dazu die Pakete der Browser-Erweiterung
-   (`symbolon-chromium.zip`, `symbolon-firefox.zip`). Nicht im Release: die Desktop-App (OI-160), die Empfängerseiten
-   (OI-52) und die Images von `symbolon-icons`, `symbolon-mailer`, `symbolon-broker` und `symbolon-eso`; diese baut der
+   (`symbolon-chromium.zip`, `symbolon-firefox.zip`) und die Link-Seiten (`share/build.sh --check`: muss
+   `share/SHA256SUMS` ergeben; die Hashes kommen in die Release-Notes, die Dateien ins Image). Nicht im Release: die
+   Desktop-App (OI-160) und die Images von `symbolon-icons`, `symbolon-mailer`, `symbolon-broker` und `symbolon-eso`; diese baut der
    Betreiber selbst (`make image-icons`, `image-mailer`, `image-broker`, `image-eso`) und pinnt sie per Digest.
 2. **Image** für beide Plattformen, nach GHCR **nur per Digest gepusht, ohne Tag**.
 3. **Reproduzierbarkeit:** Die im Image-Build entstandenen Binaries müssen byte-gleich mit denen des Runners sein
@@ -948,8 +951,6 @@ Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste lauf
   pro Tag; bis dahin wird vor jedem Upgrade manuell geprüft und per Digest gepinnt.
 - Release-Tags pro Komponente (`server/v…`, konzept §12.5) gibt es noch nicht; ein Tag `vX.Y.Z` gilt für alle Assets
   des Releases.
-- Die Empfängerseiten der Links sind nicht im Image (OI-52); der Betreiber baut sie mit `make share-page` und
-  vergleicht sie mit `share/SHA256SUMS`.
 - Dienstverweigerung über feste Grenzen (OI-39): Wer eine Konto-ID kennt, kann deren offene Anmelde-Challenges,
   Kopplungen und Maschinen-Anfragen belegen. Die Rate Limits je Client-Adresse (darum `SYMBOLON_TRUSTED_PROXIES`)
   dämpfen das; bei einer öffentlich erreichbaren Instanz zusätzlich CrowdSec.

@@ -40,6 +40,9 @@ jobs:
         run: go test -race -count=1 -timeout 30m ./...
       - name: MC/DC gate (strict packages, mutonce, 100 %)
         run: make mcdc
+      # The other packages of the root module: 10-15 minutes, almost all of it cmd/symbolon (docs/ci.md).
+      - name: MC/DC gate (other packages, mutonce, 100 %)
+        run: make mcdc-rest
       - name: Statement coverage gate
         run: make cover
       - name: Condition coverage gate (gobco; core and cmd/symbolon)
@@ -116,6 +119,8 @@ jobs:
         run: make cover-server
       - name: Server condition coverage gate (gobco, 95 % per package)
         run: make condcov-server
+      - name: Server MC/DC gate (mutonce, 100 %)
+        run: make mcdc-server
       - name: API contract lint and generated code up to date
         run: |
           make generate-api

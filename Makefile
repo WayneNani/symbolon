@@ -77,16 +77,23 @@ mutonce:
 	@scripts/mutonce.sh $(MUTONCE_MIN) $(addprefix ./,$(MUTONCE_DIRS))
 
 # MC/DC (docs/engineering.md, testing standard 5) with mutonce: every condition of every decision with && or || shown
-# to change the outcome on its own. make mcdc: strict packages, gate 100 % (CI job go). make mcdc-report: the other
-# packages, MCDC_MIN (0 = report only; nightly). A decision mutonce cannot instrument counts as not covered.
+# to change the outcome on its own. make mcdc: strict packages, gate 100 % (CI job go). make mcdc-rest: the other
+# packages of the root module, gate MCDC_MIN (CI job go). make mcdc-server: the server packages (the set of
+# condcov-server), gate MCDC_MIN, against a real Postgres (CI job server-db; refuses to run without
+# SYMBOLON_TEST_DATABASE_URL, as the database tests would skip). A decision mutonce cannot instrument counts as not
+# covered.
 MCDC_DIRS ?= $(CONDCOV95_DIRS) $(wildcard internal/sandbox internal/agentsock/sysdep)
-MCDC_MIN  ?= 0
+MCDC_MIN  ?= 100
 
-.PHONY: mcdc mcdc-report
+.PHONY: mcdc mcdc-rest mcdc-server
 mcdc:
 	@scripts/mcdc.sh 100 $(addprefix ./,$(STRICT_DIRS))
-mcdc-report:
+mcdc-rest:
 	@scripts/mcdc.sh $(MCDC_MIN) $(addprefix ./,$(MCDC_DIRS))
+mcdc-server:
+	@if [ -z "$$SYMBOLON_TEST_DATABASE_URL" ]; then echo "mcdc-server: SYMBOLON_TEST_DATABASE_URL is not set"; exit 1; fi
+	@dirs="$$(go list -f '{{.Dir}}' ./server/... ./internal/broker/pgroles | grep -v -e /internal/e2e -e /internal/testdb)" && \
+	  test -n "$$dirs" && scripts/mcdc.sh $(MCDC_MIN) $$(for d in $$dirs; do printf './%s ' "$${d#$(CURDIR)/}"; done)
 
 # Differential CBOR test against Python cbor2 (spec/review-draft0.md C6). tools/cbordiff (own module) writes core/cbor's
 # verdict per case as a JSON report; tools/cbordiff/check.py decodes every case with cbor2 and fails only if core/cbor

@@ -2,6 +2,13 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-02 (MC/DC auch außerhalb der strengen Pakete)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| MC/DC überall | **100 % auch für die übrigen Pakete und den Server**: `make mcdc-rest` (vorher `mcdc-report`, nur Bericht) im CI-Job `go`, `make mcdc-server` im Job `server-db` | Die Lücken waren wenige und meist ungetestete Pfade (IdP-Verknüpfung beim Anlegen eines Org-Tresors, Argumentprüfungen, Terminal-Eingabe); ein Gate hält sie geschlossen. Die Messung fand nebenbei einen Fehler: der Import-Worker scheiterte unter einer niedrigeren geerbten Speichergrenze (spec/11 IE-6). Gemessen: 17 Minuten lokal mit zwei Testprozessen (fast alles `cmd/symbolon`), im Runner mit vier etwa 10–15 Minuten zu den rund zwei Stunden des Jobs `go`; darum im Pull Request statt nachts. Server: unter einer Minute | 12.3 |
+| Nicht variierbare Bedingungen | Systemaufrufe werden **injiziert** (Paketvariable) oder die Entscheidung kommt in eine **Funktion, die der Test im eigenen Prozess aufruft**; Code, der nur im Kindprozess läuft (`sandbox.Apply`), sieht mutonce sonst nicht | Verschachtelte `if`s würden die Messung nur umgehen; so prüft der Test das Verhalten (Rückfall auf den aufrufenden Thread, Meldung im Isolationsgrad). Ausnahme mit Kommentar: Bedingungen, die nur ein Wettlauf oder ein fremder Client erreicht (`createVault` nach Ablauf der IdP-Anmeldung mitten im Befehl, ein Klartext außerhalb des Schemas in `unshare`), stehen als eigenes `if` | 12.3 |
+
 ## 2026-11-25 (MC/DC gemessen statt durch Konstruktion)
 
 | Thema | Entscheidung | Begründung | Konzept |

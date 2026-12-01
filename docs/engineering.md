@@ -103,8 +103,14 @@ client; it links no server code).
    gobco's 100 % condition coverage (single conditions, step 4) this is MC/DC for the strict packages. Until
    2026-11-25 MC/DC held by construction instead (no `&&`/`||` in decisions, analyzer `tools/singlecond`); the
    existing code keeps that style where it reads well, new code may use compound conditions. Outside strict
-   packages: gobco ≥ 95 % per package and `make mcdc-report` (nightly, report only until the reported gaps are
-   closed; security-relevant decisions are better split into single conditions or tested to 100 %).
+   packages: gobco ≥ 95 % per package and, since 2026-12-02, MC/DC **100 %** as well: `make mcdc-rest` (the
+   packages of `MCDC_DIRS`: `CONDCOV95_DIRS`, `internal/sandbox`, `internal/agentsock/sysdep`; CI job `go`) and
+   `make mcdc-server` (the packages of `condcov-server`, against Postgres; CI job `server-db`). Where a condition
+   cannot be varied in a test (the result of a system call, code that runs only in a child process such as the
+   import worker's `sandbox.Apply`), the decision moves into a function the tests call in their own process, or the
+   call is injected through a package variable (`sandbox.seccompLevel`, `sandbox.seccompCall`). Only a condition
+   that nothing but a race or another client's data can make true becomes an `if` of its own, with a comment that
+   says so (`createVault`, `cmdUnshare` in `cmd/symbolon`).
    Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/ctap`, `internal/devicelayer`, `internal/eso`, `internal/broker`, `internal/broker/job`, `internal/idpflow`, `internal/directory`, `internal/keystore`, `internal/pwned`,
    `internal/sshlocal`, `internal/vaultapp` and `mobile` ≥ 95 %) and `make condcov-server` (every
    `server/` package except `internal/e2e` and `internal/testdb`, and `internal/broker/pgroles`, ≥ 95 %, against a real Postgres: it refuses to run

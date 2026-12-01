@@ -104,7 +104,9 @@ eigene Server läuft (Review H5). Eine private Installation kann eine eigene RP-
   ([android.md](android.md#eigene-rp-id)).
 - Die RP-ID gehört zum **Konto**: Jede Person legt ihr Konto mit derselben RP-ID an (`symbolon init --rp-id
   passkey.example.org`, [handbuch.md](handbuch.md)). Clients merken sie sich und übernehmen sie nie vom Server. Ein
-  Server mit einer anderen RP-ID wird abgewiesen („the server uses …, this account …“). Die RP-ID einer laufenden
+  Server mit einer anderen RP-ID wird abgewiesen („the server uses …, this account …“). `init` und `recover`
+  vergleichen schon vor dem Anlegen mit der RP-ID, die der Server über die öffentliche RPC `GetRelyingParty` meldet
+  (nur dieser Wert, rate-limitiert wie die übrigen öffentlichen Aufrufe; spec/02 RI-8). Die RP-ID einer laufenden
   Installation darum **nicht ändern**: Bestehende Passkeys gehören zur alten, und die Clients verweigern dann jede
   Passkey-Zeremonie.
 

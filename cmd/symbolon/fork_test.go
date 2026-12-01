@@ -208,8 +208,9 @@ func TestRule_FR5_ForgedResolutionCLI(t *testing.T) {
 		code      string
 		abandoned []*logs.Entry
 	}{
-		// Signed by the recovery authority b removed on its branch (FR-5 (ii)).
-		"removed-signer": {mine.Ref(), codes[1], own.Entries()},
+		// Signed by the recovery authority b removed on its branch (FR-5 (ii)); written without b's branch, which an
+		// honest client refuses to sign with that code (OI-66), as a malicious resolver would.
+		"removed-signer": {mine.Ref(), codes[1], nil},
 		// Does not carry b's removal over: the removed authority stays active on the served branch (F3, (v)).
 		"no-carry": {mine.Ref(), codes[3], nil},
 		// Abandons another entry of b's branch than the one at the fork point (FR-5 (i)).

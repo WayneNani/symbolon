@@ -402,12 +402,16 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
 |---|---|---|
 | New device by pairing | handover: HWMs, heads, pins, min version, RP ID | none beyond the existing device's own knowledge |
 | New device by passkey, security key or recovery code, another device available | after confirmation: handover from that device | none beyond the confirming device's knowledge; until confirmed: read-only (UC-2) |
-| Full loss (no other device) | pins stored as items in the personal vault (PN-1); optional `largeBlob` head (CF-6); optional checkpoint item (CS-7); the RP ID from the user and the recovery sheet (RI-3) | a removed authority colluding with the server can present a forked or older account state; the user must recognise the authority history (CF-5); pins can be lost by rollback but not forged |
+| Full loss (no other device) | pins stored as items in the personal vault (PN-1); optional `largeBlob` head (CF-6); the transparency log verdict (05 CF-7); optional checkpoint item (CS-7, MAY, not implemented); the RP ID from the user and the recovery sheet (RI-3) | a removed authority colluding with the server can present a forked or older account state; the user must recognise the authority history (CF-5); pins can be lost by rollback but not forged |
 | Existing device that missed a rotation before a removed secret leaked | its own stale HWM | same as full loss until it sees gossip or a newer head |
 
-- CS-7 (SHOULD, phase 1): after each account rotation and at most daily, a confirmed device writes an item of type
-  `state-checkpoint` with a `Handover` into the personal vault. A fresh client uses it as a lower bound for all logs
-  other than the account log and the personal vault.
+- CS-7 (MAY, after 1.0, OI-3): after each account rotation and at most daily, a confirmed device may write an item of
+  type `state-checkpoint` with a `Handover` into the personal vault. A fresh client would use it as a lower bound for
+  all logs other than the account log and the personal vault. No client writes or reads it yet; until it is
+  specified in 04 §1.1 it is an unsupported item. The full-loss case does not depend on it: the transparency log
+  (20 TL-10, 05 CF-7) shows a recovering device whether the account history it is served is the logged one, and the
+  pins in the personal vault (PN-1) keep peer identities; a checkpoint would only add a lower bound for the vault and
+  org logs (the backfill OI-80 lacks).
 - CS-8: a client never deletes its state because the server says so; deleting local state is a user action on the
   device (sign out, remove device).
 

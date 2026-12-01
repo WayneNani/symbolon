@@ -88,8 +88,8 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
   it only for the "old password" hint of the health check (10 HE-26) and never for validation (EN-5). It is inside
   the ciphertext, so the server does not learn when passwords change (G10). Items without it have an unknown age.
   `Diff` (HI-6) does not list it: it changes only together with a password field, which the diff shows.
-- Still missing (OI-21 remainder): the pin item type (PN-1) and `state-checkpoint` (CS-7); until they are added they
-  are unsupported items.
+- Still missing (OI-21 remainder): the pin item type (PN-1) and `state-checkpoint` (07 CS-7, MAY, after 1.0, OI-3);
+  until they are added they are unsupported items.
 
 - IT-1: the whole item is one CAEAD ciphertext; fields have no separate encryption and cannot be swapped (paper BW05,
   LP02). The header is the AD, so a revision cannot be moved to another vault, item, revision or epoch (BW04, DL01).

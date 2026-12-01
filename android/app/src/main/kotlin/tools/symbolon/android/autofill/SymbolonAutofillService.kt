@@ -21,6 +21,7 @@ import tools.symbolon.android.core.AutofillTarget
 import tools.symbolon.android.core.BackendException
 import tools.symbolon.android.core.Candidate
 import tools.symbolon.android.core.LockState
+import tools.symbolon.android.platform.PackageSigners
 
 /**
  * The autofill service (AP 3.4, spec/04 §1.2). A fill request gets, for a login form of a target the core
@@ -34,9 +35,10 @@ class SymbolonAutofillService : AutofillService() {
     override fun onFillRequest(request: FillRequest, cancel: CancellationSignal, callback: FillCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
         val form = FieldClassifier.classify(Structure.nodes(structure)) ?: return callback.onSuccess(null)
-        val target = TargetResolver.resolve(
-            structure.activityComponent.packageName, form.webDomain, form.webScheme, packageName,
-        ) ?: return callback.onSuccess(null)
+        val requester = structure.activityComponent.packageName
+        val target = TargetResolver.resolve(requester, form.webDomain, form.webScheme, packageName) {
+            PackageSigners.of(packageManager, requester)
+        } ?: return callback.onSuccess(null)
         val backend = (application as SymbolonApp).backend
         val fields = FillFields(form.username, form.password)
         if (backend.lockState.value == LockState.LOCKED) {

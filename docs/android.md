@@ -184,10 +184,21 @@ Zwei Wege, beide mit derselben zweistufigen Schnittstelle des Kerns (spec/04 §1
 1. Das System schickt die Struktur des Bildschirms. `FieldClassifier` sucht das Passwortfeld (Autofill-Hinweise,
    HTML-`autocomplete`/`type`, Eingabetyp, dann Id/Hinweistext) und das Benutzerfeld davor. Gehören die Felder zu
    verschiedenen Web-Domains (fremder Login-Frame), wird nichts gefüllt.
-2. `TargetResolver` bestimmt das Ziel (AF-2): Nur bei einem Browser aus einer festen Liste
-   (`TargetResolver.TRUSTED_BROWSERS`) gilt die gemeldete Web-Domain samt Schema (`https://host[:port]`); fehlt das
+2. `TargetResolver` bestimmt das Ziel (AF-2): Nur bei einem Browser aus `BrowserAllowlist` gilt die gemeldete
+   Web-Domain samt Schema (`https://host[:port]`), und nur, wenn sein Signaturzertifikat dort festgenagelt ist
+   (SHA-256, gelesen über `PackageManager` mit `GET_SIGNING_CERTIFICATES`; bei einem Signierer genügt ein festgenageltes
+   Zertifikat in der Rotationshistorie, bei mehreren müssen alle festgenagelt sein). Eine App mit dem Paketnamen eines
+   gelisteten Browsers, aber anderer Signatur (nachinstallierte Attrappe), bekommt gar nichts (OI-88). Fehlt das
    Schema, wird nichts gefüllt. Jede andere App bekommt ihr Paket als Ziel (`androidapp://<paket>`), auch wenn sie eine
    Web-Domain meldet: Eine App kann für ihre eigenen Views jede Domain behaupten. Die App füllt nie in sich selbst.
+
+   Die Liste ist eine Teilmenge der Liste privilegierter Apps, die Google für den Credential Manager veröffentlicht
+   (`https://www.gstatic.com/gpm-passkeys-privileged-apps/apps.json`, verlinkt in der Android-Dokumentation zu
+   Credential-Anbietern): nur die bisher gelisteten Browser und nur ihre `release`-Signaturen; Quelle und Abrufdatum
+   stehen in `BrowserAllowlist.kt`. `org.mozilla.fennec_fdroid` steht nicht in Googles Liste und fiel heraus. Damit die
+   App die Signaturen lesen darf, nennt das Manifest jeden Browser unter `<queries>` (ein Unit-Test prüft, dass beide
+   Listen gleich sind). Aktualisieren: Datei abrufen, die `release`-Digests dieser Pakete vergleichen, Abrufdatum
+   anpassen; einen Browser nur aufnehmen, wenn er in Googles Liste steht.
 3. Der Kern vergleicht exakt (AF-3, AF-4): gleicher Host, gleicher Port, `https`-Seiten bekommen `https`- und
    `http`-Einträge, `http`-Seiten nur `http`-Einträge; keine Subdomains, keine Zuordnung zwischen Paketnamen und
    Domains. Für Apps trägt man im Eintrag eine URL `androidapp://<paketname>` ein.
@@ -197,9 +208,11 @@ Zwei Wege, beide mit derselben zweistufigen Schnittstelle des Kerns (spec/04 §1
    entsperren“ (Keystore-Abfrage, danach die Liste).
 5. Speichern neuer Logins über Autofill gibt es noch nicht (OI-89). Inline-Vorschläge in der Tastatur sind aus.
 
-**Credential Manager** (`SymbolonCredentialService`, ab Android 14), nur Passwörter: Ziel ist immer das Paket der
-aufrufenden App (`CallingAppInfo.packageName`). Ein Browser, der für eine Webseite fragt, bekommt nichts, weil die
-App die Herkunft nur mit einer Liste privilegierter Browser samt Zertifikaten prüfen könnte (OI-88). Passkeys bietet
+**Credential Manager** (`SymbolonCredentialService`, ab Android 14), nur Passwörter: Ziel ist das Paket der
+aufrufenden App (`CallingAppInfo.packageName`); für einen Browser aus `BrowserAllowlist` mit festgenageltem Zertifikat
+die Herkunft aus `CallingAppInfo.getOrigin` mit derselben Liste (im JSON-Format von Google). Eine Attrappe mit dem
+Paketnamen eines Browsers bekommt nichts; `CredentialActivity` leitet das Ziel aus der Anfrage neu ab und bricht ab,
+wenn es nicht das des Eintrags ist. Passkeys bietet
 der Anbieter nicht an: Der Kern kann noch keine WebAuthn-Assertions signieren (OI-86).
 
 ## Benachrichtigungen ohne Inhalt (AP 3.8, spec/17)
@@ -339,7 +352,6 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
 ## Offene Punkte
 
 OI-85 (Speicher und Laufzeit des Entsperrens: Gesundheitsprüfung, iOS-Erweiterung), OI-86 (Passkey-Anbieter),
-OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-88 (Browser-Liste mit
-Signaturzertifikaten, Herkunft im Credential Manager), OI-89 (Speichern über Autofill, Bearbeiten in der App), OI-90
+OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Speichern über Autofill, Bearbeiten in der App), OI-90
 (Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid), dazu OI-74 (Entsperren braucht den
 Server, gilt auch hier) und OI-73 (keine Konto-Wartung in der App); Benachrichtigungen: OI-181 (VAPID), OI-183 (Gerätetests, Akku-Sparmodi).

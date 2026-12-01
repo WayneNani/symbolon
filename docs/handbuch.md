@@ -453,9 +453,11 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
 - **Autofill:** in den Android-Einstellungen Symbolon als Autofill-Dienst wählen (der Menüpfad hängt vom Hersteller
   ab). Für
   Apps trägst du im Eintrag eine URL `androidapp://<paketname>` ein. Benutzer und Passwort werden erst geholt, wenn
-  du einen Eintrag auswählst.
-- **Credential Manager** (Android 14+): nur Passwörter, nur für Apps, nicht für Webseiten (OI-88). Passkeys bietet die
-  App noch nicht an (OI-86).
+  du einen Eintrag auswählst. Webseiten füllt die App nur in bekannten Browsern (Chrome, Firefox, Brave, Edge,
+  Vivaldi, DuckDuckGo, Samsung Internet und einige Varianten), und nur, wenn der Browser mit dem erwarteten
+  Zertifikat signiert ist; eine App, die sich nur als Browser ausgibt, bekommt nichts.
+- **Credential Manager** (Android 14+): nur Passwörter; für Apps über ihr Paket, für Webseiten nur aus denselben
+  Browsern mit geprüfter Signatur. Passkeys bietet die App noch nicht an (OI-86).
 - Keine Screenshots, keine Cloud-Sicherung, Zwischenablage als sensibel markiert und nach 30 s geleert.
 - Noch nicht: Einträge anlegen oder bearbeiten, Speichern aus Autofill, Teilen (OI-89). Kein Release im Play Store
   (OI-90).

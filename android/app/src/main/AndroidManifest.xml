@@ -10,11 +10,25 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- UnifiedPush distributors (spec/17): the app finds them by their REGISTER receiver (package visibility). -->
+    <!-- UnifiedPush distributors (spec/17): the app finds them by their REGISTER receiver (package visibility).
+         The browsers of autofill/BrowserAllowlist.kt (spec/04 AF-2): autofill reads their signing certificates
+         before it trusts a reported web domain; the list must equal BrowserAllowlist.BROWSERS (unit test). -->
     <queries>
         <intent>
             <action android:name="org.unifiedpush.android.distributor.REGISTER" />
         </intent>
+        <package android:name="com.android.chrome" />
+        <package android:name="com.brave.browser" />
+        <package android:name="com.chrome.beta" />
+        <package android:name="com.duckduckgo.mobile.android" />
+        <package android:name="com.microsoft.emmx" />
+        <package android:name="com.sec.android.app.sbrowser" />
+        <package android:name="com.vivaldi.browser" />
+        <package android:name="org.chromium.chrome" />
+        <package android:name="org.mozilla.fenix" />
+        <package android:name="org.mozilla.firefox" />
+        <package android:name="org.mozilla.firefox_beta" />
+        <package android:name="org.mozilla.focus" />
     </queries>
     <!-- Added by androidx.core for ContextCompat receivers, which the app does not use. -->
     <uses-permission

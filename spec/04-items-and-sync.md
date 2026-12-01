@@ -131,9 +131,17 @@ credential that is offered to the wrong origin is a phishing loss, a credential 
   An **app target** is a platform application id (Android package name) of 1…255 bytes of `A-Z a-z 0-9 _ .`
   without empty segments. Anything else is rejected (`autofill.ErrTarget`).
 - AF-2 (who vouches for a web target): the platform layer passes a web target only when the requesting app is a
-  browser the app trusts to report the page's origin (Android: a fixed list of browser packages, `docs/android.md`).
-  For every other app it passes the app target; a web domain that an ordinary app reports for its own views is
-  ignored (it could claim any domain).
+  browser the app trusts to report the page's origin. A browser is identified by its package name **and** the
+  SHA-256 digest of its signing certificate; a package name alone is not enough, because an app can take the name of
+  a browser that is not installed. Android: the allowlist ships with the app (`BrowserAllowlist.kt`, with its source
+  URL and fetch date) and is a subset of the privileged-apps allowlist that Google publishes for Credential Manager
+  (release signatures only); the caller's certificates come from the package manager
+  (`GET_SIGNING_CERTIFICATES`). A single signer matches when one certificate of its proven rotation history is
+  pinned, an app with several signers only when every signer is pinned. A listed package name with any other
+  signature, or whose signing cannot be read, gets no target at all (neither the web target nor its app target).
+  The Credential Manager provider takes the web origin only from `CallingAppInfo.getOrigin` with the same allowlist,
+  after the same check. For every other app the platform layer passes the app target; a web domain that an ordinary
+  app reports for its own views is ignored (it could claim any domain).
 - AF-3 (web match): an item URL with scheme `https` or `http` matches a web target if its host equals the target's
   host and its port equals the target's port, both after AF-1 normalisation and with the scheme's default port
   (443, 80) written as absent. Scheme: a target `https` matches item URLs `https` and `http`; a target `http`

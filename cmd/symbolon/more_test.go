@@ -359,4 +359,21 @@ func TestMachineApproveTwice(t *testing.T) {
 	if out := a.must("", "vault", "list"); !strings.Contains(out, "prod") {
 		t.Fatalf("vaults: %s", out)
 	}
+
+	// Another client of the account revokes the machine from prod (the member list of the apps): it is a principal
+	// of the vault without a role now, and approving it again is a new grant that it can accept.
+	m.must("", "machine", "accept", "--name", "prod")
+	mid, err := parseID(strings.Fields(statusField(m.must("", "machine", "status"), "Machine"))[0])
+	noErr(t, err)
+	x := openDeviceForTest(t, a)
+	_, err = x.eng.Revoke(t.Context(), x.d, a.vaultID("prod"), []logs.ID{mid})
+	noErr(t, err)
+	noErr(t, x.save())
+	if out := a.must("", "machine", "approve", "--vault", "prod", id[1]); !strings.Contains(out, "to machine "+id[1]) {
+		t.Fatalf("approve after the revocation: %s", out)
+	}
+	prod := a.vaultID("prod").String()[:8]
+	if out := m.must("", "machine", "accept", "--name", "prod", "--vault", prod); !strings.Contains(out, "0 secrets") {
+		t.Fatalf("accept after the new grant: %s", out)
+	}
 }

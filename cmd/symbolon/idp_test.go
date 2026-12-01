@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/oidc"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/idpflow/idptest"
@@ -40,10 +41,18 @@ func TestIdPCommands(t *testing.T) {
 	p := w.withIdP(t)
 	a.must("", "vault", "create", "--org", "team", "ops")
 	a.must("s3cret\n", "item", "add", "--vault", "ops", "--type", "login", "--title", "db", "--password")
+	ops := a.vaultID("ops")
+	if _, ok := w.srv.IdPVaultOrg(ops); ok {
+		t.Fatal("an org vault is linked for the IdP gate before the org has an IdP policy")
+	}
 
-	// Usage and values.
+	// Usage and values: each subcommand takes exactly its arguments.
 	a.fail("invalid usage", "", "org", "idp")
 	a.fail("invalid usage", "", "org", "idp", "frob", "team")
+	for _, args := range [][]string{{"login", "team", "x"}, {"status", "team", "x"}, {"reset", "team"},
+		{"reset", "team", "alice", "x"}} {
+		a.fail("invalid usage", "", append([]string{"org", "idp"}, args...)...)
+	}
 	a.fail("does not require an IdP login", "", "org", "idp", "status", "team")
 	for _, tc := range [][]string{
 		{"invalid idp value", "idp=http://idp.example.org,symbolon"},
@@ -61,6 +70,9 @@ func TestIdPCommands(t *testing.T) {
 	if v, ok := w.srv.IdPMirror(a.orgID("team")); !ok || v.MaxAge != 43200 {
 		t.Fatalf("mirror %+v %v", v, ok)
 	}
+	if org, ok := w.srv.IdPVaultOrg(ops); !ok || org != a.orgID("team") {
+		t.Fatalf("org vault not linked after the policy: %x %v", org, ok)
+	}
 	hasAll(t, "policy view", a.must("", "org", "policy", "team"), "idp = issuer")
 
 	// Without a login the org vault is refused (client and server); the personal vault is not affected.
@@ -74,6 +86,11 @@ func TestIdPCommands(t *testing.T) {
 	out = a.must("", "org", "idp", "login", "team")
 	hasAll(t, "login", out, "IdP login for team as user-1", "The server accepts this device's sessions")
 	hasAll(t, "vault after login", a.must("", "item", "list", "--vault", "ops"), "db")
+	// An org vault created under the policy is linked at once (IP-15): the server gates it from its first entry.
+	a.must("", "vault", "create", "--org", "team", "ops2")
+	if org, ok := w.srv.IdPVaultOrg(a.vaultID("ops2")); !ok || org != a.orgID("team") {
+		t.Fatalf("org vault created under the policy not linked: %x %v", org, ok)
+	}
 
 	// Status: the owner sees the members without a login and the offboarding hint.
 	out = a.must("", "org", "idp", "status", "team")
@@ -169,6 +186,16 @@ func TestOrgDirectory(t *testing.T) {
 	} {
 		a.fail(tc[0], "", tc[1:]...)
 	}
+}
+
+// vaultID returns the id of a vault by its local name on this installation.
+func (c *cli) vaultID(name string) logs.ID {
+	c.w.t.Helper()
+	id, err := openDeviceForTest(c.w.t, c).resolveVault(name)
+	if err != nil {
+		c.w.t.Fatal(err)
+	}
+	return id
 }
 
 // orgID returns the id of an org by its local name on this installation.

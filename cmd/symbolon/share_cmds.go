@@ -803,7 +803,10 @@ func cmdUnshare(ctx context.Context, e *env, args []string) error {
 			continue
 		}
 		p, err := rev.Plain()
-		if err != nil || p.IsTombstone() || isDirectory(p) {
+		if err != nil {
+			continue // outside the schema (IT-13, another client's item): nothing to name
+		}
+		if p.IsTombstone() || isDirectory(p) {
 			continue
 		}
 		lines = append(lines, rotationLine(p))

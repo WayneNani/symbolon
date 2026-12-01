@@ -403,6 +403,35 @@ func TestOrgAnchorResume(t *testing.T) {
 	a.must("", "org", "invite", "family")
 }
 
+// TestOrgAnchorSelfDemoted: an owner that set its own role to member and then rotated leaves an object of its
+// superseded identity in the org log (AN-1) that it may no longer anchor (SR-4). Its client tries the re-anchoring
+// once per command and stays quiet about the refusal (it is not a failure the user can repair from this device);
+// the org log keeps waiting for the anchor.
+func TestOrgAnchorSelfDemoted(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a, d := w.cli(), w.cli()
+	a.initAccount("alice")
+	d.initAccount("dave")
+	d.must("", "org", "create", "club")
+	a.must("", "org", "join", "--name", "club", invitationRE.FindString(d.must("", "org", "invite", "club")))
+	d.must("y\n", "org", "admit", "club")
+	d.must("", "contact", "add", "alice")
+	d.must("y\n", "org", "role", "club", "alice", "owner")
+	hasAll(t, "self-demotion", a.must("y\n", "org", "role", "club", "alice", "member"), "alice is now member of club")
+	var id string
+	for _, l := range strings.Split(a.must("", "devices"), "\n") {
+		if strings.Contains(l, "recovery") && strings.Contains(l, "active") {
+			id = strings.Fields(l)[0]
+		}
+	}
+	a.must("y\n", "devices", "rm", id)
+	r := a.fail("anchor pending", "", "org", "members", "club")
+	if strings.Contains(r.err, "re-anchoring failed") {
+		t.Fatalf("a member is told to repair an anchor it may not append: %s", r.err)
+	}
+}
+
 // TestOrgAnchorResumeFaults sweeps the resumed re-anchoring of an org with a failure at every transport call.
 func TestOrgAnchorResumeFaults(t *testing.T) {
 	t.Parallel()

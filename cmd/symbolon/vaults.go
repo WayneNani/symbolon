@@ -366,7 +366,13 @@ func (x *device) createVault(ctx context.Context, name string, shared bool, orgN
 	if org == nil {
 		return nil
 	}
-	if p, err := x.eng.HeldPolicy(v); err == nil && p.IdP != nil {
+	// The policy check passed for CreateVault and the writes above moments ago; it fails here only if the IdP login
+	// ran out in between, and GrantAdmins would then fail with the same refusal.
+	p, err := x.eng.HeldPolicy(v)
+	if err != nil {
+		return err
+	}
+	if p.IdP != nil {
 		x.linkIdPVault(ctx, *org, v) // spec/24 IP-15
 	}
 	granted, err := x.eng.GrantAdmins(ctx, x.d, v) // 13 PO-7: admin_access

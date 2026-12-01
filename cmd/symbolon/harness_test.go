@@ -143,7 +143,9 @@ func (c memConn) GrantMachine(_ context.Context, vault, m logs.ID) error {
 		return err
 	}
 	c.w.srv.SetRole(vault, m, memserver.RoleRead)
-	c.w.mgrants[m] = append(c.w.mgrants[m], vault)
+	if !slices.Contains(c.w.mgrants[m], vault) { // granting again succeeds, as in server/ (one row per vault)
+		c.w.mgrants[m] = append(c.w.mgrants[m], vault)
+	}
 	return nil
 }
 

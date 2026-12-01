@@ -60,6 +60,14 @@ func (s *Server) IdPMirror(org logs.ID) (logs.IdPPolicy, bool) {
 	return m.v, ok
 }
 
+// IdPVaultOrg returns the org a vault is linked to for the IdP gate (for assertions).
+func (s *Server) IdPVaultOrg(vault logs.ID) (logs.ID, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	org, ok := s.idp.links[vault]
+	return org, ok
+}
+
 // ClearIdPMirror drops an org's mirror as the operator (symbolon-admin idp-clear) or as a lying server would.
 func (s *Server) ClearIdPMirror(org logs.ID) {
 	s.mu.Lock()

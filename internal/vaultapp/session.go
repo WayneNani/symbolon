@@ -78,6 +78,12 @@ type session struct {
 	settings Settings       // the device-local settings (settings.go)
 	autoType autoTypeState  // the Auto-Type switch and sequences (autotype.go)
 	breach   *health.Report // the report with the breach check, until the index changes
+	// gen counts the index rebuilds and setting changes: a breach check that ran meanwhile is discarded (settings.go).
+	gen uint64
+	// health is the opened health file of the breach check (10 HE-22), loaded on first use; breachCancel stops a
+	// running check at the lock.
+	health       *health.Cache
+	breachCancel context.CancelFunc
 	// shown holds, per org, the proposals the last admin view showed (their relay payloads): only those are approved.
 	shown map[logs.ID]map[logs.ID][]byte
 	// codes is an unsigned recovery-code set waiting for a code typed back (recovery.go); nil without one.
@@ -86,11 +92,16 @@ type session struct {
 	confirm *confirmWait
 	// released holds, per org, the position of the waiting entries the last admin view showed (release.go).
 	released map[logs.ID]logs.LogRef
+	// alerts is the notification area's state (alerts.go).
+	alerts alertState
 }
 
 // wipe drops the key material that this package holds itself (07 KS-5); the rest becomes unreachable with the
 // session.
 func (s *session) wipe() {
+	if s.breachCancel != nil {
+		s.breachCancel()
+	}
 	s.dropCodes()
 	s.stopConfirmation()
 	s.ps.Wipe()
@@ -109,7 +120,8 @@ func (s *session) personal() logs.ID {
 // fails is reported in failed and left out; a failure of the account log or the personal vault fails the sync.
 // Online it also runs the account maintenance shared with the CLI (internal/devicelayer, OI-73): pending
 // revocations (RV-5), a pending rotation (AL-5), sharing follow-ups (SH-9), org pins from the records (PN-4), org
-// anchors and vault anchors an interrupted re-anchoring left (AN-2, RV-2a). A local session (07 CS-18) reads the
+// anchors and vault anchors an interrupted re-anchoring left (AN-2, RV-2a), the access follow-ups of a vault admin
+// (15 TG-6, BG-5, OI-151) and the transparency scan when it is due (20 TL-3b). A local session (07 CS-18) reads the
 // offline copy and writes nothing: no maintenance, no gossip, no device record.
 func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	online := s.local == nil
@@ -184,6 +196,16 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	if !online {
 		s.rebuild(vaults)
 		return failed, nil
+	}
+	ids := make([]logs.ID, 0, len(vaults))
+	for _, v := range vaults[1:] { // the vaults the account may administer: not the personal vault
+		ids = append(ids, v.id)
+	}
+	if err := s.recordFollowups(l.AccessFollowups(ctx, s.conn, ids)); err != nil { // 15 TG-6, BG-5, BG-6, OI-151
+		return failed, err
+	}
+	if s.eng.TransparencyDue() { // 20 TL-3b
+		s.scanTransparency(ctx)
 	}
 	if err := s.gossip(ctx); err != nil {
 		return failed, err
@@ -323,6 +345,7 @@ func (s *session) rebuild(vaults []*vaultInfo) {
 		}
 	}
 	s.vaults, s.entries, s.breach = vaults, idx, nil
+	s.gen++
 	s.checkHealth(context.Background())
 }
 
@@ -434,8 +457,8 @@ func (s *session) saveFavorites() error {
 	return s.app.files().Save(fileFavorites, ct)
 }
 
-// checkHealth computes the health findings of the index without network (spec/10; the breach check is not part
-// of the desktop app yet, OI-75) for the badges and the security report.
+// checkHealth computes the health findings of the index without network (spec/10) for the badges and the security
+// report; the breach check runs on the security report (settings.go).
 func (s *session) checkHealth(ctx context.Context) {
 	in := make([]health.Input, 0, len(s.entries))
 	for _, e := range s.sorted() {

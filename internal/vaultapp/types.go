@@ -72,6 +72,10 @@ type Overview struct {
 	FavoriteCount     int            `json:"favoriteCount"`
 	SecurityAttention int            `json:"securityAttention"`
 	TrashCount        int            `json:"trashCount"`
+	// Alerts counts the entries of the notification area; Alarm is true while a transparency alarm or an open
+	// break-glass request stands.
+	Alerts int  `json:"alerts"`
+	Alarm  bool `json:"alarm"`
 }
 
 // ItemSummary is one row of listItems.
@@ -258,14 +262,6 @@ type RecoveryCodes struct {
 	Total     int `json:"total"`
 }
 
-// SecurityAlert is an alert that waits for a decision.
-type SecurityAlert struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
-	Name string `json:"name"`
-	At   string `json:"at"`
-}
-
 // DeviceView is one authority of the account.
 type DeviceView struct {
 	ID         string  `json:"id"`
@@ -277,13 +273,19 @@ type DeviceView struct {
 	Status     string  `json:"status"`
 }
 
-// SecurityEvent is an entry of the security history.
+// SecurityEvent is an entry of the security history: a change of the account log (AL-11).
 type SecurityEvent struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
+	ID string `json:"id"`
+	// Kind is the entry type ("add-authority", "remove-authority", "rotate", "add-credential", "set-min-version",
+	// "resolve-fork").
+	Kind string `json:"kind"`
+	// AuthorityKind is the kind of the authority an entry adds or removes, "" for other entries.
+	AuthorityKind string `json:"authorityKind"`
+	// Subject names that authority, or the signers of other entries.
 	Subject string `json:"subject"`
 	At      string `json:"at"`
-	IsNew   bool   `json:"isNew"`
+	// IsNew: the change waits for an acknowledgement in the notification area.
+	IsNew bool `json:"isNew"`
 }
 
 // SecurityReport is getSecurityReport.
@@ -296,7 +298,6 @@ type SecurityReport struct {
 	PasskeyCapable int               `json:"passkeyCapable"`
 	BreachCheck    BreachCheck       `json:"breachCheck"`
 	RecoveryCodes  RecoveryCodes     `json:"recoveryCodes"`
-	Alerts         []SecurityAlert   `json:"alerts"`
 	Findings       []SecurityFinding `json:"findings"`
 	Devices        []DeviceView      `json:"devices"`
 	Events         []SecurityEvent   `json:"events"`

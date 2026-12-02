@@ -14,6 +14,9 @@ const KeyStoreNotFound = "keystore-not-found"
 const KeyStoreUnavailable = "keystore-unavailable"
 const StateLocked = "locked"
 const StateUnlocked = "unlocked"
+func (*AlertList).Get(int) (*Alert)
+func (*AlertList).Len() (int)
+func (*App).Alerts() (*AlertList, error)
 func (*App).AutofillCandidates(string, string) (*CandidateList, error)
 func (*App).AutofillLogin(string, string, string) (*Login, error)
 func (*App).AwaitPairing() (error)
@@ -29,13 +32,16 @@ func (*App).Overview() (*Overview, error)
 func (*App).PushConfig() (*PushConfig, error)
 func (*App).PushReceived() (error)
 func (*App).RegisterPush(string, []byte, []byte) (error)
+func (*App).ResolveAlert(string, string) (error)
 func (*App).RevealField(string, string) (string, error)
 func (*App).SetFavorite(string, bool) (error)
+func (*App).SetWitnesses(string, int) (error)
 func (*App).Setup() (*Setup, error)
 func (*App).StartPairing(string, string, string) (string, error)
 func (*App).SyncNow() (*SyncStatus, error)
 func (*App).SyncStatus() (*SyncStatus, error)
 func (*App).TotpCode(string) (*TotpCode, error)
+func (*App).Transparency() (*Transparency, error)
 func (*App).Unlock() (error)
 func (*App).UnregisterPush() (error)
 func (*CandidateList).Get(int) (*Candidate)
@@ -58,6 +64,8 @@ interface KeyStore.Kind() (string)
 interface KeyStore.Load(string) ([]byte, error)
 interface LockListener.LockChanged(string) ()
 interface URLOpener.OpenURL(string) (error)
+type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *StringList; At string; Until string; Decision string}
+type AlertList struct {}
 type App struct {}
 type Candidate struct {ItemID string; Title string; Username string}
 type CandidateList struct {}
@@ -67,11 +75,12 @@ type Item struct {ID string; VaultID string; Type string; Title string; URLs *St
 type ItemList struct {}
 type ItemSummary struct {ID string; VaultID string; Type string; Title string; Subtitle string; Badges *StringList; Favorite bool; CopyFieldID string}
 type Login struct {Username string; Password string}
-type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList}
+type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList; Alerts int; Alarm bool}
 type PushConfig struct {Enabled bool; Origins string; Subscribed bool}
 type Setup struct {Kind string; KeyStore string; Code string}
 type StringList struct {}
 type SyncStatus struct {State string; LastSync string; Problem string; Device string; FailedVaults int; MaintenancePending bool; LocalCopy bool}
 type TotpCode struct {Code string; Period int64; ValidUntil int64}
+type Transparency struct {On bool; Size int64; Witnessed int64; Threshold int; Witnesses *StringList; Stale int; Alarm string; AlarmAccount string; Conflicts int; OwnStale bool; Own string; Problem string}
 type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool}
 type VaultList struct {}

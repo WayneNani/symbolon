@@ -71,14 +71,20 @@ func (a *App) createDirs() error {
 	return nil
 }
 
+// dataFiles are the files and directories of the data directory beside the device record.
+func dataFiles() []string {
+	return []string{dirSync, fileFavorites, fileSettings, devicelayer.FileJournal, sshlocal.FileSettings,
+		sshlocal.FileLog, filePairings, icons.CacheFile, fileAutoType, fileAlerts}
+}
+
 // resetDirs creates the data directory tree of a new device and removes the client state and favourites a failed
 // pairing left behind (there is no device record yet, so nothing of value is lost).
 func (a *App) resetDirs() error {
-	return errors.Join(os.RemoveAll(filepath.Join(a.cfg.Dir, dirSync)),
-		os.RemoveAll(filepath.Join(a.cfg.Dir, fileFavorites)), os.RemoveAll(filepath.Join(a.cfg.Dir, fileSettings)), os.RemoveAll(filepath.Join(a.cfg.Dir, devicelayer.FileJournal)), os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileSettings)),
-		os.RemoveAll(filepath.Join(a.cfg.Dir, sshlocal.FileLog)), os.RemoveAll(filepath.Join(a.cfg.Dir, filePairings)),
-		os.RemoveAll(filepath.Join(a.cfg.Dir, icons.CacheFile)), os.RemoveAll(filepath.Join(a.cfg.Dir, fileAutoType)),
-		a.createDirs())
+	var errs []error
+	for _, name := range dataFiles() {
+		errs = append(errs, os.RemoveAll(filepath.Join(a.cfg.Dir, name)))
+	}
+	return errors.Join(append(errs, a.createDirs())...)
 }
 
 func (a *App) loadRecord() (*record, error) {
@@ -173,6 +179,13 @@ type Conn interface {
 	RevokeAuthority(ctx context.Context, authority logs.ID) error
 	// AgentService (spec/23 §3.1): the account side of agent requests.
 	sync.AgentTransport
+	// AccessService (spec/15 §4): the access follow-ups of a vault admin (TG-6, BG-5, OI-151).
+	sync.AccessTransport
+	// TransparencyService (spec/20): tree head, leaves and consistency proofs.
+	sync.TransparencyTransport
+	// DeleteAccount deletes the account at the server with a request the device authority signs (05 §15.1 AD-1);
+	// the blockers come back with client.ErrBlocked (AD-4).
+	DeleteAccount(ctx context.Context, handle string) ([]client.DeletionBlocker, error)
 }
 
 // Connector is how the app reaches a server. NewClientConnector wires core/client; tests wire the memserver.

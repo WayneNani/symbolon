@@ -1,8 +1,6 @@
 package vaultapp
 
 import (
-	"context"
-
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -10,8 +8,8 @@ import (
 
 // securityReport is the security report of spec/10, with the breach check when the device's setting switches it on
 // (settings.go), plus the account's devices and recovery codes from the validated account log.
-func (s *session) securityReport(ctx context.Context) SecurityReport {
-	r := s.breachReport(ctx)
+func (s *session) securityReport() SecurityReport {
+	r := s.breachReport()
 	rep := SecurityReport{
 		Exposed:        r.Count(func(f *health.Finding) bool { return f.Exposed > 0 }),
 		Reused:         r.Count(func(f *health.Finding) bool { return f.Reused > 0 }),
@@ -20,10 +18,9 @@ func (s *session) securityReport(ctx context.Context) SecurityReport {
 		TotpCapable:    r.Count(func(f *health.Finding) bool { return f.TOTP }),
 		PasskeyCapable: r.Count(func(f *health.Finding) bool { return f.Passkey }),
 		BreachCheck:    BreachCheck{Status: breachStatus(s.settings, r), Checked: r.Checked, Total: r.Passwords},
-		Alerts:         []SecurityAlert{},
 		Findings:       []SecurityFinding{},
 		Devices:        []DeviceView{},
-		Events:         []SecurityEvent{},
+		Events:         s.securityHistory(),
 	}
 	for _, f := range r.Findings {
 		k := key{vault: logs.ID(f.Vault), item: logs.ID(f.Item)}

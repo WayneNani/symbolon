@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/items"
@@ -137,7 +138,7 @@ func TestSettingsFile(t *testing.T) {
 // exposed ones; a failing service gives an incomplete check; the result is kept until the index changes.
 func TestBreachCheck(t *testing.T) {
 	w := newWorld(t)
-	_, x := w, w.desk()
+	x := w.desk()
 	f := &fakeRange{counts: map[string]uint64{"correct horse battery staple 42!": 7}}
 	x.app.cfg.Breach = f
 	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeLogin, Title: "Mail",
@@ -158,12 +159,124 @@ func TestBreachCheck(t *testing.T) {
 	if _, err := x.b.GetSecurityReport(); err != nil || len(f.asked) != 1 {
 		t.Fatal("the result was not kept")
 	}
+	// The health file keeps the result across a sync and a lock (10 HE-22): no new request.
 	_, err = x.b.SyncNow()
 	must(t, err)
 	f.fail = errInjected
-	if r, _ := x.b.GetSecurityReport(); r.BreachCheck.Status != "incomplete" {
+	must(t, x.b.Lock())
+	must(t, x.b.Unlock())
+	if r, _ := x.b.GetSecurityReport(); r.BreachCheck.Status != "checked" || r.Exposed != 1 || len(f.asked) != 1 {
+		t.Fatalf("report %+v, asked %v", r.BreachCheck, f.asked)
+	}
+	// A new password is asked for; a failing service gives an incomplete check, which is still stored.
+	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeLogin, Title: "Bank",
+		Fields: []items.Field{{Kind: items.KindPassword, Value: "another password, 2026!"}}})
+	_, err = x.b.SyncNow()
+	must(t, err)
+	if r, _ := x.b.GetSecurityReport(); r.BreachCheck.Status != "incomplete" || r.BreachCheck.Checked != 1 {
 		t.Fatalf("report %+v", r.BreachCheck)
 	}
+	raw, err := x.app.syncStore().Load(health.CacheFile)
+	must(t, err)
+	c, err := health.OpenCache(x.app.s.sk, items.ID(x.app.s.rec.Authority), raw)
+	must(t, err)
+	if c.Len() != 1 {
+		t.Fatalf("health file holds %d results", c.Len())
+	}
+}
+
+// TestBreachCheckUnlocked (OI-75): the breach check asks the service without holding the app's lock, a lock during
+// the check cancels it and drops its result, a sync during the check keeps the health file but not the result, and a
+// local session asks but writes no health file.
+func TestBreachCheckUnlocked(t *testing.T) {
+	w, x := paired(t)
+	f := &fakeRange{counts: map[string]uint64{}}
+	enableBreach(t, x, f)
+	hook := &hookRange{fakeRange: f}
+	x.app.cfg.Breach = hook
+
+	// Other calls run while the service is asked.
+	hook.during = func(context.Context) {
+		if _, err := x.b.GetOverview(); err != nil {
+			t.Errorf("overview during the check: %v", err)
+		}
+	}
+	r, err := x.b.GetSecurityReport()
+	must(t, err)
+	if r.BreachCheck.Status != "checked" {
+		t.Fatalf("report %+v", r.BreachCheck)
+	}
+
+	// A sync during the check: the result belongs to the old index and is dropped, the health file is written.
+	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeLogin, Title: "Bank",
+		Fields: []items.Field{{Kind: items.KindPassword, Value: "another password, 2026!"}}})
+	_, err = x.b.SyncNow() // the index changes: the next report checks again
+	must(t, err)
+	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeLogin, Title: "Shop",
+		Fields: []items.Field{{Kind: items.KindPassword, Value: "a third password, 2026!"}}})
+	hook.during = func(context.Context) {
+		if _, err := x.b.SyncNow(); err != nil {
+			t.Errorf("sync during the check: %v", err)
+		}
+	}
+	r, err = x.b.GetSecurityReport()
+	must(t, err)
+	if r.BreachCheck.Status != "skipped" {
+		t.Fatalf("report after a sync during the check %+v", r.BreachCheck)
+	}
+	if _, err := x.app.syncStore().Load(health.CacheFile); err != nil {
+		t.Fatalf("no health file: %v", err)
+	}
+	hook.during = nil
+	r, err = x.b.GetSecurityReport()
+	must(t, err)
+	if r.BreachCheck.Status != "checked" || r.BreachCheck.Total != 3 {
+		t.Fatalf("report %+v", r.BreachCheck)
+	}
+
+	// A lock during the check cancels it; the report is refused as locked.
+	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeLogin, Title: "Wiki",
+		Fields: []items.Field{{Kind: items.KindPassword, Value: "a fourth password, 2026!"}}})
+	_, err = x.b.SyncNow()
+	must(t, err)
+	hook.during = func(ctx context.Context) {
+		x.app.Lock()
+		if ctx.Err() == nil {
+			t.Error("the lock did not cancel the check")
+		}
+	}
+	_, err = x.b.GetSecurityReport()
+	wantCode(t, err, CodeLocked)
+
+	// A local session asks the service but writes no health file.
+	hook.during = nil
+	must(t, os.Remove(filepath.Join(x.dir, dirSync, health.CacheFile)))
+	w.net.down = client.ErrUnavailable
+	must(t, x.b.Unlock())
+	if st, _ := x.b.GetSyncStatus(); !st.LocalCopy {
+		t.Fatalf("status %+v", st)
+	}
+	r, err = x.b.GetSecurityReport()
+	must(t, err)
+	if r.BreachCheck.Status != "checked" {
+		t.Fatalf("local report %+v", r.BreachCheck)
+	}
+	if _, err := x.app.syncStore().Load(health.CacheFile); err == nil {
+		t.Fatal("a local session wrote the health file")
+	}
+}
+
+// hookRange runs during while the service is asked (the app's lock must not be held then).
+type hookRange struct {
+	*fakeRange
+	during func(ctx context.Context)
+}
+
+func (h *hookRange) Range(ctx context.Context, prefix string) ([]byte, error) {
+	if h.during != nil {
+		h.during(ctx)
+	}
+	return h.fakeRange.Range(ctx, prefix)
 }
 
 func mustCBOR(t *testing.T, v any) []byte {

@@ -65,6 +65,10 @@ type Overview struct {
 	TrashCount        int
 	SecurityAttention int
 	Vaults            *VaultList
+	// Alerts counts the entries of the notification area (App.Alerts); Alarm is set while a transparency alarm or an
+	// open break-glass request stands.
+	Alerts int
+	Alarm  bool
 }
 
 func overview(o vaultapp.Overview) *Overview {
@@ -74,7 +78,7 @@ func overview(o vaultapp.Overview) *Overview {
 			Writable: v.Writable})
 	}
 	return &Overview{AllCount: o.AllCount, FavoriteCount: o.FavoriteCount, TrashCount: o.TrashCount,
-		SecurityAttention: o.SecurityAttention, Vaults: &VaultList{v: vs}}
+		SecurityAttention: o.SecurityAttention, Vaults: &VaultList{v: vs}, Alerts: o.Alerts, Alarm: o.Alarm}
 }
 
 // StringList is a list of strings.

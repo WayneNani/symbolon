@@ -132,6 +132,9 @@ func (linkless) RequestInbox(context.Context, logs.ID) ([]byte, []client.Request
 }
 func (linkless) DeleteRequestSubmission(context.Context, logs.ID, uint32) error { return errDown }
 func (linkless) RevokeAuthority(context.Context, logs.ID) error                 { return errDown }
+func (linkless) DeleteAccount(context.Context, string) ([]client.DeletionBlocker, error) {
+	return nil, errDown
+}
 
 func (n *memNet) Resolve(context.Context, string, string) (logs.ID, error) {
 	return n.w.laptop.d.Log().Account(), nil

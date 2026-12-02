@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	stdsync "sync"
 	"time"
 
@@ -104,6 +105,9 @@ type App struct {
 	// decidedAgents are the agent requests this app decided while it runs (agents.go, OI-240).
 	decidedAgents map[logs.ID]bool
 	typing        typingHost // Auto-Type (autotype.go)
+	// breachMu serialises the breach checks, which run without mu (settings.go); it is taken before mu, never while
+	// mu is held.
+	breachMu stdsync.Mutex
 }
 
 // secretWindows bound the secrets that leave Go on a call of the UI: revealed and copied values, revealed diff and
@@ -354,7 +358,7 @@ func (a *App) options(ps crypto.Secret, name string) account.Options {
 // handover brings it, 07 RI-7).
 func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, rp string) (*session, error) {
 	c := devicelayer.NewOfflineCopy(a.syncStore(), sk, d.Authority())
-	s, err := a.sessionOver(rec, k, sk, d, conn, c.Transport(conn), c.Store(a.syncStore()), rp)
+	s, err := a.sessionOver(rec, k, sk, d, conn, c.Transport(conn), c.Store(a.syncStore()), conn, rp)
 	if err != nil {
 		return nil, err
 	}
@@ -362,14 +366,15 @@ func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, co
 	return s, nil
 }
 
-// sessionOver opens the engine of a device over a transport and store.
+// sessionOver opens the engine of a device over a transport and store; tt reaches the transparency log (spec/20), nil
+// in a local session (the engine then reports the persisted view and scans nothing).
 func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, t sync.Transport,
-	store sync.Store, rp string) (*session, error) {
+	store sync.Store, tt sync.TransparencyTransport, rp string) (*session, error) {
 	saved := d.Saved()
 	g := &devicelayer.RelayGuard{Transport: t}
 	eng, err := sync.Open(sync.Config{Transport: g, Store: store, StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: a.now, RPID: rp})
+		Now: a.now, RPID: rp, Transparency: tt, Origin: strings.TrimSuffix(rec.Server, "/")})
 	if err != nil {
 		return nil, err
 	}
@@ -384,6 +389,7 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 	if err := s.loadAutoType(); err != nil {
 		return nil, err
 	}
+	s.loadAlerts()
 	a.applySettings(s.settings)
 	return s, nil
 }

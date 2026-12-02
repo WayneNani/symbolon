@@ -9,6 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
@@ -77,7 +78,7 @@ func (a *App) openLocal(rec *record, ps, k crypto.Secret, saved *account.Saved, 
 	if err != nil {
 		return nil, err
 	}
-	s, err := a.sessionOver(rec, k, sk, d, offlineConn{r}, r, devicelayer.ReadOnly(a.syncStore()), "")
+	s, err := a.sessionOver(rec, k, sk, d, offlineConn{r}, r, devicelayer.ReadOnly(a.syncStore()), nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -205,5 +206,37 @@ func (offlineConn) PutAgentDecision(context.Context, logs.ID, []byte) error {
 }
 
 func (offlineConn) AgentBundle(context.Context, logs.ID) (*crypto.Bundle, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) PutAccessRequest(context.Context, logs.ID, logs.ID, []byte, uint64) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) ListAccessRequests(context.Context, logs.ID) ([]sync.AccessRecord, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) ListOwnAccessRequests(context.Context) ([]sync.AccessRecord, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) DeleteAccessRequest(context.Context, logs.ID, logs.ID) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) GetTreeHead(context.Context) (tlog.Served, error) {
+	return tlog.Served{}, devicelayer.ErrOffline
+}
+
+func (offlineConn) GetTreeLeaves(context.Context, uint64, uint64) ([][]byte, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) GetConsistencyProof(context.Context, uint64, uint64) ([]tlog.Hash, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) DeleteAccount(context.Context, string) ([]client.DeletionBlocker, error) {
 	return nil, devicelayer.ErrOffline
 }

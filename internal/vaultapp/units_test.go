@@ -1,7 +1,6 @@
 package vaultapp
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,7 +50,7 @@ func TestFindingsBadgesAndCategories(t *testing.T) {
 		s.findings = map[key]*health.Finding{k: &f}
 		s.report = &health.Report{Findings: []health.Finding{f}, Passwords: 1}
 		b := s.badges(e)
-		r := s.securityReport(context.Background())
+		r := s.securityReport()
 		cats := categories(&f)
 		want := 0
 		for _, c := range []bool{f.Exposed > 0, f.Reused > 0, f.Weak, f.Old, f.TOTP, f.Passkey} {

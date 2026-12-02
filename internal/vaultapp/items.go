@@ -134,6 +134,11 @@ func (s *session) overview() Overview {
 			Color: accentColors[i%len(accentColors)], ItemCount: counts[v.id], Writable: v.writable})
 	}
 	o.SecurityAttention = s.report.Count(func(f *health.Finding) bool { return f.Problem() })
+	alerts := s.alertList()
+	o.Alerts = len(alerts)
+	if len(alerts) > 0 {
+		o.Alarm = alerts[0].Severity == severityAlarm // alarms come first
+	}
 	return o
 }
 

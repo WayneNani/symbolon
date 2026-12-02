@@ -21,13 +21,16 @@ CopyTotpCode(string) (CopyResult, error)
 CreateItem(string, ItemDraft) (string, error)
 CreateRequestLink(RequestLinkDraft) (CreatedLink, error)
 CreateShareLink(string, ShareLinkDraft) (CreatedLink, error)
+DeleteAccount(string) (DeletionResult, error)
 DenyBrowserPairing(string) (error)
 DiscardRecoveryCodes() (error)
 DiscardSubmission(string, int) (error)
 EnrollSecurityKey(string) (error)
 FinishRecovery(string) (error)
 GeneratePassword() (string, error)
+GetAccount() (AccountInfo, error)
 GetAgentRequest() (*AgentApproval, error)
+GetAlerts() ([]SecurityAlert, error)
 GetAppInfo() (AppInfo, error)
 GetAutoType() (AutoTypeStatus, error)
 GetBrowserPairing() (*BrowserPairingRequest, error)
@@ -53,6 +56,7 @@ GetSshKey(string) (SSHKeyInfo, error)
 GetSshLog() ([]SSHLogEntry, error)
 GetSyncStatus() (SyncStatus, error)
 GetTotpCode(string) (TotpCode, error)
+GetTransparency() (TransparencyView, error)
 GetVersionAttachments(string, uint64) ([]AttachmentView, error)
 ListBrowserExtensions() ([]BrowserExtension, error)
 ListItems(ListQuery) ([]ItemSummary, error)
@@ -88,6 +92,7 @@ SetItemAutoType(string, string) (error)
 SetSettings(Settings) (error)
 SetSshAgentEnabled(bool) (error)
 SetSshKey(string, SSHKeySettings) (error)
+SetWitnesses([]string, int) (error)
 StartAccount(AccountRequest) (RecoverySheet, error)
 StartConfirmation() (PairingCode, error)
 StartPairing(PairingRequest) (PairingCode, error)
@@ -100,6 +105,8 @@ WithdrawProposal(string, string, bool) (error)
 
 # shapes (JSON field: type; * = null allowed)
 AccessPrincipal {name: string, role: string, orgMember: bool}
+AccountChange {seq: number, type: string, subject: string, kind: string}
+AccountInfo {handle: string, server: string, device: string}
 AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
 AgentApproval {id: string, hash: string, agent: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, purpose: string, requestedAt: string}
 AppInfo {platform: string, unlockMethod: string, preview: bool}
@@ -112,8 +119,11 @@ BrowserExtension {id: string, browser: string, caller: string, created: string}
 BrowserPairingAnswer {paired: bool, code: string, triesLeft: number}
 BrowserPairingRequest {id: string, browser: string, caller: string, program: string, triesLeft: number, expiresAt: string}
 ConfirmRequestView {deviceId: string, deviceName: string, addedById: string, addedByName: string, addedByKind: string}
+ConflictView {index: number, seq: number, account: string, acknowledged: bool}
 CopyResult {clearsAfterSeconds: number}
 CreatedLink {id: string, expiresAt: string, clearsAfterSeconds: number}
+DeletionBlocker {kind: string, name: string, members: number}
+DeletionResult {deleted: bool, blockers: []DeletionBlocker, localRemoved: bool}
 DeviceView {id: string, name: string, kind: string, keyStorage: string, current: bool, lastSeen: *string, status: string}
 DiffEntry {id: string, path: string, fieldKind: *string, label: *string, kind: string, secret: bool, old: *string, new: *string}
 DiffValues {old: *string, new: *string}
@@ -133,7 +143,7 @@ OrgAdminView {org: OrgSummary, policy: OrgPolicyView, members: []OrgMemberView, 
 OrgMemberView {accountId: string, name: string, role: string, pin: string, hardwareDevices: number, softwareDevices: number, passkeys: number, recoveryCodes: number}
 OrgPolicyView {threshold: number, admins: number, settings: PolicySettings, supported: bool, unknownKeys: []string}
 OrgSummary {id: string, name: string, myRole: string}
-Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number}
+Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool}
 PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
@@ -157,11 +167,11 @@ SSHConfirmation {id: string, title: string, comment: string, fingerprint: string
 SSHKeyInfo {keyType: string, fingerprint: string, publicKey: string, comment: string, problem: *string, available: bool, load: string, lifetimeMinutes: number, onDemand: bool, loaded: bool, confirm: bool}
 SSHKeySettings {load: string, lifetimeMinutes: number, onDemand: bool}
 SSHLogEntry {at: string, fingerprint: string, title: *string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, program: string, allowed: bool, reason: string}
-SecurityAlert {id: string, kind: string, name: string, at: string}
-SecurityEvent {id: string, kind: string, subject: string, at: string, isNew: bool}
+SecurityAlert {id: string, kind: string, severity: string, name: string, vault: *string, detail: string, changes: []AccountChange, at: *string, until: *string, decision: *string}
+SecurityEvent {id: string, kind: string, authorityKind: string, subject: string, at: string, isNew: bool}
 SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}
 SecurityKeyUnlock {available: bool, enrolled: bool}
-SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, alerts: []SecurityAlert, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
+SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
 Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool}
 Setup {kind: string, keyStore: *string, code: *string}
 ShareLinkDraft {fieldIds: []string, urls: bool, notes: bool, title: *string, expiresHours: number, maxViews: number, password: *string, allowPrivateKey: bool}
@@ -172,8 +182,11 @@ SubmissionView {seq: number, receivedAt: string, duplicateOf: *number, damaged: 
 SyncStatus {state: string, lastSync: *string, problem: *string, device: string, failedVaults: []string, maintenancePending: bool, localCopy: bool}
 TotpCode {code: string, period: number, validUntil: number}
 TotpView {issuer: *string, account: *string}
+TransparencyAlarm {kind: string, at: *string, size: number, other: number, account: string}
+TransparencyView {on: bool, size: number, witnessed: number, threshold: number, witnesses: []WitnessView, alarm: *TransparencyAlarm, conflicts: []ConflictView, ownStale: bool, own: string, problem: *string}
 TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}
 VaultAccessView {vaultId: string, vaultName: string, principals: []AccessPrincipal}
 VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool}
 VersionSummary {rev: number, by: string, change: string, changedPaths: []string, current: bool}
 WaitingEntryView {seq: number, type: string, account: string}
+WitnessView {kid: string, size: number, at: *string, stale: bool}

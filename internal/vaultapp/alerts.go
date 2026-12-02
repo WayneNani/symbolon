@@ -1,0 +1,580 @@
+package vaultapp
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/WayneNani/symbolon/core/access"
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
+)
+
+// Security alerts of the app (OI-75, OI-203, OI-151): what the CLI prints as notices on every run, kept in a
+// notification area until it is resolved. Two kinds:
+//
+//   - Conditions are derived from the validated state on every call and end only with their cause: a transparency
+//     alarm (20 TL-7), unacknowledged conflicts, stale witnesses and an unwitnessed own leaf (TL-9), devices whose
+//     gossip is not seen (07 XC-4), open access and break-glass requests (15 BG-6) and failed access follow-ups. No
+//     call hides them. The transparency alarm and the conflicts are resolved only by the user's acknowledgement of
+//     TL-7 (decision "accept"), which drops the view and scans again: an alarm the new scan finds stays.
+//   - Events are resolved by the user's explicit acknowledgement (decision "acknowledge"): changes of the account log
+//     signed by another authority (AL-11: authorities added or removed, rotations, credentials, the minimum version,
+//     fork resolutions) and the access follow-ups this device performed (a break-glass release, BG-5; an expired
+//     grant revoked, TG-6). Acknowledged changes are kept in the file `alerts` beside the device record, sealed under
+//     K_state like the settings (07 CS-2); changes signed by this device alone are its own and not shown.
+//
+// A file that does not open, decode or validate is replaced as if it were missing: every change since this device
+// joined is shown again (failing towards more alerts, never fewer).
+
+const (
+	fileAlerts     = "alerts"
+	alertsVersion  = 1
+	maxAlertEvents = 64
+	maxAcked       = 4096
+	alertsMaxBytes = 128 << 10
+	// maxHistory bounds the security history of the report (SecurityReport.Events).
+	maxHistory = 50
+)
+
+// Alert kinds, severities and decisions (SecurityAlert in ui/src/backend/types.ts).
+const (
+	alertTlogAlarm     = "transparency-alarm"
+	alertTlogConflicts = "transparency-conflicts"
+	alertWitnessStale  = "witness-stale"
+	alertOwnUnwitness  = "own-unwitnessed"
+	alertAccountChange = "account-change"
+	alertDeviceUnseen  = "device-unseen"
+	alertBreakGlass    = "breakglass-request"
+	alertAccessRequest = "access-request"
+	alertFollowupError = "access-check-failed"
+	alertReleased      = "breakglass-released"
+	alertGrantExpired  = "grant-expired"
+
+	severityAlarm   = "alarm"
+	severityWarning = "warning"
+	severityInfo    = "info"
+
+	decisionAccept      = "accept"
+	decisionAcknowledge = "acknowledge"
+)
+
+// notifyTypes are the account-log entry types of AL-11 (as core/sync's notices).
+var notifyTypes = []string{logs.TypeAddAuthority, logs.TypeRemoveAuthority, logs.TypeRotate, logs.TypeAddCredential,
+	logs.TypeSetMinVersion, logs.TypeResolveFork}
+
+// SecurityAlert is an entry of the notification area.
+type SecurityAlert struct {
+	ID string `json:"id"`
+	// Kind is one of the alert kinds above.
+	Kind string `json:"kind"`
+	// Severity is "alarm", "warning" or "info".
+	Severity string `json:"severity"`
+	// Name names who or what the alert is about: the signing devices of an account change, a device, an account, a
+	// witness's kid or the account an alarm concerns ("" for an alarm about the tree).
+	Name string `json:"name"`
+	// Vault is the vault of an access alert, null otherwise.
+	Vault *string `json:"vault"`
+	// Detail is the alarm kind, the number of conflicts, the reason of a request or the error code; "" otherwise.
+	Detail string `json:"detail"`
+	// Changes are the account-log entries of an account change, in log order; empty otherwise.
+	Changes []AccountChange `json:"changes"`
+	// At is when it happened or was first seen, null when unknown.
+	At *string `json:"at"`
+	// Until is the end of a released access or the earliest release of a break-glass request, null otherwise.
+	Until *string `json:"until"`
+	// Decision is the decision that resolves the alert ("accept" or "acknowledge"); null for a condition that ends
+	// only with its cause.
+	Decision *string `json:"decision"`
+}
+
+// AccountChange is one entry of an account change.
+type AccountChange struct {
+	Seq  uint64 `json:"seq"`
+	Type string `json:"type"`
+	// Subject names the authority an entry adds or removes, "" for other entries.
+	Subject string `json:"subject"`
+	// Kind is the kind of that authority ("device", "passkey", "recovery", "emergency"), "" for other entries.
+	Kind string `json:"kind"`
+}
+
+// alertsWire is the content of the alerts file.
+type alertsWire struct {
+	V uint64 `cbor:"v"`
+	// Mark: account-log entries below it are acknowledged or older than this device.
+	Mark uint64 `cbor:"mark"`
+	// Acked are acknowledged entries at or above Mark, ascending.
+	Acked []uint64 `cbor:"acked"`
+	// Events are this device's access follow-ups to show until acknowledged, oldest first.
+	Events []alertEvent `cbor:"events"`
+}
+
+// alertEvent is an access follow-up this device performed.
+type alertEvent struct {
+	Kind    string  `cbor:"kind"`
+	Vault   logs.ID `cbor:"vault"`
+	Account logs.ID `cbor:"account"`
+	Until   uint64  `cbor:"until"`
+	At      uint64  `cbor:"at"`
+}
+
+func (e alertEvent) id() string {
+	return fmt.Sprintf("event:%s:%s:%s:%d", e.Kind, e.Vault, e.Account, e.At)
+}
+
+// alertState is the opened alerts file and what the last online sync found.
+type alertState struct {
+	w alertsWire
+	// access is the outcome of the last access follow-ups; tlogErr the failure of the last transparency scan.
+	access  []devicelayer.AccessResult
+	tlogErr error
+	// scanned: the tree was scanned in this session (the own verdict of the transparency view needs a scan).
+	scanned bool
+}
+
+// alertsAD is the associated data of the alerts file.
+func (s *session) alertsAD() []byte {
+	ad, _ := cbor.Marshal(struct {
+		Holder  logs.ID `cbor:"holder"`
+		File    string  `cbor:"file"`
+		Counter uint64  `cbor:"counter"`
+	}{s.rec.Authority, fileAlerts, 0})
+	return ad
+}
+
+// loadAlerts opens the alerts file; a missing file or one that does not open, decode or validate starts at the entry
+// after the one that added this device.
+func (s *session) loadAlerts() {
+	s.alerts.w = alertsWire{V: alertsVersion, Mark: s.joined(), Acked: []uint64{}, Events: []alertEvent{}}
+	raw, err := s.app.files().Load(fileAlerts)
+	if err != nil {
+		return
+	}
+	if len(raw) > alertsMaxBytes {
+		return
+	}
+	pt, err := crypto.CAEADOpen(s.sk, "client-state", s.alertsAD(), raw)
+	if err != nil {
+		return
+	}
+	var w alertsWire
+	if err := cbor.Unmarshal(pt, &w); err != nil {
+		return
+	}
+	if !validAlerts(w) {
+		return
+	}
+	s.alerts.w = w
+}
+
+// validAlerts checks the bounds and the order of a decoded alerts file.
+func validAlerts(w alertsWire) bool {
+	if w.V != alertsVersion {
+		return false
+	}
+	if len(w.Acked) > maxAcked {
+		return false
+	}
+	if len(w.Events) > maxAlertEvents {
+		return false
+	}
+	prev := w.Mark
+	for i, seq := range w.Acked {
+		if seq < prev {
+			return false
+		}
+		if i > 0 {
+			if seq == prev {
+				return false
+			}
+		}
+		prev = seq
+	}
+	return true
+}
+
+// joined is the account-log position after the entry that added this device (0 for the genesis device).
+func (s *session) joined() uint64 {
+	a, ok := s.d.Log().Authority(s.d.Authority())
+	if !ok {
+		return 0
+	}
+	if a.Added == 0 {
+		return 0
+	}
+	return a.Added + 1
+}
+
+// saveAlerts writes the alerts file.
+func (s *session) saveAlerts() error {
+	b, _ := cbor.Marshal(s.alerts.w) // fixed types always encode
+	ct, _ := crypto.CAEADSeal(s.sk, "client-state", s.alertsAD(), b)
+	return s.app.files().Save(fileAlerts, ct)
+}
+
+// logChange is an AL-11 entry of the account log with its signers.
+type logChange struct {
+	seq     uint64
+	at      uint64
+	typ     string
+	signers []logs.ID
+}
+
+// logChanges returns the AL-11 entries of the account log from position from on.
+func (s *session) logChanges(from uint64) []logChange {
+	l := s.d.Log()
+	var out []logChange
+	for seq := from; seq < l.Len(); seq++ {
+		en, _ := l.Entry(seq)
+		if !slices.Contains(notifyTypes, en.Type) {
+			continue
+		}
+		c := logChange{seq: seq, at: en.Time, typ: en.Type}
+		for _, sig := range en.Sigs {
+			if a, ok := l.ActiveAt(sig.Kid, "", seq-1); ok {
+				c.signers = append(c.signers, a.ID)
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// own reports whether this device alone signed a change.
+func (s *session) own(c logChange) bool {
+	if len(c.signers) != 1 {
+		return false
+	}
+	return c.signers[0] == s.d.Authority()
+}
+
+// pendingChanges are the changes of other authorities that wait for an acknowledgement, grouped into runs of
+// consecutive changes with the same signers.
+func (s *session) pendingChanges() [][]logChange {
+	var groups [][]logChange
+	for _, c := range s.logChanges(s.alerts.w.Mark) {
+		if s.own(c) {
+			continue
+		}
+		if slices.Contains(s.alerts.w.Acked, c.seq) {
+			continue
+		}
+		n := len(groups)
+		if n > 0 {
+			if slices.Equal(groups[n-1][0].signers, c.signers) {
+				groups[n-1] = append(groups[n-1], c)
+				continue
+			}
+		}
+		groups = append(groups, []logChange{c})
+	}
+	return groups
+}
+
+func changeID(g []logChange) string {
+	return fmt.Sprintf("account:%d:%d", g[0].seq, g[len(g)-1].seq)
+}
+
+// subject returns the authority an add-authority or remove-authority entry names.
+func (s *session) subject(c logChange) (*logs.Authority, bool) {
+	for _, a := range s.d.Log().Authorities() {
+		switch c.typ {
+		case logs.TypeAddAuthority:
+			if a.Added == c.seq {
+				return a, true
+			}
+		case logs.TypeRemoveAuthority:
+			if a.RemovedAt == c.seq { // 0 for an active authority; a removal is never the genesis
+				return a, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// changeView describes one change.
+func (s *session) changeView(c logChange) AccountChange {
+	v := AccountChange{Seq: c.seq, Type: c.typ}
+	if a, ok := s.subject(c); ok {
+		v.Subject, v.Kind = s.authorityName(a), string(a.Kind)
+	}
+	return v
+}
+
+// signerNames names the signers of a change.
+func (s *session) signerNames(ids []logs.ID) string {
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		a, _ := s.d.Log().Authority(id) // signers are authorities of the log (ActiveAt)
+		names = append(names, s.authorityName(a))
+	}
+	return strings.Join(names, ", ")
+}
+
+// alertList collects every alert, alarms first.
+func (s *session) alertList() []SecurityAlert {
+	var out []SecurityAlert
+	out = append(out, s.transparencyAlerts()...)
+	for _, g := range s.pendingChanges() {
+		a := SecurityAlert{ID: changeID(g), Kind: alertAccountChange, Severity: severityWarning,
+			Name: s.signerNames(g[0].signers), At: unixISO(g[len(g)-1].at), Decision: ptr(decisionAcknowledge)}
+		for _, c := range g {
+			a.Changes = append(a.Changes, s.changeView(c))
+		}
+		out = append(out, a)
+	}
+	for _, e := range s.alerts.w.Events {
+		severity := severityWarning
+		if e.Kind == alertGrantExpired {
+			severity = severityInfo
+		}
+		out = append(out, SecurityAlert{ID: e.id(), Kind: e.Kind, Severity: severity, Name: s.accountName(e.Account),
+			Vault: s.vaultName(e.Vault), At: unixISO(e.At), Until: unixISO(e.Until), Decision: ptr(decisionAcknowledge)})
+	}
+	out = append(out, s.accessAlerts()...)
+	for _, id := range s.eng.Unseen() {
+		a, _ := s.d.Log().Authority(id) // Unseen lists active authorities of the log
+		out = append(out, SecurityAlert{ID: "unseen:" + id.String(), Kind: alertDeviceUnseen, Severity: severityWarning,
+			Name: s.authorityName(a)})
+	}
+	for i := range out {
+		if out[i].Changes == nil {
+			out[i].Changes = []AccountChange{}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b SecurityAlert) int { return cmp.Compare(rank(a.Severity), rank(b.Severity)) })
+	return out
+}
+
+func rank(severity string) int {
+	switch severity {
+	case severityAlarm:
+		return 0
+	case severityWarning:
+		return 1
+	}
+	return 2
+}
+
+// transparencyAlerts are the conditions of the transparency view (20 TL-7, TL-9).
+func (s *session) transparencyAlerts() []SecurityAlert {
+	st := s.eng.Transparency()
+	var out []SecurityAlert
+	if st.Alarm != nil {
+		out = append(out, SecurityAlert{ID: alertTlogAlarm, Kind: alertTlogAlarm, Severity: severityAlarm,
+			Name: s.tagName(st.Alarm.Tag), Detail: st.Alarm.Kind, At: unixISO(st.Alarm.At), Decision: ptr(decisionAccept)})
+	}
+	if n := unacknowledged(st.Conflicts); n > 0 {
+		out = append(out, SecurityAlert{ID: alertTlogConflicts, Kind: alertTlogConflicts, Severity: severityWarning,
+			Detail: strconv.Itoa(n), Decision: ptr(decisionAccept)})
+	}
+	for _, w := range st.Witnesses {
+		if !w.Stale {
+			continue
+		}
+		out = append(out, SecurityAlert{ID: "witness:" + w.Kid.String(), Kind: alertWitnessStale,
+			Severity: severityWarning, Name: w.Kid.String()[:16], At: unixISO(w.Time)})
+	}
+	if st.OwnStale {
+		out = append(out, SecurityAlert{ID: alertOwnUnwitness, Kind: alertOwnUnwitness, Severity: severityWarning})
+	}
+	return out
+}
+
+func unacknowledged(cs []sync.ConflictStatus) int {
+	n := 0
+	for _, c := range cs {
+		if !c.Acknowledged {
+			n++
+		}
+	}
+	return n
+}
+
+// tagName names the account of a transparency tag: "" for none (an alarm about the tree), the own handle, a
+// contact's name, or the tag's first 8 hex digits.
+func (s *session) tagName(tag *tlog.Hash) string {
+	if tag == nil {
+		return ""
+	}
+	if *tag == tlog.Tag(s.d.Log().Account()) {
+		return s.rec.Handle
+	}
+	for _, r := range s.records(contactTag) {
+		id, ok := r.idOf(accountLabel)
+		if !ok {
+			continue
+		}
+		if *tag == tlog.Tag(id) {
+			return r.name
+		}
+	}
+	return fmt.Sprintf("%x", tag[:4])
+}
+
+// accessAlerts are the open requests and the failures of the last access follow-ups (15 BG-6, AR-5, TG-6).
+func (s *session) accessAlerts() []SecurityAlert {
+	var out []SecurityAlert
+	for _, r := range s.alerts.access {
+		vault := s.vaultName(r.Vault)
+		for k, err := range []error{r.ExpireErr, r.ReleaseErr, r.ListErr} {
+			if err == nil {
+				continue
+			}
+			out = append(out, SecurityAlert{ID: fmt.Sprintf("followup:%s:%d", r.Vault, k), Kind: alertFollowupError,
+				Severity: severityWarning, Vault: vault, Detail: string(codeOf(err))})
+		}
+		for _, v := range r.Open {
+			a := SecurityAlert{ID: fmt.Sprintf("request:%s:%s", r.Vault, v.Server.ID), Kind: alertAccessRequest,
+				Severity: severityInfo, Name: s.accountName(v.Request.Requester.Account), Vault: vault,
+				Detail: displaySafe(v.Request.Reason), At: unixISO(v.Server.Created)}
+			if v.Request.Mode == access.ModeBreakGlass {
+				a.Kind, a.Severity, a.At, a.Until = alertBreakGlass, severityAlarm, unixISO(v.Seen), unixISO(v.ReleaseAt)
+			}
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// unixISO renders a Unix time; 0 is unknown (null).
+func unixISO(t uint64) *string {
+	if t == 0 {
+		return nil
+	}
+	return ptr(iso(time.Unix(int64(min(t, maxExpiry)), 0))) //nolint:gosec // G115: bounded by maxExpiry
+}
+
+// recordFollowups keeps the outcome of the access follow-ups of a sync: the failures and open requests until the
+// next sync, the releases and revocations this device performed until the user acknowledges them.
+func (s *session) recordFollowups(res []devicelayer.AccessResult) error {
+	s.alerts.access = res
+	now := s.app.now()
+	var events []alertEvent
+	for _, r := range res {
+		for _, id := range r.Expired {
+			events = append(events, alertEvent{Kind: alertGrantExpired, Vault: r.Vault, Account: id, At: now})
+		}
+		for _, rel := range r.Released {
+			events = append(events, alertEvent{Kind: alertReleased, Vault: r.Vault, Account: rel.Responder,
+				Until: rel.Until, At: now})
+		}
+	}
+	if len(events) == 0 {
+		return nil
+	}
+	for _, e := range events {
+		s.addEvent(e)
+	}
+	return s.saveAlerts()
+}
+
+// addEvent keeps an event; past maxAlertEvents the oldest goes.
+func (s *session) addEvent(e alertEvent) {
+	s.alerts.w.Events = append(s.alerts.w.Events, e)
+	if len(s.alerts.w.Events) > maxAlertEvents {
+		s.alerts.w.Events = s.alerts.w.Events[1:]
+	}
+}
+
+// resolveAlert applies the user's decision to the alert with id as the notification area showed it.
+func (s *session) resolveAlert(ctx context.Context, id, decision string) error {
+	for _, a := range s.alertList() {
+		if a.ID != id {
+			continue
+		}
+		if a.Decision == nil {
+			return CodeInvalid // a condition ends only with its cause
+		}
+		if *a.Decision != decision {
+			return CodeInvalid
+		}
+		if decision == decisionAccept {
+			return s.acceptTransparency(ctx)
+		}
+		return s.acknowledge(id)
+	}
+	return CodeNotFound
+}
+
+// acknowledge records the acknowledgement of an account change or an event.
+func (s *session) acknowledge(id string) error {
+	w := &s.alerts.w
+	if i := slices.IndexFunc(w.Events, func(e alertEvent) bool { return e.id() == id }); i >= 0 {
+		w.Events = slices.Delete(w.Events, i, i+1)
+		return s.saveAlerts()
+	}
+	for _, g := range s.pendingChanges() {
+		if changeID(g) != id {
+			continue
+		}
+		for _, c := range g {
+			w.Acked = append(w.Acked, c.seq)
+		}
+		slices.Sort(w.Acked)
+		s.compact()
+		return s.saveAlerts()
+	}
+	return CodeNotFound // resolveAlert found it in the list
+}
+
+// compact moves the mark to the first pending change and drops the acknowledged changes below it.
+func (s *session) compact() {
+	w := &s.alerts.w
+	mark := s.d.Log().Len()
+	if g := s.pendingChanges(); len(g) > 0 {
+		mark = g[0][0].seq
+	}
+	w.Mark = mark
+	w.Acked = slices.DeleteFunc(w.Acked, func(seq uint64) bool { return seq < mark })
+	if len(w.Acked) > maxAcked {
+		w.Acked = w.Acked[len(w.Acked)-maxAcked:]
+	}
+}
+
+// securityHistory is the security history of the report: the AL-11 entries since this device joined, newest first; isNew
+// marks those that wait for an acknowledgement.
+func (s *session) securityHistory() []SecurityEvent {
+	pending := map[uint64]bool{}
+	for _, g := range s.pendingChanges() {
+		for _, c := range g {
+			pending[c.seq] = true
+		}
+	}
+	all := s.logChanges(s.joined())
+	out := []SecurityEvent{}
+	for i := len(all) - 1; i >= 0; i-- {
+		if len(out) == maxHistory {
+			break
+		}
+		c := all[i]
+		v := s.changeView(c)
+		subject := v.Subject
+		if subject == "" {
+			subject = s.signerNames(c.signers)
+		}
+		out = append(out, SecurityEvent{ID: strconv.FormatUint(c.seq, 10), Kind: c.typ, AuthorityKind: v.Kind,
+			Subject: subject, At: derefISO(unixISO(c.at)), IsNew: pending[c.seq]})
+	}
+	return out
+}
+
+func derefISO(p *string) string {
+	if p == nil {
+		return iso(time.Unix(0, 0))
+	}
+	return *p
+}
+
+// GetAlerts returns the notification area: alarms first, then warnings and notes.
+func (b *Bindings) GetAlerts() ([]SecurityAlert, error) {
+	return on(b, func(_ context.Context, s *session) ([]SecurityAlert, error) { return s.alertList(), nil })
+}

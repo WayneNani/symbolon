@@ -18,6 +18,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
@@ -166,7 +167,10 @@ type memNet struct {
 	// appendFailAt > 0 fails the appendFailAt-th log append from now on (appends counts them).
 	appendFailAt, appends int
 	// hideLog makes the server refuse the account log of this account.
-	hideLog    logs.ID
+	hideLog logs.ID
+	// accessErr fails the listing of access requests; treeTamper rewrites the tree head (a lying server, spec/20).
+	accessErr  error
+	treeTamper func(tlog.Served) tlog.Served
 	subsTamper func([]client.RequestSubmission) []client.RequestSubmission
 }
 
@@ -544,10 +548,10 @@ func (d *fakeDesktop) SaveFile(string, string) (string, error) { return d.savePa
 
 // memStore is a key store in memory that records prompts (Load) and can refuse them.
 type memStore struct {
-	secrets   map[string]crypto.Secret
-	loads     int
-	cancel    bool
-	createErr error
+	secrets              map[string]crypto.Secret
+	loads                int
+	cancel               bool
+	createErr, deleteErr error
 }
 
 func newMemStore() *memStore { return &memStore{secrets: map[string]crypto.Secret{}} }
@@ -576,6 +580,9 @@ func (m *memStore) Load(_ context.Context, id string) (crypto.Secret, error) {
 }
 
 func (m *memStore) Delete(_ context.Context, id string) error {
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
 	delete(m.secrets, id)
 	return nil
 }
@@ -789,4 +796,38 @@ func (c *memConn) RevokeAuthority(_ context.Context, id logs.ID) error {
 		c.n.onRevoke()
 	}
 	return nil
+}
+
+// DeleteAccount adapts the memserver's account deletion to the client's types (05 §15.1).
+func (c *memConn) DeleteAccount(ctx context.Context, handle string) ([]client.DeletionBlocker, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	bs, err := c.Session.DeleteAccount(ctx, handle)
+	var out []client.DeletionBlocker
+	for _, b := range bs {
+		out = append(out, client.DeletionBlocker{Org: b.Org, ID: b.ID, Members: uint32(b.Members)}) //nolint:gosec // G115: a test count
+	}
+	if errors.Is(err, memserver.ErrBlocked) {
+		return out, client.ErrBlocked
+	}
+	return out, err
+}
+
+func (c *memConn) ListAccessRequests(ctx context.Context, v logs.ID) ([]sync.AccessRecord, error) {
+	if c.n.accessErr != nil {
+		return nil, c.n.accessErr
+	}
+	return c.Session.ListAccessRequests(ctx, v)
+}
+
+func (c *memConn) GetTreeHead(ctx context.Context) (tlog.Served, error) {
+	if err := c.hit(); err != nil {
+		return tlog.Served{}, err
+	}
+	h, err := c.Session.GetTreeHead(ctx)
+	if c.n.treeTamper != nil {
+		h = c.n.treeTamper(h)
+	}
+	return h, err
 }

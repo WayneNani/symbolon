@@ -309,17 +309,21 @@ func (b *Bindings) RevealDiffValue(itemID string, fromRev, toRev uint64, entryID
 	})
 }
 
-// GetSecurityReport returns the security report (spec/10), with the breach check when it is switched on.
+// GetSecurityReport returns the security report (spec/10), with the breach check when it is switched on; the check
+// asks the service without holding the app's lock (settings.go).
 func (b *Bindings) GetSecurityReport() (SecurityReport, error) {
-	return on(b, func(ctx context.Context, s *session) (SecurityReport, error) { return s.securityReport(ctx), nil })
+	return run(b, b.app.securityReport)
 }
 
-// ResolveAlert decides a security alert. The desktop app raises no alerts yet (OI-75), so every id is unknown.
+// ResolveAlert applies the user's decision to an alert of the notification area (alerts.go): "acknowledge" for an
+// account change or a follow-up of this device, "accept" for the transparency alarm and conflicts (20 TL-7, after
+// the UI showed the evidence). "not-found" for an alert that is gone or changed, "invalid" for a condition that ends
+// only with its cause or another decision.
 func (b *Bindings) ResolveAlert(alertID, decision string) error {
-	return do(b, func(context.Context) error {
-		_, err := with(b.app, func(*session) (struct{}, error) { return struct{}{}, CodeNotFound })
-		return err
+	_, err := on(b, func(ctx context.Context, s *session) (struct{}, error) {
+		return struct{}{}, s.resolveAlert(ctx, alertID, decision)
 	})
+	return err
 }
 
 // GetSshAgent reports the app's SSH agent: on or off, socket, problem (spec/09, AP 2.12).

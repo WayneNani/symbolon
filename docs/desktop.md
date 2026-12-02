@@ -232,7 +232,10 @@ Gerät.
 verlassen das Gerät; derselbe Client wie in der CLI, `internal/pwned`). Die Einstellungen gelten nur für dieses Gerät,
 liegen verschlüsselt unter K_state (`settings`) und wirken sofort. Ist die Leak-Prüfung an, prüft der
 Sicherheitsbericht beim Öffnen die Passwörter (nicht die Tresore, deren Org-Richtlinie sie abschaltet) und behält das
-Ergebnis bis zur nächsten Synchronisation; einen dauerhaften Zwischenspeicher wie die CLI hat die App noch nicht.
+Ergebnis bis zur nächsten Synchronisation. Abgefragte Präfixe landen wie bei der CLI verschlüsselt in der Datei
+`health` (spec/10 HE-22), sodass eine spätere Prüfung und das nächste Entsperren nur noch neue Präfixe abfragen. Die
+Anfrage an den Dienst läuft ohne die Sperre der App: Andere Aufrufe warten nicht, Sperren bricht die Prüfung ab, und ein
+Ergebnis für einen inzwischen geänderten Stand wird verworfen. Mit der lokalen Kopie schreibt die App die Datei nicht.
 Unter „Geräte“ entfernt die App ein anderes Gerät des Kontos (wie `symbolon devices rm`): Sie zeigt vorher, welche
 Tresore einen neuen Schlüssel bekommen oder neu verankert werden und wie viele Einträge das Gerät lesen konnte, und
 dreht nach der Bestätigung die Kontoschlüssel, sperrt das Gerät beim Server und verankert alle Tresore und
@@ -248,6 +251,49 @@ falscher Code verwerfen ihn, auf der Platte liegt nichts. Die Codes verlassen de
 Limit für Geheimnisse (60 pro Minute, OI-78); ein eingeschleustes Skript in der Webview könnte einen Satz erzeugen und
 bestätigen, aber die Codes nicht hinausschicken (CSP, Nachrichtenfilter). Bricht der Upload ab, sperrt sich die App
 wie beim Entfernen eines Geräts.
+
+„Konto löschen“ löscht das Konto wie `symbolon account delete` (spec/05 §15.1): Der Dialog sagt, was verloren geht,
+und der Knopf wird erst aktiv, wenn der Kontoname eingetippt ist. Das Gerät signiert die Anfrage mit seiner eigenen
+Autorität (AD-1). Ist das Konto einziger Admin eines geteilten Tresors oder einziger Owner einer Organisation mit
+weiteren Mitgliedern, lehnt der Server ab und die App nennt sie (AD-4); gelöscht wird dann nichts. Nach der Löschung
+sperrt sich die App, entfernt ihre Dateien und das Geheimnis im Schlüsselbund (AD-8) und zeigt die Einrichtung. Klappt
+das Aufräumen nicht ganz, sagt sie es dort. Ein unbestätigtes Gerät kann nicht löschen; vorher exportieren geht nur
+mit der CLI (`symbolon account export`).
+
+## Meldungen und Transparenzprotokoll (OI-75, OI-203, OI-151)
+
+„Meldungen“ in der Seitenleiste zeigt, was die CLI bei jedem Lauf als Hinweis ausgibt (`internal/vaultapp/alerts.go`).
+Die Zahl am Eintrag ist rot, solange ein Alarm steht; dann zeigt jede Ansicht zusätzlich ein Band „Sicherheitsalarm“.
+
+- **Zustände** bleiben stehen, bis ihre Ursache weg ist, und lassen sich nicht wegklicken: Transparenz-Alarm und
+  nicht bestätigte Konflikte (spec/20 TL-7), Zeugen ohne Gegenzeichnung seit 24 Stunden und ein unbezeugter eigener
+  Eintrag (TL-9), ein Gerät des Kontos, dessen Meldungen seit 7 Tagen fehlen (07 XC-4), offene Zugriffs- und
+  Break-Glass-Anfragen in Tresoren, die das Konto verwaltet (15 BG-6; Break-Glass als Alarm), und
+  Zugriffs-Nacharbeiten, die nicht klappten.
+- **Ereignisse** verschwinden erst nach „Zur Kenntnis genommen“: Änderungen am Konto-Log durch ein anderes Gerät
+  (AL-11: Gerät, Passkey oder Wiederherstellungscode hinzugefügt oder entfernt, Kontoschlüssel erneuert, Abspaltung
+  aufgelöst; aufeinanderfolgende Änderungen desselben Geräts als eine Meldung), eine Break-Glass-Freigabe und ein
+  abgelaufener Zugriff, die dieses Gerät erteilt oder widerrufen hat. Was zur Kenntnis genommen ist, liegt
+  verschlüsselt unter K_state in `alerts` (07 CS-20); eine Datei, die sich nicht öffnen lässt, zeigt wieder alles seit
+  der Kopplung. Eigene Änderungen dieses Geräts erscheinen nicht.
+- **Transparenz-Alarm bestätigen:** „Prüfen und bestätigen …“ zeigt zuerst den Befund (Art, Baumgrößen, betroffenes
+  Konto, Konflikte, Urteil über das eigene Log) und verlangt ein Häkchen „Ich kenne die Ursache“. Dann verwirft das
+  Gerät seine Sicht und prüft den Baum von vorn (`symbolon transparency accept`). Findet es wieder einen Widerspruch,
+  bleibt der Alarm und der Dialog sagt das. Ohne Server (lokale Kopie) lässt sich nichts bestätigen.
+
+Das Sicherheitscenter hat die Karte „Transparenzprotokoll“: Baumgröße, bezeugte Größe, die Zeugen mit ihrer letzten
+Gegenzeichnung, Alarm und Konflikte, das Urteil über das eigene Konto-Log (spec/20 TL-10) und „Zeugen festlegen“
+(Schlüssel-IDs mit 64 Hex-Zeichen, höchstens 8, und wie viele gegenzeichnen müssen; leer und 0 schaltet Zeugen ab,
+wie `symbolon transparency witnesses`). Jedes Öffnen prüft den Baum; sonst prüft der Abgleich höchstens stündlich
+(TL-3b). Mit der lokalen Kopie zeigt die Karte die gespeicherte Sicht und prüft nichts.
+
+Bei jedem Abgleich eines bestätigten Geräts laufen außerdem die Zugriffs-Nacharbeiten der CLI
+(`devicelayer.AccessFollowups`, spec/15 TG-6, BG-5): In Tresoren, die das Konto verwaltet, widerruft die App
+abgelaufene befristete Zugriffe und erneuert den Schlüssel, gibt Break-Glass-Anfragen nach der Wartezeit (gezählt ab
+der ersten Sichtung auf diesem Gerät, mit dessen Uhr) frei und listet offene Anfragen. Die Desktop-App gleicht beim
+Entsperren und mit „Jetzt synchronisieren“ ab, die Android-App zusätzlich nach einem Push. Wer Freigaben ohne
+geöffnete App braucht, lässt die CLI auf einem Admin-Gerät regelmäßig laufen (BG-10). Anfragen beantworten und
+widersprechen geht weiter nur mit der CLI.
 
 ## Verlauf (OI-61)
 
@@ -392,8 +438,9 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 ## Offene Punkte
 
-OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-75 (fehlende
-Bildschirme: Warnungen, Freigabe von Org-Logs, Konto löschen, Leak-Cache), OI-76 (Pakete), OI-160
+OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-203
+(Meldungen und Transparenz in der Android-App; die Bestätigung über die Historie, CF-5, bleibt bei der CLI), OI-76
+(Pakete), OI-160
 (Desktop-Binary im Release), OI-161 und OI-162 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux; macOS
 und Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),

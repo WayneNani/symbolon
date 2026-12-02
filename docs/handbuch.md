@@ -40,7 +40,8 @@ Es gibt noch keine signierten Releases (OI-169): Wer Symbolon jetzt benutzt, bau
 Symbolon behandelt den Server als Gegner. Meldungen, die mit `SECURITY:` beginnen, bedeuten: Der Server hat etwas
 vorgelegt, das nicht zu dem passt, was dein Gerät schon gesehen hat (ein älterer Stand, ein Fork, ein anderer
 Schlüssel). Dann nicht weitermachen und nichts „wegklicken“, sondern nachsehen (Abschnitt
-[Sicherheitsmeldungen](#sicherheitsmeldungen-forks-und-transparenz-alarme)).
+[Sicherheitsmeldungen](#sicherheitsmeldungen-forks-und-transparenz-alarme)). In der Desktop-App stehen solche Meldungen
+unter „Meldungen“; ein Alarm zeigt zusätzlich ein rotes Band über jeder Ansicht.
 
 ---
 
@@ -290,9 +291,10 @@ symbolon breakglass veto ops dave
   hat, behält er.
 - **Break-Glass:** Ein vorher benanntes Mitglied kann im Notfall Zugang anfordern. Freigegeben wird nach der Wartezeit
   ab dem Moment, in dem das Gerät eines Admins die Anfrage zum ersten Mal sieht, und **nur, wenn der Client eines
-  Admins läuft** (CLI: bei jedem Befehl; die Apps tun das noch nicht, OI-151). Einen Widerspruch, den der Server
-  versteckt, bemerkt der widersprechende Admin erst hinterher.
-- Nur in der CLI. Details: [cli.md „Befristete Freigaben“](cli.md#befristete-freigaben-zugriffsanfragen-break-glass-spec15).
+  Admins läuft** (CLI: bei jedem Befehl; Desktop- und Android-App: bei jedem Abgleich). Einen Widerspruch, den der
+  Server versteckt, bemerkt der widersprechende Admin erst hinterher.
+- Einrichten, anfragen, entscheiden und widersprechen geht nur in der CLI. Die Desktop-App zeigt offene Anfragen,
+  Freigaben und beendete Zugriffe unter „Meldungen“. Details: [cli.md „Befristete Freigaben“](cli.md#befristete-freigaben-zugriffsanfragen-break-glass-spec15).
 
 ## 7. Freigabe-Links
 
@@ -349,7 +351,8 @@ symbolon health --no-network     # ohne Leak-Prüfung
 symbolon health hibp off         # Leak-Prüfung auf diesem Gerät abschalten
 ```
 
-In der Desktop-App: „Sicherheitsbericht“; die Leak-Prüfung schaltest du unter Einstellungen.
+In der Desktop-App: „Sicherheitsbericht“; die Leak-Prüfung schaltest du unter Einstellungen. Wie die CLI merkt sich
+die App geprüfte Präfixe verschlüsselt auf dem Gerät und fragt sie nicht bei jedem Öffnen neu ab.
 
 - Alles läuft auf deinem Gerät. Der Symbolon-Server erfährt nichts.
 - Die Leak-Prüfung schickt pro Passwort nur die ersten 5 Hex-Ziffern seines SHA-1-Hashes an Have I Been Pwned. Der
@@ -442,9 +445,12 @@ Schlüsselbund (Secret Service, eigene Sammlung „Symbolon“) oder einen Secur
   Kopie“; jeder Sync versucht den Server wieder und wechselt erst zurück, wenn dessen Stand nicht älter ist als der
   geprüfte. Das gilt auch für die Android-App. Wer ein verlorenes Gerät entfernt, sollte die Geheimnisse ändern, die es
   kannte: Die Kopie auf dem Gerät lässt sich mit der Anwesenheitsprüfung des Geräts weiter lesen.
-- Konto anlegen, wiederherstellen und ein Gerät bestätigen gehen auch in der App (Einrichtung, Einstellungen →
-  Gerätebestätigung). Teilen, Notfallzugriff und Transparenz-Log gehen noch nicht in der App, sondern in der CLI
-  (OI-75, OI-203).
+- Konto anlegen, wiederherstellen, ein Gerät bestätigen und das Konto löschen gehen auch in der App (Einrichtung,
+  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen). Teilen und Notfallzugriff gehen nur in der CLI,
+  ebenso die Bestätigung eines Geräts über die Historie (CF-5).
+- „Meldungen“ zeigt Transparenz-Alarme, Änderungen am Konto durch andere Geräte, Geräte, die sich seit 7 Tagen nicht
+  gemeldet haben, und Zugriffsanfragen. Änderungen nimmst du einzeln zur Kenntnis; Warnungen verschwinden erst mit
+  ihrer Ursache. Das Transparenzprotokoll mit den Zeugen steht im Sicherheitscenter.
 - Website-Icons: aus, bis du sie unter „Website-Icons“ einschaltest und die Adresse des Icon-Diensts deines Betreibers
   einträgst. Dann erfährt dieser Dienst die Hostnamen aus deinen URL-Feldern und deine IP-Adresse.
 - Anleitung und Sicherheitsmodell: [desktop.md](desktop.md).
@@ -557,7 +563,9 @@ symbolon transparency accept     # erst nach Prüfung
 Ein Alarm ist ein Hinweis auf einen Angriff oder auf einen Fehler beim Betrieb. Bestätige ihn erst, wenn du weißt,
 welches von beiden. Transparenz-Zeugen (vom Betreiber unabhängige Programme, die den Baum gegenzeichnen) machen die
 Prüfung stärker: `symbolon transparency witnesses <kid>…` mit den Kennungen, die dir der Betreiber oder der Zeuge
-selbst über einen zweiten Weg gibt. Die Apps zeigen das Transparenz-Log noch nicht (OI-203).
+selbst über einen zweiten Weg gibt. In der Desktop-App: „Meldungen“ → „Prüfen und bestätigen …“ (zeigt den Befund
+und verlangt ein Häkchen) und Sicherheitscenter → „Transparenzprotokoll“ (Status, „Zeugen festlegen“). Die
+Android-App zeigt das Transparenz-Log noch nicht (OI-203).
 
 ## Benachrichtigungen
 
@@ -592,6 +600,9 @@ werden nie aktualisiert. Details: [cli.md „Updates“](cli.md#updates-spec16),
 symbolon account export --out alice.sym   # vorher sichern
 symbolon account delete                   # fragt nach dem Handle
 ```
+
+In der Desktop-App: Einstellungen → „Konto löschen …“; der Knopf wird erst aktiv, wenn du den Kontonamen eintippst.
+Exportieren geht vorher nur mit der CLI.
 
 Die Löschung ist sofort und endgültig. Solange du einziger Admin eines geteilten Tresors oder einziger Owner einer
 Organisation mit weiteren Mitgliedern bist, lehnt der Server ab: erst übergeben. In geteilten Tresoren bleibt, was du

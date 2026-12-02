@@ -213,7 +213,11 @@ After the scan the client compares the view with the account logs it validated:
   accept`), which drops the view, sets the acknowledged baseline to the server's current size and scans again from
   the first leaf: conflicts below the baseline are evidence the user has seen and are no longer alarms. The waiver
   of TL-7a is carried over to the new view (the user acknowledged it before). Acknowledging is a user decision like a
-  fork resolution; the CLI and the apps show the evidence first.
+  fork resolution; the CLI and the apps show the evidence first. In the desktop and Android apps (`internal/vaultapp`)
+  the alarm and unacknowledged conflicts are entries of the notification area that no other action hides: only the
+  user's acceptance after the evidence was shown resolves them, and an alarm the new scan finds again stays. The apps
+  scan on a sync when the scan is due (TL-3b) and whenever the user opens the status; a local session (07 CS-19)
+  shows the persisted view and scans nothing.
 - TL-7a (after an accepted fork resolution, 03 FR-5): a forked account log leaves both branches in the tree from
   the fork point on, so the device that switched (and the owner's other devices) would see conflicts and
   mismatches forever. When the user accepts a resolution of the own account log, the client acknowledges them in the

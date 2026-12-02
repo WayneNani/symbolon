@@ -87,6 +87,7 @@ Seit der Triage umgesetzt; Belege stehen in den Zeilen von [spec/open-issues.md]
 | OI-38, OI-52, OI-66 | Secret Service für die CLI, Link-Seiten im Release und im Image, `symbolon fork resolve` |
 | OI-73, OI-74 | Gemeinsame Geräteschicht vollständig; Desktop- und Android-App entsperren ohne Server nur lesend aus einer geprüften Offline-Kopie (07 CS-18, CS-19) |
 | OI-75 | Teilweise: neue Wiederherstellungscodes, Konto anlegen und wiederherstellen, Gerätebestätigung und Freigabe eines Org-Logs in der Desktop-App. Offen: Sicherheitswarnungen, Konto löschen, dauerhafter Leak-Cache, Bestätigung über die Historie (CF-5) |
+| OI-75, OI-151, OI-203 (Desktop) | Nachtrag: Meldungsbereich mit Transparenz-Alarm, Kontoänderungen und Zugriffs-Nacharbeiten, Transparenzprotokoll, Konto löschen und dauerhafter Leak-Cache in der Desktop-App; Break-Glass und abgelaufene Freigaben im Sync beider Apps. CF-5 bleibt bei der CLI. Offen: die Android-Bildschirme dazu (OI-203) |
 
 Neu aufgenommen: OI-271 (Auflösung einer Gabelung vom aufgegebenen Zweig) und OI-272 (Org-Log hängt nach
 Selbst-Herabstufung und Rotation).

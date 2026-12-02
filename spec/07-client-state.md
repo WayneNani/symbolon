@@ -539,3 +539,17 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   out first are dropped, never the new one. A failed `PutAgentDecision` records nothing. The list lives in the
   state under `K_state` (CS-2), is not uploaded and not part of a handover: another device of the account may still
   show the request once, and the server keeps one decision per request.
+
+## 14. Notification area of the apps (OI-75)
+
+- CS-21: the desktop and Android apps keep, in the file `alerts` beside the device record, sealed as in CS-2 with
+  `file` = `"alerts"` and counter 0 like the settings file, which changes of the account log (AL-11) the user
+  acknowledged (a mark below which everything is acknowledged and the acknowledged positions above it, at most
+  4096) and the access follow-ups the app performed (15 TG-6, BG-5; at most 64, the oldest goes first) until the user
+  acknowledges them. Everything else the notification area shows is derived on every call from the validated state
+  (a transparency alarm, conflicts, stale witnesses, unseen devices, open requests) and cannot be acknowledged away.
+  A missing file starts at the entry after the one that added this device; a file that does not open, decode or
+  validate is treated as missing, so it fails towards more alerts. Changes signed by this device alone are not
+  shown. It is never uploaded and not part of a handover. A same-user attacker who restores an older copy only brings
+  back acknowledged alerts (the compromised-endpoint limit of 00). The apps keep the breach-check cache in the file
+  `health` (10 HE-22) like the CLI; a local session (CS-19) does not write it.

@@ -362,3 +362,9 @@ OI-85 (Speicher und Laufzeit des Entsperrens: Gesundheitsprüfung, iOS-Erweiteru
 OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Speichern über Autofill, Bearbeiten in der App), OI-90
 (Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid); Benachrichtigungen: OI-181 (VAPID),
 OI-183 (Gerätetests, Akku-Sparmodi).
+
+Der Go-Kern der App führt bei jedem Abgleich die Zugriffs-Nacharbeiten eines Tresor-Admins aus (abgelaufene befristete
+Zugriffe widerrufen, Break-Glass nach der Wartezeit freigeben; spec/15 TG-6, BG-5, OI-151) und prüft das
+Transparenzprotokoll, wenn es fällig ist. Die gomobile-Schnittstelle hat dafür `Alerts`, `ResolveAlert`,
+`Transparency`, `SetWitnesses` und `Overview.Alerts`/`Alarm`; Bildschirme dafür fehlen noch (OI-203). Bis dahin
+bleibt ein Transparenz-Alarm in der App unsichtbar, sperrt aber wie überall das Weitergeben von Schlüsseln (TL-8).

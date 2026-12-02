@@ -35,7 +35,7 @@ would tell a scanner which known flaws apply, which nothing else the server answ
 | `migrations` | goose migrations (embedded); applied ones never change |
 | `../api` | the contract (`symbolon/authz/v1`, `symbolon/v1`), buf config, generated code in `api/gen` (committed), `api/tools` pinning `buf`. Apache-2.0, outside `server/`, so clients (`core/client`) share it |
 | `internal/e2e` | end-to-end tests: core/sync engines and core/machine through `core/client` over TLS against this server and Postgres (account, pairing, recovery, machines incl. cache) |
-| `deploy` | container image (`Containerfile`), Podman Quadlet units, hardened systemd units; operations in `docs/betrieb.md` |
+| `deploy` | container image (`Containerfile`), Podman Quadlet units, hardened systemd units, `pg-tls.sh` (one-shot CA for the database certificate), `symbolon-admin-podman.sh` (admin wrapper for Quadlet); operations in `docs/betrieb.md` |
 
 ## Running
 

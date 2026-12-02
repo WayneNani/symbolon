@@ -6,8 +6,8 @@
 # no AutoUpdate, an upgrade is a reviewed change of this line plus `systemctl start symbolon-migrate`.
 #
 # Secrets (podman secret create, never files in the repository):
-#   symbolon-pgpass-rw  pgpass line of the runtime role: symbolon-db:5432:symbolon:app_rw:<password>
-#   symbolon-db-ca      certificate of the internal CA that signed the database certificate
+#   symbolon-pgpass-rw  pgpass line of the runtime role: <db host>:5432:symbolon:app_rw:<password>
+#   symbolon-db-ca      certificate of the CA that signed the database certificate (internal CA or pg-tls.sh)
 
 [Unit]
 Description=Symbolon server
@@ -29,6 +29,9 @@ NoNewPrivileges=true
 PidsLimit=128
 Secret=symbolon-pgpass-rw,type=mount,target=/run/secrets/pgpass,uid=65532,gid=65532,mode=0400
 Secret=symbolon-db-ca,type=mount,target=/run/secrets/db-ca.crt,mode=0444
+# Database host name (default symbolon-db, the certificate's SAN): an own name such as db.symbolon.internal goes
+# into the AddHost line, the URL and the pgpass secret alike (docs/betrieb.md, "TLS für Postgres").
+#AddHost=db.symbolon.internal:10.89.250.3
 # pgx reads the password from PGPASSFILE; the URL itself holds no secret.
 Environment=PGPASSFILE=/run/secrets/pgpass
 Environment=SYMBOLON_DATABASE_URL=postgres://app_rw@symbolon-db:5432/symbolon?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.crt

@@ -1,10 +1,16 @@
-# Postgres for Symbolon on the internal network only, TLS 1.3 with a certificate for the name symbolon-db from the
-# internal CA (ECDSA or RSA: SCRAM channel binding does not work with Ed25519 certificates). pg_hba.conf allows only
-# hostssl with scram-sha-256. Runs as the image's postgres user (uid 70) without any capability, read-only root.
+# Postgres for Symbolon on the internal network only, TLS 1.3 with a certificate for the database host name (ECDSA
+# or RSA: SCRAM channel binding does not work with Ed25519 certificates). pg_hba.conf allows only hostssl with
+# scram-sha-256. Runs as the image's postgres user (uid 70) without any capability, read-only root.
+#
+# Database host name: the clients (server, migration, mailer, symbolon-admin) reach this container as symbolon-db,
+# its name in Podman's DNS, and verify that name (sslmode=verify-full). To use another name, e.g. one your internal
+# CA may issue (db.symbolon.internal under a CA restricted to *.internal), keep this file, map the name to the fixed
+# address 10.89.250.3 with AddHost= in the client units and use it in their URLs and pgpass secrets
+# (docs/betrieb.md, "TLS für Postgres"). Without an internal CA: server/deploy/pg-tls.sh makes the certificate.
 #
 # Secrets (podman secret create, never files in the repository; docs/betrieb.md, "Secrets"):
 #   symbolon-db-superuser   password of the postgres superuser (only for operator tasks via podman exec)
-#   symbolon-db-tls-cert    server certificate (chain), SAN DNS:symbolon-db
+#   symbolon-db-tls-cert    server certificate (chain), SAN DNS:<database host name>, default symbolon-db
 #   symbolon-db-tls-key     its private key
 
 [Unit]

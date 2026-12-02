@@ -7,7 +7,7 @@
 # Image: build server/deploy/Containerfile.mailer (make image-mailer) or use a verified release digest; no AutoUpdate.
 #
 # Secrets (podman secret create, never files in the repository):
-#   symbolon-pgpass-mailer  pgpass line of the mailer role: symbolon-db:5432:symbolon:app_mailer:<password>
+#   symbolon-pgpass-mailer  pgpass line of the mailer role: <db host>:5432:symbolon:app_mailer:<password>
 #   symbolon-db-ca          certificate of the internal CA that signed the database certificate
 #   symbolon-smtp-password  password of the submission account (only this container sees it)
 
@@ -30,6 +30,8 @@ PidsLimit=64
 Secret=symbolon-pgpass-mailer,type=mount,target=/run/secrets/pgpass,uid=65532,gid=65532,mode=0400
 Secret=symbolon-db-ca,type=mount,target=/run/secrets/db-ca.crt,mode=0444
 Secret=symbolon-smtp-password,type=mount,target=/run/secrets/smtp-password,uid=65532,gid=65532,mode=0400
+# Database host name: as in symbolon-server.container (AddHost, URL and pgpass secret alike).
+#AddHost=db.symbolon.internal:10.89.250.3
 Environment=PGPASSFILE=/run/secrets/pgpass
 Environment=SYMBOLON_MAILER_DATABASE_URL=postgres://app_mailer@symbolon-db:5432/symbolon?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.crt
 Environment=SYMBOLON_ORIGIN=https://vault.example.org

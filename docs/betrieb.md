@@ -11,8 +11,8 @@ Der kürzeste Weg zu einem laufenden Server (Variante A, Podman Quadlet). 15 Min
 schon stehen; jeder Schritt verweist auf den ausführlichen Abschnitt weiter unten.
 
 **Voraussetzungen:** eine VM oder ein LXC mit **rootful Podman ≥ 5.0**, verschlüsselter Platte und
-**Zeitsynchronisation** ([Uhrzeit](#uhrzeit-ntp)), Caddy auf demselben Host, ein DNS-Name (hier `vault.example.org`) mit TLS über Caddy, eine interne CA für das Zertifikat von Postgres, ein
-Ziel für verschlüsselte Backups (z. B. Borg).
+**Zeitsynchronisation** ([Uhrzeit](#uhrzeit-ntp)), Caddy auf demselben Host, ein DNS-Name (hier `vault.example.org`) mit TLS über Caddy, eine interne CA für das Zertifikat von Postgres
+(oder `server/deploy/pg-tls.sh`), ein Ziel für verschlüsselte Backups (z. B. Borg oder PBS).
 
 1. **Image.** Ein Release prüfen und seinen Digest nehmen ([Release prüfen](#release-prüfen-betreiber)). Vor dem
    ersten Release selbst bauen und den Digest des lokalen Images nehmen:
@@ -24,13 +24,16 @@ Ziel für verschlüsselte Backups (z. B. Borg).
    `server/deploy/quadlet/symbolon*` nach `/etc/containers/systemd/` und `pg_hba.conf` nach `/etc/symbolon/`
    kopieren; in `symbolon-server.container` und `symbolon-migrate.container` den Digest und
    `SYMBOLON_ORIGIN=https://vault.example.org` eintragen.
-3. **Postgres-TLS und Secrets** ([Schritt 2](#2-tls-für-postgres), [Schritt 3](#3-secrets)): Zertifikat für
-   `symbolon-db` (ECDSA P-256, nicht Ed25519), dann die Podman-Secrets `symbolon-db-*` und `symbolon-pgpass-*`.
+3. **Postgres-TLS und Secrets** ([Schritt 2](#2-tls-für-postgres), [Schritt 3](#3-secrets)): Zertifikat für den
+   Datenbank-Hostnamen `symbolon-db` (ECDSA P-256, nicht Ed25519) von der internen CA oder mit
+   `server/deploy/pg-tls.sh`; erlaubt die CA nur bestimmte Namen, einen eigenen Namen wählen. Dann die
+   Podman-Secrets `symbolon-db-*` und `symbolon-pgpass-*`.
 4. **Datenbank und Rollen** ([Schritt 4](#4-datenbank-und-rollen)): `systemctl start symbolon-db`, dann `app_owner`
    und `app_rw` mit den Passwörtern aus den pgpass-Secrets anlegen.
 5. **Migrieren und starten** ([Schritt 5](#5-migrieren-starten-einladen)):
    `systemctl start symbolon-migrate && systemctl start symbolon-server`.
-6. **Caddy** ([Schritt 6](#6-caddy)): nur `POST` und `/healthz` an `10.89.250.2:8080`, alles andere `404`.
+6. **Caddy** ([Schritt 6](#6-caddy)): nur `POST /symbolon.v1.*` und `GET /healthz` an `10.89.250.2:8080`, alles
+   andere `404`; hinter einem CDN dessen Bot-Abwehr für diese Pfade aus ([CDN](#hinter-einem-cdn-cdn--caddy--server)).
 7. **Prüfen** ([Schritt 7](#7-prüfen)): beide Container `healthy`, `/healthz` antwortet, kein ausgehender Verkehr.
 8. **Backup** einrichten und einmal zurückspielen ([Backup und Wiederherstellung](#backup-und-wiederherstellung)),
    `/healthz` in die Überwachung.
@@ -61,6 +64,8 @@ IdP (6c). Zum Schluss die [Checkliste](#checkliste-für-betreiber) durchgehen.
 | `server/deploy/quadlet/` | Variante A: Podman-Quadlet-Units (Netz, Volume, Postgres, Server, Migration) und `pg_hba.conf` |
 | `server/deploy/Containerfile.icons`, `server/deploy/quadlet/symbolon-icons.*` | optionaler Icon-Dienst `symbolon-icons` (spec/19): eigenes Image, eigenes Netz mit Ausgang nur über HTTPS |
 | `server/deploy/systemd/` | Variante B: Binary unter systemd-Sandbox, Migration, Health-Check-Timer |
+| `server/deploy/pg-tls.sh` | Zertifikat für Postgres ohne interne CA: Einweg-CA nur für den einen Namen, CA-Schlüssel danach gelöscht |
+| `server/deploy/symbolon-admin-podman.sh` | `symbolon-admin` für Variante A: Wegwerf-Container mit Image und URL aus `symbolon-migrate.container` |
 | `scripts/build-release.sh` | die einzigen Build-Flags für Releases (reproduzierbar) |
 | `scripts/release-verify.sh` | Owner-Schritt vor der Offline-Signatur |
 | `release/allowed_signers` | öffentliche Offline-Signaturschlüssel (FIDO2) |
@@ -204,11 +209,54 @@ feste Adressen, `SYMBOLON_TRUSTED_PROXIES` und `pg_hba.conf` gemeinsam ändern.
 
 ### 2. TLS für Postgres
 
-Der Server akzeptiert nur `sslmode=verify-full` (`SYMBOLON_INSECURE_DB=true` ist nur für lokale Entwicklung).
-Die interne CA stellt ein Zertifikat für den Namen **`symbolon-db`** aus (SAN `DNS:symbolon-db`). Schlüsseltyp
-**ECDSA P-256 oder RSA, nicht Ed25519:** Postgres kann für Ed25519-Zertifikate keine SCRAM-Channel-Binding-Daten
-bilden, die Anmeldung scheitert dann mit „SCRAM channel binding negotiation error“ (lokal beobachtet).
-`pg_hba.conf` erlaubt nur `hostssl` mit `scram-sha-256` aus dem internen Netz; Postgres verlangt TLS 1.3.
+Der Server akzeptiert nur `sslmode=verify-full` (`SYMBOLON_INSECURE_DB=true` ist nur für lokale Entwicklung): Das
+Zertifikat von Postgres muss den **Datenbank-Hostnamen** tragen, unter dem Server, Migration, Mailer und
+`symbolon-admin` die Datenbank ansprechen. Standard ist **`symbolon-db`** (der Containername im DNS von Podman, SAN
+`DNS:symbolon-db`). Schlüsseltyp **ECDSA P-256 oder RSA, nicht Ed25519:** Postgres kann für Ed25519-Zertifikate keine
+SCRAM-Channel-Binding-Daten bilden, die Anmeldung scheitert dann mit „SCRAM channel binding negotiation error“
+(lokal beobachtet). `pg_hba.conf` erlaubt nur `hostssl` mit `scram-sha-256` aus dem internen Netz; Postgres
+verlangt TLS 1.3. Zwei Wege zum Zertifikat:
+
+**a) Interne CA.** Sie stellt ein Zertifikat für den Datenbank-Hostnamen aus. Darf die CA nur bestimmte Namen
+ausstellen (Name Constraints, z. B. nur `*.internal`), bekommt sie für `symbolon-db` keins. Dann einen erlaubten
+Namen wählen, hier `db.symbolon.internal`, und ihn an **allen** Stellen statt `symbolon-db` eintragen:
+
+1. Zertifikat mit SAN `DNS:db.symbolon.internal`.
+2. In `symbolon-server.container`, `symbolon-migrate.container` und (falls genutzt) `symbolon-mailer.container` die
+   Zeile `AddHost=db.symbolon.internal:10.89.250.3` einkommentieren (die feste Adresse von `symbolon-db`) und den
+   Namen in die Datenbank-URL setzen:
+   ```sh
+   host=db.symbolon.internal
+   cd /etc/containers/systemd
+   for f in symbolon-server.container symbolon-migrate.container symbolon-mailer.container; do
+     [ -f "$f" ] && sed -i "s|^#AddHost=db.symbolon.internal:|AddHost=$host:|; s|@symbolon-db:5432/|@$host:5432/|" "$f"
+   done
+   grep -n "$host" symbolon-*.container       # je Unit zwei Zeilen: AddHost und URL
+   ```
+3. Die pgpass-Secrets mit demselben Namen anlegen ([Schritt 3](#3-secrets), Variable `db`), ebenso den
+   Admin-Wrapper ([symbolon-admin im Container](#symbolon-admin-im-container)).
+
+`symbolon-db.container` bleibt unverändert. Variante B ist davon nicht betroffen: Dort steht ohnehin ein frei
+gewählter Name (`db.example.org`) in den Units.
+
+**b) Ohne interne CA: `server/deploy/pg-tls.sh`.** Das Skript erzeugt eine Einweg-Mini-CA (ECDSA P-256), die per
+Name Constraint nur den einen Namen signieren darf, signiert damit das Zertifikat der Datenbank und **löscht den
+CA-Schlüssel** sofort wieder. Niemand kann danach ein weiteres Zertifikat unter dieser CA ausstellen; die CA-Datei
+pinnt also faktisch genau dieses eine Zertifikat. Das Skript gibt keine Schlüssel aus, nur Dateinamen und das
+Ablaufdatum.
+
+```sh
+server/deploy/pg-tls.sh symbolon-db /root/pg-tls     # oder der eigene Name, z. B. db.symbolon.internal
+podman secret create symbolon-db-tls-cert /root/pg-tls/server.crt
+podman secret create symbolon-db-tls-key  /root/pg-tls/server.key
+podman secret create symbolon-db-ca       /root/pg-tls/db-ca.crt
+rm /root/pg-tls/server.key
+```
+
+Gültigkeit 825 Tage (`PG_TLS_DAYS`, 1 bis 3650). Vor Ablauf das Skript erneut ausführen und **alle drei** Secrets
+ersetzen (`podman secret rm …`, neu anlegen), dann `symbolon-db`, `symbolon-server` und ggf. `symbolon-mailer` neu
+starten: Ein neues Zertifikat passt nur zur neuen CA-Datei. Das Ablaufdatum gehört in die Überwachung
+(`openssl x509 -in /root/pg-tls/server.crt -noout -enddate`, die öffentlichen Dateien dürfen liegen bleiben).
 
 ### 3. Secrets
 
@@ -218,12 +266,13 @@ in der Shell-History landen:
 ```
 pw() { openssl rand -base64 33 | tr -d '\n'; }
 pw | podman secret create symbolon-db-superuser -
-podman secret create symbolon-db-tls-cert /pfad/symbolon-db.crt   # Kette
+podman secret create symbolon-db-tls-cert /pfad/symbolon-db.crt   # Kette (Weg a); Weg b: siehe Schritt 2
 podman secret create symbolon-db-tls-key  /pfad/symbolon-db.key   # danach die Datei löschen
 podman secret create symbolon-db-ca       /pfad/interne-ca.crt
+db=symbolon-db                                  # Datenbank-Hostname wie im Zertifikat (Schritt 2)
 rw="$(pw)"; owner="$(pw)"
-printf 'symbolon-db:5432:symbolon:app_rw:%s\n'    "$rw"    | podman secret create symbolon-pgpass-rw -
-printf 'symbolon-db:5432:symbolon:app_owner:%s\n' "$owner" | podman secret create symbolon-pgpass-owner -
+printf '%s:5432:symbolon:app_rw:%s\n'    "$db" "$rw"    | podman secret create symbolon-pgpass-rw -
+printf '%s:5432:symbolon:app_owner:%s\n' "$db" "$owner" | podman secret create symbolon-pgpass-owner -
 ```
 
 Der Server liest das Passwort über `PGPASSFILE` (pgx); die Datenbank-URL in den Units enthält kein Secret.
@@ -260,28 +309,57 @@ eine Migration; `app_rw` besitzt nichts (`server/internal/store/invariants_test.
 ```
 systemctl start symbolon-migrate     # symbolon-admin migrate als app_owner, Ausgabe im Journal
 systemctl start symbolon-server      # aktiv erst, wenn der Health-Check gesund ist
-podman run --rm -it --network symbolon --read-only --cap-drop all --security-opt no-new-privileges \
-  --secret symbolon-pgpass-owner,target=/run/secrets/pgpass,uid=65532,mode=0400 \
-  --secret symbolon-db-ca,target=/run/secrets/db-ca.crt,mode=0444 -e PGPASSFILE=/run/secrets/pgpass \
-  -e 'SYMBOLON_MIGRATE_DATABASE_URL=postgres://app_owner@symbolon-db:5432/symbolon?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.crt' \
-  --entrypoint /usr/local/bin/symbolon-admin ghcr.io/waynenani/symbolon/symbolon-server@sha256:… invite
+install -m 0755 server/deploy/symbolon-admin-podman.sh /usr/local/sbin/symbolon-admin
+symbolon-admin invite
 ```
 
 `invite` gibt das Token einmal auf dem Terminal aus (24 h gültig) und deshalb nicht über eine Unit, sonst stünde
 es im Journal. `status` geht genauso.
 
+#### symbolon-admin im Container
+
+Im Image gibt es keine Shell, und `symbolon-admin` braucht die Owner-Zugangsdaten, die der Server nie bekommt.
+`server/deploy/symbolon-admin-podman.sh` (installiert als `/usr/local/sbin/symbolon-admin`) startet dafür einen
+Wegwerf-Container und nimmt **Image-Digest, Datenbank-URL und `AddHost=`** aus
+`/etc/containers/systemd/symbolon-migrate.container`. So passt der Admin immer zum installierten Build und zum
+Datenbank-Hostnamen; nach einem Upgrade ist nichts nachzuziehen.
+
+```
+symbolon-admin status                       # Build, Schema-Version, Zählerstände
+symbolon-admin invite                       # Token nur auf diesem Terminal
+symbolon-admin delete-account alice         # Vorschau; mit --yes endgültig
+symbolon-admin audit-retention 30
+```
+
+Der Container läuft wie die Units: internes Netz `symbolon`, nur lesbares Root-Dateisystem, keine Capabilities,
+eigener User-Namespace, uid 65532. Das Passwort kommt aus dem Podman-Secret `symbolon-pgpass-owner` und steht nie auf
+der Kommandozeile oder im Journal. Ein Terminal (`-it`) bekommt der Container nur, wenn eins da ist; in Skripten geht
+also auch `symbolon-admin status | …`. Andere Unit-Datei: `SYMBOLON_MIGRATE_UNIT=/pfad/…`.
+
 ### 6. Caddy
+
+Nur die Connect-API (`POST` auf `/symbolon.v1.*`) und `GET /healthz` gehen an den Server, alles andere beantwortet
+Caddy mit `404`. Der Server würde andere Pfade selbst ablehnen; so kommen sie gar nicht erst bei ihm an.
 
 ```
 vault.example.org {
-	@api method POST
+	@api {
+		method POST
+		path /symbolon.v1.*
+	}
 	handle @api {
 		request_body {
 			max_size 4MB
 		}
-		reverse_proxy 10.89.250.2:8080
+		reverse_proxy 10.89.250.2:8080 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
-	handle /healthz {
+	@health {
+		method GET
+		path /healthz
+	}
+	handle @health {
 		reverse_proxy 10.89.250.2:8080
 	}
 	handle {
@@ -290,6 +368,12 @@ vault.example.org {
 	header Strict-Transport-Security "max-age=63072000"
 }
 ```
+
+`header_up X-Forwarded-For {client_ip}` ersetzt einen mitgeschickten Header durch die Adresse, die Caddy für den
+Client hält; ohne CDN ist das die Gegenstelle der TLS-Verbindung. Der Server traut `X-Forwarded-For` nur von
+`10.89.250.1` (`SYMBOLON_TRUSTED_PROXIES`) und nimmt sonst die Adresse der Verbindung; so greifen die Rate Limits je
+Client-Adresse (spec/05, OI-39). Läuft Caddy auf einem anderen Host, gehört dessen Adresse hinein, z. B.
+`SYMBOLON_TRUSTED_PROXIES=192.0.2.20/32`.
 
 **Anhänge (spec/04 §4.1).** Die verschlüsselten Stücke liegen in Postgres (`app.attachment_chunks`, Migration
 00008) und sind damit im normalen Datenbank-Backup. Jede Datei zählt gegen eine Quote je Tresor und je hochladendem
@@ -354,8 +438,8 @@ einziger mit einem SMTP-Server.
    `grant usage on schema app to app_mailer; grant execute on function app.claim_mail(integer),
    app.mail_result(bigint, text) to app_mailer;`. Mehr darf die Rolle nicht: keine Tabelle, nur diese zwei
    Funktionen (`invariants_test.go` prüft das).
-2. Secrets: `printf 'symbolon-db:5432:symbolon:app_mailer:%s\n' "$mailer" | podman secret create
-   symbolon-pgpass-mailer -` und das Passwort des Absender-Kontos beim Mail-Provider als
+2. Secrets: `printf '%s:5432:symbolon:app_mailer:%s\n' "$db" "$mailer" | podman secret create
+   symbolon-pgpass-mailer -` (`$db` wie in Schritt 3) und das Passwort des Absender-Kontos beim Mail-Provider als
    `symbolon-smtp-password` (nur der Mailer-Container bekommt es; der API-Server sieht keine SMTP-Zugangsdaten).
 3. Image bauen (`make image-mailer`, `server/deploy/Containerfile.mailer`: nur `symbolon-mailer` auf
    `distroless/static`), `server/deploy/quadlet/symbolon-mailer.container` und `symbolon-mail.network` nach
@@ -435,9 +519,50 @@ spec/17 §7). Zustellung: höchstens ein Ping je Gerät und Minute, Schübe von 
 zusammengefasst, kein Wiederholen; Endpunkte, die der Dienst mit 404/410 ablehnt oder die 16-mal hintereinander
 scheitern, löscht der Server, die App meldet sich beim nächsten Entsperren neu an.
 
-Caddy setzt `X-Forwarded-For`; der Server traut ihm nur von `10.89.250.1` (`SYMBOLON_TRUSTED_PROXIES`), damit
-die Rate Limits je Client-Adresse greifen. Ist Symbolon öffentlich erreichbar, gehören CrowdSec und Rate Limits
-vor Caddy (konzept §13).
+Ist Symbolon öffentlich erreichbar, gehören CrowdSec und Rate Limits vor Caddy (konzept §13).
+
+#### Hinter einem CDN (CDN → Caddy → Server)
+
+Steht ein CDN (z. B. Cloudflare) vor Caddy, ist die Gegenstelle für Caddy ein Knoten des CDN. Ohne weitere
+Einstellung teilen sich dann alle Nutzer wenige Adressen und damit die Rate Limits; traut Caddy dagegen
+`X-Forwarded-For` von jedem, kann ein Angreifer jede Adresse vortäuschen. Empfohlen: **Caddy bestimmt die
+Client-Adresse, der Server traut nur Caddy.**
+
+```
+{
+	servers {
+		# nur die veröffentlichten Adressbereiche des CDN, regelmäßig aktualisieren
+		trusted_proxies static 198.51.100.0/24 2001:db8:100::/48
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+		trusted_proxies_strict
+	}
+}
+```
+
+Damit ist `{client_ip}` im obigen Block die echte Client-Adresse, und `header_up X-Forwarded-For {client_ip}` reicht
+genau diese eine Adresse weiter. Am Server bleibt `SYMBOLON_TRUSTED_PROXIES` die Adresse von Caddy (`10.89.250.1/32`
+bzw. die des Caddy-Hosts); die Bereiche des CDN gehören **nicht** hinein. Alternativ ließe Caddy den Header
+durchlaufen und der Server nähme die rechteste Adresse außerhalb von `SYMBOLON_TRUSTED_PROXIES` (Caddy und alle
+CDN-Bereiche); dann pflegt man die Bereiche aber an zwei Stellen. Zusätzlich den Ursprung nur für das CDN öffnen
+(Firewall auf dessen Bereiche oder mTLS zwischen CDN und Caddy, bei Cloudflare „Authenticated Origin Pulls“), sonst
+umgeht man das CDN direkt.
+
+**Diese CDN-Funktionen brechen die API** und gehören für `vault.example.org` aus (oder per Regel für
+`/symbolon.v1.*`, `/healthz`, `/share/*` und `/request/*` abgeschaltet):
+
+- **Bot-Abwehr und Challenges** (Bot Fight Mode, Managed/JS Challenge, „Under Attack“-Modus, CAPTCHAs): CLI,
+  Desktop-App, Android-App, Broker und Agenten können keine Challenge lösen und bekommen eine HTML-Seite statt einer
+  Antwort.
+- **Browser Integrity Check**: weist Anfragen ohne browsertypische Header ab, also jeden Client außer dem Browser.
+- **Umschreiben von Pfaden oder Bodys** (Transform Rules, URL-Rewrites, Pfad-Normalisierung, die Punkte oder
+  Schrägstriche ändert): Jede Anfrage ist über den Pfad der Prozedur und den Body signiert (spec/05 SV-6). Ein
+  geänderter Pfad oder Body ergibt `Unauthenticated`, ein umgeleiteter Pfad `404`.
+- **Eingriffe in HTML** (Rocket Loader, Auto Minify, E-Mail-Verschleierung, eingeblendete Skripte) auf `/share/` und
+  `/request/`: Die Seiten haben feste Hashes und eine strikte CSP; verändert laufen sie nicht.
+- **WAF-Regeln** mit Fehlalarmen auf binären Bodys (Protobuf) und **Caching** von `POST`: für die API-Pfade aus.
+
+Unproblematisch: TLS beim CDN, HTTP/2 und HTTP/3, Rate Limits beim CDN, die eigene `Date`-Zeile des CDN (der Server
+meldet seine Uhr bei Bedarf selbst, [Uhrzeit](#uhrzeit-ntp)).
 
 ### 6a. Website-Icons (optional, spec/19)
 
@@ -709,8 +834,11 @@ symbolon-healthcheck.timer`.
 Postgres enthält nur Chiffrat, aber sensible Metadaten (siehe Überblick); `pg_dumpall --globals-only` enthält
 außerdem die Passwort-Hashes der Rollen. Backups also nur verschlüsselt.
 
-- **VM:** PBS sichert die ganze VM (konsistent nur mit Snapshot-Modus und Qemu-Agent; das logische Backup unten ist
-  die verlässliche Quelle).
+Zwei Varianten, einzeln oder zusammen: **logisch** (`pg_dump` in Borg) und **VM-Snapshot** (Proxmox Backup Server).
+Das logische Backup ist unabhängig von Host und Postgres-Version und lässt sich einzeln prüfen; der Snapshot stellt
+die ganze VM samt Units, Secrets und Caddy in Minuten wieder her. Wer nur eine Variante betreibt, testet genau diese
+monatlich.
+
 - **Logisch, täglich, in Borg (Repokey, verschlüsselt):**
 
   ```
@@ -736,8 +864,25 @@ außerdem die Passwort-Hashes der Rollen. Backups also nur verschlüsselt.
   podman rm -f symbolon-restore-db && podman network rm symbolon-restore
   ```
 
-- **Echte Wiederherstellung:** Server stoppen, Volume neu anlegen, wie oben zurückspielen, danach alle Sitzungen
-  beenden (sonst lebten im Backup enthaltene, inzwischen abgemeldete Sitzungen wieder auf):
+- **VM-Snapshot mit PBS:** Der Job sichert die VM im Modus `snapshot`. Konsistent ist das nur mit
+  `qemu-guest-agent` in der VM und „QEMU Guest Agent“ in den VM-Optionen: Der Agent friert die Dateisysteme kurz ein
+  (fsfreeze), Postgres findet beim Start einen sauberen Absturzzustand vor und spielt sein WAL nach. Ohne Agent ist
+  der Stand nur absturzkonsistent ohne eingefrorene Dateisysteme; dann zusätzlich das logische Backup. Weiter:
+  - **Verschlüsselung beim Client** (Schlüssel im PBS-Storage von Proxmox VE, Kopie offline): Der Snapshot enthält
+    neben der Datenbank auch die Podman-Secrets (Treiber `file` legt sie unverschlüsselt unter
+    `/var/lib/containers/storage/secrets/` ab) und ggf. `server.key`.
+  - **Aufbewahrung** per Prune-Regel des Datastores (z. B. 7 täglich, 4 wöchentlich, 6 monatlich); dieselbe Frist
+    gilt für gelöschte Konten (Abschnitt unten).
+  - **Wiederherstellungstest, monatlich:** den Snapshot als neue VM mit anderer ID **ohne Netz** (oder in einem
+    isolierten VLAN) zurückspielen, starten, `systemctl status symbolon-db symbolon-server`, dann
+    `symbolon-admin status` ([symbolon-admin im Container](#symbolon-admin-im-container)) mit dem Original
+    vergleichen und die VM löschen. Nie mit Netz neben dem Original starten: zwei Server mit verschiedenen Ständen
+    sähen für die Clients wie ein Fork aus.
+  - **Echte Wiederherstellung** aus PBS: VM zurückspielen und mit getrennter Netzwerkkarte starten, die Sitzungen
+    beenden (nächster Punkt), erst dann das Netz verbinden; danach wie nach jeder Wiederherstellung die Nutzer
+    informieren.
+- **Echte Wiederherstellung** (logisch): Server stoppen, Volume neu anlegen, wie oben zurückspielen, danach alle
+  Sitzungen beenden (sonst lebten im Backup enthaltene, inzwischen abgemeldete Sitzungen wieder auf):
 
   ```
   podman exec symbolon-db psql -U postgres -d symbolon \
@@ -941,7 +1086,10 @@ Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste lauf
 
 **Härtung**
 
-- [ ] Server nur hinter Caddy; Caddy leitet nur `POST`, `/healthz` und (falls an) `/share/*`, `/request/*` weiter.
+- [ ] Server nur hinter Caddy; Caddy leitet nur `POST /symbolon.v1.*`, `GET /healthz` und (falls an) `/share/*`,
+  `/request/*` weiter, mit `X-Forwarded-For {client_ip}`; `SYMBOLON_TRUSTED_PROXIES` ist nur die Adresse von Caddy.
+- [ ] Hinter einem CDN: Bot-Abwehr, Challenges, Browser Integrity Check, Pfad-Umschreibungen und HTML-Eingriffe für
+  diese Pfade aus; Caddy traut nur den Bereichen des CDN.
 - [ ] Kein ausgehender Verkehr aus dem Server (Schritt 7 geprüft); Ausnahmen nur Postgres und ein eigener Push-Dienst.
 - [ ] Postgres mit `verify-full`, TLS 1.3, `scram-sha-256`; `app_rw` ohne `BYPASSRLS`, besitzt nichts.
 - [ ] Secrets nur als Podman-Secrets oder `systemd-creds`, nie in Units, Repository oder Shell-History.
@@ -956,7 +1104,8 @@ Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste lauf
 
 **Backups**
 
-- [ ] Täglich `pg_dump` und `pg_dumpall --globals-only` in ein verschlüsseltes Backup.
+- [ ] Täglich `pg_dump` und `pg_dumpall --globals-only` in ein verschlüsseltes Backup, oder (bzw. zusätzlich)
+  PBS-Snapshots der VM mit Qemu-Agent und Verschlüsselung beim Client.
 - [ ] Monatlich zurückspielen und vergleichen.
 - [ ] Fristen der Backups in der Datenschutzinformation der Instanz.
 - [ ] Nach einer echten Wiederherstellung: Sitzungen beenden, Nutzer informieren, Zeugen neu einrichten, gelöschte

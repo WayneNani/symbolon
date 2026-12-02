@@ -3,7 +3,7 @@
 # The owner credentials live only in this unit; the server never holds them.
 #
 # Secrets:
-#   symbolon-pgpass-owner  pgpass line of the owner role: symbolon-db:5432:symbolon:app_owner:<password>
+#   symbolon-pgpass-owner  pgpass line of the owner role: <db host>:5432:symbolon:app_owner:<password>
 #   symbolon-db-ca         certificate of the internal CA
 
 [Unit]
@@ -26,6 +26,8 @@ NoNewPrivileges=true
 PidsLimit=64
 Secret=symbolon-pgpass-owner,type=mount,target=/run/secrets/pgpass,uid=65532,gid=65532,mode=0400
 Secret=symbolon-db-ca,type=mount,target=/run/secrets/db-ca.crt,mode=0444
+# Database host name: as in symbolon-server.container (AddHost, URL and pgpass secret alike).
+#AddHost=db.symbolon.internal:10.89.250.3
 Environment=PGPASSFILE=/run/secrets/pgpass
 Environment=SYMBOLON_MIGRATE_DATABASE_URL=postgres://app_owner@symbolon-db:5432/symbolon?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.crt
 

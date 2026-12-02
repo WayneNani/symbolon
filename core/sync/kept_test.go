@@ -442,7 +442,7 @@ func TestKeepPositionsFailures(t *testing.T) {
 	// The served log does not reach the position, or holds another entry there: the mark stays.
 	for name, cut := range map[string]func([][]byte) [][]byte{
 		"short":   func(raw [][]byte) [][]byte { return raw[:1] },
-		"another": func(raw [][]byte) [][]byte { return [][]byte{raw[0], raw[0]} },
+		"another": func(raw [][]byte) [][]byte { return append(raw[:len(raw)-1:len(raw)-1], raw[0]) },
 	} {
 		k := keptWorld(t)
 		r, out := k.resolve(t)

@@ -52,6 +52,9 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
+// testValue is a released value long enough for mode proxy (PX-12).
+const testValue = "tok-000-not-a-secret"
+
 func (w *world) params() Params {
 	return Params{Account: w.owner.Account(), Agent: w.id, Handle: "forgejo", Host: "api.example.org", Mode: ModeProxy,
 		Window: 300, Purpose: "push the release tag"}
@@ -91,7 +94,7 @@ func TestFlow(t *testing.T) { // AG-7, AG-9, AG-11, AG-12
 	if err != nil {
 		t.Fatal(err)
 	}
-	dec, err := Decide(w.d.Identity(), w.agent.Bundle(), got, s, true, []byte("tok"), w.d.Authority(), t0+11)
+	dec, err := Decide(w.d.Identity(), w.agent.Bundle(), got, s, true, []byte(testValue), w.d.Authority(), t0+11)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +102,7 @@ func TestFlow(t *testing.T) { // AG-7, AG-9, AG-11, AG-12
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(d.Value) != "tok" || d.Window != 120 || d.Approver != w.d.Authority() || d.At != t0+11 {
+	if string(d.Value) != testValue || d.Window != 120 || d.Approver != w.d.Authority() || d.At != t0+11 {
 		t.Fatalf("decision: %v %d", d.Value, d.Window)
 	}
 	if fmt.Sprint(*d) != crypto.Redacted || fmt.Sprintf("%#v", *d) != crypto.Redacted {
@@ -175,9 +178,10 @@ func TestValidPurpose(t *testing.T) {
 	}
 }
 
-// sealRaw signcrypts an arbitrary request payload under the ctx of r.
+// sealRaw signcrypts an arbitrary request payload, padded to RequestPayload, under the ctx of r.
 func (w *world) sealRaw(r *Request, payload []byte) []byte {
-	return must(crypto.SCSeal(w.agent, w.identity(), requestCtxBytes(r.Account, r.Agent, r.Request), payload))
+	return must(crypto.SCSeal(w.agent, w.identity(), requestCtxBytes(r.Account, r.Agent, r.Request),
+		pad(payload, RequestPayload)))
 }
 
 func TestOpenRequestRejects(t *testing.T) { // AG-9
@@ -206,7 +210,6 @@ func TestOpenRequestRejects(t *testing.T) { // AG-9
 	}
 	for name, payload := range map[string][]byte{
 		"not cbor":      {0xff},
-		"too large":     bytes.Repeat([]byte{0}, MaxRequestPayload+1),
 		"version":       mod(func(c *Request) { c.V = 2 }),
 		"other account": mod(func(c *Request) { c.Account = logs.ID{9} }),
 		"other agent":   mod(func(c *Request) { c.Agent = logs.ID{9} }),
@@ -236,7 +239,7 @@ func TestCheckBundle(t *testing.T) {
 func TestDecodeTrailingAndLimits(t *testing.T) {
 	w := newWorld(t)
 	r := w.request(t)
-	if _, err := decodeRequest(append(r.Encode(), 0)); !errors.Is(err, ErrMalformed) {
+	if _, err := decodeRequest(pad(append(r.Encode(), 1), RequestPayload)); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("request with trailing data: %v", err)
 	}
 	// A non-canonical encoding (window 300 as a 4-byte integer) decodes, but is refused.
@@ -246,29 +249,109 @@ func TestDecodeTrailingAndLimits(t *testing.T) {
 	if !bytes.Contains(enc, canon) {
 		t.Fatal("fixture: window not found")
 	}
-	if _, err := decodeRequest(bytes.Replace(enc, canon, long, 1)); !errors.Is(err, ErrMalformed) {
+	if _, err := decodeRequest(pad(bytes.Replace(enc, canon, long, 1), RequestPayload)); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("non-canonical request: %v", err)
 	}
 	d := must(cbor.Marshal(Decision{V: Version, Decision: Approve, Value: []byte("v"), Window: 1, Approver: logs.ID{1}, At: 1}))
-	if _, err := decodeDecision(append(d, 0)); !errors.Is(err, ErrMalformed) {
+	if _, err := decodeDecision(pad(append(d, 1), DecisionPayload)); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("decision with trailing data: %v", err)
 	}
-	// The size limits stop oversized input before the decoder allocates; input at the limit reaches the decoder.
-	over, at := make([]byte, MaxRequestPayload+1), make([]byte, MaxRequestPayload)
-	over[0], at[0] = 0xa1, 0xa1
-	if n := testing.AllocsPerRun(5, func() { _, _ = decodeRequest(over) }); n != 0 {
-		t.Fatalf("oversized request: %v allocations", n)
+	if _, err := decodeDecision(pad(d, DecisionPayload)); err != nil {
+		t.Fatalf("padded decision: %v", err)
 	}
-	if n := testing.AllocsPerRun(5, func() { _, _ = decodeRequest(at) }); n == 0 {
-		t.Fatal("a request at the limit did not reach the decoder")
+	// Only payloads of exactly the padded size reach the decoder (OI-242): one byte more or less is refused before
+	// anything is allocated.
+	for name, c := range map[string]struct {
+		b      []byte
+		decode func([]byte) error
+	}{
+		"request over":   {pad(enc, RequestPayload+1), func(b []byte) error { _, err := decodeRequest(b); return err }},
+		"request under":  {pad(enc, RequestPayload-1), func(b []byte) error { _, err := decodeRequest(b); return err }},
+		"decision over":  {pad(d, DecisionPayload+1), func(b []byte) error { _, err := decodeDecision(b); return err }},
+		"decision under": {pad(d, DecisionPayload-1), func(b []byte) error { _, err := decodeDecision(b); return err }},
+	} {
+		if err := c.decode(c.b); !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if n := testing.AllocsPerRun(5, func() { _ = c.decode(c.b) }); n != 0 {
+			t.Errorf("%s: %v allocations", name, n)
+		}
 	}
-	overD, atD := make([]byte, MaxDecisionPayload+1), make([]byte, MaxDecisionPayload)
-	overD[0], atD[0] = 0xa1, 0xa1
-	if n := testing.AllocsPerRun(5, func() { _, _ = decodeDecision(overD) }); n != 0 {
-		t.Fatalf("oversized decision: %v allocations", n)
+	if _, err := decodeRequest(pad(enc, RequestPayload)); err != nil {
+		t.Fatalf("padded request: %v", err)
 	}
-	if n := testing.AllocsPerRun(5, func() { _, _ = decodeDecision(atD) }); n == 0 {
-		t.Fatal("a decision at the limit did not reach the decoder")
+}
+
+func TestCheckValue(t *testing.T) { // AG-9, PX-12
+	w := newWorld(t)
+	r := w.request(t)
+	if err := CheckValue(r, make([]byte, MinProxyValue)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckValue(r, make([]byte, MinProxyValue-1)); !errors.Is(err, ErrShortValue) {
+		t.Fatal(err)
+	}
+	r.Mode = ModePlain
+	if err := CheckValue(r, []byte("1")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPadding(t *testing.T) { // OI-242
+	if got := pad([]byte{1, 2}, 5); !bytes.Equal(got, []byte{1, 2, 0x80, 0, 0}) {
+		t.Fatalf("pad: %x", got)
+	}
+	if got, err := unpad([]byte{1, 0, 0x80, 0, 0}, 5); err != nil || !bytes.Equal(got, []byte{1, 0}) {
+		t.Fatalf("unpad: %x %v", got, err)
+	}
+	if got, err := unpad([]byte{0x80, 0, 0}, 3); err != nil || len(got) != 0 {
+		t.Fatalf("unpad of nothing: %x %v", got, err)
+	}
+	for name, p := range map[string][]byte{
+		"no marker":    {0, 0, 0, 0, 0},
+		"other marker": {1, 2, 0x81, 0, 0},
+		"marker 0x40":  {1, 2, 0x40, 0, 0},
+		"short":        {1, 0x80, 0, 0},
+	} {
+		if _, err := unpad(p, 5); !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestSizesRevealNothing (23 L5, OI-242): every request envelope has one size whatever the lengths of handle, host
+// and purpose, and every decision envelope one size, approve or deny, whatever the value's length.
+func TestSizesRevealNothing(t *testing.T) {
+	w := newWorld(t)
+	label := strings.Repeat("a", 63)
+	host := strings.Join([]string{label, label, label, strings.Repeat("b", 61)}, ".") + ":65535"
+	if len(host) != 253+6 || !items.ValidAgentHost(host) {
+		t.Fatal("fixture: longest host", len(host))
+	}
+	largest := &Request{V: Version, Account: logs.ID{1}, Agent: logs.ID{2}, Request: logs.ID{3},
+		Handle: strings.Repeat("h", 63), Host: host, Mode: ModeProxy, Window: items.MaxAgentWindow,
+		Purpose: strings.Repeat("p", MaxPurpose), Created: ^uint64(0)}
+	if !largest.valid() || len(largest.Encode()) >= RequestPayload {
+		t.Fatalf("the largest request does not fit: %d bytes", len(largest.Encode()))
+	}
+	small := w.request(t)
+	if len(small.Seal(w.agent, w.identity())) != len(largest.Seal(w.agent, w.identity())) {
+		t.Fatal("request envelopes differ in size")
+	}
+	s, _ := w.record.Secret("forgejo")
+	sizes := map[int]bool{}
+	for _, c := range []struct {
+		approve bool
+		value   []byte
+	}{{true, []byte("v")}, {true, make([]byte, MaxValue)}, {false, nil}} {
+		env, err := Decide(w.d.Identity(), w.agent.Bundle(), small, s, c.approve, c.value, w.d.Authority(), ^uint64(0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sizes[len(env)] = true
+	}
+	if len(sizes) != 1 {
+		t.Fatalf("decision envelopes differ in size: %v", sizes)
 	}
 }
 
@@ -333,15 +416,16 @@ func TestDecideRejects(t *testing.T) { // AG-11
 	}
 }
 
-// sealDecision signcrypts an arbitrary decision payload for r from the account identity.
+// sealDecision signcrypts an arbitrary decision payload, padded to DecisionPayload, for r from the account identity.
 func (w *world) sealDecision(r *Request, payload []byte) []byte {
-	return must(crypto.SCSeal(w.d.Identity(), w.agent.Bundle(), decisionCtxBytes(r), payload))
+	return must(crypto.SCSeal(w.d.Identity(), w.agent.Bundle(), decisionCtxBytes(r), pad(payload, DecisionPayload)))
 }
 
 func TestOpenDecisionRejects(t *testing.T) { // AG-12
 	w := newWorld(t)
 	r := w.request(t)
-	ok := Decision{V: Version, Decision: Approve, Value: []byte("v"), Window: 300, Approver: w.d.Authority(), At: t0}
+	ok := Decision{V: Version, Decision: Approve, Value: []byte(testValue), Window: 300, Approver: w.d.Authority(),
+		At: t0}
 	mod := func(f func(*Decision)) []byte {
 		d := ok
 		f(&d)
@@ -349,6 +433,19 @@ func TestOpenDecisionRejects(t *testing.T) { // AG-12
 	}
 	if _, err := OpenDecision(w.agent, w.owner, r, w.sealDecision(r, mod(func(*Decision) {}))); err != nil {
 		t.Fatalf("valid: %v", err)
+	}
+	// PX-12: in mode proxy a value of MinProxyValue bytes passes, one byte less is refused; plain mode takes any.
+	if _, err := OpenDecision(w.agent, w.owner, r, w.sealDecision(r, mod(func(d *Decision) {
+		d.Value = make([]byte, MinProxyValue)
+	}))); err != nil {
+		t.Fatalf("value of MinProxyValue bytes: %v", err)
+	}
+	plain := *r
+	plain.Mode = ModePlain
+	if _, err := OpenDecision(w.agent, w.owner, &plain, w.sealDecision(&plain, mod(func(d *Decision) {
+		d.Value = []byte("v")
+	}))); err != nil {
+		t.Fatalf("short value in plain mode: %v", err)
 	}
 	if _, err := OpenDecision(w.agent, w.owner, r, w.sealDecision(r, mod(func(d *Decision) {
 		d.Value = make([]byte, MaxValue)
@@ -360,11 +457,11 @@ func TestOpenDecisionRejects(t *testing.T) { // AG-12
 		err     error
 	}{
 		"not cbor":         {[]byte{0xff}, ErrMalformed},
-		"too large":        {bytes.Repeat([]byte{0}, MaxDecisionPayload+1), ErrMalformed},
 		"version":          {mod(func(d *Decision) { d.V = 2 }), ErrMalformed},
 		"unknown decision": {mod(func(d *Decision) { d.Decision = "maybe" }), ErrMalformed},
 		"approve no value": {mod(func(d *Decision) { d.Value = nil }), ErrMalformed},
 		"value too large":  {mod(func(d *Decision) { d.Value = make([]byte, MaxValue+1) }), ErrMalformed},
+		"value too short":  {mod(func(d *Decision) { d.Value = make([]byte, MinProxyValue-1) }), ErrShortValue},
 		"window 0":         {mod(func(d *Decision) { d.Window = 0 }), ErrMalformed},
 		"window too long":  {mod(func(d *Decision) { d.Window = 301 }), ErrMalformed},
 		"deny with value":  {mod(func(d *Decision) { d.Decision, d.Window = Deny, 0 }), ErrMalformed},

@@ -38,6 +38,7 @@ of their section says.
 | core/oidc (AP 4.4, 2026-11-25) | 80.3 % (115 survivors of 584) | 99.7 % (644 mutants, 8 timeouts and 1 memory kill counted as killed) | 2 |
 | core/logs, core/sync (AP 4.4, `-diff main`, 2026-11-25) | 100.0 % / 90.4 % | 100.0 % (33 mutants) / 100.0 % (81 mutants) | 0 |
 | core/logs, core/sync (OI-272, `-diff main`, 2026-12-02) | 96.4 % (6 survivors) | 97.0 % (167 mutants) | 5 |
+| core/oidc, core/agent, core/sync (OI-240…OI-254, `-diff main`, 2026-12-02) | 99.2 % (3 survivors of 379) | 99.7 % | 1 |
 | core/account, core/sync (OI-75 desktop, `-diff main`, 2026-12-02) | 89.7 % (7 survivors) | 96.9 % (64 mutants) | 2 |
 | core/tlog, core/sshagent (full run 2026-11-25) | 97.4 % / 99.6 % | 97.4 % (718 mutants) / 99.8 % (542 mutants, 24 timeouts counted as killed, 1 flaky) | 19 / 1 |
 
@@ -658,6 +659,15 @@ effect:
   the same in the member loop): an early return leaves the rest of the document unread, so `checkJSON`'s check for
   trailing data (the next token must be EOF) rejects it with the same `errJSON`; there is no input on which the
   first error is the last token.
+
+### core/oidc, core/agent, core/sync (OI-240, OI-242, OI-244, OI-254; `-diff main`, 2026-12-02)
+
+`make mutonce MUTONCE_DIRS="core/oidc core/agent core/sync" MUTONCE_FLAGS="-diff main"`: 379 mutants, 99.2 % in the
+first run; the two survivors of `segment` (core/oidc/token.go, alphabet checked before the size) are killed since by
+an oversized segment with a newline. One equivalent survivor:
+
+- sync/engine.go:277 #2106 SBR (`c.Agents = slices.Clone(s.Agents)` in `clone`, OI-240): no code changes an entry
+  of `Agents` in place; `decided` builds a new slice, which replaces the list of the working copy.
 
 ## gremlins
 

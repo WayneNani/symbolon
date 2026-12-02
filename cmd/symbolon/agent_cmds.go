@@ -223,8 +223,12 @@ func (x *device) agentSecrets(v logs.ID, specs []secretSpec) ([]items.AgentSecre
 		if err != nil {
 			return nil, err
 		}
-		if _, err := agent.Value(p, sp.field); err != nil {
+		val, err := agent.Value(p, sp.field)
+		if err != nil {
 			return nil, cliError(fmt.Sprintf("item %q has no value for --secret %s", p.Title, sp.handle))
+		}
+		if err := x.shortValue(sp, len(val)); err != nil {
+			return nil, err
 		}
 		out = append(out, items.AgentSecret{Handle: sp.handle, Item: items.ID(id), Field: sp.field, Hosts: sp.hosts,
 			Plain: sp.plain, Window: sp.window})
@@ -236,6 +240,22 @@ func (x *device) agentSecrets(v logs.ID, specs []secretSpec) ([]items.AgentSecre
 		}
 	}
 	return out, nil
+}
+
+// shortValue handles a value shorter than agent.MinProxyValue (23 PX-12): symbolon-proxy cannot protect it, so a
+// secret without +plain is refused and one with +plain gets a note that requests in proxy mode will be refused.
+func (x *device) shortValue(sp secretSpec, n int) error {
+	if n >= agent.MinProxyValue {
+		return nil
+	}
+	if !sp.plain {
+		return cliError(fmt.Sprintf("the value for --secret %s is shorter than %d bytes: symbolon-proxy cannot "+
+			"protect it (an API that echoes text would reveal it); use a longer token or add +plain to release it to "+
+			"the agent process", sp.handle, agent.MinProxyValue))
+	}
+	fmt.Fprintf(x.e.stderr, "Note: the value for --secret %s is shorter than %d bytes; only plain mode can use it, "+
+		"requests through symbolon-proxy will be refused.\n", sp.handle, agent.MinProxyValue)
+	return nil
 }
 
 // agentRecordItem returns the item of the live record of a machine in the vault, or a new id.

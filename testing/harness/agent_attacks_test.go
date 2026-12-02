@@ -42,7 +42,7 @@ func newAgentScene(t *testing.T) *agentScene {
 	t.Helper()
 	w := agentworld.New(t)
 	a := w.NewAgent()
-	sec := w.Secret("forgejo token", "tok-123")
+	sec := w.Secret("forgejo token", "tok-123-not-a-secret")
 	a.Register("claude-ci", items.AgentSecret{Handle: "forgejo", Item: items.ID(sec), Hosts: []string{"api.example.org"},
 		Window: 120})
 	s := &agentScene{w: w, a: a}
@@ -240,8 +240,8 @@ func TestRule_AG_BundleSubstitution(t *testing.T) {
 func TestRule_AG_SwappedEnvelope(t *testing.T) {
 	w := agentworld.New(t)
 	a := w.NewAgent()
-	tok := w.Secret("forgejo token", "tok-123")
-	root := w.Secret("deploy key", "root-456")
+	tok := w.Secret("forgejo token", "tok-123-not-a-secret")
+	root := w.Secret("deploy key", "root-456-not-a-secret")
 	a.Register("claude-ci", // handles in ascending order
 		items.AgentSecret{Handle: "deploy", Item: items.ID(root), Hosts: []string{"api.example.org"}, Plain: true,
 			Window: 3600},
@@ -369,10 +369,10 @@ func TestRule_PX_PlaceholderNotInLogs(t *testing.T) {
 	if w.Code != 200 || api.calls != 1 {
 		t.Fatalf("status %d, %d calls", w.Code, api.calls)
 	}
-	if strings.Contains(w.Body.String(), "tok-123") || strings.Contains(w.Header().Get("X-Seen"), "tok-123") {
+	if strings.Contains(w.Body.String(), "tok-123-not-a-secret") || strings.Contains(w.Header().Get("X-Seen"), "tok-123-not-a-secret") {
 		t.Fatalf("the value reached the agent: %q %q", w.Body.String(), w.Header().Get("X-Seen"))
 	}
-	if l := logbuf.String(); strings.Contains(l, "tok-123") || strings.Contains(l, "symbolon://") || strings.Contains(l, "/user") {
+	if l := logbuf.String(); strings.Contains(l, "tok-123-not-a-secret") || strings.Contains(l, "symbolon://") || strings.Contains(l, "/user") {
 		t.Fatalf("log: %s", l)
 	}
 }
@@ -400,11 +400,160 @@ func TestRule_PX_BasicEchoRedacted(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status %d", w.Code)
 	}
-	leaked := b64([]byte("git:tok-123"))
+	leaked := b64([]byte("git:tok-123-not-a-secret"))
 	if strings.Contains(w.Body.String(), leaked) || strings.Contains(w.Header().Get("X-Seen"), leaked) {
 		t.Fatalf("the encoded value reached the agent: %q %q", w.Body.String(), w.Header().Get("X-Seen"))
 	}
 	if w.Header().Get("X-Seen") != "Basic "+mine || !strings.Contains(w.Body.String(), `"credentials":"`+mine+`"`) {
 		t.Fatalf("echo not in the agent's form: %q %q", w.Body.String(), w.Header().Get("X-Seen"))
+	}
+}
+
+// TestRule_AG_DecidedRequestReplayed (23 AG-11, 07 CS-20; OI-240): after the device decided a request, the server
+// lists it again within its window (it dropped the decision or replays the listing): the device shows no second
+// dialog and decides nothing (sync.ErrAgentDecided); the agent never gets a second decision.
+func TestRule_AG_DecidedRequestReplayed(t *testing.T) {
+	s := newAgentScene(t)
+	var kept sync.AgentListing
+	s.human = func() {
+		l, _ := s.w.Session().ListAgentRequests(s.w.Ctx)
+		kept = l[0]
+		s.w.DecideAll(true)
+	}
+	if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), forgejo(), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	relay := &listing{Session: s.w.Session(), list: []sync.AgentListing{kept}}
+	vs, err := s.w.Eng.AgentRequests(s.w.Ctx, relay, s.w.Device, []logs.ID{s.w.Vault})
+	if err != nil || len(vs) != 1 || !errors.Is(vs[0].Err, sync.ErrAgentDecided) {
+		t.Fatalf("replayed request: %v %v", vs, err)
+	}
+	for _, approve := range []bool{true, false} {
+		if _, err := s.w.Eng.DecideAgent(s.w.Ctx, relay, s.w.Device, []logs.ID{s.w.Vault}, kept.ID, logs.Hash{},
+			approve); !errors.Is(err, sync.ErrAgentDecided) {
+			t.Fatalf("decided again: %v", err)
+		}
+	}
+	if relay.put != 0 {
+		t.Fatal("a second decision was stored")
+	}
+}
+
+// TestRule_AG_SizesRevealNothing (23 L5, AG-7, AG-11; OI-242): the server sees the request and decision envelopes. A
+// request for a short handle without purpose and one with the longest purpose have the same size; an approval of a
+// 20-byte token, an approval of a 4000-byte key and a denial have the same size.
+func TestRule_AG_SizesRevealNothing(t *testing.T) {
+	w := agentworld.New(t)
+	a := w.NewAgent()
+	short := w.Secret("forgejo token", "tok-123-not-a-secret")
+	long := w.Secret("signing key", strings.Repeat("k", 4000))
+	a.Register("claude-ci",
+		items.AgentSecret{Handle: "f", Item: items.ID(short), Hosts: []string{"api.example.org"}},
+		items.AgentSecret{Handle: "signing-key-with-a-long-handle", Item: items.ID(long),
+			Hosts: []string{"api.example.org"}})
+	sizes := map[string]int{}
+	var envs []int // the sizes of every request envelope the server lists
+	for _, c := range []struct {
+		name, handle, purpose string
+		approve               bool
+	}{
+		{"approve short", "f", "", true},
+		{"approve long", "signing-key-with-a-long-handle", strings.Repeat("p", agent.MaxPurpose), true},
+		{"deny", "f", "x", false},
+	} {
+		tap := &tapping{Session: a.Session(), seen: func(b []byte) { sizes[c.name] = len(b) }}
+		approve := c.approve
+		decide := func(context.Context, time.Duration) error {
+			w.Clock += 2
+			l, _ := w.Session().ListAgentRequests(w.Ctx)
+			for _, r := range l {
+				envs = append(envs, len(r.Envelope))
+			}
+			w.DecideAll(approve)
+			return nil
+		}
+		asker := agentclient.New(a.Machine, func() time.Time { return time.Unix(int64(w.Clock), 0) }, decide, 0)
+		_, _, err := asker.Ask(w.Ctx, tap, agent.Params{Handle: c.handle, Host: "api.example.org",
+			Mode: agent.ModeProxy, Window: 60, Purpose: c.purpose}, time.Minute)
+		if approve != (err == nil) {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+	}
+	if len(sizes) != 3 || sizes["approve short"] != sizes["approve long"] || sizes["approve short"] != sizes["deny"] {
+		t.Fatalf("decision sizes differ: %v", sizes)
+	}
+	if len(envs) < 3 {
+		t.Fatalf("requests seen: %v", envs)
+	}
+	for _, n := range envs {
+		if n != envs[0] {
+			t.Fatalf("request sizes differ: %v", envs)
+		}
+	}
+}
+
+// TestRule_PX_ShortValueRefused (23 PX-8, PX-12, L2; OI-244): redaction is an oracle (the agent process makes the API
+// reflect a guess and sees whether the proxy replaced it), so a 4-digit PIN would be found in 10⁴ guesses. The
+// device refuses a proxy request for a value shorter than 16 bytes before the human is asked; an approval that an
+// older or modified device signs anyway is refused by the agent identity (agent.ErrShortValue).
+func TestRule_PX_ShortValueRefused(t *testing.T) {
+	w := agentworld.New(t)
+	a := w.NewAgent()
+	pin := w.Secret("card pin", "4711")
+	sec := items.AgentSecret{Handle: "pin", Item: items.ID(pin), Hosts: []string{"api.example.org"}}
+	a.Register("claude-ci", sec)
+	p := agent.Params{Handle: "pin", Host: "api.example.org", Mode: agent.ModeProxy, Window: 60}
+	now := func() time.Time { return time.Unix(int64(w.Clock), 0) }
+	var refused error
+	asker := agentclient.New(a.Machine, now, func(context.Context, time.Duration) error {
+		w.Clock += 2
+		vs := w.Views()
+		refused = vs[0].Err
+		if n := w.DecideAll(true); n != 0 {
+			t.Error("decided")
+		}
+		return nil
+	}, 0)
+	if _, _, err := asker.Ask(w.Ctx, a.Session(), p, 4*time.Second); !errors.Is(err, agentclient.ErrTimeout) {
+		t.Fatalf("ask: %v", err)
+	}
+	if !errors.Is(refused, agent.ErrShortValue) {
+		t.Fatalf("device: %v", refused)
+	}
+
+	// A device that skips PX-12 signs an approval of the PIN: the agent identity refuses it.
+	signed := false
+	asker = agentclient.New(a.Machine, now, func(context.Context, time.Duration) error {
+		w.Clock += 2
+		if signed {
+			return nil
+		}
+		l, _ := w.Session().ListAgentRequests(w.Ctx)
+		for _, x := range l {
+			r, err := agent.OpenRequest(w.Device.Identity(), a.Machine.Identity().Keys().Bundle(), w.Account(), a.ID(),
+				x.ID, x.Envelope)
+			if err != nil {
+				continue // the earlier request, still listed
+			}
+			if r.Created != w.Clock-2 {
+				continue
+			}
+			env, err := agent.Decide(w.Device.Identity(), a.Machine.Identity().Keys().Bundle(), r, sec, true,
+				[]byte("4711"), w.Device.Authority(), w.Clock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Session().PutAgentDecision(w.Ctx, x.ID, env); err != nil {
+				t.Fatal(err)
+			}
+			signed = true
+		}
+		return nil
+	}, 0)
+	if _, d, err := asker.Ask(w.Ctx, a.Session(), p, time.Minute); !errors.Is(err, agent.ErrShortValue) || d != nil {
+		t.Fatalf("short approval accepted: %v", err)
+	}
+	if !signed {
+		t.Fatal("fixture: no approval signed")
 	}
 }

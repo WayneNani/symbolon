@@ -46,11 +46,11 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// fakeAPI is an HTTPS API at example.com (the test certificate's name) that wants "token tok-123" and echoes it.
+// fakeAPI is an HTTPS API at example.com (the test certificate's name) that wants "token tok-123-not-a-secret" and echoes it.
 func fakeAPI(t *testing.T) (*httptest.Server, *http.Transport) {
 	t.Helper()
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "token tok-123" {
+		if r.Header.Get("Authorization") != "token tok-123-not-a-secret" {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -81,7 +81,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := w.NewAgentIn(sync.FileStore{Dir: filepath.Join(home, "machine")}, platform)
-	sec := w.Secret("forgejo token", "tok-123")
+	sec := w.Secret("forgejo token", "tok-123-not-a-secret")
 	a.Register("claude-ci", items.AgentSecret{Handle: "forgejo", Item: items.ID(sec), Hosts: []string{"example.com"}})
 	_, up := fakeAPI(t)
 
@@ -155,7 +155,7 @@ func TestEndToEnd(t *testing.T) {
 	if code := <-done; code != 0 {
 		t.Fatalf("exit %d: %s", code, logbuf.String())
 	}
-	if l := logbuf.String(); strings.Contains(l, "tok-123") || strings.Contains(l, "symbolon://") ||
+	if l := logbuf.String(); strings.Contains(l, "tok-123-not-a-secret") || strings.Contains(l, "symbolon://") ||
 		!strings.Contains(l, `"outcome":"forwarded"`) || !strings.Contains(l, `"outcome":"denied"`) {
 		t.Fatalf("log: %s", l)
 	}

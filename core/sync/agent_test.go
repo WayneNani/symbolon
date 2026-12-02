@@ -61,24 +61,34 @@ func newAgentScene(t *testing.T) *agentScene {
 	x := w.create("alice")
 	s := &agentScene{w: w, x: x, keys: crypto.GenerateAuthorityKeys(), machine: logs.ID{0xa6}, secret: logs.NewID()}
 	x.write(s.secret, &items.Plain{Type: items.TypeAPIKey, Title: "forgejo token",
-		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "tok-123"}}})
+		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "tok-123-not-a-secret"}}})
+	pin := logs.NewID() // a value too short for the proxy (PX-12)
+	x.write(pin, &items.Plain{Type: items.TypeAPIKey, Title: "card pin",
+		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "123456789012345"}}})
 	kid := s.keys.Kid()
 	x.write(logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci", Agent: &items.AgentRecord{
 		ID: items.ID(s.machine), Kid: kid[:], Secrets: []items.AgentSecret{
 			{Handle: "forgejo", Item: items.ID(s.secret), Hosts: []string{"api.example.org"}, Window: 120},
 			{Handle: "gone", Item: items.ID{0xee}, Hosts: []string{"api.example.org"}},
 			{Handle: "nofield", Item: items.ID(s.secret), Field: "otp", Hosts: []string{"api.example.org"}},
+			{Handle: "pin", Item: items.ID(pin), Hosts: []string{"api.example.org"}, Plain: true},
 		}}})
 	s.relay = &agentRelay{bundles: map[logs.ID]*crypto.Bundle{s.machine: s.keys.Bundle()},
 		decisions: map[logs.ID][]byte{}}
 	return s
 }
 
-// ask lets the agent store a request for a handle.
+// ask lets the agent store a request for a handle in mode proxy.
 func (s *agentScene) ask(t *testing.T, handle string) *agent.Request {
 	t.Helper()
+	return s.askMode(t, handle, agent.ModeProxy)
+}
+
+// askMode lets the agent store a request for a handle in a mode.
+func (s *agentScene) askMode(t *testing.T, handle, mode string) *agent.Request {
+	t.Helper()
 	r, err := agent.NewRequest(agent.Params{Account: s.x.d.Log().Account(), Agent: s.machine, Handle: handle,
-		Host: "api.example.org", Mode: agent.ModeProxy, Window: 300, Purpose: "tag"}, s.w.clock)
+		Host: "api.example.org", Mode: mode, Window: 300, Purpose: "tag"}, s.w.clock)
 	ok(t, err)
 	s.relay.list = append(s.relay.list, sync.AgentListing{ID: r.Request, Machine: s.machine,
 		Envelope: r.Seal(s.keys, s.x.d.Log().Epoch().Identity), Created: s.w.clock})
@@ -110,7 +120,7 @@ func TestAgentApproveAndDeny(t *testing.T) { // AG-9…AG-12
 	}
 	d, err := agent.OpenDecision(s.keys, s.x.d.Log(), r, s.relay.decisions[r.Request])
 	ok(t, err)
-	if string(d.Value) != "tok-123" || d.Window != 120 || d.Approver != s.x.d.Authority() {
+	if string(d.Value) != "tok-123-not-a-secret" || d.Window != 120 || d.Approver != s.x.d.Authority() {
 		t.Fatal("decision content")
 	}
 	r2 := s.ask(t, "forgejo")
@@ -221,7 +231,7 @@ func TestAgentSecretByOtherWriter(t *testing.T) {
 		return &items.Plain{Type: items.TypeAPIKey, Title: title, Fields: []items.Field{{Kind: items.KindAPIKey,
 			Value: value}}}
 	}
-	a.writeIn(v, secret, token("staging token", "tok-123"))
+	a.writeIn(v, secret, token("staging token", "tok-123-not-a-secret"))
 	kid := keys.Kid()
 	a.writeIn(v, logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci", Agent: &items.AgentRecord{
 		ID: items.ID(machine), Kid: kid[:], Secrets: []items.AgentSecret{
@@ -252,8 +262,71 @@ func TestAgentSecretByOtherWriter(t *testing.T) {
 		t.Fatal("released a value another account wrote")
 	}
 	// The owner saves the item again: her revision, her value.
-	a.writeIn(v, secret, token("staging token", "tok-456"))
+	a.writeIn(v, secret, token("staging token", "tok-456-not-a-secret"))
 	if vs := views(); vs[0].Err != nil {
 		t.Fatalf("own item again: %v", vs[0].Err)
 	}
+}
+
+// A value shorter than agent.MinProxyValue is refused for the proxy before the human is asked, and released in plain
+// mode where the record allows it (PX-12, OI-244).
+func TestAgentShortValue(t *testing.T) {
+	s := newAgentScene(t)
+	r := s.ask(t, "pin")
+	p := s.askMode(t, "pin", agent.ModePlain)
+	vs := s.views(t)
+	want(t, vs[0].Err, agent.ErrShortValue)
+	if vs[1].Err != nil {
+		t.Fatalf("plain mode: %v", vs[1].Err)
+	}
+	_, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, r.Hash(), true)
+	want(t, err, agent.ErrShortValue)
+	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, p.Request, p.Hash(), true)
+	ok(t, err)
+	if len(s.relay.decisions) != 1 {
+		t.Fatal("decided the proxy request")
+	}
+}
+
+// A request the server lists again after this device decided it is refused without a second dialog, also after a
+// restart, until AG-9 refuses it as stale anyway (07 CS-20, OI-240).
+func TestAgentDecidedOnce(t *testing.T) {
+	s := newAgentScene(t)
+	r := s.ask(t, "forgejo")
+	_, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, r.Hash(), true)
+	ok(t, err)
+	delete(s.relay.decisions, r.Request) // the server forgets the decision and lists the request again
+	want(t, s.views(t)[0].Err, sync.ErrAgentDecided)
+	for _, approve := range []bool{true, false} {
+		_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, r.Hash(), approve)
+		want(t, err, sync.ErrAgentDecided)
+	}
+	s.x.reopen()
+	_, err = s.x.e.LoadKeyring(s.w.ctx, s.x.d)
+	ok(t, err)
+	_, err = s.x.e.Sync(s.w.ctx)
+	ok(t, err)
+	want(t, s.views(t)[0].Err, sync.ErrAgentDecided)
+	if len(s.relay.decisions) != 0 {
+		t.Fatal("decided twice")
+	}
+	// Up to created + MaxAge the id is kept; after that AG-9 refuses the request as stale.
+	s.w.clock = r.Created + agent.MaxAge
+	want(t, s.views(t)[0].Err, sync.ErrAgentDecided)
+	s.w.clock++
+	want(t, s.views(t)[0].Err, agent.ErrStale)
+	// A failed store keeps nothing: the request can be decided when the server takes the decision.
+	s.w.clock = r.Created
+	r2 := s.ask(t, "forgejo")
+	s.relay.putErr = errors.New("put")
+	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r2.Request, r2.Hash(), true)
+	if err == nil || err.Error() != "put" {
+		t.Fatalf("put: %v", err)
+	}
+	s.relay.putErr = nil
+	if err := s.views(t)[1].Err; err != nil {
+		t.Fatalf("after a failed put: %v", err)
+	}
+	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r2.Request, r2.Hash(), true)
+	ok(t, err)
 }

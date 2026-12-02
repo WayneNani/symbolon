@@ -7,7 +7,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
-// FuzzDecodeRequest: the request decoder never panics, and whatever it accepts is in range and re-encodes to the
+// FuzzDecodeRequest: the request decoder never panics on a padded payload, and whatever it accepts is in range and re-encodes to the
 // same bytes (canonical form).
 func FuzzDecodeRequest(f *testing.F) {
 	r := &Request{V: Version, Account: logs.ID{1}, Agent: logs.ID{2}, Request: logs.ID{3}, Handle: "forgejo",
@@ -16,7 +16,10 @@ func FuzzDecodeRequest(f *testing.F) {
 	f.Add([]byte{0xa0})
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, b []byte) {
-		got, err := decodeRequest(b)
+		if len(b) >= RequestPayload {
+			return
+		}
+		got, err := decodeRequest(pad(b, RequestPayload))
 		if err != nil {
 			return
 		}
@@ -37,7 +40,10 @@ func FuzzDecodeDecision(f *testing.F) {
 	f.Add(must(cbor.Marshal(d)))
 	f.Add([]byte{0xa0})
 	f.Fuzz(func(t *testing.T, b []byte) {
-		got, err := decodeDecision(b)
+		if len(b) >= DecisionPayload {
+			return
+		}
+		got, err := decodeDecision(pad(b, DecisionPayload))
 		if err != nil {
 			return
 		}

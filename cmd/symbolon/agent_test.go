@@ -18,7 +18,7 @@ func agentSetup(t *testing.T, secrets ...string) (*world, *cli, *cli) {
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
-	a.must("tok-123\n", "item", "add", "--type", "api-key", "--title", "forgejo token", "--key")
+	a.must("tok-123-not-a-secret\n", "item", "add", "--type", "api-key", "--title", "forgejo token", "--key")
 	st := a.must("", "status")
 	acct := strings.Trim(strings.Fields(statusField(st, "Account"))[1], "()")
 	fp := statusField(st, "Account fingerprint")
@@ -51,7 +51,7 @@ func TestAgentFlow(t *testing.T) {
 		return false
 	}
 	out := m.must("", "agent", "request", "--host", "API.example.org", "--purpose", "push the tag", "forgejo")
-	if out != "tok-123\n" {
+	if out != "tok-123-not-a-secret\n" {
 		t.Fatalf("value: %q", out)
 	}
 	for _, want := range []string{"agent:       claude-ci", "secret:      forgejo token (value, handle forgejo)",
@@ -129,7 +129,8 @@ func TestAgentUsage(t *testing.T) {
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
-	a.must("tok\n", "item", "add", "--type", "api-key", "--title", "tok", "--key")
+	a.must("tok-000-not-a-secret\n", "item", "add", "--type", "api-key", "--title", "tok", "--key")
+	a.must("123456789012345\n", "item", "add", "--type", "api-key", "--title", "pin", "--key")
 	a.must("", "item", "add", "--type", "note", "--title", "empty")
 	for _, tc := range []struct {
 		want string
@@ -149,6 +150,7 @@ func TestAgentUsage(t *testing.T) {
 		{"invalid --ttl", []string{"agent", "register", "--secret", "a=tok@a.org", "--expires", "x"}},
 		{"no item nope", []string{"agent", "register", "--secret", "a=nope@a.org"}},
 		{"has no value", []string{"agent", "register", "--secret", "a=empty@a.org"}},
+		{"shorter than 16 bytes", []string{"agent", "register", "--secret", "a=pin@a.org"}},
 		{"given twice", []string{"agent", "register", "--secret", "a=tok@a.org", "--secret", "a=tok@b.org"}},
 		{"no machine waits", []string{"agent", "register", "--secret", "a=tok@a.org"}},
 		{"agent approve", []string{"agent", "approve"}},
@@ -163,6 +165,15 @@ func TestAgentUsage(t *testing.T) {
 		{`no vault named "nope"`, []string{"agent", "register", "--vault", "nope", "--secret", "a=tok@a.org"}},
 	} {
 		a.fail(tc.want, "", tc.args...)
+	}
+	// A short value with +plain is accepted with a note (PX-12); here the registration stops later.
+	if r := a.fail("no machine waits", "", "agent", "register", "--secret", "a=pin@a.org+plain"); !strings.Contains(r.err,
+		"requests through symbolon-proxy will be refused") {
+		t.Fatalf("no note: %q", r.err)
+	}
+	if r := a.fail("no machine waits", "", "agent", "register", "--secret", "a=tok@a.org"); strings.Contains(r.err,
+		"Note:") {
+		t.Fatalf("note for a long value: %q", r.err)
 	}
 	// A wrong fingerprint stops the registration.
 	st := a.must("", "status")
@@ -192,7 +203,7 @@ func TestAgentFaults(t *testing.T) {
 	pre := newWorld(t)
 	a := pre.cli()
 	a.initAccount("alice")
-	a.must("tok-123\n", "item", "add", "--type", "api-key", "--title", "forgejo token", "--key")
+	a.must("tok-123-not-a-secret\n", "item", "add", "--type", "api-key", "--title", "forgejo token", "--key")
 	st := a.must("", "status")
 	acct := strings.Trim(strings.Fields(statusField(st, "Account"))[1], "()")
 	fp := statusField(st, "Account fingerprint")

@@ -29,7 +29,7 @@ func (w *world) agentOf(t *testing.T) *machine.Machine {
 	must(t, err)
 	sec := logs.NewID()
 	w.phone.put(w.phone.personal(), sec, &items.Plain{Type: items.TypeAPIKey, Title: "forgejo token",
-		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "tok-123"}}})
+		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "tok-123-not-a-secret"}}})
 	kid := m.Identity().Keys().Kid()
 	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci",
 		Agent: &items.AgentRecord{ID: items.ID(m.Identity().ID()), Kid: kid[:], Secrets: []items.AgentSecret{
@@ -91,7 +91,7 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 	ready, env, err := w.srv.Session(m.Identity().ID()).GetAgentDecision(w.ctx, r.Request)
 	must(t, err)
 	d, err := agent.OpenDecision(m.Identity().Keys(), w.phone.d.Log(), r, env)
-	if !ready || err != nil || string(d.Value) != "tok-123" {
+	if !ready || err != nil || string(d.Value) != "tok-123-not-a-secret" {
 		t.Fatalf("decision: %v %v", ready, err)
 	}
 	if next, err := x.b.GetAgentRequest(); err != nil || next != nil {

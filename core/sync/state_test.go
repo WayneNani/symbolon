@@ -76,6 +76,15 @@ func TestDecodeState(t *testing.T) {
 		"idp-unsorted": func(s *sync.ClientState) {
 			s.IdP = []sync.IdPLogin{{Org: logs.ID{2}}, {Org: logs.ID{1}}}
 		},
+		"agents-unsorted": func(s *sync.ClientState) {
+			s.Agents = []sync.AgentDecided{{Request: logs.ID{2}}, {Request: logs.ID{1}}}
+		},
+		"agents-too-many": func(s *sync.ClientState) {
+			s.Agents = make([]sync.AgentDecided, sync.MaxAgentDecided+1)
+			for i := range s.Agents {
+				s.Agents[i].Request = logs.ID{byte(i >> 8), byte(i)}
+			}
+		},
 	}
 	for name, fn := range cases {
 		s, err := sync.DecodeState(good.Encode())
@@ -91,6 +100,10 @@ func TestDecodeState(t *testing.T) {
 	p.Verified = v(5)
 	s.Peers = []sync.Pin{p}
 	s.Orgs = []sync.OrgPin{orgPin(1, sync.PinVerified)}
+	s.Agents = make([]sync.AgentDecided, sync.MaxAgentDecided)
+	for i := range s.Agents {
+		s.Agents[i] = sync.AgentDecided{Request: logs.ID{byte(i >> 8), byte(i)}, Until: uint64(i)}
+	}
 	if _, err := sync.DecodeState(encodeState(t, s)); err != nil {
 		t.Fatal(err)
 	}

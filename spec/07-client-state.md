@@ -52,6 +52,8 @@ ClientState = {
   ?idp:        [ { org: id, issuer: text, client_id: text, at: uint, subject: hash } ],
                                                                     # IdP logins the server accepted (24 IP-17):
                                                                     #   own clock at acceptance, IP-12 subject hash
+  ?agents:    [ { request: id, until: uint } ],                     # agent requests this holder decided (23 AG-11,
+                                                                    #   CS-20): until = created + 600 s, ≤ 256
   counter:     uint                                                 # write counter of this state file
 }
 Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope" | "machine-envelope" |
@@ -92,7 +94,7 @@ default, which was the only RP ID then.
   compares the server's WebAuthn options with it. Machines (05 §10) hold no passkeys and never set it.
 
 Arrays are sorted by their first field and contain each id once (except `switches` and `outbox`, which keep their
-order; `emergency` and `breakglass` are sorted by `request`; `idp` by `org`; `copies` by kind, then id). A follow-up's kind fixes its log kind (`org-member` follows org-log entries, the others vault-log entries). A zero `LogRef` (all-zero hash) means "nothing
+order; `emergency` and `breakglass` are sorted by `request`; `idp` by `org`; `agents` by `request`; `copies` by kind, then id). A follow-up's kind fixes its log kind (`org-member` follows org-log entries, the others vault-log entries). A zero `LogRef` (all-zero hash) means "nothing
 validated yet". `verified` is absent when the pin was never verified. The gossip entry whose `authority` is the
 holder itself records its own last upload (§7). Implemented in `core/sync` (`ClientState`, `DecodeState`).
 
@@ -525,3 +527,15 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   that device's decision. A missing file means off and no sequences; a file that does not open, decode or validate
   stops the session from opening (it was not written by this device). A same-user attacker who restores an older
   copy brings back an older switch or older sequences (the compromised-endpoint limit of 00).
+
+## 13. AI agents (23, phase 4)
+
+- CS-20 (decided agent requests, OI-240): when a device stores a decision of an agent request (23 AG-11), the same
+  state write records the request id with `until` = the request's `created` + 600 s, the last second of the
+  holder's clock at which AG-9 would still accept the request. A listed request whose id is recorded with `until` ≥
+  now is refused before anything else is checked (`sync.ErrAgentDecided`): the server cannot show a decided request
+  again within its window, also not after a restart of the client. A write drops the entries whose `until` has
+  passed (AG-9 refuses them as stale anyway) and keeps at most 256; when it would hold more, the entries that run
+  out first are dropped, never the new one. A failed `PutAgentDecision` records nothing. The list lives in the
+  state under `K_state` (CS-2), is not uploaded and not part of a handover: another device of the account may still
+  show the request once, and the server keeps one decision per request.

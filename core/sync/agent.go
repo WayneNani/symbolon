@@ -1,7 +1,9 @@
 package sync
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/agent"
@@ -59,7 +61,8 @@ func (AgentRequestView) GoString() string { return crypto.Redacted }
 
 // AgentRequests lists the open agent requests of the own account and checks each against the agent records in the
 // given vaults (the vaults the device synced in this operation) and the device's identity (AG-6, AG-9). A request
-// that fails a check is returned with Err and must not be offered for approval.
+// that fails a check is returned with Err and must not be offered for approval; so is a request this holder decided
+// already (ErrAgentDecided, 07 CS-20).
 func (e *Engine) AgentRequests(ctx context.Context, at AgentTransport, d *account.Device, vaults []ID) (
 	[]AgentRequestView, error) {
 	list, err := at.ListAgentRequests(ctx)
@@ -73,7 +76,11 @@ func (e *Engine) AgentRequests(ctx context.Context, at AgentTransport, d *accoun
 	out := make([]AgentRequestView, 0, len(list))
 	for _, l := range list {
 		v := AgentRequestView{Server: l}
-		v.Err = e.checkAgent(ctx, at, d, cands, &v)
+		if e.agentDecided(l.ID) {
+			v.Err = ErrAgentDecided
+		} else {
+			v.Err = e.checkAgent(ctx, at, d, cands, &v)
+		}
 		out = append(out, v)
 	}
 	return out, nil
@@ -133,6 +140,9 @@ func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.D
 	if err != nil {
 		return err
 	}
+	if err := agent.CheckValue(r, value); err != nil {
+		return err // PX-12: the proxy cannot protect a value that can be guessed
+	}
 	v.Request, v.Secret, v.Title, v.Granted, v.bundle, v.value = r, s, p.Title, agent.Granted(r, s), b, value
 	return nil
 }
@@ -170,7 +180,57 @@ func (e *Engine) DecideAgent(ctx context.Context, at AgentTransport, d *account.
 	}
 	// The value passed agent.Value (non-empty) and an item field is at most agent.MaxValue bytes: Decide cannot fail.
 	env := must(agent.Decide(d.Identity(), v.bundle, v.Request, v.Secret, approve, value, d.Authority(), e.now()))
-	return v, at.PutAgentDecision(ctx, id, env)
+	return v, e.run(ctx, func(w *ClientState) error {
+		if err := at.PutAgentDecision(ctx, id, env); err != nil {
+			return err
+		}
+		w.Agents = decided(w.Agents, AgentDecided{Request: id, Until: v.Request.Created + agent.MaxAge}, e.now())
+		return nil
+	})
+}
+
+// ErrAgentDecided reports a listed agent request whose id this holder decided already (07 CS-20, OI-240): a server
+// that lists it again gets no second dialog.
+const ErrAgentDecided Error = "sync: this device decided the agent request already"
+
+// MaxAgentDecided bounds the decided agent requests a client state keeps (07 CS-20).
+const MaxAgentDecided = 256
+
+// AgentDecided is an agent request this holder decided (07 §2 agents, CS-20): its id and the last second of the
+// holder's clock at which AG-9 would still accept it (created + agent.MaxAge).
+type AgentDecided struct {
+	Request ID     `cbor:"request"`
+	Until   uint64 `cbor:"until"`
+}
+
+func agentDecidedKey(a AgentDecided) []byte { return a.Request[:] }
+
+// agentDecided reports whether this holder decided the request id and AG-9 could still accept it.
+func (e *Engine) agentDecided(id ID) bool {
+	i, found := slices.BinarySearchFunc(e.st.Agents, id, func(a AgentDecided, x ID) int { return compareIDs(a.Request, x) })
+	if !found {
+		return false
+	}
+	return e.st.Agents[i].Until >= e.now()
+}
+
+// decided returns list with a, sorted by request id, without the entries that AG-9 refuses as stale anyway (Until
+// before now) and with at most MaxAgentDecided entries: the ones that run out first are dropped.
+func decided(list []AgentDecided, a AgentDecided, now uint64) []AgentDecided {
+	out := []AgentDecided{a}
+	for _, x := range list {
+		if x.Until < now {
+			continue
+		}
+		if x.Request == a.Request {
+			continue
+		}
+		out = append(out, x)
+	}
+	slices.SortStableFunc(out[1:], func(x, y AgentDecided) int { return cmp.Compare(y.Until, x.Until) })
+	out = out[:min(len(out), MaxAgentDecided)]
+	slices.SortFunc(out, func(x, y AgentDecided) int { return compareIDs(x.Request, y.Request) })
+	return out
 }
 
 // findAgent returns the view of a listed request.

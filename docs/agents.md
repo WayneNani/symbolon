@@ -41,6 +41,16 @@ Agent (Sandbox) ──http://api.example.org + Platzhalter──► symbolon-pro
   `Authorization: Basic` und deren JSON-Escapes (spec/23 PX-8). Anders kodierte Echos (Base64 des Werts allein,
   Prozent-Kodierung, Kompression, Hashes) erkennt er nicht. Gib Tokens mit dem **kleinsten Scope**, den die API
   anbietet, und kurze Zeitfenster.
+- **Über den Proxy nur Werte, die man nicht raten kann.** Das Schwärzen ist selbst ein Orakel: Der Agent lässt die
+  API einen Text seiner Wahl zurückspiegeln (eine Suche, eine Fehlerseite) und sieht, ob der Proxy ihn ersetzt hat.
+  Eine vierstellige PIN wäre so nach ein paar tausend Versuchen bekannt. Deshalb gibt der Proxy-Modus nur Werte ab
+  16 Byte frei (spec/23 PX-12); kürzere lehnt dein Gerät ab, bevor du gefragt wirst. Auch ein langes, aber
+  selbst ausgedachtes Passwort ist ratbar: Über den Proxy gehören zufällige API-Tokens, ein Passwort höchstens in
+  den Klartext-Modus.
+- **Der Server sieht, dass gefragt und entschieden wurde, aber nicht wie.** Anfragen und Entscheidungen haben je
+  eine feste Größe; Freigabe und Ablehnung sehen gleich aus, die Länge des Werts bleibt verborgen (spec/23 L5).
+  Eine schon entschiedene Anfrage, die der Server noch einmal vorlegt, zeigt dein Gerät nicht erneut; es merkt sich
+  die Ids im verschlüsselten Client-Zustand, auch über einen Neustart (spec/07 CS-20).
 - **Wer das Datenverzeichnis des Proxys lesen kann, ist der Agent.** Der Proxy muss unter einem anderen Benutzer
   laufen als der Agent, und die Sandbox darf sein Verzeichnis nicht sehen.
 - Die Begründung, die der Agent mitschickt, ist **seine Behauptung**. Der Dialog zeigt sie in Anführungszeichen und
@@ -88,7 +98,9 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
 - `EINTRAG`, `FELD`: Titel oder Id-Präfix des Eintrags im Tresor; ohne Feld der „Wert“ des Eintrags (das Feld
   `value`, sonst der erste API-Key, das Passwort …).
 - `HOST`: erlaubte Ziele, kleingeschrieben, optional mit `:port` (443 weglassen).
-- `+plain`: auch der Klartext-Modus ist erlaubt (Standard: nur über den Proxy).
+- `+plain`: auch der Klartext-Modus ist erlaubt (Standard: nur über den Proxy). Ein Wert unter 16 Byte geht nur
+  mit `+plain`; ohne lehnt `agent register` ihn ab, mit weist es darauf hin, dass Anfragen über den Proxy abgelehnt
+  werden.
 - `/FENSTER`: längstes Zeitfenster einer Freigabe, höchstens `1h` (Standard 5 Minuten).
 - `--expires 30d` begrenzt den ganzen Eintrag.
 
@@ -176,6 +188,5 @@ und Status. Nie Pfad, Query, Header-Werte, Werte, Platzhalter oder das Proxy-Tok
 - Kein CONNECT und kein TLS-Aufbrechen (OI-241).
 - Die Android-App zeigt die Anfrage noch nicht an (OI-243); der Ping kommt an, entscheiden kannst du am Desktop
   oder mit der CLI.
-- Größe der Entscheidung verrät dem Server Freigabe oder Ablehnung (OI-242).
-- Entschiedene Anfragen merken sich Desktop-App und CLI nur im Speicher (OI-240).
-- Sehr kurze Werte (PINs) im Proxy-Modus: Die Schwärzung von Echos ersetzt jedes Vorkommen (OI-244).
+- Die gemerkten entschiedenen Anfragen gelten je Gerät: Ein zweites Gerät deines Kontos kann eine vom Server erneut
+  vorgelegte Anfrage einmal zeigen; der Server nimmt aber nur eine Entscheidung pro Anfrage an.

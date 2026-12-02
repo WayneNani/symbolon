@@ -274,6 +274,7 @@ func (s *ClientState) clone() *ClientState {
 	c.Copies = slices.Clone(s.Copies)
 	c.Tlog = s.Tlog.clone()
 	c.IdP = slices.Clone(s.IdP)
+	c.Agents = slices.Clone(s.Agents)
 	return &c
 }
 

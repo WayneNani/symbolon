@@ -108,15 +108,22 @@ AgentRequest = { v: 1, account: id, agent: id, request: id,           # request:
                  ?purpose: text,                                      # 1…200 bytes, NFC, no control or format (Cf) characters
                  created: uint }                                      # the agent's clock, Unix seconds
 ctx_req      = { op: "agent-request", account, agent, request }
-envelope_req = SC(agent bundle → identity bundle of the account's current epoch, ctx_req, CBOR(AgentRequest))
-request_hash = H(CBOR(AgentRequest))
+envelope_req = SC(agent bundle → identity bundle of the account's current epoch, ctx_req,
+                  pad(CBOR(AgentRequest), 1024))
+request_hash = H(CBOR(AgentRequest))                                  # over the unpadded encoding
 ```
 
-- AG-7 (agent side): the agent syncs the owner's account log from its pinned trust anchor (MS-1; rollbacks are
-  refused with the machine's high-water marks), takes the identity bundle of the current epoch, builds a request with
-  a fresh random id and its own clock, signcrypts it (01 §5) and stores it with `CreateAgentRequest(request,
-  envelope_req)`. The identity bundle is shared by all devices of the account (02 §1), so one envelope reaches every
-  device; the server sees only the clear ctx (account, machine and request ids, which it knows anyway).
+`pad(x, n)` is `x ‖ 0x80 ‖ 0x00…` of exactly `n` bytes (the format of 04 IT-2); the receiver requires exactly `n`
+bytes, strips the zeros and the one `0x80` before them and decodes the rest. The largest request (handle of 63
+bytes, a host of 259, a purpose of 200) encodes to well under 1024 bytes, so every request envelope has one size and
+the server learns nothing from the lengths of handle, host and purpose (OI-242).
+
+- AG-7 (agent side): the agent syncs the owner's account log from its pinned trust anchor (MS-1; rollbacks are refused
+  with the machine's high-water marks), takes the identity bundle of the current epoch, builds a request with a fresh
+  random id and its own clock, signcrypts it padded to 1024 bytes (01 §5, §3 above) and stores it with
+  `CreateAgentRequest(request, envelope_req)`. The identity bundle is shared by all devices of the account (02 §1), so
+  one envelope reaches every device; the server sees only the clear ctx (account, machine and request ids, which it
+  knows anyway).
 - AG-8 (server, §3.1): stores the envelope for at most 10 minutes under the request id, bound to the calling
   machine; at most 4 open requests per machine and 32 per account; pings the account's subscribed devices (17 NT-1).
 
@@ -137,18 +144,19 @@ of this section.
 
 ## 4. Decision
 
-- AG-9 (checks on the device, in order; any failure refuses the request and the human is not asked): a record of
-  the listed machine id exists (AG-6) and is not expired; the bundle the server lists for the machine
-  (`ListMachines`) has the record's `kid`; the envelope opens with the device's identity keys of the current epoch
-  against that bundle and exactly `ctx_req` of the listed ids (SC-1…SC-5); the request decodes strictly (canonical
-  CBOR, no unknown keys, the limits above) and names the own account, the listed machine and the listed request id;
-  `created` lies at most 600 seconds before and at most 120 seconds after the device's clock; the handle is in the
-  record; the host is in that secret's `hosts`; mode `plain` only if the secret has `plain`; the referenced item is
-  live in the record's vault, the author account of its current revision is the device's own account (as for the
-  record, AG-6 b) and the field exists. In a shared vault another writer could otherwise rename the item or replace
-  its value (for example with a token of an account the writer controls), and the dialog would show a title the
-  owner never wrote as authenticated. After a co-writer changed the item, the owner saves it again (checking title
-  and value) before the agent can use it.
+- AG-9 (checks on the device, in order; any failure refuses the request and the human is not asked): the device has not
+  decided a request with the listed id already (07 CS-20; `sync.ErrAgentDecided`); a record of the listed machine id
+  exists (AG-6) and is not expired; the bundle the server lists for the machine (`ListMachines`) has the record's `kid`;
+  the envelope opens with the device's identity keys of the current epoch against that bundle and exactly `ctx_req` of
+  the listed ids (SC-1…SC-5); the request decodes strictly (exactly 1024 padded bytes, canonical CBOR, no unknown keys,
+  the limits above) and names the own account, the listed machine and the listed request id; `created` lies at most 600
+  seconds before and at most 120 seconds after the device's clock; the handle is in the record; the host is in that
+  secret's `hosts`; mode `plain` only if the secret has `plain`; the referenced item is live in the record's vault, the
+  author account of its current revision is the device's own account (as for the record, AG-6 b) and the field exists;
+  in mode `proxy` its value is at least 16 bytes long (PX-12, `agent.ErrShortValue`). In a shared vault another writer
+  could otherwise rename the item or replace its value (for example with a token of an account the writer controls), and
+  the dialog would show a title the owner never wrote as authenticated. After a co-writer changed the item, the owner
+  saves it again (checking title and value) before the agent can use it.
 - AG-10 (what the human sees): the agent's name (the record's title, authenticated), the secret (the referenced
   item's title and field, authenticated and written by the own account, AG-9), the destination host, the mode ("injected by symbolon-proxy" or "plaintext
   to the agent process"), the window, the request time and the purpose **quoted and marked as stated by the agent,
@@ -170,19 +178,25 @@ AgentDecision = { v: 1, decision: "approve" | "deny",
                   approver: id,            # the approving device authority
                   at: uint }               # the device's clock
 ctx_dec      = { op: "agent-decision", account, agent, request, request_hash }
-envelope_dec = SC(identity of the current epoch → the agent bundle with the record's kid, ctx_dec, CBOR(AgentDecision))
+envelope_dec = SC(identity of the current epoch → the agent bundle with the record's kid, ctx_dec,
+                  pad(CBOR(AgentDecision), 66560))                    # 64 KiB + 1 KiB, approve and deny alike
 ```
 
   The device stores it with `PutAgentDecision`. A denial is signed too, so the agent can stop waiting; the server
-  can still drop it (availability). A device decides a request at most once (the desktop app keeps the decided ids
-  while it runs; the server accepts only one decision per request).
+  can still drop it (availability). Every decision payload is padded to the same 66560 bytes (the largest value of
+  64 KiB and the other members fit below), so the envelope's size reveals neither approve versus deny nor the
+  value's length (L5, OI-242). A device decides a request at most once: it keeps the ids it decided in its client
+  state until AG-9 would refuse the request as stale anyway (07 CS-20, OI-240), so a request the server lists again
+  within its window is refused without asking the human (CLI and desktop app alike); the server accepts only one
+  decision per request.
 - AG-12 (agent side): the agent polls `GetAgentDecision` (every 2 s, up to its own timeout ≤ 10 minutes). It syncs the
   owner's account log again, opens the envelope with its keys against the identity bundle of the current epoch and
   exactly `ctx_dec` of **its own pending request** (request_hash over the bytes it sent), decodes strictly, requires
-  `approver` to be an active device authority of the account, `window` ≤ the requested window and, for approve, a
-  value. It accepts one decision per pending request and then forgets the request. Anything else is refused and the
-  request fails (the server keeps one decision per request, so waiting longer cannot help; the agent may ask again).
-  The agent waits at most 9 minutes, one minute less than the server keeps a request.
+  `approver` to be an active device authority of the account, `window` ≤ the requested window and, for approve, a value
+  (in mode `proxy` of at least 16 bytes, PX-12). The payload must be exactly the padded 66560 bytes. It accepts one
+  decision per pending request and then forgets the request. Anything else is refused and the request fails (the server
+  keeps one decision per request, so waiting longer cannot help; the agent may ask again). The agent waits at most 9
+  minutes, one minute less than the server keeps a request.
 - AG-13 (window): the window starts when the agent identity holder accepts the decision, on its own monotonic clock.
   The proxy drops the value when the window ends (PX-7). No clock of the server is used anywhere.
 - AG-14 (identity rotation): a request sealed to an older identity epoch does not open on a device that rotated;
@@ -196,7 +210,7 @@ envelope_dec = SC(identity of the current epoch → the agent bundle with the re
 | Command | Who | Effect |
 |---|---|---|
 | `symbolon machine init …` | agent host or proxy host | creates the agent identity (AG-1) and waits for the registration |
-| `symbolon agent register --vault V --secret H=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW] … [--name N] [--expires D] [MACHINE]` | human | fingerprint comparison, `RegisterMachine`, writes or replaces the record in vault V |
+| `symbolon agent register --vault V --secret H=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW] … [--name N] [--expires D] [MACHINE]` | human | fingerprint comparison, `RegisterMachine`, writes or replaces the record in vault V; a value shorter than 16 bytes is refused without `+plain` and noted with it (PX-12) |
 | `symbolon agent list` | human | open requests, checked (AG-9); refused ones with the reason |
 | `symbolon agent approve ID` / `deny ID` | human | shows AG-10, asks (approve needs a typed "yes" unless `--yes`), decides (AG-11) |
 | `symbolon agent revoke NAME` | human | trashes the record and revokes the machine |
@@ -264,6 +278,9 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
   HTML escaping as `\u003c`, with `/` as `\/`) by the same escape of the replacement. Longer forms are replaced
   first. A response with a `Content-Encoding` other than `identity` is answered 502, since it could hide the value
   from the replacement. What is not recognised is limit L2.
+  The replacement is also an oracle: the agent process can make the API reflect a text of its choice (a search, an
+  error page) and see whether the proxy replaced it, that is whether the text equals the value. PX-12 keeps that
+  oracle useless.
 - PX-9 (logs): one line per request with time, method, host, handles, outcome (`forwarded`, `denied`, `refused`,
   `timeout`) and status; never the path, query, header values, values, placeholders or the token.
 - PX-10 (limits): request headers ≤ 64 KiB, at most 16 placeholders per request, request timeout 15 minutes (the
@@ -271,6 +288,14 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 - PX-11 (process): the proxy runs under another user than the agent, outside the agent's sandbox, so that the agent
   process can read neither the agent identity (DIR) nor the proxy's memory. `docs/agents.md` gives a systemd unit and
   a Podman/bubblewrap setup.
+- PX-12 (no guessable values, OI-244): a value released in mode `proxy` is at least 16 bytes long
+  (`agent.MinProxyValue`). The device refuses a proxy request for a shorter value before the human is asked (AG-9),
+  the agent identity refuses an approval of one (AG-12), and `agent register` refuses a secret without `+plain`
+  whose value is shorter (with `+plain` it notes that proxy requests will be refused). A 4-digit PIN or a short
+  password would otherwise fall to the oracle of PX-8 in a few thousand guesses, which one reflected request can
+  carry at once. Length is only a floor: the proxy protects values that cannot be guessed, that is random API
+  tokens; a human-chosen password of any length belongs in plain mode, where the record says openly that the agent
+  process gets it (AG-15, L1).
 
 ## 7. Threats and limits
 
@@ -279,12 +304,15 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 | Server forges a request (fake agent, fake purpose) | the envelope must open against the bundle whose kid the record pinned (AG-9); M16 Q1 |
 | Server substitutes the agent's bundle to receive the value | the record's `kid` (fingerprint compared, AG-1); the device seals to that bundle only |
 | Server forges or alters a decision, or answers request A with B's decision | signed by the account identity, ctx binds request id and request_hash (AG-11, AG-12); M16 Q1–Q3, S3, S4 |
-| Server replays an old request | `created` window (AG-9), one decision per request at the server and in the app; a decision for a request the agent no longer waits for is ignored (AG-12); M16 Q2 (injective) |
+| Server replays an old request | `created` window (AG-9), one decision per request at the server and on the device (07 CS-20); a decision for a request the agent no longer waits for is ignored (AG-12); M16 Q2 (injective) |
 | Server replays an old decision | ctx names the request; the agent accepts one decision per pending request (AG-12) |
 | Compromised agent identity seals two requests under one id; the server lists one while the human reads it and the other at the decision | the answer carries the `request_hash` of the request shown and the device decides only that request (AG-10); M16 Q5, S5 |
 | Another writer of a shared vault renames the secret's item or replaces its value | the item's current revision must be the owner's own (AG-9), like the record (AG-6 b) |
 | Agent process asks for another secret or host than allowed | the record (AG-9) and the proxy configuration (PX-3, PX-4) refuse before the human is asked |
 | Agent process exfiltrates through a non-allow-listed host | PX-3 (deny by default); the value never enters the agent process (AGG4) |
+| Server lists a decided request again within its window (approval fatigue) | the device keeps the decided ids in its client state (AG-11, 07 CS-20) and refuses the request without asking (`sync.ErrAgentDecided`) |
+| Server compares envelope sizes (approve vs deny, which secret) | requests and decisions are padded to one size each (§3, AG-11) |
+| Agent process uses the echo redaction as an oracle (makes the API reflect guesses) | PX-12: no value shorter than 16 bytes in mode `proxy`; random tokens only (L2) |
 | Agent process writes a misleading purpose ("routine check") | AG-10: marked as unverified, the authenticated facts (agent, secret, host, window) come first |
 | Agent process floods the human with requests | 4 open requests per machine at the server, one open approval per (handle, host) in the proxy |
 | Other local processes use the proxy | PX-2 token |
@@ -299,13 +327,14 @@ Limits:
   beyond the JSON forms of PX-8, split across a chunked or otherwise transformed body, hashed, reversed, or in a
   compressed body the API sends although `Accept-Encoding: identity` asked for none (refused only when it declares
   `Content-Encoding`). An allow-listed host that wants to leak the credential to the agent can always do so.
-  Grant API tokens with the narrowest scope the API offers.
+  The replacement itself tells the agent whether a reflected text equals the value (PX-8); PX-12 makes that useless
+  only for values that cannot be guessed. Grant API tokens with the narrowest scope the API offers.
 - **L3** (whoever holds the agent identity): the proxy's data directory is the agent's capability. A sandbox that
   can read it can ask in the agent's name and read approved values (as in plain mode).
 - **L4** (human): a human who approves everything gives the agent everything the record allows. The record bounds it
   (secrets, hosts, window, expiry).
-- **L5** (metadata): the server learns which machine asked, when, how often, whether and when a device decided and
-  the sizes of request and decision (an approval is larger than a denial; OI-242).
+- **L5** (metadata): the server learns which machine asked, when, how often, and whether and when a device decided.
+  The sizes of request and decision reveal nothing more: both are padded to one size each (§3, AG-11; OI-242).
 
 ## 8. Formal model M16
 

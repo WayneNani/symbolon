@@ -30,7 +30,7 @@ type scene struct {
 func newScene(t *testing.T) *scene {
 	w := agentworld.New(t)
 	a := w.NewAgent()
-	sec := w.Secret("forgejo token", "tok-1")
+	sec := w.Secret("forgejo token", "tok-1-not-a-secret-x")
 	a.Register("claude-ci", items.AgentSecret{Handle: "forgejo", Item: items.ID(sec), Hosts: []string{"api.example.org"}})
 	s := &scene{w: w, a: a}
 	now := func() time.Time { return time.Unix(int64(w.Clock), 0) }
@@ -52,7 +52,7 @@ func TestAskApproved(t *testing.T) { // AG-7, AG-12
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(d.Value) != "tok-1" || d.Window != items.DefaultAgentWindow || r.Agent != s.a.ID() ||
+	if string(d.Value) != "tok-1-not-a-secret-x" || d.Window != items.DefaultAgentWindow || r.Agent != s.a.ID() ||
 		r.Account != s.w.Account() || s.sleeps != 1 {
 		t.Fatalf("decision: %d %d", d.Window, s.sleeps)
 	}

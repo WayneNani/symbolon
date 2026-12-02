@@ -34,7 +34,8 @@ const (
 // OI-40 by the copy of the own account log's acknowledged entries, AccountLog, 07 CS-13, and for OI-140 by the
 // removed authorities still to revoke at the server, Revocations, 05 RV-5, for AP 3.10 by the first sights of
 // break-glass requests, BreakGlass, 15 BG-4, for OI-16 by the copies of org and vault logs, Copies, 07 CS-16, and
-// for AP 4.2 by the transparency view, Tlog, 20 §5, and for AP 4.4 by the IdP logins, IdP, 24 IP-17).
+// for AP 4.2 by the transparency view, Tlog, 20 §5, for AP 4.4 by the IdP logins, IdP, 24 IP-17, and for OI-240
+// by the agent requests this holder decided, Agents, 07 CS-20).
 type ClientState struct {
 	V           uint64           `cbor:"v"`
 	Holder      ID               `cbor:"holder"`
@@ -60,6 +61,7 @@ type ClientState struct {
 	BreakGlass  []BreakGlassSeen `cbor:"breakglass,omitempty"`
 	Tlog        *TlogState       `cbor:"tlog,omitempty"`
 	IdP         []IdPLogin       `cbor:"idp,omitempty"`
+	Agents      []AgentDecided   `cbor:"agents,omitempty"`
 	Counter     uint64           `cbor:"counter"`
 }
 
@@ -194,6 +196,12 @@ func DecodeState(b []byte) (*ClientState, error) {
 		return nil, ErrState
 	}
 	if !ascending(s.IdP, idpKey) {
+		return nil, ErrState
+	}
+	if !ascending(s.Agents, agentDecidedKey) {
+		return nil, ErrState
+	}
+	if len(s.Agents) > MaxAgentDecided {
 		return nil, ErrState
 	}
 	if !ascending(s.Revocations, idKey) {

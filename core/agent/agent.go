@@ -10,6 +10,7 @@
 package agent
 
 import (
+	"bytes"
 	"unicode"
 
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -42,6 +43,8 @@ const (
 	ErrApprover Error = "agent: the decision is not from an active device of the account"
 	// ErrDenied reports a signed denial (AG-11).
 	ErrDenied Error = "agent: the request was denied"
+	// ErrShortValue reports a value shorter than MinProxyValue for a request in mode proxy (AG-9, AG-12, PX-12).
+	ErrShortValue Error = "agent: the value is too short for symbolon-proxy"
 )
 
 // Formats and limits (23 §3, §4).
@@ -52,10 +55,18 @@ const (
 	MaxPurpose = 200
 	// MaxValue bounds a released value in bytes (items.MaxFieldValue).
 	MaxValue = items.MaxFieldValue
-	// MaxRequestPayload bounds the decoded request payload before decoding.
-	MaxRequestPayload = 2 << 10
-	// MaxDecisionPayload bounds the decoded decision payload before decoding.
-	MaxDecisionPayload = MaxValue + 1<<10
+	// RequestPayload is the size of every signcrypted request payload: the request's CBOR padded (04 IT-2 format) to
+	// exactly this size, so that the server learns nothing from the lengths of handle, host and purpose (OI-242).
+	RequestPayload = 1 << 10
+	// DecisionPayload is the size of every signcrypted decision payload: approvals and denials alike, whatever the
+	// value's length (23 L5, OI-242).
+	DecisionPayload = MaxValue + 1<<10
+	// padMarker ends the data before the zero padding (04 IT-2).
+	padMarker = 0x80
+	// MinProxyValue is the shortest value released in mode proxy, in bytes (PX-12, OI-244): the proxy's redaction of
+	// echoes (PX-8) is an oracle that tells the agent process whether a text it made the API reflect equals the value,
+	// which is harmless only for values that cannot be guessed.
+	MinProxyValue = 16
 	// MaxAge and MaxAhead bound a request's created time against the device's clock in seconds (AG-9).
 	MaxAge   = 600
 	MaxAhead = 120
@@ -213,7 +224,8 @@ func control(c rune) bool {
 	return c < 0xa0
 }
 
-// Encode returns the canonical CBOR encoding of the request (the signcrypted payload).
+// Encode returns the canonical CBOR encoding of the request (padded, the signcrypted payload; unpadded, the input of
+// request_hash).
 func (r *Request) Encode() []byte { return must(cbor.Marshal(r)) }
 
 // Hash returns request_hash = H(CBOR(request)) (23 §3).
@@ -232,7 +244,8 @@ func decisionCtxBytes(r *Request) []byte {
 
 // Seal signcrypts the request from the agent's keys to the account identity of the current epoch (AG-7).
 func (r *Request) Seal(agent *crypto.AuthorityKeys, identity *crypto.Bundle) []byte {
-	return must(crypto.SCSeal(agent, identity, requestCtxBytes(r.Account, r.Agent, r.Request), r.Encode()))
+	return must(crypto.SCSeal(agent, identity, requestCtxBytes(r.Account, r.Agent, r.Request),
+		pad(r.Encode(), RequestPayload)))
 }
 
 // OpenRequest opens a listed request envelope on a device (AG-9): with the device's identity keys of the current
@@ -261,14 +274,15 @@ func OpenRequest(identity *crypto.AuthorityKeys, agent *crypto.Bundle, account, 
 	return r, nil
 }
 
-// decodeRequest decodes a request payload strictly: size limit before decoding, canonical CBOR without unknown
-// keys, the ranges of AG-7.
+// decodeRequest decodes a request payload strictly: exactly RequestPayload bytes of padding format, canonical CBOR
+// without unknown keys, the ranges of AG-7.
 func decodeRequest(raw []byte) (*Request, error) {
-	if len(raw) > MaxRequestPayload {
-		return nil, ErrMalformed
+	b, err := unpad(raw, RequestPayload)
+	if err != nil {
+		return nil, err
 	}
 	var r Request
-	if err := cbor.Unmarshal(raw, &r); err != nil {
+	if err := cbor.Unmarshal(b, &r); err != nil {
 		return nil, ErrMalformed
 	}
 	if !r.valid() {
@@ -311,6 +325,19 @@ func Check(rec *items.AgentRecord, r *Request, now uint64) (items.AgentSecret, e
 	return s, nil
 }
 
+// CheckValue checks the value a device would release for an opened request (AG-9, PX-12): in mode proxy it must be at
+// least MinProxyValue bytes long, else ErrShortValue. Plain mode releases any value (the agent process gets it anyway,
+// AG-15).
+func CheckValue(r *Request, value []byte) error {
+	if r.Mode != ModeProxy {
+		return nil
+	}
+	if len(value) < MinProxyValue {
+		return ErrShortValue
+	}
+	return nil
+}
+
 // Granted returns the window a device grants for a request under a secret: min(request window, secret window).
 func Granted(r *Request, s items.AgentSecret) uint64 {
 	return min(r.Window, s.MaxWindow())
@@ -331,13 +358,13 @@ func Decide(identity *crypto.AuthorityKeys, agent *crypto.Bundle, r *Request, s 
 		}
 		d.Decision, d.Value, d.Window = Approve, value, Granted(r, s)
 	}
-	return must(crypto.SCSeal(identity, agent, decisionCtxBytes(r), must(cbor.Marshal(d)))), nil
+	return must(crypto.SCSeal(identity, agent, decisionCtxBytes(r), pad(must(cbor.Marshal(d)), DecisionPayload))), nil
 }
 
 // OpenDecision opens a decision for the agent's own pending request (AG-12): with the agent's keys, against the
 // identity of the current epoch of the validated owner account log and exactly ctx_dec of r. The decision must
-// decode strictly, come from an active device authority of the account, and an approval must carry a value and a
-// window of at most the requested one. A valid denial is ErrDenied (with the decision).
+// decode strictly, come from an active device authority of the account, and an approval must carry a value (in mode
+// proxy at least MinProxyValue bytes, ErrShortValue) and a window of at most the requested one. A valid denial is ErrDenied (with the decision).
 func OpenDecision(agent *crypto.AuthorityKeys, owner *logs.AccountLog, r *Request, env []byte) (*Decision, error) {
 	raw, err := crypto.SCOpen(agent, owner.Epoch().Identity, decisionCtxBytes(r), env)
 	if err != nil {
@@ -359,14 +386,15 @@ func OpenDecision(agent *crypto.AuthorityKeys, owner *logs.AccountLog, r *Reques
 	return d, nil
 }
 
-// decodeDecision decodes a decision payload strictly (size limit before decoding, canonical CBOR without unknown
-// keys).
+// decodeDecision decodes a decision payload strictly (exactly DecisionPayload bytes of padding format, canonical
+// CBOR without unknown keys).
 func decodeDecision(raw []byte) (*Decision, error) {
-	if len(raw) > MaxDecisionPayload {
-		return nil, ErrMalformed
+	b, err := unpad(raw, DecisionPayload)
+	if err != nil {
+		return nil, err
 	}
 	var d Decision
-	if err := cbor.Unmarshal(raw, &d); err != nil {
+	if err := cbor.Unmarshal(b, &d); err != nil {
 		return nil, ErrMalformed
 	}
 	return &d, nil
@@ -386,13 +414,17 @@ func (d *Decision) check(r *Request) error {
 	return ErrMalformed
 }
 
-// approval checks the value and window of an approval.
+// approval checks the value and window of an approval; in mode proxy the value must be at least MinProxyValue
+// bytes long (PX-12).
 func (d *Decision) approval(r *Request) error {
 	if len(d.Value) == 0 {
 		return ErrMalformed
 	}
 	if len(d.Value) > MaxValue {
 		return ErrMalformed
+	}
+	if err := CheckValue(r, d.Value); err != nil {
+		return err
 	}
 	if d.Window == 0 {
 		return ErrMalformed
@@ -423,4 +455,29 @@ func deviceOK(a *logs.Authority, ok bool) bool {
 		return false
 	}
 	return !a.Removed
+}
+
+// pad returns x ‖ 0x80 ‖ 0x00… of exactly size bytes (the padding format of 04 IT-2). The callers' payloads are
+// bounded below size: a request by its ranges (AG-7), a decision by MaxValue.
+func pad(x []byte, size int) []byte {
+	out := make([]byte, size)
+	copy(out, x)
+	out[len(x)] = padMarker
+	return out
+}
+
+// unpad reverses pad for a payload that must be exactly size bytes long: it strips the trailing zero bytes and the
+// single 0x80 before them. Anything else is ErrMalformed.
+func unpad(p []byte, size int) ([]byte, error) {
+	if len(p) != size {
+		return nil, ErrMalformed
+	}
+	t := bytes.TrimRight(p, "\x00")
+	if len(t) == 0 {
+		return nil, ErrMalformed
+	}
+	if t[len(t)-1] != padMarker {
+		return nil, ErrMalformed
+	}
+	return t[:len(t)-1], nil
 }

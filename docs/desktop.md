@@ -403,6 +403,8 @@ sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleibe
   eingeschleustes Skript wird dadurch gebremst, aber nicht aufgehalten.
 - **Prozess:** nicht dumpbar und ohne Core-Dateien (`PR_SET_DUMPABLE` 0, `RLIMIT_CORE` 0, spec/09 SA-21) ab dem
   Start; das schützt den entsperrten Tresor und die Schlüssel des Agenten vor `ptrace` durch denselben Nutzer.
+  Importdateien liest ein eigener Prozess derselben Binary (`import-worker`, spec/11 IE-24), der vor dem ersten Byte
+  der Datei abgeschottet ist und nur die Datei und ihr Passwort bekommt.
 - **Wartung**: Geräte entfernen, das Journal einer Rotation, eine offene Rotation (AL-5), ausstehende Sperren beim
   Server (RV-5), das Re-Anchoring, offene Teilen-Schritte (SH-9), die Org-Pins eines ohne Übergabe beigetretenen
   Geräts (PN-4) und das spätere Verankern von Org-Logs und Tresoren (AN-2) teilt die App mit der CLI

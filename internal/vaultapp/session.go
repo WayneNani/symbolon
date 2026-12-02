@@ -70,10 +70,14 @@ type session struct {
 	// icons is the opened icon file (spec/19 IC-11), loaded on first use; iconsRefreshed the last refresh (IC-8).
 	icons          *icons.Cache
 	iconsRefreshed time.Time
-	reanchor       bool           // a resumed rotation waits for its re-anchoring (devices.go)
-	settings       Settings       // the device-local settings (settings.go)
-	autoType       autoTypeState  // the Auto-Type switch and sequences (autotype.go)
-	breach         *health.Report // the report with the breach check, until the index changes
+	reanchor       bool // a resumed rotation waits for its re-anchoring (devices.go)
+	// local is the cause (unreachable server, fork) while the session reads the device's own copies; nil online
+	// (offline.go, 07 CS-18). offline keeps the offline copy of an online session.
+	local    error
+	offline  *devicelayer.OfflineCopy
+	settings Settings       // the device-local settings (settings.go)
+	autoType autoTypeState  // the Auto-Type switch and sequences (autotype.go)
+	breach   *health.Report // the report with the breach check, until the index changes
 	// shown holds, per org, the proposals the last admin view showed (their relay payloads): only those are approved.
 	shown map[logs.ID]map[logs.ID][]byte
 }
@@ -95,34 +99,61 @@ func (s *session) personal() logs.ID {
 // refresh syncs the account log, identity and keyring, the personal vault, the secrets vaults of the directory and
 // the vaults shared with the account, publishes gossip and rebuilds the index. A secrets or shared vault that
 // fails is reported in failed and left out; a failure of the account log or the personal vault fails the sync.
-// Account maintenance (pending rotations, re-anchoring, sharing follow-ups) is left to the CLI (OI-73).
+// Online it also runs the account maintenance shared with the CLI (internal/devicelayer, OI-73): pending
+// revocations (RV-5), a pending rotation (AL-5), sharing follow-ups (SH-9), org pins from the records (PN-4), org
+// anchors and vault anchors an interrupted re-anchoring left (AN-2, RV-2a). A local session (07 CS-18) reads the
+// offline copy and writes nothing: no maintenance, no gossip, no device record.
 func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
+	online := s.local == nil
 	if _, err := s.eng.SyncAccount(ctx); err != nil {
 		return nil, err
 	}
-	s.layer().ResumeRevocations(ctx) // 05 RV-5, OI-140
+	l := s.layer()
+	if online {
+		l.ResumeRevocations(ctx) // 05 RV-5, OI-140
+	}
 	if err := s.eng.LoadIdentity(ctx, s.d); err != nil {
 		return nil, err
 	}
 	if _, err := s.eng.LoadKeyring(ctx, s.d); err != nil {
 		return nil, err
 	}
-	if err := s.layer().CompleteRotation(ctx); err != nil { // AL-5
+	if err := l.CompleteRotation(ctx); err != nil { // AL-5; only a writable device
 		return nil, err
 	}
+	l.ResumeSharing(ctx) // SH-9; only a writable device
 	if _, err := s.eng.SyncVault(ctx, s.personal()); err != nil {
 		return nil, err
 	}
+	personal := s.read(s.personal()) // read once: the directory and the org records
+	orgs := orgsIn(personal)
+	l.Orgs = func() ([]devicelayer.Org, error) { return orgs, nil }
+	if online {
+		if err := l.PinOrgs(ctx); err != nil { // PN-4, OI-83
+			return nil, err
+		}
+	}
+	// A rotation this session made or resumed re-anchors everything after the refresh (reanchorPending); otherwise
+	// the org logs and vaults that wait for the own anchor get it here (AN-2, RV-2a; org logs before the vaults, only
+	// a writable device).
+	anchor := !s.reanchor
+	if anchor {
+		l.ResumeOrgAnchors(ctx)
+	}
 	vaults := []*vaultInfo{s.info(s.personal(), "Persönlich", "personal")}
-	dir := directory(s.read(s.personal()))
+	dir := directory(personal)
 	for _, v := range dir {
-		if err := s.syncVault(ctx, v.id); err != nil {
+		err := s.syncVault(ctx, v.id)
+		if errors.Is(err, logs.ErrAnchorPending) && anchor {
+			err = l.AnchorVault(ctx, v.id) // AN-1; only a writable device
+		}
+		if err != nil {
 			failed = append(failed, v.id)
 			continue
 		}
 		vaults = append(vaults, s.info(v.id, v.name, "secrets"))
 	}
-	shared, err := s.conn.ListVaults(ctx)
+	shared, err := s.guard.ListVaults(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +172,10 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		if ok {
 			vaults = append(vaults, s.sharedInfo(m.ID))
 		}
+	}
+	if !online {
+		s.rebuild(vaults)
+		return failed, nil
 	}
 	if err := s.gossip(ctx); err != nil {
 		return failed, err
@@ -234,13 +269,16 @@ func (s *session) canWrite(v logs.ID) bool {
 	return s.eng.VaultLog(v).CanWrite(s.d.Log().Account(), s.eng.VaultLog(v).Head()) == nil
 }
 
-// writable refuses writes on an unconfirmed device (UC-2) or after a fork (FR-4).
+// writable refuses writes on an unconfirmed device (UC-2), after a fork (FR-4) and in a local session (07 CS-18).
 func (s *session) writable() error {
 	if s.d.Status() != account.StatusConfirmed {
 		return logs.ErrUnconfirmed
 	}
 	if s.d.Forked() {
 		return logs.ErrFork
+	}
+	if s.local != nil {
+		return devicelayer.ErrOffline
 	}
 	return nil
 }

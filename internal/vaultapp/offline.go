@@ -1,0 +1,209 @@
+package vaultapp
+
+import (
+	"context"
+	"errors"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/client"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
+)
+
+// Local sessions (07 CS-18, OI-74; 03 FR-4 with CS-13): when the server cannot be reached at unlock, or the account
+// log it serves forks from this device's branch, the app opens read-only on what this device already validated: the
+// account from the copy of its own branch in the client state (CS-13), the vaults from the offline copy beside it
+// (devicelayer.OfflineCopy), re-validated by an engine over the persisted state. Nothing is written, neither to the
+// server (the replay refuses every write) nor locally (the state, the device record and the copy stay as they are).
+// Every sync tries the server again; the switch back runs the unlock's checks (FR-2 against the persisted mark) and a
+// full sync before it replaces the local session, so a server that comes back with an older or forked state is
+// detected exactly as at an online unlock and the validated local view stays.
+
+// unreachable reports whether an unlock failed because the server could not be reached; only then, or on a fork,
+// does the app open locally. A refused sign-in (a removed device, client.ErrUnauthenticated) or a rollback is not.
+func unreachable(err error) bool { return errors.Is(err, client.ErrUnavailable) }
+
+// state opens the state key and the persisted client state (an empty state for a device that stored none).
+func (a *App) state(k crypto.Secret, rec *record) (crypto.Secret, *sync.ClientState, error) {
+	sk, err := sync.OpenStateKey(k, rec.Authority, rec.StateKey)
+	if err != nil {
+		return nil, nil, errors.Join(account.ErrSaved, err)
+	}
+	raw, err := a.syncStore().Load(sync.StateFile)
+	if errors.Is(err, sync.ErrNotFound) {
+		return sk, &sync.ClientState{}, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := sync.OpenState(sk, rec.Authority, raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sk, st, nil
+}
+
+// openLocal opens the device of rec on its own validated copies (no sync yet). Without the copy of the own branch or
+// without an offline copy (a state written by an older version, a copy beyond its bound) it fails with cause, as
+// before.
+func (a *App) openLocal(rec *record, ps, k crypto.Secret, saved *account.Saved, cause error) (*session, error) {
+	sk, st, err := a.state(k, rec)
+	if err != nil {
+		return nil, err
+	}
+	l, err := st.AccountCopy()
+	if err != nil {
+		return nil, err
+	}
+	if l == nil {
+		return nil, cause
+	}
+	r, err := devicelayer.LoadOffline(a.syncStore(), sk, rec.Authority)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		return nil, cause
+	}
+	// A journalled rotation on the copy restores with the journal's state (the new AK); it is settled online.
+	j, err := devicelayer.LoadJournal(a.files())
+	if err != nil {
+		return nil, err
+	}
+	d, _, err := devicelayer.RestoreWithJournal(l, saved, j, a.options(ps, rec.Name),
+		func(sealed []byte) (*account.Saved, error) { return openSaved(k, rec.Authority, sealed) })
+	if err != nil {
+		return nil, err
+	}
+	s, err := a.sessionOver(rec, k, sk, d, offlineConn{r}, r, devicelayer.ReadOnly(a.syncStore()))
+	if err != nil {
+		return nil, err
+	}
+	s.local = cause
+	return s, nil
+}
+
+// readLocal reads a local session's vaults from the offline copy and records the status; a copy that does not even
+// hold the account's keys or the personal vault fails with the cause that made the app open locally.
+func (a *App) readLocal(ctx context.Context, s *session) error {
+	failed, err := s.refresh(ctx)
+	if err != nil {
+		s.wipe()
+		return s.local
+	}
+	a.status.failed, a.status.problem = failed, s.local
+	return nil
+}
+
+// reconnectLocked replaces a local session by an online one once the server answers and the account log holds the
+// persisted mark again; a.mu is held. The new session syncs before it replaces the local one: while the server stays
+// unreachable, keeps the fork, or serves anything the sync rejects (a rollback), the local session and its view stay
+// and the status names the problem.
+func (a *App) reconnectLocked(ctx context.Context) {
+	old := a.s
+	s, err := a.open(ctx, old.rec, old.ps)
+	if err == nil && s.local != nil {
+		err = s.local
+		s.wipe()
+	}
+	var failed []logs.ID
+	if err == nil {
+		failed, err = s.refresh(ctx)
+		if err == nil {
+			err = s.reanchorPending(ctx)
+		}
+		s.flush()
+		if err != nil {
+			s.wipe()
+		}
+	}
+	if err != nil {
+		a.status.problem = err
+		a.agentSyncedLocked(err)
+		return
+	}
+	s.ps, old.ps = old.ps, nil
+	old.wipe()
+	a.s = s
+	a.status.failed, a.status.problem, a.status.last = failed, nil, a.cfg.Clock.Now()
+	a.agentSyncedLocked(nil)
+}
+
+// flush writes the offline copy of an online session (devicelayer.OfflineCopy.Flush); a local session has none.
+func (s *session) flush() {
+	if s.offline != nil {
+		s.offline.Flush()
+	}
+}
+
+// offlineConn is the connection of a local session: the replay of the offline copy, and ErrOffline for everything
+// beyond the engine's transport.
+type offlineConn struct{ *devicelayer.Replay }
+
+func (offlineConn) PutChunk(context.Context, logs.ID, logs.ID, logs.ID, uint64, []byte) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) CommitAttachment(context.Context, logs.ID, logs.ID, uint64) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) GetChunk(context.Context, logs.ID, logs.ID, uint64) ([]byte, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) PurgeItem(context.Context, logs.ID, logs.ID, uint64) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) PushConfig(context.Context) (sync.PushConfig, error) {
+	return sync.PushConfig{}, devicelayer.ErrOffline
+}
+
+func (offlineConn) RegisterPush(context.Context, sync.PushSubscription) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) UnregisterPush(context.Context) error { return devicelayer.ErrOffline }
+
+func (offlineConn) CreateShareLink(context.Context, logs.ID, []byte, []byte, []byte, []byte) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) ListShareLinks(context.Context) ([]client.ShareLinkInfo, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) RevokeShareLink(context.Context, logs.ID) error { return devicelayer.ErrOffline }
+
+func (offlineConn) CreateRequestLink(context.Context, logs.ID, []byte, []byte, []byte, []byte, []byte) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) ListRequestLinks(context.Context) ([]client.RequestLinkInfo, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) RequestInbox(context.Context, logs.ID) ([]byte, []client.RequestSubmission, error) {
+	return nil, nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) DeleteRequestSubmission(context.Context, logs.ID, uint32) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) RevokeRequestLink(context.Context, logs.ID) error { return devicelayer.ErrOffline }
+
+func (offlineConn) ListAgentRequests(context.Context) ([]sync.AgentListing, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) PutAgentDecision(context.Context, logs.ID, []byte) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) AgentBundle(context.Context, logs.ID) (*crypto.Bundle, error) {
+	return nil, devicelayer.ErrOffline
+}

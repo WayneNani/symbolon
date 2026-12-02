@@ -2,6 +2,7 @@ package vaultapp
 
 import (
 	"context"
+	"encoding/hex"
 
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
@@ -10,8 +11,8 @@ import (
 // Account maintenance of the app with the device layer shared with the CLI (internal/devicelayer, OI-73): removing a
 // device always rotates the account (05 §6) and re-anchors every vault and org log (03 AN-2), with the journal of the
 // rotation (RB-4) and the server-side revocation of the removed authority before the re-anchoring (RV-5, OI-140).
-// Every unlock also completes what an earlier run left: a journalled rotation, a pending rotation (AL-5) and pending
-// revocations.
+// Every unlock and sync also completes what an earlier run left: a journalled rotation, a pending rotation (AL-5),
+// pending revocations, sharing follow-ups (SH-9), org pins (PN-4) and org and vault anchors (AN-2, RV-2a; refresh).
 
 // RemovalPlan is what removing an authority does, shown in the confirmation (RemovalPlan in settings-types.ts).
 type RemovalPlan struct {
@@ -60,15 +61,41 @@ func (s *session) anchorVaults() []devicelayer.Vault {
 	return out
 }
 
-// anchorOrgs are the orgs of the directory's org records.
-func (s *session) anchorOrgs() []devicelayer.Org {
+// genesisLabel is the field of an org record with the org's genesis hash, which pins the org (02 PN-4, OI-83).
+const genesisLabel = "org-genesis"
+
+// anchorOrgs are the orgs of the directory's org records, with the genesis where the record keeps it (PN-4).
+func (s *session) anchorOrgs() []devicelayer.Org { return orgsIn(s.read(s.personal())) }
+
+// hashOf returns the hash in a field of a record, or nil (a record written before it carried the field).
+func (r dirRecord) hashOf(label string) *logs.Hash {
+	b, err := hex.DecodeString(r.fields[label])
+	if err != nil {
+		return nil
+	}
+	if len(b) != logs.HashSize {
+		return nil
+	}
+	h := logs.Hash(b)
+	return &h
+}
+
+// orgsIn are the orgs of the org records among the personal vault's items.
+func orgsIn(personal []*entry) []devicelayer.Org {
 	var out []devicelayer.Org
-	for _, r := range s.records(orgTag) {
+	for _, e := range personal {
+		if !hasTag(e.plain, orgTag) {
+			continue
+		}
+		r := dirRecord{name: e.plain.Title, fields: map[string]string{}}
+		for _, f := range e.plain.Fields {
+			r.fields[f.Label] = f.Value
+		}
 		id, ok := r.idOf(orgLabel)
 		if !ok {
 			continue
 		}
-		out = append(out, devicelayer.Org{ID: id, Name: r.name})
+		out = append(out, devicelayer.Org{ID: id, Name: r.name, Genesis: r.hashOf(genesisLabel)})
 	}
 	return out
 }

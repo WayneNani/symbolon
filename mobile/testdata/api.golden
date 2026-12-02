@@ -71,7 +71,7 @@ type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityA
 type PushConfig struct {Enabled bool; Origins string; Subscribed bool}
 type Setup struct {Kind string; KeyStore string; Code string}
 type StringList struct {}
-type SyncStatus struct {State string; LastSync string; Problem string; Device string; FailedVaults int; MaintenancePending bool}
+type SyncStatus struct {State string; LastSync string; Problem string; Device string; FailedVaults int; MaintenancePending bool; LocalCopy bool}
 type TotpCode struct {Code string; Period int64; ValidUntil int64}
 type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool}
 type VaultList struct {}

@@ -160,3 +160,33 @@ func TestRemoveDeviceFailures(t *testing.T) {
 	_, err = x.b.GetRemovalPlan(phone)
 	wantCode(t, err, CodeLocked)
 }
+
+// TestAnchorsFoundLater (03 AN-2, RV-2a; OI-73): a rotation whose re-anchoring never ran leaves the org log and the
+// secrets vault waiting for the own anchor; the next unlock's sync anchors the org log first, then the vault, and
+// every vault is usable again. A read-only device would leave them waiting.
+func TestAnchorsFoundLater(t *testing.T) {
+	w, x, v := secretsWorld(t)
+	x.app.mu.Lock()
+	s := x.app.s
+	out, err := s.d.RemoveAndRotate(logs.ReasonRemoval, s.eng.VaultLog(s.personal()), w.phone.d.Authority())
+	must(t, err)
+	must(t, s.layer().RotateUpload(w.ctx, out, w.phone.d.Authority()))
+	x.app.mu.Unlock()
+	if err := x.b.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	must(t, x.b.Unlock())
+	st, err := x.b.GetSyncStatus()
+	must(t, err)
+	if st.Problem != nil || len(st.FailedVaults) != 0 {
+		t.Fatalf("sync %+v", st)
+	}
+	if err := x.app.s.eng.VaultLog(v).Pending(); err != nil {
+		t.Fatalf("vault not anchored: %v", err)
+	}
+	for _, o := range x.app.s.anchorOrgs() {
+		if _, err := x.app.s.eng.SyncOrg(w.ctx, o.ID); err != nil {
+			t.Fatalf("org %s: %v", o.Name, err)
+		}
+	}
+}

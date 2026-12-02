@@ -47,9 +47,12 @@ type SyncStatus struct {
 	Device string `json:"device"`
 	// Vaults lists vaults that could not be synced (their ids); the others are usable.
 	FailedVaults []string `json:"failedVaults"`
-	// MaintenancePending is set when the account needs a step that this app leaves to the CLI (a pending
-	// rotation, OI-73).
+	// MaintenancePending is set when the account needs a step that this device cannot do now (a pending rotation,
+	// AL-5, on an unconfirmed, forked or offline device): another device or a later sync completes it.
 	MaintenancePending bool `json:"maintenancePending"`
+	// LocalCopy is set while the app reads this device's own validated copy because the server was unreachable or
+	// served a fork at unlock (07 CS-18): nothing is written; every sync tries the server again.
+	LocalCopy bool `json:"localCopy"`
 }
 
 // VaultSummary is one vault of the overview.

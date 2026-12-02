@@ -184,6 +184,7 @@ func (a *App) lockLocked() bool {
 	a.agentLockLocked()
 	a.browserLockLocked()
 	a.stopAutoTypeLocked(autotype.ReasonLocked)
+	a.s.flush()
 	a.s.wipe()
 	a.s = nil
 	return true
@@ -228,7 +229,8 @@ func (a *App) idleLock(gen uint64) {
 }
 
 // Unlock reads the platform secret from the key store (the store's own prompt is the user presence, KS-2), signs
-// in, checks the account log against the persisted high-water mark, restores the device and syncs.
+// in, checks the account log against the persisted high-water mark, restores the device and syncs. When the server
+// is unreachable or forks, it opens read-only on the device's own validated copies (07 CS-18).
 func (a *App) Unlock(ctx context.Context) error {
 	a.mu.Lock()
 	if a.s != nil {
@@ -266,9 +268,13 @@ func (a *App) unlockLocked(ctx context.Context) error {
 }
 
 // finishUnlock opens the device of rec with the platform secret ps (from the key store or the security key, 07
-// KS-10), keeps ps in the session until the lock (KS-5) and syncs; a.mu is held.
+// KS-10), keeps ps in the session until the lock (KS-5) and syncs; a.mu is held. A local session (the server is
+// unreachable or forks, 07 CS-18) reads its offline copy instead of syncing.
 func (a *App) finishUnlock(ctx context.Context, rec *record, ps crypto.Secret) error {
 	s, err := a.open(ctx, rec, ps)
+	if err == nil && s.local != nil {
+		err = a.readLocal(ctx, s)
+	}
 	if err != nil {
 		ps.Wipe()
 		return err
@@ -276,11 +282,15 @@ func (a *App) finishUnlock(ctx context.Context, rec *record, ps crypto.Secret) e
 	s.ps = ps
 	a.s = s
 	a.startIdle()
-	a.syncLocked(ctx)
+	if s.local == nil {
+		a.syncLocked(ctx)
+	}
 	return nil
 }
 
-// open restores the device of rec with the platform secret ps and opens its engine (no sync yet).
+// open restores the device of rec with the platform secret ps and opens its engine (no sync yet): on the served
+// account log after the check against the persisted mark (FR-2), or, when the server is unreachable or the served
+// log forks from this device's branch, read-only on the device's own copies (openLocal, 07 CS-18).
 func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session, error) {
 	k, err := account.DeviceKEK(ps, rec.Authority)
 	invariant(err) // the key store returns 32 bytes (unlockLocked)
@@ -290,18 +300,24 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	}
 	keys := authorityKeys(k, saved)
 	conn, err := a.cfg.Net.SignIn(ctx, rec.Server, rec.Account, rec.Authority, keys)
+	var l *logs.AccountLog
+	if err == nil {
+		l, err = devicelayer.FetchAccountLog(ctx, conn, rec.Account)
+	}
+	if unreachable(err) {
+		return a.openLocal(rec, ps, k, saved, err)
+	}
 	if err != nil {
 		return nil, err
 	}
-	l, err := fetchAccountLog(ctx, conn, rec.Account)
+	sk, st, err := a.state(k, rec)
 	if err != nil {
 		return nil, err
 	}
-	sk, err := sync.OpenStateKey(k, rec.Authority, rec.StateKey)
-	if err != nil {
-		return nil, fmt.Errorf("%w: state key", account.ErrSaved)
-	}
-	if err := a.checkMark(sk, rec.Authority, l); err != nil {
+	if err := devicelayer.CheckMark(st, l); err != nil {
+		if errors.Is(err, sync.ErrFork) {
+			return a.openLocal(rec, ps, k, saved, err) // FR-4: no writes; the own branch stays readable
+		}
 		return nil, err
 	}
 	// A rotation this device journalled (removing a device) whose upload broke off is resumed (05 §18 RB-4).
@@ -328,11 +344,25 @@ func (a *App) options(ps crypto.Secret, name string) account.Options {
 	return account.Options{Platform: ps, Storage: a.cfg.Storage, Name: name, Now: a.now}
 }
 
-// newSession opens the engine of a restored or just paired device.
+// newSession opens the engine of a restored or just paired device online: the engine records the server's answers
+// and keeps the offline copy beside the client state (devicelayer.OfflineCopy, 07 CS-18), flushed after every sync
+// and at the lock.
 func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn) (*session, error) {
+	c := devicelayer.NewOfflineCopy(a.syncStore(), sk, d.Authority())
+	s, err := a.sessionOver(rec, k, sk, d, conn, c.Transport(conn), c.Store(a.syncStore()))
+	if err != nil {
+		return nil, err
+	}
+	s.offline = c
+	return s, nil
+}
+
+// sessionOver opens the engine of a device over a transport and store.
+func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, t sync.Transport,
+	store sync.Store) (*session, error) {
 	saved := d.Saved()
-	g := &devicelayer.RelayGuard{Transport: conn}
-	eng, err := sync.Open(sync.Config{Transport: g, Store: a.syncStore(), StateKey: sk, Account: d,
+	g := &devicelayer.RelayGuard{Transport: t}
+	eng, err := sync.Open(sync.Config{Transport: g, Store: store, StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
 		Now: a.now})
 	if err != nil {
@@ -354,12 +384,17 @@ func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, co
 }
 
 // syncLocked syncs and records the outcome for getSyncStatus. A failed sync keeps the app unlocked with the state
-// validated so far (CS-10); the UI shows the problem.
+// validated so far (CS-10); the UI shows the problem. A local session tries to go online instead (07 CS-18).
 func (a *App) syncLocked(ctx context.Context) {
+	if a.s.local != nil {
+		a.reconnectLocked(ctx)
+		return
+	}
 	failed, err := a.s.refresh(ctx)
 	if err == nil {
 		err = a.s.reanchorPending(ctx)
 	}
+	a.s.flush()
 	a.status.failed = failed
 	a.status.problem = err
 	if err == nil {
@@ -391,7 +426,7 @@ func (a *App) SyncStatus() (SyncStatus, error) {
 
 func (a *App) syncStatusLocked() SyncStatus {
 	st := SyncStatus{State: "ok", Device: string(a.s.d.Status()), FailedVaults: []string{},
-		MaintenancePending: a.s.d.Log().PendingRotation()}
+		MaintenancePending: a.s.d.Log().PendingRotation(), LocalCopy: a.s.local != nil}
 	if !a.status.last.IsZero() {
 		st.LastSync = ptr(iso(a.status.last))
 	}

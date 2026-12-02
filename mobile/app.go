@@ -89,7 +89,8 @@ func (x *App) Setup() (*Setup, error) {
 func (x *App) LockState() string { return x.a.LockState() }
 
 // Unlock reads the platform secret (the KeyStore asks the user), signs in, checks the account log against the
-// persisted high-water mark and syncs (07 KS-2). It needs the server (OI-74).
+// persisted high-water mark and syncs (07 KS-2). When the server is unreachable or serves a fork, it opens read-only
+// on the device's own validated copy (07 CS-18, SyncStatus.LocalCopy); the next sync tries the server again.
 func (x *App) Unlock() error { return x.b.Unlock() }
 
 // Lock drops every key and decrypted value and clears a copied value (07 KS-5).

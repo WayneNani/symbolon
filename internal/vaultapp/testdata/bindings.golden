@@ -148,7 +148,7 @@ ShareLinkView {id: string, state: string, createdAt: string, expiresAt: string, 
 SharingState {kind: string, members,omitempty: *number}
 SubmissionField {name: string, concealed: bool, value: *string}
 SubmissionView {seq: number, receivedAt: string, duplicateOf: *number, damaged: bool, fields: []SubmissionField}
-SyncStatus {state: string, lastSync: *string, problem: *string, device: string, failedVaults: []string, maintenancePending: bool}
+SyncStatus {state: string, lastSync: *string, problem: *string, device: string, failedVaults: []string, maintenancePending: bool, localCopy: bool}
 TotpCode {code: string, period: number, validUntil: number}
 TotpView {issuer: *string, account: *string}
 TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}

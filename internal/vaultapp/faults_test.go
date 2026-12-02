@@ -270,6 +270,11 @@ func TestOfflineSyncStatus(t *testing.T) {
 	if st.State != "offline" || *st.Problem != "unavailable" {
 		t.Fatalf("status %+v", st)
 	}
+	// An unlocked device that loses the server stays on its session: it never falls back to the local copy
+	// (07 CS-18), so a network attacker cannot downgrade its view.
+	if st.LocalCopy || x.app.s.local != nil {
+		t.Fatal("an online session became local")
+	}
 	w.net.down = nil
 }
 
@@ -355,9 +360,6 @@ func TestHelpers(t *testing.T) {
 	}
 	if codeOf(errors.New("x")) != CodeUnknown || codeOf(sync.ErrRollback) != CodeIntegrity {
 		t.Fatal("codeOf")
-	}
-	if classify(logs.ErrRollback) == nil || !errors.Is(classify(logs.ErrFork), sync.ErrFork) {
-		t.Fatal("classify")
 	}
 	// Clipboard edge cases: an unreadable clipboard is left alone.
 	cb := &fakeClipboard{}

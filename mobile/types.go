@@ -27,13 +27,17 @@ type SyncStatus struct {
 	Device string
 	// FailedVaults counts the vaults that could not be synced; the others are usable.
 	FailedVaults int
-	// MaintenancePending is set when the account needs a step that only the CLI does (OI-73).
+	// MaintenancePending is set when the account needs a step that this device cannot do now (a pending rotation on
+	// an unconfirmed, forked or offline device); the app does every other maintenance step itself (OI-73).
 	MaintenancePending bool
+	// LocalCopy is set while the app reads this device's own validated copy because the server was unreachable or
+	// served a fork at unlock (07 CS-18): nothing is written; every sync tries the server again.
+	LocalCopy bool
 }
 
 func syncStatus(s vaultapp.SyncStatus) *SyncStatus {
 	return &SyncStatus{State: s.State, LastSync: deref(s.LastSync), Problem: deref(s.Problem), Device: s.Device,
-		FailedVaults: len(s.FailedVaults), MaintenancePending: s.MaintenancePending}
+		FailedVaults: len(s.FailedVaults), MaintenancePending: s.MaintenancePending, LocalCopy: s.LocalCopy}
 }
 
 // Vault is one vault of the overview.

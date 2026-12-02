@@ -230,6 +230,7 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 		return err
 	}
 	failed, err := s.refresh(ctx)
+	s.flush()
 	if err != nil {
 		return err
 	}

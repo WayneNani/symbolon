@@ -74,7 +74,10 @@ func (s *session) release(ctx context.Context, orgID string) (ReleaseResult, err
 		return ReleaseResult{}, CodeInvalid // the log changed since it was shown
 	}
 	pending := errors.Is(err, logs.ErrAnchorPending)
-	if err != nil && !pending {
+	if pending {
+		err = nil // released; the log still waits for an owner or admin that can anchor (AN-1)
+	}
+	if err != nil {
 		return ReleaseResult{}, err
 	}
 	delete(s.released, id)

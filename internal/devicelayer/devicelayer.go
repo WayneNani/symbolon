@@ -1,8 +1,11 @@
-// Package devicelayer is the account maintenance shared by the CLI and the desktop app (OI-73): the journal of a
-// rotation (05 §18 RB-4), uploading a rotation with the server-side revocation of the removed authorities (05 RV-5,
-// OI-140), completing a pending rotation (AL-5), the re-anchoring after the own rotation (03 AN-2) and the check that
-// an approval signs exactly the proposal the user saw (13 QU-4). The callers keep their device records, data
-// directories and messages; they hand this package their engine, device and a few functions (Session).
+// Package devicelayer is the account maintenance shared by the CLI and the desktop and Android apps (OI-73): the
+// journal of a rotation (05 §18 RB-4), uploading a rotation with the server-side revocation of the removed
+// authorities (05 RV-5, OI-140), completing a pending rotation (AL-5), the re-anchoring after the own rotation (03
+// AN-2) and of org logs and vaults that wait for it (RV-2a), the sharing follow-ups (05 SH-9), the org pins of a
+// device that joined without a handover (PN-4), the choice of the account log to restore from (FR-2, 07 CS-13), the
+// check that an approval signs exactly the proposal the user saw (13 QU-4) and the offline copy of the apps (07
+// CS-18). The callers keep their device records, data directories and messages; they hand this package their
+// engine, device and a few functions (Session).
 package devicelayer
 
 import (
@@ -21,18 +24,26 @@ type Vault struct {
 	Name string
 }
 
-// Org is an org log to re-anchor, with its local name.
+// Org is an org log to re-anchor or pin, with its local name and the genesis hash its record keeps (PN-4; nil for a
+// record written before records carried it).
 type Org struct {
-	ID   logs.ID
-	Name string
+	ID      logs.ID
+	Name    string
+	Genesis *logs.Hash
+}
+
+// Conn is the server connection of a device: the transport of the engine and the server-side revocation.
+type Conn interface {
+	sync.Transport
+	sync.RevocationTransport
 }
 
 // Session is an opened device as the maintenance needs it.
 type Session struct {
 	Eng *sync.Engine
 	D   *account.Device
-	// Conn revokes removed authorities at the server.
-	Conn sync.RevocationTransport
+	// Conn revokes removed authorities at the server and serves the raw org logs that ResumeOrgAnchors inspects.
+	Conn Conn
 	// Files is the data directory that keeps the journal.
 	Files sync.Store
 	// Seal seals an encoded account.Saved under KEK_dev for the journal (07 CS-12), as the device record.

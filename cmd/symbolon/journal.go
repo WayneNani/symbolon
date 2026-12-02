@@ -49,7 +49,7 @@ func (x *device) reanchorVaults() ([]devicelayer.Vault, error) {
 	return out, nil
 }
 
-// reanchorOrgs lists the orgs of the directory's org records.
+// reanchorOrgs lists the orgs of the directory's org records, with the genesis where the record keeps it (PN-4).
 func (x *device) reanchorOrgs() ([]devicelayer.Org, error) {
 	orgs, err := x.records(orgTag)
 	if err != nil {
@@ -61,7 +61,11 @@ func (x *device) reanchorOrgs() ([]devicelayer.Org, error) {
 		if !ok {
 			continue
 		}
-		out = append(out, devicelayer.Org{ID: org, Name: r.name})
+		o := devicelayer.Org{ID: org, Name: r.name}
+		if ref, ok := orgRef(r); ok {
+			o.Genesis = &ref.Genesis
+		}
+		out = append(out, o)
 	}
 	return out, nil
 }

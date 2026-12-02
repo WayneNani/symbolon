@@ -124,22 +124,9 @@ func openSession(ctx context.Context, e *env, own bool) (*device, error) {
 // is restored).
 func accountLogOf(ctx context.Context, conn Conn, acct logs.ID, st *sync.ClientState, own bool) (*logs.AccountLog,
 	bool, error) {
-	if own {
-		l, err := st.AccountCopy()
-		if err != nil {
-			return nil, false, err
-		}
-		if l != nil {
-			return l, true, nil
-		}
-	}
-	l, err := fetchAccountLog(ctx, conn, acct)
-	if err != nil {
-		return nil, false, err
-	}
-	err = checkMark(st, l)
+	l, onCopy, err := devicelayer.AccountLog(ctx, conn, acct, st, own)
 	if !errors.Is(err, sync.ErrFork) {
-		return l, false, err
+		return l, onCopy, err
 	}
 	if own {
 		return nil, false, fmt.Errorf("%w; this device keeps no copy of its own branch yet (its state was written by "+
@@ -162,30 +149,7 @@ func authorityKeys(k crypto.Secret, s *account.Saved) (*crypto.AuthorityKeys, er
 	return crypto.AuthorityKeysFromSeed(seed)
 }
 
-// fetchAccountLog fetches an account log from genesis and validates it (LV, AL).
-func fetchAccountLog(ctx context.Context, t sync.Transport, acct logs.ID) (*logs.AccountLog, error) {
-	raw, err := t.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: acct}, 0)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := decodeEntries(raw)
-	if err != nil {
-		return nil, err
-	}
-	return logs.ReplayAccount(acct, entries)
-}
-
-func decodeEntries(raw [][]byte) ([]*logs.Entry, error) {
-	out := make([]*logs.Entry, 0, len(raw))
-	for _, b := range raw {
-		en, err := logs.Decode(b)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, en)
-	}
-	return out, nil
-}
+func decodeEntries(raw [][]byte) ([]*logs.Entry, error) { return devicelayer.DecodeEntries(raw) }
 
 // loadState returns the persisted client state, or an empty one for a device that has not stored a state yet.
 func loadState(h *home, sk crypto.Secret, holder logs.ID) (*sync.ClientState, error) {
@@ -199,27 +163,8 @@ func loadState(h *home, sk crypto.Secret, holder logs.ID) (*sync.ClientState, er
 	return sync.OpenState(sk, holder, raw)
 }
 
-// checkMark compares a freshly validated account log with the high-water mark of the persisted client state.
-func checkMark(st *sync.ClientState, l *logs.AccountLog) error {
-	if st.Logs.Account.Hash == (logs.Hash{}) {
-		return nil
-	}
-	if err := l.Contains(st.Logs.Account); err != nil {
-		return classify(err)
-	}
-	return nil
-}
-
 // classify maps the freshness errors of core/logs to those of core/sync (both stay in the chain).
-func classify(err error) error {
-	if errors.Is(err, logs.ErrRollback) {
-		return fmt.Errorf("%w: %w", sync.ErrRollback, err)
-	}
-	if errors.Is(err, logs.ErrFork) {
-		return fmt.Errorf("%w: %w", sync.ErrFork, err)
-	}
-	return err
-}
+func classify(err error) error { return devicelayer.Classify(err) }
 
 // explainRestore turns "this device is not an active authority" into a readable error.
 func explainRestore(err error, l *logs.AccountLog, s *account.Saved) error {
@@ -305,30 +250,9 @@ func (x *device) refresh(ctx context.Context) error {
 	return x.save()
 }
 
-// pinOrgs pins the orgs of the directory that this holder has no pin for, from their records (PN-4, 07 §2): a device
-// that joined without a handover (recovery code with CF-5, emergency secret) holds no org pins, and org-owned vaults
-// and the re-anchoring after the recovery rotation need them (OI-83). A paired device holds them from the handover
-// (HO-3); one whose pairing broke off before the handover was merged (or that an older version paired by syncing
-// the vaults first) has none and gets them here, like a recovered device. An org pinned already keeps its pin.
-func (x *device) pinOrgs(ctx context.Context) error {
-	orgs, err := x.records(orgTag)
-	if err != nil {
-		return err
-	}
-	for _, r := range orgs {
-		ref, ok := orgRef(r)
-		if !ok {
-			continue
-		}
-		if _, pinned := x.eng.OrgPin(ref.Org); pinned {
-			continue
-		}
-		if err := x.eng.PinOrg(ctx, ref); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+// pinOrgs pins the orgs of the directory that this holder has no pin for, from their records (PN-4, OI-83;
+// devicelayer.Session.PinOrgs).
+func (x *device) pinOrgs(ctx context.Context) error { return x.layer().PinOrgs(ctx) }
 
 // syncOrgs is the pre-rotation sync of the org logs before the recovery rotation (05 §4 step 9, §6 step 1): the
 // position it validates is the one the re-anchoring compares with (03 AN-2, OI-83). A log the server no longer
@@ -354,88 +278,12 @@ func (x *device) syncOrgs(ctx context.Context) error {
 	return nil
 }
 
-// resumeSharing completes the follow-ups of interrupted sharing operations (TK envelopes, mirror changes; 05 SH-9) on a
-// device that may write. A follow-up that fails is kept for the next run and reported, not fatal.
-func (x *device) resumeSharing(ctx context.Context) {
-	if x.writable() != nil {
-		return
-	}
-	if len(x.eng.Outbox()) == 0 {
-		return
-	}
-	n, err := x.eng.Resume(ctx)
-	if n > 0 {
-		fmtNotice(x.e, fmt.Sprintf("completed %d pending sharing step(s) of an interrupted operation", n))
-	}
-	if err != nil {
-		fmtNotice(x.e, "pending sharing steps remain: "+describe(err))
-	}
-}
+// resumeSharing completes the follow-ups of interrupted sharing operations (05 SH-9; devicelayer).
+func (x *device) resumeSharing(ctx context.Context) { x.layer().ResumeSharing(ctx) }
 
-// resumeOrgAnchors completes an interrupted re-anchoring of org logs after this account rotated (03 AN-2, 05 §6
-// step 5): an org log that waits for an anchor (AN-1) because it holds an entry signed by a superseded identity of
-// the own account and none signed by the current one after it gets the anchor (AnchorOrg, which also refuses objects
-// of the superseded identity after the position validated before, ErrStaleIdentity). Logs that wait for another
-// account's anchor are left alone, a member that is no admin cannot anchor, and failures are reported, not fatal.
-func (x *device) resumeOrgAnchors(ctx context.Context) {
-	if x.writable() != nil {
-		return
-	}
-	orgs, err := x.records(orgTag)
-	if err != nil {
-		return
-	}
-	for _, r := range orgs {
-		org, ok := idField(r, orgLabel)
-		if !ok {
-			continue
-		}
-		if _, err := x.eng.SyncOrg(ctx, org); !errors.Is(err, logs.ErrAnchorPending) {
-			continue
-		}
-		if !x.ownAnchorPending(ctx, logs.LogID{Kind: logs.KindOrg, ID: org}) {
-			continue
-		}
-		err := x.eng.AnchorOrg(ctx, x.d, org)
-		if err != nil && !errors.Is(err, logs.ErrUnauthorised) {
-			fmtNotice(x.e, fmt.Sprintf("org %s: re-anchoring failed: %s", r.name, describe(err)))
-		}
-	}
-}
-
-// ownAnchorPending reports whether a served log has an entry signed by a superseded identity of the own account
-// with no entry signed by the current identity after it (the own anchor is missing). It only selects logs to
-// re-anchor; AnchorOrg validates everything.
-func (x *device) ownAnchorPending(ctx context.Context, id logs.LogID) bool {
-	raw, err := x.conn.GetLog(ctx, id, 0)
-	if err != nil {
-		return false
-	}
-	entries, err := decodeEntries(raw)
-	if err != nil {
-		return false
-	}
-	l := x.d.Log()
-	cur := l.Epoch()
-	old := map[crypto.Kid]bool{}
-	for _, ep := range l.Epochs() {
-		if ep.Epoch < cur.Epoch {
-			old[ep.Identity.Kid()] = true
-		}
-	}
-	pending := false
-	for _, en := range entries {
-		for _, s := range en.Sigs {
-			if old[s.Kid] {
-				pending = true
-			}
-			if s.Kid == cur.Identity.Kid() {
-				pending = false
-			}
-		}
-	}
-	return pending
-}
+// resumeOrgAnchors completes an interrupted re-anchoring of org logs after this account rotated (03 AN-2;
+// devicelayer).
+func (x *device) resumeOrgAnchors(ctx context.Context) { x.layer().ResumeOrgAnchors(ctx) }
 
 // refreshShared syncs the vaults shared with the account (05 §8). A vault that fails validation is reported and
 // skipped, so that one shared vault cannot stop the use of the others; its error is shown on every run.
@@ -526,8 +374,5 @@ func waitFor(ctx context.Context, e *env, timeout time.Duration, fn func() (bool
 // anchorVault re-anchors a vault whose log or heads wait for an anchor of the own account (AN-1), found by a sync
 // after the account rotated. Only a writable device writes; others report the pending anchor.
 func (x *device) anchorVault(ctx context.Context, vault logs.ID) error {
-	if err := x.writable(); err != nil {
-		return fmt.Errorf("%w (another device must re-anchor it)", logs.ErrAnchorPending)
-	}
-	return x.layer().ReanchorVault(ctx, vault)
+	return x.layer().AnchorVault(ctx, vault)
 }

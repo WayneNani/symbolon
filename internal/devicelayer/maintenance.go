@@ -1,0 +1,191 @@
+package devicelayer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+// The follow-ups every sync of an opened device runs (OI-73): the sharing steps an interrupted operation left
+// (05 SH-9), the org pins of a device that joined without a handover (PN-4, OI-83), the org anchors an interrupted
+// re-anchoring left (03 AN-2, RV-2a) and the anchor of a vault that waits for the own account (AN-1).
+
+// ResumeSharing completes the follow-ups of interrupted sharing operations (TK envelopes, mirror changes; 05 SH-9)
+// on a device that may write. A follow-up that fails is kept for the next run and reported, not fatal.
+func (s *Session) ResumeSharing(ctx context.Context) {
+	if s.Writable() != nil {
+		return
+	}
+	if len(s.Eng.Outbox()) == 0 {
+		return
+	}
+	n, err := s.Eng.Resume(ctx)
+	if n > 0 {
+		s.Notice(fmt.Sprintf("completed %d pending sharing step(s) of an interrupted operation", n))
+	}
+	if err != nil {
+		s.Notice("pending sharing steps remain: " + s.Describe(err))
+	}
+}
+
+// PinOrgs pins the orgs of the directory that this holder has no pin for, from their records (PN-4, 07 §2): a device
+// that joined without a handover (recovery code with CF-5, emergency secret) holds no org pins, and org-owned vaults
+// and the re-anchoring after the recovery rotation need them (OI-83). A paired device holds them from the handover
+// (HO-3); one whose pairing broke off before the handover was merged (or that an older version paired by syncing
+// the vaults first) has none and gets them here, like a recovered device. An org pinned already keeps its pin; a
+// record without the genesis (written before records carried it) is skipped.
+func (s *Session) PinOrgs(ctx context.Context) error {
+	orgs, err := s.Orgs()
+	if err != nil {
+		return err
+	}
+	for _, o := range orgs {
+		if o.Genesis == nil {
+			continue
+		}
+		if _, pinned := s.Eng.OrgPin(o.ID); pinned {
+			continue
+		}
+		if err := s.Eng.PinOrg(ctx, logs.OrgRef{Org: o.ID, Genesis: *o.Genesis}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ResumeOrgAnchors completes an interrupted re-anchoring of org logs after this account rotated (03 AN-2, 05 §6
+// step 5): an org log that waits for an anchor (AN-1) because it holds an entry signed by a superseded identity of
+// the own account and none signed by the current one after it gets the anchor (AnchorOrg, which also refuses objects
+// of the superseded identity after the position validated before, ErrStaleIdentity). Logs that wait for another
+// account's anchor are left alone, a member that is no admin cannot anchor, and failures are reported, not fatal.
+// Org logs come before vaults: an org-owned vault validates only against an org log that does not wait for the own
+// anchor (VL-7, AN-1).
+func (s *Session) ResumeOrgAnchors(ctx context.Context) {
+	if s.Writable() != nil {
+		return
+	}
+	orgs, err := s.Orgs()
+	if err != nil {
+		return
+	}
+	for _, o := range orgs {
+		if _, err := s.Eng.SyncOrg(ctx, o.ID); !errors.Is(err, logs.ErrAnchorPending) {
+			continue
+		}
+		if !s.ownAnchorPending(ctx, logs.LogID{Kind: logs.KindOrg, ID: o.ID}) {
+			continue
+		}
+		err := s.Eng.AnchorOrg(ctx, s.D, o.ID)
+		if err != nil && !errors.Is(err, logs.ErrUnauthorised) {
+			s.Notice(fmt.Sprintf("org %s: re-anchoring failed: %s", o.Name, s.Describe(err)))
+		}
+	}
+}
+
+// ownAnchorPending reports whether a served log has an entry signed by a superseded identity of the own account
+// with no entry signed by the current identity after it (the own anchor is missing). It only selects logs to
+// re-anchor; AnchorOrg validates everything.
+func (s *Session) ownAnchorPending(ctx context.Context, id logs.LogID) bool {
+	raw, err := s.Conn.GetLog(ctx, id, 0)
+	if err != nil {
+		return false
+	}
+	entries, err := DecodeEntries(raw)
+	if err != nil {
+		return false
+	}
+	l := s.D.Log()
+	cur := l.Epoch()
+	old := map[crypto.Kid]bool{}
+	for _, ep := range l.Epochs() {
+		if ep.Epoch < cur.Epoch {
+			old[ep.Identity.Kid()] = true
+		}
+	}
+	pending := false
+	for _, en := range entries {
+		for _, sig := range en.Sigs {
+			if old[sig.Kid] {
+				pending = true
+			}
+			if sig.Kid == cur.Identity.Kid() {
+				pending = false
+			}
+		}
+	}
+	return pending
+}
+
+// AnchorVault re-anchors a vault whose log or heads wait for an anchor of the own account (AN-1), found by a sync
+// after the account rotated (ReanchorVault). Only a writable device writes; others get logs.ErrAnchorPending (another
+// device must re-anchor it).
+func (s *Session) AnchorVault(ctx context.Context, vault logs.ID) error {
+	if err := s.Writable(); err != nil {
+		return fmt.Errorf("%w (another device must re-anchor it)", logs.ErrAnchorPending)
+	}
+	return s.ReanchorVault(ctx, vault)
+}
+
+// FetchAccountLog fetches an account log from genesis and validates it (LV, AL).
+func FetchAccountLog(ctx context.Context, t sync.Transport, acct logs.ID) (*logs.AccountLog, error) {
+	raw, err := t.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: acct}, 0)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := DecodeEntries(raw)
+	if err != nil {
+		return nil, err
+	}
+	return logs.ReplayAccount(acct, entries)
+}
+
+// CheckMark compares a freshly validated account log with the high-water mark of the persisted client state (FR-2,
+// CS-10): a log that does not contain it is a rollback or a fork (sync.ErrRollback, sync.ErrFork), found before
+// anything is restored. A state without a mark accepts any log.
+func CheckMark(st *sync.ClientState, l *logs.AccountLog) error {
+	if st.Logs.Account.Hash == (logs.Hash{}) {
+		return nil
+	}
+	if err := l.Contains(st.Logs.Account); err != nil {
+		return Classify(err)
+	}
+	return nil
+}
+
+// Classify maps the freshness errors of core/logs to those of core/sync (both stay in the chain); other errors pass
+// unchanged.
+func Classify(err error) error {
+	if errors.Is(err, logs.ErrRollback) {
+		return fmt.Errorf("%w: %w", sync.ErrRollback, err)
+	}
+	if errors.Is(err, logs.ErrFork) {
+		return fmt.Errorf("%w: %w", sync.ErrFork, err)
+	}
+	return err
+}
+
+// AccountLog returns the account log to restore a device from: with own and a copy in the state, the copy of the
+// device's own branch (07 CS-13, validated by ClientState.AccountCopy), reported by onCopy; otherwise the served log,
+// which must hold the persisted high-water mark (CheckMark: sync.ErrRollback or sync.ErrFork otherwise). A state
+// without a copy (written by an older version, or a log beyond sync.MaxAccountCopy) falls back to the served log.
+func AccountLog(ctx context.Context, t sync.Transport, acct logs.ID, st *sync.ClientState, own bool) (
+	l *logs.AccountLog, onCopy bool, err error) {
+	if own {
+		l, err := st.AccountCopy()
+		if err != nil {
+			return nil, false, err
+		}
+		if l != nil {
+			return l, true, nil
+		}
+	}
+	l, err = FetchAccountLog(ctx, t, acct)
+	if err != nil {
+		return nil, false, err
+	}
+	return l, false, CheckMark(st, l)
+}

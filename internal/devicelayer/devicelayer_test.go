@@ -67,6 +67,13 @@ func (f *faulty) GetVaultEnvelopes(ctx context.Context, v logs.ID, after uint64)
 	return f.Transport.GetVaultEnvelopes(ctx, v, after)
 }
 
+func (f *faulty) PutVaultEnvelope(ctx context.Context, v, a logs.ID, seq uint64, p []byte) (uint64, error) {
+	if err := f.err("PutVaultEnvelope"); err != nil {
+		return 0, err
+	}
+	return f.Transport.PutVaultEnvelope(ctx, v, a, seq, p)
+}
+
 func (f *faulty) RevokeAuthority(_ context.Context, id logs.ID) error {
 	if err := f.err("RevokeAuthority"); err != nil {
 		return err
@@ -120,6 +127,10 @@ type world struct {
 	shared  logs.ID
 	org     logs.ID
 	codes   []string
+	bob     logs.ID // the account that shares w.shared, admin of bobOrg
+	bobOrg  logs.ID // bob's org, of which the account is a member
+	bobD    *account.Device
+	bobEng  *sync.Engine
 }
 
 func (w *world) clock() uint64 { w.now++; return w.now }
@@ -139,6 +150,16 @@ func (w *world) open(d *account.Device) *sync.Engine {
 		Status: sync.StatusConfirmed, Now: w.clock})
 	must(w.t, err)
 	return e
+}
+
+// reopen opens the device's engine again over its stored client state, as a new process does.
+func (w *world) reopen() {
+	w.t.Helper()
+	e, err := sync.Open(sync.Config{Transport: w.tr, Store: w.estore, StateKey: bytes.Repeat([]byte{0x17}, 32),
+		Account: w.d, Holder: w.d.Authority(), Server: "https://vault.example.org", Joined: sync.JoinedGenesis,
+		Status: sync.StatusConfirmed, Now: w.clock})
+	must(w.t, err)
+	w.eng = e
 }
 
 func newWorld(t *testing.T) *world {
@@ -193,6 +214,7 @@ func newWorld(t *testing.T) *world {
 	_, err = w.eng.SyncVault(w.ctx, w.shared)
 	must(t, err)
 	w.put(w.shared, "geteilt")
+	w.bob, w.bobOrg, w.bobD, w.bobEng = bd.Log().Account(), ref2.Org, bd, be
 	return w
 }
 

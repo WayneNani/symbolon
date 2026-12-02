@@ -117,7 +117,7 @@ func (v *Verifier) times(iss *Issuer, claims map[string]json.RawMessage) (time.T
 
 // unix returns t in Unix seconds, 0 for a time before 1970.
 func unix(t time.Time) uint64 {
-	return uint64(max(t.Unix(), 0)) //nolint:gosec // G115: not negative
+	return uint64(max(t.Unix(), 0))
 }
 
 // ClaimText returns the text a claim pattern is matched against (BR-14): a string's value, an integer's digits,

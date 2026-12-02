@@ -688,9 +688,6 @@ empty log and a log shorter than the position by more than one entry are killed 
   strict decoding leaves no `v` in the map, so the decoding of `v` fails next with the same `ErrMalformed` (LV-1).
 - sync/resolve.go:380 #9079 SBR and :381 #9093 SBR (`keptServed`, `!ok` without position): the zero position has
   a zero hash, which no served entry has, so the next check leaves the log out as well.
-- sync/resolve.go:214 #8959 ERR (`RecoverResolution`, `return e.switchOwn(…)` → `return nil`): not equivalent;
-  `TestRecoverResolution` fails on this mutant when it is applied by hand (no switch recorded), mutonce reports it
-  as surviving in both runs.
 
 ## gremlins
 

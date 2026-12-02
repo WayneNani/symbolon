@@ -274,6 +274,13 @@ func TestRecoverResolution(t *testing.T) {
 	other := out.Account[0].WithSigs(nil)
 	other.Time++
 	want(t, y.e.RecoverResolution(w.ctx, []*logs.Entry{other}), sync.ErrInvalid)
+	// The switch's account sync fails: the error comes back and the state write records nothing.
+	f := y.withFaults(failOn("GetLog"))
+	want(t, y.e.RecoverResolution(w.ctx, out.Account), errBoom)
+	if st := y.e.State(); len(st.Switches) != 0 || st.Kept == nil {
+		t.Fatal("a failed recovery recorded the switch")
+	}
+	f.hook = func(string, logs.ID) error { return nil }
 	genesis, _ := y.d.Log().Entry(0) // the resolve-fork need not come first
 	ok(t, y.e.RecoverResolution(w.ctx, append([]*logs.Entry{genesis}, out.Account...)))
 	st := y.e.State()

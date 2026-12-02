@@ -24,6 +24,7 @@
  *   server origin, the account handle and a device name, and shows the pairing code the backend returns.
  */
 
+import type { AccountBackend } from './account-types';
 import type { BrowserBackend } from './browser-types';
 import type { AutoTypeBackend } from './autotype-types';
 import type { IconBackend } from './icon-types';
@@ -519,6 +520,8 @@ export interface VaultBackend {
   readonly agents?: AgentBackend | undefined;
   /** Auto-Type into other programs (autotype-types.ts, spec/25). Optional like `ssh`. */
   readonly autoType?: AutoTypeBackend | undefined;
+  /** Account maintenance: new recovery codes (OI-75). */
+  readonly account?: AccountBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */

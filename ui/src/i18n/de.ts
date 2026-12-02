@@ -1,3 +1,4 @@
+import { deAccount } from './de-account';
 import { deAgents } from './de-agents';
 import { deAutoType } from './de-autotype';
 import { deBrowser } from './de-browser';
@@ -19,6 +20,7 @@ export const de = {
   ...deSettings,
   ...deAgents,
   ...deAutoType,
+  ...deAccount,
 
   'app.preview': 'Vorschau mit Beispieldaten – nicht für echte Geheimnisse',
   'app.loading': 'Wird geladen …',

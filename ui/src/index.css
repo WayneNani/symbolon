@@ -125,3 +125,29 @@
     outline-offset: 2px;
   }
 }
+
+/* Printing the recovery sheet (OI-75, RecoverySheetView): only the element marked data-print-sheet is printed, in
+   black on white, outside the dialog's scroll box. */
+@media print {
+  #root {
+    display: none;
+  }
+  body * {
+    visibility: hidden;
+  }
+  [data-print-sheet],
+  [data-print-sheet] * {
+    visibility: visible;
+    color: #000;
+  }
+  [role='dialog'],
+  [role='dialog'] * {
+    position: static !important;
+    transform: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+}

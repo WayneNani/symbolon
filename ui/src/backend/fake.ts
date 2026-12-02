@@ -1,3 +1,4 @@
+import { FakeAccount } from './fake-account';
 import { FakeBrowser } from './fake-browser';
 import { FakeAutoType } from './fake-autotype';
 import { FakeIcons } from './fake-icons';
@@ -81,6 +82,8 @@ export interface FakeOptions {
   agents?: AgentApproval[] | false;
   /** Auto-Type (AutoTypeBackend, spec/25), switched off; false leaves it out, a reason makes it unavailable. Default true. */
   autoType?: boolean | AutoTypeReason;
+  /** Account maintenance (AccountBackend); false leaves it out. Default true. */
+  account?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -125,6 +128,8 @@ export class FakeBackend implements VaultBackend {
   readonly agents: FakeAgents | undefined;
   /** Auto-Type, off, unless the options leave it out. */
   readonly autoType: FakeAutoType | undefined;
+  /** Account maintenance, unless the options leave it out. */
+  readonly account: FakeAccount | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -196,6 +201,8 @@ export class FakeBackend implements VaultBackend {
               this.data.security.devices = this.data.security.devices.filter((d) => d.id !== deviceId);
             },
           );
+    this.account =
+      options.account === false ? undefined : new FakeAccount(() => this.state === 'locked', this.data.security.recoveryCodes);
     this.links =
       options.links === false
         ? undefined

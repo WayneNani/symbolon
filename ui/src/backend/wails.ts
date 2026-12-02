@@ -1,4 +1,5 @@
 import methods from './desktop-methods.json';
+import { WailsAccount } from './wails-account';
 import { WailsAdmin } from './wails-admin';
 import { WailsBrowser } from './wails-browser';
 import { WailsAutoType } from './wails-autotype';
@@ -94,6 +95,8 @@ export class WailsBackend implements VaultBackend {
   readonly agents: WailsAgents;
   /** Auto-Type (spec/25). */
   readonly autoType: WailsAutoType;
+  /** Account maintenance (OI-75). */
+  readonly account: WailsAccount;
 
   constructor(
     private readonly bound: Bound,
@@ -112,6 +115,7 @@ export class WailsBackend implements VaultBackend {
     this.securityKey = new WailsSecurityKey((method, ...args) => this.call(method, ...args));
     this.agents = new WailsAgents((method, ...args) => this.call(method, ...args));
     this.autoType = new WailsAutoType((method, ...args) => this.call(method, ...args));
+    this.account = new WailsAccount((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

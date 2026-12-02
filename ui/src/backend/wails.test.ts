@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import methods from './desktop-methods.json';
+import type { AccountBackend } from './account-types';
 import type { AgentBackend } from './agent-types';
 import type { BrowserBackend } from './browser-types';
 import type { AutoTypeBackend } from './autotype-types';
@@ -153,14 +154,28 @@ const autoTypeCases: [keyof AutoTypeBackend, string, unknown[]][] = [
   ['cancel', 'CancelAutoType', []],
 ];
 
+/** The AccountBackend methods (OI-75). */
+const accountCases: [keyof AccountBackend, string, unknown[]][] = [
+  ['newRecoveryCodes', 'NewRecoveryCodes', []],
+  ['confirmRecoveryCodes', 'ConfirmRecoveryCodes', ['c']],
+  ['discardRecoveryCodes', 'DiscardRecoveryCodes', []],
+];
+
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases].flatMap((list) =>
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
 describe('WailsBackend', () => {
   it('covers exactly the Go binding surface', () => {
     expect([...surface].sort()).toEqual([...DESKTOP_METHODS].sort());
+  });
+
+  it.each(accountCases)('account.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const account = new WailsBackend(bound, noEvents).account as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(account[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
   });
 
   it.each(agentCases)('agents.%s calls %s with its arguments', async (method, goName, args) => {

@@ -13,7 +13,7 @@ export const deSettings = {
   'settings.breach.unavailable': 'Diese Version bringt keine Leak-Prüfung mit.',
   'settings.notifications': 'Die Desktop-App bekommt keine Benachrichtigungen; sie synchronisiert beim Entsperren und bei Benutzung.',
   'settings.devices': 'Geräte',
-  'settings.devices.hint': 'Ein entferntes Gerät verliert sofort den Zugang; dabei bekommt das Konto neue Schlüssel. Neue Wiederherstellungscodes legt vorerst die CLI an.',
+  'settings.devices.hint': 'Ein entferntes Gerät verliert sofort den Zugang; dabei bekommt das Konto neue Schlüssel.',
   'settings.devices.current': 'dieses Gerät',
   'settings.devices.remove': 'Entfernen',
   'settings.devices.removeLabel': '{name} entfernen',

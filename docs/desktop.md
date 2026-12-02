@@ -215,7 +215,17 @@ Unter „Geräte“ entfernt die App ein anderes Gerät des Kontos (wie `symbolo
 Tresore einen neuen Schlüssel bekommen oder neu verankert werden und wie viele Einträge das Gerät lesen konnte, und
 dreht nach der Bestätigung die Kontoschlüssel, sperrt das Gerät beim Server und verankert alle Tresore und
 Org-Logs neu. Bricht der Upload ab, sperrt sich die App; das nächste Entsperren schließt die Rotation aus dem Journal
-ab. Neue Wiederherstellungscodes kann noch keiner der Clients anlegen, auch die CLI nicht (OI-75).
+ab.
+
+Unter „Wiederherstellungscodes“ legt die App einen neuen Satz an (wie `symbolon recovery-codes new`). Nach der
+Rückfrage zeigt sie das Blatt einmal: acht Codes, Server, Konto, Konto-Fingerabdruck und die RP-ID der Passkeys;
+„Drucken“ druckt nur das Blatt (im Druckdialog auch als PDF). Gespeichert wird erst, wenn du einen der Codes wieder
+eintippst; dann entfernt die App die alten Codes, sperrt sie beim Server und dreht die Kontoschlüssel (ohne alte
+Codes kommen die neuen nur dazu). Bis dahin existiert der Satz nur im Speicher: Abbrechen, Sperren und dreimal ein
+falscher Code verwerfen ihn, auf der Platte liegt nichts. Die Codes verlassen den Go-Teil genau einmal und zählen zum
+Limit für Geheimnisse (60 pro Minute, OI-78); ein eingeschleustes Skript in der Webview könnte einen Satz erzeugen und
+bestätigen, aber die Codes nicht hinausschicken (CSP, Nachrichtenfilter). Bricht der Upload ab, sperrt sich die App
+wie beim Entfernen eines Geräts.
 
 ## Verlauf (OI-61)
 
@@ -355,8 +365,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 ## Offene Punkte
 
 OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-75 (fehlende
-Bildschirme: Konto anlegen,
-Wiederherstellung, neue Wiederherstellungscodes, Warnungen), OI-76 (Pakete), OI-160
+Bildschirme: Konto anlegen, Wiederherstellung, Warnungen), OI-76 (Pakete), OI-160
 (Desktop-Binary im Release), OI-161 und OI-162 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux; macOS
 und Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),

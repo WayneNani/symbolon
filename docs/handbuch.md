@@ -77,8 +77,10 @@ Organisation, die dein Konto öffnen kann.
   Haustürschlüssel: ausgedruckt oder abgeschrieben, an zwei Orten, nicht als Foto im Handy, nicht in der Cloud.
 - Der Konto-Fingerabdruck auf dem Blatt ist zum Vergleichen da: Bei einer Wiederherstellung zeigt die CLI ihn vor der
   Code-Abfrage. Passt er nicht, ist es nicht dein Konto.
-- Ein benutzter Code wird nach der Bestätigung entfernt. **Neue Codes kann man noch nicht erzeugen** (weder CLI noch
-  App, OI-75). Ist ein Code verloren oder vielleicht gesehen, entferne ihn mit `symbolon devices rm <id>`.
+- Ein benutzter Code wird nach der Bestätigung entfernt. Einen neuen Satz erzeugst du mit
+  `symbolon recovery-codes new` oder in der Desktop-App unter Einstellungen → Wiederherstellungscodes; er ersetzt alle
+  aktiven Codes, sobald du einen neuen wieder eingetippt hast. Ist ein Code verloren oder vielleicht gesehen, erzeuge
+  einen neuen Satz (oder entferne nur diesen Code mit `symbolon devices rm <id>`).
 - Zusätzlich zum Blatt: regelmäßig einen verschlüsselten Export auf einen Offline-Datenträger
   ([Abschnitt 10](#10-import-und-export)).
 

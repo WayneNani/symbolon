@@ -40,6 +40,9 @@ func newIdPTeam(t *testing.T) *idpTeam {
 	ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "runbook"})
 	two, err := ph.eng.CreateOrg(ctx, ph.d)
 	must(t, err)
+	v2, err := ph.eng.CreateVault(ctx, ph.d, logs.VaultShared, &two.Org) // an org vault of another org
+	must(t, err)
+	ph.put(v2, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Plain", Tags: []string{vaultNameTag}})
 	ph.record(orgTag, "Team", orgLabel, ref.Org.String())
 	ph.record(orgTag, "Team again", orgLabel, ref.Org.String())
 	ph.record(orgTag, "Plain", orgLabel, two.Org.String())

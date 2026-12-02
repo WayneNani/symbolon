@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/importer"
@@ -353,4 +354,29 @@ func TestImportUnits(t *testing.T) {
 	if _, err := x.app.commitImport(x.w.ctx, s); err != CodeNotFound {
 		t.Fatal(err)
 	}
+}
+
+// TestImportLockDuringWorker: a lock while the worker runs discards its result.
+func TestImportLockDuringWorker(t *testing.T) {
+	_, x := paired(t)
+	x.importFile("x.csv", []byte("title\nx\n"))
+	_, err := x.b.ChooseImportFile()
+	must(t, err)
+	slow := filepath.Join(t.TempDir(), "worker")
+	must(t, os.WriteFile(slow, []byte("#!/bin/sh\nsleep 2\n"), 0o700)) //nolint:gosec // G306: an executable test script
+	x.app.cfg.ImportWorker = slow
+	go func() {
+		for {
+			x.app.mu.Lock()
+			running := x.app.imp != nil && x.app.imp.running
+			x.app.mu.Unlock()
+			if running {
+				x.app.Lock()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	_, err = x.b.ImportPreview(ImportRequest{Format: importer.FormatAuto, VaultID: x.personalID()})
+	wantCode(t, err, CodeLocked)
 }

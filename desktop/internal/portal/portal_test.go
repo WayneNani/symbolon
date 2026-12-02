@@ -30,7 +30,13 @@ func privateBus(t *testing.T) string {
 		}
 		t.Skip("dbus-daemon not installed")
 	}
-	dir := t.TempDir()
+	// A short directory: t.TempDir() carries the test's name, and with a long TMPDIR the bus socket's path passes the
+	// 108 bytes of sockaddr_un, so the daemon prints an address nobody can connect to.
+	dir, err := os.MkdirTemp("", "bus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	conf := filepath.Join(dir, "bus.conf")
 	err = os.WriteFile(conf, []byte(`<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">

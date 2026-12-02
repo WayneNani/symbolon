@@ -1,4 +1,4 @@
-import type { AdminBackend, ApprovalResult, OrgAdminView, OrgSummary } from './types';
+import type { AdminBackend, ApprovalResult, OrgAdminView, OrgSummary, ReleaseResult } from './types';
 
 type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
 
@@ -17,5 +17,8 @@ export class WailsAdmin implements AdminBackend {
   }
   withdrawProposal(orgId: string, proposalId: string, cancel: boolean): Promise<void> {
     return this.call('WithdrawProposal', orgId, proposalId, cancel);
+  }
+  releaseOrg(orgId: string): Promise<ReleaseResult> {
+    return this.call('ReleaseOrg', orgId);
   }
 }

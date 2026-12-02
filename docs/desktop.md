@@ -280,6 +280,12 @@ Zugestimmt wird nur einem Vorschlag, den die letzte Ansicht gezeigt hat, und nur
 Vorschlag ausliefert: Tauscht der Server die Änderung unter derselben Id aus, unterschreibt die App nichts
 (`integrity`). Vorschlagen, Aufnehmen, Entfernen und Offboarding bleiben bei der CLI (`symbolon org …`).
 
+Wartet das Org-Log auf die Verankerung eines Kontos, das nicht mehr Owner oder Admin ist (spec/03 AN-4, OI-272), ist
+die Organisation für alle blockiert. Die Ansicht zeigt sie trotzdem, mit dem Abschnitt „Wartet auf Verankerung“: die
+wartenden Einträge (Position, Typ, Konto) und „Freigeben“ mit derselben Rückfrage wie `symbolon org release`. Die App
+signiert die Freigabe nur auf der Position, die die Ansicht gezeigt hat; hat sich das Log inzwischen geändert, lehnt
+sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleiben bis zur Freigabe leer.
+
 ## Sicherheitsmodell
 
 - **Ein gebundenes Objekt**, `vaultapp.Bindings`, mit genau den Methoden des UI-Vertrags (Golden-Test). Keine Methode

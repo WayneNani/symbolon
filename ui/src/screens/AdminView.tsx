@@ -89,6 +89,7 @@ function OrgDetails({ admin, view, onChanged }: { admin: AdminBackend; view: Org
   const { t } = useI18n();
   return (
     <>
+      {view.waiting.length > 0 && <Waiting admin={admin} view={view} onChanged={onChanged} />}
       <PolicyCard view={view} />
       <Card title={t('admin.proposals')}>
         <Proposals admin={admin} orgId={view.org.id} proposals={view.proposals} onChanged={onChanged} />
@@ -115,6 +116,57 @@ function OrgDetails({ admin, view, onChanged }: { admin: AdminBackend; view: Org
         <Access access={view.access} />
       </Card>
     </>
+  );
+}
+
+/**
+ * A stuck org log (spec/03 AN-4): the entries it waits for and the release, after the CLI's question (`symbolon org
+ * release`). The backend signs only on the position this view showed.
+ */
+function Waiting({ admin, view, onChanged }: { admin: AdminBackend; view: OrgAdminView; onChanged: () => void }) {
+  const { t } = useI18n();
+  const notify = useToast();
+  const fail = useFailure();
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const names = [...new Set(view.waiting.map((w) => w.account))].join(', ');
+  const release = () => {
+    setConfirm({
+      title: t('admin.release.title', { names }),
+      body: t('admin.release.body', { names }),
+      confirm: t('admin.release'),
+      onConfirm: () => {
+        setConfirm(null);
+        admin.releaseOrg(view.org.id).then((r) => {
+          notify(t(r.stillWaiting ? 'admin.release.pending' : 'admin.release.done', { names: r.released.join(', ') }));
+          onChanged();
+        }, (error: unknown) => {
+          fail(error);
+          onChanged();
+        });
+      },
+    });
+  };
+  return (
+    <section aria-labelledby="waiting-heading" className="rounded-xl bg-warn-soft px-4 py-3.5 text-warn">
+      <h3 id="waiting-heading" className="m-0 mb-1 text-sm font-semibold">
+        {t('admin.waiting')}
+      </h3>
+      <p className="m-0 mb-2 text-sm">{t('admin.waiting.hint')}</p>
+      <ul className="m-0 mb-2 list-none p-0 text-sm">
+        {view.waiting.map((w) => (
+          <li key={w.seq}>{t('admin.waiting.entry', { seq: w.seq, type: w.type, account: w.account })}</li>
+        ))}
+      </ul>
+      <Button size="sm" onClick={release}>
+        {t('admin.release')}
+      </Button>
+      <ConfirmDialog
+        request={confirm}
+        onCancel={() => {
+          setConfirm(null);
+        }}
+      />
+    </section>
   );
 }
 

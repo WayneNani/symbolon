@@ -617,6 +617,24 @@ export interface OrgAdminView {
   invitations: InvitationView[];
   proposals: ProposalView[];
   access: VaultAccessView[];
+  /**
+   * Entries the org log waits for, signed by accounts that replaced their identity and are no longer owner or admin
+   * (spec/03 AN-4): the log is stuck for every member until releaseOrg. Proposals and invitations are empty then.
+   */
+  waiting: WaitingEntryView[];
+}
+
+/** An entry of a stuck org log; account is a name (display data). */
+export interface WaitingEntryView {
+  seq: number;
+  type: string;
+  account: string;
+}
+
+/** The outcome of a release: the accounts it accepted, and whether the log still waits for an owner or admin. */
+export interface ReleaseResult {
+  released: string[];
+  stillWaiting: boolean;
 }
 
 /** Result of an approval: appended once the threshold was reached (QR-6). */
@@ -636,6 +654,11 @@ export interface AdminBackend {
   approveProposal(orgId: string, proposalId: string): Promise<ApprovalResult>;
   /** Deletes a proposal from the relay; with cancel also appends an anchor so that it can never land (QR-7). */
   withdrawProposal(orgId: string, proposalId: string, cancel: boolean): Promise<void>;
+  /**
+   * Releases the accounts whose entries the last getOrgAdmin showed as waiting (AN-4), on the position shown; the UI
+   * asked first. Rejects "invalid" when the log changed since (load the view again) or the account may not release.
+   */
+  releaseOrg(orgId: string): Promise<ReleaseResult>;
 }
 
 export type BackendErrorCode =

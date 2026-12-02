@@ -6,6 +6,8 @@ import {
   type OrgAdminView,
   type OrgSummary,
   type PolicySettings,
+  type ReleaseResult,
+  type WaitingEntryView,
 } from './types';
 
 type AdminMethod = keyof AdminBackend;
@@ -118,6 +120,7 @@ export function sampleOrgs(now: number): OrgAdminView[] {
           approvedByMe: false,
         },
       ],
+      waiting: [],
       access: [
         {
           vaultId: 'infra',
@@ -139,6 +142,7 @@ export function sampleOrgs(now: number): OrgAdminView[] {
       ],
       invitations: [],
       proposals: [],
+      waiting: [],
       access: [],
     },
   ];
@@ -199,6 +203,26 @@ export class FakeAdmin implements AdminBackend {
       const org = this.org(orgId);
       this.withdrawn.push({ proposalId, cancel });
       org.proposals = org.proposals.filter((x) => x.id !== proposalId);
+    });
+  }
+
+  /** Test hook: the org log waits for these entries (AN-4). */
+  setWaiting(orgId: string, waiting: WaitingEntryView[]): void {
+    const org = this.org(orgId);
+    org.waiting = waiting;
+    org.proposals = [];
+    org.invitations = [];
+  }
+
+  releaseOrg(orgId: string): Promise<ReleaseResult> {
+    return this.call('releaseOrg', () => {
+      const org = this.org(orgId);
+      if (org.waiting.length === 0) {
+        throw new BackendError('not-found');
+      }
+      const released = [...new Set(org.waiting.map((w) => w.account))];
+      org.waiting = [];
+      return { released, stillWaiting: false };
     });
   }
 

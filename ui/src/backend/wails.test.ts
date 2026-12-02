@@ -106,6 +106,7 @@ const adminCases: [keyof AdminBackend, string, unknown[]][] = [
   ['getOrgAdmin', 'GetOrgAdmin', ['o']],
   ['approveProposal', 'ApproveProposal', ['o', 'p']],
   ['withdrawProposal', 'WithdrawProposal', ['o', 'p', true]],
+  ['releaseOrg', 'ReleaseOrg', ['o']],
 ];
 
 /** The LinksBackend methods (OI-170) and the arguments each one passes through. */

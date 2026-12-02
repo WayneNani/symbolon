@@ -161,6 +161,63 @@ describe('AdminView', () => {
     });
   });
 
+  it('releases a stuck org log after the question of the CLI (AN-4)', async () => {
+    const { user, backend } = await openAdmin({}, (b) => {
+      const admin = b.admin as FakeAdmin;
+      admin.setWaiting(sampleOrgs(0)[0]?.org.id ?? '', [
+        { seq: 7, type: 'set-role', account: 'Bob' },
+        { seq: 8, type: 'set-policy', account: 'Bob' },
+      ]);
+    });
+    const waiting = card('Wartet auf Verankerung');
+    expect(waiting.getByText('Eintrag 7: set-role von Bob')).toBeTruthy();
+    expect(card('Vorschläge').getByText(/keine/i)).toBeTruthy();
+    await expectAccessible();
+    await user.click(waiting.getByRole('button', { name: 'Freigeben' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bob freigeben?' });
+    expect(within(dialog).getByText(/ob sie diese Änderungen selbst gemacht haben/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    await user.click(waiting.getByRole('button', { name: 'Freigeben' }));
+    await confirmIn(user, 'Freigeben');
+    await waitFor(() => {
+      expect(toast()).toBe('Bob freigegeben.');
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Wartet auf Verankerung' })).toBeNull();
+    });
+    // A release that fails (the log changed) is reported and the view loads again.
+    const admin = backend.admin as FakeAdmin;
+    await expect(admin.releaseOrg(sampleOrgs(0)[0]?.org.id ?? '')).rejects.toThrow();
+  });
+
+  it('reports a release that still waits or fails', async () => {
+    const id = sampleOrgs(0)[0]?.org.id ?? '';
+    const { user, backend } = await openAdmin({}, (b) => {
+      (b.admin as FakeAdmin).setWaiting(id, [{ seq: 7, type: 'set-role', account: 'Bob' }]);
+    });
+    const admin = backend.admin as FakeAdmin;
+    const release = admin.releaseOrg.bind(admin);
+    admin.releaseOrg = (orgId) => release(orgId).then((r) => ({ ...r, stillWaiting: true }));
+    await user.click(card('Wartet auf Verankerung').getByRole('button', { name: 'Freigeben' }));
+    await confirmIn(user, 'Freigeben');
+    await waitFor(() => {
+      expect(toast()).toBe('Bob freigegeben; die Organisation wartet noch auf die Verankerung eines Owners oder Admins.');
+    });
+  });
+
+  it('reports a release the backend refuses', async () => {
+    const id = sampleOrgs(0)[0]?.org.id ?? '';
+    const { user, backend } = await openAdmin({}, (b) => {
+      (b.admin as FakeAdmin).setWaiting(id, [{ seq: 9, type: 'set-role', account: 'Carol' }]);
+    });
+    (backend.admin as FakeAdmin).setFailure('releaseOrg', 'invalid');
+    await user.click(card('Wartet auf Verankerung').getByRole('button', { name: 'Freigeben' }));
+    await confirmIn(user, 'Freigeben');
+    await waitFor(() => {
+      expect(toast()).toBe('Die Eingaben sind unvollständig oder ungültig.');
+    });
+  });
+
   it('is not offered without an admin backend', async () => {
     await renderApp({ admin: false });
     expect(screen.queryByRole('button', { name: 'Organisation' })).toBeNull();

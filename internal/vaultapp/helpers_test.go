@@ -154,6 +154,8 @@ type memNet struct {
 	// deleteErr fails the deletion of request submissions; revokeErr the revocation of authorities.
 	deleteErr, revokeErr error
 	revoked              []logs.ID
+	// onRevoke runs after an authority was revoked (the server goes down right after, say).
+	onRevoke func()
 	// appendFailAt > 0 fails the appendFailAt-th log append from now on (appends counts them).
 	appendFailAt, appends int
 	// hideLog makes the server refuse the account log of this account.
@@ -733,5 +735,8 @@ func (c *memConn) RevokeAuthority(_ context.Context, id logs.ID) error {
 		return c.n.revokeErr
 	}
 	c.n.revoked = append(c.n.revoked, id)
+	if c.n.onRevoke != nil {
+		c.n.onRevoke()
+	}
 	return nil
 }

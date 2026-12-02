@@ -80,11 +80,14 @@ type session struct {
 	breach   *health.Report // the report with the breach check, until the index changes
 	// shown holds, per org, the proposals the last admin view showed (their relay payloads): only those are approved.
 	shown map[logs.ID]map[logs.ID][]byte
+	// codes is an unsigned recovery-code set waiting for a code typed back (recovery.go); nil without one.
+	codes *pendingCodes
 }
 
 // wipe drops the key material that this package holds itself (07 KS-5); the rest becomes unreachable with the
 // session.
 func (s *session) wipe() {
+	s.dropCodes()
 	s.ps.Wipe()
 	s.kek.Wipe()
 	s.sk.Wipe()

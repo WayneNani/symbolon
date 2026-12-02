@@ -166,21 +166,7 @@ func (s *session) removeDevice(ctx context.Context, deviceID string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.layer().RotateUpload(ctx, out, a.ID); err != nil {
-		if j, _ := devicelayer.LoadJournal(s.app.files()); j != nil {
-			// The upload broke off: the device state here is ahead of the server. Lock, so that the next unlock
-			// restores from the server and the journal (RB-4).
-			s.app.lockLocked()
-			return CodeUnavailable
-		}
-		s.reanchor = true // uploaded; only the revocation is pending (retried by every sync)
-		return err
-	}
-	s.reanchor = true // until it succeeds, every sync tries again
-	if _, err := s.refresh(ctx); err != nil {
-		return err
-	}
-	return s.reanchorPending(ctx)
+	return s.rotatePublish(ctx, out, a.ID)
 }
 
 // GetRemovalPlan describes what removing a device (or passkey, or recovery code) does.
@@ -192,8 +178,6 @@ func (b *Bindings) GetRemovalPlan(deviceID string) (RemovalPlan, error) {
 // the app (the next unlock resumes the rotation).
 func (b *Bindings) RemoveDevice(deviceID string) error {
 	err := b.write(func(ctx context.Context, s *session) error { return s.removeDevice(ctx, deviceID) })
-	if b.app.LockState() == Locked {
-		b.app.cfg.OnLock(Locked)
-	}
+	b.notifyLock()
 	return err
 }

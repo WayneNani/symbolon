@@ -162,8 +162,13 @@ func (s *Session) ResumeRevocations(ctx context.Context) {
 }
 
 // emptyHead writes a head without item changes by the current identity (HD-8), which anchors the heads written
-// with a superseded identity (AN-1). A vault without heads needs none.
+// with a superseded identity (AN-1). A vault without heads needs none. Before, it compares the head chain with the
+// position validated before the rotation (05 §6 step 5, 03 AN-2): a head of a superseded identity of the own account
+// after it may be a forgery by the removed authority and is not anchored (logs.ErrStaleIdentity, staleErr).
 func (s *Session) emptyHead(ctx context.Context, vault logs.ID) error {
+	if err := s.Eng.StaleHeads(ctx, vault); err != nil {
+		return staleErr(vault, err)
+	}
 	if _, ok := s.Eng.VaultState(vault).Head(); !ok {
 		return nil
 	}
@@ -206,9 +211,14 @@ func (s *Session) SyncVault(ctx context.Context, vault logs.ID) error {
 // in every org log the account administers, then an anchor plus empty head in every secrets and shared vault. The
 // org logs come first: the entries of an org-owned vault reference positions of its org log (VL-7), which wait for
 // the org anchor (AN-1); a vault re-anchored before its org would not validate, also when a later run resumes an
-// interrupted re-anchoring (RV-2a).
+// interrupted re-anchoring (RV-2a). A personal vault whose head chain holds heads of the superseded identity after
+// the position validated before (logs.ErrStaleIdentity) is not anchored: that is shown, and the other logs are
+// re-anchored (05 §6 step 5: stop for that log); a later write of a device that adopted the rotation anchors it.
 func (s *Session) Reanchor(ctx context.Context) error {
-	if err := s.emptyHead(ctx, s.Personal()); err != nil {
+	switch err := s.emptyHead(ctx, s.Personal()); {
+	case errors.Is(err, logs.ErrStaleIdentity):
+		s.Notice("personal vault: " + s.Describe(err))
+	case err != nil:
 		return err
 	}
 	orgs, err := s.Orgs()

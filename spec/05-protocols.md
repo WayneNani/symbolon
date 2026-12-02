@@ -343,9 +343,9 @@ device keeps its accepted head and blobs, the part up to the mark is not accepte
 then anchors them on this device's next steps (§6 step 5: empty head in the personal vault, org anchors, vault
 rotations and empty heads), and the device writes at once. Heads or entries signed with the kept branch's identity
 that appear after the recorded positions are not anchored (AN-2: possible forgeries by a removed authority,
-`logs.ErrStaleIdentity` or `logs.ErrAnchorPending`); the resolution still completes, the CLI says so, and a later
-write of the account at a position after the rotation (a device that stayed on the kept branch) anchors them as for
-any rotation.
+`logs.ErrStaleIdentity` or `logs.ErrAnchorPending`); the resolution still completes and the re-anchoring shows
+them (§6 step 5), and a later write of the account at a position after the rotation (a device that stayed on the
+kept branch) anchors them as for any rotation. Until then the device keeps its accepted head and can read it.
 
 Crash between upload and state write (RB-4, OI-271): a process that dies after the resolution's account entries
 reached the server and before the state write that records the switch leaves a journal (§18) whose saved device
@@ -402,9 +402,12 @@ stopped; the device's user resolves it as in steps 2–4 if the account is an ad
 5. **Re-anchor (AN-2):** first, in every org log where the account is owner or admin, append `anchor` (the entries
    of org-owned vaults reference org-log positions, VL-7, which wait for that anchor, AN-1); then, in every vault
    where it is admin, append a vault `rotate` (new epoch and envelopes; a rotation by the new identity is also the
-   anchor); in every vault where it has write but not admin, write an empty head (HD-8). Before each, compare with `P`; on a
-   difference signed by the old identity, stop for that log and show it (`logs.ErrStaleIdentity`). `P` is the
-   device's persisted high-water mark per vault log and head chain: a sync never moves it past objects that wait
+   anchor); in every vault where it has write but not admin, and in the personal vault (whose log step 4 anchored),
+   write an empty head (HD-8). Before each, compare with `P`; on a difference signed by the old identity, stop for
+   that log and show it (`logs.ErrStaleIdentity`). In the personal vault the device then writes no empty head,
+   shows it and goes on with the other logs; those heads wait until a write of a device that adopted the rotation
+   anchors them (AN-1). `P` is the device's persisted high-water mark per vault log and head chain (for a head chain
+   the head mark of the device's own switch when that is later, §5): a sync never moves it past objects that wait
    for an anchor (AN-1), so it is the position validated before the rotation also when a re-anchoring is resumed
    after a restart (OI-37; the CLI checks vault-log entries with `logs.StaleSince` and heads by the epoch of their
    author position).

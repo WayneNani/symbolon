@@ -221,17 +221,23 @@ func newWorld(t *testing.T) *world {
 // put writes an item into a vault.
 func (w *world) put(vault logs.ID, title string) {
 	w.t.Helper()
+	w.putWith(w.eng, w.d, vault, title)
+}
+
+// putWith writes an item into a vault with the given engine and device.
+func (w *world) putWith(e *sync.Engine, d *account.Device, vault logs.ID, title string) {
+	w.t.Helper()
 	item := logs.NewID()
-	k := w.eng.VaultState(vault).NextRevisionKey(items.ID(item))
-	pos, epoch := w.eng.Position(vault)
-	tk, err := w.eng.Keys().TK(items.ID(vault), epoch)
+	k := e.VaultState(vault).NextRevisionKey(items.ID(item))
+	pos, epoch := e.Position(vault)
+	tk, err := e.Keys().TK(items.ID(vault), epoch)
 	must(w.t, err)
-	s, err := items.Seal(k, tk, w.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: w.eng.Author()},
+	s, err := items.Seal(k, tk, d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: e.Author()},
 		&items.Plain{Type: items.TypeNote, Title: title})
 	must(w.t, err)
-	step, err := w.eng.NextHead(vault, w.d.Identity(), []*items.Sealed{s})
+	step, err := e.NextHead(vault, d.Identity(), []*items.Sealed{s})
 	must(w.t, err)
-	_, err = w.eng.WriteHead(w.ctx, vault, step, []*items.Sealed{s})
+	_, err = e.WriteHead(w.ctx, vault, step, []*items.Sealed{s})
 	must(w.t, err)
 }
 
@@ -340,6 +346,10 @@ func TestRotateFailures(t *testing.T) {
 			s.Seal = func(b []byte) []byte {
 				w.tr.fail["PutHead"] = errInjected // set while the journal is written: the upload works, heads fail
 				return b
+			}
+			s.Orgs = func() ([]Org, error) { // the re-anchoring stops at the personal vault
+				w.t.Error("org logs re-anchored after the personal vault failed")
+				return nil, nil
 			}
 		}},
 	}
@@ -755,6 +765,40 @@ func TestReanchorPersonalPending(t *testing.T) {
 	must(t, s.ReanchorVault(w.ctx, w.personal()))
 	if _, err := w.eng.SyncVault(w.ctx, w.personal()); err != nil {
 		t.Fatalf("personal vault after re-anchoring: %v", err)
+	}
+}
+
+// TestReanchorPersonalStale (05 §6 step 5, 03 AN-2): a copy of the device writes in the personal vault after the
+// device's last sync and before its rotation. That head of the superseded identity follows the position validated
+// before the rotation and may be a forgery by the removed authority: the re-anchoring writes no empty head on it (one
+// on the accepted head would also collide with it), shows it and re-anchors the other logs.
+func TestReanchorPersonalStale(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	ghost, err := account.Restore(w.d.Log(), w.d.Saved(), w.opts())
+	must(t, err)
+	ge, err := sync.Open(sync.Config{Transport: w.srv.Session(ghost.Log().Account()), Store: sync.NewMemStore(),
+		StateKey: bytes.Repeat([]byte{0x19}, 32), Account: ghost, Holder: ghost.Authority(),
+		Server: "https://vault.example.org", Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: w.clock})
+	must(t, err)
+	must(t, ge.LoadIdentity(w.ctx, ghost))
+	_, err = ge.LoadVaultKeys(w.ctx, ghost, w.personal())
+	must(t, err)
+	_, err = ge.SyncVault(w.ctx, w.personal())
+	must(t, err)
+	w.putWith(ge, ghost, w.personal(), "late")
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id))
+	must(t, s.Reanchor(w.ctx))
+	if len(w.notices) != 1 || !strings.Contains(w.notices[0], "personal vault: described") ||
+		!strings.Contains(w.notices[0], "not re-anchored") {
+		t.Fatalf("notices %v", w.notices)
+	}
+	if raw, err := w.tr.GetHeads(w.ctx, w.personal(), 0); err != nil || len(raw) != 2 {
+		t.Fatalf("%d heads in the personal vault (%v)", len(raw), err)
+	}
+	if err := w.eng.VaultLog(w.secrets).Pending(); err != nil {
+		t.Fatalf("secrets vault not re-anchored: %v", err)
 	}
 }
 

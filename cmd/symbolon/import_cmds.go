@@ -7,20 +7,17 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
-	"github.com/WayneNani/symbolon/internal/sandbox"
+	"github.com/WayneNani/symbolon/internal/importworker"
 )
 
 // `symbolon import` (spec/11): the file is parsed by the sandboxed worker (import_worker.go); this process only
@@ -31,12 +28,6 @@ const importUsage = "import <file> [--format auto|kdbx|1pux|bitwarden|csv|cxf|pp
 
 // importBatch is the number of items written per head (04 SY-5: head records are at most 64 KiB).
 const importBatch = 100
-
-// workerLimits are the resource limits of the worker (IE-6).
-var workerLimits = sandbox.Limits{CPUSeconds: 120, Memory: 2 << 30, Files: 64}
-
-// confirmedCPU is the CPU limit after the user confirmed an expensive key derivation (IE-6).
-const confirmedCPU = 600
 
 // streamLimits bound what the parent accepts from the worker (IE-5).
 var streamLimits = importer.DefaultStreamLimits
@@ -142,8 +133,8 @@ func importFile(ctx context.Context, e *env, path string, f *importFlags, m map[
 		n, _ := io.ReadFull(in, head)
 		format = importer.Detect(head[:n])
 	}
-	req := workerRequest{V: 1, Format: format, Map: m, KDF: kdfOf(importer.DefaultKDFLimits), CPU: workerLimits.CPUSeconds,
-		Memory: workerLimits.Memory, Files: workerLimits.Files, KeyFile: kf != nil}
+	req := importworker.NewRequest(format)
+	req.Map, req.KeyFile = m, kf != nil
 	if format == importer.FormatKDBX {
 		if err := askPassword(e, &req, "KeePass password (empty for a key file only): "); err != nil {
 			return nil, "", err
@@ -168,9 +159,7 @@ func importFile(ctx context.Context, e *env, path string, f *importFlags, m map[
 			if err := confirmKDF(e, need.Cost, f.yes); err != nil {
 				return nil, "", err
 			}
-			req.KDF = kdfOf(req.KDF.limits().Allow(need.Cost))
-			req.CPU = confirmedCPU
-			req.Memory = workerLimits.Memory + need.Cost.Memory<<10
+			req.Allow(need.Cost)
 		default:
 			return nil, "", importError(format, sr.Err)
 		}
@@ -261,46 +250,17 @@ func runWorkerProcess(ctx context.Context, in, keyFile *os.File, req *workerRequ
 	if err != nil {
 		return nil, err
 	}
-	reqBytes, err := cbor.Marshal(req)
-	invariant(err)
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(2*req.CPU)*time.Second) //nolint:gosec // G115: seconds
-	defer cancel()
-	_, err = in.Seek(0, io.SeekStart)
-	invariant(err) // a regular file
-	pr, pw, err := os.Pipe()
-	invariant(err)
-	newCmd := func(ns bool) *exec.Cmd {
-		c := exec.CommandContext(ctx, exe, "import-worker")
-		c.Env = []string{envWorker + "=1", sandbox.EnvNamespaces + "=" + map[bool]string{true: "1", false: "0"}[ns]}
-		c.Stdin = bytes.NewReader(reqBytes)
-		c.Stdout = pw
-		c.Stderr = io.Discard // never shown: it could echo parts of the file
-		c.ExtraFiles = []*os.File{in}
-		if keyFile != nil {
-			c.ExtraFiles = append(c.ExtraFiles, keyFile)
-		}
-		return c
+	sr, err := importworker.Run(ctx, exe, in, keyFile, req, limits)
+	if errors.Is(err, importworker.ErrWorker) {
+		return nil, errWorker
 	}
-	cmd, _, err := sandbox.Start(newCmd)
-	_ = pw.Close()
-	if err != nil {
-		_ = pr.Close()
-		return nil, err
-	}
-	sr, readErr := importer.ReadStream(pr, limits)
-	_ = pr.Close()
-	if readErr != nil {
-		_ = cmd.Process.Kill()
-	}
-	return workerOutcome(sr, readErr, cmd.Wait())
+	return sr, err
 }
 
 // workerOutcome accepts the stream only if it was complete and valid and the worker exited with status 0.
 func workerOutcome(sr *importer.StreamResult, readErr, waitErr error) (*importer.StreamResult, error) {
-	if readErr != nil {
-		return nil, errWorker
-	}
-	if waitErr != nil {
+	sr, err := importworker.Outcome(sr, readErr, waitErr)
+	if err != nil {
 		return nil, errWorker
 	}
 	return sr, nil

@@ -321,18 +321,17 @@ func forkResolve(ctx context.Context, e *env, file string) error {
 }
 
 // afterResolution re-anchors after the resolution's rotation (AN-2). A device that switched was opened on its own
-// copy: it loads the personal vault's keys and heads first (the switch dropped its head state, FR-10) and the vaults
-// shared with the account. Heads that reached the server after PrepareResolution validated the kept branch are not
-// anchored by this device (05 §5, 03 AN-2: possible forgeries by a removed authority); the personal vault then waits
-// for a write of a device that stayed on the kept branch, and this device says so.
+// copy: it loads the personal vault's keys and heads first (the switch dropped the head state of vaults with own
+// heads of the abandoned branch, FR-10) and the vaults shared with the account. Heads that reached the server after
+// PrepareResolution validated the kept branch wait for an anchor; the re-anchoring does not anchor them and says so
+// (05 §5, 03 AN-2: possible forgeries by a removed authority).
 func (x *device) afterResolution(ctx context.Context, switched bool) error {
 	if switched {
-		switch err := x.layer().SyncVault(ctx, x.personal()); {
-		case errors.Is(err, logs.ErrAnchorPending):
-			fmtNotice(x.e, "the personal vault has heads that reached the server after this device checked the "+
-				"server's branch; this device does not anchor them (03 AN-2: they may be forgeries by a removed "+
-				"authority) and writes there once a device that stayed on the server's branch has written")
-		case err != nil:
+		err := x.layer().SyncVault(ctx, x.personal())
+		if errors.Is(err, logs.ErrAnchorPending) {
+			err = nil // the re-anchoring shows what waits (05 §6 step 5)
+		}
+		if err != nil {
 			return err
 		}
 		if err := x.refreshShared(ctx); err != nil {

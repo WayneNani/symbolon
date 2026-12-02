@@ -353,12 +353,22 @@ func TestForkResolveOwnBranch(t *testing.T) {
 	own := ownBranch(t, b)
 	b.fail("cancelled", "n\n", "fork", "resolve")
 	b.fail("not valid for this account", "y\n"+codes[1]+"\n", "fork", "resolve") // removed on b's branch (FR-5)
+	pv, _ := own.PersonalVault()
+	heads := func() int {
+		raw, err := w.srv.Session(own.Account()).GetHeads(context.Background(), pv, 0)
+		noErr(t, err)
+		return len(raw)
+	}
+	n := heads()
 	r := b.run("y\n"+codes[3]+"\n", "fork", "resolve")
 	if r.code != 0 || !strings.Contains(r.out, "abandoned (this device's branch): remove-authority") ||
 		!strings.Contains(r.out, "Resolved the fork at entry "+itoa(f)+": kept the server's branch, removed 1 authority") ||
 		!strings.Contains(r.out, "Dropped 1 entry of this device's abandoned branch") ||
 		strings.Contains(r.out, "wait for an anchor") {
 		t.Fatalf("resolve: %+v", r)
+	}
+	if heads() != n+1 { // the re-anchoring's empty head (AN-2)
+		t.Fatalf("%d heads in the personal vault, %d before", heads(), n)
 	}
 	st, saved := localState(t, b)
 	if len(st.Switches) != 1 || st.Switches[0].Abandoned.Seq != f {
@@ -432,16 +442,17 @@ func TestForkResolveSwitchWithoutHeads(t *testing.T) {
 }
 
 // TestForkResolveReanchorFails (05 §5): the resolution is uploaded, then the sync of the personal vault fails (the
-// server serves a broken log): the command reports that the fork is resolved but re-anchoring failed, and the
+// server serves a broken log once): the command reports that the fork is resolved but re-anchoring failed, and the
 // resolution stays (the switch is recorded, there is no fork left to resolve).
 func TestForkResolveReanchorFails(t *testing.T) {
 	t.Parallel()
 	w, _, b, codes, _ := forkWorld(t, true)
-	before := len(w.revoked)
+	before, broken := len(w.revoked), false
 	w.logTamper = func(id logs.LogID, out [][]byte) [][]byte {
-		if id.Kind != logs.KindVault || len(w.revoked) == before { // not before the resolution's revocation
+		if id.Kind != logs.KindVault || len(w.revoked) == before || broken { // not before the resolution's revocation
 			return out
 		}
+		broken = true
 		return [][]byte{{0xff}}
 	}
 	r := b.fail("the fork is resolved, but re-anchoring the vaults failed", "y\n"+codes[3]+"\n", "fork", "resolve")
@@ -504,26 +515,42 @@ func TestForkResolveUnconfirmed(t *testing.T) {
 	n.fail("unconfirmed", "", "fork", "resolve")
 }
 
-// TestForkResolveSwitchPending (05 §5, 03 AN-2): a's last head reached the server after b validated the kept branch
-// (the server withholds it until the resolution's revocation), so b keeps no mark for it. That head is signed with an
-// identity the resolution's rotation superseded and may be a forgery by the removed authority: b does not anchor it.
-// The resolution completes with a notice, b's personal vault waits for an anchor (and keeps no part of the chain,
-// so that the re-anchoring reads no state without its blobs), and once a writes at its new position b writes again
-// and a sees it.
+// TestForkResolveSwitchPending (05 §5, §6 step 5, 03 AN-2): a's last head reached the server after b validated the
+// kept branch (the server withholds it until the resolution is uploaded), so b keeps no mark for it. That head is
+// signed with an identity the resolution's rotation superseded and may be a forgery by the removed authority: b does
+// not anchor it. The resolution completes and says so, b's personal vault waits for an anchor, and once a writes at
+// its new position b writes again and a sees it. With a rotation on b's branch (b re-anchored there, so the switch
+// drops b's heads, FR-10) b holds no accepted head; with a pairing there b keeps its own accepted head, and its empty
+// head would collide with a's late one.
 func TestForkResolveSwitchPending(t *testing.T) {
-	t.Parallel()
-	w, a, b, codes, _ := forkWorld(t, true)
+	for _, rotate := range []bool{true, false} {
+		t.Run(fmt.Sprint("rotate=", rotate), func(t *testing.T) {
+			t.Parallel()
+			switchPending(t, rotate)
+		})
+	}
+}
+
+func switchPending(t *testing.T, rotate bool) {
+	w, a, b, codes, _ := forkWorld(t, rotate)
 	a.must("pw3\n", "item", "edit", "mail", "--password")
-	before := len(w.revoked)
-	w.headTamper = func(_ logs.ID, out [][]byte) [][]byte {
-		if len(w.revoked) != before || len(out) == 0 {
+	id := logs.LogID{Kind: logs.KindAccount, ID: ownBranch(t, a).Account()}
+	served := func() int {
+		raw, err := w.srv.Session(id.ID).GetLog(context.Background(), id, 0)
+		noErr(t, err)
+		return len(raw)
+	}
+	before := served()
+	w.headTamper = func(_ logs.ID, out [][]byte) [][]byte { // until the resolution is uploaded
+		if served() != before || len(out) == 0 {
 			return out
 		}
 		return out[:len(out)-1]
 	}
 	r := b.run("y\n"+codes[3]+"\n", "fork", "resolve")
 	w.headTamper = nil
-	if r.code != 0 || !strings.Contains(r.out, "Resolved the fork") || !strings.Contains(r.err, "does not anchor them") {
+	if r.code != 0 || !strings.Contains(r.out, "Resolved the fork") || !strings.Contains(r.err, "personal vault: vault") ||
+		!strings.Contains(r.err, "not re-anchored") {
 		t.Fatalf("resolve: %+v", r)
 	}
 	if st, _ := localState(t, b); len(st.Switches) != 1 {

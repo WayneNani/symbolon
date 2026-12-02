@@ -312,7 +312,7 @@ func (r *recording) prune(st *sync.ClientState) (*offlineFile, []byte, bool) {
 		l := offlineLog{Log: m.Log}
 		d := digestLog{Log: m.Log}
 		for seq, e := range chain {
-			byseq[uint64(seq)] = []entry{e} //nolint:gosec // G115: seq is an index
+			byseq[uint64(seq)] = []entry{e}
 			l.Entries = append(l.Entries, e.raw)
 			d.Hashes = append(d.Hashes, e.hash)
 		}

@@ -52,7 +52,7 @@ func (r *Replay) GetLog(_ context.Context, id logs.LogID, from uint64) ([][]byte
 	}
 	out := [][]byte{}
 	for i, b := range l.Entries {
-		if uint64(i) >= from { //nolint:gosec // G115: i is an index
+		if uint64(i) >= from {
 			out = append(out, slices.Clone(b))
 		}
 	}

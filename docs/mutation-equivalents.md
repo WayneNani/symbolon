@@ -38,6 +38,7 @@ of their section says.
 | core/oidc (AP 4.4, 2026-11-25) | 80.3 % (115 survivors of 584) | 99.7 % (644 mutants, 8 timeouts and 1 memory kill counted as killed) | 2 |
 | core/logs, core/sync (AP 4.4, `-diff main`, 2026-11-25) | 100.0 % / 90.4 % | 100.0 % (33 mutants) / 100.0 % (81 mutants) | 0 |
 | core/logs, core/sync (OI-272, `-diff main`, 2026-12-02) | 96.4 % (6 survivors) | 97.0 % (167 mutants) | 5 |
+| core/account, core/sync (OI-75 desktop, `-diff main`, 2026-12-02) | 89.7 % (7 survivors) | 96.9 % (64 mutants) | 2 |
 | core/tlog, core/sshagent (full run 2026-11-25) | 97.4 % / 99.6 % | 97.4 % (718 mutants) / 99.8 % (542 mutants, 24 timeouts counted as killed, 1 flaky) | 19 / 1 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
@@ -354,6 +355,8 @@ survivors (`-diff main`, 42 mutants).
 - requestlink/requestlink.go:213 #82 ROR `t.Expires <= t.Created` → `==` (`checkTerms`): as sharelink.go:182, for
   `Expires < Created` the unsigned difference in the next check wraps and exceeds `MaxLifetime`, same `ErrTerms`.
 - requestlink/requestlink.go:338 #206 ROR `(…)%PadBlock == 0` → `<= 0` (`padLen`): the dividend is positive.
+- account/ops.go:245 #877 SBR `defer got.Wipe()` (`RecoverySet.Contains`, OI-75): wiping the parsed copy of a typed
+  code is not observable; account/ops.go:248 #881 ROR `ConstantTimeCompare(…) == 1` → `>= 1`: it returns only 0 or 1.
 - requestlink/requestlink.go:622 #399 ROR `subtle.ConstantTimeCompare(…) != 1` → `< 1` (`Submitter.Open`):
   `ConstantTimeCompare` returns only 0 or 1.
 

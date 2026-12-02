@@ -241,10 +241,7 @@ func (s *RecoverySet) Codes() []string {
 // Contains reports whether typed is the text form of one of the codes (CD-3: the user typed one back); the
 // comparison is constant-time per code, and a text that does not parse is not contained.
 func (s *RecoverySet) Contains(typed string) bool {
-	got, err := crypto.ParseCode(typed)
-	if err != nil {
-		return false
-	}
+	got, _ := crypto.ParseCode(typed) // a text that does not parse is nil and equals no code
 	defer got.Wipe()
 	found := false
 	for _, c := range s.codes {

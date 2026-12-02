@@ -225,7 +225,11 @@ func TestRecoverySetSignedLater(t *testing.T) {
 	is(t, d.CheckRecoveryCodes(nil), ErrPersonalVault)
 	ok(t, d.CheckRecoveryCodes(w.personal()))
 	next := NewRecoverySet()
+	first := next.codes[0]
 	next.Wipe()
+	if !bytes.Equal(first, make([]byte, len(first))) {
+		t.Fatal("Wipe left a code in memory")
+	}
 	if len(next.Codes()) != 0 || next.Contains(codes[0]) {
 		t.Fatal("a wiped set still has codes")
 	}

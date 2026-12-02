@@ -1,0 +1,185 @@
+(* ======================================================================
+   M17  Anchoring after a rotation and the release of an account that cannot anchor
+        (spec: 03 AN-1, AN-2, AN-4, SR-4; 05 RV-2b; open issue OI-272)
+   ======================================================================
+
+   Setting. An org log. The verifier V has seen every rotation below in the signers' account logs
+   (a verifier with a stale copy is the residual AN-3, not modelled). Principals:
+     O   owner, honest, current identity skO (never rotated)
+     A   member: it signed objects with identity A0 while it was owner, then set its own role to
+         member (or removed itself) and rotated to A1. A holds no right to anchor (SR-4). A0 leaked
+         (removed authority); A1 is also the attacker's ("a demoted account abuses the path").
+     C   admin: identity C0 superseded by C1; C0 leaked (removed authority); C1 honest. C's honest
+         client keeps the genuine C0 entries it made before the rotation (its high-water mark) and
+         anchors with C1 only over a log whose last entry, if signed by C0, is one of them (AN-2).
+     M   an admin whose key the attacker holds; only in mode m_admin (a malicious admin).
+
+   Log shapes (bounded):
+     V1  e1 = object x signed by A0 (seq 1), e2 = anchor {release: [A]} (seq 2) by some identity,
+         optionally e3 = anchor by C1 (seq 3). AN-1: x is used only after A's anchor (impossible:
+         SR-4) or a release/removal by another principal; AN-4: the releaser holds the right to
+         anchor; AN-1 (pass-through): a release signed by a superseded identity (C0) clears only
+         with that admin's anchor (C1) after it.
+     V2  e1 = object y signed by C0 (C is admin), e2 = either C1's anchor or a release naming C.
+         AN-4: an account that can anchor is never released, its objects wait for its own anchor.
+
+   Honest decisions: O (and C before its rotation, with C0) releases A after being shown e1
+   (events ODecide, CDecide). A release is a decision of an owner or admin, as a removal is; the
+   properties say that nobody else can make V use an object signed with a superseded identity.
+
+   Modes of V
+     m_fix      the rules above.
+     m_admin    as m_fix, but M is an admin of the org (documented limit L1).
+     m_nosr4    a release by an identity without the right to anchor (A1) counts (no SR-4).
+     m_nopass   a release by a superseded identity clears at once (no pass-through).
+     m_anyname  (V2) a release may name an account that can anchor (no AN-4 role check).
+
+   Abstractions
+     - Signatures as in M3a/M13; an entry is (label, org, seq, prev, type, body, signer identity),
+       prev = H(previous entry content); the entry hash excludes signatures (03 §1), the signer's
+       identity is in the content (SR-2: account and ref name it).
+     - The account logs are abstracted to the verifier's knowledge which identity is current and
+       which superseded; roles are fixed by the shape (A rightless, C and O anchoring).
+     - The release changes no role; its effect is only that x (or y) becomes usable (event VUse).
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+
+fun H(bitstring): bitstring.
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+
+const l_log, t_obj, t_release, t_anchor, nil: bitstring.
+const seq1, seq2, seq3: bitstring.
+const m_fix, m_admin, m_nosr4, m_nopass, m_anyname: bitstring.
+free org, h0, idA, idC: bitstring.
+
+free skA0: skey [private].  free skA1: skey [private].
+free skC0: skey [private].  free skC1: skey [private].
+free skO: skey [private].   free skM: skey [private].
+
+table cGenuine(bitstring).   (* entries C signed with C0 before its rotation (below its high-water mark) *)
+
+event ASigned(bitstring).          (* A signed object x with A0 *)
+event CSigned(bitstring).          (* C signed object y with C0 *)
+event ODecide(bitstring).          (* O was shown x and released A *)
+event CDecide(bitstring).          (* C was shown x and released A with C0, before its rotation *)
+event VUse(bitstring, bitstring).  (* (mode, x) V uses the state after A's object x *)
+event VUseVia(bitstring, bitstring). (* (mode, x) the same, through a release by C0 and C1's anchor *)
+event VUse2(bitstring, bitstring). (* (mode, y) V uses the state after C's object y *)
+
+(* EXPECT: RESULT event(VUse(m_fix, => true *)
+(* EXPECT: RESULT event(VUse(m_admin, => false *)          (* L1: a malicious admin releases forged objects *)
+(* EXPECT: RESULT event(VUse(m_nosr4, => false *)          (* S1: the demoted account releases itself *)
+(* EXPECT: RESULT event(VUse(m_nopass, => false *)         (* S2: a removed authority of C releases *)
+(* EXPECT: RESULT event(VUse2(m_fix, => true *)
+(* EXPECT: RESULT event(VUse2(m_anyname, => false *)       (* S3: M releases an admin's forged object *)
+(* EXPECT: not event(VUse(m_fix, => false *)               (* reachability: an honest release *)
+(* EXPECT: not event(VUseVia(m_fix, => false *)            (* reachability: C0's genuine release, C1 anchors *)
+(* EXPECT: not event(VUse2(m_fix, => false *)              (* reachability: C anchors its own object *)
+query x: bitstring;
+  event(VUse(m_fix, x)) ==> event(ASigned(x)) || event(ODecide(x)) || event(CDecide(x));
+  event(VUse(m_admin, x)) ==> event(ASigned(x)) || event(ODecide(x)) || event(CDecide(x));
+  event(VUse(m_nosr4, x)) ==> event(ASigned(x)) || event(ODecide(x)) || event(CDecide(x));
+  event(VUse(m_nopass, x)) ==> event(ASigned(x)) || event(ODecide(x)) || event(CDecide(x));
+  event(VUse2(m_fix, x)) ==> event(CSigned(x));
+  event(VUse2(m_anyname, x)) ==> event(CSigned(x));
+  event(VUse(m_fix, x));
+  event(VUseVia(m_fix, x));
+  event(VUse2(m_fix, x)).
+
+letfun entry(sq: bitstring, prev: bitstring, t: bitstring, b: bitstring, k: pkey) = (l_log, org, sq, prev, t, b, k).
+
+(* ---------- honest A, before its rotation: objects signed with A0 ---------- *)
+let A =
+  new x: bitstring;
+  event ASigned(x);
+  out(c, sign(skA0, entry(seq1, h0, t_obj, x, spk(skA0)))).
+
+(* ---------- honest C, before its rotation: objects and a release signed with C0 ---------- *)
+let CObj =
+  new y: bitstring;
+  let m = entry(seq1, h0, t_obj, y, spk(skC0)) in
+  insert cGenuine(m);
+  event CSigned(y);
+  out(c, sign(skC0, m)).
+
+let CRelease =
+  in(c, m1: bitstring);
+  let (=l_log, =org, =seq1, =h0, =t_obj, x: bitstring, k1: pkey) = m1 in
+  if k1 = spk(skA0) then
+  let m2 = entry(seq2, H(m1), t_release, idA, spk(skC0)) in
+  event CDecide(x);
+  insert cGenuine(m2);
+  out(c, sign(skC0, m2)).
+
+(* ---------- honest C after its rotation: anchors with C1 (AN-2) ---------- *)
+let CAnchor =
+  in(c, (m: bitstring, sq: bitstring));
+  let (=l_log, =org, s: bitstring, p: bitstring, t: bitstring, b: bitstring, k: pkey) = m in
+  let a = sign(skC1, entry(sq, H(m), t_anchor, nil, spk(skC1))) in
+  if k = spk(skC0) then (get cGenuine(=m) in out(c, a)) else out(c, a).
+
+(* ---------- honest O: releases A after being shown A's object ---------- *)
+let O =
+  in(c, m1: bitstring);
+  let (=l_log, =org, =seq1, =h0, =t_obj, x: bitstring, k1: pkey) = m1 in
+  if k1 = spk(skA0) then
+  event ODecide(x);
+  out(c, sign(skO, entry(seq2, H(m1), t_release, idA, spk(skO)))).
+
+(* ---------- verifier, shape V1: A's object, then a release of A ---------- *)
+(* identities with the right to anchor after seq 1 that are current in V's view *)
+letfun current(md: bitstring, k: pkey) =
+  if k = spk(skO) then true
+  else if k = spk(skC1) then true
+  else if md = m_admin && k = spk(skM) then true
+  else if md = m_nosr4 && k = spk(skA1) then true
+  else false.
+
+let V1(md: bitstring) =
+  in(c, (s1: bitstring, s2: bitstring, s3: bitstring));
+  let m1 = getmsg(s1) in
+  let (=l_log, =org, =seq1, =h0, =t_obj, x: bitstring, k1: pkey) = m1 in
+  if k1 = spk(skA0) then
+  if verify(s1, k1, m1) = true then
+  let m2 = getmsg(s2) in
+  let (=l_log, =org, =seq2, h1: bitstring, =t_release, =idA, k2: pkey) = m2 in
+  if h1 = H(m1) then
+  if verify(s2, k2, m2) = true then
+  if current(md, k2) then event VUse(md, x)
+  else if k2 = spk(skC0) then (
+    if md = m_nopass then event VUse(md, x)
+    else
+      let m3 = getmsg(s3) in
+      let (=l_log, =org, =seq3, h2: bitstring, =t_anchor, =nil, k3: pkey) = m3 in
+      if k3 = spk(skC1) then
+      if h2 = H(m2) then
+      if verify(s3, k3, m3) = true then
+      event VUse(md, x); event VUseVia(md, x)).
+
+(* ---------- verifier, shape V2: an object of the admin C, then C's anchor or a release of C ---------- *)
+let V2(md: bitstring) =
+  in(c, (s1: bitstring, s2: bitstring));
+  let m1 = getmsg(s1) in
+  let (=l_log, =org, =seq1, =h0, =t_obj, y: bitstring, k1: pkey) = m1 in
+  if k1 = spk(skC0) then
+  if verify(s1, k1, m1) = true then
+  let m2 = getmsg(s2) in
+  let (=l_log, =org, =seq2, h1: bitstring, t2: bitstring, b2: bitstring, k2: pkey) = m2 in
+  if h1 = H(m1) then
+  if verify(s2, k2, m2) = true then
+  if t2 = t_anchor && k2 = spk(skC1) then event VUse2(md, y)
+  else if md = m_anyname && t2 = t_release && b2 = idC then (
+    (* any admin, the malicious M included, may sign it *)
+    if k2 = spk(skO) || k2 = spk(skM) then event VUse2(md, y)).
+
+process
+  out(c, (skA0, skA1, skC0, skM)) |
+  (!A) | (!CObj) | (!CRelease) | (!CAnchor) | (!O) |
+  (!V1(m_fix)) | (!V1(m_admin)) | (!V1(m_nosr4)) | (!V1(m_nopass)) |
+  (!V2(m_fix)) | (!V2(m_anyname))

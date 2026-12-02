@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, M17 < 1 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -46,6 +46,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M14 | Transparency log of account logs: witnesses, per-account sequences, owner monitoring, recovery after total loss, own-device gossip (20, AP 4.2) | `m14-transparency.pv` | done, all properties proved (split view detected with one honest witness, also with k = 2 and one colluding witness; the owner detects any entry another client accepted for one of its positions; a recovering device with a fresh co-signature sees the newest own entry; own devices detect a split through gossip; witnesses learn no account id or tag); one colluding witness with k = 1 kept as the stated limit (L1); sanity attacks S1–S5 found as expected |
 | M15 | Broker: OIDC ID token of a CI job for a short-lived credential (22 BR-14…BR-23, AP 4.1) | `m15-broker.pv` | done, all properties proved (only the honest job's valid token for the broker's audience yields a credential, one token one issuance, the credential stays secret); while modelling, the TLS abstraction without record directions let the job's own request come back as its "credential" (a reflection that TLS rules out; the model carries the directions); sanity attacks S1–S7 found as expected |
 | M16 | AI agents: approval per use, release to the agent identity, binding to request, destination and window (23 AG-7…AG-12, AP 4.6) | `m16-agent-approval.pv` | done, all properties proved (injective approval for exactly agent, handle, host, window and request; only allow-listed destinations; a value reaches the attacker only through an approval to a compromised agent; the human approves only what the agent asked; in a dialog the device releases exactly what the human approved there, also when the server swaps envelopes under one request id); sanity attacks S1–S5 found as expected; under 1 s |
+| M17 | Anchoring after a rotation and the release of an account that cannot anchor (03 AN-1, AN-2, AN-4, SR-4; 05 RV-2b; OI-272) | `m17-anchor-release.pv` | done, all properties proved (an object signed with a superseded identity of an account without the right to anchor is used only if that account signed it or an honest owner or admin released it, although the server holds the account's old and new keys and a removed authority of an admin; an admin's object waits for its own anchor, a malicious admin cannot release it); a malicious admin releasing a member's forged objects kept as the stated limit (L1, the same power as removing the member); sanity attacks S1–S3 found as expected; under 1 s |
 
 ## Common abstractions and why they are adequate
 
@@ -198,7 +199,7 @@ assemble entries from the approvals it holds.
 | — | reachability of quorum acceptance, the chain, the lowered threshold and a policy | `not event(...)` false, as expected |
 
 Model-specific choices: identities are `ident(pk)` with one ideal signature key (account-log signer resolution, SR-2,
-AN-1, is M4's subject); LV-6's "no extra signature", QU-4 (display, expiry) and the late landing of 13 QR-9 are not modelled; the relay is the attacker's channel. All of A1–A4 hold with the proposal fields the client checks before it signs (QR-5). The
+is M4's subject; AN-1 anchoring in org and vault logs is M17's); LV-6's "no extra signature", QU-4 (display, expiry) and the late landing of 13 QR-9 are not modelled; the relay is the attacker's channel. All of A1–A4 hold with the proposal fields the client checks before it signs (QR-5). The
 first run stated A2 for seq 2 without A2′ and ProVerif found the expected "attack": once an honest admin approved
 adding an attacker identity as admin, or lowering the threshold, the server and M pass quorum entries on their own.
 That is the intended semantics of delegation, so the property was split into A2 and A2′.
@@ -783,3 +784,31 @@ argued in 14 §3. Runtime under 10 s.
 
 Not modelled: the lock, rate limits, timeouts, the three tries per code and the order rules of the outer messages;
 they bound what a peer can try but are not needed for the properties above.
+
+## M17 — anchoring after a rotation and the release of an account that cannot anchor (`m17-anchor-release.pv`)
+
+Before OI-272 no model covered AN-1 in org and vault logs: M3a abstracts signer resolution away, M4 covers only the
+account log, M9 the trustee case of EA-30. AN-4 adds an entry effect (an `anchor` clears other accounts'
+obligations), so it got a model of its own. Setting: a verifier V that has seen every rotation; owner O (honest,
+not rotated); member A, which signed objects with identity A0 while it was owner, then set its own role to member
+and rotated to A1 (A0 is a removed authority, and the attacker holds A1 as well: a demoted account trying to abuse
+the path); admin C with superseded C0 (leaked) and current C1 (honest; its client anchors only over a log whose
+last entry, if signed by C0, is one C made before its rotation, AN-2). In mode `m_admin` the attacker also holds an
+admin M. Shapes: V1 = an object `x` of A0, then `anchor {release: [A]}`, then optionally C1's anchor; V2 = an object
+`y` of C0, then C1's anchor or a release naming C. Honest O and C (with C0, before its rotation) release A after
+being shown `x` (events `ODecide`, `CDecide`).
+
+| ID | Query | Result |
+|---|---|---|
+| R1 | `VUse(m_fix, x) ==> ASigned(x) ∨ ODecide(x) ∨ CDecide(x)`: V uses the state after an object signed with A's superseded identity only if A signed it or an honest owner or admin released A, although the server holds A0, A1 and C0 | true |
+| R2 | `VUse2(m_fix, y) ==> CSigned(y)`: an object of an admin's superseded identity is used only after its own anchor (C's AN-2 check), even with a malicious admin M that signs releases | true |
+| L1 | documented limit (`m_admin`): a malicious admin releases A's forged objects; it could remove A as well (a member, no quorum), so this is the existing trust in admins | false (as expected) |
+| S1 | sanity (`m_nosr4`): without SR-4 on the release, the demoted A releases itself with A1 | false (attack) |
+| S2 | sanity (`m_nopass`): without the pass-through of AN-1, a release by C's removed authority (C0) clears at once | false (attack) |
+| S3 | sanity (`m_anyname`, V2): without the role check of AN-4, M releases the admin C and C0's forged object is used | false (attack) |
+| — | reachability: an honest release; C0's genuine release followed by C1's anchor; C's own anchor | `not event(...)` false, as expected |
+
+Model-specific choices: the roles are fixed by the shapes (A rightless after its object, C and O anchoring); the
+account logs are abstracted to V's knowledge which identity is current and which superseded; the release changes no
+role, so its only effect is that the waiting object becomes usable. The quorum of a release is not modelled: it is
+not a quorum type (AN-4 (iii)), and every released object passed QU-2 when it was appended (M3a).

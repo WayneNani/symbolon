@@ -10,6 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/access"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Temporary grants, access requests and break-glass (spec/15): 'share --until' and 'vault grant', 'vault
@@ -507,49 +508,39 @@ func (x *device) administered() []logs.ID {
 	return out
 }
 
-// accessFollowups runs on every run of a device that may write (15 TG-6, BG-5, BG-6): in every vault the account
-// administers it revokes expired temporary grants, releases break-glass requests whose waiting period has passed
-// on this device's clock, and shows open requests. Failures are notices, not fatal.
+// accessFollowups runs on every run of a device that may write (15 TG-6, BG-5, BG-6; devicelayer.AccessFollowups,
+// shared with the apps, OI-151): in every vault the account administers it revokes expired temporary grants, releases
+// break-glass requests whose waiting period has passed on this device's clock, and shows open requests. Failures are
+// notices, not fatal.
 func (x *device) accessFollowups(ctx context.Context) {
-	if x.writable() != nil {
-		return
-	}
-	for _, v := range x.administered() {
-		name := x.vaultName(v)
-		ids, err := x.eng.ExpireGrants(ctx, x.d, v)
-		if err != nil {
-			fmtNotice(x.e, fmt.Sprintf("vault %s: expired temporary access not revoked yet: %s", name, describe(err)))
+	for _, r := range x.layer().AccessFollowups(ctx, x.conn, x.administered()) {
+		name := x.vaultName(r.Vault)
+		if r.ExpireErr != nil {
+			fmtNotice(x.e, fmt.Sprintf("vault %s: expired temporary access not revoked yet: %s", name, describe(r.ExpireErr)))
 		}
-		for _, id := range ids {
+		for _, id := range r.Expired {
 			fmtNotice(x.e, fmt.Sprintf("vault %s: revoked the expired temporary access of %s and rotated the key", name,
 				x.accountName(id)))
 		}
-		if x.eng.VaultLog(v).Owner().Org == nil {
-			continue // requests and break-glass are for org vaults (AR-3, BG-1)
-		}
-		x.breakGlassFollowups(ctx, v, name)
+		x.breakGlassFollowups(r, name)
 	}
 }
 
-// breakGlassFollowups releases due break-glass requests of an org vault and shows the open requests.
-func (x *device) breakGlassFollowups(ctx context.Context, v logs.ID, name string) {
-	rel, err := x.eng.ReleaseBreakGlass(ctx, x.d, x.conn, v)
-	if err != nil {
-		fmtNotice(x.e, fmt.Sprintf("vault %s: break-glass requests not checked: %s", name, describe(err)))
+// breakGlassFollowups shows the break-glass releases and the open requests of an org vault.
+func (x *device) breakGlassFollowups(r devicelayer.AccessResult, name string) {
+	if r.ReleaseErr != nil {
+		fmtNotice(x.e, fmt.Sprintf("vault %s: break-glass requests not checked: %s", name, describe(r.ReleaseErr)))
 		return
 	}
-	for _, r := range rel {
+	for _, rel := range r.Released {
 		fmtNotice(x.e, fmt.Sprintf("vault %s: BREAK-GLASS: released access to %s%s (pre-authorised; every admin "+
-			"sees the grant)", name, x.accountName(r.Responder), untilNote(r.Until)))
+			"sees the grant)", name, x.accountName(rel.Responder), untilNote(rel.Until)))
 	}
-	vs, err := x.eng.AccessRequests(ctx, x.conn, v)
-	if err != nil {
-		fmtNotice(x.e, fmt.Sprintf("vault %s: requests not checked: %s", name, describe(err)))
+	if r.ListErr != nil {
+		fmtNotice(x.e, fmt.Sprintf("vault %s: requests not checked: %s", name, describe(r.ListErr)))
 		return
 	}
-	for _, view := range vs {
-		if view.Status == access.StatusOpen {
-			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", name, x.describeAccess(name, view)))
-		}
+	for _, view := range r.Open {
+		fmtNotice(x.e, fmt.Sprintf("vault %s: %s", name, x.describeAccess(name, view)))
 	}
 }

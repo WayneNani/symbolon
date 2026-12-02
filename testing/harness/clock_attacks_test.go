@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -17,11 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/encoding/protowire"
 
-	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
-	"github.com/WayneNani/symbolon/api/gen/symbolon/v1/symbolonv1connect"
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/client"
@@ -30,23 +28,23 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// clockServer is a malicious server that answers GetAccountLog with a clock refusal carrying a time of its choice
-// (lie != nil) and otherwise with an empty log; it records the time of every request proof and every sign-in.
+// clockServer is a malicious server speaking the Connect protocol by hand (the harness does not link the wire
+// contract): CreateAccount hands out a session; GetAccountLog answers with a clock refusal carrying a time of its
+// choice (lie != nil) under the given status, otherwise with an empty log; BeginAuthoritySignIn counts sign-ins and
+// fails. It records the time of every request proof.
 type clockServer struct {
-	symbolonv1connect.UnimplementedAuthServiceHandler
-	symbolonv1connect.UnimplementedAccountServiceHandler
 	mu      stdsync.Mutex
 	lie     *int64
-	code    connect.Code
+	status  int
 	proofs  []uint64
 	signIns int
 }
 
-// set makes the server lie with the code and time (nil: answer honestly).
-func (s *clockServer) set(code connect.Code, lie *int64) {
+// set makes the server lie with the HTTP status of a Connect code and the time (nil: answer honestly).
+func (s *clockServer) set(status int, lie *int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.code, s.lie = code, lie
+	s.status, s.lie = status, lie
 }
 
 // last returns the time of the last request proof and the number of sign-ins.
@@ -56,45 +54,59 @@ func (s *clockServer) last() (uint64, int) {
 	return s.proofs[len(s.proofs)-1], s.signIns
 }
 
-func (s *clockServer) CreateAccount(context.Context, *connect.Request[symbolonv1.CreateAccountRequest]) (*connect.Response[symbolonv1.CreateAccountResponse], error) {
-	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
-	return connect.NewResponse(&symbolonv1.CreateAccountResponse{SessionToken: token,
-		ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}), nil
+// connectError writes a Connect unary error; detail, if not nil, is a ProofTimeRejected{server_time} (field 1,
+// int64) in the JSON form of Connect error details.
+func connectError(w http.ResponseWriter, status int, code string, detail *int64) {
+	body := map[string]any{"code": code, "message": "refused"}
+	if detail != nil {
+		v := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), uint64(*detail)) // #nosec G115 -- int64 on the wire
+		body["details"] = []map[string]string{{"type": "symbolon.v1.ProofTimeRejected",
+			"value": base64.RawStdEncoding.EncodeToString(v)}}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
 }
 
-func (s *clockServer) BeginAuthoritySignIn(context.Context, *connect.Request[symbolonv1.BeginAuthoritySignInRequest]) (*connect.Response[symbolonv1.BeginAuthoritySignInResponse], error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.signIns++
-	return nil, connect.NewError(connect.CodeUnavailable, errors.New("no"))
-}
-
-func (s *clockServer) GetAccountLog(_ context.Context, req *connect.Request[symbolonv1.GetAccountLogRequest]) (*connect.Response[symbolonv1.GetAccountLogResponse], error) {
-	raw, err := base64.RawURLEncoding.DecodeString(req.Header().Get("Symbolon-Proof"))
-	if err != nil {
-		return nil, err
+func (s *clockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/symbolon.v1.AuthService/CreateAccount":
+		// CreateAccountResponse{session_token: 1, expires_at: 2 (Timestamp{seconds: 1})}
+		b := protowire.AppendTag(nil, 1, protowire.BytesType)
+		b = protowire.AppendString(b, base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+		ts := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), uint64(time.Now().Add(time.Hour).Unix())) // #nosec G115 -- after 1970
+		b = protowire.AppendBytes(protowire.AppendTag(b, 2, protowire.BytesType), ts)
+		w.Header().Set("Content-Type", "application/proto")
+		_, _ = w.Write(b)
+	case "/symbolon.v1.AuthService/BeginAuthoritySignIn":
+		s.mu.Lock()
+		s.signIns++
+		s.mu.Unlock()
+		connectError(w, http.StatusServiceUnavailable, "unavailable", nil)
+	case "/symbolon.v1.AccountService/GetAccountLog":
+		raw, err := base64.RawURLEncoding.DecodeString(r.Header.Get("Symbolon-Proof"))
+		var h struct {
+			Time  uint64 `cbor:"time"`
+			Nonce []byte `cbor:"nonce"`
+			Sig   []byte `cbor:"sig"`
+		}
+		if err != nil || cbor.Unmarshal(raw, &h) != nil {
+			connectError(w, http.StatusBadRequest, "invalid_argument", nil)
+			return
+		}
+		s.mu.Lock()
+		s.proofs = append(s.proofs, h.Time)
+		lie, status := s.lie, s.status
+		s.mu.Unlock()
+		if lie == nil {
+			w.Header().Set("Content-Type", "application/proto")
+			return // GetAccountLogResponse{}: empty
+		}
+		code := map[int]string{http.StatusUnauthorized: "unauthenticated", http.StatusForbidden: "permission_denied"}[status]
+		connectError(w, status, code, lie)
+	default:
+		connectError(w, http.StatusNotFound, "unimplemented", nil)
 	}
-	var h struct {
-		Time  uint64 `cbor:"time"`
-		Nonce []byte `cbor:"nonce"`
-		Sig   []byte `cbor:"sig"`
-	}
-	if err := cbor.Unmarshal(raw, &h); err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.proofs = append(s.proofs, h.Time)
-	if s.lie == nil {
-		return connect.NewResponse(&symbolonv1.GetAccountLogResponse{}), nil
-	}
-	e := connect.NewError(s.code, errors.New("request time outside the accepted window"))
-	d, err := connect.NewErrorDetail(&symbolonv1.ProofTimeRejected{ServerTime: *s.lie})
-	if err != nil {
-		return nil, err
-	}
-	e.AddDetail(d)
-	return nil, e
 }
 
 // TestRule_SV_ClockRefusal: the server claims any clock (an hour behind, far in the future, the extremes of int64)
@@ -103,10 +115,7 @@ func (s *clockServer) GetAccountLog(_ context.Context, req *connect.Request[symb
 // another code is not a clock refusal.
 func TestRule_SV_ClockRefusal(t *testing.T) {
 	srv := &clockServer{}
-	mux := http.NewServeMux()
-	mux.Handle(symbolonv1connect.NewAuthServiceHandler(srv))
-	mux.Handle(symbolonv1connect.NewAccountServiceHandler(srv))
-	ts := httptest.NewTLSServer(mux)
+	ts := httptest.NewTLSServer(srv)
 	defer ts.Close()
 	pool := x509.NewCertPool()
 	pool.AddCert(ts.Certificate())
@@ -121,14 +130,14 @@ func TestRule_SV_ClockRefusal(t *testing.T) {
 
 	for _, lie := range []int64{time.Now().Add(-time.Hour).Unix(), time.Now().Add(1000 * 24 * time.Hour).Unix(),
 		math.MaxInt64, math.MinInt64, 0} {
-		srv.set(connect.CodeUnauthenticated, &lie)
+		srv.set(http.StatusUnauthorized, &lie)
 		_, err := s.GetLog(context.Background(), log, 0)
 		want(t, err, client.ErrClock)
 		var ce *client.ClockError
 		if !errors.As(err, &ce) || errors.Is(err, client.ErrUnauthenticated) {
 			t.Fatalf("server time %d: %v", lie, err)
 		}
-		srv.set(connect.CodeUnauthenticated, nil)
+		srv.set(http.StatusUnauthorized, nil)
 		before := time.Now().Unix()
 		_, err = s.GetLog(context.Background(), log, 0)
 		noErr(t, err)
@@ -143,7 +152,7 @@ func TestRule_SV_ClockRefusal(t *testing.T) {
 	}
 
 	lie := time.Now().Add(-time.Hour).Unix()
-	srv.set(connect.CodePermissionDenied, &lie)
+	srv.set(http.StatusForbidden, &lie)
 	_, err = s.GetLog(context.Background(), log, 0)
 	want(t, err, sync.ErrForbidden)
 	if errors.Is(err, client.ErrClock) {

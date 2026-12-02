@@ -1,6 +1,7 @@
 package vaultapp
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -243,7 +244,9 @@ func TestNewRecoveryCodesSyncFails(t *testing.T) {
 func TestRecoveryCodeErrors(t *testing.T) {
 	for err, c := range map[error]Code{account.ErrAuthorityLimit: CodeInvalid, account.ErrState: CodeInvalid,
 		account.ErrAKOutdated: CodeInvalid, account.ErrPersonalVault: CodeInvalid, logs.ErrPendingRotation: CodeInvalid,
-		logs.ErrUnconfirmed: CodeInvalid, logs.ErrFork: CodeIntegrity} {
+		logs.ErrUnconfirmed: CodeInvalid, logs.ErrFork: CodeIntegrity,
+		// An entry of a later format version, as the engine wraps it (OI-154): "update", not "integrity".
+		fmt.Errorf("vault: %w", &logs.RuleError{Rule: "LV-1", Seq: 3, Err: logs.ErrUnsupportedVersion}): CodeUpdate} {
 		if got := codeOf(err); got != c {
 			t.Fatalf("%v: %s", err, got)
 		}

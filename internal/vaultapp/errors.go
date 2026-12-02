@@ -36,7 +36,10 @@ const (
 	CodeQuota        Code = "quota"
 	// CodeRPMismatch: the server uses another RP ID than the one given for the account (02 RI-8).
 	CodeRPMismatch Code = "rp-mismatch"
-	CodeUnknown    Code = "unknown"
+	// CodeUpdate: a log entry uses a format version this build does not know (03 EV-2, LV-1): only an update reads
+	// it; nothing of it was accepted (OI-154).
+	CodeUpdate  Code = "update"
+	CodeUnknown Code = "unknown"
 )
 
 func (c Code) Error() string { return string(c) }
@@ -65,6 +68,7 @@ var codeMap = []struct {
 	code Code
 }{
 	{errNoDevice, CodeNotFound},
+	{logs.ErrUnsupportedVersion, CodeUpdate},
 	{autotype.ErrSyntax, CodeInvalid},
 	{autotype.ErrMissing, CodeNotFound},
 	{autotype.ErrValue, CodeInvalid},

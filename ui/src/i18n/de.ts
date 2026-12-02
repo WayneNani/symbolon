@@ -96,6 +96,8 @@ export const de = {
     'Kein passender Sicherheitsschlüssel: Schlüssel anschließen (genau einen beim Einrichten), berühren, wenn er blinkt; eine gesperrte PIN setzt nur das Werkzeug des Herstellers zurück.',
   'error.rp-mismatch':
     'Der Server nutzt eine andere Passkey-RP-ID als angegeben. Prüfe die RP-ID; sie gilt für das Konto auf Dauer.',
+  'error.update':
+    'Daten auf dem Server nutzen ein neueres Format, als diese Version von Symbolon kennt. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen.',
   'error.unknown': 'Etwas ist schiefgegangen.',
 
   'nav.label': 'Tresore und Bereiche',

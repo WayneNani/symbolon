@@ -209,6 +209,7 @@ enum class ErrorCode(val code: String) {
     UNLOCK_FAILED("unlock-failed"),
     WITHHELD("withheld"),
     QUOTA("quota"),
+    UPDATE("update"),
     UNKNOWN("unknown");
 
     companion object {

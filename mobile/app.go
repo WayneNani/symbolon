@@ -19,6 +19,7 @@ const (
 	CodeUnlockFailed = "unlock-failed"
 	CodeWithheld     = "withheld"
 	CodeQuota        = "quota"
+	CodeUpdate       = "update"
 	CodeUnknown      = "unknown"
 )
 

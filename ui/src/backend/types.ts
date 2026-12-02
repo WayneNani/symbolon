@@ -750,6 +750,8 @@ export type BackendErrorCode =
   | 'security-key'
   /** The server uses another passkey RP ID than the one given for the account (spec/02 RI-8). */
   | 'rp-mismatch'
+  /** A log entry uses a format version this build does not know (spec/03 EV-2): only an update reads it. */
+  | 'update'
   | 'unknown';
 
 /** The only error type a VaultBackend rejects with. The message is for developers and never shown. */

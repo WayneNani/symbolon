@@ -38,7 +38,7 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 | Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels; `autofillSave(vaultId, webOrigin, appId, title, user, password)` (die URL des Logins bildet der Kern aus dem geprüften Ziel), `autofillUpdate(itemId, webOrigin, appId, password)` (nur für einen Login, der zum Ziel passt) |
 | Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: keine Nachricht erreicht Go; der normale Sync, zählt nicht als Aktivität für die Sperre) |
 
-Regeln: Fehler verlassen Go nur als fester Code (`locked`, `not-found`, `unlock-failed`, …; die Meldung der
+Regeln: Fehler verlassen Go nur als fester Code (`locked`, `not-found`, `unlock-failed`, `update`, …; die Meldung der
 Java-Exception ist der Code). Listen sind Typen mit `len()`/`get(i)`, weil gobind keine Slices außer `[]byte`
 übersetzt. Keine Methode gibt mehr als einen geheimen Wert heraus; Listen und Details enthalten keine verborgenen
 Werte, TOTP-Seeds und Passkey-Schlüssel nie. Die App implementiert vier Schnittstellen für Go: `KeyStore`

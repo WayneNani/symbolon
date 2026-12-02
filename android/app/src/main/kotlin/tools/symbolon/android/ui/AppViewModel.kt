@@ -586,6 +586,8 @@ class AppViewModel(
             ErrorCode.UNLOCK_FAILED -> "Entsperren fehlgeschlagen."
             ErrorCode.WITHHELD -> "Der Server hält Daten zurück."
             ErrorCode.QUOTA -> "Zu viele Anfragen, bitte später erneut versuchen."
+            ErrorCode.UPDATE ->
+                "Daten auf dem Server nutzen ein neueres Format. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen."
             ErrorCode.UNKNOWN -> "Unbekannter Fehler."
         }
     }

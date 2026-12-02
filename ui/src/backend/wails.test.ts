@@ -374,6 +374,7 @@ describe('WailsBackend', () => {
     expect(await fail(backend.getItem('x'))).toBe('not-found');
     expect(await fail(backend.unlock())).toBe('unknown');
     expect(codeOf('locked')).toBe('locked');
+    expect(codeOf(new Error('update'))).toBe('update');
     expect(codeOf({})).toBe('unknown');
   });
 

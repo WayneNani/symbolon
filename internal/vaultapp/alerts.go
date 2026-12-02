@@ -450,7 +450,7 @@ func unixISO(t uint64) *string {
 	if t == 0 {
 		return nil
 	}
-	return ptr(iso(time.Unix(int64(min(t, maxExpiry)), 0))) //nolint:gosec // G115: bounded by maxExpiry
+	return ptr(iso(time.Unix(int64(min(t, maxExpiry)), 0)))
 }
 
 // recordFollowups keeps the outcome of the access follow-ups of a sync: the failures and open requests until the

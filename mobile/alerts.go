@@ -1,6 +1,10 @@
 package mobile
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/WayneNani/symbolon/internal/vaultapp"
+)
 
 // Security alerts and the transparency log (OI-75, OI-203): the notification area and the transparency status of the
 // desktop app (internal/vaultapp alerts.go, transparency.go). Conditions (a transparency alarm, stale witnesses,
@@ -90,6 +94,10 @@ func (x *App) Transparency() (*Transparency, error) {
 	if err != nil {
 		return nil, err
 	}
+	return transparency(v), nil
+}
+
+func transparency(v vaultapp.TransparencyView) *Transparency {
 	t := &Transparency{On: v.On, Size: int64(v.Size), Witnessed: int64(v.Witnessed), Threshold: v.Threshold, //nolint:gosec // G115: tree sizes are bounded (tlog)
 		OwnStale: v.OwnStale, Own: v.Own, Problem: deref(v.Problem)}
 	kids := make([]string, 0, len(v.Witnesses))
@@ -108,7 +116,7 @@ func (x *App) Transparency() (*Transparency, error) {
 			t.Conflicts++
 		}
 	}
-	return t, nil
+	return t
 }
 
 // SetWitnesses sets the witnesses this device requires (20 TL-5): kids of 64 hex digits separated by white space, and

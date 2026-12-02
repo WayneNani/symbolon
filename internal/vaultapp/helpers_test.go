@@ -806,7 +806,7 @@ func (c *memConn) DeleteAccount(ctx context.Context, handle string) ([]client.De
 	bs, err := c.Session.DeleteAccount(ctx, handle)
 	var out []client.DeletionBlocker
 	for _, b := range bs {
-		out = append(out, client.DeletionBlocker{Org: b.Org, ID: b.ID, Members: uint32(b.Members)}) //nolint:gosec // G115: a test count
+		out = append(out, client.DeletionBlocker{Org: b.Org, ID: b.ID, Members: uint32(b.Members)})
 	}
 	if errors.Is(err, memserver.ErrBlocked) {
 		return out, client.ErrBlocked

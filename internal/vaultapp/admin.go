@@ -120,6 +120,9 @@ type OrgAdminView struct {
 	Invitations []InvitationView  `json:"invitations"`
 	Proposals   []ProposalView    `json:"proposals"`
 	Access      []VaultAccessView `json:"access"`
+	// Waiting are the entries the org log waits for, of accounts that can no longer anchor them (03 AN-4): while
+	// there are any, the log is stuck for every member until an owner or admin releases them (ReleaseOrg).
+	Waiting []WaitingEntryView `json:"waiting"`
 }
 
 // ApprovalResult is the outcome of an approval (QR-6).
@@ -186,6 +189,8 @@ type adminOrg struct {
 	name string
 	log  *logs.OrgLog
 	role logs.OrgRole
+	// waiting is what a release would accept when the log waits for an anchor (release.go); nil otherwise.
+	waiting *sync.Release
 }
 
 // orgs returns the orgs of the directory in which the own account is owner or admin at the validated head. An org
@@ -204,15 +209,15 @@ func (s *session) orgs(ctx context.Context) []adminOrg {
 			continue // a second record of the same org (the first name wins)
 		}
 		seen[id] = true
-		o, err := s.eng.SyncOrg(ctx, id)
+		o, waiting, err := s.syncAdminOrg(ctx, id)
 		if err != nil {
 			continue
 		}
-		role, _ := o.RoleAt(own, o.Head()) // the head of a synced log is usable
+		role, _ := o.RoleAt(own, o.Head()) // the head of a synced or replayed log is usable
 		if !adminRole(role) {
 			continue
 		}
-		out = append(out, adminOrg{id: id, name: r.name, log: o, role: role})
+		out = append(out, adminOrg{id: id, name: r.name, log: o, role: role, waiting: waiting})
 	}
 	return out
 }
@@ -256,7 +261,12 @@ func (s *session) orgAdmin(ctx context.Context, orgID string) (OrgAdminView, err
 		return OrgAdminView{}, err
 	}
 	v := OrgAdminView{Org: OrgSummary{ID: o.id.String(), Name: o.name, MyRole: string(o.role)},
-		Policy: policyView(o.log), Members: s.members(ctx, o.log), Access: s.access(o)}
+		Policy: policyView(o.log), Members: s.members(ctx, o.log), Access: s.access(o), Waiting: s.waitingView(o)}
+	if o.waiting != nil {
+		// A stuck log: proposals and invitations wait too; the view offers the release.
+		v.Invitations, v.Proposals = []InvitationView{}, []ProposalView{}
+		return v, nil
+	}
 	if v.Invitations, err = s.invitations(ctx, o); err != nil {
 		return OrgAdminView{}, err
 	}

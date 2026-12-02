@@ -374,7 +374,7 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 		return nil, err
 	}
 	s := &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
-		shown: map[logs.ID]map[logs.ID][]byte{}}
+		shown: map[logs.ID]map[logs.ID][]byte{}, released: map[logs.ID]logs.LogRef{}}
 	if err := s.loadFavorites(); err != nil {
 		return nil, err
 	}

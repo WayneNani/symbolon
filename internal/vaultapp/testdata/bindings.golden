@@ -66,6 +66,7 @@ NewRecoveryCodes() (RecoverySheet, error)
 OpenUrl(string, int) (error)
 PurgeItem(string) (error)
 RefreshIcons() (int, error)
+ReleaseOrg(string) (ReleaseResult, error)
 RemoveAttachment(string, string) (error)
 RemoveBrowserExtension(string) (error)
 RemoveDevice(string) (error)
@@ -128,7 +129,7 @@ ItemSummary {id: string, vaultId: string, type: *string, title: string, subtitle
 ListQuery {scope: ListScope, text: string, filter: string}
 ListScope {kind: string, vaultId,omitempty: string}
 Modification {by: string, device: string, at: *string}
-OrgAdminView {org: OrgSummary, policy: OrgPolicyView, members: []OrgMemberView, invitations: []InvitationView, proposals: []ProposalView, access: []VaultAccessView}
+OrgAdminView {org: OrgSummary, policy: OrgPolicyView, members: []OrgMemberView, invitations: []InvitationView, proposals: []ProposalView, access: []VaultAccessView, waiting: []WaitingEntryView}
 OrgMemberView {accountId: string, name: string, role: string, pin: string, hardwareDevices: number, softwareDevices: number, passkeys: number, recoveryCodes: number}
 OrgPolicyView {threshold: number, admins: number, settings: PolicySettings, supported: bool, unknownKeys: []string}
 OrgSummary {id: string, name: string, myRole: string}
@@ -145,6 +146,7 @@ RecoveryCodes {remaining: number, total: number}
 RecoveryCodesResult {stored: bool, attemptsLeft: number, removed: number}
 RecoveryRequest {server: string, handle: string, deviceName: string, rpId: string}
 RecoverySheet {codes: []string, server: string, handle: string, fingerprint: string, rpId: string, replaces: number}
+ReleaseResult {released: []string, stillWaiting: bool}
 RemovalPlan {deviceId: string, name: string, kind: string, vaults: []PlannedVault, orgs: number, items: number}
 RequestFieldDraft {name: string, concealed: bool}
 RequestInboxView {requestId: string, purpose: string, vaultId: string, vaultName: *string, writable: bool, submissions: []SubmissionView}
@@ -174,3 +176,4 @@ TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedA
 VaultAccessView {vaultId: string, vaultName: string, principals: []AccessPrincipal}
 VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool}
 VersionSummary {rev: number, by: string, change: string, changedPaths: []string, current: bool}
+WaitingEntryView {seq: number, type: string, account: string}

@@ -84,6 +84,8 @@ type session struct {
 	codes *pendingCodes
 	// confirm is the head confirmation of this device that waits for another device (confirm.go); nil without one.
 	confirm *confirmWait
+	// released holds, per org, the position of the waiting entries the last admin view showed (release.go).
+	released map[logs.ID]logs.LogRef
 }
 
 // wipe drops the key material that this package holds itself (07 KS-5); the rest becomes unreachable with the

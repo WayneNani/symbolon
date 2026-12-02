@@ -17,9 +17,10 @@ policy is no protection (PO-8).
 The entry types of 03 §6 marked **quorum** use the proposal format (03 §8) and need `threshold` distinct owners or
 admins in the state after `seq − 1` (QU-2): `add-member` with role `admin`, `remove-member` of an owner or admin,
 `set-role` (every role change), `set-threshold`, `set-policy` and (phase 4) `set-ca`. Everything else (admitting a
-member, groups, removing a member, `anchor`) needs one owner or admin, as in phase 2: these operations manage people
-and structure, while the quorum protects who may manage, the threshold itself and the rules every client enforces
-(konzept 7.6).
+member, groups, removing a member, `anchor`, also with a `release` list, 03 AN-4) needs one owner or admin, as in
+phase 2: these operations manage people and structure, while the quorum protects who may manage, the threshold
+itself and the rules every client enforces (konzept 7.6). A release accepts the waiting entries of an account that is
+neither owner nor admin, no more than removing that member would; it never names an owner or admin.
 
 - QR-1 (threshold, OL-2): `1 ≤ threshold ≤` the number of owners and admins, after every entry. An entry that would
   break it (a `set-threshold` above that number, the removal or demotion of an owner or admin that leaves fewer than

@@ -184,3 +184,17 @@ func TestRule_AN4_Manager(t *testing.T) {
 	w.add(TypeAnchor, release(carol), "bob")
 	ok0(t, w.org().Pending())
 }
+
+// TestRule_AN4_ReleaseKeepsOthers: releasing one account leaves the obligations of another one that cannot anchor.
+func TestRule_AN4_ReleaseKeepsOthers(t *testing.T) {
+	w := selfDemotedOrg(t)
+	bob, carol := w.accts["bob"].id, w.accts["carol"].id
+	w.add(TypeSetGroup, SetGroupBody{Group: ID{0x61}, Members: []ID{carol}, Managers: []ID{carol}}, "carol")
+	w.rotateAccount("carol")
+	w.add(TypeAnchor, release(bob), "alice")
+	o, err := ReplayOrg(w.log.ID, w.dir, w.entries)
+	wantRule(t, err, ErrAnchorPending, "AN-1")
+	waitingFor(t, o.Waiting(), Waiting{Account: carol, Seq: 8})
+	w.add(TypeAnchor, release(carol), "alice")
+	ok0(t, w.org().Pending())
+}

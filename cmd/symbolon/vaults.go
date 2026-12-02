@@ -49,10 +49,14 @@ func (x *device) entries(vault logs.ID) ([]entry, error) {
 	return x.e.entries(func() ([]entry, error) { return x.readEntries(vault) })
 }
 
-// readEntries opens every accepted item of a vault. An item whose revision does not open fails the read (no blob
-// for a vault restored from the local state but not synced in this run); a plaintext outside the schema is kept as
-// an unsupported item.
+// readEntries opens every accepted item of a vault. A vault the org's policy refuses to this device (13 PO-4…PO-6,
+// 24 IP-17) fails the read, also when the device holds no state of it yet (a device paired without an IdP login,
+// 07 HO-1). An item whose revision does not open fails the read (no blob for a vault restored from the local state
+// but not synced in this run); a plaintext outside the schema is kept as an unsupported item.
 func (x *device) readEntries(vault logs.ID) ([]entry, error) {
+	if _, err := x.eng.HeldPolicy(vault); policyRefused(err) {
+		return nil, err
+	}
 	var out []entry
 	for _, t := range x.eng.VaultState(vault).Triples() {
 		rev, err := x.eng.Open(vault, logs.ID(t.Item))

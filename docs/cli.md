@@ -686,7 +686,9 @@ SYMBOLON_SCIM_TOKEN=… symbolon org directory team --scim https://idp.example.o
 - **Wirkung:** Ohne gültige Anmeldung lädt der Client keine Schlüssel der Org-Tresore (`the org requires a recent login
   at its IdP`), und der Server verweigert die Tresore und Änderungen an der Organisation (nicht das Lesen des Org-Logs:
   daraus kommt der Issuer). Eine Anmeldung gilt `max_age` lang für dieses Gerät; jedes weitere Gerät meldet sich selbst
-  an. Persönlicher Bereich, Familie und andere Organisationen bleiben unberührt.
+  an. Ein neu gekoppeltes Gerät wird trotzdem gekoppelt: Es übernimmt die Org-Tresore zunächst ohne Schlüssel und
+  Inhalt, `item list --vault …` meldet die fehlende Anmeldung, und nach `org idp login` liest es sie (07 HO-1).
+  Persönlicher Bereich, Familie und andere Organisationen bleiben unberührt.
 - **Einrichten:** Wer die Richtlinie als Owner oder Admin anhängt, setzt den Spiegel beim Server und verknüpft die
   Org-Tresore, die das Gerät verwaltet. Fehlt der Spiegel (z. B. weil das Quorum auf einem anderen Gerät fertig wurde),
   holt `org idp login` eines Owners oder Admins das nach. Der Server akzeptiert nur Issuer, die der Betreiber

@@ -7,6 +7,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -580,6 +581,39 @@ func TestTeamPolicyIdP(t *testing.T) {
 	w.clock += 3600
 	_, err = b.read(v)
 	want(t, err, sync.ErrIdPLogin)
+}
+
+// TestPairUnderIdPPolicy (07 HO-1, 24 IP-17, IP-18): a device paired into an account whose org requires an IdP
+// login holds no login yet. The pairing succeeds: the handover skips the heads of the org's vault and loads none of
+// its keys (fail closed), the vault log is still validated up to the handed-over position, and after its own login
+// the device reads the vault. The gossip comparison skips the vault as well.
+func TestPairUnderIdPPolicy(t *testing.T) {
+	f := newFam(t)
+	w, a, org := f.w, f.a, f.org.Org
+	v, err := a.e.CreateVault(w.ctx, a.d, logs.VaultShared, &org)
+	ok(t, err)
+	a.writeIn(v, logs.NewID(), login("team"))
+	p := logs.DefaultPolicy()
+	p.IdP = &logs.IdPPolicy{Issuer: "https://idp.example.org/realms/team", ClientID: "symbolon", MaxAge: 3600}
+	ok(t, qerr(a.e.SetPolicy(w.ctx, a.d, org, p)))
+	phone := a.pair("phone")
+	if _, err := phone.e.Keys().TK(items.ID(v), 0); err == nil {
+		t.Fatal("a key of the org vault was loaded without a login")
+	}
+	if _, has := phone.e.VaultState(v).Head(); has {
+		t.Fatal("a head of the org vault was accepted without a login")
+	}
+	if m, found := lookupHWM(phone.e.State().Logs.Vaults, v); !found || m.HWM != a.e.VaultLog(v).Head() {
+		t.Fatalf("vault log mark %+v %v", m, found)
+	}
+	_, err = phone.read(v)
+	want(t, err, sync.ErrIdPLogin)
+	ok(t, a.e.SetStatus(sync.StatusConfirmed))
+	_, err = a.e.PublishGossip(w.ctx, a.d.AK(), a.d.AKEpoch())
+	ok(t, err)
+	ok(t, phone.e.CheckGossip(w.ctx, phone.d.AK(), phone.d.AKEpoch()))
+	ok0(phone.e.RecordIdPLogin(w.ctx, org, p.IdP.Issuer, p.IdP.ClientID, sync.Hash{1}))
+	phone.mustRead(t, v, 1)
 }
 
 func ok0(_ bool, err error) {

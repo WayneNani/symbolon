@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -269,12 +270,18 @@ func floor(w *ClientState, target LogHWM) error {
 	return nil
 }
 
+// reachHead brings a vault's head chain up to a reported head (HO-1, XC-2). A vault the server refuses to the account,
+// or an org vault whose policy requires an IdP login this holder does not hold (24 IP-17), is not compared: no key
+// is loaded and no head accepted.
 func (e *Engine) reachHead(ctx context.Context, w *ClientState, target HeadRef) error {
 	v := e.vault(target.Vault)
 	if behind(v.state, target.Seq) {
 		err := e.keysFor(ctx, w, target.Vault)
 		if refused(err) {
 			return nil // the vault cannot be read: no head to compare (see reachVaultLog)
+		}
+		if errors.Is(err, ErrIdPLogin) {
+			return nil // no login yet (24 IP-17): no keys were loaded; the heads follow after the login (HO-1)
 		}
 		if err != nil {
 			return err

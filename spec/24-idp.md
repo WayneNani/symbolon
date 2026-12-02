@@ -174,7 +174,9 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
 - IP-18 (what stays usable): the check gates the **vaults** of the org only. The org log (members, policy, proposals
   and approvals) stays usable on honest clients, so that a quorum can always drop or change the policy; at the
   server those operations need a valid record (IP-14) or the operator's `idp-clear` (IP-15). The personal vault, the
-  family and other orgs are never affected (konzept 5.4).
+  family and other orgs are never affected (konzept 5.4). A device paired into such an account holds no login yet: the handover (07 HO-1) and the
+  gossip comparison skip the heads of the org's vaults instead of failing, and load none of their keys; the device
+  reads them after its own `org idp login`.
 - IP-19 (offboarding): disabling a member at the IdP, or removing it from the policy's group, ends its use of the
   org's vaults on honest clients and the honest server within `max_age`. Owners and admins see, in `org idp status`,
   the members whose last login ran out (a server hint, per member the latest `valid_until`), with the hint to run

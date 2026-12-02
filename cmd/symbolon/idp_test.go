@@ -207,3 +207,24 @@ func (c *cli) orgID(name string) [16]byte {
 	}
 	return id
 }
+
+// TestIdPPairing (07 HO-1, 24 IP-17, IP-18): pairing a device into an account whose org requires an IdP login
+// succeeds although the new device holds no login yet; it reads the org vault only after its own login.
+func TestIdPPairing(t *testing.T) {
+	t.Parallel()
+	tm := newTeamCLI(t)
+	w, a := tm.w, tm.a
+	p := w.withIdP(t)
+	a.must("", "vault", "create", "--org", "team", "ops")
+	a.must("s3cret\n", "item", "add", "--vault", "ops", "--type", "login", "--title", "db", "--password")
+	a.must("y\n", "org", "propose", "team", "policy", "idp="+p.Issuer()+",symbolon,12h,team")
+	a.must("", "org", "idp", "login", "team")
+	phone := pairWith(w, a, "alice")
+	r := phone.run("", "item", "list", "--vault", "ops")
+	if r.code == 0 || !strings.Contains(r.err, "recent login at its IdP") {
+		t.Fatalf("org vault on the new device without a login: %+v", r)
+	}
+	phone.must("", "item", "list")
+	phone.must("", "org", "idp", "login", "team")
+	hasAll(t, "after the login", phone.must("", "item", "list", "--vault", "ops"), "db")
+}

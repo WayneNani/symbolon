@@ -415,7 +415,11 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
   the server refuses to serve to the account (forbidden or not found: the account was removed from the vault, 05 §9)
   is not compared: the receiver cannot read the vault, so there is no state to roll back; the handed-over position
   becomes its high-water mark if higher (a floor for a later sync, FR-1; the same seq with another hash is a fork),
-  and the vault's head is not compared.
+  and the vault's head is not compared. The head of an org vault whose org policy requires an IdP login that the receiver does not hold
+  (24 IP-17: a paired device has none yet) is not compared either: the receiver loads none of its keys and accepts
+  none of its heads (fail closed), its vault log is still validated up to the handed-over position (the log needs no
+  login, IP-18), and the heads follow at the first sync after its own login. Pairing does not fail on it; the same
+  holds for the gossip comparison (XC-2).
 - HO-2: pins are merged by account id: `verified` wins over `tofu`, `tofu` over `seen` (PN-1); the earlier `since` (and the earlier `verified`)
   is kept; `seen` is the higher position (the same seq with different hashes is a fork alarm). Two different genesis
   kids for the same account id are not resolved automatically: the own pin stays and the account is reported as key

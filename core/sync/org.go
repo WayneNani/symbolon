@@ -684,19 +684,8 @@ func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error
 		if err != nil {
 			return err
 		}
-		hwm, _ := lookup(w.Logs.Orgs, org[:], hwmKey)
-		served, err := e.fetchLog(ctx, orgLog(org), 0)
+		scratch, err := e.servedOrg(ctx, w, org)
 		if err != nil {
-			return err
-		}
-		if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
-			return err
-		}
-		scratch, err := logs.ReplayOrg(org, resolver{e}, served)
-		if err := anchorPendingOnly(scratch, served, err); err != nil {
-			return err
-		}
-		if err := contains(scratch, hwm.HWM); err != nil {
 			return err
 		}
 		en := e.nextEntry(scratch, logs.TypeAnchor, logs.AnchorBody{}, nil, identity)
@@ -705,6 +694,39 @@ func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error
 		}
 		return e.uploadOrg(ctx, w, org, en)
 	})
+}
+
+// servedOrg fetches a pinned org log from its genesis and replays it for an anchor that may follow objects waiting
+// for one (AnchorOrg, ReleaseOrg): the genesis of the pin (PN-4), no entry signed with a superseded identity of the
+// own account after the high-water mark (AN-2, logs.ErrStaleIdentity), every served entry valid (a pending anchor is
+// the log's own state), the mark contained (rollback, fork) and at least the genesis.
+func (e *Engine) servedOrg(ctx context.Context, w *ClientState, org ID) (*logs.OrgLog, error) {
+	pin, ok := lookup(w.Orgs, org[:], orgKey)
+	if !ok {
+		return nil, fmt.Errorf("%w: org %s is not pinned (PN-4)", logs.ErrUnauthorised, org)
+	}
+	hwm, _ := lookup(w.Logs.Orgs, org[:], hwmKey)
+	served, err := e.fetchLog(ctx, orgLog(org), 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := orgGenesis(served, pin.Org.Genesis); err != nil {
+		return nil, err
+	}
+	if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
+		return nil, err
+	}
+	scratch, err := logs.ReplayOrg(org, resolver{e}, served)
+	if err := anchorPendingOnly(scratch, served, err); err != nil {
+		return nil, err
+	}
+	if err := contains(scratch, hwm.HWM); err != nil {
+		return nil, err
+	}
+	if scratch.Len() == 0 {
+		return nil, errNoOrgLog
+	}
+	return scratch, nil
 }
 
 // anchorPendingOnly passes every error of a replay of served except the replayed log's own pending anchor, which

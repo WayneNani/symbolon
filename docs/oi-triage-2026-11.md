@@ -73,3 +73,24 @@ Bewusst nicht angefasst, obwohl klein: OI-240, OI-242 und OI-244 (Agenten) berü
 `core/agent` und spec/23, die ein paralleler Zweig gerade ändert; OI-177 (Lebenszeichen des Mailers) braucht eine
 Migration und eine Entscheidung, was der Server zeigt; OI-52 und OI-160 ändern `release.yml`, was sich lokal nicht
 prüfen lässt.
+
+## Nachtrag (2. Dezember 2026)
+
+Seit der Triage umgesetzt; Belege stehen in den Zeilen von [spec/open-issues.md](../spec/open-issues.md):
+
+| Punkt | Stand |
+|---|---|
+| OI-3 | CS-7 auf MAY herabgestuft (07 §8); Checkpoints nach 1.0 |
+| OI-88 | Browser über Paketname und Digest des Signaturzertifikats festgenagelt (04 AF-2) |
+| OI-265 | `cbor.json`, `hpke.json` und `item.json` erzeugt und geprüft, die übrigen Dateien als geplant markiert |
+| OI-12 | Eingeengt: Die RP-ID ist pro Betrieb wählbar (`SYMBOLON_RP_ID`, 02 RI-6). Die Domain des Owners betrifft nur noch Konten mit der Standard-RP-ID |
+| OI-38, OI-52, OI-66 | Secret Service für die CLI, Link-Seiten im Release und im Image, `symbolon fork resolve` |
+| OI-73, OI-74 | Gemeinsame Geräteschicht vollständig; Desktop- und Android-App entsperren ohne Server nur lesend aus einer geprüften Offline-Kopie (07 CS-18, CS-19) |
+| OI-75 | Teilweise: neue Wiederherstellungscodes, Konto anlegen und wiederherstellen, Gerätebestätigung und Freigabe eines Org-Logs in der Desktop-App. Offen: Sicherheitswarnungen, Konto löschen, dauerhafter Leak-Cache, Bestätigung über die Historie (CF-5) |
+
+Neu aufgenommen: OI-271 (Auflösung einer Gabelung vom aufgegebenen Zweig) und OI-272 (Org-Log hängt nach
+Selbst-Herabstufung und Rotation).
+
+Vor dem Audit offen sind damit nur noch OI-6 (braucht die Langfassung von eprint 2026/058) und OI-12 (Domain
+registrieren, Aufgabe des Owners). Offene Zeilen: 122, davon `5.1 audit` 2, `1.0` 29, `after 1.0` 86,
+`owner decision` 5.

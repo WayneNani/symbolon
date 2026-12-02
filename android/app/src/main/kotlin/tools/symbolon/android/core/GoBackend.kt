@@ -42,7 +42,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     override fun syncNow(): SyncStatus = call { sync(app.syncNow()) }
 
     private fun sync(s: tools.symbolon.mobile.SyncStatus) =
-        SyncStatus(s.state, s.lastSync, s.problem, s.device, s.failedVaults.toInt(), s.maintenancePending)
+        SyncStatus(s.state, s.lastSync, s.problem, s.device, s.failedVaults.toInt(), s.maintenancePending, s.localCopy)
 
     override fun listItems(text: String): List<ItemSummary> = call {
         val l = app.listItems("all", "", text, "")

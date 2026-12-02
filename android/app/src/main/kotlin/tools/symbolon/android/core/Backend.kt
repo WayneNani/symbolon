@@ -80,6 +80,8 @@ data class SyncStatus(
     val device: String,
     val failedVaults: Int,
     val maintenancePending: Boolean,
+    /** The app reads its own validated copy (server unreachable or forked at unlock, spec/07 CS-19): read-only. */
+    val localCopy: Boolean = false,
 )
 
 data class ItemSummary(

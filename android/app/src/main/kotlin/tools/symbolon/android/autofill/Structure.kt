@@ -17,6 +17,18 @@ object Structure {
         return out
     }
 
+    /** The text values of the nodes [ids] (what the user typed, for a save request); absent ids are missing. */
+    fun values(structure: AssistStructure, ids: Set<AutofillId>): Map<AutofillId, String> {
+        val out = mutableMapOf<AutofillId, String>()
+        fun visit(n: AssistStructure.ViewNode) {
+            val id = n.autofillId
+            if (id != null && id in ids) n.autofillValue?.takeIf { it.isText }?.let { out[id] = it.textValue.toString() }
+            for (i in 0 until n.childCount) visit(n.getChildAt(i))
+        }
+        for (i in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(i).rootViewNode)
+        return out
+    }
+
     private fun walk(
         n: AssistStructure.ViewNode,
         domain: String?,

@@ -1,5 +1,6 @@
 package tools.symbolon.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +12,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,30 +51,94 @@ import tools.symbolon.android.push.PushStatus
 @Composable
 fun SymbolonScreens(vm: AppViewModel, deviceName: String, enablePush: () -> Unit = { vm.setPush(true) }) {
     val state by vm.state.collectAsState()
+    val screen = state.screen
+    // The system back gesture goes up one level inside the unlocked app; on the vault list it leaves the app.
+    BackHandler(enabled = screen.unlocked && screen != Screen.Vault) { vm.back() }
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // The alarm banner stands on every screen while an alarm stands (spec/20 TL-7, like the desktop app).
+                if (screen.unlocked && state.overview?.alarm == true) AlarmBanner(screen, vm::openAlerts)
                 state.message?.let { Message(it, vm::dismissMessage) }
-                when (val s = state.screen) {
+                when (screen) {
                     Screen.Loading -> Text("Symbolon wird geladen …")
                     Screen.Setup -> SetupScreen(state.busy, deviceName, vm::startPairing)
-                    is Screen.Pairing -> PairingScreen(s.code, vm::cancelPairing)
+                    is Screen.Pairing -> PairingScreen(screen.code, vm::cancelPairing)
                     Screen.Locked -> LockedScreen(state.busy, vm::unlock)
                     Screen.Vault -> VaultScreen(state, vm, enablePush)
                     is Screen.Item -> state.item?.let { ItemScreen(it, state, vm) }
+                    is Screen.Edit -> state.editor?.let { EditorScreen(it, state, vm) }
+                    is Screen.History -> HistoryScreen(state, vm)
+                    Screen.Trash -> TrashScreen(state, vm)
+                    Screen.Alerts -> AlertsScreen(state, vm)
+                    is Screen.AcceptAlarm -> AcceptAlarmScreen(state, vm)
+                    Screen.Transparency -> TransparencyScreen(state, vm)
+                    Screen.Report -> ReportScreen(state, vm)
+                    Screen.Settings -> SettingsScreen(state, vm)
                 }
+            }
+            state.confirm?.let { ConfirmDialog(it, vm::confirm, vm::dismissConfirm) }
+        }
+    }
+}
+
+@Composable
+internal fun Heading(text: String) {
+    Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+}
+
+/** "Zurück" and "Sperren" at the top of every screen below the vault list. */
+@Composable
+internal fun TopBar(vm: AppViewModel) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(onClick = vm::back) { Text("Zurück") }
+        TextButton(onClick = vm::lock) { Text("Sperren") }
+    }
+}
+
+@Composable
+private fun AlarmBanner(screen: Screen, open: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Text(
+                "Sicherheitsalarm: Symbolon hat einen Widerspruch festgestellt. Bitte prüfe die Meldungen.",
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+            )
+            if (screen != Screen.Alerts && screen !is Screen.AcceptAlarm) {
+                TextButton(onClick = open) { Text("Meldungen öffnen") }
             }
         }
     }
 }
 
 @Composable
-private fun Heading(text: String) {
-    Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) {
+    val (title, body, action) = when (c) {
+        is Confirm.Purge -> Triple(
+            "„${c.title}“ endgültig löschen?",
+            "Der Eintrag und alle seine Versionen und Anhänge werden vom Server gelöscht. Das kann nicht " +
+                "rückgängig gemacht werden.",
+            "Endgültig löschen",
+        )
+        is Confirm.RestoreVersion -> Triple(
+            "Version ${c.rev} wiederherstellen?",
+            "Ihr Inhalt wird als neue Version gespeichert. Die heutige Version bleibt im Verlauf und lässt sich " +
+                "ebenso zurückholen.",
+            "Wiederherstellen",
+        )
+    }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = { TextButton(onClick = confirm) { Text(action) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Abbrechen") } },
+    )
 }
 
 @Composable
-private fun Message(text: String, dismiss: () -> Unit) {
+internal fun Message(text: String, dismiss: () -> Unit) {
     Row(Modifier.fillMaxWidth()) {
         Text(text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
         TextButton(onClick = dismiss) { Text("OK") }
@@ -113,7 +181,10 @@ private fun LockedScreen(busy: Boolean, unlock: () -> Unit) {
 private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Heading("Tresor")
-        TextButton(onClick = vm::lock) { Text("Sperren") }
+        Row {
+            VaultMenu(state, vm)
+            TextButton(onClick = vm::lock) { Text("Sperren") }
+        }
     }
     state.sync?.let { s ->
         val text = when (s.state) {
@@ -140,6 +211,33 @@ private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit
         modifier = Modifier.fillMaxWidth())
     LazyColumn(Modifier.fillMaxSize()) {
         items(state.items, key = { it.id }) { ItemRow(it, vm) }
+    }
+}
+
+/** The menu of the vault list: new item and the other screens, with the counts of the overview. */
+@Composable
+private fun VaultMenu(state: UiState, vm: AppViewModel) {
+    var open by remember { mutableStateOf(false) }
+    val o = state.overview
+    TextButton(onClick = { open = true }, enabled = !state.busy) { Text("Menü") }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenuItem(text = { Text("Neuer Eintrag") }, onClick = { open = false; vm.newItem() })
+        DropdownMenuItem(
+            text = { Text(if (o == null || o.alerts == 0) "Meldungen" else "Meldungen (${o.alerts})") },
+            onClick = { open = false; vm.openAlerts() },
+        )
+        DropdownMenuItem(
+            text = {
+                Text(if (o == null || o.securityAttention == 0) "Sicherheit" else "Sicherheit (${o.securityAttention})")
+            },
+            onClick = { open = false; vm.openReport() },
+        )
+        DropdownMenuItem(text = { Text("Transparenzprotokoll") }, onClick = { open = false; vm.openTransparency() })
+        DropdownMenuItem(
+            text = { Text(if (o == null || o.trashCount == 0) "Papierkorb" else "Papierkorb (${o.trashCount})") },
+            onClick = { open = false; vm.openTrash() },
+        )
+        DropdownMenuItem(text = { Text("Einstellungen") }, onClick = { open = false; vm.openSettings() })
     }
 }
 
@@ -174,11 +272,17 @@ private fun ItemRow(item: ItemSummary, vm: AppViewModel) {
 
 @Composable
 private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(onClick = vm::back) { Text("Zurück") }
-        TextButton(onClick = vm::lock) { Text("Sperren") }
-    }
+    TopBar(vm)
     Heading(item.title.ifEmpty { "(ohne Titel)" })
+    // Writing needs a writable vault and a type this app edits; the core checks both again.
+    val writable = state.overview?.vaults?.firstOrNull { it.id == item.vaultId }?.writable ?: true
+    Row(Modifier.fillMaxWidth()) {
+        if (writable && item.type in Schemas.types) {
+            TextButton(onClick = vm::editItem, enabled = !state.busy) { Text("Bearbeiten") }
+        }
+        TextButton(onClick = vm::openHistory, enabled = !state.busy) { Text("Verlauf") }
+        if (writable) TextButton(onClick = vm::trashItem, enabled = !state.busy) { Text("In den Papierkorb") }
+    }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(item.fields, key = { it.id }) { FieldRow(item.id, it, state.revealed[it.id], vm) }
         if (item.hasTotp) {
@@ -231,10 +335,4 @@ private fun FieldRow(itemId: String, f: FieldView, revealed: String?, vm: AppVie
     }
 }
 
-private fun fieldName(kind: String) = when (kind) {
-    "username" -> "Benutzername"
-    "password" -> "Passwort"
-    "email" -> "E-Mail"
-    "pin" -> "PIN"
-    else -> kind
-}
+private fun fieldName(kind: String) = Texts.kind(kind)

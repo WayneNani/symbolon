@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -33,7 +35,7 @@ import tools.symbolon.android.core.ErrorCode
 
 /**
  * The screens on a device with the in-memory backend (no core, no Keystore): setup, pairing code, unlock, the
- * vault list, an item with reveal, lock. Every screen also runs the Accessibility Test Framework checks (touch
+ * vault list, an item with reveal, lock, the alarm banner and its acceptance, the editor, trash and settings. Every screen also runs the Accessibility Test Framework checks (touch
  * targets, labels, duplicate labels, contrast; warnings fail, [strictAccessibility]), and every interaction does
  * through [enableAccessibilityChecks].
  *
@@ -143,6 +145,78 @@ class ScreensTest {
         waitFor("Symbolon ist gesperrt")
         compose.onNode(hasText("Symbolon ist gesperrt") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
             .assertIsDisplayed()
+    }
+
+    /** The alarm banner on every screen; the acceptance only after the evidence and the check (spec/20 TL-7). */
+    @Test
+    fun alarmBannerAndAcceptance() {
+        val b = FakeBackend().apply { alarm = true }
+        show(b)
+        waitFor("Symbolon ist gesperrt")
+        compose.onNodeWithText("Entsperren").performClick()
+        waitFor("Meldungen öffnen")
+        screen("07-alarm-banner")
+        compose.onNodeWithText("Mail").performClick()
+        waitFor("Bearbeiten")
+        compose.onNodeWithText("Meldungen öffnen").assertIsDisplayed()
+        compose.onNodeWithText("Meldungen öffnen").performClick()
+        waitFor("Transparenz-Alarm")
+        // A condition has no button; the account change is acknowledged.
+        compose.onNodeWithText("Verschwindet, sobald die Ursache behoben ist.").assertIsDisplayed()
+        screen("08-alerts")
+        compose.onNodeWithContentDescription("„Transparenz-Alarm“ prüfen und bestätigen").performClick()
+        waitFor("Befund")
+        compose.onNodeWithText("Alarm bestätigen").assertIsNotEnabled()
+        screen("09-accept")
+        compose.onNodeWithText("Ich kenne die Ursache und habe sie geprüft.").performClick()
+        compose.onNodeWithText("Alarm bestätigen").assertIsEnabled().performClick()
+        waitFor("Bestätigt; die neue Prüfung fand keinen Widerspruch.")
+        compose.onNodeWithText("Meldungen öffnen").assertDoesNotExist()
+        assertTrue(b.calls.toString(), "resolve tl accept" in b.calls)
+    }
+
+    /** A new login from the menu: type, title, generated password, save. */
+    @Test
+    fun createLogin() {
+        val b = FakeBackend().apply { unlock() }
+        show(b)
+        waitFor("Tresor")
+        compose.onNodeWithText("Menü").performClick()
+        compose.onNodeWithText("Neuer Eintrag").performClick()
+        waitFor("Neuer Eintrag")
+        compose.onNode(hasSetTextAction() and hasText("Titel")).performTextReplacement("Bank")
+        compose.onNodeWithContentDescription("Passwort generieren").performClick()
+        screen("10-editor")
+        compose.onNodeWithText("Speichern").performClick()
+        compose.waitUntil(TIMEOUT) { b.drafts.isNotEmpty() }
+        assertTrue(b.drafts.single().fields.any { it.value == "generated-password-20" })
+    }
+
+    /** Trash and settings from the menu. */
+    @Test
+    fun trashAndSettings() {
+        val b = FakeBackend().apply { unlock() }
+        show(b)
+        waitFor("Mail")
+        compose.onNodeWithText("Mail").performClick()
+        waitFor("In den Papierkorb")
+        compose.onNodeWithText("In den Papierkorb").performClick()
+        waitFor("Tresor")
+        compose.onNodeWithText("Menü").performClick()
+        compose.onNodeWithText("Papierkorb (1)").performClick()
+        waitFor("Wiederherstellen")
+        screen("11-trash")
+        compose.onNodeWithContentDescription("„Mail“ endgültig löschen").performClick()
+        waitFor("„Mail“ endgültig löschen?")
+        compose.onNodeWithText("Abbrechen").performClick()
+        compose.onNodeWithContentDescription("„Mail“ wiederherstellen").performClick()
+        waitFor("Der Papierkorb ist leer.")
+        compose.onNodeWithText("Zurück").performClick()
+        waitFor("Tresor")
+        compose.onNodeWithText("Menü").performClick()
+        compose.onNodeWithText("Einstellungen").performClick()
+        waitFor("Diese Einstellungen gelten nur für dieses Gerät.")
+        screen("12-settings")
     }
 
     private companion object {

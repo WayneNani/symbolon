@@ -10,6 +10,7 @@ import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
+import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
 import android.view.autofill.AutofillId
 import android.widget.RemoteViews
@@ -27,7 +28,9 @@ import tools.symbolon.android.platform.PackageSigners
  * The autofill service (AP 3.4, spec/04 §1.2). A fill request gets, for a login form of a target the core
  * matches, one dataset per matching login with title and user name only; each dataset is locked behind
  * [AutofillAuthActivity], which fetches the secret of the picked login only (AF-6). A locked app answers with a
- * single "unlock" entry. Nothing is saved (no SaveInfo): new logins are created on another device for now (OI-89).
+ * single "unlock" entry. Every response carries a [SaveInfo] for the password field (and the user-name field): after
+ * a sign-in with new values the system offers to save them, and [onSaveRequest] hands them to [SaveActivity] through
+ * [PendingSaves] (OI-89). Inline suggestions in the keyboard stay off.
  */
 class SymbolonAutofillService : AutofillService() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -56,8 +59,24 @@ class SymbolonAutofillService : AutofillService() {
         }
     }
 
+    /**
+     * The user signed in with values that no dataset filled: the target is resolved again from the request's
+     * structure (as for filling, AF-2), the typed values go into [PendingSaves], and [SaveActivity] asks where to save
+     * them. Nothing is written before the user confirms there.
+     */
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        callback.onFailure(getString(R.string.autofill_no_match))
+        val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess()
+        val form = FieldClassifier.classify(Structure.nodes(structure)) ?: return callback.onSuccess()
+        val requester = structure.activityComponent.packageName
+        val target = TargetResolver.resolve(requester, form.webDomain, form.webScheme, packageName) {
+            PackageSigners.of(packageManager, requester)
+        } ?: return callback.onSuccess()
+        val values = Structure.values(structure, setOfNotNull(form.username, form.password))
+        val password = values[form.password].orEmpty()
+        if (password.isEmpty()) return callback.onSuccess()
+        val username = form.username?.let { values[it] }.orEmpty()
+        val token = PendingSaves.put(PendingSave(target, username, password))
+        callback.onSuccess(sender(this, SaveActivity.intent(this, token)))
     }
 
     override fun onDestroy() {
@@ -74,19 +93,31 @@ class SymbolonAutofillService : AutofillService() {
             val intent = AutofillAuthActivity.intent(ctx, AutofillAuthActivity.MODE_UNLOCK, target, fields, null)
             return FillResponse.Builder()
                 .setAuthentication(fields.ids(), sender(ctx, intent), presentation(ctx, ctx.getString(R.string.unlock_title)))
+                .setSaveInfo(saveInfo(fields))
                 .build()
         }
 
-        /** One dataset per candidate, each behind the pick activity; null when nothing matches. */
+        /** Asks the system to offer saving when the user leaves the form with a password (OI-89). */
+        fun saveInfo(fields: FillFields): SaveInfo {
+            val type = if (fields.username == null) {
+                SaveInfo.SAVE_DATA_TYPE_PASSWORD
+            } else {
+                SaveInfo.SAVE_DATA_TYPE_PASSWORD or SaveInfo.SAVE_DATA_TYPE_USERNAME
+            }
+            val b = SaveInfo.Builder(type, arrayOf(fields.password)).setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
+            fields.username?.let { b.setOptionalIds(arrayOf(it)) }
+            return b.build()
+        }
+
+        /** One dataset per candidate, each behind the pick activity, and the save info (also without a candidate). */
         @Suppress("DEPRECATION") // Dataset.Builder(RemoteViews) and setValue: the API of Android 11 and 12
         fun candidatesResponse(
             ctx: Context,
             target: AutofillTarget,
             fields: FillFields,
             candidates: List<Candidate>,
-        ): FillResponse? {
-            if (candidates.isEmpty()) return null
-            val b = FillResponse.Builder()
+        ): FillResponse {
+            val b = FillResponse.Builder().setSaveInfo(saveInfo(fields))
             for (c in candidates) {
                 val label = if (c.username.isEmpty()) c.title else "${c.title} · ${c.username}"
                 val p = presentation(ctx, label)
@@ -99,7 +130,7 @@ class SymbolonAutofillService : AutofillService() {
             return b.build()
         }
 
-        private fun sender(ctx: Context, intent: Intent) = PendingIntent.getActivity(
+        fun sender(ctx: Context, intent: Intent) = PendingIntent.getActivity(
             ctx, requestCodes.getAndIncrement(), intent,
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         ).intentSender

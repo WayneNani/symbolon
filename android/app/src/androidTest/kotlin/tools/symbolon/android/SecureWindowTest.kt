@@ -23,14 +23,15 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import tools.symbolon.android.autofill.AutofillAuthActivity
+import tools.symbolon.android.autofill.SaveActivity
 import tools.symbolon.android.credentials.CredentialActivity
 import tools.symbolon.android.ui.MainActivity
 import tools.symbolon.android.ui.strictAccessibility
 
 /**
  * The real app on the device: the Go core (gomobile, x86_64) opens its store, the first screen renders, and every
- * window of the app is FLAG_SECURE (no screenshots, no recording, spec/07). The autofill and credential activities
- * finish at once without a request from the system; their window flags are read right after onCreate.
+ * window of the app is FLAG_SECURE (no screenshots, no recording, spec/07). The autofill, save and credential
+ * activities finish at once without a request from the system; their window flags are read right after onCreate.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -63,6 +64,10 @@ class SecureWindowTest {
 
     @Test
     fun autofillWindowIsSecure() = assertSecureAfterCreate(AutofillAuthActivity::class.java)
+
+    /** The save activity without a token has no request: it shows nothing and finishes. */
+    @Test
+    fun saveWindowIsSecure() = assertSecureAfterCreate(SaveActivity::class.java)
 
     @Test
     fun credentialWindowIsSecure() {

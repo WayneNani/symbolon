@@ -39,7 +39,159 @@ interface VaultBackend {
 
     /** A checked ping arrived: the normal sync; [ErrorCode.LOCKED] while locked (NT-12, NT-13). */
     fun pushReceived()
+
+    /** Counts, vaults and the state of the notification area. */
+    fun overview(): Overview
+
+    /** The notification area (OI-203), alarms first. */
+    fun alerts(): List<Alert>
+
+    /** "acknowledge" an event or "accept" a transparency alarm after its evidence was shown (spec/20 TL-7). */
+    fun resolveAlert(id: String, decision: String)
+
+    /** Scans the transparency log and returns its status (spec/20 §5). */
+    fun transparency(): Transparency
+
+    /** Witness kids (64 hex digits, white space between) and how many must co-sign; "" and 0 switch them off. */
+    fun setWitnesses(kids: String, threshold: Int)
+
+    fun generatePassword(): String
+    fun createItem(vaultId: String, draft: ItemDraft): String
+    fun updateItem(itemId: String, draft: ItemDraft)
+    fun moveToTrash(itemId: String)
+    fun restoreItem(itemId: String)
+    fun purgeItem(itemId: String)
+    fun listTrash(): List<TrashedItem>
+    fun history(itemId: String): History
+    fun diff(itemId: String, fromRev: Long, toRev: Long): List<DiffEntry>
+
+    /** One value of a secret change: the newer one when [newer], else the older one. */
+    fun revealDiffValue(itemId: String, fromRev: Long, toRev: Long, entryId: String, newer: Boolean): String
+    fun restoreVersion(itemId: String, rev: Long)
+    fun settings(): Settings
+    fun setSettings(idleLockMinutes: Int, clipboardSeconds: Int)
+    fun securityReport(): SecurityReport
+
+    /** Saves a login typed into another app or a page (autofill save request) for [target]; returns its id. */
+    fun autofillSave(vaultId: String, target: AutofillTarget, title: String, username: String, password: String): String
+
+    /** Replaces the password of a login that matches [target] (checked again in the core, AF-6). */
+    fun autofillUpdate(itemId: String, target: AutofillTarget, password: String)
 }
+
+data class Vault(val id: String, val name: String, val section: String, val writable: Boolean)
+
+data class Overview(
+    val allCount: Int,
+    val trashCount: Int,
+    val securityAttention: Int,
+    val vaults: List<Vault>,
+    /** Entries of the notification area; [alarm] while a transparency alarm or a break-glass request stands. */
+    val alerts: Int,
+    val alarm: Boolean,
+)
+
+/** An entry of an account change: type, the kind of authority it adds or removes, and its name. */
+data class AccountChange(val type: String, val kind: String, val subject: String)
+
+/** An entry of the notification area; [decision] is "accept", "acknowledge" or "" for a condition. */
+data class Alert(
+    val id: String,
+    val kind: String,
+    val severity: String,
+    val name: String,
+    val vault: String,
+    val detail: String,
+    val changes: List<AccountChange>,
+    val at: String,
+    val until: String,
+    val decision: String,
+)
+
+data class Witness(val kid: String, val size: Long, val at: String, val stale: Boolean)
+
+data class Transparency(
+    val on: Boolean,
+    val size: Long,
+    val witnessed: Long,
+    val threshold: Int,
+    val witnesses: List<Witness>,
+    val stale: Int,
+    /** The alarm kind ("rollback", "split", "conflict", "unlogged", "mismatch"), "" without one. */
+    val alarm: String,
+    val alarmAccount: String,
+    val alarmSize: Long,
+    val alarmOther: Long,
+    /** Conflicts not acknowledged yet, and all conflicts kept as evidence. */
+    val conflicts: Int,
+    val allConflicts: Int,
+    val ownStale: Boolean,
+    /** The verdict on the own account log: "exact", "unwitnessed", "contradicted" or "unknown". */
+    val own: String,
+    val problem: String,
+)
+
+/** A field of a draft: [value] null keeps the stored value of the existing field [id] (it never reaches the app). */
+class DraftField(val id: String?, val kind: String, val label: String, val value: String?) {
+    override fun toString(): String = "DraftField($kind, redacted)"
+}
+
+/** The input of create and update; [totpSecret] null keeps the stored secret, "" removes it. */
+class ItemDraft(
+    val type: String,
+    val title: String,
+    val notes: String,
+    val urls: List<String>,
+    val tags: List<String>,
+    val fields: List<DraftField>,
+    val totpSecret: String?,
+) {
+    override fun toString(): String = "ItemDraft($type, redacted)"
+}
+
+data class TrashedItem(
+    val id: String,
+    val title: String,
+    val type: String,
+    val trashedAt: String,
+    val purgeAt: String,
+    val writable: Boolean,
+)
+
+data class Version(val rev: Long, val by: String, val change: String, val changedPaths: List<String>, val current: Boolean)
+
+data class History(val versions: List<Version>, val withheld: Boolean)
+
+/** A change between two versions; a [secret] one has no values. */
+data class DiffEntry(
+    val id: String,
+    val path: String,
+    val fieldKind: String,
+    val label: String,
+    val kind: String,
+    val secret: Boolean,
+    val old: String,
+    val new: String,
+)
+
+data class Settings(val idleLockMinutes: Int, val clipboardSeconds: Int)
+
+data class Finding(val itemId: String, val title: String, val category: String, val detail: Long)
+
+data class DeviceInfo(val name: String, val kind: String, val keyStorage: String, val current: Boolean)
+
+data class SecurityReport(
+    val exposed: Int,
+    val reused: Int,
+    val weak: Int,
+    val old: Int,
+    val totpCapable: Int,
+    val passkeyCapable: Int,
+    val recoveryRemaining: Int,
+    val recoveryTotal: Int,
+    val findings: List<Finding>,
+    val devices: List<DeviceInfo>,
+)
 
 /** What the server reports about notifications (a claim, shown only). */
 data class PushConfig(val enabled: Boolean, val origins: List<String>, val subscribed: Boolean)
@@ -111,6 +263,7 @@ data class ItemDetail(
     val tags: List<String>,
     val hasTotp: Boolean,
     val passkeyRpId: String,
+    val vaultId: String = "",
 )
 
 data class TotpCode(val code: String, val period: Long, val validUntilMillis: Long)

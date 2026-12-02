@@ -36,9 +36,10 @@ class AutofillAuthActivity : Activity() {
             val result: Intent? = try {
                 if (backend.lockState.value == LockState.LOCKED) backend.unlock()
                 when (mode) {
-                    MODE_UNLOCK -> SymbolonAutofillService.candidatesResponse(
-                        this, target, fields, backend.autofillCandidates(target),
-                    )?.let { Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, it) }
+                    MODE_UNLOCK -> Intent().putExtra(
+                        AutofillManager.EXTRA_AUTHENTICATION_RESULT,
+                        SymbolonAutofillService.candidatesResponse(this, target, fields, backend.autofillCandidates(target)),
+                    )
                     MODE_PICK -> itemId?.let { dataset(target, fields, it) }
                     else -> null
                 }

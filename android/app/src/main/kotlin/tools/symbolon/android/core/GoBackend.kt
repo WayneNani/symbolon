@@ -62,6 +62,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
                 FieldView(f.id, f.kind, f.label, f.concealed, f.value)
             },
             notes = d.notes, tags = strings(d.tags), hasTotp = d.hasTotp, passkeyRpId = d.passkeyRPID,
+            vaultId = d.vaultID,
         )
     }
 
@@ -104,6 +105,156 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     override fun unregisterPush() = call { app.unregisterPush() }
 
     override fun pushReceived() = call { app.pushReceived() }
+
+    override fun overview(): Overview = call {
+        val o = app.overview()
+        val vs = o.vaults
+        Overview(
+            allCount = o.allCount.toInt(), trashCount = o.trashCount.toInt(),
+            securityAttention = o.securityAttention.toInt(),
+            vaults = (0 until vs.len().toInt()).map { i ->
+                val v = vs.get(i.toLong())
+                Vault(v.id, v.name, v.section, v.writable)
+            },
+            alerts = o.alerts.toInt(), alarm = o.alarm,
+        )
+    }
+
+    override fun alerts(): List<Alert> = call {
+        val l = app.alerts()
+        (0 until l.len().toInt()).map { i ->
+            val a = l.get(i.toLong())
+            val cs = a.changes
+            Alert(
+                id = a.id, kind = a.kind, severity = a.severity, name = a.name, vault = a.vault, detail = a.detail,
+                changes = (0 until cs.len().toInt()).map { j ->
+                    val c = cs.get(j.toLong())
+                    AccountChange(c.type, c.kind, c.subject)
+                },
+                at = a.at, until = a.until, decision = a.decision,
+            )
+        }
+    }
+
+    override fun resolveAlert(id: String, decision: String) = call { app.resolveAlert(id, decision) }
+
+    override fun transparency(): Transparency = call {
+        val t = app.transparency()
+        val ws = t.witnesses
+        Transparency(
+            on = t.on, size = t.size, witnessed = t.witnessed, threshold = t.threshold.toInt(),
+            witnesses = (0 until ws.len().toInt()).map { i ->
+                val w = ws.get(i.toLong())
+                Witness(w.kid, w.size, w.at, w.stale)
+            },
+            stale = t.stale.toInt(), alarm = t.alarm, alarmAccount = t.alarmAccount, alarmSize = t.alarmSize,
+            alarmOther = t.alarmOther, conflicts = t.conflicts.toInt(), allConflicts = t.allConflicts.toInt(),
+            ownStale = t.ownStale, own = t.own, problem = t.problem,
+        )
+    }
+
+    override fun setWitnesses(kids: String, threshold: Int) = call { app.setWitnesses(kids, threshold.toLong()) }
+
+    override fun generatePassword(): String = call { app.generatePassword() }
+
+    override fun createItem(vaultId: String, draft: ItemDraft): String = call { app.createItem(vaultId, bind(draft)) }
+
+    override fun updateItem(itemId: String, draft: ItemDraft) = call { app.updateItem(itemId, bind(draft)) }
+
+    /** The draft of the bindings: changed and new fields with their values, untouched concealed ones by id. */
+    private fun bind(d: ItemDraft): tools.symbolon.mobile.ItemDraft {
+        val b = tools.symbolon.mobile.ItemDraft(d.type, d.title, d.notes)
+        d.urls.forEach { b.addURL(it) }
+        d.tags.forEach { b.addTag(it) }
+        for (f in d.fields) {
+            val v = f.value
+            if (v != null) b.addField(f.kind, f.label, v) else f.id?.let { b.keepField(it, f.kind, f.label) }
+        }
+        d.totpSecret?.let { b.setTotpSecret(it) }
+        return b
+    }
+
+    override fun moveToTrash(itemId: String) = call { app.moveToTrash(itemId) }
+
+    override fun restoreItem(itemId: String) = call { app.restoreItem(itemId) }
+
+    override fun purgeItem(itemId: String) = call { app.purgeItem(itemId) }
+
+    override fun listTrash(): List<TrashedItem> = call {
+        val l = app.listTrash()
+        (0 until l.len().toInt()).map { i ->
+            val t = l.get(i.toLong())
+            TrashedItem(t.id, t.title, t.type, t.trashedAt, t.purgeAt, t.writable)
+        }
+    }
+
+    override fun history(itemId: String): History = call {
+        val h = app.history(itemId)
+        val vs = h.versions
+        History(
+            versions = (0 until vs.len().toInt()).map { i ->
+                val v = vs.get(i.toLong())
+                Version(v.rev, v.by, v.change, strings(v.changedPaths), v.current)
+            },
+            withheld = h.withheld,
+        )
+    }
+
+    override fun diff(itemId: String, fromRev: Long, toRev: Long): List<DiffEntry> = call {
+        val l = app.diff(itemId, fromRev, toRev)
+        (0 until l.len().toInt()).map { i ->
+            val d = l.get(i.toLong())
+            DiffEntry(d.id, d.path, d.fieldKind, d.label, d.kind, d.secret, d.old, d.new)
+        }
+    }
+
+    override fun revealDiffValue(itemId: String, fromRev: Long, toRev: Long, entryId: String, newer: Boolean): String =
+        call { app.revealDiffValue(itemId, fromRev, toRev, entryId, newer) }
+
+    override fun restoreVersion(itemId: String, rev: Long) = call { app.restoreVersion(itemId, rev) }
+
+    override fun settings(): Settings = call {
+        val s = app.settings()
+        Settings(s.idleLockMinutes.toInt(), s.clipboardSeconds.toInt())
+    }
+
+    override fun setSettings(idleLockMinutes: Int, clipboardSeconds: Int) =
+        call { app.setSettings(idleLockMinutes.toLong(), clipboardSeconds.toLong()) }
+
+    override fun securityReport(): SecurityReport = call {
+        val r = app.securityReport()
+        val fs = r.findings
+        val ds = r.devices
+        SecurityReport(
+            exposed = r.exposed.toInt(), reused = r.reused.toInt(), weak = r.weak.toInt(), old = r.old.toInt(),
+            totpCapable = r.totpCapable.toInt(), passkeyCapable = r.passkeyCapable.toInt(),
+            recoveryRemaining = r.recoveryRemaining.toInt(), recoveryTotal = r.recoveryTotal.toInt(),
+            findings = (0 until fs.len().toInt()).map { i ->
+                val f = fs.get(i.toLong())
+                Finding(f.itemID, f.title, f.category, f.detail)
+            },
+            devices = (0 until ds.len().toInt()).map { i ->
+                val d = ds.get(i.toLong())
+                DeviceInfo(d.name, d.kind, d.keyStorage, d.current)
+            },
+        )
+    }
+
+    override fun autofillSave(
+        vaultId: String,
+        target: AutofillTarget,
+        title: String,
+        username: String,
+        password: String,
+    ): String = call {
+        val (web, pkg) = parts(target)
+        app.autofillSave(vaultId, web, pkg, title, username, password)
+    }
+
+    override fun autofillUpdate(itemId: String, target: AutofillTarget, password: String) = call {
+        val (web, pkg) = parts(target)
+        app.autofillUpdate(itemId, web, pkg, password)
+    }
 
     private fun parts(t: AutofillTarget): Pair<String, String> = when (t) {
         is AutofillTarget.Web -> Pair(t.origin, "")

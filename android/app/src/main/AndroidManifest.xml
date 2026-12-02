@@ -74,6 +74,14 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Symbolon.Translucent" />
 
+        <!-- Saving a login after an autofill save request (OI-89): started only by the service's PendingIntent. -->
+        <activity
+            android:name=".autofill.SaveActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".credentials.CredentialActivity"
             android:exported="false"

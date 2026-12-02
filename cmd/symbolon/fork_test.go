@@ -503,3 +503,39 @@ func TestForkResolveUnconfirmed(t *testing.T) {
 	n.must("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
 	n.fail("unconfirmed", "", "fork", "resolve")
 }
+
+// TestForkResolveSwitchPending (05 §5, 03 AN-2): a's last head reached the server after b validated the kept branch
+// (the server withholds it until the resolution's revocation), so b keeps no mark for it. That head is signed with an
+// identity the resolution's rotation superseded and may be a forgery by the removed authority: b does not anchor it.
+// The resolution completes with a notice, b's personal vault waits for an anchor (and keeps no part of the chain,
+// so that the re-anchoring reads no state without its blobs), and once a writes at its new position b writes again
+// and a sees it.
+func TestForkResolveSwitchPending(t *testing.T) {
+	t.Parallel()
+	w, a, b, codes, _ := forkWorld(t, true)
+	a.must("pw3\n", "item", "edit", "mail", "--password")
+	before := len(w.revoked)
+	w.headTamper = func(_ logs.ID, out [][]byte) [][]byte {
+		if len(w.revoked) != before || len(out) == 0 {
+			return out
+		}
+		return out[:len(out)-1]
+	}
+	r := b.run("y\n"+codes[3]+"\n", "fork", "resolve")
+	w.headTamper = nil
+	if r.code != 0 || !strings.Contains(r.out, "Resolved the fork") || !strings.Contains(r.err, "does not anchor them") {
+		t.Fatalf("resolve: %+v", r)
+	}
+	if st, _ := localState(t, b); len(st.Switches) != 1 {
+		t.Fatalf("switch not recorded: %+v", st.Switches)
+	}
+	b.fail("anchor", "pw2\n", "item", "edit", "mail", "--password")
+	a.must("pw4\n", "item", "edit", "mail", "--password")
+	if out := b.must("", "item", "get", "mail", "--reveal"); !strings.Contains(out, "pw4") {
+		t.Fatalf("b does not see a's anchoring edit: %s", out)
+	}
+	b.must("pw2\n", "item", "edit", "mail", "--password")
+	if out := a.must("", "item", "get", "mail", "--reveal"); !strings.Contains(out, "pw2") {
+		t.Fatalf("a does not see b's edit: %s", out)
+	}
+}

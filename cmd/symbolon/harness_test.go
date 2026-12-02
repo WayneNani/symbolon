@@ -57,6 +57,7 @@ type world struct {
 	mgrants      map[logs.ID][]logs.ID
 	mreqTamper   func([]byte) []byte                                 // rewrites machine requests the admin lists (a lying server)
 	logTamper    func(id logs.LogID, out [][]byte) [][]byte          // rewrites logs account sessions read (a lying server)
+	headTamper   func(v logs.ID, out [][]byte) [][]byte              // rewrites head chains account sessions read
 	relayTamper  func([]sync.RelayedProposal) []sync.RelayedProposal // rewrites the relay listing (a lying server, 13 QR-8)
 	blobTamper   func(out []sync.BlobData) []sync.BlobData           // rewrites item revisions account sessions read (a lying server)
 	envFail      bool                                                // TK envelope uploads to member accounts fail
@@ -720,7 +721,7 @@ func (w *world) fork(t *testing.T) *world {
 	c := &world{t: t, clock: w.clock, handles: maps.Clone(w.handles), mreqs: map[logs.ID]*memRequest{},
 		mbundles: maps.Clone(w.mbundles), menvs: map[[2]logs.ID][]sync.Envelope{}, mgrants: map[logs.ID][]logs.ID{},
 		down: w.down, dialErr: w.dialErr, anonErr: w.anonErr, sleepErr: w.sleepErr, recoveryTamper: w.recoveryTamper,
-		asOf: w.asOf, revoked: slices.Clone(w.revoked), mreqTamper: w.mreqTamper, logTamper: w.logTamper, blobTamper: w.blobTamper,
+		asOf: w.asOf, revoked: slices.Clone(w.revoked), mreqTamper: w.mreqTamper, logTamper: w.logTamper, headTamper: w.headTamper, blobTamper: w.blobTamper,
 		envFail: w.envFail, appendFail: w.appendFail, listExtra: slices.Clone(w.listExtra), mrevoked: slices.Clone(w.mrevoked), hidden: slices.Clone(w.hidden),
 		copies: map[*cli]*cli{}, pwned: w.pwned.clone()}
 	c.srv = w.srv.CloneWithClock(func() uint64 { return uint64(c.clock) })
@@ -963,7 +964,11 @@ func (c memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte
 	if err := c.w.hit(); err != nil {
 		return nil, err
 	}
-	return c.Session.GetHeads(ctx, v, from)
+	out, err := c.Session.GetHeads(ctx, v, from)
+	if err != nil || c.w.headTamper == nil {
+		return out, err
+	}
+	return c.w.headTamper(v, out), nil
 }
 
 func (c memConn) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) error {

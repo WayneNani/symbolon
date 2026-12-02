@@ -1,4 +1,12 @@
-import type { AccountBackend, RecoveryCodesResult, RecoverySheet } from './account-types';
+import type {
+  AccountBackend,
+  AccountRequest,
+  ConfirmRequestView,
+  RecoveryCheck,
+  RecoveryCodesResult,
+  RecoveryRequest,
+  RecoverySheet,
+} from './account-types';
 
 type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
 
@@ -14,5 +22,35 @@ export class WailsAccount implements AccountBackend {
   }
   discardRecoveryCodes(): Promise<void> {
     return this.call('DiscardRecoveryCodes');
+  }
+  startAccount(request: AccountRequest): Promise<RecoverySheet> {
+    return this.call('StartAccount', request);
+  }
+  confirmAccount(code: string): Promise<RecoveryCodesResult> {
+    return this.call('ConfirmAccount', code);
+  }
+  startRecovery(request: RecoveryRequest): Promise<RecoveryCheck> {
+    return this.call('StartRecovery', request);
+  }
+  finishRecovery(code: string): Promise<void> {
+    return this.call('FinishRecovery', code);
+  }
+  cancelSetup(): Promise<void> {
+    return this.call('CancelSetup');
+  }
+  startConfirmation(): Promise<{ code: string }> {
+    return this.call('StartConfirmation');
+  }
+  awaitConfirmation(): Promise<void> {
+    return this.call('AwaitConfirmation');
+  }
+  cancelConfirmation(): Promise<void> {
+    return this.call('CancelConfirmation');
+  }
+  getConfirmationRequest(code: string): Promise<ConfirmRequestView> {
+    return this.call('GetConfirmationRequest', code);
+  }
+  approveConfirmation(code: string, deviceId: string): Promise<void> {
+    return this.call('ApproveConfirmation', code, deviceId);
   }
 }

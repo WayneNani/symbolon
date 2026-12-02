@@ -8,6 +8,7 @@ import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
 import { DevicesCard } from './DevicesCard';
 import { RecoveryCodesSection } from './RecoveryCodesCard';
+import { DeviceConfirmSection } from './DeviceConfirmCard';
 import { SecurityKeySection } from './SecurityKeyCard';
 import { AutoTypeSettingsSection } from './AutoTypePanel';
 
@@ -38,6 +39,7 @@ export function SettingsView({ settings }: { settings: SettingsBackend }) {
       {state.status === 'ok' && <Form settings={settings} current={state.data} onSaved={reload} />}
       <DevicesCard settings={settings} />
       <RecoveryCodesSection />
+      <DeviceConfirmSection />
       <SecurityKeySection />
       <AutoTypeSettingsSection />
       <p className="m-0 text-sm text-muted">{t('settings.notifications')}</p>

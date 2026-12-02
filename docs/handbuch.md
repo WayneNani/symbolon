@@ -64,7 +64,8 @@ gib sie beim Anlegen an: `symbolon init … --rp-id passkey.example.org`. Sie gi
 dem Recovery-Blatt. Ohne Angabe gilt `symbolon.tools`. Passt sie nicht zum Server, bricht `init` gleich ab und
 nennt beide Werte; so bleibt ein Tippfehler nicht hängen. Die CLI stellt nie still auf den Wert des Servers um.
 
-Desktop- und Android-App können noch kein Konto anlegen (OI-75); sie werden danach gekoppelt.
+Die Desktop-App legt ein Konto genauso an (Einrichtung → „Neues Konto“, mit Blatt zum Drucken). Die Android-App
+kann noch kein Konto anlegen (OI-75); sie wird danach gekoppelt.
 
 ### 1.2 Recovery-Kit
 
@@ -138,11 +139,13 @@ symbolon confirm --history   # nur wenn es kein anderes Gerät mehr gibt
   nur, wenn du jeden Eintrag kennst.** Ein Server, der mit einem früher entfernten Gerät zusammenarbeitet, könnte hier
   eine gefälschte Historie zeigen. Mit Transparenz-Zeugen zeigt die CLI vorher, ob die Historie gedeckt ist.
 - Nach der Bestätigung entfernt das Gerät den benutzten Code und erneuert die Kontoschlüssel.
+- In der Desktop-App: Einrichtung → „Wiederherstellen“ (Fingerabdruck vergleichen, dann den Code), danach
+  Einstellungen → Gerätebestätigung auf beiden Geräten. Die Bestätigung über die Verlaufsliste gibt es nur in der CLI.
 
 **Neue Recovery-Codes:** Sind nur noch wenige Codes übrig oder ist das Blatt weg, erzeugt
 `symbolon recovery-codes new` einen neuen Satz. Das Blatt erscheint wie bei der Kontoanlage, einen Code tippst du
 zurück. Danach gelten nur noch die neuen Codes: Die alten werden entfernt und beim Server gesperrt, die Kontoschlüssel
-erneuert. Die Desktop-App kann das noch nicht.
+erneuert. In der Desktop-App: Einstellungen → Wiederherstellungscodes.
 
 ### 1.6 Geräte verwalten, Gerät verloren
 
@@ -435,8 +438,9 @@ Schlüsselbund (Secret Service, eigene Sammlung „Symbolon“) oder einen Secur
   Kopie“; jeder Sync versucht den Server wieder und wechselt erst zurück, wenn dessen Stand nicht älter ist als der
   geprüfte. Das gilt auch für die Android-App. Wer ein verlorenes Gerät entfernt, sollte die Geheimnisse ändern, die es
   kannte: Die Kopie auf dem Gerät lässt sich mit der Anwesenheitsprüfung des Geräts weiter lesen.
-- Konto anlegen, wiederherstellen, teilen, Notfallzugriff und Transparenz-Log gehen noch nicht in der App, sondern in
-  der CLI (OI-75, OI-203).
+- Konto anlegen, wiederherstellen und ein Gerät bestätigen gehen auch in der App (Einrichtung, Einstellungen →
+  Gerätebestätigung). Teilen, Notfallzugriff und Transparenz-Log gehen noch nicht in der App, sondern in der CLI
+  (OI-75, OI-203).
 - Website-Icons: aus, bis du sie unter „Website-Icons“ einschaltest und die Adresse des Icon-Diensts deines Betreibers
   einträgst. Dann erfährt dieser Dienst die Hostnamen aus deinen URL-Feldern und deine IP-Adresse.
 - Anleitung und Sicherheitsmodell: [desktop.md](desktop.md).

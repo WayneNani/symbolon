@@ -39,7 +39,7 @@ export const de = {
   'setup.device.default': 'Desktop',
   'setup.pair': 'Kopplung starten',
   'setup.starting': 'Wird vorbereitet …',
-  'setup.noAccount': 'Noch kein Konto? Lege es mit der CLI an (symbolon init). Wiederherstellen geht vorerst auch nur dort.',
+  'setup.noAccount': 'Noch kein Konto? Lege es mit der CLI an (symbolon init); wiederherstellen geht dort mit symbolon recover.',
   'setup.fileKey':
     'Der Schlüssel dieses Geräts liegt in einer Datei (SYMBOLON_KEY_STORE=file): Entsperren fragt dann nicht nach.',
   'setup.noKeyStore':
@@ -86,6 +86,8 @@ export const de = {
   'error.pin-invalid': 'Die PIN stimmt nicht (mindestens 4 Zeichen). Bitte erneut eingeben.',
   'error.security-key':
     'Kein passender Sicherheitsschlüssel: Schlüssel anschließen (genau einen beim Einrichten), berühren, wenn er blinkt; eine gesperrte PIN setzt nur das Werkzeug des Herstellers zurück.',
+  'error.rp-mismatch':
+    'Der Server nutzt eine andere Passkey-RP-ID als angegeben. Prüfe die RP-ID; sie gilt für das Konto auf Dauer.',
   'error.unknown': 'Etwas ist schiefgegangen.',
 
   'nav.label': 'Tresore und Bereiche',

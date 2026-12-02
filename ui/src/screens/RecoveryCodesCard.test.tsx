@@ -81,6 +81,11 @@ describe('RecoveryCodesCard', () => {
 
   it('discards the set on cancel and after three wrong codes', async () => {
     const { user, account } = await openCard();
+    await user.click(card().getByRole('button', { name: 'Neue Codes erzeugen' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Abbrechen' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(account.pendingCodes()).toBeNull();
+    await expect(account.confirmRecoveryCodes('x')).rejects.toThrow(); // no set
     let sheet = await openSheet(user);
     expect(account.pendingCodes()).toHaveLength(8);
     await user.click(within(sheet).getByRole('button', { name: 'Abbrechen' }));

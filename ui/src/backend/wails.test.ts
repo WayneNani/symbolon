@@ -159,6 +159,16 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
   ['newRecoveryCodes', 'NewRecoveryCodes', []],
   ['confirmRecoveryCodes', 'ConfirmRecoveryCodes', ['c']],
   ['discardRecoveryCodes', 'DiscardRecoveryCodes', []],
+  ['startAccount', 'StartAccount', [{ server: 's' }]],
+  ['confirmAccount', 'ConfirmAccount', ['c']],
+  ['startRecovery', 'StartRecovery', [{ server: 's' }]],
+  ['finishRecovery', 'FinishRecovery', ['c']],
+  ['cancelSetup', 'CancelSetup', []],
+  ['startConfirmation', 'StartConfirmation', []],
+  ['awaitConfirmation', 'AwaitConfirmation', []],
+  ['cancelConfirmation', 'CancelConfirmation', []],
+  ['getConfirmationRequest', 'GetConfirmationRequest', ['c']],
+  ['approveConfirmation', 'ApproveConfirmation', ['c', 'd']],
 ];
 
 /** Every Go method the sub-backends call. */

@@ -202,7 +202,21 @@ export class FakeBackend implements VaultBackend {
             },
           );
     this.account =
-      options.account === false ? undefined : new FakeAccount(() => this.state === 'locked', this.data.security.recoveryCodes);
+      options.account === false
+        ? undefined
+        : new FakeAccount({
+            locked: () => this.state === 'locked',
+            isNew: () => this.setupKind === 'new',
+            joined: (confirmed) => {
+              this.setupKind = 'ready';
+              this.sync = { ...this.sync, device: confirmed ? 'confirmed' : 'unconfirmed' };
+              this.setState('unlocked');
+            },
+            confirmed: () => {
+              this.sync = { ...this.sync, device: 'confirmed' };
+            },
+            recovery: this.data.security.recoveryCodes,
+          });
     this.links =
       options.links === false
         ? undefined

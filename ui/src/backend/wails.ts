@@ -59,6 +59,7 @@ const CODES: readonly BackendErrorCode[] = [
   'pin-required',
   'pin-invalid',
   'security-key',
+  'rp-mismatch',
   'unknown',
 ];
 

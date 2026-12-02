@@ -1,0 +1,115 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { FAKE_CONFIRM_CODE, FAKE_CONFIRM_REQUEST, type FakeAccount } from '../backend/fake-account';
+import { FakeBackend } from '../backend/fake';
+import { BackendError } from '../backend/types';
+import { expectAccessible, renderApp, renderWithBackend } from '../test/helpers';
+import { DeviceConfirmSection } from './DeviceConfirmCard';
+
+const nav = () => within(screen.getByRole('navigation', { name: 'Tresore und Bereiche' }));
+const card = () => within(screen.getByRole('region', { name: 'Gerätebestätigung' }));
+
+async function openCard(device: 'confirmed' | 'unconfirmed') {
+  const app = await renderApp({ sync: { device } });
+  await app.user.click(nav().getByRole('button', { name: 'Einstellungen' }));
+  await screen.findByRole('region', { name: 'Gerätebestätigung' });
+  return { ...app, account: app.backend.account as FakeAccount };
+}
+
+describe('DeviceConfirmCard', () => {
+  it('confirms this unconfirmed device with a code for another device', async () => {
+    const { user, account } = await openCard('unconfirmed');
+    await user.click(await card().findByRole('button', { name: 'Bestätigung starten' }));
+    expect(await card().findByText(FAKE_CONFIRM_CODE)).toBeTruthy();
+    expect(card().getByRole('status').textContent).toBe('Warte auf das andere Gerät …');
+    await expectAccessible();
+    await waitFor(() => {
+      expect(() => {
+        account.approveFromOtherDevice();
+      }).not.toThrow();
+    });
+    expect(await screen.findByText('Dieses Gerät ist bestätigt.')).toBeTruthy();
+    expect(await card().findByLabelText('Bestätigungscode des anderen Geräts')).toBeTruthy();
+  });
+
+  it('cancels a waiting confirmation and reports a failed one', async () => {
+    const { user, account } = await openCard('unconfirmed');
+    await user.click(await card().findByRole('button', { name: 'Bestätigung starten' }));
+    await user.click(await card().findByRole('button', { name: 'Abbrechen' }));
+    expect(await card().findByRole('button', { name: 'Bestätigung starten' })).toBeTruthy();
+    account.fail = 'unavailable';
+    await user.click(card().getByRole('button', { name: 'Bestätigung starten' }));
+    expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
+    await user.click(card().getByRole('button', { name: 'Bestätigung starten' }));
+    await card().findByText(FAKE_CONFIRM_CODE);
+    await expect(account.awaitConfirmation()).rejects.toThrow(); // a second wait is refused
+    expect(() => {
+      account.approveFromOtherDevice();
+    }).not.toThrow();
+    await screen.findByText('Dieses Gerät ist bestätigt.');
+    expect(() => {
+      account.approveFromOtherDevice();
+    }).toThrow();
+  });
+
+  it('confirms another device after showing who asks', async () => {
+    const { user, account } = await openCard('confirmed');
+    const field = card().getByLabelText('Bestätigungscode des anderen Geräts');
+    await expectAccessible();
+    await user.type(field, 'falsch');
+    await user.click(card().getByRole('button', { name: 'Prüfen' }));
+    expect(await screen.findByText('Nicht gefunden. Vielleicht wurde der Eintrag gelöscht.')).toBeTruthy();
+    await user.clear(field);
+    await user.type(field, FAKE_CONFIRM_CODE.toLowerCase());
+    await user.click(card().getByRole('button', { name: 'Prüfen' }));
+    const ask = await screen.findByRole('dialog', {
+      name: '„Tablet“ bestätigen?',
+    });
+    expect(within(ask).getByText(/hinzugefügt von „recovery code“ \(Wiederherstellungscode\)/)).toBeTruthy();
+    await expectAccessible();
+    await user.click(within(ask).getByRole('button', { name: 'Abbrechen' }));
+    expect(account.approved).toEqual([]);
+    await user.click(card().getByRole('button', { name: 'Prüfen' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Bestätigen',
+      }),
+    );
+    expect(await screen.findByText('„Tablet“ ist bestätigt.')).toBeTruthy();
+    expect(account.approved).toEqual([FAKE_CONFIRM_REQUEST.deviceId]);
+    await expect(account.approveConfirmation(FAKE_CONFIRM_CODE, 'other')).rejects.toThrow();
+    await expect(account.approveConfirmation('x', FAKE_CONFIRM_REQUEST.deviceId)).rejects.toThrow();
+  });
+
+  it('reports a failed wait and ignores one after the card is gone', async () => {
+    const { user, account, unmount } = await openCard('unconfirmed');
+    const wait = vi.spyOn(account, 'awaitConfirmation').mockRejectedValueOnce(new BackendError('not-found'));
+    await user.click(await card().findByRole('button', { name: 'Bestätigung starten' }));
+    expect(await screen.findByText('Nicht gefunden. Vielleicht wurde der Eintrag gelöscht.')).toBeTruthy();
+    expect(await card().findByRole('button', { name: 'Bestätigung starten' })).toBeTruthy();
+    wait.mockRestore();
+    await user.click(card().getByRole('button', { name: 'Bestätigung starten' }));
+    await card().findByText(FAKE_CONFIRM_CODE);
+    unmount();
+    await account.cancelConfirmation();
+    // Setup calls on a device that exists are refused.
+    await expect(account.startRecovery({ server: 'https://x', handle: 'h', deviceName: 'd', rpId: '' })).rejects.toThrow();
+  });
+
+  it('shows nothing without account maintenance and a failed load with a retry', async () => {
+    const empty = renderWithBackend(<DeviceConfirmSection />, new FakeBackend({ locked: false, account: false }));
+    expect(empty.container.textContent).toBe('');
+    const backend = new FakeBackend({ locked: false });
+    backend.setFailure('getSyncStatus', 'unavailable');
+    const view = renderWithBackend(<DeviceConfirmSection />, backend);
+    const retry = await within(view.container).findByRole('button', {
+      name: /erneut/i,
+    });
+    backend.setFailure('getSyncStatus', null);
+    retry.click();
+    expect(await within(view.container).findByLabelText('Bestätigungscode des anderen Geräts')).toBeTruthy();
+    const locked = new FakeBackend({ locked: true });
+    await expect((locked.account as FakeAccount).startConfirmation()).rejects.toThrow();
+    await expect((locked.account as FakeAccount).cancelConfirmation()).resolves.toBeUndefined();
+  });
+});

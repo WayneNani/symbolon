@@ -21,7 +21,8 @@ describe('SetupScreen', () => {
     const user = userEvent.setup();
     render(<App backend={backend} />);
     expect(await screen.findByRole('heading', { name: 'Dieses Gerät einrichten' })).toBeTruthy();
-    expect(screen.getByText(/symbolon init/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Koppeln', pressed: true })).toBeTruthy();
+    expect(screen.queryByText(/symbolon init/)).toBeNull();
     await expectAccessible();
     await fillAndStart(user);
     expect(start).toHaveBeenCalledWith({ server: 'https://vault.example.org', handle: 'alice', deviceName: 'Laptop' });

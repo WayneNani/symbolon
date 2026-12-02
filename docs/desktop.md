@@ -78,12 +78,34 @@ out/desktop/symbolon-desktop
 
 ### Einrichten (Kopplung)
 
-1. Konto anlegen geht vorerst nur in der CLI (`symbolon init`, docs/cli.md); ebenso Wiederherstellen.
+1. Der Einrichtungsbildschirm bietet „Koppeln“ (unten), „Neues Konto“ und „Wiederherstellen“ (nächster Abschnitt).
 2. In der App Server, Konto und Gerätename eingeben, „Kopplung starten“. Beim ersten Mal legt der Schlüsselbund-Dienst
    die Sammlung „Symbolon“ an und fragt nach ihrem **Passwort** (das ist die Rechner-PIN aus konzept 9.5).
 3. Die App zeigt den Kopplungscode (130 Bit). Auf einem Gerät des Kontos `symbolon pair --accept` ausführen und den
    Code eintippen. Nur Codes eintippen, die das eigene Gerät anzeigt.
 4. Die App übernimmt die Übergabe (Hochwassermarken, Köpfe, Pins; spec/07 §5) und ist entsperrt.
+
+### Neues Konto, Wiederherstellen, Gerätebestätigung (OI-75)
+
+Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm` / `confirm --accept`, über
+`internal/vaultapp` (`onboard.go`, `confirm.go`):
+
+- **Neues Konto:** Server, Konto, Gerätename, optional die Passkey-RP-ID (leer: `symbolon.tools`; geprüft wie in
+  der CLI und mit der RP-ID des Servers verglichen, die App übernimmt nie den Wert des Servers) und das
+  Einladungstoken. Die App legt das Geheimnis im Schlüsselbund an und zeigt das Wiederherstellungsblatt einmal
+  (druckbar, mit RP-ID). Erst wenn ein Code wieder eingetippt ist, entsteht das Konto beim Server; dann ist die App
+  entsperrt. Abbrechen oder dreimal ein falscher Code verwerfen alles samt Schlüsselbund-Eintrag. Schlägt ein Upload
+  fehl, nachdem der Server das Konto angelegt hat, bleibt das Gerät nicht stehen; das Handle ist dann vergeben (wie
+  bei einem abgebrochenen `symbolon init`).
+- **Wiederherstellen:** Server, Konto, Gerätename und die RP-ID vom Blatt. Die App zeigt den Konto-Fingerabdruck zum
+  Vergleich mit dem Blatt; erst nach „Ja, er stimmt“ fragt sie den Code. Ein Code, der nicht passt, darf erneut
+  eingegeben werden. Danach ist die App entsperrt, das Gerät aber **unbestätigt** und kann nur lesen.
+- **Gerätebestätigung** (Einstellungen): Ein unbestätigtes Gerät zeigt einen Code und wartet auf ein bestätigtes
+  Gerät (bis 10 Minuten, oder bis die App sich sperrt). Auf dem bestätigten Gerät den Code eintippen: die App zeigt,
+  welches Gerät fragt und wer es hinzugefügt hat, und bestätigt nach Rückfrage genau dieses. Danach schließt das
+  wiederhergestellte Gerät die Wiederherstellung ab: der benutzte Code wird entfernt und beim Server gesperrt, das
+  Konto bekommt neue Schlüssel. Bricht dieser Upload ab, sperrt sich die App; das nächste Entsperren macht weiter.
+  Die Bestätigung über die Verlaufsliste (`symbolon confirm --history`, CF-5) bleibt in der CLI.
 
 ### Entsperren und Sperren
 
@@ -365,7 +387,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 ## Offene Punkte
 
 OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-75 (fehlende
-Bildschirme: Konto anlegen, Wiederherstellung, Warnungen), OI-76 (Pakete), OI-160
+Bildschirme: Warnungen, Freigabe von Org-Logs, Konto löschen, Leak-Cache), OI-76 (Pakete), OI-160
 (Desktop-Binary im Release), OI-161 und OI-162 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux; macOS
 und Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),

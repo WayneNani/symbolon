@@ -656,6 +656,8 @@ export type BackendErrorCode =
   | 'pin-invalid'
   /** No fitting security key: none connected, a blocked PIN, no touch in time, a key without hmac-secret. */
   | 'security-key'
+  /** The server uses another passkey RP ID than the one given for the account (spec/02 RI-8). */
+  | 'rp-mismatch'
   | 'unknown';
 
 /** The only error type a VaultBackend rejects with. The message is for developers and never shown. */

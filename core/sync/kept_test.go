@@ -375,6 +375,7 @@ func TestKeptPositionsFailures(t *testing.T) {
 		"org forged":      {&tampered{log: onlyFor(org.Org, func([][]byte) [][]byte { return forgedRaw })}, 2},
 		"org chain":       {&tampered{log: onlyFor(org.Org, first)}, 2},
 		"vault chain":     {&tampered{log: onlyFor(shared, first)}, 3},
+		"vault empty":     {&tampered{log: onlyFor(shared, func([][]byte) [][]byte { return [][]byte{} })}, 3},
 	} {
 		y.withTamper(c.tp)
 		r, err := y.e.PrepareResolution(w.ctx, y.d, nil)
@@ -459,6 +460,7 @@ func TestKeepPositionsFailures(t *testing.T) {
 	// The served log does not reach the position, or holds another entry there: the mark stays.
 	for name, cut := range map[string]func([][]byte) [][]byte{
 		"short":   func(raw [][]byte) [][]byte { return raw[:len(raw)-1] },
+		"shorter": func(raw [][]byte) [][]byte { return raw[:1] },
 		"another": func(raw [][]byte) [][]byte { return append(raw[:len(raw)-1:len(raw)-1], raw[0]) },
 	} {
 		k := keptWorld(t)

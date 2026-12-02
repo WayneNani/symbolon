@@ -38,6 +38,7 @@ of their section says.
 | core/oidc (AP 4.4, 2026-11-25) | 80.3 % (115 survivors of 584) | 99.7 % (644 mutants, 8 timeouts and 1 memory kill counted as killed) | 2 |
 | core/logs, core/sync (AP 4.4, `-diff main`, 2026-11-25) | 100.0 % / 90.4 % | 100.0 % (33 mutants) / 100.0 % (81 mutants) | 0 |
 | core/logs, core/sync (OI-272, `-diff main`, 2026-12-02) | 96.4 % (6 survivors) | 97.0 % (167 mutants) | 5 |
+| core/logs, core/sync (OI-154, OI-271, `-diff main`, 2026-12-02) | 90.5 % (44 survivors) | 97.9 % (425 mutants) | 9, 3 killed since |
 | core/oidc, core/agent, core/sync (OI-240…OI-254, `-diff main`, 2026-12-02) | 99.2 % (3 survivors of 379) | 99.7 % | 1 |
 | core/account, core/sync (OI-75 desktop, `-diff main`, 2026-12-02) | 89.7 % (7 survivors) | 96.9 % (64 mutants) | 2 |
 | core/tlog, core/sshagent (full run 2026-11-25) | 97.4 % / 99.6 % | 97.4 % (718 mutants) / 99.8 % (542 mutants, 24 timeouts counted as killed, 1 flaky) | 19 / 1 |
@@ -675,6 +676,21 @@ an oversized segment with a newline. One equivalent survivor:
 
 - sync/engine.go:277 #2106 SBR (`c.Agents = slices.Clone(s.Agents)` in `clone`, OI-240): no code changes an entry
   of `Agents` in place; `decided` builds a new slice, which replaces the list of the working copy.
+
+### core/logs, core/sync (OI-154, OI-271; `-diff main`, ids of 2026-12-02)
+
+`make mutonce MUTONCE_DIRS="core/logs core/sync core/account core/machine" MUTONCE_FLAGS="-diff main"`: 90.5 % in the
+first run, 97.9 % (425 mutants) after simplified conditions and further tests; the survivors of `keptServed` for an
+empty log and a log shorter than the position by more than one entry are killed since (`TestKeptPositionsFailures`
+"vault empty", `TestKeepPositionsFailures` "shorter"). Remaining:
+
+- logs/version.go:86 #4944 ROR and :87 #4945 SBR (`peekVersion`, top-level decoding failure ignored): a failed
+  strict decoding leaves no `v` in the map, so the decoding of `v` fails next with the same `ErrMalformed` (LV-1).
+- sync/resolve.go:380 #9079 SBR and :381 #9093 SBR (`keptServed`, `!ok` without position): the zero position has
+  a zero hash, which no served entry has, so the next check leaves the log out as well.
+- sync/resolve.go:214 #8959 ERR (`RecoverResolution`, `return e.switchOwn(…)` → `return nil`): not equivalent;
+  `TestRecoverResolution` fails on this mutant when it is applied by hand (no switch recorded), mutonce reports it
+  as surviving in both runs.
 
 ## gremlins
 

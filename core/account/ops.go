@@ -358,7 +358,7 @@ func (d *Device) recoveryRecords(s *RecoverySet) []logs.AuthorityRecord {
 		id := s.ids[i]
 		keys := must(crypto.DeriveAuthorityKeys(code, id[:]))
 		bind := BindTag(code, l.Account(), l.GenesisHash(), id, logs.AuthorityRecovery)
-		idx := uint64(i) //nolint:gosec // G115: i < RecoverySetSize
+		idx := uint64(i)
 		recs = append(recs, logs.AuthorityRecord{
 			ID: id, Kind: logs.AuthorityRecovery, Bundle: logs.KeyOf(keys.Bundle()),
 			Name: encryptName(d.ak, l.Account(), id, l.Epoch().Epoch, "recovery code"), Bind: &bind, Set: &s.set,

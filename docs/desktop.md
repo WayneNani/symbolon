@@ -344,6 +344,17 @@ nichts mit ihm zu teilen. Dieselbe Prüfung bietet die Mitgliederliste in „Org
 noch nicht geprüft sind. Kontakte per Handle hinzufügen und einen geänderten Schlüssel annehmen
 (`contact verify --accept-change`) gehen nur in der CLI.
 
+## Anmeldung bei Organisationen (OI-250, spec/24 IP-8a)
+
+Verlangt die Richtlinie einer Organisation eine Anmeldung bei ihrem OpenID-Connect-IdP, bleiben ihre Tresore ohne
+gültige Anmeldung gesperrt. Die Karte „Anmeldung bei Organisationen“ in den Einstellungen zeigt diese Organisationen
+mit dem IdP und bis wann die Anmeldung dieses Geräts gilt. „Im Browser anmelden“ öffnet den IdP im Browser des
+Systems (nie in der App); die Rückleitung geht an `127.0.0.1` wie bei `symbolon org idp login`. Die App prüft das
+ID-Token selbst, legt es in ihrer Server-Sitzung vor, setzt als Owner oder Admin den Spiegel der Richtlinie beim
+Server, merkt sich die Anmeldung und synchronisiert; danach öffnen sich die Tresore. Warten lässt sich abbrechen,
+Sperren bricht ab. Bekannte Lücke: Ein neues Gerät eines Mitglieds lässt sich nicht koppeln, solange die Richtlinie
+gilt (die Übergabe des Kopplungsgeräts enthält die gesperrten Org-Tresore; siehe OI-250).
+
 ## Organisation verwalten (OI-111)
 
 Ist das Konto Owner oder Admin einer Organisation, zeigt die Seitenleiste „Organisation verwalten“ (spec/13 §4):

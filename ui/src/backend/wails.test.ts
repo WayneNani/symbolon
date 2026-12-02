@@ -13,6 +13,7 @@ import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
+import type { IdPBackend } from './idp-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
 import { BROWSER_EVENT } from './wails-browser';
@@ -199,8 +200,15 @@ const contactCases: [keyof ContactsBackend, string, unknown[]][] = [
   ['verifyContact', 'VerifyContact', ['a', '1 2']],
 ];
 
+/** The IdPBackend methods (spec/24 IP-8a, OI-250). */
+const idpCases: [keyof IdPBackend, string, unknown[]][] = [
+  ['listIdPOrgs', 'ListIdPOrgs', []],
+  ['idpLogin', 'IdPLogin', ['org']],
+  ['cancelIdPLogin', 'CancelIdPLogin', []],
+];
+
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases].flatMap((list) =>
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, idpCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -220,6 +228,13 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const tr = new WailsBackend(bound, noEvents).transparency as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(tr[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(idpCases)('idp.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const idp = new WailsBackend(bound, noEvents).idp as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(idp[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

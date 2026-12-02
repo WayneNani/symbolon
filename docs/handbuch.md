@@ -273,7 +273,8 @@ symbolon org offboard team dave                  # Austritt: entfernen, entziehe
 - Kennt dein Client eine Richtlinie nicht, bleiben die Tresore dieser Organisation gesperrt, bis du aktualisierst.
 - **„IdP erforderlich“:** Eine Organisation kann verlangen, dass Mitglieder sich zusätzlich bei ihrem
   OpenID-Connect-IdP anmelden (`symbolon org idp login team`). Der IdP sieht nie Schlüssel; ein ausgefallener IdP
-  sperrt nur die Tresore dieser Organisation. Desktop- und Android-App können sich noch nicht anmelden (OI-250).
+  sperrt nur die Tresore dieser Organisation. In der Desktop-App: Einstellungen, „Anmeldung bei Organisationen“
+  (öffnet den Browser des Systems). Die Android-App kann sich noch nicht anmelden (OI-250).
 - `admin_access=true` heißt: Owner und Admins sehen alle Tresore der Organisation. `vault list` zeigt das bei jedem
   betroffenen Tresor an.
 - Details: [cli.md „Team“](cli.md#team-quorum-richtlinien-verwaltung-austritt-spec13) und

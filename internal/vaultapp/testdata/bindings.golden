@@ -11,6 +11,7 @@ AwaitConfirmation() (error)
 AwaitPairing() (error)
 CancelAutoType() (error)
 CancelConfirmation() (error)
+CancelIdPLogin() (error)
 CancelImport() (error)
 CancelPairing() (error)
 CancelSetup() (error)
@@ -60,11 +61,13 @@ GetSyncStatus() (SyncStatus, error)
 GetTotpCode(string) (TotpCode, error)
 GetTransparency() (TransparencyView, error)
 GetVersionAttachments(string, uint64) ([]AttachmentView, error)
+IdPLogin(string) (IdPLoginResult, error)
 ImportCommit() (ImportResult, error)
 ImportPreview(ImportRequest) (ImportPreview, error)
 ListBrowserExtensions() ([]BrowserExtension, error)
 ListBrowserReleases(string) (BrowserReleaseLog, error)
 ListContacts() ([]ContactView, error)
+ListIdPOrgs() ([]IdPOrgView, error)
 ListItems(ListQuery) ([]ItemSummary, error)
 ListOrgs() ([]OrgSummary, error)
 ListRequestLinks() ([]RequestLinkView, error)
@@ -140,6 +143,8 @@ DiffValues {old: *string, new: *string}
 DraftField {id: *string, kind: string, label: *string, value: *string}
 FieldView {id: string, kind: string, label: *string, concealed: bool, value: *string}
 IconSettings {enabled: bool, service: string}
+IdPLoginResult {validUntil: string, enforced: bool, subjectChanged: bool}
+IdPOrgView {orgId: string, name: string, issuer: string, validUntil: *string, valid: bool}
 ImportFile {name: string, format: string}
 ImportKdf {kind: string, iterations: number, memoryMiB: number, parallelism: number}
 ImportNote {title: string, code: string, partial: bool}

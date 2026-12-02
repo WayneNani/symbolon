@@ -19,6 +19,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
+	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -85,6 +86,9 @@ type Config struct {
 	// ImportWorker is the binary that runs the import worker (spec/11 IE-24): the app's own executable, started as
 	// "<binary> import-worker"; "" means the app offers no import.
 	ImportWorker string
+	// IdP configures the IdP login (spec/24 IP-8a, internal/idpflow); the zero value uses the defaults and opens the
+	// authorization URL with Desktop.OpenURL in the system browser.
+	IdP idpflow.Config
 }
 
 // App is the desktop app's backend: one device, its lock state and the narrow operations of the bindings. All
@@ -107,8 +111,9 @@ type App struct {
 	secrets    *browserext.Limiter
 	// decidedAgents are the agent requests this app decided while it runs (agents.go, OI-240).
 	decidedAgents map[logs.ID]bool
-	typing        typingHost   // Auto-Type (autotype.go)
-	imp           *importState // the open import dialog (imports.go)
+	typing        typingHost         // Auto-Type (autotype.go)
+	imp           *importState       // the open import dialog (imports.go)
+	idpCancel     context.CancelFunc // ends the IdP login that waits for the browser (idp.go)
 	// breachMu serialises the breach checks, which run without mu (settings.go); it is taken before mu, never while
 	// mu is held.
 	breachMu stdsync.Mutex
@@ -188,6 +193,9 @@ func (a *App) lockLocked() bool {
 	a.stopIdle()
 	a.clip.clear()
 	a.dropImportLocked()
+	if a.idpCancel != nil {
+		a.idpCancel() // the login's token would be presented in a session that is gone
+	}
 	if a.s == nil {
 		return false
 	}

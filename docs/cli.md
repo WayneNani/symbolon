@@ -694,7 +694,8 @@ SYMBOLON_SCIM_TOKEN=… symbolon org directory team --scim https://idp.example.o
   Rotation bleibt nötig, denn was das Mitglied entschlüsselt hat, behält es.
 - **Grenzen:** Ein bösartiger Server ignoriert seine Sperre; dann schützt nur die Prüfung der ehrlichen Clients. Die
   Anmeldung braucht einen Browser auf demselben Rechner (Rückleitung auf 127.0.0.1; ohne Browser per SSH: OI-255). Die
-  Desktop-App und Android können sich noch nicht anmelden und benutzen solche Org-Tresore deshalb nicht (OI-250).
+  Desktop-App meldet sich über „Anmeldung bei Organisationen“ in den Einstellungen an (derselbe Ablauf); Android kann
+  sich noch nicht anmelden und benutzt solche Org-Tresore deshalb nicht (OI-250).
 - **Verzeichnis:** `org directory` vergleicht die Benutzernamen (= Symbolon-Handles) mit dem Org-Log und schlägt nur
   vor: einladen, nach Vergleich der Sicherheitsnummer aufnehmen, oder austreten lassen. Es ändert nichts (24 DS-1).
 

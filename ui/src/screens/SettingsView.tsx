@@ -12,6 +12,7 @@ import { DeviceConfirmSection } from './DeviceConfirmCard';
 import { SecurityKeySection } from './SecurityKeyCard';
 import { AutoTypeSettingsSection } from './AutoTypePanel';
 import { AccountDeletionSection } from './AccountDeletionCard';
+import { IdPLoginSection } from './IdPLoginCard';
 
 /** The "Einstellungen" view of the sidebar, shown where the backend has settings. */
 export function SettingsSection() {
@@ -38,6 +39,7 @@ export function SettingsView({ settings }: { settings: SettingsBackend }) {
       {state.status === 'loading' && <LoadingState />}
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
       {state.status === 'ok' && <Form settings={settings} current={state.data} onSaved={reload} />}
+      <IdPLoginSection />
       <DevicesCard settings={settings} />
       <RecoveryCodesSection />
       <DeviceConfirmSection />

@@ -36,6 +36,7 @@ import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
+import type { IdPBackend } from './idp-types';
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
 export const ITEM_TYPES = ['login', 'note', 'totp', 'card', 'identity', 'ssh-key', 'api-key', 'file'] as const;
@@ -588,6 +589,8 @@ export interface VaultBackend {
   readonly importer?: ImportBackend | undefined;
   /** Contacts and their safety numbers (contacts-types.ts, spec/13 AV-7a). Optional like `ssh`. */
   readonly contacts?: ContactsBackend | undefined;
+  /** The IdP login for orgs that require one (idp-types.ts, spec/24 IP-8a). Optional like `ssh`. */
+  readonly idp?: IdPBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */

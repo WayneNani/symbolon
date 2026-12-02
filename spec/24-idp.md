@@ -81,8 +81,16 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
 - IP-8 (client check): the client fetches `jwks_uri` (as IP-5, at most 64 KiB) and verifies the ID token with IP-10
   on its own clock before it sends it anywhere. Then it presents it (IP-9). Only after the server accepted it does the
   client record the login (IP-17).
-- IP-8a (other platforms): the desktop app and the Android app (custom tabs with a claimed `https` redirect) are not
-  implemented yet (OI-250); until then they refuse the vaults of an org with `idp` (IP-17, fail closed).
+- IP-8a (other platforms): the desktop app runs the flow of IP-5…IP-8 with `internal/idpflow` (bindings
+  `ListIdPOrgs`, `IdPLogin(org)`, `CancelIdPLogin`, `ui/src/backend/idp-types.ts`): the authorization URL opens in the
+  system browser (`xdg-open` through the Wails runtime, never the app's web view), the loopback listener and the
+  token check are those of the CLI, the wait runs outside the app's lock and one login at a time, and a lock during
+  the wait cancels it and discards the token. After its own check the app presents the token in its current server
+  session (IP-9), sets the server's mirror when the account is an owner or admin of the org (IP-15), records the login
+  (IP-17), syncs and links the org vaults it administers. Without a recorded login, with a local session (07 CS-18)
+  or with anything missing it refuses as before. The web view never sees the URL, the code or the token. The Android
+  app (custom tabs with a claimed `https` redirect) is not implemented yet (OI-250); until then it refuses the vaults
+  of an org with `idp` (IP-17, fail closed).
 
 ## 4. Assertion at the server
 

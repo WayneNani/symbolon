@@ -5,6 +5,7 @@ import { deAutoType } from './de-autotype';
 import { deBrowser } from './de-browser';
 import { deImport } from './de-import';
 import { deContacts } from './de-contacts';
+import { deIdP } from './de-idp';
 import { deIcons } from './de-icons';
 import { deLinks } from './de-links';
 import { deSettings } from './de-settings';
@@ -20,6 +21,7 @@ export const de = {
   ...deBrowser,
   ...deImport,
   ...deContacts,
+  ...deIdP,
   ...deIcons,
   ...deLinks,
   ...deSettings,

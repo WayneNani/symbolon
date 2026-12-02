@@ -12,6 +12,7 @@ import { WailsAgents } from './wails-agents';
 import { WailsTransparency } from './wails-transparency';
 import { WailsImport } from './wails-import';
 import { WailsContacts } from './wails-contacts';
+import { WailsIdP } from './wails-idp';
 import {
   BackendError,
   type AlertDecision,
@@ -108,6 +109,8 @@ export class WailsBackend implements VaultBackend {
   readonly importer: WailsImport;
   /** Contacts and their safety numbers (spec/13 AV-7a, OI-8). */
   readonly contacts: WailsContacts;
+  /** The IdP login (spec/24 IP-8a, OI-250). */
+  readonly idp: WailsIdP;
 
   constructor(
     private readonly bound: Bound,
@@ -130,6 +133,7 @@ export class WailsBackend implements VaultBackend {
     this.transparency = new WailsTransparency((method, ...args) => this.call(method, ...args));
     this.importer = new WailsImport((method, ...args) => this.call(method, ...args));
     this.contacts = new WailsContacts((method, ...args) => this.call(method, ...args));
+    this.idp = new WailsIdP((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

@@ -31,7 +31,11 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 | Sperre | `lockState()`, `unlock()`, `lock()` |
 | Sync | `syncStatus()`, `syncNow()` |
 | Einträge | `overview()`, `listItems(scope, vaultId, text, filter)`, `item(id)`, `revealField(itemId, fieldId)`, `copyField(…)`, `totpCode(itemId)`, `copyTotpCode(itemId)`, `openURL(itemId, i)`, `setFavorite(…)` |
-| Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels |
+| Schreiben | `generatePassword()`, `ItemDraft` (`addURL`, `addTag`, `addField` mit Wert, `keepField(id, …)` für einen unveränderten verdeckten Wert, `setTotpSecret`), `createItem(vaultId, draft)`, `updateItem(itemId, draft)` |
+| Papierkorb, Verlauf | `moveToTrash`, `restoreItem`, `purgeItem`, `listTrash()`, `history(itemId)`, `diff(itemId, from, to)` (ohne geheime Werte), `revealDiffValue(itemId, from, to, entryId, newer)` (**ein** Wert je Aufruf), `restoreVersion(itemId, rev)` |
+| Einstellungen, Bericht | `settings()`, `setSettings(idleMinutes, clipboardSeconds)`, `securityReport()` (Zahlen, Befunde, Geräte, Recovery-Codes; ohne Leak-Prüfung) |
+| Meldungen, Transparenz | `alerts()`, `resolveAlert(id, decision)`, `transparency()` (prüft den Baum), `setWitnesses(kids, threshold)`, `overview().alerts`/`alarm` |
+| Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels; `autofillSave(vaultId, webOrigin, appId, title, user, password)` (die URL des Logins bildet der Kern aus dem geprüften Ziel), `autofillUpdate(itemId, webOrigin, appId, password)` (nur für einen Login, der zum Ziel passt) |
 | Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: keine Nachricht erreicht Go; der normale Sync, zählt nicht als Aktivität für die Sperre) |
 
 Regeln: Fehler verlassen Go nur als fester Code (`locked`, `not-found`, `unlock-failed`, …; die Meldung der
@@ -213,7 +217,16 @@ Zwei Wege, beide mit derselben zweistufigen Schnittstelle des Kerns (spec/04 §1
    `AutofillAuthActivity`. Erst wenn der Nutzer einen wählt, holt sie Benutzername und Passwort dieses einen Eintrags
    (`autofillLogin`, der Kern prüft das Ziel erneut). Ist die App gesperrt, gibt es nur den Eintrag „Symbolon
    entsperren“ (Keystore-Abfrage, danach die Liste).
-5. Speichern neuer Logins über Autofill gibt es noch nicht (OI-89). Inline-Vorschläge in der Tastatur sind aus.
+5. **Speichern** (OI-89): Jede Antwort trägt ein `SaveInfo` für das Passwortfeld (das Benutzerfeld optional,
+   `FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE`), auch ohne passenden Eintrag und bei gesperrter App. Meldet sich der Nutzer
+   mit Werten an, die kein Datensatz gefüllt hat, fragt Android „In Symbolon speichern?“. `onSaveRequest` bestimmt
+   das Ziel aus der Struktur der Anfrage neu (wie beim Füllen, AF-2), liest Benutzername und Passwort und legt sie
+   mit einem zufälligen Token in `PendingSaves` ab (nur im Speicher der App, höchstens 10 Minuten, nur einmal
+   abholbar); der `PendingIntent` von `SaveActivity` trägt nur das Token. `SaveActivity` (nicht exportiert,
+   `FLAG_SECURE`) entsperrt bei Bedarf und bietet an: das Passwort eines Logins mit demselben Ziel und demselben
+   Benutzernamen ersetzen (`autofillUpdate`, der Kern prüft das Ziel erneut) oder einen neuen Login anlegen
+   (`autofillSave`, Titel und Tresor wählbar). Erst diese Bestätigung schreibt; Abbrechen verwirft die Werte.
+   Inline-Vorschläge in der Tastatur sind aus.
 
 **Credential Manager** (`SymbolonCredentialService`, ab Android 14), nur Passwörter: Ziel ist das Paket der
 aufrufenden App (`CallingAppInfo.packageName`); für einen Browser aus `BrowserAllowlist` mit festgenageltem Zertifikat
@@ -221,6 +234,47 @@ die Herkunft aus `CallingAppInfo.getOrigin` mit derselben Liste (im JSON-Format 
 Paketnamen eines Browsers bekommt nichts; `CredentialActivity` leitet das Ziel aus der Anfrage neu ab und bricht ab,
 wenn es nicht das des Eintrags ist. Passkeys bietet
 der Anbieter nicht an: Der Kern kann noch keine WebAuthn-Assertions signieren (OI-86).
+
+## Bildschirme
+
+Die Tresorliste hat oben „Menü“ (Neuer Eintrag, Meldungen, Sicherheit, Transparenzprotokoll, Papierkorb,
+Einstellungen, mit den Zahlen der Übersicht) und „Sperren“; jede Ansicht darunter „Zurück“ und „Sperren“, die
+Zurück-Geste geht eine Ebene hoch. Der Eintrag hat „Bearbeiten“ (nur in schreibbaren Tresoren und für die Typen der
+Desktop-App außer Dateien), „Verlauf“ und „In den Papierkorb“. Alles ist Text (keine Symbole); Knöpfe, die sich auf
+einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„Mail“ endgültig löschen“).
+
+- **Editor**: Typ und Tresor (bei neuen Einträgen), Titel, Webseiten (eine pro Zeile), die Felder des Typs (wie
+  `ui/src/backend/schema.ts`), Feld hinzufügen und entfernen, „Generieren“ für Passwörter (20 Zeichen aus dem Kern),
+  TOTP-Schlüssel, Notizen, Tags. Verdeckte Werte lädt der Editor nie: ein leeres Feld eines vorhandenen Eintrags
+  geht als `keepField` an den Kern, der den gespeicherten Wert behält. Hat ein anderes Gerät den Eintrag inzwischen
+  geändert, lehnt der Kern ab („inzwischen geändert“).
+- **Verlauf**: Versionen mit Art der Änderung und Autor; „Vergleichen“ zeigt die Änderungen zur aktuellen Version,
+  geheime nur als „geändert (geheim)“ mit „Anzeigen“ (zwei Aufrufe, je ein Wert; TOTP und Passkey nie);
+  „Wiederherstellen“ nach Rückfrage.
+- **Papierkorb**: Wiederherstellen, endgültig löschen nach Rückfrage; Einträge in nur lesbaren Tresoren ohne Knöpfe.
+- **Sicherheit**: der Bericht von spec/10 ohne Leak-Prüfung (die Android-App hat keinen Client dafür); ein Befund
+  öffnet den Eintrag.
+- **Einstellungen**: Sperre nach Leerlauf (1–60 min) und Zwischenablage (10–120 s), unter K_state versiegelt wie in
+  der Desktop-App; wirken sofort. Die Sperre beim Ausschalten des Bildschirms bleibt.
+- **Meldungen** (OI-203, wie die Desktop-App): Zustände (Transparenz-Alarm, Konflikte, Zeugen ohne Gegenzeichnung,
+  unbezeugter eigener Eintrag, nicht gesehene Geräte, offene Anfragen, fehlgeschlagene Nacharbeiten) haben keinen
+  Knopf und verschwinden erst mit ihrer Ursache; Ereignisse (Änderungen am Konto, Freigaben und abgelaufene Zugriffe
+  dieses Geräts) haben „Zur Kenntnis genommen“. Das ViewModel schickt `acknowledge` nur für Meldungen mit dieser
+  Entscheidung.
+- **Alarm-Band**: Solange `overview().alarm` gilt, steht über jeder entsperrten Ansicht „Sicherheitsalarm …“ mit
+  „Meldungen öffnen“ (Live-Region, TalkBack liest es sofort). Die Übersicht wird beim Entsperren, bei jedem Sync und
+  nach jeder Änderung neu geladen.
+- **Alarm bestätigen** (spec/20 TL-7): „Prüfen und bestätigen …“ lädt zuerst den Befund (`transparency()`, ein
+  Scan) und zeigt Art, Baumgrößen, betroffenes Konto, Konflikte und das Urteil über das eigene Log. „Alarm
+  bestätigen“ bleibt aus, bis der Befund da ist und „Ich kenne die Ursache und habe sie geprüft.“ angehakt ist; das
+  ViewModel prüft beides noch einmal. Findet die neue Prüfung wieder einen Widerspruch (`integrity`), bleibt der
+  Alarm, die Ansicht sagt es und das Häkchen ist wieder leer.
+- **Transparenzprotokoll**: Baumgröße, bezeugte Größe, Zeugen mit letzter Gegenzeichnung, Alarm, Konflikte, Urteil,
+  letzter Fehler; „Zeugen festlegen“ (Schlüssel-IDs, eine pro Zeile, und die Zahl nötiger Gegenzeichnungen; leer und
+  0 schaltet ab). Mit der lokalen Kopie zeigt es die gespeicherte Sicht und lässt nichts ändern.
+
+Beim Sperren verwirft das ViewModel den ganzen Zustand aller Ansichten (Editor mit getippten Werten, aufgedeckte
+Verlaufswerte, Bericht, Meldungen) bis auf den Push-Status.
 
 ## Benachrichtigungen ohne Inhalt (AP 3.8, spec/17)
 
@@ -260,7 +314,8 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 | Go: `core/autofill` | Tabellen, Fuzz-Ziel, 100 % Anweisungen und Bedingungen, mutonce 100 % | `make cover`, `make condcov`, `make mutonce` |
 | Go: `internal/vaultapp` (Autofill, Speicherart) | Memserver-Welten, gobco ≥ 95 % | `make condcov` |
 | Go: `mobile` | Memserver-Welt ohne Netz: Kopplung, Lesen, Sperre, Fehlercodes des Keystore, Autofill, Speicher; Golden-Test der Exporte; gobco ≥ 95 % (100 %) | `make test`, `make condcov` |
-| Kotlin: ViewModel, Autofill-Felder und -Ziel, Fehlercodes | 20 JUnit-Tests auf der JVM mit einem Fake-Backend (ohne native Bibliothek) | `make android-app` |
+| Kotlin: ViewModel, Autofill-Felder und -Ziel, Fehlercodes | JUnit-Tests auf der JVM mit einem Fake-Backend (ohne native Bibliothek) | `make android-app` |
+| Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Entwurf mit `keepField`), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus), Schalter im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
 
@@ -299,7 +354,7 @@ Was läuft:
 
 | Test | Prüft |
 |---|---|
-| `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik. Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
+| `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik; Alarm-Band auf Liste und Eintrag, Meldungen, Bestätigen erst nach dem Häkchen; neuer Login mit generiertem Passwort; Papierkorb und Einstellungen (diese drei Tests sind geschrieben, aber noch nicht auf dem Emulator gelaufen). Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
 | `SecureWindowTest` (echter Kern) | `MainActivity` mit dem Go-Kern (gomobile, x86_64): der Kern öffnet seinen Speicher, der erste Bildschirm erscheint und besteht die Barrierefreiheitsprüfung; `FLAG_SECURE` auf dem Hauptfenster, auf `AutofillAuthActivity` und auf `CredentialActivity` (direkt nach `onCreate` gelesen); die erste Überschrift liegt unter der Statusleiste (Edge-to-Edge) |
 | `ManifestTest` | Autofill-Dienst und Credential-Manager-Anbieter sind deklariert und nur vom System bindbar (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`, Metadaten), exportiert sind genau Start-Aktivität, die beiden Dienste und der UnifiedPush-Empfänger, keine Sicherung, genau drei Berechtigungen |
 | Smoke-Test (adb) | App über die Start-Aktivität starten, Bildschirmfoto (`screencap`) muss ohne Status- und Navigationsleiste (die gehören dem System) vollständig schwarz sein (`FLAG_SECURE`), der Startbildschirm muss trotzdem im Barrierefreiheitsbaum stehen (`uiautomator dump`), ein Bildschirmfoto des Startbildschirms des Launchers als Gegenprobe darf nicht schwarz sein; Logcat beider Läufe ohne `FATAL EXCEPTION`, ANR, `Fatal signal` und ohne StrictMode-Verstoß (Debug-Builds protokollieren alle StrictMode-Verstöße, `SymbolonApp`) |
@@ -355,16 +410,25 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
    nicht.
 8. Android 14+: Symbolon als Anbieter im Credential Manager einschalten; eine App, die Passwörter über Credential
    Manager anfragt, bekommt den Eintrag ihres Pakets.
+9. In Chrome auf einer Seite ohne Eintrag anmelden: Android fragt „In Symbolon speichern?“; danach Entsperren, Titel
+   prüfen, „Speichern“. Beim nächsten Besuch bietet Autofill den Login an, auf einer anderen Domain nicht. Mit
+   demselben Benutzernamen und neuem Passwort erneut anmelden: „Passwort von … aktualisieren“ ersetzt nur das
+   Passwort.
+10. „Menü“ → „Neuer Eintrag“: Login mit generiertem Passwort anlegen, bearbeiten (Passwortfeld leer lassen, Titel
+    ändern), im Verlauf beide Versionen vergleichen und die geheime Änderung anzeigen; in den Papierkorb,
+    wiederherstellen, endgültig löschen.
+11. Einstellungen: Leerlauf auf 1 min; nach einer Minute ohne Bedienung ist die App gesperrt.
+12. Transparenz-Alarm (Testserver mit zurückgesetztem Baum): Das Band erscheint auf jeder Ansicht; „Prüfen und
+    bestätigen …“ zeigt den Befund, „Alarm bestätigen“ geht erst nach dem Häkchen.
 
 ## Offene Punkte
 
 OI-85 (Speicher und Laufzeit des Entsperrens: Gesundheitsprüfung, iOS-Erweiterung), OI-86 (Passkey-Anbieter),
-OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Speichern über Autofill, Bearbeiten in der App), OI-90
+OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Anhänge, Teilen, Kopplung per QR, Inline-Vorschläge), OI-90
 (Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid); Benachrichtigungen: OI-181 (VAPID),
 OI-183 (Gerätetests, Akku-Sparmodi).
 
 Der Go-Kern der App führt bei jedem Abgleich die Zugriffs-Nacharbeiten eines Tresor-Admins aus (abgelaufene befristete
 Zugriffe widerrufen, Break-Glass nach der Wartezeit freigeben; spec/15 TG-6, BG-5, OI-151) und prüft das
-Transparenzprotokoll, wenn es fällig ist. Die gomobile-Schnittstelle hat dafür `Alerts`, `ResolveAlert`,
-`Transparency`, `SetWitnesses` und `Overview.Alerts`/`Alarm`; Bildschirme dafür fehlen noch (OI-203). Bis dahin
-bleibt ein Transparenz-Alarm in der App unsichtbar, sperrt aber wie überall das Weitergeben von Schlüsseln (TL-8).
+Transparenzprotokoll, wenn es fällig ist; ein Alarm erscheint als Band und in den Meldungen (siehe „Bildschirme“) und
+sperrt wie überall das Weitergeben von Schlüsseln (TL-8).

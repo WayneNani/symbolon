@@ -14,7 +14,7 @@ Alle Befehle im Detail stehen in [cli.md](cli.md); dieses Dokument verweist dort
 | `symbolon` (CLI) | Linux (amd64, arm64) | alles: Konto anlegen, Einträge, Teilen, Team, Secrets für Dienste | [cli.md](cli.md) |
 | Desktop-App | Linux (Wayland oder X11) | täglicher Gebrauch: Einträge, Verlauf, Links, SSH-Agent, Auto-Type, Freigaben für KI-Agenten | [desktop.md](desktop.md) |
 | Browser-Erweiterung | Chrome, Edge, Chromium, Brave, Firefox unter Linux | Ausfüllen und Speichern von Anmeldungen, braucht die Desktop-App | [extension.md](extension.md) |
-| Android-App | Android 11+ | Einträge lesen, kopieren, TOTP, Autofill, Benachrichtigungen | [android.md](android.md) |
+| Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen | [android.md](android.md) |
 
 macOS, Windows und iOS gibt es noch nicht. Einige Funktionen gibt es bisher nur in der CLI; das steht jeweils dabei.
 Es gibt noch keine signierten Releases (OI-169): Wer Symbolon jetzt benutzt, baut es selbst.
@@ -188,7 +188,8 @@ symbolon vault create api-gateway-prod      # neuer Secrets-Tresor
 
 In der **Desktop-App** legst du Einträge an, bearbeitest sie, deckst Felder auf (30 s sichtbar) und kopierst sie
 (Zwischenablage nach 30 s geleert, einstellbar). Die **Android-App** zeigt, sucht, deckt auf, kopiert und zeigt TOTP;
-anlegen und bearbeiten geht dort noch nicht (OI-89).
+sie legt Einträge an und bearbeitet sie („Menü“ → „Neuer Eintrag“, im Eintrag „Bearbeiten“). Verdeckte Werte lädt
+der Editor nie: ein leeres Feld behält den gespeicherten Wert, nur was du neu eingibst, ersetzt ihn.
 
 - **Keine Secrets auf der Kommandozeile:** Die CLI fragt Werte verdeckt ab; Flags wie `--password` schalten nur die
   Abfrage ein. Werte erscheinen auf stdout nur mit `--reveal` oder bei `read`, `totp`.
@@ -207,7 +208,8 @@ symbolon item diff mail --from 2 --to 5
 symbolon item restore mail --rev 3            # alte Version als neue Revision
 ```
 
-Die Desktop-App hat dieselben Funktionen (Anhänge, Papierkorb, Verlauf mit Vergleich und Wiederherstellen).
+Die Desktop-App hat dieselben Funktionen (Anhänge, Papierkorb, Verlauf mit Vergleich und Wiederherstellen), die
+Android-App alle außer Anhängen.
 
 - Der Server sieht weder Namen noch Typ noch genaue Größe eines Anhangs, nur aufgefüllte Stückgrößen.
 - Jeder Anhang und jede alte Revision wird beim Herunterladen geprüft. Ein vertauschter, gekürzter oder fremder Anhang
@@ -485,8 +487,19 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   Zertifikat signiert ist; eine App, die sich nur als Browser ausgibt, bekommt nichts.
 - **Credential Manager** (Android 14+): nur Passwörter; für Apps über ihr Paket, für Webseiten nur aus denselben
   Browsern mit geprüfter Signatur. Passkeys bietet die App noch nicht an (OI-86).
-- Keine Screenshots, keine Cloud-Sicherung, Zwischenablage als sensibel markiert und nach 30 s geleert.
-- Noch nicht: Einträge anlegen oder bearbeiten, Speichern aus Autofill, Teilen (OI-89). Kein Release im Play Store
+- **Speichern aus Autofill:** Meldest du dich in einer App oder auf einer Webseite mit einem Passwort an, das Symbolon
+  nicht ausgefüllt hat, bietet Android „In Symbolon speichern?“ an. Symbolon fragt dann (nach dem Entsperren), ob ein
+  neuer Login angelegt oder das Passwort eines Logins mit derselben Adresse und demselben Benutzernamen ersetzt
+  werden soll. Die Adresse des neuen Logins ist genau das Ziel der Anfrage (`https://host` oder
+  `androidapp://<paket>`), so dass er später nur dort angeboten wird.
+- **Menü** der Tresorliste: Neuer Eintrag, Meldungen, Sicherheit (Bericht mit mehrfach verwendeten, schwachen und
+  alten Passwörtern, Geräten und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb,
+  Einstellungen (Sperre nach Leerlauf 1–60 min, Zwischenablage 10–120 s, nur für dieses Gerät). Im Eintrag:
+  Bearbeiten, Verlauf (Versionen vergleichen, geheime Änderungen einzeln anzeigen, eine Version wiederherstellen),
+  In den Papierkorb.
+- **Meldungen:** wie in der Desktop-App. Steht ein Alarm, zeigt jede Ansicht oben das Band „Sicherheitsalarm“.
+- Keine Screenshots, keine Cloud-Sicherung, Zwischenablage als sensibel markiert und nach 30 s (einstellbar) geleert.
+- Noch nicht: Anhänge, Teilen, Kopplung per QR-Code, Vorschläge in der Tastatur (OI-89). Kein Release im Play Store
   (OI-90).
 - Anleitung: [android.md](android.md).
 
@@ -564,8 +577,9 @@ Ein Alarm ist ein Hinweis auf einen Angriff oder auf einen Fehler beim Betrieb. 
 welches von beiden. Transparenz-Zeugen (vom Betreiber unabhängige Programme, die den Baum gegenzeichnen) machen die
 Prüfung stärker: `symbolon transparency witnesses <kid>…` mit den Kennungen, die dir der Betreiber oder der Zeuge
 selbst über einen zweiten Weg gibt. In der Desktop-App: „Meldungen“ → „Prüfen und bestätigen …“ (zeigt den Befund
-und verlangt ein Häkchen) und Sicherheitscenter → „Transparenzprotokoll“ (Status, „Zeugen festlegen“). Die
-Android-App zeigt das Transparenz-Log noch nicht (OI-203).
+und verlangt ein Häkchen) und Sicherheitscenter → „Transparenzprotokoll“ (Status, „Zeugen festlegen“). In der
+Android-App dasselbe über „Menü“ → „Meldungen“ (oder „Meldungen öffnen“ im Alarm-Band) und „Menü“ →
+„Transparenzprotokoll“.
 
 ## Benachrichtigungen
 

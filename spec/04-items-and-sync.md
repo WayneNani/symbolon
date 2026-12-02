@@ -158,6 +158,13 @@ credential that is offered to the wrong origin is a phishing loss, a credential 
   match of AF-3/AF-4 is checked again for the same target; an item that does not match is `not-found`.
 - AF-7 (unlocked only): both steps need an unlocked app; a locked app answers `locked` and the platform layer asks
   the user to unlock first.
+- AF-8 (saving, OI-89): a platform save request is resolved to a target exactly like a fill request (AF-2), from
+  the request's own structure. Nothing is written without the user's confirmation in the app. A new login gets as its
+  only URL the URL of the checked target (the web origin, or `androidapp://<id>`), which the core derives itself, so
+  that it matches that target and nothing else (AF-3, AF-4). Replacing a password is allowed only for a login that
+  matches the same target (checked again in the core like AF-6) and keeps every other field. The typed values stay in
+  the app's memory behind a random token (at most 10 minutes, taken once); the platform's intent carries the token
+  only.
 
 ## 2. Vault head
 

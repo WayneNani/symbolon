@@ -311,3 +311,46 @@ func TestImportNoteCodes(t *testing.T) {
 		}
 	}
 }
+
+// TestImportUnits covers the answers to worker failures, duplicates against trashed items and items of other vaults,
+// and the refusals of the writer.
+func TestImportUnits(t *testing.T) {
+	_, x := paired(t)
+	x.app.mu.Lock()
+	defer x.app.mu.Unlock()
+	s := x.app.s
+	run := &importRun{s: s, imp: &importState{}, vault: s.personal(), format: importer.FormatKDBX}
+	for err, want := range map[error]string{importer.ErrUnsupported: "unsupported", importer.ErrTooLarge: "too-large",
+		importer.ErrKDFLimit: "kdf-limit", importer.ErrRestricted: "restricted", importer.ErrFormat: "format"} {
+		if p := x.app.finishPreview(run, &importer.StreamResult{Err: err}, nil); p.State != importFailed || p.Problem != want {
+			t.Fatalf("%v: %+v", err, p)
+		}
+	}
+	// a trashed item and an item of another vault are no duplicates
+	other := logs.NewID()
+	trashed := &items.Plain{Type: items.TypeNote, Title: "gone", Trashed: 1}
+	elsewhere := &items.Plain{Type: items.TypeNote, Title: "there"}
+	s.entries[key{vault: s.personal(), item: logs.NewID()}] = &entry{key: key{vault: s.personal()}, plain: trashed}
+	s.entries[key{vault: other, item: logs.NewID()}] = &entry{key: key{vault: other}, plain: elsewhere}
+	list, dups := s.planImport(s.personal(), []importer.Item{{Plain: &items.Plain{Type: items.TypeNote, Title: "gone"}},
+		{Plain: &items.Plain{Type: items.TypeNote, Title: "there"}}}, false)
+	if len(list) != 2 || len(dups) != 0 {
+		t.Fatal(list, dups)
+	}
+	// the writer refuses an unknown and a read-only vault
+	if _, err := s.importItems(x.w.ctx, other, list); err != CodeNotFound {
+		t.Fatal(err)
+	}
+	s.vaults[0].writable = false
+	if _, err := s.importItems(x.w.ctx, s.personal(), list); err == nil {
+		t.Fatal("read-only vault written")
+	}
+	s.vaults[0].writable = true
+	// a commit without a ready preview
+	f, err := os.Open(os.DevNull)
+	must(t, err)
+	x.app.imp = &importState{file: f}
+	if _, err := x.app.commitImport(x.w.ctx, s); err != CodeNotFound {
+		t.Fatal(err)
+	}
+}

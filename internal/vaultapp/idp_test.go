@@ -113,6 +113,17 @@ func TestIdPLogin(t *testing.T) {
 	if !res.Enforced || res.SubjectChanged {
 		t.Fatalf("%+v", res)
 	}
+	// a mirror that differs from the signed policy: the owner's login sets it again (IP-15)
+	mirror, _ := tm.w.srv.IdPMirror(tm.org)
+	other := mirror
+	other.MaxAge = 3600
+	o, _ := x.app.s.eng.Org(tm.org)
+	must(t, x.app.s.conn.(idpConn).SetOrgIdP(tm.w.ctx, tm.org, other, policySeq(o)))
+	res, err = x.b.IdPLogin(tm.org.String())
+	must(t, err)
+	if v, _ := tm.w.srv.IdPMirror(tm.org); v != mirror || !res.Enforced {
+		t.Fatalf("mirror %+v", v)
+	}
 	// the login runs out after max_age
 	tm.w.clock.advance(13 * time.Hour) // the app locked meanwhile
 	must(t, x.b.Unlock())

@@ -64,6 +64,7 @@
   "ImportPreview",
   "ListBrowserExtensions",
   "ListBrowserReleases",
+  "ListContacts",
   "ListItems",
   "ListOrgs",
   "ListRequestLinks",
@@ -106,5 +107,6 @@
   "Unlock",
   "UnlockWithSecurityKey",
   "UpdateItem",
+  "VerifyContact",
   "WithdrawProposal"
 ]

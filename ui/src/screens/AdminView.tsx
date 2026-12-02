@@ -10,12 +10,16 @@ import type {
   ProposalView,
   VaultAccessView,
 } from '../backend/types';
+import { BackendError } from '../backend/types';
 import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
 import { ErrorState, LoadingState } from '../components/common';
 import { useFailure, useToast } from '../components/toast';
 import { Badge, type Tone } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
+import { useBackend } from '../backend/context';
+import type { ContactView } from '../backend/contacts-types';
+import { VerifyContactDialog } from './ContactsView';
 import { useAsync } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
 
@@ -87,6 +91,22 @@ function Org({ admin, orgId }: { admin: AdminBackend; orgId: string }) {
 
 function OrgDetails({ admin, view, onChanged }: { admin: AdminBackend; view: OrgAdminView; onChanged: () => void }) {
   const { t } = useI18n();
+  const contacts = useBackend().contacts;
+  const fail = useFailure();
+  const [checking, setChecking] = useState<ContactView | null>(null);
+  // A member that is not verified can be checked like a contact (spec/13 AV-7a).
+  const check =
+    contacts === undefined
+      ? undefined
+      : (accountId: string) => {
+          contacts.listContacts().then((list) => {
+            const found = list.find((c) => c.accountId === accountId);
+            if (found === undefined) {
+              throw new BackendError('not-found');
+            }
+            setChecking(found);
+          }).catch(fail);
+        };
   return (
     <>
       {view.waiting.length > 0 && <Waiting admin={admin} view={view} onChanged={onChanged} />}
@@ -97,10 +117,20 @@ function OrgDetails({ admin, view, onChanged }: { admin: AdminBackend; view: Org
       <Card title={t('admin.members')}>
         <ul className="m-0 list-none p-0">
           {view.members.map((m) => (
-            <Member key={m.accountId} member={m} />
+            <Member key={m.accountId} member={m} onCheck={check} />
           ))}
         </ul>
       </Card>
+      {contacts !== undefined && (
+        <VerifyContactDialog
+          contacts={contacts}
+          contact={checking}
+          onClose={() => {
+            setChecking(null);
+          }}
+          onVerified={onChanged}
+        />
+      )}
       <Card title={t('admin.invitations')}>
         {view.invitations.length === 0 ? (
           <p className="m-0 text-sm text-muted">{t('admin.invitations.empty')}</p>
@@ -348,7 +378,7 @@ function Proposals({
   );
 }
 
-function Member({ member }: { member: OrgMemberView }) {
+function Member({ member, onCheck }: { member: OrgMemberView; onCheck: ((accountId: string) => void) | undefined }) {
   const { t } = useI18n();
   return (
     <li className="flex flex-wrap items-center gap-2 border-b border-line py-2 text-sm last:border-b-0">
@@ -363,6 +393,17 @@ function Member({ member }: { member: OrgMemberView }) {
           codes: member.recoveryCodes,
         })}
       </span>
+      {onCheck !== undefined && (member.pin === 'tofu' || member.pin === 'seen') && (
+        <Button
+          size="sm"
+          className="ml-auto"
+          onClick={() => {
+            onCheck(member.accountId);
+          }}
+        >
+          {t('contacts.check')}
+        </Button>
+      )}
     </li>
   );
 }

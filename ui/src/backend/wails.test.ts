@@ -12,6 +12,7 @@ import type { AdminBackend } from './types';
 import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
+import type { ContactsBackend } from './contacts-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
 import { BROWSER_EVENT } from './wails-browser';
@@ -192,8 +193,14 @@ const importCases: [keyof ImportBackend, string, unknown[]][] = [
   ['cancelImport', 'CancelImport', []],
 ];
 
+/** The ContactsBackend methods (spec/13 AV-7a, OI-8). */
+const contactCases: [keyof ContactsBackend, string, unknown[]][] = [
+  ['listContacts', 'ListContacts', []],
+  ['verifyContact', 'VerifyContact', ['a', '1 2']],
+];
+
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases].flatMap((list) =>
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -213,6 +220,13 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const tr = new WailsBackend(bound, noEvents).transparency as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(tr[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(contactCases)('contacts.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const contacts = new WailsBackend(bound, noEvents).contacts as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(contacts[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

@@ -240,7 +240,9 @@ Teilen, Aufnehmen und Entziehen gehen bisher nur in der CLI; die Desktop-App zei
 Verwaltungsansicht für Owner und Admins ([desktop.md](desktop.md) „Organisation verwalten“).
 
 - **Sicherheitsnummer vergleichen, nicht überspringen.** Nur so weißt du, dass der Server dir nicht seinen eigenen
-  Schlüssel als „Bob“ zeigt. Vergleichen persönlich oder per Anruf, nicht per Nachricht über denselben Server.
+  Schlüssel als „Bob“ zeigt. Vergleichen persönlich oder per Anruf, nicht per Nachricht über denselben Server. In der
+  Desktop-App: „Kontakte“ in der Seitenleiste (oder „Prüfen“ bei einem Mitglied in „Organisation verwalten“), dort
+  die Nummer eintippen, die Bob dir vorliest.
 - **Schlüsselwechsel:** Zeigt der Server für einen Kontakt plötzlich einen anderen Schlüssel, bricht jedes Teilen ab
   (`SECURITY: a pinned account presents a different key`). Erst nach erneutem Vergleich mit Bob:
   `contact verify --accept-change`.

@@ -12,6 +12,7 @@ import { FakeSecurityKey } from './fake-securitykey';
 import { FakeSettings } from './fake-settings';
 import { FakeTransparency } from './fake-transparency';
 import { FakeImport } from './fake-import';
+import { FakeContacts, sampleContacts } from './fake-contacts';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
 import type { IconSettings } from './icon-types';
@@ -91,6 +92,8 @@ export interface FakeOptions {
   transparency?: boolean;
   /** The import dialog (ImportBackend); false leaves it out. Default true with SAMPLE_IMPORT as the next file. */
   importer?: boolean;
+  /** Contacts and their safety numbers (ContactsBackend); false leaves them out. Default true with samples. */
+  contacts?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -146,6 +149,8 @@ export class FakeBackend implements VaultBackend {
   readonly transparency: FakeTransparency | undefined;
   /** The import dialog, unless the options leave it out. */
   readonly importer: FakeImport | undefined;
+  /** Contacts with sample safety numbers, unless the options leave them out. */
+  readonly contacts: FakeContacts | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -238,6 +243,8 @@ export class FakeBackend implements VaultBackend {
             recovery: this.data.security.recoveryCodes,
           });
     this.transparency = options.transparency === false ? undefined : new FakeTransparency(() => this.state === 'locked', this.now());
+    this.contacts =
+      options.contacts === false ? undefined : new FakeContacts(sampleContacts(this.now()), () => this.state === 'locked', this.now);
     this.importer =
       options.importer === false
         ? undefined

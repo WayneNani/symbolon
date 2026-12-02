@@ -334,6 +334,16 @@ den Dialog und verwirft die gelesenen Einträge. Weil die App mit cgo gebaut ist
 für den lesenden Thread; die Zusammenfassung sagt das („parsing thread only“). KeePass-Schlüsseldateien und die
 CSV-Spaltenzuordnung (`--map`) gibt es nur in der CLI.
 
+## Kontakte (OI-8, spec/13 AV-7a)
+
+Die Seitenleiste „Kontakte“ listet die Konten, die dieses Konto angepinnt hat (geprüft, nicht geprüft, nur gesehen),
+mit dem Namen aus den Kontakt-Einträgen der CLI. „Prüfen“ zeigt eure Sicherheitsnummer (12 Gruppen à 5 Ziffern, für
+beide Seiten gleich) und nimmt die Nummer entgegen, die der Kontakt dir persönlich oder am Telefon vorliest. Stimmt
+sie, ist der Kontakt geprüft (wie `symbolon contact verify`); stimmt sie nicht, ändert sich nichts und die App rät,
+nichts mit ihm zu teilen. Dieselbe Prüfung bietet die Mitgliederliste in „Organisation verwalten“ für Mitglieder, die
+noch nicht geprüft sind. Kontakte per Handle hinzufügen und einen geänderten Schlüssel annehmen
+(`contact verify --accept-change`) gehen nur in der CLI.
+
 ## Organisation verwalten (OI-111)
 
 Ist das Konto Owner oder Admin einer Organisation, zeigt die Seitenleiste „Organisation verwalten“ (spec/13 §4):

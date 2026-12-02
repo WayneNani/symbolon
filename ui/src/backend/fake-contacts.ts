@@ -1,0 +1,84 @@
+import type { ContactView, ContactsBackend } from './contacts-types';
+import { BackendError, type BackendErrorCode } from './types';
+
+/**
+ * Sample contacts, the members of the sample org (fake-admin.ts): one verified, one accepted on first use, one only
+ * seen. Safety numbers are examples.
+ */
+export function sampleContacts(now: number): ContactView[] {
+  return [
+    {
+      accountId: 'a2',
+      name: 'Mara',
+      pin: 'verified',
+      verified: new Date(now - 30 * 86_400_000).toISOString(),
+      safetyNumber: '12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890',
+    },
+    {
+      accountId: 'a3',
+      name: 'Jonas',
+      pin: 'tofu',
+      verified: null,
+      safetyNumber: '40597 58940 15249 82686 84321 88918 40987 75866 76579 56159 14037 04290',
+    },
+    {
+      accountId: 'a4',
+      name: 'Lea',
+      pin: 'seen',
+      verified: null,
+      safetyNumber: '80785 35436 73497 15762 51468 52065 76041 63191 07360 79982 03937 98099',
+    },
+  ];
+}
+
+/** In-memory ContactsBackend for tests and the preview. */
+export class FakeContacts implements ContactsBackend {
+  /** Test hook: the next call rejects with this code. */
+  fail: BackendErrorCode | null = null;
+
+  constructor(
+    private contacts: ContactView[],
+    private readonly locked: () => boolean,
+    private readonly now: () => number,
+  ) {}
+
+  /** Test hook: the device no longer pins an account. */
+  forget(accountId: string): void {
+    this.contacts = this.contacts.filter((c) => c.accountId !== accountId);
+  }
+
+  private guard(): void {
+    if (this.locked()) {
+      throw new BackendError('locked');
+    }
+    if (this.fail !== null) {
+      const code = this.fail;
+      this.fail = null;
+      throw new BackendError(code);
+    }
+  }
+
+  listContacts(): Promise<ContactView[]> {
+    return new Promise((resolve) => {
+      this.guard();
+      resolve(structuredClone(this.contacts));
+    });
+  }
+
+  verifyContact(accountId: string, safetyNumber: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.guard();
+      const contact = this.contacts.find((c) => c.accountId === accountId);
+      if (contact === undefined) {
+        throw new BackendError('not-found');
+      }
+      if (safetyNumber.replace(/\s/g, '') !== contact.safetyNumber.replace(/\s/g, '')) {
+        throw new BackendError('invalid');
+      }
+      this.contacts = this.contacts.map((c) =>
+        c.accountId === accountId ? { ...c, pin: 'verified', verified: new Date(this.now()).toISOString() } : c,
+      );
+      resolve();
+    });
+  }
+}

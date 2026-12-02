@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { FakeAdmin, sampleOrgs } from '../backend/fake-admin';
 import { FakeBackend } from '../backend/fake';
+import type { FakeContacts } from '../backend/fake-contacts';
 import { BackendError } from '../backend/types';
 import { expectAccessible, pending, renderApp, renderWithBackend } from '../test/helpers';
 import { AdminView } from './AdminView';
@@ -29,6 +30,32 @@ async function confirmIn(user: ReturnType<typeof userEvent.setup>, button: strin
 }
 
 describe('AdminView', () => {
+  it('checks the safety number of a member that is not verified (spec/13 AV-7a)', async () => {
+    const { user, backend } = await openAdmin();
+    const members = card('Mitglieder');
+    const jonas = members.getByText('Jonas').closest('li')!;
+    const lea = members.getByText('Lea').closest('li')!;
+    expect(within(members.getByText('Mara').closest('li')!).queryByRole('button', { name: 'Prüfen' })).toBeNull();
+    await user.click(within(jonas).getByRole('button', { name: 'Prüfen' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Sicherheitsnummer mit Jonas' }));
+    await user.type(dialog.getByRole('textbox'), '40597 58940 15249 82686 84321 88918 40987 75866 76579 56159 14037 04290');
+    await user.click(dialog.getByRole('button', { name: 'Bestätigen' }));
+    expect(await screen.findByText('Jonas ist geprüft.')).toBeTruthy();
+    // a member that this device does not pin, and a list that fails
+    const contacts = backend.contacts as FakeContacts;
+    contacts.forget('a4');
+    await user.click(within(lea).getByRole('button', { name: 'Prüfen' }));
+    expect(await screen.findByText('Nicht gefunden. Vielleicht wurde der Eintrag gelöscht.')).toBeTruthy();
+    contacts.fail = 'unavailable';
+    await user.click(within(lea).getByRole('button', { name: 'Prüfen' }));
+    expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
+  });
+
+  it('offers no check without contacts', async () => {
+    await openAdmin({ contacts: false });
+    expect(card('Mitglieder').queryByRole('button', { name: 'Prüfen' })).toBeNull();
+  });
+
   it('shows quorum, policy, proposals, members, invitations and access and is accessible', async () => {
     await openAdmin();
     const policy = card('Quorum und Richtlinie');

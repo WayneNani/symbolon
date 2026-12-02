@@ -64,6 +64,7 @@ ImportCommit() (ImportResult, error)
 ImportPreview(ImportRequest) (ImportPreview, error)
 ListBrowserExtensions() ([]BrowserExtension, error)
 ListBrowserReleases(string) (BrowserReleaseLog, error)
+ListContacts() ([]ContactView, error)
 ListItems(ListQuery) ([]ItemSummary, error)
 ListOrgs() ([]OrgSummary, error)
 ListRequestLinks() ([]RequestLinkView, error)
@@ -106,6 +107,7 @@ SyncNow() (SyncStatus, error)
 Unlock() (error)
 UnlockWithSecurityKey(string) (error)
 UpdateItem(string, ItemDraft) (error)
+VerifyContact(string, string) (error)
 WithdrawProposal(string, string, bool) (error)
 
 # shapes (JSON field: type; * = null allowed)
@@ -127,6 +129,7 @@ BrowserRelease {at: string, origin: string, itemId: string, title: string, kind:
 BrowserReleaseLog {since: *string, releases: []BrowserRelease}
 ConfirmRequestView {deviceId: string, deviceName: string, addedById: string, addedByName: string, addedByKind: string}
 ConflictView {index: number, seq: number, account: string, acknowledged: bool}
+ContactView {accountId: string, name: string, pin: string, verified: *string, safetyNumber: string}
 CopyResult {clearsAfterSeconds: number}
 CreatedLink {id: string, expiresAt: string, clearsAfterSeconds: number}
 DeletionBlocker {kind: string, name: string, members: number}

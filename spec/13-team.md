@@ -182,6 +182,15 @@ Everything an admin view shows comes from validated logs, except where marked as
   desktop bindings implement it (`internal/vaultapp`, OI-111): approving signs only a proposal the last admin view
   showed, and only while the relay serves exactly that payload (a server that swaps the change under the same id gets
   no signature, QU-4); the CLI's `org approve` does the same (`internal/devicelayer.RelayGuard`).
+- AV-7a (contacts in the desktop app, OI-8): the desktop contract has an optional `ContactsBackend`
+  (`ui/src/backend/contacts-types.ts`): `listContacts` returns every account the device pinned (02 PN-1) with its
+  name (the CLI's contact record, else the short account id), its pin (`verified`, `tofu`, `seen`), the time of the
+  verification and the safety number of 01 §11 (A11); `verifyContact(account, number)` marks the pin verified only
+  when the typed number equals the safety number (whitespace ignored, `sync.Engine.VerifyContact`, as `symbolon
+  contact verify`), else it answers `invalid` and changes nothing. The UI shows the own number and asks the user to
+  compare it with the contact in person or by a call and to type the number the contact reads out; the members list
+  of the admin view offers the same check for a member that is not verified. Adding a contact by handle and accepting
+  a changed key (PN-3, `contact verify --accept-change`) stay with the CLI.
 
 ## 5. Offboarding
 

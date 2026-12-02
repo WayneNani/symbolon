@@ -46,7 +46,7 @@ func privateBus(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(bin, "--config-file="+conf, "--nofork", "--nopidfile", "--print-address=1") //nolint:gosec // G204: the test's own dbus-daemon
+	cmd := exec.Command(bin, "--config-file="+conf, "--nofork", "--nopidfile", "--print-address=1")
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -493,5 +493,20 @@ func TestCompleted(t *testing.T) {
 		if done != c.done || !errors.Is(err, c.err) {
 			t.Fatalf("%+v: %v %v", c.sig, done, err)
 		}
+	}
+}
+
+// TestCreateCollectionDismissed: a dismissed password prompt for the new collection is a cancel (07 KS-1).
+func TestCreateCollectionDismissed(t *testing.T) {
+	addr := privateBus(t)
+	f := startSecrets(t, addr)
+	f.mu.Lock()
+	f.dismiss = true
+	f.mu.Unlock()
+	store := keystore.SecretService{API: SecretService{Conn: connect(t, addr)}}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := store.Create(ctx, testID); !errors.Is(err, keystore.ErrCancelled) {
+		t.Fatalf("dismissed create: %v", err)
 	}
 }

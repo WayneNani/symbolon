@@ -22,6 +22,7 @@ type kept struct {
 	codes        []string
 	org          logs.OrgRef
 	shared, team logs.ID
+	bob          *dev
 }
 
 func keptWorld(t *testing.T) *kept {
@@ -34,6 +35,7 @@ func keptWorld(t *testing.T) *kept {
 	ok(t, x.e.Publish(w.ctx, out))
 	k.codes = codes
 	bob := f.join(t, "bob")
+	k.bob = bob
 	k.shared = x.sharedVault(t)
 	x.grant(t, k.shared, logs.RoleRead, bob)
 	k.team, err = x.e.CreateVault(w.ctx, x.d, logs.VaultShared, &k.org.Org)
@@ -110,8 +112,14 @@ func TestResolveForkKeptPositions(t *testing.T) {
 	}
 	_, err := y.e.LoadKeyring(w.ctx, y.d)
 	ok(t, err)
-	_, err = y.e.SyncVault(w.ctx, y.vault)
+	if !hasCopy(st, k.shared) || !hasCopy(st, k.org.Org) {
+		t.Fatal("no copy of a kept log")
+	}
+	revs, err := y.e.SyncVault(w.ctx, y.vault)
 	ok(t, err) // the kept branch's heads are accepted up to the mark (AN-1 against the log before the resolution)
+	if len(revs) != 1 {
+		t.Fatalf("%d revisions of the kept branch", len(revs))
+	}
 	y.write(logs.NewID(), login("y after"))
 	ok(t, y.e.AnchorOrg(w.ctx, y.d, k.org.Org))
 	for _, v := range []logs.ID{k.shared, k.team} {
@@ -266,7 +274,8 @@ func TestRecoverResolution(t *testing.T) {
 	other := out.Account[0].WithSigs(nil)
 	other.Time++
 	want(t, y.e.RecoverResolution(w.ctx, []*logs.Entry{other}), sync.ErrInvalid)
-	ok(t, y.e.RecoverResolution(w.ctx, out.Account))
+	genesis, _ := y.d.Log().Entry(0) // the resolve-fork need not come first
+	ok(t, y.e.RecoverResolution(w.ctx, append([]*logs.Entry{genesis}, out.Account...)))
 	st := y.e.State()
 	if len(st.Switches) != 1 || st.Kept != nil || st.Logs.Account != y.d.Log().Head() || len(st.Switches[0].Heads) != 1 ||
 		len(y.e.Dropped()) != 1 {
@@ -307,7 +316,7 @@ func TestRecovers(t *testing.T) {
 	}
 	bad := body(ab)
 	bad.Body = []byte{0xff}
-	if sync.Recovers(st, bad) {
+	if sync.Recovers(st, bad) || sync.Recovers(&sync.ClientState{Kept: &sync.Kept{}}, bad) {
 		t.Fatal("a body that does not decode")
 	}
 }
@@ -348,6 +357,13 @@ func TestKeptPositionsFailures(t *testing.T) {
 		}
 	}
 	first := func(raw [][]byte) [][]byte { return [][]byte{raw[0], raw[0]} } // does not chain
+	// An org log of the same id that validates but has another genesis than the pin (PN-4).
+	bl := k.bob.d.Log()
+	forged, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindOrg, ID: org.Org}, Type: logs.TypeGenesis,
+		Body:    logs.OrgGenesisBody{Org: org.Org, Owner: bl.Ref(), Threshold: 1},
+		Signers: []logs.Signer{{Account: bl.Account(), Ref: bl.Head()}}})
+	ok(t, err)
+	forgedRaw := [][]byte{forged.Sign(k.bob.d.Identity()).Encode()}
 	vaultRaw, err := y.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindVault, ID: shared}, 0)
 	ok(t, err)
 	for name, c := range map[string]struct {
@@ -356,6 +372,7 @@ func TestKeptPositionsFailures(t *testing.T) {
 	}{
 		"org undecodable": {&tampered{log: onlyFor(org.Org, func([][]byte) [][]byte { return [][]byte{{0xff}} })}, 2},
 		"org genesis":     {&tampered{log: onlyFor(org.Org, func([][]byte) [][]byte { return vaultRaw[:1] })}, 2},
+		"org forged":      {&tampered{log: onlyFor(org.Org, func([][]byte) [][]byte { return forgedRaw })}, 2},
 		"org chain":       {&tampered{log: onlyFor(org.Org, first)}, 2},
 		"vault chain":     {&tampered{log: onlyFor(shared, first)}, 3},
 	} {
@@ -441,7 +458,7 @@ func TestKeepPositionsFailures(t *testing.T) {
 
 	// The served log does not reach the position, or holds another entry there: the mark stays.
 	for name, cut := range map[string]func([][]byte) [][]byte{
-		"short":   func(raw [][]byte) [][]byte { return raw[:1] },
+		"short":   func(raw [][]byte) [][]byte { return raw[:len(raw)-1] },
 		"another": func(raw [][]byte) [][]byte { return append(raw[:len(raw)-1:len(raw)-1], raw[0]) },
 	} {
 		k := keptWorld(t)
@@ -454,12 +471,27 @@ func TestKeepPositionsFailures(t *testing.T) {
 		}
 	}
 
-	// A log without a position (it did not validate when y prepared) keeps its mark.
+	// Another valid entry at the position (the server forked the log after y took it): the mark stays.
 	k := keptWorld(t)
-	k.y.withTamper(&tampered{log: onlyFor(k.shared, func(raw [][]byte) [][]byte { return [][]byte{raw[0], raw[0]} })})
 	r, out := k.resolve(t)
-	k.y.reopen()
+	kept := r.Kept.Vaults[keptIndex(r.Kept.Vaults, k.shared)].HWM
+	served := k.x.e.VaultLog(k.shared).Entries()
+	alt := vaultEntry(t, k.shared, served[kept.Seq-1], k.x, logs.TypeAnchor, logs.AnchorBody{})
 	before := sharedMark(k.y, k.shared)
+	k.y.withTamper(&tampered{log: onlyFor(k.shared, func(raw [][]byte) [][]byte {
+		return append(raw[:kept.Seq:kept.Seq], alt.Encode())
+	})})
+	publish(t, k, r, out)
+	if sharedMark(k.y, k.shared) != before {
+		t.Fatal("a mark moved to another entry at the position")
+	}
+
+	// A log without a position (it did not validate when y prepared) keeps its mark.
+	k = keptWorld(t)
+	k.y.withTamper(&tampered{log: onlyFor(k.shared, func(raw [][]byte) [][]byte { return [][]byte{raw[0], raw[0]} })})
+	r, out = k.resolve(t)
+	k.y.reopen()
+	before = sharedMark(k.y, k.shared)
 	publish(t, k, r, out)
 	if sharedMark(k.y, k.shared) != before {
 		t.Fatal("a log without a position moved")
@@ -471,21 +503,26 @@ func TestKeepPositionsFailures(t *testing.T) {
 		moves bool
 	}{
 		"beyond":  {logs.LogRef{Seq: 99, Hash: logs.Hash{9}}, false},
+		"end":     {logs.LogRef{Hash: logs.Hash{9}}, false}, // Seq set to the position's seq + 1 below
 		"other":   {logs.LogRef{Seq: 1, Hash: logs.Hash{9}}, false},
 		"nothing": {logs.LogRef{}, true},
 	} {
 		k := keptWorld(t)
 		r, out := k.resolve(t)
+		mark := c.mark
+		if name == "end" {
+			mark.Seq = r.Kept.Vaults[keptIndex(r.Kept.Vaults, k.shared)].HWM.Seq + 1
+		}
 		k.y.resealState(func(st *sync.ClientState) {
 			for i := range st.Logs.Vaults {
 				if st.Logs.Vaults[i].ID == k.shared {
-					st.Logs.Vaults[i].HWM = c.mark
+					st.Logs.Vaults[i].HWM = mark
 				}
 			}
 			st.Copies = nil
 		})
 		publish(t, k, r, out)
-		if moved := sharedMark(k.y, k.shared) != c.mark; moved != c.moves {
+		if moved := sharedMark(k.y, k.shared) != mark; moved != c.moves {
 			t.Fatalf("%s: moved %v", name, moved)
 		}
 	}
@@ -507,8 +544,8 @@ func TestKeepPositionsFailures(t *testing.T) {
 	}
 }
 
-// TestHeadMarks (05 §5, OI-271): the head chain after a switch. A head mark that the served chain does not hold (another head at its
-// seq, or a seq it does not reach) gives no pre-rotation acceptance; a record that does not decode is judged with
+// TestHeadMarks (05 §5, OI-271): the head chain after a switch. A head mark that the served chain does not hold (a
+// hash of no served head) gives no pre-rotation acceptance; a record that does not decode is judged with
 // the chain; a switch of a vault log after the account switch does not hide the marks; a mark of a switch whose
 // account log before the resolution does not validate the heads fails the sync. RotateVault compares from the mark
 // when no head is accepted.
@@ -539,7 +576,6 @@ func TestHeadMarks(t *testing.T) {
 		err error
 	}{
 		"other hash": {personal(func(h *sync.HeadRef, _ *sync.Switch) { h.Hash = logs.Hash{9} }), logs.ErrAnchorPending},
-		"beyond":     {personal(func(h *sync.HeadRef, _ *sync.Switch) { h.Seq = 99 }), logs.ErrAnchorPending},
 		"before":     {personal(func(_ *sync.HeadRef, sw *sync.Switch) { sw.Resolve.Seq = 1 }), logs.ErrRollback},
 		"vault switch": {func(st *sync.ClientState) {
 			id := logs.LogID{Kind: logs.KindVault, ID: logs.ID{1}}
@@ -580,4 +616,34 @@ func TestHeadMarks(t *testing.T) {
 		}
 	})
 	ok(t, k.y.e.RotateVault(k.w.ctx, k.y.d, k.shared))
+}
+
+func hasCopy(st *sync.ClientState, id logs.ID) bool {
+	for _, c := range st.Copies {
+		if c.Log.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// TestStaleHeadsAfterMark (AN-2, OI-271): once y accepted heads beyond its head mark (here a late head of the kept
+// branch's identity that x anchored afterwards), AN-2 compares the chain from the accepted head, not from the mark.
+func TestStaleHeadsAfterMark(t *testing.T) {
+	k := keptWorld(t)
+	w, x, y := k.w, k.x, k.y
+	r, out := k.resolve(t)
+	x.writeIn(k.shared, logs.NewID(), login("late"))
+	ok(t, y.e.PublishResolution(w.ctx, r, out))
+	_, err := y.e.LoadKeyring(w.ctx, y.d)
+	ok(t, err)
+	_, err = x.e.SyncAccount(w.ctx)
+	ok(t, err)
+	_, err = x.e.LoadKeyring(w.ctx, x.d)
+	ok(t, err)
+	ok(t, x.e.RotateVault(w.ctx, x.d, k.shared)) // x re-anchors the vault log for the resolution's rotation
+	x.mustRead(t, k.shared, 3)
+	x.writeIn(k.shared, logs.NewID(), login("anchor"))
+	y.mustRead(t, k.shared, 4)
+	ok(t, y.e.RotateVault(w.ctx, y.d, k.shared))
 }

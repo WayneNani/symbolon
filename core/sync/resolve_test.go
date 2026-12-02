@@ -117,8 +117,13 @@ func TestResolveForkReported(t *testing.T) {
 	bob := w.create("bob")
 	_, err = x.e.PrepareResolution(w.ctx, x.d, bob.d.Log().Entries()) // another account's log
 	want(t, err, logs.ErrMalformed)
+	// A device on the served branch holds no kept positions (07 CS-13a): an older one is cleared.
+	x.resealState(func(st *sync.ClientState) { st.Kept = &sync.Kept{Abandoned: logs.LogRef{Seq: 1}} })
 	r, err := x.e.PrepareResolution(w.ctx, x.d, branch)
 	ok(t, err)
+	if x.e.State().Kept != nil || r.Kept != nil {
+		t.Fatal("kept positions on the served branch")
+	}
 	if r.Switch || r.Seq != f || !slices.Equal(r.Remove, []logs.ID{y.holder}) || len(r.Abandoned) != len(branch) {
 		t.Fatalf("prepared: %+v", r)
 	}
@@ -222,7 +227,7 @@ func TestResolveForkFailures(t *testing.T) {
 	ok(t, err)
 	out4, err := y4.d.ResolveFork(r4.Params(codes4[3], nil))
 	ok(t, err)
-	y4.withFaults(failOn("GetLog"))
+	y4.withFaults(failOn("GetLog", y4.d.Log().Account())) // the account log only: the switch is not recorded
 	want(t, y4.e.PublishResolution(w4.ctx, r4, out4), errBoom)
 	if len(y4.e.State().Switches) != 0 {
 		t.Fatal("a failed sync recorded the switch")
@@ -304,6 +309,21 @@ func TestResolveForkDropsOwnEntries(t *testing.T) {
 	ok(t, y.e.PublishResolution(w.ctx, r, out))
 	if len(y.e.Dropped()) != 1 || y.e.State().Logs.Account != y.d.Log().Head() {
 		t.Fatalf("dropped %+v", y.e.Dropped())
+	}
+	// Without kept positions the switch still drops the own entries of the personal vault (FR-9).
+	w2, _, y2, codes2 := servedWorld(t, func(y *dev) {
+		out, err := y.d.RemoveAndRotate(logs.ReasonRemoval, y.e.VaultLog(y.vault), y.d.Log().Authorities()[1].ID)
+		ok(t, err)
+		ok(t, y.e.Publish(y.w.ctx, out))
+	})
+	r2, err := y2.e.PrepareResolution(w2.ctx, y2.d, nil)
+	ok(t, err)
+	out2, err := y2.d.ResolveFork(r2.Params(codes2[3], nil))
+	ok(t, err)
+	y2.resealState(func(st *sync.ClientState) { st.Kept = nil })
+	ok(t, y2.e.PublishResolution(w2.ctx, r2, out2))
+	if len(y2.e.Dropped()) != 1 {
+		t.Fatalf("dropped without kept positions %+v", y2.e.Dropped())
 	}
 	_, err = x.e.Sync(w.ctx)
 	ok(t, err)

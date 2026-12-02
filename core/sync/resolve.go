@@ -323,8 +323,11 @@ func (e *Engine) keptLogs(ctx context.Context, w *ClientState, own *logs.Account
 		if err != nil {
 			return nil, err
 		}
+		if served == nil {
+			continue
+		}
 		pin, _ := lookup(w.Orgs, h.ID[:], orgKey)
-		if len(served) == 0 || orgGenesis(served, pin.Org.Genesis) != nil {
+		if orgGenesis(served, pin.Org.Genesis) != nil {
 			continue
 		}
 		o, err := logs.ReplayOrg(h.ID, res, served)
@@ -340,7 +343,7 @@ func (e *Engine) keptLogs(ctx context.Context, w *ClientState, own *logs.Account
 		if err != nil {
 			return nil, err
 		}
-		if len(served) == 0 {
+		if served == nil {
 			continue
 		}
 		v, err := logs.ReplayVault(h.ID, res, served)
@@ -352,26 +355,32 @@ func (e *Engine) keptLogs(ctx context.Context, w *ClientState, own *logs.Account
 	return out, nil
 }
 
-// keptServed fetches a log from genesis for keptLogs: nil for a log to leave out (refused by the server, entries
-// that do not decode, no position from at or a served log that does not hold it), else up to the position.
+// keptServed fetches a log from genesis for keptLogs: nil for a log to leave out (refused by the server, empty,
+// entries that do not decode, no position from at or a served log that does not hold it), else up to the position.
 func (e *Engine) keptServed(ctx context.Context, id logs.LogID, at func(logs.LogID) (LogRef, bool)) ([]*logs.Entry,
 	error) {
 	raw, err := e.cfg.Transport.GetLog(ctx, id, 0)
-	if errors.Is(err, ErrForbidden) || errors.Is(err, ErrNotFound) {
+	if errors.Is(err, ErrForbidden) {
+		return nil, nil
+	}
+	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	served, err := decodeEntries(raw)
-	if err != nil {
+	served, _ := decodeEntries(raw) // nil if an entry does not decode
+	if len(served) == 0 {
 		return nil, nil
 	}
 	if at == nil {
 		return served, nil
 	}
 	p, ok := at(id)
-	if !ok || uint64(len(served)) <= p.Seq || served[p.Seq].Hash() != p.Hash {
+	if !ok {
+		return nil, nil
+	}
+	if uint64(len(served)) <= p.Seq || served[p.Seq].Hash() != p.Hash {
 		return nil, nil
 	}
 	return served[:p.Seq+1], nil
@@ -381,8 +390,8 @@ func (e *Engine) keptServed(ctx context.Context, id logs.LogID, at func(logs.Log
 // positions after the switch (05 §5, OI-271): every kept log is fetched again and validated up to its position
 // against the account log before the resolution (the first resolve seq entries); after FR-9 dropped own entries of
 // the abandoned branch from it, a log whose mark the validated prefix holds gets the position as its mark and the
-// prefix as its copy, and its in-memory copy is rebuilt by the next sync. Other logs keep their marks. Kept is
-// removed in any case.
+// prefix as its copy (the in-memory copy, a prefix of it once FR-9 dropped, is extended by the next sync). Other logs
+// keep their marks. Kept is removed in any case.
 func (e *Engine) keepPositions(ctx context.Context, w *ClientState, abandoned LogRef, resolve uint64) error {
 	k := w.Kept
 	w.Kept = nil
@@ -414,11 +423,6 @@ func (e *Engine) keepPositions(ctx context.Context, w *ClientState, abandoned Lo
 		}
 		setMark(w, kept.id, kept.entries[len(kept.entries)-1].Ref())
 		setCopy(w, kept.id, kept.entries)
-		if kept.id.Kind == logs.KindOrg {
-			delete(e.orgs, kept.id.ID)
-			continue
-		}
-		e.vault(kept.id.ID).log = logs.NewVaultLog(kept.id.ID, resolver{e}) // the head state stays
 	}
 	return nil
 }

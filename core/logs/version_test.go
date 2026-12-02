@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -69,11 +70,20 @@ func TestRequiredVersion(t *testing.T) {
 		{"type", KindVault, TypeEndBreakGlass, map[any]any{}, 2},
 		{"type_other_kind", KindAccount, TypeEndBreakGlass, map[any]any{}, BaseVersion},
 		{"not_a_map", KindVault, TypeGrant, []any{"until"}, BaseVersion},
+		{"lower_type", KindVault, TypeAnchor, until, BaseVersion},
+		{"later_kind", Kind("zone"), TypeGrant, until, BaseVersion},
+		{"type_with_empty_key", KindVault, TypeBreakGlass, map[any]any{"": uint64(1)}, 2},
 	}
 	for _, c := range cases {
 		if got := requiredVersion(c.k, c.typ, c.body); got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
+	}
+	// A version found in an encoding that does not decode is not used: the entry is malformed.
+	trailing, err := cbor.Marshal(map[string]any{"v": Version + 1})
+	ok0(t, err)
+	if _, err := Decode(append(trailing, 0)); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("trailing data: %v", err)
 	}
 	if entryVersion(KindVault, TypeGrant, []byte{0xff}) != BaseVersion {
 		t.Fatal("a body that does not decode")

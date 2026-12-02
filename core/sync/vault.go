@@ -178,14 +178,10 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 	}
 	// Up to a head mark of the device's own fork resolution, the chain was served before the resolution's rotation:
 	// it is accepted against the account log before the resolution (05 §5, AN-2, OI-271).
-	var revs []*items.Revision
-	n, pre := e.preRotationHeads(w, id, recs)
-	if n > 0 {
-		r, err := v.state.AcceptChain(e.preReader(pre, v.log), steps[:n], blobs)
-		if err != nil {
-			return nil, classify(err)
-		}
-		revs = r
+	n, pre := e.preRotationHeads(w, id, recs, v.log)
+	revs, err := v.state.AcceptChain(pre, steps[:n], blobs)
+	if err != nil {
+		return nil, classify(err)
 	}
 	r, err := v.state.AcceptChain(e.Reader(), steps[n:], blobs)
 	if err != nil {
@@ -217,24 +213,22 @@ func headMark(w *ClientState, vault ID) (HeadRef, Switch, bool) {
 }
 
 // preRotationHeads returns how many leading records end at the vault's head mark (0 without a mark or when the
-// records do not hold it) and the own account log before the resolution of that switch.
-func (e *Engine) preRotationHeads(w *ClientState, vault ID, recs []*HeadRecord) (int, *logs.AccountLog) {
-	mark, sw, ok := headMark(w, vault)
-	if !ok {
-		return 0, nil
-	}
+// records do not hold it: a zero hash is no head's) and the reader for them: against the own account log before the
+// resolution of that switch.
+func (e *Engine) preRotationHeads(w *ClientState, vault ID, recs []*HeadRecord, v *logs.VaultLog) (int, *items.Reader) {
+	mark, sw, _ := headMark(w, vault)
 	for i, r := range recs {
 		sh, err := items.DecodeSignedHead(r.Head)
 		if err != nil {
-			return 0, nil // judged by core/items with the rest of the chain
+			break // judged by core/items with the rest of the chain
 		}
-		if sh.Head.Seq == mark.Seq && Hash(sh.HeadHash) == mark.Hash {
+		if Hash(sh.HeadHash) == mark.Hash { // the head hash covers the seq
 			l := e.cfg.Account.Log()
 			pre, _ := logs.ReplayAccount(l.Account(), l.Entries()[:min(sw.Resolve.Seq, l.Len())]) // a validated prefix
-			return i + 1, pre
+			return i + 1, e.preReader(pre, v)
 		}
 	}
-	return 0, nil
+	return 0, e.Reader()
 }
 
 // preReader reads heads against the own account log pre (instead of the device's) and the vault log v.

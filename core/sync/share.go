@@ -404,8 +404,8 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 // epoch may be a forgery by the removed authority (logs.ErrStaleIdentity). A vault without either is not checked.
 func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) error {
 	hs, ok := lookup(w.Heads, vault[:], headKey)
-	if mark, _, has := headMark(w, vault); has && (!ok || mark.Seq > hs.Seq) {
-		hs.Seq, ok = mark.Seq, true
+	if mark, _, has := headMark(w, vault); has {
+		hs.Seq, ok = max(hs.Seq, mark.Seq), true
 	}
 	if !ok {
 		return nil

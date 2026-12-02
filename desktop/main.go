@@ -23,6 +23,7 @@ import (
 	"github.com/WayneNani/symbolon/desktop/internal/shell"
 	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
+	"github.com/WayneNani/symbolon/internal/importworker"
 	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/internal/keystore/secretbus"
 	"github.com/WayneNani/symbolon/internal/pwned"
@@ -36,7 +37,15 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-func main() { os.Exit(run()) }
+func main() {
+	// The import worker (spec/11 IE-1, IE-24) is this binary started as "<binary> import-worker" with the marker of
+	// IE-1; it confines itself and parses one file before anything else of the app (no UI toolkit, no data
+	// directory, no key store).
+	if importworker.Requested(os.Args[1:], os.Getenv) {
+		os.Exit(importworker.Main(os.Stdin, os.Stdout, os.Getenv))
+	}
+	os.Exit(run())
+}
 
 func run() int {
 	// The self-test of the updater (spec/16 UP-13) runs "<binary> --version" before GTK starts.
@@ -65,7 +74,7 @@ func run() int {
 	app := vaultapp.New(vaultapp.Config{Dir: dir, Store: keyStore(dir), Net: vaultapp.NewClientConnector(nil),
 		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: "linux",
 		AgentSocket: agentSocket(), OnSSH: rt.emitSSH, Breach: pwned.New(nil, nil), SecurityKeys: hidraw.System,
-		AutoType: newAutoTyper(rt)})
+		AutoType: newAutoTyper(rt), ImportWorker: importWorker()})
 	serveBrowser(app, rt)
 	err = wails.Run(&options.App{
 		Title:     "Symbolon",
@@ -98,6 +107,17 @@ func run() int {
 		return 1
 	}
 	return 0
+}
+
+// importWorker is the binary that runs the import worker: this executable (spec/11 IE-24); "" (no import) when it
+// cannot be named.
+func importWorker() string {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "symbolon-desktop: no import:", err)
+		return ""
+	}
+	return exe
 }
 
 // dataDir is $SYMBOLON_DESKTOP_HOME, else $XDG_DATA_HOME/symbolon-desktop, else ~/.local/share/symbolon-desktop

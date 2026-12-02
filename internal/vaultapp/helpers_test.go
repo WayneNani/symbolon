@@ -614,7 +614,7 @@ func (w *world) desk() *desk {
 			x.mu.Lock()
 			defer x.mu.Unlock()
 			x.locks = append(x.locks, s)
-		}, AgentSocket: x.sock, OnSSH: func(on bool) { x.ssh <- on }})
+		}, AgentSocket: x.sock, OnSSH: func(on bool) { x.ssh <- on }, ImportWorker: testWorker})
 	x.b = NewBindings(x.app)
 	w.t.Cleanup(x.app.Shutdown)
 	return x

@@ -11,8 +11,10 @@ AwaitConfirmation() (error)
 AwaitPairing() (error)
 CancelAutoType() (error)
 CancelConfirmation() (error)
+CancelImport() (error)
 CancelPairing() (error)
 CancelSetup() (error)
+ChooseImportFile() (*ImportFile, error)
 ConfirmAccount(string) (RecoveryCodesResult, error)
 ConfirmRecoveryCodes(string) (RecoveryCodesResult, error)
 CopyField(string, string) (CopyResult, error)
@@ -58,6 +60,8 @@ GetSyncStatus() (SyncStatus, error)
 GetTotpCode(string) (TotpCode, error)
 GetTransparency() (TransparencyView, error)
 GetVersionAttachments(string, uint64) ([]AttachmentView, error)
+ImportCommit() (ImportResult, error)
+ImportPreview(ImportRequest) (ImportPreview, error)
 ListBrowserExtensions() ([]BrowserExtension, error)
 ListItems(ListQuery) ([]ItemSummary, error)
 ListOrgs() ([]OrgSummary, error)
@@ -130,6 +134,13 @@ DiffValues {old: *string, new: *string}
 DraftField {id: *string, kind: string, label: *string, value: *string}
 FieldView {id: string, kind: string, label: *string, concealed: bool, value: *string}
 IconSettings {enabled: bool, service: string}
+ImportFile {name: string, format: string}
+ImportKdf {kind: string, iterations: number, memoryMiB: number, parallelism: number}
+ImportNote {title: string, code: string, partial: bool}
+ImportPreview {state: string, format: string, wrongPassword: bool, kdf: *ImportKdf, problem: string, vaultId: string, items: number, types: []ImportTypeCount, attachments: number, skips: []ImportNote, duplicates: []string, hints: []ImportNote, isolation: string, reduced: bool}
+ImportRequest {format: string, vaultId: string, password: *string, allowDuplicates: bool, confirmKdf: bool}
+ImportResult {imported: number, duplicates: number}
+ImportTypeCount {type: string, count: number}
 InvitationView {id: string, state: string, account: *string}
 ItemAutoType {sequence: string, custom: bool}
 ItemDetail {id: string, vaultId: string, type: *string, title: string, urls: []string, fields: []FieldView, notes: *string, tags: []string, totp: *TotpView, passkey: *PasskeyView, attachments: []AttachmentView, favorite: bool, sharing: SharingState, versions: number, lastModified: Modification}

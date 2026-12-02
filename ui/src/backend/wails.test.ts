@@ -11,6 +11,7 @@ import type { SettingsBackend } from './settings-types';
 import type { AdminBackend } from './types';
 import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
+import type { ImportBackend } from './import-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
 import { BROWSER_EVENT } from './wails-browser';
@@ -182,8 +183,16 @@ const transparencyCases: [keyof TransparencyBackend, string, unknown[]][] = [
   ['setWitnesses', 'SetWitnesses', [['ab'], 1]],
 ];
 
+/** The ImportBackend methods (spec/11 IE-24, OI-103). */
+const importCases: [keyof ImportBackend, string, unknown[]][] = [
+  ['chooseImportFile', 'ChooseImportFile', []],
+  ['importPreview', 'ImportPreview', [{ format: 'auto', vaultId: 'v', password: null, allowDuplicates: false, confirmKdf: false }]],
+  ['importCommit', 'ImportCommit', []],
+  ['cancelImport', 'CancelImport', []],
+];
+
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases].flatMap((list) =>
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -203,6 +212,13 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const tr = new WailsBackend(bound, noEvents).transparency as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(tr[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(importCases)('importer.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const imp = new WailsBackend(bound, noEvents).importer as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(imp[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

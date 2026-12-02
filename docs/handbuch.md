@@ -384,7 +384,9 @@ symbolon export --format cxf --out alles.cxf   # Klartext für andere Passwortma
   nicht in einem Zug importieren (OI-273), bleiben aber mit `account export --open` lesbar.
 - **Klartext-Exporte** (CXF, CSV, `--plaintext`) schreibt die CLI nur nach Eintippen von `plaintext`. Danach liegt
   jedes Passwort ungeschützt auf der Platte: sofort weiterverarbeiten und sicher löschen.
-- Ein Import-Dialog in der Desktop-App fehlt noch (OI-103).
+- **Desktop-App:** „Importieren“ in der Seitenleiste liest dieselben Formate im selben abgeschotteten Kindprozess,
+  fragt nach Passwort oder Export-Code und zeigt vor dem Schreiben die Zusammenfassung (Details:
+  [desktop.md „Importieren“](desktop.md#importieren-oi-103-spec11-ie-24)). Schlüsseldateien und `--map` nur in der CLI.
 - Details: [cli.md „Import und Export“](cli.md#import-und-export-für-andere-passwortmanager-spec11) und
   [„Datenexport“](cli.md#datenexport-konto-löschen-audit-spec-05-15).
 

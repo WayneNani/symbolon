@@ -11,6 +11,7 @@ import { FakeLinks } from './fake-links';
 import { FakeSecurityKey } from './fake-securitykey';
 import { FakeSettings } from './fake-settings';
 import { FakeTransparency } from './fake-transparency';
+import { FakeImport } from './fake-import';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
 import type { IconSettings } from './icon-types';
@@ -88,6 +89,8 @@ export interface FakeOptions {
   account?: boolean;
   /** The transparency log (TransparencyBackend); false leaves it out. Default true. */
   transparency?: boolean;
+  /** The import dialog (ImportBackend); false leaves it out. Default true with SAMPLE_IMPORT as the next file. */
+  importer?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -141,6 +144,8 @@ export class FakeBackend implements VaultBackend {
   readonly account: FakeAccount | undefined;
   /** The transparency log, unless the options leave it out. */
   readonly transparency: FakeTransparency | undefined;
+  /** The import dialog, unless the options leave it out. */
+  readonly importer: FakeImport | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -233,6 +238,19 @@ export class FakeBackend implements VaultBackend {
             recovery: this.data.security.recoveryCodes,
           });
     this.transparency = options.transparency === false ? undefined : new FakeTransparency(() => this.state === 'locked', this.now());
+    this.importer =
+      options.importer === false
+        ? undefined
+        : new FakeImport({
+            locked: () => this.state === 'locked',
+            vaults: () => this.data.vaults,
+            titles: (vaultId) => this.live().filter((i) => i.detail.vaultId === vaultId).map((i) => i.detail.title),
+            add: (vaultId, titles) => {
+              for (const title of titles) {
+                this.addItem(vaultId, { type: 'note', title, urls: [], fields: [], notes: '', tags: [], totpSecret: undefined });
+              }
+            },
+          });
     this.links =
       options.links === false
         ? undefined
@@ -442,7 +460,12 @@ export class FakeBackend implements VaultBackend {
   }
 
   createItem(vaultId: string, draft: ItemDraft): Promise<string> {
-    return this.call('createItem', true, () => {
+    return this.call('createItem', true, () => this.addItem(vaultId, draft));
+  }
+
+  /** Creates an item (createItem and the import). */
+  private addItem(vaultId: string, draft: ItemDraft): string {
+    {
       const vault = this.data.vaults.find((v) => v.id === vaultId);
       if (vault?.writable !== true) {
         throw new BackendError('invalid', 'vault not writable');
@@ -482,7 +505,7 @@ export class FakeBackend implements VaultBackend {
       this.record(item, 'created');
       this.data.items.push(item);
       return id;
-    });
+    }
   }
 
   updateItem(itemId: string, draft: ItemDraft): Promise<void> {

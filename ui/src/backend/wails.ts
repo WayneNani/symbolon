@@ -10,6 +10,7 @@ import { WailsSettings } from './wails-settings';
 import { WailsSsh } from './wails-ssh';
 import { WailsAgents } from './wails-agents';
 import { WailsTransparency } from './wails-transparency';
+import { WailsImport } from './wails-import';
 import {
   BackendError,
   type AlertDecision,
@@ -102,6 +103,8 @@ export class WailsBackend implements VaultBackend {
   readonly account: WailsAccount;
   /** The transparency log (spec/20 §5, OI-203). */
   readonly transparency: WailsTransparency;
+  /** The import dialog (spec/11 IE-24, OI-103). */
+  readonly importer: WailsImport;
 
   constructor(
     private readonly bound: Bound,
@@ -122,6 +125,7 @@ export class WailsBackend implements VaultBackend {
     this.autoType = new WailsAutoType((method, ...args) => this.call(method, ...args));
     this.account = new WailsAccount((method, ...args) => this.call(method, ...args));
     this.transparency = new WailsTransparency((method, ...args) => this.call(method, ...args));
+    this.importer = new WailsImport((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

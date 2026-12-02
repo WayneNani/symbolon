@@ -45,7 +45,7 @@ only which parser the worker runs; the parser checks the format again.
 
 ## 3. Worker process
 
-- IE-1 (separate process): the parent (`symbolon import`) never parses the file. It opens the file read-only (a
+- IE-1 (separate process): the parent (`symbolon import`, or the desktop app: IE-24) never parses the file. It opens the file read-only (a
   regular file of at most 128 MiB), reads at most its first 4 KiB to detect the format (IE-2 table) and starts
   `symbolon import-worker` (the same binary, `os.Executable`) with an environment of exactly two variables
   (`SYMBOLON_IMPORT_WORKER=1`, `SYMBOLON_IMPORT_NS=0|1`), the file as descriptor 3, an optional key file as
@@ -258,6 +258,26 @@ only which parser the worker runs; the parser checks the format again.
   an export above 128 MiB, or one with more attachment data than the import takes, cannot be imported in one run
   (OI-273).
 
+- IE-24 (desktop app, OI-103): the desktop app imports with the same worker, started from its own binary
+  (`symbolon-desktop import-worker`, `os.Executable`, `internal/importworker`); the binary checks the argument and
+  the marker of IE-1 first thing in `main`, before the UI toolkit, the data directory or the key store, and then only
+  confines itself and parses. The app is unlocked while the worker runs: the worker is a new process of the binary
+  (exec, not fork) and holds none of the app's memory; the app is not dumpable (09 SA-21) and the worker's seccomp
+  filter refuses `ptrace` and `process_vm_readv` (IE-2); the request carries the file's password or export code and
+  nothing else secret (IE-4). The app binary is built with cgo, so the per-thread settings of IE-2 cover the parsing
+  thread and the level says so ("parsing thread only"). The bindings (`ui/src/backend/import-types.ts`):
+  `ChooseImportFile` (the system file dialog; the app opens a regular file of at most 128 MiB, detects the format
+  from its first 4 KiB and returns the file name and the format; the path does not reach the web view),
+  `ImportPreview({format, vaultId, password, allowDuplicates, confirmKdf})` (runs the worker outside the app's lock,
+  one at a time; answers `password` when the file needs its password or the export code, also after a wrong one,
+  `kdf` with the cost of IE-7, after which `confirmKdf` allows exactly that cost for the next run, `failed` with the
+  reason, or `ready` with the summary of IE-19: counts per type, attachments, every skip, duplicate and hint by title
+  and code, and the isolation level, with a warning when it is reduced; never a value), `ImportCommit` (writes the
+  items of the last ready preview into its vault as IE-19 does, minus items that became duplicates since, and ends
+  the dialog) and `CancelImport`. The parsed items stay in memory only while the app is unlocked: locking ends the
+  dialog and closes the file. A lock or a new unlock during the worker discards its result. KeePass key files and
+  the CSV column map (`--map`) stay with the CLI.
+
 ## 6. Export
 
 - IE-20 (CXF export): `symbolon export --format cxf --out FILE [--vault V]` writes a CXF 1.0 JSON document:
@@ -287,8 +307,6 @@ only which parser the worker runs; the parser checks the format again.
 - OI-273: exports above the import limits (128 MiB of file, 384 MiB of attachments) need a streaming import or a
   selection (`--from-vault`); until then such an export stays readable with `account export --open`, but
   `symbolon import` refuses it as too large.
-- OI-103: import dialog in the desktop app (UI contract `importFile`/`importPreview` in `ui/src/backend/types.ts`);
-  the CLI is the only front end so far.
 - OI-104: Windows and macOS worker isolation (AppContainer / `sandbox_init` or a restricted token); until then the
   worker runs with "reduced isolation" there.
 - OI-105: KeeAgent destination constraints and key files outside the database are reported, not imported.

@@ -3,6 +3,7 @@ import { deAlerts } from './de-alerts';
 import { deAgents } from './de-agents';
 import { deAutoType } from './de-autotype';
 import { deBrowser } from './de-browser';
+import { deImport } from './de-import';
 import { deIcons } from './de-icons';
 import { deLinks } from './de-links';
 import { deSettings } from './de-settings';
@@ -16,6 +17,7 @@ export const de = {
   'meta.locale': 'de-DE',
   ...deSsh,
   ...deBrowser,
+  ...deImport,
   ...deIcons,
   ...deLinks,
   ...deSettings,

@@ -315,6 +315,21 @@ SSH-Schlüssel erst nach eigener Bestätigung; die Richtlinie einer Organisation
 seinen Schlüssel: Die App kopiert ihn in die Zwischenablage (nach 30 s geleert) und zeigt ihn nie in der Oberfläche.
 Aufdecken, Kopieren und neue Links sind zusammen auf 60 pro Minute und 600 pro Stunde begrenzt (`quota`, OI-78).
 
+## Importieren (OI-103, spec/11 IE-24)
+
+Die Seitenleiste „Importieren“ liest dieselben Formate wie `symbolon import` (KeePass, 1Password, Bitwarden, CSV,
+CXF, PuTTY-Schlüssel, eigener Export). Die Datei wählst du im Dateidialog des Systems; die App erkennt das Format an
+den ersten 4 KiB, du kannst es ändern und wählst den Zieltresor. „Vorschau“ startet die App-Binary selbst als
+abgeschotteten Lese-Prozess (`symbolon-desktop import-worker`, dieselbe Sandbox wie die CLI: Namespaces, leeres
+Root, Landlock, seccomp, Limits); er bekommt nur die Datei und ihr Passwort, nie einen Schlüssel der App. Verschlüsselte
+Dateien fragen nach dem Passwort, der eigene Export nach dem Export-Code; eine teure Schlüsselableitung fragt vorher
+nach (IE-7). Die Zusammenfassung zeigt Anzahl je Typ, Anhänge, übersprungene Einträge, Duplikate (Titel,
+Benutzername, erste URL), Hinweise und die Abschottung des Lese-Prozesses; nie einen Wert. „Importieren“ schreibt
+genau diese Einträge; was ein anderes Gerät inzwischen angelegt hat, wird nicht doppelt geschrieben. Sperren beendet
+den Dialog und verwirft die gelesenen Einträge. Weil die App mit cgo gebaut ist, gilt ein Teil der Abschottung nur
+für den lesenden Thread; die Zusammenfassung sagt das („parsing thread only“). KeePass-Schlüsseldateien und die
+CSV-Spaltenzuordnung (`--map`) gibt es nur in der CLI.
+
 ## Organisation verwalten (OI-111)
 
 Ist das Konto Owner oder Admin einer Organisation, zeigt die Seitenleiste „Organisation verwalten“ (spec/13 §4):

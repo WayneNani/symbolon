@@ -20,6 +20,7 @@ export type View =
   | { kind: 'browser' }
   | { kind: 'icons' }
   | { kind: 'links' }
+  | { kind: 'import' }
   | { kind: 'settings' }
   | { kind: 'alerts' };
 
@@ -52,6 +53,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
   const hasIcons = useBackend().icons !== undefined; // website icons (spec/19)
   const hasLinks = useBackend().links !== undefined; // request and share links (OI-170)
   const hasSettings = useBackend().settings !== undefined; // device-local settings (OI-75)
+  const hasImport = useBackend().importer !== undefined; // the import dialog (spec/11 IE-24)
 
   const nav = (target: View, icon: ReactNode, label: string, extra?: ReactNode) => (
     <li>
@@ -142,6 +144,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
         <ul className="m-0 mt-auto list-none border-t border-line p-0 pt-2.5">
           {nav({ kind: 'trash' }, icon('trash'), t('nav.trash'), count(data?.trashCount))}
           {hasLinks && nav({ kind: 'links' }, icon('external'), t('nav.links'))}
+          {hasImport && nav({ kind: 'import' }, icon('download'), t('nav.import'))}
           {hasSsh && nav({ kind: 'ssh' }, icon('key'), t('nav.ssh'))}
           {hasAdmin && nav({ kind: 'admin' }, icon('users'), t('nav.admin'))}
           {hasBrowser && nav({ kind: 'browser' }, icon('external'), t('nav.browser'))}

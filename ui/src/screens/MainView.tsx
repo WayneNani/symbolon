@@ -17,6 +17,7 @@ import { SecurityCenter } from './SecurityCenter';
 import { AlertsView } from './AlertsView';
 import { BrowserExtensionsSection } from './BrowserExtensionsView';
 import { LinksSection } from './LinksView';
+import { ImportSection } from './ImportView';
 import { SettingsSection } from './SettingsView';
 import { BrowserPairMount } from './BrowserPairDialog';
 import { IconSettingsSection } from './IconSettingsView';
@@ -178,6 +179,7 @@ export function MainView() {
         {view.kind === 'browser' && <BrowserExtensionsSection />}
         {view.kind === 'icons' && <IconSettingsSection onChanged={itemIcons.refresh} />}
         {view.kind === 'links' && <LinksSection vaults={vaults} onChanged={refresh} />}
+        {view.kind === 'import' && <ImportSection vaults={vaults} onChanged={refresh} />}
         {view.kind === 'settings' && <SettingsSection />}
         {view.kind === 'items' && (
           <>

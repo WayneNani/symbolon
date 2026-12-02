@@ -179,4 +179,13 @@ func TestRule_IE_ParserIsolation(t *testing.T) {
 			t.Errorf("core/importer imports %s", imp)
 		}
 	}
+	// The worker start shared by the CLI and the desktop app (IE-24) holds no keys: it imports no client, sync,
+	// account, key-store or app package, so the worker process it starts can only get the file and its password.
+	keys := []string{module + "core/client", module + "core/sync", module + "core/account", module + "core/crypto",
+		module + "internal/keystore", module + "internal/vaultapp", module + "internal/devicelayer", "net", "net/http"}
+	for _, imp := range moduleImports(t, filepath.Join("..", "..", "internal", "importworker")) {
+		if slices.Contains(keys, imp) {
+			t.Errorf("internal/importworker imports %s", imp)
+		}
+	}
 }

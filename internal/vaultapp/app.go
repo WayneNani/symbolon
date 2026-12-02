@@ -82,6 +82,9 @@ type Config struct {
 	// platform secret behind a hardware key with user authentication (Android Keystore, 07 §2.5), else ""
 	// (logs.StorageSoftware).
 	Storage string
+	// ImportWorker is the binary that runs the import worker (spec/11 IE-24): the app's own executable, started as
+	// "<binary> import-worker"; "" means the app offers no import.
+	ImportWorker string
 }
 
 // App is the desktop app's backend: one device, its lock state and the narrow operations of the bindings. All
@@ -104,7 +107,8 @@ type App struct {
 	secrets    *browserext.Limiter
 	// decidedAgents are the agent requests this app decided while it runs (agents.go, OI-240).
 	decidedAgents map[logs.ID]bool
-	typing        typingHost // Auto-Type (autotype.go)
+	typing        typingHost   // Auto-Type (autotype.go)
+	imp           *importState // the open import dialog (imports.go)
 	// breachMu serialises the breach checks, which run without mu (settings.go); it is taken before mu, never while
 	// mu is held.
 	breachMu stdsync.Mutex
@@ -183,6 +187,7 @@ func (a *App) Lock() {
 func (a *App) lockLocked() bool {
 	a.stopIdle()
 	a.clip.clear()
+	a.dropImportLocked()
 	if a.s == nil {
 		return false
 	}

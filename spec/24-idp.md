@@ -91,10 +91,14 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
   of an account that is an admitted member of the org in the server's mirror (role other than `invited`, 05 SH-1),
   for an org that has an IdP mirror (IP-15) whose issuer the operator configured (IP-13).
 - IP-10 (verification, shared by server and client, `core/oidc`): the token is a compact JWS of at most 8 KiB whose
-  segments are strict unpadded base64url; the header has only the members `alg`, `kid`, `typ` (and `x5t`, ignored);
+  segments are strict unpadded base64url and decode to at most 1 KiB (header), 6 KiB (payload) and 1024 bytes
+  (signature); the header has only the members `alg`, `kid`, `typ` (and `x5t`, ignored);
   `alg` is `RS256` or `ES256` (no `none`, no HMAC, no RSA-PSS; the key decides the algorithm, so a public key can
-  never serve as an HMAC secret); `kid` names a key of the issuer's JWK set (keys as 22 BR-20: RSA 2048–8192 bits
-  with exponent 65537, P-256 on the curve; `core/crypto/jose.go`). The payload is strict JSON with:
+  never serve as an HMAC secret); `kid` is a string of 1 to 256 bytes that names a key of the issuer's JWK set (keys
+  as 22 BR-20: RSA 2048–8192 bits with exponent 65537, P-256 on the curve; `core/crypto/jose.go`). The shape, the
+  header, the JWK set, the audience and the time rules up to `iat` before `exp` and `nbf` are one parser
+  (`oidc.ParseJWS`, `oidc.ParseKeySet`, `oidc.Audience`, `oidc.Times`) that the broker's verifier uses too (22 §4,
+  OI-254). The payload is strict JSON with:
   `iss` = the policy's issuer (exact); `aud` = the policy's `client_id`, as a string or as an array of exactly that
   one element; `azp` absent or the `client_id`; `exp` after now − 60 s; `iat` at most now + 60 s and at least
   now − 600 s (a login that just happened); `iat` before `exp`; `nbf` absent or at most now + 60 s; `nonce` exactly

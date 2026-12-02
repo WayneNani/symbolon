@@ -161,8 +161,10 @@ new Postgres admin password, dropping leftover roles with the prefix (BR-24).
 ## 4. Verifying the ID token
 
 The token comes in `Authorization: Bearer <JWT>` (BR-30). The steps run in this order; any failure is 401 with no
-detail for the client and the reason in the log (BR-33). The verifier uses `core/crypto` for keys and signatures and
-the standard library otherwise.
+detail for the client and the reason in the log (BR-33). The verifier uses `core/oidc` for strict JSON, JWK sets
+(BR-20), the shape and header (BR-15, BR-16), the audience (BR-18) and the time rules it shares with spec/24 IP-10
+(BR-19 without `max_lifetime` and the restart fence): one parser for both verifiers (OI-254). Keys and signatures
+are in `core/crypto`.
 
 - BR-15 (shape): at most 8 KiB; exactly three segments separated by `.`; each segment is unpadded base64url and
   decodes **strictly** (no padding, no other alphabet, no non-zero trailing bits), so every byte string has exactly

@@ -10,8 +10,8 @@ import (
 )
 
 // Verification keys of OIDC ID tokens (spec/22-broker.md BR-16, BR-17, BR-20): JSON Web Keys of the types RSA
-// (RS256, RSASSA-PKCS1-v1_5 with SHA-256) and EC P-256 (ES256, RFC 7518 §3.4). The broker decodes the key set and
-// the token; this file builds the keys from their decoded members and verifies JWS signatures. No other JOSE
+// (RS256, RSASSA-PKCS1-v1_5 with SHA-256) and EC P-256 (ES256, RFC 7518 §3.4). core/oidc decodes the key set and
+// the token for the IdP policy and the broker alike (spec/24 IP-10); this file builds the keys from their decoded members and verifies JWS signatures. No other JOSE
 // algorithm exists here: symmetric algorithms (HS*), RSA-PSS and "none" cannot be expressed, so a public key can
 // never be used as an HMAC secret.
 

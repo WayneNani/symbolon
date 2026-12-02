@@ -17,6 +17,21 @@ type Error string
 // Error implements the error interface.
 func (e Error) Error() string { return string(e) }
 
+// Refusal is an error of this package with a fixed reason: Kind is the sentinel it matches under errors.Is
+// (ErrToken, ErrKeySet, ErrDiscovery, ErrResponse), Reason a fixed text, never input content. Every error of
+// ParseJWS, (*JWS).Verify, Times and ParseKeySet is a *Refusal, so that internal/broker can report the same reason
+// under its own sentinel (OI-254).
+type Refusal struct {
+	Kind   Error
+	Reason string
+}
+
+// Error implements the error interface: the sentinel's text, ": " and the reason.
+func (r *Refusal) Error() string { return string(r.Kind) + ": " + r.Reason }
+
+// Unwrap returns the sentinel.
+func (r *Refusal) Unwrap() error { return r.Kind }
+
 // Sentinel errors (spec/24-idp.md).
 const (
 	// ErrToken: an ID token fails IP-10 (shape, header, signature or a claim).

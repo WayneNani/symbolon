@@ -3,7 +3,6 @@ package oidc
 import (
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -19,7 +18,7 @@ const (
 )
 
 // badSet wraps ErrKeySet with a fixed reason.
-func badSet(reason string) error { return fmt.Errorf("%w: %s", ErrKeySet, reason) }
+func badSet(reason string) error { return &Refusal{Kind: ErrKeySet, Reason: reason} }
 
 // algorithms are the only JWS algorithms (IP-10, core/crypto jose.go).
 var algorithms = []string{crypto.JWSAlgRS256, crypto.JWSAlgES256}
@@ -32,15 +31,21 @@ type KeySet struct {
 // Len returns the number of usable keys.
 func (s *KeySet) Len() int { return len(s.keys) }
 
-// ParseKeySet parses a JWK set (RFC 7517 §5): a strict JSON object of at most 64 KiB with only "keys", at most 32
-// keys. Keys without kid, of other types or curves, for another use or with another alg are skipped; a malformed RSA
+// Key returns the key with kid; ok is false for a kid outside the set.
+func (s *KeySet) Key(kid string) (*crypto.JWKKey, bool) {
+	k, ok := s.keys[kid]
+	return k, ok
+}
+
+// ParseKeySet parses a JWK set (RFC 7517 §5) with the rules of IP-10 and 22 BR-20, for core/oidc and
+// internal/broker alike: a strict JSON object of at most 64 KiB with only "keys", at most 32 keys. Keys without kid, of other types or curves, for another use or with another alg are skipped; a malformed RSA
 // or EC key (core/crypto bounds), an alg that contradicts the key type, a duplicate kid or a set without a usable key
-// is ErrKeySet with a fixed reason.
+// is a *Refusal of ErrKeySet with a fixed reason.
 func ParseKeySet(b []byte) (*KeySet, error) {
 	if len(b) > MaxDocument {
 		return nil, badSet("too large")
 	}
-	top, err := object(b)
+	top, err := JSONObject(b)
 	if err != nil {
 		return nil, badSet("not a JSON object")
 	}
@@ -69,11 +74,11 @@ func ParseKeySet(b []byte) (*KeySet, error) {
 
 // add parses one key into the set; a key that is skipped returns nil.
 func (s *KeySet) add(raw json.RawMessage, kids map[string]bool) error {
-	m, err := object(raw)
+	m, err := JSONObject(raw)
 	if err != nil {
 		return badSet("key not an object")
 	}
-	kid, ok := str(m["kid"])
+	kid, ok := JSONString(m["kid"])
 	if !ok {
 		return nil
 	}
@@ -105,12 +110,12 @@ func usable(kid string, m map[string]json.RawMessage) bool {
 		return false
 	}
 	if use, present := m["use"]; present {
-		if u, _ := str(use); u != "sig" {
+		if u, _ := JSONString(use); u != "sig" {
 			return false
 		}
 	}
 	if a, present := m["alg"]; present {
-		alg, _ := str(a)
+		alg, _ := JSONString(a)
 		return slices.Contains(algorithms, alg)
 	}
 	return true
@@ -118,14 +123,14 @@ func usable(kid string, m map[string]json.RawMessage) bool {
 
 // parseJWK builds the key of a usable JWK; nil, nil for a type or curve that is skipped.
 func parseJWK(m map[string]json.RawMessage) (*crypto.JWKKey, error) {
-	kty, _ := str(m["kty"])
+	kty, _ := JSONString(m["kty"])
 	var k *crypto.JWKKey
 	var err error
 	switch kty {
 	case "RSA":
 		k, err = rsaJWK(m)
 	case "EC":
-		if crv, _ := str(m["crv"]); crv != "P-256" {
+		if crv, _ := JSONString(m["crv"]); crv != "P-256" {
 			return nil, nil
 		}
 		k, err = ecJWK(m)
@@ -136,7 +141,7 @@ func parseJWK(m map[string]json.RawMessage) (*crypto.JWKKey, error) {
 		return nil, err
 	}
 	if a, present := m["alg"]; present {
-		if alg, _ := str(a); alg != k.Alg() {
+		if alg, _ := JSONString(a); alg != k.Alg() {
 			return nil, badSet("alg contradicts the key type")
 		}
 	}
@@ -177,7 +182,7 @@ func ecJWK(m map[string]json.RawMessage) (*crypto.JWKKey, error) {
 
 // member decodes a base64url member of a JWK strictly.
 func member(m map[string]json.RawMessage, name string) ([]byte, error) {
-	s, _ := str(m[name]) // absent or not a string: "", which is not in the alphabet
+	s, _ := JSONString(m[name]) // absent or not a string: "", which is not in the alphabet
 	b, err := decodeSegment(s)
 	if err != nil {
 		return nil, badSet("member " + name)
@@ -189,11 +194,11 @@ func member(m map[string]json.RawMessage, name string) ([]byte, error) {
 // non-zero trailing bits).
 func decodeSegment(s string) ([]byte, error) {
 	if !inAlphabet(s, b64url) {
-		return nil, errJSON
+		return nil, ErrJSON
 	}
 	b, err := base64.RawURLEncoding.Strict().DecodeString(s)
 	if err != nil {
-		return nil, errJSON
+		return nil, ErrJSON
 	}
 	return b, nil
 }

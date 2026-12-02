@@ -29,7 +29,7 @@ func TestCheckJSON(t *testing.T) {
 		{"empty", ``, false},
 		{"trailing data", `{} {}`, false},
 	} {
-		if err := checkJSON([]byte(c.in)); (err == nil) != c.ok {
+		if err := CheckJSON([]byte(c.in), nil); (err == nil) != c.ok {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
@@ -37,24 +37,24 @@ func TestCheckJSON(t *testing.T) {
 
 func TestObject(t *testing.T) {
 	for _, in := range []string{`[]`, `null`, `1`, `{"a":1,"a":1}`} {
-		if _, err := object([]byte(in)); !errors.Is(err, errJSON) {
+		if _, err := JSONObject([]byte(in)); !errors.Is(err, ErrJSON) {
 			t.Errorf("%s: %v", in, err)
 		}
 	}
-	m, err := object([]byte(`{"a":"b"}`))
+	m, err := JSONObject([]byte(`{"a":"b"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, ok := str(m["a"]); !ok || s != "b" {
+	if s, ok := JSONString(m["a"]); !ok || s != "b" {
 		t.Fatal(s, ok)
 	}
 }
 
 func TestScalars(t *testing.T) {
-	if _, ok := str([]byte(`1`)); ok {
+	if _, ok := JSONString([]byte(`1`)); ok {
 		t.Fatal("number as string")
 	}
-	if _, ok := str(nil); ok {
+	if _, ok := JSONString(nil); ok {
 		t.Fatal("absent as string")
 	}
 	for _, c := range []struct {
@@ -65,7 +65,7 @@ func TestScalars(t *testing.T) {
 		{"0", 0, true}, {"9999999999999999", 9999999999999999, true}, {"10000000000000000", 0, false},
 		{"-1", 0, false}, {"1.5", 0, false}, {"1e3", 0, false}, {`"1"`, 0, false}, {"", 0, false},
 	} {
-		n, ok := integer([]byte(c.in))
+		n, ok := JSONInteger([]byte(c.in))
 		if ok != c.ok || n != c.n {
 			t.Errorf("%q: %d %v", c.in, n, ok)
 		}

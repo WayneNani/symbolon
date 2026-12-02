@@ -2,188 +2,36 @@ package broker
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	gosync "sync"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/oidc"
 )
 
 // Limits and intervals of key sets (BR-20).
 const (
-	MaxKeySet       = 64 << 10
-	maxKeys         = 32
+	MaxKeySet       = oidc.MaxDocument
 	KeySetRefresh   = time.Hour
 	KeySetMinRetry  = 60 * time.Second
 	KeySetMaxAge    = 24 * time.Hour
 	KeySetFetchTime = 10 * time.Second
 )
 
-// KeySet is a validated JWK set: the usable keys by kid.
-type KeySet struct {
-	keys map[string]*crypto.JWKKey
-}
+// KeySet is a validated JWK set: the usable keys by kid (core/oidc, OI-254).
+type KeySet = oidc.KeySet
 
-// Len returns the number of usable keys.
-func (s *KeySet) Len() int { return len(s.keys) }
-
-// ParseKeySet parses a JWK set with the rules of BR-20: a strict JSON object with only "keys", at most 32 keys;
-// keys of other types, curves, uses or algorithms and keys without kid are skipped; a malformed RSA or EC key, an
-// alg that contradicts the key type, a duplicate kid or a set without a usable key is ErrKeySet.
+// ParseKeySet parses a JWK set with the rules of BR-20, which are those of core/oidc (oidc.ParseKeySet, spec/24
+// IP-10): a strict JSON object with only "keys", at most 32 keys; keys of other types, curves, uses or algorithms
+// and keys without kid are skipped; a malformed RSA or EC key, an alg that contradicts the key type, a duplicate kid
+// or a set without a usable key is ErrKeySet with the reason of core/oidc.
 func ParseKeySet(b []byte) (*KeySet, error) {
-	if len(b) > MaxKeySet {
-		return nil, fmt.Errorf("%w: too large", ErrKeySet)
-	}
-	top, err := decodeObject(b)
+	s, err := oidc.ParseKeySet(b)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrKeySet, err)
-	}
-	if len(top) != 1 {
-		return nil, fmt.Errorf("%w: members other than keys", ErrKeySet)
-	}
-	var list []json.RawMessage
-	if json.Unmarshal(top["keys"], &list) != nil {
-		return nil, fmt.Errorf("%w: keys", ErrKeySet)
-	}
-	if len(list) > maxKeys {
-		return nil, fmt.Errorf("%w: more than %d keys", ErrKeySet, maxKeys)
-	}
-	s := &KeySet{keys: map[string]*crypto.JWKKey{}}
-	kids := map[string]bool{}
-	for _, raw := range list {
-		if err := s.add(raw, kids); err != nil {
-			return nil, err
-		}
-	}
-	if len(s.keys) == 0 {
-		return nil, fmt.Errorf("%w: no usable key", ErrKeySet)
+		return nil, fromOIDC(ErrKeySet, err)
 	}
 	return s, nil
-}
-
-// add parses one key into the set; it returns nil for a key that is skipped.
-func (s *KeySet) add(raw json.RawMessage, kids map[string]bool) error {
-	m, err := decodeObject(raw)
-	if err != nil {
-		return fmt.Errorf("%w: key is not an object", ErrKeySet)
-	}
-	kid, ok := jsonString(m["kid"])
-	if !ok {
-		return nil
-	}
-	if kids[kid] {
-		return fmt.Errorf("%w: duplicate kid", ErrKeySet)
-	}
-	kids[kid] = true
-	if !usable(m) {
-		return nil
-	}
-	k, err := parseJWK(m)
-	if err != nil {
-		return err
-	}
-	if k == nil {
-		return nil
-	}
-	s.keys[kid] = k
-	return nil
-}
-
-// usable reports whether a key is meant for signatures (use absent or "sig") with an alg that is absent or one of
-// BR-16's, and has a non-empty kid of at most 256 bytes.
-func usable(m map[string]json.RawMessage) bool {
-	kid, _ := jsonString(m["kid"])
-	if kid == "" {
-		return false
-	}
-	if len(kid) > maxKid {
-		return false
-	}
-	if use, present := m["use"]; present {
-		if u, _ := jsonString(use); u != "sig" {
-			return false
-		}
-	}
-	if a, present := m["alg"]; present {
-		alg, _ := jsonString(a)
-		return contains([]string{crypto.JWSAlgRS256, crypto.JWSAlgES256}, alg)
-	}
-	return true
-}
-
-// parseJWK builds the key of a usable JWK; nil, nil for a type or curve that is skipped.
-func parseJWK(m map[string]json.RawMessage) (*crypto.JWKKey, error) {
-	kty, _ := jsonString(m["kty"])
-	var k *crypto.JWKKey
-	var err error
-	switch kty {
-	case "RSA":
-		k, err = rsaJWK(m)
-	case "EC":
-		crv, _ := jsonString(m["crv"])
-		if crv != "P-256" {
-			return nil, nil
-		}
-		k, err = ecJWK(m)
-	default:
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if a, present := m["alg"]; present {
-		if alg, _ := jsonString(a); alg != k.Alg() {
-			return nil, fmt.Errorf("%w: alg contradicts the key type", ErrKeySet)
-		}
-	}
-	return k, nil
-}
-
-func rsaJWK(m map[string]json.RawMessage) (*crypto.JWKKey, error) {
-	n, err := member(m, "n")
-	if err != nil {
-		return nil, err
-	}
-	e, err := member(m, "e")
-	if err != nil {
-		return nil, err
-	}
-	k, err := crypto.ParseJWKRSA(n, e)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrKeySet, err)
-	}
-	return k, nil
-}
-
-func ecJWK(m map[string]json.RawMessage) (*crypto.JWKKey, error) {
-	x, err := member(m, "x")
-	if err != nil {
-		return nil, err
-	}
-	y, err := member(m, "y")
-	if err != nil {
-		return nil, err
-	}
-	k, err := crypto.ParseJWKP256(x, y)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrKeySet, err)
-	}
-	return k, nil
-}
-
-// member decodes a base64url member of a JWK strictly.
-func member(m map[string]json.RawMessage, name string) ([]byte, error) {
-	s, _ := jsonString(m[name]) // absent or not a string: "", which is not in the alphabet
-	if !inAlphabet(s, b64urlAlphabet) {
-		return nil, fmt.Errorf("%w: member %s", ErrKeySet, name)
-	}
-	b, err := base64.RawURLEncoding.Strict().DecodeString(s)
-	if err != nil {
-		return nil, fmt.Errorf("%w: member %s", ErrKeySet, name)
-	}
-	return b, nil
 }
 
 // FetchFunc fetches the key set of an issuer's jwks_url (BR-20).
@@ -228,7 +76,7 @@ func (k *KeySets) Key(ctx context.Context, iss *Issuer, kid string) (*crypto.JWK
 		k.refresh(ctx, iss, f, now)
 	}
 	if f.set != nil {
-		if _, ok := f.set.keys[kid]; !ok {
+		if _, ok := f.set.Key(kid); !ok {
 			k.refresh(ctx, iss, f, now)
 		}
 	}
@@ -264,7 +112,7 @@ func (k *KeySets) refresh(ctx context.Context, iss *Issuer, f *fetched, now time
 }
 
 func lookup(s *KeySet, kid string) (*crypto.JWKKey, error) {
-	key, ok := s.keys[kid]
+	key, ok := s.Key(kid)
 	if !ok {
 		return nil, reject("unknown kid")
 	}

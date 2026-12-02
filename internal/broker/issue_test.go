@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
@@ -413,7 +414,7 @@ func TestReplay(t *testing.T) {
 // malleate returns an ES256 token with the signature (r, n - s).
 func malleate(raw string) string {
 	i := strings.LastIndexByte(raw, '.')
-	sig, _ := decodeSegment(raw[i+1:], maxSignature)
+	sig, _ := base64.RawURLEncoding.DecodeString(raw[i+1:])
 	return raw[:i+1] + b64(malleated(sig))
 }
 

@@ -4,79 +4,46 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"strings"
+
+	"github.com/WayneNani/symbolon/core/oidc"
 )
 
-// maxJSONDepth bounds the nesting of every JSON document the broker reads.
-const maxJSONDepth = 16
+// The broker reads every JSON document with the strict reader of core/oidc (OI-254): duplicate member names (also
+// under case folding), nesting deeper than 16 levels and trailing data are refused.
 
-// errJSON is the cause of a document that is not strict JSON (wrapped into the caller's error).
+// errJSON is the cause of a document that is not strict JSON or does not fit its type (wrapped into the caller's
+// error).
 var errJSON = errors.New("not strict JSON")
 
-// checkJSON walks a JSON document and rejects duplicate member names (exact, and also equal under case folding,
-// because encoding/json matches struct fields case-insensitively), nesting deeper than maxJSONDepth and trailing
-// data. With lower, every member name must also consist of [a-z0-9_] only.
-func checkJSON(b []byte, lower bool) error {
-	d := json.NewDecoder(bytes.NewReader(b))
-	if err := walkJSON(d, 0, lower); err != nil {
-		return err
+// lowerNames is the name rule of the broker's own documents (policy, configuration, requests, the issuing
+// responses): every member name consists of [a-z0-9_], except inside an inline JWK set (BR-21), which keeps the
+// member names of RFC 7517 ("x5t#S256").
+func lowerNames(k string) (bool, oidc.NameRule) {
+	if !lowerName(k) {
+		return false, nil
 	}
-	if _, err := d.Token(); err != io.EOF {
-		return errJSON
+	if k == "jwks" {
+		return true, nil
 	}
-	return nil
+	return true, lowerNames
 }
 
-func walkJSON(d *json.Decoder, depth int, lower bool) error {
-	if depth > maxJSONDepth {
-		return errJSON
-	}
-	t, err := d.Token()
-	if err != nil {
-		return errJSON
-	}
-	switch t {
-	case json.Delim('{'):
-		return walkObject(d, depth, lower)
-	case json.Delim('['):
-		for d.More() {
-			if err := walkJSON(d, depth+1, lower); err != nil {
-				return err
-			}
-		}
-		_, _ = d.Token() // the closing bracket (the decoder checked the structure)
-	}
-	return nil
-}
-
-func walkObject(d *json.Decoder, depth int, lower bool) error {
-	seen := map[string]bool{}
-	for d.More() {
-		t, _ := d.Token() // inside an object the decoder yields a string key or an error, which More excluded
-		k, _ := t.(string)
-		if seen[strings.ToLower(k)] {
-			return errJSON
-		}
-		seen[strings.ToLower(k)] = true
-		if lower {
-			if !lowerName(k) {
-				return errJSON
-			}
-		}
-		// An inline JWK set (BR-21) keeps the member names of RFC 7517 ("x5t#S256").
-		if err := walkJSON(d, depth+1, lower && k != "jwks"); err != nil {
-			return err
-		}
-	}
-	_, _ = d.Token() // the closing brace
-	return nil
+// fromOIDC returns the broker's sentinel kind with the reason of a refusal of core/oidc. Every error that
+// oidc.ParseJWS, oidc.Times and oidc.ParseKeySet return is an *oidc.Refusal.
+func fromOIDC(kind Error, err error) error {
+	var r *oidc.Refusal
+	_ = errors.As(err, &r)
+	return fmt.Errorf("%w: %s", kind, r.Reason)
 }
 
 // Alphabets of names (single-condition checks, docs/engineering.md testing standard 5).
 const (
 	lowerAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789_"
 	upperAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+	// b64urlAlphabet is the alphabet of unpadded base64url.
+	b64urlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 )
 
 // lowerName reports whether k is non-empty and consists of [a-z0-9_].
@@ -97,11 +64,10 @@ func inAlphabet(s, alphabet string) bool {
 	return true
 }
 
-// decodeStrict decodes a document that passed checkJSON with lower-case member names into v, rejecting unknown
-// fields.
+// decodeStrict decodes a document with lower-case member names (lowerNames) into v, rejecting unknown fields.
 func decodeStrict(b []byte, v any) error {
-	if err := checkJSON(b, true); err != nil {
-		return err
+	if oidc.CheckJSON(b, lowerNames) != nil {
+		return errJSON
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
@@ -109,17 +75,4 @@ func decodeStrict(b []byte, v any) error {
 		return errJSON
 	}
 	return nil
-}
-
-// decodeObject decodes a JSON object (strict: checkJSON) into its members.
-func decodeObject(b []byte) (map[string]json.RawMessage, error) {
-	if err := checkJSON(b, false); err != nil {
-		return nil, err
-	}
-	var m map[string]json.RawMessage
-	_ = json.Unmarshal(b, &m) // a valid document that is not an object (or null) leaves m nil
-	if m == nil {
-		return nil, errJSON
-	}
-	return m, nil
 }

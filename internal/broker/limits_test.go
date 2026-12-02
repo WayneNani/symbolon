@@ -25,6 +25,17 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/core/oidc"
+)
+
+// Bounds of core/oidc that the tests probe through the broker (BR-15, BR-16, BR-20; OI-254).
+const (
+	maxJSONDepth = 16
+	maxKeys      = 32
+	maxKid       = 256
+	maxHeader    = oidc.MaxHeader
+	maxSignature = oidc.MaxSignature
+	maxPayload   = oidc.MaxPayload
 )
 
 // maximal returns a policy at every upper limit of BR-8…BR-14.
@@ -183,25 +194,25 @@ func TestCheckJSON(t *testing.T) {
 		{[]byte(`{"a":[1,`), false},
 		{[]byte(`{"a":{"b":1,"b":2}}`), false},
 	} {
-		if err := checkJSON(c.b, false); (err == nil) != c.ok {
+		if err := oidc.CheckJSON(c.b, nil); (err == nil) != c.ok {
 			t.Errorf("%s: %v", c.b, err)
 		}
 	}
 	// Lower-case names everywhere below the top, except inside an inline key set.
-	if checkJSON([]byte(`{"a":{"B":1}}`), true) == nil {
+	if oidc.CheckJSON([]byte(`{"a":{"B":1}}`), lowerNames) == nil {
 		t.Fatal("nested upper case")
 	}
-	if err := checkJSON([]byte(`{"jwks":{"x5t#S256":1,"K":[{"A":1}]}}`), true); err != nil {
+	if err := oidc.CheckJSON([]byte(`{"jwks":{"x5t#S256":1,"K":[{"A":1}]}}`), lowerNames); err != nil {
 		t.Fatal(err)
 	}
-	if checkJSON([]byte(`{"jwkz":{"x5t#S256":1}}`), true) == nil {
+	if oidc.CheckJSON([]byte(`{"jwkz":{"x5t#S256":1}}`), lowerNames) == nil {
 		t.Fatal("exception for another member")
 	}
-	if checkJSON([]byte(`{"a":{"jwks":{"X":1}},"jwks":1}`), true) != nil {
+	if oidc.CheckJSON([]byte(`{"a":{"jwks":{"X":1}},"jwks":1}`), lowerNames) != nil {
 		t.Fatal("jwks below the top")
 	}
 	// A key set fetched (lower == false) keeps its member names at every level.
-	if err := checkJSON([]byte(`{"keys":[{"x5t#S256":"a","N":1}]}`), false); err != nil {
+	if err := oidc.CheckJSON([]byte(`{"keys":[{"x5t#S256":"a","N":1}]}`), nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -245,7 +256,7 @@ func TestVerifyLimits(t *testing.T) {
 	}
 	for raw, want := range map[string]string{
 		token(func(h, _ map[string]any) { h["kid"] = strings.Repeat("k", maxKid) }):  "unknown kid",
-		token(func(h, _ map[string]any) { h["typ"] = "JWT2" }):                       "header typ",
+		token(func(h, _ map[string]any) { h["typ"] = "JWT2" }):                       "typ",
 		token(func(_, c map[string]any) { c["aud"] = "a" }):                          "aud",
 		token(func(_, c map[string]any) { c["aud"] = []string{"a"} }):                "aud",
 		token(func(_, c map[string]any) { c["exp"] = int64(9_999_999_999_999_999) }): "lifetime",

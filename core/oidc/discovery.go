@@ -1,9 +1,6 @@
 package oidc
 
-import (
-	"fmt"
-	"slices"
-)
+import "slices"
 
 // Provider is the part of a discovery document a client uses (IP-5).
 type Provider struct {
@@ -13,8 +10,8 @@ type Provider struct {
 }
 
 // badDoc wraps ErrDiscovery with a fixed reason; badResponse ErrResponse.
-func badDoc(reason string) error      { return fmt.Errorf("%w: %s", ErrDiscovery, reason) }
-func badResponse(reason string) error { return fmt.Errorf("%w: %s", ErrResponse, reason) }
+func badDoc(reason string) error      { return &Refusal{Kind: ErrDiscovery, Reason: reason} }
+func badResponse(reason string) error { return &Refusal{Kind: ErrResponse, Reason: reason} }
 
 // maxMethods bounds code_challenge_methods_supported.
 const maxMethods = 16
@@ -27,11 +24,11 @@ func ParseDiscovery(b []byte, issuer string) (*Provider, error) {
 	if len(b) > MaxDocument {
 		return nil, badDoc("too large")
 	}
-	m, err := object(b)
+	m, err := JSONObject(b)
 	if err != nil {
 		return nil, badDoc("not a JSON object")
 	}
-	if iss, _ := str(m["issuer"]); iss != issuer {
+	if iss, _ := JSONString(m["issuer"]); iss != issuer {
 		return nil, badDoc("issuer")
 	}
 	p := &Provider{}
@@ -44,7 +41,7 @@ func ParseDiscovery(b []byte, issuer string) (*Provider, error) {
 		{"token_endpoint", &p.TokenEndpoint, true},
 		{"jwks_uri", &p.JWKSURI, false},
 	} {
-		s, _ := str(m[f.name])
+		s, _ := JSONString(m[f.name])
 		if checkURL(s, f.query) != nil {
 			return nil, badDoc(f.name)
 		}
@@ -64,11 +61,11 @@ func ParseTokenResponse(b []byte) (string, error) {
 	if len(b) > MaxDocument {
 		return "", badResponse("too large")
 	}
-	m, err := object(b)
+	m, err := JSONObject(b)
 	if err != nil {
 		return "", badResponse("not a JSON object")
 	}
-	t, _ := str(m["id_token"])
+	t, _ := JSONString(m["id_token"])
 	if t == "" {
 		return "", badResponse("id_token")
 	}

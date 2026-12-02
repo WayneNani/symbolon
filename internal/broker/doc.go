@@ -2,9 +2,10 @@
 // own that exchanges the OIDC ID tokens of CI jobs (GitHub Actions, Forgejo Actions) for short-lived credentials.
 //
 // The policy is a vault item read through the machine (BR-5…BR-7, ParsePolicy, PolicySource). A token is verified
-// with the standard library and core/crypto only (Verifier, BR-15…BR-22): strict base64url and JSON, a header with
-// RS256 or ES256 and a kid and nothing that could carry a key, the key pinned or fetched for the token's issuer
-// (KeySets, BR-20, BR-21), audience, time, restart fence and a replay cache keyed by the hash of the signing input.
+// with core/oidc and core/crypto only (Verifier, BR-15…BR-22; the parser is the one of spec/24 IP-10): strict
+// base64url and JSON, a header with RS256 or ES256 and a kid and nothing that could carry a key, the key pinned or
+// fetched for the token's issuer (KeySets, BR-20, BR-21), audience, time, restart fence and a replay cache keyed by
+// the hash of the signing input.
 // The role's claim patterns decide what is issued (Role.Match, BR-14): static secrets (BR-29), a dynamic Postgres
 // user through the DynamicDB of package pgroles (BR-24…BR-27), an SSH certificate from the CA key in the vault
 // (BR-28). Handler serves POST /v1/exchange with a global rate limit before parsing and a per-role limit after

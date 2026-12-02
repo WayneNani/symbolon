@@ -2,7 +2,8 @@
 // syntax of the policy's issuer, client id and group (IP-4), the nonce that binds an ID token to a server session
 // key (IP-6) and the subject binding (IP-12), PKCE (RFC 7636 S256) and the authorization URL, the strict parsers of
 // the discovery document and the token response (IP-5, IP-7), JWK sets and the verification of ID tokens (IP-10)
-// shared by the server and the clients. It does no I/O: the documents come from the caller.
+// shared by the server and the clients, and by internal/broker (spec/22 §4: one parser for both verifiers, OI-254).
+// It does no I/O: the documents come from the caller.
 //
 // Everything parsed here is untrusted (an IdP, the network, a client presenting a token): documents are bounded
 // before they are decoded, JSON must be strict (no duplicate member names, also under case folding, bounded

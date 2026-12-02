@@ -17,36 +17,42 @@ const maxDigits = 16
 // b64url is the alphabet of unpadded base64url.
 const b64url = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
-// errJSON is the cause of a document that is not strict JSON (wrapped by the callers into their own error).
-const errJSON Error = "oidc: not strict JSON"
+// ErrJSON is the cause of a document that is not strict JSON (wrapped by the callers into their own error).
+const ErrJSON Error = "oidc: not strict JSON"
 
-// checkJSON walks a JSON document and rejects duplicate member names (exact, and equal under case folding, because
-// encoding/json matches names case-insensitively), nesting deeper than maxDepth and trailing data.
-func checkJSON(b []byte) error {
+// NameRule decides about the member names of a JSON document (CheckJSON): ok false rejects the document; below is
+// the rule for the member's value and everything in it (nil: any names). Elements of an array get the array's rule.
+type NameRule func(name string) (ok bool, below NameRule)
+
+// CheckJSON walks a JSON document and rejects duplicate member names (exact, and equal under case folding, because
+// encoding/json matches names case-insensitively), nesting deeper than 16 levels, trailing data and member names
+// the rule refuses (nil: no rule). The JSON readers of internal/broker (22 §4, its policy and requests) use it too,
+// so that both verifiers share one strict reader (OI-254).
+func CheckJSON(b []byte, rule NameRule) error {
 	d := json.NewDecoder(bytes.NewReader(b))
-	if err := walk(d, 0); err != nil {
+	if err := walk(d, 0, rule); err != nil {
 		return err
 	}
 	if _, err := d.Token(); err != io.EOF {
-		return errJSON
+		return ErrJSON
 	}
 	return nil
 }
 
-func walk(d *json.Decoder, depth int) error {
+func walk(d *json.Decoder, depth int, rule NameRule) error {
 	if depth > maxDepth {
-		return errJSON
+		return ErrJSON
 	}
 	t, err := d.Token()
 	if err != nil {
-		return errJSON
+		return ErrJSON
 	}
 	switch t {
 	case json.Delim('{'):
-		return walkObject(d, depth)
+		return walkObject(d, depth, rule)
 	case json.Delim('['):
 		for d.More() {
-			if err := walk(d, depth+1); err != nil {
+			if err := walk(d, depth+1, rule); err != nil {
 				return err
 			}
 		}
@@ -55,17 +61,21 @@ func walk(d *json.Decoder, depth int) error {
 	return nil
 }
 
-func walkObject(d *json.Decoder, depth int) error {
+func walkObject(d *json.Decoder, depth int, rule NameRule) error {
 	seen := map[string]bool{}
 	for d.More() {
 		t, _ := d.Token() // inside an object the decoder yields a string key; More excluded the end
 		k, _ := t.(string)
 		f := strings.ToLower(k)
 		if seen[f] {
-			return errJSON
+			return ErrJSON
 		}
 		seen[f] = true
-		if err := walk(d, depth+1); err != nil {
+		below, err := applyRule(rule, k)
+		if err != nil {
+			return err
+		}
+		if err := walk(d, depth+1, below); err != nil {
 			return err
 		}
 	}
@@ -73,21 +83,34 @@ func walkObject(d *json.Decoder, depth int) error {
 	return nil
 }
 
-// object decodes a strict JSON object into its members.
-func object(b []byte) (map[string]json.RawMessage, error) {
-	if err := checkJSON(b); err != nil {
+// applyRule returns the rule below a member name, or ErrJSON if the rule refuses the name.
+func applyRule(rule NameRule, name string) (NameRule, error) {
+	if rule == nil {
+		return nil, nil
+	}
+	ok, below := rule(name)
+	if !ok {
+		return nil, ErrJSON
+	}
+	return below, nil
+}
+
+// JSONObject decodes a strict JSON object (CheckJSON without a name rule) into its members.
+func JSONObject(b []byte) (map[string]json.RawMessage, error) {
+	if err := CheckJSON(b, nil); err != nil {
 		return nil, err
 	}
 	var m map[string]json.RawMessage
 	_ = json.Unmarshal(b, &m) // a valid document that is not an object (or null) leaves m nil
 	if m == nil {
-		return nil, errJSON
+		return nil, ErrJSON
 	}
 	return m, nil
 }
 
-// str decodes a JSON string; ok is false for anything else, an absent member included.
-func str(raw json.RawMessage) (string, bool) {
+// JSONString decodes a JSON string of a document CheckJSON accepted; ok is false for anything else, an absent member
+// included.
+func JSONString(raw json.RawMessage) (string, bool) {
 	if !bytes.HasPrefix(raw, []byte(`"`)) {
 		return "", false
 	}
@@ -96,8 +119,8 @@ func str(raw json.RawMessage) (string, bool) {
 	return s, true
 }
 
-// integer decodes a non-negative JSON integer of at most 16 digits (no sign, fraction or exponent).
-func integer(raw json.RawMessage) (uint64, bool) {
+// JSONInteger decodes a non-negative JSON integer of at most 16 digits (no sign, fraction or exponent).
+func JSONInteger(raw json.RawMessage) (uint64, bool) {
 	s := string(raw)
 	if !inAlphabet(s, "0123456789") {
 		return 0, false
@@ -121,7 +144,7 @@ func stringList(raw json.RawMessage, limit int) ([]string, bool) {
 	}
 	out := make([]string, 0, len(list))
 	for _, r := range list {
-		s, ok := str(r)
+		s, ok := JSONString(r)
 		if !ok {
 			return nil, false
 		}

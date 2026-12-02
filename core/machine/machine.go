@@ -99,7 +99,7 @@ func Init(ctx context.Context, p InitParams) (*Machine, error) {
 		return nil, err
 	}
 	ref := l.Ref()
-	st := &State{V: formatVersion, Holder: id.id, Server: p.Server, Trust: Trust{Account: &ref}, MinVersion: logs.Version,
+	st := &State{V: formatVersion, Holder: id.id, Server: p.Server, Trust: Trust{Account: &ref}, MinVersion: logs.BaseVersion,
 		Logs:  StateLogs{Accounts: []sync.LogHWM{}, Orgs: []sync.LogHWM{}, Vaults: []sync.LogHWM{}},
 		Heads: []sync.HeadRef{}, Cache: []CacheRef{}, Grants: []Grant{}, TTL: ttl}
 	m := &Machine{store: p.Store, now: p.Now, id: id, key: sk, st: st}

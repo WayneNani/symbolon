@@ -955,6 +955,11 @@ nachdem es das alte ersetzt; sonst bleibt bzw. kommt das alte zurück (`symbolon
 in Pfaden ohne Schreibrecht (Paketmanager) werden nicht angefasst. Mirrors: `SYMBOLON_UPDATE_URL`,
 `SYMBOLON_UPDATE_TARGETS_URL`; Zustand: `$XDG_STATE_HOME/symbolon/update`. Einzelheiten: `docs/release.md`.
 
+Jeder Log-Eintrag trägt die niedrigste Formatversion, die ihn beschreibt (03 EV-1; Version 2 sind befristete
+Freigaben und Break-Glass). Ein Eintrag mit höherer Version, als dieser Client kennt, hält das Log an und meldet
+`update needed: … ('symbolon update check')`; ein Eintrag, dessen Version der Client kennt, der aber Unbekanntes
+enthält, bleibt ein Integritätsfehler (`malformed entry`, 03 EV-2).
+
 ## Benachrichtigungen (spec/17)
 
 Die CLI bekommt keine Pings: Sie synchronisiert bei jedem Befehl (der SSH-Agent alle 5 Minuten), ein „es gibt

@@ -64,7 +64,7 @@ func (c *chain) Contains(ref LogRef) error {
 }
 
 // admit checks the rules every log kind applies to the next entry before its type-specific rules: LV-1 (log id),
-// LV-2 (seq, prev), LV-4 (signature order) and LV-7 (text in NFC).
+// LV-2 (seq, prev), LV-4 (signature order), LV-7 (text in NFC) and EV-2 (format version).
 func (c *chain) admit(e *Entry) error {
 	if err := c.link(e); err != nil {
 		return err
@@ -72,24 +72,28 @@ func (c *chain) admit(e *Entry) error {
 	if err := checkSigOrder(e); err != nil {
 		return err
 	}
-	return checkText(e)
+	body, err := checkText(e)
+	if err != nil {
+		return err
+	}
+	return checkVersion(e, body)
 }
 
 // checkText checks LV-7 (EN-4) with core/text: the entry type and every text string of the body, map keys
-// included, are valid UTF-8 in NFC. The body is decoded generically for this (strict CBOR, LV-3); its schema is
-// checked by the type-specific rules. Identifiers and hashes are byte strings and not affected.
-func checkText(e *Entry) error {
+// included, are valid UTF-8 in NFC. The body is decoded generically for this (strict CBOR, LV-3) and returned; its
+// schema is checked by the type-specific rules. Identifiers and hashes are byte strings and not affected.
+func checkText(e *Entry) (any, error) {
 	if err := text.CheckNFC(e.Type); err != nil {
-		return &RuleError{Rule: "LV-7", Seq: e.Seq, Err: ErrMalformed, Cause: err}
+		return nil, &RuleError{Rule: "LV-7", Seq: e.Seq, Err: ErrMalformed, Cause: err}
 	}
 	var body any
 	if err := cbor.Unmarshal(e.Body, &body); err != nil {
-		return &RuleError{Rule: "LV-3", Seq: e.Seq, Err: ErrMalformed, Cause: err}
+		return nil, &RuleError{Rule: "LV-3", Seq: e.Seq, Err: ErrMalformed, Cause: err}
 	}
 	if err := walkText(body); err != nil {
-		return &RuleError{Rule: "LV-7", Seq: e.Seq, Err: ErrMalformed, Cause: err}
+		return nil, &RuleError{Rule: "LV-7", Seq: e.Seq, Err: ErrMalformed, Cause: err}
 	}
-	return nil
+	return body, nil
 }
 
 // walkText checks every text string in a generically decoded CBOR value (nesting is bounded by the decoder).

@@ -340,7 +340,7 @@ func accountCases() []accountCase {
 			return a.next(TypeSetMinVersion, SetMinVersionBody{MinVersion: 1}).Sign(a.keys["d0"])
 		}, ErrMalformed, "AL-7"},
 		{"AL-7_unsupported", func(a *acct) *Entry {
-			return a.next(TypeSetMinVersion, SetMinVersionBody{MinVersion: 2}).Sign(a.keys["d0"])
+			return a.next(TypeSetMinVersion, SetMinVersionBody{MinVersion: Version + 1}).Sign(a.keys["d0"])
 		}, ErrUnsupportedVersion, "AL-7"},
 		{"AL-8_empty_credential", func(a *acct) *Entry {
 			return a.next(TypeAddCredential, AddCredentialBody{CredentialID: []byte{}, Name: nameCT}).Sign(a.keys["d0"])
@@ -438,9 +438,9 @@ func TestAccountGenesisRules(t *testing.T) {
 			b.MinVersion = 0
 			return a.draft(0, nil, TypeGenesis, b).Sign(a.idents[0], a.keys["d0"])
 		}, ErrMalformed, "AL-1"},
-		{"AL-1_min_version_2", func(a *acct) *Entry {
+		{"AL-1_min_version_unsupported", func(a *acct) *Entry {
 			b := a.genesisBody(a.deviceRecord("d0"))
-			b.MinVersion = 2
+			b.MinVersion = Version + 1
 			return a.draft(0, nil, TypeGenesis, b).Sign(a.idents[0], a.keys["d0"])
 		}, ErrUnsupportedVersion, "AL-1"},
 		{"AU-1_record", func(a *acct) *Entry {

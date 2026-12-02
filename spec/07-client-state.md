@@ -102,7 +102,9 @@ holder itself records its own last upload (§7). Implemented in `core/sync` (`Cl
 
 - CS-1: `min_version` = max(the client's built-in minimum, `min_version` of the own account log). It never decreases.
   Objects with a lower `v` are rejected (`ErrUnsupportedVersion`, G5, BW10–BW12). A forced migration (R6) raises the
-  built-in minimum in a client release and then `set-min-version` in the account log.
+  built-in minimum in a client release and then `set-min-version` in the account log. Log entries are the exception
+  (03 EV-4): their `v` names the lowest version that defines the entry, so they are checked against the built-in
+  minimum only; a `min_version` above the versions a client implements stops that client (AL-7).
 
 ### 2.2 Key material next to the state
 

@@ -15,8 +15,9 @@
 // Rule-to-error mapping (spec ambiguities resolved here): schema and state-rule violations (LV-3, AU-1, AL-1, AL-2,
 // AL-4, AL-5, AL-6, AL-8, AL-9, VL-1…VL-5, VL-7, OL-1…OL-3, QU-1, QU-3) are ErrMalformed; a signer ref that goes
 // backwards (SR-3) is ErrStaleIdentity; signer-set and signer-role violations (LV-4, LV-6, SR-1, SR-2, SR-4, QU-2)
-// are ErrUnauthorised; a min_version above the supported version is ErrUnsupportedVersion; phase-3 features
-// (set-threshold, set-policy, set-ca, ca_cert) are ErrNotSupported.
+// are ErrUnauthorised; a min_version or an entry format version above the supported version is
+// ErrUnsupportedVersion ("update needed"), a known version that does not define the entry ErrMalformed (EV-2);
+// phase-3 features (set-threshold, set-policy, set-ca, ca_cert) are ErrNotSupported.
 //
 // VaultAccess is the stable interface core/items uses to decide who may write a vault at a log position.
 package logs

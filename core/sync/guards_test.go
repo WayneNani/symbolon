@@ -154,7 +154,7 @@ func TestOpenStateChecks(t *testing.T) {
 	ok(t, err)
 	_, err = x.e.SyncAccount(w.ctx)
 	ok(t, err)
-	if x.e.State().MinVersion != logs.Version {
+	if x.e.State().MinVersion != logs.BaseVersion { // the account's min_version (CS-1)
 		t.Fatalf("min_version after sync: %d", x.e.State().MinVersion)
 	}
 	if sync.ErrRollback.Error() != "sync: rollback" {

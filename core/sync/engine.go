@@ -153,7 +153,7 @@ func Open(cfg Config) (*Engine, error) {
 func (e *Engine) newState() *ClientState {
 	l := e.cfg.Account.Log()
 	return &ClientState{V: stateVersion, Holder: e.cfg.Holder, Account: l.Ref(), Server: e.cfg.Server,
-		RPID: storedRPID(e.cfg.RPID), Joined: e.cfg.Joined, Status: e.cfg.Status, MinVersion: logs.Version, Logs: Logs{Orgs: []LogHWM{}, Vaults: []LogHWM{}},
+		RPID: storedRPID(e.cfg.RPID), Joined: e.cfg.Joined, Status: e.cfg.Status, MinVersion: logs.BaseVersion, Logs: Logs{Orgs: []LogHWM{}, Vaults: []LogHWM{}},
 		Heads: []HeadState{}, Peers: []Pin{}, Orgs: []OrgPin{}, Machines: []MachinePin{}, Gossip: []GossipSeen{}}
 }
 

@@ -639,13 +639,59 @@ func TestAttack_BW12_Downgrade(t *testing.T) {
 	s, _ := newLogServer(t)
 	var m map[string]any
 	logsOK(t, cbor.Unmarshal(s.entries[0].Encode(), &m))
-	for _, v := range []int{0, 2} {
+	for _, v := range []uint64{0, logs.Version + 1} {
 		m["v"] = v
 		b, err := cbor.Marshal(m)
 		logsOK(t, err)
 		_, err = logs.Decode(b)
 		want(t, err, logs.ErrUnsupportedVersion)
 	}
+}
+
+// TestRule_EV_FormatVersions (03 EV-1…EV-3, OI-154): an entry of a format version above the client's stops the log
+// with "update needed" before its unknown keys are decoded, whoever serves it; a temporary grant (format version
+// 2, 15 TG-3) that a malicious vault admin labels with the base version, as if it had no until, is an integrity
+// failure on every client that implements the key, so no client takes it for a permanent grant.
+func TestRule_EV_FormatVersions(t *testing.T) {
+	admin, ad := newLogServer(t)
+	m, md := newLogServer(t)
+	dir := logs.NewDirectory()
+	for _, s := range []*logServer{admin, m} {
+		logsOK(t, dir.AddAccount(s.log()))
+	}
+	vault := logs.NewID()
+	owner := admin.log().Ref()
+	signers := []logs.Signer{{Account: admin.account, Ref: admin.log().Head()}}
+	g, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindVault, ID: vault}, Type: logs.TypeGenesis,
+		Body: logs.VaultGenesisBody{Vault: vault, Owner: logs.Owner{Account: &owner}, Kind: logs.VaultShared,
+			TKCommit: logs.TKCommit(vault, 0, prfOut(1))}, Signers: signers})
+	logsOK(t, err)
+	g = g.Sign(ad.Identity())
+	h := g.Hash()
+	ref := m.log().Ref()
+	body := logs.GrantBody{Principal: logs.Principal{Account: &ref}, Bundle: logs.KeyOf(md.Identity().Bundle()),
+		Role: logs.RoleRead, Envelope: logs.Hash{1}, Until: 1000 + 3600}
+	grant, err := logs.NewEntry(logs.Draft{Log: g.Log, Seq: 1, Prev: &h, Time: 1000, Type: logs.TypeGrant, Body: body,
+		Signers: signers})
+	logsOK(t, err)
+	if grant.V != 2 {
+		t.Fatalf("a temporary grant is written with version %d", grant.V)
+	}
+	_, err = logs.ReplayVault(vault, dir, []*logs.Entry{g, grant.Sign(ad.Identity())})
+	logsOK(t, err)
+	// The admin claims the base version for the temporary grant.
+	mislabelled := grant.WithSigs(nil)
+	mislabelled.V = logs.BaseVersion
+	_, err = logs.ReplayVault(vault, dir, []*logs.Entry{g, mislabelled.Sign(ad.Identity())})
+	want(t, err, logs.ErrMalformed)
+	// A later version with a key this client does not know: "update needed", also when the server made it up.
+	var raw map[string]any
+	logsOK(t, cbor.Unmarshal(grant.Sign(ad.Identity()).Encode(), &raw))
+	raw["v"], raw["later"] = logs.Version+1, true
+	b, err := cbor.Marshal(raw)
+	logsOK(t, err)
+	_, err = logs.Decode(b)
+	want(t, err, logs.ErrUnsupportedVersion)
 }
 
 // TestRule_H4_TKCommit: a malicious admin gives two members different TKs for one epoch; the member whose TK does

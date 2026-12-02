@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -194,6 +195,10 @@ func TestParsers(t *testing.T) {
 	}
 	if describe(machine.ErrExpired) == machine.ErrExpired.Error() {
 		t.Fatal("describe adds hints")
+	}
+	// A later entry format (03 EV-2, OI-154) asks for an update, not for an integrity check first.
+	if d := describe(fmt.Errorf("vault: %w", logs.ErrUnsupportedVersion)); !strings.HasPrefix(d, "update needed") {
+		t.Fatalf("version hint: %q", d)
 	}
 	// A clock refusal (spec/05 SV-11) says what to do and keeps the difference the server reports.
 	if d := describe(&client.ClockError{Offset: -2 * time.Minute}); !strings.HasPrefix(d, "this device's clock") ||

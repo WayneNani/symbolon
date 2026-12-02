@@ -8,10 +8,8 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 )
 
-// Format limits (LV-1, EN-6).
+// Format limits (LV-1, EN-6). The format versions are in version.go.
 const (
-	// Version is the only entry format version of v1.
-	Version = 1
 	// MaxEntrySize bounds an encoded entry before it is decoded.
 	MaxEntrySize = 1 << 20
 	// MaxSigs bounds the number of signatures (and signers) of one entry.
@@ -138,14 +136,22 @@ func (e *Entry) Ref() LogRef { return LogRef{Seq: e.Seq, Hash: e.Hash()} }
 // Encode returns the canonical CBOR encoding of the entry including its signatures.
 func (e *Entry) Encode() []byte { return mustMarshal(e) }
 
-// Decode decodes an entry strictly (format part of LV-1): size limit before allocation, strict canonical CBOR
-// (which also enforces every identifier and hash length and rejects unknown keys), version allow-list, known log
-// kind, number of signatures, bundle and signature containers. It does not validate the entry against a log. A
-// decoding failure keeps its cause in the error chain (for example crypto.ErrPublicKey for a bundle that fails
-// BV-1…BV-5, crypto.ErrSignature for a bad signature container).
+// Decode decodes an entry strictly (format part of LV-1): size limit before allocation, the version allow-list
+// before the strict decoding (EV-2: a later version may add keys, which is ErrUnsupportedVersion, not
+// ErrMalformed), strict canonical CBOR (which also enforces every identifier and hash length and rejects unknown
+// keys), known log kind, number of signatures, bundle and signature containers. It does not validate the entry
+// against a log. A decoding failure keeps its cause in the error chain (for example crypto.ErrPublicKey for a bundle
+// that fails BV-1…BV-5, crypto.ErrSignature for a bad signature container).
 func Decode(b []byte) (*Entry, error) {
 	if len(b) > MaxEntrySize {
 		return nil, fail("LV-1", 0, ErrMalformed)
+	}
+	v, err := peekVersion(b)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkAllowed(v, 0); err != nil {
+		return nil, err
 	}
 	var e Entry
 	if err := cbor.Unmarshal(b, &e); err != nil {
@@ -154,11 +160,8 @@ func Decode(b []byte) (*Entry, error) {
 	return &e, checkFormat(&e)
 }
 
-// checkFormat checks the parts of LV-1 that do not depend on a log.
+// checkFormat checks the parts of LV-1 that do not depend on a log (the version was checked before decoding).
 func checkFormat(e *Entry) error {
-	if e.V != Version {
-		return fail("LV-1", e.Seq, ErrUnsupportedVersion)
-	}
 	if !validKind(e.Log.Kind) {
 		return fail("LV-1", e.Seq, ErrMalformed)
 	}
@@ -194,14 +197,15 @@ type Draft struct {
 	Proposal *ProposalRef
 }
 
-// NewEntry builds an unsigned entry (format version 1) from a draft.
+// NewEntry builds an unsigned entry from a draft, with the lowest format version that defines its type and body
+// (EV-1).
 func NewEntry(d Draft) (*Entry, error) {
 	body, err := cbor.Marshal(d.Body)
 	if err != nil {
 		return nil, fail("LV-3", d.Seq, ErrMalformed)
 	}
 	return &Entry{EntryCore: EntryCore{
-		V:        Version,
+		V:        entryVersion(d.Log.Kind, d.Type, body),
 		Log:      d.Log,
 		Seq:      d.Seq,
 		Prev:     d.Prev,

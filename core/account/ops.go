@@ -29,7 +29,7 @@ func Create(o Options) (*Device, *Output, error) {
 	b := newBuilder(d.log, o.now())
 	g := b.add(logs.TypeGenesis, logs.GenesisBody{
 		Account: account, Identity: logs.KeyOf(identity.Bundle()), Authority: rec,
-		AKCommit: logs.AKCommit(account, 0, ak), PersonalVault: vault, MinVersion: logs.Version,
+		AKCommit: logs.AKCommit(account, 0, ak), PersonalVault: vault, MinVersion: logs.BaseVersion,
 	}, identity, keys)
 	must(0, d.commit(b.out)) // the genesis is built from checked options
 	ve := must(logs.NewEntry(logs.Draft{

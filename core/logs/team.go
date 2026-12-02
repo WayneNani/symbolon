@@ -340,6 +340,8 @@ func (o *OrgLog) Policy() *Policy {
 
 // Relay limits (13 QR-2).
 const (
+	// relayVersion is the format version of relay proposals and approvals (13 QR-2); entries have their own (EV-1).
+	relayVersion = 1
 	// MaxApprovalSize bounds an encoded approval before it is decoded.
 	MaxApprovalSize = 16 << 10
 )
@@ -359,7 +361,7 @@ type Approval struct {
 }
 
 // Encode returns the canonical encoding of the relay proposal of p.
-func (p *Proposal) Encode() []byte { return mustMarshal(RelayProposal{V: Version, Proposal: *p}) }
+func (p *Proposal) Encode() []byte { return mustMarshal(RelayProposal{V: relayVersion, Proposal: *p}) }
 
 // DecodeProposal decodes a relay proposal strictly (size, canonical CBOR, version, log kind org). Whether it fits a
 // log is decided by OrgLog.CheckProposal.
@@ -371,7 +373,7 @@ func DecodeProposal(b []byte) (*Proposal, error) {
 	if err := cbor.Unmarshal(b, &r); err != nil {
 		return nil, &RuleError{Rule: "QR-4", Err: ErrMalformed, Cause: err}
 	}
-	if r.V != Version {
+	if r.V != relayVersion {
 		return nil, fail("QR-4", 0, ErrUnsupportedVersion)
 	}
 	if r.Proposal.Log.Kind != KindOrg {
@@ -383,7 +385,7 @@ func DecodeProposal(b []byte) (*Proposal, error) {
 // Approve returns the encoded approval of p by keys for signer element s.
 func (p *Proposal) Approve(keys *crypto.AuthorityKeys, s Signer) []byte {
 	sig := mustSign(keys, QuorumLabel, p.Message(s))
-	return mustMarshal(Approval{V: Version, Signer: s, Kid: keys.Kid(), Sig: Sig{S: sig}})
+	return mustMarshal(Approval{V: relayVersion, Signer: s, Kid: keys.Kid(), Sig: Sig{S: sig}})
 }
 
 // DecodeApproval decodes an approval strictly (size, canonical CBOR, version, signature container).
@@ -395,7 +397,7 @@ func DecodeApproval(b []byte) (*Approval, error) {
 	if err := cbor.Unmarshal(b, &a); err != nil {
 		return nil, &RuleError{Rule: "QR-4", Err: ErrMalformed, Cause: err}
 	}
-	if a.V != Version {
+	if a.V != relayVersion {
 		return nil, fail("QR-4", 0, ErrUnsupportedVersion)
 	}
 	return &a, nil
@@ -404,7 +406,7 @@ func DecodeApproval(b []byte) (*Approval, error) {
 // unsigned returns the entry a proposal becomes, without signers and signatures (QR-6).
 func (p *Proposal) unsigned() *Entry {
 	h := p.Base.Hash
-	return &Entry{EntryCore: EntryCore{V: Version, Log: p.Log, Seq: p.Base.Seq + 1, Prev: &h, Time: p.Time,
+	return &Entry{EntryCore: EntryCore{V: entryVersion(p.Log.Kind, p.Type, p.Body), Log: p.Log, Seq: p.Base.Seq + 1, Prev: &h, Time: p.Time,
 		Type: p.Type, Body: p.Body, Proposal: &ProposalRef{ID: p.Proposal, Expiry: p.Expiry}}}
 }
 
@@ -432,7 +434,7 @@ func (o *OrgLog) CheckProposal(p *Proposal) error {
 	if err := o.usableAt(p.Base); err != nil {
 		return err
 	}
-	if err := checkText(e); err != nil {
+	if _, err := checkText(e); err != nil {
 		return err
 	}
 	if o.proposals[p.Proposal] {

@@ -213,14 +213,16 @@ func TestChainGuards(t *testing.T) {
 	// keys are valid and one is not, so a walk that stops after the first entry misses it unless it comes first).
 	body, err := cbor.Marshal([]string{"a", "e\u0301"})
 	ok0(t, err)
-	wantRule(t, checkText(&Entry{Type: "x", Body: body}), ErrMalformed, "LV-7")
+	_, err = checkText(&Entry{Type: "x", Body: body})
+	wantRule(t, err, ErrMalformed, "LV-7")
 	m := map[string]string{"e\u0301": "a"}
 	for i := range 199 {
 		m[string(rune('a'+i%26))+string(rune('a'+i/26))] = "a"
 	}
 	body, err = cbor.Marshal(m)
 	ok0(t, err)
-	wantRule(t, checkText(&Entry{Type: "x", Body: body}), ErrMalformed, "LV-7")
+	_, err = checkText(&Entry{Type: "x", Body: body})
+	wantRule(t, err, ErrMalformed, "LV-7")
 }
 
 // withExtra returns a body as a map with an additional key that sorts after every known key: the strict decoder

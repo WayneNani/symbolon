@@ -29,9 +29,10 @@ grant body = { principal, bundle, role, epoch, envelope, ?via: [id], ?until: uin
 - TG-2 (role changes): a `set-role` that gives a principal with `until` the role `admin` is invalid (`logs.ErrMalformed`);
   between `read` and `write` the principal keeps its `until`. A principal granted again after a revoke gets the
   `until` of the new grant (none for a permanent grant).
-- TG-3 (old clients fail closed): the keys `until` and `request` and the entry types of §3 are new in this version.
-  A client that predates them rejects such an entry as malformed (unknown key or type, LV-3) and stops using the
-  vault log there, so it never treats a temporary grant as a permanent one. The decision is deliberate: treating
+- TG-3 (old clients fail closed): the keys `until` and `request` and the entry types of §3 are new in entry format
+  version 2 (03 EV-3); an entry that uses them carries `v = 2`. A client that predates them rejects such an entry
+  (`logs.ErrUnsupportedVersion`, "update needed", 03 EV-2; a client of the drafts before OI-154 reported it as
+  malformed, LV-3) and stops using the vault log there, so it never treats a temporary grant as a permanent one. The decision is deliberate: treating
   an unknown `until` as absent would turn every temporary grant into a permanent one on old clients, which would be
   a silent widening of access. Clients of teams that use these features must be updated.
 - TG-4 (verifiers): `until` is not compared with any clock by verifiers (EN-5): an expired grantee stays a principal
@@ -178,7 +179,7 @@ vault-log types (03 §5):
 | # | Threat | Defence | Evidence |
 |---|---|---|---|
 | T1 | Server extends a temporary grant | `until` is signed in the grant (TG-1); any change breaks the entry hash and signature | harness `TestAttack_TG_ExtendedExpiry` |
-| T2 | Old client treats a temporary grant as permanent | Unknown keys and types are rejected (TG-3, LV-3) | `core/logs` tests |
+| T2 | Old client treats a temporary grant as permanent | Entries that use them carry format version 2 and are rejected by older clients (TG-3, 03 EV-2) | `core/logs` tests (`TestEntryVersions`) |
 | T3 | Expired grantee keeps reading | Honest client stops at `until` (TG-5); the admins' clients revoke and rotate (TG-6); a malicious grantee keeps what it saw (TG-7, G7) | harness `TestAttack_TG_ExpiredGrantee`, e2e |
 | T4 | Server forges a request or approval | Requests signed by the requester and checked against the org membership (AR-3); approval = signed grant (AR-4) | harness `TestAttack_AR_ForgedRequest` |
 | T5 | Server replays a granted request (also break-glass after expiry) | `request` unique in the log (AR-7), request expiry on the own clock | harness `TestAttack_AR_ReplayedRequest`, M11 |

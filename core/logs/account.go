@@ -686,8 +686,8 @@ func (l *AccountLog) verifyExact(e *Entry, core []byte, a, b *crypto.Bundle) err
 
 func compareKid(a, b crypto.Kid) int { return bytes.Compare(a[:], b[:]) }
 
-// supportedVersion is the highest format version this client implements (the allow-list is 1…supportedVersion).
-// It is a variable only so that tests can exercise set-min-version, which no v1 client can accept otherwise.
+// supportedVersion is the highest format version this client implements (the allow-list is
+// BaseVersion…supportedVersion). It is a variable only so that tests can exercise set-min-version above Version.
 var supportedVersion uint64 = Version
 
 // checkMinVersion checks min_version against the allow-list (AL-1, AL-7): above the current value and not above the

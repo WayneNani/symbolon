@@ -605,6 +605,11 @@ symbolon update check            # prüft nur
 symbolon update apply            # fragt [y/N]
 ```
 
+**„update needed“:** Legt ein neuerer Client Daten in einem Format an, das deiner Version fehlt (zum Beispiel eine
+befristete Freigabe für einen Client vor 1.0), hält deiner bei diesem Eintrag an und meldet `update needed`, statt
+ihn zu raten. Nichts danach wird benutzt; nach dem Update läuft es weiter. Meldet das die neueste Version, legt der
+Server oder ein Mitglied Daten vor, die kein Client kennt: Das ist dann eine Integritätswarnung.
+
 Die Desktop-App prüft höchstens einmal am Tag und fragt in einem Dialog. Installiert wird nur, was die
 Offline-Schlüssel des Projekts freigegeben haben, nur eine neuere Version und nur nach deinem Ja. Ein Mirror kann
 dir keine alte oder fremde Version unterschieben. Die Browser-Erweiterung kommt später aus den Stores, die

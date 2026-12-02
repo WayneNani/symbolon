@@ -43,7 +43,8 @@ const (
 	ErrTKCommit Error = "logs: tk_commit mismatch"
 	// ErrUnconfirmed: an unconfirmed device attempted a write (AL-12, UC-2).
 	ErrUnconfirmed Error = "logs: device unconfirmed"
-	// ErrUnsupportedVersion: a format version outside the allow-list or below the minimum version (LV-1, AL-7).
+	// ErrUnsupportedVersion: a format version outside the allow-list or a min_version above it (LV-1, EV-2, AL-7):
+	// the client needs an update. It is checked before signatures, so it does not prove an entry authentic.
 	ErrUnsupportedVersion Error = "logs: unsupported version"
 	// ErrNotSupported: a feature of a later phase (quorum thresholds above 1, policies, CA, org CA certificates).
 	ErrNotSupported Error = "logs: not supported in v1"

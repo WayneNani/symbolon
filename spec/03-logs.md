@@ -32,8 +32,8 @@ validated strictly (LV-5, LV-6).
 
 ## 2. Generic validation (every client, every entry)
 
-- LV-1: the entry decodes strictly (EN-1…EN-6, ≤ 1 MiB); `v` is in the client's allow-list and ≥ the minimum version
-  (07); `log` equals the log being replayed.
+- LV-1: the entry decodes strictly (EN-1…EN-6, ≤ 1 MiB); `v` is in the client's allow-list (§2.1, checked before the
+  strict decoding); `log` equals the log being replayed.
 - LV-2: genesis has `seq = 0` and `prev = null`; every other entry has `seq` = previous `seq` + 1 and `prev` =
   `entry_hash` of the previous entry.
 - LV-3: `type` is valid for `log.kind` and the current state (for example not while a rotation is pending, §4.3);
@@ -54,7 +54,29 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
 `logs.ErrUnauthorised`, `logs.ErrSignature`, `logs.ErrFork`, `logs.ErrRollback`, `logs.ErrBinding`,
 `logs.ErrAnchorPending`, `logs.ErrStaleIdentity`, `logs.ErrEnvelope`, `logs.ErrTKCommit`,
 `logs.ErrUnconfirmed`, `logs.ErrUnsupportedVersion`). The client shows an integrity warning
-and does not use state derived after the last valid entry.
+(for `logs.ErrUnsupportedVersion`: "update needed", EV-2) and does not use state derived after the last valid entry.
+
+### 2.1 Format versions (OI-154)
+
+- EV-1 (writers): `v` is the lowest entry format version that defines the entry's type and every key of the entry
+  and of its body (EV-3), and at least the writer's built-in minimum (EV-4). An entry that uses nothing a later
+  version added keeps the lower version, so a client that predates an addition stops only at entries that use it.
+- EV-2 (readers): the allow-list is the client's built-in minimum up to the highest version it implements. A `v`
+  above it is `logs.ErrUnsupportedVersion` ("update needed"), found before the strict decoding, so that keys and
+  types a later version adds never reach it; a `v` below it as well (G5). A `v` the client implements whose format
+  does not define the entry's type or a key (unknown, or added by a later version than `v`) is `logs.ErrMalformed`:
+  the writer claimed a format the reader knows completely, so this is an integrity failure, not a newer client.
+  Both stop the log (fail closed, 15 TG-3). `logs.ErrUnsupportedVersion` is not evidence that an entry is
+  authentic: `v` is checked before signatures, so a server can serve such an entry as it can serve any invalid
+  one; a client that is the newest release shows it as an integrity failure.
+- EV-3 (versions): version 1 is the format of this document without the additions below. Version 2 adds the keys
+  `until` and `request` of `grant` and the types `breakglass` and `end-breakglass` in vault logs (spec/15). From
+  1.0 on, every type or body key added to a known log kind comes with a new version (the entry formats are frozen
+  otherwise); a new log kind or a changed meaning of an existing key is a new version as well.
+- EV-4 (minimum): the lower bound of the allow-list is the client's built-in minimum (07 CS-1). A forced migration
+  (R6) that retires a format raises it in a release; writers then write at least it. `min_version` of the account
+  log (AL-7) makes a client that does not implement it stop and ask for an update; it does not reject entries with a
+  lower `v`, because `v` names the lowest version that defines the entry (EV-1), not the writer's.
 
 ## 3. Freshness and forks
 

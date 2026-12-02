@@ -27,6 +27,9 @@ var hints = []struct {
 		"nothing it signed was accepted"},
 	{crypto.ErrKeyChanged, "SECURITY: a pinned account presents a different key"},
 	{logs.ErrUnconfirmed, "this device is unconfirmed"},
+	{logs.ErrUnsupportedVersion, "update needed: the account's data uses a format version this client does not " +
+		"implement; nothing after it was used ('symbolon update check'). If this client is the newest release, the " +
+		"server or a member serves data no client knows: treat it as an integrity failure (03 EV-2)"},
 	{machine.ErrExpired, "the server is unreachable and the cached secrets have expired (fail closed)"},
 	{machine.ErrNoCache, "the server is unreachable and there are no cached secrets (fail closed)"},
 	{machine.ErrTrust, "SECURITY: the data does not belong to the trusted owner"},

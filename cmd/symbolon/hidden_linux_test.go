@@ -7,31 +7,40 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
-
-	xunix "golang.org/x/sys/unix"
+	"unsafe"
 )
+
+// ioctl runs an ioctl with a pointer argument (the package syscall, as golang.org/x/sys/unix is reserved for the
+// system-call packages, .golangci.yml).
+func ioctl(fd, req uintptr, arg unsafe.Pointer) error {
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, req, uintptr(arg)); e != 0 {
+		return e
+	}
+	return nil
+}
 
 // openPTY opens a pseudo terminal pair; the test is skipped where the system has none.
 func openPTY(t *testing.T) (master, tty *os.File) {
 	t.Helper()
-	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR|xunix.O_NOCTTY, 0)
+	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		t.Skipf("no pseudo terminal: %v", err)
 	}
 	t.Cleanup(func() { _ = m.Close() })
-	var n int
+	var unlock, n int32
 	ctl := func(fd uintptr) {
-		if err = xunix.IoctlSetPointerInt(int(fd), xunix.TIOCSPTLCK, 0); err == nil {
-			n, err = xunix.IoctlGetInt(int(fd), xunix.TIOCGPTN)
+		if err = ioctl(fd, syscall.TIOCSPTLCK, unsafe.Pointer(&unlock)); err == nil {
+			err = ioctl(fd, syscall.TIOCGPTN, unsafe.Pointer(&n))
 		}
 	}
 	rc, cerr := m.SyscallConn()
 	noErr(t, cerr)
 	noErr(t, rc.Control(ctl))
 	noErr(t, err)
-	s, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|xunix.O_NOCTTY, 0)
+	s, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
 	noErr(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	return m, s
@@ -40,13 +49,13 @@ func openPTY(t *testing.T) (master, tty *os.File) {
 // echoOn reports whether the terminal echoes input.
 func echoOn(t *testing.T, tty *os.File) bool {
 	t.Helper()
-	var tio *xunix.Termios
+	var tio syscall.Termios
 	var err error
 	rc, cerr := tty.SyscallConn()
 	noErr(t, cerr)
-	noErr(t, rc.Control(func(fd uintptr) { tio, err = xunix.IoctlGetTermios(int(fd), xunix.TCGETS) }))
+	noErr(t, rc.Control(func(fd uintptr) { err = ioctl(fd, syscall.TCGETS, unsafe.Pointer(&tio)) }))
 	noErr(t, err)
-	return tio.Lflag&xunix.ECHO != 0
+	return tio.Lflag&syscall.ECHO != 0
 }
 
 // TestHiddenTerminal: on a terminal the hidden prompt switches echo off while it reads (the typed secret never

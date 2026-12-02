@@ -58,7 +58,7 @@ func splitFrames(t testing.TB, b []byte) [][]byte {
 func joinFrames(fs ...[]byte) []byte {
 	var out []byte
 	for _, f := range fs {
-		out = binary.BigEndian.AppendUint32(out, uint32(len(f))) //nolint:gosec // test sizes
+		out = binary.BigEndian.AppendUint32(out, uint32(len(f)))
 		out = append(out, f...)
 	}
 	return out

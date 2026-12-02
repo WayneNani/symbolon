@@ -107,7 +107,7 @@ func TestAccountExport(t *testing.T) {
 		b, err := cbor.Marshal(h)
 		noErr(t, err)
 		path := filepath.Join(dir, name)
-		noErr(t, os.WriteFile(path, append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...), 0o600)) //nolint:gosec // G115: small
+		noErr(t, os.WriteFile(path, append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...), 0o600))
 		a.fail(map[string]string{"kind": "not an encrypted", "version": "unsupported version"}[name], "", "account", "export",
 			"--open", path, "--out", opened)
 	}

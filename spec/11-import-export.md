@@ -40,8 +40,8 @@ Formats are detected by content (`auto`): KDBX by its signature, PPK by its firs
 1pux, the encrypted Symbolon export by its header frame (a length below 1 KiB followed by the CBOR header of EX-3,
 whose `kind` is `symbolon-export`), a JSON object whose first key is `"format"` with the value `"symbolon-export"`
 as the plaintext Symbolon export, a JSON object with the key `"exporterRpId"` in its first 4 KiB as CXF, any other
-JSON object as Bitwarden, anything else as CSV. Detection reads at most the first 4 KiB in the parent and decides only which parser the
-worker runs; the parser checks the format again.
+JSON object as Bitwarden, anything else as CSV. Detection reads at most the first 4 KiB in the parent and decides
+only which parser the worker runs; the parser checks the format again.
 
 ## 3. Worker process
 
@@ -135,8 +135,8 @@ worker runs; the parser checks the format again.
   associated data ≤ 1024 bytes, version 0x13 only; AES-KDF ≤ 1 000 000 000 rounds; PBKDF2 ≤ 10 000 000 iterations.
   The same limits apply to PuTTY files and to the Argon2id of Bitwarden. The Symbolon export has no cost parameter
   at all: its key comes from the 130-bit export code through HKDF (05 EX-3), so the file cannot ask for an
-  expensive derivation. These derivations read parameters only from
-  a file the user chose to import, never from the server (06 BW07, static check in `TestAttack_BW07_KDFParams`).
+  expensive derivation. These derivations read parameters only from a file the user chose to import, never from
+  the server (06 BW07, static check in `TestAttack_BW07_KDFParams`).
 - IE-8 (input and structure limits, worker): input file ≤ 128 MiB (checked with `fstat` by the parent and by a
   limited read in the worker); key file ≤ 16 MiB. KDBX: header fields ≤ 1 MiB each and unique (so at most 256),
   variant-dictionary entries ≤ 256, decompressed payload ≤ 128 MiB (gzip read through a limited reader: a gzip bomb
@@ -147,17 +147,18 @@ worker runs; the parser checks the format again.
   through archive/zip, which stops at the declared size and checks it and the CRC; ≤ 512 MiB uncompressed data over
   the archive (a zip bomb stops there); only the methods store and deflate; entry names with `..`, absolute paths or
   backslashes are refused. Symbolon export: header frame ≤ 1 KiB, chunk frames ≤ 1 MiB plus the CAEAD overhead
-  (checked before allocating), the decrypted document is never longer than the file, JSON as above. CSV: ≤ 64 columns, RFC 4180 quoting, every row as wide as the header. Within one item the parser stops adding URLs, tags,
+  (checked before allocating), the decrypted document is never longer than the file, JSON as above. CSV: ≤ 64
+  columns, RFC 4180 quoting, every row as wide as the header. Within one item the parser stops adding URLs, tags,
   fields and notes once they exceed their item limit (the item is skipped), so that a file with millions of values
   in one item costs linear time. Every import: ≤
   100 000 records (items, skips, hints), ≤ 384 MiB of attachment data (attachments beyond are skipped and reported).
 - IE-9 (validation): every item is encoded and parsed back as a reader would (`items.ParsePlain`: canonical, within
   the schema and limits of 04 IT-10…IT-12, text valid UTF-8 in NFC, EN-4) and must be of a known type other than
   `agent`, without attachment references, trash marker or password time (the writer sets `pw_changed`, IT-14),
-  without a tag that starts with `symbolon:`, with attachments that
-  its type allows and whose names and media types are 1…255 bytes of NFC text; an ssh-key item must load (09 SA-3,
-  SA-5, within the SA-3 limits) and a passkey's private key must be a PKCS#8 P-256, P-384, P-521 or Ed25519 key. The
-  worker applies these checks to skip what the parent would refuse; the parent applies them again to every record
+  without a tag that starts with `symbolon:`, with attachments that its type allows and whose names and media types
+  are 1…255 bytes of NFC text; a file item needs at least one attachment; an ssh-key item must load (09 SA-3, SA-5,
+  within the SA-3 limits) and a passkey's private key must be a PKCS#8 P-256, P-384, P-521 or Ed25519 key. The worker
+  applies these checks to skip what the parent would refuse; the parent applies them again to every record
   (`importer.Validate`), because it does not trust the worker. An invalid item is skipped with a reason; it never
   stops the import of the others. The worker only proposes; the parent decides. An import brings data, never grants
   or client records: an agent record (23 §2.2) gives an agent access to secrets, and items tagged `symbolon:…` are
@@ -242,7 +243,6 @@ worker runs; the parser checks the format again.
   Items are written in batches of at most 100 per head (04 SY-5); items with attachments one by one after their
   attachments were uploaded (AT-6). An interrupted import leaves the batches written so far; running it again skips
   them as duplicates.
-
 - IE-23 (Symbolon export): version 2 of 05 EX-2, as plaintext JSON or in the container of EX-3. For the container
   the worker answers "password needed" until the CLI passes the export code (prompt "Export code"); a code that
   does not open chunk 0 is a wrong password, a later chunk that does not open, a dropped last chunk or trailing

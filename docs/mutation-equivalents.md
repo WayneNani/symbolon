@@ -588,6 +588,13 @@ kdbx.go:559 #1572 (`len(file) <= 64`: a shorter file is no 64-digit hex key and 
 #2119, #2139 (closing a reader of an in-memory archive), stream.go:316 #2438 (`<` → `!=`: the overflow check keeps
 the buffer at most `size`).
 
+Own export (OI-57, OI-102, 2026-12-02; `-diff main`, 396 mutants, 99.7 %): symbolon.go:409 #2836
+(`buf.Grow(len(data))` removed: the buffer only grows in more steps). The first run (91.5 %) found counters compared
+with `> 0` (now separators), checks that the following refusal made redundant (the header frame read, the code
+parse, the header decode of the document, the error check of a writer behind the base64 encoder: removed), and
+untested paths (writes after the first error, write errors seen by an attachment's content, an unknown header key
+after the known ones, attachment data with a valid prefix or too long; tested in `symbolon_test.go`).
+
 ### internal/eso (AP 4.5, ids of 2026-11-24)
 
 `mutonce -j 4 -mem-budget 4G -recheck ./internal/eso` (not a strict package; run for the security-relevant

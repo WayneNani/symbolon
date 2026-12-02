@@ -25,8 +25,13 @@ func privateBus(t *testing.T) string {
 		}
 		t.Skip("dbus-daemon not installed")
 	}
-	// A minimal configuration: no service directories, so nothing of the machine can be activated.
-	dir := t.TempDir()
+	// A minimal configuration: no service directories, so nothing of the machine can be activated. The directory
+	// is short: the bus socket's path must fit 108 bytes (t.TempDir adds the test name).
+	dir, err := os.MkdirTemp("", "bus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	conf := filepath.Join(dir, "bus.conf")
 	err = os.WriteFile(conf, []byte(`<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">

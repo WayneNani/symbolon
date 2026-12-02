@@ -274,7 +274,7 @@ Die Zahl am Eintrag ist rot, solange ein Alarm steht; dann zeigt jede Ansicht zu
   (AL-11: Gerät, Passkey oder Wiederherstellungscode hinzugefügt oder entfernt, Kontoschlüssel erneuert, Abspaltung
   aufgelöst; aufeinanderfolgende Änderungen desselben Geräts als eine Meldung), eine Break-Glass-Freigabe und ein
   abgelaufener Zugriff, die dieses Gerät erteilt oder widerrufen hat. Was zur Kenntnis genommen ist, liegt
-  verschlüsselt unter K_state in `alerts` (07 CS-20); eine Datei, die sich nicht öffnen lässt, zeigt wieder alles seit
+  verschlüsselt unter K_state in `alerts` (07 CS-21); eine Datei, die sich nicht öffnen lässt, zeigt wieder alles seit
   der Kopplung. Eigene Änderungen dieses Geräts erscheinen nicht.
 - **Transparenz-Alarm bestätigen:** „Prüfen und bestätigen …“ zeigt zuerst den Befund (Art, Baumgrößen, betroffenes
   Konto, Konflikte, Urteil über das eigene Log) und verlangt ein Häkchen „Ich kenne die Ursache“. Dann verwirft das

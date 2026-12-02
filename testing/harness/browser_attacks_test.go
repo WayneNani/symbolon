@@ -7,6 +7,9 @@ package harness_test
 import (
 	"bytes"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -152,4 +155,48 @@ func TestRule_BX_LocalPeer(t *testing.T) {
 	if _, err := ss3.Open(r1); !errors.Is(err, browserext.ErrBox) {
 		t.Fatalf("request replayed into another session: %v", err)
 	}
+}
+
+// TestRule_BX_ReleaseLog (BX-42): a peer with a stolen pairing key gets a login or a TOTP code only after the app
+// wrote the release to the pairing's log. Static check of the app's answer to login and totp: browserSecret calls
+// logRelease, and every return that hands out an answer comes after that call (the dynamic tests, including a log
+// that cannot be written, are TestBrowserReleaseLog and TestBrowserReleaseLogBounds in internal/vaultapp).
+func TestRule_BX_ReleaseLog(t *testing.T) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, filepath.Join("..", "..", "internal", "vaultapp", "browser.go"), nil, 0)
+	noErr(t, err)
+	var fn *ast.FuncDecl
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Name.Name == "browserSecret" {
+			fn = fd
+		}
+	}
+	if fn == nil {
+		t.Fatal("browserSecret not found")
+	}
+	logged := token.NoPos
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "logRelease" && logged == token.NoPos {
+				logged = c.Pos()
+			}
+		}
+		return true
+	})
+	if logged == token.NoPos {
+		t.Fatal("browserSecret releases without logging (BX-42)")
+	}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		r, ok := n.(*ast.ReturnStmt)
+		if !ok || len(r.Results) == 0 {
+			return true
+		}
+		if id, ok := r.Results[0].(*ast.Ident); ok && id.Name == "nil" {
+			return true // a refusal releases nothing
+		}
+		if r.Pos() < logged {
+			t.Errorf("%s: an answer is returned before the release is logged", fset.Position(r.Pos()))
+		}
+		return true
+	})
 }

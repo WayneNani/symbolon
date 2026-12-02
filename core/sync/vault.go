@@ -177,16 +177,20 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 		return nil, classify(err)
 	}
 	// Up to a head mark of the device's own fork resolution, the chain was served before the resolution's rotation:
-	// it is accepted against the account log before the resolution (05 §5, AN-2, OI-271).
+	// it is accepted against the account log before the resolution (05 §5, AN-2, OI-271). Both parts are accepted on a
+	// copy: a rejected rest (a head after the mark that waits for an anchor, AN-1) leaves the accepted state, its blobs
+	// and its snapshot as they were, as for any rejected chain.
 	n, pre := e.preRotationHeads(w, id, recs, v.log)
-	revs, err := v.state.AcceptChain(pre, steps[:n], blobs)
+	st := *v.state
+	revs, err := st.AcceptChain(pre, steps[:n], blobs)
 	if err != nil {
 		return nil, classify(err)
 	}
-	r, err := v.state.AcceptChain(e.Reader(), steps[n:], blobs)
+	r, err := st.AcceptChain(e.Reader(), steps[n:], blobs)
 	if err != nil {
 		return nil, classify(err)
 	}
+	*v.state = st
 	revs = append(revs, r...)
 	v.blobs = items.BlobMap{}
 	for _, t := range v.state.Triples() {

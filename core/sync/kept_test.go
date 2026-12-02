@@ -144,8 +144,10 @@ func TestResolveForkKeptPositions(t *testing.T) {
 }
 
 // TestResolveForkLateHead (05 §5, AN-2): a head the kept branch's identity signs after y took its positions (x
-// writes once more before it sees the resolution, or a removed authority forges one) is not anchored by y: y accepts
-// the chain up to its mark only. A later write by x, which adopts the rotation, anchors it.
+// writes once more before it sees the resolution, or a removed authority forges one) is not anchored by y: the chain
+// after y's accepted head waits, also its part up to the mark, and y's accepted state stays as it was (every accepted
+// item opens: no part of the chain is accepted without its blobs). A later write by x, which adopts the rotation,
+// anchors it.
 func TestResolveForkLateHead(t *testing.T) {
 	k := keptWorld(t)
 	w, x, y := k.w, k.x, k.y
@@ -154,10 +156,18 @@ func TestResolveForkLateHead(t *testing.T) {
 	ok(t, y.e.PublishResolution(w.ctx, r, out))
 	_, err := y.e.LoadKeyring(w.ctx, y.d)
 	ok(t, err)
+	before, _ := y.e.VaultState(y.vault).Head()
+	if mark := headOf(r.Kept.Heads, y.vault); mark.Seq <= before.Seq {
+		t.Fatalf("the mark %d is not after the accepted head %d", mark.Seq, before.Seq)
+	}
 	_, err = y.e.SyncVault(w.ctx, y.vault)
 	want(t, err, logs.ErrAnchorPending)
-	if h, _ := y.e.VaultState(y.vault).Head(); h.Seq != headOf(r.Kept.Heads, y.vault).Seq {
-		t.Fatalf("accepted head %d", h.Seq)
+	if h, _ := y.e.VaultState(y.vault).Head(); h != before {
+		t.Fatalf("accepted head %d, was %d", h.Seq, before.Seq)
+	}
+	for _, tr := range y.e.VaultState(y.vault).Triples() {
+		_, err := y.e.Open(y.vault, logs.ID(tr.Item))
+		ok(t, err)
 	}
 	_, err = x.e.SyncAccount(w.ctx)
 	ok(t, err)

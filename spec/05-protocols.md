@@ -338,11 +338,14 @@ log validates up to the position against the account log before the resolution; 
 (FR-6, FR-9 as before). A head chain is accepted up to a head mark of the newest own switch against the account log
 before the resolution (those heads were served before the rotation was, so they are pre-rotation objects of AN-2,
 signed with an identity that was current then), heads after the mark as usual (AN-1); AN-2's comparison of the head
-chain starts at the mark. The resolution's rotation then anchors them on this device's next steps (§6 step 5: empty
-head in the personal vault, org anchors, vault rotations and empty heads), and the device writes at once. Heads or
-entries signed with the kept branch's identity that appear after the recorded positions are not anchored (AN-2:
-possible forgeries by a removed authority, `logs.ErrStaleIdentity` or `logs.ErrAnchorPending`); a later write of
-the account at a position after the rotation anchors them as for any rotation.
+chain starts at the mark. The chain is accepted as a whole: when a head after the mark waits for an anchor, the
+device keeps its accepted head and blobs, the part up to the mark is not accepted either. The resolution's rotation
+then anchors them on this device's next steps (§6 step 5: empty head in the personal vault, org anchors, vault
+rotations and empty heads), and the device writes at once. Heads or entries signed with the kept branch's identity
+that appear after the recorded positions are not anchored (AN-2: possible forgeries by a removed authority,
+`logs.ErrStaleIdentity` or `logs.ErrAnchorPending`); the resolution still completes, the CLI says so, and a later
+write of the account at a position after the rotation (a device that stayed on the kept branch) anchors them as for
+any rotation.
 
 Crash between upload and state write (RB-4, OI-271): a process that dies after the resolution's account entries
 reached the server and before the state write that records the switch leaves a journal (§18) whose saved device

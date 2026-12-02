@@ -176,6 +176,9 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 	if err := v.state.CheckUnchanged(blobs, steps); err != nil {
 		return nil, classify(err)
 	}
+	// The accepted state stays readable when the chain after it is rejected, for example while a head waits for an
+	// anchor (AN-1 holds back only the state after that head): after a restart the device holds no blobs until here.
+	v.blobs = acceptedBlobs(v.state.Triples(), blobs)
 	// Up to a head mark of the device's own fork resolution, the chain was served before the resolution's rotation:
 	// it is accepted against the account log before the resolution (05 §5, AN-2, OI-271). Both parts are accepted on a
 	// copy: a rejected rest (a head after the mark that waits for an anchor, AN-1) leaves the accepted state, its blobs
@@ -192,14 +195,24 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 	}
 	*v.state = st
 	revs = append(revs, r...)
-	v.blobs = items.BlobMap{}
-	for _, t := range v.state.Triples() {
-		v.blobs[t.Blob] = blobs[t.Blob]
-	}
+	v.blobs = acceptedBlobs(v.state.Triples(), blobs)
 	if snap, ok := v.state.Snapshot(); ok {
 		w.Heads = upsert(w.Heads, headState(snap), headKey)
 	}
 	return revs, nil
+}
+
+// acceptedBlobs returns the blobs of the accepted triples that blobs holds (fetchBlobs keys every blob by its own
+// hash). A triple that the served chain changes and whose blob the server withholds has none (CheckUnchanged leaves
+// it to the chain, HD-5a).
+func acceptedBlobs(triples []items.Triple, blobs items.BlobMap) items.BlobMap {
+	out := items.BlobMap{}
+	for _, t := range triples {
+		if b, ok := blobs[t.Blob]; ok {
+			out[t.Blob] = b
+		}
+	}
+	return out
 }
 
 // headMark returns the head mark of a vault in the newest switch of the own account log, with that switch (07

@@ -336,3 +336,13 @@ func TestCheckKept(t *testing.T) {
 		t.Fatal("a state with unsorted kept positions decoded")
 	}
 }
+
+// TestAcceptedBlobs: a triple whose blob the server withheld gets no entry (a nil entry would count as held and never
+// be fetched again).
+func TestAcceptedBlobs(t *testing.T) {
+	held, withheld := items.Hash{1}, items.Hash{2}
+	got := acceptedBlobs([]items.Triple{{Blob: held}, {Blob: withheld}}, items.BlobMap{held: []byte("b")})
+	if len(got) != 1 || string(got[held]) != "b" {
+		t.Fatalf("blobs %v", got)
+	}
+}

@@ -143,17 +143,19 @@ func TestResolveForkKeptPositions(t *testing.T) {
 	ok(t, err)
 }
 
-// TestResolveForkLateHead (05 §5, AN-2): a head the kept branch's identity signs after y took its positions (x
-// writes once more before it sees the resolution, or a removed authority forges one) is not anchored by y: the chain
-// after y's accepted head waits, also its part up to the mark, and y's accepted state stays as it was (every accepted
-// item opens: no part of the chain is accepted without its blobs). A later write by x, which adopts the rotation,
-// anchors it.
+// TestResolveForkLateHead (05 §5, §6 step 5, AN-2): a head the kept branch's identity signs after y took its
+// positions (x writes once more before it sees the resolution, or a removed authority forges one) is not anchored by
+// y: the chain after y's accepted head waits, also its part up to the mark, and y's accepted state stays as it was
+// and readable, also after a restart (every accepted item opens: no part of the chain is accepted without its blobs).
+// StaleHeads reports the late head, so no empty head is written on it. A later write by x, which adopts the
+// rotation, anchors it.
 func TestResolveForkLateHead(t *testing.T) {
 	k := keptWorld(t)
 	w, x, y := k.w, k.x, k.y
 	r, out := k.resolve(t)
 	x.write(logs.NewID(), login("late"))
 	ok(t, y.e.PublishResolution(w.ctx, r, out))
+	y.reopen()
 	_, err := y.e.LoadKeyring(w.ctx, y.d)
 	ok(t, err)
 	before, _ := y.e.VaultState(y.vault).Head()
@@ -165,10 +167,15 @@ func TestResolveForkLateHead(t *testing.T) {
 	if h, _ := y.e.VaultState(y.vault).Head(); h != before {
 		t.Fatalf("accepted head %d, was %d", h.Seq, before.Seq)
 	}
-	for _, tr := range y.e.VaultState(y.vault).Triples() {
+	triples := y.e.VaultState(y.vault).Triples()
+	if len(triples) == 0 {
+		t.Fatal("no accepted item")
+	}
+	for _, tr := range triples {
 		_, err := y.e.Open(y.vault, logs.ID(tr.Item))
 		ok(t, err)
 	}
+	want(t, y.e.StaleHeads(w.ctx, y.vault), logs.ErrStaleIdentity)
 	_, err = x.e.SyncAccount(w.ctx)
 	ok(t, err)
 	_, err = x.e.LoadKeyring(w.ctx, x.d)
@@ -176,6 +183,7 @@ func TestResolveForkLateHead(t *testing.T) {
 	x.write(logs.NewID(), login("anchor"))
 	_, err = y.e.SyncVault(w.ctx, y.vault)
 	ok(t, err)
+	ok(t, y.e.StaleHeads(w.ctx, y.vault))
 }
 
 func headOf(list []sync.HeadRef, vault logs.ID) sync.HeadRef {

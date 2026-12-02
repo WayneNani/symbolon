@@ -399,6 +399,14 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 	return nil
 }
 
+// StaleHeads applies the head-chain check of AN-2 (staleHeads) against the persisted state before a re-anchoring
+// writes an empty head without a vault rotation (05 §6 step 5: the personal vault, a vault where the account only
+// writes): logs.ErrStaleIdentity when a head of a superseded identity of the own account follows the position
+// validated before the rotation. It changes nothing.
+func (e *Engine) StaleHeads(ctx context.Context, vault ID) error {
+	return e.staleHeads(ctx, e.st, vault)
+}
+
 // staleHeads applies AN-2 to the head chain: a head after the persisted head mark (or after a later head mark of the
 // device's own fork resolution, 05 §5) whose author is the own account at an account-log position of a superseded
 // epoch may be a forgery by the removed authority (logs.ErrStaleIdentity). A vault without either is not checked.

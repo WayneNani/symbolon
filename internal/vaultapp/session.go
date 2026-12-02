@@ -82,12 +82,15 @@ type session struct {
 	shown map[logs.ID]map[logs.ID][]byte
 	// codes is an unsigned recovery-code set waiting for a code typed back (recovery.go); nil without one.
 	codes *pendingCodes
+	// confirm is the head confirmation of this device that waits for another device (confirm.go); nil without one.
+	confirm *confirmWait
 }
 
 // wipe drops the key material that this package holds itself (07 KS-5); the rest becomes unreachable with the
 // session.
 func (s *session) wipe() {
 	s.dropCodes()
+	s.stopConfirmation()
 	s.ps.Wipe()
 	s.kek.Wipe()
 	s.sk.Wipe()

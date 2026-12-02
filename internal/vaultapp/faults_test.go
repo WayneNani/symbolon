@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
@@ -354,6 +355,16 @@ func TestHelpers(t *testing.T) {
 	}
 	if _, err := cn.SignIn(bg, origin, logs.NewID(), logs.NewID(), nil); err == nil {
 		t.Fatal("no transport error")
+	}
+	d, out, err := account.Create(account.Options{Platform: make([]byte, 32), Storage: logs.StorageSoftware, Name: "x"})
+	must(t, err)
+	for _, server := range []string{"http://x.example.org", origin} {
+		if _, err := cn.CreateAccount(bg, server, "i", "h", out.Account[0], d.Keys()); err == nil {
+			t.Fatal("account created without a server")
+		}
+		if _, err := cn.RelyingParty(bg, server); err == nil {
+			t.Fatal("RP ID without a server")
+		}
 	}
 	if CodeLocked.Error() != "locked" {
 		t.Fatal("code text")

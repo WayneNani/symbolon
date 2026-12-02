@@ -77,7 +77,7 @@ func (a *App) openLocal(rec *record, ps, k crypto.Secret, saved *account.Saved, 
 	if err != nil {
 		return nil, err
 	}
-	s, err := a.sessionOver(rec, k, sk, d, offlineConn{r}, r, devicelayer.ReadOnly(a.syncStore()))
+	s, err := a.sessionOver(rec, k, sk, d, offlineConn{r}, r, devicelayer.ReadOnly(a.syncStore()), "")
 	if err != nil {
 		return nil, err
 	}

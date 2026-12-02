@@ -183,6 +183,13 @@ type Connector interface {
 	SignIn(ctx context.Context, server string, account, authority logs.ID, keys *crypto.AuthorityKeys) (Conn, error)
 	// Resolve returns the account id of a handle.
 	Resolve(ctx context.Context, server, handle string) (logs.ID, error)
+	// CreateAccount creates the account of a genesis entry with an invite and returns the first device's session
+	// (05 §1 step 6, SV-4).
+	CreateAccount(ctx context.Context, server, invite, handle string, genesis *logs.Entry,
+		keys *crypto.AuthorityKeys) (Conn, error)
+	// RelyingParty returns the RP ID the server reports (02 RI-8), only to compare it with the user's;
+	// client.ErrUnimplemented from a server too old to report it.
+	RelyingParty(ctx context.Context, server string) (string, error)
 }
 
 // NewClientConnector returns the production connector over core/client (TLS only); rt replaces the HTTP transport
@@ -210,6 +217,23 @@ func (c clientConnector) SignIn(ctx context.Context, server string, acct, author
 		return nil, err
 	}
 	return cl.SignIn(ctx, acct, authority, keys)
+}
+
+func (c clientConnector) CreateAccount(ctx context.Context, server, invite, handle string, genesis *logs.Entry,
+	keys *crypto.AuthorityKeys) (Conn, error) {
+	cl, err := c.client(server)
+	if err != nil {
+		return nil, err
+	}
+	return cl.CreateAccount(ctx, invite, handle, genesis, keys)
+}
+
+func (c clientConnector) RelyingParty(ctx context.Context, server string) (string, error) {
+	cl, err := c.client(server)
+	if err != nil {
+		return "", err
+	}
+	return cl.Anonymous().RelyingParty(ctx)
 }
 
 func (c clientConnector) Resolve(ctx context.Context, server, handle string) (logs.ID, error) {

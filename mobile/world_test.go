@@ -137,6 +137,14 @@ func (n *memNet) Resolve(context.Context, string, string) (logs.ID, error) {
 	return n.w.laptop.d.Log().Account(), nil
 }
 
+// CreateAccount and RelyingParty: the mobile surface creates no account (it pairs).
+func (n *memNet) CreateAccount(context.Context, string, string, string, *logs.Entry,
+	*crypto.AuthorityKeys) (vaultapp.Conn, error) {
+	return nil, errDown
+}
+
+func (n *memNet) RelyingParty(context.Context, string) (string, error) { return "", errDown }
+
 // fakeClock fires timers when the test advances it; Sleep advances it and runs onSleep once.
 type fakeClock struct {
 	mu      stdsync.Mutex

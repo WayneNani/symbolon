@@ -16,6 +16,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
@@ -42,9 +43,10 @@ type world struct {
 
 // other is a device of the account outside the app (the CLI or a phone).
 type other struct {
-	w   *world
-	d   *account.Device
-	eng *sync.Engine
+	w     *world
+	d     *account.Device
+	eng   *sync.Engine
+	codes []string // the recovery codes of the account's first set
 }
 
 func newWorld(t *testing.T) *world {
@@ -62,9 +64,9 @@ func (w *world) account(h, device string) *other {
 	d, out, err := account.Create(account.Options{Platform: bytes.Repeat([]byte{7}, 32),
 		Storage: logs.StorageSoftware, Name: device, Now: w.now})
 	must(w.t, err)
-	_, codes, err := d.AddRecoveryCodes()
+	texts, codes, err := d.AddRecoveryCodes()
 	must(w.t, err)
-	o := &other{w: w, d: d}
+	o := &other{w: w, d: d, codes: texts}
 	o.open()
 	must(w.t, o.eng.Publish(w.ctx, out))
 	must(w.t, o.eng.Publish(w.ctx, codes))
@@ -156,6 +158,11 @@ type memNet struct {
 	revoked              []logs.ID
 	// onRevoke runs after an authority was revoked (the server goes down right after, say).
 	onRevoke func()
+	// createErr fails CreateAccount; rpID is the RP ID the server reports ("" the default), rpErr fails asking for it.
+	createErr, rpErr error
+	rpID             string
+	// recoveryTamper rewrites the recovery material the server serves (a lying server, 05 §4).
+	recoveryTamper func(*sync.RecoveryMaterial)
 	// appendFailAt > 0 fails the appendFailAt-th log append from now on (appends counts them).
 	appendFailAt, appends int
 	// hideLog makes the server refuse the account log of this account.
@@ -183,6 +190,14 @@ func (a *memAnon) CreatePairing(ctx context.Context, pid, acct logs.ID, req []by
 	return a.Session.CreatePairing(ctx, pid, acct, req)
 }
 
+func (a *memAnon) FetchRecovery(ctx context.Context, h string) (sync.RecoveryMaterial, error) {
+	m, err := a.Session.FetchRecovery(ctx, h)
+	if err == nil && a.n.recoveryTamper != nil {
+		a.n.recoveryTamper(&m)
+	}
+	return m, err
+}
+
 func (a *memAnon) TakePairingResponse(ctx context.Context, pid logs.ID, poll []byte) (bool, []byte, error) {
 	if err := (&memConn{n: a.n}).hit(); err != nil {
 		return false, nil, err
@@ -202,6 +217,27 @@ func (n *memNet) SignIn(_ context.Context, _ string, acct, authority logs.ID, _ 
 		sess = sess.AsOf(n.asOf)
 	}
 	return &memConn{Session: sess, n: n}, nil
+}
+
+func (n *memNet) CreateAccount(_ context.Context, _, _, h string, genesis *logs.Entry,
+	_ *crypto.AuthorityKeys) (Conn, error) {
+	if n.createErr != nil {
+		return nil, n.createErr
+	}
+	acct := genesis.Log.ID
+	n.handles[h] = acct
+	n.w.srv.SetHandle(acct, h)
+	return &memConn{Session: n.w.srv.DeviceSession(acct, logs.ID{}), n: n}, nil
+}
+
+func (n *memNet) RelyingParty(context.Context, string) (string, error) {
+	if n.rpErr != nil {
+		return "", n.rpErr
+	}
+	if n.rpID == "" {
+		return rpid.Default, nil
+	}
+	return n.rpID, nil
 }
 
 func (n *memNet) Resolve(_ context.Context, _, h string) (logs.ID, error) {
@@ -244,6 +280,20 @@ func (c *memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]b
 		raw = c.n.logTamper(raw)
 	}
 	return raw, err
+}
+
+func (c *memConn) CreateConfirmation(ctx context.Context, cid logs.ID, req []byte) ([]byte, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.CreateConfirmation(ctx, cid, req)
+}
+
+func (c *memConn) TakeConfirmationResponse(ctx context.Context, cid logs.ID, poll []byte) (bool, []byte, error) {
+	if c.n.notReady {
+		return false, nil, nil
+	}
+	return c.Session.TakeConfirmationResponse(ctx, cid, poll)
 }
 
 func (c *memConn) PushConfig(ctx context.Context) (sync.PushConfig, error) {

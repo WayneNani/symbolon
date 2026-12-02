@@ -4,11 +4,16 @@ AddAttachment(string) (*AttachmentView, error)
 AnswerAgentRequest(string, string, string) (error)
 AnswerBrowserPairing(string, string) (BrowserPairingAnswer, error)
 AnswerSshConfirmation(string, string) (error)
+ApproveConfirmation(string, string) (error)
 ApproveProposal(string, string) (ApprovalResult, error)
 AutoType(string) (AutoTypeResult, error)
+AwaitConfirmation() (error)
 AwaitPairing() (error)
 CancelAutoType() (error)
+CancelConfirmation() (error)
 CancelPairing() (error)
+CancelSetup() (error)
+ConfirmAccount(string) (RecoveryCodesResult, error)
 ConfirmRecoveryCodes(string) (RecoveryCodesResult, error)
 CopyField(string, string) (CopyResult, error)
 CopySshPublicKey(string) (CopyResult, error)
@@ -20,11 +25,13 @@ DenyBrowserPairing(string) (error)
 DiscardRecoveryCodes() (error)
 DiscardSubmission(string, int) (error)
 EnrollSecurityKey(string) (error)
+FinishRecovery(string) (error)
 GeneratePassword() (string, error)
 GetAgentRequest() (*AgentApproval, error)
 GetAppInfo() (AppInfo, error)
 GetAutoType() (AutoTypeStatus, error)
 GetBrowserPairing() (*BrowserPairingRequest, error)
+GetConfirmationRequest(string) (ConfirmRequestView, error)
 GetDiff(string, uint64, uint64) ([]DiffEntry, error)
 GetHistory(string) (ItemHistory, error)
 GetIconSettings() (IconSettings, error)
@@ -80,7 +87,10 @@ SetItemAutoType(string, string) (error)
 SetSettings(Settings) (error)
 SetSshAgentEnabled(bool) (error)
 SetSshKey(string, SSHKeySettings) (error)
+StartAccount(AccountRequest) (RecoverySheet, error)
+StartConfirmation() (PairingCode, error)
 StartPairing(PairingRequest) (PairingCode, error)
+StartRecovery(RecoveryRequest) (RecoveryCheck, error)
 SyncNow() (SyncStatus, error)
 Unlock() (error)
 UnlockWithSecurityKey(string) (error)
@@ -89,6 +99,7 @@ WithdrawProposal(string, string, bool) (error)
 
 # shapes (JSON field: type; * = null allowed)
 AccessPrincipal {name: string, role: string, orgMember: bool}
+AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
 AgentApproval {id: string, hash: string, agent: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, purpose: string, requestedAt: string}
 AppInfo {platform: string, unlockMethod: string, preview: bool}
 ApprovalResult {appended: bool, approvals: number, threshold: number}
@@ -99,6 +110,7 @@ BreachCheck {status: string, checked: number, total: number}
 BrowserExtension {id: string, browser: string, caller: string, created: string}
 BrowserPairingAnswer {paired: bool, code: string, triesLeft: number}
 BrowserPairingRequest {id: string, browser: string, caller: string, program: string, triesLeft: number, expiresAt: string}
+ConfirmRequestView {deviceId: string, deviceName: string, addedById: string, addedByName: string, addedByKind: string}
 CopyResult {clearsAfterSeconds: number}
 CreatedLink {id: string, expiresAt: string, clearsAfterSeconds: number}
 DeviceView {id: string, name: string, kind: string, keyStorage: string, current: bool, lastSeen: *string, status: string}
@@ -128,8 +140,10 @@ PlannedVault {name: string, action: string}
 PolicySettings {shareLinks: string, shareLinkMaxDays: number, shareLinkMaxViews: number, minClient: number, deviceStorage: string, sshConfirm: bool, breachCheck: bool, export: bool, adminAccess: bool}
 ProposalChange {kind: string, member,omitempty: *string, role,omitempty: *string, threshold,omitempty: *number, settings,omitempty: *PolicySettings, type,omitempty: *string}
 ProposalView {id: string, status: string, change: *ProposalChange, approvers: []string, threshold: number, forged: number, expiresAt: *string, approvedByMe: bool}
+RecoveryCheck {fingerprint: string}
 RecoveryCodes {remaining: number, total: number}
 RecoveryCodesResult {stored: bool, attemptsLeft: number, removed: number}
+RecoveryRequest {server: string, handle: string, deviceName: string, rpId: string}
 RecoverySheet {codes: []string, server: string, handle: string, fingerprint: string, rpId: string, replaces: number}
 RemovalPlan {deviceId: string, name: string, kind: string, vaults: []PlannedVault, orgs: number, items: number}
 RequestFieldDraft {name: string, concealed: bool}

@@ -7,9 +7,11 @@ import (
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/autotype"
 	"github.com/WayneNani/symbolon/core/client"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/requestlink"
+	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sharelink"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
@@ -32,7 +34,9 @@ const (
 	CodeUnlockFailed Code = "unlock-failed"
 	CodeWithheld     Code = "withheld"
 	CodeQuota        Code = "quota"
-	CodeUnknown      Code = "unknown"
+	// CodeRPMismatch: the server uses another RP ID than the one given for the account (02 RI-8).
+	CodeRPMismatch Code = "rp-mismatch"
+	CodeUnknown    Code = "unknown"
 )
 
 func (c Code) Error() string { return string(c) }
@@ -98,6 +102,13 @@ var codeMap = []struct {
 	{items.ErrInvalid, CodeInvalid},
 	{account.ErrPairing, CodeInvalid},
 	{account.ErrAuthorityLimit, CodeInvalid},
+	{account.ErrCode, CodeInvalid},
+	{account.ErrConfirm, CodeInvalid},
+	{crypto.ErrCodeFormat, CodeInvalid},
+	{crypto.ErrCodeChecksum, CodeInvalid},
+	{rpid.ErrMismatch, CodeRPMismatch},
+	{rpid.ErrInvalid, CodeInvalid},
+	{sync.ErrDeclined, CodeCancelled},
 	{account.ErrState, CodeInvalid},
 	{account.ErrAKOutdated, CodeInvalid},
 	{account.ErrPersonalVault, CodeInvalid},

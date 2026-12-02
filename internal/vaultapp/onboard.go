@@ -1,0 +1,412 @@
+package vaultapp
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/client"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/rpid"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/keystore"
+)
+
+// Account creation and recovery in the app (05 §1, §4; OI-75), the flows of the CLI's `symbolon init` and
+// `symbolon recover` in two steps each. Creating: StartAccount checks the inputs and the server's RP ID (RI-8),
+// creates the platform secret, the account and an unsigned recovery-code set and returns the sheet once;
+// ConfirmAccount takes one code typed back, signs the set, creates the account at the server and unlocks. Recovering:
+// StartRecovery fetches the recovery material and returns the account fingerprint to compare with the sheet;
+// FinishRecovery joins this installation with a code as an unconfirmed device (read-only until the head
+// confirmation, confirm.go). CancelSetup drops either. Nothing reaches the data directory before the last step.
+
+// AccountRequest is what a new account needs (05 §1).
+type AccountRequest struct {
+	Server     string `json:"server"`
+	Handle     string `json:"handle"`
+	DeviceName string `json:"deviceName"`
+	// RPID is the account's RP ID for passkeys, fixed for its lifetime (02 RI-1); "" is rpid.Default.
+	RPID string `json:"rpId"`
+	// Invite is the single-use invite token of the server operator (05 SV-4).
+	Invite string `json:"invite"`
+}
+
+// RecoveryRequest names the account a recovery joins (05 §4).
+type RecoveryRequest struct {
+	Server     string `json:"server"`
+	Handle     string `json:"handle"`
+	DeviceName string `json:"deviceName"`
+	// RPID is the RP ID on the recovery sheet; "" is rpid.Default.
+	RPID string `json:"rpId"`
+}
+
+// RecoveryCheck is what the user compares with the recovery sheet before typing a code.
+type RecoveryCheck struct {
+	Fingerprint string `json:"fingerprint"`
+}
+
+// onboarding is an account creation or a recovery of this installation that waits for the user's next step.
+type onboarding struct {
+	server, handle, name, rp string
+	// creating: the platform secret, the new device and its genesis output, the unsigned set and the invite.
+	storeID  string
+	ps       crypto.Secret
+	d        *account.Device
+	out      *account.Output
+	set      *account.RecoverySet
+	invite   string
+	attempts int
+	// recovering: the account, its served log and the AK envelopes (recovery material, 05 §4 step 2).
+	acct    logs.ID
+	entries []*logs.Entry
+	envs    account.Envelopes
+}
+
+// dropOnboarding drops the onboarding's secrets and the platform secret it created in the key store.
+func (a *App) dropOnboarding(ctx context.Context) {
+	o := a.onboard
+	if o == nil {
+		return
+	}
+	a.onboard = nil
+	if o.set != nil {
+		o.set.Wipe()
+	}
+	if o.ps != nil {
+		o.ps.Wipe()
+		_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), o.storeID)
+	}
+}
+
+// joinTarget checks the server, handle, device name and RP ID of a new account or a recovery: this installation
+// holds no device, no pairing runs, and the server reports the same RP ID (RI-8; not compared with a server too old
+// to report it). An earlier onboarding is dropped.
+func (a *App) joinTarget(ctx context.Context, server, handle, name, rp string) (*onboarding, error) {
+	a.dropOnboarding(ctx)
+	if a.pairing != nil {
+		return nil, CodeInvalid
+	}
+	if _, err := a.loadRecord(); !errors.Is(err, errNoDevice) {
+		return nil, CodeInvalid // a device exists (or the record is unreadable): never overwrite it
+	}
+	if a.cfg.Store == nil {
+		return nil, keystore.ErrUnavailable
+	}
+	o := &onboarding{handle: norm.NFC.String(strings.TrimSpace(handle)),
+		name: norm.NFC.String(strings.TrimSpace(name)), rp: strings.TrimSpace(rp)}
+	s, err := checkServer(strings.TrimSpace(server))
+	if err != nil {
+		return nil, err
+	}
+	o.server = s
+	if err := checkName(o.name); err != nil {
+		return nil, err
+	}
+	if o.handle == "" {
+		return nil, CodeInvalid
+	}
+	if o.rp == "" {
+		o.rp = rpid.Default
+	}
+	if err := rpid.Check(o.rp); err != nil {
+		return nil, err
+	}
+	served, err := a.cfg.Net.RelyingParty(ctx, o.server)
+	if errors.Is(err, client.ErrUnimplemented) {
+		return o, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return o, rpid.MatchServer(o.rp, served)
+}
+
+// StartAccount prepares a new account (05 §1 steps 1–4): the platform secret in the key store (KS-1), the device
+// authority, the genesis and an unsigned recovery-code set, whose sheet it returns once.
+func (a *App) StartAccount(ctx context.Context, req AccountRequest) (RecoverySheet, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	o, err := a.joinTarget(ctx, req.Server, req.Handle, req.DeviceName, req.RPID)
+	if err != nil {
+		return RecoverySheet{}, err
+	}
+	o.invite = strings.TrimSpace(req.Invite)
+	if o.invite == "" {
+		return RecoverySheet{}, CodeInvalid
+	}
+	if err := a.allowSecret(); err != nil {
+		return RecoverySheet{}, err
+	}
+	o.storeID = keystore.NewID()
+	o.ps, err = a.cfg.Store.Create(ctx, o.storeID)
+	if err != nil {
+		return RecoverySheet{}, err
+	}
+	d, out, err := account.Create(a.options(o.ps, o.name))
+	invariant(err) // a 32-byte secret and a checked name
+	o.d, o.out, o.set = d, out, account.NewRecoverySet()
+	a.onboard = o
+	return RecoverySheet{Codes: o.set.Codes(), Server: o.server, Handle: o.handle,
+		Fingerprint: crypto.Fingerprint(d.Log().GenesisKid()), RPID: o.rp}, nil
+}
+
+// ConfirmAccount checks a code typed back (CD-3) and creates the account: the set is signed, the server creates the
+// account from the genesis with the invite, the device record is stored, the genesis output and the codes are
+// uploaded, and the app is unlocked. A wrong code is counted; the third drops the account. A failure after the
+// check drops it too (the user starts again).
+func (a *App) ConfirmAccount(ctx context.Context, code string) (RecoveryCodesResult, error) {
+	a.mu.Lock()
+	r, err := a.confirmAccountLocked(ctx, code)
+	unlocked := a.s != nil
+	a.mu.Unlock()
+	if unlocked {
+		a.cfg.OnLock(Unlocked)
+	}
+	return r, err
+}
+
+func (a *App) confirmAccountLocked(ctx context.Context, code string) (RecoveryCodesResult, error) {
+	o := a.onboard
+	if o == nil {
+		return RecoveryCodesResult{}, CodeNotFound
+	}
+	if o.d == nil {
+		return RecoveryCodesResult{}, CodeNotFound // a recovery, not a new account
+	}
+	if !o.set.Contains(code) {
+		o.attempts++
+		left := maxCodeAttempts - o.attempts
+		if left == 0 {
+			a.dropOnboarding(ctx)
+		}
+		return RecoveryCodesResult{AttemptsLeft: left}, nil
+	}
+	if err := a.createAccount(ctx, o); err != nil {
+		a.dropOnboarding(ctx)
+		return RecoveryCodesResult{}, err
+	}
+	return RecoveryCodesResult{Stored: true}, nil
+}
+
+// createAccount creates the confirmed account at the server and opens its session, as the CLI's init: the genesis
+// output first, then the codes (they stay pending until their own upload, 05 §18).
+func (a *App) createAccount(ctx context.Context, o *onboarding) error {
+	codes, _, err := o.d.ReplaceRecoveryCodesWith(o.set, nil)
+	invariant(err) // a new account's only device is confirmed and has no code yet
+	conn, err := a.cfg.Net.CreateAccount(ctx, o.server, o.invite, o.handle, o.out.Account[0], o.d.Keys())
+	if err != nil {
+		return err
+	}
+	s, err := a.newDevice(o, o.d, conn)
+	if err != nil {
+		return err
+	}
+	if err := s.eng.Publish(ctx, o.out); err != nil {
+		return err
+	}
+	if err := s.eng.Publish(ctx, codes); err != nil {
+		return err
+	}
+	if _, err := s.eng.LoadKeyring(ctx, o.d); err != nil {
+		return err
+	}
+	if err := s.save(); err != nil {
+		return err
+	}
+	a.adopt(ctx, o, s)
+	return nil
+}
+
+// newDevice opens the engine of a device that was just created or joined, with the RP ID the user gave (07 RI-7),
+// in a fresh data directory. The caller stores the device record (session.save) once the device is at the server:
+// until then the installation stays without a device.
+func (a *App) newDevice(o *onboarding, d *account.Device, conn Conn) (*session, error) {
+	k, err := account.DeviceKEK(o.ps, d.Authority())
+	invariant(err) // a 32-byte platform secret (keystore.SecretSize)
+	sk, wrap, err := sync.NewStateKey(k, d.Authority())
+	invariant(err) // KEK_dev is 32 bytes
+	rec := &record{V: recordVersion, Server: o.server, Handle: o.handle, Account: d.Log().Account(), Name: o.name,
+		Authority: d.Authority(), KeyStore: a.cfg.Store.Kind(), StoreID: o.storeID, StateKey: wrap}
+	if err := a.resetDirs(); err != nil {
+		return nil, err
+	}
+	return a.newSession(rec, k, sk, d, conn, o.rp)
+}
+
+// adopt makes s the unlocked session of the app after an onboarding: the platform secret moves to the session.
+func (a *App) adopt(ctx context.Context, o *onboarding, s *session) {
+	s.ps, o.ps = o.ps, nil
+	a.dropOnboarding(ctx)
+	a.s = s
+	a.startIdle()
+	a.syncLocked(ctx)
+}
+
+// StartRecovery fetches the recovery material of the account (05 §4 steps 1–2) and returns the account fingerprint,
+// which the user compares with the recovery sheet before typing a code.
+func (a *App) StartRecovery(ctx context.Context, req RecoveryRequest) (RecoveryCheck, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	o, err := a.joinTarget(ctx, req.Server, req.Handle, req.DeviceName, req.RPID)
+	if err != nil {
+		return RecoveryCheck{}, err
+	}
+	anon, err := a.cfg.Net.Anonymous(ctx, o.server)
+	if err != nil {
+		return RecoveryCheck{}, err
+	}
+	mat, err := anon.FetchRecovery(ctx, o.handle)
+	if err != nil {
+		return RecoveryCheck{}, err
+	}
+	entries, err := decodeEntries(mat.Entries)
+	if err != nil {
+		return RecoveryCheck{}, err
+	}
+	l, err := logs.ReplayAccount(mat.Account, entries)
+	if err != nil {
+		return RecoveryCheck{}, err
+	}
+	o.acct, o.entries, o.envs = mat.Account, entries, recoveryEnvelopes(l, mat)
+	a.onboard = o
+	return RecoveryCheck{Fingerprint: crypto.Fingerprint(l.GenesisKid())}, nil
+}
+
+// FinishRecovery joins this installation with a recovery code (05 §4 steps 3–7): the recovery authority adds the
+// new device, signs a session in for it and certifies it; the device is stored unconfirmed and opened like an unlock
+// (signed in by its own authority). A code that does not fit (account.ErrCode) keeps the recovery for another code.
+func (a *App) FinishRecovery(ctx context.Context, code string) error {
+	a.mu.Lock()
+	err := a.finishRecoveryLocked(ctx, code)
+	unlocked := a.s != nil
+	a.mu.Unlock()
+	if unlocked {
+		a.cfg.OnLock(Unlocked)
+	}
+	return err
+}
+
+func (a *App) finishRecoveryLocked(ctx context.Context, code string) error {
+	o := a.onboard
+	if o == nil {
+		return CodeNotFound
+	}
+	if o.d != nil {
+		return CodeNotFound // a new account, not a recovery
+	}
+	storeID := keystore.NewID()
+	ps, err := a.cfg.Store.Create(ctx, storeID)
+	if err != nil {
+		return err
+	}
+	o.storeID, o.ps = storeID, ps
+	d, out, err := account.Recover(o.acct, account.RecoveryParams{Served: o.entries, Envelopes: o.envs, Code: code},
+		a.options(ps, o.name))
+	if err != nil {
+		o.ps = nil
+		ps.Wipe()
+		_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), storeID)
+		if !errors.Is(err, account.ErrCode) {
+			a.dropOnboarding(ctx)
+		}
+		return err
+	}
+	if err := a.joinRecovered(ctx, o, d, out); err != nil {
+		a.dropOnboarding(ctx)
+		return err
+	}
+	return nil
+}
+
+// joinRecovered publishes the recovered device with a session of the recovery authority (05 §4 step 7), stores it
+// and opens it as an unlock does: the recovery authority is removed after the confirmation, its session with it.
+func (a *App) joinRecovered(ctx context.Context, o *onboarding, d *account.Device, out *account.Output) error {
+	rid, _ := d.RecoveryAuthority()
+	conn, err := a.cfg.Net.SignIn(ctx, o.server, o.acct, rid, d.RecoverySigner())
+	if err != nil {
+		return err
+	}
+	s, err := a.newDevice(o, d, conn)
+	if err != nil {
+		return err
+	}
+	if err := s.eng.Publish(ctx, out); err != nil {
+		return err
+	}
+	if err := s.save(); err != nil {
+		return err
+	}
+	ps := o.ps
+	o.ps = nil
+	a.dropOnboarding(ctx)
+	return a.finishUnlock(ctx, s.rec, ps)
+}
+
+// CancelSetup drops an account creation or a recovery that waits for the user.
+func (a *App) CancelSetup(ctx context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.dropOnboarding(ctx)
+	return nil
+}
+
+// recoveryEnvelopes keys the served AK envelopes by the entry they name and their recipient (AK-3), as the CLI;
+// envelopes without a log position, with a recipient that is no kid or naming an entry beyond the log are left out.
+func recoveryEnvelopes(l *logs.AccountLog, mat sync.RecoveryMaterial) account.Envelopes {
+	envs := account.Envelopes{}
+	for _, env := range mat.Envelopes {
+		if env.LogSeq == nil {
+			continue
+		}
+		if len(env.Recipient) != crypto.KidSize {
+			continue
+		}
+		en, ok := l.Entry(*env.LogSeq)
+		if !ok {
+			continue
+		}
+		envs[account.EnvelopeKey{Entry: en.Hash(), Recipient: crypto.Kid(env.Recipient)}] = env.Payload
+	}
+	return envs
+}
+
+// decodeEntries decodes served log entries.
+func decodeEntries(raw [][]byte) ([]*logs.Entry, error) {
+	out := make([]*logs.Entry, 0, len(raw))
+	for _, b := range raw {
+		en, err := logs.Decode(b)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, en)
+	}
+	return out, nil
+}
+
+// StartAccount checks the inputs and the server's RP ID and returns the recovery sheet of the new account once; the
+// codes count against the limit of secrets (secretWindows).
+func (b *Bindings) StartAccount(req AccountRequest) (RecoverySheet, error) {
+	return run(b, func(ctx context.Context) (RecoverySheet, error) { return b.app.StartAccount(ctx, req) })
+}
+
+// ConfirmAccount takes one code of the sheet typed back and creates the account; the app is unlocked afterwards.
+func (b *Bindings) ConfirmAccount(code string) (RecoveryCodesResult, error) {
+	return run(b, func(ctx context.Context) (RecoveryCodesResult, error) { return b.app.ConfirmAccount(ctx, code) })
+}
+
+// StartRecovery fetches the account's recovery material and returns its fingerprint.
+func (b *Bindings) StartRecovery(req RecoveryRequest) (RecoveryCheck, error) {
+	return run(b, func(ctx context.Context) (RecoveryCheck, error) { return b.app.StartRecovery(ctx, req) })
+}
+
+// FinishRecovery joins this installation with a recovery code; the app is unlocked, the device unconfirmed.
+func (b *Bindings) FinishRecovery(code string) error {
+	return do(b, func(ctx context.Context) error { return b.app.FinishRecovery(ctx, code) })
+}
+
+// CancelSetup drops an account creation or a recovery.
+func (b *Bindings) CancelSetup() error { return do(b, b.app.CancelSetup) }

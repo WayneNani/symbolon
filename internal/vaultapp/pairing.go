@@ -90,6 +90,7 @@ func (a *App) StartPairing(ctx context.Context, req PairingRequest) (PairingCode
 	if a.pairing != nil {
 		return PairingCode{}, CodeInvalid
 	}
+	a.dropOnboarding(ctx) // the user switched from creating or recovering an account to pairing
 	if _, err := a.loadRecord(); !errors.Is(err, errNoDevice) {
 		return PairingCode{}, CodeInvalid // a device exists (or the record is unreadable): never overwrite it
 	}
@@ -219,7 +220,7 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 	if err := a.resetDirs(); err != nil {
 		return err
 	}
-	s, err := a.newSession(rec, k, sk, d, conn)
+	s, err := a.newSession(rec, k, sk, d, conn, "")
 	if err != nil {
 		return err
 	}

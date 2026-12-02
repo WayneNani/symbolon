@@ -109,7 +109,11 @@ func (b *Bindings) GetSyncStatus() (SyncStatus, error) {
 }
 
 // SyncNow syncs now.
-func (b *Bindings) SyncNow() (SyncStatus, error) { return run(b, b.app.Sync) }
+func (b *Bindings) SyncNow() (SyncStatus, error) {
+	st, err := run(b, b.app.Sync)
+	b.notifyLock()
+	return st, err
+}
 
 // GetOverview counts vaults, favourites, trash and problems.
 func (b *Bindings) GetOverview() (Overview, error) {

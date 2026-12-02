@@ -92,6 +92,7 @@ type App struct {
 	mu      stdsync.Mutex
 	s       *session // nil while locked
 	pairing *pairing
+	onboard *onboarding // an account creation or a recovery that waits for the user (onboard.go)
 	idle    Timer
 	idleGen uint64
 	status  syncState
@@ -284,6 +285,9 @@ func (a *App) finishUnlock(ctx context.Context, rec *record, ps crypto.Secret) e
 	a.startIdle()
 	if s.local == nil {
 		a.syncLocked(ctx)
+		if a.s == nil {
+			return CodeUnavailable // completing a recovery broke off and locked again (RB-4)
+		}
 	}
 	return nil
 }
@@ -330,7 +334,7 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	if err != nil {
 		return nil, err
 	}
-	s, err := a.newSession(rec, k, sk, d, conn)
+	s, err := a.newSession(rec, k, sk, d, conn, "")
 	if err != nil {
 		return nil, err
 	}
@@ -344,12 +348,13 @@ func (a *App) options(ps crypto.Secret, name string) account.Options {
 	return account.Options{Platform: ps, Storage: a.cfg.Storage, Name: name, Now: a.now}
 }
 
-// newSession opens the engine of a restored or just paired device online: the engine records the server's answers
-// and keeps the offline copy beside the client state (devicelayer.OfflineCopy, 07 CS-18), flushed after every sync
-// and at the lock.
-func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn) (*session, error) {
+// newSession opens the engine of a restored, paired, created or recovered device online: the engine records the
+// server's answers and keeps the offline copy beside the client state (devicelayer.OfflineCopy, 07 CS-18), flushed
+// after every sync and at the lock. rp is the RP ID a new client state pins ("" when the state exists or a pairing
+// handover brings it, 07 RI-7).
+func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, rp string) (*session, error) {
 	c := devicelayer.NewOfflineCopy(a.syncStore(), sk, d.Authority())
-	s, err := a.sessionOver(rec, k, sk, d, conn, c.Transport(conn), c.Store(a.syncStore()))
+	s, err := a.sessionOver(rec, k, sk, d, conn, c.Transport(conn), c.Store(a.syncStore()), rp)
 	if err != nil {
 		return nil, err
 	}
@@ -359,12 +364,12 @@ func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, co
 
 // sessionOver opens the engine of a device over a transport and store.
 func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, t sync.Transport,
-	store sync.Store) (*session, error) {
+	store sync.Store, rp string) (*session, error) {
 	saved := d.Saved()
 	g := &devicelayer.RelayGuard{Transport: t}
 	eng, err := sync.Open(sync.Config{Transport: g, Store: store, StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: a.now})
+		Now: a.now, RPID: rp})
 	if err != nil {
 		return nil, err
 	}
@@ -385,20 +390,31 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 
 // syncLocked syncs and records the outcome for getSyncStatus. A failed sync keeps the app unlocked with the state
 // validated so far (CS-10); the UI shows the problem. A local session tries to go online instead (07 CS-18).
+// A confirmed device with a recovery in progress completes it here (confirm.go); an upload of that rotation that
+// broke off locks the app (RB-4), and the caller finds a.s nil.
 func (a *App) syncLocked(ctx context.Context) {
 	if a.s.local != nil {
 		a.reconnectLocked(ctx)
 		return
 	}
-	failed, err := a.s.refresh(ctx)
+	s := a.s
+	failed, err := s.refresh(ctx)
 	if err == nil {
-		err = a.s.reanchorPending(ctx)
+		err = s.reanchorPending(ctx)
 	}
-	a.s.flush()
+	if err == nil {
+		err = s.completeRecovery(ctx)
+	}
+	if a.s != nil {
+		a.s.flush() // the lock after a broken-off recovery flushed already
+	}
 	a.status.failed = failed
 	a.status.problem = err
 	if err == nil {
 		a.status.last = a.cfg.Clock.Now()
+	}
+	if a.s == nil {
+		return
 	}
 	a.agentSyncedLocked(err)
 }
@@ -411,6 +427,9 @@ func (a *App) Sync(ctx context.Context) (SyncStatus, error) {
 		return SyncStatus{}, CodeLocked
 	}
 	a.syncLocked(ctx)
+	if a.s == nil {
+		return SyncStatus{}, CodeUnavailable
+	}
 	return a.syncStatusLocked(), nil
 }
 

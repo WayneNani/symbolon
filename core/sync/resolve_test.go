@@ -26,7 +26,7 @@ func codeAuthority(t *testing.T, l *logs.AccountLog, code string) logs.ID {
 	return logs.ID{}
 }
 
-// resolveWorld: laptop x and phone y. y removes the recovery authority of codes[1] and rotates; the server
+// resolveWorld: laptop x and phone y (a tablet was paired and removed before). y removes the recovery authority of codes[1] and rotates; the server
 // acknowledged that and then withheld it (y's acknowledged copy, branch A). x removed codes[2] and rotated at the
 // same position (branch B, served). y stops with the fork (FR-4). It returns the first differing seq.
 func resolveWorld(t *testing.T) (w *world, x, y *dev, codes []string, f uint64) {
@@ -34,6 +34,11 @@ func resolveWorld(t *testing.T) (w *world, x, y *dev, codes []string, f uint64) 
 	w = newWorld(t)
 	x = w.create("laptop")
 	codes, out, err := x.d.AddRecoveryCodes()
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	// A removed device on both branches: its envelopes are not recovery envelopes.
+	tablet := x.pair("tablet")
+	out, err = x.d.RemoveAndRotate(logs.ReasonRemoval, x.e.VaultLog(x.vault), tablet.holder)
 	ok(t, err)
 	ok(t, x.e.Publish(w.ctx, out))
 	y = x.pair("phone")
@@ -61,6 +66,15 @@ func TestResolveForkAbandonedBranch(t *testing.T) {
 	if !r.Switch || r.Seq != f || r.Own.Hash() != own.Hash() || r.Abandoned != nil || len(r.Remove) != 0 ||
 		len(r.Envelopes) == 0 || len(r.OwnSigners) != 1 || r.Served.Type != logs.TypeRemoveAuthority {
 		t.Fatalf("prepared: %+v", r)
+	}
+	// Only the envelopes of active recovery authorities of the kept branch (05 §4 steps 4–6).
+	keep, err := logs.ReplayAccount(x.d.Log().Account(), r.Keep)
+	ok(t, err)
+	for k := range r.Envelopes {
+		a, active := keep.ActiveByKid(k.Recipient)
+		if !active || a.Kind != logs.AuthorityRecovery {
+			t.Fatalf("envelope of %v", a)
+		}
 	}
 	out, err := y.d.ResolveFork(r.Params(codes[3], r.Remove))
 	ok(t, err)
@@ -218,6 +232,17 @@ func TestResolveForkFailures(t *testing.T) {
 	z.resealState(func(s *sync.ClientState) { s.Logs.Account = logs.LogRef{Seq: 40, Hash: logs.Hash{1}} })
 	_, err = z.e.PrepareResolution(w2.ctx, z.d, nil)
 	want(t, err, sync.ErrRollback)
+	// A served personal vault log that does not replay against the kept branch (an entry of another account).
+	w5, x5, y5, _, _ := resolveWorld(t)
+	bob := w5.create("bob")
+	pv := x5.e.VaultLog(x5.vault)
+	last, _ := pv.Entry(pv.Len() - 1)
+	bad5 := vaultEntry(t, x5.vault, last, bob, logs.TypeAnchor, logs.AnchorBody{})
+	lh := last.Hash()
+	ok(t, x5.tr.AppendLog(w5.ctx, logs.LogID{Kind: logs.KindVault, ID: x5.vault},
+		sync.Append{Seq: bad5.Seq, Prev: &lh, Hash: bad5.Hash(), Bytes: bad5.Encode()}))
+	_, err = y5.e.PrepareResolution(w5.ctx, y5.d, nil)
+	want(t, err, logs.ErrUnauthorised)
 	// A served log that does not replay.
 	w3, x3, z3, _, _ := resolveWorld(t)
 	served := x3.d.Log().Entries()
@@ -228,4 +253,82 @@ func TestResolveForkFailures(t *testing.T) {
 		sync.Append{Seq: bad.Seq, Prev: &head.Hash, Hash: bad.Hash(), Bytes: bad.Encode()}))
 	_, err = z3.e.PrepareResolution(w3.ctx, z3.d, nil)
 	want(t, err, logs.ErrUnauthorised)
+}
+
+// servedWorld: x and y; y works on a branch the server acknowledged (offline runs against the server's current
+// state, including y's syncs and heads) and then lost: the server is replaced by its snapshot from before, on which
+// x removes codes[2] and rotates. y's mark and copies lie on its own branch.
+func servedWorld(t *testing.T, offline func(y *dev)) (w *world, x, y *dev, codes []string) {
+	t.Helper()
+	w = newWorld(t)
+	x = w.create("laptop")
+	codes, out, err := x.d.AddRecoveryCodes()
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	y = x.pair("phone")
+	y.write(logs.NewID(), login("before"))
+	_, err = y.e.Sync(w.ctx)
+	ok(t, err)
+	snap := w.srv.Clone()
+	offline(y)
+	acct := x.d.Log().Account()
+	w.srv = snap
+	x.tr, y.tr = snap.Session(acct), snap.Session(acct)
+	x.reopen()
+	y.reopen()
+	_, err = x.e.LoadKeyring(w.ctx, x.d)
+	ok(t, err)
+	_, err = x.e.Sync(w.ctx)
+	ok(t, err)
+	out, err = x.d.RemoveAndRotate(logs.ReasonRemoval, x.e.VaultLog(x.vault), codeAuthority(t, x.d.Log(), codes[2]))
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	_, err = y.e.SyncAccount(w.ctx)
+	want(t, err, sync.ErrFork)
+	return w, x, y, codes
+}
+
+// TestResolveForkDropsOwnEntries (FR-9, FR-10): y rotated on its lost branch (the personal vault's rotate is in its
+// copy and its mark) and resolves: the mark moves to the kept branch, y's own personal-vault rotate of the abandoned
+// branch is dropped and the resolution's personal rotate is appended.
+func TestResolveForkDropsOwnEntries(t *testing.T) {
+	w, x, y, codes := servedWorld(t, func(y *dev) {
+		out, err := y.d.RemoveAndRotate(logs.ReasonRemoval, y.e.VaultLog(y.vault), y.d.Log().Authorities()[1].ID)
+		ok(t, err)
+		ok(t, y.e.Publish(y.w.ctx, out))
+	})
+	r, err := y.e.PrepareResolution(w.ctx, y.d, nil)
+	ok(t, err)
+	out, err := y.d.ResolveFork(r.Params(codes[3], nil))
+	ok(t, err)
+	ok(t, y.e.PublishResolution(w.ctx, r, out))
+	if len(y.e.Dropped()) != 1 || y.e.State().Logs.Account != y.d.Log().Head() {
+		t.Fatalf("dropped %+v", y.e.Dropped())
+	}
+	_, err = x.e.Sync(w.ctx)
+	ok(t, err)
+	if x.e.VaultLog(x.vault).Epoch() != y.e.VaultLog(y.vault).Epoch() {
+		t.Fatal("the resolution's personal rotate is missing")
+	}
+}
+
+// TestResolveForkDropsHeads (FR-10): y wrote a head on its lost branch at an account position after the fork point;
+// the switch drops the vault's head state.
+func TestResolveForkDropsHeads(t *testing.T) {
+	w, _, y, codes := servedWorld(t, func(y *dev) {
+		out, err := y.d.AddCredential([]byte("y"), "y")
+		ok(t, err)
+		ok(t, y.e.Publish(y.w.ctx, out))
+		y.write(logs.NewID(), login("lost"))
+	})
+	r, err := y.e.PrepareResolution(w.ctx, y.d, nil)
+	ok(t, err)
+	out, err := y.d.ResolveFork(r.Params(codes[3], nil))
+	ok(t, err)
+	ok(t, y.e.PublishResolution(w.ctx, r, out))
+	for _, h := range y.e.State().Heads {
+		if h.Vault == y.vault {
+			t.Fatal("the head state of the abandoned branch was kept")
+		}
+	}
 }

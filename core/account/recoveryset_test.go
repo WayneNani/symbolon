@@ -171,6 +171,8 @@ func TestResolveForkRemovedCode(t *testing.T) {
 	is(t, resolve(d, codes[1], abandoned), logs.ErrUnauthorised) // removed on the abandoned branch d is given
 	e.distrust[recoveryKid(t, d, 2)] = true                      // distrusted after an earlier switch
 	is(t, resolve(e, codes[2], nil), logs.ErrUnauthorised)
+	e.distrust[recoveryKid(t, d, 1)] = true // removed on e's branch and distrusted
+	is(t, resolve(e, codes[1], nil), logs.ErrUnauthorised)
 	if e.Log().Head() != head || e.Forked() != forked || len(d.Pending()) != pending {
 		t.Fatal("a refused resolution changed the device")
 	}

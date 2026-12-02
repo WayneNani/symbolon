@@ -210,7 +210,7 @@ func (d *Device) AddRecoveryCodes() ([]string, *Output, error) {
 // ReplaceRecoveryCodes creates a new recovery-code set and retires the old codes (05 §7, RC-K1): 8× add-authority
 // (a new set), then remove-authority for every active recovery authority of earlier sets (AL-4) and a rotation
 // (reason "scheduled": the old codes were not used, but AL-4 requires it; AL-6 seals the new AK to the new codes as
-// well). Without an active old code it only adds the set (AddRecoveryCodes, no rotation). It returns the code texts
+// well). Without an active old code it only adds the set (as AddRecoveryCodes, no rotation). It returns the code texts
 // for the sheet (RC-K2) and the removed authorities (to revoke at the server, RV-5).
 //
 // Before it signs anything it refuses a device with a recovery in progress (ErrState: CompleteRecovery first), a
@@ -238,8 +238,8 @@ func (d *Device) ReplaceRecoveryCodes(personal *logs.VaultLog) ([]string, *Outpu
 		return nil, nil, nil, ErrAuthorityLimit
 	}
 	if len(old) == 0 {
-		codes, out, err := d.AddRecoveryCodes()
-		return codes, out, nil, err
+		codes, recs := d.newRecoverySet()
+		return codes, must(d.addAuthorities(recs)), nil, nil // checked above: room for the set
 	}
 	if err := checkPersonal(d.log, personal, 0); err != nil {
 		return nil, nil, nil, err

@@ -442,7 +442,7 @@ func (s *session) importItems(ctx context.Context, vault logs.ID, list []importe
 
 // writeWithAttachments uploads the attachments of one new item and writes it.
 func (s *session) writeWithAttachments(ctx context.Context, vault logs.ID, p *items.Plain, atts []importer.Attachment) error {
-	return s.write(ctx, vault, func() logs.ID { return logs.NewID() }, func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
+	return s.write(ctx, vault, logs.NewID, func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
 		q := *p
 		q.Attachments = nil
 		for _, a := range atts {

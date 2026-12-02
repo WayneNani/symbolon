@@ -38,7 +38,7 @@ func tempFile(t *testing.T, data []byte) *os.File {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "in")
 	must(t, os.WriteFile(p, data, 0o600))
-	f, err := os.Open(p) //nolint:gosec // G304: a test file
+	f, err := os.Open(p)
 	must(t, err)
 	t.Cleanup(func() { _ = f.Close() })
 	return f

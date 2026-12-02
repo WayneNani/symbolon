@@ -113,6 +113,7 @@ type App struct {
 	decidedAgents map[logs.ID]bool
 	typing        typingHost         // Auto-Type (autotype.go)
 	imp           *importState       // the open import dialog (imports.go)
+	importBusy    bool               // an import worker runs (one at a time)
 	idpCancel     context.CancelFunc // ends the IdP login that waits for the browser (idp.go)
 	// breachMu serialises the breach checks, which run without mu (settings.go); it is taken before mu, never while
 	// mu is held.

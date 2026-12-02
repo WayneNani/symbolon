@@ -249,7 +249,7 @@ func TestImportRefusals(t *testing.T) {
 	x.app.mu.Unlock()
 	// while a worker runs, a second preview, a new file and a cancel are refused
 	x.app.mu.Lock()
-	x.app.imp.running = true
+	x.app.importBusy = true
 	x.app.mu.Unlock()
 	_, err = x.b.ImportPreview(ImportRequest{Format: importer.FormatAuto, VaultID: x.personalID()})
 	wantCode(t, err, CodeInvalid)
@@ -257,7 +257,7 @@ func TestImportRefusals(t *testing.T) {
 	wantCode(t, err, CodeInvalid)
 	wantCode(t, x.b.CancelImport(), CodeInvalid)
 	x.app.mu.Lock()
-	x.app.imp.running = false
+	x.app.importBusy = false
 	x.app.mu.Unlock()
 	must(t, x.b.CancelImport())
 	must(t, x.b.CancelImport()) // nothing open
@@ -368,7 +368,7 @@ func TestImportLockDuringWorker(t *testing.T) {
 	go func() {
 		for {
 			x.app.mu.Lock()
-			running := x.app.imp != nil && x.app.imp.running
+			running := x.app.importBusy
 			x.app.mu.Unlock()
 			if running {
 				x.app.Lock()

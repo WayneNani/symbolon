@@ -32,7 +32,6 @@ type importState struct {
 	name    string
 	format  string        // the detected format (IE-2)
 	need    *importer.KDF // the cost the last worker reported (IE-7); a confirmation allows exactly this one
-	running bool          // a worker runs; a second preview is refused
 	preview *importPlan   // the plan of the last ready preview
 }
 
@@ -150,12 +149,15 @@ func noteCode(text string) string {
 	return "other"
 }
 
-// dropImportLocked closes the file of the import dialog and drops its items. a.mu is held.
+// dropImportLocked closes the file of the import dialog and drops its items; while a worker reads the file, the
+// preview that started it closes it when the worker is done. a.mu is held.
 func (a *App) dropImportLocked() {
 	if a.imp == nil {
 		return
 	}
-	_ = a.imp.file.Close()
+	if !a.importBusy {
+		_ = a.imp.file.Close()
+	}
 	a.imp = nil
 }
 
@@ -194,10 +196,8 @@ func (a *App) importIdle() error {
 	if a.cfg.ImportWorker == "" {
 		return CodeUnavailable
 	}
-	if a.imp != nil {
-		if a.imp.running {
-			return CodeInvalid
-		}
+	if a.importBusy {
+		return CodeInvalid
 	}
 	return nil
 }
@@ -221,8 +221,13 @@ func (a *App) previewImport(ctx context.Context, r ImportRequest) (ImportPreview
 	}
 	defer clear(run.req.Password)
 	sr, werr := importworker.Run(ctx, a.cfg.ImportWorker, run.imp.file, nil, &run.req, importer.DefaultStreamLimits)
+	a.mu.Lock()
+	a.importBusy = false
+	if a.imp != run.imp {
+		_ = run.imp.file.Close() // the dialog ended (a lock) while the worker read the file
+	}
+	a.mu.Unlock()
 	return with(a, func(s *session) (ImportPreview, error) {
-		run.imp.running = false
 		if s != run.s {
 			return ImportPreview{}, CodeLocked
 		}
@@ -270,7 +275,7 @@ func (a *App) startPreview(s *session, r ImportRequest) (*importRun, error) {
 	if r.Password != nil {
 		req.Password, req.UsePassword = []byte(norm.NFC.String(*r.Password)), true
 	}
-	imp.running, imp.preview, imp.need = true, nil, nil
+	a.importBusy, imp.preview, imp.need = true, nil, nil
 	return &importRun{s: s, imp: imp, vault: vault, format: format, dup: r.AllowDuplicates, req: req}, nil
 }
 
@@ -519,10 +524,8 @@ func (b *Bindings) CancelImport() error {
 	return do(b, func(context.Context) error {
 		b.app.mu.Lock()
 		defer b.app.mu.Unlock()
-		if b.app.imp != nil {
-			if b.app.imp.running {
-				return CodeInvalid
-			}
+		if b.app.importBusy {
+			return CodeInvalid
 		}
 		b.app.dropImportLocked()
 		return nil

@@ -1,11 +1,9 @@
 import { useCallback, type ReactNode } from 'react';
 import { useBackend } from '../backend/context';
 import {
-  errorCode,
-  type AlertDecision,
   type DeviceKind,
-  type SecurityAlert,
   type SecurityCategory,
+  type SecurityEvent,
   type SecurityFinding,
   type SecurityHint,
   type SecurityProblem,
@@ -13,10 +11,10 @@ import {
 } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { Icon, type IconName } from '../components/icons';
-import { useToast } from '../components/toast';
 import { Badge, type Tone } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
-import { useI18n } from '../i18n';
+import { useI18n, type I18n, type MessageKey } from '../i18n';
+import { TransparencySection } from './TransparencyCard';
 import { cn } from '../lib/cn';
 import { useAsync } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
@@ -81,9 +79,6 @@ function Report({ report, onOpenItem, onResolved }: { report: SecurityReport; on
   const now = useNow();
   return (
     <>
-      {report.alerts.map((alert) => (
-        <AlertBanner key={alert.id} alert={alert} onResolved={onResolved} />
-      ))}
       <ul aria-label={t('security.kpis')} className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3 p-0">
         <Kpi value={report.exposed} label={t('security.kpi.exposed')} tone="text-bad" />
         <Kpi value={report.reused} label={t('security.kpi.reused')} tone="text-warn" />
@@ -114,6 +109,7 @@ function Report({ report, onOpenItem, onResolved }: { report: SecurityReport; on
       <Card title={t('security.hints')}>
         <FindingGroups categories={HINTS} findings={report.findings} empty={t('security.hints.empty')} onOpenItem={onOpenItem} />
       </Card>
+      <TransparencySection onChanged={onResolved} />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-[22px]">
         <Card title={t('security.devices')}>
           <ul className="m-0 list-none p-0">
@@ -145,7 +141,7 @@ function Report({ report, onOpenItem, onResolved }: { report: SecurityReport; on
               {report.events.map((event) => (
                 <SmallRow key={event.id}>
                   {event.isNew && <Badge tone="bad">{t('security.event.new')}</Badge>}
-                  <span className="min-w-0 flex-1">{t(`security.event.${event.kind}`, { subject: event.subject })}</span>
+                  <span className="min-w-0 flex-1">{eventText(event, t)}</span>
                   <span className="text-xs whitespace-nowrap text-faint">{relative(event.at, now)}</span>
                 </SmallRow>
               ))}
@@ -155,6 +151,12 @@ function Report({ report, onOpenItem, onResolved }: { report: SecurityReport; on
       </div>
     </>
   );
+}
+
+/** The text of an entry of the security history (AL-11). */
+function eventText(event: SecurityEvent, t: I18n['t']): string {
+  const key = event.kind === 'add-authority' ? `security.event.add-authority.${event.authorityKind}` : `security.event.${event.kind}`;
+  return t(key as MessageKey, { subject: event.subject });
 }
 
 /** The findings of some categories, one titled list per category that has any, each item with a link. */
@@ -217,43 +219,6 @@ function FindingRow({ finding, onOpenItem }: { finding: SecurityFinding; onOpenI
         {t('detail.open')}
       </Button>
     </SmallRow>
-  );
-}
-
-function AlertBanner({ alert, onResolved }: { alert: SecurityAlert; onResolved: () => void }) {
-  const { t, relative } = useI18n();
-  const backend = useBackend();
-  const notify = useToast();
-  const now = useNow();
-  const resolve = (decision: AlertDecision) => {
-    backend.resolveAlert(alert.id, decision).then(onResolved, (error: unknown) => {
-      notify(t(`error.${errorCode(error)}`));
-    });
-  };
-  return (
-    <div role="alert" className="flex flex-wrap items-center gap-2.5 rounded-[10px] bg-bad-soft px-3 py-2.5 text-[13px] text-bad">
-      <Icon name="alert" />
-      <p className="m-0 min-w-0 flex-1 font-semibold">
-        {t(`security.alert.${alert.kind}`, { name: alert.name, when: relative(alert.at, now) })}
-      </p>
-      <Button
-        size="sm"
-        onClick={() => {
-          resolve('confirm');
-        }}
-      >
-        {t('security.alert.confirm')}
-      </Button>
-      <Button
-        size="sm"
-        variant="danger"
-        onClick={() => {
-          resolve('reject');
-        }}
-      >
-        {t('security.alert.reject')}
-      </Button>
-    </div>
   );
 }
 

@@ -33,6 +33,7 @@ import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
 import type { AgentBackend } from './agent-types';
 import type { SshAgentBackend } from './ssh-types';
+import type { TransparencyBackend } from './transparency-types';
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
 export const ITEM_TYPES = ['login', 'note', 'totp', 'card', 'identity', 'ssh-key', 'api-key', 'file'] as const;
@@ -140,10 +141,14 @@ export interface Overview {
   vaults: VaultSummary[];
   allCount: number;
   favoriteCount: number;
-  /** Number of open security alerts (badge on "Sicherheit"). */
+  /** Number of password problems (badge on "Sicherheit"). */
   securityAttention: number;
   /** Number of items in the trash (sidebar entry "Papierkorb"). */
   trashCount: number;
+  /** Entries of the notification area (badge on "Meldungen"). */
+  alerts: number;
+  /** A transparency alarm or an open break-glass request stands. */
+  alarm: boolean;
 }
 
 export type ItemBadge = 'passkey' | '2fa' | 'shared' | 'exposed' | 'reused' | 'weak' | 'old';
@@ -367,14 +372,58 @@ export interface BreachCheck {
   total: number;
 }
 
-export type AlertKind = 'new-passkey' | 'new-device';
+/**
+ * Kinds of the notification area (OI-75, OI-203, OI-151). Conditions end only with their cause: a transparency alarm
+ * (spec/20 TL-7) and unacknowledged conflicts (resolved only by the user's "accept" after the evidence was shown),
+ * stale witnesses and an unwitnessed own entry (TL-9), devices whose gossip is not seen (07 XC-4), open requests
+ * (15 BG-6) and failed access follow-ups. Events wait for "acknowledge": changes of the account log by another device
+ * (AL-11), a break-glass release (BG-5) and an expired grant this device revoked (TG-6).
+ */
+export type AlertKind =
+  | 'transparency-alarm'
+  | 'transparency-conflicts'
+  | 'witness-stale'
+  | 'own-unwitnessed'
+  | 'account-change'
+  | 'device-unseen'
+  | 'breakglass-request'
+  | 'access-request'
+  | 'access-check-failed'
+  | 'breakglass-released'
+  | 'grant-expired';
+
+export type AlertSeverity = 'alarm' | 'warning' | 'info';
+
+/** The account-log entry types the notification area and the history show (AL-11). */
+export type AccountChangeType = 'add-authority' | 'remove-authority' | 'rotate' | 'add-credential' | 'set-min-version' | 'resolve-fork';
+
+/** One entry of an account change. */
+export interface AccountChange {
+  seq: number;
+  type: AccountChangeType;
+  /** The authority an entry adds or removes, "" otherwise. */
+  subject: string;
+  /** Its kind: "device", "passkey", "recovery", "emergency" or "". */
+  kind: string;
+}
 
 export interface SecurityAlert {
   id: string;
   kind: AlertKind;
-  /** Name of the passkey or device. */
+  severity: AlertSeverity;
+  /** Who or what it is about: signing devices, a device, an account, a witness key, the account of an alarm. */
   name: string;
-  at: string;
+  /** The vault of an access alert. */
+  vault: string | null;
+  /** The alarm kind, the number of conflicts, a request's reason (made safe to show) or an error code. */
+  detail: string;
+  /** The entries of an account change, in log order. */
+  changes: AccountChange[];
+  at: string | null;
+  /** The end of a released access or the earliest release of a break-glass request. */
+  until: string | null;
+  /** The decision that resolves it; null for a condition that ends only with its cause. */
+  decision: AlertDecision | null;
 }
 
 export type DeviceKind = 'desktop' | 'phone' | 'security-key' | 'synced-passkey';
@@ -391,13 +440,16 @@ export interface DeviceView {
   status: 'active' | 'review';
 }
 
-export type EventKind = 'passkey-added' | 'device-paired' | 'identity-verified' | 'group-joined' | 'device-removed';
-
+/** An entry of the security history: a change of the account log (AL-11). */
 export interface SecurityEvent {
   id: string;
-  kind: EventKind;
+  kind: AccountChangeType;
+  /** The kind of the authority an entry adds or removes, "" otherwise. */
+  authorityKind: string;
+  /** That authority, or the signers of other entries. */
   subject: string;
   at: string;
+  /** The change waits for an acknowledgement in the notification area. */
   isNew: boolean;
 }
 
@@ -412,13 +464,12 @@ export interface SecurityReport {
   passkeyCapable: number;
   breachCheck: BreachCheck;
   recoveryCodes: { remaining: number; total: number };
-  alerts: SecurityAlert[];
   findings: SecurityFinding[];
   devices: DeviceView[];
   events: SecurityEvent[];
 }
 
-export type AlertDecision = 'confirm' | 'reject';
+export type AlertDecision = 'accept' | 'acknowledge';
 
 export interface VaultBackend {
   getAppInfo(): Promise<AppInfo>;
@@ -497,6 +548,13 @@ export interface VaultBackend {
   saveVersionAttachment(itemId: string, rev: number, attachmentId: string): Promise<boolean>;
 
   getSecurityReport(): Promise<SecurityReport>;
+  /** The notification area: alarms first, then warnings and notes. */
+  getAlerts(): Promise<SecurityAlert[]>;
+  /**
+   * Applies the user's decision to an alert as getAlerts returned it. Rejects "not-found" when it is gone or changed,
+   * "invalid" for a condition or another decision; "accept" of a transparency alarm rejects (and the alarm stays)
+   * when the new scan finds one again.
+   */
   resolveAlert(alertId: string, decision: AlertDecision): Promise<void>;
 
   /** The SSH agent of the desktop app (ssh-types.ts). Optional: hosts without it show no SSH screens. */
@@ -522,6 +580,8 @@ export interface VaultBackend {
   readonly autoType?: AutoTypeBackend | undefined;
   /** Account maintenance: new recovery codes (OI-75). */
   readonly account?: AccountBackend | undefined;
+  /** The transparency log of account logs (transparency-types.ts, spec/20 §5). Optional like `ssh`. */
+  readonly transparency?: TransparencyBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */

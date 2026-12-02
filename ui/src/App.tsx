@@ -5,6 +5,7 @@ import { ErrorState, LoadingState } from './components/common';
 import { ToastProvider } from './components/toast';
 import { Button } from './components/ui/button';
 import { de, I18nProvider, useI18n, type Messages } from './i18n';
+import { RestartContext } from './lib/restart';
 import { useAsync } from './lib/useAsync';
 import { LockScreen } from './screens/LockScreen';
 import { MainView } from './screens/MainView';
@@ -34,6 +35,14 @@ function Root({ backend }: { backend: VaultBackend }) {
   );
   const { state, reload } = useAsync(load);
   const [lockEvent, setLockEvent] = useState<LockState | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const restart = useCallback(
+    (text?: string) => {
+      setNotice(text ?? null);
+      reload();
+    },
+    [reload],
+  );
 
   // Lock changes from the backend (auto-lock, lock from the tray or another window) win over the initial state.
   useEffect(() => backend.onLockChange(setLockEvent), [backend]);
@@ -58,6 +67,11 @@ function Root({ backend }: { backend: VaultBackend }) {
     return (
       <BackendProvider backend={backend} info={info}>
         <div className="flex h-full flex-col">
+          {notice !== null && (
+            <p role="status" className="m-0 bg-warn-soft px-4 py-2 text-center text-[13px] text-warn">
+              {notice}
+            </p>
+          )}
           <SetupScreen initial={setup} onPaired={reload} />
         </div>
       </BackendProvider>
@@ -65,22 +79,24 @@ function Root({ backend }: { backend: VaultBackend }) {
   }
   return (
     <BackendProvider backend={backend} info={info}>
-      <ToastProvider>
-        <div className="flex h-full flex-col">
-          {info.preview && (
-            <header className="bg-warn-soft px-4 py-1 text-center text-xs text-warn">{t('app.preview')}</header>
-          )}
-          {locked ? (
-            <LockScreen
-              onUnlocked={() => {
-                setLockEvent('unlocked');
-              }}
-            />
-          ) : (
-            <MainView />
-          )}
-        </div>
-      </ToastProvider>
+      <RestartContext value={restart}>
+        <ToastProvider>
+          <div className="flex h-full flex-col">
+            {info.preview && (
+              <header className="bg-warn-soft px-4 py-1 text-center text-xs text-warn">{t('app.preview')}</header>
+            )}
+            {locked ? (
+              <LockScreen
+                onUnlocked={() => {
+                  setLockEvent('unlocked');
+                }}
+              />
+            ) : (
+              <MainView />
+            )}
+          </div>
+        </ToastProvider>
+      </RestartContext>
     </BackendProvider>
   );
 }

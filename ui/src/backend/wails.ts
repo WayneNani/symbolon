@@ -9,6 +9,7 @@ import { WailsSecurityKey } from './wails-securitykey';
 import { WailsSettings } from './wails-settings';
 import { WailsSsh } from './wails-ssh';
 import { WailsAgents } from './wails-agents';
+import { WailsTransparency } from './wails-transparency';
 import {
   BackendError,
   type AlertDecision,
@@ -26,6 +27,7 @@ import {
   type Overview,
   type PairingCode,
   type PairingRequest,
+  type SecurityAlert,
   type SecurityReport,
   type SetupState,
   type SyncStatus,
@@ -98,6 +100,8 @@ export class WailsBackend implements VaultBackend {
   readonly autoType: WailsAutoType;
   /** Account maintenance (OI-75). */
   readonly account: WailsAccount;
+  /** The transparency log (spec/20 §5, OI-203). */
+  readonly transparency: WailsTransparency;
 
   constructor(
     private readonly bound: Bound,
@@ -117,6 +121,7 @@ export class WailsBackend implements VaultBackend {
     this.agents = new WailsAgents((method, ...args) => this.call(method, ...args));
     this.autoType = new WailsAutoType((method, ...args) => this.call(method, ...args));
     this.account = new WailsAccount((method, ...args) => this.call(method, ...args));
+    this.transparency = new WailsTransparency((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {
@@ -248,6 +253,9 @@ export class WailsBackend implements VaultBackend {
   }
   getSecurityReport(): Promise<SecurityReport> {
     return this.call('GetSecurityReport');
+  }
+  getAlerts(): Promise<SecurityAlert[]> {
+    return this.call('GetAlerts');
   }
   resolveAlert(alertId: string, decision: AlertDecision): Promise<void> {
     return this.call('ResolveAlert', alertId, decision);

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { sampleData } from '../backend/sample';
 import { expectAccessible, pending, renderApp } from '../test/helpers';
@@ -43,39 +43,19 @@ describe('SecurityCenter', () => {
     expect(card('Geräte und Passkeys').getByText('Secure Enclave · vor 1 Stunde')).toBeTruthy();
     expect(card('Geräte und Passkeys').getByText('prüfen')).toBeTruthy();
     expect(card('Ereignisse').getByText('Passkey hinzugefügt: iCloud-Schlüsselbund')).toBeTruthy();
-    expect(card('Ereignisse').getByText('Zur Gruppe „Infrastruktur“ hinzugefügt')).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toContain(
-      'Neuer Passkey hinzugefügt: „iCloud-Schlüsselbund“ vor 1 Stunde. Warst du das?',
-    );
+    expect(card('Ereignisse').getByText('Kontoschlüssel erneuert durch Laptop')).toBeTruthy();
+    expect(card('Ereignisse').getByText('Entfernt: Altes Tablet')).toBeTruthy();
+    expect(card('Ereignisse').getByText('Gerät hinzugefügt: iPhone')).toBeTruthy();
+    expect(card('Ereignisse').getAllByText('neu')).toHaveLength(1);
+    expect(await screen.findByText('Das Log dieses Kontos ist genau das protokollierte.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
     await expectAccessible();
   });
 
-  it('confirms an alert and updates the sidebar badge', async () => {
-    const { user } = await openSecurity();
-    await user.click(await screen.findByRole('button', { name: 'Ja, das war ich' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('alert')).toBeNull();
-    });
-    expect(card('Geräte und Passkeys').queryByText('prüfen')).toBeNull();
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^Sicherheit/ }).textContent).toBe('Sicherheit ');
-    });
-  });
-
-  it('rejects an alert, removes the passkey and logs it', async () => {
-    const { user } = await openSecurity();
-    await user.click(await screen.findByRole('button', { name: 'Nein, sofort entfernen und Codes erneuern' }));
-    expect(await card('Ereignisse').findByText('Entfernt: iCloud-Schlüsselbund')).toBeTruthy();
-    expect(card('Geräte und Passkeys').queryByText('iCloud-Schlüsselbund')).toBeNull();
-  });
-
-  it('reports a failed decision', async () => {
-    const { user, backend } = await openSecurity();
-    backend.setFailure('resolveAlert', 'unavailable');
-    await user.click(await screen.findByRole('button', { name: 'Ja, das war ich' }));
-    await waitFor(() => {
-      expect(screen.getAllByRole('status').at(-1)?.textContent).toBe('Der Dienst ist gerade nicht erreichbar.');
-    });
+  it('shows no transparency card without the transparency log', async () => {
+    await openSecurity({ transparency: false });
+    await screen.findByText('Passwörter in Leaks');
+    expect(screen.queryByRole('heading', { name: 'Transparenzprotokoll' })).toBeNull();
   });
 
   it('opens a finding in the item view', async () => {

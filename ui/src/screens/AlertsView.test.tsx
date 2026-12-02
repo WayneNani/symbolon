@@ -1,0 +1,186 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { sampleData } from '../backend/sample';
+import type { SecurityAlert } from '../backend/types';
+import { expectAccessible, pending, renderApp } from '../test/helpers';
+
+const nav = () => within(screen.getByRole('navigation', { name: 'Tresore und Bereiche' }));
+
+async function openAlerts(...args: Parameters<typeof renderApp>) {
+  const app = await renderApp(...args);
+  await app.user.click(await nav().findByRole('button', { name: /^Meldungen/ }));
+  await screen.findByRole('heading', { name: 'Meldungen', level: 2 });
+  return app;
+}
+
+const at = new Date(Date.now() - 3_600_000).toISOString();
+const until = new Date(Date.now() + 1_800_000).toISOString();
+
+function alert(partial: Partial<SecurityAlert> & Pick<SecurityAlert, 'id' | 'kind'>): SecurityAlert {
+  return { severity: 'warning', name: '', vault: null, detail: '', changes: [], at: null, until: null, decision: null, ...partial };
+}
+
+/** One alert of every kind, as the Go side produces them. */
+function everyKind(): SecurityAlert[] {
+  return [
+    alert({ id: 'transparency-alarm', kind: 'transparency-alarm', severity: 'alarm', name: 'bob', detail: 'conflict', at, decision: 'accept' }),
+    alert({ id: 'request:1', kind: 'breakglass-request', severity: 'alarm', name: 'Bob', vault: 'Ops', detail: 'pager', at, until }),
+    alert({ id: 'request:2', kind: 'breakglass-request', severity: 'alarm', name: 'Carol', vault: 'Ops', detail: 'wiki', at }),
+    alert({ id: 'transparency-conflicts', kind: 'transparency-conflicts', detail: '2', decision: 'accept' }),
+    alert({ id: 'witness:ab', kind: 'witness-stale', name: 'abababababababab', at }),
+    alert({ id: 'own-unwitnessed', kind: 'own-unwitnessed' }),
+    alert({
+      id: 'account:3:13',
+      kind: 'account-change',
+      name: 'phone',
+      at,
+      decision: 'acknowledge',
+      changes: [
+        ...Array.from({ length: 8 }, (_, i) => ({ seq: 3 + i, type: 'add-authority' as const, subject: 'r', kind: 'recovery' })),
+        { seq: 11, type: 'remove-authority', subject: 'Altes Tablet', kind: 'device' },
+        { seq: 12, type: 'rotate', subject: '', kind: '' },
+        { seq: 13, type: 'add-authority', subject: 'Tablet', kind: 'device' },
+      ],
+    }),
+    alert({ id: 'unseen:1', kind: 'device-unseen', name: 'Tablet' }),
+    alert({ id: 'followup:1', kind: 'access-check-failed', vault: 'Ops', detail: 'unavailable' }),
+    alert({ id: 'event:1', kind: 'breakglass-released', name: 'Bob', vault: 'Ops', at, until, decision: 'acknowledge' }),
+    alert({ id: 'request:3', kind: 'access-request', severity: 'info', name: 'Dave', vault: 'Ops', detail: 'audit', at }),
+    alert({ id: 'event:2', kind: 'grant-expired', severity: 'info', name: 'Bob', vault: 'Ops', at, decision: 'acknowledge' }),
+  ];
+}
+
+describe('AlertsView', () => {
+  it('shows every kind of alert and is accessible', async () => {
+    const data = sampleData(Date.now());
+    data.security.alerts = everyKind();
+    await openAlerts({ data });
+    const list = within(screen.getByRole('list', { name: 'Meldungen' }));
+    expect(list.getAllByRole('listitem')).toHaveLength(12);
+    expect(list.getByRole('heading', { name: 'Transparenz-Alarm' })).toBeTruthy();
+    expect(list.getByText('Für ein Konto stehen zwei verschiedene Einträge an derselben Stelle.')).toBeTruthy();
+    expect(list.getByText('Betrifft das Konto bob.')).toBeTruthy();
+    expect(list.getByText(/^Grund: pager\. Die Freigabe erfolgt automatisch nach der Wartezeit, frühestens in 30 Minuten\./)).toBeTruthy();
+    expect(list.getByText(/^Grund: wiki\. Die Einrichtung wurde inzwischen beendet/)).toBeTruthy();
+    expect(list.getByText('Der Server hat für Konten 2 Mal zwei verschiedene Einträge an derselben Stelle protokolliert.')).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Zeuge abababababababab… ohne aktuelle Gegenzeichnung' })).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Neuester Konto-Eintrag nicht bezeugt' })).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Änderung am Konto durch „phone“' })).toBeTruthy();
+    expect(list.getByText('8× Wiederherstellungscode hinzugefügt')).toBeTruthy();
+    expect(list.getByText('„Altes Tablet“ entfernt')).toBeTruthy();
+    expect(list.getByText('Kontoschlüssel erneuert')).toBeTruthy();
+    expect(list.getByText('Gerät „Tablet“ hinzugefügt')).toBeTruthy();
+    expect(list.getByRole('heading', { name: '„Tablet“ seit 7 Tagen nicht gesehen' })).toBeTruthy();
+    expect(list.getByText(/Der Dienst ist gerade nicht erreichbar\. Der nächste Abgleich/)).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Notfallzugriff freigegeben: Bob in „Ops“' })).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Zugriffsanfrage von Dave für „Ops“' })).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Befristeter Zugriff von Bob auf „Ops“ beendet' })).toBeTruthy();
+    expect(list.getAllByText('Verschwindet, sobald die Ursache behoben ist.')).toHaveLength(7);
+    // The alarm shows as a banner and on the sidebar entry.
+    expect(screen.getByRole('alert').textContent).toContain('Sicherheitsalarm');
+    expect(nav().getByRole('button', { name: 'Meldungen 12 offene Meldungen' })).toBeTruthy();
+    await expectAccessible();
+  });
+
+  it('acknowledges an account change; the badge and the history follow', async () => {
+    const { user } = await openAlerts();
+    expect(nav().getByRole('button', { name: 'Meldungen 1 offene Meldung' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '„Änderung am Konto durch „iPhone““ zur Kenntnis nehmen' }));
+    expect(await screen.findByText('Keine Meldungen.')).toBeTruthy();
+    await waitFor(() => {
+      expect(nav().getByRole('button', { name: 'Meldungen' })).toBeTruthy();
+    });
+    expect(screen.getAllByRole('status').at(-1)?.textContent).toBe('Zur Kenntnis genommen.');
+  });
+
+  it('reports a failed acknowledgement and keeps the alert', async () => {
+    const { user, backend } = await openAlerts();
+    backend.setFailure('resolveAlert', 'unavailable');
+    await user.click(screen.getByRole('button', { name: /zur Kenntnis nehmen$/ }));
+    await waitFor(() => {
+      expect(screen.getAllByRole('status').at(-1)?.textContent).toBe('Der Dienst ist gerade nicht erreichbar.');
+    });
+    expect(screen.getByRole('heading', { name: 'Änderung am Konto durch „iPhone“' })).toBeTruthy();
+  });
+
+  it('accepts a transparency alarm only after the evidence and the check box', async () => {
+    const { user, backend } = await openAlerts({}, (b) => {
+      b.raiseTransparencyAlarm('split');
+    });
+    const banner = screen.getByRole('alert');
+    expect(within(banner).queryByRole('button')).toBeNull(); // already on the alerts view
+    await user.click(screen.getByRole('button', { name: 'Prüfen und bestätigen …' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Transparenz-Alarm bestätigen?' });
+    expect(await within(dialog).findByText('Alarm „split“ bei Baumgröße 1042 (andere Größe 1000).')).toBeTruthy();
+    expect(within(dialog).getByText('Das Transparenzprotokoll widerspricht dem Log dieses Kontos.')).toBeTruthy();
+    await expectAccessible();
+    const confirm = within(dialog).getByRole('button', { name: 'Alarm bestätigen' });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    // The server still lies: the new scan finds a contradiction again, the alarm stays.
+    (backend.transparency as NonNullable<typeof backend.transparency>).lying = true;
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Ich kenne die Ursache und habe sie geprüft.' }));
+    await user.click(confirm);
+    expect(await within(dialog).findByText('Die neue Prüfung fand wieder einen Widerspruch. Der Alarm bleibt.')).toBeTruthy();
+    (backend.transparency as NonNullable<typeof backend.transparency>).lying = false;
+    backend.setFailure('resolveAlert', 'unavailable');
+    await user.click(confirm);
+    expect(await within(dialog).findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
+    backend.setFailure('resolveAlert', null);
+    await user.click(confirm);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Transparenz-Alarm' })).toBeNull();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('cancels the acceptance', async () => {
+    const { user } = await openAlerts({ transparency: false }, (b) => {
+      b.raiseTransparencyAlarm('rollback');
+    });
+    await user.click(screen.getByRole('button', { name: 'Prüfen und bestätigen …' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('region', { name: 'Befund' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByRole('heading', { name: 'Transparenz-Alarm' })).toBeTruthy();
+  });
+
+  it('shows the evidence loading and failing', async () => {
+    const { user, backend } = await openAlerts({}, (b) => {
+      b.raiseTransparencyAlarm('rollback');
+    });
+    const transparency = backend.transparency as NonNullable<typeof backend.transparency>;
+    transparency.fail = 'unavailable';
+    await user.click(screen.getByRole('button', { name: 'Prüfen und bestätigen …' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
+    vi.spyOn(transparency, 'getTransparency').mockReturnValueOnce(pending());
+    await user.click(within(dialog).getByRole('button', { name: 'Erneut versuchen' }));
+    expect(await within(dialog).findByText('Wird geladen …')).toBeTruthy();
+  });
+
+  it('opens the alerts from the banner on another view', async () => {
+    const { user } = await renderApp({}, (b) => {
+      b.raiseTransparencyAlarm('unlogged');
+    });
+    await user.click(await screen.findByRole('button', { name: 'Meldungen öffnen' }));
+    expect(await screen.findByRole('heading', { name: 'Transparenz-Alarm' })).toBeTruthy();
+  });
+
+  it('shows loading and error states with retry', async () => {
+    const { user, backend } = await renderApp({}, (b) => {
+      b.setFailure('getAlerts', 'integrity');
+    });
+    await user.click(await nav().findByRole('button', { name: /^Meldungen/ }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Die Prüfung ist fehlgeschlagen.');
+    backend.setFailure('getAlerts', null);
+    vi.spyOn(backend, 'getAlerts').mockReturnValueOnce(pending());
+    await user.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+    expect(await screen.findByText('Wird geladen …')).toBeTruthy();
+  });
+});

@@ -1,4 +1,5 @@
 import { deAccount } from './de-account';
+import { deAlerts } from './de-alerts';
 import { deAgents } from './de-agents';
 import { deAutoType } from './de-autotype';
 import { deBrowser } from './de-browser';
@@ -21,6 +22,7 @@ export const de = {
   ...deAgents,
   ...deAutoType,
   ...deAccount,
+  ...deAlerts,
 
   'app.preview': 'Vorschau mit Beispieldaten – nicht für echte Geheimnisse',
   'app.loading': 'Wird geladen …',
@@ -341,10 +343,6 @@ export const de = {
   'security.kpi.totp': 'Seiten können 2FA',
   'security.kpi.recovery': 'Recovery-Codes übrig',
   'security.kpi.recoveryValue': '{remaining} / {total}',
-  'security.alert.new-passkey': 'Neuer Passkey hinzugefügt: „{name}“ {when}. Warst du das?',
-  'security.alert.new-device': 'Neues Gerät gekoppelt: „{name}“ {when}. Warst du das?',
-  'security.alert.confirm': 'Ja, das war ich',
-  'security.alert.reject': 'Nein, sofort entfernen und Codes erneuern',
   'security.findings': 'Zu erledigen',
   'security.findings.empty': 'Keine geleakten, mehrfach verwendeten oder schwachen Passwörter.',
   'security.hints': 'Hinweise',
@@ -389,11 +387,15 @@ export const de = {
   'security.storage.software': 'Schlüssel in Software',
   'security.events': 'Ereignisse',
   'security.event.new': 'neu',
-  'security.event.passkey-added': 'Passkey hinzugefügt: {subject}',
-  'security.event.device-paired': 'Gerät gekoppelt: {subject}',
-  'security.event.identity-verified': 'Identität bestätigt: {subject}',
-  'security.event.group-joined': 'Zur Gruppe „{subject}“ hinzugefügt',
-  'security.event.device-removed': 'Entfernt: {subject}',
+  'security.event.add-authority.device': 'Gerät hinzugefügt: {subject}',
+  'security.event.add-authority.passkey': 'Passkey hinzugefügt: {subject}',
+  'security.event.add-authority.recovery': 'Wiederherstellungscode hinzugefügt',
+  'security.event.add-authority.emergency': 'Notfallzugang eingerichtet',
+  'security.event.remove-authority': 'Entfernt: {subject}',
+  'security.event.rotate': 'Kontoschlüssel erneuert durch {subject}',
+  'security.event.add-credential': 'Anmeldedaten hinzugefügt durch {subject}',
+  'security.event.set-min-version': 'Mindestversion festgelegt durch {subject}',
+  'security.event.resolve-fork': 'Abspaltung aufgelöst durch {subject}',
   'security.events.empty': 'Noch keine Ereignisse.',
 
   'admin.title': 'Organisation verwalten',

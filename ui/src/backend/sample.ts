@@ -448,7 +448,20 @@ export function sampleData(now: number): FakeData {
     security: {
       breachCheck: { status: 'checked', checked: 6 },
       recoveryCodes: { remaining: 6, total: 8 },
-      alerts: [{ id: 'alert-1', kind: 'new-passkey', name: 'iCloud-Schlüsselbund', at: new Date(now - 3_600_000).toISOString() }],
+      alerts: [
+        {
+          id: 'account:7:7',
+          kind: 'account-change',
+          severity: 'warning',
+          name: 'iPhone',
+          vault: null,
+          detail: '',
+          changes: [{ seq: 7, type: 'add-authority', subject: 'iCloud-Schlüsselbund', kind: 'passkey' }],
+          at: new Date(now - 3_600_000).toISOString(),
+          until: null,
+          decision: 'acknowledge',
+        },
+      ],
       devices: [
         { id: 'laptop', name: 'Laptop', kind: 'desktop', keyStorage: 'tpm', current: true, lastSeen: null, status: 'active' },
         {
@@ -480,10 +493,17 @@ export function sampleData(now: number): FakeData {
         },
       ],
       events: [
-        { id: 'e1', kind: 'passkey-added', subject: 'iCloud-Schlüsselbund', at: new Date(now - 3_600_000).toISOString(), isNew: true },
-        { id: 'e2', kind: 'group-joined', subject: 'Infrastruktur', at: new Date(now - DAY).toISOString(), isNew: false },
-        { id: 'e3', kind: 'identity-verified', subject: 'Mia', at: new Date(now - 4 * DAY).toISOString(), isNew: false },
-        { id: 'e4', kind: 'device-paired', subject: 'iPhone', at: new Date(now - 10 * DAY).toISOString(), isNew: false },
+        {
+          id: '7',
+          kind: 'add-authority',
+          authorityKind: 'passkey',
+          subject: 'iCloud-Schlüsselbund',
+          at: new Date(now - 3_600_000).toISOString(),
+          isNew: true,
+        },
+        { id: '6', kind: 'rotate', authorityKind: '', subject: 'Laptop', at: new Date(now - DAY).toISOString(), isNew: false },
+        { id: '5', kind: 'remove-authority', authorityKind: 'device', subject: 'Altes Tablet', at: new Date(now - DAY).toISOString(), isNew: false },
+        { id: '2', kind: 'add-authority', authorityKind: 'device', subject: 'iPhone', at: new Date(now - 10 * DAY).toISOString(), isNew: false },
       ],
     },
   };

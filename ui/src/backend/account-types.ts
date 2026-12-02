@@ -108,4 +108,35 @@ export interface AccountBackend {
   confirmRecoveryCodes(code: string): Promise<RecoveryCodesResult>;
   /** Drops the unsigned set. */
   discardRecoveryCodes(): Promise<void>;
+
+  /** The account this device belongs to. */
+  getAccount(): Promise<AccountInfo>;
+  /**
+   * Deletes the account at the server (spec/05 §15.1) after the user typed its handle. Rejects "invalid" when the
+   * handle does not match or the device may not write. With blockers nothing is deleted; once deleted, the backend
+   * is locked and set up anew (getSetup reports "new").
+   */
+  deleteAccount(handle: string): Promise<DeletionResult>;
+}
+
+export interface AccountInfo {
+  handle: string;
+  server: string;
+  /** The name of this device. */
+  device: string;
+}
+
+/** A vault or org to hand over before the account can be deleted (AD-4). */
+export interface DeletionBlocker {
+  kind: 'vault' | 'org';
+  name: string;
+  /** Other members. */
+  members: number;
+}
+
+export interface DeletionResult {
+  deleted: boolean;
+  blockers: DeletionBlocker[];
+  /** False when the account is deleted but the local data could not be removed completely. */
+  localRemoved: boolean;
 }

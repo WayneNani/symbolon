@@ -1,0 +1,287 @@
+import { useCallback, useState, type ReactNode } from 'react';
+import { useBackend } from '../backend/context';
+import type { TransparencyView } from '../backend/transparency-types';
+import { errorCode, type AccountChange, type AlertSeverity, type BackendErrorCode, type SecurityAlert } from '../backend/types';
+import { EmptyState, ErrorState, LoadingState } from '../components/common';
+import { Icon } from '../components/icons';
+import { useFailure, useToast } from '../components/toast';
+import { Badge, type Tone } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
+import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
+import { useI18n, type I18n, type MessageKey } from '../i18n';
+import { cn } from '../lib/cn';
+import { useAsync } from '../lib/useAsync';
+import { useNow } from '../lib/useNow';
+
+const severityTone: Record<AlertSeverity, Tone> = { alarm: 'bad', warning: 'warn', info: 'neutral' };
+
+/**
+ * The notification area (OI-75, OI-203, OI-151): what the CLI prints as notices on every run. Conditions (a
+ * transparency alarm, stale witnesses, unseen devices, open requests) stay until their cause ends; the only way to
+ * resolve the transparency alarm is the acceptance of spec/20 TL-7 after the evidence was shown, and the backend keeps
+ * the alarm when its new scan finds one. Account changes and this device's follow-ups are acknowledged one by one.
+ */
+export function AlertsView({ onChanged }: { onChanged: () => void }) {
+  const { t } = useI18n();
+  const backend = useBackend();
+  const load = useCallback(() => backend.getAlerts(), [backend]);
+  const { state, reload } = useAsync(load);
+  const changed = () => {
+    reload();
+    onChanged();
+  };
+  return (
+    <section aria-labelledby="alerts-heading" className="flex min-h-0 flex-col gap-3.5 overflow-y-auto bg-page px-[22px] py-[18px]">
+      <div>
+        <h2 id="alerts-heading" className="m-0 text-xl font-semibold">
+          {t('alerts.title')}
+        </h2>
+        <p className="m-0 text-sm text-muted">{t('alerts.hint')}</p>
+      </div>
+      {state.status === 'loading' && <LoadingState />}
+      {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
+      {state.status === 'ok' && state.data.length === 0 && <EmptyState icon="shield" title={t('alerts.empty')} body="" />}
+      {state.status === 'ok' && state.data.length > 0 && (
+        <ul aria-label={t('alerts.title')} className="m-0 flex list-none flex-col gap-2.5 p-0">
+          {state.data.map((alert) => (
+            <AlertCard key={alert.id} alert={alert} onResolved={changed} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** The title and the text of an alert. */
+function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: string; body: string[] } {
+  const { t, tp, relative } = i18n;
+  const until = alert.until === null ? '' : relative(alert.until, now);
+  const params = { name: alert.name, vault: alert.vault ?? '', reason: alert.detail, until };
+  switch (alert.kind) {
+    case 'transparency-alarm':
+      return {
+        title: t('alerts.transparency-alarm.title'),
+        body: [
+          t(`transparency.kind.${alert.detail}` as MessageKey),
+          ...(alert.name === '' ? [] : [t('alerts.transparency-alarm.account', { account: alert.name })]),
+          t('alerts.transparency-alarm.gate'),
+        ],
+      };
+    case 'transparency-conflicts':
+      return { title: t('alerts.transparency-conflicts.title'), body: [tp('alerts.transparency-conflicts.body', Number(alert.detail))] };
+    case 'account-change':
+      return { title: t('alerts.account-change.title', params), body: [...changeLines(alert.changes, i18n), t('alerts.account-change.body')] };
+    case 'breakglass-request':
+      return {
+        title: t('alerts.breakglass-request.title', params),
+        body: [t(alert.until === null ? 'alerts.breakglass-request.vetoed' : 'alerts.breakglass-request.body', params)],
+      };
+    case 'access-check-failed':
+      return {
+        title: t('alerts.access-check-failed.title', params),
+        body: [t('alerts.access-check-failed.body', { error: t(`error.${alert.detail as BackendErrorCode}`) })],
+      };
+    default:
+      return { title: t(`alerts.${alert.kind}.title`, params), body: [t(`alerts.${alert.kind}.body`, params)] };
+  }
+}
+
+/** The entries of an account change, equal neighbours counted ("8× Wiederherstellungscode hinzugefügt"). */
+function changeLines(changes: AccountChange[], { t }: I18n): string[] {
+  const lines: { text: string; count: number }[] = [];
+  for (const c of changes) {
+    const key = c.type === 'add-authority' ? `alerts.change.add-authority.${c.kind}` : `alerts.change.${c.type}`;
+    const text = t(key as MessageKey, { subject: c.subject });
+    const last = lines.at(-1);
+    if (last?.text === text) {
+      last.count++;
+      continue;
+    }
+    lines.push({ text, count: 1 });
+  }
+  return lines.map((l) => (l.count === 1 ? l.text : t('alerts.change.count', { count: l.count, text: l.text })));
+}
+
+function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: () => void }) {
+  const i18n = useI18n();
+  const { t, relative } = i18n;
+  const backend = useBackend();
+  const notify = useToast();
+  const fail = useFailure();
+  const now = useNow();
+  const [reviewing, setReviewing] = useState(false);
+  const { title, body } = describe(alert, i18n, now);
+  const headingId = `alert-${alert.id}`;
+  const acknowledge = () => {
+    backend.resolveAlert(alert.id, 'acknowledge').then(() => {
+      notify(t('alerts.acknowledged'));
+      onResolved();
+    }, fail);
+  };
+  return (
+    <li
+      aria-labelledby={headingId}
+      className={cn('flex flex-col gap-1.5 rounded-xl border px-4 py-3', alert.severity === 'alarm' ? 'border-bad bg-bad-soft' : 'border-line bg-panel')}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        {alert.severity === 'alarm' && <Icon name="alert" className="text-bad" />}
+        <Badge tone={severityTone[alert.severity]}>{t(`alerts.severity.${alert.severity}`)}</Badge>
+        <h3 id={headingId} className="m-0 min-w-0 flex-1 text-sm font-semibold break-words">
+          {title}
+        </h3>
+        {alert.at !== null && <span className="text-xs whitespace-nowrap text-faint">{relative(alert.at, now)}</span>}
+      </div>
+      {body.map((line) => (
+        <p key={line} className="m-0 text-[13px] break-words">
+          {line}
+        </p>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        {alert.decision === 'acknowledge' && (
+          <Button size="sm" aria-label={t('alerts.acknowledgeLabel', { title })} onClick={acknowledge}>
+            {t('alerts.acknowledge')}
+          </Button>
+        )}
+        {alert.decision === 'accept' && (
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => {
+              setReviewing(true);
+            }}
+          >
+            {t('alerts.review')}
+          </Button>
+        )}
+        {alert.decision === null && <p className="m-0 text-xs text-muted">{t('alerts.condition')}</p>}
+      </div>
+      <AcceptAlarmDialog
+        alertId={reviewing ? alert.id : null}
+        onClose={() => {
+          setReviewing(false);
+        }}
+        onDone={onResolved}
+      />
+    </li>
+  );
+}
+
+/**
+ * The acceptance of a transparency alarm or of conflicts (spec/20 TL-7): the evidence first, then an explicit check
+ * box. "Abbrechen" gets the initial focus. A new scan that finds a contradiction again keeps the alarm (the backend
+ * rejects), and the dialog says so.
+ */
+export function AcceptAlarmDialog({
+  alertId,
+  onClose,
+  onDone,
+}: {
+  /** The alert to accept; null closes the dialog. */
+  alertId: string | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Dialog
+      open={alertId !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      {alertId !== null && (
+        <DialogContent title={t('transparency.accept.title')} description={t('transparency.accept.body')}>
+          <AcceptBody alertId={alertId} onClose={onClose} onDone={onDone} />
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+function AcceptBody({ alertId, onClose, onDone }: { alertId: string; onClose: () => void; onDone: () => void }) {
+  const { t } = useI18n();
+  const backend = useBackend();
+  const notify = useToast();
+  const [checked, setChecked] = useState(false);
+  const [again, setAgain] = useState<BackendErrorCode | null>(null);
+  const accept = () => {
+    backend.resolveAlert(alertId, 'accept').then(
+      () => {
+        notify(t('transparency.accept.done'));
+        onClose();
+        onDone();
+      },
+      (error: unknown) => {
+        setAgain(errorCode(error));
+        onDone();
+      },
+    );
+  };
+  return (
+    <div className="flex flex-col gap-3 overflow-y-auto px-[18px] py-3">
+      {backend.transparency !== undefined && <Evidence />}
+      {again !== null && (
+        <p role="alert" className="m-0 text-[13px] text-bad">
+          {again === 'integrity' ? t('transparency.accept.again') : t(`error.${again}`)}
+        </p>
+      )}
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={checked}
+          onChange={() => {
+            setChecked(!checked);
+          }}
+        />
+        <span>{t('transparency.accept.check')}</span>
+      </label>
+      <div className="flex justify-end gap-2">
+        <DialogClose asChild>
+          <Button>{t('confirm.cancel')}</Button>
+        </DialogClose>
+        <Button variant="danger" disabled={!checked} onClick={accept}>
+          {t('transparency.accept.confirm')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The evidence of the transparency view inside the acceptance dialog. */
+function Evidence() {
+  const { t } = useI18n();
+  const transparency = useBackend().transparency;
+  const load = useCallback(() => (transparency as NonNullable<typeof transparency>).getTransparency(), [transparency]);
+  const { state, reload } = useAsync(load);
+  return (
+    <section aria-label={t('transparency.accept.evidence')} className="rounded-lg border border-line px-3 py-2 text-[13px]">
+      {state.status === 'loading' && <LoadingState />}
+      {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
+      {state.status === 'ok' && <TransparencyFacts view={state.data} />}
+    </section>
+  );
+}
+
+/** The alarm, the conflicts and the verdict on the own log of a transparency view as text. */
+export function TransparencyFacts({ view }: { view: TransparencyView }): ReactNode {
+  const { t, tp } = useI18n();
+  const open = view.conflicts.filter((c) => !c.acknowledged).length;
+  return (
+    <>
+      {view.alarm !== null && (
+        <>
+          <p className="m-0 font-semibold text-bad">
+            {t('transparency.alarm', { kind: view.alarm.kind, size: view.alarm.size, other: view.alarm.other })}
+          </p>
+          <p className="m-0">{t(`transparency.kind.${view.alarm.kind}`)}</p>
+          {view.alarm.account !== '' && <p className="m-0">{t('transparency.alarm.account', { account: view.alarm.account })}</p>}
+        </>
+      )}
+      {view.conflicts.length > 0 && <p className="m-0">{tp('transparency.conflicts', view.conflicts.length, { open })}</p>}
+      <p className="m-0">{t(`transparency.own.${view.own}`)}</p>
+    </>
+  );
+}

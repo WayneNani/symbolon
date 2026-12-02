@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppInfo, useBackend } from '../backend/context';
 import type { AdminBackend, ListFilter, ListScope, VaultSummary } from '../backend/types';
 import { EmptyState } from '../components/common';
+import { Icon } from '../components/icons';
+import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
 import { cn } from '../lib/cn';
 import { hasMod, shortcutLabel } from '../lib/keys';
@@ -12,6 +14,7 @@ import { ItemDetailView } from './ItemDetail';
 import { ItemEditor, type EditorMode } from './ItemEditor';
 import { ItemList } from './ItemList';
 import { SecurityCenter } from './SecurityCenter';
+import { AlertsView } from './AlertsView';
 import { BrowserExtensionsSection } from './BrowserExtensionsView';
 import { LinksSection } from './LinksView';
 import { SettingsSection } from './SettingsView';
@@ -55,6 +58,8 @@ export function MainView() {
   const itemIcons = useItemIcons(backend.icons, items.state);
 
   const vaults: VaultSummary[] = overview.state.status === 'ok' ? overview.state.data.vaults : [];
+  // A transparency alarm or an open break-glass request: a banner on every view until it is resolved.
+  const alarm = overview.state.status === 'ok' && overview.state.data.alarm;
   const canCreate = vaults.some((vault) => vault.writable);
   const scopedVault = scope.kind === 'vault' ? vaults.find((vault) => vault.id === scope.vaultId) : undefined;
   const headings: Record<ListScope['kind'], string> = {
@@ -145,7 +150,27 @@ export function MainView() {
           />
         }
       />
-      <main className={cn('grid min-h-0', view.kind === 'items' && 'grid-cols-[330px_1fr]')}>
+      <main className={cn('grid min-h-0', view.kind === 'items' && 'grid-cols-[330px_1fr]', alarm && 'grid-rows-[auto_1fr]')}>
+        {alarm && (
+          <div
+            role="alert"
+            className={cn('flex items-center gap-2.5 bg-bad-soft px-[22px] py-2 text-[13px] text-bad', view.kind === 'items' && 'col-span-2')}
+          >
+            <Icon name="alert" />
+            <p className="m-0 min-w-0 flex-1 font-semibold">{t('alerts.banner')}</p>
+            {view.kind !== 'alerts' && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setView({ kind: 'alerts' });
+                }}
+              >
+                {t('alerts.banner.open')}
+              </Button>
+            )}
+          </div>
+        )}
+        {view.kind === 'alerts' && <AlertsView onChanged={overview.reload} />}
         {view.kind === 'security' && <SecurityCenter onOpenItem={openItem} onChanged={overview.reload} />}
         {view.kind === 'admin' && <AdminView admin={backend.admin as AdminBackend} />}
         {view.kind === 'trash' && <TrashView vaults={vaults} onChanged={refresh} />}

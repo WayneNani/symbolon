@@ -1,5 +1,7 @@
 import type {
   AccountBackend,
+  AccountInfo,
+  DeletionResult,
   AccountRequest,
   ConfirmRequestView,
   RecoveryCheck,
@@ -22,6 +24,12 @@ export class WailsAccount implements AccountBackend {
   }
   discardRecoveryCodes(): Promise<void> {
     return this.call('DiscardRecoveryCodes');
+  }
+  getAccount(): Promise<AccountInfo> {
+    return this.call('GetAccount');
+  }
+  deleteAccount(handle: string): Promise<DeletionResult> {
+    return this.call('DeleteAccount', handle);
   }
   startAccount(request: AccountRequest): Promise<RecoverySheet> {
     return this.call('StartAccount', request);

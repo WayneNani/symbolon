@@ -20,7 +20,8 @@ export type View =
   | { kind: 'browser' }
   | { kind: 'icons' }
   | { kind: 'links' }
-  | { kind: 'settings' };
+  | { kind: 'settings' }
+  | { kind: 'alerts' };
 
 export interface SidebarProps {
   overview: AsyncState<Overview>;
@@ -44,6 +45,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
   const { platform } = useAppInfo();
   const data = overview.status === 'ok' ? overview.data : null;
   const attention = data?.securityAttention ?? 0;
+  const alerts = data?.alerts ?? 0;
   const hasSsh = useBackend().ssh !== undefined;
   const hasAdmin = useBackend().admin !== undefined; // org administration (spec/13 §4)
   const hasBrowser = useBackend().browser !== undefined;
@@ -100,6 +102,17 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
           {nav({ kind: 'items', scope: { kind: 'all' } }, icon('all'), t('nav.all'), count(data?.allCount))}
           {nav({ kind: 'items', scope: { kind: 'favorites' } }, icon('star'), t('nav.favorites'), count(data?.favoriteCount))}
           {nav({ kind: 'items', scope: { kind: 'recent' } }, icon('clock'), t('nav.recent'))}
+          {nav(
+            { kind: 'alerts' },
+            <Icon name="alert" className={data?.alarm === true ? 'text-bad' : 'text-muted'} />,
+            t('nav.alerts'),
+            alerts > 0 && (
+              <Badge tone={data?.alarm === true ? 'bad' : 'warn'}>
+                <span aria-hidden="true">{alerts}</span>
+                <span className="sr-only">{tp('nav.alerts.count', alerts)}</span>
+              </Badge>
+            ),
+          )}
         </ul>
         {SECTIONS.map((section) => {
           const vaults = data?.vaults.filter((vault) => vault.section === section) ?? [];

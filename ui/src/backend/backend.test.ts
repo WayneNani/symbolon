@@ -7,6 +7,9 @@ import { BackendError, FIELD_KINDS, ITEM_TYPES, errorCode, type ItemDraft, type 
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
 
+/** Live sample items with an exposed, reused or weak password. */
+const SECURITY_PROBLEMS = 2;
+
 function backend(locked = false) {
   return new FakeBackend({ locked, now: () => NOW });
 }
@@ -122,11 +125,12 @@ describe('FakeBackend', () => {
     await expect(fake.getOverview()).resolves.toMatchObject({ allCount: 14 });
   });
 
-  it('counts vaults, favourites, alerts and the trash in the overview', async () => {
+  it('counts vaults, favourites, problems, alerts and the trash in the overview', async () => {
     const overview = await backend().getOverview();
     expect(overview.vaults.find((v) => v.id === 'private')?.itemCount).toBe(5);
     expect(overview.favoriteCount).toBe(2);
-    expect(overview.securityAttention).toBe(1);
+    expect(overview.securityAttention).toBe(SECURITY_PROBLEMS);
+    expect(overview).toMatchObject({ alerts: 1, alarm: false });
     expect(overview.trashCount).toBe(2);
     expect(overview.allCount).toBe(14);
   });
@@ -272,19 +276,76 @@ describe('FakeBackend', () => {
     expect(report.findings.find((f) => f.itemId === 'bank')?.vaultId).toBe('private');
   });
 
-  it('resolves alerts by confirming or rejecting', async () => {
-    const confirmed = backend();
-    await confirmed.resolveAlert('alert-1', 'confirm');
-    const afterConfirm = await confirmed.getSecurityReport();
-    expect(afterConfirm.alerts).toEqual([]);
-    expect(afterConfirm.devices.find((d) => d.id === 'icloud')?.status).toBe('active');
+  it('resolves alerts only with their decision and marks the history', async () => {
+    const fake = backend();
+    const [change] = await fake.getAlerts();
+    expect(change).toMatchObject({ kind: 'account-change', decision: 'acknowledge' });
+    await expect(fake.resolveAlert('account:7:7', 'accept')).rejects.toMatchObject({ code: 'invalid' });
+    await fake.resolveAlert('account:7:7', 'acknowledge');
+    expect(await fake.getAlerts()).toEqual([]);
+    expect((await fake.getSecurityReport()).events[0]).toMatchObject({ id: '7', isNew: false });
+    await expect(fake.resolveAlert('account:7:7', 'acknowledge')).rejects.toMatchObject({ code: 'not-found' });
+    expect(await fake.getOverview()).toMatchObject({ alerts: 0, alarm: false });
+  });
 
-    const rejected = backend();
-    await rejected.resolveAlert('alert-1', 'reject');
-    const afterReject = await rejected.getSecurityReport();
-    expect(afterReject.devices.map((d) => d.id)).not.toContain('icloud');
-    expect(afterReject.events[0]).toMatchObject({ kind: 'device-removed', subject: 'iCloud-Schlüsselbund', isNew: true });
-    await expect(rejected.resolveAlert('alert-1', 'confirm')).rejects.toMatchObject({ code: 'not-found' });
+  it('keeps a transparency alarm while the server still lies', async () => {
+    const fake = backend();
+    const transparency = fake.transparency as NonNullable<typeof fake.transparency>;
+    fake.raiseTransparencyAlarm('split');
+    expect(await fake.getOverview()).toMatchObject({ alerts: 2, alarm: true });
+    expect((await transparency.getTransparency()).alarm?.kind).toBe('split');
+    transparency.lying = true;
+    await expect(fake.resolveAlert('transparency-alarm', 'accept')).rejects.toMatchObject({ code: 'integrity' });
+    expect((await fake.getAlerts())[0]?.kind).toBe('transparency-alarm');
+    transparency.lying = false;
+    transparency.set({ conflicts: [{ index: 3, seq: 1, account: 'bob', acknowledged: false }] });
+    await fake.resolveAlert('transparency-alarm', 'accept');
+    const view = await transparency.getTransparency();
+    expect(view.alarm).toBeNull();
+    expect(view.conflicts[0]?.acknowledged).toBe(true);
+    const without = new FakeBackend({ locked: false, transparency: false });
+    without.raiseTransparencyAlarm('rollback');
+    await without.resolveAlert('transparency-alarm', 'accept');
+  });
+
+  it('sets witnesses within their bounds', async () => {
+    const transparency = backend().transparency as NonNullable<FakeBackend['transparency']>;
+    const kid = 'ab'.repeat(32);
+    for (const [kids, k] of [
+      [['zz'], 1],
+      [[kid], 2],
+      [[kid], 0],
+      [[kid, kid], 1],
+      [[], 1],
+      [Array.from({ length: 9 }, (_, i) => String(i).repeat(64)), 1],
+    ] as const) {
+      await expect(transparency.setWitnesses([...kids], k)).rejects.toMatchObject({ code: 'invalid' });
+    }
+    await transparency.setWitnesses(['a1'.repeat(32), kid], 2);
+    const view = await transparency.getTransparency();
+    expect(view.witnesses.map((w) => [w.stale, w.at === null])).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+    await transparency.setWitnesses([], 0);
+    transparency.fail = 'unavailable';
+    await expect(transparency.getTransparency()).rejects.toMatchObject({ code: 'unavailable' });
+    const locked = new FakeBackend({ locked: true }).transparency as NonNullable<FakeBackend['transparency']>;
+    await expect(locked.getTransparency()).rejects.toMatchObject({ code: 'locked' });
+  });
+
+  it('deletes the account with its handle and sets the installation up anew', async () => {
+    const fake = backend();
+    const account = fake.account as NonNullable<typeof fake.account>;
+    expect(await account.getAccount()).toEqual({ handle: 'alice', server: 'https://vault.example.org', device: 'Laptop' });
+    await expect(account.deleteAccount('bob')).rejects.toMatchObject({ code: 'invalid' });
+    account.blockers = [{ kind: 'vault', name: 'Familie', members: 2 }];
+    expect(await account.deleteAccount('alice')).toEqual({ deleted: false, blockers: account.blockers, localRemoved: false });
+    account.blockers = [];
+    account.localLeft = true;
+    expect(await account.deleteAccount('alice')).toEqual({ deleted: true, blockers: [], localRemoved: false });
+    expect(await fake.getLockState()).toBe('locked');
+    expect((await fake.getSetup()).kind).toBe('new');
   });
 });
 

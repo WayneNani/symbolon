@@ -1,6 +1,9 @@
 import type {
   AccountBackend,
+  AccountInfo,
   AccountRequest,
+  DeletionBlocker,
+  DeletionResult,
   ConfirmRequestView,
   RecoveryCheck,
   RecoveryCodesResult,
@@ -46,8 +49,13 @@ export interface FakeAccountHost {
   joined(confirmed: boolean): void;
   /** This device was confirmed. */
   confirmed(): void;
+  /** The account was deleted: the installation holds no device any more and is locked. */
+  deleted(): void;
   recovery: { remaining: number; total: number };
 }
+
+/** The account of the fake. */
+export const FAKE_ACCOUNT: AccountInfo = { handle: 'alice', server: 'https://vault.example.org', device: 'Laptop' };
 
 /** In-memory AccountBackend for tests and the preview. */
 export class FakeAccount implements AccountBackend {
@@ -61,6 +69,10 @@ export class FakeAccount implements AccountBackend {
     reject: (error: BackendError) => void;
   } | null = null;
   private confirming = false;
+  /** Test hook: what keeps the account from being deleted (AD-4). */
+  blockers: DeletionBlocker[] = [];
+  /** Test hook: the local data cannot be removed after the deletion. */
+  localLeft = false;
 
   constructor(private readonly host: FakeAccountHost) {}
 
@@ -90,6 +102,28 @@ export class FakeAccount implements AccountBackend {
       this.fail = null;
       throw new BackendError(code);
     }
+  }
+
+  getAccount(): Promise<AccountInfo> {
+    return new Promise((resolve) => {
+      this.guard();
+      resolve({ ...FAKE_ACCOUNT });
+    });
+  }
+
+  deleteAccount(handle: string): Promise<DeletionResult> {
+    return new Promise((resolve) => {
+      this.guard();
+      if (handle !== FAKE_ACCOUNT.handle) {
+        throw new BackendError('invalid');
+      }
+      if (this.blockers.length > 0) {
+        resolve({ deleted: false, blockers: [...this.blockers], localRemoved: false });
+        return;
+      }
+      this.host.deleted();
+      resolve({ deleted: true, blockers: [], localRemoved: !this.localLeft });
+    });
   }
 
   /** Test hook: the codes of the unsigned set, null without one. */

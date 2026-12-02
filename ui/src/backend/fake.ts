@@ -10,6 +10,7 @@ import { FakeAdmin, sampleOrgs } from './fake-admin';
 import { FakeLinks } from './fake-links';
 import { FakeSecurityKey } from './fake-securitykey';
 import { FakeSettings } from './fake-settings';
+import { FakeTransparency } from './fake-transparency';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
 import type { IconSettings } from './icon-types';
@@ -33,6 +34,7 @@ import {
   type Overview,
   type PairingCode,
   type PairingRequest,
+  type SecurityAlert,
   type SetupKind,
   type SetupState,
   type SyncStatus,
@@ -84,6 +86,8 @@ export interface FakeOptions {
   autoType?: boolean | AutoTypeReason;
   /** Account maintenance (AccountBackend); false leaves it out. Default true. */
   account?: boolean;
+  /** The transparency log (TransparencyBackend); false leaves it out. Default true. */
+  transparency?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -94,6 +98,11 @@ type Method = keyof VaultBackend;
 const TOTP_PERIOD = 30;
 /** Trashed items are purged 30 days after the move (spec 04 TR-3). */
 const RETENTION_MS = 30 * 86_400_000;
+/** Whether an item's health is a problem (exposed, reused or weak; spec/10 HE-34). */
+function problem(h: FakeItem['health']): boolean {
+  return h.exposed !== undefined || h.reused !== undefined || h.weakBits !== undefined;
+}
+
 const words = ['Kiefer', 'Regal', 'Fluss', 'Anker', 'Wolke', 'Laterne', 'Kompass', 'Moos'];
 
 /**
@@ -130,6 +139,8 @@ export class FakeBackend implements VaultBackend {
   readonly autoType: FakeAutoType | undefined;
   /** Account maintenance, unless the options leave it out. */
   readonly account: FakeAccount | undefined;
+  /** The transparency log, unless the options leave it out. */
+  readonly transparency: FakeTransparency | undefined;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -215,8 +226,13 @@ export class FakeBackend implements VaultBackend {
             confirmed: () => {
               this.sync = { ...this.sync, device: 'confirmed' };
             },
+            deleted: () => {
+              this.setupKind = 'new';
+              this.setState('locked');
+            },
             recovery: this.data.security.recoveryCodes,
           });
+    this.transparency = options.transparency === false ? undefined : new FakeTransparency(() => this.state === 'locked', this.now());
     this.links =
       options.links === false
         ? undefined
@@ -349,8 +365,10 @@ export class FakeBackend implements VaultBackend {
         })),
         allCount: live.length,
         favoriteCount: live.filter((item) => item.detail.favorite).length,
-        securityAttention: this.data.security.alerts.length,
+        securityAttention: live.filter((item) => problem(item.health)).length,
         trashCount: this.data.items.length - live.length,
+        alerts: this.data.security.alerts.length,
+        alarm: this.data.security.alerts.some((alert) => alert.severity === 'alarm'),
       };
     });
   }
@@ -665,11 +683,32 @@ export class FakeBackend implements VaultBackend {
         passkeyCapable: count('passkey-available'),
         breachCheck: { ...this.data.security.breachCheck, total },
         recoveryCodes: this.data.security.recoveryCodes,
-        alerts: this.data.security.alerts,
         findings,
         devices: this.data.security.devices,
         events: this.data.security.events,
       });
+    });
+  }
+
+  getAlerts(): Promise<SecurityAlert[]> {
+    return this.call('getAlerts', true, () => structuredClone(this.data.security.alerts));
+  }
+
+  /** Test hook: the transparency log finds an alarm (spec/20 TL-7); it stands in the view and the notification area. */
+  raiseTransparencyAlarm(kind: 'rollback' | 'split' | 'conflict' | 'unlogged' | 'mismatch'): void {
+    const at = new Date(this.now()).toISOString();
+    this.transparency?.set({ alarm: { kind, at, size: 1042, other: 1000, account: '' }, own: 'contradicted' });
+    this.data.security.alerts.unshift({
+      id: 'transparency-alarm',
+      kind: 'transparency-alarm',
+      severity: 'alarm',
+      name: '',
+      vault: null,
+      detail: kind,
+      changes: [],
+      at,
+      until: null,
+      decision: 'accept',
     });
   }
 
@@ -680,19 +719,15 @@ export class FakeBackend implements VaultBackend {
       if (alert === undefined) {
         throw new BackendError('not-found');
       }
-      security.alerts = security.alerts.filter((a) => a !== alert);
-      if (decision === 'reject') {
-        security.devices = security.devices.filter((d) => d.name !== alert.name);
-        security.events.unshift({
-          id: `e-${alertId}`,
-          kind: 'device-removed',
-          subject: alert.name,
-          at: new Date(this.now()).toISOString(),
-          isNew: true,
-        });
-        return;
+      if (alert.decision !== decision) {
+        throw new BackendError('invalid'); // a condition, or another decision
       }
-      security.devices = security.devices.map((d) => (d.name === alert.name ? { ...d, status: 'active' as const } : d));
+      if (decision === 'accept') {
+        this.transparency?.accept();
+      }
+      security.alerts = security.alerts.filter((a) => a !== alert);
+      const seqs = new Set(alert.changes.map((c) => String(c.seq)));
+      security.events = security.events.map((e) => (seqs.has(e.id) ? { ...e, isNew: false } : e));
     });
   }
 

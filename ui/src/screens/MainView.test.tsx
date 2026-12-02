@@ -18,7 +18,7 @@ describe('MainView', () => {
     expect(nav().getByRole('heading', { name: 'Persönlich' })).toBeTruthy();
     expect(nav().getByRole('heading', { name: 'Team · Gruppen' })).toBeTruthy();
     expect(nav().getByRole('button', { name: 'homelab 2' })).toBeTruthy();
-    expect(nav().getByRole('button', { name: 'Sicherheit 1 offene Warnung' })).toBeTruthy();
+    expect(nav().getByRole('button', { name: 'Sicherheit 2 offene Warnungen' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Forgejo Favorit git.example.org · alex Passkey 2FA' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Kein Eintrag ausgewählt' })).toBeTruthy();
     expect(screen.getByText(/Strg\+K die Befehlspalette/)).toBeTruthy();

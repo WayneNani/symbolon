@@ -10,6 +10,7 @@ import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
 import type { AdminBackend } from './types';
 import type { SshAgentBackend } from './ssh-types';
+import type { TransparencyBackend } from './transparency-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
 import { BROWSER_EVENT } from './wails-browser';
@@ -68,7 +69,8 @@ const cases: [keyof VaultBackend, string, unknown[]][] = [
   ['getVersionAttachments', 'GetVersionAttachments', ['i', 1]],
   ['saveVersionAttachment', 'SaveVersionAttachment', ['i', 1, 'a']],
   ['getSecurityReport', 'GetSecurityReport', []],
-  ['resolveAlert', 'ResolveAlert', ['a', 'confirm']],
+  ['getAlerts', 'GetAlerts', []],
+  ['resolveAlert', 'ResolveAlert', ['a', 'acknowledge']],
 ];
 
 /** The SshAgentBackend methods (AP 2.12) and the arguments each one passes through. */
@@ -170,10 +172,18 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
   ['cancelConfirmation', 'CancelConfirmation', []],
   ['getConfirmationRequest', 'GetConfirmationRequest', ['c']],
   ['approveConfirmation', 'ApproveConfirmation', ['c', 'd']],
+  ['getAccount', 'GetAccount', []],
+  ['deleteAccount', 'DeleteAccount', ['alice']],
+];
+
+/** The TransparencyBackend methods (spec/20 §5, OI-203). */
+const transparencyCases: [keyof TransparencyBackend, string, unknown[]][] = [
+  ['getTransparency', 'GetTransparency', []],
+  ['setWitnesses', 'SetWitnesses', [['ab'], 1]],
 ];
 
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases].flatMap((list) =>
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -186,6 +196,13 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const account = new WailsBackend(bound, noEvents).account as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(account[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(transparencyCases)('transparency.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const tr = new WailsBackend(bound, noEvents).transparency as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(tr[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

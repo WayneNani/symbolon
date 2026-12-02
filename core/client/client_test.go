@@ -656,6 +656,43 @@ func TestSessionRenewal(t *testing.T) {
 	is(t, "signed out twice", b.s.SignOut(ctx), client.ErrUnauthenticated)
 }
 
+// TestClockSkew (spec/05 SV-11): a request the server refuses only for the time of its proof is ErrClock with the
+// difference the server reports, without a new sign-in (it would be refused the same way); after a plain refusal
+// the renewal happens once and its retry reports the clock. A correct clock works again.
+func TestClockSkew(t *testing.T) {
+	f := newFake(t)
+	var skew time.Duration
+	c := f.client(func(cfg *client.Config) { cfg.Now = func() time.Time { return time.Now().Add(skew) } })
+	a := create(t, f, c, "alice")
+	renewals := func() int { return f.count("/symbolon.v1.AuthService/FinishAuthoritySignIn") }
+	before := renewals()
+
+	skew = 5 * time.Minute
+	_, err := a.s.GetLog(ctx, accountLog(a.id), 0)
+	is(t, "ahead", err, client.ErrClock)
+	if errors.Is(err, client.ErrUnauthenticated) || renewals() != before {
+		t.Fatalf("clock refusal renewed or reads as sign-in: %v", err)
+	}
+	var ce *client.ClockError
+	if !errors.As(err, &ce) || ce.Offset > -4*time.Minute || ce.Offset < -6*time.Minute ||
+		!strings.Contains(err.Error(), "behind this device's") {
+		t.Fatalf("offset: %v", err)
+	}
+
+	skew = -3 * time.Minute
+	f.expire()
+	_, err = a.s.GetLog(ctx, accountLog(a.id), 0)
+	is(t, "behind, after renewal", err, client.ErrClock)
+	if renewals() != before+1 || !errors.As(err, &ce) || ce.Offset < 2*time.Minute || ce.Offset > 4*time.Minute ||
+		!strings.Contains(err.Error(), "ahead of this device's") {
+		t.Fatalf("renewal %d, offset: %v", renewals()-before, err)
+	}
+
+	skew = 0
+	_, err = a.s.GetLog(ctx, accountLog(a.id), 0)
+	ok(t, err)
+}
+
 // TestTransportLimits: TLS only, response size limits, no redirects, timeouts.
 func TestTransportLimits(t *testing.T) {
 	f := newFake(t)

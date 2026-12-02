@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	authzv1 "github.com/WayneNani/symbolon/api/gen/symbolon/authz/v1"
+	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
@@ -40,10 +41,16 @@ func Middleware(sessions Sessions, now func() time.Time, next http.Handler) http
 			next.ServeHTTP(w, r)
 			return
 		}
-		s, err := authenticate(r, authz, sessions, now())
+		at := now()
+		s, err := authenticate(r, authz, sessions, at)
 		switch {
 		case errors.Is(err, errBodyTooLarge):
 			writeError(w, http.StatusRequestEntityTooLarge, "resource_exhausted", "request too large")
+			return
+		case errors.Is(err, ErrProofTime):
+			// Many of these at once mean the server's clock is off (docs/betrieb.md, NTP).
+			slog.InfoContext(r.Context(), "request proof outside the time window")
+			writeClockError(w, r, at)
 			return
 		case err != nil:
 			if unexpected(err) {
@@ -102,6 +109,19 @@ func authenticate(r *http.Request, authz string, sessions Sessions, now time.Tim
 	}
 	return Session{Account: s.Account, AuthorityID: s.AuthorityID, Machine: s.Machine, Privileges: s.Privileges,
 		TokenHash: hash, SessionKey: s.SessionKey}, nil
+}
+
+// clockErrors writes the refusal of a proof outside the time window in the protocol of the request.
+var clockErrors = connect.NewErrorWriter()
+
+// writeClockError refuses a request whose proof is valid but outside the time window (SV-11): Unauthenticated with
+// the detail ProofTimeRejected carrying the server's clock, so the client can say that a clock is off and by how
+// much. The time is what the Date header says anyway, at second resolution.
+func writeClockError(w http.ResponseWriter, r *http.Request, now time.Time) {
+	e := connect.NewError(connect.CodeUnauthenticated, errors.New("request time outside the accepted window"))
+	d, _ := connect.NewErrorDetail(&symbolonv1.ProofTimeRejected{ServerTime: now.Unix()}) // a registered message: never fails
+	e.AddDetail(d)
+	_ = clockErrors.Write(w, r, e)
 }
 
 // writeError answers in the Connect unary error format, so Connect clients see the code.

@@ -119,7 +119,9 @@ Specified in spec/05 §17 (rules SV-1…SV-8) and spec/01 §6.1 (session signatu
   sign-out.
 - **Request proof** (`SessionSign` under `server-request`): `Symbolon-Proof: base64url(CBOR{time, nonce(16), sig})`
   over `{v: 1, procedure, token hash, time, nonce, H(LABEL("request-body") ‖ body)}`; accepted from 60 s in the past
-  to 30 s in the future.
+  to 30 s in the future. The signature is checked before the time: a valid proof outside the window is refused with
+  `Unauthenticated` and the detail `ProofTimeRejected{server_time}` (spec/05 SV-11) and logged as
+  `request proof outside the time window`; every other refusal is the generic `Unauthenticated`.
 - **Replay:** nonces go to `app.proof_nonces` (unlogged, expiry capped at 2 minutes, bounded cleanup in
   `app.use_nonce`), shared by all instances, so restarts and further instances cannot be used to replay. Residual:
   the table is emptied by a database crash (unlogged), which reopens the window once for at most 90 s.

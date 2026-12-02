@@ -229,6 +229,13 @@ func (f *fake) authenticate(next http.Handler) http.Handler {
 			return
 		}
 		s, err := f.verify(r, authz)
+		if errors.Is(err, errClock) {
+			e := connect.NewError(connect.CodeUnauthenticated, errors.New("request time outside the accepted window"))
+			d, _ := connect.NewErrorDetail(&symbolonv1.ProofTimeRejected{ServerTime: time.Now().Unix()})
+			e.AddDetail(d)
+			_ = connect.NewErrorWriter().Write(w, r, e)
+			return
+		}
 		if err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
@@ -238,6 +245,9 @@ func (f *fake) authenticate(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, s)))
 	})
 }
+
+// errClock is a valid proof outside the time window (spec/05 SV-11).
+var errClock = errors.New("clock")
 
 func (f *fake) verify(r *http.Request, authz string) (fakeSession, error) {
 	bad := errors.New("bad")
@@ -272,14 +282,14 @@ func (f *fake) verify(r *http.Request, authz string) (fakeSession, error) {
 	if f.authorities[[2]logs.ID{s.account, s.authority}].removed {
 		return fakeSession{}, bad
 	}
-	now := uint64(time.Now().Unix())
-	if h.Time+60 < now || h.Time > now+30 {
-		return fakeSession{}, bad
-	}
 	msg, _ := cbor.Marshal(requestProof{V: 1, Procedure: r.URL.Path, Token: th, Time: h.Time, Nonce: h.Nonce,
 		Body: hashOf("request-body", body)})
 	if crypto.VerifySession(s.key, "server-request", msg, h.Sig) != nil {
 		return fakeSession{}, bad
+	}
+	now := uint64(time.Now().Unix())
+	if h.Time+60 < now || h.Time > now+30 {
+		return fakeSession{}, errClock
 	}
 	if f.nonces[string(h.Nonce)] {
 		return fakeSession{}, bad

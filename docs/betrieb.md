@@ -10,8 +10,8 @@ Symbolon schützt: [bedrohungsmodell.md](bedrohungsmodell.md).
 Der kürzeste Weg zu einem laufenden Server (Variante A, Podman Quadlet). 15 Minuten gelten, wenn die Voraussetzungen
 schon stehen; jeder Schritt verweist auf den ausführlichen Abschnitt weiter unten.
 
-**Voraussetzungen:** eine VM oder ein LXC mit **rootful Podman ≥ 5.0** und verschlüsselter Platte, Caddy auf demselben
-Host, ein DNS-Name (hier `vault.example.org`) mit TLS über Caddy, eine interne CA für das Zertifikat von Postgres, ein
+**Voraussetzungen:** eine VM oder ein LXC mit **rootful Podman ≥ 5.0**, verschlüsselter Platte und
+**Zeitsynchronisation** ([Uhrzeit](#uhrzeit-ntp)), Caddy auf demselben Host, ein DNS-Name (hier `vault.example.org`) mit TLS über Caddy, eine interne CA für das Zertifikat von Postgres, ein
 Ziel für verschlüsselte Backups (z. B. Borg).
 
 1. **Image.** Ein Release prüfen und seinen Digest nehmen ([Release prüfen](#release-prüfen-betreiber)). Vor dem
@@ -86,6 +86,21 @@ installiert und läuft getrennt vom Server (konzept §1.1):
 
 Broker, `symbolon-eso` und `symbolon-proxy` sind Maschinen bzw. Clients eines Kontos; für den Server sind sie normale
 Clients, er braucht dafür keine Einstellung.
+
+### Uhrzeit (NTP)
+
+Jede angemeldete Anfrage trägt einen signierten Zeitstempel. Der Server nimmt ihn nur von **60 s in der
+Vergangenheit bis 30 s in der Zukunft** an (spec/05 SV-6). Server **und** Clients brauchen deshalb eine per NTP
+gestellte Uhr:
+
+- **Server:** auf dem Host (bzw. dem Hypervisor der VM) `chrony` oder `systemd-timesyncd`;
+  `timedatectl` zeigt `System clock synchronized: yes`. Container und LXC nutzen die Uhr des Hosts. Ein Server, dessen
+  Uhr falsch geht, sperrt alle Clients mit richtiger Uhr aus.
+- **Clients:** Zeitsynchronisation an (bei Desktop und Handy Standard). Geht eine Uhr zu weit falsch, weist der Server
+  die Anfrage mit der eigenen Uhrzeit ab, und der Client meldet „this device's clock and the server's differ …“ samt
+  Abweichung (SV-11). Die Angabe des Servers ist ungeprüft und dient nur der Anzeige; der Client stellt nichts danach.
+  Meldet ein Client mit richtiger Uhr eine Abweichung, geht die Uhr des Servers falsch.
+- Die Anmeldung selbst prüft keine Uhrzeit; eine falsche Uhr fällt erst bei der ersten Anfrage danach auf.
 
 ## RP-ID der Passkeys
 
@@ -798,7 +813,8 @@ Migration lief; sonst Backup zurückspielen.
   `HealthOnFailure=kill` startet systemd einen hängenden Server neu.
 - **Logs:** JSON im Journal, eine Zeile pro Anfrage mit Request-ID, ohne Tokens und Inhalte
   (`journalctl -u symbolon-server -o cat | jq`). Auffällig: viele `429` (Rate Limits), Häufungen von
-  `Unauthenticated`/`PermissionDenied`, `5xx`. Clients bekommen generische Fehler, Details stehen mit derselben
+  `Unauthenticated`/`PermissionDenied`, `5xx`; viele Zeilen `request proof outside the time window` von
+  verschiedenen Konten heißen, dass die Uhr des Servers falsch geht ([Uhrzeit](#uhrzeit-ntp)). Clients bekommen generische Fehler, Details stehen mit derselben
   Request-ID im Log.
 - **Datenbank:** Belegung des Volumes `symbolon-db`, Zählerstände aus `symbolon-admin status` als Trend.
 - **Host:** CrowdSec auf den Caddy-Logs, Falco für Container-Laufzeit (Shell in einem Image ohne Shell ist ein
@@ -932,6 +948,7 @@ Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste lauf
 - [ ] Images und Binaries nur aus einem geprüften Release (oder selbst gebaut), per Digest gepinnt, kein
   `AutoUpdate`.
 - [ ] Caddy protokolliert keine Request-Bodys; für `icons.example.org` gar keine Zugriffe.
+- [ ] Uhr des Hosts per NTP synchronisiert (`timedatectl`); sonst werden Anfragen der Clients abgewiesen.
 - [ ] Host: Plattenverschlüsselung, SSH nur mit Schlüssel, Updates des Systems; öffentlich erreichbar nur mit Rate
   Limits und CrowdSec davor.
 - [ ] Optionale Dienste nur, wenn gebraucht; jeder in eigenem Container und Netz.

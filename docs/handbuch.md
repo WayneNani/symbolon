@@ -593,3 +593,7 @@ aufbewahren (nur verschlüsselt). Details: [cli.md „Datenexport, Konto lösche
 - Entziehen schützt nur künftige Daten. Was jemand gelesen hat, behält er.
 - Der Server sieht Metadaten: wer, wann, wie oft, wie groß ([bedrohungsmodell.md](bedrohungsmodell.md#was-der-server-sieht-metadaten)).
 - Nur Linux und Android; die CLI speichert ihren Geräteschlüssel ohne `--key-store secret-service` in einer Datei.
+- Die Uhr des Geräts muss stimmen (Zeitsynchronisation an): Der Server nimmt Anfragen nur an, wenn deine Uhr höchstens
+  60 s nach oder 30 s vor seiner geht. Sonst meldet Symbolon „this device's clock and the server's differ …“ mit
+  der Abweichung, die der Server angibt. Diese Angabe ist ungeprüft: die Uhr per NTP stellen, nie nach dem Server;
+  stimmt deine Uhr, geht die des Servers falsch, dann dem Betreiber Bescheid geben.

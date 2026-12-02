@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
@@ -53,6 +54,9 @@ var hints = []struct {
 	{tuf.ErrMismatch, "SECURITY: the update mirror serves files that do not match the signed metadata"},
 	{tuf.ErrTarget, "SECURITY: a downloaded release file does not match the signed metadata"},
 	{tuf.ErrRelease, "SECURITY: the release signature (SHA256SUMS.sig) does not verify"},
+	{client.ErrClock, "this device's clock and the server's differ by more than the server accepts (requests are " +
+		"valid from 60 s in the past to 30 s ahead): turn on time sync (NTP) here; if this clock is right, the " +
+		"server's is wrong and its operator must fix it"},
 	{update.ErrNotConfigured, "updates work in release builds that carry the trusted root (docs/release.md)"},
 }
 

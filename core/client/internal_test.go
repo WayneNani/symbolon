@@ -171,6 +171,53 @@ func TestMapErr(t *testing.T) {
 	}
 }
 
+// TestClockRefusal (SV-11): only Unauthenticated with the detail ProofTimeRejected is a clock refusal; unreadable
+// and other details are skipped. The ClockError reads the direction from the sign of the offset and matches
+// ErrClock and the Connect error.
+func TestClockRefusal(t *testing.T) {
+	detail := func(m proto.Message) *connect.ErrorDetail {
+		d, err := connect.NewErrorDetail(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	clock := detail(&symbolonv1.ProofTimeRejected{ServerTime: 1_800_000_000})
+	refusal := connect.NewError(connect.CodeUnauthenticated, errors.New("request time outside the accepted window"))
+	refusal.AddDetail(detail(&anypb.Any{TypeUrl: "type.googleapis.com/x.Unknown"}))
+	refusal.AddDetail(detail(&symbolonv1.OrgIdP{}))
+	refusal.AddDetail(clock)
+	if server, ok := clockRefusal(refusal); !ok || server != 1_800_000_000 {
+		t.Fatalf("refusal: %d %v", server, ok)
+	}
+	denied := connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
+	denied.AddDetail(clock)
+	for name, err := range map[string]error{
+		"nil":                    nil,
+		"plain":                  errors.New("plain"),
+		"other code":             denied,
+		"unauthenticated, plain": connect.NewError(connect.CodeUnauthenticated, errors.New("invalid session")),
+	} {
+		if _, ok := clockRefusal(err); ok {
+			t.Errorf("%s: read as a clock refusal", name)
+		}
+	}
+	now := time.Unix(1_800_000_000, 400_000_000)
+	behind := clockError(1_800_000_000-90, now, refusal)
+	var ce *ClockError
+	if !errors.As(behind, &ce) || ce.Offset != -90*time.Second || !errors.Is(behind, ErrClock) ||
+		!errors.Is(behind, refusal) || !strings.Contains(behind.Error(), "1m30s behind this device's") {
+		t.Fatalf("behind: %v", behind)
+	}
+	ahead := clockError(1_800_000_000+45, now, refusal)
+	if !errors.As(ahead, &ce) || ce.Offset != 45*time.Second || !strings.Contains(ahead.Error(), "45s ahead of this device's") {
+		t.Fatalf("ahead: %v", ahead)
+	}
+	if errors.Is(ahead, ErrUnauthenticated) {
+		t.Fatal("a clock refusal reads as a missing session")
+	}
+}
+
 // more: a page that announces more must be non-empty and advance.
 func TestMore(t *testing.T) {
 	cases := []struct {

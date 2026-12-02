@@ -21,6 +21,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -47,6 +48,9 @@ var (
 	ErrToken = errors.New("auth: malformed token")
 	// ErrProof is a missing, malformed, stale, replayed or wrong request proof.
 	ErrProof = errors.New("auth: invalid request proof")
+	// ErrProofTime is a request proof whose signature verifies but whose time lies outside the window (spec/05
+	// SV-11): the client's or the server's clock is off. It matches ErrProof.
+	ErrProofTime = fmt.Errorf("%w: time outside the window", ErrProof)
 	// ErrSignIn is a sign-in signature that does not verify.
 	ErrSignIn = errors.New("auth: sign-in signature invalid")
 )

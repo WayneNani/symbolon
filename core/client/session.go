@@ -255,14 +255,19 @@ func (s *Session) SignOut(ctx context.Context) error {
 }
 
 // unary performs one call. A call refused as unauthenticated on a session that can sign in again is repeated once
-// after a new sign-in.
+// after a new sign-in, unless the server refused it for the time of the request proof (SV-11): a new session would
+// be refused the same way, so that is ErrClock with the difference the server claims.
 func unary[Req, Res any](ctx context.Context, s *Session,
 	fn func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), msg *Req) (*Res, error) {
 	res, err := fn(ctx, connect.NewRequest(msg))
-	if unauthenticated(err) {
+	_, clock := clockRefusal(err)
+	if unauthenticated(err) && !clock {
 		if s.renewed(ctx) {
 			res, err = fn(ctx, connect.NewRequest(msg))
 		}
+	}
+	if server, clock := clockRefusal(err); clock {
+		return nil, clockError(server, s.c.now(), err)
 	}
 	if err != nil {
 		return nil, mapErr(err)

@@ -61,7 +61,10 @@ type NonceFunc func(nonce []byte, until time.Time) (bool, error)
 var ErrNonceStore = errors.New("auth: nonce cache unavailable")
 
 // VerifyRequest checks a Symbolon-Proof header against the session key, the procedure, the token hash and the
-// body, then records the nonce with use. It returns ErrProof for every invalid, stale or replayed proof.
+// body, then its time against the window, then records the nonce with use. It returns ErrProof for every invalid or
+// replayed proof and ErrProofTime (which matches ErrProof) for a proof that is valid but outside the window. The
+// signature is checked before the time (SV-11), so only the holder of the session key can tell a clock problem from
+// any other refusal; a valid token alone reveals nothing more than before.
 func VerifyRequest(key *crypto.SessionPublicKey, header, procedure string, tokenHash, body []byte, now time.Time, use NonceFunc) error {
 	// Single-condition decisions (docs/engineering.md, testing standard 5): condition coverage implies MC/DC.
 	if header == "" {
@@ -84,15 +87,15 @@ func VerifyRequest(key *crypto.SessionPublicKey, header, procedure string, token
 	if h.Time > 1<<62 {
 		return ErrProof
 	}
-	t := time.Unix(int64(h.Time), 0) // #nosec G115 -- h.Time <= 2^62 fits
-	if t.Before(now.Add(-ProofMaxAge)) {
-		return ErrProof
-	}
-	if t.After(now.Add(ProofMaxSkew)) {
-		return ErrProof
-	}
 	if crypto.VerifySession(key, LabelRequest, proofMessage(procedure, tokenHash, h.Time, h.Nonce, body), h.Sig) != nil {
 		return ErrProof
+	}
+	t := time.Unix(int64(h.Time), 0) // #nosec G115 -- h.Time <= 2^62 fits
+	if t.Before(now.Add(-ProofMaxAge)) {
+		return ErrProofTime
+	}
+	if t.After(now.Add(ProofMaxSkew)) {
+		return ErrProofTime
 	}
 	fresh, err := use(h.Nonce, t.Add(ProofMaxAge+ProofMaxSkew))
 	if err != nil {

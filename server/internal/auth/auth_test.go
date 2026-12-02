@@ -98,7 +98,10 @@ func TestVerifyRequest(t *testing.T) {
 		{"huge time", header(proofHeader{Time: 1 << 63, Nonce: make([]byte, 16), Sig: sig})},
 		{"bad signature", header(proofHeader{Time: uint64(now.Unix()), Nonce: make([]byte, 16), Sig: []byte("x")})},
 	} {
-		if err := VerifyRequest(key.Public(), tc.header, "/p", TokenHash(raw), body, now, n.use); !errors.Is(err, ErrProof) {
+		// None of these verifies under the session key, so none may name the clock (SV-11): a stale time with a
+		// signature over another time is an invalid proof, not a clock problem.
+		if err := VerifyRequest(key.Public(), tc.header, "/p", TokenHash(raw), body, now, n.use); !errors.Is(err, ErrProof) ||
+			errors.Is(err, ErrProofTime) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}

@@ -943,6 +943,15 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   session presents an ID token whose `nonce` is `base64url(H(LABEL("idp-nonce") ‖ session_key))`; the server keeps
   only the expiry of the login per (account, authority, org) and treats sessions of that authority without an
   unexpired record as having no role in the org and its linked vaults. Access control only, like every rule here.
+- SV-11 (clock refusal): the server verifies a proof's signature before its time. A proof that verifies but whose
+  `time` lies outside the window of SV-6 is refused with `Unauthenticated` and the error detail
+  `ProofTimeRejected { server_time }` (the server's clock in Unix seconds, as its `Date` header says anyway); every
+  other refusal stays the generic `Unauthenticated` without detail, so a token without the session key learns
+  nothing about the clock. The client does not sign in again on this refusal (a new session would fail the same
+  way) and reports `client.ErrClock` with `server_time − local time` for display only: a malicious server can claim
+  any time, so the value is never used to sign a proof, to judge an expiry or to set a clock. Clients tell the user
+  to synchronise the device clock (NTP) and, if it is right, the operator. Both clocks must run within the window,
+  so operators and users run NTP (docs/betrieb.md).
 - SV-8 (properties): a stolen token is useless without the session key; a captured request is refused when replayed.
   Residual: the nonce store may be lost in a database crash (it is not durable), which reopens a replay window of at
   most 90 s for identical requests. Forging session signatures (Ed25519 only, SS-4) gives at most server-side access,

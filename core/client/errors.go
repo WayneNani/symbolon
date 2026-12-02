@@ -3,6 +3,7 @@ package client
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -39,7 +40,65 @@ const (
 	// ErrUnavailable: the server could not be reached or answered Unavailable (connection refused, DNS, TLS
 	// handshake timeout, a proxy without upstream). Machines may then use their cache (spec/07 MS-3).
 	ErrUnavailable Error = "client: server unavailable"
+	// ErrClock: the server refused a request only because the time of its proof lies outside its window (spec/05
+	// SV-11): this device's clock or the server's is off. Signing in again would not help, so the client does not.
+	// The error is a *ClockError with the difference the server claims.
+	ErrClock Error = "client: this device's clock differs from the server's"
 )
+
+// ClockError is ErrClock with the difference between the server's clock, as the server reports it, and this
+// device's clock when the refusal arrived. The value is only for display (SV-11): a malicious server can report any
+// time, so nothing else uses it: no proof is signed with it, no expiry is judged by it.
+type ClockError struct {
+	// Offset is the server's reported time minus this device's time, rounded to seconds: positive when the server
+	// is ahead of this device.
+	Offset time.Duration
+	err    error
+}
+
+// Error implements the error interface.
+func (e *ClockError) Error() string {
+	d, dir := e.Offset, "ahead of"
+	if d < 0 {
+		d, dir = -d, "behind"
+	}
+	return fmt.Sprintf("%s: the server reports a clock %s %s this device's (not verified; set this device's clock "+
+		"by NTP, never by the server)", ErrClock, d, dir)
+}
+
+// Is makes a ClockError match ErrClock.
+func (e *ClockError) Is(target error) bool { return target == ErrClock }
+
+// Unwrap returns the Connect error.
+func (e *ClockError) Unwrap() error { return e.err }
+
+// clockRefusal returns the server time of a refusal with the detail ProofTimeRejected (SV-11), only for the code
+// Unauthenticated, under which the server sends it.
+func clockRefusal(err error) (int64, bool) {
+	var ce *connect.Error
+	if !errors.As(err, &ce) {
+		return 0, false
+	}
+	if ce.Code() != connect.CodeUnauthenticated {
+		return 0, false
+	}
+	for _, d := range ce.Details() {
+		v, err := d.Value()
+		if err != nil {
+			continue
+		}
+		if r, ok := v.(*symbolonv1.ProofTimeRejected); ok {
+			return r.GetServerTime(), true
+		}
+	}
+	return 0, false
+}
+
+// clockError returns the ClockError of a refusal at the server's time server, judged against this device's time
+// now. A server time beyond what time.Duration can hold saturates (time.Time.Sub); it is only displayed.
+func clockError(server int64, now time.Time, err error) error {
+	return &ClockError{Offset: time.Unix(server, 0).Sub(now.Truncate(time.Second)), err: err}
+}
 
 // codes maps the Connect codes the server answers with (server/README.md) to the errors of this package and
 // core/sync.

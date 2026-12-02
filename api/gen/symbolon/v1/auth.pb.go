@@ -1377,6 +1377,54 @@ func (*SignOutResponse) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{24}
 }
 
+// ProofTimeRejected is the error detail of a request refused with Unauthenticated only because the time of its
+// request proof lies outside the server's window (spec/05 SV-11): the signature verified under the session key, so
+// only the holder of the session key learns this reason. server_time is the server's clock in Unix seconds when it
+// judged the proof. Clients show the difference to their own clock and never use the value otherwise.
+type ProofTimeRejected struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ServerTime    int64                  `protobuf:"varint,1,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProofTimeRejected) Reset() {
+	*x = ProofTimeRejected{}
+	mi := &file_symbolon_v1_auth_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProofTimeRejected) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProofTimeRejected) ProtoMessage() {}
+
+func (x *ProofTimeRejected) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_auth_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProofTimeRejected.ProtoReflect.Descriptor instead.
+func (*ProofTimeRejected) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ProofTimeRejected) GetServerTime() int64 {
+	if x != nil {
+		return x.ServerTime
+	}
+	return 0
+}
+
 var File_symbolon_v1_auth_proto protoreflect.FileDescriptor
 
 const file_symbolon_v1_auth_proto_rawDesc = "" +
@@ -1471,7 +1519,10 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\fauthority_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\vauthorityId\"\x19\n" +
 	"\x17RevokeAuthorityResponse\"\x10\n" +
 	"\x0eSignOutRequest\"\x11\n" +
-	"\x0fSignOutResponse*\xa1\x01\n" +
+	"\x0fSignOutResponse\"4\n" +
+	"\x11ProofTimeRejected\x12\x1f\n" +
+	"\vserver_time\x18\x01 \x01(\x03R\n" +
+	"serverTime*\xa1\x01\n" +
 	"\rAuthorityKind\x12\x1e\n" +
 	"\x1aAUTHORITY_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15AUTHORITY_KIND_DEVICE\x10\x01\x12\x1a\n" +
@@ -1512,7 +1563,7 @@ func file_symbolon_v1_auth_proto_rawDescGZIP() []byte {
 }
 
 var file_symbolon_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_symbolon_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_symbolon_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_symbolon_v1_auth_proto_goTypes = []any{
 	(AuthorityKind)(0),                         // 0: symbolon.v1.AuthorityKind
 	(*CreateAccountRequest)(nil),               // 1: symbolon.v1.CreateAccountRequest
@@ -1540,16 +1591,17 @@ var file_symbolon_v1_auth_proto_goTypes = []any{
 	(*RevokeAuthorityResponse)(nil),            // 23: symbolon.v1.RevokeAuthorityResponse
 	(*SignOutRequest)(nil),                     // 24: symbolon.v1.SignOutRequest
 	(*SignOutResponse)(nil),                    // 25: symbolon.v1.SignOutResponse
-	(*LogAppend)(nil),                          // 26: symbolon.v1.LogAppend
-	(*timestamppb.Timestamp)(nil),              // 27: google.protobuf.Timestamp
+	(*ProofTimeRejected)(nil),                  // 26: symbolon.v1.ProofTimeRejected
+	(*LogAppend)(nil),                          // 27: symbolon.v1.LogAppend
+	(*timestamppb.Timestamp)(nil),              // 28: google.protobuf.Timestamp
 }
 var file_symbolon_v1_auth_proto_depIdxs = []int32{
-	26, // 0: symbolon.v1.CreateAccountRequest.genesis:type_name -> symbolon.v1.LogAppend
-	27, // 1: symbolon.v1.CreateAccountResponse.expires_at:type_name -> google.protobuf.Timestamp
-	27, // 2: symbolon.v1.BeginAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
-	27, // 3: symbolon.v1.FinishAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	27, // 0: symbolon.v1.CreateAccountRequest.genesis:type_name -> symbolon.v1.LogAppend
+	28, // 1: symbolon.v1.CreateAccountResponse.expires_at:type_name -> google.protobuf.Timestamp
+	28, // 2: symbolon.v1.BeginAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	28, // 3: symbolon.v1.FinishAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
 	13, // 4: symbolon.v1.BeginWebAuthnLoginResponse.credentials:type_name -> symbolon.v1.WebAuthnCredentialRef
-	27, // 5: symbolon.v1.FinishWebAuthnLoginResponse.expires_at:type_name -> google.protobuf.Timestamp
+	28, // 5: symbolon.v1.FinishWebAuthnLoginResponse.expires_at:type_name -> google.protobuf.Timestamp
 	0,  // 6: symbolon.v1.RegisterAuthorityRequest.kind:type_name -> symbolon.v1.AuthorityKind
 	1,  // 7: symbolon.v1.AuthService.CreateAccount:input_type -> symbolon.v1.CreateAccountRequest
 	3,  // 8: symbolon.v1.AuthService.GetRelyingParty:input_type -> symbolon.v1.GetRelyingPartyRequest
@@ -1594,7 +1646,7 @@ func file_symbolon_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_auth_proto_rawDesc), len(file_symbolon_v1_auth_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   25,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

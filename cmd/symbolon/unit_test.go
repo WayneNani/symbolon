@@ -18,6 +18,7 @@ import (
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -193,6 +194,11 @@ func TestParsers(t *testing.T) {
 	}
 	if describe(machine.ErrExpired) == machine.ErrExpired.Error() {
 		t.Fatal("describe adds hints")
+	}
+	// A clock refusal (spec/05 SV-11) says what to do and keeps the difference the server reports.
+	if d := describe(&client.ClockError{Offset: -2 * time.Minute}); !strings.HasPrefix(d, "this device's clock") ||
+		!strings.Contains(d, "NTP") || !strings.Contains(d, "2m0s behind this device's") {
+		t.Fatalf("clock hint: %q", d)
 	}
 }
 

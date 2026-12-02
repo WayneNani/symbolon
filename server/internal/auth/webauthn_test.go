@@ -209,7 +209,7 @@ func TestWebAuthnCeremonies(t *testing.T) {
 }
 
 // TestProofWindowBoundaries: a proof exactly ProofMaxAge old or ProofMaxSkew ahead is accepted, one second
-// beyond either edge is not.
+// beyond either edge is refused as ErrProofTime (SV-11), which still matches ErrProof.
 func TestProofWindowBoundaries(t *testing.T) {
 	key := crypto.GenerateSessionKey()
 	raw := must(ParseToken(must2(NewToken())))
@@ -234,6 +234,9 @@ func TestProofWindowBoundaries(t *testing.T) {
 		err := VerifyRequest(key.Public(), header, "/p", TokenHash(raw), body, now, n.use)
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: %v", tc.name, err)
+		}
+		if !tc.ok && (!errors.Is(err, ErrProofTime) || !errors.Is(err, ErrProof)) {
+			t.Errorf("%s: %v, want the clock refusal", tc.name, err)
 		}
 	}
 }

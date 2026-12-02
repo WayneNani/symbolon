@@ -263,3 +263,11 @@ message RevokeAuthorityResponse {}
 message SignOutRequest {}
 
 message SignOutResponse {}
+
+// ProofTimeRejected is the error detail of a request refused with Unauthenticated only because the time of its
+// request proof lies outside the server's window (spec/05 SV-11): the signature verified under the session key, so
+// only the holder of the session key learns this reason. server_time is the server's clock in Unix seconds when it
+// judged the proof. Clients show the difference to their own clock and never use the value otherwise.
+message ProofTimeRejected {
+  int64 server_time = 1;
+}

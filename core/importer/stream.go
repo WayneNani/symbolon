@@ -329,8 +329,9 @@ func (s *streamReader) data(size uint64) ([]byte, error) {
 // SkipInvalid is the code of an item the parent rejected (IE-9).
 const SkipInvalid = "invalid item (outside the item schema or limits)"
 
-// Validate checks an item plaintext from a worker (IE-9): a canonical plaintext of a known type within the item
-// schema and limits, without attachment references, trash marker or password time (the writer sets those), whose
+// Validate checks an item plaintext from a worker (IE-9): a canonical plaintext of a known type other than agent
+// within the item schema and limits, without a tag of the CLI's own records, attachment references, trash marker or
+// password time (the writer sets those), whose
 // attachments have names and media types within the limits, an ssh-key item whose key loads (09 SA-3, SA-5), and
 // a passkey whose private key is a supported PKCS#8 key. A file item arrives as a note without fields (file) and
 // needs at least one attachment. It returns the plaintext and "" or a skip code; the plaintext is never nil, so
@@ -370,6 +371,12 @@ func validatePlain(p *items.Plain, atts []Attachment) string {
 	if !p.Supported() {
 		return SkipInvalid
 	}
+	if p.Type == items.TypeAgent {
+		return SkipAgent
+	}
+	if reserved(p.Tags) {
+		return SkipReserved
+	}
 	if p.IsTombstone() {
 		return SkipInvalid
 	}
@@ -384,6 +391,11 @@ func validatePlain(p *items.Plain, atts []Attachment) string {
 	}
 	if !attachmentsOK(p, atts) {
 		return SkipAttachment
+	}
+	if p.Type == items.TypeFile {
+		if len(atts) == 0 {
+			return SkipInvalid // a file is its attachments (Validate's fileOK checks the same for the stream)
+		}
 	}
 	if p.Passkey != nil {
 		if crypto.CheckPasskeyKey(p.Passkey.PrivateKey) != nil {

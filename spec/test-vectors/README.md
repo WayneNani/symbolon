@@ -39,6 +39,7 @@ implementation of them would need the file first.
 | `request-link.json` | Request link (18 §3–§6): fragments, key schedule, terms, form, pin, HPKE suite 1 with a fixed ephemeral key, payload; checked by `core/requestlink` and by the page | pin mismatch, terms of another request, stripped password flag, changed blob, wrong password, malformed fragments, small-order key, wrong payload count | 3 |
 | `webpush.json` | WebPush message encryption (RFC 8291, aes128gcm) of the push ping (17 NT-4): the RFC 8291 example and the ping under fixed keys; checked by `core/crypto` and the Android app (`WebPushTest`) | modified tag or salt, wrong auth secret, idlen other than 65, record larger than rs, truncated record, sender key off the curve | 3 |
 | `idp.json` | IdP policy (24 IP-6, IP-12): nonce bound to a session key, subject binding, PKCE S256 challenge (RFC 7636 appendix B); checked by `core/oidc` | – (the token checks are table tests of `core/oidc`) | 4 |
+| `export.json` | Encrypted client export (05 EX-3): key from the export code, associated data of a chunk, a one-chunk file opened to its JSON; checked by `core/importer` TestExportVectors (multi-chunk files, 1 MiB per chunk, are covered by TestExportContainerRoundTrip and TestOpenExportTampered) | wrong code, changed `created` in the header, only chunk sealed as not last (truncation), first chunk with index 1, frame appended after the last chunk, trailing byte, header only, other kind, unknown header key, header frame above 1 KiB, chunk frame above 1 MiB plus overhead, version 1 | 3 |
 
 Format:
 

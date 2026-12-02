@@ -24,10 +24,11 @@ const (
 	FormatCSV       = "csv"
 	FormatCXF       = "cxf"
 	FormatPPK       = "ppk"
+	FormatSymbolon  = "symbolon"
 )
 
 // Formats lists the formats Parse reads.
-var Formats = []string{FormatKDBX, Format1PUX, FormatBitwarden, FormatCSV, FormatCXF, FormatPPK}
+var Formats = []string{FormatKDBX, Format1PUX, FormatBitwarden, FormatCSV, FormatCXF, FormatPPK, FormatSymbolon}
 
 // Limits of the input (IE-8).
 const (
@@ -241,11 +242,12 @@ var parsers = map[string]func([]byte, *Options, *Result) error{
 	FormatCSV:       parseCSV,
 	FormatCXF:       parseCXF,
 	FormatPPK:       parsePPK,
+	FormatSymbolon:  parseSymbolon,
 }
 
 // Detect guesses the format from the first DetectSize bytes of a file (IE-2): KDBX by its signature, PPK by its
-// first line, zip as 1pux, JSON by its keys (CXF: "exporterRpId", Bitwarden: "encrypted" or "items"), anything
-// else as CSV.
+// first line, zip as 1pux, the encrypted Symbolon export by its header frame, JSON by its keys (Symbolon export:
+// "format": "symbolon-export" first, CXF: "exporterRpId", anything else Bitwarden), anything else as CSV.
 func Detect(data []byte) string {
 	head := data[:min(len(data), DetectSize)]
 	if bytes.HasPrefix(head, kdbxSignature) {
@@ -257,9 +259,15 @@ func Detect(data []byte) string {
 	if bytes.HasPrefix(head, []byte("PK\x03\x04")) {
 		return Format1PUX
 	}
-	trimmed := bytes.TrimLeft(head, " \t\r\n\ufeff")
+	if isContainer(head) {
+		return FormatSymbolon
+	}
+	trimmed := trimJSON(head)
 	if !bytes.HasPrefix(trimmed, []byte("{")) {
 		return FormatCSV
+	}
+	if symJSONStart.Match(trimmed) {
+		return FormatSymbolon
 	}
 	if bytes.Contains(head, []byte(`"exporterRpId"`)) {
 		return FormatCXF

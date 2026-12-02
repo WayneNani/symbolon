@@ -190,3 +190,39 @@ func mustEncode(t *testing.T, p *items.Plain) []byte {
 	}
 	return b
 }
+
+// FuzzSymbolon fuzzes the plaintext document of the own export (IE-23).
+func FuzzSymbolon(f *testing.F) {
+	f.Add(sampleDoc(f))
+	f.Add(docWith(f, "shared", "team", rev(items.TypeLogin, "x", func(r *SymRevision) {
+		r.TOTP = &SymTOTP{Secret: "GEZDGNBV"}
+		r.Passkey = &SymPasskey{CredentialID: "AQ", RPID: "example.org", UserHandle: "AQ", PrivateKey: "AQ"}
+		r.Tags = []string{"symbolon:vault"}
+	})))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		r, err := Parse(FormatSymbolon, data, fuzzOpts(nil))
+		checkResult(t, r, err)
+	})
+}
+
+// FuzzExportContainer fuzzes the encrypted container (EX-3): opening never panics, fails only with the errors of
+// the package and accepts nothing but what the code's key sealed.
+func FuzzExportContainer(f *testing.F) {
+	doc := sampleDoc(f)
+	f.Add(seal(f, doc, 64))
+	f.Add(joinFrames(header(f, exportHeader{V: 2, Kind: ExportKind, Created: 1700000000}),
+		sealRaw(f, 1700000000, 0, false, make([]byte, 16)), sealRaw(f, 1700000000, 1, true, []byte("{}"))))
+	code := []byte(codeText(f, testCode))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var out bytes.Buffer
+		err := OpenExport(bytes.NewReader(data), testCode, &out)
+		if err != nil {
+			var e Error
+			if !errors.As(err, &e) {
+				t.Fatalf("untyped error %v", err)
+			}
+		}
+		r, err := Parse(FormatSymbolon, data, fuzzOpts(code))
+		checkResult(t, r, err)
+	})
+}

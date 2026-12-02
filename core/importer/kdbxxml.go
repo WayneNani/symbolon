@@ -477,8 +477,13 @@ func (w *kdbxWalk) passkey(b *builder, en *kdbxEntry) {
 		UserName: clean(user), PrivateKey: der})
 }
 
-// addAttachment adds an attachment unless it exceeds the limits (IE-8), which is reported.
+// addAttachment adds an attachment with the media type its name suggests (addAttachmentAs).
 func addAttachment(r *Result, b *builder, name string, data []byte) {
+	addAttachmentAs(r, b, name, mediaType(name), data)
+}
+
+// addAttachmentAs adds an attachment unless it exceeds the limits (IE-8), which is reported.
+func addAttachmentAs(r *Result, b *builder, name, mt string, data []byte) {
 	if !items.AllowsKey(b.p.Type, "attachments") {
 		r.partial(b.p.Title, SkipAttachment)
 		return
@@ -500,7 +505,7 @@ func addAttachment(r *Result, b *builder, name string, data []byte) {
 		return
 	}
 	r.attBytes += len(data)
-	b.atts = append(b.atts, Attachment{Name: name, MediaType: mediaType(name), Data: data})
+	b.atts = append(b.atts, Attachment{Name: name, MediaType: mt, Data: data})
 }
 
 // xmlKeyFile reads a KeePass XML key file; ok is false when the file is not one (it is then hashed).

@@ -3,6 +3,7 @@ package account
 import (
 	"bytes"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -185,4 +186,72 @@ func recoveryKid(t *testing.T, d *Device, i int) crypto.Kid {
 	w := &world{t: t}
 	a, _ := d.Log().Authority(w.recoveryID(d, i))
 	return a.Kid()
+}
+
+// TestRecoverySetSignedLater (05 §7, OI-75): a client shows the codes of a RecoverySet before anything is signed,
+// checks the typed-back code with Contains and signs the same set afterwards; the codes it showed recover the
+// account. CheckRecoveryCodes refuses what ReplaceRecoveryCodesWith would refuse and signs nothing; a wiped set
+// shows no codes and is not signed.
+func TestRecoverySetSignedLater(t *testing.T) {
+	w, d := newWorld(t)
+	s := NewRecoverySet()
+	codes := s.Codes()
+	if len(codes) != RecoverySetSize || codes[0] == codes[1] {
+		t.Fatalf("codes %v", codes)
+	}
+	if !s.Contains(codes[2]) || !s.Contains(strings.ToLower(codes[7])) {
+		t.Fatal("a shown code is not contained")
+	}
+	if s.Contains("not a code") || s.Contains(freshCode(t)) {
+		t.Fatal("a foreign text is contained")
+	}
+	n := d.Log().Len()
+	ok(t, d.CheckRecoveryCodes(nil)) // no old code: no rotation, no personal vault needed
+	if d.Log().Len() != n {
+		t.Fatal("the check signed")
+	}
+	out, removed, err := d.ReplaceRecoveryCodesWith(s, nil)
+	ok(t, err)
+	w.store(out)
+	if removed != nil || len(activeRecovery(d)) != RecoverySetSize {
+		t.Fatalf("removed %v", removed)
+	}
+	r, _, err := Recover(w.account, RecoveryParams{Served: w.served(), Envelopes: w.envs, Code: codes[4]}, opts("new"))
+	ok(t, err)
+	if !bytes.Equal(r.AK(), d.AK()) {
+		t.Fatal("a shown code does not open the AK")
+	}
+	// With old codes the check needs the personal vault, as the rotation does.
+	is(t, d.CheckRecoveryCodes(nil), ErrPersonalVault)
+	ok(t, d.CheckRecoveryCodes(w.personal()))
+	next := NewRecoverySet()
+	next.Wipe()
+	if len(next.Codes()) != 0 || next.Contains(codes[0]) {
+		t.Fatal("a wiped set still has codes")
+	}
+	_, _, err = d.ReplaceRecoveryCodesWith(next, w.personal())
+	is(t, err, ErrState)
+	if d.Log().Len() != n+RecoverySetSize {
+		t.Fatal("a wiped set was signed")
+	}
+	// The gates of ReplaceRecoveryCodes: a recovering device, the limit (TestReplaceRecoveryCodesGates/Limit).
+	is(t, r.CheckRecoveryCodes(w.personal()), logs.ErrUnconfirmed)
+	ok(t, r.ConfirmByHistory(r.Log().Head()))
+	is(t, r.CheckRecoveryCodes(w.personal()), ErrState)
+	_, _, err = r.ReplaceRecoveryCodesWith(NewRecoverySet(), w.personal())
+	is(t, err, ErrState)
+	for range 6 {
+		_, out, err := d.AddRecoveryCodes()
+		ok(t, err)
+		w.store(out)
+	}
+	is(t, d.CheckRecoveryCodes(w.personal()), ErrAuthorityLimit)
+}
+
+// freshCode returns the text form of a fresh code (one that no set contains).
+func freshCode(t *testing.T) string {
+	t.Helper()
+	c, err := crypto.FormatCode(crypto.GenerateCode())
+	ok(t, err)
+	return c
 }

@@ -404,7 +404,11 @@ held the member's TKs. Grants and rotations always use the member's current iden
   and while a recovery is in progress (step 9 first). As at account creation, the user prints the sheet with the
   account's RP ID (RC-K2) and types one code back before anything is uploaded (CD-1…CD-4); the removed codes are
   revoked at the server after the upload (RV-5). Implemented in `account.Device.ReplaceRecoveryCodes`
-  (`account.ErrAuthorityLimit`) and `symbolon recovery-codes new`.
+  (`account.ErrAuthorityLimit`) and `symbolon recovery-codes new`. A client that shows the codes before it signs
+  (the desktop app, whose dialog may stay open while other calls run) generates an unsigned `account.RecoverySet`,
+  checks first that it could be signed now (`CheckRecoveryCodes`), and signs it with `ReplaceRecoveryCodesWith` only
+  after a code was typed back; the codes leave the client's core once, three wrong codes, a cancel or the lock wipe
+  the set, and nothing reaches the disk before the signing.
 - **Remove a login-only credential:** `remove-credential`, no rotation (AL-8).
 - **Raise the minimum format version:** `set-min-version` after a forced migration (R6).
 

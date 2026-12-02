@@ -1,6 +1,8 @@
 package account
 
 import (
+	"crypto/subtle"
+
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 )
@@ -207,21 +209,87 @@ func (d *Device) AddRecoveryCodes() ([]string, *Output, error) {
 	return codes, out, nil
 }
 
-// ReplaceRecoveryCodes creates a new recovery-code set and retires the old codes (05 §7, RC-K1): 8× add-authority
-// (a new set), then remove-authority for every active recovery authority of earlier sets (AL-4) and a rotation
-// (reason "scheduled": the old codes were not used, but AL-4 requires it; AL-6 seals the new AK to the new codes as
-// well). Without an active old code it only adds the set (as AddRecoveryCodes, no rotation). It returns the code texts
-// for the sheet (RC-K2) and the removed authorities (to revoke at the server, RV-5).
-//
-// Before it signs anything it refuses a device with a recovery in progress (ErrState: CompleteRecovery first), a
-// set that would exceed the active-authority limit while old and new codes are both active (ErrAuthorityLimit,
-// AL-2) and, when it rotates, a personal vault log that is not ready (ErrPersonalVault, as Rotate).
+// RecoverySet is a recovery-code set that nothing has signed yet (05 §7, RC-K1): fresh codes and authority ids.
+// A client that shows the codes before it signs (the desktop app: the user types one back first, CD-1…CD-4) keeps
+// a RecoverySet until the confirmation and signs it with ReplaceRecoveryCodesWith; until then it exists nowhere
+// else. Wipe drops the codes.
+type RecoverySet struct {
+	set   logs.ID
+	ids   []logs.ID
+	codes []crypto.Secret
+}
+
+// NewRecoverySet generates a recovery-code set of RecoverySetSize fresh codes.
+func NewRecoverySet() *RecoverySet {
+	s := &RecoverySet{set: logs.NewID()}
+	for range RecoverySetSize {
+		s.ids = append(s.ids, logs.NewID())
+		s.codes = append(s.codes, crypto.GenerateCode())
+	}
+	return s
+}
+
+// Codes returns the text forms of the codes for the sheet (RC-K2); none after Wipe.
+func (s *RecoverySet) Codes() []string {
+	out := make([]string, 0, len(s.codes))
+	for _, c := range s.codes {
+		out = append(out, must(crypto.FormatCode(c))) // GenerateCode makes formattable codes
+	}
+	return out
+}
+
+// Contains reports whether typed is the text form of one of the codes (CD-3: the user typed one back); the
+// comparison is constant-time per code, and a text that does not parse is not contained.
+func (s *RecoverySet) Contains(typed string) bool {
+	got, err := crypto.ParseCode(typed)
+	if err != nil {
+		return false
+	}
+	defer got.Wipe()
+	found := false
+	for _, c := range s.codes {
+		if subtle.ConstantTimeCompare(got, c) == 1 {
+			found = true
+		}
+	}
+	return found
+}
+
+// Wipe overwrites the codes; the set cannot be signed afterwards.
+func (s *RecoverySet) Wipe() {
+	for _, c := range s.codes {
+		c.Wipe()
+	}
+	s.codes = nil
+}
+
+// ReplaceRecoveryCodes creates a new recovery-code set and retires the old codes (ReplaceRecoveryCodesWith with
+// NewRecoverySet). It returns the code texts for the sheet (RC-K2) and the removed authorities (to revoke at the
+// server, RV-5).
 func (d *Device) ReplaceRecoveryCodes(personal *logs.VaultLog) ([]string, *Output, []logs.ID, error) {
-	if err := d.writableNoPending(); err != nil {
+	set := NewRecoverySet()
+	out, removed, err := d.ReplaceRecoveryCodesWith(set, personal)
+	if err != nil {
 		return nil, nil, nil, err
 	}
+	return set.Codes(), out, removed, nil
+}
+
+// CheckRecoveryCodes reports whether ReplaceRecoveryCodesWith would sign a new set now: it runs the same checks
+// and signs nothing. A client that shows the codes before it signs calls it first, so that it does not show codes
+// that cannot be stored.
+func (d *Device) CheckRecoveryCodes(personal *logs.VaultLog) error {
+	_, err := d.replaceable(personal)
+	return err
+}
+
+// replaceable checks that the device may replace its recovery codes and returns the active codes to remove.
+func (d *Device) replaceable(personal *logs.VaultLog) ([]logs.ID, error) {
+	if err := d.writableNoPending(); err != nil {
+		return nil, err
+	}
 	if d.recovery != nil {
-		return nil, nil, nil, ErrState
+		return nil, ErrState
 	}
 	var old []logs.ID
 	active := 0
@@ -235,16 +303,36 @@ func (d *Device) ReplaceRecoveryCodes(personal *logs.VaultLog) ([]string, *Outpu
 		}
 	}
 	if active+RecoverySetSize > logs.MaxActiveAuthorities {
-		return nil, nil, nil, ErrAuthorityLimit
+		return nil, ErrAuthorityLimit
 	}
 	if len(old) == 0 {
-		codes, recs := d.newRecoverySet()
-		return codes, must(d.addAuthorities(recs)), nil, nil // checked above: room for the set
+		return nil, nil
 	}
-	if err := checkPersonal(d.log, personal, 0); err != nil {
-		return nil, nil, nil, err
+	return old, checkPersonal(d.log, personal, 0)
+}
+
+// ReplaceRecoveryCodesWith signs the recovery-code set s and retires the old codes (05 §7, RC-K1): 8×
+// add-authority (a new set), then remove-authority for every active recovery authority of earlier sets (AL-4) and a
+// rotation (reason "scheduled": the old codes were not used, but AL-4 requires it; AL-6 seals the new AK to the new
+// codes as well). Without an active old code it only adds the set (as AddRecoveryCodes, no rotation). It returns
+// the removed authorities (to revoke at the server, RV-5).
+//
+// Before it signs anything it refuses a wiped set (ErrState), a device with a recovery in progress (ErrState:
+// CompleteRecovery first), a set that would exceed the active-authority limit while old and new codes are both
+// active (ErrAuthorityLimit, AL-2) and, when it rotates, a personal vault log that is not ready (ErrPersonalVault,
+// as Rotate).
+func (d *Device) ReplaceRecoveryCodesWith(s *RecoverySet, personal *logs.VaultLog) (*Output, []logs.ID, error) {
+	if len(s.codes) != RecoverySetSize {
+		return nil, nil, ErrState
 	}
-	codes, recs := d.newRecoverySet()
+	old, err := d.replaceable(personal)
+	if err != nil {
+		return nil, nil, err
+	}
+	recs := d.recoveryRecords(s)
+	if len(old) == 0 {
+		return must(d.addAuthorities(recs)), nil, nil // checked above: room for the set
+	}
 	b := newBuilder(d.log, d.opts.now())
 	envs := d.addRecords(b, recs)
 	for _, id := range old {
@@ -252,28 +340,32 @@ func (d *Device) ReplaceRecoveryCodes(personal *logs.VaultLog) ([]string, *Outpu
 	}
 	out := must(d.rotate(b, logs.ReasonScheduled, personal)) // checked above: room for the set, old codes active
 	out.Envelopes = append(envs, out.Envelopes...)
-	return codes, out, old, nil
+	return out, old, nil
 }
 
-// newRecoverySet derives a fresh set of RecoverySetSize recovery authorities (RC-K1) with binding tags and names
-// under the current AK, and returns the code texts.
+// newRecoverySet derives a fresh set of RecoverySetSize recovery authorities and returns the code texts.
 func (d *Device) newRecoverySet() ([]string, []logs.AuthorityRecord) {
+	s := NewRecoverySet()
+	return s.Codes(), d.recoveryRecords(s)
+}
+
+// recoveryRecords derives the recovery authorities of a set (RC-K1) with binding tags and names under the current
+// AK.
+func (d *Device) recoveryRecords(s *RecoverySet) []logs.AuthorityRecord {
 	l := d.log
-	set := logs.NewID()
-	codes := make([]string, 0, RecoverySetSize)
 	recs := make([]logs.AuthorityRecord, 0, RecoverySetSize)
-	for i := range uint64(RecoverySetSize) {
-		code, id := crypto.GenerateCode(), logs.NewID()
+	for i, code := range s.codes {
+		id := s.ids[i]
 		keys := must(crypto.DeriveAuthorityKeys(code, id[:]))
 		bind := BindTag(code, l.Account(), l.GenesisHash(), id, logs.AuthorityRecovery)
-		idx := i
+		idx := uint64(i) //nolint:gosec // G115: i < RecoverySetSize
 		recs = append(recs, logs.AuthorityRecord{
 			ID: id, Kind: logs.AuthorityRecovery, Bundle: logs.KeyOf(keys.Bundle()),
-			Name: encryptName(d.ak, l.Account(), id, l.Epoch().Epoch, "recovery code"), Bind: &bind, Set: &set, Index: &idx,
+			Name: encryptName(d.ak, l.Account(), id, l.Epoch().Epoch, "recovery code"), Bind: &bind, Set: &s.set,
+			Index: &idx,
 		})
-		codes = append(codes, must(crypto.FormatCode(code)))
 	}
-	return codes, recs
+	return recs
 }
 
 // addAuthorities appends add-authority entries signed by the device and seals an AK envelope to each new authority.

@@ -204,7 +204,10 @@ func (s *session) presentIdP(ctx context.Context, run *idpRun, token string) (bo
 		if _, err := run.conn.PresentIdPAssertion(ctx, run.org, token); err != nil {
 			return false, err
 		}
-		if !run.admin || *view.Policy == run.policy {
+		if !run.admin {
+			return true, nil
+		}
+		if *view.Policy == run.policy {
 			return true, nil
 		}
 	}

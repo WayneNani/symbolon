@@ -47,6 +47,10 @@ func TestReleaseSelfDemoted(t *testing.T) {
 	if !slices.Equal(r.Accounts(), []logs.ID{acct(bob)}) {
 		t.Fatalf("accounts %v", r.Accounts())
 	}
+	// The replayed log is usable up to the waiting set-role: bob is still an owner there.
+	if role, _ := r.Log.RoleAt(acct(bob), r.Log.Head()); role != logs.OrgOwner || r.Log.Head().Seq >= r.Head.Seq {
+		t.Fatalf("replayed log: bob %s, head %v", role, r.Log.Head())
+	}
 	// bob, a member, cannot release himself: refused before anything is sent.
 	rb, err := bob.e.Releasable(w.ctx, org)
 	ok(t, err)

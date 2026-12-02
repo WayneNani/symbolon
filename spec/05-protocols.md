@@ -590,8 +590,10 @@ Phase-2 details:
   role to member or removed itself before, or it manages a group) appends nothing there; the org log waits for an
   anchor it may not append. An owner or admin releases it: `Engine.Releasable` replays the served log as
   `AnchorOrg` does (pin, AN-2 check of the own superseded identities, high-water mark) and lists the objects that
-  wait for an account that cannot anchor (position, type, account); the CLI shows them (`org release <org>`, also
-  named in the hint of a command that finds the log waiting) and asks; `Engine.ReleaseOrg` appends
+  wait for an account that cannot anchor (position, type, account) together with the replayed log (`Release.Log`,
+  whose usable head gives the roles while `SyncOrg` reports the pending anchor); the CLI shows them (`org release
+  <org>`, also named in the hint of a command that finds the log waiting) and the desktop app's admin view lists the
+  stuck org with them, and both ask; `Engine.ReleaseOrg` appends
   `anchor {release: [id]}` only on the position shown (another one is `sync.ErrConflict`: show it again), validated
   on a scratch copy (RV-4). The released account then completes its own re-anchoring of the org's vaults (RV-2a).
   Vault logs follow the same rule (03 AN-4), but no client signs a vault-log entry that ends its own admin right

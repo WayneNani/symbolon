@@ -14,6 +14,10 @@ import (
 type Release struct {
 	Head    logs.LogRef
 	Objects []WaitingObject
+	// Log is the served org log as replayed for the release, with the waiting objects: a client that shows the
+	// release (the desktop app's admin view) reads roles and members from it while SyncOrg reports
+	// logs.ErrAnchorPending.
+	Log *logs.OrgLog
 }
 
 // WaitingObject is an object of an org log that waits for the anchor of an account (AN-1): its position, the account
@@ -84,7 +88,7 @@ func (e *Engine) ReleaseOrg(ctx context.Context, d *account.Device, org ID, show
 // releaseOf lists the objects of a replayed, non-empty org log that a release accepts, by position.
 func releaseOf(o *logs.OrgLog) Release {
 	last, _ := o.Entry(o.Len() - 1)
-	out := Release{Head: last.Ref()}
+	out := Release{Head: last.Ref(), Log: o}
 	for _, wt := range o.Waiting() {
 		en, _ := o.Entry(wt.Seq)
 		out.Objects = append(out.Objects, WaitingObject{Waiting: wt, Type: en.Type})

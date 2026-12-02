@@ -142,6 +142,9 @@ func TestResumeOrgAnchors(t *testing.T) {
 		t.Fatalf("org after the anchor: %v", err)
 	}
 	s.ResumeOrgAnchors(w.ctx) // nothing waits any more
+	if s.ownAnchorPending(w.ctx, logs.LogID{Kind: logs.KindOrg, ID: w.org}) {
+		t.Fatal("the anchored log still waits for the own anchor")
+	}
 	if len(w.notices) != 0 {
 		t.Fatalf("notices %v", w.notices)
 	}

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
@@ -182,11 +183,11 @@ func TestOfflineCopy(t *testing.T) {
 	if _, err := r.GetBlobs(w.ctx, unknown, nil); !errors.Is(err, ErrOffline) {
 		t.Fatalf("unknown blobs: %v", err)
 	}
-	if _, err := r.GetEnvelopes(w.ctx, []byte("wrap/none"), 0); !errors.Is(err, ErrOffline) {
-		t.Fatalf("unknown envelopes: %v", err)
+	if es, err := r.GetEnvelopes(w.ctx, []byte("wrap/none"), 0); err != nil || len(es) != 0 {
+		t.Fatalf("unknown envelopes: %v %v", es, err)
 	}
-	if _, err := r.GetVaultEnvelopes(w.ctx, unknown, 0); !errors.Is(err, ErrOffline) {
-		t.Fatalf("unknown vault envelopes: %v", err)
+	if es, err := r.GetVaultEnvelopes(w.ctx, unknown, 0); err != nil || len(es) != 0 {
+		t.Fatalf("unknown vault envelopes: %v %v", es, err)
 	}
 	if hs, err := r.GetHeads(w.ctx, w.personal(), 1<<40); err != nil || len(hs) != 0 {
 		t.Fatalf("heads after the accepted one: %v %v", hs, err)
@@ -547,5 +548,109 @@ func TestRecorder(t *testing.T) {
 	c.rec.addBlob(id, sync.BlobData{Rev: 2, Bytes: []byte("x")})
 	if c.rec.blobs[id][items.Hash(crypto.Hash([]byte("x")))].Rev != 2 {
 		t.Fatal("blob")
+	}
+}
+
+// TestOfflineCopyOwnWrites: a vault this device creates and writes joins the copy from its own uploads (entries,
+// keyring wrap, head, blob), without a sync; a session that synced everything needs no stored copy.
+func TestOfflineCopyOwnWrites(t *testing.T) {
+	w := newWorld(t)
+	c := w.online(nil)
+	rt := c.Transport(w.tr)
+	must(t, syncAll(t, w, w.eng, rt, w.secrets, w.shared))
+	for _, o := range []logs.ID{w.org, w.bobOrg} {
+		_, err := w.eng.SyncOrg(w.ctx, o)
+		must(t, err)
+	}
+	v, err := w.eng.CreateVault(w.ctx, w.d, logs.VaultSecrets, nil)
+	must(t, err)
+	w.put(v, "eigen")
+	c.Flush()
+	if c.seeded {
+		t.Fatal("a complete session read the stored copy")
+	}
+	e, r := w.offline()
+	must(t, syncAll(t, w, e, r, v))
+	if got := titles(t, e, v); !slices.Equal(got, []string{"eigen"}) {
+		t.Fatalf("own vault offline: %v", got)
+	}
+	// Envelopes after a cursor beyond them: none.
+	if es, err := r.GetEnvelopes(w.ctx, []byte(sync.WrapRecipient(account.BlobKeyring)), 1<<40); err != nil ||
+		len(es) != 0 {
+		t.Fatalf("envelopes after the cursor: %v %v", es, err)
+	}
+	// The store passes other files and failures on.
+	st := &store{Store: sync.NewMemStore()}
+	cs := c.Store(st)
+	must(t, cs.Save("other", []byte{1}))
+	st.failSave = errInjected
+	if err := cs.Save(sync.StateFile, []byte{1}); !errors.Is(err, errInjected) {
+		t.Fatalf("save: %v", err)
+	}
+}
+
+// TestPrune: the chain is found among several candidates in any order; positions without a mark are skipped; a
+// head or blob the recording lacks makes the copy incomplete; a seed adds the vault list only where none was
+// recorded.
+func TestPrune(t *testing.T) {
+	w := newWorld(t)
+	vl := logs.LogID{Kind: logs.KindVault, ID: w.secrets}
+	raw, err := w.tr.GetLog(w.ctx, vl, 0)
+	must(t, err)
+	rec := newRecording()
+	last, err := logs.Decode(raw[len(raw)-1])
+	must(t, err)
+	junk, err := logs.Decode(raw[len(raw)-1])
+	must(t, err)
+	junk.Prev = &logs.Hash{1} // another entry at the mark's position
+	if junk.Hash() == last.Hash() {
+		t.Fatal("junk")
+	}
+	rec.marks[vl] = last.Seq
+	rec.addEntry(vl, junk.Encode()) // a wrong candidate first
+	for _, b := range raw {
+		rec.addEntry(vl, b)
+	}
+	if chain, ok := rec.chain(vl, last.Ref()); !ok || len(chain) != len(raw) {
+		t.Fatal("chain among candidates")
+	}
+	if len(logMarks(&sync.ClientState{})) != 0 {
+		t.Fatal("a mark without a hash")
+	}
+	st := w.eng.State()
+	_, _, complete := newRecording().prune(st)
+	if complete {
+		t.Fatal("an empty recording is complete")
+	}
+	// The head is recorded, but under another hash, or without its blobs.
+	heads, err := w.tr.GetHeads(w.ctx, w.secrets, 0)
+	must(t, err)
+	rec = newRecording()
+	for _, h := range heads {
+		rec.addHead(w.secrets, h)
+	}
+	for _, hs := range st.Heads {
+		if hs.Vault != w.secrets {
+			continue
+		}
+		f, dg := &offlineFile{}, &offlineDigest{}
+		if rec.pruneHead(f, dg, hs) {
+			t.Fatal("complete without blobs")
+		}
+		other := hs
+		other.Hash[0] ^= 1
+		if rec.pruneHead(f, dg, other) {
+			t.Fatal("complete with another head")
+		}
+	}
+	rec = newRecording()
+	rec.seed(&offlineFile{})
+	if rec.hasVaults {
+		t.Fatal("vault list from a copy without one")
+	}
+	rec.seed(&offlineFile{HasVaults: true, Vaults: []offlineMember{{ID: w.shared}}})
+	rec.seed(&offlineFile{HasVaults: true})
+	if !rec.hasVaults || len(rec.vaults) != 1 {
+		t.Fatalf("vault list %+v", rec.vaults)
 	}
 }

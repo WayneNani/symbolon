@@ -11,8 +11,9 @@ import (
 )
 
 // Replay serves an offline copy to an engine (07 CS-18): the reads answer from the copy, every other call fails with
-// ErrOffline, so the engine that runs over it writes nothing to a server. A log, vault, envelope tag or vault list the
-// copy does not hold is ErrOffline as well: the engine treats it like an unreachable server for that object.
+// ErrOffline, so the engine that runs over it writes nothing to a server. A log, vault or vault list the copy does
+// not hold is ErrOffline as well, which the engine treats like an unreachable server for that object; an envelope
+// key the copy lacks has no envelopes.
 type Replay struct {
 	f *offlineFile
 }
@@ -33,12 +34,14 @@ func (r *Replay) head(vault logs.ID) (*offlineHead, bool) {
 	return &r.f.Heads[i], true
 }
 
-func envelopesOf(list []offlineEnvelopes, key []byte, after uint64) ([]sync.Envelope, error) {
+// envelopesOf returns the copied envelopes of a key; a key the copy lacks has none (envelopes only add keys: one
+// that is missing leaves an object unreadable, as a server that withholds it).
+func envelopesOf(list []offlineEnvelopes, key []byte, after uint64) []sync.Envelope {
 	i := slices.IndexFunc(list, func(e offlineEnvelopes) bool { return bytes.Equal(e.Key, key) })
 	if i < 0 {
-		return nil, ErrOffline
+		return []sync.Envelope{}
 	}
-	return servedEnvelopes(list[i].Envelopes, after), nil
+	return servedEnvelopes(list[i].Envelopes, after)
 }
 
 // GetLog implements sync.Transport: the copied entries from seq from on.
@@ -90,12 +93,12 @@ func (r *Replay) GetBlobs(_ context.Context, vault logs.ID, refs []sync.BlobRef)
 
 // GetEnvelopes implements sync.Transport.
 func (r *Replay) GetEnvelopes(_ context.Context, recipient []byte, after uint64) ([]sync.Envelope, error) {
-	return envelopesOf(r.f.Envelopes, recipient, after)
+	return envelopesOf(r.f.Envelopes, recipient, after), nil
 }
 
 // GetVaultEnvelopes implements sync.Transport.
 func (r *Replay) GetVaultEnvelopes(_ context.Context, vault logs.ID, after uint64) ([]sync.Envelope, error) {
-	return envelopesOf(r.f.VaultEnvelopes, vault[:], after)
+	return envelopesOf(r.f.VaultEnvelopes, vault[:], after), nil
 }
 
 // ListVaults implements sync.Transport.

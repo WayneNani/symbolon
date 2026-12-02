@@ -26,14 +26,34 @@ type Alert struct {
 	Vault string
 	// Detail is the alarm kind, the number of conflicts, a request's reason or an error code.
 	Detail string
-	// Changes are the entry types of an account change, in log order.
-	Changes *StringList
+	// Changes are the entries of an account change, in log order.
+	Changes *ChangeList
 	// At and Until are RFC 3339 times, "" when unknown.
 	At    string
 	Until string
 	// Decision resolves the alert ("accept" or "acknowledge"); "" for a condition that ends with its cause.
 	Decision string
 }
+
+// Change is an entry of an account change.
+type Change struct {
+	// Type is the entry type ("add-authority", "remove-authority", "rotate", "add-credential", "set-min-version",
+	// "resolve-fork").
+	Type string
+	// Kind is the kind of the authority an entry adds or removes ("device", "passkey", "recovery", "emergency"), ""
+	// for other entries; Subject names it.
+	Kind    string
+	Subject string
+}
+
+// ChangeList is a list of account changes.
+type ChangeList struct{ v []Change }
+
+// Len returns the number of changes.
+func (l *ChangeList) Len() int { return len(l.v) }
+
+// Get returns change i, nil if i is out of range.
+func (l *ChangeList) Get(i int) *Change { return get(l.v, i) }
 
 // AlertList is a list of alerts.
 type AlertList struct{ v []Alert }
@@ -52,12 +72,12 @@ func (x *App) Alerts() (*AlertList, error) {
 	}
 	out := make([]Alert, 0, len(as))
 	for _, a := range as {
-		types := make([]string, 0, len(a.Changes))
+		changes := make([]Change, 0, len(a.Changes))
 		for _, c := range a.Changes {
-			types = append(types, c.Type)
+			changes = append(changes, Change{Type: c.Type, Kind: c.Kind, Subject: c.Subject})
 		}
 		out = append(out, Alert{ID: a.ID, Kind: a.Kind, Severity: a.Severity, Name: a.Name, Vault: deref(a.Vault),
-			Detail: a.Detail, Changes: stringList(types), At: deref(a.At), Until: deref(a.Until),
+			Detail: a.Detail, Changes: &ChangeList{v: changes}, At: deref(a.At), Until: deref(a.Until),
 			Decision: deref(a.Decision)})
 	}
 	return &AlertList{v: out}, nil
@@ -73,20 +93,44 @@ type Transparency struct {
 	Size      int64
 	Witnessed int64
 	Threshold int
-	// Witnesses are the configured witnesses' kids; Stale counts those without a co-signature for 24 hours.
-	Witnesses *StringList
+	// Witnesses are the configured witnesses; Stale counts those without a co-signature for 24 hours.
+	Witnesses *WitnessList
 	Stale     int
-	// Alarm is the kind of the alarm that stands, "" without one; AlarmAccount names the account it concerns.
+	// Alarm is the kind of the alarm that stands, "" without one; AlarmAccount names the account it concerns,
+	// AlarmSize is the view's tree size and AlarmOther the other size involved.
 	Alarm        string
 	AlarmAccount string
-	// Conflicts counts the conflicts not acknowledged yet.
-	Conflicts int
-	OwnStale  bool
+	AlarmSize    int64
+	AlarmOther   int64
+	// Conflicts counts the conflicts not acknowledged yet, AllConflicts every conflict kept as evidence.
+	Conflicts    int
+	AllConflicts int
+	OwnStale     bool
 	// Own is "exact", "unwitnessed", "contradicted" or "unknown".
 	Own string
 	// Problem is the code of the last scan's failure other than an alarm, "" after a clean scan.
 	Problem string
 }
+
+// Witness is a configured witness and its newest verified co-signature.
+type Witness struct {
+	// Kid is the witness's key id, 64 hex digits.
+	Kid string
+	// Size is the tree size of the newest co-signature, At its RFC 3339 time ("" without one).
+	Size int64
+	At   string
+	// Stale: no co-signature for 24 hours (20 TL-9).
+	Stale bool
+}
+
+// WitnessList is a list of witnesses.
+type WitnessList struct{ v []Witness }
+
+// Len returns the number of witnesses.
+func (l *WitnessList) Len() int { return len(l.v) }
+
+// Get returns witness i, nil if i is out of range.
+func (l *WitnessList) Get(i int) *Witness { return get(l.v, i) }
 
 // Transparency scans the transparency log and returns its status.
 func (x *App) Transparency() (*Transparency, error) {
@@ -100,17 +144,19 @@ func (x *App) Transparency() (*Transparency, error) {
 func transparency(v vaultapp.TransparencyView) *Transparency {
 	t := &Transparency{On: v.On, Size: int64(v.Size), Witnessed: int64(v.Witnessed), Threshold: v.Threshold, //nolint:gosec // G115: tree sizes are bounded (tlog)
 		OwnStale: v.OwnStale, Own: v.Own, Problem: deref(v.Problem)}
-	kids := make([]string, 0, len(v.Witnesses))
+	ws := make([]Witness, 0, len(v.Witnesses))
 	for _, w := range v.Witnesses {
-		kids = append(kids, w.Kid)
+		ws = append(ws, Witness{Kid: w.Kid, Size: int64(w.Size), At: deref(w.At), Stale: w.Stale}) //nolint:gosec // G115: tree sizes are bounded (tlog)
 		if w.Stale {
 			t.Stale++
 		}
 	}
-	t.Witnesses = stringList(kids)
-	if v.Alarm != nil {
-		t.Alarm, t.AlarmAccount = v.Alarm.Kind, v.Alarm.Account
+	t.Witnesses = &WitnessList{v: ws}
+	if a := v.Alarm; a != nil {
+		t.Alarm, t.AlarmAccount = a.Kind, a.Account
+		t.AlarmSize, t.AlarmOther = int64(a.Size), int64(a.Other) //nolint:gosec // G115: as above
 	}
+	t.AllConflicts = len(v.Conflicts)
 	for _, c := range v.Conflicts {
 		if !c.Acknowledged {
 			t.Conflicts++

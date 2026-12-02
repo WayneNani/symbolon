@@ -19,23 +19,38 @@ func (*AlertList).Len() (int)
 func (*App).Alerts() (*AlertList, error)
 func (*App).AutofillCandidates(string, string) (*CandidateList, error)
 func (*App).AutofillLogin(string, string, string) (*Login, error)
+func (*App).AutofillSave(string, string, string, string, string, string) (string, error)
+func (*App).AutofillUpdate(string, string, string, string) (error)
 func (*App).AwaitPairing() (error)
 func (*App).CancelPairing() (error)
 func (*App).CopyField(string, string) (int, error)
 func (*App).CopyTotpCode(string) (int, error)
+func (*App).CreateItem(string, *ItemDraft) (string, error)
+func (*App).Diff(string, int64, int64) (*DiffList, error)
+func (*App).GeneratePassword() (string, error)
+func (*App).History(string) (*History, error)
 func (*App).Item(string) (*Item, error)
 func (*App).ListItems(string, string, string, string) (*ItemList, error)
+func (*App).ListTrash() (*TrashList, error)
 func (*App).Lock() ()
 func (*App).LockState() (string)
+func (*App).MoveToTrash(string) (error)
 func (*App).OpenURL(string, int) (error)
 func (*App).Overview() (*Overview, error)
+func (*App).PurgeItem(string) (error)
 func (*App).PushConfig() (*PushConfig, error)
 func (*App).PushReceived() (error)
 func (*App).RegisterPush(string, []byte, []byte) (error)
 func (*App).ResolveAlert(string, string) (error)
+func (*App).RestoreItem(string) (error)
+func (*App).RestoreVersion(string, int64) (error)
+func (*App).RevealDiffValue(string, int64, int64, string, bool) (string, error)
 func (*App).RevealField(string, string) (string, error)
+func (*App).SecurityReport() (*SecurityReport, error)
 func (*App).SetFavorite(string, bool) (error)
+func (*App).SetSettings(int, int) (error)
 func (*App).SetWitnesses(string, int) (error)
+func (*App).Settings() (*Settings, error)
 func (*App).Setup() (*Setup, error)
 func (*App).StartPairing(string, string, string) (string, error)
 func (*App).SyncNow() (*SyncStatus, error)
@@ -44,16 +59,37 @@ func (*App).TotpCode(string) (*TotpCode, error)
 func (*App).Transparency() (*Transparency, error)
 func (*App).Unlock() (error)
 func (*App).UnregisterPush() (error)
+func (*App).UpdateItem(string, *ItemDraft) (error)
 func (*CandidateList).Get(int) (*Candidate)
 func (*CandidateList).Len() (int)
+func (*ChangeList).Get(int) (*Change)
+func (*ChangeList).Len() (int)
+func (*DeviceList).Get(int) (*Device)
+func (*DeviceList).Len() (int)
+func (*DiffList).Get(int) (*DiffEntry)
+func (*DiffList).Len() (int)
 func (*FieldList).Get(int) (*Field)
 func (*FieldList).Len() (int)
+func (*FindingList).Get(int) (*Finding)
+func (*FindingList).Len() (int)
+func (*ItemDraft).AddField(string, string, string) ()
+func (*ItemDraft).AddTag(string) ()
+func (*ItemDraft).AddURL(string) ()
+func (*ItemDraft).KeepField(string, string, string) ()
+func (*ItemDraft).SetTotpSecret(string) ()
 func (*ItemList).Get(int) (*ItemSummary)
 func (*ItemList).Len() (int)
 func (*StringList).Get(int) (string)
 func (*StringList).Len() (int)
+func (*TrashList).Get(int) (*TrashedItem)
+func (*TrashList).Len() (int)
 func (*VaultList).Get(int) (*Vault)
 func (*VaultList).Len() (int)
+func (*VersionList).Get(int) (*Version)
+func (*VersionList).Len() (int)
+func (*WitnessList).Get(int) (*Witness)
+func (*WitnessList).Len() (int)
+func NewItemDraft(string, string, string) (*ItemDraft)
 func Open(string, KeyStore, Clipboard, URLOpener, LockListener) (*App, error)
 interface Clipboard.GetText() (string, error)
 interface Clipboard.SetSensitiveText(string) (error)
@@ -64,23 +100,41 @@ interface KeyStore.Kind() (string)
 interface KeyStore.Load(string) ([]byte, error)
 interface LockListener.LockChanged(string) ()
 interface URLOpener.OpenURL(string) (error)
-type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *StringList; At string; Until string; Decision string}
+type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *ChangeList; At string; Until string; Decision string}
 type AlertList struct {}
 type App struct {}
 type Candidate struct {ItemID string; Title string; Username string}
 type CandidateList struct {}
+type Change struct {Type string; Kind string; Subject string}
+type ChangeList struct {}
+type Device struct {ID string; Name string; Kind string; KeyStorage string; Current bool}
+type DeviceList struct {}
+type DiffEntry struct {ID string; Path string; FieldKind string; Label string; Kind string; Secret bool; Old string; New string}
+type DiffList struct {}
 type Field struct {ID string; Kind string; Label string; Concealed bool; Value string}
 type FieldList struct {}
+type Finding struct {ItemID string; VaultID string; Title string; Category string; Detail int64}
+type FindingList struct {}
+type History struct {Versions *VersionList; Withheld bool}
 type Item struct {ID string; VaultID string; Type string; Title string; URLs *StringList; Fields *FieldList; Notes string; Tags *StringList; HasTotp bool; TotpIssuer string; TotpAccount string; PasskeyRPID string; Favorite bool; Versions int64; ModifiedBy string}
+type ItemDraft struct {}
 type ItemList struct {}
 type ItemSummary struct {ID string; VaultID string; Type string; Title string; Subtitle string; Badges *StringList; Favorite bool; CopyFieldID string}
 type Login struct {Username string; Password string}
 type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList; Alerts int; Alarm bool}
 type PushConfig struct {Enabled bool; Origins string; Subscribed bool}
+type SecurityReport struct {Exposed int; Reused int; Weak int; Old int; TotpCapable int; PasskeyCapable int; BreachStatus string; BreachChecked int; BreachTotal int; RecoveryRemaining int; RecoveryTotal int; Findings *FindingList; Devices *DeviceList}
+type Settings struct {IdleLockMinutes int; ClipboardSeconds int}
 type Setup struct {Kind string; KeyStore string; Code string}
 type StringList struct {}
 type SyncStatus struct {State string; LastSync string; Problem string; Device string; FailedVaults int; MaintenancePending bool; LocalCopy bool}
 type TotpCode struct {Code string; Period int64; ValidUntil int64}
-type Transparency struct {On bool; Size int64; Witnessed int64; Threshold int; Witnesses *StringList; Stale int; Alarm string; AlarmAccount string; Conflicts int; OwnStale bool; Own string; Problem string}
+type Transparency struct {On bool; Size int64; Witnessed int64; Threshold int; Witnesses *WitnessList; Stale int; Alarm string; AlarmAccount string; AlarmSize int64; AlarmOther int64; Conflicts int; AllConflicts int; OwnStale bool; Own string; Problem string}
+type TrashList struct {}
+type TrashedItem struct {ID string; VaultID string; Type string; Title string; TrashedAt string; PurgeAt string; Writable bool}
 type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool}
 type VaultList struct {}
+type Version struct {Rev int64; By string; Change string; ChangedPaths *StringList; Current bool}
+type VersionList struct {}
+type Witness struct {Kid string; Size int64; At string; Stale bool}
+type WitnessList struct {}

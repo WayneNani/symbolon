@@ -26,7 +26,9 @@ func TestAlertsAndTransparency(t *testing.T) {
 			change = a
 		}
 	}
-	if change == nil || change.Changes.Len() != 8 || change.Decision != "acknowledge" || change.At == "" {
+	if change == nil || change.Changes.Len() != 8 || change.Decision != "acknowledge" || change.At == "" ||
+		change.Changes.Get(0).Type != "add-authority" || change.Changes.Get(0).Kind != "recovery" ||
+		change.Changes.Get(8) != nil {
 		t.Fatalf("alerts %+v", change)
 	}
 	o, err := p.app.Overview()
@@ -41,7 +43,7 @@ func TestAlertsAndTransparency(t *testing.T) {
 	must(t, p.app.SetWitnesses(" "+kid+"\n", 1))
 	tr, err := p.app.Transparency()
 	must(t, err)
-	if !tr.On || tr.Size == 0 || tr.Threshold != 1 || tr.Witnesses.Len() != 1 || tr.Witnesses.Get(0) != kid ||
+	if !tr.On || tr.Size == 0 || tr.Threshold != 1 || tr.Witnesses.Len() != 1 || tr.Witnesses.Get(0).Kid != kid ||
 		tr.Stale != 1 || tr.Own != "unwitnessed" || tr.Alarm != "" || tr.Conflicts != 0 || tr.Problem != "" {
 		t.Fatalf("transparency %+v", tr)
 	}
@@ -57,11 +59,14 @@ func TestAlertsAndTransparency(t *testing.T) {
 
 // TestTransparencyAlarm: an alarm, conflicts and fresh witnesses cross the bridge.
 func TestTransparencyAlarm(t *testing.T) {
+	at := "2026-01-01T00:00:00Z"
 	tr := transparency(vaultapp.TransparencyView{On: true, Size: 9, Threshold: 1,
-		Witnesses: []vaultapp.WitnessView{{Kid: "ab"}, {Kid: "cd", Stale: true}},
-		Alarm:     &vaultapp.TransparencyAlarm{Kind: "conflict", Account: "bob"},
+		Witnesses: []vaultapp.WitnessView{{Kid: "ab", Size: 7, At: &at}, {Kid: "cd", Stale: true}},
+		Alarm:     &vaultapp.TransparencyAlarm{Kind: "conflict", Account: "bob", Size: 9, Other: 4},
 		Conflicts: []vaultapp.ConflictView{{Acknowledged: true}, {}}, Own: "contradicted"})
-	if tr.Alarm != "conflict" || tr.AlarmAccount != "bob" || tr.Conflicts != 1 || tr.Stale != 1 || tr.Witnesses.Len() != 2 {
+	if tr.Alarm != "conflict" || tr.AlarmAccount != "bob" || tr.AlarmSize != 9 || tr.AlarmOther != 4 || tr.Conflicts != 1 ||
+		tr.AllConflicts != 2 || tr.Stale != 1 || tr.Witnesses.Len() != 2 || !tr.Witnesses.Get(1).Stale ||
+		tr.Witnesses.Get(0).At != "2026-01-01T00:00:00Z" || tr.Witnesses.Get(0).Size != 7 {
 		t.Fatalf("transparency %+v", tr)
 	}
 }

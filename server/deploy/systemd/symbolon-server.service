@@ -35,6 +35,11 @@ Environment=SYMBOLON_ORIGIN=https://vault.example.org
 #Environment=SYMBOLON_RP_ID=passkey.example.org
 Environment=SYMBOLON_LISTEN_ADDR=127.0.0.1:8080
 Environment=SYMBOLON_TRUSTED_PROXIES=127.0.0.1/32
+# Optional notifications (spec/17, docs/betrieb.md); the push server's address also needs an IPAddressAllow= line.
+#Environment=SYMBOLON_PUSH_ORIGINS=https://ntfy.example.org
+# Push server behind an internal CA (NT-21): its CA bundle, for the push client only.
+#LoadCredential=push-ca.crt:/etc/symbolon/push-ca.crt
+#Environment=SYMBOLON_PUSH_CA=%d/push-ca.crt
 
 # Identity: transient unprivileged user, own user namespace, no capabilities, no privilege gain
 DynamicUser=yes

@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -358,5 +362,59 @@ func TestAttachmentQuotaConfig(t *testing.T) {
 		if tc.ok && c.quota != tc.want {
 			t.Errorf("%q/%q: %+v", tc.vault, tc.account, c.quota)
 		}
+	}
+}
+
+// TestPushRoots: SYMBOLON_PUSH_CA (spec/17 NT-21) is optional, needs push origins, a readable file and only PEM
+// certificates; loadConfig hands the pool to the push client.
+func TestPushRoots(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	defer srv.Close()
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	files := map[string][]byte{"/ca.pem": cert, "/junk.pem": []byte("junk")}
+	read := func(p string) ([]byte, error) {
+		if b, ok := files[p]; ok {
+			return b, nil
+		}
+		return nil, errors.New("no such file")
+	}
+	origins := []string{"https://ntfy.example.org"}
+	if pool, err := pushRoots("", origins, read); pool != nil || err != nil {
+		t.Errorf("unset: %v %v", pool, err)
+	}
+	if pool, err := pushRoots("/ca.pem", origins, read); pool == nil || err != nil {
+		t.Errorf("bundle: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		path    string
+		origins []string
+		want    string
+	}{
+		"without origins": {"/ca.pem", nil, "needs SYMBOLON_PUSH_ORIGINS"},
+		"missing file":    {"/nope.pem", origins, "no such file"},
+		"no certificate":  {"/junk.pem", origins, "PEM certificates"},
+	} {
+		if _, err := pushRoots(tc.path, tc.origins, read); err == nil || !strings.Contains(err.Error(), tc.want) ||
+			!strings.HasPrefix(err.Error(), "SYMBOLON_PUSH_CA") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ca.pem"), cert, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org",
+		"SYMBOLON_PUSH_ORIGINS": "https://ntfy.example.org", "SYMBOLON_PUSH_CA": filepath.Join(dir, "ca.pem")}
+	if c, err := loadConfig(env(base)); err != nil || c.pushRoots == nil {
+		t.Errorf("config with bundle: %v", err)
+	}
+	base["SYMBOLON_PUSH_ORIGINS"] = ""
+	if _, err := loadConfig(env(base)); err == nil {
+		t.Error("bundle without origins accepted")
+	}
+	if c, err := loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x",
+		"SYMBOLON_ORIGIN": "https://vault.example.org"})); err != nil || c.pushRoots != nil {
+		t.Errorf("default: %v", err)
 	}
 }

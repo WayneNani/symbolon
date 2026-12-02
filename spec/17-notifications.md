@@ -118,12 +118,12 @@ therefore never cause another ping by itself (`TestRule_NT_PingOnlySyncs`).
 - NT-16 (bounds): the notifier claims at most as many pending pings as its bounded queue has room for (64), sends
   with a small number of workers (4), each request with a 10 s timeout and a response body read of at most 4 KiB.
   Several server instances may run notifiers: a claim takes rows that no other claim holds (`skip locked`).
-- NT-17 (outbound HTTP): only `POST` to a validated endpoint (NT-8), TLS with the system roots (TLS 1.2 or newer),
-  no proxy from the environment, no redirects, no cookies, no credentials. At connect time the resolved address
-  must not be loopback, private (RFC 1918, RFC 4193), link-local, CGNAT, unspecified, multicast, broadcast,
-  documentation, benchmarking or reserved space (also IPv4-mapped), unless the operator explicitly allows private
-  addresses (a self-hosted ntfy in the LAN, §8). This holds even for a listed origin, so a DNS change cannot point
-  the server at an internal service.
+- NT-17 (outbound HTTP): only `POST` to a validated endpoint (NT-8), TLS with the system roots or the operator's
+  bundle (NT-21; TLS 1.2 or newer), no proxy from the environment, no redirects, no cookies, no credentials. At
+  connect time the resolved address must not be loopback, private (RFC 1918, RFC 4193), link-local, CGNAT,
+  unspecified, multicast, broadcast, documentation, benchmarking or reserved space (also IPv4-mapped), unless the
+  operator explicitly allows private addresses (a self-hosted ntfy in the LAN, §8). This holds even for a listed
+  origin, so a DNS change cannot point the server at an internal service.
 - NT-18 (database): subscriptions are readable by the runtime role only without their endpoint and keys (columns
   marked sensitive); endpoint and keys leave the database only through the notifier's claim, which is allowed only
   in a transaction without an account or machine identity. Registration, removal and the delivery bookkeeping go
@@ -150,6 +150,14 @@ timing pattern of the subscribed devices. Topic rotation (NT-10) limits linking 
   push service. Enabling push gives the otherwise egress-free server (konzept §10) outbound HTTPS to exactly these
   origins; the firewall should allow nothing else. `SYMBOLON_PUSH_ALLOW_PRIVATE=true` permits private addresses for a
   push server in the LAN (NT-17). `D` and `I` are fixed in this version.
+- NT-21 (own CA): `SYMBOLON_PUSH_CA` names a PEM bundle that replaces the system roots **for the push client only**
+  (a self-hosted push server behind an internal CA; the server image trusts only public CAs). The bundle must hold
+  only certificates, at least one, and needs `SYMBOLON_PUSH_ORIGINS`; otherwise the server does not start. Unset, the
+  push client uses the system roots (NT-17). Nothing else changes: the origin list, the address check of NT-17 and
+  the other outbound rules apply unchanged, and no other connection of the server (Postgres has its own
+  `sslrootcert`) uses the bundle. Trusting a CA is the operator's decision about the operator's own outbound
+  traffic; a CA that misissues can at worst read or drop pings, which are constant and encrypted to the device
+  (NT-4, §7: the same as a malicious push service).
 - The operator's ntfy should require authentication for subscribing to topics other than UnifiedPush topics, and
   allow anonymous publishing only to `up*` topics (ntfy's UnifiedPush setup); a self-hosted ntfy keeps the timing
   metadata in the operator's own hands.

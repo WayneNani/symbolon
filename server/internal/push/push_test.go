@@ -84,12 +84,12 @@ func TestDialRefusesPrivate(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
-	c := NewClient(false)
+	c := NewClient(false, nil)
 	_, err := c.Get("http://localhost:" + u.Port())
 	if !errors.Is(err, ErrAddress) {
 		t.Fatalf("localhost: %v", err)
 	}
-	res, err := NewClient(true).Get(srv.URL)
+	res, err := NewClient(true, nil).Get(srv.URL)
 	if err != nil {
 		t.Fatalf("allowed private: %v", err)
 	}
@@ -208,11 +208,10 @@ func newPushServer(t *testing.T) *pushServer {
 	return p
 }
 
-// client trusts the test server's certificate and allows its loopback address.
+// client trusts the test server's certificate (as an operator's SYMBOLON_PUSH_CA, NT-21) and allows its loopback
+// address.
 func (p *pushServer) client() *http.Client {
-	c := NewClient(true)
-	c.Transport.(*http.Transport).TLSClientConfig.RootCAs = p.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
-	return c
+	return NewClient(true, p.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs)
 }
 
 func (p *pushServer) origin() string { return p.URL }

@@ -61,7 +61,8 @@ sign-in signature), `SYMBOLON_LISTEN_ADDR` (default `127.0.0.1:8080`, TLS termin
 (`android:apk-key-hash:…`), `SYMBOLON_TRUSTED_PROXIES` (CIDRs whose `X-Forwarded-For` is honoured),
 `SYMBOLON_PUSH_ORIGINS` (push origins for content-free notifications, spec/17; unset: none, and the server makes
 no outbound connection), `SYMBOLON_PUSH_ALLOW_PRIVATE` (`true` lets the notifier reach a push server at a
-private address, e.g. ntfy behind the same reverse proxy; docs/betrieb.md),
+private address, e.g. ntfy behind the same reverse proxy; docs/betrieb.md), `SYMBOLON_PUSH_CA` (PEM bundle that
+replaces the system roots for the push client only, a push server behind an internal CA; spec/17 NT-21),
 `SYMBOLON_SHARE_DIR` (built pages; enables share links), `SYMBOLON_REQUEST_LINKS=on` (enables request links,
 needs `SYMBOLON_SHARE_DIR`; default off), `SYMBOLON_MAIL_CONFIRM=on` (links with email confirmation and the code
 requests, spec/18 §10; needs `SYMBOLON_SHARE_DIR` and the separate `symbolon-mailer`; default off),

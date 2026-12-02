@@ -406,7 +406,13 @@ Verbindungsaufbau keine privaten, Loopback- oder Link-Local-Adressen (Schutz vor
 
 Empfohlen ist ein eigener ntfy hinter demselben Caddy. Dann braucht der Server weiterhin keinen Weg ins Internet:
 im Quadlet des Servers `AddHost=ntfy.example.org:10.89.250.1` (Caddy im internen Netz) und
-`SYMBOLON_PUSH_ALLOW_PRIVATE=true` setzen (nur dann sind private Adressen erlaubt). ntfy so einrichten, dass
+`SYMBOLON_PUSH_ALLOW_PRIVATE=true` setzen (nur dann sind private Adressen erlaubt). Hat der ntfy ein Zertifikat
+einer **internen CA**, scheitert der Versand, denn das Image vertraut nur öffentlichen CAs. Dann die CA als
+Podman-Secret anlegen (`podman secret create symbolon-push-ca /pfad/interne-ca.crt`), im Quadlet einhängen und
+`SYMBOLON_PUSH_CA=/run/secrets/push-ca.crt` setzen (Zeilen im Unit-File auskommentiert; Variante B:
+`LoadCredential=push-ca.crt:…` und `SYMBOLON_PUSH_CA=%d/push-ca.crt`). Die Datei darf nur Zertifikate enthalten und
+ersetzt die öffentlichen Wurzeln **nur für den Push-Client**; ohne `SYMBOLON_PUSH_ORIGINS` oder mit etwas anderem als
+Zertifikaten startet der Server nicht. Das Log zeigt `notifications enabled … own_ca=true` (spec/17 NT-21). ntfy so einrichten, dass
 anonymes Veröffentlichen nur auf `up*`-Themen geht (UnifiedPush) und Abonnieren sonst eine Anmeldung braucht. Ein
 öffentlicher Dienst (z. B. `ntfy.sh`) geht auch, braucht aber ein zweites Netz mit Ausgang, das die Firewall auf
 diesen Dienst beschränkt; er sieht dann, **wann** auf einem Konto etwas passiert (Zeitpunkte, keine Inhalte,

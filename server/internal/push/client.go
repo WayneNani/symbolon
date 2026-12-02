@@ -2,10 +2,13 @@ package push
 
 import (
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -76,14 +79,51 @@ func control(allowPrivate bool) func(network, address string, _ syscall.RawConn)
 	}
 }
 
-// NewClient returns the notifier's HTTP client (NT-17): TLS 1.2 or newer with the system roots, no proxy from the
-// environment, no redirects, no cookies, a 10 s limit per request and, unless allowPrivate, only public addresses.
-func NewClient(allowPrivate bool) *http.Client {
+// ErrRoots is a CA bundle for the push client (SYMBOLON_PUSH_CA) that is not only PEM certificates.
+var ErrRoots = errors.New("push: the CA bundle must hold only PEM certificates, at least one")
+
+// ParseRoots reads the operator's CA bundle for the push client (NT-21): PEM blocks of type CERTIFICATE only, at
+// least one, each a valid certificate. Anything else (a private key in the file by mistake, trailing junk) is
+// refused, so the server never starts with a bundle that trusts less or other than the operator meant. Errors name
+// no content of the file.
+func ParseRoots(b []byte) (*x509.CertPool, error) {
+	pool := x509.NewCertPool()
+	n := 0
+	for {
+		var block *pem.Block
+		block, b = pem.Decode(b)
+		if block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			return nil, ErrRoots
+		}
+		c, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, ErrRoots
+		}
+		pool.AddCert(c)
+		n++
+	}
+	if n == 0 {
+		return nil, ErrRoots
+	}
+	if len(strings.TrimSpace(string(b))) != 0 {
+		return nil, ErrRoots
+	}
+	return pool, nil
+}
+
+// NewClient returns the notifier's HTTP client (NT-17): TLS 1.2 or newer, no proxy from the environment, no
+// redirects, no cookies, a 10 s limit per request and, unless allowPrivate, only public addresses. roots is the
+// operator's CA bundle (SYMBOLON_PUSH_CA, NT-21) and replaces the system roots for this client only; nil means the
+// system roots.
+func NewClient(allowPrivate bool, roots *x509.CertPool) *http.Client {
 	d := &net.Dialer{Timeout: dialTimeout, Control: control(allowPrivate)}
 	tr := &http.Transport{
 		Proxy:                 nil,
 		DialContext:           d.DialContext,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 		ForceAttemptHTTP2:     true,
 		TLSHandshakeTimeout:   dialTimeout,
 		ResponseHeaderTimeout: requestTimeout,

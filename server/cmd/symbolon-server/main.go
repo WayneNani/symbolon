@@ -37,6 +37,9 @@
 //	                            (spec/17 NT-19); enables the notifier and the only outbound traffic of the server.
 //	                            Unset: no notifications
 //	SYMBOLON_PUSH_ALLOW_PRIVATE "true" lets the notifier reach private addresses (a push server in the LAN, NT-17)
+//	SYMBOLON_PUSH_CA            PEM file with the CA certificates the notifier trusts instead of the system roots (a
+//	                            push server behind an internal CA, NT-21); only for the push client; needs
+//	                            SYMBOLON_PUSH_ORIGINS. Unset: the system roots of the image
 //	SYMBOLON_WITNESSES          kids (64 hex digits each, comma separated, at most 8) of the transparency witnesses
 //	                            whose co-signatures the server keeps and relays (spec/20 TL-14). Unset: none
 //	SYMBOLON_IDP_ISSUERS        path of the IdP issuer file (spec/24 IP-13): the OpenID Connect issuers whose ID
@@ -46,6 +49,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -160,6 +164,7 @@ type config struct {
 	quota      store.Quota
 	push       []string
 	pushLAN    bool
+	pushRoots  *x509.CertPool
 	witnesses  []crypto.Kid
 	idp        api.IdPIssuers
 }
@@ -212,6 +217,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.push, err = push.ParseOrigins(getenv("SYMBOLON_PUSH_ORIGINS")); err != nil {
 		return c, fmt.Errorf("SYMBOLON_PUSH_ORIGINS: %w", err)
 	}
+	if c.pushRoots, err = pushRoots(getenv("SYMBOLON_PUSH_CA"), c.push, readFile); err != nil {
+		return c, err
+	}
 	if c.witnesses, err = witnesses(getenv("SYMBOLON_WITNESSES")); err != nil {
 		return c, err
 	}
@@ -221,8 +229,28 @@ func loadConfig(getenv func(string) string) (config, error) {
 	return c, nil
 }
 
-// readFile reads the issuer file and the key-set files (a variable for the tests).
+// readFile reads the issuer file, the key-set files and the push CA bundle (a variable for the tests).
 var readFile = os.ReadFile
+
+// pushRoots reads SYMBOLON_PUSH_CA: the CA bundle of the push client (spec/17 NT-21); unset means the system roots.
+// It needs push origins: a bundle without them would do nothing, which is a configuration mistake.
+func pushRoots(path string, origins []string, read func(string) ([]byte, error)) (*x509.CertPool, error) {
+	if path == "" {
+		return nil, nil
+	}
+	if len(origins) == 0 {
+		return nil, errors.New("SYMBOLON_PUSH_CA needs SYMBOLON_PUSH_ORIGINS")
+	}
+	b, err := read(path)
+	if err != nil {
+		return nil, fmt.Errorf("SYMBOLON_PUSH_CA: %w", err)
+	}
+	pool, err := push.ParseRoots(b)
+	if err != nil {
+		return nil, fmt.Errorf("SYMBOLON_PUSH_CA: %w", err)
+	}
+	return pool, nil
+}
 
 // idpIssuers reads SYMBOLON_IDP_ISSUERS: the path of the issuer file (spec/24 IP-13); unset means no issuer.
 func idpIssuers(path string, read func(string) ([]byte, error)) (api.IdPIssuers, error) {
@@ -353,9 +381,10 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 	if len(cfg.push) > 0 {
 		tick := time.NewTicker(pushTick)
 		defer tick.Stop()
-		n := push.New(push.Config{Store: st, Client: push.NewClient(cfg.pushLAN), Origins: cfg.push, Log: log})
+		n := push.New(push.Config{Store: st, Client: push.NewClient(cfg.pushLAN, cfg.pushRoots), Origins: cfg.push, Log: log})
 		go n.Run(ctx, tick.C)
-		log.InfoContext(ctx, "notifications enabled", "origins", strings.Join(cfg.push, ", "), "private", cfg.pushLAN)
+		log.InfoContext(ctx, "notifications enabled", "origins", strings.Join(cfg.push, ", "), "private", cfg.pushLAN,
+			"own_ca", cfg.pushRoots != nil)
 	}
 
 	if len(cfg.witnesses) > 0 {

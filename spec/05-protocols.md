@@ -1007,4 +1007,4 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
 Devices that opted in receive a content-free ping when an object they can read is written; the ping only triggers
 the normal sync. Triggers, payload, subscriptions (`PushService`: register and unregister per device authority),
 delivery with coalescing, rate limits and SSRF protection, and the analysis of what the server and the push service
-learn are specified in [17-notifications.md](17-notifications.md) (NT-1…NT-20).
+learn are specified in [17-notifications.md](17-notifications.md) (NT-1…NT-21).

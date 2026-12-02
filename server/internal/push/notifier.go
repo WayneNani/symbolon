@@ -46,7 +46,7 @@ type Store interface {
 // Config configures a Notifier. Zero values mean the defaults.
 type Config struct {
 	Store   Store
-	Client  *http.Client // nil: NewClient(false)
+	Client  *http.Client // nil: NewClient(false, nil)
 	Origins []string     // allowed push origins; endpoints outside them are dropped (an operator may remove one)
 	Delay   time.Duration
 	// Interval is the minimum time between two pings to one subscription and the deferral of a 429 without a
@@ -63,7 +63,7 @@ type Notifier struct{ cfg Config }
 // New returns a notifier over cfg.
 func New(cfg Config) *Notifier {
 	if cfg.Client == nil {
-		cfg.Client = NewClient(false)
+		cfg.Client = NewClient(false, nil)
 	}
 	if cfg.Delay == 0 {
 		cfg.Delay = DefaultDelay

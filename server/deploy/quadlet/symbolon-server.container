@@ -41,6 +41,10 @@ Environment=SYMBOLON_TRUSTED_PROXIES=10.89.250.1/32
 #AddHost=ntfy.example.org:10.89.250.1
 #Environment=SYMBOLON_PUSH_ORIGINS=https://ntfy.example.org
 #Environment=SYMBOLON_PUSH_ALLOW_PRIVATE=true
+# Push server behind an internal CA (spec/17 NT-21): its CA bundle, for the push client only (podman secret create
+# symbolon-push-ca /path/internal-ca.crt). Unset: the image's public roots.
+#Secret=symbolon-push-ca,type=mount,target=/run/secrets/push-ca.crt,mode=0444
+#Environment=SYMBOLON_PUSH_CA=/run/secrets/push-ca.crt
 # Optional share links (spec/08 §7, docs/betrieb.md): the image ships the link pages; request links additionally
 # need SYMBOLON_REQUEST_LINKS=on.
 #Environment=SYMBOLON_SHARE_DIR=/usr/share/symbolon/share

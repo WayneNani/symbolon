@@ -69,7 +69,8 @@ func TestRun(t *testing.T) {
 		t.Fatalf("invite not stored: %v %d", err, n)
 	}
 	out.Reset()
-	if err := admin.Run(ctx, []string{"status"}, e, &out); err != nil || !strings.Contains(out.String(), "open invites:    1") {
+	if err := admin.Run(ctx, []string{"status"}, e, &out); err != nil || !strings.Contains(out.String(), "open invites:    1") ||
+		!strings.HasPrefix(out.String(), "build:           dev (commit unknown)\n") {
 		t.Fatalf("status: %v %q", err, out.String())
 	}
 	if err := admin.Run(ctx, []string{"nope"}, e, &out); !errors.Is(err, admin.ErrUsage) {

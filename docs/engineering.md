@@ -29,7 +29,7 @@ specification in `spec/`.
 | `internal/witness`, `cmd/symbolon-witness` | The optional witness (spec/20 §4): polls one server's public transparency API, verifies consistency, stores only its key and newest co-signed head, co-signs (gobco ≥ 95 %) |
 | `internal/update` | Updates of the client binaries (spec/16 §6): HTTPS mirrors, trusted state on disk, verified downloads, atomic replacement with self-test and rollback, the desktop app's consent flow; the shipped root in `internal/update/trust/root.json` (gobco ≥ 95 %) |
 | `internal/tufrepo`, `cmd/symbolon-tuf` | Repository tooling of the updates (docs/release.md): roots and targets for offline signing with `ssh-keygen -Y sign`, signatures, publication of snapshot and timestamp, client check of a site (gobco ≥ 95 %); `internal/tuftest` builds repositories for tests |
-| `internal/version` | Version of a release build (set by `scripts/build-release.sh` for the CLI only) |
+| `internal/version` | Version and commit of a release build (set by `scripts/build-release.sh` for every binary that links it: CLI, `symbolon-nm`, server, admin) |
 | `internal/sandbox` | Confinement of the import worker (spec/11 IE-2, IE-3): namespaces, empty root, capabilities, no-new-privs, Landlock, rlimits; system calls per platform file |
 | `internal/agentsock` | Agent transport (spec/09 SA-10, SA-21): socket path and permissions, stale sockets, peer UID check, process hardening, accept loop, probe for a running Symbolon agent; system calls in `internal/agentsock/sysdep`, one file per platform (gobco ≥ 95 % for `internal/agentsock`) |
 | `internal/sshlocal` | Device-local files of the SSH agent (spec/09 SA-7, SA-20, spec/07 CS-11) and the key of a setting, shared by the CLI and the desktop app (gobco ≥ 95 %) |

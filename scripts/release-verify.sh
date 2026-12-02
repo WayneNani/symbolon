@@ -38,8 +38,8 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 cd - >/dev/null
 
-echo "== rebuilding locally (make release-binaries, version ${tag#v}) and comparing"
-SYMBOLON_VERSION="${tag#v}" make release-binaries >/dev/null
+echo "== rebuilding locally (make release-binaries, version ${tag#v}, commit of $tag) and comparing"
+SYMBOLON_VERSION="${tag#v}" SYMBOLON_COMMIT="$(git rev-parse HEAD)" make release-binaries >/dev/null
 fail=0
 for bin in out/release/linux_*/*; do
   plat="$(basename "$(dirname "$bin")")"

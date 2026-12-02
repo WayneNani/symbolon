@@ -7,7 +7,9 @@
 #   podman build -f server/deploy/Containerfile -t symbolon-server .
 #
 # Reproducible: the binaries come from scripts/build-release.sh (same flags as the release binaries; release.yml
-# checks they are byte-identical). The link pages come from share/build.sh --check: the build fails unless the six
+# checks they are byte-identical). The build arguments SYMBOLON_VERSION (tag without "v") and SYMBOLON_COMMIT (full
+# commit hash) embed the build into the binaries (start-up log, `symbolon-admin status`); release.yml passes the
+# same values as for the release binaries. Without them the binaries say "dev" and commit unknown. The link pages come from share/build.sh --check: the build fails unless the six
 # files match the published hashes in share/SHA256SUMS. For a reproducible image as well, build with SOURCE_DATE_EPOCH set to the commit
 # time and timestamp rewriting (podman build --source-date-epoch=... --rewrite-timestamp, or buildx
 # rewrite-timestamp=true). Base images are pinned by multi-arch index digest; Renovate updates them.
@@ -19,11 +21,14 @@
 FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 ARG TARGETOS
 ARG TARGETARCH
+ARG SYMBOLON_VERSION=
+ARG SYMBOLON_COMMIT=
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" scripts/build-release.sh /out server/cmd/symbolon-server server/cmd/symbolon-admin
+RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" SYMBOLON_VERSION="$SYMBOLON_VERSION" SYMBOLON_COMMIT="$SYMBOLON_COMMIT" \
+    scripts/build-release.sh /out server/cmd/symbolon-server server/cmd/symbolon-admin
 
 # Link pages (spec/08 §7, spec/18 §8): built once on the build platform from the lockfile, without lifecycle scripts;
 # tsc in the build also typechecks the tests, which import spec/test-vectors.

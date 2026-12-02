@@ -15,6 +15,7 @@ on:
       - ".dockerignore"
       - "Makefile"
       - "scripts/build-release.sh"
+      - "internal/version/**"
       - "share/**"
       - "spec/test-vectors/**"
       - ".github/workflows/server-checks.yml"
@@ -29,6 +30,7 @@ on:
       - ".dockerignore"
       - "Makefile"
       - "scripts/build-release.sh"
+      - "internal/version/**"
       - "share/**"
       - "spec/test-vectors/**"
       - ".github/workflows/server-checks.yml"
@@ -88,10 +90,16 @@ jobs:
           cache: false
       - name: Build the image (pushed only by release.yml)
         run: docker build -f server/deploy/Containerfile -t symbolon-server:ci .
+      # With a version and commit as in release.yml, so the embedding path (internal/version) is checked too.
       - name: Image binaries are byte-identical to the release build on the runner
+        env:
+          SYMBOLON_VERSION: 0.0.0-ci
+          SYMBOLON_COMMIT: ${{ github.sha }}
         run: |
-          docker build -f server/deploy/Containerfile --target binaries --output type=local,dest=out/image-bin .
+          docker build -f server/deploy/Containerfile --build-arg "SYMBOLON_VERSION=$SYMBOLON_VERSION" \
+            --build-arg "SYMBOLON_COMMIT=$SYMBOLON_COMMIT" --target binaries --output type=local,dest=out/image-bin .
           scripts/build-release.sh out/runner-bin server/cmd/symbolon-server server/cmd/symbolon-admin
+          test "$(out/runner-bin/symbolon-server version)" = "symbolon-server $SYMBOLON_VERSION (commit $SYMBOLON_COMMIT)"
           sha256sum out/image-bin/* out/runner-bin/*
           cmp out/image-bin/symbolon-server out/runner-bin/symbolon-server
           cmp out/image-bin/symbolon-admin out/runner-bin/symbolon-admin

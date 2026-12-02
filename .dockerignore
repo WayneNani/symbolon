@@ -7,6 +7,7 @@
 !core/
 !api/
 !server/
+!internal/version/
 !scripts/build-release.sh
 !share/
 !spec/test-vectors/

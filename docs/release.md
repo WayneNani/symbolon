@@ -92,10 +92,11 @@ Von Hand in den Einstellungen des Repos:
 ## Einen Release schneiden
 
 1. Tag `vX.Y.Z` auf dem Kopf des Default-Branches, nachdem `ci` grün ist. `release.yml` baut (mit
-   `SYMBOLON_VERSION=X.Y.Z`, nur CLI und `symbolon-nm` bekommen die Version eingebaut) Binaries und die Pakete der
+   `SYMBOLON_VERSION=X.Y.Z` und `SYMBOLON_COMMIT` = Commit des Tags; CLI, `symbolon-nm`, `symbolon-server` und
+   `symbolon-admin` bekommen beides eingebaut, das Image dieselben Werte als Build-Argumente) Binaries und die Pakete der
    Browser-Erweiterung, prüft die Reproduzierbarkeit, erstellt SBOMs,
    cosign-Signaturen, Provenance und den Entwurf.
-2. Offline: `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags (baut mit derselben Version nach
+2. Offline: `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags (baut mit derselben Version und demselben Commit nach
    und vergleicht byte-genau), dann `SHA256SUMS` mit dem Release-Schlüssel signieren und hochladen (die Befehle gibt
    das Skript aus).
 3. Den Job `publish` freigeben (Environment `release`).

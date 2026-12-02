@@ -142,9 +142,12 @@ verify-reproducible:
 	  echo "verify-reproducible: symbolon-server is byte-identical"
 
 # Server container image (one build at a time, throttled). In a toolbox/distrobox: PODMAN="distrobox-host-exec podman".
+# The binaries carry the commit of HEAD when the tracked files are unchanged (start-up log, symbolon-admin status);
+# with local changes they say "commit unknown" rather than name a commit they were not built from.
 PODMAN ?= podman
 image:
-	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile -t symbolon-server:dev .
+	commit="$$(git diff --quiet HEAD 2>/dev/null && git rev-parse HEAD)"; \
+	nice -n 10 $(PODMAN) build --build-arg "SYMBOLON_COMMIT=$$commit" -f server/deploy/Containerfile -t symbolon-server:dev .
 
 # Optional icon service image (spec/19, docs/betrieb.md "Website-Icons").
 .PHONY: image-icons

@@ -5,7 +5,10 @@
 // records past their retention (spec/05 §15.3 AU-3).
 //
 // "symbolon-server healthcheck" asks a running server's /healthz at SYMBOLON_LISTEN_ADDR and exits 0 when it answers
-// 200: the container image has no shell and no curl, so this is the container health check.
+// 200: the container image has no shell and no curl, so this is the container health check. "symbolon-server version"
+// prints the build (version and commit, set by scripts/build-release.sh); the server also logs it at start. /healthz
+// does not show it: it is reachable through the reverse proxy, and the build would tell a scanner which known flaws
+// apply, which nothing else the server answers reveals.
 //
 // Configuration (environment):
 //
@@ -63,6 +66,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/tlog"
+	"github.com/WayneNani/symbolon/internal/version"
 	"github.com/WayneNani/symbolon/server/internal/api"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/push"
@@ -72,17 +76,23 @@ import (
 )
 
 func main() {
-	os.Exit(realMain(context.Background(), os.Args[1:], os.Getenv, os.Stderr, func(string) {}))
+	os.Exit(realMain(context.Background(), os.Args[1:], os.Getenv, os.Stdout, os.Stderr, func(string) {}))
 }
 
 // realMain runs the command with its arguments (without the program name) and returns the exit code. ready
 // receives the bound address once the server listens.
-func realMain(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer, ready func(string)) int {
+func realMain(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer,
+	ready func(string)) int {
 	if slices.Equal(args, []string{"healthcheck"}) {
 		return healthcheck(ctx, getenv, stderr)
 	}
+	if slices.Equal(args, []string{"version"}) {
+		_, _ = fmt.Fprintln(stdout, "symbolon-server "+version.Describe())
+		return 0
+	}
 	log := telemetry.NewLogger(stderr)
 	slog.SetDefault(log)
+	log.InfoContext(ctx, "starting symbolon-server", "version", version.Version, "commit", version.Commit)
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, getenv, log, ready); err != nil {

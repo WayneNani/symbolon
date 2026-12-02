@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WayneNani/symbolon/internal/version"
 	"github.com/WayneNani/symbolon/server/internal/store"
 	"github.com/WayneNani/symbolon/server/internal/testdb"
 )
@@ -150,24 +151,31 @@ func TestRunErrors(t *testing.T) {
 	}
 }
 
-// TestRealMain: the healthcheck argument runs only the health check; any failure of the server is exit code 1
-// with the reason in the log; a server stopped by its context exits 0.
+// TestRealMain: the healthcheck argument runs only the health check, version only prints the build; any failure of
+// the server is exit code 1 with the reason in the log; a server stopped by its context exits 0 and logged its build
+// at start.
 func TestRealMain(t *testing.T) {
 	defer slog.SetDefault(slog.Default())
 	ctx := context.Background()
 	closed := httptest.NewServer(http.NotFoundHandler())
 	addr := closed.Listener.Addr().String()
 	closed.Close()
-	var stderr strings.Builder
+	var stdout, stderr strings.Builder
 	none := func(string) {}
-	if code := realMain(ctx, []string{"healthcheck"}, env(map[string]string{"SYMBOLON_LISTEN_ADDR": addr}), &stderr, none); code != 1 ||
+	if code := realMain(ctx, []string{"healthcheck"}, env(map[string]string{"SYMBOLON_LISTEN_ADDR": addr}), &stdout, &stderr, none); code != 1 ||
 		!strings.Contains(stderr.String(), "healthcheck") {
 		t.Errorf("healthcheck of nothing: %d %q", code, stderr.String())
 	}
 	stderr.Reset()
-	if code := realMain(ctx, []string{"healthcheck", "extra"}, env(nil), &stderr, none); code != 1 || !strings.Contains(stderr.String(), "server stopped") {
+	if code := realMain(ctx, []string{"healthcheck", "extra"}, env(nil), &stdout, &stderr, none); code != 1 || !strings.Contains(stderr.String(), "server stopped") {
 		t.Errorf("unknown arguments run the server: %d %q", code, stderr.String())
 	}
+	stderr.Reset()
+	if code := realMain(ctx, []string{"version"}, env(nil), &stdout, &stderr, none); code != 0 ||
+		stdout.String() != "symbolon-server "+version.Describe()+"\n" || stderr.Len() != 0 {
+		t.Errorf("version: %d %q %q", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
 
 	db := testdb.New(t)
 	stopped, cancel := context.WithCancel(ctx)
@@ -176,8 +184,11 @@ func TestRealMain(t *testing.T) {
 	e := env(map[string]string{"SYMBOLON_DATABASE_URL": db.AppURL, "SYMBOLON_ORIGIN": "https://vault.example.org",
 		"SYMBOLON_INSECURE_DB": "true", "SYMBOLON_LISTEN_ADDR": "127.0.0.1:0",
 		"SYMBOLON_PUSH_ORIGINS": "https://ntfy.example.org", "SYMBOLON_PUSH_ALLOW_PRIVATE": "true"})
-	if code := realMain(stopped, nil, e, &stderr, func(string) { cancel() }); code != 0 {
+	if code := realMain(stopped, nil, e, &stdout, &stderr, func(string) { cancel() }); code != 0 {
 		t.Errorf("stopped server: exit %d (%s)", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "starting symbolon-server") || !strings.Contains(stderr.String(), `"version":"dev"`) {
+		t.Errorf("no build in the start-up log: %s", stderr.String())
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	bad := env(map[string]string{"SYMBOLON_DATABASE_URL": db.AppURL, "SYMBOLON_ORIGIN": "https://vault.example.org",

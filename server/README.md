@@ -12,7 +12,10 @@ server verifies are sign-in signatures and request proofs, which decide access, 
 
 The server serves no HTML: the only routes are the Connect services and `GET /healthz`. No cookies, no CORS.
 `symbolon-server healthcheck` asks a running server's `/healthz` and exits 0 on 200 (container health check; the
-image has no shell).
+image has no shell). `symbolon-server version` prints the build (version and commit from `scripts/build-release.sh`,
+`internal/version`); the server logs it at start (`starting symbolon-server version=… commit=…`) and
+`symbolon-admin status` prints its own. `/healthz` answers only `ok`: it is reachable from outside, and the build
+would tell a scanner which known flaws apply, which nothing else the server answers reveals.
 
 ## Layout
 
@@ -21,7 +24,7 @@ image has no shell).
 | `cmd/symbolon-server` | the server; routes are mounted only here (`routes`) |
 | `cmd/symbolon-mailer` | the optional mailer of the email confirmation (spec/18 §10): queue as `app_mailer`, SMTP with TLS required |
 | `internal/mailer` | its logic: sealed address, limits per address and hour, the fixed template, the SMTP client |
-| `cmd/symbolon-admin` | `migrate`, `invite` (single-use account invite), `status` (counts only), `delete-account` (spec/05 §15.1 AD-7), `audit-retention` (AU-3) |
+| `cmd/symbolon-admin` | `migrate`, `invite` (single-use account invite), `status` (build, schema version and counts), `delete-account` (spec/05 §15.1 AD-7), `audit-retention` (AU-3) |
 | `internal/api` | Connect handlers; `NewHandler` is the only way to mount them (rate limit → privilege → validation) |
 | `internal/auth` | sessions, request proofs, sign-in messages, WebAuthn (RP ID from `SYMBOLON_RP_ID`, default `symbolon.tools`), privilege interceptor |
 | `internal/store` | the only database access (depguard); RLS identity per transaction; typed errors |

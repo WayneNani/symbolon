@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WayneNani/symbolon/internal/version"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
@@ -25,7 +26,7 @@ const Usage = `usage: symbolon-admin <command>
 commands:
   migrate                         apply the schema migrations (as app_owner)
   invite                          create a single-use account invite, valid for 24 hours; prints the token once
-  status                          print the schema version and object counts
+  status                          print the build of this binary, the schema version and object counts
   delete-account <handle> [--yes] show what deleting the account removes; with --yes delete it irreversibly
                                   (spec/05 §15.1 AD-7)
   audit-retention [<days>]        print or set the retention of the access log (1 to 3650 days, AU-3)
@@ -107,6 +108,8 @@ func invite(ctx context.Context, a *store.Admin, _ []string, _ string, _ bool, o
 	return err
 }
 
+// status prints the build of this binary (the server logs its own at start; from the same image they agree), the
+// schema version and the counts.
 func status(ctx context.Context, a *store.Admin, _ []string, url string, requireTLS bool, out io.Writer) error {
 	v, err := store.MigrationVersion(ctx, url, requireTLS)
 	if err != nil {
@@ -116,8 +119,8 @@ func status(ctx context.Context, a *store.Admin, _ []string, url string, require
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "schema version:  %d\naccounts:        %d\nactive sessions: %d\nopen invites:    %d\nvaults:          %d\nlog entries:     %d\nitem blobs:      %d\n",
-		v, st.Accounts, st.ActiveSessions, st.OpenInvites, st.Vaults, st.LogEntries, st.ItemBlobs)
+	_, err = fmt.Fprintf(out, "build:           %s\nschema version:  %d\naccounts:        %d\nactive sessions: %d\nopen invites:    %d\nvaults:          %d\nlog entries:     %d\nitem blobs:      %d\n",
+		version.Describe(), v, st.Accounts, st.ActiveSessions, st.OpenInvites, st.Vaults, st.LogEntries, st.ItemBlobs)
 	return err
 }
 

@@ -775,7 +775,7 @@ außerdem die Passwort-Hashes der Rollen. Backups also nur verschlüsselt.
 3. Digest in `symbolon-server.container` **und** `symbolon-migrate.container` ersetzen (bzw. die Binaries in
    Variante B), `systemctl daemon-reload`.
 4. `systemctl stop symbolon-server && systemctl start symbolon-migrate && systemctl start symbolon-server`.
-5. Prüfen: `podman ps`, `/healthz`, Journal.
+5. Prüfen: `podman ps`, `/healthz`, Journal (Zeile `starting symbolon-server` mit der neuen Version und dem Commit).
 
 Kein `AutoUpdate=registry`: Ein Upgrade ist eine geprüfte Änderung. Zurück auf die alte Version geht nur, wenn keine
 Migration lief; sonst Backup zurückspielen.
@@ -783,6 +783,11 @@ Migration lief; sonst Backup zurückspielen.
 ## Überwachung
 
 - **Erreichbarkeit:** Uptime Kuma prüft `https://vault.example.org/healthz` (200 nur, wenn auch Postgres antwortet).
+- **Welcher Build läuft:** Der Server schreibt beim Start Version und Commit ins Journal
+  (`journalctl -u symbolon-server -o cat | jq 'select(.msg == "starting symbolon-server")'`);
+  `symbolon-server version` und `symbolon-admin status` zeigen den Build des jeweiligen Binaries (aus demselben Image
+  also denselben). `/healthz` antwortet nur `ok`: Der Endpunkt ist von außen erreichbar, und die Version verriete
+  einem Scanner, welche bekannten Lücken passen; sonst gibt der Server sie nirgends preis.
 - **Zustand:** `systemctl status symbolon-server`, `podman healthcheck run symbolon-server`; mit
   `HealthOnFailure=kill` startet systemd einen hängenden Server neu.
 - **Logs:** JSON im Journal, eine Zeile pro Anfrage mit Request-ID, ohne Tokens und Inhalte
@@ -805,8 +810,9 @@ Migration lief; sonst Backup zurückspielen.
 `ci` für genau diesen Commit grün war.
 
 1. **Binaries** linux/amd64 und linux/arm64 (`make release-binaries`: `symbolon-server`, `symbolon-admin`,
-   `symbolon`, `symbolon-nm` und `symbolon-witness`; CLI und `symbolon-nm` bekommen die Version des Tags eingebaut,
-   `SYMBOLON_VERSION`; darwin/windows später), dazu die Pakete der Browser-Erweiterung
+   `symbolon`, `symbolon-nm` und `symbolon-witness`; CLI, `symbolon-nm`, Server und `symbolon-admin` bekommen Version
+   und Commit des Tags eingebaut, `SYMBOLON_VERSION` und `SYMBOLON_COMMIT`, das Image dieselben Werte als
+   Build-Argumente; darwin/windows später), dazu die Pakete der Browser-Erweiterung
    (`symbolon-chromium.zip`, `symbolon-firefox.zip`) und die Link-Seiten (`share/build.sh --check`: muss
    `share/SHA256SUMS` ergeben; die Hashes kommen in die Release-Notes, die Dateien ins Image). Nicht im Release: die
    Desktop-App (OI-160) und die Images von `symbolon-icons`, `symbolon-mailer`, `symbolon-broker` und `symbolon-eso`; diese baut der
@@ -877,7 +883,11 @@ cosign verify "$(cat symbolon-server-image.txt)" \
   Verzeichnissen, das zweite Mal mit leerem Build-Cache, und vergleicht byte-genau.
 - `make release-binaries` baut die Release-Binaries nach `out/release/`; `scripts/build-release.sh` erzwingt die
   Go-Version aus `go.mod` (der go-Befehl lädt sie bei Bedarf geprüft nach), `CGO_ENABLED=0`, `-trimpath`,
-  `-buildvcs=false`, `-ldflags=-s -w -buildid=`.
+  `-buildvcs=false`, `-ldflags=-s -w -buildid=`; Version und Commit nur über `-X` aus `SYMBOLON_VERSION` und
+  `SYMBOLON_COMMIT` (ohne beide: `dev`, Commit unbekannt). `-trimpath` hält die Flags aus den eingebetteten
+  Build-Infos heraus.
+- `make image` gibt den Commit von `HEAD` als Build-Argument mit, wenn die verfolgten Dateien unverändert sind;
+  sonst steht im Image „commit unknown“.
 - `make image` baut das Image mit Podman. Für ein auch auf Image-Ebene reproduzierbares Ergebnis
   `--source-date-epoch=$(git log -1 --format=%ct) --rewrite-timestamp` mitgeben (der Release-Workflow tut das
   Entsprechende mit BuildKit).

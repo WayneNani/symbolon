@@ -306,7 +306,7 @@ func TestNewListsOutOfRange(t *testing.T) {
 		(&ChangeList{}).Get(0) != nil {
 		t.Fatal("an element out of range")
 	}
-	if _, err := draftOf(nil); err != vaultapp.CodeInvalid { //nolint:errorlint // the code itself
+	if _, err := draftOf(nil); err != vaultapp.CodeInvalid {
 		t.Fatal(err)
 	}
 }

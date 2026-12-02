@@ -211,6 +211,7 @@ export class FakeBackend implements VaultBackend {
       device: 'confirmed',
       failedVaults: [],
       maintenancePending: false,
+      localCopy: false,
       ...options.sync,
     };
   }

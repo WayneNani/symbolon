@@ -112,8 +112,10 @@ export interface SyncStatus {
   device: 'confirmed' | 'unconfirmed';
   /** Vaults that could not be synced; the others are usable. */
   failedVaults: string[];
-  /** The account needs a step another device (the CLI) has to do. */
+  /** A pending rotation this device cannot complete (unconfirmed, forked or offline); another device or a later sync does. */
   maintenancePending: boolean;
+  /** The app reads this device's own validated copy (server unreachable or forked at unlock, spec 07 CS-19): read-only. */
+  localCopy: boolean;
 }
 
 /** Where a vault appears in the sidebar. */

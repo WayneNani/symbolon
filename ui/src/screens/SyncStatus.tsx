@@ -5,7 +5,7 @@ import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
 
-/** The sync state in the sidebar: last sync, offline or failed, unconfirmed device, and "sync now". */
+/** The sync state in the sidebar: last sync, offline or failed, local copy, unconfirmed device, and "sync now". */
 export function SyncStatusLine({ onSynced }: { onSynced: () => void }) {
   const { t, tp, relative } = useI18n();
   const backend = useBackend();
@@ -38,6 +38,9 @@ export function SyncStatusLine({ onSynced }: { onSynced: () => void }) {
     lines.push(status.lastSync === null ? t('sync.never') : t('sync.ok', { when: relative(status.lastSync, now) }));
   } else {
     lines.push(t(`sync.${status.state}`));
+  }
+  if (status.localCopy) {
+    lines.push(t('sync.localCopy'));
   }
   if (status.device === 'unconfirmed') {
     lines.push(t('sync.unconfirmed'));

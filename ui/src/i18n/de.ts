@@ -57,7 +57,8 @@ export const de = {
   'sync.unconfirmed': 'Unbestätigtes Gerät: nur Lesen',
   'sync.failedVaults.one': '{count} Tresor konnte nicht synchronisiert werden',
   'sync.failedVaults.other': '{count} Tresore konnten nicht synchronisiert werden',
-  'sync.maintenance': 'Das Konto braucht einen Schritt in der CLI (symbolon status).',
+  'sync.maintenance': 'Eine offene Rotation braucht ein Gerät, das schreiben darf (symbolon status).',
+  'sync.localCopy': 'Lokale Kopie: nur Lesen, bis der Server wieder erreichbar ist',
 
   'lock.title': 'Symbolon ist gesperrt',
   'lock.hint': 'Deine Einträge sind verschlüsselt. Entsperre, um weiterzuarbeiten.',

@@ -114,12 +114,20 @@ describe('SyncStatusLine', () => {
     await expectAccessible();
   });
 
-  it('shows offline, unconfirmed, failed vaults and pending maintenance', async () => {
+  it('shows offline, the local copy, unconfirmed, failed vaults and pending maintenance', async () => {
     await renderApp({
-      sync: { state: 'offline', lastSync: null, device: 'unconfirmed', failedVaults: ['a', 'b'], maintenancePending: true },
+      sync: {
+        state: 'offline',
+        lastSync: null,
+        device: 'unconfirmed',
+        failedVaults: ['a', 'b'],
+        maintenancePending: true,
+        localCopy: true,
+      },
     });
     const status = await sidebar().findByRole('status');
     expect(status.textContent).toContain('Offline: Server nicht erreichbar');
+    expect(status.textContent).toContain('Lokale Kopie: nur Lesen');
     expect(status.textContent).toContain('Unbestätigtes Gerät: nur Lesen');
     expect(status.textContent).toContain('2 Tresore konnten nicht synchronisiert werden');
     expect(status.textContent).toContain('symbolon status');

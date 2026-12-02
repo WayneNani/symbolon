@@ -380,6 +380,55 @@ func TestForkResolveOwnBranch(t *testing.T) {
 	b.fail("no fork to resolve", "", "fork", "resolve")
 }
 
+// TestForkResolveSwitchWithoutHeads (05 §5): a device that switches on an account whose personal vault holds no
+// heads yet has nothing that waits for an anchor: the sync after the resolution succeeds and the device writes at
+// once, without a write from a device of the server's branch first.
+func TestForkResolveSwitchWithoutHeads(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.cli()
+	codes := a.initAccount("alice")
+	b := pairWith(w, a, "alice")
+	a.must("", "status")
+	l := ownBranch(t, a)
+	snap := w.srv.CloneWithClock(func() uint64 { return uint64(w.clock) })
+	b.must("y\n", "devices", "rm", shortID(recoveryOf(t, l, codes[1]).ID))
+	w.srv = snap
+	a.must("y\n", "devices", "rm", shortID(recoveryOf(t, l, codes[2]).ID))
+	b.fail("'symbolon fork' compares both branches", "", "status")
+	if out := b.must("y\n"+codes[3]+"\n", "fork", "resolve"); !strings.Contains(out, "removed 1 authority") {
+		t.Fatalf("resolve: %s", out)
+	}
+	b.must("pw\n", "item", "add", "--title", "first", "--password")
+	if out := a.must("", "item", "get", "first", "--reveal"); !strings.Contains(out, "pw") {
+		t.Fatalf("a does not see b's first item: %s", out)
+	}
+}
+
+// TestForkResolveReanchorFails (05 §5): the resolution is uploaded, then the sync of the personal vault fails (the
+// server serves a broken log): the command reports that the fork is resolved but re-anchoring failed, and the
+// resolution stays (the switch is recorded, there is no fork left to resolve).
+func TestForkResolveReanchorFails(t *testing.T) {
+	t.Parallel()
+	w, _, b, codes, _ := forkWorld(t, true)
+	before := len(w.revoked)
+	w.logTamper = func(id logs.LogID, out [][]byte) [][]byte {
+		if id.Kind != logs.KindVault || len(w.revoked) == before { // not before the resolution's revocation
+			return out
+		}
+		return [][]byte{{0xff}}
+	}
+	r := b.fail("the fork is resolved, but re-anchoring the vaults failed", "y\n"+codes[3]+"\n", "fork", "resolve")
+	if !strings.Contains(r.err, "malformed entry") {
+		t.Fatalf("resolve: %+v", r)
+	}
+	w.logTamper = nil
+	if st, _ := localState(t, b); len(st.Switches) != 1 {
+		t.Fatalf("switch not kept: %+v", st.Switches)
+	}
+	b.fail("no fork to resolve", "", "fork", "resolve")
+}
+
 // TestForkResolveReported (05 §5, OI-66): b stopped on the abandoned branch (it paired a third device there) and
 // hands its branch to a, whose branch the server serves. a resolves it, keeps b (pre-selected because it signed the
 // abandoned entry) and b accepts the resolution (FR-5).

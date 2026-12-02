@@ -363,7 +363,7 @@ func TestImportLockDuringWorker(t *testing.T) {
 	_, err := x.b.ChooseImportFile()
 	must(t, err)
 	slow := filepath.Join(t.TempDir(), "worker")
-	must(t, os.WriteFile(slow, []byte("#!/bin/sh\nsleep 2\n"), 0o700)) //nolint:gosec // G306: an executable test script
+	must(t, os.WriteFile(slow, []byte("#!/bin/sh\nsleep 2\n"), 0o700))
 	x.app.cfg.ImportWorker = slow
 	go func() {
 		for {

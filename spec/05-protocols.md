@@ -323,8 +323,39 @@ the kept branch, other than itself, whose signature is on an abandoned entry, an
 a code whose recovery authority the abandoned branch removed or that an earlier switch distrusts (FR-5 would refuse
 the resolution there) before it signs. The personal vault log comes from the server, validated against the kept
 branch. The upload uses the journal of §18 and the server-side revocation of RV-5; then §6 step 5 follows.
-Residual (OI-271): a device that switches holds no pre-rotation position of the kept branch's vault heads (AN-2), so
-it cannot anchor them; they wait until a device that stayed on the kept branch writes once.
+
+Pre-rotation positions of a device that switches (03 AN-2, §6 step 1, OI-271): its marks are positions of the
+abandoned branch, which AN-2 cannot use against the kept one. Before the user is asked, `PrepareResolution`
+validates against the kept branch (at its head, before the resolution) every org and vault log the client state
+holds a mark for, the personal vault included, and takes the last served head of each such vault's head chain
+(`GetHeads`); it records these positions with the abandoned entry in the client state (`kept`, 07 CS-13a). A log
+that does not validate against the kept branch (or that the server no longer serves to the account) gets no
+position and stays as before (FR-6, FR-9). In the state write that records the switch the device makes them its
+pre-rotation positions: the switch record carries the head marks (`heads`); after the account sync of the same
+operation, each kept log position becomes the log's mark when that position holds the mark the device had (after
+FR-9 dropped the device's own entries of the abandoned branch from it, reported as dropped), and the kept branch's
+log validates up to the position against the account log before the resolution; otherwise the log keeps its mark
+(FR-6, FR-9 as before). A head chain is accepted up to a head mark of the newest own switch against the account log
+before the resolution (those heads were served before the rotation was, so they are pre-rotation objects of AN-2,
+signed with an identity that was current then), heads after the mark as usual (AN-1); AN-2's comparison of the head
+chain starts at the mark. The resolution's rotation then anchors them on this device's next steps (§6 step 5: empty
+head in the personal vault, org anchors, vault rotations and empty heads), and the device writes at once. Heads or
+entries signed with the kept branch's identity that appear after the recorded positions are not anchored (AN-2:
+possible forgeries by a removed authority, `logs.ErrStaleIdentity` or `logs.ErrAnchorPending`); a later write of
+the account at a position after the rotation anchors them as for any rotation.
+
+Crash between upload and state write (RB-4, OI-271): a process that dies after the resolution's account entries
+reached the server and before the state write that records the switch leaves a journal (§18) whose saved device
+state holds the new AK, a client state on the abandoned branch, and no envelope for the resolving device (AL-6).
+On the next open the client looks for a journalled `resolve-fork` before it compares the served log with its mark
+(`devicelayer.ResolutionLog`): if the client state still holds the kept positions recorded for exactly that
+resolution's abandoned entry (07 CS-13a: this device prepared it on the abandoned branch and has not recorded its
+switch) and the served log (validated from genesis) holds every journalled account entry at its seq, it restores
+the journal's device state against the served log (not against the copy), records the switch with the kept
+positions exactly as `PublishResolution` does (`sync.Engine.RecoverResolution`; the switch consumes them, so it is
+never recorded twice), uploads what the journal holds and the server does not (envelopes, wraps, personal-vault
+entries) and re-anchors (§6 step 5). The resolving device never runs `fork accept` for its own resolution. A
+journal whose resolution the served log does not hold is kept (RB-4); the device then stays stopped on the fork.
 
 ### 5.1 Vault- and org-log fork resolution (03 FR-6…FR-11, OI-16)
 

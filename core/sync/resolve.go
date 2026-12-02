@@ -2,9 +2,13 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
@@ -28,6 +32,10 @@ type Resolution struct {
 	Personal *logs.VaultLog
 	// Switch is true when this device stood on the abandoned branch: publishing the resolution moves it to Keep.
 	Switch bool
+	// Kept are the positions of Keep's org and vault logs and heads that become this device's pre-rotation
+	// positions when it switches (03 AN-2, 07 CS-13a, OI-271); nil unless Switch. They are recorded in the client
+	// state as well, so that RecoverResolution finds them after a crash.
+	Kept *Kept
 }
 
 // Params returns the parameters of account.Device.ResolveFork for the recovery code and the authorities the user
@@ -43,8 +51,11 @@ func (r Resolution) Params(code string, remove []ID) account.ResolveParams {
 // the served log continues the copy, the device is on the served branch and resolves a fork another device
 // reported: abandoned must be that device's branch from genesis (it is validated; the server never serves it). A
 // served log that diverges neither from the copy nor from abandoned is ErrInvalid. It fetches the envelopes of the
-// kept branch's recovery authorities and pre-selects the authorities to remove. It changes no state (only the
-// write counter grows, CS-4).
+// kept branch's recovery authorities and pre-selects the authorities to remove. A device that switches also
+// validates the org and vault logs of its state against the kept branch and takes the last heads of their vaults
+// (Kept, OI-271): before the resolution's rotation exists, so that they are pre-rotation positions (AN-2). It
+// records them in the client state (07 CS-13a; a device on the served branch clears them) and changes nothing else
+// (the write counter grows, CS-4).
 func (e *Engine) PrepareResolution(ctx context.Context, d *account.Device, abandoned []*logs.Entry) (Resolution,
 	error) {
 	var r Resolution
@@ -81,8 +92,17 @@ func (e *Engine) PrepareResolution(ctx context.Context, d *account.Device, aband
 		if r.Personal, err = e.personalOf(ctx, keep); err != nil {
 			return err
 		}
-		r.Envelopes, err = e.recoveryEnvelopes(ctx, keep)
-		return err
+		if r.Envelopes, err = e.recoveryEnvelopes(ctx, keep); err != nil {
+			return err
+		}
+		w.Kept = nil
+		if r.Switch {
+			if r.Kept, err = e.keptPositions(ctx, w, keep, mine.Ref()); err != nil {
+				return err
+			}
+			w.Kept = r.Kept
+		}
+		return nil
 	})
 	return r, err
 }
@@ -145,35 +165,299 @@ func (e *Engine) recoveryEnvelopes(ctx context.Context, keep *logs.AccountLog) (
 
 // PublishResolution publishes a fork resolution this device wrote with account.Device.ResolveFork from r (05 §5 step
 // 4): the account-log entries first; when the device left its own branch (r.Switch) the switch is recorded in the
-// same state write that moves the mark to the new branch (Switch; heads of the own account written at or after the
-// fork point are dropped, FR-10; own entries of the abandoned branch at the end of the personal vault log are
-// dropped, FR-9; other vault and org logs follow at their next sync). Then the envelopes, wraps and the
+// same state write that moves the mark to the new branch (switchOwn). Then the envelopes, wraps and the
 // personal-vault rotate are stored (Publish). An upload of the account entries that fails leaves the state as it
-// was.
+// was; a process that stops after it and before the state write is recovered by RecoverResolution.
 func (e *Engine) PublishResolution(ctx context.Context, r Resolution, out *account.Output) error {
 	err := e.run(ctx, func(w *ClientState) error {
 		if err := e.appendAll(ctx, out.Account); err != nil {
 			return err
 		}
-		if r.Switch {
-			i := slices.IndexFunc(out.Account, func(en *logs.Entry) bool { return en.Type == logs.TypeResolveFork })
-			e.dropAbandonedHeads(w, r.Seq)
-			w.Switches = append(w.Switches, Switch{Abandoned: r.Own.Ref(), Resolve: out.Account[i].Ref(), At: e.now()})
-			w.Logs.Account = LogRef{}
-		}
-		if _, err := e.syncAccount(ctx, w); err != nil {
+		if !r.Switch {
+			_, err := e.syncAccount(ctx, w)
 			return err
 		}
-		if r.Switch {
-			// The copy of the personal vault may end with own entries of the abandoned branch (its re-anchoring),
-			// which the resolution's personal rotate must replace (FR-9). A drop that fails here is done by the
-			// next sync; the upload below then reports the divergence.
-			_, _ = e.dropOwn(ctx, w, vaultLog(r.Personal.Vault()))
-		}
-		return nil
+		i := slices.IndexFunc(out.Account, isResolveFork)
+		return e.switchOwn(ctx, w, r.Own.Ref(), out.Account[i].Ref())
 	})
 	if err != nil {
 		return err
 	}
 	return e.Publish(ctx, &account.Output{Envelopes: out.Envelopes, Blobs: out.Blobs, Vault: out.Vault})
+}
+
+func isResolveFork(en *logs.Entry) bool { return en.Type == logs.TypeResolveFork }
+
+// RecoverResolution records the switch of this device's own fork resolution when the process that published it
+// stopped after the account entries reached the server and before the state write that records the switch (05 §5,
+// RB-4, OI-271). The device was restored from the journal's saved state against the served log; resolution are the
+// journalled account entries. They must hold a resolve-fork and lie in the device's log (else ErrInvalid). The
+// switch is recorded as PublishResolution does (switchOwn) only when the state still holds the kept positions that
+// PrepareResolution recorded for exactly its abandoned entry (07 CS-13a): that proves this device stood on the
+// abandoned branch and has not recorded the switch yet (the switch consumes them). Otherwise there is nothing to
+// record: the device resolved from the kept branch, or the switch was recorded already.
+func (e *Engine) RecoverResolution(ctx context.Context, resolution []*logs.Entry) error {
+	return e.run(ctx, func(w *ClientState) error {
+		i := slices.IndexFunc(resolution, isResolveFork)
+		if i < 0 {
+			return ErrInvalid
+		}
+		l := e.cfg.Account.Log()
+		for _, en := range resolution {
+			if l.Contains(en.Ref()) != nil {
+				return ErrInvalid
+			}
+		}
+		if !Recovers(w, resolution[i]) {
+			return nil
+		}
+		return e.switchOwn(ctx, w, w.Kept.Abandoned, resolution[i].Ref())
+	})
+}
+
+// Recovers reports whether a state holds the kept positions of the resolve-fork entry rf of this device (07
+// CS-13a): the device prepared a resolution that abandons its own branch and has not recorded its switch yet.
+func Recovers(st *ClientState, rf *logs.Entry) bool {
+	var b logs.ResolveForkBody
+	if cbor.Unmarshal(rf.Body, &b) != nil {
+		return false
+	}
+	return st.Kept != nil && st.Kept.Abandoned == b.Abandoned
+}
+
+// switchOwn records the switch of this device's own resolution to the kept branch (05 §5) in the state write that
+// moves the mark: heads of the own account written at or after the fork point are dropped (FR-10), the switch
+// carries the kept branch's head marks, the account log is synced onto the new branch, the kept org and vault
+// positions become the marks (keepPositions, OI-271) and own entries of the abandoned branch at the end of the
+// personal vault log are dropped (FR-9). Other logs follow at their next sync.
+func (e *Engine) switchOwn(ctx context.Context, w *ClientState, abandoned, resolve LogRef) error {
+	e.dropAbandonedHeads(w, abandoned.Seq)
+	sw := Switch{Abandoned: abandoned, Resolve: resolve, At: e.now()}
+	if k := w.Kept; k != nil && k.Abandoned == abandoned {
+		sw.Heads = k.Heads
+	}
+	w.Switches = append(w.Switches, sw)
+	w.Logs.Account = LogRef{}
+	if _, err := e.syncAccount(ctx, w); err != nil {
+		return err
+	}
+	if err := e.keepPositions(ctx, w, abandoned, resolve.Seq); err != nil {
+		return err
+	}
+	// The copy of the personal vault may end with own entries of the abandoned branch (its re-anchoring), which the
+	// resolution's personal rotate must replace (FR-9). A drop that fails here is done by the next sync; the upload
+	// of the personal rotate then reports the divergence.
+	pv, _ := e.cfg.Account.Log().PersonalVault()
+	_, _ = e.dropOwn(ctx, w, vaultLog(pv))
+	return nil
+}
+
+// keptPositions validates, before the resolution exists, the org and vault logs of the client state against the
+// kept branch keep and takes the last served head of every such vault (05 §5, OI-271).
+func (e *Engine) keptPositions(ctx context.Context, w *ClientState, keep *logs.AccountLog, abandoned LogRef) (*Kept,
+	error) {
+	kl, err := e.keptLogs(ctx, w, keep, nil)
+	if err != nil {
+		return nil, err
+	}
+	k := &Kept{Abandoned: abandoned, Orgs: []LogHWM{}, Vaults: []LogHWM{}, Heads: []HeadRef{}}
+	for _, l := range kl {
+		hwm := LogHWM{ID: l.id.ID, HWM: l.entries[len(l.entries)-1].Ref()}
+		if l.id.Kind == logs.KindOrg {
+			k.Orgs = append(k.Orgs, hwm)
+			continue
+		}
+		k.Vaults = append(k.Vaults, hwm)
+		h, ok, err := e.lastHead(ctx, l.id.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			k.Heads = append(k.Heads, h)
+		}
+	}
+	return k, nil
+}
+
+// lastHead returns the last head the server serves for a vault (none: false). The chain is fetched from its first
+// head: the device's accepted head may be one of the abandoned branch (FR-10). A head record that does not decode
+// gives no mark (its chain is judged when it is synced).
+func (e *Engine) lastHead(ctx context.Context, vault ID) (HeadRef, bool, error) {
+	raw, err := e.cfg.Transport.GetHeads(ctx, vault, 0)
+	if err != nil {
+		return HeadRef{}, false, err
+	}
+	if len(raw) == 0 {
+		return HeadRef{}, false, nil
+	}
+	r, err := DecodeHeadRecord(raw[len(raw)-1])
+	if err != nil {
+		return HeadRef{}, false, nil
+	}
+	sh, err := items.DecodeSignedHead(r.Head)
+	if err != nil {
+		return HeadRef{}, false, nil
+	}
+	return HeadRef{Vault: vault, Seq: sh.Head.Seq, Hash: Hash(sh.HeadHash)}, true, nil
+}
+
+// keptLog is a served org or vault log validated against a kept branch, from genesis.
+type keptLog struct {
+	id      logs.LogID
+	entries []*logs.Entry
+}
+
+// keptLogs fetches every org and vault log the client state holds a mark for and validates it against the account
+// log own (the kept branch before the resolution): the org logs first, so that org-owned vaults validate against
+// them (VL-7). With at, a log is validated up to the position at returns for it, and a log without one, or whose
+// served log does not hold it, is left out. A log the server no longer serves to the account (05 §9), that does not
+// decode or validate, or (an org log) that does not have its pinned genesis (PN-4) is left out as well; other errors
+// of the transport stop.
+func (e *Engine) keptLogs(ctx context.Context, w *ClientState, own *logs.AccountLog,
+	at func(logs.LogID) (LogRef, bool)) ([]keptLog, error) {
+	res := keptResolver{e: e, own: own, orgs: map[ID]*logs.OrgLog{}}
+	var out []keptLog
+	for _, h := range w.Logs.Orgs {
+		id := orgLog(h.ID)
+		served, err := e.keptServed(ctx, id, at)
+		if err != nil {
+			return nil, err
+		}
+		pin, _ := lookup(w.Orgs, h.ID[:], orgKey)
+		if len(served) == 0 || orgGenesis(served, pin.Org.Genesis) != nil {
+			continue
+		}
+		o, err := logs.ReplayOrg(h.ID, res, served)
+		if anchorPendingOnly(o, served, err) != nil {
+			continue
+		}
+		res.orgs[h.ID] = o
+		out = append(out, keptLog{id: id, entries: served})
+	}
+	for _, h := range w.Logs.Vaults {
+		id := vaultLog(h.ID)
+		served, err := e.keptServed(ctx, id, at)
+		if err != nil {
+			return nil, err
+		}
+		if len(served) == 0 {
+			continue
+		}
+		v, err := logs.ReplayVault(h.ID, res, served)
+		if anchorPendingOnly(v, served, err) != nil {
+			continue
+		}
+		out = append(out, keptLog{id: id, entries: served})
+	}
+	return out, nil
+}
+
+// keptServed fetches a log from genesis for keptLogs: nil for a log to leave out (refused by the server, entries
+// that do not decode, no position from at or a served log that does not hold it), else up to the position.
+func (e *Engine) keptServed(ctx context.Context, id logs.LogID, at func(logs.LogID) (LogRef, bool)) ([]*logs.Entry,
+	error) {
+	raw, err := e.cfg.Transport.GetLog(ctx, id, 0)
+	if errors.Is(err, ErrForbidden) || errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	served, err := decodeEntries(raw)
+	if err != nil {
+		return nil, nil
+	}
+	if at == nil {
+		return served, nil
+	}
+	p, ok := at(id)
+	if !ok || uint64(len(served)) <= p.Seq || served[p.Seq].Hash() != p.Hash {
+		return nil, nil
+	}
+	return served[:p.Seq+1], nil
+}
+
+// keepPositions makes the kept positions recorded for the abandoned entry (Kept) this device's pre-rotation
+// positions after the switch (05 §5, OI-271): every kept log is fetched again and validated up to its position
+// against the account log before the resolution (the first resolve seq entries); after FR-9 dropped own entries of
+// the abandoned branch from it, a log whose mark the validated prefix holds gets the position as its mark and the
+// prefix as its copy, and its in-memory copy is rebuilt by the next sync. Other logs keep their marks. Kept is
+// removed in any case.
+func (e *Engine) keepPositions(ctx context.Context, w *ClientState, abandoned LogRef, resolve uint64) error {
+	k := w.Kept
+	w.Kept = nil
+	if k == nil || k.Abandoned != abandoned {
+		return nil
+	}
+	marks := map[logs.LogID]LogRef{}
+	for _, h := range k.Orgs {
+		marks[orgLog(h.ID)] = h.HWM
+	}
+	for _, h := range k.Vaults {
+		marks[vaultLog(h.ID)] = h.HWM
+	}
+	l := e.cfg.Account.Log()
+	pre, _ := logs.ReplayAccount(l.Account(), l.Entries()[:min(resolve, l.Len())]) // a prefix of the validated log
+	kl, err := e.keptLogs(ctx, w, pre, func(id logs.LogID) (LogRef, bool) {
+		r, ok := marks[id]
+		return r, ok
+	})
+	if err != nil {
+		return err
+	}
+	for _, kept := range kl {
+		if _, err := e.dropOwn(ctx, w, kept.id); err != nil {
+			return err
+		}
+		if !holds(kept.entries, markOf(w, kept.id)) {
+			continue
+		}
+		setMark(w, kept.id, kept.entries[len(kept.entries)-1].Ref())
+		setCopy(w, kept.id, kept.entries)
+		if kept.id.Kind == logs.KindOrg {
+			delete(e.orgs, kept.id.ID)
+			continue
+		}
+		e.vault(kept.id.ID).log = logs.NewVaultLog(kept.id.ID, resolver{e}) // the head state stays
+	}
+	return nil
+}
+
+// holds reports whether a log from genesis holds a mark (a zero mark: nothing validated yet).
+func holds(entries []*logs.Entry, mark LogRef) bool {
+	if isZero(mark) {
+		return true
+	}
+	if mark.Seq >= uint64(len(entries)) {
+		return false
+	}
+	return entries[mark.Seq].Hash() == mark.Hash
+}
+
+// keptResolver resolves the own account to a branch other than the device's log (the kept branch before a
+// resolution, 05 §5) and orgs to logs validated against it; other accounts as the engine does.
+type keptResolver struct {
+	e    *Engine
+	own  *logs.AccountLog
+	orgs map[ID]*logs.OrgLog
+}
+
+// Account implements logs.Resolver.
+func (r keptResolver) Account(id ID) (*logs.AccountLog, error) {
+	if id == r.own.Account() {
+		return r.own, nil
+	}
+	return r.e.peer(id)
+}
+
+// Org implements logs.Resolver: an org log validated against the same branch, with the genesis named by ref.
+func (r keptResolver) Org(ref logs.OrgRef) (*logs.OrgLog, error) {
+	o, ok := r.orgs[ref.Org]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if o.Ref().Genesis != ref.Genesis {
+		return nil, crypto.ErrKeyChanged
+	}
+	return o, nil
 }

@@ -446,6 +446,9 @@ account-log position, so that every verifier evaluates the same identity.
   position: its position is the one its pre-rotation sync validated after the confirmation (05 §4 step 9, OI-83);
   objects the removed authority signed before that sync are the residual of AN-3. A log for which the client holds
   no position at all is not anchored: every object of the superseded identity after the genesis counts as stale.
+  A device that leaves the abandoned branch of an account-log fork with its own resolution takes its positions from
+  the kept branch, validated before it writes the resolution (05 §5, OI-271); a head chain up to such a position is
+  accepted against the account log before the resolution.
 - AN-3 (residual limit): objects that a removed authority signed before the rotation started are indistinguishable
   from legitimate ones. Verifiers that have not seen A's rotation (stale copy, withheld by the server) accept objects
   with the old identity; this is the same freshness limit as G7 (00).

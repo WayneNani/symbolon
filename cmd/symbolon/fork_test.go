@@ -357,7 +357,7 @@ func TestForkResolveOwnBranch(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.out, "abandoned (this device's branch): remove-authority") ||
 		!strings.Contains(r.out, "Resolved the fork at entry "+itoa(f)+": kept the server's branch, removed 1 authority") ||
 		!strings.Contains(r.out, "Dropped 1 entry of this device's abandoned branch") ||
-		!strings.Contains(r.out, "wait for an anchor that this device cannot write") {
+		strings.Contains(r.out, "wait for an anchor") {
 		t.Fatalf("resolve: %+v", r)
 	}
 	st, saved := localState(t, b)
@@ -370,14 +370,40 @@ func TestForkResolveOwnBranch(t *testing.T) {
 	if !slices.Contains(w.revoked, recoveryOf(t, own, codes[1]).ID) {
 		t.Fatal("the carried-over removal was not revoked at the server")
 	}
-	// b never validated the served branch's personal vault heads (03 AN-2): a's next write anchors them.
-	b.fail("not anchored", "pw2\n", "item", "edit", "mail", "--password")
-	a.must("pw3\n", "item", "add", "--title", "anchor", "--password")
+	// b validated the served branch's heads before its resolution (05 §5, OI-271): its rotation anchored them, so it
+	// writes at once, and a sees the edit.
 	b.must("pw2\n", "item", "edit", "mail", "--password")
 	if out := a.must("", "item", "get", "mail", "--reveal"); !strings.Contains(out, "pw2") {
 		t.Fatalf("a does not see b's edit: %s", out)
 	}
 	b.fail("no fork to resolve", "", "fork", "resolve")
+}
+
+// TestForkResolveInterrupted (05 §5, RB-4, OI-271): 'fork resolve' on the abandoned branch with every save of the
+// data directory failing once. A run that stops before the upload leaves the fork, which resolves again; a run that
+// stops after the resolution reached the server (between the upload and the state write that records the switch)
+// is completed by the next command from the journal: no fork is left, and the device writes at once.
+func TestForkResolveInterrupted(t *testing.T) {
+	t.Parallel()
+	base, _, b, codes, _ := forkWorld(t, true)
+	freshSweep(t, faultSave, base, func(w *world) result {
+		r := w.of(b).run("y\n"+codes[3]+"\n", "fork", "resolve")
+		if r.code == 0 {
+			return r
+		}
+		w.quiet(func() {
+			c := w.of(b)
+			if st := c.run("", "status"); st.code != 0 {
+				if !strings.Contains(st.err, "'symbolon fork' compares both branches") {
+					w.t.Fatalf("after %q: %s", r.err, st.err)
+				}
+				c.must("y\n"+codes[3]+"\n", "fork", "resolve")
+			}
+			c.must("pw2\n", "item", "edit", "mail", "--password")
+			c.fail("no fork to resolve", "", "fork", "resolve")
+		})
+		return r
+	})
 }
 
 // TestForkResolveSwitchWithoutHeads (05 §5): a device that switches on an account whose personal vault holds no

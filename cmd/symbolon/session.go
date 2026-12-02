@@ -87,11 +87,11 @@ func openSession(ctx context.Context, e *env, own bool) (*device, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, onCopy, err := accountLogOf(ctx, conn, f.Account, st, own)
+	j, err := loadJournal(h)
 	if err != nil {
 		return nil, err
 	}
-	j, err := loadJournal(h)
+	l, onCopy, err := accountLogOf(ctx, conn, f.Account, st, own, j)
 	if err != nil {
 		return nil, err
 	}
@@ -118,12 +118,16 @@ func openSession(ctx context.Context, e *env, own bool) (*device, error) {
 	return x, nil
 }
 
-// accountLogOf returns the account log to restore the device from: with own and a copy in the state, the copy of
-// the device's own branch (07 CS-13, validated by AccountCopy), reported by onCopy; otherwise the served log, which
-// must hold the persisted high-water mark (FR-2: a log that does not is a rollback or fork, checked before anything
-// is restored).
-func accountLogOf(ctx context.Context, conn Conn, acct logs.ID, st *sync.ClientState, own bool) (*logs.AccountLog,
-	bool, error) {
+// accountLogOf returns the account log to restore the device from: the served log if the journal holds this
+// device's fork resolution and the server holds it (05 §5, OI-271: the switch is recorded when the journal is
+// settled); else with own and a copy in the state, the copy of the device's own branch (07 CS-13, validated by
+// AccountCopy), reported by onCopy; otherwise the served log, which must hold the persisted high-water mark (FR-2: a
+// log that does not is a rollback or fork, checked before anything is restored).
+func accountLogOf(ctx context.Context, conn Conn, acct logs.ID, st *sync.ClientState, own bool, j *journalFile) (
+	*logs.AccountLog, bool, error) {
+	if l, ok, err := devicelayer.ResolutionLog(ctx, conn, acct, st, j); ok || err != nil {
+		return l, false, err
+	}
 	l, onCopy, err := devicelayer.AccountLog(ctx, conn, acct, st, own)
 	if !errors.Is(err, sync.ErrFork) {
 		return l, onCopy, err

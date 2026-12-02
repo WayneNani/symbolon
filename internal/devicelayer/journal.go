@@ -183,6 +183,9 @@ func (s *Session) resume(ctx context.Context, j *Journal) error {
 // dropping it would lose the new AK once the rotation is served again (RB-4). Entries that do not decode are an error.
 func (s *Session) SettleJournal(ctx context.Context, j *Journal, applied bool) error {
 	if applied {
+		if err := s.recoverResolution(ctx, j); err != nil {
+			return err
+		}
 		s.Notice("an interrupted rotation is completed")
 		return s.resume(ctx, j)
 	}
@@ -198,6 +201,61 @@ func (s *Session) SettleJournal(ctx context.Context, j *Journal, applied bool) e
 		return nil
 	}
 	return s.ClearJournal()
+}
+
+// recoverResolution records the switch of a journalled fork resolution of this device (05 §5, OI-271): the device
+// was restored from the journal's state against the served log (ResolutionLog), but the process stopped before the
+// state write that records the switch. A journal without a resolve-fork needs nothing.
+func (s *Session) recoverResolution(ctx context.Context, j *Journal) error {
+	entries, err := DecodeEntries(j.Account)
+	if err != nil {
+		return err
+	}
+	if resolveFork(entries) == nil {
+		return nil
+	}
+	return s.Eng.RecoverResolution(ctx, entries)
+}
+
+// resolveFork returns the journalled resolve-fork entry, or nil.
+func resolveFork(entries []*logs.Entry) *logs.Entry {
+	for _, e := range entries {
+		if e.Type == logs.TypeResolveFork {
+			return e
+		}
+	}
+	return nil
+}
+
+// ResolutionLog returns the served account log to restore the device from when the journal holds a fork resolution
+// of this device that reached the server while the client state still stands on the abandoned branch (05 §5, RB-4,
+// OI-271): the state holds the kept positions of that resolution (sync.Recovers, 07 CS-13a) and the served log
+// validates from genesis and holds every journalled account entry. ok is false otherwise (no journal, no resolution
+// of the abandoned branch in it, or one the server does not hold); the caller then chooses the log as before
+// (AccountLog), and the journal is kept (SettleJournal).
+func ResolutionLog(ctx context.Context, t sync.Transport, acct logs.ID, st *sync.ClientState, j *Journal) (
+	*logs.AccountLog, bool, error) {
+	if j == nil {
+		return nil, false, nil
+	}
+	entries, err := DecodeEntries(j.Account)
+	if err != nil {
+		return nil, false, err
+	}
+	rf := resolveFork(entries)
+	if rf == nil || !sync.Recovers(st, rf) {
+		return nil, false, nil
+	}
+	l, err := FetchAccountLog(ctx, t, acct)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, e := range entries {
+		if l.Contains(e.Ref()) != nil {
+			return nil, false, nil
+		}
+	}
+	return l, true, nil
 }
 
 // superseded reports whether a log holds another entry than a journalled one at its position (no journalled entries:

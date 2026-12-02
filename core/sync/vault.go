@@ -176,10 +176,22 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 	if err := v.state.CheckUnchanged(blobs, steps); err != nil {
 		return nil, classify(err)
 	}
-	revs, err := v.state.AcceptChain(e.Reader(), steps, blobs)
+	// Up to a head mark of the device's own fork resolution, the chain was served before the resolution's rotation:
+	// it is accepted against the account log before the resolution (05 §5, AN-2, OI-271).
+	var revs []*items.Revision
+	n, pre := e.preRotationHeads(w, id, recs)
+	if n > 0 {
+		r, err := v.state.AcceptChain(e.preReader(pre, v.log), steps[:n], blobs)
+		if err != nil {
+			return nil, classify(err)
+		}
+		revs = r
+	}
+	r, err := v.state.AcceptChain(e.Reader(), steps[n:], blobs)
 	if err != nil {
 		return nil, classify(err)
 	}
+	revs = append(revs, r...)
 	v.blobs = items.BlobMap{}
 	for _, t := range v.state.Triples() {
 		v.blobs[t.Blob] = blobs[t.Blob]
@@ -188,6 +200,48 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 		w.Heads = upsert(w.Heads, headState(snap), headKey)
 	}
 	return revs, nil
+}
+
+// headMark returns the head mark of a vault in the newest switch of the own account log, with that switch (07
+// CS-13a): only a switch of the device's own resolution carries head marks.
+func headMark(w *ClientState, vault ID) (HeadRef, Switch, bool) {
+	for i := len(w.Switches) - 1; i >= 0; i-- {
+		sw := w.Switches[i]
+		if sw.Log != nil {
+			continue
+		}
+		h, ok := lookup(sw.Heads, vault[:], headRefKey)
+		return h, sw, ok
+	}
+	return HeadRef{}, Switch{}, false
+}
+
+// preRotationHeads returns how many leading records end at the vault's head mark (0 without a mark or when the
+// records do not hold it) and the own account log before the resolution of that switch.
+func (e *Engine) preRotationHeads(w *ClientState, vault ID, recs []*HeadRecord) (int, *logs.AccountLog) {
+	mark, sw, ok := headMark(w, vault)
+	if !ok {
+		return 0, nil
+	}
+	for i, r := range recs {
+		sh, err := items.DecodeSignedHead(r.Head)
+		if err != nil {
+			return 0, nil // judged by core/items with the rest of the chain
+		}
+		if sh.Head.Seq == mark.Seq && Hash(sh.HeadHash) == mark.Hash {
+			l := e.cfg.Account.Log()
+			pre, _ := logs.ReplayAccount(l.Account(), l.Entries()[:min(sw.Resolve.Seq, l.Len())]) // a validated prefix
+			return i + 1, pre
+		}
+	}
+	return 0, nil
+}
+
+// preReader reads heads against the own account log pre (instead of the device's) and the vault log v.
+func (e *Engine) preReader(pre *logs.AccountLog, v *logs.VaultLog) *items.Reader {
+	a := NewAuthority(keptResolver{e: e, own: pre})
+	a.AddVault(v)
+	return &items.Reader{Authority: a, Keys: e.keys}
 }
 
 func decodeRecords(raw [][]byte) ([]*HeadRecord, error) {

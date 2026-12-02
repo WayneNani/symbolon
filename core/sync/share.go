@@ -399,11 +399,14 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 	return nil
 }
 
-// staleHeads applies AN-2 to the head chain: a head after the persisted head mark whose author is the own account
-// at an account-log position of a superseded epoch may be a forgery by the removed authority
-// (logs.ErrStaleIdentity). A vault without an accepted head is not checked.
+// staleHeads applies AN-2 to the head chain: a head after the persisted head mark (or after a later head mark of the
+// device's own fork resolution, 05 §5) whose author is the own account at an account-log position of a superseded
+// epoch may be a forgery by the removed authority (logs.ErrStaleIdentity). A vault without either is not checked.
 func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) error {
 	hs, ok := lookup(w.Heads, vault[:], headKey)
+	if mark, _, has := headMark(w, vault); has && (!ok || mark.Seq > hs.Seq) {
+		hs.Seq, ok = mark.Seq, true
+	}
 	if !ok {
 		return nil
 	}

@@ -31,9 +31,13 @@ ClientState = {
   machines:    [ { machine: id, kid: kid, verified: uint } ],      # fingerprints this user compared (MK-2)
   gossip:      [ { authority: id, counter: uint, seen: uint } ],   # §7
   ?tlog:       Tlog,                                               # transparency view (20 §5), phase 4
-  ?switches:   [ { abandoned: LogRef, resolve: LogRef, at: uint, ?log: { kind: "org" | "vault", id } } ],
+  ?switches:   [ { abandoned: LogRef, resolve: LogRef, at: uint, ?log: { kind: "org" | "vault", id },
+                   ?heads: [ { vault: id, seq: uint, hash: hash } ] } ],
                                                                     # fork resolutions the user accepted (03 FR-5;
-                                                                    #   with log: FR-8), in the order accepted
+                                                                    #   with log: FR-8), in the order accepted;
+                                                                    #   heads: CS-13a
+  ?kept:       { abandoned: LogRef, orgs: [ { id, hwm: LogRef } ], vaults: [ { id, hwm: LogRef } ],
+                 heads: [ { vault: id, seq: uint, hash: hash } ] },  # positions of a kept branch (CS-13a)
   ?outbox:     [ Followup ],                                        # pending follow-ups (05 SH-9), in order
   ?revocations: [ id ],                                             # removed authorities still to revoke at the
                                                                     #   server (05 RV-5), sorted
@@ -151,6 +155,14 @@ Stored by the platform module beside the state file, never in it:
   cannot be compared on that device. The copy is not part of the handover (§5): a paired device starts its own copy
   with its first sync. 03 FR-1 asks for "the entries themselves": for the own account log this is the copy; org and
   vault logs keep the bounded copies of CS-16.
+- CS-13a (positions of a kept branch, OI-271): `kept` holds what `PrepareResolution` validated on the kept branch
+  before this device writes a resolution of a fork whose abandoned branch it stands on (05 §5): the device's entry
+  at the fork point (`abandoned`), the position of every org and vault log that validated, and the last head of
+  each such vault. A prepare on the served branch clears it. The state write that records the switch of exactly
+  that abandoned entry (`PublishResolution`, `RecoverResolution`) consumes it: the head marks go into the switch
+  record (`heads`), the log positions become marks as 05 §5 says, and `kept` is removed. A `kept` for another
+  abandoned entry is removed unused. On load the lists are sorted by id (heads by vault) without duplicates, the
+  `heads` of a switch as well, else `ErrState`.
 - CS-16 (copies of org and vault logs, OI-16): the state carries, per org and vault log with a mark, the last
   validated entries up to the mark (`copies`), at most `CopyTail` = 64 entries per log and `MaxLogCopies` = 4 MiB of
   encoded entries together (when the total would exceed it, every copy keeps the same, largest number of last

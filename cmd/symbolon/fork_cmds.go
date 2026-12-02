@@ -308,12 +308,6 @@ func forkResolve(ctx context.Context, e *env, file string) error {
 		"account keys (epoch %d).\n", r.Seq, plural(len(removed), "authority", "authorities"), x.d.AKEpoch())
 	if !r.Switch {
 		fmt.Fprintln(e.stdout, "Devices on the abandoned branch switch with 'symbolon fork accept'.")
-	} else {
-		// 03 AN-2: this device never validated the kept branch's vault heads before its rotation, so it cannot
-		// anchor them (OI-271).
-		fmt.Fprintln(e.stdout, "Vault heads of the server's branch wait for an anchor that this device cannot write "+
-			"(03 AN-2): write once from a device that stayed on the server's branch (for example 'symbolon item "+
-			"add' there).")
 	}
 	// The resolution rotated the account: re-anchor every vault and org log (AN-2). The syncs on the way drop this
 	// device's own entries of the abandoned branch (03 FR-9).

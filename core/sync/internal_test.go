@@ -299,3 +299,40 @@ func TestAccountCopyLimit(t *testing.T) {
 		t.Fatal("beyond the limit accepted")
 	}
 }
+
+// TestKeptResolverOrg: an org of the kept branch must have the genesis the vault names (PN-4).
+func TestKeptResolverOrg(t *testing.T) {
+	o := logs.NewOrgLog(logs.ID{1}, keptResolver{})
+	r := keptResolver{orgs: map[ID]*logs.OrgLog{{1}: o}}
+	if _, err := r.Org(logs.OrgRef{Org: logs.ID{1}, Genesis: logs.Hash{1}}); !errors.Is(err, crypto.ErrKeyChanged) {
+		t.Fatal(err)
+	}
+	if _, err := r.Org(logs.OrgRef{Org: logs.ID{2}}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+// TestCheckKept (07 CS-13a): the kept positions and the head marks of switches are sorted without duplicates.
+func TestCheckKept(t *testing.T) {
+	two := []HeadRef{{Vault: ID{2}}, {Vault: ID{1}}}
+	hwms := []LogHWM{{ID: ID{2}}, {ID: ID{1}}}
+	for name, s := range map[string]*ClientState{
+		"switch heads": {Switches: []Switch{{Heads: two}}},
+		"orgs":         {Kept: &Kept{Orgs: hwms}},
+		"vaults":       {Kept: &Kept{Vaults: hwms}},
+		"heads":        {Kept: &Kept{Heads: two}},
+	} {
+		if !errors.Is(checkKept(s), ErrState) {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	if checkKept(&ClientState{Switches: []Switch{{Heads: two[1:]}}, Kept: &Kept{Heads: two[1:]}}) != nil {
+		t.Fatal("sorted lists refused")
+	}
+	st := &ClientState{V: 1, Holder: ID{1}, Joined: JoinedGenesis, Status: StatusConfirmed,
+		Logs: Logs{Orgs: []LogHWM{}, Vaults: []LogHWM{}}, Heads: []HeadState{}, Peers: []Pin{}, Orgs: []OrgPin{},
+		Machines: []MachinePin{}, Gossip: []GossipSeen{}, Kept: &Kept{Orgs: hwms}}
+	if _, err := DecodeState(st.Encode()); !errors.Is(err, ErrState) {
+		t.Fatal("a state with unsorted kept positions decoded")
+	}
+}

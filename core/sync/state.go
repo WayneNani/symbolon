@@ -62,18 +62,34 @@ type ClientState struct {
 	Tlog        *TlogState       `cbor:"tlog,omitempty"`
 	IdP         []IdPLogin       `cbor:"idp,omitempty"`
 	Agents      []AgentDecided   `cbor:"agents,omitempty"`
+	Kept        *Kept            `cbor:"kept,omitempty"`
 	Counter     uint64           `cbor:"counter"`
+}
+
+// Kept holds the positions of a kept branch that PrepareResolution validated before this device writes a resolution
+// of an account-log fork whose abandoned branch it stands on (05 §5, 07 CS-13a, OI-271): the device's entry at the
+// fork point, the position of every org and vault log that validated against the kept branch, and the last served
+// head of each such vault. The switch of exactly that abandoned entry consumes it (PublishResolution,
+// RecoverResolution): they become the device's pre-rotation positions (03 AN-2).
+type Kept struct {
+	Abandoned LogRef    `cbor:"abandoned"`
+	Orgs      []LogHWM  `cbor:"orgs"`
+	Vaults    []LogHWM  `cbor:"vaults"`
+	Heads     []HeadRef `cbor:"heads"`
 }
 
 // Switch records a fork resolution the user accepted on this holder: the own entry at the fork point that it
 // abandoned, the resolve-fork entry of the accepted branch, when, and the org or vault log (nil for the own account
-// log: FR-5, Engine.AcceptResolution; else FR-8, Engine.AcceptLogResolution). Switches are kept in the order they
-// were accepted.
+// log: FR-5, Engine.AcceptResolution, or the device's own resolution, PublishResolution; else FR-8,
+// Engine.AcceptLogResolution). Switches are kept in the order they were accepted.
 type Switch struct {
 	Abandoned LogRef      `cbor:"abandoned"`
 	Resolve   LogRef      `cbor:"resolve"`
 	At        uint64      `cbor:"at"`
 	Log       *logs.LogID `cbor:"log,omitempty"`
+	// Heads are the last heads of the kept branch's vaults that this device fetched before it wrote the resolution
+	// (Kept, 07 CS-13a): a head chain up to one is accepted against the account log before the resolution.
+	Heads []HeadRef `cbor:"heads,omitempty"`
 }
 
 // Logs are the high-water marks of the own account log and of org and vault logs (FR-1). A zero LogRef (zero hash)
@@ -226,8 +242,36 @@ func DecodeState(b []byte) (*ClientState, error) {
 			return nil, err
 		}
 	}
+	if err := checkKept(&s); err != nil {
+		return nil, err
+	}
 	return &s, nil
 }
+
+// checkKept validates the kept positions and the head marks of the switches (07 CS-13a): sorted by id (heads by
+// vault) without duplicates.
+func checkKept(s *ClientState) error {
+	for _, sw := range s.Switches {
+		if !ascending(sw.Heads, headRefKey) {
+			return ErrState
+		}
+	}
+	if s.Kept == nil {
+		return nil
+	}
+	if !ascending(s.Kept.Orgs, hwmKey) {
+		return ErrState
+	}
+	if !ascending(s.Kept.Vaults, hwmKey) {
+		return ErrState
+	}
+	if !ascending(s.Kept.Heads, headRefKey) {
+		return ErrState
+	}
+	return nil
+}
+
+func headRefKey(h HeadRef) []byte { return h.Vault[:] }
 
 // checkShared validates the parts that ClientState and Handover share.
 func checkShared(l *Logs, peers []Pin, orgs []OrgPin, machines []MachinePin) error {

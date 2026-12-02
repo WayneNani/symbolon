@@ -209,9 +209,13 @@ Gerät `resolve-fork`, übernimmt die Entfernungen des aufgegebenen Zweigs, roti
 sperrt die Entfernten beim Server und verankert die Tresore neu. Zwei Fälle:
 
 - **Dieses Gerät steht auf dem aufgegebenen Zweig** (jeder Befehl meldet den Fork): `fork resolve` ohne Datei. Das
-  Gerät wechselt auf den Zweig des Servers. Die Köpfe der Tresore auf diesem Zweig hat es nie geprüft und kann sie
-  deshalb nicht neu verankern (03 AN-2, OI-271): Bis ein anderes Gerät, das auf dem Zweig des Servers geblieben ist,
-  einmal schreibt (z. B. `symbolon item add`), meldet dieses Gerät beim Schreiben „not anchored“.
+  Gerät prüft vor dem Signieren die Org- und Tresor-Logs und die letzten Tresor-Köpfe auf dem Zweig des Servers und
+  merkt sich diese Stände (07 CS-13a). Beim Wechsel werden sie seine Stände vor der Rotation (03 AN-2, OI-271): Es
+  verankert die Tresore und Orgs selbst neu und schreibt sofort weiter. Was danach noch mit der alten Identität
+  dazukommt (ein spätes Schreiben eines anderen Geräts oder eine Fälschung), verankert es nicht; das erledigt der
+  nächste Schreibvorgang des anderen Geräts. Bricht der Befehl ab, nachdem die Auflösung beim Server ist, aber bevor
+  der Wechsel gespeichert ist, schließt der nächste Befehl ihn aus dem Journal ab; `fork accept` braucht dieses Gerät
+  nie.
 - **Ein anderes Gerät meldet den Fork, dieses steht auf dem Zweig des Servers:** dort `symbolon fork export --out
   zweig.cbor`, die Datei herüberbringen (sie enthält nur signierte Log-Einträge, keine Geheimnisse), hier
   `symbolon fork resolve --abandoned zweig.cbor`. Das andere Gerät wechselt danach mit `fork accept`.

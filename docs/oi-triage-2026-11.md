@@ -88,10 +88,16 @@ Seit der Triage umgesetzt; Belege stehen in den Zeilen von [spec/open-issues.md]
 | OI-73, OI-74 | Gemeinsame Geräteschicht vollständig; Desktop- und Android-App entsperren ohne Server nur lesend aus einer geprüften Offline-Kopie (07 CS-18, CS-19) |
 | OI-75 | Teilweise: neue Wiederherstellungscodes, Konto anlegen und wiederherstellen, Gerätebestätigung und Freigabe eines Org-Logs in der Desktop-App. Offen: Sicherheitswarnungen, Konto löschen, dauerhafter Leak-Cache, Bestätigung über die Historie (CF-5) |
 | OI-75, OI-151, OI-203 (Desktop) | Nachtrag: Meldungsbereich mit Transparenz-Alarm, Kontoänderungen und Zugriffs-Nacharbeiten, Transparenzprotokoll, Konto löschen und dauerhafter Leak-Cache in der Desktop-App; Break-Glass und abgelaufene Freigaben im Sync beider Apps. CF-5 bleibt bei der CLI. Offen: die Android-Bildschirme dazu (OI-203) |
+| OI-75 | Abgeschlossen: Meldungsbereich, Konto löschen, dauerhafter Leak-Cache in der Desktop-App |
+| OI-151, OI-203 | Zugriffs-Nacharbeiten in der Geräteschicht; Transparenz und Meldungen in Desktop- und Android-App |
+| OI-89 | Teilweise: Android-Editor, Papierkorb, Verlauf, Einstellungen, Sicherheitsbericht und Speichern über Autofill. Offen: Anhänge, Teilen, Koppeln per QR. Auf einem Gerät nicht geprüft |
+| OI-57, OI-102 | Export Version 2 (Anhänge, Verlauf, Papierkorb) und `symbolon import` für den eigenen Export; Version 1 ist nicht mehr lesbar. Neu: OI-273 (Import über den Grenzen) |
+| OI-240, OI-242, OI-244 | Agenten: entschiedene Anfragen im Client-Zustand (07 CS-20), Polsterung von Anfrage und Entscheidung, Mindestlänge 16 Byte im Proxy-Modus |
+| OI-254 | Ein Parser für beide OIDC-Prüfer in `core/oidc` |
 
-Neu aufgenommen: OI-271 (Auflösung einer Gabelung vom aufgegebenen Zweig) und OI-272 (Org-Log hängt nach
-Selbst-Herabstufung und Rotation).
+Neu aufgenommen: OI-271 (Auflösung einer Gabelung vom aufgegebenen Zweig), OI-272 (Org-Log hängt nach
+Selbst-Herabstufung und Rotation) und OI-273 (Import eigener Exporte über den Grenzen).
 
 Vor dem Audit offen sind damit nur noch OI-6 (braucht die Langfassung von eprint 2026/058) und OI-12 (Domain
-registrieren, Aufgabe des Owners). Offene Zeilen: 122, davon `5.1 audit` 2, `1.0` 29, `after 1.0` 86,
+registrieren, Aufgabe des Owners). Offene Zeilen: 114, davon `5.1 audit` 2, `1.0` 20, `after 1.0` 87,
 `owner decision` 5.

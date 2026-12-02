@@ -114,6 +114,8 @@ func TestParseJWS(t *testing.T) {
 		t.Fatal("header of MaxHeader bytes:", err)
 	}
 	refusedWith(hdr(MaxHeader+1)+"."+payload+"."+sig, "segment too large")
+	// The alphabet is checked before the size: an oversized segment with a newline is an encoding error.
+	refusedWith(hdr(MaxHeader+1)[:4]+"\n"+hdr(MaxHeader+1)[4:]+"."+payload+"."+sig, "encoding")
 	// The signature bound (not verified here).
 	if _, err := ParseJWS(ok[:strings.LastIndexByte(ok, '.')+1] + b64(make([]byte, MaxSignature))); err != nil {
 		t.Fatal("signature of MaxSignature bytes:", err)

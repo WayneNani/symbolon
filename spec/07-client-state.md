@@ -140,8 +140,10 @@ Stored by the platform module beside the state file, never in it:
   from genesis for the state's account (LV, AL) and end at the mark, else `ErrState`. After a restart the copy is the
   client's own branch A of 03 FR-5: the CLI's `symbolon fork` restores the device from it (not from the served
   log), compares the served branch with it and accepts a resolution only through `Engine.AcceptResolution`. Other
-  commands keep restoring from the served log after checking the mark (FR-2) and stop on a fork (FR-4). Migration:
-  a state written before the copy existed has no `account_log`; the next account sync writes it. Until then a fork
+  commands keep restoring from the served log after checking the mark (FR-2) and stop on a fork (FR-4). The
+  desktop and Android apps restore from the copy, read-only, when the served log forks or the server is
+  unreachable (CS-19); both choose the log with `devicelayer.AccountLog`. Migration: a state written before the
+  copy existed has no `account_log`; the next account sync writes it. Until then a fork
   cannot be compared on that device. The copy is not part of the handover (§5): a paired device starts its own copy
   with its first sync. 03 FR-1 asks for "the entries themselves": for the own account log this is the copy; org and
   vault logs keep the bounded copies of CS-16.
@@ -275,14 +277,76 @@ surface (`mobile/`), which `internal/vaultapp` uses as a `keystore.Store` (kind 
   reason the key is not invalidated when a fingerprint is enrolled (it would only lock the owner out). A rooted or
   otherwise compromised device stays outside the threat model (00).
 
+### 2.6 Offline copy and local sessions of the apps (OI-74)
+
+The desktop and Android apps (`internal/vaultapp`, `mobile/`) open read-only when the server cannot be reached at
+unlock. Blobs and the logs of other objects are not part of the state (CS-9), so the apps keep one more file beside
+it: the offline copy, built only from what the device has already validated. The CLI keeps none.
+
+```
+OfflineCopy = { v: 1,
+  logs:  [ { log: { kind, id }, entries: [ bytes ] } ],             # from genesis to the mark, sorted by log
+  heads: [ { vault: id, seq: uint, record: bytes,                   # the record of the accepted head (HD-2)
+             blobs: [ { item: id, rev: uint, bytes: bytes } ] } ],  # the blobs of its triples (HD-7)
+  envelopes:       [ { key: bytes, envelopes: [ Envelope ] } ],     # last served per recipient tag (cursor 0)
+  vault_envelopes: [ { key: bytes, envelopes: [ Envelope ] } ],     # last served TK envelopes per vault
+  vaults: [ { id, role } ], has_vaults: bool }                      # the vault list last served (a hint)
+```
+
+- CS-18 (offline copy): the file `offline` is `CAEAD(K_state, "client-state", {holder, file: "offline", counter:
+  0}, OfflineCopy)` (CS-2); `offline-digest` holds, sealed the same way, the hash of the copy's content (entry,
+  head and blob hashes, envelopes, vault list), so that an unchanged copy is not written again. An online session
+  records the server's answers and the device's own writes (`devicelayer.OfflineCopy`) and keeps of them only what
+  the persisted state vouches for: for the own account log (`logs.account`; the CS-13 copy fills in), every org
+  and vault log with a mark and every pinned peer with a `seen` position, the entries from genesis to that
+  position, chained backwards from it (the last entry hashes to the mark, every entry to the `prev` of the next);
+  per vault of `heads`, the head record whose signed head hashes to the state's head and the blobs of its triples
+  (by content hash). Objects served at a validated position that are not on that chain (a fork, a rollback, a
+  substituted head) and unvalidated objects beyond the mark never enter the copy. Envelopes, TK envelopes and the
+  vault list carry no freshness; they are kept as last served and authenticated on use as online (AK
+  commitments, TK epochs against the vault log, roles in the vault log). The copy is written after every sync and
+  at the lock; where the session did not sync a vault, the stored copy fills in once per session if it still
+  matches the mark. A copy beyond 16 MiB − 4 KiB is not kept (the file is emptied: the app then needs the server
+  to unlock, as before). Until the next write the copy may trail the state (a crash, a failed write): offline the
+  vaults it does not cover fail validation and are left out; it never runs ahead of the state.
+- CS-19 (local session): an app opens a local session only at unlock and only when (a) the server cannot be
+  reached at sign-in or when fetching the account log (`client.ErrUnavailable`), or (b) the served account log
+  does not hold the persisted mark at its hash (FR-2 fork: FR-4 stops writes, the device's own branch stays
+  readable, CS-13). A refused sign-in (a removed device), a rollback, a damaged state and every other failure fail
+  the unlock as before; so does a device without the CS-13 copy or the offline copy. The account is restored from
+  the CS-13 copy (`ClientState.AccountCopy`; with the journal's saved state if the copy holds the journalled
+  rotation, RB-4), the vaults from the offline copy by an engine over the persisted state that validates every
+  object again against the same marks (LV, AL, VL, HD, FR-2; `devicelayer.Replay`). A copy that does not even
+  yield the keyring and the personal vault fails the unlock with the cause of (a) or (b).
+  - Read-only: the replay answers only reads of the copy and refuses everything else (`ErrOffline`, code
+    `unavailable`); the engine's state writes are dropped; the device record, the copy and the journal are not
+    written; no maintenance step (05 RV-5, AL-5, SH-9, PN-4, AN-2) and no gossip runs; every vault is read-only.
+    Device-local preferences (favourites, settings) stay writable. Attachments, older versions, links and
+    everything else the copy does not hold need the server.
+  - Status: the bindings report `localCopy: true`, with `state: "offline"` and problem `unavailable` for (a) and
+    `state: "error"` and problem `integrity` for (b).
+  - Return: every sync of a local session (also on a push ping or an agent poll) tries the server: a new session
+    runs the unlock's checks (sign-in, account log, FR-2 against the persisted mark, journal) and a full sync, and
+    replaces the local session only if both succeed. A server that comes back with an older or forked state is
+    detected as at an online unlock (`sync.ErrRollback`, `sync.ErrFork`, `items.ErrRollback`) and the local view
+    stays.
+  - No downgrade: an online session never switches to its local copy; a sync that fails for want of a server keeps
+    the session and its validated in-memory state (CS-10). The local view is never older than the device's marks
+    (the copy is checked against them) and never holds anything the device did not validate.
+  - Limits: whoever controls the network or the server can force a local session at unlock (denial of service,
+    as withholding always was): the user sees the device's last validated state, marked as such, and cannot write.
+    A thief who can satisfy the key store's user presence (KS-2, KA-5) reads the offline copy without the server,
+    so the server-side revocation of a removed device (05 RV-5) no longer protects what that device had synced;
+    the removal plan's advice to change the secrets a lost device could read covers this (05 §6).
+
 ## 3. Protection
 
 - CS-2: the state file and every local cache file (log entries, signed heads, item blobs, envelopes, the decrypted
   search index) are encrypted as `CAEAD(K_state, "client-state", {holder, file: text, counter: uint}, content)`.
   `file` names the file ("state", "log/<kind>/<id>", "blobs/<vault>", "index", "health" for the
-  health-check cache of 10 HE-22, "favorites" for the desktop app's favourites of KS-8, both written with
-  counter 0); `counter` is the state's write counter
-  at the time of writing. The own account log is not a separate file: its copy is part of the state (CS-13).
+  health-check cache of 10 HE-22, "favorites" for the desktop app's favourites of KS-8, "offline" and
+  "offline-digest" for the apps' offline copy of CS-18; these four are written with counter 0); `counter` is the
+  state's write counter at the time of writing. The own account log is not a separate file: its copy is part of the state (CS-13).
 - CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is
   reachable. It is wrapped under `KEK_dev` only.
 - CS-4: writes are atomic (write new file, sync, rename). `counter` increases by one per write of the state file.

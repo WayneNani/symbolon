@@ -272,19 +272,35 @@ zu einem anderen Konto bleibt stehen, und Konflikte anderer Konten werden danach
 symbolon account export --out alice.sym                    # verschlüsselt (Standard), zeigt den Export-Code einmal
 symbolon account export --open alice.sym --out alice.json  # fragt nach dem Export-Code, schreibt JSON
 symbolon account export --plaintext --out alice.json       # unverschlüsselt, nur nach Eintippen von "plaintext"
+symbolon import alice.sym                                  # fragt nach dem Export-Code, importiert in den persönlichen Tresor
 symbolon account delete                                    # fragt nach dem Handle, löscht das Konto endgültig
 symbolon vault audit home [--limit 50]                     # Abrufe eines Tresors, nur für dessen Admins
 ```
 
 - **Export (EX-2…EX-4):** alles, was dieses Gerät entschlüsseln kann: jeder Tresor (persönlich, Secrets, geteilt)
-  mit der aktuellen Revision jedes Eintrags (ohne gelöschte), dazu die Metadaten, die der Server über das Konto
-  hält (`server_data`, EX-1: Autoritäten, Sitzungen, Maschinen, Mitgliedschaften, Freigabe-Links, die eigenen
-  Abrufe). Format `symbolon-export` Version 1 als JSON; TOTP-Secrets in Base32, Passkey-Schlüssel in Base64url,
-  Anhänge nur mit Name, Typ und Länge (Inhalte: OI-57). Verschlüsselt wird mit einem frischen
-  **Export-Code** (Format wie die Recovery-Codes, 130 Bit), der nur einmal angezeigt und nirgends gespeichert
-  wird; ohne ihn ist die Datei nicht zu öffnen. Ein selbst gewähltes Passwort gibt es bewusst nicht: Dafür bräuchte
-  es eine speicherharte Schlüsselableitung, die die zugelassenen Primitive nicht enthalten. Dateien werden mit 0600
-  angelegt und nie überschrieben. `server_data` ist eine Aussage des Servers und nicht prüfbar.
+  mit jedem Eintrag (auch im Papierkorb, mit Zeitpunkt `trashed`; ohne endgültig gelöschte), dazu die Metadaten, die
+  der Server über das Konto hält (`server_data`, EX-1: Autoritäten, Sitzungen, Maschinen, Mitgliedschaften,
+  Freigabe-Links, die eigenen Abrufe). Je Eintrag: die aktuelle Revision, die Historie (bis zu 100 frühere
+  Revisionen, jede über die Kette geprüft; endet sie früher, sagt `history_end` warum: `window`, `withheld`,
+  `no-key`) und der **Inhalt der Anhänge** (Base64url, je Anhang einmal, bei seinem neuesten Vorkommen). Format
+  `symbolon-export` Version 2 als JSON; TOTP-Secrets in Base32, Passkey-Schlüssel und andere Bytes in Base64url,
+  Anhänge ohne ihren Schlüssel. Verschlüsselt wird mit einem frischen **Export-Code** (Format wie die
+  Recovery-Codes, 130 Bit), der nur einmal angezeigt und nirgends gespeichert wird; ohne ihn ist die Datei nicht
+  zu öffnen. Die Datei besteht aus Blöcken zu 1 MiB, jeder einzeln authentisiert (Index und „letzter Block“ im
+  Schlüsselkontext): abgeschnittene, umsortierte oder angehängte Blöcke fallen beim Öffnen auf, und auch Exporte
+  mit Gigabytes an Anhängen brauchen nur einen Block im Speicher. `--open` schreibt bei einem Fehler mittendrin
+  keine Ausgabedatei. Ein selbst gewähltes Passwort gibt es bewusst nicht: Dafür bräuchte es eine speicherharte
+  Schlüsselableitung, die die zugelassenen Primitive nicht enthalten; die Datei trägt deshalb auch keine
+  KDF-Parameter. Dateien werden mit 0600 angelegt und nie überschrieben. `server_data` ist eine Aussage des
+  Servers und nicht prüfbar.
+- **Wieder einlesen (spec/11 IE-23):** `symbolon import alice.sym` (oder die JSON-Datei) liest den eigenen Export
+  wie jedes andere Format im isolierten Worker und fragt beim verschlüsselten Export nach dem Export-Code. Alle
+  Tresore landen im Zieltresor (`--vault`); Einträge aus anderen Tresoren als dem persönlichen bekommen den Namen
+  ihres Tresors als Tag. Importiert wird die aktuelle Revision mit den Anhängen; Titel, Typ, URLs, Felder, Notizen,
+  TOTP, Passkey, Tags und SSH-Regeln bleiben gleich. Nicht importiert werden die Historie (sie bleibt in der Datei),
+  Einträge im Papierkorb, Agenten-Einträge (eine Freigabe, keine Daten: neu anlegen mit `symbolon agent`) und die
+  eigenen Verzeichniseinträge der CLI (Tags `symbolon:…`: Tresore, Organisationen, Gruppen, Kontakte). Grenze: Ein
+  Export über 128 MiB passt nicht in einen Import (OI-273); er bleibt mit `--open` lesbar.
 - **Löschen (AD-1…AD-8):** nur auf einem bestätigten Gerät. Die CLI zeigt, was passiert, und verlangt den Handle.
   Das Gerät signiert die Löschanfrage mit seiner Autorität über eine frische Server-Challenge; eine gestohlene
   Sitzung allein reicht nicht. Die Löschung ist sofort und endgültig, ohne Wartefrist. Solange das Konto einziger
@@ -311,13 +327,15 @@ symbolon import bitwarden.json                         # passwortgeschützte Exp
 symbolon import export.csv --map title=Name,url=Site   # Spalten selbst zuordnen
 symbolon import keys.cxf                               # FIDO Credential Exchange Format 1.0
 symbolon import id_deploy.ppk                          # PuTTY-Schlüssel → ssh-key-Eintrag (OpenSSH-Format)
+symbolon import alice.sym                              # eigener Export (account export), fragt nach dem Export-Code
 symbolon export --format cxf --out alles.cxf           # Klartext, nur nach Eintippen von "plaintext"
 symbolon export --format csv --out logins.csv --vault personal
 ```
 
 - **Formate:** KeePass KDBX 4.x und 3.1 (AES, ChaCha20, Argon2d/id, AES-KDF, Schlüsseldateien, Anhänge, TOTP,
   KeeAgent, Passkeys von KeePassXC), 1Password `.1pux`, Bitwarden JSON (auch passwortgeschützt), CSV, FIDO CXF 1.0,
-  PuTTY PPK 2/3. Das Format wird am Inhalt erkannt (`--format` erzwingt eines).
+  PuTTY PPK 2/3 und der eigene Export von `account export` (verschlüsselt oder als JSON). Das Format wird am Inhalt
+  erkannt (`--format` erzwingt eines).
 - **Isolierter Parser (IE-1…IE-3):** Die Datei liest nie `symbolon import` selbst, sondern ein kurzlebiger
   Kindprozess `symbolon import-worker` ohne Netz, ohne Sicht auf das Dateisystem (eigene Namespaces mit leerem
   Wurzelverzeichnis, Landlock), ohne Capabilities, mit no-new-privs und Grenzen für CPU-Zeit, Speicher und Dateien.
@@ -326,6 +344,9 @@ symbolon export --format csv --out logins.csv --vault personal
 - **Teure Schlüsselableitung (IE-7):** Verlangt eine Datei mehr als 256 MiB Speicher oder 64 Iterationen
   (Argon2), 60 Mio. AES-KDF-Runden oder 2 Mio. PBKDF2-Iterationen, fragt die CLI nach (`--yes` bestätigt). Harte
   Grenzen (2 GiB, 1024 Iterationen) hebt keine Bestätigung auf.
+- **Keine Freigaben, keine CLI-Einträge (IE-9):** Einträge vom Typ `agent` und Einträge mit einem Tag
+  `symbolon:…` importiert Symbolon aus keinem Format, auch nicht aus einer CSV-Spalte: Ein untergeschobener
+  Kontakt-Eintrag würde sonst spätere Freigaben an ein fremdes Konto lenken. Sie erscheinen als übersprungen.
 - **Zusammenfassung (IE-19):** Anzahl je Typ, übersprungene Einträge mit Titel und Grund (Papierkorb, Archiv,
   Grenzen, Passkey ohne privaten Schlüssel, …), Duplikate (gleicher Titel, Benutzername und erste URL wie ein
   vorhandener Eintrag; `--allow-duplicates` importiert sie trotzdem) und Hinweise. Werte zeigt sie nie.
@@ -335,7 +356,7 @@ symbolon export --format csv --out logins.csv --vault personal
 - **Export (IE-20…IE-22):** CXF (für Manager, die CXF lesen) und CSV (verlustbehaftet: weitere Felder landen in den
   Notizen). Beide sind Klartext; geschrieben wird nur nach Eintippen von `plaintext`, mit Modus 0600 und nie über
   eine vorhandene Datei. Anhänge enthält keines der Formate (CXF überträgt Dateien nur über CXP). Für Sicherungen
-  bleibt `symbolon account export` (verschlüsselt) das Mittel der Wahl.
+  bleibt `symbolon account export` (verschlüsselt, mit Anhängen und Historie) das Mittel der Wahl.
 
 ## Einträge
 

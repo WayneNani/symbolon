@@ -363,16 +363,20 @@ In der Desktop-App: „Sicherheitsbericht“; die Leak-Prüfung schaltest du unt
 symbolon import keepass.kdbx --dry-run         # zeigt, was importiert würde
 symbolon import bitwarden.json
 symbolon account export --out alice.sym        # verschlüsselte Sicherung, zeigt den Export-Code einmal
+symbolon import alice.sym                      # Sicherung wieder einlesen (fragt nach dem Export-Code)
 symbolon export --format cxf --out alles.cxf   # Klartext für andere Passwortmanager
 ```
 
-- **Importe:** KeePass (KDBX 3.1, 4.x), 1Password (`.1pux`), Bitwarden JSON, CSV, FIDO CXF, PuTTY-Schlüssel. Die Datei
+- **Importe:** KeePass (KDBX 3.1, 4.x), 1Password (`.1pux`), Bitwarden JSON, CSV, FIDO CXF, PuTTY-Schlüssel und der
+  eigene Export. Die Datei
   liest ein isolierter Kindprozess ohne Netz, ohne Dateisystem und ohne Schlüssel. Die Zusammenfassung sagt, wie gut
   die Isolation war („Parser isolation: …“).
 - **Sicherung:** `account export` ist verschlüsselt mit einem zufälligen **Export-Code** (130 Bit), der nur einmal
   angezeigt wird. Ohne den Code ist die Datei wertlos: Code getrennt von der Datei aufbewahren, z. B. beim
-  Recovery-Kit. Anhänge sind bisher nur mit Namen enthalten, nicht mit Inhalt (OI-57), und Symbolon kann den eigenen
-  Export noch nicht wieder einlesen (OI-102).
+  Recovery-Kit. Die Sicherung enthält jeden Eintrag mit seiner Historie (bis zu 100 frühere Versionen), den Inhalt
+  der Anhänge und die Einträge im Papierkorb. `symbolon import alice.sym` liest sie wieder ein, auch in ein neues
+  Konto: aktuelle Versionen mit Anhängen, ohne Papierkorb und Historie. Sicherungen über 128 MiB lassen sich noch
+  nicht in einem Zug importieren (OI-273), bleiben aber mit `account export --open` lesbar.
 - **Klartext-Exporte** (CXF, CSV, `--plaintext`) schreibt die CLI nur nach Eintippen von `plaintext`. Danach liegt
   jedes Passwort ungeschützt auf der Platte: sofort weiterverarbeiten und sicher löschen.
 - Ein Import-Dialog in der Desktop-App fehlt noch (OI-103).

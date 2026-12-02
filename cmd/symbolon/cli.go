@@ -177,7 +177,7 @@ func commands() map[string]command {
 		"totp":           {cmdTOTP, "print the current TOTP code of an item"},
 		"vault":          {cmdVault, "vault create [--shared] [--org O] <name> | list | grant | request | requests | approve | deny | fork"},
 		"contact":        {cmdContact, "contact add <handle> | verify <name> <safety number> | list"},
-		"org":            {cmdOrg, "org create|invite|join|admit|members|remove|fork (families and teams)"},
+		"org":            {cmdOrg, "org create|invite|join|admit|members|remove|release|fork (families and teams)"},
 		"group":          {cmdGroup, "group set <org> <group> <member>...: the members of a group of an org"},
 		"share":          {cmdShare, "share <vault> --with <contact | org/group> [--role read|write|admin]"},
 		"unshare":        {cmdUnshare, "unshare <vault> --with <contact | org/group>: remove and rotate the vault key"},

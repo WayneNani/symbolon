@@ -280,7 +280,7 @@ func cmdOrg(ctx context.Context, e *env, args []string) error {
 		"remove <org> <member> | role <org> <member> owner|admin|member | propose <org> threshold <n> | " +
 		"propose <org> policy <key>=<value>... | proposals <org> | approve <org> <proposal> | " +
 		"withdraw <org> <proposal> [--cancel] | policy <org> | invitations <org> | access <org> | reconcile <org> | " +
-		"offboard <org> <member> | fork <org> [show | accept | resolve] | idp login|status|reset <org> … | " +
+		"offboard <org> <member> | release <org> | fork <org> [show | accept | resolve] | idp login|status|reset <org> … | " +
 		"directory <org> --scim <url> --group <name> | --file <path>"
 	fs := flags(e, "org", use)
 	name := fs.String("name", "", "local name of the joined org")
@@ -311,6 +311,8 @@ func cmdOrg(ctx context.Context, e *env, args []string) error {
 		return x.orgRemove(ctx, pos[1], pos[2])
 	case pos[0] == "role" && len(pos) == 4:
 		return x.orgRole(ctx, pos[1], pos[2], pos[3])
+	case pos[0] == "release" && len(pos) == 2:
+		return x.orgRelease(ctx, pos[1])
 	}
 	return x.orgTeam(ctx, pos, *cancel, use)
 }
@@ -344,6 +346,49 @@ func (x *device) orgRole(ctx context.Context, name, who, role string) error {
 		return err
 	}
 	x.reportQuorum(name, q, fmt.Sprintf("%s is now %s of %s.", who, role, name))
+	return nil
+}
+
+// orgRelease releases the accounts whose entries in an org log wait for an anchor they may not append, because they
+// are neither owner nor admin any more (03 AN-4, 05 RV-2b, OI-272): it lists the entries the release accepts, asks,
+// and signs the release only on the position it showed.
+func (x *device) orgRelease(ctx context.Context, name string) error {
+	if err := x.writable(); err != nil {
+		return err
+	}
+	org, err := x.resolveOrg(name)
+	if err != nil {
+		return err
+	}
+	r, err := x.eng.Releasable(ctx, org)
+	if err != nil {
+		return err
+	}
+	if len(r.Objects) == 0 {
+		fmt.Fprintf(x.e.stdout, "Nothing in %s waits for an account that cannot anchor.\n", name)
+		return nil
+	}
+	fmt.Fprintf(x.e.stdout, "These entries of %s were signed with an identity their account has replaced since, and "+
+		"that account is no longer owner or admin:\n", name)
+	for _, o := range r.Objects {
+		fmt.Fprintf(x.e.stdout, "  seq %-4d %-14s by %s\n", o.Seq, o.Type, x.accountName(o.Account))
+	}
+	var names []string
+	for _, id := range r.Accounts() {
+		names = append(names, x.accountName(id))
+	}
+	if !yes(x.e, fmt.Sprintf("Accept them and release %s (ask them whether they made these changes)? [y/N] ",
+		strings.Join(names, ", "))) {
+		return sync.ErrDeclined
+	}
+	_, err = x.eng.ReleaseOrg(ctx, x.d, org, r.Head)
+	if err != nil && !errors.Is(err, logs.ErrAnchorPending) {
+		return err
+	}
+	fmt.Fprintf(x.e.stdout, "Released %s in %s.\n", strings.Join(names, ", "), name)
+	if err != nil {
+		fmtNotice(x.e, fmt.Sprintf("org %s still waits for the anchor of an owner or admin: %s", name, describe(err)))
+	}
 	return nil
 }
 

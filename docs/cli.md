@@ -594,6 +594,12 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
 - **Nach einer Rotation des eigenen Kontos** (z. B. `devices rm`) rotiert das Gerät jeden Tresor, den das Konto
   verwaltet (neuer Schlüssel für alle Mitglieder), schreibt einen leeren Kopf und verankert jede Organisation, deren
   Eigentümer oder Admin es ist (03 AN-2).
+- **`org release <org>`** (03 AN-4, OI-272): Hat ein Konto, das nicht mehr Owner oder Admin ist (es hat sich selbst
+  zum Mitglied gemacht oder entfernt, oder es verwaltet eine Gruppe), danach rotiert, wartet das Org-Log auf seine
+  Verankerung, die es nicht anhängen darf; jeder Befehl meldet `anchor pending`. Ein Owner oder Admin zeigt mit
+  `org release` die wartenden Einträge (Position, Typ, Konto), fragt nach und gibt das Konto frei. Seine Rolle bleibt,
+  wie sie ist. Vorher beim Konto nachfragen, ob es diese Änderungen gemacht hat: Ein entferntes Gerät könnte sie
+  gefälscht haben.
 
 ### Team: Quorum, Richtlinien, Verwaltung, Austritt (spec/13)
 

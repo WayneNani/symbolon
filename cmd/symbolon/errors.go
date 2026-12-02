@@ -40,6 +40,9 @@ var hints = []struct {
 	{account.ErrAuthorityLimit, "the account has too many active authorities for a new set of recovery codes; " +
 		"remove unused devices or passkeys first ('symbolon devices rm')"},
 	{sync.ErrDeclined, "cancelled"},
+	{logs.ErrAnchorPending, "entries wait for the anchor of an account that replaced its identity (it anchors on its " +
+		"next run); in an org where that account is no longer owner or admin, an owner or admin accepts them with " +
+		"'symbolon org release <org>'"},
 	{sync.ErrIdPLogin, "the org requires a recent login at its IdP: run 'symbolon org idp login <org>'"},
 	{account.ErrUnacknowledged, "another device changed the account at the same time; run the command again"},
 	{sync.ErrSequence, "lost a race: another device changed the same data at the same time (for an item: changed or " +

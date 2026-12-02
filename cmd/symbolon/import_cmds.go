@@ -26,7 +26,7 @@ import (
 // `symbolon import` (spec/11): the file is parsed by the sandboxed worker (import_worker.go); this process only
 // reads the worker's stream under its limits, validates every item (IE-9), finds duplicates (IE-19) and writes.
 
-const importUsage = "import <file> [--format auto|kdbx|1pux|bitwarden|csv|cxf|ppk] [--vault V] [--dry-run] " +
+const importUsage = "import <file> [--format auto|kdbx|1pux|bitwarden|csv|cxf|ppk|symbolon] [--vault V] [--dry-run] " +
 	"[--key-file F] [--map prop=column,...] [--allow-duplicates] [--yes]"
 
 // importBatch is the number of items written per head (04 SY-5: head records are at most 64 KiB).
@@ -160,7 +160,7 @@ func importFile(ctx context.Context, e *env, path string, f *importFlags, m map[
 		case sr.Err == nil:
 			return sr.Result, sr.Isolation, nil
 		case errors.Is(sr.Err, importer.ErrNeedPassword):
-			if err := askPassword(e, &req, "Password of the file: "); err != nil {
+			if err := askPassword(e, &req, passwordPrompt(format)); err != nil {
 				return nil, "", err
 			}
 			req.UsePassword = true
@@ -172,10 +172,28 @@ func importFile(ctx context.Context, e *env, path string, f *importFlags, m map[
 			req.CPU = confirmedCPU
 			req.Memory = workerLimits.Memory + need.Cost.Memory<<10
 		default:
-			return nil, "", sr.Err
+			return nil, "", importError(format, sr.Err)
 		}
 	}
 	return nil, "", cliError("the file still needs a password or a confirmation; giving up")
+}
+
+// passwordPrompt asks for the export code of an encrypted Symbolon export (05 EX-3), else for the file's password.
+func passwordPrompt(format string) string {
+	if format == importer.FormatSymbolon {
+		return "Export code: "
+	}
+	return "Password of the file: "
+}
+
+// importError names the export code where the file's password is the code of an encrypted Symbolon export.
+func importError(format string, err error) error {
+	if format == importer.FormatSymbolon {
+		if errors.Is(err, importer.ErrPassword) {
+			return cliError("the export code does not open this export (or its first chunk is damaged)")
+		}
+	}
+	return err
 }
 
 // askPassword reads the file password at a hidden prompt.

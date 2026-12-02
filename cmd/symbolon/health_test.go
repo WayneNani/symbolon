@@ -251,7 +251,7 @@ func TestHealthAge(t *testing.T) {
 	a.must("plaintext\n", "account", "export", "--plaintext", "--out", plain)
 	exp, err := os.ReadFile(plain)
 	noErr(t, err)
-	if !strings.Contains(string(exp), fmt.Sprintf(`"pw_changed": %d`, w.clock)) {
+	if !strings.Contains(string(exp), fmt.Sprintf(`"pw_changed":%d`, w.clock)) {
 		t.Fatalf("export without pw_changed: %s", exp)
 	}
 }

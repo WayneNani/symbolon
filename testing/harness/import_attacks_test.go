@@ -14,8 +14,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/importer"
+	"github.com/WayneNani/symbolon/core/items"
 )
 
 // kdbxHeaderOnly is a KDBX 4 file up to its header hash, with Argon2id parameters; the KDF cost is checked before
@@ -98,6 +100,74 @@ func TestRule_IE_HostileImport(t *testing.T) {
 	b := append(buf.Bytes(), 0, 0, 0, 1, 0)
 	if _, err := importer.ReadStream(bytes.NewReader(b), importer.DefaultStreamLimits); !errors.Is(err, importer.ErrStream) {
 		t.Fatalf("trailing record: %v", err)
+	}
+	// the own export (05 EX-3, 11 IE-23): a truncated, extended or modified container imports nothing, and the file
+	// has no KDF parameter to raise
+	code := crypto.GenerateCode()
+	text, err := crypto.FormatCode(code)
+	noErr(t, err)
+	var doc bytes.Buffer
+	sw := importer.NewSymWriter(&doc, importer.SymHeader{})
+	sw.Vault("01", "personal", "personal")
+	sw.Item(&importer.SymItem{ID: "01", SymRevision: importer.SymRevision{Rev: 1, Type: "note", Title: "n",
+		Notes: strings.Repeat("x", 60_000)}})
+	for range 40 { // more than one chunk
+		sw.Item(&importer.SymItem{ID: "02", SymRevision: importer.SymRevision{Rev: 1, Type: "note", Title: "m",
+			Notes: strings.Repeat("y", 60_000)}})
+	}
+	noErr(t, sw.Close(nil))
+	var sealed bytes.Buffer
+	ew, err := importer.NewExportWriter(&sealed, code, 1)
+	noErr(t, err)
+	_, err = ew.Write(doc.Bytes())
+	noErr(t, err)
+	noErr(t, ew.Close())
+	file := sealed.Bytes()
+	co := &importer.Options{Password: []byte(text), UsePassword: true, KDF: importer.DefaultKDFLimits}
+	if r, err := importer.Parse(importer.FormatAuto, file, co); err != nil || len(r.Items) != 41 {
+		t.Fatalf("honest export: %v", err)
+	}
+	flipped := bytes.Clone(file)
+	flipped[len(flipped)-5] ^= 1
+	for name, f := range map[string][]byte{"truncated": file[:len(file)-1], "extended": append(bytes.Clone(file), 0, 0, 0, 0),
+		"modified": flipped} {
+		if _, err := importer.Parse(importer.FormatSymbolon, f, co); !errors.Is(err, importer.ErrFormat) {
+			t.Errorf("%s export: %v", name, err)
+		}
+	}
+}
+
+// TestRule_IE_NoGrantsOrRecords: an import never writes an agent record (a grant, 23 AG-6) or one of the CLI's own
+// records (tags "symbolon:…"), whatever the format and even from a worker that sends them (11 IE-9).
+func TestRule_IE_NoGrantsOrRecords(t *testing.T) {
+	o := &importer.Options{KDF: importer.DefaultKDFLimits}
+	r, err := importer.Parse(importer.FormatCSV, []byte("title,tags,account\nalice,symbolon:contact,0123\n"), o)
+	noErr(t, err)
+	if len(r.Items) != 0 || len(r.Skips) != 1 || r.Skips[0].Code != importer.SkipReserved {
+		t.Fatalf("CSV: %+v %+v", r.Items, r.Skips)
+	}
+	var doc bytes.Buffer
+	sw := importer.NewSymWriter(&doc, importer.SymHeader{})
+	sw.Vault("01", "personal", "personal")
+	sw.Item(&importer.SymItem{ID: "01", SymRevision: importer.SymRevision{Rev: 1, Type: items.TypeAgent, Title: "bot"}})
+	sw.Item(&importer.SymItem{ID: "02", SymRevision: importer.SymRevision{Rev: 1, Type: "note", Title: "infra",
+		Tags: []string{"symbolon:vault"}}})
+	noErr(t, sw.Close(nil))
+	r, err = importer.Parse(importer.FormatAuto, doc.Bytes(), o)
+	noErr(t, err)
+	if len(r.Items) != 0 || len(r.Skips) != 2 || r.Skips[0].Code != importer.SkipAgent || r.Skips[1].Code != importer.SkipReserved {
+		t.Fatalf("export: %+v %+v", r.Items, r.Skips)
+	}
+	// a compromised worker: the parent validates every record itself
+	agent := &items.Plain{Type: items.TypeAgent, Title: "bot", Agent: &items.AgentRecord{ID: items.ID{1},
+		Kid: make([]byte, 32), Secrets: []items.AgentSecret{{Handle: "db", Item: items.ID{2}, Hosts: []string{"example.org"}}}}}
+	contact := &items.Plain{Type: items.TypeNote, Title: "alice", Tags: []string{"symbolon:contact"}}
+	for p, want := range map[*items.Plain]string{agent: importer.SkipAgent, contact: importer.SkipReserved} {
+		b, err := cbor.Marshal(p)
+		noErr(t, err)
+		if _, code := importer.Validate(b, false, nil); code != want {
+			t.Errorf("%s: %q", p.Title, code)
+		}
 	}
 }
 

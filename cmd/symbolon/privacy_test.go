@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"os"
@@ -13,7 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
-	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
@@ -83,7 +84,7 @@ func TestAccountExport(t *testing.T) {
 		t.Fatalf("export file: %v %v", info, err)
 	}
 	a.fail("exists", "", "account", "export", "--out", sealed)
-	a.fail("is a directory", "", "account", "export", "--open", dir, "--out", opened)
+	a.fail("not an encrypted Symbolon export", "", "account", "export", "--open", dir, "--out", opened)
 	a.fail("input", "", "account", "export", "--open", sealed, "--out", opened)
 
 	// Opening: wrong and malformed codes, foreign files, then the right code.
@@ -94,21 +95,34 @@ func TestAccountExport(t *testing.T) {
 	a.fail("no such file", "", "account", "export", "--open", filepath.Join(dir, "missing"), "--out", opened)
 	noErr(t, os.WriteFile(filepath.Join(dir, "junk"), []byte("not cbor"), 0o600))
 	a.fail("not an encrypted Symbolon export", "", "account", "export", "--open", filepath.Join(dir, "junk"), "--out", opened)
-	for name, f := range map[string]exportFile{
-		"kind":    {V: 1, Kind: "other", Sealed: []byte{1}},
-		"version": {V: 2, Kind: exportKind, Sealed: []byte{1}},
+	type header struct {
+		V       uint64 `cbor:"v"`
+		Kind    string `cbor:"kind"`
+		Created uint64 `cbor:"created"`
+	}
+	for name, h := range map[string]header{
+		"kind":    {V: 2, Kind: "other"},
+		"version": {V: 1, Kind: importer.ExportKind},
 	} {
-		b, err := cbor.Marshal(f)
+		b, err := cbor.Marshal(h)
 		noErr(t, err)
 		path := filepath.Join(dir, name)
-		noErr(t, os.WriteFile(path, b, 0o600))
+		noErr(t, os.WriteFile(path, append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...), 0o600)) //nolint:gosec // G115: small
 		a.fail(map[string]string{"kind": "not an encrypted", "version": "unsupported version"}[name], "", "account", "export",
 			"--open", path, "--out", opened)
 	}
 	a.fail("exists", m[1]+"\n", "account", "export", "--open", sealed, "--out", sealed)
+	// a damaged file leaves no output
+	raw, err := os.ReadFile(sealed)
+	noErr(t, err)
+	damaged := tempFile(t, "damaged.sym", raw[:len(raw)-1])
+	a.fail("damaged or truncated", m[1]+"\n", "account", "export", "--open", damaged, "--out", opened)
+	if _, err := os.Stat(opened); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("output of a damaged file: %v", err)
+	}
 	a.must(m[1]+"\n", "account", "export", "--open", sealed, "--out", opened)
 	doc := readExport(t, opened)
-	if doc.Format != exportKind || doc.Version != 1 || doc.Account.Handle != "alice" || doc.ServerData.Format != "symbolon-server-export" {
+	if doc.Format != importer.ExportKind || doc.Version != 2 || doc.Account.Handle != "alice" || doc.ServerData.Format != "symbolon-server-export" {
 		t.Fatalf("export %+v", doc)
 	}
 	titles := map[string]bool{}
@@ -150,29 +164,6 @@ func TestAccountExportFaults(t *testing.T) {
 	freshSweepFrom(t, faultCall, base, openCost(t, faultCall, base, a), run)
 	freshSweepFrom(t, faultRead, base, openCost(t, faultRead, base, a), run)
 	freshSweepFrom(t, faultAlien, base, openCost(t, faultAlien, base, a), run)
-}
-
-// TestExportOf: items outside the schema are listed as unsupported; TOTP secrets in base32, passkeys in
-// base64url, attachments without their key.
-func TestExportOf(t *testing.T) {
-	t.Parallel()
-	id := logs.NewID()
-	if it := exportOf(entry{id: id, rev: 3}); it.Type != "unsupported" || it.Rev != 3 || it.ID != id.String() {
-		t.Fatalf("unsupported %+v", it)
-	}
-	it := exportOf(entry{id: id, plain: &items.Plain{Type: items.TypeLogin, Title: "t",
-		TOTP:        &items.TOTP{Secret: []byte("12345678901234567890"), Digits: 8},
-		Passkey:     &items.Passkey{CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, PrivateKey: []byte{0xff}},
-		Attachments: []items.AttachmentRef{{Name: "a.txt", MediaType: "text/plain", Length: 5, Key: []byte("secret")}}}})
-	if it.TOTP.Secret != "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" || it.TOTP.Digits != 8 || it.Passkey.PrivateKey != "_w" ||
-		len(it.Attachments) != 1 || it.Attachments[0].Name != "a.txt" {
-		t.Fatalf("export %+v %+v %+v", it.TOTP, it.Passkey, it.Attachments)
-	}
-	b, err := json.Marshal(it)
-	noErr(t, err)
-	if strings.Contains(string(b), "secret\"") && strings.Contains(string(b), "c2VjcmV0") {
-		t.Fatalf("attachment key exported: %s", b)
-	}
 }
 
 // TestAccountDelete: blockers until the org is handed over, the typed handle, the deletion of the data directory;

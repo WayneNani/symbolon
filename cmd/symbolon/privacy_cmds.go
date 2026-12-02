@@ -1,10 +1,8 @@
 package main
 
 import (
+	"bufio"
 	"context"
-	"encoding/base32"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,9 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/importer"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -102,103 +101,8 @@ func (h *home) remove() error {
 	return nil
 }
 
-// Export (05 §15.2 EX-2…EX-4).
-
-const (
-	exportKind    = "symbolon-export"
-	exportVersion = 1
-	exportLabel   = "export"
-	exportKeyInfo = "export-key"
-	// maxExport bounds what --open reads of a file; a longer file is cut there and fails to decode.
-	maxExport = 256 << 20
-)
-
-// exportFile is the encrypted container (EX-3).
-type exportFile struct {
-	V       uint64 `cbor:"v"`
-	Kind    string `cbor:"kind"`
-	Created uint64 `cbor:"created"`
-	Sealed  []byte `cbor:"sealed"`
-}
-
-// exportAD is the associated data of the sealed export.
-type exportAD struct {
-	V       uint64 `cbor:"v"`
-	Created uint64 `cbor:"created"`
-}
-
-type exportDoc struct {
-	Format     string          `json:"format"`
-	Version    int             `json:"version"`
-	Created    string          `json:"created"`
-	Server     string          `json:"server"`
-	Account    exportAccount   `json:"account"`
-	Vaults     []exportVault   `json:"vaults"`
-	ServerData json.RawMessage `json:"server_data"`
-}
-
-type exportAccount struct {
-	ID          string `json:"id"`
-	Handle      string `json:"handle"`
-	Fingerprint string `json:"fingerprint"`
-}
-
-type exportVault struct {
-	ID    string       `json:"id"`
-	Kind  string       `json:"kind"`
-	Name  string       `json:"name"`
-	Items []exportItem `json:"items"`
-}
-
-type exportItem struct {
-	ID          string             `json:"id"`
-	Rev         uint64             `json:"rev"`
-	Type        string             `json:"type"`
-	Title       string             `json:"title,omitempty"`
-	URLs        []string           `json:"urls,omitempty"`
-	Fields      []exportField      `json:"fields,omitempty"`
-	Notes       string             `json:"notes,omitempty"`
-	TOTP        *exportTOTP        `json:"totp,omitempty"`
-	Passkey     *exportPasskey     `json:"passkey,omitempty"`
-	Tags        []string           `json:"tags,omitempty"`
-	Attachments []exportAttachment `json:"attachments,omitempty"`
-	// Trashed is the Unix time the item was moved to the trash (spec/04 TR-1); absent for live items.
-	Trashed uint64 `json:"trashed,omitempty"`
-	// PwChanged is the Unix time of the last password change of a login item (spec/04 IT-14); absent when unknown.
-	PwChanged uint64 `json:"pw_changed,omitempty"`
-}
-
-type exportField struct {
-	Kind  string `json:"kind"`
-	Label string `json:"label,omitempty"`
-	Value string `json:"value"`
-}
-
-type exportTOTP struct {
-	Secret    string `json:"secret"` // base32 without padding, as in otpauth URIs
-	Algorithm string `json:"algorithm,omitempty"`
-	Digits    uint64 `json:"digits,omitempty"`
-	Period    uint64 `json:"period,omitempty"`
-	Issuer    string `json:"issuer,omitempty"`
-	Account   string `json:"account,omitempty"`
-}
-
-type exportPasskey struct {
-	CredentialID string `json:"credential_id"` // base64url without padding
-	RPID         string `json:"rp_id"`
-	UserHandle   string `json:"user_handle"`
-	UserName     string `json:"user_name,omitempty"`
-	PrivateKey   string `json:"private_key"`
-	Counter      uint64 `json:"counter,omitempty"`
-}
-
-type exportAttachment struct {
-	Name      string `json:"name"`
-	MediaType string `json:"media_type"`
-	Length    uint64 `json:"length"`
-}
-
-var b64 = base64.RawURLEncoding
+// Export (05 §15.2 EX-2…EX-4). The document, its container and the converters are in core/importer; this part
+// collects what the device can decrypt and streams it into the file.
 
 // accountExport writes the client export: encrypted under a fresh export code by default, in clear only after an
 // explicit confirmation; --open decrypts an encrypted export.
@@ -224,10 +128,6 @@ func accountExport(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	doc, err := x.buildExport(ctx)
-	if err != nil {
-		return err
-	}
 	if *plaintext {
 		fmt.Fprintln(e.stderr, "WARNING: the plaintext export contains every password, key and note in clear. Anyone "+
 			"who reads the file has them.")
@@ -238,7 +138,7 @@ func accountExport(ctx context.Context, e *env, args []string) error {
 		if typed != "plaintext" {
 			return cliError("not confirmed; nothing was written")
 		}
-		if err := writeNew(*out, doc); err != nil {
+		if err := writeNewWith(*out, func(w io.Writer) error { return x.writeExport(ctx, w) }); err != nil {
 			return err
 		}
 		fmt.Fprintf(e.stdout, "Wrote the plaintext export to %s.\n", *out)
@@ -247,54 +147,38 @@ func accountExport(ctx context.Context, e *env, args []string) error {
 	code := crypto.GenerateCode()
 	text, err := crypto.FormatCode(code)
 	invariant(err) // a generated code always formats
-	created := e.clock()
-	sealed := sealExport(code, created, doc)
-	if err := writeNew(*out, sealed); err != nil {
+	err = writeNewWith(*out, func(w io.Writer) error {
+		ew, err := importer.NewExportWriter(w, code, e.clock())
+		if err != nil {
+			return err
+		}
+		if err := x.writeExport(ctx, ew); err != nil {
+			return err
+		}
+		return ew.Close()
+	})
+	if err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Wrote the encrypted export to %s.\nExport code (shown only once; without it the file "+
-		"cannot be opened):\n  %s\nOpen it with: symbolon account export --open %s --out FILE\n", *out, text, *out)
+		"cannot be opened):\n  %s\nOpen it with: symbolon account export --open %s --out FILE\nImport it with: "+
+		"symbolon import %s\n", *out, text, *out, *out)
 	return nil
 }
 
-// exportKey derives the key of an export from its code (EX-3).
-func exportKey(code crypto.Secret) crypto.Secret {
-	k, err := crypto.HKDF(code, nil, crypto.Label(exportKeyInfo), crypto.KeySize)
-	invariant(err) // a fixed length within the HKDF limits
-	return k
-}
-
-// sealExport returns the encrypted container of an export.
-func sealExport(code crypto.Secret, created uint64, doc []byte) []byte {
-	ad, err := cbor.Marshal(exportAD{V: exportVersion, Created: created})
-	invariant(err)
-	sealed, err := crypto.CAEADSeal(exportKey(code), exportLabel, ad, doc)
-	invariant(err) // a 32-byte key never fails
-	b, err := cbor.Marshal(exportFile{V: exportVersion, Kind: exportKind, Created: created, Sealed: sealed})
-	invariant(err)
-	return b
-}
-
-// openExport decrypts an encrypted export with the code the user types and writes the JSON.
+// openExport decrypts an encrypted export with the code the user types and writes the JSON; a file that fails
+// part-way leaves no output (EX-3).
 func openExport(e *env, in, out string) error {
 	f, err := os.Open(in) //nolint:gosec // G304: the user names the file
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(f, maxExport))
-	if err != nil {
-		return err
-	}
-	var file exportFile
-	if err := cbor.Unmarshal(raw, &file); err != nil {
+	if err := importer.CheckExport(f); err != nil {
+		if errors.Is(err, importer.ErrUnsupported) {
+			return cliError("the export has an unsupported version")
+		}
 		return cliError("the file is not an encrypted Symbolon export")
-	}
-	if file.Kind != exportKind {
-		return cliError("the file is not an encrypted Symbolon export")
-	}
-	if file.V != exportVersion {
-		return cliError("the export has an unsupported version")
 	}
 	typed, err := e.secret("Export code: ")
 	if err != nil {
@@ -304,13 +188,16 @@ func openExport(e *env, in, out string) error {
 	if err != nil {
 		return cliError("that is not a valid export code (" + describe(err) + ")")
 	}
-	ad, err := cbor.Marshal(exportAD{V: file.V, Created: file.Created})
-	invariant(err)
-	doc, err := crypto.CAEADOpen(exportKey(code), exportLabel, ad, file.Sealed)
-	if err != nil {
+	_, err = f.Seek(0, io.SeekStart)
+	invariant(err) // a regular file that was just read
+	err = writeNewWith(out, func(w io.Writer) error { return importer.OpenExport(f, code, w) })
+	var ie importer.Error
+	switch {
+	case errors.Is(err, importer.ErrPassword):
 		return cliError("the code does not open this export")
-	}
-	if err := writeNew(out, doc); err != nil {
+	case errors.As(err, &ie):
+		return cliError("the export is damaged or truncated; nothing was written")
+	case err != nil:
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Wrote the decrypted export to %s. It contains every secret in clear.\n", out)
@@ -319,27 +206,44 @@ func openExport(e *env, in, out string) error {
 
 // writeNew creates a file with mode 0600 and writes b; an existing file is never overwritten.
 func writeNew(path string, b []byte) error {
+	return writeNewWith(path, func(w io.Writer) error {
+		_, err := w.Write(b)
+		return err
+	})
+}
+
+// writeNewWith creates a file with mode 0600 (an existing file is never overwritten) and fills it with write; when
+// write or the file fails, the file is removed.
+func writeNewWith(path string, write func(io.Writer) error) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the user names the file
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(b)
-	return errors.Join(err, f.Close())
+	bw := bufio.NewWriterSize(f, 1<<16)
+	err = write(bw)
+	if err == nil {
+		err = bw.Flush()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
 }
 
-// buildExport collects every vault the device can open and the server's metadata export (EX-1, EX-2) as JSON.
-func (x *device) buildExport(ctx context.Context) ([]byte, error) {
+// writeExport streams every vault the device can open and the server's metadata export (EX-1, EX-2) as JSON.
+func (x *device) writeExport(ctx context.Context, w io.Writer) error {
 	server, err := x.conn.ExportServerData(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	l := x.d.Log()
-	doc := exportDoc{Format: exportKind, Version: exportVersion, Created: x.e.now().UTC().Format(time.RFC3339),
-		Server: x.f.Server, Account: exportAccount{ID: l.Account().String(), Handle: x.f.Handle,
-			Fingerprint: crypto.Fingerprint(l.GenesisKid())}, ServerData: server}
+	sw := importer.NewSymWriter(w, importer.SymHeader{Created: x.e.now().UTC().Format(time.RFC3339), Server: x.f.Server,
+		Account: importer.SymAccount{ID: l.Account().String(), Handle: x.f.Handle,
+			Fingerprint: crypto.Fingerprint(l.GenesisKid())}})
 	dir, err := x.directory()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ids := append([]logs.ID{x.personal()}, dirIDs(dir)...)
 	for _, v := range x.shared {
@@ -354,20 +258,21 @@ func (x *device) buildExport(ctx context.Context) ([]byte, error) {
 		}
 		es, err := x.entries(v)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		ev := exportVault{ID: v.String(), Kind: string(x.eng.VaultLog(v).Kind()), Name: x.vaultName(v), Items: []exportItem{}}
+		sw.Vault(v.String(), string(x.eng.VaultLog(v).Kind()), x.vaultName(v))
 		for _, en := range es {
 			if en.plain != nil && en.plain.IsTombstone() {
 				continue
 			}
-			ev.Items = append(ev.Items, exportOf(en))
+			it, err := x.exportItem(ctx, v, en.id)
+			if err != nil {
+				return err
+			}
+			sw.Item(it)
 		}
-		doc.Vaults = append(doc.Vaults, ev)
 	}
-	b, err := json.MarshalIndent(doc, "", "  ")
-	invariant(err) // strings, numbers and valid raw JSON
-	return b, nil
+	return sw.Close(server)
 }
 
 func containsID(ids []logs.ID, id logs.ID) bool {
@@ -379,31 +284,51 @@ func containsID(ids []logs.ID, id logs.ID) bool {
 	return false
 }
 
-// exportOf converts an item for the export; an item outside the schema is listed as "unsupported" (IT-13).
-func exportOf(en entry) exportItem {
-	it := exportItem{ID: en.id.String(), Rev: en.rev, Type: "unsupported"}
-	p := en.plain
-	if p == nil {
-		return it
+// exportHistoryDepth is the history window of the export (HI-3: the CLI's maximum); a test lowers it.
+var exportHistoryDepth = maxHistoryDepth
+
+// exportItem returns an item with its history (the window of HI-3) and the content of its attachments, each at its
+// newest occurrence (EX-2). A history that ends early says why; any other failure stops the export.
+func (x *device) exportItem(ctx context.Context, v, id logs.ID) (*importer.SymItem, error) {
+	cur, hist, err := x.eng.History(ctx, v, id, exportHistoryDepth)
+	end := ""
+	switch {
+	case errors.Is(err, sync.ErrMissing):
+		end = importer.HistoryWithheld
+	case errors.Is(err, sync.ErrNoKey):
+		end = importer.HistoryNoKey
+	case err != nil:
+		return nil, err
+	case len(hist) == exportHistoryDepth:
+		if hist[len(hist)-1].Header.Prev != nil {
+			end = importer.HistoryWindow
+		}
 	}
-	it.Type, it.Title, it.URLs, it.Notes, it.Tags, it.Trashed, it.PwChanged = p.Type, p.Title, p.URLs, p.Notes, p.Tags,
-		p.Trashed, p.PwChanged
-	for _, f := range p.Fields {
-		it.Fields = append(it.Fields, exportField{Kind: f.Kind, Label: f.Label, Value: f.Value})
+	seen := map[items.ID]bool{}
+	revs := make([]importer.SymRevision, 0, 1+len(hist))
+	for _, r := range append([]*items.Revision{cur}, hist...) {
+		revs = append(revs, x.exportRevision(ctx, v, r, seen))
 	}
-	if t := p.TOTP; t != nil {
-		it.TOTP = &exportTOTP{Secret: base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(t.Secret),
-			Algorithm: t.Algorithm, Digits: t.Digits, Period: t.Period, Issuer: t.Issuer, Account: t.Account}
+	return &importer.SymItem{ID: id.String(), SymRevision: revs[0], History: revs[1:], HistoryEnd: end}, nil
+}
+
+// exportRevision converts one revision; the content of an attachment not seen in a newer revision is downloaded
+// through this revision while the document is written (AT-10, HI-9).
+func (x *device) exportRevision(ctx context.Context, v logs.ID, r *items.Revision, seen map[items.ID]bool) importer.SymRevision {
+	p, err := r.Plain()
+	if err != nil {
+		p = nil // outside the schema (IT-13): exported as unsupported
 	}
-	if k := p.Passkey; k != nil {
-		it.Passkey = &exportPasskey{CredentialID: b64.EncodeToString(k.CredentialID), RPID: k.RPID,
-			UserHandle: b64.EncodeToString(k.UserHandle), UserName: k.UserName, PrivateKey: b64.EncodeToString(k.PrivateKey),
-			Counter: k.Counter}
+	sr := importer.SymRevisionOf(r.Header.Rev, p)
+	for i := range sr.Attachments {
+		ref := &p.Attachments[i]
+		if seen[ref.ID] {
+			continue
+		}
+		seen[ref.ID] = true
+		sr.Attachments[i].Content = func(w io.Writer) error { return sync.DownloadAttachment(ctx, x.conn, v, r, ref, w) }
 	}
-	for _, a := range p.Attachments {
-		it.Attachments = append(it.Attachments, exportAttachment{Name: a.Name, MediaType: a.MediaType, Length: a.Length})
-	}
-	return it
+	return sr
 }
 
 // Audit view (05 §15.3 AU-4).

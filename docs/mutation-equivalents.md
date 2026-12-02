@@ -37,6 +37,7 @@ of their section says.
 | core/crypto, CTAP2 primitives (AP 2.3, `-diff main`, 2026-11-25) | 91.2 % (16 survivors) | 98.8 % | 2 |
 | core/oidc (AP 4.4, 2026-11-25) | 80.3 % (115 survivors of 584) | 99.7 % (644 mutants, 8 timeouts and 1 memory kill counted as killed) | 2 |
 | core/logs, core/sync (AP 4.4, `-diff main`, 2026-11-25) | 100.0 % / 90.4 % | 100.0 % (33 mutants) / 100.0 % (81 mutants) | 0 |
+| core/logs, core/sync (OI-272, `-diff main`, 2026-12-02) | 96.4 % (6 survivors) | 97.0 % (167 mutants) | 5 |
 | core/tlog, core/sshagent (full run 2026-11-25) | 97.4 % / 99.6 % | 97.4 % (718 mutants) / 99.8 % (542 mutants, 24 timeouts counted as killed, 1 flaky) | 19 / 1 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
@@ -419,6 +420,18 @@ counts the fetches of the log). Remaining, equivalent:
 
 - sync/emergencyops.go:350 #834 SBR, #837 ROR (`CombineEmergency`, `continue` after a release that does not open):
   `openRelease` returns the zero share with every error, and `emergency.Combine` skips a share of index 0.
+
+### core/logs, release of accounts that cannot anchor (OI-272, `-diff main`, ids of 2026-12-02)
+
+`make mutonce MUTONCE_DIRS="core/logs core/sync" MUTONCE_FLAGS="-diff main"`: 96.4 % → 97.0 % (167 mutants). Killed
+since the first run: the sorting in `anchors.waiting` (`TestRule_AN4_WaitingOrder`: obligations that pass to a
+superseded releaser keep their earlier positions). Remaining, equivalent:
+
+- logs/signers.go:208 #2438 ROR (`checkRelease`, `i > 0` → `i != 0`): `i` is a slice index, never negative.
+- logs/org.go:593 #2193 and logs/vault.go:724 #3319 AOR (`anchor`, role after `e.Seq-1` → `e.Seq+1`): while an
+  entry is validated, the role histories hold nothing after `seq − 1`, so the role at `seq + 1` is the same.
+- logs/org.go:607 #2201 and logs/vault.go:737 #3326 AOR (`Waiting`, role after `Len()-1` → `Len()+1`): nothing is
+  recorded after the last entry; on an empty copy there is no obligation, so the role is never asked.
 
 ### core/autotype (ids of 2026-11-26)
 

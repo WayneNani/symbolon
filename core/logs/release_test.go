@@ -198,3 +198,23 @@ func TestRule_AN4_ReleaseKeepsOthers(t *testing.T) {
 	w.add(TypeAnchor, release(carol), "alice")
 	ok0(t, w.org().Pending())
 }
+
+// TestRule_AN4_WaitingOrder: obligations that pass to a superseded releaser keep their positions, and Waiting lists
+// them by position once that releaser cannot anchor either (here: its removed authority also demoted it).
+func TestRule_AN4_WaitingOrder(t *testing.T) {
+	w := selfDemotedOrg(t)
+	bob, carol, dave := w.accts["bob"].id, w.accts["carol"].id, w.accts["dave"].id
+	w.add(TypeSetGroup, SetGroupBody{Group: ID{0x61}, Members: []ID{carol}, Managers: []ID{carol}}, "carol")
+	w.rotateAccount("carol")
+	pre := w.rotateAccount("dave")
+	w.entries = append(w.entries, w.draftAt(TypeAnchor, release(bob), "dave", 0, pre))
+	demote := w.quorum(TypeSetRole, OrgSetRoleBody{Member: dave, Role: OrgMember}, 9, "dave")
+	demote.Signers[0].Ref = pre
+	demote.Sigs = nil
+	w.entries = append(w.entries, SignQuorum(demote, w.accts["dave"].idents[0], demote.Signers[0]))
+	o, err := ReplayOrg(w.log.ID, w.dir, w.entries)
+	wantRule(t, err, ErrAnchorPending, "AN-1")
+	waitingFor(t, o.Waiting(), Waiting{Account: dave, Seq: 2}, Waiting{Account: dave, Seq: 6},
+		Waiting{Account: dave, Seq: 7}, Waiting{Account: carol, Seq: 8}, Waiting{Account: dave, Seq: 9},
+		Waiting{Account: dave, Seq: 10})
+}

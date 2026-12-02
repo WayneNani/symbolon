@@ -1,0 +1,551 @@
+package devicelayer
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"slices"
+	"sort"
+	"testing"
+
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
+)
+
+var stateKey = crypto.Secret(bytes.Repeat([]byte{0x17}, 32))
+
+// lying is the device's transport with answers a malicious server rewrites.
+type lying struct {
+	sync.Transport
+	logs  func(id logs.LogID, raw [][]byte) [][]byte
+	heads func(vault logs.ID, raw [][]byte) [][]byte
+}
+
+func (l *lying) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {
+	raw, err := l.Transport.GetLog(ctx, id, from)
+	if err == nil && l.logs != nil {
+		raw = l.logs(id, raw)
+	}
+	return raw, err
+}
+
+func (l *lying) GetHeads(ctx context.Context, vault logs.ID, from uint64) ([][]byte, error) {
+	raw, err := l.Transport.GetHeads(ctx, vault, from)
+	if err == nil && l.heads != nil {
+		raw = l.heads(vault, raw)
+	}
+	return raw, err
+}
+
+// broken fails every call the recorder wraps.
+type broken struct{ sync.Transport }
+
+func (broken) GetLog(context.Context, logs.LogID, uint64) ([][]byte, error) { return nil, errInjected }
+func (broken) AppendLog(context.Context, logs.LogID, sync.Append) error     { return errInjected }
+func (broken) GetHeads(context.Context, logs.ID, uint64) ([][]byte, error)  { return nil, errInjected }
+func (broken) PutHead(context.Context, logs.ID, sync.HeadAppend) error      { return errInjected }
+func (broken) PutBlob(context.Context, logs.ID, sync.BlobData) error        { return errInjected }
+func (broken) PutEnvelope(context.Context, sync.Envelope) (uint64, error)   { return 0, errInjected }
+func (broken) ListVaults(context.Context) ([]sync.Membership, error)        { return nil, errInjected }
+func (broken) GetBlobs(context.Context, logs.ID, []sync.BlobRef) ([]sync.BlobData, error) {
+	return nil, errInjected
+}
+
+func (broken) GetEnvelopes(context.Context, []byte, uint64) ([]sync.Envelope, error) {
+	return nil, errInjected
+}
+
+func (broken) GetVaultEnvelopes(context.Context, logs.ID, uint64) ([]sync.Envelope, error) {
+	return nil, errInjected
+}
+
+// online opens the device's engine over its stored state as an app session does: t (nil: the device's transport)
+// recorded into a new offline copy.
+func (w *world) online(t sync.Transport) *OfflineCopy {
+	w.t.Helper()
+	if t == nil {
+		t = w.tr
+	}
+	c := NewOfflineCopy(w.files, stateKey, w.d.Authority())
+	e, err := sync.Open(sync.Config{Transport: c.Transport(t), Store: c.Store(w.estore), StateKey: stateKey,
+		Account: w.d, Holder: w.d.Authority(), Server: "https://vault.example.org", Joined: sync.JoinedGenesis,
+		Status: sync.StatusConfirmed, Now: w.clock})
+	must(w.t, err)
+	w.eng = e
+	return c
+}
+
+// syncAll syncs like an app: account, identity, keyring, the personal vault, then the given vaults and the list of
+// shared vaults.
+func syncAll(t *testing.T, w *world, e *sync.Engine, t2 sync.Transport, vaults ...logs.ID) error {
+	t.Helper()
+	if _, err := e.SyncAccount(w.ctx); err != nil {
+		return err
+	}
+	if err := e.LoadIdentity(w.ctx, w.d); err != nil {
+		return err
+	}
+	if _, err := e.LoadKeyring(w.ctx, w.d); err != nil {
+		return err
+	}
+	if _, err := e.SyncVault(w.ctx, w.personal()); err != nil {
+		return err
+	}
+	for _, v := range vaults {
+		if _, err := e.LoadVaultKeys(w.ctx, w.d, v); err != nil {
+			return err
+		}
+		if _, err := e.SyncVault(w.ctx, v); err != nil {
+			return err
+		}
+	}
+	_, err := t2.ListVaults(w.ctx)
+	return err
+}
+
+// offline opens an engine over the stored offline copy and a read-only store.
+func (w *world) offline() (*sync.Engine, *Replay) {
+	w.t.Helper()
+	r, err := LoadOffline(w.files, stateKey, w.d.Authority())
+	must(w.t, err)
+	if r == nil {
+		w.t.Fatal("no offline copy")
+	}
+	e, err := sync.Open(sync.Config{Transport: r, Store: ReadOnly(w.estore), StateKey: stateKey, Account: w.d,
+		Holder: w.d.Authority(), Server: "https://vault.example.org", Joined: sync.JoinedGenesis,
+		Status: sync.StatusConfirmed, Now: w.clock})
+	must(w.t, err)
+	return e, r
+}
+
+// titles are the item titles of a vault as an engine holds them, sorted.
+func titles(t *testing.T, e *sync.Engine, vault logs.ID) []string {
+	t.Helper()
+	var out []string
+	for _, tr := range e.VaultState(vault).Triples() {
+		rev, err := e.Open(vault, logs.ID(tr.Item))
+		must(t, err)
+		p, err := rev.Plain()
+		must(t, err)
+		out = append(out, p.Title)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (w *world) stored(name string) []byte {
+	b, _ := w.files.Store.Load(name)
+	return b
+}
+
+// TestOfflineCopy (07 CS-18, OI-74): an online session keeps the copy that its state vouches for; offline, an engine
+// over the copy reads every vault exactly as validated, writes nothing to the state, and every call beyond the reads
+// fails with ErrOffline.
+func TestOfflineCopy(t *testing.T) {
+	w := newWorld(t)
+	c := w.online(nil)
+	rt := c.Transport(w.tr)
+	must(t, syncAll(t, w, w.eng, rt, w.secrets, w.shared))
+	want := map[logs.ID][]string{}
+	for _, v := range []logs.ID{w.personal(), w.secrets, w.shared} {
+		want[v] = titles(t, w.eng, v)
+	}
+	c.Flush()
+	state := w.stored(sync.StateFile)
+
+	e, r := w.offline()
+	must(t, syncAll(t, w, e, r, w.secrets, w.shared))
+	for v, ts := range want {
+		if got := titles(t, e, v); !slices.Equal(got, ts) {
+			t.Fatalf("vault %s offline: %v, want %v", v, got, ts)
+		}
+	}
+	if !bytes.Equal(w.stored(sync.StateFile), state) {
+		t.Fatal("the offline engine wrote the client state")
+	}
+	ms, err := r.ListVaults(w.ctx)
+	must(t, err)
+	if !slices.ContainsFunc(ms, func(m sync.Membership) bool { return m.ID == w.shared }) {
+		t.Fatalf("vault list %+v", ms)
+	}
+	// Reads beyond the copy and every write fail with ErrOffline.
+	unknown := logs.NewID()
+	if _, err := r.GetLog(w.ctx, logs.LogID{Kind: logs.KindVault, ID: unknown}, 0); !errors.Is(err, ErrOffline) {
+		t.Fatalf("unknown log: %v", err)
+	}
+	if _, err := r.GetHeads(w.ctx, unknown, 0); !errors.Is(err, ErrOffline) {
+		t.Fatalf("unknown heads: %v", err)
+	}
+	if _, err := r.GetBlobs(w.ctx, unknown, nil); !errors.Is(err, ErrOffline) {
+		t.Fatalf("unknown blobs: %v", err)
+	}
+	if _, err := r.GetEnvelopes(w.ctx, []byte("wrap/none"), 0); !errors.Is(err, ErrOffline) {
+		t.Fatalf("unknown envelopes: %v", err)
+	}
+	if _, err := r.GetVaultEnvelopes(w.ctx, unknown, 0); !errors.Is(err, ErrOffline) {
+		t.Fatalf("unknown vault envelopes: %v", err)
+	}
+	if hs, err := r.GetHeads(w.ctx, w.personal(), 1<<40); err != nil || len(hs) != 0 {
+		t.Fatalf("heads after the accepted one: %v %v", hs, err)
+	}
+	if es, err := r.GetLog(w.ctx, logs.LogID{Kind: logs.KindVault, ID: w.personal()}, 1<<40); err != nil || len(es) != 0 {
+		t.Fatalf("entries after the mark: %v %v", es, err)
+	}
+	if bs, err := r.GetBlobs(w.ctx, w.personal(), []sync.BlobRef{{Hash: sync.Hash{1}}}); err != nil || len(bs) != 0 {
+		t.Fatalf("a blob the copy lacks: %v %v", bs, err)
+	}
+	if _, err := (&Replay{f: &offlineFile{}}).ListVaults(w.ctx); !errors.Is(err, ErrOffline) {
+		t.Fatalf("no vault list: %v", err)
+	}
+	id, ctx := logs.NewID(), w.ctx
+	refused := []error{
+		r.AppendLog(ctx, logs.LogID{}, sync.Append{}), r.CreateVault(ctx, id), r.PutHead(ctx, id, sync.HeadAppend{}),
+		r.PutBlob(ctx, id, sync.BlobData{}), r.CompletePairing(ctx, id, nil), r.CompleteConfirmation(ctx, id, nil),
+		r.PutGossip(ctx, nil), r.SetVaultMember(ctx, id, id, ""), r.CreateOrg(ctx, id), r.SetOrgMember(ctx, id, id, ""),
+		r.CreateOrgInvite(ctx, id, id, sync.Hash{}), r.RedeemOrgInvite(ctx, id, nil),
+		r.PutOrgProposal(ctx, id, id, nil, 0), r.PutOrgApproval(ctx, id, id, nil), r.DeleteOrgProposal(ctx, id, id),
+		r.RevokeAuthority(ctx, id),
+	}
+	_, err = r.PutEnvelope(ctx, sync.Envelope{})
+	refused = append(refused, err)
+	_, err = r.FetchRecovery(ctx, "h")
+	refused = append(refused, err)
+	_, err = r.CreatePairing(ctx, id, id, nil)
+	refused = append(refused, err)
+	_, err = r.GetPairingRequest(ctx, id)
+	refused = append(refused, err)
+	_, _, err = r.TakePairingResponse(ctx, id, nil)
+	refused = append(refused, err)
+	_, err = r.CreateConfirmation(ctx, id, nil)
+	refused = append(refused, err)
+	_, err = r.GetConfirmationRequest(ctx, id)
+	refused = append(refused, err)
+	_, _, err = r.TakeConfirmationResponse(ctx, id, nil)
+	refused = append(refused, err)
+	_, err = r.GetGossip(ctx)
+	refused = append(refused, err)
+	_, err = r.PutVaultEnvelope(ctx, id, id, 0, nil)
+	refused = append(refused, err)
+	_, err = r.PutMachineEnvelope(ctx, id, id, 0, nil)
+	refused = append(refused, err)
+	_, err = r.ListOrgs(ctx)
+	refused = append(refused, err)
+	_, err = r.ListOrgInvites(ctx, id)
+	refused = append(refused, err)
+	_, err = r.ListOrgProposals(ctx, id)
+	refused = append(refused, err)
+	for i, err := range refused {
+		if !errors.Is(err, ErrOffline) {
+			t.Fatalf("call %d: %v", i, err)
+		}
+	}
+	// A write through the offline engine stops at the transport; the state stays.
+	if _, err := e.CreateVault(w.ctx, w.d, logs.VaultSecrets, nil); !errors.Is(err, ErrOffline) {
+		t.Fatalf("a vault created offline: %v", err)
+	}
+	if !bytes.Equal(w.stored(sync.StateFile), state) {
+		t.Fatal("the offline engine wrote the client state")
+	}
+}
+
+// TestOfflineCopyValidatedOnly (07 CS-18): the copy holds only what the state vouches for. A server that serves
+// other entries or heads at validated positions, or unvalidated entries beyond the mark, changes nothing in it; the
+// device's own writes join it without a sync.
+func TestOfflineCopyValidatedOnly(t *testing.T) {
+	w := newWorld(t)
+	lie := &lying{Transport: w.tr}
+	c := w.online(lie)
+	rt := c.Transport(lie)
+	must(t, syncAll(t, w, w.eng, rt, w.secrets))
+	c.Flush()
+	first := w.stored(FileOffline)
+	pv := logs.LogID{Kind: logs.KindVault, ID: w.personal()}
+	other, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindVault, ID: w.secrets}, 0)
+	must(t, err)
+	otherHeads, err := w.tr.GetHeads(w.ctx, w.secrets, 0)
+	must(t, err)
+	mark := w.eng.State().Logs.Vaults
+	var pvMark logs.LogRef
+	for _, m := range mark {
+		if m.ID == w.personal() {
+			pvMark = m.HWM
+		}
+	}
+	// Above the mark: an entry that does not chain (another log's, renumbered).
+	junk, err := logs.Decode(other[0])
+	must(t, err)
+	junk.Seq = pvMark.Seq + 1
+	lie.logs = func(id logs.LogID, raw [][]byte) [][]byte {
+		if id != pv {
+			return raw
+		}
+		return append(slices.Clone(other), junk.Encode(), []byte{0xff})
+	}
+	w.reopenOver(c, lie)
+	if err := syncAll(t, w, w.eng, rt); err == nil {
+		t.Fatal("the entries were accepted")
+	}
+	c.Flush()
+	if !bytes.Equal(w.stored(FileOffline), first) {
+		t.Fatal("rejected entries changed the offline copy")
+	}
+	lie.logs = nil
+	lie.heads = func(vault logs.ID, raw [][]byte) [][]byte {
+		if vault != w.personal() {
+			return raw
+		}
+		bad := sync.HeadRecord{Head: []byte{1}}
+		return append(append(slices.Clone(otherHeads), bad.Encode(), []byte{0xff}), raw...)
+	}
+	w.reopenOver(c, lie)
+	if err := syncAll(t, w, w.eng, rt); err == nil {
+		t.Fatal("the heads were accepted")
+	}
+	c.Flush()
+	if !bytes.Equal(w.stored(FileOffline), first) {
+		t.Fatal("rejected heads changed the offline copy")
+	}
+	// The honest server again, and an item written by this device: in the copy without another sync.
+	lie.logs, lie.heads = nil, nil
+	w.reopenOver(c, lie)
+	must(t, syncAll(t, w, w.eng, rt, w.secrets))
+	w.put(w.personal(), "Neu")
+	c.Flush()
+	e, _ := w.offline()
+	must(t, syncAll(t, w, e, rt, w.secrets))
+	if got := titles(t, e, w.personal()); !slices.Contains(got, "Neu") || !slices.Contains(got, "Mail") {
+		t.Fatalf("personal offline: %v", got)
+	}
+}
+
+// reopenOver opens a new engine over the stored state with the same offline copy (a later sync of the session).
+func (w *world) reopenOver(c *OfflineCopy, t sync.Transport) {
+	w.t.Helper()
+	e, err := sync.Open(sync.Config{Transport: c.Transport(t), Store: c.Store(w.estore), StateKey: stateKey,
+		Account: w.d, Holder: w.d.Authority(), Server: "https://vault.example.org", Joined: sync.JoinedGenesis,
+		Status: sync.StatusConfirmed, Now: w.clock})
+	must(w.t, err)
+	w.eng = e
+}
+
+// TestOfflineCopyFlush: a flush without a saved state or with a state that does not open keeps nothing; an
+// unchanged copy is not written again; a copy beyond the bound empties the file; failed writes are retried; a
+// session that does not sync every vault keeps the stored copy of the others.
+func TestOfflineCopyFlush(t *testing.T) {
+	w := newWorld(t)
+	c := w.online(nil)
+	c.Flush()
+	if w.stored(FileOffline) != nil {
+		t.Fatal("a copy without a saved state")
+	}
+	c.latest = []byte{1}
+	c.Flush()
+	if w.stored(FileOffline) != nil {
+		t.Fatal("a copy for a state that does not open")
+	}
+	c.latest = nil
+	rt := c.Transport(w.tr)
+	must(t, syncAll(t, w, w.eng, rt, w.secrets, w.shared))
+	w.files.failSave = errInjected
+	c.Flush()
+	if w.stored(FileOffline) != nil {
+		t.Fatal("a failed write")
+	}
+	w.files.failSave = nil
+	// The digest write fails: the copy is written again by the next flush.
+	w.files.Store = &digestFails{Store: w.files.Store}
+	c.Flush()
+	first := w.stored(FileOffline)
+	if first == nil || c.digest != nil {
+		t.Fatal("copy or digest")
+	}
+	w.files.Store = w.files.Store.(*digestFails).Store
+	c.Flush()
+	second := w.stored(FileOffline)
+	if bytes.Equal(first, second) {
+		t.Fatal("not written again after the digest failed")
+	}
+	c.Flush()
+	if !bytes.Equal(second, w.stored(FileOffline)) {
+		t.Fatal("an unchanged copy was written again")
+	}
+	// A new session finds the digest on disk; one that does not open counts as none.
+	c2 := w.online(nil)
+	must(t, syncAll(t, w, w.eng, c2.Transport(w.tr), w.secrets, w.shared))
+	c2.Flush()
+	if !bytes.Equal(second, w.stored(FileOffline)) {
+		t.Fatal("a new session rewrote an unchanged copy")
+	}
+	must(t, w.files.Store.Save(FileOfflineDigest, []byte{1}))
+	c3 := w.online(nil)
+	must(t, syncAll(t, w, w.eng, c3.Transport(w.tr), w.secrets, w.shared))
+	c3.Flush()
+	if bytes.Equal(second, w.stored(FileOffline)) {
+		t.Fatal("not rewritten with a damaged digest")
+	}
+	// A session that syncs only the personal vault keeps the others from the stored copy.
+	c4 := w.online(nil)
+	must(t, syncAll(t, w, w.eng, c4.Transport(w.tr)))
+	w.put(w.personal(), "Neu")
+	c4.Flush()
+	e, r := w.offline()
+	must(t, syncAll(t, w, e, r, w.secrets, w.shared))
+	if got := titles(t, e, w.secrets); !slices.Equal(got, []string{"db"}) {
+		t.Fatalf("secrets offline: %v", got)
+	}
+	// A stored copy that cannot be read: the vaults this session did not sync are left out, and it is tried once.
+	c5 := w.online(nil)
+	must(t, syncAll(t, w, w.eng, c5.Transport(w.tr)))
+	w.put(w.personal(), "Neuer")
+	w.files.failLoad = errInjected
+	c5.Flush()
+	w.files.failLoad = nil
+	if !c5.seeded {
+		t.Fatal("not seeded")
+	}
+	w.put(w.personal(), "Am neuesten")
+	c5.Flush()
+	e, r = w.offline()
+	must(t, syncAll(t, w, e, r))
+	if _, err := e.SyncVault(w.ctx, w.secrets); err == nil {
+		t.Fatal("a vault without a copy synced offline")
+	}
+	// No stored copy at all.
+	must(t, w.files.Store.Save(FileOffline, nil))
+	c6 := w.online(nil)
+	must(t, syncAll(t, w, w.eng, c6.Transport(w.tr)))
+	w.put(w.personal(), "Zuletzt")
+	c6.Flush()
+	// Beyond the bound: the file is emptied, there is no copy.
+	defer func(n int) { offlineLimit = n }(offlineLimit)
+	offlineLimit = 10
+	w.put(w.personal(), "Zu groß")
+	c6.Flush()
+	if r, err := LoadOffline(w.files, stateKey, w.d.Authority()); r != nil || err != nil {
+		t.Fatalf("a copy beyond the bound: %v %v", r, err)
+	}
+}
+
+func mustMarshal(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := cbor.Marshal(v)
+	must(t, err)
+	return b
+}
+
+// digestFails is a store whose digest writes fail.
+type digestFails struct{ sync.Store }
+
+func (d *digestFails) Save(name string, b []byte) error {
+	if name == FileOfflineDigest {
+		return errInjected
+	}
+	return d.Store.Save(name, b)
+}
+
+// TestLoadOffline: no copy, an empty one, a load failure, one that does not open, does not decode or has another
+// version.
+func TestLoadOffline(t *testing.T) {
+	files := &store{Store: sync.NewMemStore()}
+	holder := logs.NewID()
+	if r, err := LoadOffline(files, stateKey, holder); r != nil || err != nil {
+		t.Fatal("no copy")
+	}
+	must(t, files.Save(FileOffline, nil))
+	if r, err := LoadOffline(files, stateKey, holder); r != nil || err != nil {
+		t.Fatal("an empty copy")
+	}
+	files.failLoad = errInjected
+	if _, err := LoadOffline(files, stateKey, holder); !errors.Is(err, errInjected) {
+		t.Fatalf("load: %v", err)
+	}
+	files.failLoad = nil
+	seal := func(pt []byte) {
+		ct, err := crypto.CAEADSeal(stateKey, "client-state", offlineAssoc(holder, FileOffline), pt)
+		must(t, err)
+		must(t, files.Save(FileOffline, ct))
+	}
+	must(t, files.Save(FileOffline, []byte{1, 2, 3}))
+	if _, err := LoadOffline(files, stateKey, holder); !errors.Is(err, ErrOfflineCopy) {
+		t.Fatalf("does not open: %v", err)
+	}
+	seal([]byte{0xff})
+	if _, err := LoadOffline(files, stateKey, holder); !errors.Is(err, ErrOfflineCopy) {
+		t.Fatalf("does not decode: %v", err)
+	}
+	seal(mustMarshal(t, offlineFile{V: 2}))
+	if _, err := LoadOffline(files, stateKey, holder); !errors.Is(err, ErrOfflineCopy) {
+		t.Fatalf("version: %v", err)
+	}
+}
+
+// TestRecorder: the recorder passes failures on and records nothing for them; envelopes are recorded only from
+// cursor 0; entries, heads and blobs that do not decode are not recorded; a chain whose entry names no predecessor
+// ends.
+func TestRecorder(t *testing.T) {
+	c := NewOfflineCopy(sync.NewMemStore(), stateKey, logs.NewID())
+	r := c.Transport(broken{})
+	ctx, id := context.Background(), logs.NewID()
+	errs := []error{r.AppendLog(ctx, logs.LogID{}, sync.Append{}), r.PutHead(ctx, id, sync.HeadAppend{}),
+		r.PutBlob(ctx, id, sync.BlobData{})}
+	_, err := r.GetLog(ctx, logs.LogID{}, 0)
+	errs = append(errs, err)
+	_, err = r.GetHeads(ctx, id, 0)
+	errs = append(errs, err)
+	_, err = r.GetBlobs(ctx, id, nil)
+	errs = append(errs, err)
+	_, err = r.GetEnvelopes(ctx, nil, 0)
+	errs = append(errs, err)
+	_, err = r.PutEnvelope(ctx, sync.Envelope{})
+	errs = append(errs, err)
+	_, err = r.GetVaultEnvelopes(ctx, id, 0)
+	errs = append(errs, err)
+	_, err = r.ListVaults(ctx)
+	errs = append(errs, err)
+	for i, err := range errs {
+		if !errors.Is(err, errInjected) {
+			t.Fatalf("call %d: %v", i, err)
+		}
+	}
+	if len(c.rec.logs)+len(c.rec.heads)+len(c.rec.blobs)+len(c.rec.envs)+len(c.rec.vaultEnvs) != 0 || c.rec.hasVaults {
+		t.Fatal("a failure was recorded")
+	}
+
+	w := newWorld(t)
+	c = w.online(nil)
+	r = c.Transport(w.tr)
+	tag := []byte("wrap/keyring")
+	_, err = r.GetEnvelopes(w.ctx, tag, 5)
+	must(t, err)
+	_, err = r.GetVaultEnvelopes(w.ctx, w.secrets, 5)
+	must(t, err)
+	if len(c.rec.envs)+len(c.rec.vaultEnvs) != 0 {
+		t.Fatal("envelopes after a cursor were recorded")
+	}
+	c.rec.addEntry(logs.LogID{}, []byte{0xff})
+	c.rec.addHead(id, []byte{0xff})
+	c.rec.addHead(id, (&sync.HeadRecord{Head: []byte{1}}).Encode())
+	if len(c.rec.logs)+len(c.rec.heads) != 0 {
+		t.Fatal("objects that do not decode were recorded")
+	}
+	// An entry at seq 1 without prev ends the chain.
+	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindVault, ID: w.secrets}, 0)
+	must(t, err)
+	e, err := logs.Decode(raw[0])
+	must(t, err)
+	e.Seq = 1
+	vl := logs.LogID{Kind: logs.KindVault, ID: w.secrets}
+	c.rec.addEntry(vl, e.Encode())
+	if _, ok := c.rec.chain(vl, e.Ref()); ok {
+		t.Fatal("a chain without its predecessor")
+	}
+	// A blob already recorded keeps its first record.
+	c.rec.addBlob(id, sync.BlobData{Rev: 1, Bytes: []byte("x")})
+	c.rec.addBlob(id, sync.BlobData{Rev: 2, Bytes: []byte("x")})
+	if c.rec.blobs[id][items.Hash(crypto.Hash([]byte("x")))].Rev != 2 {
+		t.Fatal("blob")
+	}
+}

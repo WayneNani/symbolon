@@ -23,7 +23,7 @@ messages, session counters, pairing state, rate limits; strict package, no I/O),
 | Malicious local process of another user | see the socket path | connect (private directory, socket mode, peer UID check, BX-31) |
 | Malicious local process of the same user, without the profile | connect to the app socket or start the host, start pairings, replay or reorder recorded traffic | pair without the user typing the code the real extension shows into the app (BX-11); talk to a pairing without its key (BX-14); replay or reorder messages (BX-15); learn more than whether the app runs and is locked |
 | Hijacked host or socket (a manifest pointing at another program, a squatter on the socket path while the app is not running) | read and drop everything the extension sends; run the pairing protocol with the extension as its peer | read or forge requests and answers of a completed pairing (end-to-end between extension and app, BX-14); complete a pairing on either side without the user typing the code the other side shows (BX-11, BX-12) |
-| Compromised browser profile (files of the profile read by the attacker) | take the pairing key of the extension's storage and act as the extension while the app is unlocked: candidates for origins it names, secrets of matching logins within the rate limit (BX-41) | read the vault, get logins of origins it does not name, outlast a revocation in the app (BX-13). Code running as the user is a compromised endpoint (00); the limit is documented, not defended |
+| Compromised browser profile (files of the profile read by the attacker) | take the pairing key of the extension's storage and act as the extension while the app is unlocked: candidates for origins it names, secrets of matching logins within the rate limit (BX-41), each of which shows in the app's release log (BX-42) | read the vault, get logins of origins it does not name, outlast a revocation in the app (BX-13). Code running as the user is a compromised endpoint (00); the limit is documented, not defended |
 
 ## 2. Transport
 
@@ -267,6 +267,23 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
 - BX-41 (limits): a non-extractable key cannot be read by script of the extension, but it is stored in the profile
   on disk; an attacker with the profile files (or code as the user) can use it until the user removes the pairing in
   the app. This is the compromised-endpoint limit of 00.
+- BX-42 (release log, OI-136): so that the user can notice a pairing that is used without them, A logs every
+  release. Before it sends the answer of a `login` or `totp`, A appends a record to the device-local file
+  `browser-releases` (07 CS-14):
+
+  ```
+  BrowserReleases = { v: 1, since: uint, releases: [ Release ] }
+  Release         = { pairing: bytes(16), at: uint, origin: text, item: text, title: text, kind: "login" | "totp" }
+  ```
+
+  `at` is seconds since 1970, `origin` the request's origin (AF-1), `item` and `title` the item's id of the binding
+  contract and its title at the release. If the record cannot be written, the request is answered `unavailable` and
+  nothing is released. A keeps the newest 100 records per pairing; removing a pairing removes its records. `since` is
+  0 for a log kept from its start; a file that does not open is replaced by an empty log whose `since` is the time of
+  the replacement, and the view says that the log is complete only from then. The desktop app shows the log of each
+  pairing, newest first, in its extension settings (`ListBrowserReleases`). `candidates`, `save` and `update` are not
+  logged: they release no secret, and a write is visible in the item's history (04 HI). The log is visibility, not a
+  defence: code running as the user can delete the file (then `since` changes) or put back an older copy of it.
 
 ## 10. Tests
 

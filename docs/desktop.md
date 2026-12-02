@@ -182,8 +182,12 @@ nie, nur Signaturen.
 
 Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon/browser.sock` für die Browser-Erweiterung (spec/14,
 `docs/extension.md`). Kopplungen bestätigst du im Dialog der App mit dem Code aus der Erweiterung; die Seitenleiste
-„Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie. Jede Sperre der App beendet alle
-Verbindungen der Erweiterungen.
+„Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie. „Freigaben“ zeigt je Kopplung, welche
+Passwörter und Einmalcodes sie bekommen hat (Zeit, Seite, Eintrag, Art; die neuesten 100, spec/14 BX-42): Steht dort
+etwas, das du nicht ausgewählt hast, entferne die Kopplung. Die App schreibt den Eintrag vor der Herausgabe, mit
+`K_state` verschlüsselt in `browser-releases`; lässt er sich nicht schreiben, gibt sie nichts heraus. War die Datei
+beschädigt, beginnt das Protokoll neu und sagt seit wann. Jede Sperre der App beendet alle Verbindungen der
+Erweiterungen.
 
 ## Auto-Type (AP 4.3, spec/25)
 

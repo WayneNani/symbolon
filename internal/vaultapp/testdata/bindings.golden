@@ -63,6 +63,7 @@ GetVersionAttachments(string, uint64) ([]AttachmentView, error)
 ImportCommit() (ImportResult, error)
 ImportPreview(ImportRequest) (ImportPreview, error)
 ListBrowserExtensions() ([]BrowserExtension, error)
+ListBrowserReleases(string) (BrowserReleaseLog, error)
 ListItems(ListQuery) ([]ItemSummary, error)
 ListOrgs() ([]OrgSummary, error)
 ListRequestLinks() ([]RequestLinkView, error)
@@ -122,6 +123,8 @@ BreachCheck {status: string, checked: number, total: number}
 BrowserExtension {id: string, browser: string, caller: string, created: string}
 BrowserPairingAnswer {paired: bool, code: string, triesLeft: number}
 BrowserPairingRequest {id: string, browser: string, caller: string, program: string, triesLeft: number, expiresAt: string}
+BrowserRelease {at: string, origin: string, itemId: string, title: string, kind: string}
+BrowserReleaseLog {since: *string, releases: []BrowserRelease}
 ConfirmRequestView {deviceId: string, deviceName: string, addedById: string, addedByName: string, addedByKind: string}
 ConflictView {index: number, seq: number, account: string, acknowledged: bool}
 CopyResult {clearsAfterSeconds: number}

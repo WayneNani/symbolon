@@ -131,7 +131,8 @@ Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (ö
 ## Grenzen
 
 - Schadcode deines Benutzers kann das Profil lesen und mit dem Kopplungsschlüssel Anfragen stellen, solange die App
-  entsperrt ist (Ratenbegrenzung, Entfernen in der App; Protokoll der Herausgaben: OI-136). Das ist ein
+  entsperrt ist (Ratenbegrenzung, Entfernen in der App). Jede Herausgabe eines Passworts oder Einmalcodes steht
+  vorher im Protokoll der Kopplung („Freigaben“ in der App, BX-42); so fällt eine fremde Nutzung auf. Das ist ein
   kompromittiertes Endgerät (spec/00).
 - Eine andere Erweiterung mit Zugriff auf die Seite sieht, was ausgefüllt wurde, wie die Seite selbst.
 - Ein Mitglied eines geteilten Tresors kann eine Anmeldung für jede Domain anlegen; das Popup zeigt sie für diese
@@ -140,5 +141,5 @@ Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (ö
 ## Offene Punkte
 
 OI-130 (Safari), OI-131 (Store-IDs, Einreichung, AMO-Signatur; AP 2.10), OI-132 (Windows, macOS), OI-133 (Ende-zu-Ende
-im echten Browser), OI-134 (iframes), OI-135 (Flatpak/Snap-Browser), OI-136 (Protokoll der Herausgaben).
+im echten Browser), OI-134 (iframes), OI-135 (Flatpak/Snap-Browser).
 Passkey-Anbieter in der Erweiterung: nach 1.0, nur Linux (Umsetzungsplan).

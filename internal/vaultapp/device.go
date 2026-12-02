@@ -74,7 +74,7 @@ func (a *App) createDirs() error {
 // dataFiles are the files and directories of the data directory beside the device record.
 func dataFiles() []string {
 	return []string{dirSync, fileFavorites, fileSettings, devicelayer.FileJournal, sshlocal.FileSettings,
-		sshlocal.FileLog, filePairings, icons.CacheFile, fileAutoType, fileAlerts}
+		sshlocal.FileLog, filePairings, fileReleases, icons.CacheFile, fileAutoType, fileAlerts}
 }
 
 // resetDirs creates the data directory tree of a new device and removes the client state and favourites a failed

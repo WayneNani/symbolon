@@ -93,6 +93,7 @@ const browserCases: [keyof BrowserBackend, string, unknown[]][] = [
   ['denyPairing', 'DenyBrowserPairing', ['1']],
   ['listExtensions', 'ListBrowserExtensions', []],
   ['removeExtension', 'RemoveBrowserExtension', ['ab']],
+  ['listReleases', 'ListBrowserReleases', ['ab']],
 ];
 
 /** The IconBackend methods (AP 3.11, spec/19) and the arguments each one passes through. */

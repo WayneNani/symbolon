@@ -258,8 +258,7 @@ Code gelöst:
   fehlen; die PRF-Verfügbarkeit ist nicht auf allen Plattformen bestätigt (OI-7).
 - **CLI ohne Hardware-Schlüsselspeicher:** Datei oder Schlüsselbund (07 KS-12), kein TPM (OI-72), siehe Abschnitt 6.
 - **Offene Punkte mit Sicherheitsbezug** (Auswahl aus [spec/open-issues.md](../spec/open-issues.md)): OI-39
-  (Dienstverweigerung über Kopplungs-Slots), OI-271 (nach einer Fork-Auflösung vom aufgegebenen Zweig warten die Tresor-Köpfe auf einen Anker), OI-136 (kein Protokoll,
-  was die Browser-Erweiterung bekommen hat), OI-186 (Verknüpfbarkeit über den Icon-Dienst), OI-210 (Plattformgeheimnis
+  (Dienstverweigerung über Kopplungs-Slots), OI-271 (nach einer Fork-Auflösung vom aufgegebenen Zweig warten die Tresor-Köpfe auf einen Anker), OI-186 (Verknüpfbarkeit über den Icon-Dienst), OI-210 (Plattformgeheimnis
   von `symbolon-eso` liegt neben dem Maschinenschlüssel), OI-222 (SSH-Zertifikate des Brokers nicht widerrufbar),
   OI-240 (Agenten-Anfragen: entschiedene IDs nicht dauerhaft gespeichert), OI-242 (Größe einer Agenten-Entscheidung
   verrät Ja oder Nein).

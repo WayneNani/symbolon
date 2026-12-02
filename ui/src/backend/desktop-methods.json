@@ -63,6 +63,7 @@
   "ImportCommit",
   "ImportPreview",
   "ListBrowserExtensions",
+  "ListBrowserReleases",
   "ListItems",
   "ListOrgs",
   "ListRequestLinks",

@@ -1,4 +1,11 @@
-import type { BrowserBackend, BrowserExtension, BrowserPairingAnswer, BrowserPairingRequest } from './browser-types';
+import type {
+  BrowserBackend,
+  BrowserExtension,
+  BrowserPairingAnswer,
+  BrowserPairingRequest,
+  BrowserRelease,
+  BrowserReleaseLog,
+} from './browser-types';
 import { BackendError } from './types';
 
 /** The codes of the fake's pairing (examples, no cryptography). */
@@ -9,6 +16,7 @@ export const FAKE_APP_CODE = '615204';
 export class FakeBrowser implements BrowserBackend {
   private dialog: BrowserPairingRequest | null = null;
   private extensions: BrowserExtension[] = [];
+  private releases = new Map<string, BrowserReleaseLog>();
   private readonly listeners = new Set<() => void>();
   private sequence = 0;
   /** Test hook: the next listExtensions rejects with this code. */
@@ -40,6 +48,12 @@ export class FakeBrowser implements BrowserBackend {
   /** Test hook: a paired extension. */
   addExtension(extension: BrowserExtension): void {
     this.extensions.push(extension);
+  }
+
+  /** Test hook: a release to a pairing (newest first in the log); since marks a replaced log. */
+  release(id: string, release: BrowserRelease, since: string | null = null): void {
+    const log = this.releases.get(id) ?? { since, releases: [] };
+    this.releases.set(id, { since, releases: [release, ...log.releases] });
   }
 
   getPairing(): Promise<BrowserPairingRequest | null> {
@@ -86,10 +100,19 @@ export class FakeBrowser implements BrowserBackend {
   removeExtension(id: string): Promise<void> {
     const before = this.extensions.length;
     this.extensions = this.extensions.filter((e) => e.id !== id);
+    this.releases.delete(id);
     if (this.extensions.length === before) {
       return Promise.reject(new BackendError('not-found'));
     }
     return Promise.resolve();
+  }
+
+  listReleases(id: string): Promise<BrowserReleaseLog> {
+    if (!this.extensions.some((e) => e.id === id)) {
+      return Promise.reject(new BackendError('not-found'));
+    }
+    const log = this.releases.get(id) ?? { since: null, releases: [] };
+    return Promise.resolve(structuredClone(log));
   }
 
   onPairing(listener: () => void): () => void {

@@ -31,4 +31,13 @@ export const deBrowser = {
   'browser.list.remove.title': 'Kopplung entfernen?',
   'browser.list.remove.body': 'Die Erweiterung verliert sofort den Zugriff. Für eine neue Nutzung muss sie neu gekoppelt werden.',
   'browser.list.removed': 'Kopplung entfernt',
+  'browser.releases.show': 'Freigaben',
+  'browser.releases.title': 'Freigaben an diese Erweiterung',
+  'browser.releases.hint':
+    'Jedes Passwort und jeder Einmalcode, den die Erweiterung bekommen hat. Steht hier etwas, das du nicht ausgewählt hast, entferne die Kopplung.',
+  'browser.releases.empty': 'Noch keine Freigaben.',
+  'browser.releases.since':
+    'Das Protokoll war beschädigt und wurde am {date} neu begonnen. Ältere Freigaben sind nicht mehr bekannt.',
+  'browser.releases.kind.login': 'Anmeldung',
+  'browser.releases.kind.totp': 'Einmalcode',
 } as const;

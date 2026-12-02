@@ -544,7 +544,7 @@ func (a *App) browserRequest(ctx context.Context, self net.Conn, pid string, r b
 		if !lim.secrets.Allow(now) {
 			return browserext.ErrorAnswer(browserext.AnswerRate), false
 		}
-		out, err = s.browserSecret(r, now)
+		out, err = s.browserSecret(pid, r, now)
 	default: // save, update
 		if !lim.writes.Allow(now) {
 			return browserext.ErrorAnswer(browserext.AnswerRate), false
@@ -582,6 +582,8 @@ func (a *App) removePairingLocked(s *session, pid string, keep net.Conn) error {
 	if err := s.removePairingFile(pid); err != nil {
 		return err
 	}
+	id, _ := hex.DecodeString(pid) // removePairingFile accepted it
+	_ = s.dropReleases(id)         // its release log (BX-42); a log that cannot be written keeps records nobody lists
 	h := a.browser
 	if h == nil {
 		return nil
@@ -629,13 +631,25 @@ func (s *session) fillableItem(id string, t autofill.Target) (*entry, error) {
 	return e, nil
 }
 
-// browserSecret answers login and totp (BX-23).
-func (s *session) browserSecret(r browserext.Request, now time.Time) ([]byte, error) {
+// browserSecret answers login and totp (BX-23) after it logged the release (BX-42): a release that cannot be logged
+// is not sent.
+func (s *session) browserSecret(pid string, r browserext.Request, now time.Time) ([]byte, error) {
 	e, err := s.fillableItem(r.ID, r.Target)
 	if err != nil {
 		return nil, err
 	}
+	out, err := s.secretAnswer(e, r, now)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.logRelease(pid, e, r.Origin, r.Op, now); err != nil {
+		return nil, CodeUnavailable
+	}
 	s.touchRecent(e.key)
+	return out, nil
+}
+
+func (s *session) secretAnswer(e *entry, r browserext.Request, now time.Time) ([]byte, error) {
 	if r.Op == browserext.OpLogin {
 		b, err := browserext.LoginAnswer(firstField(e.plain, items.KindUsername), firstField(e.plain, items.KindPassword))
 		if err != nil {

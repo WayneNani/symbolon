@@ -1,4 +1,10 @@
-import type { BrowserBackend, BrowserExtension, BrowserPairingAnswer, BrowserPairingRequest } from './browser-types';
+import type {
+  BrowserBackend,
+  BrowserExtension,
+  BrowserPairingAnswer,
+  BrowserPairingRequest,
+  BrowserReleaseLog,
+} from './browser-types';
 
 /** The event the Go side emits when a pairing dialog opens or closes (desktop/runtime.go). */
 export const BROWSER_EVENT = 'symbolon:browser';
@@ -27,6 +33,9 @@ export class WailsBrowser implements BrowserBackend {
   }
   removeExtension(id: string): Promise<void> {
     return this.call('RemoveBrowserExtension', id);
+  }
+  listReleases(id: string): Promise<BrowserReleaseLog> {
+    return this.call('ListBrowserReleases', id);
   }
   onPairing(listener: () => void): () => void {
     return this.events(BROWSER_EVENT, () => {

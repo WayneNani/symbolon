@@ -25,6 +25,7 @@ export function BrowserExtensionsView({ browser }: { browser: BrowserBackend }) 
   const load = useCallback(() => browser.listExtensions(), [browser]);
   const { state, reload } = useAsync(load);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 
   return (
@@ -41,34 +42,45 @@ export function BrowserExtensionsView({ browser }: { browser: BrowserBackend }) 
       {state.status === 'ok' && state.data.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {state.data.map((extension) => (
-            <li key={extension.id} className="flex items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-sm">
-              <div className="min-w-0 flex-1">
-                <div className="font-medium">
-                  {extension.browser === 'chromium' || extension.browser === 'firefox'
-                    ? t(`browser.kind.${extension.browser}` as MessageKey)
-                    : extension.browser}
+            <li key={extension.id} className="flex flex-col gap-2 rounded-xl border border-line bg-panel px-4 py-3 text-sm">
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium">
+                    {extension.browser === 'chromium' || extension.browser === 'firefox'
+                      ? t(`browser.kind.${extension.browser}` as MessageKey)
+                      : extension.browser}
+                  </div>
+                  <div className="font-mono text-xs break-all text-muted">{extension.caller}</div>
+                  <div className="text-xs text-muted">{t('browser.list.created', { date: date.format(new Date(extension.created)) })}</div>
                 </div>
-                <div className="font-mono text-xs break-all text-muted">{extension.caller}</div>
-                <div className="text-xs text-muted">{t('browser.list.created', { date: date.format(new Date(extension.created)) })}</div>
+                <Button
+                  aria-expanded={open === extension.id}
+                  onClick={() => {
+                    setOpen((current) => (current === extension.id ? null : extension.id));
+                  }}
+                >
+                  {t('browser.releases.show')}
+                </Button>
+                <Button
+                  onClick={() => {
+                    setConfirm({
+                      title: t('browser.list.remove.title'),
+                      body: t('browser.list.remove.body'),
+                      confirm: t('browser.list.remove'),
+                      onConfirm: () => {
+                        setConfirm(null);
+                        browser.removeExtension(extension.id).then(() => {
+                          notify(t('browser.list.removed'));
+                          reload();
+                        }, fail);
+                      },
+                    });
+                  }}
+                >
+                  {t('browser.list.remove')}
+                </Button>
               </div>
-              <Button
-                onClick={() => {
-                  setConfirm({
-                    title: t('browser.list.remove.title'),
-                    body: t('browser.list.remove.body'),
-                    confirm: t('browser.list.remove'),
-                    onConfirm: () => {
-                      setConfirm(null);
-                      browser.removeExtension(extension.id).then(() => {
-                        notify(t('browser.list.removed'));
-                        reload();
-                      }, fail);
-                    },
-                  });
-                }}
-              >
-                {t('browser.list.remove')}
-              </Button>
+              {open === extension.id && <ReleaseLog browser={browser} id={extension.id} />}
             </li>
           ))}
         </ul>
@@ -80,5 +92,39 @@ export function BrowserExtensionsView({ browser }: { browser: BrowserBackend }) 
         }}
       />
     </section>
+  );
+}
+
+/** The release log of a pairing (spec/14 BX-42): what it received, newest first. */
+function ReleaseLog({ browser, id }: { browser: BrowserBackend; id: string }) {
+  const { t, locale } = useI18n();
+  const load = useCallback(() => browser.listReleases(id), [browser, id]);
+  const { state, reload } = useAsync(load);
+  const time = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  return (
+    <div className="border-t border-line pt-2">
+      <h3 className="m-0 text-sm font-semibold">{t('browser.releases.title')}</h3>
+      <p className="m-0 text-xs text-muted">{t('browser.releases.hint')}</p>
+      {state.status === 'loading' && <LoadingState />}
+      {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
+      {state.status === 'ok' && state.data.since !== null && (
+        <p role="alert" className="m-0 text-warn">
+          {t('browser.releases.since', { date: time.format(new Date(state.data.since)) })}
+        </p>
+      )}
+      {state.status === 'ok' && state.data.releases.length === 0 && <p className="m-0 text-muted">{t('browser.releases.empty')}</p>}
+      {state.status === 'ok' && state.data.releases.length > 0 && (
+        <ul className="m-0 list-none p-0">
+          {state.data.releases.map((r, i) => (
+            <li key={i} className="flex flex-wrap gap-x-3 py-0.5">
+              <span className="text-muted">{time.format(new Date(r.at))}</span>
+              <span className="font-medium">{t(`browser.releases.kind.${r.kind}`)}</span>
+              <span>{r.title}</span>
+              <span className="font-mono text-xs break-all text-muted">{r.origin}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

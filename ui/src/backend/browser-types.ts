@@ -40,6 +40,24 @@ export interface BrowserExtension {
   created: string;
 }
 
+/** One release to a pairing (spec/14 BX-42): a login or a TOTP code it received. No value. */
+export interface BrowserRelease {
+  /** ISO 8601. */
+  at: string;
+  origin: string;
+  itemId: string;
+  /** The item's title at the release. */
+  title: string;
+  kind: 'login' | 'totp';
+}
+
+/** The release log of a pairing, newest first. */
+export interface BrowserReleaseLog {
+  /** null for a log kept from its start; else the time a damaged log was replaced (older releases are unknown). */
+  since: string | null;
+  releases: BrowserRelease[];
+}
+
 export interface BrowserBackend {
   /** The open pairing dialog, null if there is none. Not user activity (called on every event). */
   getPairing(): Promise<BrowserPairingRequest | null>;
@@ -47,6 +65,8 @@ export interface BrowserBackend {
   denyPairing(id: string): Promise<void>;
   listExtensions(): Promise<BrowserExtension[]>;
   removeExtension(id: string): Promise<void>;
+  /** The release log of a pairing (BX-42); "not-found" for a removed pairing. */
+  listReleases(id: string): Promise<BrowserReleaseLog>;
   /** Called whenever a pairing dialog opens or closes; returns the unsubscribe function. */
   onPairing(listener: () => void): () => void;
 }

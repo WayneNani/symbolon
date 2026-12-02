@@ -508,7 +508,9 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   belongs to this installation of the app. A file that does not open stops the extension channel (every `hello` is
   answered `unpaired`, the app shows the problem); a missing file is an empty one; setting up a new device there
   removes a leftover file. A same-user attacker who restores an older copy of the file brings back a removed
-  pairing (rollback of a local file, the compromised-endpoint limit of 00).
+  pairing (rollback of a local file, the compromised-endpoint limit of 00). The release log of the pairings (14
+  BX-42) is a second file beside it, encrypted as in CS-2 with `file` = `"browser-releases"` and `counter` 0, at most
+  2 MiB; it is also never uploaded, not part of a handover and removed when a new device is set up there.
 
 ## 11. Website icons (19, phase 3)
 

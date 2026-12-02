@@ -160,8 +160,8 @@ Stored by the platform module beside the state file, never in it:
   at the fork point (`abandoned`), the position of every org and vault log that validated, and the last head of
   each such vault. A prepare on the served branch clears it. The state write that records the switch of exactly
   that abandoned entry (`PublishResolution`, `RecoverResolution`) consumes it: the head marks go into the switch
-  record (`heads`), the log positions become marks as 05 §5 says, and `kept` is removed. A `kept` for another
-  abandoned entry is removed unused. On load the lists are sorted by id (heads by vault) without duplicates, the
+  record (`heads`), the log positions become marks as 05 §5 says, and `kept` is removed; the switch of an own
+  resolution of another abandoned entry removes it unused, and only those switches use it. On load the lists are sorted by id (heads by vault) without duplicates, the
   `heads` of a switch as well, else `ErrState`.
 - CS-16 (copies of org and vault logs, OI-16): the state carries, per org and vault log with a mark, the last
   validated entries up to the mark (`copies`), at most `CopyTail` = 64 entries per log and `MaxLogCopies` = 4 MiB of

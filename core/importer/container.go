@@ -134,10 +134,7 @@ func readFrame(r io.Reader, limit uint32) ([]byte, error) {
 // exportHeaderOf reads the header frame of a container (of any version).
 func exportHeaderOf(r io.Reader) (exportHeader, error) {
 	var h exportHeader
-	b, err := readFrame(r, maxExportHeader)
-	if err != nil {
-		return h, ErrFormat
-	}
+	b, _ := readFrame(r, maxExportHeader) // a short or oversized frame is nil, which does not decode
 	if err := cbor.Unmarshal(b, &h); err != nil {
 		return exportHeader{}, ErrFormat
 	}

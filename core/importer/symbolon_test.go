@@ -116,8 +116,36 @@ func (f *failAfter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// failOn fails the first write that equals match ("" matches any) and counts the writes after that failure.
+type failOn struct {
+	match  string
+	failed bool
+	after  int
+}
+
+func (f *failOn) Write(p []byte) (int, error) {
+	if f.failed {
+		f.after++
+		return len(p), nil
+	}
+	if f.match == "" || string(p) == f.match {
+		f.failed = true
+		return 0, io.ErrClosedPipe
+	}
+	return len(p), nil
+}
+
 func TestExportWriterErrors(t *testing.T) {
-	_, err := NewExportWriter(&failAfter{}, testCode, 1)
+	// nothing is written after the first failure
+	once := &failOn{}
+	x, err := NewExportWriter(once, testCode, 1)
+	wantErr(t, err, io.ErrClosedPipe)
+	_, _ = x.Write(make([]byte, 2*ExportChunk+1))
+	wantErr(t, x.Close(), io.ErrClosedPipe)
+	if once.after != 0 {
+		t.Fatalf("%d writes after the failure", once.after)
+	}
+	_, err = NewExportWriter(&failAfter{}, testCode, 1)
 	wantErr(t, err, io.ErrClosedPipe)
 	w, err := NewExportWriter(&failAfter{n: 1}, testCode, 1)
 	noErr(t, err)
@@ -156,7 +184,7 @@ func TestOpenExportTampered(t *testing.T) {
 	doc := bytes.Repeat([]byte("x"), 3*ExportChunk+10)
 	sealed := seal(t, doc, ExportChunk)
 	fs := splitFrames(t, sealed) // header and four chunks
-	var ob bytes.Buffer // the same document under another code (every export has a fresh one)
+	var ob bytes.Buffer          // the same document under another code (every export has a fresh one)
 	ow, _ := NewExportWriter(&ob, crypto.GenerateCode(), 1700000000)
 	_, _ = ow.Write(doc)
 	noErr(t, ow.Close())
@@ -180,6 +208,12 @@ func TestOpenExportTampered(t *testing.T) {
 			Kind string `cbor:"kind"`
 			X    uint64 `cbor:"x"`
 		}{2, ExportKind, 1})), testCode, ErrFormat},
+		{"header unknown key after the known ones", joinFrames(header(t, struct {
+			V       uint64 `cbor:"v"`
+			Kind    string `cbor:"kind"`
+			Created uint64 `cbor:"created"`
+			Later   uint64 `cbor:"unknown-key"`
+		}{2, ExportKind, 1700000000, 1}), fs[1], fs[2], fs[3], fs[4]), testCode, ErrFormat},
 		{"other kind", joinFrames(header(t, exportHeader{V: 2, Kind: "other"})), testCode, ErrFormat},
 		{"version 1", joinFrames(header(t, exportHeader{V: 1, Kind: ExportKind})), testCode, ErrUnsupported},
 		{"version 3", joinFrames(header(t, exportHeader{V: 3, Kind: ExportKind}), fs[1]), testCode, ErrUnsupported},
@@ -276,6 +310,13 @@ func TestSymWriter(t *testing.T) {
 	if d.Vaults[1].Items[0].Attachments[0].Data != "JVBERg" {
 		t.Fatal("data written as given")
 	}
+	// keys without a value are left out; attachments are written once per revision
+	for key, n := range map[string]int{`"history":[]`: 0, `"history_end"`: 1, `"history"`: 1, `"attachments":[]`: 0,
+		`"attachments"`: 3, `"data"`: 3} {
+		if c := bytes.Count(doc, []byte(key)); c != n {
+			t.Errorf("%s %d times, want %d", key, c, n)
+		}
+	}
 	// no vault, no server data
 	var buf bytes.Buffer
 	noErr(t, NewSymWriter(&buf, SymHeader{}).Close(nil))
@@ -317,6 +358,27 @@ func TestSymWriterErrors(t *testing.T) {
 	wantErr(t, writeDoc(io.Discard, attSrc{data: []byte("ab"), err: boom}, 2), boom)
 	wantErr(t, writeDoc(io.Discard, attSrc{data: []byte("ab")}, 3), ErrFormat)
 	wantErr(t, writeDoc(io.Discard, attSrc{data: []byte("abcd")}, 3), ErrFormat)
+	// a write error reaches the content (so that a download stops) and nothing is written after it
+	once := &failOn{match: "YWJj"}
+	s0 := NewSymWriter(once, SymHeader{})
+	saw := 0
+	s0.Item(&SymItem{SymRevision: SymRevision{Attachments: []SymAttachment{{Length: 6, Content: func(w io.Writer) error {
+		for range 2 {
+			if _, err := w.Write([]byte("abc")); err != nil {
+				saw++
+			}
+		}
+		return nil
+	}}}}})
+	wantErr(t, s0.Close(nil), io.ErrClosedPipe)
+	if saw != 2 || once.after != 0 {
+		t.Fatalf("content saw %d errors, %d writes after the failure", saw, once.after)
+	}
+	once = &failOn{}
+	wantErr(t, writeDoc(once, attSrc{data: []byte("abc")}, 3), io.ErrClosedPipe)
+	if once.after != 0 {
+		t.Fatalf("%d writes after the failure", once.after)
+	}
 	// after a failure no content is fetched
 	s := NewSymWriter(&failAfter{}, SymHeader{})
 	s.Item(&SymItem{SymRevision: SymRevision{Attachments: []SymAttachment{{Content: func(io.Writer) error {
@@ -330,9 +392,6 @@ func TestSymWriterErrors(t *testing.T) {
 	s.raw("x")
 	s.content(&SymAttachment{Length: 1, Content: func(w io.Writer) error { _, err := w.Write([]byte{1}); return err }})
 	wantErr(t, s.err, io.ErrClosedPipe)
-	if n, err := (&errWriter{s: s}).Write([]byte{1}); n != 0 || !errors.Is(err, io.ErrClosedPipe) {
-		t.Fatal(n, err)
-	}
 }
 
 func TestSymRevisionOf(t *testing.T) {
@@ -475,6 +534,8 @@ func TestSymbolonSkips(t *testing.T) {
 		{rev(items.TypeNote, "bad data", att("!", 1)), SkipInvalid},
 		{rev(items.TypeNote, "short data", att("AQ", 2)), SkipInvalid},
 		{rev(items.TypeNote, "no data", att("", 2)), SkipInvalid},
+		{rev(items.TypeNote, "bad tail", att("AQAB!", 3)), SkipInvalid},
+		{rev(items.TypeNote, "long data", att("AQID", 2)), SkipInvalid},
 		{rev(items.TypeNote, "", nil), SkipEmpty},
 		{rev(items.TypeFile, "no file", nil), SkipInvalid},
 		{rev(items.TypeNote, strings.Repeat("t", items.MaxPlain), nil), SkipLimits},

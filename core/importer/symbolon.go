@@ -205,10 +205,11 @@ func SymRevisionOf(rev uint64, p *items.Plain) SymRevision {
 // an item with the content of its attachments, Close ends the document. The first error sticks and Close returns
 // it; after an error nothing more is written and no Content is called.
 type SymWriter struct {
-	w      io.Writer
-	err    error
-	vaults int
-	items  int
+	w   io.Writer
+	err error
+	// vaultSep starts the next vault and vaultEnd ends the last one ("" before the first vault); itemSep starts
+	// the next item of the current vault
+	vaultSep, vaultEnd, itemSep string
 }
 
 // NewSymWriter writes the header of a document.
@@ -223,11 +224,8 @@ func NewSymWriter(w io.Writer, h SymHeader) *SymWriter {
 
 // Vault ends the previous vault (if any) and starts the next.
 func (s *SymWriter) Vault(id, kind, name string) {
-	if s.vaults > 0 {
-		s.raw("]},")
-	}
-	s.vaults++
-	s.items = 0
+	s.raw(s.vaultSep)
+	s.vaultSep, s.vaultEnd, s.itemSep = "]},", "]}", ""
 	s.raw("\n{")
 	s.object(&SymVault{ID: id, Kind: kind, Name: name})
 	s.raw(`,"items":[`)
@@ -235,10 +233,8 @@ func (s *SymWriter) Vault(id, kind, name string) {
 
 // Item writes one item of the current vault.
 func (s *SymWriter) Item(it *SymItem) {
-	if s.items > 0 {
-		s.raw(",")
-	}
-	s.items++
+	s.raw(s.itemSep)
+	s.itemSep = ","
 	s.raw("\n{")
 	s.object(&struct {
 		ID string `json:"id"`
@@ -247,13 +243,12 @@ func (s *SymWriter) Item(it *SymItem) {
 	s.revision(&it.SymRevision)
 	if len(it.History) > 0 {
 		s.raw(`,"history":[`)
+		sep := ""
 		for i := range it.History {
-			if i > 0 {
-				s.raw(",")
-			}
-			s.raw("{")
+			s.raw(sep + "{")
 			s.revision(&it.History[i])
 			s.raw("}")
+			sep = ","
 		}
 		s.raw("]")
 	}
@@ -266,9 +261,7 @@ func (s *SymWriter) Item(it *SymItem) {
 
 // Close ends the document with the server's export (EX-1; raw JSON, null when empty) and returns the first error.
 func (s *SymWriter) Close(serverData json.RawMessage) error {
-	if s.vaults > 0 {
-		s.raw("]}")
-	}
+	s.raw(s.vaultEnd)
 	s.raw("\n],\"server_data\":")
 	if len(serverData) == 0 {
 		serverData = json.RawMessage("null")
@@ -288,11 +281,11 @@ func (s *SymWriter) revision(r *SymRevision) {
 		return
 	}
 	s.raw(`,"attachments":[`)
+	sep := ""
 	for i := range r.Attachments {
-		if i > 0 {
-			s.raw(",")
-		}
+		s.raw(sep)
 		s.attachment(&r.Attachments[i])
+		sep = ","
 	}
 	s.raw("]")
 }
@@ -315,9 +308,7 @@ func (s *SymWriter) content(a *SymAttachment) {
 	}
 	enc := base64.NewEncoder(b64url, &errWriter{s: s})
 	c := &countWriter{w: enc}
-	if err := a.Content(c); err != nil {
-		s.fail(err)
-	}
+	s.fail(a.Content(c))
 	_ = enc.Close() // a write error is recorded by errWriter
 	if c.n != a.Length {
 		s.fail(ErrFormat)
@@ -349,13 +340,11 @@ func (s *SymWriter) fail(err error) {
 	}
 }
 
-// errWriter writes to the document's writer and records its error.
+// errWriter writes to the document's writer and records its error. It sits behind the base64 encoder, which
+// stops writing after the first error, and content starts only without an error.
 type errWriter struct{ s *SymWriter }
 
 func (e *errWriter) Write(p []byte) (int, error) {
-	if e.s.err != nil {
-		return 0, e.s.err
-	}
 	n, err := e.s.w.Write(p)
 	e.s.fail(err)
 	return n, err
@@ -415,11 +404,9 @@ func openContainer(data []byte, o *Options) ([]byte, error) {
 	if !o.UsePassword {
 		return nil, ErrNeedPassword
 	}
-	code, err := crypto.ParseCode(string(o.Password))
-	if err != nil {
-		return nil, ErrPassword
-	}
+	code, _ := crypto.ParseCode(string(o.Password)) // a malformed code is nil and opens nothing: ErrPassword
 	var buf bytes.Buffer
+	buf.Grow(len(data)) // the document is shorter than the container
 	if err := OpenExport(bytes.NewReader(data), code, &buf); err != nil {
 		return nil, err
 	}
@@ -432,9 +419,9 @@ func decodeSym(doc []byte) (*symDoc, error) {
 		return nil, ErrTooLarge
 	}
 	var h SymHeader
-	if err := json.Unmarshal(doc, &h); err != nil {
-		return nil, ErrFormat
-	}
+	// Unmarshal checks the syntax of the whole input (trailing data included) before it fills h, so a document that
+	// does not parse has no format and is refused below; type errors are left to the strict decoder
+	_ = json.Unmarshal(doc, &h)
 	if h.Format != ExportKind {
 		return nil, ErrFormat
 	}
@@ -447,7 +434,7 @@ func decodeSym(doc []byte) (*symDoc, error) {
 	if err := dec.Decode(d); err != nil {
 		return nil, ErrFormat
 	}
-	return d, nil // Unmarshal above refused anything after the document
+	return d, nil // Unmarshal above left a document with trailing data without format
 }
 
 // symItem imports the accepted revision of an exported item with its attachments into r (IE-23).

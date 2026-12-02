@@ -428,7 +428,11 @@ Schlüsselbund (Secret Service, eigene Sammlung „Symbolon“) oder einen Secur
   Anwesenheitsprüfung weg.
 - Sperrt sich nach 5 Minuten ohne Bedienung (einstellbar 1–60), bei Bildschirmsperre, vor dem Ruhezustand und mit
   Strg+L. Dann verwirft sie Schlüssel, Einträge und die Schlüssel des SSH-Agenten.
-- Entsperren braucht derzeit den Server (OI-74).
+- Ohne Server (oder wenn er eine Gabelung des Konto-Logs liefert) öffnet die App nur lesend die eigene, bereits
+  geprüfte Kopie: Einträge lesen und kopieren geht, Ändern, Anhänge und Links nicht. Die Statusleiste zeigt „lokale
+  Kopie“; jeder Sync versucht den Server wieder und wechselt erst zurück, wenn dessen Stand nicht älter ist als der
+  geprüfte. Das gilt auch für die Android-App. Wer ein verlorenes Gerät entfernt, sollte die Geheimnisse ändern, die es
+  kannte: Die Kopie auf dem Gerät lässt sich mit der Anwesenheitsprüfung des Geräts weiter lesen.
 - Konto anlegen, wiederherstellen, teilen, Notfallzugriff und Transparenz-Log gehen noch nicht in der App, sondern in
   der CLI (OI-75, OI-203).
 - Website-Icons: aus, bis du sie unter „Website-Icons“ einschaltest und die Adresse des Icon-Diensts deines Betreibers

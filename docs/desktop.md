@@ -89,7 +89,20 @@ out/desktop/symbolon-desktop
 
 - **Entsperren**: Die App bittet den Secret Service, die Sammlung zu entsperren; der Schlüsselbund-Dienst zeigt dazu
   seinen **eigenen** Dialog (nicht die App). Danach liest die App das Plattform-Secret und sperrt die Sammlung sofort
-  wieder. Entsperren braucht derzeit den Server (OI-74).
+  wieder.
+- **Offline** (spec/07 CS-18, CS-19): Ist der Server beim Entsperren nicht erreichbar, öffnet die App **nur lesend**
+  die eigene, bereits geprüfte Kopie: das Konto aus der Kopie des eigenen Zweigs im Client-Zustand, die Tresore aus
+  der Offline-Kopie (`sync/offline`, unter `K_state`), die eine Engine gegen dieselben Hochwassermarken noch einmal
+  prüft. Die Statusleiste zeigt „offline – lokale Kopie“ (`localCopy`); nichts lässt sich schreiben, Anhänge, ältere
+  Versionen und Links brauchen den Server. Jeder Sync versucht es wieder; erst wenn der Server antwortet, das
+  Konto-Log die gespeicherte Marke enthält und der ganze Sync gelingt, ersetzt die Online-Sitzung die lokale. Ein
+  Server, der mit älterem Stand zurückkommt, fällt wie beim normalen Entsperren auf (Rollback), die lokale Ansicht
+  bleibt. Liefert der Server beim Entsperren eine Gabelung des Konto-Logs, öffnet die App ebenso nur lesend auf dem
+  eigenen Zweig (FR-4); auflösen lässt sie sich mit `symbolon fork`. Eine entsperrte App, die den Server verliert,
+  wechselt nie auf die Kopie. Die Kopie hält nur, wofür der gespeicherte Zustand bürgt, und wird nach jedem Sync und
+  beim Sperren geschrieben. Grenze: Wer das Gerät stiehlt und die Anwesenheitsprüfung des Schlüsselbunds besteht,
+  liest die Kopie ohne Server; das Entfernen des Geräts sperrt sie nicht (deshalb nennt der Entfernen-Dialog die
+  Einträge, deren Geheimnisse man ändern sollte).
 - **Sperren**: nach 5 Minuten ohne Bedienung, bei Bildschirmsperre und vor dem Ruhezustand (logind über den
   System-Bus), mit Strg+L oder beim Beenden. Die App verwirft dann Schlüssel und alle entschlüsselten Einträge und leert
   die Zwischenablage, falls sie noch einen kopierten Wert enthält.
@@ -267,9 +280,11 @@ Vorschlag ausliefert: Tauscht der Server die Änderung unter derselben Id aus, u
 - **Prozess:** nicht dumpbar und ohne Core-Dateien (`PR_SET_DUMPABLE` 0, `RLIMIT_CORE` 0, spec/09 SA-21) ab dem
   Start; das schützt den entsperrten Tresor und die Schlüssel des Agenten vor `ptrace` durch denselben Nutzer.
 - **Wartung**: Geräte entfernen, das Journal einer Rotation, eine offene Rotation (AL-5), ausstehende Sperren beim
-  Server (RV-5) und das Re-Anchoring teilt die App mit der CLI (`internal/devicelayer`). Offene Teilen-Schritte (SH-9)
-  und das spätere Verankern von Org-Logs bleiben bei der CLI (OI-73); der Sync-Status zeigt, wenn das Konto einen
-  solchen Schritt braucht.
+  Server (RV-5), das Re-Anchoring, offene Teilen-Schritte (SH-9), die Org-Pins eines ohne Übergabe beigetretenen
+  Geräts (PN-4) und das spätere Verankern von Org-Logs und Tresoren (AN-2) teilt die App mit der CLI
+  (`internal/devicelayer`, OI-73) und erledigt sie bei jedem Entsperren und Sync. Der Sync-Status meldet
+  `maintenancePending` nur noch, wenn dieses Gerät eine offene Rotation nicht selbst abschließen kann (unbestätigt,
+  gegabelt oder offline).
 
 ## Updates und Flatpak (AP 2.10)
 
@@ -339,8 +354,8 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 ## Offene Punkte
 
-OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-73 (gemeinsame
-Geräteschicht mit der CLI, Wartung), OI-74 (Entsperren ohne Server), OI-75 (fehlende Bildschirme: Konto anlegen,
+OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-75 (fehlende
+Bildschirme: Konto anlegen,
 Wiederherstellung, neue Wiederherstellungscodes, Warnungen), OI-76 (Pakete), OI-160
 (Desktop-Binary im Release), OI-161 und OI-162 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux; macOS

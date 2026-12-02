@@ -40,6 +40,13 @@ Java-Exception ist der Code). Listen sind Typen mit `len()`/`get(i)`, weil gobin
 Werte, TOTP-Seeds und Passkey-Schlüssel nie. Die App implementiert vier Schnittstellen für Go: `KeyStore`
 (Plattform-Secret), `Clipboard`, `URLOpener`, `LockListener`.
 
+Offline und Wartung: Die App nutzt dieselbe Logik wie die Desktop-App. Ist der Server beim Entsperren nicht
+erreichbar (oder liefert er eine Gabelung des Konto-Logs), öffnet sie nur lesend die eigene, bereits geprüfte Kopie
+(spec/07 CS-18, CS-19); `syncStatus()` meldet dann `localCopy`, jeder Sync (auch ein Ping) versucht den Server
+wieder. Die Konto-Wartung (offene Rotation, Sperren beim Server, Teilen-Schritte, Org-Pins, späteres Verankern)
+erledigt die App bei jedem Entsperren und Sync selbst; `maintenancePending` heißt nur noch, dass dieses Gerät eine
+offene Rotation nicht abschließen kann (unbestätigt, gegabelt oder offline).
+
 Golden-Test: `mobile/api_test.go` liest die exportierten Deklarationen aus dem Quelltext, vergleicht sie mit
 `mobile/testdata/api.golden` und prüft, dass jede Signatur und jedes Feld nur Typen nutzt, die gobind übersetzt
 (sonst ließe gobind sie stillschweigend weg). Änderung der Oberfläche: `go test -run API -update ./mobile` und die
@@ -52,10 +59,10 @@ amd64; Budgets als Test-Grenzen):
 
 | Größe | Gemessen | Budget |
 |---|---|---|
-| Go-Heap, den die entsperrte App hält (entschlüsselter Index, Engine, Client-Zustand) | ≈ 11,7 MiB | 32 MiB |
+| Go-Heap, den die entsperrte App hält (entschlüsselter Index, Engine, Client-Zustand, Aufzeichnung für die Offline-Kopie) | ≈ 12,5 MiB | 32 MiB |
 | Nach dem Sperren | zurück auf den Stand vor dem Entsperren | – |
-| Allokationen eines Entsperrens (Sync ohne neue Einträge, Index, Gesundheitsprüfung), Müll eingeschlossen | ≈ 292 MiB | 400 MiB |
-| Heap-Fußabdruck nach dem Entsperren (`HeapSys − HeapReleased`, mit Memserver und zweitem Gerät) | ≈ 65 MiB | – |
+| Allokationen eines Entsperrens (Sync ohne neue Einträge, Index, Gesundheitsprüfung, Prüfung der Offline-Kopie), Müll eingeschlossen | ≈ 300 MiB | 400 MiB |
+| Heap-Fußabdruck nach dem Entsperren (`HeapSys − HeapReleased`, mit Memserver und zweitem Gerät) | ≈ 71 MiB | – |
 | Eine Autofill-Suche (Abgleich aller URLs) | ≈ 313 KiB, ≈ 4000 Allokationen, < 1 ms | 1 MiB |
 
 Bewertung: Für Android ist das unkritisch. Der Autofill-Dienst läuft im Prozess der App (es gibt keine eigene
@@ -353,5 +360,5 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
 
 OI-85 (Speicher und Laufzeit des Entsperrens: Gesundheitsprüfung, iOS-Erweiterung), OI-86 (Passkey-Anbieter),
 OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Speichern über Autofill, Bearbeiten in der App), OI-90
-(Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid), dazu OI-74 (Entsperren braucht den
-Server, gilt auch hier) und OI-73 (keine Konto-Wartung in der App); Benachrichtigungen: OI-181 (VAPID), OI-183 (Gerätetests, Akku-Sparmodi).
+(Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid); Benachrichtigungen: OI-181 (VAPID),
+OI-183 (Gerätetests, Akku-Sparmodi).

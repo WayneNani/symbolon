@@ -117,8 +117,11 @@ type VaultRotateBody struct {
 	Envelopes []EnvelopeRef `cbor:"envelopes"`
 }
 
-// AnchorBody is the empty body of anchor (03 §7).
-type AnchorBody struct{}
+// AnchorBody is the body of anchor (03 §7): empty, or the accounts whose AN-1 obligations the anchor releases
+// (AN-4).
+type AnchorBody struct {
+	Release []ID `cbor:"release,omitempty"`
+}
 
 // TKContext is the ctx of a TK envelope (02 §10, op "tk").
 type TKContext struct {
@@ -533,7 +536,7 @@ func (v *VaultLog) applyNext(e *Entry, s resolved) error {
 	case TypeResolveFork:
 		return v.resolveFork(e)
 	default: // TypeAnchor, checked by checkTypeAllowed
-		return decodeBody(e, &AnchorBody{})
+		return v.anchor(e, s)
 	}
 }
 
@@ -707,7 +710,32 @@ func (v *VaultLog) dropRights(s resolved, target ID, r Role) {
 	if target == s.Account {
 		return
 	}
-	v.anchors.revoked(target)
+	v.anchors.revoked(target, []resolved{s})
+}
+
+// anchor validates an anchor (§7) with its release list (AN-4): principals admitted to the vault that are not admin
+// after seq − 1. The anchor clears their AN-1 obligations; SR-4 makes the signer an admin.
+func (v *VaultLog) anchor(e *Entry, s resolved) error {
+	var b AnchorBody
+	if err := decodeBody(e, &b); err != nil {
+		return err
+	}
+	admitted := func(id ID) bool { _, ok := v.principals[id]; return ok }
+	anchors := func(id ID) bool { return v.roleAt(id, e.Seq-1) == RoleAdmin }
+	if err := checkRelease(e, b.Release, admitted, anchors); err != nil {
+		return err
+	}
+	for _, id := range b.Release {
+		v.anchors.revoked(id, []resolved{s})
+	}
+	return nil
+}
+
+// Waiting returns the objects of the copy that wait for the anchor of a principal that is not admin after the copy's
+// last entry and therefore cannot anchor: an admin may release them (AN-4).
+func (v *VaultLog) Waiting() []Waiting {
+	last := v.Len() - 1
+	return v.anchors.waiting(func(id ID) bool { return v.roleAt(id, last) == RoleAdmin })
 }
 
 // activePrincipal returns an active principal (VL-4).

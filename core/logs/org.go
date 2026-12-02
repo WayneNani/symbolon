@@ -410,8 +410,7 @@ func (o *OrgLog) decodeOp(e *Entry) (orgOp, error) {
 	case TypeDeleteGroup:
 		return o.deleteGroup(e)
 	case TypeAnchor:
-		err := decodeBody(e, &AnchorBody{})
-		return orgOp{apply: func([]resolved) {}}, err
+		return o.anchor(e)
 	case TypeSetThreshold:
 		return o.setThreshold(e)
 	case TypeSetPolicy:
@@ -580,7 +579,33 @@ func (o *OrgLog) dropRights(rs []resolved, target ID) {
 	if slices.ContainsFunc(rs, func(r resolved) bool { return r.Account == target }) {
 		return
 	}
-	o.anchors.revoked(target)
+	o.anchors.revoked(target, rs)
+}
+
+// anchor decodes anchor (§7) with its release list (AN-4): accounts admitted to the org that are neither owner nor
+// admin after seq − 1. The anchor clears their AN-1 obligations; SR-4 makes the signer an owner or admin.
+func (o *OrgLog) anchor(e *Entry) (orgOp, error) {
+	var b AnchorBody
+	if err := decodeBody(e, &b); err != nil {
+		return orgOp{}, err
+	}
+	admitted := func(id ID) bool { _, ok := o.members[id]; return ok }
+	anchors := func(id ID) bool { return o.isAdmin(id, e.Seq-1) }
+	if err := checkRelease(e, b.Release, admitted, anchors); err != nil {
+		return orgOp{}, err
+	}
+	return orgOp{apply: func(rs []resolved) {
+		for _, id := range b.Release {
+			o.anchors.revoked(id, rs)
+		}
+	}}, nil
+}
+
+// Waiting returns the objects of the copy that wait for the anchor of an account that is neither owner nor admin
+// after the copy's last entry and therefore cannot anchor: an owner or admin may release them (AN-4).
+func (o *OrgLog) Waiting() []Waiting {
+	last := o.Len() - 1
+	return o.anchors.waiting(func(id ID) bool { return o.isAdmin(id, last) })
 }
 
 // pruneGroups removes a former member from every group that lists it.

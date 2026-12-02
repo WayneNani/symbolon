@@ -2,6 +2,7 @@ package logs
 
 import (
 	"bytes"
+	"cmp"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -159,8 +160,63 @@ func keepObligation(o obligation, account ID, refSeq uint64) bool {
 	return o.need > refSeq
 }
 
-// revoked removes all obligations of an account whose signing rights another principal removed (AN-1).
-func (a *anchors) revoked(account ID) { a.clear(account, ^uint64(0)) }
+// revoked handles an entry by other principals rs that removes the signing rights of account or releases it (AN-1,
+// AN-4): account's obligations are cleared. If a signer of that entry used a superseded identity itself, they pass
+// to that signer instead (same objects, its rotate): they clear only with its anchor, or when it is released or loses
+// its rights in turn. Otherwise a removed authority of the signer could make the objects usable before its own entry
+// is anchored.
+func (a *anchors) revoked(account ID, rs []resolved) {
+	kept := a.open[:0]
+	var passed []obligation
+	for _, o := range a.open {
+		if o.account != account {
+			kept = append(kept, o)
+			continue
+		}
+		for _, r := range rs {
+			if r.info.Superseded {
+				passed = append(passed, obligation{account: r.Account, need: r.info.ByRotateAt, seq: o.seq})
+			}
+		}
+	}
+	a.open = append(kept, passed...)
+}
+
+// Waiting is an object of an org or vault log that waits for the anchor of an account (AN-1).
+type Waiting struct {
+	Account ID     // the account whose anchor the object needs
+	Seq     uint64 // the object's position in the log
+}
+
+// waiting returns the open obligations of accounts for which anchors reports false (accounts that hold no right to
+// anchor), sorted by position and account, without duplicates.
+func (a *anchors) waiting(anchors func(ID) bool) []Waiting {
+	var out []Waiting
+	for _, o := range a.open {
+		if !anchors(o.account) {
+			out = append(out, Waiting{Account: o.account, Seq: o.seq})
+		}
+	}
+	slices.SortFunc(out, func(x, y Waiting) int { return cmp.Or(cmp.Compare(x.Seq, y.Seq), compareID(x.Account, y.Account)) })
+	return slices.Compact(out)
+}
+
+// checkRelease checks the release list of an anchor (AN-4): accounts sorted and unique, each admitted to the log
+// (a current or former member or principal) and without the right to anchor in the state after seq − 1.
+func checkRelease(e *Entry, release []ID, admitted, anchors func(ID) bool) error {
+	for i, id := range release {
+		if i > 0 && !idLess(release[i-1], id) {
+			return fail("AN-4", e.Seq, ErrMalformed)
+		}
+		if !admitted(id) {
+			return fail("AN-4", e.Seq, ErrMalformed)
+		}
+		if anchors(id) {
+			return fail("AN-4", e.Seq, ErrUnauthorised)
+		}
+	}
+	return nil
+}
 
 // limit returns the number of entries whose state may be used: all of them, or those before the earliest
 // unanchored object.

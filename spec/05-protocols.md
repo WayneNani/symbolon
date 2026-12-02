@@ -582,6 +582,17 @@ Phase-2 details:
   This needs the org pinned; a device that joined with a recovery code or the emergency secret pins it from the
   account's record before the rotation (§4 step 9, OI-83). An org log the server no longer serves to the account
   (RV-3) is skipped, also by the re-anchoring right after a rotation.
+- RV-2b (release, 03 AN-4, OI-272): a rotating account that is neither owner nor admin of an org (it set its own
+  role to member or removed itself before, or it manages a group) appends nothing there; the org log waits for an
+  anchor it may not append. An owner or admin releases it: `Engine.Releasable` replays the served log as
+  `AnchorOrg` does (pin, AN-2 check of the own superseded identities, high-water mark) and lists the objects that
+  wait for an account that cannot anchor (position, type, account); the CLI shows them (`org release <org>`, also
+  named in the hint of a command that finds the log waiting) and asks; `Engine.ReleaseOrg` appends
+  `anchor {release: [id]}` only on the position shown (another one is `sync.ErrConflict`: show it again), validated
+  on a scratch copy (RV-4). The released account then completes its own re-anchoring of the org's vaults (RV-2a).
+  Vault logs follow the same rule (03 AN-4), but no client signs a vault-log entry that ends its own admin right
+  (a `revoke` is followed by the revoker's `rotate` in one operation, and there is no command for a vault
+  `set-role`), so clients offer no vault release.
 - RV-4 (no invalid upload): every vault-log entry a client uploads is first validated on a scratch copy of the
   served log that holds the high-water mark (`Engine.AppendVault`, and the grant, revoke and rotate operations); an
   entry the rules reject (for example a second grant of an active principal, VL-3) never reaches the server, where

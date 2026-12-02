@@ -273,7 +273,7 @@ Role      = "read" | "write" | "admin"
 | `set-role` | `{principal: id, role: Role}` | one vault admin |
 | `revoke` | `{principal: id}` | one vault admin |
 | `rotate` | `{epoch: uint, tk_commit: hash, envelopes: [{principal: id, envelope: hash}]}` | one vault admin |
-| `anchor` | `{}` | one vault admin (§7) |
+| `anchor` | `{?release: [id]}` | one vault admin (§7, AN-4) |
 | `breakglass` | `{responder: AccountRef, role: "read" \| "write", wait: uint, duration: uint}` (15 §3) | one vault admin |
 | `end-breakglass` | `{responder: id}` (15 §3) | one vault admin |
 | `resolve-fork` | `{abandoned: LogRef}` (FR-7) | one vault admin |
@@ -345,7 +345,7 @@ managers), quorum `threshold`, policy (OL-7), CA (phase 4).
 | `set-threshold` | `{threshold: uint}` | **quorum** | 3 |
 | `set-policy` | `{policy: {* text => any}, optional: [text]}` (13 §3) | **quorum** | 3 |
 | `set-ca` | `{ca: bytes \| null}` | **quorum** | 4 (13 §7; rejected with `ErrNotSupported` until then) |
-| `anchor` | `{}` | one owner or admin (§7) | 2 |
+| `anchor` | `{?release: [id]}` | one owner or admin (§7, AN-4) | 2 |
 | `resolve-fork` | `{abandoned: LogRef}` (FR-7) | **quorum** | 2 |
 
 - OL-1: `genesis.org = log.id`; the owner is the only member, role `owner`. Members pin the org by `OrgRef`.
@@ -405,7 +405,10 @@ account-log position, so that every verifier evaluates the same identity.
 - AN-1 (staleness): if the verifier's validated copy of account A's log shows that the identity A used at `ref` was
   superseded by a `rotate` at seq `r > ref.seq`, the object is accepted only when the same log or head chain contains a
   later object signed by A with `ref.seq ≥ r` (an anchor), or a later entry by another principal that removes A's
-  signing rights. Until then the verifier does not use state after the object (`logs.ErrAnchorPending`). An entry of
+  signing rights or releases A (AN-4). If a signer of that entry used a superseded identity itself, A's objects
+  are not cleared but wait for that signer's anchor (the obligations pass to it): otherwise a removed authority of
+  the signer could make them usable while its own entry waits. Until then the verifier does not use state after
+  the object (`logs.ErrAnchorPending`). An entry of
   an org-owned vault whose org log waits for an anchor references org state that may not be used yet: it waits as
   well (`logs.ErrAnchorPending`, rule VL-7), and the replay of the vault log stops before it. Such a prefix is not
   the vault log's own pending state: a client never compares it with its high-water mark (that would be a false
@@ -424,6 +427,32 @@ account-log position, so that every verifier evaluates the same identity.
 - AN-3 (residual limit): objects that a removed authority signed before the rotation started are indistinguishable
   from legitimate ones. Verifiers that have not seen A's rotation (stale copy, withheld by the server) accept objects
   with the old identity; this is the same freshness limit as G7 (00).
+- AN-4 (release, OI-272): an account that holds no right to anchor a log cannot clear its own obligations: in an org
+  log one that is neither owner nor admin (a member, also a group manager, or a former member), in a vault log one
+  that is not admin (also a former principal). This happens when an owner or admin sets its own role to member or
+  removes itself and later rotates, or when a manager's `set-group` was signed before its rotation. Its objects would
+  wait forever and stop the log for every member, the account itself included. An owner or admin (vault: an admin)
+  releases such accounts with `anchor {release: [id]}`: the ids are sorted and unique, and each names a current or
+  former member (vault: principal) of the log (else `logs.ErrMalformed`) that holds no right to anchor in the state
+  after `seq − 1` (else `logs.ErrUnauthorised`). The release clears their obligations as a removal by another
+  principal does (AN-1); it changes no role. Its validity depends only on the log, never on the verifier's copy of
+  the released account's log: a verifier that has not seen the rotation has nothing to clear (AN-3). Why it keeps
+  authority: (i) only an account that may anchor signs it (SR-4), so a demoted or removed account releases neither
+  itself nor anybody else; (ii) an account that may still anchor cannot be released, its objects keep waiting for its
+  own anchor (AN-2) or its removal by quorum (OL-6); (iii) it accepts no more than the releasing admin could already
+  accept by removing the account (`remove-member` of a member, `revoke`), which needs no quorum, so it is not a
+  quorum type either; every released object passed SR-4 and QU-2 when it was appended, so a quorum entry among them
+  carries its threshold; (iv) a release signed with a superseded identity (a removed authority of the admin, with
+  the server) clears nothing (AN-1: the obligations pass to its signer). The client of the admin lists the objects a
+  release accepts (position, type, signer), asks, and builds the release only on the position it showed (05 §6 step
+  6). Residual: as with a removal, a release accepts objects that a removed authority of the released account forged
+  after that account's rotation started; only that account's client holds the position validated before the
+  rotation (AN-2) and can tell. The admin decides on what it is shown; until it releases, the log stays stopped
+  (fail closed). Formal model M17 (spec/formal). Rejected alternatives: letting the account append its own anchor without a role (the server mirror
+  lets only owners, admins and managers append, SH-1; opening it to every member would let any member stop the log
+  with bytes the server cannot check, and a member that removed itself is not served the log at all), and dropping
+  the obligation once the signer holds no role (a removed authority of an admin, with the server, could forge entries
+  and then a self-demotion, and every verifier would accept them without an anchor).
 
 ## 8. Quorum (phase 3, review M1)
 

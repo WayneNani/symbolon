@@ -848,17 +848,43 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   identifier of another account that the account cannot already see. The export is a server claim; the client
   embeds it as received after checking that it is JSON of at most 16 MiB.
 - EX-2 (client export): `symbolon account export` writes everything the device can decrypt: per vault (personal,
-  shared, secrets) its id, kind, name (if the client knows one) and the current revision of every item that is not
-  a tombstone as JSON (`Plain` of 04 §1.1 with byte strings in unpadded base64url; attachment references without
-  their key, attachment content follows with AP 2.6), plus the server export (EX-1). Format:
-  `{format: "symbolon-export", version: 1, created, server, account: {id, handle, fingerprint}, vaults: [...],
-  server_data: <EX-1 document>}`. Version 1 readers reject other versions and unknown top-level keys.
-- EX-3 (encrypted by default): the file is `ExportFile = {v: 1, kind: "symbolon-export", created: uint, sealed}`
-  (CBOR) with `K = HKDF(ikm = code, salt = empty, info = LABEL("export-key"), L = 32)` and
-  `sealed = CAEAD.Seal(K, "export", {v: 1, created}, json)`. `code` is a fresh export code in the format of 01 §10
-  (130 random bits), shown once and never stored. A random code instead of a passphrase needs no password hashing:
-  its entropy makes offline guessing hopeless, while a user-chosen passphrase would need a memory-hard KDF that the
-  approved primitives do not include. `symbolon account export --open FILE` asks for the code and writes the JSON.
+  shared, secrets; org vaults only as 13 PO-6 allows) its id, kind and name (if the client knows one) and every item
+  that is not a tombstone, live or in the trash (with its `trashed` time), as JSON, plus the server export (EX-1).
+  Per item: the accepted revision, its history and the content of its attachments. The history is up to 100
+  previous revisions (the window of HI-3), newest first, each verified through the chain (HI-2); a history that
+  ends before the first revision names why in `history_end`: `window` (older revisions exist), `withheld` (the
+  server did not serve one, HI-4) or `no-key` (an epoch the device holds no TK for, HI-5). An attachment is listed
+  with `{id, name, media_type, length}` (never its key) in every revision that references it; its content `data`
+  appears once per item, at its newest occurrence (the accepted revision first, then the history newest first). A
+  revision, history entry or attachment that fails its checks (HI-2, AT-10) stops the export. Format:
+  `{format: "symbolon-export", version: 2, created, server, account: {id, handle, fingerprint}, vaults: [{id, kind,
+  name, items: [item]}], server_data: <EX-1 document>}` with `item = {id, ...revision, ?history: [revision],
+  ?history_end}` and `revision = {rev, type, ?title, ?urls, ?fields: [{kind, ?label, value}], ?notes, ?totp:
+  {secret, ?algorithm, ?digits, ?period, ?issuer, ?account}, ?passkey: {credential_id, rp_id, user_handle,
+  ?user_name, private_key, ?counter}, ?tags, ?attachments: [{id, name, media_type, length, ?data}], ?ssh: {?confirm,
+  ?hosts: [{key, ?ca}], ?namespaces}, ?agent: {id, kid, ?expires, secrets: [{handle, item, ?field, hosts, ?plain,
+  ?window}]}, ?trashed, ?pw_changed}` (the keys of `Plain`, 04 §1.1; a plaintext outside the schema has `type:
+  "unsupported"` and only `rev`, IT-13). Ids are lowercase hex; byte strings (passkey values, SSH host keys, agent
+  `kid`, attachment `data`) unpadded base64url; TOTP secrets base32 without padding. `format` is the first key, so
+  that the importer recognises the file (11 IE-2). Version 2 readers reject other versions and unknown keys at every
+  level. Version 1 (no attachment contents, no history, sealed in one piece) was never released and is not read.
+- EX-3 (encrypted by default): the file is a sequence of frames `len32be ‖ bytes`. The first frame is the header
+  `CBOR {v: 2, kind: "symbolon-export", created: uint}` (at most 1 KiB); every further frame is one chunk of the JSON
+  document: chunk `i` (from 0) is bytes `[i · 2^20, (i + 1) · 2^20)`, so every chunk but the last carries exactly
+  1 MiB and the last 0…1 MiB, sealed as `CAEAD.Seal(K, "export", {v: 2, created, i, last}, chunk)` with `last` true
+  only for the final chunk and `K = HKDF(ikm = code, salt = empty, info = LABEL("export-key"), L = 32)`. The reader
+  takes `last` from whether another frame follows: a dropped final chunk, an appended, reordered or swapped chunk, a
+  chunk of another export and a changed header all fail authentication; a frame larger than 1 MiB plus the CAEAD
+  overhead, a header that is not this schema and a non-final chunk of another size are refused. Chunks keep the
+  memory of writer and reader constant for exports of any size (attachments reach gigabytes, AT-8) and every
+  plaintext within CAEAD's limit of 16 MiB. A code that does not open chunk 0 is reported as the wrong code (it
+  cannot be told apart from a damaged first chunk); a later chunk that does not open as a damaged or truncated file.
+  `code` is a fresh export code in the format of 01 §10 (130 random bits), shown once and never stored. A random
+  code instead of a passphrase needs no password hashing: its entropy makes offline guessing hopeless, while a
+  user-chosen passphrase would need a memory-hard KDF that the approved primitives do not include; the file
+  therefore carries no KDF parameters. `symbolon account export --open FILE` asks for the code and writes the JSON;
+  a file that fails part-way leaves no output. Implementation `core/importer` (`ExportWriter`, `OpenExport`,
+  `SymWriter`); vectors `spec/test-vectors/export.json`. `symbolon import` reads both forms (11 IE-23).
 - EX-4 (plaintext only on request): `--plaintext` writes the JSON directly, only after the user typed `plaintext`
   at a warning that the file contains every secret in clear; files are created with mode 0600 and never
   overwritten.

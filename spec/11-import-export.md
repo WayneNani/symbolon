@@ -32,12 +32,15 @@ code, never configuration and never a reason to make a network request (04 IT-8)
 | CSV | `csv` | yes | header row required; columns mapped by name (IE-12) or by `--map` |
 | FIDO CXF 1.0 | `cxf` | yes | the JSON document of the Credential Exchange Format, Proposed Standard 2025-08-14 with errata 2026-03-09 (`version: {major: 1, minor: 0}`); not the protocol CXP (still a working draft, OI-100) |
 | PuTTY PPK 2 and 3 | `ppk` | yes | one ssh-key item; also inside KDBX attachments (KeeAgent) |
+| Symbolon export | `symbolon` | yes | the own export of `symbolon account export`, version 2 (05 EX-2), plaintext JSON or the encrypted container (EX-3, asks for the export code); IE-23 |
 | Symbolon CXF | `export --format cxf` | write | IE-20 |
 | Symbolon CSV | `export --format csv` | write | IE-21 |
 
 Formats are detected by content (`auto`): KDBX by its signature, PPK by its first line, zip (`PK\x03\x04`) as
-1pux, a JSON object with the key `"exporterRpId"` in its first 4 KiB as CXF, any other JSON object as Bitwarden,
-anything else as CSV. Detection reads at most the first 4 KiB in the parent and decides only which parser the
+1pux, the encrypted Symbolon export by its header frame (a length below 1 KiB followed by the CBOR header of EX-3,
+whose `kind` is `symbolon-export`), a JSON object whose first key is `"format"` with the value `"symbolon-export"`
+as the plaintext Symbolon export, a JSON object with the key `"exporterRpId"` in its first 4 KiB as CXF, any other
+JSON object as Bitwarden, anything else as CSV. Detection reads at most the first 4 KiB in the parent and decides only which parser the
 worker runs; the parser checks the format again.
 
 ## 3. Worker process
@@ -130,7 +133,9 @@ worker runs; the parser checks the format again.
   new worker with exactly that cost allowed and the larger CPU and memory limits. Hard limits that no confirmation
   raises (`core/crypto`): Argon2 memory ≤ 2 GiB, iterations ≤ 1024, parallelism ≤ 64, salt 8…1024 bytes, secret and
   associated data ≤ 1024 bytes, version 0x13 only; AES-KDF ≤ 1 000 000 000 rounds; PBKDF2 ≤ 10 000 000 iterations.
-  The same limits apply to PuTTY files and to the Argon2id of Bitwarden. These derivations read parameters only from
+  The same limits apply to PuTTY files and to the Argon2id of Bitwarden. The Symbolon export has no cost parameter
+  at all: its key comes from the 130-bit export code through HKDF (05 EX-3), so the file cannot ask for an
+  expensive derivation. These derivations read parameters only from
   a file the user chose to import, never from the server (06 BW07, static check in `TestAttack_BW07_KDFParams`).
 - IE-8 (input and structure limits, worker): input file ≤ 128 MiB (checked with `fstat` by the parent and by a
   limited read in the worker); key file ≤ 16 MiB. KDBX: header fields ≤ 1 MiB each and unique (so at most 256),
@@ -141,18 +146,24 @@ worker runs; the parser checks the format again.
   decoding. 1pux: ≤ 10 000 zip entries, `export.data` ≤ 64 MiB, every file ≤ 256 MiB by its declared size and read
   through archive/zip, which stops at the declared size and checks it and the CRC; ≤ 512 MiB uncompressed data over
   the archive (a zip bomb stops there); only the methods store and deflate; entry names with `..`, absolute paths or
-  backslashes are refused. CSV: ≤ 64 columns, RFC 4180 quoting, every row as wide as the header. Within one item the parser stops adding URLs, tags,
+  backslashes are refused. Symbolon export: header frame ≤ 1 KiB, chunk frames ≤ 1 MiB plus the CAEAD overhead
+  (checked before allocating), the decrypted document is never longer than the file, JSON as above. CSV: ≤ 64 columns, RFC 4180 quoting, every row as wide as the header. Within one item the parser stops adding URLs, tags,
   fields and notes once they exceed their item limit (the item is skipped), so that a file with millions of values
   in one item costs linear time. Every import: ≤
   100 000 records (items, skips, hints), ≤ 384 MiB of attachment data (attachments beyond are skipped and reported).
 - IE-9 (validation): every item is encoded and parsed back as a reader would (`items.ParsePlain`: canonical, within
-  the schema and limits of 04 IT-10…IT-12, text valid UTF-8 in NFC, EN-4) and must be of a known type, without
-  attachment references, trash marker or password time (the writer sets `pw_changed`, IT-14), with attachments that
+  the schema and limits of 04 IT-10…IT-12, text valid UTF-8 in NFC, EN-4) and must be of a known type other than
+  `agent`, without attachment references, trash marker or password time (the writer sets `pw_changed`, IT-14),
+  without a tag that starts with `symbolon:`, with attachments that
   its type allows and whose names and media types are 1…255 bytes of NFC text; an ssh-key item must load (09 SA-3,
   SA-5, within the SA-3 limits) and a passkey's private key must be a PKCS#8 P-256, P-384, P-521 or Ed25519 key. The
   worker applies these checks to skip what the parent would refuse; the parent applies them again to every record
   (`importer.Validate`), because it does not trust the worker. An invalid item is skipped with a reason; it never
-  stops the import of the others. The worker only proposes; the parent decides.
+  stops the import of the others. The worker only proposes; the parent decides. An import brings data, never grants
+  or client records: an agent record (23 §2.2) gives an agent access to secrets, and items tagged `symbolon:…` are
+  the CLI's records of vaults, vault names, orgs, groups and contacts (a planted contact record would send later
+  shares for that name to another account, a planted vault record would add a vault to the directory). Both are
+  skipped with their own reason in every format.
 
 ## 5. Mapping
 
@@ -232,6 +243,21 @@ worker runs; the parser checks the format again.
   attachments were uploaded (AT-6). An interrupted import leaves the batches written so far; running it again skips
   them as duplicates.
 
+- IE-23 (Symbolon export): version 2 of 05 EX-2, as plaintext JSON or in the container of EX-3. For the container
+  the worker answers "password needed" until the CLI passes the export code (prompt "Export code"); a code that
+  does not open chunk 0 is a wrong password, a later chunk that does not open, a dropped last chunk or trailing
+  bytes make the file malformed and nothing is imported. The document is decoded strictly (unknown keys, another
+  `format` or another version are refused). Every vault's items go into the target vault: those of the personal
+  vault unchanged, those of other vaults with the vault's name as one more tag (IE-10). Of each item the accepted
+  revision is imported with the content of its attachments; type, title, URLs, fields, notes, TOTP, passkey, tags,
+  SSH rules and attachments (name, media type, content) equal the exported ones. Not imported: the item's id and
+  revision (a new item is written), `pw_changed` (the writer sets it, IT-14) and the history (it stays in the
+  file); items in the trash, unsupported items, agent records and `symbolon:` records are skipped with the reason
+  (IE-9, IE-10). An attachment whose `data` is missing, is not base64url or does not decode to `length` bytes
+  makes its item a skip, as does a value that is not decodable (TOTP secret, passkey). The limits of IE-8 apply:
+  an export above 128 MiB, or one with more attachment data than the import takes, cannot be imported in one run
+  (OI-273).
+
 ## 6. Export
 
 - IE-20 (CXF export): `symbolon export --format cxf --out FILE [--vault V]` writes a CXF 1.0 JSON document:
@@ -258,7 +284,9 @@ worker runs; the parser checks the format again.
 - OI-101: CXF is "Copyright FIDO Alliance, all rights reserved" with an IPR policy for members; implementing the
   published format is common practice (Apple, Google, Bitwarden, 1Password), but the licence position for an open
   source implementation is not written down by FIDO. Check before 1.0.
-- OI-102: importer for the own `symbolon-export` (05 EX-2, OI-57) and for attachments in exports.
+- OI-273: exports above the import limits (128 MiB of file, 384 MiB of attachments) need a streaming import or a
+  selection (`--from-vault`); until then such an export stays readable with `account export --open`, but
+  `symbolon import` refuses it as too large.
 - OI-103: import dialog in the desktop app (UI contract `importFile`/`importPreview` in `ui/src/backend/types.ts`);
   the CLI is the only front end so far.
 - OI-104: Windows and macOS worker isolation (AppContainer / `sandbox_init` or a restricted token); until then the

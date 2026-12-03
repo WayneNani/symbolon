@@ -163,7 +163,7 @@ func TestPeerFork(t *testing.T) {
 // resolution that does not hold against the pinned branch and transport failures.
 func TestPeerForkRefusals(t *testing.T) {
 	yes := func(sync.PeerFork) bool { return true }
-	w, x, _, z, _, onA, codes := peerForked(t, false)
+	w, x, _, z, _, onA, _ := peerForked(t, false)
 	xl := logs.LogID{Kind: logs.KindAccount, ID: acct(x)}
 	_, err := z.e.PeerForkOf(w.ctx, acct(z))
 	want(t, err, sync.ErrInvalid)
@@ -228,7 +228,7 @@ func TestPeerForkRefusals(t *testing.T) {
 	want(t, err, sync.ErrNotFound)
 
 	// A served branch that does not replay is refused before anything is shown.
-	w, x, _, z, _, onA, codes = peerForked(t, false)
+	w, x, _, z, _, onA, _ = peerForked(t, false)
 	xl = logs.LogID{Kind: logs.KindAccount, ID: acct(x)}
 	edit := &logEdit{Transport: z.tr, id: xl, edit: func(raw [][]byte) [][]byte { return append(raw[:1], raw[2:]...) }}
 	z.tr = edit
@@ -259,7 +259,7 @@ func TestPeerForkRefusals(t *testing.T) {
 	// A resolution that does not hold against the pinned branch (FR-5): signed by the code that A removed (the
 	// server and a stolen code), or by another code without carrying A's removal over.
 	for _, code := range []int{1, 0} {
-		w, x, _, z, _, onA, codes = peerForked(t, true)
+		w, x, _, z, _, onA, codes := peerForked(t, true)
 		resolve(t, w, x, onA[0].Ref(), codes[code])
 		f, err = z.e.PeerForkOf(w.ctx, acct(x))
 		ok(t, err)

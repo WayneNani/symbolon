@@ -285,3 +285,65 @@ func (r rewrite) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(r.body)), Header: http.Header{},
 		Request: req, ContentLength: -1}, nil
 }
+
+// TestClaimedRedirect: the flow of a mobile app (spec/24 IP-8b): no listener; the redirect the platform hands over is
+// checked against the redirect URI and the state before its code is exchanged.
+func TestClaimedRedirect(t *testing.T) {
+	p, c, r := setup(t)
+	c.Show("shown") // nothing is shown or opened by the flow itself
+	ctx := context.Background()
+	const redirect = "https://symbolon.example.org/idp-callback"
+	if _, err := c.Begin(ctx, r, "http://127.0.0.1:1/callback"); !errors.Is(err, oidc.ErrPolicy) {
+		t.Fatal("a loopback redirect as a claimed one:", err)
+	}
+	f, err := c.Begin(ctx, r, redirect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(f.URL)
+	if u.Query().Get("redirect_uri") != redirect || u.Query().Get("code_challenge_method") != "S256" {
+		t.Fatal(f.URL)
+	}
+	back, err := p.Authorize(ctx, f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another app's callback without this login's state, or for another target, is refused.
+	for _, cb := range []string{redirect + "?code=x&state=forged", strings.Replace(back, "symbolon.", "evil.", 1)} {
+		if _, err := f.Code(cb); !errors.Is(err, idpflow.ErrState) {
+			t.Fatalf("%q: %v", cb, err)
+		}
+	}
+	code, err := f.Code(back)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.Finish(ctx, code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Claims.Subject != "user-1" {
+		t.Fatalf("%+v", res.Claims)
+	}
+	// The code is used once (the IdP refuses it again), and an IdP error with the state is ErrDenied.
+	if _, err := f.Finish(ctx, code); !errors.Is(err, idpflow.ErrHTTP) {
+		t.Fatal(err)
+	}
+	p.Deny = true
+	f, err = c.Begin(ctx, r, redirect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err = p.Authorize(ctx, f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Code(back); !errors.Is(err, idpflow.ErrDenied) {
+		t.Fatal(err)
+	}
+	// Discovery fails: no flow.
+	r.Issuer += "/gone"
+	if _, err := c.Begin(ctx, r, redirect); err == nil {
+		t.Fatal("flow without discovery")
+	}
+}

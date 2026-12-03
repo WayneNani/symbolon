@@ -102,13 +102,21 @@ func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 
 func (p *Provider) jwks(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(p.JWKS()) }
 
-// authorize issues a code for a valid request and redirects to the client's loopback redirect (RFC 8252 §7.3).
+// redirectable accepts a loopback redirect (RFC 8252 §7.3) and a claimed https redirect of a mobile app (§7.2).
+func redirectable(u *url.URL) bool {
+	if u.Scheme == "https" {
+		return true
+	}
+	return u.Scheme == "http" && u.Hostname() == "127.0.0.1"
+}
+
+// authorize issues a code for a valid request and redirects to the client's redirect URI.
 func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	redirect, err := url.Parse(q.Get("redirect_uri"))
-	if err != nil || redirect.Scheme != "http" || redirect.Hostname() != "127.0.0.1" || q.Get("client_id") != p.ClientID ||
+	if err != nil || !redirectable(redirect) || q.Get("client_id") != p.ClientID ||
 		q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" {
 		http.Error(w, "invalid_request", http.StatusBadRequest)
 		return
@@ -188,24 +196,15 @@ func (p *Provider) sign(claims map[string]any) string {
 // Browser simulates the system browser: it requests the authorization URL from the provider and follows the
 // redirect to the client's loopback listener (the Open hook of idpflow.Config).
 func (p *Provider) Browser(ctx context.Context, auth string) error {
-	c := p.Client()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, auth, nil)
+	location, err := p.Authorize(ctx, auth)
 	if err != nil {
 		return err
 	}
-	res, err := c.Do(req)
+	back, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
 	if err != nil {
 		return err
 	}
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusFound {
-		return fmt.Errorf("idptest: authorize answered %d", res.StatusCode)
-	}
-	back, err := http.NewRequestWithContext(ctx, http.MethodGet, res.Header.Get("Location"), nil)
-	if err != nil {
-		return err
-	}
-	res, err = http.DefaultClient.Do(back)
+	res, err := http.DefaultClient.Do(back)
 	if err != nil {
 		return err
 	}
@@ -214,4 +213,22 @@ func (p *Provider) Browser(ctx context.Context, auth string) error {
 		return errors.New("idptest: the loopback listener refused the callback")
 	}
 	return nil
+}
+
+// Authorize simulates the browser of a mobile app: it requests the authorization URL and returns the redirect the
+// platform hands to the app (spec/24 IP-8b) without following it.
+func (p *Provider) Authorize(ctx context.Context, auth string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, auth, nil)
+	if err != nil {
+		return "", err
+	}
+	res, err := p.Client().Do(req)
+	if err != nil {
+		return "", err
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusFound {
+		return "", fmt.Errorf("idptest: authorize answered %d", res.StatusCode)
+	}
+	return res.Header.Get("Location"), nil
 }

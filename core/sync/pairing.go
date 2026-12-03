@@ -69,26 +69,38 @@ func StartPairing(ctx context.Context, t Transport, n *account.NewDevice, acct I
 // with this engine's handover.
 func (e *Engine) ApprovePairing(ctx context.Context, d *account.Device, code string,
 	confirm func(*account.PairingRequest) bool) error {
-	pid, err := PairingID(code)
-	if err != nil {
-		return err
-	}
-	t := e.cfg.Transport
-	raw, err := t.GetPairingRequest(ctx, pid)
-	if err != nil {
-		return err
-	}
-	r, err := decodeRequest(raw)
-	if err != nil {
-		return err
-	}
-	req, err := d.ReceivePairing(code, r.Msg, r.MAC)
+	req, err := e.ReceivePairing(ctx, d, code)
 	if err != nil {
 		return err
 	}
 	if !confirm(req) {
 		return ErrDeclined
 	}
+	return e.CompletePairing(ctx, d, req)
+}
+
+// ReceivePairing is the first half of ApprovePairing (05 §3 step 3, PR-10): it fetches U for the typed code and
+// verifies it (PR-1, which also marks the pairing id used on d). The caller shows the request and, after the user
+// confirmed exactly this request, passes it to CompletePairing; nothing is fetched again in between.
+func (e *Engine) ReceivePairing(ctx context.Context, d *account.Device, code string) (*account.PairingRequest, error) {
+	pid, err := PairingID(code)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := e.cfg.Transport.GetPairingRequest(ctx, pid)
+	if err != nil {
+		return nil, err
+	}
+	r, err := decodeRequest(raw)
+	if err != nil {
+		return nil, err
+	}
+	return d.ReceivePairing(code, r.Msg, r.MAC)
+}
+
+// CompletePairing is the second half of ApprovePairing (05 §3 step 4): it appends the add-authority for a request
+// of ReceivePairing, publishes it with the AK envelope and uploads {env, mac_c, head} with this engine's handover.
+func (e *Engine) CompletePairing(ctx context.Context, d *account.Device, req *account.PairingRequest) error {
 	resp, out, err := d.ApprovePairing(req, e.Handover())
 	if err != nil {
 		return err
@@ -96,8 +108,8 @@ func (e *Engine) ApprovePairing(ctx context.Context, d *account.Device, code str
 	if err := e.Publish(ctx, out); err != nil {
 		return err
 	}
-	return t.CompletePairing(ctx, pid, must(cbor.Marshal(rendezvousResponse{Envelope: resp.Envelope, MAC: resp.MAC,
-		Head: resp.Head})))
+	return e.cfg.Transport.CompletePairing(ctx, req.PairingID(), must(cbor.Marshal(rendezvousResponse{
+		Envelope: resp.Envelope, MAC: resp.MAC, Head: resp.Head})))
 }
 
 // FinishPairing runs the new device's side (05 §3 steps 5–7) over one transport that serves both the rendezvous

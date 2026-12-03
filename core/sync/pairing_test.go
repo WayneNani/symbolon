@@ -105,6 +105,40 @@ func TestPairing(t *testing.T) {
 	want(t, x.e.ApprovePairing(w.ctx, x.d, n.Code(), yes), errBoom)
 }
 
+// TestPairingInTwoSteps: the apps receive a request, show it and complete exactly that request (05 PR-10). The
+// request is fetched once: a request the server swaps in afterwards is not used, and the same code cannot be
+// received a second time on the device (PR-5).
+func TestPairingInTwoSteps(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("laptop")
+	acct := x.d.Log().Account()
+	tr := w.srv.Session(acct)
+	n, err := account.StartPairing(acct, opts("tablet"))
+	ok(t, err)
+	poll, err := sync.StartPairing(w.ctx, tr, n, acct)
+	ok(t, err)
+	req, err := x.e.ReceivePairing(w.ctx, x.d, n.Code())
+	ok(t, err)
+	if req.Name != "tablet" || req.Authority() != n.Authority() {
+		t.Fatalf("request %q", req.Name)
+	}
+	// The server replaces U with another device's upload under the same id: the shown request stays.
+	other, err := account.StartPairing(acct, opts("intruder"))
+	ok(t, err)
+	u, mac := other.Upload()
+	_, _ = tr.CreatePairing(w.ctx, n.PairingID(), acct, enc(t, rdvRequest{Msg: u, MAC: mac}))
+	_, err = x.e.ReceivePairing(w.ctx, x.d, n.Code())
+	want(t, err, account.ErrPairing) // used once (PR-5)
+	ok(t, x.e.CompletePairing(w.ctx, x.d, req))
+	d, _, err := sync.FinishPairing(w.ctx, tr, n, acct, poll)
+	ok(t, err)
+	if d.Authority() != n.Authority() {
+		t.Fatal("paired another authority")
+	}
+	_, err = x.e.ReceivePairing(w.ctx, x.d, "not a code")
+	want(t, err, crypto.ErrCodeFormat)
+}
+
 // unlock adds a passkey on x and joins a new, unconfirmed device through it (05 §2).
 func unlock(t testing.TB, x *dev) *dev {
 	t.Helper()

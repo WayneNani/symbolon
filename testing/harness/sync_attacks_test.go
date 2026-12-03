@@ -843,3 +843,64 @@ func titleOf(t testing.TB, x *device, item logs.ID) string {
 	noErr(t, err)
 	return p.Title
 }
+
+// TestRule_PR10_ShownRequest (05 PR-9, PR-10): an app approves a pairing in two steps. The request it showed is the
+// one it completes: the server cannot swap in another device between the steps (nothing is fetched again), and a
+// scanned QR payload that is not exactly a pairing QR (a recovery code of the same format, another prefix) is refused
+// before anything is asked of the server.
+func TestRule_PR10_ShownRequest(t *testing.T) {
+	n := newNet(t)
+	x := n.create("laptop")
+	acct := n.acct(x.d)
+	tr := n.srv.Client("tablet", acct)
+	nd, err := account.StartPairing(acct, logsOpts("tablet"))
+	noErr(t, err)
+	poll, err := sync.StartPairing(n.ctx, tr, nd, acct)
+	noErr(t, err)
+	fetches := func() int {
+		c := 0
+		for _, call := range n.srv.Calls() {
+			if call.Op == harness.OpGetPairingRequest {
+				c++
+			}
+		}
+		return c
+	}
+	// Scanned payloads that are no pairing QR: refused before any request.
+	for _, p := range []string{nd.Code(), "SYMBOLON:CONFIRM:" + nd.Code(), account.PairingQRPrefix + strings.ToLower(nd.Code())} {
+		if _, err := account.PairingCodeFromQR(p); !errors.Is(err, account.ErrPairing) {
+			t.Fatalf("%q: %v", p, err)
+		}
+	}
+	if fetches() != 0 {
+		t.Fatal("a refused payload reached the server")
+	}
+	qr, err := account.PairingQR(nd.Code())
+	noErr(t, err)
+	code, err := account.PairingCodeFromQR(qr)
+	noErr(t, err)
+	req, err := x.e.ReceivePairing(n.ctx, x.d, code)
+	noErr(t, err)
+	// From now on the server serves an intruder's upload under the pairing id (with a valid mac under its own code,
+	// which the shown code does not verify): the approval does not fetch it.
+	intruder, err := account.StartPairing(acct, logsOpts("intruder"))
+	noErr(t, err)
+	u, mac := intruder.Upload()
+	n.srv.Add(harness.Serve(harness.Sel{Op: harness.OpGetPairingRequest},
+		[][]byte{encode(t, struct {
+			Msg []byte `cbor:"msg"`
+			MAC []byte `cbor:"mac"`
+		}{u, mac})}))
+	// The same code a second time on the laptop gets nothing: used once (PR-5).
+	_, err = x.e.ReceivePairing(n.ctx, x.d, code)
+	want(t, err, account.ErrPairing)
+	noErr(t, x.e.CompletePairing(n.ctx, x.d, req))
+	if fetches() != 2 { // the two receives only
+		t.Fatalf("%d fetches of the request", fetches())
+	}
+	d, _, err := sync.FinishPairing(n.ctx, tr, nd, acct, poll)
+	noErr(t, err)
+	if d.Authority() != nd.Authority() || d.Authority() == intruder.Authority() {
+		t.Fatal("another device was added")
+	}
+}

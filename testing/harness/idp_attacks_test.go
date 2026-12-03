@@ -1,6 +1,7 @@
 package harness_test
 
 import (
+	"context"
 	stdcrypto "crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -9,11 +10,15 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/url"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/oidc"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/idpflow"
+	"github.com/WayneNani/symbolon/internal/idpflow/idptest"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -249,5 +254,60 @@ func TestRule_IP_PolicyDowngrade(t *testing.T) {
 	wantAny(t, "clear without login", err, sync.ErrIdPLogin)
 	if _, ok := n.back.IdPMirror(org); !ok {
 		t.Fatal("mirror cleared without a login")
+	}
+}
+
+// TestRule_IP_ForgedRedirect (24 IP-8b; a local app and the redirect host, not the Symbolon server): another app sends
+// the Android app a callback of its own (another or no state, an error without the state, another host or path, a
+// fragment, repeated parameters) → refused, the login keeps waiting; the genuine callback completes it. A code that
+// reached the redirect host instead of the app (an unverified app link) is useless without the PKCE verifier.
+func TestRule_IP_ForgedRedirect(t *testing.T) {
+	p := idptest.New()
+	t.Cleanup(p.Close)
+	ctx := context.Background()
+	const redirect = "https://symbolon.example.org/idp-callback"
+	c := idpflow.Config{HTTP: p.Client()}
+	f, err := c.Begin(ctx, idpflow.Request{Issuer: p.Issuer(), ClientID: "symbolon", SessionKey: make([]byte, 32)},
+		redirect)
+	noErr(t, err)
+	back, err := p.Authorize(ctx, f.URL)
+	noErr(t, err)
+	u, err := url.Parse(back)
+	noErr(t, err)
+	q := u.Query()
+	for _, cb := range []string{
+		redirect + "?code=attacker&state=guess",
+		redirect + "?code=attacker",
+		redirect + "?error=access_denied",
+		"https://evil.example.org/idp-callback?" + u.RawQuery,
+		redirect + "/x?" + u.RawQuery,
+		back + "#frag",
+		back + "&state=" + url.QueryEscape(q.Get("state")),
+		back + "&code=attacker",
+	} {
+		if _, err := f.Code(cb); !errors.Is(err, idpflow.ErrState) {
+			t.Fatalf("%q: %v", cb, err)
+		}
+	}
+	// The code at the redirect host: exchanged with another verifier, the IdP refuses it.
+	form := oidc.TokenForm("symbolon", q.Get("code"), redirect, oidc.Encode(make([]byte, 32)))
+	res, err := p.Client().PostForm(p.Issuer()+"/token", form)
+	noErr(t, err)
+	_ = res.Body.Close()
+	if res.StatusCode == http.StatusOK {
+		t.Fatal("code redeemed without the verifier")
+	}
+	// The genuine callback: its code was spent by the attempt above at this fake IdP (single use), so a fresh login.
+	f, err = c.Begin(ctx, idpflow.Request{Issuer: p.Issuer(), ClientID: "symbolon", SessionKey: make([]byte, 32)},
+		redirect)
+	noErr(t, err)
+	back, err = p.Authorize(ctx, f.URL)
+	noErr(t, err)
+	code, err := f.Code(back)
+	noErr(t, err)
+	r, err := f.Finish(ctx, code)
+	noErr(t, err)
+	if r.Claims.Subject != "user-1" {
+		t.Fatal(r.Claims.Subject)
 	}
 }

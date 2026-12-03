@@ -79,19 +79,7 @@ type Result struct {
 // Login runs the flow of IP-5…IP-8 and returns the verified ID token.
 func (c Config) Login(ctx context.Context, r Request) (*Result, error) {
 	c = c.withDefaults()
-	var p *oidc.Provider
-	raw, err := c.get(ctx, oidc.DiscoveryURL(r.Issuer))
-	if err == nil {
-		p, err = oidc.ParseDiscovery(raw, r.Issuer)
-	}
-	if err != nil {
-		return nil, err
-	}
-	var keys *oidc.KeySet
-	raw, err = c.get(ctx, p.JWKSURI)
-	if err == nil {
-		keys, err = oidc.ParseKeySet(raw)
-	}
+	p, keys, err := c.provider(ctx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -99,16 +87,88 @@ func (c Config) Login(ctx context.Context, r Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	redirect := fmt.Sprintf("http://%s%s", ln.Addr().String(), callbackPath)
-	state, verifier := oidc.Encode(random(32)), oidc.Encode(random(32))
-	nonce := oidc.Nonce(r.SessionKey)
-	auth := oidc.AuthorizationURL(p.AuthorizationEndpoint, oidc.AuthRequest{ClientID: r.ClientID,
-		RedirectURI: redirect, Scope: scope(r), State: state, Nonce: nonce, Challenge: oidc.Challenge(verifier)})
-	code, err := c.callback(ctx, ln, state, auth)
+	f := c.flow(r, p, keys, fmt.Sprintf("http://%s%s", ln.Addr().String(), callbackPath))
+	code, err := c.callback(ctx, ln, f.state, f.URL)
 	if err != nil {
 		return nil, err
 	}
-	raw, err = c.post(ctx, p.TokenEndpoint, oidc.TokenForm(r.ClientID, code, redirect, verifier))
+	return f.Finish(ctx, code)
+}
+
+// Flow is a login that waits for the redirect of a mobile app (spec/24 IP-8b): the IdP's endpoints and key set, the
+// redirect URI, the state, the PKCE verifier and the nonce. URL is the authorization URL to open.
+type Flow struct {
+	URL string
+
+	c                         Config
+	r                         Request
+	p                         *oidc.Provider
+	keys                      *oidc.KeySet
+	redirect, state, verifier string
+	nonce                     string
+}
+
+// Begin prepares a login with a claimed https redirect (IP-8b): it checks the redirect URI (oidc.CheckRedirect),
+// fetches discovery and key set (IP-5) and returns the flow with its authorization URL (IP-6). Nothing listens: the
+// platform hands the redirect to the app, which passes it to Redirected.
+func (c Config) Begin(ctx context.Context, r Request, redirect string) (*Flow, error) {
+	if err := oidc.CheckRedirect(redirect); err != nil {
+		return nil, err
+	}
+	c = c.withDefaults()
+	p, keys, err := c.provider(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	return c.flow(r, p, keys, redirect), nil
+}
+
+// provider fetches the discovery document and the key set of the issuer (IP-5).
+func (c Config) provider(ctx context.Context, r Request) (*oidc.Provider, *oidc.KeySet, error) {
+	var p *oidc.Provider
+	raw, err := c.get(ctx, oidc.DiscoveryURL(r.Issuer))
+	if err == nil {
+		p, err = oidc.ParseDiscovery(raw, r.Issuer)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var keys *oidc.KeySet
+	raw, err = c.get(ctx, p.JWKSURI)
+	if err == nil {
+		keys, err = oidc.ParseKeySet(raw)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return p, keys, nil
+}
+
+// flow creates the state, the PKCE verifier and the nonce of a login and its authorization URL (IP-6).
+func (c Config) flow(r Request, p *oidc.Provider, keys *oidc.KeySet, redirect string) *Flow {
+	f := &Flow{c: c, r: r, p: p, keys: keys, redirect: redirect, state: oidc.Encode(random(32)),
+		verifier: oidc.Encode(random(32)), nonce: oidc.Nonce(r.SessionKey)}
+	f.URL = oidc.AuthorizationURL(p.AuthorizationEndpoint, oidc.AuthRequest{ClientID: r.ClientID,
+		RedirectURI: redirect, Scope: scope(r), State: f.state, Nonce: f.nonce, Challenge: oidc.Challenge(f.verifier)})
+	return f
+}
+
+// Code checks a redirect the platform handed to the app (oidc.ParseCallback) and returns its authorization code:
+// ErrDenied when the IdP ended the login, ErrState for anything that is not a callback of this login.
+func (f *Flow) Code(callback string) (string, error) {
+	code, err := oidc.ParseCallback(f.redirect, callback, f.state)
+	if errors.Is(err, oidc.ErrDenied) {
+		return "", ErrDenied
+	}
+	if err != nil {
+		return "", ErrState
+	}
+	return code, nil
+}
+
+// Finish exchanges the code (IP-7) and verifies the ID token with the IdP's key set on the configured clock (IP-8).
+func (f *Flow) Finish(ctx context.Context, code string) (*Result, error) {
+	raw, err := f.c.post(ctx, f.p.TokenEndpoint, oidc.TokenForm(f.r.ClientID, code, f.redirect, f.verifier))
 	if err != nil {
 		return nil, err
 	}
@@ -116,8 +176,8 @@ func (c Config) Login(ctx context.Context, r Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	claims, err := oidc.Verify(token, keys, oidc.Expect{Issuer: r.Issuer, ClientID: r.ClientID, Group: r.Group,
-		Nonce: nonce, Now: uint64(c.Now().Unix())}) //nolint:gosec // G115: after 1970
+	claims, err := oidc.Verify(token, f.keys, oidc.Expect{Issuer: f.r.Issuer, ClientID: f.r.ClientID,
+		Group: f.r.Group, Nonce: f.nonce, Now: uint64(f.c.Now().Unix())}) //nolint:gosec // G115: after 1970
 	if err != nil {
 		return nil, err
 	}

@@ -17,6 +17,27 @@ import (
 // branch (03 FR-5), and the safety number; 'accept' moves the pin after the user asked the contact out of band. The
 // pin never moves on its own.
 
+// contactFork runs 'contact fork <name> [show | accept]'.
+func (x *device) contactFork(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return usageErr("%s", contactUsage)
+	}
+	if len(args) > 2 {
+		return usageErr("%s", contactUsage)
+	}
+	sub := "show"
+	if len(args) == 2 {
+		sub = args[1]
+	}
+	switch sub {
+	case "show":
+		return x.contactForkShow(ctx, args[0])
+	case "accept":
+		return x.contactForkAccept(ctx, args[0])
+	}
+	return usageErr("%s", contactUsage)
+}
+
 // contactForkShow shows the fork of a contact's log, or reports that the served log continues the pin.
 func (x *device) contactForkShow(ctx context.Context, name string) error {
 	id, err := x.resolveAccount(ctx, name)

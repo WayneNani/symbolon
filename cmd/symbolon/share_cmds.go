@@ -194,12 +194,8 @@ func cmdContact(ctx context.Context, e *env, args []string) error {
 		return x.contactVerify(ctx, pos[1], strings.Join(pos[2:], " "), *accept)
 	case pos[0] == "list" && len(pos) == 1:
 		return x.contactList()
-	case pos[0] == "fork" && len(pos) == 2:
-		return x.contactForkShow(ctx, pos[1])
-	case pos[0] == "fork" && len(pos) == 3 && pos[2] == "show":
-		return x.contactForkShow(ctx, pos[1])
-	case pos[0] == "fork" && len(pos) == 3 && pos[2] == "accept":
-		return x.contactForkAccept(ctx, pos[1])
+	case pos[0] == "fork":
+		return x.contactFork(ctx, pos[1:])
 	}
 	return usageErr("%s", contactUsage)
 }

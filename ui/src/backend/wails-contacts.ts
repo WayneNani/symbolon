@@ -1,4 +1,4 @@
-import type { ContactView, ContactsBackend } from './contacts-types';
+import type { ContactCheck, ContactView, ContactsBackend } from './contacts-types';
 
 type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
 
@@ -11,5 +11,14 @@ export class WailsContacts implements ContactsBackend {
   }
   verifyContact(accountId: string, safetyNumber: string): Promise<void> {
     return this.call('VerifyContact', accountId, safetyNumber);
+  }
+  checkContact(accountId: string): Promise<ContactCheck> {
+    return this.call('CheckContact', accountId);
+  }
+  acceptKeyChange(accountId: string, safetyNumber: string): Promise<void> {
+    return this.call('AcceptKeyChange', accountId, safetyNumber);
+  }
+  acceptContactResolution(accountId: string, resolution: string): Promise<void> {
+    return this.call('AcceptContactResolution', accountId, resolution);
   }
 }

@@ -198,6 +198,9 @@ const importCases: [keyof ImportBackend, string, unknown[]][] = [
 const contactCases: [keyof ContactsBackend, string, unknown[]][] = [
   ['listContacts', 'ListContacts', []],
   ['verifyContact', 'VerifyContact', ['a', '1 2']],
+  ['checkContact', 'CheckContact', ['a']],
+  ['acceptKeyChange', 'AcceptKeyChange', ['a', '1 2']],
+  ['acceptContactResolution', 'AcceptContactResolution', ['a', 'h']],
 ];
 
 /** The IdPBackend methods (spec/24 IP-8a, OI-250). */

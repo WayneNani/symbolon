@@ -1,4 +1,4 @@
-import type { ContactView, ContactsBackend } from './contacts-types';
+import type { ContactCheck, ContactView, ContactsBackend } from './contacts-types';
 import { BackendError, type BackendErrorCode } from './types';
 
 /**
@@ -42,6 +42,9 @@ export class FakeContacts implements ContactsBackend {
     private readonly now: () => number,
   ) {}
 
+  /** What checkContact reports per account (default: current); test hook and preview. */
+  checks = new Map<string, ContactCheck>();
+
   /** Test hook: the device no longer pins an account. */
   forget(accountId: string): void {
     this.contacts = this.contacts.filter((c) => c.accountId !== accountId);
@@ -78,6 +81,55 @@ export class FakeContacts implements ContactsBackend {
       this.contacts = this.contacts.map((c) =>
         c.accountId === accountId ? { ...c, pin: 'verified', verified: new Date(this.now()).toISOString() } : c,
       );
+      resolve();
+    });
+  }
+
+  private pinned(accountId: string): ContactView {
+    const contact = this.contacts.find((c) => c.accountId === accountId);
+    if (contact === undefined) {
+      throw new BackendError('not-found');
+    }
+    return contact;
+  }
+
+  checkContact(accountId: string): Promise<ContactCheck> {
+    return new Promise((resolve) => {
+      this.guard();
+      this.pinned(accountId);
+      resolve(structuredClone(this.checks.get(accountId) ?? { status: 'current', servedSafetyNumber: null, fork: null }));
+    });
+  }
+
+  acceptKeyChange(accountId: string, safetyNumber: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.guard();
+      this.pinned(accountId);
+      const served = this.checks.get(accountId)?.servedSafetyNumber ?? null;
+      if (served === null || safetyNumber.replace(/\s/g, '') !== served.replace(/\s/g, '')) {
+        throw new BackendError('invalid');
+      }
+      const at = new Date(this.now()).toISOString();
+      this.contacts = this.contacts.map((c) =>
+        c.accountId === accountId ? { ...c, pin: 'verified', verified: at, safetyNumber: served } : c,
+      );
+      this.checks.delete(accountId);
+      resolve();
+    });
+  }
+
+  acceptContactResolution(accountId: string, resolution: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.guard();
+      this.pinned(accountId);
+      const shown = this.checks.get(accountId)?.fork?.resolution ?? null;
+      if (shown === null) {
+        throw new BackendError('integrity');
+      }
+      if (shown.hash !== resolution) {
+        throw new BackendError('invalid');
+      }
+      this.checks.delete(accountId);
       resolve();
     });
   }

@@ -84,6 +84,104 @@ describe('ContactsView', () => {
     });
   });
 
+  it('checks a contact at the server', async () => {
+    const { user, contacts } = await openView();
+    const mara = (await view().findByText('Mara')).closest('li')!;
+    await user.click(within(mara).getByRole('button', { name: 'Nummer zeigen' }));
+    let dialog = within(await screen.findByRole('dialog'));
+    contacts.fail = 'unavailable';
+    await user.click(dialog.getByRole('button', { name: 'Beim Server prüfen' }));
+    expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: 'Beim Server prüfen' }));
+    expect((await dialog.findByRole('status')).textContent).toMatch(/so, wie dieses Gerät es kennt/);
+    await expectAccessible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await user.click(within(mara).getByRole('button', { name: 'Nummer zeigen' }));
+    dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('button', { name: 'Beim Server prüfen' })).toBeTruthy(); // a new check each time
+  });
+
+  it('re-pins a changed key only with the number the contact reads out', async () => {
+    const { user, contacts } = await openView();
+    const served = '11111 22222 33333 44444 55555 66666 77777 88888 99999 00000 11111 22222';
+    contacts.checks.set('a3', { status: 'key-changed', servedSafetyNumber: served, fork: null });
+    const jonas = (await view().findByText('Jonas')).closest('li')!;
+    await user.click(within(jonas).getByRole('button', { name: 'Prüfen' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Beim Server prüfen' }));
+    expect((await dialog.findByText(/einen anderen Schlüssel/)).textContent).toMatch(/Jonas/);
+    expect(dialog.getByLabelText('Sicherheitsnummer des Servers').textContent).toBe(served.replace(/ /g, ''));
+    await expectAccessible();
+    const input = dialog.getAllByLabelText('Nummer, die Jonas dir vorliest').at(-1)!;
+    const submit = dialog.getByRole('button', { name: 'Neu anpinnen' });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    await user.type(input, JONAS);
+    await user.click(submit);
+    expect(await dialog.findByText(/stimmen nicht überein/)).toBeTruthy();
+    await user.clear(input);
+    expect(dialog.queryByText(/stimmen nicht überein/)).toBeNull();
+    await user.type(input, '1');
+    contacts.fail = 'unavailable';
+    await user.click(submit);
+    expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
+    await user.clear(input);
+    await user.type(input, served);
+    await user.click(submit);
+    expect(await screen.findByText('Jonas ist neu angepinnt und geprüft.')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('offers the re-pin for a fork the device cannot compare', async () => {
+    const { user, contacts } = await openView();
+    contacts.checks.set('a4', { status: 'uncomparable', servedSafetyNumber: '80785 35436 73497 15762 51468 52065 76041 63191 07360 79982 03937 98099', fork: null });
+    const lea = (await view().findByText('Lea')).closest('li')!;
+    await user.click(within(lea).getByRole('button', { name: 'Prüfen' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Beim Server prüfen' }));
+    expect(await dialog.findByText(/kann den Fork nicht vergleichen/)).toBeTruthy();
+    expect(dialog.getByRole('button', { name: 'Neu anpinnen' })).toBeTruthy();
+  });
+
+  it('moves the pin of a forked contact only to the resolution it showed', async () => {
+    const { user, contacts } = await openView();
+    const head = { seq: 9, hash: 'ab'.repeat(32) };
+    const fork = { seq: 7, ownType: 'add-credential', servedType: 'remove-authority', ownHead: head, servedHead: head };
+    contacts.checks.set('a2', { status: 'forked', servedSafetyNumber: null, fork: { ...fork, resolution: null } });
+    const mara = (await view().findByText('Mara')).closest('li')!;
+    await user.click(within(mara).getByRole('button', { name: 'Nummer zeigen' }));
+    let dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Beim Server prüfen' }));
+    expect((await dialog.findByText(/ab Eintrag 7 gegabelt/)).textContent).toMatch(/Mara/);
+    expect(dialog.getByText(/keine gültige Auflösung/)).toBeTruthy();
+    expect(dialog.queryByRole('button', { name: 'Pin umsetzen' })).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    const resolution = { seq: 8, hash: 'cd'.repeat(32) };
+    contacts.checks.set('a2', { status: 'forked', servedSafetyNumber: null, fork: { ...fork, resolution } });
+    await user.click(within(mara).getByRole('button', { name: 'Nummer zeigen' }));
+    dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Beim Server prüfen' }));
+    expect((await dialog.findByText(/Eintrag 8, cdcdcdcdcdcdcdcd/)).textContent).toMatch(/persönlich oder in einem Anruf/);
+    await expectAccessible();
+    contacts.fail = 'integrity';
+    await user.click(dialog.getByRole('button', { name: 'Pin umsetzen' }));
+    expect(await dialog.findByRole('button', { name: 'Beim Server prüfen' })).toBeTruthy(); // the check starts over
+    await user.click(dialog.getByRole('button', { name: 'Beim Server prüfen' }));
+    await user.click(await dialog.findByRole('button', { name: 'Pin umsetzen' }));
+    expect(await screen.findByText('Der Pin von Mara steht auf der Auflösung.')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
   it('says when there are no contacts, reports a failing list and is absent without the backend', async () => {
     const backend = new FakeBackend({ locked: false });
     (backend.contacts as FakeContacts).fail = 'unavailable';
@@ -92,6 +190,16 @@ describe('ContactsView', () => {
     const empty = new FakeBackend({ locked: false });
     await empty.contacts!.verifyContact('a3', JONAS); // the fake accepts the number
     await expect(empty.contacts!.verifyContact('nobody', JONAS)).rejects.toMatchObject({ code: 'not-found' });
+    await expect(empty.contacts!.checkContact('nobody')).rejects.toMatchObject({ code: 'not-found' });
+    await expect(empty.contacts!.acceptKeyChange('a3', JONAS)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(empty.contacts!.acceptContactResolution('a3', 'x')).rejects.toMatchObject({ code: 'integrity' });
+    const head = { seq: 1, hash: 'h' };
+    (empty.contacts as FakeContacts).checks.set('a3', {
+      status: 'forked',
+      servedSafetyNumber: null,
+      fork: { seq: 1, ownType: 'a', servedType: null, ownHead: head, servedHead: head, resolution: head },
+    });
+    await expect(empty.contacts!.acceptContactResolution('a3', 'x')).rejects.toMatchObject({ code: 'invalid' });
     await empty.lock();
     await expect(empty.contacts!.listContacts()).rejects.toMatchObject({ code: 'locked' });
     renderWithBackend(<ContactsView contacts={new FakeContacts([], () => false, Date.now)} />);

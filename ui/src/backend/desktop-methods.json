@@ -1,4 +1,6 @@
 [
+  "AcceptContactResolution",
+  "AcceptKeyChange",
   "AcceptSubmission",
   "AddAttachment",
   "AnswerAgentRequest",
@@ -15,6 +17,7 @@
   "CancelImport",
   "CancelPairing",
   "CancelSetup",
+  "CheckContact",
   "ChooseImportFile",
   "ConfirmAccount",
   "ConfirmRecoveryCodes",

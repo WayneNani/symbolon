@@ -1,6 +1,6 @@
 import { useCallback, useId, useState } from 'react';
 import { useBackend } from '../backend/context';
-import type { ContactView, ContactsBackend } from '../backend/contacts-types';
+import type { ContactCheck, ContactView, ContactsBackend } from '../backend/contacts-types';
 import { errorCode } from '../backend/types';
 import { EmptyState, ErrorState, LoadingState } from '../components/common';
 import { useFailure, useToast } from '../components/toast';
@@ -184,9 +184,157 @@ export function VerifyContactDialog({
                 </DialogClose>
               </div>
             )}
+            <ServerCheck
+              contacts={contacts}
+              contact={contact}
+              onChanged={() => {
+                close();
+                onVerified();
+              }}
+            />
           </div>
         </DialogContent>
       )}
     </Dialog>
+  );
+}
+
+/** The safety number as 12 groups of 5 digits in a grid. */
+function NumberGrid({ number, label }: { number: string; label: string }) {
+  return (
+    <p className="m-0 grid grid-cols-4 gap-x-3 gap-y-1 font-mono text-base tracking-wider" aria-label={label}>
+      {number.split(' ').map((group, i) => (
+        <span key={i}>{group}</span>
+      ))}
+    </p>
+  );
+}
+
+/**
+ * Compares what the server shows for a contact with the pin (spec/13 AV-7b): a changed key is re-pinned only with
+ * the new number the contact reads out (02 PN-3); a fork of the contact's log moves the pin only to the resolution
+ * that was shown, after the user asked the contact (03 FR-12).
+ */
+function ServerCheck({ contacts, contact, onChanged }: { contacts: ContactsBackend; contact: ContactView; onChanged: () => void }) {
+  const { t } = useI18n();
+  const notify = useToast();
+  const fail = useFailure();
+  const inputId = useId();
+  const [check, setCheck] = useState<ContactCheck | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [mismatch, setMismatch] = useState(false);
+  const name = contact.name;
+  const resolution = check?.fork?.resolution ?? null;
+
+  const run = () => {
+    setBusy(true);
+    contacts.checkContact(contact.accountId).then(
+      (c) => {
+        setBusy(false);
+        setCheck(c);
+      },
+      (error: unknown) => {
+        setBusy(false);
+        fail(error);
+      },
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-3">
+      {check === null && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-muted">{t('contacts.server.hint')}</span>
+          <Button onClick={run} disabled={busy}>
+            {t('contacts.server.check')}
+          </Button>
+        </div>
+      )}
+      {check?.status === 'current' && (
+        <p role="status" className="m-0 text-muted">
+          {t('contacts.server.current', { name })}
+        </p>
+      )}
+      {check?.fork != null && (
+        <div role="alert" className="flex flex-col gap-2">
+          <p className="m-0 text-bad">{t('contacts.fork.body', { name, seq: String(check.fork.seq) })}</p>
+          {resolution === null ? (
+            <p className="m-0">{t('contacts.fork.unresolved', { name })}</p>
+          ) : (
+            <>
+              <p className="m-0">
+                {t('contacts.fork.resolved', { name, seq: String(resolution.seq), hash: resolution.hash.slice(0, 16) })}
+              </p>
+              <div className="flex justify-end">
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    contacts.acceptContactResolution(contact.accountId, resolution.hash).then(
+                      () => {
+                        notify(t('contacts.fork.accepted', { name }));
+                        onChanged();
+                      },
+                      (error: unknown) => {
+                        setCheck(null);
+                        fail(error);
+                      },
+                    );
+                  }}
+                >
+                  {t('contacts.fork.accept')}
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {check?.servedSafetyNumber != null && (
+        <form
+          noValidate
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            contacts.acceptKeyChange(contact.accountId, typed).then(
+              () => {
+                notify(t('contacts.key.accepted', { name }));
+                onChanged();
+              },
+              (error: unknown) => {
+                if (errorCode(error) === 'invalid') {
+                  setMismatch(true);
+                  return;
+                }
+                fail(error);
+              },
+            );
+          }}
+        >
+          <p role="alert" className="m-0 text-bad">
+            {t(check.status === 'key-changed' ? 'contacts.key.changed' : 'contacts.key.uncomparable', { name })}
+          </p>
+          <div className="text-xs text-muted">{t('contacts.key.number')}</div>
+          <NumberGrid number={check.servedSafetyNumber} label={t('contacts.key.number')} />
+          <Label htmlFor={inputId}>{t('contacts.verify.typed', { name })}</Label>
+          <Input
+            id={inputId}
+            inputMode="numeric"
+            autoComplete="off"
+            spellCheck={false}
+            value={typed}
+            onChange={(event) => {
+              setTyped(event.target.value);
+              setMismatch(false);
+            }}
+          />
+          {mismatch && <p className="m-0 text-bad">{t('contacts.verify.mismatch', { name })}</p>}
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" disabled={typed.trim() === ''}>
+              {t('contacts.key.accept')}
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }

@@ -189,8 +189,19 @@ Everything an admin view shows comes from validated logs, except where marked as
   when the typed number equals the safety number (whitespace ignored, `sync.Engine.VerifyContact`, as `symbolon
   contact verify`), else it answers `invalid` and changes nothing. The UI shows the own number and asks the user to
   compare it with the contact in person or by a call and to type the number the contact reads out; the members list
-  of the admin view offers the same check for a member that is not verified. Adding a contact by handle and accepting
-  a changed key (PN-3, `contact verify --accept-change`) stay with the CLI.
+  of the admin view offers the same check for a member that is not verified. Adding a contact by handle stays with the
+  CLI.
+- AV-7b (a contact at the server, OI-8, OI-189): the same dialog checks on request what the server serves for the
+  contact (`checkContact`, `sync.Engine.PeerForkOf`): `current` (the served log holds the pin's position),
+  `key-changed` (another genesis kid, 02 PN-3) or `uncomparable` (a fork this device's copy does not reach, 03 FR-12)
+  with the safety number of the served genesis, or `forked` with the first differing entry, both heads and the
+  resolution that holds against the pin. A changed key or an uncomparable fork is re-pinned only with the number the
+  contact reads out (`acceptKeyChange`, `sync.Engine.AcceptKeyChange`, as `contact verify --accept-change`); a fork
+  moves the pin only to the resolution the check showed, named by its hash, after the UI asked the user to confirm
+  with the contact in person or by a call (`acceptContactResolution`, `devicelayer.Session.AcceptPeerResolution`: a
+  server that serves another resolution by then gets `invalid`, a branch that does not resolve the fork under 03
+  FR-5 `integrity`); the switch is acknowledged in the transparency view in the same step (20 TL-7a). Nothing of
+  this happens on a sync.
 
 ## 5. Offboarding
 

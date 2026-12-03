@@ -334,15 +334,27 @@ den Dialog und verwirft die gelesenen Einträge. Weil die App mit cgo gebaut ist
 für den lesenden Thread; die Zusammenfassung sagt das („parsing thread only“). KeePass-Schlüsseldateien und die
 CSV-Spaltenzuordnung (`--map`) gibt es nur in der CLI.
 
-## Kontakte (OI-8, spec/13 AV-7a)
+## Kontakte (OI-8, OI-189, spec/13 AV-7a, AV-7b)
 
 Die Seitenleiste „Kontakte“ listet die Konten, die dieses Konto angepinnt hat (geprüft, nicht geprüft, nur gesehen),
 mit dem Namen aus den Kontakt-Einträgen der CLI. „Prüfen“ zeigt eure Sicherheitsnummer (12 Gruppen à 5 Ziffern, für
 beide Seiten gleich) und nimmt die Nummer entgegen, die der Kontakt dir persönlich oder am Telefon vorliest. Stimmt
 sie, ist der Kontakt geprüft (wie `symbolon contact verify`); stimmt sie nicht, ändert sich nichts und die App rät,
 nichts mit ihm zu teilen. Dieselbe Prüfung bietet die Mitgliederliste in „Organisation verwalten“ für Mitglieder, die
-noch nicht geprüft sind. Kontakte per Handle hinzufügen und einen geänderten Schlüssel annehmen
-(`contact verify --accept-change`) gehen nur in der CLI.
+noch nicht geprüft sind.
+
+„Beim Server prüfen“ im selben Dialog vergleicht, was der Server für den Kontakt zeigt, mit dem Pin:
+- **unverändert:** der Server zeigt das Konto so, wie dieses Gerät es kennt;
+- **anderer Schlüssel** (PN-3): die App zeigt die neue Sicherheitsnummer; „Neu anpinnen“ gelingt nur mit der Nummer,
+  die der Kontakt dir vorliest (wie `symbolon contact verify --accept-change`);
+- **Fork im Konto-Log des Kontakts** (03 FR-12): bis du entscheidest, erkennt das Gerät nichts von dem Konto an und
+  teilt nichts mit ihm. Zeigt der Server eine Auflösung, die gegen deinen Pin standhält, nennt die App ihren Eintrag
+  und Hash; frag den Kontakt persönlich oder am Telefon, ob er einen Fork aufgelöst hat, dann „Pin umsetzen“ (wie
+  `symbolon contact fork <name> accept`). Umgesetzt wird nur genau die gezeigte Auflösung; der Fork wird im
+  Transparenz-Log quittiert. Kann das Gerät den Fork nicht vergleichen (seine Kopie reicht nicht so weit), bleibt nur
+  das Neu-Anpinnen mit der Sicherheitsnummer.
+
+Kontakte per Handle hinzufügen geht nur in der CLI.
 
 ## Anmeldung bei Organisationen (OI-250, spec/24 IP-8a)
 

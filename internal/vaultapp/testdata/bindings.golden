@@ -1,4 +1,6 @@
 # methods
+AcceptContactResolution(string, string) (error)
+AcceptKeyChange(string, string) (error)
 AcceptSubmission(string, int, *string) (string, error)
 AddAttachment(string) (*AttachmentView, error)
 AnswerAgentRequest(string, string, string) (error)
@@ -15,6 +17,7 @@ CancelIdPLogin() (error)
 CancelImport() (error)
 CancelPairing() (error)
 CancelSetup() (error)
+CheckContact(string) (ContactCheck, error)
 ChooseImportFile() (*ImportFile, error)
 ConfirmAccount(string) (RecoveryCodesResult, error)
 ConfirmRecoveryCodes(string) (RecoveryCodesResult, error)
@@ -132,6 +135,8 @@ BrowserRelease {at: string, origin: string, itemId: string, title: string, kind:
 BrowserReleaseLog {since: *string, releases: []BrowserRelease}
 ConfirmRequestView {deviceId: string, deviceName: string, addedById: string, addedByName: string, addedByKind: string}
 ConflictView {index: number, seq: number, account: string, acknowledged: bool}
+ContactCheck {status: string, servedSafetyNumber: *string, fork: *ContactFork}
+ContactFork {seq: number, ownType: string, servedType: *string, ownHead: LogPosition, servedHead: LogPosition, resolution: *LogPosition}
 ContactView {accountId: string, name: string, pin: string, verified: *string, safetyNumber: string}
 CopyResult {clearsAfterSeconds: number}
 CreatedLink {id: string, expiresAt: string, clearsAfterSeconds: number}
@@ -160,6 +165,7 @@ ItemHistory {versions: []VersionSummary, withheld: bool}
 ItemSummary {id: string, vaultId: string, type: *string, title: string, subtitle: string, badges: []string, favorite: bool, copyFieldId: *string}
 ListQuery {scope: ListScope, text: string, filter: string}
 ListScope {kind: string, vaultId,omitempty: string}
+LogPosition {seq: number, hash: string}
 Modification {by: string, device: string, at: *string}
 OrgAdminView {org: OrgSummary, policy: OrgPolicyView, members: []OrgMemberView, invitations: []InvitationView, proposals: []ProposalView, access: []VaultAccessView, waiting: []WaitingEntryView}
 OrgMemberView {accountId: string, name: string, role: string, pin: string, hardwareDevices: number, softwareDevices: number, passkeys: number, recoveryCodes: number}

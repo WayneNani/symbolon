@@ -289,6 +289,19 @@ flatpak:
 	  -e "SYMBOLON_COMMIT=$(SYMBOLON_COMMIT)" -e "SOURCE_DATE_EPOCH=$$epoch" \
 	  $(FLATPAK_IMAGE) /src/packaging/flatpak/build.sh
 
+# Distribution packages (OI-76, docs/release.md "Pakete"): deb and rpm of symbolon, symbolon-server and
+# symbolon-desktop from out/release (make release-binaries) and out/desktop (make desktop) into $(PACKAGES_OUT), packed
+# by nfpm at the version pinned here (go run: module checksum database). SYMBOLON_VERSION is required;
+# SOURCE_DATE_EPOCH defaults to the time of the HEAD commit.
+NFPM_VERSION ?= v2.49.0
+PACKAGES_OUT ?= out/packages
+
+.PHONY: packages
+packages:
+	@GOBIN="$(abspath out/tools)" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@$(NFPM_VERSION)
+	SOURCE_DATE_EPOCH="$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}" SYMBOLON_VERSION="$(SYMBOLON_VERSION)" \
+	  NFPM="$(abspath out/tools)/nfpm" scripts/packages.sh build $(PACKAGES_OUT)
+
 # Condition coverage (gobco, >= 95 %) of the desktop module's packages without GTK (the D-Bus adapters and the shell
 # headers). gobco copies the module into a temporary directory, so the relative replace of desktop/go.mod is
 # rewritten to an absolute one in a modfile under out/condcov-desktop.

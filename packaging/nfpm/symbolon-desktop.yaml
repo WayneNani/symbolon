@@ -1,0 +1,71 @@
+# Package "symbolon-desktop" (deb, rpm; amd64 only): the desktop app of the release (tools/desktop/Containerfile)
+# with its desktop file, AppStream metadata and icon (OI-76, docs/release.md "Pakete"). Built by scripts/packages.sh,
+# reproducible with SOURCE_DATE_EPOCH; GLIBC_MIN is the newest glibc symbol version the binary needs. The app needs
+# a Secret Service (GNOME Keyring, KWallet, KeePassXC) for its device key (spec/07 KS-1). symbolon-nm comes with
+# the package "symbolon". No maintainer scripts.
+name: symbolon-desktop
+arch: ${PKG_ARCH}
+platform: linux
+version: ${SYMBOLON_VERSION}
+version_schema: semver
+section: utils
+priority: optional
+maintainer: Symbolon <release@symbolon.tools>
+vendor: Symbolon
+homepage: https://symbolon.tools
+license: Apache-2.0
+description: |-
+  Self-hosted, end-to-end encrypted password manager: desktop app
+  Logins, notes, TOTP codes and SSH keys in personal and shared vaults, a
+  built-in SSH agent that asks before every signature, and the bridge to the
+  browser extension. Needs a Symbolon server and a Secret Service.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= ${GLIBC_MIN})
+      - libgtk-3-0t64 | libgtk-3-0
+      - libwebkit2gtk-4.1-0
+    suggests:
+      - symbolon
+      - gnome-keyring
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_${GLIBC_MIN})(64bit)
+      - libgtk-3.so.0()(64bit)
+      - libwebkit2gtk-4.1.so.0()(64bit)
+    suggests:
+      - symbolon
+contents:
+  - src: ${BIN_DIR}/symbolon-desktop
+    dst: /usr/bin/symbolon-desktop
+    expand: true
+    file_info: {mode: 0755, owner: root, group: root}
+  - src: packaging/flatpak/tools.symbolon.Desktop.desktop
+    dst: /usr/share/applications/tools.symbolon.Desktop.desktop
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: packaging/flatpak/tools.symbolon.Desktop.metainfo.xml
+    dst: /usr/share/metainfo/tools.symbolon.Desktop.metainfo.xml
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: packaging/flatpak/tools.symbolon.Desktop.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/tools.symbolon.Desktop.svg
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: LICENSE
+    dst: /usr/share/doc/symbolon-desktop/copyright
+    file_info: {mode: 0644, owner: root, group: root}
+    packager: deb
+  - src: LICENSE
+    dst: /usr/share/licenses/symbolon-desktop/LICENSE
+    type: license
+    file_info: {mode: 0644, owner: root, group: root}
+    packager: rpm
+rpm:
+  group: Applications/System
+  summary: Self-hosted, end-to-end encrypted password manager (desktop app)
+  buildhost: symbolon-release
+  signature:
+    key_file: ${SYMBOLON_PACKAGE_KEY}
+deb:
+  signature:
+    method: debsign
+    type: origin
+    key_file: ${SYMBOLON_PACKAGE_KEY}

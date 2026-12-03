@@ -1,0 +1,129 @@
+#!/bin/sh
+# Distribution packages of a release (OI-76, docs/release.md "Pakete"): deb and rpm of "symbolon" (CLI and
+# symbolon-nm) and "symbolon-server" (server, symbolon-admin, symbolon-witness) for amd64 and arm64, and of
+# "symbolon-desktop" for amd64, packed by nfpm (packaging/nfpm/*.yaml) from the release binaries. Used by
+# release.yml (job packages) and scripts/release-verify.sh; run from the repository root.
+#
+#   scripts/packages.sh build <outdir>
+#       Needs out/release/linux_{amd64,arm64}/ (make release-binaries) and out/desktop/symbolon-desktop
+#       (make desktop), SYMBOLON_VERSION (the tag without "v") and SOURCE_DATE_EPOCH (the commit time of the tag:
+#       file times and build time in the packages). NFPM names the nfpm binary (default: nfpm; release.yml and
+#       release-verify.sh install the version pinned there). With SYMBOLON_PACKAGE_KEY (an ASCII-armored OpenPGP
+#       private key file without passphrase) the packages get their native signature: rpm a header signature, deb
+#       a debsign signature (ar member _gpgorigin, a detached signature over debian-binary, control.tar.gz and
+#       data.tar.gz).
+#   scripts/packages.sh compare <package> <unsigned package>
+#       Succeeds if <package> is <unsigned package> or that package with its native signature: a deb is the
+#       unsigned one plus a trailing ar member _gpgorigin, an rpm has the same lead, header and payload (only the
+#       signature header differs). release.yml compares the signed with the unsigned build, release-verify.sh the
+#       release asset with its local rebuild.
+#
+# Reproducible: the same binaries, version and SOURCE_DATE_EPOCH give the same unsigned packages byte for byte.
+set -eu
+
+usage() {
+  echo "usage: scripts/packages.sh build <outdir> | compare <package> <unsigned package>" >&2
+  exit 2
+}
+
+# rpm_body FILE: the rpm without its signature header (lead, then header and payload). The signature header follows
+# the 96-byte lead: 8 bytes magic, 4 bytes index count, 4 bytes data size (big endian), 16 bytes per index entry,
+# the data, padded to a multiple of 8.
+rpm_body() {
+  magic="$(od -An -tx1 -j96 -N8 "$1" | tr -d ' \n')"
+  if [ "$magic" != "8eade80100000000" ]; then
+    echo "packages: $1 is not an rpm with a signature header" >&2
+    return 1
+  fi
+  # shellcheck disable=SC2046 # split on purpose: the eight bytes become $2 to $9
+  set -- "$1" $(od -An -tu1 -j104 -N8 "$1")
+  count=$((($2 << 24) | ($3 << 16) | ($4 << 8) | $5))
+  size=$((($6 << 24) | ($7 << 16) | ($8 << 8) | $9))
+  end=$((96 + 16 + 16 * count + size))
+  end=$(((end + 7) / 8 * 8))
+  head -c 96 "$1"
+  tail -c +$((end + 1)) "$1"
+}
+
+compare() {
+  pkg="$1"
+  ref="$2"
+  if cmp -s "$pkg" "$ref"; then
+    return 0
+  fi
+  case "$ref" in
+    *.deb)
+      n="$(wc -c < "$ref")"
+      # Same leading bytes, then exactly one more member, the debsign signature.
+      cmp -s -n "$n" "$pkg" "$ref" || return 1
+      [ "$(ar t "$pkg" | tr '\n' ' ')" = "$(ar t "$ref" | tr '\n' ' ')_gpgorigin " ] || return 1
+      ;;
+    *.rpm)
+      tmp="$(mktemp -d)"
+      ok=0
+      if rpm_body "$pkg" > "$tmp/a" && rpm_body "$ref" > "$tmp/b" && cmp -s "$tmp/a" "$tmp/b"; then ok=1; fi
+      rm -rf -- "$tmp"
+      [ "$ok" -eq 1 ] || return 1
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+build() {
+  out="$1"
+  version="${SYMBOLON_VERSION:-}"
+  case "$version" in
+    "" | *[!0-9A-Za-z.-]*)
+      echo "packages: SYMBOLON_VERSION must be set (0-9, A-Z, a-z, '.', '-')" >&2
+      exit 2
+      ;;
+  esac
+  case "${SOURCE_DATE_EPOCH:-}" in
+    "" | *[!0-9]*)
+      echo "packages: SOURCE_DATE_EPOCH must be set (seconds; the commit time of the tag)" >&2
+      exit 2
+      ;;
+  esac
+  nfpm="${NFPM:-nfpm}"
+  desktop="out/desktop/symbolon-desktop"
+  # The newest glibc symbol version the desktop binary references (its version needs; the binary is dynamic).
+  glibc="$(grep -ao 'GLIBC_2\.[0-9][0-9.]*' "$desktop" | sed 's/^GLIBC_//' | sort -u -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
+  if [ -z "$glibc" ]; then
+    echo "packages: no glibc version needs in $desktop" >&2
+    exit 1
+  fi
+  export SYMBOLON_VERSION SOURCE_DATE_EPOCH SYMBOLON_PACKAGE_KEY="${SYMBOLON_PACKAGE_KEY:-}" GLIBC_MIN="$glibc"
+  mkdir -p "$out"
+  for a in amd64 arm64; do
+    pack symbolon "$a" "out/release/linux_$a"
+    pack symbolon-server "$a" "out/release/linux_$a"
+  done
+  pack symbolon-desktop amd64 out/desktop
+  (cd "$out" && sha256sum -- *)
+}
+
+# pack NAME ARCH BINDIR: NAME_<version>_<arch>.deb and NAME-<version>.<rpm arch>.rpm (fixed names: nfpm's own
+# would carry "~" for a pre-release, which is no TUF target path character and which GitHub renames).
+pack() {
+  case "$2" in
+    amd64) rpmarch=x86_64 ;;
+    arm64) rpmarch=aarch64 ;;
+    *) return 1 ;;
+  esac
+  PKG_ARCH="$2" BIN_DIR="$3" "$nfpm" package --config "packaging/nfpm/$1.yaml" --packager deb \
+    --target "$out/$1_${SYMBOLON_VERSION}_$2.deb" >/dev/null
+  PKG_ARCH="$2" BIN_DIR="$3" "$nfpm" package --config "packaging/nfpm/$1.yaml" --packager rpm \
+    --target "$out/$1-${SYMBOLON_VERSION}.$rpmarch.rpm" >/dev/null
+}
+
+case "${1:-}" in
+  build)
+    [ "$#" -eq 2 ] || usage
+    build "$2"
+    ;;
+  compare)
+    [ "$#" -eq 3 ] || usage
+    compare "$2" "$3"
+    ;;
+  *) usage ;;
+esac

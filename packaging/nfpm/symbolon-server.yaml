@@ -1,0 +1,53 @@
+# Package "symbolon-server" (deb, rpm): the server, symbolon-admin and the witness (OI-76, docs/release.md
+# "Pakete"). Binaries only, no service units and no maintainer scripts: the supported deployment is the container
+# image (docs/betrieb.md); the package is for operators who run the binaries under their own units. Built by
+# scripts/packages.sh, reproducible with SOURCE_DATE_EPOCH.
+name: symbolon-server
+arch: ${PKG_ARCH}
+platform: linux
+version: ${SYMBOLON_VERSION}
+version_schema: semver
+section: net
+priority: optional
+maintainer: Symbolon <release@symbolon.tools>
+vendor: Symbolon
+homepage: https://symbolon.tools
+license: Apache-2.0
+description: |-
+  Self-hosted, end-to-end encrypted password manager: server tools
+  symbolon-server (the API server, it stores only ciphertext), symbolon-admin
+  (operator commands) and symbolon-witness (co-signs the server's
+  transparency log).
+contents:
+  - src: ${BIN_DIR}/symbolon-server
+    dst: /usr/bin/symbolon-server
+    expand: true
+    file_info: {mode: 0755, owner: root, group: root}
+  - src: ${BIN_DIR}/symbolon-admin
+    dst: /usr/bin/symbolon-admin
+    expand: true
+    file_info: {mode: 0755, owner: root, group: root}
+  - src: ${BIN_DIR}/symbolon-witness
+    dst: /usr/bin/symbolon-witness
+    expand: true
+    file_info: {mode: 0755, owner: root, group: root}
+  - src: LICENSE
+    dst: /usr/share/doc/symbolon-server/copyright
+    file_info: {mode: 0644, owner: root, group: root}
+    packager: deb
+  - src: LICENSE
+    dst: /usr/share/licenses/symbolon-server/LICENSE
+    type: license
+    file_info: {mode: 0644, owner: root, group: root}
+    packager: rpm
+rpm:
+  group: Applications/System
+  summary: Self-hosted, end-to-end encrypted password manager (server tools)
+  buildhost: symbolon-release
+  signature:
+    key_file: ${SYMBOLON_PACKAGE_KEY}
+deb:
+  signature:
+    method: debsign
+    type: origin
+    key_file: ${SYMBOLON_PACKAGE_KEY}

@@ -5,6 +5,9 @@
 #   release             publish job of release.yml: required reviewer (the owner), only tags v*.*.*
 #   tuf-online          tuf.yml: secret TUF_ONLINE_KEY (online key of snapshot and timestamp), only the default
 #                       branch, no reviewer (runs daily)
+#   release-packages    packages job of release.yml: optional secret PACKAGE_SIGNING_KEY (native deb/rpm
+#                       signatures, OI-76), only tags v*.*.*, no reviewer
+#                       (tags are admin-only, and the owner's offline signature over SHA256SUMS still decides)
 #   release-apple, release-windows, release-android, release-extensions
 #                       later signing and store jobs (OI-166…OI-168, OI-90): required reviewer, only tags v*.*.*
 #
@@ -57,6 +60,8 @@ env_put release 1
 policy release 'v*.*.*' tag
 env_put tuf-online 0
 policy tuf-online "$branch" branch
+env_put release-packages 0
+policy release-packages 'v*.*.*' tag
 for e in release-apple release-windows release-android release-extensions; do
   env_put "$e" 1
   policy "$e" 'v*.*.*' tag
@@ -66,5 +71,7 @@ cat <<EOF
 Environments of $repo are set. Still to do by hand (docs/release.md):
   - Settings > Pages: Source "GitHub Actions", custom domain updates.symbolon.tools, "Enforce HTTPS"
   - gh secret set TUF_ONLINE_KEY --env tuf-online --repo $repo < <online private key file>
+  - optional, native deb/rpm signatures (docs/release.md "Pakete"): public key as release/packages.asc by pull
+    request, then gh secret set PACKAGE_SIGNING_KEY --env release-packages --repo $repo < <armored private key>
   - Settings > Environments > github-pages: deployment branches "$branch" only (created by Pages)
 EOF

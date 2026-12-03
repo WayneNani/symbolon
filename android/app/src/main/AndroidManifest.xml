@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Symbolon for Android (AP 3.4, docs/android.md). Permissions: INTERNET (the core talks to the user's server over
-     TLS), USE_BIOMETRIC (BiometricPrompt unlocks the Keystore key, spec/07 §2.5) and POST_NOTIFICATIONS (only after
-     the user switches notifications on: one content-free "there is something new" while locked, spec/17 NT-13).
-     Nothing else: no storage, no contacts, no foreground services, no Google services. -->
+     TLS), USE_BIOMETRIC (BiometricPrompt unlocks the Keystore key, spec/07 §2.5), POST_NOTIFICATIONS (only after
+     the user switches notifications on: one content-free "there is something new" while locked, spec/17 NT-13) and
+     CAMERA (asked only when the user scans the pairing QR code of a new device, spec/05 PR-9; the app works without
+     it). Nothing else: no storage (attachments go through the system's document picker), no contacts, no foreground
+     services, no Google services. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The scanner is optional: devices without a camera install the app and type the code. -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <!-- UnifiedPush distributors (spec/17): the app finds them by their REGISTER receiver (package visibility).
          The browsers of autofill/BrowserAllowlist.kt (spec/04 AF-2): autofill reads their signing certificates
@@ -62,6 +67,15 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The redirect of the IdP login (spec/24 IP-8b): a verified app link to the app-link host of this build
+                 (ui/IdpRedirect.kt; a unit test checks that both agree). Any app can send this intent; the core
+                 checks the callback against the waiting login before it uses anything of it. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="symbolon.tools" android:path="/idp-callback" />
             </intent-filter>
         </activity>
 

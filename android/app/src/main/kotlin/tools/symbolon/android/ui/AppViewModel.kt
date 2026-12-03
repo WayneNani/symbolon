@@ -16,12 +16,16 @@ import tools.symbolon.android.core.BackendException
 import tools.symbolon.android.core.DiffEntry
 import tools.symbolon.android.core.ErrorCode
 import tools.symbolon.android.core.History
+import tools.symbolon.android.core.IdpOrg
 import tools.symbolon.android.core.ItemDetail
 import tools.symbolon.android.core.ItemSummary
 import tools.symbolon.android.core.LockState
 import tools.symbolon.android.core.Overview
+import tools.symbolon.android.core.PairingRequestInfo
 import tools.symbolon.android.core.SecurityReport
 import tools.symbolon.android.core.Settings
+import tools.symbolon.android.core.ShareDraft
+import tools.symbolon.android.core.ShareLinkInfo
 import tools.symbolon.android.core.SyncStatus
 import tools.symbolon.android.core.TotpCode
 import tools.symbolon.android.core.Transparency
@@ -34,7 +38,9 @@ import tools.symbolon.android.push.PushStatus
 sealed interface Screen {
     data object Loading : Screen
     data object Setup : Screen
-    data class Pairing(val code: String) : Screen
+
+    /** This device waits to be added: its code and the QR payload of the code ("" when it has none). */
+    data class Pairing(val code: String, val qr: String = "") : Screen
     data object Locked : Screen
     data object Vault : Screen
     data class Item(val id: String) : Screen
@@ -51,6 +57,19 @@ sealed interface Screen {
     data object Report : Screen
     data object Settings : Screen
 
+    /** The share-link dialog of an item (spec/08). */
+    data class Share(val itemId: String) : Screen
+
+    /** The account's share links. */
+    data object Links : Screen
+
+    /** Adding a new device of the account from this one (spec/05 PR-9, PR-10): code, scan, confirmation. */
+    data object AddDevice : Screen
+    data object Scan : Screen
+
+    /** The orgs whose policy requires an IdP login (spec/24 IP-8b). */
+    data object IdP : Screen
+
     /** Screens that show vault data: only while the core is unlocked. */
     val unlocked: Boolean
         get() = this !is Loading && this !is Setup && this !is Pairing && this !is Locked
@@ -60,7 +79,20 @@ sealed interface Screen {
 sealed interface Confirm {
     data class Purge(val itemId: String, val title: String) : Confirm
     data class RestoreVersion(val itemId: String, val rev: Long) : Confirm
+    data class RemoveAttachment(val itemId: String, val attachmentId: String, val name: String) : Confirm
+    data class RevokeLink(val id: String) : Confirm
 }
+
+/** The choices of the share-link dialog (as the desktop dialog: every field, the URLs, a week, one view). */
+data class ShareState(
+    val itemId: String,
+    val fields: Set<String>,
+    val urls: Boolean,
+    val notes: Boolean = false,
+    val hours: Int = 168,
+    val views: Int = 1,
+    val allowKey: Boolean = false,
+)
 
 /**
  * Everything the screens show. Decrypted values ([items], [item], [revealed], [totp], [editor], [diffRevealed], …)
@@ -95,6 +127,11 @@ data class UiState(
     val report: SecurityReport? = null,
     val settings: Settings? = null,
     val confirm: Confirm? = null,
+    val share: ShareState? = null,
+    val links: List<ShareLinkInfo> = emptyList(),
+    /** The pairing request this device verified and shows until it is approved or declined. */
+    val pairRequest: PairingRequestInfo? = null,
+    val idpOrgs: List<IdpOrg> = emptyList(),
 ) {
     override fun toString(): String = "UiState($screen, busy=$busy)"
 }
@@ -123,7 +160,7 @@ class AppViewModel(
             val setup = call { backend.setup() } ?: return@launch
             _state.update {
                 it.copy(screen = when {
-                    setup.kind == "pairing" -> Screen.Pairing(setup.code)
+                    setup.kind == "pairing" -> Screen.Pairing(setup.code, qrOf(setup.code))
                     setup.kind == "new" -> Screen.Setup
                     backend.lockState.value == LockState.UNLOCKED -> Screen.Vault
                     else -> Screen.Locked
@@ -162,7 +199,8 @@ class AppViewModel(
 
     fun startPairing(server: String, handle: String, deviceName: String) = launch {
         val code = call { backend.startPairing(server.trim(), handle.trim(), deviceName.trim()) } ?: return@launch
-        _state.update { it.copy(screen = Screen.Pairing(code)) }
+        val qr = withContext(io) { qrOf(code) }
+        _state.update { it.copy(screen = Screen.Pairing(code, qr)) }
         if (call { backend.awaitPairing() } == null) {
             _state.update { it.copy(screen = Screen.Setup) }
             return@launch
@@ -170,6 +208,13 @@ class AppViewModel(
         _state.update { it.copy(screen = Screen.Vault) }
         refreshList()
         unlocked()
+    }
+
+    /** The QR payload of a code; "" when the core refuses it (the code stays readable). */
+    private fun qrOf(code: String): String = try {
+        backend.pairingQr(code)
+    } catch (_: BackendException) {
+        ""
     }
 
     fun cancelPairing() = launch {
@@ -237,7 +282,17 @@ class AppViewModel(
             is Screen.AcceptAlarm -> _state.update {
                 it.copy(screen = Screen.Alerts, acceptChecked = false, acceptAgain = false, transparency = null)
             }
-            Screen.Trash, Screen.Alerts, Screen.Transparency, Screen.Report, Screen.Settings -> toVault()
+            Screen.Trash, Screen.Alerts, Screen.Transparency, Screen.Report, Screen.Settings, Screen.Links,
+            Screen.IdP -> toVault()
+            is Screen.Share -> {
+                _state.update { it.copy(share = null) }
+                open(s.itemId)
+            }
+            Screen.AddDevice -> {
+                declinePairing()
+                toVault()
+            }
+            Screen.Scan -> _state.update { it.copy(screen = Screen.AddDevice) }
             else -> Unit
         }
     }
@@ -246,7 +301,8 @@ class AppViewModel(
         _state.update {
             it.copy(screen = Screen.Vault, item = null, revealed = emptyMap(), totp = null, editor = null,
                 history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), trash = emptyList(),
-                report = null, settings = null, alerts = emptyList(), transparency = null, confirm = null)
+                report = null, settings = null, alerts = emptyList(), transparency = null, confirm = null,
+                share = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList())
         }
         launch {
             refreshList()
@@ -384,6 +440,16 @@ class AppViewModel(
                 call { backend.restoreVersion(c.itemId, c.rev) } ?: return@launch
                 _state.update { it.copy(message = "Version ${c.rev} wiederhergestellt.") }
                 open(c.itemId)
+            }
+            is Confirm.RemoveAttachment -> {
+                call { backend.removeAttachment(c.itemId, c.attachmentId) } ?: return@launch
+                _state.update { it.copy(message = "Anhang „${c.name}“ entfernt.") }
+                reloadItem(c.itemId)
+            }
+            is Confirm.RevokeLink -> {
+                call { backend.revokeShareLink(c.id) } ?: return@launch
+                _state.update { it.copy(message = "Link widerrufen.") }
+                reloadLinks()
             }
         }
     }
@@ -536,6 +602,231 @@ class AppViewModel(
         call { backend.setSettings(idleLockMinutes, clipboardSeconds) } ?: return@launch
         val s = call { backend.settings() } ?: return@launch
         _state.update { it.copy(settings = s, message = "Gespeichert.") }
+    }
+
+    // Attachments (OI-89). The activity opens the document; [open] runs on the IO dispatcher right before the core
+    // takes the descriptor over, so that nothing is opened for a call that does not happen.
+
+    /** Reloads the item shown after a change, keeping the screen. */
+    private suspend fun reloadItem(id: String) {
+        val item = call { backend.item(id) } ?: return
+        _state.update { if (it.screen == Screen.Item(id)) it.copy(item = item) else it }
+        refreshOverview()
+    }
+
+    /** Attaches the picked document to the item shown; [open] returns its descriptor and display name. */
+    fun addAttachment(open: () -> Pair<Int, String>) = launch {
+        val item = _state.value.item ?: return@launch
+        val a = call {
+            val (fd, name) = open()
+            if (fd < 0) throw BackendException(ErrorCode.UNAVAILABLE)
+            backend.addAttachment(item.id, fd, name)
+        } ?: return@launch
+        _state.update { it.copy(message = "Anhang „${a.name}“ hinzugefügt.") }
+        reloadItem(item.id)
+    }
+
+    /** Saves an attachment of the item shown into the created document; a failed save removes it ([discard]). */
+    fun saveAttachment(attachmentId: String, open: () -> Int, discard: () -> Unit) = launch {
+        val item = _state.value.item ?: return@launch
+        val name = item.attachments.firstOrNull { it.id == attachmentId }?.name ?: return@launch
+        val done = call {
+            val fd = open()
+            if (fd < 0) throw BackendException(ErrorCode.UNAVAILABLE)
+            backend.saveAttachment(item.id, attachmentId, fd)
+        }
+        if (done == null) {
+            withContext(io) { discard() }
+            return@launch
+        }
+        _state.update { it.copy(message = "„$name“ gespeichert.") }
+    }
+
+    fun askRemoveAttachment(attachmentId: String) {
+        val item = _state.value.item ?: return
+        val a = item.attachments.firstOrNull { it.id == attachmentId } ?: return
+        _state.update { it.copy(confirm = Confirm.RemoveAttachment(item.id, a.id, a.name)) }
+    }
+
+    // Share links (spec/08), as the desktop app: the link goes to the clipboard in the core.
+
+    fun openShare() {
+        val item = _state.value.item ?: return
+        totpJob?.cancel()
+        _state.update {
+            it.copy(screen = Screen.Share(item.id), revealed = emptyMap(), totp = null,
+                share = ShareState(item.id, item.fields.map { f -> f.id }.toSet(), item.urls.isNotEmpty()))
+        }
+    }
+
+    fun editShare(change: (ShareState) -> ShareState) {
+        _state.update { s -> s.share?.let { s.copy(share = change(it)) } ?: s }
+    }
+
+    /** Creates the link; [password] is optional. A private SSH key needs the extra confirmation. */
+    fun createShareLink(password: String) = launch {
+        val st = _state.value
+        val sh = st.share ?: return@launch
+        val item = st.item ?: return@launch
+        val ids = item.fields.filter { it.id in sh.fields }
+        val key = ids.any { it.kind == "ssh-private-key" }
+        if (ids.isEmpty() && !sh.urls && !sh.notes) {
+            _state.update { it.copy(message = "Wähle mindestens ein Feld, die Webseiten oder die Notizen.") }
+            return@launch
+        }
+        if (key && !sh.allowKey) {
+            _state.update { it.copy(message = "Bestätige, dass der private Schlüssel geteilt werden darf.") }
+            return@launch
+        }
+        val draft = ShareDraft(ids.map { it.id }, sh.urls && item.urls.isNotEmpty(), sh.notes && item.notes.isNotEmpty(),
+            sh.hours, sh.views, password, key && sh.allowKey)
+        val c = call { backend.createShareLink(item.id, draft) } ?: return@launch
+        _state.update {
+            it.copy(share = null, message = "Link kopiert. Die Zwischenablage wird nach ${c.clearsAfterSeconds} s " +
+                "geleert. Gültig bis ${c.expiresAt}.")
+        }
+        open(item.id)
+    }
+
+    fun openLinks() = launch {
+        val l = call { backend.shareLinks() } ?: return@launch
+        totpJob?.cancel()
+        _state.update { it.copy(screen = Screen.Links, links = l, item = null, revealed = emptyMap(), totp = null) }
+    }
+
+    private suspend fun reloadLinks() {
+        val l = call { backend.shareLinks() } ?: return
+        _state.update { it.copy(links = l) }
+    }
+
+    fun askRevokeLink(id: String) {
+        if (_state.value.links.none { it.id == id }) return
+        _state.update { it.copy(confirm = Confirm.RevokeLink(id)) }
+    }
+
+    // Adding a new device from this one (spec/05 PR-9, PR-10).
+
+    fun openAddDevice() {
+        totpJob?.cancel()
+        _state.update {
+            it.copy(screen = Screen.AddDevice, pairRequest = null, item = null, revealed = emptyMap(), totp = null)
+        }
+    }
+
+    /** The camera scanner; [permitted] is false when the user refused the camera permission. */
+    fun openScan(permitted: Boolean) {
+        if (!permitted) {
+            _state.update { it.copy(message = "Ohne Kamera-Berechtigung bitte den Code eintippen.") }
+            return
+        }
+        _state.update { it.copy(screen = Screen.Scan) }
+    }
+
+    fun scanFailed() = _state.update {
+        it.copy(screen = Screen.AddDevice, message = "Die Kamera lässt sich nicht öffnen. Bitte den Code eintippen.")
+    }
+
+    /** A typed code: the core fetches and verifies the request (PR-1) and keeps it. */
+    fun receivePairing(code: String) = launch {
+        val r = callPairing { backend.receivePairing(code.trim()) } ?: return@launch
+        _state.update { it.copy(screen = Screen.AddDevice, pairRequest = r) }
+    }
+
+    /** A scanned payload (QrScanner hands only pairing candidates; the core checks the exact form). */
+    fun scanned(payload: String) = launch {
+        _state.update { it.copy(screen = Screen.AddDevice) }
+        val r = callPairing { backend.receivePairingQr(payload) } ?: return@launch
+        _state.update { it.copy(pairRequest = r) }
+    }
+
+    /** Adds exactly the device shown. */
+    fun approvePairing() = launch {
+        val r = _state.value.pairRequest ?: return@launch
+        _state.update { it.copy(pairRequest = null) }
+        callPairing { backend.approvePairing(r.authorityId) } ?: return@launch
+        _state.update { it.copy(message = "„${r.name}“ ist jetzt ein Gerät deines Kontos.") }
+        toVault()
+    }
+
+    /** Drops the request shown (at once, so that a following navigation sees none) and tells the core. */
+    fun declinePairing() {
+        if (_state.value.pairRequest == null) return
+        _state.update { it.copy(pairRequest = null) }
+        launch { call { backend.declinePairing() } }
+    }
+
+    /** A pairing call with the messages of its errors. */
+    private suspend fun <T> callPairing(f: () -> T): T? = try {
+        withContext(io) { f() }
+    } catch (e: BackendException) {
+        _state.update {
+            it.copy(message = when (e.code) {
+                ErrorCode.INVALID -> "Kein gültiger Kopplungscode, schon benutzt, oder dieses Gerät darf keine " +
+                    "Geräte hinzufügen."
+                ErrorCode.NOT_FOUND -> "Zu diesem Code wartet kein Gerät. Prüfe den Code auf dem neuen Gerät."
+                ErrorCode.INTEGRITY -> "Die Anfrage hat sich geändert; es wurde kein Gerät hinzugefügt."
+                else -> messageOf(e.code)
+            })
+        }
+        null
+    }
+
+    // The IdP login of an org (spec/24 IP-8b, OI-250).
+
+    fun openIdp() = launch {
+        val o = call { backend.idpOrgs() } ?: return@launch
+        totpJob?.cancel()
+        _state.update { it.copy(screen = Screen.IdP, idpOrgs = o, item = null, revealed = emptyMap(), totp = null) }
+    }
+
+    /** Starts the login and opens the IdP in the browser ([browse]: Custom Tab, false when none opened). */
+    fun startIdp(orgId: String, browse: (String) -> Boolean) = launch {
+        val url = callIdp { backend.startIdpLogin(orgId, IdpRedirect.URI) } ?: return@launch
+        if (!browse(url)) {
+            call { backend.cancelIdpLogin() }
+            _state.update { it.copy(message = "Es gibt keinen Browser für die Anmeldung.") }
+        }
+    }
+
+    /** The redirect Android handed to the app (MainActivity); the core checks it. */
+    fun idpRedirect(callback: String) = launch {
+        val r = callIdp { backend.finishIdpLogin(callback) } ?: return@launch
+        _state.update {
+            it.copy(message = "Angemeldet bis ${r.validUntil}." +
+                (if (r.enforced) "" else " Der Server setzt die Richtlinie noch nicht durch; ein Owner oder Admin " +
+                    "der Organisation richtet das ein.") +
+                if (r.subjectChanged) " Achtung: ein anderes IdP-Konto als bei der letzten Anmeldung." else "")
+        }
+        refreshList()
+        refreshOverview()
+        if (_state.value.screen == Screen.IdP) {
+            val o = call { backend.idpOrgs() } ?: return@launch
+            _state.update { it.copy(idpOrgs = o) }
+        }
+    }
+
+    fun cancelIdp() = launch {
+        call { backend.cancelIdpLogin() } ?: return@launch
+        _state.update { it.copy(message = "Anmeldung abgebrochen.") }
+    }
+
+    /** An IdP call with the messages of its errors; the org's vaults stay closed on each. */
+    private suspend fun <T> callIdp(f: () -> T): T? = try {
+        withContext(io) { f() }
+    } catch (e: BackendException) {
+        _state.update {
+            it.copy(message = when (e.code) {
+                ErrorCode.CANCELLED -> "Anmeldung abgebrochen oder abgelaufen. Die Tresore der Organisation bleiben " +
+                    "gesperrt."
+                ErrorCode.INTEGRITY -> "Die Antwort gehört nicht zu dieser Anmeldung oder besteht die Prüfung nicht. " +
+                    "Die Tresore der Organisation bleiben gesperrt."
+                ErrorCode.NOT_FOUND -> "Es wartet keine Anmeldung. Bitte die Anmeldung neu starten."
+                ErrorCode.UNAVAILABLE -> "Der IdP oder der Server ist nicht erreichbar."
+                ErrorCode.INVALID -> "Diese Organisation verlangt keine Anmeldung oder ihre Richtlinie ist unbekannt."
+                else -> messageOf(e.code)
+            })
+        }
+        null
     }
 
     private fun startTotp(itemId: String) {

@@ -63,6 +63,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
             },
             notes = d.notes, tags = strings(d.tags), hasTotp = d.hasTotp, passkeyRpId = d.passkeyRPID,
             vaultId = d.vaultID,
+            attachments = (0 until d.attachments.len().toInt()).map { i -> attachment(d.attachments.get(i.toLong())) },
         )
     }
 
@@ -255,6 +256,67 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         val (web, pkg) = parts(target)
         app.autofillUpdate(itemId, web, pkg, password)
     }
+
+    override fun addAttachment(itemId: String, fd: Int, name: String): AttachmentInfo =
+        call { attachment(app.addAttachment(itemId, fd.toLong(), name)) }
+
+    override fun saveAttachment(itemId: String, attachmentId: String, fd: Int) =
+        call { app.saveAttachment(itemId, attachmentId, fd.toLong()) }
+
+    override fun removeAttachment(itemId: String, attachmentId: String) =
+        call { app.removeAttachment(itemId, attachmentId) }
+
+    private fun attachment(a: tools.symbolon.mobile.Attachment) = AttachmentInfo(a.id, a.name, a.mediaType, a.size)
+
+    override fun createShareLink(itemId: String, draft: ShareDraft): CreatedLink = call {
+        val d = Mobile.newShareLinkDraft(draft.expiresHours.toLong(), draft.maxViews.toLong(), draft.urls, draft.notes)
+        draft.fieldIds.forEach { d.addField(it) }
+        if (draft.password.isNotEmpty()) d.setPassword(draft.password)
+        if (draft.allowPrivateKey) d.allowPrivateKey()
+        val c = app.createShareLink(itemId, d)
+        CreatedLink(c.id, c.expiresAt, c.clearsAfterSeconds.toInt())
+    }
+
+    override fun shareLinks(): List<ShareLinkInfo> = call {
+        val l = app.shareLinks()
+        (0 until l.len().toInt()).map { i ->
+            val s = l.get(i.toLong())
+            ShareLinkInfo(s.id, s.state, s.createdAt, s.expiresAt, s.maxViews.toInt(), s.views.toInt(), s.lastViewAt)
+        }
+    }
+
+    override fun revokeShareLink(id: String) = call { app.revokeShareLink(id) }
+
+    override fun pairingQr(code: String): String = call { Mobile.pairingQR(code) }
+
+    override fun receivePairing(code: String): PairingRequestInfo = call { request(app.receivePairing(code)) }
+
+    override fun receivePairingQr(payload: String): PairingRequestInfo =
+        call { request(app.receivePairingQR(payload)) }
+
+    private fun request(r: tools.symbolon.mobile.PairingRequest) = PairingRequestInfo(r.authorityID, r.name, r.storage)
+
+    override fun approvePairing(authorityId: String) = call { app.approvePairing(authorityId) }
+
+    override fun declinePairing() = call { app.declinePairing() }
+
+    override fun idpOrgs(): List<IdpOrg> = call {
+        val l = app.idPOrgs()
+        (0 until l.len().toInt()).map { i ->
+            val o = l.get(i.toLong())
+            IdpOrg(o.orgID, o.name, o.issuer, o.validUntil, o.valid)
+        }
+    }
+
+    override fun startIdpLogin(orgId: String, redirectUri: String): String =
+        call { app.startIdPLogin(orgId, redirectUri) }
+
+    override fun finishIdpLogin(callback: String): IdpLoginResult = call {
+        val r = app.finishIdPLogin(callback)
+        IdpLoginResult(r.validUntil, r.enforced, r.subjectChanged)
+    }
+
+    override fun cancelIdpLogin() = call { app.cancelIdPLogin() }
 
     private fun parts(t: AutofillTarget): Pair<String, String> = when (t) {
         is AutofillTarget.Web -> Pair(t.origin, "")

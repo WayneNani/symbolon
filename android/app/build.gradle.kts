@@ -74,9 +74,12 @@ android {
         // CredentialDependency asks for credentials-play-services-auth, which only a caller of Credential Manager
         // on Android 13 and older needs; the app is a provider. ObsoleteLintCustomCheck reports lint checks of a
         // library (lifecycle) built for an older lint, which lint then skips; nothing in this app.
+        // AppLinksAutoVerify fetches https://<host>/.well-known/assetlinks.json at build time: a network access that
+        // makes the build depend on a third party's server (and fails until the domain serves the file, OI-12). The
+        // association is checked on the device instead (docs/android.md, manual check 16).
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion",
             "OldTargetApi", "SyntheticAccessor", "UnknownNullness", "ConvertToWebp", "CredentialDependency",
-            "ObsoleteLintCustomCheck")
+            "ObsoleteLintCustomCheck", "AppLinksAutoVerify")
         lintConfig = file("lint.xml")
     }
 
@@ -110,6 +113,9 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.credentials)
+    // QR codes of the pairing (spec/05 PR-9): ZXing's core library, pure Java without dependencies; the camera is the
+    // platform's Camera2 API (no camera library).
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

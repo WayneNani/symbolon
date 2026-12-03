@@ -69,13 +69,13 @@ class ManifestTest {
     }
 
     @Test
-    fun noBackupAndOnlyThreePermissions() {
+    fun noBackupAndOnlyFourPermissions() {
         val info = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS)
         assertEquals(0, info.applicationInfo!!.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
         val requested = info.requestedPermissions.orEmpty().toSortedSet()
         assertEquals(
             sortedSetOf(Manifest.permission.INTERNET, Manifest.permission.USE_BIOMETRIC,
-                Manifest.permission.POST_NOTIFICATIONS),
+                Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.CAMERA),
             requested,
         )
     }

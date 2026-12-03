@@ -77,7 +77,81 @@ interface VaultBackend {
 
     /** Replaces the password of a login that matches [target] (checked again in the core, AF-6). */
     fun autofillUpdate(itemId: String, target: AutofillTarget, password: String)
+
+    // Attachments (OI-89): [fd] is a descriptor the app detached from the document the user picked or created; the
+    // core takes it over and closes it. File contents never pass through Kotlin.
+
+    /** Attaches the document open as [fd] (read) under the base name of [name]. */
+    fun addAttachment(itemId: String, fd: Int, name: String): AttachmentInfo
+
+    /** Writes an attachment into the document open as [fd] (write) after every chunk verified (AT-10). */
+    fun saveAttachment(itemId: String, attachmentId: String, fd: Int)
+    fun removeAttachment(itemId: String, attachmentId: String)
+
+    // Share links (spec/08): the new link goes to the clipboard inside the core and never reaches the app.
+
+    fun createShareLink(itemId: String, draft: ShareDraft): CreatedLink
+    fun shareLinks(): List<ShareLinkInfo>
+    fun revokeShareLink(id: String)
+
+    // Pairing a new device from this one (spec/05 PR-9, PR-10).
+
+    /** The QR payload of this device's pairing code (shown while it waits to be added). */
+    fun pairingQr(code: String): String
+
+    /** Fetches and verifies the request of a typed code; kept in the core until approved or declined. */
+    fun receivePairing(code: String): PairingRequestInfo
+
+    /** The same for a scanned QR payload; only the exact payload a device shows is accepted. */
+    fun receivePairingQr(payload: String): PairingRequestInfo
+    fun approvePairing(authorityId: String)
+    fun declinePairing()
+
+    // The IdP login of an org (spec/24 IP-8b, OI-250).
+
+    fun idpOrgs(): List<IdpOrg>
+
+    /** Prepares the login with the app's redirect URI and returns the authorization URL to open in the browser. */
+    fun startIdpLogin(orgId: String, redirectUri: String): String
+
+    /** Hands the redirect Android passed to the app to the core, which checks it before anything else. */
+    fun finishIdpLogin(callback: String): IdpLoginResult
+    fun cancelIdpLogin()
 }
+
+data class AttachmentInfo(val id: String, val name: String, val mediaType: String, val size: Long)
+
+/** What a share link carries (like the desktop dialog): fields by id, the URLs, the notes, lifetime and views. */
+class ShareDraft(
+    val fieldIds: List<String>,
+    val urls: Boolean,
+    val notes: Boolean,
+    val expiresHours: Int,
+    val maxViews: Int,
+    val password: String,
+    val allowPrivateKey: Boolean,
+) {
+    override fun toString(): String = "ShareDraft(${fieldIds.size} fields, redacted)"
+}
+
+data class CreatedLink(val id: String, val expiresAt: String, val clearsAfterSeconds: Int)
+
+data class ShareLinkInfo(
+    val id: String,
+    val state: String,
+    val createdAt: String,
+    val expiresAt: String,
+    val maxViews: Int,
+    val views: Int,
+    val lastViewAt: String,
+)
+
+/** A verified pairing request: the new device's name, key storage and authority id. */
+data class PairingRequestInfo(val authorityId: String, val name: String, val storage: String)
+
+data class IdpOrg(val orgId: String, val name: String, val issuer: String, val validUntil: String, val valid: Boolean)
+
+data class IdpLoginResult(val validUntil: String, val enforced: Boolean, val subjectChanged: Boolean)
 
 data class Vault(val id: String, val name: String, val section: String, val writable: Boolean)
 
@@ -265,6 +339,7 @@ data class ItemDetail(
     val hasTotp: Boolean,
     val passkeyRpId: String,
     val vaultId: String = "",
+    val attachments: List<AttachmentInfo> = emptyList(),
 )
 
 data class TotpCode(val code: String, val period: Long, val validUntilMillis: Long)

@@ -165,6 +165,16 @@ object Texts {
         else -> "Noch nicht geprüft."
     }
 
+    /** The state of a share link as the server reports it (like the desktop app). */
+    fun linkState(s: String): String = when (s) {
+        "active" -> "aktiv"
+        "used", "consumed" -> "aufgebraucht"
+        "expired" -> "abgelaufen"
+        "revoked" -> "widerrufen"
+        "locked" -> "gesperrt"
+        else -> "unbekannt"
+    }
+
     /** The name of an item type. */
     fun type(t: String): String = when (t) {
         "login" -> "Login"

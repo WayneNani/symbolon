@@ -3,25 +3,32 @@ package tools.symbolon.android.ui
 import kotlinx.coroutines.flow.MutableStateFlow
 import tools.symbolon.android.core.AccountChange
 import tools.symbolon.android.core.Alert
+import tools.symbolon.android.core.AttachmentInfo
 import tools.symbolon.android.core.AutofillTarget
 import tools.symbolon.android.core.BackendException
 import tools.symbolon.android.core.Candidate
+import tools.symbolon.android.core.CreatedLink
 import tools.symbolon.android.core.DeviceInfo
 import tools.symbolon.android.core.DiffEntry
 import tools.symbolon.android.core.ErrorCode
 import tools.symbolon.android.core.FieldView
 import tools.symbolon.android.core.Finding
 import tools.symbolon.android.core.History
+import tools.symbolon.android.core.IdpLoginResult
+import tools.symbolon.android.core.IdpOrg
 import tools.symbolon.android.core.ItemDetail
 import tools.symbolon.android.core.ItemDraft
 import tools.symbolon.android.core.ItemSummary
 import tools.symbolon.android.core.LockState
 import tools.symbolon.android.core.Login
 import tools.symbolon.android.core.Overview
+import tools.symbolon.android.core.PairingRequestInfo
 import tools.symbolon.android.core.PushConfig
 import tools.symbolon.android.core.SecurityReport
 import tools.symbolon.android.core.Settings
 import tools.symbolon.android.core.Setup
+import tools.symbolon.android.core.ShareDraft
+import tools.symbolon.android.core.ShareLinkInfo
 import tools.symbolon.android.core.SyncStatus
 import tools.symbolon.android.core.TotpCode
 import tools.symbolon.android.core.Transparency
@@ -319,6 +326,111 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         locked()
         if (itemId != mail.id) throw BackendException(ErrorCode.NOT_FOUND)
         calls += "update-password $itemId"
+    }
+
+    // Attachments, share links, pairing from this device, IdP login (OI-89, OI-250).
+
+    var saveAttachmentError: ErrorCode? = null
+
+    override fun addAttachment(itemId: String, fd: Int, name: String): AttachmentInfo {
+        locked()
+        calls += "attach $fd $name"
+        if (itemId != mail.id) throw BackendException(ErrorCode.NOT_FOUND)
+        val a = AttachmentInfo("a${mail.attachments.size + 1}", name, "text/plain", 2048)
+        mail = mail.copy(attachments = mail.attachments + a)
+        return a
+    }
+
+    override fun saveAttachment(itemId: String, attachmentId: String, fd: Int) {
+        locked()
+        calls += "save-attachment $attachmentId $fd"
+        saveAttachmentError?.let { throw BackendException(it) }
+    }
+
+    override fun removeAttachment(itemId: String, attachmentId: String) {
+        locked()
+        calls += "remove-attachment $attachmentId"
+        mail = mail.copy(attachments = mail.attachments.filter { it.id != attachmentId })
+    }
+
+    val shareDrafts = mutableListOf<ShareDraft>()
+    private var links = listOf(ShareLinkInfo("l1", "active", "2026-11-20T10:00:00Z", "2026-11-27T10:00:00Z", 1, 0, ""))
+
+    override fun createShareLink(itemId: String, draft: ShareDraft): CreatedLink {
+        locked()
+        shareDrafts += draft
+        return CreatedLink("l2", "2026-11-30T10:00:00Z", 30)
+    }
+
+    override fun shareLinks(): List<ShareLinkInfo> {
+        locked()
+        return links
+    }
+
+    override fun revokeShareLink(id: String) {
+        locked()
+        calls += "revoke $id"
+        links = links.map { if (it.id == id) it.copy(state = "revoked") else it }
+    }
+
+    override fun pairingQr(code: String): String {
+        if (code.isEmpty()) throw BackendException(ErrorCode.INVALID)
+        return "SYMBOLON:PAIR:$code"
+    }
+
+    private val tablet = PairingRequestInfo("auth-1", "Tablet", "hardware")
+
+    override fun receivePairing(code: String): PairingRequestInfo {
+        locked()
+        calls += "receive $code"
+        if (code != "GOOD-CODE") throw BackendException(ErrorCode.INVALID)
+        return tablet
+    }
+
+    override fun receivePairingQr(payload: String): PairingRequestInfo {
+        locked()
+        calls += "receive-qr $payload"
+        if (payload != "SYMBOLON:PAIR:GOOD-CODE") throw BackendException(ErrorCode.INVALID)
+        return tablet
+    }
+
+    override fun approvePairing(authorityId: String) {
+        locked()
+        calls += "approve $authorityId"
+        if (authorityId != tablet.authorityId) throw BackendException(ErrorCode.INTEGRITY)
+    }
+
+    override fun declinePairing() {
+        locked()
+        calls += "decline"
+    }
+
+    private var idpValid = false
+
+    override fun idpOrgs(): List<IdpOrg> {
+        locked()
+        return listOf(IdpOrg("o1", "Team", "https://idp.example.org", if (idpValid) "2026-11-23T22:00:00Z" else "",
+            idpValid))
+    }
+
+    override fun startIdpLogin(orgId: String, redirectUri: String): String {
+        locked()
+        calls += "idp-start $orgId $redirectUri"
+        if (orgId != "o1") throw BackendException(ErrorCode.INVALID)
+        return "https://idp.example.org/authorize?state=ok"
+    }
+
+    override fun finishIdpLogin(callback: String): IdpLoginResult {
+        locked()
+        calls += "idp-finish"
+        if (!callback.endsWith("state=ok&code=c")) throw BackendException(ErrorCode.INTEGRITY)
+        idpValid = true
+        return IdpLoginResult("2026-11-23T22:00:00Z", true, false)
+    }
+
+    override fun cancelIdpLogin() {
+        locked()
+        calls += "idp-cancel"
     }
 
     private fun locked() {

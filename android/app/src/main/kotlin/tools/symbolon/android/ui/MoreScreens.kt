@@ -49,16 +49,16 @@ import tools.symbolon.android.core.ErrorCode
  */
 
 @Composable
-private fun SubHeading(text: String) {
+internal fun SubHeading(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
 }
 
 @Composable
-private fun Small(text: String) = Text(text, style = MaterialTheme.typography.bodySmall)
+internal fun Small(text: String) = Text(text, style = MaterialTheme.typography.bodySmall)
 
 /** A check box with its label as one touch target (TalkBack reads label and state together). */
 @Composable
-private fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
@@ -71,7 +71,7 @@ private fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, on
 
 /** A button that opens a menu of choices; [label] names what is chosen, [current] the choice. */
 @Composable
-private fun Choice(label: String, current: String, options: List<Pair<String, String>>, pick: (String) -> Unit) {
+internal fun Choice(label: String, current: String, options: List<Pair<String, String>>, pick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column {
         OutlinedButton(onClick = { open = true }, Modifier.semantics { contentDescription = "$label: $current, ändern" }) {

@@ -87,7 +87,7 @@ class AppViewModelTest {
     @Test
     fun startScreens() = test {
         assertEquals(Screen.Setup, model(FakeBackend("new")).state.value.screen)
-        assertEquals(Screen.Pairing("CODE"), model(FakeBackend("pairing")).state.value.screen)
+        assertEquals(Screen.Pairing("CODE", "SYMBOLON:PAIR:CODE"), model(FakeBackend("pairing")).state.value.screen)
         assertEquals(Screen.Locked, model(FakeBackend()).state.value.screen)
         val open = FakeBackend().apply { unlock() }
         val vm = model(open)

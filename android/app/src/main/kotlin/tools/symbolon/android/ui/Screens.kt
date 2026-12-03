@@ -49,7 +49,12 @@ import tools.symbolon.android.push.PushStatus
  * system bars, the display cutout and the keyboard (edge-to-edge is enforced from targetSdk 35).
  */
 @Composable
-fun SymbolonScreens(vm: AppViewModel, deviceName: String, enablePush: () -> Unit = { vm.setPush(true) }) {
+fun SymbolonScreens(
+    vm: AppViewModel,
+    deviceName: String,
+    enablePush: () -> Unit = { vm.setPush(true) },
+    platform: PlatformActions = PlatformActions(),
+) {
     val state by vm.state.collectAsState()
     val screen = state.screen
     // The system back gesture goes up one level inside the unlocked app; on the vault list it leaves the app.
@@ -63,10 +68,10 @@ fun SymbolonScreens(vm: AppViewModel, deviceName: String, enablePush: () -> Unit
                 when (screen) {
                     Screen.Loading -> Text("Symbolon wird geladen …")
                     Screen.Setup -> SetupScreen(state.busy, deviceName, vm::startPairing)
-                    is Screen.Pairing -> PairingScreen(screen.code, vm::cancelPairing)
+                    is Screen.Pairing -> PairingScreen(screen.code, screen.qr, vm::cancelPairing)
                     Screen.Locked -> LockedScreen(state.busy, vm::unlock)
                     Screen.Vault -> VaultScreen(state, vm, enablePush)
-                    is Screen.Item -> state.item?.let { ItemScreen(it, state, vm) }
+                    is Screen.Item -> state.item?.let { ItemScreen(it, state, vm, platform) }
                     is Screen.Edit -> state.editor?.let { EditorScreen(it, state, vm) }
                     is Screen.History -> HistoryScreen(state, vm)
                     Screen.Trash -> TrashScreen(state, vm)
@@ -75,6 +80,11 @@ fun SymbolonScreens(vm: AppViewModel, deviceName: String, enablePush: () -> Unit
                     Screen.Transparency -> TransparencyScreen(state, vm)
                     Screen.Report -> ReportScreen(state, vm)
                     Screen.Settings -> SettingsScreen(state, vm)
+                    is Screen.Share -> ShareScreen(state, vm)
+                    Screen.Links -> LinksScreen(state, vm)
+                    Screen.AddDevice -> AddDeviceScreen(state, vm, platform)
+                    Screen.Scan -> ScanScreen(vm, platform)
+                    Screen.IdP -> IdpScreen(state, vm, platform)
                 }
             }
             state.confirm?.let { ConfirmDialog(it, vm::confirm, vm::dismissConfirm) }
@@ -127,6 +137,17 @@ private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) 
                 "ebenso zurückholen.",
             "Wiederherstellen",
         )
+        is Confirm.RemoveAttachment -> Triple(
+            "„${c.name}“ entfernen?",
+            "Der Eintrag bekommt eine neue Version ohne den Anhang. Ältere Versionen im Verlauf behalten ihn.",
+            "Entfernen",
+        )
+        is Confirm.RevokeLink -> Triple(
+            "Link widerrufen?",
+            "Der Server löscht die geteilte Kopie; der Link öffnet danach nichts mehr. Was schon angesehen wurde, " +
+                "bleibt beim Empfänger.",
+            "Widerrufen",
+        )
     }
     AlertDialog(
         onDismissRequest = dismiss,
@@ -162,11 +183,12 @@ private fun SetupScreen(busy: Boolean, deviceName: String, start: (String, Strin
 }
 
 @Composable
-private fun PairingScreen(code: String, cancel: () -> Unit) {
+private fun PairingScreen(code: String, qr: String, cancel: () -> Unit) {
     Heading("Kopplungscode")
-    Text("Tippe diesen Code auf einem Gerät deines Kontos ein (symbolon pair --accept). " +
-        "Gib ihn niemandem sonst.")
+    Text("Tippe diesen Code auf einem Gerät deines Kontos ein (symbolon pair --accept) oder scanne den QR-Code mit " +
+        "Symbolon auf deinem Handy („Gerät hinzufügen“). Zeige ihn niemandem sonst.")
     Text(code, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
+    if (qr.isNotEmpty()) QrImage(qr, "QR-Code des Kopplungscodes")
     Text("Warte auf das andere Gerät …")
     OutlinedButton(onClick = cancel) { Text("Abbrechen") }
 }
@@ -237,6 +259,9 @@ private fun VaultMenu(state: UiState, vm: AppViewModel) {
             text = { Text(if (o == null || o.trashCount == 0) "Papierkorb" else "Papierkorb (${o.trashCount})") },
             onClick = { open = false; vm.openTrash() },
         )
+        DropdownMenuItem(text = { Text("Geteilte Links") }, onClick = { open = false; vm.openLinks() })
+        DropdownMenuItem(text = { Text("Gerät hinzufügen") }, onClick = { open = false; vm.openAddDevice() })
+        DropdownMenuItem(text = { Text("Anmeldung bei Organisationen") }, onClick = { open = false; vm.openIdp() })
         DropdownMenuItem(text = { Text("Einstellungen") }, onClick = { open = false; vm.openSettings() })
     }
 }
@@ -271,7 +296,7 @@ private fun ItemRow(item: ItemSummary, vm: AppViewModel) {
 }
 
 @Composable
-private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel) {
+private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel, platform: PlatformActions) {
     TopBar(vm)
     Heading(item.title.ifEmpty { "(ohne Titel)" })
     // Writing needs a writable vault and a type this app edits; the core checks both again.
@@ -282,6 +307,9 @@ private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel) {
         }
         TextButton(onClick = vm::openHistory, enabled = !state.busy) { Text("Verlauf") }
         if (writable) TextButton(onClick = vm::trashItem, enabled = !state.busy) { Text("In den Papierkorb") }
+    }
+    if (item.type in Schemas.types || item.urls.isNotEmpty()) {
+        TextButton(onClick = vm::openShare, enabled = !state.busy) { Text("Per Link teilen") }
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(item.fields, key = { it.id }) { FieldRow(item.id, it, state.revealed[it.id], vm) }
@@ -309,6 +337,7 @@ private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel) {
         if (item.passkeyRpId.isNotEmpty()) item { Text("Passkey für ${item.passkeyRpId}") }
         if (item.notes.isNotEmpty()) item { Text(item.notes) }
         if (item.tags.isNotEmpty()) item { Text(item.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall) }
+        item { AttachmentRows(item, writable, state.busy, vm, platform) }
     }
 }
 

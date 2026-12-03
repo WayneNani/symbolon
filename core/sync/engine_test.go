@@ -370,6 +370,7 @@ func TestPeers(t *testing.T) {
 	st = a.e.State()
 	st.Peers[0].Account.Genesis = crypto.Kid{1}
 	st.Peers[0].Seen = logs.LogRef{}
+	st.Copies = nil // a copy ends at the pin's position (07 CS-16)
 	sealed, err := sync.SealState(a.key, st)
 	ok(t, err)
 	ok(t, a.store.Save(sync.StateFile, sealed))

@@ -87,8 +87,11 @@ func (x *device) noFork(ctx context.Context) error {
 	fmt.Fprintf(x.e.stdout, "No fork: the server's account log continues this device's branch (%d entries).\n",
 		x.d.Log().Len())
 	for _, s := range x.eng.State().Switches {
-		fmt.Fprintf(x.e.stdout, "Earlier switch: abandoned entry %d, resolved by entry %d (%s).\n", s.Abandoned.Seq,
-			s.Resolve.Seq, unix(s.At))
+		if s.Log != nil {
+			continue // a vault, org or contact log ('symbolon vault fork', 'org fork', 'contact fork')
+		}
+		fmt.Fprintf(x.e.stdout, "Earlier switch: abandoned entry %d, resolved by entry %d %s (%s).\n",
+			s.Abandoned.Seq, s.Resolve.Seq, s.Resolve.Hash.String()[:16], unix(s.At))
 	}
 	return nil
 }
@@ -148,7 +151,7 @@ func forkAccept(ctx context.Context, e *env) error {
 // printDrops reports the own entries of the abandoned branch that the syncs after the switch dropped (03 FR-9).
 func (x *device) printDrops() {
 	for _, d := range x.eng.Dropped() {
-		fmt.Fprintf(x.e.stdout, "Dropped %s of this device's abandoned branch from the log of %s %s (from entry %d).\n",
+		fmt.Fprintf(x.e.stdout, "Dropped %s of an abandoned account branch from the log of %s %s (from entry %d).\n",
 			plural(d.Entries, "entry", "entries"), d.Log.Kind, shortID(d.Log.ID), d.From)
 	}
 }

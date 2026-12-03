@@ -198,7 +198,7 @@ aktiv ist, und der jede Entfernung des eigenen Zweigs übernimmt. Autoritäten, 
 bleiben auf diesem Gerät gesperrt (vor dem Wechsel gespeichert). Ohne Kopie (Zustand einer älteren Version, bis zum
 ersten Lauf dieser Version) lässt sich ein Fork auf diesem Gerät nicht vergleichen. Hat der verlassene Zweig rotiert,
 hatte dieses Gerät dabei Tresor- und Org-Logs neu verankert; diese eigenen Einträge des verlassenen Zweigs verwirft
-der erste Abgleich nach dem Wechsel und meldet sie (`Dropped 1 entry of this device's abandoned branch …`, 03 FR-9,
+der erste Abgleich nach dem Wechsel und meldet sie (`Dropped 1 entry of an abandoned account branch …`, 03 FR-9,
 OI-65). Steht auf dem verlassenen Zweig darüber ein Eintrag eines anderen Kontos oder ein eigener Entzug, bleibt der
 Tresor gestoppt und wird wie unten aufgelöst.
 
@@ -250,6 +250,26 @@ auf beiden Zweigen berechtigten Admin stammt, kein Konto, dessen Rechte ihr Zwei
 Zweig des Servers signiert hat und diese Verringerungen übernommen sind (FR-8). Nach dem Wechsel lädt die CLI die
 Schlüssel des Tresors neu und nimmt seine Kopf-Kette neu an (FR-10). Liegt der Fork vor dem Anfang der Kopie, lässt
 er sich nicht vergleichen; dann legen die Admins einen neuen Tresor an.
+
+### Fork im Konto-Log eines Kontakts (03 FR-12, OI-189)
+
+```sh
+symbolon contact fork bob           # beide Einträge, die Köpfe, eine Auflösung und die Sicherheitsnummer
+symbolon contact fork bob accept    # den Pin auf den Zweig des Servers setzen, nur nach Rückfrage und Prüfung
+```
+
+Weicht das Konto-Log eines gepinnten Kontos von dem Zweig ab, auf dem der Pin steht, hält der Pin an: Kein Eintrag
+dieses Kontos wird mehr anerkannt, nichts wird mit ihm geteilt, Tresore und Orgs, die sein Log brauchen, stehen
+ebenfalls (`SECURITY: … diverges`). Der Client-Zustand hält dafür die letzten Einträge jedes gepinnten Kontos (07
+CS-16). `contact fork` zeigt beide Einträge an der ersten abweichenden Stelle mit den (Kurz-)Kennungen der Autoritäten,
+die sie signiert haben, die Köpfe beider Zweige, die Auflösung (`resolve-fork`) des Servers, wenn sie gegen den
+eigenen Pin hält, und die Sicherheitsnummer. Vor `accept` den Kontakt persönlich oder per Anruf fragen, ob er einen
+Fork seines Kontos aufgelöst hat (`symbolon fork` zeigt es bei ihm). `accept` setzt den Pin nur, wenn die Auflösung
+die Bedingungen von FR-5 gegen den gepinnten Zweig erfüllt (genau der gepinnte Eintrag aufgegeben, ein dort aktiver
+Recovery-Code, die Entfernungen des gepinnten Zweigs übernommen), behält den Zustand des Pins (`verified` bleibt
+`verified`, die Sicherheitsnummer ändert sich nicht) und quittiert den Fork im Transparenz-Log. Reicht die Kopie
+nicht bis zum Fork, bleibt nur das ausdrückliche Neu-Pinnen nach Vergleich der Sicherheitsnummer:
+`contact verify --accept-change <name> <nummer>`.
 
 ### Transparenz-Log (spec/20)
 
@@ -600,7 +620,8 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
 
 - **`contact add <handle>`** prüft das Konto-Log des anderen ab dessen Genesis, pinnt es (`tofu`) und zeigt die
   Sicherheitsnummer (12 Gruppen à 5 Ziffern, für beide Seiten gleich). `contact verify <name> <nummer>` vergleicht
-  und speichert `verified`; `contact list` zeigt die Pins.
+  und speichert `verified`; `contact list` zeigt die Pins; `contact fork <name>` zeigt einen Fork im Konto-Log des
+  Kontakts (siehe „Fork im Konto-Log eines Kontakts“).
 - **Schlüsselwechsel:** Zeigt der Server für einen gepinnten Kontakt eine andere Genesis, bricht jedes Teilen ab
   (`SECURITY: a pinned account presents a different key`) und die CLI nennt die neue Sicherheitsnummer. Nur wenn der
   Kontakt diese bestätigt: `contact verify --accept-change <name> <nummer>`. Ein Tresor, in dem das Konto Mitglied

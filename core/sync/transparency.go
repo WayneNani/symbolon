@@ -341,28 +341,58 @@ func (e *Engine) AcceptTransparency(ctx context.Context) error {
 // AcceptResolution), the tree holds the abandoned and the accepted branch from the fork point on. Unless an alarm is
 // set that the fork does not explain (another kind than conflict or mismatch, or one about another account or the
 // tree), the view is kept and brought up to the server's tree, the own account's conflicts logged so far are
-// acknowledged (its tag's baseline, not the global one) and its positions from the abandoned seq up to what the tree
-// holds now are not compared any more; positions logged later are, and a later conflict is an alarm. Every other
-// account's conflicts, the handed-over floor and the witnesses' co-signatures are checked as by SyncTransparency.
-// ErrInvalid without a transparency transport or an accepted switch; ErrTransparency while an alarm the fork does not
-// explain is set (it is left as it is) or when the checks after the scan find one.
+// acknowledged (its tag's baseline, not the global one) and its positions from the abandoned seq of the newest own
+// switch up to what the tree holds now are not compared any more; positions logged later are, and a later conflict
+// is an alarm. Every other account's conflicts, the handed-over floor and the witnesses' co-signatures are checked as
+// by SyncTransparency. ErrInvalid without a transparency transport or an accepted own switch; ErrTransparency while
+// an alarm the fork does not explain is set (it is left as it is) or when the checks after the scan find one.
 func (e *Engine) AcknowledgeSwitch(ctx context.Context) error {
+	return e.acknowledgeOf(ctx, e.ownAccount(), nil)
+}
+
+// AcknowledgePeerSwitch is TL-7a for a pinned account whose pin the user moved (03 FR-12, AcceptPeerResolution): as
+// AcknowledgeSwitch, for that account's tag and the newest switch of its pin (ErrInvalid without one).
+func (e *Engine) AcknowledgePeerSwitch(ctx context.Context, account ID) error {
+	id := accountLog(account)
+	return e.acknowledgeOf(ctx, account, &id)
+}
+
+// acknowledgeOf acknowledges the newest switch of log (nil: the own account log) for the tag of account.
+func (e *Engine) acknowledgeOf(ctx context.Context, account ID, log *logs.LogID) error {
 	if e.cfg.Transparency == nil {
 		return ErrInvalid
 	}
-	sw := e.st.Switches
-	if len(sw) == 0 {
+	sw, ok := newestSwitch(e.st.Switches, log)
+	if !ok {
 		return ErrInvalid
 	}
-	own := tagOf(e.ownAccount())
-	if !switchAlarm(e.st.Tlog, own) {
+	tag := tagOf(account)
+	if !switchAlarm(e.st.Tlog, tag) {
 		return ErrTransparency
 	}
-	from := sw[len(sw)-1].Abandoned.Seq
-	if err := e.run(ctx, func(w *ClientState) error { return e.acknowledgeSwitch(ctx, w, own, from) }); err != nil {
+	from := sw.Abandoned.Seq
+	if err := e.run(ctx, func(w *ClientState) error { return e.acknowledgeSwitch(ctx, w, tag, from) }); err != nil {
 		return err
 	}
 	return e.runQuiet(ctx, func(w *ClientState) error { return e.syncTree(ctx, w) })
+}
+
+// newestSwitch returns the newest switch of a log (nil: the own account log).
+func newestSwitch(sws []Switch, log *logs.LogID) (Switch, bool) {
+	for i := len(sws) - 1; i >= 0; i-- {
+		if sameLog(sws[i].Log, log) {
+			return sws[i], true
+		}
+	}
+	return Switch{}, false
+}
+
+// sameLog reports whether two switch logs name the same log (nil: the own account log).
+func sameLog(a, b *logs.LogID) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // switchAlarm reports whether an alarm allows acknowledging a fork resolution: none, or one that the fork itself
@@ -394,12 +424,12 @@ func (e *Engine) acknowledgeSwitch(ctx context.Context, w *ClientState, own tlog
 	return nil
 }
 
-// resetTree drops the view and scans the tree again with the baseline at its current size (TL-7). The own account's
-// waiver of an accepted fork resolution (TL-7a) is carried over: the user acknowledged it before.
+// resetTree drops the view and scans the tree again with the baseline at its current size (TL-7). The waivers of
+// accepted fork resolutions (TL-7a: the own account's, and those of moved pins) are carried over: the user
+// acknowledged them before.
 func (e *Engine) resetTree(ctx context.Context, w *ClientState) error {
 	t := tlogOf(w)
-	own := tagOf(e.ownAccount())
-	from, to := t.View.Waived(own)
+	waived := slices.Clone(t.View.Tags) // each tag's waiver (TL-7a: the own account's and moved pins')
 	t.View, t.Alarm, t.Floor, t.Pending = tlog.NewView(), nil, nil, 0
 	for i := range t.Witnesses { // their co-signatures were compared with the dropped view
 		t.Witnesses[i] = WitnessSeen{Kid: t.Witnesses[i].Kid}
@@ -410,7 +440,9 @@ func (e *Engine) resetTree(ctx context.Context, w *ClientState) error {
 		return err
 	}
 	t.Baseline = t.View.Size
-	t.View.WaiveRange(own, from, to)
+	for _, tg := range waived {
+		t.View.WaiveRange(tg.Tag, tg.WaiveFrom, tg.WaiveTo)
+	}
 	return e.checkTree(ctx, w, head, before)
 }
 

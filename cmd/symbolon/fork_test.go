@@ -184,7 +184,7 @@ func TestForkAcceptAfterRotation(t *testing.T) {
 	if !slices.Contains(saved.Distrust, recoveryOf(t, own, codes[1]).Kid()) {
 		t.Fatal("the authority removed on the abandoned branch is not distrusted")
 	}
-	if !strings.Contains(r.out, "Dropped 1 entry of this device's abandoned branch from the log of vault") {
+	if !strings.Contains(r.out, "Dropped 1 entry of an abandoned account branch from the log of vault") {
 		t.Fatalf("drop not reported: %s", r.out)
 	}
 	b.must("pw2\n", "item", "edit", "mail", "--password")
@@ -363,7 +363,7 @@ func TestForkResolveOwnBranch(t *testing.T) {
 	r := b.run("y\n"+codes[3]+"\n", "fork", "resolve")
 	if r.code != 0 || !strings.Contains(r.out, "abandoned (this device's branch): remove-authority") ||
 		!strings.Contains(r.out, "Resolved the fork at entry "+itoa(f)+": kept the server's branch, removed 1 authority") ||
-		!strings.Contains(r.out, "Dropped 1 entry of this device's abandoned branch") ||
+		!strings.Contains(r.out, "Dropped 1 entry of an abandoned account branch") ||
 		strings.Contains(r.out, "wait for an anchor") {
 		t.Fatalf("resolve: %+v", r)
 	}

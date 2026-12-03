@@ -31,10 +31,12 @@ ClientState = {
   machines:    [ { machine: id, kid: kid, verified: uint } ],      # fingerprints this user compared (MK-2)
   gossip:      [ { authority: id, counter: uint, seen: uint } ],   # §7
   ?tlog:       Tlog,                                               # transparency view (20 §5), phase 4
-  ?switches:   [ { abandoned: LogRef, resolve: LogRef, at: uint, ?log: { kind: "org" | "vault", id },
+  ?switches:   [ { abandoned: LogRef, resolve: LogRef, at: uint, ?log: { kind: "account" | "org" | "vault", id },
                    ?heads: [ { vault: id, seq: uint, hash: hash } ] } ],
                                                                     # fork resolutions the user accepted (03 FR-5;
-                                                                    #   with log: FR-8), in the order accepted;
+                                                                    #   with an org or vault log: FR-8; with
+                                                                    #   another account's log: a moved pin, FR-12),
+                                                                    #   in the order accepted;
                                                                     #   heads: CS-13a
   ?kept:       { abandoned: LogRef, orgs: [ { id, hwm: LogRef } ], vaults: [ { id, hwm: LogRef } ],
                  heads: [ { vault: id, seq: uint, hash: hash } ] },  # positions of a kept branch (CS-13a)
@@ -43,9 +45,10 @@ ClientState = {
                                                                     #   server (05 RV-5), sorted
   ?account_log: [ bytes ],                                          # the own account log's acknowledged entries
                                                                     #   from genesis, encoded (CS-13)
-  ?copies:     [ { log: { kind: "org" | "vault", id }, entries: [ bytes ] } ],
+  ?copies:     [ { log: { kind: "account" | "org" | "vault", id }, entries: [ bytes ] } ],
                                                                     # the last entries of each org and vault log up
-                                                                    #   to its mark, encoded (CS-16)
+                                                                    #   to its mark and of each pinned account's log
+                                                                    #   up to the pin's seen, encoded (CS-16)
   ?emergency:  [ { request: hash, owner: id, authority: id, seen: uint, released: bool } ],
                                                                     # emergency requests this holder validated as
                                                                     #   trustee: first sight on its own clock (12 EA-14)
@@ -163,16 +166,20 @@ Stored by the platform module beside the state file, never in it:
   record (`heads`), the log positions become marks as 05 §5 says, and `kept` is removed; the switch of an own
   resolution of another abandoned entry removes it unused, and only those switches use it. On load the lists are sorted by id (heads by vault) without duplicates, the
   `heads` of a switch as well, else `ErrState`.
-- CS-16 (copies of org and vault logs, OI-16): the state carries, per org and vault log with a mark, the last
-  validated entries up to the mark (`copies`), at most `CopyTail` = 64 entries per log and `MaxLogCopies` = 4 MiB of
+- CS-16 (copies of org, vault and pinned account logs, OI-16, OI-189): the state carries, per org and vault log with
+  a mark and per pinned account (02 PN-1; its mark is the pin's `seen`), the last validated entries up to the mark
+  (`copies`), at most `CopyTail` = 64 entries per log and `MaxLogCopies` = 4 MiB of
   encoded entries together (when the total would exceed it, every copy keeps the same, largest number of last
-  entries that fits). A copy is written in the same state write as its mark, wherever a sync sets the mark; a mark
-  raised without entries (handover HO-1, gossip XC-2) removes the copy of that log until the next sync. On load
-  every copy decodes, belongs to a log with a mark, has consecutive seqs whose entries chain (`prev` = hash of the
+  entries that fits). A copy is written in the same state write as its mark, wherever a sync sets the mark (for a
+  pinned account: wherever its log is validated and `seen` moves, `fetchPeer`, AcceptKeyChange, a moved pin); a mark
+  raised without entries (handover HO-1 and HO-2, gossip XC-2) removes the copy of that log until the next sync. On
+  load every copy decodes, belongs to a log with a mark (an account's: a pin), has consecutive seqs whose entries chain (`prev` = hash of the
   entry before) and ends exactly at the mark, else `ErrState`; copies are sorted by kind and id, each log once. The
-  copy is the client's branch A of 03 FR-6: it is compared with a served log that does not hold the mark (FR-8,
-  FR-9), and a fork before its first entry stays a hard stop. It is not part of the handover (§5). Migration: a
-  state written before the copies existed has none; the next sync of each log writes it.
+  copy is the client's branch A of 03 FR-6 and FR-12: it is compared with a served log that does not hold the mark
+  (FR-8, FR-9, FR-12), and a fork before its first entry stays a hard stop. It is not part of the handover (§5).
+  Migration: a state written before the copies existed has none; the next sync of each log writes it (a pinned
+  account's: the next validation of its log). A client that only knows org and vault copies refuses a state with an
+  account copy (`ErrState`): states are not downgraded.
 - CS-12 (sealed saved device): `Saved` is stored only as `CAEAD(KEK_dev, "client-state", {holder: authority, file:
   "device", counter: 0}, Saved)`, so that status, joining method, recovery marker, history flag and the distrusted
   kids cannot be changed locally without `KEK_dev` (the wraps inside are under `KEK_dev` already). The authority id

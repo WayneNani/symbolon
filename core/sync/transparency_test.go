@@ -955,6 +955,7 @@ func TestTransparencyPinWithoutPosition(t *testing.T) {
 				s.Peers[i].Seen = logs.LogRef{}
 			}
 		}
+		s.Copies = nil // a copy ends at the pin's position (07 CS-16)
 	})
 	a.transparent()
 	a.mustSync()

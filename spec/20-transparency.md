@@ -211,8 +211,9 @@ After the scan the client compares the view with the account logs it validated:
   `unlogged`, `mismatch`, and the rollback of TL-4c), that account's tag, **even though the operation that found it
   fails** (an exception to CS-10, like follow-ups). It stays until the user acknowledges it (`symbolon transparency
   accept`), which drops the view, sets the acknowledged baseline to the server's current size and scans again from
-  the first leaf: conflicts below the baseline are evidence the user has seen and are no longer alarms. The waiver
-  of TL-7a is carried over to the new view (the user acknowledged it before). Acknowledging is a user decision like a
+  the first leaf: conflicts below the baseline are evidence the user has seen and are no longer alarms. The waivers
+  of TL-7a (the own account's and those of moved pins) are carried over to the new view (the user acknowledged them
+  before). Acknowledging is a user decision like a
   fork resolution; the CLI and the apps show the evidence first. In the desktop and Android apps (`internal/vaultapp`)
   the alarm and unacknowledged conflicts are entries of the notification area that no other action hides: only the
   user's acceptance after the evidence was shown resolves them, and an alarm the new scan finds again stays. The apps
@@ -231,9 +232,12 @@ After the scan the client compares the view with the account logs it validated:
   conflicts above the global baseline, the handed-over floor and the witnesses' co-signatures are compared as
   before, so a server that equivocated on a peer's log is not acquitted by the owner's genuine fork. Positions of the
   own account logged afterwards are compared again, and a conflict logged afterwards is an alarm. An alarm the fork
-  does not explain is left as it is: the user checks it with `symbolon transparency accept`. Contacts of an account
-  that switched stop at its fork already (03 FR-2, OI-189); the transparency side of moving such a pin is part of
-  OI-189. Vault and org logs (FR-6…FR-10) are not logged.
+  does not explain is left as it is: the user checks it with `symbolon transparency accept`. When the user moves the
+  pin of another account to a resolved branch (03 FR-12), the client does the same for that account in the same
+  step (`Engine.AcknowledgePeerSwitch`, the CLI's `contact fork accept`, the desktop's contacts view): the alarm it
+  may clear is a conflict or mismatch of that account's tag, the acknowledged conflicts and the waived positions
+  (from the newest switch of that pin's abandoned seq on) are that tag's. The waivers of every tag are carried over
+  when the user acknowledges the tree (TL-7). Vault and org logs (FR-6…FR-10) are not logged.
 - TL-8 (key gate): before a client seals key material to another account's identity (a grant, the envelopes of a
   vault rotation, emergency shares and releases: 05 §8, §9, 12), it brings its view up to date in the same operation
   (once per operation) and requires

@@ -363,7 +363,7 @@ func (e *Engine) AcceptResolution(ctx context.Context, d *account.Device, confir
 		if err != nil {
 			return classify(err)
 		}
-		e.dropAbandonedHeads(w, res.Abandoned.Seq) // FR-10; vault and org logs follow at their next sync (FR-9)
+		e.dropAbandonedHeads(w, e.ownAccount(), res.Abandoned.Seq) // FR-10; vault and org logs follow at their next sync (FR-9)
 		w.Switches = append(w.Switches, Switch{Abandoned: res.Abandoned, Resolve: res.Resolve, At: e.now()})
 		w.Logs.Account = LogRef{}
 		_, err = e.syncAccount(ctx, w)
@@ -615,7 +615,9 @@ func pinKey(p Pin) []byte { return p.Account.Account[:] }
 
 // fetchPeer fetches another account's log, validates it against the pin's seen position (rollback, fork) and genesis
 // kid (crypto.ErrKeyChanged, PN-3), and records a new account as seen (PN-1: the genesis is kept for key-change
-// detection; only Contact, a grant or an org invitation make it an accepted pin).
+// detection; only Contact, a grant or an org invitation make it an accepted pin). The pin's position and the copy of
+// the log's last entries (07 CS-16) move together; a fork stops the pin until its user moves it (03 FR-12,
+// AcceptPeerResolution).
 func (e *Engine) fetchPeer(c *call, id ID) (*logs.AccountLog, error) {
 	p, ok := e.peers[id]
 	if !ok {
@@ -643,6 +645,7 @@ func (e *Engine) fetchPeer(c *call, id ID) (*logs.AccountLog, error) {
 	// A pinned genesis was compared when it was served (checkGenesis); a copy only grows from it.
 	pin.Seen = l.Head()
 	c.w.Peers = upsert(c.w.Peers, pin, pinKey)
+	setCopy(c.w, accountLog(id), l.Entries()) // the pinned branch A of a later fork (07 CS-16, 03 FR-12)
 	e.peers[id] = p
 	return l, nil
 }

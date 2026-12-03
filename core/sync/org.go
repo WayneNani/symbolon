@@ -139,7 +139,8 @@ func (e *Engine) ServedSafetyNumber(ctx context.Context, account ID) (string, er
 
 // AcceptKeyChange re-pins an account whose served genesis kid differs from its pin (PN-3), after the user compared
 // the safety number of the served genesis kid with the contact: typed must match it (ErrMismatch). The new pin is
-// verified and the served log replaces the old copy.
+// verified and the served log replaces the old copy. It is also the explicit re-pin of 03 FR-12 for a fork that the
+// copy cannot compare (ErrNoCopy): the served log is taken from genesis without comparing it with the pinned branch.
 func (e *Engine) AcceptKeyChange(ctx context.Context, account ID, typed string) error {
 	return e.run(ctx, func(w *ClientState) error {
 		l, err := e.servedLog(ctx, account)
@@ -151,6 +152,7 @@ func (e *Engine) AcceptKeyChange(ctx context.Context, account ID, typed string) 
 		}
 		now := e.now()
 		w.Peers = upsert(w.Peers, Pin{Account: l.Ref(), State: PinVerified, Since: now, Verified: &now, Seen: l.Head()}, pinKey)
+		setCopy(w, accountLog(account), l.Entries())
 		e.peers[account] = &LogReplica{l: l}
 		return nil
 	})

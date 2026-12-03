@@ -451,9 +451,9 @@ func TestDivergence(t *testing.T) {
 	}
 }
 
-// TestDroppableOwn (FR-9): only own entries at positions of an abandoned account branch, of types that reduce
-// nobody's rights.
-func TestDroppableOwn(t *testing.T) {
+// TestDroppableAbandoned (FR-9): only entries of a switched account at positions of its abandoned branch, of types
+// that reduce nobody's rights.
+func TestDroppableAbandoned(t *testing.T) {
 	w, _ := forkVault(t)
 	alice := w.accts["alice"]
 	own := alice.replay()
@@ -496,7 +496,8 @@ func TestDroppableOwn(t *testing.T) {
 		"two signers":        {[]*Entry{&two}, false},
 		"no signer":          {[]*Entry{&none}, false},
 	} {
-		if got := DroppableOwn(c.suffix, own); got != c.want {
+		switched := func(id ID) (*AccountLog, bool) { return own, id == own.Account() }
+		if got := DroppableAbandoned(c.suffix, switched); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
 	}

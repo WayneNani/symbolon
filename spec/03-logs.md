@@ -167,24 +167,26 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   resolver and keep the revoked admin active on the accepted branch, which then receives the TK of the resolver's
   rotation; without (iii) an entry of the revoked admin on B (a grant to a principal of the attacker) would stand;
   without (ii) the revoked admin could sign the resolution itself (formal model M13, S1–S3).
-- FR-9 (own abandoned entries after an account switch, OI-65): after the user accepted an account-log resolution on
-  this device (FR-5), a sync of an org or vault log that stops under FR-6 checks the copy once more: if the served
-  log, fetched from genesis, holds the copy up to `v − 1` and every entry of the copy from `v` on is signed only by
-  the own account at a signer position (SR-2) at which the own, switched account log holds another entry (a position
-  of the abandoned branch: these entries no longer validate; a position beyond the own log's head is not enough, it
-  may be a newer own position not synced yet) and has a type that reduces nobody's rights (`anchor`,
+- FR-9 (abandoned entries after an account switch, OI-65, OI-189): after the user accepted an account-log resolution
+  on this device (FR-5) or moved the pin of another account (FR-12), a sync of an org or vault log that stops under
+  FR-6 checks the copy once more: if the served log, fetched from genesis, holds the copy up to `v − 1` and every
+  entry of the copy from `v` on is signed only by one switched account (the own, or an account whose pin the user
+  moved) at a signer position (SR-2) at which that account's switched log holds another entry (a position of the
+  abandoned branch: these entries no longer validate; a position beyond the switched log's head is not enough, it
+  may be a newer position not synced yet) and has a type that reduces nobody's rights (`anchor`,
   `rotate` or `grant` in vault logs, `anchor` or `add-member` in org logs), the client sets the mark and the copy back
   to `v − 1` without a `resolve-fork` and validates the served log from there as usual (FR-2). These are the
   re-anchorings of A's rotations (AN-2) and what the user added on A before the fork showed; the server cannot make
-  such entries (they carry the own signature) and cannot make the client drop any other: an entry of another
-  account would be dropped without that account's decision (M13, S4), a dropped `revoke` would undo the user's own
-  removal. Such a suffix stays stopped (FR-6); the user then resolves the log under FR-7 from this device, which
+  such entries (they carry the switched account's signature) and cannot make the client drop any other: an entry of
+  an account that did not switch would be dropped without that account's decision (M13, S4), a dropped `revoke`
+  would undo a removal. For another account the decision is its resolution, which FR-12 checked and the user
+  accepted. Such a suffix stays stopped (FR-6); the user then resolves the log under FR-7 from this device, which
   holds A, and carries the reduction over. The drops are reported (`sync.Engine.Dropped`; the CLI prints them after
-  `symbolon fork accept`).
+  `symbolon fork accept` and `symbolon contact fork accept`).
 - FR-10 (heads after a switch): head chains have no resolution entry. When a vault log switches (FR-8, FR-9), and
-  at an account switch whose abandoned entry is at seq `g` for every vault whose head state records an own author
-  position (07 CS-9 `authors`) with seq `≥ g` (heads the device wrote on the abandoned branch, on which it was until
-  then), the client drops the vault's head state, its in-memory copy and its keys and accepts the served head chain like a client that never saw
+  at an account switch whose abandoned entry is at seq `g` for every vault whose head state records an author
+  position of that account (07 CS-9 `authors`) with seq `≥ g` (heads written on the abandoned branch: by the device
+  itself, which was on it until then, or, at a pin move of FR-12, by the other account), the client drops the vault's head state, its in-memory copy and its keys and accepts the served head chain like a client that never saw
   the vault (07 §8): until the gossip of its own devices (07 XC-2) shows a higher head, the server can serve an older
   head chain of that vault (the freshness limit G7). A head-chain fork without a log switch stays a hard stop
   (HD-2).
@@ -197,8 +199,36 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   branch that the server keeps in its single copy of a shared log (instead of dropping them with that branch) stop
   every member that validates the account's accepted branch; no client can remove them, only the operator (the log
   is then a rollback for clients that saw them, which FR-8 and FR-9 handle; OI-188). A fork of another member's
-  account log (after that member accepted a resolution) stops the pin of that account (PN-3, FR-2) and is not
-  resolved here (OI-189).
+  account log stops the pin of that account (FR-2) until the user moves it (FR-12).
+- FR-12 (fork of a pinned account's log, OI-189): a client keeps a copy of the log of every account it pinned (02
+  PN-1), the last entries up to the pin's position `seen` (07 CS-16). A served log of a pinned account that does not
+  hold `seen` (a fork, or a log that ends below it) stops the pin (FR-2): no signature of that account validates and
+  no key material goes to it, so the vaults and orgs that need its log stop as well. A client never moves a pin on its
+  own: no sync, no vault or org operation and no key gate (20 TL-8) does. Only the user, on this device, moves the pin
+  to the served branch B (`sync.Engine.AcceptPeerResolution`), after the client showed both entries at the first
+  differing seq `f` with their signing authorities (resolved on A), the heads of both branches, the `resolve-fork`
+  with its signer and the safety number of the account (01 §11), and asked the user to confirm with the contact in
+  person or by a call that the contact resolved a fork of its account (the contact's client shows its switch:
+  `symbolon fork`). The pinned branch A is the served entries before `f` followed by the copy from `f` on, replayed
+  from genesis (LV, AL); it ends at `seen`. B is accepted only if it replays from genesis and every condition of FR-5
+  holds with A as the client's own branch (`logs.AccountLog.Resolve`: the `resolve-fork` abandons exactly A's entry
+  at `f`, its signer is a recovery authority active at A's head and after `f − 1`, no entry of B from `f` on is
+  signed by an authority A lists as removed, removals of authorities active at A's head are signed by one, and A's
+  removals are carried over); otherwise the pin is unchanged and the user is not asked (`logs.ErrFork`). On
+  acceptance the client moves `seen` and the copy to B's head, records the switch (07 `switches`, with the account's
+  log), keeps the pin's state (the genesis kid, and with it the safety number, is unchanged: B is authenticated from
+  the pinned genesis like any rotation, PN-2), drops the head states that FR-10 names, lets FR-9 drop the account's
+  abandoned entries from org and vault logs, and acknowledges the account's conflicts in its transparency view in the
+  same step (20 TL-7a). Limits: A is what this client validated, up to `seen`; entries of A it never saw cannot be
+  compared, so a resolution by an authority that the account removed after `seen` passes the check (the freshness
+  limit G7: the server could as well have served such an authority's entries as an extension of `seen`, which FR-2
+  accepts without a question; the out-of-band question to the contact covers both). Unlike the account's own
+  devices, a co-member keeps no distrust list: an authority A removed that a later entry of B adds again (AL-2, signed
+  by an authority active on B) is accepted like any addition. A fork before the copy's first entry or a pin without a
+  copy (a state written before the copies existed, or a copy shortened by `MaxLogCopies`) cannot be compared
+  (`sync.ErrNoCopy`) and stays stopped; the only way forward then is the explicit re-pin of PN-3 (`symbolon contact
+  verify --accept-change`, `sync.Engine.AcceptKeyChange`), which takes the served log from genesis after the user
+  typed the safety number, without comparing it with A: a user decision, never a sync.
 
 ## 4. Account log
 

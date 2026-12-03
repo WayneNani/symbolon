@@ -6,9 +6,10 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
-// Copies of org and vault logs (07 CS-16, 03 FR-6): the client state keeps, per org and vault log with a mark, the
-// last validated entries up to the mark, so that a fork can be shown and compared with a resolution (FR-8) and the
-// own abandoned entries can be told apart after an account switch (FR-9).
+// Copies of org, vault and pinned account logs (07 CS-16, 03 FR-6, FR-12): the client state keeps, per org and vault
+// log with a mark and per pinned account (its mark is the pin's seen position), the last validated entries up to the
+// mark, so that a fork can be shown and compared with a resolution (FR-8, FR-12) and the abandoned entries can be
+// told apart after a switch (FR-9).
 const (
 	// CopyTail is the number of last entries kept per log.
 	CopyTail = 64
@@ -20,7 +21,8 @@ const (
 // logCopyLimit is MaxLogCopies; tests lower it to reach the bound without megabytes of entries.
 var logCopyLimit = MaxLogCopies
 
-// LogCopy is the copy of one org or vault log in the client state: its last entries up to the mark, encoded.
+// LogCopy is the copy of one org, vault or pinned account log in the client state: its last entries up to the mark,
+// encoded.
 type LogCopy struct {
 	Log     logs.LogID `cbor:"log"`
 	Entries [][]byte   `cbor:"entries"`
@@ -78,8 +80,13 @@ func copyOf(w *ClientState, id logs.LogID) []*logs.Entry {
 	return out
 }
 
-// markOf returns the high-water mark of an org or vault log (zero if there is none).
+// markOf returns the high-water mark of an org or vault log, or the seen position of a pinned account (zero if there
+// is none).
 func markOf(w *ClientState, id logs.LogID) LogRef {
+	if id.Kind == logs.KindAccount {
+		p, _ := lookup(w.Peers, id.ID[:], pinKey)
+		return p.Seen
+	}
 	list := w.Logs.Vaults
 	if id.Kind == logs.KindOrg {
 		list = w.Logs.Orgs
@@ -98,7 +105,7 @@ func setMark(w *ClientState, id logs.LogID, ref LogRef) {
 }
 
 // keepCopies removes every copy that does not end at its log's mark: a mark raised by a handover or gossip (HO-1,
-// XC-2) without entries. Called before each state write, so that a stored copy always ends at its mark (CS-16).
+// XC-2, a pin merged by HO-2) without entries. Called before each state write, so that a stored copy always ends at its mark (CS-16).
 func keepCopies(w *ClientState) {
 	w.Copies = slices.DeleteFunc(w.Copies, func(c LogCopy) bool {
 		last, _ := logs.Decode(c.Entries[len(c.Entries)-1]) // written by setCopy or checked by checkCopies
@@ -107,7 +114,7 @@ func keepCopies(w *ClientState) {
 }
 
 // checkCopies validates the copies of a decoded state (CS-16): sorted by kind and id, each log once, of an org or
-// vault log with a mark; entries that decode, belong to the log, have consecutive seqs, chain (prev = hash of the
+// vault log with a mark or of a pinned account (ending at the pin's seen position); entries that decode, belong to the log, have consecutive seqs, chain (prev = hash of the
 // entry before) and end at the mark; at most CopyTail entries per log and logCopyLimit bytes together.
 func checkCopies(s *ClientState) error {
 	if !ascending(s.Copies, copyKey) {
@@ -125,7 +132,7 @@ func checkCopies(s *ClientState) error {
 }
 
 func checkCopy(s *ClientState, c LogCopy) error {
-	if !oneOf(string(c.Log.Kind), string(logs.KindOrg), string(logs.KindVault)) {
+	if !oneOf(string(c.Log.Kind), string(logs.KindAccount), string(logs.KindOrg), string(logs.KindVault)) {
 		return ErrState
 	}
 	if len(c.Entries) == 0 {

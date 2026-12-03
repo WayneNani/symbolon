@@ -168,16 +168,20 @@ func (x *device) printSafety(name string, pin sync.Pin) {
 	fmt.Fprintf(x.e.stdout, "%s (%s), pin %s\n  safety number: %s\n", name, shortID(pin.Account.Account), pin.State, sn)
 }
 
-// cmdContact manages contacts: add <handle>, verify <name> <safety number>, list.
+// contactUsage is the usage of 'symbolon contact'.
+const contactUsage = "contact add <handle> | verify <name> <safety number> | list | fork <name> [show | accept]"
+
+// cmdContact manages contacts: add <handle>, verify <name> <safety number>, list, fork <name> [show | accept].
 func cmdContact(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "contact", "add <handle> | verify [--accept-change] <name> <safety number> | list")
+	fs := flags(e, "contact", "add <handle> | verify [--accept-change] <name> <safety number> | list | "+
+		"fork <name> [show | accept]")
 	accept := fs.Bool("accept-change", false, "accept a changed key after comparing the new safety number")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) == 0 {
-		return usageErr("contact add <handle> | verify <name> <safety number> | list")
+		return usageErr("%s", contactUsage)
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
@@ -190,8 +194,14 @@ func cmdContact(ctx context.Context, e *env, args []string) error {
 		return x.contactVerify(ctx, pos[1], strings.Join(pos[2:], " "), *accept)
 	case pos[0] == "list" && len(pos) == 1:
 		return x.contactList()
+	case pos[0] == "fork" && len(pos) == 2:
+		return x.contactForkShow(ctx, pos[1])
+	case pos[0] == "fork" && len(pos) == 3 && pos[2] == "show":
+		return x.contactForkShow(ctx, pos[1])
+	case pos[0] == "fork" && len(pos) == 3 && pos[2] == "accept":
+		return x.contactForkAccept(ctx, pos[1])
 	}
-	return usageErr("contact add <handle> | verify <name> <safety number> | list")
+	return usageErr("%s", contactUsage)
 }
 
 // contactAdd validates an account's log (the server lets only accounts that share a vault or an org read each

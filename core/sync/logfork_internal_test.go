@@ -186,7 +186,7 @@ func TestDropAbandonedHeads(t *testing.T) {
 		{Vault: v1, Authors: []items.AuthorSeq{{Account: items.ID(other), Seq: 9}, {Account: items.ID(own), Seq: 4}}},
 		{Vault: v2, Authors: []items.AuthorSeq{{Account: items.ID(own), Seq: 5}}},
 	}
-	e.dropAbandonedHeads(w, 5)
+	e.dropAbandonedHeads(w, own, 5)
 	if len(w.Heads) != 1 || w.Heads[0].Vault != v1 {
 		t.Fatalf("heads %+v", w.Heads)
 	}
@@ -263,10 +263,11 @@ func TestLogCopies(t *testing.T) {
 	gap := *short[2]
 	gap.Seq = 5
 	other := craft(t, logs.LogID{Kind: logs.KindOrg, ID: ID{7}}, nil, ID{1}, 0, "a")
-	acctLog := craft(t, logs.LogID{Kind: logs.KindAccount, ID: ID{6}}, nil, ID{1}, 0, "a")
+	acctID := logs.LogID{Kind: logs.KindAccount, ID: ID{6}}
+	acctLog := craft(t, acctID, nil, ID{1}, 0, "a", "b")
+	unknown := logs.LogID{Kind: "unknown", ID: ID{6}}
 	repeat := *short[2]
 	repeat.Seq = 1
-	acctID := logs.LogID{Kind: logs.KindAccount, ID: ID{6}}
 	// bad returns a state whose only copy (of log id, with the mark at its last entry) has entries es.
 	bad := func(id logs.LogID, es []*logs.Entry) *ClientState {
 		c := &ClientState{Copies: []LogCopy{{Log: id, Entries: encodeAll(es)}}}
@@ -283,7 +284,8 @@ func TestLogCopies(t *testing.T) {
 			c.Copies[0], c.Copies[1] = c.Copies[1], c.Copies[0]
 			return c
 		}(),
-		"kind":        bad(acctID, acctLog),
+		"kind":        bad(unknown, craft(t, unknown, nil, ID{1}, 0, "a")),
+		"unpinned":    bad(acctID, acctLog),
 		"empty":       {Copies: []LogCopy{{Log: oid}}},
 		"too long":    bad(vid, long[1:]),
 		"undecodable": {Copies: []LogCopy{{Log: oid, Entries: [][]byte{{0xff}}}}},
@@ -298,6 +300,16 @@ func TestLogCopies(t *testing.T) {
 		if err := checkCopies(c); !errors.Is(err, ErrState) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// The copy of a pinned account's log ends at the pin's seen position (03 FR-12).
+	pinned := &ClientState{Peers: []Pin{{Account: logs.AccountRef{Account: acctID.ID}, State: PinSeen,
+		Seen: acctLog[1].Ref()}}, Copies: []LogCopy{{Log: acctID, Entries: encodeAll(acctLog)}}}
+	if err := checkCopies(pinned); err != nil {
+		t.Fatalf("a pinned account's copy: %v", err)
+	}
+	pinned.Peers[0].Seen = acctLog[0].Ref()
+	if err := checkCopies(pinned); !errors.Is(err, ErrState) {
+		t.Fatalf("a copy beyond the pin: %v", err)
 	}
 	st := &ClientState{V: stateVersion, Joined: JoinedGenesis, Status: StatusConfirmed,
 		Copies: []LogCopy{{Log: oid, Entries: encodeAll(short)}}}
@@ -388,5 +400,42 @@ func TestOpenReleaseErrors(t *testing.T) {
 	if _, err := e.openRelease(context.Background(), nil, req, p, EmergencyRelease{Index: 1}); !errors.Is(err,
 		emergency.ErrEnvelope) {
 		t.Fatal(err)
+	}
+}
+
+// TestSwitchedLogs (03 FR-9, FR-12): the own log after an own switch, the current log of a moved pin, nothing for a
+// vault or org switch or a pinned account whose log cannot be fetched.
+func TestSwitchedLogs(t *testing.T) {
+	ol, peer, broken := ownLog(t), ownLog(t), ownLog(t)
+	pid, bid := accountLog(peer.Account()), accountLog(broken.Account())
+	vid := logs.LogID{Kind: logs.KindVault, ID: ID{5}}
+	s := &logStub{logs: map[logs.LogID][][]byte{pid: encodeAll(peer.Entries()), bid: encodeAll(peer.Entries())}}
+	e, w := stubEngine(t, ol, s)
+	w.Switches = []Switch{{Log: &vid}, {Log: &pid}, {Log: &bid}}
+	got := e.switchedLogs(w)
+	if len(got) != 1 || got[peer.Account()] == nil {
+		t.Fatalf("switched %v", got)
+	}
+	w.Switches = append(w.Switches, Switch{})
+	if got := e.switchedLogs(w); len(got) != 2 || got[ol.Account()] != ol {
+		t.Fatalf("with the own switch %v", got)
+	}
+}
+
+// TestNewestSwitch (20 TL-7a): the newest switch of a log, the own account log being nil.
+func TestNewestSwitch(t *testing.T) {
+	a, b := accountLog(ID{1}), accountLog(ID{2})
+	sws := []Switch{{Log: &a, At: 1}, {At: 2}, {Log: &b, At: 3}, {Log: &a, At: 4}}
+	for _, c := range []struct {
+		log *logs.LogID
+		at  uint64
+	}{{&a, 4}, {nil, 2}, {&b, 3}} {
+		if sw, ok := newestSwitch(sws, c.log); !ok || sw.At != c.at {
+			t.Fatalf("%v: %+v %v", c.log, sw, ok)
+		}
+	}
+	other := accountLog(ID{3})
+	if _, ok := newestSwitch(sws[:3], &other); ok {
+		t.Fatal("found a switch of another log")
 	}
 }

@@ -326,6 +326,10 @@ A stolen code is a full authority: it can add a device and remove all others. Th
 5. Clients on the abandoned branch never switch on sync: they stop (FR-4), show both entries, and switch only when
    their user accepts the resolution on that device and the conditions of FR-5 hold against their own copy (a
    resolution signed by an authority removed on their branch, or carrying entries of such an authority, is refused).
+   Clients of other accounts that pinned the account on the abandoned branch stop its pin (FR-2) and move it only
+   when their user accepts the resolution under the same conditions against their copy of the pinned branch, after
+   asking the account's user out of band (03 FR-12; CLI `symbolon contact fork <name> [accept]`, desktop: view
+   „Kontakte“).
 
 Writing a resolution (OI-66, `sync.Engine.PrepareResolution`, `sync.Engine.PublishResolution`, `symbolon fork
 resolve`): the kept branch is always the one the server serves, because the server appends only to its head. A

@@ -268,7 +268,9 @@ Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
   (safety number or QR compared, 01 §11). Pins live in client state (07) and, for durability,
   as items in the personal vault.
 - PN-2: identity rotations of a pinned account are authenticated by its account log from the pinned genesis; they do
-  not reset the pin. The UI notifies about them (G4) without asking for re-verification.
+  not reset the pin. The UI notifies about them (G4) without asking for re-verification. A fork of a pinned
+  account's log stops the pin (03 FR-2); only the user moves it to a branch that resolves the fork (03 FR-12, OI-189),
+  never a sync.
 - PN-3: a different genesis kid for an already pinned account id is a key change: sharing to that account stops and the
   UI shows a key-change warning (`crypto.ErrKeyChanged`).
 - PN-4: organisations are pinned by `OrgRef`; the org owner's account and every admin whose signature authorises a

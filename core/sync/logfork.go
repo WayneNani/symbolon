@@ -37,8 +37,8 @@ type LogFork struct {
 	Carry      []logs.Carried
 }
 
-// LogDrop records own entries of an abandoned account branch that a sync dropped from a log copy (FR-9): the log,
-// the first dropped seq and the number of entries.
+// LogDrop records entries of an abandoned account branch (the own, or a pinned account's after FR-12) that a sync
+// dropped from a log copy (FR-9): the log, the first dropped seq and the number of entries.
 type LogDrop struct {
 	Log     logs.LogID
 	From    uint64
@@ -345,16 +345,26 @@ func (e *Engine) publish(ctx context.Context, entries []*logs.Entry, fs []Follow
 	return e.complete(ctx, fs)
 }
 
-// ---- FR-9: own entries of an abandoned account branch ----
+// ---- FR-9: entries of an abandoned account branch ----
 
-// accountSwitched reports whether the user accepted an account-log resolution on this holder (FR-5).
-func accountSwitched(w *ClientState) bool {
+// switchedLogs returns the account logs whose switch the user accepted on this holder, by account: the own account
+// log after FR-5, and the current log of every pinned account whose pin the user moved (FR-12; one whose log cannot
+// be fetched now is left out, its entries then stay).
+func (e *Engine) switchedLogs(w *ClientState) map[ID]*logs.AccountLog {
+	out := map[ID]*logs.AccountLog{}
 	for _, s := range w.Switches {
 		if s.Log == nil {
-			return true
+			out[e.ownAccount()] = e.cfg.Account.Log()
+			continue
+		}
+		if s.Log.Kind != logs.KindAccount {
+			continue
+		}
+		if l, err := e.peer(s.Log.ID); err == nil {
+			out[s.Log.ID] = l
 		}
 	}
-	return false
+	return out
 }
 
 // stopped reports whether err stops a log under FR-6 (a fork or a rollback against the mark).
@@ -365,13 +375,15 @@ func stopped(err error) bool {
 	return errors.Is(err, ErrRollback)
 }
 
-// dropOwn applies FR-9 to a log whose served copy does not hold the mark: after an accepted account switch, the
-// suffix of the copy that the served log does not hold is dropped when every entry of it is an own entry at a
-// position of the abandoned account branch that reduces nobody's rights (logs.DroppableOwn). The mark goes back to
-// the entry before the suffix, the copy is cut there, the in-memory copy is dropped (a vault's head state and keys
-// too, FR-10) and the drop is reported (Dropped). It returns whether it dropped.
+// dropOwn applies FR-9 to a log whose served copy does not hold the mark: after an accepted switch of the own account
+// log (FR-5) or of a pinned account's (FR-12), the suffix of the copy that the served log does not hold is dropped
+// when every entry of it is an entry of such an account at a position of its abandoned branch that reduces nobody's
+// rights (logs.DroppableAbandoned). The mark goes back to the entry before the suffix, the copy is cut there, the
+// in-memory copy is dropped (a vault's head state and keys too, FR-10) and the drop is reported (Dropped). It
+// returns whether it dropped.
 func (e *Engine) dropOwn(ctx context.Context, w *ClientState, id logs.LogID) (bool, error) {
-	if !accountSwitched(w) {
+	switched := e.switchedLogs(w)
+	if len(switched) == 0 {
 		return false, nil
 	}
 	copied := copyOf(w, id) // without a copy (nil) there is no divergence below
@@ -388,7 +400,7 @@ func (e *Engine) dropOwn(ctx context.Context, w *ClientState, id logs.LogID) (bo
 	}
 	cut := v - copied[0].Seq
 	suffix := copied[cut:]
-	if !logs.DroppableOwn(suffix, e.cfg.Account.Log()) {
+	if !logs.DroppableAbandoned(suffix, func(a ID) (*logs.AccountLog, bool) { l, ok := switched[a]; return l, ok }) {
 		return false, nil
 	}
 	setMark(w, id, served[v-1].Ref())
@@ -402,17 +414,16 @@ func (e *Engine) dropOwn(ctx context.Context, w *ClientState, id logs.LogID) (bo
 	return true, nil
 }
 
-// Dropped returns the own entries of abandoned account branches that syncs of this engine dropped (FR-9), in order.
+// Dropped returns the entries of abandoned account branches that syncs of this engine dropped (FR-9), in order.
 func (e *Engine) Dropped() []LogDrop { return slices.Clone(e.dropped) }
 
-// dropAbandonedHeads drops, at an account switch whose abandoned entry is at seq g, the head state of every vault
-// whose accepted chain has an own author position at seq ≥ g (FR-10): those heads were written on the abandoned
-// branch (the device was on it until now) and no longer validate.
-func (e *Engine) dropAbandonedHeads(w *ClientState, g uint64) {
-	own := e.ownAccount()
+// dropAbandonedHeads drops, at a switch of an account log whose abandoned entry is at seq g (the own, FR-5, or a
+// pinned account's, FR-12), the head state of every vault whose accepted chain has an author position of that
+// account at seq ≥ g (FR-10): those heads were written on the abandoned branch and no longer validate.
+func (e *Engine) dropAbandonedHeads(w *ClientState, account ID, g uint64) {
 	for _, h := range slices.Clone(w.Heads) {
 		for _, a := range h.Authors {
-			if ID(a.Account) != own {
+			if ID(a.Account) != account {
 				continue
 			}
 			if a.Seq >= g {

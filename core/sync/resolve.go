@@ -231,7 +231,7 @@ func Recovers(st *ClientState, rf *logs.Entry) bool {
 // positions become the marks (keepPositions, OI-271) and own entries of the abandoned branch at the end of the
 // personal vault log are dropped (FR-9). Other logs follow at their next sync.
 func (e *Engine) switchOwn(ctx context.Context, w *ClientState, abandoned, resolve LogRef) error {
-	e.dropAbandonedHeads(w, abandoned.Seq)
+	e.dropAbandonedHeads(w, e.ownAccount(), abandoned.Seq)
 	sw := Switch{Abandoned: abandoned, Resolve: resolve, At: e.now()}
 	if k := w.Kept; k != nil && k.Abandoned == abandoned {
 		sw.Heads = k.Heads

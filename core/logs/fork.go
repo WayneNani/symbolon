@@ -396,17 +396,18 @@ func (o *OrgLog) effect(e *Entry, roles map[ID]int) uint64 {
 	return 0
 }
 
-// DroppableOwn reports whether the entries of a copy's suffix may be dropped after an account switch (FR-9, OI-65):
-// each is signed only by the own account (the account of own) at a signer position where own holds another entry
-// (a position of an abandoned branch, which no longer validates: SR-2, ErrFork) and has a type that reduces nobody's
-// rights (vault logs: anchor, rotate, grant; org logs: anchor, add-member). A position beyond own's head is not
-// enough: it may be a newer position own has not synced yet. An empty suffix is not droppable.
-func DroppableOwn(suffix []*Entry, own *AccountLog) bool {
+// DroppableAbandoned reports whether the entries of a copy's suffix may be dropped after a switch of account logs
+// (FR-9, OI-65, OI-189): each is signed only by one account whose switched log switched returns (the own account
+// after FR-5, a pinned account after FR-12) at a signer position where that log holds another entry (a position of
+// an abandoned branch, which no longer validates: SR-2, ErrFork) and has a type that reduces nobody's rights (vault
+// logs: anchor, rotate, grant; org logs: anchor, add-member). A position beyond the switched log's head is not
+// enough: it may be a newer position not synced yet. An empty suffix is not droppable.
+func DroppableAbandoned(suffix []*Entry, switched func(ID) (*AccountLog, bool)) bool {
 	if len(suffix) == 0 {
 		return false
 	}
 	for _, e := range suffix {
-		if !ownAbandoned(e, own) {
+		if !abandonedBy(e, switched) {
 			return false
 		}
 		if !droppableTypes[e.Log.Kind][e.Type] {
@@ -416,16 +417,18 @@ func DroppableOwn(suffix []*Entry, own *AccountLog) bool {
 	return true
 }
 
-// ownAbandoned reports whether e is signed only by own's account at a position where own holds another entry.
-func ownAbandoned(e *Entry, own *AccountLog) bool {
+// abandonedBy reports whether e is signed only by one account whose switched log holds another entry at the
+// signer position.
+func abandonedBy(e *Entry, switched func(ID) (*AccountLog, bool)) bool {
 	if len(e.Signers) != 1 {
 		return false
 	}
 	s := e.Signers[0]
-	if s.Account != own.Account() {
+	l, ok := switched(s.Account)
+	if !ok {
 		return false
 	}
-	return errors.Is(own.Contains(s.Ref), ErrFork)
+	return errors.Is(l.Contains(s.Ref), ErrFork)
 }
 
 // droppableTypes are the entry types FR-9 may drop, per log kind.

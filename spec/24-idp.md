@@ -14,7 +14,8 @@ a log validation rule, so the models M1–M14 are unaffected.
 
 ## 1. Trust boundary
 
-- IP-1 (what the IdP gets and gives): during a login the IdP receives the client id, a loopback redirect URI, the
+- IP-1 (what the IdP gets and gives): during a login the IdP receives the client id, a redirect URI (loopback, or
+  the Android app's claimed one, IP-8b), the
   scope, a random `state`, a PKCE challenge and the `nonce` of IP-6 (a hash of a short-lived session public key,
   not linkable to the account by the IdP). It returns an ID token. The ID token and everything derived from it are
   used **only** to decide whether a session may use the org's vaults: never as key material, never to create an
@@ -88,9 +89,26 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
   the wait cancels it and discards the token. After its own check the app presents the token in its current server
   session (IP-9), sets the server's mirror when the account is an owner or admin of the org (IP-15), records the login
   (IP-17), syncs and links the org vaults it administers. Without a recorded login, with a local session (07 CS-18)
-  or with anything missing it refuses as before. The web view never sees the URL, the code or the token. The Android
-  app (custom tabs with a claimed `https` redirect) is not implemented yet (OI-250); until then it refuses the vaults
-  of an org with `idp` (IP-17, fail closed).
+  or with anything missing it refuses as before. The web view never sees the URL, the code or the token.
+- IP-8b (Android, OI-250): the same flow with a claimed `https` redirect (RFC 8252 §7.2) instead of the loopback
+  listener, which another app on the phone could bind. `redirect_uri = https://<link host>/idp-callback`; the link
+  host is fixed by the app build (the official build: `symbolon.tools`; an own build: its RP-ID host, 02 RI-6) and
+  its `assetlinks.json` names the app with `delegate_permission/common.handle_all_urls`, which Android verifies
+  (`autoVerify`). The org's IdP client must allow this redirect URI next to the loopback one. The redirect URI is
+  an `https` URL of at most 255 bytes with a host and a path other than `/`, without user info, query or fragment
+  (`oidc.CheckRedirect`). The authorization URL opens in a Custom Tab or the default browser, never in a web view.
+  Android hands the redirect to the app as an intent; any app can send it such an intent, so the core checks the
+  callback (`oidc.ParseCallback`): at most 8 KiB of printable ASCII, exactly the redirect URI followed by `?` and a
+  query, no fragment, a query that parses strictly, `state` exactly once and equal to the waiting login's
+  (constant time) — checked first, so that a callback without the state can neither end nor complete the login and
+  leaves it waiting —, then `error` ends the login and otherwise `code` exactly once and not empty. One login waits
+  at a time: a new start replaces it, and it ends after 5 minutes, with a lock and with a cancel; a callback is
+  taken once. Token request, check (IP-8, IP-10), presentation (IP-9), mirror (IP-15), record (IP-17), sync and the
+  links of the org vaults are those of IP-8a, the network steps outside the app's lock. If Android does not hand the
+  redirect to the app (an unverified association), the browser opens the link host, which serves no page (RI-6):
+  the login fails closed; the code that reached the host is useless without the PKCE verifier, which never leaves
+  the app, and the token's nonce binds the app's server session (IP-6). Every error path leaves the org's vaults
+  refused (IP-17).
 
 ## 4. Assertion at the server
 
@@ -235,6 +253,7 @@ IP-12), discovery and token responses (IP-5, IP-7), PKCE and the authorization U
 (IP-4, policy level 3). `core/sync`: the client state record and the check (IP-17). `server/`: migrations 00025
 (mirror, links, records, subjects, gated role functions; RLS and FORCE) and 00026 (monotonic `policy_seq`, gated TK
 envelope reads), `IdPService`, the issuer file (IP-13),
-`symbolon-admin idp-clear`. `internal/idpflow`: the loopback flow (IP-5…IP-8). `internal/directory`: the SCIM client
+`symbolon-admin idp-clear`. `internal/idpflow`: the loopback flow (IP-5…IP-8) and the flow with a claimed redirect
+(`Begin`, `Code`, `Finish`, IP-8b); `core/oidc` checks the redirect URI and the callback. `internal/directory`: the SCIM client
 and the list source (DS-3, DS-4). CLI: `symbolon org idp login|status|reset`, `symbolon org directory`, the policy
 key in `org propose <org> policy idp=…`.

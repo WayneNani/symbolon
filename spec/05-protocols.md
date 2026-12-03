@@ -215,6 +215,21 @@ New device N                                             Existing device E (unlo
   with its own authority (registered by E before E completed the pairing, PR-5; SV-2) and fetches the account log
   for PR-3 through that session — `sync.FinishPairingAs`. Before E's approval N's sign-in fails (the authority is not
   registered). `sync.FinishPairing` runs both steps over one transport (in-memory servers).
+- PR-9 (QR code, konzept 5.2, OI-89): N may show its code also as a QR code. The payload is `SYMBOLON:PAIR:`
+  followed by the code exactly as shown (28 symbols of the alphabet of 01 §10 in 7 groups of 4 joined by `-`): 48
+  characters of the QR alphanumeric set. E accepts a scanned payload only in exactly this form (no lower case, no
+  CD-1 mapping, no other separators or characters) and then checks the checksum (CD-3, CD-4); anything else is
+  refused before any request (`account.PairingCodeFromQR`). The prefix keeps codes of the same format apart: a QR code
+  of a recovery or confirmation code is never taken as a pairing code. The QR code is the same secret as the code
+  (PR-6): it is shown only on N's screen (on Android with `FLAG_SECURE`), and E scans it with its own camera inside
+  the app, never through another app (a third-party scanner would see the code).
+- PR-10 (two steps in the apps, OI-89): an app approves a pairing in two calls. The first fetches U for the typed or
+  scanned code and verifies it (PR-1, which also uses the code on E, PR-5) and shows N's name (control and
+  bidirectional formatting characters made visible) and key storage; the verified request is kept in the unlocked
+  session only. The second appends the `add-authority` for exactly that request, after the user confirmed it and
+  only if the app names the authority id it showed; nothing is fetched again in between, so the server cannot swap
+  in another device. A lock, a decline, a mismatch or a new code discards the request (`sync.Engine.ReceivePairing`,
+  `CompletePairing`; `vaultapp.Mobile`).
 
 ### 3.1 Head confirmation of a device that joined without pairing (formal finding F1)
 

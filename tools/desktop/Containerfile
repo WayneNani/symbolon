@@ -5,9 +5,16 @@
 #
 #   make desktop        (PODMAN="distrobox-host-exec podman" inside a distrobox)
 #
-# The context is the repository root, filtered by tools/desktop/desktop.dockerignore (podman build --ignorefile).
-# The binary is linked against the distribution's GTK and WebKitGTK (dynamic); its Go part is built with
-# -trimpath, without VCS stamping and with an empty build id, so it does not depend on the build directory.
+# The context is the repository root, filtered by tools/desktop/Containerfile.dockerignore (podman: --ignorefile;
+# docker buildx finds it next to the Containerfile). The binary is linked against the distribution's GTK and
+# WebKitGTK (dynamic); its Go part is built with -trimpath, without VCS stamping and with an empty build id, so it
+# does not depend on the build directory.
+#
+# Reproducible (OI-160): the release workflow builds it twice on separate runners and compares the binaries, the
+# owner rebuilds it with podman (scripts/release-verify.sh). The Debian packages (compiler, GTK and WebKitGTK
+# headers) come from snapshot.debian.org at the date of the pinned base image, which its sources file names, so a
+# later rebuild gets the same packages; a new base image digest moves the snapshot with it. apt still checks the
+# Release signatures against the image's keyring.
 
 # debian:13 (trixie), multi-arch index digest
 FROM docker.io/library/debian:13@sha256:0d01188e8dd0ac63bf155900fad49279131a876a1ea7fac917c62e87ccb2732d AS build
@@ -17,7 +24,13 @@ ARG GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
 ARG NODE_VERSION=24.22.2
 ARG NODE_SHA256=48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75
 
-RUN apt-get update \
+# The snapshot URIs stand as comments above the live URIs in debian.sources; use them instead. The snapshot's
+# Release files are past their Valid-Until date by design.
+RUN sed -i -e '/^URIs: /d' -e 's|^# \(http://snapshot\.debian\.org/archive/[a-z-]*/[0-9]\{8\}T[0-9]\{6\}Z\)$|URIs: \1|' \
+      /etc/apt/sources.list.d/debian.sources \
+ && test "$(grep -c '^URIs: http://snapshot\.debian\.org/' /etc/apt/sources.list.d/debian.sources)" -eq 2 \
+ && printf 'Acquire::Check-Valid-Until "false";\nAcquire::Retries "5";\n' > /etc/apt/apt.conf.d/80snapshot \
+ && apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates curl xz-utils gcc libc6-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
       dbus-daemon dbus-x11 xvfb x11-utils \
@@ -46,11 +59,20 @@ RUN cd ui && npm run build:desktop \
  && rm -rf ../desktop/frontend/dist/assets ../desktop/frontend/dist/index.html \
  && cp -r dist-desktop/assets ../desktop/frontend/dist/ \
  && cp dist-desktop/desktop.html ../desktop/frontend/dist/index.html
-RUN cd desktop \
+# Release version and commit, checked and embedded as scripts/build-release.sh does; empty: "dev", no commit.
+ARG SYMBOLON_VERSION=
+ARG SYMBOLON_COMMIT=
+RUN case "$SYMBOLON_VERSION" in *[!0-9A-Za-z.-]*) echo "SYMBOLON_VERSION: only 0-9 A-Z a-z . -" >&2; exit 2 ;; esac \
+ && case "${#SYMBOLON_COMMIT}:$SYMBOLON_COMMIT" in 0: | 40:* | 64:*) ;; *) echo "SYMBOLON_COMMIT: a full hash" >&2; exit 2 ;; esac \
+ && case "$SYMBOLON_COMMIT" in *[!0-9a-f]*) echo "SYMBOLON_COMMIT: a full hash" >&2; exit 2 ;; esac \
+ && ldflags='-s -w -buildid=' \
+ && if [ -n "$SYMBOLON_VERSION" ]; then ldflags="$ldflags -X github.com/WayneNani/symbolon/internal/version.Version=$SYMBOLON_VERSION"; fi \
+ && if [ -n "$SYMBOLON_COMMIT" ]; then ldflags="$ldflags -X github.com/WayneNani/symbolon/internal/version.Commit=$SYMBOLON_COMMIT"; fi \
+ && cd desktop \
  && go vet -tags desktop,production,webkit2_41 ./... \
  && go test -count=1 ./... \
- && go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -tags desktop,production,webkit2_41 \
-      -o /out/symbolon-desktop . \
+ && go build -trimpath -buildvcs=false -ldflags "$ldflags" -tags desktop,production,webkit2_41 -o /out/symbolon-desktop . \
+ && test "$(/out/symbolon-desktop --version)" = "symbolon-desktop ${SYMBOLON_VERSION:-dev}" \
  && sha256sum /out/symbolon-desktop
 RUN tools/desktop/smoke.sh /out/symbolon-desktop
 

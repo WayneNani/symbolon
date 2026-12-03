@@ -217,14 +217,16 @@ extension:
 
 # Desktop app (AP 2.2, docs/desktop.md), Linux amd64: reproducible container build (tools/desktop/Containerfile:
 # debian 13 with GTK 3 and WebKitGTK 4.1, Go and Node pinned) that runs the desktop module's tests, builds the UI
-# bundle, embeds it and starts the binary headless (smoke test). The binary lands in $(DESKTOP_OUT).
+# bundle, embeds it and starts the binary headless (smoke test). The binary lands in $(DESKTOP_OUT). SYMBOLON_VERSION
+# and SYMBOLON_COMMIT (environment or make variables) are embedded as in release-binaries; unset: a "dev" build.
 # desktop-check vets and tests the desktop module directly (needs the GTK/WebKitGTK headers and dbus-daemon).
 DESKTOP_OUT  ?= out/desktop
 DESKTOP_TAGS := desktop,production,webkit2_41
 
 .PHONY: desktop desktop-check desktop-condcov
 desktop:
-	nice -n 10 $(PODMAN) build --jobs 1 --ignorefile tools/desktop/desktop.dockerignore -f tools/desktop/Containerfile \
+	nice -n 10 $(PODMAN) build --jobs 1 --ignorefile tools/desktop/Containerfile.dockerignore -f tools/desktop/Containerfile \
+	  --build-arg "SYMBOLON_VERSION=$(SYMBOLON_VERSION)" --build-arg "SYMBOLON_COMMIT=$(SYMBOLON_COMMIT)" \
 	  --target binaries --output type=local,dest=$(DESKTOP_OUT) .
 	@sha256sum $(DESKTOP_OUT)/symbolon-desktop
 

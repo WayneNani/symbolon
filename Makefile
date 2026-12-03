@@ -273,23 +273,21 @@ android-emulator-test:
 	nice -n 10 $(PODMAN) run --rm --security-opt label=disable --device /dev/kvm $(ANDROID_EMU_LIMITS) \
 	  -v $(CURDIR):/src -v symbolon-android-emu:/emu $(ANDROID_EMU_IMAGE) tools/android/emulator.sh test
 
-# Flatpak of the desktop app (AP 2.10, docs/release.md "Flatpak"): flatpak-builder in the image of
+# Flatpak of the desktop app (AP 2.10, docs/release.md "Flatpak"): packaging/flatpak/build.sh in the image of
 # flatpak/flatpak-github-actions (GNOME 50 SDK preinstalled, pinned by digest; --privileged because flatpak-builder
-# runs bubblewrap). The sources are mounted read-only; build state, repository and bundle land in $(FLATPAK_OUT).
+# runs bubblewrap). The sources are mounted read-only; repository, bundle and its file list land in $(FLATPAK_OUT).
+# SYMBOLON_VERSION and SYMBOLON_COMMIT as for make desktop; SOURCE_DATE_EPOCH defaults to the time of the HEAD commit.
 FLATPAK_IMAGE ?= ghcr.io/flathub-infra/flatpak-github-actions@sha256:f46f3abde0b52dea733a95958147b522fc70b2dfaa821ab26f6d51ff77f6068d
 FLATPAK_OUT   ?= out/flatpak
 
 .PHONY: flatpak
 flatpak:
 	@mkdir -p $(FLATPAK_OUT)
+	epoch="$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}"; \
 	nice -n 10 $(PODMAN) run --rm --privileged --security-opt label=disable -v $(CURDIR):/src:ro \
-	  -v $(CURDIR)/$(FLATPAK_OUT):/out $(FLATPAK_IMAGE) sh -euc '\
-	    flatpak-builder --disable-rofiles-fuse --force-clean --state-dir=/out/state --repo=/out/repo /out/build \
-	      /src/packaging/flatpak/tools.symbolon.Desktop.yml && \
-	    flatpak build-bundle /out/repo /out/symbolon-desktop.flatpak tools.symbolon.Desktop && \
-	    desktop-file-validate /src/packaging/flatpak/tools.symbolon.Desktop.desktop && \
-	    appstreamcli validate --no-net /src/packaging/flatpak/tools.symbolon.Desktop.metainfo.xml'
-	@sha256sum $(FLATPAK_OUT)/symbolon-desktop.flatpak
+	  -v $(abspath $(FLATPAK_OUT)):/out -e "SYMBOLON_VERSION=$(or $(SYMBOLON_VERSION),dev)" \
+	  -e "SYMBOLON_COMMIT=$(SYMBOLON_COMMIT)" -e "SOURCE_DATE_EPOCH=$$epoch" \
+	  $(FLATPAK_IMAGE) /src/packaging/flatpak/build.sh
 
 # Condition coverage (gobco, >= 95 %) of the desktop module's packages without GTK (the D-Bus adapters and the shell
 # headers). gobco copies the module into a temporary directory, so the relative replace of desktop/go.mod is

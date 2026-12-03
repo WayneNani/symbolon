@@ -1,6 +1,7 @@
 # Flatpak of the Symbolon desktop app (AP 2.10, spec/16 §7, docs/release.md "Flatpak"). Builds from the source tree
 # (two levels up) with Go and Node pinned by SHA-256 like tools/desktop/Containerfile, against the GNOME runtime
-# (GTK 3, WebKitGTK 4.1). Build: make flatpak (container with flatpak-builder) or
+# (GTK 3, WebKitGTK 4.1). Build: make flatpak (packaging/flatpak/build.sh in a container with flatpak-builder; the
+# release workflow builds it twice and compares the bundles, OI-162) or
 #   flatpak-builder --user --force-clean --repo=out/flatpak/repo out/flatpak/build packaging/flatpak/tools.symbolon.Desktop.yml
 #
 # Sandbox (least privilege): a window (Wayland, X11 only as fallback), GPU, the network (the Symbolon server), the
@@ -38,8 +39,10 @@ modules:
         GOPATH: /run/build/symbolon-desktop/gopath
         GOCACHE: /run/build/symbolon-desktop/gocache
         npm_config_cache: /run/build/symbolon-desktop/npm-cache
-        # Set to the release version (without "v") for a release build; "dev" builds never update themselves.
+        # packaging/flatpak/build.sh sets the release version (without "v") and the commit for a release build;
+        # "dev" builds never update themselves.
         SYMBOLON_VERSION: dev
+        SYMBOLON_COMMIT: ""
     sources:
       - type: archive
         url: https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
@@ -68,7 +71,8 @@ modules:
       - cd src && rm -rf desktop/frontend/dist/assets && cp -r ui/dist-desktop/assets desktop/frontend/dist/
         && cp ui/dist-desktop/desktop.html desktop/frontend/dist/index.html
       - export PATH="$PWD/go/bin:$PATH" && cd src/desktop && go build -trimpath -buildvcs=false
-        -ldflags "-s -w -buildid= -X github.com/WayneNani/symbolon/internal/version.Version=${SYMBOLON_VERSION}"
+        -ldflags "-s -w -buildid= -X github.com/WayneNani/symbolon/internal/version.Version=${SYMBOLON_VERSION}
+        -X github.com/WayneNani/symbolon/internal/version.Commit=${SYMBOLON_COMMIT}"
         -tags desktop,production,webkit2_41 -o /app/bin/symbolon-desktop .
       - install -Dm644 src/packaging/flatpak/tools.symbolon.Desktop.desktop /app/share/applications/tools.symbolon.Desktop.desktop
       - install -Dm644 src/packaging/flatpak/tools.symbolon.Desktop.metainfo.xml /app/share/metainfo/tools.symbolon.Desktop.metainfo.xml

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"github.com/WayneNani/symbolon/desktop/internal/shell"
 )
@@ -34,6 +35,17 @@ func symbolonAllowMessage(msg *C.char) C.int {
 	fmt.Fprintf(os.Stderr, "symbolon-desktop: blocked an IPC message of the webview (kind %q)\n", shell.Kind(m))
 	return 0
 }
+
+// guardReady is closed once the IPC filter is installed on the app's webview (spec/26 WV-3, OI-78). The bindings
+// wait for it (vaultapp.Config.Ready): the page gets no answer, and so no data that could carry injected script,
+// while a message could still reach the Wails runtime unfiltered.
+var (
+	guardReady = make(chan struct{})
+	readyOnce  sync.Once
+)
+
+//export symbolonGuardReady
+func symbolonGuardReady() { readyOnce.Do(func() { close(guardReady) }) }
 
 //export symbolonGuardFailed
 func symbolonGuardFailed() { guardFailed(os.Stderr, os.Exit) }

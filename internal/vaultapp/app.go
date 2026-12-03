@@ -89,6 +89,10 @@ type Config struct {
 	// IdP configures the IdP login (spec/24 IP-8a, internal/idpflow); the zero value uses the defaults and opens the
 	// authorization URL with Desktop.OpenURL in the system browser.
 	IdP idpflow.Config
+	// Ready is closed by the host once the IPC filter of its webview is installed (spec/26 WV-3, OI-78); until then
+	// no binding answers, so nothing reaches the page (and no script it holds) before every message is filtered.
+	// nil means no gate (hosts without a webview, tests).
+	Ready <-chan struct{}
 }
 
 // App is the desktop app's backend: one device, its lock state and the narrow operations of the bindings. All

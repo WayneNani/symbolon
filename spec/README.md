@@ -35,6 +35,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
 | [23-ai-agents.md](23-ai-agents.md) | AI agents (phase 4): agent identity and the agent record item, signcrypted requests and decisions per use with the human on a device, binding to secret, destination, window and request, `symbolon-proxy` that injects credentials only towards allow-listed hosts, model M16 |
 | [24-idp.md](24-idp.md) | IdP policy and directory suggestions (phase 4): the org policy `idp` that requires a recent OpenID Connect login at the org's IdP, native login with PKCE and a loopback redirect, the ID token bound to the server session, server gate and honest-client check, what the IdP can and cannot do (access only, never keys), SCIM and list-based membership suggestions |
 | [25-auto-type.md](25-auto-type.md) | Auto-Type in desktop programs (phase 4): explicit trigger in the desktop app, device-local strict sequences without text, values without control characters, the XDG RemoteDesktop portal with keyboard-only consent per session, own-focus check, Wayland only, threats and limits |
+| [26-desktop-shell.md](26-desktop-shell.md) | Webview shell of the desktop app (OI-78): one bound object, the IPC filter that fails closed, no binding answers before the filter is installed, URLs only from Go after a scheme and host check |
 | [harness.md](harness.md) | Malicious-server test harness |
 | [formal/](formal/README.md) | ProVerif models M1–M16 |
 | [test-vectors/](test-vectors/README.md) | Test vector files and format |
@@ -54,7 +55,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
   encoding, `AU-`/`PK-`/`RC-K`/`AB-` authorities, `AK-`, `ID-K`, `DV-`, `MK-`, `TK-`, `IK-`, `PN-`, `LV-` generic log,
   `FR-` freshness, `EA-` emergency access, `SR-` signer resolution, `AL-` account log, `VL-` vault log, `OL-` org log, `AN-` anchoring, `QU-`
   quorum, `IT-` items, `HD-` heads, `SY-` sync, `AT-` attachments, `PR-` pairing, `CF-` confirmation, `SL-` share
-  links, `RL-` request links, `HE-` health, `SA-` SSH agent, `IE-` import and export, `BX-` browser extension, `QR-` quorum relay, `PO-` org policies, `AV-` admin views, `OB-` offboarding, `TE-` team and emergency access, `OC-` org CA, `TG-` temporary grants, `AR-` access requests, `BG-` break-glass, `UP-` updates, `NT-` notifications, `IC-` website icons, `KE-` Kubernetes, `BR-` broker, `IP-` IdP policy, `DS-` directory suggestions, `TL-` transparency log, `WI-` witnesses, `CS-`/`UC-`/`HO-`/`MS-`/`XC-` client state). Tests, vectors and the attack matrix refer
+  links, `RL-` request links, `HE-` health, `SA-` SSH agent, `IE-` import and export, `BX-` browser extension, `QR-` quorum relay, `PO-` org policies, `AV-` admin views, `WV-` webview shell, `OB-` offboarding, `TE-` team and emergency access, `OC-` org CA, `TG-` temporary grants, `AR-` access requests, `BG-` break-glass, `UP-` updates, `NT-` notifications, `IC-` website icons, `KE-` Kubernetes, `BR-` broker, `IP-` IdP policy, `DS-` directory suggestions, `TL-` transparency log, `WI-` witnesses, `CS-`/`UC-`/`HO-`/`MS-`/`XC-` client state). Tests, vectors and the attack matrix refer
   to these identifiers.
 - Phases refer to `docs/umsetzungsplan.md`. A rule marked with a phase is normative from that phase on; its harness
   test exists from phase 0 and is skipped until then.

@@ -5,6 +5,8 @@ import (
 	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"github.com/WayneNani/symbolon/desktop/internal/shell"
 )
 
 // Events the UI's WailsBackend listens to: lock changes (onLockChange) and the SSH agent (onSshRequest: a
@@ -38,8 +40,12 @@ func (r *runtimeShell) SetText(text string) error { return runtime.ClipboardSetT
 
 func (r *runtimeShell) GetText() (string, error) { return runtime.ClipboardGetText(r.context()) }
 
-// OpenURL opens an http(s) URL that vaultapp checked (IT-8) in the system browser (xdg-open).
+// OpenURL opens an http(s) URL that vaultapp checked (IT-8) in the system browser (xdg-open), after the shell's own
+// check (spec/26 WV-4, shell.CheckURL).
 func (r *runtimeShell) OpenURL(url string) error {
+	if err := shell.CheckURL(url); err != nil {
+		return err
+	}
 	runtime.BrowserOpenURL(r.context(), url)
 	return nil
 }

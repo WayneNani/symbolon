@@ -398,7 +398,11 @@ sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleibe
   `vaultapp.Bindings` weiter (Liste per Reflexion aus dem Typ, dieselbe Oberfläche wie der Golden-Test)
   (`desktop/guard_linux.c`, `shell.AllowMessage`); Blockiertes steht ohne Inhalt in stderr. Findet die Hülle den
   Handler von Wails nicht (etwa nach einer Änderung in Wails), beendet sich die App mit einem Fehler, statt die Webview
-  ungefiltert laufen zu lassen (`TestGuardFailsClosed`). Werte, die Go auf einen Aufruf hin verlassen (Aufdecken,
+  ungefiltert laufen zu lassen (`TestGuardFailsClosed`). Weil die Hülle den Filter erst in der GTK-Hauptschleife
+  einsetzt, wartet jede Bindung, bis er sitzt (`vaultapp.Config.Ready`, spec/26 WV-3): Vorher beantwortet die App
+  keinen Aufruf, es erreichen also keine Daten die Seite, über die Skript eingeschleust werden könnte
+  (`TestBindingsWaitForFilter` ruft jede Methode auf). URLs öffnet nur Go; die Hülle prüft sie vor `xdg-open` noch
+  einmal (nur `http`/`https` mit Host, ohne Leer- und Steuerzeichen, `shell.CheckURL`, WV-4). Werte, die Go auf einen Aufruf hin verlassen (Aufdecken,
   Kopieren, Werte aus Verlauf und Anfragen, neue Links), sind auf 60 pro Minute und 600 pro Stunde begrenzt; ein
   eingeschleustes Skript wird dadurch gebremst, aber nicht aufgehalten.
 - **Prozess:** nicht dumpbar und ohne Core-Dateien (`PR_SET_DUMPABLE` 0, `RLIMIT_CORE` 0, spec/09 SA-21) ab dem

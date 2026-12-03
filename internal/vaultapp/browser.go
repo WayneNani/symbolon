@@ -807,6 +807,9 @@ func (s *session) browserExtensions() ([]BrowserExtension, error) {
 // GetBrowserPairing returns the open pairing dialog of a browser extension, null if there is none (spec/14
 // BX-11). Like GetSshConfirmation it does not count as user activity.
 func (b *Bindings) GetBrowserPairing() (*BrowserPairingRequest, error) {
+	if err := b.ready(); err != nil {
+		return nil, err
+	}
 	return b.app.browserPairing(), nil
 }
 

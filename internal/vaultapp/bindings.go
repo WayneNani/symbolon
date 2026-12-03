@@ -21,8 +21,29 @@ type Bindings struct {
 // NewBindings returns the bindings of an App.
 func NewBindings(a *App) *Bindings { return &Bindings{app: a} }
 
-// run counts the call as activity, runs fn and maps its error to a Code.
+// readyWait bounds how long a binding waits for the host's IPC filter (Config.Ready); tests shorten it.
+var readyWait = 30 * time.Second
+
+// ready waits until the host installed the IPC filter of its webview (spec/26 WV-3, OI-78): CodeUnavailable after
+// readyWait. Every binding passes it before it does or returns anything.
+func (b *Bindings) ready() error {
+	if b.app.cfg.Ready == nil {
+		return nil
+	}
+	select {
+	case <-b.app.cfg.Ready:
+		return nil
+	case <-time.After(readyWait):
+		return CodeUnavailable
+	}
+}
+
+// run waits for the IPC filter (ready), counts the call as activity, runs fn and maps its error to a Code.
 func run[T any](b *Bindings, fn func(ctx context.Context) (T, error)) (T, error) {
+	if err := b.ready(); err != nil {
+		var zero T
+		return zero, err
+	}
 	b.app.touch()
 	v, err := fn(context.Background())
 	if err != nil {
@@ -366,6 +387,9 @@ func (b *Bindings) GetSshLog() ([]SSHLogEntry, error) {
 // method that does not count as user activity: the UI calls it on every event of the agent, and a client of the
 // socket must not keep the app from locking by sending requests.
 func (b *Bindings) GetSshConfirmation() (*SSHConfirmation, error) {
+	if err := b.ready(); err != nil {
+		return nil, err
+	}
 	c, err := b.app.sshConfirmation()
 	if err != nil {
 		return nil, codeOf(err)
@@ -377,6 +401,9 @@ func (b *Bindings) GetSshConfirmation() (*SSHConfirmation, error) {
 // null if there is none. Like GetSshConfirmation it does not count as user activity: the UI polls it while the app
 // is unlocked, and an agent's requests must not keep the app from locking.
 func (b *Bindings) GetAgentRequest() (*AgentApproval, error) {
+	if err := b.ready(); err != nil {
+		return nil, err
+	}
 	v, err := b.app.agentRequest(context.Background())
 	if err != nil {
 		return nil, codeOf(err)

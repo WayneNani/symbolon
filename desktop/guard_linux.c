@@ -7,6 +7,7 @@
 
 extern int symbolonAllowMessage(char *msg);
 extern void symbolonGuardFailed(void);
+extern void symbolonGuardReady(void);
 
 static gboolean symbolon_decide(WebKitWebView *view, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type,
                                 gpointer data) {
@@ -49,7 +50,8 @@ static void symbolon_filter(WebKitUserContentManager *manager, WebKitJavascriptR
 
 // symbolon_filter_manager blocks Wails's handler of the IPC messages and puts the filter in its place. It returns 0
 // if there is no such handler: then the filter cannot work, and the caller must not let the webview run (fail
-// closed: a changed Wails would otherwise pass every message unfiltered).
+// closed: a changed Wails would otherwise pass every message unfiltered). Once the filter is in place it opens the
+// gate of the bindings (symbolonGuardReady, spec/26 WV-3): until then no binding answers the page.
 static int symbolon_filter_manager(WebKitUserContentManager *manager) {
 	guint signal = g_signal_lookup("script-message-received", WEBKIT_TYPE_USER_CONTENT_MANAGER);
 	gulong wails = g_signal_handler_find(manager, G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DETAIL, signal,
@@ -60,6 +62,7 @@ static int symbolon_filter_manager(WebKitUserContentManager *manager) {
 	g_signal_handler_block(manager, wails);
 	g_object_set_data(G_OBJECT(manager), "symbolon-wails-handler", GSIZE_TO_POINTER((gsize)wails));
 	g_signal_connect(manager, "script-message-received::external", G_CALLBACK(symbolon_filter), NULL);
+	symbolonGuardReady();
 	return 1;
 }
 

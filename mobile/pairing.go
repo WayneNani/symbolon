@@ -19,7 +19,7 @@ func PairingQR(code string) (string, error) {
 }
 
 // PairingRequest is a verified pairing request: the new device's name (control and bidirectional formatting
-// characters shown as \uXXXX), its key storage ("hardware" or "software") and its authority id.
+// characters shown as escapes of their code points), its key storage ("hardware" or "software") and its authority id.
 type PairingRequest struct {
 	AuthorityID string
 	Name        string

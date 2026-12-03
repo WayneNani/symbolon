@@ -498,14 +498,16 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   werden soll. Die Adresse des neuen Logins ist genau das Ziel der Anfrage (`https://host` oder
   `androidapp://<paket>`), so dass er später nur dort angeboten wird.
 - **Menü** der Tresorliste: Neuer Eintrag, Meldungen, Sicherheit (Bericht mit mehrfach verwendeten, schwachen und
-  alten Passwörtern, Geräten und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb,
-  Einstellungen (Sperre nach Leerlauf 1–60 min, Zwischenablage 10–120 s, nur für dieses Gerät). Im Eintrag:
-  Bearbeiten, Verlauf (Versionen vergleichen, geheime Änderungen einzeln anzeigen, eine Version wiederherstellen),
-  In den Papierkorb.
+  alten Passwörtern, Geräten und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb, Geteilte
+  Links, Gerät hinzufügen (Code eintippen oder den QR-Code des neuen Geräts mit der Kamera scannen), Anmeldung bei
+  Organisationen (IdP im Browser, wenn die Richtlinie einer Organisation es verlangt), Einstellungen (Sperre nach
+  Leerlauf 1–60 min, Zwischenablage 10–120 s, nur für dieses Gerät). Im Eintrag: Bearbeiten, Verlauf (Versionen
+  vergleichen, geheime Änderungen einzeln anzeigen, eine Version wiederherstellen), In den Papierkorb, Per Link
+  teilen, Anhänge speichern, hinzufügen und entfernen.
 - **Meldungen:** wie in der Desktop-App. Steht ein Alarm, zeigt jede Ansicht oben das Band „Sicherheitsalarm“.
 - Keine Screenshots, keine Cloud-Sicherung, Zwischenablage als sensibel markiert und nach 30 s (einstellbar) geleert.
-- Noch nicht: Anhänge, Teilen, Kopplung per QR-Code, Vorschläge in der Tastatur (OI-89). Kein Release im Play Store
-  (OI-90).
+- Beim Koppeln eines neuen Handys zeigt es seinen Code auch als QR-Code.
+- Noch nicht: Vorschläge in der Tastatur (OI-89). Kein Release im Play Store (OI-90).
 - Anleitung: [android.md](android.md).
 
 ## 16. Auto-Type

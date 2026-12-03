@@ -352,8 +352,8 @@ mit dem IdP und bis wann die Anmeldung dieses Geräts gilt. „Im Browser anmeld
 Systems (nie in der App); die Rückleitung geht an `127.0.0.1` wie bei `symbolon org idp login`. Die App prüft das
 ID-Token selbst, legt es in ihrer Server-Sitzung vor, setzt als Owner oder Admin den Spiegel der Richtlinie beim
 Server, merkt sich die Anmeldung und synchronisiert; danach öffnen sich die Tresore. Warten lässt sich abbrechen,
-Sperren bricht ab. Bekannte Lücke: Ein neues Gerät eines Mitglieds lässt sich nicht koppeln, solange die Richtlinie
-gilt (die Übergabe des Kopplungsgeräts enthält die gesperrten Org-Tresore; siehe OI-250).
+Sperren bricht ab. Ein neues Gerät eines Mitglieds lässt sich auch unter der Richtlinie koppeln: Die Übergabe
+überspringt die Org-Tresore, bis sich das neue Gerät selbst angemeldet hat (spec/24 IP-18).
 
 ## Organisation verwalten (OI-111)
 

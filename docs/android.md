@@ -37,6 +37,10 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 | Meldungen, Transparenz | `alerts()`, `resolveAlert(id, decision)`, `transparency()` (prüft den Baum), `setWitnesses(kids, threshold)`, `overview().alerts`/`alarm` |
 | Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels; `autofillSave(vaultId, webOrigin, appId, title, user, password)` (die URL des Logins bildet der Kern aus dem geprüften Ziel), `autofillUpdate(itemId, webOrigin, appId, password)` (nur für einen Login, der zum Ziel passt) |
 | Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: keine Nachricht erreicht Go; der normale Sync, zählt nicht als Aktivität für die Sperre) |
+| Anhänge (OI-89) | `item().attachments`, `addAttachment(itemId, fd, name)`, `saveAttachment(itemId, attachmentId, fd)`, `removeAttachment(…)`: Go übernimmt den Dateideskriptor des Dokuments, das der Nutzer im System-Dialog gewählt oder angelegt hat, und schließt ihn; der Inhalt geht nie durch Kotlin |
+| Teilen per Link (OI-89) | `newShareLinkDraft(stunden, aufrufe, urls, notizen)` mit `addField`, `setPassword`, `allowPrivateKey`; `createShareLink(itemId, draft)` (der Link geht in Go in die Zwischenablage), `shareLinks()`, `revokeShareLink(id)` |
+| Gerät hinzufügen (OI-89) | `pairingQR(code)` (Paketfunktion), `receivePairing(code)`, `receivePairingQR(payload)` → Name, Schlüsselspeicher, Autoritäts-Id; `approvePairing(authorityId)`, `declinePairing()` (spec/05 PR-9, PR-10) |
+| IdP-Anmeldung (OI-250) | `idPOrgs()`, `startIdPLogin(orgId, redirectUri)` → URL des IdP, `finishIdPLogin(callback)`, `cancelIdPLogin()` (spec/24 IP-8b) |
 
 Regeln: Fehler verlassen Go nur als fester Code (`locked`, `not-found`, `unlock-failed`, `update`, …; die Meldung der
 Java-Exception ist der Code). Listen sind Typen mit `len()`/`get(i)`, weil gobind keine Slices außer `[]byte`
@@ -130,10 +134,14 @@ gilt (spec/02 §13):
   `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS=android:apk-key-hash:<base64url ohne Auffüllung des SHA-256 des Zertifikats>`.
 - Ein Build mit eigenem Paketnamen ist für Android eine andere App: Daten der offiziellen App gehen nicht über; das
   Gerät wird neu gekoppelt.
+- Die Rückleitung der IdP-Anmeldung (spec/24 IP-8b) ist ein App-Link auf denselben Host: im eigenen Build
+  `IdpRedirect.HOST` (`ui/IdpRedirect.kt`) und den Host im `intent-filter` von `MainActivity` auf den RP-ID-Host
+  setzen (ein Unit-Test prüft, dass beide übereinstimmen); `assetlinks.json` braucht dafür die Relation
+  `delegate_permission/common.handle_all_urls` (Beispiel in [betrieb.md](betrieb.md#eigene-rp-id)).
 
 ### Abhängigkeiten
 
-Nur aus Googles Maven-Repository und Maven Central, jede mit SHA-256 in `gradle/verification-metadata.xml` (403
+Nur aus Googles Maven-Repository und Maven Central, jede mit SHA-256 in `gradle/verification-metadata.xml` (407
 Komponenten mit Plugins, Lint und R8), Versionen mindestens zwei Wochen alt, Locking aller Konfigurationen
 (`app/gradle.lockfile`, `settings-gradle.lockfile`).
 
@@ -143,6 +151,7 @@ Komponenten mit Plugins, Lint und R8), Versionen mindestens zwei Wochen alt, Loc
 | `androidx.activity:activity-compose` 1.13.0 | `ComponentActivity`, `setContent`, ViewModel-Anbindung |
 | Compose BOM 2026.09.00: `ui`, `foundation`, `material3` | Bildschirme; Material 3 für zugängliche Standard-Bedienelemente |
 | `androidx.credentials:credentials` 1.3.0 | Credential-Manager-Anbieter (`CredentialProviderService`, `PasswordCredentialEntry`, `PendingIntentHandler`); die Framework-Klassen allein bräuchten selbst gebaute Slices und Bundle-Schlüssel. Bewusst 1.3.0: ab 1.5 zieht die Bibliothek `androidx.biometric` und damit AppCompat, Fragment, DrawerLayout und eine zusätzliche Berechtigung `USE_FINGERPRINT` herein |
+| `com.google.zxing:core` 3.5.3 | QR-Code der Kopplung (spec/05 PR-9): Zeichnen auf dem neuen Gerät, Lesen aus Kamerabildern auf dem vorhandenen. Reines Java ohne Abhängigkeiten, ohne Netz und ohne Android-Teile; die Kamera steuert die App selbst über Camera2 des Systems (CameraX brächte Lifecycle-, Concurrent- und Guava-Artefakte). Der Scanner des Systems ist keine Alternative: AOSP hat keinen, der Scanner der Google-Dienste braucht Play Services, und eine fremde Scanner-App sähe den Kopplungscode |
 | Test: `junit` 4.13.2, `kotlinx-coroutines-test` | JVM-Unit-Tests der ViewModels und des Autofill-Abgleichs |
 | Instrumentation-Test: Compose `ui-test-junit4` und `ui-test-junit4-accessibility` (aus dem BOM, bringt das Accessibility Test Framework 4.1.1 mit), `androidx.test:runner` 1.7.0, `androidx.test.ext:junit` 1.3.0, `espresso-core` 3.7.0 (Compose bringt 3.5.0 mit, das auf Android 17 an `InputManager.getInstance` scheitert); `ui-test-manifest` nur im Debug-APK | Compose-Tests auf dem Emulator mit den Barrierefreiheitsprüfungen (Gate G3). Nur im Test-APK; das ATF zieht dort AppCompat 1.1, Material 1.2 und Guava herein, die App bleibt ohne |
 
@@ -173,10 +182,12 @@ Netzwerkbibliotheken (das Netz macht der Go-Kern), Bild-Lader.
 - **Netz**: Der Kern verbindet sich mit Go's eigenem TLS (nur TLS, `core/client`), das nur das System-CA-Verzeichnis
   liest (keine vom Nutzer installierten CAs). Für den Java-Stack, den die App nicht nutzt, verbietet die
   `network_security_config` Klartext und Nutzer-CAs.
-- **Berechtigungen**: `INTERNET`, `USE_BIOMETRIC` (ohne sie kann die App `BiometricPrompt` nicht zeigen) und
-  `POST_NOTIFICATIONS` (erst wenn der Nutzer Benachrichtigungen einschaltet, siehe unten), sonst keine. Keine
-  WebView, keine exportierten Komponenten außer der Start-Aktivität, den beiden Diensten, die nur das System binden
-  kann (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`), und dem UnifiedPush-Empfänger.
+- **Berechtigungen**: `INTERNET`, `USE_BIOMETRIC` (ohne sie kann die App `BiometricPrompt` nicht zeigen),
+  `POST_NOTIFICATIONS` (erst wenn der Nutzer Benachrichtigungen einschaltet, siehe unten) und `CAMERA` (erst wenn der
+  Nutzer den QR-Code eines neuen Geräts scannt; ohne sie tippt er den Code), sonst keine. Anhänge laufen über den
+  Dokumenten-Dialog des Systems, ohne Speicher-Berechtigung. Keine WebView, keine exportierten Komponenten außer der
+  Start-Aktivität (sie nimmt auch die Rückleitung der IdP-Anmeldung an, siehe unten), den beiden Diensten, die nur
+  das System binden kann (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`), und dem UnifiedPush-Empfänger.
 - **Komponenten**: Das zusammengeführte Manifest enthält außer der Start-Aktivität und den beiden Diensten nichts
   Exportiertes; der Empfänger von `androidx.profileinstaller` (für adb) und die Berechtigung
   `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` von `androidx.core` werden entfernt (`tools:node="remove"`).
@@ -273,8 +284,39 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   letzter Fehler; „Zeugen festlegen“ (Schlüssel-IDs, eine pro Zeile, und die Zahl nötiger Gegenzeichnungen; leer und
   0 schaltet ab). Mit der lokalen Kopie zeigt es die gespeicherte Sicht und lässt nichts ändern.
 
+- **Anhänge** (OI-89): Der Eintrag listet seine Anhänge mit Name, Typ und Größe. „Speichern“ öffnet den „Speichern
+  unter“-Dialog des Systems; Go lädt und prüft alle Chunks erst in eine temporäre Datei im Datenverzeichnis der App
+  (spec/04 AT-10) und kopiert dann in das Dokument; scheitert das, löscht die App das angelegte Dokument.
+  „Anhang hinzufügen“ (in schreibbaren Tresoren, nicht bei Einmalcodes) öffnet den Dokumenten-Dialog; Grenzen wie in
+  der Desktop-App (höchstens 256 MiB, eine reguläre Datei, Medientyp aus der Endung). Ein Dokument, das ein Anbieter
+  nur als Strom liefert (manche Cloud-Anbieter), wird abgelehnt. „Entfernen“ nach Rückfrage; ältere Versionen
+  behalten den Anhang.
+- **Per Link teilen** (spec/08, wie in der Desktop-App): Felder, Webseiten und Notizen wählen (anfangs alle Felder
+  und die Webseiten), Gültigkeit (1 Stunde bis 30 Tage, anfangs 7 Tage), Aufrufe (1–10), optional ein Passwort; ein
+  privater SSH-Schlüssel nur nach eigenem Häkchen. Der Link mit seinem Schlüssel geht in Go in die Zwischenablage
+  (als sensibel markiert, nach der eingestellten Zeit geleert) und nie in die App. „Menü“ → „Geteilte Links“ zeigt
+  Zustand, Aufrufe und Ablauf und widerruft nach Rückfrage.
+- **Gerät hinzufügen** (spec/05 PR-9, PR-10): Code eintippen oder „QR-Code scannen“ (fragt erst dann nach der
+  Kamera). Der Scanner nutzt Camera2 und ZXing in der App, nie eine fremde Scanner-App; weitergereicht wird nur ein
+  gelesener Text mit dem Präfix `SYMBOLON:PAIR:` und der richtigen Länge, den der Kern genau prüft. Danach zeigt die
+  App „Gerät „Name“ hinzufügen?“ mit dem Schlüsselspeicher; „Hinzufügen“ schreibt genau dieses Gerät ins Konto-Log,
+  „Ablehnen“, Zurück und Sperren verwerfen die Anfrage. Ein Code gilt auf diesem Gerät nur einmal. Umgekehrt zeigt
+  die App beim eigenen Koppeln den Code zusätzlich als QR-Code (`FLAG_SECURE`).
+- **Anmeldung bei Organisationen** (spec/24 IP-8b, OI-250): Organisationen, deren Richtlinie eine IdP-Anmeldung
+  verlangt, mit IdP und Gültigkeit. „Anmelden“ öffnet den IdP in einem Custom Tab des Browsers (ohne
+  `androidx.browser`, nur die Extras des Protokolls), nie in der App. Der IdP leitet auf
+  `https://symbolon.tools/idp-callback` zurück; Android gibt diesen verifizierten App-Link an `MainActivity`, die ihn
+  unverändert an den Kern reicht. Der Kern prüft Ziel, `state`, Fehler und Code (eine fremde App kann denselben
+  Intent schicken), tauscht den Code mit dem PKCE-Verifier, prüft das ID-Token, legt es vor und merkt sich die
+  Anmeldung; danach öffnen sich die Tresore. Jede Abweichung lässt sie gesperrt. Voraussetzungen: Der IdP-Client der
+  Organisation erlaubt diese Rückleitung zusätzlich zur Loopback-Adresse der Desktop-App und CLI, und
+  `symbolon.tools` liefert die `assetlinks.json` mit `handle_all_urls` (OI-12). Ohne verifizierten App-Link öffnet
+  der Browser die Adresse selbst; die Anmeldung scheitert dann (ohne Folgen: der Code nützt ohne den Verifier
+  niemandem).
+
 Beim Sperren verwirft das ViewModel den ganzen Zustand aller Ansichten (Editor mit getippten Werten, aufgedeckte
-Verlaufswerte, Bericht, Meldungen) bis auf den Push-Status.
+Verlaufswerte, Bericht, Meldungen, Teilen-Auswahl, angezeigte Kopplungsanfrage) bis auf den Push-Status; der Kern
+verwirft dabei die gezeigte Kopplungsanfrage und eine wartende IdP-Anmeldung.
 
 ## Benachrichtigungen ohne Inhalt (AP 3.8, spec/17)
 
@@ -316,6 +358,7 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 | Go: `mobile` | Memserver-Welt ohne Netz: Kopplung, Lesen, Sperre, Fehlercodes des Keystore, Autofill, Speicher; Golden-Test der Exporte; gobco ≥ 95 % (100 %) | `make test`, `make condcov` |
 | Kotlin: ViewModel, Autofill-Felder und -Ziel, Fehlercodes | JUnit-Tests auf der JVM mit einem Fake-Backend (ohne native Bibliothek) | `make android-app` |
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Entwurf mit `keepField`), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
+| Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus), Schalter im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
 
@@ -420,11 +463,24 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
 11. Einstellungen: Leerlauf auf 1 min; nach einer Minute ohne Bedienung ist die App gesperrt.
 12. Transparenz-Alarm (Testserver mit zurückgesetztem Baum): Das Band erscheint auf jeder Ansicht; „Prüfen und
     bestätigen …“ zeigt den Befund, „Alarm bestätigen“ geht erst nach dem Häkchen.
+13. Anhänge: an einen Login eine PDF aus „Downloads“ hängen, speichern („Speichern unter“), Inhalt vergleichen;
+    entfernen. Ein Dokument eines Cloud-Anbieters, das nur als Strom kommt, wird abgelehnt.
+14. „Per Link teilen“: nur das Passwort wählen, Link erstellen; die Zwischenablage hat den Link ohne Vorschau, im
+    Browser öffnet er die Kopie; „Geteilte Links“ → „Widerrufen“.
+15. Ein zweites Handy oder die Desktop-App koppeln: Auf dem neuen Gerät den QR-Code zeigen (zweites Handy) oder den
+    Code ablesen; auf diesem Handy „Gerät hinzufügen“ → „QR-Code scannen“ (Kamera-Abfrage) oder Code eintippen,
+    Name prüfen, „Hinzufügen“. Ein fremder QR-Code (z. B. WLAN) wird ignoriert.
+16. Organisation mit IdP-Richtlinie (Testserver mit `SYMBOLON_IDP_ISSUERS`, IdP-Client mit der Rückleitung
+    `https://symbolon.tools/idp-callback`, verifizierter App-Link): Die Org-Tresore fehlen; „Anmeldung bei
+    Organisationen“ → „Anmelden“, im Custom Tab anmelden; die App kommt zurück und zeigt „Angemeldet bis …“, die
+    Tresore erscheinen. Mit `adb shell am start -a android.intent.action.VIEW -d
+    'https://symbolon.tools/idp-callback?code=x&state=y'` bleibt alles gesperrt („gehört nicht zu dieser Anmeldung“).
 
 ## Offene Punkte
 
 OI-85 (Speicher und Laufzeit des Entsperrens: Gesundheitsprüfung, iOS-Erweiterung), OI-86 (Passkey-Anbieter),
-OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Anhänge, Teilen, Kopplung per QR, Inline-Vorschläge), OI-90
+OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Inline-Vorschläge; Anhänge, Teilen und
+QR-Kopplung ohne Gerätetest), OI-250 (Gerätetest der IdP-Anmeldung mit verifiziertem App-Link; die Domain, OI-12), OI-90
 (Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid); Benachrichtigungen: OI-181 (VAPID),
 OI-183 (Gerätetests, Akku-Sparmodi).
 

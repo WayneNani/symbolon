@@ -13,6 +13,7 @@ beschreibt die Abläufe für den Owner. Der Server-Teil des Releases (Image, Bet
 | snapshot, timestamp | ein Ed25519-Datei-Schlüssel („Online-Schlüssel“) | 1 | Secret `TUF_ONLINE_KEY` im Environment `tuf-online` | Version und Hash von targets bzw. snapshot | 7 Tage bzw. 1 Tag |
 | release | die Schlüssel aus `release/allowed_signers` (`ssh:symbolon-release`, YubiKey A und B) | 1 | offline beim Owner | `SHA256SUMS` jedes Releases (wie bisher) | – |
 | cosign | keyless (GitHub OIDC) | – | CI | `SHA256SUMS`, Image | – |
+| Pakete (optional) | ein OpenPGP-Schlüssel ohne Passphrase | 1 | Secret `PACKAGE_SIGNING_KEY` im Environment `release-packages` | native Signatur der deb- und rpm-Pakete | bis zum Tausch |
 
 Ein Client installiert ein Binary nur, wenn (1) die TUF-Kette root → timestamp → snapshot → targets gültig,
 aktuell und nicht zurückgedreht ist, (2) das Binary genau Länge und SHA-256 seines Targets hat, (3)
@@ -20,6 +21,10 @@ aktuell und nicht zurückgedreht ist, (2) das Binary genau Länge und SHA-256 se
 SHA-256 nennt, (4) die Version neuer als die laufende ist und (5) der Nutzer zugestimmt hat. **Die CI allein kann
 keine Version ausliefern:** Sie hält nur den Online-Schlüssel und kann damit nur neu signieren, was targets schon
 freigegeben hat.
+
+Der Schlüssel der nativen Paketsignatur liegt online wie der von snapshot und timestamp: Er macht `rpm -K` und
+eine spätere Paketquelle möglich, entscheidet aber nichts. Was ein Release enthält, legt die Offline-Signatur über
+`SHA256SUMS` fest, und die deckt die Pakete mit ab.
 
 Was die Clients nicht prüfen: cosign und die SLSA-Provenance (dafür bräuchte der Client den Sigstore-Stack, OI-165).
 Die Reproduzierbarkeit prüft der Owner vor seiner Signatur (`scripts/release-verify.sh`); Betreiber prüfen
@@ -78,6 +83,23 @@ scripts/github-environments.sh                # legt release, tuf-online, releas
 gh secret set TUF_ONLINE_KEY --env tuf-online < ~/tuf-online && shred -u ~/tuf-online
 ```
 
+Optional die native Signatur der deb- und rpm-Pakete (Abschnitt „Pakete“); ohne sie bleiben die Pakete unsigniert
+und der Job meldet das:
+
+```sh
+export GNUPGHOME="$(mktemp -d)"
+gpg --batch --passphrase '' --quick-gen-key 'Symbolon Packages <release@symbolon.tools>' rsa4096 sign 3y
+gpg --armor --export release@symbolon.tools > release/packages.asc       # per Pull Request einchecken
+gpg --batch --pinentry-mode loopback --passphrase '' --armor --export-secret-keys release@symbolon.tools |
+  gh secret set PACKAGE_SIGNING_KEY --env release-packages
+rm -rf "$GNUPGHOME"
+```
+
+RSA statt Ed25519, weil das rpm von RHEL 8 keine EdDSA-Signaturen prüft. Erst `release/packages.asc` mergen, dann
+das Secret setzen: Mit Secret und ohne öffentlichen Schlüssel im Repository bricht der Job ab, und jede
+deb-Signatur muss gegen diese Datei verifizieren. Eine Passphrase gibt es nicht; sie läge im selben Secret-Speicher
+und schützte nichts.
+
 Von Hand in den Einstellungen des Repos:
 
 - **Pages:** Source „GitHub Actions“; Custom domain `updates.symbolon.tools` (DNS: `CNAME updates →
@@ -92,13 +114,17 @@ Von Hand in den Einstellungen des Repos:
 ## Einen Release schneiden
 
 1. Tag `vX.Y.Z` auf dem Kopf des Default-Branches, nachdem `ci` grün ist. `release.yml` baut (mit
-   `SYMBOLON_VERSION=X.Y.Z` und `SYMBOLON_COMMIT` = Commit des Tags; CLI, `symbolon-nm`, `symbolon-server` und
-   `symbolon-admin` bekommen beides eingebaut, das Image dieselben Werte als Build-Argumente) Binaries und die Pakete der
-   Browser-Erweiterung, prüft die Reproduzierbarkeit, erstellt SBOMs,
-   cosign-Signaturen, Provenance und den Entwurf.
-2. Offline: `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags (baut mit derselben Version und demselben Commit nach
-   und vergleicht byte-genau), dann `SHA256SUMS` mit dem Release-Schlüssel signieren und hochladen (die Befehle gibt
-   das Skript aus).
+   `SYMBOLON_VERSION=X.Y.Z` und `SYMBOLON_COMMIT` = Commit des Tags; CLI, `symbolon-nm`, `symbolon-server`,
+   `symbolon-admin` und die Desktop-App bekommen beides eingebaut, das Image dieselben Werte als Build-Argumente)
+   Binaries, die Desktop-App `symbolon-desktop_linux_amd64`, das Flatpak-Bundle `symbolon-desktop.flatpak`, die
+   deb- und rpm-Pakete und die Pakete der Browser-Erweiterung, prüft die Reproduzierbarkeit (Desktop-App und
+   Flatpak auf zwei Runnern gebaut und byte-genau verglichen, Pakete zweimal gepackt), erstellt SBOMs,
+   cosign-Signaturen, Provenance und den Entwurf. Alles, was in `SHA256SUMS` steht, kommt mit Schritt 4 auch in die
+   TUF-Targets.
+2. Offline: `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags (baut mit derselben Version und
+   demselben Commit nach und vergleicht byte-genau; Desktop-App und Flatpak mit podman, bei einer distrobox
+   `PODMAN="distrobox-host-exec podman"`; etwa 30 Minuten und einige GB für die Images), dann `SHA256SUMS` mit dem
+   Release-Schlüssel signieren und hochladen (die Befehle gibt das Skript aus).
 3. Den Job `publish` freigeben (Environment `release`).
 4. **Update-Metadaten:** `scripts/tuf/add-release.sh vX.Y.Z ~/.ssh/id_ed25519_sk_symbolon_tuf_targets_yubikey-a`
    schreibt `release/tuf/<n>.targets.json` mit allen Assets (gegen `SHA256SUMS` und dessen Signatur geprüft) und
@@ -144,7 +170,8 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
 - **Desktop-App:** prüft höchstens einmal am Tag, 30 s nach dem Start, und fragt in einem Dialog; nach „Ja“ wird
   installiert, die neue Version läuft nach einem Neustart. Kein Check in Flatpak, in einem Entwicklungs-Build oder
   mit `SYMBOLON_UPDATE_CHECK=off`. Fehlschläge, die auf einen Angriff oder einen eingefrorenen Mirror deuten, zeigt
-  sie an. Die Release-Pipeline baut das Desktop-Binary noch nicht (OI-160); bis dahin hat es die Version `dev`.
+  sie an. Das Binary des Releases ist `symbolon-desktop_linux_amd64` (glibc ab 2.34, GTK 3, WebKitGTK 4.1); aus
+  dem deb- oder rpm-Paket (`/usr/bin`) oder als Flatpak aktualisiert es sich nicht selbst.
 - **Native-Messaging-Host `symbolon-nm`** (Browser-Erweiterung, spec/14): liegt er neben `symbolon` bzw. der
   Desktop-App oder (für die App) in `~/.local/bin`, wird er gleich danach mit denselben Prüfungen ersetzt (eigener
   Selbsttest `symbolon-nm --version`, `.previous`, Rückfall). Die Manifeste der Browser zeigen weiter auf denselben
@@ -160,14 +187,22 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
 ## Flatpak
 
 Manifest, Desktop-Datei, AppStream-Metadaten und Icon liegen in `packaging/flatpak/` (App-ID
-`tools.symbolon.Desktop`, GNOME-Runtime 50 mit GTK 3 und WebKitGTK 4.1). Bauen im Container (Image
-`ghcr.io/flathub-infra/flatpak-github-actions:gnome-50`, per Digest festgenagelt, privilegiert, weil
-`flatpak-builder` bubblewrap braucht):
+`tools.symbolon.Desktop`, GNOME-Runtime 50 mit GTK 3 und WebKitGTK 4.1). Gebaut wird mit
+`packaging/flatpak/build.sh` im Container (Image `ghcr.io/flathub-infra/flatpak-github-actions:gnome-50`, per Digest
+festgenagelt, privilegiert, weil `flatpak-builder` bubblewrap braucht). Das Skript setzt Version und Commit ins
+Manifest, baut mit `SOURCE_DATE_EPOCH` = Zeit des Commits (auch Zeitstempel des OSTree-Commits), installiert das
+Bundle für einen Wegwerf-Nutzer und prüft, dass die App in der Sandbox mit `--version` die richtige Version nennt.
 
 ```sh
 make flatpak PODMAN="distrobox-host-exec podman"   # Ergebnis: out/flatpak/symbolon-desktop.flatpak
 flatpak install --user out/flatpak/symbolon-desktop.flatpak
 ```
+
+Im Release (OI-162) baut `release.yml` das Bundle auf zwei Runnern und vergleicht beide byte-genau (dazu die
+Dateiliste mit den OSTree-Prüfsummen, `symbolon-desktop.flatpak.files`, damit ein Unterschied zeigt, welche Datei
+abweicht); `scripts/release-verify.sh` baut es noch einmal. Das Bundle steht als `symbolon-desktop.flatpak` im
+Release und damit in `SHA256SUMS`. Wie es zu den Nutzern kommt (eigenes Repository mit GPG-Schlüssel, nur Bundle,
+Flathub), entscheidet der Owner (OI-161); bis dahin: Bundle laden, gegen `SHA256SUMS` prüfen, `flatpak install`.
 
 Sandbox: Fenster (Wayland, X11 nur als Rückfall), GPU, Netz, `org.freedesktop.secrets` (eigene Sammlung im
 Schlüsselbund, spec/07 KS-1) und logind auf dem System-Bus (Sperren bei Bildschirmsperre). **Kein Zugriff auf das
@@ -176,7 +211,45 @@ Home-Verzeichnis.** Der SSH-Agent-Socket liegt in `$XDG_RUNTIME_DIR/app/tools.sy
 Wails v2 sind keine Portale und sehen nur die Sandbox (Anhänge, Import, Export; OI-161); die Bestätigung des
 SSH-Agenten kann das anfragende Programm nicht nennen (eigener PID-Namensraum). In der Sandbox aktualisiert sich die
 App nicht selbst; das macht `flatpak update` aus dem eigenen Repository (OI-161: Repository mit GPG-Schlüssel, später
-Flathub).
+Flathub). Ein Rauchtest mit Kopplung, Secret Service und SSH-Agent durch die Sandbox fehlt noch (OI-162).
+
+## Pakete (deb, rpm)
+
+`scripts/packages.sh` packt mit nfpm (Version in `release.yml` und im `Makefile` festgenagelt, `go install` prüft
+sie gegen die Prüfsummen-Datenbank der Go-Module) aus genau den Binaries des Releases (OI-76):
+
+| Paket | Inhalt | Architekturen | Abhängigkeiten |
+|---|---|---|---|
+| `symbolon` | `/usr/bin/symbolon`, `/usr/bin/symbolon-nm` | amd64, arm64 | keine (statisch) |
+| `symbolon-server` | `/usr/bin/symbolon-server`, `symbolon-admin`, `symbolon-witness` | amd64, arm64 | keine (statisch) |
+| `symbolon-desktop` | `/usr/bin/symbolon-desktop`, Desktop-Datei, AppStream, Icon | amd64 | glibc ab der höchsten Symbolversion des Binaries (2.34), GTK 3, WebKitGTK 4.1 |
+
+Dateinamen: `<paket>_<version>_<arch>.deb` und `<paket>-<version>.<arch>.rpm` (`x86_64`, `aarch64`). Keine
+Maintainer-Skripte, keine systemd-Units (der Server läuft als Image, `betrieb.md`; wer die Binaries direkt
+betreibt, schreibt eigene Units). `symbolon update` lässt Binaries in `/usr/bin` in Ruhe; aktualisiert wird mit
+dem Paketmanager.
+
+Reproduzierbar: gleiche Binaries, gleiche Version und `SOURCE_DATE_EPOCH` = Zeit des getaggten Commits ergeben
+byte-gleiche Pakete; `release.yml` packt zweimal und vergleicht, `scripts/release-verify.sh` packt nach
+(`make packages`). Mit dem Secret `PACKAGE_SIGNING_KEY` bekommen die Pakete zusätzlich ihre native Signatur (rpm:
+Header-Signatur, deb: debsign-Signatur `_gpgorigin` über `debian-binary`, `control.tar.gz` und `data.tar.gz`);
+`scripts/packages.sh compare` prüft, dass ein signiertes Paket genau das unsignierte plus Signatur ist, so dass der
+Nachbau des Owners auch signierte Pakete vergleicht.
+
+Installieren und prüfen:
+
+```sh
+sha256sum --ignore-missing -c SHA256SUMS     # nach der Prüfung von SHA256SUMS.sig (betrieb.md „Release prüfen“)
+sudo apt install ./symbolon_X.Y.Z_amd64.deb
+sudo dnf install ./symbolon-X.Y.Z.x86_64.rpm
+# native Signatur, wenn vorhanden:
+sudo rpm --import release/packages.asc && rpm -K symbolon-X.Y.Z.x86_64.rpm
+ar p symbolon_X.Y.Z_amd64.deb _gpgorigin > sig.asc
+ar p symbolon_X.Y.Z_amd64.deb debian-binary control.tar.gz data.tar.gz | gpg --verify sig.asc -
+```
+
+Eine signierte Paketquelle (apt-Repository mit `InRelease`, dnf-Repository mit `repomd.xml.asc`) gibt es noch
+nicht; sie hängt an derselben Entscheidung wie das Flatpak-Repository (OI-161).
 
 ## Plattform-Signaturen und Stores (offen, Konten fehlen)
 

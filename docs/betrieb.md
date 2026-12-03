@@ -981,12 +981,15 @@ Migration lief; sonst Backup zurückspielen.
    und Commit des Tags eingebaut, `SYMBOLON_VERSION` und `SYMBOLON_COMMIT`, das Image dieselben Werte als
    Build-Argumente; darwin/windows später), dazu die Pakete der Browser-Erweiterung
    (`symbolon-chromium.zip`, `symbolon-firefox.zip`) und die Link-Seiten (`share/build.sh --check`: muss
-   `share/SHA256SUMS` ergeben; die Hashes kommen in die Release-Notes, die Dateien ins Image). Nicht im Release: die
-   Desktop-App (OI-160) und die Images von `symbolon-icons`, `symbolon-mailer`, `symbolon-broker` und `symbolon-eso`; diese baut der
+   `share/SHA256SUMS` ergeben; die Hashes kommen in die Release-Notes, die Dateien ins Image), die Desktop-App
+   `symbolon-desktop_linux_amd64`, das Flatpak-Bundle `symbolon-desktop.flatpak` und die deb- und rpm-Pakete
+   `symbolon`, `symbolon-server` und `symbolon-desktop` (`release.md` „Pakete“). Nicht im Release: die Images von
+   `symbolon-icons`, `symbolon-mailer`, `symbolon-broker` und `symbolon-eso`; diese baut der
    Betreiber selbst (`make image-icons`, `image-mailer`, `image-broker`, `image-eso`) und pinnt sie per Digest.
 2. **Image** für beide Plattformen, nach GHCR **nur per Digest gepusht, ohne Tag**.
 3. **Reproduzierbarkeit:** Die im Image-Build entstandenen Binaries müssen byte-gleich mit denen des Runners sein
-   (zwei Builds in verschiedenen Umgebungen und Verzeichnissen).
+   (zwei Builds in verschiedenen Umgebungen und Verzeichnissen); Desktop-App und Flatpak-Bundle werden auf zwei
+   Runnern gebaut und verglichen, die Pakete zweimal gepackt.
 4. **SBOM** (syft, SPDX) je Binary und je Image-Plattform, **SHA256SUMS** über alle Assets (auch über
    `symbolon-server-image.txt` mit dem Image-Digest), **cosign** keyless (SHA256SUMS als Bundle, Image-Signatur,
    SBOM-Attestierungen), **SLSA-Provenance** (`actions/attest-build-provenance`) für alle Assets und das Image.
@@ -1053,6 +1056,10 @@ cosign verify "$(cat symbolon-server-image.txt)" \
   `-buildvcs=false`, `-ldflags=-s -w -buildid=`; Version und Commit nur über `-X` aus `SYMBOLON_VERSION` und
   `SYMBOLON_COMMIT` (ohne beide: `dev`, Commit unbekannt). `-trimpath` hält die Flags aus den eingebetteten
   Build-Infos heraus.
+- `SYMBOLON_VERSION=X.Y.Z SYMBOLON_COMMIT=<Commit> make desktop` baut die Desktop-App im Container
+  (Debian-Pakete aus snapshot.debian.org zum Datum des festgenagelten Basis-Images), `make flatpak` mit denselben
+  Variablen das Flatpak-Bundle und danach `make packages` die deb- und rpm-Pakete; `scripts/release-verify.sh`
+  vergleicht alle drei mit dem Release (`release.md`).
 - `make image` gibt den Commit von `HEAD` als Build-Argument mit, wenn die verfolgten Dateien unverändert sind;
   sonst steht im Image „commit unknown“.
 - `make image` baut das Image mit Podman. Für ein auch auf Image-Ebene reproduzierbares Ergebnis

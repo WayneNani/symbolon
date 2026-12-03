@@ -417,8 +417,12 @@ sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleibe
 - **Updates:** Die App prüft höchstens einmal am Tag, 30 s nach dem Start, ob es eine neuere, verifizierte Version
   gibt (TUF, spec/16), und fragt in einem Dialog; nur nach „Ja“ wird das Binary geprüft, ausgetauscht (Selbsttest
   mit `symbolon-desktop --version`, Rückfall auf das alte) und nach einem Neustart benutzt. Kein Check in Flatpak,
-  bei einem Entwicklungs-Build (Version `dev`, so baut `make desktop` noch, OI-160) oder mit
+  bei einem Entwicklungs-Build (Version `dev`: `make desktop` ohne `SYMBOLON_VERSION`) oder mit
   `SYMBOLON_UPDATE_CHECK=off`. Zustand unter `<Datenverzeichnis>/update`. Ablauf und Schlüssel: `docs/release.md`.
+- **Release und Pakete:** Jeder Release enthält das Binary `symbolon-desktop_linux_amd64` (mit Version und Commit,
+  zweimal gebaut und verglichen), das Flatpak-Bundle und die Pakete `symbolon-desktop_<version>_amd64.deb` und
+  `symbolon-desktop-<version>.x86_64.rpm` (`docs/release.md` „Pakete“). `SYMBOLON_VERSION=… make desktop` baut lokal
+  dasselbe Binary.
 - **Flatpak:** `packaging/flatpak/` (App-ID `tools.symbolon.Desktop`), `make flatpak` baut im Container ein Bundle
   nach `out/flatpak/`. Sandbox ohne Home-Zugriff; Grenzen (Dateidialoge, Schlüsselbund-API, Name des anfragenden
   Programms beim SSH-Agenten) in `docs/release.md` „Flatpak“ und OI-161.
@@ -481,9 +485,8 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 ## Offene Punkte
 
 OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-203
-(Meldungen und Transparenz in der Android-App; die Bestätigung über die Historie, CF-5, bleibt bei der CLI), OI-76
-(Pakete), OI-160
-(Desktop-Binary im Release), OI-161 und OI-162 (Flatpak-Verteilung), OI-78 (Filter für die
+(Meldungen und Transparenz in der Android-App; die Bestätigung über die Historie, CF-5, bleibt bei der CLI),
+OI-161 (Flatpak-Verteilung), OI-162 (Rauchtest in der Sandbox), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux; macOS
 und Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
 OI-121 (macOS), OI-122 (Bestätigung mit Plattform-Anwesenheit), OI-123 (Namensräume, Ziele in der App), OI-124

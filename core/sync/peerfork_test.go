@@ -3,6 +3,7 @@ package sync_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -25,6 +26,19 @@ func (l *logEdit) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]b
 	return raw, err
 }
 
+// swap is a transport whose server can be exchanged while an engine uses it.
+type swap struct{ sync.Transport }
+
+// hasLogCopy reports whether the state holds a copy of a log that ends at its mark (07 CS-16).
+func hasLogCopy(st *sync.ClientState, id logs.LogID) bool {
+	for _, c := range st.Copies {
+		if c.Log == id {
+			return true
+		}
+	}
+	return false
+}
+
 // peerForked is a fork of a pinned account's log (03 FR-12): account X (laptop x, phone y) shares a vault with zoe
 // (z). The server shows y and zoe a branch A on which y adds a credential and then either a second one or, with
 // removeCode, removes codes[1] (and rotates); zoe's pin of X moves to A's head. Then the server serves the main
@@ -37,6 +51,9 @@ func peerForked(t *testing.T, removeCode bool) (w *world, x, y, z *dev, v *share
 	ok(t, err)
 	ok(t, x.e.Publish(w.ctx, out))
 	z = w.create("zoe")
+	sw := &swap{Transport: z.tr}
+	z.tr = sw
+	z.reopen()
 	v = share(t, x, z)
 	y = x.pair("phone")
 	_, err = z.e.Contact(w.ctx, acct(x))
@@ -60,10 +77,10 @@ func peerForked(t *testing.T, removeCode bool) (w *world, x, y, z *dev, v *share
 		t.Fatal("setup: zoe's pin is not at A's head")
 	}
 	w.srv = branch
-	x.tr, y.tr, z.tr = branch.Session(acct(x)), branch.Session(acct(x)), branch.Session(acct(z))
+	x.tr, y.tr = branch.Session(acct(x)), branch.Session(acct(x))
+	sw.Transport = branch.Session(acct(z)) // zoe's engine keeps its copy of A in memory
 	x.reopen()
 	y.reopen()
-	z.reopen()
 	o, err = x.d.AddCredential([]byte("x"), "x")
 	ok(t, err)
 	ok(t, x.e.Publish(w.ctx, o))
@@ -74,7 +91,7 @@ func peerForked(t *testing.T, removeCode bool) (w *world, x, y, z *dev, v *share
 // shown with the safety number; the pin moves only to a branch that resolves the fork against the pinned branch, and
 // only on the user's yes; afterwards the account validates again, also after a restart.
 func TestPeerFork(t *testing.T) {
-	w, x, _, z, v, onA, codes := peerForked(t, false)
+	w, x, _, z, _, onA, codes := peerForked(t, false)
 	before, _ := z.e.Pin(acct(x))
 	_, err := z.e.Contact(w.ctx, acct(x)) // B ends below the pin: a rollback (FR-2)
 	want(t, err, sync.ErrRollback)
@@ -95,7 +112,7 @@ func TestPeerFork(t *testing.T) {
 	want(t, z.e.AcceptPeerResolution(w.ctx, acct(x), asked), logs.ErrFork)
 
 	resolve(t, w, x, onA[0].Ref(), codes[0])
-	_, err = z.e.SyncVault(w.ctx, v.id) // a sync never moves the pin (FR-2)
+	_, err = z.e.Contact(w.ctx, acct(x)) // a sync never moves the pin (FR-2)
 	want(t, err, sync.ErrFork, logs.ErrFork)
 	f, err = z.e.PeerForkOf(w.ctx, acct(x))
 	ok(t, err)
@@ -113,6 +130,9 @@ func TestPeerFork(t *testing.T) {
 	}
 	ok(t, z.e.AcceptPeerResolution(w.ctx, acct(x), func(sync.PeerFork) bool { return true }))
 	st := z.e.State()
+	if !hasLogCopy(st, logs.LogID{Kind: logs.KindAccount, ID: acct(x)}) {
+		t.Fatal("no copy of the accepted branch")
+	}
 	p, _ := z.e.Pin(acct(x))
 	if p.Seen != x.d.Log().Head() || p.State != before.State || p.Account != before.Account {
 		t.Fatalf("pin %+v", p)
@@ -132,6 +152,10 @@ func TestPeerFork(t *testing.T) {
 	if n := len(z.e.State().Switches); n != len(st.Switches) {
 		t.Fatalf("switches after a restart: %d", n)
 	}
+	// Without a copy a log that holds the pin is no fork either (a state written before the copies existed).
+	z.resealState(func(s *sync.ClientState) { s.Copies = nil })
+	_, err = z.e.PeerForkOf(w.ctx, acct(x))
+	want(t, err, sync.ErrInvalid)
 }
 
 // TestPeerForkRefusals: the own account, an account that is not pinned, a pin without a copy or with a fork before
@@ -149,6 +173,19 @@ func TestPeerForkRefusals(t *testing.T) {
 	want(t, err, errBoom)
 	z.tr = w.srv.Session(acct(z))
 
+	// A copy that starts shortly before the fork point compares as well.
+	z.resealState(func(s *sync.ClientState) {
+		for i := range s.Copies {
+			if s.Copies[i].Log == xl {
+				s.Copies[i].Entries = s.Copies[i].Entries[len(s.Copies[i].Entries)-3:]
+			}
+		}
+	})
+	f, err := z.e.PeerForkOf(w.ctx, acct(x))
+	ok(t, err)
+	if f.Seq != onA[0].Seq || f.Own.Hash() != onA[0].Hash() {
+		t.Fatalf("fork with a short copy: %+v", f)
+	}
 	// Without a copy, and with a copy that starts after the fork point.
 	for _, c := range []struct {
 		name string
@@ -182,6 +219,13 @@ func TestPeerForkRefusals(t *testing.T) {
 	})
 	_, err = z2.e.PeerForkOf(w2.ctx, acct(x2))
 	want(t, err, crypto.ErrKeyChanged)
+	// A readable account that is not pinned.
+	z2.resealState(func(s *sync.ClientState) {
+		s.Peers = slices.DeleteFunc(s.Peers, func(p sync.Pin) bool { return p.Account.Account == acct(x2) })
+		s.Copies = nil
+	})
+	_, err = z2.e.PeerForkOf(w2.ctx, acct(x2))
+	want(t, err, sync.ErrNotFound)
 
 	// A served branch that does not replay is refused before anything is shown.
 	w, x, _, z, _, onA, codes = peerForked(t, false)
@@ -191,9 +235,20 @@ func TestPeerForkRefusals(t *testing.T) {
 	z.reopen()
 	_, err = z.e.PeerForkOf(w.ctx, acct(x))
 	want(t, err, logs.ErrChain)
+	// A served entry with a signature of an unknown key: the replay refuses it, whatever the copy says.
+	edit.edit = func(raw [][]byte) [][]byte {
+		out := slices.Clone(raw)
+		e, err := logs.Decode(out[len(out)-1])
+		ok(t, err)
+		e.Sigs = nil
+		out[len(out)-1] = e.Sign(crypto.GenerateAuthorityKeys()).Encode()
+		return out
+	}
+	_, err = z.e.PeerForkOf(w.ctx, acct(x))
+	want(t, err, logs.ErrUnauthorised)
 	// A served log that ends before the fork point (a rollback): shown without a served entry, not resolved.
 	edit.edit = func(raw [][]byte) [][]byte { return raw[:onA[0].Seq] }
-	f, err := z.e.PeerForkOf(w.ctx, acct(x))
+	f, err = z.e.PeerForkOf(w.ctx, acct(x))
 	ok(t, err)
 	if f.Served != nil || f.ServedSigners != nil || f.Resolved() {
 		t.Fatalf("rollback shown as %+v", f)

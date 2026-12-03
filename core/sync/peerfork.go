@@ -46,12 +46,12 @@ type peerBranch struct {
 	err  error
 }
 
-// peerFork fetches the log of a pinned account from genesis, validates it (LV, AL) and its genesis kid against the
-// pin (crypto.ErrKeyChanged, PN-3, before anything else) and compares it with the copy (07 CS-16): ErrInvalid for the
-// own account or when
-// the served log holds the copy, ErrNotFound for an account that is not pinned, ErrNoCopy without a copy or for a
-// fork before its first entry. The pinned branch A is the served entries before the fork point followed by the copy
-// from there on; the served branch resolves the fork when logs.AccountLog.Resolve accepts it against A (FR-5).
+// peerFork fetches the log of a pinned account from genesis, validates its genesis kid against the pin
+// (crypto.ErrKeyChanged, PN-3, before anything else) and the log itself (LV, AL) and compares it with the pin and the
+// copy (07 CS-16): ErrInvalid for the own account or when the served log holds the pin's position (no fork),
+// ErrNotFound for an account that is not pinned, ErrNoCopy without a copy or for a fork before its first entry. The
+// pinned branch A is the served entries before the fork point followed by the copy from there on; the served branch
+// resolves the fork when logs.AccountLog.Resolve accepts it against A (FR-5).
 func (e *Engine) peerFork(ctx context.Context, w *ClientState, account ID) (peerBranch, error) {
 	if account == e.ownAccount() {
 		return peerBranch{}, ErrInvalid
@@ -67,21 +67,22 @@ func (e *Engine) peerFork(ctx context.Context, w *ClientState, account ID) (peer
 	if err := checkGenesis(account, served, pin, true); err != nil {
 		return peerBranch{}, err // a key change comes first (PN-3)
 	}
-	copied := copyOf(w, accountLog(account))
-	if copied == nil {
-		return peerBranch{}, ErrNoCopy
-	}
 	// The served branch replays before anything of it is shown: its entries and signers are not made up.
 	b, err := logs.ReplayAccount(account, served)
 	if err != nil {
 		return peerBranch{}, classify(err)
 	}
-	f, forked, err := logs.Divergence(copied, served)
+	if contains(b, pin.Seen) == nil {
+		return peerBranch{}, ErrInvalid
+	}
+	copied := copyOf(w, accountLog(account))
+	if copied == nil {
+		return peerBranch{}, ErrNoCopy
+	}
+	// The copy ends at the pin's position (CS-16), which the served log does not hold: it diverges.
+	f, _, err := logs.Divergence(copied, served)
 	if err != nil {
 		return peerBranch{}, errors.Join(ErrNoCopy, err)
-	}
-	if !forked {
-		return peerBranch{}, ErrInvalid
 	}
 	// The served entries before f are the copy's predecessors (Divergence: the copy chains onto them) and the copy's
 	// entries were validated when the pin moved to them.
@@ -89,9 +90,9 @@ func (e *Engine) peerFork(ctx context.Context, w *ClientState, account ID) (peer
 	own, _ := a.Entry(f)
 	pb := peerBranch{view: PeerFork{Account: account, Seq: f, Own: own, OwnSigners: signers(a, own),
 		OwnHead: pin.Seen, ServedHead: b.Head(), SafetyNumber: crypto.SafetyNumber(e.ownGenesis(), pin.Account.Genesis)}}
-	if f < b.Len() {
-		pb.view.Served = served[f]
-		pb.view.ServedSigners = signers(a, served[f])
+	if en, ok := b.Entry(f); ok { // the served log may end before f (a rollback)
+		pb.view.Served = en
+		pb.view.ServedSigners = signers(a, en)
 	}
 	res, err := a.Resolve(served)
 	if err != nil {

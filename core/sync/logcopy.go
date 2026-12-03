@@ -114,7 +114,7 @@ func keepCopies(w *ClientState) {
 }
 
 // checkCopies validates the copies of a decoded state (CS-16): sorted by kind and id, each log once, of an org or
-// vault log with a mark or of a pinned account (ending at the pin's seen position); entries that decode, belong to the log, have consecutive seqs, chain (prev = hash of the
+// vault log with a mark or of a pinned account (ending at the pin's seen position; logs.Decode refuses other kinds); entries that decode, belong to the log, have consecutive seqs, chain (prev = hash of the
 // entry before) and end at the mark; at most CopyTail entries per log and logCopyLimit bytes together.
 func checkCopies(s *ClientState) error {
 	if !ascending(s.Copies, copyKey) {
@@ -132,9 +132,6 @@ func checkCopies(s *ClientState) error {
 }
 
 func checkCopy(s *ClientState, c LogCopy) error {
-	if !oneOf(string(c.Log.Kind), string(logs.KindAccount), string(logs.KindOrg), string(logs.KindVault)) {
-		return ErrState
-	}
 	if len(c.Entries) == 0 {
 		return ErrState
 	}

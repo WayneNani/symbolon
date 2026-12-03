@@ -224,6 +224,9 @@ func TestContacts(t *testing.T) {
 	if got != served {
 		t.Fatal("pin not replaced")
 	}
+	if !hasLogCopy(a.e.State(), logs.LogID{Kind: logs.KindAccount, ID: acct(b)}) {
+		t.Fatal("no copy of the re-pinned log (07 CS-16)")
+	}
 	_, err = a.e.Contact(w.ctx, acct(b))
 	ok(t, err)
 	want(t, a.e.AcceptKeyChange(w.ctx, acct(stranger), served), sync.ErrNotFound)

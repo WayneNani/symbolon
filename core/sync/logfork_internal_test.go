@@ -439,3 +439,25 @@ func TestNewestSwitch(t *testing.T) {
 		t.Fatal("found a switch of another log")
 	}
 }
+
+// TestMovePin (03 FR-12, FR-10): moving a pin sets its position, the copy, the in-memory copy and the switch record
+// and drops the head states the account wrote on the abandoned branch.
+func TestMovePin(t *testing.T) {
+	ol, peer := ownLog(t), ownLog(t)
+	e, w := stubEngine(t, ol, &logStub{})
+	id := peer.Account()
+	w.Peers = []Pin{{Account: peer.Ref(), State: PinVerified}}
+	w.Heads = []HeadState{{Vault: ID{11}, Authors: []items.AuthorSeq{{Account: items.ID(id), Seq: 0}}}}
+	res := logs.Resolution{Abandoned: LogRef{Seq: 0, Hash: Hash{1}}, Resolve: peer.Head()}
+	e.movePin(w, id, peer, res)
+	p, _ := lookup(w.Peers, id[:], pinKey)
+	if p.Seen != peer.Head() || p.State != PinVerified || len(w.Heads) != 0 || e.peers[id].Log() != peer {
+		t.Fatalf("pin %+v, heads %d", p, len(w.Heads))
+	}
+	if c := copyOf(w, accountLog(id)); len(c) != int(peer.Len()) {
+		t.Fatalf("copy %d entries", len(c))
+	}
+	if sw := w.Switches[0]; sw.Abandoned != res.Abandoned || sw.Resolve != res.Resolve || *sw.Log != accountLog(id) {
+		t.Fatalf("switch %+v", sw)
+	}
+}

@@ -17,19 +17,26 @@ const StateLocked = "locked"
 const StateUnlocked = "unlocked"
 func (*AlertList).Get(int) (*Alert)
 func (*AlertList).Len() (int)
+func (*App).AddAttachment(string, int, string) (*Attachment, error)
 func (*App).Alerts() (*AlertList, error)
+func (*App).ApprovePairing(string) (error)
 func (*App).AutofillCandidates(string, string) (*CandidateList, error)
 func (*App).AutofillLogin(string, string, string) (*Login, error)
 func (*App).AutofillSave(string, string, string, string, string, string) (string, error)
 func (*App).AutofillUpdate(string, string, string, string) (error)
 func (*App).AwaitPairing() (error)
+func (*App).CancelIdPLogin() (error)
 func (*App).CancelPairing() (error)
 func (*App).CopyField(string, string) (int, error)
 func (*App).CopyTotpCode(string) (int, error)
 func (*App).CreateItem(string, *ItemDraft) (string, error)
+func (*App).CreateShareLink(string, *ShareLinkDraft) (*CreatedLink, error)
+func (*App).DeclinePairing() (error)
 func (*App).Diff(string, int64, int64) (*DiffList, error)
+func (*App).FinishIdPLogin(string) (*IdPLoginResult, error)
 func (*App).GeneratePassword() (string, error)
 func (*App).History(string) (*History, error)
+func (*App).IdPOrgs() (*IdPOrgList, error)
 func (*App).Item(string) (*Item, error)
 func (*App).ListItems(string, string, string, string) (*ItemList, error)
 func (*App).ListTrash() (*TrashList, error)
@@ -41,18 +48,25 @@ func (*App).Overview() (*Overview, error)
 func (*App).PurgeItem(string) (error)
 func (*App).PushConfig() (*PushConfig, error)
 func (*App).PushReceived() (error)
+func (*App).ReceivePairing(string) (*PairingRequest, error)
+func (*App).ReceivePairingQR(string) (*PairingRequest, error)
 func (*App).RegisterPush(string, []byte, []byte) (error)
+func (*App).RemoveAttachment(string, string) (error)
 func (*App).ResolveAlert(string, string) (error)
 func (*App).RestoreItem(string) (error)
 func (*App).RestoreVersion(string, int64) (error)
 func (*App).RevealDiffValue(string, int64, int64, string, bool) (string, error)
 func (*App).RevealField(string, string) (string, error)
+func (*App).RevokeShareLink(string) (error)
+func (*App).SaveAttachment(string, string, int) (error)
 func (*App).SecurityReport() (*SecurityReport, error)
 func (*App).SetFavorite(string, bool) (error)
 func (*App).SetSettings(int, int) (error)
 func (*App).SetWitnesses(string, int) (error)
 func (*App).Settings() (*Settings, error)
 func (*App).Setup() (*Setup, error)
+func (*App).ShareLinks() (*ShareLinkList, error)
+func (*App).StartIdPLogin(string, string) (string, error)
 func (*App).StartPairing(string, string, string) (string, error)
 func (*App).SyncNow() (*SyncStatus, error)
 func (*App).SyncStatus() (*SyncStatus, error)
@@ -61,6 +75,8 @@ func (*App).Transparency() (*Transparency, error)
 func (*App).Unlock() (error)
 func (*App).UnregisterPush() (error)
 func (*App).UpdateItem(string, *ItemDraft) (error)
+func (*AttachmentList).Get(int) (*Attachment)
+func (*AttachmentList).Len() (int)
 func (*CandidateList).Get(int) (*Candidate)
 func (*CandidateList).Len() (int)
 func (*ChangeList).Get(int) (*Change)
@@ -73,6 +89,8 @@ func (*FieldList).Get(int) (*Field)
 func (*FieldList).Len() (int)
 func (*FindingList).Get(int) (*Finding)
 func (*FindingList).Len() (int)
+func (*IdPOrgList).Get(int) (*IdPOrg)
+func (*IdPOrgList).Len() (int)
 func (*ItemDraft).AddField(string, string, string) ()
 func (*ItemDraft).AddTag(string) ()
 func (*ItemDraft).AddURL(string) ()
@@ -80,6 +98,12 @@ func (*ItemDraft).KeepField(string, string, string) ()
 func (*ItemDraft).SetTotpSecret(string) ()
 func (*ItemList).Get(int) (*ItemSummary)
 func (*ItemList).Len() (int)
+func (*ShareLinkDraft).AddField(string) ()
+func (*ShareLinkDraft).AllowPrivateKey() ()
+func (*ShareLinkDraft).SetPassword(string) ()
+func (*ShareLinkDraft).SetTitle(string) ()
+func (*ShareLinkList).Get(int) (*ShareLink)
+func (*ShareLinkList).Len() (int)
 func (*StringList).Get(int) (string)
 func (*StringList).Len() (int)
 func (*TrashList).Get(int) (*TrashedItem)
@@ -91,7 +115,9 @@ func (*VersionList).Len() (int)
 func (*WitnessList).Get(int) (*Witness)
 func (*WitnessList).Len() (int)
 func NewItemDraft(string, string, string) (*ItemDraft)
+func NewShareLinkDraft(int, int, bool, bool) (*ShareLinkDraft)
 func Open(string, KeyStore, Clipboard, URLOpener, LockListener) (*App, error)
+func PairingQR(string) (string, error)
 interface Clipboard.GetText() (string, error)
 interface Clipboard.SetSensitiveText(string) (error)
 interface KeyStore.Create(string) ([]byte, error)
@@ -104,10 +130,13 @@ interface URLOpener.OpenURL(string) (error)
 type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *ChangeList; At string; Until string; Decision string}
 type AlertList struct {}
 type App struct {}
+type Attachment struct {ID string; Name string; MediaType string; Size int64}
+type AttachmentList struct {}
 type Candidate struct {ItemID string; Title string; Username string}
 type CandidateList struct {}
 type Change struct {Type string; Kind string; Subject string}
 type ChangeList struct {}
+type CreatedLink struct {ID string; ExpiresAt string; ClearsAfterSeconds int}
 type Device struct {ID string; Name string; Kind string; KeyStorage string; Current bool}
 type DeviceList struct {}
 type DiffEntry struct {ID string; Path string; FieldKind string; Label string; Kind string; Secret bool; Old string; New string}
@@ -117,16 +146,23 @@ type FieldList struct {}
 type Finding struct {ItemID string; VaultID string; Title string; Category string; Detail int64}
 type FindingList struct {}
 type History struct {Versions *VersionList; Withheld bool}
-type Item struct {ID string; VaultID string; Type string; Title string; URLs *StringList; Fields *FieldList; Notes string; Tags *StringList; HasTotp bool; TotpIssuer string; TotpAccount string; PasskeyRPID string; Favorite bool; Versions int64; ModifiedBy string}
+type IdPLoginResult struct {ValidUntil string; Enforced bool; SubjectChanged bool}
+type IdPOrg struct {OrgID string; Name string; Issuer string; ValidUntil string; Valid bool}
+type IdPOrgList struct {}
+type Item struct {ID string; VaultID string; Type string; Title string; URLs *StringList; Fields *FieldList; Notes string; Tags *StringList; HasTotp bool; TotpIssuer string; TotpAccount string; PasskeyRPID string; Favorite bool; Versions int64; ModifiedBy string; Attachments *AttachmentList}
 type ItemDraft struct {}
 type ItemList struct {}
 type ItemSummary struct {ID string; VaultID string; Type string; Title string; Subtitle string; Badges *StringList; Favorite bool; CopyFieldID string}
 type Login struct {Username string; Password string}
 type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList; Alerts int; Alarm bool}
+type PairingRequest struct {AuthorityID string; Name string; Storage string}
 type PushConfig struct {Enabled bool; Origins string; Subscribed bool}
 type SecurityReport struct {Exposed int; Reused int; Weak int; Old int; TotpCapable int; PasskeyCapable int; BreachStatus string; BreachChecked int; BreachTotal int; RecoveryRemaining int; RecoveryTotal int; Findings *FindingList; Devices *DeviceList}
 type Settings struct {IdleLockMinutes int; ClipboardSeconds int}
 type Setup struct {Kind string; KeyStore string; Code string}
+type ShareLink struct {ID string; State string; CreatedAt string; ExpiresAt string; MaxViews int; Views int; LastViewAt string; Failed int}
+type ShareLinkDraft struct {}
+type ShareLinkList struct {}
 type StringList struct {}
 type SyncStatus struct {State string; LastSync string; Problem string; Device string; FailedVaults int; MaintenancePending bool; LocalCopy bool}
 type TotpCode struct {Code string; Period int64; ValidUntil int64}

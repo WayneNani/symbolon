@@ -90,6 +90,9 @@ type session struct {
 	codes *pendingCodes
 	// confirm is the head confirmation of this device that waits for another device (confirm.go); nil without one.
 	confirm *confirmWait
+	// pairRequest is a pairing request this device verified and shows until the user approves or declines it
+	// (mobile.go, 05 PR-10); nil without one.
+	pairRequest *account.PairingRequest
 	// released holds, per org, the position of the waiting entries the last admin view showed (release.go).
 	released map[logs.ID]logs.LogRef
 	// alerts is the notification area's state (alerts.go).

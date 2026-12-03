@@ -115,6 +115,7 @@ type App struct {
 	imp           *importState       // the open import dialog (imports.go)
 	importBusy    bool               // an import worker runs (one at a time)
 	idpCancel     context.CancelFunc // ends the IdP login that waits for the browser (idp.go)
+	idpPending    *idpPending        // the IdP login of a mobile app that waits for its redirect (mobile.go)
 	// breachMu serialises the breach checks, which run without mu (settings.go); it is taken before mu, never while
 	// mu is held.
 	breachMu stdsync.Mutex
@@ -197,6 +198,7 @@ func (a *App) lockLocked() bool {
 	if a.idpCancel != nil {
 		a.idpCancel() // the login's token would be presented in a session that is gone
 	}
+	a.idpPending = nil
 	if a.s == nil {
 		return false
 	}

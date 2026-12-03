@@ -48,8 +48,7 @@ func newIdPTeam(t *testing.T) *idpTeam {
 	ph.record(orgTag, "Plain", orgLabel, two.Org.String())
 	ph.record(orgTag, "broken", orgLabel, "zz")
 	ph.record(orgTag, "unpinned", orgLabel, logs.NewID().String())
-	// The app is paired before the policy: the handover of a pairing does not merge under a policy that needs a
-	// login (reported with OI-250).
+	// The app is paired before the policy (TestIdPPairUnderPolicy pairs after it).
 	x := w.desk()
 	x.app.cfg.IdP = idpflow.Config{HTTP: p.Client(), Open: p.Browser, Timeout: 5 * time.Second, Now: w.clock.Now}
 	x.pair()
@@ -190,4 +189,26 @@ func TestIdPLoginRefusals(t *testing.T) {
 	x.app.mu.Unlock()
 	_, err = x.b.IdPLogin(tm.org.String())
 	wantCode(t, err, CodeUnavailable)
+}
+
+// TestIdPPairUnderPolicy (OI-250, 24 IP-18): a device paired while the policy applies skips the org's vaults in the
+// handover (fail closed) and opens them after its own login.
+func TestIdPPairUnderPolicy(t *testing.T) {
+	tm := newIdPTeam(t)
+	y := tm.w.desk()
+	y.app.cfg.IdP = tm.x.app.cfg.IdP
+	y.pair()
+	runbook := func() int {
+		list, err := y.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}, Text: "runbook"})
+		must(t, err)
+		return len(list)
+	}
+	if runbook() != 0 {
+		t.Fatal("org vault open on a new device without a login")
+	}
+	_, err := y.b.IdPLogin(tm.org.String())
+	must(t, err)
+	if runbook() != 1 {
+		t.Fatal("org vault still refused after the login")
+	}
 }

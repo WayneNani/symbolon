@@ -5,6 +5,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/autofill"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
@@ -34,6 +35,7 @@ const (
 type App struct {
 	b  *vaultapp.Bindings
 	af *vaultapp.Autofill
+	m  *vaultapp.Mobile
 	a  *vaultapp.App
 }
 
@@ -56,7 +58,7 @@ func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener Lo
 		return nil, vaultapp.CodeInvalid
 	}
 	cfg := vaultapp.Config{Dir: dir, Store: keyStore{keys}, Net: net, Clock: clock, Clipboard: clipboard{clip},
-		Desktop: opener{urls}, Platform: "android", Storage: logs.StorageSoftware}
+		Desktop: opener{urls}, Platform: "android", Storage: logs.StorageSoftware, IdP: idpConfig}
 	if keys.Hardware() {
 		cfg.Storage = logs.StorageHardware
 	}
@@ -64,8 +66,12 @@ func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener Lo
 		cfg.OnLock = listener.LockChanged
 	}
 	a := vaultapp.New(cfg)
-	return &App{b: vaultapp.NewBindings(a), af: vaultapp.NewAutofill(a), a: a}, nil
+	return &App{b: vaultapp.NewBindings(a), af: vaultapp.NewAutofill(a), m: vaultapp.NewMobile(a), a: a}, nil
 }
+
+// idpConfig reaches the IdPs of the login (idp.go): the zero value (the system roots, no redirects, 10 s per
+// request, the system clock) in the app; the tests set the fake IdP's client.
+var idpConfig idpflow.Config
 
 // opener adapts a URLOpener that may be nil.
 type opener struct{ u URLOpener }

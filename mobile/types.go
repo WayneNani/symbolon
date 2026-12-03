@@ -169,6 +169,8 @@ type Item struct {
 	Versions    int64
 	// ModifiedBy names the author of the current revision.
 	ModifiedBy string
+	// Attachments are the item's attachments (files.go).
+	Attachments *AttachmentList
 }
 
 func item(d vaultapp.ItemDetail) *Item {
@@ -179,7 +181,8 @@ func item(d vaultapp.ItemDetail) *Item {
 	}
 	it := &Item{ID: d.ID, VaultID: d.VaultID, Type: deref(d.Type), Title: d.Title, URLs: stringList(d.URLs),
 		Fields: &FieldList{v: fs}, Notes: deref(d.Notes), Tags: stringList(d.Tags), Favorite: d.Favorite,
-		Versions: int64(d.Versions), ModifiedBy: d.LastModified.By} //nolint:gosec // G115: a revision count
+		Versions: int64(d.Versions), ModifiedBy: d.LastModified.By, //nolint:gosec // G115: a revision count
+		Attachments: attachmentList(d.Attachments)}
 	if d.TOTP != nil {
 		it.HasTotp, it.TotpIssuer, it.TotpAccount = true, deref(d.TOTP.Issuer), deref(d.TOTP.Account)
 	}

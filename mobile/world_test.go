@@ -73,7 +73,13 @@ func (o *device) personal() logs.ID {
 
 // put writes new items into the personal vault in one head.
 func (o *device) put(ps ...*items.Plain) {
-	t, ctx, v := o.w.t, o.w.ctx, o.personal()
+	o.w.t.Helper()
+	o.putIn(o.personal(), ps...)
+}
+
+// putIn writes new items into vault v in one head.
+func (o *device) putIn(v logs.ID, ps ...*items.Plain) {
+	t, ctx := o.w.t, o.w.ctx
 	t.Helper()
 	_, err := o.eng.SyncVault(ctx, v)
 	must(t, err)
@@ -120,10 +126,23 @@ func (n *memNet) SignIn(_ context.Context, _ string, acct, authority logs.ID, _ 
 	return linkless{n.w.srv.DeviceSession(acct, authority)}, nil
 }
 
-// linkless is a device session without share and request links (the mobile surface has none).
+// linkless is a device session without request links (the mobile surface has none); share links as the server
+// reports them.
 type linkless struct{ *memserver.Session }
 
-func (linkless) ListShareLinks(context.Context) ([]client.ShareLinkInfo, error) { return nil, errDown }
+func (l linkless) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error) {
+	list, err := l.Session.ListShareLinks(ctx)
+	var out []client.ShareLinkInfo
+	for _, s := range list {
+		var views []time.Time
+		for _, v := range s.Views {
+			views = append(views, time.Unix(int64(v), 0)) //nolint:gosec // G115: test times
+		}
+		out = append(out, client.ShareLinkInfo{ID: s.ID, Created: time.Unix(int64(s.Created), 0), //nolint:gosec // G115: test times
+			Expires: time.Unix(int64(s.Expires), 0), MaxViews: uint32(s.MaxViews), Views: views, State: s.State}) //nolint:gosec // G115: test values
+	}
+	return out, err
+}
 func (linkless) ListRequestLinks(context.Context) ([]client.RequestLinkInfo, error) {
 	return nil, errDown
 }

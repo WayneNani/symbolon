@@ -33,15 +33,9 @@ func attachable(p *items.Plain) bool { return p.Type != items.TypeTOTP }
 // addAttachment asks for a file, encrypts and uploads it in chunks under the next revision's key and writes that
 // revision (AT-1, AT-6). Returns nil when the user cancelled.
 func (s *session) addAttachment(ctx context.Context, id string, dialogs Dialogs) (*AttachmentView, error) {
-	e, err := s.item(id)
+	e, err := s.attachable(id)
 	if err != nil {
 		return nil, err
-	}
-	if !attachable(e.plain) {
-		return nil, CodeInvalid
-	}
-	if len(e.plain.Attachments) >= items.MaxAttachments {
-		return nil, CodeInvalid
 	}
 	path, err := dialogs.OpenFile("Anhang hinzufügen")
 	if err != nil {
@@ -55,6 +49,26 @@ func (s *session) addAttachment(ctx context.Context, id string, dialogs Dialogs)
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	return s.attach(ctx, e, f, filepath.Base(path))
+}
+
+// attachable returns a live item that may take one more attachment.
+func (s *session) attachable(id string) (*entry, error) {
+	e, err := s.item(id)
+	if err != nil {
+		return nil, err
+	}
+	if !attachable(e.plain) {
+		return nil, CodeInvalid
+	}
+	if len(e.plain.Attachments) >= items.MaxAttachments {
+		return nil, CodeInvalid
+	}
+	return e, nil
+}
+
+// attach uploads the regular file f under name (a base name) and writes the next revision with it.
+func (s *session) attach(ctx context.Context, e *entry, f *os.File, base string) (*AttachmentView, error) {
 	st, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -65,8 +79,8 @@ func (s *session) addAttachment(ctx context.Context, id string, dialogs Dialogs)
 	if st.Size() > maxAttachment {
 		return nil, CodeInvalid
 	}
-	name := norm.NFC.String(filepath.Base(path))
-	mt := mime.TypeByExtension(filepath.Ext(path))
+	name := norm.NFC.String(base)
+	mt := mime.TypeByExtension(filepath.Ext(base))
 	if mt == "" {
 		mt = "application/octet-stream"
 	}
@@ -136,12 +150,18 @@ func (s *session) saveRef(ctx context.Context, vault logs.ID, rev *items.Revisio
 		return false, err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	derr := sync.DownloadAttachment(ctx, s.conn, vault, rev, &ref, tmp)
+	derr := s.download(ctx, vault, rev, ref, tmp)
 	cerr := tmp.Close()
 	if err := errors.Join(derr, cerr); err != nil {
 		return false, err
 	}
 	return true, os.Rename(tmp.Name(), path)
+}
+
+// download writes an attachment of a verified revision into w, verifying every chunk (AT-10).
+func (s *session) download(ctx context.Context, vault logs.ID, rev *items.Revision, ref items.AttachmentRef,
+	w io.Writer) error {
+	return sync.DownloadAttachment(ctx, s.conn, vault, rev, &ref, w)
 }
 
 // removeAttachment writes a revision without the attachment; earlier revisions keep it (AT-11). The last attachment

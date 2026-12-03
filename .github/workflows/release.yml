@@ -6,6 +6,11 @@
 #      scripts/release-verify.sh; the stores get exactly these, OI-168)
 #   -> the link pages (share/build.sh, OI-52): built on the runner and inside the image build, both compared with
 #      share/SHA256SUMS; the image carries them in /usr/share/symbolon/share, the release notes list the hashes
+#   -> the desktop app symbolon-desktop_linux_amd64 (tools/desktop/Containerfile, OI-160) and the Flatpak bundle
+#      symbolon-desktop.flatpak (packaging/flatpak/build.sh, OI-162), each built on two runners and compared
+#   -> distribution packages deb and rpm (scripts/packages.sh with nfpm, OI-76) from exactly these binaries, built
+#      twice and compared; native OpenPGP signatures only with the secret PACKAGE_SIGNING_KEY of environment
+#      release-packages (without it the packages stay unsigned; SHA256SUMS and its signatures cover them either way)
 #   -> reproducibility: the binaries built inside the image build are byte-identical to the runner's
 #   -> SBOMs (syft), SHA256SUMS, cosign keyless signature (SHA256SUMS and image), SLSA build provenance
 #   -> DRAFT release
@@ -121,6 +126,153 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Desktop app (OI-160): the reproducible container build (debian 13 from the snapshot of the pinned image, Go and
+  # Node pinned; runs the module's tests and the headless smoke test) with the tag's version and commit, on two
+  # runners; the sign job compares both binaries byte for byte. docker finds Containerfile.dockerignore itself.
+  desktop:
+    name: Desktop app (build ${{ matrix.build }})
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read # checkout
+    strategy:
+      matrix:
+        build: [a, b]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build tools/desktop/Containerfile (tests and smoke test included)
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          docker buildx build -f tools/desktop/Containerfile --target binaries \
+            --build-arg "SYMBOLON_VERSION=${TAG#v}" --build-arg "SYMBOLON_COMMIT=$GITHUB_SHA" \
+            --output type=local,dest=out/desktop .
+          sha256sum out/desktop/symbolon-desktop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.build }}
+          path: out/desktop/symbolon-desktop
+          if-no-files-found: error
+          retention-days: 7
+
+  # Flatpak bundle (OI-162): flatpak-builder in the pinned flatpak-github-actions image (privileged: bubblewrap),
+  # commit time from the tagged commit, on two runners; the sign job compares both bundles byte for byte. The build
+  # installs the bundle and checks the version inside the sandbox. How the bundle reaches users is OI-161.
+  flatpak:
+    name: Flatpak bundle (build ${{ matrix.build }})
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read # checkout
+    strategy:
+      matrix:
+        build: [a, b]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the bundle and run it in the sandbox (packaging/flatpak/build.sh)
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" SYMBOLON_VERSION="${TAG#v}" SYMBOLON_COMMIT="$GITHUB_SHA" \
+            make flatpak PODMAN=docker
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-${{ matrix.build }}
+          path: |
+            out/flatpak/symbolon-desktop.flatpak
+            out/flatpak/symbolon-desktop.flatpak.files
+          if-no-files-found: error
+          retention-days: 7
+
+  # Distribution packages (OI-76): deb and rpm from exactly the release binaries and the desktop binary, packed by
+  # nfpm (pinned; go install checks the module checksum database), built twice and compared. Native OpenPGP
+  # signatures need the secret PACKAGE_SIGNING_KEY (armored private key without passphrase) of environment
+  # release-packages and its public key in release/packages.asc; without the secret the step says so and the
+  # packages stay unsigned. A signed package must be the unsigned one plus its signature (scripts/packages.sh
+  # compare), so the owner's rebuild still checks it, and every deb signature must verify against
+  # release/packages.asc (the rpm signature is made by the same key in the same nfpm run).
+  packages:
+    name: Distribution packages (deb, rpm)
+    needs: [binaries, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release-packages
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: out/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-a
+          path: out/desktop
+      - name: nfpm (pinned version)
+        run: GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+      - name: Build twice and compare (scripts/packages.sh)
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          SYMBOLON_VERSION="${TAG#v}" SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" NFPM="$RUNNER_TEMP/bin/nfpm"
+          export SYMBOLON_VERSION SOURCE_DATE_EPOCH NFPM
+          scripts/packages.sh build out/packages
+          scripts/packages.sh build "$RUNNER_TEMP/second"
+          diff -r out/packages "$RUNNER_TEMP/second"
+      - name: Native signatures (only with the secret PACKAGE_SIGNING_KEY of environment release-packages)
+        env:
+          TAG: ${{ github.ref_name }}
+          PACKAGE_SIGNING_KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}
+        run: |
+          if [ -z "$PACKAGE_SIGNING_KEY" ]; then
+            echo "::notice::no PACKAGE_SIGNING_KEY in environment release-packages: deb and rpm stay unsigned (SHA256SUMS covers them)"
+            exit 0
+          fi
+          if [ ! -f release/packages.asc ]; then
+            echo "::error::PACKAGE_SIGNING_KEY is set, but its public key release/packages.asc is not in the repository"
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/package-key.asc"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          trap 'rm -rf "$key" "$GNUPGHOME"' EXIT
+          printf '%s\n' "$PACKAGE_SIGNING_KEY" > "$key"
+          SYMBOLON_VERSION="${TAG#v}" SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" NFPM="$RUNNER_TEMP/bin/nfpm" \
+            SYMBOLON_PACKAGE_KEY="$key" scripts/packages.sh build "$RUNNER_TEMP/signed"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --import release/packages.asc
+          for f in out/packages/*; do
+            signed="$RUNNER_TEMP/signed/${f##*/}"
+            if cmp -s "$signed" "$f" || ! scripts/packages.sh compare "$signed" "$f"; then
+              echo "::error::${f##*/}: the signed package is not the unsigned one plus a signature"
+              exit 1
+            fi
+            case "$f" in *.deb)
+              ar p "$signed" _gpgorigin > "$RUNNER_TEMP/sig.asc"
+              ar p "$signed" debian-binary control.tar.gz data.tar.gz | gpg --batch --verify "$RUNNER_TEMP/sig.asc" - ;;
+            esac
+          done
+          cp "$RUNNER_TEMP"/signed/* out/packages/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: out/packages/
+          if-no-files-found: error
+          retention-days: 7
+
   # Recipient page of share links and submitter page of request links (spec/08 §7, spec/18 §8, OI-52): the
   # reproducible build on the runner must give exactly the published hashes; the image build repeats it (its own
   # build.sh --check) and the image job compares the files it ships.
@@ -229,7 +381,7 @@ jobs:
 
   sign:
     name: Reproducibility, SBOMs, signatures, provenance
-    needs: [binaries, image, extension]
+    needs: [binaries, image, extension, desktop, flatpak, packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -257,6 +409,24 @@ jobs:
         with:
           name: extension
           path: out/extension
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: flatpak-*
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: out/packages
+      - name: Desktop app and Flatpak bundle are byte-identical across their two builds
+        run: |
+          sha256sum out/desktop-*/symbolon-desktop out/flatpak-*/symbolon-desktop.flatpak
+          cmp out/desktop-a/symbolon-desktop out/desktop-b/symbolon-desktop
+          diff -u out/flatpak-a/symbolon-desktop.flatpak.files out/flatpak-b/symbolon-desktop.flatpak.files
+          cmp out/flatpak-a/symbolon-desktop.flatpak out/flatpak-b/symbolon-desktop.flatpak
       - name: Image binaries are byte-identical to the runner binaries
         run: |
           for d in out/release/linux_*; do
@@ -275,6 +445,9 @@ jobs:
           done
           cp out/image/symbolon-server-image.txt assets/
           cp out/extension/symbolon-chromium.zip out/extension/symbolon-firefox.zip assets/
+          cp out/desktop-a/symbolon-desktop assets/symbolon-desktop_linux_amd64
+          cp out/flatpak-a/symbolon-desktop.flatpak assets/
+          cp out/packages/*.deb out/packages/*.rpm assets/
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

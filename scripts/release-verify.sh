@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Owner step between the release workflow and publishing (spec/review-draft0.md H6b, docs/betrieb.md):
 # downloads the draft release <tag>, checks SHA256SUMS against the assets and the cosign signature against the
-# release workflow's identity, rebuilds the binaries and the browser extension packages locally from the tagged
-# commit and compares them byte for byte (needs node of extension/.nvmrc for the packages). Only if everything matches it prints the command for the offline signature with the hardware key.
+# release workflow's identity, rebuilds locally from the tagged commit and compares byte for byte: the binaries, the
+# desktop app (podman, tools/desktop/Containerfile; its embedded UI bundle is part of the binary, OI-76), the
+# Flatpak bundle (podman, privileged), the deb and rpm packages (a native signature on the asset is allowed, the
+# rest must match: scripts/packages.sh compare) and the browser extension packages (needs node of
+# extension/.nvmrc). Only if everything matches it prints the command for the offline signature with the hardware
+# key.
 #
-# Usage: scripts/release-verify.sh <tag>      (clean checkout of exactly that tag; needs gh, cosign, sha256sum)
+# Usage: scripts/release-verify.sh <tag>      (clean checkout of exactly that tag; needs gh, cosign, sha256sum,
+#                                              podman, ar, go; PODMAN overrides the podman command, e.g.
+#                                              PODMAN="distrobox-host-exec podman")
 # Output and the downloaded assets: out/release-verify/<tag>/
 set -euo pipefail
 
@@ -50,11 +56,41 @@ for bin in out/release/linux_*/*; do
   fi
 done
 for asset in "$dir"/assets/symbolon*_linux_*; do
-  case "$asset" in *.json | *.txt) continue ;; esac
+  case "$asset" in *.json | *.txt | */symbolon-desktop_linux_amd64) continue ;; esac
   name="$(basename "$asset")"
   plat="linux_${name##*_linux_}"
   if [ ! -f "out/release/$plat/${name%_linux_*}" ]; then
     echo "MISSING: no local build for $name" >&2
+    fail=1
+  fi
+done
+podman="${PODMAN:-podman}"
+commit="$(git rev-parse HEAD)"
+echo "== rebuilding the desktop app (make desktop, $podman) and comparing"
+SYMBOLON_VERSION="${tag#v}" SYMBOLON_COMMIT="$commit" make desktop PODMAN="$podman" >/dev/null
+if ! cmp -s out/desktop/symbolon-desktop "$dir/assets/symbolon-desktop_linux_amd64"; then
+  echo "MISMATCH: out/desktop/symbolon-desktop differs from symbolon-desktop_linux_amd64" >&2
+  fail=1
+fi
+echo "== rebuilding the Flatpak bundle (make flatpak, $podman) and comparing"
+SYMBOLON_VERSION="${tag#v}" SYMBOLON_COMMIT="$commit" make flatpak PODMAN="$podman" >/dev/null
+if ! cmp -s out/flatpak/symbolon-desktop.flatpak "$dir/assets/symbolon-desktop.flatpak"; then
+  echo "MISMATCH: out/flatpak/symbolon-desktop.flatpak differs from the release asset" >&2
+  fail=1
+fi
+echo "== rebuilding the deb and rpm packages (make packages) and comparing"
+rm -rf out/packages
+SYMBOLON_VERSION="${tag#v}" make packages >/dev/null
+for pkg in out/packages/*; do
+  asset="$dir/assets/$(basename "$pkg")"
+  if [ ! -f "$asset" ] || ! scripts/packages.sh compare "$asset" "$pkg"; then
+    echo "MISMATCH: $pkg differs from the release asset (apart from a native signature)" >&2
+    fail=1
+  fi
+done
+for asset in "$dir"/assets/*.deb "$dir"/assets/*.rpm; do
+  if [ -e "$asset" ] && [ ! -f "out/packages/$(basename "$asset")" ]; then
+    echo "MISSING: no local build for $(basename "$asset")" >&2
     fail=1
   fi
 done
@@ -71,10 +107,10 @@ for z in symbolon-chromium.zip symbolon-firefox.zip; do
   fi
 done
 if [ "$fail" -ne 0 ]; then
-  echo "release-verify: the release binaries are NOT reproducible from $tag; do not sign" >&2
+  echo "release-verify: the release assets are NOT reproducible from $tag; do not sign" >&2
   exit 1
 fi
-echo "release-verify: all binaries and extension packages are byte-identical to the local build of $tag"
+echo "release-verify: all binaries, the desktop app, the Flatpak bundle, the deb and rpm packages and the extension packages match the local build of $tag"
 echo "image: $(cat "$dir/assets/symbolon-server-image.txt") (its digest is covered by SHA256SUMS)"
 cat <<EOF
 

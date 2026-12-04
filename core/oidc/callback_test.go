@@ -18,6 +18,7 @@ func TestCheckRedirect(t *testing.T) {
 	}{
 		{testRedirect, true},
 		{"https://h.example.org:8443/a/b", true},
+		{"https://h.example.org/a", true},
 		{"https://" + strings.Repeat("h", MaxText-len("https:///x")) + "/x", true},
 		{"https://" + strings.Repeat("h", MaxText-len("https:///x")+1) + "/x", false},
 		{"https://symbolon.example.org", false},
@@ -76,9 +77,22 @@ func TestParseCallback(t *testing.T) {
 		{"no code", base + "state=" + testState},
 		{"an empty code", base + "code=&state=" + testState},
 		{"two codes", base + "code=a&code=b&state=" + testState},
+		// Each check alone: the rest of these would pass.
+		{"another host, parameters first", "https://evil.example.org/idp-callback?x=1&code=a&state=" + testState},
+		{"a fragment in another parameter", base + "code=a&state=" + testState + "&x=#f"},
+		{"a bad escape in another parameter", base + "x=%zz&code=a&state=" + testState},
 	} {
 		if _, err := ParseCallback(testRedirect, c.in, testState); !errors.Is(err, ErrCallback) {
 			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+// TestParseCallbackEmptyState: a login without a state matches no callback, not even one without state.
+func TestParseCallbackEmptyState(t *testing.T) {
+	for _, in := range []string{testRedirect + "?code=a", testRedirect + "?code=a&state="} {
+		if _, err := ParseCallback(testRedirect, in, ""); !errors.Is(err, ErrCallback) {
+			t.Errorf("%q: %v", in, err)
 		}
 	}
 }

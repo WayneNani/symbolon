@@ -33,11 +33,8 @@ func CheckRedirect(s string) error {
 		return err
 	}
 	u, _ := url.Parse(s) // parsed by checkURL
-	if u.Path == "" {
-		return ErrPolicy
-	}
-	if u.Path == "/" {
-		return ErrPolicy
+	if len(u.Path) < 2 {
+		return ErrPolicy // "" or "/": a path after the host starts with "/"
 	}
 	return nil
 }
@@ -65,8 +62,8 @@ func ParseCallback(redirect, callback, state string) (string, error) {
 	if err != nil {
 		return "", ErrCallback
 	}
-	got, ok := single(q, "state")
-	if !ok {
+	got := single(q, "state")
+	if got == "" {
 		return "", ErrCallback
 	}
 	if !crypto.EqualCode(got, state) {
@@ -75,21 +72,18 @@ func ParseCallback(redirect, callback, state string) (string, error) {
 	if q.Has("error") {
 		return "", ErrDenied
 	}
-	code, ok := single(q, "code")
-	if !ok {
-		return "", ErrCallback
-	}
+	code := single(q, "code")
 	if code == "" {
 		return "", ErrCallback
 	}
 	return code, nil
 }
 
-// single returns the value of a parameter that occurs exactly once.
-func single(q url.Values, name string) (string, bool) {
+// single returns the value of a parameter that occurs exactly once, "" when it is absent or repeated.
+func single(q url.Values, name string) string {
 	v := q[name]
 	if len(v) != 1 {
-		return "", false
+		return ""
 	}
-	return v[0], true
+	return v[0]
 }

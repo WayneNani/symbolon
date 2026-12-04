@@ -209,7 +209,7 @@ func TestMobilePairingRefusals(t *testing.T) {
 	v, err := m.ReceivePairing(c.Code)
 	must(t, err)
 	// The local session (07 CS-18) refuses the write.
-	with(x.app, func(s *session) (struct{}, error) {
+	_, _ = with(x.app, func(s *session) (struct{}, error) {
 		s.local = errInjected
 		return struct{}{}, nil
 	})
@@ -217,7 +217,7 @@ func TestMobilePairingRefusals(t *testing.T) {
 	_, err = m.ReceivePairing(c.Code)
 	wantCode(t, err, CodeUnavailable)
 	// Online again: the completion fails at the server.
-	with(x.app, func(s *session) (struct{}, error) {
+	_, _ = with(x.app, func(s *session) (struct{}, error) {
 		s.local = nil
 		return struct{}{}, nil
 	})

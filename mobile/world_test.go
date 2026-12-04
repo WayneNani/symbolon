@@ -136,10 +136,10 @@ func (l linkless) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, e
 	for _, s := range list {
 		var views []time.Time
 		for _, v := range s.Views {
-			views = append(views, time.Unix(int64(v), 0)) //nolint:gosec // G115: test times
+			views = append(views, time.Unix(int64(v), 0))
 		}
-		out = append(out, client.ShareLinkInfo{ID: s.ID, Created: time.Unix(int64(s.Created), 0), //nolint:gosec // G115: test times
-			Expires: time.Unix(int64(s.Expires), 0), MaxViews: uint32(s.MaxViews), Views: views, State: s.State}) //nolint:gosec // G115: test values
+		out = append(out, client.ShareLinkInfo{ID: s.ID, Created: time.Unix(int64(s.Created), 0),
+			Expires: time.Unix(int64(s.Expires), 0), MaxViews: uint32(s.MaxViews), Views: views, State: s.State})
 	}
 	return out, err
 }

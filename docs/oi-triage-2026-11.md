@@ -94,10 +94,19 @@ Seit der Triage umgesetzt; Belege stehen in den Zeilen von [spec/open-issues.md]
 | OI-57, OI-102 | Export Version 2 (Anhänge, Verlauf, Papierkorb) und `symbolon import` für den eigenen Export; Version 1 ist nicht mehr lesbar. Neu: OI-273 (Import über den Grenzen) |
 | OI-240, OI-242, OI-244 | Agenten: entschiedene Anfragen im Client-Zustand (07 CS-20), Polsterung von Anfrage und Entscheidung, Mindestlänge 16 Byte im Proxy-Modus |
 | OI-254 | Ein Parser für beide OIDC-Prüfer in `core/oidc` |
+| OI-271 | Auflösung vom aufgegebenen Zweig: Köpfe, die nach den festgehaltenen Positionen ankommen, verankert das Gerät neu und meldet es (05 §6) |
+| OI-103, OI-136, OI-154 | Unbekannte Formatversion: nichts wird übernommen, beide Apps melden „Update nötig“ (Code `update`) |
+| OI-160, OI-76 | Desktop-Binary reproduzierbar aus `tools/desktop/Containerfile` (snapshot.debian.org), deb und rpm über nfpm, beides im Release geprüft |
+| OI-162 | Eingeengt: Flatpak-Bundle im Release reproduzierbar gebaut. Offen: Smoke-Test der Sandbox |
+| OI-89 | Teil 2: Anhänge, Teilen und Koppeln per QR (05 PR-9, PR-10) in der Android-App. Offen: Vorschläge in der Tastatur, Test auf einem Gerät |
+| OI-250 | Gebaut: IdP-Anmeldung in Android über einen beanspruchten https-Redirect (24 IP-8b). Offen: Lauf auf einem Gerät mit geprüftem App-Link |
+| OI-189 | Gabelung im Log eines angepinnten Kontos: Kopie bis `pin.seen` (07 CS-16), Entscheidung des Nutzers (03 FR-12), `symbolon contact fork` und Desktop-Ansicht „Kontakte“ |
+| OI-78 | Webview-Hülle (spec/26 WV-1…WV-5): keine Bindung antwortet vor dem IPC-Filter, Navigation nur auf geprüfte URLs |
+| OI-8 | Eingeengt: Prüfung der Sicherheitsnummer auch in der Desktop-App. Offen: Usability-Test (Owner) |
 
 Neu aufgenommen: OI-271 (Auflösung einer Gabelung vom aufgegebenen Zweig), OI-272 (Org-Log hängt nach
 Selbst-Herabstufung und Rotation) und OI-273 (Import eigener Exporte über den Grenzen).
 
 Vor dem Audit offen sind damit nur noch OI-6 (braucht die Langfassung von eprint 2026/058) und OI-12 (Domain
-registrieren, Aufgabe des Owners). Offene Zeilen: 114, davon `5.1 audit` 2, `1.0` 20, `after 1.0` 87,
-`owner decision` 5.
+registrieren, Aufgabe des Owners). Offene Zeilen: 106, davon `5.1 audit` 2, `1.0` 12, `after 1.0` 87,
+`owner decision` 5 (Stand 4. Dezember 2026).

@@ -215,6 +215,25 @@ extension:
 	cd extension && $(EXTENSION_NPM) ci --ignore-scripts && nice -n 10 $(EXTENSION_NPM) run lint && \
 	  $(EXTENSION_NPM) run typecheck && nice -n 10 $(EXTENSION_NPM) run coverage && nice -n 10 $(EXTENSION_NPM) run zip
 
+# End-to-end test of the extension in Chromium (OI-133, docs/extension.md "Ende-zu-Ende-Test"): the built extension,
+# symbolon-nm and the test binary of internal/vaultapp (TestBrowserE2E: the app on the memserver) in the Playwright
+# image, pinned by digest; its browser revision belongs to playwright-core in extension/e2e/package-lock.json, so
+# both move together. The container has no network, sees the repository read-only and runs as its user pwuser;
+# extension/e2e/run.sh installs the host for a throwaway profile and runs the test. In a toolbox:
+# PODMAN="distrobox-host-exec podman". The test binary and the host land in out/extension-e2e (run.sh expects them).
+PLAYWRIGHT_IMAGE      ?= mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+EXTENSION_E2E_LIMITS  ?= --memory 3g --pids-limit 4096
+
+.PHONY: extension-e2e
+extension-e2e:
+	cd extension && $(EXTENSION_NPM) ci --ignore-scripts && nice -n 10 $(EXTENSION_NPM) run build
+	cd extension/e2e && $(EXTENSION_NPM) ci --ignore-scripts
+	@mkdir -p out/extension-e2e
+	CGO_ENABLED=0 nice -n 10 go build -trimpath -o out/extension-e2e/symbolon-nm ./cmd/symbolon-nm
+	CGO_ENABLED=0 nice -n 10 go test -c -trimpath -o out/extension-e2e/vaultapp.test ./internal/vaultapp
+	nice -n 10 $(PODMAN) run --rm --init --network none --user pwuser --shm-size 256m $(EXTENSION_E2E_LIMITS) \
+	  --security-opt label=disable -v $(CURDIR):/src:ro $(PLAYWRIGHT_IMAGE) /src/extension/e2e/run.sh
+
 # Desktop app (AP 2.2, docs/desktop.md), Linux amd64: reproducible container build (tools/desktop/Containerfile:
 # debian 13 with GTK 3 and WebKitGTK 4.1, Go and Node pinned) that runs the desktop module's tests, builds the UI
 # bundle, embeds it and starts the binary headless (smoke test). The binary lands in $(DESKTOP_OUT). SYMBOLON_VERSION

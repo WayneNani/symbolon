@@ -394,6 +394,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # End-to-end test of the extension in Chromium (OI-133, docs/extension.md "Ende-zu-Ende-Test"): make extension-e2e
+  # builds extension, host and the app's test binary and runs them in the pinned Playwright image without network.
+  # No container limits: rootless Podman on the runner may lack the cgroup controllers (as android-emulator).
+  extension-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: extension/.nvmrc
+          package-manager-cache: false
+      - name: Extension, host and app in Chromium
+        run: make extension-e2e PODMAN=podman EXTENSION_E2E_LIMITS=
+      - name: Registry signatures of the test's packages
+        working-directory: extension/e2e
+        run: npm audit signatures
+
   repo-hygiene:
     runs-on: ubuntu-24.04
     steps:

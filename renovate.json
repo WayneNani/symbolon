@@ -78,6 +78,18 @@
       "datasourceTemplate": "github-releases"
     },
     {
+      "description": "Playwright image of the extension's end-to-end test in the Makefile (name:tag@digest)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^Makefile$/"
+      ],
+      "matchStrings": [
+        "PLAYWRIGHT_IMAGE\\s*\\?=\\s*(?<depName>mcr\\.microsoft\\.com/playwright):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-noble$"
+    },
+    {
       "description": "BuildKit image pinned in setup-buildx driver-opts",
       "customType": "regex",
       "managerFilePatterns": [
@@ -144,6 +156,14 @@
       "minimumReleaseAge": "14 days",
       "rangeStrategy": "pin",
       "groupName": "extension dependencies"
+    },
+    {
+      "description": "End-to-end test of the extension (make extension-e2e): playwright-core in extension/e2e and the Playwright image in the Makefile must have the same version, so they move in one PR",
+      "matchDepNames": [
+        "playwright-core",
+        "mcr.microsoft.com/playwright"
+      ],
+      "groupName": "extension e2e (playwright)"
     },
     {
       "description": "Release and supply-chain tooling is reviewed on its own",

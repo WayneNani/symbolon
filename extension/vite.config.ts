@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 /**
  * Tests of the extension (the build is scripts/build.mjs). jsdom with an https page URL, so that form targets
  * resolve against a real origin; the entry files that bind the browser APIs (every main.ts) are wiring only and are
- * checked by the manual steps of docs/extension.md (OI-133), everything they call is tested here.
+ * checked in Chromium by the end-to-end test (e2e/, make extension-e2e), everything they call is tested here.
  */
 export default defineConfig({
   // The tests read the shared golden file and vectors of the repository (core/, spec/).

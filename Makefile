@@ -231,7 +231,7 @@ extension-e2e:
 	@mkdir -p out/extension-e2e
 	CGO_ENABLED=0 nice -n 10 go build -trimpath -o out/extension-e2e/symbolon-nm ./cmd/symbolon-nm
 	CGO_ENABLED=0 nice -n 10 go test -c -trimpath -o out/extension-e2e/vaultapp.test ./internal/vaultapp
-	nice -n 10 $(PODMAN) run --rm --init --network none --user pwuser --shm-size 256m $(EXTENSION_E2E_LIMITS) \
+	nice -n 10 $(PODMAN) run --rm --network none --user pwuser --shm-size 256m $(EXTENSION_E2E_LIMITS) \
 	  --security-opt label=disable -v $(CURDIR):/src:ro $(PLAYWRIGHT_IMAGE) /src/extension/e2e/run.sh
 
 # Desktop app (AP 2.2, docs/desktop.md), Linux amd64: reproducible container build (tools/desktop/Containerfile:

@@ -1,13 +1,9 @@
 package secretbus
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -16,61 +12,13 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/WayneNani/symbolon/internal/keystore"
+	"github.com/WayneNani/symbolon/internal/keystore/secretbus/secretbustest"
 )
 
-// privateBus starts a private dbus-daemon for one test (no session or system bus of the machine is touched) and
-// returns its address. The build container and the CI job install dbus-daemon; without it the D-Bus tests cannot
-// run and fail rather than skip in CI (SYMBOLON_REQUIRE_DBUS is set there).
-func privateBus(t *testing.T) string {
-	t.Helper()
-	bin, err := exec.LookPath("dbus-daemon")
-	if err != nil {
-		if os.Getenv("SYMBOLON_REQUIRE_DBUS") != "" {
-			t.Fatal("dbus-daemon not installed (SYMBOLON_REQUIRE_DBUS is set)")
-		}
-		t.Skip("dbus-daemon not installed")
-	}
-	// A minimal configuration: no service directories, so nothing of the machine can be activated. The directory
-	// is short: the bus socket's path must fit 108 bytes (t.TempDir adds the test name).
-	dir, err := os.MkdirTemp("", "bus")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	conf := filepath.Join(dir, "bus.conf")
-	err = os.WriteFile(conf, []byte(`<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig><type>session</type><listen>unix:dir=`+dir+`</listen><auth>EXTERNAL</auth>
-<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy>
-</busconfig>`), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, "--config-file="+conf, "--nofork", "--nopidfile", "--print-address=1")
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	line, err := bufio.NewReader(out).ReadString('\n')
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(line)
-}
+// privateBus starts a private dbus-daemon for one test (secretbustest.Bus).
+func privateBus(t *testing.T) string { return secretbustest.Bus(t) }
 
-func connect(t *testing.T, addr string) *dbus.Conn {
-	t.Helper()
-	c, err := dbus.Connect(addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = c.Close() })
-	return c
-}
+func connect(t *testing.T, addr string) *dbus.Conn { return secretbustest.Connect(t, addr) }
 
 // fakeSecrets is a Secret Service on the private bus with prompts (the user's answer is dismiss) and locked
 // collections whose items cannot be read.

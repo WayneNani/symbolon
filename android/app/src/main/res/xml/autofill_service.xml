@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No settings activity; no compatibility mode for browsers (they use the autofill framework themselves). -->
+<!-- No settings activity; no compatibility mode for browsers (they use the autofill framework themselves). Inline
+     suggestions in the keyboard (spec/04 AF-9): the same entries as the dropdown, behind the same pick. -->
 <autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:supportsInlineSuggestions="false" />
+    android:supportsInlineSuggestions="true" />

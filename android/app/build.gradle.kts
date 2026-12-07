@@ -113,6 +113,10 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.credentials)
+    // Inline suggestions in the keyboard (spec/04 AF-9): InlineSuggestionUi builds the slice in the format the
+    // platform's renderer reads (the renderer uses the same library). Only androidx.core as a dependency; Compose
+    // brings 1.0.0 of it already.
+    implementation(libs.androidx.autofill)
     // QR codes of the pairing (spec/05 PR-9): ZXing's core library, pure Java without dependencies; the camera is the
     // platform's Camera2 API (no camera library).
     implementation(libs.zxing.core)

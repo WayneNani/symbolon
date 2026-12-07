@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.CancellationSignal
+import android.service.autofill.InlinePresentation
 import android.service.autofill.AutofillService
 import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
@@ -14,6 +15,9 @@ import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
 import android.view.autofill.AutofillId
 import android.widget.RemoteViews
+import android.widget.inline.InlinePresentationSpec
+import androidx.autofill.inline.UiVersions
+import androidx.autofill.inline.v1.InlineSuggestionUi
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import tools.symbolon.android.R
@@ -23,6 +27,7 @@ import tools.symbolon.android.core.BackendException
 import tools.symbolon.android.core.Candidate
 import tools.symbolon.android.core.LockState
 import tools.symbolon.android.platform.PackageSigners
+import tools.symbolon.android.ui.MainActivity
 
 /**
  * The autofill service (AP 3.4, spec/04 §1.2). A fill request gets, for a login form of a target the core
@@ -30,7 +35,8 @@ import tools.symbolon.android.platform.PackageSigners
  * [AutofillAuthActivity], which fetches the secret of the picked login only (AF-6). A locked app answers with a
  * single "unlock" entry. Every response carries a [SaveInfo] for the password field (and the user-name field): after
  * a sign-in with new values the system offers to save them, and [onSaveRequest] hands them to [SaveActivity] through
- * [PendingSaves] (OI-89). Inline suggestions in the keyboard stay off.
+ * [PendingSaves] (OI-89). When the keyboard asks for inline suggestions, every entry is offered there too, with the
+ * same text and behind the same pick (AF-9, [FillPlan]).
  */
 class SymbolonAutofillService : AutofillService() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -44,8 +50,12 @@ class SymbolonAutofillService : AutofillService() {
         } ?: return callback.onSuccess(null)
         val backend = (application as SymbolonApp).backend
         val fields = FillFields(form.username, form.password)
+        // Null when the keyboard shows no inline suggestions: the dropdown only.
+        val inline = request.inlineSuggestionsRequest?.let {
+            InlineRequest(it.maxSuggestionCount, it.inlinePresentationSpecs)
+        }
         if (backend.lockState.value == LockState.LOCKED) {
-            callback.onSuccess(unlockResponse(this, target, fields))
+            callback.onSuccess(unlockResponse(this, target, fields, inline))
             return
         }
         worker.execute {
@@ -55,7 +65,7 @@ class SymbolonAutofillService : AutofillService() {
                 emptyList()
             }
             if (cancel.isCanceled) return@execute
-            callback.onSuccess(candidatesResponse(this, target, fields, candidates))
+            callback.onSuccess(candidatesResponse(this, target, fields, candidates, inline))
         }
     }
 
@@ -87,12 +97,25 @@ class SymbolonAutofillService : AutofillService() {
     companion object {
         private val requestCodes = AtomicInteger(1)
 
-        /** The response of a locked app: one entry that unlocks and then offers the candidates. */
-        @Suppress("DEPRECATION") // setAuthentication(ids, sender, RemoteViews): the API of Android 11 and 12
-        fun unlockResponse(ctx: Context, target: AutofillTarget, fields: FillFields): FillResponse {
-            val intent = AutofillAuthActivity.intent(ctx, AutofillAuthActivity.MODE_UNLOCK, target, fields, null)
+        /**
+         * The response of a locked app: one entry that unlocks and then offers the candidates (AF-7); in the keyboard
+         * too if it asked for inline suggestions. The keyboard's request travels to [AutofillAuthActivity], whose
+         * list of candidates follows it as well.
+         */
+        @Suppress("DEPRECATION") // setAuthentication(ids, sender, RemoteViews, InlinePresentation): Android 11 and 12
+        fun unlockResponse(
+            ctx: Context,
+            target: AutofillTarget,
+            fields: FillFields,
+            inline: InlineRequest?,
+        ): FillResponse {
+            val e = FillPlan.unlock(ctx.getString(R.string.unlock_title), inline?.offer())
+            val intent =
+                AutofillAuthActivity.intent(ctx, AutofillAuthActivity.MODE_UNLOCK, target, fields, null, inline)
             return FillResponse.Builder()
-                .setAuthentication(fields.ids(), sender(ctx, intent), presentation(ctx, ctx.getString(R.string.unlock_title)))
+                .setAuthentication(
+                    fields.ids(), sender(ctx, intent), presentation(ctx, e.label), inlinePresentation(ctx, e, inline),
+                )
                 .setSaveInfo(saveInfo(fields))
                 .build()
         }
@@ -109,26 +132,57 @@ class SymbolonAutofillService : AutofillService() {
             return b.build()
         }
 
-        /** One dataset per candidate, each behind the pick activity, and the save info (also without a candidate). */
-        @Suppress("DEPRECATION") // Dataset.Builder(RemoteViews) and setValue: the API of Android 11 and 12
+        /**
+         * One dataset per candidate, each behind its own pick in [AutofillAuthActivity] (AF-6), and the save info
+         * (also without a candidate). With the keyboard's inline request each dataset also gets an inline
+         * presentation, unless [FillPlan] keeps them all in the dropdown (AF-9).
+         */
+        @Suppress("DEPRECATION") // Dataset.Builder(RemoteViews), setValue, setInlinePresentation: Android 11 and 12
         fun candidatesResponse(
             ctx: Context,
             target: AutofillTarget,
             fields: FillFields,
             candidates: List<Candidate>,
+            inline: InlineRequest?,
         ): FillResponse {
             val b = FillResponse.Builder().setSaveInfo(saveInfo(fields))
-            for (c in candidates) {
-                val label = if (c.username.isEmpty()) c.title else "${c.title} · ${c.username}"
-                val p = presentation(ctx, label)
-                val intent = AutofillAuthActivity.intent(ctx, AutofillAuthActivity.MODE_PICK, target, fields, c.itemId)
+            for (e in FillPlan.candidates(candidates, inline?.offer())) {
+                val p = presentation(ctx, e.label)
+                val intent =
+                    AutofillAuthActivity.intent(ctx, AutofillAuthActivity.MODE_PICK, target, fields, e.itemId, null)
                 val ds = Dataset.Builder(p)
+                inlinePresentation(ctx, e, inline)?.let { ds.setInlinePresentation(it) }
                 fields.ids().forEach { ds.setValue(it, null, p) }
                 ds.setAuthentication(sender(ctx, intent))
                 b.addDataset(ds.build())
             }
             return b.build()
         }
+
+        /**
+         * The inline presentation of [entry] with the keyboard's spec that [FillPlan] chose, or null for the
+         * dropdown only. It shows exactly the dropdown's text and sets no slice hints: the hints are the only part
+         * of a presentation the keyboard reads; the text is drawn by the platform's renderer (AF-9).
+         */
+        private fun inlinePresentation(ctx: Context, entry: FillEntry, inline: InlineRequest?): InlinePresentation? {
+            val spec = entry.inlineSpec?.let { inline?.specs?.get(it) } ?: return null
+            val content = InlineSuggestionUi.newContentBuilder(attribution(ctx))
+                .setTitle(entry.title)
+                .setContentDescription(entry.label)
+            entry.subtitle?.let { content.setSubtitle(it) }
+            // Through the public interface: the class's own getSlice is marked library-internal (RestrictedApi).
+            val built: UiVersions.Content = content.build()
+            return InlinePresentation(built.slice, spec, false)
+        }
+
+        /**
+         * What a long press on an inline suggestion opens (the slice requires one): the app's start screen, as from
+         * the launcher (locked or unlocked as the app is). One PendingIntent, reused for every suggestion.
+         */
+        private fun attribution(ctx: Context): PendingIntent = PendingIntent.getActivity(
+            ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         fun sender(ctx: Context, intent: Intent) = PendingIntent.getActivity(
             ctx, requestCodes.getAndIncrement(), intent,
@@ -140,6 +194,16 @@ class SymbolonAutofillService : AutofillService() {
                 setTextViewText(android.R.id.text1, text)
             }
     }
+}
+
+/**
+ * The keyboard's inline request as far as a response needs it (AF-9): its limit and its presentation specs. It goes
+ * along to [AutofillAuthActivity] so that the list after the unlock is shown inline as well.
+ */
+class InlineRequest(val maxCount: Int, val specs: List<InlinePresentationSpec>) {
+    /** The limit and, per spec, whether its style supports the inline UI version this app draws with. */
+    fun offer() =
+        InlineOffer(maxCount, specs.map { UiVersions.INLINE_UI_VERSION_1 in UiVersions.getVersions(it.style) })
 }
 
 /** The fields of a login form: the user-name field (if any) and the password field. */

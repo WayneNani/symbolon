@@ -577,7 +577,7 @@ func TestPasskeyOwnRPID(t *testing.T) {
 	// A server that advertises another RP ID is refused before the key is touched; the pin stays.
 	f.rpID = rpid.Default
 	r = a.run("1234\n", "passkey", "add")
-	if r.code == 0 || !strings.Contains(r.err, "the server uses symbolon.tools, this account "+own) {
+	if r.code == 0 || !strings.Contains(r.err, "the server uses symbolon.space, this account "+own) {
 		t.Fatalf("mismatch: %d %s", r.code, r.err)
 	}
 	if statusField(a.must("", "status"), "Passkey RP ID") != own {
@@ -588,7 +588,7 @@ func TestPasskeyOwnRPID(t *testing.T) {
 	// A new device must be told the RP ID: with the default it refuses the server's options.
 	unlock := []string{"unlock", "--key", "--server", origin, "--account", "alice"}
 	n := w.cli()
-	n.fail("this account symbolon.tools", "", unlock...)
+	n.fail("this account symbolon.space", "", unlock...)
 	out := n.must("1234\n", append(unlock, "--rp-id", own)...)
 	if !strings.Contains(out, "UNCONFIRMED") || statusField(n.must("", "status"), "Passkey RP ID") != own {
 		t.Fatalf("unlock: %s", out)

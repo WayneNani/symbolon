@@ -31,7 +31,7 @@ var shippedRoot []byte
 // Defaults: the metadata on GitHub Pages (custom domain), the release files as GitHub release assets. Both are
 // mirrors: nothing they serve is trusted without the checks of spec/16.
 const (
-	DefaultMetadataURL = "https://updates.symbolon.tools/metadata/"
+	DefaultMetadataURL = "https://updates.symbolon.space/metadata/"
 	DefaultTargetsURL  = "https://github.com/WayneNani/symbolon/releases/download/"
 )
 

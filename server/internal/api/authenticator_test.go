@@ -16,7 +16,7 @@ import (
 )
 
 // authenticator is a minimal software WebAuthn authenticator (ES256, attestation "none") for tests. It plays the
-// platform: it builds clientDataJSON with the origin https://symbolon.tools.
+// platform: it builds clientDataJSON with the origin https://symbolon.space.
 type authenticator struct {
 	t      *testing.T
 	key    *ecdsa.PrivateKey

@@ -122,7 +122,7 @@ func TestUpdateApply(t *testing.T) {
 	}
 	// --yes does not ask; a Flatpak refuses.
 	w.cfg.Current = "1.0.0"
-	w.vars["FLATPAK_ID"] = "tools.symbolon.Desktop"
+	w.vars["FLATPAK_ID"] = "space.symbolon.Desktop"
 	if r := w.run("", "update", "apply", "--yes"); r.code != 1 || !strings.Contains(r.err, "flatpak update") || strings.Contains(r.err, "[y/N]") {
 		t.Fatalf("%+v", r)
 	}

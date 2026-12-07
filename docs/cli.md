@@ -60,7 +60,7 @@ Autorität über das Konto: Blatt sicher aufbewahren. Einen FIDO2-Security-Key a
 hinzu (siehe [Security-Keys](#security-keys-fido2-spec-05-21)).
 
 **RP-ID der Passkeys (spec/02 §13).** `init` legt auch fest, zu welcher Domain die Passkeys des Kontos gehören:
-Standard `symbolon.tools`, bei einer privaten Installation mit eigener RP-ID `--rp-id passkey.example.org` (muss
+Standard `symbolon.space`, bei einer privaten Installation mit eigener RP-ID `--rp-id passkey.example.org` (muss
 `SYMBOLON_RP_ID` des Servers entsprechen, [betrieb.md](betrieb.md#rp-id-der-passkeys)). Die RP-ID gilt für das Konto
 für immer und steht als `Passkey RP ID:` mit auf dem Blatt; `symbolon status` zeigt sie. Damit ein Tippfehler nicht
 für immer bleibt, fragen `init` und `recover` vorher den Server nach seiner RP-ID und brechen bei einer anderen mit
@@ -118,7 +118,7 @@ Alter und neuer Satz sind kurz gleichzeitig aktiv, und mehr als 64 erlaubt das K
 ### Security-Keys (FIDO2, spec 05 §2.1)
 
 Ein FIDO2-Security-Key mit `hmac-secret` (z. B. YubiKey 5, Nitrokey 3, SoloKey 2, Token2) wird zu einer
-Passkey-Autorität des Kontos (für die RP-ID des Kontos, Standard `symbolon.tools`; `passkey add` nennt sie). Die CLI
+Passkey-Autorität des Kontos (für die RP-ID des Kontos, Standard `symbolon.space`; `passkey add` nennt sie). Die CLI
 spricht CTAP2 direkt über USB (`/dev/hidraw*`, eigene Go-Implementierung, kein `libfido2`, kein Browser). Der Key
 braucht eine **PIN** oder einen Fingerabdruck; ohne beides lehnt die CLI ihn ab (die PIN setzt man mit dem Werkzeug des
 Herstellers, etwa `ykman fido access change-pin`).
@@ -916,7 +916,7 @@ symbolon ssh-key log                                 # lokales Signatur-Protokol
 - Socket: `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock` (Verzeichnis 0700, Socket 0600, nur der eigene Nutzer, geprüft
   per `SO_PEERCRED`); unter macOS `~/.symbolon/s/agent.sock`. Bedient schon ein Symbolon-Agent den Socket (die
   Desktop-App, `docs/desktop.md`), startet `symbolon ssh-agent` keinen zweiten, sondern gibt nur `SSH_AUTH_SOCK` aus
-  (Kennung `symbolon@symbolon.tools` in der Antwort auf `query`, spec/09 SA-24). Die Schlüssel-Einstellungen der CLI
+  (Kennung `symbolon@symbolon.space` in der Antwort auf `query`, spec/09 SA-24). Die Schlüssel-Einstellungen der CLI
   gelten nur für die CLI; die App hat eigene.
 - Bestätigung: über `SSH_ASKPASS` wie bei `ssh-agent -c` (30 s, dann abgelehnt). Ohne `SSH_ASKPASS` lädt der Agent
   nur Schlüssel mit `--no-confirm`. Achtung: Bei der CLI schützt die Askpass-Abfrage nicht gegen Schadprogramme

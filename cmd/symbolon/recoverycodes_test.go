@@ -70,7 +70,7 @@ func TestRecoveryCodesNew(t *testing.T) {
 	}
 	r = a.runCodes([]string{"y"}, "recovery-codes", "new")
 	fresh := codesOf(r.out)
-	if r.code != 0 || len(fresh) != 8 || !strings.Contains(r.out, "Passkey RP ID: symbolon.tools") ||
+	if r.code != 0 || len(fresh) != 8 || !strings.Contains(r.out, "Passkey RP ID: symbolon.space") ||
 		!strings.Contains(r.out, "Account: alice") || !strings.Contains(r.out, "the 8 old codes were removed and "+
 		"the account keys rotated (epoch 1)") {
 		t.Fatalf("new: %+v", r)

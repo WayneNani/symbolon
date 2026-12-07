@@ -82,7 +82,7 @@ scripts/install-native-host.sh      # Manifeste für Chrome, Chromium, Edge, Bra
 
 Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (öffentlicher Schlüssel `key` in
 `extension/manifest.browsers.json`; der private Schlüssel wurde nicht aufbewahrt, er wird nur zum Signieren eines
-`.crx` gebraucht). Firefox-ID: `symbolon@symbolon.tools`. Die IDs der Stores kommen mit AP 2.10 dazu (OI-131,
+`.crx` gebraucht). Firefox-ID: `symbolon@symbolon.space`. Die IDs der Stores kommen mit AP 2.10 dazu (OI-131,
 `install-native-host.sh --chromium-id`).
 
 - Chromium/Chrome/Edge: `chrome://extensions` → Entwicklermodus → „Entpackte Erweiterung laden“ → `extension/dist/chromium`.

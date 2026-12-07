@@ -92,7 +92,7 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
   or with anything missing it refuses as before. The web view never sees the URL, the code or the token.
 - IP-8b (Android, OI-250): the same flow with a claimed `https` redirect (RFC 8252 §7.2) instead of the loopback
   listener, which another app on the phone could bind. `redirect_uri = https://<link host>/idp-callback`; the link
-  host is fixed by the app build (the official build: `symbolon.tools`; an own build: its RP-ID host, 02 RI-6) and
+  host is fixed by the app build (the official build: `symbolon.space`; an own build: its RP-ID host, 02 RI-6) and
   its `assetlinks.json` names the app with `delegate_permission/common.handle_all_urls`, which Android verifies
   (`autoVerify`). The org's IdP client must allow this redirect URI next to the loopback one. The redirect URI is
   an `https` URL of at most 255 bytes with a host and a path other than `/`, without user info, query or fragment

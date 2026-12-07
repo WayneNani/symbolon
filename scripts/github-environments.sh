@@ -69,7 +69,7 @@ done
 
 cat <<EOF
 Environments of $repo are set. Still to do by hand (docs/release.md):
-  - Settings > Pages: Source "GitHub Actions", custom domain updates.symbolon.tools, "Enforce HTTPS"
+  - Settings > Pages: Source "GitHub Actions", custom domain updates.symbolon.space, "Enforce HTTPS"
   - gh secret set TUF_ONLINE_KEY --env tuf-online --repo $repo < <online private key file>
   - optional, native deb/rpm signatures (docs/release.md "Pakete"): public key as release/packages.asc by pull
     request, then gh secret set PACKAGE_SIGNING_KEY --env release-packages --repo $repo < <armored private key>

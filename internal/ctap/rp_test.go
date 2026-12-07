@@ -31,7 +31,7 @@ func TestNewRP(t *testing.T) {
 	if rp.ID() != ownRPID || rp.Origin() != "https://"+ownRPID {
 		t.Fatalf("%q %q", rp.ID(), rp.Origin())
 	}
-	if ctap.DefaultRP.ID() != rpid.Default || ctap.DefaultRP.Origin() != "https://symbolon.tools" {
+	if ctap.DefaultRP.ID() != rpid.Default || ctap.DefaultRP.Origin() != "https://symbolon.space" {
 		t.Fatal("default RP")
 	}
 	for _, bad := range []string{"", "localhost", "https://example.org", "Example.org"} {
@@ -48,7 +48,7 @@ func TestOwnRPCeremonies(t *testing.T) {
 	rp := ownRP(t)
 	key := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	auths := open(t, key)
-	b := bytes.Replace(creationJSON(seq(1)), []byte(`"symbolon.tools"`), []byte(`"`+ownRPID+`"`), 1)
+	b := bytes.Replace(creationJSON(seq(1)), []byte(`"symbolon.space"`), []byte(`"`+ownRPID+`"`), 1)
 	o, err := ctap.ParseCreationOptions(b, rp)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestOwnRPCeremonies(t *testing.T) {
 func TestOwnRPOptions(t *testing.T) {
 	rp := ownRP(t)
 	_, err := ctap.ParseCreationOptions(creationJSON(seq(1)), rp)
-	if !errors.Is(err, ctap.ErrRPID) || !strings.Contains(err.Error(), "symbolon.tools") ||
+	if !errors.Is(err, ctap.ErrRPID) || !strings.Contains(err.Error(), "symbolon.space") ||
 		!strings.Contains(err.Error(), ownRPID) {
 		t.Fatalf("creation: %v", err)
 	}

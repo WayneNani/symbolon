@@ -233,7 +233,7 @@ func TestClientDataAndResponses(t *testing.T) {
 	if err := json.Unmarshal(cd, &parsed); err != nil {
 		t.Fatal(err)
 	}
-	want := `{"type":"webauthn.get","challenge":"-_8","origin":"https://symbolon.tools","crossOrigin":false}`
+	want := `{"type":"webauthn.get","challenge":"-_8","origin":"https://symbolon.space","crossOrigin":false}`
 	if string(cd) != want {
 		t.Fatalf("client data %s", cd)
 	}
@@ -384,7 +384,7 @@ func FuzzResponses(f *testing.F) {
 
 // FuzzOptions: the server's options never panic the parsers.
 func FuzzOptions(f *testing.F) {
-	f.Add([]byte(`{"publicKey":{"challenge":"AAAAAAAAAAAAAAAAAAAAAA","rpId":"symbolon.tools","allowCredentials":[{"type":"public-key","id":"AA"}]}}`))
+	f.Add([]byte(`{"publicKey":{"challenge":"AAAAAAAAAAAAAAAAAAAAAA","rpId":"symbolon.space","allowCredentials":[{"type":"public-key","id":"AA"}]}}`))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		_, _ = ParseCreationOptions(b, DefaultRP)
 		_, _ = ParseRequestOptions(b, DefaultRP)

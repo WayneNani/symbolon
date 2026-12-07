@@ -109,18 +109,18 @@ gestellte Uhr:
 
 ## RP-ID der Passkeys
 
-Passkeys gehören zu einer **RP-ID** (spec/02 §13). Standard ist **`symbolon.tools`**, egal unter welcher Domain der
+Passkeys gehören zu einer **RP-ID** (spec/02 §13). Standard ist **`symbolon.space`**, egal unter welcher Domain der
 eigene Server läuft (Review H5). Eine private Installation kann eine eigene RP-ID nutzen (Entscheidung 2026-11-25).
 
 - `SYMBOLON_ORIGIN` ist der **eigene** Server (`https://vault.example.org`). Er wird in jede Anmeldesignatur
   gebunden und hat mit WebAuthn nichts zu tun.
-- `SYMBOLON_RP_ID` ist die RP-ID dieser Installation, Standard `symbolon.tools`. Erlaubt ist ein Hostname in
+- `SYMBOLON_RP_ID` ist die RP-ID dieser Installation, Standard `symbolon.space`. Erlaubt ist ein Hostname in
   Kleinbuchstaben mit mindestens zwei Labels, ohne Schema, Port und Pfad und keine IP-Adresse; sonst startet der
   Server nicht. Das Log zeigt sie beim Start (`listening … rp_id=…`).
 - `SYMBOLON_WEBAUTHN_ORIGINS` ist standardmäßig `https://<SYMBOLON_RP_ID>` und bleibt meist leer. Die Domain des
   Servers gehört **nicht** hinein: Die Assertion wird für `rpIdHash = SHA-256(RP-ID)` geprüft.
   `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS` nimmt die Android-Origins (`android:apk-key-hash:…`) der App-Builds auf, die sich
-  anmelden dürfen: bei `symbolon.tools` die offiziellen, bei einer eigenen RP-ID der eigene Build
+  anmelden dürfen: bei `symbolon.space` die offiziellen, bei einer eigenen RP-ID der eigene Build
   ([android.md](android.md#eigene-rp-id)).
 - Die RP-ID gehört zum **Konto**: Jede Person legt ihr Konto mit derselben RP-ID an (`symbolon init --rp-id
   passkey.example.org`, [handbuch.md](handbuch.md)). Clients merken sie sich und übernehmen sie nie vom Server. Ein
@@ -130,11 +130,11 @@ eigene Server läuft (Review H5). Eine private Installation kann eine eigene RP-
   Installation darum **nicht ändern**: Bestehende Passkeys gehören zur alten, und die Clients verweigern dann jede
   Passkey-Zeremonie.
 
-### Standard `symbolon.tools`
+### Standard `symbolon.space`
 
-Wer selbst hostet, betreibt unter `symbolon.tools` nichts. Die Domain gehört dem Projekt, liefert nur
+Wer selbst hostet, betreibt unter `symbolon.space` nichts. Die Domain gehört dem Projekt, liefert nur
 `/.well-known/apple-app-site-association` und `/.well-known/assetlinks.json` und kein HTML (DNSSEC, CAA). Folge
-(spec/00): Wer `symbolon.tools` kontrolliert, könnte eine Seite bauen, die PRF-Werte abfragt. Darum ist die Domain ein
+(spec/00): Wer `symbolon.space` kontrolliert, könnte eine Seite bauen, die PRF-Werte abfragt. Darum ist die Domain ein
 Owner-Asset mit Hardware-Key-geschütztem Registrar- und DNS-Zugang. Der Betreiber des eigenen Servers kontrolliert sie
 nicht.
 
@@ -1018,12 +1018,12 @@ Offline-Prüfung besteht.
 
   ```
   ssh-keygen -t ed25519-sk -O resident -O verify-required -O application=ssh:symbolon-release \
-    -C release@symbolon.tools -f ~/.ssh/id_ed25519_sk_symbolon_release
+    -C release@symbolon.space -f ~/.ssh/id_ed25519_sk_symbolon_release
   ```
 
   Der private Schlüssel verlässt den Key nie; die Datei ist nur ein Verweis (auf einem anderen Rechner mit
   `ssh-keygen -K` vom Key holen). Je Key eine Zeile in `release/allowed_signers`
-  (`release@symbolon.tools namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAA…`), per PR mit Review.
+  (`release@symbolon.space namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAA…`), per PR mit Review.
   Solange dort kein Schlüssel steht, kann nichts veröffentlicht werden.
 - **GitHub:** Environment `release` mit dem Owner als Required Reviewer und Deployment-Regel nur für Tags `v*`;
   Tag-Ruleset (Release-Tags nur durch Admins, `scripts/github-ruleset.sh` aus dem Template); „Immutable releases“
@@ -1034,7 +1034,7 @@ Offline-Prüfung besteht.
 
 ```
 gh release download vX.Y.Z --repo WayneNani/symbolon
-ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.tools -n symbolon-release \
+ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.space -n symbolon-release \
   -s SHA256SUMS.sig < SHA256SUMS          # allowed_signers aus dem Repo am Tag, nicht aus dem Release
 sha256sum -c SHA256SUMS
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \

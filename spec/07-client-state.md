@@ -90,7 +90,7 @@ than the pinned one is a key change (`crypto.ErrKeyChanged`), checked before the
 (likewise a served genesis kid of a pinned account, PN-3).
 
 The pinned RP ID (02 §13): `rp_id` holds the account's RP ID in its stored form, absent for the default
-`symbolon.tools` and otherwise an RP ID of 02 RI-1 other than the default, so that each RP ID has one encoding
+`symbolon.space` and otherwise an RP ID of 02 RI-1 other than the default, so that each RP ID has one encoding
 (`DecodeState` refuses anything else, `ErrState`). A state written before per-deployment RP IDs has none and keeps the
 default, which was the only RP ID then.
 
@@ -213,7 +213,7 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
 `Store`); `KEK_dev`, the wraps of §2.2 and the sealed saved device (CS-12) are derived and stored as in the CLI.
 
 - KS-1 (Secret Service): on Linux the default key store is the Secret Service (`org.freedesktop.secrets` on the
-  session bus). The secret is an item with the attributes `{application: "tools.symbolon.desktop", store: <store
+  session bus). The secret is an item with the attributes `{application: "space.symbolon.desktop", store: <store
   id>}` (`store id` = 16 random bytes in hex, chosen at setup and kept in clear in the device record) in a
   **dedicated collection** labelled `Symbolon`, never in the default (login) collection. The app creates the
   collection at setup; the keyring daemon asks the user for its password in its own prompt.
@@ -253,7 +253,7 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
   app evaluates `hmac-secret` with the salt of 02 PK-2 over `unlock_input`, derives `K_unlock = HKDF(ikm = prf_out, salt
   = authority_id, info = LABEL("security-key-unlock"), L = 32)` and stores in the device record `security_key =
   {credential: bytes, wrap: Wrap(K_unlock, "platform-secret", {authority, credential: H(credential_id)},
-  platform_secret), ?rp_id: text}`, where `rp_id` is the RP ID the credential was created for (absent: `symbolon.tools`;
+  platform_secret), ?rp_id: text}`, where `rp_id` is the RP ID the credential was created for (absent: `symbolon.space`;
   it is read before the unlock, when the client state is still sealed). One key per device; enrolling again replaces it.
   A record whose `rp_id` is no valid RP ID never reaches the key; a changed one only makes the key miss the credential
   (it is scoped to its RP ID).

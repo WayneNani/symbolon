@@ -20,7 +20,7 @@ func genBrowserExt() (*File, error) {
 	id := seq(0x90, crypto.ExtIDSize)
 	for _, p := range []struct{ name, caller string }{
 		{"pair chromium", "chrome-extension://abcdefghijklmnopabcdefghijklmnop/"},
-		{"pair firefox", "symbolon@symbolon.tools"},
+		{"pair firefox", "symbolon@symbolon.space"},
 	} {
 		v, err := extPairVector(p.name, p.caller, id)
 		if err != nil {
@@ -104,7 +104,7 @@ func extPairVector(name, caller string, id []byte) (Vector, error) {
 }
 
 func extSessionVector(id []byte) (Vector, crypto.Secret, []byte, error) {
-	key, ne, na, caller := seq(0xa0, 32), seq(0xc0, 32), seq(0xe0, 32), "symbolon@symbolon.tools"
+	key, ne, na, caller := seq(0xa0, 32), seq(0xc0, 32), seq(0xe0, 32), "symbolon@symbolon.space"
 	e2a, a2e, err := crypto.ExtSessionKeys(key, id, caller, ne, na)
 	if err != nil {
 		return Vector{}, nil, nil, err

@@ -15,7 +15,7 @@ EMU=/emu
 SDK=$EMU/sdk
 OUT=/src/android/app/build/emulator
 APK_DIR=/src/android/app/build/outputs/apk
-PKG=tools.symbolon.android
+PKG=space.symbolon.android
 RUNNER=$PKG.test/androidx.test.runner.AndroidJUnitRunner
 AVD=symbolon-37
 

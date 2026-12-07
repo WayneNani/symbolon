@@ -36,7 +36,7 @@ export interface AccountRequest {
   server: string;
   handle: string;
   deviceName: string;
-  /** The account's passkey RP ID, fixed for its lifetime; "" is symbolon.tools. */
+  /** The account's passkey RP ID, fixed for its lifetime; "" is symbolon.space. */
   rpId: string;
   /** The single-use invite token of the server operator. */
   invite: string;
@@ -47,7 +47,7 @@ export interface RecoveryRequest {
   server: string;
   handle: string;
   deviceName: string;
-  /** The RP ID on the recovery sheet; "" is symbolon.tools. */
+  /** The RP ID on the recovery sheet; "" is symbolon.space. */
   rpId: string;
 }
 

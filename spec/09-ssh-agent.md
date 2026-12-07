@@ -112,7 +112,7 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   `session-bind@openssh.com` and `query`. Every other type (add, remove, lock, smartcard, …) gets
   `SSH_AGENT_FAILURE` (5); an unknown extension gets `SSH_AGENT_EXTENSION_FAILURE` (28). A message whose body does
   not parse exactly (trailing bytes included) gets `SSH_AGENT_FAILURE`. `query` answers `SSH_AGENT_SUCCESS` with
-  the extension names `query`, `session-bind@openssh.com` and `symbolon@symbolon.tools` (the marker by which the
+  the extension names `query`, `session-bind@openssh.com` and `symbolon@symbolon.space` (the marker by which the
   CLI recognises a running Symbolon agent, 2.12).
 - SA-11 (resources): at most 64 concurrent connections (more are closed at once); a connection waits at most 10
   minutes for the next message (idle) and at most 10 seconds for the rest of a started message and for writing an
@@ -216,7 +216,7 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   user presence through polkit, Touch ID or Windows Hello is OI-122. The unlock on demand runs the key store's own
   prompt, which any process of the user can trigger as well (07 KS-7).
 - SA-24 (one agent per socket): `symbolon ssh-agent` sends the `query` extension to an existing socket first; if
-  the answer names `symbolon@symbolon.tools` (SA-9), it prints the socket and exits without starting a second agent.
+  the answer names `symbolon@symbolon.space` (SA-9), it prints the socket and exits without starting a second agent.
   Another agent at the path stops the start (SA-10).
 - SA-25 (platforms): Linux as above. macOS uses the path of SA-10 (OI-121). Windows has no transport yet: the app
   runs no agent there (named pipe, OI-120).

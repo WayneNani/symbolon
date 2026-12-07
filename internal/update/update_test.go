@@ -199,7 +199,7 @@ func TestApply(t *testing.T) {
 func TestApplyRefuses(t *testing.T) {
 	f := newFixture(t)
 	u, st := f.check(t)
-	u.cfg.Getenv = func(k string) string { return map[string]string{"FLATPAK_ID": "tools.symbolon.Desktop"}[k] }
+	u.cfg.Getenv = func(k string) string { return map[string]string{"FLATPAK_ID": "space.symbolon.Desktop"}[k] }
 	if err := u.Apply(context.Background(), st, f.exe); !errors.Is(err, ErrFlatpak) {
 		t.Fatal(err)
 	}

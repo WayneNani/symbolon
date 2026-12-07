@@ -63,7 +63,7 @@ func TestRule_BX_ServerOutOfPath(t *testing.T) {
 	}
 }
 
-const bxCaller = "symbolon@symbolon.tools"
+const bxCaller = "symbolon@symbolon.space"
 
 // bxPair pairs a client with the app's side of the protocol and returns id and key.
 func bxPair(t *testing.T) ([]byte, crypto.Secret) {

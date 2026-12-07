@@ -25,7 +25,7 @@ if [ -e "$file" ]; then
 fi
 echo "Insert the security key '$name'; ssh-keygen asks for its PIN and a touch."
 ssh-keygen -t ed25519-sk -O resident -O verify-required -O "application=ssh:symbolon-tuf-$role" \
-  -C "tuf-$role@symbolon.tools ($name)" -f "$file"
+  -C "tuf-$role@symbolon.space ($name)" -f "$file"
 echo
 echo "public key: $file.pub"
 echo "fingerprint: $(ssh-keygen -l -f "$file.pub")"

@@ -239,7 +239,7 @@ skip "Gone" in the trash, recycle bin or deleted partial=false
     "major": 1,
     "minor": 0
   },
-  "exporterRpId": "symbolon.tools",
+  "exporterRpId": "symbolon.space",
   "exporterDisplayName": "Symbolon",
   "timestamp": 7,
   "accounts": [

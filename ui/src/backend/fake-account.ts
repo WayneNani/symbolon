@@ -142,7 +142,7 @@ export class FakeAccount implements AccountBackend {
         server: 'https://vault.example.org',
         handle: 'alice',
         fingerprint: 'HX7Q-2MPA-91KD-F3RT-ZW8C',
-        rpId: 'symbolon.tools',
+        rpId: 'symbolon.space',
         replaces: this.recovery.remaining,
       });
     });
@@ -196,7 +196,7 @@ export class FakeAccount implements AccountBackend {
     if (!complete || !request.server.startsWith('https://')) {
       throw new BackendError('invalid');
     }
-    const rpId = request.rpId.trim() === '' ? 'symbolon.tools' : request.rpId.trim();
+    const rpId = request.rpId.trim() === '' ? 'symbolon.space' : request.rpId.trim();
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(rpId)) {
       throw new BackendError('invalid');
     }

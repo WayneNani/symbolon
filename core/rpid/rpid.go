@@ -1,5 +1,5 @@
 // Package rpid checks WebAuthn relying party ids (spec/02 §13). Every Symbolon passkey of an account is scoped to
-// the account's RP ID: the project default "symbolon.tools" or a per-deployment id that the user chose when the
+// the account's RP ID: the project default "symbolon.space" or a per-deployment id that the user chose when the
 // account was created (RI-1…RI-4). Clients pin it per account and never take it from the server; the server
 // verifies assertions for its configured one.
 //
@@ -27,7 +27,7 @@ const ErrInvalid Error = "rpid: not a lowercase host name with at least two labe
 const ErrMismatch Error = "rpid: the server uses another RP ID"
 
 // Default is the project RP ID (review H5). An account without a pinned RP ID uses it.
-const Default = "symbolon.tools"
+const Default = "symbolon.space"
 
 // Limits of a host name (RFC 1035 §2.3.4).
 const (

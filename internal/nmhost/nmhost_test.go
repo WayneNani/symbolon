@@ -12,9 +12,9 @@ import (
 	"github.com/WayneNani/symbolon/core/browserext"
 )
 
-const caller = "symbolon@symbolon.tools"
+const caller = "symbolon@symbolon.space"
 
-var args = []string{"/home/u/.mozilla/native-messaging-hosts/tools.symbolon.nm.json", caller}
+var args = []string{"/home/u/.mozilla/native-messaging-hosts/space.symbolon.nm.json", caller}
 
 func frame(o binary.ByteOrder, b []byte) []byte {
 	h := make([]byte, 4)

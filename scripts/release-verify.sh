@@ -116,7 +116,7 @@ cat <<EOF
 
 Next (offline signature, touch and PIN on the YubiKey):
   ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk_symbolon_release -n symbolon-release $dir/assets/SHA256SUMS
-  ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.tools -n symbolon-release \\
+  ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.space -n symbolon-release \\
     -s $dir/assets/SHA256SUMS.sig < $dir/assets/SHA256SUMS
   gh release upload $tag $dir/assets/SHA256SUMS.sig --repo $repo
 Then approve the "publish" job of the release workflow (environment "release"), or re-run it if it already failed.

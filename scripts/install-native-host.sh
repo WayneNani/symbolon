@@ -30,7 +30,7 @@ chromium_dirs=(
   "$HOME/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts"
 )
 firefox_dirs=("$HOME/.mozilla/native-messaging-hosts")
-name="tools.symbolon.nm.json"
+name="space.symbolon.nm.json"
 
 if [ "$uninstall" -eq 1 ]; then
   for d in "${chromium_dirs[@]}" "${firefox_dirs[@]}"; do
@@ -76,8 +76,8 @@ install() { # template, directory
   echo "installed $2/$name"
 }
 for d in "${chromium_dirs[@]}"; do
-  install "$templates/tools.symbolon.nm.chromium.json" "$d"
+  install "$templates/space.symbolon.nm.chromium.json" "$d"
 done
 for d in "${firefox_dirs[@]}"; do
-  install "$templates/tools.symbolon.nm.firefox.json" "$d"
+  install "$templates/space.symbolon.nm.firefox.json" "$d"
 done

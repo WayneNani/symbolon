@@ -1,7 +1,7 @@
 # TUF update repository (spec/16 §4, docs/release.md "Update-Metadaten"): builds the site from the offline-signed
 # files in release/tuf/ (roots, targets), signs a new snapshot and timestamp with the online key (environment
 # tuf-online, secret TUF_ONLINE_KEY), checks the site with the client workflow (shipped root = 1.root.json) and
-# deploys it to GitHub Pages (custom domain updates.symbolon.tools). Daily, because the timestamp expires after one
+# deploys it to GitHub Pages (custom domain updates.symbolon.space). Daily, because the timestamp expires after one
 # day, and on every change of release/tuf/ on the default branch.
 #
 # The online key can only re-sign what the offline targets role signed: a compromised CI cannot ship a version
@@ -63,7 +63,7 @@ jobs:
           go run ./cmd/symbolon-tuf publish -dir release/tuf -out site/metadata -key "$key"
           go run ./cmd/symbolon-tuf verify -site site/metadata -root release/tuf/1.root.json \
             -release-signers release/allowed_signers
-          printf 'updates.symbolon.tools\n' > site/CNAME
+          printf 'updates.symbolon.space\n' > site/CNAME
           touch site/.nojekyll
           chmod -R a+rX site
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

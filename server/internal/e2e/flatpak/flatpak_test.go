@@ -4,7 +4,7 @@
 //
 // The test binary plays two roles. Outside the sandbox it is the host: a private session bus with a Secret Service
 // and a private system bus with logind's name, the API server over TLS against Postgres, and the bus names the
-// manifest does not grant. It copies itself into the app's own data directory (~/.var/app/tools.symbolon.Desktop,
+// manifest does not grant. It copies itself into the app's own data directory (~/.var/app/space.symbolon.Desktop,
 // which every Flatpak app sees without a permission) and starts that copy as the driver with
 // `flatpak run --command=…`: the installed bundle's sandbox with exactly its permissions, nothing added. The driver
 // runs the desktop app's backend (internal/vaultapp with the Secret Service key store and the agent socket of
@@ -15,7 +15,7 @@
 // Checked: the bundle's permissions are exactly those of the manifest; the account reaches the server through the
 // sandbox's network; the platform secret is written to and read back from the Secret Service through the sandbox's
 // D-Bus filter, while names the manifest does not grant are refused on both buses; the agent's socket, which the
-// app opens at $XDG_RUNTIME_DIR/app/tools.symbolon.Desktop/symbolon/ssh-agent.sock inside the sandbox, is usable
+// app opens at $XDG_RUNTIME_DIR/app/space.symbolon.Desktop/symbolon/ssh-agent.sock inside the sandbox, is usable
 // from outside: ssh-add lists the key, a login signature is made after the app's confirmation and verifies with
 // openssl, SSHSIG without a namespace rule is refused (OI-123); the socket is removed when the app shuts down.
 package flatpak_test
@@ -56,7 +56,7 @@ import (
 )
 
 const (
-	appID = "tools.symbolon.Desktop"
+	appID = "space.symbolon.Desktop"
 	// envSmoke is set by packaging/flatpak/smoke.sh once the bundle is installed; envDriver marks the driver in
 	// the sandbox. The server, invite and CA reach the driver through flatpak run --env.
 	envSmoke  = "SYMBOLON_FLATPAK_SMOKE"
@@ -84,7 +84,7 @@ var (
 )
 
 // permissions is `flatpak info --show-permissions` of the bundle: finish-args of
-// packaging/flatpak/tools.symbolon.Desktop.yml. A change there must change this too (and be argued in the spec).
+// packaging/flatpak/space.symbolon.Desktop.yml. A change there must change this too (and be argued in the spec).
 const permissions = `[Context]
 shared=ipc;network;
 sockets=fallback-x11;wayland;
@@ -266,7 +266,7 @@ func TestFlatpakSandbox(t *testing.T) {
 	}
 	stored := secrets.Items()
 	if len(stored) != 1 || stored[0].Collection != keystore.CollectionLabel ||
-		stored[0].Attributes["application"] != "tools.symbolon.desktop" {
+		stored[0].Attributes["application"] != "space.symbolon.desktop" {
 		t.Fatalf("Secret Service items %+v", stored)
 	}
 	calls := secrets.Calls()

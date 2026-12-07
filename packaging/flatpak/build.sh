@@ -42,7 +42,7 @@ case "${SOURCE_DATE_EPOCH:-}" in
     ;;
 esac
 
-app=tools.symbolon.Desktop
+app=space.symbolon.Desktop
 # The manifest with the version and commit filled in and the source directory as an absolute path (/src is
 # read-only, so the copy lives in /out).
 manifest="/out/$app.yml"

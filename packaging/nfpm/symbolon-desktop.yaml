@@ -10,9 +10,9 @@ version: ${SYMBOLON_VERSION}
 version_schema: semver
 section: utils
 priority: optional
-maintainer: Symbolon <release@symbolon.tools>
+maintainer: Symbolon <release@symbolon.space>
 vendor: Symbolon
-homepage: https://symbolon.tools
+homepage: https://symbolon.space
 license: Apache-2.0
 description: |-
   Self-hosted, end-to-end encrypted password manager: desktop app
@@ -40,14 +40,14 @@ contents:
     dst: /usr/bin/symbolon-desktop
     expand: true
     file_info: {mode: 0755, owner: root, group: root}
-  - src: packaging/flatpak/tools.symbolon.Desktop.desktop
-    dst: /usr/share/applications/tools.symbolon.Desktop.desktop
+  - src: packaging/flatpak/space.symbolon.Desktop.desktop
+    dst: /usr/share/applications/space.symbolon.Desktop.desktop
     file_info: {mode: 0644, owner: root, group: root}
-  - src: packaging/flatpak/tools.symbolon.Desktop.metainfo.xml
-    dst: /usr/share/metainfo/tools.symbolon.Desktop.metainfo.xml
+  - src: packaging/flatpak/space.symbolon.Desktop.metainfo.xml
+    dst: /usr/share/metainfo/space.symbolon.Desktop.metainfo.xml
     file_info: {mode: 0644, owner: root, group: root}
-  - src: packaging/flatpak/tools.symbolon.Desktop.svg
-    dst: /usr/share/icons/hicolor/scalable/apps/tools.symbolon.Desktop.svg
+  - src: packaging/flatpak/space.symbolon.Desktop.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/space.symbolon.Desktop.svg
     file_info: {mode: 0644, owner: root, group: root}
   - src: LICENSE
     dst: /usr/share/doc/symbolon-desktop/copyright

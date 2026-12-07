@@ -251,9 +251,9 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
 
 ## 8. Native-messaging manifests
 
-- BX-30: the host is registered as `tools.symbolon.nm` with `type: stdio` and the absolute path of `symbolon-nm`.
+- BX-30: the host is registered as `space.symbolon.nm` with `type: stdio` and the absolute path of `symbolon-nm`.
   Chromium-based browsers (Chrome, Chromium, Edge, Brave) list exactly the Symbolon extension origins in
-  `allowed_origins`; Firefox lists exactly `symbolon@symbolon.tools` in `allowed_extensions`. Linux user-level
+  `allowed_origins`; Firefox lists exactly `symbolon@symbolon.space` in `allowed_extensions`. Linux user-level
   manifests are written by `scripts/install-native-host.sh` with mode 0644 into the browsers' per-user directories.
   Store ids are added with AP 2.10 (OI-131).
 - BX-31 (peers): see BX-4. Both sides check that the other side runs as the same user; the content of the channel

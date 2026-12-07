@@ -95,7 +95,7 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
   newest targets, a new snapshot and timestamp signed with the online key, and checks the site with the client
   workflow of §5 (shipped root = `1.root.json`) before it deploys it to GitHub Pages. It runs on every change of
   `release/tuf/` on the default branch and daily (timestamp lifetime 1 day, re-signed every day).
-- The site is served at `https://updates.symbolon.tools/metadata/` (GitHub Pages with a custom domain, OI-164); the
+- The site is served at `https://updates.symbolon.space/metadata/` (GitHub Pages with a custom domain, OI-164); the
   release files are the assets of the GitHub release.
 
 ## 5. Client workflow (`core/tuf`, `Client.Refresh`)

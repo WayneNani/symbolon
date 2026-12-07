@@ -1,7 +1,0 @@
-{
-  "name": "tools.symbolon.nm",
-  "description": "Symbolon: Verbindung der Browser-Erweiterung zur Desktop-App",
-  "path": "@PATH@",
-  "type": "stdio",
-  "allowed_extensions": ["symbolon@symbolon.tools"]
-}

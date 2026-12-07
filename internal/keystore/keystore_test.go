@@ -216,8 +216,8 @@ func TestSecretServiceRoundTrip(t *testing.T) {
 		t.Fatalf("collections: %+v", f.cols)
 	}
 	for _, it := range f.cols[0].items {
-		want := map[string]string{"application": "tools.symbolon.desktop", "store": testID,
-			"xdg:schema": "tools.symbolon.desktop.PlatformSecret"}
+		want := map[string]string{"application": "space.symbolon.desktop", "store": testID,
+			"xdg:schema": "space.symbolon.desktop.PlatformSecret"}
 		if !maps.Equal(it.attrs, want) {
 			t.Fatalf("attributes %v", it.attrs)
 		}

@@ -41,8 +41,8 @@ const (
 	attrApplication = "application"
 	attrStore       = "store"
 	attrSchema      = "xdg:schema"
-	application     = "tools.symbolon.desktop"
-	schema          = "tools.symbolon.desktop.PlatformSecret"
+	application     = "space.symbolon.desktop"
+	schema          = "space.symbolon.desktop.PlatformSecret"
 	// CollectionLabel is the label of the dedicated collection.
 	CollectionLabel = "Symbolon"
 	itemLabel       = "Symbolon platform secret"

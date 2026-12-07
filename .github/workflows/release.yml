@@ -23,7 +23,7 @@
 #      approve the job (or re-run it if it already failed).
 #
 # Verify a published release (docs/betrieb.md "Release prüfen"):
-#   ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.tools -n symbolon-release \
+#   ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.space -n symbolon-release \
 #     -s SHA256SUMS.sig < SHA256SUMS && sha256sum -c SHA256SUMS
 #   cosign verify-blob --bundle SHA256SUMS.sigstore.json --certificate-oidc-issuer \
 #     https://token.actions.githubusercontent.com --certificate-identity \
@@ -612,7 +612,7 @@ jobs:
             echo "::error::SHA256SUMS.sig is missing: run scripts/release-verify.sh, sign, upload the signature to the draft, then approve or re-run this job"
             exit 1
           fi
-          ssh-keygen -Y verify -f "$GITHUB_WORKSPACE/release/allowed_signers" -I release@symbolon.tools \
+          ssh-keygen -Y verify -f "$GITHUB_WORKSPACE/release/allowed_signers" -I release@symbolon.space \
             -n symbolon-release -s SHA256SUMS.sig < SHA256SUMS
       - name: Every asset is listed in SHA256SUMS and matches
         working-directory: ${{ runner.temp }}/rel

@@ -26,7 +26,7 @@ would tell a scanner which known flaws apply, which nothing else the server answ
 | `internal/mailer` | its logic: sealed address, limits per address and hour, the fixed template, the SMTP client |
 | `cmd/symbolon-admin` | `migrate`, `invite` (single-use account invite), `status` (build, schema version and counts), `delete-account` (spec/05 §15.1 AD-7), `audit-retention` (AU-3) |
 | `internal/api` | Connect handlers; `NewHandler` is the only way to mount them (rate limit → privilege → validation) |
-| `internal/auth` | sessions, request proofs, sign-in messages, WebAuthn (RP ID from `SYMBOLON_RP_ID`, default `symbolon.tools`), privilege interceptor |
+| `internal/auth` | sessions, request proofs, sign-in messages, WebAuthn (RP ID from `SYMBOLON_RP_ID`, default `symbolon.space`), privilege interceptor |
 | `internal/store` | the only database access (depguard); RLS identity per transaction; typed errors |
 | `internal/ratelimit` | token buckets per client address (IPv6: per /64), trusted-proxy handling |
 | `internal/telemetry` | request ids, access log, redacting logger (no OpenTelemetry yet) |
@@ -56,7 +56,7 @@ SYMBOLON_ORIGIN=https://vault.example.org symbolon-server
 
 Server environment: `SYMBOLON_DATABASE_URL` and `SYMBOLON_ORIGIN` (required; the origin is bound into every
 sign-in signature), `SYMBOLON_LISTEN_ADDR` (default `127.0.0.1:8080`, TLS terminates at the reverse proxy),
-`SYMBOLON_RP_ID` (passkey RP ID, default `symbolon.tools`; checked at start, spec/02 §13),
+`SYMBOLON_RP_ID` (passkey RP ID, default `symbolon.space`; checked at start, spec/02 §13),
 `SYMBOLON_WEBAUTHN_ORIGINS` (default `https://<SYMBOLON_RP_ID>`), `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS`
 (`android:apk-key-hash:…`), `SYMBOLON_TRUSTED_PROXIES` (CIDRs whose `X-Forwarded-For` is honoured),
 `SYMBOLON_PUSH_ORIGINS` (push origins for content-free notifications, spec/17; unset: none, and the server makes

@@ -31,7 +31,7 @@ LoadCredential=db-ca.crt:/etc/symbolon/db-ca.crt
 Environment=PGPASSFILE=%d/symbolon-pgpass-rw
 Environment="SYMBOLON_DATABASE_URL=postgres://app_rw@db.example.org:5432/symbolon?sslmode=verify-full&sslrootcert=%d/db-ca.crt"
 Environment=SYMBOLON_ORIGIN=https://vault.example.org
-# Optional own passkey RP ID (spec/02 §13, docs/betrieb.md): a dedicated subdomain; default symbolon.tools.
+# Optional own passkey RP ID (spec/02 §13, docs/betrieb.md): a dedicated subdomain; default symbolon.space.
 #Environment=SYMBOLON_RP_ID=passkey.example.org
 Environment=SYMBOLON_LISTEN_ADDR=127.0.0.1:8080
 Environment=SYMBOLON_TRUSTED_PROXIES=127.0.0.1/32

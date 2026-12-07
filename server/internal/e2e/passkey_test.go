@@ -21,7 +21,7 @@ func (p keyPrompt) PIN(int) ([]byte, error) { return []byte(p.pin), nil }
 func (keyPrompt) Touch()                    {}
 
 // TestSecurityKeyEndToEnd (spec/05 §2.1, SK-4, SK-7) over TLS, Postgres and go-webauthn: alice registers a PRF
-// passkey on a software CTAP2 security key (attestation none, origin https://symbolon.tools); a fresh device signs
+// passkey on a software CTAP2 security key (attestation none, origin https://symbolon.space); a fresh device signs
 // in with a WebAuthn assertion of that key, derives the passkey authority from the hmac-secret output, joins as an
 // unconfirmed device and reads her item; its own device authority then signs in. The server refuses a tampered
 // assertion, a replayed ceremony and a second registration of the same key.

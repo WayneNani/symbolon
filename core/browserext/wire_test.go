@@ -118,7 +118,7 @@ func examples() []Outer {
 		{T: THelloOK, Nonce: rep(11, 32)},
 		{T: TRes, C: maxSafe, Box: rep(12, minBox)},
 		{T: TError, Code: CodeLocked},
-		{T: TAttach, Caller: "symbolon@symbolon.tools", Browser: "/usr/lib/firefox/firefox"},
+		{T: TAttach, Caller: "symbolon@symbolon.space", Browser: "/usr/lib/firefox/firefox"},
 	}
 }
 
@@ -222,7 +222,7 @@ func TestCaller(t *testing.T) {
 		caller, browser string
 	}{
 		{chrome, BrowserChromium},
-		{"symbolon@symbolon.tools", BrowserFirefox},
+		{"symbolon@symbolon.space", BrowserFirefox},
 		{"{12345678-aaaa-bbbb-cccc-1234567890ab}", BrowserFirefox},
 		{strings.Repeat("a", maxFirefoxID), BrowserFirefox},
 		{"", ""},
@@ -253,7 +253,7 @@ func TestCaller(t *testing.T) {
 		{[]string{chrome, "x"}, ""},
 		{[]string{chrome, "--parent-window=7", "x"}, ""},
 		{[]string{"chrome-extension://bad/"}, ""},
-		{[]string{"/home/u/.mozilla/native-messaging-hosts/tools.symbolon.nm.json", "symbolon@symbolon.tools"}, "symbolon@symbolon.tools"},
+		{[]string{"/home/u/.mozilla/native-messaging-hosts/space.symbolon.nm.json", "symbolon@symbolon.space"}, "symbolon@symbolon.space"},
 		{[]string{"/m.json", chrome}, ""},
 		{[]string{"/m.json", "a b"}, ""},
 		{[]string{"/m.json"}, ""},
@@ -317,7 +317,7 @@ func TestOuterExtraKeysAndTypes(t *testing.T) {
 	if _, err := CallerFromArgs([]string{chrome, "--parent-window=1", "--parent-window=2"}); !errors.Is(err, ErrCaller) {
 		t.Errorf("two window flags: %v", err)
 	}
-	if _, err := CallerFromArgs([]string{"/m.json", "symbolon@symbolon.tools", "x"}); !errors.Is(err, ErrCaller) {
+	if _, err := CallerFromArgs([]string{"/m.json", "symbolon@symbolon.space", "x"}); !errors.Is(err, ErrCaller) {
 		t.Errorf("three arguments: %v", err)
 	}
 }

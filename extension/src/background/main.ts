@@ -39,7 +39,7 @@ interface Ext {
 
 const g = globalThis as unknown as { browser?: Ext; chrome: Ext };
 const ext = g.browser ?? g.chrome;
-const HOST = 'tools.symbolon.nm';
+const HOST = 'space.symbolon.nm';
 
 const api: Api = {
   connectNative: () => ext.runtime.connectNative(HOST),

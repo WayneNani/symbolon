@@ -40,8 +40,8 @@ mehr als Tabelle). Veraltete Verweise auf Gates (G0, G2, G3, G4) und erledigte A
 | OI-101 | CXF-Import und -Export in 1.0 ohne Lizenzaussage der FIDO Alliance? | (A) Jetzt bei der FIDO Alliance anfragen und trotzdem ausliefern, wie andere Open-Source-Manager. (B) CXF abschalten, bis eine Antwort da ist. (C) Erst juristisch prüfen lassen | **A** |
 | OI-161 | Wie wird das Flatpak verteilt? | (A) Eigenes Flatpak-Repository mit Offline-OSTree-GPG-Schlüssel neben der TUF-Seite (`flatpak update` geht in der Sandbox). (B) Nur ein signiertes `.flatpak`-Bundle als Release-Datei (keine Updates in der Sandbox). (C) Flathub (Go- und npm-Quellen vendored, Flathub baut und signiert) | **A** für 1.0, **C** nach 1.0; die Teilpunkte (b)–(e) sind technisch und folgen |
 
-Reine Aufgaben des Owners ohne offene Frage: Domain `symbolon.tools` mit DNSSEC und CAA (OI-12, dringend, siehe
-unten), DNS und Pages für `updates.symbolon.tools` (OI-164), Konten der Browser-Stores (OI-168), TUF-Root-Zeremonie
+Reine Aufgaben des Owners ohne offene Frage: Domain `symbolon.space` mit DNSSEC und CAA (OI-12, dringend, siehe
+unten), DNS und Pages für `updates.symbolon.space` (OI-164), Konten der Browser-Stores (OI-168), TUF-Root-Zeremonie
 (OI-169); Apple- und Windows-Konten (OI-166, OI-167) erst nach der Antwort auf OI-13.
 
 ## Vor dem Audit (5.1)
@@ -50,7 +50,7 @@ unten), DNS und Pages für `updates.symbolon.tools` (OI-164), Konten der Browser
 |---|---|
 | OI-3 | spec/07 CS-7 (SHOULD, Phase 1) ist nicht umgesetzt: Kein Client schreibt `state-checkpoint`-Einträge. Spezifikation und Code müssen übereinstimmen; Empfehlung: CS-7 auf MAY herabstufen, Checkpoints nach 1.0 (Transparenz-Log und Pins decken den Totalverlust inzwischen weitgehend ab) |
 | OI-6 | Die sechs Angriffe auf 1Password aus der Langfassung von eprint 2026/058 fehlen in der Angriffsmatrix; das Audit prüft gegen diese Matrix |
-| OI-12 | spec/02 §13 setzt voraus, dass der Owner die RP-ID-Domain kontrolliert. Solange `symbolon.tools` nicht registriert ist, kann jeder sie registrieren und eine Seite aufsetzen, die registrierte Security-Keys nach PRF-Ausgaben fragt (Credential-IDs und PRF-Eingaben kennt ein bösartiger Server). Dringend, unabhängig vom Audit |
+| OI-12 | spec/02 §13 setzt voraus, dass der Owner die RP-ID-Domain kontrolliert. Solange `symbolon.space` nicht registriert ist, kann jeder sie registrieren und eine Seite aufsetzen, die registrierte Security-Keys nach PRF-Ausgaben fragt (Credential-IDs und PRF-Eingaben kennt ein bösartiger Server). Dringend, unabhängig vom Audit |
 | OI-88 | Android-Autofill vertraut Browsern nur über den Paketnamen; eine nachinstallierte App mit dem Paketnamen eines nicht installierten Browsers bekommt Autofill für beliebige Domains. Signaturzertifikate der Browser festnageln |
 | OI-265 | `spec/test-vectors/README.md` listet `hpke.json`, `cbor.json`, `pairing.json`, `log-*.json`, `item.json`, `head.json` und `attachment.json`, die es nicht gibt und für die `internal/testvectors` keinen Generator hat. Erzeugen oder als geplant kennzeichnen und die abdeckenden Tests nennen |
 

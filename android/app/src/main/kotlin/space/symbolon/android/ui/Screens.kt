@@ -1,0 +1,367 @@
+package space.symbolon.android.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import space.symbolon.android.core.FieldView
+import space.symbolon.android.core.ItemDetail
+import space.symbolon.android.core.ItemSummary
+import space.symbolon.android.push.PushStatus
+
+/**
+ * The screens (German like the desktop UI). Accessibility: headings, a live region for messages, text buttons, and
+ * buttons that repeat on a screen ("Kopieren", "Öffnen") say what they act on. The content keeps clear of the
+ * system bars, the display cutout and the keyboard (edge-to-edge is enforced from targetSdk 35).
+ */
+@Composable
+fun SymbolonScreens(
+    vm: AppViewModel,
+    deviceName: String,
+    enablePush: () -> Unit = { vm.setPush(true) },
+    platform: PlatformActions = PlatformActions(),
+) {
+    val state by vm.state.collectAsState()
+    val screen = state.screen
+    // The system back gesture goes up one level inside the unlocked app; on the vault list it leaves the app.
+    BackHandler(enabled = screen.unlocked && screen != Screen.Vault) { vm.back() }
+    MaterialTheme {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // The alarm banner stands on every screen while an alarm stands (spec/20 TL-7, like the desktop app).
+                if (screen.unlocked && state.overview?.alarm == true) AlarmBanner(screen, vm::openAlerts)
+                state.message?.let { Message(it, vm::dismissMessage) }
+                when (screen) {
+                    Screen.Loading -> Text("Symbolon wird geladen …")
+                    Screen.Setup -> SetupScreen(state.busy, deviceName, vm::startPairing)
+                    is Screen.Pairing -> PairingScreen(screen.code, screen.qr, vm::cancelPairing)
+                    Screen.Locked -> LockedScreen(state.busy, vm::unlock)
+                    Screen.Vault -> VaultScreen(state, vm, enablePush)
+                    is Screen.Item -> state.item?.let { ItemScreen(it, state, vm, platform) }
+                    is Screen.Edit -> state.editor?.let { EditorScreen(it, state, vm) }
+                    is Screen.History -> HistoryScreen(state, vm)
+                    Screen.Trash -> TrashScreen(state, vm)
+                    Screen.Alerts -> AlertsScreen(state, vm)
+                    is Screen.AcceptAlarm -> AcceptAlarmScreen(state, vm)
+                    Screen.Transparency -> TransparencyScreen(state, vm)
+                    Screen.Report -> ReportScreen(state, vm)
+                    Screen.Settings -> SettingsScreen(state, vm)
+                    is Screen.Share -> ShareScreen(state, vm)
+                    Screen.Links -> LinksScreen(state, vm)
+                    Screen.AddDevice -> AddDeviceScreen(state, vm, platform)
+                    Screen.Scan -> ScanScreen(vm, platform)
+                    Screen.IdP -> IdpScreen(state, vm, platform)
+                }
+            }
+            state.confirm?.let { ConfirmDialog(it, vm::confirm, vm::dismissConfirm) }
+        }
+    }
+}
+
+@Composable
+internal fun Heading(text: String) {
+    Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+}
+
+/** "Zurück" and "Sperren" at the top of every screen below the vault list. */
+@Composable
+internal fun TopBar(vm: AppViewModel) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(onClick = vm::back) { Text("Zurück") }
+        TextButton(onClick = vm::lock) { Text("Sperren") }
+    }
+}
+
+@Composable
+private fun AlarmBanner(screen: Screen, open: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Text(
+                "Sicherheitsalarm: Symbolon hat einen Widerspruch festgestellt. Bitte prüfe die Meldungen.",
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+            )
+            if (screen != Screen.Alerts && screen !is Screen.AcceptAlarm) {
+                TextButton(onClick = open) { Text("Meldungen öffnen") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) {
+    val (title, body, action) = when (c) {
+        is Confirm.Purge -> Triple(
+            "„${c.title}“ endgültig löschen?",
+            "Der Eintrag und alle seine Versionen und Anhänge werden vom Server gelöscht. Das kann nicht " +
+                "rückgängig gemacht werden.",
+            "Endgültig löschen",
+        )
+        is Confirm.RestoreVersion -> Triple(
+            "Version ${c.rev} wiederherstellen?",
+            "Ihr Inhalt wird als neue Version gespeichert. Die heutige Version bleibt im Verlauf und lässt sich " +
+                "ebenso zurückholen.",
+            "Wiederherstellen",
+        )
+        is Confirm.RemoveAttachment -> Triple(
+            "„${c.name}“ entfernen?",
+            "Der Eintrag bekommt eine neue Version ohne den Anhang. Ältere Versionen im Verlauf behalten ihn.",
+            "Entfernen",
+        )
+        is Confirm.RevokeLink -> Triple(
+            "Link widerrufen?",
+            "Der Server löscht die geteilte Kopie; der Link öffnet danach nichts mehr. Was schon angesehen wurde, " +
+                "bleibt beim Empfänger.",
+            "Widerrufen",
+        )
+    }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = { TextButton(onClick = confirm) { Text(action) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Abbrechen") } },
+    )
+}
+
+@Composable
+internal fun Message(text: String, dismiss: () -> Unit) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+        TextButton(onClick = dismiss) { Text("OK") }
+    }
+}
+
+@Composable
+private fun SetupScreen(busy: Boolean, deviceName: String, start: (String, String, String) -> Unit) {
+    var server by remember { mutableStateOf("https://") }
+    var handle by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(deviceName) }
+    Heading("Symbolon einrichten")
+    Text("Dieses Handy wird ein neues Gerät deines Kontos. Ein Konto legst du mit der CLI an (symbolon init).")
+    OutlinedTextField(server, { server = it }, label = { Text("Server") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(handle, { handle = it }, label = { Text("Konto") }, singleLine = true,
+        modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(name, { name = it }, label = { Text("Gerätename") }, singleLine = true,
+        modifier = Modifier.fillMaxWidth())
+    Button(onClick = { start(server, handle, name) }, enabled = !busy) { Text("Kopplung starten") }
+}
+
+@Composable
+private fun PairingScreen(code: String, qr: String, cancel: () -> Unit) {
+    Heading("Kopplungscode")
+    Text("Tippe diesen Code auf einem Gerät deines Kontos ein (symbolon pair --accept) oder scanne den QR-Code mit " +
+        "Symbolon auf deinem Handy („Gerät hinzufügen“). Zeige ihn niemandem sonst.")
+    Text(code, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
+    if (qr.isNotEmpty()) QrImage(qr, "QR-Code des Kopplungscodes")
+    Text("Warte auf das andere Gerät …")
+    OutlinedButton(onClick = cancel) { Text("Abbrechen") }
+}
+
+@Composable
+private fun LockedScreen(busy: Boolean, unlock: () -> Unit) {
+    Heading("Symbolon ist gesperrt")
+    Button(onClick = unlock, enabled = !busy) { Text("Entsperren") }
+}
+
+@Composable
+private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Heading("Tresor")
+        Row {
+            VaultMenu(state, vm)
+            TextButton(onClick = vm::lock) { Text("Sperren") }
+        }
+    }
+    state.sync?.let { s ->
+        val text = when (s.state) {
+            "ok" -> "Synchronisiert" + if (s.lastSync.isNotEmpty()) " (${s.lastSync})" else ""
+            "offline" -> "Server nicht erreichbar"
+            else -> "Sync-Problem: ${s.problem}"
+        } + (if (s.localCopy) " · lokale Kopie, nur Lesen" else "") +
+            if (s.device == "unconfirmed") " · unbestätigtes Gerät" else ""
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = vm::syncNow, enabled = !state.busy) { Text("Synchronisieren") }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Benachrichtigungen: " + pushText(state.push), style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f))
+        if (state.push == PushStatus.OFF || state.push == PushStatus.NO_DISTRIBUTOR) {
+            TextButton(onClick = enablePush, enabled = !state.busy) { Text("Einschalten") }
+        } else {
+            TextButton(onClick = { vm.setPush(false) }, enabled = !state.busy) { Text("Ausschalten") }
+        }
+    }
+    OutlinedTextField(state.query, vm::search, label = { Text("Suchen") }, singleLine = true,
+        modifier = Modifier.fillMaxWidth())
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(state.items, key = { it.id }) { ItemRow(it, vm) }
+    }
+}
+
+/** The menu of the vault list: new item and the other screens, with the counts of the overview. */
+@Composable
+private fun VaultMenu(state: UiState, vm: AppViewModel) {
+    var open by remember { mutableStateOf(false) }
+    val o = state.overview
+    TextButton(onClick = { open = true }, enabled = !state.busy) { Text("Menü") }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenuItem(text = { Text("Neuer Eintrag") }, onClick = { open = false; vm.newItem() })
+        DropdownMenuItem(
+            text = { Text(if (o == null || o.alerts == 0) "Meldungen" else "Meldungen (${o.alerts})") },
+            onClick = { open = false; vm.openAlerts() },
+        )
+        DropdownMenuItem(
+            text = {
+                Text(if (o == null || o.securityAttention == 0) "Sicherheit" else "Sicherheit (${o.securityAttention})")
+            },
+            onClick = { open = false; vm.openReport() },
+        )
+        DropdownMenuItem(text = { Text("Transparenzprotokoll") }, onClick = { open = false; vm.openTransparency() })
+        DropdownMenuItem(
+            text = { Text(if (o == null || o.trashCount == 0) "Papierkorb" else "Papierkorb (${o.trashCount})") },
+            onClick = { open = false; vm.openTrash() },
+        )
+        DropdownMenuItem(text = { Text("Geteilte Links") }, onClick = { open = false; vm.openLinks() })
+        DropdownMenuItem(text = { Text("Gerät hinzufügen") }, onClick = { open = false; vm.openAddDevice() })
+        DropdownMenuItem(text = { Text("Anmeldung bei Organisationen") }, onClick = { open = false; vm.openIdp() })
+        DropdownMenuItem(text = { Text("Einstellungen") }, onClick = { open = false; vm.openSettings() })
+    }
+}
+
+/** The status of notifications (spec/17): they say only "there is something new", never what. */
+fun pushText(s: PushStatus): String = when (s) {
+    PushStatus.OFF -> "aus"
+    PushStatus.NO_DISTRIBUTOR -> "keine UnifiedPush-App (z. B. ntfy) installiert"
+    PushStatus.WAITING -> "warte auf die UnifiedPush-App"
+    PushStatus.ACTIVE -> "an (ohne Inhalt, nur „es gibt Neues“)"
+    PushStatus.SERVER_OFF -> "der Server sendet keine"
+    PushStatus.REFUSED -> "der Server lehnt den Push-Dienst dieser UnifiedPush-App ab"
+    PushStatus.ERROR -> "Fehler"
+}
+
+@Composable
+private fun ItemRow(item: ItemSummary, vm: AppViewModel) {
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Öffnen") { vm.open(item.id) }.padding(vertical = 8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(item.title.ifEmpty { "(ohne Titel)" }, style = MaterialTheme.typography.titleMedium)
+            if (item.subtitle.isNotEmpty()) Text(item.subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        if (item.copyFieldId.isNotEmpty()) {
+            val title = item.title.ifEmpty { "(ohne Titel)" }
+            TextButton(
+                onClick = { vm.copy(item.id, item.copyFieldId) },
+                modifier = Modifier.semantics { contentDescription = "Passwort von $title kopieren" },
+            ) { Text("Passwort kopieren") }
+        }
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel, platform: PlatformActions) {
+    TopBar(vm)
+    Heading(item.title.ifEmpty { "(ohne Titel)" })
+    // Writing needs a writable vault and a type this app edits; the core checks both again.
+    val writable = state.overview?.vaults?.firstOrNull { it.id == item.vaultId }?.writable ?: true
+    Row(Modifier.fillMaxWidth()) {
+        if (writable && item.type in Schemas.types) {
+            TextButton(onClick = vm::editItem, enabled = !state.busy) { Text("Bearbeiten") }
+        }
+        TextButton(onClick = vm::openHistory, enabled = !state.busy) { Text("Verlauf") }
+        if (writable) TextButton(onClick = vm::trashItem, enabled = !state.busy) { Text("In den Papierkorb") }
+    }
+    if (item.type in Schemas.types || item.urls.isNotEmpty()) {
+        TextButton(onClick = vm::openShare, enabled = !state.busy) { Text("Per Link teilen") }
+    }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(item.fields, key = { it.id }) { FieldRow(item.id, it, state.revealed[it.id], vm) }
+        if (item.hasTotp) {
+            item {
+                val code = state.totp
+                Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Einmalcode", style = MaterialTheme.typography.labelMedium)
+                        Text(code?.code ?: "…", fontFamily = FontFamily.Monospace)
+                    }
+                    TextButton(onClick = { vm.copyTotp(item.id) }) { Text("Code kopieren") }
+                }
+            }
+        }
+        items(item.urls.size) { i ->
+            Row(Modifier.fillMaxWidth()) {
+                Text(item.urls[i], Modifier.weight(1f))
+                TextButton(
+                    onClick = { vm.openUrl(item.id, i) },
+                    modifier = Modifier.semantics { contentDescription = "${item.urls[i]} öffnen" },
+                ) { Text("Öffnen") }
+            }
+        }
+        if (item.passkeyRpId.isNotEmpty()) item { Text("Passkey für ${item.passkeyRpId}") }
+        if (item.notes.isNotEmpty()) item { Text(item.notes) }
+        if (item.tags.isNotEmpty()) item { Text(item.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall) }
+        item { AttachmentRows(item, writable, state.busy, vm, platform) }
+    }
+}
+
+@Composable
+private fun FieldRow(itemId: String, f: FieldView, revealed: String?, vm: AppViewModel) {
+    val name = f.label.ifEmpty { fieldName(f.kind) }
+    Row(Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.labelMedium)
+            val text = if (f.concealed) revealed ?: "••••••••" else f.value
+            Text(text, fontFamily = if (f.concealed) FontFamily.Monospace else FontFamily.Default)
+        }
+        if (f.concealed) {
+            val action = if (revealed == null) "Anzeigen" else "Verbergen"
+            TextButton(
+                onClick = { vm.toggleReveal(f.id) },
+                modifier = Modifier.semantics { contentDescription = "$name ${action.lowercase()}" },
+            ) { Text(action) }
+        }
+        TextButton(
+            onClick = { vm.copy(itemId, f.id) },
+            modifier = Modifier.semantics { contentDescription = "$name kopieren" },
+        ) { Text("Kopieren") }
+    }
+}
+
+private fun fieldName(kind: String) = Texts.kind(kind)

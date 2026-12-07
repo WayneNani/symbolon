@@ -48,7 +48,7 @@ The adversary does **not** control: honest clients' code and platform key stores
 the WebAuthn platform, printed recovery codes, pairing and confirmation codes shown on the user's own screens, the
 out-of-band channel used for safety-number and fingerprint comparison, the release signing keys of honest client
 builds (offline hardware key plus cosign, from phase 1), and the DNS and hosting of the account's RP ID domain:
-`symbolon.tools` by default, or a deployment's own RP ID, whose domain then belongs to its operator (02 §13; known
+`symbolon.space` by default, or a deployment's own RP ID, whose domain then belongs to its operator (02 §13; known
 limits).
 
 ## Assets
@@ -100,7 +100,7 @@ all of these.
   the owner's devices are notified (G9) but cannot undo it. Codes must be stored like a house key.
 - **RP ID domain operator (02 §13):** whoever controls the account's RP ID domain could host a page that asks the
   user's authenticator for PRF outputs (and thus the passkey authority and the vault keys) if the user approves the
-  passkey prompt there. With the default `symbolon.tools` that domain serves no HTML at all, its DNS uses DNSSEC and
+  passkey prompt there. With the default `symbolon.space` that domain serves no HTML at all, its DNS uses DNSSEC and
   CAA, and it is an owner-controlled asset: the server operator does not control it (review H5). An account with a
   **per-deployment RP ID** under the operator's domain gives this power to the operator: it is outside the
   malicious-server model and acceptable only when operator and user are the same (a private deployment) or the

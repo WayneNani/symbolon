@@ -90,7 +90,7 @@ func TestCeremonyWithSSHKeygen(t *testing.T) {
 		t.Fatal(err)
 	}
 	signers := filepath.Join(keys, "allowed_signers")
-	write(t, signers, []byte("# comment\n\nrelease@symbolon.tools namespaces=\"symbolon-release\" "+string(relPub)))
+	write(t, signers, []byte("# comment\n\nrelease@symbolon.space namespaces=\"symbolon-release\" "+string(relPub)))
 	dir, site := t.TempDir(), t.TempDir()
 
 	mustRun(t, t0, nil, "root", "-dir", dir, "-expires", "365d", "-root", r1+".pub", "-root", r2+".pub",

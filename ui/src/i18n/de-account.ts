@@ -38,7 +38,7 @@ export const deAccount = {
   'setup.rpId': 'Passkey-RP-ID (optional)',
   'setup.rpId.create':
     'Leer lassen, außer dein Betreiber nennt eine eigene, z. B. passkey.example.org. Sie gilt für das Konto auf Dauer und steht auf dem Blatt.',
-  'setup.rpId.recover': 'Die RP-ID von deinem Wiederherstellungsblatt; leer lassen bei symbolon.tools.',
+  'setup.rpId.recover': 'Die RP-ID von deinem Wiederherstellungsblatt; leer lassen bei symbolon.space.',
   'setup.invite': 'Einladungstoken (vom Betreiber)',
   'setup.create.title': 'Neues Konto anlegen',
   'setup.create.hint':

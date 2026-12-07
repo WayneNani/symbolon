@@ -14,7 +14,7 @@
     "res": "{\"t\":\"res\",\"c\":9007199254740991,\"box\":\"DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM\"}"
   },
   "host": {
-    "attach": "{\"t\":\"attach\",\"v\":1,\"caller\":\"symbolon@symbolon.tools\",\"browser\":\"/usr/lib/firefox/firefox\"}"
+    "attach": "{\"t\":\"attach\",\"v\":1,\"caller\":\"symbolon@symbolon.space\",\"browser\":\"/usr/lib/firefox/firefox\"}"
   },
   "requests": {
     "candidates": "{\"op\":\"candidates\",\"origin\":\"https://example.org\"}",

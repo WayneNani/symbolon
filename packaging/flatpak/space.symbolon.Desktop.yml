@@ -1,0 +1,79 @@
+# Flatpak of the Symbolon desktop app (AP 2.10, spec/16 §7, docs/release.md "Flatpak"). Builds from the source tree
+# (two levels up) with Go and Node pinned by SHA-256 like tools/desktop/Containerfile, against the GNOME runtime
+# (GTK 3, WebKitGTK 4.1). Build: make flatpak (packaging/flatpak/build.sh in a container with flatpak-builder; the
+# release workflow builds it twice and compares the bundles, OI-162) or
+#   flatpak-builder --user --force-clean --repo=out/flatpak/repo out/flatpak/build packaging/flatpak/space.symbolon.Desktop.yml
+#
+# Sandbox (least privilege): a window (Wayland, X11 only as fallback), GPU, the network (the Symbolon server), the
+# Secret Service on the session bus (the app keeps its device key in its own collection, spec/07 KS-1) and logind on
+# the system bus (lock on screen lock and suspend, KS-5). No access to the home directory or any other file system:
+# file dialogs show only the sandbox (OI-161). The SSH agent's socket is $XDG_RUNTIME_DIR/app/space.symbolon.Desktop/
+# symbolon/ssh-agent.sock, which the host sees at the same path (internal/agentsock). In the sandbox the app never
+# updates itself (FLATPAK_ID is set, spec/16 UP-14): flatpak updates it.
+#
+# The build needs the network (Go modules, npm packages: build-args --share=network); that is fine for an own
+# repository, Flathub needs vendored sources (OI-161).
+app-id: space.symbolon.Desktop
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+command: symbolon-desktop
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=network
+  - --talk-name=org.freedesktop.secrets
+  - --system-talk-name=org.freedesktop.login1
+modules:
+  - name: symbolon-desktop
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network
+      env:
+        GOTOOLCHAIN: local
+        CGO_ENABLED: "1"
+        GOFLAGS: -p=4 -mod=readonly
+        GOPATH: /run/build/symbolon-desktop/gopath
+        GOCACHE: /run/build/symbolon-desktop/gocache
+        npm_config_cache: /run/build/symbolon-desktop/npm-cache
+        # packaging/flatpak/build.sh sets the release version (without "v") and the commit for a release build;
+        # "dev" builds never update themselves.
+        SYMBOLON_VERSION: dev
+        SYMBOLON_COMMIT: ""
+    sources:
+      - type: archive
+        url: https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+        sha256: 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+        dest: go
+        only-arches: [x86_64]
+      - type: archive
+        url: https://nodejs.org/dist/v24.22.2/node-v24.22.2-linux-x64.tar.xz
+        sha256: 48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75
+        dest: node
+        only-arches: [x86_64]
+      - type: dir
+        path: ../..
+        dest: src
+        skip:
+          - .git
+          - out
+          - ui/node_modules
+          - ui/dist
+          - ui/dist-desktop
+          - share/node_modules
+          - android
+          - server
+    build-commands:
+      - export PATH="$PWD/go/bin:$PWD/node/bin:$PATH" && cd src/ui && npm ci --ignore-scripts && npm run build:desktop
+      - cd src && rm -rf desktop/frontend/dist/assets && cp -r ui/dist-desktop/assets desktop/frontend/dist/
+        && cp ui/dist-desktop/desktop.html desktop/frontend/dist/index.html
+      - export PATH="$PWD/go/bin:$PATH" && cd src/desktop && go build -trimpath -buildvcs=false
+        -ldflags "-s -w -buildid= -X github.com/WayneNani/symbolon/internal/version.Version=${SYMBOLON_VERSION}
+        -X github.com/WayneNani/symbolon/internal/version.Commit=${SYMBOLON_COMMIT}"
+        -tags desktop,production,webkit2_41 -o /app/bin/symbolon-desktop .
+      - install -Dm644 src/packaging/flatpak/space.symbolon.Desktop.desktop /app/share/applications/space.symbolon.Desktop.desktop
+      - install -Dm644 src/packaging/flatpak/space.symbolon.Desktop.metainfo.xml /app/share/metainfo/space.symbolon.Desktop.metainfo.xml
+      - install -Dm644 src/packaging/flatpak/space.symbolon.Desktop.svg /app/share/icons/hicolor/scalable/apps/space.symbolon.Desktop.svg

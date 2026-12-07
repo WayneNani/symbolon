@@ -1,4 +1,4 @@
-# Android-App (`tools.symbolon.android`)
+# Android-App (`space.symbolon.android`)
 
 Stand: AP 3.1 (mobile Schnittstelle des Kerns) und AP 3.4 (Android-App), erster Stand. Bei Widersprüchen gilt `spec/`
 (vor allem spec/04 §1.2 und spec/07 §2.5). iOS und macOS folgen später (AP 3.2, 3.3) und nutzen dieselbe
@@ -21,7 +21,7 @@ Gerät** des Kontos und wird per Kopplungscode mit einem vorhandenen Gerät verb
 
 ## Schnittstelle des Kerns (AP 3.1)
 
-Ein Objekt `mobile.App` (Java/Kotlin: `tools.symbolon.mobile.App`, erzeugt mit `Mobile.open(dir, keys, clipboard,
+Ein Objekt `mobile.App` (Java/Kotlin: `space.symbolon.mobile.App`, erzeugt mit `Mobile.open(dir, keys, clipboard,
 urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und dieselbe Logik nutzt
 (`internal/vaultapp`, kein zweiter Kern):
 
@@ -99,7 +99,7 @@ make android-emulator-test                           # Instrumentation- und Smok
 
 - `android-aar`: prüft, dass `android/gobind` dieselbe x/mobile-Version wie das Image nutzt und jedes einkompilierte
   Modul dieselbe Version wie im Hauptmodul hat, dann `gomobile bind -target=android/arm,android/arm64,android/amd64
-  -androidapi 30 -javapkg tools.symbolon -trimpath -ldflags "-s -w -buildid="`, danach `strip-nondeterminism`
+  -androidapi 30 -javapkg space.symbolon -trimpath -ldflags "-s -w -buildid="`, danach `strip-nondeterminism`
   (Zeitstempel im Archiv). Ausgabe mit SHA-256.
 - `android-app`: prüft `gradle-wrapper.jar` (SHA-256 des von Gradle veröffentlichten Jars) und die festgenagelte
   Prüfsumme der Gradle-Distribution, dann `./gradlew --no-daemon --max-workers=2 testDebugUnitTest lintDebug
@@ -124,7 +124,7 @@ gilt (spec/02 §13):
 
 - Der Credential Manager gibt eine Passkey-Anfrage für eine RP-ID nur frei, wenn
   `https://<RP-ID>/.well-known/assetlinks.json` das Paket **und** das SHA-256 seines Signaturzertifikats nennt. Die
-  offiziellen Builds stehen nur in der Datei von `symbolon.tools`.
+  offiziellen Builds stehen nur in der Datei von `symbolon.space`.
 - Für eine eigene RP-ID braucht es darum einen **eigenen Build**: eigener `applicationId` (z. B.
   `org.example.symbolon` in `android/app/build.gradle.kts`), signiert mit einem eigenen Schlüssel (die APKs aus
   `make android-app` sind unsigniert; `apksigner sign --ks …` mit einem eigenen Keystore). Den Fingerabdruck zeigt
@@ -315,12 +315,12 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
 - **Anmeldung bei Organisationen** (spec/24 IP-8b, OI-250): Organisationen, deren Richtlinie eine IdP-Anmeldung
   verlangt, mit IdP und Gültigkeit. „Anmelden“ öffnet den IdP in einem Custom Tab des Browsers (ohne
   `androidx.browser`, nur die Extras des Protokolls), nie in der App. Der IdP leitet auf
-  `https://symbolon.tools/idp-callback` zurück; Android gibt diesen verifizierten App-Link an `MainActivity`, die ihn
+  `https://symbolon.space/idp-callback` zurück; Android gibt diesen verifizierten App-Link an `MainActivity`, die ihn
   unverändert an den Kern reicht. Der Kern prüft Ziel, `state`, Fehler und Code (eine fremde App kann denselben
   Intent schicken), tauscht den Code mit dem PKCE-Verifier, prüft das ID-Token, legt es vor und merkt sich die
   Anmeldung; danach öffnen sich die Tresore. Jede Abweichung lässt sie gesperrt. Voraussetzungen: Der IdP-Client der
   Organisation erlaubt diese Rückleitung zusätzlich zur Loopback-Adresse der Desktop-App und CLI, und
-  `symbolon.tools` liefert die `assetlinks.json` mit `handle_all_urls` (OI-12). Ohne verifizierten App-Link öffnet
+  `symbolon.space` liefert die `assetlinks.json` mit `handle_all_urls` (OI-12). Ohne verifizierten App-Link öffnet
   der Browser die Adresse selbst; die Anmeldung scheitert dann (ohne Folgen: der Code nützt ohne den Verifier
   niemandem).
 
@@ -482,10 +482,10 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
     Code ablesen; auf diesem Handy „Gerät hinzufügen“ → „QR-Code scannen“ (Kamera-Abfrage) oder Code eintippen,
     Name prüfen, „Hinzufügen“. Ein fremder QR-Code (z. B. WLAN) wird ignoriert.
 16. Organisation mit IdP-Richtlinie (Testserver mit `SYMBOLON_IDP_ISSUERS`, IdP-Client mit der Rückleitung
-    `https://symbolon.tools/idp-callback`, verifizierter App-Link): Die Org-Tresore fehlen; „Anmeldung bei
+    `https://symbolon.space/idp-callback`, verifizierter App-Link): Die Org-Tresore fehlen; „Anmeldung bei
     Organisationen“ → „Anmelden“, im Custom Tab anmelden; die App kommt zurück und zeigt „Angemeldet bis …“, die
     Tresore erscheinen. Mit `adb shell am start -a android.intent.action.VIEW -d
-    'https://symbolon.tools/idp-callback?code=x&state=y'` bleibt alles gesperrt („gehört nicht zu dieser Anmeldung“).
+    'https://symbolon.space/idp-callback?code=x&state=y'` bleibt alles gesperrt („gehört nicht zu dieser Anmeldung“).
 17. Inline-Vorschläge (Tastatur mit Inline-Vorschlägen, z. B. Gboard; Autofill-Dienst wie in Schritt 6): App
     gesperrt, in Chrome das Passwortfeld einer Seite mit Eintrag antippen: Über der Tastatur steht nur „Symbolon
     entsperren“, kein Titel und kein Benutzername; Antippen fragt nach der Entsperrung, danach stehen die Treffer mit

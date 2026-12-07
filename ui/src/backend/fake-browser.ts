@@ -25,7 +25,7 @@ export class FakeBrowser implements BrowserBackend {
   constructor(private readonly now: () => number = Date.now) {}
 
   /** Test hook: an extension asks to pair (as after its reveal). */
-  request(caller = 'symbolon@symbolon.tools', browser = 'firefox', program = '/usr/lib/firefox/firefox'): string {
+  request(caller = 'symbolon@symbolon.space', browser = 'firefox', program = '/usr/lib/firefox/firefox'): string {
     this.sequence++;
     this.dialog = {
       id: String(this.sequence),

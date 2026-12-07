@@ -62,7 +62,7 @@ etwas beim Server gespeichert. Details: [cli.md „Konto und Geräte“](cli.md#
 
 Nutzt deine Installation eine **eigene RP-ID** für Passkeys (der Betreiber sagt es dir, z. B. `passkey.example.org`),
 gib sie beim Anlegen an: `symbolon init … --rp-id passkey.example.org`. Sie gilt für dein Konto für immer und steht auf
-dem Recovery-Blatt. Ohne Angabe gilt `symbolon.tools`. Passt sie nicht zum Server, bricht `init` gleich ab und
+dem Recovery-Blatt. Ohne Angabe gilt `symbolon.space`. Passt sie nicht zum Server, bricht `init` gleich ab und
 nennt beide Werte; so bleibt ein Tippfehler nicht hängen. Die CLI stellt nie still auf den Wert des Servers um.
 
 Die Desktop-App legt ein Konto genauso an (Einrichtung → „Neues Konto“, mit Blatt zum Drucken). Die Android-App

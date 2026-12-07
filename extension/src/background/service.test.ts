@@ -8,7 +8,7 @@ import { fakeLayout, load } from '../test/layout';
 import type { Api, ContentRequest, PairingStore, Tab } from './api';
 import { Background, type PopupAnswer, type PopupState } from './service';
 
-const caller = 'symbolon@symbolon.tools';
+const caller = 'symbolon@symbolon.space';
 const ORIGIN = 'https://login.example.org';
 const page = `<form action="/s"><input id="u" data-rect="0 0 100 20"><input id="p" type="password" data-rect="0 30 100 20"></form>
 <input id="otp" autocomplete="one-time-code" data-rect="0 60 100 20">`;

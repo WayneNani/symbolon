@@ -58,7 +58,7 @@ func creationJSON(challenge []byte, exclude ...[]byte) []byte {
 		ex = append(ex, map[string]string{"type": "public-key", "id": b64(id)})
 	}
 	b, _ := json.Marshal(map[string]any{"publicKey": map[string]any{
-		"rp":        map[string]string{"id": "symbolon.tools", "name": "Symbolon"},
+		"rp":        map[string]string{"id": "symbolon.space", "name": "Symbolon"},
 		"user":      map[string]string{"id": b64(bytes.Repeat([]byte{0xa0}, 16)), "name": "alice", "displayName": "alice"},
 		"challenge": b64(challenge), "excludeCredentials": ex,
 		"pubKeyCredParams": []map[string]any{{"type": "public-key", "alg": -7}, {"type": "public-key", "alg": -257},
@@ -179,7 +179,7 @@ func checkAttestation(t *testing.T, r *ctap.Registration) {
 	}
 	cd := unb64(t, j.Response.ClientData)
 	want := `{"type":"webauthn.create","challenge":"` + b64(seq(1)) +
-		`","origin":"https://symbolon.tools","crossOrigin":false}`
+		`","origin":"https://symbolon.space","crossOrigin":false}`
 	if string(cd) != want {
 		t.Fatalf("client data %s", cd)
 	}
@@ -197,7 +197,7 @@ func checkAttestation(t *testing.T, r *ctap.Registration) {
 	if !bytes.Equal(att.AuthData[37:53], make([]byte, 16)) {
 		t.Fatal("AAGUID not anonymised")
 	}
-	rp := sha256.Sum256([]byte("symbolon.tools"))
+	rp := sha256.Sum256([]byte("symbolon.space"))
 	if !bytes.Equal(att.AuthData[:32], rp[:]) {
 		t.Fatal("rpIdHash")
 	}

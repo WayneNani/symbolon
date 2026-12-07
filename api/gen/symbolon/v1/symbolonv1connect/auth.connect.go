@@ -88,7 +88,7 @@ type AuthServiceClient interface {
 	// session bound to session_key (spec/05 §3 step 6, §4 step 7, §17).
 	FinishAuthoritySignIn(context.Context, *connect.Request[v1.FinishAuthoritySignInRequest]) (*connect.Response[v1.FinishAuthoritySignInResponse], error)
 	// BeginWebAuthnLogin returns assertion options for the account's credentials (the deployment's RP ID, default
-	// symbolon.tools) and the credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
+	// symbolon.space) and the credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
 	// and session_key, so the assertion itself certifies the session key.
 	BeginWebAuthnLogin(context.Context, *connect.Request[v1.BeginWebAuthnLoginRequest]) (*connect.Response[v1.BeginWebAuthnLoginResponse], error)
 	// FinishWebAuthnLogin verifies the assertion and returns a session bound to the session key named at begin.
@@ -286,7 +286,7 @@ type AuthServiceHandler interface {
 	// session bound to session_key (spec/05 §3 step 6, §4 step 7, §17).
 	FinishAuthoritySignIn(context.Context, *connect.Request[v1.FinishAuthoritySignInRequest]) (*connect.Response[v1.FinishAuthoritySignInResponse], error)
 	// BeginWebAuthnLogin returns assertion options for the account's credentials (the deployment's RP ID, default
-	// symbolon.tools) and the credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
+	// symbolon.space) and the credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
 	// and session_key, so the assertion itself certifies the session key.
 	BeginWebAuthnLogin(context.Context, *connect.Request[v1.BeginWebAuthnLoginRequest]) (*connect.Response[v1.BeginWebAuthnLoginResponse], error)
 	// FinishWebAuthnLogin verifies the assertion and returns a session bound to the session key named at begin.

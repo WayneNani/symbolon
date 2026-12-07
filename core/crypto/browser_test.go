@@ -74,7 +74,7 @@ func TestExtPairing(t *testing.T) {
 	if err := VerifyExtPairConfirm(r.key, id, r.th, flip(tag, 0)); !errors.Is(err, ErrAuth) {
 		t.Fatalf("modified tag: %v", err)
 	}
-	other := newExtRun(t, "symbolon@symbolon.tools")
+	other := newExtRun(t, "symbolon@symbolon.space")
 	if bytes.Equal(other.th, r.th) || bytes.Equal(other.key, r.key) {
 		t.Fatal("the caller must change transcript and key")
 	}
@@ -111,17 +111,17 @@ func TestExtCodesKnownAnswer(t *testing.T) {
 }
 
 func TestExtSession(t *testing.T) {
-	r := newExtRun(t, "symbolon@symbolon.tools")
+	r := newExtRun(t, "symbolon@symbolon.space")
 	id := bytes.Repeat([]byte{9}, ExtIDSize)
 	ne, na := bytes.Repeat([]byte{5}, 32), bytes.Repeat([]byte{6}, 32)
-	e2a, a2e, err := ExtSessionKeys(r.key, id, "symbolon@symbolon.tools", ne, na)
+	e2a, a2e, err := ExtSessionKeys(r.key, id, "symbolon@symbolon.space", ne, na)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Equal(e2a, a2e) {
 		t.Fatal("directions share a key")
 	}
-	e2b, _, _ := ExtSessionKeys(r.key, id, "symbolon@symbolon.tools", ne, bytes.Repeat([]byte{7}, 32))
+	e2b, _, _ := ExtSessionKeys(r.key, id, "symbolon@symbolon.space", ne, bytes.Repeat([]byte{7}, 32))
 	if bytes.Equal(e2a, e2b) {
 		t.Fatal("the app's nonce must change the keys")
 	}

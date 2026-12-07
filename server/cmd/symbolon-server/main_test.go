@@ -47,14 +47,14 @@ func TestLoadConfig(t *testing.T) {
 		t.Errorf("list: %q", got)
 	}
 	c, err := loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org",
-		"SYMBOLON_WEBAUTHN_ORIGINS": "https://symbolon.tools, https://app.example.org", "SYMBOLON_LISTEN_ADDR": "0.0.0.0:9"}))
+		"SYMBOLON_WEBAUTHN_ORIGINS": "https://symbolon.space, https://app.example.org", "SYMBOLON_LISTEN_ADDR": "0.0.0.0:9"}))
 	if err != nil || len(c.origins) != 2 || c.listen != "0.0.0.0:9" {
 		t.Errorf("configured origins and address: %+v %v", c, err)
 	}
-	// SYMBOLON_RP_ID (RI-5): default symbolon.tools, an own one with its origin, invalid ones refuse to start.
+	// SYMBOLON_RP_ID (RI-5): default symbolon.space, an own one with its origin, invalid ones refuse to start.
 	if c, err = loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x",
-		"SYMBOLON_ORIGIN": "https://vault.example.org"})); err != nil || c.rpID != "symbolon.tools" ||
-		c.origins[0] != "https://symbolon.tools" {
+		"SYMBOLON_ORIGIN": "https://vault.example.org"})); err != nil || c.rpID != "symbolon.space" ||
+		c.origins[0] != "https://symbolon.space" {
 		t.Errorf("default RP ID: %+v %v", c, err)
 	}
 	if c, err = loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org",

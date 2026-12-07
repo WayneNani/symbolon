@@ -8,7 +8,7 @@ import { AnswerError, candidates } from './inner';
 import { PairingError, startPairing } from './pairing';
 import { Session } from './session';
 
-const caller = 'symbolon@symbolon.tools';
+const caller = 'symbolon@symbolon.space';
 
 async function paired() {
   const app = new FakeApp();

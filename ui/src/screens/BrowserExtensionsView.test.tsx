@@ -27,7 +27,7 @@ describe('BrowserExtensionsView', () => {
 
   it('lists paired extensions and removes one after a confirmation', async () => {
     const { user, browser } = await openView((b) => {
-      b.addExtension({ id: 'a1', browser: 'firefox', caller: 'symbolon@symbolon.tools', created: '2026-11-20T10:00:00Z' });
+      b.addExtension({ id: 'a1', browser: 'firefox', caller: 'symbolon@symbolon.space', created: '2026-11-20T10:00:00Z' });
       b.addExtension({ id: 'b2', browser: 'chromium', caller: 'chrome-extension://abc/', created: '2026-11-21T10:00:00Z' });
       b.addExtension({ id: 'c3', browser: 'safari', caller: 'x', created: '2026-11-22T10:00:00Z' });
     });
@@ -52,7 +52,7 @@ describe('BrowserExtensionsView', () => {
 
   it('shows the release log of a pairing (spec/14 BX-42)', async () => {
     const { user, browser } = await openView((b) => {
-      b.addExtension({ id: 'a1', browser: 'firefox', caller: 'symbolon@symbolon.tools', created: '2026-11-20T10:00:00Z' });
+      b.addExtension({ id: 'a1', browser: 'firefox', caller: 'symbolon@symbolon.space', created: '2026-11-20T10:00:00Z' });
       b.addExtension({ id: 'b2', browser: 'chromium', caller: 'chrome-extension://abc/', created: '2026-11-21T10:00:00Z' });
       b.release('a1', { at: '2026-11-22T09:00:00Z', origin: 'https://mail.example.org', itemId: 'i1', title: 'Mail', kind: 'login' });
       b.release('a1', { at: '2026-11-22T09:05:00Z', origin: 'https://mail.example.org', itemId: 'i2', title: 'Code', kind: 'totp' });
@@ -83,7 +83,7 @@ describe('BrowserExtensionsView', () => {
 
   it('says when a pairing received nothing yet', async () => {
     const { user } = await openView((b) => {
-      b.addExtension({ id: 'a1', browser: 'firefox', caller: 'symbolon@symbolon.tools', created: '2026-11-20T10:00:00Z' });
+      b.addExtension({ id: 'a1', browser: 'firefox', caller: 'symbolon@symbolon.space', created: '2026-11-20T10:00:00Z' });
     });
     await user.click(await view().findByRole('button', { name: 'Freigaben' }));
     expect(await view().findByText('Noch keine Freigaben.')).toBeTruthy();

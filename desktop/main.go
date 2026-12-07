@@ -89,7 +89,7 @@ func run() int {
 		Bind:                     []any{vaultapp.NewBindings(app)},
 		EnableDefaultContextMenu: false,
 		DragAndDrop:              &options.DragAndDrop{DisableWebViewDrop: true},
-		SingleInstanceLock:       &options.SingleInstanceLock{UniqueId: "tools.symbolon.desktop"},
+		SingleInstanceLock:       &options.SingleInstanceLock{UniqueId: "space.symbolon.desktop"},
 		LogLevel:                 logger.ERROR,
 		LogLevelProduction:       logger.ERROR,
 		Linux:                    &linux.Options{ProgramName: "symbolon-desktop"},

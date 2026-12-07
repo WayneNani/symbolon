@@ -15,7 +15,7 @@
 //	SYMBOLON_DATABASE_URL       runtime role app_rw, sslmode=verify-full (required)
 //	SYMBOLON_ORIGIN             public origin of this server, e.g. https://vault.example.org (required)
 //	SYMBOLON_LISTEN_ADDR        default 127.0.0.1:8080
-//	SYMBOLON_RP_ID              WebAuthn RP ID of this deployment (spec/02 §13, RI-5), default symbolon.tools. A
+//	SYMBOLON_RP_ID              WebAuthn RP ID of this deployment (spec/02 §13, RI-5), default symbolon.space. A
 //	                            lowercase host name with at least two labels, no scheme, port or path; the server
 //	                            refuses to start otherwise. Accounts pin their RP ID; clients refuse a server
 //	                            configured for another one. Use a dedicated subdomain (docs/betrieb.md)

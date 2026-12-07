@@ -34,7 +34,7 @@ describe('RecoveryCodesCard', () => {
     const sheet = await openSheet(user);
     const codes = within(within(sheet).getByRole('list', { name: 'Codes' })).getAllByRole('listitem');
     expect(codes).toHaveLength(8);
-    expect(within(sheet).getByText('symbolon.tools')).toBeTruthy();
+    expect(within(sheet).getByText('symbolon.space')).toBeTruthy();
     expect(within(sheet).getByText('https://vault.example.org')).toBeTruthy();
     expect(within(sheet).getByText('HX7Q-2MPA-91KD-F3RT-ZW8C')).toBeTruthy();
     await expectAccessible();

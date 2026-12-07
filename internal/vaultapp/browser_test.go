@@ -20,7 +20,7 @@ import (
 	"github.com/WayneNani/symbolon/internal/nmhost"
 )
 
-const extCaller = "symbolon@symbolon.tools"
+const extCaller = "symbolon@symbolon.space"
 
 // bdesk is a paired, unlocked app with logins and a served extension channel.
 type bdesk struct {

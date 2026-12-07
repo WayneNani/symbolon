@@ -9,7 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 )
 
-const firefox = "symbolon@symbolon.tools"
+const firefox = "symbolon@symbolon.space"
 
 // pair runs a whole pairing between a client and the app's side and returns id and key.
 func pair(t *testing.T, caller string) ([]byte, crypto.Secret) {

@@ -46,7 +46,7 @@ service AuthService {
   }
 
   // BeginWebAuthnLogin returns assertion options for the account's credentials (the deployment's RP ID, default
-  // symbolon.tools) and the credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
+  // symbolon.space) and the credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
   // and session_key, so the assertion itself certifies the session key.
   rpc BeginWebAuthnLogin(BeginWebAuthnLoginRequest) returns (BeginWebAuthnLoginResponse) {
     option (symbolon.authz.v1.privilege) = "public";
@@ -177,7 +177,7 @@ message BeginWebAuthnLoginRequest {
 
 message BeginWebAuthnLoginResponse {
   bytes challenge_id = 1;
-  // PublicKeyCredentialRequestOptions as JSON (WebAuthn level 3) for the deployment's RP ID (default symbolon.tools;
+  // PublicKeyCredentialRequestOptions as JSON (WebAuthn level 3) for the deployment's RP ID (default symbolon.space;
   // clients compare it with the account's pinned RP ID).
   bytes options_json = 2;
   repeated WebAuthnCredentialRef credentials = 3;

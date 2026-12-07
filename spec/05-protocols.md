@@ -8,7 +8,7 @@ error codes) come with the server work packages. Every flow names the rules it r
 1. The device creates its device authority (seed, bundle, `KEK_dev`, DV-1), `AK_0`, the identity seed of epoch 0, the
    personal vault id and `TK_0` of the personal vault.
 2. It appends the account log `genesis` (AL-1), signed by the identity and the device authority.
-3. The user registers a passkey with the account's RP ID (02 §13: `symbolon.tools` or the per-deployment RP ID the
+3. The user registers a passkey with the account's RP ID (02 §13: `symbolon.space` or the per-deployment RP ID the
    user chose for the account, RI-2). With PRF output the client derives the passkey
    authority (PK-1…PK-4) and appends `add-authority` (kind passkey, with `bind`, AB-1) with an `ak` envelope from the
    device. Without PRF it appends `add-credential`.
@@ -45,7 +45,7 @@ Windows use their platform APIs instead (AuthenticationServices, `webauthn.dll`;
 transports are not supported (OI-231).
 
 - SK-1 (RP ID and client data): the RP ID is the account's RP ID pinned in the client state (02 §13 RI-2, 07 RI-7):
-  `symbolon.tools` or the per-deployment RP ID chosen at account creation. It never comes from the server; the user
+  `symbolon.space` or the per-deployment RP ID chosen at account creation. It never comes from the server; the user
   gives it only where no authenticated account data exists yet (account creation, security-key unlock and recovery on
   a fresh device, 02 RI-3). Options whose `rp.id` (creation) or `rpId` (request) is present and differs are refused
   before the authenticator is touched, with an error that names both RP IDs (`ctap.ErrRPID`); the pin stays as it is.
@@ -105,7 +105,7 @@ transports are not supported (OI-231).
   client shows the remaining retries (`getPINRetries`); after `PIN_INVALID` it asks again; `PIN_BLOCKED` and
   `PIN_AUTH_BLOCKED` stop with a message. The client never sets, changes or resets a PIN or the key.
 - SK-7 (sign-in and unlock on a new device, `symbolon unlock --key [--rp-id RPID]`): with an empty data directory and
-  the RP ID the user gives (default `symbolon.tools`, 02 RI-3), which the new device pins (07 RI-7):
+  the RP ID the user gives (default `symbolon.space`, 02 RI-3), which the new device pins (07 RI-7):
   1. `ResolveAccount(handle)`; generate the session key (SV-1); `BeginWebAuthnLogin(account, session_key)` returns
      the options, the credential list (credential id → authority id) and the server nonce;
   2. the client recomputes `challenge = H(LABEL("webauthn-login") ‖ nonce ‖ session_key)` and refuses options with
@@ -277,7 +277,7 @@ Unconfirmed device U                                     Confirming device D (ac
 ## 4. Recovery with a code (review C1, A10)
 
 1. The user enters server origin, account handle, the account's RP ID (from the recovery sheet; default
-   `symbolon.tools`, 02 RI-3) and a code on a fresh client; CD-1…CD-4 are checked locally. The device pins that RP ID
+   `symbolon.space`, 02 RI-3) and a code on a fresh client; CD-1…CD-4 are checked locally. The device pins that RP ID
    until a confirming device's handover replaces it (step 8, 07 HO-5).
 2. The server (rate limited, unauthenticated) returns the account id, the account log and the `ak` envelopes addressed
    to recovery authorities.

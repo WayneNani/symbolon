@@ -88,7 +88,7 @@ seed      = HKDF(ikm = prf_out, salt = authority_id, info = LABEL("authority-see
   login-only credential (§3.5).
 - PK-4: the derived bundle MUST have the kid recorded for this authority in the account log; otherwise the client stops
   (wrong credential or substituted metadata) without using the keys.
-- RP ID: the account's RP ID (§13): the project RP ID `symbolon.tools` (review H5) or a per-deployment one, pinned
+- RP ID: the account's RP ID (§13): the project RP ID `symbolon.space` (review H5) or a per-deployment one, pinned
   per account in the client state (RI-2).
 
 ### 3.3 Recovery codes
@@ -280,7 +280,7 @@ Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
 
 ## 13. RP ID (review H5, per-deployment RP IDs)
 
-Every passkey of an account is scoped to the account's **RP ID**. The default is the project RP ID `symbolon.tools`,
+Every passkey of an account is scoped to the account's **RP ID**. The default is the project RP ID `symbolon.space`,
 independent of the self-hosted server's domain (review H5). A deployment may use its own RP ID instead, e.g. a
 dedicated subdomain `passkey.example.org` of the operator's domain (decision 2026-11-25). The RP ID is a property of
 the account, not of the server: clients pin it and compare the server with it; they never adopt it from the server.
@@ -291,29 +291,29 @@ the account, not of the server: clients pin it and compare the server with it; t
   (`core/rpid`). A public suffix (`co.uk`) is not detected: the public suffix list is not a dependency of the project,
   and authenticators refuse such an RP ID for every real origin.
 - RI-2 (pinned per account): the user chooses the RP ID when the account is created (`symbolon init --rp-id`, default
-  `symbolon.tools`); it never changes for the account. Every holder pins it in its client state (07 §2 `rp_id`, absent
+  `symbolon.space`); it never changes for the account. Every holder pins it in its client state (07 §2 `rp_id`, absent
   for the default). Nothing a server sends sets or changes it. The account log does not carry it (no change of the
   account-log format).
 - RI-3 (new devices): a device added by **pairing** takes the RP ID from the handover inside the pairing envelope
   (07 HO-5), which is authenticated end to end (SC and `mac_c`, 05 PR-2, model M1). A device that joins **without
   pairing** (security key, recovery code, emergency secret; 05 §2, §4, 12 EA-25) needs the RP ID before or without any
-  authenticated account data: the user types it (`--rp-id`, default `symbolon.tools`), and the recovery sheet carries
+  authenticated account data: the user types it (`--rp-id`, default `symbolon.space`), and the recovery sheet carries
   it (RC-K2). Head confirmation by another device (05 §3.1) then replaces it with the confirming device's value
   (HO-5). A wrong value fails closed: the server's options name another RP ID (05 SK-1, refused) or the security key
   holds no credential for it; nothing is derived from it.
 - RI-4 (display): clients show the RP ID where a passkey is registered or used and in the device status, so that the
   user sees which domain the passkey belongs to.
-- RI-5 (server): the server is configured with one RP ID (`SYMBOLON_RP_ID`, default `symbolon.tools`), checked
+- RI-5 (server): the server is configured with one RP ID (`SYMBOLON_RP_ID`, default `symbolon.space`), checked
   against RI-1 at start (it refuses to start otherwise). It verifies registrations and assertions for
   `rpIdHash = SHA-256(RP ID)` with the stored credential public key and the allowed origins: `https://<RP ID>` by
   default (`SYMBOLON_WEBAUTHN_ORIGINS` overrides), plus the Android signing-certificate origins
   (`android:apk-key-hash:…`, `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS`) of the app builds that may sign in: the official
-  builds for `symbolon.tools`, the operator's own build for an own RP ID. Its WebAuthn options name its RP ID; that is
+  builds for `symbolon.space`, the operator's own build for an own RP ID. Its WebAuthn options name its RP ID; that is
   what a client compares with its pin. Server authentication is an access-control layer, not part of the
   confidentiality argument.
 - RI-6 (the RP ID domain): the host of the RP ID serves only `/.well-known/assetlinks.json` and
   `/.well-known/apple-app-site-association` (associated domains / Digital Asset Links of the native apps that use it)
-  and **no HTML**; DNSSEC and CAA are enabled. For `symbolon.tools` this is an owner-controlled asset (OI-12). For an
+  and **no HTML**; DNSSEC and CAA are enabled. For `symbolon.space` this is an owner-controlled asset (OI-12). For an
   own RP ID it is the operator's: it MUST be a dedicated host name used for nothing else, never the bare registrable
   domain. A page on `www.example.org` or `cloud.example.org` may claim the parent `example.org` as its RP ID, but not a
   sibling such as `passkey.example.org`; a dedicated subdomain therefore keeps the operator's other web applications
@@ -335,7 +335,7 @@ the account, not of the server: clients pin it and compare the server with it; t
   its record.
 - Consequence (00, known limits): whoever controls the RP ID's domain could host a page that asks a user's
   authenticator for PRF outputs (and thus the passkey authority and the vault keys) if the user approves the passkey
-  prompt there. With the default `symbolon.tools` that is not the server operator (the H5 property). With an own RP ID
+  prompt there. With the default `symbolon.space` that is not the server operator (the H5 property). With an own RP ID
   under the operator's domain it is the operator: acceptable when the operator is the user (a private deployment) or is
   trusted with DNS and hosting of that domain, not against a malicious operator of a shared server. The rules of RI-6
   narrow the exposure to the operator itself.

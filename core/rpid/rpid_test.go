@@ -68,7 +68,7 @@ func TestMatchServer(t *testing.T) {
 	}
 	err := rpid.MatchServer("passkey.example.org", rpid.Default)
 	if !errors.Is(err, rpid.ErrMismatch) || err.Error() != "rpid: the server uses another RP ID: the server uses "+
-		"symbolon.tools, this account passkey.example.org" {
+		"symbolon.space, this account passkey.example.org" {
 		t.Fatalf("mismatch: %v", err)
 	}
 	err = rpid.MatchServer(rpid.Default, "evil example\n")

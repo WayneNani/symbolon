@@ -105,7 +105,7 @@ brauchen keine Secrets.
    dem ersten Lauf von `tuf.yml` ausführen.
 3. **Secret `TUF_ONLINE_KEY`** im Environment `tuf-online`, erst nach der Root-Zeremonie nötig (release.md,
    Abschnitt GitHub).
-4. **Pages:** Source „GitHub Actions“, Custom Domain `updates.symbolon.tools`, „Enforce HTTPS“; das Environment
+4. **Pages:** Source „GitHub Actions“, Custom Domain `updates.symbolon.space`, „Enforce HTTPS“; das Environment
    `github-pages` (legt Pages an) nur für `main`. Erst nötig, wenn `tuf.yml` etwas veröffentlicht.
 5. **Branch-Schutz (Ruleset für `main`):** Pull Request mit Review, signierte Commits, als Required Checks die
    Jobs von `ci.yml` (Namen erscheinen erst nach dem ersten Lauf zur Auswahl). Die pfadgefilterten Workflows

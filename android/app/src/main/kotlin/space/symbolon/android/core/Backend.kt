@@ -1,0 +1,359 @@
+package space.symbolon.android.core
+
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * The app's view of the core (AP 3.1): the calls of the gomobile surface `space.symbolon.mobile.App` with Kotlin
+ * types. [GoBackend] is the only implementation that touches the generated bindings; view models and the autofill
+ * code use this interface, so that the JVM unit tests run without the native library.
+ *
+ * Every call may block (the core serialises calls, and unlock, pairing and sync talk to the server): callers run
+ * them off the main thread. Failures are [BackendException] with a fixed [ErrorCode].
+ */
+interface VaultBackend {
+    /** The lock state as the core reports it, including the idle lock. */
+    val lockState: StateFlow<LockState>
+
+    fun setup(): Setup
+    fun unlock()
+    fun lock()
+    fun startPairing(server: String, handle: String, deviceName: String): String
+    fun awaitPairing()
+    fun cancelPairing()
+    fun syncStatus(): SyncStatus
+    fun syncNow(): SyncStatus
+    fun listItems(text: String): List<ItemSummary>
+    fun item(id: String): ItemDetail
+    fun revealField(itemId: String, fieldId: String): String
+    fun copyField(itemId: String, fieldId: String): Int
+    fun totpCode(itemId: String): TotpCode
+    fun copyTotpCode(itemId: String): Int
+    fun openUrl(itemId: String, index: Int)
+    fun autofillCandidates(target: AutofillTarget): List<Candidate>
+    fun autofillLogin(itemId: String, target: AutofillTarget): Login
+
+    /** Notifications (spec/17): the server's configuration and this device's subscription. */
+    fun pushConfig(): PushConfig
+    fun registerPush(endpoint: String, p256dh: ByteArray, auth: ByteArray)
+    fun unregisterPush()
+
+    /** A checked ping arrived: the normal sync; [ErrorCode.LOCKED] while locked (NT-12, NT-13). */
+    fun pushReceived()
+
+    /** Counts, vaults and the state of the notification area. */
+    fun overview(): Overview
+
+    /** The notification area (OI-203), alarms first. */
+    fun alerts(): List<Alert>
+
+    /** "acknowledge" an event or "accept" a transparency alarm after its evidence was shown (spec/20 TL-7). */
+    fun resolveAlert(id: String, decision: String)
+
+    /** Scans the transparency log and returns its status (spec/20 §5). */
+    fun transparency(): Transparency
+
+    /** Witness kids (64 hex digits, white space between) and how many must co-sign; "" and 0 switch them off. */
+    fun setWitnesses(kids: String, threshold: Int)
+
+    fun generatePassword(): String
+    fun createItem(vaultId: String, draft: ItemDraft): String
+    fun updateItem(itemId: String, draft: ItemDraft)
+    fun moveToTrash(itemId: String)
+    fun restoreItem(itemId: String)
+    fun purgeItem(itemId: String)
+    fun listTrash(): List<TrashedItem>
+    fun history(itemId: String): History
+    fun diff(itemId: String, fromRev: Long, toRev: Long): List<DiffEntry>
+
+    /** One value of a secret change: the newer one when [newer], else the older one. */
+    fun revealDiffValue(itemId: String, fromRev: Long, toRev: Long, entryId: String, newer: Boolean): String
+    fun restoreVersion(itemId: String, rev: Long)
+    fun settings(): Settings
+    fun setSettings(idleLockMinutes: Int, clipboardSeconds: Int)
+    fun securityReport(): SecurityReport
+
+    /** Saves a login typed into another app or a page (autofill save request) for [target]; returns its id. */
+    fun autofillSave(vaultId: String, target: AutofillTarget, title: String, username: String, password: String): String
+
+    /** Replaces the password of a login that matches [target] (checked again in the core, AF-6). */
+    fun autofillUpdate(itemId: String, target: AutofillTarget, password: String)
+
+    // Attachments (OI-89): [fd] is a descriptor the app detached from the document the user picked or created; the
+    // core takes it over and closes it. File contents never pass through Kotlin.
+
+    /** Attaches the document open as [fd] (read) under the base name of [name]. */
+    fun addAttachment(itemId: String, fd: Int, name: String): AttachmentInfo
+
+    /** Writes an attachment into the document open as [fd] (write) after every chunk verified (AT-10). */
+    fun saveAttachment(itemId: String, attachmentId: String, fd: Int)
+    fun removeAttachment(itemId: String, attachmentId: String)
+
+    // Share links (spec/08): the new link goes to the clipboard inside the core and never reaches the app.
+
+    fun createShareLink(itemId: String, draft: ShareDraft): CreatedLink
+    fun shareLinks(): List<ShareLinkInfo>
+    fun revokeShareLink(id: String)
+
+    // Pairing a new device from this one (spec/05 PR-9, PR-10).
+
+    /** The QR payload of this device's pairing code (shown while it waits to be added). */
+    fun pairingQr(code: String): String
+
+    /** Fetches and verifies the request of a typed code; kept in the core until approved or declined. */
+    fun receivePairing(code: String): PairingRequestInfo
+
+    /** The same for a scanned QR payload; only the exact payload a device shows is accepted. */
+    fun receivePairingQr(payload: String): PairingRequestInfo
+    fun approvePairing(authorityId: String)
+    fun declinePairing()
+
+    // The IdP login of an org (spec/24 IP-8b, OI-250).
+
+    fun idpOrgs(): List<IdpOrg>
+
+    /** Prepares the login with the app's redirect URI and returns the authorization URL to open in the browser. */
+    fun startIdpLogin(orgId: String, redirectUri: String): String
+
+    /** Hands the redirect Android passed to the app to the core, which checks it before anything else. */
+    fun finishIdpLogin(callback: String): IdpLoginResult
+    fun cancelIdpLogin()
+}
+
+data class AttachmentInfo(val id: String, val name: String, val mediaType: String, val size: Long)
+
+/** What a share link carries (like the desktop dialog): fields by id, the URLs, the notes, lifetime and views. */
+class ShareDraft(
+    val fieldIds: List<String>,
+    val urls: Boolean,
+    val notes: Boolean,
+    val expiresHours: Int,
+    val maxViews: Int,
+    val password: String,
+    val allowPrivateKey: Boolean,
+) {
+    override fun toString(): String = "ShareDraft(${fieldIds.size} fields, redacted)"
+}
+
+data class CreatedLink(val id: String, val expiresAt: String, val clearsAfterSeconds: Int)
+
+data class ShareLinkInfo(
+    val id: String,
+    val state: String,
+    val createdAt: String,
+    val expiresAt: String,
+    val maxViews: Int,
+    val views: Int,
+    val lastViewAt: String,
+)
+
+/** A verified pairing request: the new device's name, key storage and authority id. */
+data class PairingRequestInfo(val authorityId: String, val name: String, val storage: String)
+
+data class IdpOrg(val orgId: String, val name: String, val issuer: String, val validUntil: String, val valid: Boolean)
+
+data class IdpLoginResult(val validUntil: String, val enforced: Boolean, val subjectChanged: Boolean)
+
+data class Vault(val id: String, val name: String, val section: String, val writable: Boolean)
+
+data class Overview(
+    val allCount: Int,
+    val trashCount: Int,
+    val securityAttention: Int,
+    val vaults: List<Vault>,
+    /** Entries of the notification area; [alarm] while a transparency alarm or a break-glass request stands. */
+    val alerts: Int,
+    val alarm: Boolean,
+)
+
+/** An entry of an account change: type, the kind of authority it adds or removes, and its name. */
+data class AccountChange(val type: String, val kind: String, val subject: String)
+
+/** An entry of the notification area; [decision] is "accept", "acknowledge" or "" for a condition. */
+data class Alert(
+    val id: String,
+    val kind: String,
+    val severity: String,
+    val name: String,
+    val vault: String,
+    val detail: String,
+    val changes: List<AccountChange>,
+    val at: String,
+    val until: String,
+    val decision: String,
+)
+
+data class Witness(val kid: String, val size: Long, val at: String, val stale: Boolean)
+
+data class Transparency(
+    val on: Boolean,
+    val size: Long,
+    val witnessed: Long,
+    val threshold: Int,
+    val witnesses: List<Witness>,
+    val stale: Int,
+    /** The alarm kind ("rollback", "split", "conflict", "unlogged", "mismatch"), "" without one. */
+    val alarm: String,
+    val alarmAccount: String,
+    val alarmSize: Long,
+    val alarmOther: Long,
+    /** Conflicts not acknowledged yet, and all conflicts kept as evidence. */
+    val conflicts: Int,
+    val allConflicts: Int,
+    val ownStale: Boolean,
+    /** The verdict on the own account log: "exact", "unwitnessed", "contradicted" or "unknown". */
+    val own: String,
+    val problem: String,
+)
+
+/** A field of a draft: [value] null keeps the stored value of the existing field [id] (it never reaches the app). */
+class DraftField(val id: String?, val kind: String, val label: String, val value: String?) {
+    override fun toString(): String = "DraftField($kind, redacted)"
+}
+
+/** The input of create and update; [totpSecret] null keeps the stored secret, "" removes it. */
+class ItemDraft(
+    val type: String,
+    val title: String,
+    val notes: String,
+    val urls: List<String>,
+    val tags: List<String>,
+    val fields: List<DraftField>,
+    val totpSecret: String?,
+) {
+    override fun toString(): String = "ItemDraft($type, redacted)"
+}
+
+data class TrashedItem(
+    val id: String,
+    val title: String,
+    val type: String,
+    val trashedAt: String,
+    val purgeAt: String,
+    val writable: Boolean,
+)
+
+data class Version(val rev: Long, val by: String, val change: String, val changedPaths: List<String>, val current: Boolean)
+
+data class History(val versions: List<Version>, val withheld: Boolean)
+
+/** A change between two versions; a [secret] one has no values. */
+data class DiffEntry(
+    val id: String,
+    val path: String,
+    val fieldKind: String,
+    val label: String,
+    val kind: String,
+    val secret: Boolean,
+    val old: String,
+    val new: String,
+)
+
+data class Settings(val idleLockMinutes: Int, val clipboardSeconds: Int)
+
+data class Finding(val itemId: String, val title: String, val category: String, val detail: Long)
+
+data class DeviceInfo(val name: String, val kind: String, val keyStorage: String, val current: Boolean)
+
+data class SecurityReport(
+    val exposed: Int,
+    val reused: Int,
+    val weak: Int,
+    val old: Int,
+    val totpCapable: Int,
+    val passkeyCapable: Int,
+    val recoveryRemaining: Int,
+    val recoveryTotal: Int,
+    val findings: List<Finding>,
+    val devices: List<DeviceInfo>,
+)
+
+/** What the server reports about notifications (a claim, shown only). */
+data class PushConfig(val enabled: Boolean, val origins: List<String>, val subscribed: Boolean)
+
+enum class LockState { LOCKED, UNLOCKED }
+
+/** The error codes of the surface (mobile.Code*); the message of a core error never reaches the app. */
+enum class ErrorCode(val code: String) {
+    LOCKED("locked"),
+    NOT_FOUND("not-found"),
+    INTEGRITY("integrity"),
+    INVALID("invalid"),
+    UNAVAILABLE("unavailable"),
+    CANCELLED("cancelled"),
+    UNLOCK_FAILED("unlock-failed"),
+    WITHHELD("withheld"),
+    QUOTA("quota"),
+    UPDATE("update"),
+    UNKNOWN("unknown");
+
+    companion object {
+        /** Maps the message of an exception from the bindings (the code, possibly after a class-name prefix). */
+        fun of(message: String?): ErrorCode {
+            if (message == null) return UNKNOWN
+            return entries.firstOrNull { message == it.code || message.endsWith(": " + it.code) } ?: UNKNOWN
+        }
+    }
+}
+
+class BackendException(val code: ErrorCode) : Exception(code.code)
+
+/** Whether this installation holds a device ("ready"), none yet ("new") or a pairing waits ("pairing"). */
+data class Setup(val kind: String, val keyStore: String, val code: String)
+
+data class SyncStatus(
+    val state: String,
+    val lastSync: String,
+    val problem: String,
+    val device: String,
+    val failedVaults: Int,
+    val maintenancePending: Boolean,
+    /** The app reads its own validated copy (server unreachable or forked at unlock, spec/07 CS-19): read-only. */
+    val localCopy: Boolean = false,
+)
+
+data class ItemSummary(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val type: String,
+    val badges: List<String>,
+    val copyFieldId: String,
+)
+
+data class FieldView(
+    val id: String,
+    val kind: String,
+    val label: String,
+    val concealed: Boolean,
+    val value: String,
+)
+
+data class ItemDetail(
+    val id: String,
+    val title: String,
+    val type: String,
+    val urls: List<String>,
+    val fields: List<FieldView>,
+    val notes: String,
+    val tags: List<String>,
+    val hasTotp: Boolean,
+    val passkeyRpId: String,
+    val vaultId: String = "",
+    val attachments: List<AttachmentInfo> = emptyList(),
+)
+
+data class TotpCode(val code: String, val period: Long, val validUntilMillis: Long)
+
+/** The target of an autofill request (spec/04 AF-1): a web origin vouched for by a trusted browser, or an app. */
+sealed class AutofillTarget {
+    data class Web(val origin: String) : AutofillTarget()
+    data class App(val packageName: String) : AutofillTarget()
+}
+
+/** A login that matches an autofill target: no secret (AF-6). */
+data class Candidate(val itemId: String, val title: String, val username: String)
+
+/** The credential of the login the user picked. */
+class Login(val username: String, val password: String) {
+    override fun toString(): String = "Login(redacted)"
+}

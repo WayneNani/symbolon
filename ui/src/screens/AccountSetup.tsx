@@ -38,7 +38,7 @@ function RpIdField({ prefix, hint }: { prefix: string; hint: string }) {
       <Input
         id={`${prefix}-rpid`}
         name="rpid"
-        placeholder="symbolon.tools"
+        placeholder="symbolon.space"
         autoComplete="off"
         spellCheck={false}
         aria-describedby={`${prefix}-rpid-hint`}

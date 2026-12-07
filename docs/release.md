@@ -43,7 +43,7 @@ scripts/tuf/new-key.sh root yubikey-b
 scripts/tuf/new-key.sh root yubikey-c
 scripts/tuf/new-key.sh targets yubikey-a
 scripts/tuf/new-key.sh targets yubikey-b
-ssh-keygen -t ed25519 -N '' -C tuf-online@symbolon.tools -f ~/tuf-online   # Online-Schlüssel (Datei)
+ssh-keygen -t ed25519 -N '' -C tuf-online@symbolon.space -f ~/tuf-online   # Online-Schlüssel (Datei)
 ```
 
 Jede Fingerabdruck-Zeile (`ssh-keygen -l`) auf Papier zum jeweiligen Key legen. YubiKey C kommt danach an einen
@@ -88,9 +88,9 @@ und der Job meldet das:
 
 ```sh
 export GNUPGHOME="$(mktemp -d)"
-gpg --batch --passphrase '' --quick-gen-key 'Symbolon Packages <release@symbolon.tools>' rsa4096 sign 3y
-gpg --armor --export release@symbolon.tools > release/packages.asc       # per Pull Request einchecken
-gpg --batch --pinentry-mode loopback --passphrase '' --armor --export-secret-keys release@symbolon.tools |
+gpg --batch --passphrase '' --quick-gen-key 'Symbolon Packages <release@symbolon.space>' rsa4096 sign 3y
+gpg --armor --export release@symbolon.space > release/packages.asc       # per Pull Request einchecken
+gpg --batch --pinentry-mode loopback --passphrase '' --armor --export-secret-keys release@symbolon.space |
   gh secret set PACKAGE_SIGNING_KEY --env release-packages
 rm -rf "$GNUPGHOME"
 ```
@@ -102,14 +102,14 @@ und schützte nichts.
 
 Von Hand in den Einstellungen des Repos:
 
-- **Pages:** Source „GitHub Actions“; Custom domain `updates.symbolon.tools` (DNS: `CNAME updates →
-  waynenani.github.io`, DNSSEC und CAA wie bei `symbolon.tools`, OI-164); „Enforce HTTPS“.
+- **Pages:** Source „GitHub Actions“; Custom domain `updates.symbolon.space` (DNS: `CNAME updates →
+  waynenani.github.io`, DNSSEC und CAA wie bei `symbolon.space`, OI-164); „Enforce HTTPS“.
 - **Environments → github-pages** (legt Pages selbst an): Deployment branches nur `main`.
 - **Environments → release, release-*:** prüfen, dass der Owner Required Reviewer ist und nur Tags `v*.*.*`
   deployen dürfen (das Skript setzt beides; „Prevent self-review“ bleibt aus, solange es nur einen Maintainer gibt).
 - **Rulesets:** Release-Tags nur durch Admins; „Immutable releases“ an (wie bisher).
 - Danach `tuf` einmal von Hand starten (Actions → tuf → Run workflow). Der Workflow prüft die Seite selbst wie ein
-  Client; von außen genügt `curl -s https://updates.symbolon.tools/metadata/timestamp.json`.
+  Client; von außen genügt `curl -s https://updates.symbolon.space/metadata/timestamp.json`.
 
 ## Einen Release schneiden
 
@@ -187,7 +187,7 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
 ## Flatpak
 
 Manifest, Desktop-Datei, AppStream-Metadaten und Icon liegen in `packaging/flatpak/` (App-ID
-`tools.symbolon.Desktop`, GNOME-Runtime 50 mit GTK 3 und WebKitGTK 4.1). Gebaut wird mit
+`space.symbolon.Desktop`, GNOME-Runtime 50 mit GTK 3 und WebKitGTK 4.1). Gebaut wird mit
 `packaging/flatpak/build.sh` im Container (Image `ghcr.io/flathub-infra/flatpak-github-actions:gnome-50`, per Digest
 festgenagelt, privilegiert, weil `flatpak-builder` bubblewrap braucht). Das Skript setzt Version und Commit ins
 Manifest, baut mit `SOURCE_DATE_EPOCH` = Zeit des Commits (auch Zeitstempel des OSTree-Commits), installiert das
@@ -206,7 +206,7 @@ Flathub), entscheidet der Owner (OI-161); bis dahin: Bundle laden, gegen `SHA256
 
 Sandbox: Fenster (Wayland, X11 nur als Rückfall), GPU, Netz, `org.freedesktop.secrets` (eigene Sammlung im
 Schlüsselbund, spec/07 KS-1) und logind auf dem System-Bus (Sperren bei Bildschirmsperre). **Kein Zugriff auf das
-Home-Verzeichnis.** Der SSH-Agent-Socket liegt in `$XDG_RUNTIME_DIR/app/tools.symbolon.Desktop/symbolon/ssh-agent.sock`
+Home-Verzeichnis.** Der SSH-Agent-Socket liegt in `$XDG_RUNTIME_DIR/app/space.symbolon.Desktop/symbolon/ssh-agent.sock`
 (für den Host unter demselben Pfad sichtbar; `IdentityAgent` entsprechend setzen). Grenzen: Die Dateidialoge von
 Wails v2 sind keine Portale und sehen nur die Sandbox (Anhänge, Import, Export; OI-161); die Bestätigung des
 SSH-Agenten kann das anfragende Programm nicht nennen (eigener PID-Namensraum). In der Sandbox aktualisiert sich die
@@ -233,9 +233,9 @@ den API-Server über TLS gegen das Postgres und eine Einladung, und prüft dann:
   Manifests. Eine neue Freigabe lässt den Test scheitern, bis sie dort (mit Begründung in der Spec) nachgetragen ist.
 - **Die ausgelieferte App:** `symbolon-desktop` startet in der Sandbox auf einem Xvfb bis zu ihrem Start-Hook
   (Anfrage an logind), hat den Secret Service durch den D-Bus-Filter gefunden und den Socket der Browser-Erweiterung
-  unter `$XDG_RUNTIME_DIR/app/tools.symbolon.Desktop/symbolon/browser.sock` geöffnet.
+  unter `$XDG_RUNTIME_DIR/app/space.symbolon.Desktop/symbolon/browser.sock` geöffnet.
 - **Anmeldung durch die Sandbox:** Ein Treiber, also der Test selbst, läuft per `flatpak run --command=…` in derselben
-  Sandbox (er liegt im App-eigenen Verzeichnis `~/.var/app/tools.symbolon.Desktop`, das jede App ohne Freigabe sieht,
+  Sandbox (er liegt im App-eigenen Verzeichnis `~/.var/app/space.symbolon.Desktop`, das jede App ohne Freigabe sieht,
   es kommt also kein Recht dazu). Er bedient das Backend der App (`internal/vaultapp` mit Secret-Service-Schlüsselspeicher
   und Agent-Socket wie in `desktop/main.go`) über dieselben Bindings wie die Oberfläche: Konto mit Einladung anlegen,
   sperren, entsperren (Plattform-Geheimnis zurück aus dem Secret Service), SSH-Schlüssel anlegen und in den Agenten
@@ -243,7 +243,7 @@ den API-Server über TLS gegen das Postgres und eine Einladung, und prüft dann:
 - **D-Bus-Filter:** Aus der Sandbox antworten `org.freedesktop.secrets` und (System-Bus) `org.freedesktop.login1`;
   `org.freedesktop.Notifications`, `org.freedesktop.secrets.Extra`, `org.freedesktop.impl.portal.Secret` und
   `org.freedesktop.systemd1` sind verborgen (`ServiceUnknown`), obwohl sie außerhalb der Sandbox antworten.
-- **SSH-Agent von außen:** Unter `$XDG_RUNTIME_DIR/app/tools.symbolon.Desktop/symbolon/ssh-agent.sock` listet
+- **SSH-Agent von außen:** Unter `$XDG_RUNTIME_DIR/app/space.symbolon.Desktop/symbolon/ssh-agent.sock` listet
   `ssh-add -l` den Schlüssel; eine Login-Signatur kommt nach der Bestätigung (der Treiber bestätigt den Dialog einmal)
   und wird mit `openssl` gegen den öffentlichen Schlüssel geprüft; `ssh-keygen -Y sign` wird ohne Namespace-Regel
   abgelehnt (in der App noch nicht einstellbar, OI-123). Beim Beenden verschwindet der Socket.

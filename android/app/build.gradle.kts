@@ -7,13 +7,13 @@ plugins {
 }
 
 android {
-    namespace = "tools.symbolon.android"
+    namespace = "space.symbolon.android"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "tools.symbolon.android"
+        applicationId = "space.symbolon.android"
         // Android 11: BiometricPrompt with device credential and a CryptoObject, per-use Keystore authentication
         // (setUserAuthenticationParameters), inline autofill suggestions.
         minSdk = 30

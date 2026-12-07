@@ -90,7 +90,7 @@ out/desktop/symbolon-desktop
 Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm` / `confirm --accept`, über
 `internal/vaultapp` (`onboard.go`, `confirm.go`):
 
-- **Neues Konto:** Server, Konto, Gerätename, optional die Passkey-RP-ID (leer: `symbolon.tools`; geprüft wie in
+- **Neues Konto:** Server, Konto, Gerätename, optional die Passkey-RP-ID (leer: `symbolon.space`; geprüft wie in
   der CLI und mit der RP-ID des Servers verglichen, die App übernimmt nie den Wert des Servers) und das
   Einladungstoken. Die App legt das Geheimnis im Schlüsselbund an und zeigt das Wiederherstellungsblatt einmal
   (druckbar, mit RP-ID). Erst wenn ein Code wieder eingetippt ist, entsteht das Konto beim Server; dann ist die App
@@ -133,7 +133,7 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
 - **Mit Sicherheitsschlüssel entsperren** (spec/07 KS-9…KS-11, AP 2.3): unter Einstellungen → Sicherheitsschlüssel
   „Angeschlossenen Schlüssel einrichten“ (genau ein FIDO2-Key mit `hmac-secret` und PIN oder Fingerabdruck
   angeschlossen). Die App legt auf dem Key einen eigenen, nicht auffindbaren Credential an (für die RP-ID des
-  Kontos, Standard `symbolon.tools`, die beim Koppeln vom anderen Gerät kommt; keine Autorität, der Server erfährt
+  Kontos, Standard `symbolon.space`, die beim Koppeln vom anderen Gerät kommt; keine Autorität, der Server erfährt
   nichts) und legt das Plattform-Secret, umhüllt mit einem aus `hmac-secret`
   abgeleiteten Schlüssel, im Geräte-Datensatz ab. Der Sperrbildschirm zeigt dann zusätzlich „Mit
   Sicherheitsschlüssel entsperren“: berühren, PIN im Feld der App eingeben (sie geht nur an den Key und wird nicht
@@ -141,7 +141,7 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   auf dem Key (er belegt keinen Platz). Ein anderer oder zurückgesetzter Key entsperrt nicht („Entsperren
   fehlgeschlagen“). Zugriff auf `/dev/hidraw*` wie bei der CLI (`docs/cli.md`, Security-Keys); im Flatpak ist er
   nicht freigegeben (`--device=dri` reicht nicht): wer das will, gibt ihn bewusst mit
-  `flatpak override --user --device=all tools.symbolon.Desktop` frei (OI-233).
+  `flatpak override --user --device=all space.symbolon.Desktop` frei (OI-233).
 
 ## SSH-Agent (AP 2.12)
 
@@ -439,7 +439,7 @@ sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleibe
   zweimal gebaut und verglichen), das Flatpak-Bundle und die Pakete `symbolon-desktop_<version>_amd64.deb` und
   `symbolon-desktop-<version>.x86_64.rpm` (`docs/release.md` „Pakete“). `SYMBOLON_VERSION=… make desktop` baut lokal
   dasselbe Binary.
-- **Flatpak:** `packaging/flatpak/` (App-ID `tools.symbolon.Desktop`), `make flatpak` baut im Container ein Bundle
+- **Flatpak:** `packaging/flatpak/` (App-ID `space.symbolon.Desktop`), `make flatpak` baut im Container ein Bundle
   nach `out/flatpak/`. Sandbox ohne Home-Zugriff; Grenzen (Dateidialoge, Schlüsselbund-API, Name des anfragenden
   Programms beim SSH-Agenten) in `docs/release.md` „Flatpak“ und OI-161. `make flatpak-smoke` prüft das Bundle in
   der Sandbox: Start der App, Konto anlegen gegen einen Testserver, Secret Service durch den D-Bus-Filter (nicht

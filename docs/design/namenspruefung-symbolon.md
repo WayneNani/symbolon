@@ -23,7 +23,7 @@ Kein Passwort- oder Secrets-Manager namens Symbolon gefunden. Keine eingetragene
 | Name | Stand |
 |---|---|
 | symbolon .com .de .org .eu .dev .app .io .sh .cloud | vergeben |
-| **getsymbolon.dev, symbolon.tools, symbolon-vault.org, symbolonvault.com, usesymbolon.com** | frei |
+| **getsymbolon.dev, symbolon.space, symbolon-vault.org, symbolonvault.com, usesymbolon.com** | frei |
 | GitHub `symbolon` | vergeben (leeres Konto seit 2016) |
 | **GitHub `symbolon-vault`, `symbolonhq`, `getsymbolon`, `symbolon-app`** | frei |
 | crates.io, Homebrew (Formel und Cask) | frei |

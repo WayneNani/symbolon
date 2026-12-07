@@ -1,0 +1,134 @@
+package space.symbolon.android.push
+
+import android.app.BroadcastOptions
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Build
+import android.util.Base64
+import androidx.core.content.edit
+import space.symbolon.android.SymbolonApp
+
+/**
+ * The UnifiedPush connector protocol (AND_3) implemented directly with broadcasts, without the connector library
+ * and without Google services (docs/android.md). The app is the connector; a distributor app such as ntfy holds
+ * the connection to the push server the operator allows (spec/17 NT-19).
+ */
+object UnifiedPushActions {
+    const val REGISTER = "org.unifiedpush.android.distributor.REGISTER"
+    const val UNREGISTER = "org.unifiedpush.android.distributor.UNREGISTER"
+    const val MESSAGE_ACK = "org.unifiedpush.android.distributor.MESSAGE_ACK"
+    const val NEW_ENDPOINT = "org.unifiedpush.android.connector.NEW_ENDPOINT"
+    const val REGISTRATION_FAILED = "org.unifiedpush.android.connector.REGISTRATION_FAILED"
+    const val UNREGISTERED = "org.unifiedpush.android.connector.UNREGISTERED"
+    const val MESSAGE = "org.unifiedpush.android.connector.MESSAGE"
+    const val TEMP_UNAVAILABLE = "org.unifiedpush.android.connector.TEMP_UNAVAILABLE"
+}
+
+/** [Distributor] over Android broadcasts. */
+class AndroidDistributor(private val context: Context) : Distributor {
+    override fun available(): List<String> =
+        context.packageManager.queryBroadcastReceivers(Intent(UnifiedPushActions.REGISTER), 0)
+            .map { it.activityInfo.packageName }
+            .filter { it != context.packageName }
+            .distinct()
+            .sorted()
+
+    override fun register(distributor: String, token: String) = send(distributor, UnifiedPushActions.REGISTER, token)
+
+    override fun unregister(distributor: String, token: String) = send(distributor, UnifiedPushActions.UNREGISTER, token)
+
+    override fun acknowledge(distributor: String, token: String, id: String) {
+        context.sendBroadcast(Intent(UnifiedPushActions.MESSAGE_ACK).setPackage(distributor)
+            .putExtra("token", token).putExtra("id", id))
+    }
+
+    /**
+     * REGISTER and UNREGISTER carry the token and, so that the distributor learns which app asks, the app's
+     * identity: on Android 14 and newer as a shared broadcast identity, before that as an immutable PendingIntent
+     * whose creator the distributor reads. No `message` (it would describe the app to the distributor, NT-9) and no
+     * VAPID key (OI-181).
+     */
+    private fun send(distributor: String, action: String, token: String) {
+        val intent = Intent(action).setPackage(distributor).putExtra("token", token)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val options = BroadcastOptions.makeBasic().setShareIdentityEnabled(true)
+            context.sendBroadcast(intent, null, options.toBundle())
+            return
+        }
+        val pi = PendingIntent.getBroadcast(context, 0, Intent("org.unifiedpush.dummy_app").setPackage(context.packageName),
+            PendingIntent.FLAG_IMMUTABLE)
+        context.sendBroadcast(intent.putExtra("pi", pi))
+    }
+}
+
+/** [PushStore] in the app's private preferences (excluded from backups by data_extraction_rules). */
+class PrefsPushStore(private val prefs: SharedPreferences) : PushStore {
+    override var enabled: Boolean
+        get() = prefs.getBoolean("enabled", false)
+        set(v) = prefs.edit { putBoolean("enabled", v) }
+    override var token: String?
+        get() = prefs.getString("token", null)
+        set(v) = prefs.edit { putString("token", v) }
+    override var distributor: String?
+        get() = prefs.getString("distributor", null)
+        set(v) = prefs.edit { putString("distributor", v) }
+    override var endpoint: String?
+        get() = prefs.getString("endpoint", null)
+        set(v) = prefs.edit { putString("endpoint", v) }
+    override var rotatedAt: Long
+        get() = prefs.getLong("rotated", 0)
+        set(v) = prefs.edit { putLong("rotated", v) }
+    override var keys: WebPush.Keys?
+        get() {
+            val priv = bytes("private") ?: return null
+            val pub = bytes("public") ?: return null
+            val auth = bytes("auth") ?: return null
+            return WebPush.Keys(priv, pub, auth)
+        }
+        set(v) {
+            prefs.edit {
+                putString("private", v?.private?.let(::b64))
+                putString("public", v?.public?.let(::b64))
+                putString("auth", v?.auth?.let(::b64))
+            }
+        }
+
+    private fun bytes(k: String): ByteArray? = prefs.getString(k, null)?.let { Base64.decode(it, Base64.NO_WRAP) }
+    private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
+}
+
+/**
+ * The connector's receiver. It must be exported (the distributor is another app) and therefore receives
+ * broadcasts from any app: [PushHandler] drops everything that does not carry our token, and messages that do not
+ * decrypt to the constant ping. A message with an id is acknowledged to our distributor only.
+ */
+class PushReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as? SymbolonApp ?: return
+        val token = intent.getStringExtra("token")
+        when (intent.action) {
+            UnifiedPushActions.MESSAGE -> {
+                val accepted = app.pushHandler.onMessage(token, intent.getByteArrayExtra("bytesMessage"))
+                val id = intent.getStringExtra("id")
+                val d = app.pushStore.distributor
+                if (accepted && id != null && d != null && token != null) {
+                    app.distributor.acknowledge(d, token, id)
+                }
+            }
+            UnifiedPushActions.NEW_ENDPOINT -> {
+                val accepted = app.pushHandler.onNewEndpoint(token, intent.getStringExtra("endpoint"))
+                val id = intent.getStringExtra("id")
+                val d = app.pushStore.distributor
+                if (accepted && id != null && d != null && token != null) {
+                    app.distributor.acknowledge(d, token, id)
+                }
+            }
+            UnifiedPushActions.UNREGISTERED, UnifiedPushActions.REGISTRATION_FAILED ->
+                app.pushHandler.onUnregistered(token)
+            else -> Unit // TEMP_UNAVAILABLE and anything else: nothing to do
+        }
+    }
+}

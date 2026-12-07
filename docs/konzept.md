@@ -243,8 +243,8 @@ Ein einziger Vorgang mit dem Passkey erledigt zwei Dinge:
 Der Server speichert nur öffentliche Daten und Umschläge. Tauscht er etwas aus, passt das abgeleitete Bündel nicht
 zum Log oder der Umschlag öffnet nicht; es entsteht kein Leck.
 
-**RP-ID: Standard `symbolon.tools`, wahlweise eine eigene pro Installation** (Review H5, Entscheidung 2026-11-25).
-Ohne weitere Angabe gehören alle Passkeys zu `symbolon.tools`, egal unter welcher Domain der eigene Server läuft. Apps
+**RP-ID: Standard `symbolon.space`, wahlweise eine eigene pro Installation** (Review H5, Entscheidung 2026-11-25).
+Ohne weitere Angabe gehören alle Passkeys zu `symbolon.space`, egal unter welcher Domain der eigene Server läuft. Apps
 und Desktop nutzen die Passkey-APIs der Plattform. Jeder selbst gehostete Server prüft die Assertion mit dem
 gespeicherten öffentlichen Schlüssel. Die Domain liefert nur die beiden Zuordnungsdateien für Apple und Android und
 **kein HTML**. Grund: Wer die Domain kontrolliert, könnte sonst eine Seite bauen, die PRF-Werte abfragt. Bei der
@@ -733,7 +733,7 @@ Prüfung von Rollen und Signaturen. Die Oberflächen sind dünn und sehen nur fe
   - Die Desktop-App prüft die Herkunft der Erweiterung: Manifest mit festen Erweiterungs-IDs und Signaturprüfung des
     aufrufenden Browsers, wo das Betriebssystem es erlaubt.
 - **Passkeys und PRF im Browser** gehen ohne Web-Tresor ohnehin nicht direkt. Die Anmeldung per Passkey übernimmt die
-  Desktop-App über die Plattform-APIs mit der RP-ID des Kontos, Standard `symbolon.tools` (5.1, 9.5).
+  Desktop-App über die Plattform-APIs mit der RP-ID des Kontos, Standard `symbolon.space` (5.1, 9.5).
 - **Passkey-Anbieter in der Erweiterung** (Passkeys fremder Seiten speichern und ausfüllen) kommt erst nach 1.0 und
   nur für Linux. Auf macOS, Windows, iOS und Android kommen zuerst die Anbieter-Schnittstellen der Betriebssysteme.
 - **Keine eigene Admin-Weboberfläche.** Die Admin-Funktionen (Einladungen, Mitglieder, Gruppen, Rollen, Richtlinien,
@@ -811,7 +811,7 @@ Go, eine Binärdatei. Funktionen (Bedienung: `docs/cli.md`):
 ### 9.5 Plattformen und Passkey-PRF
 
 Die Angaben sind vorläufig und werden in Phase 0 auf echten Geräten geprüft (PRF-Matrix, nativer RP-ID-Spike). Alle
-Passkeys nutzen die RP-ID des Kontos, standardmäßig `symbolon.tools`.
+Passkeys nutzen die RP-ID des Kontos, standardmäßig `symbolon.space`.
 
 | Plattform | Anmeldung und Entschlüsseln | Schlüssel im Gerät | Autofill |
 |---|---|---|---|
@@ -1147,7 +1147,7 @@ Detailliert mit Arbeitspaketen, Abhängigkeiten, Gates und Risiken: [umsetzungsp
 
 | Phase | Inhalt | Fertig, wenn |
 |---|---|---|
-| 0 | Bedrohungsmodell, Spezifikation (Entwurf 1), Testvektoren, formale Modelle M1, M2, M4, Client-Zustand. PRF-Matrix auf allen fünf Plattformen, nativer Spike mit der RP-ID `symbolon.tools`, Spikes für `gomobile` und Wails. Externes Spec-Review | Modelle bewiesen, Matrix in 9.5 bestätigt, Spikes ohne K.-o.-Kriterium |
+| 0 | Bedrohungsmodell, Spezifikation (Entwurf 1), Testvektoren, formale Modelle M1, M2, M4, Client-Zustand. PRF-Matrix auf allen fünf Plattformen, nativer Spike mit der RP-ID `symbolon.space`, Spikes für `gomobile` und Wails. Externes Spec-Review | Modelle bewiesen, Matrix in 9.5 bestätigt, Spikes ohne K.-o.-Kriterium |
 | 1 | Server, Go-Kern, CLI. Konto als Sigchain mit PRF-Passkey bzw. Security-Key und Recovery-Codes, Kopplung per getipptem Code, unbestätigte Geräte und Kopf-Abgleich, persönlicher Tresor, Secret Store (`run`, `read`, `inject`, Maschinen), Migrationsrahmen, Server-Härtung, Offline-Release-Schlüssel. Externes Core-Review | Ein Homelab-Dienst bezieht seine Secrets aus `symbolon`; die Tests mit bösartigem Server sind grün |
 | 2 | **Desktop-App (Wails) für macOS, Windows und Linux** und Browser-Erweiterungen über Native Messaging (ohne Passkey-Anbieter). Teilen mit Tresor-Log und Sicherheitsnummern, Gruppen im Client aufgelöst, Familien-Organisation, Anhänge, Freigabe-Links, Konto löschen, Audit pro Abruf, SSH-Agent und Git-Signatur, TUF | Du nutzt es täglich auf allen Rechnern statt des bisherigen Managers |
 | 3 | iOS- und Android-Apps, Credential Provider für macOS, CXP-Import. Team mit Quorum, Richtlinien und CA; Notfallzugriff mit Shamir; Anfrage-Links, E-Mail-Bestätigung, befristete Freigaben, Zugriffsanfragen, Break-Glass, Icon-Proxy | **Familie und Team können umsteigen**, weil die Handys versorgt sind |
@@ -1174,12 +1174,12 @@ Entschieden am 2026-11-22:
 
 Entschieden mit dem Review von Entwurf 0 (Details in [entscheidungen.md](entscheidungen.md)):
 - Konto-Log als Sigchain aus Autoritäten; Kopplung per Code; unbestätigte Geräte bis zur Bestätigung.
-- Hybride Signaturen ab v1; feste RP-ID `symbolon.tools`.
+- Hybride Signaturen ab v1; feste RP-ID `symbolon.space`.
 - Keine Vertrauenspersonen zur Wiederherstellung; Notfallzugriff mit Shamir in Phase 3.
 - Gruppen ohne eigene Schlüssel, im Client aufgelöst.
 - Mehrere Funktionen verschoben (Abschnitt 11), nichts gestrichen.
 
 Noch offen:
 1. **UI** (Mockups in `docs/design/mockups.html`): Rückmeldung zu Aufbau und Stil.
-2. **Domain `symbolon.tools`** registrieren (deine Aufgabe).
+2. **Domain `symbolon.space`** registrieren (deine Aufgabe).
 3. **Budget** für die externen Reviews an G0 und G1.

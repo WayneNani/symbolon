@@ -28,7 +28,7 @@ aar() {
     echo "android/gobind resolves other versions than the main module:"; diff <(echo "$want") <(echo "$got"); exit 1
   fi
   mkdir -p /src/android/app/libs
-  nice -n 10 gomobile bind -target=android/arm,android/arm64,android/amd64 -androidapi 30 -javapkg tools.symbolon \
+  nice -n 10 gomobile bind -target=android/arm,android/arm64,android/amd64 -androidapi 30 -javapkg space.symbolon \
     -trimpath -ldflags "-s -w -buildid=" -o /src/android/app/libs/symbolon-core.aar \
     github.com/WayneNani/symbolon/mobile
   strip-nondeterminism --type zip /src/android/app/libs/symbolon-core.aar

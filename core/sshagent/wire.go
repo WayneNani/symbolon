@@ -19,7 +19,7 @@ const (
 	extSessionBind = "session-bind@openssh.com"
 	extQuery       = "query"
 	// ExtSymbolon is the marker by which a client recognises a Symbolon agent in the answer to query (2.12).
-	ExtSymbolon = "symbolon@symbolon.tools"
+	ExtSymbolon = "symbolon@symbolon.space"
 )
 
 // MaxMessage bounds one message (type and body) before it is read (SA-9).

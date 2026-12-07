@@ -9,9 +9,9 @@ version: ${SYMBOLON_VERSION}
 version_schema: semver
 section: net
 priority: optional
-maintainer: Symbolon <release@symbolon.tools>
+maintainer: Symbolon <release@symbolon.space>
 vendor: Symbolon
-homepage: https://symbolon.tools
+homepage: https://symbolon.space
 license: Apache-2.0
 description: |-
   Self-hosted, end-to-end encrypted password manager: server tools

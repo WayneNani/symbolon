@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Symbolon
+GenericName=Password Manager
+Comment=End-to-end encrypted passwords, secrets and SSH keys
+Exec=symbolon-desktop
+Icon=space.symbolon.Desktop
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;secret;vault;ssh;totp;
+StartupNotify=true
+StartupWMClass=symbolon-desktop
+SingleMainWindow=true

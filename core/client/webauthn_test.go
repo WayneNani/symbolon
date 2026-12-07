@@ -26,7 +26,7 @@ const (
 
 func requestOptions(challenge []byte) []byte {
 	b, _ := json.Marshal(map[string]any{"publicKey": map[string]any{
-		"challenge": base64.RawURLEncoding.EncodeToString(challenge), "rpId": "symbolon.tools"}})
+		"challenge": base64.RawURLEncoding.EncodeToString(challenge), "rpId": "symbolon.space"}})
 	return b
 }
 
@@ -75,7 +75,7 @@ func TestWebAuthnLogin(t *testing.T) {
 	l, err := c.BeginWebAuthnLogin(ctx, a.id)
 	ok(t, err)
 	if l.Account() != a.id || len(l.Credentials) != 2 || *l.Credentials[0].Authority != auth ||
-		l.Credentials[1].Authority != nil || !strings.Contains(string(l.Options), "symbolon.tools") {
+		l.Credentials[1].Authority != nil || !strings.Contains(string(l.Options), "symbolon.space") {
 		t.Fatalf("login %+v", l)
 	}
 	if _, _, err := l.Finish(ctx, []byte("forged")); !errors.Is(err, client.ErrUnauthenticated) {

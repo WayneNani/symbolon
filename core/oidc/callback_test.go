@@ -24,7 +24,7 @@ func TestCheckRedirect(t *testing.T) {
 		{"https://symbolon.example.org", false},
 		{"https://symbolon.example.org/", false},
 		{"http://symbolon.example.org/idp-callback", false},
-		{"tools.symbolon.android:/idp-callback", false},
+		{"space.symbolon.android:/idp-callback", false},
 		{"https://symbolon.example.org/idp-callback?x=1", false},
 		{"https://symbolon.example.org/idp-callback#x", false},
 		{"https://u@symbolon.example.org/idp-callback", false},

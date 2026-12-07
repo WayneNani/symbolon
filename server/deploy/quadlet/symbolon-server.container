@@ -36,7 +36,7 @@ Secret=symbolon-db-ca,type=mount,target=/run/secrets/db-ca.crt,mode=0444
 Environment=PGPASSFILE=/run/secrets/pgpass
 Environment=SYMBOLON_DATABASE_URL=postgres://app_rw@symbolon-db:5432/symbolon?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.crt
 Environment=SYMBOLON_ORIGIN=https://vault.example.org
-# Optional own passkey RP ID (spec/02 §13, docs/betrieb.md): a dedicated subdomain; default symbolon.tools.
+# Optional own passkey RP ID (spec/02 §13, docs/betrieb.md): a dedicated subdomain; default symbolon.space.
 #Environment=SYMBOLON_RP_ID=passkey.example.org
 # The reverse proxy on the host connects from the bridge's gateway address.
 Environment=SYMBOLON_TRUSTED_PROXIES=10.89.250.1/32

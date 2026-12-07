@@ -75,7 +75,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="symbolon.tools" android:path="/idp-callback" />
+                <data android:scheme="https" android:host="symbolon.space" android:path="/idp-callback" />
             </intent-filter>
         </activity>
 

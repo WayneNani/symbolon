@@ -104,10 +104,13 @@ Seit der Triage umgesetzt; Belege stehen in den Zeilen von [spec/open-issues.md]
 | OI-189 | Gabelung im Log eines angepinnten Kontos: Kopie bis `pin.seen` (07 CS-16), Entscheidung des Nutzers (03 FR-12), `symbolon contact fork` und Desktop-Ansicht „Kontakte“ |
 | OI-78 | Webview-Hülle (spec/26 WV-1…WV-5): keine Bindung antwortet vor dem IPC-Filter, Navigation nur auf geprüfte URLs |
 | OI-8 | Eingeengt: Prüfung der Sicherheitsnummer auch in der Desktop-App. Offen: Usability-Test (Owner) |
+| OI-133 | Ende-zu-Ende-Test der Erweiterung in Chromium mit Host und App (`make extension-e2e`); Firefox bleibt manuell |
+| OI-162 | Rauchtest des Flatpak-Bundles in der Sandbox (`make flatpak-smoke`): Rechte, Konto anlegen, Secret Service, D-Bus-Filter, SSH-Agent |
+| OI-89 | Teil 3: Inline-Vorschläge in der Tastatur (04 AF-9). Offen: nur noch die Prüfungen 13–15 und 17 auf einem Gerät |
 
 Neu aufgenommen: OI-271 (Auflösung einer Gabelung vom aufgegebenen Zweig), OI-272 (Org-Log hängt nach
 Selbst-Herabstufung und Rotation) und OI-273 (Import eigener Exporte über den Grenzen).
 
 Vor dem Audit offen sind damit nur noch OI-6 (braucht die Langfassung von eprint 2026/058) und OI-12 (Domain
-registrieren, Aufgabe des Owners). Offene Zeilen: 106, davon `5.1 audit` 2, `1.0` 12, `after 1.0` 87,
-`owner decision` 5 (Stand 4. Dezember 2026).
+registrieren, Aufgabe des Owners). Offene Zeilen: 104, davon `5.1 audit` 2, `1.0` 10, `after 1.0` 87,
+`owner decision` 5 (Stand 7. Dezember 2026).

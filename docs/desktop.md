@@ -441,7 +441,9 @@ sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleibe
   dasselbe Binary.
 - **Flatpak:** `packaging/flatpak/` (App-ID `tools.symbolon.Desktop`), `make flatpak` baut im Container ein Bundle
   nach `out/flatpak/`. Sandbox ohne Home-Zugriff; Grenzen (Dateidialoge, Schlüsselbund-API, Name des anfragenden
-  Programms beim SSH-Agenten) in `docs/release.md` „Flatpak“ und OI-161.
+  Programms beim SSH-Agenten) in `docs/release.md` „Flatpak“ und OI-161. `make flatpak-smoke` prüft das Bundle in
+  der Sandbox: Start der App, Konto anlegen gegen einen Testserver, Secret Service durch den D-Bus-Filter (nicht
+  freigegebene Namen bleiben verborgen) und den SSH-Agenten von außen (`docs/release.md` „Rauchtest in der Sandbox“).
 
 ## Benachrichtigungen (spec/17)
 
@@ -502,7 +504,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-203
 (Meldungen und Transparenz in der Android-App; die Bestätigung über die Historie, CF-5, bleibt bei der CLI),
-OI-161 (Flatpak-Verteilung), OI-162 (Rauchtest in der Sandbox), OI-78 (Filter für die
+OI-161 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux; macOS
 und Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
 OI-121 (macOS), OI-122 (Bestätigung mit Plattform-Anwesenheit), OI-123 (Namensräume, Ziele in der App), OI-124

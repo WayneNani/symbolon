@@ -211,7 +211,53 @@ Home-Verzeichnis.** Der SSH-Agent-Socket liegt in `$XDG_RUNTIME_DIR/app/tools.sy
 Wails v2 sind keine Portale und sehen nur die Sandbox (Anhänge, Import, Export; OI-161); die Bestätigung des
 SSH-Agenten kann das anfragende Programm nicht nennen (eigener PID-Namensraum). In der Sandbox aktualisiert sich die
 App nicht selbst; das macht `flatpak update` aus dem eigenen Repository (OI-161: Repository mit GPG-Schlüssel, später
-Flathub). Ein Rauchtest mit Kopplung, Secret Service und SSH-Agent durch die Sandbox fehlt noch (OI-162).
+Flathub).
+
+### Rauchtest in der Sandbox
+
+`make flatpak-smoke` prüft das gebaute Bundle über `--version` hinaus (OI-162). Voraussetzung ist `make flatpak`
+(das Bundle in `out/flatpak/`); auf dem Host wird nichts installiert.
+
+```sh
+make flatpak flatpak-smoke PODMAN="distrobox-host-exec podman"
+```
+
+Ablauf: Das Ziel baut den Test `server/internal/e2e/flatpak` als statisches Binary, startet ein Wegwerf-Postgres
+**ohne Netz** (Image wie in `server-checks.yml` per Digest festgenagelt) und dann `packaging/flatpak/smoke.sh` im
+festgenagelten Flatpak-Image im Netz-Namensraum der Datenbank (nur Loopback, kein Download). Das Skript installiert
+das Bundle für einen Wegwerf-Nutzer; die GNOME-Runtime kommt aus der System-Installation des Images. Der Test
+startet zwei private D-Bus-Busse (Session-Bus mit einem Test-Secret-Service, System-Bus mit dem Namen von logind),
+den API-Server über TLS gegen das Postgres und eine Einladung, und prüft dann:
+
+- **Rechte:** `flatpak info --show-permissions` des installierten Bundles entspricht genau den `finish-args` des
+  Manifests. Eine neue Freigabe lässt den Test scheitern, bis sie dort (mit Begründung in der Spec) nachgetragen ist.
+- **Die ausgelieferte App:** `symbolon-desktop` startet in der Sandbox auf einem Xvfb bis zu ihrem Start-Hook
+  (Anfrage an logind), hat den Secret Service durch den D-Bus-Filter gefunden und den Socket der Browser-Erweiterung
+  unter `$XDG_RUNTIME_DIR/app/tools.symbolon.Desktop/symbolon/browser.sock` geöffnet.
+- **Anmeldung durch die Sandbox:** Ein Treiber, also der Test selbst, läuft per `flatpak run --command=…` in derselben
+  Sandbox (er liegt im App-eigenen Verzeichnis `~/.var/app/tools.symbolon.Desktop`, das jede App ohne Freigabe sieht,
+  es kommt also kein Recht dazu). Er bedient das Backend der App (`internal/vaultapp` mit Secret-Service-Schlüsselspeicher
+  und Agent-Socket wie in `desktop/main.go`) über dieselben Bindings wie die Oberfläche: Konto mit Einladung anlegen,
+  sperren, entsperren (Plattform-Geheimnis zurück aus dem Secret Service), SSH-Schlüssel anlegen und in den Agenten
+  laden. Der Server kennt danach das Konto; der Secret Service hält genau einen Eintrag in der Sammlung „Symbolon“.
+- **D-Bus-Filter:** Aus der Sandbox antworten `org.freedesktop.secrets` und (System-Bus) `org.freedesktop.login1`;
+  `org.freedesktop.Notifications`, `org.freedesktop.secrets.Extra`, `org.freedesktop.impl.portal.Secret` und
+  `org.freedesktop.systemd1` sind verborgen (`ServiceUnknown`), obwohl sie außerhalb der Sandbox antworten.
+- **SSH-Agent von außen:** Unter `$XDG_RUNTIME_DIR/app/tools.symbolon.Desktop/symbolon/ssh-agent.sock` listet
+  `ssh-add -l` den Schlüssel; eine Login-Signatur kommt nach der Bestätigung (der Treiber bestätigt den Dialog einmal)
+  und wird mit `openssl` gegen den öffentlichen Schlüssel geprüft; `ssh-keygen -Y sign` wird ohne Namespace-Regel
+  abgelehnt (in der App noch nicht einstellbar, OI-123). Beim Beenden verschwindet der Socket.
+
+Die Webview selbst wird nicht bedient. Der Test läuft als unprivilegierter Nutzer ohne zusätzliche Capabilities.
+bubblewrap baut die Sandbox in einem User-Namensraum und hängt dort ein frisches `/proc` ein; das verweigert der Kernel,
+solange die Container-Laufzeit Pfade unter `/proc` maskiert, daher `--security-opt systempaths=unconfined`. Mit
+Docker (Release-Workflow) kommen `seccomp=unconfined` (Dockers Profil verbietet neue Namensräume ohne
+`CAP_SYS_ADMIN`) und `apparmor=unconfined` (das Profil verbietet `mount`) dazu, und auf dem Wegwerf-Runner wird
+Ubuntus Sperre unprivilegierter User-Namensräume aufgehoben. Im Release läuft der Test als Job `flatpak-smoke` gegen
+das Bundle von Build a; der Signatur-Job wartet auf ihn.
+
+Behält das Ziel: das Testbinary `out/flatpak/smoke/flatpak.test` (rund 65 MB) neben dem Bundle; die Container werden
+entfernt, Images werden keine zusätzlich geladen außer `postgres:18-alpine` (rund 300 MB, wie `server-checks.yml`).
 
 ## Pakete (deb, rpm)
 

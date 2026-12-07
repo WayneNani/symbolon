@@ -165,6 +165,16 @@ credential that is offered to the wrong origin is a phishing loss, a credential 
   matches the same target (checked again in the core like AF-6) and keeps every other field. The typed values stay in
   the app's memory behind a random token (at most 10 minutes, taken once); the platform's intent carries the token
   only.
+- AF-9 (inline suggestions, OI-89): when the keyboard asks for inline suggestions (Android 11+), the entries of a
+  fill response may also be shown there, each with exactly the text of its dropdown entry and nothing else: before
+  the unlock the single unlock entry (AF-7), after it per match the title and the user name (AF-6). Every inline
+  entry is behind the same pick as in the dropdown; the secret is released only after it. The presentation carries
+  no slice hints, the part of it the keyboard can read (the platform draws the text in its own renderer and hands
+  the keyboard only a surface). The keyboard's limits are kept: the i-th entry takes the i-th presentation spec (the
+  last one for every further entry); if there are more matches than the request's maximum, or a spec that an entry
+  would take does not support the inline UI version the app draws with, no entry is shown inline and the dropdown
+  lists them all (the platform shows no dropdown once one entry is inline, so a shortened list would hide matches).
+  Without an inline request the response is the dropdown only.
 
 ## 2. Vault head
 

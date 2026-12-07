@@ -99,6 +99,7 @@ Seit der Triage umgesetzt; Belege stehen in den Zeilen von [spec/open-issues.md]
 | OI-160, OI-76 | Desktop-Binary reproduzierbar aus `tools/desktop/Containerfile` (snapshot.debian.org), deb und rpm über nfpm, beides im Release geprüft |
 | OI-162 | Eingeengt: Flatpak-Bundle im Release reproduzierbar gebaut. Offen: Smoke-Test der Sandbox |
 | OI-89 | Teil 2: Anhänge, Teilen und Koppeln per QR (05 PR-9, PR-10) in der Android-App. Offen: Vorschläge in der Tastatur, Test auf einem Gerät |
+| OI-89 | Teil 3: Inline-Vorschläge in der Tastatur (04 AF-9), gleicher Text und gleiche Auswahl wie die Liste. Offen: Test auf einem Gerät (Prüfungen 13–15 und 17 in android.md) |
 | OI-250 | Gebaut: IdP-Anmeldung in Android über einen beanspruchten https-Redirect (24 IP-8b). Offen: Lauf auf einem Gerät mit geprüftem App-Link |
 | OI-189 | Gabelung im Log eines angepinnten Kontos: Kopie bis `pin.seen` (07 CS-16), Entscheidung des Nutzers (03 FR-12), `symbolon contact fork` und Desktop-Ansicht „Kontakte“ |
 | OI-78 | Webview-Hülle (spec/26 WV-1…WV-5): keine Bindung antwortet vor dem IPC-Filter, Navigation nur auf geprüfte URLs |

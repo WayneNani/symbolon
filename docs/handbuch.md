@@ -489,7 +489,10 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   Apps trägst du im Eintrag eine URL `androidapp://<paketname>` ein. Benutzer und Passwort werden erst geholt, wenn
   du einen Eintrag auswählst. Webseiten füllt die App nur in bekannten Browsern (Chrome, Firefox, Brave, Edge,
   Vivaldi, DuckDuckGo, Samsung Internet und einige Varianten), und nur, wenn der Browser mit dem erwarteten
-  Zertifikat signiert ist; eine App, die sich nur als Browser ausgibt, bekommt nichts.
+  Zertifikat signiert ist; eine App, die sich nur als Browser ausgibt, bekommt nichts. Unterstützt die Tastatur
+  Vorschläge (Android 11+, z. B. Gboard), stehen die Einträge auch über der Tastatur, mit demselben Text wie in der
+  Liste: Ist Symbolon gesperrt, nur „Symbolon entsperren“, ohne Titel und Benutzernamen. Passen mehr Einträge, als
+  die Tastatur zeigt, erscheinen alle in der Liste.
 - **Credential Manager** (Android 14+): nur Passwörter; für Apps über ihr Paket, für Webseiten nur aus denselben
   Browsern mit geprüfter Signatur. Passkeys bietet die App noch nicht an (OI-86).
 - **Speichern aus Autofill:** Meldest du dich in einer App oder auf einer Webseite mit einem Passwort an, das Symbolon
@@ -507,7 +510,7 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
 - **Meldungen:** wie in der Desktop-App. Steht ein Alarm, zeigt jede Ansicht oben das Band „Sicherheitsalarm“.
 - Keine Screenshots, keine Cloud-Sicherung, Zwischenablage als sensibel markiert und nach 30 s (einstellbar) geleert.
 - Beim Koppeln eines neuen Handys zeigt es seinen Code auch als QR-Code.
-- Noch nicht: Vorschläge in der Tastatur (OI-89). Kein Release im Play Store (OI-90).
+- Noch kein Release im Play Store (OI-90).
 - Anleitung: [android.md](android.md).
 
 ## 16. Auto-Type

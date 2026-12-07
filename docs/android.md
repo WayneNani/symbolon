@@ -141,7 +141,7 @@ gilt (spec/02 §13):
 
 ### Abhängigkeiten
 
-Nur aus Googles Maven-Repository und Maven Central, jede mit SHA-256 in `gradle/verification-metadata.xml` (407
+Nur aus Googles Maven-Repository und Maven Central, jede mit SHA-256 in `gradle/verification-metadata.xml` (409
 Komponenten mit Plugins, Lint und R8), Versionen mindestens zwei Wochen alt, Locking aller Konfigurationen
 (`app/gradle.lockfile`, `settings-gradle.lockfile`).
 
@@ -151,6 +151,7 @@ Komponenten mit Plugins, Lint und R8), Versionen mindestens zwei Wochen alt, Loc
 | `androidx.activity:activity-compose` 1.13.0 | `ComponentActivity`, `setContent`, ViewModel-Anbindung |
 | Compose BOM 2026.09.00: `ui`, `foundation`, `material3` | Bildschirme; Material 3 für zugängliche Standard-Bedienelemente |
 | `androidx.credentials:credentials` 1.3.0 | Credential-Manager-Anbieter (`CredentialProviderService`, `PasswordCredentialEntry`, `PendingIntentHandler`); die Framework-Klassen allein bräuchten selbst gebaute Slices und Bundle-Schlüssel. Bewusst 1.3.0: ab 1.5 zieht die Bibliothek `androidx.biometric` und damit AppCompat, Fragment, DrawerLayout und eine zusätzliche Berechtigung `USE_FINGERPRINT` herein |
+| `androidx.autofill:autofill` 1.3.0 | Inline-Vorschläge (spec/04 AF-9): `InlineSuggestionUi` baut den Slice im Format, das der Renderer des Systems liest (er nutzt dieselbe Bibliothek); `UiVersions` prüft die Vorgaben der Tastatur. Hängt nur an `androidx.core`; Compose zog die Bibliothek schon in 1.0.0 herein. Selbst gebaute Slices wären ein nachgebautes, ungeprüftes Format |
 | `com.google.zxing:core` 3.5.3 | QR-Code der Kopplung (spec/05 PR-9): Zeichnen auf dem neuen Gerät, Lesen aus Kamerabildern auf dem vorhandenen. Reines Java ohne Abhängigkeiten, ohne Netz und ohne Android-Teile; die Kamera steuert die App selbst über Camera2 des Systems (CameraX brächte Lifecycle-, Concurrent- und Guava-Artefakte). Der Scanner des Systems ist keine Alternative: AOSP hat keinen, der Scanner der Google-Dienste braucht Play Services, und eine fremde Scanner-App sähe den Kopplungscode |
 | Test: `junit` 4.13.2, `kotlinx-coroutines-test` | JVM-Unit-Tests der ViewModels und des Autofill-Abgleichs |
 | Instrumentation-Test: Compose `ui-test-junit4` und `ui-test-junit4-accessibility` (aus dem BOM, bringt das Accessibility Test Framework 4.1.1 mit), `androidx.test:runner` 1.7.0, `androidx.test.ext:junit` 1.3.0, `espresso-core` 3.7.0 (Compose bringt 3.5.0 mit, das auf Android 17 an `InputManager.getInstance` scheitert); `ui-test-manifest` nur im Debug-APK | Compose-Tests auf dem Emulator mit den Barrierefreiheitsprüfungen (Gate G3). Nur im Test-APK; das ATF zieht dort AppCompat 1.1, Material 1.2 und Guava herein, die App bleibt ohne |
@@ -228,6 +229,16 @@ Zwei Wege, beide mit derselben zweistufigen Schnittstelle des Kerns (spec/04 §1
    `AutofillAuthActivity`. Erst wenn der Nutzer einen wählt, holt sie Benutzername und Passwort dieses einen Eintrags
    (`autofillLogin`, der Kern prüft das Ziel erneut). Ist die App gesperrt, gibt es nur den Eintrag „Symbolon
    entsperren“ (Keystore-Abfrage, danach die Liste).
+   **Inline-Vorschläge** (AF-9, ab Android 11): Fragt die Tastatur nach Inline-Vorschlägen, bekommt jeder Datensatz
+   zusätzlich eine Inline-Darstellung mit genau dem Text der Liste (gesperrt nur „Symbolon entsperren“, entsperrt Titel
+   und Benutzername) hinter derselben Auswahl. `FillPlan` entscheidet: Eintrag i nimmt die i-te Darstellungsvorgabe der
+   Tastatur, jeder weitere die letzte; gibt es mehr Treffer, als die Tastatur zeigt, oder unterstützt eine nötige
+   Vorgabe die Inline-Oberfläche (`androidx.autofill`, Version 1) nicht, bleibt alles in der Liste. Teilweise inline
+   geht nicht: Sobald ein Eintrag inline steht, zeigt Android keine Liste mehr, die übrigen Treffer wären
+   unerreichbar. Die Darstellung trägt keine Slice-Hinweise (das Einzige, was die Tastatur davon lesen kann); den Text
+   zeichnet der Renderer des Systems. Langes Drücken öffnet die App (Pflichtangabe der Inline-Oberfläche). Die
+   Vorgaben der Tastatur reisen im Intent von `AutofillAuthActivity` mit, damit auch die Liste nach dem Entsperren
+   inline erscheint.
 5. **Speichern** (OI-89): Jede Antwort trägt ein `SaveInfo` für das Passwortfeld (das Benutzerfeld optional,
    `FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE`), auch ohne passenden Eintrag und bei gesperrter App. Meldet sich der Nutzer
    mit Werten an, die kein Datensatz gefüllt hat, fragt Android „In Symbolon speichern?“. `onSaveRequest` bestimmt
@@ -237,7 +248,6 @@ Zwei Wege, beide mit derselben zweistufigen Schnittstelle des Kerns (spec/04 §1
    `FLAG_SECURE`) entsperrt bei Bedarf und bietet an: das Passwort eines Logins mit demselben Ziel und demselben
    Benutzernamen ersetzen (`autofillUpdate`, der Kern prüft das Ziel erneut) oder einen neuen Login anlegen
    (`autofillSave`, Titel und Tresor wählbar). Erst diese Bestätigung schreibt; Abbrechen verwirft die Werte.
-   Inline-Vorschläge in der Tastatur sind aus.
 
 **Credential Manager** (`SymbolonCredentialService`, ab Android 14), nur Passwörter: Ziel ist das Paket der
 aufrufenden App (`CallingAppInfo.packageName`); für einen Browser aus `BrowserAllowlist` mit festgenageltem Zertifikat
@@ -357,6 +367,7 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 | Go: `internal/vaultapp` (Autofill, Speicherart) | Memserver-Welten, gobco ≥ 95 % | `make condcov` |
 | Go: `mobile` | Memserver-Welt ohne Netz: Kopplung, Lesen, Sperre, Fehlercodes des Keystore, Autofill, Speicher; Golden-Test der Exporte; gobco ≥ 95 % (100 %) | `make test`, `make condcov` |
 | Kotlin: ViewModel, Autofill-Felder und -Ziel, Fehlercodes | JUnit-Tests auf der JVM mit einem Fake-Backend (ohne native Bibliothek) | `make android-app` |
+| Kotlin: Einträge der Autofill-Antwort, Inline-Vorschläge | `FillPlanTest` (ein Eintrag je Treffer mit eigener Auswahl, gesperrt ohne Eintragsdaten, kein Geheimnis, Grenze und Vorgaben der Tastatur, ohne Inline-Anfrage nur die Liste, Inline-Unterstützung im Dienst und `minSdk` 30) | `make android-app` |
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Entwurf mit `keepField`), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus), Schalter im ViewModel | `make android-app` |
@@ -475,14 +486,21 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
     Organisationen“ → „Anmelden“, im Custom Tab anmelden; die App kommt zurück und zeigt „Angemeldet bis …“, die
     Tresore erscheinen. Mit `adb shell am start -a android.intent.action.VIEW -d
     'https://symbolon.tools/idp-callback?code=x&state=y'` bleibt alles gesperrt („gehört nicht zu dieser Anmeldung“).
+17. Inline-Vorschläge (Tastatur mit Inline-Vorschlägen, z. B. Gboard; Autofill-Dienst wie in Schritt 6): App
+    gesperrt, in Chrome das Passwortfeld einer Seite mit Eintrag antippen: Über der Tastatur steht nur „Symbolon
+    entsperren“, kein Titel und kein Benutzername; Antippen fragt nach der Entsperrung, danach stehen die Treffer mit
+    Titel und Benutzername über der Tastatur, Auswahl füllt beide Felder. Langes Drücken auf einen Vorschlag öffnet
+    die App. Mit mehr passenden Einträgen, als die Tastatur Vorschläge zeigt (die Zahl legt die Tastatur fest),
+    erscheint keiner inline, sondern alle in der Liste. Eine Tastatur ohne Inline-Vorschläge zeigt wie bisher die
+    Liste.
 
 ## Offene Punkte
 
 OI-85 (Speicher und Laufzeit des Entsperrens: Gesundheitsprüfung, iOS-Erweiterung), OI-86 (Passkey-Anbieter),
-OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Inline-Vorschläge; Anhänge, Teilen und
-QR-Kopplung ohne Gerätetest), OI-250 (Gerätetest der IdP-Anmeldung mit verifiziertem App-Link; die Domain, OI-12), OI-90
-(Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid); Benachrichtigungen: OI-181 (VAPID),
-OI-183 (Gerätetests, Akku-Sparmodi).
+OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Gerätetest der Prüfungen 13–15
+und 17: Anhänge, Teilen, QR-Kopplung, Inline-Vorschläge), OI-250 (Gerätetest der IdP-Anmeldung mit verifiziertem
+App-Link; die Domain, OI-12), OI-90 (Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid);
+Benachrichtigungen: OI-181 (VAPID), OI-183 (Gerätetests, Akku-Sparmodi).
 
 Der Go-Kern der App führt bei jedem Abgleich die Zugriffs-Nacharbeiten eines Tresor-Admins aus (abgelaufene befristete
 Zugriffe widerrufen, Break-Glass nach der Wartezeit freigeben; spec/15 TG-6, BG-5, OI-151) und prüft das

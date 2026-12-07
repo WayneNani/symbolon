@@ -308,6 +308,34 @@ flatpak:
 	  -e "SYMBOLON_COMMIT=$(SYMBOLON_COMMIT)" -e "SOURCE_DATE_EPOCH=$$epoch" \
 	  $(FLATPAK_IMAGE) /src/packaging/flatpak/build.sh
 
+# Smoke test of the sandboxed app (OI-162, docs/release.md "Flatpak"): needs the bundle of make flatpak in
+# $(FLATPAK_OUT). Builds the test binary of server/internal/e2e/flatpak (static), starts a throwaway Postgres without
+# any network (pinned like server-checks.yml) and runs packaging/flatpak/smoke.sh in the flatpak image inside the
+# database container's network namespace: only loopback, nothing is downloaded. The test runs as an unprivileged user
+# without added capabilities; bubblewrap then builds the sandbox in a user namespace and mounts a fresh /proc there,
+# which the kernel refuses while the container runtime masks paths below /proc (systempaths=unconfined unmasks them).
+# Docker additionally blocks the namespaces in its seccomp profile and the mounts in its AppArmor profile
+# (release.yml sets FLATPAK_SMOKE_SECURITY for that).
+FLATPAK_PG_IMAGE       ?= docker.io/library/postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+FLATPAK_SMOKE_SECURITY ?= --security-opt systempaths=unconfined
+
+.PHONY: flatpak-smoke
+flatpak-smoke:
+	@test -f $(FLATPAK_OUT)/symbolon-desktop.flatpak || { echo "flatpak-smoke: no bundle in $(FLATPAK_OUT) (make flatpak)"; exit 1; }
+	@mkdir -p $(FLATPAK_OUT)/smoke
+	CGO_ENABLED=0 nice -n 10 go test -c -trimpath -o $(FLATPAK_OUT)/smoke/flatpak.test ./server/internal/e2e/flatpak
+	db="symbolon-flatpak-smoke-$$$$"; \
+	trap '$(PODMAN) rm -f "'"$$db"'" >/dev/null 2>&1 || true' EXIT; \
+	$(PODMAN) run -d --rm --name "$$db" --network none -e POSTGRES_PASSWORD=postgres $(FLATPAK_PG_IMAGE) >/dev/null && \
+	ready=false && for _ in $$(seq 1 60); do \
+	  if $(PODMAN) exec "$$db" pg_isready -q -h 127.0.0.1 -U postgres; then ready=true; break; fi; sleep 1; \
+	done && $$ready && \
+	nice -n 10 $(PODMAN) run --rm --network "container:$$db" --user 1000:1000 $(FLATPAK_SMOKE_SECURITY) \
+	  --security-opt label=disable -v $(abspath $(FLATPAK_OUT)):/out:ro \
+	  -v $(CURDIR)/packaging/flatpak/smoke.sh:/smoke.sh:ro \
+	  -e "SYMBOLON_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" \
+	  $(FLATPAK_IMAGE) /bin/sh /smoke.sh
+
 # Distribution packages (OI-76, docs/release.md "Pakete"): deb and rpm of symbolon, symbolon-server and
 # symbolon-desktop from out/release (make release-binaries) and out/desktop (make desktop) into $(PACKAGES_OUT), packed
 # by nfpm at the version pinned here (go run: module checksum database). SYMBOLON_VERSION is required;

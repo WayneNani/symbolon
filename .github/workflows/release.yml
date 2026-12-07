@@ -7,7 +7,8 @@
 #   -> the link pages (share/build.sh, OI-52): built on the runner and inside the image build, both compared with
 #      share/SHA256SUMS; the image carries them in /usr/share/symbolon/share, the release notes list the hashes
 #   -> the desktop app symbolon-desktop_linux_amd64 (tools/desktop/Containerfile, OI-160) and the Flatpak bundle
-#      symbolon-desktop.flatpak (packaging/flatpak/build.sh, OI-162), each built on two runners and compared
+#      symbolon-desktop.flatpak (packaging/flatpak/build.sh, OI-162), each built on two runners and compared; the
+#      bundle passes the sandbox smoke test (make flatpak-smoke: enrolment, Secret Service, SSH agent)
 #   -> distribution packages deb and rpm (scripts/packages.sh with nfpm, OI-76) from exactly these binaries, built
 #      twice and compared; native OpenPGP signatures only with the secret PACKAGE_SIGNING_KEY of environment
 #      release-packages (without it the packages stay unsigned; SHA256SUMS and its signatures cover them either way)
@@ -189,6 +190,39 @@ jobs:
             out/flatpak/symbolon-desktop.flatpak.files
           if-no-files-found: error
           retention-days: 7
+
+  # Smoke test of the sandboxed app (OI-162): make flatpak-smoke against the bundle of build a, as the owner runs it
+  # with podman. The test runs as an unprivileged user in the image; for bubblewrap's user namespace and mounts
+  # docker needs its seccomp and AppArmor profiles off and /proc unmasked, and Ubuntu's restriction of unprivileged
+  # user namespaces is lifted on this throwaway runner. The sign job waits for it.
+  flatpak-smoke:
+    name: Flatpak smoke test (enrolment, Secret Service, SSH agent through the sandbox)
+    needs: flatpak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: flatpak-a
+          path: out/flatpak
+      - name: Allow unprivileged user namespaces (bubblewrap)
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Run the smoke test (packaging/flatpak/smoke.sh)
+        run: |
+          make flatpak-smoke PODMAN=docker FLATPAK_SMOKE_SECURITY="--security-opt systempaths=unconfined \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined"
 
   # Distribution packages (OI-76): deb and rpm from exactly the release binaries and the desktop binary, packed by
   # nfpm (pinned; go install checks the module checksum database), built twice and compared. Native OpenPGP
@@ -381,7 +415,7 @@ jobs:
 
   sign:
     name: Reproducibility, SBOMs, signatures, provenance
-    needs: [binaries, image, extension, desktop, flatpak, packages]
+    needs: [binaries, image, extension, desktop, flatpak, flatpak-smoke, packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

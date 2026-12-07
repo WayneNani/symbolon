@@ -13,7 +13,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main` | `go`, `mutation-diff` (nur Pull Requests), `server-db`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main` | `go`, `mutation-diff` (nur Pull Requests), `server-db`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e`, `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
 | `nightly.yml` | täglich 02:17 UTC, von Hand | `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff` | nichts |
@@ -41,6 +41,9 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 - **ui, share, extension:** `npm ci --ignore-scripts`, `npm audit signatures`, `npm audit --audit-level=moderate`,
   Lint, Typecheck, Tests mit Abdeckung; `share` vergleicht den reproduzierbaren Build mit `share/SHA256SUMS`,
   `extension` packt die ZIPs und prüft die Berechtigungen der Manifeste. Node kommt aus `*/.nvmrc`.
+- **extension-e2e:** `make extension-e2e` (Podman des Runners, ohne Container-Grenzen): Erweiterung, Host und App
+  im gepinnten Playwright-Image ohne Netz (docs/extension.md „Ende-zu-Ende-Test“); danach `npm audit signatures`
+  für `extension/e2e`.
 - **desktop-linux:** UI-Bundle bauen und einbetten, `make desktop-check` (mit privatem `dbus-daemon`),
   `make desktop-condcov`, Build mit WebKitGTK 4.1, Rauchtest unter Xvfb.
 - **android:** baut das Image `tools/android/Containerfile` (Podman des Runners), bindet den Kern (gomobile), Unit-
@@ -140,6 +143,8 @@ Nur auf GitHub prüfbar und daher beim ersten Lauf am ehesten rot:
 - **repo-hygiene:** `pipx` und shellcheck kommen aus dem Runner-Image; eine neuere shellcheck-Version kann neue
   Befunde bringen.
 - **ui, share, extension:** `npm audit` hängt von der Advisory-Datenbank am Tag des Laufs ab.
+- **extension-e2e:** rootless Podman des Runners liest den Checkout als Benutzer `pwuser` des Images; lokal unter
+  Podman (Fedora) geprüft, auf dem Runner nicht.
 
 `server-checks.yml` und `formal.yml` sind pfadgefiltert; beim allerersten Push auf ein leeres Repository laufen
 sie in der Regel mit, später nur bei passenden Änderungen.

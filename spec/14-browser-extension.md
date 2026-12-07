@@ -295,4 +295,8 @@ message (`testdata/messages.golden`, also parsed by the extension's tests) and f
 code). The host has tests of framing and limits and a fuzz target; the app side is tested with the in-memory server
 over a real socket (the reveal deadline and the code after a denial of BX-11: `TestBrowserPairingRevealDeadline`,
 `TestBrowserPairingAnswerAfterDenial` in `internal/vaultapp`). Form detection is tested on a corpus of pages
-(`extension/src/content/corpus`). Model M10 (`spec/formal/m10-browser-pairing.pv`) covers BX-10…BX-15.
+(`extension/src/content/corpus`). Model M10 (`spec/formal/m10-browser-pairing.pv`) covers BX-10…BX-15. An
+end-to-end test runs the built extension in Chromium with the host installed for a throwaway profile and the app
+logic on the memserver (`make extension-e2e`, `extension/e2e`, `TestBrowserE2E` in `internal/vaultapp`): pairing
+with both codes (BX-10…BX-12), a fill on the page's origin and nothing for another origin (BX-23, BX-26), nothing
+while locked (BX-14, BX-16), and no answer accepted from a program on the socket without `K_pair` (BX-14, BX-31).

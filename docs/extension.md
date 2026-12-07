@@ -113,9 +113,51 @@ Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (ö
 | App | `internal/vaultapp/browser_test.go`: echter Socket, Memserver, gefälschte Uhr (Kopplung, falsche Codes, Ablehnung, Zeitablauf, Sperre, Ratenbegrenzung, fremde Aufrufer, Wiederholung, Entfernen, beschädigte Datei) |
 | UI der App | Vitest mit axe (`BrowserPairDialog.test.tsx`, `BrowserExtensionsView.test.tsx`) |
 | Erweiterung | Vitest + jsdom, 100 % Anweisungen: Korpus von 22 Seiten (versteckte, verschobene, winzige, durchsichtige, überdeckte und deaktivierte Felder, fremde und `javascript:`-Ziele, `formaction`, iframe, zweistufig, Registrierung, Passwortwechsel, Einmalcodes), Doppelgänger- und Punycode-Ursprünge, Hintergrund gegen eine App-Attrappe, Popup mit axe |
-| Echter Browser | Nur Laden: Chromium 158 (headless) nimmt das Manifest an und liefert das Popup unter der festen ID aus. Kein Durchlauf mit App und Host (OI-133) |
+| Echter Browser | `make extension-e2e` (unten): Chromium mit der entpackten Erweiterung, dem installierten Host und der App-Logik auf dem Memserver: Kopplung, Ausfüllen, fremder Ursprung, Sperre, fremde App |
+
+## Ende-zu-Ende-Test
+
+```sh
+make extension-e2e                                     # in einer Toolbox: PODMAN="distrobox-host-exec podman"
+```
+
+Der Test (OI-133) prüft in Chromium die echten Teile; nur der Server ist der Memserver und die Oberfläche der App
+fehlt (ihre Dialog-Bindings ruft der Test direkt):
+
+- **Erweiterung:** `extension/dist/chromium`, entpackt geladen, mit der festen Entwicklungs-ID.
+- **Host:** `symbolon-nm`, installiert von `scripts/install-native-host.sh` in ein Wegwerf-Home; das Profil des
+  Browsers ist `~/.config/chromium`, Chromium findet das Manifest dort unter `NativeMessagingHosts`.
+- **App:** die Logik von `internal/vaultapp` (gekoppeltes, entsperrtes Gerät auf dem Memserver) im Testbinary des
+  Pakets. `TestBrowserE2E` bedient den Socket der Erweiterung und nimmt über stdin Befehle an (Code im
+  Kopplungsdialog eintippen, sperren, entsperren, Socket an einen Fremden übergeben). Ohne die Umgebungsvariable
+  `SYMBOLON_BROWSER_E2E_SOCKET` wird der Test übersprungen; als Testdatei landet nichts davon in einem Release-Binary.
+- **Seite:** `extension/src/content/corpus/simple.html`, ausgeliefert von `127.0.0.1` an einem freien Port.
+
+Das Popup öffnet der Test wie ein Klick auf das Symbol (CDP `Extensions.triggerAction`; das gibt auch `activeTab`).
+Playwright hängt sich nicht von selbst an Popups von Erweiterungen, deshalb holt eine zweite CDP-Verbindung das
+Popup ab, sobald es eine Seite ist. Gewartet wird nur auf Ereignisse und auf das DOM, nie auf eine Zeit.
+
+| Fall | Erwartung |
+|---|---|
+| Kopplung | Popup zeigt den achtstelligen Code, die App bekommt den Dialog, der Test tippt ihn ein; den sechsstelligen Code der App tippt er ins Popup; die App führt danach genau eine Kopplung |
+| Passender Ursprung (`http://127.0.0.1:<port>`) | genau der Eintrag dieses Ursprungs, nicht der einer anderen Domain; „Ausfüllen“ füllt Benutzer und Passwort, das Popup schließt sich |
+| Anderer Ursprung (`http://localhost:<port>`, dieselbe Seite) | „Keine passende Anmeldung“, Felder leer |
+| App gesperrt | Popup „gesperrt“, nichts angeboten; nach dem Entsperren wieder der Eintrag |
+| Fremde App am Socket | Ein Programm ohne `K_pair` besetzt den Socket und antwortet mit einer unter eigenem Schlüssel versiegelten Liste („Gefälscht“). Die Erweiterung verwirft die Antwort: Popup „Fehler“, nichts angezeigt, nichts ausgefüllt |
+
+Umgebung: das Image `mcr.microsoft.com/playwright` (Ubuntu 24.04, Node, Chromium), im Makefile mit Digest gepinnt
+(`PLAYWRIGHT_IMAGE`, etwa 2,6 GB); `playwright-core` (ohne Abhängigkeiten) aus `extension/e2e/package-lock.json` mit
+Integritäts-Hash, in derselben Version wie das Image, sonst passt die Browser-Revision nicht. Beide werden zusammen
+angehoben. Der Container läuft ohne Netz, als Benutzer `pwuser`, mit der Quelle schreibgeschützt eingehängt und
+begrenzt auf 3 GB Speicher (`EXTENSION_E2E_LIMITS`). Chromium läuft im neuen Headless-Modus (`channel: 'chromium'`),
+der Erweiterungen lädt; Xvfb ist nicht nötig. Die Sandbox von Chromium ist im Container aus (Playwrights Vorgabe),
+der Container ist die Grenze. Firefox ist nicht dabei: Playwright lädt dort keine Erweiterungen; Firefox bleibt bei
+der Prüfung von Hand.
 
 ## Prüfung von Hand vor einem Release
+
+Kopplung, Ausfüllen, fremden Ursprung und Sperre prüft in Chromium auch `make extension-e2e`; von Hand bleiben
+Firefox, die Oberfläche der Desktop-App mit ihrem Dialog, falsche Codes, https-Seiten und der Fall „App beendet“.
 
 1. Host installieren, App starten und entsperren, Erweiterung in Chromium und in Firefox laden.
 2. Kopplung wie oben; ein falscher erster Code: „Der Code stimmt nicht“, nach drei falschen ist abgelehnt; der Dialog
@@ -140,6 +182,6 @@ Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (ö
 
 ## Offene Punkte
 
-OI-130 (Safari), OI-131 (Store-IDs, Einreichung, AMO-Signatur; AP 2.10), OI-132 (Windows, macOS), OI-133 (Ende-zu-Ende
-im echten Browser), OI-134 (iframes), OI-135 (Flatpak/Snap-Browser).
+OI-130 (Safari), OI-131 (Store-IDs, Einreichung, AMO-Signatur; AP 2.10), OI-132 (Windows, macOS), OI-134 (iframes),
+OI-135 (Flatpak/Snap-Browser).
 Passkey-Anbieter in der Erweiterung: nach 1.0, nur Linux (Umsetzungsplan).

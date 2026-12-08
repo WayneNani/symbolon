@@ -137,12 +137,20 @@ Vorabversionen (`vX.Y.Z-rc1`) kommen nicht in die TUF-Metadaten (UP-10 kennt nur
 
 | Wann | Was | Befehl |
 |---|---|---|
-| täglich, automatisch | timestamp und snapshot neu signieren | Workflow `tuf` (cron 03:17 UTC) |
-| spätestens alle 80 Tage | targets erneuern (auch ohne Release) | `symbolon-tuf renew -dir release/tuf -expires 90d`, `sign` mit targets-Key, PR |
+| alle 6 Stunden, automatisch | timestamp und snapshot neu signieren | Workflow `tuf` (cron `17 */6 * * *`) |
+| spätestens alle 30 Tage | targets erneuern (auch ohne Release) | `symbolon-tuf renew -dir release/tuf -expires 90d`, `sign` mit targets-Key, PR |
 | spätestens alle 11 Monate | neuen Root (gleiche Schlüssel) | `symbolon-tuf root …` wie oben, mit 2 Root-Keys signieren, PR |
 
 Läuft etwas ab, melden alle Clients „metadata expired“ und installieren nichts (fail closed, UP-8). Ein
 Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) genügt.
+
+- **Timestamp:** gilt 1 Tag, der Workflow signiert alle 6 Stunden neu. Drei ausgefallene oder verspätete Läufe
+  hintereinander schaden nicht (GitHub verzögert und verwirft geplante Läufe unter Last). GitHub schaltet geplante
+  Workflows nach 60 Tagen ohne Aktivität im Repository ab; dann `tuf` in Actions wieder aktivieren.
+- **targets monatlich erneuern:** Clients warnen, sobald die targets in weniger als 45 Tagen ablaufen, bei 90 Tagen
+  Laufzeit also älter als 45 Tage sind (spec/16 UP-15). Ein Angreifer mit Online-Schlüssel und Mirror kann Clients
+  sonst bis zum Ablauf der targets unbemerkt auf dem alten Stand halten. Wer monatlich erneuert (oder einen Release
+  schneidet), löst die Warnung nie aus; erscheint sie trotzdem, ist das ein Hinweis auf einen solchen Angriff.
 
 ## Schlüssel tauschen, Verlust, Kompromittierung
 
@@ -155,7 +163,11 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
   signieren.
 - **CI oder Online-Schlüssel kompromittiert:** neuen Online-Schlüssel erzeugen, neuer Root mit ihm, Secret
   ersetzen. Clients, die vom Angreifer signierte Timestamps mit hohen Versionen gesehen haben, erholen sich
-  automatisch (gespeicherte Dateien prüfen unter dem neuen Root nicht mehr, spec/16 §5).
+  automatisch (gespeicherte Dateien prüfen unter dem neuen Root nicht mehr, spec/16 §5). Das wirkt erst, wenn die
+  Clients den neuen Root sehen: Kontrolliert der Angreifer auch den Mirror, hält er neue targets und den neuen Root
+  zurück und signiert snapshot und timestamp weiter; die Clients bleiben bis zum Ablauf ihrer targets auf dem
+  alten Stand und warnen ab 45 Tagen Restlaufzeit (UP-15). Darum zuerst den Mirror (Pages, Domain)
+  zurückgewinnen und den Vorfall veröffentlichen.
 - **Ein bösartiger Release** (vom Owner signiert) ist nicht abgedeckt; dagegen helfen nur Reproduzierbarkeit und
   unabhängige Prüfer (`betrieb.md` „Release prüfen“).
 
@@ -165,12 +177,12 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
   Das neue Binary landet neben dem alten, muss `symbolon --version` korrekt beantworten, ersetzt das alte atomar
   und wird noch einmal geprüft; sonst wird das alte zurückgeholt. Das alte bleibt als `symbolon.previous`
   (`mv symbolon.previous symbolon` führt zurück). Ein Binary aus einem Paketmanager oder in `/usr/bin` wird nicht
-  angefasst. Mirrors: `SYMBOLON_UPDATE_URL`, `SYMBOLON_UPDATE_TARGETS_URL` (beide nicht vertrauenswürdig, nur
+  angefasst, auch nicht mit `sudo`. Sind die targets älter als 45 Tage, warnt `check` auf stderr (UP-15). Mirrors: `SYMBOLON_UPDATE_URL`, `SYMBOLON_UPDATE_TARGETS_URL` (beide nicht vertrauenswürdig, nur
   `https`); Zustand in `$XDG_STATE_HOME/symbolon/update`.
 - **Desktop-App:** prüft höchstens einmal am Tag, 30 s nach dem Start, und fragt in einem Dialog; nach „Ja“ wird
   installiert, die neue Version läuft nach einem Neustart. Kein Check in Flatpak, in einem Entwicklungs-Build oder
-  mit `SYMBOLON_UPDATE_CHECK=off`. Fehlschläge, die auf einen Angriff oder einen eingefrorenen Mirror deuten, zeigt
-  sie an. Das Binary des Releases ist `symbolon-desktop_linux_amd64` (glibc ab 2.34, GTK 3, WebKitGTK 4.1); aus
+  mit `SYMBOLON_UPDATE_CHECK=off`. Fehlschläge, die auf einen Angriff oder einen eingefrorenen Mirror deuten, und
+  veraltete targets zeigt sie an. Das Binary des Releases ist `symbolon-desktop_linux_amd64` (glibc ab 2.34, GTK 3, WebKitGTK 4.1); aus
   dem deb- oder rpm-Paket (`/usr/bin`) oder als Flatpak aktualisiert es sich nicht selbst.
 - **Native-Messaging-Host `symbolon-nm`** (Browser-Erweiterung, spec/14): liegt er neben `symbolon` bzw. der
   Desktop-App oder (für die App) in `~/.local/bin`, wird er gleich danach mit denselben Prüfungen ersetzt (eigener

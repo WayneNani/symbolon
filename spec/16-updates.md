@@ -23,7 +23,10 @@ Goals:
 - **U2 (no rollback):** a client never installs a version older than or equal to the running one, and never accepts
   metadata older than metadata it has seen (also against a mirror that replays old, validly signed metadata).
 - **U3 (no indefinite freeze):** a mirror that withholds new metadata is detected within the lifetime of the
-  timestamp (1 day): the client reports expired metadata instead of "up to date".
+  timestamp (1 day): the client reports expired metadata instead of "up to date". An attacker who also holds the
+  online key (CI compromise) keeps re-signing snapshot and timestamp over the targets a client has: that freeze
+  lasts until those targets expire (at most 90 days); the client warns once they are older than the owner's
+  renewal interval allows (UP-15), at the latest after 45 days.
 - **U4 (no mix and match):** a client uses only metadata that the current snapshot and timestamp bind together.
 - **U5 (key compromise is recoverable):** every key can be rotated by the root role; the root role needs 2 of 3
   offline keys, so one lost or stolen key neither stops updates nor lets anyone change the root.
@@ -45,8 +48,11 @@ check sends no identifier).
 | release | the keys of `release/allowed_signers` (`ssh:symbolon-release`, primary and backup YubiKey) | 1 | offline, owner | `SHA256SUMS` of a release (the existing offline signature) | — |
 
 - UP-0 (decision): **targets is offline.** The CI never holds a key of root, targets or release. With the online key
-  alone an attacker can only re-sign snapshot and timestamp, i.e. re-publish targets the owner signed (freeze until
-  the next timestamp would expire, replay of older targets: refused by UP-7, downgrade: refused by UP-10). A
+  alone an attacker can only re-sign snapshot and timestamp, i.e. re-publish targets the owner signed (replay of
+  older targets: refused by UP-7, downgrade: refused by UP-10). With the online key and the mirror it can freeze a
+  client: it withholds the owner's newer targets (a security release) and the root N+1 that rotates the online key
+  (§8), and serves fresh snapshots and timestamps over the targets the client has. The client sees no error until
+  those targets expire (90 days); it warns when they are older than 45 days (UP-15). A
   threshold "CI and offline" for targets was rejected: it would add a CI key without adding protection against the
   CI (the offline key is required either way) and would make a CI outage block releases.
 - The release role is not a TUF role: it lists the keys that sign `SHA256SUMS` (namespace `symbolon-release`), so the
@@ -94,7 +100,11 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
   requests (CODEOWNERS). The workflow `tuf` (environment `tuf-online`) builds the site from them: every root, the
   newest targets, a new snapshot and timestamp signed with the online key, and checks the site with the client
   workflow of §5 (shipped root = `1.root.json`) before it deploys it to GitHub Pages. It runs on every change of
-  `release/tuf/` on the default branch and daily (timestamp lifetime 1 day, re-signed every day).
+  `release/tuf/` on the default branch and every 6 hours. The timestamp lifetime (1 day) MUST be at least three
+  schedule intervals, so that delayed or dropped scheduled runs do not expire the metadata of every client
+  (`internal/tufrepo` `TestTimestampOutlivesCron` reads the schedule).
+- The owner renews targets at least every 30 days (`symbolon-tuf renew`, or a release), always with a lifetime of
+  90 days, so that the warning of UP-15 never fires for an honest repository.
 - The site is served at `https://updates.symbolon.space/metadata/` (GitHub Pages with a custom domain, OI-164); the
   release files are the assets of the GitHub release.
 
@@ -147,13 +157,21 @@ refresh and nothing derived from it is used.
   points to is replaced and the link stays. A companion is left as it is, without an error, if the resolved file is a
   package manager's (under `/usr/` except `/usr/local/`, `/nix/`, `/gnu/`, `/snap/`, `/var/lib/flatpak/`, `/app/`),
   if the user cannot create files in its directory, or if its own `--version` does not report an older release than the
-  one installed (newer or equal, a development build, no answer). A binary the user cannot write
-  (a package manager's, `/usr/bin`) is not touched: the user is told to update through the package manager.
+  one installed (newer or equal, a development build, no answer). The program itself is never replaced if its
+  resolved path is a package manager's (the same directories), also when the user could write it
+  (`sudo symbolon update apply` over the deb's `/usr/bin/symbolon`): apply fails before it downloads anything and
+  tells the user to update through the package manager.
 - UP-14 (consent): `symbolon update check` only reports. `symbolon update apply` asks `[y/N]` (anything but `y` is
   no; `--yes` for scripts). The desktop app checks at most once a day, 30 s after the start (`SYMBOLON_UPDATE_CHECK=off`
   disables it), asks in a dialog and installs only after "Yes"; the new version runs after a restart. Failures that
   mean an attack or a stale mirror (rollback, signature, mismatch, expired) are shown, network failures only logged.
   The core is never replaced silently.
+- UP-15 (stale targets): a check reports the targets in use as stale when they expire in less than 45 days, i.e.
+  (with the lifetime of 90 days and the monthly renewal of §4) when they are older than 45 days. The check still
+  succeeds and selects from them; `symbolon update check` prints a warning on stderr and the desktop app shows one
+  (at most once per check interval), naming a mirror that may be withholding newer releases. It is the only signal
+  of a freeze by an attacker who holds the online key and the mirror (UP-0); without the online key the timestamp
+  expires after 1 day (UP-8).
 
 ## 7. Update channels per platform
 
@@ -177,9 +195,11 @@ refresh and nothing derived from it is used.
 - Targets or release key: new root version listing the new key (root ceremony); the next targets version is signed
   with it.
 - Online key (CI compromised): new root version with a new online key. Clients that accepted fast-forwarded
-  timestamps or snapshots recover automatically (§5 step 2).
-- Expiry as a dead man's switch: without a new timestamp a client stops after 1 day, without a renewed targets after
-  90 days, without a renewed root after a year ("metadata expired"); the owner renews targets and root in time
+  timestamps or snapshots recover automatically (§5 step 2), once they reach a mirror that serves the new root: an
+  attacker who also controls the mirror withholds it (UP-0, UP-15), so the mirror is recovered first.
+- Expiry as a dead man's switch: without a new timestamp a client stops after 1 day, without renewed targets it
+  warns after 45 days (UP-15) and stops after 90 days, without a renewed root after a year ("metadata expired");
+  the owner renews targets and root in time
   (`symbolon-tuf renew`, reminder in `docs/release.md`).
 
 ## 9. Tests
@@ -195,8 +215,10 @@ complete old state, fast-forward recovery after an online key rotation, stored f
 types and ids. `internal/update`: check and apply
 against a local TLS mirror built by `internal/tufrepo` (`internal/tuftest`), tampered and truncated downloads,
 release signature, self-test and rollback, Flatpak, development build, consent flow of the desktop, companions
-behind symlinks, of a package manager, not writable or newer (`TestCompanionTargets`). Harness (06, row "Update
+behind symlinks, of a package manager, not writable or newer (`TestCompanionTargets`), a program of a package
+manager (`TestApplyRefuses`), stale targets under a freeze with the online key (`TestStaleTargets`, UP-15). Harness (06, row "Update
 mirrors"): `TestRule_UP_UpdateMirror` runs the mirror attacks (tampered metadata, swapped binary, rollback, freeze,
-mix and match, old metadata for a fresh installation) end to end through `internal/update`. `internal/tufrepo`:
+freeze with the online key, mix and match, old metadata for a fresh installation) end to end through `internal/update`. `internal/tufrepo`:
 the whole ceremony with the real `ssh-keygen` (root 2 of 3, release, air-gapped signature, publication, client
-check, root rotation, renewal).
+check, root rotation, renewal), and that the timestamp lifetime covers three intervals of the schedule in
+`tuf.yml` (`TestTimestampOutlivesCron`).

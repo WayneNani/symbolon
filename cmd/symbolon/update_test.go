@@ -76,7 +76,14 @@ func TestUpdateCheck(t *testing.T) {
 	w := newUpdateWorld(t)
 	r := w.run("", "update", "check")
 	if r.code != 0 || !strings.Contains(r.out, "newest release: 1.1.0") || !strings.Contains(r.out, "an update is available") ||
-		!strings.Contains(r.out, "verified: TUF root 1, ") {
+		!strings.Contains(r.out, "verified: TUF root 1, ") || r.err != "" {
+		t.Fatalf("%+v", r)
+	}
+	// Targets older than the monthly renewal allows (spec/16 UP-15): a warning, the check still succeeds.
+	w.repo.Now = w.repo.Now.Add(w.repo.TargetsTTL - update.StaleTargets + time.Hour)
+	w.repo.Publish()
+	if r := w.run("", "update", "check"); r.code != 0 || !strings.Contains(r.err, "may be withholding newer releases") ||
+		!strings.Contains(r.out, "an update is available") {
 		t.Fatalf("%+v", r)
 	}
 	for cur, want := range map[string]string{"1.1.0": "up to date", "dev": "development build"} {

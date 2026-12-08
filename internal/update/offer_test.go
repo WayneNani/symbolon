@@ -92,6 +92,16 @@ func TestOfferFailures(t *testing.T) {
 		len(p.log) != 1 || !strings.HasPrefix(p.log[0], "warn Update check failed") {
 		t.Fatal(err, p.log)
 	}
+	// Stale targets (UP-15): a warning, then the check goes on.
+	f = newFixture(t)
+	f.repo.Now = f.repo.Now.Add(f.repo.TargetsTTL - StaleTargets + time.Hour)
+	f.repo.Publish()
+	p = &prompter{}
+	if err := Offer(ctx, f.cfg, time.Hour, func() (string, error) { return f.exe, nil }, p); err != nil ||
+		len(p.log) != 2 || !strings.HasPrefix(p.log[0], "warn Update information is old") ||
+		p.log[1] != "ask Update available" {
+		t.Fatal(err, p.log)
+	}
 	// The mirror is down: no dialog.
 	f = newFixture(t)
 	f.srv.Close()

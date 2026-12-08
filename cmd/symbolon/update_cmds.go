@@ -104,6 +104,11 @@ func updateCheck(ctx context.Context, e *env) (*update.Updater, *update.Status, 
 	}
 	fmt.Fprintf(e.stdout, "verified: TUF root %d, timestamp %d, snapshot %d, targets %d; valid until %s\n",
 		m[0], m[1], m[2], m[3], st.Expires.UTC().Format(time.RFC3339))
+	if st.Stale {
+		fmt.Fprintf(e.stderr, "warning: the signed update information expires on %s, so it is more than 45 days "+
+			"old although it is renewed every month; the update mirror may be withholding newer releases. If this "+
+			"persists, report it (SECURITY.md).\n", st.TargetsExpires.UTC().Format(time.DateOnly))
+	}
 	switch {
 	case st.Available:
 		fmt.Fprintln(e.stdout, "an update is available: symbolon update apply")

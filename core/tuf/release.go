@@ -165,6 +165,9 @@ func (r *Repo) Expires() time.Time {
 	return t
 }
 
+// TargetsExpires returns the expiry of the targets in use (UP-15: the client warns when it is near).
+func (r *Repo) TargetsExpires() time.Time { return r.targets.expires }
+
 // VerifyRelease checks the release files of rel (UP-12): SHA256SUMS.sig is an SSHSIG in the namespace
 // symbolon-release over SHA256SUMS by a key of the role release, SHA256SUMS is well-formed and lists the asset
 // with the SHA-256 of its target. sums and sig must already match their targets.

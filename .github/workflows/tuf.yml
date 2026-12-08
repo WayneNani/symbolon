@@ -1,8 +1,10 @@
 # TUF update repository (spec/16 §4, docs/release.md "Update-Metadaten"): builds the site from the offline-signed
 # files in release/tuf/ (roots, targets), signs a new snapshot and timestamp with the online key (environment
 # tuf-online, secret TUF_ONLINE_KEY), checks the site with the client workflow (shipped root = 1.root.json) and
-# deploys it to GitHub Pages (custom domain updates.symbolon.space). Daily, because the timestamp expires after one
-# day, and on every change of release/tuf/ on the default branch.
+# deploys it to GitHub Pages (custom domain updates.symbolon.space). Every 6 hours, and on every change of
+# release/tuf/ on the default branch: the timestamp expires after one day, so three missed or late scheduled runs in
+# a row (GitHub delays and drops them under load) still leave clients with valid metadata
+# (internal/tufrepo TestTimestampOutlivesCron keeps the schedule and the lifetime in step).
 #
 # The online key can only re-sign what the offline targets role signed: a compromised CI cannot ship a version
 # (spec/16 UP-0). Before the root ceremony (no release/tuf/1.root.json) the job does nothing.
@@ -13,7 +15,7 @@ on:
     branches: [main]
     paths: ["release/tuf/**"]
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 permissions: {}

@@ -56,6 +56,11 @@ func Offer(ctx context.Context, cfg Config, every time.Duration, exe func() (str
 		}
 		return err
 	}
+	if st.Stale {
+		p.Warn("Update information is old", fmt.Sprintf("The newest signed update information expires on %s, so "+
+			"it is more than 45 days old, although it is renewed every month. The update mirror may be withholding "+
+			"newer releases. If this persists, report it (SECURITY.md).", st.TargetsExpires.UTC().Format(time.DateOnly)))
+	}
 	if !st.Available {
 		return nil
 	}

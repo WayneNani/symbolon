@@ -251,6 +251,26 @@ func TestRule_UP_UpdateMirror(t *testing.T) {
 		t.Fatalf("freeze: %v", err)
 	}
 
+	// Freeze with the online key (CI compromise) and the mirror: fresh snapshots and timestamps over the targets the
+	// client has, newer targets withheld. No error, but once the targets are stale the check says so (UP-15).
+	w = newUpdateWorld(t)
+	if _, _, err := w.check("1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	start := w.repo.Now
+	for _, c := range []struct {
+		after time.Duration
+		stale bool
+	}{{44 * 24 * time.Hour, false}, {46 * 24 * time.Hour, true}} {
+		w.now = start.Add(c.after)
+		w.repo.Now = w.now
+		w.repo.Publish()
+		w.mirror.set(siteState(t, w.repo), w.repo.Files)
+		if _, st, err := w.check("1.0.0"); err != nil || st.Stale != c.stale {
+			t.Fatalf("online-key freeze after %v: %v %+v", c.after, err, st)
+		}
+	}
+
 	// Mix and match: the current timestamp with the snapshot of the older publication under its name.
 	w = newUpdateWorld(t)
 	mixed := cloneFiles(w.current)

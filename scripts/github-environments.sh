@@ -4,7 +4,7 @@
 #
 #   release             publish job of release.yml: required reviewer (the owner), only tags v*.*.*
 #   tuf-online          tuf.yml: secret TUF_ONLINE_KEY (online key of snapshot and timestamp), only the default
-#                       branch, no reviewer (runs daily)
+#                       branch, no reviewer (runs every 6 hours)
 #   release-packages    packages job of release.yml: optional secret PACKAGE_SIGNING_KEY (native deb/rpm
 #                       signatures, OI-76), only tags v*.*.*, no reviewer
 #                       (tags are admin-only, and the owner's offline signature over SHA256SUMS still decides)

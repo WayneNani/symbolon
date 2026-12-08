@@ -302,8 +302,8 @@ func cmdPublish(ctx context.Context, args []string, e Env) error {
 	dir := fs.String("dir", "", "repository directory")
 	out := fs.String("out", "", "site directory")
 	key := fs.String("key", "", "online private key file")
-	snap := &duration{7 * 24 * time.Hour}
-	ts := &duration{24 * time.Hour}
+	snap := &duration{SnapshotLifetime}
+	ts := &duration{TimestampLifetime}
 	fs.Var(snap, "snapshot-expires", "lifetime of the snapshot")
 	fs.Var(ts, "timestamp-expires", "lifetime of the timestamp")
 	if err := parse(fs, args, 0, "dir", "out", "key"); err != nil {

@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -581,5 +583,34 @@ func TestMemStore(t *testing.T) {
 	}
 	if b, err := m.Load("x"); err != nil || string(b) != "1" {
 		t.Fatal(b, err)
+	}
+}
+
+// TestTimestampOutlivesCron: the workflow tuf re-signs snapshot and timestamp on a schedule; the timestamp must outlive
+// at least three intervals, so that GitHub's delayed or dropped scheduled runs never leave clients with expired
+// metadata (spec/16 §4).
+func TestTimestampOutlivesCron(t *testing.T) {
+	wf, err := os.ReadFile("../../.github/workflows/tuf.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^\s*- cron: "\d+ \*/(\d+) \* \* \*"$`).FindSubmatch(wf)
+	if m == nil {
+		t.Fatal("tuf.yml: no schedule of the form \"M */H * * *\"")
+	}
+	hours, err := strconv.Atoi(string(m[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	interval := time.Duration(hours) * time.Hour
+	if tufrepo.TimestampLifetime < 3*interval {
+		t.Fatalf("timestamp lifetime %v < 3 × the schedule's %v", tufrepo.TimestampLifetime, interval)
+	}
+	r := tuftest.New(t, t0)
+	r.SnapshotTTL, r.TimestampTTL = tufrepo.SnapshotLifetime, tufrepo.TimestampLifetime
+	r.Publish()
+	// The next three runs fail or are late: the published site still verifies.
+	if _, err := tufrepo.Verify(context.Background(), r.Site, r.RootFile(1), r.Now.Add(3*interval)); err != nil {
+		t.Fatal(err)
 	}
 }

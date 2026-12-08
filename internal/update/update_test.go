@@ -129,6 +129,9 @@ func TestCheck(t *testing.T) {
 	if st.Metadata[0] != 1 || st.Metadata[3] != 3 || !st.Expires.After(f.repo.Now) {
 		t.Fatalf("metadata %v %v", st.Metadata, st.Expires)
 	}
+	if st.Stale || !st.TargetsExpires.Equal(t0.Add(f.repo.TargetsTTL)) {
+		t.Fatalf("fresh targets %v %v", st.Stale, st.TargetsExpires)
+	}
 	for cur, avail := range map[string]bool{"1.1.0": false, "1.2.0": false, "dev": false, "0.9.9": true} {
 		f.cfg.Current = cur
 		if _, st := f.check(t); st.Available != avail || st.Latest.String() != "1.1.0" {
@@ -157,6 +160,37 @@ func TestCheck(t *testing.T) {
 	f.repo.Now = f.repo.Now.Add(48 * time.Hour)
 	if _, err := f.updater(t).Check(context.Background()); !errors.Is(err, tuf.ErrExpired) {
 		t.Fatalf("freeze: %v", err)
+	}
+}
+
+// TestStaleTargets: with the online key and the mirror, an attacker withholds the owner's new targets (a security
+// release) and the root that rotates the online key, and keeps re-signing snapshot and timestamp over the old targets
+// (spec/16 UP-0). The client cannot tell, but once the targets in use expire within StaleTargets (they are older than
+// the monthly renewal allows) the check reports them stale (UP-15); exactly at the bound they are not.
+func TestStaleTargets(t *testing.T) {
+	f := newFixture(t)
+	f.check(t)
+	stolen, frozen := f.repo.Online, t.TempDir()
+	if err := os.CopyFS(frozen, os.DirFS(f.repo.Dir)); err != nil {
+		t.Fatal(err)
+	}
+	f.repo.AddRelease("1.2.0", map[string][]byte{asset: binary("1.2.0")})
+	f.repo.Online = tuftest.NewKey()
+	f.repo.WriteRoot(f.repo.Root[0], f.repo.Root[1])
+	f.repo.Publish()
+
+	// The attacker's mirror: the frozen offline files (no 2.root.json), snapshot and timestamp from the stolen key.
+	f.repo.Dir, f.repo.Online, f.repo.Site = frozen, stolen, t.TempDir()
+	for _, c := range []struct {
+		after time.Duration
+		stale bool
+	}{{f.repo.TargetsTTL - StaleTargets, false}, {f.repo.TargetsTTL - StaleTargets + time.Second, true}} {
+		f.repo.Now = t0.Add(c.after)
+		f.repo.Publish()
+		_, st := f.check(t)
+		if st.Stale != c.stale || st.Latest.String() != "1.1.0" {
+			t.Fatalf("after %v: stale %v, latest %v", c.after, st.Stale, st.Latest)
+		}
 	}
 }
 
@@ -202,6 +236,13 @@ func TestApplyRefuses(t *testing.T) {
 	u.cfg.Getenv = func(k string) string { return map[string]string{"FLATPAK_ID": "space.symbolon.Desktop"}[k] }
 	if err := u.Apply(context.Background(), st, f.exe); !errors.Is(err, ErrFlatpak) {
 		t.Fatal(err)
+	}
+	// A package manager's binary, also when root runs the update (UP-13).
+	u, st = f.check(t)
+	for _, p := range []string{"/usr/bin/symbolon", "/nix/store/x/bin/symbolon"} {
+		if err := u.Apply(context.Background(), st, p); !errors.Is(err, ErrPackaged) {
+			t.Fatal(p, err)
+		}
 	}
 	f.cfg.Current = "dev"
 	u, st = f.check(t)

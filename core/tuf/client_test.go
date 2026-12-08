@@ -22,6 +22,9 @@ func TestRefreshAndRelease(t *testing.T) {
 	if !r.Expires().Equal(testNow.Add(day)) {
 		t.Fatalf("expires %v", r.Expires())
 	}
+	if !r.TargetsExpires().Equal(testNow.Add(90 * day)) {
+		t.Fatalf("targets expire %v", r.TargetsExpires())
+	}
 	rel, ok := r.Latest("symbolon_linux_amd64")
 	if !ok {
 		t.Fatal("no release")

@@ -40,6 +40,7 @@ var (
 	ErrNotConfigured = errors.New("update: this build has no trusted update root")
 	ErrDevBuild      = errors.New("update: a development build is not updated; install a release")
 	ErrFlatpak       = errors.New("update: this is a Flatpak installation; update it with 'flatpak update'")
+	ErrPackaged      = errors.New("update: this binary belongs to a package manager; update it with the package manager")
 	ErrNoUpdate      = errors.New("update: no newer release")
 	ErrSelfTest      = errors.New("update: the new binary failed its self-test; the installed one is kept")
 	ErrURL           = errors.New("update: mirror URLs must be https and end with /")
@@ -149,6 +150,11 @@ type Status struct {
 	// Metadata: versions of root, timestamp, snapshot, targets in use, and when the metadata expires.
 	Metadata [4]int64
 	Expires  time.Time
+	// TargetsExpires is the expiry of the targets in use. Stale: it is less than StaleTargets away, so the targets
+	// are older than the owner's renewal interval allows (UP-15): a mirror that holds the online key may be
+	// withholding newer targets. The front ends warn; the check itself succeeds.
+	TargetsExpires time.Time
+	Stale          bool
 
 	release tuf.Release
 	repo    *tuf.Repo
@@ -162,7 +168,9 @@ func (u *Updater) Check(ctx context.Context) (*Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	st := &Status{Current: u.cfg.Current, Metadata: repo.Versions(), Expires: repo.Expires(), repo: repo}
+	st := &Status{Current: u.cfg.Current, Metadata: repo.Versions(), Expires: repo.Expires(),
+		TargetsExpires: repo.TargetsExpires(), repo: repo}
+	st.Stale = st.TargetsExpires.Before(u.cfg.Now().Add(StaleTargets))
 	rel, ok := repo.Latest(u.cfg.Asset)
 	if !ok {
 		return st, nil
@@ -179,10 +187,14 @@ func (u *Updater) Check(ctx context.Context) (*Status, error) {
 
 // Apply installs the release of a check over exe (the resolved path of the running binary): download and verify
 // SHA256SUMS, its signature and the binary (UP-11, UP-12), self-test the new binary, replace exe atomically
-// (keeping exe.previous) and self-test again, restoring the old binary if that fails (UP-13).
+// (keeping exe.previous) and self-test again, restoring the old binary if that fails (UP-13). A binary of a package
+// manager is never replaced, also not by root (`sudo symbolon update apply` over a deb's /usr/bin/symbolon).
 func (u *Updater) Apply(ctx context.Context, st *Status, exe string) error {
 	if u.cfg.Getenv("FLATPAK_ID") != "" {
 		return ErrFlatpak
+	}
+	if packageManaged(exe) {
+		return ErrPackaged
 	}
 	if _, err := tuf.ParseVersion(u.cfg.Current); err != nil {
 		return ErrDevBuild
@@ -247,6 +259,11 @@ func (u *Updater) companion(ctx context.Context, st *Status, rel tuf.Release, su
 	}
 	return u.replace(ctx, t, c.Path, c.Program, rel.Version.String())
 }
+
+// StaleTargets is how close the expiry of the targets in use may come before a check reports them stale (UP-15):
+// targets are signed for 90 days and renewed at least every 30, so targets that expire within 45 days are more than
+// 45 days old.
+const StaleTargets = 45 * 24 * time.Hour
 
 // packageDirs hold programs of package managers (and Flatpak, Snap, Nix, Guix), which never update in place; /usr/local
 // is the administrator's own.

@@ -439,6 +439,13 @@ func RoleOf(path string) (string, error) {
 	return "", fmt.Errorf("%w: %s is not <n>.root.json or <n>.targets.json", ErrLayout, base)
 }
 
+// Lifetimes of the online roles (spec/16 §2), the defaults of `symbolon-tuf publish`. The workflow tuf re-signs
+// every 6 hours, so a timestamp outlives three missed or late runs in a row (TestTimestampOutlivesCron).
+const (
+	SnapshotLifetime  = 7 * 24 * time.Hour
+	TimestampLifetime = 24 * time.Hour
+)
+
 // Publish writes the site: every root, the newest targets, a new snapshot and timestamp signed by online
 // (versions: the Unix time now, so they only grow), then verifies the site like a client would with the first
 // root as the shipped one.

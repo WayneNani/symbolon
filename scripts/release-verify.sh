@@ -7,8 +7,8 @@
 # rest must match: scripts/packages.sh compare) and the browser extension packages (needs node of
 # extension/.nvmrc). It pulls the server image by the digest that SHA256SUMS covers and checks its content against
 # the local build (scripts/image-verify.sh: platforms, base layers, file system, binaries, link pages,
-# configuration). SHA256SUMS must list exactly the expected assets. Only if everything matches it prints the command for the offline signature with the
-# hardware key.
+# configuration). SHA256SUMS must list exactly the expected assets. Only if everything matches it prints the
+# command for the offline signature with the hardware key.
 #
 # Usage: scripts/release-verify.sh <tag>      (clean checkout of exactly that tag; needs gh, cosign, sha256sum,
 #                                              podman, jq, GNU tar, ar, go; PODMAN overrides the podman command,
@@ -128,9 +128,9 @@ fi
 
 image="$(cat "$dir/assets/symbolon-server-image.txt")"
 case "$image" in
-  ghcr.io/*/symbolon-server@sha256:*) ;;
+  "ghcr.io/${repo,,}/symbolon-server@sha256:"*) ;;
   *)
-    echo "MISMATCH: symbolon-server-image.txt is not the GHCR server image by digest: $image" >&2
+    echo "MISMATCH: symbolon-server-image.txt is not ghcr.io/${repo,,}/symbolon-server by digest: $image" >&2
     fail=1
     ;;
 esac

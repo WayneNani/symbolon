@@ -445,7 +445,9 @@ the request hash. The attacker is the server plus the designated malicious respo
 | R1 | reachability of a release to the honest responder | reachable |
 
 Not modelled: uniqueness of the request in the log (AR-7, tested in `core/logs` and the harness), several waiting
-periods and the persisted first sight, the high-water mark that keeps a veto once seen (FR-2).
+periods and the persisted first sight, the high-water mark that keeps a veto once seen (FR-2), several setups of
+one responder over time and the binding of a request to its setup (15 BG-3 entry time, BG-4 record kept until
+expiry; tested in `core/access`, `core/sync` and the harness, `TestAttack_BG_RevivedRequest`).
 
 ## M12 — email confirmation of share and request links (`m12-mail-confirmation.pv`)
 

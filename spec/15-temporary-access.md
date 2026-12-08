@@ -130,17 +130,24 @@ vault-log types (03 §5):
   vault (03 §5 state, admin views).
 - BG-2 (veto, end): `end-breakglass` names a responder with an active setup and ends it. It is the **veto**: no
   honest admin client releases for a setup that ended, and a request filed under an ended setup never becomes valid
-  again, also if the same responder is designated anew (BG-4: the request is bound to the position of the setup the
-  client saw first). A setup ends by itself when the responder becomes a principal (the release, or any grant); the
+  again, also if the same responder is designated anew: the request is bound to the setup in force at its `time`
+  (BG-3), and a client that saw it first keeps the position of that setup until the request expires (BG-4). A setup ends by itself when the responder becomes a principal (the release, or any grant); the
   responder needs a new `breakglass` entry for a further emergency. A fork of the vault log cannot undo a veto: a
   branch on which a setup that the client's branch ended is active again does not resolve the fork (03 FR-8 (iv)).
 - BG-3 (request): the responder files an access request with `mode = breakglass` and the role of its setup (AR-2).
   It cannot read the vault log, so the request names only the vault; an admin's client checks it against the setup
-  active at its validated head (AR-3 and: an active setup for the requester whose role equals the request's).
+  active at its validated head (AR-3 and: an active setup for the requester whose role equals the request's and
+  whose entry `time` is at most the request's `time`). A request filed before the entry of the active setup belongs
+  to an earlier setup or to none: it has no setup (BG-2), also when an earlier setup of the responder ended and an
+  admin designated it anew. This compares the responder's clock with the clock of the admin who made the setup; a
+  responder whose clock is behind files again later (the setup precedes an emergency by far in practice).
 - BG-4 (first sight): the first time an admin's client validates a break-glass request (BG-3), it records `seen =
   own clock` together with the `request_hash`, the vault, the responder and the seq of the setup entry in force, in
   its client state (07 §2 `breakglass`), persisted before anything is shown. A record is never moved earlier, never
-  reset by server data and dropped only once the request is granted, expired or its setup ended.
+  reset by server data and dropped only once the request expired by the own clock. While the setup it names is not
+  the responder's active setup (ended by a veto or by a grant), the request has no setup on this client, also under
+  a later setup of the same responder (BG-2): a record is not replaced, so the binding outlives the setup even if
+  entry times are off.
 - BG-5 (release): an admin's client releases only when **all** of the following hold: its own clock is at or after
   `seen + wait` and before the request's `expiry`; it has just synced the vault log onto its copy (rollback and fork
   checks against the high-water mark, FR-2) and the setup recorded at first sight is still the active setup of the

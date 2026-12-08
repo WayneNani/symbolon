@@ -126,6 +126,9 @@ func TestOrgLogForkThreshold(t *testing.T) {
 	})
 	a, ctx, org := f.a, f.w.ctx, f.org.Org
 	id := orgID(org)
+	a.withFaults(failOn("PutOrgProposal"))
+	want(t, qerr(a.e.ResolveLogFork(ctx, a.d, id, yesFork)), errBoom) // the relay refuses the proposal
+	a.reopen()
 	q, err := a.e.ResolveLogFork(ctx, a.d, id, func(fk sync.LogFork) bool {
 		return fk.Threshold == 2 && fk.Carry.Threshold == 2
 	})

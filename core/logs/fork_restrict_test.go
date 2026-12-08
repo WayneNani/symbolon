@@ -243,8 +243,14 @@ func TestOrgForkThreshold(t *testing.T) {
 		ok0(t, err)
 		return o
 	}
+	dave := w.accts["dave"].id
 	o := resolve(func() {
 		w.entries = append(w.entries, w.quorum(TypeSetRole, OrgSetRoleBody{Member: bob, Role: OrgOwner}, 8, "bob"))
+		// Signed by A's threshold of admins and by more: not below it.
+		w.entries = append(w.entries, w.quorum(TypeSetRole, OrgSetRoleBody{Member: dave, Role: OrgAdmin}, 9, "alice",
+			"bob"))
+		w.entries = append(w.entries, w.quorum(TypeSetRole, OrgSetRoleBody{Member: dave, Role: OrgMember}, 10,
+			"alice", "bob", "dave"))
 	})
 	fk, _, err := o.Fork(a)
 	ok0(t, err)

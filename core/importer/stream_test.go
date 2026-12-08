@@ -266,6 +266,12 @@ func TestKDFValid(t *testing.T) {
 		{"pbkdf2 at the hard limit", pbkdf2, true},
 		{"pbkdf2 iterations", with(pbkdf2, func(c *KDF) { c.Iterations++ }), false},
 		{"pbkdf2 memory", with(pbkdf2, func(c *KDF) { c.Memory = 1 }), false},
+		{"aes below the limit", KDF{Kind: kdfAES, Iterations: 1}, true},
+		{"aes memory and rounds", with(aes, func(c *KDF) { c.Memory, c.Iterations = 1, c.Iterations+1 }), false},
+		{"aes memory and parallelism", with(aes, func(c *KDF) { c.Memory, c.Parallelism = 1, 1 }), false},
+		{"pbkdf2 below the limit", KDF{Kind: kdfPBKDF2, Iterations: 1}, true},
+		{"pbkdf2 memory and iterations", with(pbkdf2, func(c *KDF) { c.Memory, c.Iterations = 1, c.Iterations+1 }), false},
+		{"argon memory and iterations", with(argon, func(c *KDF) { c.Memory++; c.Iterations++ }), false},
 		{"unknown", KDF{Kind: "scrypt"}, false},
 		{"empty", KDF{}, false},
 	}

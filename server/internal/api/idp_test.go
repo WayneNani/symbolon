@@ -247,6 +247,65 @@ func (c *client) withMethod(method string) *client {
 	return &n
 }
 
+// TestIdPGroupRace (spec/24 IP-10, IP-14, IP-19; migration 00027): PresentIdPAssertion verifies the token against
+// the mirror it read and records the login in a second transaction. An owner who restricts the policy to a group in
+// between (the offboarding step of IP-19) makes the record fail: a token without the group is never recorded under a
+// mirror that requires it. The hook runs the owner's SetOrgIdP exactly in that window (s.now() is called between the
+// two transactions).
+func TestIdPGroupRace(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, reader := e.signUp("owner"), e.signUp("reader")
+	org := randID()
+	must(owner.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: org[:]})))
+	g, _ := appendEntry(0, nil)
+	must(owner.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g})))
+	if _, err := e.db.Admin.Exec(ctx, "insert into app.org_members (org_id, account_id, role) values ($1, $2, 'member')",
+		org, reader.account); err != nil {
+		t.Fatal(err)
+	}
+	vault := randID()
+	must(owner.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
+	vg, _ := appendEntry(0, nil)
+	must(owner.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: vg})))
+	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:],
+		AccountId: reader.account[:], Role: "read"})))
+	must(owner.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]})))
+	noGroup := &symbolonv1.OrgIdP{Issuer: testIssuer, ClientId: testClient, MaxAge: 3600}
+	must(owner.idp.SetOrgIdP(ctx, req(&symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: noGroup, PolicySeq: 3})))
+	must(owner.present(org, owner.tokenFor("o", nil)))
+
+	// The member was removed from the IdP group: its token carries none. The owner restricts the policy to the
+	// group while the member's presentation is between its two transactions.
+	tok := reader.tokenFor("r", map[string]any{"groups": nil})
+	withGroup := &symbolonv1.OrgIdP{Issuer: testIssuer, ClientId: testClient, MaxAge: 3600, Group: "team"}
+	real := e.now
+	fired, calls := false, 0
+	e.now = func() time.Time {
+		calls++ // 1: the client signs the proof, 2: the auth middleware, 3: PresentIdPAssertion after reading the mirror
+		if calls == 3 && !fired {
+			fired = true
+			must(owner.idp.SetOrgIdP(ctx, req(&symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: withGroup, PolicySeq: 4})))
+		}
+		return real()
+	}
+	_, err := reader.present(org, tok)
+	e.now = real
+	if !fired {
+		t.Fatal("hook did not run")
+	}
+	expect(t, "token verified against the mirror without the group", err, connect.CodeNotFound)
+	view := must(reader.idp.GetOrgIdP(ctx, req(&symbolonv1.GetOrgIdPRequest{OrgId: org[:]})))
+	if view.Msg.GetIdp().GetGroup() != "team" || view.Msg.GetValidUntil() != nil {
+		t.Fatalf("login recorded under the new mirror: %v", view.Msg)
+	}
+	_, err = reader.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))
+	expect(t, "vault log without a login", err, connect.CodePermissionDenied)
+	// The same token presented now (the mirror with the group) is refused by the verification.
+	_, err = reader.present(org, reader.tokenFor("r", map[string]any{"groups": nil}))
+	expect(t, "token without the group", err, connect.CodePermissionDenied)
+}
+
 // TestIdPGateErrors: a database failure in the gate refuses the request (fail closed), it never passes it.
 func TestIdPGateErrors(t *testing.T) {
 	e := newEnv(t)

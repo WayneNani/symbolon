@@ -231,8 +231,10 @@ func (s idpServer) PresentIdPAssertion(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("IdP assertion refused"))
 	}
 	from := min(c.IssuedAt, uint64(now.Unix())) //nolint:gosec // G115: after 1970
-	until, err := s.st.PutIdPLogin(ctx, id, org, store.IdPLogin{Issuer: m.Issuer, ClientID: m.ClientID,
-		Subject: subjectOf(m.Issuer, c.Subject), ValidUntil: time.Unix(int64(from)+int64(m.MaxAge), 0)}) //nolint:gosec // G115: Unix seconds
+	// The record names the mirror the token was verified against: the database refuses it if the mirror changed in
+	// between (an owner adding the group, IP-19), so a token is never recorded under values it was not checked for.
+	until, err := s.st.PutIdPLogin(ctx, id, org, store.IdPLogin{Mirror: m, Subject: subjectOf(m.Issuer, c.Subject),
+		ValidUntil: time.Unix(int64(from)+int64(m.MaxAge), 0)}) //nolint:gosec // G115: Unix seconds
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}

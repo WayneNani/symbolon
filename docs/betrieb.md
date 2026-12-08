@@ -758,6 +758,12 @@ symbolon-admin idp-clear <org-id>
 
 Die Discovery des IdP muss `S256` in `code_challenge_methods_supported` nennen; sonst lehnt die CLI ab. Der Server
 speichert je Gerät und Organisation nur das Ablaufdatum der Anmeldung und einen Hash des IdP-Subjekts (24 IP-16).
+Er speichert eine Anmeldung nur unter genau dem Spiegel (Issuer, Client-ID, `max_age`, Gruppe), gegen den er das
+Token geprüft hat; ändert ein Owner den Spiegel gleichzeitig, etwa um die Gruppe einzutragen, scheitert die Anmeldung
+und das Mitglied meldet sich neu an (24 IP-11). Ohne gültige Anmeldung hat ein Mitglied in der Organisation keine
+Rolle, auch nicht für Zugriffsanfragen an ihre verknüpften Tresore und nicht beim Hinzufügen von Org-Mitgliedern zu
+eigenen Tresoren (24 IP-14). Migration 00027 gibt der Funktion für die Anmeldung eine neue Signatur: Zwischen
+`symbolon-admin migrate` und dem Neustart des Servers scheitern neue IdP-Anmeldungen; bestehende gelten weiter.
 Verzeichnis-Vorschläge (`org directory`) laufen nur im Client des Admins; der Server ist daran nicht beteiligt.
 
 ### 7. Prüfen

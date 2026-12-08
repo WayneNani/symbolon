@@ -20,7 +20,7 @@ var testMirror = store.OrgIdP{Issuer: "https://idp.example.org/realms/team", Cli
 	Group: "team", PolicySeq: 4}
 
 func (w *world) login(m *member, org store.ID, sub byte) (time.Time, error) {
-	return w.st.PutIdPLogin(w.ctx, m.dev(), org, store.IdPLogin{Issuer: testMirror.Issuer, ClientID: testMirror.ClientID,
+	return w.st.PutIdPLogin(w.ctx, m.dev(), org, store.IdPLogin{Mirror: testMirror,
 		Subject: append(make([]byte, 31), sub), ValidUntil: time.Now().Add(2 * time.Hour)})
 }
 
@@ -120,19 +120,23 @@ func TestIdPGate(t *testing.T) {
 	is(t, "gated admin resets", w.st.ResetIdPSubject(w.ctx, alice.dev(), org, bob.id), store.ErrForbidden)
 
 	// Logins: device sessions of admitted members, for the mirror's issuer and client id.
-	_, err = w.st.PutIdPLogin(w.ctx, bob.full, org, store.IdPLogin{Issuer: testMirror.Issuer,
-		ClientID: testMirror.ClientID, Subject: make([]byte, 32), ValidUntil: time.Now().Add(time.Hour)})
+	_, err = w.st.PutIdPLogin(w.ctx, bob.full, org, store.IdPLogin{Mirror: testMirror, Subject: make([]byte, 32),
+		ValidUntil: time.Now().Add(time.Hour)})
 	is(t, "login without authority", err, store.ErrForbidden)
 	_, err = w.login(carol, org, 1)
 	is(t, "invited logs in", err, store.ErrForbidden)
-	_, err = w.st.PutIdPLogin(w.ctx, bob.dev(), org, store.IdPLogin{Issuer: "https://other.example.org",
-		ClientID: testMirror.ClientID, Subject: make([]byte, 32), ValidUntil: time.Now().Add(time.Hour)})
+	otherIssuer := testMirror
+	otherIssuer.Issuer = "https://other.example.org"
+	_, err = w.st.PutIdPLogin(w.ctx, bob.dev(), org, store.IdPLogin{Mirror: otherIssuer, Subject: make([]byte, 32),
+		ValidUntil: time.Now().Add(time.Hour)})
 	is(t, "login for another issuer", err, store.ErrNotFound)
-	_, err = w.st.PutIdPLogin(w.ctx, bob.dev(), org, store.IdPLogin{Issuer: testMirror.Issuer,
-		ClientID: "other", Subject: make([]byte, 32), ValidUntil: time.Now().Add(time.Hour)})
+	otherClient := testMirror
+	otherClient.ClientID = "other"
+	_, err = w.st.PutIdPLogin(w.ctx, bob.dev(), org, store.IdPLogin{Mirror: otherClient, Subject: make([]byte, 32),
+		ValidUntil: time.Now().Add(time.Hour)})
 	is(t, "login for another client", err, store.ErrNotFound)
-	_, err = w.st.PutIdPLogin(w.ctx, bob.dev(), org, store.IdPLogin{Issuer: testMirror.Issuer,
-		ClientID: testMirror.ClientID, Subject: make([]byte, 32), ValidUntil: time.Now().Add(-time.Minute)})
+	_, err = w.st.PutIdPLogin(w.ctx, bob.dev(), org, store.IdPLogin{Mirror: testMirror, Subject: make([]byte, 32),
+		ValidUntil: time.Now().Add(-time.Minute)})
 	is(t, "expired login", err, store.ErrIdPRefused)
 	until, err := w.login(bob, org, 1)
 	if err != nil || until.After(time.Now().Add(time.Hour+time.Minute)) || until.Before(time.Now().Add(59*time.Minute)) {
@@ -208,8 +212,8 @@ func TestIdPGate(t *testing.T) {
 		t.Fatal("a changed mirror kept logins or dropped subjects")
 	}
 	is(t, "admin set while gated", w.st.SetOrgIdP(w.ctx, alice.dev(), org, testMirror), store.ErrForbidden)
-	_, err = w.st.PutIdPLogin(w.ctx, alice.dev(), org, store.IdPLogin{Issuer: testMirror.Issuer,
-		ClientID: testMirror.ClientID, Subject: append(make([]byte, 31), 9), ValidUntil: time.Now().Add(time.Hour)})
+	_, err = w.st.PutIdPLogin(w.ctx, alice.dev(), org, store.IdPLogin{Mirror: longer,
+		Subject: append(make([]byte, 31), 9), ValidUntil: time.Now().Add(time.Hour)})
 	is(t, "admin logs in again", err, nil)
 	moved := longer
 	moved.Issuer = "https://idp2.example.org"
@@ -219,10 +223,10 @@ func TestIdPGate(t *testing.T) {
 	}
 
 	// Leaving the org ends logins and the binding; clearing needs a login.
-	_, err = w.st.PutIdPLogin(w.ctx, alice.dev(), org, store.IdPLogin{Issuer: moved.Issuer, ClientID: moved.ClientID,
+	_, err = w.st.PutIdPLogin(w.ctx, alice.dev(), org, store.IdPLogin{Mirror: moved,
 		Subject: make([]byte, 32), ValidUntil: time.Now().Add(time.Hour)})
 	is(t, "admin logs in at the new issuer", err, nil)
-	_, err = w.st.PutIdPLogin(w.ctx, bob.dev(), org, store.IdPLogin{Issuer: moved.Issuer, ClientID: moved.ClientID,
+	_, err = w.st.PutIdPLogin(w.ctx, bob.dev(), org, store.IdPLogin{Mirror: moved,
 		Subject: make([]byte, 32), ValidUntil: time.Now().Add(time.Hour)})
 	is(t, "bob logs in at the new issuer", err, nil)
 	is(t, "bob leaves", w.st.SetOrgMember(w.ctx, alice.dev(), org, bob.id, ""), nil)
@@ -336,5 +340,160 @@ func TestIdPStoreFailures(t *testing.T) {
 		_, _, err := w.st.IdPGate(w.ctx, bob.dev(), org, v)
 		restore()
 		fails(t, "gate with "+c.table+" broken", err)
+	}
+}
+
+// TestIdPOrgRoleGate (spec/24 IP-14, migration 00027): a gated member has no role in the org in the definer
+// functions that ask whether two accounts share an org: it files no access request for a vault of an admin it shares
+// only the gated org with, nor for a vault linked to the gated org through another org; it neither reads nor
+// withdraws its own requests for a linked vault; and it adds no account it shares only the gated org with to a
+// vault. Members of an org without a mirror, and accounts outside the gated org, are not affected.
+func TestIdPOrgRoleGate(t *testing.T) {
+	w := newWorld(t)
+	alice, bob, carol, dave := w.signUp("alice"), w.signUp("bob"), w.signUp("carol"), w.signUp("dave")
+	org := w.org(alice, map[*member]string{bob: "member", carol: "member"})
+	w.org(alice, map[*member]string{bob: "member", dave: "member"}) // an org without a mirror
+	v := w.shareVault(alice, nil, "")
+	is(t, "link", w.st.LinkVaultOrg(w.ctx, alice.dev(), v, org), nil)
+	is(t, "set", w.st.SetOrgIdP(w.ctx, alice.dev(), org, testMirror), nil)
+	_, err := w.login(alice, org, 1)
+	is(t, "alice logs in", err, nil)
+	later := time.Now().Add(time.Hour)
+	expire := func(m *member) {
+		w.exec("update app.idp_logins set valid_until = now() - interval '1 second' where account_id = $1", m.id)
+	}
+
+	// bob shares the gated org and the open one with alice: no login, no request (through either org).
+	is(t, "gated member requests", w.st.PutAccessRequest(w.ctx, bob.dev(), v, rid(), []byte{1}, later), store.ErrForbidden)
+	// carol shares only the gated org with alice.
+	is(t, "gated member requests (one org)", w.st.PutAccessRequest(w.ctx, carol.dev(), v, rid(), []byte{1}, later),
+		store.ErrForbidden)
+	// dave is no member of the gated org; the open org admits its request.
+	is(t, "member of another org requests", w.st.PutAccessRequest(w.ctx, dave.dev(), v, rid(), []byte{1}, later), nil)
+
+	// After a login the request goes in; once the login ran out the requester neither reads nor withdraws it.
+	_, err = w.login(bob, org, 2)
+	is(t, "bob logs in", err, nil)
+	r := rid()
+	is(t, "logged-in member requests", w.st.PutAccessRequest(w.ctx, bob.dev(), v, r, []byte{1}, later), nil)
+	own, err := w.st.ListOwnAccessRequests(w.ctx, bob.dev())
+	if err != nil || len(own) != 1 || own[0].ID != r {
+		t.Fatalf("own %+v %v", own, err)
+	}
+	expire(bob)
+	own, err = w.st.ListOwnAccessRequests(w.ctx, bob.dev())
+	if err != nil || len(own) != 0 {
+		t.Fatalf("gated requester lists %+v %v", own, err)
+	}
+	is(t, "gated requester withdraws", w.st.DeleteAccessRequest(w.ctx, bob.dev(), v, r), store.ErrNotFound)
+	list, err := w.st.ListAccessRequests(w.ctx, alice.dev(), v)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("admin list %+v %v", list, err)
+	}
+	// A request for an unlinked vault is not gated (IP-20 a); the requester still needs an open org it shares.
+	u := w.shareVault(alice, nil, "")
+	is(t, "unlinked vault through the open org", w.st.PutAccessRequest(w.ctx, bob.dev(), u, rid(), []byte{1}, later), nil)
+	is(t, "unlinked vault through the gated org", w.st.PutAccessRequest(w.ctx, carol.dev(), u, rid(), []byte{1}, later),
+		store.ErrForbidden)
+
+	// Vault membership: alice, gated in org, adds only accounts she shares an open org with.
+	expire(alice)
+	is(t, "gated admin adds a co-member of the gated org", w.st.SetVaultMember(w.ctx, alice.dev(), u, carol.id, "read"),
+		store.ErrForbidden)
+	is(t, "gated admin adds a co-member of the open org", w.st.SetVaultMember(w.ctx, alice.dev(), u, dave.id, "read"), nil)
+	_, err = w.login(alice, org, 1)
+	is(t, "alice logs in again", err, nil)
+	is(t, "logged-in admin adds", w.st.SetVaultMember(w.ctx, alice.dev(), u, carol.id, "read"), nil)
+}
+
+// TestIdPLoginLocksMirror (spec/24 IP-10, IP-14, migration 00027): a login is recorded only under the mirror the
+// token was verified against. An owner's change of the mirror that is in flight while the login is recorded either
+// waits for it (and then ends it) or makes it wait and fails it; a login verified against other values is refused.
+func TestIdPLoginLocksMirror(t *testing.T) {
+	w := newWorld(t)
+	alice, bob := w.signUp("alice"), w.signUp("bob")
+	org := w.org(alice, map[*member]string{bob: "member"})
+	is(t, "set", w.st.SetOrgIdP(w.ctx, alice.dev(), org, testMirror), nil)
+	_, err := w.login(alice, org, 1)
+	is(t, "alice logs in", err, nil)
+
+	// Every value of the mirror counts, the policy position does not.
+	for name, change := range map[string]func(*store.OrgIdP){
+		"issuer":  func(m *store.OrgIdP) { m.Issuer = "https://other.example.org" },
+		"client":  func(m *store.OrgIdP) { m.ClientID = "other" },
+		"max_age": func(m *store.OrgIdP) { m.MaxAge = 7200 },
+		"group":   func(m *store.OrgIdP) { m.Group = "" },
+	} {
+		m := testMirror
+		change(&m)
+		_, err := w.st.PutIdPLogin(w.ctx, bob.dev(), org, store.IdPLogin{Mirror: m, Subject: make([]byte, 32),
+			ValidUntil: time.Now().Add(time.Hour)})
+		is(t, "login verified against another "+name, err, store.ErrNotFound)
+	}
+	m := testMirror
+	m.PolicySeq = 99
+	_, err = w.st.PutIdPLogin(w.ctx, bob.dev(), org, store.IdPLogin{Mirror: m, Subject: make([]byte, 32),
+		ValidUntil: time.Now().Add(time.Hour)})
+	is(t, "login with another policy position", err, nil)
+	w.exec("delete from app.idp_logins where account_id = $1", bob.id)
+	w.exec("delete from app.idp_subjects where account_id = $1", bob.id)
+
+	// alice adds a group in a transaction that has not committed yet; bob's login, verified against the mirror
+	// without it, waits for the mirror's row and is then refused.
+	conn, err := pgx.Connect(w.ctx, w.db.AppURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(w.ctx) }()
+	tx, err := conn.Begin(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	if _, err := tx.Exec(w.ctx, `select set_config('app.account_id', $1, true), set_config('app.privileges', $2, true),
+		set_config('app.authority_id', $3, true)`, uuidText(alice.id), strings.Join(store.AllPrivileges, ","),
+		uuidText(alice.authority)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(w.ctx, "select app.set_org_idp($1, $2, $3, $4, 'other-team', $5)", org, testMirror.Issuer,
+		testMirror.ClientID, testMirror.MaxAge, testMirror.PolicySeq+1); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	if err := conn.QueryRow(w.ctx, "select pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.login(bob, org, 2)
+		done <- err
+	}()
+	waited := false
+	for range 1000 {
+		var n int
+		if err := w.db.Admin.QueryRow(w.ctx, "select count(*) from pg_stat_activity where wait_event_type = 'Lock' "+
+			"and $1 = any (pg_blocking_pids(pid))", pid).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			waited = true
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("the login did not wait for the mirror change: %v", err)
+		default:
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !waited {
+		t.Fatal("the login never waited")
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	is(t, "login verified against the old mirror", <-done, store.ErrNotFound)
+	if w.count("select count(*) from app.idp_logins where account_id = $1", bob.id) != 0 {
+		t.Fatal("a login verified against the old mirror was recorded under the new one")
 	}
 }

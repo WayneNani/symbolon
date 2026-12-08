@@ -135,21 +135,22 @@ func (s *Store) LinkVaultOrg(ctx context.Context, id Identity, vault, org ID) er
 	})
 }
 
-// IdPLogin is a verified login to record (IP-11, IP-12): for the mirror's issuer and client id, the subject hash
-// and the expiry the API computed.
+// IdPLogin is a verified login to record (IP-11, IP-12): the mirror the token was verified against, the subject
+// hash and the expiry the API computed.
 type IdPLogin struct {
-	Issuer, ClientID string
-	Subject          []byte
-	ValidUntil       time.Time
+	Mirror     OrgIdP
+	Subject    []byte
+	ValidUntil time.Time
 }
 
 // PutIdPLogin records a verified login of the session's device authority and returns the stored expiry
-// (ErrIdPRefused for another bound subject or an expired login, ErrNotFound when the mirror changed).
+// (ErrIdPRefused for another bound subject or an expired login, ErrNotFound when the mirror's issuer, client id,
+// max_age or group differ from those of l.Mirror: it changed since the token was verified, migration 00027).
 func (s *Store) PutIdPLogin(ctx context.Context, id Identity, org ID, l IdPLogin) (time.Time, error) {
 	var until time.Time
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.put_idp_login($1, $2, $3, $4, $5)", uid(org), l.Issuer, l.ClientID,
-			l.Subject, l.ValidUntil).Scan(&until)
+		return tx.QueryRow(ctx, "select app.put_idp_login($1, $2, $3, $4, $5, $6, $7)", uid(org), l.Mirror.Issuer,
+			l.Mirror.ClientID, l.Mirror.MaxAge, l.Mirror.Group, l.Subject, l.ValidUntil).Scan(&until)
 	})
 	return until, err
 }

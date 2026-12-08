@@ -102,6 +102,8 @@ request_hash  = H(LABEL("access-request-id") ‖ CBOR(AccessRequest))
   16 KiB; the server keeps a request until it is deleted or one day after the expiry the requester named (capped at
   8 days from storing). Only an account that shares an org with an admin of the vault (server-side mirror) may store
   a request for it; only the vault's mirror admins list and delete them, and the requester lists and deletes its own.
+  The IdP gate (24 IP-14) applies to the requester: an org whose gate refuses its session does not count as shared,
+  and for a vault linked to such an org it stores, lists and deletes no request (migration 00027).
 - AR-9 (what the server cannot do): forge a request or change its vault, role, expiry, reason or mode (signature);
   pass off a request under another member's name (AR-3: the membership's genesis kid); forge an approval (the grant
   is a vault-log entry signed by a vault admin, VL-3); replay a request into a second grant (AR-7). It can drop,

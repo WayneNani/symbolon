@@ -196,7 +196,7 @@ icons in the CLI (none) and, for now, in the browser extension and the mobile ap
   of `ResponseBlock` the encoding can reach; status `200` also when no host has an icon.
 - IC-30 (no identity, no logs): the service never logs a host, a client address, a request body or a header value.
   It logs its configuration at start, errors of its own listener, and once an hour aggregate counters (requests,
-  fetches, fetches given up at the budget, cache hits, refusals by reason). Rate-limit buckets are the only per-address state and stay in memory.
+  fetches, fetches that never started within the budget, cache hits, refusals by reason). Rate-limit buckets are the only per-address state and stay in memory.
 - IC-31 (configuration): listen address, trusted proxies, and for tests only a switch that admits private addresses
   (`SYMBOLON_ICONS_ALLOW_PRIVATE`, refused unless the listen address is a loopback address). TLS is terminated by
   the reverse proxy in front of it (docs/betrieb.md).

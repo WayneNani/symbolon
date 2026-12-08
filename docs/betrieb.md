@@ -589,7 +589,7 @@ Was der Dienst tut und lässt:
   Anfrage. Ein Abruf läuft nur, solange eine Anfrage auf ihn wartet: Ist das Zeitbudget aller wartenden Anfragen
   um, bricht der Dienst ihn ab und speichert nichts. Ein Client mit einer Wildcard-Domain, deren Hosts nie
   antworten, staut also keine Abrufe auf und belegt höchstens die Hälfte der Plätze. Der Stundenzähler `dropped`
-  zählt die so aufgegebenen Abrufe.
+  zählt die Abrufe, die deshalb gar nicht erst starten.
 - **Cache nur im Speicher:** Icon 7 Tage, „kein Icon“ 1 Tag, Fehler 1 Stunde, höchstens 10 000 Hosts. Ein Neustart
   leert ihn.
 - **Keine Logs mit Hosts oder Adressen:** Der Dienst schreibt beim Start seine Einstellungen, eigene Fehler ohne

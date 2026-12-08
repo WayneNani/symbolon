@@ -23,8 +23,8 @@ const (
 	rateBurst     = 10
 )
 
-// Stats are the aggregate counters the command logs (IC-30): no host, no address. Dropped counts fetches given up
-// because every request waiting for them reached its budget (IC-25).
+// Stats are the aggregate counters the command logs (IC-30): no host, no address. Dropped counts fetches that never
+// started because every request waiting for them reached its budget first (IC-25).
 type Stats struct {
 	Requests, Refused, Limited, Busy, Fetches, Dropped, Hits, Icons atomic.Uint64
 }

@@ -164,7 +164,8 @@ func (x *device) printLogSwitches(id logs.LogID) {
 	}
 }
 
-// printLogFork shows both entries at the fork point with their signers, the heads and the changed rights (FR-8).
+// printLogFork shows both entries at the fork point with their signers, every entry of the device's branch that
+// the server's branch lacks, the heads and the changed rights and restrictions (FR-8).
 func (x *device) printLogFork(f sync.LogFork, name string) {
 	out := x.e.stdout
 	fmt.Fprintf(out, "SECURITY: the log of %s %s forked at entry %d (03 FR-6).\n", f.Log.Kind, name, f.Seq)
@@ -176,11 +177,69 @@ func (x *device) printLogFork(f sync.LogFork, name string) {
 	}
 	fmt.Fprintf(out, "  heads: this device %d %s, the server %d %s\n", f.OwnHead.Seq, f.OwnHead.Hash.String()[:16],
 		f.ServedHead.Seq, f.ServedHead.Hash.String()[:16])
+	fmt.Fprintf(out, "  entries only on this device's branch (%d):\n", len(f.Abandoned))
+	for _, en := range f.Abandoned {
+		fmt.Fprintf(out, "    %d %-14s signed by %s\n", en.Seq, en.Type, x.entrySigners(en))
+	}
 	for _, id := range f.Reduced {
 		fmt.Fprintf(out, "  this device's branch reduced the rights of %s\n", x.accountName(id))
 	}
+	for _, id := range f.Ended {
+		fmt.Fprintf(out, "  this device's branch ended the break-glass setup of %s\n", x.accountName(id))
+	}
+	if f.Threshold > 0 {
+		fmt.Fprintf(out, "  this device's branch raised the quorum threshold to %d\n", f.Threshold)
+	}
+	for _, en := range f.Underquorum {
+		fmt.Fprintf(out, "  the server's branch: entry %d %s is signed by %s, fewer owners or admins than %d\n",
+			en.Seq, en.Type, x.entrySigners(en), f.Threshold)
+	}
+	if len(f.Policy) > 0 {
+		fmt.Fprintf(out, "  this device's branch tightened the org policy: %s\n", strings.Join(f.Policy, ", "))
+	}
+	for _, g := range f.Groups {
+		fmt.Fprintf(out, "  this device's branch removed from group %s: %s\n", shortID(g.Group), x.groupLoss(g))
+	}
 	for _, id := range f.OnlyOwn {
 		fmt.Fprintf(out, "  only this device's branch gave rights to %s\n", x.accountName(id))
+	}
+}
+
+// groupLoss names the members and managers removed from a group.
+func (x *device) groupLoss(g logs.GroupReduction) string {
+	var parts []string
+	for _, id := range g.Members {
+		parts = append(parts, x.accountName(id)+" (member)")
+	}
+	for _, id := range g.Managers {
+		parts = append(parts, x.accountName(id)+" (manager)")
+	}
+	return strings.Join(parts, ", ")
+}
+
+// printCarry shows what a resolution carries over to the server's branch (FR-7).
+func (x *device) printCarry(c logs.CarryOver) {
+	out := x.e.stdout
+	for _, r := range c.Roles {
+		role := r.Role
+		if role == "" {
+			role = "no role"
+		}
+		fmt.Fprintf(out, "  carried over to the server's branch: %s gets %s\n", x.accountName(r.Account), role)
+	}
+	for _, id := range c.Ended {
+		fmt.Fprintf(out, "  carried over to the server's branch: the break-glass setup of %s ends\n",
+			x.accountName(id))
+	}
+	for _, g := range c.Groups {
+		fmt.Fprintf(out, "  carried over to the server's branch: group %s keeps %d members and %d managers\n",
+			shortID(g.Group), len(g.Members), len(g.Managers))
+	}
+	if c.Threshold > 0 {
+		fmt.Fprintf(out, "  carried over to the server's branch: quorum threshold %d\n", c.Threshold)
+	}
+	if c.Policy != nil {
+		fmt.Fprintln(out, "  carried over to the server's branch: the tightened org policy")
 	}
 }
 
@@ -237,16 +296,11 @@ func (x *device) logForkResolve(ctx context.Context, id logs.LogID, name string)
 	if err := x.writable(); err != nil {
 		return err
 	}
+	var policy bool
 	q, err := x.eng.ResolveLogFork(ctx, x.d, id, func(f sync.LogFork) bool {
 		x.printLogFork(f, name)
-		for _, c := range f.Carry {
-			role := c.Role
-			if role == "" {
-				role = "no role"
-			}
-			fmt.Fprintf(x.e.stdout, "  carried over to the server's branch: %s gets %s\n", x.accountName(c.Account),
-				role)
-		}
+		x.printCarry(f.Carry)
+		policy = f.Carry.Policy != nil
 		return yes(x.e, "Keep the server's branch and abandon this device's branch from the fork on? The "+
 			"resolution is signed by this account and checked against this device's branch (03 FR-7, FR-8). [y/N] ")
 	})
@@ -261,7 +315,7 @@ func (x *device) logForkResolve(ctx context.Context, id logs.LogID, name string)
 		return x.explainLogFork(err)
 	}
 	if !q.Appended {
-		fmt.Fprintf(x.e.stdout, "Proposed the resolution (%s, %d of %d approvals); the reductions of this device's "+
+		fmt.Fprintf(x.e.stdout, "Proposed the resolution (%s, %d of %d approvals); the restrictions of this device's "+
 			"branch follow as separate changes. This device switches with 'symbolon %s fork %s accept' once they "+
 			"are appended.\n", shortID(q.Proposal), q.Approvals, q.Threshold, id.Kind, name)
 		return nil
@@ -269,5 +323,11 @@ func (x *device) logForkResolve(ctx context.Context, id logs.LogID, name string)
 	fmt.Fprintf(x.e.stdout, "Resolved the fork of %s %s: the server's branch carries the resolution, this device "+
 		"switched to it. Members on the abandoned branch run 'symbolon %s fork %s accept'.\n", id.Kind, name,
 		id.Kind, name)
-	return x.syncSwitched(ctx, id)
+	if err := x.syncSwitched(ctx, id); err != nil {
+		return err
+	}
+	if policy {
+		x.idpFollowup(ctx, id.ID) // the carried policy may add, change or remove idp (24 IP-15)
+	}
+	return nil
 }

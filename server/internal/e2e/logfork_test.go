@@ -64,7 +64,7 @@ func TestVaultForkEndToEnd(t *testing.T) {
 		t.Fatalf("accepted without a resolution: %v", err)
 	}
 	q, err := alice.e.ResolveLogFork(ctx, alice.d, id, func(fk sync.LogFork) bool {
-		return fk.Seq == f && len(fk.Carry) == 1 && fk.Carry[0].Role == string(logs.RoleWrite)
+		return fk.Seq == f && len(fk.Carry.Roles) == 1 && fk.Carry.Roles[0].Role == string(logs.RoleWrite)
 	})
 	ok(t, err)
 	if !q.Appended {

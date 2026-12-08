@@ -23,18 +23,27 @@ const ErrNoCopy Error = "sync: no copy of the log reaches the fork"
 
 // LogFork is what a client shows its user before a resolution of an org- or vault-log fork is accepted or made
 // (FR-6, FR-8, 05 §5.1): the log, the first differing seq, both entries there (Served is nil if the served log ends
-// before it), the heads of both branches, the accounts whose rights the own branch reduced, those that hold rights
-// only on the own branch, and the reductions a resolver carries over (FR-7).
+// before it), every entry of the own branch from there on (the server's branch lacks them all), the heads of both
+// branches, the accounts whose rights the own branch reduced, those that hold rights only on the own branch, the
+// own branch's restrictions that are not roles, and what a resolver carries over (FR-7).
 type LogFork struct {
 	Log        logs.LogID
 	Seq        uint64
 	Own        *logs.Entry
 	Served     *logs.Entry
+	Abandoned  []*logs.Entry // the own branch's entries from Seq on (Abandoned[0] is Own)
 	OwnHead    LogRef
 	ServedHead LogRef
 	Reduced    []ID
 	OnlyOwn    []ID
-	Carry      []logs.Carried
+	Ended      []ID                  // break-glass setups the own branch ended (vault logs, 15 BG-2)
+	Threshold  uint64                // the threshold the own branch raised to (org logs; 0: none)
+	Policy     []string              // policy keys the own branch tightened (org logs)
+	Groups     []logs.GroupReduction // members and managers the own branch removed from groups (org logs)
+	// Underquorum are the served branch's quorum entries signed by fewer owners or admins than the threshold the own
+	// branch raised to (org logs).
+	Underquorum []*logs.Entry
+	Carry       logs.CarryOver
 }
 
 // LogDrop records entries of an abandoned account branch (the own, or a pinned account's after FR-12) that a sync
@@ -52,7 +61,7 @@ type branchLog interface {
 	Fork(copied []*logs.Entry) (*logs.LogFork, bool, error)
 	Resolve(fk *logs.LogFork) (logs.Resolution, error)
 	CanResolve(fk *logs.LogFork, account ID) error
-	Carry(fk *logs.LogFork) []logs.Carried
+	Carry(fk *logs.LogFork) logs.CarryOver
 }
 
 // replayServed fetches an org or vault log from genesis and validates it (LV, VL or OL; an org log only against its
@@ -97,8 +106,10 @@ func (e *Engine) branch(ctx context.Context, w *ClientState, id logs.LogID) (bra
 		return nil, nil, LogFork{}, ErrInvalid
 	}
 	last, _ := b.Entry(b.Len() - 1) // a replayed log that differs from a copy holds its genesis
-	view := LogFork{Log: id, Seq: fk.Seq, Own: fk.Own[0], Served: fk.Served, OwnHead: copied[len(copied)-1].Ref(),
-		ServedHead: last.Ref(), Reduced: fk.Reduced, OnlyOwn: fk.OnlyOwn, Carry: b.Carry(fk)}
+	view := LogFork{Log: id, Seq: fk.Seq, Own: fk.Own[0], Served: fk.Served, Abandoned: fk.Own,
+		OwnHead: copied[len(copied)-1].Ref(), ServedHead: last.Ref(), Reduced: fk.Reduced, OnlyOwn: fk.OnlyOwn,
+		Ended: fk.Ended, Threshold: fk.Threshold, Policy: fk.Policy, Groups: fk.Groups, Underquorum: fk.Underquorum,
+		Carry: b.Carry(fk)}
 	return b, fk, view, nil
 }
 
@@ -165,8 +176,9 @@ func (e *Engine) resetVault(w *ClientState, vault ID) {
 // ResolveLogFork resolves a fork of an org or vault log on the device of an admin whose client stopped on the
 // abandoned branch (03 FR-7, 05 §5.1 steps 2–3): it keeps the branch the server serves, shows the fork and the
 // carry-over (confirm, ErrDeclined on no), appends a resolve-fork that abandons the copy's entry at the fork point,
-// the carry-over (vault: revoke or set-role; org: remove-member or set-role, in the quorum format where OL-6 needs
-// it) and, in a vault log, a rotate with envelopes for the kept branch's principals; then it accepts its own
+// the carry-over (vault: revoke or set-role, end-breakglass; org: remove-member or set-role, set-group,
+// set-threshold and set-policy, in the quorum format where OL-6 needs it) and, in a vault log, a rotate with
+// envelopes for the kept branch's principals; then it accepts its own
 // resolution (FR-8). Everything is checked against the copy before anything is uploaded; whether the own account
 // holds the rights on both branches is checked before the user is asked (logs.ErrFork, LogFork.CanResolve). An org whose threshold is above 1 gets a relay proposal for
 // the resolve-fork instead (13 QR-3; the outcome names it); the carry-over then follows as separate changes and the
@@ -218,8 +230,8 @@ func (s *staged) add(en *logs.Entry) *logs.Entry {
 }
 
 // resolveVault appends a vault-log resolution to the served branch v (FR-7): resolve-fork, the carry-over (a revoke
-// when the abandoned branch left the principal no role, else a set-role; the server-side membership follows) and a
-// rotate.
+// when the abandoned branch left the principal no role, else a set-role, the server-side membership follows; an
+// end-breakglass for every setup the abandoned branch ended) and a rotate.
 func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.Device, v *logs.VaultLog,
 	fk *logs.LogFork, identity *crypto.AuthorityKeys) error {
 	vault := v.Vault()
@@ -228,11 +240,15 @@ func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.De
 	s := &staged{scratch: scratch}
 	s.add(e.nextEntry(scratch, logs.TypeResolveFork, logs.ResolveForkBody{Abandoned: fk.Own[0].Ref()}, orgRef, identity))
 	var fs []Followup
-	for _, c := range v.Carry(fk) {
+	carry := v.Carry(fk)
+	for _, c := range carry.Roles {
 		typ, body := carryVault(c)
 		en := s.add(e.nextEntry(scratch, typ, body, orgRef, identity))
 		fs = append(fs, Followup{Log: vaultLog(vault), Entry: en.Ref(), Kind: FollowVaultMember, Target: c.Account,
 			Role: c.Role})
+	}
+	for _, r := range carry.Ended {
+		s.add(e.nextEntry(scratch, logs.TypeEndBreakGlass, logs.EndBreakGlassBody{Responder: r}, orgRef, identity))
 	}
 	tk, epoch := newTK(), scratch.LastEpoch()+1
 	refs, envs, err := e.rotateEnvelopes(scratch, identity, vault, epoch, tk)
@@ -272,20 +288,20 @@ func carryVault(c logs.Carried) (string, any) {
 	return logs.TypeSetRole, logs.VaultSetRoleBody{Principal: c.Account, Role: logs.Role(c.Role)}
 }
 
-// resolveOrg appends an org-log resolution to the served branch o (FR-7), or proposes its resolve-fork above
-// threshold 1.
+// resolveOrg appends an org-log resolution to the served branch o (FR-7), or proposes its resolve-fork when the
+// kept branch's threshold or the abandoned branch's (FR-8 (ii)) is above 1; the outcome then names the higher one.
 func (e *Engine) resolveOrg(ctx context.Context, w *ClientState, o *logs.OrgLog, fk *logs.LogFork,
 	identity *crypto.AuthorityKeys) (QuorumOutcome, error) {
 	body := logs.ResolveForkBody{Abandoned: fk.Own[0].Ref()}
-	if o.Threshold() > 1 {
-		return e.propose(ctx, o, orgChange{typ: logs.TypeResolveFork, body: body, quorum: true}, identity)
+	if need := max(o.Threshold(), fk.Quorum()); need > 1 {
+		out, err := e.propose(ctx, o, orgChange{typ: logs.TypeResolveFork, body: body, quorum: true}, identity)
+		out.Threshold = need
+		return out, err
 	}
 	org := o.ID().ID
 	scratch, _ := logs.ReplayOrg(org, resolver{e}, o.Entries()) // validated before
 	changes := []orgChange{{typ: logs.TypeResolveFork, body: body, quorum: true}}
-	for _, c := range o.Carry(fk) {
-		changes = append(changes, carryOrg(o, c))
-	}
+	changes = append(changes, carryOrg(o, o.Carry(fk))...)
 	s := &staged{scratch: scratch}
 	var fs []Followup
 	for _, c := range changes {
@@ -309,10 +325,26 @@ func (e *Engine) resolveOrg(ctx context.Context, w *ClientState, o *logs.OrgLog,
 	return QuorumOutcome{Appended: true, Approvals: 1, Threshold: 1}, nil
 }
 
-// carryOrg returns the org change that carries one reduction over (FR-7): remove-member when the abandoned branch
-// left the account no role (in the quorum format if it is an owner or admin on the kept branch, OL-6), else set-role
-// (always quorum).
-func carryOrg(o *logs.OrgLog, c logs.Carried) orgChange {
+// carryOrg returns the org changes that carry the abandoned branch's restrictions over at threshold 1 (FR-7): the
+// roles (carryRole), then a set-group per group and a set-policy (quorum format).
+func carryOrg(o *logs.OrgLog, carry logs.CarryOver) []orgChange {
+	var out []orgChange
+	for _, c := range carry.Roles {
+		out = append(out, carryRole(o, c))
+	}
+	for _, g := range carry.Groups {
+		out = append(out, groupChange(o, g))
+	}
+	if carry.Policy != nil {
+		out = append(out, orgChange{typ: logs.TypeSetPolicy, body: *carry.Policy, quorum: true})
+	}
+	return out // a raised threshold is never carried here: it makes the resolution a relay proposal (resolveOrg)
+}
+
+// carryRole returns the org change that carries one role reduction over (FR-7): remove-member when the abandoned
+// branch left the account no role (in the quorum format if it is an owner or admin on the kept branch, OL-6), else
+// set-role (always quorum).
+func carryRole(o *logs.OrgLog, c logs.Carried) orgChange {
 	if c.Role == "" {
 		r, _ := o.RoleAt(c.Account, o.Head()) // the head is usable
 		return orgChange{typ: logs.TypeRemoveMember, body: logs.RemoveMemberBody{Member: c.Account},

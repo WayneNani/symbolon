@@ -89,12 +89,12 @@ func TestVaultFork(t *testing.T) {
 	if res.Abandoned != a[3].Ref() || res.Resolve != resolved[4].Ref() {
 		t.Fatalf("resolution %+v", res)
 	}
-	if c := b.Carry(fk); len(c) != 0 {
+	if c := b.Carry(fk); !c.Empty() {
 		t.Fatalf("carry after the carry-over: %+v", c)
 	}
 	// Before the carry-over the resolver carries carol's removal over.
 	early := w.replayVault(resolved[:5])
-	if c := early.Carry(fk); len(c) != 1 || c[0].Account != id("carol") || c[0].Role != "" {
+	if c := early.Carry(fk).Roles; len(c) != 1 || c[0].Account != id("carol") || c[0].Role != "" {
 		t.Fatalf("carry %+v", c)
 	}
 	// No fork: the served branch holds the copy.
@@ -221,14 +221,14 @@ func TestVaultForkReducedAdmin(t *testing.T) {
 	}))
 	fk0, _, err := more.Fork(copied)
 	ok0(t, err)
-	if c := more.Carry(fk0); len(c) != 0 {
+	if c := more.Carry(fk0); !c.Empty() {
 		t.Fatalf("carry %+v", c)
 	}
 	_, err = more.Resolve(fk0)
 	ok0(t, err)
 	carried := w.replayVault(w.branch(func() { w.resolveBy(a[3], "alice") }))
 	fk, _, _ := carried.Fork(copied)
-	if c := carried.Carry(fk); len(c) != 1 || c[0].Account != bob || c[0].Role != string(RoleWrite) {
+	if c := carried.Carry(fk).Roles; len(c) != 1 || c[0].Account != bob || c[0].Role != string(RoleWrite) {
 		t.Fatalf("carry %+v", c)
 	}
 	// Before signing: alice may resolve; bob, an admin whose rights A reduced (iii), and carol, a writer (ii), not.
@@ -344,7 +344,7 @@ func forkOrg(t *testing.T) (*world, []*Entry) {
 }
 
 // TestOrgFork (FR-8 for org logs): A's threshold 2 needs two signers authorised on both branches; the removal of
-// carol is carried over at B's head; eve held a role only on A.
+// carol and the threshold are carried over at B's head; eve held a role only on A.
 func TestOrgFork(t *testing.T) {
 	w, a := forkOrg(t)
 	carol := w.accts["carol"].id
@@ -354,6 +354,7 @@ func TestOrgFork(t *testing.T) {
 			w.add(TypeAnchor, AnchorBody{}, "bob")
 			w.entries = append(w.entries, w.quorum(TypeResolveFork, ResolveForkBody{Abandoned: f.Ref()}, pid, names...))
 			w.add(TypeRemoveMember, RemoveMemberBody{Member: carol}, "alice")
+			w.entries = append(w.entries, w.quorum(TypeSetThreshold, SetThresholdBody{Threshold: 2}, pid+1, "alice"))
 		})
 	}
 	for name, c := range map[string]struct {
@@ -393,7 +394,7 @@ func TestOrgFork(t *testing.T) {
 	}))
 	ok0(t, err)
 	fk, _, _ := o.Fork(a)
-	if c := o.Carry(fk); len(c) != 1 || c[0].Account != carol || c[0].Role != "" {
+	if c := o.Carry(fk); len(c.Roles) != 1 || c.Roles[0].Account != carol || c.Roles[0].Role != "" || c.Threshold != 2 {
 		t.Fatalf("carry %+v", c)
 	}
 	// Before signing: an admin may resolve, carol (reduced by A) not.
@@ -554,7 +555,7 @@ func TestOrgForkSigners(t *testing.T) {
 	if !slices.Equal(fk.Reduced, []ID{bob}) {
 		t.Fatalf("reduced %v", fk.Reduced)
 	}
-	if c := o.Carry(fk); len(c) != 1 || c[0].Account != bob || c[0].Role != string(OrgMember) {
+	if c := o.Carry(fk).Roles; len(c) != 1 || c[0].Account != bob || c[0].Role != string(OrgMember) {
 		t.Fatalf("carry %+v", c)
 	}
 }

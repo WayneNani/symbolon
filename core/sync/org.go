@@ -658,14 +658,17 @@ func (e *Engine) orgChange(ctx context.Context, d *account.Device, org ID,
 // "manager" or "member" (follow-ups; managers may append to the org log).
 func (e *Engine) SetGroup(ctx context.Context, d *account.Device, org, group ID, members, managers []ID) error {
 	body := logs.SetGroupBody{Group: group, Members: sortedIDs(members), Managers: sortedIDs(managers)}
-	_, err := e.orgChange(ctx, d, org, func(o *logs.OrgLog) orgChange {
-		affected := body.Managers
-		if g, ok := o.Group(group); ok {
-			affected = sortedIDs(append(slices.Clone(g.Managers), body.Managers...))
-		}
-		return orgChange{typ: logs.TypeSetGroup, body: body, accounts: affected}
-	})
+	_, err := e.orgChange(ctx, d, org, func(o *logs.OrgLog) orgChange { return groupChange(o, body) })
 	return err
+}
+
+// groupChange returns the set-group change of body with its follow-ups: the managers before and after it.
+func groupChange(o *logs.OrgLog, body logs.SetGroupBody) orgChange {
+	affected := body.Managers
+	if g, ok := o.Group(body.Group); ok {
+		affected = sortedIDs(append(slices.Clone(g.Managers), body.Managers...))
+	}
+	return orgChange{typ: logs.TypeSetGroup, body: body, accounts: affected}
 }
 
 // sortedIDs returns a sorted copy without duplicates (never nil, so that the CBOR list is present).

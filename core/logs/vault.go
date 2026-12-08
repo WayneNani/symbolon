@@ -149,6 +149,7 @@ type VaultPrincipal struct {
 	Bundle    *crypto.Bundle // bundle of the latest grant
 	Until     uint64         // until of the latest grant (15 TG-1), 0 for a permanent grant
 	roles     history[Role]
+	untils    history[uint64] // until of each grant by seq (03 FR-8 compares it)
 }
 
 // RoleAt returns the principal's role in the state after entry s.
@@ -620,6 +621,7 @@ func (v *VaultLog) grant(e *Entry, o *OrgLog) error {
 	p.Principal = b.Principal
 	p.Bundle = b.Bundle.B
 	p.Until = b.Until
+	p.untils.set(e.Seq, b.Until)
 	p.roles.set(e.Seq, b.Role)
 	v.granted(e.Seq, id, b.Request)
 	return nil

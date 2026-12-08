@@ -167,7 +167,7 @@ func TestRule_FR_LogFork(t *testing.T) {
 	t.Run("honest", func(t *testing.T) {
 		x := newLogFork(t, nil)
 		q, err := x.bob.e.ResolveLogFork(x.f.n.ctx, x.bob.d, x.id, func(f sync.LogFork) bool {
-			return len(f.Carry) == 1 && f.Carry[0].Account == acctOf(x.mallory)
+			return len(f.Carry.Roles) == 1 && f.Carry.Roles[0].Account == acctOf(x.mallory)
 		})
 		noErr(t, err)
 		if !q.Appended {

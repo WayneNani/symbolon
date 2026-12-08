@@ -96,7 +96,7 @@ func TestVaultLogFork(t *testing.T) {
 	fk, err := a.e.LogForkOf(ctx, id)
 	ok(t, err)
 	if fk.Log != id || fk.Own.Type != logs.TypeRevoke || fk.Served.Type != logs.TypeRotate || len(fk.Reduced) != 1 ||
-		fk.Reduced[0] != acct(c) || len(fk.Carry) != 1 || fk.Carry[0].Role != "" || fk.OwnHead == fk.ServedHead {
+		fk.Reduced[0] != acct(c) || len(fk.Carry.Roles) != 1 || fk.Carry.Roles[0].Role != "" || fk.OwnHead == fk.ServedHead {
 		t.Fatalf("fork %+v", fk)
 	}
 	want(t, d.e.AcceptLogResolution(ctx, id, yesFork), logs.ErrFork)
@@ -314,7 +314,7 @@ func TestOrgLogFork(t *testing.T) {
 	id := orgID(org)
 	fk, err := a.e.LogForkOf(ctx, id)
 	ok(t, err)
-	if fk.Own.Type != logs.TypeRemoveMember || fk.Served.Type != logs.TypeAddMember || len(fk.Carry) != 1 {
+	if fk.Own.Type != logs.TypeRemoveMember || fk.Served.Type != logs.TypeAddMember || len(fk.Carry.Roles) != 1 {
 		t.Fatalf("fork %+v", fk)
 	}
 	q, err := a.e.ResolveLogFork(ctx, a.d, id, yesFork)
@@ -596,7 +596,7 @@ func TestVaultLogForkCarryRole(t *testing.T) {
 	f.w.restore(snap, all...)
 	ok(t, b.e.RotateVault(ctx, b.d, v))
 	_, err := a.e.ResolveLogFork(ctx, a.d, id, func(fk sync.LogFork) bool {
-		return len(fk.Carry) == 1 && fk.Carry[0].Role == string(logs.RoleWrite)
+		return len(fk.Carry.Roles) == 1 && fk.Carry.Roles[0].Role == string(logs.RoleWrite)
 	})
 	ok(t, err)
 	if r, _ := b.e.VaultLog(v).RoleAt(acct(c), b.e.VaultLog(v).Head()); r != logs.RoleAdmin {
@@ -700,7 +700,7 @@ func TestOrgLogForkRefused(t *testing.T) {
 	f.w.restore(snap, f.a, b, c)
 	ok(t, b.e.AnchorOrg(ctx, b.d, org))
 	_, err = f.a.e.ResolveLogFork(ctx, f.a.d, orgID(org), func(fk sync.LogFork) bool {
-		return len(fk.Carry) == 1 && fk.Carry[0].Role == string(logs.OrgMember)
+		return len(fk.Carry.Roles) == 1 && fk.Carry.Roles[0].Role == string(logs.OrgMember)
 	})
 	want(t, err, logs.ErrFork)
 
@@ -790,7 +790,7 @@ func TestOrgLogForkCarryRole(t *testing.T) {
 	f.w.restore(snap, a, b, d)
 	ok(t, d.e.AnchorOrg(ctx, d.d, org))
 	_, err = a.e.ResolveLogFork(ctx, a.d, orgID(org), func(fk sync.LogFork) bool {
-		return len(fk.Carry) == 1 && fk.Carry[0].Role == string(logs.OrgMember)
+		return len(fk.Carry.Roles) == 1 && fk.Carry.Roles[0].Role == string(logs.OrgMember)
 	})
 	ok(t, err)
 	o, err := d.e.SyncOrg(ctx, org)

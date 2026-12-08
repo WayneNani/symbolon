@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import space.symbolon.android.core.FieldView
 import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemSummary
+import space.symbolon.android.push.DistributorApp
 import space.symbolon.android.push.PushStatus
 
 /**
@@ -221,12 +222,20 @@ private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Benachrichtigungen: " + pushText(state.push), style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f))
-        if (state.push == PushStatus.OFF || state.push == PushStatus.NO_DISTRIBUTOR) {
-            TextButton(onClick = enablePush, enabled = !state.busy) { Text("Einschalten") }
-        } else {
-            TextButton(onClick = { vm.setPush(false) }, enabled = !state.busy) { Text("Ausschalten") }
+        Text("Benachrichtigungen: " + pushText(state.push) + (state.pushApp?.let { " · über " + appName(it) } ?: ""),
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        when (state.push) {
+            PushStatus.OFF, PushStatus.NO_DISTRIBUTOR ->
+                TextButton(onClick = enablePush, enabled = !state.busy) { Text("Einschalten") }
+            PushStatus.CHOOSE -> TextButton(onClick = vm::cancelPushChoice, enabled = !state.busy) { Text("Abbrechen") }
+            else -> TextButton(onClick = { vm.setPush(false) }, enabled = !state.busy) { Text("Ausschalten") }
+        }
+    }
+    if (state.push == PushStatus.CHOOSE) {
+        Text("Welche UnifiedPush-App soll die Benachrichtigungen zustellen? Sie erfährt, wann dieses Gerät eine " +
+            "bekommt, und kann sie zurückhalten.", style = MaterialTheme.typography.bodySmall)
+        state.pushChoices.forEach { app ->
+            TextButton(onClick = { vm.setPush(true, app.pkg) }, enabled = !state.busy) { Text(appName(app)) }
         }
     }
     OutlinedTextField(state.query, vm::search, label = { Text("Suchen") }, singleLine = true,
@@ -266,10 +275,14 @@ private fun VaultMenu(state: UiState, vm: AppViewModel) {
     }
 }
 
+/** A distributor app as the user sees it: its name and, since any app can pick any name, its package. */
+fun appName(app: DistributorApp): String = if (app.label == app.pkg) app.pkg else "${app.label} (${app.pkg})"
+
 /** The status of notifications (spec/17): they say only "there is something new", never what. */
 fun pushText(s: PushStatus): String = when (s) {
     PushStatus.OFF -> "aus"
     PushStatus.NO_DISTRIBUTOR -> "keine UnifiedPush-App (z. B. ntfy) installiert"
+    PushStatus.CHOOSE -> "UnifiedPush-App wählen"
     PushStatus.WAITING -> "warte auf die UnifiedPush-App"
     PushStatus.ACTIVE -> "an (ohne Inhalt, nur „es gibt Neues“)"
     PushStatus.SERVER_OFF -> "der Server sendet keine"

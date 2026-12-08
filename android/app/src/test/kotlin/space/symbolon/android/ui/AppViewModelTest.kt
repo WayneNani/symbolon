@@ -20,6 +20,7 @@ import org.junit.Before
 import org.junit.Test
 import kotlin.time.Duration.Companion.seconds
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.push.DistributorApp
 import space.symbolon.android.push.FakeDistributor
 import space.symbolon.android.push.MemoryPushStore
 import space.symbolon.android.push.PushController
@@ -82,6 +83,47 @@ class AppViewModelTest {
         advanceUntilIdle()
         assertEquals(PushStatus.OFF, vm.state.value.push)
         assertTrue(b.calls.contains("unregister"))
+    }
+
+    /** Several distributors: the user picks one (NT-9); cancelling registers nothing. */
+    @Test
+    fun pushChoice() = test {
+        val b = FakeBackend()
+        val store = MemoryPushStore()
+        val dist = FakeDistributor(listOf("com.example.a.push", "io.heckel.ntfy"))
+        val vm = AppViewModel(b, dispatcher, now = { testScheduler.currentTime },
+            push = PushController(store, b, dist)).also {
+            models += it
+            advanceUntilIdle()
+        }
+        vm.unlock()
+        advanceUntilIdle()
+        assertNull(vm.state.value.pushApp)
+        vm.setPush(true)
+        advanceUntilIdle()
+        assertEquals(PushStatus.CHOOSE, vm.state.value.push)
+        assertEquals(listOf("com.example.a.push", "io.heckel.ntfy"), vm.state.value.pushChoices.map { it.pkg })
+        assertTrue(dist.sent.isEmpty())
+        vm.cancelPushChoice()
+        assertEquals(PushStatus.OFF, vm.state.value.push)
+        assertTrue(vm.state.value.pushChoices.isEmpty())
+        vm.setPush(true)
+        advanceUntilIdle()
+        vm.setPush(true, "io.heckel.ntfy")
+        advanceUntilIdle()
+        assertEquals(PushStatus.WAITING, vm.state.value.push)
+        assertEquals(DistributorApp("io.heckel.ntfy", "ntfy"), vm.state.value.pushApp)
+        assertTrue(vm.state.value.pushChoices.isEmpty())
+        assertEquals("ntfy (io.heckel.ntfy)", appName(vm.state.value.pushApp!!))
+        assertEquals("com.example.a.push", appName(DistributorApp("com.example.a.push", "com.example.a.push")))
+        assertEquals("UnifiedPush-App wählen", pushText(PushStatus.CHOOSE))
+        // The name stays across a lock and comes back from the store after the next unlock.
+        vm.lock()
+        advanceUntilIdle()
+        assertEquals(DistributorApp("io.heckel.ntfy", "ntfy"), vm.state.value.pushApp)
+        vm.unlock()
+        advanceUntilIdle()
+        assertEquals(DistributorApp("io.heckel.ntfy", "ntfy"), vm.state.value.pushApp)
     }
 
     @Test

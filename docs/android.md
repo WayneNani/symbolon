@@ -338,8 +338,11 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 - **Zustellung ohne Google-Dienste:** UnifiedPush mit einer Verteiler-App (z. B. **ntfy** aus F-Droid), die mit
   einem Push-Server verbunden ist, den der Symbolon-Betreiber erlaubt (`SYMBOLON_PUSH_ORIGINS`, `docs/betrieb.md`).
   Kein FCM, keine Play-Dienste. Das AND_3-Protokoll ist direkt mit Broadcasts umgesetzt (`push/UnifiedPush.kt`);
-  die Connector-Bibliothek brächte mehr Abhängigkeiten (Tink, AndroidX) als Code spart. Gibt es mehrere
-  Verteiler, nimmt die App den ersten (nach Paketname); eine Auswahl folgt mit den Einstellungen (OI-75).
+  die Connector-Bibliothek brächte mehr Abhängigkeiten (Tink, AndroidX) als Code spart. Der Verteiler erfährt,
+  wann das Gerät Pings bekommt, und kann sie zurückhalten; als Verteiler kann sich jede App ausgeben. Sind mehrere
+  installiert, wählt man beim Einschalten selbst (jeder mit Namen und Paketname, denn den Namen sucht sich eine App
+  selbst aus); vorher meldet die App nirgends an. Ist genau einer installiert, nimmt sie ihn. Solange
+  Benachrichtigungen an sind, steht der Verteiler mit Namen und Paket neben dem Status (spec/17 NT-6a).
 - **Ablauf:** Einschalten erzeugt ein zufälliges Token (128 Bit), ein P-256-Schlüsselpaar und ein `auth`-Geheimnis
   und meldet die App beim Verteiler an (`REGISTER`, auf Android 14+ mit geteilter Identität, sonst mit einem
   unveränderlichen `PendingIntent`; ohne `message`, ohne VAPID). Der Verteiler schickt den Endpunkt
@@ -370,7 +373,7 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 | Kotlin: Einträge der Autofill-Antwort, Inline-Vorschläge | `FillPlanTest` (ein Eintrag je Treffer mit eigener Auswahl, gesperrt ohne Eintragsdaten, kein Geheimnis, Grenze und Vorgaben der Tastatur, ohne Inline-Anfrage nur die Liste, Inline-Unterstützung im Dienst und `minSdk` 30) | `make android-app` |
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Entwurf mit `keepField`), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
-| Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus), Schalter im ViewModel | `make android-app` |
+| Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus, Wahl des Verteilers unter mehreren), Schalter und Auswahl im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
 
 | Kotlin: Bildschirme, Fenster, Manifest | Instrumentation-Tests auf dem Emulator (`src/androidTest`, siehe unten) | `make android-emulator-test` |

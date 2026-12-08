@@ -28,6 +28,8 @@ interface PushStore {
 interface Distributor {
     /** Packages of installed distributors, in a stable order. */
     fun available(): List<String>
+    /** The name the system shows for a distributor app (any app can choose it: shown with the package). */
+    fun label(distributor: String): String
     fun register(distributor: String, token: String)
     fun unregister(distributor: String, token: String)
     fun acknowledge(distributor: String, token: String, id: String)
@@ -75,8 +77,11 @@ class PushHandler(private val store: PushStore, private val schedule: () -> Unit
     }
 }
 
-/** What the settings show. */
-enum class PushStatus { OFF, NO_DISTRIBUTOR, WAITING, ACTIVE, SERVER_OFF, REFUSED, ERROR }
+/** What the settings show. CHOOSE: several distributors are installed and the user has not picked one (NT-9). */
+enum class PushStatus { OFF, NO_DISTRIBUTOR, CHOOSE, WAITING, ACTIVE, SERVER_OFF, REFUSED, ERROR }
+
+/** A distributor app: its package and the name the system shows for it. */
+data class DistributorApp(val pkg: String, val label: String)
 
 /**
  * Turns notifications on and off and keeps the server's copy of the subscription current: after every unlock the
@@ -96,12 +101,29 @@ class PushController(
         else -> PushStatus.ACTIVE
     }
 
-    /** Switches notifications on: a fresh token and keys, registration at the first distributor. */
-    fun enable(): PushStatus {
-        val d = distributor.available().firstOrNull() ?: return PushStatus.NO_DISTRIBUTOR
+    /**
+     * Switches notifications on: a fresh token and keys, registered at the distributor the user chose. The
+     * distributor learns when this device gets pings and can drop them (spec/17 §7), and any app can declare itself
+     * one: with several installed the user picks ([chosen], one of [distributors]); without a valid choice nothing
+     * is registered (CHOOSE). A single installed distributor is used and shown by name ([current]).
+     */
+    fun enable(chosen: String? = null): PushStatus {
+        val installed = distributor.available()
+        if (installed.isEmpty()) return PushStatus.NO_DISTRIBUTOR
+        val d = chosen ?: installed.singleOrNull() ?: return PushStatus.CHOOSE
+        if (d !in installed) return PushStatus.CHOOSE
         store.enabled = true
         renew(d)
         return PushStatus.WAITING
+    }
+
+    /** The installed distributors to choose from, with their names. */
+    fun distributors(): List<DistributorApp> = distributor.available().map { DistributorApp(it, distributor.label(it)) }
+
+    /** The distributor this device's notifications go through, null while they are off. */
+    fun current(): DistributorApp? {
+        val d = store.distributor ?: return null
+        return if (store.enabled) DistributorApp(d, distributor.label(d)) else null
     }
 
     /** Switches notifications off at the distributor and the server and forgets token and keys (NT-6). */

@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Base64
 import androidx.core.content.edit
@@ -35,6 +36,13 @@ class AndroidDistributor(private val context: Context) : Distributor {
             .filter { it != context.packageName }
             .distinct()
             .sorted()
+
+    override fun label(distributor: String): String = try {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(distributor, 0)).toString()
+    } catch (_: PackageManager.NameNotFoundException) {
+        distributor
+    }
 
     override fun register(distributor: String, token: String) = send(distributor, UnifiedPushActions.REGISTER, token)
 

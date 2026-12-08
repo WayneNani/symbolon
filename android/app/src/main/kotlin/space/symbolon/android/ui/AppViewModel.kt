@@ -31,6 +31,7 @@ import space.symbolon.android.core.TotpCode
 import space.symbolon.android.core.Transparency
 import space.symbolon.android.core.TrashedItem
 import space.symbolon.android.core.VaultBackend
+import space.symbolon.android.push.DistributorApp
 import space.symbolon.android.push.PushController
 import space.symbolon.android.push.PushStatus
 
@@ -109,6 +110,10 @@ data class UiState(
     val totp: TotpCode? = null,
     val sync: SyncStatus? = null,
     val push: PushStatus = PushStatus.OFF,
+    /** The distributor app the notifications go through (shown by name and package, NT-9). */
+    val pushApp: DistributorApp? = null,
+    /** The installed distributors while the user picks one (push is CHOOSE). */
+    val pushChoices: List<DistributorApp> = emptyList(),
     val overview: Overview? = null,
     val alerts: List<Alert> = emptyList(),
     val transparency: Transparency? = null,
@@ -179,21 +184,32 @@ class AppViewModel(
         onUnlocked()
         val p = push ?: return
         val status = withContext(io) { p.refresh() }
-        _state.update { it.copy(push = status) }
+        val app = withContext(io) { p.current() }
+        _state.update { it.copy(push = status, pushApp = app) }
     }
 
-    /** Switches notifications on or off for this device (NT-6). */
-    fun setPush(on: Boolean) = launch {
+    /**
+     * Switches notifications on or off for this device (NT-6). On: at [chosen], else at the only installed
+     * distributor; with several the state lists them (CHOOSE) and the user picks with [chosen] (NT-9).
+     */
+    fun setPush(on: Boolean, chosen: String? = null) = launch {
         val p = push ?: return@launch
-        val status = withContext(io) { if (on) p.enable() else p.disable() }
-        _state.update { it.copy(push = status) }
+        val status = withContext(io) { if (on) p.enable(chosen) else p.disable() }
+        val choices = if (status == PushStatus.CHOOSE) withContext(io) { p.distributors() } else emptyList()
+        val app = withContext(io) { p.current() }
+        _state.update { it.copy(push = status, pushApp = app, pushChoices = choices) }
+    }
+
+    /** Closes the choice of a distributor without switching notifications on. */
+    fun cancelPushChoice() {
+        _state.update { it.copy(push = PushStatus.OFF, pushChoices = emptyList()) }
     }
 
     private fun onLocked() {
         totpJob?.cancel()
         _state.update {
             UiState(screen = if (it.screen.unlocked) Screen.Locked else it.screen, busy = it.busy,
-                message = it.message, push = it.push)
+                message = it.message, push = it.push, pushApp = it.pushApp)
         }
     }
 

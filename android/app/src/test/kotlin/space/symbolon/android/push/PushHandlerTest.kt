@@ -24,6 +24,7 @@ class MemoryPushStore : PushStore {
 class FakeDistributor(var installed: List<String> = listOf("io.heckel.ntfy")) : Distributor {
     val sent = mutableListOf<String>()
     override fun available() = installed
+    override fun label(distributor: String) = if (distributor == "io.heckel.ntfy") "ntfy" else distributor
     override fun register(distributor: String, token: String) {
         sent += "register $distributor $token"
     }
@@ -179,5 +180,41 @@ class PushControllerTest {
         assertEquals(PushStatus.OFF, controller.disable()) // again: nothing to unregister at the distributor
         backend.lockState.value = LockState.LOCKED
         assertEquals(PushStatus.OFF, controller.disable()) // locked: the server keeps it until the next refresh
+    }
+
+    /**
+     * spec/17 NT-9: any app can declare itself a distributor and would learn when this device gets pings (and could
+     * drop them). With several installed nothing is registered until the user picks one; a pick that is not
+     * installed is refused; with one it is used; the one in use is shown by name and package.
+     */
+    @Test
+    fun distributorIsTheUsersChoice() {
+        dist.installed = listOf("com.example.a.push", "io.heckel.ntfy")
+        assertEquals(PushStatus.CHOOSE, controller.enable())
+        assertFalse(store.enabled)
+        assertNull(store.token)
+        assertTrue(dist.sent.isEmpty())
+        assertEquals(listOf(DistributorApp("com.example.a.push", "com.example.a.push"), DistributorApp("io.heckel.ntfy", "ntfy")),
+            controller.distributors())
+        assertNull(controller.current())
+        assertEquals(PushStatus.CHOOSE, controller.enable("org.example.not.installed"))
+        assertTrue(dist.sent.isEmpty())
+
+        assertEquals(PushStatus.WAITING, controller.enable("io.heckel.ntfy"))
+        assertEquals("io.heckel.ntfy", store.distributor)
+        assertEquals(listOf("register io.heckel.ntfy ${store.token}"), dist.sent)
+        assertEquals(DistributorApp("io.heckel.ntfy", "ntfy"), controller.current())
+        // Rotation keeps the chosen one, even if another app sorts first.
+        clock += PushController.ROTATE_AFTER_MS
+        assertEquals(PushStatus.WAITING, controller.refresh())
+        assertTrue(dist.sent.last().startsWith("register io.heckel.ntfy "))
+
+        assertEquals(PushStatus.OFF, controller.disable())
+        assertNull(controller.current())
+        dist.installed = listOf("com.example.a.push")
+        assertEquals(PushStatus.WAITING, controller.enable())
+        assertEquals(DistributorApp("com.example.a.push", "com.example.a.push"), controller.current())
+        store.enabled = false
+        assertNull(controller.current()) // a stored package of a switched-off subscription is not shown
     }
 }

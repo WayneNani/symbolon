@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/internal/sandbox"
 )
@@ -84,7 +83,7 @@ func NewRequest(format string) Request {
 func (r *Request) Allow(cost importer.KDF) {
 	r.KDF = KDFOf(r.KDF.Limits().Allow(cost))
 	r.CPU = ConfirmedCPU
-	r.Memory = Limits.Memory + min(cost.Memory, crypto.MaxArgon2Memory)<<10
+	r.Memory = Limits.Memory + min(cost.Memory, importer.MaxKDFMemory)<<10
 }
 
 // ApplyFunc confines the worker and returns the isolation level it reached.

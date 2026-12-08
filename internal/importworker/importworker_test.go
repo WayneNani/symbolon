@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/internal/sandbox"
 )
@@ -118,11 +117,11 @@ func TestRequest(t *testing.T) {
 // stream reader would refuse (defence in depth: the parent does not trust the worker, IE-5).
 func TestRequestAllowCapped(t *testing.T) {
 	r := NewRequest(importer.FormatKDBX)
-	r.Allow(importer.KDF{Kind: "argon2id", Memory: crypto.MaxArgon2Memory, Iterations: 1, Parallelism: 1})
+	r.Allow(importer.KDF{Kind: "argon2id", Memory: importer.MaxKDFMemory, Iterations: 1, Parallelism: 1})
 	if r.Memory != Limits.Memory+2<<30 {
 		t.Fatal(r.Memory)
 	}
-	r.Allow(importer.KDF{Kind: "argon2id", Memory: crypto.MaxArgon2Memory + 1, Iterations: 1, Parallelism: 1})
+	r.Allow(importer.KDF{Kind: "argon2id", Memory: importer.MaxKDFMemory + 1, Iterations: 1, Parallelism: 1})
 	if r.Memory != Limits.Memory+2<<30 {
 		t.Fatal(r.Memory)
 	}

@@ -91,6 +91,10 @@ func (n *NeedKDF) Error() string {
 	return fmt.Sprintf("importer: the file asks for an expensive key derivation (%s)", n.Cost.Text())
 }
 
+// MaxKDFMemory is the hard limit of a cost's Argon2 memory in KiB (IE-7, core/crypto), for callers that size the
+// worker's memory limit without importing core/crypto.
+const MaxKDFMemory = crypto.MaxArgon2Memory
+
 // kdfKinds are the kinds a cost can name.
 var kdfKinds = []string{"argon2d", "argon2i", "argon2id", kdfAES, kdfPBKDF2}
 

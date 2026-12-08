@@ -689,6 +689,13 @@ empty log and a log shorter than the position by more than one entry are killed 
 - sync/resolve.go:380 #9079 SBR and :381 #9093 SBR (`keptServed`, `!ok` without position): the zero position has
   a zero hash, which no served entry has, so the next check leaves the log out as well.
 
+### core/sshagent, confirmation cache of unbound logins (SA-18; `-diff main`, ids of 2026-12-08)
+
+`make mutonce MUTONCE_DIRS="core/sshagent" MUTONCE_FLAGS="-diff main"`: 95.0 % (20 mutants, 19 killed). Remaining:
+
+- sshagent/agent.go:705 #351 LCR `!fwd && (…)` → `!fwd == (…)` (`(*Agent).confirmed`): a forwarded request always
+  has a session binding, so with `fwd` true the bracket is true and both forms are false.
+
 ## gremlins
 
 Former `make mutation` (gremlins). State: 2026-11-22, no longer updated.

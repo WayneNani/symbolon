@@ -63,8 +63,10 @@ Seite ─┘   (Kopplung,          (Host: prüft nur das Schema,     $XDG_RUNTIM
   `display: none`, `visibility: hidden/collapse`, `opacity` unter 0,1, `hidden`, `inert`), mindestens 4×4 Pixel groß,
   innerhalb der Seite und in ihrer Mitte nicht überdeckt. Ein Formular mit Ziel `javascript:` oder `http:` von einer
   https-Seite wird nie gefüllt; ein Ziel eines anderen Ursprungs nennt das Popup, gefüllt wird erst nach „Trotzdem
-  ausfüllen“. Ohne Passwortfeld wird nur ein ausdrückliches Benutzernamenfeld (`autocomplete=username|email`)
-  gefüllt (zweistufige Anmeldungen).
+  ausfüllen“. Als Ziel zählt auch jeder Absendeknopf mit `formaction`, der per `form`-Attribut von außerhalb zum
+  Formular gehört, und jeder Bildknopf; nennen die Ziele mehr als einen fremden Ursprung, wird nie gefüllt. Ohne
+  Passwortfeld wird nur ein ausdrückliches Benutzernamenfeld (`autocomplete=username|email`) gefüllt (zweistufige
+  Anmeldungen).
 - **Ursprung doppelt geprüft.** Die App gibt ein Passwort nur heraus, wenn der Eintrag zum Ursprung passt (AF-3,
   exakt; Doppelgänger- und Punycode-Domains passen nie). Das Inhaltsskript vergleicht vor dem Schreiben den Ursprung
   der Seite mit dem der Anfrage; hat die Seite inzwischen gewechselt, schreibt es nichts.
@@ -112,7 +114,7 @@ Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (ö
 | Host | `internal/nmhost` (Rahmen, Grenzen, Schema beider Richtungen, Fuzzing), Probelauf des Binaries |
 | App | `internal/vaultapp/browser_test.go`: echter Socket, Memserver, gefälschte Uhr (Kopplung, falsche Codes, Ablehnung, Zeitablauf, Sperre, Ratenbegrenzung, fremde Aufrufer, Wiederholung, Entfernen, beschädigte Datei) |
 | UI der App | Vitest mit axe (`BrowserPairDialog.test.tsx`, `BrowserExtensionsView.test.tsx`) |
-| Erweiterung | Vitest + jsdom, 100 % Anweisungen: Korpus von 22 Seiten (versteckte, verschobene, winzige, durchsichtige, überdeckte und deaktivierte Felder, fremde und `javascript:`-Ziele, `formaction`, iframe, zweistufig, Registrierung, Passwortwechsel, Einmalcodes), Doppelgänger- und Punycode-Ursprünge, Hintergrund gegen eine App-Attrappe, Popup mit axe |
+| Erweiterung | Vitest + jsdom, 100 % Anweisungen: Korpus von 26 Seiten (versteckte, verschobene, winzige, durchsichtige, überdeckte und deaktivierte Felder, fremde und `javascript:`-Ziele, `formaction` auch außerhalb des Formulars, mehrere fremde Ziele, iframe, zweistufig, Registrierung, Passwortwechsel, Einmalcodes), Doppelgänger- und Punycode-Ursprünge, Hintergrund gegen eine App-Attrappe, Popup mit axe |
 | Echter Browser | `make extension-e2e` (unten): Chromium mit der entpackten Erweiterung, dem installierten Host und der App-Logik auf dem Memserver: Kopplung, Ausfüllen, fremder Ursprung, Sperre, fremde App |
 
 ## Ende-zu-Ende-Test

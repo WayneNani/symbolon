@@ -105,7 +105,12 @@ function pickUsername(scope: HTMLInputElement[], password: HTMLInputElement | nu
   return before.at(-1) ?? null;
 }
 
-/** The target of the field's form and its submit buttons (BX-22). */
+/**
+ * The target of the field's form and its submitters (BX-22): the form's action and the formaction of every button
+ * and input whose form owner is this form, wherever it is in the tree (the form attribute associates one from
+ * outside; form.elements would miss image buttons). All foreign origins count: more than one is blocked (the popup
+ * can confirm exactly one).
+ */
 function formTarget(doc: Document, field: HTMLInputElement | null): { target: string | null; blocked: boolean } {
   const form = field?.form ?? null;
   if (form === null) {
@@ -113,10 +118,12 @@ function formTarget(doc: Document, field: HTMLInputElement | null): { target: st
   }
   const page = new URL(doc.URL);
   const actions = [form.getAttribute('action') ?? ''];
-  for (const b of Array.from(form.querySelectorAll('button[formaction], input[formaction]'))) {
-    actions.push(b.getAttribute('formaction') ?? '');
+  for (const el of Array.from((form.getRootNode() as ParentNode).querySelectorAll('button[formaction], input[formaction]'))) {
+    if ((el as HTMLButtonElement | HTMLInputElement).form === form) {
+      actions.push(el.getAttribute('formaction') ?? '');
+    }
   }
-  let target: string | null = null;
+  const foreign = new Set<string>();
   for (const raw of actions) {
     if (raw.trim() === '') {
       continue;
@@ -134,10 +141,13 @@ function formTarget(doc: Document, field: HTMLInputElement | null): { target: st
       return { target: null, blocked: true };
     }
     if (u.origin !== page.origin) {
-      target = u.origin;
+      foreign.add(u.origin);
     }
   }
-  return { target, blocked: false };
+  if (foreign.size > 1) {
+    return { target: null, blocked: true };
+  }
+  return { target: foreign.values().next().value ?? null, blocked: false };
 }
 
 /** Sets a value as the user would: through the input's own setter, then input and change events. */

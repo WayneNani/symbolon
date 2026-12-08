@@ -1,0 +1,7 @@
+<meta name="expect" content='{"password":"#p","username":"#u","target":"https://auth.example.org","blocked":false,"otp":null}'>
+<form id="login" action="https://auth.example.org/login">
+  <input id="u" autocomplete="username" data-rect="10 10 200 30">
+  <input id="p" type="password" autocomplete="current-password" data-rect="10 50 200 30">
+  <button formaction="https://auth.example.org/passkey" data-rect="10 90 80 30">Passkey</button>
+</form>
+<button form="login" formaction="/session" data-rect="10 130 80 30">Lokal</button>

@@ -564,8 +564,11 @@ die CLI mit `SECURITY: …`. Schreiben ist dann gesperrt. Was du tust:
    `symbolon fork export --out DATEI`). Das gestoppte Gerät arbeitet danach sofort weiter; bricht `fork resolve`
    ab, nachdem die Auflösung beim Server ist, schließt der nächste Befehl sie ab. Details:
    [cli.md](cli.md#fork-des-konto-logs-03-fr-4-fr-5).
-4. Beim **Tresor- oder Org-Log:** `symbolon vault fork <tresor>` zeigt die Köpfe beider Zweige. Mit den anderen
-   Mitgliedern auf einem anderen Weg vergleichen, dann auflösen wie in [cli.md](cli.md#fork-eines-tresor--oder-org-logs-03-fr-6fr-10-05-51).
+4. Beim **Tresor- oder Org-Log:** `symbolon vault fork <tresor>` zeigt die Köpfe beider Zweige, jeden Eintrag, der
+   nur auf deinem Zweig steht, und was dein Zweig eingeschränkt hat (Rechte, Break-Glass, Schwelle, Richtlinie,
+   Gruppen). Mit den anderen Mitgliedern auf einem anderen Weg vergleichen, dann auflösen wie in
+   [cli.md](cli.md#fork-eines-tresor--oder-org-logs-03-fr-6fr-10-05-51). Die Auflösung übernimmt jede dieser
+   Einschränkungen. Eine Auflösung ohne sie nimmt dein Gerät nicht an: ein beendetes Break-Glass bleibt beendet.
 
 ### Transparenz-Alarm
 

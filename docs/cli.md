@@ -235,19 +235,29 @@ symbolon org fork familie [accept | resolve]
 Weicht das Log eines Tresors oder einer Org von der Kopie ab, die dieses Gerät im Client-Zustand hält (die letzten 64
 Einträge je Log, 07 CS-16), benutzt das Gerät das Log nicht mehr (Abgleich und Schreiben des Tresors schlagen fehl).
 `vault fork` zeigt beide Einträge mit den Konten, die sie signiert haben, die Köpfe beider Zweige (zum Vergleich mit
-den anderen Mitgliedern auf einem anderen Weg), die Konten, deren Rechte der eigene Zweig verringert hat, und die
-Konten, die nur auf dem eigenen Zweig Rechte haben. Den Tresor benennt ein Name aus dem eigenen Verzeichnis,
+den anderen Mitgliedern auf einem anderen Weg) und jeden Eintrag, der nur auf dem eigenen Zweig steht. Darunter steht,
+was der eigene Zweig eingeschränkt hat: Konten mit verringerten Rechten (auch ein früheres Ende einer befristeten
+Freigabe), beendete Break-Glass-Einrichtungen, bei einer Org eine erhöhte Schwelle, verschärfte Richtlinien-Schlüssel
+und aus Gruppen entfernte Mitglieder oder Manager. Hat der eigene Zweig die Schwelle erhöht, nennt die Ansicht die
+Einträge des Servers, die weniger Eigentümer oder Admins signiert haben, als die neue Schwelle verlangt. Zuletzt stehen
+die Konten, die nur auf dem eigenen Zweig Rechte haben. Den Tresor benennt ein Name aus dem eigenen Verzeichnis,
 `personal` oder der Anfang seiner Kennung (mindestens 8 Hex-Ziffern), die Org ihr lokaler Name oder ihre Kennung.
 
 Behalten werden kann nur der Zweig, den der Server ausliefert. `resolve` kann ein Admin des Tresors (bei einer Org:
 Eigentümer oder Admin, im Quorum-Format) ausführen, dessen Gerät auf dem verlassenen Zweig steht und der auf beiden
-Zweigen Admin ist: die CLI zeigt den Fork und die Entzüge, die sie übernimmt, und hängt nach Rückfrage
-`resolve-fork`, die Übernahme (`revoke` oder `set-role`, bei Orgs `remove-member` oder `set-role`) und beim Tresor
-eine Rotation an den Zweig des Servers; danach wechselt das Gerät selbst. Bei einer Org mit Schwelle über 1 wird nur
-der `resolve-fork` vorgeschlagen (`org approve`), die Übernahme folgt als eigene Änderungen. Die anderen Mitglieder
-auf dem verlassenen Zweig wechseln mit `accept`, und nur, wenn die Auflösung genau ihren Eintrag aufgibt, von einem
-auf beiden Zweigen berechtigten Admin stammt, kein Konto, dessen Rechte ihr Zweig verringert hat, danach auf dem
-Zweig des Servers signiert hat und diese Verringerungen übernommen sind (FR-8). Nach dem Wechsel lädt die CLI die
+Zweigen Admin ist: die CLI zeigt den Fork und alles, was sie übernimmt, und hängt nach Rückfrage `resolve-fork`, die
+Übernahme und beim Tresor eine Rotation an den Zweig des Servers; danach wechselt das Gerät selbst. Übernommen wird
+jede Einschränkung des eigenen Zweigs: beim Tresor `revoke` oder `set-role` und `end-breakglass` für jede beendete
+Break-Glass-Einrichtung, bei einer Org `remove-member` oder `set-role`, `set-group` für Gruppen ohne die entfernten
+Mitglieder und Manager und `set-policy` mit den verschärften Schlüsseln. Hat eine Org auf einem der beiden Zweige
+eine Schwelle über 1, wird nur der `resolve-fork` vorgeschlagen (`org approve`); er braucht so viele Zustimmungen,
+wie die höhere Schwelle verlangt. Die Übernahme folgt als eigene Änderungen, die erhöhte Schwelle schlagen die Admins
+mit `org propose … threshold` neu vor. Die anderen Mitglieder auf dem verlassenen Zweig wechseln mit `accept`, und
+nur, wenn die Auflösung genau ihren Eintrag aufgibt, von einem auf beiden Zweigen berechtigten Admin stammt, kein
+Konto, dessen Rechte ihr Zweig verringert hat, danach auf dem Zweig des Servers signiert hat und jede Einschränkung
+ihres Zweigs übernommen ist (FR-8). Fehlt eine, bleibt das Gerät stehen: eine beendete Break-Glass-Einrichtung wird so
+nie wieder aktiv, und ein offener Antrag wird nicht freigegeben. Wer eine übernommene Einschränkung später lockern
+will, tut das mit einem eigenen Eintrag nach dem Wechsel. Nach dem Wechsel lädt die CLI die
 Schlüssel des Tresors neu und nimmt seine Kopf-Kette neu an (FR-10). Liegt der Fork vor dem Anfang der Kopie, lässt
 er sich nicht vergleichen; dann legen die Admins einen neuen Tresor an.
 

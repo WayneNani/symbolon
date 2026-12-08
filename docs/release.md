@@ -72,8 +72,8 @@ cp release/tuf/1.root.json internal/update/trust/root.json           # der Root,
 `ssh-keygen -Y sign -f KEY -n symbolon-tuf p` auf dem anderen Rechner, `symbolon-tuf add-signature -dir release/tuf
 FILE p.sig`. Ein Schlüssel, der nicht zur Rolle gehört, wird abgelehnt.
 
-Alles per Pull Request (signierte Commits, Review); `release/tuf/` und `internal/update/trust/` gehören in
-CODEOWNERS (wie `release/`).
+Alles per Pull Request (signierte Commits, Review); `release/` (mit `release/tuf/`) und `internal/update/`
+(mit `trust/`) stehen in `.github/CODEOWNERS`.
 
 ### 3. GitHub
 
@@ -107,7 +107,8 @@ Von Hand in den Einstellungen des Repos:
 - **Environments → github-pages** (legt Pages selbst an): Deployment branches nur `main`.
 - **Environments → release, release-*:** prüfen, dass der Owner Required Reviewer ist und nur Tags `v*.*.*`
   deployen dürfen (das Skript setzt beides; „Prevent self-review“ bleibt aus, solange es nur einen Maintainer gibt).
-- **Rulesets:** Release-Tags nur durch Admins; „Immutable releases“ an (wie bisher).
+- **Rulesets:** `scripts/github-ruleset.sh` (Release-Tags nur durch Admins und unveränderlich, `main` nur per Pull
+  Request mit Freigabe eines Code Owners, `ci.md`); „Immutable releases“ an (wie bisher).
 - Danach `tuf` einmal von Hand starten (Actions → tuf → Run workflow). Der Workflow prüft die Seite selbst wie ein
   Client; von außen genügt `curl -s https://updates.symbolon.space/metadata/timestamp.json`.
 

@@ -1051,7 +1051,8 @@ abdeckt:
   (`release@symbolon.space namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAA…`), per PR mit Review.
   Solange dort kein Schlüssel steht, kann nichts veröffentlicht werden.
 - **GitHub:** Environment `release` mit dem Owner als Required Reviewer und Deployment-Regel nur für Tags `v*`;
-  Tag-Ruleset (Release-Tags nur durch Admins, `scripts/github-ruleset.sh` aus dem Template); „Immutable releases“
+  Rulesets mit `scripts/github-ruleset.sh` (Release-Tags nur durch Admins und unveränderlich, `main` nur per Pull
+  Request mit Code-Owner-Freigabe aus `.github/CODEOWNERS`, docs/ci.md); „Immutable releases“
   einschalten (veröffentlichte Assets bleiben unverändert); das GHCR-Paket nach dem ersten Release öffentlich stellen.
   Releases nie von Hand in der Oberfläche veröffentlichen, sondern über den Job.
 

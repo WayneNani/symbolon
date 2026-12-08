@@ -96,13 +96,16 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
 
 ## 4. Repository and publication
 
-- Offline files (`N.root.json`, `N.targets.json`) live in the repository under `release/tuf/`, added by reviewed pull
-  requests (CODEOWNERS). The workflow `tuf` (environment `tuf-online`) builds the site from them: every root, the
-  newest targets, a new snapshot and timestamp signed with the online key, and checks the site with the client
-  workflow of §5 (shipped root = `1.root.json`) before it deploys it to GitHub Pages. It runs on every change of
-  `release/tuf/` on the default branch and every 6 hours. The timestamp lifetime (1 day) MUST be at least three
-  schedule intervals, so that delayed or dropped scheduled runs do not expire the metadata of every client
-  (`internal/tufrepo` `TestTimestampOutlivesCron` reads the schedule).
+- Offline files (`N.root.json`, `N.targets.json`) live in the repository under `release/tuf/`, added by pull requests
+  that need a code owner's approval (`.github/CODEOWNERS` lists `release/`, `internal/update/`, `internal/tufrepo/`,
+  `cmd/symbolon-tuf/`, `core/tuf/`, `.github/` and the scripts; enforced by the rulesets of
+  `scripts/github-ruleset.sh`; while the owner is the only maintainer, `--solo` lets the owner merge without a second
+  review, `docs/ci.md`; the offline signatures, not the review, are what protects these files). The workflow `tuf`
+  (environment `tuf-online`) builds the site from them: every root, the newest targets, a new snapshot and timestamp
+  signed with the online key, and checks the site with the client workflow of §5 (shipped root = `1.root.json`) before
+  it deploys it to GitHub Pages. It runs on every change of `release/tuf/` on the default branch and every 6 hours.
+  The timestamp lifetime (1 day) MUST be at least three schedule intervals, so that delayed or dropped scheduled runs
+  do not expire the metadata of every client (`internal/tufrepo` `TestTimestampOutlivesCron` reads the schedule).
 - The owner renews targets at least every 30 days (`symbolon-tuf renew`, or a release), always with a lifetime of
   90 days, so that the warning of UP-15 never fires for an honest repository.
 - The site is served at `https://updates.symbolon.space/metadata/` (GitHub Pages with a custom domain, OI-164); the

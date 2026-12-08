@@ -1,0 +1,32 @@
+# Code owners (docs/konzept.md 12.5 "Merge-Schutz", spec/16 §4). A pull request that changes one of these paths
+# needs the approval of a code owner before it can be merged into the default branch (ruleset symbolon-main-review,
+# scripts/github-ruleset.sh). The paths are those that decide what a release contains, who may sign it and what the
+# clients trust; the rest of the repository is reviewed like any change. A later matching line wins.
+
+# Release, update trust and their tooling: allowed signers, TUF roots and targets, the shipped root.
+/release/                       @WayneNani
+/internal/update/               @WayneNani
+/internal/tufrepo/              @WayneNani
+/cmd/symbolon-tuf/              @WayneNani
+/core/tuf/                      @WayneNani
+
+# CI, workflows, this file and the build, packaging and release scripts.
+/.github/                       @WayneNani
+/scripts/                       @WayneNani
+/packaging/                     @WayneNani
+/tools/                         @WayneNani
+/server/deploy/                 @WayneNani
+/Makefile                       @WayneNani
+/renovate.json                  @WayneNani
+/.golangci.yml                  @WayneNani
+/.gitleaks.toml                 @WayneNani
+/.dockerignore                  @WayneNani
+/go.mod                         @WayneNani
+/go.sum                         @WayneNani
+
+# The specification (with the attack matrix) and the security-critical code: formats, cryptography, server.
+/spec/                          @WayneNani
+/api/                           @WayneNani
+/core/                          @WayneNani
+/server/                        @WayneNani
+/SECURITY.md                    @WayneNani

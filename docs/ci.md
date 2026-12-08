@@ -107,10 +107,16 @@ brauchen keine Secrets.
    Abschnitt GitHub).
 4. **Pages:** Source „GitHub Actions“, Custom Domain `updates.symbolon.space`, „Enforce HTTPS“; das Environment
    `github-pages` (legt Pages an) nur für `main`. Erst nötig, wenn `tuf.yml` etwas veröffentlicht.
-5. **Branch-Schutz (Ruleset für `main`):** Pull Request mit Review, signierte Commits, als Required Checks die
-   Jobs von `ci.yml` (Namen erscheinen erst nach dem ersten Lauf zur Auswahl). Die pfadgefilterten Workflows
-   (`server-checks`, `formal`) nicht als Required Check eintragen, sonst blockieren PRs ohne passende Änderungen.
-6. **Tag-Ruleset:** Tags `v*` nur durch Admins; „Immutable releases“ an.
+5. **Rulesets:** `scripts/github-ruleset.sh` (idempotent, `--dry-run` zeigt die Aufrufe). Für `main`: kein
+   Löschen, kein Force-Push, signierte Commits, alle Jobs von `ci.yml` als Required Checks (aus GitHub Actions,
+   Branch aktuell), Änderungen nur per Pull Request mit Freigabe eines Code Owners (`.github/CODEOWNERS`). Solange
+   der Owner allein ist, mit `--solo`: Admins dürfen einen Pull Request ohne Freigabe mergen (nur per Pull Request,
+   nie per direktem Push; Checks und Signaturen gelten weiter), denn GitHub zählt die Freigabe des eigenen Pull
+   Requests nie. Die pfadgefilterten Workflows (`server-checks`, `formal`) sind keine Required Checks, sonst
+   blockieren PRs ohne passende Änderungen. Nach jeder Änderung an den Jobs von `ci.yml` das Skript erneut laufen
+   lassen.
+6. **Tags `v*`:** nur Admins legen sie an, niemand verschiebt oder löscht sie (beides im selben Skript);
+   „Immutable releases“ an.
 7. **GHCR:** Das Paket `symbolon-server` entsteht beim ersten Release privat; danach unter Packages auf öffentlich
    stellen und mit dem Repository verknüpfen (das Label `org.opencontainers.image.source` setzt der Workflow).
 8. **Renovate** (`renovate.json`) als GitHub-App installieren, damit Pins und Digests aktuell bleiben.

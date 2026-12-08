@@ -6,7 +6,8 @@
 # The release workflow verifies SHA256SUMS.sig against this file at the tagged commit before it publishes:
 #   ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.space -n symbolon-release \
 #     -s SHA256SUMS.sig < SHA256SUMS
-# Changing this file needs a reviewed pull request (CODEOWNERS); until the owner adds a key, nothing can be published.
+# Changing this file needs a pull request approved by a code owner (.github/CODEOWNERS, scripts/github-ruleset.sh);
+# until the owner adds a key, nothing can be published.
 #
 # release@symbolon.space namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAA... primary YubiKey
 # release@symbolon.space namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAA... backup YubiKey

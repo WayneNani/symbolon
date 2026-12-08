@@ -299,7 +299,7 @@ func (a *App) finishPreview(run *importRun, sr *importer.StreamResult, werr erro
 	case errors.As(sr.Err, &need):
 		run.imp.need = &need.Cost
 		out.State = importKDF
-		out.Kdf = &ImportKdf{Kind: need.Cost.Kind, Iterations: need.Cost.Iterations, MemoryMiB: need.Cost.Memory >> 10,
+		out.Kdf = &ImportKdf{Kind: need.Cost.Text(), Iterations: need.Cost.Iterations, MemoryMiB: need.Cost.Memory >> 10,
 			Parallelism: need.Cost.Parallelism}
 		return out
 	default:

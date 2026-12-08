@@ -198,7 +198,7 @@ func askPassword(e *env, req *workerRequest, prompt string) error {
 
 // confirmKDF asks before an expensive key derivation (IE-7).
 func confirmKDF(e *env, c importer.KDF, yes bool) error {
-	cost := fmt.Sprintf("%s with %d iterations", c.Kind, c.Iterations)
+	cost := fmt.Sprintf("%s with %d iterations", c.Text(), c.Iterations) // never the worker's raw kind
 	if c.Memory > 0 {
 		cost += fmt.Sprintf(", %d MiB of memory and %d lanes", c.Memory>>10, c.Parallelism)
 	}

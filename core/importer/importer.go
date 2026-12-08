@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"fmt"
 
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 )
 
@@ -87,8 +88,40 @@ type NeedKDF struct{ Cost KDF }
 
 // Error implements the error interface.
 func (n *NeedKDF) Error() string {
-	return fmt.Sprintf("importer: the file asks for an expensive key derivation (%s)", n.Cost.Kind)
+	return fmt.Sprintf("importer: the file asks for an expensive key derivation (%s)", n.Cost.Text())
 }
+
+// kdfKinds are the kinds a cost can name.
+var kdfKinds = []string{"argon2d", "argon2i", "argon2id", kdfAES, kdfPBKDF2}
+
+// Text returns the kind for the user: a fixed string of kdfKinds, never the bytes of a worker's need record (a
+// compromised parser could put terminal control sequences there, IE-5).
+func (c KDF) Text() string {
+	for _, k := range kdfKinds {
+		if c.Kind == k {
+			return k
+		}
+	}
+	return "unknown key derivation"
+}
+
+// Valid reports whether c is a cost a parser can ask for (IE-5, IE-7): a known kind, only the fields of that kind
+// and within the hard limits that no confirmation raises.
+func (c KDF) Valid() bool {
+	switch c.Kind {
+	case kdfAES:
+		return c.iterationsOnly() && c.Iterations <= crypto.MaxAESKDFRounds
+	case kdfPBKDF2:
+		return c.iterationsOnly() && c.Iterations <= crypto.MaxPBKDF2Iterations
+	case "argon2d", "argon2i", "argon2id":
+		return c.Memory <= crypto.MaxArgon2Memory && c.Iterations <= crypto.MaxArgon2Iterations &&
+			c.Parallelism <= crypto.MaxArgon2Parallelism
+	}
+	return false
+}
+
+// iterationsOnly reports whether c sets no Argon2 field.
+func (c KDF) iterationsOnly() bool { return c.Memory == 0 && c.Parallelism == 0 }
 
 // KDFLimits are the key derivation costs that run without asking (IE-7).
 type KDFLimits struct {

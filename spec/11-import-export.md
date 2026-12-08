@@ -111,7 +111,9 @@ only which parser the worker runs; the parser checks the format again.
   limits, IE-7), `error` (a typed code, including "password needed"), `end` (the number of items). The parent
   enforces: total stream ≤ 512 MiB, ≤ 100 000 records of items, skips and hints, ≤ 64 attachments per item, each
   ≤ 256 MiB, ≤ 384 MiB of attachment data in all, records in the allowed order, exactly one `end`, `need` or
-  `error` and nothing after it, an `end` count that matches, exit status 0. A violation, a crash or a worker killed
+  `error` and nothing after it, an `end` count that matches, a `need` that a parser can ask for (a known kind
+  `argon2d`, `argon2i`, `argon2id`, `aes-kdf` or `pbkdf2`, no Argon2 fields for the other kinds, every value within
+  the hard limits of IE-7), exit status 0. A violation, a crash or a worker killed
   by a limit discards the whole import (nothing is written).
 
 ## 4. Limits
@@ -130,7 +132,9 @@ only which parser the worker runs; the parser checks the format again.
   iterations ≤ 64, parallelism ≤ 16; AES-KDF ≤ 60 000 000 rounds; PBKDF2 ≤ 2 000 000 iterations. Above that the
   worker answers `need` with the cost (no secret) and the CLI asks the user ("expensive key derivation (argon2id with
   100 iterations, 1024 MiB of memory and 4 lanes) … Continue? [y/N]", `--yes` answers yes); the parent then runs a
-  new worker with exactly that cost allowed and the larger CPU and memory limits. Hard limits that no confirmation
+  new worker with exactly that cost allowed and the larger CPU and memory limits. The prompt names the kind with a
+  fixed text of the client, never the bytes of the `need` record; the memory limit grows by at most the hard Argon2
+  limit, whatever the record says. Hard limits that no confirmation
   raises (`core/crypto`): Argon2 memory ≤ 2 GiB, iterations ≤ 1024, parallelism ≤ 64, salt 8…1024 bytes, secret and
   associated data ≤ 1024 bytes, version 0x13 only; AES-KDF ≤ 1 000 000 000 rounds; PBKDF2 ≤ 10 000 000 iterations.
   The same limits apply to PuTTY files and to the Argon2id of Bitwarden. The Symbolon export has no cost parameter

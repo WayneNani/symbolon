@@ -217,3 +217,76 @@ func TestStreamNeedWithoutCost(t *testing.T) {
 	_, err := ReadStream(bytes.NewReader(frames(record{K: recIsolation}, record{K: recNeed})), DefaultStreamLimits)
 	wantErr(t, err, ErrStream)
 }
+
+// A compromised worker's need above the hard limits of IE-7, of an unknown kind or with the fields of another kind
+// breaks the stream (IE-5: the parent does not trust the worker); the most a parser can ask for is accepted.
+func TestStreamNeedChecked(t *testing.T) {
+	need := func(c KDF) []byte { return frames(record{K: recIsolation}, record{K: recNeed, Need: &c}) }
+	for name, c := range map[string]KDF{
+		"control characters": {Kind: "argon2id\x1b[2K\r", Memory: 1 << 20, Iterations: 3, Parallelism: 1},
+		"argon memory":       {Kind: "argon2id", Memory: crypto.MaxArgon2Memory + 1, Iterations: 1, Parallelism: 1},
+		"huge memory":        {Kind: "argon2id", Memory: 1 << 40, Iterations: 1 << 40, Parallelism: 1 << 20},
+		"aes rounds":         {Kind: kdfAES, Iterations: crypto.MaxAESKDFRounds + 1},
+		"pbkdf2 memory":      {Kind: kdfPBKDF2, Iterations: 1, Memory: 1},
+	} {
+		if _, err := ReadStream(bytes.NewReader(need(c)), DefaultStreamLimits); !errors.Is(err, ErrStream) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	top := KDF{Kind: "argon2d", Memory: crypto.MaxArgon2Memory, Iterations: crypto.MaxArgon2Iterations,
+		Parallelism: crypto.MaxArgon2Parallelism}
+	sr, err := ReadStream(bytes.NewReader(need(top)), DefaultStreamLimits)
+	var got *NeedKDF
+	if err != nil || !errors.As(sr.Err, &got) || got.Cost != top {
+		t.Fatal(err, sr)
+	}
+}
+
+func TestKDFValid(t *testing.T) {
+	argon := KDF{Kind: "argon2i", Memory: crypto.MaxArgon2Memory, Iterations: crypto.MaxArgon2Iterations,
+		Parallelism: crypto.MaxArgon2Parallelism}
+	aes := KDF{Kind: kdfAES, Iterations: crypto.MaxAESKDFRounds}
+	pbkdf2 := KDF{Kind: kdfPBKDF2, Iterations: crypto.MaxPBKDF2Iterations}
+	with := func(c KDF, f func(*KDF)) KDF { f(&c); return c }
+	cases := []struct {
+		name string
+		c    KDF
+		want bool
+	}{
+		{"argon at the hard limits", argon, true},
+		{"argon2id", with(argon, func(c *KDF) { c.Kind = "argon2id" }), true},
+		{"argon2d", with(argon, func(c *KDF) { c.Kind = "argon2d" }), true},
+		{"argon memory", with(argon, func(c *KDF) { c.Memory++ }), false},
+		{"argon iterations", with(argon, func(c *KDF) { c.Iterations++ }), false},
+		{"argon parallelism", with(argon, func(c *KDF) { c.Parallelism++ }), false},
+		{"aes at the hard limit", aes, true},
+		{"aes rounds", with(aes, func(c *KDF) { c.Iterations++ }), false},
+		{"aes memory", with(aes, func(c *KDF) { c.Memory = 1 }), false},
+		{"aes parallelism", with(aes, func(c *KDF) { c.Parallelism = 1 }), false},
+		{"pbkdf2 at the hard limit", pbkdf2, true},
+		{"pbkdf2 iterations", with(pbkdf2, func(c *KDF) { c.Iterations++ }), false},
+		{"pbkdf2 memory", with(pbkdf2, func(c *KDF) { c.Memory = 1 }), false},
+		{"unknown", KDF{Kind: "scrypt"}, false},
+		{"empty", KDF{}, false},
+	}
+	for _, c := range cases {
+		if got := c.c.Valid(); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestKDFText(t *testing.T) {
+	for _, k := range kdfKinds {
+		if got := (KDF{Kind: k}).Text(); got != k {
+			t.Fatal(k, got)
+		}
+	}
+	hostile := &NeedKDF{Cost: KDF{Kind: "argon2id\x1b]0;x\a"}}
+	if got := hostile.Cost.Text(); got != "unknown key derivation" {
+		t.Fatal(got)
+	}
+	if strings.ContainsRune(hostile.Error(), 0x1b) || !strings.Contains(hostile.Error(), "unknown key derivation") {
+		t.Fatal(hostile.Error())
+	}
+}

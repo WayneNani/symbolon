@@ -378,3 +378,14 @@ func TestImportExportFaults(t *testing.T) {
 		return w.of(a).run("plaintext\n", "export", "--format", "cxf", "--out", filepath.Join(w.t.TempDir(), "a"))
 	})
 }
+
+// confirmKDF prints a fixed text for the kind, never the worker's bytes (a compromised parser could send terminal
+// control sequences, spec/11 IE-5).
+func TestConfirmKDFFixedKind(t *testing.T) {
+	var errb strings.Builder
+	e := &env{stdin: strings.NewReader(""), stdout: &strings.Builder{}, stderr: &errb}
+	noErr(t, confirmKDF(e, importer.KDF{Kind: "argon2id\x1b[2K\r(fake", Iterations: 3}, true))
+	if strings.ContainsAny(errb.String(), "\x1b\r") || !strings.Contains(errb.String(), "(unknown key derivation with 3") {
+		t.Fatalf("%q", errb.String())
+	}
+}

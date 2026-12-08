@@ -246,9 +246,11 @@ func (s *streamReader) end(rec record, out *StreamResult) error {
 // invalid counts the items the parent turned into skips (they were items in the stream).
 func (s *streamReader) invalid() int { return s.rejected }
 
-// need reads a need record: the KDF cost to confirm (a missing password is an error record).
+// need reads a need record: the KDF cost to confirm (a missing password is an error record). The parent does not
+// trust the worker: a cost no parser asks for (an unknown kind, a field of another kind, above the hard limits of
+// IE-7) breaks the stream.
 func (s *streamReader) need(rec record, out *StreamResult) error {
-	if rec.Need == nil {
+	if rec.Need == nil || !rec.Need.Valid() {
 		return ErrStream
 	}
 	out.Err = &NeedKDF{Cost: *rec.Need}

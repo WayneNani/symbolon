@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/internal/sandbox"
 )
@@ -110,6 +111,24 @@ func TestRequest(t *testing.T) {
 	r.Allow(cost)
 	if r.CPU != ConfirmedCPU || r.Memory != Limits.Memory+1<<30 || r.KDF.Limits() != importer.DefaultKDFLimits.Allow(cost) {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// Allow never raises the worker's memory limit by more than the hard Argon2 limit of IE-7, even for a cost the
+// stream reader would refuse (defence in depth: the parent does not trust the worker, IE-5).
+func TestRequestAllowCapped(t *testing.T) {
+	r := NewRequest(importer.FormatKDBX)
+	r.Allow(importer.KDF{Kind: "argon2id", Memory: crypto.MaxArgon2Memory, Iterations: 1, Parallelism: 1})
+	if r.Memory != Limits.Memory+2<<30 {
+		t.Fatal(r.Memory)
+	}
+	r.Allow(importer.KDF{Kind: "argon2id", Memory: crypto.MaxArgon2Memory + 1, Iterations: 1, Parallelism: 1})
+	if r.Memory != Limits.Memory+2<<30 {
+		t.Fatal(r.Memory)
+	}
+	r.Allow(importer.KDF{Kind: "argon2id", Memory: 1 << 60, Iterations: 1, Parallelism: 1})
+	if r.Memory != Limits.Memory+2<<30 {
+		t.Fatal("wrapped or unbounded", r.Memory)
 	}
 }
 

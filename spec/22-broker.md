@@ -127,12 +127,13 @@ new Postgres admin password, dropping leftover roles with the prefix (BR-24).
   `ca` optional, a reference of BR-2 to a PEM bundle that replaces the system roots for this issuer's JWKS fetches
   (self-hosted Forgejo); `algorithms` a non-empty subset of `["RS256", "ES256"]` (default `["RS256"]`);
   `max_lifetime` the longest accepted `exp − iat`, 1 min…6 h (default 1 h).
-- BR-11 (Postgres targets): at most 16, each `{"name", "host", "port", "database", "admin", "tls", "ca", "owner",
+- BR-11 (Postgres targets): at most 16, each `{"name", "host", "port", "database", "admin", "tls", "ca",
   "max_roles"}`: `admin` a reference of BR-2 to a login item (field `username`, value = password); `tls` is
   `"verify-full"` (default) or `"disable"`, which is accepted only for a loopback `host` (tests); `ca` an optional
-  PEM reference; `owner` an optional role that receives the objects of a dropped dynamic user (BR-25); `max_roles`
-  the most live dynamic users of this target (1…1000, default 20). Identifiers (`database`, `owner`, template roles)
-  match `[a-z_][a-z0-9_]{0,62}`.
+  PEM reference; `max_roles` the most live dynamic users of this target (1…1000, default 20). Identifiers
+  (`database`, template roles) match `[a-z_][a-z0-9_]{0,62}`. The former member `owner` (a role that received the
+  objects of dropped dynamic users) is a policy error with its own reason (BR-25), so that a policy written for it
+  stops issuing before its objects would be dropped.
 - BR-12 (SSH CAs): at most 8, each `{"name", "key"}` with `key` a reference of BR-2 to an ssh-key item: the private
   key (field kind `ssh-private-key`) and, if it is passphrase-protected, the item's `passphrase` field (09 SA-3
   limits apply). Ed25519, ECDSA P-256/384/521 and RSA (3072…8192 bits, signatures `rsa-sha2-512`) are accepted.
@@ -156,7 +157,9 @@ new Postgres admin password, dropping leftover roles with the prefix (BR-24).
   decimal without sign, fraction or exponent) or a boolean (`"true"`, `"false"`); any other type, a missing claim
   or a value longer than 1024 bytes never matches. Every role MUST constrain `repository` with patterns that are
   exact `owner/name` or `owner/*` (owner non-empty, no `*` inside), and MUST constrain `ref` or `environment`
-  (M15 S2, S6): the platform signs tokens for every repository and branch it runs.
+  (M15 S2, S6): the platform signs tokens for every repository and branch it runs. The bare pattern `*` in `ref` or
+  `environment` is a policy error: it matches every branch, and every environment a workflow names (GitHub creates
+  a referenced environment on first use), so it would satisfy the rule without constraining anything.
 
 ## 4. Verifying the ID token
 
@@ -230,20 +233,26 @@ are in `core/crypto`.
   `pg_catalog.starts_with(text, text)` for a `name` argument) that runs with the admin's privileges at the next
   count, check or reap.
 - BR-25 (minimal rights): a dynamic user has no attribute beyond `LOGIN` and `INHERIT` and gets its rights only by
-  membership in the template roles, which the operator created (`NOLOGIN`, the grants the job needs). Objects it
-  creates are reassigned to `owner` when it is dropped (`REASSIGN OWNED BY … TO owner`), then `DROP OWNED BY`
-  removes its grants; both act on the target database only (docs/broker.md: revoke `CONNECT` from `PUBLIC` on the
-  other databases).
+  membership in the template roles, which the operator created (`NOLOGIN`, the grants the job needs). When it is
+  dropped, `DROP OWNED BY` removes the objects it owns and its grants; nothing is reassigned. A job's objects are
+  untrusted: handed to another role (`REASSIGN OWNED`), a `SECURITY DEFINER` function or a view the job planted
+  would run with that role's rights for every later caller, so a job of a read-only template could act as the
+  application's owner. A receiving role free of privileges does not exist: Postgres gives an object to a new owner
+  only if that role has `CREATE` on the object's schema (for a non-superuser admin). Objects that must outlive the
+  job (migrations) are created as the application's owner: the template is a member of the owner with `SET` and
+  without `INHERIT`, and the job runs `SET ROLE owner` (an explicit grant of the owner's rights to that template,
+  docs/broker.md). `DROP OWNED BY` acts on the target database only (docs/broker.md: revoke `CONNECT` from
+  `PUBLIC` on the other databases).
 - BR-26 (expiry and drop): `VALID UNTIL` stops new logins at the expiry. A reaper runs at start and every 30 s per
   target: for every role with the prefix whose `rolvaliduntil` is before the database's `now()` it terminates the
-  role's sessions (`pg_terminate_backend`), reassigns and drops its objects (BR-25) and drops the role. The prefix
+  role's sessions (`pg_terminate_backend`), drops its objects and grants (BR-25) and drops the role. The prefix
   and `VALID UNTIL` in the database are the ledger, so roles of a crashed broker are dropped by the next one. A role
   whose drop fails stays expired (no login) and is retried and logged. Bound: an issued password works for logins
   until its expiry; open sessions end within 30 s after it plus the reaper's run time.
 - BR-27 (template check): before the first issuance per target and policy revision, each template role must exist,
   be `NOLOGIN`, and neither it nor any role it is a member of (transitively, whatever the `INHERIT` and `SET` options
   of the grants) may have `SUPERUSER`, `CREATEROLE`, `CREATEDB`, `REPLICATION` or `BYPASSRLS` or be a built-in role
-  (any role named `pg_*`, a prefix Postgres reserves for them); `owner` must not be a superuser. Otherwise the
+  (any role named `pg_*`, a prefix Postgres reserves for them). Otherwise the
   role's issuances are 502 and the reason is logged. The built-in roles are refused without an allow-list:
   `pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files` give a shell or file access as the
   database's OS user, `pg_read_all_data`, `pg_write_all_data` and `pg_maintain` reach every table, `pg_signal_backend`
@@ -348,3 +357,5 @@ bound to an issuer) are found.
 | B17 | A compromised broker host | inherent (§1.1): bounded by the CA's trust at the targets, the admin role's privileges and the vault's contents; detection and recovery as §1.1 | – |
 | B18 | TLS interception of the JWKS fetch (mis-issued certificate) | inherent for `jwks_url`; `ca` or pinned keys (BR-21) | – |
 | B19 | A CI job with `CREATE` on a schema plants a function or operator overload that the broker's admin would call | BR-24 (`search_path`, qualified statements) | `TestSearchPathHijack`, `TestQueriesQualified` (pgroles) |
+| B20 | A CI job plants a `SECURITY DEFINER` function or a view that a later owner would lend its rights to | BR-25 (dropped with the user, never reassigned) | `TestNoReassign`, `TestLifecycle` (pgroles), `TestPolicyErrors` (`owner`) |
+| B21 | A role whose `ref` or `environment` constraint is the bare `*` | BR-14 | `TestPolicyErrors` (`ref *`, `environment *`) |

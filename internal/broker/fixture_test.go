@@ -143,7 +143,7 @@ func policyJSON(mod func(p map[string]any)) string {
 			map[string]any{"name": "forgejo", "issuer": fjIssuer, "jwks_url": "https://forgejo.example.org/api/actions/.well-known/keys"},
 		},
 		"postgres": []any{map[string]any{"name": "app", "host": "127.0.0.1", "database": "app", "tls": "disable",
-			"admin": "symbolon://broker/pg-admin", "owner": "app_owner", "max_roles": 3}},
+			"admin": "symbolon://broker/pg-admin", "max_roles": 3}},
 		"ssh_cas": []any{map[string]any{"name": "prod", "key": "symbolon://broker/ssh-ca"}},
 		"roles": []any{
 			map[string]any{"name": "deploy", "issuer": "github",

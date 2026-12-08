@@ -82,14 +82,29 @@ Postgres (PostgreSQL ≥ 16), einmal als Superuser:
 ```sql
 CREATE ROLE app_migrate NOLOGIN;                       -- Vorlage: nur die Rechte, die der Job braucht
 GRANT CONNECT ON DATABASE app TO app_migrate;
-GRANT USAGE, CREATE ON SCHEMA public TO app_migrate;
+GRANT USAGE ON SCHEMA public TO app_migrate;
+GRANT app_owner TO app_migrate WITH INHERIT FALSE, SET TRUE;  -- Migrationen laufen mit SET ROLE app_owner
 REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;       -- dynamische Nutzer nur in ihrer Datenbank
 CREATE ROLE broker_admin LOGIN CREATEROLE PASSWORD '…';
 GRANT app_migrate TO broker_admin WITH ADMIN OPTION;   -- darf Mitglieder der Vorlage anlegen
-GRANT app_owner TO broker_admin;                       -- REASSIGN OWNED … TO app_owner beim Aufräumen
 GRANT pg_signal_backend TO broker_admin;               -- Sitzungen abgelaufener Nutzer beenden
 ALTER ROLE broker_admin SET createrole_self_grant = 'set, inherit';
 ```
+
+**Objekte dynamischer Nutzer werden mit ihnen gelöscht** (`DROP OWNED BY`, BR-25). Was ein Job unter seinem
+eigenen Namen anlegt (Tabellen, Funktionen, Sichten), verschwindet beim Aufräumen nach Ablauf der TTL, samt Daten.
+Der Broker übergibt nichts an einen anderen Eigentümer: Eine vom Job untergeschobene `SECURITY DEFINER`-Funktion
+oder Sicht liefe sonst mit dessen Rechten für jeden späteren Aufrufer, auch für einen Job mit Lesevorlage.
+Migrationen, deren Objekte bleiben sollen, laufen deshalb als `app_owner`: `SET ROLE app_owner;` am Anfang oder
+`PGOPTIONS="-c role=app_owner"` für den Migrationsschritt (die Vorlage ist dafür Mitglied von `app_owner` mit
+`SET`, ohne `INHERIT`; Beispiel: [examples/broker/forgejo-migrate.yml](examples/broker/forgejo-migrate.yml)). Damit bekommt diese eine Vorlage bewusst die Rechte des
+Eigentümers; Vorlagen anderer Jobs bekommen sie nicht. `CREATE` auf `public` braucht die Vorlage dann nicht.
+
+Umstieg von älteren Versionen: Das Policy-Feld `owner` gibt es nicht mehr; eine Policy, die es noch enthält, ist
+ungültig (nichts wird ausgestellt, nichts aufgeräumt), bis es entfernt ist. Vorher prüfen, welche Objekte noch
+dynamischen Nutzern gehören (`SELECT … FROM pg_class WHERE pg_get_userbyid(relowner) LIKE 'symbolon_broker_%'`),
+und sie gegebenenfalls von Hand mit `ALTER … OWNER TO app_owner` übernehmen. `GRANT app_owner TO broker_admin`
+kann entfallen.
 
 Vorlagenrollen sind `NOLOGIN` und dürfen (auch über Mitgliedschaften) weder `SUPERUSER` noch `CREATEROLE`,
 `CREATEDB`, `REPLICATION` oder `BYPASSRLS` erreichen und in keiner eingebauten Rolle `pg_*` Mitglied sein
@@ -122,7 +137,9 @@ Tippfehler beim Verschärfen lässt nie die weitere alte Policy stehen). Ist der
 Wichtig für Rollen:
 
 - **Jede Rolle muss `repository` einschränken** (`owner/name` oder `owner/*`) **und `ref` oder `environment`.**
-  GitHub signiert Tokens für *jedes* Repository auf github.com, auch für die eines Angreifers.
+  GitHub signiert Tokens für *jedes* Repository auf github.com, auch für die eines Angreifers. Das bloße Muster `*`
+  zählt bei `ref` und `environment` nicht als Einschränkung und ist ein Policy-Fehler (jeder Branch, jede Umgebung,
+  die ein Workflow nennt).
 - `repository_id` und `repository_owner_id` schützen gegen umbenannte oder neu angelegte Repositories gleichen Namens.
 - Muster sind exakt oder enden auf `*` (`refs/tags/v*`). Fehlt ein Claim im Token, passt die Rolle nicht.
 - Statische Secrets sind **nicht** kurzlebig: Die Antwort ist kurzlebig, der Wert nicht. Für CI besser dynamische
@@ -180,8 +197,8 @@ neues Token.
   wichtigsten Claims (Repository, Ref, Workflow, Run, Actor), Rollenname und Ablauf des Postgres-Nutzers,
   Seriennummer und Principals des Zertifikats; nie Token, Werte oder Passwörter. Jede Zeile enthält den Hash der
   vorherigen: `symbolon-broker audit-verify /var/log/symbolon-broker/audit.log`.
-- **Aufräumen:** Alle 30 s beendet der Broker die Sitzungen abgelaufener Postgres-Nutzer, übergibt ihre Objekte an
-  `owner` und löscht sie, auch Reste eines abgestürzten Brokers.
+- **Aufräumen:** Alle 30 s beendet der Broker die Sitzungen abgelaufener Postgres-Nutzer, löscht ihre Objekte und
+  Rechte und dann die Rolle, auch Reste eines abgestürzten Brokers.
 - **Entzug:** `revoke` + `rotate` im Broker-Tresor und `RevokeMachine` am Server (05 MA-5; die CLI bietet das
   Entziehen von Maschinen noch nicht an, siehe docs/cli.md). Sofort wirksam ist das Anhalten des Dienstes auf der VM.
   Nach einem Verdacht auf Kompromittierung: neue CA (Ziele umstellen), neues Postgres-Admin-Passwort, Rollen mit dem

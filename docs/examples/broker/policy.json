@@ -26,7 +26,6 @@
       "admin": "symbolon://broker/pg-admin",
       "tls": "verify-full",
       "ca": "symbolon://broker/pg-ca",
-      "owner": "app_owner",
       "max_roles": 10
     }
   ],

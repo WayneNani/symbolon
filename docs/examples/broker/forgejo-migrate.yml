@@ -29,4 +29,8 @@ jobs:
         run: symbolon broker export --url https://broker.example.org --role migrate-app --ca ci/broker-ca.pem
 
       - name: Migrate
-        run: ./scripts/migrate.sh   # reads PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD, PGSSLMODE
+        env:
+          # Lasting objects belong to the application's owner, not to the dynamic user: the broker drops whatever
+          # the dynamic user owns when it expires (spec/22 BR-25). app_migrate is a member of app_owner with SET.
+          PGOPTIONS: "-c role=app_owner"
+        run: ./scripts/migrate.sh   # reads PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD, PGSSLMODE, PGOPTIONS

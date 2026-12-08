@@ -32,8 +32,9 @@ func suffix() string {
 	return hex.EncodeToString(b)
 }
 
-// cluster is a test database with template roles and a broker admin as in docs/broker.md: CREATEROLE, ADMIN
-// OPTION on the templates, createrole_self_grant 'set, inherit', pg_signal_backend, member of the owner.
+// cluster is a test database with template roles, an owner of the application's objects and a broker admin as in
+// docs/broker.md: CREATEROLE, ADMIN OPTION on the templates, createrole_self_grant 'set, inherit',
+// pg_signal_backend; it is no member of the owner.
 type cluster struct {
 	t        *testing.T
 	super    *pgx.Conn
@@ -78,7 +79,6 @@ func newCluster(t *testing.T) *cluster {
 		"CREATE ROLE " + c.bad + " NOLOGIN CREATEDB",
 		"CREATE ROLE " + c.admin + " LOGIN CREATEROLE PASSWORD '" + c.adminPW + "'",
 		"GRANT " + c.rw + ", " + c.ro + ", " + c.bad + " TO " + c.admin + " WITH ADMIN OPTION",
-		"GRANT " + c.owner + " TO " + c.admin,
 		"GRANT pg_signal_backend TO " + c.admin,
 		"ALTER ROLE " + c.admin + " SET createrole_self_grant = 'set, inherit'",
 		"ALTER DATABASE " + c.db + " OWNER TO " + c.owner,
@@ -98,7 +98,7 @@ func newCluster(t *testing.T) *cluster {
 	}
 	_ = dbConn.Close(ctx)
 	c.conn = broker.PGConn{Target: &broker.PGTarget{Name: "app", Host: c.host, Port: c.port, Database: c.db,
-		TLS: broker.TLSDisable, Owner: c.owner, MaxRoles: 5}, User: c.admin, Password: c.adminPW}
+		TLS: broker.TLSDisable, MaxRoles: 5}, User: c.admin, Password: c.adminPW}
 	return c
 }
 
@@ -153,8 +153,8 @@ func newUser(t *testing.T, roles []string, expires time.Time) (broker.NewPGUser,
 }
 
 // TestLifecycle: create a dynamic user, log in with the password whose SCRAM verifier the broker sent, use the
-// template's rights, expire it, see its session terminated, its objects reassigned and the role dropped (BR-24…
-// BR-26, B8, B9).
+// template's rights, expire it, see its session terminated, its objects and the role dropped (BR-24…BR-26, B8,
+// B9).
 func TestLifecycle(t *testing.T) {
 	c := newCluster(t)
 	ctx := context.Background()
@@ -201,7 +201,7 @@ func TestLifecycle(t *testing.T) {
 	if len(dropped) != 0 {
 		t.Fatal(dropped)
 	}
-	// It expires: no new login; the reaper ends the open session, reassigns the table and drops the role.
+	// It expires: no new login; the reaper ends the open session, drops the table and the role.
 	c.exec(c.super, `ALTER ROLE "`+u.Name+`" VALID UNTIL '2000-01-01'`)
 	if _, err := c.tryConnect(u.Name, pw, false); err == nil {
 		t.Fatal("expired login")
@@ -214,12 +214,12 @@ func TestLifecycle(t *testing.T) {
 	if _, err := job.Exec(ctx, "SELECT 1"); err == nil {
 		t.Fatal("the session survived the reaper")
 	}
-	var owner string
+	var tables int
 	dbc := c.connectAs(t, "", "", true)
 	defer func() { _ = dbc.Close(ctx) }()
-	ok(t, dbc.QueryRow(ctx, `SELECT tableowner FROM pg_tables WHERE tablename = 'made_by_job'`).Scan(&owner))
-	if owner != c.owner {
-		t.Fatal(owner)
+	ok(t, dbc.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE tablename = 'made_by_job'`).Scan(&tables))
+	if tables != 0 {
+		t.Fatal(tables)
 	}
 	var exists bool
 	ok(t, c.super.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)`, u.Name).Scan(&exists))
@@ -234,13 +234,11 @@ func TestLifecycle(t *testing.T) {
 }
 
 // TestReapAfterCrash: users created with a past expiry (a broker that crashed before reaping) are dropped by the
-// next reaper; one that cannot be dropped is reported and the others still go. Without an owner the objects are
-// dropped with the role.
+// next reaper; one that cannot be dropped is reported and the others still go.
 func TestReapAfterCrash(t *testing.T) {
 	c := newCluster(t)
 	ctx := context.Background()
 	d := DB{}
-	c.conn.Target.Owner = ""
 	a, _ := newUser(t, []string{c.ro}, time.Now().Add(-time.Minute))
 	b, _ := newUser(t, []string{c.ro}, time.Now().Add(-time.Minute))
 	ok(t, d.Create(ctx, c.conn, a))
@@ -304,15 +302,6 @@ func TestTemplateCheck(t *testing.T) {
 			t.Errorf("%s via %s: %v", builtin, mid, err)
 		}
 		c.exec(c.super, "REVOKE "+builtin+" FROM "+mid)
-	}
-	// The owner must exist and must not be a superuser.
-	c.conn.Target.Owner = "postgres"
-	if err := d.CheckTemplates(ctx, c.conn, []string{c.rw}); !errors.Is(err, ErrTemplate) {
-		t.Fatal(err)
-	}
-	c.conn.Target.Owner = "own_missing_" + suffix()
-	if err := d.CheckTemplates(ctx, c.conn, []string{c.rw}); !errors.Is(err, ErrTemplate) {
-		t.Fatal(err)
 	}
 }
 
@@ -390,13 +379,10 @@ func TestReapFailures(t *testing.T) {
 	if dropped, err := d.Reap(ctx, c.conn); err == nil || len(dropped) != 0 {
 		t.Fatal(dropped, err)
 	}
+	// With pg_signal_backend but still without the membership it ends the session but cannot drop the objects.
 	c.exec(c.super, "GRANT pg_signal_backend TO "+c.admin)
-	// The owner does not exist: REASSIGN fails inside the transaction.
-	missing := *c.conn.Target
-	missing.Owner = "own_missing_" + suffix()
-	mc := c.conn
-	mc.Target = &missing
-	if dropped, err := d.Reap(ctx, mc); err == nil || len(dropped) != 0 {
+	if dropped, err := d.Reap(ctx, c.conn); err == nil || len(dropped) != 0 ||
+		!strings.Contains(err.Error(), "permission denied") {
 		t.Fatal(dropped, err)
 	}
 	// A context that ends after the connection was opened.
@@ -413,12 +399,6 @@ func TestReapFailures(t *testing.T) {
 	if err := (DB{}).Create(ctx, c.conn, broker.NewPGUser{Name: "x"}); !errors.Is(err, ErrValue) {
 		t.Fatal(err)
 	}
-	// Without an owner the template check needs no owner.
-	noOwner := *c.conn.Target
-	noOwner.Owner = ""
-	nc := c.conn
-	nc.Target = &noOwner
-	ok(t, d.CheckTemplates(ctx, nc, []string{c.rw}))
 }
 
 // TestConnectEnvironment: a broken PG* environment fails the configuration (nothing else comes from it).
@@ -464,23 +444,17 @@ func TestStatements(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	d, err := DropStatements(good.Name, "app_owner")
+	// Nothing is reassigned (BR-25): one DROP OWNED.
+	d, err := DropStatement(good.Name)
 	ok(t, err)
-	if len(d) != 2 || d[0] != `REASSIGN OWNED BY "symbolon_broker_0011223344556677" TO "app_owner"` ||
-		d[1] != `DROP OWNED BY "symbolon_broker_0011223344556677"` {
+	if d != `DROP OWNED BY "symbolon_broker_0011223344556677"` {
 		t.Fatalf("%q", d)
 	}
-	if d, _ := DropStatements(good.Name, ""); len(d) != 1 {
-		t.Fatal(d)
-	}
-	if _, err := DropStatements("app_rw", ""); !errors.Is(err, ErrValue) {
-		t.Fatal(err)
-	}
-	if _, err := DropStatements(good.Name, `o"wner`); !errors.Is(err, ErrValue) {
+	if _, err := DropStatement("app_rw"); !errors.Is(err, ErrValue) {
 		t.Fatal(err)
 	}
 	// A hostile name in the database is never dropped.
-	if err := drop(context.Background(), nil, `symbolon_broker_x"`, ""); !errors.Is(err, ErrValue) {
+	if err := drop(context.Background(), nil, `symbolon_broker_x"`); !errors.Is(err, ErrValue) {
 		t.Fatal(err)
 	}
 }

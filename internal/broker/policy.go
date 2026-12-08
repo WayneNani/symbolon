@@ -130,7 +130,6 @@ type PGTarget struct {
 	Admin    Ref
 	TLS      string
 	CA       *Ref
-	Owner    string
 	MaxRoles int
 }
 
@@ -203,8 +202,9 @@ type rawTarget struct {
 	Admin    string `json:"admin"`
 	TLS      string `json:"tls"`
 	CA       string `json:"ca"`
-	Owner    string `json:"owner"`
 	MaxRoles int    `json:"max_roles"`
+	// Owner was the role that received a dropped user's objects; it is refused with a reason (BR-25).
+	Owner *string `json:"owner"`
 }
 
 type rawCA struct {
@@ -448,7 +448,7 @@ func target(r rawTarget) (*PGTarget, error) {
 	if !slug(r.Name, issuerNameMax) {
 		return nil, policyError("postgres target name %q", r.Name)
 	}
-	t := &PGTarget{Name: r.Name, Host: r.Host, Database: r.Database, Owner: r.Owner, TLS: r.TLS}
+	t := &PGTarget{Name: r.Name, Host: r.Host, Database: r.Database, TLS: r.TLS}
 	if !hostName(r.Host) {
 		return nil, policyError("postgres %s: host", r.Name)
 	}
@@ -460,10 +460,8 @@ func target(r rawTarget) (*PGTarget, error) {
 	if !Identifier(r.Database) {
 		return nil, policyError("postgres %s: database", r.Name)
 	}
-	if r.Owner != "" {
-		if !Identifier(r.Owner) {
-			return nil, policyError("postgres %s: owner", r.Name)
-		}
+	if r.Owner != nil {
+		return nil, policyError("postgres %s: owner was removed, a dropped user's objects are dropped (BR-25)", r.Name)
 	}
 	admin, err := ParseRef(r.Admin)
 	if err != nil {
@@ -624,7 +622,7 @@ func (p *Policy) role(r rawRole) (*Role, error) {
 }
 
 // checkClaims enforces BR-14: names, patterns, a repository constraint of the form owner/name or owner/*, and a
-// constraint on ref or environment.
+// constraint on ref or environment (a bare * in either is refused: it would match every branch or environment).
 func checkClaims(role string, claims map[string][]string) error {
 	for name, patterns := range claims {
 		if err := checkClaim(name, patterns); err != nil {
@@ -638,6 +636,11 @@ func checkClaims(role string, claims map[string][]string) error {
 	for _, r := range repos {
 		if !repositoryPattern(r) {
 			return policyError("role %s: repository pattern %q (owner/name or owner/*)", role, r)
+		}
+	}
+	for _, name := range []string{"ref", "environment"} {
+		if contains(claims[name], "*") {
+			return policyError("role %s: %s * constrains nothing", role, name)
 		}
 	}
 	if _, ok := claims["ref"]; ok {

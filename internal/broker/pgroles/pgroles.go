@@ -42,13 +42,11 @@ const (
 	// terminateSQL ends the sessions of one user.
 	terminateSQL = `SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity
 	WHERE usename OPERATOR(pg_catalog.=) $1::pg_catalog.name`
-	// ownerSQL reads whether the owner is a superuser.
-	ownerSQL = `SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname OPERATOR(pg_catalog.=) $1::pg_catalog.name`
 )
 
 // Errors of this package (never with secret material).
 var (
-	// ErrTemplate reports a template role or owner that violates BR-27.
+	// ErrTemplate reports a template role that violates BR-27.
 	ErrTemplate = errors.New("pgroles: template role not acceptable")
 	// ErrValue reports a value that does not fit its alphabet (a bug or a hostile name in the database).
 	ErrValue = errors.New("pgroles: value outside its alphabet")
@@ -222,14 +220,14 @@ func (d DB) Live(ctx context.Context, c broker.PGConn) (int, error) {
 const templateSQL = `WITH RECURSIVE r(oid) AS (
 	SELECT oid FROM pg_catalog.pg_roles WHERE rolname OPERATOR(pg_catalog.=) $1::pg_catalog.name
 	UNION SELECT m.roleid FROM pg_catalog.pg_auth_members m JOIN r ON m.member OPERATOR(pg_catalog.=) r.oid)
-SELECT t.rolcanlogin, (SELECT pg_catalog.count(*) FROM pg_catalog.pg_roles p JOIN r ON p.oid OPERATOR(pg_catalog.=) r.oid
+SELECT t.rolcanlogin, (SELECT pg_catalog.count(*) FROM pg_catalog.pg_roles p
+	JOIN r ON p.oid OPERATOR(pg_catalog.=) r.oid
 	WHERE p.rolsuper OR p.rolcreaterole OR p.rolcreatedb OR p.rolreplication OR p.rolbypassrls
 		OR pg_catalog.starts_with(p.rolname::pg_catalog.text, 'pg_'::pg_catalog.text))
 FROM pg_catalog.pg_roles t WHERE t.rolname OPERATOR(pg_catalog.=) $1::pg_catalog.name`
 
 // CheckTemplates implements broker.DynamicDB (BR-27): every template exists, is NOLOGIN and reaches no role with
-// SUPERUSER, CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS and no built-in pg_* role; the owner, if set, exists
-// and is no superuser.
+// SUPERUSER, CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS and no built-in pg_* role.
 func (d DB) CheckTemplates(ctx context.Context, c broker.PGConn, roles []string) error {
 	conn, err := d.connect(ctx, c)
 	if err != nil {
@@ -249,22 +247,12 @@ func (d DB) CheckTemplates(ctx context.Context, c broker.PGConn, roles []string)
 			return fmt.Errorf("%w: %s reaches a privileged role", ErrTemplate, r)
 		}
 	}
-	if c.Target.Owner == "" {
-		return nil
-	}
-	var super bool
-	if err := conn.QueryRow(ctx, ownerSQL, c.Target.Owner).Scan(&super); err != nil {
-		return fmt.Errorf("%w: owner %s: %w", ErrTemplate, c.Target.Owner, err)
-	}
-	if super {
-		return fmt.Errorf("%w: owner %s is a superuser", ErrTemplate, c.Target.Owner)
-	}
 	return nil
 }
 
 // Reap implements broker.DynamicDB (BR-26): for every dynamic user whose VALID UNTIL has passed it terminates the
-// sessions, reassigns (to the owner) and drops its objects in this database, then drops the role. A failure of one
-// user does not stop the others; the names dropped and the errors are returned.
+// sessions, drops its objects and grants in this database and then the role. A failure of one user does not stop
+// the others; the names dropped and the errors are returned.
 func (d DB) Reap(ctx context.Context, c broker.PGConn) ([]string, error) {
 	conn, err := d.connect(ctx, c)
 	if err != nil {
@@ -282,7 +270,7 @@ func (d DB) Reap(ctx context.Context, c broker.PGConn) ([]string, error) {
 	var dropped []string
 	var errs []error
 	for _, n := range names {
-		if err := drop(ctx, conn, n, c.Target.Owner); err != nil {
+		if err := drop(ctx, conn, n); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", n, err))
 			continue
 		}
@@ -291,40 +279,29 @@ func (d DB) Reap(ctx context.Context, c broker.PGConn) ([]string, error) {
 	return dropped, errors.Join(errs...)
 }
 
-// DropStatements returns the statements that clean up the objects of a dynamic user in one database.
-func DropStatements(name, owner string) ([]string, error) {
+// DropStatement returns the statement that drops the objects and grants of a dynamic user in one database
+// (BR-25). Nothing is handed to another role: REASSIGN OWNED would give a job's SECURITY DEFINER function or view
+// the rights of its new owner for every later caller, and Postgres lets only a new owner with CREATE on the
+// object's schema receive it, so no receiving role is free of privileges. Lasting objects are created as the
+// application's owner (SET ROLE, docs/broker.md), never as the dynamic user.
+func DropStatement(name string) (string, error) {
 	if !dynamicName(name) {
-		return nil, ErrValue
+		return "", ErrValue
 	}
 	q, _ := ident(name) // a dynamic name always quotes
-	var out []string
-	if owner != "" {
-		o, err := ident(owner)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, "REASSIGN OWNED BY "+q+" TO "+o)
-	}
-	return append(out, "DROP OWNED BY "+q), nil
+	return "DROP OWNED BY " + q, nil
 }
 
-// drop ends the sessions of a dynamic user, cleans up its objects (one transaction) and drops it.
-func drop(ctx context.Context, conn *pgx.Conn, name, owner string) error {
-	stmts, err := DropStatements(name, owner)
+// drop ends the sessions of a dynamic user, drops its objects and grants, then the role.
+func drop(ctx context.Context, conn *pgx.Conn, name string) error {
+	stmt, err := DropStatement(name)
 	if err != nil {
 		return err
 	}
 	if _, err := conn.Exec(ctx, terminateSQL, name); err != nil {
 		return err // without pg_signal_backend or the privileges of the user (docs/broker.md)
 	}
-	if err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		for _, s := range stmts {
-			if _, err := tx.Exec(ctx, s); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
+	if _, err := conn.Exec(ctx, stmt); err != nil {
 		return err
 	}
 	q, _ := ident(name)

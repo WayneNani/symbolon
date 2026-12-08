@@ -86,7 +86,7 @@ func maximal() map[string]any {
 	for i := 1; i < maxRoles; i++ {
 		roles = append(roles, map[string]any{"name": "r" + hex.EncodeToString([]byte{byte(i)}),
 			"issuer": issuers[0].(map[string]any)["name"], "claims": map[string]any{"repository": []string{"o/*"},
-				"environment": []string{"*"}},
+				"environment": []string{"e*"}},
 			"ssh": map[string]any{"ca": "ca", "principals": []string{"p"}}}) // a user certificate without options
 	}
 	return map[string]any{"v": 1, "audience": strings.Repeat("a", maxAudience), "issuers": issuers,
@@ -734,13 +734,13 @@ func TestMoreBoundaries(t *testing.T) {
 		t.Fatal("no padding reaches MaxToken")
 	}
 	// A claim the token lacks never matches, not even the pattern "*".
-	p, err := ParsePolicy([]byte(policyJSON(func(m map[string]any) { claimsOf(m)["environment"] = []string{"*"} })))
+	p, err := ParsePolicy([]byte(policyJSON(func(m map[string]any) { claimsOf(m)["runner_environment"] = []string{"*"} })))
 	ok(t, err)
 	c := map[string]json.RawMessage{"repository": json.RawMessage(`"example/web"`), "ref": json.RawMessage(`"refs/heads/main"`)}
 	if p.Roles["deploy"].Match(c) {
 		t.Fatal("missing claim matched *")
 	}
-	c["environment"] = json.RawMessage(`"x"`)
+	c["runner_environment"] = json.RawMessage(`"x"`)
 	if !p.Roles["deploy"].Match(c) {
 		t.Fatal("* does not match")
 	}

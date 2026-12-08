@@ -47,7 +47,6 @@ func TestParsePolicy(t *testing.T) {
 		tg["host"] = "db.example.org"
 		tg["port"] = 6543
 		tg["ca"] = "symbolon://broker/pg-ca"
-		delete(tg, "owner")
 		issuerOf(m, 1)["ca"] = "symbolon://broker/forgejo-ca"
 		issuerOf(m, 1)["max_lifetime"] = "2h"
 		sshOf(m)["type"] = "host"
@@ -123,7 +122,7 @@ func TestPolicyErrors(t *testing.T) {
 		"target database":       func(m map[string]any) { targetOf(m)["database"] = "App" },
 		"target database digit": func(m map[string]any) { targetOf(m)["database"] = "1app" },
 		"target database long":  func(m map[string]any) { targetOf(m)["database"] = strings.Repeat("a", 64) },
-		"target owner":          func(m map[string]any) { targetOf(m)["owner"] = "o\"wner" },
+		"target owner":          func(m map[string]any) { targetOf(m)["owner"] = "app_owner" },
 		"target admin":          func(m map[string]any) { targetOf(m)["admin"] = "pg-admin" },
 		"target tls":            func(m map[string]any) { targetOf(m)["tls"] = "require" },
 		"tls disable remote":    func(m map[string]any) { targetOf(m)["host"] = "db.example.org" },
@@ -147,16 +146,20 @@ func TestPolicyErrors(t *testing.T) {
 		"repository ex*/x":      func(m map[string]any) { claimsOf(m)["repository"] = []string{"ex*/web"} },
 		"repository owner/":     func(m map[string]any) { claimsOf(m)["repository"] = []string{"example/"} },
 		"neither ref nor env":   func(m map[string]any) { delete(claimsOf(m), "ref") },
-		"registered claim":      func(m map[string]any) { claimsOf(m)["aud"] = []string{"x"} },
-		"claim name":            func(m map[string]any) { claimsOf(m)["Ref"] = []string{"x"} },
-		"claim name digit":      func(m map[string]any) { claimsOf(m)["1ref"] = []string{"x"} },
-		"no pattern":            func(m map[string]any) { claimsOf(m)["actor"] = []string{} },
-		"too many patterns":     func(m map[string]any) { claimsOf(m)["actor"] = make([]string, maxPatterns+1) },
-		"star inside":           func(m map[string]any) { claimsOf(m)["ref"] = []string{"refs/*/main"} },
-		"pattern too long":      func(m map[string]any) { claimsOf(m)["actor"] = []string{strings.Repeat("a", 1025)} },
-		"too many secrets":      func(m map[string]any) { role(m, 1)["secrets"] = repeat(secretOf("A", "x"), maxSecrets+1) },
-		"env name":              func(m map[string]any) { role(m, 1)["secrets"] = []any{secretOf("api_key", "x")} },
-		"reserved env":          func(m map[string]any) { role(m, 1)["secrets"] = []any{secretOf("LD_PRELOAD", "x")} },
+		"ref *":                 func(m map[string]any) { claimsOf(m)["ref"] = []string{"refs/heads/main", "*"} },
+		"environment *": func(m map[string]any) {
+			claimsOf(m)["environment"] = []string{"*"}
+		},
+		"registered claim":  func(m map[string]any) { claimsOf(m)["aud"] = []string{"x"} },
+		"claim name":        func(m map[string]any) { claimsOf(m)["Ref"] = []string{"x"} },
+		"claim name digit":  func(m map[string]any) { claimsOf(m)["1ref"] = []string{"x"} },
+		"no pattern":        func(m map[string]any) { claimsOf(m)["actor"] = []string{} },
+		"too many patterns": func(m map[string]any) { claimsOf(m)["actor"] = make([]string, maxPatterns+1) },
+		"star inside":       func(m map[string]any) { claimsOf(m)["ref"] = []string{"refs/*/main"} },
+		"pattern too long":  func(m map[string]any) { claimsOf(m)["actor"] = []string{strings.Repeat("a", 1025)} },
+		"too many secrets":  func(m map[string]any) { role(m, 1)["secrets"] = repeat(secretOf("A", "x"), maxSecrets+1) },
+		"env name":          func(m map[string]any) { role(m, 1)["secrets"] = []any{secretOf("api_key", "x")} },
+		"reserved env":      func(m map[string]any) { role(m, 1)["secrets"] = []any{secretOf("LD_PRELOAD", "x")} },
 		"duplicate env": func(m map[string]any) {
 			role(m, 1)["secrets"] = repeat(secretOf("A", "symbolon://broker/API_KEY"), 2)
 		},
@@ -290,6 +293,8 @@ var policyErrors = map[string]string{
 	"ssh too many principals": "broker: invalid policy: role deploy: more than 32 principals",
 	"ssh ttl":                 "broker: invalid policy: role deploy: ssh ttl: below 1m0s",
 	"ssh type":                "broker: invalid policy: role deploy: ssh type \"both\"",
+	"ref *":                   "broker: invalid policy: role deploy: ref * constrains nothing",
+	"environment *":           "broker: invalid policy: role deploy: environment * constrains nothing",
 	"star inside":             "broker: invalid policy: role deploy: claim ref: * only at the end",
 	"target admin":            "broker: invalid policy: postgres app: admin",
 	"target ca":               "broker: invalid policy: postgres app: ca",
@@ -303,7 +308,7 @@ var policyErrors = map[string]string{
 	"target name":             "broker: invalid policy: postgres target name \"-app\"",
 	"target negative port":    "broker: invalid policy: postgres app: port below 1",
 	"target no host":          "broker: invalid policy: postgres app: host",
-	"target owner":            "broker: invalid policy: postgres app: owner",
+	"target owner":            "broker: invalid policy: postgres app: owner was removed, a dropped user's objects are dropped (BR-25)",
 	"target port":             "broker: invalid policy: postgres app: port above 65535",
 	"target tls":              "broker: invalid policy: postgres app: tls \"require\"",
 	"tls disable remote":      "broker: invalid policy: postgres app: tls disable needs a loopback host",

@@ -3,6 +3,7 @@ package pgroles
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +11,7 @@ import (
 
 // queries are the broker's SQL texts with parameters (the utility statements call no function, TestStatements).
 var queries = map[string]string{"live": liveSQL, "expired": expiredSQL, "terminate": terminateSQL,
-	"template": templateSQL, "owner": ownerSQL}
+	"template": templateSQL}
 
 var (
 	qualifiedOp = regexp.MustCompile(`OPERATOR\(pg_catalog\.[=<>]+\)`)
@@ -19,12 +20,15 @@ var (
 	cast        = regexp.MustCompile(`::([A-Za-z_][A-Za-z0-9_.]*)`)
 )
 
+// keywords are the words before a parenthesis that are no function: the recursive CTE r and SQL syntax.
+var keywords = []string{"r", "OPERATOR", "AS", "EXISTS", "NOT"}
+
 // unqualified returns the functions, relations, types and operators of q that are not qualified with pg_catalog;
-// the recursive CTE r, OPERATOR itself and the AS of the CTE are allowed.
+// keywords are allowed.
 func unqualified(q string) []string {
 	var out []string
 	for _, m := range call.FindAllStringSubmatch(q, -1) {
-		if !strings.HasPrefix(m[1], "pg_catalog.") && m[1] != "r" && m[1] != "OPERATOR" && m[1] != "AS" {
+		if !strings.HasPrefix(m[1], "pg_catalog.") && !slices.Contains(keywords, m[1]) {
 			out = append(out, m[1])
 		}
 	}

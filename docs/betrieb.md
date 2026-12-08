@@ -68,6 +68,7 @@ IdP (6c). Zum Schluss die [Checkliste](#checkliste-für-betreiber) durchgehen.
 | `server/deploy/symbolon-admin-podman.sh` | `symbolon-admin` für Variante A: Wegwerf-Container mit Image und URL aus `symbolon-migrate.container` |
 | `scripts/build-release.sh` | die einzigen Build-Flags für Releases (reproduzierbar) |
 | `scripts/release-verify.sh` | Owner-Schritt vor der Offline-Signatur |
+| `scripts/image-verify.sh` | Inhalt des Server-Images gegen den lokalen Build (von `release-verify.sh` aufgerufen) |
 | `release/allowed_signers` | öffentliche Offline-Signaturschlüssel (FIDO2) |
 | `.github/workflows/server-checks.yml` | squawk, unveränderliche Migrationen, Image-Build und Smoke-Test |
 | `.github/workflows/release.yml` | Release mit SBOM, Provenance, cosign und Offline-Signatur |
@@ -1000,12 +1001,18 @@ Migration lief; sonst Backup zurückspielen.
 3. **Reproduzierbarkeit:** Die im Image-Build entstandenen Binaries müssen byte-gleich mit denen des Runners sein
    (zwei Builds in verschiedenen Umgebungen und Verzeichnissen); Desktop-App und Flatpak-Bundle werden auf zwei
    Runnern gebaut und verglichen, die Pakete zweimal gepackt.
-4. **SBOM** (syft, SPDX) je Binary und je Image-Plattform, **SHA256SUMS** über alle Assets (auch über
+4. **SBOM** (syft, SPDX) je Binary und je Image-Plattform, in einem eigenen Job nur mit Leserechten (syft wird
+   aus dem Quelltext gebaut und läuft nie neben den Schreib- und Signaturrechten), **SHA256SUMS** über alle Assets (auch über
    `symbolon-server-image.txt` mit dem Image-Digest), **cosign** keyless (SHA256SUMS als Bundle, Image-Signatur,
    SBOM-Attestierungen), **SLSA-Provenance** (`actions/attest-build-provenance`) für alle Assets und das Image.
 5. **Entwurf** des Releases mit allen Assets.
 6. **Owner, offline:** `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags: lädt den Entwurf,
-   prüft SHA256SUMS und das cosign-Bundle, baut lokal nach und vergleicht byte-genau. Erst dann signieren:
+   prüft SHA256SUMS und das cosign-Bundle, baut lokal nach und vergleicht byte-genau, prüft, dass SHA256SUMS genau
+   die erwarteten Assets nennt (kein unbekanntes, keins fehlt), und prüft den Inhalt des Server-Images
+   (`scripts/image-verify.sh`, braucht podman, jq und GNU tar): per Digest geholt, genau linux/amd64 und
+   linux/arm64, die Schichten des festgenagelten distroless-Images plus zwei, dessen Dateisystem unverändert plus
+   nur die beiden Binaries (byte-gleich mit dem lokalen Build) und die Link-Seiten (`share/SHA256SUMS`), Benutzer,
+   Entrypoint und Umgebung wie im Containerfile. Erst dann signieren:
 
    ```
    ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk_symbolon_release -n symbolon-release out/release-verify/vX.Y.Z/assets/SHA256SUMS
@@ -1018,9 +1025,17 @@ Migration lief; sonst Backup zurückspielen.
    setzt er den Versions-Tag am Image (gleicher Digest) und veröffentlicht den Release. Ohne Signatur scheitert er;
    nach dem Hochladen die Freigabe erteilen bzw. den Job neu starten.
 
-Die Offline-Signatur deckt über SHA256SUMS auch den Image-Digest ab. cosign bleibt die zweite, unabhängige
-Signatur (GitHub-OIDC); ein kompromittiertes GitHub-Konto allein kann keinen Release veröffentlichen, der die
-Offline-Prüfung besteht.
+Die Offline-Signatur deckt über SHA256SUMS auch den Image-Digest ab, und der Owner signiert erst, nachdem
+`scripts/image-verify.sh` den Inhalt genau dieses Images gegen den eigenen Build geprüft hat. cosign bleibt die
+zweite, unabhängige Signatur (GitHub-OIDC). Ein kompromittiertes GitHub-Konto allein kann keine Binaries, Pakete,
+Desktop-App, Erweiterung oder kein Image veröffentlichen, die die Offline-Prüfung bestehen. Was die Prüfung nicht
+abdeckt:
+
+- Die SBOMs (`*.spdx.json`) entstehen nur in der CI und werden nicht nachgebaut. SHA256SUMS deckt sie ab, ihr
+  Inhalt ist aber nur so gut wie der Workflow.
+- Der Versions-Tag am Image (`:X.Y.Z`) ist veränderlich; ein kompromittiertes Konto kann ihn später umhängen. Darum
+  immer per Digest aus `symbolon-server-image.txt` pinnen, nie per Tag.
+- cosign-Signaturen, Attestierungen und Provenance im Registry stellt der Workflow aus, nicht der Owner.
 
 ### Einmalige Einrichtung (Owner)
 
@@ -1052,6 +1067,9 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 gh attestation verify symbolon-server_linux_amd64 --repo WayneNani/symbolon
 cat symbolon-server-image.txt             # dieser Digest kommt in die Quadlet-Units
+# optional, Inhalt des Images (auf einem Checkout des Tags; Version und Commit wie in release.yml):
+#   SYMBOLON_VERSION=X.Y.Z SYMBOLON_COMMIT="$(git rev-parse vX.Y.Z^{commit})" make release-binaries
+#   scripts/image-verify.sh "$(cat symbolon-server-image.txt)" out/image-verify
 cosign verify "$(cat symbolon-server-image.txt)" \
   --certificate-identity https://github.com/WayneNani/symbolon/.github/workflows/release.yml@refs/tags/vX.Y.Z \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
@@ -1145,7 +1163,7 @@ Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste lauf
 ## Offene Punkte
 
 - Image-Reproduzierbarkeit (gleicher Digest bei zwei Builds) ist eingerichtet, aber nicht als Gate geprüft; geprüft
-  werden die Binaries.
+  werden die Binaries und der Inhalt des Images (`scripts/image-verify.sh`).
 - `podman`-Signaturprüfung beim Pull (`policy.json` mit `sigstoreSigned`) braucht eine feste Zertifikats-Identität
   pro Tag; bis dahin wird vor jedem Upgrade manuell geprüft und per Digest gepinnt.
 - Release-Tags pro Komponente (`server/v…`, konzept §12.5) gibt es noch nicht; ein Tag `vX.Y.Z` gilt für alle Assets

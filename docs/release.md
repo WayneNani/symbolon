@@ -123,8 +123,10 @@ Von Hand in den Einstellungen des Repos:
    TUF-Targets.
 2. Offline: `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags (baut mit derselben Version und
    demselben Commit nach und vergleicht byte-genau; Desktop-App und Flatpak mit podman, bei einer distrobox
-   `PODMAN="distrobox-host-exec podman"`; etwa 30 Minuten und einige GB für die Images), dann `SHA256SUMS` mit dem
-   Release-Schlüssel signieren und hochladen (die Befehle gibt das Skript aus).
+   `PODMAN="distrobox-host-exec podman"`; etwa 30 Minuten und einige GB für die Images; außerdem jq und GNU tar).
+   Das Skript prüft auch, dass `SHA256SUMS` genau die erwarteten Assets nennt, und den Inhalt des Server-Images
+   (`scripts/image-verify.sh`, `betrieb.md` „Release“). Dann `SHA256SUMS` mit dem Release-Schlüssel signieren und
+   hochladen (die Befehle gibt das Skript aus).
 3. Den Job `publish` freigeben (Environment `release`).
 4. **Update-Metadaten:** `scripts/tuf/add-release.sh vX.Y.Z ~/.ssh/id_ed25519_sk_symbolon_tuf_targets_yubikey-a`
    schreibt `release/tuf/<n>.targets.json` mit allen Assets (gegen `SHA256SUMS` und dessen Signatur geprüft) und

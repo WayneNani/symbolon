@@ -13,10 +13,13 @@
 #      twice and compared; native OpenPGP signatures only with the secret PACKAGE_SIGNING_KEY of environment
 #      release-packages (without it the packages stay unsigned; SHA256SUMS and its signatures cover them either way)
 #   -> reproducibility: the binaries built inside the image build are byte-identical to the runner's
-#   -> SBOMs (syft), SHA256SUMS, cosign keyless signature (SHA256SUMS and image), SLSA build provenance
+#   -> SBOMs (syft, in a job of its own with read-only permissions: the job that holds id-token, packages and
+#      attestations write runs no third-party tool from source), SHA256SUMS, cosign keyless signature (SHA256SUMS
+#      and image), SLSA build provenance
 #   -> DRAFT release
-#   -> owner, offline: scripts/release-verify.sh <tag> rebuilds locally and compares, then signs SHA256SUMS with
-#      the hardware key (ssh-keygen -Y sign, FIDO2) and uploads SHA256SUMS.sig to the draft
+#   -> owner, offline: scripts/release-verify.sh <tag> rebuilds locally and compares (also the content of the
+#      server image, scripts/image-verify.sh, and that SHA256SUMS lists exactly the expected assets), then signs
+#      SHA256SUMS with the hardware key (ssh-keygen -Y sign, FIDO2) and uploads SHA256SUMS.sig to the draft
 #   -> publish (environment "release", required reviewer): verifies SHA256SUMS.sig against release/allowed_signers
 #      at the tagged commit, every asset against SHA256SUMS and the cosign bundle; only then tags the image with the
 #      version and publishes the release. Without the offline signature nothing is published; after uploading it,
@@ -413,9 +416,67 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # SBOMs: syft is built from source at a pinned version (go command: checksum database), no third-party action, in
+  # a job that can only read: a compromised syft or dependency gets no signing identity and cannot push. The sign
+  # job adds the SBOMs to the assets (SHA256SUMS covers them) and attests the image's.
+  sbom:
+    name: SBOMs (syft, read-only)
+    needs: [binaries, image, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout (go.mod for the Go version)
+      packages: read # read the untagged image from GHCR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: out/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-a
+          path: out/desktop
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: SBOMs (syft) for every binary and both image platforms
+        env:
+          IMAGE: ${{ needs.image.outputs.name }}@${{ needs.image.outputs.digest }}
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/anchore/syft/cmd/syft@v1.57.1
+          syft="$RUNNER_TEMP/bin/syft"
+          mkdir assets sbom
+          for d in out/release/linux_*; do
+            plat="${d##*/}"
+            for f in "$d"/*; do cp "$f" "assets/${f##*/}_$plat"; done
+          done
+          cp out/desktop/symbolon-desktop assets/symbolon-desktop_linux_amd64
+          for f in assets/*; do
+            "$syft" scan "file:$f" -o "spdx-json=sbom/${f##*/}.spdx.json"
+          done
+          for arch in amd64 arm64; do
+            "$syft" scan --platform "linux/$arch" "registry:$IMAGE" \
+              -o "spdx-json=sbom/symbolon-server-image_linux_$arch.spdx.json"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/
+          if-no-files-found: error
+          retention-days: 7
+
   sign:
-    name: Reproducibility, SBOMs, signatures, provenance
-    needs: [binaries, image, extension, desktop, flatpak, flatpak-smoke, packages]
+    name: Reproducibility, signatures, provenance
+    needs: [binaries, image, extension, desktop, flatpak, flatpak-smoke, packages, sbom]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -427,10 +488,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: binaries
@@ -482,26 +539,15 @@ jobs:
           cp out/desktop-a/symbolon-desktop assets/symbolon-desktop_linux_amd64
           cp out/flatpak-a/symbolon-desktop.flatpak assets/
           cp out/packages/*.deb out/packages/*.rpm assets/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: assets
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # syft built from source at a pinned version (go command: checksum database), no third-party action.
-      - name: SBOMs (syft) for every binary and both image platforms
-        env:
-          IMAGE: ${{ needs.image.outputs.name }}@${{ needs.image.outputs.digest }}
-        run: |
-          GOBIN="$RUNNER_TEMP/bin" go install github.com/anchore/syft/cmd/syft@v1.57.1
-          syft="$RUNNER_TEMP/bin/syft"
-          for f in assets/symbolon*_linux_*; do
-            case "$f" in *.txt) continue ;; esac
-            "$syft" scan "file:$f" -o "spdx-json=$f.spdx.json"
-          done
-          for arch in amd64 arm64; do
-            "$syft" scan --platform "linux/$arch" "registry:$IMAGE" \
-              -o "spdx-json=assets/symbolon-server-image_linux_$arch.spdx.json"
-          done
       - name: SHA256SUMS
         working-directory: assets
         run: |

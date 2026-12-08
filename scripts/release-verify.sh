@@ -5,12 +5,14 @@
 # desktop app (podman, tools/desktop/Containerfile; its embedded UI bundle is part of the binary, OI-76), the
 # Flatpak bundle (podman, privileged), the deb and rpm packages (a native signature on the asset is allowed, the
 # rest must match: scripts/packages.sh compare) and the browser extension packages (needs node of
-# extension/.nvmrc). Only if everything matches it prints the command for the offline signature with the hardware
-# key.
+# extension/.nvmrc). It pulls the server image by the digest that SHA256SUMS covers and checks its content against
+# the local build (scripts/image-verify.sh: platforms, base layers, file system, binaries, link pages,
+# configuration). SHA256SUMS must list exactly the expected assets. Only if everything matches it prints the command for the offline signature with the
+# hardware key.
 #
 # Usage: scripts/release-verify.sh <tag>      (clean checkout of exactly that tag; needs gh, cosign, sha256sum,
-#                                              podman, ar, go; PODMAN overrides the podman command, e.g.
-#                                              PODMAN="distrobox-host-exec podman")
+#                                              podman, jq, GNU tar, ar, go; PODMAN overrides the podman command,
+#                                              e.g. PODMAN="distrobox-host-exec podman")
 # Output and the downloaded assets: out/release-verify/<tag>/
 set -euo pipefail
 
@@ -106,12 +108,43 @@ for z in symbolon-chromium.zip symbolon-firefox.zip; do
     fail=1
   fi
 done
+
+echo "== SHA256SUMS lists exactly the expected assets"
+{
+  for bin in out/release/linux_*/*; do
+    name="$(basename "$bin")_$(basename "$(dirname "$bin")")"
+    printf '%s\n%s.spdx.json\n' "$name" "$name"
+  done
+  printf '%s\n' symbolon-desktop_linux_amd64 symbolon-desktop_linux_amd64.spdx.json symbolon-desktop.flatpak \
+    symbolon-chromium.zip symbolon-firefox.zip symbolon-server-image.txt \
+    symbolon-server-image_linux_amd64.spdx.json symbolon-server-image_linux_arm64.spdx.json
+  for pkg in out/packages/*; do basename "$pkg"; done
+} | LC_ALL=C sort > "$dir/expected"
+LC_ALL=C sort "$dir/listed" > "$dir/listed.sorted"
+if ! diff -u "$dir/expected" "$dir/listed.sorted"; then
+  echo "MISMATCH: SHA256SUMS does not list exactly the expected assets (- missing, + unexpected)" >&2
+  fail=1
+fi
+
+image="$(cat "$dir/assets/symbolon-server-image.txt")"
+case "$image" in
+  ghcr.io/*/symbolon-server@sha256:*) ;;
+  *)
+    echo "MISMATCH: symbolon-server-image.txt is not the GHCR server image by digest: $image" >&2
+    fail=1
+    ;;
+esac
+echo "== server image: content (scripts/image-verify.sh, $podman)"
+if ! PODMAN="$podman" scripts/image-verify.sh "$image" "$dir/image"; then
+  fail=1
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo "release-verify: the release assets are NOT reproducible from $tag; do not sign" >&2
   exit 1
 fi
-echo "release-verify: all binaries, the desktop app, the Flatpak bundle, the deb and rpm packages and the extension packages match the local build of $tag"
-echo "image: $(cat "$dir/assets/symbolon-server-image.txt") (its digest is covered by SHA256SUMS)"
+echo "release-verify: all binaries, the desktop app, the Flatpak bundle, the deb and rpm packages, the extension packages and the content of the server image match the local build of $tag"
+echo "image: $image (its digest is covered by SHA256SUMS; content checked above)"
 cat <<EOF
 
 Next (offline signature, touch and PIN on the YubiKey):

@@ -297,7 +297,8 @@ symbolon breakglass veto ops dave
 - **Break-Glass:** Ein vorher benanntes Mitglied kann im Notfall Zugang anfordern. Freigegeben wird nach der Wartezeit
   ab dem Moment, in dem das Gerät eines Admins die Anfrage zum ersten Mal sieht, und **nur, wenn der Client eines
   Admins läuft** (CLI: bei jedem Befehl; Desktop- und Android-App: bei jedem Abgleich). Einen Widerspruch, den der
-  Server versteckt, bemerkt der widersprechende Admin erst hinterher.
+  Server versteckt, bemerkt der widersprechende Admin erst hinterher. Eine Anfrage, der widersprochen wurde, lebt auch
+  dann nicht wieder auf, wenn ein Admin dasselbe Mitglied neu benennt; es fragt dann neu an.
 - Einrichten, anfragen, entscheiden und widersprechen geht nur in der CLI. Die Desktop-App zeigt offene Anfragen,
   Freigaben und beendete Zugriffe unter „Meldungen“. Details: [cli.md „Befristete Freigaben“](cli.md#befristete-freigaben-zugriffsanfragen-break-glass-spec15).
 

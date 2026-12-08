@@ -769,8 +769,11 @@ symbolon breakglass veto ops dave                   # Widerspruch: beendet die E
 - **Break-Glass:** Jeder Lauf eines Tresor-Admins zeigt offene Break-Glass-Anfragen und gibt sie frei, sobald die
   Wartezeit (0 s bis 3 Tage) **ab der ersten Sicht dieses Geräts** um ist und kein Admin widersprochen hat; die
   Freigabe ist befristet (`--duration`, 15 Minuten bis 7 Tage) und beendet die Einrichtung. `vault approve` gibt sofort
-  frei (der schnelle Weg). **Ehrlich:** Freigegeben wird nur, wenn der Client eines Admins läuft; einen Widerspruch,
-  den der Server vor diesem Client versteckt, erkennt der widersprechende Admin erst danach als Fork des Tresor-Logs.
+  frei (der schnelle Weg). Eine Anfrage gehört zu der Einrichtung, unter der sie gestellt wurde: Nach einem
+  Widerspruch bleibt sie geschlossen, auch wenn ein Admin dasselbe Mitglied neu benennt. Für einen neuen Notfall
+  stellt das Mitglied eine neue Anfrage. **Ehrlich:** Freigegeben wird nur, wenn der Client eines Admins läuft;
+  einen Widerspruch, den der Server vor diesem Client versteckt, erkennt der widersprechende Admin erst danach als
+  Fork des Tresor-Logs.
 
 ## Freigabe-Links für Menschen ohne Konto (spec/08)
 

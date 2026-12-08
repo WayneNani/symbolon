@@ -232,23 +232,24 @@ core/sync 99.7 % (1 survivor).
 `make mutonce MUTONCE_DIRS=<pkg> MUTONCE_MIN=95 MUTONCE_FLAGS="-diff main"`: core/logs 99.6 % (1 survivor),
 core/sync 98.6 % (6 survivors).
 
-- logs/fork.go:212 #1683 ROR `r.rank == 0` → `r.rank <= 0` (`onlyOwn`): role ranks are indices of validated
+- logs/fork.go:212 #1929 ROR `r.rank == 0` → `r.rank <= 0` (`onlyOwn`): role ranks are indices of validated
   roles, never negative (ids of 2026-12-08, before: fork.go:141 #1650).
-- sync/logfork.go:296 #5911 ROR `need > 1` → `need != 1` (`resolveOrg`): a validated org has a threshold of at
+- sync/logfork.go:296 #6158 ROR `need > 1` → `need != 1` (`resolveOrg`): a validated org has a threshold of at
   least 1 (OL-2), as #2362 above (ids of 2026-12-08, before: logfork.go:280 #1988).
 
-Restrictions that are not roles (security review 2026-12, `make mutonce MUTONCE_DIRS="core/logs core/sync"
-MUTONCE_FLAGS="-diff main"`, ids of 2026-12-08): 97.5 % (406 mutants), the two above and:
+Restrictions that are not roles and the binding of a break-glass request to its setup (security review 2026-12,
+`make mutonce MUTONCE_DIRS="core/access core/logs core/sync" MUTONCE_FLAGS="-diff main"`, ids of 2026-12-08): 97.7 %
+(439 mutants), the two above and:
 
-- logs/fork.go:127 #1630 and :426 #1810 ROR `rank == 0` → `rank <= 0` (`covers`, `OrgLog.Carry`): role ranks are
-  never negative, as #1683.
-- logs/fork.go:540 #1855 ROR `bg.Seq == fk.ended[r]` → `<=` (`endedActive`): the setup A ended is the one in force
+- logs/fork.go:127 #1876 and :426 #2056 ROR `rank == 0` → `rank <= 0` (`covers`, `OrgLog.Carry`): role ranks are
+  never negative, as #1929.
+- logs/fork.go:540 #2101 ROR `bg.Seq == fk.ended[r]` → `<=` (`endedActive`): the setup A ended is the one in force
   at f − 1; a setup active on B later is that one or one made at a seq ≥ f, never an older one.
-- logs/forkteam.go:45 #1912 LCR `e.Proposal != nil && n < threshold` → `==` (`restrict`): the mutant differs only
+- logs/forkteam.go:45 #2158 LCR `e.Proposal != nil && n < threshold` → `==` (`restrict`): the mutant differs only
   for an entry without proposal and with at least A's raised threshold (≥ 2) of signers; such an entry has exactly
   one signer (LV-6).
-- logs/forkteam.go:69 #1932 ROR `len(…)+len(…) > 0` → `!= 0` (`restrict`): lengths are never negative.
-- logs/forkteam.go:133 #1966 SBR, #1970 ROR and :134 #1971 SBR (`signedAsRemoved`, type check removed or
+- logs/forkteam.go:69 #2178 ROR `len(…)+len(…) > 0` → `!= 0` (`restrict`): lengths are never negative.
+- logs/forkteam.go:133 #2212 SBR, #2216 ROR and :134 #2217 SBR (`signedAsRemoved`, type check removed or
   weakened): only a set-group may be signed by an account that is no owner or admin (SR-4 with a manager, QU-2);
   every other entry fails the `isAdmin` check below for each signer.
 

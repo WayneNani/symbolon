@@ -80,7 +80,8 @@ const (
 	Deny Decision = iota
 	// Once allows this request.
 	Once
-	// TenMinutes allows this request and the same kind of request for ConfirmCache (SA-18).
+	// TenMinutes allows this request and the same kind of request for ConfirmCache (SA-18); for a request that is
+	// never cached (forwarded, or a login without a session binding) it is the same as Once.
 	TenMinutes
 )
 
@@ -145,11 +146,13 @@ type loaded struct {
 	fp, typ string
 }
 
-// cacheKey identifies a confirmation that holds for ConfirmCache: key, kind, namespace, destination (SA-18).
+// cacheKey identifies a confirmation that holds for ConfirmCache: key, kind, namespace, user and destination
+// (SA-18). Only bound logins and signatures are cached, so a login's dest is always a verified host key.
 type cacheKey struct {
 	fp   string
 	kind crypto.SSHSignKind
 	ns   string
+	user string
 	dest string
 }
 
@@ -690,13 +693,17 @@ func (s *session) check(k *loaded, d crypto.SSHSignData) (bool, string) {
 }
 
 // confirmed asks for a confirmation unless a cached one holds (SA-18): one dialog at a time, at most MaxWaiting
-// waiting; the cache is never used or filled for forwarded requests.
+// waiting; the cache is never used or filled for forwarded requests and for logins without a session binding.
 func (a *Agent) confirmed(ctx context.Context, s *session, k *loaded, d crypto.SSHSignData) bool {
 	if a.cfg.Confirmer == nil {
 		return false
 	}
 	fwd := s.forwarded()
-	ck := cacheKey{fp: k.fp, kind: d.Kind, ns: d.Namespace, dest: s.destination()}
+	unbound := len(s.binds) == 0
+	// An unbound login names no destination the agent verified: its session id and user name come from the
+	// client, so a cached yes would hold for every server and every user (SA-18).
+	cacheable := !fwd && (d.Kind != crypto.SSHSignUserauth || !unbound)
+	ck := cacheKey{fp: k.fp, kind: d.Kind, ns: d.Namespace, user: d.User, dest: s.destination()}
 	if !a.queue() {
 		return false
 	}
@@ -707,18 +714,17 @@ func (a *Agent) confirmed(ctx context.Context, s *session, k *loaded, d crypto.S
 		return false
 	}
 	defer func() { <-a.dialog }()
-	if a.cached(ck, fwd) {
+	if a.cached(ck, cacheable) {
 		return true
 	}
 	r := Request{Fingerprint: k.fp, Comment: identityComment(k.Comment, k.fp), Kind: d.Kind, User: d.User,
-		Namespace: d.Namespace, Destination: ck.dest, Forwarded: fwd, Unbound: len(s.binds) == 0,
-		Program: s.peer.Program}
+		Namespace: d.Namespace, Destination: ck.dest, Forwarded: fwd, Unbound: unbound, Program: s.peer.Program}
 	dec := a.cfg.Confirmer.Confirm(ctx, r)
 	if dec == Deny {
 		return false
 	}
 	if dec == TenMinutes {
-		a.remember(ck, fwd)
+		a.remember(ck, cacheable)
 	}
 	return true
 }
@@ -739,9 +745,9 @@ func (a *Agent) dequeue() {
 	a.waiting--
 }
 
-// cached reports whether an unexpired cached confirmation holds; forwarded requests never use the cache.
-func (a *Agent) cached(ck cacheKey, fwd bool) bool {
-	if fwd {
+// cached reports whether an unexpired cached confirmation holds; requests that are not cacheable never use it.
+func (a *Agent) cached(ck cacheKey, cacheable bool) bool {
+	if !cacheable {
 		return false
 	}
 	a.mu.Lock()
@@ -749,9 +755,9 @@ func (a *Agent) cached(ck cacheKey, fwd bool) bool {
 	return a.cfg.Now().Before(a.cache[ck]) // an absent entry is the zero time
 }
 
-// remember caches a confirmation; forwarded requests are never cached.
-func (a *Agent) remember(ck cacheKey, fwd bool) {
-	if fwd {
+// remember caches a confirmation of a cacheable request.
+func (a *Agent) remember(ck cacheKey, cacheable bool) {
+	if !cacheable {
 		return
 	}
 	a.mu.Lock()

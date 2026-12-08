@@ -86,21 +86,54 @@ func (c *agentConn) identities() int {
 
 // loginData is the sign data of an unbound userauth request of k (it needs a confirmation, SA-14).
 func loginData(k *crypto.SSHKey) []byte {
-	b := sshStr(nil, make([]byte, 32))
+	return userauthData(k, make([]byte, 32), nil)
+}
+
+// userauthData is the sign data of a userauth request of k for the user git in the session sid, host-bound to host
+// unless host is nil.
+func userauthData(k *crypto.SSHKey, sid, host []byte) []byte {
+	method := "publickey"
+	if host != nil {
+		method = "publickey-hostbound-v00@openssh.com"
+	}
+	b := sshStr(nil, sid)
 	b = append(b, 50)
 	b = sshStr(b, []byte("git"))
 	b = sshStr(b, []byte("ssh-connection"))
-	b = sshStr(b, []byte("publickey"))
+	b = sshStr(b, []byte(method))
 	b = append(b, 1)
 	b = sshStr(b, []byte(k.Type()))
-	return sshStr(b, k.PublicBlob())
+	b = sshStr(b, k.PublicBlob())
+	if host != nil {
+		b = sshStr(b, host)
+	}
+	return b
+}
+
+// bind sends a session-bind of a fresh host key for sid and returns the host key's blob (SA-11).
+func (c *agentConn) bind(sid []byte) []byte {
+	c.t.Helper()
+	host, err := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
+	must(c.t, err)
+	sig, err := host.Sign(sid, host.Type())
+	must(c.t, err)
+	body := sshStr(sshStr(sshStr(sshStr(nil, []byte("session-bind@openssh.com")), host.PublicBlob()), sid), sig)
+	if typ, _ := c.call(27, append(body, 0)); typ != 6 {
+		c.t.Fatalf("session-bind answer %d", typ)
+	}
+	return host.PublicBlob()
 }
 
 // sign sends a login sign request of k in the background and returns the channel of the answer type.
 func (c *agentConn) sign(k *crypto.SSHKey) chan byte {
+	return c.signData(k, loginData(k))
+}
+
+// signData sends a sign request of k over data in the background and returns the channel of the answer type.
+func (c *agentConn) signData(k *crypto.SSHKey, data []byte) chan byte {
 	out := make(chan byte, 1)
 	go func() {
-		body := sshStr(sshStr(nil, k.PublicBlob()), loginData(k))
+		body := sshStr(sshStr(nil, k.PublicBlob()), data)
 		typ, _ := c.call(13, binary.BigEndian.AppendUint32(body, 0))
 		out <- typ
 	}()
@@ -180,18 +213,36 @@ func TestSSHAgentFlow(t *testing.T) {
 		t.Fatal("dialog left open")
 	}
 	wantCode(t, x.b.AnswerSshConfirmation("1", "once"), CodeNotFound)
-	// Ten minutes: the next request of the same kind is not asked.
+	// Ten minutes of an unbound login count as once: the next login is asked again (SA-18).
 	got = c.sign(k)
 	must(t, x.b.AnswerSshConfirmation(x.dialog().ID, "ten-minutes"))
 	<-got
-	if <-c.sign(k) != 14 {
+	got = c.sign(k)
+	must(t, x.b.AnswerSshConfirmation(x.dialog().ID, "once"))
+	if <-got != 14 {
+		t.Fatal("login not signed")
+	}
+	// Ten minutes of a bound login: the next login of the same connection is not asked.
+	b := x.dial()
+	sid := make([]byte, 32)
+	sid[0] = 1
+	bound := userauthData(k, sid, b.bind(sid))
+	got = b.signData(k, bound)
+	if d := x.dialog(); d.Kind != "login" || d.Unbound || d.Destination == "" {
+		t.Fatalf("dialog %+v", d)
+	} else {
+		must(t, x.b.AnswerSshConfirmation(d.ID, "ten-minutes"))
+	}
+	<-got
+	if <-b.signData(k, bound) != 14 {
 		t.Fatal("cached confirmation not used")
 	}
 	// The log, newest first, with the item title.
 	log, err := x.b.GetSshLog()
 	must(t, err)
-	if len(log) != 5 || !log[0].Allowed || log[0].Kind != "login" || log[0].User != "git" || *log[0].Title != "deploy" ||
-		log[2].Allowed || log[2].Reason != "not confirmed" {
+	if len(log) != 7 || !log[0].Allowed || log[0].Kind != "login" || log[0].Destination == "" || *log[0].Title != "deploy" ||
+		!log[2].Allowed || log[2].Kind != "login" || log[2].User != "git" ||
+		log[4].Allowed || log[4].Reason != "not confirmed" {
 		t.Fatalf("log %+v", log)
 	}
 	// Lock: the key and the cache are gone, the socket stays open.
@@ -203,7 +254,7 @@ func TestSSHAgentFlow(t *testing.T) {
 	if c.identities() != 1 {
 		t.Fatal("key not loaded again at unlock")
 	}
-	got = c.sign(k)
+	got = b.signData(k, bound)
 	x.dialog() // the cached confirmation was dropped at the lock
 	x.app.Lock()
 	if <-got != 5 {

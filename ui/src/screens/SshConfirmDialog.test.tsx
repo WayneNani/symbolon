@@ -72,6 +72,18 @@ describe('SshConfirmDialog', () => {
     expect(onAnswer.mock.calls).toEqual([['ten-minutes'], ['deny'], ['deny']]);
   });
 
+  it('offers no cache for an unbound login', () => {
+    renderDialog({ unbound: true, destination: '' });
+    expect(within(screen.getByRole('dialog')).getByText(/nicht gebunden/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '10 Minuten erlauben' })).toBeNull();
+    expect(button('Einmal erlauben')).toBeTruthy();
+  });
+
+  it('offers the cache for an unbound signature', () => {
+    renderDialog({ kind: 'signature', namespace: 'git', unbound: true, destination: '' });
+    expect(button('10 Minuten erlauben')).toBeTruthy();
+  });
+
   it('warns about unbound and forwarded requests and offers no cache for forwarded ones', async () => {
     renderDialog({ kind: 'signature', namespace: 'git', unbound: true, forwarded: true, destination: '', program: '', title: '' });
     const dialog = screen.getByRole('dialog');

@@ -151,8 +151,10 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   requires it. The dialog shows key comment and fingerprint, the kind (login with user and destination fingerprint,
   or signature with namespace), whether the request is forwarded or unbound, and the requesting program (best
   effort). Answers: once, for 10 minutes, deny; no answer within 30 seconds is a denial. The 10-minute cache is keyed
-  by key fingerprint, kind or namespace and destination host key, never by program, and is never used or filled for
-  forwarded requests. With the CLI the confirmation runs `SSH_ASKPASS` with `SSH_ASKPASS_PROMPT=confirm` (as
+  by key fingerprint, kind or namespace, user name and destination host key, never by program, and is never used or
+  filled for forwarded requests and for logins without a session binding: such a login has no destination the
+  agent verified, and its session id and user name come from the client, so a cached answer would hold for any
+  server, any user and any local program. For those requests "10 minutes" counts as "once" and is not offered. With the CLI the confirmation runs `SSH_ASKPASS` with `SSH_ASKPASS_PROMPT=confirm` (as
   `ssh-agent -c`; exit status 0 is "once"); without askpass keys that need a confirmation are not loaded.
 - SA-19 (lock and lifetime, S12): locked, the agent lists no identities and refuses every sign request; decrypted
   keys are dropped. The agent locks when its lifetime ends (`--timeout`), when it stops, when the app locks (2.12)
@@ -207,8 +209,8 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   confirmations are always required in the app (no `no_confirm` setting), the dialog shows the item title, key
   comment and fingerprint, kind, user or namespace, destination fingerprint, the unbound and forwarded warnings and
   the program (best effort); "Ablehnen" has the focus, the allow buttons are enabled one second after the dialog
-  appears, Escape and closing deny, "10 minutes" is not offered for forwarded requests, no answer within 30
-  seconds (the app's clock) denies, and a lock denies. The window is raised when a dialog opens or an unlock on
+  appears, Escape and closing deny, "10 minutes" is not offered for forwarded requests and unbound logins (SA-18),
+  no answer within 30 seconds (the app's clock) denies, and a lock denies. The window is raised when a dialog opens or an unlock on
   demand waits. Fetching the open dialog is not user activity (a client of the socket cannot keep the app from its
   idle lock). The app process is not dumpable (SA-21) from its start. **Limits:** the dialog is protected against
   other users and against content of the webview by the strict CSP and the IPC filter of the shell (only methods of

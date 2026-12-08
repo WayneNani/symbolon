@@ -168,7 +168,9 @@ nie, nur Signaturen.
   Anmeldung (Benutzer, Host-Schlüssel des Ziels) oder Signatur (Namensraum), Warnungen bei ungebundener oder
   weitergeleiteter Anfrage, anfragendes Programm. „Ablehnen“ hat den Fokus; „Einmal erlauben“ und „10 Minuten
   erlauben“ werden erst nach einer Sekunde aktiv; nach 30 s ohne Antwort ist abgelehnt. Das Fenster kommt dazu nach
-  vorn.
+  vorn. „10 Minuten“ gilt für denselben Schlüssel, Benutzer und Ziel-Host-Schlüssel (bei Signaturen: Namensraum)
+  und fehlt bei weitergeleiteten und bei ungebundenen Anmeldungen: Ohne Bindung ist das Ziel unbekannt, ein Ja
+  gälte sonst für jeden Server und jeden Benutzer.
 - **Sperren:** Jede Sperre der App (Strg+L, Leerlauf, Bildschirmsperre, Ruhezustand über logind) verwirft die
   Schlüssel des Agenten. Schlüssel mit „Bei Bedarf entsperren“ bleiben gelistet; eine Signaturanfrage löst dann die
   Entsperrung über den Schlüsselbund aus (dessen eigener Dialog), danach folgt die Bestätigung.

@@ -65,9 +65,17 @@ interface DialogProps {
 }
 
 /**
+ * Whether the agent caches a "10 Minuten" answer (spec/09 SA-18): never for forwarded requests and never for a
+ * login without a session binding, whose destination and user come from the client and would hold for any server.
+ */
+function cacheable(c: SshConfirmation): boolean {
+  return !c.forwarded && !(c.unbound && c.kind === 'login');
+}
+
+/**
  * The question itself. Everything shown comes from the agent's own parse of the request (key, kind, user or
  * namespace, destination host key); the program is best effort. "Ablehnen" comes first and has the focus; Escape
- * and a click outside deny. "10 Minuten" is not offered for forwarded requests (the cache never applies to them).
+ * and a click outside deny. "10 Minuten" is offered only where the agent caches it (cacheable).
  */
 export function SshConfirmDialog({ confirmation: c, onAnswer }: DialogProps) {
   const { t } = useI18n();
@@ -127,7 +135,7 @@ export function SshConfirmDialog({ confirmation: c, onAnswer }: DialogProps) {
           >
             {t('ssh.confirm.deny')}
           </Button>
-          {!c.forwarded && (
+          {cacheable(c) && (
             <Button
               disabled={!armed}
               onClick={() => {

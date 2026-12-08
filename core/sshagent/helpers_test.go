@@ -221,15 +221,20 @@ func bindFrame(t testing.TB, host *crypto.SSHKey, sid []byte, fwd bool) []byte {
 	return ext(extSessionBind, bindBody(host.PublicBlob(), sid, sig, f))
 }
 
-// userauth builds userauth sign data.
+// userauth builds userauth sign data for the user git.
 func userauth(sid []byte, key *crypto.SSHKey, host []byte) []byte {
+	return userauthAs(sid, "git", key, host)
+}
+
+// userauthAs builds userauth sign data for a user of the caller's choice.
+func userauthAs(sid []byte, user string, key *crypto.SSHKey, host []byte) []byte {
 	method := "publickey"
 	if host != nil {
 		method = "publickey-hostbound-v00@openssh.com"
 	}
 	b := str(nil, sid)
 	b = append(b, 50)
-	b = str(b, []byte("git"))
+	b = str(b, []byte(user))
 	b = str(b, []byte("ssh-connection"))
 	b = str(b, []byte(method))
 	b = append(b, 1)

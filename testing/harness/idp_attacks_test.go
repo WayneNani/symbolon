@@ -257,6 +257,46 @@ func TestRule_IP_PolicyDowngrade(t *testing.T) {
 	}
 }
 
+// TestRule_IP_GatedOrgRole (24 IP-14, 15 AR-8; migration 00027): a member whose login ran out has no role in the org
+// also where the server asks whether two accounts share it: it files no access request for the org's linked vault,
+// neither lists nor withdraws the one it filed while logged in, and adds no co-member of the org to a vault of its
+// own; after a login all of it works again.
+func TestRule_IP_GatedOrgRole(t *testing.T) {
+	w := newIdPWorld(t)
+	n, alice := w.n, w.alice
+	w.login(t, alice, "alice") // admitting carol is an org-log append, which the gate refuses without a login
+	carol := w.join(t, "carol", alice, alice)
+	requests := carol.ac()
+
+	err := requests.PutAccessRequest(n.ctx, w.v, logs.NewID(), []byte("request"), n.clock+3600)
+	wantAny(t, "gated member files a request", err, sync.ErrForbidden)
+	w.login(t, carol, "carol")
+	r := logs.NewID()
+	noErr(t, requests.PutAccessRequest(n.ctx, w.v, r, []byte("request"), n.clock+3600))
+	own, err := requests.ListOwnAccessRequests(n.ctx)
+	if err != nil || len(own) != 1 || own[0].ID != r {
+		t.Fatalf("own requests after the login: %v %v", own, err)
+	}
+
+	n.back.ExpireIdPLogins(w.org.Org)
+	own, err = requests.ListOwnAccessRequests(n.ctx)
+	if err != nil || len(own) != 0 {
+		t.Fatalf("gated requester lists %v %v", own, err)
+	}
+	wantAny(t, "gated requester withdraws", requests.DeleteAccessRequest(n.ctx, w.v, r), sync.ErrForbidden)
+	if len(n.back.AccessRequests()) != 1 {
+		t.Fatal("the gated requester's withdrawal went through")
+	}
+
+	// alice's own vault outside the org: she adds no account she shares only the gated org with.
+	u, err := alice.e.CreateVault(n.ctx, alice.d, logs.VaultShared, nil)
+	noErr(t, err)
+	err = w.session(alice).SetVaultMember(n.ctx, u, acctOf(carol), memserver.RoleRead)
+	wantAny(t, "gated admin adds a co-member of the org", err, sync.ErrForbidden)
+	w.login(t, alice, "alice")
+	noErr(t, w.session(alice).SetVaultMember(n.ctx, u, acctOf(carol), memserver.RoleRead))
+}
+
 // TestRule_IP_ForgedRedirect (24 IP-8b; a local app and the redirect host, not the Symbolon server): another app sends
 // the Android app a callback of its own (another or no state, an error without the state, another host or path, a
 // fragment, repeated parameters) → refused, the login keeps waiting; the genuine callback completes it. A code that

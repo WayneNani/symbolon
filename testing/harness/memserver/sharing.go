@@ -141,6 +141,19 @@ func (c *Session) sharesOrg(other logs.ID) bool {
 	return false
 }
 
+// sharesOpenOrg is sharesOrg with the IdP gate on the caller's side (24 IP-14, server/: app.shares_open_org): an org
+// whose gate refuses the caller does not count.
+func (c *Session) sharesOpenOrg(other logs.ID) bool {
+	for id, o := range c.s.orgs {
+		a, inA := o.roles[c.account]
+		b, inB := o.roles[other]
+		if inA && inB && admitted(a) && admitted(b) && c.idpOpen(id) {
+			return true
+		}
+	}
+	return false
+}
+
 func sortedMemberships[T any](m map[logs.ID]T, role func(T) (string, bool)) []sync.Membership {
 	var out []sync.Membership
 	for id, v := range m {
@@ -182,8 +195,8 @@ func (c *Session) admin(v logs.ID) (*vault, error) {
 	return vd, nil
 }
 
-// SetVaultMember implements sync.Transport: vault admins only; a new member must share an org with the caller;
-// an admin remains.
+// SetVaultMember implements sync.Transport: vault admins only; a new member must share an org with the caller
+// whose gate admits the caller (24 IP-14); an admin remains.
 func (c *Session) SetVaultMember(_ context.Context, v, account logs.ID, role string) error {
 	defer c.lock()()
 	vd, err := c.admin(v)
@@ -194,7 +207,7 @@ func (c *Session) SetVaultMember(_ context.Context, v, account logs.ID, role str
 	switch {
 	case role == "":
 		delete(vd.roles, account)
-	case exists || c.sharesOrg(account):
+	case exists || c.sharesOpenOrg(account):
 		vd.roles[account] = role
 		c.s.remember(account, v)
 	default:

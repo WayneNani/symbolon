@@ -10,10 +10,12 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Access requests (spec/15 §4, AR-8) as server/ enforces them (migration 00015): an account that shares an org with
-// an admin of the vault stores a request (at most 8 live per requester, 32 per vault, 16 KiB); the vault's admins
-// list and delete them; the requester lists and deletes its own. A request lives until it is deleted or one day
-// after the requester's expiry, capped at 8 days from storing. The server verifies nothing.
+// Access requests (spec/15 §4, AR-8) as server/ enforces them (migrations 00015, 00027): an account that shares an
+// org with an admin of the vault stores a request (at most 8 live per requester, 32 per vault, 16 KiB); the vault's
+// admins list and delete them; the requester lists and deletes its own. A request lives until it is deleted or one
+// day after the requester's expiry, capped at 8 days from storing. The server verifies nothing. The IdP gate
+// (24 IP-14) applies to the requester: the shared org counts only while the gate admits the requester there, and a
+// requester the gate of the vault's linked org refuses neither stores, lists nor deletes requests for the vault.
 
 // Access-request limits of server/.
 const (
@@ -44,14 +46,24 @@ func (c *Session) adminOf(v logs.ID) bool {
 	return ok && vd.roles[c.account] == RoleAdmin
 }
 
-// sharesOrgWithAdmin reports whether the caller shares an org with an admin of the vault.
+// sharesOrgWithAdmin reports whether the caller shares an org whose gate admits it with an admin of the vault.
 func (c *Session) sharesOrgWithAdmin(vd *vault) bool {
 	for a, r := range vd.roles {
-		if r == RoleAdmin && c.sharesOrg(a) {
+		if r == RoleAdmin && c.sharesOpenOrg(a) {
 			return true
 		}
 	}
 	return false
+}
+
+// requesterGated reports whether the vault is linked to an org of which the caller is an admitted member that the
+// gate refuses (server/: app.vault_idp_gated).
+func (c *Session) requesterGated(v logs.ID) bool {
+	org, linked := c.s.idp.links[v]
+	if !linked {
+		return false
+	}
+	return admitted(c.s.orgs[org].roles[c.account]) && !c.idpOpen(org)
 }
 
 // PutAccessRequest implements sync.AccessTransport.
@@ -64,7 +76,7 @@ func (c *Session) PutAccessRequest(_ context.Context, v, id logs.ID, request []b
 	if !ok {
 		return sync.ErrForbidden
 	}
-	if !c.sharesOrgWithAdmin(vd) {
+	if c.requesterGated(v) || !c.sharesOrgWithAdmin(vd) {
 		return sync.ErrForbidden
 	}
 	live := c.s.liveRequests()
@@ -102,7 +114,9 @@ func (c *Session) ListAccessRequests(_ context.Context, v logs.ID) ([]sync.Acces
 // ListOwnAccessRequests implements sync.AccessTransport.
 func (c *Session) ListOwnAccessRequests(context.Context) ([]sync.AccessRecord, error) {
 	defer c.lock()()
-	return c.listRequests(func(r *accessReq) bool { return r.rec.Requester == c.account }), nil
+	return c.listRequests(func(r *accessReq) bool {
+		return r.rec.Requester == c.account && !c.requesterGated(r.rec.Vault)
+	}), nil
 }
 
 func (c *Session) listRequests(keep func(*accessReq) bool) []sync.AccessRecord {
@@ -125,7 +139,7 @@ func (c *Session) DeleteAccessRequest(_ context.Context, v, id logs.ID) error {
 	if i < 0 {
 		return sync.ErrNotFound
 	}
-	if live[i].rec.Requester != c.account && !c.adminOf(v) {
+	if (live[i].rec.Requester != c.account || c.requesterGated(v)) && !c.adminOf(v) {
 		return sync.ErrForbidden
 	}
 	c.s.requests = slices.Delete(live, i, i+1)

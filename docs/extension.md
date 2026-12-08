@@ -59,6 +59,10 @@ Seite ─┘   (Kopplung,          (Host: prüft nur das Schema,     $XDG_RUNTIM
   kann ihn benutzen, aber nicht auslesen. Auf der Platte liegt er trotzdem im Profil (BX-41). `storage` dient nur der
   Sitzungsablage (`storage.session`, nur Speicher) für ein abgefangenes Login, höchstens fünf Minuten.
 - **Nur der oberste Frame.** Felder in iframes werden nie gefüllt (OI-134), auch nicht im selben Ursprung.
+- **Kein isoliertes Dokument.** Liefert eine Seite ihr Dokument mit `Content-Security-Policy: sandbox` aus, hat es
+  einen undurchsichtigen Ursprung (`self.origin` ist `"null"`), obwohl Adresse und Tab die Website nennen. Dort
+  erkennt, füllt, liest und beobachtet das Inhaltsskript nichts (BX-21); das Popup meldet „Hier wird nicht
+  ausgefüllt“.
 - **Erkennung** (BX-21, BX-22): Felder müssen verbunden, aktiv und beschreibbar sein, sichtbar gerendert (kein
   `display: none`, `visibility: hidden/collapse`, `opacity` unter 0,1, `hidden`, `inert`), mindestens 4×4 Pixel groß,
   innerhalb der Seite und in ihrer Mitte nicht überdeckt. Ein Formular mit Ziel `javascript:` oder `http:` von einer
@@ -115,7 +119,7 @@ Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (ö
 | App | `internal/vaultapp/browser_test.go`: echter Socket, Memserver, gefälschte Uhr (Kopplung, falsche Codes, Ablehnung, Zeitablauf, Sperre, Ratenbegrenzung, fremde Aufrufer, Wiederholung, Entfernen, beschädigte Datei) |
 | UI der App | Vitest mit axe (`BrowserPairDialog.test.tsx`, `BrowserExtensionsView.test.tsx`) |
 | Erweiterung | Vitest + jsdom, 100 % Anweisungen: Korpus von 26 Seiten (versteckte, verschobene, winzige, durchsichtige, überdeckte und deaktivierte Felder, fremde und `javascript:`-Ziele, `formaction` auch außerhalb des Formulars, mehrere fremde Ziele, iframe, zweistufig, Registrierung, Passwortwechsel, Einmalcodes), Doppelgänger- und Punycode-Ursprünge, Hintergrund gegen eine App-Attrappe, Popup mit axe |
-| Echter Browser | `make extension-e2e` (unten): Chromium mit der entpackten Erweiterung, dem installierten Host und der App-Logik auf dem Memserver: Kopplung, Ausfüllen, fremder Ursprung, Sperre, fremde App |
+| Echter Browser | `make extension-e2e` (unten): Chromium mit der entpackten Erweiterung, dem installierten Host und der App-Logik auf dem Memserver: Kopplung, Ausfüllen, fremder Ursprung, isoliertes Dokument, Sperre, fremde App |
 
 ## Ende-zu-Ende-Test
 
@@ -144,6 +148,7 @@ Popup ab, sobald es eine Seite ist. Gewartet wird nur auf Ereignisse und auf das
 | Kopplung | Popup zeigt den achtstelligen Code, die App bekommt den Dialog, der Test tippt ihn ein; den sechsstelligen Code der App tippt er ins Popup; die App führt danach genau eine Kopplung |
 | Passender Ursprung (`http://127.0.0.1:<port>`) | genau der Eintrag dieses Ursprungs, nicht der einer anderen Domain; „Ausfüllen“ füllt Benutzer und Passwort, das Popup schließt sich |
 | Anderer Ursprung (`http://localhost:<port>`, dieselbe Seite) | „Keine passende Anmeldung“, Felder leer |
+| Isoliertes Dokument (`/sandboxed` mit `Content-Security-Policy: sandbox allow-scripts`) | `self.origin` ist `"null"`; das Popup bietet den Eintrag der Adresse an, sagt „Hier wird nicht ausgefüllt“ und sperrt „Ausfüllen“, Felder leer |
 | App gesperrt | Popup „gesperrt“, nichts angeboten; nach dem Entsperren wieder der Eintrag |
 | Fremde App am Socket | Ein Programm ohne `K_pair` besetzt den Socket und antwortet mit einer unter eigenem Schlüssel versiegelten Liste („Gefälscht“). Die Erweiterung verwirft die Antwort: Popup „Fehler“, nichts angezeigt, nichts ausgefüllt |
 

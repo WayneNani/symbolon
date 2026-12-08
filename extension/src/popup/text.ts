@@ -22,7 +22,7 @@ export const text = {
   'site.other': '{count} passende Einträge',
   'site.insecure': 'Unverschlüsselte Seite (http): Gespeicherte https-Anmeldungen werden hier nie angeboten.',
   'site.idn': 'Internationaler Domainname (xn--): Prüfe die Adresse genau.',
-  'form.blocked': 'Dieses Formular sendet an eine unsichere Adresse und wird nicht ausgefüllt.',
+  'form.blocked': 'Hier wird nicht ausgefüllt: Das Formular sendet an eine unsichere Adresse oder an mehrere fremde, oder die Seite ist isoliert.',
   'form.target': 'Achtung: Das Formular sendet an {target}.',
 
   'list.label': 'Passende Anmeldungen',

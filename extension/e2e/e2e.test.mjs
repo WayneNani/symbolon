@@ -30,11 +30,18 @@ const socket = env('E2E_SOCKET'); // $XDG_RUNTIME_DIR/symbolon/browser.sock, whe
 const loginPage = env('E2E_PAGE'); // extension/src/content/corpus/simple.html
 const extensionID = 'mpanpliepjglkolancbemoohelmlmlgp'; // pinned by the key in manifest.browsers.json
 
-/** Serves the login page of the corpus on 127.0.0.1 at a free port. */
+/**
+ * Serves the login page of the corpus on 127.0.0.1 at a free port; under /sandboxed with `Content-Security-Policy:
+ * sandbox allow-scripts`, which gives the document an opaque origin although its URL names the site (BX-21).
+ */
 async function servePage() {
   const html = await readFile(loginPage);
-  const server = createServer((_req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  const server = createServer((req, res) => {
+    const headers = { 'content-type': 'text/html; charset=utf-8' };
+    if (req.url === '/sandboxed') {
+      headers['content-security-policy'] = 'sandbox allow-scripts';
+    }
+    res.writeHead(200, headers);
     res.end(html);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -234,6 +241,18 @@ test('extension, host and app in Chromium', async (t) => {
       assert.equal(await popup.getByText('Keine passende Anmeldung im Tresor.').count(), 1);
       assert.equal(await popup.locator('li.row').count(), 0);
       assert.match(await popup.locator('.site').first().textContent(), /^\S+localhost · 0 passende Einträge$/);
+      await popup.close();
+      assert.deepEqual(await fields(), empty);
+    });
+
+    await t.test('a sandboxed document of the same site gets nothing', async () => {
+      await page.goto(`${origin}/sandboxed`);
+      assert.equal(await page.evaluate(() => self.origin), 'null');
+      const popup = await openPopup();
+      assert.equal(await popup.locator('.tag').textContent(), 'entsperrt');
+      assert.equal(await popup.locator('li.row').count(), 1); // the tab's URL names the site
+      assert.equal(await popup.getByText('Hier wird nicht ausgefüllt', { exact: false }).count(), 1);
+      assert.equal(await popup.getByRole('button', { name: 'Ausfüllen: E2E-Anmeldung' }).isDisabled(), true);
       await popup.close();
       assert.deepEqual(await fields(), empty);
     });

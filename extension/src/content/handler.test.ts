@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeLayout, load } from '../test/layout';
-import { answer, watchSubmits } from './handler';
+import { answer, documentOrigin, watchSubmits, windowOrigin } from './handler';
 
 const ORIGIN = 'https://login.example.org';
 const page = `<form action="/s"><input id="u" data-rect="0 0 100 20"><input id="p" type="password" data-rect="0 30 100 20"></form>`;
@@ -23,7 +23,8 @@ describe('content handler', () => {
   it('reports submits with a password and nothing else', () => {
     load(page);
     const report = vi.fn();
-    watchSubmits(document, fakeLayout(), report);
+    let origin: string | null = ORIGIN;
+    watchSubmits(document, fakeLayout(), () => origin, report);
     const form = document.querySelector('form')!;
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     expect(report).not.toHaveBeenCalled();
@@ -33,5 +34,31 @@ describe('content handler', () => {
     expect(report).toHaveBeenCalledWith({ username: 'alice', password: 'secret' });
     document.dispatchEvent(new Event('submit'));
     expect(report).toHaveBeenCalledTimes(1);
+    // A sandboxed document reports nothing.
+    origin = null;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('acts only for a document with a tuple origin equal to its URL (BX-21)', () => {
+    expect(documentOrigin(ORIGIN, ORIGIN)).toBe(ORIGIN);
+    expect(documentOrigin('null', ORIGIN)).toBeNull(); // CSP sandbox: opaque, the URL still names the site
+    expect(documentOrigin('https://other.example', ORIGIN)).toBeNull();
+    expect(documentOrigin('null', 'null')).toBeNull();
+    // The content script's own window: jsdom's origin is the page's; stubbed opaque it is refused.
+    expect(windowOrigin(window)).toBe(ORIGIN);
+    vi.spyOn(window, 'origin', 'get').mockReturnValue('null');
+    expect(window.location.origin).toBe(ORIGIN);
+    expect(windowOrigin(window)).toBeNull();
+
+    load(page);
+    const layout = fakeLayout();
+    const opaque = windowOrigin(window);
+    expect(answer(document, layout, opaque, { kind: 'detect' })).toEqual({ password: false, username: false, otp: false, target: null, blocked: true });
+    expect(answer(document, layout, opaque, { kind: 'fill', origin: ORIGIN, username: 'a', password: 'b', allowTarget: null })).toBe('origin');
+    expect(answer(document, layout, opaque, { kind: 'fill-code', origin: ORIGIN, code: '1' })).toBe('origin');
+    (document.querySelector('#p') as HTMLInputElement).value = 'x';
+    expect(answer(document, layout, opaque, { kind: 'read', origin: ORIGIN })).toBeNull();
+    expect((document.querySelector('#u') as HTMLInputElement).value).toBe('');
   });
 });

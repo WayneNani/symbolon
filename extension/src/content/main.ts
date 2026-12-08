@@ -4,7 +4,7 @@
  * submits; nothing of the page can call it. Wiring only: the logic is in handler.ts and forms.ts.
  */
 import type { ContentRequest } from '../background/api';
-import { answer, watchSubmits } from './handler';
+import { answer, watchSubmits, windowOrigin } from './handler';
 import { liveLayout } from './forms';
 
 interface Ext {
@@ -28,9 +28,10 @@ if (window === window.top && scope[flag] !== true) {
     if (sender.id !== ext.runtime.id || sender.tab !== undefined) {
       return;
     }
-    reply(answer(document, layout, location.origin, m as ContentRequest));
+    // self.origin, not location.origin alone: a sandboxed document is opaque although its URL names the site (BX-21).
+    reply(answer(document, layout, windowOrigin(window), m as ContentRequest));
   });
-  watchSubmits(document, layout, (values) => {
+  watchSubmits(document, layout, () => windowOrigin(window), (values) => {
     void ext.runtime.sendMessage({ kind: 'captured', ...values }).catch(() => undefined);
   });
 }

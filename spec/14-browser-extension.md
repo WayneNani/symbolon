@@ -211,7 +211,11 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
   `submit` (BX-26) and to no `postMessage`.
 - BX-21 (where it fills): only the top frame (frame 0) of the active tab, and only if its document's origin is an
   https or http origin (no opaque, `file:`, `data:` or extension origins). Fields in iframes (same- or cross-origin)
-  are never filled. A field is fillable only if it is connected, enabled, not read-only, not `type=hidden`, it and
+  are never filled. The document's origin is `self.origin`, not the URL: a document served with `Content-Security-
+  Policy: sandbox` (without `allow-same-origin`) has an opaque origin, serialised `"null"`, while `location.origin`
+  and the tab's URL still name the site; the content script answers detect, fill, code and read only if
+  `self.origin` is not `"null"` and equals `location.origin`, and reports no submit otherwise (detect answers
+  "blocked"). A field is fillable only if it is connected, enabled, not read-only, not `type=hidden`, it and
   all its ancestors are rendered (no `display: none`, `visibility: hidden|collapse`, `opacity` below 0.1,
   `content-visibility: hidden`, `hidden` or `inert` attribute), its box is at least 4×4 CSS pixels and intersects
   the document, and the element at the centre of its box is the field itself or inside it (not covered by an

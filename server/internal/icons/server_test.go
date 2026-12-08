@@ -3,6 +3,7 @@ package icons
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image/color"
 	"io"
 	"log"
@@ -162,21 +163,156 @@ func TestServiceLimits(t *testing.T) {
 	}
 }
 
-// TestServiceBudget: a host whose fetch outlasts the request's budget is answered without an icon.
+// TestServiceBudget: a host whose fetch outlasts the request's budget is answered without an icon; the fetch is
+// cancelled and its result not cached, so the next request fetches again (IC-25).
 func TestServiceBudget(t *testing.T) {
 	u := newUpstream(t)
-	release := make(chan struct{})
+	cancelled := make(chan struct{})
+	var calls atomic.Int32
 	u.site("slow.example.org")
-	u.route("slow.example.org/apple-touch-icon.png", func(w http.ResponseWriter, _ *http.Request) {
-		<-release
+	u.route("slow.example.org/apple-touch-icon.png", func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			<-r.Context().Done() // the client gave up: the service cancelled the fetch
+			close(cancelled)
+			return
+		}
 		_, _ = w.Write(pngOf(t, 8, 8, color.White))
 	})
-	s := New(Config{Fetcher: u.fetcher(0), Budget: 50 * time.Millisecond})
+	s := New(Config{Fetcher: u.fetcher(0), Budget: 300 * time.Millisecond})
 	w := post(t, s.Handler(), request(t, "slow.example.org"), "192.0.2.3:1")
-	close(release)
 	got, err := core.DecodeResponse(w.Body.Bytes(), []string{"slow.example.org"})
 	if err != nil || len(got) != 0 {
 		t.Fatal(err, got)
+	}
+	if s.cache.pending() != 0 {
+		t.Fatal("the fetch outlived its request")
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the fetch was not cancelled")
+	}
+	w = post(t, s.Handler(), request(t, "slow.example.org"), "192.0.2.3:1")
+	got, err = core.DecodeResponse(w.Body.Bytes(), []string{"slow.example.org"})
+	if err != nil || len(got) != 1 || s.Stats.Hits.Load() != 0 {
+		t.Fatal("the abandoned fetch was cached", err, got, s.Stats.Hits.Load())
+	}
+}
+
+// stallingClient makes the upstream serve n hosts of a wildcard domain that stall until the test ends (a client's
+// own domain pointing at a server that never answers) and returns them in batches of core.MaxHosts.
+func stallingClient(t *testing.T, u *upstream, prefix string, batches int) [][]string {
+	t.Helper()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	stall := func(http.ResponseWriter, *http.Request) { <-release }
+	var out [][]string
+	for b := range batches {
+		var hosts []string
+		for i := range core.MaxHosts {
+			h := fmt.Sprintf("%s%03d-%02d.example.org", prefix, b, i)
+			u.site(h)
+			u.route(h+"/apple-touch-icon.png", stall)
+			hosts = append(hosts, h)
+		}
+		out = append(out, hosts)
+	}
+	return out
+}
+
+// eventually waits up to 10 s for cond.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for range 1000 {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal(what)
+}
+
+// TestServiceBacklog (IC-25, 19 §4): a client that sends hosts which stall leaves no fetch behind once its requests
+// have returned, holds at most its share of the fetch slots while they run, and a legitimate host asked for by
+// another client meanwhile gets its icon.
+func TestServiceBacklog(t *testing.T) {
+	u := newUpstream(t)
+	u.site("www.example.org")
+	u.serve("www.example.org/apple-touch-icon.png", pngOf(t, 16, 16, color.White))
+	attacker := stallingClient(t, u, "a", rateBurst)
+	s := New(Config{Fetcher: u.fetcher(30 * time.Second), Budget: 200 * time.Millisecond})
+	h := s.Handler()
+
+	// Every request returns within its budget and leaves nothing waiting or running behind.
+	for _, hosts := range attacker {
+		if w := post(t, h, request(t, hosts...), "203.0.113.50:1"); w.Code != http.StatusOK {
+			t.Fatal(w.Code)
+		}
+		if n := s.cache.pending(); n != 0 {
+			t.Fatalf("%d fetches outlive the request", n)
+		}
+	}
+	eventually(t, "fetch slots still held after the requests ended", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.clients) == 0 && len(s.fetches) == 0
+	})
+	if s.Stats.Dropped.Load() == 0 || s.Stats.Fetches.Load() > uint64(rateBurst*core.MaxHosts) {
+		t.Fatal("stats", s.Stats.Dropped.Load(), s.Stats.Fetches.Load())
+	}
+	if s.cache.Len() != 0 {
+		t.Fatal("hosts not done within the budget were cached")
+	}
+
+	// While the client's requests wait (a longer budget), its fetches hold at most clientFetches slots; another
+	// client's host is fetched at once.
+	s = New(Config{Fetcher: u.fetcher(30 * time.Second), Budget: 2 * time.Second})
+	h = s.Handler()
+	var wg sync.WaitGroup
+	for _, hosts := range stallingClient(t, u, "b", 2) {
+		wg.Go(func() { post(t, h, request(t, hosts...), "[2001:db8:1:2::1]:1") })
+	}
+	eventually(t, "the client's fetches did not start", func() bool {
+		return s.cache.pending() == 2*core.MaxHosts && s.Stats.Fetches.Load() == clientFetches
+	})
+	w := post(t, h, request(t, "www.example.org"), "198.51.100.9:1")
+	got, err := core.DecodeResponse(w.Body.Bytes(), []string{"www.example.org"})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("the legitimate host got no icon behind %d fetches of another client: %v", s.cache.pending(), err)
+	}
+	// Another address of the same /64 shares the client's slots.
+	fetches := s.Stats.Fetches.Load()
+	other := stallingClient(t, u, "c", 1)[0][:1]
+	wg.Go(func() { post(t, h, request(t, other...), "[2001:db8:1:2::2]:1") })
+	eventually(t, "the second address did not wait", func() bool { return s.cache.pending() == 2*core.MaxHosts+1 })
+	time.Sleep(50 * time.Millisecond)
+	if n := s.Stats.Fetches.Load(); n != fetches {
+		t.Fatalf("fetches %d → %d: another address of the /64 got its own share", fetches, n)
+	}
+	wg.Wait()
+}
+
+// TestServiceNoSlot: a fetch whose client has a slot but finds every slot of the service taken until the budget
+// ends never starts and frees the client's slot.
+func TestServiceNoSlot(t *testing.T) {
+	u := newUpstream(t)
+	u.site("www.example.org")
+	s := New(Config{Fetcher: u.fetcher(0), Budget: 50 * time.Millisecond})
+	for range maxFetches {
+		s.fetches <- struct{}{}
+	}
+	w := post(t, s.Handler(), request(t, "www.example.org"), "192.0.2.4:1")
+	got, err := core.DecodeResponse(w.Body.Bytes(), []string{"www.example.org"})
+	if err != nil || len(got) != 0 {
+		t.Fatal(err, got)
+	}
+	eventually(t, "the client's slot is still held", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.clients) == 0
+	})
+	if s.Stats.Fetches.Load() != 0 || s.Stats.Dropped.Load() != 1 || s.cache.Len() != 0 {
+		t.Fatal("stats", s.Stats.Fetches.Load(), s.Stats.Dropped.Load())
 	}
 }
 
@@ -188,7 +324,7 @@ func TestCache(t *testing.T) {
 	c := NewCache(clock, 2)
 	var calls atomic.Int32
 	results := map[string]Outcome{"a": Icon, "b": None, "c": Failed}
-	fetch := func(h string) ([]byte, Outcome) { calls.Add(1); return []byte(h), results[h] }
+	fetch := func(_ context.Context, h string) ([]byte, Outcome) { calls.Add(1); return []byte(h), results[h] }
 	ctx := context.Background()
 	for _, h := range []string{"a", "b"} {
 		if _, _, hit := c.Get(ctx, h, fetch); hit {
@@ -228,7 +364,7 @@ func TestCache(t *testing.T) {
 	// One fetch for concurrent callers; a caller whose context ends gets Failed.
 	gate := make(chan struct{})
 	var n atomic.Int32
-	slow := func(string) ([]byte, Outcome) { n.Add(1); <-gate; return []byte("x"), Icon }
+	slow := func(context.Context, string) ([]byte, Outcome) { n.Add(1); <-gate; return []byte("x"), Icon }
 	var wg sync.WaitGroup
 	for range 5 {
 		wg.Go(func() {
@@ -237,6 +373,12 @@ func TestCache(t *testing.T) {
 			}
 		})
 	}
+	eventually(t, "the callers do not wait for one flight", func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		fl := c.flights["s"]
+		return fl != nil && fl.waiters == 5
+	})
 	cctx, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, o, _ := c.Get(cctx, "s", slow); o != Failed {
@@ -247,6 +389,33 @@ func TestCache(t *testing.T) {
 	if n.Load() != 1 {
 		t.Fatal(n.Load())
 	}
+
+	// The last caller that gives up abandons the flight: its fetch's context ends, nothing is stored, and the next
+	// caller fetches again.
+	started, stopped := make(chan struct{}), make(chan struct{})
+	stuck := func(fctx context.Context, _ string) ([]byte, Outcome) {
+		close(started)
+		<-fctx.Done()
+		close(stopped)
+		return []byte("late"), Icon
+	}
+	cctx, cancel = context.WithCancel(ctx)
+	go func() { <-started; cancel() }()
+	if _, o, _ := c.Get(cctx, "q", stuck); o != Failed || c.pending() != 0 {
+		t.Fatal(o, c.pending())
+	}
+	<-stopped
+	none := func(context.Context, string) ([]byte, Outcome) { return nil, None }
+	if _, o, hit := c.Get(ctx, "q", none); hit || o != None {
+		t.Fatal("abandoned result served", o, hit)
+	}
+	// run drops the result of an abandoned flight; leave of a finished flight cancels nothing.
+	before := c.Len()
+	c.run(ctx, "z", &flight{done: make(chan struct{}), cancel: func() {}}, fetch)
+	if c.Len() != before {
+		t.Fatal("abandoned result stored")
+	}
+	c.leave("z", &flight{waiters: 1, cancel: func() { t.Fatal("cancelled a flight that is not pending") }})
 }
 
 func FuzzRender(f *testing.F) {

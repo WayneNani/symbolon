@@ -138,7 +138,7 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger, r
 func logStats(logger *slog.Logger, s *icons.Stats) {
 	logger.Info("icon service counters", "requests", s.Requests.Load(), "refused", s.Refused.Load(),
 		"rate_limited", s.Limited.Load(), "busy", s.Busy.Load(), "fetches", s.Fetches.Load(),
-		"cache_hits", s.Hits.Load(), "icons", s.Icons.Load())
+		"dropped", s.Dropped.Load(), "cache_hits", s.Hits.Load(), "icons", s.Icons.Load())
 }
 
 // quietWriter replaces the HTTP server's error lines, which can name the client address, by a fixed message.

@@ -24,9 +24,13 @@ type cached struct {
 	expires time.Time
 }
 
-// flight is a fetch in progress that later requests for the same host wait for.
+// flight is a fetch in progress that later requests for the same host wait for. It lives only while a request
+// waits for it (IC-25): when the last waiter's budget ends, the flight is abandoned, its fetch cancelled and its
+// result not stored.
 type flight struct {
 	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
 	png     []byte
 	outcome Outcome
 }
@@ -61,8 +65,10 @@ func ttl(o Outcome) time.Duration {
 }
 
 // Get returns the cached result of host, or calls fetch once for all concurrent callers and stores its result. A
-// caller whose ctx ends first gets Failed (not stored); the fetch goes on for the others.
-func (c *Cache) Get(ctx context.Context, host string, fetch func(string) ([]byte, Outcome)) ([]byte, Outcome, bool) {
+// caller whose ctx ends first gets Failed; the fetch goes on for the others. When the last caller waiting for a
+// fetch gives up, the fetch's context is cancelled and nothing is stored, so no fetch outlives the requests that
+// asked for it (IC-25).
+func (c *Cache) Get(ctx context.Context, host string, fetch func(context.Context, string) ([]byte, Outcome)) ([]byte, Outcome, bool) {
 	c.mu.Lock()
 	if el, ok := c.entries[host]; ok {
 		e := el.Value.(*cached)
@@ -75,33 +81,60 @@ func (c *Cache) Get(ctx context.Context, host string, fetch func(string) ([]byte
 	}
 	fl, ok := c.flights[host]
 	if !ok {
-		fl = &flight{done: make(chan struct{})}
+		fctx, cancel := context.WithCancel(context.Background())
+		fl = &flight{done: make(chan struct{}), cancel: cancel}
 		c.flights[host] = fl
-		go c.run(host, fl, fetch)
+		go c.run(fctx, host, fl, fetch)
 	}
+	fl.waiters++
 	c.mu.Unlock()
 	select {
 	case <-fl.done:
 		return fl.png, fl.outcome, false
 	case <-ctx.Done():
+		c.leave(host, fl)
 		return nil, Failed, false
 	}
 }
 
-// run performs a fetch and stores its result, evicting the oldest entry when the cache is full.
-func (c *Cache) run(host string, fl *flight, fetch func(string) ([]byte, Outcome)) {
-	fl.png, fl.outcome = fetch(host)
+// leave ends one caller's wait for a flight; the last one abandons it.
+func (c *Cache) leave(host string, fl *flight) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.flights, host)
+	fl.waiters--
+	if fl.waiters == 0 && c.flights[host] == fl {
+		delete(c.flights, host)
+		fl.cancel()
+	}
+}
+
+// run performs a fetch and stores its result, evicting the oldest entry when the cache is full; the result of an
+// abandoned flight is dropped.
+func (c *Cache) run(ctx context.Context, host string, fl *flight, fetch func(context.Context, string) ([]byte, Outcome)) {
+	png, outcome := fetch(ctx, host)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fl.cancel()
+	fl.png, fl.outcome = png, outcome
 	close(fl.done)
+	if c.flights[host] != fl {
+		return // abandoned: no request waits for it any more
+	}
+	delete(c.flights, host)
 	if c.order.Len() >= c.max {
 		oldest := c.order.Back()
 		c.order.Remove(oldest)
 		delete(c.entries, oldest.Value.(*cached).host)
 	}
-	c.entries[host] = c.order.PushFront(&cached{host: host, png: fl.png, outcome: fl.outcome,
-		expires: c.now().Add(ttl(fl.outcome))})
+	c.entries[host] = c.order.PushFront(&cached{host: host, png: png, outcome: outcome,
+		expires: c.now().Add(ttl(outcome))})
+}
+
+// pending returns the number of fetches some request still waits for.
+func (c *Cache) pending() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.flights)
 }
 
 // Len returns the number of cached hosts.

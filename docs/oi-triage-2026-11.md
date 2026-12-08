@@ -61,7 +61,7 @@ Seite greift; gehört in den Audit-Umfang).
 ## Änderungen im Code
 
 - **OI-39 (eingeengt):** `server/internal/ratelimit` legt eine IPv6-Adresse in den Bucket ihres /64 (Zone verworfen),
-  IPv4-gemappte Adressen in den Bucket der IPv4-Adresse (`bucketKey`, `TestBucketKey`). Das gilt für alle Nutzer des
+  IPv4-gemappte Adressen in den Bucket der IPv4-Adresse (`BucketKey`, `TestBucketKey`). Das gilt für alle Nutzer des
   Limiters: öffentliche Aufrufe, Link-Seiten (SL-15, RL-15), das Gesamtlimit des Servers und den Icon-Dienst (IC-26).
   Vorher konnte ein Host mit einem /64 seine Anfragen auf 2^64 Buckets verteilen und so die 8 Kopplungs- und 32
   Anmelde-Slots eines Kontos belegen. Offen bleibt der verteilte Fall (viele Hosts); dafür bräuchte es eine

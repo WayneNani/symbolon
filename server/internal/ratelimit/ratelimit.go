@@ -37,9 +37,9 @@ func New(perSecond float64, burst int) *Limiter {
 }
 
 // Allow takes one token for the client address key and reports whether one was available. An IPv6 address takes
-// it from the bucket of its /64 (bucketKey).
+// it from the bucket of its /64 (BucketKey).
 func (l *Limiter) Allow(key string) bool {
-	key = bucketKey(key)
+	key = BucketKey(key)
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -65,10 +65,11 @@ func (l *Limiter) Allow(key string) bool {
 	return true
 }
 
-// bucketKey is the bucket of a client address. An IPv6 address shares one bucket with its /64: a single host or
-// customer usually holds a whole /64 and could otherwise spread its requests over 2^64 buckets (OI-39). IPv4
-// addresses (IPv4-mapped ones unmapped) and keys that are no address are used as they are.
-func bucketKey(key string) string {
+// BucketKey is the bucket of a client address (the icon service also keys its fetch share by it, spec/19 IC-25).
+// An IPv6 address shares one bucket with its /64: a single host or customer usually holds a whole /64 and could
+// otherwise spread its requests over 2^64 buckets (OI-39). IPv4 addresses (IPv4-mapped ones unmapped) and keys
+// that are no address are used as they are.
+func BucketKey(key string) string {
 	a, err := netip.ParseAddr(key)
 	if err != nil {
 		return key

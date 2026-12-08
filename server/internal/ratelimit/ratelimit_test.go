@@ -65,8 +65,8 @@ func TestBucketKey(t *testing.T) {
 		{"not-an-ip", "not-an-ip"},
 		{"", ""},
 	} {
-		if got := bucketKey(tc.in); got != tc.want {
-			t.Errorf("bucketKey(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := BucketKey(tc.in); got != tc.want {
+			t.Errorf("BucketKey(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 

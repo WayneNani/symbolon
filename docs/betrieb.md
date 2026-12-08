@@ -584,8 +584,12 @@ Was der Dienst tut und lässt:
 - **Bilder:** nur PNG und ICO (PNG- oder BMP-Einträge), erkannt an den ersten Bytes; SVG, HTML, GIF, JPEG und WebP
   nie. Größen werden vor dem Dekodieren geprüft (höchstens 512 KiB, 1024 × 1024 Pixel), dann wird das Bild auf
   64 × 64 skaliert und neu als PNG kodiert. Vom Original bleibt nichts übrig.
-- **Grenzen:** 5 s je URL, 8 Abrufe gleichzeitig, 32 Anfragen gleichzeitig (sonst `503`), 30 Anfragen je Minute
-  und Client-Adresse (sonst `429`), 20 s je Anfrage.
+- **Grenzen:** 5 s je URL, 8 Abrufe gleichzeitig, davon höchstens 4 für die Hosts einer Client-Adresse (IPv6 je
+  /64), 32 Anfragen gleichzeitig (sonst `503`), 30 Anfragen je Minute und Client-Adresse (sonst `429`), 20 s je
+  Anfrage. Ein Abruf läuft nur, solange eine Anfrage auf ihn wartet: Ist das Zeitbudget aller wartenden Anfragen
+  um, bricht der Dienst ihn ab und speichert nichts. Ein Client mit einer Wildcard-Domain, deren Hosts nie
+  antworten, staut also keine Abrufe auf und belegt höchstens die Hälfte der Plätze. Der Stundenzähler `dropped`
+  zählt die so aufgegebenen Abrufe.
 - **Cache nur im Speicher:** Icon 7 Tage, „kein Icon“ 1 Tag, Fehler 1 Stunde, höchstens 10 000 Hosts. Ein Neustart
   leert ihn.
 - **Keine Logs mit Hosts oder Adressen:** Der Dienst schreibt beim Start seine Einstellungen, eigene Fehler ohne

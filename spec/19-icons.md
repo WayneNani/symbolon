@@ -163,9 +163,15 @@ icons in the CLI (none) and, for now, in the browser extension and the mobile ap
   checks; any other redirect ends the attempt. No proxy, no cookies, no `Referer`, no credentials, a fixed
   `User-Agent: symbolon-icons`, `Accept: image/png, image/x-icon`; compressed transfer encodings are not requested.
 - IC-25 (limits): per URL at most 5 s in total (dial 3 s); a body above `MaxFetch` (512 KiB) is discarded unread
-  beyond the limit; at most 8 fetches run at once on the whole service, and one request takes at most 20 s
-  (hosts not done by then are answered as "no icon" and not cached). The service accepts at most 32 concurrent
-  requests and answers more with `503`.
+  beyond the limit; one request takes at most 20 s. At most 8 fetches run at once on the whole service, and at most
+  4 of them for hosts whose fetch one client address started (an IPv6 address counts by its /64, as in IC-26); a
+  fetch waits for a slot of its client's share and then for one of the service's, first come, first served. A
+  fetch exists only while a request waits for it: requests for the same host share it, and when the last of them
+  reaches its budget the fetch is given up, waiting or running (its connection is cancelled), and nothing is
+  cached; those hosts are answered as "no icon". So the pending fetches never exceed the hosts of the running
+  requests (32 × 32), none outlives its requests, and a client whose hosts stall holds at most half of the slots
+  while other clients' hosts are fetched. The service accepts at most 32 concurrent requests and answers more with
+  `503`.
 - IC-26 (rate limit): per client address at most 30 requests per minute (burst 10), kept in memory only as a token
   bucket per address (an IPv6 address shares the bucket of its /64) and forgotten after 10 minutes without
   requests; `429` beyond. Behind a reverse proxy the
@@ -184,12 +190,13 @@ icons in the CLI (none) and, for now, in the browser extension and the mobile ap
     the service; nothing of the original file (chunks, metadata, ICC profiles, text) survives.
 - IC-28 (cache): results are kept in memory only, keyed by host: an icon for 7 days, "no icon" for 1 day, a failure
   (timeout, DNS, TLS, refused address) for 1 hour; at most 10 000 entries, the oldest evicted first. Concurrent
-  requests for the same host share one fetch. Nothing is written to disk.
+  requests for the same host share one fetch. Only a fetch that finished while a request waited for it is cached
+  (IC-25). Nothing is written to disk.
 - IC-29 (response): `IconResponse` of IC-9 with the hosts that have an icon, sorted, padded to the smallest multiple
   of `ResponseBlock` the encoding can reach; status `200` also when no host has an icon.
 - IC-30 (no identity, no logs): the service never logs a host, a client address, a request body or a header value.
   It logs its configuration at start, errors of its own listener, and once an hour aggregate counters (requests,
-  fetches, cache hits, refusals by reason). Rate-limit buckets are the only per-address state and stay in memory.
+  fetches, fetches given up at the budget, cache hits, refusals by reason). Rate-limit buckets are the only per-address state and stay in memory.
 - IC-31 (configuration): listen address, trusted proxies, and for tests only a switch that admits private addresses
   (`SYMBOLON_ICONS_ALLOW_PRIVATE`, refused unless the listen address is a loopback address). TLS is terminated by
   the reverse proxy in front of it (docs/betrieb.md).
@@ -202,6 +209,7 @@ icons in the CLI (none) and, for now, in the browser extension and the mobile ap
 | Icon service operator (honest) | the icon hosts of the opted-in devices, their IP addresses and refresh times | correlate by IP address and time with the Symbolon server's access log if it runs both (the price of icons; documented in docs/betrieb.md) | learn paths, ports, credentials, other fields, accounts, devices, which item the user opens (IC-8) |
 | Icon service (malicious) | as above | serve wrong but well-formed icons (cosmetic; IC-12), refuse service | make the client fetch anything else (IC-6: no redirects), crash or exploit the client's decoder beyond Go's `image/png` on a ≤ 20 KiB, 64 × 64 image (IC-10), hand the web view anything but the client's own PNG encoding |
 | Web site | that some icon service fetched its icon | serve any bytes, redirect, stall | reach internal addresses through the service (IC-24), exhaust it (IC-25), get active content to a client (IC-27) |
+| Client of the icon service (any address) | the icons of the hosts it names | have the service fetch the two paths of public hosts, e.g. of a wildcard domain it owns that stalls, within IC-25 and IC-26 | reach anything else (IC-23, IC-24), keep fetches running after its requests ended, hold more than half of the fetch slots or starve other clients' hosts (IC-25) |
 | Network observer | that a device talks to the icon service, and when | – | learn the number of hosts per request (IC-7) or, beyond 16 KiB blocks, the icons returned (IC-29) |
 
 ## 5. Tests
@@ -213,8 +221,10 @@ icons in the CLI (none) and, for now, in the browser extension and the mobile ap
   answers, rebinding (public at check, private at a second lookup that must never happen), redirects to private
   addresses, to `http`, to other ports and in loops, oversized and slow bodies, wrong types (SVG, HTML, GIF),
   decompression bombs (a PNG declaring 100 000 × 100 000 pixels, a zlib bomb), ICO with entries outside the file,
-  absurd DIB headers; that no log line contains a host or an address; rate limit and concurrency limits; fuzz
-  targets for the image pipeline and the ICO/DIB decoder.
+  absurd DIB headers; that no log line contains a host or an address; rate limit and concurrency limits; a client
+  whose hosts stall (no fetch outlives its requests, at most its share of the slots, another client's host still
+  fetched, a fetch past the budget cancelled and not cached); fuzz targets for the image pipeline and the ICO/DIB
+  decoder.
 - `internal/vaultapp`: switch and origin, policy `forbid` and unknown policy, refresh throttling and batching,
   discarding of a bad response, lock during a refresh, the bindings' golden file.
 - Harness: a malicious Symbolon server is not on the icon path; `TestRule_IC_ServerOutOfPath` checks statically

@@ -86,12 +86,16 @@ func TestEndToEnd(t *testing.T) {
 	_, up := fakeAPI(t)
 
 	out, logbuf := &syncBuffer{}, &syncBuffer{}
+	tokenFile := filepath.Join(t.TempDir(), "http_proxy")
+	if err := os.WriteFile(tokenFile, []byte("old"), 0o644); err != nil { // a leftover of an earlier start
+		t.Fatal(err)
+	}
 	started := make(chan string, 1)
 	ctx, cancel := context.WithCancel(w.Ctx)
 	done := make(chan int, 1)
 	go func() {
 		done <- agentproxy.Main(ctx, []string{"--home", home, "--listen", "127.0.0.1:0", "--secret",
-			"forgejo@example.com", "--purpose", "e2e"}, agentproxy.Env{Getenv: func(string) string { return "" },
+			"forgejo@example.com", "--purpose", "e2e", "--token-file", tokenFile}, agentproxy.Env{Getenv: func(string) string { return "" },
 			Stdout: out, Stderr: logbuf, Now: time.Now, Upstream: up, Poll: 5 * time.Millisecond,
 			Started: func(addr string) { started <- addr },
 			Dial: func(context.Context, string, *x509.CertPool, logs.ID, *machine.Identity) (agentclient.Transport, error) {
@@ -99,9 +103,21 @@ func TestEndToEnd(t *testing.T) {
 			}})
 	}()
 	<-started
-	m := regexp.MustCompile(`http_proxy=(\S+)`).FindStringSubmatch(out.String())
-	if m == nil || !strings.Contains(out.String(), "placeholder forgejo=symbolon://agent/forgejo") {
-		t.Fatalf("stdout: %q", out.String())
+	// The token is in the file (0600, replacing what was there), never on stdout or in the log (PX-2).
+	line, err := os.ReadFile(tokenFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(tokenFile); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("token file mode: %v %v", fi.Mode(), err)
+	}
+	m := regexp.MustCompile(`^http_proxy=(http://agent:([0-9a-f]{32})@\S+)\n$`).FindStringSubmatch(string(line))
+	if m == nil || !strings.Contains(out.String(), "placeholder forgejo=symbolon://agent/forgejo") ||
+		!strings.Contains(out.String(), "written to "+tokenFile) {
+		t.Fatalf("token file %q, stdout %q", line, out.String())
+	}
+	if strings.Contains(out.String(), m[2]) || strings.Contains(logbuf.String(), m[2]) {
+		t.Fatal("the proxy token reached stdout or the log")
 	}
 	pu, err := url.Parse(m[1])
 	if err != nil {
@@ -155,6 +171,9 @@ func TestEndToEnd(t *testing.T) {
 	if code := <-done; code != 0 {
 		t.Fatalf("exit %d: %s", code, logbuf.String())
 	}
+	if _, err := os.Stat(tokenFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("token file left after exit", err)
+	}
 	if l := logbuf.String(); strings.Contains(l, "tok-123-not-a-secret") || strings.Contains(l, "symbolon://") ||
 		!strings.Contains(l, `"outcome":"forwarded"`) || !strings.Contains(l, `"outcome":"denied"`) {
 		t.Fatalf("log: %s", l)
@@ -194,7 +213,18 @@ func TestMainFailures(t *testing.T) {
 			},
 			Listen: func(string) (net.Listener, error) { return nil, listen }}
 	}
-	base := []string{"--home", home, "--secret", "forgejo@example.com"}
+	// A proxy that listens but cannot write its token file stops (and closes the listener).
+	listening := func() agentproxy.Env {
+		e := env(nil, nil)
+		e.Listen = func(string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+		return e
+	}
+	tokenFile := filepath.Join(t.TempDir(), "http_proxy")
+	base := []string{"--home", home, "--secret", "forgejo@example.com", "--token-file", tokenFile}
+	dirAsFile := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dirAsFile, "x"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		args []string
 		env  agentproxy.Env
@@ -203,14 +233,17 @@ func TestMainFailures(t *testing.T) {
 		"help":            {[]string{"-h"}, env(nil, nil), 0},
 		"bad flag":        {[]string{"--nope"}, env(nil, nil), 1},
 		"no home":         {[]string{"--secret", "a@a.org"}, env(nil, nil), 1},
-		"bad secret":      {[]string{"--home", home, "--secret", "a"}, env(nil, nil), 1},
-		"bad secret host": {[]string{"--home", home, "--secret", "a@localhost"}, env(nil, nil), 1},
+		"bad secret":      {[]string{"--home", home, "--secret", "a", "--token-file", tokenFile}, env(nil, nil), 1},
+		"bad secret host": {[]string{"--home", home, "--secret", "a@localhost", "--token-file", tokenFile}, env(nil, nil), 1},
 		"missing ca":      {append(base, "--server-ca", "/nonexistent"), env(nil, nil), 1},
 		"empty ca":        {append(base, "--server-ca", noCert), env(nil, nil), 1},
-		"no identity":     {[]string{"--home", t.TempDir(), "--secret", "a@a.org"}, env(nil, nil), 1},
+		"no identity":     {[]string{"--home", t.TempDir(), "--secret", "a@a.org", "--token-file", tokenFile}, env(nil, nil), 1},
 		"dial":            {base, env(dialErr, nil), 1},
-		"no secrets":      {[]string{"--home", home}, env(nil, nil), 1},
+		"no secrets":      {[]string{"--home", home, "--token-file", tokenFile}, env(nil, nil), 1},
 		"listen":          {append(base, "--server-ca", caFile), env(nil, errors.New("busy")), 1},
+		"no token file":   {[]string{"--home", home, "--secret", "a@a.org"}, env(nil, nil), 1},
+		"token dir":       {append(base, "--token-file", "/nonexistent/http_proxy"), listening(), 1},
+		"token over dir":  {append(base, "--token-file", dirAsFile), listening(), 1},
 	} {
 		if code := agentproxy.Main(w.Ctx, tc.args, tc.env); code != tc.code {
 			t.Errorf("%s: exit %d", name, code)

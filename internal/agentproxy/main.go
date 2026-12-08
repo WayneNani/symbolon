@@ -44,12 +44,13 @@ type Env struct {
 	Poll time.Duration
 }
 
-const usage = `symbolon-proxy --home DIR --secret HANDLE@HOST[,HOST…][/HEADER[,HEADER…]]… [--listen 127.0.0.1:8411]
-               [--window 5m] [--timeout 2m] [--purpose TEXT] [--server-ca FILE]
+const usage = `symbolon-proxy --home DIR --token-file FILE --secret HANDLE@HOST[,HOST…][/HEADER[,HEADER…]]…
+               [--listen 127.0.0.1:8411] [--window 5m] [--timeout 2m] [--purpose TEXT] [--server-ca FILE]
 
 The agent identity is a machine created by 'SYMBOLON_HOME=DIR symbolon machine init' and registered with
-'symbolon agent register' on a device of the owner (docs/agents.md). The proxy prints the http_proxy setting for the
-agent's sandbox and the placeholders; it never prints or logs a value.`
+'symbolon agent register' on a device of the owner (docs/agents.md). The proxy writes the http_proxy setting for the
+agent's sandbox, which holds the proxy token, to FILE (mode 0600, replaced at every start, removed at exit) and
+prints the placeholders; it never prints or logs the token or a value.`
 
 // multi is a repeatable string flag.
 type multi []string
@@ -102,11 +103,15 @@ func run(ctx context.Context, args []string, env Env) error {
 	timeout := fs.Duration("timeout", DefaultTimeout, "wait for a decision (at most 9m)")
 	purpose := fs.String("purpose", "", "purpose shown to the human when a request has no X-Symbolon-Purpose")
 	serverCA := fs.String("server-ca", "", "PEM file with the roots of the Symbolon server (default: system roots)")
+	tokenFile := fs.String("token-file", "", "file that receives the http_proxy line with the proxy token (mode 0600)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *home == "" {
 		return fmt.Errorf("%w: --home or SYMBOLON_HOME is required", ErrConfig)
+	}
+	if *tokenFile == "" {
+		return fmt.Errorf("%w: --token-file is required (the token never goes to stdout or a log, PX-2)", ErrConfig)
 	}
 	cfg := Config{Window: *window, Timeout: *timeout, Purpose: *purpose, Token: newToken()}
 	for _, s := range secrets {
@@ -150,7 +155,12 @@ func run(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(env.Stdout, "http_proxy=http://agent:%s@%s\n", cfg.Token, l.Addr())
+	if err := writeTokenFile(*tokenFile, "http_proxy=http://agent:"+cfg.Token+"@"+l.Addr().String()+"\n"); err != nil {
+		_ = l.Close()
+		return err
+	}
+	defer func() { _ = os.Remove(*tokenFile) }()
+	fmt.Fprintf(env.Stdout, "http_proxy (with the proxy token) written to %s\n", *tokenFile)
 	for _, s := range cfg.Secrets {
 		fmt.Fprintf(env.Stdout, "placeholder %s=%s (hosts %s, headers %s)\n", s.Handle, Placeholder(s.Handle),
 			strings.Join(s.Hosts, ","), strings.Join(s.Headers, ","))
@@ -160,6 +170,21 @@ func run(ctx context.Context, args []string, env Env) error {
 		env.Started(l.Addr().String())
 	}
 	return Serve(ctx, l, p, logger)
+}
+
+// writeTokenFile replaces file with content, mode 0600 from its creation: a new file in the same directory, renamed
+// over the old one (a symlink at file is replaced, never followed). Only the proxy's user reads it (PX-2).
+func writeTokenFile(file, content string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(file), ".symbolon-proxy-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }() // gone after the rename; left over only after a failure
+	_, werr := tmp.WriteString(content)
+	if err := errors.Join(werr, tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), file)
 }
 
 // newToken returns a random 128-bit proxy token in hex (PX-2).

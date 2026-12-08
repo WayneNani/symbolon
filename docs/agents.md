@@ -110,16 +110,23 @@ den Papierkorb und sperrt die Maschine am Server.
 ### 4. Den Proxy starten
 
 ```
+sudo install -d -o symbolon-proxy -m 0700 /run/symbolon-proxy
 sudo -u symbolon-proxy symbolon-proxy --home /var/lib/symbolon-proxy --listen 127.0.0.1:8411 \
+  --token-file /run/symbolon-proxy/http_proxy \
   --secret 'forgejo@api.forgejo.example.org' --purpose 'CI von claude-ci'
 ```
 
-Der Proxy gibt einmal aus:
+Der Proxy gibt aus:
 
 ```
-http_proxy=http://agent:3f0c…@127.0.0.1:8411
+http_proxy (with the proxy token) written to /run/symbolon-proxy/http_proxy
 placeholder forgejo=symbolon://agent/forgejo (hosts api.forgejo.example.org, headers Authorization)
 ```
+
+Das Token steht **nur** in der Datei von `--token-file` (Modus 0600, gehört dem Nutzer des Proxys, wird bei jedem
+Start ersetzt und beim Beenden gelöscht), nie auf der Standardausgabe: Die landet unter systemd im Journal, das die
+Gruppen `adm`, `wheel` und `systemd-journal` lesen können. Die Datei enthält eine Zeile
+`http_proxy=http://agent:3f0c…@127.0.0.1:8411`.
 
 `--secret HANDLE@HOST[,HOST…][/HEADER[,HEADER…]]` nennt die Hosts, für die der Proxy überhaupt fragt, und die
 Header, in denen der Platzhalter stehen darf (Standard `Authorization`; z. B. `/Private-Token` für GitLab).
@@ -131,7 +138,10 @@ Prozesse können den Proxy ohne es nicht nutzen. Ein systemd-Beispiel:
 [Service]
 User=symbolon-proxy
 Environment=SYMBOLON_HOME=/var/lib/symbolon-proxy
-ExecStart=/usr/local/bin/symbolon-proxy --listen 127.0.0.1:8411 --secret forgejo@api.forgejo.example.org
+ExecStart=/usr/local/bin/symbolon-proxy --listen 127.0.0.1:8411 --secret forgejo@api.forgejo.example.org \
+  --token-file /run/symbolon-proxy/http_proxy
+RuntimeDirectory=symbolon-proxy
+RuntimeDirectoryMode=0700
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -145,9 +155,9 @@ Der Agent bekommt **nur** `http_proxy` und die Platzhalter, nie das Datenverzeic
 `http://`-Basis-URLs an; der Proxy verbindet sich per HTTPS mit dem echten Host:
 
 ```
-http_proxy=http://agent:3f0c…@127.0.0.1:8411 \
+export "$(sudo cat /run/symbolon-proxy/http_proxy)"
 FORGEJO_URL=http://api.forgejo.example.org FORGEJO_TOKEN=symbolon://agent/forgejo \
-  bwrap --ro-bind / / --tmpfs /var/lib/symbolon-proxy --unshare-pid -- claude
+  bwrap --ro-bind / / --tmpfs /var/lib/symbolon-proxy --tmpfs /run/symbolon-proxy --unshare-pid -- claude
 ```
 
 Beispiele für Werkzeuge:

@@ -243,14 +243,18 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 
 ### 6.2 Rules
 
-- PX-1 (configuration): `symbolon-proxy --home DIR --listen 127.0.0.1:PORT --secret HANDLE@HOST[,HOST…][/HEADER[,HEADER…]] …`
-  with the agent identity in `DIR` (AG-1). Each `--secret` names the hosts the proxy will even ask for and the
+- PX-1 (configuration): `symbolon-proxy --home DIR --listen 127.0.0.1:PORT --token-file FILE --secret
+  HANDLE@HOST[,HOST…][/HEADER[,HEADER…]] …` with the agent identity in `DIR` (AG-1) and the token's file of PX-2. Each `--secret` names the hosts the proxy will even ask for and the
   request headers in which the placeholder of that handle may appear (default `Authorization`). Everything not
   configured is denied without a request to the human (deny by default).
 - PX-2 (access): the proxy listens on loopback only. It generates a random 128-bit proxy token per start and accepts
-  only requests with `Proxy-Authorization: Basic base64("agent:" token)`; it prints
-  `http_proxy=http://agent:TOKEN@127.0.0.1:PORT` once for the sandbox. Other local processes cannot use it. The
-  token is compared in constant time and never logged.
+  only requests with `Proxy-Authorization: Basic base64("agent:" token)`; it writes
+  `http_proxy=http://agent:TOKEN@127.0.0.1:PORT` for the sandbox's launcher to the file named by `--token-file`
+  (required): a new file with mode 0600 in that file's directory, renamed over the old one (a symlink there is
+  replaced, not followed), removed when the proxy exits. The token never goes to stdout, stderr or the log: a service
+  manager sends those to the journal, which the groups `adm`, `wheel` or `systemd-journal` can read. Stdout names
+  only the file and the placeholders. Other local processes cannot use the proxy. The token is compared in constant
+  time.
 - PX-3 (request form): only absolute-form `http://host[:port]/…` requests are proxied; `CONNECT` is answered 405 and
   origin-form 400. The target host is normalised (AG-3) and must be configured for at least one secret, else 403.
 - PX-4 (placeholders): a placeholder is the text `symbolon://agent/<handle>`. The proxy looks for placeholders in the
@@ -315,7 +319,7 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 | Agent process uses the echo redaction as an oracle (makes the API reflect guesses) | PX-12: no value shorter than 16 bytes in mode `proxy`; random tokens only (L2) |
 | Agent process writes a misleading purpose ("routine check") | AG-10: marked as unverified, the authenticated facts (agent, secret, host, window) come first |
 | Agent process floods the human with requests | 4 open requests per machine at the server, one open approval per (handle, host) in the proxy |
-| Other local processes use the proxy | PX-2 token |
+| Other local processes use the proxy | PX-2 token, kept out of stdout and the journal (only the proxy's user reads the token file) |
 
 Limits:
 

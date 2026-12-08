@@ -50,12 +50,13 @@ type scene struct {
 	dir                   *logs.Directory
 	org, vault            []*logs.Entry
 	orgID, vaultID        logs.ID
+	now                   uint64 // the time of new entries
 }
 
 func newScene(t *testing.T) *scene {
 	t.Helper()
 	s := &scene{t: t, alice: newParty(t), bob: newParty(t), carol: newParty(t), ev: newParty(t),
-		dir: logs.NewDirectory(), orgID: logs.ID{0x0a}, vaultID: logs.ID{0x0b}}
+		dir: logs.NewDirectory(), orgID: logs.ID{0x0a}, vaultID: logs.ID{0x0b}, now: t0}
 	for _, p := range []*party{s.alice, s.bob, s.carol, s.ev} {
 		ok(t, s.dir.AddAccount(p.log(t)))
 	}
@@ -73,7 +74,7 @@ func newScene(t *testing.T) *scene {
 	return s
 }
 
-// entry builds the next entry of a log signed by alice at her head.
+// entry builds the next entry of a log signed by alice at her head, at time s.now.
 func (s *scene) entry(list *[]*logs.Entry, log logs.LogID, typ string, body any, orgRef *logs.LogRef) *logs.Entry {
 	s.t.Helper()
 	var prev *logs.Hash
@@ -81,7 +82,7 @@ func (s *scene) entry(list *[]*logs.Entry, log logs.LogID, typ string, body any,
 		h := (*list)[n-1].Hash()
 		prev = &h
 	}
-	e, err := logs.NewEntry(logs.Draft{Log: log, Seq: uint64(len(*list)), Prev: prev, Time: t0, Type: typ, Body: body,
+	e, err := logs.NewEntry(logs.Draft{Log: log, Seq: uint64(len(*list)), Prev: prev, Time: s.now, Type: typ, Body: body,
 		Signers: []logs.Signer{{Account: s.alice.id(), Ref: s.alice.d.Log().Head()}}, OrgRef: orgRef})
 	ok(s.t, err)
 	return e.Sign(s.alice.d.Identity())

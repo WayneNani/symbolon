@@ -260,6 +260,39 @@ func TestStatus(t *testing.T) {
 	want(s.vaultLog(), bg, t0, StatusMember, ErrPrincipal)
 }
 
+// TestBreakGlassBinding (15 BG-2, BG-3): a break-glass request belongs to the setup in force at its time. After a
+// veto, a new setup of the same responder whose entry is later than the request leaves it without a setup; a setup
+// entry at the request's time or before it is the request's setup.
+func TestBreakGlassBinding(t *testing.T) {
+	s := newScene(t)
+	s.setup(s.carol, logs.RoleRead, 0)
+	bg, _ := s.request(t, s.carol, ModeBreakGlass, logs.RoleRead, 0)
+	if Status(s.vaultLog(), bg, t0) != StatusOpen {
+		t.Fatal("not open under its setup")
+	}
+	s.addVault(logs.TypeEndBreakGlass, logs.EndBreakGlassBody{Responder: s.carol.id()})
+	s.now = t0 + 1
+	s.setup(s.carol, logs.RoleRead, 0)
+	v := s.vaultLog()
+	if st := Status(v, bg, t0+1); st != StatusNoSetup {
+		t.Fatalf("revived: %s", st)
+	}
+	is(t, MayRelease(v, bg, 0, t0, t0+1), ErrVetoed)
+	later, _, err := NewRequest(s.carol.d.Identity(), s.carol.ref(), s.carol.d.Log().Head(), Params{Vault: s.vaultID,
+		Mode: ModeBreakGlass, Role: logs.RoleRead}, t0+1)
+	ok(t, err)
+	if Status(v, later, t0+1) != StatusOpen {
+		t.Fatal("a request at the setup's time is not open")
+	}
+	// Another role and an earlier request: no setup either way.
+	s.addVault(logs.TypeEndBreakGlass, logs.EndBreakGlassBody{Responder: s.carol.id()})
+	s.now = t0 + 2
+	s.setup(s.carol, logs.RoleWrite, 0)
+	if st := Status(s.vaultLog(), bg, t0+2); st != StatusNoSetup {
+		t.Fatalf("other role, earlier request: %s", st)
+	}
+}
+
 func TestMayRelease(t *testing.T) {
 	s := newScene(t)
 	const wait = 600

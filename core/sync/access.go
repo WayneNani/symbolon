@@ -137,7 +137,7 @@ func (e *Engine) RequestAccess(ctx context.Context, d *account.Device, at Access
 
 // AccessRequests syncs a vault's log and returns the stored requests of the vault as this holder checks them (AR-3).
 // For open break-glass requests it records the holder's first sight (BG-4), persisted before the views are
-// returned, and it drops first sights of the vault that are done (granted, expired, setup ended).
+// returned, and it drops first sights of the vault whose request expired.
 func (e *Engine) AccessRequests(ctx context.Context, at AccessTransport, vault ID) ([]AccessRequestView, error) {
 	var out []AccessRequestView
 	err := e.run(ctx, func(w *ClientState) error {
@@ -186,8 +186,12 @@ func (e *Engine) accessView(w *ClientState, v *logs.VaultLog, rec AccessRecord, 
 		return view
 	}
 	seen := e.seeBreakGlass(w, v, r, now)
-	view.Setup, view.Seen = seen.Setup, seen.Seen
-	view.ReleaseAt, _ = access.ReleaseTime(v, r, seen.Setup, seen.Seen) // 0 if the setup was replaced (vetoed)
+	at, err := access.ReleaseTime(v, r, seen.Setup, seen.Seen)
+	if err != nil {
+		view.Status = access.StatusNoSetup // first seen under a setup that ended (BG-2, BG-4)
+		return view
+	}
+	view.Setup, view.Seen, view.ReleaseAt = seen.Setup, seen.Seen, at
 	return view
 }
 
@@ -241,9 +245,9 @@ func (e *Engine) seeBreakGlass(w *ClientState, v *logs.VaultLog, r *access.Reque
 	return rec
 }
 
-// pruneBreakGlass drops the first sights of the vault of v that are done: the request expired by the own clock, or
-// the setup recorded at first sight is no longer the responder's active setup (BG-4: ended by a veto or by a grant
-// to the responder, BG-2, which covers a granted request).
+// pruneBreakGlass drops the first sights of the vault of v whose request expired by the own clock (BG-4). A record
+// whose setup ended stays until then: it keeps the request bound to that setup, so a later setup of the same
+// responder does not revive it (BG-2).
 func (e *Engine) pruneBreakGlass(list []BreakGlassSeen, v *logs.VaultLog, now uint64) []BreakGlassSeen {
 	out := make([]BreakGlassSeen, 0, len(list))
 	for _, rec := range list {
@@ -257,14 +261,7 @@ func (e *Engine) pruneBreakGlass(list []BreakGlassSeen, v *logs.VaultLog, now ui
 // doneBreakGlass reports whether a first sight of the vault of v is done (see pruneBreakGlass); records of other
 // vaults are kept.
 func doneBreakGlass(rec BreakGlassSeen, v *logs.VaultLog, now uint64) bool {
-	if rec.Vault != v.Vault() {
-		return false
-	}
-	if now >= rec.Expiry {
-		return true
-	}
-	bg, _ := v.BreakGlass(rec.Responder) // without a setup Seq is 0, never a recorded setup
-	return bg.Seq != rec.Setup
+	return rec.Vault == v.Vault() && now >= rec.Expiry
 }
 
 // BreakGlassSeen returns the first-sight records this holder keeps (07 §2 breakglass).

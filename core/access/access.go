@@ -67,7 +67,8 @@ const (
 	StatusGranted = "granted"
 	StatusMember  = "member"
 	StatusExpired = "expired"
-	// StatusNoSetup: a break-glass request without an active setup of the requester with the request's role.
+	// StatusNoSetup: a break-glass request without an active setup of the requester with the request's role, or
+	// filed before the entry of that setup (BG-3).
 	StatusNoSetup = "no-setup"
 )
 
@@ -259,8 +260,8 @@ func Member(o *logs.OrgLog, ref logs.AccountRef) error {
 
 // Status returns the status of a verified request against the validated vault log at the client's clock now
 // (AR-3, AR-7, BG-3): granted (a grant names it), member (the requester is an active principal), expired (now at
-// or after expiry), no-setup (a break-glass request without an active setup of the requester with its role), or
-// open.
+// or after expiry), no-setup (a break-glass request without an active setup of the requester with its role whose
+// entry time is at most the request's time), or open.
 func Status(v *logs.VaultLog, r *Request, now uint64) string {
 	if _, ok := v.GrantedRequest(r.Hash()); ok {
 		return StatusGranted
@@ -275,8 +276,8 @@ func Status(v *logs.VaultLog, r *Request, now uint64) string {
 		return StatusOpen
 	}
 	bg, _ := v.BreakGlass(r.Requester.Account) // without a setup the role is empty, never a request's role (AR-1)
-	if bg.Role != r.Role {
-		return StatusNoSetup
+	if bg.Role != r.Role || r.Time < bg.Time {
+		return StatusNoSetup // filed before the setup's entry: under an earlier setup or none (BG-2, BG-3)
 	}
 	return StatusOpen
 }

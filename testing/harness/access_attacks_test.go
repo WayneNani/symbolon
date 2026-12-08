@@ -344,6 +344,58 @@ func TestAttack_BG_SuppressedVeto(t *testing.T) {
 	}
 }
 
+// TestAttack_BG_RevivedRequest (15 BG-2, BG-3, BG-4): bob vetoes carol's setup while her request is pending; later
+// alice designates carol anew. The server keeps serving the old request, which has not expired. No admin client
+// releases it after the new waiting period: alice keeps her first sight under the ended setup, bob and a fresh
+// client of alice find it filed before the new setup's entry. A request carol files under the new setup is
+// released.
+func TestAttack_BG_RevivedRequest(t *testing.T) {
+	tm := newTeam(t)
+	n, a, b, c := tm.n, tm.alice, tm.bob, tm.carol
+	noErr(t, a.e.Grant(n.ctx, a.d, tm.vault, []sync.Share{{Account: acctOf(b), Role: logs.RoleAdmin}}))
+	noErr(t, a.e.SetupBreakGlass(n.ctx, a.d, tm.vault, acctOf(c), logs.RoleRead, 600, 900))
+	old := tm.request(t, c, access.ModeBreakGlass, logs.RoleRead)
+	_, err := a.e.AccessRequests(n.ctx, a.ac(), tm.vault)
+	noErr(t, err)
+	noErr(t, b.e.EndBreakGlass(n.ctx, b.d, tm.vault, acctOf(c)))
+	n.clock += 60
+	noErr(t, a.e.SetupBreakGlass(n.ctx, a.d, tm.vault, acctOf(c), logs.RoleRead, 600, 900))
+	fresh := n.attach("alice", a.d)
+	noErr(t, fresh.e.PinOrg(n.ctx, tm.org))
+	for _, x := range []*device{a, b, fresh} {
+		_, err := x.e.AccessRequests(n.ctx, x.ac(), tm.vault)
+		noErr(t, err)
+	}
+	n.clock += 3600
+	for _, x := range []*device{a, b, fresh} {
+		rel, err := x.e.ReleaseBreakGlass(n.ctx, x.d, x.ac(), tm.vault)
+		noErr(t, err)
+		if len(rel) != 0 {
+			t.Fatalf("%s released the vetoed request: %+v", x.name, rel)
+		}
+		vs, err := x.e.AccessRequests(n.ctx, x.ac(), tm.vault)
+		noErr(t, err)
+		if len(vs) != 1 || vs[0].Server.ID != old || vs[0].Status != access.StatusNoSetup {
+			t.Fatalf("%s: %+v", x.name, vs)
+		}
+	}
+	if _, err := readVault(c, tm.vault); err == nil {
+		t.Fatal("the responder reads the vault through the old request")
+	}
+	tm.request(t, c, access.ModeBreakGlass, logs.RoleRead)
+	_, err = b.e.AccessRequests(n.ctx, b.ac(), tm.vault)
+	noErr(t, err)
+	n.clock += 600
+	rel, err := b.e.ReleaseBreakGlass(n.ctx, b.d, b.ac(), tm.vault)
+	noErr(t, err)
+	if len(rel) != 1 {
+		t.Fatalf("the new request is not released: %+v", rel)
+	}
+	if _, err := readVault(c, tm.vault); err != nil {
+		t.Fatal("the responder does not read after the release", err)
+	}
+}
+
 // staleVault serves a vault log only up to its first n entries (it withholds what follows).
 type staleVault struct {
 	sync.Transport

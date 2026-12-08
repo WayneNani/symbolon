@@ -31,12 +31,14 @@ type EndBreakGlassBody struct {
 	Responder ID `cbor:"responder"`
 }
 
-// BreakGlass is a break-glass setup of a vault log: its body, the seq of the breakglass entry and the seq of the
-// entry that ended it (end-breakglass, or a grant to the responder; 0 while active).
+// BreakGlass is a break-glass setup of a vault log: its body, the seq and time of the breakglass entry and the seq
+// of the entry that ended it (end-breakglass, or a grant to the responder; 0 while active). A request filed before
+// Time belongs to an earlier setup (15 BG-3).
 type BreakGlass struct {
 	BreakGlassBody
-	Seq uint64
-	End uint64
+	Seq  uint64
+	Time uint64
+	End  uint64
 }
 
 // activeAt reports whether the setup is active in the state after entry s.
@@ -134,7 +136,7 @@ func (v *VaultLog) breakGlass(e *Entry, o *OrgLog) error {
 	if v.openSetups() >= MaxBreakGlassSetups {
 		return fail("BG-1", e.Seq, ErrMalformed)
 	}
-	v.setups = append(v.setups, &BreakGlass{BreakGlassBody: b, Seq: e.Seq})
+	v.setups = append(v.setups, &BreakGlass{BreakGlassBody: b, Seq: e.Seq, Time: e.Time})
 	return nil
 }
 

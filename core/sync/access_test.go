@@ -347,8 +347,8 @@ func TestBreakGlass(t *testing.T) {
 	if p, _ := vl.Principal(acct(c)); p.Until != w.clock+duration {
 		t.Fatal("until", p.Until)
 	}
-	// The next listing drops the first sight (granted); the ordinary request stays.
-	if vs := o.views(t); len(vs) != 1 || vs[0].Request.Mode != access.ModeRequest || len(a.e.BreakGlassSeen()) != 0 {
+	// The next listing keeps the first sight until the request expires (BG-4); the ordinary request stays.
+	if vs := o.views(t); len(vs) != 1 || vs[0].Request.Mode != access.ModeRequest || len(a.e.BreakGlassSeen()) != 1 {
 		t.Fatalf("after release %+v %v", vs, a.e.BreakGlassSeen())
 	}
 }
@@ -374,37 +374,60 @@ func TestBreakGlassOtherAdmin(t *testing.T) {
 	}
 }
 
-// TestBreakGlassVeto (15 BG-2): an admin ends the setup during the waiting period; no release, and a new setup does
-// not revive the request.
+// TestBreakGlassVeto (15 BG-2, BG-3, BG-4): an admin ends the setup during the waiting period; no release, and a
+// new setup of the same responder does not revive the request. Alice's first sight stays bound to the ended setup
+// (the new setup's entry has the request's time); bob, who never saw the request, finds it filed before a later
+// setup's entry. A request filed under the new setup is released.
 func TestBreakGlassVeto(t *testing.T) {
 	o := newOffice(t)
-	w, a, d := o.w, o.a, o.dave
+	w, a, b, d := o.w, o.a, o.bob, o.dave
+	ok(t, a.e.Grant(w.ctx, a.d, o.vault, []sync.Share{{Account: acct(b), Role: logs.RoleAdmin}}))
 	ok(t, a.e.SetupBreakGlass(w.ctx, a.d, o.vault, acct(d), logs.RoleWrite, 60, 900))
+	old, _ := a.e.VaultLog(o.vault).BreakGlass(acct(d))
 	o.request(t, d, access.ModeBreakGlass, logs.RoleWrite, 0)
 	o.views(t)
 	ok(t, a.e.EndBreakGlass(w.ctx, a.d, o.vault, acct(d)))
 	ok(t, a.e.SetupBreakGlass(w.ctx, a.d, o.vault, acct(d), logs.RoleWrite, 60, 900))
-	newer, _ := a.e.VaultLog(o.vault).BreakGlass(acct(d))
 	w.clock += 3600
 	rel, err := a.e.ReleaseBreakGlass(w.ctx, a.d, at(a), o.vault)
 	ok(t, err)
 	if len(rel) != 0 {
 		t.Fatal("released after the veto", rel)
 	}
-	if s := a.e.BreakGlassSeen(); len(s) != 1 || s[0].Seen != w.clock || s[0].Setup != newer.Seq {
-		t.Fatal("first sight under the new setup", s)
+	if s := a.e.BreakGlassSeen(); len(s) != 1 || s[0].Setup != old.Seq {
+		t.Fatal("first sight moved to the new setup", s)
 	}
-	// The listing shows the request open again (under the new setup) with a fresh first sight.
-	vs := o.views(t)
-	if vs[0].Seen != w.clock {
-		t.Fatalf("new first sight %+v", vs[0])
+	if vs := o.views(t); vs[0].Status != access.StatusNoSetup || vs[0].Setup != 0 || vs[0].ReleaseAt != 0 {
+		t.Fatalf("revived %+v", vs[0])
 	}
-	// No setup at all: the listing drops the first sight and records none (no-setup).
+	// A setup made after the request: bob has no first sight and finds the request filed before it.
 	ok(t, a.e.EndBreakGlass(w.ctx, a.d, o.vault, acct(d)))
-	if vs := o.views(t); vs[0].Status != access.StatusNoSetup || vs[0].Setup != 0 || len(a.e.BreakGlassSeen()) != 0 {
-		t.Fatalf("no setup %+v %v", vs[0], a.e.BreakGlassSeen())
+	ok(t, a.e.SetupBreakGlass(w.ctx, a.d, o.vault, acct(d), logs.RoleWrite, 60, 900))
+	vs, err := b.e.AccessRequests(w.ctx, at(b), o.vault)
+	ok(t, err)
+	if vs[0].Status != access.StatusNoSetup || len(b.e.BreakGlassSeen()) != 0 {
+		t.Fatalf("bob: %+v %v", vs[0], b.e.BreakGlassSeen())
 	}
-	want(t, a.e.EndBreakGlass(w.ctx, a.d, o.vault, acct(d)), logs.ErrMalformed)
+	w.clock += 3600
+	rel, err = b.e.ReleaseBreakGlass(w.ctx, b.d, at(b), o.vault)
+	ok(t, err)
+	if len(rel) != 0 {
+		t.Fatal("bob released the old request", rel)
+	}
+	// A request filed under the new setup is released after its own waiting period.
+	fresh := o.request(t, d, access.ModeBreakGlass, logs.RoleWrite, 0)
+	_, err = b.e.ReleaseBreakGlass(w.ctx, b.d, at(b), o.vault)
+	ok(t, err)
+	w.clock += 60
+	rel, err = b.e.ReleaseBreakGlass(w.ctx, b.d, at(b), o.vault)
+	ok(t, err)
+	if len(rel) != 1 || rel[0].Responder != acct(d) {
+		t.Fatal("no release of the new request", rel)
+	}
+	if vs, _ := b.e.AccessRequests(w.ctx, at(b), o.vault); len(vs) != 1 || vs[0].Server.ID == fresh {
+		t.Fatalf("after the release %+v", vs)
+	}
+	want(t, a.e.EndBreakGlass(w.ctx, a.d, o.vault, acct(d)), logs.ErrMalformed) // the release ended the setup
 }
 
 // TestBreakGlassFirstSights: first sights of other vaults are kept, expired ones dropped.

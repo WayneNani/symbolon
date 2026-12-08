@@ -23,6 +23,29 @@ import (
 // ConnectTimeout bounds a connection to a target.
 const ConnectTimeout = 10 * time.Second
 
+// SearchPath is the search_path of the admin connection (BR-24): the catalog first and nothing a job can create
+// objects in (pg_temp is listed last so that it is not searched first for relations; functions and operators are
+// never looked up in it).
+const SearchPath = "pg_catalog, pg_temp"
+
+// The broker's queries. Every function, operator and relation is qualified with pg_catalog (BR-24): a planted
+// overload in a schema of any search_path never runs as the admin.
+const (
+	// liveSQL counts the dynamic users whose VALID UNTIL is in the future.
+	liveSQL = `SELECT pg_catalog.count(*) FROM pg_catalog.pg_roles
+	WHERE pg_catalog.starts_with(rolname::pg_catalog.text, $1::pg_catalog.text)
+		AND rolvaliduntil OPERATOR(pg_catalog.>) pg_catalog.now()`
+	// expiredSQL lists the dynamic users whose VALID UNTIL has passed.
+	expiredSQL = `SELECT rolname::pg_catalog.text FROM pg_catalog.pg_roles
+	WHERE pg_catalog.starts_with(rolname::pg_catalog.text, $1::pg_catalog.text)
+		AND rolvaliduntil IS NOT NULL AND rolvaliduntil OPERATOR(pg_catalog.<=) pg_catalog.now() ORDER BY 1`
+	// terminateSQL ends the sessions of one user.
+	terminateSQL = `SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity
+	WHERE usename OPERATOR(pg_catalog.=) $1::pg_catalog.name`
+	// ownerSQL reads whether the owner is a superuser.
+	ownerSQL = `SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname OPERATOR(pg_catalog.=) $1::pg_catalog.name`
+)
+
 // Errors of this package (never with secret material).
 var (
 	// ErrTemplate reports a template role or owner that violates BR-27.
@@ -57,7 +80,9 @@ func Connect(ctx context.Context, c broker.PGConn) (*pgx.Conn, error) {
 	cfg.Host, cfg.Port, cfg.Database = t.Host, uint16(t.Port), t.Database //nolint:gosec // G115: the port is 1…65535
 	cfg.User, cfg.Password = c.User, c.Password
 	cfg.Fallbacks, cfg.ConnectTimeout = nil, ConnectTimeout
-	cfg.RuntimeParams = map[string]string{"application_name": "symbolon-broker"}
+	// search_path: no schema a job can write to is searched, also not for an unqualified name a later change adds
+	// (BR-24); every statement below qualifies its functions, operators and relations anyway.
+	cfg.RuntimeParams = map[string]string{"application_name": "symbolon-broker", "search_path": SearchPath}
 	cfg.TLSConfig = nil
 	if t.TLS == broker.TLSVerifyFull {
 		tc := &tls.Config{ServerName: t.Host, MinVersion: tls.VersionTLS12}
@@ -184,8 +209,7 @@ func (d DB) Live(ctx context.Context, c broker.PGConn) (int, error) {
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 	var n int
-	err = conn.QueryRow(ctx, `SELECT count(*) FROM pg_roles WHERE starts_with(rolname, $1)
-		AND rolvaliduntil > now()`, broker.RolePrefix).Scan(&n)
+	err = conn.QueryRow(ctx, liveSQL, broker.RolePrefix).Scan(&n)
 	return n, err
 }
 
@@ -196,12 +220,12 @@ func (d DB) Live(ctx context.Context, c broker.PGConn) (int, error) {
 // pg_read_all_data and pg_write_all_data every table, pg_signal_backend other sessions); and it returns whether the
 // role itself can log in. No row: the role does not exist.
 const templateSQL = `WITH RECURSIVE r(oid) AS (
-	SELECT oid FROM pg_roles WHERE rolname = $1
-	UNION SELECT m.roleid FROM pg_auth_members m JOIN r ON m.member = r.oid)
-SELECT t.rolcanlogin, (SELECT count(*) FROM pg_roles p JOIN r ON p.oid = r.oid
+	SELECT oid FROM pg_catalog.pg_roles WHERE rolname OPERATOR(pg_catalog.=) $1::pg_catalog.name
+	UNION SELECT m.roleid FROM pg_catalog.pg_auth_members m JOIN r ON m.member OPERATOR(pg_catalog.=) r.oid)
+SELECT t.rolcanlogin, (SELECT pg_catalog.count(*) FROM pg_catalog.pg_roles p JOIN r ON p.oid OPERATOR(pg_catalog.=) r.oid
 	WHERE p.rolsuper OR p.rolcreaterole OR p.rolcreatedb OR p.rolreplication OR p.rolbypassrls
-		OR starts_with(p.rolname, 'pg_'))
-FROM pg_roles t WHERE t.rolname = $1`
+		OR pg_catalog.starts_with(p.rolname::pg_catalog.text, 'pg_'::pg_catalog.text))
+FROM pg_catalog.pg_roles t WHERE t.rolname OPERATOR(pg_catalog.=) $1::pg_catalog.name`
 
 // CheckTemplates implements broker.DynamicDB (BR-27): every template exists, is NOLOGIN and reaches no role with
 // SUPERUSER, CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS and no built-in pg_* role; the owner, if set, exists
@@ -229,8 +253,7 @@ func (d DB) CheckTemplates(ctx context.Context, c broker.PGConn, roles []string)
 		return nil
 	}
 	var super bool
-	if err := conn.QueryRow(ctx, `SELECT rolsuper FROM pg_roles WHERE rolname = $1`,
-		c.Target.Owner).Scan(&super); err != nil {
+	if err := conn.QueryRow(ctx, ownerSQL, c.Target.Owner).Scan(&super); err != nil {
 		return fmt.Errorf("%w: owner %s: %w", ErrTemplate, c.Target.Owner, err)
 	}
 	if super {
@@ -248,8 +271,7 @@ func (d DB) Reap(ctx context.Context, c broker.PGConn) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
-	rows, err := conn.Query(ctx, `SELECT rolname FROM pg_roles WHERE starts_with(rolname, $1)
-		AND rolvaliduntil IS NOT NULL AND rolvaliduntil <= now() ORDER BY rolname`, broker.RolePrefix)
+	rows, err := conn.Query(ctx, expiredSQL, broker.RolePrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -292,8 +314,7 @@ func drop(ctx context.Context, conn *pgx.Conn, name, owner string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := conn.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1`,
-		name); err != nil {
+	if _, err := conn.Exec(ctx, terminateSQL, name); err != nil {
 		return err // without pg_signal_backend or the privileges of the user (docs/broker.md)
 	}
 	if err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {

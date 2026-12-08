@@ -223,7 +223,12 @@ are in `core/crypto`.
   utility statements; every embedded value is either validated against BR-11's identifier grammar or produced by the
   broker from a fixed alphabet, which is checked before the statement is built. The prefix `symbolon_broker_` is
   reserved for the broker; operators must not create such roles. A target with `max_roles` live dynamic users is
-  503.
+  503. The admin connection sets `search_path` to `pg_catalog, pg_temp` in its startup parameters, and every
+  function, operator and catalog relation in the broker's statements is schema-qualified (`pg_catalog.starts_with`,
+  `OPERATOR(pg_catalog.=)`, `pg_catalog.pg_roles`): a job whose template has `CREATE` on a schema of the default
+  path could otherwise plant a better-matching overload (`public.starts_with(name, text)` beats
+  `pg_catalog.starts_with(text, text)` for a `name` argument) that runs with the admin's privileges at the next
+  count, check or reap.
 - BR-25 (minimal rights): a dynamic user has no attribute beyond `LOGIN` and `INHERIT` and gets its rights only by
   membership in the template roles, which the operator created (`NOLOGIN`, the grants the job needs). Objects it
   creates are reassigned to `owner` when it is dropped (`REASSIGN OWNED BY … TO owner`), then `DROP OWNED BY`
@@ -342,3 +347,4 @@ bound to an issuer) are found.
 | B16 | A compromised CI job | its role's credentials for their TTL, within the rate limit; nothing else (BR-14, BR-32) | – |
 | B17 | A compromised broker host | inherent (§1.1): bounded by the CA's trust at the targets, the admin role's privileges and the vault's contents; detection and recovery as §1.1 | – |
 | B18 | TLS interception of the JWKS fetch (mis-issued certificate) | inherent for `jwks_url`; `ca` or pinned keys (BR-21) | – |
+| B19 | A CI job with `CREATE` on a schema plants a function or operator overload that the broker's admin would call | BR-24 (`search_path`, qualified statements) | `TestSearchPathHijack`, `TestQueriesQualified` (pgroles) |

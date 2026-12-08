@@ -98,6 +98,11 @@ jede Tabelle); der Broker prüft das vor der ersten Ausstellung (BR-27). Rechte 
 `GRANT`s; wer eine eingebaute Rolle braucht, nimmt ein statisches Secret. Das Präfix `symbolon_broker_` gehört dem
 Broker.
 
+Die Admin-Verbindung des Brokers läuft mit `search_path = pg_catalog, pg_temp`, und jede Funktion, jeder Operator und
+jede Tabelle in seinen Abfragen ist mit `pg_catalog.` qualifiziert. Ein Job mit `CREATE` auf einem Schema kann so
+keine Funktion unterschieben (etwa `public.starts_with(name, text)`), die dann mit den Rechten von `broker_admin`
+läuft (BR-24).
+
 ### 3. Die Policy
 
 Die Policy ist JSON (höchstens 64 KiB) im Eintrag, den die lokale Konfiguration nennt (`symbolon://broker/policy`).

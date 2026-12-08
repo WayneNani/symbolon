@@ -389,15 +389,19 @@ journal whose resolution the served log does not hold is kept (RB-4); the device
    (FR-7). The client fetches B from genesis and validates it, takes A from its copy (07 CS-16) and checks that its
    account holds the rights on both branches (FR-8 (ii), (iii): the resolving role after `f − 1` and at B's head, and
    not reduced by A; `LogFork.CanResolve`) **before** it shows anything to confirm: an account that may not sign the
-   resolution is refused without being asked (OI-218). It shows the accounts whose rights A reduced and that hold
-   more rights on B (pre-selected for the carry-over) and asks the user to confirm.
+   resolution is refused without being asked (OI-218). It shows every entry of A from `f` on, the accounts whose
+   rights A reduced and A's other restrictions (ended break-glass setups; a raised threshold, tightened policy keys,
+   members and managers removed from groups), and what B lacks of them (the carry-over), and asks the user to
+   confirm.
 3. The client appends to B `resolve-fork(abandoned = A's entry at f)` signed by the own identity (org: in the quorum
-   format; above threshold 1 it becomes a relay proposal, QU-5, and the carry-over waits for the approvals), then the
-   carry-over (FR-7: `revoke` or `set-role`, `remove-member` or `set-role`), then in a vault log a `rotate` to a new
-   epoch with envelopes for B's principals (VL-5) and the keyring wrap. Then it accepts its own resolution (FR-8,
-   step 4) on this device.
+   format; when B's or A's threshold is above 1 it becomes a relay proposal, QU-5, and the carry-over follows as
+   separate changes by B's admins after the approvals), then the carry-over (FR-7: `revoke` or `set-role`,
+   `end-breakglass`; `remove-member` or `set-role`, `set-group`, `set-policy`), then in a vault log a `rotate` to a
+   new epoch with envelopes for B's principals (VL-5) and the keyring wrap. Then it accepts its own resolution
+   (FR-8, step 4) on this device.
 4. Members on A run `symbolon vault fork accept` (`org fork accept`): the client shows both entries at `f`, their
-   signers, the reductions of A and the accounts that held rights only on A, asks, and switches only under FR-8. The
+   signers, every entry of A from `f` on, the reductions and other restrictions of A and the accounts that held
+   rights only on A (and B's quorum entries below a threshold A raised), asks, and switches only under FR-8. The
    vault's head state is dropped (FR-10), the keys of B are loaded and the vault is synced again. A member never
    switches on sync.
 5. Members on B see the `resolve-fork` as an ordinary entry; nothing changes for them.

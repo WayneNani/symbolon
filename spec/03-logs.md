@@ -133,28 +133,49 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   OL-8) is appended to the branch B that the server keeps; `abandoned` is A's entry at `f`. In a vault log it is
   signed by one vault admin, in an org log it is a quorum entry (OL-6). The resolver is a vault admin (org: owners
   or admins) whose device holds A, normally because its own client stopped on A, and who holds the rights on both
-  branches (FR-8 (ii)). After the `resolve-fork` it appends the carry-over: for every account whose rights A
-  reduced (FR-8 (iii)) and that holds more rights on B, a `revoke` or `set-role` (vault) or a `remove-member` or
-  `set-role` (org) that leaves it at most the rights of A's head; in a vault log then a `rotate` (the `resolve-fork`
-  sets `pending_rotation`: members of A may hold TKs that B never gave them). Only the branch the server serves can
+  branches (FR-8 (ii)). After the `resolve-fork` it appends the carry-over, so that B keeps every restriction A
+  has at its head (FR-8 (iv)): for every account whose rights A reduced (FR-8 (iii)) and that holds more rights on
+  B, a `revoke` or `set-role` (vault) or a `remove-member` or `set-role` (org) that leaves it at most the rights of
+  A's head (a `revoke` when B's `until` of the account is later than A's: a `set-role` keeps it, 15 TG-2); in a
+  vault log an `end-breakglass` for every setup A ended that is active on B; in an org log a `set-group` per group
+  that still lists a member or manager A removed from it (without them and without the accounts the carry-over
+  removes before it) and a `set-policy` when B's policy is less strict than A's in a key A tightened (B's policy
+  with those keys taken from A's `set-policy`, 13 PO-10); in a vault log then a `rotate` (the `resolve-fork` sets
+  `pending_rotation`: members of A may hold TKs that B never gave them). A threshold A raised makes the
+  `resolve-fork` a relay proposal (FR-8 (ii) needs A's threshold of signers, QU-5) even when B's threshold is 1; B's
+  admins then carry the threshold and the other restrictions over as separate changes. The relay appends at B's
+  threshold, so when A's threshold exceeds B's by more than one, B's admins raise B's threshold first. The
+  principle is that of FR-5 (v), (vi): a resolution never widens rights or relaxes a restriction without the user
+  seeing it; the carry-over re-appends what A restricted. Only the branch the server serves can
   be kept, since the server appends to one log; keeping the other branch requires the operator to restore it on the
   server, after which the roles of A and B swap. Personal vaults have no `resolve-fork` (VL-2): their only signer
   is the owner's identity, so a fork of a personal vault comes from an account-log fork and is handled by FR-9.
 - FR-8 (accepting a resolution): with `f` and A as in FR-6 and B the served log, the client switches the log to B
-  only when its user accepts on this device after the client showed both entries at `f` with their signers, the
-  accounts whose rights A reduced and the accounts that held rights only on A (`sync.Engine.AcceptLogResolution`),
-  and only if all of the following hold (otherwise the copy is unchanged, `logs.ErrFork`):
+  only when its user accepts on this device after the client showed both entries at `f` with their signers, every
+  entry of A from `f` on with its type and signers (B lacks them all), the accounts whose rights A reduced, A's
+  other restrictions, the accounts that held rights only on A and, when A raised the threshold, B's quorum entries
+  from `f` on that fewer owners or admins signed than A's threshold (B's admins made them under B's threshold; they
+  are shown, not refused, since B's members could not know A's threshold) (`sync.Engine.AcceptLogResolution`), and
+  only if all of the following hold (otherwise the copy is unchanged, `logs.ErrFork`):
   - (i) B replays from genesis (LV, VL or OL) and contains, at a seq `≥ f`, a `resolve-fork` whose `abandoned` is
     **exactly** A's entry at `f`;
   - (ii) its signers hold the rights on A as well: the signer of a vault log's `resolve-fork` is an admin in A's
     state after `f − 1` and at A's head; of an org log's, the signers that are owners or admins in A's state after
     `f − 1` and at A's head number at least A's threshold at its head;
-  - (iii) no entry of B from `f` on is signed by an account whose rights A reduced: whose role at A's head is lower
-    than after `f − 1`, with the roles ordered none < read < write < admin (vault) and none < member < admin < owner
-    (org);
-  - (iv) carry-over: no such account holds a higher role on B than at A's head, in the state after the first
-    `rotate` that follows the `resolve-fork` and after every later entry (vault logs; at B's head while B has no
-    such `rotate`), or at B's head (org logs).
+  - (iii) no entry of B from `f` on is signed by an account whose rights A reduced: whose rights at A's head do not
+    cover those after `f − 1`, with the roles ordered none < read < write < admin (vault) and none < member < admin
+    < owner (org); rights cover others when their role is at least as high and, in vault logs, for a role their
+    `until` (15 TG-1) is not earlier (no `until` is the latest), so a grant A made temporary or shorter is a
+    reduction; and no `set-group` of B from `f` on is signed, as manager (OL-3: not an owner or admin in the state
+    after its `seq − 1`), by an account that A removed as manager of that group;
+  - (iv) carry-over: no such account holds rights on B that A's head does not cover, and B keeps A's restrictions
+    that are not roles: no break-glass setup that was active after `f − 1` and that A ended (by `end-breakglass` or a
+    grant to the responder, 15 BG-2) is active on B (a new setup of the same responder on B is a decision of B's
+    admins); B's threshold is at least A's when A raised it; in every policy key in which A's policy is stricter
+    than after `f − 1` or not comparable with it (13 PO-10), B's policy is at least as strict as A's; no member or
+    manager that A removed from a group (or every one, when A deleted it) is back in that group on B. Each holds in
+    the state after the first `rotate` that follows the `resolve-fork` and after every later entry (vault logs; at
+    B's head while B has no such `rotate`), or at B's head (org logs).
 
   A's roles are taken from the copy's entries without replaying them: they were validated when the client added
   them and are part of its sealed state (07 CS-2), and entries of A whose signers resolve only through an abandoned
@@ -166,7 +187,15 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   decision of B's admins that every member sees. Without (iv) the server could withhold A's revoke from the
   resolver and keep the revoked admin active on the accepted branch, which then receives the TK of the resolver's
   rotation; without (iii) an entry of the revoked admin on B (a grant to a principal of the attacker) would stand;
-  without (ii) the revoked admin could sign the resolution itself (formal model M13, S1–S3).
+  without (ii) the revoked admin could sign the resolution itself (formal model M13, S1–S3). Restrictions that are
+  not roles are part of (iv) for the same reason: before, FR-8 compared roles only, so a server that withheld an
+  `end-breakglass` from another admin could have a client that saw the veto switch to a branch on which the setup
+  was active again and the responder's request released (15 T7), withhold a `set-threshold` so that one admin
+  alone signs quorum entries again, or a `set-policy` so that an older policy applied (13 PO-8)
+  (`TestVaultForkBreakGlass`, `TestOrgForkThreshold`, `TestOrgForkPolicy`, `TestOrgForkGroups`,
+  `TestRule_FR_LogForkRestrictions`). Because (iv) is checked at B's head for org logs and after every entry from
+  the rotation on for vault logs, a later relaxation of a carried restriction on B (a re-grant, a lower threshold,
+  a looser policy) stops a member still on A until it accepted; members accept before B's admins relax.
 - FR-9 (abandoned entries after an account switch, OI-65, OI-189): after the user accepted an account-log resolution
   on this device (FR-5) or moved the pin of another account (FR-12), a sync of an org or vault log that stops under
   FR-6 checks the copy once more: if the served log, fetched from genesis, holds the copy up to `v − 1` and every

@@ -513,6 +513,13 @@ Not modelled: replay of the whole branches (the conditions are applied to the ab
 validation of 03 §2 is M3a), quorums above one (M3a), several forks and resolutions in a row, heads (FR-10 drops
 the head state of a switched vault; their rules are M5/M8), withholding of the resolution (denial of service,
 FR-11).
+
+The reduced right of X stands for any restriction of the abandoned branch: FR-8 (iii) and (iv) apply the same
+conditions to a grant made temporary or shorter, an ended break-glass setup, a raised threshold, a tightened policy
+key and a member or manager removed from a group (security review 2026-12). Until then the implementation compared
+roles only, which this abstraction did not show: a server could drop such a restriction through a fork
+(`TestRule_FR_LogForkRestrictions`). The model is unchanged; its properties hold for each kind of restriction with
+X's right read as that restriction.
 ## M14 — transparency log of account logs (`m14-transparency.pv`)
 
 Protocol as in 20 §2–§5. The server is the attacker together with a removed authority of account X: it builds any

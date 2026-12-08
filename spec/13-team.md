@@ -154,11 +154,21 @@ set-policy body = { policy: { * text => any }, optional: [ text ] }    # optiona
 - PO-8 (limits): policies bind honest clients only. A malicious member (or its modified client) holds the vault's
   TK and can do anything a policy forbids with what it reads (export, share by other means, use a software device).
   The storage class is the registering client's claim (DV-2). A malicious server cannot forge or weaken a policy
-  (quorum, QR-8) and cannot apply an old policy to a client that has validated a newer one (FR-2), but it can withhold
+  (quorum, QR-8) and cannot apply an old policy to a client that has validated a newer one (FR-2), also not through a
+  fork of the org log (03 FR-8 (iv) keeps every key the client's branch tightened, PO-10), but it can withhold
   the newest `set-policy` from a client that has not seen it yet (the freshness limit of G7, AN-3). The server does
   not enforce policies; it cannot read them reliably (it cannot verify signatures).
 - PO-9 (notification): clients show every `set-policy`, `set-threshold` and role change with its approvers (G9), and
   the current policy in `org policy` and the admin view.
+- PO-10 (strictness, 03 FR-7, FR-8): a policy is at least as strict as another in a key when its value is:
+  `share_links` allow < password < forbid; `share_link_max_days`, `share_link_max_views` no higher; `min_client` no
+  lower; `device_storage` `hardware` or both `any`; `ssh_confirm` true or both false; `breach_check`, `export` and
+  `admin_access` false or both true (false keeps passwords, items and admin rights inside); `icons` `forbid` or both
+  `allow`; `idp` present when the other is, with the same issuer and client id, a `max_age` no longer and the same
+  group (or the other without a group). A key the client does not know (PO-4) is compared by its encoded value and
+  whether it is listed in `optional`: any change counts as a tightening, because the client cannot judge it. A fork
+  resolution keeps every key that the abandoned branch tightened (03 FR-8 (iv)), and its carry-over takes those keys
+  from the abandoned branch's `set-policy` into the kept branch's policy, leaving the other keys as they are.
 
 ## 4. Admin views
 

@@ -28,7 +28,8 @@ grant body = { principal, bundle, role, epoch, envelope, ?via: [id], ?until: uin
   (AR-7).
 - TG-2 (role changes): a `set-role` that gives a principal with `until` the role `admin` is invalid (`logs.ErrMalformed`);
   between `read` and `write` the principal keeps its `until`. A principal granted again after a revoke gets the
-  `until` of the new grant (none for a permanent grant).
+  `until` of the new grant (none for a permanent grant). A grant made temporary or shorter that way is a reduction
+  of rights: a fork of the vault log cannot undo it (03 FR-8 (iii), (iv)).
 - TG-3 (old clients fail closed): the keys `until` and `request` and the entry types of §3 are new in entry format
   version 2 (03 EV-3); an entry that uses them carries `v = 2`. A client that predates them rejects such an entry
   (`logs.ErrUnsupportedVersion`, "update needed", 03 EV-2; a client of the drafts before OI-154 reported it as
@@ -131,7 +132,8 @@ vault-log types (03 §5):
   honest admin client releases for a setup that ended, and a request filed under an ended setup never becomes valid
   again, also if the same responder is designated anew (BG-4: the request is bound to the position of the setup the
   client saw first). A setup ends by itself when the responder becomes a principal (the release, or any grant); the
-  responder needs a new `breakglass` entry for a further emergency.
+  responder needs a new `breakglass` entry for a further emergency. A fork of the vault log cannot undo a veto: a
+  branch on which a setup that the client's branch ended is active again does not resolve the fork (03 FR-8 (iv)).
 - BG-3 (request): the responder files an access request with `mode = breakglass` and the role of its setup (AR-2).
   It cannot read the vault log, so the request names only the vault; an admin's client checks it against the setup
   active at its validated head (AR-3 and: an active setup for the requester whose role equals the request's).
@@ -186,7 +188,7 @@ vault-log types (03 §5):
 | T4 | Server forges a request or approval | Requests signed by the requester and checked against the org membership (AR-3); approval = signed grant (AR-4) | harness `TestAttack_AR_ForgedRequest` |
 | T5 | Server replays a granted request (also break-glass after expiry) | `request` unique in the log (AR-7), request expiry on the own clock | harness `TestAttack_AR_ReplayedRequest`, M11 |
 | T6 | Server releases break-glass early (fake times, claims the wait is over) | Waiting period on the releasing client's own clock from its own first sight (BG-4, BG-5) | M11 W1; harness `TestAttack_BG_EarlyRelease` |
-| T7 | Server suppresses the veto | **Limit** (BG-10, M11 L1): detected as a fork afterwards; a client that saw the `end-breakglass` never releases (FR-2) | M11 V1, L1; harness `TestAttack_BG_SuppressedVeto` |
+| T7 | Server suppresses the veto | **Limit** (BG-10, M11 L1): detected as a fork afterwards; a client that saw the `end-breakglass` never releases (FR-2), also not after the fork is resolved: a kept branch on which the ended setup is active again does not resolve the fork (03 FR-8 (iv)), the resolver carries the veto over (FR-7) | M11 V1, L1; harness `TestAttack_BG_SuppressedVeto`, `TestRule_FR_LogForkRestrictions`; `core/logs` `TestVaultForkBreakGlass` |
 | T8 | Server fabricates a setup | `breakglass` is a vault-log entry signed by a vault admin (VL-3 signer rules) | M11 B2 |
 | T9 | Responder reads before the release | It holds nothing: the TK envelope exists only after the release (M11 B3) | M11 B3 |
 

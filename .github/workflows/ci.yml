@@ -1,23 +1,101 @@
 name: ci
 
+# Target: about 10 minutes for a push or pull request (docs/ci.md "Laufzeit"): the slow parts run in parallel jobs
+# (race detector of cmd/symbolon in four shards, condition coverage in two halves, server gates apart from the server
+# tests), Android and the extension's end-to-end test only when their parts change. A full run of every job (manual
+# start, or nightly.yml after changes on main) is what release.yml requires before a tag.
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Which optional jobs run: android, android-emulator and extension-e2e only when their parts change (pull request:
+  # against the base; push: against the previous head of main). A manual or nightly run (workflow_dispatch, or
+  # workflow_call from nightly.yml) and a push without a usable previous head run everything.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.diff.outputs.android }}
+      e2e: ${{ steps.diff.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Changed parts
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          all() { printf 'android=true\ne2e=true\n' >> "$GITHUB_OUTPUT"; echo "full run ($EVENT)"; }
+          case "$EVENT" in
+            pull_request) range="origin/$BASE_REF...HEAD" ;;
+            push)
+              if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then all; exit 0; fi
+              range="$BEFORE..HEAD" ;;
+            *) all; exit 0 ;;
+          esac
+          files="$(git diff --name-only "$range")"
+          printf '%s\n' "$files"
+          match() { if printf '%s\n' "$files" | grep -qE "$1"; then echo true; else echo false; fi; }
+          shared='|^go\.(mod|sum)$|^Makefile$|^\.github/workflows/ci\.yml$'
+          {
+            echo "android=$(match "^(android|mobile|tools/android)/$shared")"
+            echo "e2e=$(match "^(extension|cmd/symbolon-nm|internal/nmhost|internal/vaultapp|core/browserext)/$shared")"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  # Build, vet, every test of the root module without the race detector (the server's tests skip without a
+  # database; server-db runs them) and govulncheck. Fuzzing is nightly (nightly.yml).
   go:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
-      # The Secret Service adapter (internal/keystore/secretbus) is tested against a private dbus-daemon.
       SYMBOLON_REQUIRE_DBUS: "1"
+      # Temporary files in RAM: the fault sweeps of cmd/symbolon write and fsync thousands of small files (docs/ci.md).
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The Secret Service adapter (internal/keystore/secretbus) is tested against a private dbus-daemon.
+      - name: dbus-daemon
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-daemon
+      - name: Build and vet
+        run: |
+          go build ./...
+          go vet ./...
+      - name: Tests
+        run: go test -count=1 -timeout 30m ./...
+      - name: govulncheck
+        run: make vuln
+
+  # Race detector over every package except cmd/symbolon (race-cli-*) and server/ (server-db).
+  race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SYMBOLON_REQUIRE_DBUS: "1"
+      TMPDIR: /dev/shm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,27 +108,129 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dbus-daemon
-      - name: Build and vet
-        run: |
-          go build ./...
-          go vet ./...
-      # cmd/symbolon alone takes several minutes under -race: more than go test's default limit of 10 minutes on a
-      # slow runner (Makefile TEST_TIMEOUT).
       - name: Tests with race detector
-        run: go test -race -count=1 -timeout 30m ./...
+        run: make race-rest
+
+  # cmd/symbolon under the race detector in four shards (make race-cli: the slow tests spread first, then the rest;
+  # about 10 minutes in one job on four cores, 1.5-3.6 minutes per shard).
+  race-cli-1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Tests with race detector (shard 1 of 4)
+        run: make race-cli SHARD=1 SHARDS=4
+
+  race-cli-2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Tests with race detector (shard 2 of 4)
+        run: make race-cli SHARD=2 SHARDS=4
+
+  race-cli-3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Tests with race detector (shard 3 of 4)
+        run: make race-cli SHARD=3 SHARDS=4
+
+  race-cli-4:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Tests with race detector (shard 4 of 4)
+        run: make race-cli SHARD=4 SHARDS=4
+
+  # MC/DC (mutonce, 100 %) of the strict and the other packages and the statement coverage gate.
+  gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: MC/DC gate (strict packages, mutonce, 100 %)
         run: make mcdc
-      # The other packages of the root module: 10-15 minutes, almost all of it cmd/symbolon (docs/ci.md).
       - name: MC/DC gate (other packages, mutonce, 100 %)
         run: make mcdc-rest
       - name: Statement coverage gate
         run: make cover
-      - name: Condition coverage gate (gobco; core and cmd/symbolon)
-        run: make condcov
-      - name: Short fuzzing
-        run: make fuzz
-      - name: govulncheck
-        run: make vuln
+
+  # Condition coverage (gobco) in two halves: condcov-light (strict packages and most of the rest), condcov-heavy
+  # (cmd/symbolon and internal/vaultapp).
+  condcov:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Condition coverage gate (gobco; strict packages 100 %, others 95 %)
+        run: make condcov-light
+
+  condcov-heavy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Condition coverage gate (gobco, 95 %; cmd/symbolon and internal/vaultapp)
+        run: make condcov-heavy
 
   # Mutation testing of the lines a pull request changes in the strict packages (mutonce -diff, gate 95 %): catches
   # tests that execute code without checking its result, which the coverage gates cannot see. The full run over all
@@ -81,11 +261,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Server integration tests against a real Postgres (RLS, triggers, access matrix), the end-to-end test (core/sync
-  # engines through core/client over TLS against the server, server/internal/e2e) and the server coverage gates
-  # (statements, conditions). The go job runs the same tests without a database; there they skip.
+  # Server integration tests against a real Postgres (RLS, triggers, access matrix) under the race detector, the
+  # end-to-end test (core/sync engines through core/client over TLS against the server, server/internal/e2e) and the
+  # generated API code. The coverage gates of the server run in server-gates.
   server-db:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     services:
       postgres:
         # postgres:18-alpine (18.7), pinned to the multi-arch index digest
@@ -101,6 +282,7 @@ jobs:
           --health-retries 10
     env:
       SYMBOLON_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      TMPDIR: /dev/shm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,17 +297,47 @@ jobs:
         run: |
           out="$(go test -count=1 -run '^TestEndToEnd$' -v ./server/internal/e2e)"
           echo "$out" | grep -- '--- PASS: TestEndToEnd'
+      - name: API contract lint and generated code up to date
+        run: |
+          make generate-api
+          git diff --exit-code -- api/gen
+          test -z "$(git status --porcelain -- api/gen)"
+
+  # Coverage gates of the server packages and the broker's Postgres driver against a real Postgres: statements,
+  # conditions (gobco) and MC/DC (mutonce).
+  server-gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        # postgres:18-alpine (18.7), pinned to the multi-arch index digest
+        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SYMBOLON_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Server statement coverage gate (85 %)
         run: make cover-server
       - name: Server condition coverage gate (gobco, 95 % per package)
         run: make condcov-server
       - name: Server MC/DC gate (mutonce, 100 %)
         run: make mcdc-server
-      - name: API contract lint and generated code up to date
-        run: |
-          make generate-api
-          git diff --exit-code -- api/gen
-          test -z "$(git status --porcelain -- api/gen)"
 
   # SSH agent against real OpenSSH (>= 8.9; Ubuntu 24.04 ships 9.6) and Git (spec/09 §7): ssh-add, ssh-keygen -Y,
   # logins at unprivileged sshd instances on 127.0.0.1, hostile clients, the peer check with a second user.
@@ -199,6 +411,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       SYMBOLON_REQUIRE_DBUS: "1"
+      TMPDIR: /dev/shm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -238,6 +451,8 @@ jobs:
   # tests and Android Lint (warnings are errors) and builds the debug and the unsigned R8 release APK; Gradle checks
   # every dependency against gradle/verification-metadata.xml. The emulator tests run in android-emulator.
   android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -271,7 +486,8 @@ jobs:
   # KVM, which the Ubuntu runners offer. Instrumentation tests (Compose UI with the accessibility checks,
   # FLAG_SECURE, manifest) and the smoke test (launch, black screen capture, crashes, StrictMode).
   android-emulator:
-    needs: android
+    needs: [changes, android]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -398,6 +614,8 @@ jobs:
   # builds extension, host and the app's test binary and runs them in the pinned Playwright image without network.
   # No container limits: rootless Podman on the runner may lack the cgroup controllers (as android-emulator).
   extension-e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

@@ -114,7 +114,8 @@ Von Hand in den Einstellungen des Repos:
 
 ## Einen Release schneiden
 
-1. Tag `vX.Y.Z` auf dem Kopf des Default-Branches, nachdem `ci` grün ist. `release.yml` baut (mit
+1. Tag `vX.Y.Z` auf dem Kopf des Default-Branches, nachdem `ci` grün ist und alle Jobs einmal voll gelaufen sind
+   (`ci` von Hand starten: Actions → ci → Run workflow, oder den nächsten grünen `nightly`-Lauf abwarten). `release.yml` baut (mit
    `SYMBOLON_VERSION=X.Y.Z` und `SYMBOLON_COMMIT` = Commit des Tags; CLI, `symbolon-nm`, `symbolon-server`,
    `symbolon-admin` und die Desktop-App bekommen beides eingebaut, das Image dieselben Werte als Build-Argumente)
    Binaries, die Desktop-App `symbolon-desktop_linux_amd64`, das Flatpak-Bundle `symbolon-desktop.flatpak`, die

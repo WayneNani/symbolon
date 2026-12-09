@@ -17,6 +17,32 @@ test:
 race:
 	nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 ./...
 
+# The CI splits the race run (docs/ci.md): race-rest is every package except cmd/symbolon and server/ (the server
+# runs under -race in the server-db job, against Postgres); race-cli runs shard SHARD of SHARDS of cmd/symbolon's
+# top-level tests, so SHARD=1..SHARDS together run every test once. Order: the slow tests of RACE_CLI_HEAVY (slowest
+# first, measured under -race; a name that no longer exists is skipped), then the others sorted; dealt out like
+# cards back and forth (1 2 3 4 4 3 2 1 …), so that the slow ones do not meet in one shard.
+SHARDS ?= 4
+SHARD  ?= 1
+RACE_CLI_HEAVY := TestAnhaengeFaults TestImportExportFaults TestRecoveryReadFaults TestVaultForkFaults \
+  TestForkFaults TestAccessCLISweeps TestAnhaengeReadFaults TestRotationReadFaults TestConfirmFaults TestSharingFaults \
+  TestRecoveryRevokeFaults TestAccountExportFaults TestDeviceRemovalFaults TestLostRace TestAgentFaults
+RACE_CLI_LIST = sed -nE 's/^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\).*/\1/p' cmd/symbolon/*_test.go | LC_ALL=C sort | \
+  awk -v heavy="$(RACE_CLI_HEAVY)" -v n=$(SHARDS) -v i=$(SHARD) ' \
+    BEGIN { k = split(heavy, h, " "); for (j = 1; j <= k; j++) rank[h[j]] = j } \
+    { if ($$0 in rank) H[rank[$$0]] = $$0; else R[++r] = $$0 } \
+    END { for (j = 1; j <= k; j++) if (j in H) S[++m] = H[j]; for (j = 1; j <= r; j++) S[++m] = R[j]; \
+          for (j = 1; j <= m; j++) { p = (j - 1) % (2 * n); if ((p < n ? p + 1 : 2 * n - p) == i) print S[j] } }'
+.PHONY: race-rest race-cli race-cli-list
+race-rest:
+	@pkgs="$$(go list ./... | grep -v -e '/cmd/symbolon$$' -e '/server/')" && test -n "$$pkgs" && \
+	  nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 $$pkgs
+race-cli-list:
+	@$(RACE_CLI_LIST)
+race-cli:
+	@names="$$($(RACE_CLI_LIST) | paste -sd'|')" && test -n "$$names" && \
+	  nice -n 10 go test -timeout $(TEST_TIMEOUT) -race -count=1 -run "^($$names)$$" ./cmd/symbolon
+
 # Statement coverage gate: 100 % for strict packages, 95 % for the rest of core (spec/review-draft0.md C1).
 cover:
 	@pkgs="$$(go list $(STRICT_PKGS))" && test -n "$$pkgs" && nice -n 10 scripts/stmtcov.sh 100 $$pkgs
@@ -25,10 +51,17 @@ cover:
 # Condition coverage gate (gobco): 100 % for strict packages, 95 % for the packages listed in CONDCOV95_DIRS
 # (docs/engineering.md, testing standard 5). The server packages need a database: make condcov-server.
 CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/witness internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/devicelayer internal/eso internal/broker internal/broker/job internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
-condcov:
+# The CI runs the gate in two parallel halves: the two slow packages (condcov-heavy) and everything else
+# (condcov-light); `make condcov` runs both.
+CONDCOV_HEAVY_DIRS := cmd/symbolon internal/vaultapp
+.PHONY: condcov-light condcov-heavy
+condcov: condcov-light condcov-heavy
+condcov-light:
 	@dirs="$$(go list -f '{{.Dir}}' $(STRICT_PKGS))" && test -n "$$dirs" && \
 	  for d in $$dirs; do nice -n 10 scripts/condcov.sh 100 "./$${d#$(CURDIR)/}" || exit 1; done
-	@for d in $(CONDCOV95_DIRS); do nice -n 10 scripts/condcov.sh 95 "./$$d" || exit 1; done
+	@for d in $(filter-out $(CONDCOV_HEAVY_DIRS),$(CONDCOV95_DIRS)); do nice -n 10 scripts/condcov.sh 95 "./$$d" || exit 1; done
+condcov-heavy:
+	@for d in $(filter $(CONDCOV_HEAVY_DIRS),$(CONDCOV95_DIRS)); do nice -n 10 scripts/condcov.sh 95 "./$$d" || exit 1; done
 
 # Server condition coverage (gobco, >= 95 % per package) against a real Postgres: every package of server/ except
 # the end-to-end test (tests only) and the test-database helper, and the broker's Postgres driver

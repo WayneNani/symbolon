@@ -2,11 +2,17 @@ name: nightly
 
 # Long-running test infrastructure (docs/engineering.md, testing standard; spec/review-draft0.md C3, C6, C7):
 # mutation testing of the strict packages, long fuzzing of every Fuzz target and the differential CBOR test against
-# Python cbor2. Pull requests run the short versions in ci.yml.
+# Python cbor2, and a full run of ci.yml (every job, also Android and the extension's end-to-end test). Pull requests
+# run the short versions in ci.yml.
+#
+# Every night: the advisory check (govulncheck, npm audit), whose result changes without a change of code. The rest
+# only when main moved since the last successful nightly run (on the same code mutation testing gives the same
+# result), every Sunday and on a manual start. Fuzzing resumes from the corpus of the previous run (GitHub cache).
 
 on:
   schedule:
     - cron: "17 2 * * *"
+    - cron: "47 3 * * 0" # weekly: everything, also on unchanged code
   workflow_dispatch:
     inputs:
       fuzztime:
@@ -22,7 +28,75 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # New advisories for unchanged dependencies: Go (govulncheck) and the npm lockfiles.
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: govulncheck
+        run: make vuln
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ui/.nvmrc
+          package-manager-cache: false
+      - name: npm audit of every lockfile
+        run: |
+          fail=0
+          for d in ui share extension extension/e2e; do
+            echo "::group::$d"
+            (cd "$d" && npm audit --audit-level=moderate) || { echo "::error::npm audit failed in $d"; fail=1; }
+            echo "::endgroup::"
+          done
+          exit "$fail"
+
+  # Did main move since the last successful nightly run? Sunday's run and a manual start always run everything.
+  changed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # the last successful run of this workflow
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Compare with the last successful run
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" != schedule ] || [ "$SCHEDULE" = "47 3 * * 0" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=$BRANCH&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')"
+          if [ "$last" = "$GITHUB_SHA" ]; then
+            echo "::notice::main unchanged since the last successful run ($last); only the advisory check runs"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Every job of ci.yml, also those it skips on a push without changes in their parts.
+  full-ci:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    permissions:
+      contents: read
+    # The self-repository form ($/...) is not yet known to actionlint 1.7.12; switch when it is.
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+
   mutation:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -49,6 +123,8 @@ jobs:
   # Every package of the root module that has a Fuzz target, as a JSON list for the fuzz matrix. New packages with
   # Fuzz targets are picked up without editing this file.
   fuzz-packages:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -94,6 +170,15 @@ jobs:
         run: |
           case "$PKG" in ./*) ;; *) echo "unexpected package $PKG"; exit 1 ;; esac
           echo "slug=$(echo "${PKG#./}" | tr '/' '-')" >> "$GITHUB_OUTPUT"
+      # The generated corpus of the previous run (Go keeps it in $GOCACHE/fuzz), so that each night continues the
+      # search instead of starting again from testdata/fuzz. Saved again when the job succeeds. Only nightly runs
+      # write it; a manipulated corpus could only make the fuzzing worse, it reaches no build or release.
+      - name: Corpus of the previous run
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build/fuzz
+          key: fuzz-corpus-${{ steps.slug.outputs.slug }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ steps.slug.outputs.slug }}-
       - name: Fuzz every target for ${{ env.FUZZTIME }}
         run: |
           if ! [[ "$FUZZTIME" =~ ^[0-9]+(s|m|h)$ ]]; then echo "invalid fuzztime $FUZZTIME"; exit 1; fi
@@ -132,8 +217,8 @@ jobs:
   # Differential CBOR test (spec/review-draft0.md C6): core/cbor against Python cbor2 on the committed and the freshly
   # generated FuzzUnmarshal corpus plus generated canonical, deviant and mutated cases.
   cbordiff:
-    needs: fuzz
-    if: ${{ !cancelled() }}
+    needs: [changed, fuzz]
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

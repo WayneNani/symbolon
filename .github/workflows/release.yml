@@ -74,6 +74,18 @@ jobs:
             echo "::error::no successful ci run (push) for $GITHUB_SHA; tag the head of the default branch after ci passed"
             exit 1
           fi
+      # A push runs Android and the extension's end-to-end test only when their parts change (ci.yml, changes); a
+      # release needs a run of every job on exactly this commit: ci started by hand, or a nightly run (full-ci).
+      - name: Full run of every ci job for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          manual="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=workflow_dispatch&status=success" --jq .total_count)"
+          nightly="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)"
+          if [ "$manual" -lt 1 ] && [ "$nightly" -lt 1 ]; then
+            echo "::error::no full run for $GITHUB_SHA: start ci by hand (Actions → ci → Run workflow) on main or wait for nightly, then tag"
+            exit 1
+          fi
 
   binaries:
     name: Release binaries

@@ -51,7 +51,7 @@ Phase 0 ──[Spec-Review]──► Phase 1 ──[Core-Review]──► Phase 
 | 4 | Modellbasierte Tests mit `pgregory.net/rapid` (nur Test): Logs abspielen gegen eine kleine Referenz-Zustandsmaschine | `core/logs`, Harness |
 | 5 | Wycheproof-Vektoren für Ed25519, X25519, ChaCha20-Poly1305/XChaCha; eigene Vektoren mit je einer verletzten Regel | `spec/test-vectors` |
 | 6 | Differenzieller CBOR-Test in der CI gegen Python `cbor2` (beide dekodieren, Annahme und Werte vergleichen) | CI |
-| 7 | Fuzzing für jeden Parser; kurz in der CI, lang nächtlich (später ClusterFuzzLite) | `make fuzz` |
+| 7 | Fuzzing für jeden Parser; kurz lokal, lang nächtlich mit wachsendem Korpus (später ClusterFuzzLite) | `make fuzz` |
 | 8 | Harness: jede Zeile von `spec/06` als Test ab Phase 0; Meta-Test prüft die Vollständigkeit | `testing/harness` |
 | 9 | Golden-Tests für die Schnittstellen der Clients: Wails-Bindings, `gomobile`-Exporte, Native-Messaging-Nachrichten | ab 2.2, 2.4, 3.1 |
 

@@ -13,27 +13,42 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main` | `go`, `mutation-diff` (nur Pull Requests), `server-db`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e`, `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-cli-1`…`race-cli-4`, `gates`, `condcov`, `condcov-heavy`, `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
-| `nightly.yml` | täglich 02:17 UTC, von Hand | `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff` | nichts |
-| `tuf.yml` | täglich 03:17 UTC, Push auf `release/tuf/**`, von Hand | `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
+| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff` | nichts |
+| `tuf.yml` | alle 6 Stunden (Minute 17), Push auf `release/tuf/**`, von Hand | `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
 | `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `share`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
 
 ### ci.yml
 
-- **go:** `go build`/`go vet`, alle Tests mit `-race` (Zeitlimit 30 min je Testbinary), MC/DC-Gates (mutonce, 100 %) der strengen
-  Pakete (`make mcdc`) und der übrigen (`make mcdc-rest`: lokal 17 Minuten mit zwei Testprozessen, fast alles
-  `cmd/symbolon`, im Runner mit vier etwa 10–15; im Pull Request statt nachts, weil das ein kleiner Teil des Jobs ist),
-  Anweisungs- und Bedingungsabdeckung (`make cover`, `make condcov`), kurzes Fuzzing (`make fuzz`: jedes
-  Fuzz-Target 30 s, derzeit 117 Targets, also gut eine Stunde) und `make vuln`. Der längste Job: mit dem
-  Race-Lauf und der Abdeckung rund zwei Stunden auf einem Standard-Runner (Limit 6 h).
+Ziel ist ein Lauf von etwa 10 Minuten pro Push oder Pull Request (Abschnitt „Laufzeit“): Die langsamen Teile laufen
+in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; die Fehler-Sweeps von
+`cmd/symbolon` schreiben und `fsync`en tausende kleine Dateien).
+
+- **changes:** entscheidet, ob die optionalen Jobs laufen: `android` und `android-emulator` bei Änderungen in
+  `android/`, `mobile/` oder `tools/android/`, `extension-e2e` bei Änderungen in `extension/`, `cmd/symbolon-nm/`,
+  `internal/nmhost/`, `internal/vaultapp/` oder `core/browserext/`; beide auch bei `go.mod`, `go.sum`, `Makefile`
+  und `ci.yml`. Verglichen wird im Pull Request mit der Basis, beim Push mit dem vorigen Kopf von `main`. Ein
+  Start von Hand, der Aufruf aus `nightly.yml` und ein Push ohne brauchbaren Vorgänger lassen alles laufen. Ein
+  übersprungener Job zählt für die Required Checks als bestanden.
+- **go:** `go build`/`go vet`, alle Tests ohne Race-Detektor (mit privatem `dbus-daemon`; die Server-Tests
+  überspringen ohne Datenbank) und `make vuln`. Fuzzing läuft nur nachts.
+- **race:** `make race-rest`, alle Pakete unter `-race` außer `cmd/symbolon` und `server/`.
+- **race-cli-1 … race-cli-4:** `make race-cli SHARD=n SHARDS=4`: die Top-Level-Tests von `cmd/symbolon` auf vier Jobs
+  verteilt, zusammen jeder Test genau einmal. Erst die langsamen aus `RACE_CLI_HEAVY` (Makefile), dann die übrigen
+  sortiert, hin und her ausgeteilt (1 2 3 4 4 3 2 1 …), damit sich die langsamen nicht in einem Shard sammeln.
+- **gates:** MC/DC (mutonce, 100 %) der strengen und der übrigen Pakete (`make mcdc`, `make mcdc-rest`) und die
+  Anweisungsabdeckung (`make cover`).
+- **condcov, condcov-heavy:** Bedingungsabdeckung (gobco) in zwei Hälften: `make condcov-light` (strenge Pakete und
+  der Rest) und `make condcov-heavy` (`cmd/symbolon`, `internal/vaultapp`); `make condcov` macht beides.
 - **mutation-diff** (nur Pull Requests): mutonce auf den geänderten Zeilen der strengen Pakete
   (`make mutonce MUTONCE_FLAGS="-diff origin/<Basis>"`, Schwelle 95 %, Bericht als Artefakt). Ohne geänderte Zeilen in
   den strengen Paketen ist der Job sofort grün.
-- **server-db:** dieselben Server-Tests gegen einen Postgres-18-Service (Digest gepinnt), der Ende-zu-Ende-Test muss
-  wirklich laufen, Server-Abdeckung (`make cover-server`, `make condcov-server`), MC/DC der Server-Pakete
-  (`make mcdc-server`, 100 %) und `make generate-api` ohne Diff.
+- **server-db:** die Server-Tests unter `-race` gegen einen Postgres-18-Service (Digest gepinnt), der
+  Ende-zu-Ende-Test muss wirklich laufen, und `make generate-api` ohne Diff.
+- **server-gates:** gegen denselben Service die Server-Abdeckung (`make cover-server`, `make condcov-server`) und MC/DC
+  der Server-Pakete (`make mcdc-server`, 100 %).
 - **ssh-interop:** `scripts/interop-ssh.sh` gegen das OpenSSH und Git des Runners, als root über `sudo`.
 - **lint:** golangci-lint (Version in der Action, Konfiguration `.golangci.yml`) über das Root-Modul. Renovate
   kennt die Version im `with: version:` der Action nicht; sie wird von Hand angehoben (das Release-Binary muss mit
@@ -70,9 +85,19 @@ alle Modelle prüfen; jedes Modell hat 15 Minuten, der Job 60.
 
 ### nightly.yml
 
-Mutationstests aller strengen Pakete mit mutonce (`make mutonce`, Gesamtwert ≥ 90 %) als Artefakt, langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je
-Target) und der Differenztest von `core/cbor` gegen Python cbor2 (hash-gepinnt). Läuft nur auf dem Default-Branch;
-in Forks sind Zeitpläne standardmäßig aus.
+- **advisories** (jede Nacht): `make vuln` und `npm audit --audit-level=moderate` aller Lockfiles (`ui`, `share`,
+  `extension`, `extension/e2e`). Das ist der Teil, dessen Ergebnis sich ohne Code-Änderung ändert.
+- **changed:** Der Rest läuft nur, wenn `main` seit dem letzten erfolgreichen Nachtlauf weitergegangen ist; auf
+  demselben Code brächte der Mutationstest dasselbe Ergebnis. Sonntags (03:47 UTC) und von Hand läuft immer alles.
+- **full-ci:** ruft `ci.yml` auf (`workflow_call`), also jeden Job einschließlich Android und `extension-e2e`.
+- **mutation:** Mutationstests aller strengen Pakete mit mutonce (`make mutonce`, Gesamtwert ≥ 90 %) als Artefakt.
+- **fuzz-packages, fuzz:** langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je Target). Der erzeugte
+  Korpus (`$GOCACHE/fuzz`) liegt im GitHub-Cache und wird in der nächsten Nacht wieder geladen, damit die Suche
+  weitergeht statt beim eingecheckten Korpus neu zu beginnen; gespeichert wird nur nach einem grünen Job. Ein
+  manipulierter Korpus könnte nur das Fuzzing verschlechtern, er erreicht keinen Build und keinen Release.
+- **cbordiff:** der Differenztest von `core/cbor` gegen Python cbor2 (hash-gepinnt).
+
+Läuft nur auf dem Default-Branch; in Forks sind Zeitpläne standardmäßig aus.
 
 ### tuf.yml
 
@@ -83,8 +108,9 @@ Zeremonie schlägt er ohne `TUF_ONLINE_KEY` fehl; das ist Absicht (sonst liefe d
 
 ### release.yml
 
-Siehe [release.md](release.md) „Einen Release schneiden“: `gate` verlangt einen grünen `ci`-Lauf (Push) für genau
-den getaggten Commit auf dem Default-Branch, dann Binaries, Extension, die Link-Seiten (`share`: reproduzierbarer
+Siehe [release.md](release.md) „Einen Release schneiden“: `gate` verlangt für genau den getaggten Commit auf dem
+Default-Branch einen grünen `ci`-Lauf (Push) und einen vollen Lauf aller Jobs (`ci` von Hand gestartet oder ein
+grüner `nightly`-Lauf), dann Binaries, Extension, die Link-Seiten (`share`: reproduzierbarer
 Build, muss `share/SHA256SUMS` ergeben; das Image baut sie ein zweites Mal und trägt sie unter
 `/usr/share/symbolon/share`, OI-52), Image (nur per Digest), SBOMs, cosign, Provenance und ein Draft-Release, dessen
 Notes mit den Hashes der Link-Seiten beginnen. `publish` wartet im Environment `release` auf die Freigabe und **scheitert, solange
@@ -121,6 +147,19 @@ brauchen keine Secrets.
    stellen und mit dem Repository verknüpfen (das Label `org.opencontainers.image.source` setzt der Workflow).
 8. **Renovate** (`renovate.json`) als GitHub-App installieren, damit Pins und Digests aktuell bleiben.
 
+## Laufzeit
+
+Gemessen am 9. Dezember 2026 lokal auf 4 Kernen (`taskset`), mit leerem Build-Cache je Schritt wie in einem frischen
+Job und `TMPDIR` im RAM: Build und vet 35 s, alle Tests 2,9 min, alle Tests unter `-race` 14,2 min (davon
+`cmd/symbolon` 13,6 min, daher die vier Shards), `make mcdc` 0,7 min, `make mcdc-rest` 2,3 min, `make cover` 2,2 min,
+`make condcov` 7,6 min, `make mcdc-server` 1 min, `make cover-server` 1,2 min, `make condcov-server` 4 min. Mit
+`TMPDIR` auf der verschlüsselten btrfs-Platte brauchten die Tests 17 min statt 2,9 und `make condcov` lief in das
+10-Minuten-Limit von `cmd/symbolon`. Allein `TestOrgFaults` brauchte unter `-race` 5,2 min, weil seine fünf Sweeps nacheinander auf
+den Resten der vorigen liefen; aufgeteilt in fünf Tests (`TestOrgFaults*`) sind es zusammen 17 s. Danach die vier
+Shards von `race-cli` je 1,5–3,6 min einschließlich Kompilieren, `make mcdc-rest` 1,5 min und `make condcov-heavy`
+1,9 min (auf 8 Kernen), `make condcov-light` 6,2 min. Die Jobs von `ci.yml` sollten damit je unter 10 Minuten
+bleiben; jeder hat ein Limit von 20 Minuten.
+
 ## Der erste Lauf
 
 Lokal geprüft (Branch `ci-bereit`, 2026-11-25): actionlint 1.7.12 mit shellcheck 0.11.0, zizmor 1.32.0, squawk
@@ -129,8 +168,7 @@ Lokal geprüft (Branch `ci-bereit`, 2026-11-25): actionlint 1.7.12 mit shellchec
 statt 30 s je Target), `server-db` (Postgres 18 mit demselben Digest), `ui`, `share`, `extension` (Node 24.22.2
 im Container), `desktop-linux` und `desktop-cross` in einer sauberen Kopie aller versionierten Dateien mit leerem
 Build-Cache, `make verify-reproducible` und der Image-Build von `server-checks` mit Podman (Binaries des Images
-byte-gleich mit `scripts/build-release.sh`). Gemessen unter Last: `cmd/symbolon` braucht unter `-race` gut 8 min,
-der go-Job ohne das lange Fuzzing etwa 45 min.
+byte-gleich mit `scripts/build-release.sh`). Laufzeiten der Jobs: Abschnitt „Laufzeit“.
 
 Lokale Stolperfalle, kein CI-Problem: Die D-Bus-Tests des Desktop-Moduls legen den Bus-Socket unter `TMPDIR` an;
 ein langer `TMPDIR` überschreitet die 108 Zeichen eines Unix-Socket-Pfads, dann endet `dbus-daemon` sofort und

@@ -128,6 +128,10 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
 - **Sperren**: nach 5 Minuten ohne Bedienung, bei Bildschirmsperre und vor dem Ruhezustand (logind über den
   System-Bus), mit Strg+L oder beim Beenden. Die App verwirft dann Schlüssel und alle entschlüsselten Einträge und leert
   die Zwischenablage, falls sie noch einen kopierten Wert enthält.
+- **Zwischenablage**: Kopierte Werte tragen den Hinweis für Passwortmanager (`x-kde-passwordManagerHint`), damit
+  Zwischenablage-Verläufe wie Klipper, CopyQ, GPaste oder cliphist sie nicht aufzeichnen. Sie landen nur in der
+  normalen Zwischenablage, nicht in der Auswahl für die mittlere Maustaste. Ein Verlauf, der den Hinweis nicht kennt,
+  speichert sie trotzdem; dort hilft nur, die App in seinen Einstellungen auszunehmen.
 - **Wichtig:** Im Dialog des Schlüsselbunds **nicht** „automatisch entsperren, wenn ich angemeldet bin“ wählen und der
   Sammlung kein leeres Passwort geben. Sonst gibt es keine Anwesenheitsprüfung mehr (KS-7).
 - **Mit Sicherheitsschlüssel entsperren** (spec/07 KS-9…KS-11, AP 2.3): unter Einstellungen → Sicherheitsschlüssel
@@ -475,6 +479,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
    (Passwort-Dialog des Schlüsselbunds).
 2. Kopplung mit `symbolon pair --accept`; Einträge erscheinen; Sync-Status „Synchronisiert …“.
 3. Passwort kopieren, nach 30 s ist die Zwischenablage leer; zwischendurch etwas anderes kopieren: bleibt erhalten.
+   Ein Zwischenablage-Verlauf (Klipper, CopyQ) zeigt das kopierte Passwort nicht; mittlere Maustaste fügt es nicht ein.
 4. Bildschirm sperren (`loginctl lock-session`): App ist gesperrt. Entsperren fragt den Schlüsselbund; Abbrechen
    lässt die App gesperrt.
 5. `seahorse`: Sammlung „Symbolon“ ist nach dem Entsperren der App wieder gesperrt.

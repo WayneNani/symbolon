@@ -36,7 +36,12 @@ func (r *runtimeShell) context() context.Context {
 	return r.ctx
 }
 
-func (r *runtimeShell) SetText(text string) error { return runtime.ClipboardSetText(r.context(), text) }
+// SetText marks the value as a secret for clipboard managers and leaves the PRIMARY selection alone
+// (clipboard_linux.c, spec/07 KS-5); Wails's ClipboardSetText would write both without a hint.
+func (r *runtimeShell) SetText(text string) error {
+	setSecretText(text)
+	return nil
+}
 
 func (r *runtimeShell) GetText() (string, error) { return runtime.ClipboardGetText(r.context()) }
 

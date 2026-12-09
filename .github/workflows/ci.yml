@@ -436,8 +436,11 @@ jobs:
           rm -rf ../desktop/frontend/dist/assets
           cp -r dist-desktop/assets ../desktop/frontend/dist/
           cp dist-desktop/desktop.html ../desktop/frontend/dist/index.html
+      # Under Xvfb: the clipboard test needs a display and fails instead of skipping without one.
       - name: Vet and test the desktop module
-        run: make desktop-check
+        env:
+          SYMBOLON_REQUIRE_DISPLAY: "1"
+        run: xvfb-run -a make desktop-check
       - name: Condition coverage of the desktop module (gobco, 95 %)
         run: make desktop-condcov
       - name: Build

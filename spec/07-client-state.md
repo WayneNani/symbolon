@@ -231,7 +231,11 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
   after an idle time without a call from the UI (default 5 minutes), when the session is locked or the system
   prepares to sleep (logind `Lock`, `LockedHint`, `PrepareForSleep`), or on the user's request. Unlocking repeats
   KS-2. Values copied to the
-  clipboard are cleared after 30 s or at the lock, but only while the clipboard still holds them.
+  clipboard are cleared after 30 s or at the lock, but only while the clipboard still holds them. A copied value is
+  marked as a secret for clipboard managers and histories (Linux: the extra target `x-kde-passwordManagerHint` with
+  the value `secret`, honoured by Klipper, CopyQ, GPaste, cliphist and others), goes to CLIPBOARD only (never to the
+  PRIMARY selection, which a middle click pastes) and is never handed to a clipboard manager for storing. A manager
+  that ignores the hint can still record it; the 30 s clearing does not reach such a copy.
 - KS-6 (fallback): a 0600 file next to the device record, as in the CLI, only if the user explicitly selects it
   (`SYMBOLON_KEY_STORE=file`). The app never falls back on its own: without a Secret Service and without that
   setting it refuses setup. Such a device registers `"software"` as well, and the app shows that the key is in a

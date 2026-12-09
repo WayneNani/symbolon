@@ -59,7 +59,8 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
 - **extension-e2e:** `make extension-e2e` (Podman des Runners, ohne Container-Grenzen): Erweiterung, Host und App
   im gepinnten Playwright-Image ohne Netz (docs/extension.md „Ende-zu-Ende-Test“); danach `npm audit signatures`
   für `extension/e2e`.
-- **desktop-linux:** UI-Bundle bauen und einbetten, `make desktop-check` (mit privatem `dbus-daemon`),
+- **desktop-linux:** UI-Bundle bauen und einbetten, `make desktop-check` unter Xvfb (mit privatem `dbus-daemon`; der
+  Test der Zwischenablage verlangt ein Display),
   `make desktop-condcov`, Build mit WebKitGTK 4.1, Rauchtest unter Xvfb.
 - **android:** baut das Image `tools/android/Containerfile` (Podman des Runners), bindet den Kern (gomobile), Unit-
   Tests, Android Lint und APKs; lädt die Test-APKs als Artefakt `android-test-apks` hoch.

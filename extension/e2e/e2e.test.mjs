@@ -247,7 +247,7 @@ test('extension, host and app in Chromium', async (t) => {
 
     await t.test('a sandboxed document of the same site gets nothing', async () => {
       await page.goto(`${origin}/sandboxed`);
-      assert.equal(await page.evaluate(() => self.origin), 'null');
+      assert.equal(await page.evaluate(() => globalThis.origin), 'null');
       const popup = await openPopup();
       assert.equal(await popup.locator('.tag').textContent(), 'entsperrt');
       assert.equal(await popup.locator('li.row').count(), 1); // the tab's URL names the site

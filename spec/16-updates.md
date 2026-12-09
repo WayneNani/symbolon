@@ -37,6 +37,13 @@ Not goals: protection against the owner's decision (a malicious release signed b
 00 G-limits), and confidentiality of the fact that a client checks for updates (the mirror sees the request; the
 check sends no identifier).
 
+Accepted risk (owner decision 2026-12-09, OI-274): one YubiKey that holds both a targets and a release credential,
+together with the online key, is enough to ship a client binary. A thief of such a key who also controls the CI
+(environment `tuf-online`) signs `SHA256SUMS` and a targets entry for it, and snapshot and timestamp with the online
+key; clients install it after the user's yes (U6). The PIN and the touch (`verify-required`) only slow the thief down.
+U1 therefore holds only against a compromise of the CI or a mirror alone, not of the CI plus one owner key. Ways out:
+targets and release credentials on separate YubiKeys kept apart, or a release threshold of 2 (OI-163).
+
 ## 2. Roles and keys
 
 | Role | Keys | Threshold | Where | Signs | Lifetime (expires) |
@@ -61,6 +68,8 @@ check sends no identifier).
 - The root and targets credentials MAY be on the same YubiKeys as the release credentials but MUST be separate
   FIDO2 credentials (`-O application=ssh:symbolon-tuf-root`, `…-targets`); all are generated with
   `ssh-keygen -t ed25519-sk -O verify-required` so that every signature needs the PIN and a touch.
+  On the same YubiKey, the targets and the release credential together suffice for a client update (accepted risk
+  of §1, OI-274).
 
 ## 3. Metadata format
 

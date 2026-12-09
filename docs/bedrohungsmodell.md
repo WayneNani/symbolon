@@ -156,6 +156,7 @@ Ein lokaler Angreifer kann außerdem lokale Zustandsdateien zurückdrehen (CS-5)
 | Gefahr | Gegenmaßnahme | Beleg |
 |---|---|---|
 | Ein kompromittiertes CI oder GitHub-Konto liefert eine Version aus | Clients installieren nur, was die **Offline-Schlüssel** des Owners freigegeben haben (TUF, Root 2 von 3, Release-Signatur auf FIDO2-Keys); die CI hält nur den Online-Schlüssel | [spec/16](../spec/16-updates.md) U1; `TestRule_UP_UpdateMirror` |
+| Ein Angreifer hat **einen YubiKey des Owners und die CI** | **Nicht abgedeckt** (bewusst akzeptiert): Liegen targets- und Release-Schlüssel auf demselben Key, reicht das für ein Client-Update; PIN und Berührung bremsen nur. Abhilfe später: getrennte YubiKeys oder Release-Schwelle 2 | [spec/16](../spec/16-updates.md) §1, OI-274, OI-163 |
 | Ein Mirror zeigt alte Metadaten oder eine alte Version | Abgelehnt (Rollback, eingefrorene Metadaten nach 1 Tag erkannt) | spec/16 U2, U3 |
 | Ein Binary entspricht nicht dem Quellcode | Reproduzierbare Builds; der Owner baut vor der Signatur nach und vergleicht byte-genau | [release.md](release.md), `scripts/release-verify.sh` |
 | Eine Abhängigkeit ist bösartig | Wenige Abhängigkeiten mit Allow-List (depguard), gepinnte Versionen, `govulncheck`, gitleaks, zizmor | [engineering.md](engineering.md), [ci.md](ci.md) |

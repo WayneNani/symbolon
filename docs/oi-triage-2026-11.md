@@ -114,3 +114,7 @@ Selbst-Herabstufung und Rotation) und OI-273 (Import eigener Exporte über den G
 Vor dem Audit offen sind damit nur noch OI-6 (braucht die Langfassung von eprint 2026/058) und OI-12 (Domain
 registrieren, Aufgabe des Owners). Offene Zeilen: 104, davon `5.1 audit` 2, `1.0` 10, `after 1.0` 87,
 `owner decision` 5 (Stand 7. Dezember 2026).
+
+Nachtrag 9. Dezember 2026 (Sicherheitsreview): neu OI-274, ein gestohlener YubiKey mit targets- und
+Release-Schlüssel plus die CI reicht für ein Client-Update; der Owner nimmt das vorerst als Risiko hin (`after 1.0`).
+Offene Zeilen damit: 105, davon `after 1.0` 88.

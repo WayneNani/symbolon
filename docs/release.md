@@ -171,6 +171,11 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
   zurück und signiert snapshot und timestamp weiter; die Clients bleiben bis zum Ablauf ihrer targets auf dem
   alten Stand und warnen ab 45 Tagen Restlaufzeit (UP-15). Darum zuerst den Mirror (Pages, Domain)
   zurückgewinnen und den Vorfall veröffentlichen.
+- **Ein gestohlener YubiKey plus kompromittierte CI** ist nicht abgedeckt (bewusst akzeptiert, OI-274): Liegen
+  targets- und Release-Schlüssel auf demselben Key, reicht er zusammen mit dem Online-Schlüssel für ein
+  Client-Update. PIN und Berührung bremsen den Dieb nur. Darum: Keys getrennt vom Rechner aufbewahren, einen
+  verlorenen Key sofort per Root-Rotation entfernen (oben) und das Secret `TUF_ONLINE_KEY` ersetzen. Abhilfe später:
+  targets und Release auf getrennte YubiKeys oder Release-Schwelle 2 (OI-163).
 - **Ein bösartiger Release** (vom Owner signiert) ist nicht abgedeckt; dagegen helfen nur Reproduzierbarkeit und
   unabhängige Prüfer (`betrieb.md` „Release prüfen“).
 

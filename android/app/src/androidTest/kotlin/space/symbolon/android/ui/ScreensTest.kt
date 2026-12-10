@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -161,10 +164,15 @@ class ScreensTest {
         compose.onNodeWithText("Meldungen öffnen").assertIsDisplayed()
         compose.onNodeWithText("Meldungen öffnen").performClick()
         waitFor("Transparenz-Alarm")
-        // A condition has no button; the account change is acknowledged.
+        // A condition has no button; the account change is acknowledged. The list may be longer than the screen
+        // (the CI emulator showed the second card below the fold), so each card is scrolled into view first.
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Verschwindet, sobald die Ursache behoben ist."))
         compose.onNodeWithText("Verschwindet, sobald die Ursache behoben ist.").assertIsDisplayed()
         screen("08-alerts")
-        compose.onNodeWithContentDescription("„Transparenz-Alarm“ prüfen und bestätigen").performClick()
+        val review = "„Transparenz-Alarm“ prüfen und bestätigen"
+        list.performScrollToNode(hasContentDescription(review))
+        compose.onNodeWithContentDescription(review).performClick()
         waitFor("Befund")
         compose.onNodeWithText("Alarm bestätigen").assertIsNotEnabled()
         screen("09-accept")

@@ -189,12 +189,10 @@ func TestHostileVolume(t *testing.T) {
 	}
 	doc, _ := json.Marshal(map[string]any{"version": map[string]any{"major": 1}, "accounts": []any{map[string]any{
 		"items": []any{map[string]any{"title": "Huge", "scope": map[string]any{"urls": urls}, "tags": tags, "credentials": creds}}}}})
-	// A quadratic parser would need some 10^10 steps here; the limit only has to tell linear from quadratic. Under the
-	// race detector on a shared four-core CI runner the linear one took 26 s.
-	limit := 20 * time.Second
-	if raceEnabled {
-		limit = 2 * time.Minute
-	}
+	// A quadratic parser would need some 10^10 steps here; the limit only has to tell linear from quadratic. The
+	// linear one takes about 1 s, under the race detector on a shared four-core CI runner 26 s. (No build tag for the
+	// race detector: gobco reads every file of the package and would see both constants.)
+	const limit = 2 * time.Minute
 	start := time.Now()
 	r := mustParse(t, FormatCXF, doc, opts(""))
 	if time.Since(start) > limit {

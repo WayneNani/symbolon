@@ -290,10 +290,13 @@ desktop-check:
 # caches live in the named volumes symbolon-android-gradle and symbolon-android-go. android-aar binds the core
 # (package mobile) into android/app/libs/symbolon-core.aar; android-app runs the Kotlin unit tests and Android Lint
 # and builds the debug and the (unsigned, R8) release APK; android-verify rewrites the Gradle dependency
-# verification metadata after a dependency change.
+# verification metadata after a dependency change. It starts from an empty Gradle cache (a volume of its own, removed
+# afterwards): a warm cache skips metadata that a fresh resolution downloads, as the CI does, and the metadata would
+# then lack its checksums.
 ANDROID_IMAGE ?= localhost/symbolon-android:1
-ANDROID_RUN    = nice -n 10 $(PODMAN) run --rm --security-opt label=disable -v $(CURDIR):/src \
-                 -v symbolon-android-gradle:/cache/gradle -v symbolon-android-go:/cache/go $(ANDROID_IMAGE)
+ANDROID_RUN_WITH = nice -n 10 $(PODMAN) run --rm --security-opt label=disable -v $(CURDIR):/src \
+                 -v $(1):/cache/gradle -v symbolon-android-go:/cache/go $(ANDROID_IMAGE)
+ANDROID_RUN    = $(call ANDROID_RUN_WITH,symbolon-android-gradle)
 
 .PHONY: android-image android-aar android-app android-verify
 android-image:
@@ -306,7 +309,9 @@ android-app:
 	$(ANDROID_RUN) tools/android/build.sh app
 
 android-verify:
-	$(ANDROID_RUN) tools/android/build.sh verify
+	-$(PODMAN) volume rm symbolon-android-gradle-verify >/dev/null 2>&1
+	$(call ANDROID_RUN_WITH,symbolon-android-gradle-verify) tools/android/build.sh verify
+	$(PODMAN) volume rm symbolon-android-gradle-verify >/dev/null
 
 # Emulator tests (docs/android.md "Emulator-Tests", OI-87): the instrumentation tests (Compose UI with the
 # accessibility checks, FLAG_SECURE, manifest) and a smoke test of the debug APK on a headless emulator with KVM.

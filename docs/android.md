@@ -105,7 +105,9 @@ make android-emulator-test                           # Instrumentation- und Smok
   Prüfsumme der Gradle-Distribution, dann `./gradlew --no-daemon --max-workers=2 testDebugUnitTest lintDebug
   assembleDebug assembleRelease assembleDebugAndroidTest`.
 - `android-verify`: schreibt `android/gradle/verification-metadata.xml` neu (SHA-256 jedes Artefakts), nach einer
-  Änderung der Abhängigkeiten; den Diff prüfen.
+  Änderung der Abhängigkeiten; den Diff prüfen. Läuft mit leerem Gradle-Cache (eigenes Volume, danach gelöscht),
+  wie die CI: Ein gefüllter Cache lässt Metadaten aus (BOMs, `.module`-Dateien), die eine frische Auflösung lädt,
+  und die CI scheitert dann an deren fehlenden Prüfsummen.
 
 Nie eingecheckt werden `.aar`, `.apk`, `build/`, `.gradle/`, `local.properties` (`android/.gitignore`).
 

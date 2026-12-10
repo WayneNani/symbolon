@@ -72,6 +72,17 @@ function renderHost(agents: FakeAgents) {
   );
 }
 
+// shown waits for the dialog and until it can be clicked: Radix blocks pointer events on the page as the dialog
+// opens and lets them through to the dialog one render later; a click in between hits nothing (seen on a slow CI
+// runner).
+async function shown(): Promise<HTMLElement> {
+  const dialog = await screen.findByRole('dialog');
+  await waitFor(() => {
+    expect(dialog.style.pointerEvents).toBe('auto');
+  });
+  return dialog;
+}
+
 describe('AgentApprovalHost', () => {
   it('polls, shows the oldest request, passes the answer and moves on', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
@@ -83,7 +94,7 @@ describe('AgentApprovalHost', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(AGENT_POLL_MS);
     });
-    await screen.findByRole('dialog');
+    await shown();
     await user.click(button('Ablehnen'));
     expect(agents.answers).toEqual([{ id: request.id, hash: request.hash, decision: 'deny' }]);
     await waitFor(() => {
@@ -96,7 +107,8 @@ describe('AgentApprovalHost', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     const agents = new FakeAgents([request], () => false);
     renderHost(agents);
-    await screen.findByText('Forgejo token');
+    await shown();
+    screen.getByText('Forgejo token');
     agents.replace({ ...request, hash: 'ff'.repeat(32), secret: 'Deploy key', mode: 'plain', windowSeconds: 3600 });
     await user.click(button('Ablehnen'));
     expect(agents.answers).toEqual([]);
@@ -110,7 +122,7 @@ describe('AgentApprovalHost', () => {
     let locked = false;
     const agents = new FakeAgents([request], () => locked);
     renderHost(agents);
-    await screen.findByRole('dialog');
+    await shown();
     locked = true;
     await userEvent.click(button('Ablehnen'));
     expect(agents.answers).toEqual([]);
@@ -173,6 +185,6 @@ describe('AgentApprovalMount', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     unmount();
     renderWithBackend(<AgentApprovalMount />, new FakeBackend({ locked: false, agents: [request] }));
-    await screen.findByRole('dialog');
+    await shown();
   });
 });

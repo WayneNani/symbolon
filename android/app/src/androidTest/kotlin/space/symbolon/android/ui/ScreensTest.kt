@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -164,8 +165,8 @@ class ScreensTest {
         compose.onNodeWithText("Meldungen öffnen").assertIsDisplayed()
         compose.onNodeWithText("Meldungen öffnen").performClick()
         waitFor("Transparenz-Alarm")
-        // A condition has no button; the account change is acknowledged. The list may be longer than the screen
-        // (the CI emulator showed the second card below the fold), so each card is scrolled into view first.
+        // A condition has no button; the account change is acknowledged. The list is longer than the emulator's
+        // screen (720 × 1280 px at 320 dpi), so each card is scrolled into view first.
         val list = compose.onNode(hasScrollToNodeAction())
         list.performScrollToNode(hasText("Verschwindet, sobald die Ursache behoben ist."))
         compose.onNodeWithText("Verschwindet, sobald die Ursache behoben ist.").assertIsDisplayed()
@@ -174,9 +175,17 @@ class ScreensTest {
         list.performScrollToNode(hasContentDescription(review))
         compose.onNodeWithContentDescription(review).performClick()
         waitFor("Befund")
+        // This screen is longer than the emulator's 360 × 640 dp as well: the check and the button lie below the fold.
+        val accept = compose.onNode(hasScrollToNodeAction())
+        val check = "Ich kenne die Ursache und habe sie geprüft."
+        accept.performScrollToNode(hasText(check))
+        compose.waitUntilExactlyOneExists(hasText(check) and isEnabled(), TIMEOUT) // with the loaded evidence
+        accept.performScrollToNode(hasText("Alarm bestätigen"))
         compose.onNodeWithText("Alarm bestätigen").assertIsNotEnabled()
         screen("09-accept")
-        compose.onNodeWithText("Ich kenne die Ursache und habe sie geprüft.").performClick()
+        accept.performScrollToNode(hasText(check))
+        compose.onNodeWithText(check).performClick()
+        accept.performScrollToNode(hasText("Alarm bestätigen"))
         compose.onNodeWithText("Alarm bestätigen").assertIsEnabled().performClick()
         waitFor("Bestätigt; die neue Prüfung fand keinen Widerspruch.")
         compose.onNodeWithText("Meldungen öffnen").assertDoesNotExist()

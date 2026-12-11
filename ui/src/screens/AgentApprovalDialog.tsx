@@ -66,7 +66,8 @@ interface DialogProps {
 }
 
 /**
- * The question (spec/23 AG-10): the authenticated facts first (agent, secret, destination, use, window), then the
+ * The question (spec/23 AG-10): the authenticated facts first (agent, secret, destination, use, allowed requests,
+ * window), then the
  * agent's purpose, quoted and marked as unverified. "Ablehnen" comes first and has the focus; Escape and a click
  * outside deny. "Freigeben" is armed only after a moment, so a keystroke meant elsewhere never approves.
  */
@@ -103,6 +104,23 @@ export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
           <dt className="text-muted">{t('agents.mode')}</dt>
           <dd className={r.mode === 'plain' ? 'm-0 text-warn' : 'm-0'}>
             {r.mode === 'plain' ? t('agents.mode.plain') : t('agents.mode.proxy')}
+          </dd>
+          <dt className="text-muted">{t('agents.allow')}</dt>
+          <dd className="m-0 min-w-0">
+            {r.allow.length === 0 ? (
+              t('agents.allow.all')
+            ) : (
+              <ul className="m-0 list-none p-0">
+                {r.allow.map((rule) => (
+                  <li key={rule.path} className="font-mono text-xs break-all">
+                    {rule.methods.join(', ')} {rule.path}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {r.mode === 'plain' && r.allow.length > 0 ? (
+              <p className="m-0 text-xs text-warn">{t('agents.allow.advisory')}</p>
+            ) : null}
           </dd>
           <dt className="text-muted">{t('agents.window')}</dt>
           <dd className="m-0">{t('agents.window.value', { minutes: Math.max(1, Math.round(r.windowSeconds / 60)) })}</dd>

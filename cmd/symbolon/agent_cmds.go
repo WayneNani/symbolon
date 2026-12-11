@@ -57,6 +57,56 @@ type secretSpec struct {
 	hosts               []string
 	plain               bool
 	window              uint64
+	allow               []items.AgentRule // from --allow (AG-16)
+}
+
+// parseAllowSpec parses an --allow value: HANDLE=METHOD[,METHOD…]:PATH (AG-16). Methods are uppercased, sorted and
+// deduplicated; the path is a pattern of items.ValidAgentPattern.
+func parseAllowSpec(s string) (string, items.AgentRule, error) {
+	bad := usageErr("invalid --allow %q (HANDLE=METHOD[,METHOD…]:PATH, e.g. forgejo=GET,HEAD:/api/v1/repos/*/issues/**)", s)
+	handle, rest, _ := strings.Cut(s, "=")
+	if !items.ValidAgentHandle(handle) {
+		return "", items.AgentRule{}, bad
+	}
+	methods, path, found := strings.Cut(rest, ":")
+	if !found {
+		return "", items.AgentRule{}, bad
+	}
+	var r items.AgentRule
+	for m := range strings.SplitSeq(methods, ",") {
+		r.Methods = append(r.Methods, strings.ToUpper(m))
+	}
+	slices.Sort(r.Methods)
+	r.Methods = slices.Compact(r.Methods)
+	r.Path = path
+	if !items.ValidAgentRules([]items.AgentRule{r}) {
+		return "", items.AgentRule{}, bad
+	}
+	return handle, r, nil
+}
+
+// addRules attaches the --allow rules to their secrets: every handle must be one of a --secret, a path at most once
+// per handle, at most items.MaxAgentRules per secret.
+func addRules(specs []secretSpec, allows []string) error {
+	for _, a := range allows {
+		h, r, err := parseAllowSpec(a)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(specs, func(sp secretSpec) bool { return sp.handle == h })
+		if i < 0 {
+			return usageErr("--allow names handle %s, which no --secret has", h)
+		}
+		specs[i].allow = append(specs[i].allow, r)
+	}
+	for i := range specs {
+		slices.SortFunc(specs[i].allow, func(a, b items.AgentRule) int { return strings.Compare(a.Path, b.Path) })
+		if !items.ValidAgentRules(specs[i].allow) {
+			return usageErr("the --allow rules of %s name a path twice or are more than %d", specs[i].handle,
+				items.MaxAgentRules)
+		}
+	}
+	return nil
 }
 
 // parseSecretSpec parses a --secret value. Hosts are lowercased, sorted and deduplicated; the window is a duration
@@ -105,10 +155,11 @@ func parseSecretSpec(s string) (secretSpec, error) {
 // before) is compared by fingerprint, registered at the server and described by an agent record in the vault,
 // which lists the secrets it may ask for. Registering the same agent again replaces its record.
 func agentRegister(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "agent register", "--secret HANDLE=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW]… [--vault V] "+
-		"[--name NAME] [--expires 30d] [<machine name | id prefix>]")
-	var specs multi
+	fs := flags(e, "agent register", "--secret HANDLE=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW]… "+
+		"[--allow HANDLE=METHOD[,METHOD…]:PATH…] [--vault V] [--name NAME] [--expires 30d] [<machine name | id prefix>]")
+	var specs, allows multi
 	fs.Var(&specs, "secret", "a secret the agent may ask for (repeatable)")
+	fs.Var(&allows, "allow", "restrict a secret to these methods and path pattern (repeatable; default: every request)")
 	vaultName := fs.String("vault", personalArg, "vault of the record and of the secrets")
 	name := fs.String("name", "", "the agent's name as shown in approvals (default: the machine's name)")
 	expires := fs.String("expires", "", "the record expires after this time (e.g. 30d; default: never)")
@@ -129,6 +180,9 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 			return err
 		}
 		parsed = append(parsed, sp)
+	}
+	if err := addRules(parsed, allows); err != nil {
+		return err
 	}
 	var ttl uint64
 	if *expires != "" {
@@ -231,7 +285,7 @@ func (x *device) agentSecrets(v logs.ID, specs []secretSpec) ([]items.AgentSecre
 			return nil, err
 		}
 		out = append(out, items.AgentSecret{Handle: sp.handle, Item: items.ID(id), Field: sp.field, Hosts: sp.hosts,
-			Plain: sp.plain, Window: sp.window})
+			Plain: sp.plain, Window: sp.window, Allow: sp.allow})
 	}
 	slices.SortFunc(out, func(a, b items.AgentSecret) int { return strings.Compare(a.Handle, b.Handle) })
 	for i := 1; i < len(out); i++ {
@@ -358,11 +412,29 @@ func printAgentView(e *env, v sync.AgentRequestView) {
 	fmt.Fprintf(e.stdout, "  secret:      %s (%s, handle %s)\n", v.Title, field, r.Handle)
 	fmt.Fprintf(e.stdout, "  destination: %s\n", r.Host)
 	fmt.Fprintf(e.stdout, "  mode:        %s\n", mode)
+	fmt.Fprintf(e.stdout, "  allowed:     %s\n", describeRules(v.Secret.Allow, r.Mode))
 	fmt.Fprintf(e.stdout, "  window:      %s\n", time.Duration(v.Granted)*time.Second) //nolint:gosec // G115: ≤ 3600
 	fmt.Fprintf(e.stdout, "  asked at:    %s\n", unix(r.Created))
 	if r.Purpose != "" {
 		fmt.Fprintf(e.stdout, "  purpose:     %q (stated by the agent, unverified)\n", r.Purpose)
 	}
+}
+
+// describeRules describes the allow rules of a secret (AG-16) for the approval: enforced by symbolon-proxy,
+// advisory in plain mode.
+func describeRules(rules []items.AgentRule, mode string) string {
+	if len(rules) == 0 {
+		return "every request to the destination"
+	}
+	parts := make([]string, len(rules))
+	for i, r := range rules {
+		parts[i] = strings.Join(r.Methods, ",") + " " + r.Path
+	}
+	out := strings.Join(parts, "; ")
+	if mode == agent.ModePlain {
+		out += " (advisory: the agent process holds the value)"
+	}
+	return out
 }
 
 // agentDecide approves or denies one open request (AG-10, AG-11). An approval asks for a typed "yes" unless --yes.

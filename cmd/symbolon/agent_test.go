@@ -163,6 +163,14 @@ func TestAgentUsage(t *testing.T) {
 		{"flag provided but not defined", []string{"agent", "revoke", "--x"}},
 		{"flag provided but not defined", []string{"agent", "register", "--x"}},
 		{`no vault named "nope"`, []string{"agent", "register", "--vault", "nope", "--secret", "a=tok@a.org"}},
+		{"invalid --allow", []string{"agent", "register", "--secret", "a=tok@a.org", "--allow", "A=GET:/x"}},
+		{"invalid --allow", []string{"agent", "register", "--secret", "a=tok@a.org", "--allow", "a=GET/x"}},
+		{"invalid --allow", []string{"agent", "register", "--secret", "a=tok@a.org", "--allow", "a=TRACE:/x"}},
+		{"invalid --allow", []string{"agent", "register", "--secret", "a=tok@a.org", "--allow", "a=GET:x"}},
+		{"invalid --allow", []string{"agent", "register", "--secret", "a=tok@a.org", "--allow", "a=:/x"}},
+		{"which no --secret has", []string{"agent", "register", "--secret", "a=tok@a.org", "--allow", "b=GET:/x"}},
+		{"name a path twice", []string{"agent", "register", "--secret", "a=tok@a.org", "--allow", "a=GET:/x",
+			"--allow", "a=POST:/x"}},
 	} {
 		a.fail(tc.want, "", tc.args...)
 	}
@@ -264,4 +272,30 @@ func TestAgentFaults(t *testing.T) {
 		t.Parallel()
 		freshSweep(t, faultCall, base, revoke)
 	})
+}
+
+// TestAgentAllowRules: --allow restricts a secret to methods and path patterns (spec/23 AG-16); the approval shows
+// them, in plain mode marked as advisory.
+func TestAgentAllowRules(t *testing.T) {
+	t.Parallel()
+	w, a, m := agentSetup(t, "forgejo=forgejo token@api.example.org")
+	var machine logs.ID
+	for id := range w.mbundles {
+		machine = id
+	}
+	a.must("", "agent", "register", "--name", "claude-ci", "--secret", "forgejo=forgejo token@api.example.org+plain",
+		"--allow", "forgejo=post:/api/v1/repos/me/x/issues/*/comments",
+		"--allow", "forgejo=head,GET,get:/api/v1/repos/*/issues/**", shortID(machine))
+	var listed string
+	w.onSleep = func() bool {
+		listed = a.must("", "agent", "list")
+		a.must("", "agent", "approve", "--yes", requestLine.FindStringSubmatch(listed)[1])
+		return false
+	}
+	m.must("", "agent", "request", "--host", "api.example.org", "forgejo")
+	want := "allowed:     GET,HEAD /api/v1/repos/*/issues/**; POST /api/v1/repos/me/x/issues/*/comments " +
+		"(advisory: the agent process holds the value)"
+	if !strings.Contains(listed, want) {
+		t.Fatalf("list lacks %q:\n%s", want, listed)
+	}
 }

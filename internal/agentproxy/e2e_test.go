@@ -82,7 +82,8 @@ func TestEndToEnd(t *testing.T) {
 	}
 	a := w.NewAgentIn(sync.FileStore{Dir: filepath.Join(home, "machine")}, platform)
 	sec := w.Secret("forgejo token", "tok-123-not-a-secret")
-	a.Register("claude-ci", items.AgentSecret{Handle: "forgejo", Item: items.ID(sec), Hosts: []string{"example.com"}})
+	a.Register("claude-ci", items.AgentSecret{Handle: "forgejo", Item: items.ID(sec), Hosts: []string{"example.com"},
+		Allow: []items.AgentRule{{Methods: []string{"GET"}, Path: "/user"}}})
 	_, up := fakeAPI(t)
 
 	out, logbuf := &syncBuffer{}, &syncBuffer{}
@@ -162,6 +163,14 @@ func TestEndToEnd(t *testing.T) {
 	r, err := hc.Get("http://example.org/")
 	if err != nil || r.StatusCode != http.StatusForbidden {
 		t.Fatalf("other host: %v %v", r, err)
+	}
+	_ = r.Body.Close()
+	// Outside the record's allow rules (AG-16, PX-13): refused within the window without asking again.
+	del, _ := http.NewRequest("DELETE", "http://example.com/user", nil)
+	del.Header.Set("Authorization", "token "+agentproxy.Placeholder("forgejo"))
+	r, err = hc.Do(del)
+	if err != nil || r.StatusCode != http.StatusForbidden {
+		t.Fatalf("outside the rules: %v %v", r, err)
 	}
 	_ = r.Body.Close()
 	if len(w.Views()) != 0 {

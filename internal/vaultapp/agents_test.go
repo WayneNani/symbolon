@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -33,7 +34,8 @@ func (w *world) agentOf(t *testing.T) *machine.Machine {
 	kid := m.Identity().Keys().Kid()
 	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci",
 		Agent: &items.AgentRecord{ID: items.ID(m.Identity().ID()), Kid: kid[:], Secrets: []items.AgentSecret{
-			{Handle: "forgejo", Item: items.ID(sec), Field: "", Hosts: []string{"api.example.org"}}}}})
+			{Handle: "forgejo", Item: items.ID(sec), Field: "", Hosts: []string{"api.example.org"},
+				Allow: []items.AgentRule{{Methods: []string{"GET", "HEAD"}, Path: "/api/v1/repos/**"}}}}}})
 	return m
 }
 
@@ -72,6 +74,12 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 		got.Mode != "proxy" || got.WindowSeconds != items.DefaultAgentWindow || got.Purpose != "push the tag" ||
 		got.Handle != "forgejo" || got.Field != "" || got.RequestedAt == "" {
 		t.Fatalf("approval %+v", got)
+	}
+	if len(got.Allow) != 1 || got.Allow[0].Path != "/api/v1/repos/**" || len(got.Allow[0].Methods) != 2 {
+		t.Fatalf("allow %+v", got.Allow)
+	}
+	if b, _ := json.Marshal(rulesOf(nil)); string(b) != "[]" {
+		t.Fatalf("no rules encode as %s", b)
 	}
 	if h := r.Hash(); got.Hash != hex.EncodeToString(h[:]) {
 		t.Fatal("approval hash")

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -17,7 +18,7 @@ import (
 const agentSyncEvery = 30 * time.Second
 
 // AgentApproval is an open agent request this device checked, for the approval dialog (AG-10). Agent, Secret,
-// Field, Destination, Mode and WindowSeconds are authenticated by the agent record and the request's signature;
+// Field, Destination, Mode, WindowSeconds and Allow are authenticated by the agent record and the request's signature;
 // Purpose is the agent's own claim and is shown as such. Hash is the request_hash of exactly the request shown: the
 // answer passes it back, and the app decides only that request (an agent identity can seal several requests under
 // one id, and the server chooses which one it lists).
@@ -31,8 +32,16 @@ type AgentApproval struct {
 	Destination   string `json:"destination"`
 	Mode          string `json:"mode"`
 	WindowSeconds int    `json:"windowSeconds"`
-	Purpose       string `json:"purpose"`
-	RequestedAt   string `json:"requestedAt"`
+	// Allow are the secret's allow rules (AG-16); empty: every request to the destination.
+	Allow       []AgentRule `json:"allow"`
+	Purpose     string      `json:"purpose"`
+	RequestedAt string      `json:"requestedAt"`
+}
+
+// AgentRule is one allow rule of a secret (AG-16): methods and a path pattern.
+type AgentRule struct {
+	Methods []string `json:"methods"`
+	Path    string   `json:"path"`
 }
 
 // agentVaults returns the ids of the vaults the session synced.
@@ -85,7 +94,16 @@ func approvalOf(v sync.AgentRequestView) *AgentApproval {
 	h := r.Hash()
 	return &AgentApproval{ID: hex.EncodeToString(r.Request[:]), Hash: hex.EncodeToString(h[:]), Agent: v.Agent.Name, Secret: v.Title,
 		Field: v.Secret.Field, Handle: r.Handle, Destination: r.Host, Mode: r.Mode, WindowSeconds: int(v.Granted), //nolint:gosec // G115: ≤ 3600
-		Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
+		Allow: rulesOf(v.Secret.Allow), Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
+}
+
+// rulesOf converts allow rules; none is an empty list, never null.
+func rulesOf(rules []items.AgentRule) []AgentRule {
+	out := make([]AgentRule, len(rules))
+	for i, r := range rules {
+		out[i] = AgentRule{Methods: r.Methods, Path: r.Path}
+	}
+	return out
 }
 
 // answerAgent decides the request with the id and the hash the dialog showed: "approve" or "deny" (AG-10, AG-11).

@@ -27,7 +27,7 @@ im `go.mod` von CLI und Server. Das Modul `desktop/` bindet das Hauptmodul per `
 
 ## Bauen
 
-Reproduzierbar im Container (debian 13 mit `libgtk-3-dev` und `libwebkit2gtk-4.1-dev`, Go 1.27.4 und Node 24.22.2
+Reproduzierbar im Container (debian 13 mit `libgtk-3-dev` und `libwebkit2gtk-4.1-dev`, Go 1.27.5 und Node 24.22.2
 mit SHA-256 festgenagelt):
 
 ```sh

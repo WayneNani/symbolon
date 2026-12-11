@@ -8,8 +8,8 @@
 # debian:13 (trixie), multi-arch index digest (as tools/desktop/Containerfile)
 FROM docker.io/library/debian:13@sha256:0d01188e8dd0ac63bf155900fad49279131a876a1ea7fac917c62e87ccb2732d
 
-ARG GO_VERSION=1.27.4
-ARG GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+ARG GO_VERSION=1.27.5
+ARG GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 # golang.org/x/mobile: the same version as android/gobind/go.mod (build.sh checks it); go install verifies it
 # against the checksum database.
 ARG GOMOBILE_VERSION=v0.0.0-20261011034528-197770444867

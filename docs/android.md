@@ -82,7 +82,7 @@ damit für Android ausgeräumt, für iOS bleibt die Messung in der Erweiterung o
 
 ## Bauen
 
-Alles läuft im Container aus `tools/android/Containerfile` (debian 13, OpenJDK 21 aus Debian, Go 1.27.4 mit SHA-256,
+Alles läuft im Container aus `tools/android/Containerfile` (debian 13, OpenJDK 21 aus Debian, Go 1.27.5 mit SHA-256,
 gomobile über `go install …@<version>` gegen die Prüfsummen-Datenbank, Android-Kommandozeilenwerkzeuge 23.0 mit
 SHA-256, `sdkmanager` mit festen Paketversionen: `platforms;android-37.0`, `build-tools;37.0.0`,
 `ndk;29.0.14206865`). Das Image enthält nur Werkzeuge; die Quellen werden eingehängt, die Caches von Gradle und Go

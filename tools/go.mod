@@ -1,6 +1,6 @@
 module github.com/WayneNani/symbolon/tools
 
-go 1.27.4
+go 1.27.5
 
 tool (
 	github.com/WayneNani/mutonce/cmd/mutonce

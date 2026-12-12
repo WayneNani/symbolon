@@ -7,15 +7,16 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/sshagent"
 	"github.com/WayneNani/symbolon/internal/agentsock/sysdep"
 )
 
-// Listener accepts connections of the own user only.
+// Listener accepts connections of the own user only, or of the users ListenShared names.
 type Listener struct {
-	ln  *net.UnixListener
-	uid int
+	ln   *net.UnixListener
+	uids []int
 	// Rejected is called for every connection of another user before it is closed (nil: ignored).
 	Rejected func(sshagent.Peer)
 }
@@ -25,11 +26,24 @@ type Listener struct {
 // the socket gets mode 0600. The process umask is not changed (it is process-wide and would affect every other
 // goroutine); until the chmod, the 0700 directory keeps other users out.
 func Listen(path string) (*Listener, error) {
-	return listen(path, os.Getuid())
+	return listen(path, os.Getuid(), nil)
 }
 
-func listen(path string, uid int) (*Listener, error) {
-	if err := privateDir(filepath.Dir(path), uid); err != nil {
+// ListenShared creates a socket that the own user and the users uids may use (SA-27, spec/23 PX-18: the SSH agent
+// of symbolon-proxy for an agent sandbox under another user). Without uids it is Listen. Otherwise the directory is
+// created with mode 0711 and must be a directory of this user that neither group nor others may write (not a
+// symlink); the socket gets mode 0666, and Accept closes every connection whose peer UID (SO_PEERCRED,
+// getpeereid) is not the own one or one of uids.
+func ListenShared(path string, uids []int) (*Listener, error) {
+	return listen(path, os.Getuid(), uids)
+}
+
+func listen(path string, uid int, others []int) (*Listener, error) {
+	dir, mode := privateDir, os.FileMode(0o600)
+	if len(others) != 0 {
+		dir, mode = sharedDir, 0o666
+	}
+	if err := dir(filepath.Dir(path), uid); err != nil {
 		return nil, err
 	}
 	if err := removeStale(path); err != nil {
@@ -40,11 +54,28 @@ func listen(path string, uid int) (*Listener, error) {
 		return nil, err
 	}
 	ln.SetUnlinkOnClose(true)
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := os.Chmod(path, mode); err != nil {
 		_ = ln.Close()
 		return nil, err
 	}
-	return &Listener{ln: ln, uid: uid}, nil
+	return &Listener{ln: ln, uids: append([]int{uid}, others...)}, nil
+}
+
+// sharedDir creates dir (mode 0711) if needed and checks that it is a directory of uid that neither group nor others
+// may write.
+func sharedDir(dir string, uid int) error {
+	_ = os.MkdirAll(dir, 0o711) // a failure shows in the Lstat below
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("%w: %s is not a directory", ErrUnsafe, dir)
+	}
+	if fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%w: %s has mode %o, writable by group or others", ErrUnsafe, dir, fi.Mode().Perm())
+	}
+	return ownedBy(fi, uid, dir)
 }
 
 // privateDir creates dir (mode 0700) if needed and checks that it is a directory of uid with mode 0700.
@@ -97,8 +128,8 @@ func removeStale(path string) error {
 	return os.Remove(path)
 }
 
-// Accept returns the next connection of the own user and its peer. Connections of other users are closed without
-// an answer (SO_PEERCRED, getpeereid).
+// Accept returns the next connection of the own user (or of a user ListenShared names) and its peer. Connections of
+// other users are closed without an answer (SO_PEERCRED, getpeereid).
 func (l *Listener) Accept() (*net.UnixConn, sshagent.Peer, error) {
 	for {
 		c, err := l.ln.AcceptUnix()
@@ -107,7 +138,7 @@ func (l *Listener) Accept() (*net.UnixConn, sshagent.Peer, error) {
 		}
 		p, err := peerOf(c)
 		if err == nil {
-			if p.UID == l.uid {
+			if slices.Contains(l.uids, p.UID) {
 				return c, p, nil
 			}
 			l.reject(p)

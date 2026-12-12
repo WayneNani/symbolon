@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -237,6 +238,10 @@ func TestMainFailures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dirAsFile, "x"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	sock := filepath.Join(shortDir(t), "p", "ssh.sock")
+	sshArgs := func(extra ...string) []string {
+		return slices.Concat(base, []string{"--ssh", "web@web-01.example.org"}, extra)
+	}
 	for name, tc := range map[string]struct {
 		args []string
 		env  agentproxy.Env
@@ -259,6 +264,14 @@ func TestMainFailures(t *testing.T) {
 		"no token file":   {[]string{"--home", home, "--secret", "a@a.org"}, env(nil, nil), 1},
 		"token dir":       {append(base, "--token-file", "/nonexistent/http_proxy"), listening(), 1},
 		"token over dir":  {append(base, "--token-file", dirAsFile), listening(), 1},
+		"bad ssh":         {append(base, "--ssh", "web", "--ssh-socket", sock), env(nil, nil), 1},
+		"ssh no socket":   {append(base, "--ssh", "web@web-01.example.org"), env(nil, nil), 1},
+		"socket no ssh":   {append(base, "--ssh-socket", sock), env(nil, nil), 1},
+		"uid no socket":   {append(base, "--ssh-uid", "1000"), env(nil, nil), 1},
+		"bad uid":         {append(base, "--ssh-uid", "x"), env(nil, nil), 1},
+		"ssh listen":      {sshArgs("--ssh-socket", filepath.Join(dirAsFile, "x", "s.sock")), listening(), 1},
+		"ssh token dir":   {sshArgs("--ssh-socket", sock, "--token-file", "/nonexistent/http_proxy"), listening(), 1},
+		"ssh":             {sshArgs("--ssh-socket", sock, "--ssh-uid", "65534"), listening(), -1},
 	} {
 		ctx := w.Ctx
 		if tc.code < 0 { // starts and stops at once: the context is over
@@ -274,4 +287,15 @@ func TestMainFailures(t *testing.T) {
 
 func pemOf(c *x509.Certificate) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})
+}
+
+// shortDir returns a fresh directory with a short path (sockaddr_un limit).
+func shortDir(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp("", "px")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(d) })
+	return d
 }

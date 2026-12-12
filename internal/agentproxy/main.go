@@ -15,14 +15,17 @@ import (
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/core/sshagent"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/agentclient"
+	"github.com/WayneNani/symbolon/internal/agentsock"
 )
 
 // Env is what Main needs from the process; tests inject everything.
@@ -45,18 +48,51 @@ type Env struct {
 }
 
 const usage = `symbolon-proxy --home DIR --token-file FILE --secret HANDLE@HOST[,HOST…][/HEADER[,HEADER…]]…
+               [--ssh HANDLE@HOST[,HOST…]… --ssh-socket PATH [--ssh-uid UID…]]
                [--listen 127.0.0.1:8411] [--window 5m] [--timeout 2m] [--purpose TEXT] [--server-ca FILE]
+               [--broker URL [--broker-ca FILE]]
 
 The agent identity is a machine created by 'SYMBOLON_HOME=DIR symbolon machine init' and registered with
 'symbolon agent register' on a device of the owner (docs/agents.md). The proxy writes the http_proxy setting for the
 agent's sandbox, which holds the proxy token, to FILE (mode 0600, replaced at every start, removed at exit) and
-prints the placeholders; it never prints or logs the token or a value.`
+prints the placeholders; it never prints or logs the token or a value. With --ssh the agent asks for an SSH
+certificate with POST http://ssh.symbolon.invalid/v1/ssh?handle=H&host=X through the proxy and then uses the proxy's
+SSH agent at --ssh-socket (SSH_AUTH_SOCK); the key never leaves the proxy.`
 
 // multi is a repeatable string flag.
 type multi []string
 
 func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
+
+// ParseSSH parses one --ssh: HANDLE@HOST[,HOST…] (PX-14); hosts are lowercased.
+func ParseSSH(s string) (SSHSecret, error) {
+	handle, hosts, ok := strings.Cut(s, "@")
+	if !ok {
+		return SSHSecret{}, ErrConfig
+	}
+	sec := SSHSecret{Handle: handle}
+	for h := range strings.SplitSeq(hosts, ",") {
+		sec.Hosts = append(sec.Hosts, strings.ToLower(h))
+	}
+	return sec, checkSSH(sec)
+}
+
+// uids is a repeatable flag of user ids.
+type uids []int
+
+func (u *uids) String() string { return fmt.Sprint([]int(*u)) }
+func (u *uids) Set(v string) error {
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return err
+	}
+	if n < 0 {
+		return ErrConfig
+	}
+	*u = append(*u, n)
+	return nil
+}
 
 // ParseSecret parses one --secret: HANDLE@HOST[,HOST…][/HEADER[,HEADER…]] (PX-1); hosts are lowercased.
 func ParseSecret(s string) (Secret, error) {
@@ -95,8 +131,12 @@ func run(ctx context.Context, args []string, env Env) error {
 	fs := flag.NewFlagSet("symbolon-proxy", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	fs.Usage = func() { fmt.Fprintln(env.Stderr, usage) }
-	var secrets multi
+	var secrets, sshSecrets multi
+	var sshUIDs uids
 	fs.Var(&secrets, "secret", "a secret the proxy may ask for (repeatable)")
+	fs.Var(&sshSecrets, "ssh", "an SSH secret (broker role ssh) the proxy may ask for: HANDLE@HOST[,HOST…] (repeatable)")
+	fs.Var(&sshUIDs, "ssh-uid", "a further user id that may use the SSH agent socket (repeatable)")
+	sshSocket := fs.String("ssh-socket", "", "path of the SSH agent socket (required with --ssh)")
 	home := fs.String("home", env.Getenv("SYMBOLON_HOME"), "data directory with the agent identity")
 	listen := fs.String("listen", "127.0.0.1:8411", "loopback address of the proxy")
 	window := fs.Duration("window", DefaultWindow, "window to ask for per approval (1s…1h)")
@@ -115,13 +155,26 @@ func run(ctx context.Context, args []string, env Env) error {
 	if *tokenFile == "" {
 		return fmt.Errorf("%w: --token-file is required (the token never goes to stdout or a log, PX-2)", ErrConfig)
 	}
-	cfg := Config{Window: *window, Timeout: *timeout, Purpose: *purpose, Token: newToken()}
+	cfg := Config{Window: *window, Timeout: *timeout, Purpose: *purpose, Token: newToken(), SSHSocket: *sshSocket}
 	for _, s := range secrets {
 		sec, err := ParseSecret(s)
 		if err != nil {
 			return fmt.Errorf("%w: --secret %q", ErrConfig, s)
 		}
 		cfg.Secrets = append(cfg.Secrets, sec)
+	}
+	for _, s := range sshSecrets {
+		sec, err := ParseSSH(s)
+		if err != nil {
+			return fmt.Errorf("%w: --ssh %q", ErrConfig, s)
+		}
+		cfg.SSH = append(cfg.SSH, sec)
+	}
+	if (len(cfg.SSH) == 0) != (*sshSocket == "") {
+		return fmt.Errorf("%w: --ssh and --ssh-socket go together", ErrConfig)
+	}
+	if len(sshUIDs) != 0 && *sshSocket == "" {
+		return fmt.Errorf("%w: --ssh-uid needs --ssh-socket", ErrConfig)
 	}
 	roots, err := loadRoots(*serverCA)
 	if err != nil {
@@ -149,9 +202,8 @@ func run(ctx context.Context, args []string, env Env) error {
 		}
 		asker.WithBroker(bc)
 	}
-	cfg.Ask = func(ctx context.Context, p agent.Params, timeout time.Duration) (*agent.Decision, error) {
-		_, d, err := asker.Ask(ctx, t, p, timeout)
-		return d, err
+	cfg.Ask = func(ctx context.Context, p agent.Params, timeout time.Duration) (*agent.Request, *agent.Decision, error) {
+		return asker.Ask(ctx, t, p, timeout)
 	}
 	logger := slog.New(slog.NewJSONHandler(env.Stderr, nil))
 	cfg.Logger = logger
@@ -168,8 +220,17 @@ func run(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return err
 	}
+	var sl *agentsock.Listener
+	if *sshSocket != "" {
+		if sl, err = agentsock.ListenShared(*sshSocket, sshUIDs); err != nil {
+			_ = l.Close()
+			return err
+		}
+		sl.Rejected = func(peer sshagent.Peer) { logger.Info("ssh peer refused", "uid", peer.UID) }
+	}
 	if err := writeTokenFile(*tokenFile, "http_proxy=http://agent:"+cfg.Token+"@"+l.Addr().String()+"\n"); err != nil {
 		_ = l.Close()
+		closeSSH(sl)
 		return err
 	}
 	defer func() { _ = os.Remove(*tokenFile) }()
@@ -178,11 +239,37 @@ func run(ctx context.Context, args []string, env Env) error {
 		fmt.Fprintf(env.Stdout, "placeholder %s=%s (hosts %s, headers %s)\n", s.Handle, Placeholder(s.Handle),
 			strings.Join(s.Hosts, ","), strings.Join(s.Headers, ","))
 	}
-	logger.Info("symbolon-proxy started", "agent", m.Identity().ID().String()[:8], "secrets", len(cfg.Secrets))
+	for _, s := range cfg.SSH {
+		fmt.Fprintf(env.Stdout, "ssh %s: POST http://%s%s?handle=%s&host=HOST (hosts %s), SSH_AUTH_SOCK=%s\n", s.Handle,
+			SSHHost, SSHPath, s.Handle, strings.Join(s.Hosts, ","), *sshSocket)
+	}
+	logger.Info("symbolon-proxy started", "agent", m.Identity().ID().String()[:8], "secrets", len(cfg.Secrets),
+		"ssh", len(cfg.SSH))
 	if env.Started != nil {
 		env.Started(l.Addr().String())
 	}
-	return Serve(ctx, l, p, logger)
+	if sl == nil {
+		return Serve(ctx, l, p, logger)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		agentsock.Serve(ctx, sl, func(ctx context.Context, c *net.UnixConn, peer sshagent.Peer) {
+			_ = p.SSHAgent().Serve(ctx, c, peer)
+		})
+	}()
+	err = Serve(ctx, l, p, logger)
+	cancel()
+	<-done
+	return err
+}
+
+// closeSSH closes the SSH agent's listener, if any.
+func closeSSH(l *agentsock.Listener) {
+	if l != nil {
+		_ = l.Close()
+	}
 }
 
 // writeTokenFile replaces file with content, mode 0600 from its creation: a new file in the same directory, renamed

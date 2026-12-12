@@ -308,6 +308,16 @@ func CheckSSHPublicKey(blob []byte) error {
 	return err
 }
 
+// SSHPublicKeyType returns the type of an allowed public key blob (ssh-ed25519, ecdsa-sha2-nistp256/384/521, ssh-rsa;
+// no certificate).
+func SSHPublicKeyType(blob []byte) (string, error) {
+	pub, err := parseSSHPublic(blob)
+	if err != nil {
+		return "", err
+	}
+	return pub.Type(), nil
+}
+
 // SSHFingerprint returns the SHA256 fingerprint ("SHA256:…", as ssh-keygen -l) of an allowed public key blob.
 func SSHFingerprint(blob []byte) (string, error) {
 	pub, err := parseSSHPublic(blob)

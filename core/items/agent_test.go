@@ -298,6 +298,10 @@ func TestAgentBroker(t *testing.T) { // AG-17
 		{"bad role", func(s *AgentSecret) { s.Broker.Role = "Forgejo" }, false},
 		{"item", func(s *AgentSecret) { s.Item = ID{1} }, false},
 		{"field", func(s *AgentSecret) { s.Field = "token" }, false},
+		{"ssh", func(s *AgentSecret) { s.Broker.SSH = true }, true},
+		{"ssh with rules", func(s *AgentSecret) { s.Broker.SSH = true; s.Allow = testRules() }, false},
+		{"rules without ssh", func(s *AgentSecret) { s.Allow = testRules() }, true},
+		{"ssh with field", func(s *AgentSecret) { s.Broker.SSH = true; s.Field = "token" }, false},
 	}
 	for _, c := range cases {
 		r := broker()
@@ -318,6 +322,18 @@ func TestAgentBroker(t *testing.T) { // AG-17
 	if got.Agent.Secrets[0].Broker.Role != "forgejo-ci" || got.Agent.Secrets[1].Broker != nil {
 		t.Fatalf("round trip: %+v", got.Agent.Secrets)
 	}
+	// ssh: true round-trips; absent is false (an older record), and SSH() is false without a broker.
+	p.Agent.Secrets[0].Broker.SSH = true
+	b, err = p.encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err = ParsePlain(b); err != nil || !got.Agent.Secrets[0].SSH() || got.Agent.Secrets[1].SSH() {
+		t.Fatalf("ssh round trip: %v", err)
+	}
+	if (&AgentSecret{Broker: &AgentBroker{}}).SSH() {
+		t.Fatal("ssh without the flag")
+	}
 }
 
 func TestValidBrokerRole(t *testing.T) { // BR-13
@@ -331,3 +347,6 @@ func TestValidBrokerRole(t *testing.T) { // BR-13
 		}
 	}
 }
+
+// testRules is one valid allow rule.
+func testRules() []AgentRule { return []AgentRule{{Methods: []string{"GET"}, Path: "/a"}} }

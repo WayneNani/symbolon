@@ -3,6 +3,7 @@ package crypto
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"maps"
 	"slices"
 	"strings"
@@ -18,6 +19,9 @@ import (
 const (
 	SSHCertUser = "user"
 	SSHCertHost = "host"
+	// SSHTypeEd25519Cert is the format of an OpenSSH certificate of an Ed25519 key, the only certificate an SSH agent
+	// identity may be (spec/09 SA-26, the agent role ssh of spec/22 BR-38).
+	SSHTypeEd25519Cert = "ssh-ed25519-cert-v01@openssh.com"
 )
 
 // Bounds of certificates.
@@ -52,6 +56,14 @@ type SSHCertInfo struct {
 	// Key is the certified public key, CA the signing key (wire encodings).
 	Key []byte
 	CA  []byte
+	// Format is the certificate's key format (for example SSHTypeEd25519Cert), Blob its wire encoding.
+	Format string
+	Blob   []byte
+}
+
+// Line returns the authorized_keys line of the certificate without a comment (as ssh-keygen writes *-cert.pub).
+func (i *SSHCertInfo) Line() string {
+	return i.Format + " " + base64.StdEncoding.EncodeToString(i.Blob)
 }
 
 // SignSSHCertificate signs a certificate for the public key pubBlob (wire encoding of an allowed key type, no
@@ -135,6 +147,27 @@ func ParseSSHCertificate(line string) (*SSHCertInfo, error) {
 	return checkCert(c)
 }
 
+// ParseSSHCertBlob parses the wire encoding of a certificate with the checks of ParseSSHCertificate. The blob must be
+// the certificate's canonical encoding (re-encoding it gives the same bytes), so that one certificate has exactly one
+// accepted blob. Every failure is ErrSSHCert.
+func ParseSSHCertBlob(blob []byte) (*SSHCertInfo, error) {
+	if len(blob) > MaxSSHCertLine {
+		return nil, ErrSSHCert
+	}
+	pub, err := ssh.ParsePublicKey(blob)
+	if err != nil {
+		return nil, ErrSSHCert
+	}
+	c, ok := pub.(*ssh.Certificate)
+	if !ok {
+		return nil, ErrSSHCert
+	}
+	if !bytes.Equal(c.Marshal(), blob) {
+		return nil, ErrSSHCert
+	}
+	return checkCert(c)
+}
+
 func checkCert(c *ssh.Certificate) (*SSHCertInfo, error) {
 	if checkSSHPublic(c.Key) != nil {
 		return nil, ErrSSHCert
@@ -159,5 +192,6 @@ func checkCert(c *ssh.Certificate) (*SSHCertInfo, error) {
 	if checker.CheckCert(c.ValidPrincipals[0], c) != nil {
 		return nil, ErrSSHCert
 	}
-	return &SSHCertInfo{SSHCertSpec: spec, Key: c.Key.Marshal(), CA: c.SignatureKey.Marshal()}, nil
+	return &SSHCertInfo{SSHCertSpec: spec, Key: c.Key.Marshal(), CA: c.SignatureKey.Marshal(), Format: c.Type(),
+		Blob: c.Marshal()}, nil
 }

@@ -175,13 +175,13 @@ func New(cfg Config) *Agent {
 	return &Agent{cfg: cfg, locked: true, cache: map[cacheKey]time.Time{}, dialog: make(chan struct{}, 1)}
 }
 
-// Load replaces the keys and unlocks the agent; the lifetime starts again. Keys whose blob is not an allowed
-// public key are skipped, a blob given twice is loaded once. Cached confirmations of keys that are no longer loaded
-// are dropped. It returns the number of loaded keys.
+// Load replaces the keys and unlocks the agent; the lifetime starts again. Keys whose blob is neither an allowed
+// public key nor an Ed25519 user certificate (SA-26) are skipped, a blob given twice is loaded once. Cached
+// confirmations of keys that are no longer loaded are dropped. It returns the number of loaded keys.
 func (a *Agent) Load(keys []Key) int {
 	var out []*loaded
 	for _, k := range keys {
-		fp, err := crypto.SSHFingerprint(k.Blob)
+		fp, err := identityFingerprint(k.Blob)
 		if err != nil {
 			continue
 		}
@@ -202,6 +202,22 @@ func (a *Agent) Load(keys []Key) int {
 		}
 	}
 	return len(out)
+}
+
+// identityFingerprint returns the fingerprint of an identity: of the key for a plain public key, of the certified key
+// for an Ed25519 user certificate (as ssh-add -l shows it, SA-26). Anything else is an error.
+func identityFingerprint(blob []byte) (string, error) {
+	if string(newReader(blob).str()) != crypto.SSHTypeEd25519Cert {
+		return crypto.SSHFingerprint(blob)
+	}
+	info, err := crypto.ParseSSHCertBlob(blob)
+	if err != nil {
+		return "", err
+	}
+	if info.Type != crypto.SSHCertUser {
+		return "", crypto.ErrSSHCert
+	}
+	return crypto.SSHFingerprint(info.Key)
 }
 
 // Lock drops every key and every cached confirmation (SA-19).
@@ -669,6 +685,11 @@ func (s *session) check(k *loaded, d crypto.SSHSignData) (bool, string) {
 	}
 	if !bytes.Equal(d.KeyBlob, k.Blob) {
 		return false, "key blob"
+	}
+	if k.typ == crypto.SSHTypeEd25519Cert {
+		if d.KeyAlg != k.typ {
+			return false, "key algorithm" // SA-26: a certificate is offered as itself
+		}
 	}
 	if len(s.binds) == 0 {
 		if k.Policy.Restricted {

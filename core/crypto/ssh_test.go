@@ -346,6 +346,14 @@ func TestSSHPublicKeys(t *testing.T) {
 	if _, err := SSHFingerprint([]byte{1}); !errors.Is(err, ErrSSHKey) {
 		t.Fatal(err)
 	}
+	if _, err := SSHPublicKeyType([]byte{1}); !errors.Is(err, ErrSSHKey) {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string]string{SSHKindEd25519: SSHTypeEd25519, SSHKindECDSA: SSHTypeECDSA256} {
+		if typ, err := SSHPublicKeyType(generated(t)[kind].PublicBlob()); err != nil || typ != want {
+			t.Fatalf("%s: %q %v", kind, typ, err)
+		}
+	}
 
 	line := generated(t)[SSHKindEd25519].AuthorizedKey("")
 	if strings.Count(line, " ") != 1 {

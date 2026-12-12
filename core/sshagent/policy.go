@@ -109,11 +109,15 @@ const (
 	flagsKnown    = flagRSASHA256 | flagRSASHA512
 )
 
-// algorithm selects the signature algorithm of a request (SA-15): unknown flag bits are refused; for RSA, flag 2
-// selects rsa-sha2-256, else flag 4 rsa-sha2-512, else ssh-rsa (SHA-1) only if the device allows it.
+// algorithm selects the signature algorithm of a request (SA-15): unknown flag bits are refused; an Ed25519
+// certificate signs with ssh-ed25519 (SA-26); for RSA, flag 2 selects rsa-sha2-256, else flag 4 rsa-sha2-512, else
+// ssh-rsa (SHA-1) only if the device allows it.
 func algorithm(keyType string, flags uint32, sha1 bool) (string, bool) {
 	if flags&^flagsKnown != 0 {
 		return "", false
+	}
+	if keyType == crypto.SSHTypeEd25519Cert {
+		return crypto.SSHTypeEd25519, true // SA-26: the certified key signs
 	}
 	if keyType != crypto.SSHTypeRSA {
 		return keyType, true

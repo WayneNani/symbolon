@@ -644,6 +644,8 @@ func TestAlgorithm(t *testing.T) {
 		{crypto.SSHTypeEd25519, 0, false, crypto.SSHTypeEd25519, true},
 		{crypto.SSHTypeEd25519, 4, false, crypto.SSHTypeEd25519, true},
 		{crypto.SSHTypeEd25519, 16, false, "", false},
+		{crypto.SSHTypeEd25519Cert, 0, false, crypto.SSHTypeEd25519, true},
+		{crypto.SSHTypeEd25519Cert, 16, false, "", false},
 		{crypto.SSHTypeRSA, 2, false, crypto.SSHAlgRSASHA256, true},
 		{crypto.SSHTypeRSA, 4, false, crypto.SSHAlgRSASHA512, true},
 		{crypto.SSHTypeRSA, 0, false, crypto.SSHTypeRSA, false},

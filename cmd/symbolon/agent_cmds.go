@@ -17,6 +17,7 @@ import (
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/agentclient"
+	"github.com/WayneNani/symbolon/internal/broker/job"
 )
 
 // AI agents (spec/23, docs/agents.md): the human registers an agent identity (a machine) with the secrets it may
@@ -60,10 +61,11 @@ type secretSpec struct {
 	window              uint64
 	allow               []items.AgentRule // from --allow (AG-16)
 	broker, role        string            // from --broker (AG-17): the broker machine (name or id prefix) and role
+	ssh                 bool              // from --broker-ssh (AG-20): the role certifies an SSH key
 }
 
-// parseBrokerSpec parses a --broker value: HANDLE=MACHINE:ROLE (AG-17), MACHINE an id prefix of a machine this device
-// compared, ROLE a broker role name.
+// parseBrokerSpec parses a --broker or --broker-ssh value: HANDLE=MACHINE:ROLE (AG-17, AG-20), MACHINE an id prefix
+// of a machine this device compared, ROLE a broker role name.
 func parseBrokerSpec(s string) (handle, machine, role string, err error) {
 	bad := usageErr("invalid --broker %q (HANDLE=MACHINE:ROLE, e.g. forgejo=1a2b3c4d:forgejo-ci)", s)
 	handle, rest, _ := strings.Cut(s, "=")
@@ -80,10 +82,11 @@ func parseBrokerSpec(s string) (handle, machine, role string, err error) {
 	return handle, machine, role, nil
 }
 
-// addBrokers attaches the --broker values to their secrets: every handle must be one of a --secret, at most once.
-// A secret with a broker names no item (HANDLE=@HOST…); every other secret names one.
-func addBrokers(specs []secretSpec, brokers []string) error {
-	for _, b := range brokers {
+// addBrokers attaches the --broker and --broker-ssh values to their secrets: every handle must be one of a --secret,
+// at most once. A secret with a broker names no item (HANDLE=@HOST…); every other secret names one. A secret of an SSH
+// broker role has no --allow rules (they describe HTTP requests, AG-20).
+func addBrokers(specs []secretSpec, brokers, sshBrokers []string) error {
+	for n, b := range slices.Concat(brokers, sshBrokers) {
 		h, m, r, err := parseBrokerSpec(b)
 		if err != nil {
 			return err
@@ -95,7 +98,7 @@ func addBrokers(specs []secretSpec, brokers []string) error {
 		if specs[i].broker != "" {
 			return usageErr("--broker names handle %s twice", h)
 		}
-		specs[i].broker, specs[i].role = m, r
+		specs[i].broker, specs[i].role, specs[i].ssh = m, r, n >= len(brokers)
 	}
 	for _, sp := range specs {
 		if err := sp.itemOrBroker(); err != nil {
@@ -118,6 +121,11 @@ func (sp secretSpec) itemOrBroker() error {
 	}
 	if sp.field != "" {
 		return usageErr("--secret %s has a --broker and names a field", sp.handle)
+	}
+	if sp.ssh {
+		if len(sp.allow) != 0 {
+			return usageErr("--secret %s has a --broker-ssh and --allow rules (they describe HTTP requests)", sp.handle)
+		}
 	}
 	return nil
 }
@@ -218,11 +226,13 @@ func parseSecretSpec(s string) (secretSpec, error) {
 // which lists the secrets it may ask for. Registering the same agent again replaces its record.
 func agentRegister(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "agent register", "--secret HANDLE=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW]… "+
-		"[--allow HANDLE=METHOD[,METHOD…]:PATH…] [--broker HANDLE=MACHINE:ROLE…] [--vault V] [--name NAME] [--expires 30d] [<machine name | id prefix>]")
-	var specs, allows, brokers multi
+		"[--allow HANDLE=METHOD[,METHOD…]:PATH…] [--broker HANDLE=MACHINE:ROLE…] [--broker-ssh HANDLE=MACHINE:ROLE…] "+
+		"[--vault V] [--name NAME] [--expires 30d] [<machine name | id prefix>]")
+	var specs, allows, brokers, sshBrokers multi
 	fs.Var(&specs, "secret", "a secret the agent may ask for (repeatable)")
 	fs.Var(&allows, "allow", "restrict a secret to these methods and path pattern (repeatable; default: every request)")
 	fs.Var(&brokers, "broker", "let a symbolon-broker mint a short-lived token for a secret: HANDLE=MACHINE:ROLE (repeatable)")
+	fs.Var(&sshBrokers, "broker-ssh", "let a symbolon-broker certify an SSH key for a secret: HANDLE=MACHINE:ROLE (repeatable)")
 	vaultName := fs.String("vault", personalArg, "vault of the record and of the secrets")
 	name := fs.String("name", "", "the agent's name as shown in approvals (default: the machine's name)")
 	expires := fs.String("expires", "", "the record expires after this time (e.g. 30d; default: never)")
@@ -247,7 +257,7 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 	if err := addRules(parsed, allows); err != nil {
 		return err
 	}
-	if err := addBrokers(parsed, brokers); err != nil {
+	if err := addBrokers(parsed, brokers, sshBrokers); err != nil {
 		return err
 	}
 	var ttl uint64
@@ -396,7 +406,7 @@ func (x *device) brokerOf(ctx context.Context, sp secretSpec) (*items.AgentBroke
 			return nil, fmt.Errorf("%w: machine %s presents another key than the one compared before",
 				crypto.ErrKeyChanged, shortID(m.Machine))
 		}
-		found = append(found, &items.AgentBroker{Machine: items.ID(m.Machine), Kid: pin.Kid[:], Role: sp.role})
+		found = append(found, &items.AgentBroker{Machine: items.ID(m.Machine), Kid: pin.Kid[:], Role: sp.role, SSH: sp.ssh})
 	}
 	if len(found) != 1 {
 		return nil, cliError(fmt.Sprintf("--broker %s: %d machines compared on this device match %q (approve the "+
@@ -521,16 +531,36 @@ func printAgentView(e *env, v sync.AgentRequestView) {
 	if r.Mode == agent.ModePlain {
 		mode = "plaintext to the agent process"
 	}
+	allowed := describeRules(v.Secret.Allow, r.Mode)
+	if v.Secret.SSH() {
+		field = "SSH certificate of symbolon-broker " + shortID(logs.ID(v.Secret.Broker.Machine)) + " for host " + r.Host
+		mode, allowed = sshMode(r.Mode)
+	}
 	fmt.Fprintf(e.stdout, "  agent:       %s\n", v.Agent.Name)
 	fmt.Fprintf(e.stdout, "  secret:      %s (%s, handle %s)\n", v.Title, field, r.Handle)
 	fmt.Fprintf(e.stdout, "  destination: %s\n", r.Host)
+	if v.Secret.SSH() {
+		fmt.Fprintf(e.stdout, "  ssh key:     %s (generated by the agent side for this request)\n", r.SSHFingerprint())
+	}
 	fmt.Fprintf(e.stdout, "  mode:        %s\n", mode)
-	fmt.Fprintf(e.stdout, "  allowed:     %s\n", describeRules(v.Secret.Allow, r.Mode))
+	fmt.Fprintf(e.stdout, "  allowed:     %s\n", allowed)
 	fmt.Fprintf(e.stdout, "  window:      %s\n", time.Duration(v.Granted)*time.Second) //nolint:gosec // G115: ≤ 3600
 	fmt.Fprintf(e.stdout, "  asked at:    %s\n", unix(r.Created))
 	if r.Purpose != "" {
 		fmt.Fprintf(e.stdout, "  purpose:     %q (stated by the agent, unverified)\n", r.Purpose)
 	}
+}
+
+// sshMode describes the mode and what an SSH certificate allows (AG-10, AG-20): with symbolon-proxy the key stays in
+// the proxy's agent, restricted to the host keys of the broker role; in plain mode the agent process holds key and
+// certificate and the host is advisory.
+func sshMode(mode string) (string, string) {
+	if mode == agent.ModePlain {
+		return "key and certificate to the agent process",
+			"SSH logins as the broker role's principals (host advisory: the agent process holds the key)"
+	}
+	return "key held by symbolon-proxy's SSH agent (the agent never sees it)",
+		"SSH logins as the broker role's principals to the host keys of the broker role"
 }
 
 // describeRules describes the allow rules of a secret (AG-16) for the approval: enforced by symbolon-proxy,
@@ -663,16 +693,18 @@ func agentNamed(p *items.Plain, name string) bool {
 	return prefixOf(logs.ID(p.Agent.ID), name)
 }
 
-// agentRequest asks for one secret in plain mode (AG-15) from the agent's host and prints the value.
+// agentRequest asks for one secret in plain mode (AG-15) from the agent's host and prints the value; with --ssh it
+// generates an Ed25519 key for the request and writes the key and the broker's certificate (AG-20, AG-22).
 func agentRequest(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "agent request", "--host HOST [--purpose TEXT] [--window 5m] [--timeout 2m] [--broker URL "+
-		"[--broker-ca FILE]] <handle>")
+		"[--broker-ca FILE]] [--ssh DIR] <handle>")
 	host := fs.String("host", "", "where the value will be used (shown to the human)")
 	purpose := fs.String("purpose", "", "why (shown to the human as stated by the agent)")
 	window := fs.Duration("window", 5*time.Minute, "how long the value may be used")
 	timeout := fs.Duration("timeout", 2*time.Minute, "how long to wait for the decision (at most 9m)")
 	brokerURL := fs.String("broker", e.getenv("SYMBOLON_BROKER"), "URL of the symbolon-broker for secrets with a broker")
 	brokerCA := fs.String("broker-ca", "", "PEM file of the broker's CA (default: the system roots)")
+	sshDir := fs.String("ssh", "", "directory for an SSH key and the broker's certificate (a secret of an SSH broker role)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -702,15 +734,45 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 	if bc != nil {
 		asker.WithBroker(bc)
 	}
-	_, d, err := asker.Ask(ctx, t, agent.Params{Handle: pos[0], Host: strings.ToLower(*host), Mode: agent.ModePlain,
-		Window: uint64(max(*window/time.Second, 0)), Purpose: *purpose}, *timeout)
+	p := agent.Params{Handle: pos[0], Host: strings.ToLower(*host), Mode: agent.ModePlain,
+		Window: uint64(max(*window/time.Second, 0)), Purpose: *purpose}
+	var key *crypto.SSHKey
+	if *sshDir != "" {
+		key = newAgentSSHKey()
+		p.SSHKey = key.PublicBlob()
+	}
+	r, d, err := asker.Ask(ctx, t, p, *timeout)
 	if errors.Is(err, agent.ErrInvalid) {
 		return usageErr("invalid handle, host, window (1s…1h) or purpose (≤ 200 bytes, no control characters)")
 	}
 	if err != nil {
 		return err
 	}
+	if key != nil {
+		return writeAgentSSH(e, *sshDir, key, r, d)
+	}
 	_, err = fmt.Fprintln(e.stdout, string(d.Value))
+	return err
+}
+
+// newAgentSSHKey generates the key of an SSH request (the tests know it in advance).
+var newAgentSSHKey = job.NewSSHKey
+
+// writeAgentSSH writes the request's key and the broker's certificate into dir (as 'broker run --ssh': id_ed25519
+// with mode 0600 and id_ed25519-cert.pub) and names them on stderr (AG-22). The decision's value was checked as an
+// SSH token for exactly this key when it was opened (AG-21); a value that is none (a broker role of another kind)
+// is refused here as well.
+func writeAgentSSH(e *env, dir string, key *crypto.SSHKey, r *agent.Request, d *agent.Decision) error {
+	_, info, err := agent.OpenSSHToken(r, d.Value)
+	if err != nil {
+		return cliError("the approval holds no SSH certificate for the key (is the secret one of an SSH broker role?)")
+	}
+	keyPath, certPath, err := job.WriteSSH(dir, key, info.Line())
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(e.stderr, "symbolon: SSH key %s and certificate %s (serial %d, valid until %s)\n", keyPath,
+		certPath, info.Serial, unix(info.ValidBefore))
 	return err
 }
 

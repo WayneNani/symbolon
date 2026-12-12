@@ -36,7 +36,10 @@ type AgentApproval struct {
 	Allow []AgentRule `json:"allow"`
 	// Broker is the id of the symbolon-broker that mints a short-lived token for the secret (AG-17; Secret is then
 	// the broker role), empty for a value from an item.
-	Broker      string `json:"broker"`
+	Broker string `json:"broker"`
+	// SSHKey is the SHA256 fingerprint of the key the broker certifies for the destination (AG-20; Secret is then
+	// the broker role), empty for a token or a value.
+	SSHKey      string `json:"sshKey"`
 	Purpose     string `json:"purpose"`
 	RequestedAt string `json:"requestedAt"`
 }
@@ -97,7 +100,7 @@ func approvalOf(v sync.AgentRequestView) *AgentApproval {
 	h := r.Hash()
 	return &AgentApproval{ID: hex.EncodeToString(r.Request[:]), Hash: hex.EncodeToString(h[:]), Agent: v.Agent.Name, Secret: v.Title,
 		Field: v.Secret.Field, Handle: r.Handle, Destination: r.Host, Mode: r.Mode, WindowSeconds: int(v.Granted), //nolint:gosec // G115: ≤ 3600
-		Allow: rulesOf(v.Secret.Allow), Broker: brokerOf(v.Secret), Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
+		Allow: rulesOf(v.Secret.Allow), Broker: brokerOf(v.Secret), SSHKey: sshKeyOf(v), Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
 }
 
 // brokerOf returns the broker's machine id in hex, empty for a secret without a broker.
@@ -106,6 +109,15 @@ func brokerOf(s items.AgentSecret) string {
 		return ""
 	}
 	return hex.EncodeToString(s.Broker.Machine[:])
+}
+
+// sshKeyOf returns the fingerprint of the request's SSH key for a secret of an SSH broker role, else empty (the
+// device check AG-9 refused every other combination before the view was made).
+func sshKeyOf(v sync.AgentRequestView) string {
+	if !v.Secret.SSH() {
+		return ""
+	}
+	return v.Request.SSHFingerprint()
 }
 
 // rulesOf converts allow rules; none is an empty list, never null.

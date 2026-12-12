@@ -47,6 +47,11 @@ export interface AgentApproval {
    * broker role. Empty: the value of an item.
    */
   broker: string;
+  /**
+   * SHA256 fingerprint of the SSH key the broker certifies for the destination (spec/23 AG-20); secret is then the
+   * broker role. Empty: a token or a value.
+   */
+  sshKey: string;
   /** Stated by the agent, unverified; may be empty. */
   purpose: string;
   /** ISO time of the request (the agent's clock). */

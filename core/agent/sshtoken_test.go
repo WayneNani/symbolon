@@ -131,10 +131,17 @@ func TestCheckSSH(t *testing.T) { // AG-9, AG-20
 	}
 }
 
-func TestSSHGrant(t *testing.T) { // AG-18, AG-20, BR-40
+func TestSSHGrant(t *testing.T) { // AG-18, AG-20, AG-21, BR-40
 	s := newSSHWorld(t)
 	r := s.request(t)
 	d := s.approve(t, r, t0)
+	// An approval of the request that releases a value instead of a grant is refused on the agent side.
+	value := &Decision{V: Version, Decision: Approve, Value: []byte(testValue), Window: 60, Approver: d.Approver,
+		At: d.At}
+	if _, err := OpenDecision(s.agent, s.owner, r, s.sealDecision(r, must(cbor.Marshal(value)))); !errors.Is(err,
+		ErrSSHKey) {
+		t.Fatalf("value for an ssh request: %v", err)
+	}
 	g, _, err := OpenGrant(s.broker, s.brokerID, s.owner, r.Agent, r.Request, d.Grant, t0)
 	if err != nil || string(g.SSHKey) != string(s.key.PublicBlob()) || len(g.Allow) != 0 {
 		t.Fatalf("grant: %v", err)

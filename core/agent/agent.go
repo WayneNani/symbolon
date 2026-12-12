@@ -478,7 +478,7 @@ func (d *Decision) approval(r *Request) error {
 }
 
 // release checks what an approval releases: either a value (in mode proxy at least MinProxyValue bytes, PX-12) or a
-// grant for a broker (AG-17), never both.
+// grant for a broker (AG-17), never both. A request with an SSH key is answered by a grant only (AG-21).
 func (d *Decision) release(r *Request) error {
 	if len(d.Grant) != 0 {
 		if len(d.Value) != 0 {
@@ -488,6 +488,9 @@ func (d *Decision) release(r *Request) error {
 			return ErrMalformed
 		}
 		return nil
+	}
+	if r.SSHKey != nil {
+		return ErrSSHKey
 	}
 	if len(d.Value) == 0 {
 		return ErrMalformed

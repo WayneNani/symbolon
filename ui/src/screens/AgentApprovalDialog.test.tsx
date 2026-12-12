@@ -72,6 +72,32 @@ describe('AgentApprovalDialog', () => {
     expect(screen.getByText('kurzlebiges Token der Rolle forgejo-ci von Broker b0c1d2e3')).toBeTruthy();
   });
 
+  it('names role, host, broker and key fingerprint for an SSH certificate', async () => {
+    renderDialog({
+      secret: 'deploy-ssh',
+      destination: 'web-01.example.org',
+      broker: 'b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5',
+      sshKey: 'SHA256:3q2+7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      allow: [],
+    });
+    expect(
+      screen.getByText('SSH-Zertifikat über Broker-Rolle deploy-ssh für Host web-01.example.org (Broker b0c1d2e3)'),
+    ).toBeTruthy();
+    expect(screen.getByText('SHA256:3q2+7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).toBeTruthy();
+    expect(screen.getByText(/auf der Agentenseite erzeugt/)).toBeTruthy();
+    expect(screen.getByText(/bleibt im SSH-Agenten des Symbolon-Proxy/)).toBeTruthy();
+    expect(screen.getByText('SSH-Anmeldungen als Principals der Broker-Rolle')).toBeTruthy();
+    expect(screen.getByText('nur an Hosts mit den Host-Schlüsseln der Rolle')).toBeTruthy();
+    expect(screen.queryByText('alle Anfragen an das Ziel')).toBeNull();
+    await expectAccessible();
+  });
+
+  it('warns that a plain SSH key can be used anywhere', () => {
+    renderDialog({ secret: 'deploy-ssh', broker: 'b0', sshKey: 'SHA256:x', mode: 'plain', allow: [] });
+    expect(screen.getByText(/Schlüssel und Zertifikat an den Agenten/)).toBeTruthy();
+    expect(screen.getByText(/nur ein Hinweis/)).toBeTruthy();
+  });
+
   it('denies with the button and with Escape', async () => {
     const { user, onAnswer } = renderDialog();
     await user.click(button('Ablehnen'));

@@ -20,9 +20,9 @@ jobs:
           persist-credentials: false
       # ProVerif is not packaged in Debian or Ubuntu; it is built with opam in tools/proverif/Containerfile.
       - name: Build ProVerif image
-        run: docker build -t symbolon-proverif tools/proverif
-      # run.sh runs every *.pv and fails if a required model (M1–M9, list in run.sh) is missing.
-      - name: Run all models (M1–M9)
+        run: docker build -f tools/proverif/Containerfile -t symbolon-proverif tools/proverif
+      # run.sh runs every *.pv and fails if a required model (list in run.sh) is missing.
+      - name: Run all models
         env:
           PROVERIF: docker run --rm -v ${{ github.workspace }}/spec/formal:/work symbolon-proverif
         run: spec/formal/run.sh

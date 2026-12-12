@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/internal/agentclient"
 )
 
@@ -55,6 +56,7 @@ type asker struct {
 	params []agent.Params
 	value  string
 	window uint64
+	allow  []items.AgentRule
 	err    error
 	block  chan struct{}
 }
@@ -69,7 +71,7 @@ func (a *asker) ask(_ context.Context, p agent.Params, _ time.Duration) (*agent.
 	if a.err != nil {
 		return nil, a.err
 	}
-	return &agent.Decision{Decision: agent.Approve, Value: []byte(a.value), Window: a.window}, nil
+	return &agent.Decision{Decision: agent.Approve, Value: []byte(a.value), Window: a.window, Allow: a.allow}, nil
 }
 
 func (a *asker) count() int {
@@ -394,5 +396,96 @@ func TestEncodedAndHost(t *testing.T) {
 	}
 	if hostOf(&http.Request{}) != "" {
 		t.Fatal("hostOf without URL")
+	}
+}
+
+func TestAllowRules(t *testing.T) { // AG-16, PX-13
+	f := newFixture(t)
+	f.ask.allow = []items.AgentRule{
+		{Methods: []string{"GET", "HEAD"}, Path: "/api/v1/repos/*/issues/**"},
+		{Methods: []string{"POST"}, Path: "/api/v1/repos/me/x/issues/*/comments"},
+	}
+	auth := map[string]string{"Authorization": "token " + Placeholder("forgejo")}
+	if w := f.do("GET", "http://api.example.org/api/v1/repos/me/issues/3?state=open", auth); w.Code != 201 {
+		t.Fatalf("allowed GET: %d %s", w.Code, w.Body)
+	}
+	if got := f.up.last().URL.String(); got != "https://api.example.org/api/v1/repos/me/issues/3?state=open" {
+		t.Fatalf("forwarded %s", got)
+	}
+	if w := f.do("POST", "http://api.example.org/api/v1/repos/me/x/issues/3/comments", auth); w.Code != 201 {
+		t.Fatalf("allowed POST: %d", w.Code)
+	}
+	sent := len(f.up.got)
+	for name, tc := range map[string]struct {
+		method, target string
+		hdr            map[string]string
+	}{
+		"method":         {"DELETE", "http://api.example.org/api/v1/repos/me/issues/3", nil},
+		"path":           {"GET", "http://api.example.org/api/v1/admin/users", nil},
+		"dot segments":   {"GET", "http://api.example.org/api/v1/repos/me/issues/%2e%2e/%2e%2e/%2e%2e/admin", nil},
+		"encoded slash":  {"GET", "http://api.example.org/api/v1/repos/me%2Fx/issues", nil},
+		"empty segment":  {"GET", "http://api.example.org/api/v1/repos//issues", nil},
+		"override":       {"GET", "http://api.example.org/api/v1/repos/me/issues/3", map[string]string{"X-HTTP-Method-Override": "DELETE"}},
+		"override other": {"POST", "http://api.example.org/api/v1/repos/me/x/issues/3/comments", map[string]string{"X-Method-Override": "PUT"}},
+	} {
+		hdr := map[string]string{"Authorization": "token " + Placeholder("forgejo")}
+		for k, v := range tc.hdr {
+			hdr[k] = v
+		}
+		w := f.do(tc.method, tc.target, hdr)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "rules") {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if len(f.up.got) != sent {
+		t.Fatal("a request outside the rules was forwarded")
+	}
+	if f.ask.count() != 1 {
+		t.Fatalf("asked %d times: refusals must not ask again within the window", f.ask.count())
+	}
+	if strings.Contains(f.logs.String(), "/api/") || !strings.Contains(f.logs.String(), "outcome=denied") {
+		t.Fatalf("log: %s", f.logs)
+	}
+	// Without rules an override header is passed on (nothing to bypass).
+	g := newFixture(t)
+	if w := g.do("GET", "http://api.example.org/x", map[string]string{"Authorization": "token " + Placeholder("forgejo"),
+		"X-HTTP-Method-Override": "DELETE"}); w.Code != 201 {
+		t.Fatalf("no rules: %d", w.Code)
+	}
+}
+
+// A denial reaches every request that waited for the same approval; none is forwarded (PX-5).
+func TestSharedDenial(t *testing.T) {
+	f := newFixture(t)
+	f.ask.block = make(chan struct{})
+	f.ask.err = agent.ErrDenied
+	var wg stdsync.WaitGroup
+	codes := make([]int, 3)
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i] = f.do("GET", "http://api.example.org/", map[string]string{"Authorization": Placeholder("forgejo")}).Code
+		}()
+	}
+	for {
+		f.p.mu.Lock()
+		n := len(f.p.pending)
+		f.p.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond) // let the other requests join the pending approval
+	close(f.ask.block)
+	wg.Wait()
+	for _, c := range codes {
+		if c != http.StatusForbidden {
+			t.Fatalf("codes %v", codes)
+		}
+	}
+	if len(f.up.got) != 0 {
+		t.Fatal("forwarded after a denial")
 	}
 }

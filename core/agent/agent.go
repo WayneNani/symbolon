@@ -59,8 +59,9 @@ const (
 	// exactly this size, so that the server learns nothing from the lengths of handle, host and purpose (OI-242).
 	RequestPayload = 1 << 10
 	// DecisionPayload is the size of every signcrypted decision payload: approvals and denials alike, whatever the
-	// value's length (23 L5, OI-242).
-	DecisionPayload = MaxValue + 1<<10
+	// value's length and the allow rules (23 L5, OI-242). The largest value and the largest rule set
+	// (items.MaxAgentRules rules of every method and a pattern of items.MaxAgentPath bytes, about 3 KiB) fit below.
+	DecisionPayload = MaxValue + 4<<10
 	// padMarker ends the data before the zero padding (04 IT-2).
 	padMarker = 0x80
 	// MinProxyValue is the shortest value released in mode proxy, in bytes (PX-12, OI-244): the proxy's redaction of
@@ -96,14 +97,17 @@ type Request struct {
 	Created uint64  `cbor:"created"`
 }
 
-// Decision is the signed answer of a device (AG-11). Value and Window are present exactly for an approval.
+// Decision is the signed answer of a device (AG-11). Value and Window are present exactly for an approval, Allow
+// (the secret's allow rules, AG-16) only in one.
 type Decision struct {
-	V        uint64  `cbor:"v"`
-	Decision string  `cbor:"decision"`
-	Value    []byte  `cbor:"value,omitempty"`
-	Window   uint64  `cbor:"window,omitempty"`
-	Approver logs.ID `cbor:"approver"`
-	At       uint64  `cbor:"at"`
+	V        uint64            `cbor:"v"`
+	Decision string            `cbor:"decision"`
+	Value    []byte            `cbor:"value,omitempty"`
+	Grant    []byte            `cbor:"grant,omitempty"`
+	Window   uint64            `cbor:"window,omitempty"`
+	Allow    []items.AgentRule `cbor:"allow,omitempty"`
+	Approver logs.ID           `cbor:"approver"`
+	At       uint64            `cbor:"at"`
 }
 
 // String returns crypto.Redacted: a decision may hold a value.
@@ -344,19 +348,22 @@ func Granted(r *Request, s items.AgentSecret) uint64 {
 }
 
 // Decide builds and signcrypts a decision (AG-11) from the account identity of the current epoch to the agent
-// bundle the record pins. For Approve, value is the released field value (1…MaxValue bytes) and the window is
-// Granted(r, s); for Deny both are absent. approver is the deciding device authority, now its clock.
+// bundle the record pins. For Approve, value is the released field value (1…MaxValue bytes), the window is
+// Granted(r, s) and the allow rules are the secret's (AG-16); for Deny all three are absent. approver is the deciding device authority, now its clock.
 func Decide(identity *crypto.AuthorityKeys, agent *crypto.Bundle, r *Request, s items.AgentSecret, approve bool,
 	value []byte, approver logs.ID, now uint64) ([]byte, error) {
 	d := Decision{V: Version, Decision: Deny, Approver: approver, At: now}
 	if approve {
+		if s.Broker != nil {
+			return nil, ErrNotBroker // AG-17: DecideBroker
+		}
 		if len(value) == 0 {
 			return nil, ErrInvalid
 		}
 		if len(value) > MaxValue {
 			return nil, ErrInvalid
 		}
-		d.Decision, d.Value, d.Window = Approve, value, Granted(r, s)
+		d.Decision, d.Value, d.Window, d.Allow = Approve, value, Granted(r, s), s.Allow
 	}
 	return must(crypto.SCSeal(identity, agent, decisionCtxBytes(r), pad(must(cbor.Marshal(d)), DecisionPayload))), nil
 }
@@ -417,13 +424,7 @@ func (d *Decision) check(r *Request) error {
 // approval checks the value and window of an approval; in mode proxy the value must be at least MinProxyValue
 // bytes long (PX-12).
 func (d *Decision) approval(r *Request) error {
-	if len(d.Value) == 0 {
-		return ErrMalformed
-	}
-	if len(d.Value) > MaxValue {
-		return ErrMalformed
-	}
-	if err := CheckValue(r, d.Value); err != nil {
+	if err := d.release(r); err != nil {
 		return err
 	}
 	if d.Window == 0 {
@@ -432,15 +433,45 @@ func (d *Decision) approval(r *Request) error {
 	if d.Window > r.Window {
 		return ErrMalformed
 	}
+	if !items.ValidAgentRules(d.Allow) {
+		return ErrMalformed
+	}
 	return nil
 }
 
-// denial checks that a denial carries neither value nor window.
+// release checks what an approval releases: either a value (in mode proxy at least MinProxyValue bytes, PX-12) or a
+// grant for a broker (AG-17), never both.
+func (d *Decision) release(r *Request) error {
+	if len(d.Grant) != 0 {
+		if len(d.Value) != 0 {
+			return ErrMalformed
+		}
+		if len(d.Grant) > MaxGrant {
+			return ErrMalformed
+		}
+		return nil
+	}
+	if len(d.Value) == 0 {
+		return ErrMalformed
+	}
+	if len(d.Value) > MaxValue {
+		return ErrMalformed
+	}
+	return CheckValue(r, d.Value)
+}
+
+// denial checks that a denial carries neither value nor grant nor window nor rules.
 func (d *Decision) denial() error {
 	if len(d.Value) != 0 {
 		return ErrMalformed
 	}
+	if len(d.Grant) != 0 {
+		return ErrMalformed
+	}
 	if d.Window != 0 {
+		return ErrMalformed
+	}
+	if len(d.Allow) != 0 {
 		return ErrMalformed
 	}
 	return nil
@@ -458,7 +489,7 @@ func deviceOK(a *logs.Authority, ok bool) bool {
 }
 
 // pad returns x ‖ 0x80 ‖ 0x00… of exactly size bytes (the padding format of 04 IT-2). The callers' payloads are
-// bounded below size: a request by its ranges (AG-7), a decision by MaxValue.
+// bounded below size: a request by its ranges (AG-7), a decision by MaxValue and the rule limits (AG-16).
 func pad(x []byte, size int) []byte {
 	out := make([]byte, size)
 	copy(out, x)

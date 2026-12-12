@@ -3,10 +3,12 @@ package broker
 import (
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	gosync "sync"
 	"time"
@@ -71,7 +73,8 @@ type SSHCert struct {
 	ValidBefore int64    `json:"valid_before"`
 }
 
-// Broker holds the current policy and issues credentials (BR-5…BR-7, BR-23…BR-29). It is safe for concurrent use.
+// Broker holds the current policy and issues credentials (BR-5…BR-7, BR-23…BR-29) and tokens for AI agents
+// (BR-38…BR-44). It is safe for concurrent use.
 type Broker struct {
 	Source       Source
 	PolicyRef    Ref
@@ -82,6 +85,11 @@ type Broker struct {
 	Start        time.Time
 	Replay       *ReplayCache
 	Rates        *RoleRates
+	// Self is the broker's machine for agent grants (BR-40); nil: /v1/agent is unavailable.
+	Self Self
+	// HTTPClient returns the HTTP client of the token adapters for a CA pool (nil pool: the system roots); nil
+	// means tokens.NewClient (tests replace it).
+	HTTPClient func(roots *x509.CertPool) *http.Client
 
 	mu        gosync.RWMutex
 	pol       *Policy
@@ -309,7 +317,8 @@ func (b *Broker) secret(ctx context.Context, p *Policy, ref Ref) (Resolved, erro
 	return r, nil
 }
 
-// ownRefs returns the references of the broker's own keys.
+// ownRefs returns the references of the broker's own keys: SSH CA keys, Postgres admin credentials and the adapter
+// credentials of the agent roles (BR-13, BR-38).
 func (p *Policy) ownRefs() []Ref {
 	var out []Ref
 	for _, ca := range p.CAs {
@@ -317,6 +326,9 @@ func (p *Policy) ownRefs() []Ref {
 	}
 	for _, t := range p.Targets {
 		out = append(out, t.Admin)
+	}
+	for _, r := range p.AgentRoles {
+		out = append(out, r.credentials()...)
 	}
 	return out
 }

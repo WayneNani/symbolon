@@ -13,6 +13,11 @@ export function sampleAgentRequest(now: number): AgentApproval {
     destination: 'api.forgejo.example.org',
     mode: 'proxy',
     windowSeconds: 300,
+    allow: [
+      { methods: ['GET', 'HEAD'], path: '/api/v1/repos/*/issues/**' },
+      { methods: ['POST'], path: '/api/v1/repos/me/x/issues/*/comments' },
+    ],
+    broker: '',
     purpose: 'Release-Tag v1.4.0 pushen',
     requestedAt: new Date(now - 5_000).toISOString(),
   };

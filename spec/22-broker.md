@@ -117,7 +117,8 @@ new Postgres admin password, dropping leftover roles with the prefix (BR-24).
   reason; the next valid revision restores service. An item that is missing or not exactly one match is the same.
 - BR-8 (format): strict JSON: unknown members, duplicate member names (at any level), trailing data, wrong types and
   values outside the limits are errors. Durations are Go duration strings (`"15m"`). Top level:
-  `{"v": 1, "audience": A, "issuers": […], "postgres": […], "ssh_cas": […], "roles": […]}`.
+  `{"v": 1, "audience": A, "issuers": […], "postgres": […], "ssh_cas": […], "roles": […], "agent_roles": […]}`
+  (`agent_roles` optional, §5a).
 - BR-9 (audience): `audience` is one string of 1…256 printable ASCII characters (the broker's URL is recommended)
   and is the only audience the broker accepts (BR-18).
 - BR-10 (issuers): at most 8, each `{"name", "issuer", "jwks_url" | "jwks", "ca", "algorithms", "max_lifetime"}`:
@@ -271,9 +272,63 @@ are in `core/crypto`.
   the vault and at its consumer; only the dynamic kinds are time-limited (docs/broker.md recommends dynamic kinds and
   per-environment items for CI).
 
+## 5a. Tokens for AI agents
+
+The broker also mints short-lived HTTP API tokens for AI agents (23 AG-17…AG-19). There is no ID token: the
+authorisation is a **grant** that a device of the owner signcrypted to the broker's machine bundle after a human
+approved the agent's request. The broker trusts the account identity of the current epoch, which it learns from the
+owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every machine does.
+
+- BR-38 (agent roles): `agent_roles` is a list of at most 64 `{"name", "ttl", "max_per_hour"` and exactly one of
+  `"forgejo"`, `"github_app"`, `"oauth2"}`: `name` as BR-13, unique among the agent roles; `ttl` the longest life of
+  a token, 1 min…1 h (default 15 min); `max_per_hour` 1…10 000 (default 60).
+  - `forgejo` `{"url", "user", "password", "scopes", "ca"}`: the base URL (`https://`, BR-10 rules; `http://` only on a
+    loopback host), the login of a bot user, `password` a reference of BR-2 whose value is its password (Forgejo
+    creates and deletes tokens only with basic authentication), 1…16 token scopes `[a-z:-]{1,64}`
+    (`read:repository`, `write:issue`), `ca` an optional PEM reference.
+  - `github_app` `{"api", "app_id", "installation_id", "key", "repositories", "permissions"}`: the API base
+    (`https://api.github.com` or a GitHub Enterprise API, `https://`), the app and installation ids (> 0), `key` a
+    reference of BR-2 to the app's RSA private key (PEM, 2048…8192 bits), optional repository names (0…100,
+    `[A-Za-z0-9._-]{1,100}`) and permissions (`{name: "read" | "write" | "admin"}`, names `[a-z_]{1,64}`) that narrow
+    the installation token.
+  - `oauth2` `{"token_url", "client_id", "client_secret", "scopes", "audience", "ca"}`: the client credentials grant
+    (RFC 6749 §4.4) at an IdP's token endpoint (`https://`), `client_secret` a reference of BR-2, 0…32 scopes, an
+    optional `audience` parameter, `ca` an optional PEM reference.
+
+  The references are the broker's own keys (BR-13): no static secret of a CI role may name them.
+- BR-39 (endpoint): `POST /v1/agent` with `Content-Type: application/cbor` and the canonical CBOR body
+  `{v: 1, agent: id, request: id, grant: bytes}` of at most 64 KiB (23 AG-19); no bearer token. The global bucket
+  (BR-32) applies before the body is read. The answer is 200 with `{v: 1, bundle: bytes, token: bytes}` as canonical
+  CBOR (`application/cbor`, `Cache-Control: no-store`), errors are JSON as BR-31.
+- BR-40 (grant): the broker syncs the owner's account log through its machine (live; unreachable is 503), opens the
+  grant with its machine keys against the identity of the current epoch and exactly `ctx_grant` with its own machine
+  id and the posted agent and request ids, decodes it strictly (exactly 8192 padded bytes), requires the same ids, a
+  valid agent bundle, an active device authority as `approver`, valid handle, host, mode, role and rules, and
+  `at ≤ now + 120 s`, `now < until ≤ at + 3600 s` at its own clock. Any failure is 401.
+- BR-41 (role, limit, replay): the grant's role must be an agent role of the current policy (BR-6; otherwise 403),
+  then the role's `max_per_hour` applies (429). The replay key `SHA-256("agent-grant" ‖ request id)` is inserted into
+  the replay cache (BR-22) until `until + L` before anything is minted: one token per grant (401 when present). The
+  order is deliberate: a request refused by the limit does not use up its grant (the agent can retry within the
+  window), at the price that a replayed grant counts against the limit; agent roles have their own counters.
+- BR-42 (minting): the adapter mints a token with ttl = min(the role's `ttl`, `until − now`). Forgejo: `POST
+  /api/v1/users/{user}/tokens` with the scopes and the name `symbolon-broker-<16 hex>-<expiry in Unix seconds>`;
+  GitHub: an RS256 app JWT (60 s back-dated, 9 min) for `POST /app/installations/{id}/access_tokens` with the
+  repositories and permissions; OAuth 2.0: `grant_type=client_credentials` with `client_secret_basic`, a token
+  without `expires_in` is refused. Every adapter uses TLS 1.2 or later, no proxy, no redirects, 30 s, at most 64 KiB
+  of JSON. The token (1…8192 bytes) is sealed with `ctx_token` from the broker's machine keys to the grant's agent
+  bundle, padded to 9216 bytes, with `expires` = the end the service reports, at most now + ttl.
+- BR-43 (revocation): Forgejo tokens are deleted by a reaper at start and every 30 s: every token of the bot user
+  whose name has the exact form of BR-42 and whose encoded expiry has passed (the name is the ledger, so tokens of a
+  crashed broker are deleted by the next one); names of another form are never touched. GitHub App and OAuth 2.0
+  tokens are not revoked: they end at the service's expiry (23 L7).
+- BR-44 (audit): every request to `/v1/agent` writes one audit line (BR-33) with kind `agent`, the outcome and reason,
+  the agent's machine id, the request id, the role, handle, host and mode, the approving device and, for an
+  issuance, the token's non-secret reference (Forgejo: its name; GitHub: the installation; OAuth 2.0: the client id)
+  and its end; never the grant, the token or an adapter credential.
+
 ## 6. The service
 
-- BR-30 (endpoint): `POST /v1/exchange` with `Authorization: Bearer <JWT>` and a JSON body (strict, at most 16 KiB)
+- BR-30 (endpoint): `POST /v1/agent` (BR-39) and `POST /v1/exchange` with `Authorization: Bearer <JWT>` and a JSON body (strict, at most 16 KiB)
   `{"role": R, "ssh_public_key": K}` (`ssh_public_key` optional) and nothing else. Every other path is 404, every
   other method 405; there is no listing of roles, issuers or claims. Health endpoints are on a second, plain-HTTP
   listener that accepts only a loopback address (`/healthz`, `/readyz`; ready while a valid, fresh policy is
@@ -358,4 +413,7 @@ bound to an issuer) are found.
 | B18 | TLS interception of the JWKS fetch (mis-issued certificate) | inherent for `jwks_url`; `ca` or pinned keys (BR-21) | – |
 | B19 | A CI job with `CREATE` on a schema plants a function or operator overload that the broker's admin would call | BR-24 (`search_path`, qualified statements) | `TestSearchPathHijack`, `TestQueriesQualified` (pgroles) |
 | B20 | A CI job plants a `SECURITY DEFINER` function or a view that a later owner would lend its rights to | BR-25 (dropped with the user, never reassigned) | `TestNoReassign`, `TestLifecycle` (pgroles), `TestPolicyErrors` (`owner`) |
+| B22 | A forged, replayed or redirected agent grant (another broker, another agent, after its window) | BR-40, BR-41; 23 AG-18, AG-19; M18 | `TestOpenGrantRejects` (core/agent), `TestAgentExchange`, `TestAgentHandler`, `TestGrantReplayKey` |
+| B23 | A long-lived adapter credential (bot password, app key, client secret) issued or logged | BR-38 (own keys), BR-44 | `TestPolicyOwnKeys`, `TestAgentPolicyErrors`, `TestAgentAudit`, `TestAgentCredentials` |
+| B24 | A Forgejo token outlives its window (crash of the broker) | BR-43 | `TestForgejoReap` (internal/broker/tokens), `TestReapTokens`, `TestAgentExchange` |
 | B21 | A role whose `ref` or `environment` constraint is the bare `*` | BR-14 | `TestPolicyErrors` (`ref *`, `environment *`) |

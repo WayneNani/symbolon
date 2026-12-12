@@ -3,7 +3,7 @@ import type { AgentApproval, AgentBackend, AgentDecision } from '../backend/agen
 import { useBackend } from '../backend/context';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent } from '../components/ui/dialog';
-import { useI18n } from '../i18n';
+import { type I18n, useI18n } from '../i18n';
 import { ARM_MS } from './SshConfirmDialog';
 
 /** How often the UI asks the backend for open agent requests while the app is unlocked. */
@@ -60,13 +60,22 @@ export function AgentApprovalHost({ agents }: { agents: AgentBackend }) {
   return <AgentApprovalDialog key={request.hash} request={request} onAnswer={answer} />;
 }
 
+/** The secret as shown: the item (and field), or for a broker the role and the broker's short id (spec/23 AG-17). */
+function secretLabel(r: AgentApproval, t: I18n['t']): string {
+  if (r.broker !== '') {
+    return t('agents.secret.broker', { secret: r.secret, broker: r.broker.slice(0, 8) });
+  }
+  return r.field === '' ? r.secret : t('agents.secret.field', { secret: r.secret, field: r.field });
+}
+
 interface DialogProps {
   request: AgentApproval;
   onAnswer: (decision: AgentDecision) => void;
 }
 
 /**
- * The question (spec/23 AG-10): the authenticated facts first (agent, secret, destination, use, window), then the
+ * The question (spec/23 AG-10): the authenticated facts first (agent, secret, destination, use, allowed requests,
+ * window), then the
  * agent's purpose, quoted and marked as unverified. "Ablehnen" comes first and has the focus; Escape and a click
  * outside deny. "Freigeben" is armed only after a moment, so a keystroke meant elsewhere never approves.
  */
@@ -84,7 +93,7 @@ export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
     };
   }, []);
 
-  const secret = r.field === '' ? r.secret : t('agents.secret.field', { secret: r.secret, field: r.field });
+  const secret = secretLabel(r, t);
   return (
     <Dialog
       open
@@ -103,6 +112,23 @@ export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
           <dt className="text-muted">{t('agents.mode')}</dt>
           <dd className={r.mode === 'plain' ? 'm-0 text-warn' : 'm-0'}>
             {r.mode === 'plain' ? t('agents.mode.plain') : t('agents.mode.proxy')}
+          </dd>
+          <dt className="text-muted">{t('agents.allow')}</dt>
+          <dd className="m-0 min-w-0">
+            {r.allow.length === 0 ? (
+              t('agents.allow.all')
+            ) : (
+              <ul className="m-0 list-none p-0">
+                {r.allow.map((rule) => (
+                  <li key={rule.path} className="font-mono text-xs break-all">
+                    {rule.methods.join(', ')} {rule.path}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {r.mode === 'plain' && r.allow.length > 0 ? (
+              <p className="m-0 text-xs text-warn">{t('agents.allow.advisory')}</p>
+            ) : null}
           </dd>
           <dt className="text-muted">{t('agents.window')}</dt>
           <dd className="m-0">{t('agents.window.value', { minutes: Math.max(1, Math.round(r.windowSeconds / 60)) })}</dd>

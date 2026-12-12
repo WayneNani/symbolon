@@ -233,6 +233,8 @@ derives `KEK_dev` per authority id itself (`account.DeviceKEK`) once it has chos
 | `shamir-share` | `{op, account, authority: id, entry: hash, index: uint}` (`entry` = the emergency authority's add-authority) | the owner's identity at `entry` | the trustee's identity listed at position `index − 1` | `{share: bytes(32)}` | 12 EA-6, EA-8 |
 | `agent-request` | `{op, account, agent: id, request: id}` | the agent's machine bundle (23 AG-1) | the account identity of the current epoch | `AgentRequest` (23 §3) | 23 AG-7, AG-9 |
 | `agent-decision` | `{op, account, agent: id, request: id, request_hash: hash}` | the account identity of the current epoch | the agent bundle whose kid the agent record pins | `AgentDecision` (23 §4) | 23 AG-11, AG-12 |
+| `agent-grant` | `{op, account, agent: id, request: id, broker: id}` | the account identity of the current epoch | the broker bundle whose kid the agent record pins | `Grant` (23 AG-18) | 23 AG-18, 22 BR-40 |
+| `agent-token` | `{op, account, agent: id, request: id, broker: id}` | the broker's machine bundle | the agent bundle the grant names | `{v, value, expires}` (23 AG-19) | 22 BR-42, 23 AG-19 |
 | `shamir-release` | `{op, account, authority: id, request: hash, index: uint}` (`request` = `request_hash`, 12 §4) | a listed trustee's identity | the requester's identity at the request's `ref` | `{share: bytes(32)}` | 12 EA-19, EA-24 |
 
 Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.

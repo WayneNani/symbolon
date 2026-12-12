@@ -121,7 +121,8 @@ AccessPrincipal {name: string, role: string, orgMember: bool}
 AccountChange {seq: number, type: string, subject: string, kind: string}
 AccountInfo {handle: string, server: string, device: string}
 AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
-AgentApproval {id: string, hash: string, agent: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, purpose: string, requestedAt: string}
+AgentApproval {id: string, hash: string, agent: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, allow: []AgentRule, broker: string, purpose: string, requestedAt: string}
+AgentRule {methods: []string, path: string}
 AppInfo {platform: string, unlockMethod: string, preview: bool}
 ApprovalResult {appended: bool, approvals: number, threshold: number}
 AttachmentView {id: string, name: string, mediaType: string, size: number}

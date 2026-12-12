@@ -1,10 +1,11 @@
 (* ======================================================================
-   M16  AI agents: approval per use, release to the agent identity  (spec: 23 AG-1..AG-15, PX-5..PX-7)
+   M16  AI agents: approval per use, release to the agent identity  (spec: 23 AG-1..AG-16, PX-5..PX-7, PX-13)
    ======================================================================
 
    Protocol (23 §3, §4):
      registration (human, fingerprint compared, AG-1):  record(agent a, kid of the agent bundle) in a vault item;
-                                                        allowed(a, handle, host) from the record's secrets
+                                                        allowed(a, handle, host, rules) from the record's
+                                                        secrets (rules: the allow rules of AG-16)
      agent identity holder P (symbolon-proxy):
        request r fresh; req = (a, r, handle, host, window, purpose)                               (AG-7)
        envelope_req = SC(agent -> account identity, ctx_req = (op_req, a, r), req)  --server-->
@@ -14,9 +15,10 @@
        at the decision the server lists the request id again: D re-opens and re-checks that envelope and decides
        only if its request has the request_hash of the one shown (AG-10);
        envelope_dec = SC(identity -> pinned agent bundle, ctx_dec = (op_dec, a, r, H(req)),
-                         (approve, val(handle), window))                                       (AG-11)
+                         (approve, val(handle), window, rules))                                (AG-11)
      P: open envelope_dec with its keys against the identity and ctx_dec of ITS pending request (AG-12)
-        -> ProxyAccept(a, handle, host, window, r); the proxy then injects towards host only (PX-6, PX-7).
+        -> ProxyAccept(a, handle, host, window, r); the proxy then injects towards host only (PX-6, PX-7) and only
+           into requests its rules permit: ProxyRules(a, handle, host, rules, r) (PX-13).
 
    Adversary: the server = the network: it relays, drops, replays, reorders and forges messages, serves any bundle,
    and creates its own keys. It also plays the agent PROCESS: it chooses handle, host, window and purpose of every
@@ -31,6 +33,9 @@
      (Q5)      DeviceRelease(s,a,h,host,w,r) ==> HumanApproveIn(s,a,h,host,w,r): in a dialog s the device
                releases exactly what the human approved in s, also when a compromised agent sealed several
                requests under one id and the server swaps them between dialog and decision             => true
+     (Q6)      ProxyRules(a,h,host,rl,r) ==> AllowedRules(a,h,host,rl): the rules the proxy enforces are the
+               ones the human wrote into the record for that secret and host                        => true
+     (S6) sanity: the proxy takes the rules from the network (its own unsigned input)              => false
      (S1) sanity: the decision names nothing of the request: an approval is used for another host => false
      (S2) sanity: the device takes the agent bundle from the server (no kid pin): the value leaks  => false
      (S3) sanity: the decision binds handle, host, window but not the request: replay             => false
@@ -47,7 +52,8 @@
        Rotation (AG-14) is not modelled.
      - Records are a private table filled only by the registration (the fingerprint comparison of MK-2, scoped as
        in M1); the vault item that holds the record is authenticated by 04 (IT-3, M8) and not modelled. The human
-       allows attacker-chosen handles and hosts (any record the human could write).
+       allows attacker-chosen handles, hosts and allow rules (any record the human could write). Rules are an
+       opaque value: their matching (AG-16) is tested in core/agent, not modelled.
      - The human approves every request the device shows (the strongest assumption for the attacker); denials,
        the created-time window (AG-9) and the window's end on the proxy's clock (AG-13, PX-7) are not modelled:
        the window is a value bound into request and decision, and the proxy requires the one it asked for.
@@ -95,9 +101,12 @@ letfun scopen(dk: dkey, kidR: bitstring, spkS: pkey, kidS: bitstring, ctx: bitst
 
 (* records: agent id, pinned bundle (AG-1, AG-6); allowed: agent, handle, host (AG-2 record secrets) *)
 table record(bitstring, pkey, ekey).
-table allowed(bitstring, bitstring, bitstring).
+table allowed(bitstring, bitstring, bitstring, bitstring).
 
 event Allowed(bitstring, bitstring, bitstring).
+event AllowedRules(bitstring, bitstring, bitstring, bitstring).
+event ProxyRules(bitstring, bitstring, bitstring, bitstring, bitstring).
+event ProxyRulesS6(bitstring, bitstring, bitstring, bitstring, bitstring).
 event Compromised(bitstring).
 event AgentRequest(bitstring, bitstring, bitstring, bitstring, bitstring).
 event HumanApprove(bitstring, bitstring, bitstring, bitstring, bitstring).
@@ -165,6 +174,16 @@ query s10: bitstring, a10: bitstring, h10: bitstring, o10: bitstring, w10: bitst
 query s11: bitstring, a11: bitstring, h11: bitstring, o11: bitstring, w11: bitstring, r11: bitstring;
       event(DeviceReleaseS5(s11, a11, h11, o11, w11, r11)) ==> event(HumanApproveS5(s11, a11, h11, o11, w11, r11)).
 
+(* (Q6) *)
+(* EXPECT: event(ProxyRules(a12,h12,o12,l12,r12)) ==> event(AllowedRules(a12,h12,o12,l12)) => true *)
+query a12: bitstring, h12: bitstring, o12: bitstring, l12: bitstring, r12: bitstring;
+      event(ProxyRules(a12, h12, o12, l12, r12)) ==> event(AllowedRules(a12, h12, o12, l12)).
+
+(* (S6) *)
+(* EXPECT: event(ProxyRulesS6(a13,h13,o13,l13,r13)) ==> event(AllowedRules(a13,h13,o13,l13)) => false *)
+query a13: bitstring, h13: bitstring, o13: bitstring, l13: bitstring, r13: bitstring;
+      event(ProxyRulesS6(a13, h13, o13, l13, r13)) ==> event(AllowedRules(a13, h13, o13, l13)).
+
 (* (R1) *)
 (* EXPECT: not event(ProxyAccept( => false *)
 query a9: bitstring, h9: bitstring, o9: bitstring, w9: bitstring, r9: bitstring;
@@ -180,8 +199,12 @@ let Proxy(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI:
   event AgentRequest(a, h, host, w, r);
   out(c, seal(skA, kidA, ekI, kidI, (op_req, a, r), req, co));
   in(c, env: bitstring);
-  let (=approve, v: bitstring, =w) = scopen(dkA, kidA, spkI, kidI, (op_dec, a, r, H(req)), env) in
-  event ProxyAccept(a, h, host, w, r).
+  let (=approve, v: bitstring, =w, rl: bitstring) = scopen(dkA, kidA, spkI, kidI, (op_dec, a, r, H(req)), env) in
+  event ProxyAccept(a, h, host, w, r);
+  event ProxyRules(a, h, host, rl, r);
+  (* S6: rules from the proxy's own unsigned input instead of the decision *)
+  in(c, rlx: bitstring);
+  event ProxyRulesS6(a, h, host, rlx, r).
 
 (* S1: the decision ctx names only the agent; the proxy takes it for its pending request. *)
 let ProxyS1(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI: bitstring, ekI: ekey) =
@@ -224,18 +247,18 @@ let Device(skI: skey, dkI: dkey, kidI: bitstring) =
   let kidA = kid(spkA, ekA) in
   let shown = scopen(dkI, kidI, spkA, kidA, (op_req, a, r), env) in
   let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) = shown in
-  get allowed(=a, =h, =host) in
+  get allowed(=a, =h, =host, rl: bitstring) in
   new s: bitstring;
   event HumanApprove(a, h, host, w, r);
   event HumanApproveIn(s, a, h, host, w, r);
   in(c, env2: bitstring);
   let req = scopen(dkI, kidI, spkA, kidA, (op_req, a, r), env2) in
   let (=a, =r, hd: bitstring, hostd: bitstring, wd: bitstring, purposed: bitstring) = req in
-  get allowed(=a, =hd, =hostd) in
+  get allowed(=a, =hd, =hostd, rld: bitstring) in
   if H(req) = H(shown) then
   event DeviceRelease(s, a, hd, hostd, wd, r);
   new co: bitstring;
-  out(c, seal(skI, kidI, ekA, kidA, (op_dec, a, r, H(req)), (approve, val(hd), wd), co)).
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec, a, r, H(req)), (approve, val(hd), wd, rld), co)).
 
 (* S5: as Device, but the decision takes the request listed at decision time without comparing it with the one
    shown. *)
@@ -245,13 +268,13 @@ let DeviceS5(skI: skey, dkI: dkey, kidI: bitstring) =
   let kidA = kid(spkA, ekA) in
   let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
       scopen(dkI, kidI, spkA, kidA, (op_req5, a, r), env) in
-  get allowed(=a, =h, =host) in
+  get allowed(=a, =h, =host, rl: bitstring) in
   new s: bitstring;
   event HumanApproveS5(s, a, h, host, w, r);
   in(c, env2: bitstring);
   let req = scopen(dkI, kidI, spkA, kidA, (op_req5, a, r), env2) in
   let (=a, =r, hd: bitstring, hostd: bitstring, wd: bitstring, purposed: bitstring) = req in
-  get allowed(=a, =hd, =hostd) in
+  get allowed(=a, =hd, =hostd, rld: bitstring) in
   event DeviceReleaseS5(s, a, hd, hostd, wd, r);
   new co: bitstring;
   out(c, seal(skI, kidI, ekA, kidA, (op_dec5, a, r, H(req)), (approve, val_s5(hd), wd), co)).
@@ -262,7 +285,7 @@ let DeviceS1(skI: skey, dkI: dkey, kidI: bitstring) =
   let kidA = kid(spkA, ekA) in
   let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
       scopen(dkI, kidI, spkA, kidA, (op_req1, a, r), env) in
-  get allowed(=a, =h, =host) in
+  get allowed(=a, =h, =host, rl: bitstring) in
   event HumanApproveS1(a, h, host, w, r);
   new co: bitstring;
   out(c, seal(skI, kidI, ekA, kidA, (op_dec1, a), (approve, val_s1(h)), co)).
@@ -274,7 +297,7 @@ let DeviceS2(skI: skey, dkI: dkey, kidI: bitstring) =
   let kidA = kid(spkA, ekA) in
   let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
       scopen(dkI, kidI, spkA, kidA, (op_req2, a, r), env) in
-  get allowed(=a, =h, =host) in
+  get allowed(=a, =h, =host, rl: bitstring) in
   event HumanApproveS2(a, h, host, w, r);
   new co: bitstring;
   let req = (a, r, h, host, w, purpose) in
@@ -286,7 +309,7 @@ let DeviceS3(skI: skey, dkI: dkey, kidI: bitstring) =
   let kidA = kid(spkA, ekA) in
   let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
       scopen(dkI, kidI, spkA, kidA, (op_req3, a, r), env) in
-  get allowed(=a, =h, =host) in
+  get allowed(=a, =h, =host, rl: bitstring) in
   event HumanApproveS3(a, h, host, w);
   new co: bitstring;
   out(c, seal(skI, kidI, ekA, kidA, (op_dec3, a), (approve, val_s3(h), h, host, w), co)).
@@ -297,17 +320,18 @@ let DeviceS4(skI: skey, dkI: dkey, kidI: bitstring) =
   let kidA = kid(spkA, ekA) in
   let (=a, =r, h: bitstring, host: bitstring, w: bitstring, purpose: bitstring) =
       scopen(dkI, kidI, spkA, kidA, (op_req4, a, r), env) in
-  get allowed(=a, =h, =host) in
+  get allowed(=a, =h, =host, rl: bitstring) in
   event HumanApproveS4(a, h, host, w, r);
   new co: bitstring;
   let req = (a, r, h, host, w, purpose) in
   out(c, seal(skI, kidI, ekA, kidA, (op_dec4, a, r, H(req)), (approve, val_s4(h), w), co)).
 
-(* ---------- registration (AG-1): the human allows attacker-chosen handles and hosts ---------- *)
+(* ---------- registration (AG-1): the human allows attacker-chosen handles, hosts and rules ---------- *)
 let Allow(a: bitstring) =
-  in(c, (h: bitstring, host: bitstring));
+  in(c, (h: bitstring, host: bitstring, rl: bitstring));
   event Allowed(a, h, host);
-  insert allowed(a, h, host).
+  event AllowedRules(a, h, host, rl);
+  insert allowed(a, h, host, rl).
 
 (* An honest agent: its keys stay in the proxy. *)
 let HonestAgent(spkI: pkey, kidI: bitstring, ekI: ekey) =

@@ -15,6 +15,12 @@ export type AgentMode = 'proxy' | 'plain';
 /** The answer to a request. */
 export type AgentDecision = 'approve' | 'deny';
 
+/** An allow rule of a secret (spec/23 AG-16): the methods and the path pattern a request must match. */
+export interface AgentRule {
+  methods: string[];
+  path: string;
+}
+
 /** An open agent request this device checked. */
 export interface AgentApproval {
   id: string;
@@ -25,7 +31,7 @@ export interface AgentApproval {
   hash: string;
   /** The agent's name from its record. */
   agent: string;
-  /** Title of the item whose value is released. */
+  /** Title of the item whose value is released (with a broker: the broker role). */
   secret: string;
   /** Field label or kind; empty: the item's value. */
   field: string;
@@ -34,6 +40,13 @@ export interface AgentApproval {
   destination: string;
   mode: AgentMode;
   windowSeconds: number;
+  /** Allow rules of the secret (enforced by the proxy, advisory in plain mode); empty: every request. */
+  allow: AgentRule[];
+  /**
+   * Id (hex) of the symbolon-broker that mints a short-lived token for the secret (spec/23 AG-17); secret is then the
+   * broker role. Empty: the value of an item.
+   */
+  broker: string;
   /** Stated by the agent, unverified; may be empty. */
   purpose: string;
   /** ISO time of the request (the agent's clock). */

@@ -71,10 +71,28 @@ func TestCertificateIdentity(t *testing.T) { // SA-26
 	}
 	// The certificate offered under the plain key's algorithm, the plain key itself, another host, no binding.
 	ta.refused(t, sign(s, certauth(sid(1), crypto.SSHTypeEd25519, cert, host.PublicBlob())), "key algorithm")
+	ta.refused(t, sign(s, certauth(sid(1), crypto.SSHTypeRSA, cert, host.PublicBlob())), "key algorithm")
 	ta.refused(t, sign(s, certauth(sid(1), crypto.SSHTypeEd25519Cert, ed.PublicBlob(), host.PublicBlob())), "key blob")
 	ta.refused(t, sign(&session{}, certauth(sid(1), crypto.SSHTypeEd25519Cert, cert, host.PublicBlob())), "no binding")
 	if a := ta.run(t, s, signReq(ed.PublicBlob(), certauth(sid(1), crypto.SSHTypeEd25519, ed.PublicBlob(),
 		host.PublicBlob()), 0))[0]; a.typ != msgFailure {
 		t.Fatal("the plain key signed although only its certificate is loaded")
+	}
+}
+
+// TestPlainKeyAlgorithm: the algorithm check of SA-26 applies to certificates only; a plain RSA key logs in under
+// rsa-sha2-256, a name other than its key type.
+func TestPlainKeyAlgorithm(t *testing.T) {
+	rsa, host := keys(t)["rsa"], keys(t)["host"]
+	ta := newTestAgent(t, 0)
+	ta.load(t, map[string]Policy{"rsa": {}})
+	s := &session{}
+	if got := ta.run(t, s, bindFrame(t, host, sid(1), false)); got[0].typ != msgSuccess {
+		t.Fatal("bind failed")
+	}
+	a := ta.run(t, s, signReq(rsa.PublicBlob(), certauth(sid(1), crypto.SSHAlgRSASHA256, rsa.PublicBlob(),
+		host.PublicBlob()), 2))[0]
+	if a.typ != msgSignResponse || string(newReader(newReader(a.body).str()).str()) != crypto.SSHAlgRSASHA256 {
+		t.Fatalf("rsa login: %d %s", a.typ, ta.lastReason(t))
 	}
 }

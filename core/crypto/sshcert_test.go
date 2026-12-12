@@ -6,6 +6,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
@@ -258,6 +259,24 @@ func TestParseSSHCertBlob(t *testing.T) { // SA-26
 		if _, err := ParseSSHCertBlob(b); !errors.Is(err, ErrSSHCert) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// The size limit: a certificate blob of exactly MaxSSHCertLine bytes (padded with the key ID) parses, one byte
+	// more does not.
+	sized := func(n int) []byte {
+		spec := certSpec()
+		spec.KeyID = strings.Repeat("i", n-len(byLine.Blob)+len(certSpec().KeyID))
+		f := strings.Fields(must(ca.SignSSHCertificate(sub.PublicBlob(), spec)))
+		b := must(base64.StdEncoding.DecodeString(f[1]))
+		if len(b) != n {
+			t.Fatalf("fixture: %d bytes", len(b))
+		}
+		return b
+	}
+	if _, err := ParseSSHCertBlob(sized(MaxSSHCertLine)); err != nil {
+		t.Fatalf("blob at the limit: %v", err)
+	}
+	if _, err := ParseSSHCertBlob(sized(MaxSSHCertLine + 1)); !errors.Is(err, ErrSSHCert) {
+		t.Fatalf("blob over the limit: %v", err)
 	}
 	// An extension whose empty data field is encoded as an empty string inside it: x/crypto reads it as the same
 	// certificate (the signature verifies over the re-encoding), but it is not the canonical blob.

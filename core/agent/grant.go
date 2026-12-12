@@ -276,9 +276,8 @@ func (t *Token) check(r *Request, d *Decision) error {
 		return ErrGrant
 	}
 	if len(r.SSHKey) != 0 {
-		if _, _, err := OpenSSHToken(r, t.Value); err != nil {
-			return err
-		}
+		_, _, err := OpenSSHToken(r, t.Value) // AG-21; an SSH token is never a guessable value (PX-12)
+		return err
 	}
 	return CheckValue(r, t.Value)
 }

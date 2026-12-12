@@ -141,7 +141,7 @@ func New(cfg Config) (*Proxy, error) {
 	if err := p.addSSH(cfg.SSH); err != nil {
 		return nil, err
 	}
-	if len(p.secrets)+len(p.sshSecrets) == 0 {
+	if len(p.secrets) == 0 && len(p.sshSecrets) == 0 {
 		return nil, ErrConfig
 	}
 	if p.cfg.Window == 0 {

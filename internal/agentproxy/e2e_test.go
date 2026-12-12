@@ -283,7 +283,66 @@ func TestMainFailures(t *testing.T) {
 			t.Errorf("%s: exit %d", name, code)
 		}
 	}
+	// What the exit code does not show: the message names the bad --ssh.
+	var stderr bytes.Buffer
+	e := env(nil, nil)
+	e.Stderr = &stderr
+	if agentproxy.Main(w.Ctx, append(base, "--ssh", "web", "--ssh-socket", sock), e) != 1 ||
+		!strings.Contains(stderr.String(), `--ssh "web"`) {
+		t.Errorf("bad ssh: %s", stderr.String())
+	}
+	// A start that fails after listening closes the HTTP listener and the SSH socket.
+	rec := &closeRec{}
+	e = env(nil, nil)
+	e.Listen = func(string) (net.Listener, error) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		rec.Listener = l
+		return rec, err
+	}
+	if agentproxy.Main(w.Ctx, sshArgs("--ssh-socket", filepath.Join(dirAsFile, "x", "s.sock")), e) != 1 || !rec.closed {
+		t.Error("the listener stays open after the SSH socket failed")
+	}
+	sock2 := filepath.Join(shortDir(t), "p", "ssh.sock")
+	if agentproxy.Main(w.Ctx, sshArgs("--ssh-socket", sock2, "--token-file", "/nonexistent/http_proxy"), listening()) != 1 {
+		t.Error("token file")
+	}
+	if c, err := net.Dial("unix", sock2); err == nil {
+		_ = c.Close()
+		t.Error("the SSH socket stays open after the token file failed")
+	}
+	// A listener that fails is an error, with and without SSH.
+	failing := func() agentproxy.Env {
+		e := env(nil, nil)
+		e.Listen = func(string) (net.Listener, error) {
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			return failingListener{l}, err
+		}
+		return e
+	}
+	if code := agentproxy.Main(w.Ctx, base, failing()); code != 1 {
+		t.Errorf("failing listener: exit %d", code)
+	}
+	if code := agentproxy.Main(w.Ctx, sshArgs("--ssh-socket", filepath.Join(shortDir(t), "p", "ssh.sock")),
+		failing()); code != 1 {
+		t.Errorf("failing listener with SSH: exit %d", code)
+	}
 }
+
+// closeRec records whether the listener was closed.
+type closeRec struct {
+	net.Listener
+	closed bool
+}
+
+func (c *closeRec) Close() error {
+	c.closed = true
+	return c.Listener.Close()
+}
+
+// failingListener fails every Accept.
+type failingListener struct{ net.Listener }
+
+func (failingListener) Accept() (net.Conn, error) { return nil, errors.New("accept failed") }
 
 func pemOf(c *x509.Certificate) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})

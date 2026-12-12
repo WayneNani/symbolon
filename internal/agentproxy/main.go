@@ -67,10 +67,7 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
 // ParseSSH parses one --ssh: HANDLE@HOST[,HOST…] (PX-14); hosts are lowercased.
 func ParseSSH(s string) (SSHSecret, error) {
-	handle, hosts, ok := strings.Cut(s, "@")
-	if !ok {
-		return SSHSecret{}, ErrConfig
-	}
+	handle, hosts, _ := strings.Cut(s, "@") // without "@" the hosts are "", which checkSSH refuses
 	sec := SSHSecret{Handle: handle}
 	for h := range strings.SplitSeq(hosts, ",") {
 		sec.Hosts = append(sec.Hosts, strings.ToLower(h))

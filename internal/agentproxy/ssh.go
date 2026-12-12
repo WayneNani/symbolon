@@ -165,13 +165,13 @@ func sshParams(raw string) (handle, host string, ok bool) {
 	if err != nil {
 		return "", "", false
 	}
-	if len(q) != 2 {
-		return "", "", false
-	}
 	if len(q["handle"]) != 1 {
 		return "", "", false
 	}
 	if len(q["host"]) != 1 {
+		return "", "", false
+	}
+	if len(q) > 2 {
 		return "", "", false
 	}
 	return q["handle"][0], strings.ToLower(q["host"][0]), true

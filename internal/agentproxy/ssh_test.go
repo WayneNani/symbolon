@@ -10,7 +10,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,8 +62,9 @@ func newSSHFixture(t *testing.T) (*fixture, *sshCA) {
 	f.ask.token = ca.token
 	p, err := New(Config{Token: proxyPass, Ask: f.ask.ask, Upstream: f.up, Purpose: "default purpose",
 		Logger: slog.New(slog.NewTextHandler(f.logs, nil)), Now: func() time.Time { return f.now },
-		Secrets:   []Secret{{Handle: "forgejo", Hosts: []string{"api.example.org"}, Headers: []string{"Authorization"}}},
-		SSH:       []SSHSecret{{Handle: "web", Hosts: []string{"web-01.example.org", "web-02.example.org:2222"}}},
+		Secrets: []Secret{{Handle: "forgejo", Hosts: []string{"api.example.org"}, Headers: []string{"Authorization"}}},
+		SSH: []SSHSecret{{Handle: "web", Hosts: []string{"web-01.example.org", "web-02.example.org:2222",
+			"web-03.example.org", "web-04.example.org"}}},
 		SSHSocket: sshSocket})
 	if err != nil {
 		t.Fatal(err)
@@ -184,6 +187,9 @@ func TestSSHEndpoint(t *testing.T) {
 		comments[0] != "symbolon-proxy web@web-02.example.org:2222" {
 		t.Fatalf("after the first window: %q", comments)
 	}
+	if len(f.p.grants) != 1 {
+		t.Fatalf("expired grant kept: %d grants", len(f.p.grants))
+	}
 	// A sign request after the second window refreshes the agent first: refused, the key is gone, the attempt logged
 	// only if a loaded key was named.
 	blobs, _ = identities(t, f.p.SSHAgent())
@@ -235,6 +241,9 @@ func TestSSHRefusals(t *testing.T) {
 		{"host twice", http.MethodPost, sshURL("handle=web&host=web-01.example.org&host=x.org"), nil, 400},
 		{"extra", http.MethodPost, sshURL("handle=web&host=web-01.example.org&x=1"), nil, 400},
 		{"bad query", http.MethodPost, sshURL("handle=web&host=%zz"), nil, 400},
+		{"bad pair", http.MethodPost, sshURL("handle=web&host=web-01.example.org&%zz=1"), nil, 400},
+		{"no host, other", http.MethodPost, sshURL("handle=web&x=1"), nil, 400},
+		{"no handle, other", http.MethodPost, sshURL("host=web-01.example.org&x=1"), nil, 400},
 		{"unknown handle", http.MethodPost, sshURL("handle=db&host=web-01.example.org"), nil, 403},
 		{"http secret", http.MethodPost, sshURL("handle=forgejo&host=api.example.org"), nil, 403},
 		{"other host", http.MethodPost, sshURL("handle=web&host=db-01.example.org"), nil, 403},
@@ -262,8 +271,13 @@ func TestSSHRefusals(t *testing.T) {
 			t.Errorf("%s: a key was loaded", c.name)
 		}
 	}
-	// The proxy token is required at the SSH endpoint too.
+	// An unknown handle is refused as such (its hosts are not looked at).
 	f, _ := newSSHFixture(t)
+	if w := f.do(http.MethodPost, sshURL("handle=db&host=web-01.example.org"), nil); !strings.Contains(w.Body.String(),
+		"handle not allowed") {
+		t.Fatalf("unknown handle: %s", w.Body)
+	}
+	// The proxy token is required at the SSH endpoint too.
 	r, _ := http.NewRequest(http.MethodPost, sshURL("handle=web&host=web-01.example.org"), nil)
 	w := &recorder{h: http.Header{}}
 	f.p.ServeHTTP(w, r)
@@ -306,6 +320,7 @@ func TestSSHConfig(t *testing.T) {
 	} {
 		c := ok
 		c.SSH = []SSHSecret{{Handle: "web", Hosts: []string{"a.org"}}}
+		c.Secrets = []Secret{{Handle: "api", Hosts: []string{"c.org"}, Headers: []string{"X"}}} // not empty without SSH
 		mod(&c)
 		if _, err := New(c); !errors.Is(err, ErrConfig) {
 			t.Errorf("%s: %v", name, err)
@@ -324,7 +339,7 @@ func TestParseSSH(t *testing.T) {
 		}
 	}
 	var u uids
-	if u.Set("1000") != nil || u.Set("x") == nil || u.Set("-1") == nil || u.String() != "[1000]" {
+	if u.Set("1000") != nil || u.Set("0") != nil || u.Set("x") == nil || u.Set("-1") == nil || u.String() != "[1000 0]" {
 		t.Fatal(u)
 	}
 }
@@ -333,12 +348,13 @@ func TestParseSSH(t *testing.T) {
 // window ended before its timer fired.
 func TestSSHReloadSkips(t *testing.T) {
 	f, _ := newSSHFixture(t)
-	if w := f.do(http.MethodPost, sshURL("handle=web&host=web-01.example.org"), nil); w.Code != 200 {
-		t.Fatal(w.Code)
-	}
 	if w := f.do("GET", "http://api.example.org/", map[string]string{"Authorization": Placeholder("forgejo")}); w.Code != 201 {
 		t.Fatal(w.Code)
 	}
+	if w := f.do(http.MethodPost, sshURL("handle=web&host=web-01.example.org"), nil); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	value := f.p.grants[grantKey{"forgejo", "api.example.org"}].value
 	f.now = f.now.Add(61 * time.Second)
 	if w := f.do(http.MethodPost, sshURL("handle=web&host=web-02.example.org:2222"), nil); w.Code != 200 {
 		t.Fatal(w.Code)
@@ -346,5 +362,37 @@ func TestSSHReloadSkips(t *testing.T) {
 	if _, comments := identities(t, f.p.SSHAgent()); len(comments) != 1 ||
 		comments[0] != "symbolon-proxy web@web-02.example.org:2222" {
 		t.Fatalf("identities %q", comments)
+	}
+	f.p.expire() // drops and wipes the HTTP value too
+	if len(value) == 0 || bytes.Count(value, []byte{0}) != len(value) {
+		t.Fatalf("expired value not wiped: %q", value)
+	}
+}
+
+// TestSSHOrderAndTimer: the agent lists the certificates sorted by comment; the timer of a grant drops its key at
+// the end of the window without a sign request (PX-17).
+func TestSSHOrderAndTimer(t *testing.T) {
+	f, _ := newSSHFixture(t)
+	var now atomic.Int64
+	now.Store(1000)
+	f.p.cfg.Now = func() time.Time { return time.Unix(now.Load(), 0) } // the timer goroutine reads it
+	f.ask.window = 1
+	hosts := []string{"web-04.example.org", "web-02.example.org:2222", "web-03.example.org", "web-01.example.org"}
+	for _, h := range hosts {
+		if w := f.do(http.MethodPost, sshURL("handle=web&host="+h), nil); w.Code != 200 {
+			t.Fatal(w.Code)
+		}
+	}
+	if _, comments := identities(t, f.p.SSHAgent()); !slices.IsSorted(comments) || len(comments) != len(hosts) {
+		t.Fatalf("identities %q", comments)
+	}
+	now.Store(1002)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if blobs, _ := identities(t, f.p.SSHAgent()); len(blobs) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the keys outlived their window")
+		}
 	}
 }

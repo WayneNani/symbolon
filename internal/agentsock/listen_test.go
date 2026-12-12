@@ -5,6 +5,7 @@ package agentsock
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -207,6 +208,13 @@ func TestListenShared(t *testing.T) {
 		if c.want != nil && !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// A directory that cannot be created fails at its own Lstat (not later at the socket).
+	under := filepath.Join(file, "sub")
+	var pe *fs.PathError
+	if _, err := listen(filepath.Join(under, "a.sock"), os.Getuid(), []int{0}); !errors.As(err, &pe) ||
+		pe.Op != "lstat" || pe.Path != under {
+		t.Errorf("dir under a file: %v", err)
 	}
 	// A 0755 directory of the own user is fine (not writable by others).
 	l, err = listen(filepath.Join(mine, "a.sock"), os.Getuid(), []int{0})

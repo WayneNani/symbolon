@@ -154,10 +154,7 @@ func ParseSSHCertBlob(blob []byte) (*SSHCertInfo, error) {
 	if len(blob) > MaxSSHCertLine {
 		return nil, ErrSSHCert
 	}
-	pub, err := ssh.ParsePublicKey(blob)
-	if err != nil {
-		return nil, ErrSSHCert
-	}
+	pub, _ := ssh.ParsePublicKey(blob) // a blob that does not parse gives no key and fails the assertion
 	c, ok := pub.(*ssh.Certificate)
 	if !ok {
 		return nil, ErrSSHCert

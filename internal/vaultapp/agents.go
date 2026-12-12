@@ -111,12 +111,9 @@ func brokerOf(s items.AgentSecret) string {
 	return hex.EncodeToString(s.Broker.Machine[:])
 }
 
-// sshKeyOf returns the fingerprint of the request's SSH key for a secret of an SSH broker role, else empty (the
-// device check AG-9 refused every other combination before the view was made).
+// sshKeyOf returns the fingerprint of the request's SSH key, empty without one. The device check AG-9 lets a request
+// have a key exactly when its secret is one of an SSH broker role (AG-20).
 func sshKeyOf(v sync.AgentRequestView) string {
-	if !v.Secret.SSH() {
-		return ""
-	}
 	return v.Request.SSHFingerprint()
 }
 

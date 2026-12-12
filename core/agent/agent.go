@@ -203,10 +203,7 @@ func validSSHKey(k []byte) bool {
 	if k == nil {
 		return true
 	}
-	typ, err := crypto.SSHPublicKeyType(k)
-	if err != nil {
-		return false
-	}
+	typ, _ := crypto.SSHPublicKeyType(k) // "" for a blob that does not parse
 	return typ == crypto.SSHTypeEd25519
 }
 

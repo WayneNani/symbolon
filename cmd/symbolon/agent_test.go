@@ -491,3 +491,14 @@ func TestAgentSSH(t *testing.T) { //nolint:paralleltest // newAgentSSHKey is glo
 	a.fail("names handle web twice", "", "agent", "register", "--secret", "web=@web-01.example.org", "--broker",
 		"web="+shortID(machine)+":r", "--broker-ssh", "web="+shortID(machine)+":s", shortID(machine))
 }
+
+// TestAddBrokersKinds: every --broker-ssh marks its secret as SSH, every --broker does not, in any number.
+func TestAddBrokersKinds(t *testing.T) {
+	specs := []secretSpec{{handle: "a"}, {handle: "b"}, {handle: "c"}, {handle: "d"}}
+	if err := addBrokers(specs, []string{"a=m1:r", "b=m2:r"}, []string{"c=m3:s", "d=m4:s"}); err != nil {
+		t.Fatal(err)
+	}
+	if specs[0].ssh || specs[1].ssh || !specs[2].ssh || !specs[3].ssh {
+		t.Fatalf("%+v", specs)
+	}
+}

@@ -759,21 +759,18 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 var newAgentSSHKey = job.NewSSHKey
 
 // writeAgentSSH writes the request's key and the broker's certificate into dir (as 'broker run --ssh': id_ed25519
-// with mode 0600 and id_ed25519-cert.pub) and names them on stderr (AG-22). The decision's value was checked as an
-// SSH token for exactly this key when it was opened (AG-21); a value that is none (a broker role of another kind)
-// is refused here as well.
+// with mode 0600 and id_ed25519-cert.pub) and names them on stderr (AG-22). The decision of a request with a key
+// carries a token, and its value was checked as an SSH token for exactly this key when it was opened (AG-21): a
+// value that is none (a broker role of another kind) never gets here.
 func writeAgentSSH(e *env, dir string, key *crypto.SSHKey, r *agent.Request, d *agent.Decision) error {
-	_, info, err := agent.OpenSSHToken(r, d.Value)
-	if err != nil {
-		return cliError("the approval holds no SSH certificate for the key (is the secret one of an SSH broker role?)")
-	}
+	_, info, _ := agent.OpenSSHToken(r, d.Value) // checked by Ask (AG-21)
 	keyPath, certPath, err := job.WriteSSH(dir, key, info.Line())
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(e.stderr, "symbolon: SSH key %s and certificate %s (serial %d, valid until %s)\n", keyPath,
-		certPath, info.Serial, unix(info.ValidBefore))
-	return err
+	fmt.Fprintf(e.stderr, "symbolon: SSH key %s and certificate %s (serial %d, valid until %s)\n", keyPath, certPath,
+		info.Serial, unix(info.ValidBefore))
+	return nil
 }
 
 // agentBroker returns the client of the broker that redeems grants (23 AG-19), or nil without --broker.

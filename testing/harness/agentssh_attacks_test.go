@@ -63,7 +63,7 @@ func TestRule_AG_SSHKeySubstitution(t *testing.T) {
 	attacker, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
 	key, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
 	ask := func(b *sshBrokerFunc) (*agent.Request, *agent.Decision, error) {
-		now := func() time.Time { return time.Unix(int64(w.Clock), 0) } //nolint:gosec // G115: clock seconds
+		now := func() time.Time { return time.Unix(int64(w.Clock), 0) }
 		asker := agentclient.New(ag.Machine, now, func(context.Context, time.Duration) error {
 			w.Clock += 2
 			w.DecideAll(true)

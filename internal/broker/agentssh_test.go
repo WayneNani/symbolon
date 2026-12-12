@@ -74,7 +74,7 @@ func TestAgentSSH(t *testing.T) {
 	ok(t, json.Unmarshal(s.audit.Bytes(), &line))
 	audit := line["ssh"].(map[string]any)
 	if line["token_ref"] != info.KeyID || audit["serial"] != float64(info.Serial) || audit["key"] != key.Fingerprint() ||
-		audit["valid_before"] != time.Unix(int64(info.ValidBefore), 0).UTC().Format(time.RFC3339) || //nolint:gosec // G115
+		audit["valid_before"] != time.Unix(int64(info.ValidBefore), 0).UTC().Format(time.RFC3339) ||
 		line["expires"] != audit["valid_before"] || line["host"] != "web-01.example.org" {
 		t.Fatalf("audit: %v", line)
 	}

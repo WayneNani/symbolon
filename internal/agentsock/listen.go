@@ -64,6 +64,7 @@ func listen(path string, uid int, others []int) (*Listener, error) {
 // sharedDir creates dir (mode 0711) if needed and checks that it is a directory of uid that neither group nor others
 // may write.
 func sharedDir(dir string, uid int) error {
+	//nolint:gosec // G301: 0711 on purpose, the listed users must traverse to the socket; nobody may list or write
 	_ = os.MkdirAll(dir, 0o711) // a failure shows in the Lstat below
 	fi, err := os.Lstat(dir)
 	if err != nil {

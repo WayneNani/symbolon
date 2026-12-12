@@ -79,7 +79,7 @@ func agentIdentities(t *testing.T, path string) [][]byte {
 // an SSH client finds it. The private key never leaves the proxy (spec/23 AG-20…AG-22, PX-14…PX-18; 22 BR-42).
 func TestSSHEndToEnd(t *testing.T) {
 	w := agentworld.New(t)
-	w.Clock = uint64(time.Now().Unix()) //nolint:gosec // G115: clock seconds
+	w.Clock = uint64(time.Now().Unix())
 	home := t.TempDir()
 	platform := bytes.Repeat([]byte{0x32}, 32)
 	if err := os.WriteFile(filepath.Join(home, "platform-secret"), platform, 0o600); err != nil {
@@ -107,7 +107,7 @@ func TestSSHEndToEnd(t *testing.T) {
 		{Item: logs.ID{2}, Name: "ssh-ca", Fields: []machine.Field{{Kind: items.KindSSHPrivateKey,
 			Value: ca.MarshalOpenSSH("ca", nil)}}},
 	}}
-	bnow := func() time.Time { return time.Unix(int64(w.Clock), 0) } //nolint:gosec // G115: clock seconds
+	bnow := func() time.Time { return time.Unix(int64(w.Clock), 0) }
 	ref, _ := broker.ParseRef("symbolon://broker/policy")
 	self := broker.NewMachineSource(br.Machine, func(context.Context) (sync.Transport, error) { return br.Session(), nil },
 		0, bnow)

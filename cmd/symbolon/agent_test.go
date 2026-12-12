@@ -384,7 +384,7 @@ func sshBroker(t *testing.T, m *cli, want *crypto.SSHKey) (url, ca string) {
 			w.WriteHeader(400)
 			return
 		}
-		now := uint64(e.now().Unix()) //nolint:gosec // G115: clock seconds
+		now := uint64(e.now().Unix())
 		line, _ := cak.SignSSHCertificate(want.PublicBlob(), crypto.SSHCertSpec{Type: crypto.SSHCertUser, KeyID: "k",
 			Serial: 7, Principals: []string{"deploy"}, ValidAfter: now - 60, ValidBefore: now + 60})
 		rules := []items.SSHHostRule{{Key: cak.PublicBlob(), CA: true}}

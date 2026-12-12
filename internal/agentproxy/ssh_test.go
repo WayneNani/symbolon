@@ -101,9 +101,12 @@ func identities(t *testing.T, a *sshagent.Agent) ([][]byte, []string) {
 func exchange(t *testing.T, a *sshagent.Agent, body []byte) []byte {
 	t.Helper()
 	c, s := net.Pipe()
-	done := make(chan error, 1)
-	go func() { done <- a.Serve(context.Background(), s, sshagent.Peer{}) }()
-	if _, err := c.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(body))), body...)); err != nil { //nolint:gosec // G115: short test messages
+	done := make(chan struct{})
+	go func() {
+		_ = a.Serve(context.Background(), s, sshagent.Peer{}) // ends when the pipe closes
+		close(done)
+	}()
+	if _, err := c.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(body))), body...)); err != nil {
 		t.Fatal(err)
 	}
 	var h [4]byte
@@ -123,7 +126,7 @@ func exchange(t *testing.T, a *sshagent.Agent, body []byte) []byte {
 // signRequest is SSH_AGENTC_SIGN_REQUEST for blob with some data.
 func signRequest(blob []byte) []byte {
 	b := []byte{13}
-	b = binary.BigEndian.AppendUint32(b, uint32(len(blob))) //nolint:gosec // G115: a key blob
+	b = binary.BigEndian.AppendUint32(b, uint32(len(blob)))
 	b = append(b, blob...)
 	b = binary.BigEndian.AppendUint32(b, 4)
 	b = append(b, "data"...)

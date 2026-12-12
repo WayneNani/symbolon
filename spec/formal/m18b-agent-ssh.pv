@@ -1,0 +1,236 @@
+(* ======================================================================
+   M18b  AI agents: SSH certificates of a broker  (spec: 23 AG-20..AG-22, PX-15..PX-17; 22 BR-42 ssh)
+   ======================================================================
+
+   Protocol, on top of M18 (request, decision, grant, token): the agent side generates a fresh SSH key pair per
+   request and puts the public key into the request; the device shows its fingerprint and copies it into the grant;
+   the broker certifies exactly the grant's key with its CA (role = the principals) and seals the certificate as the
+   token; the agent side checks that the certificate is for its key and logs in.
+     agent identity holder A (keys skA, dkA; bundle pkA), SSH key kp fresh per request:
+       req = (a, r, host, spk(kp))
+       envelope_req = SC(agent -> account identity, ctx_req = (op_req, a, r), req)               --server-->
+     device D: open envelope_req against the pinned agent bundle; secret of an SSH broker role: broker b (pinned
+       bundle pkB), role; the human approves (a, r, key, b, role)                              (AG-10, AG-20)
+       grant          = (a, r, b, pkA, role, host, key)                                        (AG-18)
+       envelope_grant = SC(identity -> pkB, ctx_grant = (op_grant, a, r, b), grant)
+       envelope_dec   = SC(identity -> pkA, ctx_dec = (op_dec, a, r, H(req)), (approve, envelope_grant))
+     A: open the decision, post (a, r, envelope_grant) to the broker                           (AG-19)
+     broker B (machine id b, keys skB, dkB; SSH CA skCA):
+       open envelope_grant with the posted a, r and its own b; replay entry per request; new serial;
+       cert = sign(skCA, (l_cert, grant.key, role, serial))                                    (BR-42 ssh)
+       envelope_token = SC(B -> grant.pkA, ctx_token = (op_tok, a, r, b), cert)
+     A: open the token (bundle kid = the grant's recipient kid); the certificate must be for spk(kp) (AG-21); A then
+        answers login challenges of any server with (cert, sign(kp, (l_ssh, chal)))           (PX-16)
+     sshd S (trusts spk(skCA), TrustedUserCAKeys): new chal; accepts (cert, sig) if the CA signed cert for some
+        key k and role and sig verifies under k: SSHLogin(k, role)
+
+   Adversary as M18: the server and the network between agent and broker (reads, replays, changes every post and
+   answer) and towards sshd; it plays the agent process (chooses the host), registers agent and broker machines with
+   any bundle (copies of honest bundles included), holds the keys of compromised agents, and the human pins what it
+   registered. The honest brokers' keys, their CA keys and the identity stay secret. It may ask an honest agent to
+   sign any challenge (the agent's ssh client signs for whatever server it talks to).
+
+   Properties
+     (K1) inj: BrokerCertifies(b,a,r,k,role) ==> HumanApproveSSH(a,r,k,b,role): the honest broker certifies only the
+          key of a request a human approved, for that agent, request, broker and role, once            => true
+     (K2) SSHLogin(k,role) ==> HumanApproveSSH(a,r,k,b,role): a login with a certificate of the honest CA uses a key
+          some human approved for that role                                                           => true
+     (K3) attacker(kp) && SSHKeyOf(a,kp) ==> Compromised(a): the SSH key of an honest agent stays secret
+          (it never leaves the agent side)                                                             => true
+     (R2) reachability: an honest agent holds a certificate of the honest CA for its own key       => false (reached)
+     (R3) reachability: sshd accepts a login with a certificate of the honest CA                    => false (reached)
+     Sanity:
+     (S6) the broker certifies a key from the posted body instead of the grant's: the attacker replaces it in the
+          honest agent's post and obtains a certificate for its own key (K1, already non-injective)    => false
+
+   Abstractions: as M18 (SC, kid, hpke, signatures; one account; records and broker pins as private tables; the
+   replay cache as a restriction on Consume). The certificate is a CA signature over (key, role, serial); validity
+   times, options, extensions and the host keys of the token (PX-16) are not modelled: the agent's restriction to the
+   role's host keys is a local policy check of core/sshagent (spec/09), and sshd's check of the validity period is
+   not symbolic. Window, handle, purpose, mode and the request binding of AG-10 (M16) are not modelled.
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+type dkey.  type ekey.
+
+fun H(bitstring): bitstring.
+fun kid(pkey, ekey): bitstring.
+
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring, bitstring): bitstring.
+reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
+
+const l_sc, approve, l_cert, l_cert6, l_ssh, l_s6: bitstring.
+const op_req, op_dec, op_grant, op_tok, op_tok6: bitstring.
+
+letfun seal(sk: skey, kidS: bitstring, ek: ekey, kidR: bitstring, ctx: bitstring, pl: bitstring, coins: bitstring) =
+  (kidS, kidR, ctx, hpke(ek, (l_sc, H((ctx, kidS, kidR))), H(ctx), (pl, sign(sk, (l_sc, ctx, kidS, kidR, H(pl)))), coins)).
+
+letfun scopen(dk: dkey, kidR: bitstring, spkS: pkey, kidS: bitstring, ctx: bitstring, env: bitstring) =
+  let (=kidS, =kidR, =ctx, ct: bitstring) = env in
+  let (pl: bitstring, s: bitstring) = hpke_open(dk, (l_sc, H((ctx, kidS, kidR))), H(ctx), ct) in
+  if verify(s, spkS, (l_sc, ctx, kidS, kidR, H(pl))) = true then pl.
+
+table record(bitstring, pkey, ekey).
+table brokers(bitstring, pkey, ekey).
+table brokered(bitstring, bitstring, bitstring, pkey, ekey, bitstring).   (* agent, host -> broker, bundle, role *)
+
+event Compromised(bitstring).
+event SSHKeyOf(bitstring, skey).
+event HumanApproveSSH(bitstring, bitstring, pkey, bitstring, bitstring).
+event Consume(bitstring, bitstring, bitstring).
+event BrokerCertifies(bitstring, bitstring, bitstring, pkey, bitstring).
+event BrokerCertifiesS6(bitstring, bitstring, bitstring, pkey, bitstring).
+event SSHLogin(pkey, bitstring).
+event HonestKey(pkey).
+
+restriction b: bitstring, r: bitstring, x: bitstring, y: bitstring;
+  event(Consume(b, r, x)) && event(Consume(b, r, y)) ==> x = y.
+
+(* (K1) *)
+(* EXPECT: inj-event(BrokerCertifies( => true *)
+query b1: bitstring, a1: bitstring, r1: bitstring, k1: pkey, o1: bitstring;
+      inj-event(BrokerCertifies(b1, a1, r1, k1, o1)) ==> inj-event(HumanApproveSSH(a1, r1, k1, b1, o1)).
+
+(* (K2) *)
+(* EXPECT: event(SSHLogin( => true *)
+query b2: bitstring, a2: bitstring, r2: bitstring, k2: pkey, o2: bitstring;
+      event(SSHLogin(k2, o2)) ==> event(HumanApproveSSH(a2, r2, k2, b2, o2)).
+
+(* (K3) *)
+(* EXPECT: event(SSHKeyOf( => true *)
+query a3: bitstring, kp3: skey;
+      attacker(kp3) && event(SSHKeyOf(a3, kp3)) ==> event(Compromised(a3)).
+
+(* (R2) *)
+(* EXPECT: not event(HonestKey( => false *)
+query k4: pkey;
+      event(HonestKey(k4)).
+
+(* (R3) *)
+(* EXPECT: not event(SSHLogin( => false *)
+query k6: pkey, o6: bitstring;
+      event(SSHLogin(k6, o6)).
+
+(* (S6) *)
+(* EXPECT: event(BrokerCertifiesS6( => false *)
+query b5: bitstring, a5: bitstring, r5: bitstring, k5: pkey, o5: bitstring;
+      event(BrokerCertifiesS6(b5, a5, r5, k5, o5)) ==> event(HumanApproveSSH(a5, r5, k5, b5, o5)).
+
+(* ---------- the agent side (symbolon-proxy or 'agent request --ssh') ---------- *)
+
+let AgentSSH(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI: bitstring, ekI: ekey) =
+  in(c, host: bitstring);
+  new r: bitstring; new kp: skey; new co: bitstring;
+  event SSHKeyOf(a, kp);
+  let req = (a, r, host, spk(kp)) in
+  out(c, seal(skA, kidA, ekI, kidI, (op_req, a, r), req, co));
+  in(c, env: bitstring);
+  let (=approve, envG: bitstring) = scopen(dkA, kidA, spkI, kidI, (op_dec, a, r, H(req)), env) in
+  let (=kidI, kidR: bitstring, (=op_grant, =a, =r, b: bitstring), ctG: bitstring) = envG in
+  out(c, (a, r, envG));
+  in(c, (spkB: pkey, ekB: ekey, envT: bitstring));
+  if kid(spkB, ekB) = kidR then
+  let cert = scopen(dkA, kidA, spkB, kidR, (op_tok, a, r, b), envT) in
+  let (lc: bitstring, =spk(kp), role: bitstring, serial: bitstring) = getmsg(cert) in   (* AG-21: its own key *)
+  event HonestKey(spk(kp));
+  ! ( in(c, chal: bitstring); out(c, (cert, sign(kp, (l_ssh, chal)))) ).
+
+(* ---------- a device of the owner's account ---------- *)
+
+let Device(skI: skey, dkI: dkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, env: bitstring));
+  get record(=a, spkA, ekA) in
+  let kidA = kid(spkA, ekA) in
+  let req = scopen(dkI, kidI, spkA, kidA, (op_req, a, r), env) in
+  let (=a, =r, host: bitstring, k: pkey) = req in
+  get brokered(=a, =host, b, spkB, ekB, role) in
+  event HumanApproveSSH(a, r, k, b, role);
+  new co1: bitstring; new co2: bitstring;
+  let envG = seal(skI, kidI, ekB, kid(spkB, ekB), (op_grant, a, r, b), (a, r, b, spkA, ekA, role, host, k), co1) in
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec, a, r, H(req)), (approve, envG), co2)).
+
+(* ---------- an honest broker with its SSH CA, and the servers that trust the CA ---------- *)
+
+let Broker(b: bitstring, skB: skey, dkB: dkey, kidB: bitstring, spkI: pkey, kidI: bitstring, skCA: skey) =
+  in(c, (a: bitstring, r: bitstring, envG: bitstring));
+  let (=a, =r, =b, spkA: pkey, ekA: ekey, role: bitstring, host: bitstring, k: pkey) =
+      scopen(dkB, kidB, spkI, kidI, (op_grant, a, r, b), envG) in
+  new serial: bitstring; new co: bitstring;
+  event Consume(b, r, serial);
+  event BrokerCertifies(b, a, r, k, role);
+  out(c, (spk(skB), epk(dkB), seal(skB, kidB, ekA, kid(spkA, ekA), (op_tok, a, r, b),
+      sign(skCA, (l_cert, k, role, serial)), co))).
+
+(* S6: the key comes from the posted body, not from the grant (its own CA label, token op and replay entries). *)
+let BrokerS6(b: bitstring, skB: skey, dkB: dkey, kidB: bitstring, spkI: pkey, kidI: bitstring, skCA: skey) =
+  in(c, (a: bitstring, r: bitstring, envG: bitstring, k: pkey));
+  let (=a, =r, =b, spkA: pkey, ekA: ekey, role: bitstring, host: bitstring, kg: pkey) =
+      scopen(dkB, kidB, spkI, kidI, (op_grant, a, r, b), envG) in
+  new serial: bitstring; new co: bitstring;
+  event Consume((l_s6, b), r, serial);
+  event BrokerCertifiesS6(b, a, r, k, role);
+  out(c, (spk(skB), epk(dkB), seal(skB, kidB, ekA, kid(spkA, ekA), (op_tok6, a, r, b),
+      sign(skCA, (l_cert6, k, role, serial)), co))).
+
+(* sshd with TrustedUserCAKeys = spk(skCA): a login needs a certificate of the CA and a signature of its key. *)
+let SSHD(spkCA: pkey) =
+  new chal: bitstring;
+  out(c, chal);
+  in(c, (cert: bitstring, s: bitstring));
+  let (=l_cert, k: pkey, role: bitstring, serial: bitstring) = getmsg(cert) in
+  if verify(cert, spkCA, (l_cert, k, role, serial)) = true then
+  if verify(s, k, (l_ssh, chal)) = true then
+  event SSHLogin(k, role).
+
+let HonestBroker(spkI: pkey, kidI: bitstring) =
+  new b: bitstring; new skB: skey; new dkB: dkey; new skCA: skey;
+  let kidB = kid(spk(skB), epk(dkB)) in
+  insert brokers(b, spk(skB), epk(dkB));
+  out(c, (b, spk(skB), epk(dkB), spk(skCA)));
+  ( (! Broker(b, skB, dkB, kidB, spkI, kidI, skCA))
+  | (! BrokerS6(b, skB, dkB, kidB, spkI, kidI, skCA))
+  | (! SSHD(spk(skCA))) ).
+
+let AttackerBroker =
+  in(c, (spkX: pkey, ekX: ekey));
+  new b: bitstring;
+  insert brokers(b, spkX, ekX);
+  out(c, b).
+
+let Allow(a: bitstring) =
+  in(c, (host: bitstring, b: bitstring, role: bitstring));
+  get brokers(=b, spkB, ekB) in
+  insert brokered(a, host, b, spkB, ekB, role).
+
+let HonestAgent(spkI: pkey, kidI: bitstring, ekI: ekey) =
+  new a: bitstring; new skA: skey; new dkA: dkey;
+  let kidA = kid(spk(skA), epk(dkA)) in
+  insert record(a, spk(skA), epk(dkA));
+  out(c, (a, spk(skA), epk(dkA)));
+  ( (! Allow(a))
+  | (! AgentSSH(a, skA, dkA, kidA, spkI, kidI, ekI)) ).
+
+let CompromisedAgent =
+  in(c, (spkX: pkey, ekX: ekey));
+  new a: bitstring;
+  event Compromised(a);
+  insert record(a, spkX, ekX);
+  out(c, a);
+  (! Allow(a)).
+
+process
+  new skI: skey; new dkI: dkey;
+  let kidI = kid(spk(skI), epk(dkI)) in
+  out(c, (spk(skI), epk(dkI)));
+  ( (! HonestAgent(spk(skI), kidI, epk(dkI))) | (! CompromisedAgent)
+  | (! HonestBroker(spk(skI), kidI)) | (! AttackerBroker)
+  | (! Device(skI, dkI, kidI)) )

@@ -167,6 +167,15 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   first checked against the kept policy (SA-13…SA-15; a request that would be refused shows no dialog), then the
   host's unlock runs as a dialog (one at a time with the confirmations, SA-11), and the request is evaluated again
   with the keys loaded by the unlock. Without an unlock flow (the CLI) suspending is locking.
+- SA-26 (certificate identities, 23 PX-16): besides the public keys of SA-2 a host may load an Ed25519 user
+  certificate (`ssh-ed25519-cert-v01@openssh.com`, nothing else) as an identity: the blob must parse strictly in
+  canonical encoding (`crypto.ParseSSHCertBlob`: re-marshalled it is the same bytes; a non-canonical encoding that
+  OpenSSH's parser would accept is refused) and be of type user; another blob is skipped. The identity is listed with
+  the certificate blob; its fingerprint (comments, SA-16; log, SA-20; confirmation cache, SA-18) is that of the
+  certified key, as `ssh-add -l` shows it. A userauth request for it must name the certificate type as its
+  algorithm (`ssh-ed25519-cert-v01@openssh.com`, otherwise refused with reason `key algorithm`) and the certificate
+  blob as its key (SA-14 a); it is signed with `ssh-ed25519` by the certified key. The CLI and the desktop app load
+  no certificates; symbolon-proxy does (23 PX-16).
 - SA-21 (process hardening, S20): the agent process sets `PR_SET_DUMPABLE` to 0 (Linux: no ptrace by the same user,
   no core dump) and `RLIMIT_CORE` to 0. Unencrypted keys are parsed from the item for each signature and dropped;
   only bcrypt-protected keys stay decrypted in memory while unlocked. Go cannot reliably erase memory; short
@@ -184,6 +193,12 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   answers (`Lstat`, then a connection attempt); a live socket stops the start. Every accepted connection is checked
   with `SO_PEERCRED` (Linux) or `getpeereid` (macOS): a peer with another UID is closed without an answer.
   Windows (2.12): named pipe with `FILE_FLAG_FIRST_PIPE_INSTANCE`, DACL for the user only, owner check.
+- SA-27 (a socket for listed users, 23 PX-18): `agentsock.ListenShared(path, uids)` serves symbolon-proxy's agent to
+  an agent sandbox under another user. Without uids it is SA-10. With uids the directory is created with mode 0711
+  and must be a directory of the own user that neither group nor others can write (not a symlink); the socket gets
+  mode 0666, and every accepted connection whose peer UID (`SO_PEERCRED`, `getpeereid`) is neither the own nor one of
+  uids is closed without an answer (the file modes only let the listed users reach the socket; the peer check decides).
+  Stale sockets and live agents at the path are handled as in SA-10.
 
 ## 6. Git (AP 2.11c)
 

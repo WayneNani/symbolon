@@ -1,7 +1,7 @@
 # KI-Agenten: Zugangsdaten pro Nutzung freigeben (`symbolon agent`, `symbolon-proxy`)
 
-Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-19,
-PX-1…PX-13, Modelle M16 und M18). Bei Widersprüchen gilt `spec/`.
+Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-22,
+PX-1…PX-18, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
 
 Ein Coding-Agent (Claude Code, ein MCP-Server, ein Skript in der CI) braucht ab und zu ein Token, etwa um ein Tag zu
 pushen oder eine Release-Seite anzulegen. Er soll es nie dauerhaft bekommen und am besten gar nicht sehen. Symbolon
@@ -139,6 +139,19 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
   Client-Secret) bleibt auf dem Broker. Forgejo-Tokens löscht der Broker nach Ablauf; GitHub- und OAuth-Tokens
   laufen erst beim Dienst ab (höchstens eine Stunde bei GitHub, spec/23 L7).
 
+- `--broker-ssh 'HANDLE=MASCHINE:ROLLE'` macht aus dem Secret ein **SSH-Zertifikat** einer Broker-Rolle der Art
+  `ssh` (docs/broker.md, „SSH-Zertifikate für KI-Agenten“). Den Schlüssel erzeugt die Agentenseite pro Anfrage; der
+  Agent sieht ihn beim Proxy nie. `--allow` geht hier nicht (Regeln beschreiben HTTP-Anfragen):
+
+  ```
+  symbolon agent register --vault agent-ci --name claude-ci \
+    --secret 'web=@web-01.example.internal/10m' --broker-ssh 'web=1a2b3c4d:deploy-ssh' ci-runner
+  ```
+
+  Der Dialog zeigt „SSH-Zertifikat über Broker-Rolle deploy-ssh für Host web-01.example.internal“ und den
+  SHA256-Fingerabdruck des Schlüssels. Ältere Symbolon-Versionen kennen das nicht und lehnen den Eintrag und solche
+  Anfragen ab; aktualisiere die Geräte, die entscheiden sollen.
+
 Erneutes `agent register` für dieselbe Maschine ersetzt den Eintrag. `symbolon agent revoke claude-ci` legt ihn in
 den Papierkorb und sperrt die Maschine am Server.
 
@@ -212,6 +225,40 @@ KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `sy
 entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`, Standard 2 Minuten). Danach nutzt er den
 Wert für dieses Handle und diesen Host bis zum Ende des Zeitfensters und vergisst ihn dann.
 
+### SSH über den Proxy
+
+Mit `--ssh` bekommt der Proxy zusätzlich einen SSH-Agenten. Der Agent fragt über den Proxy (mit dem Proxy-Token aus
+`http_proxy`) nach einem Zertifikat und nutzt danach den Socket; den privaten Schlüssel sieht er nie:
+
+```
+sudo -u symbolon-proxy symbolon-proxy --home /var/lib/symbolon-proxy --listen 127.0.0.1:8411 \
+  --token-file /run/symbolon-proxy/http_proxy --broker https://broker.example.internal \
+  --ssh 'web@web-01.example.internal' --ssh-socket /run/symbolon-proxy/ssh/agent.sock --ssh-uid 1001
+```
+
+- `--ssh HANDLE@HOST[,HOST…]` nennt die Hosts, für die der Proxy überhaupt fragt (alles andere: 403 ohne Frage).
+- `--ssh-socket` ist der Socket des Agenten. Ohne `--ssh-uid` darf nur der Nutzer des Proxys hinein
+  (Verzeichnis 0700, Socket 0600). Läuft der Agent unter einem anderen Nutzer (empfohlen, spec/23 PX-11), nennt
+  `--ssh-uid` dessen UID: Das Verzeichnis wird 0711, der Socket 0666, und der Proxy prüft bei jeder Verbindung die
+  UID des Gegenübers (SO_PEERCRED); andere Nutzer werden ohne Antwort getrennt und protokolliert.
+
+Im Agenten (der Name `ssh.symbolon.invalid` ist reserviert und verlässt den Proxy nie):
+
+```
+curl -s -X POST 'http://ssh.symbolon.invalid/v1/ssh?handle=web&host=web-01.example.internal' \
+  -H 'X-Symbolon-Purpose: Deployment v1.4'
+# {"expires":"2026-12-13T10:15:00Z","socket":"/run/symbolon-proxy/ssh/agent.sock"}
+SSH_AUTH_SOCK=/run/symbolon-proxy/ssh/agent.sock ssh deploy@web-01.example.internal
+```
+
+`curl` nimmt `http_proxy` von selbst. Bis du entscheidest, hält der Proxy die Anfrage fest; danach erzeugt er für
+diese Freigabe einen Ed25519-Schlüssel, löst die Zusage beim Broker ein, prüft, dass das Zertifikat genau für diesen
+Schlüssel ist, und lädt es in seinen Agenten. Der Agent signiert ohne Rückfrage, aber nur Logins zu Servern, die
+einen Host-Key der Broker-Rolle vorweisen (OpenSSH ≥ 8.9 schickt dafür `session-bind`), kein Forwarding und keine
+SSHSIG-Signaturen. Im offenen Fenster beantwortet der Proxy weitere POSTs ohne neue Frage; am Fensterende verwirft er
+Schlüssel und Zertifikat. Eine **schon offene Sitzung** beendet das nicht (spec/23 L8): Lass die Rolle einen
+`force_command` mit `timeout` setzen.
+
 ### Klartext-Modus
 
 Für Werkzeuge ohne Proxy (der Eintrag braucht `+plain`):
@@ -223,12 +270,29 @@ TOKEN=$(symbolon agent request --host api.forgejo.example.org --purpose "Release
 `symbolon agent request` läuft mit dem Datenverzeichnis der Agenten-Identität, wartet auf die Entscheidung und gibt
 den Wert aus. Der Dialog warnt in diesem Modus: „Klartext an den Agenten“.
 
+Für ein SSH-Secret (Eintrag mit `+plain`) schreibt `--ssh DIR` Schlüssel und Zertifikat statt einer Ausgabe:
+
+```
+symbolon agent request --host web-01.example.internal --broker https://broker.example.internal \
+  --ssh ~/.ssh/symbolon web
+ssh -i ~/.ssh/symbolon/id_ed25519 deploy@web-01.example.internal
+```
+
+`id_ed25519` (0600) und `id_ed25519-cert.pub` gelten bis zum Ende des Zertifikats; der Host ist hier nur ein Hinweis,
+der Agent kann sich damit an jedem Server anmelden, der der CA für die Principals der Rolle vertraut.
+
 ## Was der Proxy protokolliert
 
-Eine JSON-Zeile pro Anfrage: Zeit, Methode, Host, Handles, Ergebnis (`forwarded`, `denied`, `refused`, `timeout`)
-und Status. Nie Pfad, Query, Header-Werte, Werte, Platzhalter oder das Proxy-Token.
+Eine JSON-Zeile pro Anfrage: Zeit, Methode, Host, Handles, Ergebnis (`forwarded`, `ssh`, `denied`, `refused`,
+`timeout`) und Status. Mit `--ssh` zusätzlich eine Zeile pro Zertifikat (Handle, Host, Fingerabdruck, Seriennummer,
+Principals, Ende) und eine pro Signaturanfrage an einen geladenen Schlüssel (Fingerabdruck, Nutzer, Ziel-Host-Key,
+erlaubt oder nicht, Grund). Nie Pfad, Query, Header-Werte, Werte, Platzhalter, Zertifikat, Schlüssel oder das
+Proxy-Token.
 
 ## Grenzen und offene Punkte
+
+- SSH: Eine offene Sitzung überdauert Fenster und Zertifikat; Zertifikate lassen sich nicht zurückziehen (OI-222).
+  Im Klartext-Modus hält der Agent Schlüssel und Zertifikat bis zu deren Ende (spec/23 L8).
 
 - Kein CONNECT und kein TLS-Aufbrechen (OI-241).
 - Die Android-App zeigt die Anfrage noch nicht an (OI-243); der Ping kommt an, entscheiden kannst du am Desktop

@@ -17,9 +17,13 @@ import (
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/internal/agentclient"
 	"github.com/WayneNani/symbolon/internal/agentproxy"
+	"github.com/WayneNani/symbolon/internal/agentsock"
 )
 
 func main() {
+	// Not dumpable, no core dump (09 SA-21, 23 PX-16): the proxy holds the secrets' values and the private keys of
+	// its SSH grants in memory; another process of the proxy's user cannot ptrace it. Best effort, as symbolon-nm.
+	_ = agentsock.Harden()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := agentproxy.Main(ctx, os.Args[1:], agentproxy.Env{Getenv: os.Getenv, Stdout: os.Stdout, Stderr: os.Stderr,
 		Now: time.Now, Dial: dial})

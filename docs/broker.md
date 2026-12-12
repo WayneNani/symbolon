@@ -220,6 +220,58 @@ In der Policy (alle Zugangsdaten als Referenzen in den Broker-Tresor):
   ablaufen, der Proxy benutzt es nur bis zum Fensterende.
 - **OAuth 2.0:** Client-Credentials an deinem IdP (Keycloak, Authentik, …); ohne `expires_in` lehnt der Broker ab.
 
+### SSH-Zertifikate für KI-Agenten
+
+Eine Agentenrolle der Art `ssh` stellt statt eines API-Tokens ein OpenSSH-User-Zertifikat aus (spec/22 BR-38, BR-42;
+spec/23 AG-20…AG-22). Den Schlüssel erzeugt die Agentenseite pro Anfrage selbst (beim `symbolon-proxy` nur im
+Speicher); die Anfrage trägt nur den öffentlichen Schlüssel, dein Gerät zeigt seinen Fingerabdruck, und der Broker
+zertifiziert genau diesen Schlüssel aus der Zusage, nie einen aus dem Body. Die CA ist eine der `ssh_cas` (wie für
+CI-Rollen):
+
+```json
+"ssh_cas": [{"name": "prod", "key": "symbolon://broker/ssh-ca"}],
+"agent_roles": [
+  {"name": "deploy-ssh", "ttl": "10m", "max_per_hour": 20,
+   "ssh": {"ca": "prod", "principals": ["deploy"],
+           "force_command": "timeout 600 /usr/local/bin/deploy",
+           "source_addresses": ["192.0.2.0/24"], "extensions": ["permit-pty"],
+           "hosts": [
+             {"name": "web-01.example.internal", "keys": ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… (Host-Key von web-01)"]},
+             {"name": "web-02.example.internal:2222", "keys": ["ssh-ed25519 AAAA… (Host-CA)"], "ca": true}
+           ]}}
+]
+```
+
+- `principals`, `source_addresses`, `force_command`, `extensions` wie bei CI-Rollen (nur User-Zertifikate, nie
+  Agent- oder X11-Forwarding); die Laufzeit ist das `ttl` der Rolle (1 min…1 h), höchstens bis zum Ende des
+  freigegebenen Fensters.
+- `hosts`: die Hosts, für die die Rolle Zertifikate ausstellt (1…64; der Name ist der Host, den du freigibst), je
+  1…8 Host-Keys als authorized_keys-Zeile oder mit `"ca": true` die CA ihrer Host-Zertifikate. Der Broker gibt sie
+  dem Agenten mit; der SSH-Agent des Proxys signiert nur für einen Server, der einen davon vorweist. Ein Host, der
+  nicht in der Rolle steht, wird abgelehnt (403).
+- `force_command` mit `timeout` ist dringend empfohlen: OpenSSH prüft das Zertifikat nur beim Login, eine offene
+  Sitzung überdauert Fenster und Zertifikat (spec/23 L8). Ohne `force_command` ist die Shell so mächtig wie das
+  Konto des Principals auf jedem Server, der der CA vertraut.
+- Zertifikat und Host-Keys müssen zusammen in 8192 Bytes passen (sonst 502); bei üblichen Rollen sind es wenige
+  hundert Bytes.
+
+Auf den Zielservern (`sshd_config`):
+
+```
+TrustedUserCAKeys /etc/ssh/symbolon-agent-ca.pub
+AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+ClientAliveInterval 60
+ClientAliveCountMax 3
+```
+
+`/etc/ssh/symbolon-agent-ca.pub` ist der öffentliche Schlüssel der CA (`ssh-keygen -y -f ca-key`), und
+`/etc/ssh/auth_principals/deploy` enthält die Zeile `deploy`: Nur Zertifikate mit diesem Principal dürfen sich als
+`deploy` anmelden. Eine eigene CA für Agenten (statt der CA der CI-Jobs) hält die beiden Welten getrennt.
+
+Im Audit-Log stehen pro Zertifikat Seriennummer, Principals, Fingerabdruck des Schlüssels und `valid_before`; die
+Key-ID `symbolon-broker:agent:<Anfrage-ID>:<Rolle>` steht auch im Log von `sshd` (`Accepted publickey … ID …`), so
+lassen sich Logins einer Freigabe zuordnen. Zurückziehen lässt sich ein Zertifikat nicht (OI-222).
+
 ## Betrieb
 
 - **Audit:** jede Anfrage eine JSON-Zeile in `audit_log` (und auf stderr): Ergebnis, Grund, Aussteller, Rolle, die
@@ -227,7 +279,8 @@ In der Policy (alle Zugangsdaten als Referenzen in den Broker-Tresor):
   Seriennummer und Principals des Zertifikats; nie Token, Werte oder Passwörter. Jede Zeile enthält den Hash der
   vorherigen: `symbolon-broker audit-verify /var/log/symbolon-broker/audit.log`.
   Einlösungen von Agenten-Zusagen stehen mit `"kind":"agent"` darin: Agent, Anfrage, Rolle, Ziel, freigebendes
-  Gerät, Token-Referenz (z. B. der Forgejo-Token-Name) und Ablauf, nie Zusage oder Token.
+  Gerät, Token-Referenz (z. B. der Forgejo-Token-Name, bei SSH die Key-ID) und Ablauf, bei SSH zusätzlich
+  Seriennummer, Principals und Schlüssel-Fingerabdruck; nie Zusage, Token oder Zertifikat.
 - **Aufräumen:** Alle 30 s beendet der Broker die Sitzungen abgelaufener Postgres-Nutzer, löscht ihre Objekte und
   Rechte und dann die Rolle, auch Reste eines abgestürzten Brokers.
 - **Entzug:** `revoke` + `rotate` im Broker-Tresor und `RevokeMachine` am Server (05 MA-5; die CLI bietet das

@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, M17 < 1 s, M18 ≈ 3 s, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, M17 < 1 s, M18 ≈ 3 s, M18b ≈ 1 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -48,6 +48,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M16 | AI agents: approval per use, release to the agent identity, binding to request, destination and window (23 AG-7…AG-12, AG-16, PX-13, AP 4.6) | `m16-agent-approval.pv` | done, all properties proved (injective approval for exactly agent, handle, host, window and request; only allow-listed destinations; a value reaches the attacker only through an approval to a compromised agent; the human approves only what the agent asked; in a dialog the device releases exactly what the human approved there, also when the server swaps envelopes under one request id; the proxy enforces exactly the allow rules the human wrote, AG-16); sanity attacks S1–S6 found as expected; under 1 s |
 | M17 | Anchoring after a rotation and the release of an account that cannot anchor (03 AN-1, AN-2, AN-4, SR-4; 05 RV-2b; OI-272) | `m17-anchor-release.pv` | done, all properties proved (an object signed with a superseded identity of an account without the right to anchor is used only if that account signed it or an honest owner or admin released it, although the server holds the account's old and new keys and a removed authority of an admin; an admin's object waits for its own anchor, a malicious admin cannot release it); a malicious admin releasing a member's forged objects kept as the stated limit (L1, the same power as removing the member); sanity attacks S1–S3 found as expected; under 1 s |
 | M18 | AI agents: grant to a broker, short-lived token sealed to the agent (23 AG-17…AG-19; 22 BR-39…BR-42) | `m18-agent-broker.pv` | done, all properties proved (the honest broker mints only for a grant a human approved for exactly that agent, request, role and broker, one token per grant; the agent uses only a token the broker the human approved minted for its own request; a token for an honest agent stays secret, although the attacker is the network between agent and broker and registers machines with any bundle); sanity attacks S1–S5 found as expected; ≈ 3 s |
+| M18b | AI agents: SSH certificates of a broker for a key the agent side generated (23 AG-20…AG-22, PX-15…PX-17; 22 BR-42) | `m18b-agent-ssh.pv` | done, all properties proved (the honest broker certifies only the key of a request a human approved, for that agent, request, broker and role, once; a login with a certificate of the honest CA uses a key a human approved for that role; the SSH key of an honest agent stays secret); sanity attack S6 (key from the posted body) found as expected; ≈ 1 s |
 
 ## Common abstractions and why they are adequate
 
@@ -678,6 +679,35 @@ bundle; without such a registration a grant for another broker id is sealed to a
 Each sanity variant has its own events; the variant brokers seal under their own token op labels and the S2 variant
 has its own request, decision and grant labels, so the main agent and broker never accept a variant's token or
 grant.
+
+## M18b — AI agents: SSH certificates (`m18b-agent-ssh.pv`)
+
+Protocol as in 23 AG-20…AG-22 and 22 BR-42 (`ssh`), on top of M18: the agent side generates a fresh SSH key pair per
+request and puts the public key into the request; the device approves `(agent, request, key, broker, role)` and
+copies the key into the grant; the broker opens the grant (posted agent and request ids, its own id; one replay entry
+per request), certifies the grant's key with its CA as `sign(CA, (key, role, serial))` with a fresh serial and seals
+the certificate as the token; the agent side requires the certificate to be for its own key and then answers login
+challenges of any server with `(certificate, sign(key, challenge))`. `sshd` trusts the honest broker's CA and accepts a
+login with a certificate of that CA and a signature of the certified key on its fresh challenge.
+
+The attacker is M18's (the server and the network between agent, broker and `sshd`; agent and broker machines with
+any bundle; compromised agents' keys; pins chosen by the human for what it registered) and may make honest agents
+sign any challenge. Honest brokers' machine and CA keys and the identity stay secret.
+
+| ID | Query | Result |
+|---|---|---|
+| K1 | `inj-event(BrokerCertifies(b, a, r, k, role)) ==> inj-event(HumanApproveSSH(a, r, k, b, role))`: the honest broker certifies only the key of a request a human approved, for that agent, request, broker and role, once | true |
+| K2 | `event(SSHLogin(k, role)) ==> event(HumanApproveSSH(a, r, k, b, role))`: a login with a certificate of the honest CA uses a key some human approved for that role | true |
+| K3 | `event(SSHKeyOf(a, kp)) && attacker(kp) ==> event(Compromised(a))`: the SSH key of an honest agent stays secret | true |
+| R2 | reachability: an honest agent holds a certificate for its own key | reachable |
+| R3 | reachability: `sshd` accepts a login | reachable |
+| S6 | the broker certifies a key from the posted body instead of the grant's: the attacker replaces it in the honest agent's post | false (attack, as expected) |
+
+Model-specific choices: validity times, critical options, extensions and the host keys of the token are not
+modelled (the agent's restriction to the role's host keys, 23 PX-16, is a local policy check of `core/sshagent`,
+tested in Go and with OpenSSH); window, handle, purpose, mode and the request binding of AG-10 (M16) are not
+repeated. The S6 broker uses its own certificate label, token op and replay entries, so `sshd` and the main agent
+never accept its certificates.
 
 ## Findings
 

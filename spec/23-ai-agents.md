@@ -13,7 +13,8 @@ should never hold them permanently, and where possible never hold them at all. T
   plaintext.
 
 Rules are numbered AG-1… (approval) and PX-1… (proxy); allow rules restrict a secret to methods and paths (AG-16,
-PX-13). Model: M16 (`formal/m16-agent-approval.pv`, §8).
+PX-13); a broker can mint short-lived tokens (AG-17…AG-19) and SSH certificates for a key that never leaves the agent
+side (AG-20…AG-22, PX-14…PX-18). Models: M16 (`formal/m16-agent-approval.pv`, §8), M18 and M18b (§9).
 Implementation: `core/agent` (formats, checks; strict package), `core/items` (the agent record, §2.2), `core/sync`
 (the device side), `core/machine` (the agent side's account log), `server` (`AgentService`, migration 00024),
 `cmd/symbolon` (`agent …`), `internal/agentproxy` and `cmd/symbolon-proxy`, `internal/vaultapp` and `ui/` (desktop
@@ -86,7 +87,8 @@ AgentRule   = { methods: [text],                 # 1…7 of DELETE GET HEAD OPTI
                 path: text }                     # a path pattern (AG-16), at most 128 bytes
 AgentBroker = { machine: id,                     # the symbolon-broker's machine id (22 BR-1)
                 kid: bytes(32),                  # kid of its bundle, compared by fingerprint ('machine approve')
-                role: text }                     # an agent role of the broker's policy, [a-z0-9][a-z0-9-]{0,62} (22 BR-38)
+                role: text,                      # an agent role of the broker's policy, [a-z0-9][a-z0-9-]{0,62} (22 BR-38)
+                ?ssh: true }                     # the role certifies an SSH key (AG-20); the secret then has no allow rules
 ```
 
 - AG-3 (host): a destination is a DNS name in lowercase A-label form (Punycode), 1…253 bytes, at least two labels,
@@ -135,7 +137,8 @@ AgentRequest = { v: 1, account: id, agent: id, request: id,           # request:
                  mode: "proxy" | "plain",
                  window: uint,                                        # 1…3600 seconds
                  ?purpose: text,                                      # 1…200 bytes, NFC, no control or format (Cf) characters
-                 created: uint }                                      # the agent's clock, Unix seconds
+                 created: uint,                                       # the agent's clock, Unix seconds
+                 ?ssh_key: bytes }                                    # SSH wire blob of a fresh Ed25519 public key (AG-20)
 ctx_req      = { op: "agent-request", account, agent, request }
 envelope_req = SC(agent bundle → identity bundle of the account's current epoch, ctx_req,
                   pad(CBOR(AgentRequest), 1024))
@@ -144,8 +147,9 @@ request_hash = H(CBOR(AgentRequest))                                  # over the
 
 `pad(x, n)` is `x ‖ 0x80 ‖ 0x00…` of exactly `n` bytes (the format of 04 IT-2); the receiver requires exactly `n`
 bytes, strips the zeros and the one `0x80` before them and decodes the rest. The largest request (handle of 63
-bytes, a host of 259, a purpose of 200) encodes to well under 1024 bytes, so every request envelope has one size and
-the server learns nothing from the lengths of handle, host and purpose (OI-242).
+bytes, a host of 259, a purpose of 200) encodes to 664 bytes, with an SSH key (51 bytes) to 725 bytes, well under
+1024, so every request envelope has one size and the server learns nothing from the lengths of handle, host and
+purpose, nor whether a key is present (OI-242).
 
 - AG-7 (agent side): the agent syncs the owner's account log from its pinned trust anchor (MS-1; rollbacks are refused
   with the machine's high-water marks), takes the identity bundle of the current epoch, builds a request with a fresh
@@ -229,7 +233,8 @@ Grant = { v: 1, account, agent, request, broker: id,   # the ids; broker is the 
           role: text, handle, host, mode,              # the broker role and the request's parameters
           ?allow: [AgentRule],                         # the secret's allow rules (informative for the broker)
           approver: id, at: uint,                      # the approving device authority and its clock
-          until: uint }                                # at + the granted window
+          until: uint,                                 # at + the granted window
+          ?ssh_key: bytes }                            # the request's ssh_key, copied (AG-20): the key to certify
 ctx_grant      = { op: "agent-grant", account, agent, request, broker }
 envelope_grant = SC(identity of the current epoch → the broker bundle with the record's broker kid, ctx_grant,
                     pad(CBOR(Grant), 8192))
@@ -247,6 +252,31 @@ envelope_grant = SC(identity of the current epoch → the broker bundle with the
   carry `{v: 1, value: bytes (1…8192; in mode proxy at least 16, PX-12), expires: uint}` with `expires` after the
   decision's `at`. The value replaces the grant; the window becomes min(window, expires − the agent's clock), and a
   token that has ended is refused. Without a configured broker the approval is refused (`ErrNoBroker`).
+- AG-20 (SSH certificates): a secret whose `broker` has `ssh` names an agent role of kind `ssh` (22 BR-38): the
+  broker certifies an SSH key instead of minting an API token. The agent side generates a fresh Ed25519 key for
+  every request (symbolon-proxy keeps the private key in memory only, PX-16; plain mode writes it, AG-22) and puts
+  the SSH wire blob of the public key into the request's `ssh_key`. The device (AG-9) requires `ssh_key` exactly
+  when the secret's broker has `ssh` (`agent.ErrSSHKey`, the human is not asked) and only an `ssh-ed25519` key, parsed
+  strictly (`ErrInvalid` otherwise, also on the agent side); such a secret has no allow rules (the record does not
+  decode with both; `agent register` refuses `--allow` with `--broker-ssh`). The dialog (AG-10, CLI and desktop) shows
+  "SSH certificate via broker role R for host H", the broker and the key's SHA256 fingerprint (generated by the agent
+  side for this request); in plain mode it says that key and certificate go to the agent process. The grant copies
+  `ssh_key` (AG-18); the broker certifies exactly that key, never one from the posted body (22 BR-42; M18b K1, S6).
+  Compatibility (IT-11): an older client does not know `ssh` in `AgentBroker` and refuses the record item as
+  unsupported, and it refuses a request with `ssh_key` as not strict (unknown key): both fail closed, so an SSH
+  secret works only once the deciding devices know it.
+- AG-21 (SSH token, agent side): an approval of a request with `ssh_key` must carry a grant (a value is refused,
+  `ErrSSHKey`). The redeemed token's value (AG-19) must decode strictly as `SSHToken = {v: 1, cert: bytes, hosts:
+  [SSHHostRule]}` (canonical CBOR, 22 BR-42): `cert` an OpenSSH certificate of type
+  `ssh-ed25519-cert-v01@openssh.com` in canonical encoding (09 SA-26), a user certificate for exactly the request's
+  key; `hosts` 1…8 host rules of 09 SA-5 (the role's host keys for the approved host). Anything else is `ErrGrant`.
+  The CA, the principals and the validity are left to the server that checks the certificate (`sshd`); the window
+  is cut to the token's `expires` as in AG-19.
+- AG-22 (plain mode, SSH): `symbolon agent request HANDLE --host H --ssh DIR` generates the key, asks, redeems and
+  writes `DIR/id_ed25519` (mode 0600) and `DIR/id_ed25519-cert.pub` (DIR created with mode 0700, as `broker run
+  --ssh`, 22 §7); stdout stays empty, stderr names the files, the serial and the end. The host and its host keys are
+  advisory here (L1): the agent process holds key and certificate and can log in wherever the CA is trusted for the
+  role's principals until the certificate ends.
 - AG-12 (agent side): the agent polls `GetAgentDecision` (every 2 s, up to its own timeout ≤ 10 minutes). It syncs the
   owner's account log again, opens the envelope with its keys against the identity bundle of the current epoch and
   exactly `ctx_dec` of **its own pending request** (request_hash over the bytes it sent), decodes strictly, requires
@@ -269,11 +299,11 @@ envelope_grant = SC(identity of the current epoch → the broker bundle with the
 | Command | Who | Effect |
 |---|---|---|
 | `symbolon machine init …` | agent host or proxy host | creates the agent identity (AG-1) and waits for the registration |
-| `symbolon agent register --vault V --secret H=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW] … [--allow H=METHOD[,METHOD…]:PATH …] [--broker H=MACHINE:ROLE …] [--name N] [--expires D] [MACHINE]` | human | fingerprint comparison, `RegisterMachine`, writes or replaces the record in vault V; a value shorter than 16 bytes is refused without `+plain` and noted with it (PX-12); `--allow` adds allow rules to a secret (AG-16; methods are uppercased); `--broker` makes a secret a broker token (AG-17): its `--secret` names no item (`H=@HOST…`), MACHINE is an id prefix of a machine this device compared |
+| `symbolon agent register --vault V --secret H=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW] … [--allow H=METHOD[,METHOD…]:PATH …] [--broker H=MACHINE:ROLE …] [--broker-ssh H=MACHINE:ROLE …] [--name N] [--expires D] [MACHINE]` | human | fingerprint comparison, `RegisterMachine`, writes or replaces the record in vault V; a value shorter than 16 bytes is refused without `+plain` and noted with it (PX-12); `--allow` adds allow rules to a secret (AG-16; methods are uppercased); `--broker` makes a secret a broker token (AG-17): its `--secret` names no item (`H=@HOST…`), MACHINE is an id prefix of a machine this device compared; `--broker-ssh` likewise for an SSH certificate (AG-20, sets `ssh`; no `--allow`) |
 | `symbolon agent list` | human | open requests, checked (AG-9); refused ones with the reason |
 | `symbolon agent approve ID` / `deny ID` | human | shows AG-10, asks (approve needs a typed "yes" unless `--yes`), decides (AG-11) |
 | `symbolon agent revoke NAME` | human | trashes the record and revokes the machine |
-| `symbolon agent request HANDLE --host HOST [--purpose P] [--window 5m] [--timeout 2m] [--broker URL [--broker-ca F]]` | agent host | plain mode (AG-15): prints the value (for a broker secret the short-lived token, AG-19) |
+| `symbolon agent request HANDLE --host HOST [--purpose P] [--window 5m] [--timeout 2m] [--broker URL [--broker-ca F]] [--ssh DIR]` | agent host | plain mode (AG-15): prints the value (for a broker secret the short-lived token, AG-19); with `--ssh` writes key and certificate of an SSH broker role (AG-22) |
 
 The desktop app lists open requests on every sync while unlocked and shows one dialog at a time (AG-10) with
 "Approve" and "Deny"; nothing is preselected and Escape closes the dialog without deciding. The Android app is
@@ -357,6 +387,38 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
   `X-HTTP-Method-Override`, `X-HTTP-Method` and `X-Method-Override` (which some frameworks take as the method).
   Otherwise it is answered 403 without forwarding; within the window this asks no one again. A request outside the
   rules without a held grant asks first (the proxy learns the rules from the decision) and is then refused.
+- PX-14 (SSH secrets): `--ssh HANDLE@HOST[,HOST…]` (repeatable) names a secret of an SSH broker role (AG-20) and the
+  hosts the proxy will even ask for (deny by default, as PX-1); hosts are AG-3 hosts, a handle is used once among
+  `--secret` and `--ssh`. `--ssh-socket PATH` (required with `--ssh`, refused without it) is the socket of the
+  proxy's SSH agent, `--ssh-uid UID` (repeatable) a further user that may use it (PX-18). The name
+  `ssh.symbolon.invalid` is reserved for the endpoint of PX-15: it is not configurable and no `--secret` or `--ssh`
+  may name it (`.invalid` never resolves, RFC 6761).
+- PX-15 (SSH endpoint): the agent asks for a certificate with `POST http://ssh.symbolon.invalid/v1/ssh?handle=H&host=X`
+  through the proxy (with the proxy token, PX-2); the request never leaves the proxy. Only POST (405), only this
+  path (404), exactly the parameters `handle` and `host`, each once (400; the host is lowercased); a handle not
+  configured with `--ssh` or a host not listed for it is 403 without asking. Otherwise as PX-5 for (handle, host):
+  within an open window the answer comes at once without a new question; else the proxy generates a fresh Ed25519
+  key, asks (AG-7, AG-20; mode `proxy`, `--window`, the purpose from `X-Symbolon-Purpose` or `--purpose`), redeems
+  the grant (AG-19), checks the token (AG-21) and loads the certificate (PX-16) before it answers; concurrent
+  requests share one approval. The answer is 200 with `{"expires": "<end of the window, RFC 3339>", "socket":
+  "<--ssh-socket>"}` (`Cache-Control: no-store`); a denial is 403, no decision 504, any other failure 502.
+- PX-16 (SSH agent): the proxy serves a `core/sshagent` agent (spec/09: read-only protocol, no add, remove or
+  lock) with the certificates of its open SSH grants as identities (09 SA-26). Each has the policy: no
+  confirmation (the human approved the request), no forwarding (SA-13), no SSHSIG namespace (signatures refused),
+  destinations restricted to the `hosts` of its token (SA-5, SA-13): a login needs a session binding (OpenSSH ≥ 8.9)
+  to a server that proves one of those host keys, a login without a binding is refused. The private key exists only
+  in the proxy's memory: never on disk, in a log or in an answer; the proxy process is not dumpable (09 SA-21). The agent's connection deadlines follow the wall
+  clock; windows follow the proxy's clock.
+- PX-17 (SSH window): when the window of an SSH grant ends, the proxy drops the grant and reloads the agent without
+  its key (a timer, and before every sign request the expired keys are dropped first); a later POST asks again with
+  a new key. The certificate itself ends at most at the end of the window (22 BR-42, AG-19).
+- PX-18 (SSH socket): without `--ssh-uid` the socket is that of the CLI's agent (09 SA-10: directory 0700, socket
+  0600, the proxy's own user only). With it (09 SA-27) the directory is 0711 and not writable by group or others, the
+  socket 0666, and a connection whose peer UID is neither the proxy's nor a listed one is closed without an answer
+  and logged with its UID. Logs (PX-9): the endpoint's request line (outcome `ssh`); one line per certificate with
+  handle, host, the key's fingerprint, serial, principals, `valid_before` and the window's end; one line per sign
+  request for a loaded key with its fingerprint, user, destination fingerprint, outcome and reason; never the
+  certificate, the key or the token.
 - PX-12 (no guessable values, OI-244): a value released in mode `proxy` is at least 16 bytes long
   (`agent.MinProxyValue`). The device refuses a proxy request for a shorter value before the human is asked (AG-9),
   the agent identity refuses an approval of one (AG-12), and `agent register` refuses a secret without `+plain`
@@ -390,6 +452,10 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 | Agent process writes a misleading purpose ("routine check") | AG-10: marked as unverified, the authenticated facts (agent, secret, host, window) come first |
 | Agent process floods the human with requests | 4 open requests per machine at the server, one open approval per (handle, host) in the proxy |
 | Other local processes use the proxy | PX-2 token, kept out of stdout and the journal (only the proxy's user reads the token file) |
+| The network between agent and broker (or the agent process) has another SSH key certified than the one the human saw | the key travels in the signed request (fingerprint in the dialog, AG-10, AG-20) and, sealed to the broker, in the grant; the redemption has no key; the agent side refuses a certificate for another key (AG-21; 22 BR-42; M18b K1, S6) |
+| Agent process uses the proxy's SSH agent for another server, for forwarding or for signatures | PX-16: only servers that prove a host key of the role (session binding), no forwarding, no SSHSIG; principals and options are the role's (22 BR-38); in plain mode advisory (AG-22, L1) |
+| Another local user uses the SSH agent socket | PX-18 (09 SA-10, SA-27): peer UID check, only the proxy's user and the listed UIDs |
+| An SSH certificate outlives the approval | valid before = now + min(ttl, the rest of the window) (22 BR-42); the proxy drops the key at the window's end (PX-17); open sessions: L8 |
 
 Limits:
 
@@ -414,6 +480,14 @@ Limits:
   service's own expiry (one hour for GitHub, the IdP's `expires_in`), even though the proxy stops using them at the
   window's end. In plain mode the agent process holds the token until then. The broker host holds the long-lived
   credentials (22 §1.1).
+- **L8** (SSH certificates): OpenSSH checks a certificate only at login. A session opened within the window (and the
+  channels of a multiplexed connection, `ControlMaster`) outlives the window and the certificate's end; nothing on
+  the agent side can end it. A role should therefore set `force_command`, wrapped in `timeout` (`timeout 600
+  /usr/bin/deploy`), and the server can bound sessions further (`ClientAliveInterval`, `ChannelTimeout`). Without
+  `force_command` a shell is as powerful as the account of the principal at every server that trusts the CA for it.
+  The broker cannot revoke a certificate (OI-222): in plain mode the agent process holds key and certificate until
+  `valid before` (at most the role's ttl, one hour). With symbolon-proxy the agent process can still use the socket
+  for any login to the role's hosts within the window: that is the grant.
 - **L3** (whoever holds the agent identity): the proxy's data directory is the agent's capability. A sandbox that
   can read it can ask in the agent's name and read approved values (as in plain mode).
 - **L4** (human): a human who approves everything gives the agent everything the record allows. The record bounds it
@@ -466,3 +540,21 @@ repeated.
 | S3 | sanity: `ctx_token` without the request id | false (attack: the token of one request is used for another) |
 | S4 | sanity: the agent does not compare the answer's bundle with the grant's recipient kid | false (attack: a token sealed by the attacker is used) |
 | S5 | sanity: the broker takes the broker id from the grant's ctx instead of its own | false (attack: a grant addressed to another machine id with a copy of the broker's bundle is redeemed under the broker's role) |
+
+`formal/m18b-agent-ssh.pv` (M18b) adds the SSH certificates of AG-20…AG-22 (22 BR-42 `ssh`): the agent side generates
+a fresh SSH key per request and puts its public key into the request, the device approves (agent, request, key,
+broker, role) and copies the key into the grant, the broker certifies the grant's key with its CA (role, fresh
+serial) and seals the certificate as the token, the agent side checks that the certificate is for its own key and
+then answers login challenges of any server (the attacker may ask it to sign anything), and `sshd` accepts a login
+with a certificate of the honest CA and a signature of the certified key. Attacker as M18; the CA keys of honest
+brokers stay secret. Validity times, options, extensions and the host-key restriction of PX-16 are not modelled
+(the restriction is a local policy check of `core/sshagent`, tested in Go and against OpenSSH).
+
+| ID | Property | Result |
+|---|---|---|
+| K1 | `BrokerCertifies(b, a, r, k, role)` ⇒ `HumanApproveSSH(a, r, k, b, role)`, injective: the honest broker certifies only the key of a request a human approved, for that agent, request, broker and role, once | true |
+| K2 | `SSHLogin(k, role)` ⇒ `HumanApproveSSH(a, r, k, b, role)`: a login with a certificate of the honest CA uses a key some human approved for that role | true |
+| K3 | `attacker(kp)` ∧ `SSHKeyOf(a, kp)` ⇒ `Compromised(a)`: the SSH private key of an honest agent stays secret | true |
+| R2 | reachability: an honest agent holds a certificate of the honest CA for its own key | reached |
+| R3 | reachability: `sshd` accepts a login with a certificate of the honest CA | reached |
+| S6 | sanity: the broker certifies a key from the posted body instead of the grant's | false (attack: the attacker replaces the key in the honest agent's post and gets a certificate for its own key) |

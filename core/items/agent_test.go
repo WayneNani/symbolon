@@ -277,3 +277,57 @@ func TestValidAgentPattern(t *testing.T) { // AG-16
 		}
 	}
 }
+
+func TestAgentBroker(t *testing.T) { // AG-17
+	broker := func() *AgentRecord {
+		r := testAgentRecord()
+		r.Secrets[0].Item, r.Secrets[0].Field = ID{}, ""
+		r.Secrets[0].Broker = &AgentBroker{Machine: ID{9}, Kid: make([]byte, 32), Role: "forgejo-ci"}
+		return r
+	}
+	cases := []struct {
+		name string
+		mod  func(b *AgentSecret)
+		ok   bool
+	}{
+		{"valid", func(*AgentSecret) {}, true},
+		{"plain", func(s *AgentSecret) { s.Plain = true }, true},
+		{"short kid", func(s *AgentSecret) { s.Broker.Kid = s.Broker.Kid[:31] }, false},
+		{"long kid", func(s *AgentSecret) { s.Broker.Kid = make([]byte, 33) }, false},
+		{"no role", func(s *AgentSecret) { s.Broker.Role = "" }, false},
+		{"bad role", func(s *AgentSecret) { s.Broker.Role = "Forgejo" }, false},
+		{"item", func(s *AgentSecret) { s.Item = ID{1} }, false},
+		{"field", func(s *AgentSecret) { s.Field = "token" }, false},
+	}
+	for _, c := range cases {
+		r := broker()
+		c.mod(&r.Secrets[0])
+		if got := r.ok(); got != c.ok {
+			t.Errorf("%s: ok = %v", c.name, got)
+		}
+	}
+	p := &Plain{Type: TypeAgent, Title: "a", Agent: broker()}
+	b, err := p.encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParsePlain(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Agent.Secrets[0].Broker.Role != "forgejo-ci" || got.Agent.Secrets[1].Broker != nil {
+		t.Fatalf("round trip: %+v", got.Agent.Secrets)
+	}
+}
+
+func TestValidBrokerRole(t *testing.T) { // BR-13
+	for r, want := range map[string]bool{
+		"a": true, "0": true, "forgejo-ci": true, "a" + strings.Repeat("-", 62): true,
+		"": false, "-a": false, "a_b": false, "A": false, "a" + strings.Repeat("b", 63): false, "a.b": false,
+		"a/": false, "a:": false, "a`": false, "a{": false, "z9-": true, "a,": false, "a+": false, "a\t": false,
+	} {
+		if got := ValidBrokerRole(r); got != want {
+			t.Errorf("%q: %v", r, got)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/agent"
@@ -77,6 +78,12 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 	}
 	if len(got.Allow) != 1 || got.Allow[0].Path != "/api/v1/repos/**" || len(got.Allow[0].Methods) != 2 {
 		t.Fatalf("allow %+v", got.Allow)
+	}
+	if got.Broker != "" {
+		t.Fatalf("broker %q", got.Broker)
+	}
+	if b := brokerOf(items.AgentSecret{Broker: &items.AgentBroker{Machine: items.ID{0xb0}}}); b != "b0"+strings.Repeat("0", 30) {
+		t.Fatalf("brokerOf %q", b)
 	}
 	if b, _ := json.Marshal(rulesOf(nil)); string(b) != "[]" {
 		t.Fatalf("no rules encode as %s", b)

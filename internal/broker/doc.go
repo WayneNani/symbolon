@@ -12,6 +12,13 @@
 // (BR-30…BR-32); every request ends in one line of the hash-chained audit log (Audit, BR-33). Main runs the
 // service with TLS, the loopback health listener, the policy refresher and the Postgres reapers.
 //
+// The broker also mints short-lived HTTP API tokens for AI agents (§5a, BR-38…BR-44): the policy's agent roles name
+// one adapter of package tokens each (Forgejo, GitHub App, OAuth 2.0) with credentials as vault references, which
+// count as the broker's own keys. Handler serves POST /v1/agent: Broker.Agent syncs the owner's account log through
+// the broker's machine (Self), opens the grant a device signcrypted to the machine's bundle (core/agent), applies
+// the role's limit and the grant's replay key, mints one token and signcrypts it to the agent bundle the grant
+// names. ReapTokens deletes expired Forgejo tokens with the Postgres reapers.
+//
 // No token, value, password or private key is ever logged or put into an error body.
 package broker
 
@@ -27,6 +34,8 @@ func (e Error) Error() string { return string(e) }
 const (
 	// ErrToken reports an ID token that fails a check of BR-15…BR-22 (401).
 	ErrToken Error = "broker: token rejected" //nolint:gosec // G101: an error message, not a credential
+	// ErrGrant reports an agent grant that fails a check of BR-40 (401).
+	ErrGrant Error = "broker: agent grant rejected"
 	// ErrForbidden reports a role that does not exist or does not match the token (403).
 	ErrForbidden Error = "broker: role not allowed"
 	// ErrRequest reports a malformed request body (400).

@@ -67,6 +67,11 @@ describe('AgentApprovalDialog', () => {
     expect(screen.queryByText(/nur ein Hinweis/)).toBeNull();
   });
 
+  it('names the broker role and the broker for a short-lived token', () => {
+    renderDialog({ secret: 'forgejo-ci', broker: 'b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5' });
+    expect(screen.getByText('kurzlebiges Token der Rolle forgejo-ci von Broker b0c1d2e3')).toBeTruthy();
+  });
+
   it('denies with the button and with Escape', async () => {
     const { user, onAnswer } = renderDialog();
     await user.click(button('Ablehnen'));

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"slices"
@@ -58,6 +59,67 @@ type secretSpec struct {
 	plain               bool
 	window              uint64
 	allow               []items.AgentRule // from --allow (AG-16)
+	broker, role        string            // from --broker (AG-17): the broker machine (name or id prefix) and role
+}
+
+// parseBrokerSpec parses a --broker value: HANDLE=MACHINE:ROLE (AG-17), MACHINE an id prefix of a machine this device
+// compared, ROLE a broker role name.
+func parseBrokerSpec(s string) (handle, machine, role string, err error) {
+	bad := usageErr("invalid --broker %q (HANDLE=MACHINE:ROLE, e.g. forgejo=1a2b3c4d:forgejo-ci)", s)
+	handle, rest, _ := strings.Cut(s, "=")
+	if !items.ValidAgentHandle(handle) {
+		return "", "", "", bad
+	}
+	machine, role, _ = strings.Cut(rest, ":")
+	if machine == "" {
+		return "", "", "", bad
+	}
+	if !items.ValidBrokerRole(role) {
+		return "", "", "", bad
+	}
+	return handle, machine, role, nil
+}
+
+// addBrokers attaches the --broker values to their secrets: every handle must be one of a --secret, at most once.
+// A secret with a broker names no item (HANDLE=@HOST…); every other secret names one.
+func addBrokers(specs []secretSpec, brokers []string) error {
+	for _, b := range brokers {
+		h, m, r, err := parseBrokerSpec(b)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(specs, func(sp secretSpec) bool { return sp.handle == h })
+		if i < 0 {
+			return usageErr("--broker names handle %s, which no --secret has", h)
+		}
+		if specs[i].broker != "" {
+			return usageErr("--broker names handle %s twice", h)
+		}
+		specs[i].broker, specs[i].role = m, r
+	}
+	for _, sp := range specs {
+		if err := sp.itemOrBroker(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// itemOrBroker checks that a secret names either an item or a broker.
+func (sp secretSpec) itemOrBroker() error {
+	if sp.broker == "" {
+		if sp.item == "" {
+			return usageErr("--secret %s names no item (only a secret with --broker has none)", sp.handle)
+		}
+		return nil
+	}
+	if sp.item != "" {
+		return usageErr("--secret %s has a --broker and names an item: use HANDLE=@HOST…", sp.handle)
+	}
+	if sp.field != "" {
+		return usageErr("--secret %s has a --broker and names a field", sp.handle)
+	}
+	return nil
 }
 
 // parseAllowSpec parses an --allow value: HANDLE=METHOD[,METHOD…]:PATH (AG-16). Methods are uppercased, sorted and
@@ -118,7 +180,7 @@ func parseSecretSpec(s string) (secretSpec, error) {
 		return secretSpec{}, bad
 	}
 	at := strings.LastIndex(rest, "@")
-	if at < 1 {
+	if at < 0 { // an empty item is a secret with a broker (addBrokers)
 		return secretSpec{}, bad
 	}
 	sp := secretSpec{handle: handle}
@@ -156,10 +218,11 @@ func parseSecretSpec(s string) (secretSpec, error) {
 // which lists the secrets it may ask for. Registering the same agent again replaces its record.
 func agentRegister(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "agent register", "--secret HANDLE=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW]… "+
-		"[--allow HANDLE=METHOD[,METHOD…]:PATH…] [--vault V] [--name NAME] [--expires 30d] [<machine name | id prefix>]")
-	var specs, allows multi
+		"[--allow HANDLE=METHOD[,METHOD…]:PATH…] [--broker HANDLE=MACHINE:ROLE…] [--vault V] [--name NAME] [--expires 30d] [<machine name | id prefix>]")
+	var specs, allows, brokers multi
 	fs.Var(&specs, "secret", "a secret the agent may ask for (repeatable)")
 	fs.Var(&allows, "allow", "restrict a secret to these methods and path pattern (repeatable; default: every request)")
+	fs.Var(&brokers, "broker", "let a symbolon-broker mint a short-lived token for a secret: HANDLE=MACHINE:ROLE (repeatable)")
 	vaultName := fs.String("vault", personalArg, "vault of the record and of the secrets")
 	name := fs.String("name", "", "the agent's name as shown in approvals (default: the machine's name)")
 	expires := fs.String("expires", "", "the record expires after this time (e.g. 30d; default: never)")
@@ -184,6 +247,9 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 	if err := addRules(parsed, allows); err != nil {
 		return err
 	}
+	if err := addBrokers(parsed, brokers); err != nil {
+		return err
+	}
 	var ttl uint64
 	if *expires != "" {
 		if ttl, err = parseTTL(*expires); err != nil {
@@ -205,7 +271,7 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	secrets, err := x.agentSecrets(v, parsed)
+	secrets, err := x.agentSecrets(ctx, v, parsed)
 	if err != nil {
 		return err
 	}
@@ -269,10 +335,20 @@ func (x *device) compareMachine(req *machine.Request) error {
 	return machine.MatchFingerprint(typed, kid)
 }
 
-// agentSecrets resolves the items of the --secret values in the vault: each must exist and hold the field.
-func (x *device) agentSecrets(v logs.ID, specs []secretSpec) ([]items.AgentSecret, error) {
+// agentSecrets resolves the items of the --secret values in the vault (each must exist and hold the field) and the
+// brokers of the secrets with --broker.
+func (x *device) agentSecrets(ctx context.Context, v logs.ID, specs []secretSpec) ([]items.AgentSecret, error) {
 	out := make([]items.AgentSecret, 0, len(specs))
 	for _, sp := range specs {
+		if sp.broker != "" {
+			b, err := x.brokerOf(ctx, sp)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, items.AgentSecret{Handle: sp.handle, Hosts: sp.hosts, Plain: sp.plain, Window: sp.window,
+				Allow: sp.allow, Broker: b})
+			continue
+		}
 		id, p, err := x.findItem(v, sp.item)
 		if err != nil {
 			return nil, err
@@ -294,6 +370,40 @@ func (x *device) agentSecrets(v logs.ID, specs []secretSpec) ([]items.AgentSecre
 		}
 	}
 	return out, nil
+}
+
+// brokerOf resolves the broker of a secret (AG-17): a machine of the account that is not revoked, whose id starts
+// with the given prefix and that this device compared by fingerprint ('symbolon machine approve'); the record pins
+// the compared kid.
+func (x *device) brokerOf(ctx context.Context, sp secretSpec) (*items.AgentBroker, error) {
+	registered, err := x.conn.ListMachines(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var found []*items.AgentBroker
+	for _, m := range registered {
+		if m.Revoked {
+			continue
+		}
+		if !prefixOf(m.Machine, sp.broker) {
+			continue
+		}
+		pin, pinned := x.eng.MachinePin(m.Machine)
+		if !pinned {
+			continue
+		}
+		if pin.Kid != m.Bundle.Kid() {
+			return nil, fmt.Errorf("%w: machine %s presents another key than the one compared before",
+				crypto.ErrKeyChanged, shortID(m.Machine))
+		}
+		found = append(found, &items.AgentBroker{Machine: items.ID(m.Machine), Kid: pin.Kid[:], Role: sp.role})
+	}
+	if len(found) != 1 {
+		return nil, cliError(fmt.Sprintf("--broker %s: %d machines compared on this device match %q (approve the "+
+			"broker with 'symbolon machine approve' first; name it by an id prefix of at least 4 hex digits)",
+			sp.handle, len(found), sp.broker))
+	}
+	return found[0], nil
 }
 
 // shortValue handles a value shorter than agent.MinProxyValue (23 PX-12): symbolon-proxy cannot protect it, so a
@@ -403,6 +513,9 @@ func printAgentView(e *env, v sync.AgentRequestView) {
 	field := v.Secret.Field
 	if field == "" {
 		field = "value"
+	}
+	if b := v.Secret.Broker; b != nil {
+		field = "short-lived token of symbolon-broker " + shortID(logs.ID(b.Machine))
 	}
 	mode := "injected by symbolon-proxy (the agent never sees it)"
 	if r.Mode == agent.ModePlain {
@@ -552,17 +665,24 @@ func agentNamed(p *items.Plain, name string) bool {
 
 // agentRequest asks for one secret in plain mode (AG-15) from the agent's host and prints the value.
 func agentRequest(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "agent request", "--host HOST [--purpose TEXT] [--window 5m] [--timeout 2m] <handle>")
+	fs := flags(e, "agent request", "--host HOST [--purpose TEXT] [--window 5m] [--timeout 2m] [--broker URL "+
+		"[--broker-ca FILE]] <handle>")
 	host := fs.String("host", "", "where the value will be used (shown to the human)")
 	purpose := fs.String("purpose", "", "why (shown to the human as stated by the agent)")
 	window := fs.Duration("window", 5*time.Minute, "how long the value may be used")
 	timeout := fs.Duration("timeout", 2*time.Minute, "how long to wait for the decision (at most 9m)")
+	brokerURL := fs.String("broker", e.getenv("SYMBOLON_BROKER"), "URL of the symbolon-broker for secrets with a broker")
+	brokerCA := fs.String("broker-ca", "", "PEM file of the broker's CA (default: the system roots)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("agent request --host HOST [--purpose TEXT] [--window 5m] [--timeout 2m] <handle>")
+		return usageErr("agent request --host HOST [--purpose TEXT] [--window 5m] [--timeout 2m] [--broker URL] <handle>")
+	}
+	bc, err := agentBroker(*brokerURL, *brokerCA)
+	if err != nil {
+		return err
 	}
 	h, err := homeDir(e)
 	if err != nil {
@@ -579,6 +699,9 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 	}
 	fmt.Fprintln(e.stderr, "Waiting for a decision on a device of the owner (symbolon agent list)...")
 	asker := agentclient.New(m, e.now, e.sleep, 0)
+	if bc != nil {
+		asker.WithBroker(bc)
+	}
 	_, d, err := asker.Ask(ctx, t, agent.Params{Handle: pos[0], Host: strings.ToLower(*host), Mode: agent.ModePlain,
 		Window: uint64(max(*window/time.Second, 0)), Purpose: *purpose}, *timeout)
 	if errors.Is(err, agent.ErrInvalid) {
@@ -589,4 +712,24 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 	}
 	_, err = fmt.Fprintln(e.stdout, string(d.Value))
 	return err
+}
+
+// agentBroker returns the client of the broker that redeems grants (23 AG-19), or nil without --broker.
+func agentBroker(url, ca string) (*agentclient.BrokerClient, error) {
+	if url == "" {
+		return nil, nil
+	}
+	var roots *x509.CertPool
+	if ca != "" {
+		r, err := brokerRoots(ca)
+		if err != nil {
+			return nil, err
+		}
+		roots = r
+	}
+	bc, err := agentclient.NewBrokerClient(url, roots)
+	if err != nil {
+		return nil, usageErr("--broker: %v", err)
+	}
+	return bc, nil
 }

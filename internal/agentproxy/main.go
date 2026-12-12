@@ -104,6 +104,8 @@ func run(ctx context.Context, args []string, env Env) error {
 	purpose := fs.String("purpose", "", "purpose shown to the human when a request has no X-Symbolon-Purpose")
 	serverCA := fs.String("server-ca", "", "PEM file with the roots of the Symbolon server (default: system roots)")
 	tokenFile := fs.String("token-file", "", "file that receives the http_proxy line with the proxy token (mode 0600)")
+	brokerURL := fs.String("broker", env.Getenv("SYMBOLON_BROKER"), "URL of the symbolon-broker that mints tokens for secrets with a broker")
+	brokerCA := fs.String("broker-ca", "", "PEM file with the roots of the broker (default: system roots)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -136,6 +138,17 @@ func run(ctx context.Context, args []string, env Env) error {
 		return err
 	}
 	asker := agentclient.New(m, env.Now, nil, env.Poll)
+	if *brokerURL != "" {
+		broots, err := loadRoots(*brokerCA)
+		if err != nil {
+			return err
+		}
+		bc, err := agentclient.NewBrokerClient(*brokerURL, broots)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrConfig, err)
+		}
+		asker.WithBroker(bc)
+	}
 	cfg.Ask = func(ctx context.Context, p agent.Params, timeout time.Duration) (*agent.Decision, error) {
 		_, d, err := asker.Ask(ctx, t, p, timeout)
 		return d, err
@@ -205,7 +218,7 @@ func loadRoots(file string) (*x509.CertPool, error) {
 	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(b) {
-		return nil, fmt.Errorf("%w: no certificate in --server-ca", ErrConfig)
+		return nil, fmt.Errorf("%w: no certificate in the CA file", ErrConfig)
 	}
 	return pool, nil
 }

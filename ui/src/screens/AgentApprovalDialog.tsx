@@ -3,7 +3,7 @@ import type { AgentApproval, AgentBackend, AgentDecision } from '../backend/agen
 import { useBackend } from '../backend/context';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent } from '../components/ui/dialog';
-import { useI18n } from '../i18n';
+import { type I18n, useI18n } from '../i18n';
 import { ARM_MS } from './SshConfirmDialog';
 
 /** How often the UI asks the backend for open agent requests while the app is unlocked. */
@@ -60,6 +60,14 @@ export function AgentApprovalHost({ agents }: { agents: AgentBackend }) {
   return <AgentApprovalDialog key={request.hash} request={request} onAnswer={answer} />;
 }
 
+/** The secret as shown: the item (and field), or for a broker the role and the broker's short id (spec/23 AG-17). */
+function secretLabel(r: AgentApproval, t: I18n['t']): string {
+  if (r.broker !== '') {
+    return t('agents.secret.broker', { secret: r.secret, broker: r.broker.slice(0, 8) });
+  }
+  return r.field === '' ? r.secret : t('agents.secret.field', { secret: r.secret, field: r.field });
+}
+
 interface DialogProps {
   request: AgentApproval;
   onAnswer: (decision: AgentDecision) => void;
@@ -85,7 +93,7 @@ export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
     };
   }, []);
 
-  const secret = r.field === '' ? r.secret : t('agents.secret.field', { secret: r.secret, field: r.field });
+  const secret = secretLabel(r, t);
   return (
     <Dialog
       open

@@ -50,7 +50,7 @@ cover:
 
 # Condition coverage gate (gobco): 100 % for strict packages, 95 % for the packages listed in CONDCOV95_DIRS
 # (docs/engineering.md, testing standard 5). The server packages need a database: make condcov-server.
-CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/witness internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/devicelayer internal/eso internal/broker internal/broker/job internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
+CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/witness internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/devicelayer internal/eso internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
 # The CI runs the gate in two parallel halves: the two slow packages (condcov-heavy) and everything else
 # (condcov-light); `make condcov` runs both.
 CONDCOV_HEAVY_DIRS := cmd/symbolon internal/vaultapp

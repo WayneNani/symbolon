@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
@@ -142,7 +143,17 @@ func TestAgentUsage(t *testing.T) {
 		{"agent register --secret", []string{"agent", "register", "--secret", "a=tok@a.org", "m1", "m2"}},
 		{"invalid --secret", []string{"agent", "register", "--secret", "A=tok@a.org"}},
 		{"invalid --secret", []string{"agent", "register", "--secret", "a"}},
-		{"invalid --secret", []string{"agent", "register", "--secret", "a=@a.org"}},
+		{"names no item", []string{"agent", "register", "--secret", "a=@a.org"}},
+		{"invalid --broker", []string{"agent", "register", "--secret", "a=@a.org", "--broker", "a"}},
+		{"invalid --broker", []string{"agent", "register", "--secret", "a=@a.org", "--broker", "A=abcd:r"}},
+		{"invalid --broker", []string{"agent", "register", "--secret", "a=@a.org", "--broker", "a=:r"}},
+		{"invalid --broker", []string{"agent", "register", "--secret", "a=@a.org", "--broker", "a=abcd:Bad"}},
+		{"which no --secret has", []string{"agent", "register", "--secret", "a=@a.org", "--broker", "b=abcd:r"}},
+		{"names handle a twice", []string{"agent", "register", "--secret", "a=@a.org", "--broker", "a=abcd:r",
+			"--broker", "a=abcd:s"}},
+		{"names an item", []string{"agent", "register", "--secret", "a=tok@a.org", "--broker", "a=abcd:r"}},
+		{"names a field", []string{"agent", "register", "--secret", "a=#otp@a.org", "--broker", "a=abcd:r"}},
+		{"0 machines compared", []string{"agent", "register", "--secret", "a=@a.org", "--broker", "a=abcd:r"}},
 		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/x"}},
 		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/0s"}},
 		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/2h"}},
@@ -298,4 +309,44 @@ func TestAgentAllowRules(t *testing.T) {
 	if !strings.Contains(listed, want) {
 		t.Fatalf("list lacks %q:\n%s", want, listed)
 	}
+}
+
+// TestAgentBroker: a secret whose token a symbolon-broker mints (spec/23 AG-17): the record pins a machine this device
+// compared, the approval carries a grant, and the agent side needs --broker to redeem it.
+func TestAgentBroker(t *testing.T) {
+	t.Parallel()
+	w, a, m := agentSetup(t, "forgejo=forgejo token@api.example.org")
+	var machine logs.ID
+	for id := range w.mbundles {
+		machine = id
+	}
+	// The agent's own machine is a machine this device compared; it stands in for the broker here.
+	a.must("", "agent", "register", "--secret", "ci=@api.example.org+plain", "--broker", "ci="+shortID(machine)+":forgejo-ci",
+		shortID(machine))
+	var listed string
+	approve := func() bool {
+		listed = a.must("", "agent", "list")
+		a.must("", "agent", "approve", "--yes", requestLine.FindStringSubmatch(listed)[1])
+		return false
+	}
+	w.onSleep = approve
+	m.fail("no broker is configured", "", "agent", "request", "--host", "api.example.org", "ci")
+	if want := "secret:      forgejo-ci (short-lived token of symbolon-broker " + shortID(machine); !strings.Contains(listed, want) {
+		t.Fatalf("list lacks %q:\n%s", want, listed)
+	}
+	w.onSleep = approve
+	m.fail("did not issue", "", "agent", "request", "--host", "api.example.org", "--broker", "http://127.0.0.1:1", "ci")
+	m.fail("must be https", "", "agent", "request", "--host", "api.example.org", "--broker", "ftp://b.example.org", "ci")
+	m.fail("no such file", "", "agent", "request", "--host", "api.example.org", "--broker", "https://b.example.org",
+		"--broker-ca", "/nonexistent", "ci")
+	// A broker that is not compared on this device, revoked or that presents another key is refused.
+	other := logs.NewID()
+	w.mbundles[other] = crypto.GenerateAuthorityKeys().Bundle()
+	a.fail("0 machines compared", "", "agent", "register", "--secret", "ci=@a.org", "--broker", "ci="+other.String()[:8]+":r",
+		shortID(machine))
+	w.mbundles[machine] = crypto.GenerateAuthorityKeys().Bundle()
+	a.fail("another key", "", "agent", "register", "--secret", "ci=@a.org", "--broker", "ci="+shortID(machine)+":r",
+		shortID(machine))
+	w.mrevoked = append(w.mrevoked, machine)
+	a.fail("0 machines compared", "", "agent", "register", "--secret", "ci=@a.org", "--broker", "ci="+shortID(machine)+":r")
 }

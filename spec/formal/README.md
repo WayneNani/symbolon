@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, M17 < 1 s, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, M17 < 1 s, M18 ≈ 3 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -47,6 +47,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M15 | Broker: OIDC ID token of a CI job for a short-lived credential (22 BR-14…BR-23, AP 4.1) | `m15-broker.pv` | done, all properties proved (only the honest job's valid token for the broker's audience yields a credential, one token one issuance, the credential stays secret); while modelling, the TLS abstraction without record directions let the job's own request come back as its "credential" (a reflection that TLS rules out; the model carries the directions); sanity attacks S1–S7 found as expected |
 | M16 | AI agents: approval per use, release to the agent identity, binding to request, destination and window (23 AG-7…AG-12, AG-16, PX-13, AP 4.6) | `m16-agent-approval.pv` | done, all properties proved (injective approval for exactly agent, handle, host, window and request; only allow-listed destinations; a value reaches the attacker only through an approval to a compromised agent; the human approves only what the agent asked; in a dialog the device releases exactly what the human approved there, also when the server swaps envelopes under one request id; the proxy enforces exactly the allow rules the human wrote, AG-16); sanity attacks S1–S6 found as expected; under 1 s |
 | M17 | Anchoring after a rotation and the release of an account that cannot anchor (03 AN-1, AN-2, AN-4, SR-4; 05 RV-2b; OI-272) | `m17-anchor-release.pv` | done, all properties proved (an object signed with a superseded identity of an account without the right to anchor is used only if that account signed it or an honest owner or admin released it, although the server holds the account's old and new keys and a removed authority of an admin; an admin's object waits for its own anchor, a malicious admin cannot release it); a malicious admin releasing a member's forged objects kept as the stated limit (L1, the same power as removing the member); sanity attacks S1–S3 found as expected; under 1 s |
+| M18 | AI agents: grant to a broker, short-lived token sealed to the agent (23 AG-17…AG-19; 22 BR-39…BR-42) | `m18-agent-broker.pv` | done, all properties proved (the honest broker mints only for a grant a human approved for exactly that agent, request, role and broker, one token per grant; the agent uses only a token the broker the human approved minted for its own request; a token for an honest agent stays secret, although the attacker is the network between agent and broker and registers machines with any bundle); sanity attacks S1–S5 found as expected; ≈ 3 s |
 
 ## Common abstractions and why they are adequate
 
@@ -634,6 +635,49 @@ modelled; the window is a value bound in request and decision. The vault item th
 authenticated by 04 and M8 and modelled as a private table filled by the registration. One value per handle
 (`val(h)`, a private function) across agents makes Q3 the strong statement "no agent learns a handle's value unless a
 human approved it to a compromised agent". The allow-listed host is honest (limit L2).
+
+## M18 — AI agents: broker tokens (`m18-agent-broker.pv`)
+
+Protocol as in 23 AG-17…AG-19 and 22 BR-39…BR-42, on top of M16's request and decision: for a secret with a broker
+the device seals `Grant = (agent, request, broker, agent bundle, role, handle, host, window)` from the account
+identity to the broker bundle the record pins under `ctx_grant = (op, agent, request, broker)` and puts the envelope
+into the decision (sealed to the pinned agent bundle under M16's `ctx_dec`). The agent opens the decision, reads the
+grant's header without opening it (sender the identity, ctx `ctx_grant` of its own request with some broker id,
+recipient kid) and posts `(agent, request, grant)` to the broker. The broker opens the grant against the identity
+and `ctx_grant` with the posted ids and its own id, requires the grant to name them, inserts the request id into its
+replay cache, mints a fresh token and seals `(token, window)` to the grant's agent bundle under
+`ctx_token = (op, agent, request, broker)`; it answers `(broker bundle, token envelope)`. The agent requires the
+bundle's kid to be the grant's recipient kid and opens the token against that bundle and `ctx_token`.
+
+The attacker is the server and the network between agent and broker (the HTTPS connection of AG-19 is not modelled:
+every post and answer can be read, replayed and changed). It plays the agent process (handle, host, window),
+registers agent and broker machines of its own with any bundle (a copy of an honest broker's bundle included: MK-2
+compares a fingerprint and proves no possession), and holds the keys of compromised agents. The human pins any of
+these in records (agents, and per secret a broker and a role). Honest brokers (any number, fresh ids) and the
+account identity keep their keys.
+
+| ID | Query | Result |
+|---|---|---|
+| A1 | `inj-event(BrokerMint(b, a, r, role, tok)) ==> inj-event(HumanApproveBroker(a, r, role, b))`: the honest broker mints only for a grant a human approved for exactly that agent, request, role and broker, once | true |
+| A2 | `event(AgentUsesToken(a, r, tok)) ==> (event(BrokerMint(b, a, r, role, tok)) && event(HumanApproveBroker(a, r, role, b))) \|\| (event(HumanApproveBroker(a, r, role, b)) && event(BadBroker(b)))`: the agent uses only a token the broker the human approved for that request minted for it (or anything, if the human pinned an attacker's broker) | true |
+| C1 | `event(BrokerMint(b, a, r, role, tok)) && attacker(tok) ==> event(Compromised(a))`: a token minted for an honest agent stays secret | true |
+| R1 | reachability: an honest agent uses a token | reachable |
+| S1 | the broker keeps no replay entry: one grant redeemed twice (the non-injective correspondence holds) | false (attack, as expected) |
+| S2 | the grant names no agent bundle and the broker seals the token to a bundle from the posted body: the attacker replaces it and receives the token | false (attack, as expected) |
+| S3 | `ctx_token` without the request: the token of one approved request of the agent is delivered as the answer to another | false (attack, as expected) |
+| S4 | the agent does not compare the answer's bundle with the grant's recipient kid: the attacker seals a token of its own | false (attack, as expected) |
+| S5 | the broker takes the broker id from the grant's ctx instead of its own: the attacker registers a machine with a copy of B's bundle, the human pins it for a secret, and the grant addressed to that machine id is redeemed at B under B's role of that name | false (attack, as expected) |
+
+Model-specific choices: the device approves every request it can open against the pinned agent bundle (the
+request binding of `request_hash`, the re-listing of AG-10, allow rules and denials are M16's); `approver` as an
+active device authority is abstracted to "signed by the identity"; mode, `at`, `until`, the clocks of BR-40 and
+AG-19, the rate limit and the role lookup in the policy (BR-41) and padding are not modelled; the replay cache is
+an atomic test-and-insert of the request id per broker (a restriction on `Consume`, as M15). The token is a fresh
+name; the adapters and the services (BR-42, BR-43) are not modelled. S5 needs a second machine id with the same
+bundle; without such a registration a grant for another broker id is sealed to another key and cannot be opened.
+Each sanity variant has its own events; the variant brokers seal under their own token op labels and the S2 variant
+has its own request, decision and grant labels, so the main agent and broker never accept a variant's token or
+grant.
 
 ## Findings
 

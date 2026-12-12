@@ -139,8 +139,34 @@ func agentRolesJSON(url string) []any {
 		map[string]any{"name": "idp", "ttl": "1h", "oauth2": map[string]any{"token_url": url + "/token",
 			"client_id": "agent", "client_secret": "symbolon://broker/idp-secret", "scopes": []string{"api.read"},
 			"audience": "api", "ca": "symbolon://broker/svc-ca"}},
+		map[string]any{"name": "deploy-ssh", "ttl": "20m", "ssh": map[string]any{"ca": "prod",
+			"principals": []string{"deploy"}, "force_command": "timeout 600 /usr/bin/deploy",
+			"extensions": []string{"permit-pty"}, "source_addresses": []string{"192.0.2.0/24"},
+			"hosts": []any{
+				map[string]any{"name": "web-01.example.org", "keys": []string{sshHostLine(0), sshHostLine(1)}},
+				map[string]any{"name": "web-02.example.org:2222", "keys": []string{sshHostLine(2)}, "ca": true},
+			}}},
 	}
 }
+
+var (
+	hostKeysOnce gosync.Once
+	hostKeys     []*crypto.SSHKey
+)
+
+// sshHostKey returns the i-th of four Ed25519 host keys of the tests (0, 1: web-01; 2: the host CA of web-02).
+func sshHostKey(i int) *crypto.SSHKey {
+	hostKeysOnce.Do(func() {
+		for range 4 {
+			k, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
+			hostKeys = append(hostKeys, k)
+		}
+	})
+	return hostKeys[i]
+}
+
+// sshHostLine returns the authorized_keys line of the i-th host key.
+func sshHostLine(i int) string { return sshHostKey(i).AuthorizedKey("host") }
 
 // agentRolesOf returns the agent role i of a policy map.
 func agentRolesOf(m map[string]any, i int) map[string]any {
@@ -182,6 +208,7 @@ type agentScene struct {
 	agentID  logs.ID
 	req      *agent.Request  // the request of the last redemption
 	dec      *agent.Decision // its decision
+	tok      *agent.Token    // the token of the last open
 }
 
 func newAgentScene(t testing.TB) *agentScene {
@@ -264,6 +291,7 @@ func (s *agentScene) open(rec *httptest.ResponseRecorder) *agent.Token {
 	}
 	tok, err := agent.OpenToken(s.agentKey, b, s.w.m.Identity().ID(), s.req, s.dec, a.Token)
 	ok(s.t, err)
+	s.tok = tok
 	return tok
 }
 

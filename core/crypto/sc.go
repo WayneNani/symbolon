@@ -129,3 +129,26 @@ func scHPKEAAD(ctx []byte) []byte {
 	h := Hash(ctx)
 	return h[:]
 }
+
+// EnvelopeHeader returns the sender and recipient kids and the ctx an envelope carries in clear, without opening it.
+// They are authenticated only where the envelope's bytes are (for example inside another signed structure; 23
+// AG-17): a holder that is not the recipient learns whom it is addressed to and in which context.
+func EnvelopeHeader(envelope []byte) (sender, recipient Kid, ctx []byte, err error) {
+	if len(envelope) > MaxEnvelopeSize {
+		return Kid{}, Kid{}, nil, ErrTooLarge
+	}
+	var e envelopeWire
+	if err := cbor.Unmarshal(envelope, &e); err != nil {
+		return Kid{}, Kid{}, nil, ErrMalformed
+	}
+	if len(e.Sender) != KidSize {
+		return Kid{}, Kid{}, nil, ErrMalformed
+	}
+	if len(e.Recipient) != KidSize {
+		return Kid{}, Kid{}, nil, ErrMalformed
+	}
+	if len(e.Ctx) > MaxSCContext {
+		return Kid{}, Kid{}, nil, ErrMalformed
+	}
+	return Kid(e.Sender), Kid(e.Recipient), e.Ctx, nil
+}

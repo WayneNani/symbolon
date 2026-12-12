@@ -1,0 +1,365 @@
+(* ======================================================================
+   M18  AI agents: broker tokens instead of values  (spec: 23 AG-17..AG-19; 22 BR-39..BR-42; 02 §10 agent-grant,
+         agent-token)
+   ======================================================================
+
+   Protocol (23 AG-17..AG-19, 22 §5a), on top of M16's request and decision:
+     agent identity holder A (keys skA, dkA; bundle pkA):
+       request r fresh; req = (a, r, handle, host, window)
+       envelope_req = SC(agent -> account identity, ctx_req = (op_req, a, r), req)          --server-->
+     device D of the account (holds the identity skI):
+       record of a (pinned agent bundle); the secret's broker (broker id b, pinned broker bundle pkB, role);
+       open envelope_req against the pinned agent bundle; the human approves (a, r, role, b)        (AG-10, AG-17)
+       grant          = (a, r, b, pkA, role, handle, host, window)                                    (AG-18)
+       envelope_grant = SC(identity -> pinned pkB, ctx_grant = (op_grant, a, r, b), grant)
+       envelope_dec   = SC(identity -> pinned pkA, ctx_dec = (op_dec, a, r, H(req)), (approve, envelope_grant, window))
+     A: open envelope_dec (sender: the identity, ctx_dec of its own pending request); read the grant's header
+        without opening it: sender kid = the identity, ctx = (op_grant, a, r, b) for some b, recipient kid kidR;
+        post (a, r, envelope_grant) to the broker                                                     (AG-19)
+     broker B (machine id b, keys skB, dkB):
+       open envelope_grant against the identity and ctx_grant(a, r, b) with the POSTED a, r and its OWN b; the grant
+       names a, r, b; replay entry per request (one token per grant); new token tok;
+       envelope_token = SC(B -> the grant's pkA, ctx_token = (op_tok, a, r, b), (tok, window))        (BR-40..BR-42)
+       answer (pkB, envelope_token)
+     A: kid(pkB) = kidR; open envelope_token against pkB and ctx_token(a, r, b); use tok              (AG-19)
+
+   Adversary: the server = the network, also between agent and broker (the HTTPS connection to the broker is not
+   modelled: the attacker reads, replays and changes every post and answer). It plays the agent process (chooses
+   handle, host and window), registers machines of its own with any bundle it likes (attacker agents and attacker
+   brokers, possibly with a copy of an honest bundle: MK-2 compares a fingerprint, it does not prove possession) and
+   holds the keys of some registered agents (compromised, 23 L1, L3). The honest brokers' keys and the account
+   identity stay secret. The human pins agents and brokers chosen by the attacker (any record it could write).
+
+   Properties
+     (A1) inj: BrokerMint(b,a,r,role,tok) ==> HumanApproveBroker(a,r,role,b): the honest broker mints only for a
+          grant a human approved, for exactly that agent, request, role and broker, once           => true
+     (A2) AgentUsesToken(a,r,tok) ==> (BrokerMint(b,a,r,role,tok) && HumanApproveBroker(a,r,role,b))
+                                      || (HumanApproveBroker(a,r,role,b) && BadBroker(b)):
+          the agent uses only a token that the broker the human approved for that request minted for it
+          (or, if the human pinned an attacker's broker, whatever that broker sends)                => true
+     (C1) attacker(tok) && BrokerMint(b,a,r,role,tok) ==> Compromised(a): a token minted for an honest agent stays
+          secret                                                                                     => true
+     (R1) reachability: an honest agent uses a token                                                 => false (reached)
+     Sanity (each a variant with its own events and op labels; the attack must be found):
+     (S1) the broker keeps no replay entry: one grant, two tokens (A1 injective)                     => false
+     (S2) the grant names no agent bundle; the broker seals the token to a bundle from the posted body  => false (C1)
+     (S3) ctx_token without the request: a token of one request is used for another (A2)            => false
+     (S4) the agent does not compare the answer's bundle with the grant's recipient kid (A2)        => false
+     (S5) the broker takes the broker id from the grant's ctx instead of its own: a grant the human addressed to
+          another broker id whose bundle is a copy of B's is redeemed at B (A1)                      => false
+
+   Abstractions (see README):
+     - SC, kid, hpke and signatures exactly as M16; padding is not modelled (lengths are not symbolic).
+     - One account; its identity of the current epoch is known authentically to agents and brokers (MS-1; account-log
+       validation is M4). `approver` "an active device authority" is abstracted to "signed by the identity"; mode,
+       allow rules, at and until are not modelled (the window is a value carried along, the clocks of BR-40 and
+       AG-19 are not modelled).
+     - Records and broker pins are private tables filled by the registration (fingerprint comparison, MK-2, AG-1,
+       AG-17), as in M16. The decision's request binding (request_hash, re-listing, AG-10) is M16's; here the device
+       approves every request it can open.
+     - The replay cache (BR-41, BR-22): an atomic test-and-insert of the request id per broker, the restriction on
+       Consume (as M15). The rate limit and the role lookup in the policy are not modelled.
+     - The token is a fresh name (the service credential); the adapters (BR-42) and the service are not modelled.
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+type dkey.  type ekey.
+
+fun H(bitstring): bitstring.
+fun kid(pkey, ekey): bitstring.
+
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring, bitstring): bitstring.   (* ek, info, aad, pt, coins *)
+reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
+
+const l_sc, approve: bitstring.
+const op_req, op_dec, op_grant, op_tok: bitstring.
+const op_req2, op_dec2, op_grant2, op_tok1, op_tok2, op_tok3, op_tok5: bitstring.
+const l_s2, l_s3, l_s5: bitstring.
+
+(* SC seal and open (A8, 01 §5), as M16. *)
+letfun seal(sk: skey, kidS: bitstring, ek: ekey, kidR: bitstring, ctx: bitstring, pl: bitstring, coins: bitstring) =
+  (kidS, kidR, ctx, hpke(ek, (l_sc, H((ctx, kidS, kidR))), H(ctx), (pl, sign(sk, (l_sc, ctx, kidS, kidR, H(pl)))), coins)).
+
+letfun scopen(dk: dkey, kidR: bitstring, spkS: pkey, kidS: bitstring, ctx: bitstring, env: bitstring) =
+  let (=kidS, =kidR, =ctx, ct: bitstring) = env in
+  let (pl: bitstring, s: bitstring) = hpke_open(dk, (l_sc, H((ctx, kidS, kidR))), H(ctx), ct) in
+  if verify(s, spkS, (l_sc, ctx, kidS, kidR, H(pl))) = true then pl.
+
+(* record: agent id -> pinned agent bundle (AG-1); brokers: broker machine id -> bundle the human compared (MK-2);
+   brokered: agent, handle, host -> broker id, pinned broker bundle, role (AG-17) *)
+table record(bitstring, pkey, ekey).
+table brokers(bitstring, pkey, ekey).
+table brokered(bitstring, bitstring, bitstring, bitstring, pkey, ekey, bitstring).
+
+event Compromised(bitstring).
+event BadBroker(bitstring).
+event HumanApproveBroker(bitstring, bitstring, bitstring, bitstring).
+event HumanApproveBrokerS2(bitstring, bitstring, bitstring, bitstring).
+event Consume(bitstring, bitstring, bitstring).
+event BrokerMint(bitstring, bitstring, bitstring, bitstring, bitstring).
+event AgentUsesToken(bitstring, bitstring, bitstring).
+event BrokerMintS1(bitstring, bitstring, bitstring, bitstring, bitstring).
+event BrokerMintS2(bitstring, bitstring, bitstring, bitstring, bitstring).
+event BrokerMintS3(bitstring, bitstring, bitstring, bitstring, bitstring).
+event AgentUsesTokenS3(bitstring, bitstring, bitstring).
+event AgentUsesTokenS4(bitstring, bitstring, bitstring).
+event BrokerMintS5(bitstring, bitstring, bitstring, bitstring, bitstring).
+
+(* BR-41: the replay cache inserts each (broker, request) at most once (atomic test-and-insert). *)
+restriction b: bitstring, r: bitstring, x: bitstring, y: bitstring;
+  event(Consume(b, r, x)) && event(Consume(b, r, y)) ==> x = y.
+
+(* (A1) *)
+(* EXPECT: inj-event(BrokerMint( => true *)
+query b1: bitstring, a1: bitstring, r1: bitstring, o1: bitstring, t1: bitstring;
+      inj-event(BrokerMint(b1, a1, r1, o1, t1)) ==> inj-event(HumanApproveBroker(a1, r1, o1, b1)).
+
+(* (A2) *)
+(* EXPECT: event(AgentUsesToken( => true *)
+query b2: bitstring, a2: bitstring, r2: bitstring, o2: bitstring, t2: bitstring;
+      event(AgentUsesToken(a2, r2, t2)) ==>
+        (event(BrokerMint(b2, a2, r2, o2, t2)) && event(HumanApproveBroker(a2, r2, o2, b2)))
+        || (event(HumanApproveBroker(a2, r2, o2, b2)) && event(BadBroker(b2))).
+
+(* (C1) *)
+(* EXPECT: event(BrokerMint(b3 => true *)
+query b3: bitstring, a3: bitstring, r3: bitstring, o3: bitstring, t3: bitstring;
+      attacker(t3) && event(BrokerMint(b3, a3, r3, o3, t3)) ==> event(Compromised(a3)).
+
+(* (R1) *)
+(* EXPECT: not event(AgentUsesToken( => false *)
+query a4: bitstring, r4: bitstring, t4: bitstring;
+      event(AgentUsesToken(a4, r4, t4)).
+
+(* (S1) *)
+(* EXPECT: inj-event(BrokerMintS1( => false *)
+query b5: bitstring, a5: bitstring, r5: bitstring, o5: bitstring, t5: bitstring;
+      inj-event(BrokerMintS1(b5, a5, r5, o5, t5)) ==> inj-event(HumanApproveBroker(a5, r5, o5, b5)).
+
+(* (S2) *)
+(* EXPECT: event(BrokerMintS2( => false *)
+query b6: bitstring, a6: bitstring, r6: bitstring, o6: bitstring, t6: bitstring;
+      attacker(t6) && event(BrokerMintS2(b6, a6, r6, o6, t6)) ==> event(Compromised(a6)).
+
+(* (S3) *)
+(* EXPECT: event(AgentUsesTokenS3( => false *)
+query b7: bitstring, a7: bitstring, r7: bitstring, o7: bitstring, t7: bitstring;
+      event(AgentUsesTokenS3(a7, r7, t7)) ==>
+        (event(BrokerMintS3(b7, a7, r7, o7, t7)) && event(HumanApproveBroker(a7, r7, o7, b7)))
+        || (event(HumanApproveBroker(a7, r7, o7, b7)) && event(BadBroker(b7))).
+
+(* (S4) *)
+(* EXPECT: event(AgentUsesTokenS4( => false *)
+query b8: bitstring, a8: bitstring, r8: bitstring, o8: bitstring, t8: bitstring;
+      event(AgentUsesTokenS4(a8, r8, t8)) ==>
+        (event(BrokerMint(b8, a8, r8, o8, t8)) && event(HumanApproveBroker(a8, r8, o8, b8)))
+        || (event(HumanApproveBroker(a8, r8, o8, b8)) && event(BadBroker(b8))).
+
+(* (S5) *)
+(* EXPECT: event(BrokerMintS5( => false *)
+query b9: bitstring, a9: bitstring, r9: bitstring, o9: bitstring, t9: bitstring;
+      event(BrokerMintS5(b9, a9, r9, o9, t9)) ==> event(HumanApproveBroker(a9, r9, o9, b9)).
+
+(* ---------- the agent identity holder ---------- *)
+
+(* AG-7, AG-12, AG-19: one request; the agent process (attacker) chooses handle, host and window. *)
+let Agent(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI: bitstring, ekI: ekey) =
+  in(c, (h: bitstring, host: bitstring, w: bitstring));
+  new r: bitstring; new co: bitstring;
+  let req = (a, r, h, host, w) in
+  out(c, seal(skA, kidA, ekI, kidI, (op_req, a, r), req, co));
+  in(c, env: bitstring);
+  let (=approve, envG: bitstring, =w) = scopen(dkA, kidA, spkI, kidI, (op_dec, a, r, H(req)), env) in
+  let (=kidI, kidR: bitstring, (=op_grant, =a, =r, b: bitstring), ctG: bitstring) = envG in
+  out(c, (a, r, envG));
+  in(c, (spkB: pkey, ekB: ekey, envT: bitstring));
+  if kid(spkB, ekB) = kidR then
+  let (tok: bitstring, =w) = scopen(dkA, kidA, spkB, kidR, (op_tok, a, r, b), envT) in
+  event AgentUsesToken(a, r, tok).
+
+(* S2: the agent posts its bundle along with the grant (the grant does not name it). *)
+let AgentS2(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI: bitstring, ekI: ekey) =
+  in(c, (h: bitstring, host: bitstring, w: bitstring));
+  new r: bitstring; new co: bitstring;
+  let req = (a, r, h, host, w) in
+  out(c, seal(skA, kidA, ekI, kidI, (op_req2, a, r), req, co));
+  in(c, env: bitstring);
+  let (=approve, envG: bitstring, =w) = scopen(dkA, kidA, spkI, kidI, (op_dec2, a, r, H(req)), env) in
+  let (=kidI, kidR: bitstring, (=op_grant2, =a, =r, b: bitstring), ctG: bitstring) = envG in
+  out(c, (a, r, envG, spk(skA), epk(dkA))).
+
+(* S3: ctx_token without the request id. *)
+let AgentS3(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI: bitstring, ekI: ekey) =
+  in(c, (h: bitstring, host: bitstring, w: bitstring));
+  new r: bitstring; new co: bitstring;
+  let req = (a, r, h, host, w) in
+  out(c, seal(skA, kidA, ekI, kidI, (op_req, a, r), req, co));
+  in(c, env: bitstring);
+  let (=approve, envG: bitstring, =w) = scopen(dkA, kidA, spkI, kidI, (op_dec, a, r, H(req)), env) in
+  let (=kidI, kidR: bitstring, (=op_grant, =a, =r, b: bitstring), ctG: bitstring) = envG in
+  out(c, (a, r, envG));
+  in(c, (spkB: pkey, ekB: ekey, envT: bitstring));
+  if kid(spkB, ekB) = kidR then
+  let (tok: bitstring, wt: bitstring) = scopen(dkA, kidA, spkB, kidR, (op_tok3, a, b), envT) in
+  event AgentUsesTokenS3(a, r, tok).
+
+(* S4: the agent opens the token against whatever bundle the answer carries. *)
+let AgentS4(a: bitstring, skA: skey, dkA: dkey, kidA: bitstring, spkI: pkey, kidI: bitstring, ekI: ekey) =
+  in(c, (h: bitstring, host: bitstring, w: bitstring));
+  new r: bitstring; new co: bitstring;
+  let req = (a, r, h, host, w) in
+  out(c, seal(skA, kidA, ekI, kidI, (op_req, a, r), req, co));
+  in(c, env: bitstring);
+  let (=approve, envG: bitstring, =w) = scopen(dkA, kidA, spkI, kidI, (op_dec, a, r, H(req)), env) in
+  let (=kidI, kidR: bitstring, (=op_grant, =a, =r, b: bitstring), ctG: bitstring) = envG in
+  out(c, (a, r, envG));
+  in(c, (spkB: pkey, ekB: ekey, envT: bitstring));
+  let (tok: bitstring, =w) = scopen(dkA, kidA, spkB, kid(spkB, ekB), (op_tok, a, r, b), envT) in
+  event AgentUsesTokenS4(a, r, tok).
+
+(* ---------- a device of the owner's account (holds the identity) ---------- *)
+
+(* AG-9, AG-10, AG-17, AG-18: the device opens the request against the pinned agent bundle, takes the secret's
+   pinned broker and role, the human approves, the device seals the grant to the pinned broker bundle and the
+   decision (carrying the grant) to the pinned agent bundle. *)
+let Device(skI: skey, dkI: dkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, env: bitstring));
+  get record(=a, spkA, ekA) in
+  let kidA = kid(spkA, ekA) in
+  let req = scopen(dkI, kidI, spkA, kidA, (op_req, a, r), env) in
+  let (=a, =r, h: bitstring, host: bitstring, w: bitstring) = req in
+  get brokered(=a, =h, =host, b, spkB, ekB, role) in
+  event HumanApproveBroker(a, r, role, b);
+  new co1: bitstring; new co2: bitstring;
+  let envG = seal(skI, kidI, ekB, kid(spkB, ekB), (op_grant, a, r, b), (a, r, b, spkA, ekA, role, h, host, w), co1) in
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec, a, r, H(req)), (approve, envG, w), co2)).
+
+(* S2: the grant names no agent bundle. *)
+let DeviceS2(skI: skey, dkI: dkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, env: bitstring));
+  get record(=a, spkA, ekA) in
+  let kidA = kid(spkA, ekA) in
+  let req = scopen(dkI, kidI, spkA, kidA, (op_req2, a, r), env) in
+  let (=a, =r, h: bitstring, host: bitstring, w: bitstring) = req in
+  get brokered(=a, =h, =host, b, spkB, ekB, role) in
+  event HumanApproveBrokerS2(a, r, role, b);
+  new co1: bitstring; new co2: bitstring;
+  let envG = seal(skI, kidI, ekB, kid(spkB, ekB), (op_grant2, a, r, b), (a, r, b, role, h, host, w), co1) in
+  out(c, seal(skI, kidI, ekA, kidA, (op_dec2, a, r, H(req)), (approve, envG, w), co2)).
+
+(* ---------- an honest broker (machine id b, keys secret) ---------- *)
+
+(* BR-40..BR-42: open the grant with the posted agent and request and the broker's own id; one token per request
+   (replay cache); seal the token to the agent bundle the grant names. *)
+let Broker(b: bitstring, skB: skey, dkB: dkey, kidB: bitstring, spkI: pkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, envG: bitstring));
+  let (=a, =r, =b, spkA: pkey, ekA: ekey, role: bitstring, h: bitstring, host: bitstring, w: bitstring) =
+      scopen(dkB, kidB, spkI, kidI, (op_grant, a, r, b), envG) in
+  new tok: bitstring; new co: bitstring;
+  event Consume(b, r, tok);
+  event BrokerMint(b, a, r, role, tok);
+  out(c, (spk(skB), epk(dkB), seal(skB, kidB, ekA, kid(spkA, ekA), (op_tok, a, r, b), (tok, w), co))).
+
+(* S1: no replay entry. *)
+let BrokerS1(b: bitstring, skB: skey, dkB: dkey, kidB: bitstring, spkI: pkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, envG: bitstring));
+  let (=a, =r, =b, spkA: pkey, ekA: ekey, role: bitstring, h: bitstring, host: bitstring, w: bitstring) =
+      scopen(dkB, kidB, spkI, kidI, (op_grant, a, r, b), envG) in
+  new tok: bitstring; new co: bitstring;
+  event BrokerMintS1(b, a, r, role, tok);
+  out(c, (spk(skB), epk(dkB), seal(skB, kidB, ekA, kid(spkA, ekA), (op_tok1, a, r, b), (tok, w), co))).
+
+(* S2: the token goes to the bundle in the posted body. *)
+let BrokerS2(b: bitstring, skB: skey, dkB: dkey, kidB: bitstring, spkI: pkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, envG: bitstring, spkA: pkey, ekA: ekey));
+  let (=a, =r, =b, role: bitstring, h: bitstring, host: bitstring, w: bitstring) =
+      scopen(dkB, kidB, spkI, kidI, (op_grant2, a, r, b), envG) in
+  new tok: bitstring; new co: bitstring;
+  event Consume((l_s2, b), r, tok);
+  event BrokerMintS2(b, a, r, role, tok);
+  out(c, (spk(skB), epk(dkB), seal(skB, kidB, ekA, kid(spkA, ekA), (op_tok2, a, r, b), (tok, w), co))).
+
+(* S3: ctx_token without the request id. *)
+let BrokerS3(b: bitstring, skB: skey, dkB: dkey, kidB: bitstring, spkI: pkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, envG: bitstring));
+  let (=a, =r, =b, spkA: pkey, ekA: ekey, role: bitstring, h: bitstring, host: bitstring, w: bitstring) =
+      scopen(dkB, kidB, spkI, kidI, (op_grant, a, r, b), envG) in
+  new tok: bitstring; new co: bitstring;
+  event Consume((l_s3, b), r, tok);
+  event BrokerMintS3(b, a, r, role, tok);
+  out(c, (spk(skB), epk(dkB), seal(skB, kidB, ekA, kid(spkA, ekA), (op_tok3, a, b), (tok, w), co))).
+
+(* S5: the broker id comes from the grant's ctx (the grant must name the same id), not from the broker itself. *)
+let BrokerS5(b: bitstring, skB: skey, dkB: dkey, kidB: bitstring, spkI: pkey, kidI: bitstring) =
+  in(c, (a: bitstring, r: bitstring, envG: bitstring));
+  let (=kidI, =kidB, (=op_grant, =a, =r, bg: bitstring), ctG: bitstring) = envG in
+  let (=a, =r, =bg, spkA: pkey, ekA: ekey, role: bitstring, h: bitstring, host: bitstring, w: bitstring) =
+      scopen(dkB, kidB, spkI, kidI, (op_grant, a, r, bg), envG) in
+  new tok: bitstring; new co: bitstring;
+  event Consume((l_s5, b), r, tok);
+  event BrokerMintS5(b, a, r, role, tok);
+  out(c, (spk(skB), epk(dkB), seal(skB, kidB, ekA, kid(spkA, ekA), (op_tok5, a, r, b), (tok, w), co))).
+
+let HonestBroker(spkI: pkey, kidI: bitstring) =
+  new b: bitstring; new skB: skey; new dkB: dkey;
+  let kidB = kid(spk(skB), epk(dkB)) in
+  insert brokers(b, spk(skB), epk(dkB));
+  out(c, (b, spk(skB), epk(dkB)));
+  ( (! Broker(b, skB, dkB, kidB, spkI, kidI))
+  | (! BrokerS1(b, skB, dkB, kidB, spkI, kidI))
+  | (! BrokerS2(b, skB, dkB, kidB, spkI, kidI))
+  | (! BrokerS3(b, skB, dkB, kidB, spkI, kidI))
+  | (! BrokerS5(b, skB, dkB, kidB, spkI, kidI)) ).
+
+(* A broker machine of the attacker: any bundle, also a copy of an honest broker's (MK-2 proves no possession). *)
+let AttackerBroker =
+  in(c, (spkX: pkey, ekX: ekey));
+  new b: bitstring;
+  event BadBroker(b);
+  insert brokers(b, spkX, ekX);
+  out(c, b).
+
+(* ---------- registration (AG-1, AG-17): attacker-chosen handles, hosts, roles and (registered) brokers ---------- *)
+let Allow(a: bitstring) =
+  in(c, (h: bitstring, host: bitstring, b: bitstring, role: bitstring));
+  get brokers(=b, spkB, ekB) in
+  insert brokered(a, h, host, b, spkB, ekB, role).
+
+(* An honest agent: its keys stay with its identity holder. *)
+let HonestAgent(spkI: pkey, kidI: bitstring, ekI: ekey) =
+  new a: bitstring; new skA: skey; new dkA: dkey;
+  let kidA = kid(spk(skA), epk(dkA)) in
+  insert record(a, spk(skA), epk(dkA));
+  out(c, (a, spk(skA), epk(dkA)));
+  ( (! Allow(a))
+  | (! Agent(a, skA, dkA, kidA, spkI, kidI, ekI))
+  | (! AgentS2(a, skA, dkA, kidA, spkI, kidI, ekI))
+  | (! AgentS3(a, skA, dkA, kidA, spkI, kidI, ekI))
+  | (! AgentS4(a, skA, dkA, kidA, spkI, kidI, ekI)) ).
+
+(* A compromised agent (23 L1, L3) or an agent machine of the attacker with any bundle (a copy of an honest one
+   included). *)
+let CompromisedAgent =
+  in(c, (spkX: pkey, ekX: ekey));
+  new a: bitstring;
+  event Compromised(a);
+  insert record(a, spkX, ekX);
+  out(c, a);
+  (! Allow(a)).
+
+process
+  new skI: skey; new dkI: dkey;
+  let kidI = kid(spk(skI), epk(dkI)) in
+  out(c, (spk(skI), epk(dkI)));
+  ( (! HonestAgent(spk(skI), kidI, epk(dkI))) | (! CompromisedAgent)
+  | (! HonestBroker(spk(skI), kidI)) | (! AttackerBroker)
+  | (! Device(skI, dkI, kidI)) | (! DeviceS2(skI, dkI, kidI)) )

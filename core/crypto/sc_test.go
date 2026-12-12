@@ -189,3 +189,33 @@ func kidSlice(k *AuthorityKeys) []byte {
 	kid := k.Kid()
 	return kid[:]
 }
+
+func TestEnvelopeHeader(t *testing.T) { // 23 AG-17
+	a, b, _, _ := fixtures(t)
+	ctx := mustCBOR(t, akCtx{Op: "ak", Account: bytes.Repeat([]byte{1}, 16), Entry: bytes.Repeat([]byte{2}, 32)})
+	env, err := SCSeal(a, b.Bundle(), ctx, []byte("p"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, r, c, err := EnvelopeHeader(env)
+	if err != nil || s != a.Kid() || r != b.Kid() || !bytes.Equal(c, ctx) {
+		t.Fatalf("header: %v", err)
+	}
+	k := a.Kid()
+	if _, _, _, err := EnvelopeHeader(make([]byte, MaxEnvelopeSize+1)); err != ErrTooLarge {
+		t.Errorf("too large: %v", err)
+	}
+	for name, e := range map[string][]byte{
+		"not cbor":        {0xff},
+		"short sender":    mustCBOR(t, envelopeWire{Sender: k[:31], Recipient: k[:], Ctx: ctx}),
+		"short recipient": mustCBOR(t, envelopeWire{Sender: k[:], Recipient: k[:31], Ctx: ctx}),
+		"long ctx":        mustCBOR(t, envelopeWire{Sender: k[:], Recipient: k[:], Ctx: make([]byte, MaxSCContext+1)}),
+	} {
+		if _, _, _, err := EnvelopeHeader(e); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, _, c, err := EnvelopeHeader(mustCBOR(t, envelopeWire{Sender: k[:], Recipient: k[:], Ctx: make([]byte, MaxSCContext)})); err != nil || len(c) != MaxSCContext {
+		t.Errorf("largest ctx: %v", err)
+	}
+}

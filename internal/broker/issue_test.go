@@ -259,6 +259,21 @@ func TestPolicyOwnKeys(t *testing.T) {
 			&Record{})
 		want(t, err, ErrUpstream)
 	}
+	// The adapter credentials of the agent roles, named by id (BR-38, B23).
+	w.put(loginItem("agent-bot", "agent-bot", botPassword))
+	w.put(apiKey("gh-key", ghKeyPEM()))
+	w.put(apiKey("idp-secret", idpSecret))
+	for i, title := range []string{"agent-bot", "gh-key", "idp-secret"} {
+		ref := "symbolon://broker/id:" + w.ids[title].String()[:16]
+		w.put(apiKey("policy", agentPolicy(svcURL, func(m map[string]any) {
+			role(m, 1)["secrets"] = []any{secretOf("X", ref)}
+		})))
+		ok(t, b.RefreshPolicy(ctx))
+		b.Rates = &RoleRates{}
+		_, err := b.Exchange(ctx, token(func(_, c map[string]any) { c["jti"] = 10 + i }), Request{Role: "secrets-only"},
+			&Record{})
+		want(t, err, ErrUpstream)
+	}
 }
 
 // TestExchangeFailures: missing items, Postgres failures, CA problems, keys and the policy's state.

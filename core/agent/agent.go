@@ -103,6 +103,7 @@ type Decision struct {
 	V        uint64            `cbor:"v"`
 	Decision string            `cbor:"decision"`
 	Value    []byte            `cbor:"value,omitempty"`
+	Grant    []byte            `cbor:"grant,omitempty"`
 	Window   uint64            `cbor:"window,omitempty"`
 	Allow    []items.AgentRule `cbor:"allow,omitempty"`
 	Approver logs.ID           `cbor:"approver"`
@@ -353,6 +354,9 @@ func Decide(identity *crypto.AuthorityKeys, agent *crypto.Bundle, r *Request, s 
 	value []byte, approver logs.ID, now uint64) ([]byte, error) {
 	d := Decision{V: Version, Decision: Deny, Approver: approver, At: now}
 	if approve {
+		if s.Broker != nil {
+			return nil, ErrNotBroker // AG-17: DecideBroker
+		}
 		if len(value) == 0 {
 			return nil, ErrInvalid
 		}
@@ -420,13 +424,7 @@ func (d *Decision) check(r *Request) error {
 // approval checks the value and window of an approval; in mode proxy the value must be at least MinProxyValue
 // bytes long (PX-12).
 func (d *Decision) approval(r *Request) error {
-	if len(d.Value) == 0 {
-		return ErrMalformed
-	}
-	if len(d.Value) > MaxValue {
-		return ErrMalformed
-	}
-	if err := CheckValue(r, d.Value); err != nil {
+	if err := d.release(r); err != nil {
 		return err
 	}
 	if d.Window == 0 {
@@ -441,9 +439,33 @@ func (d *Decision) approval(r *Request) error {
 	return nil
 }
 
-// denial checks that a denial carries neither value nor window nor rules.
+// release checks what an approval releases: either a value (in mode proxy at least MinProxyValue bytes, PX-12) or a
+// grant for a broker (AG-17), never both.
+func (d *Decision) release(r *Request) error {
+	if len(d.Grant) != 0 {
+		if len(d.Value) != 0 {
+			return ErrMalformed
+		}
+		if len(d.Grant) > MaxGrant {
+			return ErrMalformed
+		}
+		return nil
+	}
+	if len(d.Value) == 0 {
+		return ErrMalformed
+	}
+	if len(d.Value) > MaxValue {
+		return ErrMalformed
+	}
+	return CheckValue(r, d.Value)
+}
+
+// denial checks that a denial carries neither value nor grant nor window nor rules.
 func (d *Decision) denial() error {
 	if len(d.Value) != 0 {
+		return ErrMalformed
+	}
+	if len(d.Grant) != 0 {
 		return ErrMalformed
 	}
 	if d.Window != 0 {

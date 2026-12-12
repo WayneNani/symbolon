@@ -43,6 +43,7 @@ type Asker struct {
 	now     func() time.Time
 	sleep   func(context.Context, time.Duration) error
 	poll    time.Duration
+	broker  Redeemer
 }
 
 // New returns an Asker for a machine. now and sleep are the clock and the wait between polls (nil: the system clock
@@ -59,6 +60,13 @@ func New(m *machine.Machine, now func() time.Time, sleep func(context.Context, t
 		poll = DefaultPoll
 	}
 	return &Asker{machine: m, now: now, sleep: sleep, poll: poll}
+}
+
+// WithBroker sets the broker that redeems grants (AG-19) and returns the Asker. Without one an approval with a grant
+// is ErrNoBroker.
+func (a *Asker) WithBroker(r Redeemer) *Asker {
+	a.broker = r
+	return a
 }
 
 // wait sleeps for d or until ctx ends.
@@ -117,7 +125,8 @@ func (a *Asker) Ask(ctx context.Context, t Transport, p agent.Params, timeout ti
 	}
 }
 
-// open checks a decision against the pending request with a freshly synced owner log (AG-12, AG-14).
+// open checks a decision against the pending request with a freshly synced owner log (AG-12, AG-14) and redeems the
+// grant of an approval for a broker token (AG-19).
 func (a *Asker) open(ctx context.Context, t Transport, r *agent.Request, env []byte) (*agent.Request,
 	*agent.Decision, error) {
 	owner, err := a.owner(ctx, t)
@@ -125,6 +134,13 @@ func (a *Asker) open(ctx context.Context, t Transport, r *agent.Request, env []b
 		return r, nil, err
 	}
 	d, err := agent.OpenDecision(a.machine.Identity().Keys(), owner, r, env)
+	if err != nil {
+		return r, d, err
+	}
+	if len(d.Grant) == 0 {
+		return r, d, nil
+	}
+	d, err = a.redeem(ctx, owner, r, d)
 	return r, d, err
 }
 

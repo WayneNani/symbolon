@@ -9,6 +9,8 @@ import (
 	"strings"
 	gosync "sync"
 	"time"
+
+	"github.com/WayneNani/symbolon/core/agent"
 )
 
 // auditClaims are the claims an audit record carries (BR-33), each at most maxAuditValue bytes.
@@ -19,7 +21,9 @@ const maxAuditValue = 256
 
 // Record is one line of the audit log (BR-33). It never holds a token, a value, a password or a key.
 type Record struct {
-	Time    string            `json:"time"`
+	Time string `json:"time"`
+	// Kind is KindAgent for a request to /v1/agent (BR-44) and empty for an exchange (BR-33).
+	Kind    string            `json:"kind,omitempty"`
 	Outcome string            `json:"outcome"` // "issued" or "refused"
 	Status  int               `json:"status"`
 	Reason  string            `json:"reason,omitempty"`
@@ -33,7 +37,17 @@ type Record struct {
 	PGRole  string            `json:"pg_role,omitempty"`
 	PGUntil string            `json:"pg_until,omitempty"`
 	SSH     *SSHAudit         `json:"ssh,omitempty"`
-	Prev    string            `json:"prev"`
+	// The members of an agent request (BR-44): the posted agent machine id and request id, the grant's role (Role),
+	// handle, host, mode and approving device, and for an issuance the token's non-secret reference and its end.
+	Agent    string `json:"agent,omitempty"`
+	Request  string `json:"request,omitempty"`
+	Handle   string `json:"handle,omitempty"`
+	Host     string `json:"host,omitempty"`
+	Mode     string `json:"mode,omitempty"`
+	Approver string `json:"approver,omitempty"`
+	TokenRef string `json:"token_ref,omitempty"`
+	Expires  string `json:"expires,omitempty"`
+	Prev     string `json:"prev"`
 }
 
 // SSHAudit describes an issued certificate.
@@ -54,6 +68,12 @@ func (r *Record) setClaims(t *Token) {
 			r.Claims[name] = clean(v)
 		}
 	}
+}
+
+// setGrant copies the audited members of an opened grant (BR-44). OpenGrant checked their grammars (role and
+// handle [a-z0-9-], the host of AG-3, the mode), so they are short printable ASCII.
+func (r *Record) setGrant(g *agent.Grant) {
+	r.Role, r.Handle, r.Host, r.Mode, r.Approver = g.Role, g.Handle, g.Host, g.Mode, g.Approver.String()
 }
 
 // clean bounds v to maxAuditValue bytes and replaces control characters and non-ASCII bytes with '?'.

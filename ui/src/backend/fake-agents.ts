@@ -17,6 +17,7 @@ export function sampleAgentRequest(now: number): AgentApproval {
       { methods: ['GET', 'HEAD'], path: '/api/v1/repos/*/issues/**' },
       { methods: ['POST'], path: '/api/v1/repos/me/x/issues/*/comments' },
     ],
+    broker: '',
     purpose: 'Release-Tag v1.4.0 pushen',
     requestedAt: new Date(now - 5_000).toISOString(),
   };

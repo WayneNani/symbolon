@@ -1,7 +1,7 @@
 # KI-Agenten: Zugangsdaten pro Nutzung freigeben (`symbolon agent`, `symbolon-proxy`)
 
-Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-16,
-PX-1…PX-13, Modell M16). Bei Widersprüchen gilt `spec/`.
+Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-19,
+PX-1…PX-13, Modelle M16 und M18). Bei Widersprüchen gilt `spec/`.
 
 Ein Coding-Agent (Claude Code, ein MCP-Server, ein Skript in der CI) braucht ab und zu ein Token, etwa um ein Tag zu
 pushen oder eine Release-Seite anzulegen. Er soll es nie dauerhaft bekommen und am besten gar nicht sehen. Symbolon
@@ -121,6 +121,23 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
   ab. Grenzen: Query und Body prüft er nicht; eine API, die die Methode aus dem Body nimmt oder alles über einen
   Pfad abwickelt (GraphQL), kann mehr, als die Regel sagt (spec/23 L6). Im Klartext-Modus sind Regeln nur ein
   Hinweis.
+
+- `--broker 'HANDLE=MASCHINE:ROLLE'` macht aus dem Secret ein **kurzlebiges Token**, das ein `symbolon-broker`
+  erst nach deiner Freigabe ausstellt (docs/broker.md, Abschnitt „Tokens für KI-Agenten“). Das `--secret` nennt
+  dann keinen Eintrag (`HANDLE=@HOST…`); MASCHINE ist ein ID-Präfix des Brokers, den du vorher mit
+  `symbolon machine approve` per Fingerabdruck geprüft hast:
+
+  ```
+  symbolon agent register --vault agent-ci --name claude-ci \
+    --secret 'forgejo=@git.example.org/10m' --broker 'forgejo=1a2b3c4d:forgejo-ci' \
+    --allow 'forgejo=GET,POST:/api/v1/repos/ich/projekt/issues/**' ci-runner
+  ```
+
+  Bei einer Freigabe schickt dein Gerät dem Broker eine signierte, nur für ihn lesbare Zusage; der Proxy (mit
+  `--broker https://broker.example.org`) löst sie ein und bekommt ein Token, das nur für ihn lesbar ist und
+  höchstens bis zum Ende des Fensters gilt. Das langlebige Zugangsdatum (Bot-Passwort, App-Schlüssel,
+  Client-Secret) bleibt auf dem Broker. Forgejo-Tokens löscht der Broker nach Ablauf; GitHub- und OAuth-Tokens
+  laufen erst beim Dienst ab (höchstens eine Stunde bei GitHub, spec/23 L7).
 
 Erneutes `agent register` für dieselbe Maschine ersetzt den Eintrag. `symbolon agent revoke claude-ci` legt ihn in
 den Papierkorb und sperrt die Maschine am Server.

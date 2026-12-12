@@ -41,15 +41,26 @@ type AgentRecord struct {
 // AgentSecret names one secret an agent may ask for (AG-2): its handle, the item of the same vault, the field
 // (label or kind; empty: the item's value), the allowed destinations (sorted, unique, AG-3), whether the value may
 // go to the agent process (plain mode, AG-15), the longest window in seconds (0: DefaultAgentWindow) and the
-// requests the value may be used for (AG-16; none: every request to the destinations).
+// requests the value may be used for (AG-16; none: every request to the destinations). With Broker set the value is
+// a short-lived token the broker mints (AG-17); Item is then the zero id and Field empty.
 type AgentSecret struct {
-	Handle string      `cbor:"handle"`
-	Item   ID          `cbor:"item"`
-	Field  string      `cbor:"field,omitempty"`
-	Hosts  []string    `cbor:"hosts"`
-	Plain  bool        `cbor:"plain,omitempty"`
-	Window uint64      `cbor:"window,omitempty"`
-	Allow  []AgentRule `cbor:"allow,omitempty"`
+	Handle string       `cbor:"handle"`
+	Item   ID           `cbor:"item"`
+	Field  string       `cbor:"field,omitempty"`
+	Hosts  []string     `cbor:"hosts"`
+	Plain  bool         `cbor:"plain,omitempty"`
+	Window uint64       `cbor:"window,omitempty"`
+	Allow  []AgentRule  `cbor:"allow,omitempty"`
+	Broker *AgentBroker `cbor:"broker,omitempty"`
+}
+
+// AgentBroker names the symbolon-broker that mints a short-lived token for a secret instead of releasing an item's
+// value (AG-17): the broker's machine id, the kid of its bundle that the human compared by fingerprint and the
+// broker role (spec/22 BR-38) whose adapter mints the token. A secret with a broker has neither item nor field.
+type AgentBroker struct {
+	Machine ID     `cbor:"machine"`
+	Kid     []byte `cbor:"kid"`
+	Role    string `cbor:"role"`
 }
 
 // AgentRule allows requests with one of its methods (sorted, unique, from AgentMethods) whose path matches its
@@ -130,7 +141,55 @@ func (s *AgentSecret) ok() bool {
 	if !ValidAgentRules(s.Allow) {
 		return false
 	}
+	if !s.brokerOK() {
+		return false
+	}
 	return hostsOK(s.Hosts)
+}
+
+// brokerOK checks the broker of a secret (AG-17): absent, or a 32-byte kid, a role name and no item or field.
+func (s *AgentSecret) brokerOK() bool {
+	b := s.Broker
+	if b == nil {
+		return true
+	}
+	if len(b.Kid) != 32 {
+		return false
+	}
+	if !ValidBrokerRole(b.Role) {
+		return false
+	}
+	if s.Item != (ID{}) {
+		return false
+	}
+	return s.Field == ""
+}
+
+// ValidBrokerRole reports whether r is a broker role name: [a-z0-9][a-z0-9-]{0,62} (spec/22 BR-13).
+func ValidBrokerRole(r string) bool {
+	if r == "" {
+		return false
+	}
+	if len(r) > MaxAgentHandle {
+		return false
+	}
+	if !lowerAlnum(r[0]) {
+		return false
+	}
+	for i := 1; i < len(r); i++ {
+		if !roleByte(r[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// roleByte reports whether c may appear after the first byte of a role name.
+func roleByte(c byte) bool {
+	if lowerAlnum(c) {
+		return true
+	}
+	return c == '-'
 }
 
 // ValidAgentRules reports whether rules are the allow rules of a secret (AG-16): at most MaxAgentRules valid rules

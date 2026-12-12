@@ -5,6 +5,7 @@ export const deAgents = {
   'agents.agent': 'Agent',
   'agents.secret': 'Secret',
   'agents.secret.field': '{secret} (Feld {field})',
+  'agents.secret.broker': 'kurzlebiges Token der Rolle {secret} von Broker {broker}',
   'agents.destination': 'Ziel',
   'agents.mode': 'Verwendung',
   'agents.mode.proxy': 'wird vom Symbolon-Proxy eingesetzt; der Agent sieht den Wert nicht',

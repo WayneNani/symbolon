@@ -220,8 +220,8 @@ func checkPolicy(b []byte, env Env) error {
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(env.Stdout, "policy ok: %d issuers, %d roles, %d postgres targets, %d ssh CAs\n",
-		len(p.Issuers), len(p.Roles), len(p.Targets), len(p.CAs))
+	_, _ = fmt.Fprintf(env.Stdout, "policy ok: %d issuers, %d roles, %d postgres targets, %d ssh CAs, %d agent roles\n",
+		len(p.Issuers), len(p.Roles), len(p.Targets), len(p.CAs), len(p.AgentRoles))
 	return nil
 }
 
@@ -283,7 +283,8 @@ func Serve(ctx context.Context, config string, env Env) error {
 	dial := func(ctx context.Context) (sync.Transport, error) {
 		return env.Dial(ctx, st.Server, roots, st.Trust.Account.Account, m.Identity())
 	}
-	b := &Broker{Source: NewMachineSource(m, dial, s.fresh, env.Now), PolicyRef: s.policy, PolicyMaxAge: s.maxAge,
+	src := NewMachineSource(m, dial, s.fresh, env.Now)
+	b := &Broker{Source: src, Self: src, PolicyRef: s.policy, PolicyMaxAge: s.maxAge,
 		Keys: &KeySets{Fetch: HTTPFetch, Now: env.Now, OnError: fetchLogger(logger)}, DB: env.DB, Now: env.Now, Start: env.Now(), Replay: &ReplayCache{}, Rates: &RoleRates{}}
 	h := NewHandler(b, NewAudit(env.Now, last, auditFile, env.Stderr), logger, env.Now)
 	return run(ctx, s, env, b, h, logger)
@@ -389,6 +390,8 @@ func refreshPolicy(ctx context.Context, b *Broker, logger *slog.Logger) {
 	}
 }
 
+// reap runs the Postgres reaper (BR-26) and the reaper of the Forgejo agent tokens (BR-43) and logs what they
+// deleted and their errors.
 func reap(ctx context.Context, b *Broker, logger *slog.Logger) {
 	dropped, err := b.Reap(ctx)
 	for target, names := range dropped {
@@ -398,6 +401,15 @@ func reap(ctx context.Context, b *Broker, logger *slog.Logger) {
 	}
 	if err != nil {
 		logger.Error("postgres reaper", "error", err.Error())
+	}
+	deleted, err := b.ReapTokens(ctx)
+	for role, n := range deleted {
+		if n > 0 {
+			logger.Info("agent tokens deleted", "role", role, "count", n)
+		}
+	}
+	if err != nil {
+		logger.Error("agent token reaper", "error", err.Error())
 	}
 }
 

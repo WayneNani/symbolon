@@ -99,6 +99,8 @@ type Policy struct {
 	Targets  map[string]*PGTarget
 	CAs      map[string]*SSHCA
 	Roles    map[string]*Role
+	// AgentRoles are the roles of tokens for AI agents (BR-38).
+	AgentRoles map[string]*AgentRole
 	// Hash is SHA-256 of the policy text (it names the revision in logs).
 	Hash [32]byte
 }
@@ -182,6 +184,8 @@ type rawPolicy struct {
 	Postgres []rawTarget `json:"postgres"`
 	SSHCAs   []rawCA     `json:"ssh_cas"`
 	Roles    []rawRole   `json:"roles"`
+	// AgentRoles is optional (BR-8, BR-38).
+	AgentRoles []rawAgentRole `json:"agent_roles"`
 }
 
 type rawIssuer struct {
@@ -265,7 +269,7 @@ func ParsePolicy(b []byte) (*Policy, error) {
 		return nil, err
 	}
 	p := &Policy{Audience: raw.Audience, Targets: map[string]*PGTarget{}, CAs: map[string]*SSHCA{},
-		Roles: map[string]*Role{}, Hash: sha256.Sum256(b)}
+		Roles: map[string]*Role{}, AgentRoles: map[string]*AgentRole{}, Hash: sha256.Sum256(b)}
 	if err := p.issuers(raw.Issuers); err != nil {
 		return nil, err
 	}
@@ -273,6 +277,9 @@ func ParsePolicy(b []byte) (*Policy, error) {
 		return nil, err
 	}
 	if err := p.cas(raw.SSHCAs); err != nil {
+		return nil, err
+	}
+	if err := p.agentRoles(raw.AgentRoles); err != nil { // before the roles: their credentials are own keys
 		return nil, err
 	}
 	if err := p.roles(raw.Roles); err != nil {
@@ -712,15 +719,11 @@ func (p *Policy) secrets(r rawRole) ([]SecretSpec, error) {
 	return out, nil
 }
 
-// ownKey reports whether ref names the item of an SSH CA key or a Postgres admin credential (BR-13).
+// ownKey reports whether ref names the item of one of the broker's own keys (ownRefs): an SSH CA key, a Postgres
+// admin credential or an agent role's adapter credential (BR-13, BR-38).
 func (p *Policy) ownKey(ref Ref) bool {
-	for _, ca := range p.CAs {
-		if ca.Key.SameItem(ref) {
-			return true
-		}
-	}
-	for _, t := range p.Targets {
-		if t.Admin.SameItem(ref) {
+	for _, own := range p.ownRefs() {
+		if own.SameItem(ref) {
 			return true
 		}
 	}

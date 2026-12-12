@@ -191,12 +191,43 @@ Jedes Token wird einmal getauscht (Replay-Schlüssel = SHA-256 der signierten By
 Neustart lehnt der Broker 60 s lang ältere Tokens ab (der Replay-Cache liegt im Speicher); der Job holt einfach ein
 neues Token.
 
+## Tokens für KI-Agenten
+
+Der Broker stellt auch kurzlebige API-Tokens für KI-Agenten aus (spec/22 §5a, spec/23 AG-17…AG-19). Statt eines
+CI-ID-Tokens kommt eine **Zusage** (Grant), die ein Gerät des Eigentümers nach einer Freigabe signiert und an den
+Broker verschlüsselt hat. Der Broker prüft sie gegen das Konto-Log (wie jede Maschine) und stellt pro Zusage genau
+ein Token aus, für den Agenten verschlüsselt. Endpunkt: `POST /v1/agent`.
+
+In der Policy (alle Zugangsdaten als Referenzen in den Broker-Tresor):
+
+```json
+"agent_roles": [
+  {"name": "forgejo-ci", "ttl": "15m", "max_per_hour": 30,
+   "forgejo": {"url": "https://git.example.org", "user": "agent-bot",
+               "password": "symbolon://broker/agent-bot/password", "scopes": ["read:repository", "write:issue"]}},
+  {"name": "gh-issues", "ttl": "1h",
+   "github_app": {"api": "https://api.github.com", "app_id": 12345, "installation_id": 678,
+                  "key": "symbolon://broker/github-app", "permissions": {"issues": "write"}}},
+  {"name": "idp-client", "oauth2": {"token_url": "https://idp.example.org/token", "client_id": "agent",
+                                     "client_secret": "symbolon://broker/idp-client", "scopes": ["api.read"]}}
+]
+```
+
+- **Forgejo:** ein eigener Bot-Nutzer mit nur den Rechten, die Agenten brauchen; der Broker legt pro Freigabe ein
+  Token mit den Scopes an und löscht es nach Ablauf (alle 30 s, auch Reste eines abgestürzten Brokers; erkennbar am
+  Namen `symbolon-broker-…`).
+- **GitHub App:** Installations-Token, eingeschränkt auf Repositories und Rechte; GitHub lässt es nach einer Stunde
+  ablaufen, der Proxy benutzt es nur bis zum Fensterende.
+- **OAuth 2.0:** Client-Credentials an deinem IdP (Keycloak, Authentik, …); ohne `expires_in` lehnt der Broker ab.
+
 ## Betrieb
 
 - **Audit:** jede Anfrage eine JSON-Zeile in `audit_log` (und auf stderr): Ergebnis, Grund, Aussteller, Rolle, die
   wichtigsten Claims (Repository, Ref, Workflow, Run, Actor), Rollenname und Ablauf des Postgres-Nutzers,
   Seriennummer und Principals des Zertifikats; nie Token, Werte oder Passwörter. Jede Zeile enthält den Hash der
   vorherigen: `symbolon-broker audit-verify /var/log/symbolon-broker/audit.log`.
+  Einlösungen von Agenten-Zusagen stehen mit `"kind":"agent"` darin: Agent, Anfrage, Rolle, Ziel, freigebendes
+  Gerät, Token-Referenz (z. B. der Forgejo-Token-Name) und Ablauf, nie Zusage oder Token.
 - **Aufräumen:** Alle 30 s beendet der Broker die Sitzungen abgelaufener Postgres-Nutzer, löscht ihre Objekte und
   Rechte und dann die Rolle, auch Reste eines abgestürzten Brokers.
 - **Entzug:** `revoke` + `rotate` im Broker-Tresor und `RevokeMachine` am Server (05 MA-5; die CLI bietet das

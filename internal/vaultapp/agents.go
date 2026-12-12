@@ -33,9 +33,12 @@ type AgentApproval struct {
 	Mode          string `json:"mode"`
 	WindowSeconds int    `json:"windowSeconds"`
 	// Allow are the secret's allow rules (AG-16); empty: every request to the destination.
-	Allow       []AgentRule `json:"allow"`
-	Purpose     string      `json:"purpose"`
-	RequestedAt string      `json:"requestedAt"`
+	Allow []AgentRule `json:"allow"`
+	// Broker is the id of the symbolon-broker that mints a short-lived token for the secret (AG-17; Secret is then
+	// the broker role), empty for a value from an item.
+	Broker      string `json:"broker"`
+	Purpose     string `json:"purpose"`
+	RequestedAt string `json:"requestedAt"`
 }
 
 // AgentRule is one allow rule of a secret (AG-16): methods and a path pattern.
@@ -94,7 +97,15 @@ func approvalOf(v sync.AgentRequestView) *AgentApproval {
 	h := r.Hash()
 	return &AgentApproval{ID: hex.EncodeToString(r.Request[:]), Hash: hex.EncodeToString(h[:]), Agent: v.Agent.Name, Secret: v.Title,
 		Field: v.Secret.Field, Handle: r.Handle, Destination: r.Host, Mode: r.Mode, WindowSeconds: int(v.Granted), //nolint:gosec // G115: ≤ 3600
-		Allow: rulesOf(v.Secret.Allow), Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
+		Allow: rulesOf(v.Secret.Allow), Broker: brokerOf(v.Secret), Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
+}
+
+// brokerOf returns the broker's machine id in hex, empty for a secret without a broker.
+func brokerOf(s items.AgentSecret) string {
+	if s.Broker == nil {
+		return ""
+	}
+	return hex.EncodeToString(s.Broker.Machine[:])
 }
 
 // rulesOf converts allow rules; none is an empty list, never null.

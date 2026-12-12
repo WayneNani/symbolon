@@ -176,6 +176,9 @@ func TestEndToEnd(t *testing.T) {
 	if len(w.Views()) != 0 {
 		t.Fatal("a request is still open")
 	}
+	// A connection the client dialed but never used counts as new, not idle, for the proxy's graceful shutdown for
+	// five seconds; close the client's connections so the shutdown does not wait for it.
+	hc.CloseIdleConnections()
 	cancel()
 	if code := <-done; code != 0 {
 		t.Fatalf("exit %d: %s", code, logbuf.String())
@@ -250,11 +253,20 @@ func TestMainFailures(t *testing.T) {
 		"dial":            {base, env(dialErr, nil), 1},
 		"no secrets":      {[]string{"--home", home, "--token-file", tokenFile}, env(nil, nil), 1},
 		"listen":          {append(base, "--server-ca", caFile), env(nil, errors.New("busy")), 1},
+		"bad broker":      {append(base, "--broker", "http://broker.example.org"), env(nil, nil), 1},
+		"broker ca":       {append(base, "--broker", "https://broker.example.org", "--broker-ca", noCert), env(nil, nil), 1},
+		"broker":          {append(base, "--broker", "https://broker.example.org", "--broker-ca", caFile), listening(), -1},
 		"no token file":   {[]string{"--home", home, "--secret", "a@a.org"}, env(nil, nil), 1},
 		"token dir":       {append(base, "--token-file", "/nonexistent/http_proxy"), listening(), 1},
 		"token over dir":  {append(base, "--token-file", dirAsFile), listening(), 1},
 	} {
-		if code := agentproxy.Main(w.Ctx, tc.args, tc.env); code != tc.code {
+		ctx := w.Ctx
+		if tc.code < 0 { // starts and stops at once: the context is over
+			c, cancel := context.WithCancel(w.Ctx)
+			cancel()
+			ctx, tc.code = c, 0
+		}
+		if code := agentproxy.Main(ctx, tc.args, tc.env); code != tc.code {
 			t.Errorf("%s: exit %d", name, code)
 		}
 	}

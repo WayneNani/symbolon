@@ -51,6 +51,7 @@ type AgentRequestView struct {
 
 	bundle *crypto.Bundle
 	value  []byte
+	broker *crypto.Bundle // the pinned broker bundle of a secret with a broker (AG-17)
 }
 
 // String returns crypto.Redacted: a checked view holds the value a decision would release.
@@ -128,6 +129,9 @@ func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.D
 	if err != nil {
 		return err
 	}
+	if s.Broker != nil {
+		return e.checkBroker(ctx, at, r, s, b, v)
+	}
 	rev, err := e.Open(f.Vault, ID(s.Item))
 	if err != nil {
 		return agent.ErrSecretItem
@@ -144,6 +148,21 @@ func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.D
 		return err // PX-12: the proxy cannot protect a value that can be guessed
 	}
 	v.Request, v.Secret, v.Title, v.Granted, v.bundle, v.value = r, s, p.Title, agent.Granted(r, s), b, value
+	return nil
+}
+
+// checkBroker fills the view of a request for a secret with a broker (AG-17): the broker bundle the server lists must
+// be the one the record pins. There is no item; the title is the broker role.
+func (e *Engine) checkBroker(ctx context.Context, at AgentTransport, r *agent.Request, s items.AgentSecret,
+	b *crypto.Bundle, v *AgentRequestView) error {
+	bb, err := at.AgentBundle(ctx, ID(s.Broker.Machine))
+	if err != nil {
+		return err
+	}
+	if err := agent.CheckBroker(s, bb); err != nil {
+		return err
+	}
+	v.Request, v.Secret, v.Title, v.Granted, v.bundle, v.broker = r, s, s.Broker.Role, agent.Granted(r, s), b, bb
 	return nil
 }
 
@@ -174,12 +193,7 @@ func (e *Engine) DecideAgent(ctx context.Context, at AgentTransport, d *account.
 	if v.Request.Hash() != shown {
 		return v, ErrAgentChanged
 	}
-	var value []byte
-	if approve {
-		value = v.value
-	}
-	// The value passed agent.Value (non-empty) and an item field is at most agent.MaxValue bytes: Decide cannot fail.
-	env := must(agent.Decide(d.Identity(), v.bundle, v.Request, v.Secret, approve, value, d.Authority(), e.now()))
+	env := v.decide(d, approve, e.now())
 	return v, e.run(ctx, func(w *ClientState) error {
 		if err := at.PutAgentDecision(ctx, id, env); err != nil {
 			return err
@@ -187,6 +201,19 @@ func (e *Engine) DecideAgent(ctx context.Context, at AgentTransport, d *account.
 		w.Agents = decided(w.Agents, AgentDecided{Request: id, Until: v.Request.Created + agent.MaxAge}, e.now())
 		return nil
 	})
+}
+
+// decide signcrypts the decision of a checked view: a denial, an approval with the value, or for a secret with a
+// broker an approval with a grant (AG-11, AG-17). The view passed checkAgent, so none of the calls can fail: the value
+// passed agent.Value (non-empty, at most an item field's agent.MaxValue bytes), the broker bundle agent.CheckBroker.
+func (v *AgentRequestView) decide(d *account.Device, approve bool, now uint64) []byte {
+	if !approve {
+		return must(agent.Decide(d.Identity(), v.bundle, v.Request, v.Secret, false, nil, d.Authority(), now))
+	}
+	if v.broker != nil {
+		return must(agent.DecideBroker(d.Identity(), v.bundle, v.broker, v.Request, v.Secret, d.Authority(), now))
+	}
+	return must(agent.Decide(d.Identity(), v.bundle, v.Request, v.Secret, true, v.value, d.Authority(), now))
 }
 
 // ErrAgentDecided reports a listed agent request whose id this holder decided already (07 CS-20, OI-240): a server

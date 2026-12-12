@@ -36,6 +36,9 @@ describe('AgentApprovalDialog', () => {
     expect(within(dialog).getByText('api.forgejo.example.org')).toBeTruthy();
     expect(within(dialog).getByText(/wird vom Symbolon-Proxy eingesetzt/)).toBeTruthy();
     expect(within(dialog).getByText('5 min')).toBeTruthy();
+    expect(within(dialog).getByText('GET, HEAD /api/v1/repos/*/issues/**')).toBeTruthy();
+    expect(within(dialog).getByText('POST /api/v1/repos/me/x/issues/*/comments')).toBeTruthy();
+    expect(within(dialog).queryByText(/nur ein Hinweis/)).toBeNull();
     expect(within(dialog).getByText('„Release-Tag v1.4.0 pushen“')).toBeTruthy();
     expect(within(dialog).getByText(/nicht geprüft/)).toBeTruthy();
     expect(document.activeElement).toBe(button('Ablehnen'));
@@ -55,6 +58,18 @@ describe('AgentApprovalDialog', () => {
     expect(screen.getByText('Forgejo token (Feld token)')).toBeTruthy();
     expect(screen.getByText('keine')).toBeTruthy();
     expect(screen.getByText('1 min')).toBeTruthy();
+    expect(screen.getByText(/nur ein Hinweis/)).toBeTruthy();
+  });
+
+  it('says that a secret without rules allows every request, without a note in plain mode', () => {
+    renderDialog({ mode: 'plain', allow: [] });
+    expect(screen.getByText('alle Anfragen an das Ziel')).toBeTruthy();
+    expect(screen.queryByText(/nur ein Hinweis/)).toBeNull();
+  });
+
+  it('names the broker role and the broker for a short-lived token', () => {
+    renderDialog({ secret: 'forgejo-ci', broker: 'b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5' });
+    expect(screen.getByText('kurzlebiges Token der Rolle forgejo-ci von Broker b0c1d2e3')).toBeTruthy();
   });
 
   it('denies with the button and with Escape', async () => {

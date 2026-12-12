@@ -54,12 +54,18 @@ type agentScene struct {
 	machine logs.ID
 	secret  logs.ID
 	relay   *agentRelay
+	broker  *crypto.AuthorityKeys // a symbolon-broker machine (AG-17)
 }
+
+// brokerID is the broker's machine id; brokerKid is the machine listed with another key than the record pins.
+var brokerID, brokerKid = logs.ID{0xb0}, logs.ID{0xb1}
 
 func newAgentScene(t *testing.T) *agentScene {
 	w := newWorld(t)
 	x := w.create("alice")
-	s := &agentScene{w: w, x: x, keys: crypto.GenerateAuthorityKeys(), machine: logs.ID{0xa6}, secret: logs.NewID()}
+	s := &agentScene{w: w, x: x, keys: crypto.GenerateAuthorityKeys(), machine: logs.ID{0xa6}, secret: logs.NewID(),
+		broker: crypto.GenerateAuthorityKeys()}
+	bkid := s.broker.Kid()
 	x.write(s.secret, &items.Plain{Type: items.TypeAPIKey, Title: "forgejo token",
 		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "tok-123-not-a-secret"}}})
 	pin := logs.NewID() // a value too short for the proxy (PX-12)
@@ -68,12 +74,19 @@ func newAgentScene(t *testing.T) *agentScene {
 	kid := s.keys.Kid()
 	x.write(logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci", Agent: &items.AgentRecord{
 		ID: items.ID(s.machine), Kid: kid[:], Secrets: []items.AgentSecret{
+			{Handle: "broker", Hosts: []string{"api.example.org"}, Window: 60,
+				Broker: &items.AgentBroker{Machine: items.ID(brokerID), Kid: bkid[:], Role: "forgejo-ci"}},
+			{Handle: "broker-gone", Hosts: []string{"api.example.org"},
+				Broker: &items.AgentBroker{Machine: items.ID{0xbf}, Kid: bkid[:], Role: "forgejo-ci"}},
+			{Handle: "broker-kid", Hosts: []string{"api.example.org"},
+				Broker: &items.AgentBroker{Machine: items.ID(brokerKid), Kid: bkid[:], Role: "forgejo-ci"}},
 			{Handle: "forgejo", Item: items.ID(s.secret), Hosts: []string{"api.example.org"}, Window: 120},
 			{Handle: "gone", Item: items.ID{0xee}, Hosts: []string{"api.example.org"}},
 			{Handle: "nofield", Item: items.ID(s.secret), Field: "otp", Hosts: []string{"api.example.org"}},
 			{Handle: "pin", Item: items.ID(pin), Hosts: []string{"api.example.org"}, Plain: true},
 		}}})
-	s.relay = &agentRelay{bundles: map[logs.ID]*crypto.Bundle{s.machine: s.keys.Bundle()},
+	s.relay = &agentRelay{bundles: map[logs.ID]*crypto.Bundle{s.machine: s.keys.Bundle(), brokerID: s.broker.Bundle(),
+		brokerKid: s.keys.Bundle()},
 		decisions: map[logs.ID][]byte{}}
 	return s
 }
@@ -329,4 +342,47 @@ func TestAgentDecidedOnce(t *testing.T) {
 	}
 	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r2.Request, r2.Hash(), true)
 	ok(t, err)
+}
+
+func TestAgentBroker(t *testing.T) { // AG-17, AG-18
+	s := newAgentScene(t)
+	r := s.ask(t, "broker")
+	vs := s.views(t)
+	if len(vs) != 1 || vs[0].Err != nil || vs[0].Title != "forgejo-ci" || vs[0].Granted != 60 {
+		t.Fatalf("view: %v", vs[0].Err)
+	}
+	_, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, r.Hash(), true)
+	ok(t, err)
+	d, err := agent.OpenDecision(s.keys, s.x.d.Log(), r, s.relay.decisions[r.Request])
+	ok(t, err)
+	if len(d.Value) != 0 || d.Window != 60 {
+		t.Fatal("decision content")
+	}
+	id, _, err := agent.BrokerOf(s.x.d.Log(), r, d)
+	ok(t, err)
+	g, _, err := agent.OpenGrant(s.broker, id, s.x.d.Log(), s.machine, r.Request, d.Grant, s.w.clock)
+	ok(t, err)
+	if g.Role != "forgejo-ci" || g.Until != s.w.clock+60 {
+		t.Fatalf("grant: %+v", g)
+	}
+	// A denial of a broker secret carries no grant.
+	r2 := s.ask(t, "broker")
+	_, err = s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r2.Request, r2.Hash(), false)
+	ok(t, err)
+	if _, err := agent.OpenDecision(s.keys, s.x.d.Log(), r2, s.relay.decisions[r2.Request]); !errors.Is(err,
+		agent.ErrDenied) {
+		t.Fatalf("denial: %v", err)
+	}
+}
+
+func TestAgentBrokerRefusals(t *testing.T) { // AG-17
+	s := newAgentScene(t)
+	s.ask(t, "broker-gone")
+	s.ask(t, "broker-kid")
+	vs := s.views(t)
+	if len(vs) != 2 {
+		t.Fatalf("%d views", len(vs))
+	}
+	want(t, vs[0].Err, sync.ErrNotFound)
+	want(t, vs[1].Err, agent.ErrBroker)
 }

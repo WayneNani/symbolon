@@ -155,7 +155,7 @@ func TestRateLimitBeforeParsing(t *testing.T) {
 }
 
 func TestStatus(t *testing.T) {
-	for err, want := range map[error]int{ErrRequest: 400, ErrToken: 401, ErrForbidden: 403, ErrRateLimited: 429,
+	for err, want := range map[error]int{ErrRequest: 400, ErrToken: 401, ErrGrant: 401, ErrForbidden: 403, ErrRateLimited: 429,
 		ErrUpstream: 502, ErrUnavailable: 503, errors.New("other"): 503, ErrPolicy: 503} {
 		if got, _ := status(err); got != want {
 			t.Errorf("%v: %d", err, got)

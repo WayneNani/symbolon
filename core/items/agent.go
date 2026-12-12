@@ -21,7 +21,14 @@ const (
 	MaxAgentWindow = 3600
 	// DefaultAgentWindow is the window of a secret without its own (five minutes).
 	DefaultAgentWindow = 300
+	// MaxAgentRules bounds the allow rules of a secret and MaxAgentPath the bytes of a rule's path pattern (AG-16).
+	// Both keep a decision that carries the rules of a secret below agent.DecisionPayload.
+	MaxAgentRules = 16
+	MaxAgentPath  = 128
 )
+
+// AgentMethods are the HTTP methods an allow rule may name, in ascending order (AG-16).
+var AgentMethods = []string{"DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"}
 
 // AgentRecord is the record of an agent item (AG-2). Secrets are sorted by handle; handles are unique.
 type AgentRecord struct {
@@ -33,14 +40,34 @@ type AgentRecord struct {
 
 // AgentSecret names one secret an agent may ask for (AG-2): its handle, the item of the same vault, the field
 // (label or kind; empty: the item's value), the allowed destinations (sorted, unique, AG-3), whether the value may
-// go to the agent process (plain mode, AG-15) and the longest window in seconds (0: DefaultAgentWindow).
+// go to the agent process (plain mode, AG-15), the longest window in seconds (0: DefaultAgentWindow) and the
+// requests the value may be used for (AG-16; none: every request to the destinations). With Broker set the value is
+// a short-lived token the broker mints (AG-17); Item is then the zero id and Field empty.
 type AgentSecret struct {
-	Handle string   `cbor:"handle"`
-	Item   ID       `cbor:"item"`
-	Field  string   `cbor:"field,omitempty"`
-	Hosts  []string `cbor:"hosts"`
-	Plain  bool     `cbor:"plain,omitempty"`
-	Window uint64   `cbor:"window,omitempty"`
+	Handle string       `cbor:"handle"`
+	Item   ID           `cbor:"item"`
+	Field  string       `cbor:"field,omitempty"`
+	Hosts  []string     `cbor:"hosts"`
+	Plain  bool         `cbor:"plain,omitempty"`
+	Window uint64       `cbor:"window,omitempty"`
+	Allow  []AgentRule  `cbor:"allow,omitempty"`
+	Broker *AgentBroker `cbor:"broker,omitempty"`
+}
+
+// AgentBroker names the symbolon-broker that mints a short-lived token for a secret instead of releasing an item's
+// value (AG-17): the broker's machine id, the kid of its bundle that the human compared by fingerprint and the
+// broker role (spec/22 BR-38) whose adapter mints the token. A secret with a broker has neither item nor field.
+type AgentBroker struct {
+	Machine ID     `cbor:"machine"`
+	Kid     []byte `cbor:"kid"`
+	Role    string `cbor:"role"`
+}
+
+// AgentRule allows requests with one of its methods (sorted, unique, from AgentMethods) whose path matches its
+// pattern (AG-16).
+type AgentRule struct {
+	Methods []string `cbor:"methods"`
+	Path    string   `cbor:"path"`
 }
 
 // MaxWindow returns the secret's longest window in seconds.
@@ -111,7 +138,156 @@ func (s *AgentSecret) ok() bool {
 	if s.Window > MaxAgentWindow {
 		return false
 	}
+	if !ValidAgentRules(s.Allow) {
+		return false
+	}
+	if !s.brokerOK() {
+		return false
+	}
 	return hostsOK(s.Hosts)
+}
+
+// brokerOK checks the broker of a secret (AG-17): absent, or a 32-byte kid, a role name and no item or field.
+func (s *AgentSecret) brokerOK() bool {
+	b := s.Broker
+	if b == nil {
+		return true
+	}
+	if len(b.Kid) != 32 {
+		return false
+	}
+	if !ValidBrokerRole(b.Role) {
+		return false
+	}
+	if s.Item != (ID{}) {
+		return false
+	}
+	return s.Field == ""
+}
+
+// ValidBrokerRole reports whether r is a broker role name: [a-z0-9][a-z0-9-]{0,62} (spec/22 BR-13).
+func ValidBrokerRole(r string) bool {
+	if r == "" {
+		return false
+	}
+	if len(r) > MaxAgentHandle {
+		return false
+	}
+	if !lowerAlnum(r[0]) {
+		return false
+	}
+	for i := 1; i < len(r); i++ {
+		if !roleByte(r[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// roleByte reports whether c may appear after the first byte of a role name.
+func roleByte(c byte) bool {
+	if lowerAlnum(c) {
+		return true
+	}
+	return c == '-'
+}
+
+// ValidAgentRules reports whether rules are the allow rules of a secret (AG-16): at most MaxAgentRules valid rules
+// in strictly ascending order of their path patterns. None is valid (every request).
+func ValidAgentRules(rules []AgentRule) bool {
+	if len(rules) > MaxAgentRules {
+		return false
+	}
+	for i := range rules {
+		if !rules[i].ok() {
+			return false
+		}
+		if i == 0 {
+			continue
+		}
+		if rules[i-1].Path >= rules[i].Path {
+			return false
+		}
+	}
+	return true
+}
+
+// ok checks one allow rule: 1…len(AgentMethods) methods of AgentMethods in ascending order and a path pattern.
+func (r *AgentRule) ok() bool {
+	if len(r.Methods) == 0 {
+		return false
+	}
+	for i, m := range r.Methods {
+		if !contains(AgentMethods, m) {
+			return false
+		}
+		if i == 0 {
+			continue
+		}
+		if r.Methods[i-1] >= m {
+			return false
+		}
+	}
+	return ValidAgentPattern(r.Path)
+}
+
+// ValidAgentPattern reports whether p is a path pattern (AG-16): at most MaxAgentPath bytes, "/" followed by
+// segments separated by "/". A segment is "*" (any one non-empty segment), "**" (any number of segments; only as
+// the last), a literal of A-Z a-z 0-9 - . _ ~ : @ + , = other than "." and "..", or empty only as the last (a
+// trailing slash, or "/" alone).
+func ValidAgentPattern(p string) bool {
+	if len(p) > MaxAgentPath {
+		return false
+	}
+	rest, ok := strings.CutPrefix(p, "/")
+	if !ok {
+		return false
+	}
+	segs := strings.Split(rest, "/")
+	for i, s := range segs {
+		if !patternSegmentOK(s, i == len(segs)-1) {
+			return false
+		}
+	}
+	return true
+}
+
+// patternSegmentOK checks one segment of a path pattern; last tells whether it ends the pattern.
+func patternSegmentOK(s string, last bool) bool {
+	switch s {
+	case "", "**":
+		return last
+	case "*":
+		return true
+	case ".", "..":
+		return false
+	}
+	for _, c := range []byte(s) {
+		if !pathLiteralByte(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// pathLiteralByte reports whether c may appear in a literal segment of a path pattern: A-Z a-z 0-9 - . _ ~ : @ + , =
+// (the unreserved characters of RFC 3986 and a few sub-delimiters that APIs use in paths).
+func pathLiteralByte(c byte) bool {
+	if lowerAlnum(c) {
+		return true
+	}
+	if upperAlpha(c) {
+		return true
+	}
+	return strings.IndexByte("-._~:@+,=", c) >= 0
+}
+
+// upperAlpha reports whether c is in A-Z.
+func upperAlpha(c byte) bool {
+	if c < 'A' {
+		return false
+	}
+	return c <= 'Z'
 }
 
 // hostsOK checks a list of destinations: 1…MaxAgentHosts hosts in strictly ascending order.

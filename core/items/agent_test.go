@@ -180,3 +180,154 @@ func TestAgentRecordHelpers(t *testing.T) { // AG-5, AG-6
 		t.Fatal("trashed")
 	}
 }
+
+func TestAgentRules(t *testing.T) { // AG-16
+	get := []string{"GET"}
+	rules := func(r ...AgentRule) []AgentRule { return r }
+	many := func(n int) []AgentRule {
+		var out []AgentRule
+		for i := range n {
+			out = append(out, AgentRule{Methods: get, Path: fmt.Sprintf("/r%02d", i)})
+		}
+		return out
+	}
+	cases := []struct {
+		name  string
+		rules []AgentRule
+		ok    bool
+	}{
+		{"none", nil, true},
+		{"all methods", rules(AgentRule{Methods: AgentMethods, Path: "/**"}), true},
+		{"sorted paths", rules(AgentRule{Methods: get, Path: "/a"}, AgentRule{Methods: get, Path: "/b"}), true},
+		{"unsorted paths", rules(AgentRule{Methods: get, Path: "/b"}, AgentRule{Methods: get, Path: "/a"}), false},
+		{"duplicate path", rules(AgentRule{Methods: get, Path: "/a"}, AgentRule{Methods: []string{"POST"}, Path: "/a"}), false},
+		{"max rules", many(MaxAgentRules), true},
+		{"too many rules", many(MaxAgentRules + 1), false},
+		{"no methods", rules(AgentRule{Path: "/a"}), false},
+		{"unknown method", rules(AgentRule{Methods: []string{"TRACE"}, Path: "/a"}), false},
+		{"lowercase method", rules(AgentRule{Methods: []string{"get"}, Path: "/a"}), false},
+		{"unsorted methods", rules(AgentRule{Methods: []string{"POST", "GET"}, Path: "/a"}), false},
+		{"duplicate method", rules(AgentRule{Methods: []string{"GET", "GET"}, Path: "/a"}), false},
+		{"bad path", rules(AgentRule{Methods: get, Path: "a"}), false},
+	}
+	for _, c := range cases {
+		if got := ValidAgentRules(c.rules); got != c.ok {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+	rec := testAgentRecord()
+	rec.Secrets[0].Allow = rules(AgentRule{Methods: get, Path: "a"})
+	if (&Plain{Type: TypeAgent, Title: "a", Agent: rec}).Agent.ok() {
+		t.Fatal("record with an invalid rule accepted")
+	}
+	rec.Secrets[0].Allow = rules(AgentRule{Methods: []string{"GET", "HEAD"}, Path: "/api/v1/repos/*/issues/**"})
+	p := &Plain{Type: TypeAgent, Title: "a", Agent: rec}
+	b, err := p.encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParsePlain(b)
+	if err != nil || got.Agent.Secrets[0].Allow[0].Path != "/api/v1/repos/*/issues/**" {
+		t.Fatalf("round trip: %v", err)
+	}
+}
+
+func TestValidAgentPattern(t *testing.T) { // AG-16
+	for p, ok := range map[string]bool{
+		"/":                         true,
+		"/**":                       true,
+		"/a/b/":                     true,
+		"/a/*/c":                    true,
+		"/a/**":                     true,
+		"/v1/projects/p:get@x+y,z=": true,
+		"/A-Z_0.9~":                 true,
+		"/" + strings.Repeat("a", MaxAgentPath-1): true,
+		"/" + strings.Repeat("a", MaxAgentPath):   false,
+		"":                                        false,
+		"a":                                       false,
+		"//":                                      false, // empty segment not last
+		"/a//b":                                   false,
+		"/**/a":                                   false, // "**" not last
+		"/a*":                                     false,
+		"/a/./b":                                  false,
+		"/a/../b":                                 false,
+		"/..":                                     false,
+		"/.":                                      false,
+		"/a%2fb":                                  false,
+		"/a;b":                                    false,
+		"/a b":                                    false,
+		"/a\\b":                                   false,
+		"/ä":                                      false,
+		"/a?b":                                    false,
+		"/a#b":                                    false,
+		"/[a]":                                    false,
+		"/a/b*c/d":                                false,
+	} {
+		if got := ValidAgentPattern(p); got != ok {
+			t.Errorf("%q: %v", p, got)
+		}
+	}
+	for c := range 256 {
+		want := strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:@+,=", rune(c))
+		if c >= 0x80 {
+			want = false
+		}
+		if got := pathLiteralByte(byte(c)); got != want {
+			t.Errorf("byte %#x: %v", c, got)
+		}
+	}
+}
+
+func TestAgentBroker(t *testing.T) { // AG-17
+	broker := func() *AgentRecord {
+		r := testAgentRecord()
+		r.Secrets[0].Item, r.Secrets[0].Field = ID{}, ""
+		r.Secrets[0].Broker = &AgentBroker{Machine: ID{9}, Kid: make([]byte, 32), Role: "forgejo-ci"}
+		return r
+	}
+	cases := []struct {
+		name string
+		mod  func(b *AgentSecret)
+		ok   bool
+	}{
+		{"valid", func(*AgentSecret) {}, true},
+		{"plain", func(s *AgentSecret) { s.Plain = true }, true},
+		{"short kid", func(s *AgentSecret) { s.Broker.Kid = s.Broker.Kid[:31] }, false},
+		{"long kid", func(s *AgentSecret) { s.Broker.Kid = make([]byte, 33) }, false},
+		{"no role", func(s *AgentSecret) { s.Broker.Role = "" }, false},
+		{"bad role", func(s *AgentSecret) { s.Broker.Role = "Forgejo" }, false},
+		{"item", func(s *AgentSecret) { s.Item = ID{1} }, false},
+		{"field", func(s *AgentSecret) { s.Field = "token" }, false},
+	}
+	for _, c := range cases {
+		r := broker()
+		c.mod(&r.Secrets[0])
+		if got := r.ok(); got != c.ok {
+			t.Errorf("%s: ok = %v", c.name, got)
+		}
+	}
+	p := &Plain{Type: TypeAgent, Title: "a", Agent: broker()}
+	b, err := p.encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParsePlain(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Agent.Secrets[0].Broker.Role != "forgejo-ci" || got.Agent.Secrets[1].Broker != nil {
+		t.Fatalf("round trip: %+v", got.Agent.Secrets)
+	}
+}
+
+func TestValidBrokerRole(t *testing.T) { // BR-13
+	for r, want := range map[string]bool{
+		"a": true, "0": true, "forgejo-ci": true, "a" + strings.Repeat("-", 62): true,
+		"": false, "-a": false, "a_b": false, "A": false, "a" + strings.Repeat("b", 63): false, "a.b": false,
+		"a/": false, "a:": false, "a`": false, "a{": false, "z9-": true, "a,": false, "a+": false, "a\t": false,
+	} {
+		if got := ValidBrokerRole(r); got != want {
+			t.Errorf("%q: %v", r, got)
+		}
+	}
+}

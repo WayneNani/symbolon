@@ -86,16 +86,18 @@ type Proxy struct {
 
 type grantKey struct{ handle, host string }
 
+// grant is an accepted approval: the value, the allow rules of the decision (AG-16) and the end of the window.
 type grant struct {
 	value []byte
+	allow []items.AgentRule
 	until time.Time
 }
 
 // call is one approval in flight; concurrent requests for the same (handle, host) wait for it (PX-5).
 type call struct {
-	done  chan struct{}
-	value []byte
-	err   error
+	done chan struct{}
+	g    grant
+	err  error
 }
 
 // ErrConfig reports an invalid proxy configuration.
@@ -238,13 +240,40 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) outcome {
 	handles := slices.Sorted(maps.Keys(uses))
 	values := map[string][]byte{}
 	for _, h := range handles {
-		v, err := p.value(r.Context(), h, host, purposeOf(r, p.cfg.Purpose))
+		g, err := p.value(r.Context(), h, host, purposeOf(r, p.cfg.Purpose))
 		if err != nil {
 			return p.approvalFailed(w, err, handles)
 		}
-		values[h] = v
+		if err := permitted(r, g.allow); err != nil {
+			return refuse(w, http.StatusForbidden, "denied", err.Error(), handles)
+		}
+		values[h] = g.value
 	}
 	return p.forward(w, r, host, uses, values, handles)
+}
+
+// overrideHeaders let some frameworks treat a request as another method; a request using a secret with allow rules
+// must not carry them (PX-13).
+var overrideHeaders = []string{"X-Http-Method-Override", "X-Http-Method", "X-Method-Override"}
+
+// errRules is the answer to a request outside the allow rules of a decision (PX-13).
+var errRules = errors.New("request not allowed by the agent record's rules")
+
+// permitted checks a request against the allow rules of a decision (AG-16, PX-13): the method and the escaped path
+// exactly as forwarded, and no method-override header when there are rules.
+func permitted(r *http.Request, allow []items.AgentRule) error {
+	if len(allow) == 0 {
+		return nil
+	}
+	for _, h := range overrideHeaders {
+		if _, ok := r.Header[h]; ok {
+			return errRules
+		}
+	}
+	if !agent.Permits(allow, r.Method, r.URL.EscapedPath()) {
+		return errRules
+	}
+	return nil
 }
 
 // approvalFailed answers a request whose approval failed: 403 denied, 504 no decision, 502 anything else.
@@ -375,15 +404,15 @@ func (p *Proxy) allowed(handle, header, host string) error {
 	return nil
 }
 
-// value returns the value of a handle for a host: a held grant whose window is open, else a new approval (PX-5,
+// value returns the grant of a handle for a host: a held grant whose window is open, else a new approval (PX-5,
 // PX-7). Concurrent callers for the same (handle, host) share one approval.
-func (p *Proxy) value(ctx context.Context, handle, host, purpose string) ([]byte, error) {
+func (p *Proxy) value(ctx context.Context, handle, host, purpose string) (grant, error) {
 	k := grantKey{handle, host}
 	p.mu.Lock()
 	if g, ok := p.grants[k]; ok {
 		if p.cfg.Now().Before(g.until) {
 			p.mu.Unlock()
-			return g.value, nil
+			return g, nil
 		}
 		wipe(g.value)
 		delete(p.grants, k)
@@ -401,22 +430,22 @@ func (p *Proxy) value(ctx context.Context, handle, host, purpose string) ([]byte
 	p.mu.Lock()
 	delete(p.pending, k)
 	if err == nil {
-		c.value = d.Value
-		p.grants[k] = grant{value: d.Value, until: p.cfg.Now().Add(time.Duration(d.Window) * time.Second)} //nolint:gosec // G115: ≤ 3600
+		c.g = grant{value: d.Value, allow: d.Allow, until: p.cfg.Now().Add(time.Duration(d.Window) * time.Second)} //nolint:gosec // G115: ≤ 3600
+		p.grants[k] = c.g
 	}
 	c.err = err
 	p.mu.Unlock()
 	close(c.done)
-	return c.value, c.err
+	return c.g, c.err
 }
 
 // wait waits for an approval in flight.
-func (c *call) wait(ctx context.Context) ([]byte, error) {
+func (c *call) wait(ctx context.Context) (grant, error) {
 	select {
 	case <-c.done:
-		return c.value, c.err
+		return c.g, c.err
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return grant{}, ctx.Err()
 	}
 }
 

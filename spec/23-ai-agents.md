@@ -12,7 +12,8 @@ should never hold them permanently, and where possible never hold them at all. T
   the credential into the request only on its way to an allow-listed host. The agent process never sees the
   plaintext.
 
-Rules are numbered AG-1… (approval) and PX-1… (proxy). Model: M16 (`formal/m16-agent-approval.pv`, §8).
+Rules are numbered AG-1… (approval) and PX-1… (proxy); allow rules restrict a secret to methods and paths (AG-16,
+PX-13). Model: M16 (`formal/m16-agent-approval.pv`, §8).
 Implementation: `core/agent` (formats, checks; strict package), `core/items` (the agent record, §2.2), `core/sync`
 (the device side), `core/machine` (the agent side's account log), `server` (`AgentService`, migration 00024),
 `cmd/symbolon` (`agent …`), `internal/agentproxy` and `cmd/symbolon-proxy`, `internal/vaultapp` and `ui/` (desktop
@@ -78,7 +79,14 @@ AgentSecret = { handle: text,                    # [a-z0-9][a-z0-9_-]{0,62}
                 ?field: text,                    # label (or kind) of the field released; absent: the item's value
                 hosts: [text],                   # 1…16 allowed destinations, sorted, unique (AG-3)
                 ?plain: true,                    # the value may be released to the agent process (mode "plain")
-                ?window: uint }                  # longest window in seconds, 1…3600; absent: 300
+                ?window: uint,                   # longest window in seconds, 1…3600; absent: 300
+                ?allow: [AgentRule],             # 1…16 allow rules (AG-16), sorted by path, paths unique; absent: every request
+                ?broker: AgentBroker }           # a broker mints a short-lived token instead (AG-17); item is then the zero id, no field
+AgentRule   = { methods: [text],                 # 1…7 of DELETE GET HEAD OPTIONS PATCH POST PUT, sorted, unique
+                path: text }                     # a path pattern (AG-16), at most 128 bytes
+AgentBroker = { machine: id,                     # the symbolon-broker's machine id (22 BR-1)
+                kid: bytes(32),                  # kid of its bundle, compared by fingerprint ('machine approve')
+                role: text }                     # an agent role of the broker's policy, [a-z0-9][a-z0-9-]{0,62} (22 BR-38)
 ```
 
 - AG-3 (host): a destination is a DNS name in lowercase A-label form (Punycode), 1…253 bytes, at least two labels,
@@ -97,6 +105,27 @@ AgentSecret = { handle: text,                    # [a-z0-9][a-z0-9_-]{0,62}
   machine id under which the server lists the request and (d) it is the only such live record of that machine id in
   all vaults the device reads (two records are ambiguous: refused). A request of a machine without a record is
   refused without asking the human.
+- AG-16 (allow rules): a secret's `allow` narrows the grant from "any request to the destination" to requests whose
+  method is named by a rule (byte for byte) and whose path matches that rule's pattern. A pattern is `/` followed by
+  segments separated by `/`: `*` matches one non-empty segment, `**` (only as the last segment) any number of
+  segments including none, a literal of `A-Z a-z 0-9 - . _ ~ : @ + , =` (not `.` or `..`) itself; an empty segment
+  is allowed only as the last (a trailing slash, which is significant, or `/` alone). The request path is matched
+  as it is sent upstream (the escaped path; an empty path is `/`), each segment percent-decoded once. A path that the
+  API's router could read differently matches no rule: an empty segment other than the last, a segment `.` or `..`
+  (also encoded), an encoded `/` or `\`, a raw `\` or `;`, a `%` after decoding (a second decoding), a control
+  character or DEL, an invalid escape. The query and the body are not matched (L6). The device copies the rules
+  into the approval (AG-11); the proxy enforces them (PX-13). In plain mode they are advisory, as host and window
+  are (AG-15). Without `allow` every request to the destination is allowed, as before.
+
+- AG-17 (broker tokens): a secret with `broker` releases no item value. The device seals a **grant** to the broker
+  bundle the record pins and puts it into the approval instead of a value; the broker opens it, mints a token with
+  the role's adapter (22 BR-38…BR-44) and seals the token to the agent bundle the grant names. So the credential the
+  agent side injects (or, in plain mode, holds) lives only as long as the broker's role allows and at most to the
+  end of the window, and the long-lived credential that mints it never leaves the broker host. The device checks the
+  broker bundle the server lists for the broker's machine id against the pinned `kid` (`ErrBroker`) exactly as it
+  checks the agent bundle (AG-9); a broker the device cannot find among the account's machines refuses the request.
+  The human sees the role and the broker (AG-10). `agent register --broker H=MACHINE:ROLE` pins a machine this device
+  compared by fingerprint (`symbolon machine approve`).
 
 ## 3. Request
 
@@ -159,7 +188,8 @@ of this section.
   saves it again (checking title and value) before the agent can use it.
 - AG-10 (what the human sees): the agent's name (the record's title, authenticated), the secret (the referenced
   item's title and field, authenticated and written by the own account, AG-9), the destination host, the mode ("injected by symbolon-proxy" or "plaintext
-  to the agent process"), the window, the request time and the purpose **quoted and marked as stated by the agent,
+  to the agent process"), the allowed requests (the secret's rules, AG-16, or "every request to the destination";
+  in plain mode marked as advisory), the window, the request time and the purpose **quoted and marked as stated by the agent,
   unverified**. The purpose is shown only after AG-9 passed; it never changes a decision. Approve and deny need an
   explicit action; there is no default button and no approval that covers more than one request. The answer names
   the request shown by its id **and its `request_hash`**: at the decision the device lists and checks the requests
@@ -173,27 +203,56 @@ of this section.
 
 ```
 AgentDecision = { v: 1, decision: "approve" | "deny",
-                  ?value: bytes,           # approve only: the field value, 1…65536 bytes
+                  ?value: bytes,           # approve only: the field value, 1…65536 bytes (absent with a grant)
+                  ?grant: bytes,           # approve only, a secret with a broker: envelope_grant (AG-18), not with value
                   ?window: uint,           # approve only: min(request window, the secret's window)
+                  ?allow: [AgentRule],     # approve only: the secret's allow rules (AG-16), if it has any
                   approver: id,            # the approving device authority
                   at: uint }               # the device's clock
 ctx_dec      = { op: "agent-decision", account, agent, request, request_hash }
 envelope_dec = SC(identity of the current epoch → the agent bundle with the record's kid, ctx_dec,
-                  pad(CBOR(AgentDecision), 66560))                    # 64 KiB + 1 KiB, approve and deny alike
+                  pad(CBOR(AgentDecision), 69632))                    # 64 KiB + 4 KiB, approve and deny alike
 ```
 
   The device stores it with `PutAgentDecision`. A denial is signed too, so the agent can stop waiting; the server
-  can still drop it (availability). Every decision payload is padded to the same 66560 bytes (the largest value of
-  64 KiB and the other members fit below), so the envelope's size reveals neither approve versus deny nor the
+  can still drop it (availability). Every decision payload is padded to the same 69632 bytes (the largest value of
+  64 KiB, the largest rule set of about 3 KiB and the other members fit below), so the envelope's size reveals neither approve versus deny nor the
   value's length (L5, OI-242). A device decides a request at most once: it keeps the ids it decided in its client
   state until AG-9 would refuse the request as stale anyway (07 CS-20, OI-240), so a request the server lists again
   within its window is refused without asking the human (CLI and desktop app alike); the server accepts only one
   decision per request.
+- AG-18 (grant): for a secret with a broker the approval carries `grant` and no `value`:
+
+```
+Grant = { v: 1, account, agent, request, broker: id,   # the ids; broker is the broker's machine id
+          bundle: bytes,                               # the agent bundle the record pins (the token is sealed to it)
+          role: text, handle, host, mode,              # the broker role and the request's parameters
+          ?allow: [AgentRule],                         # the secret's allow rules (informative for the broker)
+          approver: id, at: uint,                      # the approving device authority and its clock
+          until: uint }                                # at + the granted window
+ctx_grant      = { op: "agent-grant", account, agent, request, broker }
+envelope_grant = SC(identity of the current epoch → the broker bundle with the record's broker kid, ctx_grant,
+                    pad(CBOR(Grant), 8192))
+```
+
+  Every grant payload is padded to 8192 bytes; the envelope is part of the signed decision, so its header (sender,
+  recipient kid, ctx) is authenticated for the agent side, which cannot open it.
+- AG-19 (redemption, agent side): an approval with `grant` is redeemed before it is used. The agent side reads the
+  grant's header: the sender must be the identity of the current epoch and the ctx exactly `ctx_grant` of its own
+  pending request with some broker id; the recipient kid is the broker's. It posts `{v: 1, agent, request, grant}`
+  (canonical CBOR, `application/cbor`) to the broker URL it is configured with (`--broker`, HTTPS, TLS 1.3, no
+  redirects) at `/v1/agent` and receives `{v: 1, bundle, token}`. The bundle's kid must equal the grant's recipient
+  kid (`ErrBroker`); the token envelope must open with the agent's keys against that bundle and exactly
+  `ctx_token = { op: "agent-token", account, agent, request, broker }`, padded to 9216 bytes, decode strictly and
+  carry `{v: 1, value: bytes (1…8192; in mode proxy at least 16, PX-12), expires: uint}` with `expires` after the
+  decision's `at`. The value replaces the grant; the window becomes min(window, expires − the agent's clock), and a
+  token that has ended is refused. Without a configured broker the approval is refused (`ErrNoBroker`).
 - AG-12 (agent side): the agent polls `GetAgentDecision` (every 2 s, up to its own timeout ≤ 10 minutes). It syncs the
   owner's account log again, opens the envelope with its keys against the identity bundle of the current epoch and
   exactly `ctx_dec` of **its own pending request** (request_hash over the bytes it sent), decodes strictly, requires
-  `approver` to be an active device authority of the account, `window` ≤ the requested window and, for approve, a value
-  (in mode `proxy` of at least 16 bytes, PX-12). The payload must be exactly the padded 66560 bytes. It accepts one
+  `approver` to be an active device authority of the account, `window` ≤ the requested window and, for approve, either
+  a value (in mode `proxy` of at least 16 bytes, PX-12) or a grant envelope of at most 20480 bytes (AG-18, AG-19), never both,
+  and valid allow rules (AG-16) or none; a denial carries no value, grant, window or rules. The payload must be exactly the padded 69632 bytes. It accepts one
   decision per pending request and then forgets the request. Anything else is refused and the request fails (the server
   keeps one decision per request, so waiting longer cannot help; the agent may ask again). The agent waits at most 9
   minutes, one minute less than the server keeps a request.
@@ -210,11 +269,11 @@ envelope_dec = SC(identity of the current epoch → the agent bundle with the re
 | Command | Who | Effect |
 |---|---|---|
 | `symbolon machine init …` | agent host or proxy host | creates the agent identity (AG-1) and waits for the registration |
-| `symbolon agent register --vault V --secret H=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW] … [--name N] [--expires D] [MACHINE]` | human | fingerprint comparison, `RegisterMachine`, writes or replaces the record in vault V; a value shorter than 16 bytes is refused without `+plain` and noted with it (PX-12) |
+| `symbolon agent register --vault V --secret H=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW] … [--allow H=METHOD[,METHOD…]:PATH …] [--broker H=MACHINE:ROLE …] [--name N] [--expires D] [MACHINE]` | human | fingerprint comparison, `RegisterMachine`, writes or replaces the record in vault V; a value shorter than 16 bytes is refused without `+plain` and noted with it (PX-12); `--allow` adds allow rules to a secret (AG-16; methods are uppercased); `--broker` makes a secret a broker token (AG-17): its `--secret` names no item (`H=@HOST…`), MACHINE is an id prefix of a machine this device compared |
 | `symbolon agent list` | human | open requests, checked (AG-9); refused ones with the reason |
 | `symbolon agent approve ID` / `deny ID` | human | shows AG-10, asks (approve needs a typed "yes" unless `--yes`), decides (AG-11) |
 | `symbolon agent revoke NAME` | human | trashes the record and revokes the machine |
-| `symbolon agent request HANDLE --host HOST [--purpose P] [--window 5m] [--timeout 2m]` | agent host | plain mode (AG-15): prints the value |
+| `symbolon agent request HANDLE --host HOST [--purpose P] [--window 5m] [--timeout 2m] [--broker URL [--broker-ca F]]` | agent host | plain mode (AG-15): prints the value (for a broker secret the short-lived token, AG-19) |
 
 The desktop app lists open requests on every sync while unlocked and shows one dialog at a time (AG-10) with
 "Approve" and "Deny"; nothing is preselected and Escape closes the dialog without deciding. The Android app is
@@ -292,6 +351,12 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 - PX-11 (process): the proxy runs under another user than the agent, outside the agent's sandbox, so that the agent
   process can read neither the agent identity (DIR) nor the proxy's memory. `docs/agents.md` gives a systemd unit and
   a Podman/bubblewrap setup.
+- PX-13 (allow rules): a decision's allow rules (AG-11, AG-16) stay with its value for (handle, host) until the
+  window ends. Before forwarding, every handle of a request must permit it: its rules (if any) must name the
+  method and match the escaped path exactly as it is forwarded, and the request must carry none of the headers
+  `X-HTTP-Method-Override`, `X-HTTP-Method` and `X-Method-Override` (which some frameworks take as the method).
+  Otherwise it is answered 403 without forwarding; within the window this asks no one again. A request outside the
+  rules without a held grant asks first (the proxy learns the rules from the decision) and is then refused.
 - PX-12 (no guessable values, OI-244): a value released in mode `proxy` is at least 16 bytes long
   (`agent.MinProxyValue`). The device refuses a proxy request for a shorter value before the human is asked (AG-9),
   the agent identity refuses an approval of one (AG-12), and `agent register` refuses a secret without `+plain`
@@ -313,6 +378,11 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 | Compromised agent identity seals two requests under one id; the server lists one while the human reads it and the other at the decision | the answer carries the `request_hash` of the request shown and the device decides only that request (AG-10); M16 Q5, S5 |
 | Another writer of a shared vault renames the secret's item or replaces its value | the item's current revision must be the owner's own (AG-9), like the record (AG-6 b) |
 | Agent process asks for another secret or host than allowed | the record (AG-9) and the proxy configuration (PX-3, PX-4) refuse before the human is asked |
+| Agent process uses an approved credential for other operations at the allowed host (delete instead of read) | allow rules in the record (AG-16), carried in the signed decision and enforced by the proxy on method and path (PX-13); M16 Q6; L6 |
+| A long-lived API credential is copied out of the agent's reach anyway (logs, a compromised agent host within a window) | a secret with a broker (AG-17): the agent side only ever holds a token the broker minted for the window, at most the role's `ttl`; the credential that mints it stays on the broker host (22 BR-38) |
+| Server or a relay redirects a grant to another broker, or a token to another agent | the grant is sealed to the pinned broker kid and names the agent bundle; the token is sealed to that bundle and bound to the request by `ctx_token` (AG-18, AG-19; M18) |
+| A leaked grant is redeemed twice, or after its window | the broker keeps a replay entry per request until `until` and refuses a grant outside its window (22 BR-40, BR-41) |
+| Agent process hides a path from the rules (`..`, encoded `/`, `//`, `;`, double encoding, a method-override header) | AG-16 refuses such paths outright, PX-13 refuses override headers |
 | Agent process exfiltrates through a non-allow-listed host | PX-3 (deny by default); the value never enters the agent process (AGG4) |
 | Server lists a decided request again within its window (approval fatigue) | the device keeps the decided ids in its client state (AG-11, 07 CS-20) and refuses the request without asking (`sync.ErrAgentDecided`) |
 | Server compares envelope sizes (approve vs deny, which secret) | requests and decisions are padded to one size each (§3, AG-11) |
@@ -333,6 +403,17 @@ Limits:
   `Content-Encoding`). An allow-listed host that wants to leak the credential to the agent can always do so.
   The replacement itself tells the agent whether a reflected text equals the value (PX-8); PX-12 makes that useless
   only for values that cannot be guessed. Grant API tokens with the narrowest scope the API offers.
+  Allow rules (AG-16, PX-13) narrow "any request" to the methods and paths the human named.
+- **L6** (allow rules): the proxy sees the method and the path only. Within an allowed rule the agent chooses query
+  and body; an API that takes the method from the query or the body (`_method=DELETE` in a form, some RPC styles),
+  that serves several operations under one path (GraphQL, JSON-RPC) or whose router maps paths differently from
+  AG-16 (case folding, a suffix like `.json`, matrix parameters) can do more than the rules say. Rules are as good
+  as the API's routing is plain; for such APIs allow the narrowest paths and prefer GET and HEAD.
+- **L7** (broker tokens): a token lives as long as the service makes it live. Forgejo tokens are deleted by the
+  broker after their end (22 BR-43); a GitHub App installation token and an OAuth 2.0 access token live until the
+  service's own expiry (one hour for GitHub, the IdP's `expires_in`), even though the proxy stops using them at the
+  window's end. In plain mode the agent process holds the token until then. The broker host holds the long-lived
+  credentials (22 §1.1).
 - **L3** (whoever holds the agent identity): the proxy's data directory is the agent's capability. A sandbox that
   can read it can ask in the agent's name and read approved values (as in plain mode).
 - **L4** (human): a human who approves everything gives the agent everything the record allows. The record bounds it
@@ -354,9 +435,34 @@ requests. Secret values are `val(h)` for handles `h` (private function).
 | Q3 | `attacker(val(h))` ⇒ `HumanApprove(a, h, …)` ∧ `Compromised(a)`: a value reaches the attacker only through an approval to a compromised agent | true |
 | Q4 | `HumanApprove(a, h, host, w, r)` ⇒ `AgentRequest(a, h, host, w, r)`: the human approves only requests the agent made | true |
 | Q5 | `DeviceRelease(s, a, h, host, w, r)` ⇒ `HumanApproveIn(s, a, h, host, w, r)`: in a dialog `s` the device releases exactly what the human approved in `s`, although the server lists the request id again at the decision and a compromised agent can seal several requests under one id | true |
+| Q6 | `ProxyRules(a, h, host, rl, r)` ⇒ `AllowedRules(a, h, host, rl)`: the allow rules the proxy enforces are the ones the human wrote into the record for that secret (rules are an opaque value; their matching, AG-16, is tested in `core/agent`) | true |
+| S6 | sanity: the proxy takes the rules from its own unsigned input instead of the decision | false (attack: rules the human never wrote) |
 | S1 | sanity: the decision names nothing of the request (ctx without request and request_hash); the proxy uses it for its pending request | false (attack: an approval for one host is used for another) |
 | S2 | sanity: the device accepts a request from a bundle the server serves (no kid pin) | false (attack: value leaks) |
 | S3 | sanity: the decision carries handle, host and window but not the request id (replay across requests) | false (attack: injectivity) |
 | S4 | sanity: the agent accepts a decision signed by any key | false (attack: server-forged approval) |
 | S5 | sanity: the device decides the request listed at the decision without comparing its hash with the one shown | false (attack: a swapped envelope under the same id is released) |
 | R1 | reachability: the honest run completes | reached |
+
+## 9. Formal model M18
+
+`formal/m18-agent-broker.pv` adds the broker of AG-17…AG-19 (22 BR-39…BR-42) to M16's request and decision: the
+device seals the grant to the pinned broker bundle under `ctx_grant` and puts it into the decision, the agent posts
+it to the broker over the attacker's network, the broker opens it with its own id and the posted agent and request
+ids, keeps one replay entry per request, mints a fresh token and seals it to the grant's agent bundle under
+`ctx_token`, and the agent checks the answer's bundle against the grant's recipient kid. The attacker also registers
+agent and broker machines with any bundle (a copy of an honest broker's included) and holds compromised agents'
+keys; honest brokers and the account identity keep theirs. M16's request binding (`request_hash`, AG-10) is not
+repeated.
+
+| ID | Property | Result |
+|---|---|---|
+| A1 | `BrokerMint(b, a, r, role, tok)` ⇒ `HumanApproveBroker(a, r, role, b)`, injective: the honest broker mints only for a grant a human approved for exactly that agent, request, role and broker, one token per grant | true |
+| A2 | `AgentUsesToken(a, r, tok)` ⇒ `BrokerMint(b, a, r, role, tok)` ∧ `HumanApproveBroker(a, r, role, b)` (or the human pinned an attacker's broker `b`): the agent uses only a token the approved broker minted for its own request | true |
+| C1 | `attacker(tok)` ∧ `BrokerMint(b, a, r, role, tok)` ⇒ `Compromised(a)`: a token minted for an honest agent stays secret | true |
+| R1 | reachability: an honest agent uses a token | reached |
+| S1 | sanity: the broker keeps no replay entry | false (attack: one grant, two tokens) |
+| S2 | sanity: the grant names no agent bundle, the broker seals the token to a bundle from the posted body | false (attack: the token leaks) |
+| S3 | sanity: `ctx_token` without the request id | false (attack: the token of one request is used for another) |
+| S4 | sanity: the agent does not compare the answer's bundle with the grant's recipient kid | false (attack: a token sealed by the attacker is used) |
+| S5 | sanity: the broker takes the broker id from the grant's ctx instead of its own | false (attack: a grant addressed to another machine id with a copy of the broker's bundle is redeemed under the broker's role) |

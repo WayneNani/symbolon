@@ -23,7 +23,7 @@ Agent (Sandbox) ──http://api.example.org + Platzhalter──► symbolon-pro
                                                        Symbolon-Server (nur Chiffrat)
                                                                │  ▲
                                                                ▼  │
-                                                 dein Gerät: Desktop-Dialog oder `symbolon agent approve`
+                                   dein Gerät: Desktop-Dialog, Android-App oder `symbolon agent approve`
 ```
 
 ## Was das schützt und was nicht (ehrlich)
@@ -237,9 +237,30 @@ Beispiele für Werkzeuge:
   nur `https://` können, brauchen den Klartext-Modus oder warten auf OI-241.
 
 Bei der ersten Anfrage mit einem Platzhalter erscheint auf deinem Desktop der Dialog „Zugangsdaten für einen
-KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `symbolon agent approve <id>`). Bis du
-entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`, Standard 2 Minuten). Danach nutzt er den
-Wert für dieses Handle und diesen Host bis zum Ende des Zeitfensters und vergisst ihn dann.
+KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `symbolon agent approve <id>`, oder in
+der Android-App, siehe unten). Bis du entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`,
+Standard 2 Minuten). Danach nutzt er den Wert für dieses Handle und diesen Host bis zum Ende des Zeitfensters und
+vergisst ihn dann.
+
+### Auf dem Handy entscheiden (Android)
+
+Die Android-App zeigt dieselbe Frage wie der Desktop-Dialog, mit derselben Prüfung auf dem Gerät (spec/23 §5):
+
+- Mit eingeschalteten Benachrichtigungen bekommt das Handy einen leeren Ping. Ist die App gerade entsperrt, gleicht
+  sie ab und meldet „Ein Agent fragt nach einem Geheimnis. Entsperren, um zu entscheiden.“ – ohne Agent, Secret, Ziel
+  oder Code, die Meldung kann also auf dem Sperrbildschirm stehen. Ist sie gesperrt (sie sperrt sich beim
+  Ausschalten des Bildschirms), kommt nur die allgemeine Meldung „Es gibt Neues. Zum Abgleichen entsperren.“: Der
+  Ping sagt nicht, was neu ist.
+- Nach dem Entsperren (und nach jedem Abgleich, wenn du auf der Tresorliste bist) öffnet die App „Zugangsdaten für
+  einen KI-Agenten freigeben?“ von selbst, sobald eine geprüfte Anfrage offen ist; sonst über „Menü“ → „Anfragen von
+  Agenten“.
+- Die Ansicht zeigt eine Anfrage nach der anderen: Agent mit Fingerabdruck, den Bestätigungscode groß mit dem
+  Hinweis zum Vergleichen, Secret, Ziel, Verwendung, Erlaubtes, Fenster, Zeitpunkt und die Begründung in
+  Anführungszeichen als „Vom Agenten angegeben, nicht geprüft.“
+- „Ablehnen“ und „Freigeben“ sind eigene Knöpfe, keiner ist vorgewählt; „Freigeben“ geht erst eine Sekunde nach dem
+  Erscheinen einer Anfrage. „Zurück“ entscheidet nichts: Die Anfrage bleibt offen, bis sie abläuft.
+- Tauscht jemand die Anfrage unter derselben Id aus, während du sie ansiehst oder gerade freigibst, entscheidet die
+  App nichts, sagt „Die Anfrage hat sich geändert …“ und zeigt die neue Anfrage (mit anderem Code) von vorn.
 
 ### Bestätigungscode: welche Sitzung fragt?
 
@@ -364,7 +385,7 @@ Proxy-Token.
   Im Klartext-Modus hält der Agent Schlüssel und Zertifikat bis zu deren Ende (spec/23 L8).
 
 - Kein CONNECT und kein TLS-Aufbrechen (OI-241).
-- Die Android-App zeigt die Anfrage noch nicht an (OI-243); der Ping kommt an, entscheiden kannst du am Desktop
-  oder mit der CLI.
+- Android: Während die App gesperrt ist, sagt die Meldung nur „Es gibt Neues“; dass ein Agent fragt, zeigt die App
+  erst nach dem Entsperren (der Ping trägt keinen Inhalt, spec/17 NT-5).
 - Die gemerkten entschiedenen Anfragen gelten je Gerät: Ein zweites Gerät deines Kontos kann eine vom Server erneut
   vorgelegte Anfrage einmal zeigen; der Server nimmt aber nur eine Entscheidung pro Anfrage an.

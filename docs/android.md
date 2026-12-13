@@ -41,6 +41,7 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 | Teilen per Link (OI-89) | `newShareLinkDraft(stunden, aufrufe, urls, notizen)` mit `addField`, `setPassword`, `allowPrivateKey`; `createShareLink(itemId, draft)` (der Link geht in Go in die Zwischenablage), `shareLinks()`, `revokeShareLink(id)` |
 | Gerät hinzufügen (OI-89) | `pairingQR(code)` (Paketfunktion), `receivePairing(code)`, `receivePairingQR(payload)` → Name, Schlüsselspeicher, Autoritäts-Id; `approvePairing(authorityId)`, `declinePairing()` (spec/05 PR-9, PR-10) |
 | IdP-Anmeldung (OI-250) | `idPOrgs()`, `startIdPLogin(orgId, redirectUri)` → URL des IdP, `finishIdPLogin(callback)`, `cancelIdPLogin()` (spec/24 IP-8b) |
+| KI-Agenten (OI-243) | `agentRequests()` → die offenen Anfragen, die dieses Gerät geprüft hat (spec/23 AG-9), mit den Feldern des Desktop-Dialogs (Id, Hash, Bestätigungscode, Agent mit Fingerabdruck, Secret, Feld, Ziel, Modus, Fenster, Regeln, Broker, SSH-Schlüssel, TOTP, Begründung, Zeitpunkt; zählt nicht als Aktivität); `decideAgent(id, hash, approve)` entscheidet nur die Anfrage mit genau diesem Hash (`changed`: eine andere Anfrage unter der Id, nichts entschieden). Wert, Zusage für den Broker oder TOTP-Code erzeugt der Kern; die App sieht keinen |
 
 Regeln: Fehler verlassen Go nur als fester Code (`locked`, `not-found`, `unlock-failed`, `update`, …; die Meldung der
 Java-Exception ist der Code). Listen sind Typen mit `len()`/`get(i)`, weil gobind keine Slices außer `[]byte`
@@ -260,8 +261,8 @@ der Anbieter nicht an: Der Kern kann noch keine WebAuthn-Assertions signieren (O
 
 ## Bildschirme
 
-Die Tresorliste hat oben „Menü“ (Neuer Eintrag, Meldungen, Sicherheit, Transparenzprotokoll, Papierkorb,
-Einstellungen, mit den Zahlen der Übersicht) und „Sperren“; jede Ansicht darunter „Zurück“ und „Sperren“, die
+Die Tresorliste hat oben „Menü“ (Neuer Eintrag, Anfragen von Agenten, Meldungen, Sicherheit, Transparenzprotokoll,
+Papierkorb, Einstellungen, mit den Zahlen der Übersicht) und „Sperren“; jede Ansicht darunter „Zurück“ und „Sperren“, die
 Zurück-Geste geht eine Ebene hoch. Der Eintrag hat „Bearbeiten“ (nur in schreibbaren Tresoren und für die Typen der
 Desktop-App außer Dateien), „Verlauf“ und „In den Papierkorb“. Alles ist Text (keine Symbole); Knöpfe, die sich auf
 einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„Mail“ endgültig löschen“).
@@ -326,8 +327,22 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   der Browser die Adresse selbst; die Anmeldung scheitert dann (ohne Folgen: der Code nützt ohne den Verifier
   niemandem).
 
+- **Anfragen von Agenten** (spec/23 §5, AG-10, OI-243): „Zugangsdaten für einen KI-Agenten freigeben?“ mit einer
+  Anfrage nach der anderen: Agent und darunter der Fingerabdruck seiner Identität, der Bestätigungscode groß mit
+  „Vergleiche ihn mit der Ausgabe des Agenten …“, Secret (Titel und Feld; „Einmalcode (TOTP) aus …“ mit dem Hinweis,
+  dass der TOTP-Schlüssel auf dem Gerät bleibt; „SSH-Zertifikat über Broker-Rolle … für Host …“ mit dem
+  Fingerabdruck des Schlüssels), Ziel, Verwendung (Klartext in Warnfarbe), Erlaubtes (im Klartext-Modus als Hinweis
+  markiert), Fenster, Zeitpunkt und die Begründung in Anführungszeichen, „Vom Agenten angegeben, nicht geprüft.“
+  „Ablehnen“ und „Freigeben“ sind eigene Knöpfe ohne Vorauswahl; „Freigeben“ geht erst 1 s nach dem Erscheinen einer
+  Anfrage. Die Ansicht hängt am Hash der Anfrage: Sie fragt alle 5 s erneut (keine Aktivität), eine unter der Id
+  getauschte Anfrage (oder `changed` bei der Entscheidung) erscheint als neue Ansicht, „Freigeben“ wartet wieder.
+  Zurück, Sperren und „Später entscheiden“ entscheiden nichts. Die App öffnet die Ansicht von selbst nach dem
+  Entsperren, nach einem Abgleich und beim Zurückkehren in die App, wenn die Tresorliste offen ist und eine geprüfte
+  Anfrage wartet, nie aus einer anderen Ansicht heraus (die Meldung verweist dann auf das Menü).
+
 Beim Sperren verwirft das ViewModel den ganzen Zustand aller Ansichten (Editor mit getippten Werten, aufgedeckte
-Verlaufswerte, Bericht, Meldungen, Teilen-Auswahl, angezeigte Kopplungsanfrage) bis auf den Push-Status; der Kern
+Verlaufswerte, Bericht, Meldungen, Teilen-Auswahl, angezeigte Kopplungsanfrage, Anfragen von Agenten) bis auf den
+Push-Status; der Kern
 verwirft dabei die gezeigte Kopplungsanfrage und eine wartende IdP-Anmeldung.
 
 ## Benachrichtigungen ohne Inhalt (AP 3.8, spec/17)
@@ -358,6 +373,14 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
   viele Pings vor dem Lauf sind ein Sync. Der Job ruft `pushReceived()`, also den normalen Sync mit allen
   Prüfungen. Ist die App gesperrt, zeigt er eine einzige Meldung „Es gibt Neues. Zum Abgleichen entsperren.“
   (feste Id, kein Inhalt, keine Anzahl), die beim Entsperren verschwindet.
+- **Anfragen von Agenten** (spec/23 §5): Findet der Abgleich eines Pings bei entsperrter App eine geprüfte offene
+  Anfrage (`agentRequests()`), zeigt der Job im eigenen Kanal „Anfragen von Agenten“ eine Meldung „Ein Agent fragt
+  nach einem Geheimnis. Entsperren, um zu entscheiden.“ (feste Id, ohne Agent, Secret, Ziel, Code oder Anzahl, also
+  auch auf dem Sperrbildschirm); Antippen öffnet `MainActivity` mit der Aktion
+  `space.symbolon.android.action.AGENT_REQUESTS`, die nur die Ansicht der Anfragen öffnet (jede App kann sie
+  schicken; mehr als diese Ansicht bewirkt sie nicht). Sie verschwindet beim Entsperren und sobald die Ansicht eine
+  Anfrage zeigt. Bei gesperrter App bleibt es bei der allgemeinen Meldung: Der Ping trägt keine Art (spec/17 NT-5),
+  erst der Abgleich nach dem Entsperren findet die Anfrage.
 - **Was andere lernen:** Der Push-Server sieht, wann auf dem Konto etwas passiert, nicht was; die Schlüssel des
   Abonnements schützen keine Tresordaten, sie liegen in den privaten Einstellungen (ohne Sicherung). Ein Server,
   der Pings unterdrückt oder fälscht, verzögert höchstens; der Sync bei Benutzung bleibt maßgeblich.
@@ -375,6 +398,7 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 | Kotlin: Einträge der Autofill-Antwort, Inline-Vorschläge | `FillPlanTest` (ein Eintrag je Treffer mit eigener Auswahl, gesperrt ohne Eintragsdaten, kein Geheimnis, Grenze und Vorgaben der Tastatur, ohne Inline-Anfrage nur die Liste, Inline-Unterstützung im Dienst und `minSdk` 30) | `make android-app` |
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Entwurf mit `keepField`), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
+| Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Menü, Meldung und Abgleich), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Text der Meldung ohne Inhalt), `PushSyncTest` (gesperrt nur die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus, Wahl des Verteilers unter mehreren), Schalter und Auswahl im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
 
@@ -498,6 +522,12 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
     die App. Mit mehr passenden Einträgen, als die Tastatur Vorschläge zeigt (die Zahl legt die Tastatur fest),
     erscheint keiner inline, sondern alle in der Liste. Eine Tastatur ohne Inline-Vorschläge zeigt wie bisher die
     Liste.
+18. KI-Agenten (docs/agents.md; Benachrichtigungen an, ein Secret `forgejo` mit `+plain`): Mit der App entsperrt
+    `symbolon agent request forgejo --host api.example.org` auf dem Agenten-Rechner starten: Die Meldung „Ein Agent fragt nach einem Geheimnis. Entsperren,
+    um zu entscheiden.“ erscheint, ohne Namen oder Ziel. Antippen öffnet die Ansicht; der Bestätigungscode gleicht dem
+    auf stderr des Agenten. „Freigeben“ ist eine Sekunde lang aus; danach gibt die CLI den Wert aus. Bei gesperrter App
+    kommt nur „Es gibt Neues“, nach dem Entsperren erscheint die Anfrage von selbst. Bildschirmfoto der Ansicht wird
+    verweigert.
 
 ## Offene Punkte
 

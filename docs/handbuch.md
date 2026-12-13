@@ -14,7 +14,7 @@ Alle Befehle im Detail stehen in [cli.md](cli.md); dieses Dokument verweist dort
 | `symbolon` (CLI) | Linux (amd64, arm64) | alles: Konto anlegen, Einträge, Teilen, Team, Secrets für Dienste | [cli.md](cli.md) |
 | Desktop-App | Linux (Wayland oder X11) | täglicher Gebrauch: Einträge, Verlauf, Links, SSH-Agent, Auto-Type, Freigaben für KI-Agenten | [desktop.md](desktop.md) |
 | Browser-Erweiterung | Chrome, Edge, Chromium, Brave, Firefox unter Linux | Ausfüllen und Speichern von Anmeldungen, braucht die Desktop-App | [extension.md](extension.md) |
-| Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen | [android.md](android.md) |
+| Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen, Freigaben für KI-Agenten | [android.md](android.md) |
 
 macOS, Windows und iOS gibt es noch nicht. Einige Funktionen gibt es bisher nur in der CLI; das steht jeweils dabei.
 Es gibt noch keine signierten Releases (OI-169): Wer Symbolon jetzt benutzt, baut es selbst.
@@ -501,7 +501,7 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   neuer Login angelegt oder das Passwort eines Logins mit derselben Adresse und demselben Benutzernamen ersetzt
   werden soll. Die Adresse des neuen Logins ist genau das Ziel der Anfrage (`https://host` oder
   `androidapp://<paket>`), so dass er später nur dort angeboten wird.
-- **Menü** der Tresorliste: Neuer Eintrag, Meldungen, Sicherheit (Bericht mit mehrfach verwendeten, schwachen und
+- **Menü** der Tresorliste: Neuer Eintrag, Anfragen von Agenten, Meldungen, Sicherheit (Bericht mit mehrfach verwendeten, schwachen und
   alten Passwörtern, Geräten und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb, Geteilte
   Links, Gerät hinzufügen (Code eintippen oder den QR-Code des neuen Geräts mit der Kamera scannen), Anmeldung bei
   Organisationen (IdP im Browser, wenn die Richtlinie einer Organisation es verlangt), Einstellungen (Sperre nach
@@ -509,6 +509,10 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   vergleichen, geheime Änderungen einzeln anzeigen, eine Version wiederherstellen), In den Papierkorb, Per Link
   teilen, Anhänge speichern, hinzufügen und entfernen.
 - **Meldungen:** wie in der Desktop-App. Steht ein Alarm, zeigt jede Ansicht oben das Band „Sicherheitsalarm“.
+- **Anfragen von KI-Agenten:** Wartet eine geprüfte Anfrage, öffnet die App nach dem Entsperren „Zugangsdaten für
+  einen KI-Agenten freigeben?“ mit denselben Angaben wie der Desktop-Dialog, auch dem Bestätigungscode zum
+  Vergleichen. „Freigeben“ geht erst nach einer Sekunde, „Zurück“ entscheidet nichts
+  ([agents.md „Auf dem Handy entscheiden“](agents.md#auf-dem-handy-entscheiden-android)).
 - Keine Screenshots, keine Cloud-Sicherung, Zwischenablage als sensibel markiert und nach 30 s (einstellbar) geleert.
 - Beim Koppeln eines neuen Handys zeigt es seinen Code auch als QR-Code.
 - Noch kein Release im Play Store (OI-90).
@@ -544,7 +548,7 @@ Kurz, mit Verweis auf die Anleitungen:
 - **Kubernetes:** `symbolon-eso` für den External Secrets Operator ([kubernetes.md](kubernetes.md)). Im Cluster liegen
   die Werte im Klartext.
 - **KI-Agenten:** Freigabe pro Nutzung, am besten über `symbolon-proxy` ([agents.md](agents.md)). Freigaben bestätigst
-  du in der Desktop-App oder mit `symbolon agent approve`. Die Begründung des Agenten ist seine Behauptung; entscheide
+  du in der Desktop-App, in der Android-App oder mit `symbolon agent approve`. Die Begründung des Agenten ist seine Behauptung; entscheide
   nach Agent, Secret und Ziel. Vergleiche den Bestätigungscode im Dialog mit der Ausgabe des Agenten: Weicht er ab,
   hat eine andere Sitzung gefragt ([agents.md „Bestätigungscode“](agents.md#bestätigungscode-welche-sitzung-fragt)).
   Braucht ein Agent einen zweiten Faktor, gibt ein Secret mit `#totp` ihm nur den aktuellen Einmalcode; der
@@ -608,6 +612,9 @@ Google-Dienste. Der Betreiber muss einen Push-Dienst erlauben.
 
 - Der Push-Dienst lernt, **wann** auf deinem Konto etwas passiert, nicht was.
 - Ein Server, der Pings unterdrückt, verzögert nur; beim Öffnen der App wird immer abgeglichen.
+- Fragt ein KI-Agent, während die App entsperrt ist, meldet sie „Ein Agent fragt nach einem Geheimnis. Entsperren, um
+  zu entscheiden.“ (ohne Agent, Secret oder Ziel). Ist sie gesperrt, kommt nur „Es gibt Neues“: Was neu ist, weiß
+  die App erst nach dem Abgleich.
 - CLI und Desktop-App synchronisieren bei jeder Benutzung und brauchen keine Pings.
 - Details: [android.md „Benachrichtigungen“](android.md#benachrichtigungen-ohne-inhalt-ap-38-spec17).
 

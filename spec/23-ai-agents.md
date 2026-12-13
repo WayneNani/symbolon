@@ -4,8 +4,8 @@ Draft 1. A coding agent (Claude Code, an MCP server, an automation in CI) needs 
 should never hold them permanently, and where possible never hold them at all. Two parts:
 
 - **Approval per use** (§2–§5): the agent asks for one secret, for one destination, for a short window; a human
-  approves or denies each request on a trusted device of the vault owner's account (desktop dialog, CLI, later the
-  Android app). The request and the decision are signcrypted end to end; the server relays ciphertexts and learns
+  approves or denies each request on a trusted device of the vault owner's account (desktop dialog, CLI, Android
+  app). The request and the decision are signcrypted end to end; the server relays ciphertexts and learns
   only that an agent asked and when.
 - **Egress proxy** `symbolon-proxy` (§6): the agent process gets placeholders instead of credentials. The proxy, a
   separate process outside the agent's sandbox, holds the agent's Symbolon identity, asks for the approval and puts
@@ -20,7 +20,7 @@ Models: M16 (`formal/m16-agent-approval.pv`, §8), M18 and M18b (§9).
 Implementation: `core/agent` (formats, checks; strict package), `core/items` (the agent record, §2.2), `core/sync`
 (the device side), `core/machine` (the agent side's account log), `server` (`AgentService`, migration 00024),
 `cmd/symbolon` (`agent …`), `internal/agentproxy` and `cmd/symbolon-proxy`, `internal/vaultapp` and `ui/` (desktop
-dialog). User documentation: `docs/agents.md`.
+dialog), `mobile/` and `android/` (approval screen of the Android app). User documentation: `docs/agents.md`.
 
 ## 1. Parties and goals
 
@@ -371,9 +371,26 @@ envelope_grant = SC(identity of the current epoch → the broker bundle with the
 The desktop app lists open requests on every sync while unlocked and shows one dialog at a time (AG-10) with
 "Approve" and "Deny"; nothing is preselected and Escape closes the dialog without deciding. The dialog shows the
 agent's fingerprint under its name and the confirmation code (AG-27) with the note to compare it with the agent's
-output ("Bestätigungscode … vergleiche ihn mit der Ausgabe des Agenten"). The Android app is
-specified to do the same after a ping (17 NT-12: the ping only starts a sync, the sync finds the request);
-it is not implemented yet (OI-243).
+output ("Bestätigungscode … vergleiche ihn mit der Ausgabe des Agenten").
+
+The Android app (OI-243) decides with the same logic (`mobile.AgentRequests` lists every request that passed AG-9,
+`mobile.DecideAgent` decides by id and `request_hash` and answers `changed` for another request under the id, nothing
+decided). A ping only starts the normal sync (17 NT-12) and names no event (NT-5), so the app learns of a request only
+from that sync:
+
+- While the app is unlocked, a sync after a ping that finds an open request posts one notification with a fixed text
+  and id, "Ein Agent fragt nach einem Geheimnis. Entsperren, um zu entscheiden." It names no agent, secret, host or
+  code (it may show on the lock screen); it goes with the unlock and when the approval screen shows a request. While
+  the app is locked (it locks when the screen turns off) the ping shows only the content-free notification of 17
+  NT-13, and the unlock lists the requests.
+- After an unlock, a sync, the app's return to the front from the vault list and a tap on the notification, the app
+  shows the approval screen (also reachable from the menu, "Anfragen von Agenten"): one request at a time with
+  everything of AG-10, the fingerprint under the agent's name and the confirmation code with the note to compare it.
+  The screen is keyed by `request_hash`: while it is shown the app lists the requests again every 5 seconds (not user
+  activity, like the desktop's poll), and a request swapped under the shown id, or one the decision found changed,
+  appears as a new screen. "Ablehnen" and "Freigeben" are explicit buttons; nothing is preselected, "Freigeben" is
+  armed one second after a request appeared (again after every swap), back and the lock decide nothing. The window
+  carries `FLAG_SECURE` like every window of the app.
 
 ## 6. The egress proxy `symbolon-proxy`
 

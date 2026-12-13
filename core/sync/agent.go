@@ -39,7 +39,8 @@ type AgentListing struct {
 
 // AgentRequestView is a listed request as this device checked it (AG-9): the opened request (nil when Err is
 // set), the agent record that allows it, the secret it names, the title of the secret's item and the window a
-// decision grants. Only a view without Err may be shown for a decision (AG-10).
+// decision grants (for a TOTP secret at most: the decision also ends it with the code's period, AG-24). Only a view
+// without Err may be shown for a decision (AG-10).
 type AgentRequestView struct {
 	Server  AgentListing
 	Request *agent.Request
@@ -52,6 +53,7 @@ type AgentRequestView struct {
 	bundle *crypto.Bundle
 	value  []byte
 	broker *crypto.Bundle // the pinned broker bundle of a secret with a broker (AG-17)
+	totp   *items.TOTP    // the TOTP configuration of a secret with totp (AG-23); the code is computed at the decision
 }
 
 // String returns crypto.Redacted: a checked view holds the value a decision would release.
@@ -132,14 +134,18 @@ func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.D
 	if s.Broker != nil {
 		return e.checkBroker(ctx, at, r, s, b, v)
 	}
-	rev, err := e.Open(f.Vault, ID(s.Item))
+	p, err := e.secretItem(f.Vault, s)
 	if err != nil {
-		return agent.ErrSecretItem
+		return err
 	}
-	if ID(rev.Header.Author.Account) != e.ownAccount() {
-		return agent.ErrSecretAuthor // AG-9: the title shown and the value released are the owner's, as the record
+	if s.TOTP {
+		t, err := agent.TOTPOf(p)
+		if err != nil {
+			return err
+		}
+		v.Request, v.Secret, v.Title, v.Granted, v.bundle, v.totp = r, s, p.Title, agent.Granted(r, s), b, t
+		return nil
 	}
-	p, _ := rev.Plain() // nil outside the schema: agent.Value refuses it
 	value, err := agent.Value(p, s.Field)
 	if err != nil {
 		return err
@@ -149,6 +155,21 @@ func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.D
 	}
 	v.Request, v.Secret, v.Title, v.Granted, v.bundle, v.value = r, s, p.Title, agent.Granted(r, s), b, value
 	return nil
+}
+
+// secretItem returns the plaintext of a secret's item in the record's vault (nil outside the schema: agent.Value and
+// agent.TOTPOf refuse it). A missing item is agent.ErrSecretItem, one whose current revision another account wrote
+// agent.ErrSecretAuthor (AG-9: the title shown and the value released are the owner's, as the record).
+func (e *Engine) secretItem(vault ID, s items.AgentSecret) (*items.Plain, error) {
+	rev, err := e.Open(vault, ID(s.Item))
+	if err != nil {
+		return nil, agent.ErrSecretItem
+	}
+	if ID(rev.Header.Author.Account) != e.ownAccount() {
+		return nil, agent.ErrSecretAuthor
+	}
+	p, _ := rev.Plain()
+	return p, nil
 }
 
 // checkBroker fills the view of a request for a secret with a broker (AG-17): the broker bundle the server lists must
@@ -203,15 +224,20 @@ func (e *Engine) DecideAgent(ctx context.Context, at AgentTransport, d *account.
 	})
 }
 
-// decide signcrypts the decision of a checked view: a denial, an approval with the value, or for a secret with a
-// broker an approval with a grant (AG-11, AG-17). The view passed checkAgent, so none of the calls can fail: the value
-// passed agent.Value (non-empty, at most an item field's agent.MaxValue bytes), the broker bundle agent.CheckBroker.
+// decide signcrypts the decision of a checked view: a denial, an approval with the value, for a secret with a broker
+// an approval with a grant, for a TOTP secret one with the code at now (AG-11, AG-17, AG-24). The view passed
+// checkAgent, so none of the calls can fail: the value passed agent.Value (non-empty, at most an item field's
+// agent.MaxValue bytes), the broker bundle agent.CheckBroker, the TOTP configuration agent.TOTPOf and the request's
+// mode agent.Check.
 func (v *AgentRequestView) decide(d *account.Device, approve bool, now uint64) []byte {
 	if !approve {
 		return must(agent.Decide(d.Identity(), v.bundle, v.Request, v.Secret, false, nil, d.Authority(), now))
 	}
 	if v.broker != nil {
 		return must(agent.DecideBroker(d.Identity(), v.bundle, v.broker, v.Request, v.Secret, d.Authority(), now))
+	}
+	if v.totp != nil {
+		return must(agent.DecideTOTP(d.Identity(), v.bundle, v.Request, v.Secret, v.totp, d.Authority(), now))
 	}
 	return must(agent.Decide(d.Identity(), v.bundle, v.Request, v.Secret, true, v.value, d.Authority(), now))
 }

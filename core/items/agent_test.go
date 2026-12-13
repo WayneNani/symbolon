@@ -350,3 +350,50 @@ func TestValidBrokerRole(t *testing.T) { // BR-13
 
 // testRules is one valid allow rule.
 func testRules() []AgentRule { return []AgentRule{{Methods: []string{"GET"}, Path: "/a"}} }
+
+func TestAgentTOTP(t *testing.T) { // AG-23
+	totp := func() *AgentRecord {
+		r := testAgentRecord()
+		r.Secrets[0].Field, r.Secrets[0].Plain, r.Secrets[0].TOTP = "", true, true
+		return r
+	}
+	cases := []struct {
+		name string
+		mod  func(s *AgentSecret)
+		ok   bool
+	}{
+		{"valid", func(*AgentSecret) {}, true},
+		{"window", func(s *AgentSecret) { s.Window = 30 }, true},
+		{"not plain", func(s *AgentSecret) { s.Plain = false }, false},
+		{"field", func(s *AgentSecret) { s.Field = "token" }, false},
+		{"rules", func(s *AgentSecret) { s.Allow = testRules() }, false},
+		{"broker", func(s *AgentSecret) {
+			s.Item, s.Broker = ID{}, &AgentBroker{Machine: ID{9}, Kid: make([]byte, 32), Role: "forgejo-ci"}
+		}, false},
+	}
+	for _, c := range cases {
+		r := totp()
+		c.mod(&r.Secrets[0])
+		if got := r.ok(); got != c.ok {
+			t.Errorf("%s: ok = %v", c.name, got)
+		}
+	}
+	// The broker condition on its own (brokerOK accepts no item with a broker, so the record test cannot isolate it).
+	s := AgentSecret{TOTP: true, Plain: true, Broker: &AgentBroker{}}
+	if s.totpOK() {
+		t.Fatal("totp with a broker")
+	}
+	// totp: true round-trips; absent is false (an older record).
+	p := &Plain{Type: TypeAgent, Title: "a", Agent: totp()}
+	b, err := p.encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParsePlain(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Agent.Secrets[0].TOTP || got.Agent.Secrets[1].TOTP {
+		t.Fatalf("round trip: %+v", got.Agent.Secrets)
+	}
+}

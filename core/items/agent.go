@@ -42,7 +42,8 @@ type AgentRecord struct {
 // (label or kind; empty: the item's value), the allowed destinations (sorted, unique, AG-3), whether the value may
 // go to the agent process (plain mode, AG-15), the longest window in seconds (0: DefaultAgentWindow) and the
 // requests the value may be used for (AG-16; none: every request to the destinations). With Broker set the value is
-// a short-lived token the broker mints (AG-17); Item is then the zero id and Field empty.
+// a short-lived token the broker mints (AG-17); Item is then the zero id and Field empty. With TOTP set the value is
+// a one-time code of the item's TOTP configuration that the device computes (AG-23); the TOTP key never leaves it.
 type AgentSecret struct {
 	Handle string       `cbor:"handle"`
 	Item   ID           `cbor:"item"`
@@ -52,6 +53,7 @@ type AgentSecret struct {
 	Window uint64       `cbor:"window,omitempty"`
 	Allow  []AgentRule  `cbor:"allow,omitempty"`
 	Broker *AgentBroker `cbor:"broker,omitempty"`
+	TOTP   bool         `cbor:"totp,omitempty"`
 }
 
 // AgentBroker names the symbolon-broker that mints a short-lived token for a secret instead of releasing an item's
@@ -147,6 +149,9 @@ func (s *AgentSecret) ok() bool {
 	if !s.brokerOK() {
 		return false
 	}
+	if !s.totpOK() {
+		return false
+	}
 	return hostsOK(s.Hosts)
 }
 
@@ -172,6 +177,24 @@ func (s *AgentSecret) brokerOK() bool {
 		}
 	}
 	return s.Field == ""
+}
+
+// totpOK checks a secret that releases a TOTP code (AG-23): no field, no broker, no allow rules, and plain mode
+// allowed (a code of 6…8 digits is too short for symbolon-proxy, PX-12; it is released to the agent process only).
+func (s *AgentSecret) totpOK() bool {
+	if !s.TOTP {
+		return true
+	}
+	if s.Field != "" {
+		return false
+	}
+	if s.Broker != nil {
+		return false
+	}
+	if len(s.Allow) != 0 {
+		return false
+	}
+	return s.Plain
 }
 
 // SSH reports whether the secret is an SSH certificate of a broker (AG-20).

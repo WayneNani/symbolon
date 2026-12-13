@@ -238,7 +238,7 @@ func TestOAuth2Refusals(t *testing.T) {
 		`{"access_token":"` + strings.Repeat("a", 8192) + `","token_type":"BEARER","expires_in":1}`,
 		`{"access_token":"!~","token_type":"bEaReR","expires_in":9223372036854775807}`,
 	} {
-		if _, _, err := parseOAuth2Token([]byte(body)); err != nil {
+		if _, err := parseOAuth2Token([]byte(body), ""); err != nil {
 			t.Errorf("%.40s: %v", body, err)
 		}
 	}
@@ -259,6 +259,151 @@ func TestWindow(t *testing.T) {
 	} {
 		if got := window(tc.in, tc.ttl); got != tc.want {
 			t.Errorf("window(%d, %v) = %v, want %v", tc.in, tc.ttl, got, tc.want)
+		}
+	}
+}
+
+// fakeHA is a token endpoint of Home Assistant (/auth/token): the refresh token grant of a public client (client_id
+// in the body, no client authentication) or, with secret, of a confidential one (client_secret_basic).
+type fakeHA struct {
+	t       *testing.T
+	id      string
+	secret  string // "" = public client
+	refresh string
+	scope   string
+	answer  string // default: a 1800 s bearer token
+	forms   []url.Values
+}
+
+func (h *fakeHA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	t := h.t
+	if r.Method != http.MethodPost || r.URL.Path != "/auth/token" {
+		t.Errorf("unexpected %s %s", r.Method, r.URL)
+	}
+	if r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
+		t.Errorf("content type %q", r.Header.Get("Content-Type"))
+	}
+	user, pass, basic := r.BasicAuth()
+	form, err := url.ParseQuery(readAll(t, r))
+	if err != nil {
+		t.Errorf("form %v", err)
+	}
+	h.forms = append(h.forms, form)
+	want := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {h.refresh}}
+	if h.secret == "" {
+		want.Set("client_id", h.id)
+		if basic {
+			t.Error("basic auth of a public client")
+		}
+	} else if user != url.QueryEscape(h.id) || pass != url.QueryEscape(h.secret) {
+		t.Errorf("basic auth %q %q", user, pass)
+	}
+	if h.scope != "" {
+		want.Set("scope", h.scope)
+	}
+	if form.Encode() != want.Encode() {
+		t.Errorf("form %q, want %q", form.Encode(), want.Encode())
+		reply(w, 400, `{"error":"invalid_grant"}`)
+		return
+	}
+	if h.answer != "" {
+		reply(w, 200, h.answer)
+		return
+	}
+	reply(w, 200, `{"access_token":"tok_ha.access","token_type":"Bearer","expires_in":1800}`)
+}
+
+func haConfig(t *testing.T, h *fakeHA) *OAuth2 {
+	u, c := server(t, true, h.ServeHTTP)
+	return &OAuth2{TokenURL: u + "/auth/token", ClientID: h.id, ClientSecret: h.secret, RefreshToken: h.refresh,
+		Client: c}
+}
+
+// TestOAuth2Refresh: the refresh token grant of a public client (Home Assistant) and of a confidential one, the
+// window of the 1800 s token and the rotation flag (the new refresh token is dropped).
+func TestOAuth2Refresh(t *testing.T) {
+	h := &fakeHA{t: t, id: "https://agent.example.org/", refresh: "rt-" + strings.Repeat("0a", 20)}
+	o := haConfig(t, h)
+	is, err := o.Issue(context.Background(), time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(is.Value) != "tok_ha.access" || !is.Expires.Equal(now.Add(1800*time.Second)) ||
+		is.Ref != "client/https://agent.example.org/" || is.Rotated {
+		t.Fatalf("%v %s %v", is.Expires, is.Ref, is.Rotated)
+	}
+	// The same refresh token in the answer is no rotation; another one is, and goes nowhere.
+	for answer, rotated := range map[string]bool{
+		`{"access_token":"tok_a","token_type":"bearer","expires_in":60,"refresh_token":"` + h.refresh + `"}`: false,
+		`{"access_token":"tok_a","token_type":"bearer","expires_in":60,"refresh_token":"rt-new"}`:            true,
+		`{"access_token":"tok_a","token_type":"bearer","expires_in":60,"refresh_token":""}`:                  true,
+	} {
+		h.answer = answer
+		is, err := o.Issue(context.Background(), time.Minute, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if is.Rotated != rotated {
+			t.Errorf("%s: rotated %v", answer, is.Rotated)
+		}
+		if strings.Contains(fmt.Sprintf("%v %+v %#v", is, is, is), "rt-new") {
+			t.Fatal("the new refresh token leaked")
+		}
+	}
+	for _, answer := range []string{
+		`{"access_token":"tok_a","token_type":"bearer","expires_in":60,"refresh_token":1}`,
+		`{"access_token":"tok_a","token_type":"bearer","expires_in":60,"refresh_token":null}`,
+	} {
+		h.answer = answer
+		_, err := o.Issue(context.Background(), time.Minute, now)
+		isErr(t, err, ErrResponse)
+	}
+	// A confidential client with a scope: client_secret_basic, no client_id in the body.
+	c := &fakeHA{t: t, id: "agent", secret: "s3cr&t", refresh: "rt", scope: "api.read"}
+	co := haConfig(t, c)
+	co.Scopes = []string{"api.read"}
+	if _, err := co.Issue(context.Background(), time.Minute, now); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.forms) != 1 || c.forms[0].Has("client_id") {
+		t.Fatal(c.forms)
+	}
+	// The client credentials grant never reports a rotation, whatever the answer carries.
+	p := &fakeIdP{t: t, id: "c", secret: "s"}
+	p.answer = func(w http.ResponseWriter) {
+		reply(w, 200, `{"access_token":"a","token_type":"bearer","expires_in":60,"refresh_token":"x"}`)
+	}
+	if is, err := oauthConfig(t, p, false).Issue(context.Background(), time.Minute, now); err != nil || is.Rotated {
+		t.Fatal(err, is.Rotated)
+	}
+}
+
+// TestOAuth2RefreshConfig: a refresh token of visible ASCII up to 4096 bytes; without one the client secret is
+// required, with one it is optional.
+func TestOAuth2RefreshConfig(t *testing.T) {
+	base := func() *OAuth2 {
+		return &OAuth2{TokenURL: "https://ha.example.org/auth/token", ClientID: "https://agent.example.org/",
+			RefreshToken: strings.Repeat("r", oauthMaxRefresh), Client: NewClient(nil)}
+	}
+	if err := base().check(); err != nil {
+		t.Fatal(err)
+	}
+	withSecret := base()
+	withSecret.ClientSecret = "s"
+	if err := withSecret.check(); err != nil {
+		t.Fatal(err)
+	}
+	for name, mut := range map[string]func(*OAuth2){
+		"refresh long":    func(o *OAuth2) { o.RefreshToken = strings.Repeat("r", oauthMaxRefresh+1) },
+		"refresh space":   func(o *OAuth2) { o.RefreshToken = "a b" },
+		"refresh newline": func(o *OAuth2) { o.RefreshToken = "a\n" },
+		"no grant":        func(o *OAuth2) { o.RefreshToken = "" },
+		"secret long":     func(o *OAuth2) { o.ClientSecret = strings.Repeat("s", oauthMaxSecret+1) },
+	} {
+		o := base()
+		mut(o)
+		if err := o.check(); !errors.Is(err, ErrConfig) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

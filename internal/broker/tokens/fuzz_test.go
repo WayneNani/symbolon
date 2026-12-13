@@ -121,18 +121,23 @@ func FuzzParseOAuth2Token(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		token, n, err := parseOAuth2Token(b)
-		if err != nil {
-			if !errors.Is(err, ErrResponse) {
-				t.Fatalf("error %v", err)
+		for _, refresh := range []string{"", "r"} {
+			a, err := parseOAuth2Token(b, refresh)
+			if err != nil {
+				if !errors.Is(err, ErrResponse) {
+					t.Fatalf("error %v", err)
+				}
+				continue
 			}
-			return
-		}
-		if !visible(token, oauthMaxToken) {
-			t.Fatalf("token %q", token)
-		}
-		if n <= 0 {
-			t.Fatalf("expires_in %s", strconv.FormatInt(n, 10))
+			if !visible(a.token, oauthMaxToken) {
+				t.Fatalf("token %q", a.token)
+			}
+			if a.expiresIn <= 0 {
+				t.Fatalf("expires_in %s", strconv.FormatInt(a.expiresIn, 10))
+			}
+			if a.rotated && refresh == "" {
+				t.Fatal("rotated without a refresh token grant")
+			}
 		}
 	})
 }

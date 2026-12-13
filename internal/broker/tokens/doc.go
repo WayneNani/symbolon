@@ -13,7 +13,9 @@
 //   - GitHubApp exchanges a JWT signed with the app's private key for an installation access token, optionally
 //     narrowed to repositories and permissions.
 //   - OAuth2 runs the client credentials grant (RFC 6749 §4.4) with client_secret_basic against a token endpoint
-//     (Keycloak, Authentik, Authelia and the like) and requires an expires_in in the answer.
+//     (Keycloak, Authentik, Authelia and the like), or the refresh token grant (RFC 6749 §6) of a confidential or
+//     public client (Home Assistant), and requires an expires_in in the answer. A rotated refresh token in the
+//     answer is dropped and reported (Issued.Rotated): the broker cannot store it.
 //   - Proxmox logs in to Proxmox VE with a (bot) user's password and creates an API token without privilege
 //     separation (the user's ACLs) whose expiry PVE enforces; the id "sb-<16 hex>-<expiry>" is the ledger of
 //     Reap, which deletes the user's ended tokens of that grammar.

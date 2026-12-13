@@ -183,7 +183,7 @@ func TestParserReasons(t *testing.T) {
 		case "github":
 			_, _, err = parseGitHubToken([]byte(tc.in), now)
 		default:
-			_, _, err = parseOAuth2Token([]byte(tc.in))
+			_, err = parseOAuth2Token([]byte(tc.in), "")
 		}
 		reason(t, tc.parser+" "+tc.in, err, tc.want)
 	}

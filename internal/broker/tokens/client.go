@@ -39,6 +39,8 @@ type Issued struct {
 	Expires time.Time
 	// Ref names the token (or its grant) at the service without revealing it.
 	Ref string
+	// Rotated reports an OAuth 2.0 refresh token grant whose answer carried another refresh token (dropped).
+	Rotated bool
 }
 
 // String returns crypto.Redacted.

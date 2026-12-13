@@ -136,8 +136,12 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
   Bei einer Freigabe schickt dein Gerät dem Broker eine signierte, nur für ihn lesbare Zusage; der Proxy (mit
   `--broker https://broker.example.org`) löst sie ein und bekommt ein Token, das nur für ihn lesbar ist und
   höchstens bis zum Ende des Fensters gilt. Das langlebige Zugangsdatum (Bot-Passwort, App-Schlüssel,
-  Client-Secret) bleibt auf dem Broker. Forgejo-Tokens löscht der Broker nach Ablauf; GitHub- und OAuth-Tokens
-  laufen erst beim Dienst ab (höchstens eine Stunde bei GitHub, spec/23 L7).
+  Client-Secret, Refresh-Token, Cloudflare-Eltern-Token) bleibt auf dem Broker. Forgejo-Tokens löscht der Broker
+  nach Ablauf; Proxmox- und Cloudflare-Tokens laufen beim Dienst zum Fensterende ab und werden danach gelöscht;
+  GitHub- und OAuth-Tokens laufen erst beim Dienst ab (höchstens eine Stunde bei GitHub, 30 Minuten bei Home
+  Assistant, spec/23 L7). Wo der Platzhalter steht, bestimmt der Agent: bei Proxmox VE ist das Token der ganze
+  Header-Wert (`Authorization: symbolon://agent/pve`), bei Cloudflare und Home Assistant ein Bearer-Token
+  (`Authorization: Bearer symbolon://agent/cf`).
 
 - `--broker-ssh 'HANDLE=MASCHINE:ROLLE'` macht aus dem Secret ein **SSH-Zertifikat** einer Broker-Rolle der Art
   `ssh` (docs/broker.md, „SSH-Zertifikate für KI-Agenten“). Den Schlüssel erzeugt die Agentenseite pro Anfrage; der

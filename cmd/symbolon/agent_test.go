@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base32"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -26,10 +27,19 @@ var requestLine = regexp.MustCompile(`(?m)^Request ([0-9a-f]{8}) `)
 // agent with the given --secret values (spec/23 AG-1).
 func agentSetup(t *testing.T, secrets ...string) (*world, *cli, *cli) {
 	t.Helper()
+	return agentSetupWith(t, nil, secrets...)
+}
+
+// agentSetupWith is agentSetup with more items: prep runs on alice's device before the registration.
+func agentSetupWith(t *testing.T, prep func(a *cli), secrets ...string) (*world, *cli, *cli) {
+	t.Helper()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
 	a.must("tok-123-not-a-secret\n", "item", "add", "--type", "api-key", "--title", "forgejo token", "--key")
+	if prep != nil {
+		prep(a)
+	}
 	st := a.must("", "status")
 	acct := strings.Trim(strings.Fields(statusField(st, "Account"))[1], "()")
 	fp := statusField(st, "Account fingerprint")
@@ -192,6 +202,12 @@ func TestAgentUsage(t *testing.T) {
 		{"which no --secret has", []string{"agent", "register", "--secret", "a=tok@a.org", "--allow", "b=GET:/x"}},
 		{"name a path twice", []string{"agent", "register", "--secret", "a=tok@a.org", "--allow", "a=GET:/x",
 			"--allow", "a=POST:/x"}},
+		{"add +plain", []string{"agent", "register", "--secret", "a=tok#totp@a.org"}},
+		{"releases a TOTP code and has --allow", []string{"agent", "register", "--secret", "a=tok#totp@a.org+plain",
+			"--allow", "a=GET:/x"}},
+		{"has a --broker and #totp", []string{"agent", "register", "--secret", "a=#totp@a.org", "--broker", "a=abcd:r"}},
+		{"names no item", []string{"agent", "register", "--secret", "a=#totp@a.org+plain"}},
+		{`item "tok" has no TOTP configuration`, []string{"agent", "register", "--secret", "a=tok#totp@a.org+plain"}},
 	} {
 		a.fail(tc.want, "", tc.args...)
 	}
@@ -500,5 +516,57 @@ func TestAddBrokersKinds(t *testing.T) {
 	}
 	if specs[0].ssh || specs[1].ssh || !specs[2].ssh || !specs[3].ssh {
 		t.Fatalf("%+v", specs)
+	}
+}
+
+// agentTOTPKey is the base32 TOTP key of the login in TestAgentTOTP (a well-known example key, not a secret).
+const agentTOTPKey = "JBSWY3DPEHPK3PXP"
+
+// TestAgentTOTP: a secret with #totp releases the current one-time code of the item, never its key (spec/23
+// AG-23…AG-26): the dialog says so, the agent prints the code, and the window ends with the code's period.
+func TestAgentTOTP(t *testing.T) {
+	t.Parallel()
+	w, a, m := agentSetupWith(t, func(a *cli) {
+		a.must(agentTOTPKey+"\n", "item", "add", "--type", "login", "--title", "pypi login", "--totp")
+	}, "otp=pypi login#totp@pypi.example.org+plain/1m")
+	key, err := base32.StdEncoding.DecodeString(agentTOTPKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed, want string
+	var approved result
+	w.onSleep = func() bool {
+		listed = a.must("", "agent", "list")
+		id := requestLine.FindStringSubmatch(listed)[1]
+		code, _, err := agent.TOTPCode(&items.TOTP{Secret: key}, uint64(w.clock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = code
+		approved = a.run("yes\n", "agent", "approve", id)
+		return false
+	}
+	r := m.run("", "agent", "request", "--host", "pypi.example.org", "--purpose", "publish", "otp")
+	if r.code != 0 || r.out != want+"\n" || len(want) != 6 {
+		t.Fatalf("request: %d %q %q", r.code, r.out, r.err)
+	}
+	if !strings.Contains(r.err, "one-time code (TOTP), valid for at most ") {
+		t.Errorf("stderr: %q", r.err)
+	}
+	for _, s := range []string{"secret:      one-time code (TOTP) from pypi login (the TOTP key stays on this device, " +
+		"handle otp)", "destination: pypi.example.org", "plaintext to the agent process",
+		"window:      until the code's period ends, at most 1m0s", "the code for the destination (advisory"} {
+		if !strings.Contains(listed, s) {
+			t.Errorf("list lacks %q:\n%s", s, listed)
+		}
+	}
+	// The key is in no output of either side.
+	if approved.code != 0 {
+		t.Fatalf("approve: %q", approved.err)
+	}
+	for _, out := range []string{listed, r.out, r.err, approved.out, approved.err} {
+		if strings.Contains(out, agentTOTPKey) || strings.Contains(out, string(key)) {
+			t.Fatalf("the TOTP key is in an output: %q", out)
+		}
 	}
 }

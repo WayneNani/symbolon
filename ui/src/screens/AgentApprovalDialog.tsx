@@ -62,9 +62,12 @@ export function AgentApprovalHost({ agents }: { agents: AgentBackend }) {
 
 /**
  * The secret as shown: the item (and field), or for a broker the role and the broker's short id (spec/23 AG-17), for
- * an SSH certificate also the host (AG-20).
+ * an SSH certificate also the host (AG-20), for a TOTP code that the key stays on the device (AG-23).
  */
 function secretLabel(r: AgentApproval, t: I18n['t']): string {
+  if (r.totp) {
+    return t('agents.secret.totp', { secret: r.secret });
+  }
   if (r.sshKey !== '') {
     return t('agents.secret.ssh', { secret: r.secret, host: r.destination, broker: r.broker.slice(0, 8) });
   }
@@ -79,8 +82,14 @@ interface DialogProps {
   onAnswer: (decision: AgentDecision) => void;
 }
 
-/** What an approval allows: the allow rules, or for an SSH certificate logins as the role's principals (AG-20). */
+/**
+ * What an approval allows: the allow rules, or for an SSH certificate logins as the role's principals (AG-20), for a
+ * TOTP code the code for the destination (advisory: plain mode, AG-23).
+ */
 function Allowed({ r, t }: { r: AgentApproval; t: I18n['t'] }) {
+  if (r.totp) {
+    return <>{t('agents.allow.totp')}</>;
+  }
   if (r.sshKey !== '') {
     return (
       <>
@@ -113,6 +122,9 @@ function Allowed({ r, t }: { r: AgentApproval; t: I18n['t'] }) {
 
 /** How the secret is used: by the proxy or in plain, for an SSH certificate the key's place (AG-20). */
 function modeLabel(r: AgentApproval, t: I18n['t']): string {
+  if (r.totp) {
+    return t('agents.mode.totp');
+  }
   if (r.sshKey !== '') {
     return r.mode === 'plain' ? t('agents.mode.ssh.plain') : t('agents.mode.ssh.proxy');
   }
@@ -171,7 +183,11 @@ export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
             <Allowed r={r} t={t} />
           </dd>
           <dt className="text-muted">{t('agents.window')}</dt>
-          <dd className="m-0">{t('agents.window.value', { minutes: Math.max(1, Math.round(r.windowSeconds / 60)) })}</dd>
+          <dd className="m-0">
+            {t(r.totp ? 'agents.window.totp' : 'agents.window.value', {
+              minutes: Math.max(1, Math.round(r.windowSeconds / 60)),
+            })}
+          </dd>
           <dt className="text-muted">{t('agents.requested')}</dt>
           <dd className="m-0">{relative(r.requestedAt, now)}</dd>
         </dl>

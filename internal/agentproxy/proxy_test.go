@@ -298,6 +298,7 @@ func TestApprovalOutcomes(t *testing.T) { // PX-5
 		"denied":  {agent.ErrDenied, 403},
 		"timeout": {agentclient.ErrTimeout, 504},
 		"forged":  {agent.ErrMalformed, 502},
+		"totp":    {agent.ErrTOTPMode, 403},
 	} {
 		f := newFixture(t)
 		f.ask.err = tc.err
@@ -305,7 +306,14 @@ func TestApprovalOutcomes(t *testing.T) { // PX-5
 			t.Errorf("%s: %d", name, w.Code)
 		}
 	}
+	// A TOTP secret through the proxy (AG-25): the answer says why and where to ask instead.
 	f := newFixture(t)
+	f.ask.err = agent.ErrTOTPMode
+	if w := f.do("GET", "http://api.example.org/", map[string]string{"Authorization": Placeholder("forgejo")}); !strings.Contains(
+		w.Body.String(), "TOTP code, released only in plain mode (symbolon agent request)") {
+		t.Errorf("totp: %q", w.Body.String())
+	}
+	f = newFixture(t)
 	f.up.err = errors.New("dial")
 	if w := f.do("GET", "http://api.example.org/", nil); w.Code != 502 {
 		t.Errorf("upstream: %d", w.Code)

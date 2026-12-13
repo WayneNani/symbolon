@@ -19,6 +19,7 @@ export function sampleAgentRequest(now: number): AgentApproval {
     ],
     broker: '',
     sshKey: '',
+    totp: false,
     purpose: 'Release-Tag v1.4.0 pushen',
     requestedAt: new Date(now - 5_000).toISOString(),
   };

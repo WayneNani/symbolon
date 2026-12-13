@@ -309,11 +309,15 @@ func permitted(r *http.Request, allow []items.AgentRule) error {
 	return nil
 }
 
-// approvalFailed answers a request whose approval failed: 403 denied, 504 no decision, 502 anything else.
+// approvalFailed answers a request whose approval failed: 403 denied or a TOTP code (released in plain mode only,
+// AG-25), 504 no decision, 502 anything else.
 func (p *Proxy) approvalFailed(w http.ResponseWriter, err error, handles []string) outcome {
 	switch {
 	case errors.Is(err, agent.ErrDenied):
 		return refuse(w, http.StatusForbidden, "denied", "the owner denied the request", handles)
+	case errors.Is(err, agent.ErrTOTPMode):
+		return refuse(w, http.StatusForbidden, "refused",
+			"the secret is a TOTP code, released only in plain mode (symbolon agent request)", handles)
 	case errors.Is(err, agentclient.ErrTimeout):
 		return refuse(w, http.StatusGatewayTimeout, "timeout", "no decision in time", handles)
 	}

@@ -52,6 +52,11 @@ export interface AgentApproval {
    * broker role. Empty: a token or a value.
    */
   sshKey: string;
+  /**
+   * A one-time code of the item's TOTP configuration (spec/23 AG-23): the device computes the code, the TOTP key stays
+   * on the device, and the window ends at the latest with the code's period (windowSeconds is the most it can be).
+   */
+  totp: boolean;
   /** Stated by the agent, unverified; may be empty. */
   purpose: string;
   /** ISO time of the request (the agent's clock). */

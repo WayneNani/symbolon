@@ -2,6 +2,8 @@ package space.symbolon.android.ui
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import space.symbolon.android.core.AccountChange
+import space.symbolon.android.core.AgentRequest
+import space.symbolon.android.core.AgentRule
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.AttachmentInfo
 import space.symbolon.android.core.AutofillTarget
@@ -433,7 +435,67 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         calls += "idp-cancel"
     }
 
+    // AI agents (spec/23 §5): open requests as the core lists them; decisions remove them.
+
+    /** The open agent requests, oldest first. */
+    var agents: List<AgentRequest> = emptyList()
+
+    /** The request the core finds under an id at the next decision instead of the listed one (AG-10). */
+    var agentSwap: AgentRequest? = null
+
+    /** What a decision fails with (besides a swap). */
+    var decideError: ErrorCode? = null
+    var agentListings = 0
+
+    override fun agentRequests(): List<AgentRequest> {
+        locked()
+        agentListings++
+        return agents
+    }
+
+    override fun decideAgent(id: String, hash: String, approve: Boolean) {
+        locked()
+        calls += "agent ${if (approve) "approve" else "deny"} $id $hash"
+        decideError?.let { throw BackendException(it) }
+        agentSwap?.let { swapped ->
+            agentSwap = null
+            agents = agents.map { if (it.id == swapped.id) swapped else it }
+            throw BackendException(ErrorCode.CHANGED)
+        }
+        val r = agents.firstOrNull { it.id == id } ?: throw BackendException(ErrorCode.NOT_FOUND)
+        if (r.hash != hash) throw BackendException(ErrorCode.CHANGED)
+        agents = agents - r
+    }
+
     private fun locked() {
         if (lockState.value == LockState.LOCKED) throw BackendException(ErrorCode.LOCKED)
+    }
+
+    companion object {
+        /** A token for symbolon-proxy with two allow rules (the desktop's sample request). */
+        val proxyRequest = AgentRequest(
+            id = "a1", hash = "h1", confirm = "K7F3-QX9M", agent = "claude-ci",
+            agentFingerprint = "B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV", secret = "Forgejo token", field = "",
+            handle = "forgejo", destination = "api.forgejo.example.org", mode = "proxy", windowSeconds = 300,
+            allow = listOf(
+                AgentRule(listOf("GET", "HEAD"), "/api/v1/repos/*/issues/**"),
+                AgentRule(listOf("POST"), "/api/v1/repos/me/x/issues/*/comments"),
+            ),
+            broker = "", sshKey = "", totp = false, purpose = "Release-Tag v1.4.0 pushen",
+            requestedAt = "2026-11-25T09:59:00Z",
+        )
+
+        /** A one-time code of a TOTP item, plain mode (AG-23). */
+        val totpRequest = proxyRequest.copy(
+            id = "a2", hash = "h2", confirm = "R2D2-C3P0", secret = "PyPI", handle = "otp", destination = "pypi.org",
+            mode = "plain", windowSeconds = 120, allow = emptyList(), totp = true, purpose = "",
+        )
+
+        /** An SSH certificate of a broker role through the proxy (AG-20). */
+        val sshRequest = proxyRequest.copy(
+            id = "a3", hash = "h3", confirm = "SSH1-KEY2", secret = "deploy-ssh", handle = "web",
+            destination = "web-01.example.org", windowSeconds = 60, allow = emptyList(),
+            broker = "b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5", sshKey = "SHA256:AAAAexamplefingerprint",
+        )
     }
 }

@@ -86,6 +86,7 @@ fun SymbolonScreens(
                     Screen.AddDevice -> AddDeviceScreen(state, vm, platform)
                     Screen.Scan -> ScanScreen(vm, platform)
                     Screen.IdP -> IdpScreen(state, vm, platform)
+                    Screen.Agents -> AgentsScreen(state, vm)
                 }
             }
             state.confirm?.let { ConfirmDialog(it, vm::confirm, vm::dismissConfirm) }
@@ -253,6 +254,13 @@ private fun VaultMenu(state: UiState, vm: AppViewModel) {
     TextButton(onClick = { open = true }, enabled = !state.busy) { Text("Menü") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         DropdownMenuItem(text = { Text("Neuer Eintrag") }, onClick = { open = false; vm.newItem() })
+        DropdownMenuItem(
+            text = {
+                val n = state.agents.size
+                Text(if (n == 0) AppViewModel.AGENTS_MENU else "${AppViewModel.AGENTS_MENU} ($n)")
+            },
+            onClick = { open = false; vm.openAgents() },
+        )
         DropdownMenuItem(
             text = { Text(if (o == null || o.alerts == 0) "Meldungen" else "Meldungen (${o.alerts})") },
             onClick = { open = false; vm.openAlerts() },

@@ -117,7 +117,52 @@ interface VaultBackend {
     /** Hands the redirect Android passed to the app to the core, which checks it before anything else. */
     fun finishIdpLogin(callback: String): IdpLoginResult
     fun cancelIdpLogin()
+
+    // AI agents (spec/23 §5, AG-10): approval of an agent's request on this device. The core checks each request
+    // (AG-9) and releases value, grant or one-time code itself; the app never sees one.
+
+    /** The open agent requests this device checked and did not decide yet, oldest first; not user activity. */
+    fun agentRequests(): List<AgentRequest>
+
+    /**
+     * Approves or denies the request shown, named by [id] and [hash]. [ErrorCode.CHANGED]: another request under the
+     * id (nothing decided; show it anew); [ErrorCode.NOT_FOUND]: no longer open.
+     */
+    fun decideAgent(id: String, hash: String, approve: Boolean)
 }
+
+/** An allow rule of an agent's secret (spec/23 AG-16): methods and a path pattern. */
+data class AgentRule(val methods: List<String>, val path: String)
+
+/**
+ * An open agent request as this device checked it (spec/23 AG-10). Everything but [purpose] is authenticated by the
+ * agent record and the request's signature; [purpose] is the agent's own claim. [hash] keys the screen: a request
+ * swapped under the same [id] has another hash and another [confirm] code (AG-27).
+ */
+data class AgentRequest(
+    val id: String,
+    val hash: String,
+    val confirm: String,
+    val agent: String,
+    val agentFingerprint: String,
+    /** The item's title; for a broker secret the broker role (AG-17). */
+    val secret: String,
+    val field: String,
+    val handle: String,
+    val destination: String,
+    /** "proxy" (symbolon-proxy injects the value) or "plain" (the agent process gets it). */
+    val mode: String,
+    val windowSeconds: Int,
+    val allow: List<AgentRule>,
+    /** The broker's machine id (hex) of a broker secret, "" otherwise. */
+    val broker: String,
+    /** The SHA256 fingerprint of the key a broker certifies (AG-20), "" otherwise. */
+    val sshKey: String,
+    /** A one-time code of the item's TOTP configuration (AG-23); the TOTP key stays on the device. */
+    val totp: Boolean,
+    val purpose: String,
+    val requestedAt: String,
+)
 
 data class AttachmentInfo(val id: String, val name: String, val mediaType: String, val size: Long)
 
@@ -284,6 +329,9 @@ enum class ErrorCode(val code: String) {
     WITHHELD("withheld"),
     QUOTA("quota"),
     UPDATE("update"),
+
+    /** The agent request under the id is not the one shown; nothing was decided (spec/23 AG-10). */
+    CHANGED("changed"),
     UNKNOWN("unknown");
 
     companion object {

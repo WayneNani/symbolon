@@ -531,7 +531,7 @@ Limits:
   The broker cannot revoke a certificate (OI-222): in plain mode the agent process holds key and certificate until
   `valid before` (at most the role's ttl, one hour). With symbolon-proxy the agent process can still use the socket
   for any login to the role's hosts within the window: that is the grant.
-- **L9** (TOTP codes): a released code is valid until its period ends (at most P + 10 seconds, one step of drift
+- **L9** (TOTP codes): a released code is valid until its period ends (less than P + 10 seconds, one step of drift
   more at a verifier that allows it) and the agent process holds it in plain (AG-26). Within that time it can use the
   code more than once, for another action of the same account at the same service (a login instead of the confirmed
   transfer, another device enrolment), or hand it on; a verifier that refuses a code it has already accepted (RFC 6238

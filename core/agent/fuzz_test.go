@@ -38,6 +38,9 @@ func FuzzDecodeDecision(f *testing.F) {
 	f.Add(must(cbor.Marshal(d)))
 	d = Decision{V: Version, Decision: Deny, Approver: logs.ID{1}, At: 1}
 	f.Add(must(cbor.Marshal(d)))
+	d = Decision{V: Version, Decision: Approve, Value: []byte("123456"), Window: 30, TOTP: true, Approver: logs.ID{1},
+		At: 1}
+	f.Add(must(cbor.Marshal(d)))
 	f.Add([]byte{0xa0})
 	f.Fuzz(func(t *testing.T, b []byte) {
 		if len(b) >= DecisionPayload {
@@ -51,5 +54,6 @@ func FuzzDecodeDecision(f *testing.F) {
 			t.Fatal("accepted a non-canonical encoding")
 		}
 		_ = got.check(&Request{Window: 300})
+		_ = got.check(&Request{Window: 300, Mode: ModePlain})
 	})
 }

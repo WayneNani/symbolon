@@ -71,9 +71,8 @@ func newAgentScene(t *testing.T) *agentScene {
 	pin := logs.NewID() // a value too short for the proxy (PX-12)
 	x.write(pin, &items.Plain{Type: items.TypeAPIKey, Title: "card pin",
 		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "123456789012345"}}})
-	otp := logs.NewID() // a login with a TOTP configuration (AG-23)
-	x.write(otp, &items.Plain{Type: items.TypeLogin, Title: "pypi login",
-		Fields: []items.Field{{Kind: items.KindPassword, Value: "pw-not-a-secret"}}, TOTP: agentTOTP})
+	otp := logs.NewID() // a TOTP item (AG-23): no fields, so it has no value to release
+	x.write(otp, &items.Plain{Type: items.TypeTOTP, Title: "pypi otp", TOTP: agentTOTP})
 	kid := s.keys.Kid()
 	x.write(logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci", Agent: &items.AgentRecord{
 		ID: items.ID(s.machine), Kid: kid[:], Secrets: []items.AgentSecret{
@@ -418,7 +417,7 @@ func TestAgentTOTP(t *testing.T) {
 		r := s.askMode(t, "otp", agent.ModePlain)
 		vs := s.views(t)
 		v := vs[len(vs)-1]
-		if v.Err != nil || v.Title != "pypi login" || v.Granted != 60 || !v.Secret.TOTP {
+		if v.Err != nil || v.Title != "pypi otp" || v.Granted != 60 || !v.Secret.TOTP {
 			t.Fatalf("view: %v", v.Err)
 		}
 		s.w.clock = tc.clock

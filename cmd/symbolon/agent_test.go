@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -534,15 +535,16 @@ func TestAgentTOTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	var listed, want string
+	var rest uint64
 	var approved result
 	w.onSleep = func() bool {
 		listed = a.must("", "agent", "list")
 		id := requestLine.FindStringSubmatch(listed)[1]
-		code, _, err := agent.TOTPCode(&items.TOTP{Secret: key}, uint64(w.clock))
+		code, r, err := agent.TOTPCode(&items.TOTP{Secret: key}, uint64(w.clock))
 		if err != nil {
 			t.Fatal(err)
 		}
-		want = code
+		want, rest = code, r
 		approved = a.run("yes\n", "agent", "approve", id)
 		return false
 	}
@@ -550,7 +552,8 @@ func TestAgentTOTP(t *testing.T) {
 	if r.code != 0 || r.out != want+"\n" || len(want) != 6 {
 		t.Fatalf("request: %d %q %q", r.code, r.out, r.err)
 	}
-	if !strings.Contains(r.err, "one-time code (TOTP), valid for at most ") {
+	valid := time.Duration(min(rest, 60)) * time.Second
+	if !strings.Contains(r.err, "one-time code (TOTP), valid for at most "+valid.String()+"\n") {
 		t.Errorf("stderr: %q", r.err)
 	}
 	for _, s := range []string{"secret:      one-time code (TOTP) from pypi login (the TOTP key stays on this device, " +

@@ -157,13 +157,14 @@ func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.D
 	return nil
 }
 
-// secretItem returns the plaintext of a secret's item in the record's vault (nil outside the schema: agent.Value and
-// agent.TOTPOf refuse it). A missing item is agent.ErrSecretItem, one whose current revision another account wrote
-// agent.ErrSecretAuthor (AG-9: the title shown and the value released are the owner's, as the record).
+// secretItem returns the plaintext of a secret's item in the record's vault: nil for a missing item or one outside
+// the schema, which agent.Value and agent.TOTPOf refuse (agent.ErrSecretItem). An item whose current revision another
+// account wrote is agent.ErrSecretAuthor (AG-9: the title shown and the value released are the owner's, as the
+// record).
 func (e *Engine) secretItem(vault ID, s items.AgentSecret) (*items.Plain, error) {
 	rev, err := e.Open(vault, ID(s.Item))
 	if err != nil {
-		return nil, agent.ErrSecretItem
+		return nil, nil
 	}
 	if ID(rev.Header.Author.Account) != e.ownAccount() {
 		return nil, agent.ErrSecretAuthor

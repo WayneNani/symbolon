@@ -52,6 +52,62 @@ func TestMemberReasons(t *testing.T) {
 	reason(t, "int missing", err, `member "x" missing`)
 	_, err = positiveMember(m, "n")
 	reason(t, "int null", err, `member "n" is not an integer`)
+	_, err = objectMember(m, "x")
+	reason(t, "object missing", err, `member "x" missing`)
+	_, err = objectMember(m, "n")
+	reason(t, "object null", err, `member "n" is null`)
+	_, err = objectMember(m, "i")
+	reason(t, "object number", err, `member "i" is not an object`)
+	_, err = arrayMember(m, "x", 1)
+	reason(t, "array missing", err, `member "x" missing`)
+	_, err = arrayMember(m, "n", 1)
+	reason(t, "array null", err, `member "n" is null`)
+	_, err = arrayMember(m, "i", 1)
+	reason(t, "array number", err, `member "i" is not an array`)
+}
+
+// TestNewParserReasons: the reasons of the Proxmox VE parsers.
+func TestNewParserReasons(t *testing.T) {
+	for _, tc := range []struct {
+		parser string
+		in     string
+		want   string
+	}{
+		{"ticket", `[]`, "not a JSON object"},
+		{"ticket", `{}`, `member "data" missing`},
+		{"ticket", `{"data":{"CSRFPreventionToken":"c"}}`, `member "ticket" missing`},
+		{"ticket", `{"data":{"ticket":"PVE:x;"}}`, "ticket is not a PVE ticket"},
+		{"ticket", `{"data":{"ticket":"PVE:x"}}`, `member "CSRFPreventionToken" missing`},
+		{"ticket", `{"data":{"ticket":"PVE:x","CSRFPreventionToken":""}}`, "CSRFPreventionToken is not 1…1024"},
+		{"ticket", `{"data":{"ticket":"PVE:x","NeedTFA":0}}`, "the user needs a second factor"},
+		{"pvetoken", `[]`, "not a JSON object"},
+		{"pvetoken", `{"data":1}`, `member "data" is not an object`},
+		{"pvetoken", `{"data":{"value":"x"}}`, `member "full-tokenid" missing`},
+		{"pvetoken", `{"data":{"full-tokenid":"u@pve!x"}}`, "full-tokenid is not the token created"},
+		{"pvetoken", `{"data":{"full-tokenid":"u@pve!sb"}}`, `member "value" missing`},
+		{"pvetoken", `{"data":{"full-tokenid":"u@pve!sb","value":"x"}}`, "value is not a UUID"},
+		{"pvelist", `[]`, "not a JSON object"},
+		{"pvelist", `{"data":{}}`, `member "data" is not an array`},
+		{"pvelist", `{"data":[1]}`, "not a JSON object"},
+		{"pvelist", `{"data":[{}]}`, `member "tokenid" missing`},
+	} {
+		var err error
+		switch tc.parser {
+		case "ticket":
+			_, err = parseProxmoxTicket([]byte(tc.in))
+		case "pvetoken":
+			_, err = parseProxmoxToken([]byte(tc.in), "u@pve!sb")
+		default:
+			_, err = parseProxmoxList([]byte(tc.in))
+		}
+		if tc.want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", tc.in, err)
+			}
+			continue
+		}
+		reason(t, tc.parser+" "+tc.in, err, tc.want)
+	}
 }
 
 func TestParserReasons(t *testing.T) {
@@ -207,7 +263,7 @@ func TestCountLimits(t *testing.T) {
 
 func TestParseForgejoNameWithoutPrefix(t *testing.T) {
 	for _, name := range []string{"0123456789abcdef-5", "aaaaaaaaaaaaaaaa-1", "symbolon-broker0123456789abcdef-1"} {
-		if _, ok := parseForgejoName(name); ok {
+		if _, ok := parseBrokerName(name); ok {
 			t.Errorf("%q accepted", name)
 		}
 	}

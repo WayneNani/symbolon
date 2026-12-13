@@ -70,7 +70,7 @@ func FuzzParseForgejoName(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, name string) {
-		exp, ok := parseForgejoName(name)
+		exp, ok := parseBrokerName(name)
 		if !ok {
 			return
 		}
@@ -78,8 +78,8 @@ func FuzzParseForgejoName(f *testing.F) {
 			t.Fatalf("expiry %d", exp)
 		}
 		// The grammar is exact: the name is rebuilt from its parts.
-		random := strings.TrimPrefix(name, forgejoPrefix)[:16]
-		if forgejoName(random, exp) != name {
+		random := strings.TrimPrefix(name, brokerPrefix)[:16]
+		if brokerName(random, exp) != name {
 			t.Fatalf("%q is not canonical", name)
 		}
 	})
@@ -133,6 +133,74 @@ func FuzzParseOAuth2Token(f *testing.F) {
 		}
 		if n <= 0 {
 			t.Fatalf("expires_in %s", strconv.FormatInt(n, 10))
+		}
+	})
+}
+
+func FuzzParseProxmoxTicket(f *testing.F) {
+	for _, s := range []string{
+		`{"data":{"ticket":"PVE:u@pve:6757F5A0::c2ln","CSRFPreventionToken":"6757F5A0:Y3Ny","username":"u@pve"}}`,
+		`{"data":{"ticket":"PVE:!tfa!x","CSRFPreventionToken":"c","NeedTFA":1}}`, `{"data":{"ticket":"PVE:a;b"}}`,
+		`{"data":null}`, `{"data":[]}`, `[]`, ``,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		s, err := parseProxmoxTicket(b)
+		if err != nil {
+			if !errors.Is(err, ErrResponse) {
+				t.Fatalf("error %v", err)
+			}
+			return
+		}
+		if !cookieValue(s.ticket, proxmoxMaxTicket) || !strings.HasPrefix(s.ticket, "PVE:") {
+			t.Fatalf("ticket %q", s.ticket)
+		}
+		if !visible(s.csrf, proxmoxMaxCSRF) {
+			t.Fatalf("csrf %q", s.csrf)
+		}
+	})
+}
+
+func FuzzParseProxmoxToken(f *testing.F) {
+	for _, s := range []string{
+		`{"data":{"full-tokenid":"u@pve!sb-1","value":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","info":{}}}`,
+		`{"data":{"full-tokenid":"u@pve!x","value":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}}`,
+		`{"data":{"full-tokenid":"u@pve!sb-1","value":"x"}}`, `{"data":{}}`, `[]`, ``,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		v, err := parseProxmoxToken(b, "u@pve!sb-1")
+		if err != nil {
+			if !errors.Is(err, ErrResponse) {
+				t.Fatalf("error %v", err)
+			}
+			return
+		}
+		if !uuid(v) {
+			t.Fatalf("value %q", v)
+		}
+	})
+}
+
+func FuzzParseProxmoxList(f *testing.F) {
+	for _, s := range []string{
+		`{"data":[]}`, `{"data":[{"tokenid":"sb-0000000000000000-1","expire":1,"privsep":0}]}`, `{"data":[{}]}`,
+		`{"data":null}`, `{"data":[1]}`, `[]`, ``,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		ids, err := parseProxmoxList(b)
+		if err != nil {
+			if !errors.Is(err, ErrResponse) {
+				t.Fatalf("error %v", err)
+			}
+			return
+		}
+		if len(ids) > proxmoxMaxTokens {
+			t.Fatalf("%d ids", len(ids))
 		}
 	})
 }

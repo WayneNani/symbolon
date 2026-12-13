@@ -183,7 +183,7 @@ func TestForgejoIssue(t *testing.T) {
 		if !is.Expires.Equal(want) {
 			t.Fatalf("expires %v, want %v", is.Expires, want)
 		}
-		exp, ok := parseForgejoName(is.Ref)
+		exp, ok := parseBrokerName(is.Ref)
 		if !ok {
 			t.Fatalf("ref %q outside the grammar", is.Ref)
 		}
@@ -239,7 +239,7 @@ func TestForgejoExpiry(t *testing.T) {
 		{time.Unix(-2, 0), time.Second, -1},
 		{time.Unix(-2, 500), time.Second, 0},
 	} {
-		if got := forgejoExpiry(tc.at, tc.ttl); got != tc.want {
+		if got := expiryAfter(tc.at, tc.ttl); got != tc.want {
 			t.Errorf("%v+%v: %d, want %d", tc.at, tc.ttl, got, tc.want)
 		}
 	}
@@ -360,7 +360,7 @@ func TestForgejoIssueRefusals(t *testing.T) {
 
 // expiredName is a broker token name that ended at sec.
 func expiredName(i int, sec int64) string {
-	return forgejoName(fmt.Sprintf("%016x", i), sec)
+	return brokerName(fmt.Sprintf("%016x", i), sec)
 }
 
 func TestForgejoReap(t *testing.T) {
@@ -437,7 +437,7 @@ func TestParseForgejoName(t *testing.T) {
 		"symbolon-broker-ffffffffffffffff-1765533600":          1765533600,
 		"symbolon-broker-0123456789abcdef-9223372036854775807": 1<<63 - 1,
 	} {
-		got, ok := parseForgejoName(name)
+		got, ok := parseBrokerName(name)
 		if !ok || got != want {
 			t.Errorf("%q: %d %v", name, got, ok)
 		}
@@ -445,7 +445,7 @@ func TestParseForgejoName(t *testing.T) {
 	for _, name := range []string{"", "symbolon-broker-0123456789abcdef", "symbolon-broker-0123456789abcdef-",
 		"symbolon-broker-0123456789abcdef-00", "symbolon-broker-0123456789abcdef--0", "symbolon-broker-0123456789abcdef-a",
 		"symbolon-broker-0123456789abcdeg-1", "symbolon-broker-0123456789abcdef+1"} {
-		if _, ok := parseForgejoName(name); ok {
+		if _, ok := parseBrokerName(name); ok {
 			t.Errorf("%q accepted", name)
 		}
 	}
@@ -636,13 +636,13 @@ func TestEndedBefore(t *testing.T) {
 		t.Fatal("foreign name")
 	}
 	n := now.Unix()
-	if !endedBefore(forgejoName("0123456789abcdef", n-1), now) {
+	if !endedBefore(brokerName("0123456789abcdef", n-1), now) {
 		t.Fatal("past")
 	}
-	if endedBefore(forgejoName("0123456789abcdef", n), now) {
+	if endedBefore(brokerName("0123456789abcdef", n), now) {
 		t.Fatal("now")
 	}
-	if !endedBefore(forgejoName("0123456789abcdef", n), now.Add(time.Nanosecond)) {
+	if !endedBefore(brokerName("0123456789abcdef", n), now.Add(time.Nanosecond)) {
 		t.Fatal("just past")
 	}
 }

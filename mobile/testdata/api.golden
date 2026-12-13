@@ -1,5 +1,6 @@
 # gomobile surface of package mobile (go test -run API -update ./mobile)
 const CodeCancelled = "cancelled"
+const CodeChanged = "changed"
 const CodeIntegrity = "integrity"
 const CodeInvalid = "invalid"
 const CodeLocked = "locked"
@@ -15,9 +16,14 @@ const KeyStoreNotFound = "keystore-not-found"
 const KeyStoreUnavailable = "keystore-unavailable"
 const StateLocked = "locked"
 const StateUnlocked = "unlocked"
+func (*AgentRequestList).Get(int) (*AgentRequest)
+func (*AgentRequestList).Len() (int)
+func (*AgentRuleList).Get(int) (*AgentRule)
+func (*AgentRuleList).Len() (int)
 func (*AlertList).Get(int) (*Alert)
 func (*AlertList).Len() (int)
 func (*App).AddAttachment(string, int, string) (*Attachment, error)
+func (*App).AgentRequests() (*AgentRequestList, error)
 func (*App).Alerts() (*AlertList, error)
 func (*App).ApprovePairing(string) (error)
 func (*App).AutofillCandidates(string, string) (*CandidateList, error)
@@ -31,6 +37,7 @@ func (*App).CopyField(string, string) (int, error)
 func (*App).CopyTotpCode(string) (int, error)
 func (*App).CreateItem(string, *ItemDraft) (string, error)
 func (*App).CreateShareLink(string, *ShareLinkDraft) (*CreatedLink, error)
+func (*App).DecideAgent(string, string, bool) (error)
 func (*App).DeclinePairing() (error)
 func (*App).Diff(string, int64, int64) (*DiffList, error)
 func (*App).FinishIdPLogin(string) (*IdPLoginResult, error)
@@ -127,6 +134,10 @@ interface KeyStore.Kind() (string)
 interface KeyStore.Load(string) ([]byte, error)
 interface LockListener.LockChanged(string) ()
 interface URLOpener.OpenURL(string) (error)
+type AgentRequest struct {ID string; Hash string; Confirm string; Agent string; AgentFingerprint string; Secret string; Field string; Handle string; Destination string; Mode string; WindowSeconds int; Allow *AgentRuleList; Broker string; SSHKey string; TOTP bool; Purpose string; RequestedAt string}
+type AgentRequestList struct {}
+type AgentRule struct {Methods *StringList; Path string}
+type AgentRuleList struct {}
 type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *ChangeList; At string; Until string; Decision string}
 type AlertList struct {}
 type App struct {}

@@ -21,7 +21,9 @@ const (
 	CodeWithheld     = "withheld"
 	CodeQuota        = "quota"
 	CodeUpdate       = "update"
-	CodeUnknown      = "unknown"
+	// CodeChanged: the agent request under the id is not the one shown; nothing was decided (DecideAgent).
+	CodeChanged = "changed"
+	CodeUnknown = "unknown"
 )
 
 // Lock states.

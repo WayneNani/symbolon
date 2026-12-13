@@ -79,6 +79,16 @@ func (o *device) put(ps ...*items.Plain) {
 
 // putIn writes new items into vault v in one head.
 func (o *device) putIn(v logs.ID, ps ...*items.Plain) {
+	o.w.t.Helper()
+	ids := make([]logs.ID, len(ps))
+	for i := range ids {
+		ids[i] = logs.NewID()
+	}
+	o.putIDs(v, ids, ps...)
+}
+
+// putIDs writes new items with the given ids into vault v in one head.
+func (o *device) putIDs(v logs.ID, ids []logs.ID, ps ...*items.Plain) {
 	t, ctx := o.w.t, o.w.ctx
 	t.Helper()
 	_, err := o.eng.SyncVault(ctx, v)
@@ -87,8 +97,8 @@ func (o *device) putIn(v logs.ID, ps ...*items.Plain) {
 	tk, err := o.eng.Keys().TK(items.ID(v), epoch)
 	must(t, err)
 	sealed := make([]*items.Sealed, 0, len(ps))
-	for _, p := range ps {
-		k := o.eng.VaultState(v).NextRevisionKey(items.ID(logs.NewID()))
+	for i, p := range ps {
+		k := o.eng.VaultState(v).NextRevisionKey(items.ID(ids[i]))
 		s, err := items.Seal(k, tk, o.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos,
 			Author: o.eng.Author()}, p)
 		must(t, err)
@@ -107,10 +117,12 @@ func (o *device) approve(code string) error {
 	return o.eng.ApprovePairing(o.w.ctx, o.d, code, func(*account.PairingRequest) bool { return true })
 }
 
-// memNet is the connector over the memserver; down makes every call fail as unreachable.
+// memNet is the connector over the memserver; down makes every call fail as unreachable; relay, when set, replaces
+// the open agent requests the server lists (a server that chooses which envelope it lists, spec/23 AG-10).
 type memNet struct {
-	w    *world
-	down bool
+	w     *world
+	down  bool
+	relay func([]sync.AgentListing) []sync.AgentListing
 }
 
 var errDown = errors.New("server down")
@@ -123,12 +135,23 @@ func (n *memNet) SignIn(_ context.Context, _ string, acct, authority logs.ID, _ 
 	if n.down {
 		return nil, errDown
 	}
-	return linkless{n.w.srv.DeviceSession(acct, authority)}, nil
+	return linkless{Session: n.w.srv.DeviceSession(acct, authority), n: n}, nil
 }
 
 // linkless is a device session without request links (the mobile surface has none); share links as the server
-// reports them.
-type linkless struct{ *memserver.Session }
+// reports them, agent requests through the net's relay.
+type linkless struct {
+	*memserver.Session
+	n *memNet
+}
+
+func (l linkless) ListAgentRequests(ctx context.Context) ([]sync.AgentListing, error) {
+	list, err := l.Session.ListAgentRequests(ctx)
+	if l.n.relay != nil {
+		return l.n.relay(list), err
+	}
+	return list, err
+}
 
 func (l linkless) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error) {
 	list, err := l.Session.ListShareLinks(ctx)

@@ -38,7 +38,11 @@ const (
 	CodeRPMismatch Code = "rp-mismatch"
 	// CodeUpdate: a log entry uses a format version this build does not know (03 EV-2, LV-1): only an update reads
 	// it; nothing of it was accepted (OI-154).
-	CodeUpdate  Code = "update"
+	CodeUpdate Code = "update"
+	// CodeChanged: the agent request listed under the id is not the one shown (spec/23 AG-10, sync.ErrAgentChanged);
+	// nothing was decided. Only the mobile surface returns it (Mobile.DecideAgent): its screen shows the request
+	// anew, while the desktop dialog simply shows what the next poll finds (CodeIntegrity there).
+	CodeChanged Code = "changed"
 	CodeUnknown Code = "unknown"
 )
 

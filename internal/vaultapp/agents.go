@@ -3,6 +3,7 @@ package vaultapp
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
@@ -71,6 +72,17 @@ func (s *session) agentVaults() []logs.ID {
 // agentRequest returns the oldest open request that passed the checks and that this app did not decide yet, nil if
 // there is none.
 func (a *App) agentRequest(ctx context.Context) (*AgentApproval, error) {
+	vs, err := a.agentRequests(ctx)
+	if len(vs) == 0 { // also on an error: agentRequests then returns none
+		return nil, err
+	}
+	return &vs[0], nil
+}
+
+// agentRequests returns the open requests that passed the checks and that this app did not decide yet, in the
+// server's order (oldest first); none is an empty list. The desktop dialog shows the first, the mobile app lists
+// them (Mobile.AgentRequests).
+func (a *App) agentRequests(ctx context.Context) ([]AgentApproval, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s, err := a.session()
@@ -81,8 +93,9 @@ func (a *App) agentRequest(ctx context.Context) (*AgentApproval, error) {
 	if err != nil {
 		return nil, err
 	}
+	out := []AgentApproval{}
 	if len(listed) == 0 {
-		return nil, nil
+		return out, nil
 	}
 	if a.cfg.Clock.Now().Sub(a.status.last) >= agentSyncEvery {
 		a.syncLocked(ctx) // at most every agentSyncEvery, so an agent's requests cannot make the app sync on every poll
@@ -98,9 +111,9 @@ func (a *App) agentRequest(ctx context.Context) (*AgentApproval, error) {
 		if a.decidedAgents[v.Server.ID] {
 			continue
 		}
-		return approvalOf(v), nil
+		out = append(out, *approvalOf(v))
 	}
-	return nil, nil
+	return out, nil
 }
 
 // approvalOf converts a checked view.
@@ -144,6 +157,11 @@ func (a *App) answerAgent(ctx context.Context, id, hash, decision string) error 
 	if !ok {
 		return CodeInvalid
 	}
+	return a.decideAgent(ctx, id, hash, approve)
+}
+
+// decideAgent approves or denies the request with the id and the hash shown (AG-10, AG-11); see answerAgent.
+func (a *App) decideAgent(ctx context.Context, id, hash string, approve bool) error {
 	b, err := hexOfLen(id, len(logs.ID{}))
 	if err != nil {
 		return err
@@ -176,4 +194,31 @@ func hexOfLen(s string, n int) ([]byte, error) {
 		return nil, CodeInvalid
 	}
 	return b, nil
+}
+
+// AgentRequests returns the open agent requests that passed this device's checks (AG-9) and that the app did not
+// decide yet, oldest first, for the approval screen of the mobile app (23 §5, AG-10; OI-243). Like
+// Bindings.GetAgentRequest it does not count as user activity: the app asks after the sync of every ping and while the
+// screen is open, and an agent's requests must not keep the app from locking. The mobile apps have no IPC filter
+// (Config.Ready), so there is nothing to wait for.
+func (m *Mobile) AgentRequests() ([]AgentApproval, error) {
+	vs, err := m.b.app.agentRequests(context.Background())
+	if err != nil {
+		return nil, codeOf(err)
+	}
+	return vs, nil
+}
+
+// DecideAgent approves (approve) or denies the agent request the screen showed, named by its id and its request hash
+// (AG-10, AG-11), with the checks and the decision of Bindings.AnswerAgentRequest. Only its error for another request
+// under the same id differs: CodeChanged instead of CodeIntegrity, so the app says that the request changed and shows
+// it anew. Nothing was decided then.
+func (m *Mobile) DecideAgent(id, hash string, approve bool) error {
+	return do(m.b, func(ctx context.Context) error {
+		err := m.b.app.decideAgent(ctx, id, hash, approve)
+		if errors.Is(err, sync.ErrAgentChanged) {
+			return CodeChanged
+		}
+		return err
+	})
 }

@@ -241,3 +241,63 @@ func (f *failingAgents) ListAgentRequests(ctx context.Context) ([]sync.AgentList
 }
 
 func hexOf(id logs.ID) string { return id.String() }
+
+// The mobile surface (23 §5, OI-243): every open request that passed the checks, oldest first, and decisions by id
+// and hash; another request under the shown id is CodeChanged, nothing is decided.
+func TestMobileAgentRequests(t *testing.T) {
+	w, x := paired(t)
+	m := NewMobile(x.app)
+	// Nothing listed: no sync, however long ago the last one was (a poll must not make the app sync).
+	w.clock.advance(agentSyncEvery)
+	before, err := x.b.GetSyncStatus()
+	must(t, err)
+	none, err := m.AgentRequests()
+	must(t, err)
+	if none == nil || len(none) != 0 {
+		t.Fatalf("no requests: %#v", none)
+	}
+	if after, err := x.b.GetSyncStatus(); err != nil || *after.LastSync != *before.LastSync {
+		t.Fatalf("synced without a listed request: %v", err)
+	}
+	ag := w.agentOf(t)
+	w.clock.advance(agentSyncEvery)
+	r1 := w.ask(t, ag, "api.example.org")
+	w.ask(t, ag, "evil.example.org") // refused by the record (AG-9): not listed
+	r2 := w.askFor(t, ag, agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 60})
+	got, err := m.AgentRequests()
+	must(t, err)
+	if len(got) != 2 || got[0].ID != r1.Request.String() || got[1].ID != r2.Request.String() ||
+		got[0].Confirm != r1.ConfirmCode() || got[1].Confirm != r2.ConfirmCode() || got[1].Purpose != "" {
+		t.Fatalf("requests %+v", got)
+	}
+	if first, err := x.b.GetAgentRequest(); err != nil || first == nil || first.Hash != got[0].Hash {
+		t.Fatalf("the desktop dialog shows another first request: %+v %v", first, err)
+	}
+	zero := hex.EncodeToString(make([]byte, len(logs.Hash{})))
+	for _, approve := range []bool{true, false} {
+		wantCode(t, m.DecideAgent(got[0].ID, zero, approve), CodeChanged)
+	}
+	wantCode(t, m.DecideAgent("zz", got[0].Hash, true), CodeInvalid)
+	if x.app.decidedAgents[r1.Request] {
+		t.Fatal("a refused answer is remembered")
+	}
+	must(t, m.DecideAgent(got[0].ID, got[0].Hash, true))
+	must(t, m.DecideAgent(got[1].ID, got[1].Hash, false))
+	ready, env, err := w.srv.Session(ag.Identity().ID()).GetAgentDecision(w.ctx, r1.Request)
+	must(t, err)
+	if d, err := agent.OpenDecision(ag.Identity().Keys(), w.phone.d.Log(), r1, env); !ready || err != nil ||
+		string(d.Value) != "tok-123-not-a-secret" {
+		t.Fatalf("approval: %v", err)
+	}
+	ready, env, _ = w.srv.Session(ag.Identity().ID()).GetAgentDecision(w.ctx, r2.Request)
+	if _, err := agent.OpenDecision(ag.Identity().Keys(), w.phone.d.Log(), r2, env); !ready || !errors.Is(err, agent.ErrDenied) {
+		t.Fatalf("denial: %v", err)
+	}
+	if left, err := m.AgentRequests(); err != nil || len(left) != 0 {
+		t.Fatalf("after the decisions: %+v %v", left, err)
+	}
+	must(t, x.b.Lock())
+	_, err = m.AgentRequests()
+	wantCode(t, err, CodeLocked)
+	wantCode(t, m.DecideAgent(got[0].ID, got[0].Hash, true), CodeLocked)
+}

@@ -1,6 +1,6 @@
 # KI-Agenten: Zugangsdaten pro Nutzung freigeben (`symbolon agent`, `symbolon-proxy`)
 
-Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-22,
+Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-26,
 PX-1…PX-18, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
 
 Ein Coding-Agent (Claude Code, ein MCP-Server, ein Skript in der CI) braucht ab und zu ein Token, etwa um ein Tag zu
@@ -93,7 +93,7 @@ symbolon agent register --vault agent-ci --name claude-ci \
 ```
 
 Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--secret`:
-`HANDLE=EINTRAG[#FELD]@HOST[,HOST…][+plain][/FENSTER]`.
+`HANDLE=EINTRAG[#FELD|#totp]@HOST[,HOST…][+plain][/FENSTER]`.
 
 - `HANDLE`: der Name, unter dem der Agent fragt (`a-z 0-9 _ -`).
 - `EINTRAG`, `FELD`: Titel oder Id-Präfix des Eintrags im Tresor; ohne Feld der „Wert“ des Eintrags (das Feld
@@ -155,6 +155,14 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
   Der Dialog zeigt „SSH-Zertifikat über Broker-Rolle deploy-ssh für Host web-01.example.internal“ und den
   SHA256-Fingerabdruck des Schlüssels. Ältere Symbolon-Versionen kennen das nicht und lehnen den Eintrag und solche
   Anfragen ab; aktualisiere die Geräte, die entscheiden sollen.
+
+- `#totp` statt eines Felds gibt **TOTP-Einmalcodes** des Eintrags frei, nie den TOTP-Schlüssel (unten,
+  „TOTP-Codes“). Braucht `+plain`; `--allow` und `--broker` gehen hier nicht:
+
+  ```
+  symbolon agent register --vault agent-ci --name claude-ci \
+    --secret 'pypi-otp=PyPI#totp@pypi.org+plain/1m' ci-runner
+  ```
 
 Erneutes `agent register` für dieselbe Maschine ersetzt den Eintrag. `symbolon agent revoke claude-ci` legt ihn in
 den Papierkorb und sperrt die Maschine am Server.
@@ -285,6 +293,31 @@ ssh -i ~/.ssh/symbolon/id_ed25519 deploy@web-01.example.internal
 `id_ed25519` (0600) und `id_ed25519-cert.pub` gelten bis zum Ende des Zertifikats; der Host ist hier nur ein Hinweis,
 der Agent kann sich damit an jedem Server anmelden, der der CA für die Principals der Rolle vertraut.
 
+### TOTP-Codes
+
+Muss sich ein Agent irgendwo mit zweitem Faktor anmelden, gibt ein Secret mit `#totp` (siehe Registrieren) ihm nach
+deiner Freigabe **den aktuellen Code**, nicht den TOTP-Schlüssel:
+
+```
+CODE=$(symbolon agent request --host pypi.org --purpose "Release v1.4 hochladen" pypi-otp)
+```
+
+- Dein Gerät rechnet den Code erst beim Freigeben mit seiner eigenen Uhr. Sind von der aktuellen Periode weniger als
+  10 Sekunden übrig, nimmt es den Code der nächsten Periode, damit er nicht schon unterwegs abläuft. Das Fenster
+  endet spätestens mit der Periode des Codes (bei 30-Sekunden-Codes also nach höchstens 39 Sekunden); stderr nennt
+  es.
+- Der Dialog zeigt „Einmalcode (TOTP) aus PyPI – der TOTP-Schlüssel bleibt auf dem Gerät“, das Ziel und das
+  Fenster. Der Schlüssel verlässt dein Gerät nie; der Agent kann ohne neue Freigabe keinen weiteren Code erzeugen.
+- Nur im Klartext-Modus: Ein Code hat 6 bis 8 Ziffern, zu kurz für den Proxy (er wäre über das Schwärzen schnell
+  erraten, spec/23 PX-12). Fragt `symbolon-proxy` danach, lehnt dein Gerät ab, ohne dich zu fragen
+  (`symbolon agent list` zeigt den Grund); der Proxy antwortet nach seiner Wartezeit mit 504.
+- Grenze (spec/23 L9): Bis zum Ende der Periode hält der Agent den Code im Klartext. Er kann ihn mehrfach oder für
+  eine andere Aktion desselben Kontos beim selben Dienst verwenden (etwa eine Anmeldung statt der Freigabe, um die
+  er gebeten hat). Das ist die Natur von TOTP. Gib TOTP-Secrets nur Agenten, die sich wirklich anmelden müssen, und
+  nimm lieber API-Tokens (mit Broker), wo der Dienst welche anbietet.
+- Ältere Symbolon-Versionen kennen `#totp` nicht: Sie zeigen den Agenten-Eintrag als nicht unterstützt und lehnen
+  ab; aktualisiere die Geräte, die entscheiden, und die Agentenseite.
+
 ## Was der Proxy protokolliert
 
 Eine JSON-Zeile pro Anfrage: Zeit, Methode, Host, Handles, Ergebnis (`forwarded`, `ssh`, `denied`, `refused`,
@@ -295,6 +328,8 @@ Proxy-Token.
 
 ## Grenzen und offene Punkte
 
+- TOTP: Ein freigegebener Code gilt bis zum Ende seiner Periode und kann darin mehrfach verwendet werden
+  (spec/23 L9).
 - SSH: Eine offene Sitzung überdauert Fenster und Zertifikat; Zertifikate lassen sich nicht zurückziehen (OI-222).
   Im Klartext-Modus hält der Agent Schlüssel und Zertifikat bis zu deren Ende (spec/23 L8).
 

@@ -601,8 +601,8 @@ symbolon broker export --url https://broker.example.org --role migrate-app [--en
 ## KI-Agenten (spec/23)
 
 `symbolon agent register|list|approve|deny|revoke` auf deinem Gerät, `symbolon agent request` auf dem Host des
-Agenten (Klartext-Modus) und `symbolon-proxy` für die Sandbox des Agenten. Anleitung und Grenzen:
-[agents.md](agents.md).
+Agenten (Klartext-Modus) und `symbolon-proxy` für die Sandbox des Agenten. `--secret 'H=EINTRAG#totp@HOST+plain'`
+gibt TOTP-Einmalcodes statt eines Werts frei. Anleitung und Grenzen: [agents.md](agents.md).
 
 ## Teilen: Familie und Team (05 §8, §9)
 

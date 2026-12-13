@@ -46,7 +46,8 @@ Passkey       = { credential_id: bytes, rp_id: text, user_handle: bytes, ?user_n
 AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: uint, hashes: [hash], key: bytes }  # §4
 SSHRules      = { ?confirm: true, ?hosts: [ { key: bytes, ?ca: true } ], ?namespaces: [text] }  # 09 SA-6, never empty
 AgentRecord   = { id: id, kid: bytes(32), ?expires: uint, secrets: [AgentSecret] }            # 23 §2.2
-AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: true, ?window: uint }
+AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: true, ?window: uint, ?allow: [AgentRule],
+                  ?broker: AgentBroker, ?totp: true }             # 23 §2.2 (AgentRule, AgentBroker), AG-16, AG-17, AG-23
 ```
 
 - IT-10 (encoding): strict deterministic CBOR (EN-1…EN-3). Optional keys are absent when empty: an empty text, list,

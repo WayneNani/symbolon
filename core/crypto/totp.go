@@ -21,8 +21,9 @@ const (
 // TOTP returns the RFC 6238 one-time password of secret at Unix time t: HOTP(secret, floor(t / period)) with
 // HMAC over the given algorithm ("SHA1", "SHA256" or "SHA512"), truncated to digits decimal digits. An empty
 // algorithm and zero digits or period mean the defaults SHA1, 6 digits and 30 seconds. Invalid parameters are
-// ErrLength (digits, period, secret size) or ErrMalformed (algorithm). The code is display data for the user; it is
-// not used for any check in Symbolon.
+// ErrLength (digits, period, secret size) or ErrMalformed (algorithm). The code is display data for the user, or the
+// one-time code a device releases to an AI agent the user approved (spec 23 AG-24); it is not used for any check in
+// Symbolon.
 func TOTP(secret Secret, algorithm string, digits, period, t uint64) (string, error) {
 	h, err := totpHash(algorithm)
 	if err != nil {

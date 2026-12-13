@@ -545,7 +545,8 @@ Kurz, mit Verweis auf die Anleitungen:
   die Werte im Klartext.
 - **KI-Agenten:** Freigabe pro Nutzung, am besten über `symbolon-proxy` ([agents.md](agents.md)). Freigaben bestätigst
   du in der Desktop-App oder mit `symbolon agent approve`. Die Begründung des Agenten ist seine Behauptung; entscheide
-  nach Agent, Secret und Ziel.
+  nach Agent, Secret und Ziel. Braucht ein Agent einen zweiten Faktor, gibt ein Secret mit `#totp` ihm nur den
+  aktuellen Einmalcode; der TOTP-Schlüssel bleibt auf deinem Gerät ([agents.md „TOTP-Codes“](agents.md#totp-codes)).
 
 ## Sicherheitsmeldungen: Forks und Transparenz-Alarme
 

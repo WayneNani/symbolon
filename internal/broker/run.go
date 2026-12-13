@@ -390,7 +390,7 @@ func refreshPolicy(ctx context.Context, b *Broker, logger *slog.Logger) {
 	}
 }
 
-// reap runs the Postgres reaper (BR-26) and the reaper of the Forgejo agent tokens (BR-43) and logs what they
+// reap runs the Postgres reaper (BR-26) and the reaper of the agent tokens (BR-43) and logs what they
 // deleted and their errors.
 func reap(ctx context.Context, b *Broker, logger *slog.Logger) {
 	dropped, err := b.Reap(ctx)

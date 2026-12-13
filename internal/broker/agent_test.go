@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	gosync "sync"
@@ -34,23 +35,42 @@ const (
 	ghToken     = "ghs_installation-token-secret"
 	idpToken    = "oauth-access-token-secret"
 	upstreamMsg = "upstream-body-must-not-leak"
+	pvePassword = "pve-pw-8901"
+	pveSecret   = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	haRefresh   = "ha-refresh-token-2345"
+	haToken     = "ha-access-token-secret"
+	haRotated   = "ha-rotated-refresh-6789"
 )
 
-// services fakes the three token services on one server: Forgejo (a bot user's tokens), a GitHub App installation
-// and an OAuth 2.0 token endpoint. It answers every request with fail when that is set.
+// cfParent and cfValue are the parent token and a minted token of the Cloudflare fake, built at run time.
+var (
+	cfParent = strings.Repeat("Pa_", 13) + "x"
+	cfValue  = strings.Repeat("Mi-", 13) + "y"
+	cfZone   = strings.Repeat("b2", 16)
+	cfGroup  = strings.Repeat("c3", 16)
+)
+
+// services fakes the token services on one server: Forgejo (a bot user's tokens), a GitHub App installation, an
+// OAuth 2.0 token endpoint, Home Assistant's token endpoint (refresh token grant), the API tokens of a Proxmox VE
+// user and the user tokens of Cloudflare. It answers every request with fail when that is set.
 type services struct {
 	mu      gosync.Mutex
 	now     func() time.Time
 	tokens  map[int64]string // Forgejo: token id → name
 	next    int64
 	fail    int
-	created []string // the names of the created Forgejo tokens
-	idpTTL  int      // expires_in of the IdP
-	ghBody  []string // the bodies of the GitHub requests
+	created []string          // the names of the created Forgejo tokens
+	idpTTL  int               // expires_in of the IdP
+	ghBody  []string          // the bodies of the GitHub requests
+	pve     []string          // Proxmox token ids
+	pveLog  int               // Proxmox logins
+	cf      map[string]string // Cloudflare: token id → name
+	cfNext  int
+	haRot   bool // Home Assistant answers with another refresh token
 }
 
 func newServices(now func() time.Time) *services {
-	return &services{now: now, tokens: map[int64]string{}, idpTTL: 300}
+	return &services{now: now, tokens: map[int64]string{}, idpTTL: 300, cf: map[string]string{}}
 }
 
 // forgejoValue is the token value of a Forgejo token id.
@@ -110,6 +130,98 @@ func (s *services) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":%d}`, idpToken, s.idpTTL)
+	case r.Method == http.MethodPost && r.URL.Path == "/auth/token":
+		s.serveHA(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api2/json/access/"):
+		s.servePVE(w, r)
+	case strings.HasPrefix(r.URL.Path, "/client/v4/user/tokens"):
+		s.serveCF(w, r)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// serveHA answers the refresh token grant of the public client "https://agent.example.org/".
+func (s *services) serveHA(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	if _, _, basic := r.BasicAuth(); basic || r.PostForm.Get("grant_type") != "refresh_token" ||
+		r.PostForm.Get("refresh_token") != haRefresh || r.PostForm.Get("client_id") != "https://agent.example.org/" {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+		return
+	}
+	rotated := ""
+	if s.haRot {
+		rotated = `,"refresh_token":"` + haRotated + `"`
+	}
+	_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":1800%s}`, haToken, rotated)
+}
+
+// servePVE serves the access API of Proxmox VE for the user agent-bot@pve.
+func (s *services) servePVE(w http.ResponseWriter, r *http.Request) {
+	const base = "/api2/json/access/users/agent-bot@pve/token"
+	if r.URL.Path == "/api2/json/access/ticket" {
+		_ = r.ParseForm()
+		if r.PostForm.Get("username") != "agent-bot@pve" || r.PostForm.Get("password") != pvePassword {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		s.pveLog++
+		_, _ = w.Write([]byte(`{"data":{"ticket":"PVE:agent-bot@pve:1::sig","CSRFPreventionToken":"1:csrf"}}`))
+		return
+	}
+	if r.Header.Get("Cookie") != "PVEAuthCookie=PVE:agent-bot@pve:1::sig" {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	id, sub := strings.CutPrefix(r.URL.Path, base+"/")
+	switch {
+	case r.Method == http.MethodPost && sub:
+		s.pve = append(s.pve, id)
+		_, _ = fmt.Fprintf(w, `{"data":{"full-tokenid":"agent-bot@pve!%s","value":%q}}`, id, pveSecret)
+	case r.Method == http.MethodGet && r.URL.Path == base:
+		list := []map[string]any{}
+		for _, id := range s.pve {
+			list = append(list, map[string]any{"tokenid": id})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
+	case r.Method == http.MethodDelete && sub:
+		s.pve = slices.DeleteFunc(s.pve, func(x string) bool { return x == id })
+		_, _ = w.Write([]byte(`{"data":null}`))
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// serveCF serves the user tokens of Cloudflare.
+func (s *services) serveCF(w http.ResponseWriter, r *http.Request) {
+	const base = "/client/v4/user/tokens"
+	if r.Header.Get("Authorization") != "Bearer "+cfParent {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	id, sub := strings.CutPrefix(r.URL.Path, base+"/")
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == base:
+		var body struct {
+			Name      string `json:"name"`
+			ExpiresOn string `json:"expires_on"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		s.cfNext++
+		id := fmt.Sprintf("%032x", s.cfNext)
+		s.cf[id] = body.Name
+		_, _ = fmt.Fprintf(w, `{"success":true,"result":{"id":%q,"name":%q,"expires_on":%q,"value":%q}}`, id,
+			body.Name, body.ExpiresOn, cfValue)
+	case r.Method == http.MethodGet && r.URL.Path == base:
+		list := []map[string]any{}
+		for id, name := range s.cf {
+			list = append(list, map[string]any{"id": id, "name": name})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": list})
+	case r.Method == http.MethodDelete && sub:
+		delete(s.cf, id)
+		_, _ = w.Write([]byte(`{"success":true}`))
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -146,6 +258,16 @@ func agentRolesJSON(url string) []any {
 				map[string]any{"name": "web-01.example.org", "keys": []string{sshHostLine(0), sshHostLine(1)}},
 				map[string]any{"name": "web-02.example.org:2222", "keys": []string{sshHostLine(2)}, "ca": true},
 			}}},
+		map[string]any{"name": "pve", "ttl": "30m", "proxmox": map[string]any{"url": url, "user": "agent-bot@pve",
+			"password": "symbolon://broker/pve-bot", "ca": "symbolon://broker/svc-ca"}},
+		map[string]any{"name": "cf", "cloudflare": map[string]any{"api": url + "/client/v4",
+			"token": "symbolon://broker/cf-parent", "policies": []any{map[string]any{"effect": "allow",
+				"permission_groups": []any{map[string]any{"id": cfGroup}},
+				"resources":         map[string]any{"com.cloudflare.api.account.zone." + cfZone: "*"}}},
+			"request_ips": []string{"192.0.2.0/24"}}},
+		map[string]any{"name": "ha", "ttl": "1h", "oauth2": map[string]any{"token_url": url + "/auth/token",
+			"grant": "refresh_token", "client_id": "https://agent.example.org/",
+			"refresh_token": "symbolon://broker/ha-refresh", "ca": "symbolon://broker/svc-ca"}},
 	}
 }
 
@@ -223,6 +345,9 @@ func newAgentScene(t testing.TB) *agentScene {
 	w.put(loginItem("agent-bot", "agent-bot", botPassword))
 	w.put(apiKey("gh-key", ghKeyPEM()))
 	w.put(apiKey("idp-secret", idpSecret))
+	w.put(loginItem("pve-bot", "agent-bot@pve", pvePassword))
+	w.put(apiKey("cf-parent", cfParent))
+	w.put(apiKey("ha-refresh", haRefresh))
 	w.put(apiKey("svc-ca", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.srv.Certificate().Raw}))))
 	s.b = w.broker(&fakeDB{}, &fetcher{body: jwks2()})
 	s.b.Self = s.b.Source.(*MachineSource)
@@ -502,6 +627,22 @@ func TestAgentCredentials(t *testing.T) {
 			fmt.Sprintf(pemLess, "idp")},
 		"oauth2 wrong secret": {"idp", func(s *agentScene) { s.w.put(apiKey("idp-secret", "wrong")) },
 			"agent role idp: tokens: upstream failure: POST 127.0.0.1"},
+		"oauth2 refresh missing": {"ha", func(s *agentScene) { s.w.del("ha-refresh") },
+			"reference symbolon://broker/ha-refresh matches 0 items"},
+		"oauth2 ca missing": {"ha", func(s *agentScene) { s.w.del("svc-ca") },
+			"reference symbolon://broker/svc-ca matches 0 items"},
+		"oauth2 wrong refresh token": {"ha", func(s *agentScene) { s.w.put(apiKey("ha-refresh", "old")) },
+			"agent role ha: tokens: upstream failure: POST 127.0.0.1"},
+		"proxmox password missing": {"pve", func(s *agentScene) { s.w.del("pve-bot") },
+			"reference symbolon://broker/pve-bot matches 0 items"},
+		"proxmox ca no PEM": {"pve", func(s *agentScene) { s.w.put(apiKey("svc-ca", "no pem")) },
+			fmt.Sprintf(pemLess, "pve")},
+		"proxmox wrong password": {"pve", func(s *agentScene) { s.w.put(loginItem("pve-bot", "x", "wrong")) },
+			"agent role pve: tokens: upstream failure: POST 127.0.0.1"},
+		"cloudflare token missing": {"cf", func(s *agentScene) { s.w.del("cf-parent") },
+			"reference symbolon://broker/cf-parent matches 0 items"},
+		"cloudflare wrong token": {"cf", func(s *agentScene) { s.w.put(apiKey("cf-parent", "wrong")) },
+			"agent role cf: tokens: upstream failure: POST 127.0.0.1"},
 	} {
 		s := newAgentScene(t)
 		c.mod(s)
@@ -525,7 +666,8 @@ func noAgentSecret(t testing.TB, s string) {
 	t.Helper()
 	noSecret(t, s)
 	for _, v := range []string{botPassword, idpSecret, ghToken, idpToken, forgejoValue(1), forgejoValue(2),
-		upstreamMsg} {
+		upstreamMsg, pvePassword, pveSecret, haRefresh, haToken, haRotated, cfParent, cfValue,
+		"PVE:agent-bot@pve:1::sig"} {
 		if strings.Contains(s, v) {
 			t.Fatalf("secret %q leaked: %s", v, s)
 		}
@@ -610,7 +752,7 @@ func TestReapTokens(t *testing.T) {
 	s.svc.mu.Unlock()
 	out, err := s.b.ReapTokens(ctx)
 	ok(t, err)
-	if out["forgejo-ci"] != 0 || len(out) != 1 || len(s.svc.live()) != 3 {
+	if out["forgejo-ci"] != 0 || len(out) != 3 || len(s.svc.live()) != 3 {
 		t.Fatal(out, s.svc.live())
 	}
 	s.w.clock.Add(121)

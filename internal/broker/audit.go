@@ -47,7 +47,10 @@ type Record struct {
 	Approver string `json:"approver,omitempty"`
 	TokenRef string `json:"token_ref,omitempty"`
 	Expires  string `json:"expires,omitempty"`
-	Prev     string `json:"prev"`
+	// Rotated marks an OAuth 2.0 refresh token grant whose answer carried another refresh token, which the broker
+	// dropped (BR-42, OI-225).
+	Rotated bool   `json:"rotated,omitempty"`
+	Prev    string `json:"prev"`
 }
 
 // SSHAudit describes an issued certificate.

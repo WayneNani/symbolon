@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	gosync "sync"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
@@ -59,7 +60,7 @@ func (s *MachineSource) Owner(ctx context.Context) (*logs.AccountLog, error) {
 	return s.m.Owner(ctx, t)
 }
 
-// minter is a token adapter (tokens.Forgejo, tokens.GitHubApp, tokens.OAuth2).
+// minter is a token adapter (tokens.Forgejo, tokens.GitHubApp, tokens.OAuth2, tokens.Proxmox, tokens.Cloudflare).
 type minter interface {
 	Issue(ctx context.Context, ttl time.Duration, now time.Time) (tokens.Issued, error)
 }
@@ -110,8 +111,10 @@ func (b *Broker) Agent(ctx context.Context, red *agent.Redemption, rec *Record) 
 	}
 	end := min(issued.Expires.Unix(), now.Add(ttl).Unix())
 	rec.TokenRef, rec.Expires = issued.Ref, time.Unix(end, 0).UTC().Format(time.RFC3339)
+	rec.Rotated = issued.Rotated
 	// SealToken refuses only a value outside 1…MaxToken bytes, which every adapter rules out (Forgejo 40, GitHub at
-	// most 255, OAuth 2.0 and ssh at most 8192 bytes).
+	// most 255, Proxmox at most 12 + 64 + 1 + 30 + 1 + 36, Cloudflare at most 1024, OAuth 2.0 and ssh at most 8192
+	// bytes).
 	env, _ := agent.SealToken(keys, bundle, g, issued.Value, uint64(end)) //nolint:gosec // G115: end lies after now
 	return &agent.Redeemed{V: agent.Version, Bundle: keys.Bundle().Bytes(), Token: env}, nil
 }
@@ -159,6 +162,10 @@ func (b *Broker) mint(ctx context.Context, role *AgentRole, g *agent.Grant, ttl 
 		return tokens.Issued{}, err
 	}
 	defer c.CloseIdleConnections()
+	if role.Proxmox != nil {
+		// The token ends at now + ttl rounded up to a second (also when the answer is lost).
+		b.proxmoxReaps.minted(role.Name, now.Add(ttl+time.Second))
+	}
 	issued, err := m.Issue(ctx, ttl, now)
 	if err != nil {
 		return tokens.Issued{}, fmt.Errorf("%w: agent role %s: %w", ErrUpstream, role.Name, err)
@@ -209,18 +216,76 @@ func (b *Broker) adapter(ctx context.Context, role *AgentRole) (minter, *http.Cl
 		return &tokens.GitHubApp{API: g.API, AppID: g.AppID, InstallationID: g.InstallationID, Key: key,
 			Repositories: g.Repositories, Permissions: g.Permissions, Client: c}, c, nil
 	}
-	o := role.OAuth2
-	secret, err := b.value(ctx, o.ClientSecret)
+	if role.Proxmox != nil {
+		x, err := b.proxmox(ctx, role.Name, role.Proxmox)
+		if err != nil {
+			return nil, nil, err
+		}
+		return x, x.Client, nil
+	}
+	if role.Cloudflare != nil {
+		c, err := b.cloudflare(ctx, role.Cloudflare)
+		if err != nil {
+			return nil, nil, err
+		}
+		return c, c.Client, nil
+	}
+	return b.oauth2(ctx, role.Name, role.OAuth2)
+}
+
+// oauth2 builds the OAuth 2.0 adapter of a role: the client secret (optional for the refresh token grant) and the
+// refresh token.
+func (b *Broker) oauth2(ctx context.Context, name string, o *OAuth2Spec) (minter, *http.Client, error) {
+	secret, err := b.optionalValue(ctx, o.ClientSecret)
 	if err != nil {
 		return nil, nil, err
 	}
-	roots, err := b.roots(ctx, role.Name, o.CA)
+	refresh, err := b.optionalValue(ctx, o.RefreshToken)
+	if err != nil {
+		return nil, nil, err
+	}
+	roots, err := b.roots(ctx, name, o.CA)
 	if err != nil {
 		return nil, nil, err
 	}
 	c := b.client(roots)
-	return &tokens.OAuth2{TokenURL: o.TokenURL, ClientID: o.ClientID, ClientSecret: secret.Value, Scopes: o.Scopes,
-		Audience: o.Audience, Client: c}, c, nil
+	return &tokens.OAuth2{TokenURL: o.TokenURL, ClientID: o.ClientID, ClientSecret: secret, RefreshToken: refresh,
+		Scopes: o.Scopes, Audience: o.Audience, Client: c}, c, nil
+}
+
+// optionalValue resolves an optional reference to its value ("" for none).
+func (b *Broker) optionalValue(ctx context.Context, ref *Ref) (string, error) {
+	if ref == nil {
+		return "", nil
+	}
+	v, err := b.value(ctx, *ref)
+	if err != nil {
+		return "", err
+	}
+	return v.Value, nil
+}
+
+// proxmox builds the Proxmox VE adapter of a role (also for the reaper).
+func (b *Broker) proxmox(ctx context.Context, name string, x *ProxmoxSpec) (*tokens.Proxmox, error) {
+	pw, err := b.value(ctx, x.Password)
+	if err != nil {
+		return nil, err
+	}
+	roots, err := b.roots(ctx, name, x.CA)
+	if err != nil {
+		return nil, err
+	}
+	return &tokens.Proxmox{URL: x.URL, User: x.User, Password: pw.Value, Client: b.client(roots)}, nil
+}
+
+// cloudflare builds the Cloudflare adapter of a role (also for the reaper).
+func (b *Broker) cloudflare(ctx context.Context, c *CloudflareSpec) (*tokens.Cloudflare, error) {
+	tok, err := b.value(ctx, c.Token)
+	if err != nil {
+		return nil, err
+	}
+	return &tokens.Cloudflare{API: c.API, Token: tok.Value, AccountID: c.AccountID, Policies: c.Policies,
+		RequestIPs: c.RequestIPs, Client: b.client(nil)}, nil
 }
 
 // forgejo builds the Forgejo adapter of a role (also for the reaper).
@@ -261,8 +326,15 @@ func (b *Broker) client(roots *x509.CertPool) *http.Client {
 	return tokens.NewClient(roots)
 }
 
-// ReapTokens deletes the expired broker tokens of every Forgejo agent role of the current policy (BR-43) and
-// returns the number deleted per role and the errors.
+// reaper is an adapter whose tokens the broker deletes after their end (BR-43).
+type reaper interface {
+	Reap(ctx context.Context, now time.Time) (int, error)
+	client() *http.Client
+}
+
+// ReapTokens deletes the expired broker tokens of every Forgejo, Proxmox VE and Cloudflare agent role of the current
+// policy (BR-43) and returns the number deleted per role reaped and the errors. A Proxmox role is reaped only when
+// due (proxmoxReaps), so that the PVE cluster log does not get a login every 30 s.
 func (b *Broker) ReapTokens(ctx context.Context) (map[string]int, error) {
 	b.mu.RLock()
 	p := b.pol
@@ -270,27 +342,122 @@ func (b *Broker) ReapTokens(ctx context.Context) (map[string]int, error) {
 	if p == nil {
 		return nil, nil
 	}
+	now := b.Now()
 	out := map[string]int{}
 	var errs []error
 	for _, r := range p.AgentRoles {
-		if r.Forgejo == nil {
+		if !b.reapDue(r, now) {
 			continue
 		}
-		n, err := b.reapForgejo(ctx, r)
+		n, err := b.reapRole(ctx, r, now)
 		out[r.Name] = n
 		if err != nil {
 			errs = append(errs, fmt.Errorf("agent role %s: %w", r.Name, err))
+			continue
+		}
+		if r.Proxmox != nil {
+			b.proxmoxReaps.reaped(r.Name, now)
 		}
 	}
 	return out, errors.Join(errs...)
 }
 
-// reapForgejo runs the reaper of one Forgejo role.
-func (b *Broker) reapForgejo(ctx context.Context, r *AgentRole) (int, error) {
-	f, err := b.forgejo(ctx, r.Name, r.Forgejo)
+// reapDue reports whether the reaper runs for a role now: always for Forgejo and Cloudflare, when due for Proxmox,
+// never for the other kinds.
+func (b *Broker) reapDue(r *AgentRole, now time.Time) bool {
+	if r.Forgejo != nil {
+		return true
+	}
+	if r.Cloudflare != nil {
+		return true
+	}
+	if r.Proxmox != nil {
+		return b.proxmoxReaps.due(r.Name, now)
+	}
+	return false
+}
+
+// reapRole builds the adapter of a role with a reaper and runs it.
+func (b *Broker) reapRole(ctx context.Context, r *AgentRole, now time.Time) (int, error) {
+	a, err := b.reaper(ctx, r)
 	if err != nil {
 		return 0, err
 	}
-	defer f.Client.CloseIdleConnections()
-	return f.Reap(ctx, b.Now())
+	defer a.client().CloseIdleConnections()
+	return a.Reap(ctx, now)
+}
+
+// reaper builds the adapter of a Forgejo, Proxmox or Cloudflare role (reapDue rules out the other kinds).
+func (b *Broker) reaper(ctx context.Context, r *AgentRole) (reaper, error) {
+	if r.Forgejo != nil {
+		f, err := b.forgejo(ctx, r.Name, r.Forgejo)
+		return forgejoReaper{f}, err
+	}
+	if r.Proxmox != nil {
+		x, err := b.proxmox(ctx, r.Name, r.Proxmox)
+		return proxmoxReaper{x}, err
+	}
+	c, err := b.cloudflare(ctx, r.Cloudflare)
+	return cloudflareReaper{c}, err
+}
+
+type forgejoReaper struct{ *tokens.Forgejo }
+
+func (f forgejoReaper) client() *http.Client { return f.Client }
+
+type proxmoxReaper struct{ *tokens.Proxmox }
+
+func (x proxmoxReaper) client() *http.Client { return x.Client }
+
+type cloudflareReaper struct{ *tokens.Cloudflare }
+
+func (c cloudflareReaper) client() *http.Client { return c.Client }
+
+// reapSchedule decides when the reaper of a Proxmox role runs (BR-43): at its first run in this process (the
+// tokens of a crashed broker) and after the end of the latest token the broker minted, or tried to mint, for the
+// role since the last successful run. PVE logs every login in its cluster log and enforces the expiry itself, so a
+// login every 30 s would gain nothing. The zero value is ready; it is safe for concurrent use.
+type reapSchedule struct {
+	mu    gosync.Mutex
+	done  map[string]bool      // roles reaped successfully by this process
+	until map[string]time.Time // role → the latest end of a token minted since
+}
+
+// minted records a token of role that ends at end at the latest.
+func (s *reapSchedule) minted(role string, end time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.until == nil {
+		s.until = map[string]time.Time{}
+	}
+	if end.After(s.until[role]) {
+		s.until[role] = end
+	}
+}
+
+// due reports whether role is to be reaped at now: never reaped yet, or its latest token has ended.
+func (s *reapSchedule) due(role string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.done[role] {
+		return true
+	}
+	end, ok := s.until[role]
+	if !ok {
+		return false
+	}
+	return end.Before(now)
+}
+
+// reaped records a successful run for role that started at now: the tokens that ended before now are gone.
+func (s *reapSchedule) reaped(role string, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.done == nil {
+		s.done = map[string]bool{}
+	}
+	s.done[role] = true
+	if s.until[role].Before(now) {
+		delete(s.until, role)
+	}
 }

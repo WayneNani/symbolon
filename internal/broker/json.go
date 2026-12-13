@@ -19,13 +19,17 @@ var errJSON = errors.New("not strict JSON")
 
 // lowerNames is the name rule of the broker's own documents (policy, configuration, requests, the issuing
 // responses): every member name consists of [a-z0-9_], except inside an inline JWK set (BR-21), which keeps the
-// member names of RFC 7517 ("x5t#S256").
+// member names of RFC 7517 ("x5t#S256"), and inside the resources of a Cloudflare policy
+// ("com.cloudflare.api.account.zone.<id>").
 func lowerNames(k string) (bool, oidc.NameRule) {
 	if !lowerName(k) {
 		return false, nil
 	}
 	if k == "jwks" {
 		return true, nil
+	}
+	if k == "resources" {
+		return true, nil // the resource keys of a Cloudflare policy (BR-38), checked by tokens.CheckCloudflarePolicies
 	}
 	return true, lowerNames
 }

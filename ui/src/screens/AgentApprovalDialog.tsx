@@ -132,9 +132,9 @@ function modeLabel(r: AgentApproval, t: I18n['t']): string {
 }
 
 /**
- * The question (spec/23 AG-10): the authenticated facts first (agent, secret, destination, use, allowed requests,
- * window), then the
- * agent's purpose, quoted and marked as unverified. "Ablehnen" comes first and has the focus; Escape and a click
+ * The question (spec/23 AG-10): the authenticated facts first (agent with its fingerprint, the confirmation code of
+ * AG-27, secret, destination, use, allowed requests, window), then the agent's purpose, quoted and marked as
+ * unverified. "Ablehnen" comes first and has the focus; Escape and a click
  * outside deny. "Freigeben" is armed only after a moment, so a keystroke meant elsewhere never approves.
  */
 export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
@@ -162,7 +162,17 @@ export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
       <DialogContent title={t('agents.title')} description={t('agents.body')} className="w-[min(560px,calc(100vw-32px))]">
         <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 px-[18px] py-3 text-sm">
           <dt className="text-muted">{t('agents.agent')}</dt>
-          <dd className="m-0 min-w-0 truncate font-semibold">{r.agent}</dd>
+          <dd className="m-0 min-w-0">
+            <span className="block truncate font-semibold">{r.agent}</span>
+            <span className="block font-mono text-xs break-all text-muted">
+              {t('agents.fingerprint', { fingerprint: r.agentFingerprint })}
+            </span>
+          </dd>
+          <dt className="text-muted">{t('agents.confirm')}</dt>
+          <dd className="m-0 min-w-0">
+            <span className="font-mono text-base font-semibold tracking-wider">{r.confirm}</span>
+            <p className="m-0 text-xs text-muted">{t('agents.confirm.note')}</p>
+          </dd>
           <dt className="text-muted">{t('agents.secret')}</dt>
           <dd className="m-0 min-w-0 break-words">{secret}</dd>
           <dt className="text-muted">{t('agents.destination')}</dt>

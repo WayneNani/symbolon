@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -23,15 +24,20 @@ const agentSyncEvery = 30 * time.Second
 // answer passes it back, and the app decides only that request (an agent identity can seal several requests under
 // one id, and the server chooses which one it lists).
 type AgentApproval struct {
-	ID            string `json:"id"`
-	Hash          string `json:"hash"`
-	Agent         string `json:"agent"`
-	Secret        string `json:"secret"`
-	Field         string `json:"field"`
-	Handle        string `json:"handle"`
-	Destination   string `json:"destination"`
-	Mode          string `json:"mode"`
-	WindowSeconds int    `json:"windowSeconds"`
+	ID   string `json:"id"`
+	Hash string `json:"hash"`
+	// Confirm is the confirmation code of the request (AG-27), computed here from the request this device checked:
+	// the agent side shows the same code for the same request.
+	Confirm string `json:"confirm"`
+	Agent   string `json:"agent"`
+	// AgentFingerprint is the fingerprint of the agent bundle the record pins (AG-10), as compared at registration.
+	AgentFingerprint string `json:"agentFingerprint"`
+	Secret           string `json:"secret"`
+	Field            string `json:"field"`
+	Handle           string `json:"handle"`
+	Destination      string `json:"destination"`
+	Mode             string `json:"mode"`
+	WindowSeconds    int    `json:"windowSeconds"`
 	// Allow are the secret's allow rules (AG-16); empty: every request to the destination.
 	Allow []AgentRule `json:"allow"`
 	// Broker is the id of the symbolon-broker that mints a short-lived token for the secret (AG-17; Secret is then
@@ -101,7 +107,8 @@ func (a *App) agentRequest(ctx context.Context) (*AgentApproval, error) {
 func approvalOf(v sync.AgentRequestView) *AgentApproval {
 	r := v.Request
 	h := r.Hash()
-	return &AgentApproval{ID: hex.EncodeToString(r.Request[:]), Hash: hex.EncodeToString(h[:]), Agent: v.Agent.Name, Secret: v.Title,
+	return &AgentApproval{ID: hex.EncodeToString(r.Request[:]), Hash: hex.EncodeToString(h[:]), Confirm: agent.ConfirmCode(h),
+		Agent: v.Agent.Name, AgentFingerprint: v.Agent.Fingerprint(), Secret: v.Title,
 		Field: v.Secret.Field, Handle: r.Handle, Destination: r.Host, Mode: r.Mode, WindowSeconds: int(v.Granted), //nolint:gosec // G115: ≤ 3600
 		Allow: rulesOf(v.Secret.Allow), Broker: brokerOf(v.Secret), SSHKey: sshKeyOf(v), TOTP: v.Secret.TOTP, Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
 }

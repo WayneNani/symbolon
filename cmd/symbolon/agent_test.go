@@ -72,11 +72,18 @@ func TestAgentFlow(t *testing.T) {
 		a.must("yes\n", "agent", "approve", id)
 		return false
 	}
-	out := m.must("", "agent", "request", "--host", "API.example.org", "--purpose", "push the tag", "forgejo")
-	if out != "tok-123-not-a-secret\n" {
-		t.Fatalf("value: %q", out)
+	res := m.run("", "agent", "request", "--host", "API.example.org", "--purpose", "push the tag", "forgejo")
+	if res.code != 0 || res.out != "tok-123-not-a-secret\n" {
+		t.Fatalf("value: %q (exit %d, %s)", res.out, res.code, res.err)
 	}
-	for _, want := range []string{"agent:       claude-ci", "secret:      forgejo token (value, handle forgejo)",
+	// AG-27: the agent side names the code and its fingerprint before the wait; the device shows the same.
+	code, fp := lastCode(res.err, "Confirmation code"), lastCode(res.err, "Agent fingerprint")
+	if !regexp.MustCompile(`^[0-9A-Z]{4}-[0-9A-Z]{4}$`).MatchString(code) || len(fp) != 34 ||
+		strings.Index(res.err, "Confirmation code") > strings.Index(res.err, "Waiting for a decision") {
+		t.Fatalf("stderr: %q", res.err)
+	}
+	for _, want := range []string{"agent:       claude-ci (fingerprint " + fp + ")", "code:        " + code + " ",
+		"secret:      forgejo token (value, handle forgejo)",
 		"destination: api.example.org", "plaintext to the agent process", "window:      2m0s",
 		`purpose:     "push the tag" (stated by the agent, unverified)`} {
 		if !strings.Contains(listed, want) {
@@ -236,7 +243,10 @@ func TestAgentUsage(t *testing.T) {
 	m := w.cli()
 	m.fail("", "", "agent", "request", "--host", "a.org", "h")
 	_, _, mc := agentSetup(t, "forgejo=forgejo token@api.example.org")
-	mc.fail("invalid handle", "", "agent", "request", "--host", "a.org", "Bad")
+	if r := mc.fail("invalid handle", "", "agent", "request", "--host", "a.org", "Bad"); strings.Contains(r.err,
+		"Confirmation code") || strings.Contains(r.err, "Waiting") {
+		t.Errorf("a request never stored is announced: %q", r.err)
+	}
 	mc.fail("invalid handle", "", "agent", "request", "--host", "a.org", "--window", "2h", "forgejo")
 	mc.fail("flag provided", "", "agent", "request", "--nope")
 }

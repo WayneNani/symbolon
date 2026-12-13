@@ -32,6 +32,9 @@ describe('AgentApprovalDialog', () => {
     const { user, onAnswer } = renderDialog();
     const dialog = screen.getByRole('dialog', { name: 'Zugangsdaten für einen KI-Agenten freigeben?' });
     expect(within(dialog).getByText('claude-ci')).toBeTruthy();
+    expect(within(dialog).getByText('Fingerabdruck B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV')).toBeTruthy();
+    expect(within(dialog).getByText('K7F3-QX9M')).toBeTruthy();
+    expect(within(dialog).getByText(/Vergleiche ihn mit der Ausgabe des Agenten/)).toBeTruthy();
     expect(within(dialog).getByText('Forgejo token')).toBeTruthy();
     expect(within(dialog).getByText('api.forgejo.example.org')).toBeTruthy();
     expect(within(dialog).getByText(/wird vom Symbolon-Proxy eingesetzt/)).toBeTruthy();

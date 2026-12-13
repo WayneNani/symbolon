@@ -115,6 +115,10 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 	if h := r.Hash(); got.Hash != hex.EncodeToString(h[:]) {
 		t.Fatal("approval hash")
 	}
+	// AG-27, AG-10: the code of the request the agent sent, the fingerprint of the pinned agent bundle.
+	if got.Confirm != r.ConfirmCode() || got.AgentFingerprint != m.Identity().Fingerprint() {
+		t.Fatalf("confirm %q, fingerprint %q", got.Confirm, got.AgentFingerprint)
+	}
 	wantCode(t, x.b.AnswerAgentRequest(got.ID, got.Hash, "maybe"), CodeInvalid)
 	wantCode(t, x.b.AnswerAgentRequest("zz", got.Hash, "approve"), CodeInvalid)
 	wantCode(t, x.b.AnswerAgentRequest("abcd", got.Hash, "approve"), CodeInvalid)

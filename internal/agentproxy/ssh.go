@@ -42,10 +42,19 @@ func newSSHKey() *crypto.SSHKey {
 	return k
 }
 
-// sshAnswer is the answer of the SSH endpoint: the end of the window (RFC 3339) and the agent socket (PX-15).
+// sshAnswer is the answer of the SSH endpoint: the end of the window (RFC 3339), the agent socket (PX-15) and the
+// confirmation code of the request whose approval it rests on (PX-19).
 type sshAnswer struct {
 	Expires string `json:"expires"`
 	Socket  string `json:"socket"`
+	Confirm string `json:"confirm"`
+}
+
+// sshRefusal is the answer of the SSH endpoint to a request the human denied or did not decide in time (403, 504):
+// the reason and the confirmation code of the request (PX-19).
+type sshRefusal struct {
+	Error   string `json:"error"`
+	Confirm string `json:"confirm"`
 }
 
 // addSSH checks the SSH secrets: valid handles and hosts (not SSHHost), every handle once among all secrets.
@@ -150,13 +159,33 @@ func (p *Proxy) serveSSH(w http.ResponseWriter, r *http.Request) outcome {
 	}
 	g, err := p.value(r.Context(), handle, host, purposeOf(r, p.cfg.Purpose), true)
 	if err != nil {
-		return p.approvalFailed(w, err, []string{handle})
+		return p.sshFailed(w, err, handle, g.confirm)
 	}
-	b, _ := json.Marshal(sshAnswer{Expires: g.until.UTC().Format(time.RFC3339), Socket: p.cfg.SSHSocket}) // strings only
+	addConfirm(w, handle, g.confirm)
+	writeJSON(w, http.StatusOK, sshAnswer{Expires: g.until.UTC().Format(time.RFC3339), Socket: p.cfg.SSHSocket,
+		Confirm: g.confirm})
+	return outcome{status: http.StatusOK, result: "ssh", handles: []string{handle}}
+}
+
+// sshFailed answers a failed approval of the SSH endpoint: a denial or no decision in time as JSON with the reason
+// and the request's confirmation code (PX-19), anything else as the proxied requests (approvalFailed).
+func (p *Proxy) sshFailed(w http.ResponseWriter, err error, handle, code string) outcome {
+	status, result, text, decided := failure(err)
+	if !decided || code == "" {
+		return p.approvalFailed(w, err, []string{handle}, handle, code)
+	}
+	addConfirm(w, handle, code)
+	writeJSON(w, status, sshRefusal{Error: text, Confirm: code})
+	return outcome{status: status, result: result, handles: []string{handle}}
+}
+
+// writeJSON writes an answer of the SSH endpoint (strings only: encoding never fails), not to be cached.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	b, _ := json.Marshal(v)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
 	_, _ = w.Write(b)
-	return outcome{status: http.StatusOK, result: "ssh", handles: []string{handle}}
 }
 
 // sshParams parses the query of the SSH endpoint: exactly handle and host, once each; the host is lowercased.

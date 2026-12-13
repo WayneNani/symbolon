@@ -577,7 +577,9 @@ func printAgentView(e *env, v sync.AgentRequestView) {
 		field = "SSH certificate of symbolon-broker " + shortID(logs.ID(v.Secret.Broker.Machine)) + " for host " + r.Host
 		mode, allowed = sshMode(r.Mode)
 	}
-	fmt.Fprintf(e.stdout, "  agent:       %s\n", v.Agent.Name)
+	fmt.Fprintf(e.stdout, "  agent:       %s (fingerprint %s)\n", v.Agent.Name, v.Agent.Fingerprint())
+	fmt.Fprintf(e.stdout, "  code:        %s (confirmation code: compare it with the agent's output)\n",
+		r.ConfirmCode())
 	fmt.Fprintf(e.stdout, "  secret:      %s (%s, handle %s)\n", title, field, r.Handle)
 	fmt.Fprintf(e.stdout, "  destination: %s\n", r.Host)
 	if v.Secret.SSH() {
@@ -770,7 +772,6 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(e.stderr, "Waiting for a decision on a device of the owner (symbolon agent list)...")
 	asker := agentclient.New(m, e.now, e.sleep, 0)
 	if bc != nil {
 		asker.WithBroker(bc)
@@ -782,7 +783,9 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 		key = newAgentSSHKey()
 		p.SSHKey = key.PublicBlob()
 	}
-	r, d, err := asker.Ask(ctx, t, p, *timeout)
+	r, d, err := asker.AskWith(ctx, t, p, *timeout, func(r *agent.Request) {
+		printConfirm(e, r, m.Identity().Fingerprint())
+	})
 	if errors.Is(err, agent.ErrInvalid) {
 		return usageErr("invalid handle, host, window (1s…1h) or purpose (≤ 200 bytes, no control characters)")
 	}
@@ -798,6 +801,16 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 	}
 	_, err = fmt.Fprintln(e.stdout, string(d.Value))
 	return err
+}
+
+// printConfirm names the stored request's confirmation code and the agent's fingerprint on stderr before the wait
+// (AG-27): the device shows both in its dialog, so the human can tell this request from one of another session of
+// the same agent identity. Stdout stays the value only.
+func printConfirm(e *env, r *agent.Request, fingerprint string) {
+	fmt.Fprintf(e.stderr, "Confirmation code: %s (the approval dialog shows the same code for this request)\n",
+		r.ConfirmCode())
+	fmt.Fprintf(e.stderr, "Agent fingerprint: %s\n", fingerprint)
+	fmt.Fprintln(e.stderr, "Waiting for a decision on a device of the owner (symbolon agent list)...")
 }
 
 // newAgentSSHKey generates the key of an SSH request (the tests know it in advance).

@@ -6,7 +6,9 @@ export function sampleAgentRequest(now: number): AgentApproval {
   return {
     id: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
     hash: '9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0',
+    confirm: 'K7F3-QX9M',
     agent: 'claude-ci',
+    agentFingerprint: 'B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV',
     secret: 'Forgejo token',
     field: '',
     handle: 'forgejo',

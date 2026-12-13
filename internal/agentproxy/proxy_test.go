@@ -61,16 +61,26 @@ type asker struct {
 	err    error
 	block  chan struct{}
 	token  func(key []byte) []byte // the value for a request with an SSH key
+	// unstored: the request was never stored (no request returned, created not called)
+	unstored bool
+	codes    []string // the confirmation codes of the requests made
 }
 
-func (a *asker) ask(_ context.Context, p agent.Params, _ time.Duration) (*agent.Request, *agent.Decision, error) {
+func (a *asker) ask(_ context.Context, p agent.Params, _ time.Duration, created func(*agent.Request)) (*agent.Request,
+	*agent.Decision, error) {
 	if a.block != nil {
 		<-a.block
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.params = append(a.params, p)
-	r := &agent.Request{Handle: p.Handle, Host: p.Host, Mode: p.Mode, Window: p.Window, SSHKey: p.SSHKey}
+	if a.unstored {
+		return nil, nil, a.err
+	}
+	r := &agent.Request{Handle: p.Handle, Host: p.Host, Mode: p.Mode, Window: p.Window, Purpose: p.Purpose,
+		Created: uint64(len(a.params)), SSHKey: p.SSHKey} // Created: every request has its own code
+	a.codes = append(a.codes, r.ConfirmCode())
+	created(r)
 	if a.err != nil {
 		return r, nil, a.err
 	}

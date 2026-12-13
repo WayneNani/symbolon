@@ -128,9 +128,10 @@ func TestEndToEnd(t *testing.T) {
 	hc := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(pu)}, Timeout: 20 * time.Second}
 
 	type answer struct {
-		code int
-		body string
-		err  error
+		code    int
+		body    string
+		confirm string
+		err     error
 	}
 	res := make(chan answer, 1)
 	go func() {
@@ -143,13 +144,19 @@ func TestEndToEnd(t *testing.T) {
 		}
 		b, _ := io.ReadAll(r.Body)
 		_ = r.Body.Close()
-		res <- answer{code: r.StatusCode, body: string(b)}
+		res <- answer{code: r.StatusCode, body: string(b), confirm: r.Header.Get(agentproxy.ConfirmHeader)}
 	}()
 	var got answer
+	var shown string // the confirmation code the device shows (AG-27)
 	for decided := false; ; {
 		select {
 		case got = <-res:
 		case <-time.After(5 * time.Millisecond):
+			for _, v := range w.Views() {
+				if v.Err == nil {
+					shown = v.Request.ConfirmCode()
+				}
+			}
 			if !decided && w.DecideAll(true) == 1 {
 				decided = true
 			}
@@ -159,6 +166,12 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if got.err != nil || got.code != 200 || got.body != "hello token "+agentproxy.Placeholder("forgejo") {
 		t.Fatalf("answer: %+v", got)
+	}
+	// AG-27, PX-19: the code in the answer and in the log is the one the device showed; the start names the agent's
+	// fingerprint.
+	if shown == "" || got.confirm != "forgejo="+shown || !strings.Contains(logbuf.String(), `"confirm":"`+shown+`"`) ||
+		!strings.Contains(logbuf.String(), `"fingerprint":"`+a.Machine.Identity().Fingerprint()+`"`) {
+		t.Fatalf("confirm %q, shown %q, log %s", got.confirm, shown, logbuf.String())
 	}
 	// A host the proxy does not know: refused without asking.
 	r, err := hc.Get("http://example.org/")

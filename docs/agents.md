@@ -1,7 +1,7 @@
 # KI-Agenten: Zugangsdaten pro Nutzung freigeben (`symbolon agent`, `symbolon-proxy`)
 
-Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-26,
-PX-1…PX-18, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
+Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-27,
+PX-1…PX-19, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
 
 Ein Coding-Agent (Claude Code, ein MCP-Server, ein Skript in der CI) braucht ab und zu ein Token, etwa um ein Tag zu
 pushen oder eine Release-Seite anzulegen. Er soll es nie dauerhaft bekommen und am besten gar nicht sehen. Symbolon
@@ -57,6 +57,10 @@ Agent (Sandbox) ──http://api.example.org + Platzhalter──► symbolon-pro
 - Die Begründung, die der Agent mitschickt, ist **seine Behauptung**. Der Dialog zeigt sie in Anführungszeichen und
   als ungeprüft. Ein Agent unter Prompt-Injection schreibt dort, was ihm nützt. Entscheide nach Agent, Secret und
   Ziel.
+- **Der Bestätigungscode zeigt, welche Sitzung fragt, beweist aber nichts.** Laufen mehrere Sitzungen mit derselben
+  Agenten-Identität, sagen Name und Fingerabdruck nur, *welcher Agent* fragt. Der Code (unten) passt nur zu der
+  Anfrage, die die Sitzung vor dir angezeigt hat. Wer die Identität gestohlen hat und deine Ausgabe mitliest, kann
+  sich aber eine Anfrage mit demselben Code errechnen (spec/23 L3); dagegen hilft nur `symbolon agent revoke`.
 
 ## Einrichten
 
@@ -237,6 +241,31 @@ KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `sy
 entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`, Standard 2 Minuten). Danach nutzt er den
 Wert für dieses Handle und diesen Host bis zum Ende des Zeitfensters und vergisst ihn dann.
 
+### Bestätigungscode: welche Sitzung fragt?
+
+Der Dialog zeigt unter dem Namen des Agenten den **Fingerabdruck** seiner Identität (derselbe, den
+`symbolon machine init` ausgegeben und den du beim Registrieren abgetippt hast) und einen **Bestätigungscode** wie
+`K7F3-QX9M`. Dein Gerät rechnet ihn selbst aus der geprüften Anfrage aus (spec/23 AG-27), nicht aus etwas, das der
+Server schickt. Die Agentenseite rechnet ihn aus derselben Anfrage und zeigt ihn, sobald die Anfrage gespeichert ist:
+
+- `symbolon agent request` schreibt vor dem Warten auf stderr:
+
+  ```
+  Confirmation code: K7F3-QX9M (the approval dialog shows the same code for this request)
+  Agent fingerprint: B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV
+  Waiting for a decision on a device of the owner (symbolon agent list)...
+  ```
+
+  stdout bleibt der Wert allein.
+- `symbolon-proxy` protokolliert vor dem Warten eine Zeile `approval requested` mit Handle, Host und Code
+  (`journalctl -fu symbolon-proxy`); beim Start nennt er den Fingerabdruck. Der wartende HTTP-Client sieht den Code
+  erst mit der Antwort: im Header `X-Symbolon-Confirm: forgejo=K7F3-QX9M` (ein Eintrag pro Handle, auch bei 403 und
+  504) und beim SSH-Endpunkt im JSON (`"confirm"`).
+
+Stimmt der Code im Dialog nicht mit dem überein, was die Sitzung vor dir zeigt, hat eine andere Sitzung oder ein
+anderer Prozess mit derselben Identität gefragt: lehne ab. Zwei gleichzeitige Anfragen derselben Identität haben
+verschiedene Codes. Der Code ist nur eine Vergleichshilfe, kein Schutz gegen eine gestohlene Identität (siehe oben).
+
 ### SSH über den Proxy
 
 Mit `--ssh` bekommt der Proxy zusätzlich einen SSH-Agenten. Der Agent fragt über den Proxy (mit dem Proxy-Token aus
@@ -259,7 +288,7 @@ Im Agenten (der Name `ssh.symbolon.invalid` ist reserviert und verlässt den Pro
 ```
 curl -s -X POST 'http://ssh.symbolon.invalid/v1/ssh?handle=web&host=web-01.example.internal' \
   -H 'X-Symbolon-Purpose: Deployment v1.4'
-# {"expires":"2026-12-13T10:15:00Z","socket":"/run/symbolon-proxy/ssh/agent.sock"}
+# {"expires":"2026-12-13T10:15:00Z","socket":"/run/symbolon-proxy/ssh/agent.sock","confirm":"K7F3-QX9M"}
 SSH_AUTH_SOCK=/run/symbolon-proxy/ssh/agent.sock ssh deploy@web-01.example.internal
 ```
 
@@ -279,8 +308,8 @@ Für Werkzeuge ohne Proxy (der Eintrag braucht `+plain`):
 TOKEN=$(symbolon agent request --host api.forgejo.example.org --purpose "Release v1.4" forgejo)
 ```
 
-`symbolon agent request` läuft mit dem Datenverzeichnis der Agenten-Identität, wartet auf die Entscheidung und gibt
-den Wert aus. Der Dialog warnt in diesem Modus: „Klartext an den Agenten“.
+`symbolon agent request` läuft mit dem Datenverzeichnis der Agenten-Identität, nennt auf stderr Bestätigungscode und
+Fingerabdruck, wartet auf die Entscheidung und gibt den Wert aus. Der Dialog warnt in diesem Modus: „Klartext an den Agenten“.
 
 Für ein SSH-Secret (Eintrag mit `+plain`) schreibt `--ssh DIR` Schlüssel und Zertifikat statt einer Ausgabe:
 
@@ -321,7 +350,8 @@ CODE=$(symbolon agent request --host pypi.org --purpose "Release v1.4 hochladen"
 ## Was der Proxy protokolliert
 
 Eine JSON-Zeile pro Anfrage: Zeit, Methode, Host, Handles, Ergebnis (`forwarded`, `ssh`, `denied`, `refused`,
-`timeout`) und Status. Mit `--ssh` zusätzlich eine Zeile pro Zertifikat (Handle, Host, Fingerabdruck, Seriennummer,
+`timeout`) und Status. Eine Zeile `approval requested` pro Frage an dich mit Handle, Host und Bestätigungscode; beim
+Start der Fingerabdruck der Agenten-Identität. Mit `--ssh` zusätzlich eine Zeile pro Zertifikat (Handle, Host, Fingerabdruck, Seriennummer,
 Principals, Ende) und eine pro Signaturanfrage an einen geladenen Schlüssel (Fingerabdruck, Nutzer, Ziel-Host-Key,
 erlaubt oder nicht, Grund). Nie Pfad, Query, Header-Werte, Werte, Platzhalter, Zertifikat, Schlüssel oder das
 Proxy-Token.

@@ -15,7 +15,8 @@ should never hold them permanently, and where possible never hold them at all. T
 Rules are numbered AG-1… (approval) and PX-1… (proxy); allow rules restrict a secret to methods and paths (AG-16,
 PX-13); a broker can mint short-lived tokens (AG-17…AG-19) and SSH certificates for a key that never leaves the agent
 side (AG-20…AG-22, PX-14…PX-18); a secret can release TOTP one-time codes whose key never leaves the device
-(AG-23…AG-26). Models: M16 (`formal/m16-agent-approval.pv`, §8), M18 and M18b (§9).
+(AG-23…AG-26); a confirmation code lets the human match a dialog to the session that asked (AG-27, PX-19).
+Models: M16 (`formal/m16-agent-approval.pv`, §8), M18 and M18b (§9).
 Implementation: `core/agent` (formats, checks; strict package), `core/items` (the agent record, §2.2), `core/sync`
 (the device side), `core/machine` (the agent side's account log), `server` (`AgentService`, migration 00024),
 `cmd/symbolon` (`agent …`), `internal/agentproxy` and `cmd/symbolon-proxy`, `internal/vaultapp` and `ui/` (desktop
@@ -193,7 +194,10 @@ of this section.
   could otherwise rename the item or replace its value (for example with a token of an account the writer controls), and
   the dialog would show a title the owner never wrote as authenticated. After a co-writer changed the item, the owner
   saves it again (checking title and value) before the agent can use it.
-- AG-10 (what the human sees): the agent's name (the record's title, authenticated), the secret (the referenced
+- AG-10 (what the human sees): the agent's name (the record's title, authenticated) with the fingerprint of the bundle
+  the record pins (01 §11 of the record's `kid`: the text compared at the registration, AG-1, and printed by
+  `symbolon machine init` and symbolon-proxy's start on the agent's host), the request's confirmation code (AG-27)
+  with the request to compare it with the output of the agent the human watches, the secret (the referenced
   item's title and field, authenticated and written by the own account, AG-9; for `totp` "one-time code (TOTP) from
   <title>" and that the TOTP key stays on the device, AG-23), the destination host, the mode ("injected by symbolon-proxy" or "plaintext
   to the agent process"), the allowed requests (the secret's rules, AG-16, or "every request to the destination";
@@ -207,6 +211,29 @@ of this section.
   release another (another allowed secret, `plain` mode, the longest window). The hash binds the account, the
   agent's machine id, the request id and every parameter (§3). The desktop dialog is keyed by the hash, so a
   request swapped while the dialog is open is shown as a new dialog (approval armed anew).
+- AG-27 (confirmation code): `confirm_code = Base32(H(LABEL("agent-confirm-code") ‖ request_hash)[0:5])`, the 40
+  bits as 8 Crockford Base32 symbols (the alphabet of 01 §10) in two groups of 4 joined by `-`, for example
+  `K7F3-QX9M` (`agent.ConfirmCode`). The agent side computes it over the request it sealed, once
+  `CreateAgentRequest` succeeded and before it waits: `symbolon agent request` prints it on stderr with the agent's
+  fingerprint (stdout stays the value only, AG-15), symbolon-proxy logs it and names it in its answers (PX-19). The
+  device computes it from the request it opened and checked (AG-9), never from anything the server lists, and shows
+  it in the dialog (AG-10, CLI `agent list`/`approve`/`deny` and desktop). The server cannot compute it before the
+  decision (it knows neither the request nor its hash; `request_hash` appears in the clear ctx of the decision
+  envelope only, ctx_dec), and the code would not help it anyway: it cannot make requests and shows nothing to the
+  human. Why: one agent identity often serves several sessions (terminals running the
+  CLI, agent processes behind one proxy), and name and fingerprint say which identity asks, not which session. With
+  the code the human tells the request they expect from one they did not trigger (another session, another process
+  that can use the identity, a request swapped in under the shown id) and denies the latter. Construction:
+  `request_hash` binds the account, the agent, the request id and every parameter (§3), so equal codes mean the same
+  request up to 2^-40 (among the at most 32 open requests of an account, AG-8, two share a code with probability
+  below 2^-30); the label separates the code from every other use of the hash (01 §13); 8 symbols are what a human
+  compares at a glance for every request (the 28 symbols of a fingerprint are for the one-time comparison of an
+  identity). The code is a **comparison aid, not an authenticator**: no decision of the device or the agent depends
+  on it, AGG1–AGG3 rest on the signatures and on `request_hash` (AG-10), and M16 (§8) does not model it. Whoever
+  holds the agent identity (L3) makes requests of its own; one that also sees the code the human compares with (it
+  reads the proxy's log or the session's terminal) can make a request with the same code with about 2^40 hash
+  evaluations within the request's ten minutes, which dedicated hardware can do, and one that controls the output
+  the human watches shows any code it likes. Against a stolen identity only revocation helps (AG-5).
 - AG-11 (decision):
 
 ```
@@ -336,13 +363,15 @@ envelope_grant = SC(identity of the current epoch → the broker bundle with the
 |---|---|---|
 | `symbolon machine init …` | agent host or proxy host | creates the agent identity (AG-1) and waits for the registration |
 | `symbolon agent register --vault V --secret H=ITEM[#FIELD\|#totp]@HOST[,HOST…][+plain][/WINDOW] … [--allow H=METHOD[,METHOD…]:PATH …] [--broker H=MACHINE:ROLE …] [--broker-ssh H=MACHINE:ROLE …] [--name N] [--expires D] [MACHINE]` | human | fingerprint comparison, `RegisterMachine`, writes or replaces the record in vault V; a value shorter than 16 bytes is refused without `+plain` and noted with it (PX-12); `--allow` adds allow rules to a secret (AG-16; methods are uppercased); `--broker` makes a secret a broker token (AG-17): its `--secret` names no item (`H=@HOST…`), MACHINE is an id prefix of a machine this device compared; `--broker-ssh` likewise for an SSH certificate (AG-20, sets `ssh`; no `--allow`); `#totp` releases one-time codes of the item's TOTP configuration (AG-23; needs `+plain`, no `--allow`, no `--broker`) |
-| `symbolon agent list` | human | open requests, checked (AG-9); refused ones with the reason |
-| `symbolon agent approve ID` / `deny ID` | human | shows AG-10, asks (approve needs a typed "yes" unless `--yes`), decides (AG-11) |
+| `symbolon agent list` | human | open requests, checked (AG-9), with the agent's fingerprint and the confirmation code (AG-10, AG-27); refused ones with the reason |
+| `symbolon agent approve ID` / `deny ID` | human | shows AG-10 (with fingerprint and confirmation code), asks (approve needs a typed "yes" unless `--yes`), decides (AG-11) |
 | `symbolon agent revoke NAME` | human | trashes the record and revokes the machine |
-| `symbolon agent request HANDLE --host HOST [--purpose P] [--window 5m] [--timeout 2m] [--broker URL [--broker-ca F]] [--ssh DIR]` | agent host | plain mode (AG-15): prints the value (for a broker secret the short-lived token, AG-19; for a TOTP secret the code, AG-26); with `--ssh` writes key and certificate of an SSH broker role (AG-22) |
+| `symbolon agent request HANDLE --host HOST [--purpose P] [--window 5m] [--timeout 2m] [--broker URL [--broker-ca F]] [--ssh DIR]` | agent host | names the confirmation code and the agent's fingerprint on stderr once the request is stored, before the wait (AG-27); plain mode (AG-15): prints the value (for a broker secret the short-lived token, AG-19; for a TOTP secret the code, AG-26); with `--ssh` writes key and certificate of an SSH broker role (AG-22) |
 
 The desktop app lists open requests on every sync while unlocked and shows one dialog at a time (AG-10) with
-"Approve" and "Deny"; nothing is preselected and Escape closes the dialog without deciding. The Android app is
+"Approve" and "Deny"; nothing is preselected and Escape closes the dialog without deciding. The dialog shows the
+agent's fingerprint under its name and the confirmation code (AG-27) with the note to compare it with the agent's
+output ("Bestätigungscode … vergleiche ihn mit der Ausgabe des Agenten"). The Android app is
 specified to do the same after a ping (17 NT-12: the ping only starts a sync, the sync finds the request);
 it is not implemented yet (OI-243).
 
@@ -412,7 +441,9 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
   error page) and see whether the proxy replaced it, that is whether the text equals the value. PX-12 keeps that
   oracle useless.
 - PX-9 (logs): one line per request with time, method, host, handles, outcome (`forwarded`, `denied`, `refused`,
-  `timeout`) and status; never the path, query, header values, values, placeholders or the token.
+  `timeout`) and status; one line per approval request with handle, host and confirmation code (PX-19); at the start
+  the agent's machine id prefix and fingerprint; never the path, query, header values, values, placeholders or the
+  token.
 - PX-10 (limits): request headers ≤ 64 KiB, at most 16 placeholders per request, request timeout 15 minutes (the
   approval wait included), at most 64 concurrent connections.
 - PX-11 (process): the proxy runs under another user than the agent, outside the agent's sandbox, so that the agent
@@ -438,7 +469,8 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
   key, asks (AG-7, AG-20; mode `proxy`, `--window`, the purpose from `X-Symbolon-Purpose` or `--purpose`), redeems
   the grant (AG-19), checks the token (AG-21) and loads the certificate (PX-16) before it answers; concurrent
   requests share one approval. The answer is 200 with `{"expires": "<end of the window, RFC 3339>", "socket":
-  "<--ssh-socket>"}` (`Cache-Control: no-store`); a denial is 403, no decision 504, any other failure 502.
+  "<--ssh-socket>", "confirm": "<code>"}` (`Cache-Control: no-store`, the code of PX-19); a denial is 403, no
+  decision 504 (both with the code, PX-19), any other failure 502.
 - PX-16 (SSH agent): the proxy serves a `core/sshagent` agent (spec/09: read-only protocol, no add, remove or
   lock) with the certificates of its open SSH grants as identities (09 SA-26). Each has the policy: no
   confirmation (the human approved the request), no forwarding (SA-13), no SSHSIG namespace (signatures refused),
@@ -456,6 +488,20 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
   handle, host, the key's fingerprint, serial, principals, `valid_before` and the window's end; one line per sign
   request for a loaded key with its fingerprint, user, destination fingerprint, outcome and reason; never the
   certificate, the key or the token.
+- PX-19 (confirmation code): when the proxy creates a request (PX-5, PX-15) it logs `approval requested` with
+  handle, host and the request's confirmation code (AG-27) before it waits; whoever approves compares the dialog
+  with that line (`journalctl -fu symbolon-proxy`). An answer that rests on an approval carries `X-Symbolon-Confirm:
+  <handle>=<code>`, one header line per handle in handle order, with the code of the request whose approval it used
+  (within an open window the request that opened it): forwarded responses, the 403 of a request outside the rules
+  (PX-13), the 403 of a denial or of a refused TOTP approval (AG-26) and the 504 of no decision. Answers before a
+  request was stored and other failures (502) carry none. The proxy drops a header of that name from upstream
+  responses. The SSH endpoint (PX-15) adds `"confirm": "<code>"` to its 200 answer and answers a denial (403) and no
+  decision (504) as JSON `{"error": "<text>", "confirm": "<code>"}` (`Cache-Control: no-store`). The proxy sends no
+  interim (1xx) answer to bring the code to the agent process before the decision: HTTP clients do not pass those on
+  reliably, so the comparison before deciding uses the log; the header tells the agent process (and whoever reads
+  its output) afterwards which request an answer rests on. No new endpoint. The code is not request content in the
+  sense of AGG5: it is 40 bits of a hash over a request with a random 128-bit id, and the same line names handle
+  and host anyway.
 - PX-12 (no guessable values, OI-244): a value released in mode `proxy` is at least 16 bytes long
   (`agent.MinProxyValue`). The device refuses a proxy request for a shorter value before the human is asked (AG-9),
   the agent identity refuses an approval of one (AG-12), and `agent register` refuses a secret without `+plain`
@@ -494,6 +540,7 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 | Another local user uses the SSH agent socket | PX-18 (09 SA-10, SA-27): peer UID check, only the proxy's user and the listed UIDs |
 | The agent (process or identity) wants the TOTP key of a secret, to make codes without asking | the device releases a code computed at the approval, never the configuration (AG-24); tested on the decision payloads and the envelopes the server stores (`TestRule_AG_TOTPKeyStaysOnDevice`) |
 | The agent asks for a TOTP code through the proxy, or a device signs a code for a proxy request | refused on the device before the human is asked (AG-23) and by the agent identity (AG-25); a code is too short for the proxy's redaction (PX-12) |
+| Another session or process that uses the same agent identity asks at the same time as the one the human expects, and the human approves the wrong dialog (or a request they did not trigger at all) | the dialog shows the agent's fingerprint and the confirmation code of the checked request (AG-10, AG-27); the agent side shows the same code for its own request (CLI stderr, proxy log and `X-Symbolon-Confirm`, PX-19); a request swapped in under the shown id has another code (`TestRule_AG_ConfirmCodeMatches`). A comparison aid only: no help against a holder of the identity that sees the code the human compares with and grinds 40 bits, or that controls that output (L3) |
 | A code released near the end of its period ends before it reaches the agent | the next period's code once fewer than 10 seconds are left (AG-24) |
 | An SSH certificate outlives the approval | valid before = now + min(ttl, the rest of the window) (22 BR-42); the proxy drops the key at the window's end (PX-17); open sessions: L8 |
 
@@ -540,7 +587,11 @@ Limits:
   approval. Keep TOTP secrets for agents that must log in, and prefer a service's API tokens (with a broker, AG-17)
   where there are any.
 - **L3** (whoever holds the agent identity): the proxy's data directory is the agent's capability. A sandbox that
-  can read it can ask in the agent's name and read approved values (as in plain mode).
+  can read it can ask in the agent's name and read approved values (as in plain mode). The confirmation code
+  (AG-27) lets the human notice a request that no session they watch made, but it authenticates nothing: a holder
+  of the identity can make a request whose code matches one it has seen (about 2^40 hash evaluations), and while the
+  human expects no request at all, a matching code is not even needed to be approved by mistake. Revoke a leaked
+  identity (AG-5).
 - **L4** (human): a human who approves everything gives the agent everything the record allows. The record bounds it
   (secrets, hosts, window, expiry).
 - **L5** (metadata): the server learns which machine asked, when, how often, and whether and when a device decided.
@@ -576,6 +627,11 @@ what the device puts there (a field value, or a code it computes from a key that
 can receive it (Q3) or for which request (Q1, Q5). That the key itself is never sent is a property of the device's
 computation (AG-24), tested in Go (`core/agent`, `core/sync`, `TestRule_AG_TOTPKeyStaysOnDevice`); that a code can be
 used more than once within its period is limit L9, outside the model like the window (AG-13).
+
+The confirmation code (AG-27, PX-19) is outside M16 as well: it is a display aid for the human, computed from
+`request_hash` on both sides, and no event of the model depends on it. Q1–Q6 hold whether or not the human compares
+it; what it adds (telling concurrent sessions of one identity apart) is about the human's choice, which M16 leaves
+to the attacker-chosen requests the human approves (Q4, Q5).
 
 ## 9. Formal model M18
 

@@ -19,10 +19,11 @@ function renderDialog(fields: Partial<AgentApproval> = {}) {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
   const onAnswer = vi.fn();
+  const onClose = vi.fn();
   render(
-    <AgentApprovalDialog request={{ ...request, ...fields }} onAnswer={onAnswer} />,
+    <AgentApprovalDialog request={{ ...request, ...fields }} onAnswer={onAnswer} onClose={onClose} />,
   );
-  return { user, onAnswer };
+  return { user, onAnswer, onClose };
 }
 
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
@@ -114,12 +115,14 @@ describe('AgentApprovalDialog', () => {
     await expectAccessible();
   });
 
-  it('denies with the button and with Escape', async () => {
-    const { user, onAnswer } = renderDialog();
+  it('denies with the button; Escape closes without deciding', async () => {
+    const { user, onAnswer, onClose } = renderDialog();
     await user.click(button('Ablehnen'));
     expect(onAnswer).toHaveBeenLastCalledWith('deny');
+    expect(onClose).not.toHaveBeenCalled();
     await user.keyboard('{Escape}');
-    expect(onAnswer).toHaveBeenCalledTimes(2);
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -141,6 +144,34 @@ async function shown(): Promise<HTMLElement> {
 }
 
 describe('AgentApprovalHost', () => {
+  it('keeps a request closed with Escape undecided and hidden, shows the next one and a swapped one anew', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    const second = { ...request, id: 'b'.repeat(32), hash: 'b'.repeat(64), agent: 'second-agent' };
+    const agents = new FakeAgents([request, second], () => false);
+    renderHost(agents);
+    expect((await shown()).textContent).toContain('claude-ci');
+    await user.keyboard('{Escape}');
+    expect((await shown()).textContent).toContain('second-agent');
+    expect(agents.answers).toEqual([]);
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    // Still listed, still closed: a poll shows nothing.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AGENT_POLL_MS);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Another request under the first one's id (another hash) is a new question.
+    agents.replace({ ...request, hash: 'c'.repeat(64), agent: 'swapped' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AGENT_POLL_MS);
+    });
+    expect((await shown()).textContent).toContain('swapped');
+    expect(agents.answers).toEqual([]);
+  });
+
   it('polls, shows the oldest request, passes the answer and moves on', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
@@ -187,7 +218,7 @@ describe('AgentApprovalHost', () => {
 
   it('shows nothing while the backend refuses (locked)', async () => {
     const agents = new FakeAgents([request], () => true);
-    const spy = vi.spyOn(agents, 'getRequest');
+    const spy = vi.spyOn(agents, 'getRequests');
     renderHost(agents);
     await waitFor(() => {
       expect(spy).toHaveBeenCalled();
@@ -201,7 +232,7 @@ describe('AgentApprovalHost', () => {
   it('stops polling when unmounted', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     const agents = new FakeAgents([], () => false);
-    const spy = vi.spyOn(agents, 'getRequest');
+    const spy = vi.spyOn(agents, 'getRequests');
     const { unmount } = render(
       <AgentApprovalHost agents={agents} />,
     );
@@ -213,17 +244,17 @@ describe('AgentApprovalHost', () => {
   });
 
   it('drops a late answer of the backend after unmounting', async () => {
-    let resolve: (v: AgentApproval | null) => void = () => undefined;
+    let resolve: (v: AgentApproval[]) => void = () => undefined;
     let reject: (e: unknown) => void = () => undefined;
-    const agents = { getRequest: vi.fn(), answer: vi.fn() };
-    agents.getRequest
-      .mockReturnValueOnce(new Promise<AgentApproval | null>((r) => (resolve = r)))
-      .mockReturnValueOnce(new Promise<AgentApproval | null>((_, j) => (reject = j)));
+    const agents = { getRequests: vi.fn(), answer: vi.fn() };
+    agents.getRequests
+      .mockReturnValueOnce(new Promise<AgentApproval[]>((r) => (resolve = r)))
+      .mockReturnValueOnce(new Promise<AgentApproval[]>((_, j) => (reject = j)));
     const first = render(
       <AgentApprovalHost agents={agents} />,
     );
     first.unmount();
-    resolve(request);
+    resolve([request]);
     const second = render(
       <AgentApprovalHost agents={agents} />,
     );

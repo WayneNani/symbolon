@@ -69,19 +69,9 @@ func (s *session) agentVaults() []logs.ID {
 	return out
 }
 
-// agentRequest returns the oldest open request that passed the checks and that this app did not decide yet, nil if
-// there is none.
-func (a *App) agentRequest(ctx context.Context) (*AgentApproval, error) {
-	vs, err := a.agentRequests(ctx)
-	if len(vs) == 0 { // also on an error: agentRequests then returns none
-		return nil, err
-	}
-	return &vs[0], nil
-}
-
 // agentRequests returns the open requests that passed the checks and that this app did not decide yet, in the
-// server's order (oldest first); none is an empty list. The desktop dialog shows the first, the mobile app lists
-// them (Mobile.AgentRequests).
+// server's order (oldest first); none is an empty list. The desktop dialog shows the first one the user did not
+// close (GetAgentRequests), the mobile app lists them (Mobile.AgentRequests).
 func (a *App) agentRequests(ctx context.Context) ([]AgentApproval, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -48,11 +48,11 @@ export class FakeAgents implements AgentBackend {
     this.queue[index] = request;
   }
 
-  getRequest(): Promise<AgentApproval | null> {
+  getRequests(): Promise<AgentApproval[]> {
     if (this.locked()) {
       return Promise.reject(new BackendError('locked'));
     }
-    return Promise.resolve(this.queue[0] ?? null);
+    return Promise.resolve([...this.queue]);
   }
 
   answer(id: string, hash: string, decision: AgentDecision): Promise<void> {

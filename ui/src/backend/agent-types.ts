@@ -71,8 +71,8 @@ export interface AgentApproval {
 }
 
 export interface AgentBackend {
-  /** The oldest open request, null if there is none (and while locked). Polled by the UI. */
-  getRequest(): Promise<AgentApproval | null>;
+  /** The open requests that passed the device's checks, oldest first; empty if there is none. Polled by the UI. */
+  getRequests(): Promise<AgentApproval[]>;
   /** Decides the request shown: its id and hash (spec/23 AG-10, AG-11). */
   answer(id: string, hash: string, decision: AgentDecision): Promise<void>;
 }

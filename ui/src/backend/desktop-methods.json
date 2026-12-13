@@ -35,7 +35,7 @@
   "FinishRecovery",
   "GeneratePassword",
   "GetAccount",
-  "GetAgentRequest",
+  "GetAgentRequests",
   "GetAlerts",
   "GetAppInfo",
   "GetAutoType",

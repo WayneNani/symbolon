@@ -240,7 +240,8 @@ Bei der ersten Anfrage mit einem Platzhalter erscheint auf deinem Desktop der Di
 KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `symbolon agent approve <id>`, oder in
 der Android-App, siehe unten). Bis du entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`,
 Standard 2 Minuten). Danach nutzt er den Wert für dieses Handle und diesen Host bis zum Ende des Zeitfensters und
-vergisst ihn dann.
+vergisst ihn dann. Escape (oder ein Klick neben den Dialog) schließt ihn, ohne zu entscheiden: Die Anfrage bleibt
+offen, bis sie abläuft, und erscheint erst nach dem nächsten Entsperren wieder; zum Ablehnen gibt es „Ablehnen“.
 
 ### Auf dem Handy entscheiden (Android)
 

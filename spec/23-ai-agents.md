@@ -369,7 +369,8 @@ envelope_grant = SC(identity of the current epoch → the broker bundle with the
 | `symbolon agent request HANDLE --host HOST [--purpose P] [--window 5m] [--timeout 2m] [--broker URL [--broker-ca F]] [--ssh DIR]` | agent host | names the confirmation code and the agent's fingerprint on stderr once the request is stored, before the wait (AG-27); plain mode (AG-15): prints the value (for a broker secret the short-lived token, AG-19; for a TOTP secret the code, AG-26); with `--ssh` writes key and certificate of an SSH broker role (AG-22) |
 
 The desktop app lists open requests on every sync while unlocked and shows one dialog at a time (AG-10) with
-"Approve" and "Deny"; nothing is preselected and Escape closes the dialog without deciding. The dialog shows the
+"Approve" and "Deny"; nothing is preselected and Escape (or a click outside) closes the dialog without deciding: the
+request stays open and that request (its `request_hash`) is not shown again until the next unlock, the next one is. The dialog shows the
 agent's fingerprint under its name and the confirmation code (AG-27) with the note to compare it with the agent's
 output ("Bestätigungscode … vergleiche ihn mit der Ausgabe des Agenten").
 

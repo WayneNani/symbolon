@@ -97,6 +97,9 @@ func TestConfirmFailures(t *testing.T) { // PX-19: denial, TOTP and timeout name
 		if strings.Contains(f.logs.String(), "approval requested") == tc.unstored {
 			t.Errorf("%s: log %s", name, f.logs)
 		}
+		if len(f.p.grants) != 0 {
+			t.Errorf("%s: a failed approval left a grant", name)
+		}
 	}
 }
 
@@ -117,10 +120,11 @@ func TestSSHConfirm(t *testing.T) { // PX-19: the SSH endpoint's JSON names the 
 		status   int
 		json     bool
 	}{
-		"denied":   {agent.ErrDenied, false, 403, true},
-		"timeout":  {agentclient.ErrTimeout, false, 504, true},
-		"forged":   {errors.New("broken token"), false, 502, false},
-		"unstored": {agentclient.ErrTimeout, true, 504, false},
+		"denied":                  {agent.ErrDenied, false, 403, true},
+		"timeout":                 {agentclient.ErrTimeout, false, 504, true},
+		"forged":                  {errors.New("broken token"), false, 502, false},
+		"unstored":                {agentclient.ErrTimeout, true, 504, false},
+		"unstored, other failure": {errors.New("owner log unreachable"), true, 502, false},
 	} {
 		f, _ := newSSHFixture(t)
 		f.ask.err, f.ask.unstored = tc.err, tc.unstored

@@ -242,11 +242,17 @@ func TestAgentUsage(t *testing.T) {
 	// The agent side without a machine identity, and with invalid parameters.
 	m := w.cli()
 	m.fail("", "", "agent", "request", "--host", "a.org", "h")
-	_, _, mc := agentSetup(t, "forgejo=forgejo token@api.example.org")
+	wc, _, mc := agentSetup(t, "forgejo=forgejo token@api.example.org")
 	if r := mc.fail("invalid handle", "", "agent", "request", "--host", "a.org", "Bad"); strings.Contains(r.err,
 		"Confirmation code") || strings.Contains(r.err, "Waiting") {
 		t.Errorf("a request never stored is announced: %q", r.err)
 	}
+	wc.down = true
+	if r := mc.fail("connection refused", "", "agent", "request", "--host", "api.example.org", "forgejo"); strings.Contains(
+		r.err, "Confirmation code") {
+		t.Errorf("unreachable server: %q", r.err)
+	}
+	wc.down = false
 	mc.fail("invalid handle", "", "agent", "request", "--host", "a.org", "--window", "2h", "forgejo")
 	mc.fail("flag provided", "", "agent", "request", "--nope")
 }

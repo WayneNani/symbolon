@@ -909,6 +909,15 @@ monatlich.
 - Zusätzlich exportieren die Nutzer ihre Tresore verschlüsselt auf Offline-Datenträger (Recovery-Kit, konzept §13);
   das ersetzt kein Server-Backup und umgekehrt.
 
+## Replikation auf einen zweiten Host (nicht unterstützt)
+
+Symbolon liefert keine Hochverfügbarkeit mit. Ein **nicht unterstütztes Beispiel** für synchrone
+Streaming-Replikation auf einen Hot Standby mit manuellem Failover liegt in
+[`server/contrib/postgres-replication/`](../server/contrib/postgres-replication/README.md): ein Ausgangspunkt zum
+Selbstbauen, nicht Teil der Releases, ohne Kompatibilitätszusage und nicht von den Sicherheitsprüfungen erfasst; vor
+dem Einsatz selbst prüfen und testen. Für produktive Hochverfügbarkeit etablierte Werkzeuge nehmen (Patroni mit
+`synchronous_mode`, CloudNativePG auf Kubernetes). Replikation ersetzt in keinem Fall das Backup (oben).
+
 ## Konten löschen und Aufbewahrung des Audits (spec 05 §15)
 
 - **Löschung durch das Konto selbst:** `symbolon account delete` (signierte Anfrage eines Geräts, AD-1). Der

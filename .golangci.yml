@@ -128,10 +128,11 @@ linters:
             - pkg: connectrpc.com/connect
               desc: "Connect transport only in core/client and server/"
         db-only-in-store:
-          files: ["**/server/**", "!**/server/internal/store/**", "!**/server/internal/testdb/**"]
+          files: ["**/server/**", "!**/server/internal/store/**", "!**/server/internal/testdb/**",
+            "!**/server/contrib/postgres-replication/**"]
           deny:
             - pkg: github.com/jackc/pgx/v5
-              desc: "database access only through server/internal/store"
+              desc: "database access only through server/internal/store (contrib/postgres-replication: own role, no app data)"
             - pkg: github.com/pressly/goose/v3
               desc: "migrations only through server/internal/store"
         no-weak-rand:

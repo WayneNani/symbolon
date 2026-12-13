@@ -1,0 +1,20 @@
+# Network for streaming replication to a second host (server/contrib/postgres-replication/README.md; unsupported
+# example, review and adapt it before use). Only symbolon-db joins it (symbolon-db.container.d/50-replication.conf). Unlike the network symbolon it is
+# not internal, but it has no default route: the database reaches nothing but this bridge and the one route below,
+# to the other node. Podman masquerades that connection to this host's LAN address, which pg_hba.conf on the other
+# node allows for the role replicator. Inbound, PublishPort= in the drop-in forwards 5432 on this host's LAN address
+# to the database; the host firewall lets only the other node in (nftables example in the README).
+#
+# Both nodes carry the same files, so primary and standby can swap roles. Replace 192.0.2.20 with the LAN address
+# of the OTHER node. Rootful Podman: /etc/containers/systemd/. The subnet is an example; pick one that is free.
+
+[Unit]
+Description=Symbolon replication network (route to the other node only)
+
+[Network]
+NetworkName=symbolon-repl
+Subnet=10.89.253.0/29
+Gateway=10.89.253.1
+IPv6=false
+Options=no_default_route=true
+PodmanArgs=--route=192.0.2.20/32,10.89.253.1

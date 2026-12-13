@@ -204,3 +204,53 @@ func FuzzParseProxmoxList(f *testing.F) {
 		}
 	})
 }
+
+func FuzzParseCloudflareToken(f *testing.F) {
+	end := time.Unix(1765533660, 0).UTC()
+	name := "symbolon-broker-0123456789abcdef-1765533660"
+	for _, s := range []string{
+		`{"success":true,"result":{"id":"` + strings.Repeat("ab", 16) + `","name":"` + name +
+			`","expires_on":"2025-12-12T10:01:00Z","value":"` + strings.Repeat("Tk_", 14) + `"}}`,
+		`{"success":true,"result":{"id":"x"}}`, `{"success":false}`, `{"success":true,"result":null}`, `[]`, ``,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		v, id, err := parseCloudflareToken(b, name, end)
+		if err != nil {
+			if !errors.Is(err, ErrResponse) {
+				t.Fatalf("error %v", err)
+			}
+			return
+		}
+		if !b64token(v) || !CloudflareID(id) {
+			t.Fatalf("value %q id %q", v, id)
+		}
+	})
+}
+
+func FuzzParseCloudflareList(f *testing.F) {
+	for _, s := range []string{
+		`{"success":true,"result":[]}`, `{"success":true,"result":[{"id":"` + strings.Repeat("ab", 16) + `","name":"x"}]}`,
+		`{"success":true,"result":[{}]}`, `{"success":true,"result":{}}`, `{"success":false}`, `[]`, ``,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		list, err := parseCloudflareList(b)
+		if err != nil {
+			if !errors.Is(err, ErrResponse) {
+				t.Fatalf("error %v", err)
+			}
+			return
+		}
+		if len(list) > cloudflarePage {
+			t.Fatalf("%d entries", len(list))
+		}
+		for _, e := range list {
+			if !CloudflareID(e.id) {
+				t.Fatalf("id %q", e.id)
+			}
+		}
+	})
+}

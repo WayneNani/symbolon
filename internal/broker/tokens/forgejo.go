@@ -16,7 +16,7 @@ import (
 
 // Limits of the Forgejo adapter.
 const (
-	// brokerPrefix starts the name of every token the broker creates at Forgejo.
+	// brokerPrefix starts the name of every token the broker creates at Forgejo and Cloudflare.
 	brokerPrefix = "symbolon-broker-"
 	// forgejoPage is the page size of the token listing.
 	forgejoPage = 50

@@ -347,10 +347,12 @@ func allIn(s, alphabet string) bool {
 
 // Alphabets of configuration values.
 const (
-	lowerHex       = "0123456789abcdef"
-	anyHex         = "0123456789abcdefABCDEF"
-	letters        = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-	digits         = "0123456789"
+	lowerHex = "0123456789abcdef"
+	anyHex   = "0123456789abcdefABCDEF"
+	letters  = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+	digits   = "0123456789"
+	// b64token is the token68 alphabet of a bearer token (RFC 6750 §2.1) without the trailing '='.
+	b64tokenAB     = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~+/"
 	forgejoScopeAB = "abcdefghijklmnopqrstuvwxyz:-"
 	permissionAB   = "abcdefghijklmnopqrstuvwxyz_"
 	repositoryAB   = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"

@@ -93,6 +93,9 @@ func (b *Broker) Agent(ctx context.Context, red *agent.Redemption, rec *Record) 
 	if role == nil {
 		return nil, fmt.Errorf("%w: unknown agent role", ErrForbidden)
 	}
+	if err := grantFits(role, g); err != nil {
+		return nil, err
+	}
 	if !b.Rates.Allow(agentRateKey(role.Name), role.MaxPerHour, now) {
 		return nil, ErrRateLimited
 	}
@@ -101,14 +104,14 @@ func (b *Broker) Agent(ctx context.Context, red *agent.Redemption, rec *Record) 
 		return nil, err
 	}
 	ttl := min(role.TTL, until.Sub(now))
-	issued, err := b.mint(ctx, role, ttl, now)
+	issued, err := b.mint(ctx, role, g, ttl, now, rec)
 	if err != nil {
 		return nil, err
 	}
 	end := min(issued.Expires.Unix(), now.Add(ttl).Unix())
 	rec.TokenRef, rec.Expires = issued.Ref, time.Unix(end, 0).UTC().Format(time.RFC3339)
 	// SealToken refuses only a value outside 1…MaxToken bytes, which every adapter rules out (Forgejo 40, GitHub at
-	// most 255, OAuth 2.0 at most 8192 bytes).
+	// most 255, OAuth 2.0 and ssh at most 8192 bytes).
 	env, _ := agent.SealToken(keys, bundle, g, issued.Value, uint64(end)) //nolint:gosec // G115: end lies after now
 	return &agent.Redeemed{V: agent.Version, Bundle: keys.Bundle().Bytes(), Token: env}, nil
 }
@@ -124,9 +127,33 @@ func agentRateKey(name string) string { return "agent/" + name }
 // unixTime returns the Unix seconds of t (the broker's clock lies after 1970).
 func unixTime(t time.Time) uint64 { return uint64(t.Unix()) } //nolint:gosec // G115: clock seconds
 
-// mint resolves the role's credentials, builds its adapter and mints one token (BR-42). An adapter failure is
-// ErrUpstream with the adapter's reason, which never holds a credential, a token or a response body.
-func (b *Broker) mint(ctx context.Context, role *AgentRole, ttl time.Duration, now time.Time) (tokens.Issued, error) {
+// grantFits checks that a grant fits the kind of its agent role (BR-42): an SSH key exactly for a role of kind ssh
+// (ErrRequest otherwise: the human approved a certificate for a role that mints tokens, or the reverse, after the
+// policy changed), and for ssh the grant's host among the role's hosts (ErrForbidden).
+func grantFits(role *AgentRole, g *agent.Grant) error {
+	if role.SSH == nil {
+		if len(g.SSHKey) != 0 {
+			return fmt.Errorf("%w: the grant carries an ssh key, the agent role issues no certificate", ErrRequest)
+		}
+		return nil
+	}
+	if len(g.SSHKey) == 0 {
+		return fmt.Errorf("%w: the agent role issues a certificate, the grant carries no ssh key", ErrRequest)
+	}
+	if role.SSH.Hosts[g.Host] == nil {
+		return fmt.Errorf("%w: the host is not one of the agent role", ErrForbidden)
+	}
+	return nil
+}
+
+// mint resolves the role's credentials, builds its adapter and mints one token (BR-42); for a role of kind ssh it
+// certifies the grant's key (sshToken). An adapter failure is ErrUpstream with the adapter's reason, which never holds
+// a credential, a token or a response body.
+func (b *Broker) mint(ctx context.Context, role *AgentRole, g *agent.Grant, ttl time.Duration, now time.Time,
+	rec *Record) (tokens.Issued, error) {
+	if role.SSH != nil {
+		return b.sshToken(ctx, role, g, ttl, now, rec)
+	}
 	m, c, err := b.adapter(ctx, role)
 	if err != nil {
 		return tokens.Issued{}, err
@@ -137,6 +164,26 @@ func (b *Broker) mint(ctx context.Context, role *AgentRole, ttl time.Duration, n
 		return tokens.Issued{}, fmt.Errorf("%w: agent role %s: %w", ErrUpstream, role.Name, err)
 	}
 	return issued, nil
+}
+
+// sshToken certifies the grant's key for a role of kind ssh (BR-42): a user certificate with the key id
+// symbolon-broker:agent:<request id in hex>:<role>, the role's principals and options, valid until now + ttl, and the
+// host keys of the grant's host; the value is the canonical CBOR of an agent.SSHToken of at most agent.MaxToken bytes
+// (larger is ErrUpstream: the role's principals, options and host keys are too many for one token).
+func (b *Broker) sshToken(ctx context.Context, role *AgentRole, g *agent.Grant, ttl time.Duration, now time.Time,
+	rec *Record) (tokens.Issued, error) {
+	keyID := "symbolon-broker:agent:" + hex.EncodeToString(g.Request[:]) + ":" + role.Name
+	line, spec, err := b.signCert(ctx, &role.SSH.SSHSpec, g.SSHKey, keyID, ttl, now, rec)
+	if err != nil {
+		return tokens.Issued{}, err
+	}
+	info, _ := crypto.ParseSSHCertificate(line) // a certificate the broker signed with an allowed CA parses
+	value := (&agent.SSHToken{V: agent.Version, Cert: info.Blob, Hosts: role.SSH.Hosts[g.Host]}).Encode()
+	if len(value) > agent.MaxToken {
+		return tokens.Issued{}, errUpstream("agent role %s: the certificate and the host keys exceed %d bytes",
+			role.Name, agent.MaxToken)
+	}
+	return tokens.Issued{Value: value, Expires: time.Unix(int64(spec.ValidBefore), 0), Ref: keyID}, nil //nolint:gosec // G115: clock seconds
 }
 
 // adapter builds the adapter of a role with its credentials and HTTP client.

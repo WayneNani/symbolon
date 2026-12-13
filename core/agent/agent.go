@@ -45,6 +45,9 @@ const (
 	ErrDenied Error = "agent: the request was denied"
 	// ErrShortValue reports a value shorter than MinProxyValue for a request in mode proxy (AG-9, AG-12, PX-12).
 	ErrShortValue Error = "agent: the value is too short for symbolon-proxy"
+	// ErrSSHKey reports a request whose SSH key does not fit the secret: a key for a secret that is no SSH certificate
+	// of a broker, or none for one that is (AG-9, AG-20).
+	ErrSSHKey Error = "agent: the request's SSH key does not fit the secret"
 )
 
 // Formats and limits (23 §3, §4).
@@ -95,6 +98,9 @@ type Request struct {
 	Window  uint64  `cbor:"window"`
 	Purpose string  `cbor:"purpose,omitempty"`
 	Created uint64  `cbor:"created"`
+	// SSHKey is the wire encoding of a fresh Ed25519 public key the agent side generated for this request (AG-20);
+	// present exactly for a secret that is an SSH certificate of a broker.
+	SSHKey []byte `cbor:"ssh_key,omitempty"`
 }
 
 // Decision is the signed answer of a device (AG-11). Value and Window are present exactly for an approval, Allow
@@ -150,12 +156,13 @@ type Params struct {
 	Mode    string
 	Window  uint64
 	Purpose string
+	SSHKey  []byte // an Ed25519 public key blob for an SSH certificate (AG-20); nil otherwise
 }
 
 // NewRequest builds a request with a fresh id and the agent's clock (AG-7). Parameters out of range are ErrInvalid.
 func NewRequest(p Params, now uint64) (*Request, error) {
 	r := &Request{V: Version, Account: p.Account, Agent: p.Agent, Request: logs.NewID(), Handle: p.Handle,
-		Host: p.Host, Mode: p.Mode, Window: p.Window, Purpose: p.Purpose, Created: now}
+		Host: p.Host, Mode: p.Mode, Window: p.Window, Purpose: p.Purpose, Created: now, SSHKey: p.SSHKey}
 	if !r.valid() {
 		return nil, ErrInvalid
 	}
@@ -185,7 +192,25 @@ func (r *Request) valid() bool {
 	if !ValidPurpose(r.Purpose) {
 		return false
 	}
+	if !validSSHKey(r.SSHKey) {
+		return false
+	}
 	return r.Created != 0
+}
+
+// validSSHKey reports whether k is absent or the strictly parsed wire encoding of an Ed25519 public key (AG-20).
+func validSSHKey(k []byte) bool {
+	if k == nil {
+		return true
+	}
+	typ, _ := crypto.SSHPublicKeyType(k) // "" for a blob that does not parse
+	return typ == crypto.SSHTypeEd25519
+}
+
+// SSHFingerprint returns the SHA256 fingerprint of the request's SSH key (AG-10), "" without one.
+func (r *Request) SSHFingerprint() string {
+	fp, _ := crypto.SSHFingerprint(r.SSHKey) // a decoded or built request has a valid key or none ("")
+	return fp
 }
 
 // validMode reports whether m is ModeProxy or ModePlain.
@@ -320,13 +345,23 @@ func Check(rec *items.AgentRecord, r *Request, now uint64) (items.AgentSecret, e
 	if !s.AllowsHost(r.Host) {
 		return items.AgentSecret{}, ErrNotAllowed
 	}
-	if r.Mode != ModePlain {
-		return s, nil
+	if r.Mode == ModePlain {
+		if !s.Plain {
+			return items.AgentSecret{}, ErrNotAllowed
+		}
 	}
-	if !s.Plain {
-		return items.AgentSecret{}, ErrNotAllowed
+	if !sshFits(s, r) {
+		return items.AgentSecret{}, ErrSSHKey
 	}
 	return s, nil
+}
+
+// sshFits reports whether the request carries an SSH key exactly when the secret is an SSH certificate (AG-20).
+func sshFits(s items.AgentSecret, r *Request) bool {
+	if s.SSH() {
+		return len(r.SSHKey) != 0
+	}
+	return len(r.SSHKey) == 0
 }
 
 // CheckValue checks the value a device would release for an opened request (AG-9, PX-12): in mode proxy it must be at
@@ -440,7 +475,7 @@ func (d *Decision) approval(r *Request) error {
 }
 
 // release checks what an approval releases: either a value (in mode proxy at least MinProxyValue bytes, PX-12) or a
-// grant for a broker (AG-17), never both.
+// grant for a broker (AG-17), never both. A request with an SSH key is answered by a grant only (AG-21).
 func (d *Decision) release(r *Request) error {
 	if len(d.Grant) != 0 {
 		if len(d.Value) != 0 {
@@ -450,6 +485,9 @@ func (d *Decision) release(r *Request) error {
 			return ErrMalformed
 		}
 		return nil
+	}
+	if r.SSHKey != nil {
+		return ErrSSHKey
 	}
 	if len(d.Value) == 0 {
 		return ErrMalformed

@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 )
 
 // Limits of the agent roles (BR-38).
@@ -23,6 +27,7 @@ const (
 	maxOAuthScopes     = 32
 	maxOAuthScope      = 128
 	maxOAuthAudience   = 256
+	maxSSHHosts        = 64
 	forgejoScopeAlpha  = "abcdefghijklmnopqrstuvwxyz:-"
 	permissionAlphabet = "abcdefghijklmnopqrstuvwxyz_"
 	// scopeAlphabet is the scope-token alphabet of RFC 6749 §3.3: %x21 / %x23-5B / %x5D-7E.
@@ -41,6 +46,15 @@ type AgentRole struct {
 	Forgejo    *ForgejoSpec
 	GitHub     *GitHubSpec
 	OAuth2     *OAuth2Spec
+	SSH        *AgentSSHSpec
+}
+
+// AgentSSHSpec is the user certificate of an agent role of kind ssh (BR-38): the CA, principals and options with the
+// rules of BR-13 (type user; TTL is the role's ttl) and the destinations, each an AG-3 host name with the host keys
+// or host CAs that the agent side restricts the certificate's key to (09 SA-13).
+type AgentSSHSpec struct {
+	SSHSpec
+	Hosts map[string][]items.SSHHostRule
 }
 
 // ForgejoSpec mints personal access tokens of a bot user at Forgejo or Gitea.
@@ -80,16 +94,35 @@ func (r *AgentRole) credentials() []Ref {
 	if r.GitHub != nil {
 		return []Ref{r.GitHub.Key}
 	}
+	if r.SSH != nil {
+		return nil // the CA key is an own key of ssh_cas already
+	}
 	return []Ref{r.OAuth2.ClientSecret}
 }
 
 type rawAgentRole struct {
-	Name       string      `json:"name"`
-	TTL        string      `json:"ttl"`
-	MaxPerHour int         `json:"max_per_hour"`
-	Forgejo    *rawForgejo `json:"forgejo"`
-	GitHubApp  *rawGitHub  `json:"github_app"`
-	OAuth2     *rawOAuth2  `json:"oauth2"`
+	Name       string       `json:"name"`
+	TTL        string       `json:"ttl"`
+	MaxPerHour int          `json:"max_per_hour"`
+	Forgejo    *rawForgejo  `json:"forgejo"`
+	GitHubApp  *rawGitHub   `json:"github_app"`
+	OAuth2     *rawOAuth2   `json:"oauth2"`
+	SSH        *rawAgentSSH `json:"ssh"`
+}
+
+type rawAgentSSH struct {
+	CA              string       `json:"ca"`
+	Principals      []string     `json:"principals"`
+	SourceAddresses []string     `json:"source_addresses"`
+	ForceCommand    string       `json:"force_command"`
+	Extensions      []string     `json:"extensions"`
+	Hosts           []rawSSHHost `json:"hosts"`
+}
+
+type rawSSHHost struct {
+	Name string   `json:"name"`
+	Keys []string `json:"keys"`
+	CA   bool     `json:"ca"`
 }
 
 type rawForgejo struct {
@@ -124,7 +157,7 @@ func (p *Policy) agentRoles(list []rawAgentRole) error {
 		return policyError("more than %d agent roles", maxAgentRoles)
 	}
 	for _, r := range list {
-		role, err := agentRole(r)
+		role, err := agentRole(r, p.CAs)
 		if err != nil {
 			return err
 		}
@@ -136,8 +169,8 @@ func (p *Policy) agentRoles(list []rawAgentRole) error {
 	return nil
 }
 
-// agentRole parses one agent role: name, ttl, max_per_hour and exactly one adapter.
-func agentRole(r rawAgentRole) (*AgentRole, error) {
+// agentRole parses one agent role: name, ttl, max_per_hour and exactly one adapter; cas are the policy's SSH CAs.
+func agentRole(r rawAgentRole, cas map[string]*SSHCA) (*AgentRole, error) {
 	if !slug(r.Name, roleNameMax) {
 		return nil, policyError("agent role name %q", r.Name)
 	}
@@ -168,10 +201,72 @@ func agentRole(r rawAgentRole) (*AgentRole, error) {
 			return nil, err
 		}
 	}
+	if r.SSH != nil {
+		n++
+		if role.SSH, err = agentSSHSpec(r.Name, r.SSH, cas, role.TTL); err != nil {
+			return nil, err
+		}
+	}
 	if n != 1 {
-		return nil, policyError("agent role %s needs exactly one of forgejo, github_app, oauth2", r.Name)
+		return nil, policyError("agent role %s needs exactly one of forgejo, github_app, oauth2, ssh", r.Name)
 	}
 	return role, nil
+}
+
+// agentSSHSpec parses the ssh adapter of an agent role (BR-38): a CA of ssh_cas, principals and options as BR-13 for a
+// user certificate, and 1…maxSSHHosts destinations with unique names.
+func agentSSHSpec(role string, r *rawAgentSSH, cas map[string]*SSHCA, ttl time.Duration) (*AgentSSHSpec, error) {
+	ca := cas[r.CA]
+	if ca == nil {
+		return nil, policyError("agent role %s: unknown ssh CA %q", role, r.CA)
+	}
+	s := &AgentSSHSpec{SSHSpec: SSHSpec{CA: ca, Type: crypto.SSHCertUser, Principals: r.Principals, TTL: ttl,
+		SourceAddresses: r.SourceAddresses, ForceCommand: r.ForceCommand, Extensions: r.Extensions},
+		Hosts: map[string][]items.SSHHostRule{}}
+	if err := s.check(role); err != nil { // the reasons of BR-13 ("role NAME: …")
+		return nil, err
+	}
+	if len(r.Hosts) == 0 {
+		return nil, policyError("agent role %s: no ssh hosts", role)
+	}
+	if len(r.Hosts) > maxSSHHosts {
+		return nil, policyError("agent role %s: more than %d ssh hosts", role, maxSSHHosts)
+	}
+	for _, h := range r.Hosts {
+		rules, err := sshHost(role, h)
+		if err != nil {
+			return nil, err
+		}
+		if s.Hosts[h.Name] != nil {
+			return nil, policyError("agent role %s: duplicate ssh host %q", role, h.Name)
+		}
+		s.Hosts[h.Name] = rules
+	}
+	return s, nil
+}
+
+// sshHost parses one destination: an AG-3 host name and 1…agent.MaxSSHHostKeys authorized_keys lines (no options)
+// of host keys, or of host CAs with ca.
+func sshHost(role string, h rawSSHHost) ([]items.SSHHostRule, error) {
+	if !items.ValidAgentHost(h.Name) {
+		return nil, policyError("agent role %s: ssh host name %q", role, h.Name)
+	}
+	if len(h.Keys) == 0 {
+		return nil, policyError("agent role %s: ssh host %s has no keys", role, h.Name)
+	}
+	if len(h.Keys) > agent.MaxSSHHostKeys {
+		return nil, policyError("agent role %s: ssh host %s has more than %d keys", role, h.Name, agent.MaxSSHHostKeys)
+	}
+	out := make([]items.SSHHostRule, 0, len(h.Keys))
+	for _, line := range h.Keys {
+		blob, _, err := crypto.ParseSSHAuthorizedKey(line)
+		if err != nil {
+			return nil, policyError("agent role %s: ssh host %s: a key is no authorized_keys line of an allowed type",
+				role, h.Name)
+		}
+		out = append(out, items.SSHHostRule{Key: blob, CA: h.CA})
+	}
+	return out, nil
 }
 
 // serviceURL checks the URL of an adapter's service: the rules of httpsURL; http:// only where loopbackHTTP allows

@@ -57,6 +57,8 @@ type Grant struct {
 	Approver logs.ID           `cbor:"approver"`
 	At       uint64            `cbor:"at"`
 	Until    uint64            `cbor:"until"`
+	// SSHKey is the request's SSH key (AG-20): the broker certifies exactly this key.
+	SSHKey []byte `cbor:"ssh_key,omitempty"`
 }
 
 // Token is a minted token for the agent (AG-19): the value and its end (Unix seconds).
@@ -109,7 +111,7 @@ func DecideBroker(identity *crypto.AuthorityKeys, agentBundle, broker *crypto.Bu
 	w := Granted(r, s)
 	g := Grant{V: Version, Account: r.Account, Agent: r.Agent, Request: r.Request, Broker: logs.ID(s.Broker.Machine),
 		Bundle: agentBundle.Bytes(), Role: s.Broker.Role, Handle: r.Handle, Host: r.Host, Mode: r.Mode, Allow: s.Allow,
-		Approver: approver, At: now, Until: now + w}
+		Approver: approver, At: now, Until: now + w, SSHKey: r.SSHKey}
 	ctx := brokerCtxBytes(opGrant, g.Account, g.Agent, g.Request, g.Broker)
 	genv := must(crypto.SCSeal(identity, broker, ctx, pad(must(cbor.Marshal(g)), GrantPayload)))
 	d := Decision{V: Version, Decision: Approve, Grant: genv, Window: w, Allow: s.Allow, Approver: approver, At: now}
@@ -196,7 +198,7 @@ func (g *Grant) valid(now uint64) error {
 	if g.V != Version {
 		return ErrMalformed
 	}
-	r := Request{V: Version, Handle: g.Handle, Host: g.Host, Mode: g.Mode, Window: 1, Created: 1}
+	r := Request{V: Version, Handle: g.Handle, Host: g.Host, Mode: g.Mode, Window: 1, Created: 1, SSHKey: g.SSHKey}
 	if !r.valid() {
 		return ErrMalformed
 	}
@@ -272,6 +274,10 @@ func (t *Token) check(r *Request, d *Decision) error {
 	}
 	if t.Expires <= d.At {
 		return ErrGrant
+	}
+	if len(r.SSHKey) != 0 {
+		_, _, err := OpenSSHToken(r, t.Value) // AG-21; an SSH token is never a guessable value (PX-12)
+		return err
 	}
 	return CheckValue(r, t.Value)
 }

@@ -1,12 +1,22 @@
 package main
 
 import (
+	"bytes"
+	"encoding/pem"
 	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
@@ -349,4 +359,146 @@ func TestAgentBroker(t *testing.T) {
 		shortID(machine))
 	w.mrevoked = append(w.mrevoked, machine)
 	a.fail("0 machines compared", "", "agent", "register", "--secret", "ci=@a.org", "--broker", "ci="+shortID(machine)+":r")
+}
+
+// sshBroker is a broker over TLS that answers every redemption with an SSH token (AG-21) for want, sealed with the
+// keys of the agent's own machine (it stands in for the broker as in TestAgentBroker).
+func sshBroker(t *testing.T, m *cli, want *crypto.SSHKey) (url, ca string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	e := m.env("", &out, &errb)
+	h, err := homeDir(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mach, err := openMachine(e, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, id := mach.Identity().Keys(), mach.Identity().ID()
+	cak, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		red, err := agent.DecodeRedemption(body)
+		if err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		now := uint64(e.now().Unix())
+		line, _ := cak.SignSSHCertificate(want.PublicBlob(), crypto.SSHCertSpec{Type: crypto.SSHCertUser, KeyID: "k",
+			Serial: 7, Principals: []string{"deploy"}, ValidAfter: now - 60, ValidBefore: now + 60})
+		rules := []items.SSHHostRule{{Key: cak.PublicBlob(), CA: true}}
+		info, _ := crypto.ParseSSHCertificate(line)
+		value := (&agent.SSHToken{V: 1, Cert: info.Blob, Hosts: rules}).Encode()
+		g := &agent.Grant{Account: mach.State().Trust.Account.Account, Agent: red.Agent, Request: red.Request, Broker: id}
+		tok, _ := agent.SealToken(keys, keys.Bundle(), g, value, now+60)
+		_, _ = w.Write((&agent.Redeemed{V: agent.Version, Bundle: keys.Bundle().Bytes(), Token: tok}).Encode())
+	}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	ca = filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}),
+		0o600); err != nil {
+		t.Fatal(err)
+	}
+	return srv.URL, ca
+}
+
+// TestSSHMode: proxy mode keeps the key in symbolon-proxy's agent, restricted to the role's host keys.
+func TestSSHMode(t *testing.T) {
+	t.Parallel()
+	if mode, allowed := sshMode(agent.ModeProxy); !strings.Contains(mode, "symbolon-proxy") ||
+		!strings.Contains(allowed, "host keys of the broker role") {
+		t.Fatal(mode, allowed)
+	}
+}
+
+// TestAgentSSH: a secret of an SSH broker role (AG-20): the approval shows host and key fingerprint, plain mode
+// writes the request's key and the broker's certificate (AG-22); a certificate for another key is refused.
+func TestAgentSSH(t *testing.T) { //nolint:paralleltest // newAgentSSHKey is global
+	w, a, m := agentSetup(t, "forgejo=forgejo token@api.example.org")
+	var machine logs.ID
+	for id := range w.mbundles {
+		machine = id
+	}
+	a.must("", "agent", "register", "--secret", "web=@web-01.example.org+plain", "--broker-ssh",
+		"web="+shortID(machine)+":deploy-ssh", shortID(machine))
+	key, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
+	old := newAgentSSHKey
+	t.Cleanup(func() { newAgentSSHKey = old })
+	newAgentSSHKey = func() *crypto.SSHKey { return key }
+	var listed string
+	approve := func() bool {
+		listed = a.must("", "agent", "list")
+		a.must("", "agent", "approve", "--yes", requestLine.FindStringSubmatch(listed)[1])
+		return false
+	}
+	w.onSleep = approve
+	url, ca := sshBroker(t, m, key)
+	dir := t.TempDir()
+	res := m.run("", "agent", "request", "--host", "web-01.example.org", "--broker", url, "--broker-ca", ca, "--ssh",
+		dir, "web")
+	if res.code != 0 || res.out != "" || !strings.Contains(res.err, "id_ed25519-cert.pub (serial 7, valid until") {
+		t.Fatalf("request: %d %q %q", res.code, res.out, res.err)
+	}
+	for _, want := range []string{"secret:      deploy-ssh (SSH certificate of symbolon-broker " + shortID(machine) +
+		" for host web-01.example.org, handle web)", "ssh key:     " + key.Fingerprint(),
+		"mode:        key and certificate to the agent process", "host advisory"} {
+		if !strings.Contains(listed, want) {
+			t.Errorf("list lacks %q:\n%s", want, listed)
+		}
+	}
+	st, err := os.Stat(filepath.Join(dir, "id_ed25519"))
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("key: %v", err)
+	}
+	cert, err := os.ReadFile(filepath.Join(dir, "id_ed25519-cert.pub"))
+	if err != nil || !strings.HasPrefix(string(cert), crypto.SSHTypeEd25519Cert+" ") {
+		t.Fatalf("certificate: %v", err)
+	}
+	// The broker certifies another key: the token is refused and nothing is written.
+	other, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
+	url, ca = sshBroker(t, m, other)
+	dir = t.TempDir()
+	w.onSleep = approve
+	m.fail("grant", "", "agent", "request", "--host", "web-01.example.org", "--broker", url, "--broker-ca", ca,
+		"--ssh", dir, "web")
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Fatalf("written: %v", ents)
+	}
+	// A directory that cannot be created (a file is in the way).
+	file := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.onSleep = approve
+	url, ca = sshBroker(t, m, key)
+	m.fail("not a directory", "", "agent", "request", "--host", "web-01.example.org", "--broker", url, "--broker-ca",
+		ca, "--ssh", filepath.Join(file, "x"), "web")
+	// --ssh for a secret with a value: the device refuses the request; the agent times out.
+	w.onSleep = func() bool {
+		if out := a.must("", "agent", "list"); !strings.Contains(out, "refused: ") {
+			t.Errorf("not refused: %q", out)
+		}
+		return true
+	}
+	m.fail("no decision", "", "agent", "request", "--host", "api.example.org", "--timeout", "4s", "--ssh", dir,
+		"forgejo")
+	// --broker-ssh with --allow rules, twice for one handle.
+	a.fail("--allow rules", "", "agent", "register", "--secret", "web=@web-01.example.org", "--allow", "web=GET:/",
+		"--broker-ssh", "web="+shortID(machine)+":r", shortID(machine))
+	a.fail("names handle web twice", "", "agent", "register", "--secret", "web=@web-01.example.org", "--broker",
+		"web="+shortID(machine)+":r", "--broker-ssh", "web="+shortID(machine)+":s", shortID(machine))
+}
+
+// TestAddBrokersKinds: every --broker-ssh marks its secret as SSH, every --broker does not, in any number.
+func TestAddBrokersKinds(t *testing.T) {
+	specs := []secretSpec{{handle: "a"}, {handle: "b"}, {handle: "c"}, {handle: "d"}}
+	if err := addBrokers(specs, []string{"a=m1:r", "b=m2:r"}, []string{"c=m3:s", "d=m4:s"}); err != nil {
+		t.Fatal(err)
+	}
+	if specs[0].ssh || specs[1].ssh || !specs[2].ssh || !specs[3].ssh {
+		t.Fatalf("%+v", specs)
+	}
 }

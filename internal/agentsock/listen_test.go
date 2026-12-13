@@ -5,6 +5,7 @@ package agentsock
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -67,10 +68,10 @@ func TestListenAccept(t *testing.T) {
 // another expected UID (a second real user runs in the interop job, scripts/interop-ssh.sh).
 func TestPeerOfAnotherUser(t *testing.T) {
 	path := filepath.Join(shortDir(t), "s", "a.sock")
-	l, err := listen(path, os.Getuid())
+	l, err := listen(path, os.Getuid(), nil)
 	noErr(t, err)
 	defer func() { _ = l.Close() }()
-	l.uid = os.Getuid() + 1
+	l.uids = []int{os.Getuid() + 1}
 	rejected := make(chan sshagent.Peer, 1)
 	l.Rejected = func(p sshagent.Peer) { rejected <- p }
 	done := make(chan error, 1)
@@ -120,7 +121,7 @@ func TestUnsafePaths(t *testing.T) {
 		"dir under a file":    {filepath.Join(file, "sub", "a.sock"), os.Getuid(), nil},
 		"name too long":       {filepath.Join(mine, strings.Repeat("n", 300)), os.Getuid(), nil},
 	} {
-		l, err := listen(c.path, c.uid)
+		l, err := listen(c.path, c.uid, nil)
 		if err == nil {
 			_ = l.Close()
 			t.Errorf("%s: listening", name)
@@ -132,9 +133,93 @@ func TestUnsafePaths(t *testing.T) {
 	}
 	// A symlink at the socket path itself is no socket.
 	noErr(t, os.Symlink(filepath.Join(mine, "regular"), filepath.Join(mine, "s.sock")))
-	if _, err := listen(filepath.Join(mine, "s.sock"), os.Getuid()); !errors.Is(err, ErrUnsafe) {
+	if _, err := listen(filepath.Join(mine, "s.sock"), os.Getuid(), nil); !errors.Is(err, ErrUnsafe) {
 		t.Fatalf("symlink at the socket path: %v", err)
 	}
+}
+
+// TestListenShared: a socket for listed users (SA-27): directory 0711, socket 0666, peers of a listed UID accepted,
+// others closed; without users it is Listen.
+func TestListenShared(t *testing.T) {
+	path := filepath.Join(shortDir(t), "proxy", "ssh.sock")
+	l, err := ListenShared(path, []int{os.Getuid() + 1})
+	noErr(t, err)
+	dir, _ := os.Lstat(filepath.Dir(path))
+	sock, _ := os.Lstat(path)
+	if dir.Mode().Perm() != 0o711 || sock.Mode().Perm() != 0o666 {
+		t.Fatalf("modes %v %v", dir.Mode(), sock.Mode())
+	}
+	c, err := net.Dial("unix", path)
+	noErr(t, err)
+	sc, p, err := l.Accept()
+	noErr(t, err)
+	_ = sc.Close()
+	_ = c.Close()
+	if p.UID != os.Getuid() {
+		t.Fatalf("peer %+v", p)
+	}
+	// Only the listed users: the own UID is not among them here.
+	l.uids = []int{os.Getuid() + 1, os.Getuid() + 2}
+	rejected := make(chan sshagent.Peer, 1)
+	l.Rejected = func(p sshagent.Peer) { rejected <- p }
+	go func() { _, _, _ = l.Accept() }()
+	c, err = net.Dial("unix", path)
+	noErr(t, err)
+	<-rejected
+	_ = c.Close()
+	noErr(t, l.Close())
+	// Without users: Listen (0700, 0600).
+	own := filepath.Join(shortDir(t), "own", "a.sock")
+	l, err = ListenShared(own, nil)
+	noErr(t, err)
+	if sock, _ := os.Lstat(own); sock.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", sock.Mode())
+	}
+	noErr(t, l.Close())
+	// Unsafe shared directories.
+	base := shortDir(t)
+	file := filepath.Join(base, "file")
+	noErr(t, os.WriteFile(file, nil, 0o600))
+	open := filepath.Join(base, "open")
+	noErr(t, os.Mkdir(open, 0o777))
+	noErr(t, os.Chmod(open, 0o777))
+	group := filepath.Join(base, "group")
+	noErr(t, os.Mkdir(group, 0o770))
+	noErr(t, os.Chmod(group, 0o770))
+	mine := filepath.Join(base, "mine")
+	noErr(t, os.Mkdir(mine, 0o755))
+	for name, c := range map[string]struct {
+		path string
+		uid  int
+		want error
+	}{
+		"dir is a file":       {filepath.Join(file, "a.sock"), os.Getuid(), ErrUnsafe},
+		"dir under a file":    {filepath.Join(file, "sub", "a.sock"), os.Getuid(), nil},
+		"dir world-writable":  {filepath.Join(open, "a.sock"), os.Getuid(), ErrUnsafe},
+		"dir group-writable":  {filepath.Join(group, "a.sock"), os.Getuid(), ErrUnsafe},
+		"dir of another user": {filepath.Join(mine, "a.sock"), os.Getuid() + 1, ErrUnsafe},
+	} {
+		l, err := listen(c.path, c.uid, []int{c.uid + 1})
+		if err == nil {
+			_ = l.Close()
+			t.Errorf("%s: listening", name)
+			continue
+		}
+		if c.want != nil && !errors.Is(err, c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A directory that cannot be created fails at its own Lstat (not later at the socket).
+	under := filepath.Join(file, "sub")
+	var pe *fs.PathError
+	if _, err := listen(filepath.Join(under, "a.sock"), os.Getuid(), []int{0}); !errors.As(err, &pe) ||
+		pe.Op != "lstat" || pe.Path != under {
+		t.Errorf("dir under a file: %v", err)
+	}
+	// A 0755 directory of the own user is fine (not writable by others).
+	l, err = listen(filepath.Join(mine, "a.sock"), os.Getuid(), []int{0})
+	noErr(t, err)
+	noErr(t, l.Close())
 }
 
 func TestStaleSocket(t *testing.T) {

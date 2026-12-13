@@ -274,13 +274,13 @@ are in `core/crypto`.
 
 ## 5a. Tokens for AI agents
 
-The broker also mints short-lived HTTP API tokens for AI agents (23 AG-17…AG-19). There is no ID token: the
+The broker also mints short-lived HTTP API tokens and SSH user certificates for AI agents (23 AG-17…AG-22). There is no ID token: the
 authorisation is a **grant** that a device of the owner signcrypted to the broker's machine bundle after a human
 approved the agent's request. The broker trusts the account identity of the current epoch, which it learns from the
 owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every machine does.
 
 - BR-38 (agent roles): `agent_roles` is a list of at most 64 `{"name", "ttl", "max_per_hour"` and exactly one of
-  `"forgejo"`, `"github_app"`, `"oauth2"}`: `name` as BR-13, unique among the agent roles; `ttl` the longest life of
+  `"forgejo"`, `"github_app"`, `"oauth2"`, `"ssh"}`: `name` as BR-13, unique among the agent roles; `ttl` the longest life of
   a token, 1 min…1 h (default 15 min); `max_per_hour` 1…10 000 (default 60).
   - `forgejo` `{"url", "user", "password", "scopes", "ca"}`: the base URL (`https://`, BR-10 rules; `http://` only on a
     loopback host), the login of a bot user, `password` a reference of BR-2 whose value is its password (Forgejo
@@ -294,6 +294,15 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
   - `oauth2` `{"token_url", "client_id", "client_secret", "scopes", "audience", "ca"}`: the client credentials grant
     (RFC 6749 §4.4) at an IdP's token endpoint (`https://`), `client_secret` a reference of BR-2, 0…32 scopes, an
     optional `audience` parameter, `ca` an optional PEM reference.
+  - `ssh` `{"ca", "principals", "source_addresses", "force_command", "extensions", "hosts"}`: an OpenSSH user
+    certificate for the key of the agent's request (23 AG-20). `ca` names an SSH CA of BR-12; `principals`,
+    `source_addresses`, `force_command` and `extensions` follow BR-13 `ssh` for a user certificate (agent and X11
+    forwarding are never granted; `type` and `ttl` are not members here: the type is always `user`, the life the
+    role's `ttl`). `hosts` lists 1…64 `{"name", "keys", "ca"}`: `name` a host of 23 AG-3 (the host the human
+    approves), unique; `keys` 1…8 authorized_keys lines (key type and base64, no options) of the host's keys or,
+    with `"ca": true`, of the CA that signs its host certificates. The broker hands them to the agent side, whose
+    SSH agent signs only for a server that proves one of them (23 PX-16). A role without the host of the grant
+    refuses it (BR-41).
 
   The references are the broker's own keys (BR-13): no static secret of a CI role may name them.
 - BR-39 (endpoint): `POST /v1/agent` with `Content-Type: application/cbor` and the canonical CBOR body
@@ -305,8 +314,10 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
   id and the posted agent and request ids, decodes it strictly (exactly 8192 padded bytes), requires the same ids, a
   valid agent bundle, an active device authority as `approver`, valid handle, host, mode, role and rules, and
   `at ≤ now + 120 s`, `now < until ≤ at + 3600 s` at its own clock. Any failure is 401.
-- BR-41 (role, limit, replay): the grant's role must be an agent role of the current policy (BR-6; otherwise 403),
-  then the role's `max_per_hour` applies (429). The replay key `SHA-256("agent-grant" ‖ request id)` is inserted into
+- BR-41 (role, limit, replay): the grant's role must be an agent role of the current policy (BR-6; otherwise 403)
+  of the grant's kind: a role `ssh` exactly for a grant with `ssh_key` (23 AG-18, AG-20; otherwise 400, a request
+  that does not fit the role, not an authorisation question), and for `ssh` the grant's host must be one of the
+  role's `hosts` (otherwise 403). Then the role's `max_per_hour` applies (429). The replay key `SHA-256("agent-grant" ‖ request id)` is inserted into
   the replay cache (BR-22) until `until + L` before anything is minted: one token per grant (401 when present). The
   order is deliberate: a request refused by the limit does not use up its grant (the agent can retry within the
   window), at the price that a replayed grant counts against the limit; agent roles have their own counters.
@@ -315,16 +326,25 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
   GitHub: an RS256 app JWT (60 s back-dated, 9 min) for `POST /app/installations/{id}/access_tokens` with the
   repositories and permissions; OAuth 2.0: `grant_type=client_credentials` with `client_secret_basic`, a token
   without `expires_in` is refused. Every adapter uses TLS 1.2 or later, no proxy, no redirects, 30 s, at most 64 KiB
-  of JSON. The token (1…8192 bytes) is sealed with `ctx_token` from the broker's machine keys to the grant's agent
-  bundle, padded to 9216 bytes, with `expires` = the end the service reports, at most now + ttl.
+  of JSON. SSH (no service): a user certificate of the role's CA for exactly the grant's `ssh_key` (never a key from
+  the posted body; M18b S6), serial 64 random bits, key id `symbolon-broker:agent:<request id in hex>:<role>`, the
+  role's principals, valid after now − 60 s and before now + ttl, the role's `source-address` and `force-command`
+  critical options and extensions (`sshcert.go` of BR-28); the token value is the canonical CBOR
+  `SSHToken = {v: 1, cert: bytes (the certificate's wire blob), hosts: [SSHHostRule]}` with the host keys of the
+  role for the grant's host (`SSHHostRule` = `{key: bytes, ?ca: true}` as 09 SA-5). A value over 8192 bytes (a
+  role with very many principals, addresses and RSA host keys) is refused before minting (502); `check-policy` does
+  not compute it. SSH certificates cannot be revoked by the broker (OI-222): they end at `valid before`. The token
+  (1…8192 bytes) is sealed with `ctx_token` from the broker's machine keys to the grant's agent bundle, padded to
+  9216 bytes, with `expires` = the end the service reports (for SSH the certificate's end), at most now + ttl.
 - BR-43 (revocation): Forgejo tokens are deleted by a reaper at start and every 30 s: every token of the bot user
   whose name has the exact form of BR-42 and whose encoded expiry has passed (the name is the ledger, so tokens of a
   crashed broker are deleted by the next one); names of another form are never touched. GitHub App and OAuth 2.0
   tokens are not revoked: they end at the service's expiry (23 L7).
 - BR-44 (audit): every request to `/v1/agent` writes one audit line (BR-33) with kind `agent`, the outcome and reason,
   the agent's machine id, the request id, the role, handle, host and mode, the approving device and, for an
-  issuance, the token's non-secret reference (Forgejo: its name; GitHub: the installation; OAuth 2.0: the client id)
-  and its end; never the grant, the token or an adapter credential.
+  issuance, the token's non-secret reference (Forgejo: its name; GitHub: the installation; OAuth 2.0: the client id;
+  SSH: the key id) and its end, for SSH also `ssh` with the serial, the principals, the SHA256 fingerprint of the
+  certified key and `valid_before`; never the grant, the token, the certificate or an adapter credential.
 
 ## 6. The service
 
@@ -417,3 +437,5 @@ bound to an issuer) are found.
 | B23 | A long-lived adapter credential (bot password, app key, client secret) issued or logged | BR-38 (own keys), BR-44 | `TestPolicyOwnKeys`, `TestAgentPolicyErrors`, `TestAgentAudit`, `TestAgentCredentials` |
 | B24 | A Forgejo token outlives its window (crash of the broker) | BR-43 | `TestForgejoReap` (internal/broker/tokens), `TestReapTokens`, `TestAgentExchange` |
 | B21 | A role whose `ref` or `environment` constraint is the bare `*` | BR-14 | `TestPolicyErrors` (`ref *`, `environment *`) |
+| B25 | The network or the agent process substitutes the SSH key to be certified (its own key instead of the one the human saw) | BR-42: the key comes from the grant only; 23 AG-21; M18b K1, S6 | `TestAgentSSH`, `TestAgentSSHRefusals` (internal/broker), `TestOpenSSHToken` (core/agent), `TestRule_AG_SSHKeySubstitution` |
+| B26 | An agent SSH certificate for a host the role does not name, or wider than the role (forwarding, other principals) | BR-38 `ssh`, BR-41, BR-42 | `TestAgentPolicyErrors`, `TestAgentSSHRefusals`, `TestSSHEndToEnd` (internal/agentproxy, `ssh-keygen -L`) |

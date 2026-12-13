@@ -1,10 +1,12 @@
 package crypto
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
@@ -226,4 +228,68 @@ func FuzzParseSSHCertificate(f *testing.F) {
 			t.Fatal("certificate without principals")
 		}
 	})
+}
+
+func TestParseSSHCertBlob(t *testing.T) { // SA-26
+	ca := must(GenerateSSHKey(SSHKindEd25519))
+	sub := must(GenerateSSHKey(SSHKindEd25519))
+	line := must(ca.SignSSHCertificate(sub.PublicBlob(), certSpec()))
+	byLine := must(ParseSSHCertificate(line))
+	if byLine.Format != SSHTypeEd25519Cert || byLine.Line() != line {
+		t.Fatalf("%s %q", byLine.Format, byLine.Line())
+	}
+	info, err := ParseSSHCertBlob(byLine.Blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(info.Key) != string(sub.PublicBlob()) || info.Serial != 42 || info.Line() != line {
+		t.Fatalf("%+v", info)
+	}
+	// Not canonical: the same certificate with trailing bytes inside the last string, a plain key, garbage, too long,
+	// a certificate that does not verify.
+	pub := must(ssh.ParsePublicKey(byLine.Blob)).(*ssh.Certificate)
+	pub.Serial++
+	for name, b := range map[string][]byte{
+		"plain":    sub.PublicBlob(),
+		"garbage":  []byte("x"),
+		"long":     make([]byte, MaxSSHCertLine+1),
+		"trailing": append(slices.Clone(byLine.Blob), 0),
+		"forged":   pub.Marshal(),
+	} {
+		if _, err := ParseSSHCertBlob(b); !errors.Is(err, ErrSSHCert) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The size limit: a certificate blob of exactly MaxSSHCertLine bytes (padded with the key ID) parses, one byte
+	// more does not.
+	sized := func(n int) []byte {
+		spec := certSpec()
+		spec.KeyID = strings.Repeat("i", n-len(byLine.Blob)+len(certSpec().KeyID))
+		f := strings.Fields(must(ca.SignSSHCertificate(sub.PublicBlob(), spec)))
+		b := must(base64.StdEncoding.DecodeString(f[1]))
+		if len(b) != n {
+			t.Fatalf("fixture: %d bytes", len(b))
+		}
+		return b
+	}
+	if _, err := ParseSSHCertBlob(sized(MaxSSHCertLine)); err != nil {
+		t.Fatalf("blob at the limit: %v", err)
+	}
+	if _, err := ParseSSHCertBlob(sized(MaxSSHCertLine + 1)); !errors.Is(err, ErrSSHCert) {
+		t.Fatalf("blob over the limit: %v", err)
+	}
+	// An extension whose empty data field is encoded as an empty string inside it: x/crypto reads it as the same
+	// certificate (the signature verifies over the re-encoding), but it is not the canonical blob.
+	canon := []byte("\x00\x00\x00\x12\x00\x00\x00\x0apermit-pty\x00\x00\x00\x00")
+	long := []byte("\x00\x00\x00\x16\x00\x00\x00\x0apermit-pty\x00\x00\x00\x04\x00\x00\x00\x00")
+	if bytes.Count(byLine.Blob, canon) != 1 {
+		t.Fatal("fixture: extension encoding")
+	}
+	alt := bytes.Replace(byLine.Blob, canon, long, 1)
+	if c, err := ssh.ParsePublicKey(alt); err != nil || c.(*ssh.Certificate).Extensions["permit-pty"] != "" {
+		t.Fatalf("fixture: x/crypto reads the other encoding: %v", err)
+	}
+	if _, err := ParseSSHCertBlob(alt); !errors.Is(err, ErrSSHCert) {
+		t.Fatalf("non-canonical extension: %v", err)
+	}
 }

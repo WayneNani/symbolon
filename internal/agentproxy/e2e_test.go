@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -237,6 +238,10 @@ func TestMainFailures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dirAsFile, "x"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	sock := filepath.Join(shortDir(t), "p", "ssh.sock")
+	sshArgs := func(extra ...string) []string {
+		return slices.Concat(base, []string{"--ssh", "web@web-01.example.org"}, extra)
+	}
 	for name, tc := range map[string]struct {
 		args []string
 		env  agentproxy.Env
@@ -259,6 +264,14 @@ func TestMainFailures(t *testing.T) {
 		"no token file":   {[]string{"--home", home, "--secret", "a@a.org"}, env(nil, nil), 1},
 		"token dir":       {append(base, "--token-file", "/nonexistent/http_proxy"), listening(), 1},
 		"token over dir":  {append(base, "--token-file", dirAsFile), listening(), 1},
+		"bad ssh":         {append(base, "--ssh", "web", "--ssh-socket", sock), env(nil, nil), 1},
+		"ssh no socket":   {append(base, "--ssh", "web@web-01.example.org"), env(nil, nil), 1},
+		"socket no ssh":   {append(base, "--ssh-socket", sock), env(nil, nil), 1},
+		"uid no socket":   {append(base, "--ssh-uid", "1000"), env(nil, nil), 1},
+		"bad uid":         {append(base, "--ssh-uid", "x"), env(nil, nil), 1},
+		"ssh listen":      {sshArgs("--ssh-socket", filepath.Join(dirAsFile, "x", "s.sock")), listening(), 1},
+		"ssh token dir":   {sshArgs("--ssh-socket", sock, "--token-file", "/nonexistent/http_proxy"), listening(), 1},
+		"ssh":             {sshArgs("--ssh-socket", sock, "--ssh-uid", "65534"), listening(), -1},
 	} {
 		ctx := w.Ctx
 		if tc.code < 0 { // starts and stops at once: the context is over
@@ -270,8 +283,78 @@ func TestMainFailures(t *testing.T) {
 			t.Errorf("%s: exit %d", name, code)
 		}
 	}
+	// What the exit code does not show: the message names the bad --ssh.
+	var stderr bytes.Buffer
+	e := env(nil, nil)
+	e.Stderr = &stderr
+	if agentproxy.Main(w.Ctx, append(base, "--ssh", "web", "--ssh-socket", sock), e) != 1 ||
+		!strings.Contains(stderr.String(), `--ssh "web"`) {
+		t.Errorf("bad ssh: %s", stderr.String())
+	}
+	// A start that fails after listening closes the HTTP listener and the SSH socket.
+	rec := &closeRec{}
+	e = env(nil, nil)
+	e.Listen = func(string) (net.Listener, error) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		rec.Listener = l
+		return rec, err
+	}
+	if agentproxy.Main(w.Ctx, sshArgs("--ssh-socket", filepath.Join(dirAsFile, "x", "s.sock")), e) != 1 || !rec.closed {
+		t.Error("the listener stays open after the SSH socket failed")
+	}
+	sock2 := filepath.Join(shortDir(t), "p", "ssh.sock")
+	if agentproxy.Main(w.Ctx, sshArgs("--ssh-socket", sock2, "--token-file", "/nonexistent/http_proxy"), listening()) != 1 {
+		t.Error("token file")
+	}
+	if c, err := net.Dial("unix", sock2); err == nil {
+		_ = c.Close()
+		t.Error("the SSH socket stays open after the token file failed")
+	}
+	// A listener that fails is an error, with and without SSH.
+	failing := func() agentproxy.Env {
+		e := env(nil, nil)
+		e.Listen = func(string) (net.Listener, error) {
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			return failingListener{l}, err
+		}
+		return e
+	}
+	if code := agentproxy.Main(w.Ctx, base, failing()); code != 1 {
+		t.Errorf("failing listener: exit %d", code)
+	}
+	if code := agentproxy.Main(w.Ctx, sshArgs("--ssh-socket", filepath.Join(shortDir(t), "p", "ssh.sock")),
+		failing()); code != 1 {
+		t.Errorf("failing listener with SSH: exit %d", code)
+	}
 }
+
+// closeRec records whether the listener was closed.
+type closeRec struct {
+	net.Listener
+	closed bool
+}
+
+func (c *closeRec) Close() error {
+	c.closed = true
+	return c.Listener.Close()
+}
+
+// failingListener fails every Accept.
+type failingListener struct{ net.Listener }
+
+func (failingListener) Accept() (net.Conn, error) { return nil, errors.New("accept failed") }
 
 func pemOf(c *x509.Certificate) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})
+}
+
+// shortDir returns a fresh directory with a short path (sockaddr_un limit).
+func shortDir(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp("", "px")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(d) })
+	return d
 }

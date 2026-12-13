@@ -2,7 +2,8 @@
 // addresses allow-listed APIs with http:// URLs and puts placeholders (symbolon://agent/<handle>) where credentials
 // belong; the proxy asks the owner's devices for a decision per (handle, host) and window, puts the value into the
 // allowed headers only on the way to the allow-listed host, forwards over HTTPS and removes exact echoes of the value
-// from the response. Everything not configured is denied; nothing secret is logged.
+// from the response. With --ssh it also obtains SSH certificates of a symbolon-broker for a key that never leaves its
+// SSH agent (PX-14…PX-18). Everything not configured is denied; nothing secret is logged.
 package agentproxy
 
 import (
@@ -24,7 +25,9 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/sshagent"
 	"github.com/WayneNani/symbolon/internal/agentclient"
 )
 
@@ -55,17 +58,22 @@ type Secret struct {
 	Headers []string
 }
 
-// Asker asks the owner's devices (agentclient.Asker over a machine session).
-type Asker func(ctx context.Context, p agent.Params, timeout time.Duration) (*agent.Decision, error)
+// Asker asks the owner's devices (agentclient.Asker over a machine session); it returns the request and the
+// approval.
+type Asker func(ctx context.Context, p agent.Params, timeout time.Duration) (*agent.Request, *agent.Decision, error)
 
 // Config configures a Proxy.
 type Config struct {
 	Secrets []Secret
-	Token   string        // the proxy token (PX-2)
-	Window  time.Duration // requested window per approval (0: DefaultWindow)
-	Timeout time.Duration // wait for a decision (0: DefaultTimeout)
-	Purpose string        // purpose when a request has no PurposeHeader
-	Ask     Asker
+	// SSH are the secrets of SSH broker roles (PX-14); SSHSocket is the socket of the proxy's SSH agent, named in
+	// the answers of the SSH endpoint.
+	SSH       []SSHSecret
+	SSHSocket string
+	Token     string        // the proxy token (PX-2)
+	Window    time.Duration // requested window per approval (0: DefaultWindow)
+	Timeout   time.Duration // wait for a decision (0: DefaultTimeout)
+	Purpose   string        // purpose when a request has no PurposeHeader
+	Ask       Asker
 	// Upstream sends the forwarded requests (nil: HTTPS with the system roots, PX-6).
 	Upstream http.RoundTripper
 	Logger   *slog.Logger
@@ -82,15 +90,20 @@ type Proxy struct {
 	mu      stdsync.Mutex
 	grants  map[grantKey]grant
 	pending map[grantKey]*call
+
+	sshSecrets map[string]SSHSecret
+	agent      *sshagent.Agent // the SSH agent of the certificates (nil without SSH secrets)
 }
 
 type grantKey struct{ handle, host string }
 
-// grant is an accepted approval: the value, the allow rules of the decision (AG-16) and the end of the window.
+// grant is an accepted approval: the value, the allow rules of the decision (AG-16) and the end of the window; for
+// an SSH secret the key and the certificate instead of a value (PX-16).
 type grant struct {
 	value []byte
 	allow []items.AgentRule
 	until time.Time
+	ssh   *sshGrant
 }
 
 // call is one approval in flight; concurrent requests for the same (handle, host) wait for it (PX-5).
@@ -115,7 +128,7 @@ func New(cfg Config) (*Proxy, error) {
 		return nil, ErrConfig
 	}
 	p := &Proxy{cfg: cfg, secrets: map[string]Secret{}, sem: make(chan struct{}, MaxConns),
-		grants: map[grantKey]grant{}, pending: map[grantKey]*call{}}
+		grants: map[grantKey]grant{}, pending: map[grantKey]*call{}, sshSecrets: map[string]SSHSecret{}}
 	for _, s := range cfg.Secrets {
 		if err := checkSecret(s); err != nil {
 			return nil, err
@@ -125,7 +138,10 @@ func New(cfg Config) (*Proxy, error) {
 		}
 		p.secrets[s.Handle] = s
 	}
-	if len(p.secrets) == 0 {
+	if err := p.addSSH(cfg.SSH); err != nil {
+		return nil, err
+	}
+	if len(p.secrets) == 0 && len(p.sshSecrets) == 0 {
 		return nil, ErrConfig
 	}
 	if p.cfg.Window == 0 {
@@ -143,6 +159,9 @@ func New(cfg Config) (*Proxy, error) {
 	if p.cfg.Now == nil {
 		p.cfg.Now = time.Now
 	}
+	if len(p.sshSecrets) != 0 {
+		p.agent = p.newAgent()
+	}
 	p.auth = []byte("Basic " + base64.StdEncoding.EncodeToString([]byte("agent:"+cfg.Token)))
 	return p, nil
 }
@@ -155,10 +174,8 @@ func checkSecret(s Secret) error {
 	if len(s.Hosts) == 0 {
 		return ErrConfig
 	}
-	for _, h := range s.Hosts {
-		if !items.ValidAgentHost(h) {
-			return ErrConfig
-		}
+	if !validHosts(s.Hosts) {
+		return ErrConfig
 	}
 	if len(s.Headers) == 0 {
 		return ErrConfig
@@ -167,6 +184,19 @@ func checkSecret(s Secret) error {
 		return ErrConfig
 	}
 	return nil
+}
+
+// validHosts reports whether every host is a valid AG-3 host and none is the reserved SSHHost (PX-14).
+func validHosts(hosts []string) bool {
+	for _, h := range hosts {
+		if !items.ValidAgentHost(h) {
+			return false
+		}
+		if h == SSHHost {
+			return false
+		}
+	}
+	return true
 }
 
 // DefaultUpstream is the upstream transport of PX-6: HTTPS with TLS 1.2 or newer and the given roots (nil: the
@@ -230,6 +260,9 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) outcome {
 	if !ok {
 		return refuse(w, http.StatusBadRequest, "refused", "only absolute http:// requests", nil)
 	}
+	if host == SSHHost {
+		return p.serveSSH(w, r)
+	}
 	if !p.anySecretFor(host) {
 		return refuse(w, http.StatusForbidden, "denied", "host not allowed", nil)
 	}
@@ -240,7 +273,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) outcome {
 	handles := slices.Sorted(maps.Keys(uses))
 	values := map[string][]byte{}
 	for _, h := range handles {
-		g, err := p.value(r.Context(), h, host, purposeOf(r, p.cfg.Purpose))
+		g, err := p.value(r.Context(), h, host, purposeOf(r, p.cfg.Purpose), false)
 		if err != nil {
 			return p.approvalFailed(w, err, handles)
 		}
@@ -405,8 +438,9 @@ func (p *Proxy) allowed(handle, header, host string) error {
 }
 
 // value returns the grant of a handle for a host: a held grant whose window is open, else a new approval (PX-5,
-// PX-7). Concurrent callers for the same (handle, host) share one approval.
-func (p *Proxy) value(ctx context.Context, handle, host, purpose string) (grant, error) {
+// PX-7); for an SSH secret (ssh) the approval asks for a certificate of a new key (PX-15). Concurrent callers for the
+// same (handle, host) share one approval.
+func (p *Proxy) value(ctx context.Context, handle, host, purpose string, ssh bool) (grant, error) {
 	k := grantKey{handle, host}
 	p.mu.Lock()
 	if g, ok := p.grants[k]; ok {
@@ -425,18 +459,50 @@ func (p *Proxy) value(ctx context.Context, handle, host, purpose string) (grant,
 	p.pending[k] = c
 	p.mu.Unlock()
 
-	d, err := p.cfg.Ask(context.WithoutCancel(ctx), agent.Params{Handle: handle, Host: host, Mode: agent.ModeProxy,
-		Window: uint64(p.cfg.Window / time.Second), Purpose: purpose}, p.cfg.Timeout) //nolint:gosec // G115: a negative window wraps above items.MaxAgentWindow and core/agent refuses it
+	params := agent.Params{Handle: handle, Host: host, Mode: agent.ModeProxy,
+		Window: uint64(p.cfg.Window / time.Second), Purpose: purpose} //nolint:gosec // G115: a negative window wraps above items.MaxAgentWindow and core/agent refuses it
+	var key *crypto.SSHKey
+	if ssh {
+		key = newSSHKey()
+		params.SSHKey = key.PublicBlob()
+	}
+	r, d, err := p.cfg.Ask(context.WithoutCancel(ctx), params, p.cfg.Timeout)
+	var g grant
+	if err == nil {
+		g, err = p.accepted(handle, host, key, r, d)
+	}
 	p.mu.Lock()
 	delete(p.pending, k)
 	if err == nil {
-		c.g = grant{value: d.Value, allow: d.Allow, until: p.cfg.Now().Add(time.Duration(d.Window) * time.Second)} //nolint:gosec // G115: ≤ 3600
-		p.grants[k] = c.g
+		c.g = g
+		p.grants[k] = g
 	}
 	c.err = err
 	p.mu.Unlock()
+	if g.ssh != nil {
+		p.reload() // before anyone learns of the grant: the certificate is in the agent when the answer arrives
+		time.AfterFunc(g.until.Sub(p.cfg.Now()), p.expire)
+	}
 	close(c.done)
 	return c.g, c.err
+}
+
+// accepted turns an approval into a grant: the value, or for a request with a key the key, the certificate and the
+// host keys of the broker's SSH token (PX-16, checked as AG-21 once more).
+func (p *Proxy) accepted(handle, host string, key *crypto.SSHKey, r *agent.Request, d *agent.Decision) (grant, error) {
+	until := p.cfg.Now().Add(time.Duration(d.Window) * time.Second) //nolint:gosec // G115: ≤ 3600
+	if key == nil {
+		return grant{value: d.Value, allow: d.Allow, until: until}, nil
+	}
+	tok, info, err := agent.OpenSSHToken(r, d.Value)
+	if err != nil {
+		return grant{}, err
+	}
+	p.cfg.Logger.Info("ssh certificate", "handle", handle, "host", host, "key", key.Fingerprint(),
+		"serial", info.Serial, "principals", info.Principals, "valid_before", info.ValidBefore,
+		"expires", until.Unix())
+	return grant{until: until, ssh: &sshGrant{key: key, cert: info.Blob, hosts: tok.Hosts,
+		comment: "symbolon-proxy " + handle + "@" + host}}, nil
 }
 
 // wait waits for an approval in flight.

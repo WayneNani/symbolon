@@ -434,16 +434,28 @@ func (b *Broker) Reap(ctx context.Context) (map[string][]string, error) {
 // certificate signs the role's SSH certificate for the job's key (BR-28).
 func (b *Broker) certificate(ctx context.Context, role *Role, pub []byte, rec *Record,
 	now time.Time) (*SSHCert, error) {
-	ca, err := b.caKey(ctx, role.SSH.CA)
+	s := role.SSH
+	line, spec, err := b.signCert(ctx, s, pub, "symbolon-broker:"+rec.ID+":"+role.Name, s.TTL, now, rec)
 	if err != nil {
 		return nil, err
 	}
-	s := role.SSH
+	return &SSHCert{Certificate: line, Serial: spec.Serial, Principals: s.Principals,
+		ValidBefore: int64(spec.ValidBefore)}, nil //nolint:gosec // G115: clock seconds
+}
+
+// signCert signs a certificate of the spec for pub with a random 64-bit serial and the key id, valid from now − 60 s
+// to now + ttl, with the spec's options and extensions (BR-28, BR-42), and records it for the audit log (BR-33,
+// BR-44). It returns the authorized_keys line and the signed content.
+func (b *Broker) signCert(ctx context.Context, s *SSHSpec, pub []byte, keyID string, ttl time.Duration,
+	now time.Time, rec *Record) (string, crypto.SSHCertSpec, error) {
+	ca, err := b.caKey(ctx, s.CA)
+	if err != nil {
+		return "", crypto.SSHCertSpec{}, err
+	}
 	var serial [8]byte
 	_, _ = rand.Read(serial[:]) // crypto/rand never fails (Go >= 1.24)
-	spec := crypto.SSHCertSpec{Type: s.Type, KeyID: "symbolon-broker:" + rec.ID + ":" + role.Name,
-		Serial: binary.BigEndian.Uint64(serial[:]), Principals: s.Principals,
-		ValidAfter: uint64(now.Add(-certBackdate).Unix()), ValidBefore: uint64(now.Add(s.TTL).Unix()), //nolint:gosec // G115: clock seconds
+	spec := crypto.SSHCertSpec{Type: s.Type, KeyID: keyID, Serial: binary.BigEndian.Uint64(serial[:]),
+		Principals: s.Principals, ValidAfter: uint64(now.Add(-certBackdate).Unix()), ValidBefore: uint64(now.Add(ttl).Unix()), //nolint:gosec // G115: clock seconds
 		CriticalOptions: map[string]string{}, Extensions: map[string]string{}}
 	if len(s.SourceAddresses) != 0 {
 		spec.CriticalOptions["source-address"] = strings.Join(s.SourceAddresses, ",")
@@ -456,13 +468,12 @@ func (b *Broker) certificate(ctx context.Context, role *Role, pub []byte, rec *R
 	}
 	line, err := ca.SignSSHCertificate(pub, spec)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrRequest, err) // the job's key (checked before) or the spec
+		return "", crypto.SSHCertSpec{}, fmt.Errorf("%w: %w", ErrRequest, err) // the job's key (checked before) or the spec
 	}
 	fp, _ := crypto.SSHFingerprint(pub) // pub was parsed as an allowed key
 	rec.SSH = &SSHAudit{Serial: spec.Serial, Principals: s.Principals, Key: fp,
 		ValidBefore: time.Unix(int64(spec.ValidBefore), 0).UTC().Format(time.RFC3339)} //nolint:gosec // G115
-	return &SSHCert{Certificate: line, Serial: spec.Serial, Principals: s.Principals,
-		ValidBefore: int64(spec.ValidBefore)}, nil //nolint:gosec // G115: clock seconds
+	return line, spec, nil
 }
 
 // caKey resolves and parses the CA key (BR-12): the ssh-private-key field and the item's passphrase, if any.

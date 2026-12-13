@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -59,19 +60,25 @@ type asker struct {
 	allow  []items.AgentRule
 	err    error
 	block  chan struct{}
+	token  func(key []byte) []byte // the value for a request with an SSH key
 }
 
-func (a *asker) ask(_ context.Context, p agent.Params, _ time.Duration) (*agent.Decision, error) {
+func (a *asker) ask(_ context.Context, p agent.Params, _ time.Duration) (*agent.Request, *agent.Decision, error) {
 	if a.block != nil {
 		<-a.block
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.params = append(a.params, p)
+	r := &agent.Request{Handle: p.Handle, Host: p.Host, Mode: p.Mode, Window: p.Window, SSHKey: p.SSHKey}
 	if a.err != nil {
-		return nil, a.err
+		return r, nil, a.err
 	}
-	return &agent.Decision{Decision: agent.Approve, Value: []byte(a.value), Window: a.window, Allow: a.allow}, nil
+	value := []byte(a.value)
+	if p.SSHKey != nil {
+		value = a.token(p.SSHKey)
+	}
+	return r, &agent.Decision{Decision: agent.Approve, Value: value, Window: a.window, Allow: a.allow}, nil
 }
 
 func (a *asker) count() int {
@@ -201,8 +208,8 @@ func TestInjectAndRedact(t *testing.T) { // PX-5…PX-9
 			t.Errorf("upstream %s: %q", k, got)
 		}
 	}
-	if len(f.ask.params) != 1 || f.ask.params[0] != (agent.Params{Handle: "forgejo", Host: "api.example.org",
-		Mode: agent.ModeProxy, Window: 300, Purpose: "push the tag"}) {
+	if len(f.ask.params) != 1 || !reflect.DeepEqual(f.ask.params[0], agent.Params{Handle: "forgejo",
+		Host: "api.example.org", Mode: agent.ModeProxy, Window: 300, Purpose: "push the tag"}) {
 		t.Fatalf("asked %+v", f.ask.params)
 	}
 
@@ -338,7 +345,7 @@ func TestSharedApproval(t *testing.T) { // PX-5: one approval per (handle, host)
 		time.Sleep(time.Millisecond)
 	}
 	cancel()
-	if _, err := f.p.value(ctx, "forgejo", "api.example.org", ""); !errors.Is(err, context.Canceled) {
+	if _, err := f.p.value(ctx, "forgejo", "api.example.org", "", false); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled waiter: %v", err)
 	}
 	close(f.ask.block)

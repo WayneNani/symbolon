@@ -123,7 +123,8 @@ type sshd struct {
 	cmd     *exec.Cmd
 }
 
-func startSSHD(t *testing.T, dir, name, authorized string) *sshd {
+// extra lines go into sshd_config (%s is the server's directory).
+func startSSHD(t *testing.T, dir, name, authorized string, extra ...string) *sshd {
 	t.Helper()
 	d := filepath.Join(dir, name)
 	noErr(t, os.MkdirAll(d, 0o755))
@@ -141,6 +142,9 @@ func startSSHD(t *testing.T, dir, name, authorized string) *sshd {
 	cfg := fmt.Sprintf("Port %d\nListenAddress 127.0.0.1\nHostKey %s\nPidFile %s/pid\nAuthorizedKeysFile %s/authorized_keys\n"+
 		"StrictModes no\nUsePAM no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\n"+
 		"PermitRootLogin prohibit-password\nAllowAgentForwarding yes\nLogLevel VERBOSE\n", port, host, d, d)
+	for _, e := range extra {
+		cfg += strings.ReplaceAll(e, "%s", d) + "\n"
+	}
 	conf := filepath.Join(d, "sshd_config")
 	noErr(t, os.WriteFile(conf, []byte(cfg), 0o644))
 	cmd := exec.Command(tool(t, "sshd"), "-D", "-e", "-f", conf)

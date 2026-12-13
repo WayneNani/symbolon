@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/core/crypto"
 )
 
 const svcURL = "https://git.example.org"
@@ -14,8 +17,16 @@ const svcURL = "https://git.example.org"
 func TestParseAgentRoles(t *testing.T) {
 	p, err := ParsePolicy([]byte(agentPolicy(svcURL, nil)))
 	ok(t, err)
-	if len(p.AgentRoles) != 3 {
+	if len(p.AgentRoles) != 4 {
 		t.Fatal(p.AgentRoles)
+	}
+	x := p.AgentRoles["deploy-ssh"]
+	if x.TTL != 20*time.Minute || x.SSH.TTL != x.TTL || x.SSH.CA.Name != "prod" || x.SSH.Type != crypto.SSHCertUser ||
+		x.SSH.Principals[0] != "deploy" || x.SSH.ForceCommand != "timeout 600 /usr/bin/deploy" || len(x.SSH.Hosts) != 2 ||
+		len(x.SSH.Hosts["web-01.example.org"]) != 2 || x.SSH.Hosts["web-01.example.org"][0].CA ||
+		string(x.SSH.Hosts["web-01.example.org"][1].Key) != string(sshHostKey(1).PublicBlob()) ||
+		!x.SSH.Hosts["web-02.example.org:2222"][0].CA || x.credentials() != nil {
+		t.Fatalf("%+v", x.SSH)
 	}
 	f := p.AgentRoles["forgejo-ci"]
 	if f.TTL != 10*time.Minute || f.MaxPerHour != 3 || f.GitHub != nil || f.OAuth2 != nil ||
@@ -102,7 +113,24 @@ func maximalAgents() map[string]any {
 		oscopes = append(oscopes, strings.Repeat("~", maxOAuthScope-1)+string("abcdefghijklmnopqrstuvwxyzABCDEF"[i]))
 	}
 	oa["scopes"] = oscopes
-	roles := []any{f, g, o}
+	x := agentRolesOf(p, 3)
+	xs := x["ssh"].(map[string]any)
+	var principals, sources []string
+	for i := range maxPrincipals {
+		principals = append(principals, fmt.Sprintf("%s%02d", strings.Repeat("p", maxPrincipal-2), i))
+		sources = append(sources, fmt.Sprintf("2001:db8:%x::/48", i))
+	}
+	var hosts []any
+	for i := range maxSSHHosts {
+		keys := []string{sshHostLine(0)}
+		if i == 0 {
+			keys = repeatStrings(sshHostLine(1), agent.MaxSSHHostKeys)
+		}
+		hosts = append(hosts, map[string]any{"name": fmt.Sprintf("h%02d.example.org", i), "keys": keys})
+	}
+	xs["principals"], xs["source_addresses"], xs["hosts"] = principals, sources, hosts
+	xs["force_command"], xs["extensions"] = strings.Repeat("c", maxForceCommand), sshExtensions
+	roles := []any{f, g, o, x}
 	for i := len(roles); i < maxAgentRoles; i++ {
 		r := map[string]any{"name": fmt.Sprintf("r%02d", i), "oauth2": map[string]any{"token_url": svcURL,
 			"client_id": "c", "client_secret": "symbolon://broker/s"}}
@@ -137,16 +165,16 @@ func TestAgentPolicyErrors(t *testing.T) {
 		"per hour negative": {func(m map[string]any) { agentRolesOf(m, 0)["max_per_hour"] = -1 },
 			"agent role forgejo-ci: max_per_hour below 1"},
 		"no adapter": {func(m map[string]any) { delete(agentRolesOf(m, 0), "forgejo") },
-			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2"},
+			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh"},
 		"null adapter": {func(m map[string]any) { agentRolesOf(m, 0)["forgejo"] = nil },
-			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2"},
+			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh"},
 		"two adapters": {func(m map[string]any) { agentRolesOf(m, 1)["oauth2"] = adapterOf(m, 2, "oauth2") },
-			"agent role gh needs exactly one of forgejo, github_app, oauth2"},
+			"agent role gh needs exactly one of forgejo, github_app, oauth2, ssh"},
 		"forgejo and oauth2": {func(m map[string]any) { agentRolesOf(m, 0)["oauth2"] = adapterOf(m, 2, "oauth2") },
-			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2"},
+			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh"},
 		"forgejo and github": {func(m map[string]any) {
 			agentRolesOf(m, 0)["github_app"] = adapterOf(m, 1, "github_app")
-		}, "agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2"},
+		}, "agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh"},
 		"unknown member": {func(m map[string]any) { agentRolesOf(m, 0)["x"] = 1 }, "not strict JSON with known members"},
 		"unknown adapter member": {func(m map[string]any) { adapterOf(m, 0, "forgejo")["token"] = "x" },
 			"not strict JSON with known members"},
@@ -260,6 +288,57 @@ func TestAgentPolicyErrors(t *testing.T) {
 			"agent role idp: oauth2 audience"},
 		"oauth2 ca": {func(m map[string]any) { adapterOf(m, 2, "oauth2")["ca"] = "symbolon://" },
 			"agent role idp: oauth2 ca"},
+		// ssh (BR-38 with the rules of BR-13 for a user certificate).
+		"ssh ca": {func(m map[string]any) { adapterOf(m, 3, "ssh")["ca"] = "staging" },
+			`agent role deploy-ssh: unknown ssh CA "staging"`},
+		"ssh no principals": {func(m map[string]any) { adapterOf(m, 3, "ssh")["principals"] = []string{} },
+			"role deploy-ssh: no principals"},
+		"ssh principal": {func(m map[string]any) { adapterOf(m, 3, "ssh")["principals"] = []string{"a,b"} },
+			`role deploy-ssh: principal "a,b"`},
+		"ssh agent forwarding": {func(m map[string]any) {
+			adapterOf(m, 3, "ssh")["extensions"] = []string{"permit-agent-forwarding"}
+		}, `role deploy-ssh: extension "permit-agent-forwarding"`},
+		"ssh x11 forwarding": {func(m map[string]any) {
+			adapterOf(m, 3, "ssh")["extensions"] = []string{"permit-X11-forwarding"}
+		}, `role deploy-ssh: extension "permit-X11-forwarding"`},
+		"ssh source address": {func(m map[string]any) { adapterOf(m, 3, "ssh")["source_addresses"] = []string{"x"} },
+			`role deploy-ssh: source address "x"`},
+		"ssh force command": {func(m map[string]any) { adapterOf(m, 3, "ssh")["force_command"] = "a\nb" },
+			"role deploy-ssh: force_command"},
+		"ssh type": {func(m map[string]any) { adapterOf(m, 3, "ssh")["type"] = "host" },
+			"not strict JSON with known members"},
+		"ssh ttl member": {func(m map[string]any) { adapterOf(m, 3, "ssh")["ttl"] = "5m" },
+			"not strict JSON with known members"},
+		"ssh no hosts": {func(m map[string]any) { adapterOf(m, 3, "ssh")["hosts"] = []any{} },
+			"agent role deploy-ssh: no ssh hosts"},
+		"ssh hosts": {func(m map[string]any) {
+			xs := maximalAgents()["agent_roles"].([]any)[3].(map[string]any)["ssh"].(map[string]any)
+			adapterOf(m, 3, "ssh")["hosts"] = append(xs["hosts"].([]any), map[string]any{"name": "x.example.org",
+				"keys": []string{sshHostLine(0)}})
+		}, "agent role deploy-ssh: more than 64 ssh hosts"},
+		"ssh host name": {func(m map[string]any) { sshHostOf(m, 0)["name"] = "Web-01.example.org" },
+			`agent role deploy-ssh: ssh host name "Web-01.example.org"`},
+		"ssh host 443": {func(m map[string]any) { sshHostOf(m, 0)["name"] = "web-01.example.org:443" },
+			`agent role deploy-ssh: ssh host name "web-01.example.org:443"`},
+		"ssh host no keys": {func(m map[string]any) { sshHostOf(m, 0)["keys"] = []string{} },
+			"agent role deploy-ssh: ssh host web-01.example.org has no keys"},
+		"ssh host keys": {func(m map[string]any) {
+			sshHostOf(m, 0)["keys"] = repeatStrings(sshHostLine(0), agent.MaxSSHHostKeys+1)
+		}, "agent role deploy-ssh: ssh host web-01.example.org has more than 8 keys"},
+		"ssh host key": {func(m map[string]any) { sshHostOf(m, 0)["keys"] = []string{"ssh-ed25519 AAAA"} },
+			"agent role deploy-ssh: ssh host web-01.example.org: a key is no authorized_keys line of an allowed type"},
+		"ssh host key options": {func(m map[string]any) {
+			sshHostOf(m, 0)["keys"] = []string{`from="192.0.2.1" ` + sshHostLine(0)}
+		}, "agent role deploy-ssh: ssh host web-01.example.org: a key is no authorized_keys line of an allowed type"},
+		"ssh duplicate host": {func(m map[string]any) { sshHostOf(m, 1)["name"] = "web-01.example.org" },
+			`agent role deploy-ssh: duplicate ssh host "web-01.example.org"`},
+		"ssh host member": {func(m map[string]any) { sshHostOf(m, 0)["port"] = 22 },
+			"not strict JSON with known members"},
+		"ssh and oauth2": {func(m map[string]any) { agentRolesOf(m, 3)["oauth2"] = adapterOf(m, 2, "oauth2") },
+			"agent role deploy-ssh needs exactly one of forgejo, github_app, oauth2, ssh"},
+		"static secret names the ssh CA": {func(m map[string]any) {
+			role(m, 1)["secrets"] = []any{secretOf("X", "symbolon://broker/ssh-ca")}
+		}, "role secrets-only: secret X names a key of the broker"},
 		// The credentials are the broker's own keys (BR-38, BR-13).
 		"static secret names the bot password": {func(m map[string]any) {
 			role(m, 1)["secrets"] = []any{secretOf("X", "symbolon://broker/agent-bot/username")}
@@ -276,6 +355,11 @@ func TestAgentPolicyErrors(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+}
+
+// sshHostOf returns host i of the ssh agent role.
+func sshHostOf(m map[string]any, i int) map[string]any {
+	return adapterOf(m, 3, "ssh")["hosts"].([]any)[i].(map[string]any)
 }
 
 func repeatStrings(s string, n int) []string {

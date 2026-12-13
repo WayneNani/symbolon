@@ -60,8 +60,14 @@ export function AgentApprovalHost({ agents }: { agents: AgentBackend }) {
   return <AgentApprovalDialog key={request.hash} request={request} onAnswer={answer} />;
 }
 
-/** The secret as shown: the item (and field), or for a broker the role and the broker's short id (spec/23 AG-17). */
+/**
+ * The secret as shown: the item (and field), or for a broker the role and the broker's short id (spec/23 AG-17), for
+ * an SSH certificate also the host (AG-20).
+ */
 function secretLabel(r: AgentApproval, t: I18n['t']): string {
+  if (r.sshKey !== '') {
+    return t('agents.secret.ssh', { secret: r.secret, host: r.destination, broker: r.broker.slice(0, 8) });
+  }
   if (r.broker !== '') {
     return t('agents.secret.broker', { secret: r.secret, broker: r.broker.slice(0, 8) });
   }
@@ -71,6 +77,46 @@ function secretLabel(r: AgentApproval, t: I18n['t']): string {
 interface DialogProps {
   request: AgentApproval;
   onAnswer: (decision: AgentDecision) => void;
+}
+
+/** What an approval allows: the allow rules, or for an SSH certificate logins as the role's principals (AG-20). */
+function Allowed({ r, t }: { r: AgentApproval; t: I18n['t'] }) {
+  if (r.sshKey !== '') {
+    return (
+      <>
+        {t('agents.allow.ssh')}
+        <p className={r.mode === 'plain' ? 'm-0 text-xs text-warn' : 'm-0 text-xs'}>
+          {r.mode === 'plain' ? t('agents.allow.advisory') : t('agents.allow.ssh.proxy')}
+        </p>
+      </>
+    );
+  }
+  return (
+    <>
+      {r.allow.length === 0 ? (
+        t('agents.allow.all')
+      ) : (
+        <ul className="m-0 list-none p-0">
+          {r.allow.map((rule) => (
+            <li key={rule.path} className="font-mono text-xs break-all">
+              {rule.methods.join(', ')} {rule.path}
+            </li>
+          ))}
+        </ul>
+      )}
+      {r.mode === 'plain' && r.allow.length > 0 ? (
+        <p className="m-0 text-xs text-warn">{t('agents.allow.advisory')}</p>
+      ) : null}
+    </>
+  );
+}
+
+/** How the secret is used: by the proxy or in plain, for an SSH certificate the key's place (AG-20). */
+function modeLabel(r: AgentApproval, t: I18n['t']): string {
+  if (r.sshKey !== '') {
+    return r.mode === 'plain' ? t('agents.mode.ssh.plain') : t('agents.mode.ssh.proxy');
+  }
+  return r.mode === 'plain' ? t('agents.mode.plain') : t('agents.mode.proxy');
 }
 
 /**
@@ -109,26 +155,20 @@ export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
           <dd className="m-0 min-w-0 break-words">{secret}</dd>
           <dt className="text-muted">{t('agents.destination')}</dt>
           <dd className="m-0 font-mono text-xs break-all">{r.destination}</dd>
+          {r.sshKey === '' ? null : (
+            <>
+              <dt className="text-muted">{t('agents.sshKey')}</dt>
+              <dd className="m-0 min-w-0">
+                <span className="font-mono text-xs break-all">{r.sshKey}</span>
+                <p className="m-0 text-xs text-muted">{t('agents.sshKey.note')}</p>
+              </dd>
+            </>
+          )}
           <dt className="text-muted">{t('agents.mode')}</dt>
-          <dd className={r.mode === 'plain' ? 'm-0 text-warn' : 'm-0'}>
-            {r.mode === 'plain' ? t('agents.mode.plain') : t('agents.mode.proxy')}
-          </dd>
+          <dd className={r.mode === 'plain' ? 'm-0 text-warn' : 'm-0'}>{modeLabel(r, t)}</dd>
           <dt className="text-muted">{t('agents.allow')}</dt>
           <dd className="m-0 min-w-0">
-            {r.allow.length === 0 ? (
-              t('agents.allow.all')
-            ) : (
-              <ul className="m-0 list-none p-0">
-                {r.allow.map((rule) => (
-                  <li key={rule.path} className="font-mono text-xs break-all">
-                    {rule.methods.join(', ')} {rule.path}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {r.mode === 'plain' && r.allow.length > 0 ? (
-              <p className="m-0 text-xs text-warn">{t('agents.allow.advisory')}</p>
-            ) : null}
+            <Allowed r={r} t={t} />
           </dd>
           <dt className="text-muted">{t('agents.window')}</dt>
           <dd className="m-0">{t('agents.window.value', { minutes: Math.max(1, Math.round(r.windowSeconds / 60)) })}</dd>

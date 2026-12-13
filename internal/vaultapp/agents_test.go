@@ -85,6 +85,16 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 	if b := brokerOf(items.AgentSecret{Broker: &items.AgentBroker{Machine: items.ID{0xb0}}}); b != "b0"+strings.Repeat("0", 30) {
 		t.Fatalf("brokerOf %q", b)
 	}
+	if got.SSHKey != "" {
+		t.Fatalf("ssh key %q", got.SSHKey)
+	}
+	key, err := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
+	must(t, err)
+	sv := sync.AgentRequestView{Request: &agent.Request{SSHKey: key.PublicBlob()},
+		Secret: items.AgentSecret{Broker: &items.AgentBroker{SSH: true}}}
+	if f := sshKeyOf(sv); f != key.Fingerprint() {
+		t.Fatalf("sshKeyOf %q", f)
+	}
 	if b, _ := json.Marshal(rulesOf(nil)); string(b) != "[]" {
 		t.Fatalf("no rules encode as %s", b)
 	}

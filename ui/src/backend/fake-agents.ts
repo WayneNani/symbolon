@@ -18,6 +18,7 @@ export function sampleAgentRequest(now: number): AgentApproval {
       { methods: ['POST'], path: '/api/v1/repos/me/x/issues/*/comments' },
     ],
     broker: '',
+    sshKey: '',
     purpose: 'Release-Tag v1.4.0 pushen',
     requestedAt: new Date(now - 5_000).toISOString(),
   };

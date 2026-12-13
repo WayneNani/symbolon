@@ -57,10 +57,13 @@ type AgentSecret struct {
 // AgentBroker names the symbolon-broker that mints a short-lived token for a secret instead of releasing an item's
 // value (AG-17): the broker's machine id, the kid of its bundle that the human compared by fingerprint and the
 // broker role (spec/22 BR-38) whose adapter mints the token. A secret with a broker has neither item nor field.
+// With SSH the role is an agent role of kind ssh: the broker certifies a key the agent side generated for the request
+// (AG-20) instead of minting an HTTP token, and the secret has no allow rules (they describe HTTP requests).
 type AgentBroker struct {
 	Machine ID     `cbor:"machine"`
 	Kid     []byte `cbor:"kid"`
 	Role    string `cbor:"role"`
+	SSH     bool   `cbor:"ssh,omitempty"`
 }
 
 // AgentRule allows requests with one of its methods (sorted, unique, from AgentMethods) whose path matches its
@@ -147,7 +150,8 @@ func (s *AgentSecret) ok() bool {
 	return hostsOK(s.Hosts)
 }
 
-// brokerOK checks the broker of a secret (AG-17): absent, or a 32-byte kid, a role name and no item or field.
+// brokerOK checks the broker of a secret (AG-17): absent, or a 32-byte kid, a role name and no item or field; an SSH
+// broker without allow rules (AG-20).
 func (s *AgentSecret) brokerOK() bool {
 	b := s.Broker
 	if b == nil {
@@ -162,7 +166,20 @@ func (s *AgentSecret) brokerOK() bool {
 	if s.Item != (ID{}) {
 		return false
 	}
+	if b.SSH {
+		if len(s.Allow) != 0 {
+			return false
+		}
+	}
 	return s.Field == ""
+}
+
+// SSH reports whether the secret is an SSH certificate of a broker (AG-20).
+func (s *AgentSecret) SSH() bool {
+	if s.Broker == nil {
+		return false
+	}
+	return s.Broker.SSH
 }
 
 // ValidBrokerRole reports whether r is a broker role name: [a-z0-9][a-z0-9-]{0,62} (spec/22 BR-13).

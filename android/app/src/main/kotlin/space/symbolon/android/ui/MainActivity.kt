@@ -31,14 +31,16 @@ import space.symbolon.android.SymbolonApp
 import space.symbolon.android.core.AttachmentInfo
 import space.symbolon.android.platform.Documents
 import space.symbolon.android.platform.LoginBrowser
+import space.symbolon.android.push.AgentNotification
 import space.symbolon.android.push.LockedNotification
 import space.symbolon.android.qr.QrScanner
 
 /**
  * The app's only window. FLAG_SECURE for every screen: no screenshots, no recording, a blank thumbnail in the
- * recent apps (they all show vault data, the pairing code or the camera preview of the scanner). The screens are
- * Compose; no WebView. Besides the launcher it takes the IdP's redirect (a verified app link, spec/24 IP-8b) and
- * hands it to the core, which checks it; any app can send such an intent.
+ * recent apps (they all show vault data, the pairing code, the approval of an agent's request or the camera preview
+ * of the scanner). The screens are Compose; no WebView. Besides the launcher it takes the IdP's redirect (a verified
+ * app link, spec/24 IP-8b) and hands it to the core, which checks it, and the tap on the agent notification
+ * ([ACTION_AGENTS]), which only opens the approval screen; any app can send such intents.
  */
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels {
@@ -47,7 +49,11 @@ class MainActivity : ComponentActivity() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 (application as SymbolonApp).let { app ->
                     AppViewModel(app.backend, Dispatchers.IO, push = app.pushController,
-                        onUnlocked = { LockedNotification.cancel(app) })
+                        onUnlocked = {
+                            LockedNotification.cancel(app)
+                            AgentNotification.cancel(app)
+                        },
+                        onAgentShown = { AgentNotification.cancel(app) })
                 } as T
         }
     }
@@ -94,8 +100,20 @@ class MainActivity : ComponentActivity() {
         redirect(intent)
     }
 
-    /** Hands the IdP's redirect to the core (spec/24 IP-8b); everything else in an intent is ignored. */
+    override fun onResume() {
+        super.onResume()
+        vm.resumed()
+    }
+
+    /**
+     * Hands the IdP's redirect to the core (spec/24 IP-8b) and opens the approval screen for the agent notification
+     * (spec/23 §5); everything else in an intent is ignored.
+     */
     private fun redirect(intent: Intent?) {
+        if (intent?.action == ACTION_AGENTS) {
+            vm.agentsRequested()
+            return
+        }
         if (intent?.action != Intent.ACTION_VIEW) return
         val data = intent.dataString ?: return
         if (IdpRedirect.isCallback(data)) vm.idpRedirect(data)
@@ -166,7 +184,10 @@ class MainActivity : ComponentActivity() {
             if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
     }
 
-    private companion object {
-        const val NOTIFICATIONS = 1
+    companion object {
+        private const val NOTIFICATIONS = 1
+
+        /** The action of the agent notification's intent: open the approval screen (nothing else). */
+        const val ACTION_AGENTS = "space.symbolon.android.action.AGENT_REQUESTS"
     }
 }

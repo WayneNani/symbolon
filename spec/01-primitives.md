@@ -367,6 +367,7 @@ label used by two constructions below is listed with both.
 | `tlog-cosign` | Sign | witness co-signature of a tree head (20 §2.2) |
 | `idp-nonce` | hash | OIDC `nonce` binding an ID token to a server session key (24 IP-6) |
 | `idp-subject` | hash | the IdP subject binding stored by the server (24 IP-12) |
+| `agent-confirm-code` | hash | confirmation code of an AI agent's request, over its `request_hash` (23 AG-27) |
 
 **Retired labels of draft 0 (never reuse):** `passkey-kek`, `recovery-kek`, `recovery-code-check`, `merkle-leaf`,
 `merkle-node`, `wrap/gk`, `log/group`, `share-email`, `request-sk` (now `wrap/request-sk`), `request-pk` (now

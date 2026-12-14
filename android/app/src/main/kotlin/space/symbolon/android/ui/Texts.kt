@@ -5,6 +5,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import space.symbolon.android.core.AccountChange
+import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.Finding
@@ -12,8 +13,8 @@ import space.symbolon.android.core.Transparency
 
 /**
  * The German texts of the screens that carry logic (the same wording as the desktop app, ui/src/i18n): the
- * notification area, the transparency status, the history and the security report. Pure functions, so that the
- * JVM tests check them.
+ * notification area, the transparency status, the history, the security report and the approval of an agent's
+ * request. Pure functions, so that the JVM tests check them.
  */
 object Texts {
     private val dateFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
@@ -257,5 +258,91 @@ object Texts {
         "totp-available" -> "2FA mit TOTP möglich: Die Seite bietet TOTP, der Eintrag hat keins."
         "passkey-available" -> "Passkey möglich: Die Seite bietet Passkeys, der Eintrag hat keinen."
         else -> f.category
+    }
+
+    // The approval of an agent's request (spec/23 AG-10; ui/src/i18n/de-agents.ts).
+
+    const val AGENT_TITLE = "Zugangsdaten für einen KI-Agenten freigeben?"
+    const val AGENT_BODY = "Ein Agent bittet um ein Secret. Prüfe vor allem Agent, Secret und Ziel."
+    const val AGENT_NONE = "Keine offenen Anfragen von Agenten."
+    const val AGENT_CONFIRM_NOTE = "Vergleiche ihn mit der Ausgabe des Agenten: Stimmt er nicht überein, hat eine " +
+        "andere Sitzung angefragt – dann ablehnen."
+    const val AGENT_SSH_KEY_NOTE = "für diese Anfrage auf der Agentenseite erzeugt"
+    const val AGENT_PURPOSE_NOTE = "Vom Agenten angegeben, nicht geprüft."
+
+    /** The text of the notification after a sync found an open request: nothing about agent or secret (lock screen). */
+    const val AGENT_NOTIFICATION = "Ein Agent fragt nach einem Geheimnis. Entsperren, um zu entscheiden."
+
+    /** After a decision was refused because another request was listed under the id (AG-10). */
+    const val AGENT_CHANGED = "Die Anfrage hat sich geändert; es wurde nichts entschieden. Sie wird neu angezeigt – " +
+        "prüfe sie noch einmal."
+    const val AGENT_GONE = "Die Anfrage ist nicht mehr offen: abgelaufen oder auf einem anderen Gerät entschieden."
+
+    fun agentFingerprint(r: AgentRequest): String = "Fingerabdruck ${r.agentFingerprint}"
+
+    /**
+     * The secret as shown: the item (and field); for a broker the role and the broker's short id (AG-17), for an SSH
+     * certificate also the host (AG-20), for a TOTP code that the key stays on the device (AG-23).
+     */
+    fun agentSecret(r: AgentRequest): String = when {
+        r.totp -> "Einmalcode (TOTP) aus ${r.secret} – der TOTP-Schlüssel bleibt auf dem Gerät"
+        r.sshKey.isNotEmpty() ->
+            "SSH-Zertifikat über Broker-Rolle ${r.secret} für Host ${r.destination} (Broker ${r.broker.take(8)})"
+        r.broker.isNotEmpty() -> "kurzlebiges Token der Rolle ${r.secret} von Broker ${r.broker.take(8)}"
+        r.field.isEmpty() -> r.secret
+        else -> "${r.secret} (Feld ${r.field})"
+    }
+
+    /** How the secret is used: by the proxy or in plain; for an SSH certificate where the key stays (AG-20). */
+    fun agentMode(r: AgentRequest): String = when {
+        r.totp -> "Klartext an den Agenten: er kann den Code bis zum Ende seiner Periode auch anderswo verwenden"
+        r.sshKey.isNotEmpty() && r.mode == "plain" ->
+            "Schlüssel und Zertifikat an den Agenten: er kann sich damit auch an anderen Hosts der Rolle anmelden"
+        r.sshKey.isNotEmpty() -> "Schlüssel bleibt im SSH-Agenten des Symbolon-Proxy; der Agent sieht ihn nicht"
+        r.mode == "plain" -> "Klartext an den Agenten: er kann den Wert auch anderswo verwenden"
+        else -> "wird vom Symbolon-Proxy eingesetzt; der Agent sieht den Wert nicht"
+    }
+
+    /** Plain mode: the agent process holds what is released (AG-15); the screen marks it. */
+    fun agentPlain(r: AgentRequest): Boolean = r.totp || r.mode == "plain"
+
+    /**
+     * What an approval allows, one line each: the allow rules or every request to the destination (AG-16); for an SSH
+     * certificate logins as the role's principals, for a TOTP code the code for the destination.
+     */
+    fun agentAllowed(r: AgentRequest): List<String> = when {
+        r.totp -> listOf("den Code für das Ziel (nur ein Hinweis)")
+        r.sshKey.isNotEmpty() -> listOf("SSH-Anmeldungen als Principals der Broker-Rolle")
+        r.allow.isEmpty() -> listOf("alle Anfragen an das Ziel")
+        else -> r.allow.map { "${it.methods.joinToString(", ")} ${it.path}" }
+    }
+
+    /**
+     * The note under the allowed requests: in plain mode they are only advisory (AG-15, AG-16); through the proxy an
+     * SSH certificate works only at hosts with the role's host keys (PX-16). null: no note.
+     */
+    fun agentAllowedNote(r: AgentRequest): String? = when {
+        r.totp -> null
+        r.sshKey.isNotEmpty() && r.mode != "plain" -> "nur an Hosts mit den Host-Schlüsseln der Rolle"
+        r.mode == "plain" && (r.sshKey.isNotEmpty() || r.allow.isNotEmpty()) -> AGENT_ADVISORY
+        else -> null
+    }
+
+    private const val AGENT_ADVISORY = "nur ein Hinweis: im Klartext-Modus kann der Agent den Wert beliebig verwenden"
+
+    /** The window in whole minutes (at least 1); for a TOTP code it ends with the code's period at the latest. */
+    fun agentWindow(r: AgentRequest): String {
+        val minutes = maxOf(1, Math.round(r.windowSeconds / 60.0).toInt())
+        return if (r.totp) "bis zum Ende der Code-Periode, höchstens $minutes min" else "$minutes min"
+    }
+
+    /** The purpose, quoted: it is the agent's claim (shown with [AGENT_PURPOSE_NOTE]). */
+    fun agentPurpose(r: AgentRequest): String = if (r.purpose.isEmpty()) "keine" else "„${r.purpose}“"
+
+    /** How many more requests wait after the one shown. */
+    fun agentMore(n: Int): String? = when {
+        n <= 0 -> null
+        n == 1 -> "Danach wartet noch 1 weitere Anfrage."
+        else -> "Danach warten noch $n weitere Anfragen."
     }
 }

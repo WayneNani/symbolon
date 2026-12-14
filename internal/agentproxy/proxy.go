@@ -42,6 +42,10 @@ const (
 	PurposeHeader = "X-Symbolon-Purpose"
 	// PlaceholderPrefix starts every placeholder (PX-4).
 	PlaceholderPrefix = "symbolon://agent/"
+	// ConfirmHeader names, in an answer that rests on an approval, the confirmation code of the request that asked for
+	// it, one "handle=code" per handle (AG-27, PX-19). The proxy sets it itself; an upstream header of that name is
+	// dropped.
+	ConfirmHeader = "X-Symbolon-Confirm"
 )
 
 // Placeholder returns the placeholder of a handle.
@@ -58,9 +62,10 @@ type Secret struct {
 	Headers []string
 }
 
-// Asker asks the owner's devices (agentclient.Asker over a machine session); it returns the request and the
-// approval.
-type Asker func(ctx context.Context, p agent.Params, timeout time.Duration) (*agent.Request, *agent.Decision, error)
+// Asker asks the owner's devices (agentclient.Asker.AskWith over a machine session); it calls created once the
+// server stored the request, before the wait, and returns the request and the approval.
+type Asker func(ctx context.Context, p agent.Params, timeout time.Duration, created func(*agent.Request)) (
+	*agent.Request, *agent.Decision, error)
 
 // Config configures a Proxy.
 type Config struct {
@@ -98,12 +103,14 @@ type Proxy struct {
 type grantKey struct{ handle, host string }
 
 // grant is an accepted approval: the value, the allow rules of the decision (AG-16) and the end of the window; for
-// an SSH secret the key and the certificate instead of a value (PX-16).
+// an SSH secret the key and the certificate instead of a value (PX-16). confirm is the confirmation code of the
+// request that asked (AG-27); a failed approval returns a grant with the code only.
 type grant struct {
-	value []byte
-	allow []items.AgentRule
-	until time.Time
-	ssh   *sshGrant
+	value   []byte
+	allow   []items.AgentRule
+	until   time.Time
+	ssh     *sshGrant
+	confirm string
 }
 
 // call is one approval in flight; concurrent requests for the same (handle, host) wait for it (PX-5).
@@ -275,14 +282,23 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) outcome {
 	for _, h := range handles {
 		g, err := p.value(r.Context(), h, host, purposeOf(r, p.cfg.Purpose), false)
 		if err != nil {
-			return p.approvalFailed(w, err, handles)
+			return p.approvalFailed(w, err, handles, h, g.confirm)
 		}
+		addConfirm(w, h, g.confirm) // on every answer from here on, the 403 of a request outside the rules too
 		if err := permitted(r, g.allow); err != nil {
 			return refuse(w, http.StatusForbidden, "denied", err.Error(), handles)
 		}
 		values[h] = g.value
 	}
 	return p.forward(w, r, host, uses, values, handles)
+}
+
+// addConfirm adds "handle=code" to the answer's ConfirmHeader (PX-19); nothing without a code (no request stored).
+func addConfirm(w http.ResponseWriter, handle, code string) {
+	if code == "" {
+		return
+	}
+	w.Header().Add(ConfirmHeader, handle+"="+code)
 }
 
 // overrideHeaders let some frameworks treat a request as another method; a request using a secret with allow rules
@@ -309,19 +325,30 @@ func permitted(r *http.Request, allow []items.AgentRule) error {
 	return nil
 }
 
-// approvalFailed answers a request whose approval failed: 403 denied or a TOTP code (released in plain mode only,
-// AG-25), 504 no decision, 502 anything else.
-func (p *Proxy) approvalFailed(w http.ResponseWriter, err error, handles []string) outcome {
+// approvalFailed answers a request whose approval for handle failed (failure); the answers a device could have
+// decided name the request's confirmation code (PX-19).
+func (p *Proxy) approvalFailed(w http.ResponseWriter, err error, handles []string, handle, code string) outcome {
+	status, result, text, decided := failure(err)
+	if decided {
+		addConfirm(w, handle, code)
+	}
+	return refuse(w, status, result, text, handles)
+}
+
+// failure classifies a failed approval: 403 denied or a TOTP code (released in plain mode only, AG-25), 504 no
+// decision, 502 anything else. decided reports whether the human could have answered the request (the first
+// three: the code identifies it, PX-19).
+func failure(err error) (status int, result, text string, decided bool) {
 	switch {
 	case errors.Is(err, agent.ErrDenied):
-		return refuse(w, http.StatusForbidden, "denied", "the owner denied the request", handles)
+		return http.StatusForbidden, "denied", "the owner denied the request", true
 	case errors.Is(err, agent.ErrTOTPMode):
-		return refuse(w, http.StatusForbidden, "refused",
-			"the secret is a TOTP code, released only in plain mode (symbolon agent request)", handles)
+		return http.StatusForbidden, "refused",
+			"the secret is a TOTP code, released only in plain mode (symbolon agent request)", true
 	case errors.Is(err, agentclient.ErrTimeout):
-		return refuse(w, http.StatusGatewayTimeout, "timeout", "no decision in time", handles)
+		return http.StatusGatewayTimeout, "timeout", "no decision in time", true
 	}
-	return refuse(w, http.StatusBadGateway, "refused", "approval failed", handles)
+	return http.StatusBadGateway, "refused", "approval failed", false
 }
 
 // targetHost returns the normalised host of an absolute http:// request (AG-3): lowercase, the default ports 80
@@ -470,18 +497,23 @@ func (p *Proxy) value(ctx context.Context, handle, host, purpose string, ssh boo
 		key = newSSHKey()
 		params.SSHKey = key.PublicBlob()
 	}
-	r, d, err := p.cfg.Ask(context.WithoutCancel(ctx), params, p.cfg.Timeout)
+	created := func(r *agent.Request) {
+		p.cfg.Logger.Info("approval requested", "handle", handle, "host", host, "confirm", r.ConfirmCode())
+	}
+	r, d, err := p.cfg.Ask(context.WithoutCancel(ctx), params, p.cfg.Timeout, created)
 	var g grant
 	if err == nil {
 		g, err = p.accepted(handle, host, key, r, d)
 	}
+	if r != nil {
+		g.confirm = r.ConfirmCode()
+	}
 	p.mu.Lock()
 	delete(p.pending, k)
 	if err == nil {
-		c.g = g
 		p.grants[k] = g
 	}
-	c.err = err
+	c.g, c.err = g, err
 	p.mu.Unlock()
 	if g.ssh != nil {
 		p.reload() // before anyone learns of the grant: the certificate is in the agent when the answer arrives
@@ -579,6 +611,9 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, host string, use
 	for name, vs := range res.Header {
 		if slices.Contains(hopHeaders, name) {
 			continue
+		}
+		if name == ConfirmHeader {
+			continue // only the proxy names codes (PX-19), set before forwarding
 		}
 		for _, v := range vs {
 			w.Header().Add(name, redactString(v, vals, repl))

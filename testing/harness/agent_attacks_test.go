@@ -307,8 +307,9 @@ func proxyScene(t *testing.T, s *agentScene, api http.RoundTripper, logbuf *byte
 	p, err := agentproxy.New(agentproxy.Config{Token: "tkn", Upstream: api,
 		Logger:  slog.New(slog.NewJSONHandler(logbuf, nil)),
 		Secrets: []agentproxy.Secret{{Handle: "forgejo", Hosts: []string{"api.example.org"}, Headers: []string{"Authorization"}}},
-		Ask: func(ctx context.Context, p agent.Params, timeout time.Duration) (*agent.Request, *agent.Decision, error) {
-			return s.asker.Ask(ctx, s.a.Session(), p, timeout)
+		Ask: func(ctx context.Context, p agent.Params, timeout time.Duration, created func(*agent.Request)) (
+			*agent.Request, *agent.Decision, error) {
+			return s.asker.AskWith(ctx, s.a.Session(), p, timeout, created)
 		}})
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,102 @@
+package mobile
+
+import "github.com/WayneNani/symbolon/internal/vaultapp"
+
+// AI agents (spec/23 §5, AG-10, OI-243): the approval screen of the mobile app. A ping only starts the normal sync
+// (17 NT-12); the app then asks for the open agent requests that passed this device's checks (AG-9) and shows one at a
+// time. The checks, the decision and the value, grant or one-time code it releases are those of the desktop app
+// (internal/vaultapp, core/sync): the app sees only what the screen shows, never a value.
+
+// AgentRequest is an open agent request as this device checked it, for the approval screen (AG-10). Agent, Secret,
+// Field, Destination, Mode, WindowSeconds and Allow are authenticated by the agent record and the request's signature;
+// Purpose is the agent's own claim and is shown as such. DecideAgent names the request by ID and Hash.
+type AgentRequest struct {
+	ID string
+	// Hash is the request_hash of exactly the request shown (hex); the screen is keyed by it.
+	Hash string
+	// Confirm is the confirmation code (AG-27, "K7F3-QX9M"), computed from the checked request: the agent side shows
+	// the same code for the same request.
+	Confirm string
+	// Agent is the record's title; AgentFingerprint the fingerprint of the agent bundle the record pins.
+	Agent            string
+	AgentFingerprint string
+	// Secret is the item's title, for a secret with a broker the broker role (AG-17); Field the field released, ""
+	// for the item's value.
+	Secret string
+	Field  string
+	Handle string
+	// Destination is the host the secret may go to; Mode is "proxy" or "plain".
+	Destination   string
+	Mode          string
+	WindowSeconds int
+	// Allow are the secret's allow rules (AG-16); none: every request to the destination.
+	Allow *AgentRuleList
+	// Broker is the broker's machine id (hex) of a secret with a broker, "" otherwise; SSHKey is the SHA256
+	// fingerprint of the key the broker certifies (AG-20), "" for a token or a value.
+	Broker string
+	SSHKey string
+	// TOTP marks a secret that releases a one-time code (AG-23); the TOTP key stays on the device, and the window ends
+	// at the latest with the code's period (WindowSeconds is the most it can be).
+	TOTP bool
+	// Purpose is the agent's unverified statement, "" without one.
+	Purpose string
+	// RequestedAt is the RFC 3339 time of the request (the agent's clock, checked within AG-9's bounds).
+	RequestedAt string
+}
+
+// AgentRule is an allow rule: the methods and a path pattern (AG-16).
+type AgentRule struct {
+	Methods *StringList
+	Path    string
+}
+
+// AgentRuleList is a list of allow rules.
+type AgentRuleList struct{ v []AgentRule }
+
+// Len returns the number of rules.
+func (l *AgentRuleList) Len() int { return len(l.v) }
+
+// Get returns rule i, nil if i is out of range.
+func (l *AgentRuleList) Get(i int) *AgentRule { return get(l.v, i) }
+
+// AgentRequestList is a list of agent requests.
+type AgentRequestList struct{ v []AgentRequest }
+
+// Len returns the number of requests.
+func (l *AgentRequestList) Len() int { return len(l.v) }
+
+// Get returns request i, nil if i is out of range.
+func (l *AgentRequestList) Get(i int) *AgentRequest { return get(l.v, i) }
+
+// AgentRequests returns the open agent requests that passed this device's checks and that this app did not decide
+// yet, oldest first; an empty list without any. CodeLocked while the app is locked. It does not count as user activity.
+func (x *App) AgentRequests() (*AgentRequestList, error) {
+	vs, err := x.m.AgentRequests()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AgentRequest, 0, len(vs))
+	for _, v := range vs {
+		out = append(out, agentRequest(v))
+	}
+	return &AgentRequestList{v: out}, nil
+}
+
+func agentRequest(v vaultapp.AgentApproval) AgentRequest {
+	rules := make([]AgentRule, 0, len(v.Allow))
+	for _, r := range v.Allow {
+		rules = append(rules, AgentRule{Methods: stringList(r.Methods), Path: r.Path})
+	}
+	return AgentRequest{ID: v.ID, Hash: v.Hash, Confirm: v.Confirm, Agent: v.Agent, AgentFingerprint: v.AgentFingerprint,
+		Secret: v.Secret, Field: v.Field, Handle: v.Handle, Destination: v.Destination, Mode: v.Mode,
+		WindowSeconds: v.WindowSeconds, Allow: &AgentRuleList{v: rules}, Broker: v.Broker, SSHKey: v.SSHKey, TOTP: v.TOTP,
+		Purpose: v.Purpose, RequestedAt: v.RequestedAt}
+}
+
+// DecideAgent approves (approve) or denies the request the screen showed, named by its ID and Hash (AG-10, AG-11).
+// The core lists and checks the requests again and decides only if the request under the id still has that hash:
+// otherwise CodeChanged and nothing is decided (the app shows the request anew). CodeNotFound: the request is no
+// longer open (decided elsewhere or expired); CodeInvalid: an id or hash that is not hex of the right length.
+func (x *App) DecideAgent(id, requestHash string, approve bool) error {
+	return x.m.DecideAgent(id, requestHash, approve)
+}

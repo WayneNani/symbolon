@@ -602,7 +602,9 @@ symbolon broker export --url https://broker.example.org --role migrate-app [--en
 
 `symbolon agent register|list|approve|deny|revoke` auf deinem Gerät, `symbolon agent request` auf dem Host des
 Agenten (Klartext-Modus) und `symbolon-proxy` für die Sandbox des Agenten. `--secret 'H=EINTRAG#totp@HOST+plain'`
-gibt TOTP-Einmalcodes statt eines Werts frei. Anleitung und Grenzen: [agents.md](agents.md).
+gibt TOTP-Einmalcodes statt eines Werts frei. `agent request` nennt auf stderr den Bestätigungscode der Anfrage und
+den Fingerabdruck des Agenten, bevor es wartet; `agent list`, `approve` und `deny` zeigen beides zum Vergleich
+(spec/23 AG-27). Anleitung und Grenzen: [agents.md](agents.md).
 
 ## Teilen: Familie und Team (05 §8, §9)
 

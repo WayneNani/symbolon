@@ -58,7 +58,7 @@ func TestInteropAgentSSHCertificate(t *testing.T) {
 	var mu stdsync.Mutex
 	now := time.Now()
 	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	ask := func(_ context.Context, p agent.Params, _ time.Duration) (*agent.Request, *agent.Decision, error) {
+	ask := func(_ context.Context, p agent.Params, _ time.Duration, _ func(*agent.Request)) (*agent.Request, *agent.Decision, error) {
 		line, err := ca.SignSSHCertificate(p.SSHKey, crypto.SSHCertSpec{Type: crypto.SSHCertUser,
 			KeyID: "symbolon-broker:agent:interop:deploy-ssh", Serial: 42, Principals: []string{"deploy"},
 			ValidAfter: uint64(time.Now().Unix() - 60), ValidBefore: uint64(time.Now().Unix() + 600)}) //nolint:gosec // G115

@@ -17,24 +17,63 @@ import kotlin.concurrent.thread
 import space.symbolon.android.SymbolonApp
 import space.symbolon.android.core.BackendException
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.VaultBackend
 import space.symbolon.android.ui.MainActivity
+import space.symbolon.android.ui.Texts
+
+/** What the job of a ping found (spec/17 NT-12, NT-13; spec/23 §5). */
+enum class PushOutcome {
+    /** The app is locked: nothing synced, the content-free notification of NT-13. */
+    LOCKED,
+
+    /** Synced, and an agent request this device checked waits for a decision: the agent notification. */
+    AGENT_REQUEST,
+
+    /** Synced (or the sync failed; the app reports it as for every sync), no agent request open. */
+    SYNCED,
+}
+
+/**
+ * The reaction to a checked ping: the normal sync, nothing else (NT-12). Only the sync finds whether an agent asked
+ * (the ping says nothing, NT-5): afterwards the app asks the core for the open requests it checked (spec/23 AG-9).
+ */
+object PushSync {
+    fun run(backend: VaultBackend): PushOutcome {
+        try {
+            backend.pushReceived()
+        } catch (e: BackendException) {
+            if (e.code == ErrorCode.LOCKED) return PushOutcome.LOCKED
+        }
+        val open = try {
+            backend.agentRequests().isNotEmpty()
+        } catch (_: BackendException) {
+            false
+        }
+        return if (open) PushOutcome.AGENT_REQUEST else PushOutcome.SYNCED
+    }
+}
 
 /**
  * The job a ping schedules (NT-14): one job with a fixed id that needs a network, so any number of pings before it
  * runs is one sync. It brings the subscription up to date, then syncs; while the app is locked it shows the one
- * content-free notification of NT-13 instead. JobScheduler is part of the platform: no WorkManager.
+ * content-free notification of NT-13 instead. When the sync found an agent request (spec/23 §5) it shows the agent
+ * notification, which names nothing of agent or secret. JobScheduler is part of the platform: no WorkManager.
  */
 class PushSyncService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val app = application as SymbolonApp
         thread(name = "symbolon-push-sync") {
-            val locked = try {
-                app.backend.pushReceived()
-                false
-            } catch (e: BackendException) {
-                e.code == ErrorCode.LOCKED
+            when (PushSync.run(app.backend)) {
+                PushOutcome.LOCKED -> LockedNotification.show(this)
+                PushOutcome.AGENT_REQUEST -> {
+                    AgentNotification.show(this)
+                    app.pushController.refresh()
+                }
+                PushOutcome.SYNCED -> {
+                    AgentNotification.cancel(this)
+                    app.pushController.refresh()
+                }
             }
-            if (locked) LockedNotification.show(this) else app.pushController.refresh()
             jobFinished(params, false)
         }
         return true
@@ -74,6 +113,41 @@ object LockedNotification {
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("Symbolon")
             .setContentText("Es gibt Neues. Zum Abgleichen entsperren.")
+            .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(ID, n)
+    }
+
+    fun cancel(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(ID)
+    }
+}
+
+/**
+ * The notification of an agent request (spec/23 §5, OI-243): posted after a sync found a request this device checked.
+ * Fixed text and id, no agent, secret, host or count, so it may show on the lock screen; tapping opens the app at the
+ * approval screen (after unlocking). It disappears with the unlock and when the approval screen shows a request.
+ */
+object AgentNotification {
+    private const val CHANNEL = "agents"
+    private const val ID = 2
+
+    fun show(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        if (!nm.areNotificationsEnabled()) return
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Anfragen von Agenten", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(context, 1,
+            Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_AGENTS), PendingIntent.FLAG_IMMUTABLE)
+        val n = android.app.Notification.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("Symbolon")
+            .setContentText(Texts.AGENT_NOTIFICATION)
             .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setAutoCancel(true)

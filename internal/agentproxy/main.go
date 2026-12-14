@@ -199,8 +199,9 @@ func run(ctx context.Context, args []string, env Env) error {
 		}
 		asker.WithBroker(bc)
 	}
-	cfg.Ask = func(ctx context.Context, p agent.Params, timeout time.Duration) (*agent.Request, *agent.Decision, error) {
-		return asker.Ask(ctx, t, p, timeout)
+	cfg.Ask = func(ctx context.Context, p agent.Params, timeout time.Duration, created func(*agent.Request)) (
+		*agent.Request, *agent.Decision, error) {
+		return asker.AskWith(ctx, t, p, timeout, created)
 	}
 	logger := slog.New(slog.NewJSONHandler(env.Stderr, nil))
 	cfg.Logger = logger
@@ -240,8 +241,8 @@ func run(ctx context.Context, args []string, env Env) error {
 		fmt.Fprintf(env.Stdout, "ssh %s: POST http://%s%s?handle=%s&host=HOST (hosts %s), SSH_AUTH_SOCK=%s\n", s.Handle,
 			SSHHost, SSHPath, s.Handle, strings.Join(s.Hosts, ","), *sshSocket)
 	}
-	logger.Info("symbolon-proxy started", "agent", m.Identity().ID().String()[:8], "secrets", len(cfg.Secrets),
-		"ssh", len(cfg.SSH))
+	logger.Info("symbolon-proxy started", "agent", m.Identity().ID().String()[:8],
+		"fingerprint", m.Identity().Fingerprint(), "secrets", len(cfg.Secrets), "ssh", len(cfg.SSH))
 	if env.Started != nil {
 		env.Started(l.Addr().String())
 	}

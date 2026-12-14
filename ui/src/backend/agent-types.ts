@@ -29,8 +29,15 @@ export interface AgentApproval {
    * (spec/23 AG-10), since the server could list another request under the same id.
    */
   hash: string;
+  /**
+   * Confirmation code of the request (spec/23 AG-27), computed by the backend from the request it checked, never
+   * taken from the server: the agent side shows the same code for the same request ("K7F3-QX9M").
+   */
+  confirm: string;
   /** The agent's name from its record. */
   agent: string;
+  /** Fingerprint of the agent identity the record pins (spec/23 AG-10), as compared at registration. */
+  agentFingerprint: string;
   /** Title of the item whose value is released (with a broker: the broker role). */
   secret: string;
   /** Field label or kind; empty: the item's value. */
@@ -64,8 +71,8 @@ export interface AgentApproval {
 }
 
 export interface AgentBackend {
-  /** The oldest open request, null if there is none (and while locked). Polled by the UI. */
-  getRequest(): Promise<AgentApproval | null>;
+  /** The open requests that passed the device's checks, oldest first; empty if there is none. Polled by the UI. */
+  getRequests(): Promise<AgentApproval[]>;
   /** Decides the request shown: its id and hash (spec/23 AG-10, AG-11). */
   answer(id: string, hash: string, decision: AgentDecision): Promise<void>;
 }

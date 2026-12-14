@@ -182,3 +182,27 @@ func TestDefaultWait(t *testing.T) {
 		t.Fatalf("real timer: %v", err)
 	}
 }
+
+func TestAskWithCreated(t *testing.T) { // AG-27: the code is known once the request is stored, before the wait
+	s := newScene(t)
+	var seen []*agent.Request
+	var sleepsAtCall int
+	created := func(r *agent.Request) {
+		seen = append(seen, r)
+		sleepsAtCall = s.sleeps
+	}
+	s.onSleep = func() { s.w.DecideAll(true) }
+	r, _, err := s.asker.AskWith(s.w.Ctx, s.a.Session(), params(), time.Minute, created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 || seen[0] != r || sleepsAtCall != 0 {
+		t.Fatalf("created called %d times, after %d polls", len(seen), sleepsAtCall)
+	}
+	// A request the server did not store is never announced.
+	boom := errors.New("boom")
+	if _, _, err := s.asker.AskWith(s.w.Ctx, failing{Transport: s.a.Session(), create: boom}, params(), time.Minute,
+		created); !errors.Is(err, boom) || len(seen) != 1 {
+		t.Fatalf("create failed: %v, %d calls", err, len(seen))
+	}
+}

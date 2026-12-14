@@ -19,24 +19,27 @@ export function AgentApprovalMount() {
 }
 
 /**
- * Polls the backend for the oldest open agent request that passed the device's checks (spec/23 AG-9) and shows one
- * dialog at a time. The backend releases the value itself after "Freigeben"; the UI never sees it.
+ * Polls the backend for the open agent requests that passed the device's checks (spec/23 AG-9) and shows one dialog at
+ * a time: the oldest one the user did not close. Escape (or a click outside) closes the dialog without deciding
+ * (spec/23 §5); that request (that hash: another request under its id is shown anew) stays hidden until the app is
+ * locked, which unmounts the host. The backend releases the value itself after "Freigeben"; the UI never sees it.
  */
 export function AgentApprovalHost({ agents }: { agents: AgentBackend }) {
-  const [request, setRequest] = useState<AgentApproval | null>(null);
+  const [requests, setRequests] = useState<AgentApproval[]>([]);
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     let active = true;
     const refresh = () => {
-      agents.getRequest().then(
+      agents.getRequests().then(
         (next) => {
           if (active) {
-            setRequest(next);
+            setRequests(next);
           }
         },
         () => {
           if (active) {
-            setRequest(null);
+            setRequests([]);
           }
         },
       );
@@ -49,15 +52,19 @@ export function AgentApprovalHost({ agents }: { agents: AgentBackend }) {
     };
   }, [agents]);
 
-  if (request === null) {
+  const request = requests.find((r) => !closed.has(r.hash));
+  if (request === undefined) {
     return null;
   }
   const answer = (decision: AgentDecision) => {
-    setRequest(null);
+    setRequests((rs) => rs.filter((r) => r.hash !== request.hash));
     // A request that expired or was decided elsewhere in the meantime is "not-found": nothing to do.
     agents.answer(request.id, request.hash, decision).catch(() => undefined);
   };
-  return <AgentApprovalDialog key={request.hash} request={request} onAnswer={answer} />;
+  const close = () => {
+    setClosed((c) => new Set(c).add(request.hash));
+  };
+  return <AgentApprovalDialog key={request.hash} request={request} onAnswer={answer} onClose={close} />;
 }
 
 /**
@@ -80,6 +87,8 @@ function secretLabel(r: AgentApproval, t: I18n['t']): string {
 interface DialogProps {
   request: AgentApproval;
   onAnswer: (decision: AgentDecision) => void;
+  /** Escape or a click outside: the dialog closes, nothing is decided (spec/23 §5). */
+  onClose: () => void;
 }
 
 /**
@@ -132,12 +141,12 @@ function modeLabel(r: AgentApproval, t: I18n['t']): string {
 }
 
 /**
- * The question (spec/23 AG-10): the authenticated facts first (agent, secret, destination, use, allowed requests,
- * window), then the
- * agent's purpose, quoted and marked as unverified. "Ablehnen" comes first and has the focus; Escape and a click
- * outside deny. "Freigeben" is armed only after a moment, so a keystroke meant elsewhere never approves.
+ * The question (spec/23 AG-10): the authenticated facts first (agent with its fingerprint, the confirmation code of
+ * AG-27, secret, destination, use, allowed requests, window), then the agent's purpose, quoted and marked as
+ * unverified. "Ablehnen" comes first and has the focus; Escape and a click
+ * outside close the dialog without deciding (onClose). "Freigeben" is armed only after a moment, so a keystroke meant elsewhere never approves.
  */
-export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
+export function AgentApprovalDialog({ request: r, onAnswer, onClose }: DialogProps) {
   const { t, relative } = useI18n();
   const [armed, setArmed] = useState(false);
   const [now] = useState(Date.now);
@@ -155,14 +164,22 @@ export function AgentApprovalDialog({ request: r, onAnswer }: DialogProps) {
   return (
     <Dialog
       open
-      onOpenChange={() => {
-        onAnswer('deny');
-      }}
+      onOpenChange={onClose}
     >
       <DialogContent title={t('agents.title')} description={t('agents.body')} className="w-[min(560px,calc(100vw-32px))]">
         <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 px-[18px] py-3 text-sm">
           <dt className="text-muted">{t('agents.agent')}</dt>
-          <dd className="m-0 min-w-0 truncate font-semibold">{r.agent}</dd>
+          <dd className="m-0 min-w-0">
+            <span className="block truncate font-semibold">{r.agent}</span>
+            <span className="block font-mono text-xs break-all text-muted">
+              {t('agents.fingerprint', { fingerprint: r.agentFingerprint })}
+            </span>
+          </dd>
+          <dt className="text-muted">{t('agents.confirm')}</dt>
+          <dd className="m-0 min-w-0">
+            <span className="font-mono text-base font-semibold tracking-wider">{r.confirm}</span>
+            <p className="m-0 text-xs text-muted">{t('agents.confirm.note')}</p>
+          </dd>
           <dt className="text-muted">{t('agents.secret')}</dt>
           <dd className="m-0 min-w-0 break-words">{secret}</dd>
           <dt className="text-muted">{t('agents.destination')}</dt>

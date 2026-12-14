@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BackendException
 import space.symbolon.android.core.DiffEntry
@@ -70,6 +71,9 @@ sealed interface Screen {
 
     /** The orgs whose policy requires an IdP login (spec/24 IP-8b). */
     data object IdP : Screen
+
+    /** The approval of the open agent requests, one at a time (spec/23 AG-10). */
+    data object Agents : Screen
 
     /** Screens that show vault data: only while the core is unlocked. */
     val unlocked: Boolean
@@ -137,6 +141,12 @@ data class UiState(
     /** The pairing request this device verified and shows until it is approved or declined. */
     val pairRequest: PairingRequestInfo? = null,
     val idpOrgs: List<IdpOrg> = emptyList(),
+    /** The open agent requests this device checked (spec/23 AG-9), oldest first. */
+    val agents: List<AgentRequest> = emptyList(),
+    /** The agent request on the approval screen; the screen is keyed by its hash (AG-10). */
+    val agentShown: AgentRequest? = null,
+    /** "Freigeben" works only a moment after the request shown appeared, so a tap meant elsewhere never approves. */
+    val agentArmed: Boolean = false,
 ) {
     override fun toString(): String = "UiState($screen, busy=$busy)"
 }
@@ -152,10 +162,14 @@ class AppViewModel(
     private val now: () -> Long = System::currentTimeMillis,
     private val push: PushController? = null,
     private val onUnlocked: () -> Unit = {},
+    /** The approval screen shows a request (the agent notification is no longer needed). */
+    private val onAgentShown: () -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
     private var totpJob: Job? = null
+    private var agentArmJob: Job? = null
+    private var agentPollJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -182,6 +196,7 @@ class AppViewModel(
     private suspend fun unlocked() {
         refreshOverview()
         onUnlocked()
+        refreshAgents(open = true)
         val p = push ?: return
         val status = withContext(io) { p.refresh() }
         val app = withContext(io) { p.current() }
@@ -207,6 +222,7 @@ class AppViewModel(
 
     private fun onLocked() {
         totpJob?.cancel()
+        stopAgents()
         _state.update {
             UiState(screen = if (it.screen.unlocked) Screen.Locked else it.screen, busy = it.busy,
                 message = it.message, push = it.push, pushApp = it.pushApp)
@@ -270,6 +286,7 @@ class AppViewModel(
         _state.update { it.copy(sync = sync) }
         refreshList()
         refreshOverview()
+        refreshAgents(open = true)
     }
 
     fun open(id: String) = launch { show(id) }
@@ -300,6 +317,11 @@ class AppViewModel(
             }
             Screen.Trash, Screen.Alerts, Screen.Transparency, Screen.Report, Screen.Settings, Screen.Links,
             Screen.IdP -> toVault()
+            // Back decides nothing (AG-10): the request stays open and comes back after the next check.
+            Screen.Agents -> {
+                stopAgents()
+                toVault()
+            }
             is Screen.Share -> {
                 _state.update { it.copy(share = null) }
                 open(s.itemId)
@@ -318,7 +340,8 @@ class AppViewModel(
             it.copy(screen = Screen.Vault, item = null, revealed = emptyMap(), totp = null, editor = null,
                 history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), trash = emptyList(),
                 report = null, settings = null, alerts = emptyList(), transparency = null, confirm = null,
-                share = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList())
+                share = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
+                agentArmed = false)
         }
         launch {
             refreshList()
@@ -845,6 +868,124 @@ class AppViewModel(
         null
     }
 
+    // AI agents (spec/23 §5, AG-10, OI-243): one request at a time, keyed by its hash; approve and deny are explicit,
+    // back decides nothing. The core checks every request again at the decision and refuses another one under the id
+    // (CHANGED): the screen then shows what the core finds now, with "Freigeben" armed anew.
+
+    /** Opens the approval screen (menu, the notification, after unlock) with the open requests. */
+    fun openAgents() = launch {
+        val list = call { backend.agentRequests() } ?: return@launch
+        totpJob?.cancel()
+        _state.update {
+            it.copy(screen = Screen.Agents, item = null, revealed = emptyMap(), totp = null, editor = null)
+        }
+        showAgents(list)
+        startAgentPoll()
+    }
+
+    /** The app came to the front: open requests show if the vault list is up (no busy state, nothing else moves). */
+    fun resumed() {
+        if (_state.value.screen == Screen.Vault) viewModelScope.launch { refreshAgents(open = true) }
+    }
+
+    /**
+     * The agent notification was tapped. Locked: the unlock shows the requests. On the vault list (or the approval
+     * screen) the approval screen opens; elsewhere (the editor with typed values, …) nothing is dropped and a message
+     * points to the menu.
+     */
+    fun agentsRequested() {
+        when (_state.value.screen) {
+            Screen.Vault, Screen.Agents -> openAgents()
+            else -> if (_state.value.screen.unlocked) {
+                _state.update { it.copy(message = "Ein Agent wartet auf eine Entscheidung: Menü → „$AGENTS_MENU“.") }
+            }
+        }
+    }
+
+    /**
+     * Asks the core for the open requests. [open]: go to the approval screen if there are any and the vault list is
+     * shown (after unlock, a sync, the app coming to the front), never away from another screen.
+     */
+    private suspend fun refreshAgents(open: Boolean) {
+        val list = try {
+            withContext(io) { backend.agentRequests() }
+        } catch (_: BackendException) {
+            return // locked or the server unreachable: the menu and the next check show them
+        }
+        _state.update { it.copy(agents = list) }
+        if (_state.value.screen == Screen.Agents) {
+            showAgents(list)
+        } else if (open && list.isNotEmpty() && _state.value.screen == Screen.Vault) {
+            totpJob?.cancel()
+            _state.update { it.copy(screen = Screen.Agents) }
+            showAgents(list)
+            startAgentPoll()
+        }
+    }
+
+    /**
+     * Shows the request on screen if it is still open with the same hash, else the oldest. A request with another
+     * hash (a new one, or one swapped under the shown id) is a new screen: "Freigeben" is armed only after
+     * [AGENT_ARM_MS].
+     */
+    private fun showAgents(list: List<AgentRequest>) {
+        val shown = _state.value.agentShown
+        val next = list.firstOrNull { it.hash == shown?.hash } ?: list.firstOrNull()
+        _state.update { it.copy(agents = list) }
+        if (next?.hash == shown?.hash) return
+        agentArmJob?.cancel()
+        _state.update { it.copy(agentShown = next, agentArmed = false) }
+        if (next == null) return
+        onAgentShown()
+        agentArmJob = viewModelScope.launch {
+            delay(AGENT_ARM_MS)
+            _state.update { if (it.agentShown?.hash == next.hash) it.copy(agentArmed = true) else it }
+        }
+    }
+
+    /** While the approval screen is up, the open requests are checked again every [AGENT_POLL_MS] (like the desktop). */
+    private fun startAgentPoll() {
+        agentPollJob?.cancel()
+        agentPollJob = viewModelScope.launch {
+            while (true) {
+                delay(AGENT_POLL_MS)
+                if (_state.value.screen != Screen.Agents) return@launch
+                refreshAgents(open = false)
+            }
+        }
+    }
+
+    private fun stopAgents() {
+        agentArmJob?.cancel()
+        agentPollJob?.cancel()
+        _state.update { it.copy(agentShown = null, agentArmed = false) }
+    }
+
+    /**
+     * Approves ([approve]) or denies exactly the request shown; approval only once armed. The request leaves the
+     * screen at once (one request per decision); the next one, or the same one swapped, is shown after the answer.
+     */
+    fun decideAgent(approve: Boolean) = launch {
+        val st = _state.value
+        val r = st.agentShown ?: return@launch
+        if (st.screen != Screen.Agents || (approve && !st.agentArmed)) return@launch
+        agentArmJob?.cancel()
+        _state.update { it.copy(agentShown = null, agentArmed = false) }
+        val message = try {
+            withContext(io) { backend.decideAgent(r.id, r.hash, approve) }
+            if (approve) "Freigegeben für ${r.agent}." else "Abgelehnt."
+        } catch (e: BackendException) {
+            when (e.code) {
+                ErrorCode.CHANGED -> Texts.AGENT_CHANGED
+                ErrorCode.NOT_FOUND -> Texts.AGENT_GONE
+                else -> messageOf(e.code)
+            }
+        }
+        _state.update { it.copy(message = message) }
+        val list = call { backend.agentRequests() } ?: return@launch
+        showAgents(list)
+    }
+
     private fun startTotp(itemId: String) {
         totpJob?.cancel()
         totpJob = viewModelScope.launch {
@@ -877,6 +1018,15 @@ class AppViewModel(
     companion object {
         const val MIN_TOTP_WAIT = 250L
 
+        /** The menu entry of the approval screen. */
+        const val AGENTS_MENU = "Anfragen von Agenten"
+
+        /** How long "Freigeben" stays off after a request appeared (the desktop's ARM_MS). */
+        const val AGENT_ARM_MS = 1_000L
+
+        /** How often the approval screen checks the open requests again (the desktop's AGENT_POLL_MS). */
+        const val AGENT_POLL_MS = 5_000L
+
         /** The bounds of the device-local settings (internal/vaultapp settings.go). */
         val IDLE_MINUTES = 1..60
         val CLIPBOARD_SECONDS = 10..120
@@ -895,6 +1045,7 @@ class AppViewModel(
             ErrorCode.QUOTA -> "Zu viele Anfragen, bitte später erneut versuchen."
             ErrorCode.UPDATE ->
                 "Daten auf dem Server nutzen ein neueres Format. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen."
+            ErrorCode.CHANGED -> Texts.AGENT_CHANGED
             ErrorCode.UNKNOWN -> "Unbekannter Fehler."
         }
     }

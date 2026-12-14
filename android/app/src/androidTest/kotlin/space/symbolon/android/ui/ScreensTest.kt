@@ -236,6 +236,40 @@ class ScreensTest {
         screen("12-settings")
     }
 
+    /**
+     * The approval of an agent's request after unlock (spec/23 AG-10): agent with fingerprint, the confirmation code
+     * with the note to compare it, the purpose marked as unverified; "Freigeben" only after the arming, then exactly
+     * the request shown is decided; the TOTP request after it says that the key stays on the device.
+     */
+    @Test
+    fun agentApproval() {
+        val b = FakeBackend().apply { agents = listOf(FakeBackend.proxyRequest, FakeBackend.totpRequest) }
+        show(b)
+        waitFor("Symbolon ist gesperrt")
+        compose.onNodeWithText("Entsperren").performClick()
+        waitFor(Texts.AGENT_TITLE)
+        compose.onNodeWithText("claude-ci").assertIsDisplayed()
+        compose.onNodeWithText("Fingerabdruck B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV").assertIsDisplayed()
+        compose.onNodeWithText("K7F3-QX9M").assertIsDisplayed()
+        compose.onNodeWithText(Texts.AGENT_CONFIRM_NOTE).assertIsDisplayed()
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("„Release-Tag v1.4.0 pushen“"))
+        compose.onNodeWithText("Begründung · ${Texts.AGENT_PURPOSE_NOTE}").assertIsDisplayed()
+        list.performScrollToNode(hasContentDescription("Anfrage von claude-ci freigeben"))
+        screen("13-agent")
+        compose.waitUntilExactlyOneExists(hasContentDescription("Anfrage von claude-ci freigeben") and isEnabled(),
+            TIMEOUT)
+        compose.onNodeWithContentDescription("Anfrage von claude-ci freigeben").performClick()
+        waitFor("Freigegeben für claude-ci.")
+        assertTrue(b.calls.toString(), "agent approve a1 h1" in b.calls)
+        waitFor(Texts.agentSecret(FakeBackend.totpRequest))
+        compose.onNodeWithText("R2D2-C3P0").assertIsDisplayed()
+        screen("14-agent-totp")
+        compose.onNodeWithText("Zurück").performClick()
+        waitFor("Tresor")
+        assertTrue(b.calls.toString(), b.calls.none { it.startsWith("agent deny") || it.endsWith("h2") })
+    }
+
     private companion object {
         const val TIMEOUT = 10_000L
     }

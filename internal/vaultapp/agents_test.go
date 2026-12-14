@@ -69,7 +69,7 @@ func (w *world) askFor(t *testing.T, m *machine.Machine, p agent.Params) *agent.
 
 func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 	w, x := paired(t)
-	none, err := x.b.GetAgentRequest()
+	none, err := firstAgentRequest(x.b)
 	must(t, err)
 	if none != nil {
 		t.Fatal("a request without any")
@@ -77,13 +77,13 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 	m := w.agentOf(t)
 	w.ask(t, m, "evil.example.org") // refused by the record: never shown
 	r := w.ask(t, m, "api.example.org")
-	got, err := x.b.GetAgentRequest()
+	got, err := firstAgentRequest(x.b)
 	must(t, err)
 	if got != nil {
 		t.Fatal("shown before the app synced the record (the last sync is less than 30 s old)")
 	}
 	w.clock.advance(agentSyncEvery)
-	got, err = x.b.GetAgentRequest()
+	got, err = firstAgentRequest(x.b)
 	must(t, err)
 	if got == nil || got.Agent != "claude-ci" || got.Secret != "forgejo token" || got.Destination != "api.example.org" ||
 		got.Mode != "proxy" || got.WindowSeconds != items.DefaultAgentWindow || got.Purpose != "push the tag" ||
@@ -115,6 +115,10 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 	if h := r.Hash(); got.Hash != hex.EncodeToString(h[:]) {
 		t.Fatal("approval hash")
 	}
+	// AG-27, AG-10: the code of the request the agent sent, the fingerprint of the pinned agent bundle.
+	if got.Confirm != r.ConfirmCode() || got.AgentFingerprint != m.Identity().Fingerprint() {
+		t.Fatalf("confirm %q, fingerprint %q", got.Confirm, got.AgentFingerprint)
+	}
 	wantCode(t, x.b.AnswerAgentRequest(got.ID, got.Hash, "maybe"), CodeInvalid)
 	wantCode(t, x.b.AnswerAgentRequest("zz", got.Hash, "approve"), CodeInvalid)
 	wantCode(t, x.b.AnswerAgentRequest("abcd", got.Hash, "approve"), CodeInvalid)
@@ -133,13 +137,13 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 	if !ready || err != nil || string(d.Value) != "tok-123-not-a-secret" {
 		t.Fatalf("decision: %v %v", ready, err)
 	}
-	if next, err := x.b.GetAgentRequest(); err != nil || next != nil {
+	if next, err := firstAgentRequest(x.b); err != nil || next != nil {
 		t.Fatalf("after the decision: %+v %v", next, err)
 	}
 
 	// A denial; the id is remembered even if the server shows the request again.
 	r2 := w.ask(t, m, "api.example.org")
-	got, err = x.b.GetAgentRequest()
+	got, err = firstAgentRequest(x.b)
 	must(t, err)
 	must(t, x.b.AnswerAgentRequest(got.ID, got.Hash, "deny"))
 	ready, env, _ = w.srv.Session(m.Identity().ID()).GetAgentDecision(w.ctx, r2.Request)
@@ -151,7 +155,7 @@ func TestAgentApprovalDialog(t *testing.T) { // spec/23 §5, AG-10, AG-11
 
 	// Locked: no request, no answer.
 	must(t, x.b.Lock())
-	_, err = x.b.GetAgentRequest()
+	_, err = firstAgentRequest(x.b)
 	wantCode(t, err, CodeLocked)
 	wantCode(t, x.b.AnswerAgentRequest(got.ID, got.Hash, "approve"), CodeLocked)
 }
@@ -171,7 +175,7 @@ func TestAgentApprovalTOTP(t *testing.T) {
 			{Handle: "otp", Item: items.ID(login), Hosts: []string{"pypi.org"}, Plain: true, Window: 120, TOTP: true}}}})
 	r := w.askFor(t, m, agent.Params{Handle: "otp", Host: "pypi.org", Mode: agent.ModePlain, Window: 300})
 	w.clock.advance(agentSyncEvery)
-	got, err := x.b.GetAgentRequest()
+	got, err := firstAgentRequest(x.b)
 	must(t, err)
 	if got == nil || !got.TOTP || got.Secret != "pypi login" || got.Mode != "plain" || got.WindowSeconds != 120 ||
 		got.Field != "" || got.Broker != "" || got.SSHKey != "" {
@@ -199,12 +203,12 @@ func TestAgentDialogFailures(t *testing.T) {
 	w.ask(t, m, "api.example.org")
 	w.clock.advance(agentSyncEvery)
 	// A request the app decided is not shown again (the server keeps showing it here).
-	got, err := x.b.GetAgentRequest()
+	got, err := firstAgentRequest(x.b)
 	must(t, err)
 	b, err := hex.DecodeString(got.ID)
 	must(t, err)
 	x.app.decidedAgents[logs.ID(b)] = true
-	if again, err := x.b.GetAgentRequest(); err != nil || again != nil {
+	if again, err := firstAgentRequest(x.b); err != nil || again != nil {
 		t.Fatalf("decided request shown: %+v %v", again, err)
 	}
 	// The server's listing fails, then the engine's listing after the server's.
@@ -214,7 +218,7 @@ func TestAgentDialogFailures(t *testing.T) {
 		orig := x.app.s.conn
 		x.app.s.conn = &failingAgents{Conn: orig, fail: func() bool { calls++; return calls == n }}
 		x.app.mu.Unlock()
-		if _, err := x.b.GetAgentRequest(); err == nil {
+		if _, err := firstAgentRequest(x.b); err == nil {
 			t.Fatalf("listing %d: error ignored", n)
 		}
 		x.app.mu.Lock()
@@ -237,3 +241,72 @@ func (f *failingAgents) ListAgentRequests(ctx context.Context) ([]sync.AgentList
 }
 
 func hexOf(id logs.ID) string { return id.String() }
+
+// The mobile surface (23 §5, OI-243): every open request that passed the checks, oldest first, and decisions by id
+// and hash; another request under the shown id is CodeChanged, nothing is decided.
+func TestMobileAgentRequests(t *testing.T) {
+	w, x := paired(t)
+	m := NewMobile(x.app)
+	// Nothing listed: no sync, however long ago the last one was (a poll must not make the app sync).
+	w.clock.advance(agentSyncEvery)
+	before, err := x.b.GetSyncStatus()
+	must(t, err)
+	none, err := m.AgentRequests()
+	must(t, err)
+	if none == nil || len(none) != 0 {
+		t.Fatalf("no requests: %#v", none)
+	}
+	if after, err := x.b.GetSyncStatus(); err != nil || *after.LastSync != *before.LastSync {
+		t.Fatalf("synced without a listed request: %v", err)
+	}
+	ag := w.agentOf(t)
+	w.clock.advance(agentSyncEvery)
+	r1 := w.ask(t, ag, "api.example.org")
+	w.ask(t, ag, "evil.example.org") // refused by the record (AG-9): not listed
+	r2 := w.askFor(t, ag, agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 60})
+	got, err := m.AgentRequests()
+	must(t, err)
+	if len(got) != 2 || got[0].ID != r1.Request.String() || got[1].ID != r2.Request.String() ||
+		got[0].Confirm != r1.ConfirmCode() || got[1].Confirm != r2.ConfirmCode() || got[1].Purpose != "" {
+		t.Fatalf("requests %+v", got)
+	}
+	if first, err := firstAgentRequest(x.b); err != nil || first == nil || first.Hash != got[0].Hash {
+		t.Fatalf("the desktop dialog shows another first request: %+v %v", first, err)
+	}
+	zero := hex.EncodeToString(make([]byte, len(logs.Hash{})))
+	for _, approve := range []bool{true, false} {
+		wantCode(t, m.DecideAgent(got[0].ID, zero, approve), CodeChanged)
+	}
+	wantCode(t, m.DecideAgent("zz", got[0].Hash, true), CodeInvalid)
+	if x.app.decidedAgents[r1.Request] {
+		t.Fatal("a refused answer is remembered")
+	}
+	must(t, m.DecideAgent(got[0].ID, got[0].Hash, true))
+	must(t, m.DecideAgent(got[1].ID, got[1].Hash, false))
+	ready, env, err := w.srv.Session(ag.Identity().ID()).GetAgentDecision(w.ctx, r1.Request)
+	must(t, err)
+	if d, err := agent.OpenDecision(ag.Identity().Keys(), w.phone.d.Log(), r1, env); !ready || err != nil ||
+		string(d.Value) != "tok-123-not-a-secret" {
+		t.Fatalf("approval: %v", err)
+	}
+	ready, env, _ = w.srv.Session(ag.Identity().ID()).GetAgentDecision(w.ctx, r2.Request)
+	if _, err := agent.OpenDecision(ag.Identity().Keys(), w.phone.d.Log(), r2, env); !ready || !errors.Is(err, agent.ErrDenied) {
+		t.Fatalf("denial: %v", err)
+	}
+	if left, err := m.AgentRequests(); err != nil || len(left) != 0 {
+		t.Fatalf("after the decisions: %+v %v", left, err)
+	}
+	must(t, x.b.Lock())
+	_, err = m.AgentRequests()
+	wantCode(t, err, CodeLocked)
+	wantCode(t, m.DecideAgent(got[0].ID, got[0].Hash, true), CodeLocked)
+}
+
+// firstAgentRequest returns the first request GetAgentRequests lists (the one the desktop dialog shows), nil for none.
+func firstAgentRequest(b *Bindings) (*AgentApproval, error) {
+	vs, err := b.GetAgentRequests()
+	if len(vs) == 0 {
+		return nil, err
+	}
+	return &vs[0], err
+}

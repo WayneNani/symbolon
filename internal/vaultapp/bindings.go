@@ -397,18 +397,19 @@ func (b *Bindings) GetSshConfirmation() (*SSHConfirmation, error) {
 	return c, nil
 }
 
-// GetAgentRequest returns the oldest open agent request that passed the device's checks (spec/23 AG-9, AG-10),
-// null if there is none. Like GetSshConfirmation it does not count as user activity: the UI polls it while the app
-// is unlocked, and an agent's requests must not keep the app from locking.
-func (b *Bindings) GetAgentRequest() (*AgentApproval, error) {
+// GetAgentRequests returns the open agent requests that passed the device's checks (spec/23 AG-9, AG-10), oldest
+// first; none is an empty list. The dialog shows the first one the user did not close (Escape decides nothing, 23 §5).
+// Like GetSshConfirmation it does not count as user activity: the UI polls it while the app is unlocked, and an
+// agent's requests must not keep the app from locking.
+func (b *Bindings) GetAgentRequests() ([]AgentApproval, error) {
 	if err := b.ready(); err != nil {
 		return nil, err
 	}
-	v, err := b.app.agentRequest(context.Background())
+	vs, err := b.app.agentRequests(context.Background())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return v, nil
+	return vs, nil
 }
 
 // AnswerAgentRequest decides the agent request the dialog showed (its id and hash): "approve" or "deny" (spec/23

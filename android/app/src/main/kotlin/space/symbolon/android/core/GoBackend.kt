@@ -318,6 +318,26 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun cancelIdpLogin() = call { app.cancelIdPLogin() }
 
+    override fun agentRequests(): List<AgentRequest> = call {
+        val l = app.agentRequests()
+        (0 until l.len().toInt()).map { i ->
+            val r = l.get(i.toLong())
+            val rules = r.allow
+            AgentRequest(
+                id = r.id, hash = r.hash, confirm = r.confirm, agent = r.agent, agentFingerprint = r.agentFingerprint,
+                secret = r.secret, field = r.field, handle = r.handle, destination = r.destination, mode = r.mode,
+                windowSeconds = r.windowSeconds.toInt(),
+                allow = (0 until rules.len().toInt()).map { j ->
+                    val rule = rules.get(j.toLong())
+                    AgentRule(strings(rule.methods), rule.path)
+                },
+                broker = r.broker, sshKey = r.sshKey, totp = r.totp, purpose = r.purpose, requestedAt = r.requestedAt,
+            )
+        }
+    }
+
+    override fun decideAgent(id: String, hash: String, approve: Boolean) = call { app.decideAgent(id, hash, approve) }
+
     private fun parts(t: AutofillTarget): Pair<String, String> = when (t) {
         is AutofillTarget.Web -> Pair(t.origin, "")
         is AutofillTarget.App -> Pair("", t.packageName)

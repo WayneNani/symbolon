@@ -157,7 +157,9 @@ func TestEndToEnd(t *testing.T) {
 					shown = v.Request.ConfirmCode()
 				}
 			}
-			if !decided && w.DecideAll(true) == 1 {
+			// Decide only once the code was seen: a request that turns up between Views and DecideAll would be decided
+			// unseen.
+			if !decided && shown != "" && w.DecideAll(true) == 1 {
 				decided = true
 			}
 			continue

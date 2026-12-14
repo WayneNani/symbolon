@@ -39,6 +39,8 @@ type Issued struct {
 	Expires time.Time
 	// Ref names the token (or its grant) at the service without revealing it.
 	Ref string
+	// Rotated reports an OAuth 2.0 refresh token grant whose answer carried another refresh token (dropped).
+	Rotated bool
 }
 
 // String returns crypto.Redacted.
@@ -235,6 +237,42 @@ func stringMember(m map[string]json.RawMessage, key string) (string, error) {
 	return *s, nil
 }
 
+// objectMember returns the member key of m as a JSON object; a missing member, null or another type is ErrResponse.
+func objectMember(m map[string]json.RawMessage, key string) (map[string]json.RawMessage, error) {
+	raw, ok := m[key]
+	if !ok {
+		return nil, errorf(ErrResponse, "member %q missing", key)
+	}
+	var o map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &o); err != nil {
+		return nil, errorf(ErrResponse, "member %q is not an object", key)
+	}
+	if o == nil {
+		return nil, errorf(ErrResponse, "member %q is null", key)
+	}
+	return o, nil
+}
+
+// arrayMember returns the elements of the member key of m, a JSON array of at most limit elements; a missing
+// member, null, another type or a longer array is ErrResponse.
+func arrayMember(m map[string]json.RawMessage, key string, limit int) ([]json.RawMessage, error) {
+	raw, ok := m[key]
+	if !ok {
+		return nil, errorf(ErrResponse, "member %q missing", key)
+	}
+	var a []json.RawMessage
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, errorf(ErrResponse, "member %q is not an array", key)
+	}
+	if a == nil {
+		return nil, errorf(ErrResponse, "member %q is null", key)
+	}
+	if len(a) > limit {
+		return nil, errorf(ErrResponse, "member %q has more than %d entries", key, limit)
+	}
+	return a, nil
+}
+
 // positiveMember returns the member key of m as a positive integer that fits int64; it must be a JSON number
 // without fraction or exponent.
 func positiveMember(m map[string]json.RawMessage, key string) (int64, error) {
@@ -311,7 +349,12 @@ func allIn(s, alphabet string) bool {
 
 // Alphabets of configuration values.
 const (
-	lowerHex       = "0123456789abcdef"
+	lowerHex = "0123456789abcdef"
+	anyHex   = "0123456789abcdefABCDEF"
+	letters  = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+	digits   = "0123456789"
+	// b64token is the token68 alphabet of a bearer token (RFC 6750 §2.1) without the trailing '='.
+	b64tokenAB     = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~+/"
 	forgejoScopeAB = "abcdefghijklmnopqrstuvwxyz:-"
 	permissionAB   = "abcdefghijklmnopqrstuvwxyz_"
 	repositoryAB   = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"

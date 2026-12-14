@@ -16,8 +16,8 @@ import (
 
 // Limits of the Forgejo adapter.
 const (
-	// forgejoPrefix starts the name of every token the broker creates at Forgejo.
-	forgejoPrefix = "symbolon-broker-"
+	// brokerPrefix starts the name of every token the broker creates at Forgejo and Cloudflare.
+	brokerPrefix = "symbolon-broker-"
 	// forgejoPage is the page size of the token listing.
 	forgejoPage = 50
 	// forgejoMaxPages caps the pages one Reap lists.
@@ -102,8 +102,8 @@ func (f *Forgejo) request(ctx context.Context, method, u string, body io.Reader)
 	return req
 }
 
-// forgejoExpiry is the end of a window of ttl from now, rounded up to whole seconds, in Unix seconds.
-func forgejoExpiry(now time.Time, ttl time.Duration) int64 {
+// expiryAfter is the end of a window of ttl from now, rounded up to whole seconds, in Unix seconds.
+func expiryAfter(now time.Time, ttl time.Duration) int64 {
 	end := now.Add(ttl)
 	s := end.Unix()
 	if end.Nanosecond() != 0 {
@@ -112,9 +112,9 @@ func forgejoExpiry(now time.Time, ttl time.Duration) int64 {
 	return s
 }
 
-// forgejoName returns the token name for a random suffix (16 lowercase hex digits) and an expiry in Unix seconds.
-func forgejoName(random string, expiry int64) string {
-	return forgejoPrefix + random + "-" + strconv.FormatInt(expiry, 10)
+// brokerName returns the token name for a random suffix (16 lowercase hex digits) and an expiry in Unix seconds.
+func brokerName(random string, expiry int64) string {
+	return brokerPrefix + random + "-" + strconv.FormatInt(expiry, 10)
 }
 
 // newRandom returns 16 lowercase hex digits from crypto/rand.
@@ -124,7 +124,7 @@ func newRandom() string {
 	return hex.EncodeToString(b[:])
 }
 
-// Issue creates a token named forgejoName(<random>, now+ttl) with the configured scopes. Value is the token,
+// Issue creates a token named brokerName(<random>, now+ttl) with the configured scopes. Value is the token,
 // Expires the end encoded in the name and Ref the name. A token whose creation succeeded at Forgejo but whose
 // answer is lost or malformed is deleted by the next Reap after its end.
 func (f *Forgejo) Issue(ctx context.Context, ttl time.Duration, now time.Time) (Issued, error) {
@@ -134,11 +134,11 @@ func (f *Forgejo) Issue(ctx context.Context, ttl time.Duration, now time.Time) (
 	if err := f.check(); err != nil {
 		return Issued{}, err
 	}
-	exp := forgejoExpiry(now, ttl)
+	exp := expiryAfter(now, ttl)
 	if exp <= 0 {
 		return Issued{}, errorf(ErrConfig, "the token's end lies before 1970")
 	}
-	name := forgejoName(newRandom(), exp)
+	name := brokerName(newRandom(), exp)
 	body, _ := json.Marshal(struct { // strings only: Marshal cannot fail
 		Name   string   `json:"name"`
 		Scopes []string `json:"scopes"`
@@ -213,11 +213,17 @@ func parseForgejoList(b []byte) ([]forgejoEntry, error) {
 	return out, nil
 }
 
-// parseForgejoName returns the expiry encoded in a token name: forgejoPrefix, 16 lowercase hex digits, "-" and the
+// parseBrokerName returns the expiry encoded in a token name: brokerPrefix, 16 lowercase hex digits, "-" and the
 // expiry in Unix seconds as a canonical decimal (no sign, no leading zeros, fits int64). ok is false for every
 // other name.
-func parseForgejoName(name string) (expiry int64, ok bool) {
-	rest, ok := strings.CutPrefix(name, forgejoPrefix)
+func parseBrokerName(name string) (expiry int64, ok bool) {
+	return parseNamed(name, brokerPrefix)
+}
+
+// parseNamed returns the expiry of a name of prefix, 16 lowercase hex digits, "-" and the expiry in Unix seconds as
+// a canonical decimal; ok is false for every other name.
+func parseNamed(name, prefix string) (expiry int64, ok bool) {
+	rest, ok := strings.CutPrefix(name, prefix)
 	if !ok {
 		return 0, false
 	}
@@ -246,7 +252,7 @@ func canonicalDecimal(s string) (int64, bool) {
 	return n, true
 }
 
-// Reap deletes the user's broker tokens whose end (in their name, parseForgejoName) lies before now and returns
+// Reap deletes the user's broker tokens whose end (in their name, parseBrokerName) lies before now and returns
 // how many it deleted. It lists up to forgejoMaxPages pages of forgejoPage tokens first and then deletes; a token
 // that is already gone (404) is not counted. Names outside the grammar are never touched. The first failure ends
 // the run (the next Reap picks up what is left).
@@ -292,7 +298,12 @@ func (f *Forgejo) expired(ctx context.Context, now time.Time) ([]int64, error) {
 
 // endedBefore reports whether name is a broker token name whose end lies before now.
 func endedBefore(name string, now time.Time) bool {
-	exp, ok := parseForgejoName(name)
+	return namedEndedBefore(name, brokerPrefix, now)
+}
+
+// namedEndedBefore reports whether name is a name of prefix (parseNamed) whose end lies before now.
+func namedEndedBefore(name, prefix string, now time.Time) bool {
+	exp, ok := parseNamed(name, prefix)
 	if !ok {
 		return false
 	}

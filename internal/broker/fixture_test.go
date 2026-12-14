@@ -432,10 +432,12 @@ func want(t testing.TB, err, target error) {
 	}
 }
 
-// noSecret fails if s contains any of the secret values of the tests.
+// noSecret fails if s contains any of the secret values of the tests. A JWT of the fixtures starts with
+// "eyJhbGci" (base64url of `{"alg`); the bare prefix "eyJ" (3 bytes) turns up by chance in a sealed answer of several
+// KiB (about once in 2000 runs), so the check uses 8 bytes.
 func noSecret(t testing.TB, s string) {
 	t.Helper()
-	for _, v := range []string{"k-123", "admin-pw", "PRIVATE KEY", "eyJ"} {
+	for _, v := range []string{"k-123", "admin-pw", "PRIVATE KEY", "eyJhbGci"} {
 		if strings.Contains(s, v) {
 			t.Fatalf("secret %q leaked: %s", v, s)
 		}

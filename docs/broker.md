@@ -219,6 +219,123 @@ In der Policy (alle Zugangsdaten als Referenzen in den Broker-Tresor):
 - **GitHub App:** Installations-Token, eingeschränkt auf Repositories und Rechte; GitHub lässt es nach einer Stunde
   ablaufen, der Proxy benutzt es nur bis zum Fensterende.
 - **OAuth 2.0:** Client-Credentials an deinem IdP (Keycloak, Authentik, …); ohne `expires_in` lehnt der Broker ab.
+  Mit `"grant": "refresh_token"` holt der Broker Access-Tokens mit einem Refresh-Token (Home Assistant, unten).
+- **Proxmox VE:** API-Tokens eines eigenen Bot-Nutzers, die PVE selbst zum Fensterende ablaufen lässt (unten).
+- **Cloudflare:** Account- oder User-Tokens mit festen Policies, die Cloudflare selbst zum Fensterende ablaufen
+  lässt (unten).
+
+Im Audit-Log steht pro Token eine Referenz, die nichts verrät: der Forgejo-Token-Name, `installation/<id>` bei
+GitHub, `client/<client_id>` bei OAuth 2.0, `<user>!<token-id>` bei Proxmox, `<name>/<id>` bei Cloudflare.
+
+### Proxmox VE
+
+```json
+{"name": "pve-vms", "ttl": "30m", "max_per_hour": 20,
+ "proxmox": {"url": "https://pve.example.internal:8006", "user": "agent-bot@pve",
+             "password": "symbolon://broker/pve-bot/password", "ca": "symbolon://broker/pve-ca"}}
+```
+
+Pro Freigabe meldet sich der Broker mit Benutzer und Passwort an (Ticket) und legt ein API-Token
+`sb-<16 hex>-<Ablauf>` an, mit `expire` = Fensterende und **ohne Rechtetrennung** (`privsep=0`): Das Token hat
+genau die Rechte des Bot-Nutzers. Die Einschränkung ist also der Nutzer selbst. Auf einem PVE-Knoten, einmal als
+root:
+
+```
+pveum user add agent-bot@pve --comment "symbolon-broker: Tokens für KI-Agenten"
+pveum passwd agent-bot@pve                       # Passwort gleich in den Broker-Tresor
+pveum role add AgentVM --privs "VM.Audit VM.PowerMgmt VM.Console"
+pveum acl modify /vms/101 --users agent-bot@pve --roles AgentVM
+pveum acl modify /vms/102 --users agent-bot@pve --roles AgentVM
+```
+
+- Einen eigenen Nutzer im Realm `pve` (nicht `root@pam`, kein Nutzer eines Menschen), nur mit den Rollen und
+  Pfaden, die Agenten brauchen. Seine eigenen Tokens darf jeder Nutzer anlegen und löschen; mehr Rechte braucht er
+  dafür nicht. Rechte pro Token (mit Rechtetrennung) bietet der Broker bewusst nicht an: Dafür bräuchte der
+  Bot-Nutzer `Permissions.Modify` auf den Pfaden und könnte sich dort alles geben.
+- **Keine Zwei-Faktor-Anmeldung** für diesen Nutzer: Mit TFA liefert PVE nur ein halbes Ticket, der Broker lehnt
+  ab. Das Passwort liegt nur im Broker-Tresor.
+- `ca`: die CA des Clusters (`/etc/pve/pve-root-ca.pem`), z. B.
+  `symbolon item add --vault broker --type note --title pve-ca --notes < pve-root-ca.pem`; ohne `ca` gelten die
+  System-CAs (bei einem eigenen Zertifikat, etwa über ACME).
+- Der Agent setzt den Platzhalter als ganzen Header-Wert: `Authorization: symbolon://agent/pve`; der Proxy setzt
+  `PVEAPIToken=agent-bot@pve!sb-…=<uuid>` ein. Regeln (`--allow`) schränken zusätzlich auf Pfade ein, etwa
+  `--allow 'pve=GET:/api2/json/nodes/**' --allow 'pve=POST:/api2/json/nodes/*/qemu/101/status/*'`.
+- Aufräumen: PVE lässt das Token zum Fensterende selbst ablaufen; der Broker löscht abgelaufene Tokens dieses
+  Namensformats beim Start und danach erst, wenn ein von ihm ausgestelltes Token abgelaufen ist (jede Anmeldung
+  steht im Cluster-Log von PVE, alle 30 s wäre zu viel). Tokens anderer Namen fasst er nie an.
+
+### Cloudflare
+
+```json
+{"name": "cf-dns", "ttl": "15m",
+ "cloudflare": {"token": "symbolon://broker/cf-parent", "account_id": "0123456789abcdef0123456789abcdef",
+                "policies": [{"effect": "allow",
+                              "permission_groups": [{"id": "11111111111111111111111111111111"}],
+                              "resources": {"com.cloudflare.api.account.zone.abcdef0123456789abcdef0123456789": "*"}}],
+                "request_ips": ["192.0.2.0/24"]}}
+```
+
+Der Broker legt pro Freigabe mit einem **Eltern-Token** ein Token `symbolon-broker-<16 hex>-<Ablauf>` mit diesen
+Policies an, `not_before` eine Minute zurück, `expires_on` = Fensterende (von Cloudflare erzwungen), und löscht
+abgelaufene Tokens dieses Namensformats alle 30 s.
+
+- Eltern-Token: im Dashboard ein API-Token mit dem Recht, Tokens anzulegen („API Tokens Write“, Vorlage „Create
+  Additional Tokens“; mit `account_id` als Account-Token des Kontos, sonst als User-Token unter „My Profile“).
+  Dieses Token kann Tokens mit **allen** Rechten seines Nutzers bzw. Kontos anlegen: Es ist so mächtig wie das
+  Konto selbst und gehört nur in den Broker-Tresor (`--type api-key --title cf-parent --key`). Beim Anlegen auf
+  die Adresse des Broker-Hosts beschränken („Client IP Address Filtering“).
+- `policies`: wie in der Cloudflare-API, aber streng: nur `"effect": "allow"`, Rechtegruppen per ID, Ressourcen
+  nur einzelne Konten (`com.cloudflare.api.account.<id>`) oder Zonen (`com.cloudflare.api.account.zone.<id>`) mit
+  dem Wert `"*"`. Platzhalter über alle Konten oder Zonen und verschachtelte Ressourcen lehnt `check-policy` ab.
+  Die IDs der Rechtegruppen liefert
+  `curl -s -H "Authorization: Bearer $TOKEN" https://api.cloudflare.com/client/v4/user/tokens/permission_groups`
+  (die Zone-ID steht in der Übersicht der Zone; die IDs im Beispiel sind Platzhalter).
+- `request_ips` (optional): CIDR-Blöcke, von denen aus das Token gilt, etwa die Adresse des Agenten-Hosts.
+- Der Agent benutzt `Authorization: Bearer symbolon://agent/cf`.
+
+### Home Assistant (OAuth 2.0 mit Refresh-Token)
+
+```json
+{"name": "ha", "ttl": "30m",
+ "oauth2": {"token_url": "https://ha.example.internal:8123/auth/token", "grant": "refresh_token",
+            "client_id": "https://agent.example.org/", "refresh_token": "symbolon://broker/ha-refresh",
+            "ca": "symbolon://broker/ha-ca"}}
+```
+
+Home Assistant gibt Access-Tokens mit 30 Minuten Laufzeit gegen ein Refresh-Token aus; der Broker holt pro
+Freigabe eines (`grant_type=refresh_token`, die `client_id` im Body, ohne Client-Secret). Den ersten
+Refresh-Token holst du einmal von Hand (Authorization-Code-Flow):
+
+1. In Home Assistant einen eigenen Nutzer für Agenten anlegen (Einstellungen → Personen, **ohne**
+   Administratorrechte) und sich in einem privaten Browserfenster als dieser Nutzer anmelden. Home Assistant
+   kennt keine Scopes: Das Token darf alles, was der Nutzer darf; Regeln am Proxy (`--allow`) schränken auf Pfade
+   ein, etwa `--allow 'ha=GET:/api/states/**' --allow 'ha=POST:/api/services/light/*'`.
+2. Im selben Fenster öffnen (`client_id` ist eine URL; `redirect_uri` muss auf demselben Host liegen, die Seite
+   muss nicht existieren):
+
+   ```
+   https://ha.example.internal:8123/auth/authorize?response_type=code&client_id=https%3A%2F%2Fagent.example.org%2F&redirect_uri=https%3A%2F%2Fagent.example.org%2Fcallback&state=1
+   ```
+
+   Nach der Anmeldung leitet der Browser auf `https://agent.example.org/callback?code=…&state=1` um; den Wert von
+   `code` aus der Adresszeile kopieren (er gilt wenige Minuten).
+3. Code gegen die Tokens tauschen und den Refresh-Token direkt in den Broker-Tresor legen:
+
+   ```
+   curl -s https://ha.example.internal:8123/auth/token      --data-urlencode grant_type=authorization_code      --data-urlencode client_id=https://agent.example.org/      --data-urlencode code="$CODE" |
+     jq -r .refresh_token | symbolon item add --vault broker --type api-key --title ha-refresh --key
+   ```
+
+Widerrufen: im Profil des Agenten-Nutzers unter „Sicherheit“ → „Aktualisierungstoken“ den Eintrag mit der
+`client_id` löschen; danach scheitert jede weitere Ausstellung (502), bereits ausgegebene Access-Tokens laufen
+höchstens 30 Minuten weiter.
+
+**Rotierende Refresh-Tokens werden nicht unterstützt.** Der Broker kann nicht in den Tresor schreiben. Gibt ein
+IdP bei jeder Erneuerung einen neuen Refresh-Token aus, verwirft der Broker ihn (ungelesen, nie im Log) und
+vermerkt im Audit `"rotated": true`; beim nächsten Mal schickt er wieder den alten. Ein IdP mit
+Wiederverwendungserkennung (Keycloak mit „Revoke Refresh Token“, Authentik, Okta) widerruft dann die ganze
+Sitzung. Home Assistant rotiert nicht (OI-225). Mit Client-Secret (vertraulicher Client) nimmt der Broker
+`client_secret_basic`.
 
 ### SSH-Zertifikate für KI-Agenten
 
@@ -280,9 +397,11 @@ lassen sich Logins einer Freigabe zuordnen. Zurückziehen lässt sich ein Zertif
   vorherigen: `symbolon-broker audit-verify /var/log/symbolon-broker/audit.log`.
   Einlösungen von Agenten-Zusagen stehen mit `"kind":"agent"` darin: Agent, Anfrage, Rolle, Ziel, freigebendes
   Gerät, Token-Referenz (z. B. der Forgejo-Token-Name, bei SSH die Key-ID) und Ablauf, bei SSH zusätzlich
-  Seriennummer, Principals und Schlüssel-Fingerabdruck; nie Zusage, Token oder Zertifikat.
+  Seriennummer, Principals und Schlüssel-Fingerabdruck, bei einem rotierten Refresh-Token `"rotated": true`; nie
+  Zusage, Token, Refresh-Token oder Zertifikat.
 - **Aufräumen:** Alle 30 s beendet der Broker die Sitzungen abgelaufener Postgres-Nutzer, löscht ihre Objekte und
-  Rechte und dann die Rolle, auch Reste eines abgestürzten Brokers.
+  Rechte und dann die Rolle, auch Reste eines abgestürzten Brokers. Ebenso löscht er abgelaufene Agenten-Tokens bei
+  Forgejo und Cloudflare (bei Proxmox VE beim Start und nach Ablauf eigener Tokens).
 - **Entzug:** `revoke` + `rotate` im Broker-Tresor und `RevokeMachine` am Server (05 MA-5; die CLI bietet das
   Entziehen von Maschinen noch nicht an, siehe docs/cli.md). Sofort wirksam ist das Anhalten des Dienstes auf der VM.
   Nach einem Verdacht auf Kompromittierung: neue CA (Ziele umstellen), neues Postgres-Admin-Passwort, Rollen mit dem
@@ -295,3 +414,6 @@ lassen sich Logins einer Freigabe zuordnen. Zurückziehen lässt sich ein Zertif
 - Ausstellungen stehen nur im Audit-Log des Brokers, nicht beim Symbolon-Server (OI-220).
 - Plattform-Secret und Maschinenschlüssel liegen als Dateien auf der VM; TPM-Versiegelung ist OI-224.
 - Eine Broker-Instanz; mehrere bräuchten einen gemeinsamen Replay-Cache (OI-223).
+- OAuth-2.0-Refresh-Tokens, die der IdP bei jeder Erneuerung rotiert, werden nicht unterstützt (OI-225).
+- Das Cloudflare-Eltern-Token und das Passwort des Proxmox-Bot-Nutzers sind so mächtig wie Konto bzw. Nutzer; der
+  Broker-Host hält sie (Vertrauensbündelung oben).

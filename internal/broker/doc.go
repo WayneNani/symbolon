@@ -13,11 +13,12 @@
 // service with TLS, the loopback health listener, the policy refresher and the Postgres reapers.
 //
 // The broker also mints short-lived HTTP API tokens for AI agents (§5a, BR-38…BR-44): the policy's agent roles name
-// one adapter of package tokens each (Forgejo, GitHub App, OAuth 2.0) with credentials as vault references, which
-// count as the broker's own keys. Handler serves POST /v1/agent: Broker.Agent syncs the owner's account log through
-// the broker's machine (Self), opens the grant a device signcrypted to the machine's bundle (core/agent), applies
-// the role's limit and the grant's replay key, mints one token and signcrypts it to the agent bundle the grant
-// names. ReapTokens deletes expired Forgejo tokens with the Postgres reapers.
+// one adapter of package tokens each (Forgejo, GitHub App, OAuth 2.0, Proxmox VE, Cloudflare; ssh certifies a key)
+// with credentials as vault references, which count as the broker's own keys. Handler serves POST /v1/agent:
+// Broker.Agent syncs the owner's account log through the broker's machine (Self), opens the grant a device
+// signcrypted to the machine's bundle (core/agent), applies the role's limit and the grant's replay key, mints one
+// token and signcrypts it to the agent bundle the grant names. ReapTokens deletes expired Forgejo, Cloudflare and
+// Proxmox VE tokens with the Postgres reapers.
 //
 // No token, value, password or private key is ever logged or put into an error body.
 package broker

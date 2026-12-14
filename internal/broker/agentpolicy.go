@@ -8,7 +8,11 @@ import (
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/internal/broker/tokens"
 )
+
+// adapterKinds lists the adapters of an agent role (BR-38).
+const adapterKinds = "forgejo, github_app, oauth2, ssh, proxmox, cloudflare"
 
 // Limits of the agent roles (BR-38).
 const (
@@ -47,6 +51,8 @@ type AgentRole struct {
 	GitHub     *GitHubSpec
 	OAuth2     *OAuth2Spec
 	SSH        *AgentSSHSpec
+	Proxmox    *ProxmoxSpec
+	Cloudflare *CloudflareSpec
 }
 
 // AgentSSHSpec is the user certificate of an agent role of kind ssh (BR-38): the CA, principals and options with the
@@ -76,14 +82,41 @@ type GitHubSpec struct {
 	Permissions    map[string]string
 }
 
-// OAuth2Spec runs the client credentials grant at an IdP's token endpoint.
+// OAuth2 grants of an agent role (BR-38).
+const (
+	GrantClientCredentials = "client_credentials"
+	GrantRefreshToken      = "refresh_token"
+)
+
+// OAuth2Spec runs the client credentials grant or the refresh token grant at an IdP's token endpoint. ClientSecret
+// is nil for a public client (refresh token grant only), RefreshToken is set exactly for the refresh token grant.
 type OAuth2Spec struct {
 	TokenURL     string
+	Grant        string
 	ClientID     string
-	ClientSecret Ref
+	ClientSecret *Ref
+	RefreshToken *Ref
 	Scopes       []string
 	Audience     string
 	CA           *Ref
+}
+
+// ProxmoxSpec mints API tokens of a bot user at Proxmox VE (privilege separation off: the user's ACLs).
+type ProxmoxSpec struct {
+	URL      string
+	User     string
+	Password Ref
+	CA       *Ref
+}
+
+// CloudflareSpec mints Cloudflare API tokens with a parent token that may create tokens: account tokens when
+// AccountID is set, user tokens otherwise.
+type CloudflareSpec struct {
+	API        string
+	Token      Ref
+	AccountID  string
+	Policies   []tokens.CloudflarePolicy
+	RequestIPs []string
 }
 
 // credentials returns the references of the role's adapter credentials: the broker's own keys (BR-38, BR-13).
@@ -97,17 +130,46 @@ func (r *AgentRole) credentials() []Ref {
 	if r.SSH != nil {
 		return nil // the CA key is an own key of ssh_cas already
 	}
-	return []Ref{r.OAuth2.ClientSecret}
+	if r.Proxmox != nil {
+		return []Ref{r.Proxmox.Password}
+	}
+	if r.Cloudflare != nil {
+		return []Ref{r.Cloudflare.Token}
+	}
+	var out []Ref
+	for _, ref := range []*Ref{r.OAuth2.ClientSecret, r.OAuth2.RefreshToken} {
+		if ref != nil {
+			out = append(out, *ref)
+		}
+	}
+	return out
 }
 
 type rawAgentRole struct {
-	Name       string       `json:"name"`
-	TTL        string       `json:"ttl"`
-	MaxPerHour int          `json:"max_per_hour"`
-	Forgejo    *rawForgejo  `json:"forgejo"`
-	GitHubApp  *rawGitHub   `json:"github_app"`
-	OAuth2     *rawOAuth2   `json:"oauth2"`
-	SSH        *rawAgentSSH `json:"ssh"`
+	Name       string         `json:"name"`
+	TTL        string         `json:"ttl"`
+	MaxPerHour int            `json:"max_per_hour"`
+	Forgejo    *rawForgejo    `json:"forgejo"`
+	GitHubApp  *rawGitHub     `json:"github_app"`
+	OAuth2     *rawOAuth2     `json:"oauth2"`
+	SSH        *rawAgentSSH   `json:"ssh"`
+	Proxmox    *rawProxmox    `json:"proxmox"`
+	Cloudflare *rawCloudflare `json:"cloudflare"`
+}
+
+type rawProxmox struct {
+	URL      string `json:"url"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+	CA       string `json:"ca"`
+}
+
+type rawCloudflare struct {
+	API        string                    `json:"api"`
+	Token      string                    `json:"token"`
+	AccountID  string                    `json:"account_id"`
+	Policies   []tokens.CloudflarePolicy `json:"policies"`
+	RequestIPs []string                  `json:"request_ips"`
 }
 
 type rawAgentSSH struct {
@@ -144,6 +206,8 @@ type rawGitHub struct {
 
 type rawOAuth2 struct {
 	TokenURL     string   `json:"token_url"`
+	Grant        string   `json:"grant"`
+	RefreshToken string   `json:"refresh_token"`
 	ClientID     string   `json:"client_id"`
 	ClientSecret string   `json:"client_secret"`
 	Scopes       []string `json:"scopes"`
@@ -207,8 +271,20 @@ func agentRole(r rawAgentRole, cas map[string]*SSHCA) (*AgentRole, error) {
 			return nil, err
 		}
 	}
+	if r.Proxmox != nil {
+		n++
+		if role.Proxmox, err = proxmoxSpec(r.Name, r.Proxmox); err != nil {
+			return nil, err
+		}
+	}
+	if r.Cloudflare != nil {
+		n++
+		if role.Cloudflare, err = cloudflareSpec(r.Name, r.Cloudflare); err != nil {
+			return nil, err
+		}
+	}
 	if n != 1 {
-		return nil, policyError("agent role %s needs exactly one of forgejo, github_app, oauth2, ssh", r.Name)
+		return nil, policyError("agent role %s needs exactly one of %s", r.Name, adapterKinds)
 	}
 	return role, nil
 }
@@ -393,9 +469,18 @@ func oauth2Spec(role string, r *rawOAuth2) (*OAuth2Spec, error) {
 	if !limited(r.ClientID, printableAlphabet, maxClientID) {
 		return nil, policyError("agent role %s: oauth2 client_id", role)
 	}
-	secret, err := ParseRef(r.ClientSecret)
+	grant, refresh, err := oauth2Grant(role, r)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := optionalRef(r.ClientSecret)
 	if err != nil {
 		return nil, policyError("agent role %s: oauth2 client_secret", role)
+	}
+	if secret == nil {
+		if refresh == nil {
+			return nil, policyError("agent role %s: oauth2 client_secret (required for %s)", role, grant)
+		}
 	}
 	if len(r.Scopes) > maxOAuthScopes {
 		return nil, policyError("agent role %s: more than %d oauth2 scopes", role, maxOAuthScopes)
@@ -414,6 +499,76 @@ func oauth2Spec(role string, r *rawOAuth2) (*OAuth2Spec, error) {
 	if err != nil {
 		return nil, policyError("agent role %s: oauth2 ca", role)
 	}
-	return &OAuth2Spec{TokenURL: r.TokenURL, ClientID: r.ClientID, ClientSecret: secret, Scopes: r.Scopes,
-		Audience: r.Audience, CA: ca}, nil
+	return &OAuth2Spec{TokenURL: r.TokenURL, Grant: grant, ClientID: r.ClientID, ClientSecret: secret,
+		RefreshToken: refresh, Scopes: r.Scopes, Audience: r.Audience, CA: ca}, nil
+}
+
+// oauth2Grant returns the grant of an oauth2 adapter (client_credentials by default) and, for refresh_token, the
+// reference of the refresh token, which the other grant must not name.
+func oauth2Grant(role string, r *rawOAuth2) (string, *Ref, error) {
+	switch r.Grant {
+	case "", GrantClientCredentials:
+		if r.RefreshToken != "" {
+			return "", nil, policyError("agent role %s: oauth2 refresh_token only with grant %s", role,
+				GrantRefreshToken)
+		}
+		return GrantClientCredentials, nil, nil
+	case GrantRefreshToken:
+		ref, err := ParseRef(r.RefreshToken)
+		if err != nil {
+			return "", nil, policyError("agent role %s: oauth2 refresh_token", role)
+		}
+		return GrantRefreshToken, &ref, nil
+	default:
+		return "", nil, policyError("agent role %s: oauth2 grant %q", role, r.Grant)
+	}
+}
+
+// proxmoxSpec parses the proxmox adapter (BR-38): the base URL (Forgejo's rules), a user id name@realm, the
+// password reference and an optional CA bundle.
+func proxmoxSpec(role string, r *rawProxmox) (*ProxmoxSpec, error) {
+	if err := serviceURL(r.URL, true, true); err != nil {
+		return nil, policyError("agent role %s: proxmox url: %v", role, err)
+	}
+	if !tokens.ValidProxmoxUser(r.User) {
+		return nil, policyError("agent role %s: proxmox user %q (name@realm)", role, r.User)
+	}
+	pw, err := ParseRef(r.Password)
+	if err != nil {
+		return nil, policyError("agent role %s: proxmox password", role)
+	}
+	ca, err := optionalRef(r.CA)
+	if err != nil {
+		return nil, policyError("agent role %s: proxmox ca", role)
+	}
+	return &ProxmoxSpec{URL: r.URL, User: r.User, Password: pw, CA: ca}, nil
+}
+
+// cloudflareSpec parses the cloudflare adapter (BR-38): the API base (https, tokens.CloudflareAPI by default), the
+// parent token's reference, an optional account id, the policies and the client addresses of the tokens.
+func cloudflareSpec(role string, r *rawCloudflare) (*CloudflareSpec, error) {
+	api := r.API
+	if api == "" {
+		api = tokens.CloudflareAPI
+	}
+	if err := serviceURL(api, false, true); err != nil {
+		return nil, policyError("agent role %s: cloudflare api: %v", role, err)
+	}
+	tok, err := ParseRef(r.Token)
+	if err != nil {
+		return nil, policyError("agent role %s: cloudflare token", role)
+	}
+	if r.AccountID != "" {
+		if !tokens.CloudflareID(r.AccountID) {
+			return nil, policyError("agent role %s: cloudflare account_id", role)
+		}
+	}
+	if err := tokens.CheckCloudflarePolicies(r.Policies); err != nil {
+		return nil, policyError("agent role %s: cloudflare %v", role, err)
+	}
+	if err := tokens.CheckRequestIPs(r.RequestIPs); err != nil {
+		return nil, policyError("agent role %s: cloudflare %v", role, err)
+	}
+	return &CloudflareSpec{API: api, Token: tok, AccountID: r.AccountID, Policies: r.Policies,
+		RequestIPs: r.RequestIPs}, nil
 }

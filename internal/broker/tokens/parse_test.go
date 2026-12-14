@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The parsers name the first reason of a refusal: these tests pin the reason, so that a check that is skipped
@@ -52,6 +53,94 @@ func TestMemberReasons(t *testing.T) {
 	reason(t, "int missing", err, `member "x" missing`)
 	_, err = positiveMember(m, "n")
 	reason(t, "int null", err, `member "n" is not an integer`)
+	_, err = objectMember(m, "x")
+	reason(t, "object missing", err, `member "x" missing`)
+	_, err = objectMember(m, "n")
+	reason(t, "object null", err, `member "n" is null`)
+	_, err = objectMember(m, "i")
+	reason(t, "object number", err, `member "i" is not an object`)
+	_, err = arrayMember(m, "x", 1)
+	reason(t, "array missing", err, `member "x" missing`)
+	_, err = arrayMember(m, "n", 1)
+	reason(t, "array null", err, `member "n" is null`)
+	_, err = arrayMember(m, "i", 1)
+	reason(t, "array number", err, `member "i" is not an array`)
+}
+
+// TestNewParserReasons: the reasons of the Proxmox VE and Cloudflare parsers.
+func TestNewParserReasons(t *testing.T) {
+	const id = `"id":"0123456789abcdef0123456789abcdef"`
+	name := "symbolon-broker-0123456789abcdef-1765533660"
+	end := time.Unix(1765533660, 0)
+	tok := `"value":"` + strings.Repeat("v", 40) + `"`
+	for _, tc := range []struct {
+		parser string
+		in     string
+		want   string
+	}{
+		{"ticket", `[]`, "not a JSON object"},
+		{"ticket", `{}`, `member "data" missing`},
+		{"ticket", `{"data":{"CSRFPreventionToken":"c"}}`, `member "ticket" missing`},
+		{"ticket", `{"data":{"ticket":"PVE:x;"}}`, "ticket is not a PVE ticket"},
+		{"ticket", `{"data":{"ticket":"PVE:x"}}`, `member "CSRFPreventionToken" missing`},
+		{"ticket", `{"data":{"ticket":"PVE:x","CSRFPreventionToken":""}}`, "CSRFPreventionToken is not 1…1024"},
+		{"ticket", `{"data":{"ticket":"PVE:x","NeedTFA":0}}`, "the user needs a second factor"},
+		{"pvetoken", `[]`, "not a JSON object"},
+		{"pvetoken", `{"data":1}`, `member "data" is not an object`},
+		{"pvetoken", `{"data":{"value":"x"}}`, `member "full-tokenid" missing`},
+		{"pvetoken", `{"data":{"full-tokenid":"u@pve!x"}}`, "full-tokenid is not the token created"},
+		{"pvetoken", `{"data":{"full-tokenid":"u@pve!sb"}}`, `member "value" missing`},
+		{"pvetoken", `{"data":{"full-tokenid":"u@pve!sb","value":"x"}}`, "value is not a UUID"},
+		{"pvelist", `[]`, "not a JSON object"},
+		{"pvelist", `{"data":{}}`, `member "data" is not an array`},
+		{"pvelist", `{"data":[1]}`, "not a JSON object"},
+		{"pvelist", `{"data":[{}]}`, `member "tokenid" missing`},
+		{"cftoken", `[]`, "not a JSON object"},
+		{"cftoken", `{"success":{}}`, "success is not true"},
+		{"cftoken", `{"success":true}`, `member "result" missing`},
+		{"cftoken", `{"success":true,"result":[]}`, "not a JSON object"},
+		{"cftoken", `{"success":true,"result":{}}`, `member "id" missing`},
+		{"cftoken", `{"success":true,"result":{"id":"x"}}`, "id is not 32 hex digits"},
+		{"cftoken", `{"success":true,"result":{` + id + `}}`, "name is not the token created"},
+		{"cftoken", `{"success":true,"result":{` + id + `,"name":"` + name + `"}}`, `member "expires_on" missing`},
+		{"cftoken", `{"success":true,"result":{` + id + `,"name":"` + name + `","expires_on":"x"}}`,
+			"expires_on is not RFC 3339"},
+		{"cftoken", `{"success":true,"result":{` + id + `,"name":"` + name + `","expires_on":"2025-12-12T10:01:01Z"}}`,
+			"expires_on is not the end requested"},
+		{"cftoken", `{"success":true,"result":{` + id + `,"name":"` + name + `","expires_on":"2025-12-12T10:01:00Z"}}`,
+			`member "value" missing`},
+		{"cftoken", `{"success":true,"result":{` + id + `,"name":"` + name + `","expires_on":"2025-12-12T10:01:00Z",` +
+			`"value":"x"}}`, "value is not a bearer token"},
+		{"cftoken", `{"success":true,"result":{` + id + `,"name":"` + name + `","expires_on":"2025-12-12T10:01:00Z",` +
+			tok + `}}`, ""},
+		{"cflist", `[]`, "not a JSON object"},
+		{"cflist", `{"success":false}`, "success is not true"},
+		{"cflist", `{"success":true,"result":{}}`, `member "result" is not an array`},
+		{"cflist", `{"success":true,"result":[[]]}`, "not a JSON object"},
+		{"cflist", `{"success":true,"result":[{"name":"x"}]}`, `member "id" missing`},
+		{"cflist", `{"success":true,"result":[{` + id + `}]}`, `member "name" missing`},
+	} {
+		var err error
+		switch tc.parser {
+		case "ticket":
+			_, err = parseProxmoxTicket([]byte(tc.in))
+		case "pvetoken":
+			_, err = parseProxmoxToken([]byte(tc.in), "u@pve!sb")
+		case "pvelist":
+			_, err = parseProxmoxList([]byte(tc.in))
+		case "cftoken":
+			_, _, err = parseCloudflareToken([]byte(tc.in), name, end)
+		default:
+			_, err = parseCloudflareList([]byte(tc.in))
+		}
+		if tc.want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", tc.in, err)
+			}
+			continue
+		}
+		reason(t, tc.parser+" "+tc.in, err, tc.want)
+	}
 }
 
 func TestParserReasons(t *testing.T) {
@@ -94,7 +183,7 @@ func TestParserReasons(t *testing.T) {
 		case "github":
 			_, _, err = parseGitHubToken([]byte(tc.in), now)
 		default:
-			_, _, err = parseOAuth2Token([]byte(tc.in))
+			_, err = parseOAuth2Token([]byte(tc.in), "")
 		}
 		reason(t, tc.parser+" "+tc.in, err, tc.want)
 	}
@@ -141,7 +230,9 @@ func TestBodiesClosed(t *testing.T) {
 		_, _ = call(c, newRequest(context.Background(), http.MethodGet, "https://example.org", nil, ""), 200)
 		f := &Forgejo{URL: "https://example.org", User: "u", Password: "p", Scopes: []string{"all"}, Client: c}
 		_, _ = f.delete(context.Background(), 1)
-		if len(bodies) != 2 {
+		cf := &Cloudflare{API: "https://example.org", Token: "t", Policies: cfPolicies(), Client: c}
+		_, _ = cf.delete(context.Background(), "x")
+		if len(bodies) != 3 {
 			t.Fatalf("%d responses", len(bodies))
 		}
 		for i, b := range bodies {
@@ -207,7 +298,7 @@ func TestCountLimits(t *testing.T) {
 
 func TestParseForgejoNameWithoutPrefix(t *testing.T) {
 	for _, name := range []string{"0123456789abcdef-5", "aaaaaaaaaaaaaaaa-1", "symbolon-broker0123456789abcdef-1"} {
-		if _, ok := parseForgejoName(name); ok {
+		if _, ok := parseBrokerName(name); ok {
 			t.Errorf("%q accepted", name)
 		}
 	}

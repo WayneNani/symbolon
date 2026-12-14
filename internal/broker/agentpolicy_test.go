@@ -17,8 +17,30 @@ const svcURL = "https://git.example.org"
 func TestParseAgentRoles(t *testing.T) {
 	p, err := ParsePolicy([]byte(agentPolicy(svcURL, nil)))
 	ok(t, err)
-	if len(p.AgentRoles) != 4 {
+	if len(p.AgentRoles) != 7 {
 		t.Fatal(p.AgentRoles)
+	}
+	pve := p.AgentRoles["pve"]
+	if pve.TTL != 30*time.Minute || pve.Proxmox.URL != svcURL || pve.Proxmox.User != "agent-bot@pve" ||
+		pve.Proxmox.Password.Item != "pve-bot" || pve.Proxmox.CA.Item != "svc-ca" || pve.OAuth2 != nil ||
+		pve.credentials()[0].Item != "pve-bot" {
+		t.Fatalf("%+v", pve)
+	}
+	cf := p.AgentRoles["cf"]
+	if cf.Cloudflare.API != svcURL+"/client/v4" || cf.Cloudflare.Token.Item != "cf-parent" ||
+		cf.Cloudflare.AccountID != "" || cf.Cloudflare.Policies[0].PermissionGroups[0].ID != cfGroup ||
+		cf.Cloudflare.Policies[0].Resources["com.cloudflare.api.account.zone."+cfZone] != "*" ||
+		cf.Cloudflare.RequestIPs[0] != "192.0.2.0/24" || cf.credentials()[0].Item != "cf-parent" {
+		t.Fatalf("%+v", cf.Cloudflare)
+	}
+	ha := p.AgentRoles["ha"]
+	if ha.OAuth2.Grant != GrantRefreshToken || ha.OAuth2.ClientSecret != nil || ha.OAuth2.RefreshToken.Item != "ha-refresh" ||
+		len(ha.credentials()) != 1 || ha.credentials()[0].Item != "ha-refresh" {
+		t.Fatalf("%+v", ha.OAuth2)
+	}
+	if idp := p.AgentRoles["idp"]; idp.OAuth2.Grant != GrantClientCredentials || idp.OAuth2.RefreshToken != nil ||
+		len(idp.credentials()) != 1 {
+		t.Fatalf("%+v", idp.OAuth2)
 	}
 	x := p.AgentRoles["deploy-ssh"]
 	if x.TTL != 20*time.Minute || x.SSH.TTL != x.TTL || x.SSH.CA.Name != "prod" || x.SSH.Type != crypto.SSHCertUser ||
@@ -59,10 +81,19 @@ func TestParseAgentRoles(t *testing.T) {
 		for _, k := range []string{"ca", "scopes", "audience"} {
 			delete(adapterOf(m, 2, "oauth2"), k)
 		}
+		delete(adapterOf(m, 4, "proxmox"), "ca")
+		delete(adapterOf(m, 5, "cloudflare"), "api")
+		delete(adapterOf(m, 5, "cloudflare"), "request_ips")
+		adapterOf(m, 5, "cloudflare")["account_id"] = cfZone
+		adapterOf(m, 2, "oauth2")["grant"] = "client_credentials"
+		adapterOf(m, 6, "oauth2")["client_secret"] = "symbolon://broker/ha-secret"
 	})))
 	ok(t, err)
 	if p.AgentRoles["forgejo-ci"].Forgejo.CA != nil || p.AgentRoles["idp"].OAuth2.CA != nil ||
-		len(p.AgentRoles["gh"].GitHub.Repositories) != 0 || p.AgentRoles["idp"].OAuth2.Audience != "" {
+		len(p.AgentRoles["gh"].GitHub.Repositories) != 0 || p.AgentRoles["idp"].OAuth2.Audience != "" ||
+		p.AgentRoles["pve"].Proxmox.CA != nil || p.AgentRoles["cf"].Cloudflare.API != "https://api.cloudflare.com/client/v4" ||
+		p.AgentRoles["cf"].Cloudflare.RequestIPs != nil || p.AgentRoles["cf"].Cloudflare.AccountID != cfZone ||
+		p.AgentRoles["idp"].OAuth2.Grant != GrantClientCredentials || len(p.AgentRoles["ha"].credentials()) != 2 {
 		t.Fatal("optional members")
 	}
 	// The boundaries: every upper limit at once, and the loopback hosts of plain HTTP for Forgejo.
@@ -130,7 +161,30 @@ func maximalAgents() map[string]any {
 	}
 	xs["principals"], xs["source_addresses"], xs["hosts"] = principals, sources, hosts
 	xs["force_command"], xs["extensions"] = strings.Repeat("c", maxForceCommand), sshExtensions
-	roles := []any{f, g, o, x}
+	pve := agentRolesOf(p, 4)
+	adapterOf(p, 4, "proxmox")["user"] = strings.Repeat("u", 61) + "@pv"
+	cf := agentRolesOf(p, 5)
+	var policies []any
+	for j := range 16 {
+		var groups []any
+		resources := map[string]any{}
+		for i := range 64 {
+			if j > 0 && i > 0 {
+				break // one policy at the limits keeps the policy under 64 KiB
+			}
+			groups = append(groups, map[string]any{"id": fmt.Sprintf("%032x", i)})
+			resources[fmt.Sprintf("com.cloudflare.api.account.%032x", i)] = "*"
+		}
+		policies = append(policies, map[string]any{"effect": "allow", "permission_groups": groups,
+			"resources": resources})
+	}
+	var ips []string
+	for i := range 32 {
+		ips = append(ips, fmt.Sprintf("2001:db8:%x::/48", i+1))
+	}
+	adapterOf(p, 5, "cloudflare")["policies"], adapterOf(p, 5, "cloudflare")["request_ips"] = policies, ips
+	ha := agentRolesOf(p, 6)
+	roles := []any{f, g, o, x, pve, cf, ha}
 	for i := len(roles); i < maxAgentRoles; i++ {
 		r := map[string]any{"name": fmt.Sprintf("r%02d", i), "oauth2": map[string]any{"token_url": svcURL,
 			"client_id": "c", "client_secret": "symbolon://broker/s"}}
@@ -165,16 +219,16 @@ func TestAgentPolicyErrors(t *testing.T) {
 		"per hour negative": {func(m map[string]any) { agentRolesOf(m, 0)["max_per_hour"] = -1 },
 			"agent role forgejo-ci: max_per_hour below 1"},
 		"no adapter": {func(m map[string]any) { delete(agentRolesOf(m, 0), "forgejo") },
-			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh"},
+			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh, proxmox, cloudflare"},
 		"null adapter": {func(m map[string]any) { agentRolesOf(m, 0)["forgejo"] = nil },
-			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh"},
+			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh, proxmox, cloudflare"},
 		"two adapters": {func(m map[string]any) { agentRolesOf(m, 1)["oauth2"] = adapterOf(m, 2, "oauth2") },
-			"agent role gh needs exactly one of forgejo, github_app, oauth2, ssh"},
+			"agent role gh needs exactly one of forgejo, github_app, oauth2, ssh, proxmox, cloudflare"},
 		"forgejo and oauth2": {func(m map[string]any) { agentRolesOf(m, 0)["oauth2"] = adapterOf(m, 2, "oauth2") },
-			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh"},
+			"agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh, proxmox, cloudflare"},
 		"forgejo and github": {func(m map[string]any) {
 			agentRolesOf(m, 0)["github_app"] = adapterOf(m, 1, "github_app")
-		}, "agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh"},
+		}, "agent role forgejo-ci needs exactly one of forgejo, github_app, oauth2, ssh, proxmox, cloudflare"},
 		"unknown member": {func(m map[string]any) { agentRolesOf(m, 0)["x"] = 1 }, "not strict JSON with known members"},
 		"unknown adapter member": {func(m map[string]any) { adapterOf(m, 0, "forgejo")["token"] = "x" },
 			"not strict JSON with known members"},
@@ -332,10 +386,15 @@ func TestAgentPolicyErrors(t *testing.T) {
 		}, "agent role deploy-ssh: ssh host web-01.example.org: a key is no authorized_keys line of an allowed type"},
 		"ssh duplicate host": {func(m map[string]any) { sshHostOf(m, 1)["name"] = "web-01.example.org" },
 			`agent role deploy-ssh: duplicate ssh host "web-01.example.org"`},
+		"ssh member case": {func(m map[string]any) {
+			x := adapterOf(m, 3, "ssh")
+			x["Principals"] = x["principals"]
+			delete(x, "principals")
+		}, "not strict JSON with known members"},
 		"ssh host member": {func(m map[string]any) { sshHostOf(m, 0)["port"] = 22 },
 			"not strict JSON with known members"},
 		"ssh and oauth2": {func(m map[string]any) { agentRolesOf(m, 3)["oauth2"] = adapterOf(m, 2, "oauth2") },
-			"agent role deploy-ssh needs exactly one of forgejo, github_app, oauth2, ssh"},
+			"agent role deploy-ssh needs exactly one of forgejo, github_app, oauth2, ssh, proxmox, cloudflare"},
 		"static secret names the ssh CA": {func(m map[string]any) {
 			role(m, 1)["secrets"] = []any{secretOf("X", "symbolon://broker/ssh-ca")}
 		}, "role secrets-only: secret X names a key of the broker"},
@@ -349,6 +408,85 @@ func TestAgentPolicyErrors(t *testing.T) {
 		"static secret names the client secret": {func(m map[string]any) {
 			role(m, 1)["secrets"] = []any{secretOf("X", "symbolon://broker/idp-secret")}
 		}, "role secrets-only: secret X names a key of the broker"},
+		"static secret names the proxmox password": {func(m map[string]any) {
+			role(m, 1)["secrets"] = []any{secretOf("X", "symbolon://broker/pve-bot/password")}
+		}, "role secrets-only: secret X names a key of the broker"},
+		"static secret names the cloudflare token": {func(m map[string]any) {
+			role(m, 1)["secrets"] = []any{secretOf("X", "symbolon://broker/cf-parent")}
+		}, "role secrets-only: secret X names a key of the broker"},
+		"static secret names the refresh token": {func(m map[string]any) {
+			role(m, 1)["secrets"] = []any{secretOf("X", "symbolon://broker/ha-refresh")}
+		}, "role secrets-only: secret X names a key of the broker"},
+		"static secret names the public client's secret": {func(m map[string]any) {
+			adapterOf(m, 6, "oauth2")["client_secret"] = "symbolon://broker/ha-secret"
+			role(m, 1)["secrets"] = []any{secretOf("X", "symbolon://broker/ha-secret")}
+		}, "role secrets-only: secret X names a key of the broker"},
+		// OAuth 2.0 grants.
+		"oauth2 grant": {func(m map[string]any) { adapterOf(m, 2, "oauth2")["grant"] = "password" },
+			`agent role idp: oauth2 grant "password"`},
+		"oauth2 refresh with client credentials": {func(m map[string]any) {
+			adapterOf(m, 2, "oauth2")["refresh_token"] = "symbolon://broker/ha-refresh"
+		}, "agent role idp: oauth2 refresh_token only with grant refresh_token"},
+		"oauth2 refresh with explicit client credentials": {func(m map[string]any) {
+			adapterOf(m, 2, "oauth2")["grant"] = "client_credentials"
+			adapterOf(m, 2, "oauth2")["refresh_token"] = "symbolon://broker/ha-refresh"
+		}, "agent role idp: oauth2 refresh_token only with grant refresh_token"},
+		"oauth2 no secret": {func(m map[string]any) { delete(adapterOf(m, 2, "oauth2"), "client_secret") },
+			"agent role idp: oauth2 client_secret (required for client_credentials)"},
+		"oauth2 refresh missing": {func(m map[string]any) { delete(adapterOf(m, 6, "oauth2"), "refresh_token") },
+			"agent role ha: oauth2 refresh_token"},
+		"oauth2 refresh no ref": {func(m map[string]any) { adapterOf(m, 6, "oauth2")["refresh_token"] = "rt-123" },
+			"agent role ha: oauth2 refresh_token"},
+		"oauth2 public secret": {func(m map[string]any) { adapterOf(m, 6, "oauth2")["client_secret"] = "s" },
+			"agent role ha: oauth2 client_secret"},
+		// Proxmox VE.
+		"proxmox http": {func(m map[string]any) { adapterOf(m, 4, "proxmox")["url"] = "http://pve.example.org:8006" },
+			"agent role pve: proxmox url: http only on a loopback host"},
+		"proxmox slash": {func(m map[string]any) { adapterOf(m, 4, "proxmox")["url"] = svcURL + "/" },
+			"agent role pve: proxmox url: trailing slash"},
+		"proxmox user": {func(m map[string]any) { adapterOf(m, 4, "proxmox")["user"] = "agent-bot" },
+			`agent role pve: proxmox user "agent-bot" (name@realm)`},
+		"proxmox token user": {func(m map[string]any) { adapterOf(m, 4, "proxmox")["user"] = "agent-bot@pve!t" },
+			`agent role pve: proxmox user "agent-bot@pve!t" (name@realm)`},
+		"proxmox password": {func(m map[string]any) { adapterOf(m, 4, "proxmox")["password"] = "pw" },
+			"agent role pve: proxmox password"},
+		"proxmox ca": {func(m map[string]any) { adapterOf(m, 4, "proxmox")["ca"] = "ca.pem" },
+			"agent role pve: proxmox ca"},
+		"proxmox member": {func(m map[string]any) { adapterOf(m, 4, "proxmox")["privsep"] = 1 },
+			"not strict JSON with known members"},
+		"proxmox and cloudflare": {func(m map[string]any) {
+			agentRolesOf(m, 4)["cloudflare"] = adapterOf(m, 5, "cloudflare")
+		}, "agent role pve needs exactly one of forgejo, github_app, oauth2, ssh, proxmox, cloudflare"},
+		// Cloudflare.
+		"cloudflare http": {func(m map[string]any) { adapterOf(m, 5, "cloudflare")["api"] = "http://127.0.0.1" },
+			"agent role cf: cloudflare api: not https"},
+		"cloudflare token": {func(m map[string]any) { adapterOf(m, 5, "cloudflare")["token"] = "cf-123" },
+			"agent role cf: cloudflare token"},
+		"cloudflare account": {func(m map[string]any) { adapterOf(m, 5, "cloudflare")["account_id"] = "acct" },
+			"agent role cf: cloudflare account_id"},
+		"cloudflare no policies": {func(m map[string]any) { adapterOf(m, 5, "cloudflare")["policies"] = []any{} },
+			"agent role cf: cloudflare no policies"},
+		"cloudflare all zones": {func(m map[string]any) {
+			adapterOf(m, 5, "cloudflare")["policies"].([]any)[0].(map[string]any)["resources"] = map[string]any{
+				"com.cloudflare.api.account.zone.*": "*"}
+		}, `agent role cf: cloudflare policy 0: resource "com.cloudflare.api.account.zone.*"`},
+		"cloudflare nested resources": {func(m map[string]any) {
+			adapterOf(m, 5, "cloudflare")["policies"].([]any)[0].(map[string]any)["resources"] = map[string]any{
+				"com.cloudflare.api.account." + cfZone: map[string]any{"com.cloudflare.api.account.zone.*": "*"}}
+		}, "not strict JSON with known members"},
+		"cloudflare resource case": {func(m map[string]any) {
+			adapterOf(m, 5, "cloudflare")["policies"].([]any)[0].(map[string]any)["resources"] = map[string]any{
+				"com.cloudflare.api.account.zone." + strings.ToUpper(cfZone): "*"}
+		}, `agent role cf: cloudflare policy 0: resource "com.cloudflare.api.account.zone.` + strings.ToUpper(cfZone) + `"`},
+		"cloudflare policy member": {func(m map[string]any) {
+			adapterOf(m, 5, "cloudflare")["policies"].([]any)[0].(map[string]any)["id"] = "x"
+		}, "not strict JSON with known members"},
+		"cloudflare upper member": {func(m map[string]any) {
+			adapterOf(m, 5, "cloudflare")["Token"] = "x"
+		}, "not strict JSON with known members"},
+		"cloudflare request ips": {func(m map[string]any) {
+			adapterOf(m, 5, "cloudflare")["request_ips"] = []string{"192.0.2.1"}
+		}, `agent role cf: cloudflare request ip "192.0.2.1"`},
 	} {
 		_, err := ParsePolicy([]byte(agentPolicy(svcURL, c.mod)))
 		if err == nil || err.Error() != ErrPolicy.Error()+": "+c.want {

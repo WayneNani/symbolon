@@ -96,6 +96,8 @@ type Broker struct {
 	polErr    error
 	liveAt    time.Time
 	templates map[string]bool // target name + policy hash whose templates passed BR-27
+
+	proxmoxReaps reapSchedule // when the reaper of a Proxmox agent role runs (BR-43)
 }
 
 // errNoPolicy is the reason of a broker without a valid policy.

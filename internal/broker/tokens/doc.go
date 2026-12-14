@@ -3,7 +3,7 @@
 // writes the audit log and enforces rate limits and replay protection; an adapter only talks to its service and
 // returns an Issued: the token, the end of its window and a non-secret reference for the audit log.
 //
-// Three adapters exist:
+// Five adapters exist:
 //
 //   - Forgejo (and Gitea) creates a personal access token of one (bot) user per issuance with basic auth and
 //     deletes it after its end with Reap. Forgejo tokens have no expiry of their own, so the token's name is the
@@ -13,11 +13,20 @@
 //   - GitHubApp exchanges a JWT signed with the app's private key for an installation access token, optionally
 //     narrowed to repositories and permissions.
 //   - OAuth2 runs the client credentials grant (RFC 6749 §4.4) with client_secret_basic against a token endpoint
-//     (Keycloak, Authentik, Authelia and the like) and requires an expires_in in the answer.
+//     (Keycloak, Authentik, Authelia and the like), or the refresh token grant (RFC 6749 §6) of a confidential or
+//     public client (Home Assistant), and requires an expires_in in the answer. A rotated refresh token in the
+//     answer is dropped and reported (Issued.Rotated): the broker cannot store it.
+//   - Proxmox logs in to Proxmox VE with a (bot) user's password and creates an API token without privilege
+//     separation (the user's ACLs) whose expiry PVE enforces; the id "sb-<16 hex>-<expiry>" is the ledger of
+//     Reap, which deletes the user's ended tokens of that grammar.
+//   - Cloudflare creates an account or user API token with a parent token that may create tokens, with strict
+//     policies (single accounts and zones by id), optional client addresses and an expires_on that Cloudflare
+//     enforces; the name has the grammar of the Forgejo tokens, and Reap deletes ended tokens of that grammar.
 //
 // GitHub installation tokens and OAuth 2.0 access tokens cannot be shortened or (in general) revoked by the
-// broker: they stay valid at the service until the service's own expiry. Issued.Expires is the end of the broker's
-// window (the earlier of the two), after which the proxy stops using the token.
+// broker: they stay valid at the service until the service's own expiry. Proxmox and Cloudflare tokens end at the
+// service at the end of the broker's window (rounded up to a second) and are deleted afterwards. Issued.Expires is
+// the end of the broker's window (the earlier of the two), after which the proxy stops using the token.
 //
 // Every adapter uses an http.Client built by NewClient: TLS 1.2 or later, no proxy from the environment, no
 // redirects, no cookies and fixed timeouts. Configuration is validated before any request (ErrConfig), every

@@ -476,10 +476,13 @@ Limits:
   AG-16 (case folding, a suffix like `.json`, matrix parameters) can do more than the rules say. Rules are as good
   as the API's routing is plain; for such APIs allow the narrowest paths and prefer GET and HEAD.
 - **L7** (broker tokens): a token lives as long as the service makes it live. Forgejo tokens are deleted by the
-  broker after their end (22 BR-43); a GitHub App installation token and an OAuth 2.0 access token live until the
-  service's own expiry (one hour for GitHub, the IdP's `expires_in`), even though the proxy stops using them at the
-  window's end. In plain mode the agent process holds the token until then. The broker host holds the long-lived
-  credentials (22 §1.1).
+  broker after their end (22 BR-43); Proxmox VE and Cloudflare tokens end at the service itself at the end of the
+  broker's window (rounded up to a second; PVE `expire`, Cloudflare `expires_on`) and are deleted afterwards; a
+  GitHub App installation token and an OAuth 2.0 access token (client credentials or refresh token grant) live until
+  the service's own expiry (one hour for GitHub, the IdP's `expires_in`, 30 minutes for Home Assistant), even though
+  the proxy stops using them at the window's end. In plain mode the agent process holds the token until then. The
+  broker host holds the long-lived credentials (22 §1.1), for the refresh token grant a refresh token that the IdP
+  must not rotate (OI-225).
 - **L8** (SSH certificates): OpenSSH checks a certificate only at login. A session opened within the window (and the
   channels of a multiplexed connection, `ControlMaster`) outlives the window and the certificate's end; nothing on
   the agent side can end it. A role should therefore set `force_command`, wrapped in `timeout` (`timeout 600

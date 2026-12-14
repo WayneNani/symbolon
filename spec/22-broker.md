@@ -274,13 +274,14 @@ are in `core/crypto`.
 
 ## 5a. Tokens for AI agents
 
-The broker also mints short-lived HTTP API tokens and SSH user certificates for AI agents (23 AG-17…AG-22). There is no ID token: the
+The broker also mints short-lived HTTP API tokens (Forgejo, GitHub Apps, OAuth 2.0, Proxmox VE, Cloudflare) and SSH
+user certificates for AI agents (23 AG-17…AG-22). There is no ID token: the
 authorisation is a **grant** that a device of the owner signcrypted to the broker's machine bundle after a human
 approved the agent's request. The broker trusts the account identity of the current epoch, which it learns from the
 owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every machine does.
 
 - BR-38 (agent roles): `agent_roles` is a list of at most 64 `{"name", "ttl", "max_per_hour"` and exactly one of
-  `"forgejo"`, `"github_app"`, `"oauth2"`, `"ssh"}`: `name` as BR-13, unique among the agent roles; `ttl` the longest life of
+  `"forgejo"`, `"github_app"`, `"oauth2"`, `"ssh"`, `"proxmox"`, `"cloudflare"}`: `name` as BR-13, unique among the agent roles; `ttl` the longest life of
   a token, 1 min…1 h (default 15 min); `max_per_hour` 1…10 000 (default 60).
   - `forgejo` `{"url", "user", "password", "scopes", "ca"}`: the base URL (`https://`, BR-10 rules; `http://` only on a
     loopback host), the login of a bot user, `password` a reference of BR-2 whose value is its password (Forgejo
@@ -291,9 +292,27 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
     reference of BR-2 to the app's RSA private key (PEM, 2048…8192 bits), optional repository names (0…100,
     `[A-Za-z0-9._-]{1,100}`) and permissions (`{name: "read" | "write" | "admin"}`, names `[a-z_]{1,64}`) that narrow
     the installation token.
-  - `oauth2` `{"token_url", "client_id", "client_secret", "scopes", "audience", "ca"}`: the client credentials grant
-    (RFC 6749 §4.4) at an IdP's token endpoint (`https://`), `client_secret` a reference of BR-2, 0…32 scopes, an
-    optional `audience` parameter, `ca` an optional PEM reference.
+  - `oauth2` `{"token_url", "grant", "client_id", "client_secret", "refresh_token", "scopes", "audience", "ca"}`: a
+    token endpoint (`https://`), `grant` `"client_credentials"` (default; RFC 6749 §4.4) or `"refresh_token"`
+    (RFC 6749 §6, e.g. Home Assistant), `client_id` 1…256 printable ASCII characters, `client_secret` a reference of
+    BR-2 (required for `client_credentials`, optional for `refresh_token`: a public client sends its `client_id`
+    in the body instead), `refresh_token` a reference of BR-2 to the refresh token (exactly for `refresh_token`),
+    0…32 scopes, an optional `audience` parameter, `ca` an optional PEM reference.
+  - `proxmox` `{"url", "user", "password", "ca"}`: a Proxmox VE API base URL (Forgejo's rules), the user id
+    `name@realm` of a bot user (at most 64 bytes; the name visible ASCII without `:`, `/`, `!`, `=` and `@`, the
+    realm `[A-Za-z][A-Za-z0-9.\-_]+`), `password` a reference of BR-2 to its password (PVE creates tokens only in a
+    ticket session; the user must not need a second factor), `ca` an optional PEM reference (PVE's own CA). The
+    tokens are created without privilege separation: they carry exactly the ACLs of the bot user, which is the
+    restriction (a user of its own with only the roles and paths agents need). Per-token ACLs are not offered: the
+    bot user would need `Permissions.Modify` on those paths and could grant itself anything there.
+  - `cloudflare` `{"api", "token", "account_id", "policies", "request_ips"}`: the API base (`https://`, default
+    `https://api.cloudflare.com/client/v4`), `token` a reference of BR-2 to a parent token that may create tokens
+    (API Tokens Write), `account_id` optional (32 lowercase hex digits: account tokens of that account; without it
+    user tokens), `policies` 1…16 `{"effect": "allow", "permission_groups": [{"id"}], "resources": {key: "*"}}`
+    with 1…64 permission group ids and 1…64 resources, each id 32 lowercase hex digits and each resource key
+    `com.cloudflare.api.account.<id>` or `com.cloudflare.api.account.zone.<id>` (no wildcard over accounts or
+    zones, no nested resources; the keys are the only member names of the policy outside `[a-z0-9_]`),
+    `request_ips` 0…32 CIDR blocks in canonical form (the token's `condition.request_ip.in`).
   - `ssh` `{"ca", "principals", "source_addresses", "force_command", "extensions", "hosts"}`: an OpenSSH user
     certificate for the key of the agent's request (23 AG-20). `ca` names an SSH CA of BR-12; `principals`,
     `source_addresses`, `force_command` and `extensions` follow BR-13 `ssh` for a user certificate (agent and X11
@@ -304,7 +323,8 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
     SSH agent signs only for a server that proves one of them (23 PX-16). A role without the host of the grant
     refuses it (BR-41).
 
-  The references are the broker's own keys (BR-13): no static secret of a CI role may name them.
+  The references (also a public client's optional secret and a refresh token) are the broker's own keys (BR-13):
+  no static secret of a CI role may name them.
 - BR-39 (endpoint): `POST /v1/agent` with `Content-Type: application/cbor` and the canonical CBOR body
   `{v: 1, agent: id, request: id, grant: bytes}` of at most 64 KiB (23 AG-19); no bearer token. The global bucket
   (BR-32) applies before the body is read. The answer is 200 with `{v: 1, bundle: bytes, token: bytes}` as canonical
@@ -324,9 +344,20 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
 - BR-42 (minting): the adapter mints a token with ttl = min(the role's `ttl`, `until − now`). Forgejo: `POST
   /api/v1/users/{user}/tokens` with the scopes and the name `symbolon-broker-<16 hex>-<expiry in Unix seconds>`;
   GitHub: an RS256 app JWT (60 s back-dated, 9 min) for `POST /app/installations/{id}/access_tokens` with the
-  repositories and permissions; OAuth 2.0: `grant_type=client_credentials` with `client_secret_basic`, a token
-  without `expires_in` is refused. Every adapter uses TLS 1.2 or later, no proxy, no redirects, 30 s, at most 64 KiB
-  of JSON. SSH (no service): a user certificate of the role's CA for exactly the grant's `ssh_key` (never a key from
+  repositories and permissions; OAuth 2.0: `grant_type=client_credentials` with `client_secret_basic`, or
+  `grant_type=refresh_token` with the refresh token and `client_secret_basic` (with a secret) or `client_id` in the
+  body (without), a token without `expires_in` is refused; an answer of the refresh token grant whose
+  `refresh_token` differs from the one sent (rotation) is used, its new refresh token is dropped unread (the broker
+  does not write to the vault) and the issuance is audited with `rotated` (BR-44; OI-225); Proxmox VE: a ticket
+  (`POST /api2/json/access/ticket`; an answer with `NeedTFA` is refused), then `POST
+  /api2/json/access/users/{user}/token/{id}` with `expire` (the end in Unix seconds, enforced by PVE) and
+  `privsep=0`, the id `sb-<16 hex>-<expiry in Unix seconds>`, the answer's `full-tokenid` must be `{user}!{id}`
+  and its `value` a UUID; the token value is the whole header value `PVEAPIToken={user}!{id}={uuid}`;
+  Cloudflare: `POST /accounts/{id}/tokens` or `POST /user/tokens` with the parent token, the policies, the
+  `request_ip` condition, `not_before` now − 60 s, `expires_on` the end (RFC 3339, enforced by Cloudflare) and the
+  name of the Forgejo grammar; the answer needs `success: true`, a 32-hex `id`, the name sent, `expires_on` equal to
+  the end and a value of 16…1024 bytes of the bearer-token alphabet (RFC 6750). Every adapter uses TLS 1.2 or later,
+  no proxy, no redirects, 30 s, at most 64 KiB of JSON. SSH (no service): a user certificate of the role's CA for exactly the grant's `ssh_key` (never a key from
   the posted body; M18b S6), serial 64 random bits, key id `symbolon-broker:agent:<request id in hex>:<role>`, the
   role's principals, valid after now − 60 s and before now + ttl, the role's `source-address` and `force-command`
   critical options and extensions (`sshcert.go` of BR-28); the token value is the canonical CBOR
@@ -336,14 +367,19 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
   not compute it. SSH certificates cannot be revoked by the broker (OI-222): they end at `valid before`. The token
   (1…8192 bytes) is sealed with `ctx_token` from the broker's machine keys to the grant's agent bundle, padded to
   9216 bytes, with `expires` = the end the service reports (for SSH the certificate's end), at most now + ttl.
-- BR-43 (revocation): Forgejo tokens are deleted by a reaper at start and every 30 s: every token of the bot user
-  whose name has the exact form of BR-42 and whose encoded expiry has passed (the name is the ledger, so tokens of a
-  crashed broker are deleted by the next one); names of another form are never touched. GitHub App and OAuth 2.0
-  tokens are not revoked: they end at the service's expiry (23 L7).
+- BR-43 (revocation): Forgejo and Cloudflare tokens are deleted by a reaper at start and every 30 s: every token
+  of the bot user (Cloudflare: of the account or of the parent token's user, up to 20 pages of 50) whose name has
+  the exact form of BR-42 and whose encoded expiry has passed (the name is the ledger, so tokens of a crashed broker
+  are deleted by the next one); names of another form are never touched. Proxmox VE tokens likewise by their id,
+  but the reaper of a Proxmox role logs in only at its first run in a process and after the end of the latest
+  token the process minted (or tried to mint) for the role, as PVE writes every login to its cluster log and
+  enforces `expire` itself. A Proxmox or Cloudflare token whose answer is lost is deleted by the next run after its
+  end. GitHub App and OAuth 2.0 tokens are not revoked: they end at the service's expiry (23 L7).
 - BR-44 (audit): every request to `/v1/agent` writes one audit line (BR-33) with kind `agent`, the outcome and reason,
   the agent's machine id, the request id, the role, handle, host and mode, the approving device and, for an
   issuance, the token's non-secret reference (Forgejo: its name; GitHub: the installation; OAuth 2.0: the client id;
-  SSH: the key id) and its end, for SSH also `ssh` with the serial, the principals, the SHA256 fingerprint of the
+  Proxmox VE: the full token id `{user}!{id}`; Cloudflare: `{name}/{id}`; SSH: the key id) and its end, for a
+  refresh token grant whose answer rotated the refresh token `rotated: true`, for SSH also `ssh` with the serial, the principals, the SHA256 fingerprint of the
   certified key and `valid_before`; never the grant, the token, the certificate or an adapter credential.
 
 ## 6. The service
@@ -434,8 +470,12 @@ bound to an issuer) are found.
 | B19 | A CI job with `CREATE` on a schema plants a function or operator overload that the broker's admin would call | BR-24 (`search_path`, qualified statements) | `TestSearchPathHijack`, `TestQueriesQualified` (pgroles) |
 | B20 | A CI job plants a `SECURITY DEFINER` function or a view that a later owner would lend its rights to | BR-25 (dropped with the user, never reassigned) | `TestNoReassign`, `TestLifecycle` (pgroles), `TestPolicyErrors` (`owner`) |
 | B22 | A forged, replayed or redirected agent grant (another broker, another agent, after its window) | BR-40, BR-41; 23 AG-18, AG-19; M18 | `TestOpenGrantRejects` (core/agent), `TestAgentExchange`, `TestAgentHandler`, `TestGrantReplayKey` |
-| B23 | A long-lived adapter credential (bot password, app key, client secret) issued or logged | BR-38 (own keys), BR-44 | `TestPolicyOwnKeys`, `TestAgentPolicyErrors`, `TestAgentAudit`, `TestAgentCredentials` |
+| B23 | A long-lived adapter credential (bot password, app key, client secret, refresh token, Proxmox password, Cloudflare parent token) issued or logged | BR-38 (own keys), BR-44 | `TestPolicyOwnKeys`, `TestAgentPolicyErrors`, `TestAgentAudit`, `TestAgentCredentials` |
 | B24 | A Forgejo token outlives its window (crash of the broker) | BR-43 | `TestForgejoReap` (internal/broker/tokens), `TestReapTokens`, `TestAgentExchange` |
 | B21 | A role whose `ref` or `environment` constraint is the bare `*` | BR-14 | `TestPolicyErrors` (`ref *`, `environment *`) |
 | B25 | The network or the agent process substitutes the SSH key to be certified (its own key instead of the one the human saw) | BR-42: the key comes from the grant only; 23 AG-21; M18b K1, S6 | `TestAgentSSH`, `TestAgentSSHRefusals` (internal/broker), `TestOpenSSHToken` (core/agent), `TestRule_AG_SSHKeySubstitution` |
 | B26 | An agent SSH certificate for a host the role does not name, or wider than the role (forwarding, other principals) | BR-38 `ssh`, BR-41, BR-42 | `TestAgentPolicyErrors`, `TestAgentSSHRefusals`, `TestSSHEndToEnd` (internal/agentproxy, `ssh-keygen -L`) |
+| B27 | A Proxmox VE or Cloudflare token outlives its window (crash of the broker, a lost answer, a service that ignores the expiry) | BR-42: the service enforces `expire`/`expires_on`, Cloudflare's answer must echo it; BR-43 reaper; names of another form untouched | `TestProxmoxReap`, `TestCloudflareReap`, `TestCloudflareIssueRefusals` (internal/broker/tokens), `TestReapProxmoxCloudflare`, `TestReapSchedule` |
+| B28 | A Cloudflare token wider than intended: all zones or accounts, another user's resources, a policy that the strict reader lets through | BR-38: ids only, no wildcard, no nested resources, only `allow`; the parent token itself is as powerful as its user or account (B17) | `TestCheckCloudflarePolicies`, `TestAgentPolicyErrors` |
+| B29 | A Proxmox token with the rights of another user or with own ACLs; a bot user with a second factor whose half ticket is used | BR-38, BR-42: `privsep=0` on the configured user only, `full-tokenid` checked, `NeedTFA` refused | `TestProxmoxIssueRefusals`, `TestValidProxmoxUser` |
+| B30 | A refresh token or a rotated refresh token in the audit log, or an IdP with refresh token rotation and reuse detection revokes the grant | BR-44 (`rotated` only, never a token); rotation with reuse detection is not supported (OI-225) | `TestOAuth2Refresh` (internal/broker/tokens), `TestAgentMintTokens` |

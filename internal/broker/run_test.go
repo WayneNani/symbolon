@@ -117,7 +117,7 @@ func TestMainCommands(t *testing.T) {
 	pol := filepath.Join(dir, "policy.json")
 	ok(t, os.WriteFile(pol, []byte(agentPolicy(svcURL, nil)), 0o600))
 	if Main(ctx, []string{"check-policy", pol}, env) != 0 || !strings.Contains(out.String(), "3 roles") ||
-		!strings.Contains(out.String(), "4 agent roles") {
+		!strings.Contains(out.String(), "7 agent roles") {
 		t.Fatal(out.String(), errOut.String())
 	}
 	bad := filepath.Join(dir, "bad.json")

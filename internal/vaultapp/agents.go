@@ -39,7 +39,10 @@ type AgentApproval struct {
 	Broker string `json:"broker"`
 	// SSHKey is the SHA256 fingerprint of the key the broker certifies for the destination (AG-20; Secret is then
 	// the broker role), empty for a token or a value.
-	SSHKey      string `json:"sshKey"`
+	SSHKey string `json:"sshKey"`
+	// TOTP marks a secret that releases a one-time code of the item's TOTP configuration (AG-23); the TOTP key stays
+	// on the device, and the window ends at the latest with the code's period (WindowSeconds is the most it can be).
+	TOTP        bool   `json:"totp"`
 	Purpose     string `json:"purpose"`
 	RequestedAt string `json:"requestedAt"`
 }
@@ -100,7 +103,7 @@ func approvalOf(v sync.AgentRequestView) *AgentApproval {
 	h := r.Hash()
 	return &AgentApproval{ID: hex.EncodeToString(r.Request[:]), Hash: hex.EncodeToString(h[:]), Agent: v.Agent.Name, Secret: v.Title,
 		Field: v.Secret.Field, Handle: r.Handle, Destination: r.Host, Mode: r.Mode, WindowSeconds: int(v.Granted), //nolint:gosec // G115: ≤ 3600
-		Allow: rulesOf(v.Secret.Allow), Broker: brokerOf(v.Secret), SSHKey: sshKeyOf(v), Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
+		Allow: rulesOf(v.Secret.Allow), Broker: brokerOf(v.Secret), SSHKey: sshKeyOf(v), TOTP: v.Secret.TOTP, Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
 }
 
 // brokerOf returns the broker's machine id in hex, empty for a secret without a broker.

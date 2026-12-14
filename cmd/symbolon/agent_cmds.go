@@ -53,11 +53,12 @@ type agentAnswer struct {
 	Agent bool `cbor:"agent"`
 }
 
-// secretSpec is one --secret of 'agent register': HANDLE=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW].
+// secretSpec is one --secret of 'agent register': HANDLE=ITEM[#FIELD|#totp]@HOST[,HOST…][+plain][/WINDOW].
 type secretSpec struct {
 	handle, item, field string
 	hosts               []string
 	plain               bool
+	totp                bool // #totp: a one-time code of the item's TOTP configuration (AG-23)
 	window              uint64
 	allow               []items.AgentRule // from --allow (AG-16)
 	broker, role        string            // from --broker (AG-17): the broker machine (name or id prefix) and role
@@ -114,7 +115,10 @@ func (sp secretSpec) itemOrBroker() error {
 		if sp.item == "" {
 			return usageErr("--secret %s names no item (only a secret with --broker has none)", sp.handle)
 		}
-		return nil
+		return sp.totpOK()
+	}
+	if sp.totp {
+		return usageErr("--secret %s has a --broker and #totp", sp.handle)
 	}
 	if sp.item != "" {
 		return usageErr("--secret %s has a --broker and names an item: use HANDLE=@HOST…", sp.handle)
@@ -126,6 +130,21 @@ func (sp secretSpec) itemOrBroker() error {
 		if len(sp.allow) != 0 {
 			return usageErr("--secret %s has a --broker-ssh and --allow rules (they describe HTTP requests)", sp.handle)
 		}
+	}
+	return nil
+}
+
+// totpOK checks a secret with #totp (AG-23): a code is released in plain mode only and has no --allow rules.
+func (sp secretSpec) totpOK() error {
+	if !sp.totp {
+		return nil
+	}
+	if !sp.plain {
+		return usageErr("--secret %s releases a TOTP code: add +plain (a code of 6 to 8 digits is too short for "+
+			"symbolon-proxy; it goes to the agent process)", sp.handle)
+	}
+	if len(sp.allow) != 0 {
+		return usageErr("--secret %s releases a TOTP code and has --allow rules (they describe HTTP requests)", sp.handle)
 	}
 	return nil
 }
@@ -179,10 +198,13 @@ func addRules(specs []secretSpec, allows []string) error {
 	return nil
 }
 
+// totpField after # in a --secret names the item's TOTP configuration instead of a field (AG-23).
+const totpField = "totp"
+
 // parseSecretSpec parses a --secret value. Hosts are lowercased, sorted and deduplicated; the window is a duration
 // of at most one hour.
 func parseSecretSpec(s string) (secretSpec, error) {
-	bad := usageErr("invalid --secret %q (HANDLE=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW])", s)
+	bad := usageErr("invalid --secret %q (HANDLE=ITEM[#FIELD|#totp]@HOST[,HOST…][+plain][/WINDOW])", s)
 	handle, rest, _ := strings.Cut(s, "=") // without "=" the handle is the whole value and rest is empty
 	if !items.ValidAgentHandle(handle) {
 		return secretSpec{}, bad
@@ -193,6 +215,9 @@ func parseSecretSpec(s string) (secretSpec, error) {
 	}
 	sp := secretSpec{handle: handle}
 	sp.item, sp.field, _ = strings.Cut(rest[:at], "#")
+	if sp.field == totpField {
+		sp.field, sp.totp = "", true
+	}
 	hosts := rest[at+1:]
 	if w, d, found := strings.Cut(hosts, "/"); found {
 		dur, err := time.ParseDuration(d)
@@ -225,7 +250,7 @@ func parseSecretSpec(s string) (secretSpec, error) {
 // before) is compared by fingerprint, registered at the server and described by an agent record in the vault,
 // which lists the secrets it may ask for. Registering the same agent again replaces its record.
 func agentRegister(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "agent register", "--secret HANDLE=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW]… "+
+	fs := flags(e, "agent register", "--secret HANDLE=ITEM[#FIELD|#totp]@HOST[,HOST…][+plain][/WINDOW]… "+
 		"[--allow HANDLE=METHOD[,METHOD…]:PATH…] [--broker HANDLE=MACHINE:ROLE…] [--broker-ssh HANDLE=MACHINE:ROLE…] "+
 		"[--vault V] [--name NAME] [--expires 30d] [<machine name | id prefix>]")
 	var specs, allows, brokers, sshBrokers multi
@@ -362,6 +387,14 @@ func (x *device) agentSecrets(ctx context.Context, v logs.ID, specs []secretSpec
 		id, p, err := x.findItem(v, sp.item)
 		if err != nil {
 			return nil, err
+		}
+		if sp.totp {
+			if _, err := agent.TOTPOf(p); err != nil {
+				return nil, cliError(fmt.Sprintf("item %q has no TOTP configuration for --secret %s", p.Title, sp.handle))
+			}
+			out = append(out, items.AgentSecret{Handle: sp.handle, Item: items.ID(id), Hosts: sp.hosts, Plain: true,
+				Window: sp.window, TOTP: true})
+			continue
 		}
 		val, err := agent.Value(p, sp.field)
 		if err != nil {
@@ -532,19 +565,27 @@ func printAgentView(e *env, v sync.AgentRequestView) {
 		mode = "plaintext to the agent process"
 	}
 	allowed := describeRules(v.Secret.Allow, r.Mode)
+	window := (time.Duration(v.Granted) * time.Second).String() //nolint:gosec // G115: ≤ 3600
+	title := v.Title
+	if v.Secret.TOTP {
+		title = "one-time code (TOTP) from " + v.Title
+		field = "the TOTP key stays on this device"
+		allowed = "the code for the destination (advisory: the agent process holds it until its period ends)"
+		window = "until the code's period ends, at most " + window
+	}
 	if v.Secret.SSH() {
 		field = "SSH certificate of symbolon-broker " + shortID(logs.ID(v.Secret.Broker.Machine)) + " for host " + r.Host
 		mode, allowed = sshMode(r.Mode)
 	}
 	fmt.Fprintf(e.stdout, "  agent:       %s\n", v.Agent.Name)
-	fmt.Fprintf(e.stdout, "  secret:      %s (%s, handle %s)\n", v.Title, field, r.Handle)
+	fmt.Fprintf(e.stdout, "  secret:      %s (%s, handle %s)\n", title, field, r.Handle)
 	fmt.Fprintf(e.stdout, "  destination: %s\n", r.Host)
 	if v.Secret.SSH() {
 		fmt.Fprintf(e.stdout, "  ssh key:     %s (generated by the agent side for this request)\n", r.SSHFingerprint())
 	}
 	fmt.Fprintf(e.stdout, "  mode:        %s\n", mode)
 	fmt.Fprintf(e.stdout, "  allowed:     %s\n", allowed)
-	fmt.Fprintf(e.stdout, "  window:      %s\n", time.Duration(v.Granted)*time.Second) //nolint:gosec // G115: ≤ 3600
+	fmt.Fprintf(e.stdout, "  window:      %s\n", window)
 	fmt.Fprintf(e.stdout, "  asked at:    %s\n", unix(r.Created))
 	if r.Purpose != "" {
 		fmt.Fprintf(e.stdout, "  purpose:     %q (stated by the agent, unverified)\n", r.Purpose)
@@ -750,6 +791,10 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 	}
 	if key != nil {
 		return writeAgentSSH(e, *sshDir, key, r, d)
+	}
+	if d.TOTP {
+		fmt.Fprintf(e.stderr, "symbolon: one-time code (TOTP), valid for at most %s\n",
+			time.Duration(d.Window)*time.Second) //nolint:gosec // G115: ≤ 3600
 	}
 	_, err = fmt.Fprintln(e.stdout, string(d.Value))
 	return err

@@ -71,6 +71,8 @@ func newAgentScene(t *testing.T) *agentScene {
 	pin := logs.NewID() // a value too short for the proxy (PX-12)
 	x.write(pin, &items.Plain{Type: items.TypeAPIKey, Title: "card pin",
 		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "123456789012345"}}})
+	otp := logs.NewID() // a TOTP item (AG-23): no fields, so it has no value to release
+	x.write(otp, &items.Plain{Type: items.TypeTOTP, Title: "pypi otp", TOTP: agentTOTP})
 	kid := s.keys.Kid()
 	x.write(logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci", Agent: &items.AgentRecord{
 		ID: items.ID(s.machine), Kid: kid[:], Secrets: []items.AgentSecret{
@@ -83,6 +85,8 @@ func newAgentScene(t *testing.T) *agentScene {
 			{Handle: "forgejo", Item: items.ID(s.secret), Hosts: []string{"api.example.org"}, Window: 120},
 			{Handle: "gone", Item: items.ID{0xee}, Hosts: []string{"api.example.org"}},
 			{Handle: "nofield", Item: items.ID(s.secret), Field: "otp", Hosts: []string{"api.example.org"}},
+			{Handle: "otp", Item: items.ID(otp), Hosts: []string{"api.example.org"}, Plain: true, Window: 60, TOTP: true},
+			{Handle: "otp-none", Item: items.ID(s.secret), Hosts: []string{"api.example.org"}, Plain: true, TOTP: true},
 			{Handle: "pin", Item: items.ID(pin), Hosts: []string{"api.example.org"}, Plain: true},
 		}}})
 	s.relay = &agentRelay{bundles: map[logs.ID]*crypto.Bundle{s.machine: s.keys.Bundle(), brokerID: s.broker.Bundle(),
@@ -385,4 +389,69 @@ func TestAgentBrokerRefusals(t *testing.T) { // AG-17
 	}
 	want(t, vs[0].Err, sync.ErrNotFound)
 	want(t, vs[1].Err, agent.ErrBroker)
+}
+
+// agentTOTP is the TOTP configuration of the scene's login (the key of the RFC 6238 SHA-256 vectors).
+var agentTOTP = &items.TOTP{Secret: []byte("12345678901234567890123456789012"), Algorithm: items.TOTPSHA256, Digits: 8}
+
+// A TOTP secret releases the code of the device's clock, never the key (AG-23, AG-24): the current period's code
+// with the rest of the period as the window, or the next period's when fewer than agent.TOTPMinRest seconds are left.
+func TestAgentTOTP(t *testing.T) {
+	s := newAgentScene(t)
+	code := func(at uint64) string {
+		c, err := crypto.TOTP(crypto.Secret(agentTOTP.Secret), agentTOTP.Algorithm, agentTOTP.Digits, 30, at)
+		ok(t, err)
+		return c
+	}
+	for _, tc := range []struct {
+		clock  uint64 // the device's clock at the decision; 1_000_000 is 10 s into a 30-second period
+		code   string
+		window uint64
+	}{
+		{1_000_000, code(1_000_000), 20},
+		{1_000_000 + 10, code(1_000_000), 10},
+		{1_000_000 + 11, code(1_000_000 + 20), 39},
+		{1_000_000 - 10, code(1_000_000 - 10), 30},
+	} {
+		s.w.clock = 1_000_000
+		r := s.askMode(t, "otp", agent.ModePlain)
+		vs := s.views(t)
+		v := vs[len(vs)-1]
+		if v.Err != nil || v.Title != "pypi otp" || v.Granted != 60 || !v.Secret.TOTP {
+			t.Fatalf("view: %v", v.Err)
+		}
+		s.w.clock = tc.clock
+		_, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, r.Hash(), true)
+		ok(t, err)
+		d, err := agent.OpenDecision(s.keys, s.x.d.Log(), r, s.relay.decisions[r.Request])
+		ok(t, err)
+		if string(d.Value) != tc.code || !d.TOTP || d.Window != tc.window || d.At != tc.clock {
+			t.Errorf("clock %d: window %d", tc.clock, d.Window)
+		}
+	}
+	// A denial carries no code.
+	s.w.clock = 1_000_000
+	r := s.askMode(t, "otp", agent.ModePlain)
+	_, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, r.Request, r.Hash(), false)
+	ok(t, err)
+	if d, err := agent.OpenDecision(s.keys, s.x.d.Log(), r, s.relay.decisions[r.Request]); !errors.Is(err,
+		agent.ErrDenied) || len(d.Value) != 0 || d.TOTP {
+		t.Fatalf("denial: %v", err)
+	}
+}
+
+// A TOTP secret is refused before the human is asked in mode proxy (AG-23) and for an item without a TOTP
+// configuration (AG-9).
+func TestAgentTOTPRefusals(t *testing.T) {
+	s := newAgentScene(t)
+	proxy := s.ask(t, "otp")
+	s.askMode(t, "otp-none", agent.ModePlain)
+	vs := s.views(t)
+	want(t, vs[0].Err, agent.ErrTOTPMode)
+	want(t, vs[1].Err, agent.ErrSecretItem)
+	_, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, proxy.Request, proxy.Hash(), true)
+	want(t, err, agent.ErrTOTPMode)
+	if len(s.relay.decisions) != 0 {
+		t.Fatal("decided a refused request")
+	}
 }

@@ -98,6 +98,19 @@ describe('AgentApprovalDialog', () => {
     expect(screen.getByText(/nur ein Hinweis/)).toBeTruthy();
   });
 
+  it('says that a TOTP code is released and its key stays on the device', async () => {
+    renderDialog({ secret: 'PyPI login', mode: 'plain', allow: [], totp: true, windowSeconds: 120 });
+    expect(
+      screen.getByText('Einmalcode (TOTP) aus PyPI login – der TOTP-Schlüssel bleibt auf dem Gerät'),
+    ).toBeTruthy();
+    expect(screen.getByText(/den Code bis zum Ende seiner Periode/)).toBeTruthy();
+    expect(screen.getByText('den Code für das Ziel (nur ein Hinweis)')).toBeTruthy();
+    expect(screen.getByText('bis zum Ende der Code-Periode, höchstens 2 min')).toBeTruthy();
+    expect(screen.queryByText('alle Anfragen an das Ziel')).toBeNull();
+    expect(screen.queryByText('2 min')).toBeNull();
+    await expectAccessible();
+  });
+
   it('denies with the button and with Escape', async () => {
     const { user, onAnswer } = renderDialog();
     await user.click(button('Ablehnen'));

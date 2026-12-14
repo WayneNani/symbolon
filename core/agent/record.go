@@ -82,16 +82,7 @@ const valueLabel = "value"
 // the first kind in valueKinds, else the first field. A tombstone, an item in the trash, an unsupported item, a
 // missing field or an empty value is ErrSecretItem, as is a nil plaintext (outside the schema).
 func Value(p *items.Plain, field string) ([]byte, error) {
-	if p == nil {
-		return nil, ErrSecretItem // a plaintext outside the schema (IT-13)
-	}
-	if !p.Supported() {
-		return nil, ErrSecretItem
-	}
-	if p.IsTombstone() {
-		return nil, ErrSecretItem
-	}
-	if p.InTrash() {
+	if !live(p) {
 		return nil, ErrSecretItem
 	}
 	v := pick(p.Fields, field) // "" for a missing field
@@ -99,6 +90,21 @@ func Value(p *items.Plain, field string) ([]byte, error) {
 		return nil, ErrSecretItem
 	}
 	return []byte(v), nil
+}
+
+// live reports whether a secret's item can release anything: a plaintext in the schema (nil is one outside it,
+// IT-13), supported, neither a tombstone nor in the trash.
+func live(p *items.Plain) bool {
+	if p == nil {
+		return false
+	}
+	if !p.Supported() {
+		return false
+	}
+	if p.IsTombstone() {
+		return false
+	}
+	return !p.InTrash()
 }
 
 // pick selects a field value (see Value); "" if there is none.

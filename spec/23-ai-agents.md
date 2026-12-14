@@ -14,7 +14,8 @@ should never hold them permanently, and where possible never hold them at all. T
 
 Rules are numbered AG-1… (approval) and PX-1… (proxy); allow rules restrict a secret to methods and paths (AG-16,
 PX-13); a broker can mint short-lived tokens (AG-17…AG-19) and SSH certificates for a key that never leaves the agent
-side (AG-20…AG-22, PX-14…PX-18). Models: M16 (`formal/m16-agent-approval.pv`, §8), M18 and M18b (§9).
+side (AG-20…AG-22, PX-14…PX-18); a secret can release TOTP one-time codes whose key never leaves the device
+(AG-23…AG-26). Models: M16 (`formal/m16-agent-approval.pv`, §8), M18 and M18b (§9).
 Implementation: `core/agent` (formats, checks; strict package), `core/items` (the agent record, §2.2), `core/sync`
 (the device side), `core/machine` (the agent side's account log), `server` (`AgentService`, migration 00024),
 `cmd/symbolon` (`agent …`), `internal/agentproxy` and `cmd/symbolon-proxy`, `internal/vaultapp` and `ui/` (desktop
@@ -82,7 +83,8 @@ AgentSecret = { handle: text,                    # [a-z0-9][a-z0-9_-]{0,62}
                 ?plain: true,                    # the value may be released to the agent process (mode "plain")
                 ?window: uint,                   # longest window in seconds, 1…3600; absent: 300
                 ?allow: [AgentRule],             # 1…16 allow rules (AG-16), sorted by path, paths unique; absent: every request
-                ?broker: AgentBroker }           # a broker mints a short-lived token instead (AG-17); item is then the zero id, no field
+                ?broker: AgentBroker,            # a broker mints a short-lived token instead (AG-17); item is then the zero id, no field
+                ?totp: true }                    # one-time codes of the item's TOTP configuration (AG-23); then plain, no field, broker or allow
 AgentRule   = { methods: [text],                 # 1…7 of DELETE GET HEAD OPTIONS PATCH POST PUT, sorted, unique
                 path: text }                     # a path pattern (AG-16), at most 128 bytes
 AgentBroker = { machine: id,                     # the symbolon-broker's machine id (22 BR-1)
@@ -184,14 +186,16 @@ of this section.
   the listed ids (SC-1…SC-5); the request decodes strictly (exactly 1024 padded bytes, canonical CBOR, no unknown keys,
   the limits above) and names the own account, the listed machine and the listed request id; `created` lies at most 600
   seconds before and at most 120 seconds after the device's clock; the handle is in the record; the host is in that
-  secret's `hosts`; mode `plain` only if the secret has `plain`; the referenced item is live in the record's vault, the
-  author account of its current revision is the device's own account (as for the record, AG-6 b) and the field exists;
-  in mode `proxy` its value is at least 16 bytes long (PX-12, `agent.ErrShortValue`). In a shared vault another writer
+  secret's `hosts`; mode `plain` only if the secret has `plain`; for a secret with `totp` only mode `plain`
+  (`agent.ErrTOTPMode`, AG-23); the referenced item is live in the record's vault, the author account of its current
+  revision is the device's own account (as for the record, AG-6 b) and the field exists (for `totp`: a TOTP
+  configuration, AG-23); in mode `proxy` its value is at least 16 bytes long (PX-12, `agent.ErrShortValue`). In a shared vault another writer
   could otherwise rename the item or replace its value (for example with a token of an account the writer controls), and
   the dialog would show a title the owner never wrote as authenticated. After a co-writer changed the item, the owner
   saves it again (checking title and value) before the agent can use it.
 - AG-10 (what the human sees): the agent's name (the record's title, authenticated), the secret (the referenced
-  item's title and field, authenticated and written by the own account, AG-9), the destination host, the mode ("injected by symbolon-proxy" or "plaintext
+  item's title and field, authenticated and written by the own account, AG-9; for `totp` "one-time code (TOTP) from
+  <title>" and that the TOTP key stays on the device, AG-23), the destination host, the mode ("injected by symbolon-proxy" or "plaintext
   to the agent process"), the allowed requests (the secret's rules, AG-16, or "every request to the destination";
   in plain mode marked as advisory), the window, the request time and the purpose **quoted and marked as stated by the agent,
   unverified**. The purpose is shown only after AG-9 passed; it never changes a decision. Approve and deny need an
@@ -209,8 +213,9 @@ of this section.
 AgentDecision = { v: 1, decision: "approve" | "deny",
                   ?value: bytes,           # approve only: the field value, 1…65536 bytes (absent with a grant)
                   ?grant: bytes,           # approve only, a secret with a broker: envelope_grant (AG-18), not with value
-                  ?window: uint,           # approve only: min(request window, the secret's window)
+                  ?window: uint,           # approve only: min(request window, the secret's window); for a code also its period's end (AG-24)
                   ?allow: [AgentRule],     # approve only: the secret's allow rules (AG-16), if it has any
+                  ?totp: true,             # approve only: value is a TOTP code (AG-25)
                   approver: id,            # the approving device authority
                   at: uint }               # the device's clock
 ctx_dec      = { op: "agent-decision", account, agent, request, request_hash }
@@ -277,12 +282,43 @@ envelope_grant = SC(identity of the current epoch → the broker bundle with the
   --ssh`, 22 §7); stdout stays empty, stderr names the files, the serial and the end. The host and its host keys are
   advisory here (L1): the agent process holds key and certificate and can log in wherever the CA is trusted for the
   role's principals until the certificate ends.
+- AG-23 (TOTP secrets): a secret with `totp` releases a one-time code of its item's TOTP configuration (04 §1.1
+  `totp`), never the TOTP key. The record decodes only with `plain` and without `field`, `broker` and `allow`: a code of
+  6…8 digits is far too short for symbolon-proxy (PX-12; the oracle of PX-8 would find it in at most 10^8 guesses)
+  and lives only one period anyway, so it goes to the agent process only (AG-15). The device (AG-9) refuses a request
+  in mode `proxy` for it (`agent.ErrTOTPMode`) and one whose item has no TOTP configuration (`agent.ErrSecretItem`),
+  before the human is asked. `agent register --secret H=ITEM#totp@HOST+plain` writes it (`#totp` names the
+  configuration, not a field of that label; the CLI refuses it without `+plain`, with `--allow` or `--broker`). The
+  dialog (AG-10, CLI and desktop) shows "one-time code (TOTP) from <item title>", that the TOTP key stays on the
+  device, the host as advisory and the window as "until the code's period ends, at most W" (W = min(request window,
+  the secret's window)). Compatibility (IT-11): an older client does not know `totp` in `AgentSecret` and refuses the
+  record item as unsupported (no request of the agent is decided there), an older agent side does not know `totp`
+  in a decision and refuses the approval as not strict; both fail closed.
+- AG-24 (the code): when the human approves, the device computes the code with its own clock `now` (RFC 6238 with the
+  item's algorithm, digits and period P, default 30 s): the code of the current period if at least 10 seconds of it
+  are left (`rest = P − now mod P ≥ 10`), else the code of the next period (`rest + P` seconds left; RFC 6238 §5.2
+  verifiers accept one step of clock drift, so it is accepted at once), so that a code never ends before the agent can
+  use it. The approval's `value` is the code as ASCII digits, `window` = min(request window, the secret's window,
+  the seconds left of the chosen period), at least 1 (for P below 10 seconds the window stays below 20). The code
+  is computed at the decision, when the device checks the request again (AG-10), not when it is listed: a human who
+  reads the dialog for a minute releases the code of the minute after. Nothing derived from the TOTP key but the code
+  leaves the device; the decision is padded to 69632 bytes like every other (L5).
+- AG-25 (agent side, TOTP): an approval with `totp` must answer a request in mode `plain` (else
+  `agent.ErrTOTPMode`), without `ssh_key` (`ErrSSHKey`), and carry a value of 6…8 ASCII digits, no grant and no
+  allow rules (`ErrMalformed`); the window rules of AG-12 hold. A denial with `totp` is malformed.
+- AG-26 (using a code): `symbolon agent request HANDLE --host H` prints the code (plain mode, AG-15) and names on
+  stderr how long it is valid at most. The agent process holds the code until its period ends: it can submit it
+  more than once or for another action of the same account within that period (the nature of TOTP, L9).
+  symbolon-proxy never gets a code: the device refuses its request (AG-23; the proxy answers 504 when its wait ends,
+  `symbolon agent list` shows the reason), and an approval with `totp` that a device signed anyway is refused by the
+  agent identity (AG-25) and answered 403 "the secret is a TOTP code, released only in plain mode".
 - AG-12 (agent side): the agent polls `GetAgentDecision` (every 2 s, up to its own timeout ≤ 10 minutes). It syncs the
   owner's account log again, opens the envelope with its keys against the identity bundle of the current epoch and
   exactly `ctx_dec` of **its own pending request** (request_hash over the bytes it sent), decodes strictly, requires
   `approver` to be an active device authority of the account, `window` ≤ the requested window and, for approve, either
   a value (in mode `proxy` of at least 16 bytes, PX-12) or a grant envelope of at most 20480 bytes (AG-18, AG-19), never both,
-  and valid allow rules (AG-16) or none; a denial carries no value, grant, window or rules. The payload must be exactly the padded 69632 bytes. It accepts one
+  and valid allow rules (AG-16) or none; with `totp` the checks of AG-25; a denial carries no value, grant, window,
+  rules or `totp`. The payload must be exactly the padded 69632 bytes. It accepts one
   decision per pending request and then forgets the request. Anything else is refused and the request fails (the server
   keeps one decision per request, so waiting longer cannot help; the agent may ask again). The agent waits at most 9
   minutes, one minute less than the server keeps a request.
@@ -299,11 +335,11 @@ envelope_grant = SC(identity of the current epoch → the broker bundle with the
 | Command | Who | Effect |
 |---|---|---|
 | `symbolon machine init …` | agent host or proxy host | creates the agent identity (AG-1) and waits for the registration |
-| `symbolon agent register --vault V --secret H=ITEM[#FIELD]@HOST[,HOST…][+plain][/WINDOW] … [--allow H=METHOD[,METHOD…]:PATH …] [--broker H=MACHINE:ROLE …] [--broker-ssh H=MACHINE:ROLE …] [--name N] [--expires D] [MACHINE]` | human | fingerprint comparison, `RegisterMachine`, writes or replaces the record in vault V; a value shorter than 16 bytes is refused without `+plain` and noted with it (PX-12); `--allow` adds allow rules to a secret (AG-16; methods are uppercased); `--broker` makes a secret a broker token (AG-17): its `--secret` names no item (`H=@HOST…`), MACHINE is an id prefix of a machine this device compared; `--broker-ssh` likewise for an SSH certificate (AG-20, sets `ssh`; no `--allow`) |
+| `symbolon agent register --vault V --secret H=ITEM[#FIELD\|#totp]@HOST[,HOST…][+plain][/WINDOW] … [--allow H=METHOD[,METHOD…]:PATH …] [--broker H=MACHINE:ROLE …] [--broker-ssh H=MACHINE:ROLE …] [--name N] [--expires D] [MACHINE]` | human | fingerprint comparison, `RegisterMachine`, writes or replaces the record in vault V; a value shorter than 16 bytes is refused without `+plain` and noted with it (PX-12); `--allow` adds allow rules to a secret (AG-16; methods are uppercased); `--broker` makes a secret a broker token (AG-17): its `--secret` names no item (`H=@HOST…`), MACHINE is an id prefix of a machine this device compared; `--broker-ssh` likewise for an SSH certificate (AG-20, sets `ssh`; no `--allow`); `#totp` releases one-time codes of the item's TOTP configuration (AG-23; needs `+plain`, no `--allow`, no `--broker`) |
 | `symbolon agent list` | human | open requests, checked (AG-9); refused ones with the reason |
 | `symbolon agent approve ID` / `deny ID` | human | shows AG-10, asks (approve needs a typed "yes" unless `--yes`), decides (AG-11) |
 | `symbolon agent revoke NAME` | human | trashes the record and revokes the machine |
-| `symbolon agent request HANDLE --host HOST [--purpose P] [--window 5m] [--timeout 2m] [--broker URL [--broker-ca F]] [--ssh DIR]` | agent host | plain mode (AG-15): prints the value (for a broker secret the short-lived token, AG-19); with `--ssh` writes key and certificate of an SSH broker role (AG-22) |
+| `symbolon agent request HANDLE --host HOST [--purpose P] [--window 5m] [--timeout 2m] [--broker URL [--broker-ca F]] [--ssh DIR]` | agent host | plain mode (AG-15): prints the value (for a broker secret the short-lived token, AG-19; for a TOTP secret the code, AG-26); with `--ssh` writes key and certificate of an SSH broker role (AG-22) |
 
 The desktop app lists open requests on every sync while unlocked and shows one dialog at a time (AG-10) with
 "Approve" and "Deny"; nothing is preselected and Escape closes the dialog without deciding. The Android app is
@@ -355,7 +391,8 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
   is still open; otherwise it creates a request (AG-7, mode `proxy`, the window from `--window`, the purpose from the
   request header `X-Symbolon-Purpose` or `--purpose`) and holds the HTTP request until the decision or the timeout.
   Concurrent requests for the same (handle, host) wait for the same approval. A denial or timeout answers 403 or 504.
-  At most one open approval per (handle, host).
+  At most one open approval per (handle, host). An approval with a TOTP code is refused (AG-25) and answered 403
+  (AG-26).
 - PX-6 (injection): the placeholder is replaced by the value only in the allowed headers (inside the Basic
   credentials re-encoded); `X-Symbolon-Purpose`, `Proxy-Authorization`, `Proxy-Connection` and hop-by-hop headers are
   removed; `Accept-Encoding: identity` is set. The request goes to `https://host[:port]` with TLS 1.2 or newer and the
@@ -455,6 +492,9 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 | The network between agent and broker (or the agent process) has another SSH key certified than the one the human saw | the key travels in the signed request (fingerprint in the dialog, AG-10, AG-20) and, sealed to the broker, in the grant; the redemption has no key; the agent side refuses a certificate for another key (AG-21; 22 BR-42; M18b K1, S6) |
 | Agent process uses the proxy's SSH agent for another server, for forwarding or for signatures | PX-16: only servers that prove a host key of the role (session binding), no forwarding, no SSHSIG; principals and options are the role's (22 BR-38); in plain mode advisory (AG-22, L1) |
 | Another local user uses the SSH agent socket | PX-18 (09 SA-10, SA-27): peer UID check, only the proxy's user and the listed UIDs |
+| The agent (process or identity) wants the TOTP key of a secret, to make codes without asking | the device releases a code computed at the approval, never the configuration (AG-24); tested on the decision payloads and the envelopes the server stores (`TestRule_AG_TOTPKeyStaysOnDevice`) |
+| The agent asks for a TOTP code through the proxy, or a device signs a code for a proxy request | refused on the device before the human is asked (AG-23) and by the agent identity (AG-25); a code is too short for the proxy's redaction (PX-12) |
+| A code released near the end of its period ends before it reaches the agent | the next period's code once fewer than 10 seconds are left (AG-24) |
 | An SSH certificate outlives the approval | valid before = now + min(ttl, the rest of the window) (22 BR-42); the proxy drops the key at the window's end (PX-17); open sessions: L8 |
 
 Limits:
@@ -491,6 +531,14 @@ Limits:
   The broker cannot revoke a certificate (OI-222): in plain mode the agent process holds key and certificate until
   `valid before` (at most the role's ttl, one hour). With symbolon-proxy the agent process can still use the socket
   for any login to the role's hosts within the window: that is the grant.
+- **L9** (TOTP codes): a released code is valid until its period ends (less than P + 10 seconds, one step of drift
+  more at a verifier that allows it) and the agent process holds it in plain (AG-26). Within that time it can use the
+  code more than once, for another action of the same account at the same service (a login instead of the confirmed
+  transfer, another device enrolment), or hand it on; a verifier that refuses a code it has already accepted (RFC 6238
+  §5.2 recommends it) stops only the second use. Host and window are advisory, as in plain mode (L1). The code is a
+  second factor only: the agent needs the other credentials of the account as well, and every code needs its own
+  approval. Keep TOTP secrets for agents that must log in, and prefer a service's API tokens (with a broker, AG-17)
+  where there are any.
 - **L3** (whoever holds the agent identity): the proxy's data directory is the agent's capability. A sandbox that
   can read it can ask in the agent's name and read approved values (as in plain mode).
 - **L4** (human): a human who approves everything gives the agent everything the record allows. The record bounds it
@@ -520,6 +568,14 @@ requests. Secret values are `val(h)` for handles `h` (private function).
 | S4 | sanity: the agent accepts a decision signed by any key | false (attack: server-forged approval) |
 | S5 | sanity: the device decides the request listed at the decision without comparing its hash with the one shown | false (attack: a swapped envelope under the same id is released) |
 | R1 | reachability: the honest run completes | reached |
+
+TOTP codes (AG-23…AG-26) leave M16 unchanged: the request, the envelopes, the contexts, the `request_hash` binding
+and the checks on both sides are the same; the decision only carries another value (a code instead of a field value)
+and a flag inside the signed, padded payload. M16 treats the released value as an opaque `val(h)` per handle, and
+what the device puts there (a field value, or a code it computes from a key that is never sent) does not change who
+can receive it (Q3) or for which request (Q1, Q5). That the key itself is never sent is a property of the device's
+computation (AG-24), tested in Go (`core/agent`, `core/sync`, `TestRule_AG_TOTPKeyStaysOnDevice`); that a code can be
+used more than once within its period is limit L9, outside the model like the window (AG-13).
 
 ## 9. Formal model M18
 

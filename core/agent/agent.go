@@ -112,8 +112,10 @@ type Decision struct {
 	Grant    []byte            `cbor:"grant,omitempty"`
 	Window   uint64            `cbor:"window,omitempty"`
 	Allow    []items.AgentRule `cbor:"allow,omitempty"`
-	Approver logs.ID           `cbor:"approver"`
-	At       uint64            `cbor:"at"`
+	// TOTP marks an approval whose value is a one-time code of a TOTP secret (AG-25).
+	TOTP     bool    `cbor:"totp,omitempty"`
+	Approver logs.ID `cbor:"approver"`
+	At       uint64  `cbor:"at"`
 }
 
 // String returns crypto.Redacted: a decision may hold a value.
@@ -353,6 +355,11 @@ func Check(rec *items.AgentRecord, r *Request, now uint64) (items.AgentSecret, e
 	if !sshFits(s, r) {
 		return items.AgentSecret{}, ErrSSHKey
 	}
+	if s.TOTP {
+		if r.Mode != ModePlain {
+			return items.AgentSecret{}, ErrTOTPMode // AG-23: a code is too short for symbolon-proxy (PX-12)
+		}
+	}
 	return s, nil
 }
 
@@ -391,6 +398,9 @@ func Decide(identity *crypto.AuthorityKeys, agent *crypto.Bundle, r *Request, s 
 	if approve {
 		if s.Broker != nil {
 			return nil, ErrNotBroker // AG-17: DecideBroker
+		}
+		if s.TOTP {
+			return nil, ErrNotBroker // AG-24: DecideTOTP
 		}
 		if len(value) == 0 {
 			return nil, ErrInvalid
@@ -475,8 +485,12 @@ func (d *Decision) approval(r *Request) error {
 }
 
 // release checks what an approval releases: either a value (in mode proxy at least MinProxyValue bytes, PX-12) or a
-// grant for a broker (AG-17), never both. A request with an SSH key is answered by a grant only (AG-21).
+// grant for a broker (AG-17), never both. A request with an SSH key is answered by a grant only (AG-21); an approval
+// with totp carries a code (AG-25).
 func (d *Decision) release(r *Request) error {
+	if d.TOTP {
+		return d.code(r)
+	}
 	if len(d.Grant) != 0 {
 		if len(d.Value) != 0 {
 			return ErrMalformed
@@ -498,8 +512,11 @@ func (d *Decision) release(r *Request) error {
 	return CheckValue(r, d.Value)
 }
 
-// denial checks that a denial carries neither value nor grant nor window nor rules.
+// denial checks that a denial carries neither value nor grant nor window nor rules, and no totp.
 func (d *Decision) denial() error {
+	if d.TOTP {
+		return ErrMalformed
+	}
 	if len(d.Value) != 0 {
 		return ErrMalformed
 	}

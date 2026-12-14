@@ -1,0 +1,55 @@
+# symbolon-replguard on the current primary of a replicated setup (server/contrib/postgres-replication/README.md).
+# UNSUPPORTED EXAMPLE, not part of Symbolon's releases: review and adapt it before use.
+#
+# Synchronous replication makes every commit wait for the standby; if the standby does not confirm for 7 s, the
+# guard switches the primary to asynchronous (ALTER SYSTEM synchronous_standby_names = '') and back once the standby
+# has caught up. Its state (sync, degraded, restoring) is in /state/state.json; the health check fails while it is
+# not sync, and `podman exec symbolon-replguard symbolon-replguard status` gives it to the monitoring (exit 0 sync,
+# 1 degraded or restoring, 2 unknown or stale).
+#
+# Install on both nodes; enable it only on the primary (after a failover: on the new primary). It connects as the
+# least-privilege role repl_guard (pg_monitor, ALTER SYSTEM on this one parameter, pg_reload_conf) from the fixed
+# address 10.89.250.5 (free in the shipped network symbolon: .4 is the mailer, .8-.15 short-lived containers), which
+# the lines of pg_hba-replication.conf allow.
+#
+# Secrets: symbolon-pgpass-replguard (pgpass line for repl_guard), symbolon-db-ca (CA of the database certificate).
+# Image: built yourself from server/contrib/postgres-replication/Containerfile; there is no published one.
+
+[Unit]
+Description=Symbolon replication guard (synchronous to asynchronous and back)
+After=symbolon-db.service
+Requires=symbolon-db.service
+
+[Container]
+# Built from the repository root: podman build -f server/contrib/postgres-replication/Containerfile \
+#   -t localhost/symbolon-replguard .
+Image=localhost/symbolon-replguard
+ContainerName=symbolon-replguard
+Network=symbolon.network:ip=10.89.250.5
+Volume=symbolon-replguard.volume:/state
+User=65532
+Group=65532
+UserNS=auto
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+PidsLimit=50
+Secret=symbolon-pgpass-replguard,type=mount,target=/run/secrets/pgpass,uid=65532,gid=65532,mode=0400
+Secret=symbolon-db-ca,type=mount,target=/run/secrets/db-ca.crt,mode=0444
+Environment=PGPASSFILE=/run/secrets/pgpass
+Environment=SYMBOLON_REPLGUARD_DATABASE_URL=postgres://repl_guard@symbolon-db:5432/postgres?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.crt
+Environment=SYMBOLON_REPLGUARD_STANDBY=symbolon_standby
+Environment=SYMBOLON_REPLGUARD_TIMEOUT=7s
+Environment=SYMBOLON_REPLGUARD_STATE=/state/state.json
+Exec=run
+HealthCmd=["/usr/local/bin/symbolon-replguard","status"]
+HealthInterval=30s
+HealthRetries=1
+
+[Service]
+Restart=always
+MemoryMax=64M
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target

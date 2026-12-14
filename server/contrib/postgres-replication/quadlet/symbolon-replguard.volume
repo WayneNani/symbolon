@@ -1,0 +1,8 @@
+# State file of symbolon-replguard (mode, since, LSN); no secrets. Unsupported example
+# (server/contrib/postgres-replication/README.md).
+
+[Unit]
+Description=Symbolon replication guard state
+
+[Volume]
+VolumeName=symbolon-replguard

@@ -75,6 +75,11 @@ spec/24). Explanations for operators: docs/betrieb.md.
 (login only; migration 00020 grants it `app.claim_mail` and `app.mail_result`, nothing else) and to one submission
 server with TLS required. Its variables are documented in `cmd/symbolon-mailer/main.go` and docs/betrieb.md.
 
+`contrib/postgres-replication/` holds an **unsupported example** of synchronous streaming replication to a second
+host (guard `symbolon-replguard`, Quadlet units, helper script; manual failover). It is a starting point only: not
+part of the releases or the image, no compatibility promise, not covered by the security reviews or the formal
+models. Its README has the details and the disclaimer; its tests run with the other server tests.
+
 ## Tests
 
 Unit tests run everywhere; integration tests need a disposable Postgres and skip cleanly without one:

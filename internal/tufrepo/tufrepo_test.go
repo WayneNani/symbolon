@@ -614,3 +614,45 @@ func TestTimestampOutlivesCron(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestSSHKeygenKeepsStdin: the data goes to ssh-keygen as a file, stdin stays the caller's (the terminal on which
+// ssh-keygen asks for the PIN of a FIDO2 key; with the data on stdin it ran ssh-askpass instead). The temporary
+// directory is gone afterwards, also after a failure.
+func TestSSHKeygenKeepsStdin(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	bin := filepath.Join(t.TempDir(), "fake-ssh-keygen")
+	write(t, bin, []byte(`#!/bin/sh
+[ "$#" -eq 8 ] && [ "$1 $2 $3 $4 $6" = "-Y sign -q -f -n" ] && [ "$5" = key ] && [ "$7" = ns ] && [ -f "$8" ] || exit 9
+{ cat "$8"; printf '|'; cat; } > "$8.sig"
+`))
+	if err := os.Chmod(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	in := filepath.Join(t.TempDir(), "stdin")
+	write(t, in, []byte("terminal"))
+	f, err := os.Open(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	old := os.Stdin
+	os.Stdin = f
+	defer func() { os.Stdin = old }()
+
+	sig, err := tufrepo.SSHKeygen{Program: bin, KeyFile: "key"}.Sign(context.Background(), "ns", []byte("payload"))
+	if err != nil || string(sig) != "payload|terminal" {
+		t.Fatalf("%q %v", sig, err)
+	}
+	if _, err := (tufrepo.SSHKeygen{Program: bin, KeyFile: "other"}).Sign(context.Background(), "ns", nil); err == nil ||
+		!strings.Contains(err.Error(), "exit status 9") {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+	t.Setenv("TMPDIR", filepath.Join(tmp, "missing"))
+	if _, err := (tufrepo.SSHKeygen{Program: bin, KeyFile: "key"}).Sign(context.Background(), "ns", nil); err == nil {
+		t.Fatal("no temporary directory")
+	}
+}

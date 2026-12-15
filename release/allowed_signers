@@ -11,3 +11,5 @@
 #
 # release@symbolon.space namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAA... primary YubiKey
 # release@symbolon.space namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAA... backup YubiKey
+release@symbolon.space namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIMLByDvIHNg8fnNz4Fi+hbZX5KCiwwO+da1qaIc5vkqXAAAAFHNzaDpzeW1ib2xvbi1yZWxlYXNl yubikey-a
+release@symbolon.space namespaces="symbolon-release" sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIDeA2S8outkcO+HO1YvUFIsnTgSpHoWNEgWbLHVYo1AUAAAAFHNzaDpzeW1ib2xvbi1yZWxlYXNl yubikey-b

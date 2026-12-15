@@ -22,8 +22,8 @@ import (
 	"github.com/WayneNani/symbolon/core/tuf"
 )
 
-// shippedRoot is the trusted root built into the program (spec/16 UP-5). It is empty until the owner has run the
-// root ceremony (docs/release.md) and copied 1.root.json here; until then updates are not configured.
+// shippedRoot is the trusted root built into the program (spec/16 UP-5): release/tuf/1.root.json of the root
+// ceremony (docs/release.md). Later roots reach a client through the chain of signed roots.
 //
 //go:embed trust/root.json
 var shippedRoot []byte

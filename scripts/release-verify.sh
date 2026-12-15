@@ -147,8 +147,8 @@ echo "release-verify: all binaries, the desktop app, the Flatpak bundle, the deb
 echo "image: $image (its digest is covered by SHA256SUMS; content checked above)"
 cat <<EOF
 
-Next (offline signature, touch and PIN on the YubiKey):
-  ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk_symbolon_release -n symbolon-release $dir/assets/SHA256SUMS
+Next (offline signature, touch and PIN on YubiKey A or B; SSH_AUTH_SOCK= keeps a desktop agent out of the way):
+  SSH_AUTH_SOCK= ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk_symbolon_release_yubikey-a -n symbolon-release $dir/assets/SHA256SUMS
   ssh-keygen -Y verify -f release/allowed_signers -I release@symbolon.space -n symbolon-release \\
     -s $dir/assets/SHA256SUMS.sig < $dir/assets/SHA256SUMS
   gh release upload $tag $dir/assets/SHA256SUMS.sig --repo $repo
@@ -156,6 +156,6 @@ Then approve the "publish" job of the release workflow (environment "release"), 
 
 After the release is published, add it to the update repository (docs/release.md, "Update-Metadaten"):
   go run ./cmd/symbolon-tuf release -dir release/tuf -tag $tag -assets $dir/assets -expires 90d
-  go run ./cmd/symbolon-tuf sign -dir release/tuf -key ~/.ssh/id_ed25519_sk_symbolon_tuf_targets release/tuf/<n>.targets.json
+  SSH_AUTH_SOCK= go run ./cmd/symbolon-tuf sign -dir release/tuf -key ~/.ssh/id_ed25519_sk_symbolon_tuf_targets_yubikey-a release/tuf/<n>.targets.json
 and open a pull request with release/tuf/<n>.targets.json; the workflow tuf publishes it after the merge.
 EOF

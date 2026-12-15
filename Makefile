@@ -353,7 +353,9 @@ flatpak:
 # without added capabilities; bubblewrap then builds the sandbox in a user namespace and mounts a fresh /proc there,
 # which the kernel refuses while the container runtime masks paths below /proc (systempaths=unconfined unmasks them).
 # Docker additionally blocks the namespaces in its seccomp profile and the mounts in its AppArmor profile
-# (release.yml sets FLATPAK_SMOKE_SECURITY for that).
+# (release.yml sets FLATPAK_SMOKE_SECURITY for that). The image has no user with uid 1000 and docker, unlike podman,
+# adds none for --user; dbus-daemon then cannot look up the groups of a connecting client and drops every connection
+# (the private test buses fail with "broken pipe"). So the test gets the image's passwd and group plus that user.
 FLATPAK_PG_IMAGE       ?= docker.io/library/postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
 FLATPAK_SMOKE_SECURITY ?= --security-opt systempaths=unconfined
 
@@ -362,6 +364,10 @@ flatpak-smoke:
 	@test -f $(FLATPAK_OUT)/symbolon-desktop.flatpak || { echo "flatpak-smoke: no bundle in $(FLATPAK_OUT) (make flatpak)"; exit 1; }
 	@mkdir -p $(FLATPAK_OUT)/smoke
 	CGO_ENABLED=0 nice -n 10 go test -c -trimpath -o $(FLATPAK_OUT)/smoke/flatpak.test ./server/internal/e2e/flatpak
+	$(PODMAN) run --rm $(FLATPAK_IMAGE) cat /etc/passwd | awk -F: '$$3 != 1000' > $(FLATPAK_OUT)/smoke/passwd
+	echo 'smoke:x:1000:1000:smoke:/tmp:/bin/sh' >> $(FLATPAK_OUT)/smoke/passwd
+	$(PODMAN) run --rm $(FLATPAK_IMAGE) cat /etc/group | awk -F: '$$3 != 1000' > $(FLATPAK_OUT)/smoke/group
+	echo 'smoke:x:1000:' >> $(FLATPAK_OUT)/smoke/group
 	db="symbolon-flatpak-smoke-$$$$"; \
 	trap '$(PODMAN) rm -f "'"$$db"'" >/dev/null 2>&1 || true' EXIT; \
 	$(PODMAN) run -d --rm --name "$$db" --network none -e POSTGRES_PASSWORD=postgres $(FLATPAK_PG_IMAGE) >/dev/null && \
@@ -370,6 +376,7 @@ flatpak-smoke:
 	done && $$ready && \
 	nice -n 10 $(PODMAN) run --rm --network "container:$$db" --user 1000:1000 $(FLATPAK_SMOKE_SECURITY) \
 	  --security-opt label=disable -v $(abspath $(FLATPAK_OUT)):/out:ro \
+	  -v $(abspath $(FLATPAK_OUT))/smoke/passwd:/etc/passwd:ro -v $(abspath $(FLATPAK_OUT))/smoke/group:/etc/group:ro \
 	  -v $(CURDIR)/packaging/flatpak/smoke.sh:/smoke.sh:ro \
 	  -e "SYMBOLON_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" \
 	  $(FLATPAK_IMAGE) /bin/sh /smoke.sh

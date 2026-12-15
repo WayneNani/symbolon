@@ -65,11 +65,14 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"
       # Every gate of ci.yml ran on exactly this commit (push to the default branch) and passed.
+      # The runs are counted by their conclusion here, not with the API filter status=success: its index missed a
+      # successful run for hours (v0.1.0) while the run itself showed conclusion success.
       - name: Workflow ci passed for the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
+          successful: '[.workflow_runs[] | select(.conclusion == "success")] | length'
         run: |
-          n="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)"
+          n="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push" --jq "$successful")"
           if [ "$n" -lt 1 ]; then
             echo "::error::no successful ci run (push) for $GITHUB_SHA; tag the head of the default branch after ci passed"
             exit 1
@@ -79,9 +82,10 @@ jobs:
       - name: Full run of every ci job for the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
+          successful: '[.workflow_runs[] | select(.conclusion == "success")] | length'
         run: |
-          manual="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=workflow_dispatch&status=success" --jq .total_count)"
-          nightly="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)"
+          manual="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=workflow_dispatch" --jq "$successful")"
+          nightly="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?head_sha=$GITHUB_SHA" --jq "$successful")"
           if [ "$manual" -lt 1 ] && [ "$nightly" -lt 1 ]; then
             echo "::error::no full run for $GITHUB_SHA: start ci by hand (Actions → ci → Run workflow) on main or wait for nightly, then tag"
             exit 1

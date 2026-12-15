@@ -1024,7 +1024,7 @@ Migration lief; sonst Backup zurückspielen.
    Entrypoint und Umgebung wie im Containerfile. Erst dann signieren:
 
    ```
-   ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk_symbolon_release -n symbolon-release out/release-verify/vX.Y.Z/assets/SHA256SUMS
+   SSH_AUTH_SOCK= ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk_symbolon_release_yubikey-a -n symbolon-release out/release-verify/vX.Y.Z/assets/SHA256SUMS
    gh release upload vX.Y.Z out/release-verify/vX.Y.Z/assets/SHA256SUMS.sig
    ```
 
@@ -1048,11 +1048,12 @@ abdeckt:
 
 ### Einmalige Einrichtung (Owner)
 
-- **Signaturschlüssel** auf dem YubiKey, mit PIN und Berührung, plus ein zweiter Key als Reserve:
+- **Signaturschlüssel** auf dem YubiKey, mit PIN und Berührung, plus ein zweiter Key als Reserve (je Key ein
+  Aufruf, `yubikey-a` und `yubikey-b`):
 
   ```
   ssh-keygen -t ed25519-sk -O resident -O verify-required -O application=ssh:symbolon-release \
-    -C release@symbolon.space -f ~/.ssh/id_ed25519_sk_symbolon_release
+    -C "release@symbolon.space (yubikey-a)" -f ~/.ssh/id_ed25519_sk_symbolon_release_yubikey-a
   ```
 
   Der private Schlüssel verlässt den Key nie; die Datei ist nur ein Verweis (auf einem anderen Rechner mit

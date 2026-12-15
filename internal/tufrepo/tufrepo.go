@@ -13,7 +13,6 @@
 package tufrepo
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -38,9 +37,10 @@ type Signer interface {
 	Sign(ctx context.Context, namespace string, data []byte) ([]byte, error)
 }
 
-// SSHKeygen signs with `ssh-keygen -Y sign -f KeyFile -n <namespace>`, the data on stdin and the signature on
-// stdout. With a FIDO2 key (sk-ssh-ed25519@openssh.com) ssh-keygen asks for the PIN on the terminal and waits for
-// the touch.
+// SSHKeygen signs with `ssh-keygen -Y sign -f KeyFile -n <namespace> FILE`: the data in a file of a private
+// temporary directory, the signature in FILE.sig. The data must not go on stdin: ssh-keygen reads the PIN of a FIDO2
+// key (sk-ssh-ed25519@openssh.com, verify-required) from stdin only if stdin is a terminal and otherwise runs
+// ssh-askpass. So stdin stays the caller's terminal, ssh-keygen asks for the PIN there and waits for the touch.
 type SSHKeygen struct {
 	Program string // default "ssh-keygen"
 	KeyFile string
@@ -49,14 +49,21 @@ type SSHKeygen struct {
 // Sign implements Signer.
 func (s SSHKeygen) Sign(ctx context.Context, namespace string, data []byte) ([]byte, error) {
 	prog := cmp(s.Program, "ssh-keygen")
-	cmd := exec.CommandContext(ctx, prog, "-Y", "sign", "-q", "-f", s.KeyFile, "-n", namespace) //nolint:gosec // G204: the owner's own key file and namespace
-	cmd.Stdin = bytes.NewReader(data)
-	cmd.Stderr = os.Stderr
-	out, err := cmd.Output()
+	dir, err := os.MkdirTemp("", "symbolon-tuf-sign-")
 	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	file := filepath.Join(dir, "payload")
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, prog, "-Y", "sign", "-q", "-f", s.KeyFile, "-n", namespace, file) //nolint:gosec // G204: the owner's own key file and namespace
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("ssh-keygen -Y sign: %w", err)
 	}
-	return out, nil
+	return os.ReadFile(file + ".sig") //nolint:gosec // G304: a file of our own temporary directory
 }
 
 func cmp(a, b string) string {

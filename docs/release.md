@@ -53,6 +53,7 @@ GitHub hinterlegt und danach lokal gelöscht.
 ### 2. Root anlegen und signieren
 
 ```sh
+mkdir -p release/tuf
 go run ./cmd/symbolon-tuf root -dir release/tuf -expires 365d \
   -root ~/.ssh/id_ed25519_sk_symbolon_tuf_root_yubikey-a.pub \
   -root ~/.ssh/id_ed25519_sk_symbolon_tuf_root_yubikey-b.pub \
@@ -68,7 +69,9 @@ cp release/tuf/1.root.json internal/update/trust/root.json           # der Root,
 ```
 
 `symbolon-tuf` liest nur öffentliche Schlüssel; signiert wird mit `ssh-keygen -Y sign` (Namensraum
-`symbolon-tuf`), der nach PIN und Berührung fragt. Ohne Netz am Signier-Rechner: `symbolon-tuf payload FILE > p`,
+`symbolon-tuf`), der im Terminal nach PIN und Berührung fragt. Bietet ein Agent die Schlüssel aus `~/.ssh` an
+(etwa der des GNOME-Schlüsselbunds, `SSH_AUTH_SOCK=/run/user/…/gcr/ssh`), lehnt er Schlüssel mit PIN-Pflicht ab
+(„agent refused operation“): Signier-Befehle dann mit `SSH_AUTH_SOCK=` davor aufrufen. Ohne Netz am Signier-Rechner: `symbolon-tuf payload FILE > p`,
 `ssh-keygen -Y sign -f KEY -n symbolon-tuf p` auf dem anderen Rechner, `symbolon-tuf add-signature -dir release/tuf
 FILE p.sig`. Ein Schlüssel, der nicht zur Rolle gehört, wird abgelehnt.
 

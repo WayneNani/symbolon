@@ -95,11 +95,17 @@ func content(t *testing.T, p string) string {
 }
 
 func TestNew(t *testing.T) {
-	if _, err := New(Config{}); !errors.Is(err, ErrNotConfigured) {
+	// The shipped root is version 1 of the repository (release/tuf, docs/release.md); without a root there is no
+	// updater.
+	first, err := os.ReadFile("../../release/tuf/1.root.json")
+	if err != nil || !bytes.Equal(shippedRoot, first) {
+		t.Fatal("the shipped root is not release/tuf/1.root.json", err)
+	}
+	if _, err := New(Config{}); err != nil {
 		t.Fatalf("shipped root: %v", err)
 	}
-	if len(bytes.TrimSpace(shippedRoot)) != 0 {
-		t.Fatal("a shipped root: update the tests")
+	if _, err := New(Config{Root: []byte(" \n")}); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("empty root: %v", err)
 	}
 	for _, u := range []string{"http://x/", "https://x"} {
 		if _, err := New(Config{MetadataURL: u, Root: []byte("x")}); !errors.Is(err, ErrURL) {

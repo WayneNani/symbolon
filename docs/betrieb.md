@@ -1015,7 +1015,9 @@ Migration lief; sonst Backup zurückspielen.
    `symbolon-server-image.txt` mit dem Image-Digest), **cosign** keyless (SHA256SUMS als Bundle, Image-Signatur,
    SBOM-Attestierungen), **SLSA-Provenance** (`actions/attest-build-provenance`) für alle Assets und das Image.
 5. **Entwurf** des Releases mit allen Assets.
-6. **Owner, offline:** `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags: lädt den Entwurf,
+6. **Owner, offline** (`go run ./cmd/symbolon-release vX.Y.Z` erledigt die Schritte 6 und 7 und die
+   Update-Metadaten in einem Durchgang, `release.md` „Einen Release schneiden“):
+   `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags: lädt den Entwurf,
    prüft SHA256SUMS und das cosign-Bundle, baut lokal nach und vergleicht byte-genau, prüft, dass SHA256SUMS genau
    die erwarteten Assets nennt (kein unbekanntes, keins fehlt), und prüft den Inhalt des Server-Images
    (`scripts/image-verify.sh`, braucht podman, jq und GNU tar): per Digest geholt, genau linux/amd64 und

@@ -117,6 +117,33 @@ Von Hand in den Einstellungen des Repos:
 
 ## Einen Release schneiden
 
+**Ein Befehl** (vom Repository aus, auf `main` oder einem beliebigen Branch; der Arbeitsbaum bleibt unberührt):
+
+```
+go run ./cmd/symbolon-release vX.Y.Z
+```
+
+Er führt die Schritte 1 bis 5 unten nacheinander aus und wartet dazwischen auf GitHub. Der Owner berührt den
+YubiKey zweimal (PIN und Berührung): für die Offline-Signatur von `SHA256SUMS` und für die TUF-Targets. Jeder Schritt
+sieht zuerst nach, was auf GitHub schon erledigt ist, und tut nur das Fehlende. Nach einem Abbruch (Fehler, Ctrl-C,
+abgelehnte Rückfrage) setzt derselbe Befehl an der richtigen Stelle fort. Scheitert ein Lauf von `ci` oder `release`,
+fragt er, ob die fehlgeschlagenen Jobs neu starten sollen.
+
+- **Voraussetzungen:** `gh` angemeldet (der Befehl pusht über HTTPS mit diesem Login, nie über SSH, damit der
+  YubiKey nicht ein drittes Mal gefragt wird), `cosign`, podman (`-podman "distrobox-host-exec podman"` oder
+  `PODMAN`), Node in der Version von `extension/.nvmrc` (`nvm use`), dazu die Werkzeuge von
+  `scripts/release-verify.sh`. Die Schlüssel sind die Handles von YubiKey A
+  (`~/.ssh/id_ed25519_sk_symbolon_{release,tuf_targets}_yubikey-a`), andere mit `-release-key` und `-targets-key`.
+- **Was er mit dem Login des Owners auf GitHub tut:** einen vollen `ci`-Lauf starten, falls keiner da ist, den Tag
+  pushen, die signierte `SHA256SUMS.sig` hochladen, den Job `publish` freigeben (erst nach der Offline-Signatur, die
+  der Job selbst noch einmal prüft), den Branch `tuf-vX.Y.Z` pushen, den Pull Request öffnen und nach grünen
+  Pflicht-Checks mergen (Squash, mit der Review-Umgehung des Owners) und den Branch löschen.
+- **Zum Schluss** prüft er die veröffentlichten Metadaten wie ein Client (mit der eingebauten Root) und räumt
+  `out/release/vX.Y.Z` (Worktrees, nachgebaute Assets, Log) auf.
+
+Die Prüfungen sind dieselben wie von Hand: Der Befehl ersetzt keine davon, er verkettet sie nur. Die Schritte im
+Einzelnen, so wie er sie ausführt:
+
 1. Tag `vX.Y.Z` auf dem Kopf des Default-Branches, nachdem `ci` grün ist und alle Jobs einmal voll gelaufen sind
    (`ci` von Hand starten: Actions → ci → Run workflow, oder den nächsten grünen `nightly`-Lauf abwarten). `release.yml` baut (mit
    `SYMBOLON_VERSION=X.Y.Z` und `SYMBOLON_COMMIT` = Commit des Tags; CLI, `symbolon-nm`, `symbolon-server`,
@@ -201,7 +228,8 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
   Selbsttest `symbolon-nm --version`, `.previous`, Rückfall). Die Manifeste der Browser zeigen weiter auf denselben
   Pfad. Scheitert nur der Host, bleibt er auf seiner Version und die Meldung sagt es.
 - **Browser-Erweiterung:** Updates kommen aus den Stores (OI-131, OI-168). Jeder Release enthält
-  `symbolon-chromium.zip` und `symbolon-firefox.zip` (feste Dateizeiten); `scripts/release-verify.sh` baut sie mit
+  `symbolon-chromium.zip` und `symbolon-firefox.zip` (feste Dateizeiten in UTC, also in jeder Zeitzone dieselben
+  Bytes); `scripts/release-verify.sh` baut sie mit
   der Node-Version aus `extension/.nvmrc` nach und vergleicht sie, und `SHA256SUMS` mit der Offline-Signatur deckt
   sie ab. Hochgeladen wird genau dieses Paket.
 - **Entwicklungs-Builds** (Version `dev`) werden nie aktualisiert; `update check` zeigt trotzdem die neueste Version.

@@ -53,7 +53,11 @@ for (const [browser, extra] of Object.entries(browsers)) {
     for (const f of files) {
       utimesSync(join(dir, f), 315532800, 315532800);
     }
-    execFileSync('zip', ['-X', '-q', join(out, `symbolon-${browser}.zip`), ...files], { cwd: dir });
+    // zip stores the file times in local time: TZ=UTC makes the archive the same in every time zone.
+    execFileSync('zip', ['-X', '-q', join(out, `symbolon-${browser}.zip`), ...files], {
+      cwd: dir,
+      env: { ...process.env, TZ: 'UTC' },
+    });
   }
 }
 rmSync(stage, { recursive: true, force: true });

@@ -172,13 +172,16 @@ func cmdRoot(_ context.Context, args []string, e Env) error {
 		return err
 	}
 	spec.Release = AllowedSigners(b)
-	p, err := Repo{*dir}.WriteRoot(spec)
+	p, err := Repo{Dir: *dir}.WriteRoot(spec)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(e.Stdout, "%s written; sign it with %d root keys (of this and the previous root)\n", p, *rootThreshold)
 	return nil
 }
+
+// sha3Usage explains -sha3: clients before v0.1.2 refuse metadata with a second hash.
+const sha3Usage = "also write SHA3-256 hashes (clients before v0.1.2 refuse such metadata)"
 
 func cmdRelease(_ context.Context, args []string, e Env) error {
 	fs := newFlags("release", e)
@@ -187,15 +190,16 @@ func cmdRelease(_ context.Context, args []string, e Env) error {
 	assets := fs.String("assets", "", "directory with the verified release assets (out/release-verify/<tag>/assets)")
 	exp := &duration{}
 	fs.Var(exp, "expires", "lifetime of the targets")
+	sha3 := fs.Bool("sha3", false, sha3Usage)
 	if err := parse(fs, args, 0, "dir", "tag", "assets"); err != nil {
 		return err
 	}
-	r := Repo{*dir}
+	r := Repo{Dir: *dir}
 	root, err := r.LatestRoot()
 	if err != nil {
 		return err
 	}
-	add, err := ReleaseTargets(*tag, *assets, root)
+	add, err := ReleaseTargets(*tag, *assets, root, *sha3)
 	if err != nil {
 		return err
 	}
@@ -215,7 +219,7 @@ func cmdRenew(_ context.Context, args []string, e Env) error {
 	if err := parse(fs, args, 0, "dir"); err != nil {
 		return err
 	}
-	p, err := Repo{*dir}.WriteTargets(e.Now().Add(exp.d), nil)
+	p, err := Repo{Dir: *dir}.WriteTargets(e.Now().Add(exp.d), nil)
 	if err != nil {
 		return err
 	}
@@ -230,7 +234,7 @@ func cmdSign(ctx context.Context, args []string, e Env) error {
 	if err := parse(fs, args, 1, "dir", "key"); err != nil {
 		return err
 	}
-	return signWith(ctx, Repo{*dir}, fs.Arg(0), e, func(file []byte, role string, allowed []tuf.Key) ([]byte, error) {
+	return signWith(ctx, Repo{Dir: *dir}, fs.Arg(0), e, func(file []byte, role string, allowed []tuf.Key) ([]byte, error) {
 		return Sign(ctx, file, role, e.Signer(*key), allowed)
 	})
 }
@@ -245,7 +249,7 @@ func cmdAddSignature(ctx context.Context, args []string, e Env) error {
 	if err != nil {
 		return err
 	}
-	return signWith(ctx, Repo{*dir}, fs.Arg(0), e, func(file []byte, role string, allowed []tuf.Key) ([]byte, error) {
+	return signWith(ctx, Repo{Dir: *dir}, fs.Arg(0), e, func(file []byte, role string, allowed []tuf.Key) ([]byte, error) {
 		return AddSignature(file, role, sig, allowed)
 	})
 }
@@ -306,10 +310,11 @@ func cmdPublish(ctx context.Context, args []string, e Env) error {
 	ts := &duration{TimestampLifetime}
 	fs.Var(snap, "snapshot-expires", "lifetime of the snapshot")
 	fs.Var(ts, "timestamp-expires", "lifetime of the timestamp")
+	sha3 := fs.Bool("sha3", false, sha3Usage)
 	if err := parse(fs, args, 0, "dir", "out", "key"); err != nil {
 		return err
 	}
-	if err := Publish(ctx, Repo{*dir}, *out, e.Signer(*key), e.Now(), snap.d, ts.d); err != nil {
+	if err := Publish(ctx, Repo{Dir: *dir, SHA3: *sha3}, *out, e.Signer(*key), e.Now(), snap.d, ts.d); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.Stdout, "%s published and verified\n", *out)
@@ -358,7 +363,7 @@ func sameReleaseKeys(site string, v int64, signers string) error {
 		}
 		want[k.ID()] = true
 	}
-	rootFile, err := os.ReadFile(Repo{site}.Path(v, tuf.RoleRoot))
+	rootFile, err := os.ReadFile(Repo{Dir: site}.Path(v, tuf.RoleRoot))
 	if err != nil {
 		return err
 	}

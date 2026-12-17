@@ -96,7 +96,11 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
   key. FIDO2 signatures MUST carry user presence **and** user verification (flags 0x01 and 0x04). Target paths:
   1–255 bytes, segments of `a-z A-Z 0-9 . _ -`, no empty, `.` or `..` segment; release files are
   `v<MAJOR>.<MINOR>.<PATCH>/<asset>` with the asset names of the release (`symbolon_linux_amd64`, `SHA256SUMS`, …).
-  Hashes: exactly one, `sha256`.
+  Hashes: at most 4 entries; `sha256` (hex) is required, because it ties a target to `SHA256SUMS`; `sha3-256`
+  (hex) is checked whenever it is present, so a break of SHA-2 alone does not suffice against metadata that lists
+  it; other names are ignored, so a later repository can add an algorithm without locking out this client. Clients
+  up to v0.1.1 accepted exactly one hash (`sha256`) and refuse metadata with a second one: `symbolon-tuf` writes
+  `sha3-256` only with `-sha3` (on `release` and `publish`), to be switched on once no such client is left.
 - Roots set `consistent_snapshot: true` and define exactly the roles root, timestamp, snapshot, targets and release.
   Metadata files are fetched as `N.root.json`, `timestamp.json`, `N.snapshot.json`, `N.targets.json`; release files
   are fetched by their target path below the targets URL (GitHub release downloads, without a hash prefix: the paths
@@ -136,9 +140,9 @@ refresh and nothing derived from it is used.
 3. Timestamp: fetch `timestamp.json`, verify with the timestamp role. UP-7 (rollback): against the stored timestamp
    (if it verifies), the version MUST NOT be lower and the referenced snapshot version MUST NOT be lower; an equal
    version keeps the stored file. UP-8 (freeze): the timestamp in use MUST NOT be expired.
-4. Snapshot: the stored snapshot is used if it matches the timestamp's reference (SHA-256), else
-   `<version>.snapshot.json` is fetched with exactly the referenced length. UP-9 (mix and match): its SHA-256 MUST
-   match the reference and its own version MUST equal the referenced version. Threshold of the snapshot role; UP-7:
+4. Snapshot: the stored snapshot is used if it matches the timestamp's reference (its hashes), else
+   `<version>.snapshot.json` is fetched with exactly the referenced length. UP-9 (mix and match): its hashes
+   (SHA-256 and, if listed, SHA3-256) MUST match the reference and its own version MUST equal the referenced version. Threshold of the snapshot role; UP-7:
    version and referenced targets version not lower than the stored snapshot's; UP-8: not expired.
 5. Targets: the same with the snapshot's reference, the targets role, and UP-7 against the stored targets.
 6. A stored file that is missing or does not verify under the current root counts as absent (it never blocks an
@@ -151,7 +155,7 @@ refresh and nothing derived from it is used.
   version**; a development build (version `dev`) is never updated. A fresh installation served old metadata
   therefore cannot be downgraded.
 - UP-11 (targets): every downloaded file MUST have exactly its target's length (the download stops at length + 1)
-  and SHA-256.
+  and SHA-256, and its SHA3-256 if the target lists one.
 - UP-12 (release signature): `SHA256SUMS.sig` MUST verify as SSHSIG in namespace `symbolon-release` over
   `SHA256SUMS` with a key of the root's release role (FIDO2 flags as UP-4), and `SHA256SUMS` (strict `sha256sum`
   format, no name twice) MUST list the asset with the target's SHA-256. This is the signature an operator checks with
@@ -222,7 +226,7 @@ refresh and nothing derived from it is used.
 mutonce ≥ 99 %, fuzzing of parse and `SHA256SUMS`):
 rotation with both thresholds, wrong thresholds and duplicate signatures, version mismatch and replay of a root,
 expired root/timestamp/snapshot/targets (inclusive), rollback of timestamp, snapshot, targets and of the references,
-equal timestamp versions, mix and match in both directions, length and hash mismatch, malicious mirror replaying a
+equal timestamp versions, mix and match in both directions, length and hash mismatch (also a SHA3-256 alone), malicious mirror replaying a
 complete old state, fast-forward recovery after an online key rotation, stored files that no longer verify, key
 types and ids. `internal/update`: check and apply
 against a local TLS mirror built by `internal/tufrepo` (`internal/tuftest`), tampered and truncated downloads,

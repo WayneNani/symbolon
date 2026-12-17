@@ -83,7 +83,9 @@ type Repo struct {
 	Files   map[string][]byte
 	// Expiry of new metadata (relative to Now).
 	RootTTL, TargetsTTL, SnapshotTTL, TimestampTTL time.Duration
-	published                                      time.Time
+	// SHA3: new targets, snapshot and timestamp also list SHA3-256.
+	SHA3      bool
+	published time.Time
 }
 
 // New returns a repository with root version 1 and an empty targets version 1, published at Now.
@@ -101,7 +103,7 @@ func New(t testing.TB, now time.Time) *Repo {
 	return r
 }
 
-func (r *Repo) repo() tufrepo.Repo { return tufrepo.Repo{Dir: r.Dir} }
+func (r *Repo) repo() tufrepo.Repo { return tufrepo.Repo{Dir: r.Dir, SHA3: r.SHA3} }
 
 func (r *Repo) check(err error) {
 	r.T.Helper()
@@ -164,7 +166,7 @@ func (r *Repo) AddRelease(version string, assets map[string][]byte) {
 	r.Files["v"+version+"/"+tuf.SigName] = sig
 	root, err := r.repo().LatestRoot()
 	r.check(err)
-	add, err := tufrepo.ReleaseTargets("v"+version, dir, root)
+	add, err := tufrepo.ReleaseTargets("v"+version, dir, root, r.SHA3)
 	r.check(err)
 	p, err := r.repo().WriteTargets(r.Now.Add(r.TargetsTTL), add)
 	r.check(err)

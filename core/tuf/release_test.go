@@ -2,6 +2,7 @@ package tuf
 
 import (
 	"crypto/sha256"
+	"crypto/sha3"
 	"strconv"
 	"strings"
 	"testing"
@@ -44,18 +45,30 @@ func TestVersion(t *testing.T) {
 }
 
 func TestTargetCheck(t *testing.T) {
-	sum := sha256.Sum256([]byte("x"))
+	sum, sum3 := sha256.Sum256([]byte("x")), sha3.Sum256([]byte("x"))
+	other3 := sha3.Sum256([]byte("y"))
 	tg := Target{Path: "x", Length: 1, SHA256: sum}
-	if err := tg.Check(1, sum); err != nil {
+	if err := tg.Check(1, sum, sum3); err != nil {
 		t.Fatal(err)
 	}
-	if err := tg.Check(2, sum); err != ErrTarget {
+	// No SHA3-256 listed: whatever the caller computed does not count.
+	if err := tg.Check(1, sum, other3); err != nil {
 		t.Fatal(err)
 	}
-	if err := tg.Check(0, sum); err != ErrTarget {
+	if err := tg.Check(2, sum, sum3); err != ErrTarget {
 		t.Fatal(err)
 	}
-	if err := tg.Check(1, sha256.Sum256([]byte("y"))); err != ErrTarget {
+	if err := tg.Check(0, sum, sum3); err != ErrTarget {
+		t.Fatal(err)
+	}
+	if err := tg.Check(1, sha256.Sum256([]byte("y")), sum3); err != ErrTarget {
+		t.Fatal(err)
+	}
+	tg.SHA3, tg.HasSHA3 = sum3, true
+	if err := tg.Check(1, sum, sum3); err != nil {
+		t.Fatal(err)
+	}
+	if err := tg.Check(1, sum, other3); err != ErrTarget {
 		t.Fatal(err)
 	}
 }

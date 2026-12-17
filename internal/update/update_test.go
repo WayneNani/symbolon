@@ -656,3 +656,32 @@ func TestPackageManaged(t *testing.T) {
 		t.Fatal("replaceable")
 	}
 }
+
+// TestApplySHA3: targets that also list SHA3-256 install, and a download is checked against it as well.
+func TestApplySHA3(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		f := newFixture(t)
+		f.repo.SHA3 = true
+		f.repo.AddRelease("1.2.0", map[string][]byte{asset: binary("1.2.0")})
+		f.repo.Publish()
+		u, st := f.check(t)
+		if !st.release.Asset.HasSHA3 || st.release.Version.String() != "1.2.0" {
+			t.Fatalf("release %+v", st.release)
+		}
+		// Only the SHA3-256 differs: the SHA-256 still matches the target and SHA256SUMS.
+		if broken {
+			st.release.Asset.SHA3[0] ^= 1
+		}
+		err := u.Apply(context.Background(), st, f.exe)
+		want, wantErr := string(binary("1.2.0")), error(nil)
+		if broken {
+			want, wantErr = string(binary("1.0.0")), tuf.ErrTarget
+		}
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("broken %v: %v", broken, err)
+		}
+		if got := content(t, f.exe); got != want {
+			t.Fatalf("broken %v: installed %q", broken, got)
+		}
+	}
+}

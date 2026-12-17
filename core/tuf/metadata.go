@@ -3,6 +3,7 @@ package tuf
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/sha3"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -90,6 +91,15 @@ const (
 	MaxTargetPath    = 255
 	MaxTargetLength  = 1 << 30
 	MaxSumsSize      = 64 << 10
+	MaxHashes        = 4
+)
+
+// Hash algorithms of a hashes object (spec/16 UP-4). sha256 is required: it ties a target to SHA256SUMS. sha3-256
+// is checked whenever it is present, so a break of SHA-2 alone does not suffice against metadata that lists it.
+// Other names are ignored, so a later repository can add an algorithm without locking out this client.
+const (
+	HashSHA256 = "sha256"
+	HashSHA3   = "sha3-256"
 )
 
 // Key is a public key of the repository: keyval.public is the base64 SSH wire encoding (as in authorized_keys).
@@ -117,7 +127,7 @@ type MetaFile struct {
 	Hashes  map[string]string `json:"hashes,omitempty"`
 }
 
-// TargetFile describes a target: its length and SHA-256.
+// TargetFile describes a target: its length and hashes.
 type TargetFile struct {
 	Length int64             `json:"length"`
 	Hashes map[string]string `json:"hashes"`
@@ -350,7 +360,7 @@ func validateRole(r Role, keys map[string][]byte) error {
 }
 
 // validateMeta checks timestamp (snapshot.json) and snapshot (targets.json): exactly one entry, with version,
-// length up to max and a SHA-256.
+// length up to max and hashes.
 func validateMeta(m *metadata, want string, maxLen int64) error {
 	if len(m.Meta) > 1 {
 		return ErrFormat
@@ -378,7 +388,7 @@ func validateTargets(m *metadata) error {
 	return nil
 }
 
-// checkFileInfo requires 1 <= length <= maxLen and exactly one hash, a hex SHA-256.
+// checkFileInfo requires 1 <= length <= maxLen and well-formed hashes.
 func checkFileInfo(length, maxLen int64, hashes map[string]string) error {
 	if length < 1 {
 		return ErrFormat
@@ -386,25 +396,55 @@ func checkFileInfo(length, maxLen int64, hashes map[string]string) error {
 	if length > maxLen {
 		return ErrFormat
 	}
-	if len(hashes) != 1 {
-		return ErrFormat
-	}
-	_, err := sha256Of(hashes)
+	_, err := parseHashes(hashes)
 	return err
 }
 
-// sha256Of returns the decoded "sha256" entry of a hashes object (a missing entry is "" and refused by its
-// length).
-func sha256Of(hashes map[string]string) ([sha256.Size]byte, error) {
-	var sum [sha256.Size]byte
-	h := hashes["sha256"]
-	if len(h) != 2*sha256.Size {
-		return sum, ErrFormat
+// digests are the hashes of a file that this client checks.
+type digests struct {
+	sha256  [sha256.Size]byte
+	sha3    [32]byte // SHA3-256
+	hasSHA3 bool
+}
+
+// parseHashes decodes a hashes object: at most MaxHashes entries, a hex SHA-256 (a missing entry is "" and
+// refused by its length), a hex SHA3-256 if present; other entries are ignored.
+func parseHashes(hashes map[string]string) (digests, error) {
+	var d digests
+	if len(hashes) > MaxHashes {
+		return d, ErrFormat
 	}
-	if _, err := hex.Decode(sum[:], []byte(h)); err != nil {
-		return sum, ErrFormat
+	if err := decodeHash(d.sha256[:], hashes[HashSHA256]); err != nil {
+		return d, err
 	}
-	return sum, nil
+	h, ok := hashes[HashSHA3]
+	if !ok {
+		return d, nil
+	}
+	d.hasSHA3 = true
+	return d, decodeHash(d.sha3[:], h)
+}
+
+// decodeHash decodes h, exactly len(dst) bytes in hex, into dst.
+func decodeHash(dst []byte, h string) error {
+	if len(h) != 2*len(dst) {
+		return ErrFormat
+	}
+	if _, err := hex.Decode(dst, []byte(h)); err != nil {
+		return ErrFormat
+	}
+	return nil
+}
+
+// match reports whether b has the digests: its SHA-256 and, if listed, its SHA3-256.
+func (d digests) match(b []byte) bool {
+	if sha256.Sum256(b) != d.sha256 {
+		return false
+	}
+	if !d.hasSHA3 {
+		return true
+	}
+	return sha3.Sum256(b) == d.sha3
 }
 
 // TargetPathOK reports whether p is a valid target path (spec/16 UP-4): 1 to 255 bytes, segments separated by

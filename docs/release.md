@@ -235,6 +235,14 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
 - **Entwicklungs-Builds** (Version `dev`) werden nie aktualisiert; `update check` zeigt trotzdem die neueste Version.
 - Bis zur Root-Zeremonie ist `internal/update/trust/root.json` leer; dann meldet `update` „no trusted update
   root“. Binaries vor dem ersten Release mit Root müssen einmal von Hand ersetzt werden.
+- **Zweiter Hash (SHA3-256):** Clients ab v0.1.2 prüfen neben SHA-256 auch SHA3-256, wenn die Metadaten ihn
+  nennen; unbekannte Hash-Namen ignorieren sie (spec/16 UP-4). So reicht ein Bruch von SHA-2 allein nicht, und ein
+  späterer Wechsel des Verfahrens braucht kein Client-Update vorab. v0.1.1 nimmt nur genau einen Hash an und
+  verwirft Metadaten mit zweien komplett. Deshalb schreibt `symbolon-tuf` SHA3-256 nur mit `-sha3` (bei `release`
+  und `publish`). Einschalten, sobald keine v0.1.1 mehr aktualisiert werden muss: `-sha3` in
+  `internal/releaseflow` (Aufruf von `symbolon-tuf release`) und im Workflow `tuf` (Aufruf von `publish`)
+  ergänzen. Bestehende Targets behalten ihre Hashes; ein Release, der erneut hinzugefügt wird, bekommt SHA3-256
+  dazu.
 
 ## Flatpak
 

@@ -2,7 +2,6 @@ package tuf
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"strconv"
 	"time"
@@ -246,10 +245,9 @@ func (c *Client) checkNotOlder(m *metadata, file, role string, root *metadata) e
 	return nil
 }
 
-// matchRef checks a file against its reference by its SHA-256 (the length bounds the fetch).
+// matchRef checks a file against the hashes of its reference (the length bounds the fetch).
 func matchRef(b []byte, ref MetaFile) error {
-	want := must(sha256Of(ref.Hashes))
-	if sha256.Sum256(b) != want {
+	if !must(parseHashes(ref.Hashes)).match(b) {
 		return ErrMismatch
 	}
 	return nil

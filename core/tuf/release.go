@@ -62,19 +62,25 @@ func (v Version) Less(w Version) bool {
 	return cmp.Or(cmp.Compare(v.Major, w.Major), cmp.Compare(v.Minor, w.Minor), cmp.Compare(v.Patch, w.Patch)) < 0
 }
 
-// Target is a target path with its verified description.
+// Target is a target path with its verified description: length, SHA-256 and, if the targets list it, SHA3-256.
 type Target struct {
-	Path   string
-	Length int64
-	SHA256 [sha256.Size]byte
+	Path    string
+	Length  int64
+	SHA256  [sha256.Size]byte
+	SHA3    [32]byte
+	HasSHA3 bool
 }
 
-// Check verifies a downloaded file by its length and SHA-256 (UP-11).
-func (t Target) Check(length int64, sum [sha256.Size]byte) error {
+// Check verifies a downloaded file by its length, SHA-256 and SHA3-256 (UP-11); the caller computes both
+// hashes, sum3 counts only if the target lists one.
+func (t Target) Check(length int64, sum256 [sha256.Size]byte, sum3 [32]byte) error {
 	if length != t.Length {
 		return ErrTarget
 	}
-	if sum != t.SHA256 {
+	if sum256 != t.SHA256 {
+		return ErrTarget
+	}
+	if t.HasSHA3 && sum3 != t.SHA3 {
 		return ErrTarget
 	}
 	return nil
@@ -146,7 +152,8 @@ func (r *Repo) Target(path string) (Target, bool) {
 	if !ok {
 		return Target{}, false
 	}
-	return Target{Path: path, Length: t.Length, SHA256: must(sha256Of(t.Hashes))}, true
+	d := must(parseHashes(t.Hashes))
+	return Target{Path: path, Length: t.Length, SHA256: d.sha256, SHA3: d.sha3, HasSHA3: d.hasSHA3}, true
 }
 
 // Versions returns the versions of the trusted metadata in use: root, timestamp, snapshot, targets.
@@ -217,8 +224,8 @@ func ParseSums(b []byte) (map[string][sha256.Size]byte, error) {
 
 func sumsLine(line string) (string, [sha256.Size]byte, error) {
 	h, rest, _ := strings.Cut(line, " ")
-	sum, err := sha256Of(map[string]string{"sha256": h})
-	if err != nil {
+	var sum [sha256.Size]byte
+	if err := decodeHash(sum[:], h); err != nil {
 		return "", sum, err
 	}
 	if rest == "" {

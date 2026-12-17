@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/sha3"
 	_ "embed" // the shipped root
 	"errors"
 	"fmt"
@@ -341,21 +342,22 @@ func (u *Updater) fetchTarget(ctx context.Context, t tuf.Target) ([]byte, error)
 	return b.Bytes(), nil
 }
 
-// download streams a target into w, at most its length plus one byte, and checks length and SHA-256.
+// download streams a target into w, at most its length plus one byte, and checks length, SHA-256 and SHA3-256.
 func (u *Updater) download(ctx context.Context, t tuf.Target, w io.Writer) error {
 	body, err := open(ctx, u.cfg.HTTP, u.cfg.TargetsURL+t.Path)
 	if err != nil {
 		return err
 	}
 	defer body.Close() //nolint:errcheck // read-only
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(body, t.Length+1))
+	h2, h3 := sha256.New(), sha3.New256()
+	n, err := io.Copy(io.MultiWriter(w, h2, h3), io.LimitReader(body, t.Length+1))
 	if err != nil {
 		return err
 	}
-	var sum [sha256.Size]byte
-	copy(sum[:], h.Sum(nil))
-	return t.Check(n, sum)
+	var sum2, sum3 [32]byte
+	copy(sum2[:], h2.Sum(nil))
+	copy(sum3[:], h3.Sum(nil))
+	return t.Check(n, sum2, sum3)
 }
 
 // install replaces exe with the verified file tmp (UP-13).

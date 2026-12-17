@@ -15,6 +15,7 @@ package tufrepo
 import (
 	"context"
 	"crypto/sha256"
+	stdsha3 "crypto/sha3"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -137,17 +138,24 @@ func Targets(version int64, expires time.Time, targets map[string]tuf.TargetFile
 
 // Referencing returns the signed part of a snapshot (file targets.json) or timestamp (file snapshot.json) that
 // references data, the file of the given version.
-func Referencing(role string, version int64, expires time.Time, file string, refVersion int64, data []byte) *tuf.Signed {
-	f := FileInfo(data)
+func Referencing(role string, version int64, expires time.Time, file string, refVersion int64, data []byte,
+	sha3 bool) *tuf.Signed {
+	f := FileInfo(data, sha3)
 	return &tuf.Signed{Type: role, SpecVersion: tuf.SpecVersion, Version: version,
 		Expires: expires.UTC().Format(tuf.ExpiresLayout),
 		Meta:    map[string]tuf.MetaFile{file: {Version: refVersion, Length: f.Length, Hashes: f.Hashes}}}
 }
 
-// FileInfo returns the length and SHA-256 of data.
-func FileInfo(data []byte) tuf.TargetFile {
+// FileInfo returns the length and SHA-256 of data, and its SHA3-256 if sha3 is set. Clients before v0.1.2 refuse
+// metadata with a second hash (spec/16 UP-4), so SHA3-256 is written only on request.
+func FileInfo(data []byte, sha3 bool) tuf.TargetFile {
 	sum := sha256.Sum256(data)
-	return tuf.TargetFile{Length: int64(len(data)), Hashes: map[string]string{"sha256": hex.EncodeToString(sum[:])}}
+	h := map[string]string{tuf.HashSHA256: hex.EncodeToString(sum[:])}
+	if sha3 {
+		sum3 := stdsha3.Sum256(data)
+		h[tuf.HashSHA3] = hex.EncodeToString(sum3[:])
+	}
+	return tuf.TargetFile{Length: int64(len(data)), Hashes: h}
 }
 
 // Unsigned returns the metadata file of s without signatures.
@@ -213,6 +221,8 @@ func RoleKeys(root *tuf.Signed, role string) []tuf.Key {
 // Repo is a repository directory (release/tuf/).
 type Repo struct {
 	Dir string
+	// SHA3: Publish also writes SHA3-256 into snapshot and timestamp (see FileInfo).
+	SHA3 bool
 }
 
 // Versions returns the versions of the files <n>.<name> in the directory, ascending; they must be 1..n without gaps.
@@ -308,17 +318,28 @@ func (r Repo) WriteTargets(expires time.Time, add map[string]tuf.TargetFile) (st
 			if !sameFile(old, f) {
 				return "", fmt.Errorf("%w: %s", ErrConflict, p)
 			}
+			// The same file: keep every hash either side lists.
+			h := maps.Clone(old.Hashes)
+			maps.Copy(h, f.Hashes)
+			f.Hashes = h
 		}
 		targets[p] = f
 	}
 	return r.write(Targets(v+1, expires, targets))
 }
 
+// sameFile reports whether a and b describe the same file: the same length and no algorithm both list with
+// different hashes (both list sha256, which parsing requires).
 func sameFile(a, b tuf.TargetFile) bool {
 	if a.Length != b.Length {
 		return false
 	}
-	return a.Hashes["sha256"] == b.Hashes["sha256"]
+	for alg, h := range a.Hashes {
+		if o, ok := b.Hashes[alg]; ok && o != h {
+			return false
+		}
+	}
+	return true
 }
 
 func (r Repo) write(s *tuf.Signed) (string, error) {
@@ -352,7 +373,7 @@ func AllowedSigners(b []byte) []string {
 // ReleaseTargets returns the targets of a release: every file listed in SHA256SUMS of assetsDir under
 // v<version>/<name>, plus SHA256SUMS and SHA256SUMS.sig. Each file must match SHA256SUMS, and SHA256SUMS.sig
 // must verify against a release key of root (the check the publish job and scripts/release-verify.sh make).
-func ReleaseTargets(tag, assetsDir string, root *tuf.Signed) (map[string]tuf.TargetFile, error) {
+func ReleaseTargets(tag, assetsDir string, root *tuf.Signed, sha3 bool) (map[string]tuf.TargetFile, error) {
 	ver, ok := strings.CutPrefix(tag, "v")
 	if !ok {
 		return nil, fmt.Errorf("%w: tag %q is not v<version>", ErrRelease, tag)
@@ -375,7 +396,8 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed) (map[string]tuf.Tar
 	if err != nil {
 		return nil, fmt.Errorf("%w: SHA256SUMS: %w", ErrRelease, err)
 	}
-	out := map[string]tuf.TargetFile{tag + "/" + tuf.SumsName: FileInfo(sums), tag + "/" + tuf.SigName: FileInfo(sig)}
+	out := map[string]tuf.TargetFile{tag + "/" + tuf.SumsName: FileInfo(sums, sha3),
+		tag + "/" + tuf.SigName: FileInfo(sig, sha3)}
 	for name, sum := range list {
 		data, err := os.ReadFile(filepath.Join(assetsDir, name)) //nolint:gosec // G304: an asset listed in the offline-signed SHA256SUMS
 		if err != nil {
@@ -384,7 +406,7 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed) (map[string]tuf.Tar
 		if sha256.Sum256(data) != sum {
 			return nil, fmt.Errorf("%w: %s differs from SHA256SUMS", ErrRelease, name)
 		}
-		out[tag+"/"+name] = FileInfo(data)
+		out[tag+"/"+name] = FileInfo(data, sha3)
 	}
 	return out, nil
 }
@@ -486,13 +508,13 @@ func Publish(ctx context.Context, r Repo, out string, online Signer, now time.Ti
 	}
 	files[filepath.Base(r.Path(tv, tuf.RoleTargets))] = targets
 	version := now.Unix()
-	snap := Referencing(tuf.RoleSnapshot, version, now.Add(snapshotTTL), tuf.TargetsFile, tv, targets)
+	snap := Referencing(tuf.RoleSnapshot, version, now.Add(snapshotTTL), tuf.TargetsFile, tv, targets, r.SHA3)
 	snapFile, err := Sign(ctx, Unsigned(snap), tuf.RoleSnapshot, online, RoleKeys(root, tuf.RoleSnapshot))
 	if err != nil {
 		return err
 	}
 	files[strconv.FormatInt(version, 10)+"."+tuf.SnapshotFile] = snapFile
-	ts := Referencing(tuf.RoleTimestamp, version, now.Add(timestampTTL), tuf.SnapshotFile, version, snapFile)
+	ts := Referencing(tuf.RoleTimestamp, version, now.Add(timestampTTL), tuf.SnapshotFile, version, snapFile, r.SHA3)
 	tsFile, err := Sign(ctx, Unsigned(ts), tuf.RoleTimestamp, online, RoleKeys(root, tuf.RoleTimestamp))
 	if err != nil {
 		return err

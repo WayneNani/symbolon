@@ -38,6 +38,15 @@ const (
 	ErrOptions Error = "ctap: malformed WebAuthn options"
 	// ErrResponse: the key sent a malformed or unexpected response (SK-2, SK-3).
 	ErrResponse Error = "ctap: malformed or unexpected response from the security key"
+	// ErrCommand: the client refused to send a command outside the allow-list (27 HB-7, 05 SK-6).
+	ErrCommand Error = "ctap: command not allowed"
+	// ErrDevice: a device descriptor failed the checks of 27 HB-3 (wrapped with the reason).
+	ErrDevice Error = "ctap: security key refused"
+	// ErrUVEnforced: the key refuses hmac-secret without user verification or verifies anyway (07 KS-14c 2 passed;
+	// no touch-only unlock, KS-16).
+	ErrUVEnforced Error = "ctap: the security key enforces user verification"
+	// ErrNoUVSeparation: the key returns the same hmac-secret output without user verification (07 KS-14c 2 failed).
+	ErrNoUVSeparation Error = "ctap: the security key does not separate outputs with and without user verification"
 )
 
 // StatusError is a CTAP2 status code other than CTAP2_OK that this package does not map to an Error.

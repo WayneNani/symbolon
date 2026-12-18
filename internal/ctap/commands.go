@@ -26,6 +26,7 @@ const (
 	statusPINBlocked         = 0x32
 	statusPINAuthBlocked     = 0x34
 	statusPINNotSet          = 0x35
+	statusPUATRequired       = 0x36
 	statusPINPolicy          = 0x37
 	statusUVBlocked          = 0x3c
 	statusUVInvalid          = 0x3f
@@ -101,7 +102,8 @@ type coseKey struct {
 }
 
 type mcExtensions struct {
-	HMACSecret bool `cbor:"hmac-secret,omitempty"`
+	CredProtect int  `cbor:"credProtect,omitempty"`
+	HMACSecret  bool `cbor:"hmac-secret,omitempty"`
 }
 
 type hmacSecretInput struct {
@@ -181,6 +183,12 @@ func (i *Info) HMACSecret() bool { return contains(i.Extensions, "hmac-secret") 
 
 // BuiltInUV reports built-in user verification that is configured (option uv: true).
 func (i *Info) BuiltInUV() bool { return i.Options["uv"] }
+
+// AlwaysUV reports a key that requires user verification for every assertion (option alwaysUv: true).
+func (i *Info) AlwaysUV() bool { return i.Options["alwaysUv"] }
+
+// CredProtect reports support of the credProtect extension.
+func (i *Info) CredProtect() bool { return contains(i.Extensions, "credProtect") }
 
 // PINSet reports a PIN that is set (option clientPin: true).
 func (i *Info) PINSet() bool { return i.Options["clientPin"] }

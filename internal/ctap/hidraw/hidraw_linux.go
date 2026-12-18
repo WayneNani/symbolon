@@ -19,14 +19,15 @@ const (
 	devDir    = "/dev"
 )
 
-// System opens every FIDO security key under /dev/hidraw* (SK-2). Devices the user may not open are skipped; if
-// FIDO devices exist but none can be opened, the permission error is returned so that the user can fix the udev
-// rule (SK-10). No device is an empty list.
+// System opens every FIDO security key under /dev/hidraw* (SK-2) that passes the descriptor checks of 27 HB-3 after
+// the open (a USB hidraw node with the FIDO usage, not a uhid device). Devices the user may not open or that fail
+// the checks are skipped; if FIDO devices exist but none is usable, the last error is returned so that the user can
+// fix the udev rule (SK-10) or sees why the key was refused. No device is an empty list.
 func System() ([]ctap.Conn, error) {
-	return openFIDO(sysHidraw, devDir)
+	return openFIDO(sysHidraw, devDir, system.checkFile)
 }
 
-func openFIDO(sys, dev string) ([]ctap.Conn, error) {
+func openFIDO(sys, dev string, check func(*os.File) error) ([]ctap.Conn, error) {
 	names, err := fidoDevices(sys)
 	if err != nil {
 		return nil, err
@@ -36,6 +37,11 @@ func openFIDO(sys, dev string) ([]ctap.Conn, error) {
 	for _, n := range names {
 		f, err := os.OpenFile(filepath.Join(dev, n), os.O_RDWR, 0) //nolint:gosec // G304: a hidrawN name from sysfs
 		if err != nil {
+			last = err
+			continue
+		}
+		if err := check(f); err != nil {
+			_ = f.Close()
 			last = err
 			continue
 		}

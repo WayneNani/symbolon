@@ -397,3 +397,33 @@ func FuzzIsFIDO(f *testing.F) {
 	f.Add([]byte{0xfe, 0xff})
 	f.Fuzz(func(t *testing.T, b []byte) { _ = IsFIDO(b) })
 }
+
+// TestCheckFlags: with UV the flag must be set (SK-3); without UV (07 KS-14c 2, KS-16) it must be clear, and a set
+// flag means the key enforces verification.
+func TestCheckFlags(t *testing.T) {
+	rp := DefaultRP
+	for _, c := range []struct {
+		flags byte
+		uv    bool
+		want  error
+	}{
+		{FlagUP | FlagUV, true, nil},
+		{FlagUP, true, ErrResponse},
+		{FlagUP, false, nil},
+		{FlagUP | FlagUV, false, ErrUVEnforced},
+		{FlagUV, false, ErrResponse},
+		{FlagUV, true, ErrResponse},
+	} {
+		d, err := parseAuthData(authDataOf(rp.id, c.flags, nil, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.checkFlags(rp, c.uv); !errors.Is(err, c.want) || (c.want == nil) != (err == nil) {
+			t.Errorf("flags %02x uv %v: %v", c.flags, c.uv, err)
+		}
+	}
+	d, _ := parseAuthData(authDataOf("evil.example.org", FlagUP, nil, nil))
+	if err := d.checkFlags(rp, false); !errors.Is(err, ErrResponse) {
+		t.Fatalf("other RP: %v", err)
+	}
+}

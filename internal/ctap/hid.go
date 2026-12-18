@@ -94,6 +94,9 @@ func openChannel(ctx context.Context, c Conn) (*channel, error) {
 // call sends one CTAPHID_CBOR message and returns the CBOR answer. touch (if not nil) is called once when the
 // authenticator reports that it waits for user presence. When ctx ends the channel sends CTAPHID_CANCEL and returns ctx.Err().
 func (b *channel) call(ctx context.Context, data []byte, touch func()) ([]byte, error) {
+	if err := allowedCBOR(data); err != nil {
+		return nil, err
+	}
 	if err := b.send(cmdCBOR, data); err != nil {
 		return nil, err
 	}
@@ -153,6 +156,9 @@ func (b *channel) abort(ctx context.Context, err error) error {
 
 // send writes one message as an initialisation packet and continuation packets.
 func (b *channel) send(cmd byte, data []byte) error {
+	if !allowedHID(cmd) {
+		return ErrCommand
+	}
 	if len(data) > MaxMessage {
 		return ErrResponse
 	}

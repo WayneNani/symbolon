@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -210,6 +211,8 @@ func TestSecurityKeyCodes(t *testing.T) {
 		ctap.ErrPINAuthBlocked: CodeSecurityKey, ctap.ErrUVBlocked: CodeSecurityKey, ctap.ErrExcluded: CodeSecurityKey,
 		ctap.ErrDenied: CodeSecurityKey, ctap.ErrTimeout: CodeSecurityKey, ctap.ErrResponse: CodeSecurityKey,
 		ctap.ErrUnsupported: CodeUnavailable, CodePINRequired: CodePINRequired,
+		fmt.Errorf("%w: virtual device (uhid)", ctap.ErrDevice): CodeSecurityKey, ctap.ErrCommand: CodeSecurityKey,
+		ctap.ErrUVEnforced: CodeSecurityKey, ctap.ErrNoUVSeparation: CodeSecurityKey,
 		errors.New("something else"): CodeUnknown,
 	} {
 		if got := codeOf(err); got != want {

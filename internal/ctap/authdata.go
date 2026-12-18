@@ -93,18 +93,27 @@ func attested(b []byte) ([]byte, []byte, error) {
 	return id, rest, nil
 }
 
-// check verifies the rules of SK-3 that every response shares: the RP ID hash of rp and the flags UP and UV.
-func (d *authData) check(rp RP) error {
+// check verifies the rules of SK-3 that every response with user verification shares: the RP ID hash of rp and
+// the flags UP and UV.
+func (d *authData) check(rp RP) error { return d.checkFlags(rp, true) }
+
+// checkFlags verifies the RP ID hash of rp and the flag UP. With uv the flag UV must be set (SK-3); without it (the
+// exceptions of 07 KS-14c 2 and KS-16) it must be clear, and a set UV is ErrUVEnforced.
+func (d *authData) checkFlags(rp RP, uv bool) error {
 	if !bytes.Equal(d.rpIDHash, rp.hash()) {
 		return ErrResponse
 	}
 	if d.flags&FlagUP == 0 {
 		return ErrResponse
 	}
-	if d.flags&FlagUV == 0 {
+	verified := d.flags&FlagUV != 0
+	if verified == uv {
+		return nil
+	}
+	if uv {
 		return ErrResponse
 	}
-	return nil
+	return ErrUVEnforced
 }
 
 // hmacSecretOutput returns the encrypted hmac-secret output of an assertion's extensions.

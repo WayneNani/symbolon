@@ -286,5 +286,9 @@ var securityKeyCodes = []struct {
 	{ctap.ErrDenied, CodeSecurityKey},
 	{ctap.ErrTimeout, CodeSecurityKey},
 	{ctap.ErrResponse, CodeSecurityKey},
+	{ctap.ErrDevice, CodeSecurityKey},
+	{ctap.ErrCommand, CodeSecurityKey},
+	{ctap.ErrUVEnforced, CodeSecurityKey},
+	{ctap.ErrNoUVSeparation, CodeSecurityKey},
 	{ctap.ErrUnsupported, CodeUnavailable},
 }

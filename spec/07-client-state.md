@@ -210,11 +210,14 @@ HeadState = { vault: id, seq: uint, hash: hash,                   # the 07 head 
 
 The desktop app is a device authority of its own with its own data directory; it never shares a data directory with
 the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (`internal/keystore`, interface
-`Store`); `KEK_dev`, the wraps of §2.2 and the sealed saved device (CS-12) are derived and stored as in the CLI.
+`Store`): the `security-key` store (KS-14, preselected when a security key is available) or the way the user picks
+at setup (KS-14g); the app never picks a weaker store on its own;
+`KEK_dev`, the wraps of §2.2 and the sealed saved device (CS-12) are derived and stored as in the CLI.
 
-- KS-1 (Secret Service): on Linux the default key store is the Secret Service (`org.freedesktop.secrets` on the
-  session bus). The secret is an item with the attributes `{application: "space.symbolon.desktop", store: <store
-  id>}` (`store id` = 16 random bytes in hex, chosen at setup and kept in clear in the device record) in a
+- KS-1 (Secret Service): on Linux the key store of a device set up without a security key (KS-14g) is the Secret
+  Service (`org.freedesktop.secrets` on the session bus). The secret is an item with the attributes
+  `{application: "space.symbolon.desktop", store: <store id>}` (`store id` = 16 random bytes in hex, chosen at setup
+  and kept in clear in the device record) in a
   **dedicated collection** labelled `Symbolon`, never in the default (login) collection. The app creates the
   collection at setup; the keyring daemon asks the user for its password in its own prompt.
 - KS-2 (presence): the collection is kept locked. To read the secret the app calls `Unlock` on the collection (the
@@ -230,7 +233,8 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
   exist in memory only while the app is unlocked; it drops them (and overwrites the buffers it owns) when it locks:
   after an idle time without a call from the UI (default 5 minutes), when the session is locked or the system
   prepares to sleep (logind `Lock`, `LockedHint`, `PrepareForSleep`), or on the user's request. Unlocking repeats
-  KS-2. Values copied to the
+  KS-2 (Secret Service) or KS-10 (security keys). The only thing that survives a lock is the memory-only
+  `session_wrap` of KS-16, and only an idle lock. Values copied to the
   clipboard are cleared after 30 s or at the lock, but only while the clipboard still holds them. A copied value is
   marked as a secret for clipboard managers and histories (Linux: the extra target `x-kde-passwordManagerHint` with
   the value `secret`, honoured by Klipper, CopyQ, GPaste, cliphist and others), goes to CLIPBOARD only (never to the
@@ -249,28 +253,45 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
 - KS-8 (local preferences): favourites are a device-local preference, not part of the item (no format change): a
   file `favorites` of the data directory holds `CAEAD(K_state, "client-state", {holder, file: "favorites",
   counter: 0}, CBOR [item id, …])` (CS-2), the ids sorted, at most 4096.
-- KS-9 (security-key unlock, Linux, AP 2.3): the user can unlock the app with a FIDO2 security key instead of the Secret
-  Service prompt. While unlocked, the app creates a **dedicated** credential on the key with the rules of 05 SK-1…SK-6
-  (the account's pinned RP ID, RI-7; not discoverable, `hmac-secret`, user verification; the client data carries a
-  random challenge, because no server checks this ceremony). The credential is not an authority, is not in the account
-  log and the server never learns of it. With `unlock_input = LABEL("unlock") ‖ authority_id` (the device authority) the
-  app evaluates `hmac-secret` with the salt of 02 PK-2 over `unlock_input`, derives `K_unlock = HKDF(ikm = prf_out, salt
-  = authority_id, info = LABEL("security-key-unlock"), L = 32)` and stores in the device record `security_key =
-  {credential: bytes, wrap: Wrap(K_unlock, "platform-secret", {authority, credential: H(credential_id)},
-  platform_secret), ?rp_id: text}`, where `rp_id` is the RP ID the credential was created for (absent: `symbolon.space`;
-  it is read before the unlock, when the client state is still sealed). One key per device; enrolling again replaces it.
-  A record whose `rp_id` is no valid RP ID never reaches the key; a changed one only makes the key miss the credential
-  (it is scoped to its RP ID).
-- KS-10 (unlocking with the key): `getAssertion` over the stored credential with the same salt (touch and PIN or
-  built-in verification, SK-5, SK-6) → `K_unlock` → unwrap. A key that does not hold the credential, a reset key or a
-  wrong output fails the unwrap (`crypto.ErrAuth`, shown as "this security key does not unlock this device"); the
-  app then offers the Secret Service prompt. The rest of the unlock is KS-2 onwards with the unwrapped secret; the
-  idle lock and the lock events of KS-5 apply unchanged.
-- KS-11 (properties): the wrap is useless without the key and its user verification. The Secret Service copy stays,
-  so the device keeps `storage = "software"` (DV-2: the weaker of its two ways in); a malicious server learns nothing
-  of this credential. Removing the security-key unlock deletes `security_key` from the record; the credential stays
-  on the key (it takes no slot). The PIN travels from the app's dialog through the bindings to the Go side, which is
-  the process that already holds the decrypted vault while it is unlocked; it is not stored (SK-6).
+- KS-9 (security-key wraps, Linux, AP 2.3, OI-233): the platform secret can be wrapped under FIDO2 security keys. The
+  device record holds `security_keys = [SecurityKeyWrap]` with 1…4 entries:
+  `SecurityKeyWrap = {credential: bytes, wrap: Wrap(K_unlock, "platform-secret", {authority, credential:
+  H(credential_id)}, platform_secret), ?rp_id: text, ?authority: id, check: {passed: bool, aaguid: bytes(16)}}`,
+  at most 4 keys and at most 8 entries (an anchor and an authority entry of the same key during KS-14f). `check` is
+  the result of KS-14c for that key at enrolment; the sealed client state keeps a copy of every entry's `check`,
+  and after each unlock the app compares the two and stops on a difference (a record edited at rest).
+  `rp_id` is the RP ID the credential was
+  created for (absent: `symbolon.space`; it is read before the unlock, when the client state is still sealed);
+  `authority` is present when the credential is the one of a passkey authority of the account (KS-13) and absent for
+  a **dedicated** credential. A dedicated credential is created by the app with the rules of 05 SK-1…SK-6 (the
+  account's pinned RP ID, RI-7; not discoverable, `hmac-secret`, user verification; the client data carries a random
+  challenge, because no server checks this ceremony; `credProtect: 1` when the key supports the extension, so that the
+  silent probe of KS-10 finds it; the exclusion list names every credential already in the record, so that one
+  key is not enrolled twice); it is not an authority, is not in the account log and the
+  server never learns of it. For every entry, with `unlock_input = LABEL("unlock") ‖ authority_id` (the device
+  authority), the app evaluates `hmac-secret` with the salt of 02 PK-2 over `unlock_input` and derives `K_unlock =
+  HKDF(ikm = prf_out, salt = authority_id, info = LABEL("security-key-unlock"), L = 32)`. A record of format
+  version 1 with a single `security_key` entry is read as a list of one; the app writes `security_keys` (and the
+  record's next format version) only when a second key is added or the key store is `security-key` (KS-14), so an
+  older app keeps reading a record it can open. A record whose `rp_id` is no valid RP ID never reaches the key; a
+  changed one only makes the key miss the credential (it is scoped to its RP ID). Enrolling a key that already has
+  an entry (same credential) replaces that entry.
+- KS-10 (unlocking with a key): the app finds which connected key holds which entry's credential with the silent
+  probe of 05 SK-7 step 3 (`up: false`, no UV, no extension; nothing of it is kept), then runs `getAssertion` over
+  that credential with the salt of KS-9 (touch and PIN or built-in verification, SK-5, SK-6) → `K_unlock` →
+  unwrap. A key that holds none of the credentials, a reset key or a wrong output fails the unwrap (`crypto.ErrAuth`,
+  shown as "this security key does not unlock this device"). A device with the Secret Service store then offers
+  the Secret Service prompt; a device with the `security-key` store offers nothing else (KS-14, 27 HB-6). The rest
+  of the unlock is KS-2 onwards with the unwrapped secret; the idle lock and the lock events of KS-5 apply, with
+  KS-16 for the unlocks after the first one of a session.
+- KS-11 (properties): a wrap is useless without its key and the key's user verification; KS-14c decides whether the
+  key enforces that verification for `hmac-secret`. On a device with the Secret Service store the Secret Service copy
+  stays unless the user deletes it (KS-14d); the device keeps `storage = "software"` either way (DV-2: the weaker
+  of its ways in, DV-4). A device that deleted its Secret Service item switches its record to `key_store =
+  "security-key"`, keeps `"software"`, and KS-10 offers no Secret Service prompt any more. A malicious server learns
+  nothing of a dedicated credential. Removing a key deletes its entry from the record; the credential stays on the
+  key (it takes no slot). The PIN travels from the app's dialog through the bindings to the Go side, which is the
+  process that already holds the decrypted vault while it is unlocked; it is not stored (SK-6, KS-14e).
 - KS-12 (CLI, OI-38): `symbolon init`, `pair`, `recover` and `unlock --key` take `--key-store file|secret-service`.
   With `secret-service` the CLI keeps its platform secret as in KS-1…KS-3 (same collection and attributes, its own
   store id) through `internal/keystore` and `internal/keystore/secretbus`; the device record names the store and the
@@ -280,6 +301,113 @@ the CLI. Its `platform_secret` (02 §7) is 32 random bytes held by a key store (
   register `storage = "software"` (KS-4) and `symbolon status` names the store. The CLI never falls back from one
   store to the other: without a Secret Service the command stops (`keystore.ErrUnavailable`); a dismissed prompt is
   `keystore.ErrCancelled`. Deleting the account removes the item as well. KS-7 applies unchanged.
+- KS-13 (one credential for authority and lock): a security key that is a passkey authority of the account (02 §3.2)
+  also serves as a lock of the device, with no second credential:
+  - KS-13a (new authority): when the app registers a key as a passkey authority (05 SK-4, 05 §1.1), the assertion
+    of SK-4 step 4 evaluates `hmac-secret` with **two** salts (05 SK-8): `salt1` = PK-2 over `prf_input`
+    (authority) and `salt2` = PK-2 over `unlock_input` (KS-9). Output 1 derives the authority (PK-4), output 2
+    `K_unlock`; the entry gets `authority` = the new authority id.
+  - KS-13b (existing authority): a device that finds a connected key holding the credential of an active passkey
+    authority of its **validated** account log (LC-2) does not register it again; it runs one assertion over that
+    credential with both salts, derives the authority from output 1 and checks PK-4 and AB-2 against the log before
+    it uses output 2. A credential the server lists but the log does not, or one whose derived kid differs, stops
+    with `logs.ErrBinding` and no entry is written.
+  - KS-13c (separation): `hmac-secret` is an HMAC under a per-credential secret, so the two outputs are independent;
+    the prefixes `LABEL("prf")` and `LABEL("unlock")` keep the two inputs apart, and the server chooses neither
+    the device authority id nor `unlock_input`. The server already lists the credential as an authority; the lock
+    adds nothing it can correlate.
+  - KS-13d (removing the authority): removing the passkey authority from the account log (on any device, including
+    Android) changes no wrap: `hmac-secret` keeps working and the entry stays valid. The device shows "this key is no
+    longer an authority of the account; it still unlocks this device" and offers to remove the entry. Entries are
+    removed only by an action on the device itself, never the last one of a `security-key` store (KS-14b). Whoever
+    removes a stolen key removes it on each own device as a lock as well; the dialogs say so.
+- KS-14 (key store `security-key`): a device can hold its platform secret **only** as security-key wraps.
+  - KS-14a (record): `key_store = "security-key"`, no `store_id`; `security_keys` has 1…4 entries (KS-9). The
+    platform secret is 32 random bytes and exists at rest only inside the wraps. The app does not talk to the
+    Secret Service at all.
+  - KS-14b (a way back): after the first key the setup asks for a second one at once. With a single key the app
+    says: "If you lose this key, set this device up again with the recovery sheet." The last entry cannot be removed
+    except together with the device (removal of the device, 05 §6).
+  - KS-14c (`storage = "hardware"`): the device registers `"hardware"` (02 DV-2) only if **every** key in its record
+    passed all three checks when it was enrolled; otherwise `"software"`:
+    1. `authenticatorGetInfo` lists `FIDO_2_0` or later, the extension `hmac-secret`, and `clientPin: true` or
+       `uv: true`. No minimum version beyond that: the measurement of 2 is decisive (a YubiKey 5 reporting only
+       `FIDO_2_0` and `FIDO_2_1_PRE` passes it, measured 2026-12-18).
+    2. **Measurement:** right after the key's first evaluation with UV, one assertion over the same credential with
+       `salt2`, user presence and **no** UV (05 SK-3, SK-5 exceptions). Passed if the answer is an output that
+       differs from the UV output with flags UP set and UV clear, or if the key refuses to answer without UV
+       (`PUAT_REQUIRED`, `NO_CREDENTIALS` under credProtect, `authenticatorGetInfo` with `alwaysUv: true`, or an
+       answer with UV set): such a key enforces verification, and KS-16 is not offered for it. An equal output fails;
+       any other error fails. The output is dropped at once. A second UV evaluation then unwraps the new wrap (the
+       probe unlock of 05 §1.1 step 3), which shows that the UV output is stable.
+       
+       Scope: the measurement finds keys that are faulty or do not separate UV for `hmac-secret` (CTAP 2.1 §12.5,
+       `CredRandomWithUV`), whatever version they report. It does not find a malicious key, which can derive both
+       outputs from one secret; against those only 3 helps.
+    3. **Attestation:** the local attestation check of 05 SK-4a passed for the credential's registration.
+    
+    A key that fails 1 or 2 is refused for the `security-key` store (it may still be a passkey authority through
+    SK-4). A key that fails only 3 is offered with the warning of SK-4a; if the user accepts before the genesis
+    (05 §1.1 steps 3 and 4), the device registers `"software"`. After the genesis `storage` is fixed (02 DV-4): a
+    `"hardware"` device refuses such a key, a `"software"` device takes it.
+  - KS-14d (never overstate, 02 DV-4): a `"hardware"` device never adds a weaker way in: no Secret Service item, no
+    file, no key that fails KS-14c; the app refuses those with the reason. A `"software"` device may add keys and
+    may delete its Secret Service item once it has at least one key (the user's choice); it stays `"software"`.
+  - KS-14e (PIN within one setup ceremony, an exception to 05 SK-6): the enrolment of one key (05 §1.1 steps 2, 3
+    and 7 for that key, or KS-13a / KS-13b) needs several pinUvAuthTokens. In that ceremony only, the app keeps
+    `LEFT(SHA-256(PIN), 16)` in memory, bound to the open connection of that key (27 HB-4) and, once it exists, to
+    the credential the probe found there, so that the user types the PIN once. It never sends the hash to another
+    connection: a key that is removed and connected again, or another key, asks for the PIN anew. It overwrites the
+    hash when the ceremony ends, fails or is cancelled, when the key is removed, when the app locks, before the
+    recovery sheet (05 §1.1 step 5) and after 5 minutes at the latest, and asks again after `PIN_INVALID`.
+  - KS-14f (dedicated anchor): every key of a new `security-key` device is enrolled with a dedicated credential
+    before anything reaches a server (05 §1.1); KS-13a adds the authority's entry later. Two entries belong to the
+    **same key** when one silent probe (KS-10) on one connection finds both credentials; only then does the authority
+    entry take the anchor's `check` (KS-9). The anchor entry is removed only after an unlock with the authority entry
+    of the same key succeeded, never earlier. If the user chose "protect only this device", the anchor stays the
+    key's entry.
+  - KS-14g (choice at setup): the app offers, in this order and preselecting the first available: (1) a security
+    key (`security-key` store, as authority and lock, or with "protect only this device" as a dedicated lock);
+    (2) the Secret Service (KS-1, with KS-15); (3) the file store only with `SYMBOLON_KEY_STORE=file` (KS-6). It
+    names the chosen way and its `storage` value, and it never picks a weaker way without the user's choice
+    (27 HB-6).
+- KS-15 (Secret Service without a prompt, a hint): when `Unlock` on the collection completes without a prompt (the
+  call returns the prompt path `/`), the app shows a lasting hint: "The keyring did not ask for a password. If it has
+  no password or unlocks itself at login, it does not protect the vault against someone who can read your files,
+  including a backup." It recommends a security key (KS-14) or a password for the collection. This is a heuristic,
+  not a check: `/` also means that another program opened the collection a moment ago. Nothing else changes.
+- KS-16 (touch-only unlock within a session): on a device with the `security-key` store, after an unlock with UV
+  (KS-10), the unlocks after an **idle** lock in the same login session need a touch of the same key only.
+  - Creation: right after a successful unwrap with UV, the app draws a random 16-byte `s` and runs one assertion
+    over the same credential with user presence, **no** UV (05 SK-3, SK-5 exceptions) and the salt of 02 PK-2 over
+    `touch_input = LABEL("touch") ‖ authority_id ‖ s`; it derives `K_touch = HKDF(ikm = prf_out, salt =
+    authority_id, info = LABEL("security-key-touch"), L = 32)` and keeps `session_wrap = Wrap(K_touch,
+    "platform-secret-session", {authority, credential: H(credential_id), session: s}, platform_secret)` and `s`
+    **in memory only**; it drops `K_touch` and the output at once. Because `s` is fresh for every session, an output
+    taken from the key at another time (including by a page of the RP ID's domain with `userVerification:
+    "discouraged"`, 02 §13) is useless. A key that answers this assertion with UV set, `PUAT_REQUIRED` or
+    `NO_CREDENTIALS` offers no touch-only unlock; nothing else changes.
+  - Use: an idle lock (KS-5) keeps `session_wrap`; the next unlock is one assertion over that credential with
+    `touch_input`, user presence only → `K_touch` → unwrap.
+  - Dropping: the app drops `session_wrap` and `s` on a lock on the user's request (Ctrl+L, the lock button), when
+    the login session locks or becomes inactive (logind `Lock`, `LockedHint = true`, session `Active = false`), when
+    the system prepares to sleep or shut down (`PrepareForSleep`, `PrepareForShutdown`; the app holds a logind
+    `delay` inhibitor for sleep and releases it only after dropping), when the app exits, 12 hours after the UV
+    unlock that created it and after a failed unwrap. The next unlock is KS-10 again.
+  - Fail closed: KS-16 is available only while the app watches these logind signals on a live system-bus
+    connection. If the watch cannot be set up or the connection drops, the app drops `session_wrap` at once and
+    offers no touch-only unlock until the watch is back. The setting "unlock with a touch until the screen locks"
+    is on by default only where the session reports `LockedHint` (GNOME, KDE Plasma); elsewhere (for example
+    wlroots lockers that do not set it) it is off, and the settings say why.
+  - Memory: `session_wrap` and `s` live in memory that is locked (`mlock`) and excluded from core dumps
+    (`MADV_DONTDUMP`); the desktop app sets `PR_SET_DUMPABLE` to 0 at start, which also refuses `ptrace` by other
+    processes of the user. Nothing of KS-16 is written to disk; it does not change `storage`, and the server is not
+    involved.
+  - Limits (accepted by the owner, 2026-12-18): while `session_wrap` exists, an idle-locked app opens with a touch
+    of the key. Whoever sits at the **unlocked** desktop session while the key is connected (a key that stays in the
+    port, such as a Nano) needs only that touch, no PIN and no memory access: after an idle lock the touch is a
+    presence check, not a verification (02 DV-3 holds through the system's own screen lock, which drops the wrap).
+    The settings and the setup say so; users who leave the key connected may turn KS-16 off.
 
 ### 2.5 Platform secret of the Android app (AP 3.4)
 

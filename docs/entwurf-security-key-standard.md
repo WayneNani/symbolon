@@ -1,7 +1,9 @@
 # Entwurf: Security-Key als Standard in der Desktop-App
 
 Stand: Entwurf 2 vom 2026-12-18 mit den Ergebnissen der Prüfung am System (Abschnitt 8),
-**nicht normativ**. Es gilt weiterhin `spec/`. Entwurf 1 wurde unabhängig
+**nicht normativ**. **Spezifiziert** in `spec/27-hid-broker.md`, 07 KS-9…KS-16, 05 §1.1, SK-2, SK-4a, SK-8,
+02 DV-2, DV-4 (Entscheidungen des Eigentümers vom 2026-12-18: Variante A, L9 (b), unbestätigte Herkunft nur nach
+Bestätigung und `"software"`). Wo dieses Dokument und `spec/` abweichen, gilt `spec/`. Es gilt weiterhin `spec/`. Entwurf 1 wurde unabhängig
 geprüft; Abschnitt 8 nennt alle Befunde mit Entscheidung, die Abschnitte 2–6 sind schon angepasst. Abschnitt 9
 sammelt die Änderungen an der Spezifikation. Betrifft OI-233 und OI-72; berührt OI-231 und OI-86.
 
@@ -342,7 +344,7 @@ Unabhängiges Review vom 2026-12-18 (nur gelesen, Spec und Code). Jeder Befund h
 | L6 | `hidrawN` kann zwischen Prüfung und Öffnen ein anderes Gerät werden. | **Übernommen:** Prüfung nach dem Öffnen erneut (HB-2). |
 | L7 | Migration: `core/cbor` lehnt unbekannte Felder ab; ein Downgrade sperrt aus. | **Übernommen:** nur bei Bedarf schreiben, Versionsnummer, Release-Notes (KS-14a). |
 | L8 | KS-15 ist eine Heuristik, keine Prüfung. | **Übernommen:** nur als Hinweis formuliert. |
-| L9 | Berührung und PIN alle 5 Minuten treiben zu langen Sperrzeiten oder zurück zum Schlüsselbund. | **Offen.** Optionen: (a) Sperrzeit für Geräte mit Key standardmäßig 15 min; (b) beim Entsperren genügt innerhalb der Sitzung (bis zur Bildschirmsperre) die Berührung ohne PIN: eigene Umhüllung unter der Ausgabe ohne UV, die nur im Speicher liegt; (c) YubiKey Bio. Empfehlung: (b), weil die PIN-Prüfung pro Sitzung erhalten bleibt und nichts davon auf die Platte kommt. Muss noch selbst geprüft werden. |
+| L9 | Berührung und PIN alle 5 Minuten treiben zu langen Sperrzeiten oder zurück zum Schlüsselbund. | **Entschieden: (b)**, spezifiziert als 07 KS-16. Ursprüngliche Abwägung: Optionen: (a) Sperrzeit für Geräte mit Key standardmäßig 15 min; (b) beim Entsperren genügt innerhalb der Sitzung (bis zur Bildschirmsperre) die Berührung ohne PIN: eigene Umhüllung unter der Ausgabe ohne UV, die nur im Speicher liegt; (c) YubiKey Bio. Empfehlung: (b), weil die PIN-Prüfung pro Sitzung erhalten bleibt und nichts davon auf die Platte kommt. Muss noch selbst geprüft werden. |
 | L10 | Versionsangabe zu `systemd-creds --user`. | Text sagt jetzt nur „auf systemd 262 geprüft“. |
 | Notiz | Label `"tpm"` ist schon heute falsch; Android-Analyse im Wesentlichen richtig, nur H1 fehlte. | Übernommen (Abschnitt 7). |
 
@@ -371,6 +373,24 @@ Unabhängiges Review vom 2026-12-18 (nur gelesen, Spec und Code). Jeder Befund h
 | 7 | Nimmt Flathub ein zweites Flatpak mit `--device=all` an? | **Nicht ausgeschlossen.** Breite Rechte müssen im Review begründet werden, die App wird als „potentiell unsicher“ markiert, und die Annahme liegt im Ermessen der Prüfer. Ein Hilfs-Flatpak ohne Netz und ohne Dateien ist gut begründbar. Für eigene Bundles und ein eigenes Remote spielt es keine Rolle. |
 
 Offen bleibt nur Nr. 5 mit Dock und Nr. 6 für andere Hersteller (Nitrokey, Token2, Feitian, SoloKeys).
+
+**Zweites Review (der Spezifikation, 2026-12-18).** Unabhängig, nur gelesen. Alle Befunde sind in `spec/`
+übernommen; der Text dort ist maßgeblich.
+
+| ID | Befund | Übernommen als |
+|---|---|---|
+| H1 | §1.1 passte nicht zu §1, RC-K2 und dem Code (Blatt braucht Codes und Genesis vorher; mehrdeutiges `CreateAccount`; verworfene Einrichtung) | 05 §1.1 neu: alles lokal (Schritt 5), dann Server (Schritt 6) mit SV-2/RB-2 bei verlorener Antwort und `CancelSetup`; 06-Zeile erweitert |
+| H2 | Messung ohne UV widerspricht SK-3/SK-5; Fehlerfälle fehlten | Ausnahmen in SK-3/SK-5; KS-14c 2 mit `PUAT_REQUIRED`, `NO_CREDENTIALS`, `alwaysUv`, UV-Flag; Klarstellung: erkennt fehlerhafte, nicht bösartige Keys |
+| H3 | KS-16-Grenze falsch beschrieben (am entsperrten Desktop reicht eine Berührung) | KS-16 „Limits“ ehrlich, DV-3 ergänzt, Sperre auf Wunsch verwirft die Sitzungs-Umhüllung, KS-5 nennt die Ausnahme |
+| H4 | KS-16 scheitert offen ohne Sperrsignale | KS-16 nur bei aktiver logind-Überwachung, sonst sofort verwerfen; Standard nur bei `LockedHint` (GNOME, KDE) |
+| M1 | Aufbewahrter PIN-Hash könnte an einen anderen Key gehen | KS-14e: an Verbindung und Credential gebunden, Ausnahme in SK-6 benannt |
+| M2 | Wiederhergestelltes Gerät dürfte keine Passkeys registrieren (UC-2) | 05 §1.1: bis zur Bestätigung nur Anker |
+| M3 | `storage` vor dem zweiten Key festgelegt | 05 §1.1 Schritt 4: zweiter Key vor der Genesis; KS-14c nennt die Festlegung |
+| M4 | „Derselbe Key“ undefiniert | KS-14f: per Probe auf derselben Verbindung; `check` je Eintrag mit Kopie im versiegelten Zustand; Ausschlussliste |
+| M5 | „Nie auf der Platte“ nicht abgesichert | KS-16: `mlock`, `MADV_DONTDUMP`, `PR_SET_DUMPABLE 0`, Sleep-Inhibitor |
+| M6 | Lücken in SK-4a | SK-4a 4–6: feindliche Eingaben, `USER_VERIFICATION_BYPASS`, keine Enterprise-Attestierung, Lieferkette mit CI-Abgleich |
+| M7 | Verteilung des Vermittlers fehlte in 16 | 16: eigene Zeile, HB-9 verweist auf OI-161 |
+| Low | Text der 06-Zeile, `s` ins Salt (Sitzungsbindung, auch gegen die RP-ID-Domain), Pfadprüfung nach dem Öffnen, Produktname aus dem Deskriptor, HB-7 bereinigt, eingebaute UV in §1.1, KS-11 gegen KS-14d, Zählung der Einträge, Probe-Entsperren vor dem Server, `credProtect: 1` | alle übernommen |
 
 ## 9. Änderungen an der Spezifikation (Vorschlag)
 

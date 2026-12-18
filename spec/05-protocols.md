@@ -11,7 +11,7 @@ error codes) come with the server work packages. Every flow names the rules it r
 3. The user registers a passkey with the account's RP ID (02 §13: `symbolon.space` or the per-deployment RP ID the
    user chose for the account, RI-2). With PRF output the client derives the passkey
    authority (PK-1…PK-4) and appends `add-authority` (kind passkey, with `bind`, AB-1) with an `ak` envelope from the
-   device. Without PRF it appends `add-credential`.
+   device. Without PRF it appends `add-credential`. The desktop app runs this step with a security key as in §1.1.
 4. The client generates a recovery-code set (8 codes, A10) and appends 8× `add-authority` (kind recovery, with `bind`)
    with `ak` envelopes. The user prints the sheet (RC-K2) and must type one code back before continuing (CD-1…CD-4).
 5. It appends the personal vault log `genesis` (VL-1, VL-2) and stores the identity wrap and the keyring wrap of
@@ -21,6 +21,49 @@ error codes) come with the server work packages. Every flow names the rules it r
    listed with `RegisterAuthority` (authority id, kind, bundle), so that it can sign in later; the server cannot check
    this against the log (02 LC-1, LC-2). Later requests are authenticated by server sessions (§17): a WebAuthn
    assertion or an authority's signature certifies a fresh session key, which signs every request.
+
+### 1.1 Account creation in the desktop app with a security key (07 KS-14)
+
+The order guarantees that no account exists at the server before the device can open itself again (review H3 of
+docs/entwurf-security-key-standard.md): the device record, its client state and every entry of §1 are written locally
+before anything reaches the server.
+
+1. The user enters server, handle, device name, RP ID (default `symbolon.space`, checked with 02 RI-8) and the
+   invite. The app offers the ways of 07 KS-14g; with a key connected (27 HB-1, HB-4) "with a security key" is
+   preselected, and the page states that the key becomes a key to the account: with the key **and** its PIN anyone
+   can join a new device from anywhere, which then stays unconfirmed and is announced to every device (AL-11,
+   AL-12). "Protect only this device" (a dedicated lock, no authority) is offered next to it as an equal choice.
+2. **Pre-check without the server:** `authenticatorGetInfo` (07 KS-14c 1). For a key with `clientPin` the PIN once
+   (07 KS-14e), checked with `getPINRetries` and a pinUvAuthToken; a key with built-in verification (`uv: true`)
+   needs no PIN. A blocked or wrong PIN shows before anything is created.
+3. **Local anchor of the key** (07 KS-14f): the app chooses the device authority id, draws the platform secret and
+   creates a dedicated credential (`ctap.CreateLocal`; attestation checked locally with SK-4a, explicit confirmation
+   there if it is not confirmed) with its UV output, runs the measurement of 07 KS-14c 2 and a second UV
+   evaluation that unwraps the new wrap (the probe unlock: it shows that the key's UV output is stable). Four touches.
+4. **A second key, now** (07 KS-14b): the app asks for it; if the user connects one, step 2 and step 3 (same
+   authority id and platform secret, a new credential) run for it. Every key enrolled before step 5 counts for
+   `storage`.
+5. **Local account:** §1 steps 1, 2, 4 and 5 run locally with that authority id and `storage` = `"hardware"` if every
+   key of steps 3 and 4 passed 07 KS-14c, else `"software"`; from the genesis on `storage` is fixed (02 DV-4). The
+   app writes the device record with the wraps (07 KS-9), the sealed client state with every entry pending (§18,
+   RB-1) and the invite sealed under `K_state`. Only then the recovery sheet is shown and one code typed back (CD-1…
+   CD-4).
+6. **Server:** `CreateAccount` (§17) with the invite, then the pending entries are uploaded (§18). If `CreateAccount`
+   fails without a clear answer (timeout, lost response), the device signs in with its authority (SV-2): success
+   means the account exists, and RB-2 acknowledges what the server has; a refusal of the invite or of the sign-in
+   leaves a setup that never reached the server, which the user may discard (`CancelSetup`, which deletes the record
+   and the local state; it is offered only while the genesis is unacknowledged).
+7. Unless the user chose "protect only this device": each key of steps 3 and 4 is registered as a passkey authority
+   (SK-4 with 07 KS-13a, both salts; two touches; the KS-14c result of the anchor carries over because the probe of
+   KS-14f finds both credentials on the same connection) and its authority entry is added to the record. Each anchor
+   entry is removed after the first unlock with the authority entry of the same key (07 KS-14f).
+
+If step 6 or 7 fails (network, key removed, PIN blocked), the device stays usable through the anchors; pending
+entries are retried (§18) and the registration of step 7 is offered until it succeeds. Pairing (§3) and recovery (§4)
+on a new `security-key` device run steps 2 to 4 before they join. A paired device then runs KS-13b (the key is
+already an authority) or KS-13a; a recovered or otherwise unconfirmed device keeps only its anchors until head
+confirmation (§3.1, CF-5), because only a confirmed device registers passkeys (UC-2, SK-4). The CLI keeps its flow (§1,
+`symbolon passkey add`, SK-4).
 
 ## 2. Unlock
 
@@ -65,10 +108,14 @@ transports are not supported (OI-231).
   be well-formed: a message is at most 7609 bytes and is reassembled only from packets of its channel in sequence;
   every response is decoded with size and nesting limits, duplicate map keys are refused, unknown keys are ignored
   (CTAP extensibility), and nothing panics (fuzz targets for the HID framing, the report descriptor, CBOR responses
-  and authenticator data).
+  and authenticator data). The client sends only the commands of 27 HB-7; every other command is refused before it
+  is framed (`ctap.ErrCommand`). The desktop Flatpak reaches keys through the broker of 27 and checks every
+  descriptor it receives (27 HB-3).
 - SK-3 (authenticator data): the client checks in every response it uses: `rpIdHash` equals SHA-256 of the account's
   RP ID (SK-1);
-  flags UP and UV are set (SK-5); for a registration AT is set and the attested credential id has 1…1023 bytes; the
+  flags UP and UV are set (SK-5; the only exceptions are the assertions without UV of 07 KS-14c 2 and KS-16, for
+  which UP set and UV clear are required);
+  for a registration AT is set and the attested credential id has 1…1023 bytes; the
   `hmac-secret` output is present when it was requested. A response that fails a check is discarded and the operation
   stops.
 - SK-4 (registration, `symbolon passkey add`): on an active, confirmed device (UC-2), for the account's pinned RP ID,
@@ -79,18 +126,53 @@ transports are not supported (OI-231).
      server's order (others are dropped), the server's exclusion list, `options = {rk: false}`, the extension
      `hmac-secret: true` and user verification (SK-5). Credentials are not discoverable: the server lists them at
      sign-in (SV-3), so they take no slot on the key;
-  3. replace the attestation by `none` (format `"none"`, empty statement, AAGUID set to zero) as a browser does for
-     `attestation: "none"`: the server does not judge authenticators and learns no model;
+  3. check the attestation locally (SK-4a), then replace it by `none` (format `"none"`, empty statement, AAGUID set
+     to zero) as a browser does for `attestation: "none"`: the server does not judge authenticators and learns no
+     model;
   4. PK-3: one `authenticatorGetAssertion` with `allowList = [new credential]` and `hmac-secret` with the salt of PK-2
      yields `prf_out`; an authenticator without `hmac-secret` is refused (a login-only credential gives a native
-     client nothing);
+     client nothing). The desktop app adds the second salt of 07 KS-13a in the same assertion (SK-8);
   5. `FinishWebAuthnRegistration` (the server verifies the attestation, its challenge and the origin of SK-1), then
      `add-authority` of kind passkey with `bind` (AB-1), `credential_id` and `synced` = the BE flag of the
      authenticator data. If the server reports another credential id than the key created, or the device cannot
      build the entry, the client calls `RevokeAuthority` for the chosen id, which removes the credential at the server
      again; an upload that fails later is retried like every pending entry (§18).
+- SK-4a (local attestation check, native clients): before step 3 of SK-4 and for every dedicated credential of 07
+  KS-9, the client checks the attestation the key returned, for itself only:
+  1. accepted is format `packed` with `x5c` (full attestation); every other format (`packed` without `x5c`, i.e.
+     self attestation, `fido-u2f`, `tpm`, `none`, unknown) is "origin not confirmed";
+  2. `sig` verifies over `authenticatorData ‖ clientDataHash` with the leaf certificate's key and the statement's
+     `alg`; the leaf is an X.509v3 end-entity certificate (basic constraints `CA: false`, subject OU
+     `Authenticator Attestation`); if it carries the extension `id-fido-gen-ce-aaguid` (1.3.6.1.4.1.45724.1.1.4),
+     its value equals the AAGUID of the authenticator data;
+  3. the chain from `x5c` ends in a root of the client's attestation root list for that AAGUID, every certificate is
+     valid at the current time, and the list marks neither the AAGUID nor the root as compromised. The list is
+     generated by a tool from the FIDO Metadata Service (MDS3) blob, whose signature the tool checks against the MDS
+     root, and committed to the repository as a reviewed diff (`internal/ctap/attestation`), so that builds stay
+     reproducible and offline; it ships with every release. A status report
+     `REVOKED`, `USER_KEY_REMOTE_COMPROMISE`, `USER_KEY_PHYSICAL_COMPROMISE` or `ATTESTATION_KEY_COMPROMISE` removes
+     the entry. Refreshing it between releases through TUF is OI-277.
+  4. robustness against hostile input: every parse or verification failure means "origin not confirmed", never a
+     crash or an aborted ceremony; at most 4 certificates of at most 4 KiB each; signature algorithms only ES256,
+     ES384, EdDSA and RS256 with at most 4096-bit keys; the root comes only from the list, never from `x5c`; a fuzz
+     target covers the statement parser. The client never requests enterprise attestation.
+  5. the status `USER_VERIFICATION_BYPASS` removes an entry from the list as well (it would defeat 07 KS-14c).
+  6. supply chain: the tool pins the MDS root certificate, refuses a blob past its `nextUpdate`, and the signed blob
+     (or its SHA-256) is committed next to the list; CI regenerates the list from it and fails on any difference,
+     so a hand-edited list cannot make an unknown key `"hardware"`.
+
+  A passing key is "origin confirmed" and the client shows the model name from the list. A failing key is shown as
+  "origin not confirmed (software authenticator or unknown model)": it becomes a passkey authority only after the
+  user confirms explicitly, between steps 3 and 5 of SK-4 (in §1.1 one confirmation per key covers its anchor and
+  its authority; a fake authenticator knows the `prf_out` it returns at registration), and it cannot make
+  a device `"hardware"` (07 KS-14c). Nothing of the attestation leaves the client: the server still receives `none`
+  (step 3). Limits: attestation shows the model, not that this physical key is genuine and unique; a compromised
+  attestation key of a vendor defeats it until the list marks it. It is not part of the confidentiality argument,
+  only of the user's choice and of `storage`.
 - SK-5 (user presence and verification): every ceremony that yields a signature or a PRF output runs with user
-  presence (a touch) and user verification. The client uses the authenticator's built-in verification when
+  presence (a touch) and user verification (exceptions: 07 KS-14c 2 and KS-16, which by design run without user
+  verification and whose outputs never derive an authority or a persistent key).
+  The client uses the authenticator's built-in verification when
   `authenticatorGetInfo` reports `uv: true` (option `uv` of the command), else a `pinUvAuthToken` obtained with the PIN
   (`clientPin: true`; subcommand `getPinUvAuthTokenUsingPinWithPermissions` with permission `mc` or `ga` and the RP ID
   when the authenticator reports `pinUvAuthToken: true`, else `getPinToken`), PIN/UV auth protocol 2 when offered,
@@ -101,7 +183,8 @@ transports are not supported (OI-231).
   at least 4 code points and at most 63 bytes (CTAP 2.1 §6.5.1). It leaves the client only as `pinHashEnc = encrypt(shared, LEFT(SHA-256(PIN), 16))` under a fresh ECDH
   key agreement with the authenticator (`getKeyAgreement` before every token); the client keeps only the 16-byte hash
   for the duration of one command (a registration needs two tokens, because a token loses its permissions after a
-  ceremony with user presence) and overwrites it afterwards. It is never stored, logged or sent to the server. The
+  ceremony with user presence) and overwrites it afterwards; the only longer retention is the one setup ceremony of 07
+  KS-14e. It is never stored, logged or sent to the server. The
   client shows the remaining retries (`getPINRetries`); after `PIN_INVALID` it asks again; `PIN_BLOCKED` and
   `PIN_AUTH_BLOCKED` stop with a message. The client never sets, changes or resets a PIN or the key.
 - SK-7 (sign-in and unlock on a new device, `symbolon unlock --key [--rp-id RPID]`): with an empty data directory and
@@ -125,8 +208,10 @@ transports are not supported (OI-231).
      device signed by the passkey authority (§2, AL-12). The CLI records `joined = "passkey"` (a security key is a PRF
      passkey); head confirmation follows (§3.1).
 - SK-8 (hmac-secret): the extension input is `{1: keyAgreement, 2: saltEnc, 3: saltAuth, 4: protocol}` with
-  `saltEnc = encrypt(shared, salt)` (one salt of 32 bytes, PK-2) and `saltAuth = authenticate(shared, saltEnc)`; the
-  output is `decrypt(shared, output)` and must be 32 bytes. The PIN/UV auth protocols (CTAP 2.1 §6.5.6, §6.5.7) are
+  `saltEnc = encrypt(shared, salt1 ‖ ?salt2)` (one salt of 32 bytes, PK-2, or two, 07 KS-13a) and
+  `saltAuth = authenticate(shared, saltEnc)`; the output is `decrypt(shared, output)` and must be 32 bytes for one
+  salt and 64 bytes (`output1 ‖ output2`) for two; any other length stops the ceremony (`ctap.ErrResponse`).
+  The PIN/UV auth protocols (CTAP 2.1 §6.5.6, §6.5.7) are
   implemented in `core/crypto` (`ctap.go`): protocol 1 with `shared = SHA-256(Z)`, AES-256-CBC with a zero IV and a
   16-byte HMAC-SHA-256 tag; protocol 2 with `shared = HKDF(Z, 32 zero bytes, "CTAP2 HMAC key", 32) ‖ HKDF(Z, 32 zero
   bytes, "CTAP2 AES key", 32)`, AES-256-CBC with a random IV prepended and the full 32-byte tag. Test vectors:

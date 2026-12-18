@@ -110,7 +110,7 @@ func hidrawMajor(path string) (uint32, error) {
 		f := strings.Fields(line)
 		if len(f) == 2 && f[1] == "hidraw" {
 			n, err := strconv.ParseUint(f[0], 10, 32)
-			return uint32(n), err //nolint:gosec // G115: at most 32 bits
+			return uint32(n), err
 		}
 	}
 	return 0, errNoHidraw
@@ -167,7 +167,7 @@ func (c checker) fromFD(fd int) (ctap.Conn, error) {
 		_ = unix.Close(fd)
 		return nil, refused("O_NONBLOCK failed")
 	}
-	f := os.NewFile(uintptr(fd), "hidraw") //nolint:gosec // G115: a valid descriptor
+	f := os.NewFile(uintptr(fd), "hidraw")
 	return &hidraw{r: f, w: f}, nil
 }
 
@@ -179,7 +179,7 @@ func (c checker) checkFile(f *os.File) error {
 		return refused("no descriptor")
 	}
 	var cerr error
-	if err := raw.Control(func(fd uintptr) { cerr = c.check(int(fd)) }); err != nil { //nolint:gosec // G115
+	if err := raw.Control(func(fd uintptr) { cerr = c.check(int(fd)) }); err != nil {
 		return refused("no descriptor")
 	}
 	return cerr

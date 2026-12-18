@@ -170,12 +170,12 @@ func TestFromFD(t *testing.T) {
 	if err := unix.Pipe2(p[:], unix.O_CLOEXEC); err != nil {
 		t.Fatal(err)
 	}
-	defer unix.Close(p[1])
+	defer func() { _ = unix.Close(p[1]) }()
 	conn, err := c.fromFD(p[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	flags, err := unix.FcntlInt(uintptr(p[0]), unix.F_GETFL, 0)
 	if err != nil || flags&unix.O_NONBLOCK == 0 {
 		t.Fatalf("flags %x %v", flags, err)
@@ -189,7 +189,7 @@ func TestFromFD(t *testing.T) {
 	if err := unix.Pipe2(p[:], unix.O_CLOEXEC); err != nil {
 		t.Fatal(err)
 	}
-	defer unix.Close(p[1])
+	defer func() { _ = unix.Close(p[1]) }()
 	bad := good()
 	bad.busType = 5
 	c.dev = bad
@@ -217,7 +217,7 @@ func TestCheckFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if err := c.checkFile(f); err != nil {
 		t.Fatalf("accepted: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestKernelQueries(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	fd := int(f.Fd())
 	mode, _, err := kernel{}.stat(fd)
 	if err != nil || mode&unix.S_IFMT != unix.S_IFCHR {

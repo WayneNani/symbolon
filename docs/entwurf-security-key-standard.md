@@ -1,6 +1,7 @@
 # Entwurf: Security-Key als Standard in der Desktop-App
 
-Stand: Entwurf 2 vom 2026-12-18, **nicht normativ**. Es gilt weiterhin `spec/`. Entwurf 1 wurde unabhängig
+Stand: Entwurf 2 vom 2026-12-18 mit den Ergebnissen der Prüfung am System (Abschnitt 8),
+**nicht normativ**. Es gilt weiterhin `spec/`. Entwurf 1 wurde unabhängig
 geprüft; Abschnitt 8 nennt alle Befunde mit Entscheidung, die Abschnitte 2–6 sind schon angepasst. Abschnitt 9
 sammelt die Änderungen an der Spezifikation. Betrifft OI-233 und OI-72; berührt OI-231 und OI-86.
 
@@ -74,9 +75,11 @@ Passkeys auf Android (OI-86).
   - `fstat`: ein Zeichengerät, dessen Major-Nummer in `/proc/devices` als `hidraw` geführt ist;
   - `HIDIOCGRDESC`: die FIDO-Usage aus HB-2;
   - `HIDIOCGRAWINFO`: Bus USB;
-  - `/sys/dev/char/<major>:<minor>` liegt nicht unter `/devices/virtual/` (sofern `/sys/dev` im Flatpak sichtbar
-    ist; zu prüfen, sonst nur die ersten drei Punkte);
-  - `O_NONBLOCK` gesetzt, damit Zeitlimit und `CTAPHID_CANCEL` greifen (SK-2).
+  - `/sys/dev/char/<major>:<minor>` liegt nicht unter `/devices/virtual/` (im Flatpak sichtbar,
+    geprüft);
+  - `O_NONBLOCK` setzt die App selbst (`fcntl`): Ein über D-Bus empfangener Deskriptor kommt blockierend an
+    (geprüft), auch wenn der Vermittler ihn nicht blockierend geöffnet hat; sonst greifen Zeitlimit und
+    `CTAPHID_CANCEL` nicht (SK-2).
   
   Wer den Busnamen unrechtmäßig belegt, kann damit nur echte USB-FIDO-Geräte übergeben, die der Benutzer ohnehin
   öffnen darf. Gegen ein programmierbares USB-Gerät, das sich als Key ausgibt, hilft das nicht; dafür ist HB-9 da.
@@ -124,7 +127,8 @@ derselben Signatur, und wird mit `flatpak update` aktualisiert.
 - Damit läuft **kein** Code ohne Sandbox. Die App mit Netz und Webview hat weiterhin kein Gerät.
 - Der Vermittler kann den Aufrufer nicht prüfen, weil er dessen PID-Namensraum nicht sieht. Es gilt die
   Bus-Richtlinie von Flatpak:
-  - Die App darf Namen unter ihrer eigenen ID ansprechen (zu prüfen).
+  - Die App darf Namen unter ihrer eigenen ID ohne `--talk-name` ansprechen (geprüft). Sie darf solche Namen auch
+    selbst belegen; das betrifft nur sie selbst.
   - Ein fremdes Flatpak braucht ein sichtbares `--talk-name=space.symbolon.Desktop.Hid`. Das ist nicht mehr, als
     es mit `--device=all` ohnehin verlangen könnte.
   - Prozesse ohne Sandbox kommen an hidraw ohnehin selbst heran.
@@ -137,10 +141,12 @@ derselben Signatur, und wird mit `flatpak update` aktualisiert.
   2. `/proc/<pid>` öffnen, danach prüfen, dass der pidfd noch lebt;
   3. `.flatpak-info` mit `openat(…, O_NOFOLLOW)` lesen;
   4. nur App-ID `space.symbolon.Desktop` und dieselbe UID zulassen.
-- Ohne `ProcessFD` lehnt **der Vermittler** ab. dbus-broker liefert ihn (auf Fedora 45 geprüft); beim klassischen
-  `dbus-daemon` ist das zu prüfen.
+- Ohne `ProcessFD` lehnt **der Vermittler** ab. dbus-broker und der klassische `dbus-daemon` 1.16.6
+  liefern ihn (geprüft).
 - Die geprüfte PID gehört dem `xdg-dbus-proxy` der App. Die Prüfung stützt sich darauf, dass Flatpak den Proxy mit
-  der `.flatpak-info` der App startet; ein Test sichert das ab.
+  der `.flatpak-info` der App startet; vom Host aus geprüft (`name=space.symbolon.Desktop`), ein Test
+  sichert das ab. Aus einem Container mit eigenem User-Namensraum (etwa distrobox) ist die Datei nicht lesbar
+  (`EACCES`): Der Vermittler muss direkt auf dem Host laufen.
 - Ein Prozess ohne Sandbox kann mit User-Namespaces eine falsche `.flatpak-info` vorzeigen. Das bringt ihm nichts,
   weil er hidraw ohnehin öffnet; in 06 steht es als „nicht verhindert, ohne Gewinn“.
 - **Updates:** UP-13 braucht einen eigenen Pfad und einen Versions-Handshake, sonst läuft bei reinen
@@ -203,11 +209,14 @@ SK-1 ein, wird es ein weiterer Opener, und der Vermittler entfällt. Dafür komm
   - Den letzten Key entfernen geht nur zusammen mit dem Gerät.
 - **KS-14c (`storage = "hardware"`, nach H2 und M2):** Ein Gerät mit Speicher `security-key` registriert
   `"hardware"` nur, wenn **jeder** eingetragene Key bei der Einrichtung alle drei Prüfungen bestand:
-  1. `authenticatorGetInfo` nennt `FIDO_2_1` oder neuer, `clientPin` ist gesetzt (oder `uv` eingebaut) und
-     `hmac-secret` ist vorhanden.
-  2. **Empirisch:** eine Zusicherung mit `salt2` **ohne** UV (nur Berührung) liefert eine **andere** Ausgabe als mit
-     UV. Damit ist geklärt, dass der Key die PIN auch für `hmac-secret` erzwingt, unabhängig davon, wie die
-     Spezifikation von CTAP 2.0 das regelt (ungeklärt). Die Ausgabe ohne UV wird sofort verworfen.
+  1. `authenticatorGetInfo` nennt `FIDO_2_0` oder neuer, `clientPin` ist gesetzt (oder `uv` eingebaut) und
+     `hmac-secret` ist vorhanden. Eine Mindestversion `FIDO_2_1` wird **nicht** verlangt: Ein älterer YubiKey 5, der
+     nur `FIDO_2_0` und `FIDO_2_1_PRE` meldet, besteht Punkt 2 (Messung vom 2026-12-18, Abschnitt 8). Die Version
+     sagt also weniger als die Messung.
+  2. **Empirisch, entscheidend:** eine Zusicherung mit `salt2` **ohne** UV (nur Berührung) liefert eine **andere**
+     Ausgabe als mit UV, und zwei Zusicherungen mit UV liefern dieselbe. Damit ist geklärt, dass der Key die PIN auch
+     für `hmac-secret` erzwingt, unabhängig davon, was er als Version meldet. Die Ausgabe ohne UV wird sofort
+     verworfen (außer für L9 (b), dort nur im Speicher).
   3. **Attestierung lokal geprüft** (HB-9), vor dem Wechsel auf `none`:
      - Die Kette führt zu einer Wurzel aus einer mitgelieferten, über TUF aktualisierten Liste, etwa aus dem
        FIDO-MDS-Blob.
@@ -348,15 +357,20 @@ Unabhängiges Review vom 2026-12-18 (nur gelesen, Spec und Code). Jeder Befund h
 - Getrennte Labels, also kein protokollübergreifender Angriff und keine Korrelation.
 - KS-9 bleibt erhalten; TPM und App-PIN sind ehrlich bewertet.
 
-**Noch zu prüfen, bevor die Spezifikation geschrieben wird** (am System, nicht aus Doku):
+**Prüfung am System (2026-12-18).** Umgebung: Fedora 45 Silverblue, Flatpak `space.symbolon.Desktop` auf
+`org.gnome.Platform` 50, mit Wegwerf-Programmen (nicht im Repo).
 
-1. Ob die App ohne `--talk-name` Namen unter ihrer eigenen ID ansprechen darf (Variante A).
-2. Ob `xdg-dbus-proxy` Deskriptoren durchreicht.
-3. Ob `/proc/devices` und `/sys/dev/char` im Flatpak sichtbar sind.
-4. `ProcessFD` beim klassischen `dbus-daemon` (Variante B).
-5. Die Bus-Art und der sysfs-Pfad bei einem Key, der über einen USB-Hub oder ein Dock steckt.
-6. Das Verhalten von `hmac-secret` ohne UV bei älteren (CTAP 2.0 bzw. 2.1-Vorstufe) und aktuellen YubiKeys.
-7. Ob Flathub ein zweites Flatpak mit `--device=all` und ohne Netz für diesen Zweck annimmt.
+| Nr. | Frage | Ergebnis |
+|---|---|---|
+| 1 | Erreicht die App Namen unter ihrer eigenen ID ohne `--talk-name` (Variante A)? | **Ja.** Sie erreicht `space.symbolon.Desktop.Hid` direkt und darf Unter-Namen auch selbst belegen. Einen fremden, nicht freigegebenen Namen sieht sie als `ServiceUnknown`. |
+| 2 | Reicht `xdg-dbus-proxy` Deskriptoren durch? | **Ja.** Der Deskriptor kommt aber **blockierend** an (HB-3: `O_NONBLOCK` in der App). |
+| 3 | Sind `/proc/devices` und `/sys/dev/char` im Flatpak sichtbar? | **Ja.** `241 hidraw` ist sichtbar, und `/sys/dev/char/241:3` zeigt auf den USB-Pfad des Keys. `HIDIOCGRAWINFO` meldet Bus 3 (USB), `HIDIOCGRDESC` die FIDO-Usage. `/dev/null` landet unter `/devices/virtual/` und scheitert an den HID-Abfragen; HB-3 lehnt es also ab. Direktes Öffnen von `/dev/hidraw*` scheitert wie erwartet (`ENOENT`). |
+| 4 | Liefert der Bus `ProcessFD` (Variante B)? | **Ja**, dbus-broker und der klassische `dbus-daemon` 1.16.6. Die PID ist die von `xdg-dbus-proxy`, dessen `.flatpak-info` vom Host lesbar ist (`name=space.symbolon.Desktop`); aus einem Container mit eigenem User-Namensraum nicht (`EACCES`). |
+| 5 | Wie sieht der sysfs-Pfad aus? | Direkt am Port: `…/usb1/1-1/1-1:1.1/0003:1050:0407…`. Ein Hub fügt nur Ebenen hinzu (`1-1.2`) und bleibt USB. **Mit Dock nicht getestet.** |
+| 6 | Wie verhält sich `hmac-secret` ohne UV? | Gemessen an zwei YubiKey 5, einem mit `FIDO_2_0`, `FIDO_2_1_PRE`, `FIDO_2_1` (Protokolle 2, 1) und einem älteren mit nur `FIDO_2_0`, `FIDO_2_1_PRE` (Protokoll 1). Bei **beiden** ist die Ausgabe mit UV zweimal gleich und ohne UV verschieden; die Flags ohne UV sind `UP=1 UV=0`. Deshalb verlangt KS-14c keine Mindestversion mehr, die Messung entscheidet. Andere Hersteller sind nicht gemessen; genau dafür gibt es die Messung bei jeder Einrichtung. |
+| 7 | Nimmt Flathub ein zweites Flatpak mit `--device=all` an? | **Nicht ausgeschlossen.** Breite Rechte müssen im Review begründet werden, die App wird als „potentiell unsicher“ markiert, und die Annahme liegt im Ermessen der Prüfer. Ein Hilfs-Flatpak ohne Netz und ohne Dateien ist gut begründbar. Für eigene Bundles und ein eigenes Remote spielt es keine Rolle. |
+
+Offen bleibt nur Nr. 5 mit Dock und Nr. 6 für andere Hersteller (Nitrokey, Token2, Feitian, SoloKeys).
 
 ## 9. Änderungen an der Spezifikation (Vorschlag)
 

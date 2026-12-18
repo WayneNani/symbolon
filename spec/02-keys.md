@@ -182,9 +182,18 @@ no key material.
   `Wrap(KEK_dev, "authority", {authority}, seed)` locally (review LOW "device key": the signing and KEM private keys
   are random; "hardware-bound" applies to `KEK_dev`).
 - DV-2: `storage = "hardware"` when `KEK_dev` comes from Secure Enclave, StrongBox/Keystore with user authentication,
-  or a TPM; `"software"` when it comes from an OS keyring protected only by the login session. The UI shows software
-  devices as weaker; an org policy MAY forbid them (phase 3).
-- DV-3: unlocking requires user presence (biometrics, device PIN or OS login) at the key store.
+  a TPM, or FIDO2 security keys that hold the platform secret alone (07 KS-14) and each passed the checks of 07
+  KS-14c (user verification enforced for `hmac-secret`, attestation checked locally); `"software"` when it comes
+  from an OS keyring protected only by the login session, a file, or a security key that did not pass those checks.
+  The UI shows software devices as weaker; an org policy MAY forbid them (phase 3).
+- DV-3: unlocking requires user presence (biometrics, device PIN or OS login) at the key store. On the desktop
+  app with security keys, an unlock after an idle lock within a login session may take a touch of the key alone
+  (07 KS-16): a presence check that holds until the system's own screen lock, which ends it.
+- DV-4 (never overstate): `storage` is recorded once, in the device's `add-authority` entry (or the genesis), and
+  cannot change. A device MAY understate it (a `"software"` device that later holds its platform secret in hardware
+  only stays `"software"`) and MUST NOT overstate it: a `"hardware"` device never adds a way to its platform secret
+  that would not qualify for `"hardware"` itself (07 KS-14d). A device that wants to change its class is set up
+  again as a new device.
 
 ## 7. Device and machine KEK
 
@@ -252,6 +261,7 @@ Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
 | `wrap/ik` | TK_epoch | `{vault, item, rev, epoch, ik_kid}` | IK | in the item blob |
 | `wrap/att` | IK | `{vault, item, attachment}` | K_att | in the item plaintext (`AttachmentRef.key`) |
 | `wrap/platform-secret` | `K_unlock` (07 KS-9) | `{authority, credential: H(credential_id)}` | `platform_secret` (32 B) | device only (desktop record) |
+| `wrap/platform-secret-session` | `K_touch` (07 KS-16) | `{authority, credential: H(credential_id), session: id}` | `platform_secret` (32 B) | app memory only, never stored |
 | `wrap/request-sk` | AK_e | `{account, ak_epoch: e, request}` | `CBOR{v: 1, sk: bytes(32), vault: id, terms: bytes, form: bytes}` (18 §5) | server (`RequestLinkService`) |
 | `authority-name` | AK_e | `{account, authority, epoch: e}` | NFC name | account log |
 | `credential-name` | AK_e | `{account, credential: H(credential_id), epoch: e}` | NFC name | account log |
@@ -333,8 +343,8 @@ the account, not of the server: clients pin it and compare the server with it; t
   certificate in `assetlinks.json`; iOS and macOS, not built yet: an own build with the associated domain). The CLI
   and the desktop app on Linux use FIDO2 security keys over CTAP2 (`hmac-secret`, PK-2, 05 §2.1) or pairing; there is
   no browser hand-off. Native CTAP2 clients send the client data with the origin `https://<RP ID>` (05 SK-1). The
-  desktop app's security-key unlock (07 KS-9) creates its credential for the account's RP ID and keeps that RP ID in
-  its record.
+  desktop app's security-key wraps (07 KS-9) use credentials of the account's RP ID and keep that RP ID in the
+  record.
 - Consequence (00, known limits): whoever controls the RP ID's domain could host a page that asks a user's
   authenticator for PRF outputs (and thus the passkey authority and the vault keys) if the user approves the passkey
   prompt there. With the default `symbolon.space` that is not the server operator (the H5 property). With an own RP ID

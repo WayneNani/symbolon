@@ -23,6 +23,9 @@ func local(t *testing.T, key *ctaptest.Authenticator, p *prompt, salt []byte) (*
 		t.Fatal(err)
 	}
 	id := r.CredentialID
+	if a := r.Attestation; a.Fmt != "packed" || len(a.Statement) == 0 || len(a.AuthData) < 37 || len(a.ClientDataHash) != 32 {
+		t.Fatalf("attestation %+v", a)
+	}
 	if !bytes.Equal(r.AAGUID, bytes.Repeat([]byte{0xaa}, 16)) {
 		t.Fatalf("aaguid %x", r.AAGUID)
 	}

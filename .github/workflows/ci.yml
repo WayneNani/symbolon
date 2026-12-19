@@ -656,3 +656,6 @@ jobs:
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: Workflow security (zizmor)
         run: pipx run zizmor==1.32.0 --format plain .github/workflows
+      # spec/05 SK-4a 6: the attestation root list is exactly what the signed vendor sources generate.
+      - name: Attestation root list
+        run: scripts/attestation-roots.sh --check

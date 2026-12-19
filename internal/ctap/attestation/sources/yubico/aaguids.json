@@ -1,0 +1,322 @@
+{
+ "source": {
+  "url": "https://developers.yubico.com/FIDO/yubico-metadata.json",
+  "sha256": "64712cfebde787ec91a162adcceaa2302905c873fff8c434e9f3ad3e65dc3526",
+  "version": 21
+ },
+ "roots": [
+  "0fa1386f80eb8713263ae5c1d84deb455bdf08aea50ab05503cefee82b092d42",
+  "35f1a54b353bfb711e6d42adbeb76c0e9dead095018e6a94783ba2192fd6faad",
+  "62760c6a6ef91679f454c8902b80fd009825b3f25da90f1fbace2ec6586cd5a8"
+ ],
+ "models": [
+  {
+   "aaguid": "02a65471e992412b904fb34d4f11ed7e",
+   "model": "Security Key NFC by Yubico"
+  },
+  {
+   "aaguid": "149a20218ef6413396b881f8d5b7f1f5",
+   "model": "Security Key NFC by Yubico"
+  },
+  {
+   "aaguid": "6d44ba9bf6ec2e49b9300c8fe920cb73",
+   "model": "Security Key NFC by Yubico"
+  },
+  {
+   "aaguid": "a4e9fc6d4cbe4758b8ba37598bb5bbaa",
+   "model": "Security Key NFC by Yubico"
+  },
+  {
+   "aaguid": "b7d3f68e88a6471e9ecf2df26d041ede",
+   "model": "Security Key NFC by Yubico"
+  },
+  {
+   "aaguid": "e77e3c6405e3428b88240cbeb04b829d",
+   "model": "Security Key NFC by Yubico"
+  },
+  {
+   "aaguid": "0bb43545fd2c418587ddfeb0b2916ace",
+   "model": "Security Key NFC by Yubico - Enterprise Edition"
+  },
+  {
+   "aaguid": "47ab2fb466ac41849ae186be814012d5",
+   "model": "Security Key NFC by Yubico - Enterprise Edition"
+  },
+  {
+   "aaguid": "68cda17da1514fe5bf946148c3312c70",
+   "model": "Security Key NFC by Yubico - Enterprise Edition"
+  },
+  {
+   "aaguid": "ed042a3a4b224455bb69a267b652ae7e",
+   "model": "Security Key NFC by Yubico - Enterprise Edition"
+  },
+  {
+   "aaguid": "72c6b72d85124c6683599d3d10d9222f",
+   "model": "Security Key NFC by Yubico - Enterprise Edition (enterprise profile)"
+  },
+  {
+   "aaguid": "9ff4cc6561544fffba099e2af7882ad2",
+   "model": "Security Key NFC by Yubico - Enterprise Edition (enterprise profile)"
+  },
+  {
+   "aaguid": "c35034f5d5164508a2df1a6f535a3d4e",
+   "model": "Security Key NFC by Yubico - Enterprise Edition (enterprise profile)"
+  },
+  {
+   "aaguid": "b92c3f9ac0144056887f140a2501163b",
+   "model": "Security Key by Yubico"
+  },
+  {
+   "aaguid": "f8a011f38c0a4d15800617111f9edc7d",
+   "model": "Security Key by Yubico"
+  },
+  {
+   "aaguid": "57f7de54c8074eabb1c61c9be7984e92",
+   "model": "YubiKey 5 FIPS series"
+  },
+  {
+   "aaguid": "73bb0cd4e50249b89c6fb59445bf720b",
+   "model": "YubiKey 5 FIPS series"
+  },
+  {
+   "aaguid": "d2fbd093ee62488d9dad1e36389f8826",
+   "model": "YubiKey 5 FIPS series"
+  },
+  {
+   "aaguid": "f93fc44f2a6c4f9ab747734673963188",
+   "model": "YubiKey 5 FIPS series"
+  },
+  {
+   "aaguid": "8202caa97e50498f86e0bb89ac8f082e",
+   "model": "YubiKey 5 FIPS series (enterprise profile)"
+  },
+  {
+   "aaguid": "905b4cb4ed6f4da992fc45e0d4e9b5c7",
+   "model": "YubiKey 5 FIPS series (enterprise profile)"
+  },
+  {
+   "aaguid": "f0c3cb73f7fd4a10b4441311c4bc53a9",
+   "model": "YubiKey 5 FIPS series (enterprise profile)"
+  },
+  {
+   "aaguid": "fa2b99dc9e3942578f924a30d23c4118",
+   "model": "YubiKey 5 NFC"
+  },
+  {
+   "aaguid": "19083c3d83834b18bc038f1c9ab2fd1b",
+   "model": "YubiKey 5 Series"
+  },
+  {
+   "aaguid": "b252a5d78b634f4aa9da02e649d3caaf",
+   "model": "YubiKey 5 Series"
+  },
+  {
+   "aaguid": "cb69481e8ff7403993ec0a2729a154a8",
+   "model": "YubiKey 5 Series"
+  },
+  {
+   "aaguid": "ee882879721c491397753dfcce97072a",
+   "model": "YubiKey 5 Series"
+  },
+  {
+   "aaguid": "ff4dac45ede84ec2acedcf66103f4335",
+   "model": "YubiKey 5 Series"
+  },
+  {
+   "aaguid": "20ac7a17c814483393fe539f0d5e3389",
+   "model": "YubiKey 5 Series (enterprise profile)"
+  },
+  {
+   "aaguid": "4599062e69264fe795669e8fb1aedaa0",
+   "model": "YubiKey 5 Series (enterprise profile)"
+  },
+  {
+   "aaguid": "4b3795a9b4fd4ba9a71ccf5f74a14714",
+   "model": "YubiKey 5 Series (enterprise profile)"
+  },
+  {
+   "aaguid": "2fc0579f811347eab116bb5a8db9202a",
+   "model": "YubiKey 5/5C NFC"
+  },
+  {
+   "aaguid": "74bedb803cfb40219fcbb58ddabab455",
+   "model": "YubiKey 5/5C NFC"
+  },
+  {
+   "aaguid": "a25342c03cdc44148e46f4807fca511c",
+   "model": "YubiKey 5/5C NFC"
+  },
+  {
+   "aaguid": "d7781e5de35346aaafe23ca49f13332a",
+   "model": "YubiKey 5/5C NFC"
+  },
+  {
+   "aaguid": "1ac71f64468d4fe0bef10e5f2f551f18",
+   "model": "YubiKey 5/5C NFC (enterprise profile)"
+  },
+  {
+   "aaguid": "3f0012ac87e44af9aef1b88122934c67",
+   "model": "YubiKey 5/5C NFC (enterprise profile)"
+  },
+  {
+   "aaguid": "6ab56fad881f4a43acb20be065924522",
+   "model": "YubiKey 5/5C NFC (enterprise profile)"
+  },
+  {
+   "aaguid": "662ef48a95e24aaaa6c15b9c40375824",
+   "model": "YubiKey 5/5C NFC - Enhanced PIN"
+  },
+  {
+   "aaguid": "b2c1a50bdad84dc7ba4d0ce9597904bc",
+   "model": "YubiKey 5/5C NFC - Enhanced PIN (enterprise profile)"
+  },
+  {
+   "aaguid": "c1f9a0bc1dd2404ab27f8e29047a43fd",
+   "model": "YubiKey 5/5C NFC FIPS"
+  },
+  {
+   "aaguid": "ce6bf97f9f694ba7903297adc6ca5cf1",
+   "model": "YubiKey 5/5C NFC FIPS"
+  },
+  {
+   "aaguid": "f554775bd63e4030bd8f04ec9cbaf416",
+   "model": "YubiKey 5/5C NFC FIPS"
+  },
+  {
+   "aaguid": "fcc0118fcd45435b8da19782b2da0715",
+   "model": "YubiKey 5/5C NFC FIPS"
+  },
+  {
+   "aaguid": "79f3c8ba9e35484b8f4753a5a0f5c630",
+   "model": "YubiKey 5/5C NFC FIPS (enterprise profile)"
+  },
+  {
+   "aaguid": "801c792c4ce742af8134a6134e3b1e58",
+   "model": "YubiKey 5/5C NFC FIPS (enterprise profile)"
+  },
+  {
+   "aaguid": "86f61baec4b54d898acf5e181cb24143",
+   "model": "YubiKey 5/5C NFC FIPS (enterprise profile)"
+  },
+  {
+   "aaguid": "246731496c8642e798d9433fb5b73296",
+   "model": "YubiKey 5Ci"
+  },
+  {
+   "aaguid": "a02167b9ae714ac79a0706432ebb6f1c",
+   "model": "YubiKey 5Ci"
+  },
+  {
+   "aaguid": "c5ef55ffad9a4b9fb580adebafe026d0",
+   "model": "YubiKey 5Ci"
+  },
+  {
+   "aaguid": "e2ec531bd30d45c2980f096ca6682b4f",
+   "model": "YubiKey 5Ci"
+  },
+  {
+   "aaguid": "3b24bf491d454484a91713175df0867b",
+   "model": "YubiKey 5Ci (enterprise profile)"
+  },
+  {
+   "aaguid": "93803136ce9545b8841d41d6ed9e8990",
+   "model": "YubiKey 5Ci (enterprise profile)"
+  },
+  {
+   "aaguid": "b90e7dc1316e4feea25a56a666a670fe",
+   "model": "YubiKey 5Ci (enterprise profile)"
+  },
+  {
+   "aaguid": "4ebb575220334f15ac3ca44bee827726",
+   "model": "YubiKey 5Ci FIPS"
+  },
+  {
+   "aaguid": "7b96457de3cd432b9cebc9fdd7ef7432",
+   "model": "YubiKey 5Ci FIPS"
+  },
+  {
+   "aaguid": "8520342148f943559bc88a53846e5083",
+   "model": "YubiKey 5Ci FIPS"
+  },
+  {
+   "aaguid": "9e66c661e428452aa8fb51f7ed088acf",
+   "model": "YubiKey 5Ci FIPS"
+  },
+  {
+   "aaguid": "3a662962c6d44023bebb98ae92e78e20",
+   "model": "YubiKey 5Ci FIPS (enterprise profile)"
+  },
+  {
+   "aaguid": "3f6eb4f7b13e4503afa6f442b3f881ba",
+   "model": "YubiKey 5Ci FIPS (enterprise profile)"
+  },
+  {
+   "aaguid": "fbdeb70b6a6743b48146df2646d6fd91",
+   "model": "YubiKey 5Ci FIPS (enterprise profile)"
+  },
+  {
+   "aaguid": "238765ef0ca84e21a9a52ce2b18a06c5",
+   "model": "YubiKey Bio - FIDO Edition"
+  },
+  {
+   "aaguid": "7409272d1ff94e109fc9ac0019c124fd",
+   "model": "YubiKey Bio - FIDO Edition"
+  },
+  {
+   "aaguid": "d8522d9f575b486688a9ba99fa02f35b",
+   "model": "YubiKey Bio - FIDO Edition"
+  },
+  {
+   "aaguid": "dd86a2da86a04cbeb4624bd31f57bc6f",
+   "model": "YubiKey Bio - FIDO Edition"
+  },
+  {
+   "aaguid": "83c47309aabb410884708be838b573cb",
+   "model": "YubiKey Bio - FIDO Edition (enterprise profile)"
+  },
+  {
+   "aaguid": "8c39ee867f9a4a959ba3f6b097e5c2ee",
+   "model": "YubiKey Bio - FIDO Edition (enterprise profile)"
+  },
+  {
+   "aaguid": "ad08c78a4e4149b986a2ac15b06899e2",
+   "model": "YubiKey Bio - FIDO Edition (enterprise profile)"
+  },
+  {
+   "aaguid": "cf89adc8653a450aa7f29eb674008e0d",
+   "model": "YubiKey Bio - FIDO Edition (enterprise profile)"
+  },
+  {
+   "aaguid": "0e2dc7b24e624f8ca2164c52c7b99c11",
+   "model": "YubiKey Bio - Multi-protocol Edition"
+  },
+  {
+   "aaguid": "347449134f574e6ea527e9ec3c4b94e6",
+   "model": "YubiKey Bio - Multi-protocol Edition"
+  },
+  {
+   "aaguid": "7d1351a6e0974852b8bfc9ac5c9ce4a3",
+   "model": "YubiKey Bio - Multi-protocol Edition"
+  },
+  {
+   "aaguid": "90636e1fef8243bfbdcf5255f139d12f",
+   "model": "YubiKey Bio - Multi-protocol Edition"
+  },
+  {
+   "aaguid": "68167692ff5a4ac89fd70be292a1af68",
+   "model": "YubiKey Bio - Multi-protocol Edition (enterprise profile)"
+  },
+  {
+   "aaguid": "6ec5cff2a0f94169945bf33b563f7b99",
+   "model": "YubiKey Bio - Multi-protocol Edition (enterprise profile)"
+  },
+  {
+   "aaguid": "97e6a830c952474095fc7c78dc97ce47",
+   "model": "YubiKey Bio - Multi-protocol Edition (enterprise profile)"
+  },
+  {
+   "aaguid": "f521e8a9582c44eab7e3701049df3956",
+   "model": "YubiKey Bio - Multi-protocol Edition (enterprise profile)"
+  }
+ ]
+}

@@ -276,6 +276,17 @@ type Registration struct {
 	// AAGUID is the authenticator's model id from the attested credential data (16 bytes; zero for keys that hide
 	// it). It is kept only in the device record (07 KS-9 check); the Response carries a zero AAGUID (SK-4 step 3).
 	AAGUID []byte
+	// Attestation is what the key attested, for the local check of SK-4a only; it never leaves the client.
+	Attestation Attestation
+}
+
+// Attestation is the raw attestation of a registration (05 SK-4a): the statement's format, its CBOR, the
+// authenticator data and the client data hash it signs.
+type Attestation struct {
+	Fmt            string
+	Statement      []byte
+	AuthData       []byte
+	ClientDataHash []byte
 }
 
 // Register creates a non-discoverable credential with hmac-secret and user verification over the server's options
@@ -324,6 +335,8 @@ func (s *Session) Register(ctx context.Context, o *CreationOptions) (*Registrati
 	att := noneAttestation(d.anonymised())
 	return &Registration{CredentialID: d.credentialID, BackupEligible: d.flags&FlagBE != 0,
 		AAGUID: bytes.Clone(d.aaguid),
+		Attestation: Attestation{Fmt: resp.Fmt, Statement: bytes.Clone(resp.AttStmt), AuthData: bytes.Clone(resp.AuthData),
+			ClientDataHash: cdh},
 		Response: credentialResponse(d.credentialID, attestationResponseJSON{ClientDataJSON: b64(cd),
 			AttestationObject: b64(att), Transports: []string{"usb"}})}, nil
 }

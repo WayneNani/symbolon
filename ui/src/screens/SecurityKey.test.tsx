@@ -164,7 +164,7 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     expect(card().getByRole('button', { name: 'Berühre den Schlüssel viermal, jedes Mal, wenn er blinkt …' })).toBeTruthy();
     gate.resolve();
     expect(await card().findByText('Schlüssel 1')).toBeTruthy();
-    expect(card().getByText('Modell cb69481e')).toBeTruthy();
+    expect(card().getByText('YubiKey 5 Series · Herkunft bestätigt')).toBeTruthy();
     // With the key store's copy a lost key costs nothing: only a quiet tip, no warning.
     expect(card().queryByText(SINGLE)).toBeNull();
     expect(card().getByText(SECOND_TIP)).toBeTruthy();
@@ -187,7 +187,10 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
   it('lists two keys and removes one', async () => {
     const { user, key } = await openSettings({ keys: 2 });
     const items = await waitFor(() => keyList().getAllByRole('listitem'));
-    expect(items.map((item) => item.textContent)).toEqual(['Schlüssel 1Modell cb69481eEntfernen', 'Schlüssel 2Entfernen']);
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Schlüssel 1YubiKey 5 Series · Herkunft bestätigtEntfernen',
+      'Schlüssel 2Herkunft nicht bestätigtEntfernen',
+    ]);
     expect(card().queryByText(SINGLE)).toBeNull();
     expect(card().queryByText(SECOND_TIP)).toBeNull();
     const [first] = (await key.getSecurityKey()).keys;

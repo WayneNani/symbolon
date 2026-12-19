@@ -18,6 +18,7 @@ import (
 	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
+	"github.com/WayneNani/symbolon/internal/ctap/attestation"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -69,9 +70,9 @@ const (
 	aaguidSize    = 16
 )
 
-// keyCheck is the result of 07 KS-14c for a key at enrolment: Passed only if all three checks passed. The local
-// attestation check of 05 SK-4a is not implemented yet, so Passed is false for every key (the device stays
-// "software", which every desktop device is today, KS-4).
+// keyCheck is the result of 07 KS-14c for a key at enrolment: Passed only if all three checks passed (3 is the local
+// attestation check of 05 SK-4a against Config.Attestation). A desktop device stays "software" today either way
+// (KS-4).
 type keyCheck struct {
 	Passed bool   `cbor:"passed"`
 	AAGUID []byte `cbor:"aaguid"`
@@ -195,6 +196,9 @@ type SecurityKeyView struct {
 	AAGUID string `json:"aaguid"`
 	// Authority: the key is a passkey authority of the account as well (KS-13).
 	Authority bool `json:"authority"`
+	// Model is the model name of a key whose attestation was confirmed at enrolment (05 SK-4a), else ""; known only
+	// while unlocked.
+	Model string `json:"model"`
 	// Unchecked: the key was enrolled before the checks of KS-14c (it cannot become the only way in); known only
 	// while unlocked.
 	Unchecked bool `json:"unchecked"`
@@ -270,7 +274,11 @@ func (a *App) SecurityKeyStatus() (SecurityKeyUnlock, error) {
 		// The model only from the sealed copy, while unlocked: the record is not checked before the unlock.
 		if a.s != nil {
 			h := logs.HashOf(e.Credential)
-			v.AAGUID = hex.EncodeToString(a.s.checks[h].AAGUID)
+			c := a.s.checks[h]
+			v.AAGUID = hex.EncodeToString(c.AAGUID)
+			if c.Passed {
+				v.Model = a.cfg.Attestation.Model(c.AAGUID)
+			}
 			v.Unchecked = a.s.unchecked[h]
 		}
 		out.Keys = append(out.Keys, v)
@@ -353,7 +361,13 @@ func (a *App) enrolConnected(ctx context.Context, rp ctap.RP, authority logs.ID,
 	if len(auths) != 1 {
 		return nil, keyCheck{}, CodeSecurityKey // connect exactly the key to add
 	}
-	return enrolKey(ctx, auths[0], rp, authority, ps, exclude, pin)
+	return enrolKey(ctx, auths[0], rp, authority, ps, exclude, pin, a.attestCheck)
+}
+
+// attestCheck is the local attestation check of a new credential (05 SK-4a): true when the origin is confirmed.
+func (a *App) attestCheck(att ctap.Attestation) bool {
+	return a.cfg.Attestation.Check(attestation.Statement{Fmt: att.Fmt, AttStmt: att.Statement, AuthData: att.AuthData,
+		ClientDataHash: att.ClientDataHash}, a.cfg.Clock.Now()).Confirmed
 }
 
 // beginKeyCeremony starts a ceremony of the unlocked session: one at a time, and the lock cancels it (07 KS-5,
@@ -388,7 +402,7 @@ func dedicated(entries []securityKeyRecord) int {
 // credential, its UV output, the measurement without UV, the wrap, and a second UV evaluation that opens the wrap
 // (the output is stable). A key that fails is CodeKeyUnsuitable and leaves nothing in the record.
 func enrolKey(ctx context.Context, auth *ctap.Authenticator, rp ctap.RP, authority logs.ID, ps crypto.Secret,
-	exclude [][]byte, pin string) (*securityKeyRecord, keyCheck, error) {
+	exclude [][]byte, pin string, attest func(ctap.Attestation) bool) (*securityKeyRecord, keyCheck, error) {
 	info := auth.Info()
 	if !info.Suitable() {
 		return nil, keyCheck{}, CodeKeyUnsuitable
@@ -428,7 +442,8 @@ func enrolKey(ctx context.Context, auth *ctap.Authenticator, rp ctap.RP, authori
 	if err != nil {
 		return nil, keyCheck{}, CodeKeyUnsuitable // the output with verification is not stable
 	}
-	check := keyCheck{AAGUID: make([]byte, aaguidSize)}
+	// Checks 1 and 2 passed (else the enrolment stopped); passed records check 3, the attestation (KS-14c).
+	check := keyCheck{Passed: attest(reg.Attestation), AAGUID: make([]byte, aaguidSize)}
 	copy(check.AAGUID, reg.AAGUID)
 	return &securityKeyRecord{Credential: reg.CredentialID, Wrap: wrap, RPID: storedRPID(rp.ID())}, check, nil
 }

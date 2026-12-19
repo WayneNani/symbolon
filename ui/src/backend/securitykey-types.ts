@@ -29,6 +29,11 @@ export interface EnrolledKey {
    * of the checks). All zeros for a key that hides its model or was enrolled before the model was kept.
    */
   aaguid: string;
+  /**
+   * The model name of a key whose attestation was confirmed at enrolment (05 SK-4a: a vendor root of the app's list);
+   * "" for a key whose origin is not confirmed, and always "" while locked.
+   */
+  model: string;
   /** The key is also a passkey authority of the account (KS-13); false for now. */
   authority: boolean;
   /**

@@ -18,10 +18,6 @@ export function SecurityKeySection() {
   return <SecurityKeyCard securityKey={key} />;
 }
 
-/** A short model hint from a key's AAGUID: its first 8 hex digits, nothing for an unknown or hidden model. */
-function modelOf(aaguid: string): string | null {
-  return aaguid === '' || /^0+$/.test(aaguid) ? null : aaguid.slice(0, 8);
-}
 
 /**
  * The keys that unlock this device (KS-9): adds the connected key up to `max`, removes one after a confirmation, and
@@ -99,13 +95,15 @@ function SecurityKeyList({
         <ul aria-label={t('settings.securityKey.keys')} className="m-0 flex list-none flex-col gap-1.5 p-0">
           {keys.map((key, index) => {
             const number = index + 1;
-            const model = modelOf(key.aaguid);
             return (
               <li key={key.id} className="flex items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1">
                   {t('settings.securityKey.key', { number })}
-                  {model !== null && (
-                    <span className="ml-2 font-mono text-xs text-muted">{t('settings.securityKey.model', { model })}</span>
+                  {key.model !== '' && (
+                    <span className="ml-2 text-xs text-muted">{t('settings.securityKey.model', { model: key.model })}</span>
+                  )}
+                  {key.model === '' && key.aaguid !== '' && (
+                    <span className="ml-2 text-xs text-muted">{t('settings.securityKey.unconfirmed')}</span>
                   )}
                   {key.unchecked && <span className="block text-xs text-warn">{t('settings.securityKey.unchecked')}</span>}
                 </span>

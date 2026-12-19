@@ -9,6 +9,8 @@ export const FAKE_MAX_KEYS = 4;
 
 /** The AAGUIDs the fake keys report in turn: a known model, then one that hides it (all zeros). */
 const FAKE_AAGUIDS = ['cb69481e8ff7403993ec0a2729a154a8', '00000000000000000000000000000000'];
+/** The confirmed models of the fake keys (05 SK-4a): the first AAGUID passes the attestation check. */
+const FAKE_MODELS: Record<string, string> = { cb69481e8ff7403993ec0a2729a154a8: 'YubiKey 5 Series' };
 
 /** The codes the test hook `fail` can inject into the next ceremony. */
 export type FakeKeyFailure =
@@ -86,6 +88,7 @@ export class FakeSecurityKey implements SecurityKeyBackend {
     const keys: EnrolledKey[] = this.keys.map((k) => ({
       id: k.id,
       aaguid: hidden ? '' : k.aaguid,
+      model: hidden ? '' : (FAKE_MODELS[k.aaguid] ?? ''),
       authority: false,
       unchecked: !hidden && k.unchecked,
     }));

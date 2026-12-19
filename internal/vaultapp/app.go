@@ -18,6 +18,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
+	"github.com/WayneNani/symbolon/internal/ctap/attestation"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/keystore"
@@ -76,6 +77,9 @@ type Config struct {
 	// SecurityKeys opens the connected FIDO2 security keys for the security-key unlock (07 KS-9; hidraw.System on
 	// Linux); nil means the app offers none.
 	SecurityKeys ctap.Opener
+	// Attestation is the attestation root list of the local check (05 SK-4a, 07 KS-14c 3); nil means the list compiled
+	// into the binary.
+	Attestation *attestation.List
 	// AutoType types into other programs (spec/25, the desktop's RemoteDesktop portal and window); nil means the app
 	// offers no Auto-Type.
 	AutoType AutoTyper
@@ -150,6 +154,9 @@ type syncState struct {
 func New(cfg Config) *App {
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
+	}
+	if cfg.Attestation == nil {
+		cfg.Attestation = attestation.Embedded()
 	}
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = DefaultIdleTimeout

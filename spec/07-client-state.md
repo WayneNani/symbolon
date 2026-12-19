@@ -364,8 +364,10 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     
     A key that fails 1 or 2 is refused for the `security-key` store (it may still be a passkey authority through
     SK-4). The desktop app refuses it as a lock on every device, because a Secret Service device becomes a
-    `security-key` device when it deletes its item (KS-11). Until the local attestation check of 05 SK-4a is
-    implemented, 3 fails for every key, so every entry has `passed: false` (OI-281). A key that fails only 3 is offered with the warning of SK-4a; if the user accepts before the genesis
+    `security-key` device when it deletes its item (KS-11). 3 checks against the root list compiled into the app
+    (05 SK-4a, `internal/ctap/attestation`); a key with self attestation, another format than `packed` with `x5c`,
+    or a vendor not in the list fails 3, and the app then shows "origin not confirmed" instead of the model. A key
+    that fails only 3 is offered with the warning of SK-4a; if the user accepts before the genesis
     (05 §1.1 steps 3 and 4), the device registers `"software"`. After the genesis `storage` is fixed (02 DV-4): a
     `"hardware"` device refuses such a key, a `"software"` device takes it.
   - KS-14d (never overstate, 02 DV-4): a `"hardware"` device never adds a weaker way in: no Secret Service item, no

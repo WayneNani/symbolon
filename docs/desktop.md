@@ -149,7 +149,10 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   Key das Gerät einmal öffnen (Berührung, PIN); ein Key, der mit einer älteren Version eingerichtet wurde, muss
   zuerst entfernt und neu hinzugefügt werden (er wurde nie geprüft). Ab dem zweiten Key oder ohne Kopie im
   Schlüsselbund öffnet eine ältere Version der App das Gerät nicht mehr (neues Format des Geräte-Datensatzes). Der
-  Geräte-Datensatz nennt das Modell jedes Keys (AAGUID); eine Sicherung des Datenverzeichnisses verrät es also. „Entfernen“ löscht die
+  Geräte-Datensatz nennt das Modell jedes Keys (AAGUID); eine Sicherung des Datenverzeichnisses verrät es also. Beim
+  Einrichten prüft die App die Attestierung des Keys gegen die eingebaute Liste der Hersteller-Roots (zuerst Yubico):
+  Bestanden zeigt sie das Modell mit „Herkunft bestätigt“, sonst „Herkunft nicht bestätigt“ (der Key funktioniert
+  trotzdem, das Gerät gilt dann aber nicht als hardwaregeschützt). „Entfernen“ löscht die
   Umhüllung eines Keys, der Credential bleibt auf dem Key (er belegt keinen Platz). Ein anderer oder zurückgesetzter
   Key entsperrt nicht. Außerhalb von Flatpak greift die App wie die CLI direkt auf `/dev/hidraw*` zu (`docs/cli.md`,
   Security-Keys). **Im Flatpak** bekommt sie keinen Gerätezugriff (`--device=dri` reicht nicht); den Key reicht ihr

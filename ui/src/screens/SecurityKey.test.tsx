@@ -352,7 +352,7 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     expect(await screen.findByRole('button', { name: 'Angeschlossenen Schlüssel einrichten' })).toBeTruthy();
     const unavailable = new FakeBackend({ locked: false, securityKey: 'available' });
     const k2 = unavailable.securityKey as FakeSecurityKey;
-    k2.getSecurityKey = () => Promise.resolve({ available: false, enrolled: false, keys: [], keyStoreCopy: true, max: FAKE_MAX_KEYS });
+    k2.getSecurityKey = () => Promise.resolve({ available: false, enrolled: false, keys: [], keyStoreCopy: true, max: FAKE_MAX_KEYS, setupPending: false, setupRefused: false });
     const r = renderWithBackend(<SecurityKeyCard securityKey={k2} />, unavailable);
     await waitFor(() => {
       expect(r.container.textContent).toBe('');

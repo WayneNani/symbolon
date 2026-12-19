@@ -74,6 +74,7 @@ const CODES: readonly BackendErrorCode[] = [
   'changed',
   'rp-mismatch',
   'update',
+  'setup-refused',
   'unknown',
 ];
 

@@ -23,6 +23,20 @@ export type FakeKeyFailure =
   | 'security-key-busy'
   | 'security-key-broker';
 
+/** How the server answers a pending setup with keys at the next unlock (spec/05 §1.1 step 6); null: it creates it. */
+export type FakeSetupAnswer = 'unavailable' | 'setup-refused' | null;
+
+/** The server step of a stored setup with keys: at the server, waiting for an unlock, refused. */
+export type FakeSetupState = 'done' | 'pending' | 'refused';
+
+/** A key anchored by an account creation with keys (FakeAccount.enrollSetupKey). */
+export interface FakeAnchoredKey {
+  id: string;
+  aaguid: string;
+  /** The origin is confirmed (05 SK-4a): the model name of the AAGUID; "" when not confirmed. */
+  model: string;
+}
+
 /** The state a FakeSecurityKey starts with. */
 export interface FakeSecurityKeyState {
   /** Keys enrolled at the start. */
@@ -40,10 +54,15 @@ export interface FakeSecurityKeyState {
 export class FakeSecurityKey implements SecurityKeyBackend {
   /** Test hook: the next unlock or enrolment rejects with this code. */
   fail: FakeKeyFailure | null = null;
+  /** Test hook: how the server answers the next unlock of a pending setup (spec/05 §1.1 step 6). */
+  server: FakeSetupAnswer = null;
+  /** Test hook: whether the next anchored key's origin is confirmed (05 SK-4a); null: the keys alternate. */
+  nextConfirmed: boolean | null = null;
 
   private keys: { id: string; aaguid: string; unchecked: boolean }[] = [];
   private keyStoreCopy: boolean;
   private serial = 0;
+  private setup: FakeSetupState = 'done';
 
   constructor(
     initial: FakeSecurityKeyState,
@@ -98,18 +117,59 @@ export class FakeSecurityKey implements SecurityKeyBackend {
       keys,
       keyStoreCopy: this.keyStoreCopy,
       max: FAKE_MAX_KEYS,
+      setupPending: this.setup !== 'done',
+      setupRefused: this.setup === 'refused',
     });
   }
 
+  /** A pending setup goes to the server first (05 §1.1 step 6); an unreachable or refusing server keeps it. */
   unlockWithSecurityKey(pin: string): Promise<void> {
     return new Promise((resolve) => {
       if (this.keys.length === 0) {
         throw new BackendError('invalid');
       }
       this.check(pin);
+      if (this.setup !== 'done' && this.server !== null) {
+        const code = this.server;
+        this.server = null;
+        this.setup = code === 'setup-refused' ? 'refused' : 'pending';
+        throw new BackendError(code);
+      }
+      this.setup = 'done';
       this.unlocked();
       resolve();
     });
+  }
+
+  /**
+   * Anchors the connected key for a new account (spec/05 §1.1 steps 2–4): a ceremony as enrollSecurityKey (the
+   * test hook `fail`, the PIN), while locked. Returns the new key; nothing is stored until storeSetup.
+   */
+  anchor(pin: string): FakeAnchoredKey {
+    this.check(pin);
+    this.serial++;
+    const confirmed = this.nextConfirmed ?? this.serial % 2 === 1;
+    this.nextConfirmed = null;
+    const aaguid = FAKE_AAGUIDS[confirmed ? 0 : 1] ?? '';
+    return { id: `fake-key-${String(this.serial)}`, aaguid, model: FAKE_MODELS[aaguid] ?? '' };
+  }
+
+  /** Stores a setup's keys as the device's only way in (KS-14a) and the state of its server step. */
+  storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState): void {
+    this.keys = keys.map((k) => ({ id: k.id, aaguid: k.aaguid, unchecked: false }));
+    this.keyStoreCopy = false;
+    this.setup = setup;
+  }
+
+  /** Discards a stored setup that the server refused (CancelSetup, while locked); whether there was one. */
+  discardSetup(): boolean {
+    if (!this.locked() || this.setup !== 'refused') {
+      return false;
+    }
+    this.keys = [];
+    this.keyStoreCopy = true;
+    this.setup = 'done';
+    return true;
   }
 
   enrollSecurityKey(pin: string): Promise<void> {

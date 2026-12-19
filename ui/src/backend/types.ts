@@ -771,6 +771,11 @@ export type BackendErrorCode =
   | 'rp-mismatch'
   /** A log entry uses a format version this build does not know (spec/03 EV-2): only an update reads it. */
   | 'update'
+  /**
+   * The server refused a new account set up with keys (invite and sign-in, spec/05 §1.1 step 6); the setup never
+   * reached it and may be discarded (AccountBackend.cancelSetup).
+   */
+  | 'setup-refused'
   | 'unknown';
 
 /** The only error type a VaultBackend rejects with. The message is for developers and never shown. */

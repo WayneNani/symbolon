@@ -45,15 +45,21 @@ before anything reaches the server.
    `storage`.
 5. **Local account:** §1 steps 1, 2, 4 and 5 run locally with that authority id and `storage` = `"hardware"` if every
    key of steps 3 and 4 passed 07 KS-14c, else `"software"`; from the genesis on `storage` is fixed (02 DV-4). The
-   app writes the device record with the wraps (07 KS-9), the sealed client state with every entry pending (§18,
-   RB-1) and the invite sealed under `K_state`. Only then the recovery sheet is shown and one code typed back (CD-1…
-   CD-4).
-6. **Server:** `CreateAccount` (§17) with the invite, then the pending entries are uploaded (§18). If `CreateAccount`
-   fails without a clear answer (timeout, lost response), the device signs in with its authority (SV-2): success
-   means the account exists, and RB-2 acknowledges what the server has; a refusal of the invite or of the sign-in
-   leaves a setup that never reached the server, which the user may discard (`CancelSetup`, which deletes the record
-   and the local state; it is offered only while the genesis is unacknowledged).
-7. Unless the user chose "protect only this device": each key of steps 3 and 4 is registered as a passkey authority
+   recovery codes are signed at once; the sheet is shown and one code typed back (CD-1…CD-4). Then, before anything
+   reaches the server, the app writes a setup journal sealed under `K_state` (the invite, the RP ID, `storage`, the
+   output of §1 and of the codes, the keys' checks) and then the device record with the wraps (07 KS-9). A setup
+   that ends before the code is typed back leaves nothing: no record, no account, only unused credentials on the
+   keys.
+6. **Server:** `CreateAccount` (§17) with the invite, then the journalled output is uploaded and the journal cleared.
+   If `CreateAccount` fails for any reason (timeout, lost response, or a refusal because an earlier attempt already
+   used the invite), the device signs in with its authority (SV-2): success means the account exists, and the
+   upload repeats (the same entries again count as repeats, a personal vault that exists gets its genesis again); an
+   unreachable server keeps the journal, and every unlock with a key resumes it. A refusal of both leaves a setup
+   that never reached the server, which the user may discard (`CancelSetup`, which deletes the record, the journal
+   and the local state; offered only after that refusal and while the journal exists). Implemented in
+   `internal/vaultapp/keysetup.go`.
+7. (Not implemented yet, OI-282: until then every key stays a dedicated lock, as with "protect only this device",
+   and step 1 offers no authority.) Unless the user chose "protect only this device": each key of steps 3 and 4 is registered as a passkey authority
    (SK-4 with 07 KS-13a, both salts; two touches; the KS-14c result of the anchor carries over because the probe of
    KS-14f finds both credentials on the same connection) and its authority entry is added to the record. Each anchor
    entry is removed after the first unlock with the authority entry of the same key (07 KS-14f).

@@ -77,6 +77,14 @@ export const de = {
   'lock.unlock.polkit': 'Mit Systemanmeldung entsperren',
   'lock.unlock.security-key': 'Mit Sicherheitsschlüssel entsperren',
   'lock.unlocking': 'Entsperren …',
+  'lock.setup.pending':
+    'Die Einrichtung ist noch nicht abgeschlossen. Entsperre mit deinem Schlüssel, um das Konto beim Server anzulegen.',
+  'lock.setup.refused': 'Der Server hat die Einrichtung abgelehnt (z. B. ein ungültiger Einladungscode).',
+  'lock.setup.discard': 'Einrichtung verwerfen',
+  'lock.setup.discard.title': 'Einrichtung verwerfen?',
+  'lock.setup.discard.body':
+    'Der Datensatz dieses Geräts und alle lokalen Daten der Einrichtung werden gelöscht. Das Wiederherstellungsblatt dieser Einrichtung ist danach ungültig. Anschließend kannst du das Gerät neu einrichten.',
+  'lock.setup.discard.confirm': 'Verwerfen',
 
   'error.title': 'Das hat nicht geklappt',
   'error.retry': 'Erneut versuchen',
@@ -109,6 +117,7 @@ export const de = {
     'Der Server nutzt eine andere Passkey-RP-ID als angegeben. Prüfe die RP-ID; sie gilt für das Konto auf Dauer.',
   'error.update':
     'Daten auf dem Server nutzen ein neueres Format, als diese Version von Symbolon kennt. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen.',
+  'error.setup-refused': 'Der Server hat die Einrichtung abgelehnt.',
   'error.unknown': 'Etwas ist schiefgegangen.',
 
   'nav.label': 'Tresore und Bereiche',

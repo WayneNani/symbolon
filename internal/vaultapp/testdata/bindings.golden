@@ -11,6 +11,7 @@ ApproveProposal(string, string) (ApprovalResult, error)
 AutoType(string) (AutoTypeResult, error)
 AwaitConfirmation() (error)
 AwaitPairing() (error)
+BeginKeySetup(AccountRequest) (KeySetup, error)
 CancelAutoType() (error)
 CancelConfirmation() (error)
 CancelIdPLogin() (error)
@@ -32,6 +33,8 @@ DenyBrowserPairing(string) (error)
 DiscardRecoveryCodes() (error)
 DiscardSubmission(string, int) (error)
 EnrollSecurityKey(string) (error)
+EnrollSetupKey(string) (KeySetup, error)
+FinishKeySetup() (RecoverySheet, error)
 FinishRecovery(string) (error)
 GeneratePassword() (string, error)
 GetAccount() (AccountInfo, error)
@@ -88,6 +91,7 @@ RemoveBrowserExtension(string) (error)
 RemoveDevice(string) (error)
 RemoveKeyStoreCopy(string) (error)
 RemoveSecurityKey(string) (error)
+RemoveSetupKey(string) (KeySetup, error)
 ResolveAlert(string, string) (error)
 RestoreItem(string) (error)
 RestoreVersion(string, uint64) (error)
@@ -165,6 +169,7 @@ ItemDetail {id: string, vaultId: string, type: *string, title: string, urls: []s
 ItemDraft {type: string, title: string, urls: []string, fields: []DraftField, notes: string, tags: []string, totpSecret: *string}
 ItemHistory {versions: []VersionSummary, withheld: bool}
 ItemSummary {id: string, vaultId: string, type: *string, title: string, subtitle: string, badges: []string, favorite: bool, copyFieldId: *string}
+KeySetup {keys: []SetupKey, max: number, storage: string}
 ListQuery {scope: ListScope, text: string, filter: string}
 ListScope {kind: string, vaultId,omitempty: string}
 LogPosition {seq: number, hash: string}
@@ -200,11 +205,12 @@ SSHLogEntry {at: string, fingerprint: string, title: *string, kind: string, user
 SecurityAlert {id: string, kind: string, severity: string, name: string, vault: *string, detail: string, changes: []AccountChange, at: *string, until: *string, decision: *string}
 SecurityEvent {id: string, kind: string, authorityKind: string, subject: string, at: string, isNew: bool}
 SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}
-SecurityKeyUnlock {available: bool, enrolled: bool, keys: []SecurityKeyView, keyStoreCopy: bool, max: number}
+SecurityKeyUnlock {available: bool, enrolled: bool, keys: []SecurityKeyView, keyStoreCopy: bool, max: number, setupPending: bool, setupRefused: bool}
 SecurityKeyView {id: string, aaguid: string, authority: bool, model: string, unchecked: bool}
 SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
 Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool}
 Setup {kind: string, keyStore: *string, code: *string}
+SetupKey {id: string, confirmed: bool, model: string}
 ShareLinkDraft {fieldIds: []string, urls: bool, notes: bool, title: *string, expiresHours: number, maxViews: number, password: *string, allowPrivateKey: bool}
 ShareLinkView {id: string, state: string, createdAt: string, expiresAt: string, maxViews: number, views: number, lastViewAt: *string, failed: number}
 SharingState {kind: string, members,omitempty: *number}

@@ -42,6 +42,28 @@ export interface AccountRequest {
   invite: string;
 }
 
+/** A key anchored to the device of a new account (spec/05 §1.1 steps 3 and 4). */
+export interface SetupKey {
+  /** Identifies the key for removeSetupKey. */
+  id: string;
+  /** The attestation check of 05 SK-4a confirmed the key's origin (07 KS-14c 3). */
+  confirmed: boolean;
+  /** The model name of a confirmed key, e.g. "YubiKey 5 Series"; "" otherwise. */
+  model: string;
+}
+
+/** The state of an account creation with security keys (spec/05 §1.1, 07 KS-14). */
+export interface KeySetup {
+  keys: SetupKey[];
+  /** The most keys one device can have (07 KS-9). */
+  max: number;
+  /**
+   * What the device will register (02 DV-2, 07 KS-14c): "hardware" when every key passed KS-14c, else "software"
+   * (also before the first key).
+   */
+  storage: 'hardware' | 'software';
+}
+
 /** The account a recovery joins (spec/05 §4). */
 export interface RecoveryRequest {
   server: string;
@@ -72,8 +94,34 @@ export interface AccountBackend {
    * RP ID, "unavailable" without a key store.
    */
   startAccount(request: AccountRequest): Promise<RecoverySheet>;
-  /** Checks a typed-back code and creates the account; afterwards the backend is unlocked. */
+  /**
+   * Checks a typed-back code and creates the account; afterwards the backend is unlocked. After finishKeySetup the
+   * device is stored first and the account is created at the server only then: "unavailable" keeps the setup (the next
+   * unlock with a key completes it), "setup-refused" means the server refused it (CancelSetup discards it); in both
+   * cases the backend is locked and getSetup reports "ready".
+   */
   confirmAccount(code: string): Promise<RecoveryCodesResult>;
+  /**
+   * Starts a new account with security keys (spec/05 §1.1 step 1): the inputs of startAccount, checked the same way;
+   * nothing is written and no key is touched yet. Rejects "unavailable" when the app cannot reach security keys, and
+   * as startAccount otherwise.
+   */
+  beginKeySetup(request: AccountRequest): Promise<KeySetup>;
+  /**
+   * Anchors the one connected key (steps 2–4, 07 KS-14f): four touches, the PIN once ("" for a key with built-in
+   * verification). Rejects as SecurityKeyBackend.enrollSecurityKey ("pin-required", "pin-invalid", "security-key",
+   * "security-key-unsuitable", "security-key-enrolled" for a key that is anchored already, "security-key-busy",
+   * "security-key-broker"), "invalid" when `max` keys are anchored, "not-found" without a running setup. A key whose
+   * origin is not confirmed is anchored too; the UI warns (05 SK-4a).
+   */
+  enrollSetupKey(pin: string): Promise<KeySetup>;
+  /** Drops an anchored key again before the account exists ("not-found" for an unknown id). */
+  removeSetupKey(id: string): Promise<KeySetup>;
+  /**
+   * Creates the account locally and returns its recovery sheet once, as startAccount; confirmAccount follows. Rejects
+   * "invalid" without a key.
+   */
+  finishKeySetup(): Promise<RecoverySheet>;
   /** Fetches the account's recovery material and returns its fingerprint ("not-found" for an unknown account). */
   startRecovery(request: RecoveryRequest): Promise<RecoveryCheck>;
   /**
@@ -81,7 +129,10 @@ export interface AccountBackend {
    * code that does not fit (the recovery stays for another code).
    */
   finishRecovery(code: string): Promise<void>;
-  /** Drops an account creation or a recovery. */
+  /**
+   * Drops an account creation or a recovery, and a stored setup with keys that the server refused (with its device
+   * record and local data; securityKey.getSecurityKey reports setupRefused).
+   */
   cancelSetup(): Promise<void>;
   /** Starts the head confirmation of this unconfirmed device and returns the code for a confirmed device. */
   startConfirmation(): Promise<{ code: string }>;

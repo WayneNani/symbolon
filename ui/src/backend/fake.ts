@@ -235,6 +235,14 @@ export class FakeBackend implements VaultBackend {
       options.account === false
         ? undefined
         : new FakeAccount({
+            keys: this.securityKey,
+            stored: () => {
+              this.setupKind = 'ready';
+              this.setState('locked');
+            },
+            discarded: () => {
+              this.setupKind = 'new';
+            },
             locked: () => this.state === 'locked',
             isNew: () => this.setupKind === 'new',
             joined: (confirmed) => {

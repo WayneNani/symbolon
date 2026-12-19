@@ -97,6 +97,15 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   entsperrt. Abbrechen oder dreimal ein falscher Code verwerfen alles samt Schlüsselbund-Eintrag. Schlägt ein Upload
   fehl, nachdem der Server das Konto angelegt hat, bleibt das Gerät nicht stehen; das Handle ist dann vergeben (wie
   bei einem abgebrochenen `symbolon init`).
+- **Neues Konto mit Sicherheitsschlüssel** (spec/05 §1.1, `keysetup.go`; vorausgewählt, wenn die App Keys
+  erreicht): dieselben Eingaben, dann wird der angesteckte Key eingerichtet (PIN einmal, viermal berühren) und
+  gleich um einen zweiten gebeten. Die App prüft jeden Key (KS-14c) und zeigt „Herkunft bestätigt“ oder eine
+  Warnung; nur wenn alle Keys bestehen, registriert sich das Gerät als hardwaregeschützt. Das Geheimnis existiert
+  nur in den Umhüllungen der Keys, ohne Schlüsselbund-Eintrag. Nach dem Blatt und dem eingetippten Code schreibt
+  die App zuerst lokal (Gerätedatensatz und ein versiegeltes Einrichtungsjournal) und legt erst dann das Konto beim
+  Server an. Ist der Server nicht erreichbar, schließt das nächste Entsperren mit dem Key die Einrichtung ab; lehnt
+  er ab (z. B. ein ungültiges Einladungstoken), kann man die Einrichtung auf dem Sperrbildschirm verwerfen. Die Keys
+  sind in dieser Version Schlösser dieses Geräts, noch keine Schlüssel zum Konto (OI-282).
 - **Wiederherstellen:** Server, Konto, Gerätename und die RP-ID vom Blatt. Die App zeigt den Konto-Fingerabdruck zum
   Vergleich mit dem Blatt; erst nach „Ja, er stimmt“ fragt sie den Code. Ein Code, der nicht passt, darf erneut
   eingegeben werden. Danach ist die App entsperrt, das Gerät aber **unbestätigt** und kann nur lesen.

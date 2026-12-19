@@ -124,7 +124,10 @@ type App struct {
 	importBusy    bool               // an import worker runs (one at a time)
 	idpCancel     context.CancelFunc // ends the IdP login that waits for the browser (idp.go)
 	keyCancel     context.CancelFunc // ends the running security-key ceremony of the session (securitykey.go)
-	idpPending    *idpPending        // the IdP login of a mobile app that waits for its redirect (mobile.go)
+	// setupRefused: the last resume of a stored setup with keys was refused by the server (keysetup.go); only then
+	// may CancelSetup delete it.
+	setupRefused bool
+	idpPending   *idpPending // the IdP login of a mobile app that waits for its redirect (mobile.go)
 	// breachMu serialises the breach checks, which run without mu (settings.go); it is taken before mu, never while
 	// mu is held.
 	breachMu stdsync.Mutex
@@ -336,6 +339,19 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	saved, err := openSaved(k, rec.Authority, rec.Saved)
 	if err != nil {
 		return nil, err
+	}
+	if a.pendingSetup() { // a new account with keys that may not be at the server yet (05 §1.1 step 6)
+		sk, err := sync.OpenStateKey(k, rec.Authority, rec.StateKey)
+		if err != nil {
+			return nil, errors.Join(account.ErrSaved, err)
+		}
+		j, err := a.loadSetup(rec, sk)
+		if err != nil {
+			return nil, err
+		}
+		if j != nil {
+			return a.resumeSetup(ctx, rec, ps, k, saved, j, sk)
+		}
 	}
 	keys := authorityKeys(k, saved)
 	conn, err := a.cfg.Net.SignIn(ctx, rec.Server, rec.Account, rec.Authority, keys)

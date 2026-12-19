@@ -124,7 +124,7 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
     return (
       <Frame title={t('setup.create.title')}>
         {modes}
-        <CreateAccountFlow account={account} onDone={onPaired} />
+        <CreateAccountFlow account={account} securityKey={backend.securityKey} onDone={onPaired} />
       </Frame>
     );
   }

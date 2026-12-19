@@ -817,3 +817,27 @@ func TestIdentityOf(t *testing.T) {
 	_, err = fresh.IdentityOf(0, wraps[0])
 	is(t, err, ErrAK)
 }
+
+// TestCreateWithAuthority: a device authority id chosen before the genesis (05 §1.1 step 3) is the one the genesis
+// registers; the zero id draws a fresh one.
+func TestCreateWithAuthority(t *testing.T) {
+	o := opts("laptop")
+	o.Authority = logs.NewID()
+	d, _, err := Create(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Authority() != o.Authority {
+		t.Fatalf("authority %v, want %v", d.Authority(), o.Authority)
+	}
+	if a, ok := d.Log().Authority(o.Authority); !ok || a.Kind != logs.AuthorityDevice {
+		t.Fatal("the genesis does not register the chosen authority")
+	}
+	d2, _, err := Create(opts("laptop"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d2.Authority() == (logs.ID{}) || d2.Authority() == o.Authority {
+		t.Fatal("no fresh authority id")
+	}
+}

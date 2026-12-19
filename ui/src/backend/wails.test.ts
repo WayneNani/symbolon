@@ -169,6 +169,10 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
   ['discardRecoveryCodes', 'DiscardRecoveryCodes', []],
   ['startAccount', 'StartAccount', [{ server: 's' }]],
   ['confirmAccount', 'ConfirmAccount', ['c']],
+  ['beginKeySetup', 'BeginKeySetup', [{ server: 's' }]],
+  ['enrollSetupKey', 'EnrollSetupKey', ['1234']],
+  ['removeSetupKey', 'RemoveSetupKey', ['k']],
+  ['finishKeySetup', 'FinishKeySetup', []],
   ['startRecovery', 'StartRecovery', [{ server: 's' }]],
   ['finishRecovery', 'FinishRecovery', ['c']],
   ['cancelSetup', 'CancelSetup', []],
@@ -382,6 +386,7 @@ describe('WailsBackend', () => {
     expect(codeOf(new Error('security-key-broker'))).toBe('security-key-broker');
     expect(codeOf(new Error('security-key-unknown'))).toBe('security-key-unknown');
     expect(codeOf(new Error('changed'))).toBe('changed');
+    expect(codeOf(new Error('setup-refused'))).toBe('setup-refused');
     expect(codeOf({})).toBe('unknown');
   });
 

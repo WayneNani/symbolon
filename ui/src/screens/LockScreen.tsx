@@ -2,15 +2,19 @@ import { useCallback, useState } from 'react';
 import { useAppInfo, useBackend } from '../backend/context';
 import { errorCode, type BackendErrorCode } from '../backend/types';
 import { LoadingState } from '../components/common';
+import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
 import { Icon } from '../components/icons';
 import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
+import { useRestart } from '../lib/restart';
 import { useAsync } from '../lib/useAsync';
 import { KeyCeremony } from './KeyCeremony';
 
 /**
  * Shown while locked. Unlocking happens in the backend with the platform method or an enrolled security key; the UI
- * never sees a key. A device whose key store copy is gone (spec/07 KS-11, KS-14) offers only its security keys.
+ * never sees a key. A device whose key store copy is gone (spec/07 KS-11, KS-14) offers only its security keys. A
+ * device set up with keys whose account is not at the server yet says so (spec/05 §1.1 step 6): the key unlock
+ * completes it; after a refusal the setup can be discarded (CancelSetup), and the setup shows again.
  */
 export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const { t } = useI18n();
@@ -19,6 +23,9 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const { unlockMethod } = useAppInfo();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<BackendErrorCode | null>(null);
+  const [refusedNow, setRefusedNow] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const restart = useRestart();
   const load = useCallback(() => (key === undefined ? Promise.resolve(null) : key.getSecurityKey()), [key]);
   const { state } = useAsync(load);
   const status = state.status === 'ok' ? state.data : null;
@@ -28,6 +35,35 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const system = key === undefined || state.status === 'error' || (status !== null && !keysOnly);
   // Until the key status is known neither action shows; say so instead of an empty card.
   const loading = key !== undefined && state.status === 'loading';
+  const refused = enrolled && (status.setupRefused || refusedNow);
+  const pending = enrolled && status.setupPending && !refused;
+  const account = backend.account;
+
+  const unlockWithKey = (pin: string) =>
+    key === undefined
+      ? Promise.resolve()
+      : key.unlockWithSecurityKey(pin).catch((error: unknown) => {
+          if (errorCode(error) === 'setup-refused') {
+            setRefusedNow(true);
+          }
+          throw error;
+        });
+  const discard = () => {
+    if (account === undefined) {
+      return;
+    }
+    setConfirm({
+      title: t('lock.setup.discard.title'),
+      body: t('lock.setup.discard.body'),
+      confirm: t('lock.setup.discard.confirm'),
+      onConfirm: () => {
+        setConfirm(null);
+        void account.cancelSetup().finally(() => {
+          restart?.();
+        });
+      },
+    });
+  };
 
   const unlock = () => {
     setBusy(true);
@@ -66,16 +102,29 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
             )}
           </>
         )}
+        {pending && <p className="m-0 text-sm text-warn">{t('lock.setup.pending')}</p>}
+        {refused && <p className="m-0 text-sm text-warn">{t('lock.setup.refused')}</p>}
         {key !== undefined && enrolled && (
           // KS-10: any enrolled key unlocks; without the system prompt it is the main action.
           <KeyCeremony
             label={t('lock.unlock.security-key')}
-            action={(pin) => key.unlockWithSecurityKey(pin)}
+            action={unlockWithKey}
             onDone={onUnlocked}
             autoFocus={keysOnly}
             primary={keysOnly}
           />
         )}
+        {refused && account !== undefined && (
+          <Button variant="danger" className="w-full" onClick={discard}>
+            {t('lock.setup.discard')}
+          </Button>
+        )}
+        <ConfirmDialog
+          request={confirm}
+          onCancel={() => {
+            setConfirm(null);
+          }}
+        />
       </section>
     </main>
   );

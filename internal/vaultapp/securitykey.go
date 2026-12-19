@@ -187,6 +187,11 @@ type SecurityKeyUnlock struct {
 	KeyStoreCopy bool `json:"keyStoreCopy"`
 	// Max is the number of keys a device can hold.
 	Max int `json:"max"`
+	// SetupPending: the device was set up with keys and its account may not be at the server yet (05 §1.1 step 6);
+	// the next unlock with a key completes it.
+	SetupPending bool `json:"setupPending"`
+	// SetupRefused: the last attempt was refused (CodeSetupRefused); CancelSetup discards the setup.
+	SetupRefused bool `json:"setupRefused"`
 }
 
 // SecurityKeyView is one key of the device.
@@ -285,6 +290,8 @@ func (a *App) SecurityKeyStatus() (SecurityKeyUnlock, error) {
 	}
 	out.Enrolled = len(out.Keys) > 0
 	out.KeyStoreCopy = rec.KeyStore != keyStoreKeys
+	out.SetupPending = a.pendingSetup()
+	out.SetupRefused = out.SetupPending && a.setupRefused
 	return out, nil
 }
 
@@ -664,12 +671,14 @@ type keyCheckEntry struct {
 	Unchecked  bool      `cbor:"unchecked,omitempty"`
 }
 
-func (s *session) keyChecksAD() []byte {
+func (s *session) keyChecksAD() []byte { return keyChecksAD(s.rec.Authority) }
+
+func keyChecksAD(holder logs.ID) []byte {
 	ad, _ := cbor.Marshal(struct {
 		Holder  logs.ID `cbor:"holder"`
 		File    string  `cbor:"file"`
 		Counter uint64  `cbor:"counter"`
-	}{s.rec.Authority, fileKeyChecks, 0})
+	}{holder, fileKeyChecks, 0})
 	return ad
 }
 
@@ -703,14 +712,19 @@ func (s *session) loadKeyChecks() (checks map[logs.Hash]keyCheck, found bool, er
 
 // saveKeyChecks writes the sealed copy, sorted by credential hash.
 func (s *session) saveKeyChecks(checks map[logs.Hash]keyCheck) error {
+	return s.app.files().Save(fileKeyChecks, sealKeyChecks(s.sk, s.rec.Authority, checks, s.unchecked))
+}
+
+// sealKeyChecks seals the copy of the checks under the state key, sorted by credential hash.
+func sealKeyChecks(sk crypto.Secret, holder logs.ID, checks map[logs.Hash]keyCheck, unchecked map[logs.Hash]bool) []byte {
 	list := make([]keyCheckEntry, 0, len(checks))
 	for h, c := range checks {
-		list = append(list, keyCheckEntry{Credential: h, Check: c, Unchecked: s.unchecked[h]})
+		list = append(list, keyCheckEntry{Credential: h, Check: c, Unchecked: unchecked[h]})
 	}
 	slices.SortFunc(list, func(a, b keyCheckEntry) int { return bytes.Compare(a.Credential[:], b.Credential[:]) })
 	b, _ := cbor.Marshal(list) // fixed types always encode
-	ct, _ := crypto.CAEADSeal(s.sk, "client-state", s.keyChecksAD(), b)
-	return s.app.files().Save(fileKeyChecks, ct)
+	ct, _ := crypto.CAEADSeal(sk, "client-state", keyChecksAD(holder), b)
+	return ct
 }
 
 // pruneKeyChecks keeps only the checks of the record's entries.

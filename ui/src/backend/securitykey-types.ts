@@ -18,6 +18,16 @@ export interface SecurityKeyStatus {
   keyStoreCopy: boolean;
   /** The most keys one device can have (KS-9). */
   max: number;
+  /**
+   * The device was set up with keys and its account may not be at the server yet (05 §1.1 step 6): the next unlock
+   * with a key completes it.
+   */
+  setupPending: boolean;
+  /**
+   * The last attempt to complete that setup was refused ("setup-refused"); AccountBackend.cancelSetup discards the
+   * setup with its device record and local data.
+   */
+  setupRefused: boolean;
 }
 
 /** One key that unlocks this device (KS-9). */
@@ -50,7 +60,9 @@ export interface SecurityKeyBackend {
    * rejects "pin-required"; a wrong PIN rejects "pin-invalid"; no key, a blocked PIN or no touch "security-key"; a key
    * that holds none of this device's credentials "security-key-unknown"; another output "unlock-failed"; a device
    * record that changed while the key waited "changed" (try again); another running ceremony "security-key-busy"; a
-   * missing device broker in the Flatpak "security-key-broker".
+   * missing device broker in the Flatpak "security-key-broker". While a setup is pending (setupPending) the unlock
+   * creates the account at the server first: "unavailable" keeps it for the next unlock, "setup-refused" when the
+   * server refused it.
    */
   unlockWithSecurityKey(pin: string): Promise<void>;
   /**

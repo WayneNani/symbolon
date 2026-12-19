@@ -2,9 +2,12 @@ package ctap
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
@@ -29,25 +32,72 @@ const (
 	// maxPINAttempts bounds the PIN prompts of one token request (a key blocks after 3 wrong PINs in a row anyway).
 	maxPINAttempts = 8
 	prfSize        = 32
+	// maxSalts is the number of hmac-secret salts in one assertion (SK-8: salt1 and the optional salt2).
+	maxSalts = 2
+	// pinTTL bounds how long a session keeps the PIN hash (07 KS-14e: one setup ceremony, at most 5 minutes).
+	pinTTL = 5 * time.Minute
+	// credProtectOptional is credProtect level 1, userVerificationOptional (07 KS-9: the silent probe finds it).
+	credProtectOptional = 1
 )
 
 // Session runs ceremonies on one authenticator. It asks for the PIN at most once and keeps only its 16-byte hash
-// until Close (SK-6): a registration needs two pinUvAuthTokens, because a token loses its permissions after a
-// ceremony with user presence.
+// until Close or for at most 5 minutes (SK-6, 07 KS-14e): a registration needs two pinUvAuthTokens, because a token
+// loses its permissions after a ceremony with user presence. The hash is bound to this session's connection; it is
+// never sent to another authenticator.
 type Session struct {
-	a       *Authenticator
-	rp      RP
-	p       Prompt
+	a  *Authenticator
+	rp RP
+	p  Prompt
+	// mu guards the PIN hash against the timer that wipes it after pinTTL.
+	mu      sync.Mutex
 	pinHash crypto.Secret
+	pinAt   time.Time
+	pinGen  uint64 // counts the hashes kept, so that a late timer wipes only its own
+	expiry  *time.Timer
+	now     func() time.Time
 }
 
 // NewSession returns a session on a for the relying party rp (the account's pinned RP ID, SK-1).
-func NewSession(a *Authenticator, rp RP, p Prompt) *Session { return &Session{a: a, rp: rp, p: p} }
+func NewSession(a *Authenticator, rp RP, p Prompt) *Session {
+	return &Session{a: a, rp: rp, p: p, now: wallClock}
+}
+
+// wallClock is the time without Go's monotonic reading, which stops during suspend: a laptop closed in the middle
+// of a setup ceremony counts the hours it slept (07 KS-14e).
+func wallClock() time.Time { return time.Now().Round(0) }
 
 // Close overwrites the PIN hash.
 func (s *Session) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.wipePIN()
+}
+
+// wipePIN overwrites the PIN hash and stops its timer (s.mu held).
+func (s *Session) wipePIN() {
+	if s.expiry != nil {
+		s.expiry.Stop()
+		s.expiry = nil
+	}
 	s.pinHash.Wipe()
 	s.pinHash = nil
+}
+
+// keepPIN stores a new PIN hash and wipes it after pinTTL even if the session is not used again (s.mu held).
+func (s *Session) keepPIN(h crypto.Secret) {
+	s.pinGen++
+	s.pinHash, s.pinAt = h, s.now()
+	gen := s.pinGen
+	s.expiry = time.AfterFunc(pinTTL, func() { s.expire(gen) })
+}
+
+// expire is the timer of keepPIN: it wipes the hash of generation gen if that is still the one kept.
+func (s *Session) expire(gen uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pinGen == gen {
+		s.wipePIN()
+	}
 }
 
 // uvAuth is the user verification of one command: built-in (option uv) or a pinUvAuthToken.
@@ -83,18 +133,23 @@ func (u *uvAuth) apply(opts map[string]bool, cdh []byte) ([]byte, int) {
 // pinToken asks for the PIN (once per session) and gets a pinUvAuthToken. A wrong PIN asks again; the key decides
 // when to block (SK-6).
 func (s *Session) pinToken(ctx context.Context, perm int) (*uvAuth, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	proto := s.a.info.protocol()
 	for range maxPINAttempts {
+		if s.now().Sub(s.pinAt) > pinTTL {
+			s.wipePIN() // a no-op without a hash
+		}
 		if s.pinHash == nil {
 			h, err := s.askPIN(ctx, proto)
 			if err != nil {
 				return nil, err
 			}
-			s.pinHash = h
+			s.keepPIN(h)
 		}
 		token, err := s.token(ctx, proto, perm)
 		if errors.Is(err, StatusError(statusPINInvalid)) {
-			s.Close()
+			s.wipePIN()
 			continue
 		}
 		if err != nil {
@@ -234,6 +289,9 @@ func (s *Session) Register(ctx context.Context, o *CreationOptions) (*Registrati
 	req := makeCredentialReq{ClientDataHash: cdh, RP: rpEntity{ID: s.rp.id, Name: "Symbolon"},
 		User:       userEntity{ID: o.UserID, Name: o.UserName, DisplayName: o.UserDisplayName},
 		Extensions: &mcExtensions{HMACSecret: true}, Options: map[string]bool{"rk": false}}
+	if o.credProtect > 0 && s.a.info.CredProtect() {
+		req.Extensions.CredProtect = o.credProtect
+	}
 	for _, alg := range o.Algorithms {
 		req.Params = append(req.Params, credParam{Alg: alg, Type: credTypeName})
 	}
@@ -241,6 +299,7 @@ func (s *Session) Register(ctx context.Context, o *CreationOptions) (*Registrati
 		req.Exclude = append(req.Exclude, credDescriptor{ID: id, Type: credTypeName})
 	}
 	req.PinUvAuthParam, req.Protocol = uv.apply(req.Options, cdh)
+	uv.token.Wipe()
 	var resp makeCredentialResp
 	if err := s.a.command(ctx, cmdMakeCredential, req, &resp, s.p.Touch); err != nil {
 		return nil, err
@@ -272,14 +331,81 @@ type Assertion struct {
 	Response []byte
 	// PRF is the 32-byte hmac-secret output for the salt, or nil without a salt. It never leaves the client.
 	PRF crypto.Secret
+	// PRF2 is the output for the second salt (AssertTwo), else nil.
+	PRF2 crypto.Secret
 }
 
 // Assert gets an assertion of credential over challenge with user presence and verification. With a 32-byte salt
 // it evaluates hmac-secret as well (SK-7 step 4, SK-8).
 func (s *Session) Assert(ctx context.Context, challenge, credential, salt []byte) (*Assertion, error) {
-	uv, err := s.verification(ctx, permGetAssertion)
+	var salts [][]byte
+	if salt != nil {
+		salts = [][]byte{salt}
+	}
+	return s.assert(ctx, challenge, credential, salts, true)
+}
+
+// AssertTwo gets an assertion with user presence and verification that evaluates hmac-secret for two 32-byte salts
+// at once (SK-8, 07 KS-13a: the authority's salt and the lock's salt with one touch).
+func (s *Session) AssertTwo(ctx context.Context, challenge, credential, salt1, salt2 []byte) (*Assertion, error) {
+	return s.assert(ctx, challenge, credential, [][]byte{salt1, salt2}, true)
+}
+
+// EvaluateWithoutUV evaluates hmac-secret for salt with user presence and without user verification: the
+// exceptions of 05 SK-3 and SK-5 for the measurement of 07 KS-14c 2 and the touch-only unlock of KS-16. The output
+// never derives an authority or a persistent key. ErrUVEnforced: the key reports alwaysUv, answers
+// CTAP2_ERR_PUAT_REQUIRED or CTAP2_ERR_NO_CREDENTIALS (credProtect), or sets UV anyway. NO_CREDENTIALS cannot be
+// told apart from a key that does not hold the credential (credProtect 3 hides it from the silent probe as well):
+// callers run this only on the connection where an evaluation with UV just found the credential (KS-14c 2, KS-16
+// creation), and at a touch-only unlock (KS-16 use) treat every error as "unlock with UV" (KS-10), never as a
+// reason to turn KS-16 off.
+func (s *Session) EvaluateWithoutUV(ctx context.Context, credential, salt []byte) (crypto.Secret, error) {
+	if s.a.info.AlwaysUV() {
+		return nil, ErrUVEnforced
+	}
+	a, err := s.assert(ctx, randomBytes(32), credential, [][]byte{salt}, false)
+	if errors.Is(err, StatusError(statusPUATRequired)) {
+		return nil, ErrUVEnforced
+	}
+	if errors.Is(err, ErrNoCredential) {
+		return nil, ErrUVEnforced
+	}
 	if err != nil {
 		return nil, err
+	}
+	return a.PRF, nil
+}
+
+// MeasureUV is the measurement of 07 KS-14c 2: right after the UV output uvOutput of credential for salt, one
+// evaluation without UV. nil: the outputs differ (the key separates them; KS-16 is possible). ErrUVEnforced: the
+// key enforces verification (passed; no KS-16). ErrNoUVSeparation: equal outputs (failed). Any other error fails as
+// well. The output without UV is wiped before MeasureUV returns. It finds faulty keys, not malicious ones.
+func (s *Session) MeasureUV(ctx context.Context, credential, salt []byte, uvOutput crypto.Secret) error {
+	if len(uvOutput) != prfSize {
+		return ErrOptions
+	}
+	out, err := s.EvaluateWithoutUV(ctx, credential, salt)
+	if err != nil {
+		return err
+	}
+	defer out.Wipe()
+	if hmac.Equal(out, uvOutput) {
+		return ErrNoUVSeparation
+	}
+	return nil
+}
+
+// assert gets an assertion of credential over challenge with user presence, with user verification if uv, and
+// evaluates hmac-secret for 0, 1 or 2 salts.
+func (s *Session) assert(ctx context.Context, challenge, credential []byte, salts [][]byte, uv bool) (*Assertion,
+	error) {
+	var u *uvAuth
+	if uv {
+		v, err := s.verification(ctx, permGetAssertion)
+		if err != nil {
+			return nil, err
+		}
+		u = v
 	}
 	cd := clientData(typeGet, challenge, s.rp)
 	cdh := clientDataHash(cd)
@@ -287,14 +413,18 @@ func (s *Session) Assert(ctx context.Context, challenge, credential, salt []byte
 		Allow: []credDescriptor{{ID: credential, Type: credTypeName}}, Options: map[string]bool{"up": true}}
 	proto := s.a.info.protocol()
 	var shared crypto.Secret
-	if salt != nil {
-		in, sh, err := s.hmacSecret(ctx, proto, salt)
+	defer func() { shared.Wipe() }()
+	if len(salts) > 0 {
+		in, sh, err := s.hmacSecret(ctx, proto, salts)
 		if err != nil {
 			return nil, err
 		}
 		req.Extensions, shared = &gaExtensions{HMACSecret: in}, sh
 	}
-	req.PinUvAuthParam, req.Protocol = uv.apply(req.Options, cdh)
+	if u != nil {
+		req.PinUvAuthParam, req.Protocol = u.apply(req.Options, cdh)
+		u.token.Wipe()
+	}
 	var resp getAssertionResp
 	if err := s.a.command(ctx, cmdGetAssertion, req, &resp, s.p.Touch); err != nil {
 		return nil, err
@@ -306,16 +436,21 @@ func (s *Session) Assert(ctx context.Context, challenge, credential, salt []byte
 	if err != nil {
 		return nil, err
 	}
-	if err := d.check(s.rp); err != nil {
+	if err := d.checkFlags(s.rp, uv); err != nil {
 		return nil, err
 	}
 	if len(resp.Signature) == 0 {
 		return nil, ErrResponse
 	}
 	a := &Assertion{CredentialID: credential}
-	if salt != nil {
-		if a.PRF, err = prfOutput(d, proto, shared); err != nil {
+	if len(salts) > 0 {
+		outs, err := prfOutputs(d, proto, shared, len(salts))
+		if err != nil {
 			return nil, err
+		}
+		a.PRF = outs[0]
+		if len(outs) == maxSalts {
+			a.PRF2 = outs[1]
 		}
 	}
 	r := assertionResponseJSON{ClientDataJSON: b64(cd), AuthenticatorData: b64(resp.AuthData),
@@ -327,20 +462,27 @@ func (s *Session) Assert(ctx context.Context, challenge, credential, salt []byte
 	return a, nil
 }
 
-// hmacSecret builds the hmac-secret input for salt under a fresh key agreement (SK-8).
-func (s *Session) hmacSecret(ctx context.Context, proto int, salt []byte) (*hmacSecretInput, crypto.Secret, error) {
+// hmacSecret builds the hmac-secret input for one or two 32-byte salts under a fresh key agreement (SK-8:
+// saltEnc = encrypt(shared, salt1 ‖ ?salt2)).
+func (s *Session) hmacSecret(ctx context.Context, proto int, salts [][]byte) (*hmacSecretInput, crypto.Secret,
+	error) {
 	if !s.a.info.HMACSecret() {
 		return nil, nil, ErrNoHMACSecret
 	}
-	if len(salt) != prfSize {
-		return nil, nil, ErrOptions
+	plain := make(crypto.Secret, 0, maxSalts*prfSize)
+	defer plain.Wipe()
+	for _, salt := range salts {
+		if len(salt) != prfSize {
+			return nil, nil, ErrOptions
+		}
+		plain = append(plain, salt...)
 	}
 	k, shared, err := s.agree(ctx, proto)
 	if err != nil {
 		return nil, nil, err
 	}
-	enc, err := crypto.CTAPEncrypt(proto, shared, salt)
-	invariant(err) // a 32-byte salt under a checked shared secret
+	enc, err := crypto.CTAPEncrypt(proto, shared, plain)
+	invariant(err) // 32 or 64 bytes under a checked shared secret
 	auth, err := crypto.CTAPAuthenticate(proto, shared, enc)
 	invariant(err)
 	in := &hmacSecretInput{KeyAgreement: *coseOf(k), SaltEnc: enc, SaltAuth: auth}
@@ -350,8 +492,8 @@ func (s *Session) hmacSecret(ctx context.Context, proto int, salt []byte) (*hmac
 	return in, shared, nil
 }
 
-// prfOutput decrypts the hmac-secret output of an assertion: exactly 32 bytes.
-func prfOutput(d *authData, proto int, shared crypto.Secret) (crypto.Secret, error) {
+// prfOutputs decrypts the hmac-secret output of an assertion: exactly 32 bytes per salt (SK-8), split per salt.
+func prfOutputs(d *authData, proto int, shared crypto.Secret, n int) ([]crypto.Secret, error) {
 	enc, err := d.hmacSecretOutput()
 	if err != nil {
 		return nil, err
@@ -360,10 +502,15 @@ func prfOutput(d *authData, proto int, shared crypto.Secret) (crypto.Secret, err
 	if err != nil {
 		return nil, ErrResponse
 	}
-	if len(out) != prfSize {
+	if len(out) != n*prfSize {
+		crypto.Secret(out).Wipe()
 		return nil, ErrResponse
 	}
-	return out, nil
+	parts := make([]crypto.Secret, n)
+	for i := range parts {
+		parts[i] = crypto.Secret(out[i*prfSize : (i+1)*prfSize : (i+1)*prfSize])
+	}
+	return parts, nil
 }
 
 // sameCredential checks the credential of a response (absent is allowed for an allow list of one).

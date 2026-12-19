@@ -40,6 +40,8 @@ func fakeSys(t *testing.T) (sys, dev string) {
 	return sys, dev
 }
 
+func accept(*os.File) error { return nil }
+
 func TestFIDODevices(t *testing.T) {
 	sys, dev := fakeSys(t)
 	names, err := fidoDevices(sys)
@@ -52,20 +54,31 @@ func TestFIDODevices(t *testing.T) {
 	if _, err := fidoDevices(filepath.Join(sys, "hidraw0", "device", "report_descriptor")); err == nil {
 		t.Fatal("a file as class directory")
 	}
-	conns, err := openFIDO(sys, dev)
+	conns, err := openFIDO(sys, dev, accept)
 	if err != nil || len(conns) != 1 {
 		t.Fatalf("open: %d %v", len(conns), err)
 	}
 	if err := conns[0].Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openFIDO(sys, filepath.Join(dev, "missing")); !errors.Is(err, os.ErrNotExist) {
+	checked := 0
+	refuse := func(*os.File) error { checked++; return ctap.ErrDevice }
+	if conns, err := openFIDO(sys, dev, refuse); conns != nil || err == nil || checked != 1 {
+		t.Fatalf("refused device: %v %v %d", conns, err, checked)
+	}
+	if err := os.Remove(filepath.Join(sys, "hidraw3", "device", "report_descriptor")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openFIDO(sys, dev, refuse); !errors.Is(err, ctap.ErrDevice) {
+		t.Fatalf("refused device: %v", err)
+	}
+	if _, err := openFIDO(sys, filepath.Join(dev, "missing"), accept); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("no device node: %v", err)
 	}
-	if conns, err := openFIDO(filepath.Join(sys, "missing"), dev); err != nil || conns != nil {
+	if conns, err := openFIDO(filepath.Join(sys, "missing"), dev, accept); err != nil || conns != nil {
 		t.Fatalf("no devices: %v %v", conns, err)
 	}
-	if _, err := openFIDO(filepath.Join(sys, "hidraw0", "device", "report_descriptor"), dev); err == nil {
+	if _, err := openFIDO(filepath.Join(sys, "hidraw0", "device", "report_descriptor"), dev, accept); err == nil {
 		t.Fatal("a file as class directory")
 	}
 }

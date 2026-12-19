@@ -71,6 +71,9 @@ type CreationOptions struct {
 	UserDisplayName string
 	Algorithms      []int
 	Exclude         [][]byte
+	// credProtect is the credProtect level to request where the key supports it (0: none); only the dedicated
+	// unlock credential sets it (07 KS-9), never the server's options.
+	credProtect int
 }
 
 // RequestOptions are the parts of the server's PublicKeyCredentialRequestOptions an assertion uses.

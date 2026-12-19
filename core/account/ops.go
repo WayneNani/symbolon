@@ -18,6 +18,9 @@ func Create(o Options) (*Device, *Output, error) {
 		return nil, nil, err
 	}
 	account, authority, vault := logs.NewID(), logs.NewID(), logs.NewID()
+	if o.Authority != (logs.ID{}) {
+		authority = o.Authority
+	}
 	keys, identity := crypto.GenerateAuthorityKeys(), crypto.GenerateAuthorityKeys()
 	ak, tk := randomKey(), randomKey()
 	rec := logs.AuthorityRecord{

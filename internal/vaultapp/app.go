@@ -18,6 +18,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
+	"github.com/WayneNani/symbolon/internal/ctap/attestation"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/keystore"
@@ -76,6 +77,9 @@ type Config struct {
 	// SecurityKeys opens the connected FIDO2 security keys for the security-key unlock (07 KS-9; hidraw.System on
 	// Linux); nil means the app offers none.
 	SecurityKeys ctap.Opener
+	// Attestation is the attestation root list of the local check (05 SK-4a, 07 KS-14c 3); nil means the list compiled
+	// into the binary.
+	Attestation *attestation.List
 	// AutoType types into other programs (spec/25, the desktop's RemoteDesktop portal and window); nil means the app
 	// offers no Auto-Type.
 	AutoType AutoTyper
@@ -119,7 +123,11 @@ type App struct {
 	imp           *importState       // the open import dialog (imports.go)
 	importBusy    bool               // an import worker runs (one at a time)
 	idpCancel     context.CancelFunc // ends the IdP login that waits for the browser (idp.go)
-	idpPending    *idpPending        // the IdP login of a mobile app that waits for its redirect (mobile.go)
+	keyCancel     context.CancelFunc // ends the running security-key ceremony of the session (securitykey.go)
+	// setupRefused: the last resume of a stored setup with keys was refused by the server (keysetup.go); only then
+	// may CancelSetup delete it.
+	setupRefused bool
+	idpPending   *idpPending // the IdP login of a mobile app that waits for its redirect (mobile.go)
 	// breachMu serialises the breach checks, which run without mu (settings.go); it is taken before mu, never while
 	// mu is held.
 	breachMu stdsync.Mutex
@@ -149,6 +157,9 @@ type syncState struct {
 func New(cfg Config) *App {
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
+	}
+	if cfg.Attestation == nil {
+		cfg.Attestation = attestation.Embedded()
 	}
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = DefaultIdleTimeout
@@ -201,6 +212,9 @@ func (a *App) lockLocked() bool {
 	a.dropImportLocked()
 	if a.idpCancel != nil {
 		a.idpCancel() // the login's token would be presented in a session that is gone
+	}
+	if a.keyCancel != nil {
+		a.keyCancel() // the ceremony's platform secret and PIN hash go with the session (07 KS-14e)
 	}
 	a.idpPending = nil
 	if a.s == nil {
@@ -326,6 +340,19 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	if err != nil {
 		return nil, err
 	}
+	if a.pendingSetup() { // a new account with keys that may not be at the server yet (05 §1.1 step 6)
+		sk, err := sync.OpenStateKey(k, rec.Authority, rec.StateKey)
+		if err != nil {
+			return nil, errors.Join(account.ErrSaved, err)
+		}
+		j, err := a.loadSetup(rec, sk)
+		if err != nil {
+			return nil, err
+		}
+		if j != nil {
+			return a.resumeSetup(ctx, rec, ps, k, saved, j, sk)
+		}
+	}
 	keys := authorityKeys(k, saved)
 	conn, err := a.cfg.Net.SignIn(ctx, rec.Server, rec.Account, rec.Authority, keys)
 	var l *logs.AccountLog
@@ -401,6 +428,9 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 	s := &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
 		shown: map[logs.ID]map[logs.ID][]byte{}, released: map[logs.ID]logs.LogRef{}}
 	if err := s.loadFavorites(); err != nil {
+		return nil, err
+	}
+	if err := s.checkKeys(); err != nil {
 		return nil, err
 	}
 	if err := s.loadSettings(); err != nil {

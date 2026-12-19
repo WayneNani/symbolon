@@ -45,6 +45,38 @@ export const deAccount = {
     'Dieses Gerät wird das erste deines Kontos. Danach zeigt die App deine Wiederherstellungscodes; das Konto entsteht erst, wenn du einen davon wieder eintippst.',
   'setup.create.submit': 'Weiter zu den Codes',
   'setup.create.dropped': 'Kein Code stimmte; es wurde kein Konto angelegt. Starte neu.',
+  'setup.method': 'Wie soll dieses Gerät geschützt werden?',
+  'setup.method.key': 'Mit Sicherheitsschlüssel',
+  'setup.method.system': 'Mit dem Schlüsselbund des Systems',
+  'setup.method.key.hint':
+    'Der Schlüssel schützt dieses Gerät: Es lässt sich nur mit ihm entsperren. Ein Schlüssel zu deinem Konto wird er in dieser Version noch nicht; das kommt später.',
+  'setup.method.system.hint': 'Dieses Gerät wird mit der Anmeldung des Systems entsperrt. Sicherheitsschlüssel kannst du später hinzufügen.',
+  'setup.method.systemOnly': 'Dieses Gerät wird mit dem Schlüsselbund des Systems geschützt.',
+  'setup.method.chosen': 'Gewählter Weg: {method}',
+  'setup.key.submit': 'Weiter zum Schlüssel',
+  'setup.key.keys': 'Schlüssel für dieses Gerät',
+  'setup.key.pin': 'PIN des Sicherheitsschlüssels (optional)',
+  'setup.key.pin.hint': 'Leer lassen, wenn der Schlüssel keine PIN hat.',
+  'setup.key.enroll': 'Schlüssel einrichten',
+  'setup.key.second': 'Steck jetzt deinen zweiten Schlüssel ein.',
+  'setup.key.enrollSecond': 'Zweiten Schlüssel einrichten',
+  'setup.key.enrollMore': 'Weiteren Schlüssel einrichten',
+  'setup.key.single': 'Wenn du diesen Schlüssel verlierst, richte dieses Gerät mit dem Wiederherstellungsblatt neu ein.',
+  'setup.key.continueSingle': 'Weiter mit einem Schlüssel',
+  'setup.key.continue': 'Weiter zu den Codes',
+  'setup.key.unconfirmed.warning':
+    'Die Herkunft von Schlüssel {number} ist nicht bestätigt (Software-Authentifikator oder unbekanntes Modell). Verwende ihn nur, wenn du ihm vertraust; mit ihm wird dieses Gerät nicht als hardwaregeschützt registriert.',
+  'setup.key.accept': 'Trotzdem verwenden',
+  'setup.key.acceptLabel': 'Schlüssel {number} trotzdem verwenden',
+  'setup.key.accepted': 'Trotzdem verwendet',
+  'setup.key.storage.hardware': 'Dieses Gerät wird als hardwaregeschützt registriert: Jeder Schlüssel hat die Prüfungen bestanden.',
+  'setup.key.storage.software':
+    'Dieses Gerät wird nicht als hardwaregeschützt registriert, weil die Herkunft eines Schlüssels nicht bestätigt ist.',
+  'setup.key.unavailable':
+    'Das Gerät ist eingerichtet, aber der Server war nicht erreichbar. Entsperre mit deinem Schlüssel, sobald du wieder online bist; dann legt die App das Konto beim Server an.',
+  'setup.key.refused':
+    'Der Server hat die Einrichtung abgelehnt (z. B. ein ungültiger Einladungscode). Auf dem Sperrbildschirm kannst du es erneut versuchen oder die Einrichtung verwerfen.',
+  'setup.key.toLock': 'Weiter zum Sperrbildschirm',
   'setup.recover.title': 'Konto wiederherstellen',
   'setup.recover.hint':
     'Mit einem Code von deinem Wiederherstellungsblatt holst du dein Konto auf dieses Gerät. Es kann danach nur lesen, bis ein anderes Gerät es bestätigt.',

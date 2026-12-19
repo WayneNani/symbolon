@@ -105,22 +105,22 @@ func CreateLocal(ctx context.Context, auths []*Authenticator, rp RP, salt []byte
 	}
 	s := NewSession(auths[0], rp, p)
 	defer s.Close()
-	id, err := s.RegisterLocal(ctx, nil)
+	r, err := s.RegisterLocal(ctx, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	a, err := s.Assert(ctx, randomBytes(32), id, salt)
+	a, err := s.Assert(ctx, randomBytes(32), r.CredentialID, salt)
 	if err != nil {
 		return nil, nil, err
 	}
-	return id, a.PRF, nil
+	return r.CredentialID, a.PRF, nil
 }
 
 // RegisterLocal registers a dedicated credential of the security-key unlock on the session's authenticator
 // (07 KS-9): a random challenge and user handle, credProtect level 1 where the key supports it, and exclude, the
 // credentials already in the device record, so that one key is not enrolled twice (ErrExcluded). The exclusion is
 // checked with silent probes (Find, in chunks the key accepts) instead of an exclusion list in the request.
-func (s *Session) RegisterLocal(ctx context.Context, exclude [][]byte) ([]byte, error) {
+func (s *Session) RegisterLocal(ctx context.Context, exclude [][]byte) (*Registration, error) {
 	_, err := s.a.Find(ctx, s.rp, exclude) // silent probes in chunks of maxCredentialCountInList; none sent if empty
 	if err == nil {
 		return nil, ErrExcluded
@@ -130,11 +130,7 @@ func (s *Session) RegisterLocal(ctx context.Context, exclude [][]byte) ([]byte, 
 	}
 	o := &CreationOptions{Challenge: randomBytes(32), UserID: randomBytes(16), UserName: localUser,
 		UserDisplayName: localUser, Algorithms: []int{algES256, algEdDSA}, credProtect: credProtectOptional}
-	r, err := s.Register(ctx, o)
-	if err != nil {
-		return nil, err
-	}
-	return r.CredentialID, nil
+	return s.Register(ctx, o)
 }
 
 // EvaluateLocal evaluates hmac-secret for salt with the credential of rp on whichever authenticator holds it

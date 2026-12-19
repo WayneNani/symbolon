@@ -77,6 +77,14 @@ export const de = {
   'lock.unlock.polkit': 'Mit Systemanmeldung entsperren',
   'lock.unlock.security-key': 'Mit Sicherheitsschlüssel entsperren',
   'lock.unlocking': 'Entsperren …',
+  'lock.setup.pending':
+    'Die Einrichtung ist noch nicht abgeschlossen. Entsperre mit deinem Schlüssel, um das Konto beim Server anzulegen.',
+  'lock.setup.refused': 'Der Server hat die Einrichtung abgelehnt (z. B. ein ungültiger Einladungscode).',
+  'lock.setup.discard': 'Einrichtung verwerfen',
+  'lock.setup.discard.title': 'Einrichtung verwerfen?',
+  'lock.setup.discard.body':
+    'Der Datensatz dieses Geräts und alle lokalen Daten der Einrichtung werden gelöscht. Das Wiederherstellungsblatt dieser Einrichtung ist danach ungültig. Anschließend kannst du das Gerät neu einrichten.',
+  'lock.setup.discard.confirm': 'Verwerfen',
 
   'error.title': 'Das hat nicht geklappt',
   'error.retry': 'Erneut versuchen',
@@ -94,10 +102,22 @@ export const de = {
   'error.pin-invalid': 'Die PIN stimmt nicht (mindestens 4 Zeichen). Bitte erneut eingeben.',
   'error.security-key':
     'Kein passender Sicherheitsschlüssel: Schlüssel anschließen (genau einen beim Einrichten), berühren, wenn er blinkt; eine gesperrte PIN setzt nur das Werkzeug des Herstellers zurück.',
+  'error.security-key-unsuitable':
+    'Der Schlüssel ist ungeeignet: Er braucht hmac-secret und eine PIN oder eingebaute Prüfung und muss Prüfung und Berührung trennen.',
+  'error.security-key-enrolled': 'Dieser Schlüssel entsperrt das Gerät schon. Schließe einen anderen an.',
+  'error.security-key-last': 'Der letzte Schlüssel lässt sich nicht entfernen, weil nur noch Schlüssel dieses Gerät öffnen.',
+  'error.security-key-broker':
+    'Der Vermittler für Sicherheitsschlüssel ist nicht installiert oder antwortet nicht. Installiere das Paket space.symbolon.Desktop.Hid neben der App. Notweg: flatpak override --user --device=all space.symbolon.Desktop (gibt der App alle Geräte frei).',
+  'error.security-key-unknown': 'Dieser Sicherheitsschlüssel entsperrt dieses Gerät nicht.',
+  'error.security-key-unchecked':
+    'Ein Schlüssel wurde vor den Prüfungen eingerichtet und kann nicht der einzige Weg ins Gerät werden. Entferne ihn und füge ihn neu hinzu.',
+  'error.security-key-busy': 'Gerade läuft schon eine Aktion mit dem Sicherheitsschlüssel. Warte, bis sie fertig ist, und versuche es dann erneut.',
+  'error.changed': 'Währenddessen hat sich etwas geändert. Bitte erneut versuchen.',
   'error.rp-mismatch':
     'Der Server nutzt eine andere Passkey-RP-ID als angegeben. Prüfe die RP-ID; sie gilt für das Konto auf Dauer.',
   'error.update':
     'Daten auf dem Server nutzen ein neueres Format, als diese Version von Symbolon kennt. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen.',
+  'error.setup-refused': 'Der Server hat die Einrichtung abgelehnt.',
   'error.unknown': 'Etwas ist schiefgegangen.',
 
   'nav.label': 'Tresore und Bereiche',

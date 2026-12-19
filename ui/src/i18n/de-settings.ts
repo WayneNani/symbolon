@@ -24,12 +24,37 @@ export const deSettings = {
   'settings.saved': 'Gespeichert',
   'settings.securityKey': 'Sicherheitsschlüssel',
   'settings.securityKey.hint':
-    'Entsperrt dieses Gerät statt der Systemanmeldung, mit Berührung und PIN des Schlüssels. Die Systemanmeldung bleibt möglich. Der Server erfährt davon nichts.',
-  'settings.securityKey.enrolled': 'Ein Sicherheitsschlüssel entsperrt dieses Gerät.',
+    'Entsperrt dieses Gerät statt der Systemanmeldung, mit Berührung und PIN eines Schlüssels. Mehrere Schlüssel sind möglich, jeder entsperrt allein; die Systemanmeldung bleibt, bis du sie abschaltest. Der Server erfährt davon nichts.',
+  'settings.securityKey.keys': 'Eingetragene Schlüssel',
+  'settings.securityKey.key': 'Schlüssel {number}',
+  'settings.securityKey.model': '{model} · Herkunft bestätigt',
+  'settings.securityKey.unconfirmed': 'Herkunft nicht bestätigt',
   'settings.securityKey.enroll': 'Angeschlossenen Schlüssel einrichten',
+  'settings.securityKey.enrollMore': 'Weiteren Schlüssel hinzufügen',
+  'settings.securityKey.full': 'Es sind bereits {max} Schlüssel eingetragen, mehr geht nicht.',
+  'settings.securityKey.enrollTouch': 'Berühre den Schlüssel viermal, jedes Mal, wenn er blinkt …',
+  'settings.securityKey.unchecked':
+    'Vor den Prüfungen eingerichtet – entfernen und neu hinzufügen, um nur noch mit Schlüsseln zu entsperren',
+  'settings.securityKey.single':
+    'Wenn du diesen Schlüssel verlierst, richte das Gerät mit dem Wiederherstellungsblatt neu ein. Ein zweiter Schlüssel verhindert das.',
+  'settings.securityKey.secondTip': 'Ein zweiter Schlüssel dient als Ersatz, falls du später nur noch mit Schlüsseln entsperrst.',
   'settings.securityKey.remove': 'Entfernen',
+  'settings.securityKey.removeLabel': 'Schlüssel {number} entfernen',
+  'settings.securityKey.remove.title': 'Schlüssel {number} entfernen?',
+  'settings.securityKey.remove.body':
+    'Schlüssel {number} entsperrt dieses Gerät danach nicht mehr. Der Eintrag auf dem Schlüssel selbst bleibt; ihn löscht nur das Werkzeug des Herstellers.',
   'settings.securityKey.added': 'Sicherheitsschlüssel eingerichtet',
-  'settings.securityKey.removed': 'Entsperren mit Sicherheitsschlüssel entfernt',
+  'settings.securityKey.removed': 'Schlüssel entfernt',
+  'settings.securityKey.keysOnly': 'Nur noch mit Sicherheitsschlüssel entsperren',
+  'settings.securityKey.keysOnly.title': 'Nur noch mit Sicherheitsschlüssel entsperren?',
+  'settings.securityKey.keysOnly.body':
+    'Einer der eingetragenen Schlüssel bestätigt das mit Berührung und PIN, dann wird die Kopie im Schlüsselbund gelöscht. Danach öffnen nur noch die eingetragenen Schlüssel dieses Gerät, die Systemanmeldung nicht mehr. Der letzte Schlüssel lässt sich dann nicht mehr entfernen. Das Gerät bleibt als „software“ eingestuft.',
+  'settings.securityKey.keysOnly.single':
+    'Du hast nur einen Schlüssel eingetragen. Trage vorher einen zweiten ein: Geht der einzige verloren, hilft nur noch das Wiederherstellungsblatt.',
+  'settings.securityKey.keysOnly.confirm': 'Kopie löschen',
+  'settings.securityKey.keysOnly.done': 'Kopie im Schlüsselbund gelöscht',
+  'settings.securityKey.keysOnly.active':
+    'Nur noch die eingetragenen Schlüssel entsperren dieses Gerät; der letzte lässt sich nicht entfernen.',
   'securityKey.pin': 'PIN des Sicherheitsschlüssels',
   'securityKey.continue': 'Weiter',
   'securityKey.touch': 'Berühre den Sicherheitsschlüssel …',

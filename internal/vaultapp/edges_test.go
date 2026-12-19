@@ -53,7 +53,7 @@ func TestRecordAndStateDamage(t *testing.T) {
 		must(t, err)
 		must(t, os.WriteFile(recPath, b, 0o600))
 	}
-	rewrite(func(r *record) { r.V = 2 })
+	rewrite(func(r *record) { r.V = recordVersionKeys + 1 })
 	wantCode(t, x.b.Unlock(), CodeUnlockFailed)
 	rewrite(func(r *record) { r.StateKey[len(r.StateKey)-1] ^= 1 })
 	wantCode(t, x.b.Unlock(), CodeUnlockFailed)

@@ -1,9 +1,12 @@
-import { useState, type SubmitEvent } from 'react';
-import type { AccountBackend, RecoveryCodesResult, RecoverySheet } from '../backend/account-types';
+import { useCallback, useState, type SubmitEvent } from 'react';
+import type { AccountBackend, AccountRequest, KeySetup, RecoveryCodesResult, RecoverySheet } from '../backend/account-types';
+import type { SecurityKeyBackend } from '../backend/securitykey-types';
 import { errorCode, type BackendErrorCode } from '../backend/types';
 import { Button } from '../components/ui/button';
 import { Input, Label } from '../components/ui/input';
 import { useI18n } from '../i18n';
+import { useAsync } from '../lib/useAsync';
+import { KeySetupStep } from './KeySetup';
 import { RecoverySheetView, TypeBackForm } from './RecoverySheet';
 
 /** The fields every setup asks for: server, account, device name. */
@@ -64,23 +67,79 @@ function Failure({ code }: { code: BackendErrorCode | null }) {
 
 const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
 
+type Method = 'key' | 'system';
+
+/**
+ * The ways to protect the new device (spec/07 KS-14g): a security key first and preselected where the app reaches
+ * keys, else the system's key store. The page names the chosen way.
+ */
+function MethodChoice({ keys, method, onChange }: { keys: boolean; method: Method; onChange: (method: Method) => void }) {
+  const { t } = useI18n();
+  if (!keys) {
+    return <p className="m-0 mt-2 text-sm text-muted">{t('setup.method.systemOnly')}</p>;
+  }
+  const options: readonly Method[] = ['key', 'system'];
+  return (
+    <fieldset className="m-0 mt-2 flex flex-col gap-1.5 border-0 p-0">
+      <legend className="mb-1 p-0 text-xs font-medium text-muted">{t('setup.method')}</legend>
+      {options.map((m) => (
+        <label key={m} className="flex items-center gap-2 text-sm">
+          <input
+            type="radio"
+            name="method"
+            value={m}
+            checked={method === m}
+            onChange={() => {
+              onChange(m);
+            }}
+          />
+          {t(`setup.method.${m}`)}
+        </label>
+      ))}
+      <p className="m-0 text-xs text-muted">{t(`setup.method.${method}.hint`)}</p>
+    </fieldset>
+  );
+}
+
 /**
  * Creates an account (spec/05 §1, the CLI's `symbolon init`): server, account, device name, RP ID and the operator's
- * invite; then the recovery sheet once, and one code typed back. Only then does the account exist; the backend is
- * unlocked afterwards (onDone).
+ * invite, and the way that protects the device (07 KS-14g). With a security key the keys are anchored first
+ * (05 §1.1, KeySetupStep); then the recovery sheet once, and one code typed back. Only then does the account exist;
+ * the backend is unlocked afterwards (onDone). A setup with keys that is stored but did not reach the server
+ * ("unavailable", "setup-refused") says so and goes on to the lock screen (onDone as well).
  */
-export function CreateAccountFlow({ account, onDone }: { account: AccountBackend; onDone: () => void }) {
+export function CreateAccountFlow({
+  account,
+  securityKey,
+  onDone,
+}: {
+  account: AccountBackend;
+  securityKey?: SecurityKeyBackend | undefined;
+  onDone: () => void;
+}) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<BackendErrorCode | null>(null);
   const [sheet, setSheet] = useState<RecoverySheet | null>(null);
   const [typing, setTyping] = useState(false);
   const [dropped, setDropped] = useState(false);
+  const [chosen, setChosen] = useState<Method | null>(null);
+  const [keySetup, setKeySetup] = useState<KeySetup | null>(null);
+  const [stored, setStored] = useState<'unavailable' | 'setup-refused' | null>(null);
+  const load = useCallback(
+    () => (securityKey === undefined ? Promise.resolve(false) : securityKey.getSecurityKey().then((s) => s.available)),
+    [securityKey],
+  );
+  const { state } = useAsync(load);
+  const keys = state.status === 'ok' && state.data;
+  // KS-14g: the key is preselected where the app reaches keys; the user's choice wins.
+  const method: Method = keys ? (chosen ?? 'key') : 'system';
 
   const restart = (code: BackendErrorCode | null) => {
     setSheet(null);
     setTyping(false);
     setBusy(false);
+    setKeySetup(null);
     setFailure(code);
   };
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -89,17 +148,24 @@ export function CreateAccountFlow({ account, onDone }: { account: AccountBackend
     setBusy(true);
     setFailure(null);
     setDropped(false);
-    account
-      .startAccount({
-        server: field(form, 'server'),
-        handle: field(form, 'handle'),
-        deviceName: field(form, 'device'),
-        rpId: field(form, 'rpid'),
-        invite: field(form, 'invite'),
-      })
-      .then(setSheet, (error: unknown) => {
-        restart(errorCode(error));
-      });
+    const request: AccountRequest = {
+      server: field(form, 'server'),
+      handle: field(form, 'handle'),
+      deviceName: field(form, 'device'),
+      rpId: field(form, 'rpid'),
+      invite: field(form, 'invite'),
+    };
+    const failed = (error: unknown) => {
+      restart(errorCode(error));
+    };
+    if (method === 'key') {
+      account.beginKeySetup(request).then((setup) => {
+        setBusy(false);
+        setKeySetup(setup);
+      }, failed);
+      return;
+    }
+    account.startAccount(request).then(setSheet, failed);
   };
   const done = (result: RecoveryCodesResult) => {
     if (result.stored) {
@@ -109,25 +175,43 @@ export function CreateAccountFlow({ account, onDone }: { account: AccountBackend
     restart(null);
     setDropped(true);
   };
+  const confirmFailed = (error: unknown) => {
+    const code = errorCode(error);
+    // 05 §1.1 step 6: the device is stored, only the server step is missing; the lock screen goes on from here.
+    if (keySetup !== null && (code === 'unavailable' || code === 'setup-refused')) {
+      setStored(code);
+      return;
+    }
+    restart(code);
+  };
   const cancel = () => {
     restart(null);
     void account.cancelSetup();
   };
 
-  // The form stays mounted (hidden) while the sheet is shown, so that its values are there again after a restart.
+  if (stored !== null) {
+    return (
+      <div className="flex w-full flex-col gap-3 text-left">
+        <p role="alert" className="m-0 text-sm text-warn">
+          {t(stored === 'unavailable' ? 'setup.key.unavailable' : 'setup.key.refused')}
+        </p>
+        <Button variant="primary" className="self-end" autoFocus onClick={onDone}>
+          {t('setup.key.toLock')}
+        </Button>
+      </div>
+    );
+  }
+
+  const formHidden = sheet !== null || keySetup !== null;
+  // The form stays mounted (hidden) while the keys or the sheet are shown, so that its values are there again after a
+  // restart.
   return (
     <>
       {sheet !== null && (
         <div className="flex w-full flex-col gap-3 text-left">
           <p className="m-0 text-sm text-muted">{t('recovery.sheet.description')}</p>
           {typing ? (
-            <TypeBackForm
-              check={(code) => account.confirmAccount(code)}
-              onResult={done}
-              onFailure={(error) => {
-                restart(errorCode(error));
-              }}
-            />
+            <TypeBackForm check={(code) => account.confirmAccount(code)} onResult={done} onFailure={confirmFailed} />
           ) : (
             <RecoverySheetView sheet={sheet} />
           )}
@@ -155,16 +239,20 @@ export function CreateAccountFlow({ account, onDone }: { account: AccountBackend
           </div>
         </div>
       )}
-      <p hidden={sheet !== null} className="m-0 text-sm text-muted">
+      {sheet === null && keySetup !== null && (
+        <KeySetupStep account={account} setup={keySetup} onSetup={setKeySetup} onSheet={setSheet} onCancel={cancel} />
+      )}
+      <p hidden={formHidden} className="m-0 text-sm text-muted">
         {t('setup.create.hint')}
       </p>
-      <form hidden={sheet !== null} className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
+      <form hidden={formHidden} className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
         <JoinFields prefix="create" />
         <RpIdField prefix="create" hint={t('setup.rpId.create')} />
         <Label htmlFor="create-invite">{t('setup.invite')}</Label>
         <Input id="create-invite" name="invite" type="password" required autoComplete="off" />
+        <MethodChoice keys={keys} method={method} onChange={setChosen} />
         <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy}>
-          {busy ? t('setup.starting') : t('setup.create.submit')}
+          {busy ? t('setup.starting') : t(method === 'key' ? 'setup.key.submit' : 'setup.create.submit')}
         </Button>
       </form>
       <Failure code={failure} />

@@ -349,7 +349,13 @@ func (c *memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) e
 	if c.n.appends == c.n.appendFailAt {
 		return errInjected
 	}
-	return c.Session.AppendLog(ctx, id, e)
+	err := c.Session.AppendLog(ctx, id, e)
+	if errors.Is(err, sync.ErrConflict) { // as core/client: an identical entry at the position is no conflict
+		if stored, gerr := c.Session.GetLog(ctx, id, e.Seq); gerr == nil && len(stored) > 0 && bytes.Equal(stored[0], e.Bytes) {
+			return nil
+		}
+	}
+	return err
 }
 
 func (c *memConn) GetEnvelopes(ctx context.Context, r []byte, after uint64) ([]sync.Envelope, error) {
@@ -549,7 +555,7 @@ func (d *fakeDesktop) SaveFile(string, string) (string, error) { return d.savePa
 // memStore is a key store in memory that records prompts (Load) and can refuse them.
 type memStore struct {
 	secrets              map[string]crypto.Secret
-	loads                int
+	loads, deletes       int // Load and Delete calls
 	cancel               bool
 	createErr, deleteErr error
 }
@@ -580,6 +586,7 @@ func (m *memStore) Load(_ context.Context, id string) (crypto.Secret, error) {
 }
 
 func (m *memStore) Delete(_ context.Context, id string) error {
+	m.deletes++
 	if m.deleteErr != nil {
 		return m.deleteErr
 	}

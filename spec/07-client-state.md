@@ -273,14 +273,26 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   HKDF(ikm = prf_out, salt = authority_id, info = LABEL("security-key-unlock"), L = 32)`. A record of format
   version 1 with a single `security_key` entry is read as a list of one; the app writes `security_keys` (and the
   record's next format version) only when a second key is added or the key store is `security-key` (KS-14), so an
-  older app keeps reading a record it can open. A record whose `rp_id` is no valid RP ID never reaches the key; a
-  changed one only makes the key miss the credential (it is scoped to its RP ID). Enrolling a key that already has
-  an entry (same credential) replaces that entry.
+  older app keeps reading a record it can open; a version 2 record is never written back as version 1. The single
+  entry of a version 1 record carries no `check` and no `authority` (an older app refuses unknown keys); its check is
+  only in the sealed copy. The sealed copy is the file `security-keys` beside the favourites (KS-8), sealed under
+  `K_state`: `[{credential: H(credential_id), check}]`, at most 8 entries. Adding a key writes the copy first and the
+  record second, removing one the record first; so the copy may hold more entries than the record (a crash between
+  the two writes), never fewer, and the next unlock drops the extra ones. A version 2 record with entries but without
+  a copy, or with an entry whose check is missing from the copy or differs, stops the unlock (`account.ErrSaved`). A
+  version 1 record whose entry is not in the copy (enrolled by an older app) gets a zero check (`passed: false`,
+  AAGUID zero) marked `unchecked: true` in the copy at the next unlock: such a key was never measured, keeps
+  unlocking, and cannot become the only way in (KS-11) until it is removed and added again. The AAGUID is shown only
+  while unlocked, from the copy. A record of version 2 is not read by an app older than this rule. A record whose `rp_id` is no valid RP ID never reaches the key; a
+  changed one only makes the key miss the credential (it is scoped to its RP ID). A key that already holds one of the
+  record's credentials is not enrolled again (the silent probe of the exclusion finds it; "this key already unlocks
+  this device"). One ceremony of this kind runs at a time, and the lock cancels it (KS-5, KS-14e).
 - KS-10 (unlocking with a key): the app finds which connected key holds which entry's credential with the silent
   probe of 05 SK-7 step 3 (`up: false`, no UV, no extension; nothing of it is kept), then runs `getAssertion` over
   that credential with the salt of KS-9 (touch and PIN or built-in verification, SK-5, SK-6) → `K_unlock` →
-  unwrap. A key that holds none of the credentials, a reset key or a wrong output fails the unwrap (`crypto.ErrAuth`,
-  shown as "this security key does not unlock this device"). A device with the Secret Service store then offers
+  unwrap. A key that holds none of the credentials (a reset key, another key) is "this security key does not unlock
+  this device"; a wrong output fails the unwrap (`crypto.ErrAuth`). If the record changed while the key waited (an
+  unlock or a change of the keys in between), the unlock opens nothing and asks to try again. A device with the Secret Service store then offers
   the Secret Service prompt; a device with the `security-key` store offers nothing else (KS-14, 27 HB-6). The rest
   of the unlock is KS-2 onwards with the unwrapped secret; the idle lock and the lock events of KS-5 apply, with
   KS-16 for the unlocks after the first one of a session.
@@ -288,7 +300,11 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   key enforces that verification for `hmac-secret`. On a device with the Secret Service store the Secret Service copy
   stays unless the user deletes it (KS-14d); the device keeps `storage = "software"` either way (DV-2: the weaker
   of its ways in, DV-4). A device that deleted its Secret Service item switches its record to `key_store =
-  "security-key"`, keeps `"software"`, and KS-10 offers no Secret Service prompt any more. A malicious server learns
+  "security-key"`, keeps `"software"`, and KS-10 offers no Secret Service prompt any more. Deleting needs every entry
+  checked (none `unchecked`, KS-9) and an unlock with one of the keys (KS-10, with verification) that yields the
+  session's platform secret; then the item is deleted (a missing item is no error), and only then the record
+  switches. A crash, a lock or a failed write in between leaves the old record, which the keys open, and the user
+  repeats the action. The key store's dialog and the touch run outside the app's lock, which cancels them. A malicious server learns
   nothing of a dedicated credential. Removing a key deletes its entry from the record; the credential stays on the
   key (it takes no slot). The PIN travels from the app's dialog through the bindings to the Go side, which is the
   process that already holds the decrypted vault while it is unlocked; it is not stored (SK-6, KS-14e).
@@ -347,7 +363,11 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     3. **Attestation:** the local attestation check of 05 SK-4a passed for the credential's registration.
     
     A key that fails 1 or 2 is refused for the `security-key` store (it may still be a passkey authority through
-    SK-4). A key that fails only 3 is offered with the warning of SK-4a; if the user accepts before the genesis
+    SK-4). The desktop app refuses it as a lock on every device, because a Secret Service device becomes a
+    `security-key` device when it deletes its item (KS-11). 3 checks against the root list compiled into the app
+    (05 SK-4a, `internal/ctap/attestation`); a key with self attestation, another format than `packed` with `x5c`,
+    or a vendor not in the list fails 3, and the app then shows "origin not confirmed" instead of the model. A key
+    that fails only 3 is offered with the warning of SK-4a; if the user accepts before the genesis
     (05 §1.1 steps 3 and 4), the device registers `"software"`. After the genesis `storage` is fixed (02 DV-4): a
     `"hardware"` device refuses such a key, a `"software"` device takes it.
   - KS-14d (never overstate, 02 DV-4): a `"hardware"` device never adds a weaker way in: no Secret Service item, no

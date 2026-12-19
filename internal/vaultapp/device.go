@@ -34,6 +34,9 @@ const (
 	fileFavorites = "favorites"
 	dirSync       = "sync"
 	recordVersion = 1
+	// recordVersionKeys is the record with security_keys (07 KS-9): written once a device holds a second key or
+	// the key store "security-key"; never written back as version 1.
+	recordVersionKeys = 2
 )
 
 // record is the device record. It holds no clear secret: the state key is wrapped under KEK_dev and the saved
@@ -50,9 +53,11 @@ type record struct {
 	StoreID   string  `cbor:"store_id"`
 	StateKey  []byte  `cbor:"state_key"`
 	Saved     []byte  `cbor:"saved"`
-	// SecurityKey is the security-key unlock (07 KS-9): the dedicated credential and the wrap of the platform
-	// secret under K_unlock; absent when none is enrolled.
+	// SecurityKey is the one security key of a version 1 record (07 KS-9): the dedicated credential and the wrap
+	// of the platform secret under K_unlock; absent when none is enrolled.
 	SecurityKey *securityKeyRecord `cbor:"security_key,omitempty"`
+	// SecurityKeys are the keys of a version 2 record (1…4 keys, at most 8 entries, KS-9).
+	SecurityKeys []securityKeyRecord `cbor:"security_keys,omitempty"`
 }
 
 // errNoDevice: the data directory holds no device record.
@@ -73,7 +78,7 @@ func (a *App) createDirs() error {
 
 // dataFiles are the files and directories of the data directory beside the device record.
 func dataFiles() []string {
-	return []string{dirSync, fileFavorites, fileSettings, devicelayer.FileJournal, sshlocal.FileSettings,
+	return []string{dirSync, fileFavorites, fileKeyChecks, fileSettings, devicelayer.FileJournal, sshlocal.FileSettings,
 		sshlocal.FileLog, filePairings, fileReleases, icons.CacheFile, fileAutoType, fileAlerts}
 }
 
@@ -99,8 +104,11 @@ func (a *App) loadRecord() (*record, error) {
 	if err := cbor.Unmarshal(b, &r); err != nil {
 		return nil, fmt.Errorf("%w: the device record does not decode", account.ErrSaved)
 	}
-	if r.V != recordVersion {
+	if r.V != recordVersion && r.V != recordVersionKeys {
 		return nil, fmt.Errorf("%w: unknown device record version", account.ErrSaved)
+	}
+	if !r.validKeys() {
+		return nil, fmt.Errorf("%w: the security keys of the device record are malformed", account.ErrSaved)
 	}
 	return &r, nil
 }

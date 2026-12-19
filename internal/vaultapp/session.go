@@ -64,6 +64,10 @@ type session struct {
 	vaults    []*vaultInfo
 	entries   map[key]*entry
 	favorites map[key]bool
+	// checks are the sealed checks of the security keys in the record (07 KS-9), loaded by checkKeys.
+	checks map[logs.Hash]keyCheck
+	// unchecked are the entries enrolled before the checks of KS-14c existed (from the sealed copy).
+	unchecked map[logs.Hash]bool
 	recent    []key
 	report    *health.Report
 	findings  map[key]*health.Finding

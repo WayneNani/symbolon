@@ -4,6 +4,7 @@ import type {
   DeletionResult,
   AccountRequest,
   ConfirmRequestView,
+  KeySetup,
   RecoveryCheck,
   RecoveryCodesResult,
   RecoveryRequest,
@@ -36,6 +37,18 @@ export class WailsAccount implements AccountBackend {
   }
   confirmAccount(code: string): Promise<RecoveryCodesResult> {
     return this.call('ConfirmAccount', code);
+  }
+  beginKeySetup(request: AccountRequest): Promise<KeySetup> {
+    return this.call('BeginKeySetup', request);
+  }
+  enrollSetupKey(pin: string): Promise<KeySetup> {
+    return this.call('EnrollSetupKey', pin);
+  }
+  removeSetupKey(id: string): Promise<KeySetup> {
+    return this.call('RemoveSetupKey', id);
+  }
+  finishKeySetup(): Promise<RecoverySheet> {
+    return this.call('FinishKeySetup');
   }
   startRecovery(request: RecoveryRequest): Promise<RecoveryCheck> {
     return this.call('StartRecovery', request);

@@ -93,14 +93,21 @@ func (b *Bindings) UnlockWithSecurityKey(pin string) error {
 	return do(b, func(ctx context.Context) error { return b.app.UnlockWithSecurityKey(ctx, pin) })
 }
 
-// EnrollSecurityKey enrols the one connected security key for unlocking this device (07 KS-9).
+// EnrollSecurityKey adds the one connected security key as a way to unlock this device (07 KS-9, KS-14c).
 func (b *Bindings) EnrollSecurityKey(pin string) error {
 	return do(b, func(ctx context.Context) error { return b.app.EnrollSecurityKey(ctx, pin) })
 }
 
-// RemoveSecurityKey removes the security-key unlock of this device (07 KS-11).
-func (b *Bindings) RemoveSecurityKey() error {
-	return do(b, func(context.Context) error { return b.app.RemoveSecurityKey() })
+// RemoveSecurityKey removes one key (its id from getSecurityKey) from this device (07 KS-11, KS-14b).
+func (b *Bindings) RemoveSecurityKey(id string) error {
+	return do(b, func(context.Context) error { return b.app.RemoveSecurityKey(id) })
+}
+
+// RemoveKeyStoreCopy deletes the key store's copy of the platform secret after one of the device's keys opened it
+// (touch, and the PIN as for UnlockWithSecurityKey); afterwards only the security keys open this device (07 KS-11,
+// KS-14d).
+func (b *Bindings) RemoveKeyStoreCopy(pin string) error {
+	return do(b, func(ctx context.Context) error { return b.app.RemoveKeyStoreCopy(ctx, pin) })
 }
 
 // Lock locks now.

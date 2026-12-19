@@ -100,6 +100,9 @@ type Options struct {
 	Storage  string        // logs.StorageHardware or logs.StorageSoftware (DV-2)
 	Name     string        // device name, already NFC-normalised by the caller (EN-4)
 	Now      func() uint64 // clock for the informational entry time; nil means 0
+	// Authority is the device authority id of a new account (Create) when the caller chose it before the genesis
+	// (05 §1.1 step 3: security keys are anchored to it first); the zero id means a fresh one.
+	Authority logs.ID
 }
 
 // DeviceKEK returns KEK_dev = HKDF(ikm = platform_secret, salt = authority id, info = LABEL("device-kek"), L = 32)

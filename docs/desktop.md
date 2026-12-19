@@ -97,6 +97,15 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   entsperrt. Abbrechen oder dreimal ein falscher Code verwerfen alles samt Schlüsselbund-Eintrag. Schlägt ein Upload
   fehl, nachdem der Server das Konto angelegt hat, bleibt das Gerät nicht stehen; das Handle ist dann vergeben (wie
   bei einem abgebrochenen `symbolon init`).
+- **Neues Konto mit Sicherheitsschlüssel** (spec/05 §1.1, `keysetup.go`; vorausgewählt, wenn die App Keys
+  erreicht): dieselben Eingaben, dann wird der angesteckte Key eingerichtet (PIN einmal, viermal berühren) und
+  gleich um einen zweiten gebeten. Die App prüft jeden Key (KS-14c) und zeigt „Herkunft bestätigt“ oder eine
+  Warnung; nur wenn alle Keys bestehen, registriert sich das Gerät als hardwaregeschützt. Das Geheimnis existiert
+  nur in den Umhüllungen der Keys, ohne Schlüsselbund-Eintrag. Nach dem Blatt und dem eingetippten Code schreibt
+  die App zuerst lokal (Gerätedatensatz und ein versiegeltes Einrichtungsjournal) und legt erst dann das Konto beim
+  Server an. Ist der Server nicht erreichbar, schließt das nächste Entsperren mit dem Key die Einrichtung ab; lehnt
+  er ab (z. B. ein ungültiges Einladungstoken), kann man die Einrichtung auf dem Sperrbildschirm verwerfen. Die Keys
+  sind in dieser Version Schlösser dieses Geräts, noch keine Schlüssel zum Konto (OI-282).
 - **Wiederherstellen:** Server, Konto, Gerätename und die RP-ID vom Blatt. Die App zeigt den Konto-Fingerabdruck zum
   Vergleich mit dem Blatt; erst nach „Ja, er stimmt“ fragt sie den Code. Ein Code, der nicht passt, darf erneut
   eingegeben werden. Danach ist die App entsperrt, das Gerät aber **unbestätigt** und kann nur lesen.
@@ -134,22 +143,33 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   speichert sie trotzdem; dort hilft nur, die App in seinen Einstellungen auszunehmen.
 - **Wichtig:** Im Dialog des Schlüsselbunds **nicht** „automatisch entsperren, wenn ich angemeldet bin“ wählen und der
   Sammlung kein leeres Passwort geben. Sonst gibt es keine Anwesenheitsprüfung mehr (KS-7).
-- **Mit Sicherheitsschlüssel entsperren** (spec/07 KS-9…KS-11, AP 2.3): unter Einstellungen → Sicherheitsschlüssel
-  „Angeschlossenen Schlüssel einrichten“ (genau ein FIDO2-Key mit `hmac-secret` und PIN oder Fingerabdruck
-  angeschlossen). Die App legt auf dem Key einen eigenen, nicht auffindbaren Credential an (für die RP-ID des
+- **Mit Sicherheitsschlüssel entsperren** (spec/07 KS-9…KS-11, KS-14, AP 2.3): unter Einstellungen →
+  Sicherheitsschlüssel einen Key hinzufügen (genau einen FIDO2-Key mit `hmac-secret` und PIN oder Fingerabdruck
+  angeschlossen; bis zu vier Keys pro Gerät, jeder entsperrt allein). Das Einrichten braucht vier Berührungen und die
+  PIN einmal: Die App prüft dabei, ob der Key Berührung und Prüfung trennt und stabil antwortet (KS-14c), und lehnt
+  einen ungeeigneten Key ab („Schlüssel ungeeignet“). Die App legt auf dem Key einen eigenen, nicht auffindbaren Credential an (für die RP-ID des
   Kontos, Standard `symbolon.space`, die beim Koppeln vom anderen Gerät kommt; keine Autorität, der Server erfährt
   nichts) und legt das Plattform-Secret, umhüllt mit einem aus `hmac-secret`
   abgeleiteten Schlüssel, im Geräte-Datensatz ab. Der Sperrbildschirm zeigt dann zusätzlich „Mit
   Sicherheitsschlüssel entsperren“: berühren, PIN im Feld der App eingeben (sie geht nur an den Key und wird nicht
-  gespeichert). Die Systemanmeldung bleibt daneben möglich; „Entfernen“ löscht die Umhüllung, der Credential bleibt
-  auf dem Key (er belegt keinen Platz). Ein anderer oder zurückgesetzter Key entsperrt nicht („Entsperren
-  fehlgeschlagen“). Außerhalb von Flatpak greift die App wie die CLI direkt auf `/dev/hidraw*` zu (`docs/cli.md`,
+  gespeichert). Die Systemanmeldung bleibt daneben möglich, bis man „Nur noch mit Sicherheitsschlüssel entsperren“
+  wählt: Dann löscht die App die Kopie im Schlüsselbund, und nur die eingetragenen Keys öffnen das Gerät (KS-11); der
+  letzte Key lässt sich dann nicht mehr entfernen, deshalb besser zwei Keys eintragen. Vorher muss ein eingetragener
+  Key das Gerät einmal öffnen (Berührung, PIN); ein Key, der mit einer älteren Version eingerichtet wurde, muss
+  zuerst entfernt und neu hinzugefügt werden (er wurde nie geprüft). Ab dem zweiten Key oder ohne Kopie im
+  Schlüsselbund öffnet eine ältere Version der App das Gerät nicht mehr (neues Format des Geräte-Datensatzes). Der
+  Geräte-Datensatz nennt das Modell jedes Keys (AAGUID); eine Sicherung des Datenverzeichnisses verrät es also. Beim
+  Einrichten prüft die App die Attestierung des Keys gegen die eingebaute Liste der Hersteller-Roots (zuerst Yubico):
+  Bestanden zeigt sie das Modell mit „Herkunft bestätigt“, sonst „Herkunft nicht bestätigt“ (der Key funktioniert
+  trotzdem, das Gerät gilt dann aber nicht als hardwaregeschützt). „Entfernen“ löscht die
+  Umhüllung eines Keys, der Credential bleibt auf dem Key (er belegt keinen Platz). Ein anderer oder zurückgesetzter
+  Key entsperrt nicht. Außerhalb von Flatpak greift die App wie die CLI direkt auf `/dev/hidraw*` zu (`docs/cli.md`,
   Security-Keys). **Im Flatpak** bekommt sie keinen Gerätezugriff (`--device=dri` reicht nicht); den Key reicht ihr
   der Geräte-Vermittler `space.symbolon.Desktop.Hid` (spec/27), ein eigenes kleines Flatpak (`symbolon-hid.flatpak`
   im Release), das der Session-Bus bei Bedarf startet: Er öffnet nur USB-hidraw-Knoten mit FIDO-Kennung und gibt der
   App deren Dateideskriptoren; alles CTAP, PIN und `hmac-secret` bleiben in der App, die jeden Deskriptor selbst
-  prüft (kein uhid, nur USB, FIDO-Kennung). Ohne Vermittler meldet die App vorerst nur den allgemeinen
-  Security-Key-Fehler; die eigene Meldung mit Installationshinweis (27 HB-6) kommt mit der Oberfläche. Notweg:
+  prüft (kein uhid, nur USB, FIDO-Kennung). Ohne Vermittler meldet die App „Vermittler nicht erreichbar“ mit dem
+  Installationshinweis (27 HB-6). Notweg:
   `flatpak override --user --device=all space.symbolon.Desktop` gibt der App selbst alle Geräte frei; dann versucht
   sie `/dev/hidraw*` zuerst (27 HB-5). Ein FIDO2-Portal (credentialsd) ersetzt den Vermittler, sobald es
   `hmac-secret`/PRF durchreicht und in den Distributionen ist (OI-275).

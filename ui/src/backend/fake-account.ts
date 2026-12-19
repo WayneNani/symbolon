@@ -5,11 +5,13 @@ import type {
   DeletionBlocker,
   DeletionResult,
   ConfirmRequestView,
+  KeySetup,
   RecoveryCheck,
   RecoveryCodesResult,
   RecoveryRequest,
   RecoverySheet,
 } from './account-types';
+import type { FakeAnchoredKey, FakeSetupState } from './fake-securitykey';
 import { BackendError } from './types';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -40,8 +42,36 @@ export const FAKE_CONFIRM_REQUEST: ConfirmRequestView = {
   addedByKind: 'recovery',
 };
 
+/** The most keys of one device (spec/07 KS-9), as FAKE_MAX_KEYS. */
+const MAX_SETUP_KEYS = 4;
+
+/** A running account creation with keys (spec/05 §1.1): its inputs and anchored keys; finished once the sheet showed. */
+interface KeySetupState {
+  keys: FakeAnchoredKey[];
+  finished: boolean;
+  server: string;
+  handle: string;
+  rpId: string;
+}
+
+/** What an account creation with keys needs of the security keys (FakeSecurityKey). */
+export interface FakeSetupKeys {
+  /** Anchors the connected key: a ceremony that rejects like one (PIN, the key's test hook). */
+  anchor(pin: string): FakeAnchoredKey;
+  /** Stores the keys as the device's only way in and the state of the server step. */
+  storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState): void;
+  /** Discards a refused stored setup; whether there was one. */
+  discardSetup(): boolean;
+}
+
 /** What the fake account needs of the FakeBackend. */
 export interface FakeAccountHost {
+  /** The security keys of the app; undefined: the app cannot reach keys (beginKeySetup rejects "unavailable"). */
+  keys?: FakeSetupKeys | undefined;
+  /** A setup with keys is stored but not at the server: the installation holds a device and stays locked. */
+  stored(): void;
+  /** A stored setup was discarded: the installation holds no device any more. */
+  discarded(): void;
   locked(): boolean;
   /** Whether the installation holds no device yet. */
   isNew(): boolean;
@@ -64,6 +94,13 @@ export class FakeAccount implements AccountBackend {
   private pending: { codes: string[]; attempts: number } | null = null;
   private serial = 0;
   private onboarding: 'create' | 'recover' | null = null;
+  /** The running account creation with keys; finished once its sheet was shown. */
+  private keySetup: KeySetupState | null = null;
+  /**
+   * Test hook: how the server answers the next account creation with keys in confirmAccount (spec/05 §1.1 step 6):
+   * the setup is stored either way, and the backend stays locked.
+   */
+  server: 'unavailable' | 'setup-refused' | null = null;
   private wait: {
     resolve: () => void;
     reject: (error: BackendError) => void;
@@ -213,8 +250,98 @@ export class FakeAccount implements AccountBackend {
       const codes = Array.from({ length: 8 }, (_, i) => fakeCode(this.serial * 10 + i));
       this.pending = { codes, attempts: 0 };
       this.onboarding = 'create';
+      this.keySetup = null;
       resolve(this.sheet(codes, request.server.trim(), request.handle.trim(), rpId, 0));
     });
+  }
+
+  private keyState(): KeySetup {
+    const keys = this.keySetup?.keys ?? [];
+    const hardware = keys.length > 0 && keys.every((k) => k.model !== '');
+    return {
+      keys: keys.map((k) => ({ id: k.id, confirmed: k.model !== '', model: k.model })),
+      max: MAX_SETUP_KEYS,
+      storage: hardware ? 'hardware' : 'software',
+    };
+  }
+
+  /** The running setup with keys that has no sheet yet. */
+  private openKeySetup(): KeySetupState {
+    if (this.keySetup === null || this.keySetup.finished) {
+      throw new BackendError('not-found');
+    }
+    return this.keySetup;
+  }
+
+  beginKeySetup(request: AccountRequest): Promise<KeySetup> {
+    return new Promise((resolve) => {
+      if (this.host.keys === undefined) {
+        throw new BackendError('unavailable');
+      }
+      const rpId = this.checkJoin(request);
+      if (request.invite.trim() === '') {
+        throw new BackendError('invalid');
+      }
+      this.pending = null;
+      this.onboarding = null;
+      this.keySetup = { keys: [], finished: false, server: request.server.trim(), handle: request.handle.trim(), rpId };
+      resolve(this.keyState());
+    });
+  }
+
+  enrollSetupKey(pin: string): Promise<KeySetup> {
+    return new Promise((resolve) => {
+      this.failed();
+      const setup = this.openKeySetup();
+      if (setup.keys.length >= MAX_SETUP_KEYS || this.host.keys === undefined) {
+        throw new BackendError('invalid');
+      }
+      setup.keys.push(this.host.keys.anchor(pin));
+      resolve(this.keyState());
+    });
+  }
+
+  removeSetupKey(id: string): Promise<KeySetup> {
+    return new Promise((resolve) => {
+      const setup = this.openKeySetup();
+      const index = setup.keys.findIndex((k) => k.id === id);
+      if (index < 0) {
+        throw new BackendError('not-found');
+      }
+      setup.keys.splice(index, 1);
+      resolve(this.keyState());
+    });
+  }
+
+  finishKeySetup(): Promise<RecoverySheet> {
+    return new Promise((resolve) => {
+      this.failed();
+      const setup = this.openKeySetup();
+      if (setup.keys.length === 0) {
+        throw new BackendError('invalid');
+      }
+      setup.finished = true;
+      this.serial++;
+      const codes = Array.from({ length: 8 }, (_, i) => fakeCode(this.serial * 10 + i));
+      this.pending = { codes, attempts: 0 };
+      this.onboarding = 'create';
+      resolve(this.sheet(codes, setup.server, setup.handle, setup.rpId, 0));
+    });
+  }
+
+  /**
+   * Stores the setup with keys, then creates the account at the server (spec/05 §1.1 steps 5 and 6): with the test
+   * hook `server` set, the setup stays stored and locked and the call rejects.
+   */
+  private createKeyAccount(keys: readonly FakeAnchoredKey[]): void {
+    const answer = this.server;
+    this.server = null;
+    if (answer !== null) {
+      this.host.keys?.storeSetup(keys, answer === 'setup-refused' ? 'refused' : 'pending');
+      this.host.stored();
+      throw new BackendError(answer);
+    }
+    this.host.keys?.storeSetup(keys, 'done');
   }
 
   confirmAccount(code: string): Promise<RecoveryCodesResult> {
@@ -229,13 +356,19 @@ export class FakeAccount implements AccountBackend {
         if (p.attempts === 3) {
           this.pending = null;
           this.onboarding = null;
+          this.keySetup = null;
         }
         resolve({ stored: false, attemptsLeft: 3 - p.attempts, removed: 0 });
         return;
       }
+      const keys = this.keySetup?.keys;
       this.pending = null;
       this.onboarding = null;
+      this.keySetup = null;
       this.recovery.remaining = this.recovery.total;
+      if (keys !== undefined) {
+        this.createKeyAccount(keys);
+      }
       this.host.joined(true);
       resolve({ stored: true, attemptsLeft: 0, removed: 0 });
     });
@@ -267,6 +400,10 @@ export class FakeAccount implements AccountBackend {
   cancelSetup(): Promise<void> {
     this.onboarding = null;
     this.pending = null;
+    this.keySetup = null;
+    if (this.host.keys?.discardSetup() === true) {
+      this.host.discarded();
+    }
     return Promise.resolve();
   }
 

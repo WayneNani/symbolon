@@ -1,6 +1,7 @@
 package vaultapp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -60,6 +61,13 @@ type onboarding struct {
 	set      *account.RecoverySet
 	invite   string
 	attempts int
+	// creating with security keys (05 §1.1): the chosen authority id, the anchored keys with their checks, and the
+	// signed recovery codes (FinishKeySetup); storeID is then "" (the secret exists only in memory and the wraps).
+	byKey     bool
+	authority logs.ID
+	keys      []securityKeyRecord
+	checks    map[logs.Hash]keyCheck
+	codes     *account.Output
 	// recovering: the account, its served log and the AK envelopes (recovery material, 05 §4 step 2).
 	acct    logs.ID
 	entries []*logs.Entry
@@ -78,7 +86,9 @@ func (a *App) dropOnboarding(ctx context.Context) {
 	}
 	if o.ps != nil {
 		o.ps.Wipe()
-		_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), o.storeID)
+		if o.storeID != "" {
+			_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), o.storeID)
+		}
 	}
 }
 
@@ -92,9 +102,6 @@ func (a *App) joinTarget(ctx context.Context, server, handle, name, rp string) (
 	}
 	if _, err := a.loadRecord(); !errors.Is(err, errNoDevice) {
 		return nil, CodeInvalid // a device exists (or the record is unreadable): never overwrite it
-	}
-	if a.cfg.Store == nil {
-		return nil, keystore.ErrUnavailable
 	}
 	o := &onboarding{handle: norm.NFC.String(strings.TrimSpace(handle)),
 		name: norm.NFC.String(strings.TrimSpace(name)), rp: strings.TrimSpace(rp)}
@@ -130,6 +137,9 @@ func (a *App) joinTarget(ctx context.Context, server, handle, name, rp string) (
 func (a *App) StartAccount(ctx context.Context, req AccountRequest) (RecoverySheet, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.cfg.Store == nil {
+		return RecoverySheet{}, keystore.ErrUnavailable
+	}
 	o, err := a.joinTarget(ctx, req.Server, req.Handle, req.DeviceName, req.RPID)
 	if err != nil {
 		return RecoverySheet{}, err
@@ -185,9 +195,30 @@ func (a *App) confirmAccountLocked(ctx context.Context, code string) (RecoveryCo
 		}
 		return RecoveryCodesResult{AttemptsLeft: left}, nil
 	}
+	if o.byKey {
+		return a.createKeyAccount(ctx, o)
+	}
 	if err := a.createAccount(ctx, o); err != nil {
 		a.dropOnboarding(ctx)
 		return RecoveryCodesResult{}, err
+	}
+	return RecoveryCodesResult{Stored: true}, nil
+}
+
+// createKeyAccount stores the setup with keys and opens the device, which creates the account at the server (05 §1.1
+// steps 5 and 6). Once stored, a failure at the server keeps the setup: the next unlock with a key resumes it.
+func (a *App) createKeyAccount(ctx context.Context, o *onboarding) (RecoveryCodesResult, error) {
+	rec, err := a.storeSetup(o)
+	if err != nil {
+		a.dropOnboarding(ctx)
+		return RecoveryCodesResult{}, err
+	}
+	ps := bytes.Clone(o.ps)
+	a.dropOnboarding(ctx)
+	if err := a.finishUnlock(ctx, rec, ps); errors.Is(err, CodeSetupRefused) {
+		return RecoveryCodesResult{}, err
+	} else if err != nil {
+		return RecoveryCodesResult{}, CodeUnavailable // stored: the next unlock with a key resumes it
 	}
 	return RecoveryCodesResult{Stored: true}, nil
 }
@@ -251,6 +282,9 @@ func (a *App) adopt(ctx context.Context, o *onboarding, s *session) {
 func (a *App) StartRecovery(ctx context.Context, req RecoveryRequest) (RecoveryCheck, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.cfg.Store == nil {
+		return RecoveryCheck{}, keystore.ErrUnavailable
+	}
 	o, err := a.joinTarget(ctx, req.Server, req.Handle, req.DeviceName, req.RPID)
 	if err != nil {
 		return RecoveryCheck{}, err
@@ -346,12 +380,16 @@ func (a *App) joinRecovered(ctx context.Context, o *onboarding, d *account.Devic
 	return a.finishUnlock(ctx, s.rec, ps)
 }
 
-// CancelSetup drops an account creation or a recovery that waits for the user.
+// CancelSetup drops an account creation or a recovery that waits for the user, and a stored setup with keys whose
+// invite and sign-in the server refused (05 §1.1 step 6).
 func (a *App) CancelSetup(ctx context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.s == nil && a.keyCancel != nil {
+		a.keyCancel() // a key ceremony of the setup (EnrollSetupKey then finds no setup)
+	}
 	a.dropOnboarding(ctx)
-	return nil
+	return a.discardSetup()
 }
 
 // recoveryEnvelopes keys the served AK envelopes by the entry they name and their recipient (AK-3), as the CLI;

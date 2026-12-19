@@ -67,6 +67,10 @@ type Config struct {
 	SameOutputWithoutUV bool // a faulty key: the same output with and without UV
 	AlwaysUV            bool // alwaysUv: true; an assertion without UV is CTAP2_ERR_PUAT_REQUIRED
 	ForceUV             bool // built-in UV runs even when the platform does not ask (UV set)
+	// AttestationKey and AttestationChain give full attestation (packed with x5c, ES256, 05 SK-4a): the key signs,
+	// the chain (DER, leaf first) goes into x5c. Without them the attestation is self attestation.
+	AttestationKey   *ecdsa.PrivateKey
+	AttestationChain [][]byte
 	// CredProtectDefault is the credProtect level the key applies when the platform asks for none (0: 1);
 	// level 3 hides the credential from assertions without UV (CTAP2_ERR_NO_CREDENTIALS).
 	CredProtectDefault int
@@ -74,6 +78,8 @@ type Config struct {
 	NoCredProtect bool
 	// OneOutput answers two hmac-secret salts with the output of the first only.
 	OneOutput bool
+	// UnstableUV: a faulty key whose output with UV changes from one evaluation to the next.
+	UnstableUV bool
 }
 
 // Call records one CTAP2 command the authenticator received.
@@ -106,6 +112,7 @@ type Authenticator struct {
 	nextCID  uint32
 	calls    []Call
 	aaguid   []byte
+	unstable byte
 }
 
 type credential struct {
@@ -609,6 +616,10 @@ func (a *Authenticator) makeCredential(data []byte) ([]byte, bool) {
 	if len(ext) > 0 {
 		ad = append(ad, must(enc.Marshal(ext))...)
 	}
+	if a.cfg.AttestationKey != nil {
+		st := map[string]any{"alg": -7, "sig": sign(a.cfg.AttestationKey, ad, r.ClientDataHash), "x5c": a.cfg.AttestationChain}
+		return reply(map[int]any{1: "packed", 2: ad, 3: st}), true
+	}
 	sig := sign(key, ad, r.ClientDataHash)
 	return reply(map[int]any{1: "packed", 2: ad, 3: map[string]any{"alg": -7, "sig": sig}}), true
 }
@@ -738,6 +749,10 @@ func (a *Authenticator) hmacSecret(raw cbor.RawMessage, c *credential, uv bool) 
 	}
 	if a.cfg.OneOutput {
 		out = out[:32]
+	}
+	if a.cfg.UnstableUV && uv {
+		a.unstable++
+		out[0] ^= a.unstable
 	}
 	return must(crypto.CTAPEncrypt(proto, shared, out)), ok
 }

@@ -51,16 +51,24 @@ type JournalBlob struct {
 
 // WriteJournal stores the journal of an operation whose output is about to be uploaded.
 func (s *Session) WriteJournal(out *account.Output) error {
-	j := Journal{V: 1, Saved: s.Seal(s.D.Saved().Encode()), Account: encodeAll(out.Account), Vault: encodeAll(out.Vault),
-		Envelopes: []JournalEnv{}, Blobs: []JournalBlob{}}
+	j := JournalOf(out)
+	j.Saved = s.Seal(s.D.Saved().Encode())
+	raw, _ := cbor.Marshal(j) // fixed types always encode
+	return s.Files.Save(FileJournal, raw)
+}
+
+// JournalOf encodes an operation's output as a journal without a saved state (the desktop app's setup journal keeps
+// a new account's output until the server has it, 05 §1.1).
+func JournalOf(out *account.Output) Journal {
+	j := Journal{V: 1, Account: encodeAll(out.Account), Vault: encodeAll(out.Vault), Envelopes: []JournalEnv{},
+		Blobs: []JournalBlob{}}
 	for _, e := range out.Envelopes {
 		j.Envelopes = append(j.Envelopes, JournalEnv{Entry: e.Entry, Recipient: e.Recipient, Bytes: e.Bytes})
 	}
 	for _, b := range out.Blobs {
 		j.Blobs = append(j.Blobs, JournalBlob{Kind: b.Kind, Ref: b.Ref, Bytes: b.Bytes, Vault: b.Vault, Epoch: b.Epoch})
 	}
-	raw, _ := cbor.Marshal(j) // fixed types always encode
-	return s.Files.Save(FileJournal, raw)
+	return j
 }
 
 // ClearJournal removes the journal after the operation completed (an empty file means none).
@@ -106,8 +114,8 @@ func DecodeEntries(raw [][]byte) ([]*logs.Entry, error) {
 	return out, nil
 }
 
-// output rebuilds the operation's output from the journal.
-func (j *Journal) output() (*account.Output, error) {
+// Output rebuilds the operation's output from the journal.
+func (j *Journal) Output() (*account.Output, error) {
 	acct, err := DecodeEntries(j.Account)
 	if err != nil {
 		return nil, err
@@ -147,7 +155,7 @@ func RestoreWithJournal(l *logs.AccountLog, saved *account.Saved, j *Journal, o 
 // entries the server does not hold. The account entries are all on the server: the journal applies only if the
 // account log holds the journalled rotate entry (RestoreWithJournal), and the entries before it are chained into it.
 func (s *Session) resume(ctx context.Context, j *Journal) error {
-	out, err := j.output()
+	out, err := j.Output()
 	if err != nil {
 		return err
 	}

@@ -1,19 +1,85 @@
-import type { SecurityKeyBackend, SecurityKeyStatus } from './securitykey-types';
+import type { EnrolledKey, SecurityKeyBackend, SecurityKeyStatus } from './securitykey-types';
 import { BackendError } from './types';
 
-/** The PIN of the fake security key. */
+/** The PIN of every fake security key. */
 export const FAKE_KEY_PIN = '1234';
 
-/** In-memory SecurityKeyBackend for tests and the preview: one key with PIN FAKE_KEY_PIN. */
+/** The most keys of one device (spec/07 KS-9). */
+export const FAKE_MAX_KEYS = 4;
+
+/** The AAGUIDs the fake keys report in turn: a known model, then one that hides it (all zeros). */
+const FAKE_AAGUIDS = ['cb69481e8ff7403993ec0a2729a154a8', '00000000000000000000000000000000'];
+/** The confirmed models of the fake keys (05 SK-4a): the first AAGUID passes the attestation check. */
+const FAKE_MODELS: Record<string, string> = { cb69481e8ff7403993ec0a2729a154a8: 'YubiKey 5 Series' };
+
+/** The codes the test hook `fail` can inject into the next ceremony. */
+export type FakeKeyFailure =
+  | 'security-key'
+  | 'security-key-unknown'
+  | 'unlock-failed'
+  | 'changed'
+  | 'security-key-unsuitable'
+  | 'security-key-enrolled'
+  | 'security-key-busy'
+  | 'security-key-broker';
+
+/** How the server answers a pending setup with keys at the next unlock (spec/05 §1.1 step 6); null: it creates it. */
+export type FakeSetupAnswer = 'unavailable' | 'setup-refused' | null;
+
+/** The server step of a stored setup with keys: at the server, waiting for an unlock, refused. */
+export type FakeSetupState = 'done' | 'pending' | 'refused';
+
+/** A key anchored by an account creation with keys (FakeAccount.enrollSetupKey). */
+export interface FakeAnchoredKey {
+  id: string;
+  aaguid: string;
+  /** The origin is confirmed (05 SK-4a): the model name of the AAGUID; "" when not confirmed. */
+  model: string;
+}
+
+/** The state a FakeSecurityKey starts with. */
+export interface FakeSecurityKeyState {
+  /** Keys enrolled at the start. */
+  keys: number;
+  /** The key store still holds its copy (spec/07 KS-11). */
+  keyStoreCopy: boolean;
+  /** How many of the first keys were enrolled before the checks of KS-14c. Default none. */
+  unchecked?: number;
+}
+
+/**
+ * In-memory SecurityKeyBackend for tests and the preview: up to FAKE_MAX_KEYS keys, each with PIN FAKE_KEY_PIN. Every
+ * enrolment adds the "connected" key as a new one.
+ */
 export class FakeSecurityKey implements SecurityKeyBackend {
-  /** Test hook: the next call rejects with this code. */
-  fail: 'security-key' | 'unlock-failed' | null = null;
+  /** Test hook: the next unlock or enrolment rejects with this code. */
+  fail: FakeKeyFailure | null = null;
+  /** Test hook: how the server answers the next unlock of a pending setup (spec/05 §1.1 step 6). */
+  server: FakeSetupAnswer = null;
+  /** Test hook: whether the next anchored key's origin is confirmed (05 SK-4a); null: the keys alternate. */
+  nextConfirmed: boolean | null = null;
+
+  private keys: { id: string; aaguid: string; unchecked: boolean }[] = [];
+  private keyStoreCopy: boolean;
+  private serial = 0;
+  private setup: FakeSetupState = 'done';
 
   constructor(
-    private status: SecurityKeyStatus,
+    initial: FakeSecurityKeyState,
     private readonly locked: () => boolean,
     private readonly unlocked: () => void,
-  ) {}
+  ) {
+    this.keyStoreCopy = initial.keyStoreCopy;
+    for (let i = 0; i < initial.keys; i++) {
+      this.add(i < (initial.unchecked ?? 0));
+    }
+  }
+
+  private add(unchecked = false): void {
+    const aaguid = FAKE_AAGUIDS[this.serial % FAKE_AAGUIDS.length] ?? '';
+    this.serial++;
+    this.keys.push({ id: `fake-key-${String(this.serial)}`, aaguid, unchecked });
+  }
 
   private check(pin: string): void {
     if (this.fail !== null) {
@@ -29,38 +95,126 @@ export class FakeSecurityKey implements SecurityKeyBackend {
     }
   }
 
-  getSecurityKey(): Promise<SecurityKeyStatus> {
-    return Promise.resolve({ ...this.status });
+  private unlockedOnly(): void {
+    if (this.locked()) {
+      throw new BackendError('locked');
+    }
   }
 
+  getSecurityKey(): Promise<SecurityKeyStatus> {
+    // The AAGUIDs and the checks are sealed: the Go side reports them only while unlocked.
+    const hidden = this.locked();
+    const keys: EnrolledKey[] = this.keys.map((k) => ({
+      id: k.id,
+      aaguid: hidden ? '' : k.aaguid,
+      model: hidden ? '' : (FAKE_MODELS[k.aaguid] ?? ''),
+      authority: false,
+      unchecked: !hidden && k.unchecked,
+    }));
+    return Promise.resolve({
+      available: true,
+      enrolled: keys.length > 0,
+      keys,
+      keyStoreCopy: this.keyStoreCopy,
+      max: FAKE_MAX_KEYS,
+      setupPending: this.setup !== 'done',
+      setupRefused: this.setup === 'refused',
+    });
+  }
+
+  /** A pending setup goes to the server first (05 §1.1 step 6); an unreachable or refusing server keeps it. */
   unlockWithSecurityKey(pin: string): Promise<void> {
     return new Promise((resolve) => {
-      if (!this.status.enrolled) {
+      if (this.keys.length === 0) {
         throw new BackendError('invalid');
       }
       this.check(pin);
+      if (this.setup !== 'done' && this.server !== null) {
+        const code = this.server;
+        this.server = null;
+        this.setup = code === 'setup-refused' ? 'refused' : 'pending';
+        throw new BackendError(code);
+      }
+      this.setup = 'done';
       this.unlocked();
       resolve();
     });
   }
 
+  /**
+   * Anchors the connected key for a new account (spec/05 §1.1 steps 2–4): a ceremony as enrollSecurityKey (the
+   * test hook `fail`, the PIN), while locked. Returns the new key; nothing is stored until storeSetup.
+   */
+  anchor(pin: string): FakeAnchoredKey {
+    this.check(pin);
+    this.serial++;
+    const confirmed = this.nextConfirmed ?? this.serial % 2 === 1;
+    this.nextConfirmed = null;
+    const aaguid = FAKE_AAGUIDS[confirmed ? 0 : 1] ?? '';
+    return { id: `fake-key-${String(this.serial)}`, aaguid, model: FAKE_MODELS[aaguid] ?? '' };
+  }
+
+  /** Stores a setup's keys as the device's only way in (KS-14a) and the state of its server step. */
+  storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState): void {
+    this.keys = keys.map((k) => ({ id: k.id, aaguid: k.aaguid, unchecked: false }));
+    this.keyStoreCopy = false;
+    this.setup = setup;
+  }
+
+  /** Discards a stored setup that the server refused (CancelSetup, while locked); whether there was one. */
+  discardSetup(): boolean {
+    if (!this.locked() || this.setup !== 'refused') {
+      return false;
+    }
+    this.keys = [];
+    this.keyStoreCopy = true;
+    this.setup = 'done';
+    return true;
+  }
+
   enrollSecurityKey(pin: string): Promise<void> {
     return new Promise((resolve) => {
-      if (this.locked()) {
-        throw new BackendError('locked');
+      this.unlockedOnly();
+      if (this.keys.length >= FAKE_MAX_KEYS) {
+        throw new BackendError('invalid');
       }
       this.check(pin);
-      this.status = { ...this.status, enrolled: true };
+      this.add();
       resolve();
     });
   }
 
-  removeSecurityKey(): Promise<void> {
+  removeSecurityKey(id: string): Promise<void> {
     return new Promise((resolve) => {
-      if (this.locked()) {
-        throw new BackendError('locked');
+      this.unlockedOnly();
+      const index = this.keys.findIndex((k) => k.id === id);
+      if (index < 0) {
+        throw new BackendError('not-found');
       }
-      this.status = { ...this.status, enrolled: false };
+      if (this.keys.length === 1 && !this.keyStoreCopy) {
+        throw new BackendError('security-key-last');
+      }
+      this.keys.splice(index, 1);
+      resolve();
+    });
+  }
+
+  /** A key ceremony as unlockWithSecurityKey after the checks of the Go side (KS-11, KS-14d). */
+  removeKeyStoreCopy(pin: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.unlockedOnly();
+      if (!this.keyStoreCopy) {
+        resolve();
+        return;
+      }
+      if (this.keys.length === 0) {
+        throw new BackendError('invalid');
+      }
+      if (this.keys.some((k) => k.unchecked)) {
+        throw new BackendError('security-key-unchecked');
+      }
+      this.check(pin);
+      this.keyStoreCopy = false;
       resolve();
     });
   }

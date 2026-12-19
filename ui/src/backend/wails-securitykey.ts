@@ -15,7 +15,10 @@ export class WailsSecurityKey implements SecurityKeyBackend {
   enrollSecurityKey(pin: string): Promise<void> {
     return this.call('EnrollSecurityKey', pin);
   }
-  removeSecurityKey(): Promise<void> {
-    return this.call('RemoveSecurityKey');
+  removeSecurityKey(id: string): Promise<void> {
+    return this.call('RemoveSecurityKey', id);
+  }
+  removeKeyStoreCopy(pin: string): Promise<void> {
+    return this.call('RemoveKeyStoreCopy', pin);
   }
 }

@@ -287,7 +287,10 @@ func (c *Client) watch(ctx context.Context, session dbus.ObjectPath, owner strin
 		select {
 		case <-ctx.Done():
 			return
-		case sig := <-ch:
+		case sig, ok := <-ch:
+			if !ok {
+				return // the connection closed (godbus closes the channels it delivers to)
+			}
 			if closedSignal(sig, owner, session) {
 				c.drop(session)
 				c.dropped()

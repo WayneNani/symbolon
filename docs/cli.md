@@ -143,6 +143,9 @@ symbolon unlock --key --server https://vault.example.org --account alice --rp-id
   angemeldeten Nutzer für FIDO-Geräte (`uaccess`); sonst die udev-Regel des Herstellers
   (`70-u2f.rules` aus `libfido2` bzw. `libu2f-udev`). In Toolbox/Distrobox muss `/dev/hidraw*` im Container
   sichtbar sein. macOS und Windows: noch nicht (OI-230), dort bleibt die Kopplung.
+- Nur echte USB-Keys: Die CLI prüft jedes Gerät vor dem ersten Befehl (hidraw-Treiber, USB-Bus, kein virtuelles
+  uhid-Gerät, FIDO-Usage; spec/27 HB-3). Software-Authenticatoren über uhid werden abgelehnt („security key refused:
+  virtual device (uhid)“). Befehle, die einen Key zurücksetzen oder die PIN ändern, sendet die CLI nie (HB-7).
 - Entfernen: `symbolon devices rm <id>` wie jede Autorität (Rotation; der Server löscht das Credential).
 
 **Manueller Test mit einem echten Key (z. B. YubiKey 5 mit PIN):**

@@ -135,7 +135,7 @@ func TestOpenChannel(t *testing.T) {
 
 func TestCall(t *testing.T) {
 	ctx := context.Background()
-	long := bytes.Repeat([]byte{0x5a}, 300)
+	long := append([]byte{cmdGetAssertion}, bytes.Repeat([]byte{0x5a}, 299)...)
 	echo := func(s *script, p []byte) {
 		if p[4] == cmdCBOR {
 			s.queue = append(s.queue, packets(0x0badcafe, cmdCBOR, []byte{1})...) // another channel
@@ -204,22 +204,24 @@ func TestCall(t *testing.T) {
 		}, ErrResponse},
 	} {
 		ch := &channel{c: &script{reply: c.reply}, cid: 7, idle: time.Minute}
-		if _, err := ch.call(ctx, []byte{1}, func() {}); !errors.Is(err, c.want) {
+		if _, err := ch.call(ctx, []byte{cmdGetAssertion}, func() {}); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
-	if _, err := ch.call(ctx, make([]byte, MaxMessage+1), func() {}); !errors.Is(err, ErrResponse) {
+	oversized := make([]byte, MaxMessage+1)
+	oversized[0] = cmdGetAssertion
+	if _, err := ch.call(ctx, oversized, func() {}); !errors.Is(err, ErrResponse) {
 		t.Fatalf("oversized request: %v", err)
 	}
 	broken := &channel{c: &script{reply: answer(cmdCBOR, long), readErr: errors.New("unplugged")}, cid: 7, idle: time.Minute}
-	if _, err := broken.call(ctx, []byte{1}, func() {}); err == nil || errors.Is(err, ErrTimeout) {
+	if _, err := broken.call(ctx, []byte{cmdGetAssertion}, func() {}); err == nil || errors.Is(err, ErrTimeout) {
 		t.Fatalf("read error: %v", err)
 	}
 	cut := &channel{c: &script{reply: func(s *script, p []byte) {
 		s.queue = append(s.queue, packets(7, cmdCBOR, long)[0])
 		s.eof = true
 	}}, cid: 7, idle: time.Minute}
-	if _, err := cut.call(ctx, []byte{1}, nil); !errors.Is(err, io.EOF) {
+	if _, err := cut.call(ctx, []byte{cmdGetAssertion}, nil); !errors.Is(err, io.EOF) {
 		t.Fatalf("unplugged inside a message: %v", err)
 	}
 	failing := &channel{c: &script{writeErr: errors.New("unplugged")}, cid: 7, idle: time.Minute}
@@ -245,7 +247,7 @@ func TestCallCancelAndTimeout(t *testing.T) {
 	ch := &channel{c: s, cid: 9, idle: time.Hour}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := ch.call(ctx, []byte{1}, func() {}); !errors.Is(err, context.Canceled) {
+	if _, err := ch.call(ctx, []byte{cmdGetAssertion}, func() {}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}
 	if last := s.written[len(s.written)-1]; last[4] != cmdCancel || binary.BigEndian.Uint32(last) != 9 {
@@ -253,7 +255,7 @@ func TestCallCancelAndTimeout(t *testing.T) {
 	}
 	s = &script{}
 	ch = &channel{c: s, cid: 9, idle: time.Nanosecond}
-	if _, err := ch.call(context.Background(), []byte{1}, func() {}); !errors.Is(err, ErrTimeout) {
+	if _, err := ch.call(context.Background(), []byte{cmdGetAssertion}, func() {}); !errors.Is(err, ErrTimeout) {
 		t.Fatalf("idle: %v", err)
 	}
 	if s.written[len(s.written)-1][4] != cmdCancel {
@@ -277,7 +279,7 @@ func FuzzChannel(f *testing.F) {
 			s.queue = append(s.queue, p)
 		}
 		ch := &channel{c: s, cid: 7, idle: time.Minute}
-		out, err := ch.call(context.Background(), []byte{1}, func() {})
+		out, err := ch.call(context.Background(), []byte{cmdGetAssertion}, func() {})
 		if err == nil && len(out) > MaxMessage {
 			t.Fatalf("answer of %d bytes", len(out))
 		}

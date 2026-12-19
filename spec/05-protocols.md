@@ -101,7 +101,9 @@ transports are not supported (OI-231).
   page produces it, because the RP ID's host serves no HTML (RI-6). The binding that matters is the RP ID: the
   authenticator scopes every credential to `rpIdHash = SHA-256(RP ID)`, and the server checks that hash (SV-3).
 - SK-2 (transport): the client finds authenticators as HID devices whose report descriptor declares usage page
-  `0xF1D0`, usage `0x01` (Linux: `/sys/class/hidraw/*/device/report_descriptor`, `/dev/hidraw*`). It allocates a
+  `0xF1D0`, usage `0x01` (Linux: `/sys/class/hidraw/*/device/report_descriptor`, `/dev/hidraw*`); every descriptor,
+  opened directly (CLI, desktop app) or received from the broker, passes the checks of 27 HB-3 before any CTAP
+  traffic, so a uhid device or a node on another bus is refused (`ctap.ErrDevice`) in the CLI as well. It allocates a
   channel with `CTAPHID_INIT` and a random 8-byte nonce (a response with another nonce is ignored), sends CTAP2
   commands with `CTAPHID_CBOR`, follows `KEEPALIVE` (status `UPNEEDED` → the UI asks for a touch), sends
   `CTAPHID_CANCEL` when the user aborts and gives up after 60 s without an answer. The authenticator is not trusted to

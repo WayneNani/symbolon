@@ -63,11 +63,24 @@ type Config struct {
 	TokenSize int
 	// StrayInit sends answers with a wrong nonce and packets on another channel before the INIT answer.
 	StrayInit bool
+	// Faults and properties of user verification for hmac-secret (07 KS-14c 2, KS-16).
+	SameOutputWithoutUV bool // a faulty key: the same output with and without UV
+	AlwaysUV            bool // alwaysUv: true; an assertion without UV is CTAP2_ERR_PUAT_REQUIRED
+	ForceUV             bool // built-in UV runs even when the platform does not ask (UV set)
+	// CredProtectDefault is the credProtect level the key applies when the platform asks for none (0: 1);
+	// level 3 hides the credential from assertions without UV (CTAP2_ERR_NO_CREDENTIALS).
+	CredProtectDefault int
+	// NoCredProtect removes the credProtect extension from authenticatorGetInfo.
+	NoCredProtect bool
+	// OneOutput answers two hmac-secret salts with the output of the first only.
+	OneOutput bool
 }
 
 // Call records one CTAP2 command the authenticator received.
 type Call struct {
 	Cmd         byte
+	CredProtect int // requested credProtect level of a registration
+	Exclude     int // entries of the exclusion list
 	SubCommand  int
 	Options     map[string]bool
 	Allow       int
@@ -102,6 +115,7 @@ type credential struct {
 	withoutU []byte
 	user     []byte
 	count    uint32
+	protect  int
 }
 
 // New returns an authenticator.
@@ -393,7 +407,14 @@ func (a *Authenticator) getInfo() []byte {
 		opts["uv"] = true
 	}
 	info := map[int]any{1: a.cfg.Versions, 3: a.aaguid, 4: opts, 5: 1200, 8: 128}
-	if !a.cfg.NoHMACSecret {
+	if a.cfg.AlwaysUV {
+		opts["alwaysUv"] = true
+	}
+	switch {
+	case a.cfg.NoHMACSecret:
+	case a.cfg.NoCredProtect:
+		info[2] = []string{"hmac-secret"}
+	default:
 		info[2] = []string{"credProtect", "hmac-secret"}
 	}
 	if !a.cfg.OmitProtocols {
@@ -463,6 +484,15 @@ type pinReq struct {
 	RPID         string `cbor:"10,keyasint"`
 }
 
+// level returns a credProtect level of a request (0: none or malformed).
+func level(v any) int {
+	n, isInt := v.(uint64)
+	if !isInt || n > 3 {
+		return 0
+	}
+	return int(n)
+}
+
 func optionOr(opts map[string]bool, k string, def bool) bool {
 	v, ok := opts[k]
 	if !ok {
@@ -517,7 +547,8 @@ func (a *Authenticator) makeCredential(data []byte) ([]byte, bool) {
 		return status(errInvalidCBOR), false
 	}
 	call := Call{Cmd: 0x01, Options: r.Options, PinUvParam: r.Param != nil, ClientData: r.ClientDataHash,
-		HMACSecret: r.Extensions["hmac-secret"] == true}
+		HMACSecret: r.Extensions["hmac-secret"] == true, CredProtect: level(r.Extensions["credProtect"]),
+		Exclude: len(r.Exclude)}
 	a.calls = append(a.calls, call)
 	if len(r.ClientDataHash) != 32 || r.RP.ID == "" || len(r.User.ID) == 0 {
 		return status(errMissingParam), false
@@ -547,11 +578,18 @@ func (a *Authenticator) makeCredential(data []byte) ([]byte, bool) {
 	}
 	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 	id := random(48)
-	c := &credential{rpIDHash: rpHash[:], key: key, withUV: random(32), withoutU: random(32), user: r.User.ID}
+	c := &credential{rpIDHash: rpHash[:], key: key, withUV: random(32), withoutU: random(32), user: r.User.ID,
+		protect: max(a.cfg.CredProtectDefault, 1)}
+	if call.CredProtect > 0 && !a.cfg.NoCredProtect {
+		c.protect = call.CredProtect
+	}
+	if a.cfg.SameOutputWithoutUV {
+		c.withoutU = c.withUV
+	}
 	a.creds[string(id)] = c
 	hmac := call.HMACSecret && !a.cfg.NoHMACSecret
 	flags := a.flags(true, uv) | 0x40
-	if hmac {
+	if hmac || (call.CredProtect > 0 && !a.cfg.NoCredProtect) {
 		flags |= 0x80
 	}
 	pub := must(key.PublicKey.ECDH()).Bytes()
@@ -561,8 +599,15 @@ func (a *Authenticator) makeCredential(data []byte) ([]byte, bool) {
 	ad = binary.BigEndian.AppendUint16(ad, uint16(len(id))) //nolint:gosec // 48
 	ad = append(ad, id...)
 	ad = append(ad, must(enc.Marshal(cose{Kty: 2, Alg: -7, Crv: 1, X: pub[1:33], Y: pub[33:]}))...)
+	ext := map[string]any{}
 	if hmac {
-		ad = append(ad, must(enc.Marshal(map[string]bool{"hmac-secret": true}))...)
+		ext["hmac-secret"] = true
+	}
+	if call.CredProtect > 0 && !a.cfg.NoCredProtect {
+		ext["credProtect"] = call.CredProtect // echoed like a real key does
+	}
+	if len(ext) > 0 {
+		ad = append(ad, must(enc.Marshal(ext))...)
 	}
 	sig := sign(key, ad, r.ClientDataHash)
 	return reply(map[int]any{1: "packed", 2: ad, 3: map[string]any{"alg": -7, "sig": sig}}), true
@@ -628,7 +673,16 @@ func (a *Authenticator) getAssertion(data []byte) ([]byte, bool) {
 	if st != ok {
 		return status(st), false
 	}
+	if !uv && c.protect == 3 {
+		return status(errNoCredentials), false
+	}
 	up := optionOr(r.Options, "up", true)
+	if !uv && up && a.cfg.AlwaysUV {
+		return status(errPUATRequired), false
+	}
+	if !uv && up && a.cfg.ForceUV && a.cfg.BuiltInUV {
+		uv = true
+	}
 	if up {
 		if st := a.presence(); st != ok {
 			return status(st), true
@@ -670,15 +724,21 @@ func (a *Authenticator) hmacSecret(raw cbor.RawMessage, c *credential, uv bool) 
 	if err := crypto.CTAPVerify(proto, shared, in.SaltEnc, in.SaltAuth); err != nil {
 		return nil, errPINAuthInvalid
 	}
-	salt, err := crypto.CTAPDecrypt(proto, shared, in.SaltEnc)
-	if err != nil || len(salt) != 32 {
+	salts, err := crypto.CTAPDecrypt(proto, shared, in.SaltEnc)
+	if err != nil || (len(salts) != 32 && len(salts) != 64) {
 		return nil, errInvalidParam
 	}
 	secret := c.withoutU
 	if uv {
 		secret = c.withUV
 	}
-	out := must(crypto.CTAPHMACSecret(secret, salt))
+	var out []byte
+	for i := 0; i < len(salts); i += 32 {
+		out = append(out, must(crypto.CTAPHMACSecret(secret, salts[i:i+32]))...)
+	}
+	if a.cfg.OneOutput {
+		out = out[:32]
+	}
 	return must(crypto.CTAPEncrypt(proto, shared, out)), ok
 }
 

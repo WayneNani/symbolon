@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=space.symbolon.Desktop.Hid
+Exec=/app/bin/symbolon-hid

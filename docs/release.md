@@ -148,7 +148,8 @@ Einzelnen, so wie er sie ausführt:
    (`ci` von Hand starten: Actions → ci → Run workflow, oder den nächsten grünen `nightly`-Lauf abwarten). `release.yml` baut (mit
    `SYMBOLON_VERSION=X.Y.Z` und `SYMBOLON_COMMIT` = Commit des Tags; CLI, `symbolon-nm`, `symbolon-server`,
    `symbolon-admin` und die Desktop-App bekommen beides eingebaut, das Image dieselben Werte als Build-Argumente)
-   Binaries, die Desktop-App `symbolon-desktop_linux_amd64`, das Flatpak-Bundle `symbolon-desktop.flatpak`, die
+   Binaries, die Desktop-App `symbolon-desktop_linux_amd64`, die Flatpak-Bundles `symbolon-desktop.flatpak` und
+   `symbolon-hid.flatpak` (Geräte-Vermittler, spec/27), die
    deb- und rpm-Pakete und die Pakete der Browser-Erweiterung, prüft die Reproduzierbarkeit (Desktop-App und
    Flatpak auf zwei Runnern gebaut und byte-genau verglichen, Pakete zweimal gepackt), erstellt SBOMs,
    cosign-Signaturen, Provenance und den Entwurf. Alles, was in `SHA256SUMS` steht, kommt mit Schritt 4 auch in die
@@ -254,14 +255,24 @@ Manifest, baut mit `SOURCE_DATE_EPOCH` = Zeit des Commits (auch Zeitstempel des 
 Bundle für einen Wegwerf-Nutzer und prüft, dass die App in der Sandbox mit `--version` die richtige Version nennt.
 
 ```sh
-make flatpak PODMAN="distrobox-host-exec podman"   # Ergebnis: out/flatpak/symbolon-desktop.flatpak
+make flatpak PODMAN="distrobox-host-exec podman"   # Ergebnis: out/flatpak/symbolon-{desktop,hid}.flatpak
 flatpak install --user out/flatpak/symbolon-desktop.flatpak
+flatpak install --user out/flatpak/symbolon-hid.flatpak   # ein Bundle pro Aufruf
 ```
+
+Daneben baut das Skript den FIDO-Geräte-Vermittler `space.symbolon.Desktop.Hid` (spec/27, Manifest
+`space.symbolon.Desktop.Hid.yml`, D-Bus-Service-Datei `space.symbolon.Desktop.Hid.service`): dasselbe Go, dieselbe
+Reproduzierbarkeit, eigenes Bundle `symbolon-hid.flatpak`. Es prüft im installierten Bundle `--version`, dass die
+Rechte genau die von HB-9 sind (`devices=all`, kein Netz, kein IPC, kein Dateisystem, nur der eigene Bus-Name) und
+dass die D-Bus-Service-Datei exportiert ist (Start bei Bedarf). Den Weg App → Vermittler in der Sandbox (Start über
+den Bus, Aufruf ohne `--talk-name`, Übergabe des Deskriptors durch beide D-Bus-Proxys) prüft noch kein Test
+(OI-280).
 
 Im Release (OI-162) baut `release.yml` das Bundle auf zwei Runnern und vergleicht beide byte-genau (dazu die
 Dateiliste mit den OSTree-Prüfsummen, `symbolon-desktop.flatpak.files`, damit ein Unterschied zeigt, welche Datei
-abweicht); `scripts/release-verify.sh` baut es noch einmal. Das Bundle steht als `symbolon-desktop.flatpak` im
-Release und damit in `SHA256SUMS`. Wie es zu den Nutzern kommt (eigenes Repository mit GPG-Schlüssel, nur Bundle,
+abweicht), ebenso das Bundle des Vermittlers; `scripts/release-verify.sh` baut beide noch einmal. Die Bundles stehen
+als `symbolon-desktop.flatpak` und `symbolon-hid.flatpak` im Release und damit in `SHA256SUMS`. Wie es zu den
+Nutzern kommt (eigenes Repository mit GPG-Schlüssel, nur Bundle,
 Flathub), entscheidet der Owner (OI-161); bis dahin: Bundle laden, gegen `SHA256SUMS` prüfen, `flatpak install`.
 
 Sandbox: Fenster (Wayland, X11 nur als Rückfall), GPU, Netz, `org.freedesktop.secrets` (eigene Sammlung im

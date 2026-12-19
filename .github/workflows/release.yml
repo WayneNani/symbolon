@@ -7,7 +7,8 @@
 #   -> the link pages (share/build.sh, OI-52): built on the runner and inside the image build, both compared with
 #      share/SHA256SUMS; the image carries them in /usr/share/symbolon/share, the release notes list the hashes
 #   -> the desktop app symbolon-desktop_linux_amd64 (tools/desktop/Containerfile, OI-160) and the Flatpak bundle
-#      symbolon-desktop.flatpak (packaging/flatpak/build.sh, OI-162), each built on two runners and compared; the
+#      symbolon-desktop.flatpak with the FIDO device broker symbolon-hid.flatpak (packaging/flatpak/build.sh, OI-162,
+#      spec/27), each built on two runners and compared; the
 #      bundle passes the sandbox smoke test (make flatpak-smoke: enrolment, Secret Service, SSH agent)
 #   -> distribution packages deb and rpm (scripts/packages.sh with nfpm, OI-76) from exactly these binaries, built
 #      twice and compared; native OpenPGP signatures only with the secret PACKAGE_SIGNING_KEY of environment
@@ -207,6 +208,8 @@ jobs:
           path: |
             out/flatpak/symbolon-desktop.flatpak
             out/flatpak/symbolon-desktop.flatpak.files
+            out/flatpak/symbolon-hid.flatpak
+            out/flatpak/symbolon-hid.flatpak.files
           if-no-files-found: error
           retention-days: 7
 
@@ -530,10 +533,12 @@ jobs:
           path: out/packages
       - name: Desktop app and Flatpak bundle are byte-identical across their two builds
         run: |
-          sha256sum out/desktop-*/symbolon-desktop out/flatpak-*/symbolon-desktop.flatpak
+          sha256sum out/desktop-*/symbolon-desktop out/flatpak-*/*.flatpak
           cmp out/desktop-a/symbolon-desktop out/desktop-b/symbolon-desktop
-          diff -u out/flatpak-a/symbolon-desktop.flatpak.files out/flatpak-b/symbolon-desktop.flatpak.files
-          cmp out/flatpak-a/symbolon-desktop.flatpak out/flatpak-b/symbolon-desktop.flatpak
+          for b in symbolon-desktop symbolon-hid; do
+            diff -u "out/flatpak-a/$b.flatpak.files" "out/flatpak-b/$b.flatpak.files"
+            cmp "out/flatpak-a/$b.flatpak" "out/flatpak-b/$b.flatpak"
+          done
       - name: Image binaries are byte-identical to the runner binaries
         run: |
           for d in out/release/linux_*; do
@@ -553,7 +558,7 @@ jobs:
           cp out/image/symbolon-server-image.txt assets/
           cp out/extension/symbolon-chromium.zip out/extension/symbolon-firefox.zip assets/
           cp out/desktop-a/symbolon-desktop assets/symbolon-desktop_linux_amd64
-          cp out/flatpak-a/symbolon-desktop.flatpak assets/
+          cp out/flatpak-a/symbolon-desktop.flatpak out/flatpak-a/symbolon-hid.flatpak assets/
           cp out/packages/*.deb out/packages/*.rpm assets/
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

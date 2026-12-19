@@ -1,0 +1,59 @@
+# Flatpak of the FIDO device broker of the desktop app (spec/27, HB-9; docs/desktop.md "Security-Key im Flatpak").
+# It passes the file descriptors of FIDO security keys to the app over the session bus; everything CTAP stays in the
+# app, which checks every descriptor (27 HB-3). Built by packaging/flatpak/build.sh next to the app, from the same
+# source tree, with the same pinned Go, reproducibly. Flatpak exports the D-Bus service file, so the session bus
+# starts the broker on demand; it exits 60 seconds after the last call.
+#
+# Sandbox (27 HB-9, exactly these permissions): every device (the broker opens only /dev/hidraw* of FIDO keys and
+# checks them, 27 HB-2), no network, no IPC namespace, no file system, its own bus name and no other bus access. The
+# app reaches the name without --talk-name: a Flatpak may call names below its own app id.
+app-id: space.symbolon.Desktop.Hid
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+command: symbolon-hid
+finish-args:
+  - --device=all
+  - --unshare=network
+  - --unshare=ipc
+  - --own-name=space.symbolon.Desktop.Hid
+modules:
+  - name: symbolon-hid
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network
+      env:
+        GOTOOLCHAIN: local
+        CGO_ENABLED: "0"
+        GOFLAGS: -p=4 -mod=readonly
+        GOPATH: /run/build/symbolon-hid/gopath
+        GOCACHE: /run/build/symbolon-hid/gocache
+        # packaging/flatpak/build.sh sets the release version (without "v") and the commit for a release build.
+        SYMBOLON_VERSION: dev
+        SYMBOLON_COMMIT: ""
+    sources:
+      - type: archive
+        url: https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+        sha256: 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+        dest: go
+        only-arches: [x86_64]
+      - type: dir
+        path: ../..
+        dest: src
+        skip:
+          - .git
+          - out
+          - ui
+          - share
+          - extension
+          - desktop
+          - android
+          - server
+    build-commands:
+      - export PATH="$PWD/go/bin:$PATH" && cd src && go build -trimpath -buildvcs=false
+        -ldflags "-s -w -buildid= -X github.com/WayneNani/symbolon/internal/version.Version=${SYMBOLON_VERSION}
+        -X github.com/WayneNani/symbolon/internal/version.Commit=${SYMBOLON_COMMIT}"
+        -o /app/bin/symbolon-hid ./cmd/symbolon-hid
+      - install -Dm644 src/packaging/flatpak/space.symbolon.Desktop.Hid.service
+        /app/share/dbus-1/services/space.symbolon.Desktop.Hid.service

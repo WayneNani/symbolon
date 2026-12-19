@@ -52,44 +52,59 @@ func refused(reason string) error { return fmt.Errorf("%w: %s", ctap.ErrDevice, 
 // check accepts only a character device with the hidraw major number whose sysfs node lies below /sys/devices but
 // not below /sys/devices/virtual (uhid), on the USB bus, with the FIDO usage in its report descriptor.
 func (c checker) check(fd int) error {
+	_, err := c.inspect(fd)
+	return err
+}
+
+// inspect runs the checks of check and returns the resolved sysfs node of the device (/sys/devices/…/hidrawN), which
+// names the physical device across renumbering (27 HB-2 3).
+func (c checker) inspect(fd int) (string, error) {
 	mode, rdev, err := c.dev.stat(fd)
 	if err != nil {
-		return refused("fstat failed")
+		return "", refused("fstat failed")
 	}
 	if mode&unix.S_IFMT != unix.S_IFCHR {
-		return refused("not a character device")
+		return "", refused("not a character device")
 	}
 	major, err := hidrawMajor(c.procDevices)
 	if err != nil {
-		return refused("no hidraw driver in /proc/devices")
+		return "", refused("no hidraw driver in /proc/devices")
 	}
 	if unix.Major(rdev) != major {
-		return refused("not a hidraw device")
+		return "", refused("not a hidraw device")
 	}
 	node := filepath.Join(c.sysDevChar, fmt.Sprintf("%d:%d", unix.Major(rdev), unix.Minor(rdev)))
 	path, err := filepath.EvalSymlinks(node)
 	if err != nil {
-		return refused("no sysfs node")
+		return "", refused("no sysfs node")
 	}
+	if err := c.physical(path); err != nil {
+		return "", err
+	}
+	bus, err := c.dev.bus(fd)
+	if err != nil {
+		return "", refused("HIDIOCGRAWINFO failed")
+	}
+	if bus != busUSB {
+		return "", refused("not on the USB bus")
+	}
+	desc, err := c.dev.descriptor(fd)
+	if err != nil {
+		return "", refused("HIDIOCGRDESC failed")
+	}
+	if !ctap.IsFIDO(desc) {
+		return "", refused("no FIDO usage")
+	}
+	return path, nil
+}
+
+// physical accepts a resolved sysfs node below /sys/devices but not below /sys/devices/virtual (uhid, 27 HB-2 2).
+func (c checker) physical(path string) error {
 	if !strings.HasPrefix(path, c.sysDevices+"/") {
 		return refused("sysfs node outside /sys/devices")
 	}
 	if strings.HasPrefix(path, filepath.Join(c.sysDevices, "virtual")+"/") {
 		return refused("virtual device (uhid)")
-	}
-	bus, err := c.dev.bus(fd)
-	if err != nil {
-		return refused("HIDIOCGRAWINFO failed")
-	}
-	if bus != busUSB {
-		return refused("not on the USB bus")
-	}
-	desc, err := c.dev.descriptor(fd)
-	if err != nil {
-		return refused("HIDIOCGRDESC failed")
-	}
-	if !ctap.IsFIDO(desc) {
-		return refused("no FIDO usage")
 	}
 	return nil
 }
@@ -174,13 +189,20 @@ func (c checker) fromFD(fd int) (ctap.Conn, error) {
 // checkFile runs the checks on a node the app opened itself (27 HB-2 3: the node may have been renumbered or
 // replaced by a uhid device since the sysfs check), without putting the file into blocking mode.
 func (c checker) checkFile(f *os.File) error {
+	_, err := c.inspectFile(f)
+	return err
+}
+
+// inspectFile is inspect on an open file.
+func (c checker) inspectFile(f *os.File) (string, error) {
 	raw, err := f.SyscallConn()
 	if err != nil {
-		return refused("no descriptor")
+		return "", refused("no descriptor")
 	}
+	var path string
 	var cerr error
-	if err := raw.Control(func(fd uintptr) { cerr = c.check(int(fd)) }); err != nil {
-		return refused("no descriptor")
+	if err := raw.Control(func(fd uintptr) { path, cerr = c.inspect(int(fd)) }); err != nil {
+		return "", refused("no descriptor")
 	}
-	return cerr
+	return path, cerr
 }

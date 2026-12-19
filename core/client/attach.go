@@ -4,15 +4,17 @@ import (
 	"context"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // Attachments and purge (spec/04 §4.1, TR-5; AttachmentService, VaultService.PurgeItem). The client carries
 // ciphertexts only; core/items seals and verifies every chunk.
 
-// Limits of AttachmentService: chunk ciphertexts of 4 KiB + 72 to 1 MiB + 72 bytes, at most 4096 chunks.
+// Limits of AttachmentService: chunk ciphertexts of 4 KiB + 73 to 1 MiB + 73 bytes (crypto.Overhead), at most 4096
+// chunks.
 const (
-	maxChunk   = 1<<20 + 72
+	maxChunk   = 1<<20 + crypto.Overhead
 	maxChunkNo = 4096
 )
 

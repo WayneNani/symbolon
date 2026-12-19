@@ -7,6 +7,7 @@ import (
 )
 
 type sigExtra struct {
+	G  uint64 `cbor:"g"`
 	Ed []byte `cbor:"ed"`
 	ML []byte `cbor:"ml"`
 	X  uint64 `cbor:"x"`
@@ -62,8 +63,8 @@ func TestSignVerify(t *testing.T) {
 // TestSignedMessage pins the A4 message layout.
 func TestSignedMessage(t *testing.T) {
 	h := Hash([]byte("m"))
-	want := append([]byte("symbolon/v1/sig\x00\x03abc"), h[:]...)
-	if got := signedMessage("abc", []byte("m")); !bytes.Equal(got, want) {
+	want := append([]byte("symbolon/v1/sig\x01\x00\x03abc"), h[:]...)
+	if got := signedMessage(Generation, "abc", []byte("m")); !bytes.Equal(got, want) {
 		t.Fatalf("m = %q", got)
 	}
 }
@@ -83,6 +84,42 @@ func TestEd25519PartIsDeterministic(t *testing.T) {
 	}
 }
 
+// sigNoGen is a signature container without the generation field.
+type sigNoGen struct {
+	Ed []byte `cbor:"ed"`
+	ML []byte `cbor:"ml"`
+}
+
+// TestVerifyGenerationMismatch: a signature verifies only under a bundle of its own generation (SG-1, GN-3). With
+// one implemented generation the mismatch cannot come from parsing, so the test sets the fields directly; the
+// signed message itself covers g, so a signature does not verify under another generation byte either.
+func TestVerifyGenerationMismatch(t *testing.T) {
+	a, _, _, _ := fixtures(t)
+	sig, err := a.Sign("x", []byte("m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := *sig
+	other.g = 2
+	wantErr(t, Verify(a.Bundle(), "x", []byte("m"), &other), ErrSignature)
+	b2 := *a.Bundle()
+	b2.g = 2
+	wantErr(t, Verify(&b2, "x", []byte("m"), sig), ErrSignature)
+	wantErr(t, Verify(&b2, "x", []byte("m"), &other), ErrSignature) // same g, but m was signed with g = 1
+	// A genuine signature of generation 2 (m with g = 2) verifies under the same keys of generation 2 only.
+	a2 := *a
+	a2.bundle = &b2
+	sig2, err := a2.Sign("x", []byte("m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sig2.g != 2 {
+		t.Fatal("signature generation is not the bundle's")
+	}
+	wantErr(t, Verify(&b2, "x", []byte("m"), sig2), nil)
+	wantErr(t, Verify(a.Bundle(), "x", []byte("m"), sig2), ErrSignature)
+}
+
 func TestParseSignature(t *testing.T) {
 	a, _, _, _ := fixtures(t)
 	sig, err := a.Sign("x", []byte("m"))
@@ -99,11 +136,15 @@ func TestParseSignature(t *testing.T) {
 		{"too large", make([]byte, MaxSignatureSize+1), ErrSignature},
 		{"empty", nil, ErrSignature},
 		{"truncated", good[:len(good)-1], ErrSignature},
-		{"unknown field", mustCBOR(t, sigExtra{Ed: sig.ed, ML: sig.ml, X: 1}), ErrSignature},
-		{"ed short", mustCBOR(t, sigWire{Ed: sig.ed[:63], ML: sig.ml}), ErrSignature},
-		{"ed missing", mustCBOR(t, sigWire{ML: sig.ml}), ErrSignature},
-		{"ml short", mustCBOR(t, sigWire{Ed: sig.ed, ML: sig.ml[1:]}), ErrSignature},
-		{"ml long", mustCBOR(t, sigWire{Ed: sig.ed, ML: append(bytes.Clone(sig.ml), 0)}), ErrSignature},
+		{"unknown field", mustCBOR(t, sigExtra{G: 1, Ed: sig.ed, ML: sig.ml, X: 1}), ErrSignature},
+		{"ed short", mustCBOR(t, sigWire{G: 1, Ed: sig.ed[:63], ML: sig.ml}), ErrSignature},
+		{"ed missing", mustCBOR(t, sigWire{G: 1, ML: sig.ml}), ErrSignature},
+		{"ml short", mustCBOR(t, sigWire{G: 1, Ed: sig.ed, ML: sig.ml[1:]}), ErrSignature},
+		{"ml long", mustCBOR(t, sigWire{G: 1, Ed: sig.ed, ML: append(bytes.Clone(sig.ml), 0)}), ErrSignature},
+		{"generation missing", mustCBOR(t, sigNoGen{Ed: sig.ed, ML: sig.ml}), ErrSignature},
+		{"generation 0", mustCBOR(t, sigWire{G: 0, Ed: sig.ed, ML: sig.ml}), ErrGeneration},
+		{"generation 2", mustCBOR(t, sigWire{G: 2, Ed: sig.ed, ML: sig.ml}), ErrGeneration},
+		{"generation 2 with short parts", mustCBOR(t, sigWire{G: 2, Ed: sig.ed[:1]}), ErrGeneration},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

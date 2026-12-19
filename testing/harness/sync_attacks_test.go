@@ -543,6 +543,7 @@ var edL = [32]byte{0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0
 // nonCanonicalS returns the hybrid signature with S + L in its Ed25519 part (same value mod L).
 func nonCanonicalS(t testing.TB, s *crypto.Signature) *crypto.Signature {
 	var w struct {
+		G  uint64 `cbor:"g"`
 		Ed []byte `cbor:"ed"`
 		ML []byte `cbor:"ml"`
 	}

@@ -32,16 +32,18 @@ type Kid [KidSize]byte
 // String returns the lowercase hex encoding of the kid.
 func (k Kid) String() string { return hex.EncodeToString(k[:]) }
 
-// bundleWire is the CBOR form of a key bundle (A6).
+// bundleWire is the CBOR form of a key bundle (A6): {g, sig_ed, sig_ml, kem}.
 type bundleWire struct {
+	G     uint64 `cbor:"g"`
 	SigEd []byte `cbor:"sig_ed"`
 	SigML []byte `cbor:"sig_ml"`
 	KEM   []byte `cbor:"kem"`
 }
 
 // Bundle is the validated public key bundle of a principal or authority: Ed25519 and ML-DSA-65 verification keys
-// and an X-Wing encapsulation key. A Bundle is immutable.
+// and an X-Wing encapsulation key of one generation (GN-1). A Bundle is immutable.
 type Bundle struct {
+	g   byte
 	enc []byte
 	kid Kid
 	ed  ed25519.PublicKey
@@ -51,7 +53,8 @@ type Bundle struct {
 
 // ParseBundle decodes and validates a key bundle (BV-1 to BV-5). It rejects oversized input, non-canonical CBOR,
 // unknown fields, wrong key sizes, non-canonical or small-order Ed25519 keys, invalid ML-DSA-65 keys, invalid
-// ML-KEM-768 keys and low-order X25519 points. Every failure returns ErrPublicKey.
+// ML-KEM-768 keys and low-order X25519 points with ErrPublicKey, and a generation other than Generation with
+// ErrGeneration (BV-1).
 func ParseBundle(b []byte) (*Bundle, error) {
 	if len(b) > MaxBundleSize {
 		return nil, ErrPublicKey
@@ -59,6 +62,9 @@ func ParseBundle(b []byte) (*Bundle, error) {
 	var w bundleWire
 	if err := cbor.Unmarshal(b, &w); err != nil {
 		return nil, ErrPublicKey
+	}
+	if err := CheckGeneration(w.G); err != nil {
+		return nil, err
 	}
 	ed, err := parseEd25519(w.SigEd)
 	if err != nil {
@@ -76,6 +82,7 @@ func ParseBundle(b []byte) (*Bundle, error) {
 		return nil, ErrPublicKey
 	}
 	return &Bundle{
+		g:   Generation,
 		enc: bytes.Clone(b),
 		kid: Kid(Hash(Label(labelKid), b)),
 		ed:  ed,
@@ -102,7 +109,7 @@ func (b *Bundle) MLDSAPublicKey() []byte { return b.ml.Bytes() }
 // KEMPublicKey returns the kem field (X-Wing public key).
 func (b *Bundle) KEMPublicKey() []byte { return b.kem.Bytes() }
 
-// encodeBundle returns the canonical CBOR encoding of a bundle with the given public keys.
+// encodeBundle returns the canonical CBOR encoding of a generation-1 bundle with the given public keys.
 func encodeBundle(ed, ml, kem []byte) []byte {
-	return must(cbor.Marshal(bundleWire{SigEd: ed, SigML: ml, KEM: kem}))
+	return must(cbor.Marshal(bundleWire{G: Generation, SigEd: ed, SigML: ml, KEM: kem}))
 }

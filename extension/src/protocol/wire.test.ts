@@ -29,7 +29,7 @@ describe('decodeFromApp', () => {
     expect(decodeFromApp({ t: 'pair-keys', pk: k32, nonce: k32 }).t).toBe('pair-keys');
     expect(decodeFromApp({ t: 'pair-done', id: k16, mac: k32 }).t).toBe('pair-done');
     expect(decodeFromApp({ t: 'hello-ok', nonce: k32 }).t).toBe('hello-ok');
-    expect(decodeFromApp({ t: 'res', c: 3, box: b64(new Uint8Array(60)) })).toMatchObject({ t: 'res', c: 3 });
+    expect(decodeFromApp({ t: 'res', c: 3, box: b64(new Uint8Array(61)) })).toMatchObject({ t: 'res', c: 3 });
     expect(decodeFromApp({ t: 'error', code: 'no-app' })).toEqual({ t: 'error', code: 'no-app' });
   });
 
@@ -44,11 +44,11 @@ describe('decodeFromApp', () => {
     ['short key', { t: 'pair-keys', pk: k16, nonce: k32 }],
     ['bytes as number', { t: 'hello-ok', nonce: 1 }],
     ['padding', { t: 'hello-ok', nonce: `${k32}=` }],
-    ['counter zero', { t: 'res', c: 0, box: b64(new Uint8Array(60)) }],
-    ['counter fraction', { t: 'res', c: 1.5, box: b64(new Uint8Array(60)) }],
-    ['counter string', { t: 'res', c: '1', box: b64(new Uint8Array(60)) }],
-    ['counter too large', { t: 'res', c: 2 ** 53, box: b64(new Uint8Array(60)) }],
-    ['short box', { t: 'res', c: 1, box: b64(new Uint8Array(59)) }],
+    ['counter zero', { t: 'res', c: 0, box: b64(new Uint8Array(61)) }],
+    ['counter fraction', { t: 'res', c: 1.5, box: b64(new Uint8Array(61)) }],
+    ['counter string', { t: 'res', c: '1', box: b64(new Uint8Array(61)) }],
+    ['counter too large', { t: 'res', c: 2 ** 53, box: b64(new Uint8Array(61)) }],
+    ['short box', { t: 'res', c: 1, box: b64(new Uint8Array(60)) }],
     ['unknown error', { t: 'error', code: 'oops' }],
     ['error code number', { t: 'error', code: 1 }],
   ])('refuses %s', (_, v) => {
@@ -81,8 +81,16 @@ describe('caead', () => {
     const { caeadOpen, caeadSealNonce, CryptoError } = await import('./crypto');
     const subtle = globalThis.crypto.subtle;
     const key = new Uint8Array(32).fill(3);
-    await expect(caeadOpen(subtle, key, 'ext-request', new Uint8Array(0), new Uint8Array(59))).rejects.toBeInstanceOf(CryptoError);
+    await expect(caeadOpen(subtle, key, 'ext-request', new Uint8Array(0), new Uint8Array(60))).rejects.toBeInstanceOf(CryptoError);
     const sealed = await caeadSealNonce(subtle, key, 'ext-request', new Uint8Array(0), new Uint8Array([1, 2]), new Uint8Array(12));
+    expect(sealed[0]).toBe(1);
+    expect(sealed.length).toBe(61 + 2);
+    await expect(caeadOpen(subtle, key, 'ext-request', new Uint8Array(0), sealed)).resolves.toEqual(new Uint8Array([1, 2]));
+    for (const g of [0, 2]) {
+      const other = sealed.slice();
+      other[0] = g;
+      await expect(caeadOpen(subtle, key, 'ext-request', new Uint8Array(0), other)).rejects.toBeInstanceOf(CryptoError);
+    }
     sealed[sealed.length - 1]! ^= 1;
     await expect(caeadOpen(subtle, key, 'ext-request', new Uint8Array(0), sealed)).rejects.toBeInstanceOf(CryptoError);
   });

@@ -10,6 +10,7 @@ derive the current state. The server only stores and serves entries.
 ```
 Entry = {
   v:          1,
+  g:          1,                                              # generation (01 §1.1): hash and encoding of the entry
   log:        { kind: "account" | "org" | "vault", id: id },   # account id, org id or vault id
   seq:        uint,                                           # 0 for genesis, then strictly +1
   prev:       hash | null,                                    # entry_hash of seq-1; null only for genesis
@@ -33,7 +34,11 @@ validated strictly (LV-5, LV-6).
 ## 2. Generic validation (every client, every entry)
 
 - LV-1: the entry decodes strictly (EN-1…EN-6, ≤ 1 MiB); `v` is in the client's allow-list (§2.1, checked before the
-  strict decoding); `log` equals the log being replayed.
+  strict decoding); `g` is a generation the client implements (01 GN-5; an unknown `g` is `logs.ErrUnsupportedVersion`
+  with `crypto.ErrGeneration` as its cause, checked with `v`, so it reaches the same "update needed" path)
+  and, after a `set-generation` in the log of the account concerned, not lower than it (AL-16); `log` equals the log
+  being replayed. In generation 1 every entry has `g = 1`. Each signature is checked under its signer's bundle and
+  that bundle's generation (01 GN-3).
 - LV-2: genesis has `seq = 0` and `prev = null`; every other entry has `seq` = previous `seq` + 1 and `prev` =
   `entry_hash` of the previous entry.
 - LV-3: `type` is valid for `log.kind` and the current state (for example not while a rotation is pending, §4.3);
@@ -322,7 +327,8 @@ they name their entry instead (AK-3).
   X (LV-5, SR-1), and the following `rotate` gives `AK_{e+1}` only to authorities active after it. M4 proves both for clients that have
   seen the rotation (R1–R3); towards fresh clients a removed authority is contained by AL-12 and 07 §4 (finding F1).
 - AL-11 (notification, G9): clients notify the user on every `add-authority`, `remove-authority`, `rotate`,
-  `add-credential`, `set-min-version` and `resolve-fork`, naming the signing authority; an `add-authority` signed by
+  `add-credential`, `set-min-version`, `resolve-fork`, and (from the version that allows them) `rekey-authority` and
+  `set-generation`, naming the signing authority; an `add-authority` signed by
   an emergency authority is shown as "emergency access was used by your trustees" (12 EA-22).
 - AL-13 (emergency authorities, phase 3, 12 §2): a record of kind `emergency` carries `emergency` (and only `bind`
   besides the common keys, AU-1) with `2 ≤ threshold ≤ len(trustees) ≤ 16`, `trustees` strictly ascending by account
@@ -334,6 +340,41 @@ they name their entry instead (AK-3).
 - AL-12 (unconfirmed devices, formal finding F1): a device authority that joined through a passkey or recovery
   authority (not through pairing) appends nothing except its own `add-authority` until its head is confirmed (07 §4).
   Other clients cannot tell confirmed from unconfirmed devices from the log; the rule binds the device's own client.
+
+### 4.4 Reserved for a change of generation
+
+These types are fixed now so that format v1 has a place for them; they are valid only from the entry format version
+that introduces generation 2 (EV-3). Until then a client meets them only behind a higher `v`, which is
+`logs.ErrUnsupportedVersion` ("update needed", EV-2), never `logs.ErrMalformed`. 28 §4 uses them.
+
+| Type | Body | Authorised signers (exactly) |
+|---|---|---|
+| `rekey-authority` | `{authority: AuthorityRecord}` | the active record with this id **and** the new record in the body |
+| `set-generation` | `{generation: uint, ?history: hash}` | one active authority of at least that generation, not an emergency authority |
+
+- AL-15 (`rekey-authority`): the body's record has the id of an active authority of kind `device`, `passkey` or
+  `recovery` and is byte for byte equal to it except `bundle` and `bind`; the new bundle is of a later generation the
+  client implements and its kid satisfies AL-2. Emergency authorities are not rekeyed (they sign nothing but AL-14 and
+  their secret is deleted after the split, 12 §2): their setup is replaced. Machines are not account authorities; they are granted
+  anew (28 CM-6).
+  - Signers: SR-1 resolves the old kid to the active record and the new kid to the record in the body; each signature
+    is checked under its own bundle (01 GN-3). The entry has the new generation.
+  - Effect: the bundle is replaced in place. The authority keeps its id, name, AK envelopes of earlier epochs and its
+    place in head confirmation. The signers store one `ak` envelope of the current epoch from the old bundle to the
+    new one (AL-3, sender = the old kid). `pending_rotation` is not set: the key holder is the same.
+  - A passkey or security key derives both bundles from one assertion with two PRF salts (`first` of the old
+    generation, `second` of the new, GN-7); a recovery-code set needs its codes, which no device keeps, so in practice
+    it is replaced by a new set (28 CM-6). Records with `bind` carry a fresh one for this entry's position (AB-1).
+  - Every kid an authority id ever had counts as that authority for AL-10, FR-5 and the distrust list: removing the
+    id removes all of them, also on a branch forked before the rekey.
+- AL-16 (`set-generation`): `generation` is strictly greater than the account's current generation (initially 1),
+  every active authority and the current identity (and with it the personal vault's TK epoch) already have bundles
+  of at least that generation, so nobody is cut off and nothing older keeps signing. From the next entry on, writers
+  write only objects of at least that generation for this account (entries, wraps, items of its personal vault,
+  envelopes addressed to it), and readers refuse entries, bundles and envelopes of a lower generation that appear
+  after it (G5). Objects written before it stay readable under GN-4 as long as the client implements their generation
+  (28 CM-11). `history` is present exactly when the new generation changes `H` (28 CM-13). It is independent of
+  `min_version` (AL-7): a newer generation does not make older entry formats unreadable.
 
 ## 5. Vault log
 

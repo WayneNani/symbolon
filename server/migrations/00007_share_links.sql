@@ -16,7 +16,7 @@ create table app.share_links (
   -- a share (SL-16).
   log_ref         text    generated always as (substr(id::text, 1, 8)) stored,
   meta            bytea   not null check (octet_length(meta) between 1 and 256),
-  blob            bytea   check (octet_length(blob) between 60 and 65596),
+  blob            bytea   check (octet_length(blob) between 61 and 65597),
   verifier        bytea   check (octet_length(verifier) = 32),
   created_at      timestamptz not null default now(),
   expires_at      timestamptz not null,

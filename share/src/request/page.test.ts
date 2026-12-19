@@ -202,7 +202,7 @@ describe('submitter page', () => {
   });
 
   it('refuses an oversized blob before decrypting', async () => {
-    const big = { ...plain, input: { ...plain.input, blob: '00'.repeat(4157) } };
+    const big = { ...plain, input: { ...plain.input, blob: '00'.repeat(4158) } };
     const link = parseFragment(plain.input['fragment']!);
     await expect(open(deps(big, server(big).fetch), link, '')).rejects.toMatchObject({ failure: 'integrity' });
   });

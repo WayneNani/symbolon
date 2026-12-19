@@ -30,7 +30,7 @@ type PutAttachmentChunkRequest struct {
 	ItemId       []byte `protobuf:"bytes,2,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
 	AttachmentId []byte `protobuf:"bytes,3,opt,name=attachment_id,json=attachmentId,proto3" json:"attachment_id,omitempty"`
 	Index        uint32 `protobuf:"varint,4,opt,name=index,proto3" json:"index,omitempty"`
-	// CAEAD ciphertext of the padded chunk: 4 KiB + 72 to 1 MiB + 72 bytes.
+	// CAEAD ciphertext of the padded chunk: 4 KiB + 73 to 1 MiB + 73 bytes.
 	Chunk         []byte `protobuf:"bytes,5,opt,name=chunk,proto3" json:"chunk,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -347,7 +347,7 @@ const file_symbolon_v1_attachment_proto_rawDesc = "" +
 	"\aitem_id\x18\x02 \x01(\fB\a\xbaH\x04z\x02h\x10R\x06itemId\x12,\n" +
 	"\rattachment_id\x18\x03 \x01(\fB\a\xbaH\x04z\x02h\x10R\fattachmentId\x12\x1e\n" +
 	"\x05index\x18\x04 \x01(\rB\b\xbaH\x05*\x03\x18\xff\x1fR\x05index\x12\"\n" +
-	"\x05chunk\x18\x05 \x01(\fB\f\xbaH\tz\a\x10\xc8 \x18Ȁ@R\x05chunk\"\x1c\n" +
+	"\x05chunk\x18\x05 \x01(\fB\f\xbaH\tz\a\x10\xc9 \x18ɀ@R\x05chunk\"\x1c\n" +
 	"\x1aPutAttachmentChunkResponse\"\x8f\x01\n" +
 	"\x17CommitAttachmentRequest\x12\"\n" +
 	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x12,\n" +

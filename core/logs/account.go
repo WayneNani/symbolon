@@ -158,6 +158,9 @@ type Authority struct {
 	AddedBy    ID     // authority that signed that entry (its own id for the genesis authority)
 	Removed    bool
 	RemovedAt  uint64 // seq of the remove-authority entry
+	// AddedAt is the position that entry extends, {seq − 1, prev}: the at of the binding tag (02 §3.4, AB-2). Zero
+	// for the genesis authority.
+	AddedAt LogRef
 }
 
 // Kid returns the authority's key identifier.
@@ -659,7 +662,7 @@ func (l *AccountLog) genesis(e *Entry, h Hash) error {
 	l.minVersion = b.MinVersion
 	l.personalVault = b.PersonalVault
 	l.everKids[ik] = true
-	l.addRecord(b.Authority, e.Seq, h, b.Authority.ID)
+	l.addRecord(b.Authority, e, h, b.Authority.ID)
 	l.push(e, h)
 	return nil
 }
@@ -803,9 +806,12 @@ func all(conds ...bool) bool {
 	return true
 }
 
-// addRecord adds an authority to the state.
-func (l *AccountLog) addRecord(r AuthorityRecord, seq uint64, h Hash, by ID) {
-	a := &Authority{AuthorityRecord: r, Added: seq, AddedEntry: h, AddedBy: by}
+// addRecord adds an authority to the state; e is the entry that adds it and h its hash.
+func (l *AccountLog) addRecord(r AuthorityRecord, e *Entry, h Hash, by ID) {
+	a := &Authority{AuthorityRecord: r, Added: e.Seq, AddedEntry: h, AddedBy: by}
+	if e.Prev != nil {
+		a.AddedAt = LogRef{Seq: e.Seq - 1, Hash: *e.Prev}
+	}
 	l.auth[r.ID] = a
 	l.order = append(l.order, r.ID)
 	l.activeKid[a.Kid()] = r.ID
@@ -831,7 +837,7 @@ func (l *AccountLog) addAuthority(e *Entry, h Hash) error {
 	if err := l.checkNewAuthority(e, &b.Authority); err != nil {
 		return err
 	}
-	l.addRecord(b.Authority, e.Seq, h, signer.ID)
+	l.addRecord(b.Authority, e, h, signer.ID)
 	l.push(e, h)
 	return nil
 }

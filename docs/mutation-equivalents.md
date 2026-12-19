@@ -705,6 +705,18 @@ empty log and a log shorter than the position by more than one entry are killed 
 - sync/resolve.go:380 #9079 SBR and :381 #9093 SBR (`keptServed`, `!ok` without position): the zero position has
   a zero hash, which no served entry has, so the next check leaves the log out as well.
 
+### core/crypto, core/logs, core/account, core/items: generations and bind over the log position (01 §1.1, 02 §3.4; `-diff main`, ids of 2026-12-20)
+
+`MUTONCE_FLAGS="-diff main" scripts/mutonce.sh 95 ./core/crypto ./core/logs ./core/account ./core/items
+./core/crypto/forge`: 96.9 % (162 mutants) in the first run; the generation checks of `Verify` and `SCOpen` (ROR
+`!=` → `<`) and the wipe of K_bind in `addRecords` are killed since (`TestVerifyGenerationMismatch`,
+`TestSCOpenRejects` "recipient bundle of a lower generation", `TestBindKeysWiped`). Remaining:
+
+- logs/version.go:101 #10443 SBR (`peekVersion`, top-level decoding failure ignored): as #4945 above (the line moved
+  with the generation): the decoding of `v` fails next with the same `ErrMalformed` (LV-1).
+- account/join.go:56 #637 SBR `defer kb.Wipe()` (`checkDerived`): K_bind is a local value derived for the comparison
+  only; wiping it has no observable effect.
+
 ### core/sshagent, confirmation cache of unbound logins (SA-18; `-diff main`, ids of 2026-12-08)
 
 `make mutonce MUTONCE_DIRS="core/sshagent" MUTONCE_FLAGS="-diff main"`: 95.0 % (20 mutants, 19 killed). Remaining:

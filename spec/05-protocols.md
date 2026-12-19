@@ -381,7 +381,7 @@ Unconfirmed device U                                     Confirming device D (ac
    the printed sheet (RC-K2).
 4. For every active recovery authority it derives the seed from the code (RC-K1) and compares the kid (at most 16
    derivations). No match: "code not valid for this account".
-5. AB-2: verify `bind` against the account id and genesis kid of the presented log.
+5. AB-2: verify `bind` against the account id, the genesis entry hash and the record's `at` in the presented log.
 6. Open the `ak` envelope of the newest entry that addressed this authority (AK-3); check `ak_commit_e`.
 7. Create a device authority D and a session key; authenticate to the server with a sign-in signed by the recovery
    authority R that certifies D's session key (§17). Append `add-authority(D)` signed by R (envelope `R → D` naming

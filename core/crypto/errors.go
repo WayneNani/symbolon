@@ -21,6 +21,10 @@ const (
 	// ErrAuth reports a failed CAEAD, MAC or HPKE check: wrong key, label, associated data, modified or truncated
 	// ciphertext. CAEADOpen returns it for every failure that depends on the ciphertext (CA-5).
 	ErrAuth Error = "crypto: authentication failed"
+	// ErrGeneration reports an object (CAEAD or CAEAD-GCM output, signature, bundle, envelope, log entry) of an
+	// algorithm generation this client does not implement (spec 01 GN-5). It means "update needed", not that the
+	// object is authentic.
+	ErrGeneration Error = "crypto: unsupported generation"
 	// ErrPublicKey reports a key bundle that fails validation: malformed CBOR or an invalid, non-canonical or
 	// small-order public key (BV-5).
 	ErrPublicKey Error = "crypto: invalid public key"

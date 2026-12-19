@@ -37,6 +37,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
 | [25-auto-type.md](25-auto-type.md) | Auto-Type in desktop programs (phase 4): explicit trigger in the desktop app, device-local strict sequences without text, values without control characters, the XDG RemoteDesktop portal with keyboard-only consent per session, own-focus check, Wayland only, threats and limits |
 | [26-desktop-shell.md](26-desktop-shell.md) | Webview shell of the desktop app (OI-78): one bound object, the IPC filter that fails closed, no binding answers before the filter is installed, URLs only from Go after a scheme and host check |
 | [27-hid-broker.md](27-hid-broker.md) | FIDO device broker for the desktop Flatpak: hidraw descriptors of USB FIDO keys over the session bus instead of `--device=all`, device selection and the app's own descriptor checks, the CTAP command allow-list, packaging as a Flatpak of its own or a host program, threats |
+| [28-crypto-migration.md](28-crypto-migration.md) | Crypto generations (draft; format hooks implemented, procedures not): inventory of every primitive, worst cases with effects and recovery, moving an account to a new generation, freeze rules |
 | [harness.md](harness.md) | Malicious-server test harness |
 | [formal/](formal/README.md) | ProVerif models M1–M18b |
 | [test-vectors/](test-vectors/README.md) | Test vector files and format |

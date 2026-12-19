@@ -10,6 +10,23 @@ import (
 // HashSize is the output size of H (SHA-256).
 const HashSize = sha256.Size
 
+// Generation is the only algorithm generation this package implements (spec 01 §1.1, GN-1): the leading byte g of
+// CAEAD, CAEAD-GCM and Wrap outputs and the field g of signatures, bundles, envelopes and log entries. Objects of any
+// other generation are refused with ErrGeneration (GN-5); there is no fallback.
+const Generation = 1
+
+// GenerationSize is the size of the generation byte g in front of CAEAD and CAEAD-GCM outputs.
+const GenerationSize = 1
+
+// CheckGeneration reports whether g is a generation this package implements (GN-5): nil for Generation,
+// ErrGeneration for every other value.
+func CheckGeneration(g uint64) error {
+	if g != Generation {
+		return ErrGeneration
+	}
+	return nil
+}
+
 // labelPrefix is prepended to every label (A1).
 const labelPrefix = "symbolon/v1/"
 

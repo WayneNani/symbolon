@@ -41,7 +41,7 @@ func TestShareLinkMail(t *testing.T) {
 	alice := w.signUp("alice")
 	access, mailKey := rnd(32), rnd(32)
 	s := newShare(3, access)
-	s.Mail = rnd(316)
+	s.Mail = rnd(317)
 	is(t, "create with mail", w.st.CreateShareLink(w.ctx, alice.full, s), nil)
 	plain := newShare(1, access)
 	is(t, "create without mail", w.st.CreateShareLink(w.ctx, alice.full, plain), nil)
@@ -98,14 +98,14 @@ func TestShareLinkMail(t *testing.T) {
 
 	// MC-8: at most 10 codes per link.
 	many := newShare(1, access)
-	many.Mail = rnd(316)
+	many.Mail = rnd(317)
 	is(t, "create", w.st.CreateShareLink(w.ctx, alice.full, many), nil)
 	w.exec("update app.share_links set codes_sent = 10 where id = $1", uidOf(many.ID))
 	is(t, "eleventh code", w.st.SendShareLinkCode(w.ctx, many.ID, access, mailKey, "123456", code("123456")), store.ErrRateLimited)
 
 	// Revocation drops the sealed address and the code.
 	rev := newShare(1, access)
-	rev.Mail = rnd(316)
+	rev.Mail = rnd(317)
 	is(t, "create", w.st.CreateShareLink(w.ctx, alice.full, rev), nil)
 	is(t, "code", w.st.SendShareLinkCode(w.ctx, rev.ID, access, mailKey, "123456", code("123456")), nil)
 	is(t, "revoke", w.st.RevokeShareLink(w.ctx, alice.full, rev.ID), nil)
@@ -125,7 +125,7 @@ func TestShareLinkMailLastViewAndAccessLock(t *testing.T) {
 	alice := w.signUp("alice")
 	access, mailKey := rnd(32), rnd(32)
 	s := newShare(1, access)
-	s.Mail = rnd(316)
+	s.Mail = rnd(317)
 	is(t, "create", w.st.CreateShareLink(w.ctx, alice.full, s), nil)
 	is(t, "code", w.st.SendShareLinkCode(w.ctx, s.ID, access, mailKey, "123456", code("123456")), nil)
 	is(t, "last view", openShare(w, s.ID, access, code("123456")), nil)
@@ -135,7 +135,7 @@ func TestShareLinkMailLastViewAndAccessLock(t *testing.T) {
 	}
 	// ten wrong access secrets lock and clear as well
 	l := newShare(1, access)
-	l.Mail = rnd(316)
+	l.Mail = rnd(317)
 	is(t, "create", w.st.CreateShareLink(w.ctx, alice.full, l), nil)
 	for range 10 {
 		is(t, "wrong access", w.st.SendShareLinkCode(w.ctx, l.ID, rnd(32), mailKey, "123456", code("123456")), store.ErrForbidden)
@@ -145,7 +145,7 @@ func TestShareLinkMailLastViewAndAccessLock(t *testing.T) {
 	}
 	// expiry clears as well (purge)
 	e := newShare(1, access)
-	e.Mail = rnd(316)
+	e.Mail = rnd(317)
 	is(t, "create", w.st.CreateShareLink(w.ctx, alice.full, e), nil)
 	w.exec("update app.share_links set expires_at = now() - interval '1 second' where id = $1", uidOf(e.ID))
 	if _, err := w.st.PurgeShareLinks(w.ctx); err != nil {
@@ -161,7 +161,7 @@ func TestRequestLinkMail(t *testing.T) {
 	alice := w.signUp("alice")
 	access, mailKey := rnd(32), rnd(32)
 	r := newRequest(2, access)
-	r.Mail = rnd(316)
+	r.Mail = rnd(317)
 	is(t, "create with mail", w.st.CreateRequestLink(w.ctx, alice.full, r), nil)
 	plain := newRequest(1, access)
 	is(t, "create without mail", w.st.CreateRequestLink(w.ctx, alice.full, plain), nil)
@@ -200,13 +200,13 @@ func TestRequestLinkMail(t *testing.T) {
 	}
 	// MC-8 per link, revocation and the last submission clear
 	many := newRequest(1, access)
-	many.Mail = rnd(316)
+	many.Mail = rnd(317)
 	is(t, "create", w.st.CreateRequestLink(w.ctx, alice.full, many), nil)
 	w.exec("update app.request_links set codes_sent = 10 where id = $1", uidOf(many.ID))
 	is(t, "eleventh code", w.st.SendRequestLinkCode(w.ctx, many.ID, access, mailKey, "123456", code("123456")), store.ErrRateLimited)
 	is(t, "revoke", w.st.RevokeRequestLink(w.ctx, alice.full, many.ID), nil)
 	last := newRequest(1, access)
-	last.Mail = rnd(316)
+	last.Mail = rnd(317)
 	is(t, "create", w.st.CreateRequestLink(w.ctx, alice.full, last), nil)
 	is(t, "code", w.st.SendRequestLinkCode(w.ctx, last.ID, access, mailKey, "123456", code("123456")), nil)
 	is(t, "last submission", w.st.SubmitRequestLink(w.ctx, last.ID, access, code("123456"), rnd(32), rnd(272)), nil)
@@ -216,7 +216,7 @@ func TestRequestLinkMail(t *testing.T) {
 		t.Fatalf("secrets left: %v", err)
 	}
 	exp := newRequest(1, access)
-	exp.Mail = rnd(316)
+	exp.Mail = rnd(317)
 	is(t, "create", w.st.CreateRequestLink(w.ctx, alice.full, exp), nil)
 	w.exec("update app.request_links set expires_at = now() - interval '1 second' where id = $1", uidOf(exp.ID))
 	if _, err := w.st.PurgeRequestLinks(w.ctx); err != nil {
@@ -243,10 +243,10 @@ func TestMailQueue(t *testing.T) {
 	alice := w.signUp("alice")
 	access, mailKey := rnd(32), rnd(32)
 	s := newShare(5, access)
-	s.Mail = rnd(316)
+	s.Mail = rnd(317)
 	is(t, "create", w.st.CreateShareLink(w.ctx, alice.full, s), nil)
 	r := newRequest(1, access)
-	r.Mail = rnd(316)
+	r.Mail = rnd(317)
 	is(t, "create", w.st.CreateRequestLink(w.ctx, alice.full, r), nil)
 	is(t, "share code", w.st.SendShareLinkCode(w.ctx, s.ID, access, mailKey, "123456", code("123456")), nil)
 	is(t, "request code", w.st.SendRequestLinkCode(w.ctx, r.ID, access, mailKey, "654321", code("654321")), nil)
@@ -328,7 +328,7 @@ func TestMailQueueLimits(t *testing.T) {
 	access, mailKey := rnd(32), rnd(32)
 	newMailShare := func(m *member) store.ID {
 		s := newShare(1, access)
-		s.Mail = rnd(316)
+		s.Mail = rnd(317)
 		is(t, "create", w.st.CreateShareLink(w.ctx, m.full, s), nil)
 		return s.ID
 	}
@@ -339,7 +339,7 @@ func TestMailQueueLimits(t *testing.T) {
 	is(t, "another owner", w.st.SendShareLinkCode(w.ctx, newMailShare(bob), access, mailKey, "123456", code("123456")), nil)
 	w.exec(`insert into app.mail_jobs (owner_account, kind, link_id, sealed, mail_key, code, expires_at)
 	        select gen_random_uuid(), 1, gen_random_uuid(), $1, $2, '000000', now() + interval '10 minutes'
-	          from generate_series(1, 199)`, rnd(316), rnd(32))
+	          from generate_series(1, 199)`, rnd(317), rnd(32))
 	is(t, "201st queued job", w.st.SendShareLinkCode(w.ctx, newMailShare(bob), access, mailKey, "123456", code("123456")), store.ErrRateLimited)
 
 	// account deletion takes the account's queue rows with it

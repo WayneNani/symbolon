@@ -70,10 +70,10 @@ message CreateRequestLinkRequest {
     min_len: 1
     max_len: 256
   }];
-  // CAEAD-GCM ciphertext of the form: 60 bytes of overhead plus at most 4 KiB.
+  // CAEAD-GCM ciphertext of the form: 61 bytes of overhead plus at most 4 KiB.
   bytes blob = 3 [(buf.validate.field).bytes = {
-    min_len: 60
-    max_len: 4156
+    min_len: 61
+    max_len: 4157
   }];
   // V = H(LABEL("request-access") ‖ A).
   bytes verifier = 4 [(buf.validate.field).bytes.len = 32];
@@ -82,11 +82,11 @@ message CreateRequestLinkRequest {
     min_len: 1
     max_len: 8192
   }];
-  // Sealed address E of a request with email (spec/18 §10 MC-4, 316 bytes); empty for a request without email.
+  // Sealed address E of a request with email (spec/18 §10 MC-4, 317 bytes); empty for a request without email.
   bytes mail = 6 [(buf.validate.field).cel = {
     id: "create_request_link.mail"
-    message: "must be empty or 316 bytes"
-    expression: "size(this) == 0 || size(this) == 316"
+    message: "must be empty or 317 bytes"
+    expression: "size(this) == 0 || size(this) == 317"
   }];
 }
 

@@ -64,6 +64,13 @@ func flip(b []byte, i int) []byte {
 	return c
 }
 
+// withByte returns a copy of b with byte i set to v.
+func withByte(b []byte, i int, v byte) []byte {
+	c := bytes.Clone(b)
+	c[i] = v
+	return c
+}
+
 func wantErr(t testing.TB, got, want error) {
 	t.Helper()
 	if !errors.Is(got, want) {

@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	fullChunk  = 1<<20 + 72
-	smallChunk = 4<<10 + 72
+	fullChunk  = 1<<20 + 73
+	smallChunk = 4<<10 + 73
 )
 
 // TestAttachments: upload, commit, download and purge through AttachmentService; client-side limits before any

@@ -64,7 +64,7 @@ func (c *chain) Contains(ref LogRef) error {
 }
 
 // admit checks the rules every log kind applies to the next entry before its type-specific rules: LV-1 (log id),
-// LV-2 (seq, prev), LV-4 (signature order), LV-7 (text in NFC) and EV-2 (format version).
+// LV-2 (seq, prev), LV-4 (signature order), LV-7 (text in NFC), EV-2 (format version) and the generation (LV-1).
 func (c *chain) admit(e *Entry) error {
 	if err := c.link(e); err != nil {
 		return err
@@ -76,7 +76,10 @@ func (c *chain) admit(e *Entry) error {
 	if err != nil {
 		return err
 	}
-	return checkVersion(e, body)
+	if err := checkVersion(e, body); err != nil {
+		return err
+	}
+	return checkGeneration(e.G, e.Seq)
 }
 
 // checkText checks LV-7 (EN-4) with core/text: the entry type and every text string of the body, map keys

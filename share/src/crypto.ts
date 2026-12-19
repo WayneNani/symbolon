@@ -6,9 +6,11 @@
 import { maxContent, maxPassword, modeOf, ShareError, type Link } from './link';
 
 export const iterations = 600_000;
+/** The generation byte g in front of every CAEAD-GCM output (spec/01 §1.1); the page knows only generation 1. */
+const generation = 1;
 const gcmNonce = 12;
 const commitment = 32;
-const gcmOverhead = gcmNonce + commitment + 16;
+const gcmOverhead = 1 + gcmNonce + commitment + 16;
 
 const encoder = new TextEncoder();
 
@@ -89,27 +91,31 @@ export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /**
- * caeadGcmOpen opens n(12) ‖ C(32) ‖ ct ‖ tag(16) (spec/01 §4): it recomputes C ‖ Ke = HKDF(K, n, LABEL("caead") ‖
- * len16(label) ‖ label ‖ H(ad), 64), compares C in constant time and decrypts with AES-256-GCM and H(ad) as
- * additional data. ad is used exactly as received (never re-encoded). Every failure is an integrity failure.
+ * caeadGcmOpen opens g(1) ‖ n(12) ‖ C(32) ‖ ct ‖ tag(16) (spec/01 §4): it refuses every generation byte but 1,
+ * recomputes C ‖ Ke = HKDF(K, n, LABEL("caead") ‖ g ‖ len16(label) ‖ label ‖ H(ad), 64), compares C in constant time
+ * and decrypts with AES-256-GCM and H(ad) as additional data. ad is used exactly as received (never re-encoded).
+ * Every failure is an integrity failure.
  */
 export async function caeadGcmOpen(subtle: SubtleCrypto, key: Uint8Array<ArrayBuffer>, purpose: string,
   ad: Uint8Array<ArrayBuffer>, sealed: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   if (sealed.length < gcmOverhead || sealed.length > maxContent + gcmOverhead) {
     throw new ShareError('integrity');
   }
-  const nonce = sealed.slice(0, gcmNonce);
+  if (sealed[0] !== generation) {
+    throw new ShareError('integrity');
+  }
+  const nonce = sealed.slice(1, 1 + gcmNonce);
   const adHash = new Uint8Array(await subtle.digest('SHA-256', ad));
   const lbl = encoder.encode(purpose);
-  const info = concat(label('caead'), new Uint8Array([lbl.length >> 8, lbl.length & 0xff]), lbl, adHash);
+  const info = concat(label('caead'), new Uint8Array([generation, lbl.length >> 8, lbl.length & 0xff]), lbl, adHash);
   const okm = await hkdf(subtle, key, nonce, info, 64);
-  if (!constantTimeEqual(okm.subarray(0, commitment), sealed.subarray(gcmNonce, gcmNonce + commitment))) {
+  if (!constantTimeEqual(okm.subarray(0, commitment), sealed.subarray(1 + gcmNonce, 1 + gcmNonce + commitment))) {
     throw new ShareError('integrity');
   }
   const aes = await subtle.importKey('raw', okm.slice(commitment), 'AES-GCM', false, ['decrypt']);
   try {
     return new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: adHash, tagLength: 128 },
-      aes, sealed.slice(gcmNonce + commitment)));
+      aes, sealed.slice(1 + gcmNonce + commitment)));
   } catch {
     throw new ShareError('integrity');
   }

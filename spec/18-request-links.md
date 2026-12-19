@@ -127,7 +127,7 @@ blob     = CAEAD-GCM.Seal(K_form, "request-meta", terms, CBOR(form))
   Files are not part of v1 (OI-50 applies to request links as well).
 - Page checks before showing the form (in this order, all failures show "the request was changed or the password is
   wrong" and no form): terms decode strictly, `terms.id` = link id, `terms.password` = the password bit of the mode
-  (0x02, 0x04); CAEAD-GCM.Open with the received terms bytes as AD (a blob longer than 4096 + 60 bytes is refused before decrypting);
+  (0x02, 0x04); CAEAD-GCM.Open with the received terms bytes as AD (a blob longer than 4096 + 61 bytes is refused before decrypting);
   `H(LABEL("request-pin") ‖ H(terms) ‖ H(form))` equals the link's pin (compared in constant time); the form decodes
   strictly and its key is not of small order (the page probes it with an X25519 exchange that WebCrypto refuses for
   the all-zero result). Expiry and limit are shown from the authenticated terms, never from server responses.
@@ -189,8 +189,8 @@ Connect service `symbolon.v1.RequestLinkService` (api/symbolon/v1/requestlink.pr
 
 - RL-10 (create): the server parses `terms` with the clients' strict decoder (`core/requestlink.ParseTerms`) and takes
   `expires` and `max_submissions` from it; it requires `terms.id` = the request id, `expires` in the future and at
-  most 30 days plus one hour ahead of its clock, `|blob|` 60…4096 + 60, `|verifier|` = 32, `|state|` at most
-  8192, `|mail|` 0 or 316. `mail` requires `SYMBOLON_MAIL_CONFIRM=on` (MC-16). An existing id is a conflict. At most
+  most 30 days plus one hour ahead of its clock, `|blob|` 61…4096 + 61, `|verifier|` = 32, `|state|` at most
+  8192, `|mail|` 0 or 317. `mail` requires `SYMBOLON_MAIL_CONFIRM=on` (MC-16). An existing id is a conflict. At most
   32 open requests and 128 request rows (any state) per account.
 - RL-12 (open and submit, atomic): in one transaction the row is locked; a request that does not exist, is revoked,
   used up, locked or expired is "not found" (one error for all); otherwise the hash of `access` is compared with the
@@ -313,7 +313,7 @@ over another channel than the confirmed mailbox, MC-15, M12 S3); a malicious pag
   not even its length:
   ```
   pt   = len ‖ UTF-8(address) ‖ 0x00 × (255 − len)                  # 256 bytes, len = 6…254
-  E    = CAEAD-GCM.Seal(K_mail, "share-mail", ad = kind ‖ id, pt)   # 316 bytes; kind 0x01 share link, 0x02 request link
+  E    = CAEAD-GCM.Seal(K_mail, "share-mail", ad = kind ‖ id, pt)   # 317 bytes; kind 0x01 share link, 0x02 request link
   ```
   `E` travels with the link's creation (`mail` of `CreateShareLink` / `CreateRequestLink`) and the server stores it
   with the link. **The server never sends `E` to the page** (M12 S4: a page that received it would let every link

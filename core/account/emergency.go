@@ -6,7 +6,8 @@ import (
 )
 
 // AddEmergency adds an emergency authority (spec 12 §2, EA-3, EA-4, 03 AL-13): a fresh 32-byte secret S, the
-// authority keys A9(S, id), the binding tag over the genesis entry hash and the parameters, appended by this device
+// authority keys A9(S, id), the binding tag over the genesis entry hash and the entry's position (02 §3.4), the
+// parameters, appended by this device
 // with the AK envelope to the new authority. It returns S, which the caller splits and seals to the trustees
 // (emergency.SealShares) and then wipes, and the authority id. The log checks the parameters on commit.
 func (d *Device) AddEmergency(p logs.EmergencyParams) (crypto.Secret, logs.ID, *Output, error) {
@@ -16,10 +17,10 @@ func (d *Device) AddEmergency(p logs.EmergencyParams) (crypto.Secret, logs.ID, *
 	l := d.log
 	secret, id := randomKey(), logs.NewID()
 	keys := must(crypto.DeriveAuthorityKeys(secret, id[:]))
-	bind := BindTag(secret, l.Account(), l.GenesisHash(), id, logs.AuthorityEmergency)
-	rec := logs.AuthorityRecord{ID: id, Kind: logs.AuthorityEmergency, Bundle: logs.KeyOf(keys.Bundle()),
-		Name: encryptName(d.ak, l.Account(), id, l.Epoch().Epoch, "emergency access"), Bind: &bind, Emergency: &p}
-	out, err := d.addAuthorities([]logs.AuthorityRecord{rec})
+	rec := boundRecord{AuthorityRecord: logs.AuthorityRecord{ID: id, Kind: logs.AuthorityEmergency,
+		Bundle: logs.KeyOf(keys.Bundle()), Name: encryptName(d.ak, l.Account(), id, l.Epoch().Epoch, "emergency access"),
+		Emergency: &p}, kb: BindKey(secret, id)}
+	out, err := d.addAuthorities([]boundRecord{rec})
 	if err != nil {
 		return nil, logs.ID{}, nil, err
 	}

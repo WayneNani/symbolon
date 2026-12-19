@@ -7,6 +7,7 @@ import (
 )
 
 type envelope struct {
+	G         uint64 `cbor:"g"`
 	Sender    []byte `cbor:"sender"`
 	Recipient []byte `cbor:"recipient"`
 	Ctx       []byte `cbor:"ctx"`
@@ -15,6 +16,7 @@ type envelope struct {
 }
 
 type envelopeExtra struct {
+	G         uint64 `cbor:"g"`
 	Sender    []byte `cbor:"sender"`
 	Recipient []byte `cbor:"recipient"`
 	Ctx       []byte `cbor:"ctx"`
@@ -39,7 +41,9 @@ func kid(k *crypto.AuthorityKeys) []byte {
 
 func genSC() (*File, error) {
 	f := &File{Construction: "sc", Spec: "01 §8, §9 (A7, A8); ctx maps and payloads 02 §10",
-		Notes: "Envelope = CBOR{sender, recipient, ctx, enc, ct}; ctx is the canonical CBOR of the context map, carried " +
+		Notes: "Envelope = CBOR{g, sender, recipient, ctx, enc, ct}; g is the generation of the recipient's bundle " +
+			"(01 §1.1, 1) and enters the HPKE info LABEL(\"sc\") || g || H(CBOR{ctx, sender, recipient}) as one byte; " +
+			"the signature inside is {g, ed, ml} (sign.json). ctx is the canonical CBOR of the context map, carried " +
 			"as a byte string. recipient_seed is the recipient's 160-byte authority seed (A9 layout); expected_sender " +
 			"is the bundle the recipient expects as sender and expected_ctx the ctx it expects (SC-3). HPKE sealing " +
 			"is randomised, so envelopes are only opened."}
@@ -95,6 +99,8 @@ func genSC() (*File, error) {
 	unsigned.Signer = nil
 	wrongSigner := honest
 	wrongSigner.Signer = mallory
+	otherInfoGen := honest
+	otherInfoGen.InfoGeneration = 2
 	ctx2 := akCtx(seq(0x71, 32), nil) // names another entry
 	neg := []struct {
 		name      string
@@ -116,7 +122,9 @@ func genSC() (*File, error) {
 		{"missing signature", devN, devE, ctx, forge.Envelope(unsigned)},
 		{"signed by another key", devN, devE, ctx, forge.Envelope(wrongSigner)},
 		{"truncated envelope", devN, devE, ctx, env[:len(env)-1]},
-		{"unknown envelope field", devN, devE, ctx, mustCBOR(envelopeExtra{Sender: e.Sender, Recipient: e.Recipient, Ctx: e.Ctx, Enc: e.Enc, Ct: e.Ct, V: 1})},
+		{"envelope of an unknown generation", devN, devE, ctx, mod(func(x *envelope) { x.G = 2 })},
+		{"hpke info of another generation", devN, devE, ctx, forge.Envelope(otherInfoGen)},
+		{"unknown envelope field", devN, devE, ctx, mustCBOR(envelopeExtra{G: e.G, Sender: e.Sender, Recipient: e.Recipient, Ctx: e.Ctx, Enc: e.Enc, Ct: e.Ct, V: 1})},
 	}
 	for _, n := range neg {
 		_, err := crypto.SCOpen(n.recipient, n.sender.Bundle(), n.ctx, n.env)

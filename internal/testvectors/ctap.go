@@ -161,11 +161,13 @@ func genPRF() (*File, error) {
 		Notes: "op passkey: prf_input = LABEL(\"prf\") || account || authority; salt = SHA-256(\"WebAuthn PRF\" || 0x00 || " +
 			"prf_input); seed = HKDF(prf_out, authority, LABEL(\"authority-seed\"), 160) and kid of its bundle; K_bind = " +
 			"HKDF(prf_out, authority, LABEL(\"authority-bind\"), 32); bind = MAC(K_bind, \"authority-bind\", {account, " +
-			"genesis, authority, kind: \"passkey\"}). op unlock: unlock_input = LABEL(\"unlock\") || authority (the device " +
+			"genesis, authority, kind: \"passkey\", at: {seq: at_seq, hash: at_hash}}), at the position the " +
+			"add-authority entry extends (its seq - 1 and prev). op unlock: unlock_input = LABEL(\"unlock\") || authority (the device " +
 			"authority); salt as above; K_unlock = HKDF(prf_out, authority, LABEL(\"security-key-unlock\"), 32); wrap = " +
 			"Wrap(K_unlock, \"platform-secret\", {authority, credential: H(credential_id)}, platform_secret)."}
 	prfOut := seq(0x30, 32)
 	genesis := seq(0x50, 32)
+	atSeq, atHash := uint64(3), seq(0x58, 32) // the add-authority entry has seq 4 and prev atHash
 	input := append(append(crypto.Label("prf"), accountID...), authorityID...)
 	salt := crypto.PRFSalt(input)
 	keys, err := crypto.DeriveAuthorityKeys(prfOut, authorityID)
@@ -176,19 +178,20 @@ func genPRF() (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	bindMsg := func(account, gen []byte) []byte {
-		return mustCBOR(map[string]any{"account": account, "genesis": gen, "authority": authorityID, "kind": "passkey"})
+	bindMsg := func(account, gen []byte, s uint64, ah []byte) []byte {
+		return mustCBOR(map[string]any{"account": account, "genesis": gen, "authority": authorityID, "kind": "passkey",
+			"at": map[string]any{"seq": s, "hash": ah}})
 	}
-	bind, err := crypto.MAC(kb, "authority-bind", bindMsg(accountID, genesis))
+	bind, err := crypto.MAC(kb, "authority-bind", bindMsg(accountID, genesis, atSeq, atHash))
 	if err != nil {
 		return nil, err
 	}
 	kid := keys.Kid()
 	f.Vectors = append(f.Vectors, Vector{Name: "passkey authority",
 		Input: map[string]string{"op": "passkey", "account": h(accountID), "authority": h(authorityID),
-			"prf_out": h(prfOut), "genesis": h(genesis)},
+			"prf_out": h(prfOut), "genesis": h(genesis), "at_seq": strconv.FormatUint(atSeq, 10), "at_hash": h(atHash)},
 		Output: map[string]string{"prf_input": h(input), "salt": h(salt[:]), "seed": h(keys.Seed()), "kid": h(kid[:]),
-			"bind": h(bind)}, Valid: true})
+			"k_bind": h(kb), "bind": h(bind)}, Valid: true})
 
 	device := seq(0xb8, 16)
 	credential := seq(0x90, 48)
@@ -217,13 +220,17 @@ func genPRF() (*File, error) {
 	for _, n := range []struct {
 		name        string
 		account, gn []byte
+		atSeq       uint64
+		atHash      []byte
 	}{
-		{"bind: wrong account", seq(0xa1, 16), genesis},
-		{"bind: wrong genesis", accountID, seq(0x51, 32)},
+		{"bind: wrong account", seq(0xa1, 16), genesis, atSeq, atHash},
+		{"bind: wrong genesis", accountID, seq(0x51, 32), atSeq, atHash},
+		{"bind: other history (another prev at the same seq)", accountID, genesis, atSeq, seq(0x59, 32)},
 	} {
 		v, err := negative(n.name, map[string]string{"op": "bind", "account": h(n.account), "genesis": h(n.gn),
-			"authority": h(authorityID), "prf_out": h(prfOut), "bind": h(bind)},
-			crypto.VerifyMAC(kb, "authority-bind", bindMsg(n.account, n.gn), bind))
+			"at_seq": strconv.FormatUint(n.atSeq, 10), "at_hash": h(n.atHash), "authority": h(authorityID), "prf_out": h(prfOut),
+			"bind": h(bind)},
+			crypto.VerifyMAC(kb, "authority-bind", bindMsg(n.account, n.gn, n.atSeq, n.atHash), bind))
 		if err != nil {
 			return nil, err
 		}

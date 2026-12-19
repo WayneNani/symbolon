@@ -193,7 +193,7 @@ func TestEntryEncodingKeys(t *testing.T) {
 	ok0(t, err)
 	var m map[string]any
 	ok0(t, cbor.Unmarshal(e.Sign(key(1)).Encode(), &m))
-	want := "body,log,org_ref,prev,proposal,seq,signers,sigs,time,type,v"
+	want := "body,g,log,org_ref,prev,proposal,seq,signers,sigs,time,type,v"
 	if got := keysOf(m); got != want {
 		t.Fatalf("keys %s", got)
 	}

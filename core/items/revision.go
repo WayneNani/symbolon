@@ -66,6 +66,7 @@ func (h *Header) chained() bool { return (h.Rev == 0) == (h.Prev == nil) }
 
 // sigWire is the CBOR form of a hybrid signature inside blobs and heads (spec 01 §6).
 type sigWire struct {
+	G  uint64 `cbor:"g"`
 	Ed []byte `cbor:"ed"`
 	ML []byte `cbor:"ml"`
 }

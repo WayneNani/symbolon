@@ -16,6 +16,16 @@ var (
 	ikKid       = seq(0xf0, 16)
 )
 
+// g is the length of the generation byte in front of CAEAD and CAEAD-GCM outputs (01 §1.1).
+const g = crypto.GenerationSize
+
+// withGeneration returns a copy of a CAEAD or CAEAD-GCM output with the generation byte set to gen.
+func withGeneration(sealed []byte, gen byte) []byte {
+	c := bytes.Clone(sealed)
+	c[0] = gen
+	return c
+}
+
 // chunkAD is the AD of label "attachment-chunk" (02 §11): {vault, item, attachment, index, last}. Chunks are bound
 // to the attachment id, not to an item revision (OI-23).
 func chunkAD(index uint64, last bool) []byte {
@@ -30,8 +40,9 @@ func authorityNameAD(epoch uint64) []byte {
 
 func genCAEAD() (*File, error) {
 	f := &File{Construction: "caead", Spec: "01 §3 (A2); AD schemas 02 §11",
-		Notes: "sealed = nonce(24) || commitment(32) || ct; ct includes the 16-byte Poly1305 tag; ad is the canonical " +
-			"CBOR of the AD map of the label (02 §11)"}
+		Notes: "sealed = g(1) || nonce(24) || commitment(32) || ct; g is the generation byte 0x01 (01 §1.1) and enters " +
+			"the HKDF info LABEL(\"caead\") || g || len16(label) || label || H(ad); ct includes the 16-byte Poly1305 " +
+			"tag; ad is the canonical CBOR of the AD map of the label (02 §11)"}
 	key := seq(0x00, crypto.KeySize)
 	pos := []struct {
 		name, label string
@@ -53,10 +64,10 @@ func genCAEAD() (*File, error) {
 		}
 		f.Vectors = append(f.Vectors, Vector{
 			Name:  p.name,
-			Input: map[string]string{"key": h(key), "label": p.label, "ad": h(p.ad), "nonce": h(sealed[:crypto.NonceSize]), "pt": h(p.pt)},
+			Input: map[string]string{"key": h(key), "label": p.label, "ad": h(p.ad), "nonce": h(sealed[g : g+crypto.NonceSize]), "pt": h(p.pt)},
 			Output: map[string]string{
-				"commitment": h(sealed[crypto.NonceSize : crypto.NonceSize+crypto.CommitmentSize]),
-				"ct":         h(sealed[crypto.NonceSize+crypto.CommitmentSize:]),
+				"commitment": h(sealed[g+crypto.NonceSize : g+crypto.NonceSize+crypto.CommitmentSize]),
+				"ct":         h(sealed[g+crypto.NonceSize+crypto.CommitmentSize:]),
 				"sealed":     h(sealed),
 			},
 			Valid: true,
@@ -72,9 +83,10 @@ func genCAEAD() (*File, error) {
 		{"wrong label", "item", key, ad, basic},
 		{"modified ad: chunk index", "attachment-chunk", key, chunkAD(1, false), basic},
 		{"modified ad: last flag (truncation attack)", "attachment-chunk", key, chunkAD(0, true), basic},
-		{"modified nonce", "attachment-chunk", key, ad, flip(basic, 0)},
-		{"modified commitment", "attachment-chunk", key, ad, flip(basic, crypto.NonceSize)},
-		{"modified ciphertext", "attachment-chunk", key, ad, flip(basic, crypto.NonceSize+crypto.CommitmentSize)},
+		{"unknown generation", "attachment-chunk", key, ad, withGeneration(basic, 2)},
+		{"modified nonce", "attachment-chunk", key, ad, flip(basic, g)},
+		{"modified commitment", "attachment-chunk", key, ad, flip(basic, g+crypto.NonceSize)},
+		{"modified ciphertext", "attachment-chunk", key, ad, flip(basic, g+crypto.NonceSize+crypto.CommitmentSize)},
 		{"modified tag", "attachment-chunk", key, ad, flip(basic, -1)},
 		{"truncated by one byte", "attachment-chunk", key, ad, basic[:len(basic)-1]},
 		{"appended byte", "attachment-chunk", key, ad, append(bytes.Clone(basic), 0)},
@@ -103,7 +115,8 @@ func wrapTKAD(akEpoch, epoch uint64) []byte {
 
 func genWrap() (*File, error) {
 	f := &File{Construction: "wrap", Spec: "01 §5 (A3); labels and AD schemas 02 §11",
-		Notes: "Wrap(kek, label, ad, key) = CAEAD.Seal(kek, \"wrap/\" || label, ad, key); label is given without the " +
+		Notes: "Wrap(kek, label, ad, key) = CAEAD.Seal(kek, \"wrap/\" || label, ad, key), so wrapped starts with the " +
+			"generation byte 0x01 like caead.json; label is given without the " +
 			"\"wrap/\" prefix; ad is the canonical CBOR of the AD map of 02 §11"}
 	kekDev := seq(0x40, crypto.KeySize) // KEK_dev
 	ak1 := seq(0x80, 32)                // AK of epoch 1
@@ -146,7 +159,7 @@ func genWrap() (*File, error) {
 		wrapped[p.label] = w
 		f.Vectors = append(f.Vectors, Vector{
 			Name:   p.name,
-			Input:  map[string]string{"kek": h(p.kek), "label": p.label, "ad": h(p.ad), "nonce": h(w[:crypto.NonceSize]), "key": h(p.key)},
+			Input:  map[string]string{"kek": h(p.kek), "label": p.label, "ad": h(p.ad), "nonce": h(w[g : g+crypto.NonceSize]), "key": h(p.key)},
 			Output: map[string]string{"wrapped": h(w)},
 			Valid:  true,
 		})
@@ -176,6 +189,7 @@ func genWrap() (*File, error) {
 		{"wrap/tk: wrong vault epoch", "tk", ak1, wrapTKAD(1, 5), wrapped["tk"]},
 		{"wrap/tk: under the next ak", "tk", ak2, wrapTKAD(1, 4), wrapped["tk"]},
 		{"caead ciphertext with label ak is not a wrap/ak", "ak", kekDev, akAD, asCAEAD},
+		{"wrap/ak: unknown generation", "ak", kekDev, akAD, withGeneration(wrapped["ak"], 2)},
 	}
 	for _, n := range neg {
 		_, err := crypto.Unwrap(n.kek, n.label, n.ad, n.w)
@@ -184,6 +198,9 @@ func genWrap() (*File, error) {
 			return nil, err
 		}
 		v.Rule = "CA-3"
+		if v.Error == ErrorNames[crypto.ErrGeneration] {
+			v.Rule = "CA-2"
+		}
 		f.Vectors = append(f.Vectors, v)
 	}
 	return f, nil

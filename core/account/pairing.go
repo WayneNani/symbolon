@@ -44,6 +44,7 @@ type pairingNameAD struct {
 
 // envHeader reads the clear part of an SC envelope (01 §9) to learn its sender before the MAC check.
 type envHeader struct {
+	G         uint64     `cbor:"g"`
 	Sender    crypto.Kid `cbor:"sender"`
 	Recipient crypto.Kid `cbor:"recipient"`
 	Ctx       []byte     `cbor:"ctx"`

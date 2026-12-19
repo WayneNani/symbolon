@@ -54,18 +54,18 @@ message CreateShareLinkRequest {
     min_len: 1
     max_len: 256
   }];
-  // CAEAD-GCM ciphertext: 60 bytes of overhead plus at most 64 KiB of content.
+  // CAEAD-GCM ciphertext: 61 bytes of overhead plus at most 64 KiB of content.
   bytes blob = 3 [(buf.validate.field).bytes = {
-    min_len: 60
-    max_len: 65596
+    min_len: 61
+    max_len: 65597
   }];
   // V = H(LABEL("share-access") ‖ A).
   bytes verifier = 4 [(buf.validate.field).bytes.len = 32];
-  // Sealed address E of a share with email (spec/18 §10 MC-4, 316 bytes); empty for a share without email.
+  // Sealed address E of a share with email (spec/18 §10 MC-4, 317 bytes); empty for a share without email.
   bytes mail = 5 [(buf.validate.field).cel = {
     id: "create_share_link.mail"
-    message: "must be empty or 316 bytes"
-    expression: "size(this) == 0 || size(this) == 316"
+    message: "must be empty or 317 bytes"
+    expression: "size(this) == 0 || size(this) == 317"
   }];
 }
 

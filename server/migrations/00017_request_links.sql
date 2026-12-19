@@ -17,7 +17,7 @@ create table app.request_links (
   -- 32-bit prefix of the id for the audit trail (RL-16, as share links).
   log_ref         text    generated always as (substr(id::text, 1, 8)) stored,
   terms           bytea   not null check (octet_length(terms) between 1 and 256),
-  blob            bytea   check (octet_length(blob) between 60 and 4156),
+  blob            bytea   check (octet_length(blob) between 61 and 4157),
   verifier        bytea   check (octet_length(verifier) = 32),
   state           bytea   not null check (octet_length(state) between 1 and 8192),
   created_at      timestamptz not null default now(),

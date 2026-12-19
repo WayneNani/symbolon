@@ -44,7 +44,7 @@ func UnlockWithPasskey(account logs.ID, u PasskeyUnlock, o Options) (*Device, *O
 }
 
 // checkDerived checks PK-4 (the derived bundle has the recorded kid, the authority is active) and AB-2 (the
-// binding tag matches the presented account and genesis).
+// binding tag matches the presented account, genesis and the position the record was added at).
 func checkDerived(l *logs.AccountLog, a *logs.Authority, keys *crypto.AuthorityKeys, secret crypto.Secret) error {
 	if keys.Kid() != a.Kid() {
 		return logs.ErrBinding
@@ -52,7 +52,9 @@ func checkDerived(l *logs.AccountLog, a *logs.Authority, keys *crypto.AuthorityK
 	if a.Removed {
 		return logs.ErrBinding
 	}
-	if BindTag(secret, l.Account(), l.GenesisHash(), a.ID, a.Kind) != *a.Bind {
+	kb := BindKey(secret, a.ID)
+	defer kb.Wipe()
+	if BindTag(kb, l.Account(), l.GenesisHash(), a.ID, a.Kind, a.AddedAt) != *a.Bind {
 		return logs.ErrBinding
 	}
 	return nil

@@ -9,16 +9,24 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 )
 
-// sigParts is the CBOR signature container {ed, ml}, decoded here independently of package crypto.
+// sigParts is the CBOR signature container {g, ed, ml}, decoded here independently of package crypto.
 type sigParts struct {
+	G  uint64 `cbor:"g"`
 	Ed []byte `cbor:"ed"`
 	ML []byte `cbor:"ml"`
 }
 
 type sigExtra struct {
+	G  uint64 `cbor:"g"`
 	Ed []byte `cbor:"ed"`
 	ML []byte `cbor:"ml"`
 	V  uint64 `cbor:"v"`
+}
+
+// sigNoGen is a signature container without the generation field g.
+type sigNoGen struct {
+	Ed []byte `cbor:"ed"`
+	ML []byte `cbor:"ml"`
 }
 
 func parts(sig *crypto.Signature) sigParts {
@@ -43,7 +51,8 @@ func verifyBytes(bundle []byte, label string, msg, sig []byte) error {
 
 func genSign() (*File, error) {
 	f := &File{Construction: "sign", Spec: "01 §6 (A4, A5); labels 01 §13",
-		Notes: "m = LABEL(\"sig\") || len16(label) || label || H(msg); Ed25519 and ML-DSA-65 (context \"symbolon/v1\") " +
+		Notes: "sig = {g, ed, ml} with the generation g = 1 (01 §1.1); m = LABEL(\"sig\") || g || len16(label) || " +
+			"label || H(msg) with g as one byte 0x01; Ed25519 and ML-DSA-65 (context \"symbolon/v1\") " +
 			"both sign m. ML-DSA signing is hedged, so sig_ml is only verified, never recomputed; sig_ed is " +
 			"deterministic. seed is the 160-byte authority seed (A9 layout)."}
 	alice, bob := authority("alice"), authority("bob")
@@ -92,14 +101,16 @@ func genSign() (*File, error) {
 		{"label prefix", "log/accoun", ab, entry, good},
 		{"modified message", "log/account", ab, append(bytes.Clone(entry), 0), good},
 		{"wrong signer bundle", "log/account", bb, entry, good},
-		{"ed25519 part from other signer", "log/account", ab, entry, mustCBOR(sigParts{Ed: pb.Ed, ML: pa.ML})},
-		{"ml-dsa part from other signer", "log/account", ab, entry, mustCBOR(sigParts{Ed: pa.Ed, ML: pb.ML})},
-		{"ed25519 part modified", "log/account", ab, entry, mustCBOR(sigParts{Ed: flip(pa.Ed, 0), ML: pa.ML})},
-		{"ed25519 S not canonical", "log/account", ab, entry, mustCBOR(sigParts{Ed: addL(pa.Ed), ML: pa.ML})},
-		{"ml-dsa part modified", "log/account", ab, entry, mustCBOR(sigParts{Ed: pa.Ed, ML: flip(pa.ML, 100)})},
-		{"ml-dsa part missing", "log/account", ab, entry, mustCBOR(sigParts{Ed: pa.Ed, ML: []byte{}})},
-		{"ed25519 part truncated", "log/account", ab, entry, mustCBOR(sigParts{Ed: pa.Ed[:63], ML: pa.ML})},
-		{"unknown field in container", "log/account", ab, entry, mustCBOR(sigExtra{Ed: pa.Ed, ML: pa.ML, V: 1})},
+		{"ed25519 part from other signer", "log/account", ab, entry, mustCBOR(sigParts{G: 1, Ed: pb.Ed, ML: pa.ML})},
+		{"ml-dsa part from other signer", "log/account", ab, entry, mustCBOR(sigParts{G: 1, Ed: pa.Ed, ML: pb.ML})},
+		{"ed25519 part modified", "log/account", ab, entry, mustCBOR(sigParts{G: 1, Ed: flip(pa.Ed, 0), ML: pa.ML})},
+		{"ed25519 S not canonical", "log/account", ab, entry, mustCBOR(sigParts{G: 1, Ed: addL(pa.Ed), ML: pa.ML})},
+		{"ml-dsa part modified", "log/account", ab, entry, mustCBOR(sigParts{G: 1, Ed: pa.Ed, ML: flip(pa.ML, 100)})},
+		{"ml-dsa part missing", "log/account", ab, entry, mustCBOR(sigParts{G: 1, Ed: pa.Ed, ML: []byte{}})},
+		{"ed25519 part truncated", "log/account", ab, entry, mustCBOR(sigParts{G: 1, Ed: pa.Ed[:63], ML: pa.ML})},
+		{"unknown field in container", "log/account", ab, entry, mustCBOR(sigExtra{G: 1, Ed: pa.Ed, ML: pa.ML, V: 1})},
+		{"signature of an unknown generation", "log/account", ab, entry, mustCBOR(sigParts{G: 2, Ed: pa.Ed, ML: pa.ML})},
+		{"generation field missing", "log/account", ab, entry, mustCBOR(sigNoGen{Ed: pa.Ed, ML: pa.ML})},
 	}
 	for _, n := range neg {
 		err := verifyBytes(n.bundle, n.label, n.msg, n.sig)

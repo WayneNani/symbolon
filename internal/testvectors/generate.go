@@ -57,6 +57,7 @@ var ErrorNames = map[crypto.Error]string{
 	crypto.ErrCodeFormat:     "code-format",
 	crypto.ErrCodeChecksum:   "code-checksum",
 	crypto.ErrCTAPProtocol:   "ctap-protocol",
+	crypto.ErrGeneration:     "generation",
 }
 
 // Generate returns the content of every vector file, keyed by file name. reset(seed) must make the process-wide
@@ -160,7 +161,7 @@ var rules = map[string]string{
 	"wrong key": "CA-3", "wrong label": "CA-3", "modified ad: chunk index": "CA-3",
 	"modified ad: last flag (truncation attack)": "CA-3", "modified nonce": "CA-3", "modified commitment": "CA-3",
 	"modified ciphertext": "CA-4", "modified tag": "CA-4", "truncated by one byte": "CA-4", "appended byte": "CA-4",
-	"shorter than overhead": "CA-1",
+	"shorter than overhead": "CA-1", "unknown generation": "CA-2", "gcm: unknown generation": "CA-2",
 	// sign.json
 	"label confusion: account log signature as vault log signature": "SG-2",
 	"label confusion: log entry as vault head":                      "SG-2",
@@ -168,17 +169,20 @@ var rules = map[string]string{
 	"ed25519 part from other signer": "SG-2", "ml-dsa part from other signer": "SG-3",
 	"ed25519 part modified": "SG-2", "ed25519 S not canonical": "SG-2", "ml-dsa part modified": "SG-3",
 	"ml-dsa part missing": "SG-1", "ed25519 part truncated": "SG-1", "unknown field in container": "SG-1",
+	"signature of an unknown generation": "SG-1", "generation field missing": "SG-1",
 	// kid.json
 	"ed25519 identity (small order)": "BV-2", "ed25519 point of order 2": "BV-2",
 	"ed25519 non-canonical encoding": "BV-2", "ed25519 not on curve": "BV-2", "ed25519 key truncated": "BV-1",
 	"ml-dsa key truncated": "BV-1", "ml-kem key not reduced": "BV-4", "x25519 low-order point": "BV-4",
 	"kem key truncated": "BV-1", "unknown field": "BV-1", "non-canonical cbor (map length)": "BV-1",
+	"bundle of an unknown generation": "BV-1", "bundle without generation field": "BV-1",
 	// sc.json
 	"wrong expected sender": "SC-2", "opened by another authority": "SC-2", "ctx names another entry": "SC-3",
 	"recipient field rewritten": "SC-4", "sender field rewritten": "SC-4", "modified ctx": "SC-3",
 	"modified ctx that the caller expects": "SC-4", "modified enc": "SC-4", "modified ct": "SC-4",
 	"forwarded envelope (signature names device-n, sent to device-x)": "SC-5", "missing signature": "SC-4",
 	"signed by another key": "SC-5", "truncated envelope": "SC-1", "unknown envelope field": "SC-1",
+	"envelope of an unknown generation": "SC-2", "hpke info of another generation": "SC-4",
 	// code.json
 	"parse typo in data": "CD-4", "parse wrong checksum": "CD-4", "parse letter U": "CD-2",
 	"parse other symbol": "CD-2", "parse too short": "CD-2", "parse too long": "CD-2", "parse tab separator": "CD-2",
@@ -190,7 +194,8 @@ var rules = map[string]string{
 	"ctap: modified tag": "SK-8", "ctap: tag of the other protocol": "SK-8", "ctap: truncated tag": "SK-8",
 	"ctap: peer point off the curve": "SK-8", "ctap: ciphertext not a multiple of the block size": "SK-2",
 	"ctap: unknown protocol": "SK-5", "bind: wrong account": "AB-2", "bind: wrong genesis": "AB-2",
-	"unlock: wrap under another credential": "KS-10",
+	"bind: other history (another prev at the same seq)": "AB-2",
+	"unlock: wrap under another credential":              "KS-10",
 }
 
 // authority derives a named fixed authority (A9) from a 32-byte secret.

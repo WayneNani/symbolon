@@ -1,6 +1,6 @@
 -- Attachments and purge (spec/04 §4.1 AT-6…AT-9, §5 TR-5; AP 2.6).
 --
--- An attachment is a list of chunk ciphertexts the server cannot read. Every chunk is 2^k + 72 bytes (12 <= k <= 20:
+-- An attachment is a list of chunk ciphertexts the server cannot read. Every chunk is 2^k + 73 bytes (12 <= k <= 20:
 -- the padded classes of AT-2 plus the CAEAD overhead), so the server learns only padded totals. Index 0 creates the
 -- attachment for its uploader, index n needs index n - 1, one write per index, at most 4096 chunks; only the uploader
 -- adds chunks, only until the commit, which requires every chunk but the last to be full. Uncommitted attachments
@@ -39,8 +39,8 @@ create table app.attachment_chunks (
   vault_id      uuid    not null,
   attachment_id uuid    not null,
   idx           integer not null check (idx between 0 and 4095),
-  chunk         bytea   not null check (octet_length(chunk) in (4168, 8264, 16456, 32840, 65608, 131144, 262216,
-                                                                524360, 1048648)),
+  chunk         bytea   not null check (octet_length(chunk) in (4169, 8265, 16457, 32841, 65609, 131145, 262217,
+                                                                524361, 1048649)),
   primary key (vault_id, attachment_id, idx),
   foreign key (vault_id, attachment_id) references app.attachments on delete cascade
 );
@@ -144,7 +144,7 @@ begin
   end if;
   if exists (select 1 from app.attachment_chunks c
               where c.vault_id = p_vault and c.attachment_id = p_att and c.idx < p_chunks - 1
-                and octet_length(c.chunk) <> 1048648) then
+                and octet_length(c.chunk) <> 1048649) then
     raise exception using errcode = 'SY002', message = 'only the last chunk may be short';
   end if;
   update app.attachments a set committed_at = now() where a.vault_id = p_vault and a.id = p_att;

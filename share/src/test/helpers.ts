@@ -80,11 +80,11 @@ export async function sealShare(link: { id: Uint8Array<ArrayBuffer>; key: Uint8A
   const adHash = new Uint8Array(await subtle.digest('SHA-256', meta));
   const lbl = new TextEncoder().encode('share');
   const prefix = new TextEncoder().encode('symbolon/v1/caead');
-  const info = new Uint8Array([...prefix, 0, lbl.length, ...lbl, ...adHash]);
+  const info = new Uint8Array([...prefix, 1, 0, lbl.length, ...lbl, ...adHash]); // g = 1, len16(label), label
   const hk = await subtle.importKey('raw', enc, 'HKDF', false, ['deriveBits']);
   const okm = new Uint8Array(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: nonce, info }, hk, 512));
   const aes = await subtle.importKey('raw', okm.slice(32), 'AES-GCM', false, ['encrypt']);
   const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: adHash }, aes,
     encode(content)));
-  return { meta, blob: new Uint8Array([...nonce, ...okm.slice(0, 32), ...ct]) };
+  return { meta, blob: new Uint8Array([1, ...nonce, ...okm.slice(0, 32), ...ct]) };
 }

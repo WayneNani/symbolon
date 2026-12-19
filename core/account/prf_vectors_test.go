@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -55,7 +56,9 @@ func TestVectorsPRF(t *testing.T) {
 			eq(t, v.Name+" seed", keys.Seed(), v.Output["seed"])
 			var g logs.Hash
 			copy(g[:], unhexT(t, in["genesis"]))
-			bind := BindTag(unhexT(t, in["prf_out"]), acct, g, auth, logs.AuthorityPasskey)
+			kb := BindKey(unhexT(t, in["prf_out"]), auth)
+			eq(t, v.Name+" k_bind", kb, v.Output["k_bind"])
+			bind := BindTag(kb, acct, g, auth, logs.AuthorityPasskey, atOf(t, in))
 			eq(t, v.Name+" bind", bind[:], v.Output["bind"])
 		case "bind":
 			checked++
@@ -64,15 +67,26 @@ func TestVectorsPRF(t *testing.T) {
 			copy(acct[:], unhexT(t, in["account"]))
 			copy(auth[:], unhexT(t, in["authority"]))
 			copy(g[:], unhexT(t, in["genesis"]))
-			bind := BindTag(unhexT(t, in["prf_out"]), acct, g, auth, logs.AuthorityPasskey)
+			bind := BindTag(BindKey(unhexT(t, in["prf_out"]), auth), acct, g, auth, logs.AuthorityPasskey, atOf(t, in))
 			if v.Valid || bytes.Equal(bind[:], unhexT(t, in["bind"])) {
 				t.Errorf("%s: the binding tag matches (AB-2)", v.Name)
 			}
 		}
 	}
-	if checked != 3 {
+	if checked != 4 {
 		t.Fatalf("checked %d passkey vectors", checked)
 	}
+}
+
+// atOf reads the at of a binding tag (02 §3.4) from the inputs at_seq (decimal) and at_hash.
+func atOf(t *testing.T, in map[string]string) logs.LogRef {
+	t.Helper()
+	var at logs.LogRef
+	if _, err := fmt.Sscan(in["at_seq"], &at.Seq); err != nil {
+		t.Fatal(err)
+	}
+	copy(at.Hash[:], unhexT(t, in["at_hash"]))
+	return at
 }
 
 func unhexT(t *testing.T, s string) []byte {

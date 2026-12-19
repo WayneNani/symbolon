@@ -28,6 +28,10 @@ type Fields struct {
 	Signer *crypto.AuthorityKeys
 	// SignedSender and SignedRecipient are the kids inside the signed message.
 	SignedSender, SignedRecipient crypto.Kid
+	// Generation is the envelope's field g (spec 01 §9); 0 means crypto.Generation.
+	Generation byte
+	// InfoGeneration is the byte g of the HPKE info; 0 means the envelope's generation.
+	InfoGeneration byte
 }
 
 type signed struct {
@@ -44,6 +48,7 @@ type info struct {
 }
 
 type sig struct {
+	G  uint64 `cbor:"g"`
 	Ed []byte `cbor:"ed"`
 	ML []byte `cbor:"ml"`
 }
@@ -58,6 +63,7 @@ type plainUnsigned struct {
 }
 
 type envelope struct {
+	G         uint64 `cbor:"g"`
 	Sender    []byte `cbor:"sender"`
 	Recipient []byte `cbor:"recipient"`
 	Ctx       []byte `cbor:"ctx"`
@@ -83,10 +89,20 @@ func Envelope(f Fields) []byte {
 	ih := crypto.Hash(must(cbor.Marshal(info{Ctx: f.Ctx, Sender: f.Sender[:], Recipient: f.Recipient[:]})))
 	aad := crypto.Hash(f.Ctx)
 	pk := must(hpke.MLKEM768X25519().NewPublicKey(f.EncryptTo.KEMPublicKey()))
-	enc, s, err := hpke.NewSender(pk, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), append(crypto.Label("sc"), ih[:]...))
+	g := f.Generation
+	if g == 0 {
+		g = crypto.Generation
+	}
+	ig := f.InfoGeneration
+	if ig == 0 {
+		ig = g
+	}
+	info := append(append(crypto.Label("sc"), ig), ih[:]...)
+	enc, s, err := hpke.NewSender(pk, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), info)
 	sender := must(s, err)
 	ct := must(sender.Seal(aad[:], pt))
-	return must(cbor.Marshal(envelope{Sender: f.Sender[:], Recipient: f.Recipient[:], Ctx: f.Ctx, Enc: enc, Ct: ct}))
+	return must(cbor.Marshal(envelope{G: uint64(g), Sender: f.Sender[:], Recipient: f.Recipient[:], Ctx: f.Ctx,
+		Enc: enc, Ct: ct}))
 }
 
 // HPKESeal seals pt to the X-Wing key of to with the HPKE suite of 01 §8 (base mode, single shot: X-Wing,

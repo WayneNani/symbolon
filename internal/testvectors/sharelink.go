@@ -20,7 +20,8 @@ func shareMetaAD(id []byte) []byte {
 
 func genCAEADGCM() (*File, error) {
 	f := &File{Construction: "caead-gcm", Spec: "01 §4 (A13); share meta 08 §4",
-		Notes: "sealed = nonce(12) || commitment(32) || ct || tag(16); the derivation of C and Ke is that of caead.json " +
+		Notes: "sealed = g(1) || nonce(12) || commitment(32) || ct || tag(16); g is the generation byte 0x01 (01 §1.1), " +
+			"which the page refuses unless it is 0x01; the derivation of C and Ke is that of caead.json " +
 			"(HKDF with the nonce as salt); AES-256-GCM with H(ad) as additional data; ad is used exactly as given"}
 	key := seq(0x00, crypto.KeySize)
 	id := seq(0x10, 16)
@@ -44,10 +45,10 @@ func genCAEADGCM() (*File, error) {
 		f.Vectors = append(f.Vectors, Vector{
 			Name: p.name,
 			Input: map[string]string{"key": h(key), "label": p.label, "ad": h(p.ad),
-				"nonce": h(sealed[:crypto.GCMNonceSize]), "pt": h(p.pt)},
+				"nonce": h(sealed[g : g+crypto.GCMNonceSize]), "pt": h(p.pt)},
 			Output: map[string]string{
-				"commitment": h(sealed[crypto.GCMNonceSize : crypto.GCMNonceSize+crypto.CommitmentSize]),
-				"ct":         h(sealed[crypto.GCMNonceSize+crypto.CommitmentSize:]),
+				"commitment": h(sealed[g+crypto.GCMNonceSize : g+crypto.GCMNonceSize+crypto.CommitmentSize]),
+				"ct":         h(sealed[g+crypto.GCMNonceSize+crypto.CommitmentSize:]),
 				"sealed":     h(sealed),
 			},
 			Valid: true,
@@ -62,9 +63,10 @@ func genCAEADGCM() (*File, error) {
 		{"gcm: wrong key", "share", seq(0x01, crypto.KeySize), ad, basic},
 		{"gcm: wrong label", "request-meta", key, ad, basic},
 		{"gcm: modified ad", "share", key, shareMetaAD(seq(0x11, 16)), basic},
-		{"gcm: modified nonce", "share", key, ad, flip(basic, 0)},
-		{"gcm: modified commitment", "share", key, ad, flip(basic, crypto.GCMNonceSize)},
-		{"gcm: modified ciphertext", "share", key, ad, flip(basic, crypto.GCMNonceSize+crypto.CommitmentSize)},
+		{"gcm: unknown generation", "share", key, ad, withGeneration(basic, 2)},
+		{"gcm: modified nonce", "share", key, ad, flip(basic, g)},
+		{"gcm: modified commitment", "share", key, ad, flip(basic, g+crypto.GCMNonceSize)},
+		{"gcm: modified ciphertext", "share", key, ad, flip(basic, g+crypto.GCMNonceSize+crypto.CommitmentSize)},
 		{"gcm: modified tag", "share", key, ad, flip(basic, -1)},
 		{"gcm: truncated by one byte", "share", key, ad, basic[:len(basic)-1]},
 		{"gcm: shorter than overhead", "share", key, ad, basic[:crypto.GCMOverhead-1]},

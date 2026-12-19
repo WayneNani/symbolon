@@ -20,11 +20,12 @@ type craft struct {
 	signer            *AuthorityKeys // nil: no signature
 	signedRecipient   Kid            // recipient inside the signed message
 	plaintext         []byte         // if set, replaces the HPKE plaintext
+	gen, infoGen      byte           // envelope field g and the g of the HPKE info; 0 means Generation
 }
 
 func (c craft) envelope(t *testing.T) []byte {
 	t.Helper()
-	var sw sigWire
+	sw := sigWire{G: Generation} // without a signer: an empty signature of generation 1
 	if c.signer != nil {
 		ph := Hash(c.payload)
 		signed := mustCBOR(t, scSigned{Ctx: c.ctx, Sender: c.sender[:], Recipient: c.signedRecipient[:], PayloadHash: ph[:]})
@@ -38,11 +39,22 @@ func (c craft) envelope(t *testing.T) []byte {
 	if pt == nil {
 		pt = mustCBOR(t, scPlain{Payload: c.payload, Sig: sw})
 	}
-	enc, ct := hpkeSeal(c.to.kem, scHPKEInfo(c.ctx, c.sender[:], c.recipient[:]), scHPKEAAD(c.ctx), pt)
-	return mustCBOR(t, envelopeWire{Sender: c.sender[:], Recipient: c.recipient[:], Ctx: c.ctx, Enc: enc, Ct: ct})
+	g, ig := orGeneration(c.gen), orGeneration(c.infoGen)
+	enc, ct := hpkeSeal(c.to.kem, scHPKEInfo(ig, c.ctx, c.sender[:], c.recipient[:]), scHPKEAAD(c.ctx), pt)
+	return mustCBOR(t, envelopeWire{G: uint64(g), Sender: c.sender[:], Recipient: c.recipient[:], Ctx: c.ctx,
+		Enc: enc, Ct: ct})
+}
+
+// orGeneration returns g, or Generation for 0.
+func orGeneration(g byte) byte {
+	if g == 0 {
+		return Generation
+	}
+	return g
 }
 
 type envExtra struct {
+	G         uint64 `cbor:"g"`
 	Sender    []byte `cbor:"sender"`
 	Recipient []byte `cbor:"recipient"`
 	Ctx       []byte `cbor:"ctx"`
@@ -124,6 +136,17 @@ func TestSCOpenRejects(t *testing.T) {
 	otherSigner.signer = m
 	garbagePT := base
 	garbagePT.plaintext = []byte{0xff}
+	otherInfoGen := base
+	otherInfoGen.infoGen = 2
+	// b with a bundle of another generation (only reachable in tests while one generation exists).
+	b2 := *b
+	bb := *b.bundle
+	bb.g = 2
+	b2.bundle = &bb
+	b0 := *b
+	bb0 := *b.bundle
+	bb0.g = 0
+	b0.bundle = &bb0
 	big := make([]byte, MaxSCPayload+1)
 	bigPH := Hash(big)
 	bigSig, err := a.Sign("sc", mustCBOR(t, scSigned{Ctx: ctx, Sender: kidSlice(a), Recipient: kidSlice(b), PayloadHash: bigPH[:]}))
@@ -164,7 +187,12 @@ func TestSCOpenRejects(t *testing.T) {
 		{"payload too large", b, a.Bundle(), ctx, bigPT.envelope(t), ErrMalformed},
 		{"truncated envelope", b, a.Bundle(), ctx, env[:len(env)-1], ErrMalformed},
 		{"empty envelope", b, a.Bundle(), ctx, nil, ErrMalformed},
-		{"unknown field", b, a.Bundle(), ctx, mustCBOR(t, envExtra{Sender: e.Sender, Recipient: e.Recipient, Ctx: e.Ctx,
+		{"generation 0", b, a.Bundle(), ctx, reenc(func(x *envelopeWire) { x.G = 0 }), ErrGeneration},
+		{"generation 2", b, a.Bundle(), ctx, reenc(func(x *envelopeWire) { x.G = 2 }), ErrGeneration},
+		{"recipient bundle of another generation", &b2, a.Bundle(), ctx, env, ErrWrongRecipient},
+		{"recipient bundle of a lower generation", &b0, a.Bundle(), ctx, env, ErrWrongRecipient},
+		{"hpke info of another generation", b, a.Bundle(), ctx, otherInfoGen.envelope(t), ErrAuth},
+		{"unknown field", b, a.Bundle(), ctx, mustCBOR(t, envExtra{G: e.G, Sender: e.Sender, Recipient: e.Recipient, Ctx: e.Ctx,
 			Enc: e.Enc, Ct: e.Ct, X: []byte{1}}), ErrMalformed},
 		{"too large", b, a.Bundle(), ctx, make([]byte, MaxEnvelopeSize+1), ErrTooLarge},
 	}
@@ -207,15 +235,19 @@ func TestEnvelopeHeader(t *testing.T) { // 23 AG-17
 	}
 	for name, e := range map[string][]byte{
 		"not cbor":        {0xff},
-		"short sender":    mustCBOR(t, envelopeWire{Sender: k[:31], Recipient: k[:], Ctx: ctx}),
-		"short recipient": mustCBOR(t, envelopeWire{Sender: k[:], Recipient: k[:31], Ctx: ctx}),
-		"long ctx":        mustCBOR(t, envelopeWire{Sender: k[:], Recipient: k[:], Ctx: make([]byte, MaxSCContext+1)}),
+		"short sender":    mustCBOR(t, envelopeWire{G: 1, Sender: k[:31], Recipient: k[:], Ctx: ctx}),
+		"short recipient": mustCBOR(t, envelopeWire{G: 1, Sender: k[:], Recipient: k[:31], Ctx: ctx}),
+		"long ctx": mustCBOR(t, envelopeWire{G: 1, Sender: k[:], Recipient: k[:],
+			Ctx: make([]byte, MaxSCContext+1)}),
 	} {
 		if _, _, _, err := EnvelopeHeader(e); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, _, c, err := EnvelopeHeader(mustCBOR(t, envelopeWire{Sender: k[:], Recipient: k[:], Ctx: make([]byte, MaxSCContext)})); err != nil || len(c) != MaxSCContext {
+	if _, _, _, err := EnvelopeHeader(mustCBOR(t, envelopeWire{G: 2, Sender: k[:], Recipient: k[:], Ctx: ctx})); err != ErrGeneration {
+		t.Errorf("generation 2: %v", err)
+	}
+	if _, _, c, err := EnvelopeHeader(mustCBOR(t, envelopeWire{G: 1, Sender: k[:], Recipient: k[:], Ctx: make([]byte, MaxSCContext)})); err != nil || len(c) != MaxSCContext {
 		t.Errorf("largest ctx: %v", err)
 	}
 }

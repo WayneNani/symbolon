@@ -1,6 +1,9 @@
 package logs
 
-import "github.com/WayneNani/symbolon/core/cbor"
+import (
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
+)
 
 // Entry format versions (03 §2.1, EV-1…EV-4, OI-154). An entry carries the lowest format version that defines its
 // type and every key of its body, so that a client that predates a later type or key stops at that entry with
@@ -79,16 +82,29 @@ func checkVersion(e *Entry, body any) error {
 	return nil
 }
 
-// peekVersion returns the format version of an encoded entry before it is decoded strictly (EV-2): a later version
-// may add keys this client does not know, which the strict decoder would report as malformed.
-func peekVersion(b []byte) (uint64, error) {
+// checkGeneration checks the generation part of LV-1 (01 GN-5): an entry of a generation this client does not
+// implement needs an update, like an unknown format version (ErrUnsupportedVersion with crypto.ErrGeneration as the
+// cause). Like the version it is checked before signatures, so it does not prove an entry authentic.
+func checkGeneration(g, seq uint64) error {
+	if err := crypto.CheckGeneration(g); err != nil {
+		return &RuleError{Rule: "LV-1", Seq: seq, Err: ErrUnsupportedVersion, Cause: err}
+	}
+	return nil
+}
+
+// peekVersion returns the format version and the generation of an encoded entry before it is decoded strictly
+// (EV-2, LV-1): a later version may add keys this client does not know, and a later generation other bundle and
+// signature layouts, which the strict decoder would report as malformed.
+func peekVersion(b []byte) (v, g uint64, err error) {
 	var top map[string]RawCBOR
 	if err := cbor.Unmarshal(b, &top); err != nil {
-		return 0, &RuleError{Rule: "LV-1", Err: ErrMalformed, Cause: err}
+		return 0, 0, &RuleError{Rule: "LV-1", Err: ErrMalformed, Cause: err}
 	}
-	var v uint64
 	if err := cbor.Unmarshal(top["v"], &v); err != nil {
-		return 0, &RuleError{Rule: "LV-1", Err: ErrMalformed, Cause: err}
+		return 0, 0, &RuleError{Rule: "LV-1", Err: ErrMalformed, Cause: err}
 	}
-	return v, nil
+	if err := cbor.Unmarshal(top["g"], &g); err != nil {
+		return 0, 0, &RuleError{Rule: "LV-1", Err: ErrMalformed, Cause: err}
+	}
+	return v, g, nil
 }

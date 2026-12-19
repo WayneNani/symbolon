@@ -47,6 +47,9 @@ const (
 	ErrUVEnforced Error = "ctap: the security key enforces user verification"
 	// ErrNoUVSeparation: the key returns the same hmac-secret output without user verification (07 KS-14c 2 failed).
 	ErrNoUVSeparation Error = "ctap: the security key does not separate outputs with and without user verification"
+	// ErrBrokerUnavailable: the FIDO device broker of the desktop Flatpak has no owner and cannot be activated, or
+	// does not answer (27 HB-5; wrapped with the reason).
+	ErrBrokerUnavailable Error = "ctap: security key broker unavailable"
 )
 
 // StatusError is a CTAP2 status code other than CTAP2_OK that this package does not map to an Error.

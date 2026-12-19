@@ -1002,7 +1002,8 @@ Migration lief; sonst Backup zurückspielen.
    Build-Argumente; darwin/windows später), dazu die Pakete der Browser-Erweiterung
    (`symbolon-chromium.zip`, `symbolon-firefox.zip`) und die Link-Seiten (`share/build.sh --check`: muss
    `share/SHA256SUMS` ergeben; die Hashes kommen in die Release-Notes, die Dateien ins Image), die Desktop-App
-   `symbolon-desktop_linux_amd64`, das Flatpak-Bundle `symbolon-desktop.flatpak` und die deb- und rpm-Pakete
+   `symbolon-desktop_linux_amd64`, die Flatpak-Bundles `symbolon-desktop.flatpak` und `symbolon-hid.flatpak`
+   (Geräte-Vermittler, spec/27) und die deb- und rpm-Pakete
    `symbolon`, `symbolon-server` und `symbolon-desktop` (`release.md` „Pakete“). Nicht im Release: die Images von
    `symbolon-icons`, `symbolon-mailer`, `symbolon-broker` und `symbolon-eso`; diese baut der
    Betreiber selbst (`make image-icons`, `image-mailer`, `image-broker`, `image-eso`) und pinnt sie per Digest.

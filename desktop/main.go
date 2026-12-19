@@ -22,7 +22,7 @@ import (
 	"github.com/WayneNani/symbolon/desktop/internal/dbusapi"
 	"github.com/WayneNani/symbolon/desktop/internal/shell"
 	"github.com/WayneNani/symbolon/internal/agentsock"
-	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
+	"github.com/WayneNani/symbolon/internal/hidbroker"
 	"github.com/WayneNani/symbolon/internal/importworker"
 	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/internal/keystore/secretbus"
@@ -73,8 +73,9 @@ func run() int {
 	rt := &runtimeShell{}
 	app := vaultapp.New(vaultapp.Config{Dir: dir, Store: keyStore(dir), Net: vaultapp.NewClientConnector(nil),
 		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: "linux",
-		AgentSocket: agentSocket(), OnSSH: rt.emitSSH, Breach: pwned.New(nil, nil), SecurityKeys: hidraw.System,
-		AutoType: newAutoTyper(rt), ImportWorker: importWorker(), Ready: guardReady})
+		AgentSocket: agentSocket(), OnSSH: rt.emitSSH, Breach: pwned.New(nil, nil),
+		SecurityKeys: hidbroker.Desktop(os.Getenv), AutoType: newAutoTyper(rt), ImportWorker: importWorker(),
+		Ready: guardReady})
 	serveBrowser(app, rt)
 	err = wails.Run(&options.App{
 		Title:     "Symbolon",

@@ -213,7 +213,8 @@ func TestSecurityKeyCodes(t *testing.T) {
 		ctap.ErrUnsupported: CodeUnavailable, CodePINRequired: CodePINRequired,
 		fmt.Errorf("%w: virtual device (uhid)", ctap.ErrDevice): CodeSecurityKey, ctap.ErrCommand: CodeSecurityKey,
 		ctap.ErrUVEnforced: CodeSecurityKey, ctap.ErrNoUVSeparation: CodeSecurityKey,
-		errors.New("something else"): CodeUnknown,
+		fmt.Errorf("%w: no owner", ctap.ErrBrokerUnavailable): CodeSecurityKey,
+		errors.New("something else"):                          CodeUnknown,
 	} {
 		if got := codeOf(err); got != want {
 			t.Errorf("%v: %s, want %s", err, got, want)

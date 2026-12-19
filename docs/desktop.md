@@ -143,9 +143,16 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   Sicherheitsschlüssel entsperren“: berühren, PIN im Feld der App eingeben (sie geht nur an den Key und wird nicht
   gespeichert). Die Systemanmeldung bleibt daneben möglich; „Entfernen“ löscht die Umhüllung, der Credential bleibt
   auf dem Key (er belegt keinen Platz). Ein anderer oder zurückgesetzter Key entsperrt nicht („Entsperren
-  fehlgeschlagen“). Zugriff auf `/dev/hidraw*` wie bei der CLI (`docs/cli.md`, Security-Keys); im Flatpak ist er
-  nicht freigegeben (`--device=dri` reicht nicht): wer das will, gibt ihn bewusst mit
-  `flatpak override --user --device=all space.symbolon.Desktop` frei (OI-233).
+  fehlgeschlagen“). Außerhalb von Flatpak greift die App wie die CLI direkt auf `/dev/hidraw*` zu (`docs/cli.md`,
+  Security-Keys). **Im Flatpak** bekommt sie keinen Gerätezugriff (`--device=dri` reicht nicht); den Key reicht ihr
+  der Geräte-Vermittler `space.symbolon.Desktop.Hid` (spec/27), ein eigenes kleines Flatpak (`symbolon-hid.flatpak`
+  im Release), das der Session-Bus bei Bedarf startet: Er öffnet nur USB-hidraw-Knoten mit FIDO-Kennung und gibt der
+  App deren Dateideskriptoren; alles CTAP, PIN und `hmac-secret` bleiben in der App, die jeden Deskriptor selbst
+  prüft (kein uhid, nur USB, FIDO-Kennung). Ohne Vermittler meldet die App vorerst nur den allgemeinen
+  Security-Key-Fehler; die eigene Meldung mit Installationshinweis (27 HB-6) kommt mit der Oberfläche. Notweg:
+  `flatpak override --user --device=all space.symbolon.Desktop` gibt der App selbst alle Geräte frei; dann versucht
+  sie `/dev/hidraw*` zuerst (27 HB-5). Ein FIDO2-Portal (credentialsd) ersetzt den Vermittler, sobald es
+  `hmac-secret`/PRF durchreicht und in den Distributionen ist (OI-275).
 
 ## SSH-Agent (AP 2.12)
 
@@ -445,8 +452,9 @@ sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleibe
   zweimal gebaut und verglichen), das Flatpak-Bundle und die Pakete `symbolon-desktop_<version>_amd64.deb` und
   `symbolon-desktop-<version>.x86_64.rpm` (`docs/release.md` „Pakete“). `SYMBOLON_VERSION=… make desktop` baut lokal
   dasselbe Binary.
-- **Flatpak:** `packaging/flatpak/` (App-ID `space.symbolon.Desktop`), `make flatpak` baut im Container ein Bundle
-  nach `out/flatpak/`. Sandbox ohne Home-Zugriff; Grenzen (Dateidialoge, Schlüsselbund-API, Name des anfragenden
+- **Flatpak:** `packaging/flatpak/` (App-ID `space.symbolon.Desktop`, dazu der Geräte-Vermittler
+  `space.symbolon.Desktop.Hid`), `make flatpak` baut im Container beide Bundles nach `out/flatpak/`. Sandbox ohne
+  Home-Zugriff; Grenzen (Dateidialoge, Schlüsselbund-API, Name des anfragenden
   Programms beim SSH-Agenten) in `docs/release.md` „Flatpak“ und OI-161. `make flatpak-smoke` prüft das Bundle in
   der Sandbox: Start der App, Konto anlegen gegen einen Testserver, Secret Service durch den D-Bus-Filter (nicht
   freigegebene Namen bleiben verborgen) und den SSH-Agenten von außen (`docs/release.md` „Rauchtest in der Sandbox“).

@@ -74,12 +74,14 @@ if ! cmp -s out/desktop/symbolon-desktop "$dir/assets/symbolon-desktop_linux_amd
   echo "MISMATCH: out/desktop/symbolon-desktop differs from symbolon-desktop_linux_amd64" >&2
   fail=1
 fi
-echo "== rebuilding the Flatpak bundle (make flatpak, $podman) and comparing"
+echo "== rebuilding the Flatpak bundles (make flatpak, $podman) and comparing"
 SYMBOLON_VERSION="${tag#v}" SYMBOLON_COMMIT="$commit" make flatpak PODMAN="$podman" >/dev/null
-if ! cmp -s out/flatpak/symbolon-desktop.flatpak "$dir/assets/symbolon-desktop.flatpak"; then
-  echo "MISMATCH: out/flatpak/symbolon-desktop.flatpak differs from the release asset" >&2
-  fail=1
-fi
+for b in symbolon-desktop.flatpak symbolon-hid.flatpak; do
+  if ! cmp -s "out/flatpak/$b" "$dir/assets/$b"; then
+    echo "MISMATCH: out/flatpak/$b differs from the release asset" >&2
+    fail=1
+  fi
+done
 echo "== rebuilding the deb and rpm packages (make packages) and comparing"
 rm -rf out/packages
 SYMBOLON_VERSION="${tag#v}" make packages >/dev/null
@@ -116,6 +118,7 @@ echo "== SHA256SUMS lists exactly the expected assets"
     printf '%s\n%s.spdx.json\n' "$name" "$name"
   done
   printf '%s\n' symbolon-desktop_linux_amd64 symbolon-desktop_linux_amd64.spdx.json symbolon-desktop.flatpak \
+    symbolon-hid.flatpak \
     symbolon-chromium.zip symbolon-firefox.zip symbolon-server-image.txt \
     symbolon-server-image_linux_amd64.spdx.json symbolon-server-image_linux_arm64.spdx.json
   for pkg in out/packages/*; do basename "$pkg"; done

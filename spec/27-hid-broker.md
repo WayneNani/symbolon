@@ -27,9 +27,16 @@ would replace the broker (OI-275).
     itself from the received descriptor; at most 8 entries;
   - `OpenFIDODevice(s id) → h`: one file descriptor of that device.
   
-  It has no other method, property or signal. It reads no file but sysfs and `/dev/hidraw*`, writes none, opens no
-  socket but the bus and keeps no state but the id map. It exits 60 s after the last call. It is started on demand
-  by D-Bus activation.
+  It has no other method, property or signal (besides the standard `org.freedesktop.DBus.Peer` and
+  `Introspectable` answers of the D-Bus library). Errors carry only the names
+  `space.symbolon.Desktop.Hid1.Error.UnknownDevice` (unknown id, device gone or unplugged since the scan),
+  `space.symbolon.Desktop.Hid1.Error.Refused` (HB-2 3 failed, or it already holds 64 descriptors for replies) and
+  `org.freedesktop.DBus.Error.NoServer` (it is ending), never a reason. It reads
+  no file but sysfs, `/proc/devices` (the check of HB-3 1, which it shares with the app) and `/dev/hidraw*`, writes
+  none, opens no socket but the bus and keeps no state but the id map. It keeps a descriptor it handed over for at
+  most 5 s (the reply that carries it is sent after the method returns). It exits 60 s after the last call: it gives
+  up the name first, so that a later call activates a new instance, waits for running calls and for the replies of
+  the descriptors it handed over, then closes them. It is started on demand by D-Bus activation.
 - HB-2 (device selection): a device qualifies only if all hold, checked in this order on every call:
   1. its report descriptor (`/sys/class/hidraw/<n>/device/report_descriptor`) declares usage page `0xF1D0`,
      usage `0x01` (`ctap.IsFIDO`, SK-2);
@@ -61,8 +68,9 @@ would replace the broker (OI-275).
   device it uses.
 - HB-5 (path order): the app's opener (`ctap.Opener`) first tries `/dev/hidraw*` directly (this works when the user
   has granted `--device=all` with `flatpak override`, the documented emergency path) and then the broker. Its errors
-  distinguish "broker unavailable" (no owner and no activatable service), "no security key" (the broker lists none)
-  and "security key refused" (HB-3, with the reason).
+  distinguish "broker unavailable" (no owner and no activatable service, or no answer), "no security key" (the broker
+  lists none, or sysfs shows no FIDO node at all, whether the broker is reachable or not) and "security key refused"
+  (HB-3, with the reason; or the broker's `Refused` / `UnknownDevice`).
 - HB-6 (no silent downgrade): at setup without a reachable broker the app shows the installation hint and offers the
   other ways of 07 KS-14g explicitly; it never chooses a weaker key store on its own. At unlock of a device whose key
   store is `security-key` (KS-14) it names the emergency path of HB-5 and never offers to move the platform secret to
@@ -98,7 +106,8 @@ would replace the broker (OI-275).
   The broker cannot identify its caller (it does not see the caller's PID namespace); access follows the Flatpak bus
   policy: the app by its app id, another Flatpak only with a visible `--talk-name=space.symbolon.Desktop.Hid` (no
   more than it could get with `--device=all` itself), unsandboxed processes always (they can open hidraw anyway).
-  HB-3 is the boundary in every case.
+  HB-3 is the boundary in every case. The program refuses to run unless `FLATPAK_ID` is
+  `space.symbolon.Desktop.Hid`: the caller check of HB-10 is not implemented, so it must not run as a host program.
 - HB-10 (host binary, optional): distribution packages MAY ship the broker as a host program
   (`/usr/libexec/symbolon/symbolon-hid` with a D-Bus service file). Such a broker MUST check its caller before
   `ListFIDODevices` and `OpenFIDODevice`:

@@ -2,6 +2,8 @@ package ctap
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/fxamacker/cbor/v2"
 )
@@ -192,6 +194,13 @@ func (i *Info) CredProtect() bool { return contains(i.Extensions, "credProtect")
 
 // PINSet reports a PIN that is set (option clientPin: true).
 func (i *Info) PINSet() bool { return i.Options["clientPin"] }
+
+// Suitable is the first check of 07 KS-14c: FIDO_2_0 or a later FIDO_2_x version, the extension hmac-secret, and a
+// PIN that is set or built-in verification. No minimum version beyond that: the measurement (MeasureUV) decides.
+func (i *Info) Suitable() bool {
+	return slices.ContainsFunc(i.Versions, func(v string) bool { return strings.HasPrefix(v, "FIDO_2_") }) &&
+		i.HMACSecret() && (i.PINSet() || i.BuiltInUV())
+}
 
 // protocol returns the PIN/UV auth protocol to use: 2 when offered, else 1 (CTAP 2.0 keys list none).
 func (i *Info) protocol() int {

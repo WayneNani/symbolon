@@ -86,6 +86,7 @@
   "RemoveAttachment",
   "RemoveBrowserExtension",
   "RemoveDevice",
+  "RemoveKeyStoreCopy",
   "RemoveSecurityKey",
   "ResolveAlert",
   "RestoreItem",

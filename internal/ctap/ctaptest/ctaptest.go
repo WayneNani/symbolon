@@ -74,6 +74,8 @@ type Config struct {
 	NoCredProtect bool
 	// OneOutput answers two hmac-secret salts with the output of the first only.
 	OneOutput bool
+	// UnstableUV: a faulty key whose output with UV changes from one evaluation to the next.
+	UnstableUV bool
 }
 
 // Call records one CTAP2 command the authenticator received.
@@ -106,6 +108,7 @@ type Authenticator struct {
 	nextCID  uint32
 	calls    []Call
 	aaguid   []byte
+	unstable byte
 }
 
 type credential struct {
@@ -738,6 +741,10 @@ func (a *Authenticator) hmacSecret(raw cbor.RawMessage, c *credential, uv bool) 
 	}
 	if a.cfg.OneOutput {
 		out = out[:32]
+	}
+	if a.cfg.UnstableUV && uv {
+		a.unstable++
+		out[0] ^= a.unstable
 	}
 	return must(crypto.CTAPEncrypt(proto, shared, out)), ok
 }

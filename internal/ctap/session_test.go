@@ -459,3 +459,31 @@ func TestLocalCeremonies(t *testing.T) {
 		t.Fatalf("no key: %v", err)
 	}
 }
+
+// TestSuitable (07 KS-14c 1): every condition decides on its own.
+func TestSuitable(t *testing.T) {
+	ok := ctap.Info{Versions: []string{"U2F_V2", "FIDO_2_0"}, Extensions: []string{"credProtect", "hmac-secret"},
+		Options: map[string]bool{"clientPin": true}}
+	for name, tc := range map[string]struct {
+		edit func(*ctap.Info)
+		want bool
+	}{
+		"pin":               {func(*ctap.Info) {}, true},
+		"2.1 pre only":      {func(i *ctap.Info) { i.Versions = []string{"FIDO_2_1_PRE"} }, true},
+		"built-in uv":       {func(i *ctap.Info) { i.Options = map[string]bool{"clientPin": false, "uv": true} }, true},
+		"u2f only":          {func(i *ctap.Info) { i.Versions = []string{"U2F_V2"} }, false},
+		"no hmac-secret":    {func(i *ctap.Info) { i.Extensions = []string{"credProtect"} }, false},
+		"pin not set":       {func(i *ctap.Info) { i.Options = map[string]bool{"clientPin": false} }, false},
+		"uv not configured": {func(i *ctap.Info) { i.Options = map[string]bool{"uv": false} }, false},
+		"pin and uv":        {func(i *ctap.Info) { i.Options = map[string]bool{"clientPin": true, "uv": true} }, true},
+		"u2f, no hmac":      {func(i *ctap.Info) { i.Versions, i.Extensions = []string{"U2F_V2"}, nil }, false},
+		"no hmac, no pin":   {func(i *ctap.Info) { i.Extensions, i.Options = nil, map[string]bool{} }, false},
+	} {
+		i := ok
+		i.Options = map[string]bool{"clientPin": true}
+		tc.edit(&i)
+		if got := i.Suitable(); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

@@ -106,6 +106,9 @@ func (a *App) deleteAccountLocked(ctx context.Context, handle string) (DeletionR
 
 // deleteSecret removes the platform secret of rec from the key store.
 func (a *App) deleteSecret(ctx context.Context, rec *record) error {
+	if rec.KeyStore == keyStoreKeys {
+		return nil // only the wraps held it (07 KS-14a)
+	}
 	if a.cfg.Store == nil {
 		return keystore.ErrUnavailable // unlocked with the security key (07 KS-10) while no key store is reachable
 	}

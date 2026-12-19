@@ -119,6 +119,7 @@ type App struct {
 	imp           *importState       // the open import dialog (imports.go)
 	importBusy    bool               // an import worker runs (one at a time)
 	idpCancel     context.CancelFunc // ends the IdP login that waits for the browser (idp.go)
+	keyCancel     context.CancelFunc // ends the running security-key ceremony of the session (securitykey.go)
 	idpPending    *idpPending        // the IdP login of a mobile app that waits for its redirect (mobile.go)
 	// breachMu serialises the breach checks, which run without mu (settings.go); it is taken before mu, never while
 	// mu is held.
@@ -201,6 +202,9 @@ func (a *App) lockLocked() bool {
 	a.dropImportLocked()
 	if a.idpCancel != nil {
 		a.idpCancel() // the login's token would be presented in a session that is gone
+	}
+	if a.keyCancel != nil {
+		a.keyCancel() // the ceremony's platform secret and PIN hash go with the session (07 KS-14e)
 	}
 	a.idpPending = nil
 	if a.s == nil {
@@ -401,6 +405,9 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 	s := &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
 		shown: map[logs.ID]map[logs.ID][]byte{}, released: map[logs.ID]logs.LogRef{}}
 	if err := s.loadFavorites(); err != nil {
+		return nil, err
+	}
+	if err := s.checkKeys(); err != nil {
 		return nil, err
 	}
 	if err := s.loadSettings(); err != nil {

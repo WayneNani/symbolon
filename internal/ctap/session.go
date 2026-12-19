@@ -1,6 +1,7 @@
 package ctap
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -272,6 +273,9 @@ type Registration struct {
 	Response []byte
 	// BackupEligible is the BE flag (the authority's synced field, 02 §3).
 	BackupEligible bool
+	// AAGUID is the authenticator's model id from the attested credential data (16 bytes; zero for keys that hide
+	// it). It is kept only in the device record (07 KS-9 check); the Response carries a zero AAGUID (SK-4 step 3).
+	AAGUID []byte
 }
 
 // Register creates a non-discoverable credential with hmac-secret and user verification over the server's options
@@ -319,6 +323,7 @@ func (s *Session) Register(ctx context.Context, o *CreationOptions) (*Registrati
 	}
 	att := noneAttestation(d.anonymised())
 	return &Registration{CredentialID: d.credentialID, BackupEligible: d.flags&FlagBE != 0,
+		AAGUID: bytes.Clone(d.aaguid),
 		Response: credentialResponse(d.credentialID, attestationResponseJSON{ClientDataJSON: b64(cd),
 			AttestationObject: b64(att), Transports: []string{"usb"}})}, nil
 }

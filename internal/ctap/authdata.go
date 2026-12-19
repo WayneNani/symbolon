@@ -32,6 +32,7 @@ type authData struct {
 	rpIDHash     []byte
 	flags        byte
 	credentialID []byte // AT only
+	aaguid       []byte // AT only
 	extensions   map[string]cbor.RawMessage
 }
 
@@ -52,7 +53,7 @@ func parseAuthData(b []byte) (*authData, error) {
 		if err != nil {
 			return nil, err
 		}
-		d.credentialID, rest = id, r
+		d.credentialID, d.aaguid, rest = id, rest[:aaguidSize], r
 	}
 	if d.flags&FlagED != 0 {
 		var ext map[string]cbor.RawMessage

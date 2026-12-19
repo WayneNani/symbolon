@@ -748,6 +748,25 @@ export type BackendErrorCode =
   | 'pin-invalid'
   /** No fitting security key: none connected, a blocked PIN, no touch in time, a key without hmac-secret. */
   | 'security-key'
+  /** The key does not fit the unlock (spec/07 KS-14c): no hmac-secret, no PIN or built-in verification, unstable output. */
+  | 'security-key-unsuitable'
+  /** The connected key already unlocks this device (KS-9). */
+  | 'security-key-enrolled'
+  /** The last key of a device without a key store copy cannot be removed (KS-14b). */
+  | 'security-key-last'
+  /** In the Flatpak the device broker space.symbolon.Desktop.Hid is missing or does not answer (spec/27 HB-5). */
+  | 'security-key-broker'
+  /** The connected key holds none of this device's credentials: it does not unlock this device (KS-10). */
+  | 'security-key-unknown'
+  /** A key enrolled before the checks of KS-14c cannot become the only way in; remove it and add it again (KS-11). */
+  | 'security-key-unchecked'
+  /** Another security-key ceremony of this app is running. */
+  | 'security-key-busy'
+  /**
+   * What the call worked on changed meanwhile: the device record during a key unlock (KS-10), an agent request on the
+   * mobile surface (spec/23 AG-10). Nothing was done; trying again works on the current state.
+   */
+  | 'changed'
   /** The server uses another passkey RP ID than the one given for the account (spec/02 RI-8). */
   | 'rp-mismatch'
   /** A log entry uses a format version this build does not know (spec/03 EV-2): only an update reads it. */

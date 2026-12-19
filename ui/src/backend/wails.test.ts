@@ -142,7 +142,8 @@ const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
   ['getSecurityKey', 'GetSecurityKey', []],
   ['unlockWithSecurityKey', 'UnlockWithSecurityKey', ['1234']],
   ['enrollSecurityKey', 'EnrollSecurityKey', ['']],
-  ['removeSecurityKey', 'RemoveSecurityKey', []],
+  ['removeSecurityKey', 'RemoveSecurityKey', ['id']],
+  ['removeKeyStoreCopy', 'RemoveKeyStoreCopy', ['1234']],
 ];
 
 /** The AgentBackend methods (spec/23 §5). */
@@ -378,6 +379,9 @@ describe('WailsBackend', () => {
     expect(await fail(backend.unlock())).toBe('unknown');
     expect(codeOf('locked')).toBe('locked');
     expect(codeOf(new Error('update'))).toBe('update');
+    expect(codeOf(new Error('security-key-broker'))).toBe('security-key-broker');
+    expect(codeOf(new Error('security-key-unknown'))).toBe('security-key-unknown');
+    expect(codeOf(new Error('changed'))).toBe('changed');
     expect(codeOf({})).toBe('unknown');
   });
 

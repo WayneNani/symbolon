@@ -86,7 +86,8 @@ ReleaseOrg(string) (ReleaseResult, error)
 RemoveAttachment(string, string) (error)
 RemoveBrowserExtension(string) (error)
 RemoveDevice(string) (error)
-RemoveSecurityKey() (error)
+RemoveKeyStoreCopy(string) (error)
+RemoveSecurityKey(string) (error)
 ResolveAlert(string, string) (error)
 RestoreItem(string) (error)
 RestoreVersion(string, uint64) (error)
@@ -199,7 +200,8 @@ SSHLogEntry {at: string, fingerprint: string, title: *string, kind: string, user
 SecurityAlert {id: string, kind: string, severity: string, name: string, vault: *string, detail: string, changes: []AccountChange, at: *string, until: *string, decision: *string}
 SecurityEvent {id: string, kind: string, authorityKind: string, subject: string, at: string, isNew: bool}
 SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}
-SecurityKeyUnlock {available: bool, enrolled: bool}
+SecurityKeyUnlock {available: bool, enrolled: bool, keys: []SecurityKeyView, keyStoreCopy: bool, max: number}
+SecurityKeyView {id: string, aaguid: string, authority: bool, unchecked: bool}
 SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
 Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool}
 Setup {kind: string, keyStore: *string, code: *string}

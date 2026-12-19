@@ -18,9 +18,13 @@ func local(t *testing.T, key *ctaptest.Authenticator, p *prompt, salt []byte) (*
 	auths := open(t, key)
 	s := ctap.NewSession(auths[0], ctap.DefaultRP, p)
 	t.Cleanup(s.Close)
-	id, err := s.RegisterLocal(context.Background(), nil)
+	r, err := s.RegisterLocal(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	id := r.CredentialID
+	if !bytes.Equal(r.AAGUID, bytes.Repeat([]byte{0xaa}, 16)) {
+		t.Fatalf("aaguid %x", r.AAGUID)
 	}
 	a, err := s.Assert(context.Background(), seq(9), id, salt)
 	if err != nil {

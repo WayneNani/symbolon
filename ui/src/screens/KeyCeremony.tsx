@@ -14,13 +14,23 @@ export function KeyCeremony({
   action,
   onDone,
   autoFocus = false,
+  primary = false,
+  touch,
+  confirm,
 }: {
   label: string;
   action: (pin: string) => Promise<void>;
   onDone: () => void;
   autoFocus?: boolean;
+  /** The ceremony is the main action of its screen. */
+  primary?: boolean;
+  /** What the user is asked while the call runs, e.g. how often to touch; default a single touch. */
+  touch?: string;
+  /** Asks before the first attempt (a ConfirmDialog); calls start once the user agreed. */
+  confirm?: (start: () => void) => void;
 }) {
   const { t } = useI18n();
+  const touching = touch ?? t('securityKey.touch');
   const [busy, setBusy] = useState(false);
   const [askPin, setAskPin] = useState(false);
   const [pin, setPin] = useState('');
@@ -74,20 +84,27 @@ export function KeyCeremony({
             />
           </Label>
           <Button type="submit" variant="primary" disabled={busy || pin === ''}>
-            {busy ? t('securityKey.touch') : t('securityKey.continue')}
+            {busy ? touching : t('securityKey.continue')}
           </Button>
         </form>
       ) : (
         <Button
-          variant="outline"
+          variant={primary ? 'primary' : 'outline'}
           className="w-full py-2.5"
           autoFocus={autoFocus}
           disabled={busy}
           onClick={() => {
-            attempt('');
+            const start = () => {
+              attempt('');
+            };
+            if (confirm === undefined) {
+              start();
+            } else {
+              confirm(start);
+            }
           }}
         >
-          {busy ? t('securityKey.touch') : label}
+          {busy ? touching : label}
         </Button>
       )}
       {failure !== null && (

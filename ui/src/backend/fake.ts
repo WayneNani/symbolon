@@ -79,10 +79,12 @@ export interface FakeOptions {
   /** Device-local settings (SettingsBackend); false leaves them out. Default true. */
   settings?: boolean;
   /**
-   * The security-key unlock (SecurityKeyBackend, spec/07 KS-9): "available" (no key enrolled yet) or "enrolled";
-   * default absent, like a host without security keys.
+   * The security-key unlock (SecurityKeyBackend, spec/07 KS-9): "available" (no key enrolled yet), "enrolled" (one
+   * key, the key store keeps its copy) or the number of keys, whether the key store keeps its copy (KS-11) and how
+   * many of the first keys were enrolled before the checks of KS-14c; default absent, like a host without security
+   * keys.
    */
-  securityKey?: 'available' | 'enrolled';
+  securityKey?: 'available' | 'enrolled' | { keys: number; keyStoreCopy?: boolean; unchecked?: number };
   /** Agent approvals (AgentBackend, spec/23 §5): the open requests; false leaves it out. Default none open. */
   agents?: AgentApproval[] | false;
   /** Auto-Type (AutoTypeBackend, spec/25), switched off; false leaves it out, a reason makes it unavailable. Default true. */
@@ -203,7 +205,9 @@ export class FakeBackend implements VaultBackend {
       options.securityKey === undefined
         ? undefined
         : new FakeSecurityKey(
-            { available: true, enrolled: options.securityKey === 'enrolled' },
+            typeof options.securityKey === 'object'
+              ? { ...options.securityKey, keyStoreCopy: options.securityKey.keyStoreCopy ?? true }
+              : { keys: options.securityKey === 'enrolled' ? 1 : 0, keyStoreCopy: true },
             () => this.state === 'locked',
             () => {
               this.setState('unlocked');

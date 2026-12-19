@@ -94,6 +94,17 @@ export const de = {
   'error.pin-invalid': 'Die PIN stimmt nicht (mindestens 4 Zeichen). Bitte erneut eingeben.',
   'error.security-key':
     'Kein passender Sicherheitsschlüssel: Schlüssel anschließen (genau einen beim Einrichten), berühren, wenn er blinkt; eine gesperrte PIN setzt nur das Werkzeug des Herstellers zurück.',
+  'error.security-key-unsuitable':
+    'Der Schlüssel ist ungeeignet: Er braucht hmac-secret und eine PIN oder eingebaute Prüfung und muss Prüfung und Berührung trennen.',
+  'error.security-key-enrolled': 'Dieser Schlüssel entsperrt das Gerät schon. Schließe einen anderen an.',
+  'error.security-key-last': 'Der letzte Schlüssel lässt sich nicht entfernen, weil nur noch Schlüssel dieses Gerät öffnen.',
+  'error.security-key-broker':
+    'Der Vermittler für Sicherheitsschlüssel ist nicht installiert oder antwortet nicht. Installiere das Paket space.symbolon.Desktop.Hid neben der App. Notweg: flatpak override --user --device=all space.symbolon.Desktop (gibt der App alle Geräte frei).',
+  'error.security-key-unknown': 'Dieser Sicherheitsschlüssel entsperrt dieses Gerät nicht.',
+  'error.security-key-unchecked':
+    'Ein Schlüssel wurde vor den Prüfungen eingerichtet und kann nicht der einzige Weg ins Gerät werden. Entferne ihn und füge ihn neu hinzu.',
+  'error.security-key-busy': 'Gerade läuft schon eine Aktion mit dem Sicherheitsschlüssel. Warte, bis sie fertig ist, und versuche es dann erneut.',
+  'error.changed': 'Währenddessen hat sich etwas geändert. Bitte erneut versuchen.',
   'error.rp-mismatch':
     'Der Server nutzt eine andere Passkey-RP-ID als angegeben. Prüfe die RP-ID; sie gilt für das Konto auf Dauer.',
   'error.update':

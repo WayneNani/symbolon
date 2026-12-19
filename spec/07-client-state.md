@@ -276,7 +276,10 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   older app keeps reading a record it can open; a version 2 record is never written back as version 1. The single
   entry of a version 1 record carries no `check` and no `authority` (an older app refuses unknown keys); its check is
   only in the sealed copy. The sealed copy is the file `security-keys` beside the favourites (KS-8), sealed under
-  `K_state`: `[{credential: H(credential_id), check}]`, at most 8 entries. Adding a key writes the copy first and the
+  `K_state`: `[{credential: H(credential_id), check, ?unchecked: true, ?anchor: H(credential_id), ?device_only:
+  true}]`, at most 8 entries; `anchor` is set on an authority entry and names the anchor of the same key (KS-14f),
+  `device_only` marks a key the user keeps a lock of this device only (05 §1.1 step 1; the app does not offer step 7
+  for it). Adding a key writes the copy first and the
   record second, removing one the record first; so the copy may hold more entries than the record (a crash between
   the two writes), never fewer, and the next unlock drops the extra ones. A version 2 record with entries but without
   a copy, or with an entry whose check is missing from the copy or differs, stops the unlock (`account.ErrSaved`). A
@@ -383,9 +386,14 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   - KS-14f (dedicated anchor): every key of a new `security-key` device is enrolled with a dedicated credential
     before anything reaches a server (05 §1.1); KS-13a adds the authority's entry later. Two entries belong to the
     **same key** when one silent probe (KS-10) on one connection finds both credentials; only then does the authority
-    entry take the anchor's `check` (KS-9). The anchor entry is removed only after an unlock with the authority entry
-    of the same key succeeded, never earlier. If the user chose "protect only this device", the anchor stays the
-    key's entry.
+    entry take the anchor's `check` (KS-9); the sealed copy records the pair (`anchor`), so that the device counts,
+    shows and removes the two entries as one key. The registration (KS-13a) probes the connected key for the
+    device's anchors first and refuses a key that holds none ("this security key does not unlock this device"). The
+    anchor entry is removed only after an unlock with the authority entry of the same key succeeded, never earlier:
+    KS-10 tries the authority entries first, so a key holding both opens with the authority entry, and the app then
+    writes the record without the anchor (a failed write keeps it until the next such unlock). If the user chose
+    "protect only this device", the anchor stays the key's entry (`device_only` in the sealed copy); the user may still
+    register such a key later. Implemented in `internal/vaultapp/keyauthority.go`.
   - KS-14g (choice at setup): the app offers, in this order and preselecting the first available: (1) a security
     key (`security-key` store, as authority and lock, or with "protect only this device" as a dedicated lock);
     (2) the Secret Service (KS-1, with KS-15); (3) the file store only with `SYMBOLON_KEY_STORE=file` (KS-6). It

@@ -80,11 +80,14 @@ export interface FakeOptions {
   settings?: boolean;
   /**
    * The security-key unlock (SecurityKeyBackend, spec/07 KS-9): "available" (no key enrolled yet), "enrolled" (one
-   * key, the key store keeps its copy) or the number of keys, whether the key store keeps its copy (KS-11) and how
-   * many of the first keys were enrolled before the checks of KS-14c; default absent, like a host without security
-   * keys.
+   * key, the key store keeps its copy) or the number of keys, whether the key store keeps its copy (KS-11), how many
+   * of the first keys were enrolled before the checks of KS-14c and how many are passkey authorities already (KS-13);
+   * default absent, like a host without security keys.
    */
-  securityKey?: 'available' | 'enrolled' | { keys: number; keyStoreCopy?: boolean; unchecked?: number };
+  securityKey?:
+    | 'available'
+    | 'enrolled'
+    | { keys: number; keyStoreCopy?: boolean; unchecked?: number; authorities?: number };
   /** Agent approvals (AgentBackend, spec/23 §5): the open requests; false leaves it out. Default none open. */
   agents?: AgentApproval[] | false;
   /** Auto-Type (AutoTypeBackend, spec/25), switched off; false leaves it out, a reason makes it unavailable. Default true. */

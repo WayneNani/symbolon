@@ -49,7 +49,7 @@ func (k *keyDesk) plug(a *ctaptest.Authenticator) { k.app.cfg.SecurityKeys = a.O
 func TestKeySetup(t *testing.T) {
 	w := newWorld(t)
 	x := newKeyDesk(t, w)
-	st, err := x.b.BeginKeySetup(newAccount())
+	st, err := x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 	if len(st.Keys) != 0 || st.Storage != logs.StorageSoftware || st.Max != maxKeys {
 		t.Fatalf("begin %+v", st)
@@ -135,7 +135,7 @@ func TestKeySetupSoftware(t *testing.T) {
 	w := newWorld(t)
 	x := newKeyDesk(t, w)
 	x.plug(x.plain)
-	_, err := x.b.BeginKeySetup(newAccount())
+	_, err := x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 	_, err = x.b.EnrollSetupKey("")
 	must(t, err)
@@ -160,7 +160,7 @@ func TestKeySetupSoftware(t *testing.T) {
 func TestKeySetupResume(t *testing.T) {
 	w := newWorld(t)
 	x := newKeyDesk(t, w)
-	_, err := x.b.BeginKeySetup(newAccount())
+	_, err := x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 	_, err = x.b.EnrollSetupKey("")
 	must(t, err)
@@ -230,7 +230,7 @@ func TestKeySetupResume(t *testing.T) {
 func TestKeySetupRefused(t *testing.T) {
 	w := newWorld(t)
 	x := newKeyDesk(t, w)
-	_, err := x.b.BeginKeySetup(newAccount())
+	_, err := x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 	_, err = x.b.EnrollSetupKey("")
 	must(t, err)
@@ -251,7 +251,7 @@ func TestKeySetupRefused(t *testing.T) {
 	must(t, x.b.CancelSetup()) // nothing left
 	// A new setup works afterwards.
 	w.net.createErr, w.net.signInErr = nil, nil
-	_, err = x.b.BeginKeySetup(newAccount())
+	_, err = x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 }
 
@@ -268,23 +268,23 @@ func TestKeySetupInputs(t *testing.T) {
 	wantCode(t, err, CodeNotFound)
 	req := newAccount()
 	req.Invite = " "
-	_, err = x.b.BeginKeySetup(req)
+	_, err = x.b.BeginKeySetup(req, false)
 	wantCode(t, err, CodeInvalid)
 	req = newAccount()
 	req.Handle = ""
-	_, err = x.b.BeginKeySetup(req)
+	_, err = x.b.BeginKeySetup(req, false)
 	wantCode(t, err, CodeInvalid)
 	// A key setup does not need a key store; a keystore setup does.
 	noStore := New(Config{Dir: t.TempDir(), Net: w.net, Clock: w.clock, SecurityKeys: x.confirmed.Opener()})
-	_, err = NewBindings(noStore).BeginKeySetup(newAccount())
+	_, err = NewBindings(noStore).BeginKeySetup(newAccount(), false)
 	must(t, err)
 	_, err = NewBindings(noStore).StartRecovery(RecoveryRequest{Server: origin, Handle: "carol", DeviceName: "t"})
 	wantCode(t, err, CodeUnavailable)
 	x.app.cfg.SecurityKeys = nil
-	_, err = x.b.BeginKeySetup(newAccount())
+	_, err = x.b.BeginKeySetup(newAccount(), false)
 	wantCode(t, err, CodeUnavailable)
 	x.plug(x.confirmed)
-	_, err = x.b.BeginKeySetup(newAccount())
+	_, err = x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 	if bytes.Equal(x.app.onboard.ps, make([]byte, keystore.SecretSize)) {
 		t.Fatal("no platform secret drawn")
@@ -350,7 +350,7 @@ func TestKeySetupDuringCeremony(t *testing.T) {
 		return resp
 	}})
 	x.plug(k)
-	_, err := x.b.BeginKeySetup(newAccount())
+	_, err := x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 	during = func() { must(t, x.app.CancelSetup(t.Context())) }
 	_, err = x.b.EnrollSetupKey("")
@@ -360,7 +360,7 @@ func TestKeySetupDuringCeremony(t *testing.T) {
 	}
 	after = -1
 	// Finished and replaced during the touch.
-	_, err = x.b.BeginKeySetup(newAccount())
+	_, err = x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 	x.plug(x.confirmed)
 	_, err = x.b.EnrollSetupKey("")
@@ -369,16 +369,16 @@ func TestKeySetupDuringCeremony(t *testing.T) {
 	during = func() {
 		_, err := x.app.FinishKeySetup()
 		must(t, err)
-		_, err = x.app.BeginKeySetup(t.Context(), newAccount())
+		_, err = x.app.BeginKeySetup(t.Context(), newAccount(), false)
 		must(t, err)
 	}
 	_, err = x.b.EnrollSetupKey("")
 	wantCode(t, err, CodeNotFound)
 	after = -1
-	_, err = x.b.BeginKeySetup(newAccount())
+	_, err = x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 	during = func() {
-		_, err := x.app.BeginKeySetup(t.Context(), newAccount())
+		_, err := x.app.BeginKeySetup(t.Context(), newAccount(), false)
 		must(t, err)
 	}
 	_, err = x.b.EnrollSetupKey("")
@@ -433,7 +433,7 @@ func newStoredSetup(t *testing.T) *storedSetup {
 	t.Helper()
 	w := newWorld(t)
 	x := newKeyDesk(t, w)
-	_, err := x.b.BeginKeySetup(newAccount())
+	_, err := x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 	_, err = x.b.EnrollSetupKey("")
 	must(t, err)
@@ -582,7 +582,7 @@ func TestKeySetupJournal(t *testing.T) {
 func TestKeySetupJournalChecks(t *testing.T) {
 	w := newWorld(t)
 	x := newKeyDesk(t, w)
-	_, err := x.b.BeginKeySetup(newAccount())
+	_, err := x.b.BeginKeySetup(newAccount(), false)
 	must(t, err)
 	_, err = x.b.EnrollSetupKey("")
 	must(t, err)
@@ -624,7 +624,7 @@ func TestKeySetupStoreFailures(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
 			x := newKeyDesk(t, w)
-			_, err := x.b.BeginKeySetup(newAccount())
+			_, err := x.b.BeginKeySetup(newAccount(), false)
 			must(t, err)
 			_, err = x.b.EnrollSetupKey("")
 			must(t, err)
@@ -852,4 +852,82 @@ func TestKeySetupDiscard(t *testing.T) {
 	kept("no journal")
 	x.app.setupRefused = false
 	must(t, s.unlock(t))
+}
+
+// TestKeySetupRefusedRestart (05 §1.1 step 6, OI-282): the refusal survives a restart of the app (the flag in
+// memory is gone), so the lock screen still offers CancelSetup, which then discards the setup and the mark.
+func TestKeySetupRefusedRestart(t *testing.T) {
+	s := newStoredSetup(t)
+	w, x := s.w, s.keyDesk
+	w.net.createErr, w.net.signInErr = sync.ErrForbidden, client.ErrUnauthenticated
+	wantCode(t, s.unlock(t), CodeSetupRefused)
+	x.app.setupRefused = false // a new process
+	ks, err := x.b.GetSecurityKey()
+	must(t, err)
+	if !ks.SetupPending || !ks.SetupRefused {
+		t.Fatalf("refusal forgotten %+v", ks)
+	}
+	must(t, x.b.CancelSetup())
+	if fileExists(filepath.Join(s.dir, fileDevice)) || fileExists(filepath.Join(s.dir, fileSetupRefused)) {
+		t.Fatal("not discarded")
+	}
+}
+
+// TestRestoreOptions (02 DV-4, OI-282): a restored device registers the storage its authority registered, also
+// when the app is configured otherwise; without its authority in the log, the configured one.
+func TestRestoreOptions(t *testing.T) {
+	x := keyAccount(t, newWorld(t), false)
+	s := x.app.s
+	if o := x.app.restoreOptions(s.ps, s.rec, s.d.Log()); o.Storage != logs.StorageHardware {
+		t.Fatalf("storage %q", o.Storage)
+	}
+	rec := *s.rec
+	rec.Authority = logs.NewID()
+	if o := x.app.restoreOptions(s.ps, &rec, s.d.Log()); o.Storage != x.app.cfg.Storage {
+		t.Fatalf("storage without the authority %q", o.Storage)
+	}
+	// An authority that registered no storage (a passkey, AU-1): the configured one as well.
+	must(t, x.b.RegisterKeyAuthority("", "k"))
+	rec.Authority = *s.rec.keys()[1].Authority
+	if o := x.app.restoreOptions(s.ps, &rec, s.d.Log()); o.Storage != x.app.cfg.Storage {
+		t.Fatalf("storage of a passkey %q", o.Storage)
+	}
+}
+
+// TestKeySetupRefusedMark (05 §1.1 step 6, OI-282): an empty mark is no refusal; a mark that cannot be removed stops
+// the next attempt before it reaches the server, and CancelSetup reports it; a mark that cannot be written is
+// reported with the refusal.
+func TestKeySetupRefusedMark(t *testing.T) {
+	s := newStoredSetup(t)
+	w, x := s.w, s.keyDesk
+	mark := filepath.Join(s.dir, fileSetupRefused)
+	must(t, os.WriteFile(mark, nil, 0o600))
+	ks, err := x.b.GetSecurityKey()
+	must(t, err)
+	if !ks.SetupPending || ks.SetupRefused {
+		t.Fatalf("empty mark %+v", ks)
+	}
+	must(t, os.Remove(mark))
+	must(t, os.MkdirAll(filepath.Join(mark, "x"), 0o700))
+	calls := w.net.calls
+	if err := s.unlock(t); err == nil || w.net.calls != calls || x.app.LockState() == Unlocked {
+		t.Fatalf("resumed with a mark that cannot be removed: %v", err)
+	}
+	must(t, os.RemoveAll(mark))
+	// A refusal whose mark cannot be written is reported with the cause.
+	w.net.createErr, w.net.signInErr = sync.ErrForbidden, client.ErrUnauthenticated
+	must(t, os.Chmod(s.dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(s.dir, 0o700) })
+	err = s.unlock(t)
+	must(t, os.Chmod(s.dir, 0o700))
+	if !errors.Is(err, CodeSetupRefused) || !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("mark not written: %v", err)
+	}
+	wantCode(t, s.unlock(t), CodeSetupRefused)
+	put := replaceDir(t, mark)
+	// The record goes first: the device is new, and the mark left behind is only reported.
+	if err := x.app.CancelSetup(t.Context()); err == nil || fileExists(filepath.Join(s.dir, fileDevice)) {
+		t.Fatalf("a mark that cannot be removed kept the record: %v", err)
+	}
+	put()
 }

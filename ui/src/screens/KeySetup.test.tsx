@@ -18,6 +18,7 @@ const HARDWARE = 'Dieses Gerät wird als hardwaregeschützt registriert: Jeder S
 const SOFTWARE = 'Dieses Gerät wird nicht als hardwaregeschützt registriert, weil die Herkunft eines Schlüssels nicht bestätigt ist.';
 const PENDING =
   'Die Einrichtung ist noch nicht abgeschlossen. Entsperre mit deinem Schlüssel, um das Konto beim Server anzulegen.';
+const OFFER = 'Mach deinen Sicherheitsschlüssel zum Kontoschlüssel: Dann meldest du dich mit ihm auch auf einem neuen Gerät an.';
 const REFUSED = 'Der Server hat die Einrichtung abgelehnt (z. B. ein ungültiger Einladungscode).';
 
 function setup(options: FakeOptions = { securityKey: 'available' }) {
@@ -74,19 +75,24 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
       expect(keyChoice.checked).toBe(true);
     });
     expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Mit dem Schlüsselbund des Systems' }).checked).toBe(false);
-    expect(screen.getByText(/Ein Schlüssel zu deinem Konto wird er in dieser Version noch nicht/)).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Nur dieses Gerät schützen' }).checked).toBe(false);
+    expect(screen.getByText(/wird ein Schlüssel zu deinem Konto: Wer ihn und seine PIN hat/)).toBeTruthy();
+    expect(screen.getByText(/Dieses bleibt unbestätigt, und alle deine Geräte erfahren davon/)).toBeTruthy();
     await expectAccessible();
     const begin = vi.spyOn(account, 'beginKeySetup');
     const start = vi.spyOn(account, 'startAccount');
     await user.click(screen.getByRole('button', { name: 'Weiter zum Schlüssel' }));
     await screen.findByText('Gewählter Weg: Mit Sicherheitsschlüssel');
-    expect(begin).toHaveBeenCalledWith({
-      server: 'https://vault.example.org',
-      handle: 'carol',
-      deviceName: 'Desktop',
-      rpId: '',
-      invite: 'invite-1',
-    });
+    expect(begin).toHaveBeenCalledWith(
+      {
+        server: 'https://vault.example.org',
+        handle: 'carol',
+        deviceName: 'Desktop',
+        rpId: '',
+        invite: 'invite-1',
+      },
+      false,
+    );
     expect(start).not.toHaveBeenCalled();
     expect(screen.getByText('Leer lassen, wenn der Schlüssel keine PIN hat.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Weiter mit einem Schlüssel' })).toBeNull();
@@ -128,11 +134,38 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
 
     await sheetAndConfirm(user, 'Weiter zu den Codes');
     expect(await screen.findByRole('heading', { name: 'Alle Einträge' })).toBeTruthy();
+    // Step 7: the keys are offered as keys to the account right after the setup.
+    expect(await screen.findByText(OFFER)).toBeTruthy();
     const status = await key.getSecurityKey();
+    expect(status.authorityPending).toBe(true);
+    expect(status.keys.map((k) => k.deviceOnly)).toEqual([false, false]);
     expect(status.keys).toHaveLength(2);
     expect(status.keyStoreCopy).toBe(false);
     expect(status.setupPending).toBe(false);
     expect((await backend.getSetup()).kind).toBe('ready');
+  });
+
+  it('protects only this device when chosen: the keys stay locks of this device and are not offered (05 §1.1 step 1)', async () => {
+    const { user, account, key } = setup();
+    await fill(user);
+    await user.click(await screen.findByRole('radio', { name: 'Nur dieses Gerät schützen' }));
+    expect(screen.getByText(/Der Schlüssel entsperrt nur dieses Gerät; ein neues Gerät kann sich mit ihm nicht anmelden/)).toBeTruthy();
+    expect(screen.queryByText(/Wer ihn und seine PIN hat/)).toBeNull();
+    await expectAccessible();
+    const begin = vi.spyOn(account, 'beginKeySetup');
+    await user.click(screen.getByRole('button', { name: 'Weiter zum Schlüssel' }));
+    expect(await screen.findByText('Gewählter Weg: Nur dieses Gerät schützen')).toBeTruthy();
+    // The step names the choice; the hidden form keeps its own copy of the hint.
+    expect(screen.getAllByText(/Als Kontoschlüssel registrieren kannst du ihn später noch/)).toHaveLength(2);
+    expect(begin).toHaveBeenCalledWith(expect.objectContaining({ handle: 'carol' }), true);
+    await enrol(user);
+    await screen.findByText(SECOND);
+    await sheetAndConfirm(user, 'Weiter mit einem Schlüssel');
+    expect(await screen.findByRole('heading', { name: 'Alle Einträge' })).toBeTruthy();
+    const status = await key.getSecurityKey();
+    expect(status.authorityPending).toBe(false);
+    expect(status.keys[0]).toMatchObject({ deviceOnly: true, canRegister: true, authority: false });
+    expect(screen.queryByText(OFFER)).toBeNull();
   });
 
   it('removes a key whose origin is not confirmed and goes on with one key', async () => {
@@ -232,7 +265,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     expect(screen.getByText('Dieses Gerät wird mit dem Schlüsselbund des Systems geschützt.')).toBeTruthy();
     expect(screen.queryByRole('radio')).toBeNull();
     await expect(
-      account.beginKeySetup({ server: 'https://x', handle: 'h', deviceName: 'd', rpId: '', invite: 'i' }),
+      account.beginKeySetup({ server: 'https://x', handle: 'h', deviceName: 'd', rpId: '', invite: 'i' }, false),
     ).rejects.toThrow('unavailable');
     await expectAccessible();
   });
@@ -345,8 +378,8 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     const request = { server: 'https://x', handle: 'h', deviceName: 'd', rpId: '', invite: 'i' };
     await expect(account.removeSetupKey('x')).rejects.toThrow('not-found');
     await expect(account.finishKeySetup()).rejects.toThrow('not-found');
-    await expect(account.beginKeySetup({ ...request, invite: ' ' })).rejects.toThrow('invalid');
-    const started: KeySetup = await account.beginKeySetup(request);
+    await expect(account.beginKeySetup({ ...request, invite: ' ' }, false)).rejects.toThrow('invalid');
+    const started: KeySetup = await account.beginKeySetup(request, false);
     expect(started).toEqual({ keys: [], max: 4, storage: 'software' });
     await expect(account.removeSetupKey('x')).rejects.toThrow('not-found');
     await expect(account.finishKeySetup()).rejects.toThrow('invalid');

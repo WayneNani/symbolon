@@ -9,17 +9,20 @@ import { useI18n } from '../i18n';
  * The keys of a new account's device (spec/05 §1.1 steps 2–4, 07 KS-14b, KS-14c): anchors the connected key (the PIN
  * once, four touches), lists the keys with their origin (05 SK-4a), asks for a second key at once and says what the
  * device will register. A key whose origin is not confirmed waits for the user's choice: use it anyway or remove it.
- * "Continue" creates the account locally and hands its recovery sheet on (onSheet).
+ * "Continue" creates the account locally and hands its recovery sheet on (onSheet). deviceOnly: the user chose "protect
+ * only this device" (05 §1.1 step 1).
  */
 export function KeySetupStep({
   account,
   setup,
+  deviceOnly,
   onSetup,
   onSheet,
   onCancel,
 }: {
   account: AccountBackend;
   setup: KeySetup;
+  deviceOnly: boolean;
   onSetup: (setup: KeySetup) => void;
   onSheet: (sheet: RecoverySheet) => void;
   onCancel: () => void;
@@ -76,8 +79,10 @@ export function KeySetupStep({
     keys.length === 0 ? 'setup.key.enroll' : keys.length === 1 ? 'setup.key.enrollSecond' : 'setup.key.enrollMore';
   return (
     <div className="flex w-full flex-col gap-3 text-left">
-      <p className="m-0 text-sm font-medium">{t('setup.method.chosen', { method: t('setup.method.key') })}</p>
-      <p className="m-0 text-sm text-muted">{t('setup.method.key.hint')}</p>
+      <p className="m-0 text-sm font-medium">
+        {t('setup.method.chosen', { method: t(deviceOnly ? 'setup.method.device' : 'setup.method.key') })}
+      </p>
+      <p className="m-0 text-sm text-muted">{t(deviceOnly ? 'setup.method.device.hint' : 'setup.method.key.hint')}</p>
       {keys.length > 0 && (
         <ul aria-label={t('setup.key.keys')} className="m-0 flex list-none flex-col gap-2 p-0">
           {keys.map((key, index) => {

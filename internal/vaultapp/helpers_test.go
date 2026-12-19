@@ -162,6 +162,8 @@ type memNet struct {
 	// createErr fails CreateAccount; rpID is the RP ID the server reports ("" the default), rpErr fails asking for it.
 	createErr, rpErr error
 	rpID             string
+	// wa is the server's side of the passkey registration (keyauthority_test.go).
+	wa fakeWebAuthn
 	// recoveryTamper rewrites the recovery material the server serves (a lying server, 05 §4).
 	recoveryTamper func(*sync.RecoveryMaterial)
 	// appendFailAt > 0 fails the appendFailAt-th log append from now on (appends counts them).
@@ -799,6 +801,7 @@ func (c *memConn) RevokeAuthority(_ context.Context, id logs.ID) error {
 		return c.n.revokeErr
 	}
 	c.n.revoked = append(c.n.revoked, id)
+	c.n.wa.drop(id)
 	if c.n.onRevoke != nil {
 		c.n.onRevoke()
 	}

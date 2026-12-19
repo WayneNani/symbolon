@@ -144,6 +144,8 @@ const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
   ['enrollSecurityKey', 'EnrollSecurityKey', ['']],
   ['removeSecurityKey', 'RemoveSecurityKey', ['id']],
   ['removeKeyStoreCopy', 'RemoveKeyStoreCopy', ['1234']],
+  ['registerKeyAuthority', 'RegisterKeyAuthority', ['1234', 'YubiKey 5 Series']],
+  ['declineKeyAuthority', 'DeclineKeyAuthority', ['id']],
 ];
 
 /** The AgentBackend methods (spec/23 §5). */
@@ -169,7 +171,7 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
   ['discardRecoveryCodes', 'DiscardRecoveryCodes', []],
   ['startAccount', 'StartAccount', [{ server: 's' }]],
   ['confirmAccount', 'ConfirmAccount', ['c']],
-  ['beginKeySetup', 'BeginKeySetup', [{ server: 's' }]],
+  ['beginKeySetup', 'BeginKeySetup', [{ server: 's' }, true]],
   ['enrollSetupKey', 'EnrollSetupKey', ['1234']],
   ['removeSetupKey', 'RemoveSetupKey', ['k']],
   ['finishKeySetup', 'FinishKeySetup', []],

@@ -73,7 +73,7 @@ func (a *App) openLocal(rec *record, ps, k crypto.Secret, saved *account.Saved, 
 	if err != nil {
 		return nil, err
 	}
-	d, _, err := devicelayer.RestoreWithJournal(l, saved, j, a.options(ps, rec.Name),
+	d, _, err := devicelayer.RestoreWithJournal(l, saved, j, a.restoreOptions(ps, rec, l),
 		func(sealed []byte) (*account.Saved, error) { return openSaved(k, rec.Authority, sealed) })
 	if err != nil {
 		return nil, err

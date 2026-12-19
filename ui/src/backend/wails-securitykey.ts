@@ -21,4 +21,10 @@ export class WailsSecurityKey implements SecurityKeyBackend {
   removeKeyStoreCopy(pin: string): Promise<void> {
     return this.call('RemoveKeyStoreCopy', pin);
   }
+  registerKeyAuthority(pin: string, name: string): Promise<void> {
+    return this.call('RegisterKeyAuthority', pin, name);
+  }
+  declineKeyAuthority(id: string): Promise<void> {
+    return this.call('DeclineKeyAuthority', id);
+  }
 }

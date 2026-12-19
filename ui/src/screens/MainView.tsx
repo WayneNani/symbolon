@@ -20,6 +20,7 @@ import { LinksSection } from './LinksView';
 import { ImportSection } from './ImportView';
 import { ContactsSection } from './ContactsView';
 import { SettingsSection } from './SettingsView';
+import { KeyAuthorityOffer } from './SecurityKeyCard';
 import { BrowserPairMount } from './BrowserPairDialog';
 import { IconSettingsSection } from './IconSettingsView';
 import { SshAgentSection } from './SshAgentView';
@@ -45,6 +46,8 @@ export function MainView() {
   const [revision, setRevision] = useState(0);
   const [palette, setPalette] = useState(false);
   const [editor, setEditor] = useState<EditorMode | null>(null);
+  // 05 §1.1 step 7: "later" hides the offer until the next unlock (MainView mounts anew).
+  const [offerLater, setOfferLater] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // Stable while the view does not change (ALL_SCOPE is a constant), so it can be a hook dependency.
@@ -62,6 +65,8 @@ export function MainView() {
   const vaults: VaultSummary[] = overview.state.status === 'ok' ? overview.state.data.vaults : [];
   // A transparency alarm or an open break-glass request: a banner on every view until it is resolved.
   const alarm = overview.state.status === 'ok' && overview.state.data.alarm;
+  // The settings show the keys themselves; leaving them mounts the offer anew, which reloads it.
+  const keyOffer = backend.securityKey !== undefined && !offerLater && view.kind !== 'settings';
   const canCreate = vaults.some((vault) => vault.writable);
   const scopedVault = scope.kind === 'vault' ? vaults.find((vault) => vault.id === scope.vaultId) : undefined;
   const headings: Record<ListScope['kind'], string> = {
@@ -152,23 +157,40 @@ export function MainView() {
           />
         }
       />
-      <main className={cn('grid min-h-0', view.kind === 'items' && 'grid-cols-[330px_1fr]', alarm && 'grid-rows-[auto_1fr]')}>
-        {alarm && (
-          <div
-            role="alert"
-            className={cn('flex items-center gap-2.5 bg-bad-soft px-[22px] py-2 text-[13px] text-bad', view.kind === 'items' && 'col-span-2')}
-          >
-            <Icon name="alert" />
-            <p className="m-0 min-w-0 flex-1 font-semibold">{t('alerts.banner')}</p>
-            {view.kind !== 'alerts' && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setView({ kind: 'alerts' });
+      <main
+        className={cn(
+          'grid min-h-0',
+          view.kind === 'items' && 'grid-cols-[330px_1fr]',
+          (alarm || keyOffer) && 'grid-rows-[auto_1fr]',
+        )}
+      >
+        {(alarm || keyOffer) && (
+          <div className={cn('flex flex-col', view.kind === 'items' && 'col-span-2')}>
+            {alarm && (
+              <div role="alert" className="flex items-center gap-2.5 bg-bad-soft px-[22px] py-2 text-[13px] text-bad">
+                <Icon name="alert" />
+                <p className="m-0 min-w-0 flex-1 font-semibold">{t('alerts.banner')}</p>
+                {view.kind !== 'alerts' && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setView({ kind: 'alerts' });
+                    }}
+                  >
+                    {t('alerts.banner.open')}
+                  </Button>
+                )}
+              </div>
+            )}
+            {keyOffer && (
+              <KeyAuthorityOffer
+                onOpen={() => {
+                  setView({ kind: 'settings' });
                 }}
-              >
-                {t('alerts.banner.open')}
-              </Button>
+                onLater={() => {
+                  setOfferLater(true);
+                }}
+              />
             )}
           </div>
         )}

@@ -67,18 +67,31 @@ function Failure({ code }: { code: BackendErrorCode | null }) {
 
 const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
 
-type Method = 'key' | 'system';
+/** "key": a security key as lock and key to the account; "device": a security key as lock of this device only. */
+type Method = 'key' | 'device' | 'system';
 
 /**
- * The ways to protect the new device (spec/07 KS-14g): a security key first and preselected where the app reaches
- * keys, else the system's key store. The page names the chosen way.
+ * The ways to protect the new device (spec/07 KS-14g, 05 §1.1 step 1): a security key first and preselected where the
+ * app reaches keys, with "protect only this device" as an equal choice next to it, then the system's key store where
+ * there is one. The page names the chosen way and what it means.
  */
-function MethodChoice({ keys, method, onChange }: { keys: boolean; method: Method; onChange: (method: Method) => void }) {
+function MethodChoice({
+  keys,
+  system,
+  method,
+  onChange,
+}: {
+  keys: boolean;
+  system: boolean;
+  method: Method;
+  onChange: (method: Method) => void;
+}) {
   const { t } = useI18n();
   if (!keys) {
-    return <p className="m-0 mt-2 text-sm text-muted">{t('setup.method.systemOnly')}</p>;
+    // Without a key store the keys are the only way (KS-14g); until their status is known nothing is offered.
+    return system ? <p className="m-0 mt-2 text-sm text-muted">{t('setup.method.systemOnly')}</p> : null;
   }
-  const options: readonly Method[] = ['key', 'system'];
+  const options: readonly Method[] = system ? ['key', 'device', 'system'] : ['key', 'device'];
   return (
     <fieldset className="m-0 mt-2 flex flex-col gap-1.5 border-0 p-0">
       <legend className="mb-1 p-0 text-xs font-medium text-muted">{t('setup.method')}</legend>
@@ -106,15 +119,18 @@ function MethodChoice({ keys, method, onChange }: { keys: boolean; method: Metho
  * invite, and the way that protects the device (07 KS-14g). With a security key the keys are anchored first
  * (05 §1.1, KeySetupStep); then the recovery sheet once, and one code typed back. Only then does the account exist;
  * the backend is unlocked afterwards (onDone). A setup with keys that is stored but did not reach the server
- * ("unavailable", "setup-refused") says so and goes on to the lock screen (onDone as well).
+ * ("unavailable", "setup-refused") says so and goes on to the lock screen (onDone as well). Without a key store
+ * (keyStore false) only the ways with a security key are offered.
  */
 export function CreateAccountFlow({
   account,
   securityKey,
+  keyStore = true,
   onDone,
 }: {
   account: AccountBackend;
   securityKey?: SecurityKeyBackend | undefined;
+  keyStore?: boolean;
   onDone: () => void;
 }) {
   const { t } = useI18n();
@@ -134,6 +150,7 @@ export function CreateAccountFlow({
   const keys = state.status === 'ok' && state.data;
   // KS-14g: the key is preselected where the app reaches keys; the user's choice wins.
   const method: Method = keys ? (chosen ?? 'key') : 'system';
+  const byKey = method !== 'system';
 
   const restart = (code: BackendErrorCode | null) => {
     setSheet(null);
@@ -158,8 +175,8 @@ export function CreateAccountFlow({
     const failed = (error: unknown) => {
       restart(errorCode(error));
     };
-    if (method === 'key') {
-      account.beginKeySetup(request).then((setup) => {
+    if (byKey) {
+      account.beginKeySetup(request, method === 'device').then((setup) => {
         setBusy(false);
         setKeySetup(setup);
       }, failed);
@@ -240,7 +257,14 @@ export function CreateAccountFlow({
         </div>
       )}
       {sheet === null && keySetup !== null && (
-        <KeySetupStep account={account} setup={keySetup} onSetup={setKeySetup} onSheet={setSheet} onCancel={cancel} />
+        <KeySetupStep
+          account={account}
+          setup={keySetup}
+          deviceOnly={method === 'device'}
+          onSetup={setKeySetup}
+          onSheet={setSheet}
+          onCancel={cancel}
+        />
       )}
       <p hidden={formHidden} className="m-0 text-sm text-muted">
         {t('setup.create.hint')}
@@ -250,9 +274,9 @@ export function CreateAccountFlow({
         <RpIdField prefix="create" hint={t('setup.rpId.create')} />
         <Label htmlFor="create-invite">{t('setup.invite')}</Label>
         <Input id="create-invite" name="invite" type="password" required autoComplete="off" />
-        <MethodChoice keys={keys} method={method} onChange={setChosen} />
-        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy}>
-          {busy ? t('setup.starting') : t(method === 'key' ? 'setup.key.submit' : 'setup.create.submit')}
+        <MethodChoice keys={keys} system={keyStore} method={method} onChange={setChosen} />
+        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || (!keyStore && !keys)}>
+          {busy ? t('setup.starting') : t(byKey ? 'setup.key.submit' : 'setup.create.submit')}
         </Button>
       </form>
       <Failure code={failure} />

@@ -104,8 +104,12 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   nur in den Umhüllungen der Keys, ohne Schlüsselbund-Eintrag. Nach dem Blatt und dem eingetippten Code schreibt
   die App zuerst lokal (Gerätedatensatz und ein versiegeltes Einrichtungsjournal) und legt erst dann das Konto beim
   Server an. Ist der Server nicht erreichbar, schließt das nächste Entsperren mit dem Key die Einrichtung ab; lehnt
-  er ab (z. B. ein ungültiges Einladungstoken), kann man die Einrichtung auf dem Sperrbildschirm verwerfen. Die Keys
-  sind in dieser Version Schlösser dieses Geräts, noch keine Schlüssel zum Konto (OI-282).
+  er ab (z. B. ein ungültiges Einladungstoken), kann man die Einrichtung auf dem Sperrbildschirm verwerfen, auch nach
+  einem Neustart der App. Danach bietet die App an, jeden Key als **Kontoschlüssel** (Passkey des Kontos) zu
+  registrieren (`keyauthority.go`, zweimal berühren): Mit Key und PIN lässt sich dann ein neues Gerät anmelden, das
+  unbestätigt bleibt und allen Geräten gemeldet wird. Wer „Nur dieses Gerät schützen“ wählt, behält die Keys als
+  Schlösser dieses Geräts; registrieren lässt sich ein Key später jederzeit in den Einstellungen. Ohne Schlüsselbund
+  bietet die App nur diesen Weg an; Koppeln und Wiederherstellen auf ein solches Gerät fehlen noch (OI-282).
 - **Wiederherstellen:** Server, Konto, Gerätename und die RP-ID vom Blatt. Die App zeigt den Konto-Fingerabdruck zum
   Vergleich mit dem Blatt; erst nach „Ja, er stimmt“ fragt sie den Code. Ein Code, der nicht passt, darf erneut
   eingegeben werden. Danach ist die App entsperrt, das Gerät aber **unbestätigt** und kann nur lesen.

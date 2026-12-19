@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { FakeBackend, type FakeOptions } from '../backend/fake';
 import type { FakeSecurityKey } from '../backend/fake-securitykey';
@@ -14,6 +14,9 @@ const card = () => within(screen.getByRole('region', { name: 'Sicherheitsschlüs
 const keyList = () => within(card().getByRole('list', { name: 'Eingetragene Schlüssel' }));
 const SINGLE = 'Wenn du diesen Schlüssel verlierst, richte das Gerät mit dem Wiederherstellungsblatt neu ein. Ein zweiter Schlüssel verhindert das.';
 const SECOND_TIP = 'Ein zweiter Schlüssel dient als Ersatz, falls du später nur noch mit Schlüsseln entsperrst.';
+const PENDING =
+  'Deine Schlüssel schützen bisher nur dieses Gerät. Als Kontoschlüssel registriert, melden sie dich auch auf einem neuen Gerät an.';
+const OFFER = 'Mach deinen Sicherheitsschlüssel zum Kontoschlüssel: Dann meldest du dich mit ihm auch auf einem neuen Gerät an.';
 const UNCHECKED = 'Vor den Prüfungen eingerichtet – entfernen und neu hinzufügen, um nur noch mit Schlüsseln zu entsperren';
 
 /** A promise the test settles itself, to see the state while a call runs. */
@@ -188,9 +191,12 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     const { user, key } = await openSettings({ keys: 2 });
     const items = await waitFor(() => keyList().getAllByRole('listitem'));
     expect(items.map((item) => item.textContent)).toEqual([
-      'Schlüssel 1YubiKey 5 Series · Herkunft bestätigtEntfernen',
-      'Schlüssel 2Herkunft nicht bestätigtEntfernen',
+      'Schlüssel 1YubiKey 5 Series · Herkunft bestätigtEntfernenAls Kontoschlüssel registrieren',
+      'Schlüssel 2Herkunft nicht bestätigtEntfernenAls Kontoschlüssel registrieren',
     ]);
+    // With the key store's copy the app offers no step 7, so there is nothing to decline.
+    expect(card().queryByRole('button', { name: /nur für dieses Gerät verwenden/ })).toBeNull();
+    expect(card().queryByText(PENDING)).toBeNull();
     expect(card().queryByText(SINGLE)).toBeNull();
     expect(card().queryByText(SECOND_TIP)).toBeNull();
     const [first] = (await key.getSecurityKey()).keys;
@@ -334,6 +340,126 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
   });
 
+  it('registers a key as a key to the account with its name, two touches and the PIN (05 §1.1 step 7)', async () => {
+    const { user, key } = await openSettings({ keys: 2, keyStoreCopy: false });
+    expect(await card().findByText(PENDING)).toBeTruthy();
+    expect(card().getByRole('button', { name: 'Schlüssel 1 nur für dieses Gerät verwenden' })).toBeTruthy();
+    await user.click(card().getByRole('button', { name: 'Schlüssel 1 als Kontoschlüssel registrieren' }));
+    expect(card().getByText(/Schließe nur Schlüssel 1 an\. Zwei Berührungen/)).toBeTruthy();
+    expect(card().getByLabelText<HTMLInputElement>('Name im Konto').value).toBe('YubiKey 5 Series');
+    // One registration at a time.
+    expect(card().getByRole<HTMLButtonElement>('button', { name: 'Schlüssel 2 als Kontoschlüssel registrieren' }).disabled).toBe(true);
+    await expectAccessible();
+    await user.clear(card().getByLabelText('Name im Konto'));
+    await user.type(card().getByLabelText('Name im Konto'), 'Schlüssel am Bund');
+    await user.click(card().getByRole('button', { name: 'Registrieren' }));
+    const pin = await card().findByLabelText('PIN des Sicherheitsschlüssels');
+    await user.type(pin, FAKE_KEY_PIN);
+    const original = key.registerKeyAuthority.bind(key);
+    const gate = deferred();
+    key.registerKeyAuthority = (p, name) => gate.promise.then(() => original(p, name));
+    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    expect(card().getByRole('button', { name: 'Berühre den Schlüssel zweimal, jedes Mal, wenn er blinkt …' })).toBeTruthy();
+    gate.resolve();
+    expect(await card().findByText('Kontoschlüssel')).toBeTruthy();
+    expect(key.registered).toEqual([{ id: 'fake-key-1', name: 'Schlüssel am Bund' }]);
+    expect(screen.getAllByText('Der Schlüssel ist jetzt ein Kontoschlüssel').length).toBeGreaterThan(0);
+    const items = keyList().getAllByRole('listitem');
+    expect(items[0]?.textContent).toBe('Schlüssel 1KontoschlüsselYubiKey 5 Series · Herkunft bestätigtEntfernen');
+    expect(card().getByText(PENDING)).toBeTruthy(); // key 2 is still open
+    await expectAccessible();
+
+    // Removing a key to the account here takes only this device's lock (KS-13d, KS-14f).
+    await user.click(card().getByRole('button', { name: 'Schlüssel 1 entfernen' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Schlüssel 1 entfernen?' });
+    expect(dialog.textContent).toContain('Das entfernt ihn nur als Schloss dieses Geräts.');
+    expect(dialog.textContent).toContain('Den Passkey entfernst du unter „Geräte“.');
+    await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    await user.click(card().getByRole('button', { name: 'Schlüssel 2 entfernen' }));
+    const other = await screen.findByRole('dialog', { name: 'Schlüssel 2 entfernen?' });
+    expect(other.textContent).not.toContain('Passkey');
+    await user.click(within(other).getByRole('button', { name: 'Abbrechen' }));
+
+    // The second key, whose model is unknown, gets the generic name.
+    await user.click(card().getByRole('button', { name: 'Schlüssel 2 als Kontoschlüssel registrieren' }));
+    expect(card().getByLabelText<HTMLInputElement>('Name im Konto').value).toBe('Sicherheitsschlüssel');
+    await user.click(card().getByRole('button', { name: 'Abbrechen' }));
+    expect(card().queryByLabelText('Name im Konto')).toBeNull();
+  });
+
+  it('keeps a key for this device only, which can still be registered later', async () => {
+    const { user, key } = await openSettings({ keys: 1, keyStoreCopy: false });
+    const decline = vi.spyOn(key, 'declineKeyAuthority');
+    await user.click(await card().findByRole('button', { name: 'Schlüssel 1 nur für dieses Gerät verwenden' }));
+    expect(await card().findByText('Nur für dieses Gerät')).toBeTruthy();
+    expect(decline).toHaveBeenCalledWith('fake-key-1');
+    expect(screen.getAllByText('Schlüssel 1 schützt nur dieses Gerät').length).toBeGreaterThan(0);
+    expect(card().queryByRole('button', { name: 'Schlüssel 1 nur für dieses Gerät verwenden' })).toBeNull();
+    expect(card().queryByText(PENDING)).toBeNull();
+    expect(card().getByRole('button', { name: 'Schlüssel 1 als Kontoschlüssel registrieren' })).toBeTruthy();
+    const status = await key.getSecurityKey();
+    expect(status.authorityPending).toBe(false);
+    expect(status.keys[0]).toMatchObject({ deviceOnly: true, canRegister: true, authority: false });
+    await expectAccessible();
+    await expect(key.declineKeyAuthority('missing')).rejects.toMatchObject({ code: 'not-found' });
+    key.declineKeyAuthority = () => Promise.reject(new BackendError('unavailable'));
+    await expect(key.declineKeyAuthority('fake-key-1')).rejects.toThrow(BackendError);
+  });
+
+  it('names the failures of a registration', async () => {
+    const { user, key } = await openSettings({ keys: 2, keyStoreCopy: false });
+    await user.click(await card().findByRole('button', { name: 'Schlüssel 1 als Kontoschlüssel registrieren' }));
+    await user.clear(card().getByLabelText('Name im Konto'));
+    await user.click(card().getByRole('button', { name: 'Registrieren' }));
+    expect((await card().findByRole('alert')).textContent).toBe('Die Eingaben sind unvollständig oder ungültig.');
+    await user.type(card().getByLabelText('Name im Konto'), 'Bund');
+    // A key that does not unlock this device (KS-14f).
+    key.connected = 'foreign';
+    await user.click(card().getByRole('button', { name: 'Registrieren' }));
+    await user.type(await card().findByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
+    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    await waitFor(() => {
+      expect(card().getByRole('alert').textContent).toBe('Dieser Sicherheitsschlüssel entsperrt dieses Gerät nicht.');
+    });
+    key.connected = null;
+    key.fail = 'security-key';
+    await user.type(card().getByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
+    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    await waitFor(() => {
+      expect(card().getByRole('alert').textContent).toContain('Kein passender Sicherheitsschlüssel');
+    });
+    key.fail = 'unavailable';
+    await user.type(card().getByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
+    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    await waitFor(() => {
+      expect(card().getByRole('alert').textContent).toBe('Der Dienst ist gerade nicht erreichbar.');
+    });
+    await user.type(card().getByLabelText('PIN des Sicherheitsschlüssels'), '0000');
+    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    await waitFor(() => {
+      expect(card().getByRole('alert').textContent).toContain('Die PIN stimmt nicht');
+    });
+    expect(key.registered).toEqual([]);
+    expect((await key.getSecurityKey()).keys.every((k) => !k.authority)).toBe(true);
+    // The fake refuses what the backend refuses.
+    await expect(key.registerKeyAuthority(FAKE_KEY_PIN, ' ')).rejects.toMatchObject({ code: 'invalid' });
+    key.connected = 'fake-key-2';
+    await key.registerKeyAuthority(FAKE_KEY_PIN, 'Zwei');
+    key.connected = 'fake-key-2';
+    await expect(key.registerKeyAuthority(FAKE_KEY_PIN, 'Zwei')).rejects.toMatchObject({ code: 'security-key-unknown' });
+    key.connected = null;
+    await key.registerKeyAuthority(FAKE_KEY_PIN, 'Eins');
+    await expect(key.registerKeyAuthority(FAKE_KEY_PIN, 'Drei')).rejects.toMatchObject({ code: 'invalid' });
+    expect((await key.getSecurityKey()).authorityPending).toBe(false);
+    const locked = new FakeBackend({ locked: true, securityKey: { keys: 1, keyStoreCopy: false } });
+    const lockedKey = locked.securityKey as FakeSecurityKey;
+    await expect(lockedKey.registerKeyAuthority(FAKE_KEY_PIN, 'x')).rejects.toMatchObject({ code: 'locked' });
+    await expect(lockedKey.declineKeyAuthority('fake-key-1')).rejects.toMatchObject({ code: 'locked' });
+    const lockedStatus = await lockedKey.getSecurityKey();
+    expect(lockedStatus.authorityPending).toBe(false);
+    expect(lockedStatus.keys[0]).toMatchObject({ canRegister: false, deviceOnly: false });
+  });
+
   it('shows nothing without security keys, a load failure with a retry', async () => {
     const empty = renderWithBackend(<SecurityKeySection />, new FakeBackend({ locked: false }));
     expect(empty.container.textContent).toBe('');
@@ -352,10 +478,53 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     expect(await screen.findByRole('button', { name: 'Angeschlossenen Schlüssel einrichten' })).toBeTruthy();
     const unavailable = new FakeBackend({ locked: false, securityKey: 'available' });
     const k2 = unavailable.securityKey as FakeSecurityKey;
-    k2.getSecurityKey = () => Promise.resolve({ available: false, enrolled: false, keys: [], keyStoreCopy: true, max: FAKE_MAX_KEYS, setupPending: false, setupRefused: false });
+    k2.getSecurityKey = () => Promise.resolve({ available: false, enrolled: false, keys: [], keyStoreCopy: true, max: FAKE_MAX_KEYS, setupPending: false, setupRefused: false, authorityPending: false });
     const r = renderWithBackend(<SecurityKeyCard securityKey={k2} />, unavailable);
     await waitFor(() => {
       expect(r.container.textContent).toBe('');
     });
+  });
+});
+
+describe('the offer of 05 §1.1 step 7 in the main view', () => {
+  it('leads to the settings while a key is not a key to the account yet, and goes once all are', async () => {
+    const { user, backend } = await renderApp({ securityKey: { keys: 1, keyStoreCopy: false } });
+    expect(await screen.findByText(OFFER)).toBeTruthy();
+    await expectAccessible();
+    await user.click(screen.getByRole('button', { name: 'Einrichten' }));
+    await screen.findByRole('heading', { name: 'Sicherheitsschlüssel' });
+    expect(screen.queryByText(OFFER)).toBeNull();
+    await user.click(await card().findByRole('button', { name: 'Schlüssel 1 als Kontoschlüssel registrieren' }));
+    await user.click(card().getByRole('button', { name: 'Registrieren' }));
+    await user.type(await card().findByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
+    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    expect(await card().findByText('Kontoschlüssel')).toBeTruthy();
+    await user.click(nav().getByRole('button', { name: /Alle Einträge/ }));
+    await screen.findByRole('heading', { name: 'Alle Einträge' });
+    await waitFor(() => {
+      expect(screen.queryByText(OFFER)).toBeNull();
+    });
+    expect((backend.securityKey as FakeSecurityKey).registered).toEqual([{ id: 'fake-key-1', name: 'YubiKey 5 Series' }]);
+  });
+
+  it('hides the offer until the next unlock on "later", and shows none for keys kept or registered', async () => {
+    const { user } = await renderApp({ securityKey: { keys: 1, keyStoreCopy: false } });
+    await user.click(await screen.findByRole('button', { name: 'Später' }));
+    expect(screen.queryByText(OFFER)).toBeNull();
+    await user.click(nav().getByRole('button', { name: 'Einstellungen' }));
+    await user.click(nav().getByRole('button', { name: /Alle Einträge/ }));
+    await screen.findByRole('heading', { name: 'Alle Einträge' });
+    expect(screen.queryByText(OFFER)).toBeNull();
+  });
+
+  it('offers nothing with the key store copy or with keys to the account only', async () => {
+    for (const securityKey of [{ keys: 1 }, { keys: 2, keyStoreCopy: false, authorities: 2 }]) {
+      const app = await renderApp({ securityKey });
+      await waitFor(async () => {
+        expect((await (app.backend.securityKey as FakeSecurityKey).getSecurityKey()).authorityPending).toBe(false);
+      });
+      expect(screen.queryByText(OFFER)).toBeNull();
+      app.unmount();
+    }
   });
 });

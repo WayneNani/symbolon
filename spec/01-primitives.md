@@ -25,6 +25,12 @@ Go implementations use the standard library (`crypto/sha256`, `crypto/hkdf`, `cr
 `golang.org/x/crypto` (XChaCha20-Poly1305), `github.com/fxamacker/cbor/v2` (strict mode), `filippo.io/edwards25519`
 (A5 checks), and `golang.org/x/text/unicode/norm` for the NFC check of EN-4 only (OI-22). Any other module in `core/` needs a PR with reasons (depguard allow-list).
 
+The update channel (16) is not part of a generation and has its own set: SSHSIG with `sk-ssh-ed25519` and Ed25519
+(16 UP-4), and from its switch to hybrid signatures (16 §10, not implemented yet) additionally
+**SLH-DSA-SHAKE-128s** (FIPS 205, pure, deterministic) from an adapted copy of circl's `sign/slhdsa` in
+`core/crypto` (no new module, like Argon2d), with keys derived from CTAP2 `hmac-secret` through HKDF (16 PQ-1).
+SLH-DSA is used for nothing else.
+
 ### 1.1 Generations
 
 A generation is one fixed algorithm set: the table above is generation 1. It is not the entry format version `v`
@@ -65,7 +71,8 @@ generations (today only 1); nothing negotiates one (CM-1).
 - `LABEL(x)` = ASCII `symbolon/v1/` ‖ ASCII `x`. Every `x` used anywhere is listed in the registry (§13).
 - `len16(x)` = length of `x` as 2-byte big-endian unsigned integer; `x` MUST be at most 65 535 bytes. Labels are at
   most 255 bytes.
-- `u64be(n)` = `n` as 8-byte big-endian unsigned integer (used only inside hash inputs).
+- `u64be(n)` = `n` as 8-byte big-endian unsigned integer (used only inside hash inputs); `u32be(n)` the same with 4
+  bytes.
 - `HKDF(ikm, salt, info, L)` = HKDF-Expand(HKDF-Extract(salt, ikm), info, L) with SHA-256. An "empty" salt is the
   zero-length string (RFC 5869 then uses 32 zero bytes).
 - `CBOR(v)` = deterministic CBOR encoding of `v` (§12). When a structure contains `CBOR(x)` as a field, it is embedded
@@ -414,6 +421,8 @@ label used by two constructions below is listed with both.
 | `idp-nonce` | hash | OIDC `nonce` binding an ID token to a server session key (24 IP-6) |
 | `idp-subject` | hash | the IdP subject binding stored by the server (24 IP-12) |
 | `agent-confirm-code` | hash | confirmation code of an AI agent's request, over its `request_hash` (23 AG-27) |
+| `tuf-pq-salt` | hash | `hmac-secret` salt of a hybrid update-channel key (16 PQ-1) |
+| `tuf-pq-key` | HKDF info | SLH-DSA seeds of a hybrid update-channel key (16 PQ-1) |
 
 **Retired labels of draft 0 (never reuse):** `passkey-kek`, `recovery-kek`, `recovery-code-check`, `merkle-leaf`,
 `merkle-node`, `wrap/gk`, `log/group`, `share-email`, `request-sk` (now `wrap/request-sk`), `request-pk` (now

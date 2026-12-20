@@ -1,6 +1,6 @@
 # Entwurf: Hybride Release- und TUF-Signaturen mit SLH-DSA
 
-Stand: Entwurf 2 vom 2026-12-20, **nicht normativ**. Es gilt weiterhin `spec/`. Entwurf 1 wurde unabhängig geprüft;
+Stand: Entwurf 2 vom 2026-12-20, **nicht normativ**; die Entscheidungen E1–E4 sind getroffen und in spec/16 §10, 01, 28 und open-issues übernommen. Es gilt `spec/`. Entwurf 1 wurde unabhängig geprüft;
 Abschnitt 9 nennt alle 14 Befunde mit ihrer Behandlung, die Abschnitte 2–8 sind schon angepasst. Abschnitt 10
 sammelt die offenen Entscheidungen des Eigentümers, Abschnitt 11 die Änderungen an der Spezifikation. Betrifft
 OI-283 Punkt 1, berührt OI-163, OI-274, W-Q, W-S, W-H, W-F, W-U (spec/28) und spec/16.
@@ -254,13 +254,13 @@ SLH-Hälfte für den Online-Schlüssel.
   Root-Kennwort im Salt, nur auf dem Offline-System eingegeben, auf Papier an zwei Orten. Empfehlung: **(b)**, weil
   es ohne neue Hardware den Weg 2 aus 3.1 schließt und die Root ohnehin nur auf dem Offline-System signiert wird;
   (a), wenn ohnehin neue Keys gekauft werden (dann auch ein zweites Modell gegen W-F).
-- **E2 (OI-274/OI-163 neu):** Unter W-Q schützen getrennte YubiKeys für targets und release nicht mehr gegen einen
+- **E2 (OI-274/OI-163 neu), entschieden 2026-12-20: Format jetzt schwellwertfähig, Schwelle 2 später.** Unter W-Q schützen getrennte YubiKeys für targets und release nicht mehr gegen einen
   kompromittierten Release-Rechner, weil beide `prf_out` dort anfallen. Optionen: das Risiko weiter tragen (bis W-Q
   gleichwertig zu heute), oder Release-Schwelle 2 mit einem zweiten, unabhängigen Rechner, der nachbaut
   (`release-verify.sh`) und selbst signiert. Empfehlung: das Format jetzt schwellwertfähig machen (PQ-4), die
   Schwelle 2 einschalten, sobald ein zweiter Rechner bereitsteht.
 - **E3 (Implementierung), entschieden 2026-12-20: d** (gekürzte circl-Kopie in `core/crypto`, Auflagen aus Abschnitt 7).
-- **E4 (Zeitpunkt):** vor 1.0, zusammen mit der nächsten Root-Erneuerung (spätestens nach einem Jahr ab Root 1).
+- **E4 (Zeitpunkt), entschieden 2026-12-20:** vor 1.0, zusammen mit der nächsten Root-Erneuerung (spätestens nach einem Jahr ab Root 1).
 
 ## 11. Änderungen an der Spezifikation (Vorschlag)
 

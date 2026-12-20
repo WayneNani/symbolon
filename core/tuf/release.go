@@ -190,14 +190,33 @@ func (r *Repo) TargetsExpires() time.Time { return r.targets.expires }
 // threshold of the role release over SHA256SUMS, and SHA256SUMS is well-formed and lists the asset with the SHA-256
 // of its target. sums and sig must already match their targets.
 func (r *Repo) VerifyRelease(rel Release, sums, sig []byte) error {
-	role := r.root.Roles[RoleRelease]
-	if verifyRole(sums, r.releaseSignatures(role, sig), role, r.root.keys, NamespaceRelease) != nil {
-		return ErrRelease
+	if err := r.verifySums(sums, sig); err != nil {
+		return err
 	}
 	// A malformed SHA256SUMS gives no list, and an asset it does not list the zero hash, which no file has.
 	list, _ := ParseSums(sums)
 	_, name, _ := strings.Cut(rel.Asset.Path, "/")
 	if list[name] != rel.Asset.SHA256 {
+		return ErrRelease
+	}
+	return nil
+}
+
+// VerifyReleaseSignatures checks the signature file of a release over sums against the release role of root, a
+// root file the caller trusts (its signatures are not checked): the check of the tools before they list a release
+// (spec/16 §10.6), with the rules of VerifyRelease.
+func VerifyReleaseSignatures(root, sums, sig []byte) error {
+	m, err := parse(root, RoleRoot)
+	if err != nil {
+		return err
+	}
+	return (&Repo{root: m}).verifySums(sums, sig)
+}
+
+// verifySums checks that the signature file sig meets the threshold of the release role over sums (UP-12, PQ-4).
+func (r *Repo) verifySums(sums, sig []byte) error {
+	role := r.root.Roles[RoleRelease]
+	if verifyRole(sums, r.releaseSignatures(role, sig), role, r.root.keys, NamespaceRelease) != nil {
 		return ErrRelease
 	}
 	return nil

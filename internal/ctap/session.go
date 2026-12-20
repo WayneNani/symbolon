@@ -39,6 +39,8 @@ const (
 	pinTTL = 5 * time.Minute
 	// credProtectOptional is credProtect level 1, userVerificationOptional (07 KS-9: the silent probe finds it).
 	credProtectOptional = 1
+	// credProtectRequired is credProtect level 3, userVerificationRequired (spec/16 PQ-1a).
+	credProtectRequired = 3
 )
 
 // Session runs ceremonies on one authenticator. It asks for the PIN at most once and keeps only its 16-byte hash
@@ -278,6 +280,8 @@ type Registration struct {
 	AAGUID []byte
 	// Attestation is what the key attested, for the local check of SK-4a only; it never leaves the client.
 	Attestation Attestation
+	// CredProtect is the credProtect level the key reports for the credential (0: none).
+	CredProtect int
 }
 
 // Attestation is the raw attestation of a registration (05 SK-4a): the statement's format, its CBOR, the
@@ -334,7 +338,7 @@ func (s *Session) Register(ctx context.Context, o *CreationOptions) (*Registrati
 	}
 	att := noneAttestation(d.anonymised())
 	return &Registration{CredentialID: d.credentialID, BackupEligible: d.flags&FlagBE != 0,
-		AAGUID: bytes.Clone(d.aaguid),
+		AAGUID: bytes.Clone(d.aaguid), CredProtect: d.credProtect(),
 		Attestation: Attestation{Fmt: resp.Fmt, Statement: bytes.Clone(resp.AttStmt), AuthData: bytes.Clone(resp.AuthData),
 			ClientDataHash: cdh},
 		Response: credentialResponse(d.credentialID, attestationResponseJSON{ClientDataJSON: b64(cd),

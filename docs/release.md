@@ -244,6 +244,13 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
   `internal/releaseflow` (Aufruf von `symbolon-tuf release`) und im Workflow `tuf` (Aufruf von `publish`)
   ergänzen. Bestehende Targets behalten ihre Hashes; ein Release, der erneut hinzugefügt wird, bekommt SHA3-256
   dazu.
+- **Hybride Signaturen (vorbereitet, nicht in Betrieb):** `symbolon-tuf` kann Ed25519 + SLH-DSA (spec/16 §10.6):
+  `pq-enroll` pro YubiKey mit den SSH-Schlüsseln seiner Rollen (`-root`, `-targets`, `-release`; auf dem
+  Offline-System, das Root-Kennwort mit `-new-password` erzeugt und von beiden Papierkopien zurückgetippt),
+  `online-keygen`, `root -release`, `sign -pq` (genau ein YubiKey gesteckt), `sign-release` für
+  `SHA256SUMS.sigs`, `publish -slh-key`. Unter einem hybriden Root verlangt `symbolon-tuf` SHA3-256 in allen
+  Targets. Die Zeremonie und die Anpassung von `symbolon-release` und der Workflows folgen mit der Umstellung
+  (spec/16 §10.5); bis dahin gilt der Ablauf oben.
 
 ## Flatpak
 

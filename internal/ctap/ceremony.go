@@ -133,6 +133,25 @@ func (s *Session) RegisterLocal(ctx context.Context, exclude [][]byte) (*Registr
 	return s.Register(ctx, o)
 }
 
+// RegisterProtected registers a credential of rp for user with credProtect level 3 (userVerificationRequired): a
+// random challenge and user handle, not discoverable, hmac-secret (spec/16 PQ-1, PQ-1a). ErrCredProtect: the key
+// does not support credProtect or does not report level 3 for the new credential.
+func (s *Session) RegisterProtected(ctx context.Context, user string) (*Registration, error) {
+	if !s.a.info.CredProtect() {
+		return nil, ErrCredProtect
+	}
+	o := &CreationOptions{Challenge: randomBytes(32), UserID: randomBytes(16), UserName: user, UserDisplayName: user,
+		Algorithms: []int{algES256, algEdDSA}, credProtect: credProtectRequired}
+	r, err := s.Register(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	if r.CredProtect != credProtectRequired {
+		return nil, ErrCredProtect
+	}
+	return r, nil
+}
+
 // EvaluateLocal evaluates hmac-secret for salt with the credential of rp on whichever authenticator holds it
 // (07 KS-10).
 func EvaluateLocal(ctx context.Context, auths []*Authenticator, rp RP, credential, salt []byte, p Prompt) (

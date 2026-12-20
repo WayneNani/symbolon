@@ -373,8 +373,9 @@ func TestRepoLayout(t *testing.T) {
 	if _, err := r.WriteRoot(tufrepo.RootSpec{}); !errors.Is(err, tufrepo.ErrLayout) {
 		t.Fatal(err)
 	}
-	if _, err := r.WriteTargets(t0, nil); err != nil {
-		t.Fatal(err) // targets do not care about broken roots
+	// Targets need the newest root (spec/16 PQ-7: sha3-256 under a hybrid root).
+	if _, err := r.WriteTargets(t0, nil); !errors.Is(err, tufrepo.ErrLayout) {
+		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(dir, "x.root.json")); err != nil {
 		t.Fatal(err)

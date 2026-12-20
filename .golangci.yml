@@ -159,7 +159,7 @@ linters:
       - path: cmd/
         linters: [forbidigo]
       # Command output to the terminal: when a write to stdout or stderr fails there is nothing left to report to.
-      - path: (^cmd/|^internal/tufrepo/cli\.go$|^internal/agentproxy/main\.go$)
+      - path: (^cmd/|^internal/tufrepo/cli(pq)?\.go$|^internal/agentproxy/main\.go$)
         linters: [errcheck]
         text: "Error return value of `fmt\\.Fprint(f|ln)?` is not checked"
 formatters:

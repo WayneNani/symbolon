@@ -32,6 +32,7 @@ of their section says.
 | core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.4 % (2536 mutants); full run 2026-11-25: 98.4 % → 99.3 % (2538 mutants) | 40 (28 guards and error paths, 12 others; +3 flaky); 17 |
 | core/emergency (AP 3.6; 2026-11-26) | 90.7 % (23 of 248) | 97.2 %; 99.3 % (2026-11-26, 274 mutants) | 6; 2 |
 | core/tuf (AP 2.10, 2026-11-24) | 86.3 % (120 of 879) | 99.1 % (677 mutants) | 6 (#372 flaky in one run) |
+| core/tufpq (spec/16 §10.2, PQ-1, 2026-12-20) | 92.8 % | 98.7 % (236 mutants, one memory-killed) | 3 |
 | core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 100.0 % (170 mutants, one memory-killed) | 0 |
 | core/requestlink (AP 3.9, 2026-11-24) | 89.4 % (51 of 479) | 99.4 % (482 mutants, 4 timeouts counted as killed) | 3 |
 | core/crypto, CTAP2 primitives (AP 2.3, `-diff main`, 2026-11-25) | 91.2 % (16 survivors) | 98.8 % | 2 |
@@ -746,6 +747,19 @@ hint. 99.1 % (872 mutants). Remaining, the five of 2026-11-26 above (lines moved
   decodes but is not the encoding differs only by upper-case letters, which sort before the lower-case encoding.
 - metadata.go:443 #507 ROR `hybrid > 0` → `!= 0` and :447 #510 ROR `hybrid != len(m.keys)` → `<` (`checkHybrid`):
   `hybrid` counts some of the keys, so it is never negative and never above their number.
+
+### core/tufpq, derivation of the SLH-DSA keys (spec/16 §10.2, ids of 2026-12-20)
+
+`scripts/mutonce.sh 95 ./core/tufpq`: 92.8 % in the first run. Name characters are now a lookup in a constant,
+`ParsePassword` folds upper case through the position in a second alphabet, `Groups` is a loop, and the tests add
+size limits reached by whitespace, a newline inside an SSH half, a nonce of odd length (`lowerHex` decodes the even
+part) and the replacement of the first entry by `Put` (names that sort after it stay). 98.7 % (236 mutants).
+Remaining, all wiping secrets that no output depends on:
+
+- tufpq.go:92 #184 and :98 #189 SBR `p.Wipe()` (`ParsePassword`): the parsed prefix of a refused password is
+  overwritten before it is dropped; the caller gets nil and an error either way.
+- tufpq.go:150 #223 SBR `defer seed.Wipe()` (`DeriveKey`): the HKDF output is cleared after the key pair is made
+  from it; the key pair is the same.
 
 ### core/sshagent, confirmation cache of unbound logins (SA-18; `-diff main`, ids of 2026-12-08)
 

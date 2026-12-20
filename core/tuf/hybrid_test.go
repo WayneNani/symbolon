@@ -199,6 +199,18 @@ func TestParseHybridRoot(t *testing.T) {
 
 func TestHybridKey(t *testing.T) {
 	k := newHybridKey(t)
+	if k.key.Check() != nil || !k.key.IsHybrid() || !bytes.Equal(k.key.SSHBlob(), k.k.PublicBlob()) ||
+		!bytes.Equal(k.key.SLHPublic(), k.slh) {
+		t.Fatal("accessors of a hybrid key")
+	}
+	c0 := newKey(t)
+	if c0.key.Check() != nil || c0.key.IsHybrid() || !bytes.Equal(c0.key.SSHBlob(), c0.k.PublicBlob()) ||
+		c0.key.SLHPublic() != nil {
+		t.Fatal("accessors of a classical key")
+	}
+	if (Key{}).Check() != ErrFormat || (Key{}).SSHBlob() != nil {
+		t.Fatal("accessors of the zero key")
+	}
 	if _, err := HybridKey([]byte("x"), k.slh); err != ErrFormat {
 		t.Fatal(err)
 	}
@@ -331,6 +343,16 @@ func TestHybridReleaseThreshold(t *testing.T) {
 		if err := repo.VerifyRelease(rel, sums, w.releaseSigs(sums, tc.keys...)); err != tc.want {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// The tools' check with the root file alone.
+	if err := VerifyReleaseSignatures(w.shipped, sums, w.releaseSigs(sums, one, second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyReleaseSignatures(w.shipped, sums, w.releaseSigs(sums, one)); err != ErrRelease {
+		t.Fatal(err)
+	}
+	if err := VerifyReleaseSignatures([]byte("{}"), sums, nil); err != ErrFormat {
+		t.Fatal(err)
 	}
 	// A classical signature file is not read under a hybrid root.
 	if err := repo.VerifyRelease(rel, sums, armor(one.sigBlob(NamespaceRelease, sums))); err != ErrRelease {

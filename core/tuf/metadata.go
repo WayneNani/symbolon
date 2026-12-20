@@ -223,6 +223,28 @@ func KeyFromBlob(blob []byte) (Key, error) {
 	return Key{KeyType: t, Scheme: SchemeSSHSIG, KeyVal: KeyVal{Public: base64.StdEncoding.EncodeToString(blob)}}, nil
 }
 
+// Check reports whether k is a well-formed key of UP-4 or PQ-2, as a root would accept it.
+func (k Key) Check() error {
+	_, err := k.parse()
+	return err
+}
+
+// IsHybrid reports whether k is of the hybrid key type (PQ-2).
+func (k Key) IsHybrid() bool { return k.KeyType == KeyTypeHybrid }
+
+// SSHBlob returns the SSH wire encoding of k's SSHSIG key: keyval.public of a classical key, keyval.ssh of a hybrid
+// one (nil if k does not decode).
+func (k Key) SSHBlob() []byte {
+	pub, _ := k.parse()
+	return pub.ssh
+}
+
+// SLHPublic returns the SLH-DSA half of a hybrid key (nil for any other key).
+func (k Key) SLHPublic() []byte {
+	pub, _ := k.parse()
+	return pub.slh
+}
+
 // HybridKey returns the hybrid Key (PQ-2) of an SSH public key in wire encoding (a type of UP-4) and an SLH-DSA
 // public key.
 func HybridKey(sshBlob, slhPub []byte) (Key, error) {

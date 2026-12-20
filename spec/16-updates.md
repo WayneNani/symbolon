@@ -6,7 +6,8 @@ cosign, offline signature of `SHA256SUMS` with a FIDO2 key, `docs/betrieb.md` "R
 (TUF 1.0) for freshness, rollback and key rotation. Implementation: `core/tuf` (verifier, strict package),
 `core/crypto/sshsig.go` (SSHSIG), `internal/update` (download and installation), `internal/tufrepo` and
 `cmd/symbolon-tuf` (repository tooling), `.github/workflows/tuf.yml` (online roles). Ceremonies: `docs/release.md`.
-§10 specifies the switch to hybrid Ed25519 + SLH-DSA signatures (the client side is implemented, the tools not yet).
+§10 specifies the switch to hybrid Ed25519 + SLH-DSA signatures (the client side and `symbolon-tuf` are implemented,
+`symbolon-release` and the ceremony not yet).
 
 Rules are numbered UP-1… .
 
@@ -265,7 +266,9 @@ check, root rotation, renewal), and that the timestamp lifetime covers three int
 
 ## 10. Hybrid signatures (post-quantum, OI-283 item 1)
 
-**Client side implemented (`core/crypto/slhdsa`, `core/tuf`); tools and ceremony (§10.6) not yet.** Owner decisions of 2026-12-20 (`docs/entwurf-hybride-signaturen.md`, E1–E4). Until
+**Client side implemented (`core/crypto/slhdsa`, `core/tuf`); `symbolon-tuf` (§10.6: `core/tufpq`,
+`internal/tufrepo`) implemented and tested with emulated keys; `symbolon-release`, `verify-release`, the workflows and
+the ceremony not yet.** Owner decisions of 2026-12-20 (`docs/entwurf-hybride-signaturen.md`, E1–E4). Until
 the switch (§10.5), §2–§9 describe the channel as it is. From the switch, every signature of the channel is
 Ed25519 **and** SLH-DSA, and a signature counts only if both halves verify. Rules are `PQ-`.
 
@@ -306,8 +309,15 @@ process sets `PR_SET_DUMPABLE = 0`).
   `salt_root = H(LABEL("tuf-pq-salt") ‖ len16("root") ‖ "root" ‖ u32be(e) ‖ N_e ‖ len16(P) ‖ P)` with the epoch
   nonce `N_e` (PQ-1b) and the root password `P` (PQ-1c), and derives
   `SK.seed ‖ SK.prf ‖ PK.seed = HKDF(prf_out, "", LABEL("tuf-pq-key") ‖ len16(r) ‖ r ‖ u32be(e), 48)`,
-  then the key pair with `slh_keygen_internal`. A test vector (fixed `prf_out`, `P`, `r`, `e`) is added here with
-  the implementation.
+  then the key pair with `slh_keygen_internal`. Test vector (`core/tufpq`, `TestVector`; checked against an
+  independent HMAC-based computation): `prf_out` = bytes `01`…`20`, `N_1` = bytes `00`…`1f`, `e` = 1,
+  `P` = `abcdefghijklmnopqrstuvwxyz234567`:
+
+  | `r` | `salt_r` | `PK.seed ‖ PK.root` (SLH-DSA-SHAKE-128s public key) |
+  |---|---|---|
+  | `root` | `888f901ef65292e5d3dab0a63267918b4a049063c0a27deb81095519505d6613` | `88b8dd73e2a5ffa8ba548c379848fded3d72c1b19d2ee0d0691ae1676668f763` |
+  | `targets` | `a0f5973a0ad9b26bac3db17ca5d78937da89441c5df1c02fc8232e324d025781` | `a4a3e1ffb62f96fcc9a199f93f49484dec7ad40eb4b1acc099939bb10b1abace` |
+  | `release` | `65d4cfbb9def16d38faa00f6cd353862ea82f055c4b1a21d4b95dd4dfd58a761` | `6e135ed3a467c623313da61d3f2c0d8acb31e472478804c25a05f9ce59f5bed7` |
 - PQ-1a (credential protection): `pq-enroll` refuses a key that does not support credProtect, does not confirm level
   3 (userVerificationRequired), or fails the measurement of 07 KS-14c 2 (an evaluation without user verification
   must give no output or a different one). Every later evaluation MUST carry the UV flag. Otherwise a touch without
@@ -335,7 +345,11 @@ process sets `PR_SET_DUMPABLE = 0`).
     second machine compared with it; its hash is noted in the ceremony record. Files carried back from the offline
     system are only signatures and metadata of the fixed formats (PQ-3, PQ-4).
 - The credential ids are public (useless without the YubiKey and its PIN) and live in
-  `release/tuf/pq-credentials.json`; a copy is kept offline with YubiKey C. Enrolment derives every public key
+  `release/tuf/pq-credentials.json`; a copy is kept offline with YubiKey C. The file is strict JSON
+  `{"epoch", "nonce" (hex), "keys": [{"name", "credential" (hex id), "roles": {role: SSH half (base64 wire)}}]}`:
+  one derivation credential per YubiKey serves all its roles, and each role keeps its own SSH credential
+  (`docs/release.md`), so the SSH half names the YubiKey and the role at signing. Names, credential ids and SSH
+  halves are unique in the file; at most 16 entries, 64 KiB. Enrolment derives every public key
   twice and compares; every signature derives again and stops if the key is not the one the root lists.
 - The online key (snapshot, timestamp) gets an SLH-DSA half as a second CI secret (the 64-byte private key,
   environment `tuf-online`), generated from the CSPRNG of the offline system at the switch and at every epoch change.
@@ -407,10 +421,15 @@ release page name the first hybrid release, and older releases are marked as sup
 
 ### 10.6 Tools and ceremony
 
-- `symbolon-tuf pq-enroll` (credential with credProtect 3, the measurement of PQ-1a, the root password, public keys
-  derived twice); `sign`, `release` and `renew` sign both halves; `payload` and `add-signature` carry the SLH half,
-  so that the root is signed on the offline system. `hmac-secret` goes through `internal/ctap` (user verification,
-  PIN protocol 2, `AssertTwo` for two salts).
+- `symbolon-tuf pq-enroll -name A [-root R.pub] [-targets T.pub] [-release L.pub]` (credential with credProtect 3,
+  the measurement of PQ-1a, the root password generated with `-new-password` and typed back from both copies, public
+  keys derived twice; writes `A-<role>.json` and `pq-credentials.json`; `-new-epoch` starts an epoch);
+  `online-keygen` (the SLH half of the online key, a 0600 file that never overwrites); `root -release KEY…
+  -release-threshold N` (hybrid keys); `sign -pq` (the SLH half from the YubiKey, exactly one connected) or
+  `sign -slh-key FILE`, so `sign`, `release` and `renew` sign both halves; `publish -slh-key`; `add-signature -slh`
+  carries the SLH half, so that the root is signed on the offline system; `sign-release` writes and checks
+  `SHA256SUMS.sigs`. Each signature is checked against the root before it is written (PQ-8). `hmac-secret` goes
+  through `internal/ctap` (user verification, PIN protocol 2, `AssertTwo` for two salts).
 - `symbolon-release`: per release three touches (SSHSIG release, SSHSIG targets, one assertion with both salts) and
   three PIN entries.
 - `symbolon-tuf verify-release vX.Y.Z -root <file>` for operators: checks `SHA256SUMS` against `SHA256SUMS.sigs` and

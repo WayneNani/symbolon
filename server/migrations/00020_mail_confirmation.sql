@@ -1,6 +1,6 @@
 -- Email confirmation of share and request links (spec/18-request-links.md §10, MC-1…MC-16; OI-17; phase 3).
 --
--- A link with email carries the sealed address E (317 bytes, CAEAD-GCM under K_mail, a key from the link). The API
+-- A link with email carries the sealed address E (316 bytes, CAEAD-GCM under K_mail, a key from the link). The API
 -- server never opens it. A code request brings K_mail; the server then stores the hash of a fresh 6-digit code with
 -- the link and queues one job (owner, kind, link, E, K_mail, code) for the separate mailer, which connects as its
 -- own role app_mailer and can only claim jobs and report their outcome (app.claim_mail, app.mail_result). E, K_mail
@@ -19,7 +19,7 @@
 
 -- +goose Up
 alter table app.share_links
-  add column mail          bytea check (octet_length(mail) = 317),
+  add column mail          bytea check (octet_length(mail) = 316),
   add column email         boolean not null default false,
   add column code_hash     bytea check (octet_length(code_hash) = 32),
   add column code_issued   timestamptz,
@@ -30,7 +30,7 @@ comment on column app.share_links.mail is 'sensitive: sealed address (MC-4), han
 comment on column app.share_links.code_hash is 'sensitive: H(LABEL("mail-code") || id || code), compared inside the open';
 
 alter table app.request_links
-  add column mail          bytea check (octet_length(mail) = 317),
+  add column mail          bytea check (octet_length(mail) = 316),
   add column email         boolean not null default false,
   add column code_hash     bytea check (octet_length(code_hash) = 32),
   add column code_issued   timestamptz,
@@ -47,7 +47,7 @@ create table app.mail_jobs (
   link_id       uuid        not null,
   -- 32-bit prefix of the link id for the audit trail (as share and request links).
   log_ref       text        generated always as (substr(link_id::text, 1, 8)) stored,
-  sealed        bytea       check (octet_length(sealed) = 317),
+  sealed        bytea       check (octet_length(sealed) = 316),
   mail_key      bytea       check (octet_length(mail_key) = 32),
   code          text        check (code ~ '^[0-9]{6}$'),
   created_at    timestamptz not null default now(),

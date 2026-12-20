@@ -215,8 +215,9 @@ transports are not supported (OI-231).
   KS-14e. It is never stored, logged or sent to the server. The
   client shows the remaining retries (`getPINRetries`); after `PIN_INVALID` it asks again; `PIN_BLOCKED` and
   `PIN_AUTH_BLOCKED` stop with a message. The client never sets, changes or resets a PIN or the key.
-- SK-7 (sign-in and unlock on a new device, `symbolon unlock --key [--rp-id RPID]`): with an empty data directory and
-  the RP ID the user gives (default `symbolon.space`, 02 RI-3), which the new device pins (07 RI-7):
+- SK-7 (sign-in and unlock on a new device, `symbolon unlock --key [--rp-id RPID]`; in the desktop app the setup
+  screen's way "sign in with a security key", which anchors the device's keys first as in §1.1): with an empty data
+  directory and the RP ID the user gives (default `symbolon.space`, 02 RI-3), which the new device pins (07 RI-7):
   1. `ResolveAccount(handle)`; generate the session key (SV-1); `BeginWebAuthnLogin(account, session_key)` returns
      the options, the credential list (credential id → authority id) and the server nonce;
   2. the client recomputes `challenge = H(LABEL("webauthn-login") ‖ nonce ‖ session_key)` and refuses options with

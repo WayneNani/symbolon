@@ -83,6 +83,7 @@ const (
 	modeCreate  joinMode = iota // a new account (05 §1, §1.1)
 	modeRecover                 // a recovery with a code (05 §4)
 	modePair                    // a pairing with security keys before its rendezvous starts (05 §3, §1.1)
+	modeSignIn                  // a sign-in with a security key that is a passkey of the account (05 SK-7)
 )
 
 // dropOnboarding drops the onboarding's secrets and the platform secret it created in the key store.
@@ -389,6 +390,12 @@ func (a *App) joinRecovered(ctx context.Context, o *onboarding, d *account.Devic
 	if err != nil {
 		return err
 	}
+	return a.joinWith(ctx, o, d, out, conn)
+}
+
+// joinWith publishes a joined device's output over conn (a session of the authority that added it), stores the
+// device and opens it as an unlock does.
+func (a *App) joinWith(ctx context.Context, o *onboarding, d *account.Device, out *account.Output, conn Conn) error {
 	s, err := a.newDevice(o, d, conn)
 	if err != nil {
 		return err

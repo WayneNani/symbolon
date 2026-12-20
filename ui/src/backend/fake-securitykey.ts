@@ -180,6 +180,14 @@ export class FakeSecurityKey implements SecurityKeyBackend {
   }
 
   /**
+   * Signs in with the connected key (spec/05 SK-7): a ceremony as unlockWithSecurityKey (the test hook `fail`, e.g.
+   * "security-key-unknown" for a key that is no passkey of the account, and the PIN), while locked.
+   */
+  signIn(pin: string): void {
+    this.check(pin);
+  }
+
+  /**
    * Stores a setup's keys as the device's only way in (KS-14a), the state of its server step and whether the user chose
    * "protect only this device" (05 §1.1 step 1).
    */

@@ -46,11 +46,12 @@ export const FAKE_CONFIRM_REQUEST: ConfirmRequestView = {
 const MAX_SETUP_KEYS = 4;
 
 /**
- * A running setup with keys (spec/05 §1.1): an account creation, a pairing or a recovery (the last paragraph of §1.1),
- * its inputs and anchored keys; finished once the sheet showed or the pairing code was handed out.
+ * A running setup with keys (spec/05 §1.1): an account creation, a pairing, a recovery (the last paragraph of §1.1) or
+ * a sign-in with a key (SK-7), its inputs and anchored keys; finished once the sheet showed or the pairing code was
+ * handed out.
  */
 interface KeySetupState {
-  purpose: 'create' | 'pair' | 'recover';
+  purpose: 'create' | 'pair' | 'recover' | 'signin';
   keys: FakeAnchoredKey[];
   finished: boolean;
   server: string;
@@ -64,6 +65,11 @@ interface KeySetupState {
 export interface FakeSetupKeys {
   /** Anchors the connected key: a ceremony that rejects like one (PIN, the key's test hook). */
   anchor(pin: string): FakeAnchoredKey;
+  /**
+   * Signs in with the connected key (spec/05 SK-7): a ceremony that rejects like one (PIN, the key's test hook;
+   * "security-key-unknown" when the key is no passkey of the account).
+   */
+  signIn(pin: string): void;
   /** Stores the keys as the device's only way in, the state of the server step and the choice of step 1. */
   storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState, deviceOnly: boolean): void;
   /** Discards a refused stored setup; whether there was one. */
@@ -113,6 +119,11 @@ export class FakeAccount implements AccountBackend {
    * the setup is stored either way, and the backend stays locked.
    */
   server: 'unavailable' | 'setup-refused' | null = null;
+  /**
+   * Test hook: how the server answers the next sign-in with a key (spec/05 SK-7) after the touch: "unavailable" keeps
+   * the anchored keys for another try, "integrity" (the server lied, LC-2) drops them.
+   */
+  signInServer: 'unavailable' | 'integrity' | null = null;
   private wait: {
     resolve: () => void;
     reject: (error: BackendError) => void;
@@ -493,6 +504,51 @@ export class FakeAccount implements AccountBackend {
       if (setup !== null) {
         this.host.keys?.storeSetup(setup.keys, 'done', setup.deviceOnly);
       }
+      this.host.joined(false);
+      resolve();
+    });
+  }
+
+  beginKeySignIn(request: RecoveryRequest, deviceOnly: boolean): Promise<KeySetup> {
+    return new Promise((resolve) => {
+      if (this.host.keys === undefined) {
+        throw new BackendError('unavailable');
+      }
+      const rpId = this.checkJoin(request);
+      this.pending = null;
+      this.onboarding = null;
+      this.recovering = null;
+      this.keySetup = {
+        purpose: 'signin',
+        keys: [],
+        finished: false,
+        server: request.server.trim(),
+        handle: request.handle.trim(),
+        rpId,
+        deviceOnly,
+      };
+      resolve(this.keyState());
+    });
+  }
+
+  finishKeySignIn(pin: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.failed();
+      const setup = this.openKeySetup('signin');
+      if (setup.keys.length === 0) {
+        throw new BackendError('invalid');
+      }
+      this.host.keys?.signIn(pin); // beginKeySignIn checked the keys
+      const answer = this.signInServer;
+      this.signInServer = null;
+      if (answer === 'integrity') {
+        this.keySetup = null;
+      }
+      if (answer !== null) {
+        throw new BackendError(answer);
+      }
+      this.keySetup = null;
+      this.host.keys?.storeSetup(setup.keys, 'done', setup.deviceOnly);
       this.host.joined(false);
       resolve();
     });

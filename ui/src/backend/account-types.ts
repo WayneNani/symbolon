@@ -157,8 +157,25 @@ export interface AccountBackend {
    */
   finishRecovery(code: string): Promise<void>;
   /**
-   * Drops an account creation, a recovery or a pairing with keys before startKeyPairing, and a stored setup with keys
-   * that the server refused (with its device record and local data; securityKey.getSecurityKey reports setupRefused).
+   * Starts a sign-in with a security key on this installation (spec/05 SK-7, OI-282): the inputs of startRecovery,
+   * checked the same way, with the account's RP ID; nothing is written and no key is touched yet. deviceOnly as for
+   * beginKeySetup. enrollSetupKey and removeSetupKey follow, then finishKeySignIn; cancelSetup drops it. Rejects
+   * "unavailable" when the app cannot reach security keys.
+   */
+  beginKeySignIn(request: RecoveryRequest, deviceOnly: boolean): Promise<KeySetup>;
+  /**
+   * Signs in with the one connected key that is a passkey of the account (one touch, the PIN once; "" for a key with
+   * built-in verification) and joins as an unconfirmed device; afterwards the backend is unlocked. Rejects
+   * "security-key-unknown" when no connected key is a passkey of the account (or the account has no passkey with PRF),
+   * the PIN and key codes of a ceremony, "unavailable" for an unreachable server: the anchored keys stay for another
+   * try. "integrity" (the server lied, LC-2) and a failed join drop them: the sign-in begins anew ("not-found"
+   * afterwards). "invalid" without an anchored key, "not-found" without a running sign-in.
+   */
+  finishKeySignIn(pin: string): Promise<void>;
+  /**
+   * Drops an account creation, a recovery, a sign-in with a key or a pairing with keys before startKeyPairing, and a
+   * stored setup with keys that the server refused (with its device record and local data; securityKey.getSecurityKey
+   * reports setupRefused).
    */
   cancelSetup(): Promise<void>;
   /** Starts the head confirmation of this unconfirmed device and returns the code for a confirmed device. */

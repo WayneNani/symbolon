@@ -66,6 +66,12 @@ export class WailsAccount implements AccountBackend {
   finishRecovery(code: string): Promise<void> {
     return this.call('FinishRecovery', code);
   }
+  beginKeySignIn(request: RecoveryRequest, deviceOnly: boolean): Promise<KeySetup> {
+    return this.call('BeginKeySignIn', request, deviceOnly);
+  }
+  finishKeySignIn(pin: string): Promise<void> {
+    return this.call('FinishKeySignIn', pin);
+  }
   cancelSetup(): Promise<void> {
     return this.call('CancelSetup');
   }

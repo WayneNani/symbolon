@@ -162,8 +162,10 @@ type memNet struct {
 	// createErr fails CreateAccount; rpID is the RP ID the server reports ("" the default), rpErr fails asking for it.
 	createErr, rpErr error
 	rpID             string
-	// wa is the server's side of the passkey registration (keyauthority_test.go).
+	// wa is the server's side of the passkey registration (keyauthority_test.go); wl hooks its sign-in
+	// (signinkeys_test.go).
 	wa fakeWebAuthn
+	wl loginHooks
 	// recoveryTamper rewrites the recovery material the server serves (a lying server, 05 §4).
 	recoveryTamper func(*sync.RecoveryMaterial)
 	// appendFailAt > 0 fails the appendFailAt-th log append from now on (appends counts them).

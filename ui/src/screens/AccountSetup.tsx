@@ -1,7 +1,14 @@
 import { useCallback, useState, type SubmitEvent } from 'react';
-import type { AccountBackend, AccountRequest, KeySetup, RecoveryCodesResult, RecoverySheet } from '../backend/account-types';
+import type {
+  AccountBackend,
+  AccountRequest,
+  KeySetup,
+  RecoveryCodesResult,
+  RecoveryRequest,
+  RecoverySheet,
+} from '../backend/account-types';
 import type { SecurityKeyBackend } from '../backend/securitykey-types';
-import { errorCode, type BackendErrorCode, type PairingRequest, type VaultBackend } from '../backend/types';
+import { BackendError, errorCode, type BackendErrorCode, type PairingRequest, type VaultBackend } from '../backend/types';
 import { Button } from '../components/ui/button';
 import { Input, Label } from '../components/ui/input';
 import { useI18n } from '../i18n';
@@ -565,6 +572,121 @@ export function RecoverFlow({
         </Button>
       </form>
       {fingerprint === null && <Failure code={failure} />}
+    </>
+  );
+}
+
+/**
+ * Failures of a sign-in with a key after which the anchored keys stay for another try (spec/05 SK-7): a key that is no
+ * passkey of the account, the PIN and the ceremony, an unreachable server. Any other failure (the server lied, LC-2; a
+ * failed join; nothing running any more) dropped them: the sign-in begins anew.
+ */
+const SIGN_IN_RETRY: ReadonlySet<BackendErrorCode> = new Set<BackendErrorCode>([
+  'security-key-unknown',
+  'pin-required',
+  'pin-invalid',
+  'security-key',
+  'security-key-busy',
+  'security-key-broker',
+  'cancelled',
+  'unavailable',
+]);
+
+/**
+ * Signs in on a new device with a security key that is a passkey of the account (spec/05 SK-7, OI-282, the CLI's
+ * `symbolon unlock --key`): server, account, device name and RP ID, and whether the keys protect this device only. The
+ * keys that will unlock this device are anchored first (05 §1.1 steps 2–4, KeySetupStep); then one touch of a key that
+ * is a passkey of the account (the PIN once) signs in. The device joins unconfirmed (read-only until a confirmed device
+ * confirms it; its keys become keys to the account only then); the backend is unlocked afterwards (onDone). Only offered
+ * where the app reaches security keys (SetupScreen).
+ */
+export function SignInFlow({
+  account,
+  securityKey,
+  onDone,
+}: {
+  account: AccountBackend;
+  securityKey: SecurityKeyBackend | undefined;
+  onDone: () => void;
+}) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<BackendErrorCode | null>(null);
+  const [dropped, setDropped] = useState(false);
+  const [keySetup, setKeySetup] = useState<KeySetup | null>(null);
+  const { keys, method, setChosen } = useMethod(securityKey);
+  const deviceOnly = method === 'device';
+
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setBusy(true);
+    setFailure(null);
+    setDropped(false);
+    const request: RecoveryRequest = {
+      server: field(form, 'server'),
+      handle: field(form, 'handle'),
+      deviceName: field(form, 'device'),
+      rpId: field(form, 'rpid'),
+    };
+    account.beginKeySignIn(request, deviceOnly).then(
+      (setup) => {
+        setBusy(false);
+        setKeySetup(setup);
+      },
+      (error: unknown) => {
+        setBusy(false);
+        setFailure(errorCode(error));
+      },
+    );
+  };
+  const signIn = (pin: string) =>
+    account.finishKeySignIn(pin).then(onDone, (error: unknown) => {
+      const code = errorCode(error);
+      if (SIGN_IN_RETRY.has(code)) {
+        throw new BackendError(code); // the key step shows it; the keys stay
+      }
+      setKeySetup(null);
+      setFailure(code);
+      setDropped(true);
+      void account.cancelSetup(); // whatever is left of it
+    });
+  const cancel = () => {
+    setKeySetup(null);
+    setFailure(null);
+    void account.cancelSetup();
+  };
+
+  return (
+    <>
+      {keySetup !== null && (
+        <KeySetupStep
+          account={account}
+          setup={keySetup}
+          mode="signin"
+          deviceOnly={deviceOnly}
+          onSetup={setKeySetup}
+          onFinish={signIn}
+          onCancel={cancel}
+        />
+      )}
+      <p hidden={keySetup !== null} className="m-0 text-sm text-muted">
+        {t('setup.signin.hint')}
+      </p>
+      <form hidden={keySetup !== null} className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
+        <JoinFields prefix="signin" />
+        <RpIdField prefix="signin" hint={t('setup.rpId.signin')} />
+        <MethodChoice keys={keys} system={false} method={method} mode="signin" onChange={setChosen} />
+        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || !keys}>
+          {busy ? t('setup.starting') : t('setup.key.submit')}
+        </Button>
+      </form>
+      <Failure code={failure} />
+      {dropped && (
+        <p role="alert" className="m-0 text-sm text-bad">
+          {t('setup.signin.dropped')}
+        </p>
+      )}
     </>
   );
 }

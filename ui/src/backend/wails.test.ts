@@ -180,6 +180,8 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
   ['startRecovery', 'StartRecovery', [{ server: 's' }]],
   ['recoverWithKeys', 'RecoverWithKeys', [true]],
   ['finishRecovery', 'FinishRecovery', ['c']],
+  ['beginKeySignIn', 'BeginKeySignIn', [{ server: 's', rpId: 'r' }, true]],
+  ['finishKeySignIn', 'FinishKeySignIn', ['1234']],
   ['cancelSetup', 'CancelSetup', []],
   ['startConfirmation', 'StartConfirmation', []],
   ['awaitConfirmation', 'AwaitConfirmation', []],

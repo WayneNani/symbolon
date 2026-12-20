@@ -35,12 +35,14 @@ export const deAccount = {
   'setup.mode.pair': 'Koppeln',
   'setup.mode.create': 'Neues Konto',
   'setup.mode.recover': 'Wiederherstellen',
+  'setup.mode.signin': 'Mit Schlüssel',
   'setup.rpId': 'Passkey-RP-ID (optional)',
   'setup.rpId.create':
     'Leer lassen, außer dein Betreiber nennt eine eigene, z. B. passkey.example.org. Sie gilt für das Konto auf Dauer und steht auf dem Blatt.',
   'setup.rpId.recover': 'Die RP-ID von deinem Wiederherstellungsblatt; leer lassen bei symbolon.space.',
   'setup.rpId.pair':
     'Die RP-ID deines Kontos, wie auf deinem Wiederherstellungsblatt; leer lassen bei symbolon.space. Die Schlüssel brauchen sie vor dem Koppeln.',
+  'setup.rpId.signin': 'Die RP-ID deines Kontos, wie auf deinem Wiederherstellungsblatt; leer lassen bei symbolon.space.',
   'setup.invite': 'Einladungstoken (vom Betreiber)',
   'setup.create.title': 'Neues Konto anlegen',
   'setup.create.hint':
@@ -77,6 +79,7 @@ export const deAccount = {
   'setup.key.continue': 'Weiter zu den Codes',
   'setup.key.continue.pair': 'Kopplungscode anzeigen',
   'setup.key.continue.recover': 'Weiter zum Wiederherstellungscode',
+  'setup.key.continue.signin': 'Weiter zur Anmeldung',
   'setup.key.unconfirmed.warning':
     'Die Herkunft von Schlüssel {number} ist nicht bestätigt (Software-Authentifikator oder unbekanntes Modell). Verwende ihn nur, wenn du ihm vertraust; mit ihm wird dieses Gerät nicht als hardwaregeschützt registriert.',
   'setup.key.accept': 'Trotzdem verwenden',
@@ -99,6 +102,17 @@ export const deAccount = {
   'setup.recover.differs': 'Nein, abbrechen',
   'setup.recover.code': 'Wiederherstellungscode',
   'setup.recover.submit': 'Mit diesem Code wiederherstellen',
+  'setup.signin.title': 'Mit Sicherheitsschlüssel anmelden',
+  'setup.signin.hint':
+    'Melde dich mit einem Sicherheitsschlüssel an, der schon Passkey deines Kontos ist. Zuerst richtest du die Schlüssel ein, die dieses Gerät entsperren. Danach ist es unbestätigt und kann nur lesen, bis du es auf einem anderen Gerät bestätigst.',
+  'setup.signin.touch':
+    'Steck einen Schlüssel ein, der schon Passkey deines Kontos ist, und berühre ihn einmal. Danach ist dieses Gerät unbestätigt: Bestätige es auf einem anderen Gerät.',
+  'setup.signin.pin': 'PIN des Anmeldeschlüssels (optional)',
+  'setup.signin.submit': 'Anmelden',
+  'setup.signin.touching': 'Berühre den Schlüssel, wenn er blinkt …',
+  'setup.signin.back': 'Zurück zu den Schlüsseln',
+  'setup.signin.unknown': 'Dieser Schlüssel ist kein Passkey deines Kontos. Steck einen anderen ein und versuche es erneut.',
+  'setup.signin.dropped': 'Die eingerichteten Schlüssel wurden verworfen. Beginne die Anmeldung neu.',
   'confirm.title': 'Gerätebestätigung',
   'confirm.unconfirmed': 'Dieses Gerät ist noch nicht bestätigt und kann nur lesen. Bestätige es mit einem anderen Gerät deines Kontos.',
   'confirm.start': 'Bestätigung starten',

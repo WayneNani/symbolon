@@ -71,13 +71,24 @@ func (c *Client) Refresh(ctx context.Context) (*Repo, error) {
 }
 
 // trustedRoot returns the newer of the stored and the shipped root, each only if it is valid and signed by its
-// own root role (UP-5).
+// own root role (UP-5). A classical stored root does not count next to a hybrid shipped one (PQ-6).
 func (c *Client) trustedRoot() (*metadata, error) {
-	best := newer(c.loadVerified(RootFile, RoleRoot, nil), selfSignedRoot(c.Root))
+	stored := c.loadVerified(RootFile, RoleRoot, nil)
+	shipped := selfSignedRoot(c.Root)
+	if downgrade(shipped, stored) {
+		stored = nil
+	}
+	best := newer(stored, shipped)
 	if best == nil {
 		return nil, ErrNoRoot
 	}
 	return best, nil
+}
+
+// downgrade reports whether next is a classical root while trusted is hybrid (PQ-6: no way back, with no state
+// beyond the roots themselves). nil roots are no downgrade.
+func downgrade(trusted, next *metadata) bool {
+	return trusted != nil && next != nil && trusted.hybrid && !next.hybrid
 }
 
 // newer returns the root with the higher version (a over b when equal); nil only if both are nil.
@@ -130,6 +141,9 @@ func (c *Client) updateRoot(ctx context.Context, cur *metadata) (*metadata, erro
 		}
 		if r.Version != next {
 			return nil, ErrMismatch
+		}
+		if downgrade(cur, r) {
+			return nil, ErrRollback
 		}
 		if err := c.Store.Save(RootFile, b); err != nil {
 			return nil, err
@@ -217,6 +231,9 @@ func (c *Client) updateReferenced(ctx context.Context, root, parent *metadata, f
 	if m.Version != ref.Version {
 		return nil, ErrMismatch
 	}
+	if err := checkSHA3(m, root); err != nil {
+		return nil, err
+	}
 	if err := c.checkNotOlder(m, file, role, root); err != nil {
 		return nil, err
 	}
@@ -241,6 +258,20 @@ func (c *Client) checkNotOlder(m *metadata, file, role string, root *metadata) e
 	}
 	if m.Meta[TargetsFile].Version < old.Meta[TargetsFile].Version {
 		return ErrRollback
+	}
+	return nil
+}
+
+// checkSHA3 requires sha3-256 for every target of targets signed under a hybrid root (PQ-7), so the binary is also
+// bound by a hash outside SHA-2. Snapshot and timestamp have no targets.
+func checkSHA3(m *metadata, root *metadata) error {
+	if !root.hybrid {
+		return nil
+	}
+	for _, t := range m.Targets {
+		if _, ok := t.Hashes[HashSHA3]; !ok {
+			return ErrFormat
+		}
 	}
 	return nil
 }

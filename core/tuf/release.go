@@ -86,7 +86,8 @@ func (t Target) Check(length int64, sum256 [sha256.Size]byte, sum3 [32]byte) err
 	return nil
 }
 
-// Release is a release of one asset: the asset and the release's SHA256SUMS and SHA256SUMS.sig (UP-10).
+// Release is a release of one asset: the asset and the release's SHA256SUMS and its signature file, SHA256SUMS.sig
+// under a classical root (UP-10) and SHA256SUMS.sigs under a hybrid one (PQ-4).
 type Release struct {
 	Version Version
 	Asset   Target
@@ -98,10 +99,11 @@ type Release struct {
 const (
 	SumsName = "SHA256SUMS"
 	SigName  = "SHA256SUMS.sig"
+	SigsName = "SHA256SUMS.sigs"
 )
 
 // Latest returns the newest release that has the asset (target path v<version>/<asset>) together with
-// v<version>/SHA256SUMS and v<version>/SHA256SUMS.sig (UP-10).
+// v<version>/SHA256SUMS and its signature file (UP-10, PQ-4).
 func (r *Repo) Latest(asset string) (Release, bool) {
 	var best Release
 	found := false
@@ -138,12 +140,20 @@ func (r *Repo) release(path, asset string) (Release, bool) {
 	if !ok {
 		return Release{}, false
 	}
-	sig, ok := r.Target(dir + "/" + SigName)
+	sig, ok := r.Target(dir + "/" + r.sigName())
 	if !ok {
 		return Release{}, false
 	}
 	a, _ := r.Target(path)
 	return Release{Version: v, Asset: a, Sums: sums, Sig: sig}, true
+}
+
+// sigName is the signature file of a release under the trusted root (PQ-4).
+func (r *Repo) sigName() string {
+	if r.root.hybrid {
+		return SigsName
+	}
+	return SigName
 }
 
 // Target returns the target of a path.
@@ -175,18 +185,13 @@ func (r *Repo) Expires() time.Time {
 // TargetsExpires returns the expiry of the targets in use (UP-15: the client warns when it is near).
 func (r *Repo) TargetsExpires() time.Time { return r.targets.expires }
 
-// VerifyRelease checks the release files of rel (UP-12): SHA256SUMS.sig is an SSHSIG in the namespace
-// symbolon-release over SHA256SUMS by a key of the role release, SHA256SUMS is well-formed and lists the asset
-// with the SHA-256 of its target. sums and sig must already match their targets.
+// VerifyRelease checks the release files of rel (UP-12, PQ-4): the signature file (SHA256SUMS.sig, an SSHSIG in the
+// namespace symbolon-release, under a classical root; SHA256SUMS.sigs, hybrid entries, under a hybrid one) meets the
+// threshold of the role release over SHA256SUMS, and SHA256SUMS is well-formed and lists the asset with the SHA-256
+// of its target. sums and sig must already match their targets.
 func (r *Repo) VerifyRelease(rel Release, sums, sig []byte) error {
-	// An armor that does not decode gives no blob, which no key verifies.
-	blob, _ := crypto.DecodeSSHSIGArmor(sig)
 	role := r.root.Roles[RoleRelease]
-	sigs := make([]Signature, 0, len(role.KeyIDs))
-	for _, id := range role.KeyIDs {
-		sigs = append(sigs, Signature{KeyID: id, Sig: hex.EncodeToString(blob)})
-	}
-	if verifyRole(sums, sigs, role, r.root.keys, NamespaceRelease) != nil {
+	if verifyRole(sums, r.releaseSignatures(role, sig), role, r.root.keys, NamespaceRelease) != nil {
 		return ErrRelease
 	}
 	// A malformed SHA256SUMS gives no list, and an asset it does not list the zero hash, which no file has.
@@ -196,6 +201,38 @@ func (r *Repo) VerifyRelease(rel Release, sums, sig []byte) error {
 		return ErrRelease
 	}
 	return nil
+}
+
+// releaseSignatures returns the signature entries of a release's signature file. SHA256SUMS.sigs is decoded strictly
+// (UP-3: unknown fields and trailing data refused) with at most MaxReleaseSignatures entries; SHA256SUMS.sig, one
+// armored SSHSIG without a key id, is tried as the signature of every key of the role. A file that does not decode
+// gives no entries, which meet no threshold.
+func (r *Repo) releaseSignatures(role Role, b []byte) []Signature {
+	if r.root.hybrid {
+		return ParseReleaseSignatures(b)
+	}
+	blob, _ := crypto.DecodeSSHSIGArmor(b)
+	sigs := make([]Signature, 0, len(role.KeyIDs))
+	for _, id := range role.KeyIDs {
+		sigs = append(sigs, Signature{KeyID: id, Sig: hex.EncodeToString(blob)})
+	}
+	return sigs
+}
+
+// ParseReleaseSignatures decodes SHA256SUMS.sigs (PQ-4): at most MaxSigsSize bytes, strict JSON, at most
+// MaxReleaseSignatures entries; nil for anything else.
+func ParseReleaseSignatures(b []byte) []Signature {
+	if len(b) > MaxSigsSize {
+		return nil
+	}
+	var f ReleaseSignatures
+	if decodeStrict(b, &f) != nil {
+		return nil
+	}
+	if len(f.Signatures) > MaxReleaseSignatures {
+		return nil
+	}
+	return f.Signatures
 }
 
 // ParseSums parses SHA256SUMS as written by sha256sum: one line per file, "<64 hex>  <name>" (or " *<name>"),

@@ -117,11 +117,11 @@ func TestParseRoot(t *testing.T) {
 		}),
 		"type differs (ed25519 as sk)": keyWith(func(m map[string]any) { m["keytype"] = KeyTypeSKEd25519 }),
 		"type differs (sk as ed25519)": func(d map[string]any) {
-			key := Key{KeyType: KeyTypeEd25519, Scheme: SchemeSSHSIG, KeyVal: KeyVal{base64.StdEncoding.EncodeToString(skBlob())}}
+			key := Key{KeyType: KeyTypeEd25519, Scheme: SchemeSSHSIG, KeyVal: KeyVal{Public: base64.StdEncoding.EncodeToString(skBlob())}}
 			d["keys"].(map[string]any)[key.ID()] = key
 		},
 		"unsupported": func(d map[string]any) {
-			key := Key{KeyType: ec.Type(), Scheme: SchemeSSHSIG, KeyVal: KeyVal{base64.StdEncoding.EncodeToString(ec.PublicBlob())}}
+			key := Key{KeyType: ec.Type(), Scheme: SchemeSSHSIG, KeyVal: KeyVal{Public: base64.StdEncoding.EncodeToString(ec.PublicBlob())}}
 			d["keys"].(map[string]any)[key.ID()] = key
 		},
 		"role missing": func(d map[string]any) { delete(d["roles"].(map[string]any), RoleRelease) },

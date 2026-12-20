@@ -734,6 +734,19 @@ equivalent:
 - slhdsa.go:336 #171 SBR `a.setTreeHeight(0)` (`forsNode`): the address comes from `forsSign` with the height cleared
   by `setTypeAndClear` and is passed by value.
 
+### core/tuf, hybrid signatures (spec/16 §10.3–§10.4, ids of 2026-12-20)
+
+`scripts/mutonce.sh 95 ./core/tuf`: 96.0 % (877 mutants) in the first run. The tests of broken hybrid keys reused the
+halves of a root key, so the rule against shared halves refused them first; they now use a key that shares nothing
+and also call `Key.parse` directly, so the mix rule does not hide a missing check either. The error check after
+decoding an SLH signature was removed (`lowerHex` returns nil, which verifies nothing), and so was a map capacity
+hint. 99.1 % (872 mutants). Remaining, the five of 2026-11-26 above (lines moved) and three new ones, all equivalent:
+
+- metadata.go:303 #357 ROR `hex.EncodeToString(b) != text` → `>` (`lowerHex`): with the length right, text that
+  decodes but is not the encoding differs only by upper-case letters, which sort before the lower-case encoding.
+- metadata.go:443 #507 ROR `hybrid > 0` → `!= 0` and :447 #510 ROR `hybrid != len(m.keys)` → `<` (`checkHybrid`):
+  `hybrid` counts some of the keys, so it is never negative and never above their number.
+
 ### core/sshagent, confirmation cache of unbound logins (SA-18; `-diff main`, ids of 2026-12-08)
 
 `make mutonce MUTONCE_DIRS="core/sshagent" MUTONCE_FLAGS="-diff main"`: 95.0 % (20 mutants, 19 killed). Remaining:

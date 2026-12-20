@@ -49,7 +49,7 @@ can repair. Rules are `CM-`, worst cases `W-`.
 | WebAuthn assertions (ES256, EdDSA) and the RP ID | server sign-in (02 §3.5); the RP ID also scopes every PRF output | none | – |
 | Platform key stores (TPM, keyring, Secure Enclave, StrongBox) | `KEK_dev` (07 §2) | none | – |
 | SSHSIG `ed25519-sk`, online Ed25519 file key | releases and TUF metadata (16 §2) | **none (classical only)**; from 16 §10 SLH-DSA-SHAKE-128s | TUF metadata (key type, PQ-2) |
-| SLH-DSA-SHAKE-128s, SHA3-256 in targets (16 §10, not implemented) | releases and TUF metadata | Ed25519 (SSHSIG); SHA-256 | TUF metadata |
+| SLH-DSA-SHAKE-128s, SHA3-256 in targets (16 §10, client side implemented, switch pending) | releases and TUF metadata | Ed25519 (SSHSIG); SHA-256 | TUF metadata |
 | Broker crypto (22): SSH CA, JWS verification, SCRAM-SHA-256 | access to target systems | none | broker configuration |
 | TLS | transport; not part of the security argument (00) | – | – |
 | OS CSPRNG | every seed, key, nonce and code | none | – |

@@ -6,7 +6,7 @@ cosign, offline signature of `SHA256SUMS` with a FIDO2 key, `docs/betrieb.md` "R
 (TUF 1.0) for freshness, rollback and key rotation. Implementation: `core/tuf` (verifier, strict package),
 `core/crypto/sshsig.go` (SSHSIG), `internal/update` (download and installation), `internal/tufrepo` and
 `cmd/symbolon-tuf` (repository tooling), `.github/workflows/tuf.yml` (online roles). Ceremonies: `docs/release.md`.
-§10 specifies the switch to hybrid Ed25519 + SLH-DSA signatures (not implemented yet).
+§10 specifies the switch to hybrid Ed25519 + SLH-DSA signatures (the client side is implemented, the tools not yet).
 
 Rules are numbered UP-1… .
 
@@ -265,7 +265,7 @@ check, root rotation, renewal), and that the timestamp lifetime covers three int
 
 ## 10. Hybrid signatures (post-quantum, OI-283 item 1)
 
-**Specified, not implemented.** Owner decisions of 2026-12-20 (`docs/entwurf-hybride-signaturen.md`, E1–E4). Until
+**Client side implemented (`core/crypto/slhdsa`, `core/tuf`); tools and ceremony (§10.6) not yet.** Owner decisions of 2026-12-20 (`docs/entwurf-hybride-signaturen.md`, E1–E4). Until
 the switch (§10.5), §2–§9 describe the channel as it is. From the switch, every signature of the channel is
 Ed25519 **and** SLH-DSA, and a signature counts only if both halves verify. Rules are `PQ-`.
 

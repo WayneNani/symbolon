@@ -26,7 +26,7 @@ Go implementations use the standard library (`crypto/sha256`, `crypto/hkdf`, `cr
 (A5 checks), and `golang.org/x/text/unicode/norm` for the NFC check of EN-4 only (OI-22). Any other module in `core/` needs a PR with reasons (depguard allow-list).
 
 The update channel (16) is not part of a generation and has its own set: SSHSIG with `sk-ssh-ed25519` and Ed25519
-(16 UP-4), and from its switch to hybrid signatures (16 §10, not implemented yet) additionally
+(16 UP-4), and from its switch to hybrid signatures (16 §10, client side implemented, switch pending) additionally
 **SLH-DSA-SHAKE-128s** (FIPS 205, pure, deterministic) from an adapted copy of circl's `sign/slhdsa` in
 `core/crypto` (no new module, like Argon2d), with keys derived from CTAP2 `hmac-secret` through HKDF (16 PQ-1).
 SLH-DSA is used for nothing else.

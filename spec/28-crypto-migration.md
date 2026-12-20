@@ -101,7 +101,8 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
   - the broker's SSH CA and JWS verification (22): access to target systems, replaced by the broker's operator;
   - **the update channel (W-U):** release and TUF signatures are Ed25519 only. Forged releases and forged advisories
     compromise every client that installs them. This is the only W-Q effect on vault content, and it is total.
-    After the switch of 16 §10 the channel holds (U7) as long as no `prf_out` of the current epoch leaked (16 §10.7),
+    After the switch of 16 §10 the channel holds (U7) as long as no `prf_out` of the current epoch leaked (16 §10.7;
+    an epoch change heals a leak only if the signing machine is clean from then on),
     but these do not hold: the platform channels and stores of 16 §7 (Flatpak OSTree GPG, deb/rpm, Authenticode,
     notarisation, APK, the browser-extension stores, which see secrets) and the server image (cosign). Their check is
     a comparison with the release and its `SHA256SUMS.sigs`.

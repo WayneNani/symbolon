@@ -4,6 +4,7 @@
  * without padding. The extension sends only its own direction and accepts only the app's.
  */
 import { b64, unb64, type Bytes } from './bytes';
+import { gcmOverhead } from './crypto';
 
 export class ProtocolError extends Error {
   constructor(message = 'protocol: invalid message') {
@@ -13,8 +14,8 @@ export class ProtocolError extends Error {
 }
 
 const maxSafe = Number.MAX_SAFE_INTEGER;
-const minBox = 60;
-const maxResBox = 60 + 32 * 1024;
+const minBox = gcmOverhead;
+const maxResBox = gcmOverhead + 32 * 1024;
 
 /** Error codes of the outer error message. */
 export type OuterCode = 'locked' | 'unpaired' | 'busy' | 'rate' | 'denied' | 'invalid' | 'no-app';

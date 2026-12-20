@@ -321,8 +321,8 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   the head race after committing uploads the file again under a new id (CLI `item attach`); the earlier upload,
   which no revision references, stays committed until the item is purged and counts against the quota (AT-8,
   OI-79).
-- AT-7 (server checks, honest-server properties): a chunk ciphertext has the length `2^k + 72` for `12 ≤ k ≤ 20`
-  (the padded classes of AT-2 plus the CAEAD overhead; full chunks are `2^20 + 72`), so the server learns at most
+- AT-7 (server checks, honest-server properties): a chunk ciphertext has the length `2^k + 73` for `12 ≤ k ≤ 20`
+  (the padded classes of AT-2 plus the CAEAD overhead; full chunks are `2^20 + 73`), so the server learns at most
   the padded total `(n − 1) · 1 MiB + class(last)`, never names, media types or exact lengths. Index `i > 0` needs
   index `i − 1`; one write per index; at most `MaxChunks` (4096) chunks; only the uploader adds chunks, only while
   the attachment is not committed. `CommitAttachment(n)` requires exactly the indexes `0 … n − 1`, all but the last

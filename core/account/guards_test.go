@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 )
@@ -365,11 +366,11 @@ func TestJoinKindGuards(t *testing.T) {
 	// A passkey record with another bundle but a binding tag under the PRF output.
 	pk := logs.NewID()
 	l := d.Log()
-	bind := BindTag(prf(5), l.Account(), l.GenesisHash(), pk, logs.AuthorityPasskey)
 	synced := true
-	out, err = d.addAuthorities([]logs.AuthorityRecord{{ID: pk, Kind: logs.AuthorityPasskey,
-		Bundle: logs.KeyOf(crypto.GenerateAuthorityKeys().Bundle()), Name: encryptName(d.ak, l.Account(), pk, 0, "k"),
-		Bind: &bind, CredentialID: []byte("cred2"), Synced: &synced}})
+	out, err = d.addAuthorities([]boundRecord{{AuthorityRecord: logs.AuthorityRecord{ID: pk,
+		Kind: logs.AuthorityPasskey, Bundle: logs.KeyOf(crypto.GenerateAuthorityKeys().Bundle()),
+		Name: encryptName(d.ak, l.Account(), pk, 0, "k"), CredentialID: []byte("cred2"), Synced: &synced},
+		kb: BindKey(prf(5), pk)}})
 	ok(t, err)
 	w.store(out)
 	_, _, err = UnlockWithPasskey(w.account, PasskeyUnlock{Served: w.served(), Envelopes: w.envs, Authority: pk,
@@ -500,5 +501,84 @@ func TestResolveForkAddEnvelope(t *testing.T) {
 	ok(t, err)
 	if _, _, err := l.OpenAK(x.keys, out.Account[0].Hash(), nil, out.Envelopes[0].Bytes); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestBindCoversPosition (02 §3.4, AB-2): the binding tag names the position its add-authority entry extends,
+// {seq − 1, prev}. A record whose tag was made for another position (another prev at the same seq, or another seq)
+// is refused before any envelope is opened; with the tag for its own position it is accepted.
+func TestBindCoversPosition(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		at   func(logs.LogRef) logs.LogRef
+		want error
+	}{
+		{"own position", func(r logs.LogRef) logs.LogRef { return r }, nil},
+		{"other prev", func(r logs.LogRef) logs.LogRef { r.Hash[0] ^= 1; return r }, logs.ErrBinding},
+		{"other seq", func(r logs.LogRef) logs.LogRef { r.Seq++; return r }, logs.ErrBinding},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, d := newWorld(t)
+			secret, id := prf(9), logs.NewID()
+			keys := must(crypto.DeriveAuthorityKeys(secret, id[:]))
+			l := d.Log()
+			b := newBuilder(l, d.opts.now())
+			bind := BindTag(BindKey(secret, id), l.Account(), l.GenesisHash(), id, logs.AuthorityPasskey, tc.at(b.at()))
+			synced := true
+			rec := logs.AuthorityRecord{ID: id, Kind: logs.AuthorityPasskey, Bundle: logs.KeyOf(keys.Bundle()),
+				Name: encryptName(d.ak, l.Account(), id, 0, "k"), Bind: &bind, CredentialID: []byte("c"), Synced: &synced}
+			e := b.add(logs.TypeAddAuthority, logs.AddAuthorityBody{Authority: rec}, d.keys)
+			ok(t, d.commit(b.out))
+			env := sealAK(l.Account(), d.keys, keys.Bundle(), e.Hash(), nil, logs.AKPayload{AK: d.ak})
+			w.store(&Output{Account: b.out, Envelopes: []Envelope{env}})
+			_, _, err := UnlockWithPasskey(w.account, PasskeyUnlock{Served: w.served(), Envelopes: w.envs, Authority: id,
+				PRF: secret}, opts("p"))
+			if tc.want == nil {
+				ok(t, err)
+				return
+			}
+			bare(t, err, tc.want)
+		})
+	}
+}
+
+// TestBindKeysWiped: addRecords wipes every K_bind once it has computed the tag (02 §3.4: K_bind is not kept; a
+// writer that loses the append race runs the operation again).
+func TestBindKeysWiped(t *testing.T) {
+	_, d := newWorld(t)
+	recs := d.recoveryRecords(NewRecoverySet())
+	_, err := d.addAuthorities(recs)
+	ok(t, err)
+	for _, r := range recs {
+		if !bytes.Equal(r.kb, make([]byte, len(r.kb))) || len(r.kb) != crypto.KeySize {
+			t.Fatal("K_bind not wiped")
+		}
+	}
+}
+
+// TestRecoverySetBindPositions: the eight records of a recovery set are added by eight entries in a row; each tag
+// names the position its own entry extends, so the logged AddedAt of every record is that entry's {seq − 1, prev},
+// all different. (Recovery with codes of every index is covered by the recovery tests.)
+func TestRecoverySetBindPositions(t *testing.T) {
+	_, d := newWorld(t)
+	_, out, err := d.AddRecoveryCodes()
+	ok(t, err)
+	l := d.Log()
+	seen := map[logs.LogRef]bool{}
+	for _, e := range out.Account {
+		var body logs.AddAuthorityBody
+		ok(t, cbor.Unmarshal(e.Body, &body))
+		a, found := l.Authority(body.Authority.ID)
+		if !found {
+			t.Fatal("record not in the log")
+		}
+		want := logs.LogRef{Seq: e.Seq - 1, Hash: *e.Prev}
+		if a.AddedAt != want || seen[want] {
+			t.Fatalf("AddedAt %v, want %v", a.AddedAt, want)
+		}
+		seen[want] = true
+	}
+	if len(seen) != RecoverySetSize {
+		t.Fatalf("%d positions", len(seen))
 	}
 }

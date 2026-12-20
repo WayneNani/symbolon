@@ -14,24 +14,34 @@ const (
 )
 
 type bundleExtra struct {
+	G     uint64 `cbor:"g"`
 	SigEd []byte `cbor:"sig_ed"`
 	SigML []byte `cbor:"sig_ml"`
 	KEM   []byte `cbor:"kem"`
 	X     []byte `cbor:"x"`
 }
 
+// bundleNoGen is a bundle without the generation field (01 §7 before generations).
+type bundleNoGen struct {
+	SigEd []byte `cbor:"sig_ed"`
+	SigML []byte `cbor:"sig_ml"`
+	KEM   []byte `cbor:"kem"`
+}
+
 func TestParseBundle(t *testing.T) {
 	a, b, _, _ := fixtures(t)
 	good := a.Bundle()
 	ed, ml, kem := good.Ed25519PublicKey(), good.MLDSAPublicKey(), good.KEMPublicKey()
-	enc := func(ed, ml, kem []byte) []byte { return mustCBOR(t, bundleWire{SigEd: ed, SigML: ml, KEM: kem}) }
+	enc := func(ed, ml, kem []byte) []byte {
+		return mustCBOR(t, bundleWire{G: Generation, SigEd: ed, SigML: ml, KEM: kem})
+	}
 	lowX := bytes.Clone(kem)
 	copy(lowX[KEMPublicKeySize-x25519Size:], make([]byte, x25519Size))
 	badML := bytes.Clone(kem)
 	for i := range 8 {
 		badML[i] = 0xff
 	}
-	nonCanonicalCBOR := append([]byte{0xb9, 0x00, 0x03}, good.Bytes()[1:]...) // map length as uint16
+	nonCanonicalCBOR := append([]byte{0xb9, 0x00, 0x04}, good.Bytes()[1:]...) // map length as uint16
 	tests := []struct {
 		name string
 		in   []byte
@@ -43,7 +53,11 @@ func TestParseBundle(t *testing.T) {
 		{"empty", nil, ErrPublicKey},
 		{"truncated", good.Bytes()[:100], ErrPublicKey},
 		{"non-canonical cbor", nonCanonicalCBOR, ErrPublicKey},
-		{"unknown field", mustCBOR(t, bundleExtra{SigEd: ed, SigML: ml, KEM: kem, X: []byte{1}}), ErrPublicKey},
+		{"unknown field", mustCBOR(t, bundleExtra{G: 1, SigEd: ed, SigML: ml, KEM: kem, X: []byte{1}}), ErrPublicKey},
+		{"generation missing", mustCBOR(t, bundleNoGen{SigEd: ed, SigML: ml, KEM: kem}), ErrPublicKey},
+		{"generation 0", mustCBOR(t, bundleWire{G: 0, SigEd: ed, SigML: ml, KEM: kem}), ErrGeneration},
+		{"generation 2", mustCBOR(t, bundleWire{G: 2, SigEd: ed, SigML: ml, KEM: kem}), ErrGeneration},
+		{"generation 2 with broken keys", mustCBOR(t, bundleWire{G: 2, SigEd: ed[:1]}), ErrGeneration},
 		{"ed missing", enc(nil, ml, kem), ErrPublicKey},
 		{"ed short", enc(ed[:31], ml, kem), ErrPublicKey},
 		{"ed identity", enc(unhex(t, edIdentity), ml, kem), ErrPublicKey},

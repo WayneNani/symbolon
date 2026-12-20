@@ -37,6 +37,15 @@ item revision ── CAEAD("item") under IK;  attachment key K_att ── Wrap("
 
 Identifiers are never derived from secret keys.
 
+- ID-1 (permanent account identity): `account` and the genesis entry of the account log never change for the life of
+  the account, and with them `AccountRef` and the account fingerprint (01 §11). No rotation, recovery, fork
+  resolution or change of generation (28) of this account creates a new genesis or a new `AccountRef`; later identity
+  epochs, also of a later generation, are reached through the log from that genesis. (Where 28 recommends a new
+  account, W-HP, that is another account.) Peers keep their confirmation (G4) across all of
+  these; a changed `AccountRef` is always another account. The genesis kid stays the name of the account even if its
+  hash (generation 1) is later weakened (28 W-H): the name is then authenticated by the confirmed log, not by the hash
+  alone.
+
 ## 3. Authorities
 
 ```
@@ -106,12 +115,21 @@ seed      = HKDF(ikm = prf_out, salt = authority_id, info = LABEL("authority-see
 
 A client that has no state (new device after loss) learns the account log from the server. The server could build a
 fake account whose log copies a genuine passkey or recovery bundle (public) and encrypt a server-chosen AK to it.
-The binding tag proves that whoever knows the authority secret created the record **for this account and genesis**:
+The binding tag proves that whoever knows the authority secret created the record **for this account, this genesis
+and this history**:
 
 ```
 K_bind = HKDF(ikm = secret, salt = authority_id, info = LABEL("authority-bind"), L = 32)    # secret: prf_out or code b
-bind   = MAC(K_bind, "authority-bind", { account, genesis: genesis_entry_hash, authority: authority_id, kind })
+bind   = MAC(K_bind, "authority-bind", { account, genesis: genesis_entry_hash, authority: authority_id, kind,
+                                         at: LogRef })
 ```
+
+`at` is the `LogRef` of the entry that the entry carrying the record extends: `{seq: seq − 1, hash: prev}` of that
+`add-authority` (03 §4). Because `prev` chains back to genesis by hash, `bind` authenticates the whole history up to
+the record's addition with a MAC under the authority secret, without relying on any signature (28 W-S). It
+authenticates the history **the writer had accepted** when it wrote the record, nothing more. A writer computes
+`bind` only over a head it has validated; one that loses an append race redoes the operation as RB-3 (05) says: for a
+passkey that is a new assertion, for an emergency authority new shares (their ctx names the entry).
 
 `genesis_entry_hash` is the `entry_hash` (03 §1) of the account-log genesis entry, not only the genesis kid: every
 authority that was ever active held AK0 and therefore the identity-0 key, so a removed authority could fabricate a new
@@ -119,12 +137,15 @@ genesis with the genuine kid (formal finding F2, `spec/formal/README.md`). The g
 passkey or recovery record is added, so the hash is always available when the tag is created.
 
 - AB-1: `bind` is REQUIRED in records of kind passkey, recovery and emergency and absent for devices.
-- AB-2: a client that derives an authority from a secret MUST recompute `bind` over the account id and the genesis
-  entry hash of the presented log and stop on mismatch (`logs.ErrBinding`) before opening any envelope. Clients
+- AB-2: a client that derives an authority from a secret MUST recompute `bind` over the account id, the genesis
+  entry hash and the `at` of the entry that added the record (from the presented log) and stop on mismatch
+  (`logs.ErrBinding`) before opening any envelope. Clients
   (including fresh ones) also enforce AL-2 (an authority kid never equals an identity kid).
-- AB-3: the server cannot produce a valid `bind` for a different account or a different genesis entry without the
-  secret. A fresh client is still exposed to histories that extend the genuine genesis: a consistent old state, or a
-  fork signed by an authority that was active at the fork point and was removed later (e.g. a stolen device). Head
+- AB-3: the server cannot produce a valid `bind` for a different account, a different genesis entry or a different
+  history up to the record without the secret. A fresh client is still exposed to what comes after the record: a
+  consistent old state, or a fork after `at` signed by an authority that was active at the fork point and was removed
+  later (e.g. a stolen device). Records written at account creation (the first recovery-code set) have an early `at`
+  and authenticate little of a long history. Head
   confirmation (05 §3.1) closes this; full-loss recovery without any other device (CF-5) keeps it as a residual limit.
 
 ### 3.5 Passkeys without PRF (login-only credentials)

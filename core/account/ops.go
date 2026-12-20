@@ -167,13 +167,12 @@ func (d *Device) AddPasskey(prf crypto.Secret, authority logs.ID, credentialID [
 		return nil, err
 	}
 	l := d.log
-	bind := BindTag(prf, l.Account(), l.GenesisHash(), authority, logs.AuthorityPasskey)
-	rec := logs.AuthorityRecord{
+	rec := boundRecord{AuthorityRecord: logs.AuthorityRecord{
 		ID: authority, Kind: logs.AuthorityPasskey, Bundle: logs.KeyOf(pk.Bundle()),
-		Name: encryptName(d.ak, l.Account(), authority, l.Epoch().Epoch, name), Bind: &bind,
+		Name:         encryptName(d.ak, l.Account(), authority, l.Epoch().Epoch, name),
 		CredentialID: credentialID, Synced: &synced,
-	}
-	return d.addAuthorities([]logs.AuthorityRecord{rec})
+	}, kb: BindKey(prf, authority)}
+	return d.addAuthorities([]boundRecord{rec})
 }
 
 // AddCredential records a login-only passkey without PRF (02 §3.5, AL-8).
@@ -344,32 +343,38 @@ func (d *Device) ReplaceRecoveryCodesWith(s *RecoverySet, personal *logs.VaultLo
 }
 
 // newRecoverySet derives a fresh set of RecoverySetSize recovery authorities and returns the code texts.
-func (d *Device) newRecoverySet() ([]string, []logs.AuthorityRecord) {
+func (d *Device) newRecoverySet() ([]string, []boundRecord) {
 	s := NewRecoverySet()
 	return s.Codes(), d.recoveryRecords(s)
 }
 
-// recoveryRecords derives the recovery authorities of a set (RC-K1) with binding tags and names under the current
-// AK.
-func (d *Device) recoveryRecords(s *RecoverySet) []logs.AuthorityRecord {
+// recoveryRecords derives the recovery authorities of a set (RC-K1) with their binding keys and names under the
+// current AK.
+func (d *Device) recoveryRecords(s *RecoverySet) []boundRecord {
 	l := d.log
-	recs := make([]logs.AuthorityRecord, 0, RecoverySetSize)
+	recs := make([]boundRecord, 0, RecoverySetSize)
 	for i, code := range s.codes {
 		id := s.ids[i]
 		keys := must(crypto.DeriveAuthorityKeys(code, id[:]))
-		bind := BindTag(code, l.Account(), l.GenesisHash(), id, logs.AuthorityRecovery)
 		idx := uint64(i)
-		recs = append(recs, logs.AuthorityRecord{
+		recs = append(recs, boundRecord{AuthorityRecord: logs.AuthorityRecord{
 			ID: id, Kind: logs.AuthorityRecovery, Bundle: logs.KeyOf(keys.Bundle()),
-			Name: encryptName(d.ak, l.Account(), id, l.Epoch().Epoch, "recovery code"), Bind: &bind, Set: &s.set,
-			Index: &idx,
-		})
+			Name: encryptName(d.ak, l.Account(), id, l.Epoch().Epoch, "recovery code"), Set: &s.set, Index: &idx,
+		}, kb: BindKey(code, id)})
 	}
 	return recs
 }
 
+// boundRecord is an authority record of a kind that carries a binding tag (passkey, recovery, emergency; AB-1)
+// together with its K_bind. The tag names the position the record's entry extends (02 §3.4), so addRecords computes
+// it when it places the entry on the validated head and wipes K_bind at once.
+type boundRecord struct {
+	logs.AuthorityRecord
+	kb crypto.Secret
+}
+
 // addAuthorities appends add-authority entries signed by the device and seals an AK envelope to each new authority.
-func (d *Device) addAuthorities(recs []logs.AuthorityRecord) (*Output, error) {
+func (d *Device) addAuthorities(recs []boundRecord) (*Output, error) {
 	b := newBuilder(d.log, d.opts.now())
 	envs := d.addRecords(b, recs)
 	if err := d.commit(b.out); err != nil {
@@ -378,11 +383,16 @@ func (d *Device) addAuthorities(recs []logs.AuthorityRecord) (*Output, error) {
 	return &Output{Account: b.out, Envelopes: envs}, nil
 }
 
-// addRecords adds an add-authority entry signed by the device to the builder for each record and returns the AK
-// envelopes of the current AK to the new authorities (AL-3).
-func (d *Device) addRecords(b *builder, recs []logs.AuthorityRecord) []Envelope {
+// addRecords adds an add-authority entry signed by the device to the builder for each record, with the binding tag
+// for the position the entry extends (AB-1, 02 §3.4), and returns the AK envelopes of the current AK to the new
+// authorities (AL-3). K_bind of each record is wiped afterwards.
+func (d *Device) addRecords(b *builder, recs []boundRecord) []Envelope {
 	var envs []Envelope
-	for _, r := range recs {
+	for _, br := range recs {
+		r := br.AuthorityRecord
+		bind := BindTag(br.kb, d.log.Account(), d.log.GenesisHash(), r.ID, r.Kind, b.at())
+		br.kb.Wipe()
+		r.Bind = &bind
 		e := b.add(logs.TypeAddAuthority, logs.AddAuthorityBody{Authority: r}, d.keys)
 		envs = append(envs, sealAK(d.log.Account(), d.keys, r.Bundle.B, e.Hash(), nil, logs.AKPayload{AK: d.ak}))
 	}

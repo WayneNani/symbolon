@@ -26,6 +26,12 @@ func TestEnvelope(t *testing.T) {
 	forwarded.Recipient, forwarded.EncryptTo = c.Kid(), c.Bundle()
 	unsigned := honest
 	unsigned.Signer = nil
+	explicit := honest
+	explicit.Generation, explicit.InfoGeneration = crypto.Generation, crypto.Generation
+	otherGen := honest
+	otherGen.Generation = 2
+	otherInfo := honest
+	otherInfo.InfoGeneration = 2
 	tests := []struct {
 		name      string
 		f         Fields
@@ -35,6 +41,9 @@ func TestEnvelope(t *testing.T) {
 		{"honest equals SCSeal", honest, b, nil},
 		{"forwarded", forwarded, c, crypto.ErrSignature},
 		{"unsigned (no sig field)", unsigned, b, crypto.ErrMalformed},
+		{"explicit generation 1", explicit, b, nil},
+		{"envelope of generation 2", otherGen, b, crypto.ErrGeneration},
+		{"hpke info of generation 2", otherInfo, b, crypto.ErrAuth},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

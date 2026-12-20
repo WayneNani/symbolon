@@ -40,9 +40,9 @@ describe('helpers', () => {
 describe('caeadGcmOpen', () => {
   it('rejects ciphertexts outside the size bounds before decrypting', async () => {
     const key = new Uint8Array(32);
-    await expect(caeadGcmOpen(subtle, key, 'share', new Uint8Array(), new Uint8Array(59))).rejects.toMatchObject({ failure: 'integrity' });
-    await expect(caeadGcmOpen(subtle, key, 'share', new Uint8Array(), new Uint8Array(maxContent + 61)))
-      .rejects.toMatchObject({ failure: 'integrity' });
     await expect(caeadGcmOpen(subtle, key, 'share', new Uint8Array(), new Uint8Array(60))).rejects.toMatchObject({ failure: 'integrity' });
+    await expect(caeadGcmOpen(subtle, key, 'share', new Uint8Array(), new Uint8Array(maxContent + 62)))
+      .rejects.toMatchObject({ failure: 'integrity' });
+    await expect(caeadGcmOpen(subtle, key, 'share', new Uint8Array(), new Uint8Array(61))).rejects.toMatchObject({ failure: 'integrity' });
   });
 });

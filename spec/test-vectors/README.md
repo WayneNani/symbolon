@@ -10,21 +10,21 @@ implementation of them would need the file first.
 
 | File | Covers | Negative cases (one rule each) | Phase |
 |---|---|---|---|
-| `caead.json` | CAEAD seal/open (01 §3) | wrong key with same tag, wrong label, modified AD, modified commitment, truncated input (CA-1) | 0 |
-| `caead-gcm.json` | CAEAD-GCM (01 §4), shared by Go and the page | as `caead.json` | 2 |
-| `wrap.json` | Wrap for every label of 02 §11 | wrong AD field per schema, wrong epoch, label confusion | 0 |
-| `sign.json` | Hybrid Sign/Verify with labels (01 §6) | label confusion, Ed25519 part invalid, ML-DSA part invalid, non-canonical S | 0 |
+| `caead.json` | CAEAD seal/open (01 §3), output `g ‖ n ‖ C ‖ ct` with generation byte `g` = 1 (01 §1.1) | wrong key with same tag, wrong label, modified AD, modified commitment, truncated input (CA-1), unknown generation byte (CA-2) | 0 |
+| `caead-gcm.json` | CAEAD-GCM (01 §4), shared by Go and the page | as `caead.json`, including the unknown generation byte | 2 |
+| `wrap.json` | Wrap for every label of 02 §11 | wrong AD field per schema, wrong epoch, label confusion, unknown generation byte | 0 |
+| `sign.json` | Hybrid Sign/Verify with labels (01 §6), container `{g, ed, ml}` | label confusion, Ed25519 part invalid, ML-DSA part invalid, non-canonical S, unknown or missing generation field | 0 |
 | `session-sig.json` | Session signatures (01 §6.1, 05 §17) | label confusion, modified message, wrong key, modified, non-canonical S or truncated signature, small-order key | 1 |
-| `kid.json` | Bundle encoding, kid and bundle validation (01 §7) | small-order Ed25519 key, non-canonical encoding, truncated keys, invalid ML-KEM key, low-order X25519 key | 0 |
+| `kid.json` | Bundle encoding `{g, sig_ed, sig_ml, kem}`, kid and bundle validation (01 §7) | small-order Ed25519 key, non-canonical encoding, truncated keys, invalid ML-KEM key, low-order X25519 key, unknown or missing generation field | 0 |
 | `authority-seed.json` | A9 seed derivation and resulting bundles (01 §7) | – | 0 |
 | `hpke.json` | HPKE suite (01 §8): X-Wing key from the A9 seed, sealed under fixed test randomness and checked by opening (`core/crypto` TestVectorsHPKE) | wrong info, wrong aad, modified or truncated enc (ML-KEM and X25519 part), modified or truncated ct, other recipient | 0 |
-| `sc.json` | Signcryption (01 §9) | wrong sender, wrong recipient, forwarded envelope, ctx mismatch, missing signature | 0 |
+| `sc.json` | Signcryption (01 §9), envelope with field `g` and `g` in the HPKE info | wrong sender, wrong recipient, forwarded envelope, ctx mismatch, missing signature, unknown envelope generation, HPKE info of another generation | 0 |
 | `mac.json` | MAC helper (01 §2) | label confusion | 0 |
 | `code.json` | Recovery and pairing codes (01 §10) | typos, wrong checksum, `U`, wrong length, normalisation cases | 0 |
 | `safety-number.json` | Safety numbers (01 §11) | order independence (positive) | 0 |
 | `fingerprint.json` | Fingerprints (01 §11) | – | 0 |
 | `cbor.json` | Deterministic CBOR (01 §12) of a fixed schema with every type and length boundary of the signed structures (`core/cbor` TestVectorsCBOR) | non-shortest integer, length and map header; keys out of order; indefinite lengths; tag; duplicate key; float; trailing byte; non-text and unknown keys; `null` for an absent key; invalid UTF-8; non-NFC text (EN-1…EN-4) | 0 |
-| `prf.json` | PRF input and `hmac-secret` salt (02 §3.2, PK-2), derived seed and kid, authority binding (02 §3.4); input, salt, `K_unlock` and wrap of the desktop's security-key unlock (07 KS-9) | wrong account in `bind`, wrong genesis in `bind`, unlock wrap under another credential | 2 |
+| `prf.json` | PRF input and `hmac-secret` salt (02 §3.2, PK-2), derived seed and kid, authority binding (02 §3.4) with `K_bind` and the position `at`; input, salt, `K_unlock` and wrap of the desktop's security-key unlock (07 KS-9) | wrong account in `bind`, wrong genesis in `bind`, other history at the same position in `bind`, unlock wrap under another credential | 2 |
 | `ctap.json` | CTAP2 PIN/UV auth protocols 1 and 2 (05 SK-8, CTAP 2.1 §6.5.6, §6.5.7): shared secret from fixed P-256 keys, encrypt, decrypt, authenticate, `pinHashEnc`, the `hmac-secret` round trip | modified ciphertext tag, tag of the other protocol, truncated tag, peer point off the curve, ciphertext not a multiple of the block size | 2 |
 | `pairing.json` | *Planned.* Pairing derivations and MACs (05 §3), confirmation (05 §3.1). Covered meanwhile by `core/account` TestPairing, TestPairedEntryChecks, TestConfirmation and `core/sync` TestPairing (Go only) | each MAC field changed | 1 |
 | `log-account.json` | *Planned.* Account-log replay (03 §4). Covered meanwhile by `core/logs` TestAccountHonest, TestAccountRules, TestAccountGenesisRules, TestRule_AL2_*, TestRule_AL7_SetMinVersion and the model tests (model_test.go) | each AL rule and each LV rule violated once | 1 |
@@ -51,5 +51,6 @@ Format:
 ```
 
 Files MAY carry a top-level `"notes"` string. Negative vectors SHOULD carry `"rule"` with the identifier of the violated
-rule (vectors generated before draft 1 name the rule in `"name"`). Byte strings are lowercase hex; CBOR values
+rule (vectors generated before draft 1 name the rule in `"name"`). The error class `generation` is
+`crypto.ErrGeneration` (01 GN-5); the pages and the extension treat it like `auth`. Byte strings are lowercase hex; CBOR values
 are given as hex of their canonical encoding.

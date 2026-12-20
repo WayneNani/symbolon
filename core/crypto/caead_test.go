@@ -108,13 +108,18 @@ func TestCAEADOpenRejects(t *testing.T) {
 		{"wrap namespace", key, "wrap/item", ad, sealed, ErrLabel},
 		{"modified ad", key, "authority-name", adEpoch, sealed, ErrAuth},
 		{"missing ad", key, "authority-name", nil, sealed, ErrAuth},
-		{"modified nonce", key, "authority-name", ad, flip(sealed, 0), ErrAuth},
-		{"modified commitment", key, "authority-name", ad, flip(sealed, NonceSize), ErrAuth},
-		{"modified ciphertext", key, "authority-name", ad, flip(sealed, NonceSize+CommitmentSize), ErrAuth},
+		{"generation 0", key, "authority-name", ad, flip(sealed, 0), ErrGeneration},
+		{"generation 2", key, "authority-name", ad, withByte(sealed, 0, 2), ErrGeneration},
+		{"generation 0xff", key, "authority-name", ad, withByte(sealed, 0, 0xff), ErrGeneration},
+		{"modified nonce", key, "authority-name", ad, flip(sealed, GenerationSize), ErrAuth},
+		{"modified commitment", key, "authority-name", ad, flip(sealed, GenerationSize+NonceSize), ErrAuth},
+		{"modified ciphertext", key, "authority-name", ad, flip(sealed, GenerationSize+NonceSize+CommitmentSize),
+			ErrAuth},
 		{"modified tag", key, "authority-name", ad, flip(sealed, -1), ErrAuth},
 		{"truncated by one", key, "authority-name", ad, sealed[:len(sealed)-1], ErrAuth},
 		{"appended byte", key, "authority-name", ad, append(bytes.Clone(sealed), 0), ErrAuth},
 		{"truncated below overhead", key, "authority-name", ad, sealed[:Overhead-1], ErrAuth},
+		{"overhead without generation byte", key, "authority-name", ad, sealed[GenerationSize:Overhead], ErrAuth},
 		{"empty", key, "authority-name", ad, nil, ErrAuth},
 		{"too large", key, "authority-name", ad, make([]byte, MaxCAEADPlaintext+Overhead+1), ErrAuth},
 	}
@@ -144,7 +149,8 @@ func TestCAEADCommitsToKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Commitment of k1, AEAD part of k2.
-	mixed := append(bytes.Clone(s1[:NonceSize+CommitmentSize]), s2[NonceSize+CommitmentSize:]...)
+	head := GenerationSize + NonceSize + CommitmentSize
+	mixed := append(bytes.Clone(s1[:head]), s2[head:]...)
 	for _, k := range [][]byte{k1, k2} {
 		_, err := CAEADOpen(k, "authority-name", nil, mixed)
 		wantErr(t, err, ErrAuth)
@@ -165,8 +171,14 @@ func TestCAEADSealNonceDeterministic(t *testing.T) {
 	if !bytes.Equal(a, b) {
 		t.Fatal("not deterministic")
 	}
-	if !bytes.Equal(a[:NonceSize], nonce) {
-		t.Fatal("nonce not at the front")
+	if a[0] != Generation {
+		t.Fatal("generation byte not at the front")
+	}
+	if !bytes.Equal(a[GenerationSize:GenerationSize+NonceSize], nonce) {
+		t.Fatal("nonce not after the generation byte")
+	}
+	if len(a) != Overhead+len("pt") || Overhead != 73 {
+		t.Fatalf("length %d, overhead %d", len(a), Overhead)
 	}
 }
 

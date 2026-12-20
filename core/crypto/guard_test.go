@@ -58,7 +58,7 @@ func TestParseSignatureDecodeErrorWins(t *testing.T) {
 	if _, err := ParseSignature(sig.Bytes()); err != nil {
 		t.Fatal("valid container", err)
 	}
-	extra := mustCBOR(t, map[string]any{"ed": sig.ed, "ml": sig.ml, "x": 0})
+	extra := mustCBOR(t, map[string]any{"g": 1, "ed": sig.ed, "ml": sig.ml, "x": 0})
 	_, err = ParseSignature(extra)
 	wantErr(t, err, ErrSignature)
 	// Non-canonical: "ml" before "ed" (canonical order is by encoded key, both have length 2, so "ed" < "ml").
@@ -74,9 +74,10 @@ func TestParseSignatureDecodeErrorWins(t *testing.T) {
 // nonCanonicalSigMap returns the two map entries of a signature container in reverse key order.
 func nonCanonicalSigMap(t *testing.T, sig *Signature) []byte {
 	t.Helper()
+	g := mustCBOR(t, map[string]any{"g": sig.g})[1:]
 	ed := mustCBOR(t, map[string]any{"ed": sig.ed})[1:]
 	ml := mustCBOR(t, map[string]any{"ml": sig.ml})[1:]
-	return append(ml, ed...)
+	return append(append(g, ml...), ed...)
 }
 
 // TestCAEADOpenRejectsAuthenticOversized builds an authentic CAEAD ciphertext of MaxCAEADPlaintext+1 plaintext
@@ -88,11 +89,13 @@ func TestCAEADOpenRejectsAuthenticOversized(t *testing.T) {
 	adHash := Hash(nil)
 	commit, ke := caeadDerive(key, nonce, "item", adHash[:])
 	out := make([]byte, 0, Overhead+len(pt))
+	out = append(out, Generation)
 	out = append(out, nonce...)
 	out = append(out, commit...)
 	sealed := xSeal(ke, nonce, adHash[:], pt, out)
 	// Sanity: the same construction one byte shorter opens.
-	short := xSeal(ke, nonce, adHash[:], pt[:MaxCAEADPlaintext], append(append([]byte{}, nonce...), commit...))
+	short := xSeal(ke, nonce, adHash[:], pt[:MaxCAEADPlaintext], append(append([]byte{Generation}, nonce...),
+		commit...))
 	if got, err := CAEADOpen(key, "item", nil, short); err != nil || len(got) != MaxCAEADPlaintext {
 		t.Fatal("authentic ciphertext of MaxCAEADPlaintext", err)
 	}
@@ -128,7 +131,7 @@ func TestSCSealNilPayloadIsByteString(t *testing.T) {
 		t.Fatal(err)
 	}
 	sk, rk := s.Kid(), r.Kid()
-	raw, err := hpkeOpen(r.kem, e.Enc, scHPKEInfo(ctx, sk[:], rk[:]), scHPKEAAD(ctx), e.Ct)
+	raw, err := hpkeOpen(r.kem, e.Enc, scHPKEInfo(Generation, ctx, sk[:], rk[:]), scHPKEAAD(ctx), e.Ct)
 	if err != nil {
 		t.Fatal(err)
 	}

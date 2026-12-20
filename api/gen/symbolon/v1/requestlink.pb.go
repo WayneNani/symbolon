@@ -93,13 +93,13 @@ type CreateRequestLinkRequest struct {
 	Id    []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Deterministic CBOR of the terms (spec/18 §4).
 	Terms []byte `protobuf:"bytes,2,opt,name=terms,proto3" json:"terms,omitempty"`
-	// CAEAD-GCM ciphertext of the form: 60 bytes of overhead plus at most 4 KiB.
+	// CAEAD-GCM ciphertext of the form: 61 bytes of overhead plus at most 4 KiB.
 	Blob []byte `protobuf:"bytes,3,opt,name=blob,proto3" json:"blob,omitempty"`
 	// V = H(LABEL("request-access") ‖ A).
 	Verifier []byte `protobuf:"bytes,4,opt,name=verifier,proto3" json:"verifier,omitempty"`
 	// The requester's wrapped state (spec/18 §5), opaque to the server.
 	State []byte `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
-	// Sealed address E of a request with email (spec/18 §10 MC-4, 316 bytes); empty for a request without email.
+	// Sealed address E of a request with email (spec/18 §10 MC-4, 317 bytes); empty for a request without email.
 	Mail          []byte `protobuf:"bytes,6,opt,name=mail,proto3" json:"mail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1114,12 +1114,12 @@ const file_symbolon_v1_requestlink_proto_rawDesc = "" +
 	"\x05terms\x18\x02 \x01(\fB\n" +
 	"\xbaH\az\x05\x10\x01\x18\x80\x02R\x05terms\x12\x1e\n" +
 	"\x04blob\x18\x03 \x01(\fB\n" +
-	"\xbaH\az\x05\x10<\x18\xbc R\x04blob\x12#\n" +
+	"\xbaH\az\x05\x10=\x18\xbd R\x04blob\x12#\n" +
 	"\bverifier\x18\x04 \x01(\fB\a\xbaH\x04z\x02h R\bverifier\x12 \n" +
 	"\x05state\x18\x05 \x01(\fB\n" +
 	"\xbaH\az\x05\x10\x01\x18\x80@R\x05state\x12v\n" +
 	"\x04mail\x18\x06 \x01(\fBb\xbaH_\xba\x01\\\n" +
-	"\x18create_request_link.mail\x12\x1amust be empty or 316 bytes\x1a$size(this) == 0 || size(this) == 316R\x04mail\"\x1b\n" +
+	"\x18create_request_link.mail\x12\x1amust be empty or 317 bytes\x1a$size(this) == 0 || size(this) == 317R\x04mail\"\x1b\n" +
 	"\x19CreateRequestLinkResponse\"\xbf\x01\n" +
 	"\x17ListRequestLinksRequest\x12{\n" +
 	"\bafter_id\x18\x01 \x01(\fB`\xbaH]\xba\x01Z\n" +

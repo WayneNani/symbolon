@@ -12,7 +12,7 @@ import (
 
 // newRequest returns a request with a random id, sealed form and verifier hash (the store does not interpret them).
 func newRequest(max int, access []byte) store.NewRequestLink {
-	return store.NewRequestLink{ID: rid(), Terms: []byte("terms"), Blob: rnd(60), Verifier: access, State: rnd(100),
+	return store.NewRequestLink{ID: rid(), Terms: []byte("terms"), Blob: rnd(61), Verifier: access, State: rnd(100),
 		Expires: time.Now().Add(24 * time.Hour), MaxSubmissions: max}
 }
 

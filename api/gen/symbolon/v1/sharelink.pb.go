@@ -93,11 +93,11 @@ type CreateShareLinkRequest struct {
 	Id    []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Deterministic CBOR of the meta (spec/08 §4).
 	Meta []byte `protobuf:"bytes,2,opt,name=meta,proto3" json:"meta,omitempty"`
-	// CAEAD-GCM ciphertext: 60 bytes of overhead plus at most 64 KiB of content.
+	// CAEAD-GCM ciphertext: 61 bytes of overhead plus at most 64 KiB of content.
 	Blob []byte `protobuf:"bytes,3,opt,name=blob,proto3" json:"blob,omitempty"`
 	// V = H(LABEL("share-access") ‖ A).
 	Verifier []byte `protobuf:"bytes,4,opt,name=verifier,proto3" json:"verifier,omitempty"`
-	// Sealed address E of a share with email (spec/18 §10 MC-4, 316 bytes); empty for a share without email.
+	// Sealed address E of a share with email (spec/18 §10 MC-4, 317 bytes); empty for a share without email.
 	Mail          []byte `protobuf:"bytes,5,opt,name=mail,proto3" json:"mail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -728,10 +728,10 @@ const file_symbolon_v1_sharelink_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x02id\x12\x1e\n" +
 	"\x04meta\x18\x02 \x01(\fB\n" +
 	"\xbaH\az\x05\x10\x01\x18\x80\x02R\x04meta\x12\x1f\n" +
-	"\x04blob\x18\x03 \x01(\fB\v\xbaH\bz\x06\x10<\x18\xbc\x80\x04R\x04blob\x12#\n" +
+	"\x04blob\x18\x03 \x01(\fB\v\xbaH\bz\x06\x10=\x18\xbd\x80\x04R\x04blob\x12#\n" +
 	"\bverifier\x18\x04 \x01(\fB\a\xbaH\x04z\x02h R\bverifier\x12t\n" +
 	"\x04mail\x18\x05 \x01(\fB`\xbaH]\xba\x01Z\n" +
-	"\x16create_share_link.mail\x12\x1amust be empty or 316 bytes\x1a$size(this) == 0 || size(this) == 316R\x04mail\"\x19\n" +
+	"\x16create_share_link.mail\x12\x1amust be empty or 317 bytes\x1a$size(this) == 0 || size(this) == 317R\x04mail\"\x19\n" +
 	"\x17CreateShareLinkResponse\"\xbb\x01\n" +
 	"\x15ListShareLinksRequest\x12y\n" +
 	"\bafter_id\x18\x01 \x01(\fB^\xbaH[\xba\x01X\n" +

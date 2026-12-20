@@ -37,8 +37,9 @@ type scPlain struct {
 	Sig     sigWire `cbor:"sig"`
 }
 
-// envelopeWire is the signcrypted envelope: {sender, recipient, ctx, enc, ct}.
+// envelopeWire is the signcrypted envelope: {g, sender, recipient, ctx, enc, ct}.
 type envelopeWire struct {
+	G         uint64 `cbor:"g"`
 	Sender    []byte `cbor:"sender"`
 	Recipient []byte `cbor:"recipient"`
 	Ctx       []byte `cbor:"ctx"`
@@ -49,7 +50,8 @@ type envelopeWire struct {
 // SCSeal signcrypts payload from sender to recipient (A8). ctx is the canonical CBOR encoding of the context map
 // (for example {op: "ak", account, entry}, spec 02 §10) and must not be empty; it is carried in clear, bound into the signature, the HPKE
 // info and the HPKE aad. The sender signs {ctx, sender, recipient, payload_hash}, which names the recipient and so
-// prevents surreptitious forwarding; the HPKE info names the sender.
+// prevents surreptitious forwarding; the HPKE info names the sender. The envelope has the generation of the
+// recipient's bundle (GN-3).
 func SCSeal(sender *AuthorityKeys, recipient *Bundle, ctx, payload []byte) ([]byte, error) {
 	if len(ctx) == 0 {
 		return nil, ErrMalformed
@@ -66,11 +68,14 @@ func SCSeal(sender *AuthorityKeys, recipient *Bundle, ctx, payload []byte) ([]by
 	signed := must(cbor.Marshal(scSigned{Ctx: ctx, Sender: sk[:], Recipient: rk[:], PayloadHash: ph[:]}))
 	sig := must(sender.Sign(labelSC, signed))
 	pt := must(cbor.Marshal(scPlain{Payload: payload, Sig: sig.wire()}))
-	enc, ct := hpkeSeal(recipient.kem, scHPKEInfo(ctx, sk[:], rk[:]), scHPKEAAD(ctx), pt)
-	return must(cbor.Marshal(envelopeWire{Sender: sk[:], Recipient: rk[:], Ctx: ctx, Enc: enc, Ct: ct})), nil
+	g := recipient.g
+	enc, ct := hpkeSeal(recipient.kem, scHPKEInfo(g, ctx, sk[:], rk[:]), scHPKEAAD(ctx), pt)
+	return must(cbor.Marshal(envelopeWire{G: uint64(g), Sender: sk[:], Recipient: rk[:], Ctx: ctx, Enc: enc,
+		Ct: ct})), nil
 }
 
-// SCOpen opens an envelope addressed to recipient (SC-1 to SC-5). It checks that the envelope names the recipient's
+// SCOpen opens an envelope addressed to recipient (SC-1 to SC-5). It checks that the envelope has the generation of
+// the recipient's bundle (ErrGeneration for a generation this package does not implement), names the recipient's
 // kid, the kid of the bundle the caller expects as sender and exactly the ctx the caller expects (canonical CBOR of
 // the expected context map), then decrypts and verifies the sender's signature. It returns the payload. The caller
 // MUST afterwards check that the sender was authorised for ctx according to the relevant log (SC-6).
@@ -85,7 +90,13 @@ func SCOpen(recipient *AuthorityKeys, sender *Bundle, expectedCtx, envelope []by
 	if len(e.Ctx) > MaxSCContext {
 		return nil, ErrMalformed
 	}
+	if err := CheckGeneration(e.G); err != nil {
+		return nil, err
+	}
 	rk, sk := recipient.Kid(), sender.Kid()
+	if e.G != uint64(recipient.bundle.g) {
+		return nil, ErrWrongRecipient
+	}
 	if !bytes.Equal(e.Recipient, rk[:]) {
 		return nil, ErrWrongRecipient
 	}
@@ -95,7 +106,8 @@ func SCOpen(recipient *AuthorityKeys, sender *Bundle, expectedCtx, envelope []by
 	if !bytes.Equal(e.Ctx, expectedCtx) {
 		return nil, ErrWrongContext
 	}
-	raw, err := hpkeOpen(recipient.kem, e.Enc, scHPKEInfo(e.Ctx, sk[:], rk[:]), scHPKEAAD(e.Ctx), e.Ct)
+	raw, err := hpkeOpen(recipient.kem, e.Enc, scHPKEInfo(recipient.bundle.g, e.Ctx, sk[:], rk[:]), scHPKEAAD(e.Ctx),
+		e.Ct)
 	if err != nil {
 		return nil, err
 	}
@@ -118,10 +130,10 @@ func SCOpen(recipient *AuthorityKeys, sender *Bundle, expectedCtx, envelope []by
 	return p.Payload, nil
 }
 
-// scHPKEInfo returns info = LABEL("sc") ‖ H(CBOR{ctx, sender, recipient}).
-func scHPKEInfo(ctx, sender, recipient []byte) []byte {
+// scHPKEInfo returns info = LABEL("sc") ‖ g ‖ H(CBOR{ctx, sender, recipient}), g the recipient's generation (GN-2).
+func scHPKEInfo(g byte, ctx, sender, recipient []byte) []byte {
 	h := Hash(must(cbor.Marshal(scInfo{Ctx: ctx, Sender: sender, Recipient: recipient})))
-	return append(Label(labelSC), h[:]...)
+	return append(append(Label(labelSC), g), h[:]...)
 }
 
 // scHPKEAAD returns aad = H(ctx), where ctx already is the canonical CBOR encoding of the context map.
@@ -131,6 +143,7 @@ func scHPKEAAD(ctx []byte) []byte {
 }
 
 // EnvelopeHeader returns the sender and recipient kids and the ctx an envelope carries in clear, without opening it.
+// An envelope of a generation this package does not implement is ErrGeneration.
 // They are authenticated only where the envelope's bytes are (for example inside another signed structure; 23
 // AG-17): a holder that is not the recipient learns whom it is addressed to and in which context.
 func EnvelopeHeader(envelope []byte) (sender, recipient Kid, ctx []byte, err error) {
@@ -140,6 +153,9 @@ func EnvelopeHeader(envelope []byte) (sender, recipient Kid, ctx []byte, err err
 	var e envelopeWire
 	if err := cbor.Unmarshal(envelope, &e); err != nil {
 		return Kid{}, Kid{}, nil, ErrMalformed
+	}
+	if err := CheckGeneration(e.G); err != nil {
+		return Kid{}, Kid{}, nil, err
 	}
 	if len(e.Sender) != KidSize {
 		return Kid{}, Kid{}, nil, ErrMalformed

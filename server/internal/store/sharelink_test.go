@@ -12,7 +12,7 @@ import (
 
 // newShare returns a share with a random id, ciphertext and verifier hash (the store does not interpret them).
 func newShare(views int, access []byte) store.NewShareLink {
-	return store.NewShareLink{ID: rid(), Meta: []byte("meta"), Blob: rnd(60), Verifier: access,
+	return store.NewShareLink{ID: rid(), Meta: []byte("meta"), Blob: rnd(61), Verifier: access,
 		Expires: time.Now().Add(24 * time.Hour), MaxViews: views}
 }
 

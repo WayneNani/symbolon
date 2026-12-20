@@ -105,6 +105,7 @@ type SignerSig struct {
 // EntryCore is the entry without its signatures (03 §1). Its canonical encoding is hashed and signed.
 type EntryCore struct {
 	V        uint64       `cbor:"v"`
+	G        uint64       `cbor:"g"` // generation (01 §1.1): H, signatures and bundles of the entry
 	Log      LogID        `cbor:"log"`
 	Seq      uint64       `cbor:"seq"`
 	Prev     *Hash        `cbor:"prev"` // nil (CBOR null) only for genesis
@@ -146,11 +147,14 @@ func Decode(b []byte) (*Entry, error) {
 	if len(b) > MaxEntrySize {
 		return nil, fail("LV-1", 0, ErrMalformed)
 	}
-	v, err := peekVersion(b)
+	v, g, err := peekVersion(b)
 	if err != nil {
 		return nil, err
 	}
 	if err := checkAllowed(v, 0); err != nil {
+		return nil, err
+	}
+	if err := checkGeneration(g, 0); err != nil {
 		return nil, err
 	}
 	var e Entry
@@ -206,6 +210,7 @@ func NewEntry(d Draft) (*Entry, error) {
 	}
 	return &Entry{EntryCore: EntryCore{
 		V:        entryVersion(d.Log.Kind, d.Type, body),
+		G:        crypto.Generation,
 		Log:      d.Log,
 		Seq:      d.Seq,
 		Prev:     d.Prev,

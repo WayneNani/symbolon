@@ -7,21 +7,30 @@ import (
 )
 
 type bundle struct {
+	G     uint64 `cbor:"g"`
 	SigEd []byte `cbor:"sig_ed"`
 	SigML []byte `cbor:"sig_ml"`
 	KEM   []byte `cbor:"kem"`
 }
 
 type bundleExtra struct {
+	G     uint64 `cbor:"g"`
 	SigEd []byte `cbor:"sig_ed"`
 	SigML []byte `cbor:"sig_ml"`
 	KEM   []byte `cbor:"kem"`
 	V     uint64 `cbor:"v"`
 }
 
+// bundleNoGen is a bundle without the generation field g.
+type bundleNoGen struct {
+	SigEd []byte `cbor:"sig_ed"`
+	SigML []byte `cbor:"sig_ml"`
+	KEM   []byte `cbor:"kem"`
+}
+
 func genKid() (*File, error) {
 	f := &File{Construction: "kid", Spec: "01 §7 (A5, A6), BV-1..BV-5",
-		Notes: "bundle = CBOR{sig_ed, sig_ml, kem}; kid = H(LABEL(\"kid\") || bundle). Negative vectors are bundles " +
+		Notes: "bundle = CBOR{g, sig_ed, sig_ml, kem} with the generation g = 1 (01 §1.1); kid = H(LABEL(\"kid\") || bundle). Negative vectors are bundles " +
 			"that MUST be rejected when parsed."}
 	for _, name := range []string{"alice", "bob", "carol"} {
 		k := authority(name)
@@ -34,12 +43,12 @@ func genKid() (*File, error) {
 	}
 	b := authority("alice").Bundle()
 	ed, ml, kem := b.Ed25519PublicKey(), b.MLDSAPublicKey(), b.KEMPublicKey()
-	enc := func(ed, ml, kem []byte) []byte { return mustCBOR(bundle{SigEd: ed, SigML: ml, KEM: kem}) }
+	enc := func(ed, ml, kem []byte) []byte { return mustCBOR(bundle{G: 1, SigEd: ed, SigML: ml, KEM: kem}) }
 	lowX := bytes.Clone(kem)
 	copy(lowX[crypto.KEMPublicKeySize-32:], make([]byte, 32))
 	badKEM := bytes.Clone(kem)
 	copy(badKEM, bytes.Repeat([]byte{0xff}, 8))
-	nonCanonical := append([]byte{0xb9, 0x00, 0x03}, b.Bytes()[1:]...)
+	nonCanonical := append([]byte{0xb9, 0x00, 0x04}, b.Bytes()[1:]...)
 	neg := []struct {
 		name string
 		in   []byte
@@ -53,7 +62,9 @@ func genKid() (*File, error) {
 		{"ml-kem key not reduced", enc(ed, ml, badKEM)},
 		{"x25519 low-order point", enc(ed, ml, lowX)},
 		{"kem key truncated", enc(ed, ml, kem[:len(kem)-1])},
-		{"unknown field", mustCBOR(bundleExtra{SigEd: ed, SigML: ml, KEM: kem, V: 1})},
+		{"unknown field", mustCBOR(bundleExtra{G: 1, SigEd: ed, SigML: ml, KEM: kem, V: 1})},
+		{"bundle of an unknown generation", mustCBOR(bundle{G: 2, SigEd: ed, SigML: ml, KEM: kem})},
+		{"bundle without generation field", mustCBOR(bundleNoGen{SigEd: ed, SigML: ml, KEM: kem})},
 		{"non-canonical cbor (map length)", nonCanonical},
 	}
 	for _, n := range neg {

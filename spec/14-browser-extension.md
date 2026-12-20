@@ -164,11 +164,11 @@ keys, other value types, non-canonical base64 and trailing data are rejected. By
 | E → A | `pair-commit` | `v`, `commit` (32) |
 | E → A | `pair-reveal` | `pk` (32), `nonce` (32) |
 | E → A | `hello` | `v`, `id` (16), `nonce` (32) |
-| E → A | `req` | `c`, `box` (60…16 444 bytes) |
+| E → A | `req` | `c`, `box` (61…16 445 bytes) |
 | A → E | `pair-keys` | `pk` (32), `nonce` (32) |
 | A → E | `pair-done` | `id` (16), `mac` (32) |
 | A → E | `hello-ok` | `nonce` (32) |
-| A → E | `res` | `c`, `box` (60…32 828 bytes) |
+| A → E | `res` | `c`, `box` (61…32 829 bytes) |
 | A → E | `error` | `code`: `locked`, `unpaired`, `busy`, `rate`, `denied`, `invalid`, `no-app` |
 | host → A | `attach` | `v`, `caller` (BX-3), `browser` (text ≤ 512 bytes, display only: the browser's program, best effort) |
 

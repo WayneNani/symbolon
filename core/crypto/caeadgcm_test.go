@@ -40,7 +40,7 @@ func TestCAEADGCMRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Equal(again[:GCMNonceSize], sealed[:GCMNonceSize]) {
+			if bytes.Equal(again[:GenerationSize+GCMNonceSize], sealed[:GenerationSize+GCMNonceSize]) {
 				t.Fatal("nonce reused")
 			}
 		})
@@ -58,13 +58,17 @@ func TestCAEADGCMMatchesConstruction(t *testing.T) {
 		t.Fatal(err)
 	}
 	adHash := Hash(ad)
-	info := append(append(Label("caead"), 0, 5), "share"...)
+	info := append(append(Label("caead"), 1, 0, 5), "share"...) // g = 1, len16("share"), "share"
 	info = append(info, adHash[:]...)
 	okm, err := HKDF(key, nonce, info, 64)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := append(append(bytes.Clone(nonce), okm[:32]...), newGCM(okm[32:]).Seal(nil, nonce, pt, adHash[:])...)
+	want := append(append([]byte{1}, nonce...), okm[:32]...)
+	want = append(want, newGCM(okm[32:]).Seal(nil, nonce, pt, adHash[:])...)
+	if GCMOverhead != 61 {
+		t.Fatalf("overhead %d", GCMOverhead)
+	}
 	if !bytes.Equal(sealed, want) {
 		t.Fatalf("sealed = %x\nwant     %x", sealed, want)
 	}
@@ -113,12 +117,16 @@ func TestCAEADGCMOpenRejects(t *testing.T) {
 		{"wrong key", other, "share", ad, sealed, ErrAuth},
 		{"wrong label", key, "request-meta", ad, sealed, ErrAuth},
 		{"modified ad", key, "share", []byte{0xa1, 0x61, 0x76, 0x02}, sealed, ErrAuth},
-		{"modified nonce", key, "share", ad, flipByte(sealed, 0), ErrAuth},
-		{"modified commitment", key, "share", ad, flipByte(sealed, GCMNonceSize), ErrAuth},
-		{"modified ciphertext", key, "share", ad, flipByte(sealed, GCMNonceSize+CommitmentSize), ErrAuth},
+		{"generation 0", key, "share", ad, flipByte(sealed, 0), ErrGeneration},
+		{"generation 2", key, "share", ad, withByte(sealed, 0, 2), ErrGeneration},
+		{"modified nonce", key, "share", ad, flipByte(sealed, GenerationSize), ErrAuth},
+		{"modified commitment", key, "share", ad, flipByte(sealed, GenerationSize+GCMNonceSize), ErrAuth},
+		{"modified ciphertext", key, "share", ad, flipByte(sealed, GenerationSize+GCMNonceSize+CommitmentSize),
+			ErrAuth},
 		{"modified tag", key, "share", ad, flipByte(sealed, len(sealed)-1), ErrAuth},
 		{"truncated", key, "share", ad, sealed[:len(sealed)-1], ErrAuth},
 		{"shorter than overhead", key, "share", ad, sealed[:GCMOverhead-1], ErrAuth},
+		{"overhead without generation byte", key, "share", ad, sealed[GenerationSize:GCMOverhead], ErrAuth},
 		{"short key", key[:31], "share", ad, sealed, ErrKeySize},
 		{"empty label", key, "", ad, sealed, ErrLabel},
 		{"wrap namespace", key, "wrap/share", ad, sealed, ErrLabel},
@@ -160,7 +168,7 @@ func TestCAEADGCMOpenRejectsAuthenticOversized(t *testing.T) {
 	pt := make([]byte, MaxCAEADPlaintext+1)
 	adHash := Hash(nil)
 	commit, ke := caeadDerive(key, nonce, "share", adHash[:])
-	head := append(bytes.Clone(nonce), commit...)
+	head := append(append([]byte{Generation}, nonce...), commit...)
 	short := newGCM(ke).Seal(bytes.Clone(head), nonce, pt[:MaxCAEADPlaintext], adHash[:])
 	if got, err := CAEADGCMOpen(key, "share", nil, short); err != nil || len(got) != MaxCAEADPlaintext {
 		t.Fatal("authentic ciphertext of MaxCAEADPlaintext", err)

@@ -33,7 +33,7 @@ describe('caead-gcm.json', () => {
       expect(toHex(await open)).toBe(v.input['pt']);
       return;
     }
-    expect(v.error).toBe('auth');
+    expect(['auth', 'generation']).toContain(v.error);
     await expect(open).rejects.toThrow(ShareError);
   });
 });

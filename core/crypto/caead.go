@@ -17,14 +17,14 @@ const (
 	CommitmentSize = 32
 	// TagSize is the size of the Poly1305 tag.
 	TagSize = chacha20poly1305.Overhead
-	// Overhead is the number of bytes CAEADSeal adds to the plaintext: n ‖ C ‖ tag.
-	Overhead = NonceSize + CommitmentSize + TagSize
+	// Overhead is the number of bytes CAEADSeal adds to the plaintext: g ‖ n ‖ C ‖ tag (73).
+	Overhead = GenerationSize + NonceSize + CommitmentSize + TagSize
 	// MaxCAEADPlaintext is the largest plaintext CAEAD accepts (16 MiB, the CBOR document limit).
 	MaxCAEADPlaintext = 16 << 20
 )
 
 // CAEADSeal encrypts pt under the 32-byte key with the context-committing AEAD of A2 and returns
-// n(24) ‖ C(32) ‖ ct. label names the purpose (for example "item"); labels starting with "wrap/" are reserved for
+// g(1) ‖ n(24) ‖ C(32) ‖ ct, where g is the generation byte (spec 01 §1.1). label names the purpose (for example "item"); labels starting with "wrap/" are reserved for
 // Wrap. ad is the canonical CBOR encoding of the associated-data map; it is bound through H(ad).
 func CAEADSeal(key Secret, label string, ad, pt []byte) ([]byte, error) {
 	if err := checkPurposeLabel(label); err != nil {
@@ -35,7 +35,8 @@ func CAEADSeal(key Secret, label string, ad, pt []byte) ([]byte, error) {
 
 // CAEADOpen reverses CAEADSeal. It recomputes the commitment C and compares it in constant time before it
 // decrypts. Every failure that depends on the ciphertext, the key value, the label value or ad returns ErrAuth
-// (CA-5); only a key of the wrong size (ErrKeySize) or an invalid label (ErrLabel) is reported separately.
+// (CA-5); only a key of the wrong size (ErrKeySize), an invalid label (ErrLabel) or a generation byte other than
+// Generation (ErrGeneration, CA-2) is reported separately.
 func CAEADOpen(key Secret, label string, ad, sealed []byte) (Secret, error) {
 	if err := checkPurposeLabel(label); err != nil {
 		return nil, err
@@ -88,6 +89,7 @@ func caeadSealNonce(key Secret, label string, ad, pt, nonce []byte) ([]byte, err
 	adHash := Hash(ad)
 	commit, ke := caeadDerive(key, nonce, label, adHash[:])
 	out := make([]byte, 0, Overhead+len(pt))
+	out = append(out, Generation)
 	out = append(out, nonce...)
 	out = append(out, commit...)
 	return xSeal(ke, nonce, adHash[:], pt, out), nil
@@ -104,19 +106,24 @@ func caeadOpen(key Secret, label string, ad, sealed []byte) (Secret, error) {
 	if len(sealed) > MaxCAEADPlaintext+Overhead {
 		return nil, ErrAuth
 	}
-	nonce := sealed[:NonceSize]
-	commit := sealed[NonceSize : NonceSize+CommitmentSize]
+	if sealed[0] != Generation {
+		return nil, ErrGeneration
+	}
+	body := sealed[GenerationSize:]
+	nonce := body[:NonceSize]
+	commit := body[NonceSize : NonceSize+CommitmentSize]
 	adHash := Hash(ad)
 	want, ke := caeadDerive(key, nonce, label, adHash[:])
 	if subtle.ConstantTimeCompare(commit, want) != 1 {
 		return nil, ErrAuth
 	}
-	return xOpen(ke, nonce, adHash[:], sealed[NonceSize+CommitmentSize:])
+	return xOpen(ke, nonce, adHash[:], body[NonceSize+CommitmentSize:])
 }
 
-// caeadDerive computes C ‖ Ke = HKDF(ikm = K, salt = n, info = LABEL("caead") ‖ len16(label) ‖ label ‖ H(ad), 64).
+// caeadDerive computes C ‖ Ke = HKDF(ikm = K, salt = n, info = LABEL("caead") ‖ g ‖ len16(label) ‖ label ‖ H(ad),
+// 64) for g = Generation, the only generation this package seals and opens (GN-2).
 func caeadDerive(key, nonce []byte, label string, adHash []byte) (commit, ke []byte) {
-	info := appendLen16(Label(labelCAEAD), label)
+	info := appendLen16(append(Label(labelCAEAD), Generation), label)
 	info = append(info, adHash...)
 	okm := hkdfKey(key, nonce, info, CommitmentSize+KeySize)
 	return okm[:CommitmentSize], okm[CommitmentSize:]

@@ -13,8 +13,8 @@ import (
 
 // Chunk ciphertext sizes (spec/04 AT-7): a full chunk and the smallest padded last chunk.
 const (
-	fullChunk  = 1<<20 + 72
-	smallChunk = 4<<10 + 72
+	fullChunk  = 1<<20 + 73
+	smallChunk = 4<<10 + 73
 )
 
 func putChunk(c *client, vault, item, att store.ID, index uint32, size int) error {

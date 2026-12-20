@@ -406,7 +406,7 @@ func DecodeApproval(b []byte) (*Approval, error) {
 // unsigned returns the entry a proposal becomes, without signers and signatures (QR-6).
 func (p *Proposal) unsigned() *Entry {
 	h := p.Base.Hash
-	return &Entry{EntryCore: EntryCore{V: entryVersion(p.Log.Kind, p.Type, p.Body), Log: p.Log, Seq: p.Base.Seq + 1, Prev: &h, Time: p.Time,
+	return &Entry{EntryCore: EntryCore{V: entryVersion(p.Log.Kind, p.Type, p.Body), G: crypto.Generation, Log: p.Log, Seq: p.Base.Seq + 1, Prev: &h, Time: p.Time,
 		Type: p.Type, Body: p.Body, Proposal: &ProposalRef{ID: p.Proposal, Expiry: p.Expiry}}}
 }
 

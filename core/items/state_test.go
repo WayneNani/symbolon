@@ -167,7 +167,8 @@ func TestDecodeSignedHead(t *testing.T) {
 		"items-as-text":     {encode(t, map[string]any{"head": map[string]any{"v": uint64(1), "items": "x"}, "sig": sig}), ErrIntegrity},
 		"HD-1/seq0-prev":    {c.rawHead(t, h0).Head, ErrIntegrity},
 		"HD-1/seq1-no-prev": {c.rawHead(t, h1).Head, ErrIntegrity},
-		"SG-1/sig-size":     {encode(t, signedHeadWire{Head: good, Sig: sigWire{Ed: sig.Ed, ML: sig.ML[2:]}}), crypto.ErrSignature},
+		"SG-1/sig-size":     {encode(t, signedHeadWire{Head: good, Sig: sigWire{G: 1, Ed: sig.Ed, ML: sig.ML[2:]}}), crypto.ErrSignature},
+		"SG-1/generation":   {encode(t, signedHeadWire{Head: good, Sig: sigWire{G: 2, Ed: sig.Ed, ML: sig.ML}}), crypto.ErrGeneration},
 	} {
 		if _, err := DecodeSignedHead(tc.b); !errorsIs(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)

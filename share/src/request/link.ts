@@ -19,7 +19,7 @@ export const maxForm = 4096;
 export const padBlock = 256;
 export const maxValue = 8192;
 export const maxPayload = 16384;
-export const gcmOverhead = 60;
+export const gcmOverhead = 61; // g ‖ n ‖ C ‖ tag of CAEAD-GCM (spec/01 §4)
 export const maxBlob = maxForm + gcmOverhead;
 
 /** The kinds of failure the page distinguishes (the error classes of spec/test-vectors/request-link.json). */

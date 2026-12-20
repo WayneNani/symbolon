@@ -646,6 +646,10 @@ func newBuilder(l *logs.AccountLog, now uint64) *builder {
 	return b
 }
 
+// at returns the position the next entry extends, {seq − 1, prev} (the at of a binding tag, 02 §3.4). The builder
+// of a device always continues a log with a genesis.
+func (b *builder) at() logs.LogRef { return logs.LogRef{Seq: b.next - 1, Hash: *b.prev} }
+
 // add builds, signs and records the next entry.
 func (b *builder) add(typ string, body any, signers ...*crypto.AuthorityKeys) *logs.Entry {
 	e := must(logs.NewEntry(logs.Draft{
@@ -712,11 +716,13 @@ type authorityAD struct {
 
 // bindMsg is the message of the authority binding tag. Per formal finding F2 it binds the genesis entry hash, not
 // only the genesis kid: a removed authority knows the identity-0 key and could build another genesis with that kid.
+// at binds the history up to the record (02 §3.4): the position the adding entry extends.
 type bindMsg struct {
 	Account   logs.ID            `cbor:"account"`
 	Genesis   logs.Hash          `cbor:"genesis"` // entry_hash of the account-log genesis (03 §1)
 	Authority logs.ID            `cbor:"authority"`
 	Kind      logs.AuthorityKind `cbor:"kind"`
+	At        logs.LogRef        `cbor:"at"` // {seq − 1, prev} of the add-authority entry
 }
 
 // encryptName returns CAEAD(AK_e, "authority-name", {account, authority, epoch}, name) (02 §3).
@@ -733,13 +739,19 @@ func DecryptName(ak crypto.Secret, account logs.ID, a *logs.Authority, epoch uin
 	return string(pt), nil
 }
 
-// BindTag returns the authority binding tag (02 §3.4 as amended by formal finding F2):
-// MAC(K_bind, "authority-bind", {account: id, genesis: entry_hash of the genesis, authority: id, kind: text}) with
-// K_bind = HKDF(secret, salt = authority, info = LABEL("authority-bind"), 32).
-func BindTag(secret crypto.Secret, account logs.ID, genesis logs.Hash, authority logs.ID,
-	kind logs.AuthorityKind) logs.Hash {
-	kb := must(crypto.HKDF(secret, authority[:], crypto.Label("authority-bind"), crypto.KeySize))
-	return logs.Hash(must(crypto.MAC(kb, "authority-bind", mustCBOR(bindMsg{account, genesis, authority, kind}))))
+// BindKey returns K_bind = HKDF(secret, salt = authority, info = LABEL("authority-bind"), 32) (02 §3.4). The tag is
+// computed only over a head the writer has validated and K_bind is wiped right after; a writer that loses the
+// append race runs the whole operation again (RB-3: a passkey needs a new assertion), it never keeps K_bind.
+func BindKey(secret crypto.Secret, authority logs.ID) crypto.Secret {
+	return must(crypto.HKDF(secret, authority[:], crypto.Label("authority-bind"), crypto.KeySize))
+}
+
+// BindTag returns the authority binding tag (02 §3.4, formal finding F2): MAC(K_bind, "authority-bind", {account:
+// id, genesis: entry_hash of the genesis, authority: id, kind: text, at: LogRef}), where at = {seq − 1, prev} of the
+// add-authority entry that carries the record and kb = BindKey(secret, authority).
+func BindTag(kb crypto.Secret, account logs.ID, genesis logs.Hash, authority logs.ID, kind logs.AuthorityKind,
+	at logs.LogRef) logs.Hash {
+	return logs.Hash(must(crypto.MAC(kb, "authority-bind", mustCBOR(bindMsg{account, genesis, authority, kind, at}))))
 }
 
 // PRFInput returns the WebAuthn PRF input of a passkey authority: LABEL("prf") ‖ account ‖ authority (02 §3.2).

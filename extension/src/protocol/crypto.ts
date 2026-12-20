@@ -5,9 +5,11 @@
  */
 import { concat, label, len16, u64be, utf8, type Bytes } from './bytes';
 
+/** The generation byte g in front of every CAEAD-GCM output (spec/01 §1.1); the extension knows only generation 1. */
+const generation = 1;
 const gcmNonce = 12;
 const commitment = 32;
-export const gcmOverhead = gcmNonce + commitment + 16;
+export const gcmOverhead = 1 + gcmNonce + commitment + 16;
 
 export class CryptoError extends Error {
   constructor() {
@@ -98,35 +100,38 @@ Promise<{ e2a: Bytes; a2e: Bytes }> {
 
 async function caeadKeys(subtle: SubtleCrypto, key: Bytes, nonce: Bytes, purpose: string, ad: Bytes): Promise<{ c: Bytes; adHash: Bytes; aes: CryptoKey }> {
   const adHash = await sha256(subtle, ad);
-  const okm = await hkdf(subtle, key, nonce, concat(label('caead'), len16(utf8(purpose)), adHash), 64);
+  const okm = await hkdf(subtle, key, nonce, concat(label('caead'), Uint8Array.of(generation), len16(utf8(purpose)), adHash), 64);
   const aes = await subtle.importKey('raw', okm.slice(commitment), 'AES-GCM', false, ['encrypt', 'decrypt']);
   return { c: okm.slice(0, commitment), adHash, aes };
 }
 
-/** CAEAD-GCM seal with the given 12-byte nonce: n ‖ C ‖ ct ‖ tag (spec/01 §4). */
+/** CAEAD-GCM seal with the given 12-byte nonce: g ‖ n ‖ C ‖ ct ‖ tag (spec/01 §4). */
 export async function caeadSealNonce(subtle: SubtleCrypto, key: Bytes, purpose: string, ad: Bytes, pt: Bytes, nonce: Bytes): Promise<Bytes> {
   const k = await caeadKeys(subtle, key, nonce, purpose, ad);
   const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: k.adHash, tagLength: 128 }, k.aes, pt));
-  return concat(nonce, k.c, ct);
+  return concat(Uint8Array.of(generation), nonce, k.c, ct);
 }
 
-/** CAEAD-GCM open; every failure is a CryptoError. */
+/** CAEAD-GCM open; every failure is a CryptoError, also a generation byte other than 1 (spec/01 CA-2). */
 export async function caeadOpen(subtle: SubtleCrypto, key: Bytes, purpose: string, ad: Bytes, sealed: Bytes): Promise<Bytes> {
   if (sealed.length < gcmOverhead) {
     throw new CryptoError();
   }
-  const nonce = sealed.slice(0, gcmNonce);
+  if (sealed[0] !== generation) {
+    throw new CryptoError();
+  }
+  const nonce = sealed.slice(1, 1 + gcmNonce);
   const k = await caeadKeys(subtle, key, nonce, purpose, ad);
   let d = 0;
   k.c.forEach((x, i) => {
-    d |= x ^ (sealed[gcmNonce + i] ?? 0);
+    d |= x ^ (sealed[1 + gcmNonce + i] ?? 0);
   });
   if (d !== 0) {
     throw new CryptoError();
   }
   try {
     return new Uint8Array(
-      await subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: k.adHash, tagLength: 128 }, k.aes, sealed.slice(gcmNonce + commitment)),
+      await subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: k.adHash, tagLength: 128 }, k.aes, sealed.slice(1 + gcmNonce + commitment)),
     );
   } catch {
     throw new CryptoError();

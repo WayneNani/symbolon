@@ -32,6 +32,7 @@ var vectorErrors = map[string]Error{
 	"code-format":   ErrCodeFormat,
 	"code-checksum": ErrCodeChecksum,
 	"ctap-protocol": ErrCTAPProtocol,
+	"generation":    ErrGeneration,
 }
 
 // runVectors loads a vector file and calls check for each vector. check returns the operation's error; for a
@@ -88,8 +89,11 @@ func TestVectorsCAEAD(t *testing.T) {
 			return err
 		}
 		eqHex(t, "sealed", sealed, out["sealed"])
-		eqHex(t, "commitment", sealed[NonceSize:NonceSize+CommitmentSize], out["commitment"])
-		eqHex(t, "ct", sealed[NonceSize+CommitmentSize:], out["ct"])
+		if sealed[0] != Generation {
+			t.Fatalf("generation byte %#x", sealed[0])
+		}
+		eqHex(t, "commitment", sealed[1+NonceSize:1+NonceSize+CommitmentSize], out["commitment"])
+		eqHex(t, "ct", sealed[1+NonceSize+CommitmentSize:], out["ct"])
 		pt, err := CAEADOpen(key, in["label"], ad, sealed)
 		if err != nil {
 			return err
@@ -134,7 +138,7 @@ func TestVectorsSign(t *testing.T) {
 				return err
 			}
 			eqHex(t, "bundle", k.Bundle().Bytes(), in["bundle"])
-			eqHex(t, "sig_ed", ed25519.Sign(k.ed, signedMessage(in["label"], msg)), out["sig_ed"])
+			eqHex(t, "sig_ed", ed25519.Sign(k.ed, signedMessage(Generation, in["label"], msg)), out["sig_ed"])
 			sigHex = out["sig"]
 		}
 		sig, err := ParseSignature(unhex(t, sigHex))
@@ -299,8 +303,11 @@ func TestVectorsCAEADGCM(t *testing.T) {
 			return err
 		}
 		eqHex(t, "sealed", sealed, out["sealed"])
-		eqHex(t, "commitment", sealed[GCMNonceSize:GCMNonceSize+CommitmentSize], out["commitment"])
-		eqHex(t, "ct", sealed[GCMNonceSize+CommitmentSize:], out["ct"])
+		if sealed[0] != Generation {
+			t.Fatalf("generation byte %#x", sealed[0])
+		}
+		eqHex(t, "commitment", sealed[1+GCMNonceSize:1+GCMNonceSize+CommitmentSize], out["commitment"])
+		eqHex(t, "ct", sealed[1+GCMNonceSize+CommitmentSize:], out["ct"])
 		pt, err := CAEADGCMOpen(key, in["label"], ad, sealed)
 		if err != nil {
 			return err

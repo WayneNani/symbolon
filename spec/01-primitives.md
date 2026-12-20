@@ -18,11 +18,46 @@ by tests and by the attack matrix (06).
 | Device-local key protection | platform key store (Secure Enclave, StrongBox/Keystore, TPM, OS keyring), then HKDF | 02 §7 |
 | Randomness | OS CSPRNG (`crypto/rand`, `SecRandomCopyBytes`, `SecureRandom`, `crypto.getRandomValues`) | – |
 
-Nothing outside this table may be used for a security purpose. A new algorithm requires a new format version (G5).
+Nothing outside this table may be used for a security purpose. This table is **generation 1** (§1.1). A new algorithm
+requires a new generation (G5); 28 fixes when and how one is introduced and what each worst case means.
 Go implementations use the standard library (`crypto/sha256`, `crypto/hkdf`, `crypto/hmac`, `crypto/ed25519`,
 `crypto/mldsa`, `crypto/mlkem`, `crypto/hpke`, `crypto/ecdh`) plus the modules approved in A15:
 `golang.org/x/crypto` (XChaCha20-Poly1305), `github.com/fxamacker/cbor/v2` (strict mode), `filippo.io/edwards25519`
 (A5 checks), and `golang.org/x/text/unicode/norm` for the NFC check of EN-4 only (OI-22). Any other module in `core/` needs a PR with reasons (depguard allow-list).
+
+### 1.1 Generations
+
+A generation is one fixed algorithm set: the table above is generation 1. It is not the entry format version `v`
+(03 §2.1), which versions structures, and not `min_version` (03 AL-7). A client implements a fixed list of
+generations (today only 1); nothing negotiates one (CM-1).
+
+- GN-1 (every stored object names its generation): the outputs of CAEAD (§3), CAEAD-GCM (§4) and therefore Wrap (§5)
+  start with the generation byte `g`; `Signature` (§6), `Bundle` (§7), `Envelope` (§9) and log entries (03 §1)
+  carry the field `g`. In generation 1, `g` is `1`.
+- GN-2 (bound, not only stated): `g` enters the derivation of every object that names it (the CAEAD and CAEAD-GCM
+  info, the signed message `m`, the SC info, `kid` through `CBOR(Bundle)`, `entry_hash` through `EntryCore`).
+  Changing the byte or field breaks the object; it never makes a reader use another algorithm on the same bytes.
+- GN-3 (one generation per object): an object of generation `g` is made and opened only with the algorithms of
+  generation `g`. A signature verifies only under a bundle of its own `g`; an envelope's `g` is the generation of the
+  recipient bundle its `recipient` kid names (the KEM that opens it); the signature inside it has the sender's `g`.
+  A log entry's `g` fixes only its hash and encoding: each of its signatures is checked under the `g` of its signer's
+  bundle, so one entry may carry signatures of several generations (a `rekey-authority`, an org quorum during a
+  switch). Symmetric keys (AK, TK, IK, `KEK_dev`) have no generation: the same key may seal objects of two
+  generations, because `g` is part of every derivation from it (GN-2).
+- GN-4 (hashes): a **reference** to another object (`prev`, `ref`, `org_ref`, `at`, `abandoned`, `entry` in an
+  envelope ctx, a kid) is the hash that object has in its own generation. A **content** hash (`payload_hash`, the
+  hashes of wrap blobs in bodies, `H(ad)`) uses `H` of the containing object's generation: the entry's `g` for log
+  entries, the covering signature's `g` for signed structures, the object's `g` for CAEAD.
+- GN-5 (unknown generations): a `g` the client does not implement is `crypto.ErrGeneration`, reported as "update
+  needed" like `logs.ErrUnsupportedVersion` and with the same caveat (EV-2: not evidence of authenticity). An object
+  of a lower generation that appears after the account's `set-generation` (03 §4.4, reserved) is refused as a
+  downgrade (G5).
+- GN-6 (derived values carry no tag): MAC tags, HKDF outputs, `kid`s, fingerprints, safety numbers and codes are
+  recomputed in the context of an object that names its generation. Session signatures (§6.1) carry none either:
+  they are Ed25519 only, live at most one server session and are never stored.
+- GN-7 (no reuse across generations): a secret is never used under two generations with the same derivation. Every
+  derivation of generation `g ≥ 2` from a secret (PRF input and `hmac-secret` salt, authority seed, `K_bind`) has
+  its own labels, so a PRF output, a code or a key of generation `g` gives nothing in `g+1` and the other way round.
 
 ## 2. Notation and helpers
 
@@ -47,22 +82,25 @@ EUROCRYPT 2022) with HKDF as the committing PRF and additionally commits to the 
 
 ```
 CAEAD.Seal(K, label, ad, pt):                 # K: 32 B, label: registered text, ad: CBOR map, pt: bytes
+    g       = 0x01                                            # generation byte (§1.1)
     n       = random(24)
     adb     = CBOR(ad)
-    info    = LABEL("caead") ‖ len16(label) ‖ label ‖ H(adb)
+    info    = LABEL("caead") ‖ g ‖ len16(label) ‖ label ‖ H(adb)
     C ‖ Ke  = HKDF(ikm = K, salt = n, info, L = 64)          # C = first 32 B, Ke = last 32 B
     ct      = XChaCha20-Poly1305.Seal(key = Ke, nonce = n, aad = H(adb), pt)
-    return n ‖ C ‖ ct                                         # 24 + 32 + |pt| + 16 bytes
+    return g ‖ n ‖ C ‖ ct                                     # 1 + 24 + 32 + |pt| + 16 bytes
 
 CAEAD.Open(K, label, ad, s):
-    CA-1  |s| ≥ 72, else fail
-    CA-2  n = s[0:24], C = s[24:56], ct = s[56:]
-    CA-3  recompute C' ‖ Ke from K, n, label, ad; if not ConstantTimeEqual(C, C'): fail
+    CA-1  |s| ≥ 73, else fail
+    CA-2  g = s[0], n = s[1:25], C = s[25:57], ct = s[57:]; g ≠ 0x01: crypto.ErrGeneration if the client does not
+          implement g (GN-5), else open with generation g's construction
+    CA-3  recompute C' ‖ Ke from K, n, g, label, ad; if not ConstantTimeEqual(C, C'): fail
     CA-4  pt = XChaCha20-Poly1305.Open(Ke, n, H(adb), ct); on failure: fail
     return pt
 ```
 
-- CA-5: every failure returns the same error value (`crypto.ErrAuth`) and does not reveal which check failed.
+- CA-5: every failure returns the same error value (`crypto.ErrAuth`) and does not reveal which check failed. The
+  one exception is an unknown generation byte (CA-2, `crypto.ErrGeneration`): it is in clear and depends on no key.
 - CA-6: `K` is exactly 32 bytes. `label` names the purpose (§13), so a ciphertext for one purpose never opens under
   another (paper mitigation KS).
 - CA-7: `ad` MUST contain every plaintext field the receiver relies on (paper mitigation AD). The AD schemas are fixed
@@ -76,12 +114,14 @@ WebCrypto only on the page:
 
 ```
 CAEAD-GCM.Seal(K, label, ad, pt):
+    g       = 0x01
     n       = random(12)
-    info    = LABEL("caead") ‖ len16(label) ‖ label ‖ H(CBOR(ad))
+    info    = LABEL("caead") ‖ g ‖ len16(label) ‖ label ‖ H(CBOR(ad))
     C ‖ Ke  = HKDF(ikm = K, salt = n, info, L = 64)
     ct      = AES-256-GCM.Seal(key = Ke, iv = n, additionalData = H(CBOR(ad)), pt)     # 16-byte tag
-    return n ‖ C ‖ ct                                         # minimum length 60
-Open: as CA-1…CA-5 with the lengths 12 / 32 / ≥ 16 (minimum 60 bytes).
+    return g ‖ n ‖ C ‖ ct                                     # minimum length 61
+Open: as CA-1…CA-5 with the lengths 1 / 12 / 32 / ≥ 16 (minimum 61 bytes). The page knows only generation 1 and
+refuses any other byte.
 ```
 
 The page receives `ad` as raw CBOR bytes from the server and hashes exactly those bytes; it never re-encodes.
@@ -95,16 +135,16 @@ MUST include the identifier of the wrapped key or its owner and its epoch.
 ## 6. Signatures `Sign` (A4, A5)
 
 ```
-Signature = { ed: bytes(64), ml: bytes(3309) }
+Signature = { g: 1, ed: bytes(64), ml: bytes(3309) }
 
 Sign(keys, label, msg):                        # msg: CBOR value
-    m  = LABEL("sig") ‖ len16(label) ‖ label ‖ H(CBOR(msg))
+    m  = LABEL("sig") ‖ g ‖ len16(label) ‖ label ‖ H(CBOR(msg))     # g: one byte, 0x01
     ed = Ed25519.Sign(keys.ed_private, m)
     ml = ML-DSA-65.Sign(keys.ml_private, m, ctx = "symbolon/v1")       # hedged signing (FIPS 204 default)
-    return { ed, ml }
+    return { g, ed, ml }
 
 Verify(bundle, label, msg, sig):
-    SG-1  sig decodes strictly; |ed| = 64, |ml| = 3309
+    SG-1  sig decodes strictly; g = bundle.g (GN-3, an unknown g is crypto.ErrGeneration); |ed| = 64, |ml| = 3309
     SG-2  Ed25519.Verify(bundle.sig_ed, m, ed) with canonical S (S < L) and canonical R encoding (Go default,
           cofactorless)
     SG-3  ML-DSA-65.Verify(bundle.sig_ml, m, ml, ctx = "symbolon/v1")
@@ -112,7 +152,9 @@ Verify(bundle, label, msg, sig):
 ```
 
 - SG-5: the Ed25519 public key in a bundle is checked once when the bundle is parsed (BV-2). There is no Ed25519-only
-  or ML-DSA-only mode and no later migration for signatures. The only Ed25519-only signatures are the session
+  or ML-DSA-only mode. Signature algorithms change only with a generation, and a key holder then gets a bundle of the
+  new generation: authorities by `rekey-authority` (03 §4.4), identities by `rotate`, machines and witnesses by being
+  granted or configured anew (28 §4). One signature never mixes generations. The only Ed25519-only signatures are the session
   signatures of §6.1, which authenticate requests to the server and are never verified by clients.
 - Where a list of signatures needs signer identification (log entries), the container is
   `SignerSig = { kid: bytes(32), sig: Signature }`. Elsewhere the signer follows from the context (item and head
@@ -146,13 +188,14 @@ SessionVerify(pk, label, msg, sig):
 ## 7. Key bundles and key identifiers (A6, A9)
 
 ```
-Bundle = { sig_ed: bytes(32), sig_ml: bytes(1952), kem: bytes(1216) }       # kem = X-Wing public key: ek_ML-KEM ‖ pk_X25519
+Bundle = { g: 1, sig_ed: bytes(32), sig_ml: bytes(1952), kem: bytes(1216) } # kem = X-Wing public key: ek_ML-KEM ‖ pk_X25519
 kid    = H(LABEL("kid") ‖ CBOR(Bundle))                                     # 32 bytes, always the full hash
 ```
 
 Bundle validation (on every bundle taken from the server, a log, a pairing message or a QR code):
 
-- BV-1: strict CBOR, exactly these three keys, exact lengths.
+- BV-1: strict CBOR, exactly these four keys, `g = 1` (another implemented generation has its own key set; an
+  unknown one is `crypto.ErrGeneration`), exact lengths.
 - BV-2: `sig_ed` is the canonical encoding of a curve point (re-encoding equals the input) and the point is not of
   small order (`[8]A ≠ identity`, checked with `filippo.io/edwards25519`) (A5).
 - BV-3: `sig_ml` is a valid ML-DSA-65 public key encoding (FIPS 204 `pkDecode`).
@@ -194,21 +237,21 @@ Public-key encryption does not authenticate the sender (paper §6). The sender s
 names the recipient (no surreptitious forwarding); the HPKE info names the sender.
 
 ```
-Envelope = { sender: bytes(32), recipient: bytes(32), ctx: bytes, enc: bytes(1120), ct: bytes }
+Envelope = { g: 1, sender: bytes(32), recipient: bytes(32), ctx: bytes, enc: bytes(1120), ct: bytes }
            # ctx = CBOR(ctx map), embedded as byte string
 
 SC.Seal(sender_keys, recipient_bundle, ctxmap, payload):           # payload: bytes
     ctx  = CBOR(ctxmap); s = kid(sender bundle); r = kid(recipient_bundle)
     sig  = Sign(sender_keys, "sc", { ctx, sender: s, recipient: r, payload_hash: H(payload) })
     enc, ct = HPKE(recipient_bundle.kem,
-                   info = LABEL("sc") ‖ H(CBOR({ ctx, sender: s, recipient: r })),
+                   info = LABEL("sc") ‖ g ‖ H(CBOR({ ctx, sender: s, recipient: r })),     # g = recipient_bundle.g
                    aad  = H(ctx),
                    pt   = CBOR({ payload, sig }))
-    return { sender: s, recipient: r, ctx, enc, ct }
+    return { g, sender: s, recipient: r, ctx, enc, ct }
 
 SC.Open(recipient_keys, expected_sender_bundle, expected_ctxmap, envelope):
     SC-1  envelope decodes strictly; size limits: ctx ≤ 4 KiB, payload ≤ 256 KiB
-    SC-2  recipient = kid(own bundle) and sender = kid(expected_sender_bundle), else fail
+    SC-2  recipient = kid(own bundle) and sender = kid(expected_sender_bundle), else fail; g = the g of the own bundle that `recipient` names (GN-3)
     SC-3  ctx = CBOR(expected_ctxmap) byte for byte (the caller states what it expects)
     SC-4  HPKE open with the same info and aad; decode pt strictly
     SC-5  Verify(expected_sender_bundle, "sc", { ctx, sender, recipient, payload_hash: H(payload) }, sig)

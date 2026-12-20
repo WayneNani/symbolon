@@ -103,7 +103,7 @@ V        = H(LABEL("share-access") ‖ A)                 # verifier, stored by 
 ```
 meta    = { v: 1, id: bytes(16), password: bool, created: uint, expires: uint, max_views: uint }
 content = { v: 1, title: text, fields: [ { name: text, value: text, concealed: bool } ], pad: bytes }
-blob    = CAEAD-GCM.Seal(K, "share", meta, CBOR(content))           # 01 §4: n(12) ‖ C(32) ‖ ct ‖ tag(16)
+blob    = CAEAD-GCM.Seal(K, "share", meta, CBOR(content))           # 01 §4: g(1) ‖ n(12) ‖ C(32) ‖ ct ‖ tag(16)
 ```
 
 - `meta` is deterministic CBOR (EN-1), at most 256 bytes. `created` and `expires` are Unix seconds (EN-5);
@@ -140,7 +140,7 @@ and FORCE (migration 00007).
 - SL-10 (create): the server parses `meta` with the same strict decoder as clients (`core/sharelink.ParseMeta`) and
   takes `expires` and `max_views` from it, so the enforced values are the ones the recipient sees. It requires
   `meta.id` = the request id, `expires` in the future and at most 30 days (plus one hour for clock skew) after the server's current time,
-  `max_views` 1…100, `|blob|` between 60 and 65 536 + 60 bytes, `|verifier|` = 32 and `|mail|` 0 or 316 (`mail`
+  `max_views` 1…100, `|blob|` between 61 and 65 536 + 61 bytes, `|verifier|` = 32 and `|mail|` 0 or 317 (`mail`
   only with `SYMBOLON_MAIL_CONFIRM=on`, MC-16). An id that exists is a conflict.
   At most 256 active shares per account. The server stores id, owner, meta, blob, verifier, `expires`, `max_views`;
   it never receives `K_link`, `K`, `A` or the password.

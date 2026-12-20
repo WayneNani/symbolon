@@ -4,14 +4,14 @@
     "hello": "{\"t\":\"hello\",\"v\":1,\"id\":\"BAQEBAQEBAQEBAQEBAQEBA\",\"nonce\":\"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU\"}",
     "pair-commit": "{\"t\":\"pair-commit\",\"v\":1,\"commit\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\"}",
     "pair-reveal": "{\"t\":\"pair-reveal\",\"pk\":\"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI\",\"nonce\":\"AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM\"}",
-    "req": "{\"t\":\"req\",\"c\":1,\"box\":\"BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBg\"}"
+    "req": "{\"t\":\"req\",\"c\":1,\"box\":\"BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY\"}"
   },
   "app": {
     "error": "{\"t\":\"error\",\"code\":\"locked\"}",
     "hello-ok": "{\"t\":\"hello-ok\",\"nonce\":\"CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws\"}",
     "pair-done": "{\"t\":\"pair-done\",\"id\":\"CQkJCQkJCQkJCQkJCQkJCQ\",\"mac\":\"CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgo\"}",
     "pair-keys": "{\"t\":\"pair-keys\",\"pk\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"nonce\":\"CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg\"}",
-    "res": "{\"t\":\"res\",\"c\":9007199254740991,\"box\":\"DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM\"}"
+    "res": "{\"t\":\"res\",\"c\":9007199254740991,\"box\":\"DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA\"}"
   },
   "host": {
     "attach": "{\"t\":\"attach\",\"v\":1,\"caller\":\"symbolon@symbolon.space\",\"browser\":\"/usr/lib/firefox/firefox\"}"

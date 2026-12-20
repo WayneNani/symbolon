@@ -198,6 +198,7 @@ type itemsBlob struct {
 }
 
 type itemsSigWire struct {
+	G  uint64 `cbor:"g"`
 	Ed []byte `cbor:"ed"`
 	ML []byte `cbor:"ml"`
 }

@@ -82,8 +82,13 @@ secret drawn in memory first (implemented in `internal/vaultapp/joinkeys.go`):
 - **Recovery:** after the fingerprint check (§4 step 3) the user switches the recovery to keys and anchors them;
   §4 step 7 adds the device with that authority id and the keys' `storage`. A code that does not fit keeps the
   anchors for another code; any other failure drops them.
+- **Sign-in (SK-7, `internal/vaultapp/signinkeys.go`):** server, handle, device name and RP ID as for a recovery, the
+  way of KS-14g and the anchors; then SK-7 with a connected key that is a passkey of the account, and the device joins
+  unconfirmed with that authority id and the keys' `storage`. A key that is no passkey of the account, a dismissed
+  touch or an unreachable server keep the anchors; a server whose answers contradict the log (SV-3, LC-2) drops them.
 
-Without a key store the app offers all three ways with keys only (KS-14g). A paired device then runs KS-13b (the key
+The app keeps nothing of an unfinished pairing, recovery or sign-in across a restart: it begins again with new
+anchors (OI-282). Without a key store the app offers all four ways with keys only (KS-14g). A paired device then runs KS-13b (the key
 is already an authority) or KS-13a; a recovered or otherwise unconfirmed device keeps only its anchors until head
 confirmation (§3.1, CF-5), because only a confirmed device registers passkeys (UC-2, SK-4). The CLI keeps its flow (§1,
 `symbolon passkey add`, SK-4).

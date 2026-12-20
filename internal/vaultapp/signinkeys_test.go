@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -303,4 +304,51 @@ func TestKeySignInWrongMode(t *testing.T) {
 	_, err := y.b.BeginKeyPairing(pairCarol("tablet"), false)
 	must(t, err)
 	wantCode(t, y.b.FinishKeySignIn(""), CodeNotFound)
+}
+
+// TestKeyJoinRestart (05 §1.1, OI-282): nothing of a pairing, recovery or sign-in with keys that has not joined
+// survives a restart of the app: no file is written before the join, the new process finds a fresh installation,
+// and a new attempt begins with new anchors.
+func TestKeyJoinRestart(t *testing.T) {
+	w := newWorld(t)
+	x, _ := keyAccountSheet(t, w)
+	req := RecoveryRequest{Server: origin, Handle: "carol", DeviceName: "tablet"}
+	for name, begin := range map[string]func(y *keyDesk) error{
+		"pairing": func(y *keyDesk) error {
+			_, err := y.b.BeginKeyPairing(pairCarol("tablet"), false)
+			return err
+		},
+		"recovery": func(y *keyDesk) error {
+			if _, err := y.b.StartRecovery(req); err != nil {
+				return err
+			}
+			_, err := y.b.RecoverWithKeys(false)
+			return err
+		},
+		"sign-in": func(y *keyDesk) error {
+			_, err := y.b.BeginKeySignIn(req, false)
+			return err
+		},
+	} {
+		y := joiner(t, w, x, true)
+		must(t, begin(y))
+		_, err := y.b.EnrollSetupKey("")
+		must(t, err)
+		if entries, err := os.ReadDir(y.dir); err == nil && len(entries) != 0 {
+			t.Fatalf("%s: written before the join: %v", name, entries)
+		}
+		y.app.Shutdown()
+		z := New(y.app.cfg) // a new process on the same directory
+		st, err := z.Setup()
+		must(t, err)
+		if st.Kind != "new" || z.onboard != nil {
+			t.Fatalf("%s: after a restart %+v", name, st)
+		}
+		_, err = z.BeginKeySignIn(t.Context(), req, false)
+		must(t, err)
+		if len(z.onboard.keys) != 0 || z.onboard.authority == y.app.onboard.authority {
+			t.Fatalf("%s: anchors kept", name)
+		}
+		z.Shutdown()
+	}
 }

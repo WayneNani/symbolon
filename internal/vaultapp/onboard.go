@@ -61,20 +61,30 @@ type onboarding struct {
 	set      *account.RecoverySet
 	invite   string
 	attempts int
-	// creating with security keys (05 §1.1): the chosen authority id, the anchored keys with their checks, and the
-	// signed recovery codes (FinishKeySetup); storeID is then "" (the secret exists only in memory and the wraps).
-	byKey bool
-	// deviceOnly: the user chose "protect only this device" for the keys (05 §1.1 step 1).
-	deviceOnly bool
-	authority  logs.ID
-	keys       []securityKeyRecord
-	checks     map[logs.Hash]keyCheck
-	codes      *account.Output
-	// recovering: the account, its served log and the AK envelopes (recovery material, 05 §4 step 2).
+	mode     joinMode
+	// with security keys (05 §1.1, and pairing and recovery onto a new security-key device): the chosen authority
+	// id and the anchored keys with their checks; storeID is then "" (the secret exists only in memory and the
+	// wraps). codes are the signed recovery codes of a new account (FinishKeySetup).
+	byKey     bool
+	authority logs.ID
+	keyJoin
+	codes *account.Output
+	// recovering and pairing: the account; recovering: its served log and the AK envelopes (recovery material, 05
+	// §4 step 2).
 	acct    logs.ID
 	entries []*logs.Entry
 	envs    account.Envelopes
 }
+
+// joinMode is what an onboarding does with this installation.
+type joinMode int
+
+const (
+	modeCreate  joinMode = iota // a new account (05 §1, §1.1)
+	modeRecover                 // a recovery with a code (05 §4)
+	modePair                    // a pairing with security keys before its rendezvous starts (05 §3, §1.1)
+	modeSignIn                  // a sign-in with a security key that is a passkey of the account (05 SK-7)
+)
 
 // dropOnboarding drops the onboarding's secrets and the platform secret it created in the key store.
 func (a *App) dropOnboarding(ctx context.Context) {
@@ -263,9 +273,19 @@ func (a *App) newDevice(o *onboarding, d *account.Device, conn Conn) (*session, 
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes
 	rec := &record{V: recordVersion, Server: o.server, Handle: o.handle, Account: d.Log().Account(), Name: o.name,
-		Authority: d.Authority(), KeyStore: a.cfg.Store.Kind(), StoreID: o.storeID, StateKey: wrap}
+		Authority: d.Authority(), StateKey: wrap}
+	if o.byKey {
+		o.apply(rec)
+	} else {
+		rec.KeyStore, rec.StoreID = a.cfg.Store.Kind(), o.storeID
+	}
 	if err := a.resetDirs(); err != nil {
 		return nil, err
+	}
+	if o.byKey {
+		if err := a.files().Save(fileKeyChecks, o.sealChecks(sk, d.Authority())); err != nil {
+			return nil, err
+		}
 	}
 	return a.newSession(rec, k, sk, d, conn, o.rp)
 }
@@ -284,13 +304,14 @@ func (a *App) adopt(ctx context.Context, o *onboarding, s *session) {
 func (a *App) StartRecovery(ctx context.Context, req RecoveryRequest) (RecoveryCheck, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.cfg.Store == nil {
+	if a.cfg.Store == nil && a.cfg.SecurityKeys == nil {
 		return RecoveryCheck{}, keystore.ErrUnavailable
 	}
 	o, err := a.joinTarget(ctx, req.Server, req.Handle, req.DeviceName, req.RPID)
 	if err != nil {
 		return RecoveryCheck{}, err
 	}
+	o.mode = modeRecover
 	anon, err := a.cfg.Net.Anonymous(ctx, o.server)
 	if err != nil {
 		return RecoveryCheck{}, err
@@ -328,11 +349,14 @@ func (a *App) FinishRecovery(ctx context.Context, code string) error {
 
 func (a *App) finishRecoveryLocked(ctx context.Context, code string) error {
 	o := a.onboard
-	if o == nil {
-		return CodeNotFound
+	if o == nil || o.mode != modeRecover {
+		return CodeNotFound // nothing, a new account or a pairing
 	}
-	if o.d != nil {
-		return CodeNotFound // a new account, not a recovery
+	if o.byKey {
+		return a.recoverWithKeys(ctx, o, code)
+	}
+	if a.cfg.Store == nil {
+		return keystore.ErrUnavailable
 	}
 	storeID := keystore.NewID()
 	ps, err := a.cfg.Store.Create(ctx, storeID)
@@ -366,6 +390,12 @@ func (a *App) joinRecovered(ctx context.Context, o *onboarding, d *account.Devic
 	if err != nil {
 		return err
 	}
+	return a.joinWith(ctx, o, d, out, conn)
+}
+
+// joinWith publishes a joined device's output over conn (a session of the authority that added it), stores the
+// device and opens it as an unlock does.
+func (a *App) joinWith(ctx context.Context, o *onboarding, d *account.Device, out *account.Output, conn Conn) error {
 	s, err := a.newDevice(o, d, conn)
 	if err != nil {
 		return err

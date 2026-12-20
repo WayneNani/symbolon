@@ -553,8 +553,8 @@ func TestKeyAuthorityFaults(t *testing.T) {
 	}
 
 	// The sealed copy, or the record, cannot be written after the upload: the passkey is in the account and keeps its
-	// credential (the key, which holds it, refuses a second registration), the key stays an anchor of this device and
-	// opens it.
+	// credential, the key stays an anchor of this device and opens it; the next registration takes the authority the
+	// key holds (KS-13b) without a second passkey.
 	for _, file := range []string{fileKeyChecks, fileDevice} {
 		z := keyAccount(t, newWorld(t), false)
 		zw := z.app.cfg.Net.(*memNet)
@@ -569,10 +569,14 @@ func TestKeyAuthorityFaults(t *testing.T) {
 		if len(passkeys(z)) != 1 || len(z.app.s.rec.keys()) != 1 || z.app.s.paired(anchor) {
 			t.Fatalf("%s: %d passkeys, entries %d", file, len(passkeys(z)), len(z.app.s.rec.keys()))
 		}
-		wantCode(t, z.b.RegisterKeyAuthority("", "k"), CodeKeyEnrolled)
+		must(t, z.b.RegisterKeyAuthority("", "k"))
+		if len(passkeys(z)) != 1 || len(zw.revoked) != 0 || len(z.app.s.rec.keys()) != 2 || !z.app.s.paired(anchor) {
+			t.Fatalf("%s: not taken: %d passkeys, %d entries", file, len(passkeys(z)), len(z.app.s.rec.keys()))
+		}
 		must(t, z.b.Lock())
 		must(t, z.b.UnlockWithSecurityKey(""))
-		if len(z.app.s.rec.keys()) != 1 || len(z.app.s.checks) != 1 || len(z.app.s.anchors) != 0 {
+		if len(z.app.s.rec.keys()) != 1 || z.app.s.rec.keys()[0].Authority == nil || len(z.app.s.checks) != 1 ||
+			len(z.app.s.anchors) != 0 {
 			t.Fatalf("%s: after the unlock %d entries", file, len(z.app.s.rec.keys()))
 		}
 	}

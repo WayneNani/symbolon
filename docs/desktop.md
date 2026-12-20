@@ -108,8 +108,17 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   einem Neustart der App. Danach bietet die App an, jeden Key als **Kontoschlüssel** (Passkey des Kontos) zu
   registrieren (`keyauthority.go`, zweimal berühren): Mit Key und PIN lässt sich dann ein neues Gerät anmelden, das
   unbestätigt bleibt und allen Geräten gemeldet wird. Wer „Nur dieses Gerät schützen“ wählt, behält die Keys als
-  Schlösser dieses Geräts; registrieren lässt sich ein Key später jederzeit in den Einstellungen. Ohne Schlüsselbund
-  bietet die App nur diesen Weg an; Koppeln und Wiederherstellen auf ein solches Gerät fehlen noch (OI-282).
+  Schlösser dieses Geräts; registrieren lässt sich ein Key später jederzeit in den Einstellungen.
+- **Koppeln und Wiederherstellen mit Security-Key** (`joinkeys.go`): Dieselbe Wegwahl wie beim neuen Konto. Die Keys
+  werden verankert, bevor das Gerät beitritt: beim Koppeln vor dem Kopplungscode (dafür fragt die App die RP-ID des
+  Kontos, Standard `symbolon.space`), beim Wiederherstellen nach dem Fingerabdruck-Vergleich und vor dem Code. Ein
+  gekoppeltes Gerät übernimmt einen Key, der schon Kontoschlüssel ist, ohne zweiten Passkey (KS-13b, „Als
+  Kontoschlüssel registrieren“); ein wiederhergestelltes Gerät bietet das erst nach der Gerätebestätigung an.
+- **Mit Security-Key anmelden** (`signinkeys.go`, SK-7): Auf einem neuen Gerät genügt ein Key, der schon
+  Kontoschlüssel ist: Server, Konto, Gerätename und RP-ID eingeben, die Keys dieses Geräts verankern, dann einmal
+  berühren. Die App prüft, dass der Server genau die benutzte Anmeldung bestätigt und das Kontoprotokoll diesen Key
+  für seinen Kontoschlüssel führt; sonst verwirft sie die Anker. Danach ist die App entsperrt, das Gerät aber
+  **unbestätigt** wie nach einer Wiederherstellung. Ohne Schlüsselbund bietet die App alle vier Wege nur mit Keys an.
 - **Wiederherstellen:** Server, Konto, Gerätename und die RP-ID vom Blatt. Die App zeigt den Konto-Fingerabdruck zum
   Vergleich mit dem Blatt; erst nach „Ja, er stimmt“ fragt sie den Code. Ein Code, der nicht passt, darf erneut
   eingegeben werden. Danach ist die App entsperrt, das Gerät aber **unbestätigt** und kann nur lesen.

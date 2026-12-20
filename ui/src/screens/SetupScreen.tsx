@@ -1,43 +1,47 @@
-import { useCallback, useEffect, useState, type ReactNode, type SubmitEvent } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useBackend } from '../backend/context';
 import { errorCode, type BackendErrorCode, type SetupState } from '../backend/types';
 import { LoadingState } from '../components/common';
 import { Icon } from '../components/icons';
 import { Button } from '../components/ui/button';
-import { Input, Label } from '../components/ui/input';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
-import { CreateAccountFlow, RecoverFlow } from './AccountSetup';
+import { CreateAccountFlow, PairFlow, RecoverFlow, SignInFlow } from './AccountSetup';
 
-type Mode = 'pair' | 'create' | 'recover';
+type Mode = 'pair' | 'create' | 'recover' | 'signin';
 const MODES: readonly Mode[] = ['pair', 'create', 'recover'];
+/** Where the app reaches security keys, a sign-in with a key that is a passkey of the account comes fourth (05 SK-7). */
+const KEY_MODES: readonly Mode[] = [...MODES, 'signin'];
 
 /**
  * Setup of an installation without a device: pair it with a device of the account (spec 05 §3), create a new account
- * (05 §1) or recover one with a recovery code (05 §4; AccountSetup.tsx, where the backend offers it). For pairing the
- * backend creates the device key in the key store, starts the rendezvous and returns the 130-bit code; the user types
- * it on the other device (`symbolon pair --accept`). Without a key store only a new account with security keys is
- * possible (spec/07 KS-14g, 05 §1.1); without keys either, the setup stops.
+ * (05 §1) or recover one with a recovery code (05 §4; AccountSetup.tsx, where the backend offers it). Each way protects
+ * the device with the key store or with security keys (07 KS-14g, 05 §1.1). Where the app reaches security keys, a
+ * fourth way signs in with a key that is a passkey of the account (05 SK-7). For pairing the backend creates the device
+ * key, starts the rendezvous and returns the 130-bit code; the user types it on the other device
+ * (`symbolon pair --accept`). Without a key store only the ways with security keys are possible; without keys either,
+ * the setup stops.
  */
 export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPaired: () => void }) {
   const { t } = useI18n();
   const backend = useBackend();
   const [code, setCode] = useState<string | null>(initial.code);
-  const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<BackendErrorCode | null>(null);
   const [mode, setMode] = useState<Mode>('pair');
   const account = backend.account;
   const securityKey = backend.securityKey;
   const noKeyStore = initial.keyStore === null;
-  // KS-14g: without a key store the keys are the only way; whether the app reaches any decides what is offered.
+  // Whether the app reaches security keys (keys need the account maintenance): KS-14g, without a key store the keys are
+  // the only way and decide what is offered; the sign-in with a key is offered only with them.
   const loadKeys = useCallback(
     () =>
-      noKeyStore && account !== undefined && securityKey !== undefined
+      account !== undefined && securityKey !== undefined
         ? securityKey.getSecurityKey().then((status) => status.available)
         : Promise.resolve(false),
-    [noKeyStore, account, securityKey],
+    [account, securityKey],
   );
   const keys = useAsync(loadKeys).state;
+  const keysReached = keys.status === 'ok' && keys.data;
 
   // While a code is shown, wait for the other device. A cancel (by the user or the backend's timeout) returns to the
   // form; any other failure is shown there.
@@ -53,29 +57,20 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
       const failed = errorCode(error);
       setFailure(failed === 'cancelled' ? null : failed);
       setCode(null);
-      setBusy(false);
     });
     return () => {
       active = false;
     };
   }, [backend, code, onPaired]);
 
-  if (noKeyStore) {
-    if (keys.status === 'loading') {
-      return (
-        <Frame title={t('setup.title')}>
-          <LoadingState />
-        </Frame>
-      );
-    }
-    if (keys.status === 'ok' && keys.data && account !== undefined) {
-      return (
-        <Frame title={t('setup.create.title')}>
-          <p className="m-0 text-sm text-muted">{t('setup.keysOnly')}</p>
-          <CreateAccountFlow account={account} securityKey={securityKey} keyStore={false} onDone={onPaired} />
-        </Frame>
-      );
-    }
+  if (noKeyStore && keys.status === 'loading') {
+    return (
+      <Frame title={t('setup.title')}>
+        <LoadingState />
+      </Frame>
+    );
+  }
+  if (noKeyStore && !keysReached) {
     return (
       <Frame title={t('setup.title')}>
         <p role="alert" className="m-0 text-sm text-bad">
@@ -107,33 +102,12 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
     );
   }
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = event.currentTarget.elements;
-    const value = (name: string) => (form.namedItem(name) as HTMLInputElement).value;
-    setBusy(true);
-    setFailure(null);
-    backend
-      .startPairing({
-        server: value('server'),
-        handle: value('handle'),
-        deviceName: value('device'),
-      })
-      .then(
-        (result) => {
-          setCode(result.code);
-        },
-        (error: unknown) => {
-          setBusy(false);
-          setFailure(errorCode(error));
-        },
-      );
-  };
-
+  const keyStore = !noKeyStore;
+  const keysOnly = noKeyStore && <p className="m-0 text-sm text-muted">{t('setup.keysOnly')}</p>;
   const modes =
     account === undefined ? null : (
       <div role="group" aria-label={t('setup.modes')} className="flex w-full gap-1 rounded-lg bg-page p-1">
-        {MODES.map((m) => (
+        {(keysReached ? KEY_MODES : MODES).map((m) => (
           <Button
             key={m}
             size="sm"
@@ -153,7 +127,8 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
     return (
       <Frame title={t('setup.create.title')}>
         {modes}
-        <CreateAccountFlow account={account} securityKey={backend.securityKey} onDone={onPaired} />
+        {keysOnly}
+        <CreateAccountFlow account={account} securityKey={securityKey} keyStore={keyStore} onDone={onPaired} />
       </Frame>
     );
   }
@@ -161,30 +136,33 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
     return (
       <Frame title={t('setup.recover.title')}>
         {modes}
-        <RecoverFlow account={account} onDone={onPaired} />
+        {keysOnly}
+        <RecoverFlow account={account} securityKey={securityKey} keyStore={keyStore} onDone={onPaired} />
+      </Frame>
+    );
+  }
+  if (account !== undefined && mode === 'signin') {
+    return (
+      <Frame title={t('setup.signin.title')}>
+        {modes}
+        {keysOnly}
+        <SignInFlow account={account} securityKey={securityKey} onDone={onPaired} />
       </Frame>
     );
   }
   return (
     <Frame title={t('setup.title')}>
       {modes}
-      <p className="m-0 text-sm text-muted">{t('setup.hint')}</p>
-      <form className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
-        <Label htmlFor="setup-server">{t('setup.server')}</Label>
-        <Input id="setup-server" name="server" type="url" required placeholder="https://vault.example.org" autoComplete="off" spellCheck={false} />
-        <Label htmlFor="setup-handle">{t('setup.handle')}</Label>
-        <Input id="setup-handle" name="handle" required autoComplete="off" spellCheck={false} />
-        <Label htmlFor="setup-device">{t('setup.device')}</Label>
-        <Input id="setup-device" name="device" required maxLength={64} defaultValue={t('setup.device.default')} />
-        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy}>
-          {busy ? t('setup.starting') : t('setup.pair')}
-        </Button>
-      </form>
-      {failure !== null && (
-        <p role="alert" className="m-0 text-sm text-bad">
-          {t(`error.${failure}`)}
-        </p>
-      )}
+      {keysOnly}
+      <PairFlow
+        backend={backend}
+        account={account}
+        securityKey={securityKey}
+        keyStore={keyStore}
+        failure={failure}
+        onFailure={setFailure}
+        onCode={setCode}
+      />
       {account === undefined && <p className="m-0 text-xs text-muted">{t('setup.noAccount')}</p>}
       {initial.keyStore === 'file' && <p className="m-0 text-xs text-warn">{t('setup.fileKey')}</p>}
     </Frame>

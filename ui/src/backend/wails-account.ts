@@ -10,6 +10,7 @@ import type {
   RecoveryRequest,
   RecoverySheet,
 } from './account-types';
+import type { PairingCode, PairingRequest } from './types';
 
 type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
 
@@ -50,11 +51,26 @@ export class WailsAccount implements AccountBackend {
   finishKeySetup(): Promise<RecoverySheet> {
     return this.call('FinishKeySetup');
   }
+  beginKeyPairing(request: PairingRequest, deviceOnly: boolean): Promise<KeySetup> {
+    return this.call('BeginKeyPairing', request, deviceOnly);
+  }
+  startKeyPairing(): Promise<PairingCode> {
+    return this.call('StartKeyPairing');
+  }
   startRecovery(request: RecoveryRequest): Promise<RecoveryCheck> {
     return this.call('StartRecovery', request);
   }
+  recoverWithKeys(deviceOnly: boolean): Promise<KeySetup> {
+    return this.call('RecoverWithKeys', deviceOnly);
+  }
   finishRecovery(code: string): Promise<void> {
     return this.call('FinishRecovery', code);
+  }
+  beginKeySignIn(request: RecoveryRequest, deviceOnly: boolean): Promise<KeySetup> {
+    return this.call('BeginKeySignIn', request, deviceOnly);
+  }
+  finishKeySignIn(pin: string): Promise<void> {
+    return this.call('FinishKeySignIn', pin);
   }
   cancelSetup(): Promise<void> {
     return this.call('CancelSetup');

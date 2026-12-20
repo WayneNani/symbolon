@@ -11,7 +11,9 @@ ApproveProposal(string, string) (ApprovalResult, error)
 AutoType(string) (AutoTypeResult, error)
 AwaitConfirmation() (error)
 AwaitPairing() (error)
+BeginKeyPairing(PairingRequest, bool) (KeySetup, error)
 BeginKeySetup(AccountRequest, bool) (KeySetup, error)
+BeginKeySignIn(RecoveryRequest, bool) (KeySetup, error)
 CancelAutoType() (error)
 CancelConfirmation() (error)
 CancelIdPLogin() (error)
@@ -36,6 +38,7 @@ DiscardSubmission(string, int) (error)
 EnrollSecurityKey(string) (error)
 EnrollSetupKey(string) (KeySetup, error)
 FinishKeySetup() (RecoverySheet, error)
+FinishKeySignIn(string) (error)
 FinishRecovery(string) (error)
 GeneratePassword() (string, error)
 GetAccount() (AccountInfo, error)
@@ -85,6 +88,7 @@ MoveToTrash(string) (error)
 NewRecoveryCodes() (RecoverySheet, error)
 OpenUrl(string, int) (error)
 PurgeItem(string) (error)
+RecoverWithKeys(bool) (KeySetup, error)
 RefreshIcons() (int, error)
 RegisterKeyAuthority(string, string) (error)
 ReleaseOrg(string) (ReleaseResult, error)
@@ -114,6 +118,7 @@ SetSshKey(string, SSHKeySettings) (error)
 SetWitnesses([]string, int) (error)
 StartAccount(AccountRequest) (RecoverySheet, error)
 StartConfirmation() (PairingCode, error)
+StartKeyPairing() (PairingCode, error)
 StartPairing(PairingRequest) (PairingCode, error)
 StartRecovery(RecoveryRequest) (RecoveryCheck, error)
 SyncNow() (SyncStatus, error)
@@ -182,7 +187,7 @@ OrgPolicyView {threshold: number, admins: number, settings: PolicySettings, supp
 OrgSummary {id: string, name: string, myRole: string}
 Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool}
 PairingCode {code: string}
-PairingRequest {server: string, handle: string, deviceName: string}
+PairingRequest {server: string, handle: string, deviceName: string, rpId: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
 PlannedVault {name: string, action: string}
 PolicySettings {shareLinks: string, shareLinkMaxDays: number, shareLinkMaxViews: number, minClient: number, deviceStorage: string, sshConfirm: bool, breachCheck: bool, export: bool, adminAccess: bool}

@@ -111,7 +111,7 @@ func StartPairing(account logs.ID, o Options) (*NewDevice, error) {
 		return nil, err
 	}
 	n := &NewDevice{account: account, code: crypto.GenerateCode(), keys: crypto.GenerateAuthorityKeys(),
-		authority: logs.NewID(), opts: o}
+		authority: o.authority(), opts: o}
 	n.kp, n.pid = deriveCode(n.code, "pairing")
 	name := must(crypto.CAEADSeal(n.kp, "pairing-name", mustCBOR(pairingNameAD{n.pid}), []byte(o.Name)))
 	n.upload = mustCBOR(pairingUpload{Pairing: n.pid, Account: account, Authority: n.authority,

@@ -635,9 +635,9 @@ describe('FakeBackend setup and sync', () => {
     const fake = new FakeBackend({ setup: 'new', now: () => NOW });
     expect(await fake.getSetup()).toEqual({ kind: 'new', keyStore: 'secret-service', code: null });
     for (const request of [
-      { server: 'http://x', handle: 'a', deviceName: 'd' },
-      { server: 'https://x', handle: ' ', deviceName: 'd' },
-      { server: 'https://x', handle: 'a', deviceName: '' },
+      { server: 'http://x', handle: 'a', deviceName: 'd', rpId: '' },
+      { server: 'https://x', handle: ' ', deviceName: 'd', rpId: '' },
+      { server: 'https://x', handle: 'a', deviceName: '', rpId: '' },
     ]) {
       await expect(fake.startPairing(request)).rejects.toMatchObject({ code: 'invalid' });
     }
@@ -645,9 +645,9 @@ describe('FakeBackend setup and sync', () => {
     expect(() => {
       fake.approvePairing();
     }).toThrow('no pairing waits');
-    const { code } = await fake.startPairing({ server: 'https://x', handle: 'a', deviceName: 'd' });
+    const { code } = await fake.startPairing({ server: 'https://x', handle: 'a', deviceName: 'd', rpId: '' });
     expect((await fake.getSetup()).code).toBe(code);
-    await expect(fake.startPairing({ server: 'https://x', handle: 'a', deviceName: 'd' })).rejects.toMatchObject({
+    await expect(fake.startPairing({ server: 'https://x', handle: 'a', deviceName: 'd', rpId: '' })).rejects.toMatchObject({
       code: 'invalid',
     });
     const wait = fake.awaitPairing();
@@ -656,7 +656,7 @@ describe('FakeBackend setup and sync', () => {
     await expect(wait).rejects.toMatchObject({ code: 'cancelled' });
     expect((await fake.getSetup()).kind).toBe('new');
     await fake.cancelPairing(); // nothing to cancel
-    await expect(new FakeBackend({ setup: 'new', keyStore: null }).startPairing({ server: 'https://x', handle: 'a', deviceName: 'd' })).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(new FakeBackend({ setup: 'new', keyStore: null }).startPairing({ server: 'https://x', handle: 'a', deviceName: 'd', rpId: '' })).rejects.toMatchObject({ code: 'unavailable' });
   });
 
   it('reports and refreshes the sync status while unlocked', async () => {

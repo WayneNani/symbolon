@@ -841,3 +841,52 @@ func TestCreateWithAuthority(t *testing.T) {
 		t.Fatal("no fresh authority id")
 	}
 }
+
+// TestJoinWithAuthority: pairing and recovery take a device authority id chosen before the device exists (05 §1.1,
+// §3, §4: security keys are anchored to it first); the zero id draws a fresh one.
+func TestJoinWithAuthority(t *testing.T) {
+	w, d := newWorld(t)
+	codes, out, err := d.AddRecoveryCodes()
+	ok(t, err)
+	w.store(out)
+	o := opts("new")
+	o.Authority = logs.NewID()
+	n, err := StartPairing(w.account, o)
+	ok(t, err)
+	if n.Authority() != o.Authority {
+		t.Fatalf("pairing authority %v, want %v", n.Authority(), o.Authority)
+	}
+	r, _, err := Recover(w.account, RecoveryParams{Served: w.served(), Envelopes: w.envs, Code: codes[0]}, o)
+	ok(t, err)
+	if r.Authority() != o.Authority {
+		t.Fatalf("recovered authority %v, want %v", r.Authority(), o.Authority)
+	}
+	if a, has := r.Log().Authority(o.Authority); !has || a.Kind != logs.AuthorityDevice {
+		t.Fatal("the recovery does not add the chosen authority")
+	}
+	n2, err := StartPairing(w.account, opts("new"))
+	ok(t, err)
+	if n2.Authority() == (logs.ID{}) || n2.Authority() == o.Authority {
+		t.Fatal("no fresh authority id")
+	}
+}
+
+// TestCheckPasskey: KS-13b accepts a key's output only for an active passkey authority of the log whose kid and
+// binding tag it derives (PK-4, AB-2).
+func TestCheckPasskey(t *testing.T) {
+	w, d := newWorld(t)
+	pk := logs.NewID()
+	out, err := d.AddPasskey(prf(3), pk, []byte("credential"), false, "key")
+	ok(t, err)
+	w.store(out)
+	l := d.Log()
+	ok(t, CheckPasskey(l, pk, prf(3)))
+	is(t, CheckPasskey(l, pk, prf(4)), logs.ErrBinding)            // another output: another kid
+	is(t, CheckPasskey(l, logs.NewID(), prf(3)), logs.ErrBinding)  // not in the log
+	is(t, CheckPasskey(l, d.Authority(), prf(3)), logs.ErrBinding) // a device, no passkey
+	is(t, CheckPasskey(l, pk, prf(3)[:8]), crypto.ErrKeySize)      // no PRF output
+	out, err = d.RemoveAndRotate(logs.ReasonRemoval, w.personal(), pk)
+	ok(t, err)
+	w.store(out)
+	is(t, CheckPasskey(d.Log(), pk, prf(3)), logs.ErrBinding) // removed
+}

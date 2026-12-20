@@ -12,7 +12,7 @@ import type {
   RecoverySheet,
 } from './account-types';
 import type { FakeAnchoredKey, FakeSetupState } from './fake-securitykey';
-import { BackendError } from './types';
+import { BackendError, type PairingCode, type PairingRequest } from './types';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
@@ -45,8 +45,13 @@ export const FAKE_CONFIRM_REQUEST: ConfirmRequestView = {
 /** The most keys of one device (spec/07 KS-9), as FAKE_MAX_KEYS. */
 const MAX_SETUP_KEYS = 4;
 
-/** A running account creation with keys (spec/05 §1.1): its inputs and anchored keys; finished once the sheet showed. */
+/**
+ * A running setup with keys (spec/05 §1.1): an account creation, a pairing, a recovery (the last paragraph of §1.1) or
+ * a sign-in with a key (SK-7), its inputs and anchored keys; finished once the sheet showed or the pairing code was
+ * handed out.
+ */
 interface KeySetupState {
+  purpose: 'create' | 'pair' | 'recover' | 'signin';
   keys: FakeAnchoredKey[];
   finished: boolean;
   server: string;
@@ -60,6 +65,11 @@ interface KeySetupState {
 export interface FakeSetupKeys {
   /** Anchors the connected key: a ceremony that rejects like one (PIN, the key's test hook). */
   anchor(pin: string): FakeAnchoredKey;
+  /**
+   * Signs in with the connected key (spec/05 SK-7): a ceremony that rejects like one (PIN, the key's test hook;
+   * "security-key-unknown" when the key is no passkey of the account).
+   */
+  signIn(pin: string): void;
   /** Stores the keys as the device's only way in, the state of the server step and the choice of step 1. */
   storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState, deviceOnly: boolean): void;
   /** Discards a refused stored setup; whether there was one. */
@@ -70,6 +80,10 @@ export interface FakeSetupKeys {
 export interface FakeAccountHost {
   /** The security keys of the app; undefined: the app cannot reach keys (beginKeySetup rejects "unavailable"). */
   keys?: FakeSetupKeys | undefined;
+  /** Whether the installation has a key store (07 §2.4); without one a recovery needs keys. */
+  keyStore(): boolean;
+  /** A pairing with keys started its rendezvous: the installation waits for the other device; returns the code. */
+  pairing(): string;
   /** A setup with keys is stored but not at the server: the installation holds a device and stays locked. */
   stored(): void;
   /** A stored setup was discarded: the installation holds no device any more. */
@@ -96,6 +110,8 @@ export class FakeAccount implements AccountBackend {
   private pending: { codes: string[]; attempts: number } | null = null;
   private serial = 0;
   private onboarding: 'create' | 'recover' | null = null;
+  /** The inputs of the running recovery. */
+  private recovering: { server: string; handle: string; rpId: string } | null = null;
   /** The running account creation with keys; finished once its sheet was shown. */
   private keySetup: KeySetupState | null = null;
   /**
@@ -103,6 +119,11 @@ export class FakeAccount implements AccountBackend {
    * the setup is stored either way, and the backend stays locked.
    */
   server: 'unavailable' | 'setup-refused' | null = null;
+  /**
+   * Test hook: how the server answers the next sign-in with a key (spec/05 SK-7) after the touch: "unavailable" keeps
+   * the anchored keys for another try, "integrity" (the server lied, LC-2) drops them.
+   */
+  signInServer: 'unavailable' | 'integrity' | null = null;
   private wait: {
     resolve: () => void;
     reject: (error: BackendError) => void;
@@ -267,12 +288,13 @@ export class FakeAccount implements AccountBackend {
     };
   }
 
-  /** The running setup with keys that has no sheet yet. */
-  private openKeySetup(): KeySetupState {
-    if (this.keySetup === null || this.keySetup.finished) {
+  /** The running setup with keys (of that purpose) that has no sheet or pairing code yet. */
+  private openKeySetup(purpose?: KeySetupState['purpose']): KeySetupState {
+    const setup = this.keySetup;
+    if (setup === null || setup.finished || (purpose !== undefined && setup.purpose !== purpose)) {
       throw new BackendError('not-found');
     }
-    return this.keySetup;
+    return setup;
   }
 
   beginKeySetup(request: AccountRequest, deviceOnly: boolean): Promise<KeySetup> {
@@ -287,6 +309,7 @@ export class FakeAccount implements AccountBackend {
       this.pending = null;
       this.onboarding = null;
       this.keySetup = {
+        purpose: 'create',
         keys: [],
         finished: false,
         server: request.server.trim(),
@@ -296,6 +319,54 @@ export class FakeAccount implements AccountBackend {
       };
       resolve(this.keyState());
     });
+  }
+
+  beginKeyPairing(request: PairingRequest, deviceOnly: boolean): Promise<KeySetup> {
+    return new Promise((resolve) => {
+      if (this.host.keys === undefined) {
+        throw new BackendError('unavailable');
+      }
+      const rpId = this.checkJoin(request);
+      this.pending = null;
+      this.onboarding = null;
+      this.keySetup = {
+        purpose: 'pair',
+        keys: [],
+        finished: false,
+        server: request.server.trim(),
+        handle: request.handle.trim(),
+        rpId,
+        deviceOnly,
+      };
+      resolve(this.keyState());
+    });
+  }
+
+  startKeyPairing(): Promise<PairingCode> {
+    return new Promise((resolve) => {
+      this.failed();
+      const setup = this.openKeySetup('pair');
+      if (setup.keys.length === 0) {
+        throw new BackendError('invalid');
+      }
+      setup.finished = true;
+      resolve({ code: this.host.pairing() });
+    });
+  }
+
+  /**
+   * The pairing ended (FakeBackend.approvePairing or cancelPairing): a pairing with keys stores its keys as the
+   * device's only way in once the other device accepted (they become keys to the account by registerKeyAuthority).
+   */
+  pairingEnded(paired: boolean): void {
+    const setup = this.keySetup;
+    if (setup?.purpose !== 'pair') {
+      return;
+    }
+    this.keySetup = null;
+    if (paired) {
+      this.host.keys?.storeSetup(setup.keys, 'done', setup.deviceOnly);
+    }
   }
 
   enrollSetupKey(pin: string): Promise<KeySetup> {
@@ -325,7 +396,7 @@ export class FakeAccount implements AccountBackend {
   finishKeySetup(): Promise<RecoverySheet> {
     return new Promise((resolve) => {
       this.failed();
-      const setup = this.openKeySetup();
+      const setup = this.openKeySetup('create');
       if (setup.keys.length === 0) {
         throw new BackendError('invalid');
       }
@@ -385,9 +456,29 @@ export class FakeAccount implements AccountBackend {
 
   startRecovery(request: RecoveryRequest): Promise<RecoveryCheck> {
     return new Promise((resolve) => {
-      this.checkJoin(request);
+      const rpId = this.checkJoin(request);
+      if (!this.host.keyStore() && this.host.keys === undefined) {
+        throw new BackendError('unavailable');
+      }
       this.onboarding = 'recover';
+      this.keySetup = null;
+      this.recovering = { server: request.server.trim(), handle: request.handle.trim(), rpId };
       resolve({ fingerprint: 'HX7Q-2MPA-91KD-F3RT-ZW8C' });
+    });
+  }
+
+  recoverWithKeys(deviceOnly: boolean): Promise<KeySetup> {
+    return new Promise((resolve) => {
+      this.failed();
+      if (this.host.keys === undefined) {
+        throw new BackendError('unavailable');
+      }
+      const recovering = this.recovering;
+      if (this.onboarding !== 'recover' || recovering === null) {
+        throw new BackendError('not-found');
+      }
+      this.keySetup = { purpose: 'recover', keys: [], finished: false, ...recovering, deviceOnly };
+      resolve(this.keyState());
     });
   }
 
@@ -397,10 +488,67 @@ export class FakeAccount implements AccountBackend {
       if (this.onboarding !== 'recover') {
         throw new BackendError('not-found');
       }
+      const setup = this.keySetup?.purpose === 'recover' ? this.keySetup : null;
+      if (setup === null && !this.host.keyStore()) {
+        throw new BackendError('unavailable');
+      }
+      if (setup?.keys.length === 0) {
+        throw new BackendError('invalid');
+      }
       if (normalise(code) !== normalise(FAKE_RECOVERY_CODE)) {
         throw new BackendError('invalid');
       }
       this.onboarding = null;
+      this.recovering = null;
+      this.keySetup = null;
+      if (setup !== null) {
+        this.host.keys?.storeSetup(setup.keys, 'done', setup.deviceOnly);
+      }
+      this.host.joined(false);
+      resolve();
+    });
+  }
+
+  beginKeySignIn(request: RecoveryRequest, deviceOnly: boolean): Promise<KeySetup> {
+    return new Promise((resolve) => {
+      if (this.host.keys === undefined) {
+        throw new BackendError('unavailable');
+      }
+      const rpId = this.checkJoin(request);
+      this.pending = null;
+      this.onboarding = null;
+      this.recovering = null;
+      this.keySetup = {
+        purpose: 'signin',
+        keys: [],
+        finished: false,
+        server: request.server.trim(),
+        handle: request.handle.trim(),
+        rpId,
+        deviceOnly,
+      };
+      resolve(this.keyState());
+    });
+  }
+
+  finishKeySignIn(pin: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.failed();
+      const setup = this.openKeySetup('signin');
+      if (setup.keys.length === 0) {
+        throw new BackendError('invalid');
+      }
+      this.host.keys?.signIn(pin); // beginKeySignIn checked the keys
+      const answer = this.signInServer;
+      this.signInServer = null;
+      if (answer === 'integrity') {
+        this.keySetup = null;
+      }
+      if (answer !== null) {
+        throw new BackendError(answer);
+      }
+      this.keySetup = null;
+      this.host.keys?.storeSetup(setup.keys, 'done', setup.deviceOnly);
       this.host.joined(false);
       resolve();
     });
@@ -408,6 +556,7 @@ export class FakeAccount implements AccountBackend {
 
   cancelSetup(): Promise<void> {
     this.onboarding = null;
+    this.recovering = null;
     this.pending = null;
     this.keySetup = null;
     if (this.host.keys?.discardSetup() === true) {

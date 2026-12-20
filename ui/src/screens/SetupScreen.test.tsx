@@ -23,9 +23,11 @@ describe('SetupScreen', () => {
     expect(await screen.findByRole('heading', { name: 'Dieses Gerät einrichten' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Koppeln', pressed: true })).toBeTruthy();
     expect(screen.queryByText(/symbolon init/)).toBeNull();
+    // The key store's pairing takes the RP ID from the other device.
+    expect(screen.queryByLabelText('Passkey-RP-ID (optional)')).toBeNull();
     await expectAccessible();
     await fillAndStart(user);
-    expect(start).toHaveBeenCalledWith({ server: 'https://vault.example.org', handle: 'alice', deviceName: 'Laptop' });
+    expect(start).toHaveBeenCalledWith({ server: 'https://vault.example.org', handle: 'alice', deviceName: 'Laptop', rpId: '' });
     expect(await screen.findByRole('heading', { name: 'Kopplungscode' })).toBeTruthy();
     expect(screen.getByText(FAKE_PAIRING_CODE)).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('Warte auf das andere Gerät …');
@@ -97,17 +99,21 @@ describe('SetupScreen', () => {
     await expectAccessible();
   });
 
-  it('offers only a new account with security keys without a key store (07 KS-14g)', async () => {
+  it('offers the ways with security keys only without a key store (07 KS-14g)', async () => {
     const backend = new FakeBackend({ setup: 'new', keyStore: null, securityKey: 'available', info: { preview: false } });
     const user = userEvent.setup();
     render(<App backend={backend} />);
-    expect(await screen.findByRole('heading', { name: 'Neues Konto anlegen' })).toBeTruthy();
-    expect(screen.getByText(/Kein Schlüsselbund des Systems gefunden\..*Koppeln und Wiederherstellen gehen so noch nicht\./)).toBeTruthy();
+    // The loading frame has the same title: wait for the form.
+    expect(await screen.findByText(/Kein Schlüsselbund des Systems gefunden\..*nur mit einem Sicherheitsschlüssel schützen\./)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Dieses Gerät einrichten' })).toBeTruthy();
     expect(screen.queryByText(/Kein Schlüsselspeicher gefunden/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Koppeln' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Wiederherstellen' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Koppeln', pressed: true })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Neues Konto' }));
+    expect(screen.getByRole('heading', { name: 'Neues Konto anlegen' })).toBeTruthy();
     const keyChoice = await screen.findByRole<HTMLInputElement>('radio', { name: 'Mit Sicherheitsschlüssel' });
-    expect(keyChoice.checked).toBe(true);
+    await waitFor(() => {
+      expect(keyChoice.checked).toBe(true);
+    });
     expect(screen.getByRole('radio', { name: 'Nur dieses Gerät schützen' })).toBeTruthy();
     expect(screen.queryByRole('radio', { name: 'Mit dem Schlüsselbund des Systems' })).toBeNull();
     await expectAccessible();

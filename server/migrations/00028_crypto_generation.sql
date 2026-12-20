@@ -11,24 +11,33 @@
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '5min';
 
+-- Each check is replaced in this transaction by the one for the new length: the guarantee changes on purpose, it
+-- does not go away.
+
+-- squawk-ignore ban-drop-constraint
 alter table app.attachment_chunks drop constraint attachment_chunks_chunk_check;
 alter table app.attachment_chunks add constraint attachment_chunks_chunk_check
   check (octet_length(chunk) in (4169, 8265, 16457, 32841, 65609, 131145, 262217, 524361, 1048649)) not valid;
 
+-- squawk-ignore ban-drop-constraint
 alter table app.share_links drop constraint share_links_blob_check;
 alter table app.share_links add constraint share_links_blob_check
   check (octet_length(blob) between 61 and 65597) not valid;
 
+-- squawk-ignore ban-drop-constraint
 alter table app.request_links drop constraint request_links_blob_check;
 alter table app.request_links add constraint request_links_blob_check
   check (octet_length(blob) between 61 and 4157) not valid;
 
+-- squawk-ignore ban-drop-constraint
 alter table app.share_links drop constraint share_links_mail_check;
 alter table app.share_links add constraint share_links_mail_check check (octet_length(mail) = 317) not valid;
 
+-- squawk-ignore ban-drop-constraint
 alter table app.request_links drop constraint request_links_mail_check;
 alter table app.request_links add constraint request_links_mail_check check (octet_length(mail) = 317) not valid;
 
+-- squawk-ignore ban-drop-constraint
 alter table app.mail_jobs drop constraint mail_jobs_sealed_check;
 alter table app.mail_jobs add constraint mail_jobs_sealed_check check (octet_length(sealed) = 317) not valid;
 

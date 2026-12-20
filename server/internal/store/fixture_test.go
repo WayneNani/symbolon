@@ -12,7 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/testdb"
 )
 
-// world is a store on a fresh database. The store package is tested here on its own (gobco measures it per
+// world is a store on a fresh database. The store package is tested here on its own (coverage is measured per
 // package); the API tests exercise it again through the handlers.
 type world struct {
 	t   *testing.T

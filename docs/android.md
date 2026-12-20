@@ -391,9 +391,9 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 
 | Was | Wie | Wo |
 |---|---|---|
-| Go: `core/autofill` | Tabellen, Fuzz-Ziel, 100 % Anweisungen und Bedingungen, mutonce 100 % | `make cover`, `make condcov`, `make mutonce` |
-| Go: `internal/vaultapp` (Autofill, Speicherart) | Memserver-Welten, gobco ≥ 95 % | `make condcov` |
-| Go: `mobile` | Memserver-Welt ohne Netz: Kopplung, Lesen, Sperre, Fehlercodes des Keystore, Autofill, Speicher; Golden-Test der Exporte; gobco ≥ 95 % (100 %) | `make test`, `make condcov` |
+| Go: `core/autofill` | Tabellen, Fuzz-Ziel, 100 % Anweisungen und Bedingungen, mutonce 100 % | `make cover`, `make mcdc`, `make mutonce` |
+| Go: `internal/vaultapp` (Autofill, Speicherart) | Memserver-Welten, Bedingungen ≥ 90 % (mutonce) | `make mcdc-rest` |
+| Go: `mobile` | Memserver-Welt ohne Netz: Kopplung, Lesen, Sperre, Fehlercodes des Keystore, Autofill, Speicher; Golden-Test der Exporte; Bedingungen ≥ 90 % (mutonce) | `make test`, `make mcdc-rest` |
 | Kotlin: ViewModel, Autofill-Felder und -Ziel, Fehlercodes | JUnit-Tests auf der JVM mit einem Fake-Backend (ohne native Bibliothek) | `make android-app` |
 | Kotlin: Einträge der Autofill-Antwort, Inline-Vorschläge | `FillPlanTest` (ein Eintrag je Treffer mit eigener Auswahl, gesperrt ohne Eintragsdaten, kein Geheimnis, Grenze und Vorgaben der Tastatur, ohne Inline-Anfrage nur die Liste, Inline-Unterstützung im Dienst und `minSdk` 30) | `make android-app` |
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Entwurf mit `keepField`), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |

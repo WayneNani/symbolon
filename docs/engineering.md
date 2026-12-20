@@ -93,31 +93,35 @@ client; it links no server code).
 3. **Statement coverage:** 100 % for the strict packages `core/cbor`, `core/crypto`, `core/logs`, `core/items` (and the others in
    `STRICT_DIRS` of the Makefile, e.g. `core/importer`);
    ≥ 95 % for the rest of `core/`; ≥ 85 % for `server/` (`make cover`, `make cover-server`).
-4. **Condition coverage 100 %** for the strict packages, measured with gobco (`make condcov`): every atomic condition
-   in every decision must be observed both true and false.
-5. **MC/DC measured** with mutonce (`make mcdc`): in strict packages every condition of every decision with `&&` or
-   `||` (in `if`, `for`, `switch`, `return`, assignments, arguments) must be shown to change the outcome on its own —
-   two passing test evaluations that differ only in that condition (unique cause with short circuit) — **100 %**,
-   CI job `go`. A decision mutonce cannot instrument (named bool type, `recover`, more than 32 conditions, arguments
-   of logging calls) is listed with the reason and counts as not covered: rewrite it as nested `if`s. Together with
-   gobco's 100 % condition coverage (single conditions, step 4) this is MC/DC for the strict packages. Until
-   2026-11-25 MC/DC held by construction instead (no `&&`/`||` in decisions, analyzer `tools/singlecond`); the
-   existing code keeps that style where it reads well, new code may use compound conditions. Outside strict
-   packages: gobco ≥ 95 % per package and, since 2026-12-02, MC/DC **100 %** as well: `make mcdc-rest` (the
-   packages of `MCDC_DIRS`: `CONDCOV95_DIRS`, `internal/sandbox`, `internal/agentsock/sysdep`; CI job `go`) and
-   `make mcdc-server` (the packages of `condcov-server`, against Postgres; CI job `server-db`). Where a condition
+4. **Condition coverage** with mutonce (`-mcdc`, since v0.3.0 also for decisions with a single condition): every
+   atomic condition in every decision (`if`, `for`, `switch` cases, comparisons and `!` wherever they appear) must be
+   observed both true and false. Until 2026-12-20 gobco measured this; mutonce counts the same places (compared on
+   2 782 conditions of `core/crypto`, `core/logs` and `internal/vaultapp`: the same gaps) in one build per run.
+5. **MC/DC measured** with mutonce (`make mcdc`): every condition of every decision with `&&` or `||` (in `if`,
+   `for`, `switch`, `return`, assignments, arguments) must be shown to change the outcome on its own — two passing
+   test evaluations that differ only in that condition (unique cause with short circuit). A decision mutonce cannot
+   instrument (e.g. more than 32 conditions, arguments of logging calls) is listed with the reason and counts as not
+   covered: rewrite it as nested `if`s. Until 2026-11-25 MC/DC held by construction instead (no `&&`/`||` in
+   decisions, analyzer `tools/singlecond`); the existing code keeps that style where it reads well, new code may use
+   compound conditions. Where a condition
    cannot be varied in a test (the result of a system call, code that runs only in a child process such as the
    import worker's `sandbox.Apply`), the decision moves into a function the tests call in their own process, or the
    call is injected through a package variable (`sandbox.seccompLevel`, `sandbox.seccompCall`). Only a condition
    that nothing but a race or another client's data can make true becomes an `if` of its own, with a comment that
    says so (`createVault`, `cmdUnshare` in `cmd/symbolon`).
-   Gates: `make condcov` (`core/client`, `cmd/symbolon`, `internal/agentsock`, `internal/ctap`, `internal/devicelayer`, `internal/eso`, `internal/broker`, `internal/broker/job`, `internal/idpflow`, `internal/directory`, `internal/keystore`, `internal/pwned`,
-   `internal/sshlocal`, `internal/vaultapp` and `mobile` ≥ 95 %) and `make condcov-server` (every
-   `server/` package except `internal/e2e` and `internal/testdb`, and `internal/broker/pgroles`, ≥ 95 %, against a real Postgres: it refuses to run
-   without `SYMBOLON_TEST_DATABASE_URL`; CI job `server-db`). The 95 % is a floor, not a target: a package sitting
+   Gates (`scripts/mcdc.sh`, per package; a decision with `&&` or `||` is covered in full in every package):
+   `make mcdc` (strict packages, **100 %** of the conditions, CI job `gates`), `make mcdc-rest` (the packages of
+   `MCDC_DIRS` in the Makefile, e.g. `core/client`, `cmd/symbolon`, `internal/ctap`, `internal/vaultapp`, `mobile`,
+   **≥ 90 %**, CI job `gates`; the hardening in `internal/sandbox` and `internal/agentsock/sysdep`, which runs in a
+   child process or only when a system call fails, has no floor, only the `&&`/`||` gate), `make mcdc-server` (every `server/` package except `internal/e2e` and
+   `internal/testdb`, and `internal/broker/pgroles`, ≥ 90 %, against a real Postgres: it refuses to run without
+   `SYMBOLON_TEST_DATABASE_URL`; CI job `server-gates`) and `make desktop-mcdc` (the desktop module without GTK,
+   ≥ 90 %, CI job `desktop-linux`). mutonce counts conditions, gobco counted outcomes (two per condition): a
+   condition seen only one way was half a gap for gobco and is a whole one for mutonce, so the former 95 % of gobco
+   is the 90 % here. The 90 % is a floor, not a target: a package sitting
    exactly on it fails the gate with the next uncovered branch, so new code brings its error paths with it. The two
-   largest server packages keep a margin of about three points (`server/internal/store` 211/214 = 98.6 %,
-   `server/internal/api` 585/590 = 99.2 %); what remains open there is a connection lost between two statements of
+   largest server packages keep a margin of about six points (`server/internal/store` 126/131 = 96.2 %,
+   `server/internal/api` 382/394 = 97.0 % of the conditions); what remains open there is a connection lost between two statements of
    one transaction and library errors the server's own configuration rules out. A condition no test can reach is removed by simplifying
    the code, not by contorting a test; a failure that cannot happen with the inputs the code prepared itself (a
    32-byte key, a name checked before) is an invariant (`invariant` in `cmd/symbolon`: a panic, not an error path).

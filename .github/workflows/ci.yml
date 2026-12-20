@@ -177,7 +177,8 @@ jobs:
       - name: Tests with race detector (shard 4 of 4)
         run: make race-cli SHARD=4 SHARDS=4
 
-  # MC/DC (mutonce, 100 %) of the strict and the other packages and the statement coverage gate.
+  # MC/DC and condition coverage (mutonce; strict packages 100 %, the others 90 % per package and every && or ||
+  # decision in full) and the statement coverage gate.
   gates:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -193,44 +194,10 @@ jobs:
           cache: false
       - name: MC/DC gate (strict packages, mutonce, 100 %)
         run: make mcdc
-      - name: MC/DC gate (other packages, mutonce, 100 %)
+      - name: MC/DC gate (other packages, mutonce, 90 % per package)
         run: make mcdc-rest
       - name: Statement coverage gate
         run: make cover
-
-  # Condition coverage (gobco) in two halves: condcov-light (strict packages and most of the rest), condcov-heavy
-  # (cmd/symbolon and internal/vaultapp).
-  condcov:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      TMPDIR: /dev/shm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Condition coverage gate (gobco; strict packages 100 %, others 95 %)
-        run: make condcov-light
-
-  condcov-heavy:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      TMPDIR: /dev/shm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Condition coverage gate (gobco, 95 %; cmd/symbolon and internal/vaultapp)
-        run: make condcov-heavy
 
   # Mutation testing of the lines a pull request changes in the strict packages (mutonce -diff, gate 95 %): catches
   # tests that execute code without checking its result, which the coverage gates cannot see. The full run over all
@@ -304,7 +271,7 @@ jobs:
           test -z "$(git status --porcelain -- api/gen)"
 
   # Coverage gates of the server packages and the broker's Postgres driver against a real Postgres: statements,
-  # conditions (gobco) and MC/DC (mutonce).
+  # conditions and MC/DC (mutonce).
   server-gates:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -334,9 +301,7 @@ jobs:
           cache: false
       - name: Server statement coverage gate (85 %)
         run: make cover-server
-      - name: Server condition coverage gate (gobco, 95 % per package)
-        run: make condcov-server
-      - name: Server MC/DC gate (mutonce, 100 %)
+      - name: Server MC/DC gate (mutonce, 90 % per package)
         run: make mcdc-server
 
   # SSH agent against real OpenSSH (>= 8.9; Ubuntu 24.04 ships 9.6) and Git (spec/09 §7): ssh-add, ssh-keygen -Y,
@@ -441,8 +406,8 @@ jobs:
         env:
           SYMBOLON_REQUIRE_DISPLAY: "1"
         run: xvfb-run -a make desktop-check
-      - name: Condition coverage of the desktop module (gobco, 95 %)
-        run: make desktop-condcov
+      - name: MC/DC of the desktop module (mutonce, 90 % per package)
+        run: make desktop-mcdc
       - name: Build
         working-directory: desktop
         run: go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -tags desktop,production,webkit2_41 -o symbolon-desktop .

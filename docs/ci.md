@@ -13,7 +13,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-cli-1`…`race-cli-4`, `gates`, `condcov`, `condcov-heavy`, `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-cli-1`…`race-cli-4`, `gates`, `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
 | `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff` | nichts |
@@ -38,17 +38,16 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
 - **race-cli-1 … race-cli-4:** `make race-cli SHARD=n SHARDS=4`: die Top-Level-Tests von `cmd/symbolon` auf vier Jobs
   verteilt, zusammen jeder Test genau einmal. Erst die langsamen aus `RACE_CLI_HEAVY` (Makefile), dann die übrigen
   sortiert, hin und her ausgeteilt (1 2 3 4 4 3 2 1 …), damit sich die langsamen nicht in einem Shard sammeln.
-- **gates:** MC/DC (mutonce, 100 %) der strengen und der übrigen Pakete (`make mcdc`, `make mcdc-rest`) und die
-  Anweisungsabdeckung (`make cover`).
-- **condcov, condcov-heavy:** Bedingungsabdeckung (gobco) in zwei Hälften: `make condcov-light` (strenge Pakete und
-  der Rest) und `make condcov-heavy` (`cmd/symbolon`, `internal/vaultapp`); `make condcov` macht beides.
+- **gates:** Bedingungsabdeckung und MC/DC mit mutonce, je Paket: strenge Pakete 100 % (`make mcdc`), die übrigen
+  ≥ 90 % (`make mcdc-rest`), Entscheidungen mit `&&`/`||` überall vollständig; dazu die Anweisungsabdeckung
+  (`make cover`). Bis 2026-12-20 lief die Bedingungsabdeckung mit gobco in den Jobs `condcov` und `condcov-heavy`.
 - **mutation-diff** (nur Pull Requests): mutonce auf den geänderten Zeilen der strengen Pakete
   (`make mutonce MUTONCE_FLAGS="-diff origin/<Basis>"`, Schwelle 95 %, Bericht als Artefakt). Ohne geänderte Zeilen in
   den strengen Paketen ist der Job sofort grün.
 - **server-db:** die Server-Tests unter `-race` gegen einen Postgres-18-Service (Digest gepinnt), der
   Ende-zu-Ende-Test muss wirklich laufen, und `make generate-api` ohne Diff.
-- **server-gates:** gegen denselben Service die Server-Abdeckung (`make cover-server`, `make condcov-server`) und MC/DC
-  der Server-Pakete (`make mcdc-server`, 100 %).
+- **server-gates:** gegen denselben Service die Anweisungsabdeckung des Servers (`make cover-server`) sowie
+  Bedingungsabdeckung und MC/DC der Server-Pakete (`make mcdc-server`, ≥ 90 % je Paket).
 - **ssh-interop:** `scripts/interop-ssh.sh` gegen das OpenSSH und Git des Runners, als root über `sudo`.
 - **lint:** golangci-lint (Version in der Action, Konfiguration `.golangci.yml`) über das Root-Modul. Renovate
   kennt die Version im `with: version:` der Action nicht; sie wird von Hand angehoben (das Release-Binary muss mit
@@ -61,7 +60,7 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   für `extension/e2e`.
 - **desktop-linux:** UI-Bundle bauen und einbetten, `make desktop-check` unter Xvfb (mit privatem `dbus-daemon`; der
   Test der Zwischenablage verlangt ein Display),
-  `make desktop-condcov`, Build mit WebKitGTK 4.1, Rauchtest unter Xvfb.
+  `make desktop-mcdc` (mutonce, ≥ 90 % je Paket), Build mit WebKitGTK 4.1, Rauchtest unter Xvfb.
 - **android:** baut das Image `tools/android/Containerfile` (Podman des Runners), bindet den Kern (gomobile), Unit-
   Tests, Android Lint und APKs; lädt die Test-APKs als Artefakt `android-test-apks` hoch.
 - **android-emulator:** lädt `android-test-apks`, Emulator mit KVM in `tools/android/Containerfile.emulator`,
@@ -153,12 +152,14 @@ brauchen keine Secrets.
 Gemessen am 9. Dezember 2026 lokal auf 4 Kernen (`taskset`), mit leerem Build-Cache je Schritt wie in einem frischen
 Job und `TMPDIR` im RAM: Build und vet 35 s, alle Tests 2,9 min, alle Tests unter `-race` 14,2 min (davon
 `cmd/symbolon` 13,6 min, daher die vier Shards), `make mcdc` 0,7 min, `make mcdc-rest` 2,3 min, `make cover` 2,2 min,
-`make condcov` 7,6 min, `make mcdc-server` 1 min, `make cover-server` 1,2 min, `make condcov-server` 4 min. Mit
+`make condcov` (gobco) 7,6 min, `make mcdc-server` 1 min, `make cover-server` 1,2 min, `make condcov-server` 4 min. Mit
 `TMPDIR` auf der verschlüsselten btrfs-Platte brauchten die Tests 17 min statt 2,9 und `make condcov` lief in das
 10-Minuten-Limit von `cmd/symbolon`. Allein `TestOrgFaults` brauchte unter `-race` 5,2 min, weil seine fünf Sweeps nacheinander auf
 den Resten der vorigen liefen; aufgeteilt in fünf Tests (`TestOrgFaults*`) sind es zusammen 17 s. Danach die vier
 Shards von `race-cli` je 1,5–3,6 min einschließlich Kompilieren, `make mcdc-rest` 1,5 min und `make condcov-heavy`
-1,9 min (auf 8 Kernen), `make condcov-light` 6,2 min. Die Jobs von `ci.yml` sollten damit je unter 10 Minuten
+1,9 min (auf 8 Kernen), `make condcov-light` 6,2 min. Seit mutonce v0.3.0 auch die einzelnen Bedingungen misst
+(20. Dezember 2026, ohne gobco, lokal ohne `taskset`): `make mcdc` 26 s, `make mcdc-rest` 1,5 min, `make mcdc-server`
+25 s, `make desktop-mcdc` 2 s; die Jobs `condcov` und `condcov-heavy` entfallen. Die Jobs von `ci.yml` sollten damit je unter 10 Minuten
 bleiben; jeder hat ein Limit von 20 Minuten.
 
 ## Der erste Lauf

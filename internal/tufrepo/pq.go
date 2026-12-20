@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -36,6 +35,9 @@ type EnrollSpec struct {
 	SSH map[string][]byte
 	// Password is the root password; required if the YubiKey signs root.
 	Password tufpq.Password
+	// NewPassword: Password was generated for this epoch (the first root key); otherwise it must match the check
+	// value of the epoch.
+	NewPassword bool
 }
 
 // Enroll registers the derivation credential on the one connected YubiKey and derives the hybrid key of each role
@@ -44,22 +46,41 @@ type EnrollSpec struct {
 func Enroll(ctx context.Context, auths []*ctap.Authenticator, p ctap.Prompt, creds *tufpq.Credentials,
 	spec EnrollSpec) (map[string]tuf.Key, error) {
 	var roles []string
+	// Placeholders until the keys are derived: the id of the SSH half with an empty SLH half (also checks the SSH
+	// half), and credential id 00.
 	entry := tufpq.Credential{Name: spec.Name, ID: "00", Roles: map[string]string{}}
 	for _, role := range tufpq.Roles {
-		if ssh, ok := spec.SSH[role]; ok {
-			roles = append(roles, role)
-			entry.Roles[role] = base64.StdEncoding.EncodeToString(ssh)
+		ssh, ok := spec.SSH[role]
+		if !ok {
+			continue
 		}
+		k, err := tuf.HybridKey(ssh, make([]byte, crypto.SLHPublicKeySize))
+		if err != nil {
+			return nil, fmt.Errorf("%w: role %s: %w", tufpq.ErrCredentials, role, err)
+		}
+		roles = append(roles, role)
+		entry.Roles[role] = k.ID()
 	}
 	salts, err := roleSalts(creds, roles, spec.Password)
 	if err != nil {
 		return nil, err
 	}
-	// Check the entry on a copy before the key is touched (the credential id is a placeholder).
+	// Check the entry and the root password on a copy before the key is touched (the ids are placeholders): the
+	// first root key of an epoch stores the check value of its generated password, later ones must match it.
 	check := *creds
 	check.Keys = slices.Clone(creds.Keys)
 	if err := check.Put(entry); err != nil {
 		return nil, err
+	}
+	if spec.SSH[tuf.RoleRoot] != nil {
+		if spec.NewPassword {
+			err = check.SetPassword(spec.Password)
+		} else {
+			err = check.CheckPassword(spec.Password)
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(auths) != 1 {
 		return nil, fmt.Errorf("%w: connect exactly one security key", ctap.ErrNoDevice)
@@ -84,16 +105,19 @@ func Enroll(ctx context.Context, auths []*ctap.Authenticator, p ctap.Prompt, cre
 	}
 	defer wipeAll(second)
 	keys := map[string]tuf.Key{}
+	entry.ID = hex.EncodeToString(r.CredentialID)
 	for i, role := range roles {
 		a, b := derivePublic(first[i], role, creds.Epoch), derivePublic(second[i], role, creds.Epoch)
 		if !bytes.Equal(a, b) {
 			return nil, ErrUnstable
 		}
-		// The checked entry holds the SSH half; the SLH half has its size.
+		// The SSH half was checked above; the SLH half has its size.
 		keys[role], _ = tuf.HybridKey(spec.SSH[role], a)
+		entry.Roles[role] = keys[role].ID()
 	}
-	// The checked copy with the real credential id (random, so still distinct).
-	check.Keys[len(check.Keys)-1].ID = hex.EncodeToString(r.CredentialID)
+	if err := check.Put(entry); err != nil {
+		return nil, err
+	}
 	*creds = check
 	return keys, nil
 }
@@ -170,23 +194,49 @@ func pqRP() ctap.RP {
 // the salt of Role with user verification, derives the key, checks that it is the SLH half of the key it signs for,
 // signs (crypto.SLHSign verifies the signature, PQ-8) and wipes the key.
 type YubiKeySLH struct {
-	Keys     ctap.Opener
-	Prompt   ctap.Prompt
-	Creds    *tufpq.Credentials
-	Role     string
-	Password tufpq.Password // root only
+	Keys   ctap.Opener
+	Prompt ctap.Prompt
+	Creds  []*tufpq.Credentials // the current epoch and archived ones (tufpq.ArchiveFile)
+	Role   string
+	// Password returns the root password of an epoch (root only; each epoch has its own, PQ-1c). Across an epoch
+	// change a root is signed with the keys of both epochs.
+	Password func(epoch uint32) (tufpq.Password, error)
 }
 
 // SignSLH implements SLHSigner.
 func (y YubiKeySLH) SignSLH(ctx context.Context, namespace string, data []byte, key tuf.Key) ([]byte, error) {
-	cred, role, ok := y.Creds.Find(key.SSHBlob())
-	if !ok {
-		return nil, fmt.Errorf("%w: no credential in %s for this key", ErrSLHKey, tufpq.CredentialsFile)
+	var creds *tufpq.Credentials
+	var cred tufpq.Credential
+	role := ""
+	for _, c := range y.Creds {
+		if k, r, ok := c.Find(key.ID()); ok {
+			creds, cred, role = c, k, r
+			break
+		}
+	}
+	if creds == nil {
+		return nil, fmt.Errorf("%w: no credential in %s or an archived epoch for key %s", ErrSLHKey,
+			tufpq.CredentialsFile, key.ID())
 	}
 	if role != y.Role {
 		return nil, ErrPQRole
 	}
-	salts, err := roleSalts(y.Creds, []string{y.Role}, y.Password)
+	var pw tufpq.Password
+	if y.Role == tuf.RoleRoot {
+		if y.Password == nil {
+			return nil, tufpq.ErrPasswordLength
+		}
+		p, err := y.Password(creds.Epoch)
+		if err != nil {
+			return nil, err
+		}
+		defer p.Wipe()
+		if err := creds.CheckPassword(p); err != nil {
+			return nil, err
+		}
+		pw = p
+	}
+	salts, err := roleSalts(creds, []string{y.Role}, pw)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +258,7 @@ func (y YubiKeySLH) SignSLH(ctx context.Context, namespace string, data []byte, 
 	}
 	prf := a.PRF
 	defer prf.Wipe()
-	_, priv, _ := tufpq.DeriveKey(prf, y.Role, y.Creds.Epoch) // a 32-byte output of a known role
+	_, priv, _ := tufpq.DeriveKey(prf, y.Role, creds.Epoch) // a 32-byte output of a known role
 	defer priv.Wipe()
 	return signSLH(priv, namespace, data, key)
 }

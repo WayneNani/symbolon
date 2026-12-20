@@ -6,8 +6,8 @@ cosign, offline signature of `SHA256SUMS` with a FIDO2 key, `docs/betrieb.md` "R
 (TUF 1.0) for freshness, rollback and key rotation. Implementation: `core/tuf` (verifier, strict package),
 `core/crypto/sshsig.go` (SSHSIG), `internal/update` (download and installation), `internal/tufrepo` and
 `cmd/symbolon-tuf` (repository tooling), `.github/workflows/tuf.yml` (online roles). Ceremonies: `docs/release.md`.
-§10 specifies the switch to hybrid Ed25519 + SLH-DSA signatures (the client side and `symbolon-tuf` are implemented,
-`symbolon-release` and the ceremony not yet).
+§10 specifies the switch to hybrid Ed25519 + SLH-DSA signatures (the client side, `symbolon-tuf`, `symbolon-release`
+and the workflows are implemented; the ceremony not yet).
 
 Rules are numbered UP-1… .
 
@@ -267,8 +267,8 @@ check, root rotation, renewal), and that the timestamp lifetime covers three int
 ## 10. Hybrid signatures (post-quantum, OI-283 item 1)
 
 **Client side implemented (`core/crypto/slhdsa`, `core/tuf`); `symbolon-tuf` (§10.6: `core/tufpq`,
-`internal/tufrepo`) implemented and tested with emulated keys; `symbolon-release`, `verify-release`, the workflows and
-the ceremony not yet.** Owner decisions of 2026-12-20 (`docs/entwurf-hybride-signaturen.md`, E1–E4). Until
+`internal/tufrepo`), `verify-release`, `symbolon-release` and the workflows (switched by the newest root having hybrid
+keys) implemented and tested with emulated keys, the tools also with a real YubiKey; the ceremony not yet.** Owner decisions of 2026-12-20 (`docs/entwurf-hybride-signaturen.md`, E1–E4). Until
 the switch (§10.5), §2–§9 describe the channel as it is. From the switch, every signature of the channel is
 Ed25519 **and** SLH-DSA, and a signature counts only if both halves verify. Rules are `PQ-`.
 
@@ -336,20 +336,30 @@ process sets `PR_SET_DUMPABLE = 0`).
     alphabet in lower case (`a`–`z`, `2`–`7`), in groups of 4. Input: ASCII space and `-` are removed and `A`–`Z`
     lowercased; any other character or a length other than 32 is refused with its own error before the YubiKey is
     touched. `P` in `salt_root` is these 32 ASCII bytes.
-  - `pq-enroll` finishes only after `P` has been typed back from each of the two paper copies and the root public keys
-    derived with it match. The owner keeps the copies in two places, apart from the YubiKeys. A lost `P` loses the
-    whole root role of the epoch (§8). `P` may change at an epoch change; that ceremony takes the old and the new `P`.
+  - One `P` per epoch: the first root key of an epoch generates it (`pq-enroll -new-password`; a chosen `P` is not
+    accepted), and `pq-enroll` finishes only after `P` has been typed back from each of the two paper copies and the
+    root public keys derived with it match. The credentials file keeps the check value
+    `H(LABEL("tuf-pq-password") ‖ u32be(e) ‖ N_e ‖ len16(P) ‖ P)` (160 random bits make it useless for guessing), so
+    later root keys of the epoch and every root signature refuse a wrong `P` before the YubiKey evaluates a salt.
+    The owner keeps the copies in two places, apart from the YubiKeys. A lost `P` loses the whole root role of the
+    epoch (§8). Each epoch has a new `P`; the renewal root is signed with the root keys of both epochs and asks for
+    the `P` of each.
   - Offline only: `pq-enroll` and every evaluation with `salt_root` run on the offline system. The `symbolon-tuf`
     binary used there MUST NOT come from the release machine: it is a release binary whose hash the owner checked
     against `SHA256SUMS` with `verify-release` and a root from an independent source, or a reproducible build on a
     second machine compared with it; its hash is noted in the ceremony record. Files carried back from the offline
     system are only signatures and metadata of the fixed formats (PQ-3, PQ-4).
 - The credential ids are public (useless without the YubiKey and its PIN) and live in
-  `release/tuf/pq-credentials.json`; a copy is kept offline with YubiKey C. The file is strict JSON
-  `{"epoch", "nonce" (hex), "keys": [{"name", "credential" (hex id), "roles": {role: SSH half (base64 wire)}}]}`:
-  one derivation credential per YubiKey serves all its roles, and each role keeps its own SSH credential
-  (`docs/release.md`), so the SSH half names the YubiKey and the role at signing. Names, credential ids and SSH
-  halves are unique in the file; at most 16 entries, 64 KiB. Enrolment derives every public key
+  `release/tuf/pq-credentials.json`; a copy is kept offline with YubiKey C. The file is strict JSON (no repeated
+  member names, also under case folding) `{"epoch", "nonce" (hex), "password" (hex check value of PQ-1c),
+  "keys": [{"name", "credential" (hex id), "roles": {role: key id of the hybrid key}}]}`: one derivation credential
+  per YubiKey serves all its roles, each role keeps its own SSH credential (`docs/release.md`), and the key id names
+  the epoch as well, since the SSH halves stay across epochs. Names, credential ids and key ids are unique in the
+  file; at most 16 entries, 64 KiB. When an epoch starts, the file of the previous one is kept as
+  `pq-credentials-<e>.json`: the renewal root is signed by the old root keys too (UP-6). One SSHSIG of a YubiKey
+  counts for every key of the signing roots with that SSH half (the classical and the hybrid key at the switch, the
+  keys of two epochs at a renewal), each hybrid entry with its own SLH half. The archive can be deleted once the
+  renewal root is published. Enrolment derives every public key
   twice and compares; every signature derives again and stops if the key is not the one the root lists.
 - The online key (snapshot, timestamp) gets an SLH-DSA half as a second CI secret (the 64-byte private key,
   environment `tuf-online`), generated from the CSPRNG of the offline system at the switch and at every epoch change.
@@ -428,12 +438,22 @@ release page name the first hybrid release, and older releases are marked as sup
   -release-threshold N` (hybrid keys); `sign -pq` (the SLH half from the YubiKey, exactly one connected) or
   `sign -slh-key FILE`, so `sign`, `release` and `renew` sign both halves; `publish -slh-key`; `add-signature -slh`
   carries the SLH half, so that the root is signed on the offline system; `sign-release` writes and checks
-  `SHA256SUMS.sigs`. Each signature is checked against the root before it is written (PQ-8). `hmac-secret` goes
+  `SHA256SUMS.sigs` (one entry per release key, entries of other keys or that do not verify dropped; at most 16
+  release keys); `slh-sign` makes the SLH half over a `payload` for `add-signature -slh`. Each signature is checked
+  against the root before it is written (PQ-8); files are written through a temporary file and a rename. Under a
+  hybrid root `release` lists `SHA256SUMS.sig` only if the SSH half of a release key made it, and
+  `SHA256SUMS.sigs` of a release may be replaced (its keys change with the epoch; `SHA256SUMS` does not). `hmac-secret` goes
   through `internal/ctap` (user verification, PIN protocol 2, `AssertTwo` for two salts).
-- `symbolon-release`: per release three touches (SSHSIG release, SSHSIG targets, one assertion with both salts) and
-  three PIN entries.
-- `symbolon-tuf verify-release vX.Y.Z -root <file>` for operators: checks `SHA256SUMS` against `SHA256SUMS.sigs` and
-  shows the key fingerprints. The root must come from an independent source; the fingerprints of the hybrid keys are
+- `symbolon-release`: under a hybrid root four touches and PIN entries per release: SSHSIG of `SHA256SUMS`, then
+  `sign-release -sig SHA256SUMS.sig -pq` (one assertion for the release SLH half; the SSHSIG is taken from
+  `SHA256SUMS.sig`), and after publishing SSHSIG and assertion for the targets. Not one assertion for both roles:
+  targets are signed hours later in another process, which would hold a derived private key in memory meanwhile, and
+  with the release and targets credentials on different YubiKeys (OI-163) one assertion cannot serve both. The
+  switch is the newest root of the tag (and of `main` for the targets) having hybrid keys; `release` then also
+  writes SHA3-256.
+- `symbolon-tuf verify-release -root <file> -assets <dir>` for operators: checks `SHA256SUMS` against
+  `SHA256SUMS.sigs` (`SHA256SUMS.sig` under a classical root) and the downloaded files against `SHA256SUMS`, and
+  shows the release keys with the fingerprints of their SSH halves; no network. The root must come from an independent source; the fingerprints of the hybrid keys are
   published outside the channel (`docs/betrieb.md`, on paper).
 - Signing only with the YubiKey attached directly, without a hub, dock or VM passthrough (the CTAP PIN protocol
   carries `prf_out` encrypted with P-256, so a recording of the USB traffic yields the key after W-Q).

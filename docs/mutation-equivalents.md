@@ -33,6 +33,7 @@ of their section says.
 | core/emergency (AP 3.6; 2026-11-26) | 90.7 % (23 of 248) | 97.2 %; 99.3 % (2026-11-26, 274 mutants) | 6; 2 |
 | core/tuf (AP 2.10, 2026-11-24) | 86.3 % (120 of 879) | 99.1 % (677 mutants) | 6 (#372 flaky in one run) |
 | core/tufpq (spec/16 §10.2, PQ-1, 2026-12-20) | 92.8 % | 98.7 % (236 mutants, one memory-killed) | 3 |
+| core/tufpq, core/tuf (review of the hybrid tools: credentials by key id, root password check, strict JSON; 2026-12-20) | – | 97.2 % / 98.8 % | 7 / 11 |
 | core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 100.0 % (170 mutants, one memory-killed) | 0 |
 | core/requestlink (AP 3.9, 2026-11-24) | 89.4 % (51 of 479) | 99.4 % (482 mutants, 4 timeouts counted as killed) | 3 |
 | core/crypto, CTAP2 primitives (AP 2.3, `-diff main`, 2026-11-25) | 91.2 % (16 survivors) | 98.8 % | 2 |
@@ -760,6 +761,20 @@ Remaining, all wiping secrets that no output depends on:
   overwritten before it is dropped; the caller gets nil and an error either way.
 - tufpq.go:150 #223 SBR `defer seed.Wipe()` (`DeriveKey`): the HKDF output is cleared after the key pair is made
   from it; the key pair is the same.
+
+After the review of the hybrid tools (credentials name the hybrid key id, the check value of the root password,
+`tuf.DecodeStrict`), ids of 2026-12-20: core/tufpq 97.2 %, core/tuf 98.8 % (the survivors of the sections above
+with new ids, and):
+
+- tufpq.go:98 #199, :104 #204 SBR `p.Wipe()`, :69 #166 SBR `clear(b)` (`GeneratePassword`), :149 #236 SBR
+  `defer clear(b)` and :167 #241 SBR `defer seed.Wipe()`: wiping, as above.
+- credentials.go:96 #49 LCR `c.Password != "" && len(…) != HashSize` → `==`: for the empty string the length is 0,
+  so both sides are true or the left is false and the right true; the result is the same for every input.
+- credentials.go:188 #135 ROR `ConstantTimeCompare(…) != 1` → `< 1`: the function returns only 0 or 1.
+- strict.go:20 #891 SBR `return ErrFormat`, :55 #927 and :62 #935 ERR `return err` → `return nil` (`walkJSON`
+  errors not passed up): every early return leaves the decoder inside the value, so the end-of-input check of
+  line 22 refuses it with the same `ErrFormat`. The tests with the repeated name two objects deep, in an array
+  followed by another element and in an array in an array kill the other mutants of `walkJSON`.
 
 ### core/sshagent, confirmation cache of unbound logins (SA-18; `-diff main`, ids of 2026-12-08)
 

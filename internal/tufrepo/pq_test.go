@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -56,7 +57,7 @@ var testPassword = tufpq.Password("abcdefghijklmnopqrstuvwxyz234567")
 func TestEnrollRefuses(t *testing.T) {
 	ssh := tuftest.NewKey().TUFKey().SSHBlob()
 	spec := func(name string, pw tufpq.Password) tufrepo.EnrollSpec {
-		return tufrepo.EnrollSpec{Name: name, SSH: map[string][]byte{tuf.RoleRoot: ssh}, Password: pw}
+		return tufrepo.EnrollSpec{Name: name, SSH: map[string][]byte{tuf.RoleRoot: ssh}, Password: pw, NewPassword: true}
 	}
 	good := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	for name, tc := range map[string]struct {
@@ -123,7 +124,7 @@ func TestEnrollEvaluationFails(t *testing.T) {
 		}})
 		creds := newCreds(t)
 		_, err := tufrepo.Enroll(bg, authsOf(t, k), pinPrompt{}, creds,
-			tufrepo.EnrollSpec{Name: "A", SSH: tc.ssh, Password: testPassword})
+			tufrepo.EnrollSpec{Name: "A", SSH: tc.ssh, Password: testPassword, NewPassword: true})
 		if !errors.Is(err, ctap.ErrDenied) {
 			t.Errorf("assertion %d: %v", n, err)
 		}
@@ -181,10 +182,20 @@ func TestYubiKeySLHRefuses(t *testing.T) {
 		}
 	}
 	y := func(role string, pw tufpq.Password, keys ...*ctaptest.Authenticator) tufrepo.YubiKeySLH {
-		return tufrepo.YubiKeySLH{Keys: opener(keys...), Prompt: pinPrompt{}, Creds: w.creds(), Role: role, Password: pw}
+		s := tufrepo.YubiKeySLH{Keys: opener(keys...), Prompt: pinPrompt{}, Creds: []*tufpq.Credentials{w.creds()},
+			Role: role}
+		if pw != nil {
+			s.Password = func(e uint32) (tufpq.Password, error) {
+				if e != 1 {
+					t.Fatal("epoch", e)
+				}
+				return bytes.Clone(pw), nil // SignSLH wipes it
+			}
+		}
+		return s
 	}
 	wrong := tufpq.Password(strings.Repeat("a", tufpq.PasswordLength))
-	right, err := tufpq.ParsePassword(w.password)
+	right, err := tufpq.ParsePassword([]byte(w.password))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +211,7 @@ func TestYubiKeySLHRefuses(t *testing.T) {
 		"no key connected":      {y(tuf.RoleRoot, right), w.hybridKey("A-root"), ctap.ErrNoDevice},
 		"two keys connected":    {y(tuf.RoleRoot, right, a, b), w.hybridKey("A-root"), ctap.ErrNoDevice},
 		"another YubiKey":       {y(tuf.RoleRoot, right, b), w.hybridKey("A-root"), ctap.ErrNoCredential},
-		"wrong root password":   {y(tuf.RoleRoot, wrong, a), w.hybridKey("A-root"), tufrepo.ErrSLHKey},
+		"wrong root password":   {y(tuf.RoleRoot, wrong, a), w.hybridKey("A-root"), tufpq.ErrPasswordWrong},
 	} {
 		if _, err := tc.s.SignSLH(bg, tuf.NamespaceMetadata, []byte("m"), tc.key); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v", name, err)
@@ -264,7 +275,14 @@ func TestHybridSigningRules(t *testing.T) {
 	if _, err := tufrepo.AddHybridSignature(file, tuf.RoleRoot, armored, make([]byte, crypto.SLHSignatureSize), allowed); !errors.Is(err, tuf.ErrSignature) {
 		t.Fatal(err)
 	}
-	if _, err := tufrepo.AddSignature(file, tuf.RoleRoot, armored, allowed); !errors.Is(err, tuf.ErrSignature) {
+	// Without an SLH half the SSHSIG counts for the classical key of root 1 only.
+	if out, err := tufrepo.AddSignature(file, tuf.RoleRoot, armored, allowed); err != nil ||
+		bytes.Count(out, []byte(`"keyid"`)) != 1 || bytes.Contains(out, []byte(`"slh"`)) {
+		t.Fatal(err)
+	}
+	// A key of targets 1 that is no root key has no hybrid key: an SLH half is refused.
+	targets := w.ssh["A-targets"].Armored(tuf.NamespaceMetadata, s.Canonical())
+	if _, err := tufrepo.AddHybridSignature(file, tuf.RoleRoot, targets, nil, allowed); !errors.Is(err, tufrepo.ErrNotAllowed) {
 		t.Fatal(err)
 	}
 	if _, err := tufrepo.AddHybridSignature(file, tuf.RoleTargets, armored, nil, allowed); err == nil {
@@ -398,7 +416,26 @@ func TestHybridTargetsAndRelease(t *testing.T) {
 		!strings.Contains(out, tuf.SigsName) {
 		t.Fatal(code, out)
 	}
-	if err := os.Remove(filepath.Join(assets, tuf.SigName)); err != nil {
+	// SHA256SUMS.sig, listed for operators, must be made by the SSH half of a release key.
+	sigFile := filepath.Join(assets, tuf.SigName)
+	sums0 := mustRead(t, filepath.Join(assets, tuf.SumsName))
+	w.cur = w.fido["A"]
+	w.must("sign-release", "-dir", w.r.Dir, "-assets", assets, "-key", "A-release", "-pq")
+	for name, b := range map[string][]byte{
+		"not armored":     []byte("x"),
+		"another SSH key": w.ssh["A-targets"].Armored(tuf.NamespaceRelease, sums0),
+		"another payload": w.ssh["A-release"].Armored(tuf.NamespaceRelease, []byte("x")),
+	} {
+		write(t, sigFile, b)
+		if code, out := w.run("release", "-dir", w.r.Dir, "-tag", "v1.0.0", "-assets", assets, "-expires", "90d"); code != 1 ||
+			!strings.Contains(out, "SSH half of a release key") {
+			t.Errorf("%s: %d %s", name, code, out)
+		}
+	}
+	if err := os.Remove(filepath.Join(assets, tuf.SigsName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(sigFile); err != nil {
 		t.Fatal(err)
 	}
 	w.cur = w.fido["A"]
@@ -486,6 +523,9 @@ func TestPQEnrollCommand(t *testing.T) {
 	if code, _ := enroll("-targets", w.pub("A-targets"), "-new-epoch", "4294967296"); code != 2 {
 		t.Fatal(code)
 	}
+	if code, out := enroll("-targets", w.pub("A-targets"), "-new-epoch", "2"); code != 2 || !strings.Contains(out, "first epoch is 1") {
+		t.Fatal(code, out)
+	}
 	// A typed-back copy that differs, a password with a foreign character.
 	n := 0
 	env := w.env()
@@ -502,11 +542,36 @@ func TestPQEnrollCommand(t *testing.T) {
 		t.Fatal(code, w.out.String())
 	}
 	w.password = strings.Repeat("1", tufpq.PasswordLength)
-	if code, out := enroll("-root", w.pub("A-root"), "-new-epoch", "1"); code != 1 || !strings.Contains(out, "2-7") {
+	if code, out := enroll("-root", w.pub("A-root"), "-new-epoch", "1", "-new-password"); code != 1 || !strings.Contains(out, "2-7") {
 		t.Fatal(code, out)
 	}
+	// The root password of an epoch is generated by its first root key (PQ-1c), not chosen.
+	if code, out := enroll("-root", w.pub("A-root"), "-new-epoch", "1"); code != 2 || !strings.Contains(out, "-new-password") {
+		t.Fatal(code, out)
+	}
+	if code, out := enroll("-targets", w.pub("A-targets"), "-new-epoch", "1", "-new-password"); code != 2 ||
+		!strings.Contains(out, "needs a root key") {
+		t.Fatal(code, out)
+	}
+	w.password = ""
+	w.must("pq-enroll", "-dir", w.r.Dir, "-name", "A", "-out", w.keys, "-root", w.pub("A-root"), "-new-epoch", "1",
+		"-new-password")
+	w.password = groups.FindStringSubmatch(w.out.String())[1]
+	// Later root keys type the password once; a wrong one is refused before the key is touched.
+	w.cur = w.fido["B"]
+	if code, out := w.run("pq-enroll", "-dir", w.r.Dir, "-name", "B", "-out", w.keys, "-root", w.pub("B-root"),
+		"-new-password"); code != 2 || !strings.Contains(out, "already") {
+		t.Fatal(code, out)
+	}
+	right := w.password
 	w.password = string(testPassword)
-	w.must("pq-enroll", "-dir", w.r.Dir, "-name", "A", "-out", w.keys, "-root", w.pub("A-root"), "-new-epoch", "1")
+	if code, out := w.run("pq-enroll", "-dir", w.r.Dir, "-name", "B", "-out", w.keys, "-root", w.pub("B-root")); code != 1 ||
+		!strings.Contains(out, "wrong root password") {
+		t.Fatal(code, out)
+	}
+	w.password = right
+	w.must("pq-enroll", "-dir", w.r.Dir, "-name", "B", "-out", w.keys, "-root", w.pub("B-root"))
+	w.cur = w.fido["A"]
 	// A key that cannot confirm credProtect 3.
 	w.fido["X"] = ctaptest.New(ctaptest.Config{PIN: "1234", NoCredProtect: true})
 	w.cur = w.fido["X"]
@@ -572,17 +637,48 @@ func TestRootCommandRelease(t *testing.T) {
 	if code, _ := w.run(append(base, "-release", w.key("A-release"), "-release-signers", "x")...); code != 2 {
 		t.Fatal(code)
 	}
-	out := w.must(append(base, "-release", w.key("A-release"), "-release", w.key("A-targets"), "-release-threshold", "2")...)
+	// A second release key on YubiKey D (a second machine, OI-163).
+	w.ssh["D-release"] = tuftest.NewKey()
+	w.ssh["D-release"].WriteKey(t, w.keys, "D-release")
+	w.fido["D"] = ctaptest.New(ctaptest.Config{PIN: "1234"})
+	w.cur = w.fido["D"]
+	w.must("pq-enroll", "-dir", w.r.Dir, "-name", "D", "-release", w.pub("D-release"), "-out", w.keys)
+	out := w.must(append(base, "-release", w.key("A-release"), "-release", w.key("D-release"), "-release-threshold", "2")...)
 	if !strings.Contains(out, "3.root.json") {
 		t.Fatal(out)
 	}
-	// One signature does not meet the release threshold 2 of root 3.
+	// One signature does not meet the release threshold 2 of root 3, two do.
 	assets := t.TempDir()
 	write(t, filepath.Join(assets, tuf.SumsName), []byte("sums"))
-	w.cur = w.fido["A"]
-	if out := w.must("sign-release", "-dir", w.r.Dir, "-assets", assets, "-key", "A-release", "-pq"); !strings.Contains(out,
-		"1 signature(s), below the threshold") {
+	signRelease := func(n string) string {
+		w.cur = w.fido[n]
+		return w.must("sign-release", "-dir", w.r.Dir, "-assets", assets, "-key", n+"-release", "-pq")
+	}
+	if out := signRelease("A"); !strings.Contains(out, "1 signature(s), below the threshold") {
 		t.Fatal(out)
+	}
+	if out := signRelease("D"); !strings.Contains(out, "2 signature(s), threshold met") {
+		t.Fatal(out)
+	}
+	// An entry that does not verify is dropped when the file is signed again.
+	sigs := filepath.Join(assets, tuf.SigsName)
+	var f tuf.ReleaseSignatures
+	if err := json.Unmarshal(mustRead(t, sigs), &f); err != nil {
+		t.Fatal(err)
+	}
+	f.Signatures[1].SLH = strings.Repeat("00", crypto.SLHSignatureSize)
+	b, _ := json.Marshal(f)
+	write(t, sigs, b)
+	if out := signRelease("A"); !strings.Contains(out, "1 signature(s), below the threshold") {
+		t.Fatal(out)
+	}
+	// More than 16 release keys are refused (SHA256SUMS.sigs has one entry per key).
+	many := w.r.Spec()
+	for range tuf.MaxReleaseSignatures {
+		many.Release = append(many.Release, tuftest.NewKey().AuthorizedKey())
+	}
+	if _, err := tufrepo.Root(many); !errors.Is(err, tufrepo.ErrRelease) {
+		t.Fatal(err)
 	}
 	c := tuftest.New(t, t0)
 	spec := c.Spec()
@@ -634,5 +730,143 @@ func TestTerminalSecret(t *testing.T) {
 	os.Stdin = r
 	if _, err := tufrepo.TerminalSecret(io.Discard, ""); err == nil || errors.Is(err, io.EOF) {
 		t.Fatal(err)
+	}
+}
+
+// TestSLHSignOffline: the air-gapped way (payload, ssh-keygen -Y sign and slh-sign elsewhere, add-signature -slh)
+// gives the same entries as sign -pq: one SSHSIG for the classical key of root 1 and the hybrid key of root 2.
+func TestSLHSignOffline(t *testing.T) {
+	w := hybridWorld(t)
+	root2 := filepath.Join(w.r.Dir, "2.root.json")
+	payload := filepath.Join(w.keys, "payload")
+	write(t, payload, []byte(w.must("payload", root2)))
+	write(t, filepath.Join(w.keys, "sig"), w.ssh["C-root"].Armored(tuf.NamespaceMetadata, mustRead(t, payload)))
+	w.cur = w.fido["C"]
+	out := w.must("slh-sign", "-dir", w.r.Dir, "-role", "root", "-key", w.key("C-root"), "-pq", payload)
+	f := strings.Fields(out) // stdout and stderr (prompts) share the buffer; the hex is the last line
+	write(t, filepath.Join(w.keys, "slh"), []byte(f[len(f)-1]+"\n"))
+	w.must("add-signature", "-dir", w.r.Dir, "-slh", filepath.Join(w.keys, "slh"), root2, filepath.Join(w.keys, "sig"))
+	b := mustRead(t, root2)
+	if _, sigs, err := tuf.ParseUnverified(b, tuf.RoleRoot); err != nil || len(sigs) != 2 {
+		t.Fatal(len(sigs), err)
+	}
+	classical := filepath.Join(w.keys, "classical.json")
+	write(t, classical, tufrepo.KeyJSON(w.r.Root[0].TUFKey()))
+	for name, tc := range map[string]struct {
+		args []string
+		code int
+	}{
+		"role":           {[]string{"-role", "snapshot", "-key", w.key("C-root"), "-pq", payload}, 2},
+		"no SLH source":  {[]string{"-role", "root", "-key", w.key("C-root"), payload}, 2},
+		"classical key":  {[]string{"-role", "root", "-key", classical, "-pq", payload}, 1},
+		"missing key":    {[]string{"-role", "root", "-key", w.key("none"), "-pq", payload}, 1},
+		"broken key":     {[]string{"-role", "root", "-key", payload, "-pq", payload}, 1},
+		"no payload":     {[]string{"-role", "root", "-key", w.key("C-root"), "-pq", w.key("none")}, 1},
+		"both sources":   {[]string{"-role", "root", "-key", w.key("C-root"), "-pq", "-slh-key", "x", payload}, 2},
+		"other YubiKey":  {[]string{"-role", "targets", "-key", w.key("A-targets"), "-pq", payload}, 1},
+		"wrong role key": {[]string{"-role", "targets", "-key", w.key("C-root"), "-pq", payload}, 1},
+	} {
+		if code, out := w.run(append([]string{"slh-sign", "-dir", w.r.Dir}, tc.args...)...); code != tc.code {
+			t.Errorf("%s: %d %s", name, code, out)
+		}
+	}
+	// The online key file is not the SLH key of a targets key.
+	if code, out := w.run("slh-sign", "-dir", w.r.Dir, "-role", "targets", "-key", w.key("A-targets"), "-slh-key",
+		filepath.Join(w.keys, tufrepo.OnlineSLHKeyFile), payload); code != 1 || !strings.Contains(out, "not the one") {
+		t.Fatal(code, out)
+	}
+}
+
+// TestVerifyRelease: the operators' check of downloaded files with a root from an independent source.
+func TestVerifyRelease(t *testing.T) {
+	w := hybridWorld(t)
+	w.switchRootSigned()
+	assets := w.assets("1.0.0")
+	w.cur = w.fido["A"]
+	w.must("sign-release", "-dir", w.r.Dir, "-assets", assets, "-key", "A-release", "-pq")
+	root2 := filepath.Join(w.r.Dir, "2.root.json")
+	out := w.must("verify-release", "-root", root2, "-assets", assets)
+	if !strings.Contains(out, "SHA256SUMS.sigs: signed by the release role of root 2 (threshold 1 of 1)") ||
+		!strings.Contains(out, "ssh SHA256:") || !strings.Contains(out, "ok  symbolon_linux_amd64") {
+		t.Fatal(out)
+	}
+	// The classical root 1 checks SHA256SUMS.sig.
+	root1 := filepath.Join(w.r.Dir, "1.root.json")
+	if out := w.must("verify-release", "-root", root1, "-assets", assets); !strings.Contains(out, "SHA256SUMS.sig: signed") {
+		t.Fatal(out)
+	}
+	// Only the files present are checked; none present, a changed file, a wrong signature file are refused.
+	partial := t.TempDir()
+	for _, n := range []string{tuf.SumsName, tuf.SigsName} {
+		write(t, filepath.Join(partial, n), mustRead(t, filepath.Join(assets, n)))
+	}
+	if code, out := w.run("verify-release", "-root", root2, "-assets", partial); code != 1 || !strings.Contains(out, "none of the files") {
+		t.Fatal(code, out)
+	}
+	write(t, filepath.Join(partial, "symbolon_linux_amd64"), []byte("other"))
+	if code, out := w.run("verify-release", "-root", root2, "-assets", partial); code != 1 || !strings.Contains(out, "differs") {
+		t.Fatal(code, out)
+	}
+	write(t, filepath.Join(partial, tuf.SigsName), []byte(`{"signatures":[]}`))
+	if code, out := w.run("verify-release", "-root", root2, "-assets", partial); code != 1 || !strings.Contains(out, "does not meet") {
+		t.Fatal(code, out)
+	}
+	write(t, filepath.Join(partial, tuf.SumsName), []byte("broken"))
+	write(t, filepath.Join(partial, tuf.SigsName), mustRead(t, filepath.Join(assets, tuf.SigsName)))
+	if code, _ := w.run("verify-release", "-root", root2, "-assets", partial); code != 1 {
+		t.Fatal(code)
+	}
+	for name, args := range map[string][]string{
+		"usage":          {},
+		"no root":        {"-root", w.key("none"), "-assets", assets},
+		"broken root":    {"-root", filepath.Join(assets, tuf.SumsName), "-assets", assets},
+		"no SHA256SUMS":  {"-root", root2, "-assets", t.TempDir()},
+		"no signatures":  {"-root", root1, "-assets", partial},
+		"unreadable dir": {"-root", root2, "-assets", filepath.Join(assets, tuf.SumsName)},
+	} {
+		if code, _ := w.run(append([]string{"verify-release"}, args...)...); code == 0 {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// switchRootSigned signs root 2 of hybridWorld with A and B (both halves).
+func (w *pqWorld) switchRootSigned() {
+	w.t.Helper()
+	root2 := filepath.Join(w.r.Dir, "2.root.json")
+	for _, n := range []string{"A", "B"} {
+		w.cur = w.fido[n]
+		w.must("sign", "-dir", w.r.Dir, "-key", n+"-root", "-pq", root2)
+	}
+}
+
+// TestSignReleaseWithSig: sign-release -sig takes the SSH half from SHA256SUMS.sig (symbolon-release: one touch
+// less) and checks it like a new one.
+func TestSignReleaseWithSig(t *testing.T) {
+	w := hybridWorld(t)
+	assets := w.assets("1.0.0")
+	w.cur = w.fido["A"]
+	sig := filepath.Join(assets, tuf.SigName)
+	if out := w.must("sign-release", "-dir", w.r.Dir, "-assets", assets, "-sig", sig, "-pq"); !strings.Contains(out,
+		"1 signature(s), threshold met") {
+		t.Fatal(out)
+	}
+	for name, args := range map[string][]string{
+		"neither":      {"-pq"},
+		"both":         {"-key", "A-release", "-sig", sig, "-pq"},
+		"missing file": {"-sig", filepath.Join(assets, "none"), "-pq"},
+	} {
+		if code, _ := w.run(append([]string{"sign-release", "-dir", w.r.Dir, "-assets", assets}, args...)...); code == 0 {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// A signature by another key, or over other data, is refused.
+	write(t, sig, w.ssh["A-targets"].Armored(tuf.NamespaceRelease, mustRead(t, filepath.Join(assets, tuf.SumsName))))
+	if code, _ := w.run("sign-release", "-dir", w.r.Dir, "-assets", assets, "-sig", sig, "-pq"); code != 1 {
+		t.Fatal(code)
+	}
+	write(t, sig, w.ssh["A-release"].Armored(tuf.NamespaceRelease, []byte("x")))
+	if code, _ := w.run("sign-release", "-dir", w.r.Dir, "-assets", assets, "-sig", sig, "-pq"); code != 1 {
+		t.Fatal(code)
 	}
 }

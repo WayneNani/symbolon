@@ -66,7 +66,7 @@ func refSeed(prf []byte, role string, e uint32) []byte {
 }
 
 func TestVector(t *testing.T) {
-	p, err := ParsePassword(vectorPassword)
+	p, err := ParsePassword([]byte(vectorPassword))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestPassword(t *testing.T) {
 	if len(p) != PasswordLength {
 		t.Fatalf("length %d", len(p))
 	}
-	q, err := ParsePassword(strings.ToUpper(p.Groups()))
+	q, err := ParsePassword([]byte(strings.ToUpper(p.Groups())))
 	if err != nil || string(q) != string(p) {
 		t.Fatal(q, err)
 	}
@@ -182,7 +182,7 @@ func TestPassword(t *testing.T) {
 	if got := Password("abcd").Groups(); got != "abcd" {
 		t.Fatal(got)
 	}
-	if q, err := ParsePassword("Abcd-efgh ijkl-MNOP qrst uvwx yz23 4567"); err != nil || string(q) != vectorPassword {
+	if q, err := ParsePassword([]byte("Abcd-efgh ijkl-MNOP qrst uvwx yz23 4567")); err != nil || string(q) != vectorPassword {
 		t.Fatal(q, err)
 	}
 	for in, want := range map[string]error{
@@ -199,7 +199,7 @@ func TestPassword(t *testing.T) {
 		vectorPassword[1:] + "`":  ErrPasswordChar, // the byte before a
 		vectorPassword[1:] + "{":  ErrPasswordChar, // the byte after z
 	} {
-		if _, err := ParsePassword(in); err != want {
+		if _, err := ParsePassword([]byte(in)); err != want {
 			t.Errorf("%q: %v", in, err)
 		}
 	}

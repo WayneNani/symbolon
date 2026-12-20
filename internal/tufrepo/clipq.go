@@ -1,6 +1,7 @@
 package tufrepo
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -34,26 +35,83 @@ func pqFlags(fs *flag.FlagSet) *pqOpts {
 
 // signer returns ssh, with the SLH-DSA half the flags choose (none: ssh alone, which signs for classical keys).
 func (o *pqOpts) signer(e Env, dir, role string, ssh Signer) (Signer, error) {
+	slh, err := o.slhSigner(e, dir, role)
+	if err != nil {
+		return nil, err
+	}
+	if slh == nil {
+		return ssh, nil
+	}
+	return Hybrid{SSH: ssh, SLH: slh}, nil
+}
+
+// slhSigner returns the SLH-DSA signer the flags choose, nil for none.
+func (o *pqOpts) slhSigner(e Env, dir, role string) (SLHSigner, error) {
 	if *o.pq && *o.slhKey != "" {
 		return nil, fmt.Errorf("%w: -pq and -slh-key exclude each other", errUsage)
 	}
 	if *o.slhKey != "" {
-		return Hybrid{SSH: ssh, SLH: SLHKeyFile(*o.slhKey)}, nil
+		return SLHKeyFile(*o.slhKey), nil
 	}
 	if !*o.pq {
-		return ssh, nil
+		return nil, nil
 	}
-	creds, err := loadCredentials(dir)
+	creds, err := loadAllCredentials(dir)
 	if err != nil {
 		return nil, err
 	}
 	y := YubiKeySLH{Keys: e.Keys, Prompt: keyPrompt{e}, Creds: creds, Role: role}
 	if role == tuf.RoleRoot {
-		if y.Password, err = askPassword(e, "Root password: "); err != nil {
-			return nil, err
+		y.Password = func(epoch uint32) (tufpq.Password, error) {
+			return askPassword(e, fmt.Sprintf("Root password of epoch %d: ", epoch))
 		}
 	}
-	return Hybrid{SSH: ssh, SLH: y}, nil
+	return y, nil
+}
+
+// cmdSLHSign prints the SLH-DSA half of a hybrid key over a payload (symbolon-tuf payload) in hex: the SLH
+// counterpart of ssh-keygen -Y sign for add-signature -slh. SLH-DSA signing verifies the half (PQ-8).
+func cmdSLHSign(ctx context.Context, args []string, e Env) error {
+	fs := newFlags("slh-sign", e)
+	dir := fs.String("dir", "", "repository directory (pq-credentials.json for -pq)")
+	role := fs.String("role", "", "role of the key: root or targets")
+	keyFile := fs.String("key", "", "the hybrid public key (JSON, from pq-enroll)")
+	pq := pqFlags(fs)
+	if err := parse(fs, args, 1, "dir", "role", "key"); err != nil {
+		return err
+	}
+	if *role != tuf.RoleRoot && *role != tuf.RoleTargets {
+		return fmt.Errorf("%w: -role is root or targets", errUsage)
+	}
+	b, err := os.ReadFile(*keyFile)
+	if err != nil {
+		return err
+	}
+	key, err := ParseKey(string(b))
+	if err != nil {
+		return err
+	}
+	if !key.IsHybrid() {
+		return fmt.Errorf("%w: %s is not a hybrid key", ErrSLHKey, *keyFile)
+	}
+	payload, err := os.ReadFile(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	slh, err := pq.slhSigner(e, *dir, *role)
+	if err != nil {
+		return err
+	}
+	if slh == nil {
+		return fmt.Errorf("%w: give -pq or -slh-key", errUsage)
+	}
+	// The signers check that the private key is the SLH half of key; SLH-DSA signing verifies its result (PQ-8).
+	sig, err := slh.SignSLH(ctx, tuf.NamespaceMetadata, payload, key)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(e.Stdout, hex.EncodeToString(sig))
+	return err
 }
 
 // credentialsPath is pq-credentials.json in the repository directory.
@@ -62,11 +120,42 @@ func credentialsPath(dir string) string {
 }
 
 func loadCredentials(dir string) (*tufpq.Credentials, error) {
-	b, err := os.ReadFile(credentialsPath(dir))
+	return readCredentials(credentialsPath(dir))
+}
+
+func readCredentials(path string) (*tufpq.Credentials, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // G304: a file of the operator's repository directory
 	if err != nil {
 		return nil, err
 	}
-	return tufpq.ParseCredentials(b)
+	c, err := tufpq.ParseCredentials(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+// loadAllCredentials loads pq-credentials.json and the archived epochs (pq-credentials-N.json), newest first.
+func loadAllCredentials(dir string) ([]*tufpq.Credentials, error) {
+	cur, err := loadCredentials(dir)
+	if err != nil {
+		return nil, err
+	}
+	all := []*tufpq.Credentials{cur}
+	for e := cur.Epoch - 1; e > 0; e-- {
+		c, err := readCredentials(filepath.Join(dir, tufpq.ArchiveFile(e)))
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if c.Epoch != e {
+			return nil, fmt.Errorf("%w: %s has epoch %d", tufpq.ErrCredentials, tufpq.ArchiveFile(e), c.Epoch)
+		}
+		all = append(all, c)
+	}
+	return all, nil
 }
 
 // askPassword reads the root password without echo (PQ-1c: format errors before the YubiKey is touched).
@@ -76,7 +165,7 @@ func askPassword(e Env, prompt string) (tufpq.Password, error) {
 		return nil, err
 	}
 	defer clear(b)
-	return tufpq.ParsePassword(string(b))
+	return tufpq.ParsePassword(b)
 }
 
 // keyPrompt asks for the PIN without echo and for the touch.
@@ -152,15 +241,25 @@ func cmdPQEnroll(ctx context.Context, args []string, e Env) error {
 	if len(roles) == 0 {
 		return fmt.Errorf("%w: give the SSH key of at least one role (-root, -targets, -release)", errUsage)
 	}
-	creds, err := enrollCredentials(*dir, *epoch)
+	creds, archive, err := enrollCredentials(*dir, *epoch)
 	if err != nil {
 		return err
+	}
+	switch {
+	case spec.SSH[tuf.RoleRoot] == nil && *newPassword:
+		return fmt.Errorf("%w: -new-password needs a root key (-root)", errUsage)
+	case spec.SSH[tuf.RoleRoot] != nil && *newPassword && creds.Password != "":
+		return fmt.Errorf("%w: epoch %d has a root password already", errUsage, creds.Epoch)
+	case spec.SSH[tuf.RoleRoot] != nil && !*newPassword && creds.Password == "":
+		return fmt.Errorf("%w: the first root key of epoch %d generates the root password: -new-password", errUsage,
+			creds.Epoch)
 	}
 	if spec.SSH[tuf.RoleRoot] != nil {
 		if spec.Password, err = enrollPassword(e, *newPassword); err != nil {
 			return err
 		}
 		defer spec.Password.Wipe()
+		spec.NewPassword = *newPassword
 	}
 	auths, err := ctap.OpenAll(ctx, e.Keys)
 	if err != nil {
@@ -173,42 +272,72 @@ func cmdPQEnroll(ctx context.Context, args []string, e Env) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(credentialsPath(*dir), creds.Marshal(), 0o644); err != nil { //nolint:gosec // G306: public credential ids
-		return err
-	}
+	// The public keys first: a credentials entry always has its keys written.
 	for _, role := range roles {
 		p := filepath.Join(*out, *name+"-"+role+".json")
-		if err := os.WriteFile(p, KeyJSON(keys[role]), 0o644); err != nil { //nolint:gosec // G306: a public key
+		if err := writeAtomic(p, KeyJSON(keys[role])); err != nil {
 			return err
 		}
 		fmt.Fprintf(e.Stdout, "%s: key id %s\n", p, keys[role].ID())
 	}
-	return nil
+	return writeCredentials(*dir, creds, archive)
 }
 
-// enrollCredentials loads pq-credentials.json, or starts epoch n with a new nonce (refused if the file has epoch n
-// or a later one).
-func enrollCredentials(dir string, n uint) (*tufpq.Credentials, error) {
+// writeCredentials replaces pq-credentials.json with creds; with archive the old file is kept there (the renewal
+// root of the new epoch is signed by the old root keys too, UP-6). The new file is written aside first, so a
+// failure leaves the old one in place.
+func writeCredentials(dir string, creds *tufpq.Credentials, archive string) error {
+	path := credentialsPath(dir)
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, creds.Marshal(), 0o644); err != nil { //nolint:gosec // G306: public credential ids
+		return err
+	}
+	// A hard link never replaces an existing archive; the rename then gives the name to the new file and leaves
+	// the old one under the archive name.
+	if archive != "" {
+		if err := os.Link(path, archive); err != nil {
+			return errors.Join(err, os.Remove(tmp))
+		}
+	}
+	return os.Rename(tmp, path)
+}
+
+// enrollCredentials loads pq-credentials.json, or starts epoch n with a new nonce: n must follow the epoch of the
+// file (or be 1 without one), and the file is then kept as the archive path returned (tufpq.ArchiveFile), which
+// must not exist yet.
+func enrollCredentials(dir string, n uint) (*tufpq.Credentials, string, error) {
 	creds, err := loadCredentials(dir)
 	if n == 0 {
-		return creds, err
-	}
-	if err == nil && uint(creds.Epoch) >= n {
-		return nil, fmt.Errorf("%w: %s already has epoch %d", errUsage, credentialsPath(dir), creds.Epoch)
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return creds, "", err
 	}
 	if n > 1<<32-1 {
-		return nil, fmt.Errorf("%w: -new-epoch too large", errUsage)
+		return nil, "", fmt.Errorf("%w: -new-epoch too large", errUsage)
 	}
-	return tufpq.NewCredentials(uint32(n), random32())
+	archive := ""
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if n != 1 {
+			return nil, "", fmt.Errorf("%w: no %s, the first epoch is 1", errUsage, credentialsPath(dir))
+		}
+	case err != nil:
+		return nil, "", err
+	case uint(creds.Epoch)+1 != n:
+		return nil, "", fmt.Errorf("%w: %s has epoch %d, the next is %d", errUsage, credentialsPath(dir), creds.Epoch,
+			creds.Epoch+1)
+	default:
+		archive = filepath.Join(dir, tufpq.ArchiveFile(creds.Epoch))
+		if _, err := os.Lstat(archive); !errors.Is(err, os.ErrNotExist) {
+			return nil, "", fmt.Errorf("%w: %s exists", errUsage, archive)
+		}
+	}
+	c, err := tufpq.NewCredentials(uint32(n), random32())
+	return c, archive, err
 }
 
-// enrollPassword generates the root password and has it typed back from both paper copies, or reads it twice
-// (PQ-1c).
+// enrollPassword generates the root password and has it typed back from both paper copies, or reads it once (Enroll
+// checks it against the check value of the epoch; PQ-1c).
 func enrollPassword(e Env, generate bool) (tufpq.Password, error) {
-	prompts := []string{"Root password: ", "Root password again: "}
+	prompts := []string{"Root password: "}
 	var p tufpq.Password
 	if generate {
 		p = tufpq.GeneratePassword()
@@ -226,7 +355,7 @@ func enrollPassword(e Env, generate bool) (tufpq.Password, error) {
 			p = got
 			continue
 		}
-		same := string(got) == string(p)
+		same := bytes.Equal(got, p)
 		got.Wipe()
 		if !same {
 			p.Wipe()
@@ -241,9 +370,17 @@ func cmdSignRelease(ctx context.Context, args []string, e Env) error {
 	dir := fs.String("dir", "", "repository directory (the newest root names the release keys)")
 	assets := fs.String("assets", "", "release assets directory with SHA256SUMS")
 	key := fs.String("key", "", "private key file of a release key for ssh-keygen -Y sign")
+	sigFile := fs.String("sig", "", "use this SHA256SUMS.sig as the SSH half instead of signing again (one touch less)")
 	pq := pqFlags(fs)
-	if err := parse(fs, args, 0, "dir", "assets", "key"); err != nil {
+	if err := parse(fs, args, 0, "dir", "assets"); err != nil {
 		return err
+	}
+	if (*key == "") == (*sigFile == "") {
+		return fmt.Errorf("%w: give -key or -sig", errUsage)
+	}
+	ssh := Signer(SignatureFile(*sigFile))
+	if *key != "" {
+		ssh = e.Signer(*key)
 	}
 	root, err := Repo{Dir: *dir}.LatestRoot()
 	if err != nil {
@@ -261,7 +398,7 @@ func cmdSignRelease(ctx context.Context, args []string, e Env) error {
 	if err != nil {
 		return err
 	}
-	signer, err := pq.signer(e, *dir, tuf.RoleRelease, e.Signer(*key))
+	signer, err := pq.signer(e, *dir, tuf.RoleRelease, ssh)
 	if err != nil {
 		return err
 	}
@@ -269,7 +406,7 @@ func cmdSignRelease(ctx context.Context, args []string, e Env) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, out, 0o644); err != nil { //nolint:gosec // G306: a public release file
+	if err := writeAtomic(path, out); err != nil {
 		return err
 	}
 	state := "below the threshold"
@@ -306,14 +443,16 @@ func cmdOnlineKeygen(_ context.Context, args []string, e Env) error {
 	clear(seed)
 	defer priv.Wipe()
 	key, _ := tuf.HybridKey(ssh, pub)
-	text := []byte(hex.EncodeToString(priv) + "\n")
+	text := make([]byte, hex.EncodedLen(len(priv))+1)
+	hex.Encode(text, priv)
+	text[len(text)-1] = '\n'
 	defer clear(text)
 	keyPath := filepath.Join(*out, OnlineSLHKeyFile)
 	if err := writeNew(keyPath, text); err != nil {
 		return err
 	}
 	p := filepath.Join(*out, OnlineKeyFile)
-	if err := os.WriteFile(p, KeyJSON(key), 0o644); err != nil { //nolint:gosec // G306: a public key
+	if err := writeAtomic(p, KeyJSON(key)); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.Stdout, "%s: secret for tuf-online (delete it here once stored); %s: key id %s\n", keyPath, p, key.ID())

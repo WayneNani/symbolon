@@ -39,12 +39,15 @@ Offline (owner, docs/release.md):
   sign      -dir D -key KEYFILE FILE                                     sign FILE with ssh-keygen -Y sign
   payload   FILE                                                         print the bytes to sign (air-gapped)
   add-signature -dir D [-slh SLHFILE] FILE SIGFILE                       add a signature made elsewhere
+  slh-sign -dir D -role R -key K.json -pq|-slh-key F PAYLOAD             the SLH-DSA half of hybrid key K over a
+            payload, in hex (for add-signature -slh, next to ssh-keygen -Y sign)
 Hybrid signatures (spec/16 §10; -pq: the SLH-DSA half from the YubiKey, -slh-key: from a key file):
   pq-enroll -dir D -name A [-root R.pub] [-targets T.pub] [-release L.pub] -out DIR [-new-epoch N] [-new-password]
             register the derivation credential of one YubiKey (the SSH keys of its roles on the same YubiKey),
             write its hybrid keys to DIR (offline system)
   sign      ... [-pq | -slh-key FILE]                                    also sign the SLH-DSA half
-  sign-release -dir D -assets DIR -key KEYFILE [-pq | -slh-key FILE]     add a signature to SHA256SUMS.sigs
+  sign-release -dir D -assets DIR -key KEYFILE|-sig SHA256SUMS.sig [-pq | -slh-key FILE]
+                                                                         add a signature to SHA256SUMS.sigs
   root      ... [-release K.json...] [-release-threshold N]              hybrid release keys
   online-keygen -ssh ONLINE.pub -out DIR                                 SLH-DSA half of the online key: the
                                                                          secret (for tuf-online) and the key
@@ -53,6 +56,10 @@ Online (CI):
   verify    -site SITE -root FILE [-release-signers release/allowed_signers]
                                                                          client check of a site (and that the
                                                                          newest root's release keys are these)
+Operators:
+  verify-release -root FILE -assets DIR                                  check downloaded release files against
+                                                                         SHA256SUMS and its signatures, with a
+                                                                         root from an independent source
 DUR is a Go duration or a number of days with "d" (e.g. 365d).
 `
 
@@ -74,7 +81,8 @@ func Run(ctx context.Context, args []string, e Env) int {
 	cmds := map[string]func(context.Context, []string, Env) error{
 		"root": cmdRoot, "release": cmdRelease, "renew": cmdRenew, "sign": cmdSign, "payload": cmdPayload,
 		"add-signature": cmdAddSignature, "publish": cmdPublish, "verify": cmdVerify, "pq-enroll": cmdPQEnroll,
-		"sign-release": cmdSignRelease, "online-keygen": cmdOnlineKeygen,
+		"sign-release": cmdSignRelease, "online-keygen": cmdOnlineKeygen, "slh-sign": cmdSLHSign,
+		"verify-release": cmdVerifyRelease,
 	}
 	cmd, ok := cmds[args[0]]
 	if !ok {
@@ -324,7 +332,7 @@ func signWith(_ context.Context, r Repo, path string, e Env,
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, out, 0o644); err != nil { //nolint:gosec // G306: public metadata
+	if err := writeAtomic(path, out); err != nil {
 		return err
 	}
 	_, sigs, _ := tuf.ParseUnverified(out, role)

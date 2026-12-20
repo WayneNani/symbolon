@@ -246,11 +246,26 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
   dazu.
 - **Hybride Signaturen (vorbereitet, nicht in Betrieb):** `symbolon-tuf` kann Ed25519 + SLH-DSA (spec/16 §10.6):
   `pq-enroll` pro YubiKey mit den SSH-Schlüsseln seiner Rollen (`-root`, `-targets`, `-release`; auf dem
-  Offline-System, das Root-Kennwort mit `-new-password` erzeugt und von beiden Papierkopien zurückgetippt),
-  `online-keygen`, `root -release`, `sign -pq` (genau ein YubiKey gesteckt), `sign-release` für
-  `SHA256SUMS.sigs`, `publish -slh-key`. Unter einem hybriden Root verlangt `symbolon-tuf` SHA3-256 in allen
-  Targets. Die Zeremonie und die Anpassung von `symbolon-release` und der Workflows folgen mit der Umstellung
-  (spec/16 §10.5); bis dahin gilt der Ablauf oben.
+  Offline-System; der erste Root-Schlüssel einer Epoche erzeugt das Root-Kennwort mit `-new-password`, beide
+  Papierkopien werden zurückgetippt, weitere Root-Schlüssel prüfen das Kennwort gegen den Prüfwert in
+  `pq-credentials.json`, bevor der YubiKey gefragt wird), `online-keygen`, `root -release`, `sign -pq` (genau ein
+  YubiKey gesteckt), `sign-release` für `SHA256SUMS.sigs` (`-sig SHA256SUMS.sig` übernimmt die vorhandene
+  SSH-Signatur), `slh-sign` (SLH-DSA-Hälfte über ein `payload` für `add-signature -slh`), `publish -slh-key`.
+  Unter einem hybriden Root verlangt `symbolon-tuf` SHA3-256 in allen Targets.
+  - **Epochenwechsel** (jährliche Root-Erneuerung): `pq-enroll -new-epoch N` (N = aktuelle + 1) legt die alte
+    Datei als `pq-credentials-<N-1>.json` ab; die Erneuerungs-Root wird von den Root-Schlüsseln beider Epochen
+    signiert (ein Touch pro YubiKey zählt für beide, das Kennwort jeder Epoche wird abgefragt). Das Archiv kann
+    weg, sobald die Erneuerungs-Root veröffentlicht ist.
+  - **Der Schalter ist der neueste Root in `release/tuf/`:** Hat er hybride Schlüssel, signiert `symbolon-release`
+    zusätzlich `SHA256SUMS.sigs` (ein Touch mehr: `sign-release -sig SHA256SUMS.sig -pq`) und die Targets mit
+    `-pq`, schreibt SHA3-256 (`release -sha3`); der Job `publish` von `release.yml` prüft `SHA256SUMS.sigs` mit
+    `verify-release` gegen diesen Root, und der Workflow `tuf` signiert mit `-sha3 -slh-key` (Secret
+    `TUF_ONLINE_SLH_KEY` der Umgebung `tuf-online`, ohne das Secret schlägt er fehl). Mit klassischem Root ändert
+    sich nichts. Vor dem Commit des ersten hybriden Roots: Secret anlegen, Zeremonie nach spec/16 §10.5.
+  - **Für Betreiber:** `symbolon-tuf verify-release -root ROOT.json -assets DIR` prüft heruntergeladene Assets
+    offline: `SHA256SUMS` gegen `SHA256SUMS.sigs` (unter einem klassischen Root `SHA256SUMS.sig`) und die Dateien
+    gegen `SHA256SUMS`; zeigt die Release-Schlüssel mit den Fingerprints ihrer SSH-Hälften. Den Root aus einer
+    unabhängigen Quelle nehmen (eigene Kopie, nicht vom selben Download).
 
 ## Flatpak
 

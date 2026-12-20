@@ -38,6 +38,9 @@ var (
 	ErrPasswordChar   = errors.New("tufpq: the root password contains a character outside a-z and 2-7")
 	ErrPasswordLength = errors.New("tufpq: the root password does not have 32 characters")
 	ErrPassword       = errors.New("tufpq: the root password belongs to the root salt only")
+	ErrPasswordWrong  = errors.New("tufpq: wrong root password for this epoch")
+	ErrNoPassword     = errors.New("tufpq: the epoch has no root password yet (pq-enroll -new-password)")
+	ErrPasswordSet    = errors.New("tufpq: the epoch has a root password already")
 )
 
 // Roles whose keys have an SLH-DSA half derived from a YubiKey. The online role (snapshot, timestamp) has a
@@ -61,7 +64,10 @@ type Password []byte
 func GeneratePassword() Password {
 	b := make([]byte, passwordBytes)
 	_, _ = rand.Read(b) // never fails since Go 1.24 (it crashes instead)
-	return Password(encoding.EncodeToString(b))
+	p := make(Password, PasswordLength)
+	encoding.Encode(p, b)
+	clear(b)
+	return p
 }
 
 // Groups returns the password in groups of 4 characters, as it is written on paper.
@@ -79,9 +85,9 @@ func (p Password) Wipe() { clear(p) }
 
 // ParsePassword reads a typed root password (PQ-1c): ASCII space and '-' are removed and A-Z lowercased; any other
 // character outside a-z and 2-7 is ErrPasswordChar, a length other than 32 ErrPasswordLength.
-func ParsePassword(s string) (Password, error) {
+func ParsePassword(s []byte) (Password, error) {
 	p := make(Password, 0, len(s))
-	for _, c := range []byte(s) {
+	for _, c := range s {
 		if c == ' ' || c == '-' {
 			continue
 		}
@@ -130,6 +136,17 @@ func salt(role string, epoch uint32, nonce, p []byte, withPassword bool) []byte 
 	if withPassword {
 		b = appendLen16(b, p)
 	}
+	h := crypto.Hash(b)
+	return h[:]
+}
+
+// PasswordCheck returns the check value of the root password P of epoch e stored in the credentials file (PQ-1c):
+// H(LABEL("tuf-pq-password") ‖ u32be(e) ‖ N_e ‖ len16(P) ‖ P). P has 160 bits from the CSPRNG, so the value does
+// not help to guess it; it lets the tools refuse a wrong P before the YubiKey is asked.
+func PasswordCheck(epoch uint32, nonce []byte, p Password) []byte {
+	b := binary.BigEndian.AppendUint32(crypto.Label("tuf-pq-password"), epoch)
+	b = appendLen16(append(b, nonce...), p)
+	defer clear(b)
 	h := crypto.Hash(b)
 	return h[:]
 }

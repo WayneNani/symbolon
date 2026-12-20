@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"sort"
 	"strings"
 	"time"
@@ -328,19 +327,6 @@ func lowerHex(text string, n int) ([]byte, error) {
 	return b, nil
 }
 
-// decodeStrict decodes exactly one JSON value into v, rejecting unknown fields and trailing data.
-func decodeStrict(b []byte, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if dec.Decode(v) != nil {
-		return ErrFormat
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return ErrFormat
-	}
-	return nil
-}
-
 // ParseUnverified decodes and validates a metadata file of role (root, timestamp, snapshot or targets) without
 // checking its signatures: for the repository tooling, never for trust decisions.
 func ParseUnverified(b []byte, role string) (*Signed, []Signature, error) {
@@ -377,14 +363,14 @@ func parse(b []byte, role string) (*metadata, error) {
 		return nil, ErrFormat
 	}
 	var env Envelope
-	if err := decodeStrict(b, &env); err != nil {
+	if err := DecodeStrict(b, &env); err != nil {
 		return nil, err
 	}
 	if len(env.Signatures) > MaxSignatures {
 		return nil, ErrFormat
 	}
 	m := &metadata{raw: b, sigs: env.Signatures}
-	if err := decodeStrict(env.Signed, &m.Signed); err != nil {
+	if err := DecodeStrict(env.Signed, &m.Signed); err != nil {
 		return nil, err
 	}
 	if m.Type != role {

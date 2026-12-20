@@ -248,11 +248,11 @@ func TestCommandErrors(t *testing.T) {
 	// Writing the signed file fails (read-only directory).
 	if os.Geteuid() != 0 {
 		p := filepath.Join(r.Dir, "1.targets.json")
-		if err := os.Chmod(p, 0o400); err != nil {
+		if err := os.Chmod(r.Dir, 0o500); err != nil {
 			t.Fatal(err)
 		}
 		code, _, _ := run(t, t0, sig, "sign", "-dir", r.Dir, "-key", "k", p)
-		_ = os.Chmod(p, 0o600)
+		_ = os.Chmod(r.Dir, 0o700)
 		if code != 1 {
 			t.Fatal(code)
 		}

@@ -245,7 +245,7 @@ func ParseReleaseSignatures(b []byte) []Signature {
 		return nil
 	}
 	var f ReleaseSignatures
-	if decodeStrict(b, &f) != nil {
+	if DecodeStrict(b, &f) != nil {
 		return nil
 	}
 	if len(f.Signatures) > MaxReleaseSignatures {

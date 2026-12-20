@@ -278,7 +278,11 @@ func TestKeySetupInputs(t *testing.T) {
 	noStore := New(Config{Dir: t.TempDir(), Net: w.net, Clock: w.clock, SecurityKeys: x.confirmed.Opener()})
 	_, err = NewBindings(noStore).BeginKeySetup(newAccount(), false)
 	must(t, err)
+	// A recovery may join with keys (RecoverWithKeys): keys without a key store pass, neither of both does not.
 	_, err = NewBindings(noStore).StartRecovery(RecoveryRequest{Server: origin, Handle: "carol", DeviceName: "t"})
+	wantCode(t, err, CodeNotFound)
+	_, err = NewBindings(New(Config{Dir: t.TempDir(), Net: w.net, Clock: w.clock})).StartRecovery(
+		RecoveryRequest{Server: origin, Handle: "carol", DeviceName: "t"})
 	wantCode(t, err, CodeUnavailable)
 	x.app.cfg.SecurityKeys = nil
 	_, err = x.b.BeginKeySetup(newAccount(), false)

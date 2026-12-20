@@ -330,7 +330,12 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     authority of its **validated** account log (LC-2) does not register it again; it runs one assertion over that
     credential with both salts, derives the authority from output 1 and checks PK-4 and AB-2 against the log before
     it uses output 2. A credential the server lists but the log does not, or one whose derived kid differs, stops
-    with `logs.ErrBinding` and no entry is written.
+    with `logs.ErrBinding` and no entry is written. The app takes its candidates from the validated log only (the
+    active passkey authorities that no entry of the device uses yet) and asks the server nothing for them;
+    `RegisterKeyAuthority` probes the connected key for the device's anchors and then for these credentials, and
+    runs KS-13b when it finds one, else KS-13a (`internal/vaultapp/keyauthority.go`). The anchor of the key goes as
+    in KS-14f. A device whose registration stored the passkey but not its entry (05 §1.1 step 7) takes it this way
+    at the next attempt.
   - KS-13c (separation): `hmac-secret` is an HMAC under a per-credential secret, so the two outputs are independent;
     the prefixes `LABEL("prf")` and `LABEL("unlock")` keep the two inputs apart, and the server chooses neither
     the device authority id nor `unlock_input`. The server already lists the credential as an authority; the lock

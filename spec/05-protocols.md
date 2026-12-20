@@ -69,9 +69,22 @@ before anything reaches the server.
 
 If step 6 or 7 fails (network, key removed, PIN blocked), the device stays usable through the anchors; pending
 entries are retried (§18) and the registration of step 7 is offered until it succeeds. Pairing (§3) and recovery (§4)
-on a new `security-key` device run steps 2 to 4 before they join (not implemented yet, OI-282: without a key store
-the desktop app offers only a new account with security keys). A paired device then runs KS-13b (the key is
-already an authority) or KS-13a; a recovered or otherwise unconfirmed device keeps only its anchors until head
+on a new `security-key` device run steps 2 to 4 before they join, with the device authority id and the platform
+secret drawn in memory first (implemented in `internal/vaultapp/joinkeys.go`):
+
+- **Pairing:** the user enters server, handle, device name and the account's RP ID (default `symbolon.space`,
+  checked with 02 RI-8 against the server, as for a recovery), chooses the way of KS-14g, and anchors the keys; only
+  then does the app start the rendezvous of §3, with that authority id and the keys' `storage` in U. After E's
+  approval the record of the `security-key` store is written as in §3 step 7. A cancelled, failed or timed-out
+  pairing drops the secret and the anchors (the credentials stay unused on the keys); a rendezvous that could not
+  start keeps them for another try. The anchors' RP ID is the one entered; if the handover pins another one (07
+  HO-5), the anchors still unlock the device, but step 7 is not offered for them (KS-9 `rp_id`).
+- **Recovery:** after the fingerprint check (§4 step 3) the user switches the recovery to keys and anchors them;
+  §4 step 7 adds the device with that authority id and the keys' `storage`. A code that does not fit keeps the
+  anchors for another code; any other failure drops them.
+
+Without a key store the app offers all three ways with keys only (KS-14g). A paired device then runs KS-13b (the key
+is already an authority) or KS-13a; a recovered or otherwise unconfirmed device keeps only its anchors until head
 confirmation (§3.1, CF-5), because only a confirmed device registers passkeys (UC-2, SK-4). The CLI keeps its flow (§1,
 `symbolon passkey add`, SK-4).
 

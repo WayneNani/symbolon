@@ -3,7 +3,6 @@ package vaultapp
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
@@ -18,7 +17,6 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
-	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
 // Account creation with a security key (05 §1.1 steps 1–6, 07 KS-14, KS-14f). BeginKeySetup checks the inputs as
@@ -83,19 +81,6 @@ func setupAD(holder logs.ID) []byte {
 	return ad
 }
 
-// storage is the storage value of the setup's keys (07 KS-14c).
-func (o *onboarding) storage() string {
-	if len(o.keys) == 0 {
-		return logs.StorageSoftware
-	}
-	for _, c := range o.checks {
-		if !c.Passed {
-			return logs.StorageSoftware
-		}
-	}
-	return logs.StorageHardware
-}
-
 func (a *App) keySetup(o *onboarding) KeySetup {
 	out := KeySetup{Keys: []SetupKey{}, Max: maxKeys, Storage: o.storage()}
 	for _, e := range o.keys {
@@ -126,9 +111,7 @@ func (a *App) BeginKeySetup(ctx context.Context, req AccountRequest, deviceOnly 
 	if o.invite == "" {
 		return KeySetup{}, CodeInvalid
 	}
-	o.byKey, o.deviceOnly, o.authority, o.checks = true, deviceOnly, logs.NewID(), map[logs.Hash]keyCheck{}
-	o.ps = make(crypto.Secret, keystore.SecretSize)
-	_, _ = rand.Read(o.ps) // crypto/rand never fails (Go >= 1.24)
+	o.useKeys(deviceOnly)
 	a.onboard = o
 	return a.keySetup(o), nil
 }
@@ -205,6 +188,9 @@ func (a *App) FinishKeySetup() (RecoverySheet, error) {
 	if err != nil {
 		return RecoverySheet{}, err
 	}
+	if o.mode != modeCreate {
+		return RecoverySheet{}, CodeNotFound // a pairing or a recovery with keys
+	}
 	if len(o.keys) == 0 {
 		return RecoverySheet{}, CodeInvalid
 	}
@@ -231,7 +217,7 @@ func (a *App) storeSetup(o *onboarding) (*record, error) {
 	rec := &record{V: recordVersion, Server: o.server, Handle: o.handle, Account: o.d.Log().Account(), Name: o.name,
 		Authority: o.authority, KeyStore: keyStoreKeys, StateKey: wrap,
 		Saved: sealSaved(k, o.authority, o.d.Saved().Encode())}
-	rec.setKeys(o.keys, o.checks)
+	o.apply(rec)
 	j := setupJournal{V: 1, Invite: o.invite, RPID: o.rp, Storage: o.storage(), Output: devicelayer.JournalOf(o.out),
 		Codes: devicelayer.JournalOf(o.codes), Checks: []keyCheckEntry{}, DeviceOnly: o.deviceOnly}
 	for h, c := range o.checks {

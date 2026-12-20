@@ -30,6 +30,9 @@ type pairing struct {
 	cancel               context.CancelFunc
 	ctx                  context.Context
 	waiting              bool
+	// keys: a pairing with security keys (StartKeyPairing); storeID is then "" and the secret exists only in memory
+	// and the keys' wraps.
+	keys *keyJoin
 }
 
 // maxDeviceName bounds the device name typed in the setup screen (it is encrypted into the account log).
@@ -118,7 +121,7 @@ func (a *App) StartPairing(ctx context.Context, req PairingRequest) (PairingCode
 	if err != nil {
 		return PairingCode{}, err
 	}
-	p, err := a.startRendezvous(ctx, server, acct, name, ps)
+	p, err := a.startRendezvous(ctx, server, acct, a.options(ps, name))
 	if err != nil {
 		ps.Wipe()
 		_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), storeID)
@@ -129,10 +132,12 @@ func (a *App) StartPairing(ctx context.Context, req PairingRequest) (PairingCode
 	return PairingCode{Code: p.code}, nil
 }
 
-func (a *App) startRendezvous(ctx context.Context, server string, acct logs.ID, name string,
-	ps crypto.Secret) (*pairing, error) {
-	n, err := account.StartPairing(acct, a.options(ps, name))
-	invariant(err) // a 32-byte secret and a checked name of at most 64 characters
+// startRendezvous creates N's device with opts and uploads U (05 §3 steps 1–2, PR-5); the pairing holds
+// opts.Platform from then on.
+func (a *App) startRendezvous(ctx context.Context, server string, acct logs.ID, opts account.Options) (*pairing,
+	error) {
+	n, err := account.StartPairing(acct, opts)
+	invariant(err) // a 32-byte secret, a checked name of at most 64 characters and storage
 	anon, err := a.cfg.Net.Anonymous(ctx, server)
 	if err != nil {
 		return nil, err
@@ -142,8 +147,8 @@ func (a *App) startRendezvous(ctx context.Context, server string, acct logs.ID, 
 		return nil, err
 	}
 	pctx, cancel := context.WithCancel(context.Background())
-	return &pairing{server: server, name: name, acct: acct, ps: ps, n: n, anon: anon, poll: poll, code: n.Code(),
-		ctx: pctx, cancel: cancel}, nil
+	return &pairing{server: server, name: opts.Name, acct: acct, ps: opts.Platform, n: n, anon: anon, poll: poll,
+		code: n.Code(), ctx: pctx, cancel: cancel}, nil
 }
 
 // AwaitPairing waits until the existing device approved the pairing, then signs in, finishes the pairing (the
@@ -214,11 +219,20 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes
 	rec := &record{V: recordVersion, Server: p.server, Handle: p.handle, Account: p.acct, Name: p.name,
-		Authority: d.Authority(), KeyStore: a.cfg.Store.Kind(), StoreID: p.storeID, StateKey: wrap,
-		Saved: sealSaved(k, d.Authority(), d.Saved().Encode())}
+		Authority: d.Authority(), StateKey: wrap, Saved: sealSaved(k, d.Authority(), d.Saved().Encode())}
+	if p.keys != nil {
+		p.keys.apply(rec)
+	} else {
+		rec.KeyStore, rec.StoreID = a.cfg.Store.Kind(), p.storeID
+	}
 	// A pairing that failed after its first sync left a client state of another holder behind.
 	if err := a.resetDirs(); err != nil {
 		return err
+	}
+	if p.keys != nil {
+		if err := a.files().Save(fileKeyChecks, p.keys.sealChecks(sk, d.Authority())); err != nil {
+			return err
+		}
 	}
 	s, err := a.newSession(rec, k, sk, d, conn, "")
 	if err != nil {
@@ -249,7 +263,9 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 func (a *App) dropPairing(ctx context.Context, p *pairing) {
 	p.cancel()
 	p.ps.Wipe()
-	_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), p.storeID)
+	if p.storeID != "" {
+		_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), p.storeID)
+	}
 	a.pairing = nil // the only pairing: StartPairing refuses a second one
 }
 

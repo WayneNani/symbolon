@@ -1,30 +1,56 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
-import type { AccountBackend, KeySetup, RecoverySheet } from '../backend/account-types';
+import type { AccountBackend, KeySetup } from '../backend/account-types';
 import { errorCode, type BackendErrorCode } from '../backend/types';
 import { Button } from '../components/ui/button';
 import { Input, Label } from '../components/ui/input';
-import { useI18n } from '../i18n';
+import { useI18n, type MessageKey } from '../i18n';
+
+/** How the new device joins: a new account (spec/05 §1), pairing (§3) or recovery (§4). */
+export type JoinMode = 'create' | 'pair' | 'recover';
+
+/** "key": a security key as lock and key to the account; "device": a security key as lock of this device only. */
+export type Method = 'key' | 'device' | 'system';
+
+const KEY_HINTS: Record<JoinMode, MessageKey> = {
+  create: 'setup.method.key.hint',
+  pair: 'setup.method.key.hint.pair',
+  recover: 'setup.method.key.hint.recover',
+};
+
+/** What the chosen way means for a device that joins this way (05 §1.1 step 1, its last paragraph). */
+export function methodHint(method: Method, mode: JoinMode): MessageKey {
+  return method === 'key' ? KEY_HINTS[mode] : method === 'device' ? 'setup.method.device.hint' : 'setup.method.system.hint';
+}
+
+/** The label of "continue" with more than one key: what comes after the keys. */
+const CONTINUE: Record<JoinMode, MessageKey> = {
+  create: 'setup.key.continue',
+  pair: 'setup.key.continue.pair',
+  recover: 'setup.key.continue.recover',
+};
 
 /**
- * The keys of a new account's device (spec/05 §1.1 steps 2–4, 07 KS-14b, KS-14c): anchors the connected key (the PIN
- * once, four touches), lists the keys with their origin (05 SK-4a), asks for a second key at once and says what the
- * device will register. A key whose origin is not confirmed waits for the user's choice: use it anyway or remove it.
- * "Continue" creates the account locally and hands its recovery sheet on (onSheet). deviceOnly: the user chose "protect
- * only this device" (05 §1.1 step 1).
+ * The keys of a new device (spec/05 §1.1 steps 2–4, 07 KS-14b, KS-14c), before it joins: anchors the connected key
+ * (the PIN once, four touches), lists the keys with their origin (05 SK-4a), asks for a second key at once and says
+ * what the device will register. A key whose origin is not confirmed waits for the user's choice: use it anyway or
+ * remove it. "Continue" runs onFinish: a new account is created locally and shows its recovery sheet, a pairing shows
+ * its code, a recovery asks for its code (mode). deviceOnly: the user chose "protect only this device" (step 1).
  */
 export function KeySetupStep({
   account,
   setup,
+  mode,
   deviceOnly,
   onSetup,
-  onSheet,
+  onFinish,
   onCancel,
 }: {
   account: AccountBackend;
   setup: KeySetup;
+  mode: JoinMode;
   deviceOnly: boolean;
   onSetup: (setup: KeySetup) => void;
-  onSheet: (sheet: RecoverySheet) => void;
+  onFinish: () => Promise<void>;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
@@ -72,7 +98,7 @@ export function KeySetupStep({
     run('other', () => account.removeSetupKey(id), onSetup);
   };
   const finish = () => {
-    run('other', () => account.finishKeySetup(), onSheet);
+    run('other', onFinish, () => undefined);
   };
 
   const enrollLabel =
@@ -82,7 +108,7 @@ export function KeySetupStep({
       <p className="m-0 text-sm font-medium">
         {t('setup.method.chosen', { method: t(deviceOnly ? 'setup.method.device' : 'setup.method.key') })}
       </p>
-      <p className="m-0 text-sm text-muted">{t(deviceOnly ? 'setup.method.device.hint' : 'setup.method.key.hint')}</p>
+      <p className="m-0 text-sm text-muted">{t(methodHint(deviceOnly ? 'device' : 'key', mode))}</p>
       {keys.length > 0 && (
         <ul aria-label={t('setup.key.keys')} className="m-0 flex list-none flex-col gap-2 p-0">
           {keys.map((key, index) => {
@@ -181,7 +207,7 @@ export function KeySetupStep({
         </Button>
         {keys.length > 0 && !undecided && (
           <Button variant="primary" disabled={busy !== null} onClick={finish}>
-            {t(keys.length === 1 ? 'setup.key.continueSingle' : 'setup.key.continue')}
+            {t(keys.length === 1 ? 'setup.key.continueSingle' : CONTINUE[mode])}
           </Button>
         )}
       </div>

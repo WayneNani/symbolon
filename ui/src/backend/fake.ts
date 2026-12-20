@@ -239,6 +239,11 @@ export class FakeBackend implements VaultBackend {
         ? undefined
         : new FakeAccount({
             keys: this.securityKey,
+            keyStore: () => this.keyStore !== null,
+            pairing: () => {
+              this.setupKind = 'pairing';
+              return FAKE_PAIRING_CODE;
+            },
             stored: () => {
               this.setupKind = 'ready';
               this.setState('locked');
@@ -306,6 +311,7 @@ export class FakeBackend implements VaultBackend {
       throw new Error('no pairing waits');
     }
     this.pairingWait = null;
+    this.account?.pairingEnded(true);
     this.setupKind = 'ready';
     this.setState('unlocked');
     wait.resolve();
@@ -349,6 +355,7 @@ export class FakeBackend implements VaultBackend {
       if (this.setupKind === 'pairing') {
         this.setupKind = 'new';
       }
+      this.account?.pairingEnded(false);
       this.pairingWait?.reject(new BackendError('cancelled'));
       this.pairingWait = null;
     });

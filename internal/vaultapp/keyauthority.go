@@ -20,7 +20,10 @@ import (
 // credential that a silent probe finds on it): a new credential at the server (SK-4), one assertion with both salts,
 // output 1 derives the authority (PK-4) and output 2 wraps the platform secret as the key's authority entry. The
 // authority entry takes the anchor's check (KS-14c carries over); the anchor is removed after the first unlock with
-// the authority entry (dropAnchor). DeclineKeyAuthority keeps a key a lock of this device only.
+// the authority entry (dropAnchor). A key that already holds the credential of an active passkey authority of the
+// account (a paired device, KS-13b) is not registered again: one assertion over that credential with both salts,
+// output 1 must derive that authority (PK-4, AB-2) before output 2 wraps the platform secret. DeclineKeyAuthority
+// keeps a key a lock of this device only.
 
 // passkeyConn registers passkeys through a server session (*client.Session implements it, SK-4).
 type passkeyConn interface {
@@ -31,16 +34,43 @@ type passkeyConn interface {
 // registrable reports whether entry e can become a passkey authority: an anchor (no authority) of the account's RP ID
 // that has no authority entry yet, on a confirmed, writable device online whose connection registers passkeys.
 func (s *session) registrable(e securityKeyRecord) error {
+	if err := s.anchorFree(e); err != nil {
+		return err
+	}
+	if _, ok := s.conn.(passkeyConn); !ok {
+		return CodeUnavailable
+	}
+	return s.writable()
+}
+
+// anchorFree reports whether entry e is an anchor of the account's RP ID without an authority entry yet.
+func (s *session) anchorFree(e securityKeyRecord) error {
 	if e.Authority != nil || e.RPID != storedRPID(s.eng.RPID()) {
 		return CodeInvalid
 	}
 	if s.paired(logs.HashOf(e.Credential)) {
 		return CodeInvalid
 	}
-	if _, ok := s.conn.(passkeyConn); !ok {
-		return CodeUnavailable
+	return nil
+}
+
+// knownPasskeys are the credentials of the active passkey authorities of auths that no entry of entries uses yet
+// (KS-13b), by credential.
+func knownPasskeys(auths []*logs.Authority, entries []securityKeyRecord) map[string]logs.ID {
+	used := map[logs.ID]bool{}
+	for _, e := range entries {
+		if e.Authority != nil {
+			used[*e.Authority] = true
+		}
 	}
-	return s.writable()
+	out := map[string]logs.ID{}
+	for _, au := range auths {
+		if au.Kind != logs.AuthorityPasskey || au.Removed || len(au.CredentialID) == 0 || used[au.ID] {
+			continue
+		}
+		out[string(au.CredentialID)] = au.ID
+	}
+	return out
 }
 
 // RegisterKeyAuthority registers the one connected key as a passkey authority of the account (07 KS-13a): two
@@ -53,15 +83,23 @@ func (a *App) RegisterKeyAuthority(ctx context.Context, pin, name string) error 
 	}
 	a.mu.Lock()
 	s, err := a.session()
-	var anchors [][]byte
+	var (
+		anchors [][]byte
+		known   map[string]logs.ID
+	)
 	if err == nil {
 		for _, e := range s.rec.keys() {
-			if s.registrable(e) == nil {
+			if s.anchorFree(e) == nil {
 				anchors = append(anchors, e.Credential)
 			}
 		}
-		if len(anchors) == 0 {
-			err = errors.Join(CodeInvalid, s.writable())
+		known = knownPasskeys(s.d.Log().Authorities(), s.rec.keys())
+		_, registers := s.conn.(passkeyConn)
+		if len(anchors) == 0 || !registers && len(known) == 0 {
+			err = CodeInvalid
+		}
+		if werr := s.writable(); werr != nil {
+			err = errors.Join(CodeInvalid, werr)
 		}
 	}
 	if err == nil && len(s.rec.keys()) >= maxKeyEntries {
@@ -80,16 +118,20 @@ func (a *App) RegisterKeyAuthority(ctx context.Context, pin, name string) error 
 	}
 	rp, err := ctap.NewRP(s.eng.RPID())
 	invariant(err)                // the engine's RP ID is checked when the state is decoded or created
-	pc, _ := s.conn.(passkeyConn) // registrable checked the connection
+	pc, _ := s.conn.(passkeyConn) // nil: only a key that already is an authority can be taken (KS-13b)
 	acct, device, ps := s.d.Log().Account(), s.rec.Authority, bytes.Clone(s.ps)
 	a.mu.Unlock()
-	r, err := a.registerConnected(cctx, pc, rp, acct, device, ps, anchors, pin)
+	r, err := a.registerConnected(cctx, pc, rp, acct, device, ps, anchors, known, pin)
 	clear(ps)
 	end()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if r != nil {
 		defer r.prf.Wipe()
+		defer r.unlock.Wipe()
+	}
+	if r != nil && r.taken {
+		return a.takeAuthority(s, r, err)
 	}
 	if a.s != s {
 		// The lock cancelled the ceremony, or came after it: nothing is appended, a stored credential is revoked.
@@ -121,7 +163,7 @@ func (a *App) RegisterKeyAuthority(ctx context.Context, pin, name string) error 
 		return errors.Join(err, s.conn.RevokeAuthority(ctx, r.authority))
 	}
 	// The passkey is in the account from here on and keeps its credential: a failure below leaves the key an anchor
-	// of this device (the key itself refuses a second registration: the server excludes the credential it holds).
+	// of this device, and the next RegisterKeyAuthority takes the authority the key holds (KS-13b).
 	return s.addAuthorityEntry(r.entry, r.anchor)
 }
 
@@ -146,19 +188,51 @@ func (s *session) addAuthorityEntry(e *securityKeyRecord, anchor logs.Hash) erro
 	return nil
 }
 
-// registered is the result of the ceremony of RegisterKeyAuthority.
-type registered struct {
-	authority logs.ID
-	prf       crypto.Secret // output 1: derives the authority
-	synced    bool
-	entry     *securityKeyRecord
-	anchor    logs.Hash
+// takeAuthority stores the authority entry of a key that already is a passkey authority of the account (KS-13b) once
+// output 1 derived that authority from the validated log (PK-4, AB-2); nothing reaches the server, so a failure
+// revokes nothing. a.mu is held.
+func (a *App) takeAuthority(s *session, r *registered, err error) error {
+	if a.s != s {
+		return CodeLocked
+	}
+	if err != nil {
+		return err
+	}
+	if err := account.CheckPasskey(s.d.Log(), r.authority, r.prf); err != nil {
+		return err // output 2 is never used
+	}
+	if !slices.ContainsFunc(s.rec.keys(), func(e securityKeyRecord) bool {
+		return logs.HashOf(e.Credential) == r.anchor
+	}) {
+		return CodeChanged // removed while it waited for the touch (07 KS-11)
+	}
+	k := unlockKey(r.unlock, s.rec.Authority)
+	wrap, err := crypto.Wrap(k, "platform-secret", unlockAD(s.rec.Authority, r.credential), s.ps)
+	k.Wipe()
+	invariant(err) // a 32-byte key and secret
+	return s.addAuthorityEntry(&securityKeyRecord{Credential: r.credential, Wrap: wrap, RPID: storedRPID(s.eng.RPID()),
+		Authority: &r.authority}, r.anchor)
 }
 
-// registerConnected runs SK-4 with KS-13a on the one connected key, which must hold one of anchors. With an error,
-// the result is not nil when the server stored the credential (it has to be revoked again).
+// registered is the result of the ceremony of RegisterKeyAuthority. taken: the key already held the credential of a
+// passkey authority (KS-13b); nothing was registered at the server, and output 2 (unlock) waits for the check of
+// output 1 against the log before it wraps anything (takeAuthority).
+type registered struct {
+	authority  logs.ID
+	prf        crypto.Secret // output 1: derives the authority
+	synced     bool
+	taken      bool
+	unlock     crypto.Secret // KS-13b: output 2
+	credential []byte        // KS-13b: the authority's credential
+	entry      *securityKeyRecord
+	anchor     logs.Hash
+}
+
+// registerConnected runs SK-4 with KS-13a on the one connected key, which must hold one of anchors, or KS-13b when
+// the key also holds one of known. With an error, the result is not nil when the server stored the credential (it
+// has to be revoked again) or when the key was to be taken (taken: nothing to revoke).
 func (a *App) registerConnected(ctx context.Context, pc passkeyConn, rp ctap.RP, acct, device logs.ID,
-	ps crypto.Secret, anchors [][]byte, pin string) (*registered, error) {
+	ps crypto.Secret, anchors [][]byte, known map[string]logs.ID, pin string) (*registered, error) {
 	auths, err := a.securityKeys(ctx)
 	if err != nil {
 		return nil, err
@@ -174,6 +248,22 @@ func (a *App) registerConnected(ctx context.Context, pc passkeyConn, rp ctap.RP,
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(known) > 0 {
+		creds := make([][]byte, 0, len(known))
+		for c := range known {
+			creds = append(creds, []byte(c))
+		}
+		cred, err := auths[0].Find(ctx, rp, creds)
+		if err == nil {
+			return takeConnected(ctx, auths[0], rp, acct, device, known[string(cred)], cred, logs.HashOf(found), pin)
+		}
+		if !errors.Is(err, ctap.ErrNoCredential) {
+			return nil, err
+		}
+	}
+	if pc == nil {
+		return nil, CodeUnavailable // registering needs a connection that registers passkeys
 	}
 	authority := logs.NewID()
 	cid, opts, err := pc.BeginWebAuthnRegistration(ctx, authority)
@@ -213,6 +303,23 @@ func (a *App) registerConnected(ctx context.Context, pc passkeyConn, rp ctap.RP,
 	return &registered{authority: authority, prf: as.PRF, synced: reg.BackupEligible, anchor: logs.HashOf(found),
 		entry: &securityKeyRecord{Credential: reg.CredentialID, Wrap: wrap, RPID: storedRPID(rp.ID()),
 			Authority: &authority}}, nil
+}
+
+// takeConnected runs KS-13b on a key that holds cred, the credential of passkey authority id: one assertion with both
+// salts (05 SK-8). The result always comes back (taken), so that the caller wipes both outputs; it uses output 2 only
+// after output 1 derived the authority from the validated log (takeAuthority).
+func takeConnected(ctx context.Context, auth *ctap.Authenticator, rp ctap.RP, acct, device logs.ID, id logs.ID,
+	cred []byte, anchor logs.Hash, pin string) (*registered, error) {
+	p := &keyPrompt{pin: []byte(pin)}
+	defer p.wipe()
+	cs := ctap.NewSession(auth, rp, p)
+	defer cs.Close()
+	salt := crypto.PRFSalt(account.PRFInput(acct, id))
+	as, err := cs.AssertTwo(ctx, challenge(), cred, salt[:], unlockSalt(device))
+	if err != nil {
+		return &registered{authority: id, taken: true}, err
+	}
+	return &registered{authority: id, prf: as.PRF, unlock: as.PRF2, credential: cred, taken: true, anchor: anchor}, nil
 }
 
 // DeclineKeyAuthority keeps the key id a lock of this device only (05 §1.1 step 1): the app no longer offers step 7

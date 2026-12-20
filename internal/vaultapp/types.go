@@ -28,6 +28,9 @@ type PairingRequest struct {
 	Server     string `json:"server"`
 	Handle     string `json:"handle"`
 	DeviceName string `json:"deviceName"`
+	// RPID is the account's RP ID; only a pairing with security keys reads it (BeginKeyPairing: the keys are
+	// anchored before the device joins, 05 §1.1), "" is rpid.Default. Otherwise the handover brings it (07 RI-7).
+	RPID string `json:"rpId"`
 }
 
 // PairingCode is the result of startPairing: the code the user types on a device of the account (05 §3).

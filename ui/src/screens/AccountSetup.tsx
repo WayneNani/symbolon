@@ -1,12 +1,12 @@
 import { useCallback, useState, type SubmitEvent } from 'react';
 import type { AccountBackend, AccountRequest, KeySetup, RecoveryCodesResult, RecoverySheet } from '../backend/account-types';
 import type { SecurityKeyBackend } from '../backend/securitykey-types';
-import { errorCode, type BackendErrorCode } from '../backend/types';
+import { errorCode, type BackendErrorCode, type PairingRequest, type VaultBackend } from '../backend/types';
 import { Button } from '../components/ui/button';
 import { Input, Label } from '../components/ui/input';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
-import { KeySetupStep } from './KeySetup';
+import { KeySetupStep, methodHint, type JoinMode, type Method } from './KeySetup';
 import { RecoverySheetView, TypeBackForm } from './RecoverySheet';
 
 /** The fields every setup asks for: server, account, device name. */
@@ -67,23 +67,38 @@ function Failure({ code }: { code: BackendErrorCode | null }) {
 
 const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
 
-/** "key": a security key as lock and key to the account; "device": a security key as lock of this device only. */
-type Method = 'key' | 'device' | 'system';
+/**
+ * The way that protects the new device (spec/07 KS-14g): whether the app reaches security keys (securityKey undefined:
+ * it does not), and the way, with the key preselected where it does; the user's choice wins.
+ */
+function useMethod(securityKey: SecurityKeyBackend | undefined) {
+  const [chosen, setChosen] = useState<Method | null>(null);
+  const load = useCallback(
+    () => (securityKey === undefined ? Promise.resolve(false) : securityKey.getSecurityKey().then((s) => s.available)),
+    [securityKey],
+  );
+  const { state } = useAsync(load);
+  const keys = state.status === 'ok' && state.data;
+  const method: Method = keys ? (chosen ?? 'key') : 'system';
+  return { keys, method, setChosen };
+}
 
 /**
- * The ways to protect the new device (spec/07 KS-14g, 05 §1.1 step 1): a security key first and preselected where the
- * app reaches keys, with "protect only this device" as an equal choice next to it, then the system's key store where
- * there is one. The page names the chosen way and what it means.
+ * The ways to protect the new device (spec/07 KS-14g, 05 §1.1 step 1 and its last paragraph): a security key first and
+ * preselected where the app reaches keys, with "protect only this device" as an equal choice next to it, then the
+ * system's key store where there is one. The page names the chosen way and what it means for this way of joining.
  */
 function MethodChoice({
   keys,
   system,
   method,
+  mode,
   onChange,
 }: {
   keys: boolean;
   system: boolean;
   method: Method;
+  mode: JoinMode;
   onChange: (method: Method) => void;
 }) {
   const { t } = useI18n();
@@ -109,7 +124,7 @@ function MethodChoice({
           {t(`setup.method.${m}`)}
         </label>
       ))}
-      <p className="m-0 text-xs text-muted">{t(`setup.method.${method}.hint`)}</p>
+      <p className="m-0 text-xs text-muted">{t(methodHint(method, mode))}</p>
     </fieldset>
   );
 }
@@ -139,17 +154,9 @@ export function CreateAccountFlow({
   const [sheet, setSheet] = useState<RecoverySheet | null>(null);
   const [typing, setTyping] = useState(false);
   const [dropped, setDropped] = useState(false);
-  const [chosen, setChosen] = useState<Method | null>(null);
   const [keySetup, setKeySetup] = useState<KeySetup | null>(null);
   const [stored, setStored] = useState<'unavailable' | 'setup-refused' | null>(null);
-  const load = useCallback(
-    () => (securityKey === undefined ? Promise.resolve(false) : securityKey.getSecurityKey().then((s) => s.available)),
-    [securityKey],
-  );
-  const { state } = useAsync(load);
-  const keys = state.status === 'ok' && state.data;
-  // KS-14g: the key is preselected where the app reaches keys; the user's choice wins.
-  const method: Method = keys ? (chosen ?? 'key') : 'system';
+  const { keys, method, setChosen } = useMethod(securityKey);
   const byKey = method !== 'system';
 
   const restart = (code: BackendErrorCode | null) => {
@@ -260,9 +267,10 @@ export function CreateAccountFlow({
         <KeySetupStep
           account={account}
           setup={keySetup}
+          mode="create"
           deviceOnly={method === 'device'}
           onSetup={setKeySetup}
-          onSheet={setSheet}
+          onFinish={() => account.finishKeySetup().then(setSheet)}
           onCancel={cancel}
         />
       )}
@@ -274,7 +282,7 @@ export function CreateAccountFlow({
         <RpIdField prefix="create" hint={t('setup.rpId.create')} />
         <Label htmlFor="create-invite">{t('setup.invite')}</Label>
         <Input id="create-invite" name="invite" type="password" required autoComplete="off" />
-        <MethodChoice keys={keys} system={keyStore} method={method} onChange={setChosen} />
+        <MethodChoice keys={keys} system={keyStore} method={method} mode="create" onChange={setChosen} />
         <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || (!keyStore && !keys)}>
           {busy ? t('setup.starting') : t(byKey ? 'setup.key.submit' : 'setup.create.submit')}
         </Button>
@@ -290,18 +298,141 @@ export function CreateAccountFlow({
 }
 
 /**
- * Recovers the account with a recovery code (spec/05 §4, the CLI's `symbolon recover`): server, account, device name
- * and RP ID; then the account fingerprint to compare with the sheet, then the code. The device joins unconfirmed
- * (read-only until a confirmed device confirms it); the backend is unlocked afterwards (onDone).
+ * Pairs this installation with a device of the account (spec/05 §3): server, account and device name, and the way that
+ * protects the device (07 KS-14g). With the key store the backend starts the rendezvous at once; with a security key
+ * (05 §1.1 last paragraph) the RP ID is asked for too and the keys are anchored first (KeySetupStep), then the
+ * rendezvous starts. Either way the code goes to onCode (SetupScreen shows it and waits for the other device). failure
+ * is kept by the caller, so that a failed wait shows here as well. Without account maintenance (account undefined)
+ * only the key store is offered; without a key store (keyStore false) only the ways with a security key.
  */
-export function RecoverFlow({ account, onDone }: { account: AccountBackend; onDone: () => void }) {
+export function PairFlow({
+  backend,
+  account,
+  securityKey,
+  keyStore,
+  failure,
+  onFailure,
+  onCode,
+}: {
+  backend: Pick<VaultBackend, 'startPairing'>;
+  account: AccountBackend | undefined;
+  securityKey: SecurityKeyBackend | undefined;
+  keyStore: boolean;
+  failure: BackendErrorCode | null;
+  onFailure: (code: BackendErrorCode | null) => void;
+  onCode: (code: string) => void;
+}) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [keySetup, setKeySetup] = useState<KeySetup | null>(null);
+  // Keys need the account maintenance (enrollSetupKey); without it the app pairs with the key store only.
+  const { keys, method, setChosen } = useMethod(account === undefined ? undefined : securityKey);
+  const byKey = method !== 'system';
+
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setBusy(true);
+    onFailure(null);
+    // The RP ID only matters with keys: their anchors need it before the device joins; the key store's pairing takes
+    // it from the other device.
+    const request: PairingRequest = {
+      server: field(form, 'server'),
+      handle: field(form, 'handle'),
+      deviceName: field(form, 'device'),
+      rpId: byKey ? field(form, 'rpid') : '',
+    };
+    const failed = (error: unknown) => {
+      setBusy(false);
+      onFailure(errorCode(error));
+    };
+    if (byKey && account !== undefined) {
+      account.beginKeyPairing(request, method === 'device').then((setup) => {
+        setBusy(false);
+        setKeySetup(setup);
+      }, failed);
+      return;
+    }
+    backend.startPairing(request).then((result) => {
+      onCode(result.code);
+    }, failed);
+  };
+  const cancel = () => {
+    setKeySetup(null);
+    onFailure(null);
+    void account?.cancelSetup();
+  };
+
+  return (
+    <>
+      {keySetup !== null && account !== undefined && (
+        <KeySetupStep
+          account={account}
+          setup={keySetup}
+          mode="pair"
+          deviceOnly={method === 'device'}
+          onSetup={setKeySetup}
+          onFinish={() =>
+            account.startKeyPairing().then((result) => {
+              onCode(result.code);
+            })
+          }
+          onCancel={cancel}
+        />
+      )}
+      <p hidden={keySetup !== null} className="m-0 text-sm text-muted">
+        {t('setup.hint')}
+      </p>
+      <form hidden={keySetup !== null} className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
+        <JoinFields prefix="setup" />
+        {byKey && <RpIdField prefix="setup" hint={t('setup.rpId.pair')} />}
+        <MethodChoice keys={keys} system={keyStore} method={method} mode="pair" onChange={setChosen} />
+        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || (!keyStore && !keys)}>
+          {busy ? t('setup.starting') : t(byKey ? 'setup.key.submit' : 'setup.pair')}
+        </Button>
+      </form>
+      {keySetup === null && <Failure code={failure} />}
+    </>
+  );
+}
+
+/**
+ * Recovers the account with a recovery code (spec/05 §4, the CLI's `symbolon recover`): server, account, device name
+ * and RP ID, and the way that protects the device (07 KS-14g); then the account fingerprint to compare with the sheet.
+ * With a security key (05 §1.1 last paragraph) the keys are anchored next (KeySetupStep), then the code; with the key
+ * store the code follows at once. The device joins unconfirmed (read-only until a confirmed device confirms it; its keys
+ * become keys to the account only then); the backend is unlocked afterwards (onDone). Without a key store (keyStore
+ * false) only the ways with a security key are offered.
+ */
+export function RecoverFlow({
+  account,
+  securityKey,
+  keyStore = true,
+  onDone,
+}: {
+  account: AccountBackend;
+  securityKey?: SecurityKeyBackend | undefined;
+  keyStore?: boolean;
+  onDone: () => void;
+}) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<BackendErrorCode | null>(null);
   const [fingerprint, setFingerprint] = useState<string | null>(null);
   const [matches, setMatches] = useState(false);
   const [code, setCode] = useState('');
+  const [keySetup, setKeySetup] = useState<KeySetup | null>(null);
+  // The keys are anchored; the code comes next.
+  const [keysDone, setKeysDone] = useState(false);
+  const { keys, method, setChosen } = useMethod(securityKey);
+  const byKey = method !== 'system';
 
+  const restart = () => {
+    setFingerprint(null);
+    setMatches(false);
+    setKeySetup(null);
+    setKeysDone(false);
+  };
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -325,6 +456,25 @@ export function RecoverFlow({ account, onDone }: { account: AccountBackend; onDo
         },
       );
   };
+  const confirmed = () => {
+    if (!byKey) {
+      setMatches(true);
+      return;
+    }
+    setBusy(true);
+    setFailure(null);
+    account.recoverWithKeys(method === 'device').then(
+      (setup) => {
+        setBusy(false);
+        setKeySetup(setup);
+        setMatches(true);
+      },
+      (error: unknown) => {
+        setBusy(false);
+        setFailure(errorCode(error));
+      },
+    );
+  };
   const join = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
@@ -336,21 +486,34 @@ export function RecoverFlow({ account, onDone }: { account: AccountBackend; onDo
       setBusy(false);
       setFailure(failed);
       if (failed !== 'invalid') {
-        setFingerprint(null); // the recovery was dropped; start again
-        setMatches(false);
+        restart(); // the recovery was dropped; start again
       }
     });
   };
   const cancel = () => {
-    setFingerprint(null);
-    setMatches(false);
+    restart();
     setFailure(null);
     void account.cancelSetup();
   };
 
+  const keyStep = fingerprint !== null && keySetup !== null && !keysDone;
   return (
     <>
-      {fingerprint !== null && (
+      {keyStep && (
+        <KeySetupStep
+          account={account}
+          setup={keySetup}
+          mode="recover"
+          deviceOnly={method === 'device'}
+          onSetup={setKeySetup}
+          onFinish={() => {
+            setKeysDone(true);
+            return Promise.resolve();
+          }}
+          onCancel={cancel}
+        />
+      )}
+      {fingerprint !== null && !keyStep && (
         <div className="flex w-full flex-col gap-3 text-left">
           <p className="m-0 text-sm">{t('setup.recover.fingerprint')}</p>
           <p className="m-0 rounded-lg border border-line bg-page px-3 py-2 text-center font-mono text-lg tracking-wider select-all">
@@ -378,15 +541,10 @@ export function RecoverFlow({ account, onDone }: { account: AccountBackend; onDo
             </form>
           ) : (
             <div className="flex justify-end gap-2">
-              <Button variant="danger" onClick={cancel}>
+              <Button variant="danger" disabled={busy} onClick={cancel}>
                 {t('setup.recover.differs')}
               </Button>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setMatches(true);
-                }}
-              >
+              <Button variant="primary" disabled={busy} onClick={confirmed}>
                 {t('setup.recover.matches')}
               </Button>
             </div>
@@ -401,7 +559,8 @@ export function RecoverFlow({ account, onDone }: { account: AccountBackend; onDo
       <form hidden={fingerprint !== null} className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
         <JoinFields prefix="recover" />
         <RpIdField prefix="recover" hint={t('setup.rpId.recover')} />
-        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy}>
+        <MethodChoice keys={keys} system={keyStore} method={method} mode="recover" onChange={setChosen} />
+        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || (!keyStore && !keys)}>
           {busy ? t('setup.starting') : t('setup.recover.start')}
         </Button>
       </form>

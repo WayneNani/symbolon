@@ -8,6 +8,8 @@
  * The UI keeps the codes only while the dialog is open.
  */
 
+import type { PairingCode, PairingRequest } from './types';
+
 /** The recovery sheet (RC-K2): what a device that recovers with a code needs. */
 export interface RecoverySheet {
   /** Eight codes, 28 characters in groups of four. */
@@ -123,16 +125,40 @@ export interface AccountBackend {
    * "invalid" without a key.
    */
   finishKeySetup(): Promise<RecoverySheet>;
-  /** Fetches the account's recovery material and returns its fingerprint ("not-found" for an unknown account). */
+  /**
+   * Starts pairing this installation as a device protected by security keys (spec/05 §1.1 last paragraph, §3; OI-282):
+   * the inputs of VaultBackend.startPairing, checked the same way, with the RP ID; nothing is written and no key is
+   * touched yet. deviceOnly as for beginKeySetup. enrollSetupKey and removeSetupKey follow, then startKeyPairing;
+   * cancelSetup drops it before that. Rejects "unavailable" when the app cannot reach security keys.
+   */
+  beginKeyPairing(request: PairingRequest, deviceOnly: boolean): Promise<KeySetup>;
+  /**
+   * Starts the rendezvous of a pairing with keys and returns the code to type on another device; then
+   * VaultBackend.awaitPairing and cancelPairing as after startPairing. Rejects "invalid" without an anchored key,
+   * "not-found" without a running pairing with keys.
+   */
+  startKeyPairing(): Promise<PairingCode>;
+  /**
+   * Fetches the account's recovery material and returns its fingerprint ("not-found" for an unknown account). Works
+   * without a key store when the app reaches security keys (recoverWithKeys follows).
+   */
   startRecovery(request: RecoveryRequest): Promise<RecoveryCheck>;
   /**
+   * Protects the device of the running recovery (after startRecovery) with security keys instead of the key store
+   * (spec/05 §1.1 last paragraph, §4): enrollSetupKey and removeSetupKey follow, then finishRecovery, which then
+   * rejects "invalid" without an anchored key. deviceOnly as for beginKeySetup. Rejects "unavailable" when the app
+   * cannot reach security keys, "not-found" without a running recovery.
+   */
+  recoverWithKeys(deviceOnly: boolean): Promise<KeySetup>;
+  /**
    * Joins with a recovery code; afterwards the backend is unlocked and the device unconfirmed. Rejects "invalid" for a
-   * code that does not fit (the recovery stays for another code).
+   * code that does not fit (the recovery stays for another code), "unavailable" without recoverWithKeys and without a
+   * key store.
    */
   finishRecovery(code: string): Promise<void>;
   /**
-   * Drops an account creation or a recovery, and a stored setup with keys that the server refused (with its device
-   * record and local data; securityKey.getSecurityKey reports setupRefused).
+   * Drops an account creation, a recovery or a pairing with keys before startKeyPairing, and a stored setup with keys
+   * that the server refused (with its device record and local data; securityKey.getSecurityKey reports setupRefused).
    */
   cancelSetup(): Promise<void>;
   /** Starts the head confirmation of this unconfirmed device and returns the code for a confirmed device. */

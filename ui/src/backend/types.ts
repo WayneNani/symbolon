@@ -100,6 +100,11 @@ export interface PairingRequest {
   handle: string;
   /** Name of this device as the other devices show it. */
   deviceName: string;
+  /**
+   * The account's passkey RP ID (spec/02 RI-1); "" is symbolon.space. Only AccountBackend.beginKeyPairing reads it (the
+   * keys' anchors need it before the device joins); startPairing takes it from the other device.
+   */
+  rpId: string;
 }
 
 export interface PairingCode {

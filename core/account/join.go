@@ -26,21 +26,38 @@ func UnlockWithPasskey(account logs.ID, u PasskeyUnlock, o Options) (*Device, *O
 	if err != nil {
 		return nil, nil, err
 	}
-	a, ok := l.Authority(u.Authority)
-	if !ok {
-		return nil, nil, logs.ErrBinding
-	}
-	if a.Kind != logs.AuthorityPasskey {
-		return nil, nil, logs.ErrBinding
-	}
-	keys, err := crypto.DeriveAuthorityKeys(u.PRF, u.Authority[:])
+	keys, err := passkeyKeys(l, u.Authority, u.PRF)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := checkDerived(l, a, keys, u.PRF); err != nil {
-		return nil, nil, err
-	}
 	return join(l, keys, u.Envelopes, JoinedPasskey, o)
+}
+
+// CheckPasskey checks that prf derives the active passkey authority id of the validated log l (PK-4, AB-2): a
+// device that finds a key holding the credential of that authority uses the key's other output only after this
+// (07 KS-13b). Any mismatch is logs.ErrBinding.
+func CheckPasskey(l *logs.AccountLog, id logs.ID, prf crypto.Secret) error {
+	_, err := passkeyKeys(l, id, prf)
+	return err
+}
+
+// passkeyKeys derives the keys of passkey authority id from prf and checks them against l (PK-4, AB-2).
+func passkeyKeys(l *logs.AccountLog, id logs.ID, prf crypto.Secret) (*crypto.AuthorityKeys, error) {
+	a, ok := l.Authority(id)
+	if !ok {
+		return nil, logs.ErrBinding
+	}
+	if a.Kind != logs.AuthorityPasskey {
+		return nil, logs.ErrBinding
+	}
+	keys, err := crypto.DeriveAuthorityKeys(prf, id[:])
+	if err != nil {
+		return nil, err
+	}
+	if err := checkDerived(l, a, keys, prf); err != nil {
+		return nil, err
+	}
+	return keys, nil
 }
 
 // checkDerived checks PK-4 (the derived bundle has the recorded kid, the authority is active) and AB-2 (the
@@ -67,7 +84,7 @@ func join(l *logs.AccountLog, by *crypto.AuthorityKeys, envs Envelopes, joined J
 	if err != nil {
 		return nil, nil, err
 	}
-	d := newDevice(l, crypto.GenerateAuthorityKeys(), logs.NewID(), ak, epoch, StatusUnconfirmed, joined, o)
+	d := newDevice(l, crypto.GenerateAuthorityKeys(), o.authority(), ak, epoch, StatusUnconfirmed, joined, o)
 	out, err := d.addSelf(by)
 	if err != nil {
 		return nil, nil, err

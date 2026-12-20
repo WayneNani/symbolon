@@ -39,6 +39,8 @@ export const deAccount = {
   'setup.rpId.create':
     'Leer lassen, außer dein Betreiber nennt eine eigene, z. B. passkey.example.org. Sie gilt für das Konto auf Dauer und steht auf dem Blatt.',
   'setup.rpId.recover': 'Die RP-ID von deinem Wiederherstellungsblatt; leer lassen bei symbolon.space.',
+  'setup.rpId.pair':
+    'Die RP-ID deines Kontos, wie auf deinem Wiederherstellungsblatt; leer lassen bei symbolon.space. Die Schlüssel brauchen sie vor dem Koppeln.',
   'setup.invite': 'Einladungstoken (vom Betreiber)',
   'setup.create.title': 'Neues Konto anlegen',
   'setup.create.hint':
@@ -51,12 +53,16 @@ export const deAccount = {
   'setup.method.device': 'Nur dieses Gerät schützen',
   'setup.method.key.hint':
     'Der Schlüssel entsperrt dieses Gerät und wird ein Schlüssel zu deinem Konto: Wer ihn und seine PIN hat, kann von überall ein neues Gerät hinzufügen. Dieses bleibt unbestätigt, und alle deine Geräte erfahren davon.',
+  'setup.method.key.hint.pair':
+    'Der Schlüssel entsperrt dieses Gerät und wird nach dem Koppeln ein Schlüssel zu deinem Konto: Wer ihn und seine PIN hat, kann von überall ein neues Gerät hinzufügen. Dieses bleibt unbestätigt, und alle deine Geräte erfahren davon.',
+  'setup.method.key.hint.recover':
+    'Der Schlüssel entsperrt dieses Gerät. Sobald ein anderes Gerät dieses bestätigt hat, wird er ein Schlüssel zu deinem Konto: Wer ihn und seine PIN hat, kann dann von überall ein neues Gerät hinzufügen. Dieses bleibt unbestätigt, und alle deine Geräte erfahren davon.',
   'setup.method.device.hint':
     'Der Schlüssel entsperrt nur dieses Gerät; ein neues Gerät kann sich mit ihm nicht anmelden. Als Kontoschlüssel registrieren kannst du ihn später noch.',
   'setup.method.system.hint': 'Dieses Gerät wird mit der Anmeldung des Systems entsperrt. Sicherheitsschlüssel kannst du später hinzufügen.',
   'setup.method.systemOnly': 'Dieses Gerät wird mit dem Schlüsselbund des Systems geschützt.',
   'setup.keysOnly':
-    'Kein Schlüsselbund des Systems gefunden. Du kannst ein neues Konto mit Sicherheitsschlüssel anlegen; Koppeln und Wiederherstellen gehen so noch nicht.',
+    'Kein Schlüsselbund des Systems gefunden. Du kannst dieses Gerät nur mit einem Sicherheitsschlüssel schützen.',
   'setup.method.chosen': 'Gewählter Weg: {method}',
   'setup.key.submit': 'Weiter zum Schlüssel',
   'setup.key.keys': 'Schlüssel für dieses Gerät',
@@ -69,6 +75,8 @@ export const deAccount = {
   'setup.key.single': 'Wenn du diesen Schlüssel verlierst, richte dieses Gerät mit dem Wiederherstellungsblatt neu ein.',
   'setup.key.continueSingle': 'Weiter mit einem Schlüssel',
   'setup.key.continue': 'Weiter zu den Codes',
+  'setup.key.continue.pair': 'Kopplungscode anzeigen',
+  'setup.key.continue.recover': 'Weiter zum Wiederherstellungscode',
   'setup.key.unconfirmed.warning':
     'Die Herkunft von Schlüssel {number} ist nicht bestätigt (Software-Authentifikator oder unbekanntes Modell). Verwende ihn nur, wenn du ihm vertraust; mit ihm wird dieses Gerät nicht als hardwaregeschützt registriert.',
   'setup.key.accept': 'Trotzdem verwenden',

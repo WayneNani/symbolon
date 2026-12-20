@@ -104,7 +104,7 @@ Gegenmaßnahmen (Vorschlag; was der Eigentümer entscheidet, steht in Abschnitt 
 
 - **Root nie am Release-Rechner:** Die Root-Hälfte wird nur auf einem sauberen Offline-System (Live-USB, kein Netz)
   abgeleitet. Gegen Weg 2 reicht das allein nicht, weil derselbe YubiKey am Release-Rechner steckt. Dafür eine von
-  zwei Varianten (E1): **(a)** eigene Root-YubiKeys, die nie am Release-Rechner stecken; **(b)** ein
+  zwei Varianten (E1, **entschieden: (b)**): (a) eigene Root-YubiKeys, die nie am Release-Rechner stecken; **(b)** ein
   Root-Kennwort im Salt (`salt = SHA-256(LABEL("tuf-pq-salt") ‖ … ‖ len16(kennwort) ‖ kennwort)`), das nur auf
   dem Offline-System eingegeben wird; Schadcode am Release-Rechner kennt es nicht und kann den Root-Salt nicht
   bilden. (b) kostet keine Hardware, aber das Kennwort ist ein weiterer Verlustpunkt (auf Papier an zwei Orten).
@@ -184,14 +184,17 @@ markiert.
 
 ## 7. Implementierung von SLH-DSA
 
-Die Go-Standardbibliothek hat ML-DSA, aber kein SLH-DSA (Stand Go 1.27.5; ob x/crypto oder die Standardbibliothek
-es plant, ist nicht geprüft). Optionen:
+Die Go-Standardbibliothek hat ML-DSA, aber kein SLH-DSA (Stand Go 1.27.5), `golang.org/x/crypto` bis v0.62.0 auch
+nicht. `github.com/cloudflare/circl` hat es seit v1.6.0 (`sign/slhdsa`, alle zwölf Parametersätze, reiner und
+Prehash-Modus, `SignDeterministic`, Schlüssel aus einem `io.Reader`, ACVP-Vektoren im eigenen `testdata`).
+Optionen:
 
 | Option | Für | Gegen |
 |---|---|---|
 | a: eigene Implementierung in `core/crypto` (nur SHAKE-128s, Signieren und Prüfen) | eine Krypto-Abhängigkeit weniger; strenges Paket (100 % MC/DC, mutonce) | eigener Krypto-Code (W-I) |
 | b: `github.com/cloudflare/circl/sign/slhdsa` | geprüft (ACVP), gepflegt | neue Abhängigkeit im strengen Kern; `core/crypto` hängt heute nur an `golang.org/x/crypto` und `filippo.io/edwards25519` |
 | c: eigene Prüfung im Client, Signieren im Werkzeug mit circl | jede echte Signatur ist ein Differenztest der eigenen Prüfung | circl im Werkzeug; Schlüsselerzeugung aus festen Seeds bei circl nicht geprüft |
+| d: angepasste Kopie von circl `sign/slhdsa` in `core/crypto` (BSD-3, Hinweis behalten), gekürzt auf SHAKE-128s, reiner Modus | geprüfter Code (ACVP), keine neue Abhängigkeit; Vorbild Argon2d aus x/crypto | Kopie muss bei Fixes in circl nachgezogen werden; circl-interne Pakete (`internal/sha3`, `xof`, `conv`) durch `crypto/sha3` ersetzen |
 
 **Empfehlung a.** Begründung (Befund 10): Wegen der AND-Komposition kann ein Fehler in der eigenen **Prüfung**
 höchstens auf das heutige Niveau zurückfallen (die Ed25519-Hälfte gilt weiter), und ACVP-Vektoren fangen Fehler in
@@ -247,7 +250,7 @@ SLH-Hälfte für den Online-Schlüssel.
 
 ## 10. Offene Entscheidungen des Eigentümers
 
-- **E1 (Root gegen Schadcode am Release-Rechner):** (a) drei eigene Root-YubiKeys, nie am Release-Rechner, oder (b)
+- **E1 (Root gegen Schadcode am Release-Rechner), entschieden 2026-12-20: (b) Root-Kennwort im Salt.** Bisherige Abwägung: (a) drei eigene Root-YubiKeys, nie am Release-Rechner, oder (b)
   Root-Kennwort im Salt, nur auf dem Offline-System eingegeben, auf Papier an zwei Orten. Empfehlung: **(b)**, weil
   es ohne neue Hardware den Weg 2 aus 3.1 schließt und die Root ohnehin nur auf dem Offline-System signiert wird;
   (a), wenn ohnehin neue Keys gekauft werden (dann auch ein zweites Modell gegen W-F).
@@ -256,7 +259,7 @@ SLH-Hälfte für den Online-Schlüssel.
   gleichwertig zu heute), oder Release-Schwelle 2 mit einem zweiten, unabhängigen Rechner, der nachbaut
   (`release-verify.sh`) und selbst signiert. Empfehlung: das Format jetzt schwellwertfähig machen (PQ-4), die
   Schwelle 2 einschalten, sobald ein zweiter Rechner bereitsteht.
-- **E3 (Implementierung):** a (empfohlen), b oder c aus Abschnitt 7.
+- **E3 (Implementierung):** a, b, c oder d aus Abschnitt 7; nach Prüfung der Bibliotheken eher d als a.
 - **E4 (Zeitpunkt):** vor 1.0, zusammen mit der nächsten Root-Erneuerung (spätestens nach einem Jahr ab Root 1).
 
 ## 11. Änderungen an der Spezifikation (Vorschlag)

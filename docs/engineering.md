@@ -157,6 +157,10 @@ client; it links no server code).
      `docs/mutation-equivalents.md`; code is not contorted to kill it. `MUTONCE=<binary>` runs a local build
      instead of the pinned version. (Until 2026-11-25 the tool was called gomutant, and gremlins ran in CI; older
      entries in `docs/mutation-equivalents.md` name them.)
+   - **SLH-DSA** (`core/crypto/slhdsa`, adapted from circl, spec/16 §10.1): the NIST ACVP vectors of SHAKE-128s
+     (keyGen and verify in every run, one signing vector per interface; `make slhdsa-acvp` signs all 28), a toy
+     parameter set for fast forgery, mutation and MC/DC tests, and the comparison with circl in its own module
+     `tools/slhdsadiff` (`make slhdsa-diff`: keys, deterministic signatures, `Verify` on mutations, fuzzing; nightly).
    - **Differential CBOR test** against Python `cbor2` (`make cbordiff`, nightly): `tools/cbordiff` (own module, not
      shipped) builds a corpus from the committed and the nightly-generated `FuzzUnmarshal` corpus, hand-written edge
      cases, all inputs of up to two bytes and seeded random canonical, deviant and mutated encodings, and writes

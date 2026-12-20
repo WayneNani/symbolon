@@ -717,6 +717,23 @@ empty log and a log shorter than the position by more than one entry are killed 
 - account/join.go:56 #637 SBR `defer kb.Wipe()` (`checkDerived`): K_bind is a local value derived for the comparison
   only; wiping it has no observable effect.
 
+### core/crypto/slhdsa (spec/16 §10.1, ids of 2026-12-20)
+
+`scripts/mutonce.sh 95 ./core/crypto/slhdsa`: 94.7 % (318 mutants) in the first run; the length check of the public
+key in `verifyInternal` (PK.root is now read as exactly n bytes, so a trailing byte would verify without it) and the
+context error of `Verify` (a signature over the empty M') are killed since. 96.9 % (319 mutants). Remaining, all
+equivalent:
+
+- slhdsa.go:236 #92 and :334 #168 ROR `z == 0` → `z <= 0` (`xmssNode`, `forsNode`): z is a non-negative height.
+- slhdsa.go:181 #56 ROR `j < start+steps` → `!=` (`chain`), :297 #136 and :314 #148 ROR `j < s.p.d` → `!=`
+  (`htSign`, `htVerify`): the counter starts at or below the bound and grows by one.
+- slhdsa.go:320 #158 ROR `ConstantTimeCompare(…) == 1` → `>= 1` (`htVerify`): it returns only 0 or 1.
+- slhdsa.go:237 #95, :255 #105, :264 #109 SBR `a.setTypeAndClear(addrWotsHash)` (`xmssNode`, `xmssSign`,
+  `xmssPkFromSig`): every caller passes an address whose type and last 12 bytes are still 0 (addresses are passed by
+  value; FIPS 205 sets them for generality).
+- slhdsa.go:336 #171 SBR `a.setTreeHeight(0)` (`forsNode`): the address comes from `forsSign` with the height cleared
+  by `setTypeAndClear` and is passed by value.
+
 ### core/sshagent, confirmation cache of unbound logins (SA-18; `-diff main`, ids of 2026-12-08)
 
 `make mutonce MUTONCE_DIRS="core/sshagent" MUTONCE_FLAGS="-diff main"`: 95.0 % (20 mutants, 19 killed). Remaining:

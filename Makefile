@@ -126,6 +126,18 @@ cbordiff:
 	  -corpus "$$(go env GOCACHE)/fuzz/github.com/WayneNani/symbolon/core/cbor/FuzzUnmarshal"
 	nice -n 10 $(CBORDIFF_PYTHON) -I tools/cbordiff/check.py "$(CBORDIFF_OUT)/report.json"
 
+# SLH-DSA (core/crypto/slhdsa, spec/16 §10.1): every ACVP signing vector (about 30 s; the normal tests sign one per
+# interface) and the comparison with circl in its own module tools/slhdsadiff (keys, signatures, Verify on mutations,
+# SLHDSA_FUZZTIME of fuzzing).
+SLHDSA_FUZZTIME ?= 2m
+
+.PHONY: slhdsa-acvp slhdsa-diff
+slhdsa-acvp:
+	SYMBOLON_SLHDSA_ACVP=all nice -n 10 go test -count=1 ./core/crypto/slhdsa
+slhdsa-diff:
+	nice -n 10 go test -C tools/slhdsadiff -count=1 ./...
+	nice -n 10 go test -C tools/slhdsadiff -run '^$$' -fuzz FuzzVerify -fuzztime $(SLHDSA_FUZZTIME) .
+
 # Release builds (scripts/build-release.sh holds the flags). The CLI joins once cmd/symbolon exists.
 RELEASE_PKGS  := server/cmd/symbolon-server server/cmd/symbolon-admin $(wildcard cmd/symbolon) $(wildcard cmd/symbolon-nm) $(wildcard cmd/symbolon-witness)
 RELEASE_ARCHS := amd64 arm64

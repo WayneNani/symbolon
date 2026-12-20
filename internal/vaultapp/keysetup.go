@@ -28,15 +28,21 @@ import (
 // passed KS-14c) with its signed recovery codes and returns the sheet. ConfirmAccount takes a code typed back, writes
 // the setup journal and the device record, and only then creates the account at the server: no account exists there
 // before this device can open itself again (review H3). An unlock with a key resumes a setup whose journal is still
-// there; CancelSetup discards one whose invite or sign-in the server refused. The keys become passkey authorities of
-// the account later (step 7, KS-13a); until then each key is a dedicated lock of this device.
+// there; CancelSetup discards one whose invite or sign-in the server refused. Unless the user chose "protect only this
+// device", the keys become passkey authorities of the account afterwards (step 7, RegisterKeyAuthority, KS-13a);
+// until then each key is a dedicated lock of this device.
 
 // CodeSetupRefused: the server refused the invite and this device cannot sign in to the account either, so the setup
 // never reached the server; the user may discard it (CancelSetup) and start again.
 const CodeSetupRefused Code = "setup-refused"
 
 // fileSetup is the sealed setup journal of a new account (05 §1.1 step 5), empty or absent once it is at the server.
-const fileSetup = "setup"
+// fileSetupRefused marks a setup whose last attempt the server refused (CancelSetup may discard it); it holds no
+// secret, and it survives a restart of the app.
+const (
+	fileSetup        = "setup"
+	fileSetupRefused = "setup-refused"
+)
 
 // SetupKey is a key anchored to a new account's device.
 type SetupKey struct {
@@ -68,6 +74,8 @@ type setupJournal struct {
 	Output  devicelayer.Journal `cbor:"output"`
 	Codes   devicelayer.Journal `cbor:"codes"`
 	Checks  []keyCheckEntry     `cbor:"checks"`
+	// DeviceOnly: the user chose "protect only this device" (05 §1.1 step 1): the keys stay dedicated locks.
+	DeviceOnly bool `cbor:"device_only,omitempty"`
 }
 
 func setupAD(holder logs.ID) []byte {
@@ -102,8 +110,9 @@ func (a *App) keySetup(o *onboarding) KeySetup {
 }
 
 // BeginKeySetup starts a new account with security keys (05 §1.1 step 1): the inputs as StartAccount, then the
-// platform secret and the authority id, both in memory. Nothing is written and no key is touched yet.
-func (a *App) BeginKeySetup(ctx context.Context, req AccountRequest) (KeySetup, error) {
+// platform secret and the authority id, both in memory. deviceOnly is the choice "protect only this device": the keys
+// stay dedicated locks and step 7 is not offered for them. Nothing is written and no key is touched yet.
+func (a *App) BeginKeySetup(ctx context.Context, req AccountRequest, deviceOnly bool) (KeySetup, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.cfg.SecurityKeys == nil {
@@ -117,7 +126,7 @@ func (a *App) BeginKeySetup(ctx context.Context, req AccountRequest) (KeySetup, 
 	if o.invite == "" {
 		return KeySetup{}, CodeInvalid
 	}
-	o.byKey, o.authority, o.checks = true, logs.NewID(), map[logs.Hash]keyCheck{}
+	o.byKey, o.deviceOnly, o.authority, o.checks = true, deviceOnly, logs.NewID(), map[logs.Hash]keyCheck{}
 	o.ps = make(crypto.Secret, keystore.SecretSize)
 	_, _ = rand.Read(o.ps) // crypto/rand never fails (Go >= 1.24)
 	a.onboard = o
@@ -224,7 +233,7 @@ func (a *App) storeSetup(o *onboarding) (*record, error) {
 		Saved: sealSaved(k, o.authority, o.d.Saved().Encode())}
 	rec.setKeys(o.keys, o.checks)
 	j := setupJournal{V: 1, Invite: o.invite, RPID: o.rp, Storage: o.storage(), Output: devicelayer.JournalOf(o.out),
-		Codes: devicelayer.JournalOf(o.codes), Checks: []keyCheckEntry{}}
+		Codes: devicelayer.JournalOf(o.codes), Checks: []keyCheckEntry{}, DeviceOnly: o.deviceOnly}
 	for h, c := range o.checks {
 		j.Checks = append(j.Checks, keyCheckEntry{Credential: h, Check: c})
 	}
@@ -286,7 +295,10 @@ func (a *App) resumeSetup(ctx context.Context, rec *record, ps, k crypto.Secret,
 		return nil, sync.ErrState
 	}
 	keys := authorityKeys(k, saved)
-	a.setupRefused = false // only a refusal of this attempt lets CancelSetup discard the setup
+	// Only a refusal of this attempt lets CancelSetup discard the setup.
+	if err := a.markRefused(false); err != nil {
+		return nil, err
+	}
 	conn, cerr := a.cfg.Net.CreateAccount(ctx, rec.Server, j.Invite, rec.Handle, out.Account[0], keys)
 	if cerr != nil {
 		var err error
@@ -296,8 +308,7 @@ func (a *App) resumeSetup(ctx context.Context, rec *record, ps, k crypto.Secret,
 		case unreachable(err) || unreachable(cerr):
 			return nil, CodeUnavailable
 		default:
-			a.setupRefused = true
-			return nil, CodeSetupRefused
+			return nil, errors.Join(CodeSetupRefused, a.markRefused(true))
 		}
 	}
 	// The genesis again (CreateAccount stored it; the same entry repeats), so that the served log holds it.
@@ -315,14 +326,15 @@ func (a *App) resumeSetup(ctx context.Context, rec *record, ps, k crypto.Secret,
 	if err != nil {
 		return nil, err
 	}
-	checks, unchecked := map[logs.Hash]keyCheck{}, map[logs.Hash]bool{}
+	checks, marks := map[logs.Hash]keyCheck{}, newKeyMarks()
 	for _, c := range j.Checks {
 		checks[c.Credential] = c.Check
+		marks.deviceOnly[c.Credential] = j.DeviceOnly
 	}
 	if err := a.resetDirs(); err != nil {
 		return nil, err
 	}
-	if err := a.files().Save(fileKeyChecks, sealKeyChecks(sk, rec.Authority, checks, unchecked)); err != nil {
+	if err := a.files().Save(fileKeyChecks, sealKeyChecks(sk, rec.Authority, checks, marks)); err != nil {
 		return nil, err
 	}
 	s, err := a.newSession(rec, k, sk, d, conn, j.RPID)
@@ -368,24 +380,49 @@ func publishVault(ctx context.Context, s *session, conn Conn, entries []*logs.En
 // discardSetup deletes a stored setup that the server refused (05 §1.1 step 6, CancelSetup): the record, the
 // journal and the local state. Only while locked, after the refusal, and while the journal is there.
 func (a *App) discardSetup() error {
-	if a.s != nil || !a.setupRefused || !a.pendingSetup() {
+	if a.s != nil || !a.setupWasRefused() || !a.pendingSetup() {
 		return nil
 	}
 	if err := a.resetDirs(); err != nil {
 		return err
 	}
+	// The record first: once it is gone the device is new, and a journal or a mark left by a failure after it is
+	// ignored (the next setup overwrites both); a failure before it keeps the setup discardable.
+	if err := os.Remove(filepath.Join(a.cfg.Dir, fileDevice)); err != nil {
+		return err
+	}
 	if err := a.files().Save(fileSetup, []byte{}); err != nil {
 		return err
 	}
-	a.setupRefused = false
-	return os.Remove(filepath.Join(a.cfg.Dir, fileDevice))
+	return a.markRefused(false)
+}
+
+// markRefused records whether the server refused the last attempt of the stored setup, in memory and on disk.
+func (a *App) markRefused(refused bool) error {
+	a.setupRefused = refused
+	if refused {
+		return a.files().Save(fileSetupRefused, []byte{1})
+	}
+	if err := os.Remove(filepath.Join(a.cfg.Dir, fileSetupRefused)); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// setupWasRefused reports a refusal of the last attempt, also one before a restart of the app.
+func (a *App) setupWasRefused() bool {
+	if a.setupRefused {
+		return true
+	}
+	raw, err := a.files().Load(fileSetupRefused)
+	return err == nil && len(raw) > 0
 }
 
 // Bindings of the setup with keys.
 
 // BeginKeySetup is App.BeginKeySetup.
-func (b *Bindings) BeginKeySetup(req AccountRequest) (KeySetup, error) {
-	return run(b, func(ctx context.Context) (KeySetup, error) { return b.app.BeginKeySetup(ctx, req) })
+func (b *Bindings) BeginKeySetup(req AccountRequest, deviceOnly bool) (KeySetup, error) {
+	return run(b, func(ctx context.Context) (KeySetup, error) { return b.app.BeginKeySetup(ctx, req, deviceOnly) })
 }
 
 // EnrollSetupKey is App.EnrollSetupKey.

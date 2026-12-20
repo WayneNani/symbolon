@@ -6,7 +6,7 @@ CORE_PKGS     := ./core/...
 STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/rpid core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/icons core/mailconfirm core/tlog core/agent core/oidc core/autotype)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
-.PHONY: test race cover condcov fuzz vet vuln check cover-server generate-api
+.PHONY: test race cover fuzz vet vuln check cover-server generate-api
 
 # cmd/symbolon takes about 10 minutes under -race on a loaded machine: longer than go test's default of 10.
 TEST_TIMEOUT := 30m
@@ -48,31 +48,6 @@ cover:
 	@pkgs="$$(go list $(STRICT_PKGS))" && test -n "$$pkgs" && nice -n 10 scripts/stmtcov.sh 100 $$pkgs
 	@pkgs="$$(go list $(CORE_PKGS))" && test -n "$$pkgs" && nice -n 10 scripts/stmtcov.sh 95 $$pkgs
 
-# Condition coverage gate (gobco): 100 % for strict packages, 95 % for the packages listed in CONDCOV95_DIRS
-# (docs/engineering.md, testing standard 5). The server packages need a database: make condcov-server.
-CONDCOV95_DIRS := $(wildcard core/client cmd/symbolon internal/witness internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/ctap/attestation internal/hidbroker internal/devicelayer internal/eso internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/releaseflow internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
-# The CI runs the gate in two parallel halves: the two slow packages (condcov-heavy) and everything else
-# (condcov-light); `make condcov` runs both.
-CONDCOV_HEAVY_DIRS := cmd/symbolon internal/vaultapp
-.PHONY: condcov-light condcov-heavy
-condcov: condcov-light condcov-heavy
-condcov-light:
-	@dirs="$$(go list -f '{{.Dir}}' $(STRICT_PKGS))" && test -n "$$dirs" && \
-	  for d in $$dirs; do nice -n 10 scripts/condcov.sh 100 "./$${d#$(CURDIR)/}" || exit 1; done
-	@for d in $(filter-out $(CONDCOV_HEAVY_DIRS),$(CONDCOV95_DIRS)); do nice -n 10 scripts/condcov.sh 95 "./$$d" || exit 1; done
-condcov-heavy:
-	@for d in $(filter $(CONDCOV_HEAVY_DIRS),$(CONDCOV95_DIRS)); do nice -n 10 scripts/condcov.sh 95 "./$$d" || exit 1; done
-
-# Server condition coverage (gobco, >= 95 % per package) against a real Postgres: every package of server/ except
-# the end-to-end test (tests only) and the test-database helper, and the broker's Postgres driver
-# (internal/broker/pgroles, spec/22 BR-24). Like cover-server it needs
-# SYMBOLON_TEST_DATABASE_URL and refuses to run without it, because the database tests would skip.
-.PHONY: condcov-server
-condcov-server:
-	@if [ -z "$$SYMBOLON_TEST_DATABASE_URL" ]; then echo "condcov-server: SYMBOLON_TEST_DATABASE_URL is not set"; exit 1; fi
-	@dirs="$$(go list -f '{{.Dir}}' ./server/... ./internal/broker/pgroles | grep -v -e /internal/e2e -e /internal/testdb)" && test -n "$$dirs" && \
-	  for d in $$dirs; do nice -n 10 scripts/condcov.sh 95 "./$${d#$(CURDIR)/}" || exit 1; done
-
 # Short fuzz run of every Fuzz target (30 s each, 2 workers).
 fuzz:
 	@for p in $$(go list ./...); do \
@@ -86,7 +61,7 @@ vet:
 vuln:
 	go tool -modfile=tools/go.mod govulncheck ./...
 
-check: vet test race cover condcov vuln
+check: vet test race cover mcdc mcdc-rest vuln
 
 # Server: statement coverage of server/ as a whole (>= 85 %, docs/engineering.md) against a real Postgres. Needs
 # SYMBOLON_TEST_DATABASE_URL (superuser URL of a disposable cluster); the CI job server-db provides one.
@@ -109,20 +84,28 @@ MUTONCE_MIN  ?= 90
 mutonce:
 	@scripts/mutonce.sh $(MUTONCE_MIN) $(addprefix ./,$(MUTONCE_DIRS))
 
-# MC/DC (docs/engineering.md, testing standard 5) with mutonce: every condition of every decision with && or || shown
-# to change the outcome on its own. make mcdc: strict packages, gate 100 % (CI job go). make mcdc-rest: the other
-# packages of the root module, gate MCDC_MIN (CI job go). make mcdc-server: the server packages (the set of
-# condcov-server), gate MCDC_MIN, against a real Postgres (CI job server-db; refuses to run without
-# SYMBOLON_TEST_DATABASE_URL, as the database tests would skip). A decision mutonce cannot instrument counts as not
-# covered.
-MCDC_DIRS ?= $(CONDCOV95_DIRS) $(wildcard internal/sandbox internal/agentsock/sysdep)
-MCDC_MIN  ?= 100
+# MC/DC and condition coverage (docs/engineering.md, testing standard 5) with mutonce (scripts/mcdc.sh): every
+# decision, also one with a single condition (an if, for or switch condition, a comparison: seen true and false),
+# and in every decision with && or || each condition shown to change the outcome on its own. Gates per package:
+# make mcdc: strict packages 100 % (CI job gates). make mcdc-rest: the other packages of the root module (MCDC_DIRS),
+# MCDC_MIN per package (CI job gates). make mcdc-server: every package of server/ except the end-to-end test and the
+# test-database helper, and the broker's Postgres driver (internal/broker/pgroles, spec/22 BR-24), MCDC_MIN per
+# package, against a real Postgres (CI job server-gates; refuses to run without SYMBOLON_TEST_DATABASE_URL, as the
+# database tests would skip). In every package each decision with && or || is covered in full, whatever the gate.
+# A decision mutonce cannot instrument counts as not covered. MCDC_MIN 90 % of the conditions is the former 95 % of
+# gobco, which counted both outcomes of a condition: a condition seen only one way was half a gap there.
+MCDC_DIRS ?= $(wildcard core/client cmd/symbolon internal/witness internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/ctap/attestation internal/hidbroker internal/devicelayer internal/eso internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/releaseflow internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
+MCDC_MIN  ?= 90
+# Hardening that runs in a child process or only when a system call fails (seccomp, Landlock, namespaces, prctl):
+# no floor for the conditions, but every decision with && or || in full.
+MCDC_ANDOR_DIRS ?= $(wildcard internal/sandbox internal/agentsock/sysdep)
 
 .PHONY: mcdc mcdc-rest mcdc-server
 mcdc:
 	@scripts/mcdc.sh 100 $(addprefix ./,$(STRICT_DIRS))
 mcdc-rest:
 	@scripts/mcdc.sh $(MCDC_MIN) $(addprefix ./,$(MCDC_DIRS))
+	@scripts/mcdc.sh 0 $(addprefix ./,$(MCDC_ANDOR_DIRS))
 mcdc-server:
 	@if [ -z "$$SYMBOLON_TEST_DATABASE_URL" ]; then echo "mcdc-server: SYMBOLON_TEST_DATABASE_URL is not set"; exit 1; fi
 	@dirs="$$(go list -f '{{.Dir}}' ./server/... ./internal/broker/pgroles | grep -v -e /internal/e2e -e /internal/testdb)" && \
@@ -275,7 +258,7 @@ extension-e2e:
 DESKTOP_OUT  ?= out/desktop
 DESKTOP_TAGS := desktop,production,webkit2_41
 
-.PHONY: desktop desktop-check desktop-condcov
+.PHONY: desktop desktop-check desktop-mcdc
 desktop:
 	nice -n 10 $(PODMAN) build --jobs 1 --ignorefile tools/desktop/Containerfile.dockerignore -f tools/desktop/Containerfile \
 	  --build-arg "SYMBOLON_VERSION=$(SYMBOLON_VERSION)" --build-arg "SYMBOLON_COMMIT=$(SYMBOLON_COMMIT)" \
@@ -394,15 +377,8 @@ packages:
 	SOURCE_DATE_EPOCH="$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}" SYMBOLON_VERSION="$(SYMBOLON_VERSION)" \
 	  NFPM="$(abspath out/tools)/nfpm" scripts/packages.sh build $(PACKAGES_OUT)
 
-# Condition coverage (gobco, >= 95 %) of the desktop module's packages without GTK (the D-Bus adapters and the shell
-# headers). gobco copies the module into a temporary directory, so the relative replace of desktop/go.mod is
-# rewritten to an absolute one in a modfile under out/condcov-desktop.
-DESKTOP_CONDCOV_DIRS := internal/dbusapi internal/shell internal/portal
-desktop-condcov:
-	@mkdir -p out/condcov-desktop && \
-	  sed 's#=> \.\./$$#=> $(CURDIR)#' desktop/go.mod > out/condcov-desktop/go.mod && \
-	  cp desktop/go.sum out/condcov-desktop/go.sum && \
-	  for d in $(DESKTOP_CONDCOV_DIRS); do \
-	    CONDCOV_DIR=$(CURDIR)/desktop GOFLAGS=-modfile=$(CURDIR)/out/condcov-desktop/go.mod SYMBOLON_REPO=$(CURDIR) \
-	      nice -n 10 scripts/condcov.sh 95 "./$$d" || exit 1; \
-	  done
+# MC/DC and condition coverage (mutonce, MCDC_MIN per package) of the desktop module's packages without GTK (the
+# D-Bus adapters and the shell headers).
+DESKTOP_MCDC_DIRS := internal/dbusapi internal/shell internal/portal
+desktop-mcdc:
+	@MCDC_DIR=$(CURDIR)/desktop SYMBOLON_REPO=$(CURDIR) scripts/mcdc.sh $(MCDC_MIN) $(addprefix ./,$(DESKTOP_MCDC_DIRS))

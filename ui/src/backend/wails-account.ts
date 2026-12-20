@@ -38,8 +38,8 @@ export class WailsAccount implements AccountBackend {
   confirmAccount(code: string): Promise<RecoveryCodesResult> {
     return this.call('ConfirmAccount', code);
   }
-  beginKeySetup(request: AccountRequest): Promise<KeySetup> {
-    return this.call('BeginKeySetup', request);
+  beginKeySetup(request: AccountRequest, deviceOnly: boolean): Promise<KeySetup> {
+    return this.call('BeginKeySetup', request, deviceOnly);
   }
   enrollSetupKey(pin: string): Promise<KeySetup> {
     return this.call('EnrollSetupKey', pin);

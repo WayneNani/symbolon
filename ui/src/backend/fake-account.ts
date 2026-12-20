@@ -52,14 +52,16 @@ interface KeySetupState {
   server: string;
   handle: string;
   rpId: string;
+  /** The user chose "protect only this device" (spec/05 §1.1 step 1). */
+  deviceOnly: boolean;
 }
 
 /** What an account creation with keys needs of the security keys (FakeSecurityKey). */
 export interface FakeSetupKeys {
   /** Anchors the connected key: a ceremony that rejects like one (PIN, the key's test hook). */
   anchor(pin: string): FakeAnchoredKey;
-  /** Stores the keys as the device's only way in and the state of the server step. */
-  storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState): void;
+  /** Stores the keys as the device's only way in, the state of the server step and the choice of step 1. */
+  storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState, deviceOnly: boolean): void;
   /** Discards a refused stored setup; whether there was one. */
   discardSetup(): boolean;
 }
@@ -273,7 +275,7 @@ export class FakeAccount implements AccountBackend {
     return this.keySetup;
   }
 
-  beginKeySetup(request: AccountRequest): Promise<KeySetup> {
+  beginKeySetup(request: AccountRequest, deviceOnly: boolean): Promise<KeySetup> {
     return new Promise((resolve) => {
       if (this.host.keys === undefined) {
         throw new BackendError('unavailable');
@@ -284,7 +286,14 @@ export class FakeAccount implements AccountBackend {
       }
       this.pending = null;
       this.onboarding = null;
-      this.keySetup = { keys: [], finished: false, server: request.server.trim(), handle: request.handle.trim(), rpId };
+      this.keySetup = {
+        keys: [],
+        finished: false,
+        server: request.server.trim(),
+        handle: request.handle.trim(),
+        rpId,
+        deviceOnly,
+      };
       resolve(this.keyState());
     });
   }
@@ -333,15 +342,15 @@ export class FakeAccount implements AccountBackend {
    * Stores the setup with keys, then creates the account at the server (spec/05 §1.1 steps 5 and 6): with the test
    * hook `server` set, the setup stays stored and locked and the call rejects.
    */
-  private createKeyAccount(keys: readonly FakeAnchoredKey[]): void {
+  private createKeyAccount(setup: KeySetupState): void {
     const answer = this.server;
     this.server = null;
     if (answer !== null) {
-      this.host.keys?.storeSetup(keys, answer === 'setup-refused' ? 'refused' : 'pending');
+      this.host.keys?.storeSetup(setup.keys, answer === 'setup-refused' ? 'refused' : 'pending', setup.deviceOnly);
       this.host.stored();
       throw new BackendError(answer);
     }
-    this.host.keys?.storeSetup(keys, 'done');
+    this.host.keys?.storeSetup(setup.keys, 'done', setup.deviceOnly);
   }
 
   confirmAccount(code: string): Promise<RecoveryCodesResult> {
@@ -361,13 +370,13 @@ export class FakeAccount implements AccountBackend {
         resolve({ stored: false, attemptsLeft: 3 - p.attempts, removed: 0 });
         return;
       }
-      const keys = this.keySetup?.keys;
+      const setup = this.keySetup;
       this.pending = null;
       this.onboarding = null;
       this.keySetup = null;
       this.recovery.remaining = this.recovery.total;
-      if (keys !== undefined) {
-        this.createKeyAccount(keys);
+      if (setup !== null) {
+        this.createKeyAccount(setup);
       }
       this.host.joined(true);
       resolve({ stored: true, attemptsLeft: 0, removed: 0 });

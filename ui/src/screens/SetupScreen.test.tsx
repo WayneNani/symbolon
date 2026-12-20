@@ -97,6 +97,58 @@ describe('SetupScreen', () => {
     await expectAccessible();
   });
 
+  it('offers only a new account with security keys without a key store (07 KS-14g)', async () => {
+    const backend = new FakeBackend({ setup: 'new', keyStore: null, securityKey: 'available', info: { preview: false } });
+    const user = userEvent.setup();
+    render(<App backend={backend} />);
+    expect(await screen.findByRole('heading', { name: 'Neues Konto anlegen' })).toBeTruthy();
+    expect(screen.getByText(/Kein Schlüsselbund des Systems gefunden\..*Koppeln und Wiederherstellen gehen so noch nicht\./)).toBeTruthy();
+    expect(screen.queryByText(/Kein Schlüsselspeicher gefunden/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Koppeln' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Wiederherstellen' })).toBeNull();
+    const keyChoice = await screen.findByRole<HTMLInputElement>('radio', { name: 'Mit Sicherheitsschlüssel' });
+    expect(keyChoice.checked).toBe(true);
+    expect(screen.getByRole('radio', { name: 'Nur dieses Gerät schützen' })).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Mit dem Schlüsselbund des Systems' })).toBeNull();
+    await expectAccessible();
+    const account = backend.account;
+    if (account === undefined) {
+      throw new Error('no account backend');
+    }
+    const begin = vi.spyOn(account, 'beginKeySetup');
+    const start = vi.spyOn(account, 'startAccount');
+    await user.type(screen.getByLabelText('Server'), 'https://vault.example.org');
+    await user.type(screen.getByLabelText('Konto'), 'carol');
+    await user.type(screen.getByLabelText('Einladungstoken (vom Betreiber)'), 'invite-1');
+    await user.click(screen.getByRole('button', { name: 'Weiter zum Schlüssel' }));
+    expect(await screen.findByText('Gewählter Weg: Mit Sicherheitsschlüssel')).toBeTruthy();
+    expect(begin).toHaveBeenCalledWith(expect.objectContaining({ handle: 'carol' }), false);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('stops without a key store when the app reaches no security keys', async () => {
+    const backend = new FakeBackend({ setup: 'new', keyStore: null, securityKey: 'available' });
+    const key = backend.securityKey;
+    if (key === undefined) {
+      throw new Error('no security key backend');
+    }
+    const original = key.getSecurityKey.bind(key);
+    key.getSecurityKey = () => original().then((status) => ({ ...status, available: false }));
+    render(<App backend={backend} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Kein Schlüsselspeicher gefunden');
+    expect(screen.queryByRole('radio')).toBeNull();
+    const failing = new FakeBackend({ setup: 'new', keyStore: null, securityKey: 'available' });
+    const failingKey = failing.securityKey;
+    if (failingKey === undefined) {
+      throw new Error('no security key backend');
+    }
+    failingKey.getSecurityKey = () => Promise.reject(new BackendError('unavailable'));
+    render(<App backend={failing} />);
+    await waitFor(() => {
+      expect(screen.getAllByRole('alert')).toHaveLength(2);
+    });
+  });
+
   it('warns when the device key is kept in a file', async () => {
     render(<App backend={new FakeBackend({ setup: 'new', keyStore: 'file' })} />);
     expect(await screen.findByText(/SYMBOLON_KEY_STORE=file/)).toBeTruthy();

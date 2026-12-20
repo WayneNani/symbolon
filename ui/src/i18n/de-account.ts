@@ -48,10 +48,15 @@ export const deAccount = {
   'setup.method': 'Wie soll dieses Gerät geschützt werden?',
   'setup.method.key': 'Mit Sicherheitsschlüssel',
   'setup.method.system': 'Mit dem Schlüsselbund des Systems',
+  'setup.method.device': 'Nur dieses Gerät schützen',
   'setup.method.key.hint':
-    'Der Schlüssel schützt dieses Gerät: Es lässt sich nur mit ihm entsperren. Ein Schlüssel zu deinem Konto wird er in dieser Version noch nicht; das kommt später.',
+    'Der Schlüssel entsperrt dieses Gerät und wird ein Schlüssel zu deinem Konto: Wer ihn und seine PIN hat, kann von überall ein neues Gerät hinzufügen. Dieses bleibt unbestätigt, und alle deine Geräte erfahren davon.',
+  'setup.method.device.hint':
+    'Der Schlüssel entsperrt nur dieses Gerät; ein neues Gerät kann sich mit ihm nicht anmelden. Als Kontoschlüssel registrieren kannst du ihn später noch.',
   'setup.method.system.hint': 'Dieses Gerät wird mit der Anmeldung des Systems entsperrt. Sicherheitsschlüssel kannst du später hinzufügen.',
   'setup.method.systemOnly': 'Dieses Gerät wird mit dem Schlüsselbund des Systems geschützt.',
+  'setup.keysOnly':
+    'Kein Schlüsselbund des Systems gefunden. Du kannst ein neues Konto mit Sicherheitsschlüssel anlegen; Koppeln und Wiederherstellen gehen so noch nicht.',
   'setup.method.chosen': 'Gewählter Weg: {method}',
   'setup.key.submit': 'Weiter zum Schlüssel',
   'setup.key.keys': 'Schlüssel für dieses Gerät',

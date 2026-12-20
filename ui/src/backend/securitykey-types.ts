@@ -28,6 +28,12 @@ export interface SecurityKeyStatus {
    * setup with its device record and local data.
    */
   setupRefused: boolean;
+  /**
+   * A key of this device, set up with keys, is not a passkey authority of the account yet and the user did not keep it
+   * a lock of this device only (05 §1.1 step 7): the app offers registerKeyAuthority after the unlock and in the
+   * settings. Known only while unlocked; false while locked.
+   */
+  authorityPending: boolean;
 }
 
 /** One key that unlocks this device (KS-9). */
@@ -44,13 +50,23 @@ export interface EnrolledKey {
    * "" for a key whose origin is not confirmed, and always "" while locked.
    */
   model: string;
-  /** The key is also a passkey authority of the account (KS-13); false for now. */
+  /**
+   * The key is also a passkey authority of the account (KS-13). While unlocked a key that holds both an anchor and its
+   * authority entry is listed once (KS-14f).
+   */
   authority: boolean;
   /**
    * The key was enrolled before the checks of KS-14c: it cannot become the only way in (removeKeyStoreCopy rejects
    * "security-key-unchecked") until it is removed and added again. Known only while unlocked; false while locked.
    */
   unchecked: boolean;
+  /** The key can become a passkey authority of the account (registerKeyAuthority, KS-13a); known only while unlocked. */
+  canRegister: boolean;
+  /**
+   * The user keeps the key a lock of this device only (declineKeyAuthority, 05 §1.1 step 1); known only while unlocked.
+   * It can still be registered later.
+   */
+  deviceOnly: boolean;
 }
 
 export interface SecurityKeyBackend {
@@ -84,4 +100,17 @@ export interface SecurityKeyBackend {
    * at once when the copy is gone already.
    */
   removeKeyStoreCopy(pin: string): Promise<void>;
+  /**
+   * Registers the one connected key, which must already unlock this device, as a passkey authority of the account
+   * (unlocked only; 05 §1.1 step 7, 07 KS-13a): two touches, the PIN as for enrollSecurityKey. name is the passkey's
+   * name in the account (not empty). Rejects "security-key-unknown" for a key that does not unlock this device,
+   * "security-key" without or with more than one connected key, "invalid" for an empty name or without a key that can
+   * be registered, "unavailable" offline, and as enrollSecurityKey otherwise.
+   */
+  registerKeyAuthority(pin: string, name: string): Promise<void>;
+  /**
+   * Keeps the key id a lock of this device only (unlocked only; 05 §1.1 step 1): the app stops offering its
+   * registration. Rejects "not-found" for an unknown id.
+   */
+  declineKeyAuthority(id: string): Promise<void>;
 }

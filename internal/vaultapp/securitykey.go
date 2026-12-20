@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -192,6 +193,10 @@ type SecurityKeyUnlock struct {
 	SetupPending bool `json:"setupPending"`
 	// SetupRefused: the last attempt was refused (CodeSetupRefused); CancelSetup discards the setup.
 	SetupRefused bool `json:"setupRefused"`
+	// AuthorityPending: a key of this device set up with keys is not a passkey authority of the account yet and the
+	// user did not keep it a lock of this device only (05 §1.1 step 7); the app offers RegisterKeyAuthority. Known only
+	// while unlocked.
+	AuthorityPending bool `json:"authorityPending"`
 }
 
 // SecurityKeyView is one key of the device.
@@ -207,6 +212,12 @@ type SecurityKeyView struct {
 	// Unchecked: the key was enrolled before the checks of KS-14c (it cannot become the only way in); known only
 	// while unlocked.
 	Unchecked bool `json:"unchecked"`
+	// CanRegister: the key can become a passkey authority of the account (RegisterKeyAuthority, 07 KS-13a); known
+	// only while unlocked.
+	CanRegister bool `json:"canRegister"`
+	// DeviceOnly: the user keeps the key a lock of this device only (DeclineKeyAuthority, 05 §1.1 step 1); known only
+	// while unlocked.
+	DeviceOnly bool `json:"deviceOnly"`
 }
 
 // keyPrompt hands the PIN typed in the app's dialog to a ceremony once (SK-6): without a PIN the ceremony stops with
@@ -274,24 +285,31 @@ func (a *App) SecurityKeyStatus() (SecurityKeyUnlock, error) {
 	if err != nil {
 		return SecurityKeyUnlock{}, err
 	}
+	s := a.s
 	for _, e := range rec.keys() {
 		v := SecurityKeyView{ID: e.id(), Authority: e.Authority != nil}
 		// The model only from the sealed copy, while unlocked: the record is not checked before the unlock.
-		if a.s != nil {
+		if s != nil {
 			h := logs.HashOf(e.Credential)
-			c := a.s.checks[h]
+			if s.paired(h) {
+				continue // the key's authority entry stands for it (KS-14f)
+			}
+			c := s.checks[h]
 			v.AAGUID = hex.EncodeToString(c.AAGUID)
 			if c.Passed {
 				v.Model = a.cfg.Attestation.Model(c.AAGUID)
 			}
-			v.Unchecked = a.s.unchecked[h]
+			v.Unchecked = s.unchecked[h]
+			v.DeviceOnly = s.deviceOnly[h]
+			v.CanRegister = s.registrable(e) == nil
+			out.AuthorityPending = out.AuthorityPending || v.CanRegister && !v.DeviceOnly && rec.KeyStore == keyStoreKeys
 		}
 		out.Keys = append(out.Keys, v)
 	}
 	out.Enrolled = len(out.Keys) > 0
 	out.KeyStoreCopy = rec.KeyStore != keyStoreKeys
 	out.SetupPending = a.pendingSetup()
-	out.SetupRefused = out.SetupPending && a.setupRefused
+	out.SetupRefused = out.SetupPending && a.setupWasRefused()
 	return out, nil
 }
 
@@ -313,7 +331,7 @@ func (a *App) EnrollSecurityKey(ctx context.Context, pin string) error {
 		a.mu.Unlock()
 		return err
 	}
-	if dedicated(s.rec.keys()) >= maxKeys {
+	if s.keyCount() >= maxKeys || len(s.rec.keys()) >= maxKeyEntries {
 		a.mu.Unlock()
 		return CodeInvalid
 	}
@@ -393,16 +411,38 @@ func (a *App) beginKeyCeremony(ctx context.Context) (context.Context, func(), er
 	}, nil
 }
 
-// dedicated counts the dedicated credentials of entries, the keys of a device in this version; authority entries
-// (KS-13a, with an anchor of the same key until KS-14f removes it) do not count.
-func dedicated(entries []securityKeyRecord) int {
-	n := 0
-	for _, e := range entries {
-		if e.Authority == nil {
-			n++
+// keyCount is the number of keys of the device: its entries, without the authority entries whose anchor on the same
+// key is still in the record (KS-14f).
+func (s *session) keyCount() int {
+	n := len(s.rec.keys())
+	for _, e := range s.rec.keys() {
+		if s.anchorOf(logs.HashOf(e.Credential)) != nil {
+			n--
 		}
 	}
 	return n
+}
+
+// anchorOf returns the anchor entry of the authority entry with credential hash e on the same key while the anchor is
+// in the record, else nil. Without a pair, h is the zero hash, which no credential has.
+func (s *session) anchorOf(e logs.Hash) *securityKeyRecord {
+	h := s.anchors[e]
+	for _, x := range s.rec.keys() {
+		if logs.HashOf(x.Credential) == h {
+			return &x
+		}
+	}
+	return nil
+}
+
+// paired reports whether h is the anchor of an authority entry in the record.
+func (s *session) paired(h logs.Hash) bool {
+	for _, e := range s.rec.keys() {
+		if a := s.anchorOf(logs.HashOf(e.Credential)); a != nil && logs.HashOf(a.Credential) == h {
+			return true
+		}
+	}
+	return false
 }
 
 // enrolKey is the enrolment ceremony of one key on one connection (07 KS-9, KS-14c 1 and 2): the dedicated
@@ -469,11 +509,25 @@ func (a *App) RemoveSecurityKey(id string) error {
 	if i < 0 {
 		return CodeNotFound
 	}
-	if s.rec.KeyStore == keyStoreKeys && len(entries) == 1 {
+	if s.rec.KeyStore == keyStoreKeys && s.keyCount() == 1 {
 		return CodeLastKey
 	}
+	// A key goes with both of its entries: the authority entry and its anchor (KS-14f).
+	drop := map[logs.Hash]bool{logs.HashOf(entries[i].Credential): true}
+	for _, e := range entries {
+		a := s.anchorOf(logs.HashOf(e.Credential))
+		if a == nil {
+			continue
+		}
+		ha, he := logs.HashOf(a.Credential), logs.HashOf(e.Credential)
+		if drop[ha] || drop[he] {
+			drop[ha], drop[he] = true, true
+		}
+	}
 	rec := *s.rec
-	rec.setKeys(slices.Delete(slices.Clone(entries), i, i+1), s.checks)
+	rec.setKeys(slices.DeleteFunc(slices.Clone(entries), func(e securityKeyRecord) bool {
+		return drop[logs.HashOf(e.Credential)]
+	}), s.checks)
 	// The record first, then the sealed copy (a superset left by a crash is pruned at the next unlock).
 	if err := a.saveRecord(&rec); err != nil {
 		return err
@@ -514,7 +568,7 @@ func (a *App) RemoveKeyStoreCopy(ctx context.Context, pin string) error {
 	}
 	rec, ps, store := s.rec, bytes.Clone(s.ps), a.cfg.Store
 	a.mu.Unlock()
-	got, err := a.unwrapWithKey(ctx, rec, pin)
+	got, _, err := a.unwrapWithKey(ctx, rec, pin)
 	if err == nil {
 		same := hmac.Equal(got, ps)
 		got.Wipe()
@@ -562,7 +616,7 @@ func (a *App) UnlockWithSecurityKey(ctx context.Context, pin string) error {
 	if len(rec.keys()) == 0 {
 		return CodeInvalid
 	}
-	ps, err := a.unwrapWithKey(ctx, rec, pin)
+	ps, used, err := a.unwrapWithKey(ctx, rec, pin)
 	if err != nil {
 		return err
 	}
@@ -580,6 +634,9 @@ func (a *App) UnlockWithSecurityKey(ctx context.Context, pin string) error {
 		return CodeChanged
 	}
 	err = a.finishUnlock(ctx, rec, ps)
+	if err == nil {
+		a.s.dropAnchor(used)
+	}
 	a.mu.Unlock()
 	if err != nil {
 		return err
@@ -588,47 +645,83 @@ func (a *App) UnlockWithSecurityKey(ctx context.Context, pin string) error {
 	return nil
 }
 
+// dropAnchor removes the anchor entry of the key whose authority entry just unlocked the device (07 KS-14f): only
+// after such an unlock, never earlier. The record first, then the sealed copy (a superset is pruned at the next
+// unlock). A failed write keeps the anchor; the next unlock with the authority entry removes it.
+func (s *session) dropAnchor(credential []byte) {
+	// credential is an entry of s.rec: it opened the record that this session restored (UnlockWithSecurityKey).
+	anchor := s.anchorOf(logs.HashOf(credential))
+	if anchor == nil {
+		return
+	}
+	rec := *s.rec
+	rec.setKeys(slices.DeleteFunc(slices.Clone(s.rec.keys()), func(e securityKeyRecord) bool {
+		return bytes.Equal(e.Credential, anchor.Credential)
+	}), s.checks)
+	if s.app.saveRecord(&rec) != nil {
+		return
+	}
+	s.rec = &rec
+	_ = s.pruneKeyChecks() // a superset left by a failed write is pruned at the next unlock
+}
+
 // unwrapWithKey finds the connected key that holds one of the record's credentials, evaluates it and opens the
-// entry's wrap of the platform secret. Entries are tried per RP ID; an entry with an invalid RP ID never reaches a key.
-func (a *App) unwrapWithKey(ctx context.Context, rec *record, pin string) (crypto.Secret, error) {
-	groups := map[string]map[string][]byte{}
-	var rps []string
+// entry's wrap of the platform secret; it returns the credential that opened it. The authority entries are tried
+// first, so that a key holding an authority entry and its anchor opens with the authority entry (KS-14f), then per RP
+// ID; an entry with an invalid RP ID never reaches a key.
+func (a *App) unwrapWithKey(ctx context.Context, rec *record, pin string) (crypto.Secret, []byte, error) {
+	type group struct {
+		rp        string
+		authority bool
+	}
+	groups := map[group]map[string][]byte{}
+	var order []group
 	salt := unlockSalt(rec.Authority)
 	for _, e := range rec.keys() {
 		rp, err := e.relyingParty()
 		if err != nil {
 			continue
 		}
-		if groups[rp.ID()] == nil {
-			groups[rp.ID()] = map[string][]byte{}
-			rps = append(rps, rp.ID())
+		g := group{rp.ID(), e.Authority != nil}
+		if groups[g] == nil {
+			groups[g] = map[string][]byte{}
+			order = append(order, g)
 		}
-		groups[rp.ID()][string(e.Credential)] = salt
+		groups[g][string(e.Credential)] = salt
 	}
-	if len(rps) == 0 {
-		return nil, CodeInvalid
+	if len(order) == 0 {
+		return nil, nil, CodeInvalid
 	}
-	slices.Sort(rps)
+	slices.SortFunc(order, func(x, y group) int {
+		if x.authority != y.authority {
+			if x.authority {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(x.rp, y.rp)
+	})
 	auths, err := a.securityKeys(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer ctap.CloseAll(auths)
 	p := &keyPrompt{pin: []byte(pin)}
 	defer p.wipe()
-	for _, id := range rps {
-		rp, err := ctap.NewRP(id)
+	for _, g := range order {
+		rp, err := ctap.NewRP(g.rp)
 		invariant(err) // relyingParty accepted it
-		as, err := ctap.SignIn(ctx, auths, rp, challenge(), groups[id], p)
+		as, err := ctap.SignIn(ctx, auths, rp, challenge(), groups[g], p)
 		if errors.Is(err, ctap.ErrNoCredential) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return openWrap(rec, as)
+		ps, err := openWrap(rec, as)
+		return ps, as.CredentialID, err
 	}
-	return nil, CodeKeyNotEnrolled
+	return nil, nil, CodeKeyNotEnrolled
 }
 
 // sameRecord compares two records by their encoding.
@@ -669,7 +762,25 @@ type keyCheckEntry struct {
 	Credential logs.Hash `cbor:"credential"`
 	Check      keyCheck  `cbor:"check"`
 	Unchecked  bool      `cbor:"unchecked,omitempty"`
+	// Anchor is set on the entry of a passkey authority (07 KS-13a): the anchor credential that one silent probe found
+	// on the same key (KS-14f); the authority entry took its check.
+	Anchor *logs.Hash `cbor:"anchor,omitempty"`
+	// DeviceOnly marks an anchor that the user keeps a lock of this device only (05 §1.1 step 1, KS-14f).
+	DeviceOnly bool `cbor:"device_only,omitempty"`
 }
+
+// keyMarks are the marks of the sealed copy besides the checks.
+type keyMarks struct {
+	unchecked  map[logs.Hash]bool
+	anchors    map[logs.Hash]logs.Hash // authority entry → its anchor on the same key
+	deviceOnly map[logs.Hash]bool
+}
+
+func newKeyMarks() keyMarks {
+	return keyMarks{map[logs.Hash]bool{}, map[logs.Hash]logs.Hash{}, map[logs.Hash]bool{}}
+}
+
+func (s *session) marks() keyMarks { return keyMarks{s.unchecked, s.anchors, s.deviceOnly} }
 
 func (s *session) keyChecksAD() []byte { return keyChecksAD(s.rec.Authority) }
 
@@ -684,7 +795,8 @@ func keyChecksAD(holder logs.ID) []byte {
 
 // loadKeyChecks reads the sealed copy; found is false when the file does not exist.
 func (s *session) loadKeyChecks() (checks map[logs.Hash]keyCheck, found bool, err error) {
-	s.unchecked = map[logs.Hash]bool{}
+	m := newKeyMarks()
+	s.unchecked, s.anchors, s.deviceOnly = m.unchecked, m.anchors, m.deviceOnly
 	raw, err := s.app.files().Load(fileKeyChecks)
 	if errors.Is(err, sync.ErrNotFound) {
 		return map[logs.Hash]keyCheck{}, false, nil
@@ -706,20 +818,30 @@ func (s *session) loadKeyChecks() (checks map[logs.Hash]keyCheck, found bool, er
 		if e.Unchecked {
 			s.unchecked[e.Credential] = true
 		}
+		if e.Anchor != nil {
+			s.anchors[e.Credential] = *e.Anchor
+		}
+		if e.DeviceOnly {
+			s.deviceOnly[e.Credential] = true
+		}
 	}
 	return checks, true, nil
 }
 
 // saveKeyChecks writes the sealed copy, sorted by credential hash.
 func (s *session) saveKeyChecks(checks map[logs.Hash]keyCheck) error {
-	return s.app.files().Save(fileKeyChecks, sealKeyChecks(s.sk, s.rec.Authority, checks, s.unchecked))
+	return s.app.files().Save(fileKeyChecks, sealKeyChecks(s.sk, s.rec.Authority, checks, s.marks()))
 }
 
 // sealKeyChecks seals the copy of the checks under the state key, sorted by credential hash.
-func sealKeyChecks(sk crypto.Secret, holder logs.ID, checks map[logs.Hash]keyCheck, unchecked map[logs.Hash]bool) []byte {
+func sealKeyChecks(sk crypto.Secret, holder logs.ID, checks map[logs.Hash]keyCheck, m keyMarks) []byte {
 	list := make([]keyCheckEntry, 0, len(checks))
 	for h, c := range checks {
-		list = append(list, keyCheckEntry{Credential: h, Check: c, Unchecked: unchecked[h]})
+		e := keyCheckEntry{Credential: h, Check: c, Unchecked: m.unchecked[h], DeviceOnly: m.deviceOnly[h]}
+		if a, ok := m.anchors[h]; ok {
+			e.Anchor = &a
+		}
+		list = append(list, e)
 	}
 	slices.SortFunc(list, func(a, b keyCheckEntry) int { return bytes.Compare(a.Credential[:], b.Credential[:]) })
 	b, _ := cbor.Marshal(list) // fixed types always encode
@@ -736,7 +858,10 @@ func (s *session) pruneKeyChecks() error {
 			keep[h] = c
 		}
 	}
-	maps.DeleteFunc(s.unchecked, func(h logs.Hash, _ bool) bool { _, ok := keep[h]; return !ok })
+	gone := func(h logs.Hash) bool { _, ok := keep[h]; return !ok }
+	maps.DeleteFunc(s.unchecked, func(h logs.Hash, _ bool) bool { return gone(h) })
+	maps.DeleteFunc(s.deviceOnly, func(h logs.Hash, _ bool) bool { return gone(h) })
+	maps.DeleteFunc(s.anchors, func(h, a logs.Hash) bool { return gone(h) || gone(a) })
 	s.checks = keep
 	return s.saveKeyChecks(keep)
 }

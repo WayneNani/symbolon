@@ -1,10 +1,12 @@
-import { useEffect, useState, type ReactNode, type SubmitEvent } from 'react';
+import { useCallback, useEffect, useState, type ReactNode, type SubmitEvent } from 'react';
 import { useBackend } from '../backend/context';
 import { errorCode, type BackendErrorCode, type SetupState } from '../backend/types';
+import { LoadingState } from '../components/common';
 import { Icon } from '../components/icons';
 import { Button } from '../components/ui/button';
 import { Input, Label } from '../components/ui/input';
 import { useI18n } from '../i18n';
+import { useAsync } from '../lib/useAsync';
 import { CreateAccountFlow, RecoverFlow } from './AccountSetup';
 
 type Mode = 'pair' | 'create' | 'recover';
@@ -14,7 +16,8 @@ const MODES: readonly Mode[] = ['pair', 'create', 'recover'];
  * Setup of an installation without a device: pair it with a device of the account (spec 05 §3), create a new account
  * (05 §1) or recover one with a recovery code (05 §4; AccountSetup.tsx, where the backend offers it). For pairing the
  * backend creates the device key in the key store, starts the rendezvous and returns the 130-bit code; the user types
- * it on the other device (`symbolon pair --accept`).
+ * it on the other device (`symbolon pair --accept`). Without a key store only a new account with security keys is
+ * possible (spec/07 KS-14g, 05 §1.1); without keys either, the setup stops.
  */
 export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPaired: () => void }) {
   const { t } = useI18n();
@@ -24,6 +27,17 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
   const [failure, setFailure] = useState<BackendErrorCode | null>(null);
   const [mode, setMode] = useState<Mode>('pair');
   const account = backend.account;
+  const securityKey = backend.securityKey;
+  const noKeyStore = initial.keyStore === null;
+  // KS-14g: without a key store the keys are the only way; whether the app reaches any decides what is offered.
+  const loadKeys = useCallback(
+    () =>
+      noKeyStore && account !== undefined && securityKey !== undefined
+        ? securityKey.getSecurityKey().then((status) => status.available)
+        : Promise.resolve(false),
+    [noKeyStore, account, securityKey],
+  );
+  const keys = useAsync(loadKeys).state;
 
   // While a code is shown, wait for the other device. A cancel (by the user or the backend's timeout) returns to the
   // form; any other failure is shown there.
@@ -46,7 +60,22 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
     };
   }, [backend, code, onPaired]);
 
-  if (initial.keyStore === null) {
+  if (noKeyStore) {
+    if (keys.status === 'loading') {
+      return (
+        <Frame title={t('setup.title')}>
+          <LoadingState />
+        </Frame>
+      );
+    }
+    if (keys.status === 'ok' && keys.data && account !== undefined) {
+      return (
+        <Frame title={t('setup.create.title')}>
+          <p className="m-0 text-sm text-muted">{t('setup.keysOnly')}</p>
+          <CreateAccountFlow account={account} securityKey={securityKey} keyStore={false} onDone={onPaired} />
+        </Frame>
+      );
+    }
     return (
       <Frame title={t('setup.title')}>
         <p role="alert" className="m-0 text-sm text-bad">

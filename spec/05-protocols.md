@@ -58,15 +58,19 @@ before anything reaches the server.
    that never reached the server, which the user may discard (`CancelSetup`, which deletes the record, the journal
    and the local state; offered only after that refusal and while the journal exists). Implemented in
    `internal/vaultapp/keysetup.go`.
-7. (Not implemented yet, OI-282: until then every key stays a dedicated lock, as with "protect only this device",
-   and step 1 offers no authority.) Unless the user chose "protect only this device": each key of steps 3 and 4 is registered as a passkey authority
+7. Unless the user chose "protect only this device": each key of steps 3 and 4 is registered as a passkey authority
    (SK-4 with 07 KS-13a, both salts; two touches; the KS-14c result of the anchor carries over because the probe of
    KS-14f finds both credentials on the same connection) and its authority entry is added to the record. Each anchor
-   entry is removed after the first unlock with the authority entry of the same key (07 KS-14f).
+   entry is removed after the first unlock with the authority entry of the same key (07 KS-14f). The app offers the
+   registration after the setup and on every unlock until it succeeds or the user keeps the key a lock of this
+   device only (`RegisterKeyAuthority`, `DeclineKeyAuthority` in `internal/vaultapp/keyauthority.go`). If the server
+   stored the credential but the authority entry cannot be appended (the device locked, the upload failed, the server
+   reported another credential id), the app revokes the authority id at the server again (SK-4 step 5).
 
 If step 6 or 7 fails (network, key removed, PIN blocked), the device stays usable through the anchors; pending
 entries are retried (§18) and the registration of step 7 is offered until it succeeds. Pairing (§3) and recovery (§4)
-on a new `security-key` device run steps 2 to 4 before they join. A paired device then runs KS-13b (the key is
+on a new `security-key` device run steps 2 to 4 before they join (not implemented yet, OI-282: without a key store
+the desktop app offers only a new account with security keys). A paired device then runs KS-13b (the key is
 already an authority) or KS-13a; a recovered or otherwise unconfirmed device keeps only its anchors until head
 confirmation (§3.1, CF-5), because only a confirmed device registers passkeys (UC-2, SK-4). The CLI keeps its flow (§1,
 `symbolon passkey add`, SK-4).

@@ -21,7 +21,8 @@ export type FakeKeyFailure =
   | 'security-key-unsuitable'
   | 'security-key-enrolled'
   | 'security-key-busy'
-  | 'security-key-broker';
+  | 'security-key-broker'
+  | 'unavailable';
 
 /** How the server answers a pending setup with keys at the next unlock (spec/05 §1.1 step 6); null: it creates it. */
 export type FakeSetupAnswer = 'unavailable' | 'setup-refused' | null;
@@ -45,6 +46,19 @@ export interface FakeSecurityKeyState {
   keyStoreCopy: boolean;
   /** How many of the first keys were enrolled before the checks of KS-14c. Default none. */
   unchecked?: number;
+  /** How many of the first keys are passkey authorities of the account already (KS-13). Default none. */
+  authorities?: number;
+}
+
+/** A key of the device in the fake. */
+interface FakeKey {
+  id: string;
+  aaguid: string;
+  unchecked: boolean;
+  /** A passkey authority of the account (KS-13a); its anchor and authority entry count as one key (KS-14f). */
+  authority: boolean;
+  /** Kept a lock of this device only (DeclineKeyAuthority, or "protect only this device" at the setup). */
+  deviceOnly: boolean;
 }
 
 /**
@@ -58,8 +72,15 @@ export class FakeSecurityKey implements SecurityKeyBackend {
   server: FakeSetupAnswer = null;
   /** Test hook: whether the next anchored key's origin is confirmed (05 SK-4a); null: the keys alternate. */
   nextConfirmed: boolean | null = null;
+  /**
+   * Test hook: the id of the key registerKeyAuthority finds connected; null: the first key that is no authority yet.
+   * An id that is none of this device's keys stands for a foreign key.
+   */
+  connected: string | null = null;
+  /** Every registration that succeeded: the key and the passkey's name in the account (test hook). */
+  readonly registered: { id: string; name: string }[] = [];
 
-  private keys: { id: string; aaguid: string; unchecked: boolean }[] = [];
+  private keys: FakeKey[] = [];
   private keyStoreCopy: boolean;
   private serial = 0;
   private setup: FakeSetupState = 'done';
@@ -71,14 +92,14 @@ export class FakeSecurityKey implements SecurityKeyBackend {
   ) {
     this.keyStoreCopy = initial.keyStoreCopy;
     for (let i = 0; i < initial.keys; i++) {
-      this.add(i < (initial.unchecked ?? 0));
+      this.add(i < (initial.unchecked ?? 0), i < (initial.authorities ?? 0));
     }
   }
 
-  private add(unchecked = false): void {
+  private add(unchecked = false, authority = false): void {
     const aaguid = FAKE_AAGUIDS[this.serial % FAKE_AAGUIDS.length] ?? '';
     this.serial++;
-    this.keys.push({ id: `fake-key-${String(this.serial)}`, aaguid, unchecked });
+    this.keys.push({ id: `fake-key-${String(this.serial)}`, aaguid, unchecked, authority, deviceOnly: false });
   }
 
   private check(pin: string): void {
@@ -108,8 +129,10 @@ export class FakeSecurityKey implements SecurityKeyBackend {
       id: k.id,
       aaguid: hidden ? '' : k.aaguid,
       model: hidden ? '' : (FAKE_MODELS[k.aaguid] ?? ''),
-      authority: false,
+      authority: k.authority,
       unchecked: !hidden && k.unchecked,
+      canRegister: !hidden && !k.authority,
+      deviceOnly: !hidden && k.deviceOnly,
     }));
     return Promise.resolve({
       available: true,
@@ -119,6 +142,8 @@ export class FakeSecurityKey implements SecurityKeyBackend {
       max: FAKE_MAX_KEYS,
       setupPending: this.setup !== 'done',
       setupRefused: this.setup === 'refused',
+      // 05 §1.1 step 7: offered on a device that only keys open, for keys the user did not keep for this device.
+      authorityPending: !hidden && !this.keyStoreCopy && this.keys.some((k) => !k.authority && !k.deviceOnly),
     });
   }
 
@@ -154,9 +179,12 @@ export class FakeSecurityKey implements SecurityKeyBackend {
     return { id: `fake-key-${String(this.serial)}`, aaguid, model: FAKE_MODELS[aaguid] ?? '' };
   }
 
-  /** Stores a setup's keys as the device's only way in (KS-14a) and the state of its server step. */
-  storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState): void {
-    this.keys = keys.map((k) => ({ id: k.id, aaguid: k.aaguid, unchecked: false }));
+  /**
+   * Stores a setup's keys as the device's only way in (KS-14a), the state of its server step and whether the user chose
+   * "protect only this device" (05 §1.1 step 1).
+   */
+  storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState, deviceOnly: boolean): void {
+    this.keys = keys.map((k) => ({ id: k.id, aaguid: k.aaguid, unchecked: false, authority: false, deviceOnly }));
     this.keyStoreCopy = false;
     this.setup = setup;
   }
@@ -215,6 +243,41 @@ export class FakeSecurityKey implements SecurityKeyBackend {
       }
       this.check(pin);
       this.keyStoreCopy = false;
+      resolve();
+    });
+  }
+
+  /**
+   * Registers the connected key as a passkey authority of the account (05 §1.1 step 7, KS-13a): the checks of the Go
+   * side, then a ceremony as enrollSecurityKey (the test hook `fail`, the PIN). The key is listed once afterwards
+   * (KS-14f).
+   */
+  registerKeyAuthority(pin: string, name: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.unlockedOnly();
+      if (name.trim() === '' || !this.keys.some((k) => !k.authority)) {
+        throw new BackendError('invalid');
+      }
+      this.check(pin);
+      const key =
+        this.connected === null ? this.keys.find((k) => !k.authority) : this.keys.find((k) => k.id === this.connected);
+      if (key === undefined || key.authority) {
+        throw new BackendError('security-key-unknown');
+      }
+      key.authority = true;
+      this.registered.push({ id: key.id, name: name.trim() });
+      resolve();
+    });
+  }
+
+  declineKeyAuthority(id: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.unlockedOnly();
+      const key = this.keys.find((k) => k.id === id);
+      if (key === undefined) {
+        throw new BackendError('not-found');
+      }
+      key.deviceOnly = true;
       resolve();
     });
   }

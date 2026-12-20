@@ -750,9 +750,6 @@ func TestSetKeys(t *testing.T) {
 	if r.V != recordVersionKeys || len(r.SecurityKeys) != 1 {
 		t.Fatalf("version 2 with an authority entry: %+v", r)
 	}
-	if dedicated(r.SecurityKeys) != 0 || dedicated(append(r.SecurityKeys, securityKeyRecord{})) != 1 {
-		t.Fatal("authority entries counted")
-	}
 	if c := (keyCheck{AAGUID: []byte{1}}); c.equal(keyCheck{Passed: true, AAGUID: []byte{2}}) || !c.equal(c) {
 		t.Fatal("equal")
 	}

@@ -43,6 +43,24 @@ export const deSettings = {
   'settings.securityKey.remove.title': 'Schlüssel {number} entfernen?',
   'settings.securityKey.remove.body':
     'Schlüssel {number} entsperrt dieses Gerät danach nicht mehr. Der Eintrag auf dem Schlüssel selbst bleibt; ihn löscht nur das Werkzeug des Herstellers.',
+  'settings.securityKey.remove.authority':
+    'Das entfernt ihn nur als Schloss dieses Geräts. Kontoschlüssel bleibt er: Den Passkey entfernst du unter „Geräte“. Ist der Schlüssel verloren, entferne ihn auch auf deinen anderen Geräten.',
+  'settings.securityKey.authority': 'Kontoschlüssel',
+  'settings.securityKey.deviceOnly': 'Nur für dieses Gerät',
+  'settings.securityKey.pending':
+    'Deine Schlüssel schützen bisher nur dieses Gerät. Als Kontoschlüssel registriert, melden sie dich auch auf einem neuen Gerät an.',
+  'settings.securityKey.register': 'Als Kontoschlüssel registrieren',
+  'settings.securityKey.registerLabel': 'Schlüssel {number} als Kontoschlüssel registrieren',
+  'settings.securityKey.register.hint':
+    'Schließe nur Schlüssel {number} an. Zwei Berührungen; danach kann sich der Schlüssel mit seiner PIN auch auf einem neuen Gerät anmelden. Ein solches Gerät bleibt unbestätigt, und alle deine Geräte erfahren davon.',
+  'settings.securityKey.register.name': 'Name im Konto',
+  'settings.securityKey.register.default': 'Sicherheitsschlüssel',
+  'settings.securityKey.register.start': 'Registrieren',
+  'settings.securityKey.register.touch': 'Berühre den Schlüssel zweimal, jedes Mal, wenn er blinkt …',
+  'settings.securityKey.register.done': 'Der Schlüssel ist jetzt ein Kontoschlüssel',
+  'settings.securityKey.decline': 'Nur für dieses Gerät',
+  'settings.securityKey.declineLabel': 'Schlüssel {number} nur für dieses Gerät verwenden',
+  'settings.securityKey.declined': 'Schlüssel {number} schützt nur dieses Gerät',
   'settings.securityKey.added': 'Sicherheitsschlüssel eingerichtet',
   'settings.securityKey.removed': 'Schlüssel entfernt',
   'settings.securityKey.keysOnly': 'Nur noch mit Sicherheitsschlüssel entsperren',
@@ -58,4 +76,8 @@ export const deSettings = {
   'securityKey.pin': 'PIN des Sicherheitsschlüssels',
   'securityKey.continue': 'Weiter',
   'securityKey.touch': 'Berühre den Sicherheitsschlüssel …',
+  'securityKey.offer':
+    'Mach deinen Sicherheitsschlüssel zum Kontoschlüssel: Dann meldest du dich mit ihm auch auf einem neuen Gerät an.',
+  'securityKey.offer.open': 'Einrichten',
+  'securityKey.offer.later': 'Später',
 } as const;

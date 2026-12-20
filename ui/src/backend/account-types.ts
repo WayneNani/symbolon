@@ -103,10 +103,11 @@ export interface AccountBackend {
   confirmAccount(code: string): Promise<RecoveryCodesResult>;
   /**
    * Starts a new account with security keys (spec/05 §1.1 step 1): the inputs of startAccount, checked the same way;
-   * nothing is written and no key is touched yet. Rejects "unavailable" when the app cannot reach security keys, and
-   * as startAccount otherwise.
+   * nothing is written and no key is touched yet. deviceOnly is the choice "protect only this device": the keys stay
+   * locks of this device and are not offered as passkeys of the account (step 7). Rejects "unavailable" when the app
+   * cannot reach security keys, and as startAccount otherwise.
    */
-  beginKeySetup(request: AccountRequest): Promise<KeySetup>;
+  beginKeySetup(request: AccountRequest, deviceOnly: boolean): Promise<KeySetup>;
   /**
    * Anchors the one connected key (steps 2–4, 07 KS-14f): four touches, the PIN once ("" for a key with built-in
    * verification). Rejects as SecurityKeyBackend.enrollSecurityKey ("pin-required", "pin-invalid", "security-key",

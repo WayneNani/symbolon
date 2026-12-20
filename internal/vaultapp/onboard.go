@@ -63,11 +63,13 @@ type onboarding struct {
 	attempts int
 	// creating with security keys (05 §1.1): the chosen authority id, the anchored keys with their checks, and the
 	// signed recovery codes (FinishKeySetup); storeID is then "" (the secret exists only in memory and the wraps).
-	byKey     bool
-	authority logs.ID
-	keys      []securityKeyRecord
-	checks    map[logs.Hash]keyCheck
-	codes     *account.Output
+	byKey bool
+	// deviceOnly: the user chose "protect only this device" for the keys (05 §1.1 step 1).
+	deviceOnly bool
+	authority  logs.ID
+	keys       []securityKeyRecord
+	checks     map[logs.Hash]keyCheck
+	codes      *account.Output
 	// recovering: the account, its served log and the AK envelopes (recovery material, 05 §4 step 2).
 	acct    logs.ID
 	entries []*logs.Entry

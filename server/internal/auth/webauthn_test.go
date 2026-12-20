@@ -21,7 +21,7 @@ import (
 )
 
 // softKey is a minimal software WebAuthn authenticator (ES256, attestation "none", RP ID rp, origin https://rp).
-// The API tests have the same helper; it is repeated here because gobco measures each package on its own.
+// The API tests have the same helper; it is repeated here because coverage is measured for each package on its own.
 type softKey struct {
 	t      *testing.T
 	key    *ecdsa.PrivateKey

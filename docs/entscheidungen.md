@@ -2,6 +2,13 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-20 (Bedingungsabdeckung mit mutonce statt gobco)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Bedingungsabdeckung | **mutonce v0.3.0 misst auch einzelne Bedingungen** (`if`, `for`, `switch`-Fälle, Vergleiche, `!`), gobco entfällt aus `tools/go.mod`, aus `scripts/` und aus der CI (Jobs `condcov`, `condcov-heavy`, Schritt in `server-gates`, `desktop-condcov`) | Ein Fremdwerkzeug weniger in der Lieferkette, ein Build statt einer Modulkopie je Paket, ein Bericht für beides. Verglichen an 2 782 Bedingungen von `core/crypto`, `core/logs` und `internal/vaultapp`: dieselben Lücken an denselben Stellen | 12.3 |
+| Schwellen | Je Paket (`-mcdc-per-package`): strenge Pakete **100 %**, übrige Pakete, Server und Desktop **≥ 90 %** der Bedingungen; jede Entscheidung mit `&&`/`\|\|` in jedem Paket **vollständig** (`scripts/mcdc.sh` prüft das im JSON-Bericht) | gobco zählte zwei Ergebnisse je Bedingung, mutonce zählt die Bedingung: eine nur einseitig gesehene Bedingung war bei gobco eine halbe Lücke, hier eine ganze. 90 % hier entsprechen den früheren 95 % von gobco; die 100 % für `&&`/`\|\|` bleiben wie seit 2026-12-02 | 12.3 |
+
 ## 2026-12-02 (MC/DC auch außerhalb der strengen Pakete)
 
 | Thema | Entscheidung | Begründung | Konzept |

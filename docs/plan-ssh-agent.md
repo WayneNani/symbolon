@@ -78,7 +78,7 @@ Abhängigkeiten: Kern und Sync (1.3), CLI mit lokalem Zustand (1.4), Eintragstyp
    Lebensdauer), Regelprüfung pro Anfrage, Schnittstellen `Confirmer`, `Keyring`, `Clock`, lokales Protokoll.
    Verbindungs- und Warteschlangen-Grenzen, Fristen über die Uhr. Fuzzing, rapid-Modelltest.
 2. **Transport** (`internal/agentsock`, Linux und macOS): Socket-Verwaltung und Peer-Prüfung nach S11; Tests mit echtem
-   Socket, eigene Abdeckungsgrenze (gobco ≥ 95 %).
+   Socket, eigene Abdeckungsgrenze (Bedingungen ≥ 90 %, mutonce).
 3. **CLI** `symbolon ssh-agent [--timeout] [--socket]`: Vordergrund oder systemd-User-Dienst; Lebenszyklus: Entsperren
    beim Start mit dem Geräte-KEK, Sync in festen Abständen und bei Signaturanfragen nach Ablauf, Sperren nach
    `--timeout` und beim Beenden; Bestätigung über `SSH_ASKPASS`; Härtung nach S20.

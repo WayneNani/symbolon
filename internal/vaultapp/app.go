@@ -380,7 +380,7 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	if err != nil {
 		return nil, err
 	}
-	d, applied, err := devicelayer.RestoreWithJournal(l, saved, j, a.options(ps, rec.Name),
+	d, applied, err := devicelayer.RestoreWithJournal(l, saved, j, a.restoreOptions(ps, rec, l),
 		func(sealed []byte) (*account.Saved, error) { return openSaved(k, rec.Authority, sealed) })
 	if err != nil {
 		return nil, err
@@ -391,6 +391,16 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	}
 	s.reanchor = applied
 	return s, s.layer().SettleJournal(ctx, j, applied)
+}
+
+// restoreOptions are the options of a device restored on l: storage is the value its authority registered (02 DV-4),
+// which core/account re-registers at a fork resolution or a join; the configured one only without that authority.
+func (a *App) restoreOptions(ps crypto.Secret, rec *record, l *logs.AccountLog) account.Options {
+	o := a.options(ps, rec.Name)
+	if au, ok := l.Authority(rec.Authority); ok && au.Storage != "" {
+		o.Storage = au.Storage
+	}
+	return o
 }
 
 // options are the account options of this device (07 KS-4: storage "software" unless the key store is hardware,

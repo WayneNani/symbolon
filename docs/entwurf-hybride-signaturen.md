@@ -196,7 +196,7 @@ Optionen:
 | c: eigene Prüfung im Client, Signieren im Werkzeug mit circl | jede echte Signatur ist ein Differenztest der eigenen Prüfung | circl im Werkzeug; Schlüsselerzeugung aus festen Seeds bei circl nicht geprüft |
 | d: angepasste Kopie von circl `sign/slhdsa` in `core/crypto` (BSD-3, Hinweis behalten), gekürzt auf SHAKE-128s, reiner Modus | geprüfter Code (ACVP), keine neue Abhängigkeit; Vorbild Argon2d aus x/crypto | Kopie muss bei Fixes in circl nachgezogen werden; circl-interne Pakete (`internal/sha3`, `xof`, `conv`) durch `crypto/sha3` ersetzen |
 
-**Empfehlung a.** Begründung (Befund 10): Wegen der AND-Komposition kann ein Fehler in der eigenen **Prüfung**
+**Entschieden: d** (E3). Die Auflagen unten gelten für die Kopie wie für eigenen Code. Ursprüngliche Begründung für a (Befund 10): Wegen der AND-Komposition kann ein Fehler in der eigenen **Prüfung**
 höchstens auf das heutige Niveau zurückfallen (die Ed25519-Hälfte gilt weiter), und ACVP-Vektoren fangen Fehler in
 Schlüsselerzeugung und Signatur. Auflagen:
 
@@ -259,7 +259,7 @@ SLH-Hälfte für den Online-Schlüssel.
   gleichwertig zu heute), oder Release-Schwelle 2 mit einem zweiten, unabhängigen Rechner, der nachbaut
   (`release-verify.sh`) und selbst signiert. Empfehlung: das Format jetzt schwellwertfähig machen (PQ-4), die
   Schwelle 2 einschalten, sobald ein zweiter Rechner bereitsteht.
-- **E3 (Implementierung):** a, b, c oder d aus Abschnitt 7; nach Prüfung der Bibliotheken eher d als a.
+- **E3 (Implementierung), entschieden 2026-12-20: d** (gekürzte circl-Kopie in `core/crypto`, Auflagen aus Abschnitt 7).
 - **E4 (Zeitpunkt):** vor 1.0, zusammen mit der nächsten Root-Erneuerung (spätestens nach einem Jahr ab Root 1).
 
 ## 11. Änderungen an der Spezifikation (Vorschlag)

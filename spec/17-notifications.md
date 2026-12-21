@@ -98,6 +98,30 @@ therefore never cause another ping by itself (`TestRule_NT_PingOnlySyncs`).
 - NT-11 (removal): the server deletes a subscription when its device unregisters, when its authority is removed
   (`removed_at` of the authority, 05 §6), when the account is deleted (05 §15.1), and when the push service answers
   that the endpoint is gone (NT-15).
+- NT-22 (distributor failures, Android): the app follows UnifiedPush AND_3.1 for what the distributor reports
+  instead of an endpoint, and never moves to another distributor by itself (NT-6a).
+  - `REGISTRATION_FAILED` for a token whose endpoint already arrived is ignored (AND_3.1: the registration works).
+    Otherwise the token is spent (the next attempt uses a new one) and the `reason` decides: `INTERNAL_ERROR`,
+    `NETWORK`, an unknown or missing reason are retried automatically after a backoff (30 s, doubled per failure,
+    at most one hour; eight automatic attempts, then at each unlock) once a network is there; `ACTION_REQUIRED`
+    (the distributor needs the user, for example a sign-in at its server) is shown and retried at each unlock;
+    `VAPID_REQUIRED` is shown and not retried (no VAPID in this version, OI-181): the user picks another
+    distributor.
+  - `UNREGISTERED` ends the subscription: endpoint and token are dropped, the settings say that the distributor
+    unregistered and offer a new choice (switching off and on in one step), and after the next unlock the app
+    removes its subscription at the server. A `useDistributor` extra (AND_3.1: the connector SHOULD move to that
+    distributor) is ignored: the distributor would choose its successor, which NT-6a leaves to the user.
+  - `TEMP_UNAVAILABLE` changes nothing; its optional fallback distributor is ignored (AND_3.1 allows it).
+  - While a problem is open the app does not rotate (NT-10); a new endpoint, switching off or switching on clears it.
+- NT-23 (deliberate deviations from AND_3.1): the app exposes no service for `RAISE_TO_FOREGROUND` (a MUST of
+  AND_3.1). A distributor binds it to lift the app to foreground importance so that it may start a foreground
+  service; a ping here only schedules a JobScheduler job (NT-14), which needs no foreground state, and the service
+  would be one more exported component that any app can bind. A distributor that fails to bind still delivers the
+  broadcast. The app does not use the link activity (`unifiedpush://link`, the system's default distributor): the
+  user picks from the installed distributors with name and package (NT-6a). It sends none of the AND_2 extras
+  (`application`, `features`): AND_3.1 does not define them and asks distributors to ignore requests with extras
+  outside the specification, and a distributor that speaks only AND_2 is out of date; with one no endpoint
+  arrives and the settings show that they wait or the failure the distributor reported.
 
 ## 5. Client rules
 
@@ -202,3 +226,5 @@ and a dependency for little gain.
 | RLS, sensitive columns, definer allowlist, triggers of NT-1/NT-2 | `server/internal/store` |
 | A ping only syncs; a sync without changes writes nothing that pings | `testing/harness` (`TestRule_NT_PingOnlySyncs`), `internal/vaultapp` |
 | Android: token, decryption and plaintext checks, forged and replayed messages, locked/unlocked handling | `android/app/src/test` (`PushHandlerTest`, `WebPushTest`) |
+| Android: distributor failures of NT-22 (failure after an endpoint ignored, new token, backoff, reasons, unregistration without automatic switch, foreign tokens) | `android/app/src/test` (`PushFailureTest`, `AppViewModelTest.pushReselect`) |
+| Android: interop with real distributors (a fake distributor app and ntfy on the emulator) | open: OI-305 |

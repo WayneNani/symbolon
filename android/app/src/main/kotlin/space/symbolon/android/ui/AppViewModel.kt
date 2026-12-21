@@ -215,6 +215,21 @@ class AppViewModel(
         _state.update { it.copy(push = status, pushApp = app, pushChoices = choices) }
     }
 
+    /**
+     * Chooses the distributor again after it unregistered this app or needs VAPID (spec/17 NT-22): the user's
+     * switching off and on in one step (NT-6a), so with several distributors installed the list comes up again.
+     */
+    fun reselectPush() = launch {
+        val p = push ?: return@launch
+        val status = withContext(io) {
+            p.disable()
+            p.enable()
+        }
+        val choices = if (status == PushStatus.CHOOSE) withContext(io) { p.distributors() } else emptyList()
+        val app = withContext(io) { p.current() }
+        _state.update { it.copy(push = status, pushApp = app, pushChoices = choices) }
+    }
+
     /** Closes the choice of a distributor without switching notifications on. */
     fun cancelPushChoice() {
         _state.update { it.copy(push = PushStatus.OFF, pushChoices = emptyList()) }

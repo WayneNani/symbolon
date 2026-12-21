@@ -58,10 +58,19 @@ object PushSync {
  * runs is one sync. It brings the subscription up to date, then syncs; while the app is locked it shows the one
  * content-free notification of NT-13 instead. When the sync found an agent request (spec/23 §5) it shows the agent
  * notification, which names nothing of agent or secret. JobScheduler is part of the platform: no WorkManager.
+ * The same service runs the retry of a failed registration (spec/17 NT-22) under its own job id: it only asks the
+ * distributor again, it does not sync.
  */
 class PushSyncService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val app = application as SymbolonApp
+        if (params.jobId == RETRY_JOB_ID) {
+            thread(name = "symbolon-push-retry") {
+                app.pushController.retry()
+                jobFinished(params, false)
+            }
+            return true
+        }
         thread(name = "symbolon-push-sync") {
             when (PushSync.run(app.backend)) {
                 PushOutcome.LOCKED -> LockedNotification.show(this)
@@ -83,6 +92,19 @@ class PushSyncService : JobService() {
 
     companion object {
         private const val JOB_ID = 0x5359 // "SY"
+        private const val RETRY_JOB_ID = 0x5352 // "SR"
+
+        /**
+         * Schedules the retry of a failed registration after [delayMs] once a network is there (NT-22); a newer
+         * schedule replaces a pending one.
+         */
+        fun scheduleRetry(context: Context, delayMs: Long) {
+            val js = context.getSystemService(JobScheduler::class.java) ?: return
+            js.schedule(JobInfo.Builder(RETRY_JOB_ID, ComponentName(context, PushSyncService::class.java))
+                .setMinimumLatency(delayMs)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .build())
+        }
 
         /** Schedules the sync unless one is pending already. */
         fun schedule(context: Context) {

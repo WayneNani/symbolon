@@ -319,9 +319,34 @@ func TestExternalSeedLayout(t *testing.T) {
 func TestExternalHybridNonCanonical(t *testing.T) {
 	a, _, _, _ := fixtures(t)
 	msg := []byte("external vectors")
-	sig, err := a.Sign("log/account", msg)
-	if err != nil {
-		t.Fatal(err)
+	// ML-DSA-65 hint section: ω = 55 index bytes, then k = 6 cumulative counts (FIPS 204 HintBitPack).
+	const omega, k = 55, 6
+	// Signing is hedged, so the hint layout differs per signature. Both ML-DSA cases need a free index byte after
+	// the last hint and one polynomial with two hints; sign again until a signature has both (a few tries at most).
+	var sig *Signature
+	var h, lo int
+	for try := 0; sig == nil; try++ {
+		if try == 100 {
+			t.Fatal("no signature with a usable hint layout in 100 tries")
+		}
+		c, err := a.Sign("log/account", msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h = len(c.ml) - omega - k
+		if int(c.ml[len(c.ml)-1]) >= omega {
+			continue
+		}
+		for i := range k {
+			first := 0
+			if i > 0 {
+				first = int(c.ml[h+omega+i-1])
+			}
+			if int(c.ml[h+omega+i])-first >= 2 {
+				sig, lo = c, first
+				break
+			}
+		}
 	}
 	if err := Verify(a.Bundle(), "log/account", msg, sig); err != nil {
 		t.Fatal(err)
@@ -333,30 +358,10 @@ func TestExternalHybridNonCanonical(t *testing.T) {
 	s = new(big.Int).Add(new(big.Int).SetBytes(s), l).FillBytes(make([]byte, 32))
 	slices.Reverse(s)
 	edSL := append(slices.Clone(sig.ed[:32]), s...)
-	// ML-DSA-65 hint section: ω = 55 index bytes, then k = 6 cumulative counts (FIPS 204 HintBitPack).
-	const omega, k = 55, 6
-	h := len(sig.ml) - omega - k
-	count := int(sig.ml[len(sig.ml)-1])
-	if count >= omega || count < 2 {
-		t.Fatalf("hint count %d leaves no case", count)
-	}
 	padding := slices.Clone(sig.ml)
 	padding[h+omega-1] = 1 // a non-zero byte after the last index (Wycheproof "InvalidHintsEncoding")
-	var unsorted []byte
-	for i := range k {
-		lo, hi := 0, int(sig.ml[h+omega+i])
-		if i > 0 {
-			lo = int(sig.ml[h+omega+i-1])
-		}
-		if hi-lo >= 2 {
-			unsorted = slices.Clone(sig.ml)
-			unsorted[h+lo], unsorted[h+lo+1] = unsorted[h+lo+1], unsorted[h+lo]
-			break
-		}
-	}
-	if unsorted == nil {
-		t.Fatal("no polynomial with two hints")
-	}
+	unsorted := slices.Clone(sig.ml)
+	unsorted[h+lo], unsorted[h+lo+1] = unsorted[h+lo+1], unsorted[h+lo]
 	for name, s := range map[string]*Signature{
 		"ed S+L":            {s: sig.s, ed: edSL, ml: sig.ml},
 		"ml hint padding":   {s: sig.s, ed: sig.ed, ml: padding},

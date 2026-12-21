@@ -76,6 +76,11 @@ type Config struct {
 	CredProtectDefault int
 	// NoCredProtect removes the credProtect extension from authenticatorGetInfo.
 	NoCredProtect bool
+	// IgnoreCredProtect: a faulty key that reports the level asked for but stores level 1.
+	IgnoreCredProtect bool
+	// CredProtectReport is the credProtect level a registration reports (0: the level asked for, as a real key
+	// does; negative: none); the credential keeps the level asked for.
+	CredProtectReport int
 	// OneOutput answers two hmac-secret salts with the output of the first only.
 	OneOutput bool
 	// UnstableUV: a faulty key whose output with UV changes from one evaluation to the next.
@@ -587,7 +592,7 @@ func (a *Authenticator) makeCredential(data []byte) ([]byte, bool) {
 	id := random(48)
 	c := &credential{rpIDHash: rpHash[:], key: key, withUV: random(32), withoutU: random(32), user: r.User.ID,
 		protect: max(a.cfg.CredProtectDefault, 1)}
-	if call.CredProtect > 0 && !a.cfg.NoCredProtect {
+	if call.CredProtect > 0 && !a.cfg.NoCredProtect && !a.cfg.IgnoreCredProtect {
 		c.protect = call.CredProtect
 	}
 	if a.cfg.SameOutputWithoutUV {
@@ -612,6 +617,12 @@ func (a *Authenticator) makeCredential(data []byte) ([]byte, bool) {
 	}
 	if call.CredProtect > 0 && !a.cfg.NoCredProtect {
 		ext["credProtect"] = call.CredProtect // echoed like a real key does
+		if a.cfg.CredProtectReport > 0 {
+			ext["credProtect"] = a.cfg.CredProtectReport
+		}
+		if a.cfg.CredProtectReport < 0 {
+			delete(ext, "credProtect")
+		}
 	}
 	if len(ext) > 0 {
 		ad = append(ad, must(enc.Marshal(ext))...)

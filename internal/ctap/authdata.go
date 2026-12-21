@@ -143,6 +143,15 @@ func (d *authData) hmacSecretCreated() bool {
 	return on
 }
 
+// credProtect returns the credProtect level a registration reports (0: none or malformed).
+func (d *authData) credProtect() int {
+	var level int
+	if decMode.Unmarshal(d.extensions["credProtect"], &level) != nil {
+		return 0
+	}
+	return level
+}
+
 // anonymised returns a copy of registration authenticator data with the AAGUID set to zero (SK-4 step 3).
 func (d *authData) anonymised() []byte {
 	out := bytes.Clone(d.raw)

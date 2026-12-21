@@ -8,6 +8,11 @@
 #
 # The online key can only re-sign what the offline targets role signed: a compromised CI cannot ship a version
 # (spec/16 UP-0). Before the root ceremony (no release/tuf/1.root.json) the job does nothing.
+#
+# Hybrid signatures (spec/16 §10, prepared): the switch is the newest root in release/tuf/. Once it has hybrid keys
+# the job also signs the SLH-DSA half of the online key (secret TUF_ONLINE_SLH_KEY of the environment tuf-online,
+# from symbolon-tuf online-keygen) and writes SHA3-256 (PQ-7); without the secret it fails instead of publishing
+# metadata that clients of the hybrid root refuse. Until that root is committed nothing changes.
 name: tuf
 
 on:
@@ -56,13 +61,25 @@ jobs:
         if: steps.ready.outputs.ready == 'true'
         env:
           TUF_ONLINE_KEY: ${{ secrets.TUF_ONLINE_KEY }}
+          TUF_ONLINE_SLH_KEY: ${{ secrets.TUF_ONLINE_SLH_KEY }}
         run: |
           umask 077
           key="$RUNNER_TEMP/tuf-online"
-          trap 'rm -f "$key"' EXIT
+          slh="$RUNNER_TEMP/tuf-online-slh"
+          trap 'rm -f "$key" "$slh"' EXIT
           printf '%s\n' "$TUF_ONLINE_KEY" > "$key"
+          newest="$(find release/tuf -maxdepth 1 -name '*.root.json' -printf '%f\n' | grep -E '^[0-9]+\.root\.json$' | sort -n | tail -n 1)"
+          hybrid=()
+          if jq -e '[.signed.keys[].keytype] | index("symbolon-hybrid-v1")' "release/tuf/$newest" > /dev/null; then
+            if [ -z "$TUF_ONLINE_SLH_KEY" ]; then
+              echo "::error::$newest is a hybrid root: the environment tuf-online needs the secret TUF_ONLINE_SLH_KEY (symbolon-tuf online-keygen)"
+              exit 1
+            fi
+            printf '%s\n' "$TUF_ONLINE_SLH_KEY" > "$slh"
+            hybrid=(-sha3 -slh-key "$slh")
+          fi
           mkdir -p site/metadata
-          go run ./cmd/symbolon-tuf publish -dir release/tuf -out site/metadata -key "$key"
+          go run ./cmd/symbolon-tuf publish -dir release/tuf -out site/metadata -key "$key" "${hybrid[@]}"
           go run ./cmd/symbolon-tuf verify -site site/metadata -root release/tuf/1.root.json \
             -release-signers release/allowed_signers
           printf 'updates.symbolon.space\n' > site/CNAME

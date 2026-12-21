@@ -18,7 +18,7 @@ can repair. Rules are `CM-`, worst cases `W-`.
   the primitive, the case of §3, the affected generations and releases, and the freeze rules (§5) the release applies.
   The advisory is only as trustworthy as the update channel: while release signatures are classical only (16 §2),
   an advisory for W-Q or W-S can itself be forged, and users reinstall from a source they verify out of band (W-U)
-  until hybrid release signatures exist (OI-283).
+  until hybrid release signatures exist (16 §10, OI-283).
 - CM-3 (honesty): a recovery protects what is written after it. Whatever a broken primitive alone protected is
   assumed known to everyone who holds the ciphertexts (the server operator, anyone who breached it, its backups).
   The UI says so and names the user's real remedy: change the secrets stored in the vault.
@@ -45,10 +45,11 @@ can repair. Rules are `CM-`, worst cases `W-`.
 | X25519 (extension pairing, 14 BX-10) | local pairing of browser extension and app | none | protocol version |
 | Ed25519 session signatures (01 §6.1) | server request proofs only | none | not stored |
 | WebPush (P-256, AES-128-GCM, 17 NT-4) | wake-up pings with a constant plaintext | none | – (no content) |
-| CTAP2 `hmac-secret` (HMAC-SHA-256 in the authenticator), PIN protocol (P-256, AES) | PRF passkeys, security keys | fixed by FIDO | – |
+| CTAP2 `hmac-secret` (HMAC-SHA-256 in the authenticator), PIN protocol (P-256, AES) | PRF passkeys, security keys; from 16 §10 the SLH-DSA keys of the update channel | fixed by FIDO | – |
 | WebAuthn assertions (ES256, EdDSA) and the RP ID | server sign-in (02 §3.5); the RP ID also scopes every PRF output | none | – |
 | Platform key stores (TPM, keyring, Secure Enclave, StrongBox) | `KEK_dev` (07 §2) | none | – |
-| SSHSIG `ed25519-sk`, online Ed25519 file key | releases and TUF metadata (16 §2) | **none (classical only)** | TUF metadata |
+| SSHSIG `ed25519-sk`, online Ed25519 file key | releases and TUF metadata (16 §2) | **none (classical only)**; from 16 §10 SLH-DSA-SHAKE-128s | TUF metadata (key type, PQ-2) |
+| SLH-DSA-SHAKE-128s, SHA3-256 in targets (16 §10, client side implemented, switch pending) | releases and TUF metadata | Ed25519 (SSHSIG); SHA-256 | TUF metadata |
 | Broker crypto (22): SSH CA, JWS verification, SCRAM-SHA-256 | access to target systems | none | broker configuration |
 | TLS | transport; not part of the security argument (00) | – | – |
 | OS CSPRNG | every seed, key, nonce and code | none | – |
@@ -63,12 +64,13 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
 
 | Case | Past confidentiality | Future confidentiality | Integrity | Response |
 |---|---|---|---|---|
-| W-Q quantum computer (X25519, Ed25519, P-256, RSA fall) | request submissions | request submissions until suite 2 | holds, except the update channel | planned; update channel out of band until OI-283 |
+| W-Q quantum computer (X25519, Ed25519, P-256, RSA fall) | request submissions | request submissions until suite 2 | holds, except the update channel | planned; update channel out of band until its switch (16 §10) |
 | W-MK ML-KEM-768 broken | holds until W-Q | holds until W-Q | holds | planned, before W-Q |
 | W-MD ML-DSA-65 broken | – | – | holds until W-Q | planned, before W-Q |
 | W-K both KEM components | **lost** | lost until recovery | **lost** (identity keys, emergency access) | emergency |
 | W-S both signature schemes | holds | at risk until freeze | **lost** | emergency, re-confirmation, out-of-band update |
 | W-H SHA-256 collisions | holds | holds | weakened | planned, re-hash |
+| W-H3 SHAKE or SHA-3 broken (update channel only) | – | – | holds until W-Q | new hash-based scheme for 16 §10 |
 | W-HP SHA-256 preimages | **lost** | lost | **lost** | new account |
 | W-A ChaCha20 or Poly1305 | **lost** (items and envelopes) | lost until recovery | **lost** (identity seeds) | emergency, as W-K |
 | W-P HKDF or HMAC | **lost** | lost | **lost** | new account |
@@ -92,13 +94,21 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
   - request-link submissions (suite 1, X25519): every recorded submission is readable, also after the link expired
     or was deleted, if the holder kept it, and new submissions until suite 2 exists;
   - session signatures: forgeable, giving at most the server-side access of one session (SS-4), no content;
-  - WebAuthn, WebPush and the CTAP PIN protocol: server sign-in, empty pings, the USB-local PIN exchange; no content;
+  - WebAuthn, WebPush and the CTAP PIN protocol: server sign-in, empty pings, the USB-local PIN exchange; no content,
+    except that from 16 §10 the PIN protocol carries the `prf_out` of the update-channel keys: a USB recording made
+    before W-Q yields those SLH-DSA keys of that epoch (16 §10.6: sign only with the key attached directly);
   - TLS: metadata and server-side access tokens on the wire; no content (00);
   - the broker's SSH CA and JWS verification (22): access to target systems, replaced by the broker's operator;
   - **the update channel (W-U):** release and TUF signatures are Ed25519 only. Forged releases and forged advisories
     compromise every client that installs them. This is the only W-Q effect on vault content, and it is total.
-- **Response:** before such a machine is credible: hybrid release signatures with a hash-based component (OI-283; a
-  hash-based scheme also survives W-S), request suite 2 with X-Wing (OI-11). The core needs no new generation.
+    After the switch of 16 §10 the channel holds (U7) as long as no `prf_out` of the current epoch leaked (16 §10.7;
+    an epoch change heals a leak only if the signing machine is clean from then on),
+    but these do not hold: the platform channels and stores of 16 §7 (Flatpak OSTree GPG, deb/rpm, Authenticode,
+    notarisation, APK, the browser-extension stores, which see secrets) and the server image (cosign). Their check is
+    a comparison with the release and its `SHA256SUMS.sigs`.
+- **Response:** before such a machine is credible: hybrid release signatures with a hash-based component (16 §10,
+  SLH-DSA; it also survives W-S; switch before 1.0), request suite 2 with X-Wing (OI-11). The core needs no new
+  generation.
 - **Remains:** request submissions recorded before suite 2.
 
 ### W-MK ML-KEM-768 broken, X25519 holds
@@ -148,7 +158,8 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
   - Vault and org logs: a forged `rotate` or `grant` makes members write under a TK the attacker chose.
   - Forged items alone mean nothing without the TK, which the server lacks.
   - Unless release signatures have a hash-based component, W-S includes W-U, and the advisory itself can be forged
-    (CM-2).
+    (CM-2). After the switch of 16 §10 they have one: the advisory and the emergency release come through the normal
+    channel.
 - **Client on the advisory (freeze, CM-14, CM-15):** accepts no entry beyond its own HWM per log at the moment the
   advisory release was installed, of any generation, that adds, rekeys or rotates a key holder, unless the user
   confirmed it (step 2) or the client checked its `bind` itself (step 3); delivers no envelope to a bundle that was
@@ -184,6 +195,14 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
   device recomputes it and compares; a mismatch is a fork (03 §3). `AccountRef` keeps its value (02 ID-1); its trust
   comes from the confirmed log. The transparency tree starts anew under a new origin (20).
 - **Remains:** collisions prepared before the switch and already accepted; head confirmation detects them as forks.
+
+### W-H3 SHAKE or SHA-3 broken
+
+- **Scope:** only the update channel after its switch (16 §10): the SLH-DSA half and the `sha3-256` of targets.
+- **Effect:** the SLH-DSA half can be forged; the Ed25519 half holds until W-Q, and `sha256` still binds the binary.
+  Together with W-Q the channel falls as before the switch.
+- **Response:** a release with another hash-based scheme as a new key type, by a root ceremony (16 §8).
+- **Remains:** nothing, if the switch completes before W-Q.
 
 ### W-HP SHA-256 preimages
 
@@ -249,6 +268,9 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
 - **Recovery:** the release lists the affected AAGUIDs; clients warn, the user removes those authorities (rotation)
   and moves the device unlock to another key or the key store. FIDO algorithms cannot be migrated by the project
   (CM-16).
+- **Update channel (16 §10):** a predictable `hmac-secret` together with W-Q gives the SLH-DSA keys of every role
+  on every YubiKey of that model at once. `pq-enroll` measures the output (PQ-1a); a second model for one of the
+  three keys limits it.
 - **Remains:** AK epochs the affected authorities held.
 
 ### W-RP The RP ID domain is lost
@@ -277,8 +299,9 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
 - **Recovery:** stolen keys: root rotation (16 §8). Broken algorithms: clients cannot verify any further update;
   users reinstall from a source they verify out of band (published hashes, a new shipped root). A malicious signed
   release: a fixed release, and every client that ran it is W-C for all its authorities (remove, rotate, change the
-  vault's secrets). Hybrid release signatures with a hash-based component (OI-283) keep the channel standing through
-  W-Q and W-S; reproducible builds and a release threshold above one (16, OI-163) reduce the malicious-release risk.
+  vault's secrets). Hybrid release signatures with a hash-based component (16 §10) keep the channel standing through
+  W-Q and W-S; reproducible builds and a release threshold above one (16 PQ-4, OI-163) reduce the malicious-release
+  risk and, after W-Q, the risk of keys harvested on the release machine (16 §10.7).
 - **Remains:** whatever a malicious release did before detection.
 
 ### W-B Server data lost or rolled back

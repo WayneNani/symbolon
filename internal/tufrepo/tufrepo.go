@@ -13,6 +13,7 @@
 package tufrepo
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	stdsha3 "crypto/sha3"
@@ -23,6 +24,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -36,6 +38,67 @@ import (
 // Signer signs data in an SSHSIG namespace and returns the armored signature (the output of ssh-keygen -Y sign).
 type Signer interface {
 	Sign(ctx context.Context, namespace string, data []byte) ([]byte, error)
+}
+
+// SLHSigner makes the SLH-DSA half of a hybrid signature (spec/16 PQ-3): over data with the namespace as context, by
+// the SLH half of key. It must verify the signature before it returns it (PQ-8). A Signer that also implements
+// SLHSigner signs for hybrid keys.
+type SLHSigner interface {
+	SignSLH(ctx context.Context, namespace string, data []byte, key tuf.Key) ([]byte, error)
+}
+
+// Hybrid is a Signer for hybrid keys: SSH makes the SSHSIG half, SLH the SLH-DSA half.
+type Hybrid struct {
+	SSH Signer
+	SLH SLHSigner
+}
+
+// Sign implements Signer.
+func (h Hybrid) Sign(ctx context.Context, namespace string, data []byte) ([]byte, error) {
+	return h.SSH.Sign(ctx, namespace, data)
+}
+
+// SignSLH implements SLHSigner.
+func (h Hybrid) SignSLH(ctx context.Context, namespace string, data []byte, key tuf.Key) ([]byte, error) {
+	return h.SLH.SignSLH(ctx, namespace, data, key)
+}
+
+// SignatureFile is a Signer that returns an armored SSHSIG made before (sign-release -sig: the SHA256SUMS.sig of the
+// release). The caller verifies it like a new one.
+type SignatureFile string
+
+// Sign implements Signer.
+func (f SignatureFile) Sign(context.Context, string, []byte) ([]byte, error) {
+	return os.ReadFile(string(f)) //nolint:gosec // G304: a signature file named by the operator
+}
+
+// SLHKeyFile is the SLH-DSA private key of the online role (spec/16 §10.2: the CI secret of the environment
+// tuf-online), the 64 bytes in hex in a file.
+type SLHKeyFile string
+
+// SignSLH implements SLHSigner. The key in the file must be the SLH half of key.
+func (f SLHKeyFile) SignSLH(_ context.Context, namespace string, data []byte, key tuf.Key) ([]byte, error) {
+	b, err := os.ReadFile(string(f)) //nolint:gosec // G703: the key file named by the operator
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	text := bytes.TrimSpace(b)
+	priv := make(crypto.Secret, hex.DecodedLen(len(text)))
+	defer priv.Wipe()
+	if _, err := hex.Decode(priv, text); err != nil {
+		return nil, fmt.Errorf("%w: %s is not an SLH-DSA private key in hex", ErrSLHKey, f)
+	}
+	return signSLH(priv, namespace, data, key)
+}
+
+// signSLH signs with an SLH-DSA private key (SK.seed ‖ SK.prf ‖ PK.seed ‖ PK.root) after checking that it has that
+// size and its public half is the SLH half of key.
+func signSLH(priv crypto.Secret, namespace string, data []byte, key tuf.Key) ([]byte, error) {
+	if len(priv) != 2*crypto.SLHPublicKeySize || !bytes.Equal(priv[crypto.SLHPublicKeySize:], key.SLHPublic()) {
+		return nil, fmt.Errorf("%w: the SLH-DSA key is not the one of the role's key", ErrSLHKey)
+	}
+	return crypto.SLHSign(priv, namespace, data)
 }
 
 // SSHKeygen signs with `ssh-keygen -Y sign -f KeyFile -n <namespace> FILE`: the data in a file of a private
@@ -80,9 +143,12 @@ var (
 	ErrConflict   = errors.New("tufrepo: a target exists with other content")
 	ErrRelease    = errors.New("tufrepo: release files do not match")
 	ErrLayout     = errors.New("tufrepo: unexpected repository layout")
+	ErrSLHKey     = errors.New("tufrepo: no SLH-DSA key for the hybrid key")
+	ErrSHA3       = errors.New("tufrepo: targets under a hybrid root need sha3-256 for every target")
 )
 
-// RootSpec describes a root version. Keys are SSH public keys in authorized_keys form.
+// RootSpec describes a root version. Keys are SSH public keys in authorized_keys form or hybrid keys as JSON
+// (spec/16 PQ-2, the files pq-enroll writes; ParseKey).
 type RootSpec struct {
 	Version          int64
 	Expires          time.Time
@@ -91,7 +157,32 @@ type RootSpec struct {
 	Targets          []string
 	TargetsThreshold int
 	Online           []string // snapshot and timestamp (one key, in the CI)
-	Release          []string // the keys of release/allowed_signers
+	Release          []string // the keys of release/allowed_signers, or hybrid keys whose ssh halves those are
+	ReleaseThreshold int      // 0: 1; above 1 only for hybrid keys (PQ-4)
+}
+
+// ParseKey reads a key: an SSH public key in authorized_keys form, or a key object as JSON (a hybrid key, PQ-2).
+func ParseKey(text string) (tuf.Key, error) {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "{") {
+		return tuf.KeyFromSSH(text)
+	}
+	var k tuf.Key
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&k); err != nil {
+		return tuf.Key{}, fmt.Errorf("%w: %w", tuf.ErrFormat, err)
+	}
+	if dec.More() {
+		return tuf.Key{}, tuf.ErrFormat
+	}
+	return k, k.Check()
+}
+
+// KeyJSON returns the file content of a key as ParseKey reads it.
+func KeyJSON(k tuf.Key) []byte {
+	b, _ := json.Marshal(k) // strings only
+	return append(b, '\n')
 }
 
 // Root returns the signed part of a root.
@@ -108,12 +199,12 @@ func Root(spec RootSpec) (*tuf.Signed, error) {
 		{tuf.RoleTargets, spec.Targets, spec.TargetsThreshold},
 		{tuf.RoleSnapshot, spec.Online, 1},
 		{tuf.RoleTimestamp, spec.Online, 1},
-		{tuf.RoleRelease, spec.Release, 1},
+		{tuf.RoleRelease, spec.Release, max(spec.ReleaseThreshold, 1)},
 	}
 	for _, r := range roles {
 		role := tuf.Role{KeyIDs: []string{}, Threshold: r.threshold}
 		for _, line := range r.keys {
-			k, err := tuf.KeyFromSSH(line)
+			k, err := ParseKey(line)
 			if err != nil {
 				return nil, fmt.Errorf("tufrepo: key of role %s: %w", r.name, err)
 			}
@@ -122,6 +213,10 @@ func Root(spec RootSpec) (*tuf.Signed, error) {
 			role.KeyIDs = append(role.KeyIDs, id)
 		}
 		s.Roles[r.name] = role
+	}
+	// SHA256SUMS.sigs holds one entry per release key and clients read at most tuf.MaxReleaseSignatures (PQ-4).
+	if len(s.Roles[tuf.RoleRelease].KeyIDs) > tuf.MaxReleaseSignatures {
+		return nil, fmt.Errorf("%w: more than %d release keys", ErrRelease, tuf.MaxReleaseSignatures)
 	}
 	// The same checks as a client: parse the result.
 	if _, _, err := tuf.ParseUnverified(Unsigned(s), tuf.RoleRoot); err != nil {
@@ -170,43 +265,173 @@ func envelope(s *tuf.Signed, sigs []tuf.Signature) []byte {
 }
 
 // AddSignature adds an armored SSHSIG signature (namespace symbolon-tuf, over the canonical signed part) to a
-// metadata file of role. The signing key must be one of allowed; a signature of the same key is replaced.
+// metadata file of role. The signing key must be one of allowed and classical (a hybrid key needs its SLH half:
+// AddHybridSignature); a signature of the same key is replaced.
 func AddSignature(file []byte, role string, armored []byte, allowed []tuf.Key) ([]byte, error) {
+	return AddHybridSignature(file, role, armored, nil, allowed)
+}
+
+// AddHybridSignature adds the signature entries (spec/16 PQ-3) of an armored SSHSIG: one for each classical key of
+// allowed with that SSH half, and with an SLH-DSA signature slh one for the hybrid key with that SSH half whose
+// entry verifies (both halves). At the switch the classical key of the old root and the hybrid key of the new one
+// share the SSH half, across an epoch change the hybrid keys of two epochs. With slh, a hybrid entry must result;
+// without, a classical one.
+func AddHybridSignature(file []byte, role string, armored, slh []byte, allowed []tuf.Key) ([]byte, error) {
+	keys, blob, err := signingKeys(armored, allowed)
+	if err != nil {
+		return nil, err
+	}
+	err = ErrSLHKey
+	added := map[bool]bool{} // by key.IsHybrid()
+	for _, key := range keys {
+		var half []byte
+		if key.IsHybrid() {
+			half = slh
+		}
+		if key.IsHybrid() && slh == nil {
+			continue
+		}
+		// Of two hybrid keys (two epochs) only the one whose SLH half this is verifies.
+		out, aerr := addEntry(file, role, key, blob, half)
+		if aerr != nil {
+			err = aerr
+			continue
+		}
+		file = out
+		added[key.IsHybrid()] = true
+	}
+	if !added[slh != nil] {
+		return nil, err
+	}
+	return file, nil
+}
+
+// signingKeys returns the keys of allowed whose SSHSIG key made the armored signature (each key id once; more than
+// one when the old and the new hybrid key of an epoch change share the SSH half), and the signature blob.
+func signingKeys(armored []byte, allowed []tuf.Key) ([]tuf.Key, []byte, error) {
+	blob, err := crypto.DecodeSSHSIGArmor(armored)
+	if err != nil {
+		return nil, nil, err
+	}
+	keyBlob, _ := crypto.SSHSIGPublicKey(blob) // DecodeSSHSIGArmor checked the blob
+	var keys []tuf.Key
+	for _, k := range allowed {
+		if bytes.Equal(k.SSHBlob(), keyBlob) && !slices.ContainsFunc(keys, func(x tuf.Key) bool { return x.ID() == k.ID() }) {
+			keys = append(keys, k)
+		}
+	}
+	if keys == nil {
+		return nil, nil, ErrNotAllowed
+	}
+	return keys, blob, nil
+}
+
+// addEntry verifies the entry of key over the file's signed part and adds it, replacing an entry of the same key.
+func addEntry(file []byte, role string, key tuf.Key, blob, slh []byte) ([]byte, error) {
 	s, sigs, err := tuf.ParseUnverified(file, role)
 	if err != nil {
 		return nil, err
 	}
-	blob, err := crypto.DecodeSSHSIGArmor(armored)
-	if err != nil {
-		return nil, err
-	}
-	keyBlob, _ := crypto.SSHSIGPublicKey(blob) // DecodeSSHSIGArmor checked the blob
-	key, err := tuf.KeyFromBlob(keyBlob)
-	if err != nil {
-		return nil, err
-	}
-	if !slices.ContainsFunc(allowed, func(k tuf.Key) bool { return k.ID() == key.ID() }) {
-		return nil, ErrNotAllowed
-	}
 	sig := tuf.Signature{KeyID: key.ID(), Sig: hex.EncodeToString(blob)}
-	if err := key.Verify(tuf.NamespaceMetadata, s.Canonical(), sig.Sig); err != nil {
+	if slh != nil {
+		sig.SLH = hex.EncodeToString(slh)
+	}
+	if err := key.VerifySignature(tuf.NamespaceMetadata, s.Canonical(), sig); err != nil {
 		return nil, err
 	}
 	sigs = slices.DeleteFunc(sigs, func(x tuf.Signature) bool { return x.KeyID == sig.KeyID })
 	return envelope(s, append(sigs, sig)), nil
 }
 
-// Sign signs a metadata file of role with signer and adds the signature (AddSignature).
+// Sign signs a metadata file of role with signer and adds the signature: for a hybrid key also the SLH-DSA half,
+// which signer must then make (SLHSigner). When several allowed keys share the SSH half (a root of a new epoch,
+// allowed with the keys of the previous root), the SSHSIG counts for each and each gets its own SLH half.
 func Sign(ctx context.Context, file []byte, role string, signer Signer, allowed []tuf.Key) ([]byte, error) {
 	s, _, err := tuf.ParseUnverified(file, role)
 	if err != nil {
 		return nil, err
 	}
-	armored, err := signer.Sign(ctx, tuf.NamespaceMetadata, s.Canonical())
+	data := s.Canonical()
+	armored, err := signer.Sign(ctx, tuf.NamespaceMetadata, data)
 	if err != nil {
 		return nil, err
 	}
-	return AddSignature(file, role, armored, allowed)
+	keys, blob, err := signingKeys(armored, allowed)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		slh, err := slhHalf(ctx, signer, tuf.NamespaceMetadata, data, key)
+		if err != nil {
+			return nil, err
+		}
+		if file, err = addEntry(file, role, key, blob, slh); err != nil {
+			return nil, err
+		}
+	}
+	return file, nil
+}
+
+// slhHalf returns the SLH-DSA signature of a hybrid key by signer, nil for a classical key.
+func slhHalf(ctx context.Context, signer Signer, namespace string, data []byte, key tuf.Key) ([]byte, error) {
+	if !key.IsHybrid() {
+		return nil, nil
+	}
+	sl, ok := signer.(SLHSigner)
+	if !ok {
+		return nil, ErrSLHKey
+	}
+	return sl.SignSLH(ctx, namespace, data, key)
+}
+
+// SignRelease returns SHA256SUMS.sigs (spec/16 PQ-4): the hybrid signature of sums by signer, which must be one of
+// the release keys of root, added to the entries of existing (nil: none) that verify for another release key of
+// root (an entry of the same key is replaced; entries of keys of an earlier epoch and invalid ones are dropped).
+// More than tuf.MaxReleaseSignatures entries are refused: clients would reject the file.
+func SignRelease(ctx context.Context, root *tuf.Signed, sums, existing []byte, signer Signer) ([]byte, error) {
+	var f tuf.ReleaseSignatures
+	if existing != nil {
+		f.Signatures = tuf.ParseReleaseSignatures(existing)
+		if f.Signatures == nil {
+			return nil, fmt.Errorf("%w: %s is malformed", ErrRelease, tuf.SigsName)
+		}
+	}
+	armored, err := signer.Sign(ctx, tuf.NamespaceRelease, sums)
+	if err != nil {
+		return nil, err
+	}
+	keys, blob, err := signingKeys(armored, RoleKeys(root, tuf.RoleRelease))
+	if err != nil {
+		return nil, err
+	}
+	key := keys[0] // one root shares no SSH half between keys (PQ-2)
+	if !key.IsHybrid() {
+		return nil, fmt.Errorf("%w: %s needs a hybrid root", ErrRelease, tuf.SigsName)
+	}
+	slh, err := slhHalf(ctx, signer, tuf.NamespaceRelease, sums, key)
+	if err != nil {
+		return nil, err
+	}
+	sig := tuf.Signature{KeyID: key.ID(), Sig: hex.EncodeToString(blob), SLH: hex.EncodeToString(slh)}
+	if err := key.VerifySignature(tuf.NamespaceRelease, sums, sig); err != nil {
+		return nil, err
+	}
+	// One entry per release key, so at most tuf.MaxReleaseSignatures (Root bounds the release keys).
+	sigs := slices.DeleteFunc(f.Signatures, func(x tuf.Signature) bool { return !keepReleaseSig(root, sums, x, sig.KeyID) })
+	b, _ := json.Marshal(tuf.ReleaseSignatures{Signatures: append(sigs, sig)}) // strings only
+	return append(b, '\n'), nil
+}
+
+// keepReleaseSig reports whether an existing entry of SHA256SUMS.sigs stays next to the new one of key id signer: it
+// is of another release key of root and verifies.
+func keepReleaseSig(root *tuf.Signed, sums []byte, x tuf.Signature, signer string) bool {
+	if x.KeyID == signer {
+		return false
+	}
+	if !slices.Contains(root.Roles[tuf.RoleRelease].KeyIDs, x.KeyID) {
+		return false
+	}
+	return root.Keys[x.KeyID].VerifySignature(tuf.NamespaceRelease, sums, x) == nil
 }
 
 // RoleKeys returns the keys of a role of a root.
@@ -298,8 +523,17 @@ func (r Repo) WriteRoot(spec RootSpec) (string, error) {
 	return r.write(s)
 }
 
+// HybridRoot reports whether root is a hybrid root (spec/16 PQ-2: its keys are hybrid, all of them once it parses).
+func HybridRoot(root *tuf.Signed) bool {
+	for _, k := range root.Keys {
+		return k.IsHybrid()
+	}
+	return false
+}
+
 // WriteTargets writes the next targets version (unsigned) with the targets of the newest version plus add (a
-// path that exists must have the same length and hash) and returns its path.
+// path that exists must have the same length and hash, except SHA256SUMS.sigs) and returns its path. Under a hybrid root every target must
+// list sha3-256 (spec/16 PQ-7); add the release files again with their sha3-256 (release) for old releases.
 func (r Repo) WriteTargets(expires time.Time, add map[string]tuf.TargetFile) (string, error) {
 	v, b, err := r.Latest(tuf.RoleTargets)
 	if err != nil {
@@ -314,18 +548,47 @@ func (r Repo) WriteTargets(expires time.Time, add map[string]tuf.TargetFile) (st
 		maps.Copy(targets, s.Targets) // nil for an empty targets role (omitted in the JSON)
 	}
 	for p, f := range add {
-		if old, ok := targets[p]; ok {
-			if !sameFile(old, f) {
-				return "", fmt.Errorf("%w: %s", ErrConflict, p)
-			}
+		old, ok := targets[p]
+		switch {
+		case !ok:
+		case sameFile(old, f):
 			// The same file: keep every hash either side lists.
 			h := maps.Clone(old.Hashes)
 			maps.Copy(h, f.Hashes)
 			f.Hashes = h
+		case path.Base(p) != tuf.SigsName:
+			return "", fmt.Errorf("%w: %s", ErrConflict, p)
 		}
+		// SHA256SUMS.sigs may change: it holds the signatures of the release keys, which change with each epoch
+		// (spec/16 PQ-1b), over the unchanged SHA256SUMS.
 		targets[p] = f
 	}
+	if err := r.checkSHA3(targets); err != nil {
+		return "", err
+	}
 	return r.write(Targets(v+1, expires, targets))
+}
+
+// checkSHA3 refuses targets without sha3-256 when the newest root is hybrid (PQ-7).
+func (r Repo) checkSHA3(targets map[string]tuf.TargetFile) error {
+	root, err := r.LatestRoot()
+	if err != nil {
+		return err
+	}
+	if !HybridRoot(root) {
+		return nil
+	}
+	var missing []string
+	for p, f := range targets {
+		if _, ok := f.Hashes[tuf.HashSHA3]; !ok {
+			missing = append(missing, p)
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return fmt.Errorf("%w; missing for %s", ErrSHA3, strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 // sameFile reports whether a and b describe the same file: the same length and no algorithm both list with
@@ -371,8 +634,10 @@ func AllowedSigners(b []byte) []string {
 }
 
 // ReleaseTargets returns the targets of a release: every file listed in SHA256SUMS of assetsDir under
-// v<version>/<name>, plus SHA256SUMS and SHA256SUMS.sig. Each file must match SHA256SUMS, and SHA256SUMS.sig
-// must verify against a release key of root (the check the publish job and scripts/release-verify.sh make).
+// v<version>/<name>, plus SHA256SUMS and its signature file. Each file must match SHA256SUMS, and the signature
+// file must meet the release role of root (the check the publish job and scripts/release-verify.sh make): under a
+// classical root SHA256SUMS.sig, under a hybrid root SHA256SUMS.sigs (spec/16 PQ-4; SHA256SUMS.sig, for operators,
+// is listed as well if it is there) and every target gets sha3-256 (PQ-7).
 func ReleaseTargets(tag, assetsDir string, root *tuf.Signed, sha3 bool) (map[string]tuf.TargetFile, error) {
 	ver, ok := strings.CutPrefix(tag, "v")
 	if !ok {
@@ -385,7 +650,13 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed, sha3 bool) (map[str
 	if err != nil {
 		return nil, err
 	}
-	sig, err := os.ReadFile(filepath.Join(assetsDir, tuf.SigName)) //nolint:gosec // G304: the release assets directory named by the operator
+	hybrid := HybridRoot(root)
+	sha3 = sha3 || hybrid
+	sigName := tuf.SigName
+	if hybrid {
+		sigName = tuf.SigsName
+	}
+	sig, err := os.ReadFile(filepath.Join(assetsDir, sigName)) //nolint:gosec // G304: the release assets directory named by the operator
 	if err != nil {
 		return nil, err
 	}
@@ -397,7 +668,15 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed, sha3 bool) (map[str
 		return nil, fmt.Errorf("%w: SHA256SUMS: %w", ErrRelease, err)
 	}
 	out := map[string]tuf.TargetFile{tag + "/" + tuf.SumsName: FileInfo(sums, sha3),
-		tag + "/" + tuf.SigName: FileInfo(sig, sha3)}
+		tag + "/" + sigName: FileInfo(sig, sha3)}
+	if hybrid {
+		if old, err := os.ReadFile(filepath.Join(assetsDir, tuf.SigName)); err == nil { //nolint:gosec // G304: as above
+			if err := verifySSHRelease(root, sums, old); err != nil {
+				return nil, err
+			}
+			out[tag+"/"+tuf.SigName] = FileInfo(old, sha3)
+		}
+	}
 	for name, sum := range list {
 		data, err := os.ReadFile(filepath.Join(assetsDir, name)) //nolint:gosec // G304: an asset listed in the offline-signed SHA256SUMS
 		if err != nil {
@@ -411,17 +690,46 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed, sha3 bool) (map[str
 	return out, nil
 }
 
+// verifyRelease checks the signature file of a release against the release role of root with the client's rules
+// (tuf.VerifyReleaseSignatures).
 func verifyRelease(root *tuf.Signed, sums, sig []byte) error {
-	blob, err := crypto.DecodeSSHSIGArmor(sig)
-	if err != nil {
-		return fmt.Errorf("%w: SHA256SUMS.sig: %w", ErrRelease, err)
+	if tuf.VerifyReleaseSignatures(Unsigned(root), sums, sig) != nil {
+		return fmt.Errorf("%w: the signature file does not meet the release role of the newest root", ErrRelease)
 	}
-	for _, k := range RoleKeys(root, tuf.RoleRelease) {
-		if k.Verify(tuf.NamespaceRelease, sums, hex.EncodeToString(blob)) == nil {
-			return nil
+	return nil
+}
+
+// verifySSHRelease checks SHA256SUMS.sig under a hybrid root: operators verify it with ssh-keygen against the SSH
+// halves of the release keys (allowed_signers), so one of them must have made it.
+func verifySSHRelease(root *tuf.Signed, sums, armored []byte) error {
+	blob, err := crypto.DecodeSSHSIGArmor(armored)
+	if err == nil {
+		for _, k := range RoleKeys(root, tuf.RoleRelease) {
+			ssh, _ := tuf.KeyFromBlob(k.SSHBlob()) // the SSH half of a parsed hybrid key
+			if ssh.Verify(tuf.NamespaceRelease, sums, hex.EncodeToString(blob)) == nil {
+				return nil
+			}
 		}
 	}
-	return fmt.Errorf("%w: SHA256SUMS.sig is not a signature of a release key of the newest root", ErrRelease)
+	return fmt.Errorf("%w: %s is not signed by the SSH half of a release key", ErrRelease, tuf.SigName)
+}
+
+// writeAtomic writes a public file (0644) through a temporary file in the same directory and a rename, so a
+// failure leaves the old file whole.
+func writeAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	err = errors.Join(werr, f.Chmod(0o644), f.Close())
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
+	}
+	return nil
 }
 
 // AllowedKeys returns the keys that may sign the file at path: for root n the root keys of roots n-1 and n, for

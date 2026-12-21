@@ -32,6 +32,8 @@ of their section says.
 | core/importer (AP 3.7, 2026-11-23) | 81.4 % (484 of 2613) | 98.4 % (2536 mutants); full run 2026-11-25: 98.4 % → 99.3 % (2538 mutants) | 40 (28 guards and error paths, 12 others; +3 flaky); 17 |
 | core/emergency (AP 3.6; 2026-11-26) | 90.7 % (23 of 248) | 97.2 %; 99.3 % (2026-11-26, 274 mutants) | 6; 2 |
 | core/tuf (AP 2.10, 2026-11-24) | 86.3 % (120 of 879) | 99.1 % (677 mutants) | 6 (#372 flaky in one run) |
+| core/tufpq (spec/16 §10.2, PQ-1, 2026-12-20) | 92.8 % | 98.7 % (236 mutants, one memory-killed) | 3 |
+| core/tufpq, core/tuf (review of the hybrid tools: credentials by key id, root password check, strict JSON; 2026-12-20) | – | 97.2 % / 98.8 % | 7 / 11 |
 | core/crypto, SSHSIG (AP 2.10, `-diff main`) | 96.5 % (6 of 170) | 100.0 % (170 mutants, one memory-killed) | 0 |
 | core/requestlink (AP 3.9, 2026-11-24) | 89.4 % (51 of 479) | 99.4 % (482 mutants, 4 timeouts counted as killed) | 3 |
 | core/crypto, CTAP2 primitives (AP 2.3, `-diff main`, 2026-11-25) | 91.2 % (16 survivors) | 98.8 % | 2 |
@@ -716,6 +718,63 @@ empty log and a log shorter than the position by more than one entry are killed 
   with the generation): the decoding of `v` fails next with the same `ErrMalformed` (LV-1).
 - account/join.go:56 #637 SBR `defer kb.Wipe()` (`checkDerived`): K_bind is a local value derived for the comparison
   only; wiping it has no observable effect.
+
+### core/crypto/slhdsa (spec/16 §10.1, ids of 2026-12-20)
+
+`scripts/mutonce.sh 95 ./core/crypto/slhdsa`: 94.7 % (318 mutants) in the first run; the length check of the public
+key in `verifyInternal` (PK.root is now read as exactly n bytes, so a trailing byte would verify without it) and the
+context error of `Verify` (a signature over the empty M') are killed since. 96.9 % (319 mutants). Remaining, all
+equivalent:
+
+- slhdsa.go:236 #92 and :334 #168 ROR `z == 0` → `z <= 0` (`xmssNode`, `forsNode`): z is a non-negative height.
+- slhdsa.go:181 #56 ROR `j < start+steps` → `!=` (`chain`), :297 #136 and :314 #148 ROR `j < s.p.d` → `!=`
+  (`htSign`, `htVerify`): the counter starts at or below the bound and grows by one.
+- slhdsa.go:320 #158 ROR `ConstantTimeCompare(…) == 1` → `>= 1` (`htVerify`): it returns only 0 or 1.
+- slhdsa.go:237 #95, :255 #105, :264 #109 SBR `a.setTypeAndClear(addrWotsHash)` (`xmssNode`, `xmssSign`,
+  `xmssPkFromSig`): every caller passes an address whose type and last 12 bytes are still 0 (addresses are passed by
+  value; FIPS 205 sets them for generality).
+- slhdsa.go:336 #171 SBR `a.setTreeHeight(0)` (`forsNode`): the address comes from `forsSign` with the height cleared
+  by `setTypeAndClear` and is passed by value.
+
+### core/tuf, hybrid signatures (spec/16 §10.3–§10.4, ids of 2026-12-20)
+
+`scripts/mutonce.sh 95 ./core/tuf`: 96.0 % (877 mutants) in the first run. The tests of broken hybrid keys reused the
+halves of a root key, so the rule against shared halves refused them first; they now use a key that shares nothing
+and also call `Key.parse` directly, so the mix rule does not hide a missing check either. The error check after
+decoding an SLH signature was removed (`lowerHex` returns nil, which verifies nothing), and so was a map capacity
+hint. 99.1 % (872 mutants). Remaining, the five of 2026-11-26 above (lines moved) and three new ones, all equivalent:
+
+- metadata.go:303 #357 ROR `hex.EncodeToString(b) != text` → `>` (`lowerHex`): with the length right, text that
+  decodes but is not the encoding differs only by upper-case letters, which sort before the lower-case encoding.
+- metadata.go:443 #507 ROR `hybrid > 0` → `!= 0` and :447 #510 ROR `hybrid != len(m.keys)` → `<` (`checkHybrid`):
+  `hybrid` counts some of the keys, so it is never negative and never above their number.
+
+### core/tufpq, derivation of the SLH-DSA keys (spec/16 §10.2, ids of 2026-12-20)
+
+`scripts/mutonce.sh 95 ./core/tufpq`: 92.8 % in the first run. Name characters are now a lookup in a constant,
+`ParsePassword` folds upper case through the position in a second alphabet, `Groups` is a loop, and the tests add
+size limits reached by whitespace, a newline inside an SSH half, a nonce of odd length (`lowerHex` decodes the even
+part) and the replacement of the first entry by `Put` (names that sort after it stay). 98.7 % (236 mutants).
+Remaining, all wiping secrets that no output depends on:
+
+- tufpq.go:92 #184 and :98 #189 SBR `p.Wipe()` (`ParsePassword`): the parsed prefix of a refused password is
+  overwritten before it is dropped; the caller gets nil and an error either way.
+- tufpq.go:150 #223 SBR `defer seed.Wipe()` (`DeriveKey`): the HKDF output is cleared after the key pair is made
+  from it; the key pair is the same.
+
+After the review of the hybrid tools (credentials name the hybrid key id, the check value of the root password,
+`tuf.DecodeStrict`), ids of 2026-12-20: core/tufpq 97.2 %, core/tuf 98.8 % (the survivors of the sections above
+with new ids, and):
+
+- tufpq.go:98 #199, :104 #204 SBR `p.Wipe()`, :69 #166 SBR `clear(b)` (`GeneratePassword`), :149 #236 SBR
+  `defer clear(b)` and :167 #241 SBR `defer seed.Wipe()`: wiping, as above.
+- credentials.go:96 #49 LCR `c.Password != "" && len(…) != HashSize` → `==`: for the empty string the length is 0,
+  so both sides are true or the left is false and the right true; the result is the same for every input.
+- credentials.go:188 #135 ROR `ConstantTimeCompare(…) != 1` → `< 1`: the function returns only 0 or 1.
+- strict.go:20 #891 SBR `return ErrFormat`, :55 #927 and :62 #935 ERR `return err` → `return nil` (`walkJSON`
+  errors not passed up): every early return leaves the decoder inside the value, so the end-of-input check of
+  line 22 refuses it with the same `ErrFormat`. The tests with the repeated name two objects deep, in an array
+  followed by another element and in an array in an array kill the other mutants of `walkJSON`.
 
 ### core/sshagent, confirmation cache of unbound logins (SA-18; `-diff main`, ids of 2026-12-08)
 

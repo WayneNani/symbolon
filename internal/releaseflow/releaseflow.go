@@ -614,7 +614,7 @@ func (f *flow) sign(ctx context.Context) error {
 				"delete-asset %s SHA256SUMS.sig): %w", ErrState, f.Tag, err)
 		}
 		f.status("the draft has a valid signature")
-		return nil
+		return f.signPQ(ctx, rel, sums, up)
 	}
 	if err := f.verifySig(ctx, sums, sig); err != nil {
 		_ = os.Remove(sig)
@@ -640,6 +640,81 @@ func (f *flow) sign(ctx context.Context) error {
 		return err
 	}
 	f.status("uploaded SHA256SUMS.sig")
+	return f.signPQ(ctx, rel, sums, sig)
+}
+
+// signPQ adds SHA256SUMS.sigs to the draft under a hybrid root (spec/16 PQ-4): the SSHSIG of SHA256SUMS.sig (sig)
+// with the SLH-DSA half of the release key from the YubiKey (one more touch and PIN), checked against the newest
+// root of the tag before it is uploaded. Under a classical root it does nothing.
+func (f *flow) signPQ(ctx context.Context, rel *release, sums []byte, sig string) error {
+	root := hybridRoot(filepath.Join(f.worktree, "release", "tuf"))
+	if root == nil {
+		return nil
+	}
+	if rel.has(tuf.SigsName) {
+		up := filepath.Join(filepath.Dir(f.assets), "uploaded.sigs")
+		if _, err := f.out(ctx, f.Root, "gh", "release", "download", f.Tag, "--repo", f.repo, "--pattern",
+			tuf.SigsName, "--output", up, "--clobber"); err != nil {
+			return err
+		}
+		b, err := os.ReadFile(up) //nolint:gosec // G304: below Root
+		if err != nil {
+			return err
+		}
+		if tuf.VerifyReleaseSignatures(root, sums, b) != nil {
+			return fmt.Errorf("%w: the draft has a %s that does not meet the release role; delete it (gh release "+
+				"delete-asset %s %s)", ErrState, tuf.SigsName, f.Tag, tuf.SigsName)
+		}
+		f.status("the draft has valid hybrid signatures")
+		return nil
+	}
+	sigs := filepath.Join(f.assets, tuf.SigsName)
+	// An existing file below the threshold stays: sign-release keeps the valid entries of other release keys (a
+	// second machine, release threshold 2) and drops the rest.
+	if b, err := os.ReadFile(sigs); err != nil || tuf.VerifyReleaseSignatures(root, sums, b) != nil { //nolint:gosec // G304: below Root
+		_, _ = fmt.Fprintf(f.Out, "   touch YubiKey and enter the PIN (SLH-DSA half of release key %s)\n",
+			filepath.Base(f.ReleaseKey))
+		if _, err := f.Runner.Run(ctx, Cmd{Dir: f.worktree, Name: "go", Args: []string{"run", "./cmd/symbolon-tuf",
+			"sign-release", "-dir", "release/tuf", "-assets", f.assets, "-sig", sig, "-pq"},
+			Env: []string{"SSH_AUTH_SOCK="}, Terminal: true}); err != nil {
+			return err
+		}
+		b, err := os.ReadFile(sigs) //nolint:gosec // G304: below Root
+		if err != nil {
+			return err
+		}
+		if tuf.VerifyReleaseSignatures(root, sums, b) != nil {
+			return fmt.Errorf("%w: %s does not meet the release role of the newest root (a threshold above 1 "+
+				"needs the signature of the second machine first)", ErrFailed, tuf.SigsName)
+		}
+	}
+	if _, err := f.out(ctx, f.Root, "gh", "release", "upload", f.Tag, sigs, "--repo", f.repo); err != nil {
+		return err
+	}
+	f.status("uploaded %s", tuf.SigsName)
+	return nil
+}
+
+// hybridRoot returns the newest root file of dir (N.root.json) if its keys are hybrid (spec/16 §10), else nil.
+func hybridRoot(dir string) []byte {
+	entries, _ := os.ReadDir(dir) // none: no root
+	var newest int64
+	for _, e := range entries {
+		v, ok := strings.CutSuffix(e.Name(), ".root.json")
+		if n, err := strconv.ParseInt(v, 10, 64); ok && err == nil && n > newest {
+			newest = n
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, strconv.FormatInt(newest, 10)+".root.json")) //nolint:gosec // G304: below Root
+	s, _, err := tuf.ParseUnverified(b, tuf.RoleRoot)
+	if err != nil {
+		return nil
+	}
+	for _, k := range s.Keys {
+		if k.IsHybrid() {
+			return b
+		}
+	}
 	return nil
 }
 
@@ -827,9 +902,15 @@ func (f *flow) newTargets(ctx context.Context, branch string) (int, error) {
 		return 0, err
 	}
 	env := []string{"SSH_AUTH_SOCK="}
+	// Under a hybrid root (spec/16 §10) the targets carry SHA3-256 (PQ-7) and both halves are signed.
+	hybrid := hybridRoot(dir) != nil
 	if !has {
-		out, err := f.Runner.Run(ctx, Cmd{Dir: wt, Name: "go", Args: []string{"run", "./cmd/symbolon-tuf", "release",
-			"-dir", "release/tuf", "-tag", f.Tag, "-assets", f.assets, "-expires", "90d"}})
+		args := []string{"run", "./cmd/symbolon-tuf", "release", "-dir", "release/tuf", "-tag", f.Tag, "-assets",
+			f.assets, "-expires", "90d"}
+		if hybrid {
+			args = append(args, "-sha3")
+		}
+		out, err := f.Runner.Run(ctx, Cmd{Dir: wt, Name: "go", Args: args})
 		if err != nil {
 			return 0, err
 		}
@@ -838,9 +919,12 @@ func (f *flow) newTargets(ctx context.Context, branch string) (int, error) {
 	}
 	if !signed {
 		_, _ = fmt.Fprintf(f.Out, "   touch YubiKey and enter the PIN (targets key %s)\n", filepath.Base(f.TargetsKey))
-		if _, err := f.Runner.Run(ctx, Cmd{Dir: wt, Name: "go", Args: []string{"run", "./cmd/symbolon-tuf", "sign",
-			"-dir", "release/tuf", "-key", f.TargetsKey, filepath.Join("release", "tuf", file)}, Env: env,
-			Terminal: true}); err != nil {
+		args := []string{"run", "./cmd/symbolon-tuf", "sign", "-dir", "release/tuf", "-key", f.TargetsKey}
+		if hybrid {
+			args = append(args, "-pq") // and the SLH-DSA half from the same YubiKey (one more touch)
+		}
+		if _, err := f.Runner.Run(ctx, Cmd{Dir: wt, Name: "go", Args: append(args, filepath.Join("release", "tuf",
+			file)), Env: env, Terminal: true}); err != nil {
 			return 0, err
 		}
 	}

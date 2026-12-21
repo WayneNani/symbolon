@@ -681,12 +681,39 @@ jobs:
           fi
           ssh-keygen -Y verify -f "$GITHUB_WORKSPACE/release/allowed_signers" -I release@symbolon.space \
             -n symbolon-release -s SHA256SUMS.sig < SHA256SUMS
+      # Hybrid signatures (spec/16 §10, PQ-4; prepared): the switch is the newest root in release/tuf/ at the tag.
+      # Under a hybrid root SHA256SUMS.sigs must meet its release role (Ed25519 and SLH-DSA, the threshold), as
+      # clients check it; under a classical root nothing below runs (no Go toolchain in this job).
+      - name: Is the newest root hybrid?
+        id: pq
+        run: |
+          newest="$(find release/tuf -maxdepth 1 -name '*.root.json' -printf '%f\n' 2>/dev/null | grep -E '^[0-9]+\.root\.json$' | sort -n | tail -n 1 || true)"
+          if [ -n "$newest" ] && jq -e '[.signed.keys[].keytype] | index("symbolon-hybrid-v1")' "release/tuf/$newest" > /dev/null; then
+            echo "root=release/tuf/$newest" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::the newest root is not hybrid: SHA256SUMS.sigs is not required"
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.pq.outputs.root != ''
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Hybrid signatures of SHA256SUMS meet the release role
+        if: steps.pq.outputs.root != ''
+        env:
+          ROOT: ${{ steps.pq.outputs.root }}
+        run: |
+          if [ ! -f "$RUNNER_TEMP/rel/SHA256SUMS.sigs" ]; then
+            echo "::error::SHA256SUMS.sigs is missing: symbolon-release adds it (symbolon-tuf sign-release -sig SHA256SUMS.sig -pq), then approve or re-run this job"
+            exit 1
+          fi
+          go run ./cmd/symbolon-tuf verify-release -root "$ROOT" -assets "$RUNNER_TEMP/rel"
       - name: Every asset is listed in SHA256SUMS and matches
         working-directory: ${{ runner.temp }}/rel
         run: |
           sha256sum --strict -c SHA256SUMS
           for f in *; do
-            case "$f" in SHA256SUMS | SHA256SUMS.sig | SHA256SUMS.sigstore.json) ;; *) printf '%s\n' "$f" ;; esac
+            case "$f" in SHA256SUMS | SHA256SUMS.sig | SHA256SUMS.sigs | SHA256SUMS.sigstore.json) ;; *) printf '%s\n' "$f" ;; esac
           done | sort > "$RUNNER_TEMP/have"
           awk '{sub(/^\*/, "", $2); print $2}' SHA256SUMS | sort > "$RUNNER_TEMP/listed"
           diff -u "$RUNNER_TEMP/listed" "$RUNNER_TEMP/have"

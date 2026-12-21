@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"sort"
 	"strings"
 	"time"
@@ -58,11 +57,14 @@ const (
 	TargetsFile   = "targets.json"
 )
 
-// Key types and the signature scheme (spec/16 UP-4).
+// Key types and signature schemes: the classical SSHSIG keys of UP-4 and the hybrid key of PQ-2 (spec/16 §10),
+// whose ssh half is one of the classical types and whose second half is an SLH-DSA-SHAKE-128s public key.
 const (
 	KeyTypeEd25519   = crypto.SSHTypeEd25519
 	KeyTypeSKEd25519 = crypto.SSHTypeSKEd25519
 	SchemeSSHSIG     = "sshsig-sha512"
+	KeyTypeHybrid    = "symbolon-hybrid-v1"
+	SchemeHybrid     = "sshsig-sha512+slh-dsa-shake-128s"
 )
 
 // Namespaces of the SSHSIG signatures: metadata and SHA256SUMS of a release (spec/16 UP-4, UP-12).
@@ -77,10 +79,11 @@ const SpecVersion = "1.0.31"
 // ExpiresLayout is the only accepted form of "expires" (UTC, seconds).
 const ExpiresLayout = "2006-01-02T15:04:05Z"
 
-// Limits (spec/16 UP-2). Every fetch is bounded; lengths of snapshot and targets come from the referencing role.
+// Limits (spec/16 UP-2, with the larger root, timestamp and release-signature limits of PQ-5 for every root). Every
+// fetch is bounded; lengths of snapshot and targets come from the referencing role.
 const (
-	MaxRootSize      = 64 << 10
-	MaxTimestampSize = 16 << 10
+	MaxRootSize      = 256 << 10
+	MaxTimestampSize = 32 << 10
 	MaxSnapshotSize  = 64 << 10
 	MaxTargetsSize   = 4 << 20
 	MaxRootRotations = 256
@@ -92,6 +95,9 @@ const (
 	MaxTargetLength  = 1 << 30
 	MaxSumsSize      = 64 << 10
 	MaxHashes        = 4
+	// MaxSigsSize and MaxReleaseSignatures bound SHA256SUMS.sigs (PQ-4, PQ-5).
+	MaxSigsSize          = 128 << 10
+	MaxReleaseSignatures = 16
 )
 
 // Hash algorithms of a hashes object (spec/16 UP-4). sha256 is required: it ties a target to SHA256SUMS. sha3-256
@@ -102,16 +108,21 @@ const (
 	HashSHA3   = "sha3-256"
 )
 
-// Key is a public key of the repository: keyval.public is the base64 SSH wire encoding (as in authorized_keys).
+// Key is a public key of the repository: for a classical key keyval.public is the base64 SSH wire encoding (as in
+// authorized_keys); a hybrid key (PQ-2) has keyval.ssh in the same encoding and keyval.slh-dsa-shake-128s, the
+// SLH-DSA public key in lowercase hex.
 type Key struct {
 	KeyType string `json:"keytype"`
 	Scheme  string `json:"scheme"`
 	KeyVal  KeyVal `json:"keyval"`
 }
 
-// KeyVal holds the public part of a Key.
+// KeyVal holds the public part of a Key. The fields of the other key family are empty and absent from the
+// canonical form, so the key ids of classical keys are those of UP-4.
 type KeyVal struct {
-	Public string `json:"public"`
+	Public string `json:"public,omitempty"`
+	SSH    string `json:"ssh,omitempty"`
+	SLH    string `json:"slh-dsa-shake-128s,omitempty"`
 }
 
 // Role lists the keys of a role and how many of them must sign.
@@ -147,10 +158,17 @@ type Signed struct {
 	Targets            map[string]TargetFile `json:"targets,omitempty"`
 }
 
-// Signature is one signature of a metadata file: the key id and the hex-encoded SSHSIG blob.
+// Signature is one signature of a metadata file: the key id, the hex-encoded SSHSIG blob and, for a hybrid key, the
+// SLH-DSA signature in lowercase hex (PQ-3).
 type Signature struct {
 	KeyID string `json:"keyid"`
 	Sig   string `json:"sig"`
+	SLH   string `json:"slh,omitempty"`
+}
+
+// ReleaseSignatures is SHA256SUMS.sigs (PQ-4): the signatures of the role release over SHA256SUMS.
+type ReleaseSignatures struct {
+	Signatures []Signature `json:"signatures"`
 }
 
 // Envelope is a metadata file: signatures and the signed part.
@@ -169,8 +187,14 @@ type metadata struct {
 	msg     []byte
 	sigs    []Signature
 	expires time.Time
-	// keys are the key blobs of a root.
-	keys map[string][]byte
+	// keys are the public keys of a root; hybrid reports whether they are hybrid (all of them, PQ-2).
+	keys   map[string]pubKey
+	hybrid bool
+}
+
+// pubKey is a parsed key: the SSH key blob and, for a hybrid key, the SLH-DSA public key (nil for a classical one).
+type pubKey struct {
+	ssh, slh []byte
 }
 
 // Canonical returns the canonical JSON of s, the bytes that are signed (spec/16 UP-3).
@@ -198,40 +222,109 @@ func KeyFromBlob(blob []byte) (Key, error) {
 	return Key{KeyType: t, Scheme: SchemeSSHSIG, KeyVal: KeyVal{Public: base64.StdEncoding.EncodeToString(blob)}}, nil
 }
 
-// parse checks the scheme, the encoding and that the key is of its declared type (one of UP-4) and returns the key
-// blob.
-func (k Key) parse() ([]byte, error) {
-	if k.Scheme != SchemeSSHSIG {
-		return nil, ErrFormat
+// Check reports whether k is a well-formed key of UP-4 or PQ-2, as a root would accept it.
+func (k Key) Check() error {
+	_, err := k.parse()
+	return err
+}
+
+// IsHybrid reports whether k is of the hybrid key type (PQ-2).
+func (k Key) IsHybrid() bool { return k.KeyType == KeyTypeHybrid }
+
+// SSHBlob returns the SSH wire encoding of k's SSHSIG key: keyval.public of a classical key, keyval.ssh of a hybrid
+// one (nil if k does not decode).
+func (k Key) SSHBlob() []byte {
+	pub, _ := k.parse()
+	return pub.ssh
+}
+
+// SLHPublic returns the SLH-DSA half of a hybrid key (nil for any other key).
+func (k Key) SLHPublic() []byte {
+	pub, _ := k.parse()
+	return pub.slh
+}
+
+// HybridKey returns the hybrid Key (PQ-2) of an SSH public key in wire encoding (a type of UP-4) and an SLH-DSA
+// public key.
+func HybridKey(sshBlob, slhPub []byte) (Key, error) {
+	if _, err := crypto.SSHSIGKeyType(sshBlob); err != nil {
+		return Key{}, ErrFormat
 	}
-	// keyval.public must be the canonical base64 of the blob. The decoder skips '\r' and '\n' even in strict mode,
-	// so without this check one key could appear under several key ids and meet a threshold alone. A decode error
-	// leaves a blob whose encoding differs from the text, so the comparison is the one check for both.
-	blob, _ := base64.StdEncoding.Strict().DecodeString(k.KeyVal.Public)
-	if base64.StdEncoding.EncodeToString(blob) != k.KeyVal.Public {
-		return nil, ErrFormat
+	if len(slhPub) != crypto.SLHPublicKeySize {
+		return Key{}, ErrFormat
+	}
+	return Key{KeyType: KeyTypeHybrid, Scheme: SchemeHybrid, KeyVal: KeyVal{
+		SSH: base64.StdEncoding.EncodeToString(sshBlob), SLH: hex.EncodeToString(slhPub)}}, nil
+}
+
+// parse checks the scheme, the encoding and the declared type of a key (UP-4, PQ-2) and returns its halves.
+func (k Key) parse() (pubKey, error) {
+	if k.KeyType == KeyTypeHybrid {
+		return k.parseHybrid()
+	}
+	if k.Scheme != SchemeSSHSIG {
+		return pubKey{}, ErrFormat
+	}
+	if k.KeyVal.SSH+k.KeyVal.SLH != "" {
+		return pubKey{}, ErrFormat
+	}
+	blob, t, err := sshKey(k.KeyVal.Public)
+	if err != nil {
+		return pubKey{}, err
+	}
+	if t != k.KeyType {
+		return pubKey{}, ErrFormat
+	}
+	return pubKey{ssh: blob}, nil
+}
+
+// parseHybrid checks a hybrid key (PQ-2): the scheme, no keyval.public, an ssh half of a type of UP-4 and an SLH
+// half of exactly 64 lowercase hex characters.
+func (k Key) parseHybrid() (pubKey, error) {
+	if k.Scheme != SchemeHybrid {
+		return pubKey{}, ErrFormat
+	}
+	if k.KeyVal.Public != "" {
+		return pubKey{}, ErrFormat
+	}
+	blob, _, err := sshKey(k.KeyVal.SSH)
+	if err != nil {
+		return pubKey{}, err
+	}
+	slh, err := lowerHex(k.KeyVal.SLH, crypto.SLHPublicKeySize)
+	if err != nil {
+		return pubKey{}, err
+	}
+	return pubKey{ssh: blob, slh: slh}, nil
+}
+
+// sshKey decodes the canonical base64 of an SSH key blob and returns it with its type (one of UP-4). The text must
+// be the canonical base64 of the blob: the decoder skips '\r' and '\n' even in strict mode, so without this check
+// one key could appear under several key ids and meet a threshold alone. A decode error leaves a blob whose encoding
+// differs from the text, so the comparison is the one check for both.
+func sshKey(text string) ([]byte, string, error) {
+	blob, _ := base64.StdEncoding.Strict().DecodeString(text)
+	if base64.StdEncoding.EncodeToString(blob) != text {
+		return nil, "", ErrFormat
 	}
 	t, err := crypto.SSHSIGKeyType(blob)
 	if err != nil {
-		return nil, ErrFormat
+		return nil, "", ErrFormat
 	}
-	if t != k.KeyType {
-		return nil, ErrFormat
-	}
-	return blob, nil
+	return blob, t, nil
 }
 
-// decodeStrict decodes exactly one JSON value into v, rejecting unknown fields and trailing data.
-func decodeStrict(b []byte, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if dec.Decode(v) != nil {
-		return ErrFormat
+// lowerHex decodes exactly n bytes from lowercase hex; any other text (upper case, another length) is refused, so a
+// value has one encoding only (PQ-2, PQ-3).
+func lowerHex(text string, n int) ([]byte, error) {
+	b, _ := hex.DecodeString(text)
+	if len(b) != n {
+		return nil, ErrFormat
 	}
-	if _, err := dec.Token(); err != io.EOF {
-		return ErrFormat
+	if hex.EncodeToString(b) != text {
+		return nil, ErrFormat
 	}
-	return nil
+	return b, nil
 }
 
 // ParseUnverified decodes and validates a metadata file of role (root, timestamp, snapshot or targets) without
@@ -244,13 +337,20 @@ func ParseUnverified(b []byte, role string) (*Signed, []Signature, error) {
 	return &m.Signed, m.sigs, nil
 }
 
-// Verify checks a hex-encoded SSHSIG blob over msg in namespace ns by k.
+// Verify checks a hex-encoded SSHSIG blob over msg in namespace ns by a classical key k (a hybrid key needs both
+// halves: VerifySignature).
 func (k Key) Verify(ns string, msg []byte, sigHex string) error {
-	blob, err := k.parse()
+	return k.VerifySignature(ns, msg, Signature{Sig: sigHex})
+}
+
+// VerifySignature checks a signature entry over msg in namespace ns by k (UP-4, PQ-3): the SSHSIG half, and for a
+// hybrid key the SLH-DSA half as well; a classical key's entry must have no SLH half.
+func (k Key) VerifySignature(ns string, msg []byte, s Signature) error {
+	pub, err := k.parse()
 	if err != nil {
 		return err
 	}
-	if !verifySSHSIG(blob, ns, msg, sigHex) {
+	if !verifySig(pub, ns, msg, s) {
 		return ErrSignature
 	}
 	return nil
@@ -263,14 +363,14 @@ func parse(b []byte, role string) (*metadata, error) {
 		return nil, ErrFormat
 	}
 	var env Envelope
-	if err := decodeStrict(b, &env); err != nil {
+	if err := DecodeStrict(b, &env); err != nil {
 		return nil, err
 	}
 	if len(env.Signatures) > MaxSignatures {
 		return nil, ErrFormat
 	}
 	m := &metadata{raw: b, sigs: env.Signatures}
-	if err := decodeStrict(env.Signed, &m.Signed); err != nil {
+	if err := DecodeStrict(env.Signed, &m.Signed); err != nil {
 		return nil, err
 	}
 	if m.Type != role {
@@ -309,7 +409,8 @@ func validateRoot(m *metadata) error {
 	if len(m.Keys) > MaxKeys {
 		return ErrFormat
 	}
-	m.keys = make(map[string][]byte, len(m.Keys))
+	m.keys = make(map[string]pubKey, len(m.Keys))
+	hybrid := 0
 	for id, k := range m.Keys {
 		if id != k.ID() {
 			return ErrFormat
@@ -319,6 +420,12 @@ func validateRoot(m *metadata) error {
 			return err
 		}
 		m.keys[id] = pub
+		if pub.slh != nil {
+			hybrid++
+		}
+	}
+	if err := checkHybrid(m, hybrid); err != nil {
+		return err
 	}
 	// Exactly the five roles: no more, and each present (a missing role is the zero Role, which is invalid).
 	if len(m.Roles) > len(roleNames) {
@@ -329,14 +436,38 @@ func validateRoot(m *metadata) error {
 			return err
 		}
 	}
-	// One signature file per release (SHA256SUMS.sig, UP-12).
-	if m.Roles[RoleRelease].Threshold > 1 {
+	// A classical root has one signature file per release (SHA256SUMS.sig, UP-12); SHA256SUMS.sigs of a hybrid root
+	// carries a threshold (PQ-4).
+	if !m.hybrid && m.Roles[RoleRelease].Threshold > 1 {
 		return ErrFormat
 	}
 	return nil
 }
 
-func validateRole(r Role, keys map[string][]byte) error {
+// checkHybrid sets m.hybrid and enforces PQ-2: the keys of a root are all hybrid or all classical, and no two hybrid
+// keys share a half (an SLH key must not count twice for a threshold once Ed25519 falls). Two classical keys with the
+// same blob have the same id.
+func checkHybrid(m *metadata, hybrid int) error {
+	m.hybrid = hybrid > 0
+	if !m.hybrid {
+		return nil
+	}
+	if hybrid != len(m.keys) {
+		return ErrFormat
+	}
+	seen := map[string]bool{}
+	for _, k := range m.keys {
+		for _, half := range []string{"ssh:" + string(k.ssh), "slh:" + string(k.slh)} {
+			if seen[half] {
+				return ErrFormat
+			}
+			seen[half] = true
+		}
+	}
+	return nil
+}
+
+func validateRole(r Role, keys map[string]pubKey) error {
 	if r.Threshold < 1 {
 		return ErrFormat
 	}

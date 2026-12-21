@@ -2,6 +2,7 @@ package tufrepo
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,14 +12,21 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/tuf"
+	"github.com/WayneNani/symbolon/internal/ctap"
+	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
 )
 
-// Env is what the command line touches besides its arguments (tests replace the signer and the clock).
+// Env is what the command line touches besides its arguments (tests replace the signer, the clock, the terminal
+// and the security keys).
 type Env struct {
 	Stdout, Stderr io.Writer
 	Now            func() time.Time
 	// Signer returns the signer of a key file (default: SSHKeygen).
 	Signer func(keyFile string) Signer
+	// Secret reads a line without echo after showing prompt (default: the terminal on stdin).
+	Secret func(prompt string) ([]byte, error)
+	// Keys opens the connected security keys (default: hidraw).
+	Keys ctap.Opener
 }
 
 const usage = `usage: symbolon-tuf <command> [flags]
@@ -30,12 +38,28 @@ Offline (owner, docs/release.md):
   renew     -dir D -expires DUR                                          next targets, same content (unsigned)
   sign      -dir D -key KEYFILE FILE                                     sign FILE with ssh-keygen -Y sign
   payload   FILE                                                         print the bytes to sign (air-gapped)
-  add-signature -dir D FILE SIGFILE                                      add a signature made elsewhere
+  add-signature -dir D [-slh SLHFILE] FILE SIGFILE                       add a signature made elsewhere
+  slh-sign -dir D -role R -key K.json -pq|-slh-key F PAYLOAD             the SLH-DSA half of hybrid key K over a
+            payload, in hex (for add-signature -slh, next to ssh-keygen -Y sign)
+Hybrid signatures (spec/16 §10; -pq: the SLH-DSA half from the YubiKey, -slh-key: from a key file):
+  pq-enroll -dir D -name A [-root R.pub] [-targets T.pub] [-release L.pub] -out DIR [-new-epoch N] [-new-password]
+            register the derivation credential of one YubiKey (the SSH keys of its roles on the same YubiKey),
+            write its hybrid keys to DIR (offline system)
+  sign      ... [-pq | -slh-key FILE]                                    also sign the SLH-DSA half
+  sign-release -dir D -assets DIR -key KEYFILE|-sig SHA256SUMS.sig [-pq | -slh-key FILE]
+                                                                         add a signature to SHA256SUMS.sigs
+  root      ... [-release K.json...] [-release-threshold N]              hybrid release keys
+  online-keygen -ssh ONLINE.pub -out DIR                                 SLH-DSA half of the online key: the
+                                                                         secret (for tuf-online) and the key
 Online (CI):
-  publish   -dir D -out SITE -key KEYFILE [-snapshot-expires DUR] [-timestamp-expires DUR]
+  publish   -dir D -out SITE -key KEYFILE [-slh-key FILE] [-snapshot-expires DUR] [-timestamp-expires DUR]
   verify    -site SITE -root FILE [-release-signers release/allowed_signers]
                                                                          client check of a site (and that the
                                                                          newest root's release keys are these)
+Operators:
+  verify-release -root FILE -assets DIR                                  check downloaded release files against
+                                                                         SHA256SUMS and its signatures, with a
+                                                                         root from an independent source
 DUR is a Go duration or a number of days with "d" (e.g. 365d).
 `
 
@@ -44,13 +68,21 @@ func Run(ctx context.Context, args []string, e Env) int {
 	if e.Signer == nil {
 		e.Signer = func(k string) Signer { return SSHKeygen{KeyFile: k} }
 	}
+	if e.Secret == nil {
+		e.Secret = func(prompt string) ([]byte, error) { return terminalSecret(e.Stderr, prompt) }
+	}
+	if e.Keys == nil {
+		e.Keys = hidraw.System
+	}
 	if len(args) == 0 {
 		fmt.Fprint(e.Stderr, usage)
 		return 2
 	}
 	cmds := map[string]func(context.Context, []string, Env) error{
 		"root": cmdRoot, "release": cmdRelease, "renew": cmdRenew, "sign": cmdSign, "payload": cmdPayload,
-		"add-signature": cmdAddSignature, "publish": cmdPublish, "verify": cmdVerify,
+		"add-signature": cmdAddSignature, "publish": cmdPublish, "verify": cmdVerify, "pq-enroll": cmdPQEnroll,
+		"sign-release": cmdSignRelease, "online-keygen": cmdOnlineKeygen, "slh-sign": cmdSLHSign,
+		"verify-release": cmdVerifyRelease,
 	}
 	cmd, ok := cmds[args[0]]
 	if !ok {
@@ -153,10 +185,17 @@ func cmdRoot(_ context.Context, args []string, e Env) error {
 	rootThreshold := fs.Int("root-threshold", 2, "signatures needed for root")
 	targetsThreshold := fs.Int("targets-threshold", 1, "signatures needed for targets")
 	signers := fs.String("release-signers", "", "release/allowed_signers (keys of the role release)")
-	if err := parse(fs, args, 0, "dir", "release-signers"); err != nil {
+	var release list
+	fs.Var(&release, "release", "hybrid key file of a release key (repeat; instead of -release-signers)")
+	releaseThreshold := fs.Int("release-threshold", 1, "signatures needed for a release (above 1: hybrid keys only)")
+	if err := parse(fs, args, 0, "dir"); err != nil {
 		return err
 	}
-	spec := RootSpec{Expires: e.Now().Add(exp.d), RootThreshold: *rootThreshold, TargetsThreshold: *targetsThreshold}
+	if (*signers == "") == (len(release) == 0) {
+		return fmt.Errorf("%w: give either -release-signers or -release", errUsage)
+	}
+	spec := RootSpec{Expires: e.Now().Add(exp.d), RootThreshold: *rootThreshold, TargetsThreshold: *targetsThreshold,
+		ReleaseThreshold: *releaseThreshold}
 	var err error
 	if spec.Root, err = readKeys(rootKeys); err != nil {
 		return err
@@ -167,11 +206,16 @@ func cmdRoot(_ context.Context, args []string, e Env) error {
 	if spec.Online, err = readKeys(online); err != nil {
 		return err
 	}
-	b, err := os.ReadFile(*signers)
-	if err != nil {
+	if spec.Release, err = readKeys(release); err != nil {
 		return err
 	}
-	spec.Release = AllowedSigners(b)
+	if *signers != "" {
+		b, err := os.ReadFile(*signers)
+		if err != nil {
+			return err
+		}
+		spec.Release = AllowedSigners(b)
+	}
 	p, err := Repo{Dir: *dir}.WriteRoot(spec)
 	if err != nil {
 		return err
@@ -231,17 +275,23 @@ func cmdSign(ctx context.Context, args []string, e Env) error {
 	fs := newFlags("sign", e)
 	dir := fs.String("dir", "", "repository directory")
 	key := fs.String("key", "", "private key file for ssh-keygen -Y sign (FIDO2: the key handle)")
+	pq := pqFlags(fs)
 	if err := parse(fs, args, 1, "dir", "key"); err != nil {
 		return err
 	}
 	return signWith(ctx, Repo{Dir: *dir}, fs.Arg(0), e, func(file []byte, role string, allowed []tuf.Key) ([]byte, error) {
-		return Sign(ctx, file, role, e.Signer(*key), allowed)
+		signer, err := pq.signer(e, *dir, role, e.Signer(*key))
+		if err != nil {
+			return nil, err
+		}
+		return Sign(ctx, file, role, signer, allowed)
 	})
 }
 
 func cmdAddSignature(ctx context.Context, args []string, e Env) error {
 	fs := newFlags("add-signature", e)
 	dir := fs.String("dir", "", "repository directory")
+	slhFile := fs.String("slh", "", "the SLH-DSA half in hex (slh-sign), for a hybrid key")
 	if err := parse(fs, args, 2, "dir"); err != nil {
 		return err
 	}
@@ -249,8 +299,18 @@ func cmdAddSignature(ctx context.Context, args []string, e Env) error {
 	if err != nil {
 		return err
 	}
+	var slh []byte
+	if *slhFile != "" {
+		b, err := os.ReadFile(*slhFile)
+		if err != nil {
+			return err
+		}
+		if slh, err = hex.DecodeString(strings.TrimSpace(string(b))); err != nil {
+			return fmt.Errorf("%w: %s is not hex", ErrSLHKey, *slhFile)
+		}
+	}
 	return signWith(ctx, Repo{Dir: *dir}, fs.Arg(0), e, func(file []byte, role string, allowed []tuf.Key) ([]byte, error) {
-		return AddSignature(file, role, sig, allowed)
+		return AddHybridSignature(file, role, sig, slh, allowed)
 	})
 }
 
@@ -272,7 +332,7 @@ func signWith(_ context.Context, r Repo, path string, e Env,
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, out, 0o644); err != nil { //nolint:gosec // G306: public metadata
+	if err := writeAtomic(path, out); err != nil {
 		return err
 	}
 	_, sigs, _ := tuf.ParseUnverified(out, role)
@@ -311,10 +371,15 @@ func cmdPublish(ctx context.Context, args []string, e Env) error {
 	fs.Var(snap, "snapshot-expires", "lifetime of the snapshot")
 	fs.Var(ts, "timestamp-expires", "lifetime of the timestamp")
 	sha3 := fs.Bool("sha3", false, sha3Usage)
+	slhKey := fs.String("slh-key", "", "SLH-DSA private key file of the online key (hybrid root)")
 	if err := parse(fs, args, 0, "dir", "out", "key"); err != nil {
 		return err
 	}
-	if err := Publish(ctx, Repo{Dir: *dir, SHA3: *sha3}, *out, e.Signer(*key), e.Now(), snap.d, ts.d); err != nil {
+	online := e.Signer(*key)
+	if *slhKey != "" {
+		online = Hybrid{SSH: online, SLH: SLHKeyFile(*slhKey)}
+	}
+	if err := Publish(ctx, Repo{Dir: *dir, SHA3: *sha3}, *out, online, e.Now(), snap.d, ts.d); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.Stdout, "%s published and verified\n", *out)
@@ -355,13 +420,12 @@ func sameReleaseKeys(site string, v int64, signers string) error {
 	if err != nil {
 		return err
 	}
+	// allowed_signers lists the SSH keys (operators check SHA256SUMS.sig with ssh-keygen); under a hybrid root they
+	// are the ssh halves of the release keys.
 	want := map[string]bool{}
 	for _, line := range AllowedSigners(b) {
-		k, err := tuf.KeyFromSSH(line)
-		if err != nil {
-			return err
-		}
-		want[k.ID()] = true
+		k, _ := tuf.KeyFromSSH(line) // AllowedSigners returns keys that parse
+		want[string(k.SSHBlob())] = true
 	}
 	rootFile, err := os.ReadFile(Repo{Dir: site}.Path(v, tuf.RoleRoot))
 	if err != nil {
@@ -371,12 +435,12 @@ func sameReleaseKeys(site string, v int64, signers string) error {
 	if err != nil {
 		return err
 	}
-	got := root.Roles[tuf.RoleRelease].KeyIDs
+	got := RoleKeys(root, tuf.RoleRelease)
 	if len(got) != len(want) {
 		return fmt.Errorf("%w: root %d lists %d release keys, %s has %d", ErrRelease, v, len(got), signers, len(want))
 	}
-	for _, id := range got {
-		if !want[id] {
+	for _, k := range got {
+		if !want[string(k.SSHBlob())] {
 			return fmt.Errorf("%w: root %d lists a release key that %s does not", ErrRelease, v, signers)
 		}
 	}

@@ -3,7 +3,7 @@ GOFLAGS_LOCAL := -p 4
 CORE_PKGS     := ./core/...
 # Strict packages (100 % statements and conditions, single-condition decisions). Only existing directories are
 # listed, so a missing package never makes `go list` fail and silently empties a gate.
-STRICT_DIRS   := $(wildcard core/cbor core/crypto core/logs core/items core/account core/text core/rpid core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/icons core/mailconfirm core/tlog core/agent core/oidc core/autotype)
+STRICT_DIRS   := $(wildcard core/cbor core/crypto core/tufpq core/logs core/items core/account core/text core/rpid core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/icons core/mailconfirm core/tlog core/agent core/oidc core/autotype)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
 .PHONY: test race cover fuzz vet vuln check cover-server generate-api
@@ -125,6 +125,18 @@ cbordiff:
 	  -corpus "$(CURDIR)/core/cbor/testdata/fuzz/FuzzUnmarshal" \
 	  -corpus "$$(go env GOCACHE)/fuzz/github.com/WayneNani/symbolon/core/cbor/FuzzUnmarshal"
 	nice -n 10 $(CBORDIFF_PYTHON) -I tools/cbordiff/check.py "$(CBORDIFF_OUT)/report.json"
+
+# SLH-DSA (core/crypto/slhdsa, spec/16 §10.1): every ACVP signing vector (about 30 s; the normal tests sign one per
+# interface) and the comparison with circl in its own module tools/slhdsadiff (keys, signatures, Verify on mutations,
+# SLHDSA_FUZZTIME of fuzzing).
+SLHDSA_FUZZTIME ?= 2m
+
+.PHONY: slhdsa-acvp slhdsa-diff
+slhdsa-acvp:
+	SYMBOLON_SLHDSA_ACVP=all nice -n 10 go test -count=1 ./core/crypto/slhdsa
+slhdsa-diff:
+	nice -n 10 go test -C tools/slhdsadiff -count=1 ./...
+	nice -n 10 go test -C tools/slhdsadiff -run '^$$' -fuzz FuzzVerify -fuzztime $(SLHDSA_FUZZTIME) .
 
 # Release builds (scripts/build-release.sh holds the flags). The CLI joins once cmd/symbolon exists.
 RELEASE_PKGS  := server/cmd/symbolon-server server/cmd/symbolon-admin $(wildcard cmd/symbolon) $(wildcard cmd/symbolon-nm) $(wildcard cmd/symbolon-witness)

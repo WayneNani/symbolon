@@ -6,6 +6,8 @@ cosign, offline signature of `SHA256SUMS` with a FIDO2 key, `docs/betrieb.md` "R
 (TUF 1.0) for freshness, rollback and key rotation. Implementation: `core/tuf` (verifier, strict package),
 `core/crypto/sshsig.go` (SSHSIG), `internal/update` (download and installation), `internal/tufrepo` and
 `cmd/symbolon-tuf` (repository tooling), `.github/workflows/tuf.yml` (online roles). Ceremonies: `docs/release.md`.
+§10 specifies the switch to hybrid Ed25519 + SLH-DSA signatures (the client side, `symbolon-tuf`, `symbolon-release`
+and the workflows are implemented; the ceremony not yet).
 
 Rules are numbered UP-1… .
 
@@ -32,6 +34,9 @@ Goals:
   offline keys, so one lost or stolen key neither stops updates nor lets anyone change the root.
 - **U6 (consent):** nothing is installed without the user's explicit yes (CLI prompt, desktop dialog) or an explicit
   `--yes`; there are no silent updates.
+- **U7 (post-quantum, from the switch of §10):** U1–U5 also hold against an attacker who can forge Ed25519 (W-Q) or
+  Ed25519 and ML-DSA (W-S) and holds no SLH-DSA private key of the current epoch (§10.7 says how one may leak); U5
+  additionally needs the root password (PQ-1c). Until the switch they fall with Ed25519 (28 W-Q).
 
 Not goals: protection against the owner's decision (a malicious release signed by the owner is out of scope, as in
 00 G-limits), and confidentiality of the fact that a client checks for updates (the mirror sees the request; the
@@ -42,7 +47,8 @@ together with the online key, is enough to ship a client binary. A thief of such
 (environment `tuf-online`) signs `SHA256SUMS` and a targets entry for it, and snapshot and timestamp with the online
 key; clients install it after the user's yes (U6). The PIN and the touch (`verify-required`) only slow the thief down.
 U1 therefore holds only against a compromise of the CI or a mirror alone, not of the CI plus one owner key. Ways out:
-targets and release credentials on separate YubiKeys kept apart, or a release threshold of 2 (OI-163).
+targets and release credentials on separate YubiKeys kept apart, or a release threshold of 2 (OI-163). After W-Q
+with hybrid signatures (§10.7) only the threshold of 2 helps.
 
 ## 2. Roles and keys
 
@@ -64,7 +70,10 @@ targets and release credentials on separate YubiKeys kept apart, or a release th
   CI (the offline key is required either way) and would make a CI outage block releases.
 - The release role is not a TUF role: it lists the keys that sign `SHA256SUMS` (namespace `symbolon-release`), so the
   keys in `release/allowed_signers` are also anchored in the root (rotation by the root ceremony, UP-6). Its threshold
-  is 1 (one `SHA256SUMS.sig` per release); a threshold above 1 is refused (OI-163 to raise it).
+  is 1 (one `SHA256SUMS.sig` per release); a threshold above 1 is refused (OI-163 to raise it). From the switch of
+§10, `SHA256SUMS.sigs` (PQ-4) carries several signatures: under a hybrid root the release threshold may be any value
+from 1 to the number of release keys, so raising it is a change of the root only. A classical root with a release
+threshold above 1 is still refused.
 - The root and targets credentials MAY be on the same YubiKeys as the release credentials but MUST be separate
   FIDO2 credentials (`-O application=ssh:symbolon-tuf-root`, `…-targets`); all are generated with
   `ssh-keygen -t ed25519-sk -O verify-required` so that every signature needs the PIN and a touch.
@@ -80,7 +89,8 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
   `https`; redirects only to `https`.
 - UP-2 (limits): `N.root.json` ≤ 64 KiB, `timestamp.json` ≤ 16 KiB, a snapshot ≤ 64 KiB and targets ≤ 4 MiB (fetched
   with exactly the length their reference names), at most 256 root rotations per refresh, 32 keys per root, 16 per
-  role, 32 signatures per file, 8192 targets, a target ≤ 1 GiB, `SHA256SUMS` ≤ 64 KiB, `SHA256SUMS.sig` ≤ 4 KiB.
+  role, 32 signatures per file, 8192 targets, a target ≤ 1 GiB, `SHA256SUMS` ≤ 64 KiB, `SHA256SUMS.sig` ≤ 4 KiB. Clients
+  that implement §10 use the larger limits of PQ-5 whatever the trusted root.
 - UP-3 (encoding): a file is `{"signatures":[{"keyid","sig"}],"signed":{…}}`. `signed` is decoded strictly (unknown
   fields refused, trailing data refused, integers only, `expires` exactly `YYYY-MM-DDTHH:MM:SSZ`, `spec_version`
   `1.x`), and signatures are verified over the **canonical JSON of the decoded value** (OLPC canonical form as in TUF:
@@ -100,7 +110,9 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
   (hex) is checked whenever it is present, so a break of SHA-2 alone does not suffice against metadata that lists
   it; other names are ignored, so a later repository can add an algorithm without locking out this client. Clients
   up to v0.1.1 accepted exactly one hash (`sha256`) and refuse metadata with a second one: `symbolon-tuf` writes
-  `sha3-256` only with `-sha3` (on `release` and `publish`), to be switched on once no such client is left.
+  `sha3-256` only with `-sha3` (on `release` and `publish`), to be switched on once no such client is left. From the
+  switch of §10, the key type `symbolon-hybrid-v1` (PQ-2) with signature entries `{"keyid", "sig", "slh"}` (PQ-3)
+  is added, and `sha3-256` is required (PQ-7).
 - Roots set `consistent_snapshot: true` and define exactly the roles root, timestamp, snapshot, targets and release.
   Metadata files are fetched as `N.root.json`, `timestamp.json`, `N.snapshot.json`, `N.targets.json`; release files
   are fetched by their target path below the targets URL (GitHub release downloads, without a hash prefix: the paths
@@ -115,8 +127,9 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
   `scripts/github-ruleset.sh`; while the owner is the only maintainer, `--solo` lets the owner merge without a second
   review, `docs/ci.md`; the offline signatures, not the review, are what protects these files). The workflow `tuf`
   (environment `tuf-online`) builds the site from them: every root, the newest targets, a new snapshot and timestamp
-  signed with the online key, and checks the site with the client workflow of §5 (shipped root = `1.root.json`) before
-  it deploys it to GitHub Pages. It runs on every change of `release/tuf/` on the default branch and every 6 hours.
+  signed with the online key, and checks the site with the client workflow of §5 (shipped root = `1.root.json`; from
+  the switch of §10 the shipped root `internal/update/trust/root.json`) before it deploys it to GitHub Pages. From the
+  switch the check also requires that the newest release of every asset passes UP-12 under the newest root. It runs on every change of `release/tuf/` on the default branch and every 6 hours.
   The timestamp lifetime (1 day) MUST be at least three schedule intervals, so that delayed or dropped scheduled runs
   do not expire the metadata of every client (`internal/tufrepo` `TestTimestampOutlivesCron` reads the schedule).
 - The owner renews targets at least every 30 days (`symbolon-tuf renew`, or a release), always with a lifetime of
@@ -131,12 +144,14 @@ refresh and nothing derived from it is used.
 
 1. UP-5 (trusted root): the trusted root is the newer (higher version) of the stored root and the root **shipped
    with the program** (`internal/update/trust/root.json`, set at the root ceremony); each counts only if it is valid
-   and signed by the threshold of its own root role. Without either the client reports "not configured".
+   and signed by the threshold of its own root role. Without either the client reports "not configured". If the
+   shipped root is hybrid, a classical stored root is not trusted (PQ-6).
 2. UP-6 (root rotation): fetch `N+1.root.json` until there is none (at most 256 times). Each new root MUST be signed
    by the threshold of the **trusted** root's root role **and** of its **own** root role, and MUST have exactly
    version N+1. After the loop the root MUST NOT be expired. Rotated timestamp or snapshot keys need no special
    step: stored timestamp and snapshot no longer verify under the new root and count as absent, which recovers from
-   a fast-forward attack with a compromised online key.
+   a fast-forward attack with a compromised online key. If the trusted root is hybrid, the new root MUST be hybrid
+   (PQ-6).
 3. Timestamp: fetch `timestamp.json`, verify with the timestamp role. UP-7 (rollback): against the stored timestamp
    (if it verifies), the version MUST NOT be lower and the referenced snapshot version MUST NOT be lower; an equal
    version keeps the stored file. UP-8 (freeze): the timestamp in use MUST NOT be expired.
@@ -153,7 +168,8 @@ refresh and nothing derived from it is used.
 - UP-10 (selection): the newest release of an asset is the highest version `v` for which the targets list
   `v/<asset>`, `v/SHA256SUMS` and `v/SHA256SUMS.sig`. It is offered only if it is **newer than the running
   version**; a development build (version `dev`) is never updated. A fresh installation served old metadata
-  therefore cannot be downgraded.
+  therefore cannot be downgraded. Under a hybrid release role `v/SHA256SUMS.sigs` replaces `v/SHA256SUMS.sig`
+  (§10.4).
 - UP-11 (targets): every downloaded file MUST have exactly its target's length (the download stops at length + 1)
   and SHA-256, and its SHA3-256 if the target lists one.
 - UP-12 (release signature): `SHA256SUMS.sig` MUST verify as SSHSIG in namespace `symbolon-release` over
@@ -211,6 +227,14 @@ refresh and nothing derived from it is used.
   root expires; then only a new program with a new shipped root helps (documented in `docs/release.md`).
 - Targets or release key: new root version listing the new key (root ceremony); the next targets version is signed
   with it.
+- Hybrid keys (§10): the yearly root renewal is also the epoch change of PQ-1b: every offline SLH half is derived
+  anew (`e` + 1, a new nonce), the online SLH half is generated anew, and all are listed in the new root; the Ed25519
+  halves may stay. Every key id changes, so an epoch change is a switch like §10.5 step 3: the new root, targets
+  re-signed with the new keys and the new online SLH half go in one pull request, published together with a release
+  whose `SHA256SUMS.sigs` is signed with the new release keys (the site check of §4 enforces it).
+- A lost or wrongly copied root password (PQ-1c) loses **all** root keys of the epoch at once, not one of three
+  (U5 does not cover it). While the root is valid, the only way out is a release (signed by targets and release)
+  that ships a new root of a higher version (UP-5); after the root expired, only a reinstallation.
 - Online key (CI compromised): new root version with a new online key. Clients that accepted fast-forwarded
   timestamps or snapshots recover automatically (§5 step 2), once they reach a mirror that serves the new root: an
   attacker who also controls the mirror withholds it (UP-0, UP-15), so the mirror is recovered first.
@@ -239,3 +263,227 @@ freeze with the online key, mix and match, old metadata for a fresh installation
 the whole ceremony with the real `ssh-keygen` (root 2 of 3, release, air-gapped signature, publication, client
 check, root rotation, renewal), and that the timestamp lifetime covers three intervals of the schedule in
 `tuf.yml` (`TestTimestampOutlivesCron`).
+
+## 10. Hybrid signatures (post-quantum, OI-283 item 1)
+
+**Client side implemented (`core/crypto/slhdsa`, `core/tuf`); `symbolon-tuf` (§10.6: `core/tufpq`,
+`internal/tufrepo`), `verify-release`, `symbolon-release` and the workflows (switched by the newest root having hybrid
+keys) implemented and tested with emulated keys, the tools also with a real YubiKey; the ceremony not yet.** Owner decisions of 2026-12-20 (`docs/entwurf-hybride-signaturen.md`, E1–E4). Until
+the switch (§10.5), §2–§9 describe the channel as it is. From the switch, every signature of the channel is
+Ed25519 **and** SLH-DSA, and a signature counts only if both halves verify. Rules are `PQ-`.
+
+- **U7 (post-quantum):** an attacker who can forge Ed25519 (W-Q, 28) or Ed25519 and ML-DSA (W-S) cannot ship a
+  version, swap the root or forge metadata, unless they also hold an SLH-DSA private key of the current epoch.
+  So the normal channel can also carry the advisory and the emergency release of W-S.
+- Not covered, and listed as "does not hold" in 28 W-Q: the platform channels and stores of §7 (Flatpak OSTree GPG,
+  deb/rpm, Authenticode, notarisation, APK, the browser-extension stores) and the server image (cosign). Their check
+  against the release is `SHA256SUMS` with the signatures of PQ-4.
+
+### 10.1 Scheme
+
+- PQ-0 (algorithm): SLH-DSA-SHAKE-128s (FIPS 205, category 1: public key 32 bytes, private key 64 bytes, signature
+  7856 bytes), **pure** signing (no prehash) over the same bytes the SSHSIG half signs (the canonical `signed` bytes,
+  or `SHA256SUMS`), with the FIPS 205 context `symbolon-tuf` or `symbolon-release`, **deterministic**
+  (`opt_rand = PK.seed`). Hash-based only, so it holds under W-Q and W-S; SHAKE, not the SHA2 variant, so it does not
+  share SHA-2 with the other half. Rejected: ML-DSA (falls with W-S), LMS/XMSS (a state counter across three
+  YubiKeys and machines; one reuse loses the key).
+- Implementation (decision E3): an adapted copy of `github.com/cloudflare/circl/sign/slhdsa` in `core/crypto` (BSD-3,
+  notice kept, no new module, like Argon2d), cut to this parameter set and the pure mode, circl's internal packages
+  replaced by `crypto/sha3`. It is held to the rules of a strict package (100 % statements and conditions, mutonce),
+  with a generic core that also runs a small toy parameter set for MC/DC and mutation runs. Tests: the NIST ACVP
+  vectors of FIPS 205 for this parameter set (keyGen, sigGen, sigVer), circl itself as an oracle in a separate test
+  module (not in the client's `go.mod`), fuzzing of `Verify` against it, and forgeries of every byte, the wrong
+  context, the wrong key, a length ±1 and halves taken from two entries. Fixes in circl are reviewed and carried
+  over (W-I).
+
+### 10.2 Keys (PQ-1)
+
+No YubiKey can sign with SLH-DSA. The private keys are derived in software from the YubiKey that holds the Ed25519
+half of the same role, are never stored and exist only in memory during one signature (zeroed afterwards; the
+process sets `PR_SET_DUMPABLE = 0`).
+
+- PQ-1 (derivation): each YubiKey gets one FIDO2 credential for the RP ID `tuf-pq.symbolon.space` (not
+  discoverable, `hmac-secret`, credProtect 3). For role `r` (`root`, `targets` or `release`) and epoch `e` the tool
+  evaluates `hmac-secret` with user verification and
+  `salt_r = H(LABEL("tuf-pq-salt") ‖ len16(r) ‖ r ‖ u32be(e) ‖ N_e)` for `targets` and `release`,
+  `salt_root = H(LABEL("tuf-pq-salt") ‖ len16("root") ‖ "root" ‖ u32be(e) ‖ N_e ‖ len16(P) ‖ P)` with the epoch
+  nonce `N_e` (PQ-1b) and the root password `P` (PQ-1c), and derives
+  `SK.seed ‖ SK.prf ‖ PK.seed = HKDF(prf_out, "", LABEL("tuf-pq-key") ‖ len16(r) ‖ r ‖ u32be(e), 48)`,
+  then the key pair with `slh_keygen_internal`. Test vector (`core/tufpq`, `TestVector`; checked against an
+  independent HMAC-based computation): `prf_out` = bytes `01`…`20`, `N_1` = bytes `00`…`1f`, `e` = 1,
+  `P` = `abcdefghijklmnopqrstuvwxyz234567`:
+
+  | `r` | `salt_r` | `PK.seed ‖ PK.root` (SLH-DSA-SHAKE-128s public key) |
+  |---|---|---|
+  | `root` | `888f901ef65292e5d3dab0a63267918b4a049063c0a27deb81095519505d6613` | `88b8dd73e2a5ffa8ba548c379848fded3d72c1b19d2ee0d0691ae1676668f763` |
+  | `targets` | `a0f5973a0ad9b26bac3db17ca5d78937da89441c5df1c02fc8232e324d025781` | `a4a3e1ffb62f96fcc9a199f93f49484dec7ad40eb4b1acc099939bb10b1abace` |
+  | `release` | `65d4cfbb9def16d38faa00f6cd353862ea82f055c4b1a21d4b95dd4dfd58a761` | `6e135ed3a467c623313da61d3f2c0d8acb31e472478804c25a05f9ce59f5bed7` |
+- PQ-1a (credential protection): `pq-enroll` refuses a key that does not support credProtect, does not confirm level
+  3 (userVerificationRequired), or fails the measurement of 07 KS-14c 2 (an evaluation without user verification
+  must give no output or a different one). Every later evaluation MUST carry the UV flag. Otherwise a touch without
+  the PIN would yield the SLH half while the Ed25519 half needs the PIN (`verify-required`).
+- PQ-1b (epochs): the SLH halves change at every yearly root renewal (`e` + 1, new public keys in the root); the
+  Ed25519 halves stay. Each epoch has a nonce `N_e` (32 bytes from the CSPRNG of the offline system), generated at the
+  ceremony that starts the epoch and published only with that root: malware that sees the PIN and asks the YubiKey
+  for extra salts during a signature cannot evaluate the salts of a later epoch in advance. A `prf_out` that leaked
+  earlier is useless after the change, **if the signing machine is clean from the ceremony on**; malware that stays
+  across the change harvests the new epoch as well. `release/tuf/pq-credentials.json` names the current epoch (the
+  first hybrid root starts with `e` = 1) and its nonce.
+- PQ-1c (root password, decision E1): the root salt includes a password `P` that is entered **only on the offline
+  system** that signs the root (a live system without network, the YubiKey attached directly). Malware on the release
+  machine, where the same YubiKeys sign targets and release, therefore cannot form the root salt.
+  - Format: `pq-enroll` generates 160 bits from the CSPRNG and shows them as 32 characters of the RFC 4648 base32
+    alphabet in lower case (`a`–`z`, `2`–`7`), in groups of 4. Input: ASCII space and `-` are removed and `A`–`Z`
+    lowercased; any other character or a length other than 32 is refused with its own error before the YubiKey is
+    touched. `P` in `salt_root` is these 32 ASCII bytes.
+  - One `P` per epoch: the first root key of an epoch generates it (`pq-enroll -new-password`; a chosen `P` is not
+    accepted), and `pq-enroll` finishes only after `P` has been typed back from each of the two paper copies and the
+    root public keys derived with it match. The credentials file keeps the check value
+    `H(LABEL("tuf-pq-password") ‖ u32be(e) ‖ N_e ‖ len16(P) ‖ P)` (160 random bits make it useless for guessing), so
+    later root keys of the epoch and every root signature refuse a wrong `P` before the YubiKey evaluates a salt.
+    The owner keeps the copies in two places, apart from the YubiKeys. A lost `P` loses the whole root role of the
+    epoch (§8). Each epoch has a new `P`; the renewal root is signed with the root keys of both epochs and asks for
+    the `P` of each.
+  - Offline only: `pq-enroll` and every evaluation with `salt_root` run on the offline system. The `symbolon-tuf`
+    binary used there MUST NOT come from the release machine: it is a release binary whose hash the owner checked
+    against `SHA256SUMS` with `verify-release` and a root from an independent source, or a reproducible build on a
+    second machine compared with it; its hash is noted in the ceremony record. Files carried back from the offline
+    system are only signatures and metadata of the fixed formats (PQ-3, PQ-4).
+- The credential ids are public (useless without the YubiKey and its PIN) and live in
+  `release/tuf/pq-credentials.json`; a copy is kept offline with YubiKey C. The file is strict JSON (no repeated
+  member names, also under case folding) `{"epoch", "nonce" (hex), "password" (hex check value of PQ-1c),
+  "keys": [{"name", "credential" (hex id), "roles": {role: key id of the hybrid key}}]}`: one derivation credential
+  per YubiKey serves all its roles, each role keeps its own SSH credential (`docs/release.md`), and the key id names
+  the epoch as well, since the SSH halves stay across epochs. Names, credential ids and key ids are unique in the
+  file; at most 16 entries, 64 KiB. When an epoch starts, the file of the previous one is kept as
+  `pq-credentials-<e>.json`: the renewal root is signed by the old root keys too (UP-6). One SSHSIG of a YubiKey
+  counts for every key of the signing roots with that SSH half (the classical and the hybrid key at the switch, the
+  keys of two epochs at a renewal), each hybrid entry with its own SLH half. The archive can be deleted once the
+  renewal root is published. Enrolment derives every public key
+  twice and compares; every signature derives again and stops if the key is not the one the root lists.
+- The online key (snapshot, timestamp) gets an SLH-DSA half as a second CI secret (the 64-byte private key,
+  environment `tuf-online`), generated from the CSPRNG of the offline system at the switch and at every epoch change.
+  Without it, an attacker with W-Q could run the freeze of UP-0 without access to the CI; a copy taken from the CI
+  before W-Q allows it until the next epoch change.
+- A lost YubiKey takes both halves with it; rotation stays as in §8. There is no secret file to back up apart from
+  the root password and the online key.
+
+### 10.3 Format
+
+- PQ-2 (key type, all or nothing): key type `symbolon-hybrid-v1`, scheme `sshsig-sha512+slh-dsa-shake-128s`,
+  `keyval = {"ssh": <as keyval.public of UP-4>, "slh-dsa-shake-128s": <lowercase hex, exactly 64 characters>}`. The
+  `ssh` half is `sk-ssh-ed25519@openssh.com` (offline roles) or `ssh-ed25519` (online). The key id is as in UP-4,
+  over the whole key object. A root that names any hybrid key MUST NOT name a key of another type in any role. No two
+  keys of a root may share their `ssh` half or their SLH half (otherwise one SLH key would count twice after W-Q). A
+  *hybrid root* is a root whose keys all have a post-quantum key type the client knows (today only
+  `symbolon-hybrid-v1`).
+- PQ-3 (signature): a `signatures` entry is `{"keyid", "sig", "slh"}`; `sig` as in UP-4, `slh` = lowercase hex of the
+  SLH-DSA signature (exactly 15 712 characters, must re-encode to itself) over the same canonical bytes with
+  context `symbolon-tuf`. Whether an entry counts depends on the type of its key in the role being checked: for a
+  `symbolon-hybrid-v1` key only if **both** halves verify (an entry without `slh` or with an invalid one does not
+  count; both halves come from the **same** entry); for a classical key `sig` alone, and `slh` must be absent (an
+  entry of a classical key with `slh` does not count). `slh` is optional in the parser, because the root of the switch
+  is checked under the classical trusted root as well (UP-6).
+- PQ-4 (release signatures, threshold-capable, decision E2): `SHA256SUMS.sigs` =
+  `{"signatures": [{"keyid", "sig", "slh"}]}` over the `SHA256SUMS` bytes (namespace and context
+  `symbolon-release`), checked against the release role of the root with its threshold. It is decoded strictly as in
+  UP-3 (unknown fields and trailing data refused, at most 16 entries, `sig` hex as in UP-4), and each key counts once.
+  Raising the release
+  threshold to 2 (a second, independent machine that rebuilds with `scripts/release-verify.sh` and signs, OI-163) is
+  then a change of the root only. `SHA256SUMS.sig` (Ed25519 only) is still published for operators who check with
+  `ssh-keygen -Y verify`; clients do not count it.
+- PQ-5 (limits): clients that implement §10 fetch every `N.root.json` (also the shipped and the stored one) with at
+  most 256 KiB and `timestamp.json` with at most 32 KiB, and accept `SHA256SUMS.sigs` up to 128 KiB, whatever the
+  trusted root; all other limits of UP-2 stay.
+- PQ-7 (hashes): in targets signed under a hybrid root, `sha3-256` is required for every target, so the binary is
+  bound by a hash outside SHA-2 as well.
+- PQ-8 (signing): the tools verify every SLH signature they make before they write it and stop on an invalid one (a
+  fault during deterministic signing can leak key material).
+
+### 10.4 Client rules
+
+- PQ-6 (no way back, stateless): in UP-6, if the trusted root is hybrid, `N+1.root.json` MUST be hybrid. In UP-5, if
+  the shipped root is hybrid, a stored classical root is not trusted. The protection does not depend on stored files
+  (§5 step 6).
+- UP-10 and UP-12 under a hybrid release role: a release is selectable only if the targets list
+  `v/SHA256SUMS.sigs`, and UP-12 checks `SHA256SUMS.sigs` (PQ-4) instead of `SHA256SUMS.sig`. Under a classical
+  release role the rules of §6 stay, so a fix can ship before the ceremony.
+
+### 10.5 Switch (decision E4: before 1.0, with the next root renewal)
+
+1. A release (still signed classically) ships the clients with §10.1–§10.4.
+2. Ceremony with all three YubiKeys (C from the safe deposit box): `pq-enroll` per key, then root N+1 with hybrid
+   keys for **every** role, signed on the offline system by 2 of 3 old (classical) and 2 of 3 new (hybrid) root keys
+   (UP-6); epoch 1 and its nonce; the online SLH half generated on the offline system.
+3. **One pull request** with everything that must hold under root N+1, because every key id changes and the old
+   targets, snapshots and timestamps stop verifying: root N+1, hybrid targets with `sha3-256`, the SLH secret in
+   `tuf-online`, `tuf.yml`, `release.yml` (`publish` checks `SHA256SUMS.sigs`), the check of `allowed_signers`
+   against the root, the site check with the shipped root, and `SHA256SUMS.sigs` for the newest release (a new asset;
+   no existing file changes), so that every release since step 1 stays selectable.
+4. Every release from the switch on ships root N+1 or newer; a CI check verifies that
+   `internal/update/trust/root.json` is the newest root under `release/tuf/` and is hybrid. A later release accepts no
+   classical root at all.
+5. Clients from before step 1 fail on root N+1 (unknown key type) and are reinstalled by hand.
+
+Limit: a binary that ships a classical root and does not know root N+1 (an old copy installed later) can be led,
+after W-Q, to a forged hybrid root with the attacker's keys, and PQ-6 then keeps it there. `docs/release.md` and the
+release page name the first hybrid release, and older releases are marked as superseded.
+
+### 10.6 Tools and ceremony
+
+- `symbolon-tuf pq-enroll -name A [-root R.pub] [-targets T.pub] [-release L.pub]` (credential with credProtect 3,
+  the measurement of PQ-1a, the root password generated with `-new-password` and typed back from both copies, public
+  keys derived twice; writes `A-<role>.json` and `pq-credentials.json`; `-new-epoch` starts an epoch);
+  `online-keygen` (the SLH half of the online key, a 0600 file that never overwrites); `root -release KEY…
+  -release-threshold N` (hybrid keys); `sign -pq` (the SLH half from the YubiKey, exactly one connected) or
+  `sign -slh-key FILE`, so `sign`, `release` and `renew` sign both halves; `publish -slh-key`; `add-signature -slh`
+  carries the SLH half, so that the root is signed on the offline system; `sign-release` writes and checks
+  `SHA256SUMS.sigs` (one entry per release key, entries of other keys or that do not verify dropped; at most 16
+  release keys); `slh-sign` makes the SLH half over a `payload` for `add-signature -slh`. Each signature is checked
+  against the root before it is written (PQ-8); files are written through a temporary file and a rename. Under a
+  hybrid root `release` lists `SHA256SUMS.sig` only if the SSH half of a release key made it, and
+  `SHA256SUMS.sigs` of a release may be replaced (its keys change with the epoch; `SHA256SUMS` does not). `hmac-secret` goes
+  through `internal/ctap` (user verification, PIN protocol 2, `AssertTwo` for two salts).
+- `symbolon-release`: under a hybrid root four touches and PIN entries per release: SSHSIG of `SHA256SUMS`, then
+  `sign-release -sig SHA256SUMS.sig -pq` (one assertion for the release SLH half; the SSHSIG is taken from
+  `SHA256SUMS.sig`), and after publishing SSHSIG and assertion for the targets. Not one assertion for both roles:
+  targets are signed hours later in another process, which would hold a derived private key in memory meanwhile, and
+  with the release and targets credentials on different YubiKeys (OI-163) one assertion cannot serve both. The
+  switch is the newest root of the tag (and of `main` for the targets) having hybrid keys; `release` then also
+  writes SHA3-256.
+- `symbolon-tuf verify-release -root <file> -assets <dir>` for operators: checks `SHA256SUMS` against
+  `SHA256SUMS.sigs` (`SHA256SUMS.sig` under a classical root) and the downloaded files against `SHA256SUMS`, and
+  shows the release keys with the fingerprints of their SSH halves; no network. The root must come from an independent source; the fingerprints of the hybrid keys are
+  published outside the channel (`docs/betrieb.md`, on paper).
+- Signing only with the YubiKey attached directly, without a hub, dock or VM passthrough (the CTAP PIN protocol
+  carries `prf_out` encrypted with P-256, so a recording of the USB traffic yields the key after W-Q).
+
+### 10.7 Residual risk: the signing machine
+
+The Ed25519 half never leaves the YubiKey. The SLH half is `prf_out`: whoever sees it once holds that key until the
+next epoch. Before W-Q this gives nothing (the Ed25519 half is missing); after W-Q it is the whole key.
+
+- Malware on the release machine harvests the SLH keys of targets and release today and forges after W-Q. Separate
+  YubiKeys for targets and release (OI-274) do not help against this, because both `prf_out` reach the same machine.
+  The protection is the release threshold of 2 on a second, independent machine (PQ-4, OI-163), switched on when
+  such a machine exists (decision E2); until then the risk is accepted and limited by the epochs.
+- The root is out of its reach: it is signed only on the offline system, and its salt needs the root password
+  (PQ-1c), as long as the program on the offline system is trustworthy. A malicious signing program could leak
+  `prf_out` through valid signatures: R is not checked by a verifier, so every SLH-DSA signature carries 16 freely
+  chosen bytes. Hence the rule on the provenance of the offline binary in PQ-1c.
+
+### 10.8 Tests
+
+`core/crypto`: as in §10.1. `core/tuf`: a stripped `slh`, a mixed root (hybrid and classical keys), a classical root
+after a hybrid one (by rotation and as the shipped root), duplicate halves in a root, halves from two entries, a
+foreign context, `SHA256SUMS.sigs` missing, invalid or below the threshold, the limits of PQ-5, `sha3-256` missing.
+`cmd/symbolon-tuf` and `internal/tufrepo`: the whole ceremony with an emulated `hmac-secret` (`internal/ctap/ctaptest`),
+the derivation test vector, the root password (wrong, missing, spaces and case, a foreign character, a wrong length,
+the read-back at enrolment), `salt_root` with an empty `P` differs from `salt_r` with `r` = `root`, credProtect below
+3 and a missing UV flag refused, PQ-8 with an injected fault. Further: an epoch change end to end (new key ids,
+re-signed targets, the newest release passes UP-12, an old `prf_out` and a salt of a later epoch evaluated in advance
+are useless); the rotation classical → hybrid by a client of §10.5 step 1, with mixed entries and at the size limit;
+UP-5 with a stored classical root of a higher version than the shipped hybrid one; `slh` on a classical key; release
+threshold 2 met by two keys, not by one, not by one key signing twice; strict parsing of `SHA256SUMS.sigs`; the site
+check of `tuf.yml` under a hybrid root; the CI check of §10.5 step 4; a client from before step 1 fails cleanly with a
+format error.

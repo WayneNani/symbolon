@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/tuf"
+	"github.com/WayneNani/symbolon/internal/tufrepo"
+	"github.com/WayneNani/symbolon/internal/tuftest"
 )
 
 const (
@@ -68,6 +70,42 @@ type world struct {
 	prChecks      []job // checks of the pull request when it is opened (nil: keep checks)
 	noSums        bool  // release-verify.sh leaves no SHA256SUMS
 	dirtyWorktree bool
+
+	// A hybrid root (spec/16 §10): the root files of the tag and of main, its release key and SHA256SUMS.sigs.
+	hybrid       *tuftest.HybridKey
+	hybridRoot   []byte
+	pqSignOK     bool   // sign-release -pq writes a SHA256SUMS.sigs that meets the release role
+	uploadedSigs string // SHA256SUMS.sigs of the draft
+}
+
+// setHybrid makes the root of the tag and of main hybrid; signatures of SHA256SUMS are real.
+func (w *world) setHybrid() {
+	w.hybrid, w.pqSignOK = tuftest.NewHybridKey(), true
+	w.hybridRoot = tuftest.HybridRoot(w.t, time.Now(), w.hybrid)
+	w.sigValid = func(p string) bool {
+		b, err := os.ReadFile(p)
+		return err == nil && bytes.Equal(b, w.hybrid.SSH.Armored(tuf.NamespaceRelease, []byte(sums)))
+	}
+}
+
+// signSigs is SHA256SUMS.sigs over sums: valid, or with the SLH half broken.
+func (w *world) signSigs(sig []byte, ok bool) []byte {
+	root, _, err := tuf.ParseUnverified(w.hybridRoot, tuf.RoleRoot)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	slh := tufrepo.SLHKeyFile(w.hybrid.WriteSLH(w.t, w.t.TempDir(), "slh"))
+	sigFile := filepath.Join(w.t.TempDir(), "sig")
+	w.write(sigFile, string(sig))
+	b, err := tufrepo.SignRelease(context.Background(), root, []byte(sums), nil,
+		tufrepo.Hybrid{SSH: tufrepo.SignatureFile(sigFile), SLH: slh})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if !ok {
+		b = bytes.Replace(b, []byte(`"slh":"`), []byte(`"slh":"00`), 1)
+	}
+	return b
 }
 
 func newWorld(t *testing.T) *world {
@@ -258,6 +296,9 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 	case line == "git worktree add --quiet --detach "+src+" refs/tags/"+tag:
 		w.write(filepath.Join(src, "go.mod"), "module x\n\ngo 1.27.5\n")
 		w.write(filepath.Join(src, "release", "allowed_signers"), "x")
+		if w.hybrid != nil {
+			w.write(filepath.Join(src, "release", "tuf", "1.root.json"), string(w.hybridRoot))
+		}
 		return nil, nil
 	case line == "git rev-parse --show-toplevel HEAD":
 		top, _ := filepath.EvalSymlinks(c.Dir)
@@ -296,7 +337,33 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 		if _, err := os.Stat(c.Args[len(c.Args)-1] + ".sig"); err == nil {
 			return nil, errors.New("the signature exists")
 		}
-		w.write(c.Args[len(c.Args)-1]+".sig", yes(w.signOK, "good", "bad"))
+		good := "good"
+		if w.hybrid != nil {
+			good = string(w.hybrid.SSH.Armored(tuf.NamespaceRelease, []byte(sums)))
+		}
+		w.write(c.Args[len(c.Args)-1]+".sig", yes(w.signOK, good, "bad"))
+		return nil, nil
+	case line == "go run ./cmd/symbolon-tuf sign-release -dir release/tuf -assets "+assets+" -sig "+
+		filepath.Join(assets, "SHA256SUMS.sig")+" -pq",
+		line == "go run ./cmd/symbolon-tuf sign-release -dir release/tuf -assets "+assets+" -sig "+
+			filepath.Join(filepath.Dir(assets), "uploaded.sig")+" -pq":
+		if !c.Terminal || !slices.Contains(c.Env, "SSH_AUTH_SOCK=") || c.Dir != src {
+			w.t.Error("sign-release without the terminal, with the agent or outside the tag")
+		}
+		sig, err := os.ReadFile(c.Args[len(c.Args)-2])
+		if err != nil {
+			return nil, err
+		}
+		w.write(filepath.Join(assets, tuf.SigsName), string(w.signSigs(sig, w.pqSignOK)))
+		return nil, nil
+	case line == "gh release upload "+tag+" "+filepath.Join(assets, tuf.SigsName)+" --repo o/r":
+		w.rel.Assets = append(w.rel.Assets, struct {
+			Name string `json:"name"`
+		}{tuf.SigsName})
+		return nil, nil
+	case line == "gh release download "+tag+" --repo o/r --pattern "+tuf.SigsName+" --output "+
+		filepath.Join(filepath.Dir(assets), "uploaded.sigs")+" --clobber":
+		w.write(c.Args[len(c.Args)-2], w.uploadedSigs)
 		return nil, nil
 	case line == "gh release upload "+tag+" "+filepath.Join(assets, "SHA256SUMS.sig")+" --repo o/r":
 		w.rel.Assets = append(w.rel.Assets, struct {
@@ -320,7 +387,7 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 		if err := json.Unmarshal(c.Stdin, &body); err != nil || body.State != "approved" || body.IDs[0] != 4 {
 			w.t.Errorf("approval %s", c.Stdin)
 		}
-		if !w.rel.has("SHA256SUMS.sig") {
+		if !w.rel.has("SHA256SUMS.sig") || w.hybrid != nil && !w.rel.has(tuf.SigsName) {
 			w.t.Error("approved without the offline signature")
 		}
 		if w.approvalLag > 0 {
@@ -343,13 +410,22 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 		return js(prs), nil
 	case line == "git worktree add --quiet -B tuf-"+tag+" "+tufWT+" refs/remotes/origin/main":
 		w.write(filepath.Join(tufWT, "release", "tuf", "1.targets.json"), targetsJSON(true, "v0.1.1/a"))
+		if w.hybrid != nil {
+			w.write(filepath.Join(tufWT, "release", "tuf", "1.root.json"), string(w.hybridRoot))
+		}
 		return nil, nil
 	case strings.HasPrefix(line, "go run ./cmd/symbolon-tuf release -dir release/tuf -tag "+tag+" -assets "+assets):
+		if slices.Contains(c.Args, "-sha3") != (w.hybrid != nil) {
+			w.t.Error("symbolon-tuf release: -sha3 only under a hybrid root", c.Args)
+		}
 		w.write(filepath.Join(tufWT, "release", "tuf", "2.targets.json"), targetsJSON(false, tag+"/a"))
 		return []byte("release/tuf/2.targets.json written with 1 targets of " + tag + "; sign it\n"), nil
 	case strings.HasPrefix(line, "go run ./cmd/symbolon-tuf sign -dir release/tuf -key "):
 		if !c.Terminal || !slices.Contains(c.Env, "SSH_AUTH_SOCK=") {
 			w.t.Error("symbolon-tuf sign without the terminal or with the agent")
+		}
+		if slices.Contains(c.Args, "-pq") != (w.hybrid != nil) {
+			w.t.Error("symbolon-tuf sign: -pq only under a hybrid root", c.Args)
 		}
 		w.write(filepath.Join(c.Dir, c.Args[len(c.Args)-1]), targetsJSON(true, tag+"/a"))
 		return nil, nil
@@ -1203,5 +1279,118 @@ func TestChecksLater(t *testing.T) {
 	}
 	if err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestHybridRelease: under a hybrid root the flow adds SHA256SUMS.sigs (the SSHSIG of SHA256SUMS.sig and the SLH-DSA
+// half, one more touch) before publishing and signs the targets with -pq.
+func TestHybridRelease(t *testing.T) {
+	w := newWorld(t)
+	w.setHybrid()
+	cfg, out := w.config()
+	if err := Run(context.Background(), cfg); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"   touch YubiKey and enter the PIN (release key key)\n   uploaded SHA256SUMS.sig\n" +
+		"   touch YubiKey and enter the PIN (SLH-DSA half of release key key)\n   uploaded SHA256SUMS.sigs\n",
+		"touch YubiKey and enter the PIN (targets key key)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+var errBoom = errors.New("boom")
+
+// TestHybridDraft: SHA256SUMS.sig and SHA256SUMS.sigs on the draft or in the assets from an earlier run.
+func TestHybridDraft(t *testing.T) {
+	for name, tc := range map[string]struct {
+		draftSig, draftSigs, localSigs bool
+		sigsOK, pqSignOK, fail         bool
+		signs                          bool // sign-release runs
+		want                           error
+	}{
+		"both on the draft":          {draftSig: true, draftSigs: true, sigsOK: true},
+		"bad sigs on the draft":      {draftSig: true, draftSigs: true, want: ErrState},
+		"sig on the draft":           {draftSig: true, pqSignOK: true, signs: true},
+		"sigs of an earlier run":     {localSigs: true, sigsOK: true},
+		"bad sigs of an earlier run": {localSigs: true, pqSignOK: true, signs: true},
+		"sign-release signs badly":   {pqSignOK: false, signs: true, want: ErrFailed},
+		"sign-release fails":         {fail: true, signs: true, want: errBoom},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.setHybrid()
+			w.pqSignOK = tc.pqSignOK
+			w.tagged, w.draftAfter, w.relRuns = true, 0, []run{{ID: 70, Event: "push", Status: "waiting"}}
+			w.rel = &release{Tag: tag, Draft: true}
+			w.mainTargets = targetsJSON(true, tag+"/a")
+			good := w.hybrid.SSH.Armored(tuf.NamespaceRelease, []byte(sums))
+			if tc.draftSig {
+				w.rel.Assets = append(w.rel.Assets, struct {
+					Name string `json:"name"`
+				}{"SHA256SUMS.sig"})
+				w.uploadedSig = string(good)
+			}
+			if tc.draftSigs {
+				w.rel.Assets = append(w.rel.Assets, struct {
+					Name string `json:"name"`
+				}{tuf.SigsName})
+				w.uploadedSigs = string(w.signSigs(good, tc.sigsOK))
+			}
+			assets := filepath.Join(w.root, "out", "release", tag, "src", "out", "release-verify", tag, "assets")
+			if tc.localSigs { // the worktree of the tag from an earlier run
+				src := filepath.Join(w.root, "out", "release", tag, "src")
+				w.write(filepath.Join(src, "go.mod"), "go 1.27.5\n")
+				w.write(filepath.Join(src, "release", "allowed_signers"), "x")
+				w.write(filepath.Join(src, "release", "tuf", "1.root.json"), string(w.hybridRoot))
+				w.write(filepath.Join(assets, tuf.SigsName), string(w.signSigs(good, tc.sigsOK)))
+			}
+			if tc.fail {
+				w.fail["sign-release"] = true
+			}
+			cfg, out := w.config()
+			err := Run(context.Background(), cfg)
+			if tc.want == errBoom {
+				if err == nil || !strings.Contains(err.Error(), "boom: sign-release") {
+					t.Fatalf("%v\n%s", err, out)
+				}
+			} else if !errors.Is(err, tc.want) {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if w.called("sign-release") != tc.signs {
+				t.Error(w.calls)
+			}
+		})
+	}
+}
+
+func TestHybridRootFile(t *testing.T) {
+	dir := t.TempDir()
+	if hybridRoot(dir) != nil || hybridRoot(filepath.Join(dir, "none")) != nil {
+		t.Fatal("no root")
+	}
+	hybrid := tuftest.HybridRoot(t, time.Now(), tuftest.NewHybridKey())
+	classical := tuftest.New(t, time.Now()).RootFile(1)
+	for name, b := range map[string][]byte{"1.root.json": classical, "x.root.json": hybrid, "2.root.jsonx": hybrid,
+		"-3.root.json": hybrid} {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hybridRoot(dir) != nil {
+		t.Fatal("the newest root is classical")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "2.root.json"), hybrid, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(hybridRoot(dir), hybrid) {
+		t.Fatal("the newest root is hybrid")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "3.root.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if hybridRoot(dir) != nil {
+		t.Fatal("a malformed root")
 	}
 }

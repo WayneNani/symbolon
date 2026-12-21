@@ -45,6 +45,8 @@ const (
 	// ErrUVEnforced: the key refuses hmac-secret without user verification or verifies anyway (07 KS-14c 2 passed;
 	// no touch-only unlock, KS-16).
 	ErrUVEnforced Error = "ctap: the security key enforces user verification"
+	// ErrCredProtect: the key does not support credProtect or does not confirm the level asked for (spec/16 PQ-1a).
+	ErrCredProtect Error = "ctap: the security key does not confirm credential protection level 3" //nolint:gosec // G101: an error message
 	// ErrNoUVSeparation: the key returns the same hmac-secret output without user verification (07 KS-14c 2 failed).
 	ErrNoUVSeparation Error = "ctap: the security key does not separate outputs with and without user verification"
 	// ErrBrokerUnavailable: the FIDO device broker of the desktop Flatpak has no owner and cannot be activated, or

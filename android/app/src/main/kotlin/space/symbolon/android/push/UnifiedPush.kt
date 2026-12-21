@@ -13,9 +13,11 @@ import androidx.core.content.edit
 import space.symbolon.android.SymbolonApp
 
 /**
- * The UnifiedPush connector protocol (AND_3) implemented directly with broadcasts, without the connector library
+ * The UnifiedPush connector protocol (AND_3.1) implemented directly with broadcasts, without the connector library
  * and without Google services (docs/android.md). The app is the connector; a distributor app such as ntfy holds
- * the connection to the push server the operator allows (spec/17 NT-19).
+ * the connection to the push server the operator allows (spec/17 NT-19). Deliberate deviations (spec/17 NT-23): no
+ * service for RAISE_TO_FOREGROUND (a ping only schedules a JobScheduler job, no foreground service; it would be one
+ * more exported component), no link activity (the user picks from the list, NT-6a), no AND_2 extras.
  */
 object UnifiedPushActions {
     const val REGISTER = "org.unifiedpush.android.distributor.REGISTER"
@@ -89,6 +91,15 @@ class PrefsPushStore(private val prefs: SharedPreferences) : PushStore {
     override var rotatedAt: Long
         get() = prefs.getLong("rotated", 0)
         set(v) = prefs.edit { putLong("rotated", v) }
+    override var problem: PushProblem?
+        get() = prefs.getString("problem", null)?.let { n -> PushProblem.entries.firstOrNull { it.name == n } }
+        set(v) = prefs.edit { putString("problem", v?.name) }
+    override var attempts: Int
+        get() = prefs.getInt("attempts", 0)
+        set(v) = prefs.edit { putInt("attempts", v) }
+    override var retryAt: Long
+        get() = prefs.getLong("retry", 0)
+        set(v) = prefs.edit { putLong("retry", v) }
     override var keys: WebPush.Keys?
         get() {
             val priv = bytes("private") ?: return null
@@ -134,9 +145,12 @@ class PushReceiver : BroadcastReceiver() {
                     app.distributor.acknowledge(d, token, id)
                 }
             }
-            UnifiedPushActions.UNREGISTERED, UnifiedPushActions.REGISTRATION_FAILED ->
-                app.pushHandler.onUnregistered(token)
-            else -> Unit // TEMP_UNAVAILABLE and anything else: nothing to do
+            UnifiedPushActions.REGISTRATION_FAILED ->
+                app.pushHandler.onRegistrationFailed(token, intent.getStringExtra("reason"))
+            // A `useDistributor` extra is ignored: only the user picks the distributor (spec/17 NT-6a, NT-22).
+            UnifiedPushActions.UNREGISTERED -> app.pushHandler.onUnregistered(token)
+            // TEMP_UNAVAILABLE (its fallback distributor is optional in AND_3 and ignored, NT-22) and anything else.
+            else -> Unit
         }
     }
 }

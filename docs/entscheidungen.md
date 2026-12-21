@@ -2,6 +2,14 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-21 (Android-Push: UnifiedPush-Connector, spec/17)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Connector-Bibliothek | **Eigenbau bleibt** (`android/.../push/UnifiedPush.kt`, AND_3.1 direkt mit Broadcasts); `org.unifiedpush.android:connector` (geprüft 3.3.6 vom 2026-11-18, Apache-2.0) wird nicht übernommen. Die WebPush-Entschlüsselung bleibt ohnehin eigen (`WebPush.kt`, gemeinsamer Vektor mit Go) | (1) Das Protokoll ist klein (eine Handvoll Broadcasts und Extras, rund 150 Zeilen); das Schwere, die Kryptografie, bleibt bei uns. (2) Bei uns fanden sich beim Abgleich drei Lücken (jetzt NT-22), die Bibliothek hat eigene Fehler im Lebenszyklus (#8, #11, #21, #33) und reicht nicht entschlüsselbare Nachrichten als Klartext weiter. (3) Ein Fehler kostet hier nur Verfügbarkeit, denn ein Ping löst nur einen Sync aus (NT-12). (4) Die Bibliothek zieht JVM-Tink 1.24.0, protobuf-java 4.33.6, gson 2.13.2, jsr305 und error_prone (≈ 5,3 MB vor R8, keine Variante ohne Tink, Issue #5 offen seit 2025-03), `WAKE_LOCK`, einen exportierten Dienst, eine Activity, einen zweiten Empfänger und eine SQLite-DB herein; sie wechselt bei `newDistributor` ohne Nutzerwahl den Verteiler (widerspricht NT-6a). (5) 8 Releases in 12 Monaten, aber im Kern ein Maintainer | 11 |
+| Fehler des Verteilers | **NT-22:** `REGISTRATION_FAILED` nach einem Endpunkt ignorieren; sonst neues Token, `NETWORK`/`INTERNAL_ERROR` mit Backoff (30 s bis 1 h, acht automatische Versuche, danach beim Entsperren) wiederholen, `ACTION_REQUIRED` und `VAPID_REQUIRED` anzeigen. `UNREGISTERED`: eigener Status mit „neu wählen“, kein automatischer Wechsel, auch nicht bei `useDistributor` | Vorher löschte ein `REGISTRATION_FAILED` (etwa `NETWORK`) ein funktionierendes Abo still, und nach einer Abmeldung blieb die App dauerhaft auf „warte“. Die Wahl des Verteilers bleibt beim Nutzer (NT-6a) | 11 |
+| Abweichungen von AND_3.1 | **NT-23:** kein Dienst für `RAISE_TO_FOREGROUND`, keine Link-Activity, keine AND_2-Extras | Ein Ping plant nur einen JobScheduler-Job und braucht keinen Vordergrund; der Dienst wäre eine weitere exportierte Komponente. Die Liste mit Name und Paket ist strenger als der Standard des Systems. AND_2-Verteiler sind veraltet, und AND_3.1 kennt die Extras nicht. Test mit echten Verteilern: OI-305 | 11 |
+
 ## 2026-12-21 (Unicode-Version der NFC-Prüfung, spec/01 EN-4a, OI-296)
 
 | Thema | Entscheidung | Begründung | Konzept |

@@ -61,7 +61,8 @@ class SymbolonApp : Application() {
             backend = GoBackend(dir, keys, clipboard, BrowserOpener(this))
             pushStore = PrefsPushStore(getSharedPreferences("push", MODE_PRIVATE))
             distributor = AndroidDistributor(this)
-            pushHandler = PushHandler(pushStore) { PushSyncService.schedule(this) }
+            pushHandler = PushHandler(pushStore, schedule = { PushSyncService.schedule(this) },
+                retry = { PushSyncService.scheduleRetry(this, it) })
             pushController = PushController(pushStore, backend, distributor)
         } finally {
             StrictMode.setThreadPolicy(policy)

@@ -22,7 +22,37 @@ interface PushStore {
     var endpoint: String?
     /** When the token and keys were made (milliseconds), for the rotation of NT-10. */
     var rotatedAt: Long
+    /** What the distributor last reported against our registration (NT-22), null while nothing is wrong. */
+    var problem: PushProblem?
+    /** Consecutive registration failures that are retried automatically (NT-22), for the backoff. */
+    var attempts: Int
+    /** When the next automatic registration attempt is due (milliseconds), 0 for none. */
+    var retryAt: Long
 }
+
+/**
+ * What a distributor reported instead of an endpoint (spec/17 NT-22). The reasons of REGISTRATION_FAILED in AND_3:
+ * INTERNAL_ERROR and NETWORK (and a missing or unknown reason) are retried with a backoff, ACTION_REQUIRED (the
+ * distributor needs the user, for example a sign-in at its server) is retried when the user unlocks the app,
+ * VAPID_REQUIRED is not retried (no VAPID in this version, OI-181). UNREGISTERED: the distributor ended the
+ * registration; the app never moves to another distributor by itself (NT-6a), the user chooses again.
+ */
+enum class PushProblem {
+    RETRY, ACTION_REQUIRED, VAPID_REQUIRED, UNREGISTERED;
+
+    companion object {
+        /** The problem of a REGISTRATION_FAILED reason (AND_3: the extra is optional, unknown values are generic). */
+        fun ofReason(reason: String?): PushProblem = when (reason) {
+            "ACTION_REQUIRED" -> ACTION_REQUIRED
+            "VAPID_REQUIRED" -> VAPID_REQUIRED
+            else -> RETRY
+        }
+    }
+}
+
+/** A fresh UnifiedPush connection token: 128 random bits as hex (AND_3 allows up to 100 bytes). */
+internal fun newToken(random: SecureRandom): String =
+    ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
 
 /** The distributor side of UnifiedPush (AND_3), as the Android implementation sends it. */
 interface Distributor {
@@ -41,7 +71,13 @@ interface Distributor {
  * that passes only schedules the normal sync; its content is never shown, stored or parsed beyond the comparison
  * with the constant ping.
  */
-class PushHandler(private val store: PushStore, private val schedule: () -> Unit) {
+class PushHandler(
+    private val store: PushStore,
+    private val schedule: () -> Unit,
+    private val retry: (delayMs: Long) -> Unit = {},
+    private val now: () -> Long = System::currentTimeMillis,
+    private val random: SecureRandom = SecureRandom(),
+) {
     private fun ours(token: String?): Boolean {
         val mine = store.token ?: return false
         return store.enabled && token == mine
@@ -61,24 +97,71 @@ class PushHandler(private val store: PushStore, private val schedule: () -> Unit
     fun onNewEndpoint(token: String?, endpoint: String?): Boolean {
         if (!ours(token) || endpoint.isNullOrEmpty() || endpoint.length > MAX_ENDPOINT) return false
         store.endpoint = endpoint
+        store.problem = null
+        store.attempts = 0
+        store.retryAt = 0
         schedule()
         return true
     }
 
-    /** The distributor dropped our registration (or refused it): no endpoint until the user enables it again. */
+    /**
+     * The distributor could not register our token (NT-22). After an endpoint for this token arrived, AND_3 says to
+     * ignore it: the registration works. Otherwise the token is spent (the next attempt uses a new one) and the
+     * reason decides: a generic or network failure is retried after a backoff (at most [MAX_AUTO_RETRIES] times by
+     * itself, then at each unlock), the others wait for the user. True if it changed the state.
+     */
+    fun onRegistrationFailed(token: String?, reason: String?): Boolean {
+        if (!ours(token) || store.endpoint != null) return false
+        val problem = PushProblem.ofReason(reason)
+        store.token = newToken(random)
+        store.problem = problem
+        if (problem == PushProblem.RETRY) {
+            val attempts = store.attempts + 1
+            val delay = backoff(attempts)
+            store.attempts = attempts
+            store.retryAt = now() + delay
+            if (attempts <= MAX_AUTO_RETRIES) retry(delay)
+        }
+        return true
+    }
+
+    /**
+     * The distributor ended our registration (NT-22): the endpoint and the token are gone, and the settings ask the
+     * user to choose again. A `useDistributor` extra (another distributor named by this one) is ignored: only the
+     * user picks the distributor (NT-6a).
+     */
     fun onUnregistered(token: String?): Boolean {
         if (!ours(token)) return false
         store.endpoint = null
+        store.token = null
+        store.problem = PushProblem.UNREGISTERED
+        store.attempts = 0
+        store.retryAt = 0
         return true
     }
 
     companion object {
         const val MAX_ENDPOINT = 1000
+
+        /** Automatic retries of a failed registration before only an unlock tries again. */
+        const val MAX_AUTO_RETRIES = 8
+        private const val FIRST_RETRY_MS = 30_000L
+        private const val MAX_RETRY_MS = 60L * 60 * 1000
+
+        /** 30 s, 1 min, 2 min, … doubled per failure, at most one hour. */
+        fun backoff(attempts: Int): Long =
+            if (attempts >= 8) MAX_RETRY_MS else minOf(MAX_RETRY_MS, FIRST_RETRY_MS shl (attempts - 1).coerceAtLeast(0))
     }
 }
 
-/** What the settings show. CHOOSE: several distributors are installed and the user has not picked one (NT-9). */
-enum class PushStatus { OFF, NO_DISTRIBUTOR, CHOOSE, WAITING, ACTIVE, SERVER_OFF, REFUSED, ERROR }
+/**
+ * What the settings show. CHOOSE: several distributors are installed and the user has not picked one (NT-6a).
+ * RETRYING, ACTION_REQUIRED, VAPID_REQUIRED and UNREGISTERED: what the distributor reported (NT-22).
+ */
+enum class PushStatus {
+    OFF, NO_DISTRIBUTOR, CHOOSE, WAITING, ACTIVE, SERVER_OFF, REFUSED, ERROR,
+    RETRYING, ACTION_REQUIRED, VAPID_REQUIRED, UNREGISTERED,
+}
 
 /** A distributor app: its package and the name the system shows for it. */
 data class DistributorApp(val pkg: String, val label: String)
@@ -95,10 +178,10 @@ class PushController(
     private val now: () -> Long = System::currentTimeMillis,
     private val random: SecureRandom = SecureRandom(),
 ) {
-    fun status(): PushStatus = when {
-        !store.enabled -> PushStatus.OFF
-        store.endpoint == null -> PushStatus.WAITING
-        else -> PushStatus.ACTIVE
+    fun status(): PushStatus {
+        if (!store.enabled) return PushStatus.OFF
+        store.problem?.let { return statusOf(it) }
+        return if (store.endpoint == null) PushStatus.WAITING else PushStatus.ACTIVE
     }
 
     /**
@@ -136,6 +219,9 @@ class PushController(
         store.keys = null
         store.endpoint = null
         store.distributor = null
+        store.problem = null
+        store.attempts = 0
+        store.retryAt = 0
         return try {
             backend.unregisterPush()
             PushStatus.OFF
@@ -151,6 +237,7 @@ class PushController(
     fun refresh(): PushStatus {
         if (!store.enabled) return PushStatus.OFF
         val d = store.distributor ?: return PushStatus.NO_DISTRIBUTOR
+        store.problem?.let { return handle(it, d, unlocked = true) }
         if (now() - store.rotatedAt >= ROTATE_AFTER_MS) {
             store.token?.let { distributor.unregister(d, it) }
             renew(d)
@@ -172,9 +259,46 @@ class PushController(
         }
     }
 
+    /**
+     * The retry job of a failed registration (NT-22): registers the new token again once the backoff is over. Needs
+     * no unlocked core (only the distributor is asked).
+     */
+    fun retry(): PushStatus {
+        if (!store.enabled) return PushStatus.OFF
+        val d = store.distributor ?: return PushStatus.NO_DISTRIBUTOR
+        val p = store.problem ?: return status()
+        return handle(p, d, unlocked = false)
+    }
+
+    /**
+     * A reported problem (NT-22): a generic failure registers the new token again when its backoff is over, an
+     * action the distributor needs is retried at each unlock (the user came back), VAPID is not retried, and after an
+     * unregistration nothing is registered: the server's copy is removed (its endpoint is gone) and the user chooses
+     * again by switching off and on. No rotation while a problem is open.
+     */
+    private fun handle(p: PushProblem, d: String, unlocked: Boolean): PushStatus {
+        val token = store.token
+        when (p) {
+            PushProblem.RETRY -> if (token != null && now() >= store.retryAt) distributor.register(d, token)
+            PushProblem.ACTION_REQUIRED -> if (token != null && unlocked) distributor.register(d, token)
+            PushProblem.VAPID_REQUIRED -> Unit
+            PushProblem.UNREGISTERED -> if (unlocked) {
+                try {
+                    backend.unregisterPush()
+                } catch (_: BackendException) {
+                    // Locked or unreachable: again at the next unlock; the server also drops it on 404/410 (NT-15).
+                }
+            }
+        }
+        return statusOf(p)
+    }
+
     private fun renew(d: String) {
-        val token = ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+        val token = newToken(random)
         store.token = token
+        store.problem = null
+        store.attempts = 0
+        store.retryAt = 0
         store.keys = WebPush.generate(random)
         store.endpoint = null
         store.distributor = d
@@ -184,5 +308,12 @@ class PushController(
 
     companion object {
         const val ROTATE_AFTER_MS = 30L * 24 * 60 * 60 * 1000
+
+        fun statusOf(p: PushProblem): PushStatus = when (p) {
+            PushProblem.RETRY -> PushStatus.RETRYING
+            PushProblem.ACTION_REQUIRED -> PushStatus.ACTION_REQUIRED
+            PushProblem.VAPID_REQUIRED -> PushStatus.VAPID_REQUIRED
+            PushProblem.UNREGISTERED -> PushStatus.UNREGISTERED
+        }
     }
 }

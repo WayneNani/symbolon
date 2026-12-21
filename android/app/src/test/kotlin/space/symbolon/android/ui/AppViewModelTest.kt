@@ -24,6 +24,7 @@ import space.symbolon.android.push.DistributorApp
 import space.symbolon.android.push.FakeDistributor
 import space.symbolon.android.push.MemoryPushStore
 import space.symbolon.android.push.PushController
+import space.symbolon.android.push.PushProblem
 import space.symbolon.android.push.PushStatus
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -124,6 +125,54 @@ class AppViewModelTest {
         vm.unlock()
         advanceUntilIdle()
         assertEquals(DistributorApp("io.heckel.ntfy", "ntfy"), vm.state.value.pushApp)
+    }
+
+    /**
+     * spec/17 NT-22: after the distributor unregistered the app the settings show it and offer a new choice; the
+     * choice is the user's (NT-6a): with several distributors the list comes up, nothing is registered before.
+     */
+    @Test
+    fun pushReselect() = test {
+        val b = FakeBackend()
+        val store = MemoryPushStore()
+        val dist = FakeDistributor()
+        val vm = AppViewModel(b, dispatcher, now = { testScheduler.currentTime },
+            push = PushController(store, b, dist)).also {
+            models += it
+            advanceUntilIdle()
+        }
+        vm.unlock()
+        advanceUntilIdle()
+        vm.setPush(true)
+        advanceUntilIdle()
+        store.token = null
+        store.endpoint = null
+        store.problem = PushProblem.UNREGISTERED
+        vm.lock()
+        advanceUntilIdle()
+        vm.unlock()
+        advanceUntilIdle()
+        assertEquals(PushStatus.UNREGISTERED, vm.state.value.push)
+        assertEquals("die UnifiedPush-App hat abgemeldet", pushText(vm.state.value.push))
+        dist.installed = listOf("com.example.a.push", "io.heckel.ntfy")
+        dist.sent.clear()
+        vm.reselectPush()
+        advanceUntilIdle()
+        assertEquals(PushStatus.CHOOSE, vm.state.value.push)
+        assertEquals(listOf("com.example.a.push", "io.heckel.ntfy"), vm.state.value.pushChoices.map { it.pkg })
+        assertTrue(dist.sent.isEmpty())
+        assertNull(store.problem)
+        vm.setPush(true, "com.example.a.push")
+        advanceUntilIdle()
+        assertEquals(PushStatus.WAITING, vm.state.value.push)
+        // A single distributor is used again directly.
+        store.problem = PushProblem.VAPID_REQUIRED
+        dist.installed = listOf("io.heckel.ntfy")
+        vm.reselectPush()
+        advanceUntilIdle()
+        assertEquals(PushStatus.WAITING, vm.state.value.push)
+        assertEquals("io.heckel.ntfy", store.distributor)
+        for (s in PushStatus.entries) assertTrue(pushText(s).isNotEmpty())
     }
 
     @Test
